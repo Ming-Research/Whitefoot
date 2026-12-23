@@ -3,10 +3,11 @@
 //! the name that value has there: a call's argument, the value a `return`
 //! names, a written parameter's referent or the binding of an atomic
 //! statement. A formed value has no name yet, so its instance is spelled from
-//! the values that form it.
+//! the values that form it, or by the operands the construction writes where a
+//! value has no spelling.
 
 use super::super::relation::{DomainSide, Read, Root, Step, Version};
-use super::super::sources::contracts::Binder;
+use super::super::sources::contracts::{Binder, Contract};
 use super::super::sources::range_text;
 use super::super::state::{Point, State, StateFailure, Types};
 use super::boundary::Owed;
@@ -26,9 +27,10 @@ pub(super) fn argument(written: &str, parameter: u32, referent: bool) -> Option<
     }
 }
 
-/// The path a `return` hands back as its one value.
-pub(super) fn returned(leaves: &str) -> Option<String> {
-    let value = leaves.strip_prefix("return ")?.trim_end().trim_end_matches(';').trim();
+/// The path a `return` hands back as its result `ordinal`.
+pub(super) fn returned(leaves: &str, ordinal: u32) -> Option<String> {
+    let values = leaves.strip_prefix("return ")?.trim_end().trim_end_matches(';');
+    let value = *range_text::items(values).get(ordinal as usize)?;
     path(value.strip_prefix("move ").unwrap_or(value)).filter(|path| path != "unit")
 }
 
@@ -70,27 +72,66 @@ pub(super) fn referent(
     Ok((named.is_some() && named == owed).then(|| format!("{}^", declared.name)))
 }
 
-/// `owed`'s invariant over the value `carrier` names, of type `ty`; `None`
-/// where no relation of the source states it: the path to its part takes a
-/// subscript whose range no length gives, or adds one to a range clause's own
-/// bound variable.
-pub(super) fn instance(types: Types<'_>, owed: &Owed, ty: CheckedType, carrier: &str) -> Option<String> {
+/// `owed`'s invariant over the value of type `ty` that `construct` writes the
+/// construction of: a part's over the operand that gives it, and the type's own
+/// with each field it reads as the operand written for it. `None` where a
+/// read selects below an operand that is no path.
+pub(super) fn formed(types: Types<'_>, owed: &Owed, ty: CheckedType, construct: &str) -> Option<String> {
+    let CheckedType::Nominal(nominal) = ty else {
+        return None;
+    };
+    let kind = &types.nominals.get(nominal.0 as usize)?.kind;
+    let operands = range_text::arguments(construct)?;
+    let operand = |field: &str| operands.iter().find(|(label, _)| *label == field).map(|(_, text)| *text);
     let invariant = &owed.carried.invariant;
+    let Some((first, rest)) = owed.identity.path.split_first() else {
+        let declared = invariant.reads.iter().find(|(read, _)| read.root == Root::Parameter(0))?;
+        let binder = *range_text::free_names(&declared.1).first()?;
+        return range_text::over_fields(&invariant.spelling, &invariant.names, binder, &operand);
+    };
+    let step = owned(first)?;
+    // `V.f` for a payload field, which the construction labels `f`.
+    let name = member(kind, step)?;
+    let label = name.rsplit('.').next()?;
+    let given = operand(label)?;
+    let carrier = path(given.strip_prefix("move ").unwrap_or(given))?;
+    let Owner::Value(ty) = owned_parts(Owner::Value(ty), types).into_iter().find(|(own, _)| *own == step)?.1 else {
+        return None;
+    };
+    instance(types, invariant, rest, ty, &carrier)
+}
+
+/// The owned-part step a carried invariant's path takes.
+const fn owned(step: &Step) -> Option<OwnedStep> {
+    match step {
+        Step::Field(field) => Some(OwnedStep::Field(*field)),
+        Step::Payload { variant, field } => Some(OwnedStep::Payload {
+            variant: *variant,
+            field: *field,
+        }),
+        Step::Index(_) => Some(OwnedStep::Subscript),
+        _ => None,
+    }
+}
+
+/// `invariant`, declared by the part at `steps` of a value of type `ty`, over
+/// the value `carrier` names; `None` where no relation of the source states
+/// it: the path to its part takes a subscript whose range no length gives, or
+/// adds one to a range clause's own bound variable.
+pub(super) fn instance(
+    types: Types<'_>,
+    invariant: &Contract,
+    steps: &[Step],
+    ty: CheckedType,
+    carrier: &str,
+) -> Option<String> {
     let declared = invariant.reads.iter().find(|(read, _)| read.root == Root::Parameter(0))?;
     let binder = *range_text::free_names(&declared.1).first()?;
     let mut part = carrier.to_owned();
     let mut owner = Owner::Value(ty);
     let mut range = None;
-    for step in &owed.identity.path {
-        let step = match step {
-            Step::Field(field) => OwnedStep::Field(*field),
-            Step::Payload { variant, field } => OwnedStep::Payload {
-                variant: *variant,
-                field: *field,
-            },
-            Step::Index(_) => OwnedStep::Subscript,
-            _ => return None,
-        };
+    for step in steps {
+        let step = owned(step)?;
         match step {
             OwnedStep::Subscript => {
                 if range.is_some() || invariant.range || !counted(owner) {
@@ -163,10 +204,11 @@ mod tests {
         assert_eq!(argument(call, 2, true).as_deref(), Some("r^"));
         assert_eq!(argument(call, 3, false), None);
         assert_eq!(argument(call, 4, false), None);
-        assert_eq!(returned("return move idx;").as_deref(), Some("idx"));
-        assert_eq!(returned("return unit;"), None);
-        assert_eq!(returned("return Index(value: 1_u64);"), None);
-        assert_eq!(returned("break;"), None);
+        assert_eq!(returned("return move idx;", 0).as_deref(), Some("idx"));
+        assert_eq!(returned("return one, move other;", 1).as_deref(), Some("other"));
+        assert_eq!(returned("return unit;", 0), None);
+        assert_eq!(returned("return Index(value: 1_u64);", 0), None);
+        assert_eq!(returned("break;", 0), None);
         assert_eq!(held("atomic s = &rows[i] {\n  set s^ = x;\n}", 0).as_deref(), Some("s^"));
         assert_eq!(held("atomic s = &rows[i], t = &x {\n}", 1), None);
     }

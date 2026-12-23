@@ -36,6 +36,7 @@ use super::limit::CarriedSet;
 use super::positions::{self, Handed, Taken};
 use super::{Carried, Subject, lift, naming};
 use crate::NodePath;
+use crate::diagnostic_repairs::DESCRIBED_OPEN;
 use crate::ir::{
     IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrNewContent, IrProof, IrRegionId, IrRootId, IrValueId,
 };
@@ -159,7 +160,7 @@ pub(crate) fn leaving(state: &State<'_>, end: Point) -> Option<NodePath> {
 
 /// Whether one of two nodes is at or below the other: a record names a
 /// construct by its carrier.
-fn nested(node: &NodePath, other: &NodePath) -> bool {
+pub(super) fn nested(node: &NodePath, other: &NodePath) -> bool {
     node.components().starts_with(other.components()) || other.components().starts_with(node.components())
 }
 
@@ -397,10 +398,7 @@ fn stated(walk: &Walk<'_>, state: &mut State<'_>, site: &Site, owed: &Owed) -> R
         Position::Argument { parameter, .. } => {
             construct.and_then(|call| naming::argument(&call, parameter, owed.subject.referent))
         }
-        // A result list's values are read through one more step.
-        Position::Result(_) if owed.carried.path.len() == owed.identity.path.len() => {
-            leaves.and_then(|leaves| naming::returned(&leaves))
-        }
+        Position::Result(ordinal) => leaves.and_then(|leaves| naming::returned(&leaves, ordinal)),
         Position::Parameter(parameter) => naming::referent(state, walk.context.function, parameter, site.point)?,
         Position::Target(target) => {
             rebound = walk
@@ -410,10 +408,25 @@ fn stated(walk: &Walk<'_>, state: &mut State<'_>, site: &Site, owed: &Owed) -> R
                 .is_some_and(|hold| state.content_at(hold.binding, site.point) != Some(hold.reference));
             text(site.of.as_ref()).and_then(|statement| naming::held(&statement, target))
         }
-        Position::Result(_) | Position::Formed => None,
+        Position::Formed => {
+            let formed = construct.and_then(|construct| naming::formed(state.types(), owed, owed.ty, &construct));
+            let instance = formed.filter(|text| !text.contains(DESCRIBED_OPEN));
+            return Ok(instance.map(|instance| Stated {
+                instance,
+                rebound,
+                by_values: true,
+            }));
+        }
     };
-    let instance = carrier.and_then(|carrier| naming::instance(state.types(), owed, owed.ty, &carrier));
-    Ok(instance.map(|instance| Stated { instance, rebound }))
+    // A result list's values are read through one more step.
+    let by_values = matches!(owed.identity.position, Position::Result(_)) && owed.carried.path.len() != owed.identity.path.len();
+    let (invariant, path) = (&owed.carried.invariant, &owed.identity.path);
+    let instance = carrier.and_then(|carrier| naming::instance(state.types(), invariant, path, owed.ty, &carrier));
+    Ok(instance.map(|instance| Stated {
+        instance,
+        rebound,
+        by_values,
+    }))
 }
 
 /// Judges each member of `sets`, what `site` owes, each set read under its
@@ -675,6 +688,15 @@ fn exit_postconditions(walk: &Walk<'_>, state: &State<'_>) -> Result<Vec<Owed>, 
     Ok(owed)
 }
 
+/// [REL-5] condition 7: the clause of each carried postcondition that every
+/// exit selects, one whose path takes no payload of a variant, so that a body
+/// with no exit leaves it unselected.
+pub(crate) fn unrouted_postconditions(walk: &Walk<'_>, state: &State<'_>) -> Result<Vec<NodePath>, StateFailure> {
+    let routed = |owed: &Owed| owed.identity.path.iter().any(|step| matches!(step, Step::Payload { .. }));
+    let owed = exit_postconditions(walk, state)?.into_iter().filter(|owed| !routed(owed));
+    Ok(owed.map(|owed| owed.carried.invariant.node).collect())
+}
+
 /// [REL-3, REL-6] the exit `end`, which returns `value`, owes each carried
 /// postcondition.
 pub(crate) fn exit(
@@ -684,6 +706,7 @@ pub(crate) fn exit(
     end: Point,
     value: IrValueId,
 ) -> Result<(), StateFailure> {
+    walk.exited = true;
     let owed = exit_postconditions(walk, state)?;
     let returned = state.class(value)?;
     let binder = Binder::Body {

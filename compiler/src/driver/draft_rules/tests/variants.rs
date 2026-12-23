@@ -1003,7 +1003,7 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
         let failure = verdict.expect_err(name);
         assert_eq!(failure.rule_id(), Some("REL-5"), "{name}: {failure}");
         let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
-        assert!(matches!(probe.as_slice(), [(_, Decision::Kept { why: Kept::UnselectedRange(_), .. })]), "{name}: {probe:?}");
+        assert!(matches!(probe.as_slice(), [(_, Decision::Kept { why: Kept::UnselectedClause(_), .. })]), "{name}: {probe:?}");
     }
 }
 

@@ -172,6 +172,9 @@ pub(crate) struct Stated {
     /// Whether the name the instance is written with, an atomic statement's
     /// binding, names another object where the block is left.
     pub(crate) rebound: bool,
+    /// Whether the relation spelled by its values is the instance where each
+    /// has a spelling: a formed value has no name yet.
+    pub(crate) by_values: bool,
 }
 
 /// The kind of a record of `function`.

@@ -161,6 +161,10 @@ pub(crate) fn payload(
         })
         .unwrap_or_else(|| described("the construct that owes the goal"));
     let obligation = match (&formed.stated, &formed.goal.claim) {
+        (Some(stated), Claim::Relation(relation)) if stated.by_values => {
+            let spelled = spell_relation(walk, state, point, relation)?;
+            if spelled.contains(DESCRIBED_OPEN) { stated.instance.clone() } else { spelled }
+        }
         (Some(stated), _) => stated.instance.clone(),
         (None, Claim::Relation(relation)) => spell_relation(walk, state, point, relation)?,
         (None, Claim::Defined(check)) => check.spelling.clone(),
@@ -662,6 +666,11 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
     }
     if let Some(named) = walk.named.get(&(value, point)) {
         return Ok(named.clone());
+    }
+    if let Node::ConstGeneric(declaration) = state.node(value)
+        && let Some(name) = walk.context.names.const_generics.get(declaration)
+    {
+        return Ok(name.clone());
     }
     Ok(described(&description(walk, state, value)))
 }

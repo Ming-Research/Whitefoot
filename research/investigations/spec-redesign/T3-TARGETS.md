@@ -235,6 +235,7 @@ Four of them moved with another target than the line had, since the redesigned r
 | `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
 | `inv1-pos-strict-above-i128-minimum` | `new-case` | accept | rejected at [INV-1]'s formation (the affine sides overflow i128) before any checker judges it; waits for the draft's exact sides (C5, [REL-2]) |
 | `prf1-pos-a-step-naming-an-inactive-type-invariant` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
+| `prf1-pos-a-step-naming-an-invariant-over-a-const-parameter` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
 | `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
 | `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel1-pos-a-struct-equality-postcondition` | `new-case` | accept | the active formation refuses a non-integer postcondition at [FN-9]; waits for the switch (item 480) |

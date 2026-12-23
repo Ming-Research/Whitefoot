@@ -708,9 +708,8 @@ impl Environment<'_, '_> {
         }
         let (declaration, _) = self.used(ty, &[LexicalUseRole::Type, LexicalUseRole::TypeArgument])?;
         Some(
-            self.site
-                .function
-                .and_then(|function| function.substitution.type_argument(declaration))
+            substitution(self.types, self.site)
+                .and_then(|substitution| substitution.type_argument(declaration))
                 .unwrap_or(CheckedType::Generic(declaration)),
         )
     }
@@ -1123,10 +1122,8 @@ impl Env for Environment<'_, '_> {
                     .map_err(|_| Unanswered::Malformed)?;
                 // A const generic this instance does not bind stands for
                 // itself, as at its function's symbolic instance.
-                let argument = self
-                    .site
-                    .function
-                    .and_then(|function| function.substitution.const_argument(declaration))
+                let argument = substitution(self.types, self.site)
+                    .and_then(|substitution| substitution.const_argument(declaration))
                     .unwrap_or(CheckedConst::Parameter(declaration));
                 Ok(Name::Integer {
                     value: self.const_value(argument, ty)?,
@@ -1178,6 +1175,10 @@ impl Env for Environment<'_, '_> {
         }
     }
 
+    fn const_generic_name(&self, declaration: DeclarationId) -> Option<String> {
+        self.types.declarations.declaration_spelling(declaration).ok()
+    }
+
     fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Num> {
         let constant = self.types.constants.get(&declaration).copied()?;
         let mut held = &self.types.constant(constant).ok()?.value;
@@ -1205,10 +1206,8 @@ impl Env for Environment<'_, '_> {
                 .ok_or(Unanswered::Malformed)?;
             let one = bytes.first() == Some(&b'1');
             let (single, double) = if one { (1.0_f32, 1.0_f64) } else { (0.0_f32, 0.0_f64) };
-            return match self
-                .site
-                .function
-                .and_then(|function| function.substitution.type_argument(declaration))
+            return match substitution(self.types, self.site)
+                .and_then(|substitution| substitution.type_argument(declaration))
                 .unwrap_or(CheckedType::Generic(declaration))
             {
                 CheckedType::Float(FloatType::F32) => {

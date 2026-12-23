@@ -151,6 +151,18 @@ fn exit_parameter(relation: &RelationTemplate) -> Option<u32> {
     })
 }
 
+/// The declaration of the type invariant `record` is of, where it is of one.
+pub(super) fn clause_of<'f>(function: &'f CheckedFunction, record: &'f ObligationRecord) -> Option<&'f NodePath> {
+    match &record.subject {
+        ObligationSubject::CallRequirement { requires_clause, .. } => Some(requires_clause),
+        ObligationSubject::AtomicExit { type_invariant, .. } => Some(type_invariant),
+        ObligationSubject::Postcondition { relation_ordinal } => {
+            Some(&function.postconditions.get(*relation_ordinal as usize)?.selector.block)
+        }
+        _ => None,
+    }
+}
+
 /// The identity of `record`, one the active checker forms for a type's
 /// invariant, with the node it is an obligation of; `None` for any other
 /// record, and for one whose invariant `contracts` does not hold.

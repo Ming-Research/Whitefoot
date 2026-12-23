@@ -260,7 +260,28 @@ fn use_full() -> result: unit pure {{
 "
         )
     };
+    // The bound of a range clause and its conclusion read the parameter too.
+    let rows = |small: u64, large: u64| {
+        format!(
+            "struct Row<const n: u64> {{
+  cells: Array<u64, n>;
+  invariant(it): forall low(k in 0_u64..n): it^.cells[k] <= n;
+}}
+
+fn both() -> result: unit pure {{
+  let few = array_filled::<u64, 2>(value: {small}_u64);
+  let small = Row<2>(cells: few);
+  let many = array_filled::<u64, 4>(value: {large}_u64);
+  let large = Row<4>(cells: many);
+  return unit;
+}}
+"
+        )
+    };
     each(&[
+        ("each row within its own bound", &rows(2, 4), Want::Accepted),
+        ("the smaller row over its bound", &rows(3, 4), Want::Rejected("REL-6")),
+        ("the larger row over its bound", &rows(2, 5), Want::Rejected("REL-6")),
         ("equal truth values", &pair("True()"), Want::Accepted),
         ("different truth values", &pair("False()"), Want::Rejected("REL-6")),
         ("each within its own bound", &rings(4, 8), Want::Accepted),
@@ -277,6 +298,90 @@ fn use_full() -> result: unit pure {{
             Want::Rejected("REL-6"),
         ),
     ]);
+}
+
+/// [REL-6, DIAG-5] A rejection writes the instance in names the writer has: a
+/// construction's operands where a value has no spelling of its own, an
+/// instance's arguments, and a const parameter of the function by its name.
+#[test]
+fn a_formed_values_instance_is_written_over_its_operands() {
+    let same = "struct Same<T> {
+  first: T;
+  second: T;
+  invariant same(it): it.first == it.second;
+}
+
+";
+    let cup = "struct Cup<const n: u64> {
+  used: u64;
+  invariant fits(ring): ring.used <= n;
+}
+
+";
+    for (name, functions, instance) in [
+        (
+            "two bindings",
+            format!(
+                "{same}fn form() -> result: unit pure {{
+  let one = True();
+  let other = False();
+  let it = Same<Bool>(first: one, second: other);
+  return unit;
+}}
+"
+            ),
+            "one == other",
+        ),
+        (
+            "an operand that is no path",
+            format!(
+                "{same}fn form() -> result: unit pure {{
+  let one = True();
+  let it = Same<Bool>(first: one, second: False());
+  return unit;
+}}
+"
+            ),
+            "one == False()",
+        ),
+        (
+            "an instance's argument",
+            format!(
+                "{cup}fn form(used: u64) -> result: unit pure {{
+  let it = Cup<4>(used: used);
+  return unit;
+}}
+"
+            ),
+            "used <= 4_u64",
+        ),
+        (
+            "the function's own const parameter",
+            format!(
+                "{cup}fn form<const m: u64>(used: u64) -> made: Cup<m> pure {{
+  let made = Cup<m>(used: used);
+  return made;
+}}
+"
+            ),
+            "used <= m",
+        ),
+        (
+            "the same, at an exit",
+            format!(
+                "{cup}fn spoil<const m: u64>(it: &Cup<m>, used: u64) -> result: unit writes(it.used) {{
+  set it^.used = used;
+  return unit;
+}}
+"
+            ),
+            "it^.used <= m",
+        ),
+    ] {
+        let failure = judge(&format!("{functions}{MAIN}"), RuleSet::Draft).expect_err(name);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{name}: {failure}");
+        assert!(failure.to_string().contains(&format!("\n  instance: {instance}\n")), "{name}: {failure}");
+    }
 }
 
 /// [CONST-2, REL-3] A constant's construction owes its type's invariant below

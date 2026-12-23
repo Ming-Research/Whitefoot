@@ -19,9 +19,10 @@
 //! type over the limit is the function's refusal. A construction a `const`
 //! item writes is in no function; `judge_constant_limit` judges it.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::boundary::nested;
 use super::identity::{self, CarriedIdentity, Position};
 use super::limit::{CarriedSet, Excess};
 use crate::NodePath;
@@ -243,7 +244,7 @@ pub(crate) struct Unrecorded {
 }
 
 /// Each invariant `function`, whose analysis phase is `form`, owes at one of
-/// its positions [REL-3] with no record of its identity.
+/// its positions [REL-3] with no record of it there.
 pub(crate) fn unrecorded(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Vec<Unrecorded> {
     let types = types_of(inputs);
     let mut owed = Vec::new();
@@ -277,18 +278,29 @@ pub(crate) fn unrecorded(function: &CheckedFunction, form: &IrFunction, inputs: 
                 function
                     .obligations
                     .iter()
-                    .filter_map(|record| Some(identity::of_record(function, inputs.contracts, record)?.1))
-                    .collect::<HashSet<_>>()
+                    .filter_map(|record| {
+                        let (node, identity) = identity::of_record(function, inputs.contracts, record)?;
+                        Some((identity, (node, identity::clause_of(function, record)?)))
+                    })
+                    .fold(HashMap::<_, Vec<_>>::new(), |mut recorded, (identity, record)| {
+                        recorded.entry(identity).or_default().push(record);
+                        recorded
+                    })
             });
             let identity = CarriedIdentity {
                 position,
                 path: carried.path.clone(),
                 ordinal: carried.ordinal,
             };
-            if recorded.contains(&identity) {
+            let Some(site) = node.or_else(|| identity.declared_node(function)) else {
                 continue;
-            }
-            if let Some(site) = node.or_else(|| identity.declared_node(function)) {
+            };
+            // Two sites, and two types' first invariants at one position, have
+            // equal identities, so the node and the declaration tell them apart.
+            let answers = |(node, clause): &(NodePath, &NodePath)| {
+                nested(node, site) && carried.invariant.node.components().starts_with(clause.components())
+            };
+            if !recorded.get(&identity).is_some_and(|records| records.iter().any(answers)) {
                 unrecorded.push(Unrecorded {
                     site: site.clone(),
                     clause: carried.invariant.node.clone(),

@@ -43,7 +43,7 @@ use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrNewContent, IrOperation, IrProof,
     IrTerminator, IrValueId,
 };
-use crate::semantic::analysis_form::AnalysisInputs;
+use crate::semantic::analysis_form::{AnalysisInputs, ConstGenericNames};
 use crate::semantic::RelationPlace;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
@@ -252,9 +252,10 @@ pub(crate) struct Sources {
     /// postcondition no exit selects, where the entry state is not
     /// contradictory: condition 7 of [REL-5] fails for each.
     pub(crate) unselected: Vec<u32>,
-    /// The clause of each range postcondition no exit selects, where the
+    /// The clause of each range postcondition, and of each unrouted type
+    /// invariant postcondition with no record, that no exit selects, where the
     /// entry state is not contradictory, for which condition 7 fails too.
-    pub(crate) unselected_ranges: Vec<NodePath>,
+    pub(crate) unselected_clauses: Vec<NodePath>,
     /// Each fact a source could not form, a weaker state, and each goal
     /// owed with no record that the walk could not form or does not judge
     /// yet, with why.
@@ -287,6 +288,8 @@ pub(crate) struct Names {
     /// Whether the judgments a rule makes of the written body are made at
     /// another instance of the function and not at this one [FN-2].
     pub(crate) judged_at_template: bool,
+    /// The name each const generic of the unit is declared with.
+    pub(crate) const_generics: ConstGenericNames,
 }
 
 impl Names {
@@ -328,6 +331,7 @@ impl Names {
             nodes: form.analysis.nodes.iter().map(inputs.names.node).collect(),
             supplied,
             judged_at_template: (inputs.names.judged_at_template)(function.id),
+            const_generics: inputs.names.const_generics.clone(),
         }
     }
 }
@@ -512,6 +516,8 @@ pub(crate) struct Walk<'c> {
     pub(crate) holds: Vec<invariant::boundary::Hold>,
     /// The node of each range postcondition some exit selects.
     pub(crate) selected_ranges: HashSet<NodePath>,
+    /// Whether the walk reached an exit of the function.
+    pub(crate) exited: bool,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
     pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch<'c>>>,
 }
@@ -572,6 +578,7 @@ impl<'c> Walk<'c> {
             edges: invariant::boundary::edges(state, function)?,
             holds: Vec::new(),
             selected_ranges: HashSet::new(),
+            exited: false,
             batches: HashMap::new(),
         })
     }
@@ -1238,10 +1245,14 @@ impl<'c> Walk<'c> {
     /// The sources, each record of this block's kinds answered or listed.
     fn finish(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
         self.collect(state)?;
-        let unselected = !self.sources.unselected.is_empty() || !self.sources.unselected_ranges.is_empty();
+        if !self.exited {
+            let carried = invariant::boundary::unrouted_postconditions(&self, state)?;
+            self.sources.unselected_clauses.extend(carried);
+        }
+        let unselected = !self.sources.unselected.is_empty() || !self.sources.unselected_clauses.is_empty();
         if unselected && Self::uninhabited(state, derivation)? {
             self.sources.unselected.clear();
-            self.sources.unselected_ranges.clear();
+            self.sources.unselected_clauses.clear();
         }
         Ok(self.sources)
     }
@@ -1321,7 +1332,7 @@ impl<'c> Walk<'c> {
                 Slot::Other | Slot::One(_) | Slot::Certified | Slot::Unowed => {}
             }
         }
-        self.sources.unselected_ranges = self
+        self.sources.unselected_clauses = self
             .context
             .contracts
             .postconditions(self.context.function.id)

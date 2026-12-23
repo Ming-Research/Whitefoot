@@ -100,9 +100,9 @@ pub(crate) enum Kept {
     /// A postcondition no exit of the body selects: the function is rejected
     /// [REL-5], by the active verdict where that rejects it.
     Unselected(u32),
-    /// A range postcondition no exit of the body selects, by its clause, and
-    /// so rejected as the one before.
-    UnselectedRange(NodePath),
+    /// A range postcondition or a carried invariant no exit of the body
+    /// selects, by its clause, and so rejected as the one before.
+    UnselectedClause(NodePath),
     /// Fewer range requirements posed than the function's calls owe, or a
     /// range clause of its own contract the contract table does not hold.
     Unposed,
@@ -158,7 +158,7 @@ impl TypeContext<'_> {
                 }
                 let unselected = match kept {
                     Kept::Unselected(record) => self.unselected(function, record),
-                    Kept::UnselectedRange(clause) => self.unselected_at(&clause),
+                    Kept::UnselectedClause(clause) => self.unselected_at(&clause),
                     _ => return self.unjudged_invariant(function, range),
                 };
                 return Some(
@@ -330,8 +330,8 @@ impl TypeContext<'_> {
         if let Some(record) = sources.unselected.first() {
             return Err(Kept::Unselected(*record));
         }
-        if let Some(clause) = sources.unselected_ranges.first() {
-            return Err(Kept::UnselectedRange(clause.clone()));
+        if let Some(clause) = sources.unselected_clauses.first() {
+            return Err(Kept::UnselectedClause(clause.clone()));
         }
         if function.range_facts.loops.values().any(|entry| entry.apart.is_some()) {
             return Err(Kept::Apart);
@@ -866,7 +866,7 @@ pub(crate) mod log {
             Kept::NoRun
             | Kept::StateFailure
             | Kept::Unformed
-            | Kept::UnselectedRange(_)
+            | Kept::UnselectedClause(_)
             | Kept::Unposed
             | Kept::Apart => None,
         };
