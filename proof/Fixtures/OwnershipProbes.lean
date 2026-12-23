@@ -9,7 +9,8 @@ table never produces, against `programFormed`); a probe that fails stops the
 build with the verdict the model gave. They pin judgments the transcribed
 cases do not reach: a payload selected before and carried around a loop, an
 end take beside a reference to the window itself, a call whose row may remove
-or insert elements of a window, a counted binder written through a reference to it, a
+or insert elements of a window beside a reference to an element, a range or a
+page of it, a counted binder written through a reference to it, a
 write of an element through a range reference, a range formed through a
 summarized location, a reference below a cursor at a loop that rebinds
 neither, and a reference variable used as a value.
@@ -27,7 +28,15 @@ def extraRows : List TRow := [
   { name := "Node", fields := ["Slots<u64>", "Box<Node>"] },
   { name := "Box<Node>", fields := ["Node"], releaseAction := true },
   { name := "Pair", fields := ["u64", "Slots<u64>", "Box<Pair>"] },
-  { name := "Box<Pair>", fields := ["Pair"], releaseAction := true }]
+  { name := "Box<Pair>", fields := ["Pair"], releaseAction := true },
+  { name := "Box<Paged<u64>>", fields := ["Paged<u64>"], releaseAction := true },
+  { name := "Range<Box<Paged<u64>>>", elem := some "Box<Paged<u64>>", rangeKind := some .contiguous },
+  { name := "Paged<Paged<u64>>", elem := some "Paged<u64>", window := true, rangeKind := some .run, pageSize := 4 },
+  { name := "Range<Paged<u64>>", elem := some "Paged<u64>", rangeKind := some .contiguous },
+  { name := "Paged<Paged<Paged<u64>>>", elem := some "Paged<Paged<u64>>", window := true, rangeKind := some .run,
+    pageSize := 4 },
+  { name := "Range<Paged<Paged<u64>>>", elem := some "Paged<Paged<u64>>", rangeKind := some .contiguous },
+  { name := "Segments<Box<Paged<u64>>>", elem := some "Box<Paged<u64>>", segmented := true, rangeKind := some .contiguous }]
 
 /-- The row of a type, from these probes' rows and the fixtures'. -/
 def prow (t : T) : TRow := ((extraRows ++ rows).find? (·.name == t)).getD { name := t }
@@ -247,6 +256,162 @@ def probeElementRowCall (part : WinPart) (nodes : List Nat) : Lowered :=
   (probeElementRowCall .last [1, 2]) (some "REF-2")
 #eval expectVerdict "an element's bound proved after a function's take keeps the reference"
   (probeElementRowCall .last [1, 3]) none
+
+/-- As `expectVerdict`, where the derivation proves every question asked of
+it: what the model still ends, no fact after the call could keep. -/
+def expectWhereProved (name : String) (L : Lowered) (want : Option String) : IO Unit := do
+  let got := (checkOwnership pcells (fun _ _ _ => true) L.prog).map (·.rule)
+  if got != want.toList then
+    throw (IO.userError s!"probe fails: {name}, want {want.toList}, got {got}")
+
+/-- `held = &w.pages[0]`, as in `ref2-pos-page-reference-after-user-length-ensures`,
+or with `below` `held = &w.pages[0][0]`, as in
+`ref2-pos-page-reference-element-after-user-length-ensures`. -/
+def probePageRowCall (part : WinPart) (direct below : Bool) : Lowered :=
+  let page : StepR T := .page "Paged<u64>" 0
+  let first : StepR T := .index "Range<u64>" 0
+  probeRowCall "Paged<u64>" (u 1) (.formRef "held" (at_ "w" (if below then [page, first] else [page])))
+    (if below then "u64" else "Range<u64>") (if below then via "held" else via "held" [first]) part direct []
+#eval expectWhereProved "a function's take keeps an element whose bound is proved" (probeElementRowCall .last []) none
+#eval expectWhereProved "a function's take keeps a page whose extent is proved filled"
+  (probePageRowCall .last false false) none
+#eval expectWhereProved "a function's removal keeps a page whose extent is proved filled"
+  (probePageRowCall .filled false false) none
+#eval expectWhereProved "a function's take keeps an element of a page whose slot is proved filled"
+  (probePageRowCall .last false true) none
+#eval expectWhereProved "a removal at an index ends a page whose extent is proved filled"
+  (probePageRowCall .filled true false) (some "REF-2")
+
+/-- The question each reference is kept by, proved only at the node given. -/
+def probePageFact (below : Bool) (node : Nat) : Lowered :=
+  { probePageRowCall .last false below with
+    facts := [(0, .ltPageCount "Paged<u64>" 0 (B "w")), (0, .ltLen 0 (at_ "w" [.page "Paged<u64>" 0])),
+      (0, .ltLen 0 (via "held"))]
+    nodeFacts := [((0, node), .pageFilled "Paged<u64>" 0 (if below then .index 0 else .whole (via "held")) (B "w"))] }
+#eval expectVerdict "a page's extent proved filled after a take" (probePageFact false 3) none
+#eval expectVerdict "a page's extent proved filled only before a take" (probePageFact false 2) (some "REF-2")
+#eval expectVerdict "a page's element proved filled after a take" (probePageFact true 3) none
+#eval expectVerdict "a page's element proved filled only before a take" (probePageFact true 2) (some "REF-2")
+
+/-- `held` formed at or below a window of a parameter, then a function's take
+on the window, whose path is written again with `window 2` where `held` was
+formed with `window 1`, and then a read through `held`. -/
+def probeWindowCall (params : List (String × T × BindMode)) (syms : List (Sym × String))
+    (window : Nat → List (StepR T) → RPlace T) (below : List (StepR T)) (heldTy : T) (read : List (StepR T)) :
+    Lowered :=
+  { prog := [
+      { params, syms, row := [rowWrites ((params.map (·.1)).headD "")],
+        locals := [("held", heldTy, .ref), ("seen", "u64", .own)],
+        nodes := [
+          nd [.formRef "held" (window 1 below)] [1],
+          nd [.call 1 [.ref (window 2 [])] [window 2 [.part "Paged<u64>" .last], window 2 [.measure Layout.len]]
+            none false] [2],
+          nd [.init "seen" (.leaf (bare (via "held" read)))] [3],
+          nd [.scopeExit [params.map (·.1) ++ ["held", "seen"]]] [4],
+          nd [retUnit] []] },
+      { params := [("window", "Paged<u64>", .ref)], nodes := [nd [retUnit] []] }] }
+
+/-- `held` at or below `rows^[0].inner`, as in
+`ref2-pos-run-element-page-reference-after-user-length-ensures`: each writing
+of the index has its own symbol, 1 and 2. -/
+def probeRewrittenIndex : List (StepR T) → T → List (StepR T) → Lowered :=
+  probeWindowCall [("rows", "Range<Box<Paged<u64>>>", .ref)] []
+    fun i s => via "rows" ([.index "Range<Box<Paged<u64>>>" (.at i), .field 0] ++ s)
+/-- `held = &window^.pages[number]`, as in
+`ref2-pos-page-reference-symbolic-index-after-user-length-ensures`. -/
+def symbolicPage : Lowered :=
+  probeWindowCall [("window", "Paged<u64>", .ref), ("number", "u64", .own)] [(3, "number")]
+    (fun _ s => via "window" s) [.page "Paged<u64>" 3] "Range<u64>" [.index "Range<u64>" 4]
+/-- `held = &p.inner.pages[0]` in a box, as in
+`ref2-pos-box-held-page-reference-after-user-length-ensures`. -/
+def boxedPage : Lowered :=
+  probeWindowCall [("p", "Box<Paged<u64>>", .ref)] []
+    (fun _ s => via "p" ([.field 0] ++ s)) [.page "Paged<u64>" 3] "Range<u64>" [.index "Range<u64>" 4]
+/-- The rules the model rejects by, where the derivation proves every bound up
+to the call, and after it only those of the window at index `own`. No two
+values are distinct, and only the pairs `les` are ordered. -/
+def rulesWhereAfter (own : Sym) (L : Lowered) (les : List (Sym × Sym) := []) : List String :=
+  (checkOwnership pcells (fun _ j q => match q with
+    | .ne .. | .lt .. | .apart .. => false
+    | .le a b => a == b || les.contains (a, b)
+    | .pageFilled _ _ _ b | .ltLen _ b | .leLen _ b =>
+      decide (j < 2) || b.steps.all fun | .index _ i => i == own | _ => true
+    | _ => true) L.prog).map (·.rule)
+def expectRules (name : String) (got want : List String) : IO Unit := do
+  if got != want then throw (IO.userError s!"probe fails: {name}, want {want}, got {got}")
+def rewrittenPage := probeRewrittenIndex [.page "Paged<u64>" 3] "Range<u64>" [.index "Range<u64>" 4]
+def rewrittenElement := probeRewrittenIndex [.index "Paged<u64>" 3] "u64" []
+-- The bound is asked of the window the reference was formed into, at index 1.
+#eval expectRules "a page filled in its own window, the index written again" (rulesWhereAfter 1 rewrittenPage) []
+#eval expectRules "a page not proved filled in its own window" (rulesWhereAfter 2 rewrittenPage) ["REF-2"]
+#eval expectRules "an element not proved filled in its own window" (rulesWhereAfter 2 rewrittenElement) ["REF-2"]
+
+/-- The rules the model rejects by, where of the questions about a page the
+derivation proves those `filled` accepts, and also every bound and `4 <= 5`. -/
+def rulesWhereFilled (filled : PagePart T → Bool) (L : Lowered) : List String :=
+  (checkOwnership pcells (fun _ _ q => match q with
+    | .ne .. | .lt .. | .apart .. => false
+    | .le a b => a == 4 && b == 5
+    | .pageFilled _ _ part _ => filled part
+    | _ => true) L.prog).map (·.rule)
+def isWhole : PagePart T → Bool | .whole _ => true | _ => false
+#eval expectRules "a page at a symbolic index proved filled" (rulesWhereFilled isWhole symbolicPage) []
+#eval expectRules "a page at a symbolic index not proved filled" (rulesWhereFilled (fun _ => false) symbolicPage) ["REF-2"]
+#eval expectRules "a page of a boxed window proved filled" (rulesWhereFilled isWhole boxedPage) []
+#eval expectRules "a page of a boxed window not proved filled" (rulesWhereFilled (fun _ => false) boxedPage) ["REF-2"]
+#eval expectRules "a page not proved filled after a function's removal"
+  (rulesWhereFilled (fun _ => false) (probePageRowCall .filled false false)) ["REF-2"]
+
+/-- `held = &w.pages[0][lo..hi]`, then a function's take. -/
+def pageRange : Lowered :=
+  probeRowCall "Paged<u64>" (u 1) (.formRange "held" (at_ "w" [.page "Paged<u64>" 3]) 4 5) "Range<u64>"
+    (via "held" [.index "Range<u64>" 6]) .last false []
+#eval expectRules "a range of a page proved filled to its end" (rulesWhereFilled (· == .upto 5) pageRange) []
+#eval expectRules "a range of a page not proved filled to its end"
+  (rulesWhereFilled (· != .upto 5) pageRange) ["REF-2"]
+
+/-- `a = &w.pages[0]`, then `b = &w.pages[0]` formed again, each with its own
+symbol, then a function's take that proves only the extent `a` captured
+filled, and a read through `read`. -/
+def probePageTwice (read : String) : List String :=
+  let page (k : Nat) := at_ "w" [.page "Paged<u64>" (.at k)]
+  let L : Lowered := { prog := [
+    { locals := [("w", "Paged<u64>", .own), ("a", "Range<u64>", .ref), ("b", "Range<u64>", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 2 3 0 [some (u 1), some (u 2), none])))] [1],
+        nd [.formRef "a" (page 1)] [2],
+        nd [.formRef "b" (page 2)] [3],
+        nd [.call 1 [.ref (B "w")] [at_ "w" [.part "Paged<u64>" .last], at_ "w" [.measure Layout.len]] none false] [4],
+        nd [.init "seen" (.leaf (bare (via read [.index "Range<u64>" 4])))] [5],
+        nd [.scopeExit [["w", "a", "b", "seen"]]] [6],
+        nd [retStatus 0] []] },
+    { params := [("window", "Paged<u64>", .ref)], nodes := [nd [retUnit] []] }] }
+  rulesWhereFilled (· == .whole (via "a")) L
+#eval expectRules "the page captured first stays" (probePageTwice "a") []
+#eval expectRules "the page captured again ends" (probePageTwice "b") ["REF-2"]
+
+/-- A window of length `n` beside a reference holding page `k`'s extent as
+captured at length `was`; the fixture's pages hold four elements. -/
+def pageQueryOf (was held n k : Nat) (part : PagePart T) : Bool :=
+  let window (n : Nat) := storage n 8 0 ((List.range 8).map fun i => if i < n then some (u i) else none)
+  let store (n : Nat) : Store := (({} : Store).setRoot (.binding ([], 0) "w") (some (.owned (window n))))
+  match selStep pcells Sym.own (store was) (.one (Place.binding ([], 0) "w")) (.page "Paged<u64>" (.at held)) with
+  | some (.elems q es) => (Query.pageFilled "Paged<u64>" (.at k) part (B "w")).holds pcells Sym.own
+      ((store n).setRoot (.binding ([], 0) "held") (some (.range q es []))) ([], 0)
+  | _ => false
+def pageQuery (was n k : Nat) (part : PagePart T) : Bool := pageQueryOf was k n k part
+-- A variable that may name page 0 or page 1 and holds the full page 0 owes page
+-- 1 nothing, and page 0 its four elements.
+#guard pageQueryOf 5 0 5 1 (.whole (via "held")) && pageQueryOf 5 0 5 0 (.whole (via "held"))
+#guard !pageQueryOf 5 0 3 0 (.whole (via "held")) && !pageQueryOf 5 1 4 1 (.whole (via "held"))
+-- The extent [0, 2) is filled at length 2 and not at 1. A full page 0, captured
+-- at length 6, stays filled at 4 though the window is shorter than it was.
+#guard pageQuery 2 2 0 (.whole (via "held")) && !pageQuery 2 1 0 (.whole (via "held"))
+#guard pageQuery 6 4 0 (.whole (via "held")) && !pageQuery 6 3 0 (.whole (via "held"))
+#guard pageQuery 6 6 1 (.whole (via "held")) && !pageQuery 6 5 1 (.whole (via "held"))
+-- An element and a range below page 1 reach offsets 4 and 6 of the window.
+#guard pageQuery 6 5 1 (.index 0) && !pageQuery 6 4 1 (.index 0)
+#guard pageQuery 6 6 1 (.upto 2) && !pageQuery 6 5 1 (.upto 2)
 
 /-- `held = &w[0][0]` or `held = &w[0]` in a window of windows, `0 < w.len`
 proved throughout. The call may replace the element 0 whole, a proper prefix
