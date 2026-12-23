@@ -1979,9 +1979,11 @@ theorem set?_isSome : ∀ (ps : Parts) (i : Nat) (c w : Option Owned),
 
 /-- A value that writing a part of `o` gives, and that holds that part,
 holds there what was written, and writing that part of `o` anew is writing
-it in that value. -/
+it in that value. A map's entry takes only an entry's value, so the value
+written is an aggregate. -/
 theorem setAt_single (o p : Owned) (i : Nat) (m m' : Owned)
-    (h : (o.setAt [i] (some m)).getD o = p) (hi : (p.at? [i]).isSome = true) :
+    (h : (o.setAt [i] (some m)).getD o = p) (hi : (p.at? [i]).isSome = true)
+    (parts : ∃ hp tg ps, p = .agg hp tg ps) :
     p.at? [i] = some m ∧ o.setAt [i] (some m') = p.setAt [i] (some m') := by
   cases o
   case agg hp tg ps =>
@@ -2005,6 +2007,15 @@ theorem setAt_single (o p : Owned) (i : Nat) (m m' : Owned)
       · simp only [Owned.at?, WinFacts.get?_set?_self ps i (some m) ps1 hs]
       · show (ps.set? i (some m')).map (Owned.agg hp tg) = (ps1.set? i (some m')).map (Owned.agg hp tg)
         rw [set?_set? ps i (some m) (some m') ps1 hs]
+  case keyed s =>
+    obtain ⟨hp, tg, ps, rfl⟩ := parts
+    have h' : (s.set? i (some m)).getD (.keyed s) = .agg hp tg ps := h
+    cases hs : s.set? i (some m) with
+    | none => rw [hs] at h'; cases h'
+    | some v =>
+      obtain ⟨_, rfl, _⟩ := Sparse.set_spec hs
+      rw [hs] at h'
+      cases h'
   all_goals
     subst h
     first
@@ -2038,7 +2049,7 @@ agrees with whatever the earlier one agreed with. -/
 theorem pair_keeps (l s h1 h2 : Int) (a : Owned)
     (h : hiOver a (pairV l h1 s) = pairV l h1 s) : hiOver a (pairV l h2 s) = pairV l h2 s := by
   rw [hiOver_eq] at h ⊢
-  obtain ⟨_, hset⟩ := setAt_single a _ 1 _ (u h2) h rfl
+  obtain ⟨_, hset⟩ := setAt_single a _ 1 _ (u h2) h rfl ⟨_, _, _, rfl⟩
   rw [hset] <;> rfl
 
 /-- Slots that each agree so keep the agreement part by part. -/
@@ -2093,7 +2104,7 @@ theorem slots_keep (o0 : Owned) (qs1 qs2 : Parts)
       change (o0.setAt [Layout.slots] (some (.agg false 0 (Parts.overlayWith hiOver ps qs2)))).getD o0 =
         .arrayParts 2 qs2
       obtain ⟨hat, hset⟩ := setAt_single o0 _ Layout.slots _
-        (.agg false 0 (Parts.overlayWith hiOver ps qs2)) h0 rfl
+        (.agg false 0 (Parts.overlayWith hiOver ps qs2)) h0 rfl ⟨_, _, _, rfl⟩
       have hat' : some (Owned.agg false 0 qs1) = some (.agg false 0 (Parts.overlayWith hiOver ps qs1)) := hat
       have hps : qs1 = Parts.overlayWith hiOver ps qs1 := (Owned.agg.inj (Option.some.inj hat')).2.2
       rw [hset, hk ps hps.symm] <;> rfl
@@ -5087,7 +5098,7 @@ example (direct : Bool) (es : List Place) :
     rcases h with ⟨rfl, rfl⟩
     refine ⟨rfl, RelProbe.entryOf "p" refTy passed, rfl, ?_,
       Or.inr ⟨passed, argName direct, RelProbe.entryOf (argName direct) refTy passed, rfl, ?_, rfl, rfl,
-        Or.inr ⟨pl "xs", es, rfl⟩, ?_⟩⟩ <;> cases direct <;> rfl
+        Or.inr ⟨pl "xs", es, [], rfl⟩, ?_⟩⟩ <;> cases direct <;> rfl
 
 -- Read the two equalities from ArgsBind itself. Changing only the caller's
 -- history must fail even when both sides still hold the same range.
@@ -5151,7 +5162,7 @@ example (direct : Bool) :
   intro e he
   obtain rfl := List.mem_singleton.mp he
   refine ⟨rfl, Or.inr ⟨argName direct, T.arr u64, rfl, ?_, ?_, rfl,
-    Or.inr ⟨pl "xs", [slot 1], rfl⟩⟩⟩ <;> cases direct <;> rfl
+    Or.inr ⟨pl "xs", [slot 1], [], rfl⟩⟩⟩ <;> cases direct <;> rfl
 
 -- A return frame must still name the caller's exact selection. The two-slot
 -- control distinguishes order even though the base and the set are the same.
@@ -5167,7 +5178,7 @@ example (direct : Bool) :
   intro e he
   obtain rfl := List.mem_singleton.mp he
   refine ⟨rfl, Or.inr ⟨argName direct, T.arr u64, rfl, ?_, ?_, rfl,
-    Or.inr ⟨pl "xs", [slot 0, slot 1], rfl⟩⟩⟩ <;> cases direct <;> rfl
+    Or.inr ⟨pl "xs", [slot 0, slot 1], [], rfl⟩⟩⟩ <;> cases direct <;> rfl
 
 private theorem returnedCapture {direct : Bool} {st : Cx} {v : SValuation} {es : List Place}
     (h : ReturnArgs cx st (lookupCall direct) v [RelProbe.entryOf "p" refTy (.range (pl "xs") es)]) :
@@ -8069,7 +8080,7 @@ def saved := RangeChoice.cap "xs" [0]
 def original := storeOf [("xs", .owned oneSlot), ("r", saved)]
 def start : ArrivalAt env :=
   { entry := original, store := original, took := machine.took, place := machine.place,
-    history := #[⟨[], .refBind (rootOf "r") [slot 0] (some (pl "xs")), [], false⟩] }
+    history := #[⟨[], .refBind (rootOf "r") [slot 0] ⟨some (pl "xs"), []⟩, [], false⟩] }
 def write (p : Place) : Event := ⟨[], .access { kind := .write, place := p }, [], false⟩
 def visit (cap : Held) : ArrivalAt env :=
   { start with
@@ -8507,7 +8518,7 @@ def cut := slice "i0" "i1" (some "r")
 def inputs := (witnessFor [slot 0] 1).supply
   [("s", some (.range (pl "xs") [slot 0])), ("length", some (o 1))]
 def bind (b : Place) (es : List Place) : Event :=
-  ⟨[], .refBind (rootOf "r") es (some b), [], false⟩
+  ⟨[], .refBind (rootOf "r") es ⟨some b, []⟩, [], false⟩
 def firstBind := bind (pl "xs") [slot 0]
 def ended : History := #[firstBind, ⟨[], .scopeEnd [rootOf "r"], [], false⟩]
 def visit (h : History) : ArrivalAt traced :=
@@ -8523,7 +8534,7 @@ def rebound := ended.push (bind (pl "xs") [slot 1])
 #guard !accepts rebound
 #guard !accepts (ended.push (bind (pl "other") [slot 0]))
 #guard !accepts #[] && accepts (ended.push firstBind)
-#guard !accepts #[⟨[], .refBind (rootOf "r") [slot 0] none, [], false⟩]
+#guard !accepts #[⟨[], .refBind (rootOf "r") [slot 0] ⟨none, []⟩, [], false⟩]
 
 def ordered (es : List Place) (i : Nat := 1) :=
   let st := ({} : State traced).applyAll
@@ -10206,6 +10217,20 @@ def after : ArrivalAt layout :=
 #guard coveredBy (st.perform (Length.act 2)) after (v vacant)
 
 end Vacant
+
+/-! A map takes no value but an `Option` at an entry, while a part of an
+aggregate takes any. A version whose written path ended at an entry could
+refuse a content the store's part took, so no place a path names lies directly
+in a map (`Owned.partAt`). -/
+namespace Entry
+
+def map : Owned := .keyed .nil
+
+#guard (map.setAt [0] none).isSome && (map.setAt [0] (some (.agg false 1 (Parts.ofList [some (u 1)])))).isSome
+#guard (map.setAt [0] (some (u 1))).isNone && !map.partAt [0]
+#guard (Vacant.vacant.setAt [1] (some (u 1))).isSome && Vacant.vacant.partAt [1]
+
+end Entry
 
 end WriteGaps
 

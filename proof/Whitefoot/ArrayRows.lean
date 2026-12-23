@@ -1,6 +1,6 @@
 import Whitefoot.Literals
 import Whitefoot.TypeCells
-import Whitefoot.Value
+import Whitefoot.Prelude.Storage
 
 namespace Kernel
 
@@ -15,17 +15,15 @@ def arrayCount (s : String) : { n : Option Nat // n = s.toNat? } := by
       String.Slice.forIn_eq_forIn_toList, String.Slice.foldl_eq_foldl_toList, String.copy_toSlice]
   exact ⟨_, h⟩
 
-/-- The prelude function `array_filled::<T, N>(value: v)`: an array of `N`
-elements of the integer type `T`, each `v` [OP-13]. It stands in for the
-prelude's row until the prelude is modeled (#766); the provisional rows of
-the fixtures read the same definition (`Fixtures/Provisional.lean`). -/
+/-- The provisional source rows read PRE-1's integer array construction
+by name until the full source projection (#762) resolves its callee. -/
 def arrayFilledRow (targs : List String) (xs : List Owned) : Except String Owned :=
   match targs, xs with
   | [t, n], [.int bits signed v] =>
     match (intSuffixes.find? (·.1 == t)).map (·.2), (arrayCount n).val with
     | some (b, s), some count =>
       if b == bits && s == signed then
-        .ok (Owned.fullArray (List.replicate count (.int bits signed v)))
+        .ok (Prelude.arrayFilled count (.int bits signed v))
       else .error "array_filled's value is not of its element type"
     | _, _ => .error "array_filled's type arguments are outside the provisional rows"
   | _, _ => .error "array_filled takes an element type and a count, and one value"

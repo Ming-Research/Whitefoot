@@ -269,6 +269,13 @@ For a reachable layout cycle L3 requires a report or, only outside `Regular`, an
 L3 checks the draft's full ordered layout cycle even when its length grows exponentially, leaving structural limits on expansion and the cost proof to the work on generics.
 - rejected: an agent proposed waiting for structural limits before correcting the layout model; the architect rejected it for the owner, because that would delay the fixes for missed cycles and wrong sites and the proofs will still apply to programs within those limits.
 
+### decision lean-expansion-limit-grows-with-written-code
+The Lean model has each module's verdict alone judge, apart from FN-6, a limit of 16 argument vectors at a target for each open application written on the way there.
+- rejected: an agent proposed 4 vectors for each open application; the overseer rejected it for the owner, because containers of containers and libraries built in several layers would reach the limit more easily.
+- rejected: an agent proposed at most 16 vectors at each target; the overseer rejected it for the owner, because a large generic module in which nothing multiplies would be refused, and its writer would have to keep a copy of the code for concrete types.
+- rejected: an agent proposed counting again at composition over every module's body; the owner rejected it, because a change to a library's body could then make a user who changed nothing stop compiling.
+- rejected: an agent proposed writing the expansions a public generic function causes in its interface; the owner rejected it, because it adds syntax and a list to maintain for each such function, and the interface would expose what a body uses.
+
 ### decision l3-piece-14-is-proved-in-five-parts
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks in nine parts and MOD-9.
 - rejected: an agent proposed proving piece 14 in one item; the architect rejected it for the owner, because the correction would reach main only with all its proofs, written one after another, while other pieces used the incorrect statements.
@@ -690,6 +697,14 @@ The draft's coverage list counts the lines under a heading before its first rule
 ### decision machine-records-what-ownership-reads
 The draft's machine carries each release's type walk, holds a range reference as its base place and its element places in order, and records reference bindings and scope ends in its trace.
 - rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.
+
+### decision lean-map-entries-have-stable-sparse-places
+Each byte sequence has a stable place in the Lean machine's sparse map, read as `None` without a write until set, so growth keeps references and nested maps use ordinary release.
+- rejected: an agent proposed a separate layer translating logical places to dense slots; the architect rejected it for the owner, because lookup, growth, reference transfer and release would each require a proof that the two layers agree.
+
+### decision lean-references-carry-their-selecting-key-sets
+Lean references carry their targets and selecting key sets through aliases, projections and calls, so a write to a selecting set invalidates even an empty or unchanged selection.
+- rejected: an agent proposed tracking dependencies in a separate table; the architect rejected it for the owner, because every transfer, rebinding and scope exit would need to update the table and preserve its agreement with the references.
 
 ### decision update-target-is-marked-on-the-access
 The machine marks an in-place update's take and records the old value, realization matches its place and value to the destination and first argument, and reference validity treats the take as a write.

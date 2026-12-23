@@ -28,8 +28,8 @@ private theorem Earlier.kill (ha : Earlier h input a) (x : String) :
     Earlier h input (a.kill x) := ha
 
 private theorem Earlier.bindRef (ha : Earlier h input a) {x : String} (ne : h.name ≠ x)
-    (ls : List (Loc Ty)) (subjects : RefSubjects Ty) {capturedRange : Bool} :
-    Earlier h input (a.bindRef x ls subjects capturedRange) := by
+    (ls : List (Loc Ty)) (subjects : RefSubjects Ty) {capturedRange : Bool} {deps : List (SelectionDep Ty)} :
+    Earlier h input (a.bindRef x ls subjects capturedRange deps) := by
   intro valid mem
   rcases List.mem_append.mp mem with old | fresh
   · exact ha valid (List.mem_filter.mp old).1
@@ -140,6 +140,13 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
     split
     · exact ha
     · exact ha.form c (x := x) (by simpa [refWrites, Ev.boundRefs] using free) _
+  | formEntries x m keys i =>
+    have ne : h.name ≠ x := by simpa [refWrites, Ev.boundRefs] using free
+    simp only [evStep]
+    split
+    · unfold AState.bindEntries
+      exact ha.bindRef ne _ _
+    all_goals exact ha
   | selectRef p v bs =>
     simp only [evStep]
     split

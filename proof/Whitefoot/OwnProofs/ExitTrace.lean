@@ -18,9 +18,9 @@ open Creation ExitFacts
 variable {C P Ty : Type} {u v : Store} {t : History} {s a : StrandId}
 
 def Logged (u : Store) (t : History) : Prop :=
-  ∀ r x ts, u.root? r = some x → x.targets = some ts → recorded t 0 r ts x.base
+  ∀ r x ts, u.root? r = some x → x.targets = some ts → recorded t 0 r ts x.support
 
-private theorem keep_record {r : Root} {ts : List Place} {base : Option Place}
+private theorem keep_record {r : Root} {ts : List Place} {base : RefSupport}
     (h : recorded t 0 r ts base) (e : Event) (same : lastBind (t.push e) r = lastBind t r) :
     recorded (t.push e) 0 r ts base := by
   obtain ⟨i, lo, last, b, at_i, kind⟩ := h
@@ -57,7 +57,7 @@ private theorem Logged.set (h : Logged u t) (r : Root) (w : Option Held)
 
 private theorem Logged.bind (h : Logged u t) {r : Root} {x : Held} {ts : List Place}
     (hx : x.targets = some ts) :
-    Logged (u.setRoot r (some x)) (t.push ⟨s, .refBind r ts x.base, a, false⟩) := by
+    Logged (u.setRoot r (some x)) (t.push ⟨s, .refBind r ts x.support, a, false⟩) := by
   intro q y ys hq hy
   by_cases e : q = r
   · subst q
@@ -66,7 +66,7 @@ private theorem Logged.bind (h : Logged u t) {r : Root} {x : Held} {ts : List Pl
     rw [hx] at hy
     cases hy
     exact ⟨t.size, Nat.zero_le _, by simp [last_push],
-      ⟨s, .refBind r ts x.base, a, false⟩, by simp, rfl⟩
+      ⟨s, .refBind r ts x.support, a, false⟩, by simp, rfl⟩
   rw [Store.root?_setRoot_other u _ e] at hq
   exact keep_record (h _ _ _ hq hy) _ (by simp [last_push, Ne.symm e])
 

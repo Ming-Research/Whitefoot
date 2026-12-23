@@ -1,4 +1,12 @@
 import Fixtures.Provisional
+import Fixtures.Prelude
+import Fixtures.PreludeCalls
+import Fixtures.PreludeCallsTesting
+import Fixtures.PreludeRealization
+import Fixtures.MapPlaces
+import Fixtures.MapReferences
+import Fixtures.MapReferencesTesting
+import Fixtures.MapScans
 import Fixtures.FragmentRelations
 import Fixtures.Examples
 import Fixtures.Orders
@@ -77,6 +85,7 @@ import Fixtures.NominalFunctions
 import Fixtures.NominalFunctionsTesting
 import Fixtures.LayoutCycles
 import Fixtures.RecursionInputs
+import Fixtures.ExpansionLimit
 import Fixtures.ExtraGenericArguments
 import Fixtures.ExtraGenericArgumentsProbes
 import Fixtures.VerdictInputs

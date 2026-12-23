@@ -72,6 +72,22 @@ theorem under_slots {R : Root} {sub : Subscript} {q : Place} {h c : Nat} {offs :
     (hq : q.root = R) : under R (.elems q (slotPlaces sub q h c offs)) :=
   ⟨hq, fun e he => (slots_root e he).trans hq⟩
 
+/-- The entries a key set selects in a map lie under the map's root. -/
+theorem entriesAt_under {R : Root} {q : Place} {code : Nat} {y : Sel} (hq : q.root = R)
+    (h : entriesAt q code = some y) : under R y := by
+  unfold entriesAt at h
+  cases hk : Prelude.KeySet.capturedKeys code with
+  | none => simp [hk] at h
+  | some keys =>
+    simp only [hk] at h
+    by_cases nd : (keys.map q.entry).Nodup
+    · simp only [nd, ↓reduceIte, Option.some.injEq] at h
+      subst h
+      refine ⟨hq, fun e he => ?_⟩
+      obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
+      exact hq
+    · simp [nd] at h
+
 omit [DecidableEq Ty] in
 /-- A step other than a referent step selects under the root it starts at. -/
 theorem selStep_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Root} {z y : Sel}
@@ -94,6 +110,20 @@ theorem selStep_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Ro
       simp only [selStep, Option.some.injEq] at h
       subst h
       exact hq
+    case key i =>
+      simp only [selStep] at h
+      split at h
+      all_goals first
+        | (simp only [Option.some.injEq] at h
+           subst h
+           exact hq)
+        | cases h
+    case keys i =>
+      simp only [selStep] at h
+      split at h
+      all_goals first
+        | exact entriesAt_under hq h
+        | cases h
     case index t i =>
       simp only [selStep] at h
       cases hd : descriptor st q with
@@ -463,21 +493,23 @@ theorem anchor_outside {st : Store} {act : ActId} {i : Nat} {v : Held} {x : Sel}
     simp only [Held.sel?, Option.some.injEq] at hx
     subst hx
     exact ne q (by simpa [Held.targets] using pass.1)
-  | range b es =>
+  | range b es ks =>
     simp only [Held.sel?, Option.some.injEq] at hx
     subst hx
-    exact ne b (by simpa [Held.base] using pass.2)
+    have hb : b ∈ (Held.range b es ks).support.places := by
+      simp [Held.support, Held.base, RefSupport.places]
+    exact ne b (List.all_eq_true.mp pass.2 b hb)
 
 omit [DecidableEq Ty] in
 theorem selects_sel {h : Held} {x : Sel} (hs : h.selects x = true) : h.sel? = some x := by
   cases h <;> cases x <;> simp_all [Held.selects, Held.sel?]
 
 omit [DecidableEq Ty] in
-theorem held_of {h : Held} {z : Sel} (hz : h.sel? = some z) : h = RowBinding.heldOf z := by
+theorem held_of {h : Held} {z : Sel} (hz : h.sel? = some z) : h = z.capture h.selectors := by
   cases h with
   | owned w => simp [Held.sel?] at hz
-  | ref q => cases hz; rfl
-  | range b es => cases hz; rfl
+  | ref q ks => cases hz; rfl
+  | range b es ks => cases hz; rfl
 
 omit [DecidableEq Ty] in
 /-- What a self-call's preparation checks of one reference argument. -/
@@ -493,7 +525,7 @@ theorem prepared_at {c : Ctx Ty} {val : Valuation} {act : ActId} {args : List (A
   | none => simp [hv] at one
   | some v =>
     rw [hv] at one
-    obtain ⟨x, hx, sel⟩ := any_witness one
+    obtain ⟨x, hx, sel⟩ := any_witness (Bool.and_eq_true_iff.mp one).1
     exact ⟨v, x, rfl, hx, sel⟩
 
 /-- The static accesses of a call's argument: its operand's, or its
@@ -1246,8 +1278,8 @@ theorem start_now (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} 
         cases hz : held.sel? with
         | none => simp [hsr, hz] at started
         | some z =>
-          have atS : s.root? (.binding d.f.act r) = some (RowBinding.heldOf z) := by
-            rw [sSource _ notW, hsr, held_of hz]
+          have atS : s.root? (.binding d.f.act r) = some (z.capture held.selectors) :=
+            (sSource _ notW).trans (hsr.trans (congrArg some (held_of hz)))
           rcases id cut with ⟨_, _, row, path, _⟩
           have newest := RowBinding.prefix_newest path (d.cut_claims cut) d.f.act r atS
           have lookupEq := d.written_lookup (x := r) cut (bound_of_lookup d.toRowRun hsplit hl)
