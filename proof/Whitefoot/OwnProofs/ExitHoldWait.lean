@@ -180,21 +180,19 @@ theorem joining_done {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st :
       | (simp only [hw] at h; done)
       | (simp only [hw] at h; cases h)
 
-/-- The results a join writes leave a root that holds a reference where it is, when no
-joined strand's result goes to the root. -/
-theorem joinPhase_same {s : StrandId} {sr : StrandReach} {r : Root} {q : Place}
+/-- The results a join writes leave a root the place of each of them spares. -/
+theorem joinPhase_same {s : StrandId} {sr : StrandReach} {r : Root}
     {ids : List StrandId} {m3 m4 : Machine P} (hj : joinResults m3 s sr ids = .ok m4)
-    (hr : m3.store.root? r = some (.ref q))
-    (hne : ∀ i ∈ ids, ∀ x ∈ m3.strands, x.id = i → ∀ d, x.resultTo = some d → d.path = [] →
-      d.root ≠ r)
+    (hsp : ∀ i ∈ ids, ∀ x ∈ m3.strands, x.id = i → ∀ d, x.resultTo = some d →
+      StoreSame.Spares m3.store r d)
     (hsr : sr.redirect = []) : RootKept.Same r m3.store m4.store := by
-  refine StoreSame.joinResults_same ids m3 m4 hj hr ?_
-  intro i hi x hx hxi d hd hp
+  refine StoreSame.joinResults_same ids m3 m4 hj ?_
+  intro i hi x hx hxi d hd
   have e : d.redirectBy sr.redirect = d := by
     rw [hsr]
     first | rfl | simp [Place.redirectBy]
-  rw [e] at hp ⊢
-  exact hne i hi x hx hxi d hd hp
+  rw [e]
+  exact hsp i hi x hx hxi d hd
 
 /-- Ending activations after the event that records them keeps a root no ended activation
 names. -/
@@ -205,15 +203,15 @@ theorem tail_same {r : Root} {m4 : Machine P} {s : StrandId} {acts : List ActId}
   rw [Machine.emit_store] at h
   exact h
 
-/-- The step of a strand at a join keeps a root that holds a reference, when no joined
-strand's result goes to it and no joined strand's first activation owns it. -/
+/-- The step of a strand at a join keeps a root the place of each result spares, when no
+joined strand's first activation owns it. -/
 theorem joining_same {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : Strand P}
-    {e : List Effect} {ids : List StrandId} {next : P} {r : Root} {q : Place}
+    {e : List Effect} {ids : List StrandId} {next : P} {r : Root}
     (hend : m.ended = none) (hs : m.strand? s = some st) (hc : st.completed = false)
     (hx : m.exhausted env = false) (hp : st.pending = []) (hm : st.mode = .joining ids [] next)
-    (hred : st.redirect = []) (hr : m.store.root? r = some (.ref q))
-    (hne : ∀ i ∈ ids, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d → d.path = [] →
-      d.root ≠ r)
+    (hred : st.redirect = [])
+    (hsp : ∀ i ∈ ids, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
+      StoreSame.Spares m.store r d)
     (hact : ∀ i ∈ ids, ∀ y, r ≠ Root.binding (i, 0) y)
     (h : stepStrand c env m s = .next m₂ e) : RootKept.Same r m.store m₂.store := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
@@ -226,9 +224,10 @@ theorem joining_same {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st :
       cases h
       simp only [reduceCells] at h₃
       cases h₃
-      have s1 := joinPhase_same h₄ (by simpa only [Machine.emit_store] using hr)
-        (fun i hi x hx' hxi d hd hdp =>
-          hne i hi x (by simpa only [Machine.emit_strands] using hx') hxi d hd hdp)
+      have s1 := joinPhase_same (r := r) h₄
+        (fun i hi x hx' hxi d hd => by
+          rw [Machine.emit_store]
+          exact hsp i hi x (by simpa only [Machine.emit_strands] using hx') hxi d hd)
         (reach_redirect_nil _ hred)
       rw [Machine.emit_store] at s1
       refine s1.trans ?_
@@ -293,9 +292,9 @@ theorem joining_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {s
     · rfl
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
     intro a x hpr
-    obtain ⟨o, ho⟩ := pr_ref hinv hpr
-    refine joining_same hend hs hc hx hp hm hred ho ?_ ?_ h
-    · intro i hi x' hx' hxi d hd hdp hroot
+    refine joining_same hend hs hc hx hp hm hred ?_ ?_ h
+    · intro i hi x' hx' hxi d hd
+      refine .other fun hroot => ?_
       have hsa : strandAt m.strands i = some x' := by
         rw [← hxi]
         exact strand?_of_nodup nd hx'

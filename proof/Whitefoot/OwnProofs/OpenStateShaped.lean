@@ -32,186 +32,6 @@ namespace OpenStates
 
 open ExitFacts BinderSet Pr Strands ControlSame Hold
 
-/-! ## Writes at another root -/
-
-section Apart
-
-open RootKept
-
-variable {P : Type} {r : Root}
-
-theorem lifecycle_put {m m' : Machine P} {s : StrandId} {holding : List ObjId} {dest : Place} {v : Held}
-    (h : lifecycleWrite m s holding dest v = .ok m') : m.store.put dest (some v) = some m'.store := by
-  simp only [lifecycleWrite] at h
-  split at h
-  · rename_i t hd hp
-    cases h
-    rw [Machine.emit_store]
-    exact hp
-  · cases h
-
-theorem lifecycle_apart {m m' : Machine P} {s : StrandId} {holding : List ObjId} {dest : Place} {v : Held}
-    (h : lifecycleWrite m s holding dest v = .ok m') (off : dest.root ≠ r) : Same r m.store m'.store :=
-  put_same (lifecycle_put h) off
-
-theorem pairs_apart {s : StrandId} {holding : List ObjId} :
-    ∀ (pairs : List (Place × Held)) (m u : Machine P), writePairs m s holding pairs = .ok u →
-      (∀ pv ∈ pairs, pv.1.root ≠ r) → Same r m.store u.store
-  | [], m, u, h, _ => by
-    simp only [writePairs] at h
-    cases h
-    exact Same.refl _ _
-  | (p, v) :: rest, m, u, h, off => by
-    cases h1 : lifecycleWrite m s holding p v with
-    | error e => simp [writePairs, h1] at h
-    | ok m1 =>
-      simp only [writePairs, h1] at h
-      exact (lifecycle_apart h1 (off (p, v) List.mem_cons_self)).trans
-        (pairs_apart rest m1 u h fun pv mem => off pv (List.mem_cons_of_mem _ mem))
-
-theorem create_apart {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId} {kind : ObjKind}
-    {walk : Owned → List ObjId} {value : Owned} {dest : Place}
-    (h : create m s holding o kind walk value dest = .ok m') (new : r ≠ kind.root o) (off : dest.root ≠ r) :
-    Same r m.store m'.store := by
-  simp only [create] at h
-  refine Same.trans ?_ (lifecycle_apart h off)
-  rw [Machine.emit_store]
-  exact setRoot_same _ _ new
-
-theorem share_apart {m u : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId} {dest : Place}
-    (h : Kernel.share m s holding o dest = .ok u) (off : dest.root ≠ r) : Same r m.store u.store := by
-  simp only [Kernel.share] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (refine Same.trans ?_ (lifecycle_apart h off)
-       rw [Machine.emit_store]
-       exact Same.refl _ _)
-
-theorem release_apart {walk : Owned → List ObjId} {m u : Machine P} {pend : List Pending} {p : Place}
-    {s : StrandId} (h : Kernel.release walk m s p = .ok (u, pend)) (off : p.root ≠ r) :
-    Same r m.store u.store := by
-  unfold Kernel.release at h
-  split at h
-  · rename_i v t hg hp
-    have ht : Same r m.store t := put_same hp off
-    repeat' split at h
-    all_goals first
-      | (rw [RootsExist.handles h]; simp only [Machine.emit_store]; exact ht)
-      | (cases h; rw [Machine.emit_store]; exact ht)
-  · cases h
-
-theorem results_apart {s : StrandId} {sr : StrandReach} :
-    ∀ (ids : List StrandId) (m u : Machine P), joinResults m s sr ids = .ok u →
-      (∀ i ∈ ids, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
-        (d.redirectBy sr.redirect).root ≠ r) → Same r m.store u.store
-  | [], m, u, h, _ => by
-    simp only [joinResults] at h
-    cases h
-    exact Same.refl _ _
-  | i :: ids, m, u, h, off => by
-    simp only [joinResults] at h
-    have rest : ∀ (m1 : Machine P), Same r m.store m1.store → m1.strands = m.strands →
-        joinResults m1 s sr ids = .ok u → Same r m.store u.store := by
-      intro m1 s1 hst hj
-      refine s1.trans (results_apart ids m1 u hj ?_)
-      intro j hj' x hx
-      rw [hst] at hx
-      exact off j (List.mem_cons_of_mem _ hj') x hx
-    cases hx : m.strand? i with
-    | none =>
-      simp only [hx] at h
-      exact rest m (Same.refl _ _) rfl h
-    | some x =>
-      simp only [hx] at h
-      have xm : x ∈ m.strands := List.mem_of_find?_eq_some hx
-      have xi : x.id = i := by simpa using List.find?_some hx
-      cases hd : x.resultTo with
-      | none =>
-        simp only [hd] at h
-        exact rest m (Same.refl _ _) rfl h
-      | some d =>
-        cases hv : x.result with
-        | none => (simp only [hd, hv] at h) <;> cases h
-        | some v =>
-          simp only [hd, hv] at h
-          cases h3 : lifecycleWrite m s sr.writeHolding (d.redirectBy sr.redirect) v with
-          | error err => (simp only [h3] at h) <;> cases h
-          | ok m3 =>
-            simp only [h3] at h
-            exact rest m3 (lifecycle_apart h3 (off i List.mem_cons_self x xm xi d hd))
-              (lifecycleWrite_strands h3) h
-
-variable {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
-  {accs : List Access} {eff e : List Effect}
-
-theorem return_apart {rs : List Owned}
-    (h : applyControl env m1 st f callers (.ret rs) accs eff = .next m₂ e) (red : st.redirect = [])
-    (own : ∀ y, r ≠ Root.binding f.act y) (off : ∀ p ∈ f.dests, p.root ≠ r) : Same r m1.store m₂.store := by
-  have pairs : ∀ pv ∈ (if (!f.dests.isEmpty) = true then
-      (f.dests.map st.reached).zip (rs.map Held.owned) else []), pv.1.root ≠ r := by
-    intro pv mem
-    split at mem
-    · obtain ⟨at1, _⟩ := List.of_mem_zip mem
-      obtain ⟨d, hd, eq⟩ := List.mem_map.mp at1
-      rw [← eq, Strand.reached_nil red]
-      exact off d hd
-    · simp at mem
-  simp only [applyControl] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h
-       refine Same.of_eq ?_
-       first | rfl | (simp only [setStrand_store, Machine.emit_store]; done))
-    | (rename_i hw
-       cases h
-       simp only [setStrand_store]
-       exact lifecycle_apart hw fun eq => own _ eq.symm)
-    | (cases h
-       simp only [setStrand_store]
-       have wrote := pairs_apart _ _ _ ‹writePairs _ _ _ _ = .ok _› pairs
-       refine Same.trans ?_ wrote
-       rw [Machine.dropActivation_store, Machine.emit_store]
-       exact dropActivation_same _ _ own)
-    | (cases h
-       simp only [setStrand_store, Machine.lastReturn_store]
-       split
-       · exact Same.refl _ _
-       · exact dropActivation_same _ _ own)
-    | (exfalso; simp_all)
-
-/-- A return to a caller ends the activation, writes the results to the
-frame's destinations, as many as it has if it has any, and goes on with the
-caller on top. -/
-theorem return_caller {n n' : Machine P} {x : Strand P} {g : Frame P} {rest : List (Frame P)}
-    {results : List Owned}
-    (h : applyControl env n x f (g :: rest) (.ret results) accs eff = .next n' e) :
-    ∃ y, writePairs ((n.emit x.id (activationEnd n f.act)).dropActivation f.act) x.id x.writes
-        (if !f.dests.isEmpty then (f.dests.map x.reached).zip (results.map Held.owned) else []) = .ok y ∧
-      n' = y.setStrand { x with frames := g :: rest } ∧
-      (f.dests ≠ [] → results.length = f.dests.length) := by
-  simp only [applyControl, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Bool.and_false] at h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  rename_i length
-  split at h
-  · cases h
-  split at h
-  · first | cases h | simp at h
-  split at h
-  · rename_i y hw
-    cases h
-    refine ⟨y, hw, rfl, fun some => ?_⟩
-    cases hd : f.dests with
-    | nil => exact absurd hd some
-    | cons d ds => simpa [hd] using length
-  · cases h
-
-end Apart
-
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
 /-! ## The shape of the states a stack holds -/
@@ -247,14 +67,7 @@ theorem fit_same {tc : TypeCells Ty} {s s' : Store} {t : Ty} {o : ObjId} {L : Li
 theorem fit_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {o : ObjId} {E L : List Place}
     (off : ∀ q ∈ E, q.root ≠ .state o) (h : holdsFitExcept tc s t ⟨.state o, []⟩ (E ++ L) = true) :
     holdsFitExcept tc s t ⟨.state o, []⟩ L = true := by
-  have away : exemptUnder ⟨.state o, []⟩ E = [] := by
-    unfold exemptUnder
-    refine List.filterMap_eq_nil_iff.mpr fun q hq => ?_
-    have outer : (⟨.state o, []⟩ : Place).covers q = false :=
-      Bool.eq_false_iff.mpr fun c => off q hq (ov_covers_iff.mp c).1
-    have inner : q.covers ⟨.state o, []⟩ = false :=
-      Bool.eq_false_iff.mpr fun c => off q hq (ov_covers_iff.mp c).1.symm
-    simp [outer, inner]
+  have away : exemptUnder ⟨.state o, []⟩ E = [] := RowShape.exempt_none off
   have eq : exemptUnder ⟨.state o, []⟩ (E ++ L) = exemptUnder ⟨.state o, []⟩ L := by
     have split : exemptUnder ⟨.state o, []⟩ (E ++ L) =
         exemptUnder ⟨.state o, []⟩ E ++ exemptUnder ⟨.state o, []⟩ L := List.filterMap_append
@@ -649,7 +462,6 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
     (ret : ∀ r, ctl = .ret r → ∀ d ∈ f.dests, d.root ≠ .state o) :
     RootKept.Same (.state o) u m₂.store := by
   have away : ∀ (a : ActId) (x : String), Root.state o ≠ .binding a x := fun _ _ h => nomatch h
-  have plain : ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).redirect = [] := S.hred
   have off : ∀ q ∈ ctl.pendingDest, (∀ entry args dests n, ctl ≠ .call entry args dests n) →
       q.root ≠ .state o := by
     intro q hq other root
@@ -665,35 +477,19 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
   | atomicEnd n => exact .of_eq (atomicEnd_store hss)
   | call entry args dests resume => exact call_same hss (away _)
   | start entry args dest n walk => exact start_same hss (away _)
-  | ret r => exact return_apart hss S.hred (away _) (ret r rfl)
+  | ret r => exact ret_same hss S.hred (away _) fun d hd => .other (ret r rfl d hd)
   | share o' dest n =>
-    simp only [applyControl] at hss
-    split at hss
-    · rename_i m' hc
-      cases hss
-      simp only [setStrand_store]
-      refine share_apart hc ?_
-      rw [Strand.reached_nil plain]
-      exact off dest List.mem_cons_self (fun _ _ _ _ h => nomatch h)
-    · cases hss
+    exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self fun _ _ _ _ h => nomatch h))
   | create kind w v dest n =>
     cases kind with
     | shared =>
-      simp only [applyControl] at hss
-      split at hss
-      · rename_i m' hc
-        cases hss
-        simp only [setStrand_store, setCounts_store]
-        refine create_apart hc ?_ ?_
-        · intro same
-          have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
-          have fresh := WaitingCreate.unheld reach (strand?_of_nodup nd hy) f.origin
-          have eq : o = (f.origin, (M1.counts f.origin).creations) := Root.state.inj same
-          rw [S.hM1c] at eq
-          exact fresh (eq ▸ ho)
-        · rw [Strand.reached_nil plain]
-          exact off dest List.mem_cons_self (fun _ _ _ _ h => nomatch h)
-      · cases hss
+      refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self fun _ _ _ _ h => nomatch h))
+      intro same
+      have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
+      have fresh := WaitingCreate.unheld reach (strand?_of_nodup nd hy) f.origin
+      have eq : o = (f.origin, (M1.counts f.origin).creations) := Root.state.inj same
+      rw [S.hM1c] at eq
+      exact fresh (eq ▸ ho)
     | _ => exact False.elim S.rf.edge
   | _ => exact False.elim S.rf.edge
 
@@ -731,7 +527,7 @@ theorem return_fit {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : L
     (base : StatesFit R u (f :: g :: rest) st.holding []) :
     StatesFit R m₂.store (g :: rest) st.holding [] := by
   have holds := (hold_inv reach).sh st S.hmem
-  obtain ⟨y, wrote, rfl, length⟩ := return_caller hss
+  obtain ⟨y, wrote, rfl, _, length⟩ := applyControl_ret_cons hss
   have dropped : (((M1.emit st.id (activationEnd M1 f.act)).dropActivation f.act).store) =
       u.dropActivation f.act := by rw [Machine.dropActivation_store, Machine.emit_store, S.hM1]
   intro younger k older split t opened o ho
@@ -770,7 +566,7 @@ theorem return_fit {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : L
     split at wrote
     · rename_i n written
       cases wrote
-      have put := lifecycle_put written
+      have put := StoreSame.lifecycleWrite_put written
       rw [dropped] at put
       have hole : holdsFitExcept R.tc (u.dropActivation f.act) t ⟨.state o, []⟩
           (d :: younger.flatMap (·.dests)) = true :=
@@ -954,7 +750,7 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
         exact statesFit_none
       · cases eq
     | cons g rest =>
-      obtain ⟨y, wrote, eq, _⟩ := return_caller hss
+      obtain ⟨y, wrote, eq, _⟩ := applyControl_ret_cons hss
       have h2 := congrArg Machine.strands eq
       rw [setStrand_strands, writePairs_strands wrote, Machine.dropActivation_strands, Machine.emit_strands,
         S.hM1s] at h2
@@ -1001,7 +797,7 @@ theorem pending_fit (reach : R.Reached m) (old : OpenFit R m) (live : m.ended = 
       refine still_fit (st := st) old mem h2 rfl rfl rfl ?_
       intro y hy o ho
       show RootKept.Same (.state o) m.store m₃.store
-      refine release_apart hr fun root => ?_
+      refine StoreSame.release_same hr (.other fun root => ?_)
       rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, _, x, bound, _⟩ | ⟨a, _, _, rfl, _⟩
       · cases k with
         | shared =>
@@ -1048,36 +844,6 @@ theorem pending_fit (reach : R.Reached m) (old : OpenFit R m) (live : m.ended = 
       exact RootKept.dropActivation_same _ _ fun _ h => nomatch h
 
 /-- A join writes the joined strands' results to bindings. -/
-theorem joining_apart {c : C} {env : Env} {ids : List StrandId} {next : P} {r : Root}
-    (hend : m.ended = none) (hs : m.strand? s = some st) (hc : st.completed = false)
-    (hx : m.exhausted env = false) (hp : st.pending = []) (hm : st.mode = .joining ids [] next)
-    (red : st.redirect = [])
-    (off : ∀ i ∈ ids, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d → d.root ≠ r)
-    (acts : ∀ a y, r ≠ Root.binding a y)
-    (h : stepStrand c env m s = .next m₂ e) : RootKept.Same r m.store m₂.store := by
-  simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
-  split at h
-  · cases h
-  split at h
-  · rename_i m₃ h₃
-    split at h
-    · rename_i m₄ h₄
-      cases h
-      simp only [reduceCells] at h₃
-      cases h₃
-      have wrote := results_apart (r := r) _ _ _ h₄ (by
-        intro i hi x hx' hxi d hd
-        rw [Machine.emit_strands] at hx'
-        have plain : ∀ y : Strand P, y.redirect = [] → d.redirectBy y.reach.redirect = d := fun y hy => by
-          simp [reach_redirect_nil y hy, Place.redirectBy]
-        rw [plain]
-        · exact off i hi x hx' hxi d hd
-        · exact red)
-      rw [Machine.emit_store] at wrote
-      exact wrote.trans (tail_same fun a _ y => acts a y)
-    · cases h
-  · cases h
-
 theorem joining_fit (reach : R.Reached m) (old : OpenFit R m) {ids : List StrandId} {next : P} {g : Frame P}
     {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
@@ -1092,8 +858,9 @@ theorem joining_fit (reach : R.Reached m) (old : OpenFit R m) {ids : List Strand
   obtain ⟨fn, j, b, node, hn1, hb, hnode, ⟨k, hn2, _⟩, results, _⟩ := hj
   have same : ∀ o, RootKept.Same (.state o) m.store m₂.store := by
     intro o
-    refine joining_apart hend hs hc hx hp hm red ?_ (fun _ _ h => nomatch h) h
-    intro i hi x hx' hxi d hd root
+    refine joining_same hend hs hc hx hp hm red ?_ (fun _ _ _ h => nomatch h) h
+    intro i hi x hx' hxi d hd
+    refine .other fun root => ?_
     have hsa : strandAt m.strands i = some x := by
       rw [← hxi]
       exact strand?_of_nodup shape.1 hx'

@@ -9957,19 +9957,21 @@ private theorem writePairs_one (n : Machine P) (s : StrandId) (holding : List Ob
   cases hw : lifecycleWrite n s holding d v <;> simp [writePairs, hw]
 
 /-- A return to an older frame that steps drops the returning activation,
-writes its results to the frame's destinations and goes on with the
-caller on top. -/
-private theorem applyControl_ret_cons {env : Env} {n n' : Machine P} {x : Strand P} {f g : Frame P}
+writes its results to the frame's destinations, as many as it has if it has
+any, and goes on with the caller on top. -/
+theorem applyControl_ret_cons {env : Env} {n n' : Machine P} {x : Strand P} {f g : Frame P}
     {rest : List (Frame P)} {results : List Owned} {accs : List Access} {eff e : List Effect}
     (h : applyControl env n x f (g :: rest) (.ret results) accs eff = .next n' e) :
     ∃ y, writePairs ((n.emit x.id (activationEnd n f.act)).dropActivation f.act) x.id x.writes
         (if !f.dests.isEmpty then (f.dests.map x.reached).zip (results.map Held.owned) else []) = .ok y ∧
-      n' = y.setStrand { x with frames := g :: rest } ∧ e = eff := by
+      n' = y.setStrand { x with frames := g :: rest } ∧ e = eff ∧
+      (f.dests ≠ [] → results.length = f.dests.length) := by
   simp only [applyControl, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Bool.and_false] at h
   split at h
   · cases h
   split at h
   · cases h
+  rename_i length
   split at h
   · cases h
   split at h
@@ -9977,7 +9979,10 @@ private theorem applyControl_ret_cons {env : Env} {n n' : Machine P} {x : Strand
   split at h
   · rename_i y hw
     cases h
-    exact ⟨y, hw, rfl, rfl⟩
+    refine ⟨y, hw, rfl, rfl, fun some => ?_⟩
+    cases hd : f.dests with
+    | nil => exact absurd hd some
+    | cons d ds => simpa [hd] using length
   · cases h
 
 /-- A return to an older frame first drops the returning activation.
@@ -10013,7 +10018,7 @@ private theorem Realized.StepFrom.returnControl {r : List Owned} (h : R.StepFrom
   have hreach := (h.returnSite hseq hs).1
   have shape := savedDests h hseq hs
   obtain ⟨n, eff, hc, rfl⟩ := h.control hp hm hs hr
-  obtain ⟨x, hw, rfl, rfl⟩ := applyControl_ret_cons hc
+  obtain ⟨x, hw, rfl, rfl, _⟩ := applyControl_ret_cons hc
   rcases shape with hd | ⟨d, hd⟩
   · rw [hd] at hw
     simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, writePairs] at hw
