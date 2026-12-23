@@ -200,9 +200,10 @@ for each pair of paths.
 
 Where paths are still listed:
 
-- The structural checker lists them for a loop header's description of a
-  rebound reference, and for the effect row a rejection suggests, at most 64
-  paths of joined references. A rejection that names one place finds it by a
+- Under the active rules, the structural checker lists them for a loop header's
+  description of a rebound reference; under the draft's rules it lists one for
+  each root. It also lists them for the effect row a rejection suggests, at most
+  64 paths of joined references. A rejection that names one place finds it by a
   walk of the graph.
 - `check/separations.rs` lists the open pairs of paths, one question each, for
   the active flow, and goes with it.
@@ -289,6 +290,7 @@ Three of the five places were changed. The same programs afterwards (run
 - One shape of program, a descent through nested structs with fields or
   subscripts. No downstream program was counted; #1751 counts those.
 - A loop header that gathers the paths of a rebound reference still lists
-  them; #1750 bounds that.
+  them under the active rules. The draft's rule keeps one description for each
+  root there (`research/investigations/loop-header-paths/README.md`).
 - The times and shares of the active checker above are of one run on a hosted
   runner, on four shapes of generated program.

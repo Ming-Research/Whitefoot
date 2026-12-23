@@ -684,11 +684,18 @@ theorem DeclaredNames.atHeader {xs : List (Holder Ty)} (hx : DeclaredNames b xs)
   rw [Holder.atHeader_name]
   exact hx g hg
 
-theorem DeclaredNames.covers {xs : List (Holder Ty)} (hx : DeclaredNames b xs) (k : Nat)
-    (rb : List String) : DeclaredNames b (xs.map (Holder.joinCovers k rb)) := by
+theorem DeclaredNames.entering {xs : List (Holder Ty)} (hx : DeclaredNames b xs) (k : Nat)
+    (rb : List String) : DeclaredNames b (xs.map (Holder.joinEntering k rb)) := by
   intro h hm
   obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
-  rw [Holder.joinCovers_name]
+  rw [Holder.joinEntering_name]
+  exact hx g hg
+
+theorem DeclaredNames.keys {xs : List (Holder Ty)} (hx : DeclaredNames b xs) (k : Nat)
+    (rb : List String) : DeclaredNames b (xs.map (Holder.joinKeySets k rb)) := by
+  intro h hm
+  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
+  rw [Holder.joinKeySets_name]
   exact hx g hg
 
 theorem input {c : Ctx Ty} {ps : List (AState Ty)} (hn : c.body.boundNames.Nodup)
@@ -705,9 +712,9 @@ theorem input {c : Ctx Ty} {ps : List (AState Ty)} (hn : c.body.boundNames.Nodup
       exact ha.join (hs t (List.mem_cons_of_mem _ ht))
   unfold passInput
   split
-  · exact DeclaredNames.enter ((DeclaredNames.atHeader (entry hn) _ _).covers _ _) _ _
+  · exact (DeclaredNames.enter ((DeclaredNames.atHeader (entry hn) _ _).entering _ _) _ _).keys _ _
   · simp only [Declared]
-    split <;> first | exact ((hj.atHeader _ _).covers _ _).enter _ _ | exact hj
+    split <;> first | exact (((hj.atHeader _ _).entering _ _).enter _ _).keys _ _ | exact hj
 
 theorem declared_at {prog : OwnProgram Ty} {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {fn j : Nat}
     (hn : namesFormed prog = true) (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)

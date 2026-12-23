@@ -332,6 +332,9 @@ import Whitefoot.ConcurrencyProof.ReplayTurn
 import Whitefoot.ConcurrencyProof.ReplayMatch
 import Whitefoot.ConcurrencyProof.ReplayEdits
 import Whitefoot.ConcurrencyProof.MemberEdits
+import Whitefoot.ConcurrencyProof.MemberParents
+import Whitefoot.ConcurrencyProof.MemberRowRun
+import Whitefoot.ConcurrencyProof.MemberRowControl
 import Whitefoot.ConcurrencyProof.ReplayOwed
 import Whitefoot.ConcurrencyProof.ObjectBirths
 import Whitefoot.ConcurrencyProof.ReplayAdvance
