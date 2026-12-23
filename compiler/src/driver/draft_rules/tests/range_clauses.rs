@@ -793,7 +793,7 @@ fn a_whole_element_read_past_a_field_s_write_holds_what_was_written() {
     };
     let shifted = |spoil: &str| {
         moved(&format!(
-            "  for (\n    i in 0_u64..3_u64,\n    invariant forall low(q in 0_u64..4_u64): v^[q].first < 4_u64\n  ) {{\n    let next = i + 1_u64;\n    let c = v^[next];\n    set v^[i] = c;\n{spoil}  }}\n  need_first(v: v);"
+            "  for (\n    i in 0_u64..3_u64,\n    invariant forall still(q in 0_u64..4_u64): v^[q].first < 4_u64\n  ) {{\n    let next = i + 1_u64;\n    let c = v^[next];\n    set v^[i] = c;\n{spoil}  }}\n  need_first(v: v);"
         ))
     };
     let looped = |claim: &str| {
@@ -826,10 +826,24 @@ fn a_whole_element_read_past_a_field_s_write_holds_what_was_written() {
 /// each element where the row's Result value cell says, seen through a slice.
 #[test]
 fn a_range_requirement_of_a_slice_follows_the_elements_a_row_moves() {
-    let swapped = |known: &str, body: &str| probe("v: &[Cell]", "writes(v)", &format!("  requires v^.len == 4_u64;\n  requires {known};"), body);
-    let first_three = "forall low(k in 0_u64..3_u64): v^[k].first < 4_u64";
-    let ends = "  swap(first: &v^[0_u64], second: &v^[3_u64]);\n";
-    let fields = "  swap(first: &v^[1_u64].first, second: &v^[1_u64].second);\n  need_first(v: &v^[1_u64..2_u64]);";
+    // `swap` takes no copyable place [OP-11], so the elements are windows.
+    let swapped = |slice: &str| {
+        format!(
+            "fn need_long(rows: &[Slots<u8, 8>]) -> result: unit pure contract {{
+  requires forall long(k in 0_u64..rows^.len): 1_u64 <= rows^[k].len;
+}} {{
+  return unit;
+}}
+
+{}",
+            probe(
+                "rows: &[Slots<u8, 8>]",
+                "writes(rows)",
+                "  requires rows^.len == 4_u64;\n  requires forall one(k in 0_u64..3_u64): rows^[k].len == 1_u64;",
+                &format!("  swap(first: &rows^[0_u64], second: &rows^[3_u64]);\n  need_long(rows: &rows^[{slice}]);")
+            )
+        )
+    };
     let window = |known: &str, body: &str| {
         probe(
             "s: &Slots<u64, 8>, i: u64",
@@ -840,19 +854,19 @@ fn a_range_requirement_of_a_slice_follows_the_elements_a_row_moves() {
     };
     let insert = |at: &str, value: &str, slice: &str| window("", &format!("  insert_at(window: s, index: {at}, value: {value});\n  need(v: &s^[{slice}]);"));
     let remove = |unknown: &str| window(&format!(" when k != {unknown}"), "  let gone = remove_at(window: s, index: 1_u64);\n  need(v: &s^[0_u64..2_u64]);");
-    let append = |known: &str, slice: &str| {
+    // The prelude's `append` bounds the length from below, so a slice past
+    // the destination's own elements stands under a test of it.
+    let append = |known: &str, slice: &str, most: &str| {
         probe(
             "d: &Slots<u64, 8>, s: &Slots<u64, 8>",
             "writes(d), writes(s)",
             &format!("  requires d^.len == 3_u64;\n  requires s^.len == 2_u64;\n  requires forall low(k in 0_u64..{known}): d^[k] < 4_u64;"),
-            &format!("  append(destination: d, source: s);\n  need(v: &d^[{slice}]);"),
+            &format!("  append(destination: d, source: s);\n  let n = d^.len;\n  if {most} <= n {{\n    need(v: &d^[{slice}]);\n  }}"),
         )
     };
     assert_verdicts(&[
-        ("the small end swapped in", swapped(first_three, &format!("{ends}  need_first(v: &v^[1_u64..4_u64]);")), true),
-        ("the unknown end swapped in", swapped(first_three, &format!("{ends}  need_first(v: &v^[0_u64..2_u64]);")), false),
-        ("the small field swapped in", swapped("forall low(k in 0_u64..4_u64): v^[k].second < 4_u64", fields), true),
-        ("the unknown field swapped in", swapped("forall low(k in 0_u64..4_u64): v^[k].first < 4_u64", fields), false),
+        ("the long end swapped in", swapped("1_u64..4_u64"), true),
+        ("the unknown end swapped in", swapped("0_u64..2_u64"), false),
         ("before the inserted element", insert("1_u64", "9_u64", "0_u64..1_u64"), true),
         ("at the inserted element", insert("1_u64", "9_u64", "1_u64..3_u64"), false),
         ("past the inserted element", insert("1_u64", "9_u64", "2_u64..4_u64"), true),
@@ -860,9 +874,9 @@ fn a_range_requirement_of_a_slice_follows_the_elements_a_row_moves() {
         ("a large element inserted anywhere", insert("i", "9_u64", "0_u64..4_u64"), false),
         ("the unknown element removed", remove("1_u64"), true),
         ("an unknown element moved down", remove("2_u64"), false),
-        ("the destination's own elements", append("3_u64", "0_u64..3_u64"), true),
-        ("the destination's own elements, one unknown", append("2_u64", "0_u64..3_u64"), false),
-        ("an element appended", append("3_u64", "2_u64..4_u64"), false),
+        ("the destination's own elements", append("3_u64", "0_u64..3_u64", "4_u64"), true),
+        ("the destination's own elements, one unknown", append("2_u64", "0_u64..3_u64", "4_u64"), false),
+        ("an element appended", append("3_u64", "2_u64..4_u64", "4_u64"), false),
     ]);
 }
 
@@ -870,7 +884,7 @@ fn a_range_requirement_of_a_slice_follows_the_elements_a_row_moves() {
 /// returned and taken in the arm that selects it alone.
 #[test]
 fn a_routed_range_postcondition_is_owed_and_taken_on_its_route() {
-    let find = |name: &str, found: &str| {
+    let find = |name: &str, past: &str| {
         format!(
             "fn {name}(v: &[u64]) -> result: Option<u64> reads(v) contract {{
   ensures when Some(value: at): at <= v^.len;
@@ -883,12 +897,12 @@ fn a_routed_range_postcondition_is_owed_and_taken_on_its_route() {
   ) {{
     let value = v^[i];
     if value == 0_u64 {{
-      return Some<u64>(value: {found});
+      let found = i + {past};
+      return Some<u64>(value: found);
     }}
   }}
   return None<u64>();
 }}
-
 "
         )
     };
@@ -900,15 +914,16 @@ fn a_routed_range_postcondition_is_owed_and_taken_on_its_route() {
   return unit;
 }}
 
-{}{}",
-            find("find", "i"),
+{}
+{}",
+            find("find", "0_u64"),
             probe("v: &[u64]", row, "  requires 1_u64 <= v^.len;", &format!("  match find(v: v) {{\n    None() => {{\n{none}    }}\n    Some(value: at) => {{\n{some}    }}\n  }}"))
         )
     };
     let use_it = "      need_nonzero(v: &v^[0_u64..at]);\n";
     assert_verdicts(&[
-        ("the first zero's index in Some", find("probe", "i"), true),
-        ("one past the first zero in Some", find("probe", "i + 1_u64"), false),
+        ("the first zero's index in Some", find("probe", "0_u64"), true),
+        ("one past the first zero in Some", find("probe", "1_u64"), false),
         ("the fact in its arm", taken("reads(v)", "", use_it), true),
         ("no fact in the other arm", taken("reads(v)", "      need_nonzero(v: v);\n", ""), false),
         ("the fact after a write", taken("writes(v)", "", &format!("      set v^[0_u64] = 0_u64;\n{use_it}")), false),
