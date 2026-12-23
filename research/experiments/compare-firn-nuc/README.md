@@ -21,7 +21,7 @@ server's CPU time per request is about 0.89 or 0.84 us.
 | run (commit) | what ran | readings |
 | --- | --- | --- |
 | 51128675388 (7e78554df) | probe-driven runs, same server, no ASLR | all 60 low |
-| 51149475760 (1f0145eb) | probe-driven runs with other processes waking | all 60 low |
+| 51149475760 (1f0145eb) | probe-driven runs with other processes waking | all 50 low (10 more, with a busy loop on the server core's sibling, read 0.68) |
 | 51163186540 (8829b756) | the script itself, and probe-driven runs, 20 each, interleaved | both levels in every variant: low 11, 3, 2 (script, three variants), 3 and 7 (probe) of 20 |
 | 51190626031 (10954428) | 3, 16 and 50 connections a client | 3 connections: 21 of 24 low; 16 and 50: no higher, wider spread |
 | 51194741057 (6c0d6f93) | hardware counts of the server's threads | all 100 low; 3.11 GHz, 2842 cycles a request |
