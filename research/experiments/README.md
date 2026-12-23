@@ -120,8 +120,8 @@ completion criterion were refused.
   each removal. Its seconds per operation and the removal tail's 99th
   percentile and longest removal are the measurement `hash-map-bench` of
   `wf-agents.toml` (`measure/hash-map-bench`), run by the engine on the NUC;
-  the memory and hold cells and the time of each shrinking removal run from a
-  temporary workflow. Never a gate. Its results are recorded by the
+  the memory and hold cells and the time of each shrinking removal are started
+  by hand, with no workflow. Never a gate. Its results are recorded by the
   investigations that ran it, such as
   [hash-shrink](../investigations/hash-shrink/DESIGN.md#measurement).
 - `par-default/` — the stage-3 acceptance tools for demand splitting in default
@@ -145,8 +145,8 @@ completion criterion were refused.
   CoreMark), timed in interleaved rounds against a twin of the base, with the
   wall time checked against the CPU time of the same runs. The wall times of
   the programs are the measurement `compiler-compare` of `wf-agents.toml`
-  (`measure/compiler-compare`), run by the engine on the NUC; the stages of
-  `run.sh` run from a temporary workflow. Never a gate.
+  (`measure/compiler-compare`), run by the engine on the NUC; the other stages
+  of `run.sh` are started by hand, with no workflow. Never a gate.
 - [`interpreter-compare/`](interpreter-compare/README.md) — two sources of the
   wasm interpreter v2h built by one compiler: CoreMark timed against a twin of
   the base (the measurement `interpreter-compare` of `wf-agents.toml`,

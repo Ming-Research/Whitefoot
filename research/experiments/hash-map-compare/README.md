@@ -11,8 +11,9 @@ removal tail's 99th percentile and maximum are the measurement
 engine on the NUC, which takes `compare.py`'s launch and row checks and its
 tail sizes); the memory and hold cells, the time of each removal that changed
 the capacity and the paired rounds of `compare.py` itself, which the retired
-`hash-map-bench.yml` ran, run from a temporary workflow on a work branch; it
-is never a gate. Keep these files while a hash-map change still
+`hash-map-bench.yml` ran, are started by hand on a Linux host, with no
+workflow: a push-started one may not read a research script
+(`.github/check-research-inputs.py`). It is never a gate. Keep these files while a hash-map change still
 needs this comparison; remove them with the measurement when none does.
 
 ## What is compared
@@ -185,8 +186,7 @@ python3 -B compare.py reduce --out OUT [--floor "lookup-hit:1000=0.0123,..."]
 
 `OUT/manifest.txt` records the revisions, compiler and image digests, CPU,
 sizes and rounds; `raw.tsv`, `memory.tsv`, `hold.tsv`, `tail.tsv` and
-`shrink.tsv` hold every row; `summary.txt` is the reduction. The workflow
-that runs it uploads them with the images.
+`shrink.tsv` hold every row; `summary.txt` is the reduction.
 `--cpu` names the CPU the host's timed processes are pinned to. A hosted runner
 shares its host, so its runs show the instrument working and decide nothing.
 
