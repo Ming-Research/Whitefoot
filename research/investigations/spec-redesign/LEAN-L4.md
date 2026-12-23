@@ -14622,9 +14622,10 @@ events with `evAccesses`. At this revision `resolvePlace` read both
 earlier bindings and descriptor writes from that prefix.
 All binders of the same event share its prefix. `boundRefsHeld` reuses
 the last capture of each name. `pageBaseLen` uses the same prefix for
-the last event. In the creation proof, `Tracked.formation` follows the
-resolved static path back to its entry root even when the set of slots
-changes. No extra trace record is needed.
+the last event. In the creation proof of that revision, `Tracked.formation`
+(removed by #1797 once no proof used it) followed the resolved static path
+back to its entry root even when the set of slots changed. No extra trace
+record is needed.
 
 [Proof run 49005800832](https://github.com/Ming-Research/Whitefoot/actions/runs/49005800832)
 at `996163849` passed. The faithful page and slice both realized their
@@ -14642,9 +14643,10 @@ at `660619be3` reported two failed comparisons in `OwnershipTesting.lean`.
   remaining slot at the call, yet realization refused the row.
   `argsMatch` checked the actual selection at the call but used the
   entry length of two for the bounded static location. It now checks
-  both in the call store. In the creation proof, `origins_at` first
-  accounts for the binding records, then uses `Tracked.row` to track
-  the store in which the arguments are passed.
+  both in the call store. In the creation proof of that revision,
+  `origins_at` first accounted for the binding records, then used
+  `Tracked.row` to track the store in which the arguments are passed.
+  #1797 removed both lemmas once no proof used them.
 * In `joinedPage`, r names x and both x and y have length one.
   `otherPageLen` reads y's length instead. `pageReadFrom` checks the
   read of r, the descriptor access and the write to s, with the same
@@ -14691,8 +14693,8 @@ the temporary against the entry length of two. It now uses the call
 store for the bounds while `formationStore` retains the parameter's
 entry target. The transfer itself still checks copies against its input.
 
-The creation proof uses `Tracked.formation` for the temporary. Its
-static path must stay under its entry root, so the known prefix must
+The creation proof used `Tracked.formation` (since removed) for the
+temporary. Its static path must stay under its entry root, so the known prefix must
 have no remaining referent step [REF-1, TYPE-7]. In `tailPageWith`,
 passing s itself reads only the three reference bindings. Adding a
 second referent step to s leaves the fixture machine's selection
@@ -15395,9 +15397,10 @@ a strand waiting at a join are left to `OtherStepsAgree`. By the build.
 **The frame invariant's type of a state.** `stackRootTy` takes the store and
 types `Root.state o` with the declared type of an atomic binding of a frame of
 the stack that holds `.ref ⟨.state o, []⟩`. A program that runs no atomic
-statement has no such binding, so its types do not depend on the store
-(`stackRootTy_store`), and the one-strand proofs convert between the stores
-they judge in. By the build.
+statement has no such binding, so its types do not depend on the store. The
+one-strand proofs of that revision used this (`stackRootTy_store`) to convert
+between the stores they judged in. #1797 removed the lemma once no proof used
+it. By the build.
 
 **The shape.** `StrandShape` allows a strand to hold one object, and to wait
 in mode `atomic` at a node whose last event begins a statement, holding
