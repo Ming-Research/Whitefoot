@@ -60,9 +60,11 @@ pub(crate) trait Env {
     /// The parts value equality compares in a value of `ty`, or
     /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
-    /// Whether a truth value written alone states a relation, true where it
-    /// is `True`: the active rules admit one [FN-8], and the draft's name its
-    /// variant with `is` [REL-2].
+    /// Whether a truth value and a relation may stand for each other: a
+    /// truth value written alone states a relation, true where it is `True`,
+    /// and `==` compares a relation. The active rules admit both [FN-8]; the
+    /// draft's name a truth value's variant with `is` and compare values
+    /// alone [REL-1, REL-2].
     fn admits_bare_truth(&self) -> bool;
     /// The number of the variant `variant` names in `ty`.
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Unanswered>;
@@ -902,6 +904,9 @@ impl Former<'_> {
                     return Err(Failure::refused(node, Refusal::NotAnInteger));
                 }
                 let parts = match (&left, &right) {
+                    (Value::Relation(_), _) | (_, Value::Relation(_)) if !self.env.admits_bare_truth() => {
+                        return Err(Failure::refused(node, Refusal::RelationAsValue));
+                    }
                     // A Bool formed as a relation has no tag to read, so two
                     // Bools are equal where both hold or neither does.
                     (Value::Relation(_), _) | (_, Value::Relation(_)) => {

@@ -1393,6 +1393,7 @@ fn each_refusal_names_the_condition_it_fails() {
             | Refusal::NotAnInteger
             | Refusal::NotARelation
             | Refusal::BareTruth
+            | Refusal::RelationAsValue
             | Refusal::NoSuchStep
             | Refusal::UnboundRoot | Refusal::PendingSpawnResult => 1,
             Refusal::NoTwoVersions | Refusal::NotAVariant | Refusal::NotAnEqualityType => 2,

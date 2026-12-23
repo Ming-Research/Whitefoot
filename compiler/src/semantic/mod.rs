@@ -1335,7 +1335,8 @@ pub enum SemanticIssueKind {
         declared_at: Option<SemanticLocation>,
         join: Option<SemanticLocation>,
         /// The repair [DIAG-5]; none for a bare truth value
-        /// ([`RelationRefusal::BareTruth`]).
+        /// ([`RelationRefusal::BareTruth`]) or a relation compared as a value
+        /// ([`RelationRefusal::RelationAsValue`]).
         mechanical_fix: Option<String>,
     },
     /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a

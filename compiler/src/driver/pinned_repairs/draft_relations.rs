@@ -182,6 +182,39 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
+    // No repair either: the accepted form applies `bxor` and `bnot` to
+    // relations. The accepted program compares two truth values.
+    RepairPair {
+        name: "draft-relation-as-value.wf",
+        rejected: br#"fn agree(low: u64, high: u64, flag: Bool) -> result: unit pure contract {
+  define below = low < high;
+  requires below == flag;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  condition: 1\n",
+            "\n  reason: RelationAsValue\n",
+            "\n  form: below == flag\n",
+        ],
+        repaired: &[br#"fn agree(below: Bool, flag: Bool) -> result: unit pure contract {
+  requires below == flag;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     RepairPair {
         name: "draft-relation-not-a-relation.wf",
         rejected: include_bytes!(
