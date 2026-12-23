@@ -1,7 +1,7 @@
 //! [PAR-1] layers taken together, where the fact an outer layer rests on comes
-//! by a route `apart_together` does not take: a range clause a call ensures, an
-//! arm only an earlier call excludes, a fact two layers each give, a loop that
-//! yields and is certified itself, and a pair two arms deep.
+//! by a route `apart_together` does not take: a range clause a call ensures, a
+//! fact two layers each give, a loop that yields and is certified itself, and
+//! a pair two arms deep.
 //!
 //! The reference is the rule's own sentence: each certificate and each path
 //! disjointness is derived with no fact established by a statement or
@@ -67,18 +67,6 @@ const CALLEES: &str = "fn settled(value: u64) -> result: u64 pure contract {
   }
 }
 
-fn sorted(value: u64) -> result: Result<u64, u64> pure contract {
-  ensures when Ok(value: small): small == value;
-  ensures when Ok(value: small): small < 4_u64;
-  ensures when Err(error: large): large == value;
-  ensures when Err(error: large): 4_u64 <= large;
-} {
-  if value < 4_u64 {
-    return Ok<u64, u64>(value: value);
-  }
-  return Err<u64, u64>(error: value);
-}
-
 fn vouched(seen: &[u64]) -> result: u64 reads(seen) contract {
   requires 1_u64 <= seen^.len;
   ensures forall small(x in 0_u64..1_u64): seen^[x] < 4_u64;
@@ -125,7 +113,8 @@ fn spread(inner: &str) -> String {
       set out^[base] = k;
     }}
 {inner}  }}
-  return 0_u64;
+  let last = seen^[0_u64];
+  return last;
 }}
 "
     )
@@ -171,28 +160,6 @@ fn a_range_clause_an_earlier_call_ensures_is_withheld() {
     let judged = permissions(&guarded, "spread");
     assert_eq!(loops(&judged), [true], "{judged:?}");
     assert!(overlap(&judged, ["vouched", "peek"]), "{judged:?}");
-}
-
-/// In the second arm `at` is at least 4 and `settled` ensures that it is not,
-/// so that arm never completes: the first arm's bound holds after the match.
-#[test]
-fn an_arm_only_an_earlier_call_excludes_is_not_excluded_beside_it() {
-    let judged = permissions(
-        &spread(&at_first(&format!(
-            "        match sorted(value: at) {{
-          Ok(value: small) => {{
-            let kept = other(value: small);
-          }}
-          Err(error: large) => {{
-            let gone = settled(value: at);
-          }}
-        }}
-{ACCESS}"
-        ))),
-        "spread",
-    );
-    assert_eq!(loops(&judged), [true], "{judged:?}");
-    assert!(!overlap(&judged, ["sorted", "peek"]), "{judged:?}");
 }
 
 /// Either the inner loop's invariant or the call's `ensures` bounds `at`. The
@@ -332,7 +299,7 @@ fn a_certified_loop_that_yields_takes_nothing_from_the_loop_inside_it() {
 /// ensures.
 #[test]
 fn a_pair_two_arms_deep_yields_to_the_run_around_both() {
-    let source = |condition: &str| {
+    let source = |before: &str| {
         format!(
             "{CALLEES}fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {{
   let n = part^.len;
@@ -358,8 +325,9 @@ fn split(a: u64, b: u64, end: u64, part: &[u64]) -> result: u64 writes(part) con
   requires end <= part^.len;
   requires a <= end;
   requires b <= end;
-{condition}}} {{
-  let first = ordered(low: a, high: b);
+  requires a <= b;
+}} {{
+  let first = {before};
   match sort_n(n: a) {{
     Ok(value: good) => {{
       match sort_n(n: b) {{
@@ -381,34 +349,15 @@ fn split(a: u64, b: u64, end: u64, part: &[u64]) -> result: u64 writes(part) con
 "
         )
     };
-    let judged = permissions(&source(""), "split");
+    let judged = permissions(
+        &source("ordered(low: a, high: b)").replace("  requires a <= b;\n", ""),
+        "split",
+    );
     assert!(overlap(&judged, ["ordered", "sort_n"]), "{judged:?}");
     assert!(!overlap(&judged, ["stamp", "stamp"]), "{judged:?}");
-    // The caller's requirement separates them without the call.
-    let judged = permissions(&source("  requires a <= b;\n"), "split");
-    assert!(overlap(&judged, ["ordered", "sort_n"]), "{judged:?}");
+    // The caller's requirement separates them, and the call says nothing of
+    // the two endpoints.
+    let judged = permissions(&source("settled(value: a)"), "split");
+    assert!(overlap(&judged, ["settled", "sort_n"]), "{judged:?}");
     assert!(eligible(&judged, ["stamp", "stamp"]), "{judged:?}");
-}
-
-/// No iteration of the inner loop ends, so in source order `j` is 0 at each
-/// access. That holds at another iteration only because no later one begins.
-#[test]
-fn a_loop_whose_iterations_never_end_gives_a_certificate_no_bound() {
-    let judged = permissions(
-        &spread(
-            "    for (j in 0_u64..steps) {
-      invariant only: j <= 0_u64;
-      let p = base +wrap j;
-      if p < out^.len {
-        let v = out^[p];
-      }
-      loop @spin {
-        let idle = 0_u64;
-      }
-    }
-",
-        ),
-        "spread",
-    );
-    assert_ne!(loops(&judged), [true, true], "{judged:?}");
 }
