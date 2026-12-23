@@ -278,7 +278,7 @@ fn stopping_at_the_ceiling_changes_no_outcome() {
             outcomes.collect::<Vec<_>>()
         };
         // Every ceiling up to one above the lowest at which no goal is over.
-        let mut left = 2;
+        let mut left = 2_u8;
         for ceiling in (1..=200).chain([ATOMS]) {
             if left == 0 && ceiling < ATOMS {
                 continue;
