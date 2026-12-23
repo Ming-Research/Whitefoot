@@ -9,6 +9,7 @@ import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.Layout
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Placement
+import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.SourceFormat
 import Fixtures.Chapter6Testing
@@ -148,10 +149,10 @@ example {u : BoundUnit} (v : L3.Selection.InUnit u (scope (consumer "U"))) :
 end MemberScope
 
 -- The fixture's operation rows keep the caller's domain. The prelude
--- half is PRE-1's own statement, whatever the parameters.
-theorem fixture_rows (prelude : PreludeSignatureTypes) : RowsInDomain l3Fixture := by
+-- half is PRE-1's own theorem, whatever the parameters.
+theorem fixture_rows : RowsInDomain l3Fixture := by
   intro inv program
-  refine ⟨?_, prelude inv program⟩
+  refine ⟨?_, preludeSignatureTypes inv program⟩
   intro ctx nc op ts us t result args
   simp only [l3Fixture] at result
   split at result

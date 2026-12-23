@@ -70,7 +70,7 @@ def keySetInsert (input : Prelude.MapInputs) (target bytes : Held) (k : Nat → 
       | none => .outside "invalid storage report for insertion"
   | _, _ => .outside "insertion needs a key set and a byte range"
 
-private def writeBytes : List Place → Prelude.MapKey → Row P → Row P
+def writeBytes : List Place → Prelude.MapKey → Row P → Row P
   | _, [], next => next
   | p :: ps, b :: bs, next =>
     .write p (.owned (.int 8 false (Int.ofNat b.val))) (writeBytes ps bs next)
