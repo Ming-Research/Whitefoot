@@ -15,8 +15,9 @@ use crate::semantic::places::compare::{
 };
 use crate::semantic::places::sets::{Listing, OrderedPath, counted};
 use crate::semantic::places::{
-    CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, PlaceSets, PlaceStep,
-    Places, ResolvedPlace, SeparationOracle, UnprovedSeparations, WindowPart, places_overlap,
+    CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, PlaceRoot, PlaceSets,
+    PlaceStep, Places, ResolvedPlace, SeparationOracle, UnprovedSeparations, WindowPart,
+    places_overlap,
 };
 
 const LEVELS: usize = 5;
@@ -434,7 +435,8 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
     let mut random = Lcg(1765);
     let mut told = std::collections::BTreeMap::<&str, [usize; 4]>::new();
     let mut whole = 0;
-    let (mut contained, mut not_contained, mut separated, mut later) = (0, 0, 0, 0);
+    let (mut contained, mut not_contained, mut separated) = (0, 0, 0);
+    let (mut refused_first, mut contained_first) = (0, 0);
     for case in 0..6000 {
         let sets = Arc::new(PlaceSets::default());
         let [(left, one), (right, other)] = references(&mut random, &sets);
@@ -599,19 +601,33 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
                 one.list,
                 other.list
             );
-            // Where the first contained place stands, beside the places a
-            // judgment of one place at a time reads.
+            // Of the first contained place and the first place a judgment of
+            // one place at a time refuses, the same one comes first.
             let first = other.set.first_contained_by(&one.set);
-            let expected = other
+            let contained_at = other
                 .list
                 .iter()
                 .position(|other| one.list.iter().any(|one| one.contains(other)));
-            assert_eq!(first.is_some(), expected.is_some(), "case {case}");
-            if let (Some(first), Some(expected)) = (first, expected) {
-                for (at, place) in other.set.covering_in_order() {
-                    let listed = other.list.iter().position(|one| *one == place);
-                    assert_eq!(at <= first, listed <= Some(expected), "case {case}");
-                    later += usize::from(at < first);
+            assert_eq!(first.is_some(), contained_at.is_some(), "case {case}");
+            let refusals: [&dyn Fn(&ResolvedPlace) -> bool; 3] = [
+                &|place| place.root == PlaceRoot::Binding(BindingId(1)),
+                &|place| place.path.contains(&PlaceStep::Field(1)),
+                &|place| {
+                    let mut steps = place.path.iter();
+                    steps.any(|step| matches!(step, PlaceStep::Index(_)))
+                },
+            ];
+            for refuses in refusals {
+                let covering = other.set.covering_in_order();
+                let refused = covering.into_iter().find(|(_, place)| refuses(place));
+                let listed = other.list.iter().position(refuses);
+                assert_eq!(refused.is_some(), listed.is_some(), "case {case}");
+                if let (Some((at, _)), Some(listed), Some(first), Some(expected)) =
+                    (refused, listed, &first, contained_at)
+                {
+                    assert_eq!(at.cmp(first), listed.cmp(&expected), "case {case}");
+                    refused_first += usize::from(listed < expected);
+                    contained_first += usize::from(expected < listed);
                 }
             }
             contained += usize::from(!pairs.is_empty());
@@ -644,9 +660,10 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
         assert!(name == "window boundary" || open >= 100, "{name}: {open}");
     }
     eprintln!(
-        "contained {contained}, not {not_contained}, only in a separate pair {separated}, places before the first {later}"
+        "contained {contained}, not {not_contained}, only in a separate pair {separated}; first refused {refused_first}, first contained {contained_first}"
     );
-    assert!(contained >= 100 && not_contained >= 100 && separated >= 20 && later >= 100);
+    assert!(contained >= 100 && not_contained >= 100 && separated >= 20);
+    assert!(refused_first >= 100 && contained_first >= 100);
     assert!(whole > 0, "a depth in whole levels is told apart");
 }
 
