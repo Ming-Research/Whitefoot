@@ -138,6 +138,9 @@ pub(crate) enum Relation<K> {
     Not(Box<Relation<K>>),
     And(Vec<Relation<K>>),
     Or(Vec<Relation<K>>),
+    /// Exactly one of the two holds. Each side stands here once, however
+    /// deeply exclusive ors nest.
+    Xor(Box<[Relation<K>; 2]>),
 }
 
 /// The two kinds of atom [REL-1].
@@ -506,6 +509,7 @@ impl<K: Ord + Clone> Relation<K> {
             Self::Not(inner) => Relation::Not(Box::new(inner.map_keys(map))),
             Self::And(parts) => Relation::And(parts.iter().map(|part| part.map_keys(map)).collect()),
             Self::Or(parts) => Relation::Or(parts.iter().map(|part| part.map_keys(map)).collect()),
+            Self::Xor(sides) => Relation::xor(sides[0].map_keys(map), sides[1].map_keys(map)),
             Self::Atom(Atom::Compare(atom)) => {
                 let mut sum = Sum::constant(atom.constant.clone());
                 for (key, coefficient) in &atom.terms {
@@ -519,6 +523,13 @@ impl<K: Ord + Clone> Relation<K> {
                 positive: atom.positive,
             })),
         }
+    }
+}
+
+impl<K> Relation<K> {
+    /// Exactly one of `left` and `right` holds.
+    pub(crate) fn xor(left: Self, right: Self) -> Self {
+        Self::Xor(Box::new([left, right]))
     }
 }
 

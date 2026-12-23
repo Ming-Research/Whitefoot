@@ -379,6 +379,7 @@ fn a_disequality_splits_into_its_two_sides() {
 fn a_rule_fires_only_on_entailed_premises() {
     let (a, b) = (0, 1);
     let rule = Rule {
+        condition: Vec::new(),
         guards: vec![Literal::at_most(&c(3), &x(a))],
         conclusions: vec![Literal::equal(&x(b), &c(0))],
         reaches: true,
@@ -688,6 +689,7 @@ fn the_theory_agrees_with_the_range_solver_on_generated_problems() {
             let (guard, old_guard) = literal(&mut stream);
             let (conclusion, old_conclusion) = literal(&mut stream);
             problem.rules.push(Rule {
+        condition: Vec::new(),
                 guards: vec![guard],
                 conclusions: vec![conclusion],
                 reaches: true,
@@ -794,6 +796,7 @@ fn read_at_bound(offset: i128) -> Key {
 /// `forall j in 0..1000: conclusions`.
 fn clause(conclusions: Vec<Conclusion>) -> Clause {
     Clause {
+        condition: Vec::new(),
         ranges: vec![(Template::constant(n(0)), Template::constant(n(1000)))],
         guards: Vec::new(),
         cancelled: Vec::new(),
@@ -1022,6 +1025,7 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
             })
             .collect();
         let fill = Clause {
+            condition: Vec::new(),
             ranges: vec![(Template::constant(n(0)), Template::constant(n(1)))],
             guards: Vec::new(),
             cancelled: Vec::new(),
@@ -1223,7 +1227,7 @@ fn the_shortcut_decides_only_the_literals_connected_to_the_goal() {
     assert!(part.atoms.iter().all(|kind| *kind == AtomKind::Plain), "{:?}", part.atoms);
     let (refuted, work) = super::shortcut::decide(&problem, &negated).expect("a part");
     assert!(refuted, "the part is refuted");
-    assert_eq!(work.splits, 0);
+    assert_eq!(work.trials, 0);
     assert!(contradictory(&problem));
 }
 
@@ -1255,6 +1259,7 @@ fn the_shortcut_does_not_pair_a_read_named_only_by_an_instance_and_its_type_rang
             })
             .to_vec(),
         rules: vec![Rule {
+        condition: Vec::new(),
             guards: vec![Literal::at_most(&c(0), &x(i))],
             conclusions: vec![Literal::equal(&x(next), &x(i)), Literal::equal(&x(at_next), &c(0))],
             reaches: true,
@@ -1335,6 +1340,7 @@ fn the_shortcut_holds_the_negation_s_alternatives_as_its_one_choice() {
                 join: None,
             }],
             rules: Vec::new(),
+            named: Vec::new(),
         };
         super::problem::hold(&mut problem, negated.clone(), true);
         let part = super::shortcut::part(&problem, &negated).expect("a part");
@@ -1380,10 +1386,12 @@ fn the_shortcut_takes_no_literal_of_a_case() {
             ),
         ],
         rules: vec![Rule {
+        condition: Vec::new(),
             guards: vec![Literal::at_most(&x(u), &c(-1))],
             conclusions: vec![none],
             reaches: true,
         }],
+        named: Vec::new(),
     };
     let negated = vec![vec![Literal::at_most(&c(1), &x(x0))]];
     super::problem::hold(&mut problem, negated.clone(), true);

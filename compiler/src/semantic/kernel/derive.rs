@@ -28,6 +28,7 @@ pub(crate) mod problem;
 pub(crate) mod recording;
 pub(crate) mod search;
 pub(crate) mod shortcut;
+mod held;
 pub(crate) mod theory;
 
 #[cfg(test)]
@@ -42,7 +43,7 @@ use crate::ir::IrBlockId;
 use instances::{ATOMS, Ceiling, Clause, Reads};
 use literal::{Lin, Literal};
 use super::number::Num;
-use problem::{AtomKey, Former, hold};
+use problem::{AtomKey, Former, expanded, hold};
 use search::{Problem, Work};
 pub(crate) use shortcut::Shortcuts;
 use theory::{Theory, TheoryWork, Unit};
@@ -674,10 +675,9 @@ pub(crate) fn meeting_basis(
 /// The work of two decisions together.
 pub(crate) fn add(left: Work, right: Work) -> Work {
     Work {
-        probes_root: left.probes_root + right.probes_root,
-        probes_below: left.probes_below + right.probes_below,
+        probes: left.probes + right.probes,
         decided_by_probes: left.decided_by_probes + right.decided_by_probes,
-        splits: left.splits + right.splits,
+        trials: left.trials + right.trials,
         shortcut: left.shortcut + right.shortcut,
         theory: TheoryWork {
             calls: left.theory.calls + right.theory.calls,
@@ -759,7 +759,8 @@ pub(crate) fn basis_with(
         former.fact(fact)?;
     }
     let negated = match relation {
-        Some(relation) => former.alternatives(relation, false)?,
+        // Each way the negation can hold, a disequality's its two sides.
+        Some(relation) => former.alternatives(relation, false)?.into_iter().flat_map(expanded).collect(),
         None => vec![Vec::new()],
     };
     former.ranges()?;

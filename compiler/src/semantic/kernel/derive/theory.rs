@@ -18,6 +18,7 @@
 //! contradiction names the splits it needs.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::number::Num;
@@ -108,9 +109,9 @@ pub(crate) struct TheoryWork {
 
 /// Solved equalities: each solved atom's value over the free atoms, with
 /// the splits it rests on.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Solved {
-    pub(crate) solution: BTreeMap<AtomId, (Lin, Tags)>,
+    pub(crate) solution: BTreeMap<AtomId, Rc<(Lin, Tags)>>,
     fresh: AtomId,
     pub(crate) contradiction: Option<Tags>,
 }
@@ -178,13 +179,14 @@ impl Solved {
     }
 
     fn assign(&mut self, atom: AtomId, value: Lin, tags: Tags) {
-        for (solution, why) in self.solution.values_mut() {
-            if !solution.coefficient(atom).is_zero() {
+        for solved in self.solution.values_mut() {
+            if !solved.0.coefficient(atom).is_zero() {
+                let (solution, why) = Rc::make_mut(solved);
                 *solution = substitute_one(solution, atom, &value);
                 why.union(&tags);
             }
         }
-        self.solution.insert(atom, (value, tags));
+        self.solution.insert(atom, Rc::new((value, tags)));
     }
 
     /// `lin` with every solved atom replaced, and the splits the replaced
@@ -197,14 +199,78 @@ impl Solved {
         let mut out = Lin::constant(lin.constant.clone());
         for (atom, coefficient) in &lin.terms {
             match self.solution.get(atom) {
-                Some((value, why)) => {
-                    used.union(why);
-                    out = out.plus(&value.scaled(coefficient));
+                Some(solved) => {
+                    used.union(&solved.1);
+                    out = out.plus(&solved.0.scaled(coefficient));
                 }
                 None => out = out.plus(&Lin::of([(*atom, coefficient.clone())], Num::ZERO)),
             }
         }
         (out, used)
+    }
+}
+
+impl Solved {
+    /// Takes each equality `difference == 0` of `pending` among those solved,
+    /// then makes every two reads of one version whose subscripts agree at
+    /// every solution one value [DER-1], until nothing changes. Whether it
+    /// solved an atom.
+    pub(super) fn take(&mut self, atoms: &[AtomKind], mut pending: Vec<(Lin, Tags)>) -> bool {
+        let mut any = false;
+        loop {
+            let mut progressed = false;
+            for (difference, mut why) in pending.drain(..) {
+                let (difference, used) = self.substituted(&difference);
+                why.union(&used);
+                progressed |= self.equate(difference, why);
+            }
+            any |= progressed;
+            if self.contradiction.is_some() {
+                return any;
+            }
+            let mut seen: BTreeMap<(u32, Vec<Lin>), (AtomId, Tags)> = BTreeMap::new();
+            for (index, kind) in atoms.iter().enumerate() {
+                let AtomKind::Read { base, subscripts } = kind else {
+                    continue;
+                };
+                let atom = AtomId::try_from(index).unwrap_or(AtomId::MAX);
+                let mut why = Tags::default();
+                let mut reduced = Vec::with_capacity(subscripts.len());
+                for subscript in subscripts {
+                    let (subscript, used) = self.substituted(subscript);
+                    why.union(&used);
+                    reduced.push(subscript);
+                }
+                match seen.get(&(*base, reduced.clone())) {
+                    Some((other, other_why)) => {
+                        let (difference, used) = self.substituted(&Lin::atom(atom).minus(&Lin::atom(*other)));
+                        if !(difference.is_constant() && difference.constant.is_zero()) {
+                            why.union(other_why);
+                            why.union(&used);
+                            pending.push((difference, why));
+                            progressed = true;
+                        }
+                    }
+                    None => {
+                        seen.insert((*base, reduced), (atom, why));
+                    }
+                }
+            }
+            if !progressed {
+                return any;
+            }
+        }
+    }
+
+    /// One past the greatest atom a solution or a literal can name.
+    pub(super) const fn names(&self) -> AtomId {
+        self.fresh
+    }
+
+    /// Whether `lin`, written over the atoms not solved when it was, names
+    /// one solved since.
+    pub(super) fn moves(&self, lin: &Lin) -> bool {
+        lin.atoms().any(|atom| self.solution.contains_key(&atom))
     }
 }
 
@@ -226,56 +292,20 @@ pub(crate) struct Theory<'a> {
 impl Theory<'_> {
     /// Solves the equalities over the integers and closes read congruence.
     pub(crate) fn solve(&self, units: &[Unit]) -> Solved {
-        let mut solved = Solved {
-            fresh: AtomId::try_from(self.atoms.len()).unwrap_or(AtomId::MAX),
-            ..Solved::default()
-        };
-        let mut pending: Vec<(Lin, Tags)> = units
+        let mut solved = self.unsolved();
+        let pending = units
             .iter()
             .filter(|unit| unit.literal.rel == Rel::Eq)
             .map(|unit| (unit.literal.lin.clone(), unit.tags.clone()))
             .collect();
-        loop {
-            let mut progressed = false;
-            for (difference, mut why) in pending.drain(..) {
-                let (difference, used) = solved.substituted(&difference);
-                why.union(&used);
-                progressed |= solved.equate(difference, why);
-            }
-            if solved.contradiction.is_some() {
-                return solved;
-            }
-            let mut seen: BTreeMap<(u32, Vec<Lin>), (AtomId, Tags)> = BTreeMap::new();
-            for (index, kind) in self.atoms.iter().enumerate() {
-                let AtomKind::Read { base, subscripts } = kind else {
-                    continue;
-                };
-                let atom = AtomId::try_from(index).unwrap_or(AtomId::MAX);
-                let mut why = Tags::default();
-                let mut reduced = Vec::with_capacity(subscripts.len());
-                for subscript in subscripts {
-                    let (subscript, used) = solved.substituted(subscript);
-                    why.union(&used);
-                    reduced.push(subscript);
-                }
-                match seen.get(&(*base, reduced.clone())) {
-                    Some((other, other_why)) => {
-                        let (difference, used) = solved.substituted(&Lin::atom(atom).minus(&Lin::atom(*other)));
-                        if !(difference.is_constant() && difference.constant.is_zero()) {
-                            why.union(other_why);
-                            why.union(&used);
-                            pending.push((difference, why));
-                            progressed = true;
-                        }
-                    }
-                    None => {
-                        seen.insert((*base, reduced), (atom, why));
-                    }
-                }
-            }
-            if !progressed {
-                return solved;
-            }
+        solved.take(self.atoms, pending);
+        solved
+    }
+
+    pub(super) fn unsolved(&self) -> Solved {
+        Solved {
+            fresh: AtomId::try_from(self.atoms.len()).unwrap_or(AtomId::MAX),
+            ..Solved::default()
         }
     }
 
@@ -417,17 +447,17 @@ impl Theory<'_> {
 }
 
 /// The one value a disequality excludes.
-static ZERO: [Num; 1] = [Num::ZERO];
+pub(super) static ZERO: [Num; 1] = [Num::ZERO];
 
 /// The disequalities and exclusions of a set of literals, by the direction
 /// their terms point: their coefficients over the common divisor, the first
 /// of them positive.
 #[derive(Default)]
-struct Exclusions<'u>(BTreeMap<Vec<(AtomId, Num)>, Vec<Exclusion<'u>>>);
+pub(super) struct Exclusions<'u>(BTreeMap<Vec<(AtomId, Num)>, Vec<Exclusion<'u>>>);
 
 /// `divisor * m + constant` is no member of `set`, `m` the direction it is
 /// kept under.
-struct Exclusion<'u> {
+pub(super) struct Exclusion<'u> {
     divisor: Num,
     constant: Num,
     set: &'u [Num],
@@ -436,7 +466,7 @@ struct Exclusion<'u> {
 
 impl<'u> Exclusions<'u> {
     /// `lin` is no member of `set`, which is sorted.
-    fn insert(&mut self, lin: Lin, set: &'u [Num], why: Tags) {
+    pub(super) fn insert(&mut self, lin: Lin, set: &'u [Num], why: Tags) {
         if lin.is_constant() {
             return;
         }
@@ -452,7 +482,7 @@ impl<'u> Exclusions<'u> {
 
     /// Each tightened bound `e <= 0` made `e + 1 <= 0` while the value `e`
     /// ends at is excluded.
-    fn strengthen(&self, inequalities: &mut [(Lin, Tags)]) {
+    pub(super) fn strengthen(&self, inequalities: &mut [(Lin, Tags)]) {
         if self.0.is_empty() {
             return;
         }
@@ -506,7 +536,7 @@ fn direction(lin: &Lin) -> (Vec<(AtomId, Num)>, bool) {
 
 /// `lin <= 0` divided by its coefficients' common divisor, the bound
 /// floored: exact over the integers, the tightening each literal gets.
-fn tightened(lin: Lin) -> Lin {
+pub(super) fn tightened(lin: Lin) -> Lin {
     let divisor = lin.divisor();
     if divisor.is_zero() || divisor == Num::ONE {
         return lin;
@@ -613,7 +643,7 @@ type Bounds = (Option<(Lin, Tags)>, Option<(Lin, Tags)>);
 /// `Err` with the splits it rests on; otherwise the integer range the
 /// inequalities leave `keep` (`ceil` of its least rational value and `floor`
 /// of its greatest), or two `None` where there is no `keep`.
-fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Option<Num>, Option<Num>), Tags> {
+pub(super) fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Option<Num>, Option<Num>), Tags> {
     let mut current = Inequalities::default();
     for (inequality, why) in inequalities {
         if inequality.is_constant() {

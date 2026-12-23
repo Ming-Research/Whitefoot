@@ -328,6 +328,7 @@ fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: bool) -> Pro
     }
     let rules = (0..stream.next(2))
         .map(|_| Rule {
+            condition: Vec::new(),
             guards: vec![literal(stream, count, domains)],
             conclusions: vec![literal(stream, count, domains)],
             reaches: stream.next(2) == 0,
@@ -338,6 +339,7 @@ fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: bool) -> Pro
         given,
         choices,
         rules,
+        named: Vec::new(),
     }
 }
 
@@ -398,11 +400,13 @@ fn the_decision_does_not_depend_on_the_order_of_the_problem() {
                     .rules
                     .iter()
                     .map(|rule| Rule {
+                        condition: rule.condition.clone(),
                         guards: rule.guards.iter().map(|literal| renaming.literal(literal)).collect(),
                         conclusions: rule.conclusions.iter().map(|literal| renaming.literal(literal)).collect(),
                         reaches: rule.reaches,
                     })
                     .collect(),
+                named: Vec::new(),
             };
             shuffle(&mut stream, &mut other.given);
             shuffle(&mut stream, &mut other.choices);
@@ -473,6 +477,7 @@ fn an_open_outcome_names_a_join_only_a_split_decides() {
             },
         ],
         rules: Vec::new(),
+        named: Vec::new(),
     };
     assert_eq!(problem.decide().0, Verdict::Open { undecided: vec![7] });
 }

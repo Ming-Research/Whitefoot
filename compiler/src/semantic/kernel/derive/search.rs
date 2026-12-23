@@ -1,39 +1,44 @@
-//! DER-1 step 4, the decision: whether every branch of a problem is
-//! contradictory.
+//! DER-1 step 4, the decision: whether a problem is refuted by trying the
+//! cases of its open items, trials nested at most [`TRIAL_LEVELS`] deep.
 //!
-//! Saturation runs at every branch: a rule whose premises the literals
-//! entail asserts its conclusions, a premise being entailed when the
-//! literals with each of its negations are contradictory; a choice with one
-//! alternative the theory leaves consistent asserts it. A join's choice is
-//! probed this way only while it is near, newest join first, and is never
-//! split: it is near when a value it names, the one it defines or one its
-//! inputs' facts name, is reached. A branch reaches the values named by a
-//! literal that is no join's bound and no type's range, by an instance, by
-//! every alternative of a choice that is no join's, by a case probing or a
-//! fired rule has added, and by the two reads of each pair of reads open in
-//! it or in a branch it was split from, with their subscripts' values; of
-//! the reads of one version at equal solved subscripts, one is paired and
-//! counted. Values are compared as atoms, and the reached values only grow
-//! along a branch. Probing repeats until nothing changes. A branch
-//! saturation leaves open is split on an open item into all of its cases: a
-//! choice that is no join's (a definition of a written version, a truth
-//! combination), two reads of one version whose subscripts neither agree nor
-//! are held apart, an exclusion over its gaps, an inclusion over its
-//! members, a disequality as `<` and `>`. Every split covers its item's
-//! cases, the theory only grows with the literals and the reached values
-//! only grow, so the verdict does not depend on the order of splits and
-//! probes.
+//! A set of literals settles by what follows from it with no case assumed:
+//! the theory step finds it contradictory; an instance's premise the theory
+//! step finds entailed is added, and the negation of one it finds
+//! contradictory; an instance whose premises are all among the literals adds
+//! its conclusions; a case one of whose literals the solutions fix false, or
+//! whose negation is among the literals, is dropped, and an item left with one case adds it; and a near join's choice
+//! is probed, each of its cases against the literals by the theory step
+//! alone. A set is refuted at level 0 where settling refutes it. At level
+//! n + 1 each open item's cases are tried as well, a case refuted at level n
+//! together with the literals being dropped as a fixed one is.
 //!
-//! A branch refuted without its own split's case refutes the split's other
-//! branches too, which are not tried (backjumping, as the range judgment's
-//! solver does); by the order independence above, the verdict is the full
-//! case analysis's.
+//! The items are a choice that is no join's (a definition by cases, a
+//! combination's ways to hold), an instance's conclusion (its premises all
+//! holding with it, or one of them failing), an exclusion over its gaps, a
+//! disequality as `<` and `>`, and two reads of one version whose subscripts
+//! neither agree nor are held apart. An instance under a join's condition
+//! takes part only once that condition is entailed. Every step only adds
+//! literals, and what lets it add or drop stays true as literals are added,
+//! so neither the order of the steps nor a further literal takes a
+//! refutation away.
+//!
+//! Two things answer sooner and change no answer. Before the trials of a
+//! level, one branch is followed down, the first case that settles taken at
+//! each item: a set with no open item that is not refuted at level 0 is
+//! refuted at no level, and nor is any set it extends. And a contradiction
+//! names the trials it rests on, so a case refuted without its own literals
+//! refutes the set it was tried against.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
-use super::literal::{AtomId, Lin, Literal, Rel, gaps};
 use super::super::number::Num;
-use super::theory::{AtomKind, Tags, Theory, TheoryWork, Unit};
+use super::held::Held;
+use super::literal::{AtomId, Lin, Literal, Rel, gaps};
+use super::theory::{AtomKind, Tags, TheoryWork};
+
+/// How deeply the trials of cases nest [DER-1].
+pub(crate) const TRIAL_LEVELS: u8 = 2;
 
 /// A join's choice: which input the join took.
 #[derive(Clone, Debug)]
@@ -51,15 +56,19 @@ pub(crate) struct JoinChoice {
 #[derive(Clone, Debug)]
 pub(crate) struct Choice {
     pub(crate) alternatives: Vec<Vec<Literal>>,
-    /// A join's choice, probed and never split.
+    /// A join's choice, probed and never an item.
     pub(crate) join: Option<JoinChoice>,
 }
 
-/// `guards => conclusions`. An instance's rule makes the values it names
-/// reached [DER-1]; a fact under a join's condition, or a bypass, names its
-/// values only once its guards are entailed and it asserts its conclusions.
+/// `condition and guards => conclusions`. An instance's rule makes the
+/// values it names reached [DER-1]; a fact under a join's condition, or a
+/// bypass, names its values only once its condition is entailed and it
+/// asserts its conclusions.
 #[derive(Clone, Debug)]
 pub(crate) struct Rule {
+    /// What the joins the fact is under must have taken: asked of the theory
+    /// step and never assumed.
+    pub(crate) condition: Vec<Literal>,
     pub(crate) guards: Vec<Literal>,
     pub(crate) conclusions: Vec<Literal>,
     pub(crate) reaches: bool,
@@ -80,65 +89,176 @@ pub(crate) struct Problem {
     pub(crate) given: Vec<Given>,
     pub(crate) choices: Vec<Choice>,
     pub(crate) rules: Vec<Rule>,
+    /// Each named combination's truth value, with the choices that define it.
+    pub(crate) named: Vec<(AtomId, Vec<usize>)>,
 }
 
 /// What the decision found of a problem.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests decide a problem with no goal"))]
 pub(crate) enum Verdict {
-    /// Every branch is contradictory.
+    /// Refuted within the levels.
     Contradictory,
-    /// Some branch stays consistent; the joins whose choice the root's
-    /// probing left undecided, newest first.
+    /// Not refuted; the joins whose choice settling left undecided, newest
+    /// first.
     Open { undecided: Vec<u32> },
 }
 
 /// The work one decision did.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Work {
-    pub(crate) probes_root: usize,
-    pub(crate) probes_below: usize,
+    /// Cases of joins' choices probed.
+    pub(crate) probes: usize,
     pub(crate) decided_by_probes: usize,
-    pub(crate) splits: usize,
+    /// Cases of open items tried.
+    pub(crate) trials: usize,
     /// Decisions the shortcut proved [`super::shortcut`].
     pub(crate) shortcut: usize,
     pub(crate) theory: TheoryWork,
 }
 
-enum Outcome {
-    Refuted(Tags),
-    Open,
+/// The literals a branch holds, with the trials each rests on, over those of
+/// the branch it was tried against.
+#[derive(Clone, Default)]
+struct Known {
+    own: HashMap<Literal, Tags>,
+    below: Option<Rc<Known>>,
 }
 
-/// What read congruence asks of one branch.
-enum ReadPair {
-    /// Disequalities the units force, not yet among them.
-    Derived(Vec<Unit>),
-    /// Two reads that may be one element: equal, or apart at one differing
-    /// position.
-    Split { equal: Vec<Literal>, apart: Vec<Literal> },
-    /// Every pair is identical or held apart.
-    Settled,
+impl Known {
+    fn get(&self, literal: &Literal) -> Option<&Tags> {
+        let mut layer = self;
+        loop {
+            if let Some(tags) = layer.own.get(literal) {
+                return Some(tags);
+            }
+            layer = layer.below.as_deref()?;
+        }
+    }
 }
 
-struct Branch {
-    units: Vec<Unit>,
+#[derive(Clone)]
+struct Branch<'p> {
+    held: Held<'p>,
+    known: Rc<Known>,
+    /// The choices a case of which is among the literals or fixed.
     decided: Vec<bool>,
-    fired: Vec<bool>,
+    /// The rules whose conclusions are among the literals or one of whose
+    /// guards' negations is.
+    closed: Vec<bool>,
+    /// The rules whose condition is entailed, with the trials that rests on.
+    live: Vec<Option<Tags>>,
     reached: BTreeSet<AtomId>,
+}
+
+impl<'p> Branch<'p> {
+    /// A branch to try literals in.
+    fn child(&self) -> Self {
+        let mut child = self.clone();
+        child.known = Rc::new(Known {
+            own: HashMap::new(),
+            below: Some(Rc::clone(&self.known)),
+        });
+        child
+    }
+
+    /// Takes the place of `child`, a child of this branch.
+    fn become_child(&mut self, child: Self) {
+        let own = child.known.own.clone();
+        let mut known = std::mem::take(&mut self.known);
+        *self = child;
+        // The child's literals lie over these, which no other branch holds
+        // once the child's own are taken from it.
+        self.known = Rc::default();
+        Rc::make_mut(&mut known).own.extend(own);
+        self.known = known;
+    }
+
+    /// Adds literals that rest on `tags`; `Err` with the trials a
+    /// contradiction rests on.
+    fn add(&mut self, literals: &[Literal], tags: &Tags, work: &mut Work) -> Result<(), Tags> {
+        let new = literals
+            .iter()
+            .filter(|literal| self.known.get(literal).is_none())
+            .collect::<Vec<_>>();
+        for literal in &new {
+            self.reached.extend(literal.atoms());
+            Rc::make_mut(&mut self.known).own.insert((*literal).clone(), tags.clone());
+        }
+        if new.is_empty() {
+            return Ok(());
+        }
+        match self.held.add(new.into_iter().map(|literal| (literal, tags)), &mut work.theory) {
+            Some(core) => Err(core),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether `literal` is among the literals or fixed by the solutions, or
+    /// its negation is: whether it holds, with the trials that rests on.
+    fn truth(&self, literal: &Literal) -> Option<(bool, Tags)> {
+        if let Some(tags) = self.known.get(literal) {
+            return Some((true, tags.clone()));
+        }
+        if let Some(fixed) = self.held.fixes(literal) {
+            return Some(fixed);
+        }
+        self.known.get(&literal.complement()).map(|tags| (false, tags.clone()))
+    }
+
+    /// Whether the solutions fix one of `case`'s literals false or its
+    /// negation is among the literals, with the trials that rests on.
+    fn drops(&self, case: &[Literal]) -> Option<Tags> {
+        case.iter().find_map(|literal| match self.truth(literal) {
+            Some((false, tags)) => Some(tags),
+            _ => None,
+        })
+    }
+
+    fn holds(&self, case: &[Literal]) -> bool {
+        case.iter().all(|literal| matches!(self.truth(literal), Some((true, _))))
+    }
+}
+
+/// An item to try the cases of, and what it closes.
+struct Item {
+    source: Source,
+    cases: Vec<Vec<Literal>>,
+    /// The trials an item that is a literal of the branch rests on.
+    tags: Tags,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Source {
+    Choice(usize),
+    Rule(usize),
+    /// An exclusion, a disequality or two reads, which the literals of its
+    /// case close.
+    Literals,
+}
+
+/// What the literals say of one literal.
+struct Answer {
+    holds: bool,
+    tags: Tags,
+    /// Whether the theory step found it, and it is not among the literals.
+    new: bool,
 }
 
 struct Run<'p> {
     problem: &'p Problem,
-    theory: Theory<'p>,
     work: Work,
     /// Whether two reads of one version are in the problem.
     paired: bool,
+    /// The joins' choices, newest first.
+    joins: Vec<usize>,
+    /// Whether one branch is followed down before the trials of a level.
+    follow: bool,
 }
 
 impl Problem {
-    /// Decides the problem: contradictory in every branch, or open, naming
-    /// each join whose choice is undecided once the root is probed [DER-1].
+    /// Decides the problem: contradictory, or open, naming each join whose
+    /// choice is undecided once the problem is settled [DER-1].
     #[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests decide a problem with no goal"))]
     pub(crate) fn decide(&self) -> (Verdict, Work) {
         let (contradictory, mut work) = self.contradictory();
@@ -150,36 +270,39 @@ impl Problem {
         (Verdict::Open { undecided }, work)
     }
 
-    /// Whether the problem is contradictory in every branch [DER-1].
+    /// Whether the problem is refuted at [`TRIAL_LEVELS`] [DER-1].
     pub(crate) fn contradictory(&self) -> (bool, Work) {
-        let mut run = self.run();
-        let outcome = run.search(self.root(), 0);
-        (matches!(outcome, Outcome::Refuted(_)), run.work)
+        self.contradictory_within(TRIAL_LEVELS)
     }
 
-    /// The joins whose choice is undecided once the problem's root is
-    /// probed, newest first [DER-1]: at the root only a join's choice is
-    /// probed, and every other open item waits for a split. The search
-    /// probes those too, which a split's other cases being contradictory
-    /// makes the same branch, so the root it reaches may decide more joins.
+    /// Whether the problem is refuted at `level`.
+    pub(crate) fn contradictory_within(&self, level: u8) -> (bool, Work) {
+        let mut run = self.run();
+        let refuted = match run.root() {
+            Err(_) => true,
+            Ok(mut root) => run.refuted(&mut root, level, 0).is_err(),
+        };
+        (refuted, run.work)
+    }
+
+    /// The joins whose choice is undecided once the problem is settled,
+    /// newest first [DER-1].
     pub(crate) fn undecided(&self) -> (Vec<u32>, Work) {
         let mut run = self.run();
-        let mut root = self.root();
-        if run.saturate(&mut root, 0, false).is_some() {
+        let Ok(mut root) = run.root() else {
+            return (Vec::new(), run.work);
+        };
+        if run.settle(&mut root).is_err() {
             return (Vec::new(), run.work);
         }
-        let mut undecided = self
-            .choices
+        let mut undecided = run
+            .joins
             .iter()
-            .enumerate()
-            .filter_map(|(index, choice)| {
-                let join = choice.join.as_ref()?;
-                (!root.decided[index]).then_some((join.order, join.join))
-            })
+            .filter(|index| !root.decided[**index])
+            .filter_map(|index| Some(self.choices[*index].join.as_ref()?.join))
             .collect::<Vec<_>>();
-        undecided.sort_by(|left, right| right.cmp(left));
         undecided.dedup();
-        (undecided.into_iter().map(|(_, join)| join).collect(), run.work)
+        (undecided, run.work)
     }
 
     fn run(&self) -> Run<'_> {
@@ -188,99 +311,203 @@ impl Problem {
             .atoms
             .iter()
             .any(|kind| matches!(kind, AtomKind::Read { base, .. } if !bases.insert(*base)));
+        let mut joins = self
+            .choices
+            .iter()
+            .enumerate()
+            .filter_map(|(index, choice)| Some((choice.join.as_ref()?, index)))
+            .collect::<Vec<_>>();
+        joins.sort_by_key(|(join, index)| std::cmp::Reverse((join.order, join.join, *index)));
         Run {
             problem: self,
-            theory: Theory { atoms: &self.atoms },
             work: Work::default(),
             paired,
-        }
-    }
-
-    /// The root branch: the given literals, nothing decided or fired, and
-    /// the atoms its literals, rules and open items name reached.
-    fn root(&self) -> Branch {
-        let mut reached = BTreeSet::new();
-        for given in &self.given {
-            if given.reaches {
-                reached.extend(given.literal.atoms());
-            }
-        }
-        for rule in self.rules.iter().filter(|rule| rule.reaches) {
-            for literal in rule.guards.iter().chain(&rule.conclusions) {
-                reached.extend(literal.atoms());
-            }
-        }
-        for choice in &self.choices {
-            if choice.join.is_none() {
-                for literal in choice.alternatives.iter().flatten() {
-                    reached.extend(literal.atoms());
-                }
-            }
-        }
-        Branch {
-            units: self.given.iter().map(|given| Unit::given(given.literal.clone())).collect(),
-            decided: vec![false; self.choices.len()],
-            fired: vec![false; self.rules.len()],
-            reached,
+            joins: joins.into_iter().map(|(_, index)| index).collect(),
+            follow: true,
         }
     }
 }
 
-impl Run<'_> {
-    fn contradiction(&mut self, units: &[Unit]) -> Option<Tags> {
-        self.theory.contradiction(units, &mut self.work.theory)
-    }
-
-    fn count_probe(&mut self, depth: usize) {
-        if depth == 0 {
-            self.work.probes_root += 1;
-        } else {
-            self.work.probes_below += 1;
+impl<'p> Run<'p> {
+    /// The given literals with nothing decided, and the atoms the problem's
+    /// literals, instances and items name reached; `Err` where the literals
+    /// are contradictory.
+    fn root(&mut self) -> Result<Branch<'p>, Tags> {
+        let problem = self.problem;
+        let mut reached = BTreeSet::new();
+        for given in problem.given.iter().filter(|given| given.reaches) {
+            reached.extend(given.literal.atoms());
         }
-    }
-
-    /// The choices' order of probing: every choice that is no join's in the
-    /// problem's order, whose cases an obligation's negation and the facts
-    /// state, then each join's choice newest first. The order changes the
-    /// work, not the outcome [DER-1].
-    fn probe_order(&self) -> Vec<usize> {
-        let mut joins = Vec::new();
-        let mut others = Vec::new();
-        for (index, choice) in self.problem.choices.iter().enumerate() {
-            match &choice.join {
-                Some(join) => joins.push((join.order, index)),
-                None => others.push(index),
+        for rule in problem.rules.iter().filter(|rule| rule.reaches) {
+            for literal in rule.guards.iter().chain(&rule.conclusions) {
+                reached.extend(literal.atoms());
             }
         }
-        joins.sort_by(|left, right| right.cmp(left));
-        others.into_iter().chain(joins.into_iter().map(|(_, index)| index)).collect()
-    }
-
-    fn near(choice: &Choice, reached: &BTreeSet<AtomId>) -> bool {
-        match &choice.join {
-            None => true,
-            Some(join) => join.names.iter().any(|name| reached.contains(name)),
+        for choice in problem.choices.iter().filter(|choice| choice.join.is_none()) {
+            for literal in choice.alternatives.iter().flatten() {
+                reached.extend(literal.atoms());
+            }
         }
+        let none = Tags::default();
+        let mut held = Held::new(&problem.atoms);
+        let literals = problem.given.iter().map(|given| (&given.literal, &none));
+        if let Some(core) = held.add(literals, &mut self.work.theory) {
+            return Err(core);
+        }
+        Ok(Branch {
+            held,
+            known: Rc::new(Known {
+                own: problem.given.iter().map(|given| (given.literal.clone(), Tags::default())).collect(),
+                below: None,
+            }),
+            decided: vec![false; problem.choices.len()],
+            closed: vec![false; problem.rules.len()],
+            live: problem
+                .rules
+                .iter()
+                .map(|rule| rule.condition.is_empty().then(Tags::default))
+                .collect(),
+            reached,
+        })
     }
 
-    /// Saturates the branch: `Some` with the splits a refutation rests on.
-    /// With `others`, a choice that is no join's is probed as well, which
-    /// adds only a case a split would leave alone uncontradicted.
-    fn saturate(&mut self, branch: &mut Branch, depth: usize, others: bool) -> Option<Tags> {
+    /// Whether the literals entail `literal` or, where `both`, its negation:
+    /// which of the two, with the trials that rests on.
+    fn follows(&mut self, branch: &Branch<'p>, literal: &Literal, both: bool) -> Option<Answer> {
+        if let Some((holds, tags)) = branch.truth(literal) {
+            return Some(Answer { holds, tags, new: false });
+        }
+        let none = Tags::default();
+        let mut because = Tags::default();
+        let mut entailed = true;
+        for negation in literal.negation() {
+            match branch.held.refutes([&negation], &none, &mut self.work.theory) {
+                Some(core) => because.union(&core),
+                None => {
+                    entailed = false;
+                    break;
+                }
+            }
+        }
+        if entailed {
+            return Some(Answer { holds: true, tags: because, new: true });
+        }
+        if !both {
+            return None;
+        }
+        let tags = branch.held.refutes([literal], &none, &mut self.work.theory)?;
+        Some(Answer { holds: false, tags, new: true })
+    }
+
+    /// Settles the branch; `Err` with the trials a contradiction rests on.
+    fn settle(&mut self, branch: &mut Branch<'p>) -> Result<(), Tags> {
+        while self.settle_choices(branch)? || self.settle_rules(branch)? || self.probe_joins(branch)? {}
+        Ok(())
+    }
+
+    /// Adds the one case left of each choice that is no join's; whether it
+    /// added one.
+    fn settle_choices(&mut self, branch: &mut Branch<'p>) -> Result<bool, Tags> {
         let problem = self.problem;
-        let order = self.probe_order();
-        // A guard entailed once stays so, since the units only grow here, and
-        // the instances of one clause share their guards.
-        let mut entailed = BTreeMap::new();
-        loop {
-            if let Some(core) = self.contradiction(&branch.units) {
-                return Some(core);
+        let mut changed = false;
+        for (index, choice) in problem.choices.iter().enumerate() {
+            if branch.decided[index] || choice.join.is_some() {
+                continue;
+            }
+            let mut dropped = Tags::default();
+            let mut left = None;
+            let mut several = false;
+            for case in &choice.alternatives {
+                match branch.drops(case) {
+                    Some(tags) => dropped.union(&tags),
+                    None if left.is_some() => {
+                        several = true;
+                        break;
+                    }
+                    None => left = Some(case),
+                }
+            }
+            if several {
+                branch.decided[index] = choice.alternatives.iter().any(|case| branch.holds(case));
+                continue;
+            }
+            let Some(case) = left else {
+                return Err(dropped);
+            };
+            branch.decided[index] = true;
+            branch.add(case, &dropped, &mut self.work)?;
+            changed = true;
+        }
+        Ok(changed)
+    }
+
+    /// Adds each guard of an instance that follows from the literals and the
+    /// negation of each that contradicts them, and the conclusions of each
+    /// instance whose guards all hold; whether it added any.
+    fn settle_rules(&mut self, branch: &mut Branch<'p>) -> Result<bool, Tags> {
+        let problem = self.problem;
+        let mut changed = false;
+        'rules: for (index, rule) in problem.rules.iter().enumerate() {
+            if branch.closed[index] {
+                continue;
+            }
+            if branch.live[index].is_none() {
+                let mut because = Tags::default();
+                for literal in &rule.condition {
+                    match self.follows(branch, literal, false) {
+                        Some(known) if known.holds => because.union(&known.tags),
+                        _ => continue 'rules,
+                    }
+                }
+                branch.live[index] = Some(because);
+            }
+            let mut because = branch.live[index].clone().unwrap_or_default();
+            let mut all = true;
+            for guard in &rule.guards {
+                let Some(known) = self.follows(branch, guard, true) else {
+                    all = false;
+                    continue;
+                };
+                if known.new {
+                    let literal = if known.holds { guard.clone() } else { guard.complement() };
+                    branch.add(&[literal], &known.tags, &mut self.work)?;
+                    changed = true;
+                }
+                if !known.holds {
+                    branch.closed[index] = true;
+                    continue 'rules;
+                }
+                because.union(&known.tags);
+            }
+            if all {
+                branch.closed[index] = true;
+                branch.add(&rule.conclusions, &because, &mut self.work)?;
+                changed = true;
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Probes the near joins' choices, newest first: adds the first one left
+    /// with one case; whether there was one.
+    fn probe_joins(&mut self, branch: &mut Branch<'p>) -> Result<bool, Tags> {
+        let problem = self.problem;
+        let none = Tags::default();
+        let mut reached_pairs = !self.paired;
+        for position in 0..self.joins.len() {
+            let index = self.joins[position];
+            let choice = &problem.choices[index];
+            let Some(join) = &choice.join else {
+                continue;
+            };
+            if branch.decided[index] {
+                continue;
             }
             // Two reads an open item pairs name their values for the
             // nearness of a join.
-            if self.paired {
-                let solved = self.theory.solve(&branch.units);
-                for (first, second) in self.open_pairs(&branch.units, &solved) {
+            if !reached_pairs {
+                reached_pairs = true;
+                for (first, second) in self.open_pairs(branch, false) {
                     for read in [first, second] {
                         branch.reached.insert(read);
                         if let Some(AtomKind::Read { subscripts, .. }) = problem.atoms.get(read as usize) {
@@ -289,276 +516,235 @@ impl Run<'_> {
                     }
                 }
             }
-            let mut changed = false;
-            for &index in &order {
-                if branch.decided[index]
-                    || (!others && problem.choices[index].join.is_none())
-                    || !Self::near(&problem.choices[index], &branch.reached)
-                {
-                    continue;
-                }
-                let choice = &problem.choices[index];
-                let mut open = Vec::new();
-                let mut excluded = Tags::default();
-                for alternative in &choice.alternatives {
-                    let mut with = branch.units.clone();
-                    with.extend(Unit::resting_on(alternative, &Tags::single(depth)));
-                    self.count_probe(depth);
-                    match self.contradiction(&with) {
-                        Some(core) => excluded.union(&core.without(depth)),
-                        None => open.push(alternative),
-                    }
-                }
-                match open.as_slice() {
-                    [] => return Some(excluded),
-                    [only] => {
-                        branch.units.extend(Unit::resting_on(only, &excluded));
-                        for literal in *only {
-                            branch.reached.extend(literal.atoms());
-                        }
-                        branch.decided[index] = true;
-                        if choice.join.is_some() {
-                            self.work.decided_by_probes += 1;
-                        }
-                        changed = true;
-                        // A case probing added may make a newer join near.
-                        // A definition's case goes to the choices after it
-                        // in the same pass, so a chain of definitions, each
-                        // opened after the one that names it, is decided in
-                        // one.
-                        if choice.join.is_some() {
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if changed {
+            if !join.names.iter().any(|name| branch.reached.contains(name)) {
                 continue;
             }
-            for index in 0..problem.rules.len() {
-                if branch.fired[index] {
+            let mut dropped = Tags::default();
+            let mut left = Vec::new();
+            for case in &choice.alternatives {
+                self.work.probes += 1;
+                let refuted = branch
+                    .drops(case)
+                    .or_else(|| branch.held.refutes(case, &none, &mut self.work.theory));
+                match refuted {
+                    Some(tags) => dropped.union(&tags),
+                    None => left.push(case),
+                }
+            }
+            match left.as_slice() {
+                [] => return Err(dropped),
+                [case] => {
+                    branch.decided[index] = true;
+                    self.work.decided_by_probes += 1;
+                    branch.add(case, &dropped, &mut self.work)?;
+                    return Ok(true);
+                }
+                _ => {}
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether the branch, `depth` trials deep, is refuted at `level`: `Err`
+    /// with the trials the contradiction rests on.
+    fn refuted(&mut self, branch: &mut Branch<'p>, level: u8, depth: usize) -> Result<(), Tags> {
+        self.settle(branch)?;
+        let mut trying = 1;
+        while trying <= level {
+            if self.follow && self.has_open_end(branch) {
+                return Ok(());
+            }
+            trying = if self.try_items(branch, trying, depth)? { 1 } else { trying + 1 };
+        }
+        Ok(())
+    }
+
+    /// Tries the cases of each item open in the branch at `level - 1`, and
+    /// adds each case that is the last one left; whether it added any.
+    fn try_items(&mut self, branch: &mut Branch<'p>, level: u8, depth: usize) -> Result<bool, Tags> {
+        let trial = Tags::single(depth);
+        let mut changed = false;
+        for item in self.items(branch, false) {
+            if changed && !Self::open(branch, &item) {
+                continue;
+            }
+            let mut dropped = item.tags.clone();
+            let mut resting = item.tags.clone();
+            resting.union(&trial);
+            let mut left = None;
+            let mut several = false;
+            for case in &item.cases {
+                if let Some(tags) = branch.drops(case) {
+                    dropped.union(&tags);
                     continue;
                 }
-                let rule = &problem.rules[index];
-                if let Some(because) = self.entailment(&branch.units, &rule.guards, depth, &mut entailed) {
-                    branch.units.extend(Unit::resting_on(&rule.conclusions, &because));
-                    for literal in &rule.conclusions {
-                        branch.reached.extend(literal.atoms());
+                self.work.trials += 1;
+                let mut child = branch.child();
+                let tried = child
+                    .add(case, &resting, &mut self.work)
+                    .and_then(|()| self.refuted(&mut child, level - 1, depth + 1));
+                match tried {
+                    // Refuted without this case, and so in every one.
+                    Err(core) if !core.contains(depth) => return Err(core),
+                    Err(core) => dropped.union(&core.without(depth)),
+                    Ok(()) if left.is_some() => {
+                        several = true;
+                        break;
                     }
-                    branch.fired[index] = true;
-                    changed = true;
+                    Ok(()) => left = Some(case),
                 }
             }
-            if !changed {
-                return None;
+            if several {
+                continue;
             }
+            let Some(case) = left else {
+                return Err(dropped);
+            };
+            if let Source::Choice(index) = item.source {
+                branch.decided[index] = true;
+            }
+            branch.add(case, &dropped, &mut self.work)?;
+            self.settle(branch)?;
+            changed = true;
+        }
+        Ok(changed)
+    }
+
+    /// Follows one branch down from `branch`, which is settled, taking at
+    /// each open item the first case that settles: whether it ends at a
+    /// branch with no open item, which no level refutes.
+    fn has_open_end(&mut self, branch: &Branch<'p>) -> bool {
+        let none = Tags::default();
+        let mut at = branch.child();
+        'items: loop {
+            let Some(item) = self.items(&at, true).pop() else {
+                return true;
+            };
+            for case in &item.cases {
+                if at.drops(case).is_some() {
+                    continue;
+                }
+                self.work.trials += 1;
+                let mut child = at.child();
+                if child.add(case, &none, &mut self.work).and_then(|()| self.settle(&mut child)).is_ok() {
+                    at.become_child(child);
+                    continue 'items;
+                }
+            }
+            return false;
         }
     }
 
-    /// The splits the units' entailment of every guard rests on, or `None`
-    /// when one guard is not entailed. `entailed` keeps each guard found
-    /// entailed by some of the units, with its splits. The units are
-    /// consistent, so a comparison of constants is entailed where it is true.
-    fn entailment<'g>(
-        &mut self,
-        units: &[Unit],
-        guards: &'g [Literal],
-        depth: usize,
-        entailed: &mut BTreeMap<&'g Literal, Tags>,
-    ) -> Option<Tags> {
-        let mut because = Tags::default();
-        for guard in guards {
-            match guard.constant_truth() {
-                Some(true) => continue,
-                Some(false) => return None,
-                None => {}
-            }
-            if let Some(known) = entailed.get(guard) {
-                because.union(known);
-                continue;
-            }
-            let mut rests = Tags::default();
-            for negation in guard.negation() {
-                let mut with = units.to_vec();
-                with.push(Unit {
-                    literal: negation,
-                    tags: Tags::single(depth),
+    fn open(branch: &Branch<'p>, item: &Item) -> bool {
+        match item.source {
+            Source::Choice(index) => !branch.decided[index],
+            Source::Rule(index) => !branch.closed[index],
+            Source::Literals => !item.cases.iter().any(|case| branch.holds(case)),
+        }
+    }
+
+    /// The items open in the branch, or the first alone.
+    fn items(&self, branch: &Branch<'p>, first: bool) -> Vec<Item> {
+        let problem = self.problem;
+        let mut items = Vec::new();
+        for (index, choice) in problem.choices.iter().enumerate() {
+            if choice.join.is_none() && !branch.decided[index] {
+                items.push(Item {
+                    source: Source::Choice(index),
+                    cases: choice.alternatives.clone(),
+                    tags: Tags::default(),
                 });
-                let core = self.contradiction(&with)?;
-                rests.union(&core.without(depth));
-            }
-            because.union(&rests);
-            entailed.insert(guard, rests);
-        }
-        Some(because)
-    }
-
-    fn search(&mut self, mut branch: Branch, depth: usize) -> Outcome {
-        let problem = self.problem;
-        if let Some(core) = self.saturate(&mut branch, depth, true) {
-            return Outcome::Refuted(core);
-        }
-        // A choice that is no join's.
-        if let Some(index) = (0..problem.choices.len())
-            .find(|index| !branch.decided[*index] && problem.choices[*index].join.is_none())
-        {
-            branch.decided[index] = true;
-            let tags = Tags::single(depth);
-            let cases = problem.choices[index]
-                .alternatives
-                .iter()
-                .map(|alternative| (Unit::resting_on(alternative, &tags).collect::<Vec<_>>(), None))
-                .collect();
-            return self.split(&branch, cases, depth);
-        }
-        let solved = self.theory.solve(&branch.units);
-        match self.open_read_pair(&branch.units, &solved, depth) {
-            ReadPair::Derived(derived) => {
-                branch.units.extend(derived);
-                return self.search(branch, depth);
-            }
-            ReadPair::Split { equal, apart } => {
-                let tags = Tags::single(depth);
-                let mut cases = vec![(Unit::resting_on(&equal, &tags).collect::<Vec<_>>(), None)];
-                for literal in apart {
-                    cases.push((vec![Unit { literal, tags: tags.clone() }], None));
+                if first {
+                    return items;
                 }
-                return self.split(&branch, cases, depth);
             }
-            ReadPair::Settled => {}
         }
-        for (position, unit) in branch.units.iter().enumerate() {
-            let literal = &unit.literal;
-            let (value, _) = solved.substituted(&literal.lin);
-            if value.is_constant() {
+        for exclusion in branch.held.exclusions() {
+            if exclusion.solved.is_constant() {
                 continue;
             }
-            let mut tags = unit.tags.clone();
-            tags.insert(depth);
-            let alternatives: Vec<Vec<Literal>> = match &literal.rel {
-                Rel::Excluded(set) => gaps(&literal.lin, set),
-                Rel::Included(set) => set
-                    .iter()
-                    .map(|member| vec![Literal::equal(&literal.lin, &Lin::constant(member.clone()))])
-                    .collect(),
-                Rel::Ne => vec![
-                    vec![Literal::below(&literal.lin, &Lin::default())],
-                    vec![Literal::below(&Lin::default(), &literal.lin)],
-                ],
-                Rel::Le | Rel::Eq | Rel::Domain { .. } => continue,
-            };
-            let cases = alternatives
-                .into_iter()
-                .map(|alternative| (Unit::resting_on(&alternative, &tags).collect::<Vec<_>>(), Some(position)))
-                .collect();
-            return self.split(&branch, cases, depth);
-        }
-        Outcome::Open
-    }
-
-    /// Tries each case of the split at `depth` in order, each in place of
-    /// the unit at its position where it names one.
-    fn split(&mut self, branch: &Branch, cases: Vec<(Vec<Unit>, Option<usize>)>, depth: usize) -> Outcome {
-        self.work.splits += 1;
-        let mut core = Tags::default();
-        for (case, replaces) in cases {
-            let mut units = branch.units.clone();
-            if let Some(position) = replaces {
-                units.remove(position);
-            }
-            let mut reached = branch.reached.clone();
-            for unit in &case {
-                reached.extend(unit.literal.atoms());
-            }
-            units.extend(case);
-            let next = Branch {
-                units,
-                decided: branch.decided.clone(),
-                fired: branch.fired.clone(),
-                reached,
-            };
-            let refuted = match self.contradiction(&next.units) {
-                Some(why) => why,
-                None => match self.search(next, depth + 1) {
-                    Outcome::Refuted(why) => why,
-                    Outcome::Open => return Outcome::Open,
+            let lin = &exclusion.literal.lin;
+            let item = Item {
+                source: Source::Literals,
+                cases: match &exclusion.literal.rel {
+                    Rel::Excluded(set) => gaps(lin, set),
+                    _ => vec![
+                        vec![Literal::below(lin, &Lin::default())],
+                        vec![Literal::below(&Lin::default(), lin)],
+                    ],
                 },
+                tags: exclusion.tags.clone(),
             };
-            if !refuted.contains(depth) {
-                return Outcome::Refuted(refuted);
-            }
-            core.union(&refuted.without(depth));
-        }
-        Outcome::Refuted(core)
-    }
-
-    /// Read congruence's question about the reads of one version: two
-    /// reads whose solved subscripts differ are held apart at a position
-    /// whose difference is constant or a disequality or strict comparison
-    /// of the units states; of the pairs not held apart, each the units
-    /// force apart at its only differing position gives that disequality,
-    /// and failing those the first pair is split.
-    fn open_read_pair(&mut self, units: &[Unit], solved: &super::theory::Solved, depth: usize) -> ReadPair {
-        let problem = self.problem;
-        let mut derived = Vec::new();
-        let mut split = None;
-        for (first, second) in self.open_pairs(units, solved) {
-            let (
-                Some(AtomKind::Read {
-                    subscripts: first_subscripts,
-                    ..
-                }),
-                Some(AtomKind::Read {
-                    subscripts: second_subscripts,
-                    ..
-                }),
-            ) = (problem.atoms.get(first as usize), problem.atoms.get(second as usize))
-            else {
-                continue;
-            };
-            let differing = first_subscripts
-                .iter()
-                .zip(second_subscripts)
-                .enumerate()
-                .filter(|(_, (left, right))| solved.substituted(left).0 != solved.substituted(right).0)
-                .map(|(index, _)| index)
-                .collect::<Vec<_>>();
-            let equal = differing
-                .iter()
-                .map(|index| Literal::equal(&first_subscripts[*index], &second_subscripts[*index]))
-                .collect::<Vec<_>>();
-            let apart = differing
-                .iter()
-                .map(|index| Literal::unequal(&first_subscripts[*index], &second_subscripts[*index]))
-                .collect::<Vec<_>>();
-            let mut with = units.to_vec();
-            with.extend(Unit::resting_on(&equal, &Tags::single(depth)));
-            match (self.contradiction(&with), apart.as_slice()) {
-                (Some(core), [single]) => derived.push(Unit {
-                    literal: single.clone(),
-                    tags: core.without(depth),
-                }),
-                _ => {
-                    if split.is_none() {
-                        split = Some(ReadPair::Split { equal, apart });
-                    }
+            if Self::open(branch, &item) {
+                items.push(item);
+                if first {
+                    return items;
                 }
             }
         }
-        if !derived.is_empty() {
-            return ReadPair::Derived(derived);
+        for (index, rule) in problem.rules.iter().enumerate() {
+            if let Some(tags) = &branch.live[index]
+                && !branch.closed[index]
+                && !rule.guards.is_empty()
+            {
+                let mut cases = vec![rule.guards.iter().chain(&rule.conclusions).cloned().collect::<Vec<_>>()];
+                cases.extend(rule.guards.iter().flat_map(Literal::negation).map(|failed| vec![failed]));
+                items.push(Item {
+                    source: Source::Rule(index),
+                    cases,
+                    tags: tags.clone(),
+                });
+                if first {
+                    return items;
+                }
+            }
         }
-        split.unwrap_or(ReadPair::Settled)
+        if self.paired {
+            for (left, right) in self.open_pairs(branch, first) {
+                items.extend(self.pair(branch, left, right));
+            }
+        }
+        items
     }
 
-    /// The open items of read congruence [DER-1]: each two reads of one
-    /// version whose solved subscripts differ and are held apart at no
-    /// position, a position being held apart when its difference is
-    /// constant, or is up to sign the difference of the two sides of a
-    /// disequality or a strict comparison of the units. Reads at equal
-    /// solved subscripts count once.
-    fn open_pairs(&self, units: &[Unit], solved: &super::theory::Solved) -> Vec<(AtomId, AtomId)> {
+    /// The item of two reads of one version: equal, or apart at one of the
+    /// positions where their subscripts do not agree at every solution. That
+    /// they agree at the others rests on the solutions' trials.
+    fn pair(&self, branch: &Branch<'p>, left: AtomId, right: AtomId) -> Option<Item> {
+        let (AtomKind::Read { subscripts: left, .. }, AtomKind::Read { subscripts: right, .. }) =
+            (self.problem.atoms.get(left as usize)?, self.problem.atoms.get(right as usize)?)
+        else {
+            return None;
+        };
+        let mut equal = Vec::new();
+        let mut apart = Vec::new();
+        let mut tags = Tags::default();
+        for (left, right) in left.iter().zip(right) {
+            let literal = Literal::equal(left, right);
+            let (difference, used) = branch.held.solved().substituted(&literal.lin);
+            if difference.is_constant() && difference.constant.is_zero() {
+                tags.union(&used);
+            } else {
+                apart.push(vec![Literal::unequal(left, right)]);
+                equal.push(literal);
+            }
+        }
+        let mut cases = vec![equal];
+        cases.extend(apart);
+        Some(Item {
+            source: Source::Literals,
+            cases,
+            tags,
+        })
+    }
+
+    /// Each two reads of one version whose solved subscripts differ and are
+    /// held apart at no position, or the first two alone [DER-1]: a position
+    /// is held apart when its difference is constant, or is up to sign the
+    /// difference of the two sides of a disequality or a strict comparison
+    /// among the literals. Reads at equal solved subscripts count once.
+    fn open_pairs(&self, branch: &Branch<'p>, first: bool) -> Vec<(AtomId, AtomId)> {
+        let solved = branch.held.solved();
         let mut by_base: BTreeMap<u32, Vec<(Vec<Lin>, AtomId)>> = BTreeMap::new();
         for (index, kind) in self.problem.atoms.iter().enumerate() {
             let AtomKind::Read { base, subscripts } = kind else {
@@ -577,31 +763,35 @@ impl Run<'_> {
         if by_base.values().all(|classes| classes.len() < 2) {
             return pairs;
         }
-        let mut separated = BTreeSet::new();
-        for unit in units {
-            let literal = &unit.literal;
-            // A disequality `e != 0` holds e's two sides apart, and a bound
-            // `e <= 0` is the strict comparison `e - 1 < 0`, whose sides
-            // differ by `e - 1`.
-            let difference = match literal.rel {
-                Rel::Ne => literal.lin.clone(),
-                Rel::Le => literal.lin.plus_constant(&Num::from(-1_i128)),
-                _ => continue,
-            };
-            separated.insert(solved.substituted(&difference).0.up_to_sign());
-        }
+        // A bound `e <= 0` is the strict comparison `e - 1 < 0`, whose sides
+        // differ by `e - 1`.
+        let separated = branch
+            .held
+            .exclusions()
+            .filter(|exclusion| exclusion.literal.rel == Rel::Ne)
+            .map(|exclusion| exclusion.solved.up_to_sign())
+            .chain(
+                branch
+                    .held
+                    .bounds()
+                    .map(|bound| solved.substituted(&bound.plus_constant(&Num::from(-1_i128))).0.up_to_sign()),
+            )
+            .collect::<BTreeSet<_>>();
         for classes in by_base.values() {
-            for (position, (first, first_read)) in classes.iter().enumerate() {
-                for (second, second_read) in &classes[position + 1..] {
-                    if first.len() != second.len() {
+            for (position, (left, left_read)) in classes.iter().enumerate() {
+                for (right, right_read) in &classes[position + 1..] {
+                    if left.len() != right.len() {
                         continue;
                     }
-                    let held_apart = first.iter().zip(second).any(|(left, right)| {
+                    let held_apart = left.iter().zip(right).any(|(left, right)| {
                         let difference = left.minus(right);
                         left != right && (difference.is_constant() || separated.contains(&difference.up_to_sign()))
                     });
                     if !held_apart {
-                        pairs.push((*first_read, *second_read));
+                        pairs.push((*left_read, *right_read));
+                        if first {
+                            return pairs;
+                        }
                     }
                 }
             }

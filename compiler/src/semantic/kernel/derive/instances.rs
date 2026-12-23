@@ -109,6 +109,8 @@ pub(crate) struct Conclusion {
 /// each `lower <= v < upper`, the conclusions where the guards hold.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Clause {
+    /// What the joins the fact is under must have taken.
+    pub(crate) condition: Vec<Literal>,
     pub(crate) ranges: Vec<(Template, Template)>,
     pub(crate) guards: Vec<TemplateLiteral>,
     /// Reads lost to cancellation still select tuples and count as reads
@@ -292,6 +294,7 @@ pub(crate) trait Reads {
             }
             let literal = self.instance_literal(&conclusion.literal, tuple)?;
             rules.push(Rule {
+                condition: clause.condition.clone(),
                 guards,
                 conclusions: vec![literal],
                 reaches: true,

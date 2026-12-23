@@ -151,8 +151,7 @@ impl Former<'_, '_> {
         values.iter().map(|value| self.lin(AtomKey::Value(*value))).collect()
     }
 
-    /// `clause` with the conditions of the joins in `guards` among its
-    /// guards.
+    /// `clause` under the conditions of the joins in `guards`.
     fn guarded_clause(
         &mut self,
         guards: &Guards,
@@ -163,9 +162,7 @@ impl Former<'_, '_> {
         let Some(mut formed) = self.clause(clause, at, roots)? else {
             return Ok(None);
         };
-        for premise in self.join_premises(guards)? {
-            formed.guards.push(literal_template(&premise));
-        }
+        formed.condition = self.join_premises(guards)?;
         Ok(Some(formed))
     }
 
@@ -806,6 +803,11 @@ fn relation_reads(relation: &Relation<Read>, reads: &mut Vec<Read>) {
         Relation::And(parts) | Relation::Or(parts) => {
             for part in parts {
                 relation_reads(part, reads);
+            }
+        }
+        Relation::Xor(sides) => {
+            for side in sides.iter() {
+                relation_reads(side, reads);
             }
         }
         Relation::Atom(Atom::Compare(atom)) => {

@@ -189,9 +189,39 @@ impl One {
                     .map(|part| self.with_cells(state, point, part))
                     .collect::<Result<_, _>>()?,
             ),
+            // A side holds positively in one of the ways each combination
+            // holds: for an exclusive or that side and not the other, for its
+            // negation both. A way is added where a cell gives a side more.
+            Relation::Xor(sides) => {
+                let (left, right) = (self.with_cells(state, point, &sides[0])?, self.with_cells(state, point, &sides[1])?);
+                let mut ways = vec![relation.clone()];
+                if left != sides[0] {
+                    ways.push(Relation::And(vec![left, sides[1].denied()]));
+                }
+                if right != sides[1] {
+                    ways.push(Relation::And(vec![sides[0].denied(), right]));
+                }
+                one_or_any(ways)
+            }
+            Relation::Not(inner) => {
+                let Relation::Xor(sides) = inner.as_ref() else {
+                    return Ok(relation.clone());
+                };
+                let (left, right) = (self.with_cells(state, point, &sides[0])?, self.with_cells(state, point, &sides[1])?);
+                let mut ways = vec![relation.clone()];
+                if left != sides[0] || right != sides[1] {
+                    ways.push(Relation::And(vec![left, right]));
+                }
+                one_or_any(ways)
+            }
             other => other.clone(),
         })
     }
+}
+
+/// The one relation of `ways`, or their disjunction.
+fn one_or_any(mut ways: Vec<Relation<ValueId>>) -> Relation<ValueId> {
+    if ways.len() == 1 { ways.remove(0) } else { Relation::Or(ways) }
 }
 
 impl One {
@@ -222,6 +252,10 @@ impl One {
                     .iter()
                     .map(|part| self.with_constants(state, point, part))
                     .collect::<Result<_, _>>()?,
+            ),
+            Relation::Xor(sides) => Relation::xor(
+                self.with_constants(state, point, &sides[0])?,
+                self.with_constants(state, point, &sides[1])?,
             ),
             other => other.clone(),
         })
