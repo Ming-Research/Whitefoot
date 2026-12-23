@@ -1172,9 +1172,12 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
   cases kind with
   | val sv =>
     cases sv with
+    | refRead reads selection =>
+      exact refRead_place (v := v) (v' := { v with place := g }) rfl nm ty reads selection memo tyOf fun r hr src hs =>
+        hg src.root (ne src.root (List.mem_flatMap.2 ⟨r, hr, by simp [hs]⟩))
     | slot ver src path =>
       have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
-      simp only [nodeContent, h]
+      simp only [nodeContent, RangeSource.read, h]
     | projection ver src =>
       have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
       simp only [nodeContent, h]
@@ -1186,6 +1189,11 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
         have h := hg t.root (ne t.root (show t.root ∈ ts.map (·.root) from
           List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hf, rfl⟩))
         simp only [nodeContent, hs, hf, h]
+    | handed call =>
+      have h := tableGives_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
+        (tyOf := tyOf) (tyOf' := tyOf) call (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => hg t.src.root (ne t.src.root (List.mem_map.2 ⟨t, ht, rfl⟩)))
+      simp only [nodeContent, h] <;> rfl
     | _ => rfl
   | ver vr =>
     cases vr with
@@ -1194,6 +1202,12 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
       simp only [nodeContent, h]
     | region old before src row =>
       have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
+      simp only [nodeContent, h]
+    | stored old call k t =>
+      have h := tablePuts_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
+        (tyOf := tyOf) (tyOf' := tyOf) call k t (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => hg t.src.root (ne t.src.root (List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, ht, rfl⟩))))
+        (fun _ _ => rfl) rfl (hg t.src.root (ne t.src.root List.mem_cons_self))
       simp only [nodeContent, h]
     | _ => rfl
 
@@ -1897,19 +1911,38 @@ theorem placementFresh_parts {st : State σ} {root : String} (h : st.placementFr
   have source : ∀ r : String, (r != root) = true → root ∉ [r] := by
     intro r hr hmem
     simp [List.mem_singleton.1 hmem] at hr
+  have operands : ∀ ts : List TableTarget, ts.all (·.src.root != root) = true → root ∉ ts.map (·.src.root) := by
+    intro ts hts hmem
+    obtain ⟨t, ht, he⟩ := List.mem_map.1 hmem
+    have hne := List.all_eq_true.1 hts t ht
+    simp [he] at hne
   obtain ⟨nm, kind, ty⟩ := n
   cases kind with
   | val sv =>
     cases sv with
     | summary ts => exact targets ts h' hm
     | ref ts => exact targets ts h' hm
+    | refRead reads _ =>
+      obtain ⟨r, hr, hs⟩ := List.mem_flatMap.1 hm
+      have h := List.all_eq_true.1 h' r hr
+      cases hsrc : r.source with
+      | none => simp [hsrc] at hs
+      | some src =>
+        rw [hsrc] at h hs
+        exact source src.root h hs
     | slot _ src _ => exact source src.root h' hm
     | projection _ src => exact source src.root h' hm
+    | handed call => exact operands call.targets h' hm
     | _ => cases hm
   | ver vr =>
     cases vr with
     | slots _ src _ _ => exact source src.root h' hm
     | region _ _ src _ => exact source src.root h' hm
+    | stored _ call _ t =>
+      obtain ⟨ht, hts⟩ := Bool.and_eq_true_iff.1 h'
+      rcases List.mem_cons.1 hm with he | hm
+      · exact source t.src.root ht (List.mem_singleton.2 he)
+      · exact operands call.targets hts hm
     | _ => cases hm
 
 theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)

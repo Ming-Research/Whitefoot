@@ -626,49 +626,6 @@ def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Q
        | none => false)
   | _, _ => false
 
-omit [DecidableEq Ty] in
-/-- A body of a program that runs no atomic statement binds no atomic
-statement's binding. -/
-theorem atomicBinders_of_sequential {prog : OwnProgram Ty} (hseq : prog.sequential = true) {b : Body Ty}
-    (hb : b ∈ prog) : b.atomicBinders = [] := by
-  unfold OwnProgram.sequential at hseq
-  have hall := List.all_eq_true.mp hseq b hb
-  unfold Body.atomicBinders
-  apply List.flatMap_eq_nil_iff.mpr
-  intro node hn
-  have hno := List.all_eq_true.mp hall node hn
-  apply List.filterMap_eq_nil_iff.mpr
-  intro e he
-  cases e <;> first
-    | rfl
-    | exact absurd (List.any_eq_true.mpr ⟨_, he, rfl⟩) (by simpa using hno)
-
-omit [DecidableEq Ty] in
-/-- In a program that runs no atomic statement, the declared types of a
-stack's roots do not depend on the store: no root is a state an atomic
-statement's binding names. -/
-theorem stackRootTy_store {P : Type} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
-    (hseq : prog.sequential = true) (frames : List (Frame P)) (s s' : Store) :
-    stackRootTy prog nodeOf frames s = stackRootTy prog nodeOf frames s' := by
-  funext r
-  cases r with
-  | state o =>
-    unfold stackRootTy
-    show List.findSome? _ frames = List.findSome? _ frames
-    congr 1
-    funext h
-    cases hp : (nodeOf h.point).bind fun (fn, _) => prog[fn]? with
-    | none => rfl
-    | some b =>
-      have hb : b ∈ prog := by
-        cases hn : nodeOf h.point with
-        | none => simp [hn] at hp
-        | some idx =>
-          simp only [hn, Option.bind_some] at hp
-          exact List.mem_of_getElem? hp
-      simp [atomicBinders_of_sequential hseq hb]
-  | _ => rfl
-
 /-! ## What one access of a row keeps of a reference's selection
 
 The decidable content of the statements of block D's parts 4 to 6 on one
@@ -942,13 +899,6 @@ theorem outAt_of {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {o : AState Ty
 bindings present in this store (`stackRootTy`). -/
 def rootTy (R : Realized C P Ty) (frames : List (Frame P)) (store : Store) : Root → Option Ty :=
   stackRootTy R.prog R.nodeOf frames store
-
-omit [Code C P] [DecidableEq Ty] in
-/-- In a program that runs no atomic statement, the declared types of a
-stack's roots do not depend on the store (`stackRootTy_store`). -/
-theorem rootTy_store {R : Realized C P Ty} (hseq : R.prog.sequential = true) (frames : List (Frame P))
-    (s s' : Store) : R.rootTy frames s = R.rootTy frames s' :=
-  stackRootTy_store hseq frames s s'
 
 /-- Frame `f` of `m`, of the stack `frames`, agrees with the analysis's state
 on entry to its node (`frameAgrees`), but at the places `holes` and
@@ -2941,29 +2891,6 @@ def ReturnAgrees : Prop :=
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.ret r) → R.AllAgree m'
 
-/-- Block F, part 3 (#930, #1674): a realized row step of a sequential
-program that returns to a caller waiting at an update keeps the invariant: the
-caller resumes with the result written to the place its update's target
-resolved to at the call, which may lie inside a binding, a reference
-argument's target or a place a reference selects of any waiting frame. -/
-def UpdateReturnAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
-    (st : Strand P) (f g : Frame P) (fs : List (Frame P)) (store : Store) (evs : List RowEvent) (v : Owned)
-    (d : Place) (fn j fi k next : Nat) (t : Ty) (b : Body Ty) (node : Node Ty) (prev : Machine P)
-    (sid : StrandId) (caller : Strand P) (site : Frame P) (post : Store) (events : List RowEvent) (entry : P)
-    (args : List (String × Held)) (p : RPlace Ty) (as : List (Arg Ty)) (ws : List (RPlace Ty)),
-    R.prog.sequential = true →
-    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: g :: fs →
-    R.result m st f = .ok store evs (.ret [v]) → f.dests = [d] → R.nodeOf f.point = some (fn, j) →
-    fitsTy R.tc t v = true → R.nodeOf g.point = some (fi, next) → (next ∈ node.succ ∨ node.back = some next) →
-    R.prog[fi]? = some b → b.nodes[k]? = some node → RunningFrame R.code R.env prev sid caller site →
-    R.nodeOf site.point = some (fi, k) → site.act = g.act →
-    R.result prev caller site = .ok post events (.call entry args [d] g.point) →
-    node.evs.getLast? = some (.update p fn as ws) → b.placeTy R.tc p = some t →
-    argumentLayoutTyped R.tc b p = true →
-    variantsProved (fun q => q.holds R.tc (R.val prev site) post site.act) p = true →
-    resolvePlace R.tc b (R.val prev site) post site.act p = some (.one d) → R.AllAgree m'
-
 /-- Block D (#1514): a step of one strand, of whatever kind, leaves every
 other strand of the machine as it was and its frames in agreement. -/
 def OtherStrandsAgree : Prop :=
@@ -3051,8 +2978,7 @@ produces the outcome of a strand's waiting host call, or terminates the
 execution [HOST-2]. A realized run makes no host call, so the host produces
 nothing in it, and once the host has terminated the execution the invariant
 asks only that the machine keep its trace. Part L6 (#494), which adds the
-host's steps, proves it beside `OtherStepsAgree` (`hostStepsAgree`,
-`OwnProofs/Calls.lean`). -/
+host's steps, proves it (`hostStepsAgree`, `OwnProofs/Calls.lean`). -/
 def HostStepsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
     (src : StepSource),
