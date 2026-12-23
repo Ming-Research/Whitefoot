@@ -330,12 +330,8 @@ fn main() -> status: std::process::ExitStatus pure {
         .filter(|line| line.contains("load i64, ptr ") && line.contains("!tbaa !15"))
         .collect::<Vec<_>>();
     assert!(
-        !lengths.is_empty(),
-        "range formation currently loads the complete source window length: {append}"
-    );
-    assert!(
-        lengths.iter().all(|line| !line.contains("!alias.scope")),
-        "the implicit full-length load is outside reads(source.inner[lo..hi]): {append}"
+        lengths.is_empty(),
+        "the source window's length is outside reads(source.inner[lo..hi]): {append}"
     );
     assert!(
         !append.contains("!noalias"),
@@ -343,8 +339,8 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     // One window reaches source and target. EFF-5 admits that sharing because
     // the contract reads nothing through source (lo and hi are fixed by value)
-    // and WIN-2 separates the read run from next; it does not separate the
-    // range's implicit full-length load from target's len write. sink, a
+    // and WIN-2 separates the read run from next. The range takes its length
+    // from lo and hi, so no load reads the len that target writes. sink, a
     // distinct Box written as a whole root, opens the owner-scope plan, so
     // whether source receives a scope rests on its read row alone: source is
     // readonly, and only its narrow row keeps its loads unscoped and sink's
