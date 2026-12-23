@@ -1095,11 +1095,14 @@ NoLinearSelfHandle L12 proved noLinearSelfHandle
 # #824 ConcurrencyProof/FrameRows.lean
 FrameRepeatsRows L12 open
 
-# #825 ConcurrencyProof/FrameObjects.lean
+# #1859 ConcurrencyProof/FrameObjects.lean
 FrameRepeatsObjects L12 open
 
 # #826 ConcurrencyProof/FrameSites.lean
 FrameRepeatsSites L12 open
+
+# #825 ConcurrencyProof/FrameReads.lean, the part of a step's machine its events say
+FrameFromEvents L12 open
 
 # #1197 ConcurrencyProof/FrameStep.lean, by the walk over every kind of step
 # (ConcurrencyProof/StepWalk.lean)

@@ -117,38 +117,81 @@ def placeFrameStep (m m' : Machine P) : Bool :=
 def placeFrameAt (c : C) (env : Env) (m : Machine P) : Bool :=
   (stepsFrom c env m).all fun (_, m') => placeFrameStep m m'
 
-/-- `ReadsAgree` decided: what the value a place an access names holds
+/-- `FrameFromEvents` at one machine. -/
+def frameFromEventsAt (c : C) (env : Env) (m : Machine P) : Bool :=
+  (stepsFrom c env m).all fun (s, m') =>
+    let evs := stepEvents m m'
+    let acts := m.stepActs m' s.concerns
+    let left := (evs.map (·.kind)).foldl Machine.noteBindingEvent m.endedBindings
+    (m.objects.map (·.1)).all (fun o =>
+      match m.obj? o with
+      | some ob => m'.obj? o == some (evs.foldl (Obj.after o) ob) && (m'.walk? o).isSome == (m.walk? o).isSome
+      | none => true) &&
+    (m'.endedBindings ++ left).all fun r =>
+      (match r with
+       | .binding a _ => acts.contains a
+       | _ => false) || m'.endedBindings.contains r == left.contains r
+
+/-- Whether activation `act` exists at both machines or at neither, with the
+same value and the same scope end for each of its bindings. -/
+def activationSame (m n : Machine P) (act : ActId) : Bool :=
+  let of (r : Root) : Bool :=
+    match r with
+    | .binding a _ => a == act
+    | _ => false
+  m.store.acts.contains act == n.store.acts.contains act &&
+    (((m.store.roots ++ n.store.roots).map (·.1)).filter of).all (fun r =>
+      heldSame (m.store.root? r) (n.store.root? r)) &&
+    ((m.endedBindings ++ n.endedBindings).filter of).all fun r =>
+      m.endedBindings.contains r == n.endedBindings.contains r
+
+/-- Whether an object has had as many claims at both machines. -/
+def claimsSame (m n : Machine P) (o : ObjId) : Bool :=
+  (m.obj? o).map (·.claims) == (n.obj? o).map (·.claims)
+
+/-- Whether a place exists and holds alike in both machines: what it holds
 decides every place under it. -/
+def placeSame (m n : Machine P) (p : Place) : Bool :=
+  m.store.placeExists p == n.store.placeExists p && heldSame (m.store.get? p) (n.store.get? p)
+
+/-- `ReadsAgree` decided; a walk is a function, compared by whether the object
+has one. -/
 def readsAgreeB (env : Env) (m n m' : Machine P) (s : StrandId) : Bool :=
   let evs := stepEvents m m'
-  let bindingsSame (act : ActId) : Bool :=
-    ((m.store.roots ++ n.store.roots).filter fun (r, _) =>
-        match r with
-        | .binding a _ => a == act
-        | _ => false).all fun (r, _) => heldSame (n.store.root? r) (m.store.root? r)
   heldSame n.ended m.ended && n.record == m.record && strandOptSame (n.strand? s) (m.strand? s) &&
     Probe.Determinism.countsSame (n.counts (m.originOf s)) (m.counts (m.originOf s)) &&
     (match m.strand? s with
      | some st =>
-       ((match st.mode with
-         | .joining ids _ _ => ids
-         | _ => []) ++ st.frames.flatMap (·.children)).all (fun t => strandOptSame (n.strand? t) (m.strand? t)) &&
-         (match st.frames with
-          | f :: _ => bindingsSame f.act
-          | [] => true)
+       (match st.mode with
+        | .joining ids _ _ => ids
+        | _ => []).all (fun t => strandOptSame (n.strand? t) (m.strand? t)) &&
+         (st.frames.flatMap (·.children)).all fun t =>
+           (n.strand? t).map (·.resultTo) == (m.strand? t).map (·.resultTo)
      | none => true) &&
-    ((m.store.acts ++ m'.store.acts).all fun act =>
-      m.store.acts.contains act == m'.store.acts.contains act ||
-        (n.store.acts.contains act == m.store.acts.contains act && bindingsSame act)) &&
+    (m.stepActs m' s).all (activationSame n m) &&
     (evs.all fun e =>
       (match e.kind with
-       | .access a => n.store.placeExists a.place == m.store.placeExists a.place &&
-           heldSame (n.store.get? a.place) (m.store.get? a.place)
+       | .access a => placeSame n m a.place &&
+         (match a.place.root with
+          | .word w => claimsSame n m w
+          | _ => true)
        | _ => true) &&
-      e.objects.all fun o =>
-        n.obj? o == m.obj? o && (n.walk? o).isSome == (m.walk? o).isSome &&
-          (n.strands.any fun x => x.id != s && x.holding.contains o) ==
-            (m.strands.any fun x => x.id != s && x.holding.contains o)) &&
+      match e.kind.objectUse with
+      | some (o, true) => (n.obj? o).map (·.handles == 0) == (m.obj? o).map (·.handles == 0)
+      | some (o, false) =>
+        (n.obj? o).map (fun x => (x.kind, x.live, x.handles)) ==
+          (m.obj? o).map (fun x => (x.kind, x.live, x.handles)) && (n.walk? o).isSome == (m.walk? o).isSome
+      | none => true) &&
+    (match m.guardReads s with
+     | some g =>
+       (n.strands.any fun x => x.id != s && x.holding.contains g.object) ==
+           (m.strands.any fun x => x.id != s && x.holding.contains g.object) &&
+         g.words.all (fun p =>
+           match p.root with
+           | .word w => claimsSame n m w
+           | _ => true) &&
+         g.reads.all fun a => placeSame n m a.place
+     | none => true) &&
     (List.range (evs.filter Event.host).length).all fun i =>
       terminatesBy env (n.hostDone + i) == terminatesBy env (m.hostDone + i)
 
@@ -169,12 +212,15 @@ def repeatsB (c : C) (u : Env) (m m' n : Machine P) (s : StepSource) : Bool :=
     eventsAlikeB (stepEvents n n') evs && strandOptSame (n'.strand? s.concerns) (m'.strand? s.concerns) &&
       Probe.Determinism.countsSame (n'.counts (m.originOf s.concerns)) (m'.counts (m.originOf s.concerns)) &&
       heldSame n'.ended m'.ended &&
-      evs.all fun e =>
-        (match e.kind with
-         | .access a => !a.writes || heldSame (n'.store.get? a.place) (m'.store.get? a.place)
-         | .start t => strandOptSame (n'.strand? t) (m'.strand? t)
-         | _ => true) &&
-        e.objects.all fun o => n'.obj? o == m'.obj? o
+      evs.all (fun e =>
+        match e.kind with
+        | .access a => !a.writes || heldSame (n'.store.get? a.place) (m'.store.get? a.place)
+        | .start t => strandOptSame (n'.strand? t) (m'.strand? t)
+        | .create o => n'.obj? o == m'.obj? o && (n'.walk? o).isSome == (m'.walk? o).isSome
+        | _ => true) &&
+      (m.stepActs m' s.concerns).all (activationSame n' m') &&
+      m'.members.all (fun y => m.members.contains y || n'.members.contains y) &&
+      n'.members.all fun y => n.members.contains y || m'.members.contains y
 
 /-- `FrameRepeats` at one machine under every order open, each machine `n`
 being one a step of another source reaches from it. -/
@@ -190,126 +236,17 @@ def repeatPairs (c : C) (u : Env) (fuel : Nat) : Nat :=
     (steps.flatMap fun (s, m') => steps.filter fun (t, n) => s != t && readsAgreeB u m n m' s.concerns).length).foldl
     (· + ·) 0
 
-/-! ### Two machines on different paths
-
-`ReadsAgree` relates any two machines executions reach, not only two one step
-apart. In `endedApart` and `tailApart` context `[0]` stores 1 in a shared state
-and context `[1]` branches on that state, so the two orders of their
-statements bring the root to its join with the same records of both contexts
-and the same values in their bindings. -/
-
-/-- The root starts a context that stores 1 and one that executes `reader`,
-and joins both. -/
-def sharedBranch (reader : List (ActId → Row Pt)) : Script := ⟨[
-  [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 1)),
-    fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s1") (0, 2))),
-    fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s2") (0, 3))),
-    fun a => .consume (v a "s1") fun h => .finish (.start (1, 0) [("h", h)] none (0, 4)),
-    fun a => .consume (v a "s2") fun h => .finish (.start (2, 0) [("h", h)] none (0, 5)),
-    fun _ => .finish (.join (0, 6)),
-    fun a => .finish (.scopeExit [] [(v a "s", Owned.handles)] (0, 7)),
-    fun _ => .finish (.ret [(statusOwned 0)]) ],
-  [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (1, 1))),
-    fun a => .read (v a "h") (handleOf fun o =>
-      .write ⟨.state o, []⟩ (.owned (u8 1)) (.finish (.atomicEnd (1, 2)))),
-    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 3)),
-    fun _ => .finish (.ret []) ],
-  [ fun a => .write (v a "y") (.owned (u8 7)) (.finish (.goto (2, 1))),
-    fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (2, 2))),
-    fun a => .read (v a "h") (handleOf fun o => .read ⟨.state o, []⟩ fun x =>
-      .write (v a "c") x (.finish (.atomicEnd (2, 3)))),
-    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (2, 4)) ] ++ reader,
-  [ fun _ => .finish (.ret []) ]
-]⟩
-
-/-- Whether a value is the `u8` 1. -/
-def isOne : Held → Bool
-  | .owned (.int _ _ n) => n == 1
-  | _ => false
-
-/-- The reader ends the scope of `y` where it saw 1 and only goes on where it
-saw 0. -/
-def endedApart : Script := sharedBranch [
-  fun a => .consume (v a "c") fun h =>
-    if isOne h then .finish (.scopeExit [.binding a "y"] [] (2, 5)) else .finish (.goto (2, 5)),
-  fun _ => .finish (.ret []) ]
-
-/-- The reader makes a tail transfer, which ends its first activation, where
-it saw 1, and takes as many steps in that activation where it saw 0. -/
-def tailApart : Script := sharedBranch [
-  fun a => .consume (v a "c") fun h =>
-    if isOne h then .finish (.tail (3, 0) [] []) else .finish (.goto (2, 5)),
-  fun _ => .finish (.goto (2, 6)),
-  fun _ => .finish (.ret []) ]
-
-/-- The root at its join, both contexts completed: context `x` runs alone,
-then context `y`. -/
-def atJoin (c : Script) (x y : Nat) : Option (Machine Pt) :=
-  let u := Env.unordered {}
-  let alone (m : Machine Pt) (s : StrandId) : Machine Pt :=
-    (List.range 12).foldl (fun m _ => (stepAt c u m (.strand s)).getD m) m
-  (afterSources c u (List.replicate 6 (.strand []))).map fun m => alone (alone m [x]) [y]
-
-/-- `FrameRepeats` for the root's join from `m`, taken at `n`: whether the two
-agree on what it reads, and whether it repeats. -/
-def joinRepeats (c : Script) (m n : Option (Machine Pt)) : Option (Bool × Bool) := do
-  let u := Env.unordered {}
-  let m ← m
-  let n ← n
-  let m' ← stepAt c u m (.strand [])
-  return (readsAgreeB u m n m' [], repeatsB c u m m' n (.strand []))
-
-#guard joinRepeats endedApart (atJoin endedApart 0 1) (atJoin endedApart 1 0) == some (true, false)
-#guard joinRepeats endedApart (atJoin endedApart 1 0) (atJoin endedApart 0 1) == some (true, false)
-#guard joinRepeats tailApart (atJoin tailApart 0 1) (atJoin tailApart 1 0) == some (true, false)
-#guard Probe.Determinism.safe endedApart (Env.unordered {}) 40
-#guard Probe.Determinism.safe tailApart (Env.unordered {}) 40
-
-/-- The strands a strand's record joins. -/
-def joinedOf (m : Machine P) (s : StrandId) : List StrandId :=
-  match m.strand? s with
-  | some st =>
-    match st.mode with
-    | .joining ids _ _ => ids
-    | _ => []
-  | none => []
-
-/-- What `ReadsAgree` leaves out: whether each activation the step begins or
-ends, and the first of each strand it joins, exists alike, holds alike and has
-the same binding ends. -/
-def endsAgreeB (m n m' : Machine P) (s : StrandId) : Bool :=
-  let joined := (joinedOf m s).map fun t => ((t, 0) : ActId)
-  let of (act : ActId) (r : Root) : Bool :=
-    match r with
-    | .binding a _ => a == act
-    | _ => false
-  (m.store.acts ++ m'.store.acts ++ joined).all fun act =>
-    (m.store.acts.contains act == m'.store.acts.contains act && !joined.contains act) ||
-      (n.store.acts.contains act == m.store.acts.contains act &&
-        (((m.store.roots ++ n.store.roots).map (·.1)).filter (of act)).all
-          (fun r => heldSame (n.store.root? r) (m.store.root? r)) &&
-        ((m.endedBindings ++ n.endedBindings).filter (of act)).all fun r =>
-          n.endedBindings.contains r == m.endedBindings.contains r)
-
-/-- `FrameRepeatsSites` with that comparison, at every two states of `c`; the
-number of pairs it compares, or `none` where one does not repeat. -/
-def sitesAcross (c : C) (u : Env) (fuel : Nat) : Option Nat :=
-  let ms := statesOf c u fuel
-  (ms.flatMap fun m => (stepsFrom c u m).filterMap fun (s, m') =>
-      if sourceClass c m s == .sites then some (m, s, m') else none).foldl
-    (fun acc (m, s, m') => ms.foldl (fun acc n => acc.bind fun k =>
-      if readsAgreeB u m n m' s.concerns && endsAgreeB m n m' s.concerns then
+/-- `FrameRepeats` at every two states of `c`, for the steps of one class: the
+number of pairs of different states that agree on what such a step reads, or
+`none` where the step does not repeat at one of them. -/
+def repeatsAcross (cls : StepClass) (c : C) (u : Env) (fuel : Nat) : Option Nat :=
+  let ms := (statesOf c u fuel).zipIdx
+  (ms.flatMap fun (m, i) => (stepsFrom c u m).filterMap fun (s, m') =>
+      if sourceClass c m s == cls then some (m, i, s, m') else none).foldl
+    (fun acc (m, i, s, m') => ms.foldl (fun acc (n, j) => acc.bind fun k =>
+      if i != j && readsAgreeB u m n m' s.concerns then
         if repeatsB c u m m' n s then some (k + 1) else none
       else some k) acc) (some 0)
-
-#guard ((sitesAcross localWrite takeAll.unordered 16).getD 0) != 0
-#guard ((sitesAcross localWrite (Env.unordered {}) 16).getD 0) != 0
-#guard ((sitesAcross reduction takeAll.unordered 16).getD 0) != 0
-#guard ((sitesAcross nestedAccumulation takeAll.unordered 20).getD 0) != 0
-#guard ((sitesAcross bindingJoin (Env.unordered {}) 16).getD 0) != 0
-#guard ((sitesAcross consumer (Env.unordered {}) 20).getD 0) != 0
-#guard ((sitesAcross endedApart (Env.unordered {}) 26).getD 0) != 0
-#guard ((sitesAcross tailApart (Env.unordered {}) 26).getD 0) != 0
 
 /-! ## The invariants -/
 
@@ -344,13 +281,13 @@ def referencesStayB (m : Machine P) : Bool :=
         | .binding a' _ => x.id.isPrefixOf f.origin == x.id.isPrefixOf a'.1
         | _ => true
 
-/-- The frame statements and the invariants at every machine an execution of
+/-- The frame statements but that of reads, and the invariants, at every machine an execution of
 `c` under `env` passes through, and the premises the invariants take;
 `HeldObjectsLive`'s conclusion at one machine is `statementObjectsLiveB`,
 which `Realizes.lean` proves equal to it (`statementObjectsLiveB_iff`). -/
 def framesAndInvariants (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
   (machinesOf c env fuel).all fun m =>
-    frameWritesAt c env m && frameRecordsAt c env m && membersJoinedB m && holderPrefixesB m &&
+    frameWritesAt c env m && frameRecordsAt c env m && frameFromEventsAt c env m && membersJoinedB m && holderPrefixesB m &&
       rowsStayLocalAt c env m && referencesStayB m && handlesCountedAt m && statementObjectsLiveB m
 
 #guard framesAndInvariants localWrite {}
@@ -376,41 +313,70 @@ def framesAndInvariants (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
 
 /-! ## The exchange -/
 
+/-- `GuardReads.Keeps` decided. -/
+def guardKeptB (g : GuardReads) (e : Event) : Bool :=
+  match e.kind with
+  | .atomicEffect o => o != g.object
+  | .atomicEnd o => o != g.object
+  | .access a =>
+    (!a.claim || g.words.all (·.root != a.place.root)) && (!a.writes || g.reads.all fun b => !a.overlaps b)
+  | _ => true
+
+/-- The roots an event names as bindings (`Event.names`). -/
+def namedBy (e : Event) : List Root :=
+  match e.kind with
+  | .access a => [a.place.root]
+  | .refBind r _ _ => [r]
+  | .scopeEnd rs => rs
+  | _ => []
+
+/-- The binding an event begins a new lifetime of (`Event.rebinds`). -/
+def reboundBy (e : Event) : Option Root :=
+  match e.kind with
+  | .access a => if a.kind == .write && a.place.path.isEmpty then some a.place.root else none
+  | .refBind r _ _ => some r
+  | _ => none
+
+/-- `StepLabel.Spares` decided. -/
+def sparesB (y x : StepLabel) : Bool :=
+  let ended := x.events.flatMap Event.scopeRoots
+  y.events.all fun e =>
+    e.kind != .start x.source.concerns && e.kind != .join x.source.concerns && !e.ending &&
+      (match x.guard with
+       | some g => guardKeptB g e
+       | none => true) &&
+      (namedBy e).all (fun r =>
+        match r with
+        | .binding a _ => !x.acts.contains a
+        | _ => true) &&
+      match reboundBy e with
+      | some r => !ended.contains r
+      | none => true
+
 /-- `StepLabel.Independent` decided. -/
 def independentB (x y : StepLabel) : Bool :=
-  let ex := x.events.map Event.key
-  let ey := y.events.map Event.key
-  let sx := x.source.concerns
-  let sy := y.source.concerns
-  sx != sy &&
-  ex.all (fun e => ey.all fun e' =>
+  x.source.concerns != y.source.concerns &&
+  x.events.all (fun e => y.events.all fun e' =>
     match e.kind, e'.kind with
     | .access a, .access b => !a.overlaps b || (!a.writes && !b.writes)
     | _, _ => true) &&
-  ex.all (fun e => e.kind != .start sy && e.kind != .join sy && !e.ending) &&
-  ey.all (fun e => e.kind != .start sx && e.kind != .join sx && !e.ending) &&
-  ex.all (fun e => ey.all fun e' =>
+  x.events.all (fun e => y.events.all fun e' =>
     match e.kind.objectUse, e'.kind.objectUse with
     | some (o, b), some (o', b') => o != o' || (b && b')
     | _, _ => true) &&
-  (!x.testsGuard || ey.all fun e =>
-    match e.kind with
-    | .access a => !a.claim
-    | _ => true) &&
-  (!y.testsGuard || ex.all fun e =>
-    match e.kind with
-    | .access a => !a.claim
-    | _ => true)
+  sparesB y x && sparesB x y
 
 /-- `StepLabel.Alike` decided. -/
 def labelAlikeB (x y : StepLabel) : Bool :=
-  x.source == y.source && eventsAlikeB x.events y.events && x.testsGuard == y.testsGuard
+  x.source == y.source && eventsAlikeB x.events y.events && x.guard == y.guard &&
+    x.acts.all (y.acts.contains ·) && y.acts.all (x.acts.contains ·)
 
 /-- `Machine.Alike` decided; a walk is a function, compared by whether the
 object has one. -/
 def alikeB (m n : Machine P) : Bool :=
   sameStoreTest m.store n.store &&
     m.store.acts.all (n.store.acts.contains ·) && n.store.acts.all (m.store.acts.contains ·) &&
+    m.endedBindings.all (n.endedBindings.contains ·) && n.endedBindings.all (m.endedBindings.contains ·) &&
     ((m.objects ++ n.objects).map (·.1)).all (fun o => m.obj? o == n.obj? o) &&
     ((m.walks ++ n.walks).map (·.1)).all (fun o => (m.walk? o).isSome == (n.walk? o).isSome) &&
     ((m.strands ++ n.strands).map (·.id)).all (fun s => strandOptSame (m.strand? s) (n.strand? s)) &&
@@ -422,21 +388,25 @@ def alikeB (m n : Machine P) : Bool :=
     ((m.trace.toList ++ n.trace.toList).map (·.strand)).all fun s =>
       eventsAlikeB (strandEvents m.trace s) (strandEvents n.trace s)
 
-/-- `StepsExchangeDiamond` at one machine, under every order open. -/
-def diamondAt (c : C) (u : Env) (m : Machine P) : Bool :=
+/-- `StepsExchangeDiamond` at one machine, under every order open, with `ind`
+for the independence of two labels. -/
+def diamondBy (ind : StepLabel → StepLabel → Bool) (c : C) (u : Env) (m : Machine P) : Bool :=
   let steps := stepsFrom c u m
   steps.all fun (a, ma) => steps.all fun (b, mb) =>
-    a == b || !independentB (stepLabelOf m ma a) (stepLabelOf m mb b) ||
+    a == b || !ind (stepLabelOf m ma a) (stepLabelOf m mb b) ||
       match stepAt c u ma b, stepAt c u mb a with
       | some mab, some mba =>
         labelAlikeB (stepLabelOf ma mab b) (stepLabelOf m mb b) && labelAlikeB (stepLabelOf mb mba a) (stepLabelOf m ma a) &&
           alikeB mab mba
       | _, _ => false
 
-/-- `StepsExchange` at one machine, under every order open. -/
-def sequenceAt (c : C) (u : Env) (m : Machine P) : Bool :=
+def diamondAt (c : C) (u : Env) (m : Machine P) : Bool := diamondBy independentB c u m
+
+/-- `StepsExchange` at one machine, under every order open, with `ind` for the
+independence of two labels. -/
+def sequenceBy (ind : StepLabel → StepLabel → Bool) (c : C) (u : Env) (m : Machine P) : Bool :=
   (stepsFrom c u m).all fun (a, m₁) => (stepsFrom c u m₁).all fun (b, m₂) =>
-    a == b || !independentB (stepLabelOf m m₁ a) (stepLabelOf m₁ m₂ b) ||
+    a == b || !ind (stepLabelOf m m₁ a) (stepLabelOf m₁ m₂ b) ||
       match stepAt c u m b with
       | some m₁' =>
         match stepAt c u m₁' a with
@@ -445,6 +415,36 @@ def sequenceAt (c : C) (u : Env) (m : Machine P) : Bool :=
             alikeB m₂ m₂'
         | none => false
       | none => false
+
+def sequenceAt (c : C) (u : Env) (m : Machine P) : Bool := sequenceBy independentB c u m
+
+/-- The corrected definitions fit each other at one machine: of two
+independent steps possible there, each leaves what the other reads in
+agreement (`ReadsAgree`), so `FrameRepeats` gives each after the other; and of
+two taken one after the other, the second reads alike before the first, and
+the first after the second. -/
+def readsKeptAt (c : C) (u : Env) (m : Machine P) : Bool :=
+  let steps := stepsFrom c u m
+  steps.all fun (a, ma) =>
+    steps.all (fun (b, mb) =>
+      a == b || !independentB (stepLabelOf m ma a) (stepLabelOf m mb b) ||
+        (readsAgreeB u m ma mb b.concerns && readsAgreeB u m mb ma a.concerns)) &&
+    (stepsFrom c u ma).all fun (b, m₂) =>
+      a == b || !independentB (stepLabelOf m ma a) (stepLabelOf ma m₂ b) ||
+        (readsAgreeB u ma m m₂ b.concerns &&
+          match stepAt c u m b with
+          | some mb => readsAgreeB u m mb ma a.concerns
+          | none => false)
+
+/-- Whether some machine of `c` has two independent steps whose labels `p`
+admits. -/
+def someIndependent (p : StepLabel → StepLabel → Bool) (c : C) (u : Env) (fuel : Nat) : Bool :=
+  (statesOf c u fuel).any fun m =>
+    let steps := stepsFrom c u m
+    steps.any fun (a, ma) => steps.any fun (b, mb) =>
+      let x := stepLabelOf m ma a
+      let y := stepLabelOf m mb b
+      a != b && p x y && independentB x y
 
 /-- `AlikeRespectsSteps` on the alike machines the diamond reaches: each step
 of one is a step of the other, with alike labels, to alike machines. -/
@@ -462,12 +462,13 @@ def respectsAt (c : C) (u : Env) (m : Machine P) : Bool :=
 
 /-- The exchange statements at every state of every interleaving of `c`
 under `env` with every order open, of code no execution of which has a stuck
-strand or a race (`Good`). -/
+strand or a race (`Good`), with `FrameRepeats` one step apart and that
+independent steps keep what each other reads. -/
 def exchangesHold (c : C) (env : Env) (fuel : Nat) : Bool :=
   let u := env.unordered
   Probe.Determinism.safe c u fuel &&
     (statesOf c u fuel).all fun m => diamondAt c u m && sequenceAt c u m && respectsAt c u m &&
-      frameRepeatsAt c u m
+      frameRepeatsAt c u m && readsKeptAt c u m
 
 /-- The pairs of independent steps of different sources at one state. -/
 def independentPairs (c : C) (u : Env) (fuel : Nat) : Nat :=
@@ -504,52 +505,7 @@ def independentPairs (c : C) (u : Env) (fuel : Nat) : Nat :=
 -- reads it again is one `independentB` sees.
 #guard (statesOf (guardOnWord true) (Env.unordered {}) 20).any fun m =>
   (stepsFrom (guardOnWord true) (Env.unordered {}) m).any fun (s, m') =>
-    (stepLabelOf m m' s).testsGuard && (stepEvents m m').isEmpty
-
-/-- A return reads which bindings of its activation have already left scope:
-it records the end of the others' scope [REF-2]. Function 2 binds `x`, reads
-the word through `r` and ends the scope of `x` only where the word is 0; the
-claim of context `[0]` decides which, and both ways come to the return with
-one strand record and the same values in the activation's bindings (#824). -/
-def endedBeforeReturn : Script := ⟨[
-  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
-    fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "h") (0, 2))),
-    fun a => .consume (v a "h") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
-    fun a => .finish (.call (2, 0) [("r", .ref (v a "w"))] [] (0, 4)),
-    fun _ => .finish (.join (0, 5)),
-    fun _ => .finish (.ret [(statusOwned 0)]) ],
-  [ fun a => .read (v a "h") (handleOf fun o =>
-      .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
-    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 2)),
-    fun _ => .finish (.ret []) ],
-  [ fun a => .write (v a "x") (.owned (u8 7)) (.finish (.goto (2, 1))),
-    fun a => .read (v a "r") fun r =>
-      match r with
-      | .ref p _ => .read p (handleOf fun o => .read ⟨.word o, []⟩ fun n =>
-          match n with
-          | .owned (.int _ _ 0) => .finish (.scopeExit [.binding a "x"] [] (2, 2))
-          | _ => .finish (.goto (2, 2)))
-      | _ => .outside "not a reference",
-    fun _ => .finish (.ret []) ]
-]⟩
-
-/-- The machine before function 2's return, the word read before context
-`[0]` claims it or after. -/
-def beforeReturn (readFirst : Bool) : Option (Machine Pt) :=
-  let root := StepSource.strand []
-  let child := StepSource.strand [0]
-  afterSources endedBeforeReturn (Env.unordered {}) (List.replicate 5 root ++
-    (if readFirst then [root, child] else [child, root]) ++ List.replicate 3 child)
-
-#guard Probe.Determinism.safe endedBeforeReturn (Env.unordered {}) 20
--- `ReadsAgree` as #514 stated it holds of the two machines and the return's
--- events are not alike.
-#guard (do
-  let m ← beforeReturn true
-  let n ← beforeReturn false
-  let m' ← stepAt endedBeforeReturn (Env.unordered {}) m (.strand [])
-  pure (sourceClass endedBeforeReturn m (.strand []) == .rows && readsAgreeB (Env.unordered {}) m n m' [] &&
-    !repeatsB endedBeforeReturn (Env.unordered {}) m m' n (.strand []))) == some true
+    (stepLabelOf m m' s).guard.isSome && (stepEvents m m').isEmpty
 
 /-- Whether the step from `m` to `m'` ends a handle of object `o`. -/
 def endsHandle (m m' : Machine P) (o : ObjId) : Bool :=
