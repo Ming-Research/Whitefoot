@@ -8039,8 +8039,9 @@ filled, and at every other machine they hold no reference.
 
 The frame invariant's own step obligations stay open but for the start, the
 owed steps and the host's. #1514 owns them of programs that are not
-sequential, and #814 joins them with `RowEventsAgreeShared`, which is open
-too. `callEntryAgrees_of_obligations` and `updateEntryApart_of_sequential` no
+sequential, but for the steps of [#1799](#the-steps-of-several-strands-1799),
+which #1811 closes with that of a waiting strand. #814 joins them all with
+`RowEventsAgreeShared`, which is open too. `callEntryAgrees_of_obligations` and `updateEntryApart_of_sequential` no
 longer take `RowBoundaryWitnesses` as a premise, since it is proved.
 
 A proof that a frame's step keeps a waiting frame (#1144) splits the frame's
@@ -15468,7 +15469,7 @@ and deletes its own.
   an induction over the run like `HoldInv`'s.
 
 The second invariant's obligations for the same steps (`StartStepShares` and
-its siblings) stay with [block D's part 5c5](#block-ds-parts).
+its siblings) are proved in [block D's part 5c5](#block-ds-parts) (#1235).
 
 ## Realization for several strands (#1224): the first case's instance theorem
 
