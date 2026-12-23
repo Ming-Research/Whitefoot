@@ -146,3 +146,23 @@ them, and splits the second:
 
 Flat is not STATE-4 as written, which gives those forms to every measure some
 input reads. It asks how much of the cost they are. The criterion stands.
+
+## The ninth run: joined references left out
+
+Written before the run. In the eighth run Paths and Flat still failed one
+ledger entry, one `draft_rules` test and one corpus test, each over a reference
+that branches rebind. Such a reference reaches the join as a value passed along
+its edges with its referent's type, so the prototype took it for a struct. The
+ninth run forms parts only of passed values that are no references, on main at
+`eb6a50484`. The three failures are expected to go; if one stays, this is not
+their cause. One arm separates what STATE-4 already states from what would be
+new:
+
+| Arm | What it changes |
+| --- | --- |
+| Measured | Paths, without the measures in a payload and without the integers in a `Box`'s content |
+
+`measure-not-shrunk-by-branches` is the shape of Firn's `record_effects`,
+whose contract Paths proves and Flat does not: a length that no branch makes smaller. Measured and
+Paths are expected to accept it, and Flat and Off to refuse it. The criterion
+stands.
