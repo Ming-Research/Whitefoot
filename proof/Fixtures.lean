@@ -152,6 +152,7 @@ import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
+import Fixtures.FrameObjects
 import Fixtures.OverlapCaseTrees
 import Fixtures.PremiseForms
 import Fixtures.MemberSteps
