@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.CallReturn
+import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
 # Part L4, block F, part 3 (#930): a call and a return keep the frame invariant
@@ -8,8 +8,8 @@ pending. A return uses the destination saved by that call. The proof
 tracks the call site through the intervening steps, including transfers.
 The caller's resume edge and a loop head at the callee's entry both use
 the settled pass of block E. `CallEntry.lean`, `CallHistory.lean`,
-`CallWaits.lean` and `CallReturn.lean` prove the parts; this file joins
-them.
+`CallWaits.lean`, `CallReturn.lean` and, for a return to an update (#1674),
+`UpdateReturn.lean` prove the parts; this file joins them.
 -/
 
 namespace Kernel
@@ -637,8 +637,8 @@ end
 ends the strand, a caller without a destination resumes, and a caller
 with one resumes with the result written to its binding or to the place
 its update saved. -/
-theorem returnAgrees_of_obligations (hw : SuspendedFramesAgree) (hu : UpdateReturnAgrees) [Code C P]
-    [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true) :
+theorem returnAgrees_of_obligations [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (hseq : R.prog.sequential = true) :
     ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store)
       (evs : List RowEvent) (r : List Owned),
       R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -649,19 +649,27 @@ theorem returnAgrees_of_obligations (hw : SuspendedFramesAgree) (hu : UpdateRetu
   | cons g fs =>
     obtain ⟨_, control⟩ := h.returnControl hseq hp hm hs hr
     rcases control with ⟨hd, _, _⟩ | ⟨d, v, hd, hv, _, _, fn, j, t, hfn, fit, site⟩
-    · exact returnAgrees_discard hw h hseq hp hm hs hr hd
+    · exact returnAgrees_discard suspendedFramesAgree h hseq hp hm hs hr hd
     subst hv
     obtain ⟨fi, k, next, b, node, prev, sid, caller, site, post, events, entry, args, hpt, hed, hb, hn,
-      hrun, hsp, hact, hres, _, kind⟩ := site
-    rcases kind with ⟨as, ws, name, he, decl, rfl⟩ | ⟨p, as, ws, he, ty, lay, var, sel⟩
-    · exact h.bindingReturn hseq hw hp hm hs hr hd hpt hb hn hed he decl fit
-    · exact hu C P Ty R m m' s st f g fs store evs v d fn j fi k next t b node prev sid caller site post events
-        entry args p as ws h hp hm hs hr hd hfn fit hpt hed hb hn hrun hsp hact hres he ty lay var sel
+      hrun, hsp, hact, hres, kept, kind⟩ := site
+    rcases kind with ⟨as, ws, name, he, decl, rfl⟩ | ⟨p, as, ws, he, _⟩
+    · exact h.bindingReturn hseq suspendedFramesAgree hp hm hs hr hd hpt hb hn hed he decl fit
+    · obtain ⟨fn', j', cb, _, hfn', hcb, _⟩ := (h.beforeRow hp hm hs).1
+      exact h.updateReturn hseq hp hm hs hr hd hfn' hcb hpt hed hb hn hrun hsp hact hres kept he
+
+/-- Block F, part 3, at a return to a caller waiting at an update. The call
+history supplies the call that saved the place, with the entry references the
+caller's activation still holds. -/
+theorem updateReturnAgrees : UpdateReturnAgrees := by
+  intro C P Ty _ _ R m m' s st f g fs store evs v _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hseq h hp hm hs hr
+  intros
+  exact returnAgrees_of_obligations R hseq m m' s st f (g :: fs) store evs [v] h hp hm hs hr
 
 /-- Block F, part 3, at a call of a sequential program: the node's last
 event is an ordinary call (`Realized.StepFrom.ordinaryCall`) or an atomic
 update (`Realized.StepFrom.updateCall`). -/
-theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
+theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared)
     (boundaries : RowBoundaryWitnesses) (selected : RowBoundarySelected)
     [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true) :
     ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
@@ -673,9 +681,9 @@ theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared) (hw : Suspen
   obtain ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu, hen, he, hc, hnames, hargs,
     ho, tr, hag⟩ := h.callResume row hp hm hs hr
   rcases callee_cases hc with ⟨actuals, name, rfl⟩ | ⟨p, actuals, rfl⟩
-  · exact h.ordinaryCall row hw boundaries selected hseq hp hm hs hr hfn hb hn ha hk hed hu hen he
-      hnames hargs ho tr hag
-  · exact h.updateCall row hw boundaries selected hseq hp hm hs hr hfn hb hn ha hk hed hu hen he
-      hnames hargs ho tr hag
+  · exact h.ordinaryCall row suspendedFramesAgree boundaries selected hseq hp hm hs hr hfn hb hn ha hk hed hu
+      hen he hnames hargs ho tr hag
+  · exact h.updateCall row suspendedFramesAgree boundaries selected hseq hp hm hs hr hfn hb hn ha hk hed hu
+      hen he hnames hargs ho tr hag
 
 end Kernel
