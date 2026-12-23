@@ -45,7 +45,7 @@ const TYPES: &str = "struct Cell {\n  f: u64;\n  g: u64;\n}\n\nstruct Mid {\n  a
 
 /// The function `probe` of `items` with its invariants, or why the ordinary
 /// checker built no analysis phase for it.
-fn posed(items: &str) -> Result<Posed, String> {
+pub(super) fn posed(items: &str) -> Result<Posed, String> {
     let source = format!("{TYPES}{items}{MAIN}");
     let states = Recording::keeping(&["probe"]);
     let relations = Relations::start();
@@ -240,8 +240,8 @@ fn answers(posed: &Posed, trial: Trial) -> Vec<String> {
 
 /// What a comparison met.
 #[derive(Debug, Default)]
-struct Compared {
-    differences: Vec<String>,
+pub(super) struct Compared {
+    pub(super) differences: Vec<String>,
     reads_back: usize,
     /// The values over the ceiling, each with the count that put it there.
     over: usize,
@@ -272,7 +272,7 @@ fn failed(found: &mut Compared, what: String) {
 
 /// Compares every value the function's instructions give under `trial` and
 /// `ceiling` with listing.
-fn values_compared(posed: &Posed, ceiling: usize, trial: Trial, found: &mut Compared) {
+pub(super) fn values_compared(posed: &Posed, ceiling: usize, trial: Trial, found: &mut Compared) {
     let state = |trial| posed.kept.state().expect("the state forms").tried(ceiling, trial);
     let (mut listed, mut read, mut unmerged) = (state(LISTS), state(trial), state(UNMERGED));
     let mut results = Vec::new();
@@ -316,7 +316,7 @@ fn values_compared(posed: &Posed, ceiling: usize, trial: Trial, found: &mut Comp
 
 /// Compares what the derivation, the basis and the intervals say of the
 /// goals of `posed` and of the values they read under `ceiling` with listing.
-fn judgments_compared(posed: &Posed, ceiling: usize, found: &mut Compared) {
+pub(super) fn judgments_compared(posed: &Posed, ceiling: usize, found: &mut Compared) {
     let state = |ceiling, trial| posed.kept.state().expect("the state forms").tried(ceiling, trial);
     let (mut listed, mut read, mut unmerged) = (state(ceiling, LISTS), state(ceiling, Trial::default()), state(ceiling, UNMERGED));
     // What a judgment misses is proved within the ceiling of the rules: under
@@ -417,15 +417,19 @@ fn decides_alike(
 }
 
 /// A sequence of draws that a seed fixes.
-struct Draws(u64);
+pub(super) struct Draws(u64);
 
 impl Draws {
-    fn below(&mut self, bound: u64) -> u64 {
+    pub(super) const fn of(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    pub(super) fn below(&mut self, bound: u64) -> u64 {
         self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 33) % bound
     }
 
-    fn one<'t>(&mut self, of: &[&'t str]) -> &'t str {
+    pub(super) fn one<'t>(&mut self, of: &[&'t str]) -> &'t str {
         of[usize::try_from(self.below(of.len() as u64)).expect("an index")]
     }
 }
@@ -446,7 +450,7 @@ impl Generated {
     fn program(seed: u64) -> String {
         let mut program = Self {
             text: "fn probe(root: &Top, n: u64, i: u64, j: u64, k: u64) -> result: unit writes(root) contract {\n  requires i < 4_u64;\n  requires j < 4_u64;\n} {\n".to_owned(),
-            draws: Draws(seed),
+            draws: Draws::of(seed),
             conditions: 0,
             bindings: 0,
         };
