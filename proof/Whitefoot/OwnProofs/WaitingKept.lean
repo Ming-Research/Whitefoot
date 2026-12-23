@@ -48,6 +48,7 @@ open StoreEdits RowEdits WaitingWrites RowKept RowHeldFit StrandLocal
 section Names
 variable {Ty : Type} [DecidableEq Ty] {s t : Store} {b : Body Ty} {act : ActId}
 
+omit [DecidableEq Ty] in
 /-- Where no argument temporary holds a reference, each place the activation
 may write is one an entry selects below its parameter's target. -/
 theorem written_entry {q : Place} (empty : noPreparedRefs s act = true) (hq : q ∈ writeEntryPlaces s b act) :
@@ -88,6 +89,7 @@ theorem primitive_released {tc : TypeCells Ty} (law : LawfulCells tc) {u : Ty} (
     | rfl
     | (simp only [fitsF, no, prim, plain, Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.false_and] at fit)
 
+omit [DecidableEq Ty] in
 /-- A saved return place the waiting check does not separate is a whole
 binding of the frame, of a primitive type. -/
 theorem unprotected {tc : TypeCells Ty} {dests : List Place} {q : Place} (hq : q ∈ dests)
@@ -260,6 +262,7 @@ theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above
     have parts := above_narrow (R := R) .structural reach run res mem pointA body
     exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same nd (holders fn r b a w) whole parts held
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The type a stack gives an object's state is the declared type of a
 statement binding that names the object. -/
 theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.frames) {o : ObjId} {u : Ty}
@@ -336,7 +339,7 @@ theorem suffix_root (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+
     rw [root]
     exact root_suffix reach mem suf root
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 theorem filled_root {tc : TypeCells Ty} {u : Store} {rt rt' : Root → Option Ty} {q : Place}
     (h : rt' q.root = rt q.root) : slotFilled tc u rt' q = slotFilled tc u rt q := by
   rcases EntryOccupancy.slot_cases (tc := tc) q with always | ⟨p, j, rfl⟩
@@ -357,6 +360,7 @@ theorem targets_mem {v : Held} {z : Place} (hz : z ∈ v.targets.getD []) : ∃ 
   | none => simp [ht] at hz
   | some ts => exact ⟨ts, rfl, by simpa [ht] using hz⟩
 
+omit [Code C P] in
 /-- A place under one the frame above may write, or in a root the frames from
 `g` down do not name, is in no binding of `g` that is not live. -/
 theorem dead_apart {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : Waits R m g above fn r b a)
@@ -508,6 +512,7 @@ namespace Here
 variable (h : Here d callers above g rest fn r b a)
 include h
 
+omit h in
 theorem strand : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
 
 theorem suf : (g :: rest) <:+ d.st.frames := (List.suffix_cons above _).trans h.suffix
@@ -698,7 +703,7 @@ theorem key_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = no
 /-- A binding declared for a value has its declared type on the stack. -/
 theorem own_type {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) :
     startTy d (.binding g.act x) = some t := by
-  refine root_suffix d.reached h.strand h.suf ?_
+  refine root_suffix d.reached (strand (d := d)) h.suf ?_
   simp [Realized.rootTy, stackRootTy, h.waits.point, h.waits.body, decl]
 
 theorem own_typed {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) (s : Store) :
@@ -729,7 +734,7 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
   have foot := dest_foot d.reached d.running h.suffix hq typed
   have out := h.outside foot
   have typed' : typedAt d.R.tc d.m.store (startTy d) t q = true := by
-    rw [EntriesTyped.typedAt_root (suffix_root d.reached h.strand h.suf typed)]
+    rw [EntriesTyped.typedAt_root (suffix_root d.reached (strand (d := d)) h.suf typed)]
     exact typed
   by_cases prot : q ∈ protectedDest d.R.tc b g.act above.dests
   · have apart : (limits d).apart q := ⟨out, fun p entry _ => by
@@ -1010,7 +1015,7 @@ theorem position (hq : q ∈ above.dests) {t : Ty}
     pendingPosition d.R.tc d.store (d.R.rootTy (g :: rest) d.store) t q = true := by
   obtain ⟨typed, filled⟩ := Bool.and_eq_true_iff.mp old
   have kept := (h.dest_left hq typed).1
-  have root := suffix_root d.reached h.strand h.suf typed
+  have root := suffix_root d.reached (strand (d := d)) h.suf typed
   rw [types_kept d.reached d.running d.result d.point d.body d.atNode (fun k hk => h.suf.subset hk)
     fun k hk act => ((h.outside (Foot.mono (xs := [k]) (fun x hx => by
       rw [List.mem_singleton.mp hx]; exact hk) (Foot.own ""))).own "" (by rw [act])).elim]

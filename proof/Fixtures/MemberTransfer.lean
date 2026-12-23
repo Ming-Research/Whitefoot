@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.MemberPending
 import Whitefoot.OpStatements
 import Fixtures.Concurrency
 
@@ -1180,6 +1181,17 @@ theorem afterPosition : MemberPosition code env consumed Y yKey yClean launched 
   exact ⟨same.1.trans before.1, fun q h => (same.2 q h).trans (before.2 q h)⟩
 
 #print axioms afterPosition
+
+/-- Only the actual queue starts with a step here: the release of the
+frozen root, which the isolated execution never owes. The pending transfer
+gives that step and the position after it. -/
+theorem deadStep : MemberStepResult code env dead Y
+    (MemberAdvance code env dead Y yKey yDead launched releasedH) :=
+  memberPendingTransfers Program Point Path' code env pathJudges view den types dead beforeFacts
+    Y yKey yDead (List.cons_ne_nil _ _) launched releasedH
+    (List.mem_cons_of_mem _ List.mem_cons_self) rfl rfl beforePosition rfl prospective
+
+#print axioms deadStep
 
 /-- Even when the frame has no current selection, a live frozen value
 protected throughout the prefix cannot disagree at a position. -/

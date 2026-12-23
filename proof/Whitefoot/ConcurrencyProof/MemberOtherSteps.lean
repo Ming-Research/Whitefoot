@@ -631,7 +631,7 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     | drop act => trivial
   emit := fun h _ => h.emit _ _
   ended := fun h => h.same rfl rfl
-  drop := fun h => h.same rfl rfl
+  drop := fun h _ => h.same rfl rfl
   write := fun h ok => h.calm (calm_write ok)
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _).counts _ _
@@ -705,7 +705,7 @@ theorem Inv.path {c : C} {env : Env} (path : Reaches c env m n) (h : Inv m) : In
 /-- Leading object cleanup is read from the object records. An owed
 release keeps its classification when the strand's write holdings have a
 handle counted while it runs. -/
-private theorem filter_kept (life : Life m u) (dead : DeadZero m) {t : Strand P} (owes : Owes m t)
+theorem filter_kept (life : Life m u) (dead : DeadZero m) {t : Strand P} (owes : Owes m t)
     (held : t.completed = false → ∀ i ∈ t.writes, ∀ a, m.obj? i = some a → a.live = true → a.handles ≠ 0) :
     t.pending.filter (Pending.programPlace u) = t.pending.filter (Pending.programPlace m) := by
   apply List.filter_congr
