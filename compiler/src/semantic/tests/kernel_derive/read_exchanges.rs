@@ -114,8 +114,11 @@ impl Exchanging {
     }
 }
 
-/// The seeds compared.
-const SEEDS: [u64; 6] = [0, 1, 2, 3, 4, 5];
+/// The seeds compared. Together these exchange, call, rebind a reference in
+/// loops that end and that break, write in both arms of branches, read values
+/// back and pass the lower ceilings, and listing decides each within a fifth
+/// of a second.
+const SEEDS: [u64; 6] = [4, 5, 16, 26, 35, 73];
 
 /// [STATE-3, DER-2] each value and answer is the one reading every place by
 /// itself gives, at the ceiling of the rules; under a lower one a value is
