@@ -203,36 +203,39 @@ def exchange (writes : Bool) : List (Act (elements writes)) :=
       litTy := fun w => if w == .unit then some unitTy else none, exprTy := fun _ => none }
   ((exchangeActs rd 20 "value" (element "i") (element "j")).map (·.1)).getD []
 
-/-- One act of the exchange taken as `ActTaken` asks: a read of what no
-version gives takes the store's value (`independentRead`), and a write goes to
-the place of the one path its reference has. The state after it covers the
-arrival after it. -/
+/-- The arrival after one act of the exchange, taken as `ActTaken` asks, with
+its valuation: a read of what no version gives takes the store's value
+(`independentRead`), and a write goes to the place of the one path its
+reference has. -/
+def takes {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Act σ → Option (ArrivalAt σ × SValuation)
+  | .read name root path =>
+    if st.versionRead root path then some (a, v)
+    else
+      let v' := v.supply [(name, (formalPlace σ st v a root path).bind a.store.get?)]
+      if independentRead σ st v' a name root path then some (a, v') else none
+  | .lit .. => some (a, v)
+  | .through ref place (.value y) ver =>
+    match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
+    | [t] => do
+      guard (referenceValid st a v ref)
+      let p ← throughPlace σ st v a.store ref t place
+      let s ← a.store.put p (contentIn (evalAll σ v st) (st.canon y))
+      let a' : ArrivalAt σ := { a with store := s }
+      guard (attributedWrite st a t.root p true && placeApart st a t.root p &&
+        storeTyped σ (st.perform (.through ref place (.value y) ver)) a')
+      return (a', v)
+    | _ => none
+  | _ => none
+
+/-- One act of the exchange, formed and taken, after which the state covers
+the arrival. -/
 def taken {σ : StateSetting} (x : State σ × ArrivalAt σ × SValuation) (act : Act σ) :
     Option (State σ × ArrivalAt σ × SValuation) := do
-  let (st, a, v) := x
-  guard (act.formedIn st)
-  let next := st.perform act
-  let (a', v') ← match act with
-    | .read name root path =>
-      if st.versionRead root path then some (a, v)
-      else do
-        let v' := v.supply [(name, (formalPlace σ st v a root path).bind a.store.get?)]
-        guard (independentRead σ st v' a name root path)
-        return (a, v')
-    | .lit .. => some (a, v)
-    | .through ref place (.value y) _ =>
-      match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
-      | [t] => do
-        guard (referenceValid st a v ref)
-        let p ← throughPlace σ st v a.store ref t place
-        let s ← a.store.put p (contentIn (evalAll σ v st) (st.canon y))
-        let a' : ArrivalAt σ := { a with store := s }
-        guard (attributedWrite st a t.root p true && placeApart st a t.root p && storeTyped σ next a')
-        return (a', v)
-      | _ => none
-    | _ => none
-  guard (WriteGaps.coveredBy next a' v')
-  return (next, a', v')
+  guard (act.formedIn x.1)
+  let y ← takes x.1 x.2.1 x.2.2 act
+  let next := x.1.perform act
+  guard (WriteGaps.coveredBy next y.1 y.2)
+  return (next, y)
 
 /-- The window the exchange of the elements at `i` and `j` leaves of the
 elements 7, 8 and 9, where each of its acts is taken. -/
