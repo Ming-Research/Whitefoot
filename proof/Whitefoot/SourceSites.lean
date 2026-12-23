@@ -22,7 +22,10 @@ selects, through the row's parallel-footprint column, so that a value read
 from a place is a read of that place, a `move` a write of the place it
 consumes, and a borrow and a literal no access; and, at a call of a function
 of the source, the callee's declared effect row with each entry's reference
-parameter replaced by the place its actual borrows [EFF-5]. Evaluating a
+parameter replaced by the place its actual borrows [EFF-5]. A reference
+passed on may depend on key sets, which naming it reads [PRE-1]; which ones
+this file does not follow, so such an argument reads a place it does not
+resolve. Evaluating a
 statement's own arguments is part of that statement [PAR-1]. Each member
 runs the ordinary call row with the caller's bindings in the store at the
 member's step. Ignoring an argument read could permit a race with a
@@ -180,13 +183,25 @@ is passed to. -/
 def namedArgs (g : SourceFn) (kids : List Tree) : List (String × Tree) :=
   ((callArgs kids).zip g.params).map fun ((n, a), p) => (n.getD p, a)
 
+-- spec PAR-1 30bd25c0c84f5be6
+/-- The reads of the key sets on which the references passed to a call's
+reference parameters depend [PRE-1]: none for a borrow of a binding with no
+step, which selects no entry of a map, and for any other argument a read with
+no place, since this file does not follow the reference to where it was
+formed. -/
+def dependencyReads (scope : List (String × String)) (g : SourceFn)
+    (args : List (String × Tree)) : List (FootAccess SitePlace) :=
+  (args.filter fun (p, a) => g.refParams.contains p && (borrowedPlace scope a).isNone).map
+    fun _ => { use := .read, place := none }
+
 /-- The accesses of the nodes of a statement's tree, through the construct
 table's parallel-footprint column [GRAM-13, PAR-1]. An `atom` is a literal,
 a `move` of a place, a borrow or a place: each takes its own row, a place's
 row only as the atom's last alternative, and the place a `move` consumes or a
 borrow names adds no row of its own. A call takes the row its callee's class
 selects and, when it calls a function of the source, that function's
-effect row at its actuals [EFF-5]. Any other node takes its own row's
+effect row at its actuals [EFF-5] and the reads of the key sets its reference
+arguments depend on (`dependencyReads`). Any other node takes its own row's
 accesses and its children's. The own accesses of a literal, a borrow, a call
 and any other node keep their use and have no place (`unplaced`); a node
 whose row gives no footprint gives a write with no place. `fuel` bounds the
@@ -217,7 +232,8 @@ def treeAccesses (prm : Params) (src : Source) (scope : List (String × String))
       let row := match callee with
         | .function name =>
           match src.fn? name with
-          | some g => calleeRow src scope name (namedArgs g kids)
+          | some g =>
+            calleeRow src scope name (namedArgs g kids) ++ dependencyReads scope g (namedArgs g kids)
           | none => [unresolvedWrite]
         | _ => []
       own ++ row ++ inner

@@ -132,7 +132,7 @@ inductive BNode where
   | callable (f : Nat)
   deriving DecidableEq, Repr
 
--- spec PAR-1 44ff073201bbe715
+-- spec PAR-1 30bd25c0c84f5be6
 -- spec PAR-2 1eb801dd524b6e67
 /-- One access of a member's footprint: its use, and its place, `none` when
 the place is not resolved, which overlaps every place. `own` marks storage
@@ -142,13 +142,14 @@ structure FootAccess (Q : Type) where
   place : Option Q
   own : Bool := false
 
--- spec PAR-1 44ff073201bbe715
+-- spec PAR-1 30bd25c0c84f5be6
 -- spec PAR-1 5b667647bb999256
 /-- A member as the judgment reads it: one statement of a block or one
 iteration of a counted loop, with its accesses, the construct-table rows'
-parallel-footprint column with its operand evaluations and each call's
-declared effect row with the actual paths substituted, a consumption counting
-as a write; whether it may wait [WAIT-1]; the boundaries of its calls; and
+parallel-footprint column with its operand evaluations, each call's
+declared effect row with the actual paths substituted and a read of each key
+set a reference it forms or names depends on, a consumption counting as a
+write; whether it may wait [WAIT-1]; the boundaries of its calls; and
 whether a construct-table row in it has, in its control column, an edge that
 leaves the member other than by its normal continuation [GRAM-13]. -/
 structure Member (Q : Type) where
