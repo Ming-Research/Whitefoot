@@ -331,7 +331,8 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
   have holders : ∀ g ∈ out.holders, g.invalid = none → NamedIn (Readable s st.holding) store f.act g.name :=
     fun g hg valid => named _ (states.1 g hg valid)
   have types : R.rootTy st.frames (store.setRoot (.state o) (some (.owned v))) = R.rootTy st.frames store :=
-    stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) write.same st.frames (fun g hg _ => ids g hg)
+    stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) write.same st.frames
+      (fun g hg => .of_all fun _ => ids g hg)
   rw [types]
   refine frameAgrees_local write.same write.unique write.uniqueAfter (fun _ => id) ?_
     (fun i x t hi => named _ (states.2 i x t hi).2) holders (write.rangesAfter.trans write.ranges.symm)

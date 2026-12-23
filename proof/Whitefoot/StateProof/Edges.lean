@@ -504,8 +504,8 @@ theorem obs_group (sel : SRowSelection) (a : Owned) :
       groupDeps σ ty vp a sel ++
         groupParts vp (selectedParts σ idx rest vp ty (some a) false sel) (groupAt σ idx ty a sel) := by
   cases hg : groupAt σ idx ty a sel <;> cases sel <;> dsimp only [groupAt] at hg <;>
-    simp only [observePath, depParts, groupDeps, groupParts, selectedParts, storedParts, absentPart, hg,
-      Bool.false_eq_true, ↓reduceIte, Option.bind_some] <;> rfl
+    simp only [observePath, depParts, groupDeps, groupParts, hg, Bool.false_eq_true, ↓reduceIte,
+      Option.bind_some] <;> rfl
 
 /-- An observation of a place with no value lists the place itself. -/
 theorem observe_none (step : ObservationStep) :
@@ -842,8 +842,7 @@ theorem pobs_group (sel : SRowSelection) (a : Owned) :
       groupParts [] (selectedParts σ idx rest [] ty (some a) true sel)
         (groupAt σ idx (σ.projectionTy ty) a sel) := by
   cases hg : groupAt σ idx (σ.projectionTy ty) a sel <;> cases sel <;> dsimp only [groupAt] at hg <;>
-    simp only [observePath, groupParts, selectedParts, storedParts, absentPart, hg, ↓reduceIte,
-      Option.bind_some] <;> rfl
+    simp only [observePath, groupParts, hg, ↓reduceIte, Option.bind_some] <;> rfl
 
 end Projected
 

@@ -1,0 +1,40 @@
+fn probe(stack: &Box<Slots<u64>>, dest: u64, src: u64, count: u64, n: u64) -> r: unit writes(stack) {
+  let length = stack^.inner.len;
+  if dest < length {
+    let room = length - dest;
+    let filled = n;
+    if filled > room {
+      set filled = room;
+    }
+    let copied = 0_u64;
+    if src < length {
+      let avail = length - src;
+      set copied = count;
+      if copied > avail {
+        set copied = avail;
+      }
+      if copied > filled {
+        set copied = filled;
+      }
+      for (i in 0_u64..copied) {
+        if i < room {
+          let d = dest + i;
+          let s = src + i;
+          let v = stack^.inner[s];
+          set stack^.inner[d] = v;
+        }
+      }
+    }
+    for (i in copied..filled) {
+      if i < room {
+        let d = dest + i;
+        set stack^.inner[d] = 0_u64;
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
