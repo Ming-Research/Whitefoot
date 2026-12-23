@@ -103,7 +103,10 @@ private theorem slotRule (slot : ConstSlot) {x : Staged} (hx : x ∈ slot.faults
     split at ht <;> try contradiction
     rw [← Option.some.inj ht] <;> rfl
   split at hx
-  · contradiction
+  · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hx
+    rw [Option.mem_toList, constTermFault] at hr
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hr
+    rfl
   split at hx
   · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hx
     rw [Option.mem_toList, const4Fault] at hr
