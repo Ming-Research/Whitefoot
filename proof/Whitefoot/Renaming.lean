@@ -120,9 +120,12 @@ theorem Owned.rename_symm (r : Renaming) (v : Owned) : (v.rename r.symm).rename 
   Owned.renameStrands_cancel r.strand.to_inv v
 
 theorem Root.rename_symm (r : Renaming) (x : Root) : (x.rename r.symm).rename r = x := by
-  cases x <;>
-    simp only [Root.rename, Renaming.obj, Renaming.symm, Permutation.symm, r.strand.to_inv, r.act.to_inv,
-      Prod.mk.eta]
+  cases x with
+  | binding a x => exact congrArg (fun a => Root.binding a x) (r.act.to_inv a)
+  | state o => exact congrArg (fun s => Root.state (s, o.2)) (r.strand.to_inv o.1)
+  | constant x => rfl
+  | frozen o => exact congrArg (fun s => Root.frozen (s, o.2)) (r.strand.to_inv o.1)
+  | word o => exact congrArg (fun s => Root.word (s, o.2)) (r.strand.to_inv o.1)
 
 theorem Place.rename_symm (r : Renaming) (p : Place) : (p.rename r.symm).rename r = p := by
   cases p

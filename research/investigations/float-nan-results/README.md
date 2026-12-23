@@ -4,8 +4,8 @@ Question (#1780): does one accepted program read different NaN bits on
 different machines, and how many instructions does each way of fixing the bits
 add to the generated code?
 
-The rule in the specification is settled by the owner. This record gives the
-two facts the choice rests on. Both come from one run of a temporary workflow
+The rule chosen is that a float type has one NaN [OP-8]. This record gives the
+two facts the choice rests on, as they were before that rule. Both come from one run of a temporary workflow
 on commit e8ae3ceb4
 (<https://github.com/Ming-Research/Whitefoot/actions/runs/51208142952>), on
 2026-12-22: `ubuntu-24.04` (x86-64, clang 22.1.8) and `macos-15` (AArch64,
@@ -13,8 +13,9 @@ Apple clang 17.0.0).
 
 ## The bits differ
 
-`nan_bits.wf` makes NaNs in seven ways and returns one bit for each. The
-compiler accepts it. "Run" operands depend on the argument count, so the
+The program `nan_bits.wf`, kept at that commit, makes NaNs in seven ways and
+returns one bit for each; the conformance case `op8-pos-one-nan` now holds its
+checks. The compiler accepts it. "Run" operands depend on the argument count, so the
 optimizer cannot compute them.
 
 | Question | x86-64 | AArch64 |
