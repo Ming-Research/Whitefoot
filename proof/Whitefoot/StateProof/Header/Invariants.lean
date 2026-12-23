@@ -599,7 +599,8 @@ theorem readHolds_reroot {g f : RelFrame τ} {t : Term} (h : readHolds τ f t = 
     | none => exact hr.elim
     | some b =>
       rcases hr with rfl | ⟨r, r', w, ty, e, rfl, rfl⟩
-      · exact h
+      · rw [← hv]
+        exact h
       · rfl
 
 /-- What holds under a prefix of binders in a frame holds with the owned
@@ -645,12 +646,15 @@ theorem available_reroot {g f : RelFrame σ.toRelSetting} {u : ReadUse} (H : u.a
     rw [s2]
     refine underBinders_alike ?_ u.scope f ha hub
     intro k hk hp
-    have he : ∀ t, evalInt σ.toRelSetting { k with roots := (reroot g f).roots } t = evalInt σ.toRelSetting k t :=
-      fun t => by
-        unfold evalInt
-        rw [evalVal_alike hk t]
-    simp only [he]
-    exact hp
+    have he : ∀ t, evalInt σ.toRelSetting { k with roots := f.roots.map (rootAs g) } t =
+        evalInt σ.toRelSetting k t := fun t =>
+      congrArg (fun x => Option.bind x Val.asInt) (evalVal_alike hk t).symm
+    have he' : ∀ t, evalInt σ.toRelSetting { k with roots := (reroot g f).roots } t =
+        evalInt σ.toRelSetting k t := he
+    first
+      | (simp only [he]; exact hp)
+      | (simp only [he']; exact hp)
+      | (dsimp only at hp ⊢; simp only [he, he']; exact hp)
 
 /-- The sources of a batch of reads stay with the owned roots moved. -/
 theorem frameSources_reroot {st : State σ} {v : SValuation} {g f : RelFrame σ.toRelSetting} {us : List ReadUse}
