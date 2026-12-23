@@ -33,6 +33,21 @@ def conflicts(ours, base, theirs, directory):
     return subprocess.run(["git", "merge-file", "-p", *paths], capture_output=True).returncode != 0
 
 
+def only_additions(ours, base, theirs, directory):
+    """Whether the merge conflicts textually, and whether every conflicting
+    hunk is text both sides added where the base has none."""
+    for name, text in zip("obt", (ours, base, theirs)):
+        with open(os.path.join(directory, name), "w") as out:
+            out.write(text)
+    paths = [os.path.join(directory, name) for name in "obt"]
+    run = subprocess.run(["git", "merge-file", "-p", "--diff3", *paths],
+                         capture_output=True, text=True, errors="replace")
+    if run.returncode <= 0:
+        return False, False
+    hunks = re.findall(r"(?ms)^\|\|\|\|\|\|\|[^\n]*\n(.*?)^=======$", run.stdout)
+    return True, all(not hunk.strip() for hunk in hunks)
+
+
 def entries(text):
     return [line for line in text.split("\n") if ENTRY.match(line)]
 
@@ -101,6 +116,7 @@ def main():
         # The theorem table goes away: no shared file is left to conflict.
         rewrites = {SOUNDNESS: without_divisions}
         remaining = counted = 0
+        left, textual, added = (collections.Counter() for _ in range(3))
         for parents, files in merges:
             files = [f for f in files if f != "design/log.md"]
             if not files:
@@ -118,8 +134,21 @@ def main():
                 texts = [git("show", f"{c}:{name}") for c in (parents[0], base, parents[1])]
                 return conflicts(*map(rewrites[name], texts), directory)
 
-            remaining += any(stays(f) for f in files)
+            kept = [f for f in files if stays(f)]
+            remaining += bool(kept)
+            left.update(kept)
+            for name in kept:
+                texts = [git("show", f"{c}:{name}") for c in (parents[0], base, parents[1])]
+                conflicting, additions = only_additions(*texts, directory)
+                textual[name] += conflicting
+                added[name] += additions
         print(f"under the chosen layouts {remaining} of {counted} conflicting merges would remain")
+        print("files still conflicting under them (conflicting, textually, only additions):")
+        for name, count in left.most_common(25):
+            print(f"{count:5} {textual[name]:5} {added[name]:5} {name}")
+        print(f"of {sum(textual.values())} textual file conflicts left, {sum(added.values())} only add text")
+        kinds = collections.Counter(name.split("/")[0] for name in left.elements())
+        print("file conflicts still there, by top directory:", dict(kinds))
     for (name, label), count in sorted(layouts.items()):
         print(f"{count:5} {name}: {label}")
 

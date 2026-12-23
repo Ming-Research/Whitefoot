@@ -51,7 +51,44 @@ that hold most of them are imported by 180 to 430 of the 1,034 modules, so each
 proof would edit a file that large parts of the model rebuild from (the rebuild
 itself not measured).
 
-Most of what remains is concurrent edits of the same proof definitions.
-Giving each declaration its own file would have left 29 of 31 conflicts in
-`Realizes.lean` and 24 of 24 in `OwnProofs/Interface.lean` (measured once with
-a split at declaration starts).
+What remains, by conflicting file (a merge with two such files counts twice):
+689 file conflicts, of which 97 are ones where both sides only added text where
+the base had none; in code files (`.lean`, `.rs`) 71 of 606. The files with
+most (the soundness decisions' additions are read on the file as it was):
+
+| Conflicts | Only additions | File |
+| ---: | ---: | --- |
+| 31 | 0 | `proof/Whitefoot/Realizes.lean` |
+| 24 | 0 | `proof/Whitefoot/OwnProofs/Interface.lean` |
+| 17 | 1 | `proof/Fixtures/Lowering.lean` |
+| 13 | 8 | `design/decisions/language/soundness-proof.md` (without the division decisions) |
+| 12 | 6 | `proof/Fixtures/OwnershipCounterexamples.lean` |
+| 11 | 0 | `proof/Whitefoot/OwnProofs/Common.lean` |
+| 11 | 10 | `proof/Fixtures/StateCounterexamples.lean` |
+| 10 | 0 | `proof/Whitefoot/TypeProof/EntryCongruence.lean` |
+| 9 | 0 | `compiler/src/semantic/kernel/sources/contracts.rs` |
+| 9 | 1 | `proof/Whitefoot/Typing.lean` |
+| 8 | 0 | `research/investigations/spec-redesign/T3-TARGETS.md` |
+
+- In the two counterexample files 16 of 23 conflicts are independent additions,
+  where works append a new group at the end. New groups should go in new files,
+  and the rule belongs where they are appended.
+- In the other code files a conflict nearly always changes existing lines on
+  both sides (528 of 583). Giving each declaration its own file would have left 29 of 31
+  conflicts in `Realizes.lean` and 24 of 24 in `OwnProofs/Interface.lean`
+  (measured once with a split at declaration starts); the other files were not
+  replayed that way.
+- The compiler has 112 of the file conflicts, over 52 files, 16 of them only
+  additions. In the five with most (`kernel/sources/contracts.rs` and
+  `payloads.rs`, `kernel/state/point.rs` and `table.rs`,
+  `check/draft_acceptance.rs`), the conflicts read change the same code, the
+  same `use` lines or the same module summary comment, in a checker that
+  several works are still building. A split by content would not separate
+  them, so none is planned.
+- `T3-TARGETS.md` is deleted at the switch to the new specification.
+
+## After
+
+To be counted by a follow-up item, over a window of the same length (14 days)
+starting at the merge of #1802. The number of merges will differ, so compare
+conflicting merges per merge replayed (before: 467 of 4,487).
