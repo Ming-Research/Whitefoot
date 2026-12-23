@@ -258,9 +258,18 @@ private theorem target (p : Modules.Program) (n : ModId) (f : FileId) (a : Alias
       · cases Modules.aliasDecl p n f dst name [.typeName] <;> rfl
     | variant =>
       dsimp only
-      cases Modules.aliasDecl p n f dst (a.path.comps.dropLast.getLast?.getD "") [.typeName] <;>
-        simp only [Option.map_some, Option.map_none, DeclView.untyped, DeclView.generic] <;>
-        repeat' first | rfl | split
+      cases Modules.aliasDecl p n f dst (a.path.comps.dropLast.getLast?.getD "") [.typeName] with
+      | none => rfl
+      | some e =>
+        have kind : e.untyped.kind = e.kind := rfl
+        have names : e.untyped.variants = e.variants := rfl
+        have same : e.untyped.generic = e.generic := rfl
+        simp only [Option.map_some, kind, names, same]
+        by_cases missing : (e.kind != .enum || !e.variants.contains (a.path.comps.getLast?.getD "")) = true
+        · simp only [missing, ↓reduceIte] <;> rfl
+        · by_cases params : e.generic = true
+          · simp only [missing, params, Bool.false_eq_true, ↓reduceIte] <;> rfl
+          · simp only [missing, params, Bool.false_eq_true, ↓reduceIte] <;> rfl
 
 private theorem collision (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
     (earlier : List AliasView) (a : AliasView) (t : Modules.Target) :

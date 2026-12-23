@@ -288,7 +288,11 @@ private theorem construct_transparent {n : String} {ts : List Ty} {cs : List CAr
   split at ok
   · contradiction
   · rename_i same
-    have eq : Ty.named (.prelude n) ts cs fs = t := by simpa using same
+    have beq : Ty.beq (.named (.prelude n) ts cs fs) t = true := by
+      cases h : Ty.beq (.named (.prelude n) ts cs fs) t with
+      | true => rfl
+      | false => exact (same (congrArg not h)).elim
+    have eq := (Ty.beq_iff _ _).mp beq
     subst eq
     have no := opaque_parts (inv := inv) named ts cs fs
     split at ok <;> contradiction
