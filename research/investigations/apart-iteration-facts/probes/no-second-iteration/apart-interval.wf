@@ -8,9 +8,7 @@ fn once(count: u64, out: &[u64]) -> result: u64 writes(out) contract {
   ) {
     let square = k *wrap k;
     let r = k -wrap square;
-    if r < out^.len {
-      set out^[r] = k;
-    }
+    set out^[r] = k;
     loop @spin {
       let idle = 0_u64;
     }
