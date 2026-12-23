@@ -3601,8 +3601,6 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
     (h : frameReads σ (pointFrame σ st v a) (st.valueReads xs) = true) : HeldAt σ st a xs := by
   obtain ⟨_, hplace, _, hroots, _⟩ := hc
   have hbound : (pointFrame σ st v a).bound = [] := rfl
-  have hnow : (pointFrame σ st v a).now = a.store := rfl
-  have hhist : (pointFrame σ st v a).history = a.history := rfl
   have hall : ∀ t ∈ st.valueReads xs, readHolds σ.toRelSetting (pointFrame σ st v a) t = true :=
     List.all_eq_true.1 h
   unfold HeldAt heldAt
@@ -3621,8 +3619,7 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
       have hvp : v.place r = some p := by rw [hplace]; exact hpa'
       have hm : Term.name x ∈ st.valueReads xs := by
         apply valueReads_of_mem hx
-        cases hsg : (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) <;>
-          simp [State.valueReads, hl, hv, hsg]
+        simp [State.valueReads, hl, hv]
       cases hs : a.store.get? p with
       | none =>
         exfalso
@@ -3631,35 +3628,7 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
         have hpe : pointEntry σ st v x = none := by simp [pointEntry, hl, hv, hvp, hco]
         have hRl : (pointFrame σ st v a).lookup x = none := pointFrame_lookup_none hpe
         simp [readHolds, readAt, evalVal, constRead, hbound, hRl, hk x hm] at hnx
-      | some hd =>
-        cases hsg : (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) with
-        | false => simp [hv, hpa', hs, hsg]
-        | true =>
-          cases hd with
-          | ref q =>
-            have hco : contentIn (evalAll σ v st) ver = some (.ref q) := hst.symm.trans hs
-            obtain ⟨ty, hty⟩ := tyOf_of_node (node_of_content hco)
-            have hpe : pointEntry σ st v x = some { name := x, root := p.root, held := .ref q, ty } := by
-              simp [pointEntry, hl, hv, hvp, hco, hty]
-            have hRl := pointFrame_lookup_of (a := a) hl hpe
-            have hnd : readHolds σ.toRelSetting (pointFrame σ st v a) (.deref (.name x)) = true := by
-              apply hall
-              apply valueReads_of_mem hx
-              simp [State.valueReads, hl, hv, hsg]
-            have hq : (a.store.get? q).isSome = true := by
-              cases hrt : σ.referent ty with
-              | none =>
-                simp [readHolds, readAt, evalVal, stepDeref, hbound, hRl, hrt] at hnd
-              | some ty' =>
-                cases hrv : σ.refValid a.history p.root with
-                | false =>
-                  simp [readHolds, readAt, evalVal, stepDeref, hbound, hhist, hRl, hrt, hrv] at hnd
-                | true =>
-                  simpa [readHolds, readAt, stepDeref, derefStep, hbound, hnow, hhist, hRl, List.lookup, hrt,
-                    hrv] using hnd
-            simp [hv, hpa', hs, hsg, hq]
-          | owned w => simp [hv, hpa', hs, hsg]
-          | range b es => simp [hv, hpa', hs, hsg]
+      | some hd => simp [hv, hpa', hs]
 
 /-! ## Part L7's derivation over part L8's states -/
 
