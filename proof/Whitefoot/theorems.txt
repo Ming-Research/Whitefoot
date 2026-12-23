@@ -825,8 +825,8 @@ OtherExitStacksAgree L4 open
 # #1587 scopeExitStepAgrees_of_obligations (OwnProofs/Exits.lean) gives this
 # from RowEventsAgreeShared, SuspendedFramesAgree and OtherExitStacksAgree, for
 # every program: edgeKeepsAgreement, exitStackOrigins and scopeExitRecords are
-# used as proved. It stays open until #814 proves RowEventsAgreeShared, which
-# also gives OtherExitStacksAgree, and SuspendedFramesAgree.
+# used as proved, and suspendedFramesAgree is proved. It stays open until #814
+# proves RowEventsAgreeShared, which also gives OtherExitStacksAgree.
 ScopeExitStepAgrees L4 open
 
 # #1072, #1630 owedStepAgrees_of_stateRootsHeld (OwnProofs/Owed.lean) gives this
@@ -928,9 +928,10 @@ UpdateReturnAgrees L4 open
 UpdateEntryApart L4 open
 # #1146 OwnProofs/StackOrder.lean, earlier activations and their references and destinations
 WaitingStackOrder L4 proved waitingStackOrder
-# #1144 Rows and saved update destinations
-SuspendedFramesAgree L4 open
-WaitingDestApart L4 open
+# #1144 A row below the frames that wait, in OwnProofs/Suspended.lean, and saved
+# destinations, in OwnProofs/Waiting.lean, both of every program
+SuspendedFramesAgree L4 proved suspendedFramesAgree
+WaitingDestApart L4 proved waitingDestApart
 # #1145 OwnProofs/WaitingCreate.lean: the state and handle writes after a
 # creation, one at a time, of every program
 CreateKeepsSuspended L4 proved createKeepsSuspended
