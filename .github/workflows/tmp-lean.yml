@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [clauses, fixture]
+        part: [clauses, fixture, states, second, division, theory, derives]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -25,13 +25,17 @@ jobs:
           key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-none
           restore-keys: |
             proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Patch
+        if: hashFiles('proof/tmp-${{ matrix.part }}.patch') != ''
+        run: git apply 'proof/tmp-${{ matrix.part }}.patch'
       - name: Build
         working-directory: proof
         env:
           WHITEFOOT_CHECK_TIMEOUT: '4800'
         run: |
           status=0
-          perl ../.github/run-check.pl tmp-lean lake build $(sed -n 's/^${{ matrix.part }}://p' tmp-targets.txt) > "$RUNNER_TEMP/log" 2>&1 || status=$?
+          perl ../.github/run-check.pl tmp-lean $(test -x /usr/bin/time && echo /usr/bin/time -v) lake build $(sed -n 's/^${{ matrix.part }}://p' tmp-targets.txt) > "$RUNNER_TEMP/log" 2>&1 || status=$?
+          grep -E 'Maximum resident' "$RUNNER_TEMP/log" || true
           awk '/^(error|info):/{p=1} /^(warning:|trace:|✔|⚠|✖|ℹ|==)/{p=0} /^✖/{print} p{print}' "$RUNNER_TEMP/log" | head -c 60000 || true
           tail -n 15 "$RUNNER_TEMP/log" | cut -c1-300
           exit $status

@@ -1,0 +1,23 @@
+diff --git a/proof/Whitefoot/FirstCaseState.lean b/proof/Whitefoot/FirstCaseState.lean
+index 0321f009f..9fdefb988 100644
+--- a/proof/Whitefoot/FirstCaseState.lean
++++ b/proof/Whitefoot/FirstCaseState.lean
+@@ -1,6 +1,7 @@
+ import Whitefoot.FirstCase
+ import Whitefoot.StateSourceCode
+ import Whitefoot.Typing
++import Whitefoot.ObligationProblem.Derives
+ 
+ /-!
+ # The first concurrent case's symbolic code
+@@ -132,8 +133,8 @@ def firstCaseStateSetting : StateSetting :=
+     rowWrites := fun _ => []
+     component := fun f => [f]
+     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
+-    theoryContra := fun _ => false
+-    theorySup := fun _ _ => none }
++    theoryContra := ObligationProblem.contra firstCaseRelSetting
++    theorySup := ObligationProblem.sup firstCaseRelSetting }
+ 
+ /-- The integer a term of a state is where it is a constant: a literal, a
+ value that is one, or a name the source reads, or a root, whose version
