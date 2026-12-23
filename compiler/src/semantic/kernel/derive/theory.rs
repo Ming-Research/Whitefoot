@@ -629,12 +629,12 @@ type Bounds = (Option<(Lin, Tags)>, Option<(Lin, Tags)>);
 
 /// The parts inequalities fall into, two that share an atom being in one:
 /// each atom's part, named by one of its atoms.
-#[derive(Default)]
 pub(super) struct Parts(Vec<AtomId>);
 
 impl Parts {
-    pub(super) fn of<'l>(inequalities: impl Iterator<Item = &'l Lin>) -> Self {
-        let mut parts = Self::default();
+    pub(super) fn of<'l>(inequalities: impl Iterator<Item = &'l Lin> + Clone) -> Self {
+        let end = inequalities.clone().flat_map(Lin::atoms).max().map_or(0, |atom| atom + 1);
+        let mut parts = Self((0..end).collect());
         for inequality in inequalities {
             let mut atoms = inequality.atoms();
             if let Some(first) = atoms.next() {
@@ -648,15 +648,19 @@ impl Parts {
         parts
     }
 
+    /// The part of an atom one of the inequalities names.
     pub(super) fn of_atom(&mut self, mut atom: AtomId) -> AtomId {
-        let known = AtomId::try_from(self.0.len()).unwrap_or(AtomId::MAX);
-        self.0.extend(known..=atom);
         while self.0[atom as usize] != atom {
             let above = self.0[self.0[atom as usize] as usize];
             self.0[atom as usize] = above;
             atom = above;
         }
         atom
+    }
+
+    /// One past the greatest atom named.
+    pub(super) const fn end(&self) -> usize {
+        self.0.len()
     }
 }
 
@@ -674,7 +678,7 @@ pub(super) fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) ->
         let part = inequality.atoms().next().map(|atom| parts.of_atom(atom));
         by_part.entry(part).or_default().push((inequality, why));
     }
-    let kept = keep.map(|keep| parts.of_atom(keep));
+    let kept = keep.filter(|keep| (*keep as usize) < parts.end()).map(|keep| parts.of_atom(keep));
     let mut range = (None, None);
     for (part, inequalities) in by_part {
         let found = eliminate_part(inequalities, keep)?;

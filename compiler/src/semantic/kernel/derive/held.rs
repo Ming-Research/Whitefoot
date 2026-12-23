@@ -11,11 +11,11 @@
 //! that is new or was rewritten are eliminated again. The answer is that of
 //! [`Theory::contradiction`] over all the literals.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use super::super::number::Num;
-use super::literal::{AtomId, Lin, Literal, Rel};
+use super::literal::{Lin, Literal, Rel};
 use super::theory::{AtomKind, Exclusions, Parts, Solved, Tags, Theory, TheoryWork, ZERO, eliminate, tightened};
 
 #[derive(Clone)]
@@ -245,17 +245,17 @@ impl<'a> Held<'a> {
     /// or through others, those of `changed` among them.
     fn connected(&self, changed: &[usize]) -> Vec<(Lin, Tags)> {
         let mut parts = Parts::of(self.bounds.iter().map(|bound| &bound.strict.0));
-        let mut wanted = BTreeSet::new();
+        let mut wanted = vec![false; parts.end()];
         for index in changed {
             if let Some(first) = self.bounds[*index].strict.0.atoms().next() {
-                wanted.insert(parts.of_atom(first));
+                wanted[parts.of_atom(first) as usize] = true;
             }
         }
         self.bounds
             .iter()
             .enumerate()
             .filter(|(index, bound)| match bound.strict.0.atoms().next() {
-                Some(first) => wanted.contains(&parts.of_atom(first)),
+                Some(first) => wanted[parts.of_atom(first) as usize],
                 None => changed.contains(index),
             })
             .map(|(_, bound)| bound.strict.clone())
