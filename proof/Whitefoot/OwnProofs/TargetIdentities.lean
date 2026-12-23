@@ -611,32 +611,34 @@ every other variable, retain the particular witness that read below the
 old map and transport both its anchor and its suffix. -/
 theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' : Valuation}
     {store : Store} {act : ActId} {G : TargetMap} {k : Nat} {o a : AState Ty} {allow : SRoot → Prop}
-    {rb : List String} {b : Body Ty} {trace : History} {rootTy : Root → Option Ty}
-    {holes releasing : List Place}
+    {rb : List String} {b : Body Ty} {rootTy : Root → Option Ty}
     (tr : Transfer k (o.atHeader k rb) a) (hg : Good allow o) (hi : OnEntry k rb a.holders)
-    (hc : CapturesCarried tc rb a val val' store act)
-    (hf : frameAgrees tc val store trace rootTy b act holes releasing o = true)
+    (hc : CapturesCarried tc rb a val val' store act) (hwf : rangesWellFormed store = true)
     (layouts : HeaderLayouts tc rb a val' store rootTy act)
     (hs : targetsShared tc val store rootTy b act G o = true) :
     targetsShared tc val' store rootTy b act (renew k store act G) a = true := by
-  have ha := tr.agrees hg hc hf
-  have hwf : rangesWellFormed store = true := by
-    simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hf
-    exact hf.1.2.2.2
   unfold targetsShared at hs ⊢
   apply List.all_eq_true.mpr
   intro x hx
   cases hv : x.invalid with
   | some _ => simp
   | none =>
-    obtain ⟨held, ts, he, hts, _⟩ := holder_of_frameAgrees ha hx hv
-    simp only [Option.isSome_none, Bool.false_or, he, hts]
     obtain ⟨y', hy', hn, hvy, ht⟩ := tr.refs x hx hv
     have mem : y' ∈ o.holders.map (Holder.atHeader k rb) := hy'
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
     rw [Holder.atHeader_name] at hn
     rw [Holder.atHeader_invalid] at hvy
     have hr := List.all_eq_true.mp hs y hy
+    obtain ⟨held, ts, he, hts⟩ : ∃ held ts, store.root? (.binding act x.name) = some held ∧
+        held.targets = some ts := by
+      simp only [hvy, hn, Option.isSome_none, Bool.false_or] at hr
+      cases he : store.root? (.binding act x.name) with
+      | none => simp [he] at hr
+      | some held =>
+        cases hts : held.targets with
+        | none => simp [he, hts] at hr
+        | some ts => exact ⟨held, ts, rfl, hts⟩
+    simp only [Option.isSome_none, Bool.false_or, he, hts]
     simp only [hvy, hn, Option.isSome_none, Bool.false_or, he, hts] at hr
     obtain ⟨qualified, hit⟩ := Bool.and_eq_true_iff.mp hr
     obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hit
@@ -687,17 +689,80 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
       rw [locHolds_congr u ts held.base syms, bases_congr _ _ syms]
       exact hh'
 
+/-- A frame that stays at its node, with the valuation a step carries it to,
+reads below its target identities under the map renewed there. -/
+theorem shares_stay {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' : Valuation}
+    {store : Store} {act : ActId} {G : TargetMap} {k : Nat} {a : AState Ty} {rb : List String}
+    {b : Body Ty} {rootTy : Root → Option Ty} (hi : OnEntry k rb a.holders)
+    (hc : CapturesCarried tc rb a val val' store act) (hwf : rangesWellFormed store = true)
+    (layouts : HeaderLayouts tc rb a val' store rootTy act)
+    (hs : targetsShared tc val store rootTy b act G a = true) :
+    targetsShared tc val' store rootTy b act (renew k store act G) a = true := by
+  unfold targetsShared at hs ⊢
+  apply List.all_eq_true.mpr
+  intro x hx
+  have hr := List.all_eq_true.mp hs x hx
+  cases hv : x.invalid with
+  | some _ => simp
+  | none =>
+    simp only [hv, Option.isSome_none, Bool.false_or] at hr
+    cases he : store.root? (.binding act x.name) with
+    | none => simp [he] at hr
+    | some held =>
+      cases hts : held.targets with
+      | none => simp [he, hts] at hr
+      | some ts =>
+        simp only [he, hts] at hr
+        simp only [Option.isSome_none, Bool.false_or, hts]
+        obtain ⟨qualified, hit⟩ := Bool.and_eq_true_iff.mp hr
+        obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hit
+        obtain ⟨hh, hb⟩ := Bool.and_eq_true_iff.mp hw
+        refine Bool.and_eq_true_iff.mpr ⟨qualified, List.any_eq_true.mpr ?_⟩
+        by_cases hm : x.name ∈ rb
+        · have located := layouts x hx hv hm ⟨val, by
+            simp only [holderLocated, he, hts]
+            exact List.any_eq_true.mpr ⟨l, hl, hh⟩⟩
+          simp only [holderLocated, he, hts] at located
+          obtain ⟨z, hz, valid⟩ := List.any_eq_true.mp located
+          have own := hi x hx z hz
+          exact ⟨z, hz, Bool.and_eq_true_iff.mpr ⟨valid, reads_renewed he hts hwf own (own.rebound hm)⟩⟩
+        · have hval := (hc x hx hv).2 hm l hl
+          have syms : ∀ i ∈ l.known.steps.flatMap StepR.syms, val' i = val i :=
+            fun i h => hval i (Loc.mem_syms_of_known h)
+          refine ⟨l, hl, Bool.and_eq_true_iff.mpr
+            ⟨?_, reads_renewed he hts hwf (hi x hx l hl) ((readsAway hb).carried hval)⟩⟩
+          unfold Loc.knownTyped at hh ⊢
+          rw [locHolds_congr l ts held.base syms, bases_congr _ _ syms]
+          exact hh
+
 end Joins
 
-theorem edgeKeepsSharing : EdgeKeepsSharing := by
-  intro C P Ty code dec R fn j k b node o a val val' store trace rootTy act holes releasing G
-    hc hf hb hn he ho ha hcarry hagree layouts hs
+/-- An edge keeps the shared targets where the store's ranges are well formed. -/
+theorem TargetIdentities.edge_shares {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {fn j k : Nat} {b : Body Ty} {node : Node Ty} {o a : AState Ty} {val val' : Valuation} {store : Store}
+    {rootTy : Root → Option Ty} {act : ActId} {G : TargetMap}
+    (hc : accepted R.tc R.pr R.prog = true) (hf : programFormed R.tc R.pr R.prog = true)
+    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (he : k ∈ node.succ ∨ node.back = some k)
+    (ho : R.outAt fn j = some o) (ha : R.stateAt fn k = some a)
+    (hcarry : CapturesCarried R.tc (reboundAt b k) a val val' store act)
+    (hwf : rangesWellFormed store = true)
+    (layouts : HeaderLayouts R.tc (reboundAt b k) a val' store rootTy act)
+    (hs : targetsShared R.tc val store rootTy b act G o = true) :
+    targetsShared R.tc val' store rootTy b act (TargetIdentities.renew k store act G) a = true := by
   obtain ⟨ex, hp⟩ := Joins.final_pass hc hf hb
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
   simp only [Realized.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
   have hin := Realized.ins_of_stateAt hb ha
   have tr := Joins.edge_transfer hp hf hb hn he ho hin
-  exact ⟨_, tr.shares (hp.outGood hj ho) (TargetIdentities.analysis_input hin).2 hcarry hagree layouts hs⟩
+  exact tr.shares (hp.outGood hj ho) (TargetIdentities.analysis_input hin).2 hcarry hwf layouts hs
+
+theorem edgeKeepsSharing : EdgeKeepsSharing := by
+  intro C P Ty code dec R fn j k b node o a val val' store trace rootTy act holes releasing G
+    hc hf hb hn he ho ha hcarry hagree layouts hs
+  have hwf : rangesWellFormed store = true := by
+    simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hagree
+    exact hagree.1.2.2.2
+  exact ⟨_, TargetIdentities.edge_shares hc hf hb hn he ho ha hcarry hwf layouts hs⟩
 
 theorem startShares : StartShares := by
   intro C P Ty code dec R hr running s strand hst g hg
