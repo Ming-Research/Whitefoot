@@ -292,7 +292,7 @@ fn carried64(one: f64) -> result: u8 pure waits {
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  doc "A NaN that arithmetic made at run time reads as the one NaN after it is carried by array elements through loops the optimizer may vectorize, a loop-carried variable, struct fields, an enum payload, a Box, a generic call, a started context and a conversion. The other half of each loop holds zeros, whose bits and signs stay their own. The exit status names the first wrong read, 1 to 16 for f32 and 101 to 119 for f64. The run-time operand comes from the argument count, which the program never compares with one.";
+  doc "A NaN that arithmetic made at run time reads as the one NaN after it is carried by array elements through loops the optimizer may vectorize, a loop-carried variable, struct fields, an enum payload, a Box, a generic call, a started context and a conversion. The other half of each loop holds zeros, whose bits and signs stay their own. The exit status names the first wrong read, 1 to 16 for f32 and 101 to 119 for f64. The run-time operand comes from the argument count, so it is no constant of the program.";
   let count = std::text::args_count(args: &inputs.args);
   let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
   let std::fs::Directory(read: directory_read, write: directory_write) = move directory;

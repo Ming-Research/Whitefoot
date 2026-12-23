@@ -531,7 +531,7 @@ fn edges64(one: f64) -> result: u8 pure {
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  doc "The remainder, the four integral roundings and the fused multiply-add at NaN, infinite and zero operands and at zero results of both signs, each compared with the bits IEEE 754-2019 (5.4.1, 5.9, 6.3) and ISO C Annex F (fmod) give. The exit status names the first difference, 1 to 48 for f32 and 101 to 148 for f64. The run-time operands are computed from the argument count, which is one here. The program never compares the count with one, which would let the optimizer compute them.";
+  doc "The remainder, the four integral roundings and the fused multiply-add at NaN, infinite and zero operands and at zero results of both signs, each compared with the bits IEEE 754-2019 (5.4.1, 5.9, 6.3) and ISO C Annex F (fmod) give. The exit status names the first difference, 1 to 48 for f32 and 101 to 148 for f64. The run-time operands are computed from the argument count, which is one here. No test of the count itself stands before them, which would let the optimizer compute them.";
   let count = std::text::args_count(args: &inputs.args);
   let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
   let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
