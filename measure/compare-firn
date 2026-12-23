@@ -35,7 +35,10 @@
 # host, such as the i9-14900K, with its owner's approval. There the clients of
 # GET and SET at depth 16 on two server CPUs are busy 99 to 100 in a hundred of
 # the time too: a slower server still shows, but a faster one may read less
-# than its gain. MSET's clients have room (51 to 67 in a hundred busy).
+# than its gain. MSET's clients have room (51 to 67 in a hundred busy). SET
+# and GET at depth 1 on one server CPU run with clients near their limit too (96
+# to 97 in a hundred busy), so a speed-up there may read small; read
+# `client_busy` beside it.
 #
 # What the request may say (`arguments`): `tests=a,b` (default mset,set,get),
 # `depths=16,1` (default 16,1) and `cpus=1,2` (how many server CPUs, 1 or 2 or
