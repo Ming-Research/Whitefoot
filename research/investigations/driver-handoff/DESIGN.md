@@ -993,7 +993,10 @@ physical cores, and its CPUs `n` and `n+4` are siblings
 
 ### NUC results on 5be6557e4
 
-Both measurements ran on 2026-12-22 on commit 5be6557e4 against base
+The data are in `measured-2026-12-22/`: each attempt of `handoff-latency`
+(`latency.tsv`, `fixed-cost.tsv`), its rows (`handoff-latency.csv`), the C
+reference, Firn's scheduler lines and the rows of `compare-firn`
+(`firn-first.csv`). Both measurements were asked for on 2026-12-22 on commit 5be6557e4 against base
 cd7c3c538: `handoff-latency` in run
 [51234232358](https://github.com/Ming-Research/Whitefoot/actions/runs/51234232358)
 and `compare-firn` in runs
@@ -1009,7 +1012,9 @@ and
 2. Polling shape, 64 runs a round and six rounds a side. The largest and the
    median lateness of the sleeps and the read are 0 ms for base and 1 ms for
    the candidate with io_uring and with no ring at one driver, and 0 ms for
-   both with io_uring at two. The reader's turn (`turn-1`, wall time of a whole
+   both with io_uring at two. A run took 40.2 ms for base and 60.8 for the
+   candidate at one driver (medians), with 27 yield requests a run: each of the
+   sixteen sleeps and the read waits for the monitor. The reader's turn (`turn-1`, wall time of a whole
    run): median 2.62 ms for base, 2.61 for the twin and 3.76 for the candidate;
    largest per round, median of rounds, 3.10, 3.20 and 4.26 ms. The turn comes
    about 1.1 ms later than by the 64-pass count, as `yield_check` traded.
@@ -1022,6 +1027,10 @@ and
    | `own-c2` | 26.11 | 26.24 | 25.89 | -1.90 to +0.02 % | -0.28 to +0.74 % |
    | `take-c1` | 61.61 | 61.80 | 60.85 | -2.16 to -0.21 % | -0.15 to +1.12 % |
    | `take-c2` | 62.95 | 63.27 | 62.96 | -1.28 to +0.55 % | -1.54 to +1.58 % |
+
+   The C loop takes 1.51 ns per plain increment and 8.26 ns with a spin lock
+   around it (`c-reference.txt`, medians of six runs on one CPU), so `own-c1` is
+   16.6 times the plain loop for base and 16.3 for the candidate.
 
    The claim that the check became cheaper is not rejected: no piece is above
    the twin's spread. The gain is small, at most about 2 percent of a
@@ -1063,6 +1072,21 @@ the same instrument and the same runtime and compiler sources as above.
   passes, and neither leaves it undecided.
 - The first readings stay in the record, and the owner is told of them and of
   every repeat whatever the repeats read.
+
+The repeats ran on commit ac2251ee4, which differs from 5be6557e4 only in this
+file, against the same base (`firn-repeats.csv`):
+
+| Request | Runs | Rounds | Candidate ÷ base | Twin ÷ base | Reading |
+|---|---|---|---|---|---|
+| `mset-d1-c1`, 1 | 51278651482, 51280161938, 51281336406 | 24 | -0.32 to +1.78 % | -1.11 to +1.24 % | within 2 % |
+| `mset-d1-c1`, 2 | 51282818284 | 6 | -1.57 to +1.90 % | -3.66 to +4.05 % | within 2 % |
+| `mset-d1-c1`, 3 | 51284063119, 51285329735, 51286599759 | 24 | -1.03 to +1.42 % | -0.71 to +1.89 % | within 2 % |
+| `get-d16-c1` | 51288155256, 51289424260, 51290703728 | 24 | -1.68 to +0.94 % | -1.08 to +1.97 % | within 2 % |
+
+None of the three reads lower, so the slowdown of `mset-d1-c1` is not confirmed,
+and `get-d16-c1` passes. With these, each of the nine pieces the NUC can
+measure is within 2 percent. GET, SET and MSET at depth 1 on two server CPUs
+have no reading: the NUC's clients bound them, and the 14900K has no runner.
 
 ### The runtime test fails on each removed condition
 
