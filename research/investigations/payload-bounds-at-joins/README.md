@@ -154,7 +154,8 @@ ledger entry, one `draft_rules` test and one corpus test, each over a reference
 that branches rebind. Such a reference reaches the join as a value passed along
 its edges with its referent's type, so the prototype took it for a struct. The
 ninth run forms parts only of passed values that are no references, on main at
-`eb6a50484`. The three failures are expected to go; if one stays, this is not
+`eb6a50484`. Its first trial took every passed value for a reference, formed no
+part in any arm and answers nothing; the tenth repeats it with that corrected. The three failures are expected to go; if one stays, this is not
 their cause. One arm separates what STATE-4 already states from what would be
 new:
 
