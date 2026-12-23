@@ -201,9 +201,9 @@ for each pair of paths.
 Where paths are still listed:
 
 - The structural checker lists them for a loop header's description of a
-  rebound reference and for the text of a rejection that shows a whole effect
-  row, whose entries can themselves double per level. A rejection that names
-  one place finds it by a walk of the graph.
+  rebound reference, and for the effect row a rejection suggests, at most 64
+  paths of joined references. A rejection that names one place finds it by a
+  walk of the graph.
 - `check/separations.rs` lists the open pairs of paths, one question each, for
   the active flow, and goes with it.
 - The active flow takes the paths each function writes and the places of each
@@ -218,7 +218,7 @@ checker listed 32 paths at 4 levels (runs 51232761109 and 51232759015).
 
 ## What still grows with the paths
 
-Measured for #1775 on the compiler of `19b7abfbe`, with generated programs of a
+Measured for #1775 before its change, on the compiler of `19b7abfbe`, with generated programs of a
 growing number of levels or definitions, one run each on hosted runners (runs
 51317467003, 51318578760 and 51320950501; the programs are in
 `.github/tmp-growth.py` of commits `8554491e8` and `fc7fc4373`).
@@ -242,6 +242,37 @@ growing number of levels or definitions, one run each on hosted runners (runs
 - The program of `padded` in `read_values.rs` still takes about five times as
   long per level: 0.088, 0.314, 1.60 and 8.57 s at 4 to 7 levels, about 96% of
   it in the active flow and about 3% in the structural checker.
+
+Three of the five places were changed. The same programs afterwards (run
+51334461792, one run each), and the counts of the tests that hold them there
+(`correspondence.rs`, `kernel_derive/joined_values.rs` and
+`suggested_rows.rs`; before from runs 51331443874 and 51333110426):
+
+| Place | Size | Before | After |
+|---|---|---|---|
+| Copied value, units of work | 4, 6, 8, 10, 12 levels | 103, 475, 1,999, 8,131, 32,695 | the same |
+| | 14, 16, 20 levels | 130,987, 524,191, not run | 98,234, 163,806, 295,046 |
+| The same with a ceiling of 64 atoms | 8, 10, 12, 14 levels | 1,999, 8,131, 32,695, 130,987 | 1,502, 2,562, 3,654, 4,778 |
+| Text of an EFF-2 rejection of a read | 4, 6, 8, 10, 11 levels | 1,545, 5,721, 24,729, 109,978, 231,834 bytes | 1,540, 5,716, 451, 452, 452 bytes |
+| Paths listed for a suggested row | 7, 9, 11 levels | 128 at 7 | 1, 1, 1 |
+| The same for a recursion that passes its root on | 7, 9, 11 levels | 258 at 7 | 5, 5, 5 |
+| Interface comparison, tokens | 6, 10, 14, 20, 25 definitions | 9,510, 153,366, not run | 374, 454, 534, 654, 754 |
+| Interface comparison, whole check | 20 definitions | 4.8 s, 3,900 MB | 0.03 s, 18 MB |
+
+- A joined value stops once its inputs name more values than the ceiling of
+  4096 atoms, so its work grows with the levels only from there.
+- A suggested row lists the paths while joined references add at most 64, and
+  past that names each access by the common beginning of its paths. The check
+  takes 0.03 s at 11 levels. The file name in the text is 5 characters shorter
+  in the runs afterwards.
+- The split loop was left. Its written paths come from the active loop
+  permission, which the switch to the new checker deletes, and the new
+  permission keeps none, so what replaces the list is decided there.
+- The program of `padded` was left. About 96% of its time is in the active
+  flow, which the switch deletes.
+- The check of an accepted contract with compound definitions was left. Its
+  growth is in expanding a clause, a fault of its own: 0.06, 0.50, 1.80 and
+  8.0 s at 12, 16, 18 and 20 definitions afterwards.
 
 ## Limits
 
