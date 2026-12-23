@@ -381,7 +381,7 @@ private def heldKinds (text x : String) (pos : SPos) : List String :=
   | some tree => ((machines (codeOf (readSource tree))).filterMap fun m =>
       (m.store.get? (Place.binding ([], 0) (binderName x pos))).map fun
         | .owned _ => "an owned value"
-        | .ref _ => "a reference"
+        | .ref .. => "a reference"
         | .range .. => "a range").eraseDups
 
 /-- Whether a binding of `main`'s activation ever holds the reference to the
@@ -389,7 +389,7 @@ place at `path` below another binding. -/
 private def refersTo (text x : String) (pos : SPos) (root : String) (at_ : SPos) (path : List Nat) : Bool :=
   (treeOf text).any fun tree => (machines (codeOf (readSource tree))).any fun m =>
     match m.store.get? (Place.binding ([], 0) (binderName x pos)) with
-    | some (.ref p) => p == { Place.binding ([], 0) (binderName root at_) with path }
+    | some (.ref p []) => p == { Place.binding ([], 0) (binderName root at_) with path }
     | _ => false
 
 /-- The consumptions of the bindings `xs` in a run, in order, each with the

@@ -219,8 +219,8 @@ theorem closed_header {sc : NameScope} (v : InRecord sc) {q : Modules.Path} {pt 
     simp only [FnArgTarget.ordinaryRef, Option.some.injEq] at ref
     subst ref
     simp only [FnArgTarget.takesArguments, Bool.or_eq_false_iff] at takes
-    obtain ⟨ex, gens⟩ := takes
-    simp only [functionHeader, ex, Bool.false_eq_true, ↓reduceIte] at hk
+    obtain ⟨-, gens⟩ := takes
+    simp only [functionHeader] at hk
     cases hs : sc.l3.prelSig n with
     | none => simp [hs] at hk
     | some sig =>
