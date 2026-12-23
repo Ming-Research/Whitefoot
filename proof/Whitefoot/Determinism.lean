@@ -13,7 +13,8 @@ ended and after which the orders of the inputs still cover the machine
 (`innerStep`); a step that ends the execution is one that ends it within the
 orders (`endStep`); the events of a label are a strand's own
 (`sourceEvents`), the host's steps being compared through the external
-history; two machines are equivalent when
+history, and every event up to the order of the roots a scope's end names
+(`Event.shape`); two machines are equivalent when
 they hold the same state whatever the order of their lists (`Machine.Same`);
 and a machine is good when an execution with every order open reaches it from
 the start of code no execution of which has a stuck strand or a race
@@ -61,27 +62,10 @@ noncomputable def endStep [Code C P] (c : C) (env : Env) (m : Machine P) (s : St
   | some n => if n.ended ≠ none ∧ OrdersCover env n then some n else none
   | none => none
 
-/-- Two machines hold the same state: the same roots with the same values, the
-same activations, binding ends, objects and strands, the same counts of each origin and the
-same members of overlap sites, whatever the order of their lists; the same
-counts of ordered effects and the same end; and the same external history and
-the same events of each strand. No step reads the order of those lists, and
-none reads the trace to end an activation. -/
-structure Machine.Same (m n : Machine P) : Prop where
-  roots : ∀ x, x ∈ m.store.roots ↔ x ∈ n.store.roots
-  acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
-  bindingEnds : ∀ r, r ∈ m.endedBindings ↔ r ∈ n.endedBindings
-  objects : ∀ x, x ∈ m.objects ↔ x ∈ n.objects
-  strands : ∀ st, st ∈ m.strands ↔ st ∈ n.strands
-  origins : ∀ x, x ∈ m.origins ↔ x ∈ n.origins
-  members : ∀ x, x ∈ m.members ↔ x ∈ n.members
-  record : m.record = n.record
-  ended : m.ended = n.ended
-  shared : m.shared = n.shared
-  hostDone : m.hostDone = n.hostDone
-  ends : m.ends = n.ends
+/-- Two machines hold the same state (`Machine.Alike`) and have the same
+external history. -/
+structure Machine.Same (m n : Machine P) : Prop extends Machine.Alike m n where
   external : history m.trace = history n.trace
-  events : ∀ s, strandEvents m.trace s = strandEvents n.trace s
 
 /-- The events of a source's own steps that the argument compares: a
 strand's (`strandEvents`). The host's steps make only events whose source is
@@ -271,31 +255,18 @@ theorem innerStep_of_endStep [Code C P] {c : C} {env : Env} {m n : Machine P} {s
     subst e
     exact absurd hend' hend
 
-theorem Machine.Same.refl (m : Machine P) : Machine.Same m m :=
-  ⟨fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl,
-    fun _ => Iff.rfl, fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
+theorem Machine.Same.refl (m : Machine P) : Machine.Same m m := ⟨.refl m, rfl⟩
 
 theorem Machine.Same.symm {m n : Machine P} (h : Machine.Same m n) : Machine.Same n m :=
-  ⟨fun x => (h.roots x).symm, fun a => (h.acts a).symm, fun x => (h.bindingEnds x).symm,
-    fun x => (h.objects x).symm,
-    fun st => (h.strands st).symm, fun x => (h.origins x).symm, fun x => (h.members x).symm,
-    h.record.symm, h.ended.symm, h.shared.symm,
-    h.hostDone.symm, h.ends.symm, h.external.symm, fun s => (h.events s).symm⟩
+  ⟨h.toAlike.symm, h.external.symm⟩
 
 theorem Machine.Same.trans {m n k : Machine P} (h₁ : Machine.Same m n)
     (h₂ : Machine.Same n k) : Machine.Same m k :=
-  ⟨fun x => (h₁.roots x).trans (h₂.roots x), fun a => (h₁.acts a).trans (h₂.acts a),
-    fun x => (h₁.bindingEnds x).trans (h₂.bindingEnds x),
-    fun x => (h₁.objects x).trans (h₂.objects x),
-    fun st => (h₁.strands st).trans (h₂.strands st),
-    fun x => (h₁.origins x).trans (h₂.origins x), fun x => (h₁.members x).trans (h₂.members x),
-    h₁.record.trans h₂.record, h₁.ended.trans h₂.ended, h₁.shared.trans h₂.shared,
-    h₁.hostDone.trans h₂.hostDone, h₁.ends.trans h₂.ends, h₁.external.trans h₂.external,
-    fun s => (h₁.events s).trans (h₂.events s)⟩
+  ⟨h₁.toAlike.trans h₂.toAlike, h₁.external.trans h₂.external⟩
 
 theorem Machine.Same.sourceEvents_eq {m n : Machine P} (h : Machine.Same m n) :
-    ∀ a, sourceEvents m.trace a = sourceEvents n.trace a
-  | .strand s => h.events s
+    ∀ a, (sourceEvents m.trace a).map Event.shape = (sourceEvents n.trace a).map Event.shape
+  | .strand s => eventsAlike_iff.mp (h.events s)
   | .host _ => rfl
   | .terminate => rfl
 
@@ -304,10 +275,45 @@ theorem Machine.Same.observable_eq {m n : Machine P} (h : Machine.Same m n) :
   unfold observable
   rw [h.external, h.ended]
 
+/-- An object of a machine whose objects have distinct identities is the one
+its identity gives. -/
+theorem Machine.obj?_of_mem {m : Machine P} (nd : (m.objects.map (·.1)).Nodup) {o : ObjId} {ob : Obj}
+    (hm : (o, ob) ∈ m.objects) : m.obj? o = some ob := by
+  unfold Machine.obj?
+  generalize m.objects = l at nd hm
+  induction l with
+  | nil => cases hm
+  | cons x xs ih =>
+    rw [List.map_cons, List.nodup_cons] at nd
+    rcases List.mem_cons.mp hm with e | hm
+    · rw [← e]
+      simp
+    · have ne : (x.1 == o) = false := by
+        cases hb : (x.1 == o) with
+        | false => rfl
+        | true => exact absurd (by rw [beq_iff_eq.mp hb]; exact List.mem_map_of_mem (f := (·.1)) hm) nd.1
+      rw [List.find?_cons, ne]
+      exact ih nd.2 hm
+
+theorem Machine.mem_of_obj? {m : Machine P} {o : ObjId} {ob : Obj} (h : m.obj? o = some ob) :
+    (o, ob) ∈ m.objects := by
+  unfold Machine.obj? at h
+  cases hf : m.objects.find? (·.1 == o) with
+  | none => rw [hf] at h; cases h
+  | some x =>
+    rw [hf] at h
+    cases h
+    have e : x.1 = o := by simpa using List.find?_some hf
+    subst e
+    exact List.mem_of_find?_eq_some hf
+
+/-- The orders that cover a machine cover one that holds the same state, whose
+objects have distinct identities (`CreationFresh`). -/
 theorem Machine.Same.cover {env : Env} {m n : Machine P} (h : Machine.Same m n)
-    (hc : OrdersCover env m) : OrdersCover env n := by
+    (nd : (n.objects.map (·.1)).Nodup) (hc : OrdersCover env m) : OrdersCover env n := by
   obtain ⟨h1, h2, h3, h4⟩ := hc
-  refine ⟨?_, ?_, ?_, fun o ob hm => h4 o ob ((h.objects (o, ob)).mpr hm)⟩
+  refine ⟨?_, ?_, ?_, fun o ob hm => h4 o ob (Machine.mem_of_obj?
+    ((h.objects o).trans (Machine.obj?_of_mem nd hm)))⟩
   · rw [← h.shared]; exact h1
   · rw [← h.hostDone]; exact h2
   · rw [← h.ends]; exact h3
@@ -455,9 +461,11 @@ theorem stepAt_completed [Code C P] (c : C) (env : Env) (m : Machine P) (a : Ste
 /-- A step adds events to its own source only. -/
 theorem sourceEvents_step (hEvents : EventsStayWithTheirStrand) [Code C P] {c : C} {env : Env}
     {m n : Machine P} {a : StepSource} (h : stepAt c env m a = some n) :
-    ∀ b, Confluence.Pre (sourceEvents m.trace b) (sourceEvents n.trace b) ∧
-      (b ≠ a → sourceEvents n.trace b = sourceEvents m.trace b)
-  | .strand t => hEvents C P c env m n a t h
+    ∀ b, Confluence.Pre ((sourceEvents m.trace b).map Event.shape) ((sourceEvents n.trace b).map Event.shape) ∧
+      (b ≠ a → (sourceEvents n.trace b).map Event.shape = (sourceEvents m.trace b).map Event.shape)
+  | .strand t =>
+    have ⟨⟨es, he⟩, hk⟩ := hEvents C P c env m n a t h
+    ⟨⟨es.map Event.shape, by rw [← List.map_append]; exact congrArg _ he⟩, fun ne => congrArg _ (hk ne)⟩
   | .host _ => ⟨Confluence.Pre.refl _, fun _ => rfl⟩
   | .terminate => ⟨Confluence.Pre.refl _, fun _ => rfl⟩
 
@@ -527,7 +535,7 @@ theorem finish_of [Code C P] {c : C} {env : Env} {p m : Machine P}
 
 /-! ## The statement from the local properties -/
 
-theorem commuting (hCommute : StepsCommute) (hSame : SameRespectsSteps)
+theorem commuting (hCommute : StepsCommute) (hSame : SameRespectsSteps) (hFresh : CreationFresh)
     (hOpen : OpenOrdersAllowEveryStep) [Code C P] (c : C) (env : Env)
     (hx : env.exhaust = Exhaust.never) :
     Confluence.Commuting (innerStep c env) Machine.Same (Good c env) := {
@@ -537,7 +545,8 @@ theorem commuting (hCommute : StepsCommute) (hSame : SameRespectsSteps)
   bisim := fun m m' n a g g' e h => by
     obtain ⟨hb, hend, hcov⟩ := innerStep_some.mp h
     obtain ⟨n', hb', e'⟩ := hSame C P c env m m' n a g g' e hb
-    refine ⟨n', innerStep_some.mpr ⟨hb', ?_, e'.cover hcov⟩, e'⟩
+    have nd := hFresh C P c env.unordered n' (good_step hOpen g' hb').reached
+    refine ⟨n', innerStep_some.mpr ⟨hb', ?_, e'.cover nd hcov⟩, e'⟩
     rw [← e'.ended]
     exact hend
   goodStep := fun _ _ _ g h => good_step hOpen g (innerStep_some.mp h).1
@@ -545,17 +554,20 @@ theorem commuting (hCommute : StepsCommute) (hSame : SameRespectsSteps)
 
 theorem ending (hKept : EndIsKept) (hSame : SameRespectsSteps)
     (hEvents : EventsStayWithTheirStrand) (hCompleted : CompletedStays)
-    (hOneEnd : OneEndInTurn) [Code C P] (c : C) (env : Env)
+    (hOneEnd : OneEndInTurn) (hFresh : CreationFresh) (hOpen : OpenOrdersAllowEveryStep) [Code C P] (c : C) (env : Env)
     (hx : env.exhaust = Exhaust.never) :
     Confluence.Ending (innerStep c env) (endStep c env) Machine.Same (Good c env)
-      (fun m a => sourceEvents m.trace a) observable (fun m a => SourceCompleted m a) := {
+      (fun m a => (sourceEvents m.trace a).map Event.shape) observable (fun m a => SourceCompleted m a) := {
   exclusive := fun _ _ _ h => innerStep_of_endStep h
   oneEnd := fun m a b na nb g ha hb => hOneEnd C P c env m na nb a b g ha hb
-  kept := fun m a b n mb g hab ha hb => hKept C P c env m n mb a b hx g hab ha hb
+  kept := fun m a b n mb g hab ha hb =>
+    have ⟨n', ht, ho, he⟩ := hKept C P c env m n mb a b hx g hab ha hb
+    ⟨n', ht, ho, congrArg _ he⟩
   haltEqv := fun m m' a n g g' e h => by
     obtain ⟨hb, hend, hcov⟩ := endStep_some.mp h
     obtain ⟨n', hb', e'⟩ := hSame C P c env m m' n a g g' e hb
-    refine ⟨n', endStep_some.mpr ⟨hb', ?_, e'.cover hcov⟩, e'.observable_eq.symm,
+    have nd := hFresh C P c env.unordered n' (good_step hOpen g' hb').reached
+    refine ⟨n', endStep_some.mpr ⟨hb', ?_, e'.cover nd hcov⟩, e'.observable_eq.symm,
       (e'.sourceEvents_eq a).symm⟩
     rw [← e'.ended]
     exact hend
@@ -577,14 +589,14 @@ and `Confluence.executionsAgree` compares two of them. -/
 theorem inputsDetermineContexts_of (hCommute : StepsCommute) (hKept : EndIsKept)
     (hSame : SameRespectsSteps) (hEvents : EventsStayWithTheirStrand)
     (hCompleted : CompletedStays) (hOneEnd : OneEndInTurn) (hCovered : OrdersStayCovered)
-    (hOpen : OpenOrdersAllowEveryStep) : InputsDetermineContexts := by
+    (hFresh : CreationFresh) (hOpen : OpenOrdersAllowEveryStep) : InputsDetermineContexts := by
   intro C P _ c env m₁ m₂ hsafe r₁ r₂ f₁ f₂ c₁ c₂ x₁ x₂
   have g : Good c env.noExhaustion (Machine.start c) := ⟨hsafe, Reaches.refl _⟩
   obtain ⟨w₁, p₁, h₁, e₁⟩ := reaches_path hCovered hOpen (reaches_noExhaustion r₁) g c₁
   obtain ⟨w₂, p₂, h₂, e₂⟩ := reaches_path hCovered hOpen (reaches_noExhaustion r₂) g c₂
   obtain ⟨hout, hev⟩ := Confluence.executionsAgree
-    (commuting hCommute hSame hOpen c env.noExhaustion rfl)
-    (ending hKept hSame hEvents hCompleted hOneEnd c env.noExhaustion rfl) g h₁ h₂
+    (commuting hCommute hSame hFresh hOpen c env.noExhaustion rfl)
+    (ending hKept hSame hEvents hCompleted hOneEnd hFresh hOpen c env.noExhaustion rfl) g h₁ h₂
     (finish_of e₁ (final_noExhaustion f₁ x₁)) (finish_of e₂ (final_noExhaustion f₂ x₂))
   exact ⟨fun s _ => hev (.strand s), hout⟩
 

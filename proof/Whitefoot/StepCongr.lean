@@ -12,8 +12,12 @@ machines, with the same effects, or stops in both for the same reason.
 `Congr` lists the reads and the operations; the theorems below compare the
 two machines at each operation of a step once, for every such relation.
 `ForgetProof.lean` instantiates it for machines that differ in their traces
-between host events and in their strands' counts of steps, and
-`AlikeProof.lean` for machines that differ in the order of their lists.
+between host events and in their strands' counts of steps,
+`ConcurrencyProof/AlikeProof.lean` for machines that differ in the order of
+their lists, and `ConcurrencyProof/DeterminismSteps.lean` for a machine and
+itself, which gives what a step keeps of one machine. The host's production
+composes operations of a strand's step and is compared here too
+(`Congr.production`).
 
 Two stores are related by `T`, which gives at least that they hold the same
 values and activations (`StoreLike`), and two records of one strand by their
@@ -83,6 +87,11 @@ structure StoreCongr (T : Store → Store → Prop) : Prop where
   like : ∀ {s t : Store}, T s t → StoreLike s t
   setRoot : ∀ {s t : Store}, T s t → ∀ (r : Root) (h : Option Held), T (s.setRoot r h) (t.setRoot r h)
   begins : ∀ {s t : Store}, T s t → ∀ act : ActId, T (s.beginActivation act) (t.beginActivation act)
+
+theorem equalStores : StoreCongr (fun s t : Store => s = t) where
+  like h := h ▸ ⟨.refl _, fun _ => rfl, fun _ => Iff.rfl⟩
+  setRoot h _ _ := h ▸ rfl
+  begins h _ := h ▸ rfl
 
 /-- Two results of a write of a store. -/
 inductive Puts (T : Store → Store → Prop) : Option Store → Option Store → Prop
@@ -204,11 +213,13 @@ theorem Lookup.out {x y : Option (Strand P)} (p : Lookup ok x y) :
 
 /-! ## Two machines -/
 
-/-- What a step of a strand asks of a relation `R` of machines: that each
+/-- What a step of strand `s` asks of a relation `R` of machines: that each
 thing the step reads agree, and that each operation the step is made of keep
-`R`. Whether the execution has met exhaustion is no part of it: that test
-reads the counts of steps, and a use says that it agrees. -/
-structure Congr (R : Machine P → Machine P → Prop) (T : Store → Store → Prop)
+`R`: it appends events of `s` alone, sets the record of `s` alone, and
+replaces an object by one of whose handles no fewer have ended. Whether the
+execution has met exhaustion is no part of it: that test reads the counts of
+steps, and a use says that it agrees. -/
+structure Congr (s : StrandId) (R : Machine P → Machine P → Prop) (T : Store → Store → Prop)
     (ok : Nat → Nat → Prop) : Prop where
   stores : StoreCongr T
   next : ∀ {j k : Nat}, ok j k → ok (j + 1) (k + 1)
@@ -224,10 +235,11 @@ structure Congr (R : Machine P → Machine P → Prop) (T : Store → Store → 
   shared : ∀ {a b : Machine P}, R a b → a.shared = b.shared
   hostDone : ∀ {a b : Machine P}, R a b → a.hostDone = b.hostDone
   ends : ∀ {a b : Machine P}, R a b → a.ends = b.ends
-  withStore : ∀ {a b : Machine P} {s t : Store}, R a b → T s t →
-    R { a with store := s } { b with store := t }
+  withStore : ∀ {a b : Machine P} {t u : Store}, R a b → T t u →
+    R { a with store := t } { b with store := u }
   finish : ∀ {a b : Machine P}, R a b → ∀ v : Held, R { a with ended := some v } { b with ended := some v }
-  setObj : ∀ {a b : Machine P}, R a b → ∀ (o : ObjId) (v : Obj), R (a.setObj o v) (b.setObj o v)
+  setObj : ∀ {a b : Machine P}, R a b → ∀ {o : ObjId} {old : Obj}, b.obj? o = some old → ∀ v : Obj,
+    old.ended ≤ v.ended → R (a.setObj o v) (b.setObj o v)
   newObj : ∀ {a b : Machine P}, R a b → ∀ (o : ObjId) (v : Obj) (w : Owned → List ObjId),
     R { a with objects := a.objects ++ [(o, v)], walks := a.walks ++ [(o, w)] }
       { b with objects := b.objects ++ [(o, v)], walks := b.walks ++ [(o, w)] }
@@ -236,14 +248,15 @@ structure Congr (R : Machine P → Machine P → Prop) (T : Store → Store → 
     R { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] }
   key : ∀ {a b : Machine P}, R a b → ∀ x : StrandId × MemberKey,
     R { a with members := a.members ++ [x] } { b with members := b.members ++ [x] }
-  set : ∀ {a b : Machine P}, R a b → ∀ {x y : Strand P}, Steps ok x y → R (a.setStrand x) (b.setStrand y)
-  emit : ∀ {a b : Machine P}, R a b → ∀ (x : StrandId) (ks : List EvKind), R (a.emit x ks) (b.emit x ks)
-  emitEnds : ∀ {a b : Machine P}, R a b → ∀ (x : StrandId) (acts : List ActId),
-    R (a.emit x (acts.flatMap (activationEnd a))) (b.emit x (acts.flatMap (activationEnd b)))
+  set : ∀ {a b : Machine P}, R a b → ∀ {x y : Strand P}, Steps ok x y → y.id = s →
+    R (a.setStrand x) (b.setStrand y)
+  emit : ∀ {a b : Machine P}, R a b → ∀ ks : List EvKind, R (a.emit s ks) (b.emit s ks)
+  emitEnds : ∀ {a b : Machine P}, R a b → ∀ acts : List ActId,
+    R (a.emit s (acts.flatMap (activationEnd a))) (b.emit s (acts.flatMap (activationEnd b)))
   drops : ∀ {a b : Machine P}, R a b → ∀ acts : List ActId, R (a.dropActivations acts) (b.dropActivations acts)
   commits : ∀ {a b : Machine P}, R a b → ∀ es : List Effect, R (commit a es) (commit b es)
 
-variable {R : Machine P → Machine P → Prop} {a b : Machine P} (c : Congr R T ok)
+variable {R : Machine P → Machine P → Prop} {a b : Machine P} {s : StrandId} (c : Congr s R T ok)
 include c
 
 theorem Congr.like (h : R a b) : StoreLike a.store b.store := c.stores.like (c.store h)
@@ -252,17 +265,17 @@ theorem Congr.origin (h : R a b) (x : StrandId) : a.originOf x = b.originOf x :=
   unfold Machine.originOf
   rcases (c.lookup h x).out with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
 
-theorem Congr.emitEnd (h : R a b) (x : StrandId) (act : ActId) :
-    R (a.emit x (activationEnd a act)) (b.emit x (activationEnd b act)) := by
-  simpa using c.emitEnds h x [act]
+theorem Congr.emitEnd (h : R a b) (act : ActId) :
+    R (a.emit s (activationEnd a act)) (b.emit s (activationEnd b act)) := by
+  simpa using c.emitEnds h [act]
 
-theorem Congr.lastReturn (h : R a b) (x : StrandId) (act : ActId) :
-    R (a.lastReturn x act) (b.lastReturn x act) := by
-  by_cases hc : act = (x, 0)
+theorem Congr.lastReturn (h : R a b) (act : ActId) :
+    R (a.lastReturn s act) (b.lastReturn s act) := by
+  by_cases hc : act = (s, 0)
   · rw [Machine.lastReturn_first hc, Machine.lastReturn_first hc]
     exact h
   · rw [Machine.lastReturn_replaced hc, Machine.lastReturn_replaced hc]
-    exact c.drops (c.emitEnd h x act) [act]
+    exact c.drops (c.emitEnd h act) [act]
 
 theorem Congr.claims (h : R a b) (xs : List Access) : R (a.noteClaims xs) (b.noteClaims xs) := by
   unfold Machine.noteClaims
@@ -274,7 +287,8 @@ theorem Congr.claims (h : R a b) (xs : List Access) : R (a.noteClaims xs) (b.not
     simp only [c.obj h]
     split
     · split
-      · exact c.setObj h _ _
+      · rename_i found
+        exact c.setObj h found _ (Nat.le_refl _)
       · exact h
     · exact h
 
@@ -340,68 +354,71 @@ theorem Write.error_error {x y : Except String (Machine P)} (p : Write R x y) {e
   cases p
   rfl
 
-theorem Congr.write (h : R a b) (x : StrandId) (hs : List ObjId) (d : Place) (v : Held) :
-    Write R (lifecycleWrite a x hs d v) (lifecycleWrite b x hs d v) := by
+theorem Congr.write (h : R a b) (hs : List ObjId) (d : Place) (v : Held) :
+    Write R (lifecycleWrite a s hs d v) (lifecycleWrite b s hs d v) := by
   simp only [lifecycleWrite, (c.like h).defined]
   rcases (c.stores.put (c.store h) d (some v)).out with
     ⟨e, e'⟩ | ⟨_, _, hT, e, e'⟩ <;> simp only [e, e']
   all_goals
     generalize ({ kind := .write, place := d } : Access).defined b.store hs = q
-    cases q <;> first | exact .error _ | exact .ok (c.emit (c.withStore h hT) _ _)
+    cases q <;> first | exact .error _ | exact .ok (c.emit (c.withStore h hT) _)
 
-theorem Congr.writePairs (h : R a b) (x : StrandId) (hs : List ObjId)
-    (ps : List (Place × Held)) : Write R (writePairs a x hs ps) (writePairs b x hs ps) := by
+theorem Congr.writePairs (h : R a b) (hs : List ObjId)
+    (ps : List (Place × Held)) : Write R (writePairs a s hs ps) (writePairs b s hs ps) := by
   induction ps generalizing a b with
   | nil => exact .ok h
   | cons p ps ih =>
     obtain ⟨q, v⟩ := p
     simp only [Kernel.writePairs]
-    rcases (c.write h x hs q v).out with ⟨_, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
+    rcases (c.write h hs q v).out with ⟨_, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact .error _
     · exact ih he
 
-theorem Congr.create (h : R a b) (x : StrandId) (hs : List ObjId) (o : ObjId)
+theorem Congr.create (h : R a b) (hs : List ObjId) (o : ObjId)
     (kind : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) :
-    Write R (Kernel.create a x hs o kind w v d) (Kernel.create b x hs o kind w v d) := by
+    Write R (Kernel.create a s hs o kind w v d) (Kernel.create b s hs o kind w v d) := by
   have ha := c.withStore (c.newObj h o { kind, handles := 1 } w)
     (c.stores.setRoot (c.store h) (kind.root o) (some (.owned v)))
-  exact c.write (c.emit ha x [.create o, .access { kind := .write, place := ⟨kind.root o, []⟩ }])
-    x hs d (.owned (.handle o))
+  exact c.write (c.emit ha [.create o, .access { kind := .write, place := ⟨kind.root o, []⟩ }])
+    hs d (.owned (.handle o))
 
-theorem Congr.share (h : R a b) (x : StrandId) (hs : List ObjId) (o : ObjId) (d : Place) :
-    Write R (Kernel.share a x hs o d) (Kernel.share b x hs o d) := by
+theorem Congr.share (h : R a b) (hs : List ObjId) (o : ObjId) (d : Place) :
+    Write R (Kernel.share a s hs o d) (Kernel.share b s hs o d) := by
   simp only [Kernel.share, c.obj h]
   split
-  · split
-    · exact c.write (c.emit (c.setObj h _ _) _ _) _ _ _ _
+  · rename_i found
+    split
+    · exact c.write (c.emit (c.setObj h found _ (Nat.le_refl _)) _) _ _ _
     · exact .error _
   · exact .error _
 
-theorem Congr.beginAtomic (h : R a b) (x : StrandId) (o : ObjId) :
-    Write R (beginStatement a x o) (beginStatement b x o) := by
+theorem Congr.beginAtomic (h : R a b) (o : ObjId) :
+    Write R (beginStatement a s o) (beginStatement b s o) := by
   simp only [beginStatement, c.obj h]
   split
-  · split
-    · exact .ok (c.emit (c.setObj h _ _) _ _)
+  · rename_i found
+    split
+    · exact .ok (c.emit (c.setObj h found _ (Nat.le_refl _)) _)
     · exact .error _
   · exact .error _
 
-theorem Congr.endOne (h : R a b) (x : StrandId) (o : ObjId) (r : Option Place) :
-    Work R (endHandle a x o r) (endHandle b x o r) := by
+theorem Congr.endOne (h : R a b) (o : ObjId) (r : Option Place) :
+    Work R (endHandle a s o r) (endHandle b s o r) := by
   simp only [endHandle, c.obj h]
   split
   · exact .error _
-  · split
+  · rename_i found
+    split
     · exact .error _
-    · split <;> exact .ok (c.emit (c.setObj h _ _) _ _) _
+    · split <;> exact .ok (c.emit (c.setObj h found _ (Nat.le_succ _)) _) _
 
-theorem Congr.endMany (h : R a b) (x : StrandId) (os : List ObjId) :
-    Work R (endHandles a x os) (endHandles b x os) := by
+theorem Congr.endMany (h : R a b) (os : List ObjId) :
+    Work R (endHandles a s os) (endHandles b s os) := by
   induction os generalizing a b with
   | nil => exact .ok h []
   | cons o os ih =>
     simp only [endHandles]
-    rcases (c.endOne h x o none).out with
+    rcases (c.endOne h o none).out with
       ⟨_, ha, hb⟩ | ⟨_, _, _, he, ha, hb⟩ <;> simp only [ha, hb]
     · exact .error _
     · rcases (ih he).out with
@@ -409,13 +426,13 @@ theorem Congr.endMany (h : R a b) (x : StrandId) (os : List ObjId) :
       · exact .error _
       · exact .ok hg _
 
-theorem Congr.complete (h : R a b) (x : StrandId) (os : List ObjId) :
-    Work R (completeStatement a x os) (completeStatement b x os) := by
+theorem Congr.complete (h : R a b) (os : List ObjId) :
+    Work R (completeStatement a s os) (completeStatement b s os) := by
   induction os generalizing a b with
   | nil => exact .ok h []
   | cons o os ih =>
     simp only [completeStatement]
-    rcases (c.endOne (c.emit h x [.atomicEnd o]) x o none).out with
+    rcases (c.endOne (c.emit h [.atomicEnd o]) o none).out with
       ⟨_, ha, hb⟩ | ⟨_, _, _, he, ha, hb⟩ <;> simp only [ha, hb]
     · exact .error _
     · rcases (ih he).out with
@@ -423,12 +440,12 @@ theorem Congr.complete (h : R a b) (x : StrandId) (os : List ObjId) :
       · exact .error _
       · exact .ok hg _
 
-theorem Congr.life (h : R a b) (x : StrandId) (o : ObjId) (r : Option Place) :
-    Work R (endOfLife a x o r) (endOfLife b x o r) := by
+theorem Congr.life (h : R a b) (o : ObjId) (r : Option Place) :
+    Work R (endOfLife a s o r) (endOfLife b s o r) := by
   cases ho : b.obj? o with
   | none => simp only [endOfLife, c.obj h, ho]; exact .error _
   | some ob =>
-    have he := c.emit (c.setObj h o { ob with live := false }) x [.endOfLife o r.isSome]
+    have he := c.emit (c.setObj h ho { ob with live := false } (Nat.le_refl _)) [.endOfLife o r.isSome]
     simp only [endOfLife, c.obj h, ho, (c.like he).placeExists, (c.like he).get, c.walk he]
     split
     · exact .error _
@@ -445,15 +462,15 @@ theorem Congr.life (h : R a b) (x : StrandId) (o : ObjId) (r : Option Place) :
             rcases (c.stores.put (c.stores.setRoot (c.store he) (ob.kind.root o) none) d
               (some state)).out with ⟨e, e'⟩ | ⟨_, _, hT, e, e'⟩ <;> simp only [e, e']
             · exact .error _
-            · exact .ok (c.emit (c.withStore he hT) _ _) _
+            · exact .ok (c.emit (c.withStore he hT) _) _
 
-theorem Congr.release (h : R a b) (w : Owned → List ObjId) (x : StrandId) (p : Place) :
-    Work R (Kernel.release w a x p) (Kernel.release w b x p) := by
+theorem Congr.release (h : R a b) (w : Owned → List ObjId) (p : Place) :
+    Work R (Kernel.release w a s p) (Kernel.release w b s p) := by
   simp only [Kernel.release, (c.like h).get]
   rcases (c.stores.put (c.store h) p none).out with
     ⟨e, e'⟩ | ⟨_, _, hT, e, e'⟩ <;> simp only [e, e']
   · cases b.store.get? p <;> exact .error _
-  · have hs := c.emit (c.withStore h hT) x [.access { kind := .consume, place := p }]
+  · have hs := c.emit (c.withStore h hT) [.access { kind := .consume, place := p }]
     cases b.store.get? p with
     | none => exact .error _
     | some v =>
@@ -464,10 +481,10 @@ theorem Congr.release (h : R a b) (w : Owned → List ObjId) (x : StrandId) (p :
         apply c.endMany
         split
         · exact hs
-        · exact c.emit hs _ _
+        · exact c.emit hs _
 
-theorem Congr.close (h : R a b) (x : StrandId) (hs : List ObjId) (p d : Place) :
-    Work R (Kernel.close a x hs p d) (Kernel.close b x hs p d) := by
+theorem Congr.close (h : R a b) (hs : List ObjId) (p d : Place) :
+    Work R (Kernel.close a s hs p d) (Kernel.close b s hs p d) := by
   simp only [Kernel.close, (c.like h).defined, (c.like h).get]
   rcases (c.stores.put (c.store h) p none).out with
     ⟨e, e'⟩ | ⟨_, _, hT, e, e'⟩ <;> simp only [e, e']
@@ -478,7 +495,7 @@ theorem Congr.close (h : R a b) (x : StrandId) (hs : List ObjId) (p d : Place) :
     rcases g with _ | (v | _ | _)
     case some.owned =>
       cases q <;> cases u <;> cases v <;>
-        first | exact .error _ | exact c.endOne (c.emit (c.withStore h hT) _ _) _ _ _
+        first | exact .error _ | exact c.endOne (c.emit (c.withStore h hT) _) _ _
     all_goals cases q <;> cases u <;> exact .error _
 
 /-! ## Starting and joining members -/
@@ -493,9 +510,9 @@ theorem Together.cons {α : Type} {x y : Machine P × List α} {v : α} (h : Tog
     Together R (x.1, v :: x.2) (y.1, v :: y.2) :=
   ⟨h.1, congrArg (List.cons v) h.2⟩
 
-theorem Congr.start (h : R a b) (x o : StrandId) (site : Nat) (cs : List Cell)
+theorem Congr.start (h : R a b) (o : StrandId) (site : Nat) (cs : List Cell)
     (r : StrandReach) (i : Nat) (ms : List (P × List (String × Held))) :
-    Together R (startMembers a x o site cs r i ms) (startMembers b x o site cs r i ms) := by
+    Together R (startMembers a s o site cs r i ms) (startMembers b s o site cs r i ms) := by
   induction ms generalizing a b i with
   | nil => exact ⟨h, rfl⟩
   | cons m ms ih =>
@@ -503,7 +520,7 @@ theorem Congr.start (h : R a b) (x o : StrandId) (site : Nat) (cs : List Cell)
     simp only [startMembers, c.counts h]
     apply Together.cons
     apply ih
-    exact c.emit (c.setCounts (c.key (c.push (c.withStore h (c.stores.bind (c.store h) _ _)) _) _) _ _) _ _
+    exact c.emit (c.setCounts (c.key (c.push (c.withStore h (c.stores.bind (c.store h) _ _)) _) _) _ _) _
 
 theorem Congr.inOrder (h : R a b) (o : StrandId) (site i : Nat)
     (ms : List (P × List (String × Held))) :
@@ -517,34 +534,34 @@ theorem Congr.inOrder (h : R a b) (o : StrandId) (site i : Nat)
     apply ih
     exact c.setCounts (c.key (c.withStore h (c.stores.bind (c.store h) _ _)) _) _ _
 
-theorem Congr.reduce (h : R a b) (x : StrandId) (r : StrandReach)
+theorem Congr.reduce (h : R a b) (r : StrandReach)
     (acts : List ActId) (i : Nat) (cl : Cell) :
-    Write R (reduceCell a x r acts i cl) (reduceCell b x r acts i cl) := by
+    Write R (reduceCell a s r acts i cl) (reduceCell b s r acts i cl) := by
   simp only [reduceCell, (c.like h).get]
   split
   · split
     · split
       · exact .error _
-      · exact c.write (c.emit h _ _) _ _ _ _
+      · exact c.write (c.emit h _) _ _ _
     · exact .error _
   · split
-    · exact c.write (c.emit h _ _) _ _ _ _
-    · exact .ok (c.emit h _ _)
+    · exact c.write (c.emit h _) _ _ _
+    · exact .ok (c.emit h _)
 
-theorem Congr.reduceAll (h : R a b) (x : StrandId) (r : StrandReach)
+theorem Congr.reduceAll (h : R a b) (r : StrandReach)
     (acts : List ActId) (i : Nat) (cs : List Cell) :
-    Write R (reduceCells a x r acts i cs) (reduceCells b x r acts i cs) := by
+    Write R (reduceCells a s r acts i cs) (reduceCells b s r acts i cs) := by
   induction cs generalizing a b i with
   | nil => exact .ok h
   | cons cl cs ih =>
     simp only [reduceCells]
-    rcases (c.reduce h x r acts i cl).out with
+    rcases (c.reduce h r acts i cl).out with
       ⟨_, ha, hb⟩ | ⟨_, _, he, ha, hb⟩ <;> simp only [ha, hb]
     · exact .error _
     · apply ih; exact he
 
-theorem Congr.results (h : R a b) (x : StrandId) (r : StrandReach) (ids : List StrandId) :
-    Write R (joinResults a x r ids) (joinResults b x r ids) := by
+theorem Congr.results (h : R a b) (r : StrandReach) (ids : List StrandId) :
+    Write R (joinResults a s r ids) (joinResults b s r ids) := by
   induction ids generalizing a b with
   | nil => exact .ok h
   | cons i ids ih =>
@@ -557,7 +574,7 @@ theorem Congr.results (h : R a b) (x : StrandId) (r : StrandReach) (ids : List S
         cases y.result with
         | none => exact .error _
         | some v =>
-          rcases (c.write h x r.writeHolding (d.redirectBy r.redirect) v).out with
+          rcases (c.write h r.writeHolding (d.redirectBy r.redirect) v).out with
             ⟨_, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
           · exact .error _
           · exact ih he
@@ -594,9 +611,18 @@ inductive StepLike (R : Machine P → Machine P → Prop) : StrandStep P → Str
   | completed : StepLike R .completed .completed
   | absent : StepLike R .absent .absent
 
-theorem Congr.install (h : R a b) {x y : Strand P} {es : List Effect} (hs : Steps ok x y) :
-    StepLike R (.next (a.setStrand x) es) (.next (b.setStrand y) es) :=
-  .next (c.set h hs) es
+theorem Congr.install (h : R a b) {x y : Strand P} {es : List Effect} (hs : Steps ok x y)
+    (hid : y.id = s) : StepLike R (.next (a.setStrand x) es) (.next (b.setStrand y) es) :=
+  .next (c.set h hs hid) es
+
+omit c in
+theorem goto_id (st : Strand P) (p : P) : (st.goto p).id = st.id := by
+  unfold Strand.goto
+  split <;> rfl
+
+omit c in
+theorem found_id {m : Machine P} {x : StrandId} {st : Strand P} (h : m.strand? x = some st) : st.id = x := by
+  simpa using List.find?_some h
 
 omit c in
 theorem changeSteps_reach (st : Strand P) (k : Nat) :
@@ -611,61 +637,63 @@ theorem changeSteps_reached (st : Strand P) (k : Nat) (p : Place) :
     ({ st with steps := k } : Strand P).reached p = st.reached p := rfl
 
 set_option maxHeartbeats 2000000 in
-theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (k : Nat) (hk : ok k st.steps)
-    (f : Frame P) (fs : List (Frame P)) (ctl : Control P) (xs : List Access) (es : List Effect) :
+theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (hid : st.id = s) (k : Nat)
+    (hk : ok k st.steps) (f : Frame P) (fs : List (Frame P)) (ctl : Control P) (xs : List Access)
+    (es : List Effect) :
     StepLike R (applyControl env a { st with steps := k } f fs ctl xs es)
       (applyControl env b st f fs ctl xs es) := by
+  subst hid
   have L := c.like h
   cases ctl with
-  | goto => exact c.install h ⟨_, rfl, hk⟩
+  | goto => exact c.install h ⟨_, rfl, hk⟩ rfl
   | call =>
     simp only [applyControl, c.counts h]
-    exact c.install (c.setCounts (c.emit (c.withStore h (c.stores.bind (c.store h) _ _)) _ _) _ _)
-      ⟨_, rfl, hk⟩
+    exact c.install (c.setCounts (c.emit (c.withStore h (c.stores.bind (c.store h) _ _)) _) _ _)
+      ⟨_, rfl, hk⟩ rfl
   | ret results =>
     cases fs with
     | nil =>
       simp only [applyControl, L.held, List.isEmpty_nil, Bool.and_true, ↓reduceIte, changeSteps_writes]
       repeat' split
       all_goals first
-        | exact .next (c.emit (c.finish h _) _ _) _
-        | exact c.install (c.lastReturn h _ _) ⟨_, rfl, hk⟩
-        | exact c.install h ⟨_, rfl, hk⟩
-        | (rename_i hx _ _ hy; exact c.install ((c.write h _ _ _ _).ok_ok hx hy) ⟨_, rfl, hk⟩)
-        | (rename_i hx _ _ hy; exact ((c.write h _ _ _ _).ok_error hx hy).elim)
-        | (rename_i hx _ _ hy; exact ((c.write h _ _ _ _).error_ok hx hy).elim)
-        | (rename_i hx _ _ hy; obtain rfl := (c.write h _ _ _ _).error_error hx hy; exact .stop _)
+        | exact .next (c.emit (c.finish h _) _) _
+        | exact c.install (c.lastReturn h _) ⟨_, rfl, hk⟩ rfl
+        | exact c.install h ⟨_, rfl, hk⟩ rfl
+        | (rename_i hx _ _ hy; exact c.install ((c.write h _ _ _).ok_ok hx hy) ⟨_, rfl, hk⟩ rfl)
+        | (rename_i hx _ _ hy; exact ((c.write h _ _ _).ok_error hx hy).elim)
+        | (rename_i hx _ _ hy; exact ((c.write h _ _ _).error_ok hx hy).elim)
+        | (rename_i hx _ _ hy; obtain rfl := (c.write h _ _ _).error_error hx hy; exact .stop _)
         | exact .stop _
     | cons g rest =>
-      have hd := c.drops (c.emitEnd h st.id f.act) [f.act]
+      have hd := c.drops (c.emitEnd h f.act) [f.act]
       simp only [applyControl, L.held, List.isEmpty_cons, Bool.and_false,
         Bool.false_eq_true, ↓reduceIte]
       repeat' split
       all_goals first
-        | (rename_i hx _ _ hy; exact c.install ((c.writePairs hd _ _ _).ok_ok hx hy) ⟨_, rfl, hk⟩)
-        | (rename_i hx _ _ hy; exact ((c.writePairs hd _ _ _).ok_error hx hy).elim)
-        | (rename_i hx _ _ hy; exact ((c.writePairs hd _ _ _).error_ok hx hy).elim)
-        | (rename_i hx _ _ hy; obtain rfl := (c.writePairs hd _ _ _).error_error hx hy; exact .stop _)
+        | (rename_i hx _ _ hy; exact c.install ((c.writePairs hd _ _).ok_ok hx hy) ⟨_, rfl, hk⟩ rfl)
+        | (rename_i hx _ _ hy; exact ((c.writePairs hd _ _).ok_error hx hy).elim)
+        | (rename_i hx _ _ hy; exact ((c.writePairs hd _ _).error_ok hx hy).elim)
+        | (rename_i hx _ _ hy; obtain rfl := (c.writePairs hd _ _).error_error hx hy; exact .stop _)
         | exact .stop _
   | tail entry args rel =>
     simp only [applyControl, c.counts h, changeSteps_writes, changeSteps_reached]
     repeat' split
     all_goals first
-      | exact c.install (c.setCounts (c.emit (c.withStore h (c.stores.bind (c.store h) _ _)) _ _) _ _)
-          ⟨_, rfl, hk⟩
+      | exact c.install (c.setCounts (c.emit (c.withStore h (c.stores.bind (c.store h) _ _)) _) _ _)
+          ⟨_, rfl, hk⟩ rfl
       | exact .stop _
   | start =>
     simp only [applyControl, c.counts h]
     exact c.install (c.emit (c.setCounts
-      (c.push (c.withStore h (c.stores.bind (c.store h) _ _)) _) _ _) _ _) ⟨_, rfl, hk⟩
-  | join => exact c.install h ⟨_, rfl, hk⟩
+      (c.push (c.withStore h (c.stores.bind (c.store h) _ _)) _) _ _) _) ⟨_, rfl, hk⟩ rfl
+  | join => exact c.install h ⟨_, rfl, hk⟩ rfl
   | joinOne d =>
     simp only [applyControl]
     erw [c.child h f.children d]
     split
     · rename_i heq
       erw [heq]
-      exact c.install h ⟨_, rfl, hk⟩
+      exact c.install h ⟨_, rfl, hk⟩ rfl
     · rename_i heq
       erw [heq]
       exact .stop _
@@ -674,37 +702,37 @@ theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (k : Nat) (hk : ok
     have hc := c.setCounts h f.origin { q with sites := q.sites + 1 }
     simp only [applyControl, c.counts h, changeSteps_reach]
     split
-    · obtain ⟨hp, hi⟩ := c.start hc st.id f.origin q.sites cs st.reach 0 ms
-      apply c.install hp
+    · obtain ⟨hp, hi⟩ := c.start hc f.origin q.sites cs st.reach 0 ms
+      refine c.install hp ?_ rfl
       rw [hi]
       exact ⟨_, rfl, hk⟩
     · obtain ⟨hp, hi⟩ := c.inOrder hc f.origin q.sites 0 ms
       rw [hi]
-      exact c.install (c.emit hp _ _) ⟨_, rfl, hk⟩
+      exact c.install (c.emit hp _) ⟨_, rfl, hk⟩ rfl
   | create kind w v d =>
     simp only [applyControl, c.counts h, changeSteps_writes, changeSteps_reached]
-    rcases (c.create h st.id st.writes (f.origin, (b.counts f.origin).creations) kind w v (st.reached d)).out with
+    rcases (c.create h st.writes (f.origin, (b.counts f.origin).creations) kind w v (st.reached d)).out with
       ⟨_, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact .stop _
-    · exact c.install (c.setCounts he _ _) ⟨_, rfl, hk⟩
+    · exact c.install (c.setCounts he _ _) ⟨_, rfl, hk⟩ rfl
   | share o d =>
     simp only [applyControl, changeSteps_writes, changeSteps_reached]
-    rcases (c.share h st.id st.writes o (st.reached d)).out with
+    rcases (c.share h st.writes o (st.reached d)).out with
       ⟨_, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact .stop _
-    · exact c.install he ⟨_, rfl, hk⟩
+    · exact c.install he ⟨_, rfl, hk⟩ rfl
   | close p d =>
     simp only [applyControl, L.get, changeSteps_writes, changeSteps_reached]
-    rcases (c.close h st.id st.writes (st.reached p) (st.reached d)).out with
+    rcases (c.close h st.writes (st.reached p) (st.reached d)).out with
       ⟨_, hl, hr⟩ | ⟨_, _, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact .stop _
-    · exact c.install he ⟨_, rfl, hk⟩
+    · exact c.install he ⟨_, rfl, hk⟩ rfl
   | scopeExit =>
     simp only [applyControl, changeSteps_writes, changeSteps_reached]
     split
     · split
-      · exact c.install h ⟨_, rfl, hk⟩
-      · exact c.install (c.emit h _ _) ⟨_, rfl, hk⟩
+      · exact c.install h ⟨_, rfl, hk⟩ rfl
+      · exact c.install (c.emit h _) ⟨_, rfl, hk⟩ rfl
     · exact .stop _
   | atomicBegin o =>
     simp only [applyControl, changeSteps_reach]
@@ -712,16 +740,16 @@ theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (k : Nat) (hk : ok
     · erw [ite_eq_left ht, ite_eq_left ht]
       exact .stop _
     · erw [ite_eq_right ht, ite_eq_right ht]
-      rcases (c.beginAtomic h st.id o).out with
+      rcases (c.beginAtomic h o).out with
         ⟨_, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
       · exact .stop _
-      · exact c.install he ⟨_, rfl, hk⟩
+      · exact c.install he ⟨_, rfl, hk⟩ rfl
   | atomicEnd =>
     simp only [applyControl]
-    rcases (c.complete h st.id st.holding).out with
+    rcases (c.complete h st.holding).out with
       ⟨_, hl, hr⟩ | ⟨_, _, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact .stop _
-    · exact c.install he ⟨_, rfl, hk⟩
+    · exact c.install he ⟨_, rfl, hk⟩ rfl
   | host fn args waits d ws next =>
     -- The left result is split before the right one, each write before
     -- what follows it, so the names of the four results are in that order;
@@ -731,37 +759,38 @@ theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (k : Nat) (hk : ok
     simp only [applyControl, c.counts h, changeSteps_writes, changeSteps_reached]
     repeat' split
     all_goals first
-      | exact c.install (c.emit hc _ _) ⟨_, rfl, hk⟩
+      | exact c.install (c.emit hc _) ⟨_, rfl, hk⟩ rfl
       | (rename_i wx _ _ wy
-         obtain rfl := (c.writePairs (c.emit hc _ _) _ _ _).error_error wx wy
+         obtain rfl := (c.writePairs (c.emit hc _) _ _).error_error wx wy
          exact .stop _)
       | (rename_i wx _ _ wy _ _ _
-         exact ((c.writePairs (c.emit hc _ _) _ _ _).error_ok wx wy).elim)
+         exact ((c.writePairs (c.emit hc _) _ _).error_ok wx wy).elim)
       | (rename_i wx _ _ _ _ _ wy
-         exact ((c.writePairs (c.emit hc _ _) _ _ _).ok_error wx wy).elim)
+         exact ((c.writePairs (c.emit hc _) _ _).ok_error wx wy).elim)
       | (rename_i wx _ _ lx _ _ wy _ _ ly
-         have hw := c.write ((c.writePairs (c.emit hc _ _) _ _ _).ok_ok wx wy) st.id st.writes (st.reached d)
+         have hw := c.write ((c.writePairs (c.emit hc _) _ _).ok_ok wx wy) st.writes (st.reached d)
            (env.inputs.hostOutcome f.origin (b.counts f.origin).hostCalls)
          first
-           | exact c.install (hw.ok_ok lx ly) ⟨_, rfl, hk⟩
+           | exact c.install (hw.ok_ok lx ly) ⟨_, rfl, hk⟩ rfl
            | exact (hw.ok_error lx ly).elim
            | exact (hw.error_ok lx ly).elim
            | (obtain rfl := hw.error_error lx ly; exact .stop _))
       | exact .stop _
   | input d =>
     simp only [applyControl, c.counts h, changeSteps_writes, changeSteps_reached]
-    rcases (c.write h st.id st.writes (st.reached d) (env.inputs.inputValue f.origin (b.counts f.origin).inputs)).out with
+    rcases (c.write h st.writes (st.reached d) (env.inputs.inputValue f.origin (b.counts f.origin).inputs)).out with
       ⟨_, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact .stop _
-    · exact c.install (c.setCounts he _ _) ⟨_, rfl, hk⟩
+    · exact c.install (c.setCounts he _ _) ⟨_, rfl, hk⟩ rfl
   | endExecution fn args status =>
     simp only [applyControl, c.counts h]
     split
     · exact .stop _
-    · exact .next (c.setCounts (c.emit (c.finish h _) _ _) _ _) _
+    · exact .next (c.setCounts (c.emit (c.finish h _) _) _ _) _
 
-theorem Congr.row [Code C P] (h : R a b) (code : C) (env : Env) (st : Strand P) (k : Nat)
+theorem Congr.row [Code C P] (h : R a b) (code : C) (env : Env) (st : Strand P) (hid : st.id = s) (k : Nat)
     (hk : ok k st.steps) : StepLike R (rowStep code env a { st with steps := k }) (rowStep code env b st) := by
+  subst hid
   simp only [rowStep, changeSteps_reach]
   split
   · exact .stop _
@@ -769,44 +798,47 @@ theorem Congr.row [Code C P] (h : R a b) (code : C) (env : Env) (st : Strand P) 
     rcases (c.stores.row (c.store h) st.reach (Code.rowAt code f.point f.act) []).out with
       ⟨_, e, e'⟩ | ⟨_, _, _, _, hT, e, e'⟩ <;> simp only [e, e']
     · exact .stop _
-    · exact c.control (c.claims (c.emit (c.withStore h hT) _ _) _) env st k hk _ _ _ _ _
+    · exact c.control (c.claims (c.emit (c.withStore h hT) _) _) env st rfl k hk _ _ _ _ _
 
-theorem Congr.pending (h : R a b) (st : Strand P) (k : Nat) (hk : ok k st.steps) (p : Pending) :
+theorem Congr.pending (h : R a b) (st : Strand P) (hid : st.id = s) (k : Nat) (hk : ok k st.steps)
+    (p : Pending) :
     StepLike R (pendingStep a { st with steps := k } p) (pendingStep b st p) := by
+  subst hid
   cases p with
   | release p w =>
     simp only [pendingStep, (c.like h).get]
-    rcases (c.release h w st.id p).out with
+    rcases (c.release h w p).out with
       ⟨_, hl, hr⟩ | ⟨_, _, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact .stop _
-    · exact c.install he ⟨_, rfl, hk⟩
+    · exact c.install he ⟨_, rfl, hk⟩ rfl
   | endOfLife o r =>
     simp only [pendingStep]
-    rcases (c.life h st.id o r).out with
+    rcases (c.life h o r).out with
       ⟨_, hl, hr⟩ | ⟨_, _, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact .stop _
-    · exact c.install he ⟨_, rfl, hk⟩
+    · exact c.install he ⟨_, rfl, hk⟩ rfl
   | drop act =>
     simp only [pendingStep, (c.like h).activation]
     split
     · exact .stop _
-    · exact c.install (c.drops (c.emitEnd h st.id act) [act]) ⟨_, rfl, hk⟩
+    · exact c.install (c.drops (c.emitEnd h act) [act]) ⟨_, rfl, hk⟩ rfl
 
-theorem Congr.atomic (h : R a b) (st : Strand P) (k : Nat) (hk : ok k st.steps) (o : ObjId)
-    (hd : Atomic) (seen : List (Held × Nat)) (p : P) :
+theorem Congr.atomic (h : R a b) (st : Strand P) (hid : st.id = s) (k : Nat) (hk : ok k st.steps)
+    (o : ObjId) (hd : Atomic) (seen : List (Held × Nat)) (p : P) :
     StepLike R (atomicStep a { st with steps := k } o hd seen p) (atomicStep b st o hd seen p) := by
+  subst hid
   simp only [atomicStep, (c.like h).defined, (c.like h).get, (c.like h).test, c.obj h, c.busy h]
   split
   · split
-    · exact c.install (c.emit h _ _) ⟨_, rfl, hk⟩
+    · exact c.install (c.emit h _) ⟨_, rfl, hk⟩ rfl
     · exact .stop _
   · split
     · exact .stop _
     · split
       · exact .stop _
-      · exact c.install (c.emit h _ _) (Steps.goto ⟨_, rfl, hk⟩)
+      · exact c.install (c.emit h _) (Steps.goto ⟨_, rfl, hk⟩) (goto_id _ _)
       · split
-        · exact c.install h ⟨_, rfl, hk⟩
+        · exact c.install h ⟨_, rfl, hk⟩ rfl
         · exact .stop _
 
 /-! ## A strand and its turn -/
@@ -814,16 +846,17 @@ theorem Congr.atomic (h : R a b) (st : Strand P) (k : Nat) (hk : ok k st.steps) 
 set_option maxHeartbeats 1000000 in
 /-- From two related machines that agree on exhaustion, a strand's next step
 is the same: to related machines with the same effects, or the same stop. -/
-theorem Congr.step [Code C P] (h : R a b) (code : C) (env : Env) (x : StrandId)
+theorem Congr.step [Code C P] (h : R a b) (code : C) (env : Env)
     (hx : a.exhausted env = b.exhausted env) :
-    StepLike R (stepStrand code env a x) (stepStrand code env b x) := by
+    StepLike R (stepStrand code env a s) (stepStrand code env b s) := by
   simp only [stepStrand, c.ended h, hx]
   split
   · exact .stop _
-  · rcases (c.lookup h x).out with ⟨ha, hb⟩ | ⟨st, k, hk, ha, hb⟩
+  · rcases (c.lookup h s).out with ⟨ha, hb⟩ | ⟨st, k, hk, ha, hb⟩
     · rw [ha, hb]
       exact .absent
     · have hk' := c.next hk
+      have hid := found_id hb
       simp only [ha, hb, c.waiting h, changeSteps_reach, changeSteps_writes, changeSteps_reached]
       split
       · exact .completed
@@ -831,32 +864,32 @@ theorem Congr.step [Code C P] (h : R a b) (code : C) (env : Env) (x : StrandId)
         · exact .stop _
         · split
           · rename_i p rest _
-            exact c.pending h { st with steps := st.steps + 1, pending := rest } (k + 1) hk' p
+            exact c.pending h { st with steps := st.steps + 1, pending := rest } hid (k + 1) hk' p
           · split
-            · exact c.row h code env { st with steps := st.steps + 1 } (k + 1) hk'
+            · exact c.row h code env { st with steps := st.steps + 1 } hid (k + 1) hk'
             · rename_i ids cs p _
               split
               · exact .stop _
-              · rcases (c.reduceAll (c.emit h x (ids.map EvKind.join)) x st.reach
+              · rcases (c.reduceAll (c.emit h (ids.map EvKind.join)) st.reach
                     (ids.map fun i => (i, 0)) 0 cs).out with
                   ⟨_, ht, hu⟩ | ⟨_, _, hr, ht, hu⟩
                 · erw [ht, hu]
                   exact .stop _
                 · erw [ht, hu]
-                  rcases (c.results hr x st.reach ids).out with
+                  rcases (c.results hr st.reach ids).out with
                     ⟨_, hm, hn⟩ | ⟨m, n, hj, hm, hn⟩ <;> simp only [hm, hn]
                   · exact .stop _
-                  · exact c.install (c.drops (c.emitEnds hj x (ids.map fun i => (i, 0))) _)
-                      (Steps.goto ⟨_, rfl, hk'⟩)
+                  · exact c.install (c.drops (c.emitEnds hj (ids.map fun i => (i, 0))) _)
+                      (Steps.goto ⟨_, rfl, hk'⟩) ((goto_id _ _).trans hid)
             · rename_i call dest _ p produced _
               cases produced with
               | none => exact .stop _
               | some v =>
-                rcases (c.write (c.emit h x [.hostResume call]) x st.writes (st.reached dest) v).out with
+                rcases (c.write (c.emit h [.hostResume call]) st.writes (st.reached dest) v).out with
                   ⟨_, ht, hu⟩ | ⟨_, _, he, ht, hu⟩ <;> simp only [ht, hu]
                 · exact .stop _
-                · exact c.install he (Steps.goto ⟨_, rfl, hk'⟩)
-            · exact c.atomic h { st with steps := st.steps + 1 } (k + 1) hk' _ _ _ _
+                · exact c.install he (Steps.goto ⟨_, rfl, hk'⟩) ((goto_id _ _).trans hid)
+            · exact c.atomic h { st with steps := st.steps + 1 } hid (k + 1) hk' _ _ _ _
 
 theorem Congr.turn (h : R a b) (env : Env) (x : StrandId) (k : Nat) (e : Effect) :
     inTurn env a x k e = inTurn env b x k e := by
@@ -867,21 +900,91 @@ theorem Congr.inTurn (h : R a b) (env : Env) (x : StrandId) (es : List Effect) :
   simp only [stepInTurn, c.turn h]
 
 /-- The inputs allow a strand's next step from both machines or from neither. -/
-theorem Congr.by [Code C P] (h : R a b) (code : C) (env : Env) (x : StrandId)
+theorem Congr.by [Code C P] (h : R a b) (code : C) (env : Env)
     (hx : a.exhausted env = b.exhausted env) :
-    (stepBy code env a x = none ∧ stepBy code env b x = none) ∨
-      ∃ m n, R m n ∧ stepBy code env a x = some m ∧ stepBy code env b x = some n := by
-  have step := c.step h code env x hx
+    (stepBy code env a s = none ∧ stepBy code env b s = none) ∨
+      ∃ m n, R m n ∧ stepBy code env a s = some m ∧ stepBy code env b s = some n := by
+  have step := c.step h code env hx
   simp only [stepBy, c.inTurn h]
-  generalize stepStrand code env a x = y at step ⊢
-  generalize stepStrand code env b x = z at step ⊢
+  generalize stepStrand code env a s = y at step ⊢
+  generalize stepStrand code env b s = z at step ⊢
   cases step with
   | next hm es =>
-    by_cases ht : stepInTurn env b x es = true
+    by_cases ht : stepInTurn env b s es = true
     · simp only [ht, ↓reduceIte]
       exact .inr ⟨_, _, c.commits hm es, rfl, rfl⟩
     · simp only [ht, Bool.false_eq_true, ↓reduceIte]
       exact .inl (by simp)
   | stop | completed | absent => exact .inl ⟨rfl, rfl⟩
+
+/-! ## The host's production of an outcome -/
+
+omit c in
+/-- What the host's production gives from the result of its writes: their
+events marked as the host's, and the strand's record with the outcome. -/
+def hostGives (m : Machine P) (x : Strand P) (md : Mode P) : Except String (Machine P) → Option (Machine P)
+  | .ok u => some (commit ((u.markHost m.trace.size).setStrand { x with mode := md }) [.host])
+  | .error _ => none
+
+omit c in
+theorem produceStep_of {env : Env} {m : Machine P} {x : Strand P} {call : Nat} {d : Place}
+    {ws : List Place} {next : P} (hs : m.strand? s = some x) (hm : x.mode = .host call d ws next none) :
+    produceStep env m s =
+      if (!x.completed && stepInTurn env m s [.host]) = true then
+        hostGives m x (.host call d ws next (some (env.inputs.hostOutcome x.origin call)))
+          (writePairs (m.emit s [.hostProduce call (env.inputs.hostOutcome x.origin call)
+              (((ws.map x.reached).zip (env.inputs.hostWrites x.origin call)).map Prod.snd)]) s x.writes
+            ((ws.map x.reached).zip (env.inputs.hostWrites x.origin call)))
+      else none := by
+  simp only [produceStep, hs, hm, produce]
+  split
+  · generalize Kernel.writePairs _ _ _ _ = r
+    cases r <;> rfl
+  · rfl
+
+omit c in
+theorem produceStep_none {env : Env} {m : Machine P} {x : Strand P} (hs : m.strand? s = some x)
+    (hm : ∀ call d ws next, x.mode ≠ .host call d ws next none) : produceStep env m s = none := by
+  simp only [produceStep, hs]
+  split
+  · rename_i heq
+    exact absurd heq (hm _ _ _ _)
+  · rfl
+
+/-- From two related machines the host produces the outcome of a strand's
+call in both or in neither, to machines that end the same way: from related
+ones, the events since the start are marked as the host's, and the strand's
+record takes the outcome. -/
+theorem Congr.production (h : R a b) (env : Env) :
+    (produceStep env a s = none ∧ produceStep env b s = none) ∨
+      ∃ (m n : Machine P) (st : Strand P) (k : Nat) (md : Mode P), R m n ∧ ok k st.steps ∧
+        b.strand? s = some st ∧
+        produceStep env a s =
+          some (commit ((m.markHost a.trace.size).setStrand { st with steps := k, mode := md }) [.host]) ∧
+        produceStep env b s =
+          some (commit ((n.markHost b.trace.size).setStrand { st with mode := md }) [.host]) := by
+  rcases (c.lookup h s).out with ⟨ha, hb⟩ | ⟨st, k, hk, ha, hb⟩
+  · exact .inl ⟨by simp only [produceStep, ha], by simp only [produceStep, hb]⟩
+  · by_cases hm : ∃ call d ws next, st.mode = .host call d ws next none
+    · obtain ⟨call, d, ws, next, hm⟩ := hm
+      have pa := produceStep_of (env := env) ha hm
+      have pb := produceStep_of (env := env) hb hm
+      rw [c.inTurn h] at pa
+      by_cases ht : (!st.completed && stepInTurn env b s [.host]) = true
+      · have pa := pa.trans (if_pos ht)
+        have pb := pb.trans (if_pos ht)
+        rcases (c.writePairs (c.emit h [.hostProduce call (env.inputs.hostOutcome st.origin call)
+            (((ws.map st.reached).zip (env.inputs.hostWrites st.origin call)).map Prod.snd)]) st.writes
+            ((ws.map st.reached).zip (env.inputs.hostWrites st.origin call))).out with
+          ⟨_, hl, hr⟩ | ⟨m, n, he, hl, hr⟩
+        · exact .inl ⟨pa.trans (congrArg (hostGives a { st with steps := k } _) hl),
+            pb.trans (congrArg (hostGives b st _) hr)⟩
+        · exact .inr ⟨m, n, st, k, _, he, hk, hb,
+            pa.trans (congrArg (hostGives a { st with steps := k } _) hl),
+            pb.trans (congrArg (hostGives b st _) hr)⟩
+      · exact .inl ⟨pa.trans (if_neg ht), pb.trans (if_neg ht)⟩
+    · have hm : ∀ call d ws next, st.mode ≠ .host call d ws next none :=
+        fun call d ws next e => hm ⟨call, d, ws, next, e⟩
+      exact .inl ⟨produceStep_none ha hm, produceStep_none hb hm⟩
 
 end Kernel.StepCongr

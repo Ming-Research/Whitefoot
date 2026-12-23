@@ -1,4 +1,4 @@
-import Whitefoot.Interpreter
+import Whitefoot.Alike
 
 /-!
 # The statements of part L1
@@ -15,13 +15,6 @@ namespace Kernel
 way it ends [EXEC-7]. -/
 def observable {P : Type} (m : Machine P) : List Event × Option Held :=
   (history m.trace, m.ended)
-
-/-- The events of one strand's own steps, in order: every event with its
-identity but those a step of the host made for it, the production of a
-call's outcome and the writes the production makes through the call's
-arguments, which are the host's [HOST-2, HOST-3] (`Event.source`). -/
-def strandEvents (t : Array Event) (s : StrandId) : List Event :=
-  t.toList.filter (·.source == .strand s)
 
 /-- EXEC-8, line 1: a strand that has not completed and takes no further step
 is in exactly one of the four stops. The stops are the constructors of
@@ -100,7 +93,10 @@ same inputs in the same order, whose orders name every ordered effect each
 took, under one trusted base, and neither of which meets resource
 exhaustion, have the same observable behavior, and execute every context
 alike: each context's steps in one are a prefix of its steps in the other,
-and the same where the context completed in both. A prefix is all that holds
+and the same where the context completed in both, the roots a scope's end
+names in any order (`Event.shape`): their order is the store's, which follows
+the order two members of an overlap site write their starter's bindings in,
+and no input fixes that. A prefix is all that holds
 of a context that an end cuts short: how far it has got when another context
 ends the execution is fixed by no input [EXEC-7, line 2; EXEC-8, line 2].
 
@@ -109,7 +105,17 @@ a step that is stuck in one interleaving leaves no event, so race freedom of
 the two executions compared is not enough; an order of the inputs can keep a
 racing step from ever executing, so safety is taken over every order; and
 whether a trusted base reports exhaustion depends on how far each strand has
-got, which is no input [SCOPE-3]. -/
+got, which is no input [SCOPE-3].
+
+The statement is false of the machine as it stands, for two causes that the
+last section of `Fixtures/Determinism.lean` shows on safe code. A scope exit
+of one strand may name a binding of another strand's activation
+(`foreignScopeEnd`), and then whether that activation's return still ends the
+binding depends on which came first. And a guard whose test is false goes
+back to reading its words, once another strand claimed one, by a step no
+input orders (`guardReadsAgain`), so how often it reads a word differs. #779 owns
+the correction of both, with the proofs of `StepsCommute` and `EndIsKept`
+(`Determinism.lean`), which this statement rests on. -/
 def InputsDetermineContexts : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m₁ m₂ : Machine P),
     SafeRuns c env →
@@ -118,10 +124,10 @@ def InputsDetermineContexts : Prop :=
     OrdersCover env m₁ → OrdersCover env m₂ →
     ¬ MeetsExhaustion env m₁ → ¬ MeetsExhaustion env m₂ →
     (∀ s, IsContext m₁ s ∨ IsContext m₂ s →
-      (strandEvents m₁.trace s <+: strandEvents m₂.trace s ∨
-        strandEvents m₂.trace s <+: strandEvents m₁.trace s) ∧
+      ((strandEvents m₁.trace s).map Event.shape <+: (strandEvents m₂.trace s).map Event.shape ∨
+        (strandEvents m₂.trace s).map Event.shape <+: (strandEvents m₁.trace s).map Event.shape) ∧
       (CompletedIn m₁ s → CompletedIn m₂ s →
-        strandEvents m₁.trace s = strandEvents m₂.trace s)) ∧
+        (strandEvents m₁.trace s).map Event.shape = (strandEvents m₂.trace s).map Event.shape)) ∧
     observable m₁ = observable m₂
 
 /-- EXEC-2, line 7: each creation makes an object distinct from every object

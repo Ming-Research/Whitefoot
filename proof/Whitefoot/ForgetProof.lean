@@ -98,14 +98,9 @@ private theorem Agree.busy (h : Agree a b) (s : StrandId) (o : ObjId) :
   simp only [Machine.forget, List.any_map] at he
   exact he
 
-private theorem storeCongr : StoreCongr (fun s t : Store => s = t) where
-  like h := h ▸ ⟨.refl _, fun _ => rfl, fun _ => Iff.rfl⟩
-  setRoot h _ _ := h ▸ rfl
-  begins h _ := h ▸ rfl
-
 /-- Machines equal after forgetting agree on all a step reads. -/
-private theorem forgetCongr : Congr (P := P) Agree (fun s t => s = t) (fun _ _ => True) where
-  stores := storeCongr
+private theorem forgetCongr (s : StrandId) : Congr (P := P) s Agree (fun s t => s = t) (fun _ _ => True) where
+  stores := equalStores
   next _ := trivial
   store h := h.view Machine.store
   obj h o := h.view (fun m : Machine P => m.obj? o)
@@ -119,15 +114,15 @@ private theorem forgetCongr : Congr (P := P) Agree (fun s t => s = t) (fun _ _ =
   ends h := h.view Machine.ends
   withStore {_ _ s _} h e := by subst e; exact h.view (fun m => ({ m with store := s } : Machine P))
   finish h v := h.view (fun m => ({ m with ended := some v } : Machine P))
-  setObj h o v := h.view (fun m : Machine P => m.setObj o v)
+  setObj h {o _} _ v _ := h.view (fun m : Machine P => m.setObj o v)
   newObj h o v w := h.view (fun m => ({ m with objects := m.objects ++ [(o, v)],
                                                walks := m.walks ++ [(o, w)] } : Machine P))
   setCounts h x c := h.view (fun m : Machine P => m.setCounts x c)
   push h := h.push
   key h x := h.view (fun m => ({ m with members := m.members ++ [x] } : Machine P))
-  set h _ _ hs := h.set (by obtain ⟨_, rfl, _⟩ := hs; rfl)
-  emit h := h.emit
-  emitEnds h := h.emitEnds
+  set h _ _ hs _ := h.set (by obtain ⟨_, rfl, _⟩ := hs; rfl)
+  emit h := h.emit s
+  emitEnds h := h.emitEnds s
   drops h acts := h.view (·.dropActivations acts)
   commits h es := h.view (fun m : Machine P => commit m es)
 
@@ -138,7 +133,7 @@ private theorem noExhaustion {env : Env} (hx : ∀ s n, env.exhaust s n = false)
 private theorem stepped [Code C P] (h : Agree a b) (c : C) (env : Env) (s : StrandId)
     (hx : ∀ s n, env.exhaust s n = false) :
     (stepStrand c env a s).map Machine.forget = (stepStrand c env b s).map Machine.forget := by
-  have step := forgetCongr.step h c env s ((noExhaustion hx a).trans (noExhaustion hx b).symm)
+  have step := (forgetCongr s).step h c env ((noExhaustion hx a).trans (noExhaustion hx b).symm)
   generalize stepStrand c env a s = x at step ⊢
   generalize stepStrand c env b s = y at step ⊢
   cases step with
@@ -148,7 +143,7 @@ private theorem stepped [Code C P] (h : Agree a b) (c : C) (env : Env) (s : Stra
 private theorem steppedBy [Code C P] (h : Agree a b) (c : C) (env : Env) (s : StrandId)
     (hx : ∀ s n, env.exhaust s n = false) :
     (stepBy c env a s).map Machine.forget = (stepBy c env b s).map Machine.forget := by
-  rcases forgetCongr.by h c env s ((noExhaustion hx a).trans (noExhaustion hx b).symm) with
+  rcases (forgetCongr s).by h c env ((noExhaustion hx a).trans (noExhaustion hx b).symm) with
     ⟨ha, hb⟩ | ⟨_, _, hm, ha, hb⟩ <;> rw [ha, hb]
   exact congrArg some hm
 
