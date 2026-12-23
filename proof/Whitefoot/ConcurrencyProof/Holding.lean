@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.HeldApart
+import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.JoinChildWalk
 import Whitefoot.ConcurrencyProof.MemberOtherSteps
@@ -20,10 +21,11 @@ statement and the members within it have no write holding, so none of these
 is a live held object's state. The sources come from one instance of the walk
 over every kind of step (`writesWalk`, `writesHost`).
 
-`atomicExclusive_of` proves `AtomicExclusive` [SHARE-3] from
-`HolderPrefixesMembers`: its first half is `heldApart`
-(`ConcurrencyProof/HeldApart.lean`), which has no premise, and its second half
-is that the two holders the premise gives are one strand.
+`atomicExclusive` proves `AtomicExclusive` [SHARE-3]. Its first half is
+`heldApart` (`ConcurrencyProof/HeldApart.lean`). For its second half,
+`holderPrefixesMembers` (`ConcurrencyProof/Invariants.lean`) gives each of the
+two strands a holder whose id prefixes its own, and the first half makes the
+two holders one strand.
 
 `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130), as an
 instance of `FrozenRootKept`.
@@ -350,7 +352,7 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   emit := fun h _ still => h.keep (Machine.emit_strands _ _ _)
     (Log.emit (by rfl) _ _ (stillChecks still))
   ended := fun h => h.keep rfl Log.refl
-  drop := fun h => h.keep rfl Log.refl
+  drop := fun h _ => h.keep rfl Log.refl
   write := by
     intro a m n y hs p v h ok own
     obtain ⟨x, hsx, rfl⟩ := own
@@ -556,11 +558,11 @@ theorem readOnlyNeverWrites : ReadOnlyNeverWrites := by
 /-- [SHARE-3]: no two strands hold one object at once (`heldApart`), and two
 strands that have not completed reach one held object's state only within the
 statement of one strand, whose id prefixes both. -/
-theorem atomicExclusive_of (holder : HolderPrefixesMembers) : AtomicExclusive := by
+theorem atomicExclusive : AtomicExclusive := by
   intro C P _ c env m o x y reach hx hy
   refine ⟨fun ne hox => heldApart reach x hx y hy ne o hox, fun ax ay ox oy => ?_⟩
-  obtain ⟨z, hz, held, below⟩ := holder C P c env m reach x hx ax o ox
-  obtain ⟨z', hz', held', below'⟩ := holder C P c env m reach y hy ay o oy
+  obtain ⟨z, hz, held, below⟩ := holderPrefixesMembers C P c env m reach x hx ax o ox
+  obtain ⟨z', hz', held', below'⟩ := holderPrefixesMembers C P c env m reach y hy ay o oy
   have one : z.id = z'.id :=
     Classical.byContradiction fun ne => heldApart reach z hz z' hz' ne o held held'
   exact ⟨z, hz, held, below, by rw [one]; exact below'⟩

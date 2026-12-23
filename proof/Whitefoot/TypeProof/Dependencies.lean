@@ -266,7 +266,7 @@ structure UseBindings (sc : NameScope) (s : Site) (a : Argument) : Prop where
 theorem SourceFormat.useBindings {sc : NameScope} (source : SourceFormat sc.p)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true) (s : Site)
     (a : Argument) : UseBindings sc s a :=
-  ⟨source.interfacesRecorded, source.shape, fun _ gi g _ _ hg group _ _ _ _ _ _ _ =>
+  ⟨source.interfacesRecorded, source.shape, fun _ _ g _ _ hg group _ _ _ _ _ _ _ =>
     introduction_kind (valid g (List.mem_of_getElem? hg)) group⟩
 
 /-- No binding a use can enter declares a parameter. -/

@@ -564,9 +564,9 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
     intro a r code t evs ctl y h _ _
     exact ((h.store t).emit y _ (quiet (StepWalk.quietRows evs))).claims _
   set := fun h _ _ owes _ _ _ _ _ => h.set owes
-  emit := fun h q _ => h.emit _ _ (quiet q)
+  emit := fun h q _ => h.emit _ _ (quiet (EvKind.endsLife_of_touches q))
   ended := fun h => h.finish _
-  drop := fun h => h.dropActivation _
+  drop := fun h _ => h.dropActivation _
   write := fun h ok _ => h.write ok
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _
@@ -704,7 +704,10 @@ private theorem taken (suffix : Reaches c env u m) (h : StepTaken c env u n s) :
   obtain ⟨start, next, step, rest⟩ := h
   exact ⟨start, next, step, appendPath rest suffix⟩
 
-private theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
+/-- The steps on the way to an earlier machine are among those on the way to a
+later one, so where the later ones name only their frames' places, so do the
+earlier. -/
+theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
     RowsStayLocalIn c env u := by
   refine ⟨fun n x f fs t evs ctl step => h.1 n x f fs t evs ctl (taken suffix step),
     fun n v x k dest writes pt start step rest =>

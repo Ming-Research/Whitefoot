@@ -1549,7 +1549,7 @@ theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress
   set := fun h _ _ _ _ _ _ _ _ => h.strand _
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.keep rfl rfl rfl rfl
-  drop := fun h => h.drop _
+  drop := fun h _ => h.drop _
   write := fun h ok _ => h.lifecycle ok
   counts := fun h _ ha hs _ => h.count ha hs
   call := by

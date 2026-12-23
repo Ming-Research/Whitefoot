@@ -233,7 +233,7 @@ private theorem name_unmarked {n : String} (h : SourceRecord.token [.typeid, .id
     · rename_i t form
       obtain ⟨text, role⟩ := Bool.and_eq_true_iff.mp h
       simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true] at role
-      simp only [form, text, List.any_cons, List.any_nil, Bool.or_false, Bool.true_and]
+      simp only [text, List.any_cons, List.any_nil, Bool.or_false, Bool.true_and]
       exact role
     · cases h
   rcases parts with t | t

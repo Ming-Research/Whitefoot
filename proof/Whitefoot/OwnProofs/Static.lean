@@ -573,6 +573,7 @@ theorem Fits.join (hx : Fits b m xs) (hy : Fits b m ys) : Fits b m (joinHolders 
       simp [yes] at no
     split <;> exact he
 
+omit [DecidableEq Ty] in
 theorem Bounded.header {l : Loc Ty} (h : Bounded b m l) (j : Nat) (name : String) :
     Bounded b m (l.atHeader j name) := by
   cases l <;> simpa only [Bounded, Loc.atHeader, Loc.root, Loc.known, RPlace.atHeader,

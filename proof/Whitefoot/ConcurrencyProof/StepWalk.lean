@@ -24,9 +24,11 @@ at `a` (`Advances`): its count of steps is one more, since the step function
 raises the count before it builds any record, and a record with no frame
 gives one with none; and that each release the new record owes is admitted
 under that record's own writes, the record not having completed
-(`ReleasesAdmitted`). A step the strand owes runs from a record that keeps
-the strand's reach, what it holds and the release of its result
-(`PendingRecord`).
+(`ReleasesAdmitted`). It tells the end of an activation which one the step
+drops (`Drops`), and events that they change no object's record
+(`EvKind.touchesObject`), since an operation that changes one is whole. A step
+the strand owes runs from a record that keeps the strand's reach, what it
+holds and the release of its result (`PendingRecord`).
 
 The walk also says whose authority the step uses: each write, creation, share
 and close is under the write holdings of the stepping strand's record at `a`,
@@ -41,7 +43,8 @@ the same operations and three of their own (`HostWalk`), and
 `ConcurrencyProof/MemberRestrict.lean` instantiates it for the facts of
 earlier accesses and the trace, `ConcurrencyProof/MemberBirths.lean` for the
 member keys and the records of new taken members,
-`ConcurrencyProof/FrameStep.lean` for the frame statements,
+`ConcurrencyProof/FrameStep.lean` for the frame statements but that of
+reads, `ConcurrencyProof/FrameReads.lean` for what a step's events decide,
 `OwnProofs/ConstantsKept.lean` for the named constants no
 step changes, `ConcurrencyProof/OwnStep.lean` for the stepping strand's
 own record and the distinct identities of the strands,
@@ -71,6 +74,31 @@ def EvKind.endsLife : EvKind → Bool
 def EvKind.writes : EvKind → Bool
   | .access a => a.writes
   | _ => false
+
+/-- Whether an event changes the record of an object that exists: it adds or
+ends a handle, ends an object's life or claims a word. -/
+def EvKind.touchesObject : EvKind → Bool
+  | .share _ => true
+  | .atomicBegin _ => true
+  | .handleEnd _ => true
+  | .endOfLife _ _ => true
+  | .access a => a.claim
+  | _ => false
+
+theorem EvKind.endsLife_of_touches {ks : List EvKind} (h : ∀ k ∈ ks, k.touchesObject = false) :
+    ∀ k ∈ ks, k.endsLife = false := by
+  intro k hk
+  have := h k hk
+  cases k <;> first | rfl | exact this
+
+/-- The activation `act` is one the step of strand `s` at `a` drops: the one
+it owes to drop, the first of a strand it joins, or the running one, which a
+row leaves. -/
+def Drops (a : Machine P) (s : StrandId) (act : ActId) : Prop :=
+  ∃ x, a.strand? s = some x ∧
+    ((∃ rest, x.pending = .drop act :: rest) ∨
+     (x.pending = [] ∧ ∃ ids cells next, x.mode = .joining ids cells next ∧ ∃ t ∈ ids, act = (t, 0)) ∨
+     (x.pending = [] ∧ x.mode = .run ∧ ∃ f rest, x.frames = f :: rest ∧ act = f.act))
 
 /-- Steps owed that hold no end of life. -/
 def NoLifeOwed (ps : List Pending) : Prop := ∀ o r, Pending.endOfLife o r ∉ ps
@@ -255,13 +283,13 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   set : ∀ {a m : Machine P} {x st : Strand P}, R a m → a.strand? s = some x → st.id = s →
     NoLifeOwed st.pending → FramesFrom x (a.originOf s) (m.counts (a.originOf s)).started st.frames →
     ReleasesAdmitted st → Advances x st → FunctionsFrom c x st → Takes a s x st → R a (m.setStrand st)
-  /-- Events that end no object's life and write no place. -/
+  /-- Events that change no object's record and write no place. -/
   emit : ∀ {a m : Machine P} {y : StrandId} {ks : List EvKind}, R a m →
-    (∀ k ∈ ks, k.endsLife = false) → (∀ k ∈ ks, k.writes = false) → R a (m.emit y ks)
+    (∀ k ∈ ks, k.touchesObject = false) → (∀ k ∈ ks, k.writes = false) → R a (m.emit y ks)
   /-- The end of the execution. -/
   ended : ∀ {a m : Machine P} {v : Held}, R a m → R a { m with ended := some v }
-  /-- The end of an activation. -/
-  drop : ∀ {a m : Machine P} {act : ActId}, R a m → R a (m.dropActivation act)
+  /-- The end of an activation the step drops. -/
+  drop : ∀ {a m : Machine P} {act : ActId}, R a m → Drops a s act → R a (m.dropActivation act)
   /-- A lifecycle write under the strand's write holdings. -/
   write : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held},
     R a m → lifecycleWrite m y hs p v = .ok n → (∃ x, a.strand? s = some x ∧ hs = x.writes) → R a n
@@ -539,16 +567,33 @@ theorem quietExits (m : Machine P) (acts : List ActId) :
   obtain ⟨act, _, mem⟩ := List.mem_flatMap.mp hk
   exact quietExit m act k mem
 
+theorem fixedArgs (act : ActId) (args : List (String × Held)) :
+    ∀ k ∈ bindEvents act args, k.touchesObject = false := by
+  intro k hk
+  obtain ⟨⟨x, v⟩, _, he⟩ := List.mem_filterMap.mp hk
+  cases v <;> simp [Held.targets] at he <;> subst k <;> rfl
+
 theorem stillArgs (act : ActId) (args : List (String × Held)) :
     ∀ k ∈ bindEvents act args, k.writes = false := by
   intro k hk
   obtain ⟨⟨x, v⟩, _, he⟩ := List.mem_filterMap.mp hk
   cases v <;> simp [Held.targets] at he <;> subst k <;> rfl
 
+theorem fixedExit (m : Machine P) (act : ActId) : ∀ k ∈ activationEnd m act, k.touchesObject = false := by
+  intro k hk
+  obtain ⟨_, rfl⟩ := activationEnd_scope hk
+  rfl
+
 theorem stillExit (m : Machine P) (act : ActId) : ∀ k ∈ activationEnd m act, k.writes = false := by
   intro k hk
   obtain ⟨_, rfl⟩ := activationEnd_scope hk
   rfl
+
+theorem fixedExits (m : Machine P) (acts : List ActId) :
+    ∀ k ∈ acts.flatMap (activationEnd m), k.touchesObject = false := by
+  intro k hk
+  obtain ⟨act, _, mem⟩ := List.mem_flatMap.mp hk
+  exact fixedExit m act k mem
 
 theorem stillExits (m : Machine P) (acts : List ActId) :
     ∀ k ∈ acts.flatMap (activationEnd m), k.writes = false := by
@@ -556,10 +601,11 @@ theorem stillExits (m : Machine P) (acts : List ActId) :
   obtain ⟨act, _, mem⟩ := List.mem_flatMap.mp hk
   exact stillExit m act k mem
 
-/-- A guard's test only reads. -/
-theorem evalTest_reads {hs : List ObjId} {t : Test} {s : Store} {acc reads : List Access} {b : Bool}
-    (ok : evalTest hs t s acc = .ok (b, reads)) (old : ∀ a ∈ acc, a.kind = .read) :
-    ∀ a ∈ reads, a.kind = .read := by
+/-- What holds of a plain read of any place holds of each access of a guard's
+test. -/
+theorem evalTest_all {Q : Access → Prop} (plain : ∀ p, Q { kind := .read, place := p })
+    {hs : List ObjId} {t : Test} {s : Store} {acc reads : List Access} {b : Bool}
+    (ok : evalTest hs t s acc = .ok (b, reads)) (old : ∀ a ∈ acc, Q a) : ∀ a ∈ reads, Q a := by
   induction t generalizing acc with
   | read p k ih =>
     simp only [evalTest] at ok
@@ -570,7 +616,7 @@ theorem evalTest_reads {hs : List ObjId} {t : Test} {s : Store} {acc reads : Lis
       rcases List.mem_append.mp ha with ha | ha
       · exact old a ha
       · obtain rfl := List.mem_singleton.mp ha
-        rfl
+        exact plain p
     · cases ok
   | result b' =>
     simp only [evalTest] at ok
@@ -580,21 +626,34 @@ theorem evalTest_reads {hs : List ObjId} {t : Test} {s : Store} {acc reads : Lis
     simp only [evalTest] at ok
     cases ok
 
+/-- A guard's test only reads. -/
+theorem evalTest_reads {hs : List ObjId} {t : Test} {s : Store} {acc reads : List Access} {b : Bool}
+    (ok : evalTest hs t s acc = .ok (b, reads)) (old : ∀ a ∈ acc, a.kind = .read) :
+    ∀ a ∈ reads, a.kind = .read :=
+  evalTest_all (Q := fun a => a.kind = .read) (fun _ => rfl) ok old
+
+/-- A guard's test claims nothing. -/
+theorem testReads_claim {hs : List ObjId} {t : Test} {s : Store} {acc reads : List Access} {b : Bool}
+    (ok : evalTest hs t s acc = .ok (b, reads)) (old : ∀ a ∈ acc, a.claim = false) :
+    ∀ a ∈ reads, a.claim = false :=
+  evalTest_all (Q := fun a => a.claim = false) (fun _ => rfl) ok old
+
 variable [Code C P] {c : C} {env : Env} {s : StrandId} {R : Machine P → Machine P → Prop}
   {a m n : Machine P} {st x : Strand P} {es : List Effect}
 
-theorem dropAll (w : StepWalk c env s R) (h : R a m) (acts : List ActId) :
-    R a (m.dropActivations acts) := by
+theorem dropAll (w : StepWalk c env s R) (h : R a m) (acts : List ActId)
+    (owed : ∀ act ∈ acts, Drops a s act) : R a (m.dropActivations acts) := by
   induction acts generalizing m with
   | nil => exact h
-  | cons act rest ih => exact ih (w.drop h)
+  | cons act rest ih =>
+    exact ih (w.drop h (owed act List.mem_cons_self)) fun x hx => owed x (List.mem_cons_of_mem _ hx)
 
 /-- A last return, which ends at most its replaced activation. -/
-theorem lastReturn (w : StepWalk c env s R) (h : R a m) (y : StrandId) (act : ActId) :
-    R a (m.lastReturn y act) := by
+theorem lastReturn (w : StepWalk c env s R) (h : R a m) (y : StrandId) (act : ActId)
+    (owed : Drops a s act) : R a (m.lastReturn y act) := by
   rcases Machine.lastReturn_cases m y act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
   · exact h
-  · exact w.drop (w.emit (y := y) (ks := activationEnd m act) h (quietExit _ _) (stillExit _ _))
+  · exact w.drop (w.emit (y := y) (ks := activationEnd m act) h (fixedExit _ _) (stillExit _ _)) owed
 
 /-- The lifecycle writes of places in order (`writePairs`). -/
 theorem writes (w : StepWalk c env s R) (h : R a m) {y : StrandId} {hs : List ObjId}
@@ -631,7 +690,9 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     (ho : a.originOf s = f.origin) (hsteps : st.steps = x.steps + 1)
     (running : st.mode = .run) (same : st.resultRelease = x.resultRelease) (source : FromRow c f ctl)
     (live : st.completed = false) (hr : st.reach = x.reach) (hh : st.holding = x.holding)
-    (counted : ∀ y, m.counts y = a.counts y) : R a n := by
+    (counted : ∀ y, m.counts y = a.counts y)
+    (owed : x.pending = []) (before : x.mode = .run) : R a n := by
+  have leave : Drops a s f.act := ⟨x, hs, .inr (.inr ⟨owed, before, f, callers, e, rfl⟩)⟩
   have writes : st.writes = x.writes := by unfold Strand.writes; rw [hr]
   have own : ∃ x, a.strand? s = some x ∧ st.writes = x.writes := ⟨x, hs, writes⟩
   have take : ∀ {st' : Strand P}, st'.holding = st.holding → Takes a s x st' :=
@@ -650,11 +711,11 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     exact w.set (w.call h ho ⟨x, hs⟩) hs hid owesNone
       (.cons e rfl (.here e rfl)) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
   case ret results =>
-    have exit := w.emit (y := st.id) (ks := activationEnd m f.act) h (quietExit _ _) (stillExit _ _)
+    have exit := w.emit (y := st.id) (ks := activationEnd m f.act) h (fixedExit _ _) (stillExit _ _)
     repeat' split at ok
     all_goals first
       | (cases ok; done)
-      | (cases ok; exact w.emit (w.ended h) (by simp [EvKind.endsLife]) (by simp [EvKind.writes]))
+      | (cases ok; exact w.emit (w.ended h) (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]))
       | (rename_i hw; have out := w.write h hw own; cases ok
          refine w.set out hs hid (by simp [NoLifeOwed]) .nil ?_ (adv rfl) ?_ (take rfl)
          · intro p walk mem
@@ -666,11 +727,11 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
            simp only [List.mem_cons, List.mem_nil_iff, or_false, reduceCtorEq] at mem
            cases mem
            exact .inr (same.symm.trans (by assumption)))
-      | (cases ok; exact w.set (w.lastReturn h _ _) hs hid owesNone .nil (admitted rfl) (adv rfl)
+      | (cases ok; exact w.set (w.lastReturn h _ _ leave) hs hid owesNone .nil (admitted rfl) (adv rfl)
           (.run running hp same) (take rfl))
       | (cases ok; exact w.set h hs hid owesNone .nil
           (admitted rfl) (adv rfl) (.run running hp same) (take rfl))
-      | (rename_i _ hw; have out := w.writes (w.drop exit) hw own; cases ok
+      | (rename_i _ hw; have out := w.writes (w.drop exit leave) hw own; cases ok
          first
            | exact w.set out hs hid owesNone (.tail e)
                (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
@@ -726,7 +787,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
       · refine w.emit (w.inOrder g ho ⟨x, hs⟩) ?_ ?_
         · intro k hk
           obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
-          exact quietArgs frame.act args _ hb
+          exact fixedArgs frame.act args _ hb
         · intro k hk
           obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
           exact stillArgs frame.act args _ hb
@@ -758,7 +819,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
       have g : R a (if ends.isEmpty then m else m.emit st.id [.scopeEnd ends]) := by
         split
         · exact h
-        · exact w.emit h (by simp [EvKind.endsLife]) (by simp [EvKind.writes])
+        · exact w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])
       cases ok
       refine w.set g hs hid ?_ (.here e rfl) ?_ (adv rfl) ?_ (take rfl)
       · intro o r hr
@@ -804,7 +865,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     · split at ok
       · cases ok
       · cases ok
-        exact w.set (w.emit g (by simp [EvKind.endsLife]) (by simp [EvKind.writes])) hs hid owesNone
+        exact w.set (w.emit g (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])) hs hid owesNone
           (.of_eq hfr) (admitted rfl) (adv rfl) (.empty hp (by simp) same) (take rfl)
     · split at ok
       · cases ok
@@ -812,7 +873,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
         split at ok
         · rename_i _ hd
           cases ok
-          exact w.set (w.write (w.writes (w.emit g (by simp [EvKind.endsLife]) (by simp [EvKind.writes]))
+          exact w.set (w.write (w.writes (w.emit g (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]))
             hw own) hd own) hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
         · cases ok
   case input =>
@@ -827,7 +888,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     split at ok
     · cases ok
     · cases ok
-      exact w.counts (w.emit (w.ended h) (by simp [EvKind.endsLife]) (by simp [EvKind.writes])) ho
+      exact w.counts (w.emit (w.ended h) (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])) ho
         (by rw [counts_emit]; exact Nat.le_refl _) (by rw [counts_emit]; exact Nat.le_refl _)
         (by rw [counts_emit]; exact Nat.le_refl _)
 
@@ -835,7 +896,8 @@ theorem rows (w : StepWalk c env s R) (h : R a a) (ok : rowStep c env a st = .ne
     (hid : st.id = s) (hp : st.pending = []) (hs : a.strand? s = some x)
     (hfr : st.frames = x.frames) (hsteps : st.steps = x.steps + 1) (running : st.mode = .run)
     (same : st.resultRelease = x.resultRelease) (live : st.completed = false)
-    (hr : st.reach = x.reach) (hh : st.holding = x.holding) : R a n := by
+    (hr : st.reach = x.reach) (hh : st.holding = x.holding)
+    (owed : x.pending = []) (before : x.mode = .run) : R a n := by
   unfold rowStep at ok
   split at ok
   · cases ok
@@ -848,7 +910,7 @@ theorem rows (w : StepWalk c env s R) (h : R a a) (ok : rowStep c env a st = .ne
         simp only [Machine.originOf, hs, Strand.origin, e]
       exact w.controls (w.row h hrow ⟨x, hs, hr⟩) hs e ok hid hp hfr ho hsteps running same
         (fun _ hall => own_execRow_finishes _ hall hrow) live hr hh
-        (fun y => by rw [Strands.noteClaims_counts, counts_emit] <;> rfl)
+        (fun y => by rw [Strands.noteClaims_counts, counts_emit] <;> rfl) owed before
 
 /-- A step of a strand waiting at an atomic statement reads a word of its
 guard, tries the guard again, or takes effect: it then holds the statement's
@@ -867,7 +929,7 @@ theorem atomicSteps (w : StepWalk c env s R) (h : R a a) (hs : a.strand? s = som
   split at ok
   · split at ok
     · cases ok
-      exact w.set (w.emit h (by simp [EvKind.endsLife]) (by simp [EvKind.writes, Access.writes])) hs hid
+      exact w.set (w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes, Access.writes])) hs hid
         owesNone (.of_eq hfr) (admitted_of_nil (by exact hp)) adv (.again old rfl hfr hp same) (take rfl)
     · cases ok
   · split at ok
@@ -882,8 +944,8 @@ theorem atomicSteps (w : StepWalk c env s R) (h : R a a) (hs : a.strand? s = som
           · intro k hk
             rcases List.mem_cons.mp hk with rfl | hm
             · rfl
-            · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hm
-              rfl
+            · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hm
+              exact testReads_claim test (by simp) r hr
           · intro k hk
             rcases List.mem_cons.mp hk with rfl | hm
             · rfl
@@ -919,7 +981,7 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
     exact w.pending h hs ok hid hp rfl rfl rfl ⟨rfl, rfl, rfl, rfl⟩
   | nil =>
     cases mode : x.mode <;> simp only [hp, mode] at ok
-    case run => exact w.rows h ok hid (by simp) hs rfl rfl rfl rfl rfl rfl rfl
+    case run => exact w.rows h ok hid (by simp) hs rfl rfl rfl rfl rfl rfl rfl hp mode
     case joining ids cells next =>
       split at ok
       · cases ok
@@ -937,7 +999,9 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
             cases ok
             refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames rfl rfl) ?_
               (fun o ho => .inl (by rw [goto_holding] at ho; exact ho))
-            · exact w.dropAll (w.emit (w.results g hj ⟨x, hs, rfl⟩) (quietExits _ _) (stillExits _ _)) _
+            · refine w.dropAll (w.emit (w.results g hj ⟨x, hs, rfl⟩) (fixedExits _ _) (stillExits _ _)) _ fun act ha => ?_
+              obtain ⟨t, ht, rfl⟩ := List.mem_map.mp ha
+              exact ⟨x, hs, .inr (.inl ⟨hp, ids, cells, next, mode, t, ht, rfl⟩)⟩
             · rw [goto_id]; exact hid
             · rw [goto_pending]; exact noLife_of_nil (by simp)
             · exact FramesFrom.goto (.of_eq rfl) _
@@ -954,7 +1018,7 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
       · split at ok
         · rename_i _ hw
           cases ok
-          refine w.set (w.write (w.emit h (by simp [EvKind.endsLife]) (by simp [EvKind.writes]))
+          refine w.set (w.write (w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]))
             hw ⟨x, hs, rfl⟩) hs ?_ ?_ ?_ ?_
             (by apply Advances.goto; exact Advances.of_frames rfl rfl) ?_
               (fun o ho => .inl (by rw [goto_holding] at ho; exact ho))
@@ -1001,7 +1065,7 @@ theorem production (w : StepWalk c env s R) (hw : HostWalk s R) (h : R m m)
     change (Except.ok (u.markHost m.trace.size) : Except String (Machine P)) = .ok b at made
     cases made
     cases ok
-    have g := hw.mark (w.writes (w.emit h (by simp [EvKind.endsLife]) (by simp [EvKind.writes]))
+    have g := hw.mark (w.writes (w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]))
       hpairs ⟨t, get, rfl⟩)
     exact w.commit (hw.produced h g get (show u.strands = m.strands by
       rw [writePairs_strands hpairs, Machine.emit_strands]) ⟨_, _, _, _, _, rfl⟩)

@@ -268,12 +268,13 @@ theorem walkOf (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
   have redirect : ch.reach.redirect = A ++ b.starter.reach.redirect := by
     simp [Strand.reach, chHolding, chRedirect]
   have names : Ordinary.CopyNames ch.reach := fun e mem => ((st0.strands ch chMem).copies e mem).2
+  have held := HeldLive.All.passed ctx.facts.faithful.counted ⟨pre, suffix⟩
   have walk := ChildWalk.runWalk (r := ch.reach) ctx.facts ctx.ready.wait.launch launch live states
     (fun t found => by
       rw [hch] at found
       cases found
       exact ⟨rfl, chMember, chPending⟩)
-    (ChildWalk.liveAt st0 chMem chDone) position.alone
+    held (ChildWalk.liveAt st0 held chMem chDone) position.alone
   exact ⟨ch, holding, ⟨A, redirect, copies, keys⟩, names, walk⟩
 
 /-- `ChildSources.own`: an access at a place the child's redirects give is

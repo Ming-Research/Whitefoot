@@ -1384,7 +1384,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   set := fun h hs hid _ fr _ _ _ _ => h.set hs hid fr
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
-  drop := fun h => h.drop _
+  drop := fun h _ => h.drop _
   write := fun h ok _ => h.write ok
   counts := fun h ho ha hs _ => h.setCounts ho _ ha hs
   call := fun h ho hx => h.call ho hx _ _

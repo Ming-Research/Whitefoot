@@ -134,6 +134,7 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
 
 /-! ## Where a frame is -/
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame open at a statement is at a node of a body with atomic events, which the
 statement's label names. -/
 theorem openAt_node {g : Frame P} {fn k : Nat} {b : Body Ty} {x : String}
@@ -148,6 +149,7 @@ theorem openAt_node {g : Frame P} {fn k : Nat} {b : Body Ty} {x : String}
   rw [← (Prod.mk.inj e3).2, ← eb] at hl'
   exact ⟨ha', hl'⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame at a node whose label is closed is open at no statement. -/
 theorem not_open_of_closed {g : Frame P} {fn k : Nat} {b : Body Ty} {x : String}
     (hg : R.nodeOf g.point = some (fn, k)) (hb : R.prog[fn]? = some b)
@@ -157,6 +159,7 @@ theorem not_open_of_closed {g : Frame P} {fn k : Nat} {b : Body Ty} {x : String}
   rw [hl] at hl'
   cases hl'
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The statement a node's last event begins is the only statement a frame at the node
 begins. -/
 theorem beginAt_eq {g : Frame P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {x x' : String}
@@ -175,6 +178,7 @@ theorem beginAt_eq {g : Frame P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {x 
   have := Option.some.inj (hlast.symm.trans hl2)
   exact ((Ev.atomicBegin.inj this).1).symm
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A binding open or awaited in a strand whose frames are a head frame above callers is
 the head frame's activation's or is open in a caller. -/
 theorem prS_head {st' : Strand P} {f' : Frame P} {callers : List (Frame P)}
@@ -192,6 +196,7 @@ theorem prS_head {st' : Strand P} {f' : Frame P} {callers : List (Frame P)}
       have hh := List.cons.inj (hfr'.symm.trans hfr2)
       rw [← hact, ← hh.1]
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Replacing the head of a strand's frames keeps the open and awaited bindings but those
 of the head's activation. -/
 theorem pr_set_head {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {callers : List (Frame P)}
@@ -325,11 +330,13 @@ theorem row_roots {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
 
 /-! ## Small facts about modes and queues -/
 
+omit [Code C P] [DecidableEq Ty] in
 theorem wr_run {store : Store} {y : Strand P} (h : y.mode = .run) : WRs R store y := by
   intro o hd seen next g rest hm
   rw [h] at hm
   cases hm
 
+omit [Code C P] [DecidableEq Ty] in
 theorem wl_run {y : Strand P} (h : y.mode = .run) : WLs R y := by
   refine ⟨?_, ?_⟩
   · intro ids next g rest hm
@@ -339,16 +346,19 @@ theorem wl_run {y : Strand P} (h : y.mode = .run) : WLs R y := by
     rw [h] at hm
     cases hm
 
+omit [Code C P] [DecidableEq Ty] in
 theorem pn_nil {y : Strand P} (h : y.pending = []) : PNs R y := by
   intro g rest hfr p w hit
   rw [h] at hit
   cases hit
 
+omit [Code C P] [DecidableEq Ty] in
 theorem pn_frames_nil {y : Strand P} (h : y.frames = []) : PNs R y := by
   intro g rest hfr
   rw [h] at hfr
   cases hfr
 
+omit [Code C P] [DecidableEq Ty] in
 /-- An edge out of a node that begins and ends no statement keeps the head frame's label. -/
 theorem lab_edge {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
     {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} (hinv : HoldInv R m)
@@ -364,6 +374,7 @@ theorem lab_edge {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : S
   rw [hl]
   exact label_edge rf.closed rf.edges ha rf.hn hl pl.1 pl.2 edge
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame at the first node of a function with a body holds nothing and closes nothing. -/
 theorem sh_single {store : Store} {c : Frame P} {fn : Nat} {b : Body Ty}
     (hc : R.nodeOf c.point = some (fn, 0)) (hb : R.prog[fn]? = some b) :
@@ -372,6 +383,7 @@ theorem sh_single {store : Store} {c : Frame P} {fn : Nat} {b : Body Ty}
   | false => exact (sh_cons_plain hc hb ha).mpr rfl
   | true => exact (sh_cons_closed hc hb ha (Body.label_zero b (hasAtomic_pos ha))).mpr rfl
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step of a running strand that moves its head frame within the function and leaves its
 mode running. -/
 theorem run_head_inv {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {callers : List (Frame P)}
@@ -391,6 +403,7 @@ theorem run_head_inv {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {ca
     (fun o hd seen next h => by rw [hmode'] at h; cases h)
     (fun ids next g rest h _ => by rw [hmode'] at h; cases h) hpend same
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The label of the node a join goes on at is the label of the node. -/
 theorem wl_join {st' : Strand P} {f' : Frame P} {callers : List (Frame P)} {n : P}
     {ids0 : List StrandId} {fn j k : Nat} {b : Body Ty} (hmode' : st'.mode = .joining ids0 [] n)
@@ -433,6 +446,7 @@ section Controls
 variable {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store} {M1 m₂ : Machine P}
   {fn j : Nat} {b : Body Ty} {node : Node Ty} {env : Env} {accs : List Access} {eff e : List Effect}
 
+omit [Code C P] [DecidableEq Ty] in
 theorem goto_inv {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.goto n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
@@ -515,6 +529,7 @@ theorem scopeExit_inv {es : List Root} {rs : List (Place × (Owned → List ObjI
     rw [eb, e2]
     exact hx'n
 
+omit [Code C P] [DecidableEq Ty] in
 theorem create_inv {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
     (hinv : HoldInv R m) (S : RowStep R m st f callers u (.create kind w v dest n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
@@ -545,6 +560,7 @@ theorem create_inv {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest
       (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
   | _ => exact False.elim S.rf.edge
 
+omit [Code C P] [DecidableEq Ty] in
 theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.share o dest n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
@@ -572,6 +588,7 @@ theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)
     (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode'
     (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
+omit [Code C P] [DecidableEq Ty] in
 theorem join_inv {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.join n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
@@ -591,6 +608,7 @@ theorem join_inv {n : P} (hinv : HoldInv R m)
     (wl_join hmode' hfr' S.rf.point hk S.rf.body hlab)
     (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
+omit [Code C P] [DecidableEq Ty] in
 theorem joinOne_inv {dest : Place} {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.joinOne dest n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers

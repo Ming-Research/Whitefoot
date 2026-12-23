@@ -88,9 +88,10 @@ Under a whole hold, a read of an absent key reads a shared `None` and allocates 
 - rejected: an agent proposed keeping empty cells until the table is released; the owner rejected it, because a block that probes many keys and writes few would fill the table with empty cells.
 
 ### decision a-map-borrow-materializes-only-where-written
-A map borrow makes its cell only when its root may be written in the context running it; otherwise it reads the stable index and an absent key's shared `None`.
+A map borrow makes its cell only where its context may write its root and, formed as a call's argument, the callee writes through it; otherwise it reads the stable index or the shared `None`.
 - rejected: an agent proposed always making the cell on a borrow; the owner rejected it, because readers under a read-only whole-map hold may run at once, so it would change shared storage without exclusion.
 - rejected: an agent proposed making table hold descriptors thread-safe for concurrent readers; the owner rejected it, because a read needs only the stable index and the immutable `None`, so the synchronization would cost an operation that needs none.
+- rejected: an agent proposed running no call that selects an entry beside another reader of the map; the architect rejected it for the owner, because a selection for a reading call needs no write, so legal parallelism would be lost.
 
 ### decision lazy-type-groups-keep-a-taken-word
 A lazily taken type group keeps its taken state in one naturally aligned word; eager groups and direct single-entry targets need no taken flag.

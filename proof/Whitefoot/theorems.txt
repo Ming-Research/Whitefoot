@@ -1037,17 +1037,16 @@ OccupiedReleases L4 open
 # OwnProofs/WalkOrder.lean
 ReleaseWalkOrder L4 proved releaseWalkOrder
 
-# Block H (#1036), joined by #814 using releasedExactlyOnce_of_obligations
+# Block H (#1036), of every realized program since #1798
 # #942 OwnProofs/Handles.lean, clauses 1 and 3 and the three obligations
 # #1037 OwnProofs/ReleaseOwners.lean, clauses 4 and 5
-# #1038 OwnProofs/HandleCount.lean, the count for StepsFaithful.counted
-# #1039 OwnProofs/TerminalHandles.lean, clause 2
-# releasedExactlyOnce_of_obligations gives the statement for each sequential
-# program from FramesAgree's obligations. #1798 proves clauses 2, 4 and 5 and
-# the count for the other programs. The row then waits for the frame proofs
-# still open above: returns (#1797), the steps of waiting strands
-# with the rows of starts, joins, shares and atomic steps (#1811), and their
-# composition (#814).
+# #1038 OwnProofs/CountSteps.lean, the count for StepsFaithful.counted
+# #1039 OwnProofs/HandlesAtEnd.lean, clause 2
+# releasedExactlyOnce_of_obligations (OwnProofs/HandlesAtEnd.lean) gives the
+# statement from the agreement of the machines a run reaches. The row waits
+# for the frame proofs still open above: returns (#1797), the steps of waiting
+# strands with the rows of starts, joins, shares and atomic steps (#1811), and
+# their composition (#814).
 ReleasedExactlyOnce L4 open
 
 # #814 FramesAgree from the obligations above that stay open
@@ -1095,11 +1094,14 @@ NoLinearSelfHandle L12 proved noLinearSelfHandle
 # #824 ConcurrencyProof/FrameRows.lean
 FrameRepeatsRows L12 open
 
-# #825 ConcurrencyProof/FrameObjects.lean
+# #1859 ConcurrencyProof/FrameObjects.lean
 FrameRepeatsObjects L12 open
 
 # #826 ConcurrencyProof/FrameSites.lean
 FrameRepeatsSites L12 open
+
+# #825 ConcurrencyProof/FrameReads.lean, the part of a step's machine its events say
+FrameFromEvents L12 proved frameFromEvents
 
 # #1197 ConcurrencyProof/FrameStep.lean, by the walk over every kind of step
 # (ConcurrencyProof/StepWalk.lean)
@@ -1107,10 +1109,10 @@ FrameWrites L12 proved frameWrites
 FrameRecords L12 proved frameRecords
 
 # #827 ConcurrencyProof/Invariants.lean
-MembersJoinedByStarter L12 open
-HolderPrefixesMembers L12 open
-ReferencesStayInContext L12 open
-HeldObjectsLive L12 open
+MembersJoinedByStarter L12 proved membersJoinedByStarter
+HolderPrefixesMembers L12 proved holderPrefixesMembers
+ReferencesStayInContext L12 proved referencesStayInContext
+HeldObjectsLive L12 proved heldObjectsLive
 
 # #1629 ConcurrencyProof/SoloHeld.lean, from the ordinary run's invariant at
 # the member's launch (Ordinary.AtPoint) and the member's own steps.
@@ -1122,7 +1124,7 @@ GuardChangesOnlyByWrites L12 open
 
 # #829 ConcurrencyProof/Holding.lean
 ReadOnlyNeverWrites L12 proved readOnlyNeverWrites
-AtomicExclusive L12 open
+AtomicExclusive L12 proved atomicExclusive
 
 # #830 ConcurrencyProof/Separation.lean
 StartedStrandIsolated L12 open

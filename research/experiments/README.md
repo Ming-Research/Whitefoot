@@ -120,8 +120,8 @@ completion criterion were refused.
   each removal. Its seconds per operation and the removal tail's 99th
   percentile and longest removal are the measurement `hash-map-bench` of
   `wf-agents.toml` (`measure/hash-map-bench`), run by the engine on the NUC;
-  the memory and hold cells and the time of each shrinking removal run from a
-  temporary workflow. Never a gate. Its results are recorded by the
+  the memory and hold cells and the time of each shrinking removal are started
+  by hand, with no workflow. Never a gate. Its results are recorded by the
   investigations that ran it, such as
   [hash-shrink](../investigations/hash-shrink/DESIGN.md#measurement).
 - `par-default/` — the stage-3 acceptance tools for demand splitting in default
@@ -130,12 +130,14 @@ completion criterion were refused.
   (the machine-code identity check) with their unit tests. The prototype
   runner is the one frozen at the commit `accept.py` names, reached through
   the retention tag `par-demand-prototype`; it is extracted at run time and
-  never committed. Run on request by `par-default-accept.yml`, whose smoke
-  mode runs on a hosted runner and whose pilot and main modes run only on the
-  i9-14900K; never a gate, and no gate group runs the tools' self-tests. Until
-  the compiler of Whitefoot#468 is on main, a smoke dispatched from main stops
-  at the identity step, which reports the sequential and demand images
-  differing. No result is recorded yet.
+  never committed. Run on request by `par-default-accept.yml`, a smoke check on
+  a hosted runner that gives no verdict; never a gate, and no gate group runs
+  the tools' self-tests. Until
+  the compiler of Whitefoot#468 is on main, a smoke dispatched from main is
+  expected to stop at the identity step, the sequential and demand images
+  differing, as they did with main's compiler sources on 2026-12-23
+  ([run](https://github.com/Ming-Research/Whitefoot/actions/runs/51392261157)).
+  No result is recorded yet.
 - [`measure-declaration/`](measure-declaration/README.md) — the seven
   measurements declared in `wf-agents.toml`: their provisional resolution and
   time limit, and what the functional run on the 14900K checked before the
@@ -145,8 +147,8 @@ completion criterion were refused.
   CoreMark), timed in interleaved rounds against a twin of the base, with the
   wall time checked against the CPU time of the same runs. The wall times of
   the programs are the measurement `compiler-compare` of `wf-agents.toml`
-  (`measure/compiler-compare`), run by the engine on the NUC; the stages of
-  `run.sh` run from a temporary workflow. Never a gate.
+  (`measure/compiler-compare`), run by the engine on the NUC; the other stages
+  of `run.sh` are started by hand, with no workflow. Never a gate.
 - [`interpreter-compare/`](interpreter-compare/README.md) — two sources of the
   wasm interpreter v2h built by one compiler: CoreMark timed against a twin of
   the base (the measurement `interpreter-compare` of `wf-agents.toml`,
@@ -249,7 +251,7 @@ completion criterion were refused.
   on the scheduler for its "a second thread acted at least once" assertions:
   the unchanged test under load, the changed test repeated on hosted Linux and
   macOS runners, and the controls that remove the swap's locks, make a thread
-  inert or start it late. Runs once, from a temporary workflow; it goes when the temporary
+  inert or start it late. Ran once, from a temporary workflow; it goes when the temporary
   workflow's results are read and the finding is kept in the test's comments.
 - `io-completion-bench/` — program-level measurement of ordinary linked I/O
   calls against native C controls (a direct loop, a thread pool and, on Linux,
