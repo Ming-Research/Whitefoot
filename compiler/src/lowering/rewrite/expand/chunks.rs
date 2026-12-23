@@ -879,6 +879,7 @@ fn outline_one(
         // The chunk's values keep the function's numbers. Whether it writes
         // the entries of a key set is its borrow's own [`narrow_borrows`].
         held_entries: layout.held_entries.clone(),
+        read_borrows: layout.read_borrows.clone(),
         ..Layout::default()
     };
     chunk_layout.added = layout
