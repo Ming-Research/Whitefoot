@@ -571,3 +571,27 @@ fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
     eprintln!("{refused} refused, {accepted} accepted, {replaced} replaced in a run");
     assert!(refused >= 40 && accepted >= 40 && replaced >= 20, "{refused}, {accepted}, {replaced}");
 }
+
+/// [REF-1, PRE-1, REF-2] the key sets a rebound reference follows have a
+/// description for each root of their own, and an inner header takes the one
+/// an outer iteration brings. `shared_references` holds the cover of two
+/// entering key sets of one root; these are the roots kept apart and the
+/// nested loop.
+#[test]
+fn key_sets_are_followed_by_root_and_through_an_inner_loop() {
+    let two_roots = "keys: &Keys, more: &Keys, pick: Bool) -> result: u64 reads(m), reads(keys.a), reads(more.b), writes(keys.c) {\n  let chosen = &m^[keys^.a];\n  if pick {\n    set chosen = &m^[more^.b];\n  }\n  for (i in 0_u64..2_u64) {\n    set chosen = &m^[keys^.a];\n  }\n";
+    let nested = |added: &str| {
+        format!("keys: &Keys) -> result: u64 reads(m), reads(keys.a), reads(keys.b), writes(keys.c) {{\n  let chosen = &m^[keys^.a];\n  let next = &m^[keys^.a];\n  let other = &m^[keys^.b];\n  for (i in 0_u64..2_u64) {{\n    set chosen = next;\n    for (j in 0_u64..2_u64) {{\n      set chosen = &m^[keys^.a];\n    }}\n    set next = &m^[keys^.{added}];\n  }}\n")
+    };
+    for (body, ends) in [(two_roots.to_owned(), false), (nested("c"), true), (nested("a"), false)] {
+        let source = format!("const names: Array<u8, 2> =[97_u8, 98_u8];\n\nstruct Keys {{\n  a: KeySet;\n  b: KeySet;\n  c: KeySet;\n}}\n\nfn count(m: &ConcurrentHashMap<u8>, {body}  key_set_insert(keys: &keys^.c, key: &names[0_u64..1_u64]);\n  return chosen^.len;\n}}\n\n{MAIN}");
+        with_semantics_under(source.as_bytes(), RuleSet::Draft, |outcome| match &outcome {
+            SemanticOutcome::Complete(_) => assert!(!ends, "{source}"),
+            SemanticOutcome::SourceIssue { issue, .. } => {
+                assert!(ends, "{source}\n{outcome:?}");
+                assert_eq!(issue.rule(), SemanticRule::Ref2, "{source}\n{outcome:?}");
+            }
+            _ => panic!("{source}\n{outcome:?}"),
+        });
+    }
+}
