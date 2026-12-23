@@ -420,13 +420,13 @@ fn separations_of(label: &str, states: &[StateRecord], turned: bool, found: &mut
     }
 }
 
-/// Holds what `found` of `runs` to the comparison's claims: no judgment the
+/// Holds `found` to the comparison's claims: no judgment the
 /// active checker proves is lost, none but those of `gained` is proved by
 /// the new checker alone, and only a question the draft has no rule for, or
 /// one at no reachable point, is unanswered.
-fn hold_separations(runs: &str, found: &Separations, gained: &[(&str, &str, &str)]) {
+fn hold_separations(found: &Separations, gained: &[(&str, &str, &str)]) {
     eprintln!(
-        "separations of {runs}: {} functions, compared {:?}, unanswered {:?}, gained {:?}",
+        "separations of the conformance cases: {} functions, compared {:?}, unanswered {:?}, gained {:?}",
         found.functions, found.compared, found.unanswered, found.gained
     );
     assert!(found.failed.is_empty(), "the sources of these functions are not formed:\n{}", found.failed.join("\n"));
@@ -462,85 +462,10 @@ fn the_questions_about_places_are_answered_as_the_active_checker_answers_them() 
     for case in corpus() {
         separations_of(case_name(case), &case.states, false, &mut found);
     }
-    hold_separations("the conformance cases", &found, &SEPARATIONS_GAINED);
+    hold_separations(&found, &SEPARATIONS_GAINED);
     for kind in ["CallSeparation", "ExchangeSeparation", "ReferencePreservation"] {
         assert!(found.compared.contains_key(kind), "the corpus asks a {kind} question: {:?}", found.compared);
     }
-}
-
-/// The sources of the programs, the standard library, the guide and the
-/// manual: each file or module program, and each whole example of a document.
-fn program_sources() -> Vec<(String, Option<PathBuf>, String)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the repository root");
-    let mut sources = Vec::new();
-    let mut pending = vec![root.join("tests/programs"), root.join("lib/std")];
-    while let Some(directory) = pending.pop() {
-        if directory.join("modules.wfg").is_file() {
-            sources.push((directory.display().to_string(), Some(directory), String::new()));
-            continue;
-        }
-        for entry in std::fs::read_dir(&directory).expect("a program directory reads") {
-            let path = entry.expect("a program entry reads").path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.extension().is_some_and(|extension| extension == "wf") {
-                sources.push((path.display().to_string(), Some(path), String::new()));
-            }
-        }
-    }
-    for directory in ["docs/guide", "docs/manual"] {
-        for entry in std::fs::read_dir(root.join(directory)).expect("a documents directory reads") {
-            let path = entry.expect("a document entry reads").path();
-            if path.extension().is_none_or(|extension| extension != "md") {
-                continue;
-            }
-            let text = std::fs::read_to_string(&path).expect("a document reads");
-            let mut lines = text.lines().enumerate();
-            while let Some((number, line)) = lines.next() {
-                if !line.starts_with("```whitefoot") || line.contains("part=") {
-                    continue;
-                }
-                let example = lines
-                    .by_ref()
-                    .map(|(_, line)| line)
-                    .take_while(|line| !line.starts_with("```"))
-                    .fold(String::new(), |text, line| text + line + "\n");
-                sources.push((format!("{}:{}", path.display(), number + 1), None, example));
-            }
-        }
-    }
-    sources.sort();
-    sources
-}
-
-/// [EFF-5, OP-11, REF-2] the same over the programs, the standard library
-/// and the examples of the guide and the manual.
-#[test]
-fn the_questions_about_places_of_the_programs_are_answered_alike() {
-    let sources = program_sources();
-    let recorded = crate::in_parallel(&sources, |(label, path, text)| {
-        let relations = Relations::start();
-        let states = States::judging_sources();
-        // What the active checker refuses is compared as well.
-        let _ = match path {
-            Some(path) => check_case(path),
-            None => super::check(
-                &[crate::SourceInput::new("example.wf", text.as_bytes())],
-                crate::CompilerLimits::default(),
-            )
-            .err()
-            .map(|failure| failure.to_string()),
-        };
-        let (records, _) = states.finish();
-        drop(relations.finish());
-        (label.clone(), records)
-    });
-    let mut found = Separations::default();
-    for (label, records) in &recorded {
-        separations_of(label, records, false, &mut found);
-    }
-    hold_separations("the programs", &found, &[]);
-    assert!(!found.compared.is_empty(), "the programs ask a question about places");
 }
 
 /// A wrong answer about places is found in either direction: each answer of

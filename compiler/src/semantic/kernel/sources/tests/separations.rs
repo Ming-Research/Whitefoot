@@ -145,7 +145,10 @@ impl Growing {
         for level in 1..=levels {
             let _ = write!(items, "nocopy struct L{level} {{\n  items: Array<L{}, 3>;\n}}\n\n", level - 1);
         }
-        let _ = write!(items, "{}\nfn probe({}root: &L{levels}, flag: Bool", self.beside, self.parameters);
+        if !self.beside.is_empty() {
+            let _ = writeln!(items, "{}", self.beside);
+        }
+        let _ = write!(items, "fn probe({}root: &L{levels}, flag: Bool", self.parameters);
         let names = |level| ["x", "y", "z"].map(|name| format!("{name}{level}"));
         for name in (1..=levels).flat_map(names) {
             let _ = write!(items, ", {name}: u64");
