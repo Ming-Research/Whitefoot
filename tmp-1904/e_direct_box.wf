@@ -7,27 +7,15 @@ fn slow(n: u64) -> r: u64 pure {
   return total;
 }
 
-fn trade(a: &Box<Array<u64, 4>>, b: &Box<Array<u64, 4>>) -> r: u64 writes(a), writes(b) {
-  let spin = slow(n: 1_u64);
-  swap(first: a, second: b);
-  return spin;
-}
-
-fn drop_it(b: Box<Array<u64, 4>>) -> r: unit pure {
-  return unit;
-}
-
 fn main() -> status: std::process::ExitStatus pure {
   let one = array_filled::<u64, 4>(value: 1_u64);
   let s = box_new::<Array<u64, 4>>(value: one);
   let five = array_filled::<u64, 4>(value: 5_u64);
   let t = box_new::<Array<u64, 4>>(value: five);
-  let spin = trade(a: &s, b: &t);
+  swap(first: &s, second: &t);
   let cell = &s.inner[2_u64];
   let other = slow(n: 3_u64);
-  drop_it(b: move t);
-  let used = spin +wrap other;
-  if used == 0_u64 {
+  if other == 0_u64 {
     return std::process::exit_status(code: 99_u8);
   }
   let seen = cell^;

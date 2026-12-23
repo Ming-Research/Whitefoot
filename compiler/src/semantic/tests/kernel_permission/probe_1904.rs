@@ -2,10 +2,10 @@
 use super::*;
 
 const PROGRAMS: [(&str, &str); 4] = [
-    ("e_all", include_str!("../../../../../tmp-1904/e_all.wf")),
-    ("e_box_field", include_str!("../../../../../tmp-1904/e_box_field.wf")),
     ("e_swap_all", include_str!("../../../../../tmp-1904/e_swap_all.wf")),
     ("e_swap_box", include_str!("../../../../../tmp-1904/e_swap_box.wf")),
+    ("e_direct_all", include_str!("../../../../../tmp-1904/e_direct_all.wf")),
+    ("e_direct_box", include_str!("../../../../../tmp-1904/e_direct_box.wf")),
 ];
 
 #[test]

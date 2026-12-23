@@ -7,31 +7,23 @@ fn slow(n: u64) -> r: u64 pure {
   return total;
 }
 
-struct Pair {
-  a: u64;
-  b: u64;
-}
-
-fn replace(cell: &Box<Pair>) -> r: unit writes(cell) {
-  let spin = slow(n: 1_u64);
-  let low = iand(spin, 0_u64);
-  let pair = Pair(a: 5_u64, b: low);
-  let fresh = box_new::<Pair>(value: pair);
-  set cell^ = move fresh;
-  return unit;
+fn build(n: u64, width: u64) -> r: Box<Segments<u64>> pure {
+  let lengths = box_array_filled::<u64>(count: n, value: width);
+  let count = lengths.inner.len;
+  return box_segments_filled::<u64>(lengths: &lengths.inner[0_u64..count], value: 7_u64);
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let pair = Pair(a: 1_u64, b: 2_u64);
-  let s = box_new::<Pair>(value: pair);
-  replace(cell: &s);
-  let field = &s.inner.a;
+  let s = build(n: 2_u64, width: 1_u64);
+  let t = build(n: 6_u64, width: 5_u64);
+  swap(first: &s, second: &t);
+  let run = &s.inner.all;
   let other = slow(n: 3_u64);
-  let seen = field^;
   if other == 0_u64 {
     return std::process::exit_status(code: 99_u8);
   }
-  if seen != 5_u64 {
+  let seen = run^.len;
+  if seen != 30_u64 {
     return std::process::exit_status(code: 1_u8);
   }
   return std::process::exit_status(code: 0_u8);

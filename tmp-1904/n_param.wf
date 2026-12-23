@@ -1,0 +1,13 @@
+enum Never {
+}
+
+fn pick(x: Never, y: Never, i: u64, cells: &Array<u64, 4>) -> r: u64 reads(cells) {
+  if x == y {
+    return cells^[i];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
