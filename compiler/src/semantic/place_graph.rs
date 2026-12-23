@@ -11,15 +11,26 @@
 //! of the other does, one position after another from the root [OWN-7], and
 //! meets each pair of nodes once. What two steps at one position give is the
 //! reader's to say ([`Judge`]), so the graph holds no rule of its own.
+//!
+//! [`Pairing`] is the same walk for a reader that keeps more than one answer
+//! of a pair of paths ([`Fold`]): it finds every state some pair of paths ends
+//! in, and gives the pairs that end in the ones a reader asks for, in the
+//! order the listed paths have, without listing any other.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
+use std::ops::ControlFlow;
+use std::rc::Rc;
 
 /// One node of a graph.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct PlaceId(u32);
 
 impl PlaceId {
+    pub(crate) fn from_index(index: usize) -> Option<Self> {
+        u32::try_from(index).ok().map(Self)
+    }
+
     const fn index(self) -> usize {
         self.0 as usize
     }
@@ -34,6 +45,15 @@ enum Node<R, S> {
     },
     /// The places of each of several nodes, none of them a join.
     Join(Vec<PlaceId>),
+}
+
+/// One path of a node with its place in the order of the node's paths: the
+/// arm taken at the end, then at each parent above.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct OrderedSteps<R, S> {
+    pub(crate) root: R,
+    pub(crate) steps: Vec<S>,
+    pub(crate) order: Vec<u32>,
 }
 
 /// The nodes of one graph, each built once.
@@ -77,6 +97,11 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
         self.lengths.push(lengths);
         self.ids.insert(node, id);
         id
+    }
+
+    /// Whether `node` is one of this graph's.
+    pub(crate) fn holds(&self, node: PlaceId) -> bool {
+        node.index() < self.nodes.len()
     }
 
     pub(crate) fn root(&mut self, root: R) -> PlaceId {
@@ -171,6 +196,329 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
             .collect()
     }
 
+    /// The steps along `node`'s paths, each node's once.
+    pub(crate) fn steps_along(&self, node: PlaceId) -> Vec<S> {
+        self.along(node)
+            .into_iter()
+            .filter_map(|one| self.last(one).map(|(_, step)| step))
+            .collect()
+    }
+
+    /// The node of the same paths with every root and step replaced. A join's
+    /// arms that become alike are one, in first-seen order.
+    pub(crate) fn map(
+        &mut self,
+        node: PlaceId,
+        root: &dyn Fn(R) -> R,
+        step: &dyn Fn(S) -> S,
+    ) -> PlaceId {
+        fn build<R: Copy + Eq + Hash, S: Copy + Eq + Hash>(
+            graph: &mut PlaceGraph<R, S>,
+            node: PlaceId,
+            root: &dyn Fn(R) -> R,
+            step: &dyn Fn(S) -> S,
+            built: &mut HashMap<PlaceId, PlaceId>,
+        ) -> PlaceId {
+            if let Some(done) = built.get(&node) {
+                return *done;
+            }
+            let done = match graph.nodes[node.index()].clone() {
+                Node::Root(one) => graph.root(root(one)),
+                Node::Step { parent, step: one } => {
+                    let parent = build(graph, parent, root, step, built);
+                    graph.step(parent, step(one))
+                }
+                Node::Join(arms) => {
+                    let arms = arms
+                        .into_iter()
+                        .map(|arm| build(graph, arm, root, step, built))
+                        .collect::<Vec<_>>();
+                    graph.join(arms).unwrap_or(node)
+                }
+            };
+            built.insert(node, done);
+            done
+        }
+        build(self, node, root, step, &mut HashMap::new())
+    }
+
+    /// The node of the paths that end before their first step `ends` holds
+    /// of, or where they end already.
+    pub(crate) fn above(&mut self, node: PlaceId, ends: &dyn Fn(S) -> bool) -> PlaceId {
+        /// The paths no step ended yet, and the ones that ended.
+        type Cut = (Option<PlaceId>, Option<PlaceId>);
+        fn cut<R: Copy + Eq + Hash, S: Copy + Eq + Hash>(
+            graph: &mut PlaceGraph<R, S>,
+            node: PlaceId,
+            ends: &dyn Fn(S) -> bool,
+            met: &mut HashMap<PlaceId, Cut>,
+        ) -> Cut {
+            if let Some(done) = met.get(&node) {
+                return *done;
+            }
+            let done = match graph.nodes[node.index()].clone() {
+                Node::Root(_) => (Some(node), None),
+                Node::Step { parent, step } => {
+                    let (open, closed) = cut(graph, parent, ends, met);
+                    match open {
+                        Some(open) if ends(step) => {
+                            (None, graph.join(closed.into_iter().chain([open])))
+                        }
+                        open => (open.map(|open| graph.step(open, step)), closed),
+                    }
+                }
+                Node::Join(arms) => {
+                    let (mut open, mut closed) = (Vec::new(), Vec::new());
+                    for arm in arms {
+                        let (one, other) = cut(graph, arm, ends, met);
+                        open.extend(one);
+                        closed.extend(other);
+                    }
+                    (graph.join(open), graph.join(closed))
+                }
+            };
+            met.insert(node, done);
+            done
+        }
+        let (open, closed) = cut(self, node, ends, &mut HashMap::new());
+        self.join(closed.into_iter().chain(open)).unwrap_or(node)
+    }
+
+    /// Every path of the node, from its root: the arms of a join in their
+    /// order, and below a step its parent's order, which is the order in
+    /// which joining and extending lists of paths leaves them.
+    pub(crate) fn paths(&self, node: PlaceId) -> Vec<(R, Vec<S>)> {
+        let mut paths = Vec::new();
+        for arm in self.arms(node) {
+            match &self.nodes[arm.index()] {
+                Node::Root(root) => paths.push((*root, Vec::new())),
+                Node::Step { parent, step } => {
+                    paths.extend(self.paths(*parent).into_iter().map(|(root, mut path)| {
+                        path.push(*step);
+                        (root, path)
+                    }));
+                }
+                Node::Join(_) => {}
+            }
+        }
+        paths
+    }
+
+    /// Paths of the node that together pass every step from one node to the
+    /// next below it: for each such pair, the first path in [`Self::paths`]'s
+    /// order that passes it, at most one for a pair. What a path gives by a
+    /// walk of its steps that depends only on the node it is at, the whole
+    /// set gives, and the first path to give it is one of these.
+    pub(crate) fn covering(&self, node: PlaceId) -> Vec<OrderedSteps<R, S>> {
+        /// The paths with their steps from the root and their order from it.
+        fn below<R: Copy + Eq + Hash, S: Copy + Eq + Hash>(
+            graph: &PlaceGraph<R, S>,
+            nodes: &[PlaceId],
+            first: bool,
+            seen: &mut HashSet<PlaceId>,
+        ) -> Vec<OrderedSteps<R, S>> {
+            let mut found = Vec::new();
+            for (at, node) in (0..).zip(nodes) {
+                let again = !seen.insert(*node);
+                let mut paths = match &graph.nodes[node.index()] {
+                    Node::Root(root) => vec![OrderedSteps {
+                        root: *root,
+                        steps: Vec::new(),
+                        order: Vec::new(),
+                    }],
+                    Node::Step { parent, step } => {
+                        let mut paths = below(graph, &graph.arms(*parent), again, seen);
+                        for path in &mut paths {
+                            path.steps.push(*step);
+                        }
+                        paths
+                    }
+                    Node::Join(_) => Vec::new(),
+                };
+                for path in &mut paths {
+                    path.order.push(at);
+                }
+                found.extend(paths);
+                if first {
+                    found.truncate(1);
+                    break;
+                }
+            }
+            found
+        }
+        let mut paths = below(self, &self.arms(node), false, &mut HashSet::new());
+        for path in &mut paths {
+            path.order.reverse();
+        }
+        paths
+    }
+
+    /// What a reading of each path of the node from its root ends in, each
+    /// value once: `root` reads the root and `step` one step below a value.
+    pub(crate) fn ends<T: Copy + Eq + Hash>(
+        &self,
+        node: PlaceId,
+        root: &dyn Fn(R) -> T,
+        step: &dyn Fn(T, S) -> T,
+    ) -> Vec<T> {
+        self.read(node, root, step, &mut HashMap::new()).to_vec()
+    }
+
+    fn read<T: Copy + Eq + Hash>(
+        &self,
+        node: PlaceId,
+        root: &dyn Fn(R) -> T,
+        step: &dyn Fn(T, S) -> T,
+        met: &mut HashMap<PlaceId, Rc<[T]>>,
+    ) -> Rc<[T]> {
+        if let Some(done) = met.get(&node) {
+            return Rc::clone(done);
+        }
+        let mut kept = HashSet::new();
+        let found = match &self.nodes[node.index()] {
+            Node::Root(one) => vec![root(*one)],
+            Node::Step { parent, step: one } => self
+                .read(*parent, root, step, met)
+                .iter()
+                .map(|above| step(*above, *one))
+                .filter(|value| kept.insert(*value))
+                .collect(),
+            Node::Join(arms) => {
+                let mut found = Vec::new();
+                for arm in arms {
+                    found.extend(
+                        self.read(*arm, root, step, met)
+                            .iter()
+                            .copied()
+                            .filter(|value| kept.insert(*value)),
+                    );
+                }
+                found
+            }
+        };
+        let found = Rc::<[T]>::from(found);
+        met.insert(node, Rc::clone(&found));
+        found
+    }
+
+    /// The first path of the node, in the order of [`Self::paths`], whose
+    /// reading as in [`Self::ends`] ends in a value `asked` holds of.
+    pub(crate) fn first_ending<T: Copy + Eq + Hash>(
+        &self,
+        node: PlaceId,
+        root: &dyn Fn(R) -> T,
+        step: &dyn Fn(T, S) -> T,
+        asked: &dyn Fn(T) -> bool,
+    ) -> Option<OrderedSteps<R, S>> {
+        let mut met = HashMap::new();
+        let mut leading = self
+            .read(node, root, step, &mut met)
+            .iter()
+            .copied()
+            .filter(|value| asked(*value))
+            .collect::<HashSet<_>>();
+        let (mut arms, mut steps, mut order) = (self.arms(node), Vec::new(), Vec::new());
+        // From the end up, the first node that some path reaches with a value
+        // that leads to an asked one is the first such path's.
+        loop {
+            let (at, arm) = (0..).zip(&arms).find(|(_, arm)| {
+                self.read(**arm, root, step, &mut met)
+                    .iter()
+                    .any(|value| leading.contains(value))
+            })?;
+            order.push(at);
+            match &self.nodes[arm.index()] {
+                Node::Root(root) => {
+                    steps.reverse();
+                    return Some(OrderedSteps {
+                        root: *root,
+                        steps,
+                        order,
+                    });
+                }
+                Node::Step { parent, step: one } => {
+                    steps.push(*one);
+                    leading = self
+                        .read(*parent, root, step, &mut met)
+                        .iter()
+                        .copied()
+                        .filter(|above| leading.contains(&step(*above, *one)))
+                        .collect();
+                    arms = self.arms(*parent);
+                }
+                Node::Join(_) => return None,
+            }
+        }
+    }
+
+    /// The node of the paths, in the order of [`Self::paths`], whose reading as
+    /// in [`Self::ends`] ends in a value `asked` holds of. A node is built once
+    /// for each set of values asked of its paths, so a reading by which few
+    /// values meet at one node keeps the size of the graph.
+    pub(crate) fn ending_in<T: Copy + Eq + Hash>(
+        &mut self,
+        node: PlaceId,
+        root: &dyn Fn(R) -> T,
+        step: &dyn Fn(T, S) -> T,
+        asked: &dyn Fn(T) -> bool,
+    ) -> Option<PlaceId> {
+        struct Reading<'r, R, S, T> {
+            root: &'r dyn Fn(R) -> T,
+            step: &'r dyn Fn(T, S) -> T,
+            met: HashMap<PlaceId, Rc<[T]>>,
+            built: HashMap<(PlaceId, Vec<T>), Option<PlaceId>>,
+        }
+        fn build<R: Copy + Eq + Hash, S: Copy + Eq + Hash, T: Copy + Eq + Hash>(
+            graph: &mut PlaceGraph<R, S>,
+            node: PlaceId,
+            asked: &dyn Fn(T) -> bool,
+            reading: &mut Reading<'_, R, S, T>,
+        ) -> Option<PlaceId> {
+            let values = graph.read(node, reading.root, reading.step, &mut reading.met);
+            let wanted = values.iter().copied().filter(|value| asked(*value));
+            let wanted = wanted.collect::<Vec<_>>();
+            if wanted.is_empty() {
+                return None;
+            }
+            if wanted.len() == values.len() {
+                return Some(node);
+            }
+            let key = (node, wanted);
+            if let Some(done) = reading.built.get(&key) {
+                return *done;
+            }
+            let asked = |value: T| key.1.contains(&value);
+            let done = match graph.nodes[node.index()].clone() {
+                Node::Root(_) => Some(node),
+                Node::Step { parent, step: one } => {
+                    let step = reading.step;
+                    build(graph, parent, &|above| asked(step(above, one)), reading)
+                        .map(|parent| graph.step(parent, one))
+                }
+                Node::Join(arms) => {
+                    let arms = arms
+                        .into_iter()
+                        .filter_map(|arm| build(graph, arm, &asked, reading))
+                        .collect::<Vec<_>>();
+                    graph.join(arms)
+                }
+            };
+            reading.built.insert(key, done);
+            done
+        }
+        build(
+            self,
+            node,
+            asked,
+            &mut Reading {
+                root,
+                step,
+                met: HashMap::new(),
+                built: HashMap::new(),
+            },
+        )
+    }
+
     /// Whether a path of `node` may have `steps` steps.
     pub(crate) fn fits(&self, node: PlaceId, steps: usize) -> bool {
         let (least, most) = self.lengths[node.index()];
@@ -240,8 +588,9 @@ pub(crate) trait Judge {
 
     fn graph(&self) -> &PlaceGraph<Self::Root, Self::Step>;
 
-    /// Whether two places of `root`, one of each side, may be one storage.
-    fn shares(&self, root: Self::Root) -> bool;
+    /// Whether a place of root `left` and one of root `right`, one of each
+    /// side, may be one storage.
+    fn shares(&self, left: Self::Root, right: Self::Root) -> bool;
 
     /// How `left`, a step of a left path, stands to `right`, the right path's
     /// at the same position.
@@ -303,7 +652,7 @@ impl<J: Judge> Walk<'_, J> {
         let graph = self.judge.graph();
         let (one, other) = match (&graph.nodes[left.index()], &graph.nodes[right.index()]) {
             (Node::Root(one), Node::Root(other)) => {
-                let shared = one == other && self.judge.shares(*one);
+                let shared = self.judge.shares(*one, *other);
                 let stands = Stands {
                     overlap: shared,
                     surely: shared,
@@ -353,12 +702,357 @@ impl<J: Judge> Walk<'_, J> {
     }
 }
 
+/// What a reader keeps of two paths, step by step from their roots.
+pub(crate) trait Fold {
+    type Root: Copy + Eq + Hash;
+    type Step: Copy + Eq + Hash;
+    type State: Copy + Eq + Hash;
+
+    /// The state at two roots; `None` where nothing below them matters.
+    fn roots(&self, left: Self::Root, right: Self::Root) -> Option<Self::State>;
+
+    /// The state below a step of each path at one position.
+    fn both(&self, above: Self::State, left: Self::Step, right: Self::Step) -> Option<Self::State>;
+
+    /// The state below a step of the left path past the right path's end.
+    fn left_on(&self, above: Self::State, step: Self::Step) -> Option<Self::State>;
+
+    /// The state below a step of the right path past the left path's end.
+    fn right_on(&self, above: Self::State, step: Self::Step) -> Option<Self::State>;
+}
+
+/// Which of the two paths a pair of nodes has walked past the other's end.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum Past {
+    Neither,
+    Left,
+    Right,
+}
+
+/// One of the two nodes compared.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Side {
+    Left,
+    Right,
+}
+
+/// A path as the nodes from its root to its end, with its place in the order
+/// of its node's paths: the arm taken at the end, then at each parent above.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Chain {
+    pub(crate) nodes: Vec<PlaceId>,
+    pub(crate) order: Vec<u32>,
+}
+
+/// Where a pair of paths stands: the two nodes, which path is past the
+/// other's end, and the state.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct Point<T> {
+    left: PlaceId,
+    right: PlaceId,
+    past: Past,
+    state: T,
+}
+
+/// The states of each pair of nodes met.
+type Met<T> = HashMap<(PlaceId, PlaceId, Past), Rc<[T]>>;
+
+/// Two nodes under one [`Fold`].
+pub(crate) struct Pairing<'g, F: Fold> {
+    graph: &'g PlaceGraph<F::Root, F::Step>,
+    fold: &'g F,
+    left: PlaceId,
+    right: PlaceId,
+    met: Met<F::State>,
+}
+
+impl<'g, F: Fold> Pairing<'g, F> {
+    pub(crate) fn new(
+        graph: &'g PlaceGraph<F::Root, F::Step>,
+        fold: &'g F,
+        left: PlaceId,
+        right: PlaceId,
+    ) -> Self {
+        Self {
+            graph,
+            fold,
+            left,
+            right,
+            met: HashMap::new(),
+        }
+    }
+
+    /// The pairs of nodes met so far.
+    pub(crate) fn met(&self) -> usize {
+        self.met.len()
+    }
+
+    fn step(&self, node: PlaceId) -> Option<(PlaceId, F::Step)> {
+        self.graph.last(node)
+    }
+
+    /// The pairs of nodes one step above, each with which path is past the
+    /// other's end there.
+    fn above(&self, left: PlaceId, right: PlaceId, past: Past) -> Vec<(PlaceId, PlaceId, Past)> {
+        let arms = |node: PlaceId| {
+            self.step(node)
+                .map(|(parent, _)| self.graph.arms(parent))
+                .unwrap_or_default()
+        };
+        match past {
+            Past::Neither => {
+                let rights = arms(right);
+                arms(left)
+                    .into_iter()
+                    .flat_map(|one| rights.iter().map(move |other| (one, *other, past)))
+                    .filter(|(one, other, _)| self.graph.aligned(*one, *other))
+                    .collect()
+            }
+            Past::Left => arms(left)
+                .into_iter()
+                .flat_map(|one| [(one, right, Past::Neither), (one, right, past)])
+                .collect(),
+            Past::Right => arms(right)
+                .into_iter()
+                .flat_map(|other| [(left, other, Past::Neither), (left, other, past)])
+                .collect(),
+        }
+    }
+
+    /// The state one step below `state` at the two nodes.
+    fn below(
+        &self,
+        state: F::State,
+        left: PlaceId,
+        right: PlaceId,
+        past: Past,
+    ) -> Option<F::State> {
+        match past {
+            Past::Neither => {
+                let ((_, one), (_, other)) = (self.step(left)?, self.step(right)?);
+                self.fold.both(state, one, other)
+            }
+            Past::Left => self.fold.left_on(state, self.step(left)?.1),
+            Past::Right => self.fold.right_on(state, self.step(right)?.1),
+        }
+    }
+
+    /// The states of the pairs of paths that end at the two nodes.
+    fn states(&mut self, left: PlaceId, right: PlaceId, past: Past) -> Rc<[F::State]> {
+        if let Some(met) = self.met.get(&(left, right, past)) {
+            return Rc::clone(met);
+        }
+        let mut found = Vec::new();
+        if past == Past::Neither
+            && let (Node::Root(one), Node::Root(other)) = (
+                &self.graph.nodes[left.index()],
+                &self.graph.nodes[right.index()],
+            )
+        {
+            found.extend(self.fold.roots(*one, *other));
+        } else {
+            let mut kept = HashSet::new();
+            for (one, other, before) in self.above(left, right, past) {
+                for state in self.states(one, other, before).iter() {
+                    if let Some(state) = self.below(*state, left, right, past)
+                        && kept.insert(state)
+                    {
+                        found.push(state);
+                    }
+                }
+            }
+        }
+        let found = Rc::<[F::State]>::from(found);
+        self.met.insert((left, right, past), Rc::clone(&found));
+        found
+    }
+
+    fn finals(&mut self) -> Vec<Point<F::State>> {
+        let mut finals = Vec::new();
+        for left in self.graph.arms(self.left) {
+            for right in self.graph.arms(self.right) {
+                for past in [Past::Neither, Past::Left, Past::Right] {
+                    finals.extend(self.states(left, right, past).iter().map(|state| Point {
+                        left,
+                        right,
+                        past,
+                        state: *state,
+                    }));
+                }
+            }
+        }
+        finals
+    }
+
+    /// Every state some pair of paths ends in, each once.
+    pub(crate) fn ends(&mut self) -> Vec<F::State> {
+        let mut kept = HashSet::new();
+        self.finals()
+            .into_iter()
+            .map(|point| point.state)
+            .filter(|state| kept.insert(*state))
+            .collect()
+    }
+
+    /// Gives `take` each path of `side` that ends, with some path of the
+    /// other node, in a state `asked` holds of, in the order of the node's
+    /// paths, until it breaks. With `fixed`, the other path is that one.
+    pub(crate) fn chains(
+        &mut self,
+        side: Side,
+        fixed: Option<&Chain>,
+        asked: &dyn Fn(F::State) -> bool,
+        take: &mut dyn FnMut(Chain) -> ControlFlow<()>,
+    ) -> ControlFlow<()> {
+        let finals = self
+            .finals()
+            .into_iter()
+            .filter(|point| asked(point.state))
+            .filter(|point| {
+                fixed.is_none_or(|fixed| fixed.nodes.last() == Some(&other(point, side)))
+            })
+            .map(|point| (point, fixed.map_or(0, |fixed| fixed.nodes.len())))
+            .collect::<Vec<_>>();
+        let ends = self.graph.arms(match side {
+            Side::Left => self.left,
+            Side::Right => self.right,
+        });
+        self.up(
+            side,
+            fixed,
+            &ends,
+            finals,
+            &mut Vec::new(),
+            &mut Vec::new(),
+            take,
+        )
+    }
+
+    /// One level of [`Self::chains`]: the nodes the path may be at, in order,
+    /// and the points that lead to an asked end from there. A point's number
+    /// counts the nodes of the fixed path down to it.
+    #[allow(clippy::too_many_arguments)]
+    fn up(
+        &mut self,
+        side: Side,
+        fixed: Option<&Chain>,
+        arms: &[PlaceId],
+        points: Vec<(Point<F::State>, usize)>,
+        nodes: &mut Vec<PlaceId>,
+        order: &mut Vec<u32>,
+        take: &mut dyn FnMut(Chain) -> ControlFlow<()>,
+    ) -> ControlFlow<()> {
+        let alone = match side {
+            Side::Left => Past::Right,
+            Side::Right => Past::Left,
+        };
+        for (at, arm) in arms.iter().enumerate() {
+            let mut pending = points
+                .iter()
+                .filter(|(point, _)| own(point, side) == *arm)
+                .copied()
+                .collect::<Vec<_>>();
+            let mut kept = pending.iter().copied().collect::<HashSet<_>>();
+            // Steps of the other path past this one's end leave this node.
+            let mut here = Vec::new();
+            while let Some((point, count)) = pending.pop() {
+                if point.past != alone {
+                    here.push((point, count));
+                    continue;
+                }
+                for above in self.leading(point, count, fixed, side, true) {
+                    if kept.insert(above) {
+                        pending.push(above);
+                    }
+                }
+            }
+            if here.is_empty() {
+                continue;
+            }
+            nodes.push(*arm);
+            order.push(u32::try_from(at).unwrap_or(u32::MAX));
+            let flow = if let Some((parent, _)) = self.step(*arm) {
+                let mut above = Vec::new();
+                let mut kept = HashSet::new();
+                for (point, count) in here {
+                    above.extend(
+                        self.leading(point, count, fixed, side, false)
+                            .into_iter()
+                            .filter(|one| kept.insert(*one)),
+                    );
+                }
+                let arms = self.graph.arms(parent);
+                self.up(side, fixed, &arms, above, nodes, order, take)
+            } else {
+                take(Chain {
+                    nodes: nodes.iter().rev().copied().collect(),
+                    order: order.clone(),
+                })
+            };
+            nodes.pop();
+            order.pop();
+            flow?;
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// The points one step above `point` that lead to it; `stays` where that
+    /// step is the other path's alone.
+    fn leading(
+        &mut self,
+        point: Point<F::State>,
+        count: usize,
+        fixed: Option<&Chain>,
+        side: Side,
+        stays: bool,
+    ) -> Vec<(Point<F::State>, usize)> {
+        let moves = stays || point.past == Past::Neither;
+        let count = count - usize::from(moves && fixed.is_some());
+        let mut leading = Vec::new();
+        for (left, right, past) in self.above(point.left, point.right, point.past) {
+            for state in self.states(left, right, past).iter() {
+                let above = Point {
+                    left,
+                    right,
+                    past,
+                    state: *state,
+                };
+                if fixed.is_some_and(|fixed| {
+                    count.checked_sub(1).and_then(|at| fixed.nodes.get(at))
+                        != Some(&other(&above, side))
+                }) {
+                    continue;
+                }
+                if self.below(*state, point.left, point.right, point.past) == Some(point.state) {
+                    leading.push((above, count));
+                }
+            }
+        }
+        leading
+    }
+}
+
+fn own<T>(point: &Point<T>, side: Side) -> PlaceId {
+    match side {
+        Side::Left => point.left,
+        Side::Right => point.right,
+    }
+}
+
+fn other<T>(point: &Point<T>, side: Side) -> PlaceId {
+    match side {
+        Side::Left => point.right,
+        Side::Right => point.left,
+    }
+}
+
 /// How much this thread compared, which tests hold to the size of the graphs.
 #[cfg(test)]
 pub(crate) mod counted {
     use std::cell::Cell;
 
-    /// The pairs of nodes met, and the problems posed to the derivation on
+    /// The pairs of nodes met, with the nodes passed to name a slice's
+    /// elements in its base, and the problems posed to the derivation on
     /// whether two places meet.
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     pub(crate) struct Work {

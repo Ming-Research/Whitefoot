@@ -43,6 +43,7 @@ mod edges;
 mod exits;
 mod invariants;
 mod one;
+mod ranges;
 mod reads;
 mod soundness;
 mod spawn;

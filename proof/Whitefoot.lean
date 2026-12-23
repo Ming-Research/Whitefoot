@@ -36,6 +36,12 @@ import Whitefoot.Prelude.Boundary
 import Whitefoot.Prelude.Storage
 import Whitefoot.Prelude.Supplied
 import Whitefoot.Prelude.Statements
+import Whitefoot.Prelude.ReadData
+import Whitefoot.Prelude.ReadBytes
+import Whitefoot.Prelude.ReadTokens
+import Whitefoot.Prelude.ReadItems
+import Whitefoot.Prelude.ReadProof
+import Whitefoot.Prelude.Linked
 import Whitefoot.SyntaxProof.Lowered
 import Whitefoot.SyntaxProof.Embedded
 import Whitefoot.SyntaxProof.FloatInterval
@@ -163,6 +169,7 @@ import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Summaries
+import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
 import Whitefoot.StateProof.CallWrites.Observed
@@ -561,6 +568,7 @@ import Whitefoot.OwnProofs.FitEdit
 import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.RowKeeps
 import Whitefoot.OwnProofs.RowShape
+import Whitefoot.OwnProofs.RowSelection
 import Whitefoot.OwnProofs.RowBoundary
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.WaitingCreate
@@ -590,6 +598,8 @@ import Whitefoot.OwnProofs.RowControl
 import Whitefoot.OwnProofs.RowStatements
 import Whitefoot.OwnProofs.StartStep
 import Whitefoot.OwnProofs.ShareStep
+import Whitefoot.OwnProofs.OtherStrands
+import Whitefoot.OwnProofs.RowStepsAgree
 import Whitefoot.OwnProofs.UpdateTarget
 import Whitefoot.OwnProofs.UpdateReturn
 import Whitefoot.OwnProofs.OpenStateShaped
@@ -604,6 +614,7 @@ import Whitefoot.OwnProofs.SavedKeys
 import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.OwnProofs.EntryKeySets
+import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops
@@ -615,6 +626,7 @@ import Whitefoot.OpWindows
 import Whitefoot.OpTable
 import Whitefoot.OpMeaning
 import Whitefoot.OpJudgments
+import Whitefoot.ExchangeOf
 import Whitefoot.OpStatements
 import Whitefoot.OpProof.Common
 import Whitefoot.OpProof.DomainFailure
@@ -640,6 +652,7 @@ import Whitefoot.Match
 import Whitefoot.Judge
 import Whitefoot.Host
 import Whitefoot.Realize
+import Whitefoot.Renaming
 import Whitefoot.CallStatements
 import Whitefoot.Problem
 import Whitefoot.Theory
@@ -665,6 +678,12 @@ import Whitefoot.Modules.Composition
 import Whitefoot.Modules.Statements
 import Whitefoot.Modules.Acyclic
 import Whitefoot.Modules.ClosedWorld
+import Whitefoot.Modules.HeapComponents
+import Whitefoot.Modules.GraphFacts
+import Whitefoot.Modules.ScopedReads
+import Whitefoot.Modules.Locality
+import Whitefoot.Modules.ResolutionProof
+import Whitefoot.Modules.CompositionProof
 import Whitefoot.Names
 import Whitefoot.TypeShapes
 import Whitefoot.BindingKeys
@@ -757,6 +776,7 @@ import Whitefoot.TypeProof.RootBoundary
 import Whitefoot.TypeProof.RootReceivers
 import Whitefoot.TypeProof.RootProjection
 import Whitefoot.TypeProof.RootRows
+import Whitefoot.TypeProof.ValueSources
 import Whitefoot.TypeProof.RootValues
 import Whitefoot.TypeProof.RootFields
 import Whitefoot.TypeProof.TypingState
@@ -764,6 +784,11 @@ import Whitefoot.TypeProof.TypingPrefix
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.Constants
 import Whitefoot.TypeProof.ReadCongruence
+import Whitefoot.TypeProof.ViewHeaders
+import Whitefoot.TypeProof.ViewResolution
+import Whitefoot.TypeProof.ViewSlots
+import Whitefoot.TypeProof.ViewValues
+import Whitefoot.TypeProof.Views
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
@@ -887,8 +912,10 @@ import Whitefoot.TypeProof.BoundaryRoots
 import Whitefoot.TypeProof.BoundaryScopes
 import Whitefoot.TypeProof.BoundarySlots
 import Whitefoot.TypeProof.BoundaryTypes
+import Whitefoot.TypeProof.ViewSources
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
+import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per

@@ -468,6 +468,203 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
+    // [REL-6] a callee's range requirement, spelled over the caller's
+    // argument, with its first conclusion not derived.
+    RepairPair {
+        name: "draft-source-range-requirement-unproved.wf",
+        rejected: br#"fn need(value: &[u64]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..value^.len): value^[k] < 4_u64, value^[k] != 2_u64;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64]) -> result: unit pure contract {
+  requires forall low(k in 0_u64..v^.len): v^[k] < 4_u64;
+} {
+  need(value: v);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  place: Requirement\n",
+            "\n  instance: forall small(k in 0_u64..v^.len): v^[k] < 4_u64, v^[k] != 2_u64\n",
+            "\n  atom: v^[k] != 2_u64\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64, v^[k] != 2_u64;` to the function, so that each caller establishes it; or establish `forall small(k in 0_u64..v^.len): v^[k] < 4_u64, v^[k] != 2_u64` before `need(value: v)` in a counted loop over its range: write it as an invariant in the loop's header with the loop's binder as the end of the range, and let the body write each element so that it holds, or leave where a test of the element fails; a clause over several ranges takes one loop inside another\n",
+        ],
+        repaired: &[
+            br#"fn need(value: &[u64]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..value^.len): value^[k] < 4_u64, value^[k] != 2_u64;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64]) -> result: unit pure contract {
+  requires forall low(k in 0_u64..v^.len): v^[k] < 4_u64;
+  requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64, v^[k] != 2_u64;
+} {
+  need(value: v);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn need(value: &[u64]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..value^.len): value^[k] < 4_u64, value^[k] != 2_u64;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64]) -> result: unit reads(v) contract {
+  requires forall low(k in 0_u64..v^.len): v^[k] < 4_u64;
+} {
+  for (
+    i in 0_u64..v^.len,
+    invariant forall small(k in 0_u64..i): v^[k] < 4_u64, v^[k] != 2_u64
+  ) {
+    let got = v^[i];
+    if got == 2_u64 {
+      return unit;
+    }
+  }
+  need(value: v);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [REL-4, REL-6] a read in the range of the function's own requirement.
+    RepairPair {
+        name: "draft-source-range-endpoint-unproved.wf",
+        rejected: br#"fn probe(rows: &Slots<Slots<u8, 8>, 4>, at: u64, v: &[u8]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..rows^[at].len) when k < v^.len: v^[k] <= 3_u8;
+} {
+  doc "No requirement bounds the subscript the upper end of the range reads at.";
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  place: Requirement\n",
+            "\n  atom: at < rows^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires at < rows^.len;` before `requires forall small(k in 0_u64..rows^[at].len) when k < v^.len: v^[k] <= 3_u8`, so that each caller establishes it and the read in the clause's range is defined\n",
+        ],
+        repaired: &[
+            br#"fn probe(rows: &Slots<Slots<u8, 8>, 4>, at: u64, v: &[u8]) -> result: unit pure contract {
+  requires at < rows^.len;
+  requires forall small(k in 0_u64..rows^[at].len) when k < v^.len: v^[k] <= 3_u8;
+} {
+  doc "The first requirement bounds the subscript the upper end of the range reads at.";
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [REL-6] the function's own range postcondition at an exit.
+    RepairPair {
+        name: "draft-source-range-postcondition-unproved.wf",
+        rejected: br#"fn made(n: u64, v: u64) -> result: Box<Array<u64>> pure contract {
+  requires n <= 1000_u64;
+  ensures forall small(k in 0_u64..result.inner.len): result.inner[k] <= 9_u64;
+} {
+  let cells = box_array_filled::<u64>(count: n, value: v);
+  return move cells;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  place: Postcondition\n",
+            "\n  instance: forall small(k in 0_u64..result.inner.len): result.inner[k] <= 9_u64\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: change what reaches `return move cells;`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `forall small(k in 0_u64..result.inner.len): result.inner[k] <= 9_u64` holds there, or change the operation or clause that poses it\n",
+        ],
+        repaired: &[
+            br#"fn made(n: u64, v: u64) -> result: Box<Array<u64>> pure contract {
+  requires n <= 1000_u64;
+  requires v <= 9_u64;
+  ensures forall small(k in 0_u64..result.inner.len): result.inner[k] <= 9_u64;
+} {
+  let cells = box_array_filled::<u64>(count: n, value: v);
+  return move cells;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [REL-6] a loop's range invariant at an input of its header.
+    RepairPair {
+        name: "draft-source-range-invariant-unproved.wf",
+        rejected: br#"fn fill(n: u64, v: u64) -> result: Box<Array<u64>> pure contract {
+  requires n <= 1000_u64;
+} {
+  let cells = box_array_filled::<u64>(count: n, value: 0_u64);
+  for (
+    k in 0_u64..n,
+    invariant forall built(q in 0_u64..k): cells.inner[q] == v
+  ) {
+    set cells.inner[k] = n;
+  }
+  return move cells;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  place: LoopHeaderInvariant\n",
+            "\n  instance: forall built(q in 0_u64..k): cells.inner[q] == v\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: change what reaches `invariant forall built(q in 0_u64..k): cells.inner[q] == v`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `forall built(q in 0_u64..k): cells.inner[q] == v` holds there, or change the operation or clause that poses it\n",
+        ],
+        repaired: &[
+            br#"fn fill(n: u64, v: u64) -> result: Box<Array<u64>> pure contract {
+  requires n <= 1000_u64;
+} {
+  let cells = box_array_filled::<u64>(count: n, value: 0_u64);
+  for (
+    k in 0_u64..n,
+    invariant forall built(q in 0_u64..k): cells.inner[q] == v
+  ) {
+    set cells.inner[k] = v;
+  }
+  return move cells;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
     RepairPair {
         name: "draft-source-postcondition-refuted.wf",
         rejected: br#"fn small() -> result: u64 pure contract {
@@ -969,8 +1166,7 @@ fn the_new_checker_decides_each_repaired_source() {
 /// loop's own binder has the active checker's repair under the draft's rules
 /// too, whether the base input fails, as over a run that may be empty, or
 /// the next one does, as over a run whose length its type gives; and each
-/// form it offers is accepted. A function with a range clause keeps the
-/// active verdict under the draft's rules.
+/// form it offers is accepted.
 #[test]
 fn a_header_subscript_at_the_loops_binder_is_repaired_with_a_range_clause() {
     let pair = super::REPAIRS

@@ -54,7 +54,7 @@ impl Derivation for Proofs {
             return Ok(Some(Judged::whole(Outcome::Open { undecided: Vec::new() }, goal)));
         };
         let result = derive::judge_with(state, point, &goal.assuming, relation, Shortcuts::On)?;
-        Ok(Some(Judged { outcome: result.outcome, residual: result.residual, endpoint: None }))
+        Ok(Some(Judged { outcome: result.outcome, residual: result.residual, endpoint: None, conclusion: None }))
     }
 
     fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
