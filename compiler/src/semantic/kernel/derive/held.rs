@@ -16,7 +16,8 @@ use std::rc::Rc;
 
 use super::super::number::Num;
 use super::literal::{Lin, Literal, Rel};
-use super::theory::{AtomKind, Exclusions, Parts, Solved, Tags, Theory, TheoryWork, ZERO, eliminate, tightened};
+use super::points::{Point, Trail};
+use super::theory::{AtomKind, Exclusions, Parts, Solved, Tags, Theory, TheoryWork, ZERO, eliminate_along, tightened};
 
 #[derive(Clone)]
 pub(crate) struct Held<'a> {
@@ -105,23 +106,78 @@ impl<'a> Held<'a> {
         Some((holds, why))
     }
 
-    /// The trials a contradiction of the set with `literals` rests on, or
-    /// `None` where they are consistent.
-    pub(crate) fn refutes<'l>(
-        &self,
-        literals: impl IntoIterator<Item = &'l Literal>,
-        tags: &'l Tags,
-        work: &mut TheoryWork,
-    ) -> Option<Tags> {
-        self.clone().add(literals.into_iter().map(|literal| (literal, tags)), work)
+    /// An integer point at which every literal of the set is true, read off
+    /// the `trail` of the elimination that left it consistent and, for the
+    /// atoms that names not, off `near`, a point of the set before; `None`
+    /// where the integers so chosen leave a literal false.
+    pub(super) fn point(&self, trail: &Trail, near: &Point) -> Option<Point> {
+        let mut point = near.clone();
+        if !point.follow(trail) {
+            return None;
+        }
+        self.complete(&mut point);
+        // The elimination read no value an expression is kept from.
+        let excluded = self.exclusions.iter().map(|exclusion| &exclusion.literal).collect::<Vec<_>>();
+        self.moved(point, &excluded)
+    }
+
+    /// `point`, near which every inequality of the set is true, moved so that
+    /// every literal of the set and of `more` is: one atom for each of `more`
+    /// that is false, as little as that one needs. `None` where no such move
+    /// serves. Domain atoms are not looked at.
+    pub(super) fn moved(&self, mut point: Point, more: &[&Literal]) -> Option<Point> {
+        let holds = |point: &Point, literal: &Literal| point.holds(literal) != Some(false);
+        for (index, literal) in more.iter().enumerate() {
+            if holds(&point, literal) {
+                continue;
+            }
+            let (form, _) = self.solved.substituted(&literal.lin);
+            let value = point.value(&form);
+            let mut found = None;
+            'moves: for (atom, weight) in &form.terms {
+                for step in steps(&literal.rel, &value, weight) {
+                    let mut moved = point.clone();
+                    moved.set(*atom, moved.at(*atom).plus(&step));
+                    self.complete(&mut moved);
+                    if more[..=index].iter().all(|known| holds(&moved, known)) && self.bounds_hold(&moved) {
+                        found = Some(moved);
+                        break 'moves;
+                    }
+                }
+            }
+            point = found?;
+        }
+        let kept = self.bounds_hold(&point)
+            && self.exclusions.iter().all(|exclusion| holds(&point, &exclusion.literal))
+            && self.included.iter().all(|included| holds(&point, &included.0))
+            && point.is_congruent(self.atoms);
+        kept.then_some(point)
+    }
+
+    /// Gives each solved atom its solution's value at the point.
+    fn complete(&self, point: &mut Point) {
+        for (atom, solution) in &self.solved.solution {
+            let value = point.value(&solution.0);
+            point.set(*atom, value);
+        }
+    }
+
+    fn bounds_hold(&self, point: &Point) -> bool {
+        self.bounds.iter().all(|bound| !point.value(&bound.written).is_positive())
     }
 
     /// Adds literals, each with the trials it rests on: the trials a
     /// contradiction rests on, after which the set is no longer one to add
     /// to, or `None` where it stays consistent.
-    pub(crate) fn add<'l>(
+    ///
+    /// Where `consistent`, an integer point is known at which every literal
+    /// is true, so nothing is eliminated. `trail` takes what an elimination
+    /// leaves of each atom.
+    pub(super) fn add<'l>(
         &mut self,
         literals: impl IntoIterator<Item = (&'l Literal, &'l Tags)>,
+        consistent: bool,
+        trail: Option<&mut Trail>,
         work: &mut TheoryWork,
     ) -> Option<Tags> {
         work.calls += 1;
@@ -233,12 +289,12 @@ impl<'a> Held<'a> {
                 }
             }
         }
-        if changed.is_empty() {
+        if changed.is_empty() || consistent {
             return None;
         }
         let part = self.connected(&changed);
         work.literals += part.len().saturating_sub(read);
-        eliminate(part, None).err()
+        eliminate_along(part, None, trail).err()
     }
 
     /// The inequalities that share an atom with one of `changed`, directly
@@ -260,6 +316,20 @@ impl<'a> Held<'a> {
             })
             .map(|(_, bound)| bound.strict.clone())
             .collect()
+    }
+}
+
+/// The changes of an atom of coefficient `weight` that may make a literal of
+/// `rel` true whose expression has the value `value`.
+fn steps(rel: &Rel, value: &Num, weight: &Num) -> Vec<Num> {
+    let to = |wanted: &Num| wanted.minus(value).div_exact(weight);
+    match rel {
+        Rel::Le if weight.is_positive() => value.neg().div_floor(weight).into_iter().collect(),
+        Rel::Le => value.neg().div_ceil(weight).into_iter().collect(),
+        Rel::Eq => to(&Num::ZERO).into_iter().collect(),
+        Rel::Ne | Rel::Excluded(_) => vec![Num::ONE, Num::ONE.neg()],
+        Rel::Included(set) => set.iter().filter_map(to).collect(),
+        Rel::Domain { .. } => Vec::new(),
     }
 }
 

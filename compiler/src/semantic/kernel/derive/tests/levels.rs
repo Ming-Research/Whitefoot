@@ -3,6 +3,7 @@
 //! outcome.
 
 use super::super::held::Held;
+use super::super::points::{Point, Trail};
 use super::super::search::TRIAL_LEVELS;
 use super::super::theory::Tags;
 use super::properties::{atoms, literals, problem_over, shuffle};
@@ -159,19 +160,28 @@ fn settling_takes_what_the_solutions_fix() {
 #[test]
 fn literals_added_in_parts_are_decided_as_together() {
     let mut stream = Stream(0x1749_4e1d);
-    let mut refuted = 0;
+    let (mut refuted, mut pointed, mut spared) = (0, 0, 0);
     for _ in 0..4000 {
         let atoms = atoms(&mut stream);
         let literals = literals(&mut stream, atoms.len(), true, 8);
         let theory = Theory { atoms: &atoms };
         let none = Tags::default();
         let mut held = Held::new(&atoms);
+        let mut point = Point::default();
         let mut from = 0;
         while from < literals.len() {
             let upto = (from + 1 + stream.next(3) as usize).min(literals.len());
-            let found = held
-                .add(literals[from..upto].iter().map(|literal| (literal, &none)), &mut TheoryWork::default())
-                .is_some();
+            let new = literals[from..upto].iter().map(|literal| (literal, &none));
+            let consistent = from > 0 && literals[..upto].iter().all(|literal| point.holds(literal) != Some(false)) && point.is_congruent(&atoms);
+            spared += usize::from(consistent);
+            let mut trail = Trail::default();
+            let found = held.add(new, consistent, Some(&mut trail), &mut TheoryWork::default()).is_some();
+            if !found && !consistent && let Some(read) = held.point(&trail, &point) {
+                let holds = literals[..upto].iter().all(|literal| read.holds(literal) != Some(false));
+                assert!(holds && read.is_congruent(&atoms), "{read:?} for {:?} over {atoms:?}", &literals[..upto]);
+                pointed += 1;
+                point = read;
+            }
             let units = literals[..upto].iter().cloned().map(Unit::given).collect::<Vec<_>>();
             let expected = theory.contradiction(&units, &mut TheoryWork::default()).is_some();
             assert_eq!(found, expected, "{:?} then {:?} over {atoms:?}", &literals[..from], &literals[from..upto]);
@@ -182,7 +192,7 @@ fn literals_added_in_parts_are_decided_as_together() {
             from = upto;
         }
     }
-    assert!(refuted > 500, "{refuted} refuted");
+    assert!(refuted > 500 && pointed > 1000 && spared > 200, "{refuted} refuted, {pointed} points, {spared} spared");
 }
 
 /// [DER-1] step 4: a level refutes what a lower one does, a refutation
@@ -261,5 +271,31 @@ fn what_is_tried_grows_with_the_square_of_the_open_cases() {
         };
         let (refuted, work) = problem.contradictory();
         assert!(!refuted && work.trials <= 3 * 4 * count * count, "{count} facts: {} trials", work.trials);
+    }
+}
+
+/// [DER-1] step 4 asks each side of every premise again whenever a literal is
+/// added. Those still open are answered by points kept from before: a row of
+/// `n` open premises beside `n` disequalities asks the theory step in
+/// proportion to `n`, not to its square.
+#[test]
+fn premises_that_stay_open_are_asked_once() {
+    for n in [8_u32, 16, 32] {
+        let problem = Problem {
+            atoms: vec![AtomKind::Plain; 2 * n as usize + 1],
+            given: given((0..n).map(|index| Literal::unequal(&x(index), &c(0))).collect()),
+            rules: (0..n)
+                .map(|index| Rule {
+                    condition: Vec::new(),
+                    guards: vec![Literal::at_most(&x(n + index), &c(0))],
+                    conclusions: vec![Literal::at_most(&x(2 * n), &c(i128::from(index)))],
+                    reaches: true,
+                })
+                .collect(),
+            ..Problem::default()
+        };
+        let (refuted, work) = problem.contradictory();
+        assert!(!refuted);
+        assert!(work.theory.calls <= 8 * n as usize, "{n}: {work:?}");
     }
 }

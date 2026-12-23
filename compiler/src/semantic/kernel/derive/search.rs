@@ -22,14 +22,16 @@
 //! stays true as literals are added, so neither the order of the steps nor
 //! a further literal takes a refutation away.
 //!
-//! Three things answer sooner and change no answer. An item is closed, and
+//! Four things answer sooner and change no answer. An item is closed, and
 //! not tried, once one of its cases holds: that case is refuted only where
 //! the set is, and adds nothing. Before the trials of a level, one branch is
 //! followed down, the first case that settles taken at each item: a set with
 //! no open item that is not refuted at level 0 is refuted at no level, and
-//! nor is any set it extends. And a contradiction names the trials it rests
-//! on, so a case refuted without its own literals refutes the set it was
-//! tried against.
+//! nor is any set it extends. A contradiction names the trials it rests on,
+//! so a case refuted without its own literals refutes the set it was tried
+//! against. And integer points at which every literal is true show literals
+//! consistent that the theory step then need not be asked of
+//! ([`super::points`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -37,6 +39,7 @@ use std::rc::Rc;
 use super::super::number::Num;
 use super::held::Held;
 use super::literal::{AtomId, Lin, Literal, Rel, gaps};
+use super::points::{KEPT, Point, Trail};
 use super::theory::{AtomKind, Tags, TheoryWork};
 
 /// How deeply the trials of cases nest [DER-1].
@@ -152,6 +155,9 @@ struct Branch<'p> {
     /// The rules whose condition is entailed, with the trials that rests on.
     live: Vec<Option<Tags>>,
     reached: BTreeSet<AtomId>,
+    /// Integer points at which every literal is true; `None` where the theory
+    /// step is asked everything.
+    points: Option<Vec<Rc<Point>>>,
 }
 
 impl<'p> Branch<'p> {
@@ -201,10 +207,79 @@ impl<'p> Branch<'p> {
         if new.is_empty() {
             return Ok(());
         }
-        match self.held.add(new, &mut work.theory) {
-            Some(core) => Err(core),
-            None => Ok(()),
+        let near = self.near();
+        if let Some(points) = &mut self.points {
+            let literals = new.iter().map(|(literal, _)| *literal).collect::<Vec<_>>();
+            *points = std::mem::take(points)
+                .into_iter()
+                .filter_map(|point| {
+                    if literals.iter().all(|literal| point.holds(literal) != Some(false)) {
+                        return Some(point);
+                    }
+                    self.held.moved(point.as_ref().clone(), &literals).map(Rc::new)
+                })
+                .collect();
         }
+        let consistent = self.points.as_ref().is_some_and(|points| !points.is_empty());
+        let mut trail = Trail::default();
+        let wanted = (self.points.is_some() && !consistent).then_some(&mut trail);
+        let asked = wanted.is_some();
+        if let Some(core) = self.held.add(new, consistent, wanted, &mut work.theory) {
+            return Err(core);
+        }
+        if asked && let Some(point) = self.held.point(&trail, &near) {
+            self.keep(Rc::new(point));
+        }
+        Ok(())
+    }
+
+    /// A point to read another off.
+    fn near(&self) -> Rc<Point> {
+        self.points.as_ref().and_then(|points| points.last().cloned()).unwrap_or_default()
+    }
+
+    /// Keeps a point of the literals, in place of the newest where there are
+    /// enough. Each is read off the newest, and so says of a premise what that
+    /// one said except where it was asked to differ: the first and the last
+    /// of a row of questions differ most.
+    fn keep(&mut self, point: Rc<Point>) {
+        if let Some(points) = &mut self.points
+            && !points.contains(&point)
+        {
+            if points.len() == KEPT {
+                points.pop();
+            }
+            points.push(point);
+        }
+    }
+
+    /// The trials a contradiction of the literals with `more` rests on, or
+    /// `None` where they are consistent, which a point at which `more` is
+    /// true, or the newest moved to where it is, shows without the theory step.
+    fn refutes(&mut self, more: &[Literal], work: &mut Work) -> Option<Tags> {
+        if self.points.iter().flatten().any(|point| point.holds_all(more)) {
+            return None;
+        }
+        let near = self.near();
+        if self.points.as_ref().is_some_and(|points| !points.is_empty())
+            && !more.iter().any(|literal| matches!(literal.rel, Rel::Domain { .. }))
+            && let Some(point) = self.held.moved(near.as_ref().clone(), &more.iter().collect::<Vec<_>>())
+        {
+            self.keep(Rc::new(point));
+            return None;
+        }
+        let none = Tags::default();
+        let mut trail = Trail::default();
+        let mut held = self.held.clone();
+        let wanted = self.points.is_some().then_some(&mut trail);
+        let core = held.add(more.iter().map(|literal| (literal, &none)), false, wanted, &mut work.theory);
+        if core.is_none()
+            && self.points.is_some()
+            && let Some(point) = held.point(&trail, &near)
+        {
+            self.keep(Rc::new(point));
+        }
+        core
     }
 
     /// Whether `literal` is among the literals or fixed by the solutions, or
@@ -267,6 +342,8 @@ struct Run<'p> {
     joins: Vec<usize>,
     /// Whether one branch is followed down before the trials of a level.
     follow: bool,
+    /// Whether points answer what the theory step need not be asked.
+    points: bool,
     /// Every two reads that are an item, where closed items are tried too.
     closed: Option<Vec<(AtomId, AtomId)>>,
 }
@@ -300,12 +377,13 @@ impl Problem {
         (refuted, run.work)
     }
 
-    /// [`Self::contradictory_within`] with no branch followed down before the
-    /// trials and, where `closed`, the closed items tried too.
+    /// [`Self::contradictory_within`] with no point kept, no branch followed
+    /// down before the trials and, where `closed`, the closed items tried too.
     #[cfg(test)]
     pub(crate) fn contradictory_trying_all(&self, level: u8, closed: bool) -> bool {
         let mut run = self.run();
         run.follow = false;
+        run.points = false;
         run.closed = closed.then(Vec::new);
         match run.root() {
             Err(_) => true,
@@ -352,6 +430,7 @@ impl Problem {
             paired,
             joins: joins.into_iter().map(|(_, index)| index).collect(),
             follow: true,
+            points: true,
             closed: None,
         }
     }
@@ -385,9 +464,12 @@ impl<'p> Run<'p> {
         let none = Tags::default();
         let mut held = Held::new(&problem.atoms);
         let literals = problem.given.iter().map(|given| (&given.literal, &none));
-        if let Some(core) = held.add(literals, &mut self.work.theory) {
+        let mut trail = Trail::default();
+        let wanted = self.points.then_some(&mut trail);
+        if let Some(core) = held.add(literals, false, wanted, &mut self.work.theory) {
             return Err(core);
         }
+        let points = self.points.then(|| held.point(&trail, &Point::default()).map(Rc::new).into_iter().collect());
         let mut root = Branch {
             held,
             known: Rc::new(Known {
@@ -402,6 +484,7 @@ impl<'p> Run<'p> {
                 .map(|rule| rule.condition.is_empty().then(Tags::default))
                 .collect(),
             reached,
+            points,
         };
         self.reach_pairs(&mut root);
         Ok(root)
@@ -442,15 +525,18 @@ impl<'p> Run<'p> {
 
     /// Whether the literals entail `literal` or, where `both`, its negation:
     /// which of the two, with the trials that rests on.
-    fn follows(&mut self, branch: &Branch<'p>, literal: &Literal, both: bool) -> Option<Answer> {
+    fn follows(&mut self, branch: &mut Branch<'p>, literal: &Literal, both: bool) -> Option<Answer> {
         if let Some((holds, tags)) = branch.truth(literal) {
             return Some(Answer { holds, tags, new: false });
         }
-        let none = Tags::default();
+        // Only a domain atom or its negation among the literals decides it.
+        if matches!(literal.rel, Rel::Domain { .. }) {
+            return None;
+        }
         let mut because = Tags::default();
         let mut entailed = true;
         for negation in literal.negation() {
-            match branch.held.refutes([&negation], &none, &mut self.work.theory) {
+            match branch.refutes(&[negation], &mut self.work) {
                 Some(core) => because.union(&core),
                 None => {
                     entailed = false;
@@ -464,7 +550,7 @@ impl<'p> Run<'p> {
         if !both {
             return None;
         }
-        let tags = branch.held.refutes([literal], &none, &mut self.work.theory)?;
+        let tags = branch.refutes(std::slice::from_ref(literal), &mut self.work)?;
         Some(Answer { holds: false, tags, new: true })
     }
 
@@ -507,7 +593,6 @@ impl<'p> Run<'p> {
         choice: &'p Choice,
         asking: bool,
     ) -> Result<bool, Tags> {
-        let none = Tags::default();
         let mut dropped = Tags::default();
         let mut left = None;
         for case in &choice.alternatives {
@@ -516,7 +601,7 @@ impl<'p> Run<'p> {
                     return None;
                 }
                 self.work.probes += 1;
-                branch.held.refutes(case, &none, &mut self.work.theory)
+                branch.refutes(case, &mut self.work)
             });
             match refuted {
                 Some(tags) => dropped.union(&tags),
@@ -653,6 +738,12 @@ impl<'p> Run<'p> {
                 let tried = child
                     .add(case, &resting, &mut self.work)
                     .and_then(|()| self.refuted(&mut child, level - 1, depth + 1));
+                // A point of more literals is one of these.
+                for point in child.points.iter().flatten() {
+                    if branch.points.as_ref().is_some_and(|points| points.len() < KEPT) {
+                        branch.keep(Rc::clone(point));
+                    }
+                }
                 match tried {
                     // Refuted without this case, and so in every one.
                     Err(core) if !core.contains(depth) => return Err(core),

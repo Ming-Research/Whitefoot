@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use super::literal::{AtomId, Lin, Literal, Rel};
+use super::points::Trail;
 use super::super::number::Num;
 
 /// What an atom is, as far as read congruence is concerned.
@@ -590,7 +591,7 @@ impl Inequalities {
     /// Eliminates at once every atom but `keep` that only bounds of its own
     /// name, as most atoms are named by their type's range alone. `Err` where
     /// one's bounds cross.
-    fn settle_alone(&mut self, keep: Option<AtomId>) -> Result<(), Tags> {
+    fn settle_alone(&mut self, keep: Option<AtomId>, mut trail: Option<&mut Trail>) -> Result<(), Tags> {
         let mut shared = keep.into_iter().collect::<BTreeSet<_>>();
         for direction in self.0.keys().filter(|direction| direction.len() > 1) {
             shared.extend(direction.iter().map(|(atom, _)| *atom));
@@ -608,6 +609,10 @@ impl Inequalities {
             }
         }
         for (atom, bounds) in bounds {
+            if let Some(trail) = &mut trail {
+                let ends = [&bounds.0, &bounds.1].into_iter().flatten();
+                trail.push((atom, ends.map(|(bound, _)| bound.clone()).collect()));
+            }
             let (Some((upper, upper_why)), Some((lower, lower_why))) = bounds else {
                 continue;
             };
@@ -672,6 +677,15 @@ impl Parts {
 /// together only where one part is, and only the part that names `keep`
 /// bounds it, so each part is eliminated by itself.
 pub(super) fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Option<Num>, Option<Num>), Tags> {
+    eliminate_along(inequalities, keep, None)
+}
+
+/// [`eliminate`], writing down in `trail` each atom as it is taken out.
+pub(super) fn eliminate_along(
+    inequalities: Vec<(Lin, Tags)>,
+    keep: Option<AtomId>,
+    mut trail: Option<&mut Trail>,
+) -> Result<(Option<Num>, Option<Num>), Tags> {
     let mut parts = Parts::of(inequalities.iter().map(|(inequality, _)| inequality));
     let mut by_part: BTreeMap<Option<AtomId>, Vec<(Lin, Tags)>> = BTreeMap::new();
     for (inequality, why) in inequalities {
@@ -681,7 +695,7 @@ pub(super) fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) ->
     let kept = keep.filter(|keep| (*keep as usize) < parts.end()).map(|keep| parts.of_atom(keep));
     let mut range = (None, None);
     for (part, inequalities) in by_part {
-        let found = eliminate_part(inequalities, keep)?;
+        let found = eliminate_part(inequalities, keep, trail.as_deref_mut())?;
         if part.is_some() && part == kept {
             range = found;
         }
@@ -690,7 +704,11 @@ pub(super) fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) ->
 }
 
 /// [`eliminate`] of inequalities that are one part.
-fn eliminate_part(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Option<Num>, Option<Num>), Tags> {
+fn eliminate_part(
+    inequalities: Vec<(Lin, Tags)>,
+    keep: Option<AtomId>,
+    mut trail: Option<&mut Trail>,
+) -> Result<(Option<Num>, Option<Num>), Tags> {
     let mut current = Inequalities::default();
     for (inequality, why) in inequalities {
         if inequality.is_constant() {
@@ -701,7 +719,7 @@ fn eliminate_part(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Resul
         }
         current.insert(inequality, why);
     }
-    current.settle_alone(keep)?;
+    current.settle_alone(keep, trail.as_deref_mut())?;
     loop {
         // The atom with the fewest products, least identity first.
         let mut counts: BTreeMap<AtomId, (usize, usize)> = BTreeMap::new();
@@ -751,6 +769,9 @@ fn eliminate_part(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Resul
                 }
                 next.insert(combined, why);
             }
+        }
+        if let Some(trail) = &mut trail {
+            trail.push((atom, upper.into_iter().chain(lower).map(|(_, bound, _)| bound).collect()));
         }
         current = next;
     }

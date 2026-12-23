@@ -12,6 +12,7 @@
 //! - [`theory`] is step 3: equalities solved over the integers, read
 //!   congruence, and Fourier-Motzkin over the inequalities, each tightened
 //!   as it is written.
+//! - [`points`] keeps integer points that answer for the theory step.
 //! - [`join`] records each join's bounds [STATE-4].
 //! - [`shortcut`] is the decision on the part of a problem connected to its
 //!   goal, tried before the search of the whole problem; it changes which
@@ -30,6 +31,7 @@ pub(crate) mod recording;
 pub(crate) mod search;
 pub(crate) mod shortcut;
 mod held;
+mod points;
 pub(crate) mod theory;
 
 #[cfg(test)]
