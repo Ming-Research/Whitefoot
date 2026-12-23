@@ -546,7 +546,7 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
       exact (Log.same (m := m) (n := { m with ended := some _ }) rfl rfl rfl rfl).trans (.one _ _ (by rfl))
     cases fs with
     | nil =>
-      simp only [List.isEmpty_nil, Bool.and_true, ↓reduceIte] at h
+      simp only [List.isEmpty_nil, ↓reduceIte] at h
       split at h
       · cases h
       split at h
@@ -569,7 +569,7 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
         · exact .refl
         · exact (Log.emit _ _ fun _ => Log.exit _ _).trans (.same rfl rfl rfl rfl)
     | cons g rest =>
-      simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at h
+      simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h
       split at h
       · cases h
       split at h
@@ -875,6 +875,9 @@ theorem sourceLog (fine : ∀ y ∈ m.strands, Fine y) {src : StepSource} (step 
       show List.map (fun e : Event => e.kind) _ ++ List.map (fun e : Event => e.kind) _ = _
       rw [← List.map_append, ← Array.toList_append, Array.extract_append_extract]
       simp
+      exact List.take_of_length_le (by
+        rw [List.length_map, Array.length_toList]
+        exact Nat.le_max_right _ _)
   | terminate =>
     simp only [stepAt] at step
     split at step <;> try contradiction
@@ -938,10 +941,7 @@ theorem evalTest_same {hs : List ObjId} {s t : Store}
           | nil =>
             have e : t.root? r = some _ := here
             have whole := roots r (by rw [e]; rfl)
-            unfold Store.placeExists
-            show (t.rootExists r && true) = true
-            rw [whole]
-            rfl
+            simp [Store.placeExists, whole]
           | cons i path =>
             unfold Store.get? at here
             dsimp only at here

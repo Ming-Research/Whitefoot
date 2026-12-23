@@ -944,7 +944,7 @@ theorem ret (w : Ready m m1 x f fs) {results : List Owned}
     exact w.idle (Machine.emit_strands _ _ _) (by rw [Machine.emit_store]; exact .refl)
   cases fs with
   | nil =>
-    simp only [List.isEmpty_nil, Bool.and_true, ↓reduceIte] at h
+    simp only [List.isEmpty_nil, ↓reduceIte] at h
     split at h
     · cases h
     split at h
@@ -1011,7 +1011,7 @@ theorem ret (w : Ready m m1 x f fs) {results : List Owned}
           rw [e] at found'
           exact Store.root?_of_dropActivation found'
   | cons g rest =>
-    simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at h
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h
     split at h
     · cases h
     split at h
@@ -2075,7 +2075,7 @@ theorem born_owned {r : List (Place × Place)} {z : Strand P} (b : Born m r z) :
 
 /-- An activation the step ends is no strand's after it. -/
 theorem ended (w : Struct m) (hx : x ∈ m.strands) (h : Moved m L t x X new gone B) {p : Strand P}
-    (hp : p ∈ L) (old : p = X ∨ (p ∈ m.strands ∧ p.id ≠ x.id)) {a : ActId} (ha : a ∈ owned p)
+    (old : p = X ∨ (p ∈ m.strands ∧ p.id ≠ x.id)) {a : ActId} (ha : a ∈ owned p)
     (was : p = X → a ∈ owned x) : a ∉ gone := by
   intro mem
   obtain ⟨q, hq, same, own⟩ : ∃ q ∈ m.strands, q.id = p.id ∧ a ∈ owned q := by
@@ -2169,9 +2169,9 @@ theorem step (w : Struct m) (hx : x ∈ m.strands) {n : Machine P} (inv : FrameS
     rw [h.acts]
     rcases h.strands p hp with rfl | ⟨old, ne⟩ | new'
     · rcases h.turn.owned_new a ha with old | ⟨mem, _⟩
-      · exact .inr (.inr ⟨w.alive x hx a old, ended w hx h hp (.inl rfl) ha fun _ => old⟩)
+      · exact .inr (.inr ⟨w.alive x hx a old, ended w hx h (.inl rfl) ha fun _ => old⟩)
       · exact .inl mem
-    · refine .inr (.inr ⟨w.alive p old a ha, ended w hx h hp (.inr ⟨old, ne⟩) ha fun e => ?_⟩)
+    · refine .inr (.inr ⟨w.alive p old a ha, ended w hx h (.inr ⟨old, ne⟩) ha fun e => ?_⟩)
       exact absurd (e ▸ h.id) ne
     · rw [born_owned (born p new')] at ha
       exact .inr (.inl (List.mem_map.mpr ⟨p, new', (List.mem_singleton.mp ha).symm⟩))
