@@ -440,7 +440,8 @@ theorem entry_apart (d : RowContext C P Ty) (apart : entryKeysApart d.m.store d.
       simp only [root.trans inState, Bool.and_eq_true] at each
       have quiet := each.1
       simp only [Node.noLocalState, Bool.and_eq_true] at quiet
-      have none := List.all_eq_true.mp (List.all_eq_true.mp quiet.2 sa hsa) l hl
+      obtain ⟨listed, inList, _, sameLocs, _⟩ := nodeAccesses_listed _ _ _ sa hsa
+      have none := List.all_eq_true.mp (List.all_eq_true.mp quiet.2 listed inList) l (by rw [sameLocs]; exact hl)
       simp [hy] at none
 
 /-- A reference no record between an access and a later event boundary binds is

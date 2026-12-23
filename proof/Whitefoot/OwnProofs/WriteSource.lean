@@ -546,10 +546,11 @@ private theorem structural_check (d : RowContext C P Ty) {pre post : List (Ev Ty
     exact List.all_eq_true.mp h
   constructor
   · intro k sa mem nonread p place parts
-    rcases Bool.or_eq_true_iff.mp
-        (List.all_eq_true.mp accesses sa (placed_index mem (by rw [place]; simp))) with read | under
-    · exact (nonread (beq_iff_eq.mp read)).elim
-    · rw [place] at under
+    obtain ⟨listed, inList, sameKind, sameLocs, samePlace⟩ :=
+      evAccesses_listed _ _ 0 e sa (placed_index mem (by rw [place]; simp))
+    rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp accesses listed inList) with read | under
+    · exact (nonread (sameKind.symm.trans (beq_iff_eq.mp read))).elim
+    · rw [samePlace, place, sameLocs] at under
       exact covered parts under
   · rintro p dest rfl parts
     exact covered parts last

@@ -753,8 +753,8 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     rfl
   have at0 := H.reads_keep _ [] _ (RowEditEvents.allRead_resolveAccesses _ _ p) inside (by simpa using H.start)
   rw [List.nil_append] at at0
-  have quiet := RowOwners.noWrites_resolve d.context (d.captures pre).input p
-  have reads := RowEditEvents.allRead_resolveAccesses d.context (d.captures pre).input p
+  have quiet := RowOwners.noWrites_resolve (kw := d.widths) d.context (d.captures pre).input p
+  have reads := RowEditEvents.allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input p
   have held := H.held
   rw [entries, inside, RowWrites.held_skip quiet] at held
   generalize resolveAccesses d.widths d.context (d.captures pre).input p = L at inside at0 nth held quiet reads

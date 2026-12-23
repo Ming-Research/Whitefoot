@@ -135,7 +135,7 @@ theorem _root_.Kernel.joinStepShares : JoinStepShares := by
       rw [last] at eq
       rcases join with rfl | ⟨_, rfl⟩ <;> cases eq
     refine quiet_row (contextOf hfrom.1 hfrom.2.2.2.2.2 run hfr hres at' kind) ?_
-    show nodeAccesses _ a node.evs = []
+    show nodeAccesses _ _ a node.evs = []
     rw [single]
     rcases join with rfl | ⟨_, rfl⟩ <;> rfl
   have control := at'.control

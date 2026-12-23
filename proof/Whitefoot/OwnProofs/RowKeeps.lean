@@ -743,7 +743,7 @@ theorem Here.formRange {r : String} {b : RPlace Ty} {lo hi : Sym} (H : Here d pr
   split at h
   · rename_i t tb hd ht
     have ht' : d.context.body.placeTy d.context.tc b = some tb := ht
-    refine H.refs next [r] (RowEditEvents.allRead_resolveAccesses d.context (d.captures pre).input
+    refine H.refs next [r] (RowEditEvents.allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input
       (b.extend [.range tb lo hi])) ?_ ?_ rfl (fun n hn => ?_) cut'
     · simp only [evAccesses, ht']
       rfl
@@ -755,8 +755,8 @@ theorem Here.formRange {r : String} {b : RPlace Ty} {lo hi : Sym} (H : Here d pr
 theorem Here.selectRef {p : RPlace Ty} {v : Nat} {bs : List (String × Nat)}
     (H : Here d pre (.selectRef p v bs) post s prior) (next : post ≠ []) {u : Store} {prior' : List RowEvent}
     (cut' : d.boundary (pre ++ [.selectRef p v bs]) u prior') : BoundaryShaped d (pre ++ [.selectRef p v bs]) u := by
-  refine H.refs next (bs.map Prod.fst) (RowEditEvents.allRead_resolveAccesses d.context (d.captures pre).input p)
-    ?_ ?_ rfl (fun n hn => ?_) cut'
+  refine H.refs next (bs.map Prod.fst)
+    (RowEditEvents.allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input p) ?_ ?_ rfl (fun n hn => ?_) cut'
   · simp only [evAccesses, List.append_nil, List.map_map]
     rfl
   · simp [evWrites]
