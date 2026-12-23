@@ -15,6 +15,7 @@ them:
   variants of the prelude's `Bool`, `Result`, `Overflow`, `DivError` and
   `NarrowError` at a program's inventory (`hasType_bool`, `hasType_ok`,
   `hasType_err`);
+- the variant a name holding a `Bool` is, by its value (`isV_bool`);
 - the Result type each Operand types cell gives at the operand types of the
   values its row decodes;
 - each integer row's value in its type's range; a bit row's value is
@@ -193,6 +194,14 @@ theorem prelude_bool : Prelude.decls.find? (fun x => x.1 == DeclId.prelude "Bool
     some (DeclId.prelude "Bool",
       { kind := .enum, variants := [{ name := "True" }, { name := "False" }] }) := by rfl
 
+/-- The variant names of `Bool` in the order of a value's tag, `False` at 0
+and `True` at 1, at every program's inventory. -/
+theorem variantNames_bool (own : List (String × Decl)) :
+    (Inventory.of own).variantNames Ty.bool = some ["False", "True"] := by
+  show ((Inventory.of own).find? (.prelude "Bool")).map _ = _
+  rw [Inventory.of_find?_prelude own prelude_bool]
+  rfl
+
 theorem prelude_result : Prelude.decls.find? (fun x => x.1 == DeclId.prelude "Result") =
     some (DeclId.prelude "Result",
       { kind := .enum, tparams := [.none, .none],
@@ -230,6 +239,24 @@ theorem hasType_bool (own : List (String × Decl)) (b : Bool) :
   cases b
   · exact hasType_tag own (tag := 0) prelude_bool namedRow_bool rfl rfl rfl
   · exact hasType_tag own (tag := 1) prelude_bool namedRow_bool rfl rfl rfl
+
+/-- A name that holds a `Bool` is `True` exactly where its value is true, and
+`False` exactly where it is false, whatever types the program declares
+[REL-1]. -/
+theorem isV_bool (own : List (String × Decl)) {ctx : List Bound} {n : NanRule} {lay : Layouts}
+    {env : FactEnv} {x : String} {b : Bool} (h : List.lookup x env = some (Owned.bool b, Ty.bool)) :
+    evalRel (factSetting (Inventory.of own) ctx n lay) (factFrame (Inventory.of own) ctx n lay env)
+        (.isV (.name x) false "True") = some b ∧
+      evalRel (factSetting (Inventory.of own) ctx n lay) (factFrame (Inventory.of own) ctx n lay env)
+        (.isV (.name x) false "False") = some (!b) := by
+  have hl := factFrame_lookup (inv := Inventory.of own) (ctx := ctx) (n := n) (lay := lay) x env
+  rw [h] at hl
+  have hr : readAt (factSetting (Inventory.of own) ctx n lay) (factFrame (Inventory.of own) ctx n lay env)
+      false (.name x) = some (.held (.binding ([], 0) x) (.owned (Owned.bool b)), Ty.bool, false) := by
+    simp [readAt, factFrame_bound, hl]
+  have hv : (factSetting (Inventory.of own) ctx n lay).variants Ty.bool = some ["False", "True"] :=
+    variantNames_bool own
+  constructor <;> simp only [evalRel, hr, hv] <;> cases b <;> rfl
 
 theorem hasType_overflow (own : List (String × Decl)) :
     HasType (Inventory.of own) Ty.overflow (tagValue 0) :=
