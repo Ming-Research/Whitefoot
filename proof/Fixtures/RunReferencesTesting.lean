@@ -131,9 +131,9 @@ private def nine := [ones, "set v[1_u64] = 9_u64;"]
 private def calls : List Trial := [
   plain "recursion over runs" fillDecl [ones, "let x = fill(part: &v[0_u64..3_u64], n: 3_u64);", "let a = v[0_u64];", "let b = v[1_u64];",
     "let c = v[2_u64];"] [("x", [1], 0), ("a", [2], 3), ("b", [3], 2), ("c", [4], 1)],
-  plain "two runs, one read and one written" (fnText "copy(from: &[u64], to: &[u64]) -> made: u64 reads(from), writes(to)"
-      ["set to^[0_u64] = from^[0_u64];", "return to^[1_u64];"])
-    [ones, "set v[0_u64] = 7_u64;", "let x = copy(from: &v[0_u64..1_u64], to: &v[1_u64..3_u64]);", "let e = v[1_u64];", "let o = v[0_u64];",
+  plain "two runs, one read and one written" (fnText "copy(old: &[u64], fresh: &[u64]) -> made: u64 reads(old), writes(fresh)"
+      ["set fresh^[0_u64] = old^[0_u64];", "return fresh^[1_u64];"])
+    [ones, "set v[0_u64] = 7_u64;", "let x = copy(old: &v[0_u64..1_u64], fresh: &v[1_u64..3_u64]);", "let e = v[1_u64];", "let o = v[0_u64];",
      "let u = v[2_u64];"] [("x", [2], 1), ("e", [3], 7), ("o", [4], 7), ("u", [5], 1)] [([4], "e", 1)],
   plain "run read by a call an assignment takes" peekDecl (nine ++ ["let x = 0_u64;", "set x = peek(part: &v[1_u64..3_u64]);", "let y = x;"]) [("y", [4], 9)],
   plain "run read by a call that replaces an element" peekDecl (nine ++ ["set v[0_u64] = peek(part: &v[1_u64..3_u64]);", "let y = v[0_u64];"]) [("y", [3], 9)],
