@@ -12,14 +12,9 @@ public fn chained(s: Outer) -> r: unit pure contract {
   requires u.a < 10_u64;
 } doc "Carries a contract.";
 
-public fn measured(n: &[u8]) -> r: unit pure contract {
-  define d = n;
-  requires d^.len < 10_u64;
-} doc "Carries a contract.";
-
-public fn elements(n: &[u8]) -> r: unit pure contract {
-  define d = n;
-  requires forall zero(k in 0_u64..d^.len): d^[k] == 0_u8;
+public fn indexed(a: Array<u64, 4>) -> r: unit pure contract {
+  define t = a;
+  requires t[0_u64] < 10_u64;
 } doc "Carries a contract.";
 
 public fn ordered(n: &[u8]) -> r: unit pure contract {
