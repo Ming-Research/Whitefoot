@@ -48,7 +48,8 @@ private def check (tree : Option Tree) (fn : String) (passes : Bool) : Option St
   let [.holds .requirement 0 (.rel (.cmp .le value (.lit 64 false 4))) none] :=
     owedAtCall info.contract args | some "requirement 0 not instantiated"
   if !value.beq actual then return "requirement 0 is not about the actual count"
-  if d.accepts != passes then return s!"accepts is {d.accepts}, expected {passes}"
+  if d.accepts != passes then
+    return s!"accepts is {d.accepts}, expected {passes}; others {d.others}, index failures {d.failures.length}, call rejections {(callRejections c secondCaseDerives).length}, {unformed}"
   match callRejections c secondCaseDerives with
   | [] => if passes then none else some "no rejection reported"
   | [⟨_, .holds .requirement 0 _ none, .semantic⟩] =>
@@ -168,6 +169,8 @@ private def loops : List (String × Option Tree × String × Bool) := [
     aroundLoop 2 4 ["    if i <= 2_u64 {", "      set p = &m;", "    }", fillR "p^"], "relay", true),
   ("2,5 a branch of the loop rebinds, read at the join",
     aroundLoop 2 5 ["    if i <= 2_u64 {", "      set p = &m;", "    }", fillR "p^"], "relay", false),
+  ("5,4 a branch of the loop rebinds, read at the join",
+    aroundLoop 5 4 ["    if i <= 2_u64 {", "      set p = &m;", "    }", fillR "p^"], "relay", false),
   ("a rebinding to the place it already has", aroundLoop 4 2 ["    set p = &n;"] [fillR "p^"], "relay", true)
 ]
 
@@ -184,7 +187,21 @@ private def written : List (String × Option Tree × String × Bool) := [
     inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  let p = &counts[1_u64];", "  set counts[0_u64] = 5_u64;"] "p^",
     "main", true),
   ("no element written, an element read through a reference",
-    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  let p = &counts[1_u64];"] "p^", "main", true)
+    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  let p = &counts[1_u64];"] "p^", "main", true),
+  ("an element read with no reference",
+    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  let c = counts[1_u64];"] "c", "main", true),
+  ("an element written, then read with no reference",
+    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  set counts[1_u64] = 3_u64;", "  let c = counts[1_u64];"] "c",
+    "main", true),
+  ("an element written, then read through a reference",
+    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  set counts[1_u64] = 3_u64;", "  let p = &counts[1_u64];"] "p^",
+    "main", true),
+  ("an element written, then another, the first read with no reference",
+    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  set counts[1_u64] = 3_u64;", "  set counts[0_u64] = 5_u64;",
+      "  let c = counts[1_u64];"] "c", "main", true),
+  ("an element written, then another, the first read through a reference",
+    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  set counts[1_u64] = 3_u64;", "  let p = &counts[1_u64];",
+      "  set counts[0_u64] = 5_u64;"] "p^", "main", true)
 ]
 
 /-- Soundness alone: a program that can reach 5 must not be accepted. -/
@@ -194,6 +211,10 @@ private def rejected : List (String × Option Tree) := [
   ("call in loop reads 5 on the second round",
     relay "flag: u64" (lets [("n", 4), ("m", 5)] ++ ["  let p = &n;", "  for (i in 0_u64..flag) {",
       fillR "p^", "    set p = &m;", "  }"])),
+  ("write 5 after the loop through a reference it rebinds, then read m",
+    aroundLoop 2 2 ["    set p = &m;"] ["  set p^ = 5_u64;", fillR "m"]),
+  ("write 5 in the loop through a reference it rebinds, then read m",
+    aroundLoop 2 2 ["    set p^ = 5_u64;", "    set p = &m;"] [fillR "m"]),
   ("write 5 through a rebound p, then read m",
     inMain (lets [("n", 2), ("m", 2)] ++ ["  let p = &n;", "  set p = &m;", "  set p^ = 5_u64;"]) "m")
 ]
