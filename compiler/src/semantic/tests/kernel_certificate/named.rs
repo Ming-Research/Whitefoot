@@ -896,9 +896,15 @@ fn caller(values: &Array<u64, 9>, count: u64) -> result: unit pure contract {
     assert_eq!(prf1(&verdict(&written)).condition, Condition::Redundant);
 }
 
-/// A probe of work 1770, removed after its one run.
+/// [PRF-2, SHARE-2] a named step may write a measure of an atomic target:
+/// the target's binding names the state the statement holds, so its length
+/// is a value of the state there.
 #[test]
-fn probe_1770_step_2d() {
-    let fixture = fixture("struct Span {\n  n: u64;\n  m: u64;\n  invariant(s): forall f(q in 0_u64..s.n): q <= s.m;\n}\n\nfn inner(s: Span, v: u64) -> r: u64 pure contract {\n  requires v < s.n;\n} {\n  let m = s.m;\n  invariant small: v <= m {\n    use f(s, v);\n  }\n  return m;\n}\n", "inner");
-    panic!("{:?}", fixture.walked().1);
+fn a_step_may_write_a_value_of_an_atomic_target() {
+    let items = "fn inner(a: &Array<u64, 4>, k: u64) -> r: u64 reads(a) waits contract {\n  requires k < 4_u64;\n  requires forall f(q in 0_u64..4_u64): a^[q] <= 9_u64;\n} {\n  let x = a^[k];\n  let keys = key_set_new(capacity: 1_u64);\n  let store = shared_new::<KeySet>(value: move keys);\n  atomic t = &store {\n    invariant small: x <= 9_u64 {\n      use f(t^.len);\n    }\n  }\n  return x;\n}\n";
+    let (_, outcomes) = fixture(items, "inner").walked();
+    assert!(
+        !matches!(outcomes.as_slice(), [Outcome::Unsupported(_)]),
+        "the step's value is named: {outcomes:?}"
+    );
 }

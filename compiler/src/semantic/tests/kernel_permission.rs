@@ -2187,11 +2187,13 @@ fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_noth
     assert_overlaps(&source("twice"), "stall");
 }
 
-/// A probe of work 1770, removed after its one run.
+/// [PAR-3, PRF-1, SHARE-2] the two steps on `inv` separate the iterations,
+/// and the step whose instance is inactive at `Bool`, which alone names the
+/// atomic target, states nothing: the certificate holds.
 #[test]
-fn probe_1770_inactive_apart() {
+fn a_needed_certificate_may_name_an_atomic_target_in_an_inactive_step() {
     let source = include_str!("../../../../tests/conformance/next/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
-    let items = source.split("\nfn main()").next().expect("items");
+    let items = source.split("\nfn main()").next().expect("the case has a main");
     let (apart, report) = certified(items, "scatter");
-    panic!("{apart:?}\n{report}");
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
 }
