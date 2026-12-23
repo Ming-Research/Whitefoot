@@ -1,5 +1,5 @@
 fn require_ready(ready: Bool) -> result: unit pure contract {
-  requires ready;
+  requires ready is True;
 } {
   return unit;
 }
