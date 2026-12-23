@@ -317,7 +317,7 @@ theorem createKeepsSuspended : CreateKeepsSuspended := by
   have older : ∀ g ∈ callers, g.act.2 < f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
   have stored := step.stored
   refine localWriteBelow (R := R) (s := s) (a := (m.afterRow s store evs).originOf s) (name := name) (v := .handle (f.origin, (m.counts f.origin).creations))
-    (d := d) (by rw [hd]; rfl) user ?_ ?_ ?_ ?_ ?_ ?_ older written
+    (d := d) (by rw [hd]; rfl) user ?_ ?_ ?_ ?_ ?_ ?_ ?_ older written
   · rw [hd, Place.binding, Store.put_root] at stored
     rw [stateWritten_store, Machine.afterRow_store]
     exact (Option.some.inj stored).symm
@@ -335,8 +335,17 @@ theorem createKeepsSuspended : CreateKeepsSuspended := by
         exact below_of_accessible (sel.1 q (List.mem_singleton_self q)) below
       | range q es =>
         obtain ⟨a, y, rfl, sel⟩ := StackOrder.refsAfterRow reach run hres hx' (ts := es) rfl
-        exact ⟨below_of_accessible (sel.2 q rfl) below,
+        have base := sel.2 q (by simp [Held.support, RefSupport.places, Held.base])
+        exact ⟨below_of_accessible base below,
           fun z hz => below_of_accessible (sel.1 z hz) below⟩
+  · intro r x below hr q hq
+    by_cases eq : r = .state (f.origin, (m.counts f.origin).creations)
+    · subst eq
+      rw [stateWritten_store, Store.root?_setRoot_self] at hr
+      cases hr
+      simp [Held.selectors] at hq
+    · rw [stateWritten_store, Store.root?_setRoot_other _ _ eq, Machine.afterRow_store] at hr
+      exact keysAfterRow reach run hres _ r x below hr q hq
   · intro r x ts hr ht
     obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt step.reached _ _ _ hr ht
     exact ⟨i, last⟩

@@ -261,7 +261,11 @@ private theorem fields_at {t u : Ty} {heap tag ps} {n i : Nat} {s : StepR Ty}
     have hvs : c.tc.variants t = [] := by
       simpa [fieldStepTyped] using (Bool.and_eq_true_iff.mp ht).2
     refine ⟨c.tc.fields t, StepR.field, ?_, hu, rfl, fun _ _ => rfl, ?_⟩
-    · simpa only [hvs] using hf.2
+    · have nonempty : (c.tc.fields t).isEmpty = false := by
+        cases eq : c.tc.fields t with
+        | nil => simp [stepTy, eq] at hu
+        | cons => rfl
+      simpa only [hvs, nonempty, Bool.false_eq_true, and_false, ↓reduceIte] using hf.2
     · intro x pre ss
       rw [siblingReleases.go, hu]
       rfl
@@ -294,6 +298,7 @@ private theorem siblings_below [DecidableEq Ty] {x : String} {pre ss : List (Ste
     | nil => simp [movePathMatches] at hm
     | cons i is =>
       cases v <;> try solve | cases is <;> simp [Owned.setAt] at hs
+      case keyed => cases n <;> simp [fitsF] at hf
       rename_i heap tag ps
       cases n with
       | zero => simp [fitsF] at hf
@@ -768,6 +773,9 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
     exact hp
   | formRef =>
     simp only [evStep, formRef]
+    split <;> exact same_live ha rfl
+  | formEntries =>
+    simp only [evStep]
     split <;> exact same_live ha rfl
   | formRange =>
     simp only [evStep, formRange]
