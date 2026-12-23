@@ -5688,7 +5688,7 @@ example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := b
   refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
     ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_⟩
   · cases r <;> exact List.mem_cons_self
-  all_goals cases r <;> rfl
+  all_goals cases r <;> first | rfl | exact ⟨rfl, rfl⟩
 
 -- Realize the very same physical change as a nested call. Its only
 -- effect is the second reference's whole target.

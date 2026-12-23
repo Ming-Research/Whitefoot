@@ -818,7 +818,7 @@ def exTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
         return ([.eq (Affine.var (← E.key (.join j)) - Affine.ofConst (i : Int))], ← exLe E n.name y)
     else .error .none
   | .ver (.cond _ _ chosen other) =>
-    (List.range (E.selectCases n.name).length).mapM fun i => do
+    (List.range (E.selectCases n.name).length).mapM fun (i : Nat) => do
       return ([.eq (Affine.var (← E.key (.select n.name)) - Affine.ofConst (i : Int))],
         ← exLe E n.name (if i == 0 then chosen else other))
   | _ => .ok []
