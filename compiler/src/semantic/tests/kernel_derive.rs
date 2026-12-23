@@ -46,13 +46,12 @@ fn checked(items: &str, name: &str) -> (KeptForm, Vec<FormationRecord>) {
     let source = format!("{items}{MAIN}");
     let states = Recording::keeping(&[name]);
     let relations = Relations::start();
-    with_semantics(source.as_bytes(), |_| ());
+    let outcome = with_semantics(source.as_bytes(), |outcome| format!("{outcome:?}"));
     let records = relations.finish();
     let (_, kept) = states.finish();
-    let kept = kept
-        .into_iter()
-        .find(|form| form.function.name == name)
-        .unwrap_or_else(|| panic!("{name} builds an analysis phase"));
+    let kept = kept.into_iter().find(|form| form.function.name == name).unwrap_or_else(|| {
+        panic!("{name} builds an analysis phase: {}\n{items}", outcome.chars().take(2000).collect::<String>())
+    });
     (kept, records)
 }
 

@@ -34,13 +34,13 @@ impl Choosing {
         };
         // The descent, each of whose choices may also write the root.
         for (level, formed, chosen) in [(1, "", "set q = p;"), (2, "let r = &q^.a;", "set r = &q^.b;"), (3, "let s = &r^.f;", "set s = &r^.g;")] {
-            let _ = writeln!(program.text, "  {formed}");
+            program.put(2, formed);
             let condition = program.condition();
             let beside = program.write(level);
-            let _ = write!(program.text, "  if {condition} {{\n    {chosen}\n    {beside}\n  }}\n");
+            program.branch(2, &condition, &[chosen, &beside]);
             if level < 3 && program.draws.below(2) == 0 {
                 let whole = program.write(level);
-                let _ = writeln!(program.text, "  {whole}");
+                program.put(2, &whole);
             }
         }
         program.read("s^");
@@ -49,6 +49,21 @@ impl Choosing {
         }
         program.text.push_str("  set root^.pad = 9_u64;\n  return unit;\n}\n");
         program.text
+    }
+
+    /// The lines of `text`, each `indent` spaces in.
+    fn put(&mut self, indent: usize, text: &str) {
+        for line in text.lines() {
+            let _ = writeln!(self.text, "{:indent$}{line}", "");
+        }
+    }
+
+    fn branch(&mut self, indent: usize, condition: &str, statements: &[&str]) {
+        self.put(indent, &format!("if {condition} {{"));
+        for statement in statements {
+            self.put(indent + 2, statement);
+        }
+        self.put(indent, "}");
     }
 
     fn condition(&mut self) -> String {
@@ -75,7 +90,7 @@ impl Choosing {
         let mut text = write.to_owned();
         for (at, forms) in [(2, ["set r = &q^.a;", "set r = &q^.b;"]), (3, ["set s = &r^.f;", "set s = &r^.g;"])] {
             if first <= at && at <= level {
-                let _ = write!(text, "\n    {}", self.draws.one(&forms));
+                let _ = write!(text, "\n{}", self.draws.one(&forms));
             }
         }
         text
@@ -96,31 +111,36 @@ impl Choosing {
 
     fn step(&mut self) {
         let (first, second, chosen, other) = (self.write(3), self.write(3), self.choice(), self.choice());
-        match self.draws.below(6) {
-            0 => {
-                let _ = writeln!(self.text, "  {first}");
-            }
+        let form = self.draws.below(6);
+        match form {
+            0 => self.put(2, &first),
             1 => {
                 let condition = self.condition();
-                let _ = write!(self.text, "  if {condition} {{\n    {chosen}\n    {first}\n  }}\n");
+                self.branch(2, &condition, &[chosen, &first]);
             }
-            2 => {
+            2..=4 => {
                 let condition = self.condition();
-                let _ = write!(self.text, "  if {condition} {{\n    {first}\n    {chosen}\n  }} else {{\n    {second}\n  }}\n");
-            }
-            3 | 4 => {
-                let condition = self.condition();
-                let _ = write!(
-                    self.text,
-                    "  if {condition} {{\n    {chosen}\n    {first}\n  }} else {{\n    {other}\n    {second}\n  }}\n"
-                );
+                self.put(2, &format!("if {condition} {{"));
+                let (taken, passed): ([&str; 2], &[&str]) = if form == 2 {
+                    ([first.as_str(), chosen], &[second.as_str()])
+                } else {
+                    ([chosen, first.as_str()], &[other, second.as_str()])
+                };
+                for statement in taken {
+                    self.put(4, statement);
+                }
+                self.put(2, "} else {");
+                for statement in passed {
+                    self.put(4, statement);
+                }
+                self.put(2, "}");
             }
             _ => {
                 let step = self.bindings;
-                let _ = write!(
-                    self.text,
-                    "  for (t{step} in 0_u64..n) {{\n    {first}\n    if t{step} > 3_u64 {{\n      {chosen}\n      {second}\n    }}\n  }}\n"
-                );
+                self.put(2, &format!("for (t{step} in 0_u64..n) {{"));
+                self.put(4, &first);
+                self.branch(4, &format!("t{step} > 3_u64"), &[chosen, &second]);
+                self.put(2, "}");
             }
         }
         self.read("s^");

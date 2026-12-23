@@ -153,7 +153,8 @@ struct Row {
 /// same result says in a variable: written through a reference in both arms
 /// of a branch, as a field of a structure written whole, and read through a
 /// reference chosen among two fields after that; matched, and returned under
-/// a routed postcondition. The variable's program is the reference, so a goal
+/// a routed postcondition. The variable is read through a reference that names
+/// only it, which binds the payload the same way. Its program is the reference, so a goal
 /// that is open there may be open here.
 #[test]
 fn a_checked_result_read_back_says_what_it_says_in_a_variable() {
@@ -164,17 +165,18 @@ fn a_checked_result_read_back_says_what_it_says_in_a_variable() {
     ];
     let whole = "  let a = Both(l: other, r: other, pad: 1_u64);\n  let b = a;\n  let q = &a;\n  if h > 1_u64 {\n    set q = &b;\n  }\n  set q^ = Both(l: one, r: other, pad: 2_u64);\n";
     let later = format!("{whole}  let r = &q^.l;\n  if h > 2_u64 {{\n    set r = &q^.r;\n    set a.pad = 3_u64;\n  }}\n");
-    let joined = "  let r = one;\n  if h > 2_u64 {\n    set r = other;\n  }\n";
+    let single = "  let d = &one;\n";
+    let joined = "  let r = one;\n  if h > 2_u64 {\n    set r = other;\n  }\n  let d = &r;\n";
     let branch = "  let a = other;\n  let b = other;\n  let q = &a;\n  if h > 1_u64 {\n    set q = &b;\n  }\n  if h > 2_u64 {\n    set q^ = other;\n  } else {\n    set q^ = one;\n  }\n";
     let (mut faults, mut proved) = (Vec::new(), 0);
     for row in &rows {
-        for (how, setup, read, direct, variable) in [
-            ("a branch", branch, "q^", joined, "r"),
-            ("a field", whole, "q^.l", "", "one"),
-            ("a later choice", later.as_str(), "r^", joined, "r"),
+        for (how, setup, read, direct) in [
+            ("a branch", branch, "q^", joined),
+            ("a field", whole, "q^.l", single),
+            ("a later choice", later.as_str(), "r^", joined),
         ] {
             for returned in [false, true] {
-                let expected = where_ok(row, direct, variable, returned);
+                let expected = where_ok(row, direct, "d^", returned);
                 let given = where_ok(row, setup, read, returned);
                 proved += usize::from(expected == Outcome::Proved);
                 if (expected == Outcome::Proved) != (given == Outcome::Proved) {
