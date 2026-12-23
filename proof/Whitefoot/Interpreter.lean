@@ -998,14 +998,15 @@ theorem Machine.start_rootExists [Code C P] {c : C} {record : Bool} {r : Root} {
   | _ => rfl
 
 /-- The counts of the root context at the start, and of no other origin. -/
-theorem Machine.start_counts [Code C P] (c : C) (record : Bool := true) (o : StrandId) :
+theorem Machine.start_counts [Code C P] {c : C} {record : Bool} {o : StrandId} :
     (Machine.start c record : Machine P).counts o =
       if o = [] then
         { acts := (Code.entryStart c).act.2 + 1, creations := (Code.entryStart c).objects.length }
       else {} := by
   show (((if (Code.entryStart c).caller.isEmpty && (Code.entryStart c).objects.isEmpty then []
-      else [(([] : StrandId), ({ acts := (Code.entryStart c).act.2 + 1,
-        creations := (Code.entryStart c).objects.length } : Counts))]).find? (·.1 == o)).map (·.2)).getD {} = _
+      else [(([] : StrandId),
+        ({ acts := (Code.entryStart c).act.2 + 1, creations := (Code.entryStart c).objects.length } : Counts))]).find?
+          (·.1 == o)).map (·.2)).getD {} = _
   generalize Code.entryStart c = s
   cases hc : s.caller with
   | nil =>
@@ -1079,12 +1080,12 @@ theorem Machine.start_obj?_none [Code C P] {c : C} {record : Bool} {o : ObjId} :
 
 /-- An object with no record at the start has no root there. -/
 theorem Machine.start_root?_object [Code C P] {c : C} {record : Bool} {k : ObjKind} {o : ObjId}
-    (none : (Machine.start c record : Machine P).obj? o = none) :
+    (absent : (Machine.start c record : Machine P).obj? o = none) :
     (Machine.start c record : Machine P).store.root? (k.root o) = none := by
   refine Machine.start_root?_none (fun h held => ?_) (ObjKind.root_ne_constant k o)
   obtain ⟨i, x, rfl, get, _⟩ := held.objectRoot rfl
-  rw [Machine.start_obj?_of_get get] at none
-  cases none
+  rw [Machine.start_obj?_of_get get] at absent
+  cases absent
 
 /-- A record of the start's is of an object the entry's call brings, whose
 number is below the root context's count of creations. -/
