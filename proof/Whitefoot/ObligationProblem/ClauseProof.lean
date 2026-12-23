@@ -6,8 +6,8 @@ import Whitefoot.ObligationProblem.FactProof
 A clause's schema at a tuple of its bound variables is read as the clause in
 the frame that binds them to the tuple's values, its own reads the contents
 of their versions there (`atTuple_read`). So a range fact's schema holds
-where the fact does (`Base.schema_holds`), and a range clause holds where its
-schema as a goal does (`Base.clause_holds`).
+where the fact does (`Base.schema_holds`), and what a range clause owes holds
+where its schema as a goal does (`Base.clause_holds`).
 -/
 
 namespace Kernel.ObligationProblem
@@ -494,14 +494,14 @@ theorem Base.fact_binders (B : Base E v entry now hist) {J : Interp} {c : RangeC
 
 /-- A clause holds where at every tuple within its ranges its conclusions
 do. -/
-theorem Base.goal_binders (B : Base E v entry now hist) {I : Interp} {s : Schema} {c : RangeClause}
+theorem Base.goal_binders (B : Base E v entry now hist) {I : Interp} {s : Schema} {P : RelFrame σ.toRelSetting → Prop}
     (hnd : (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) : ∀ (bs : List Binder) (n : Nat) (C C' : Ctx)
     (vs pre : List Der.BVar) (ys : List Int) (g : RelFrame σ.toRelSetting), bindersTr E C true n bs = .ok (vs, C') →
     s.vars = pre ++ vs → pre.length = n → ys.length = n → C.needs = true →
     (∀ xs, xs.length = s.vars.length → xs.take n = ys → Under E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) C g (s.atTuple I xs)) →
     (∀ xs g', xs.length = s.vars.length → xs.take n = ys → Under E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) C' g' (s.atTuple I xs) →
-      InRanges (s.atTuple I xs) vs → ∀ r ∈ c.concl, concludes σ.toRelSetting g' c.guards r) →
-    holdsFrom σ.toRelSetting c g bs
+      InRanges (s.atTuple I xs) vs → P g') →
+    ReadMapProof.eachTuple σ.toRelSetting P g bs
   | [], n, C, C', vs, pre, ys, g, h, hs, hp, hy, _, U, K => by
     unfold bindersTr at h
     cases h
@@ -670,11 +670,12 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
     · cases h
   · cases h
 
-/-- A range clause holds where its schema as a goal does. -/
+/-- A range clause's conclusions hold at each tuple its guards do, their reads
+defined, where its schema as a goal holds. -/
 theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) I) {c : RangeClause}
     {s : Schema} (h : clauseTr E true [] c 64 [] = .ok s) (hord : readsOrdered s = true)
     (hnd : (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) (hs : s.holds I) :
-    Holds σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) (.range c) := by
+    ReadMapProof.Owed σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) c := by
   obtain ⟨ls, hbase, hcl⟩ := clauseTr_ok 64 [] (fun r hr => by cases hr) h
   unfold clauseWith at hcl
   obtain ⟨q, hb, hcl⟩ := bind_ok hcl
@@ -685,15 +686,14 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
   cases pure_ok hcl
   have hvars := binders_atoms hb
   refine B.goal_binders hnd c.binders 0 _ C' vars [] [] (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb rfl rfl rfl rfl (fun xs _ _ => ?_)
-    fun xs g' hx _ U' hr r hrc => ?_
+    fun xs g' hx _ U' hr r hrc hg => ?_
   · exact { below_tuple (xs := xs) hI hvars hbase with
       cond := rfl
       frame := rfl
       bound := fun _ => rfl
       locals := atTuple_read hvars hbase hnd hord
       read := fun _ h _ => by cases h }
-  · intro _ hg
-    have R0 := reading_of B (U'.asks false)
+  · have R0 := reading_of B (U'.asks false)
     have R := reading_of B (U'.asks true)
     have hgs' : c.guards.mapM (relTr E { C' with needs := false }) = .ok gs := hgs
     obtain ⟨cl, hcl, hc1⟩ := tr_mapM_of (show c.concl.mapM (conclTr E C' true ds.flatten) = .ok concls

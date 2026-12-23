@@ -1,4 +1,2 @@
-clauses: Whitefoot.ObligationProblem.ClauseProof
-measure: Whitefoot.ObligationProblem.MeasureProof
+clauses: Whitefoot.ObligationProblem.DerivesProof
 fixture: Fixtures.DerivedObligations
-state: Whitefoot Fixtures.StateCounterexamples

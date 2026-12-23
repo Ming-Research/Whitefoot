@@ -498,6 +498,14 @@ def singleTarget (st : State σ) (x : String) : Option RefTarget :=
   | [t] => some t
   | _ => none
 
+/-- Whether a target of the reference a name holds lies in a formal's
+referent, whose version agrees with the store at its observations alone
+[STATE-6]. -/
+def selectsFormal (st : State σ) (x : String) : Bool :=
+  match (st.names.lookup x).bind st.rootVer with
+  | some ver => (st.targetsOf st.nodes.length ver).any fun t => (st.formal? t.root).isSome
+  | none => false
+
 /-- Compare an index with a fixed argument or literal at its original
 value. A later binding with the same spelling does not match, and neither
 does a constant's name, at which an observation reads the constant. -/

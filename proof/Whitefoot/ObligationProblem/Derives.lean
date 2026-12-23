@@ -61,22 +61,25 @@ def entryVersion (st : State σ) (r : String) : Option String :=
   then some e else none
 
 /-- The names a map gives that are known to hold values of their types: each
-name's own value, and the referent of a reference that is no range. -/
-def mappedTyped (m : ReadMap) (us : List ReadUse) : List String :=
+name's own value whose type is no reference's, and the referent of a reference
+that is no range, where it is no formal's. -/
+def mappedTyped (st t : State σ) (m : ReadMap) (us : List ReadUse) : List String :=
   (us.filterMap fun u =>
     match u.selection with
-    | none => m.name u.root
-    | some _ => if (m.length u.root).isNone then u.mapped m else none).eraseDups
+    | none => (m.name u.root).filter fun y => (t.tyOf y).any fun ty => (σ.referent ty).isNone
+    | some _ => if (m.length u.root).isNone && !st.selectsFormal u.root then u.mapped m else none).eraseDups
 
 /-- Whether a clause, under premises, is derived in a state: the state is
-formed, each read of the clauses has a value there, and the one derivation
-derives the clause over those values. -/
+formed, no read is of a name in scope that a constant has too, each read of the
+clauses has a value there, and the one derivation derives the clause over those
+values. -/
 def derivesStated (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
   let us := (ps ++ [g]).flatMap Stated.readUses
   let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
-  st.WellFormed && (ps ++ [g]).all statedShapedB &&
+  st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
+    (ps ++ [g]).all statedShapedB &&
     match ps.mapM (Stated.checkedValues σ m · []), g.checkedValues σ m [] with
-    | some ps', some g' => derivesValues t (mappedTyped m us) ps' g'
+    | some ps', some g' => derivesValues t (mappedTyped st t m us) ps' g'
     | _, _ => false
 
 /-- The one derivation of an obligation in a state. A read is defined where it

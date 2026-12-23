@@ -1526,7 +1526,7 @@ theorem Base.join_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
         have hc : c = [] := List.isEmpty_iff.1 hf.1
         subst hc
         have h0 : v.holds ([] : Cond) = true := rfl
-        obtain ⟨i, hi, htook⟩ := B.chooses _ he h0
+        obtain ⟨i, hi, htook⟩ := B.chooses ([], j', is) he h0
         rw [(joinVal_iff (arity_recorded he hi)).2 htook]
         simpa using hi
   | select x =>
