@@ -177,8 +177,9 @@ layers still in question keep their source order.
 ### Permissions of real programs
 
 The three programs under [Programs that lose a
-permission](#programs-that-lose-a-permission), at the same commits, lose none. Main's compiler at `b52c01704` and
-the amended one write the same ledger, byte for byte (run 51335746174):
+permission](#programs-that-lose-a-permission), at the same commits, lose none.
+Main's compiler at `b52c01704` and the amended one write the same ledger, byte
+for byte (run 51335746174):
 
 | program | lines | SHA-256 of the ledger |
 |---|---|---|
