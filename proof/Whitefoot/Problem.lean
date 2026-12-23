@@ -333,6 +333,16 @@ structure Schema where
   reads : List Read := []
   family : Option Atom := none
 
+-- spec DER-1 0d84e0db94317d13
+/-- A truth value that is the result of a comparison row, a domain query row
+or a truth row [OP-17], by its tag, with the numbers of the variants `True`
+and `False` and the relation the value states [STATE-2]. -/
+structure TruthDef where
+  tag : Atom
+  yes : Nat
+  no : Nat
+  stated : Lit
+
 /-- An obligation: a relation, or a range clause. -/
 inductive Goal where
   | rel (l : Lit)
@@ -344,8 +354,8 @@ equalities over the branches taken; the bounds its joins record (STATE-4,
 computed there over their forms alone, each a form `F <= c`, so a bound
 holds no combination, disequality or exclusion to split); the range of each
 value's type; its range facts; the reads it names; the definitions of the
-versions they are of; its joins; the obligation; and the first atom it does
-not use. -/
+versions they are of; its computed truth values; its joins; the obligation;
+and the first atom it does not use. -/
 structure Problem where
   facts : List (List Lit × Lit)
   -- spec DER-2 930eac6552869c6c
@@ -354,6 +364,7 @@ structure Problem where
   schemas : List Schema := []
   reads : List Read := []
   vers : List (Nat × VerDef) := []
+  truths : List TruthDef := []
   joins : List Join := []
   goal : Goal
   next : Atom
@@ -468,10 +479,16 @@ def Join.holds (I : Interp) (j : Join) : Prop :=
     (∀ l ∈ j.cases.getD i [], Lit.holds I l) ∧
     ∀ val ∈ j.values, ∀ x, val.2[i]? = some (some x) → I.val val.1 = x.eval I.val
 
+/-- A computed truth value holds the variant `True` where the relation it
+states holds, and `False` where it does not. -/
+def TruthDef.holds (I : Interp) (t : TruthDef) : Prop :=
+  (Lit.holds I t.stated ∧ I.val t.tag = (t.yes : Int)) ∨
+    (¬ Lit.holds I t.stated ∧ I.val t.tag = (t.no : Int))
+
 /-- `I` makes the problem's state true: every fact whose condition holds,
 every join bound, every type range and every range fact; reads are the
-contents of their versions, versions are as their definitions say, and each
-join took one of its cases [STATE-1]. -/
+contents of their versions, versions and computed truth values are as their
+definitions say, and each join took one of its cases [STATE-1]. -/
 structure Model (p : Problem) (I : Interp) : Prop where
   facts : ∀ f ∈ p.facts, (∀ c ∈ f.1, Lit.holds I c) → Lit.holds I f.2
   bounds : ∀ l ∈ p.bounds, Lit.holds I l
@@ -479,6 +496,7 @@ structure Model (p : Problem) (I : Interp) : Prop where
   schemas : ∀ s ∈ p.schemas, s.holds I
   reads : ReadsCoherent I p.reads
   vers : ∀ d ∈ p.vers, VerDef.holds I d.1 p.joins d.2
+  truths : ∀ t ∈ p.truths, t.holds I
   joins : ∀ j ∈ p.joins, j.holds I
 
 def Read.atoms (r : Read) : List Atom := r.atom :: pathAtoms r.path
@@ -504,7 +522,8 @@ def VerDef.atoms : VerDef → List Atom
 conditions of its facts and of its joins' cases, its range facts'
 placeholders included. -/
 def Problem.valueAtoms (p : Problem) : List Atom :=
-  p.facts.foldl (fun acc f => acc ++ f.2.atoms) [] ++
+  p.truths.foldl (fun acc t => acc ++ t.tag :: t.stated.atoms) [] ++
+    p.facts.foldl (fun acc f => acc ++ f.2.atoms) [] ++
     p.bounds.foldl (fun acc l => acc ++ l.atoms) [] ++ p.ranges.map (·.1) ++
     p.schemas.foldl (fun acc s => acc ++ s.atoms) [] ++
     p.reads.foldl (fun acc r => acc ++ r.atoms) [] ++
