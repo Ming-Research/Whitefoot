@@ -122,7 +122,7 @@ table names the block whose merge makes the draft compiler reach the line.
 | --- | --- | --- | --- |
 | C4 | `transfer-keeps-facts` | `ent1-neg-generic-transitive-callee-postconditions`<br>`ent2-neg-placement-entries-writable-payload-field` | none |
 | C4 | `relation-shape-widened` | `ent2-neg-counted-subscript-endpoint`<br>`ent2-neg-writable-field-below-subscript-endpoint`<br>`ent2-neg-element-offset-readonly-field-endpoint` | none |
-| C5 | `renumbered` | `ent5-neg-grow-then-element-write-invariant`<br>`ent5-neg-grow-nested-old-capacity-range`<br>`ent5-neg-grow-capacity-dependent-range` | none |
+| item 1103 (type invariants with a range clause) | `renumbered` | `ent5-neg-grow-then-element-write-invariant` | none |
 | C8 | `now-redundant` | `msr4-pos-shift-quotient-digit-stored-as-byte` | none |
 | C5 | `new-case` | none | `rel2-pos-an-ensures-side-beyond-i128-is-exact` |
 | C13 (item 480), or the draft's rules forming a type invariant before the active checker's MSR-3 judgment | `renumbered` | `msr3-neg-entry-bare-type-invariant`<br>`msr3-neg-entry-ordinary-type-invariant`<br>`msr3-neg-entry-range-type-invariant` | none |
@@ -157,6 +157,9 @@ and `rel2-pos-a-strict-bound-below-the-i128-minimum-is-exact`. They are in `t1.j
 and gives a read below a page selector its value. `ent2-neg-placement-page-writable-field` then reached its target (run
 51178228769) and moved into `t1.jsonl`.
 
+#1664 let the new checker decide functions with range clauses. `ent5-neg-grow-nested-old-capacity-range` and
+`ent5-neg-grow-capacity-dependent-range` then reached their targets (run 51233935207) and moved into `t1.jsonl`.
+
 ### What #796 found
 
 The verdicts below are the draft's rules' on commit c055500a0. A rejection whose kind is the active checker's is the
@@ -168,7 +171,8 @@ active verdict a function keeps where the new checker does not decide it (`compi
 | `ent2-neg-placement-entries-writable-payload-field` | the new checker rejects at [OP-17]: the payload field read through `cell` is a value from before a later write | C4: a write through a reference read back at the written path |
 | `ent2-neg-counted-subscript-endpoint`, `ent2-neg-writable-field-below-subscript-endpoint`, `ent2-neg-element-offset-readonly-field-endpoint` | reject [ENT-2] `InvalidCountedEndpoint`, before any checker | the draft's front end dropping the active endpoint restriction [STATE-5] |
 
-The `C5` row's three `ent5-neg-grow-*` cases keep RANGE-3 (C6).
+`ent5-neg-grow-then-element-write-invariant` keeps RANGE-3: the function owes a type invariant with a range clause,
+which keeps the active verdict until item 1103.
 
 ### A bare `Bool` in a contract
 
@@ -204,8 +208,6 @@ The existing-case lines that wait (12):
 {"id": "ent2-neg-writable-field-below-subscript-endpoint", "target": {"kind": "accept"}, "rules": ["STATE-5", "OP-4"], "class": "relation-shape-widened", "why": "A counted loop's endpoints are values evaluated once before the loop [STATE-5]; no rule limits an endpoint to a tracked term, so the program's own obligations, each constant subscript within its array, are all that remain, and they are derived."}
 {"id": "ent2-neg-element-offset-readonly-field-endpoint", "target": {"kind": "accept"}, "rules": ["STATE-5", "OP-4"], "class": "relation-shape-widened", "why": "A counted loop's endpoints are values evaluated once before the loop [STATE-5]; no rule limits an endpoint to a tracked term, so the program's own obligations, each constant subscript within its array, are all that remain, and they are derived."}
 {"id": "ent5-neg-grow-then-element-write-invariant", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-6", "STATE-3", "OP-10"], "class": "renumbered", "why": "The range postcondition or type invariant is an instance owed at the return [REL-3] and not derived after the write or the capacity replacement [STATE-3], which REL-6 rejects; the old compiler cites RANGE-3, which the map merges into DER-1, a rule that rejects nothing. The verdict stays reject."}
-{"id": "ent5-neg-grow-nested-old-capacity-range", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-6", "STATE-3", "OP-10"], "class": "renumbered", "why": "The range postcondition or type invariant is an instance owed at the return [REL-3] and not derived after the write or the capacity replacement [STATE-3], which REL-6 rejects; the old compiler cites RANGE-3, which the map merges into DER-1, a rule that rejects nothing. The verdict stays reject."}
-{"id": "ent5-neg-grow-capacity-dependent-range", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-6", "STATE-3", "OP-10"], "class": "renumbered", "why": "The range postcondition or type invariant is an instance owed at the return [REL-3] and not derived after the write or the capacity replacement [STATE-3], which REL-6 rejects; the old compiler cites RANGE-3, which the map merges into DER-1, a rule that rejects nothing. The verdict stays reject."}
 {"id": "ent2-neg-placement-entries-writable-payload-field", "target": {"kind": "accept"}, "rules": ["STATE-3", "OP-17", "REL-6"], "class": "transfer-keeps-facts", "why": "A write below a subscript gives the root a new version whose read along the same path is the written value [STATE-3]; the writable field read back through a fresh reference is that value, so the addition's domain is derived. The old rule's restriction to readonly fields below a subscript is gone."}
 {"id": "msr3-neg-entry-bare-type-invariant", "target": {"kind": "reject", "rule": "REL-5", "span": {"start": 82, "end": 93}}, "rules": ["MSR-3", "REL-3", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (TYPE-11 -> REL-3); the construct or declaration is refused by its own admission condition, which no fact decides. The rejection the manifest cites as MSR-3 is REL-5's, condition 2: the entry former reads a referent with two versions [MSR-3], which only a postcondition gives, and a type invariant reads its binder at one version; the former is the smallest node whose condition fails, the span the target keeps. MSR-3 states the two versions and rejects nothing."}
 {"id": "msr3-neg-entry-ordinary-type-invariant", "target": {"kind": "reject", "rule": "REL-5", "span": {"start": 82, "end": 99}}, "rules": ["MSR-3", "REL-3", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (TYPE-11 -> REL-3); the construct or declaration is refused by its own admission condition, which no fact decides. The rejection the manifest cites as MSR-3 is REL-5's, condition 2: the entry former reads a referent with two versions [MSR-3], which only a postcondition gives, and a type invariant reads its binder at one version; the former is the smallest node whose condition fails, the span the target keeps. MSR-3 states the two versions and rejects nothing."}

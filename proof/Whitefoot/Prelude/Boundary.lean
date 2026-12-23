@@ -56,7 +56,7 @@ already the referent. A segment subscript selects a run [OP-4]. -/
 private def readMeasures (inv : Inventory) (ctx : List Bound) (roots : List (String × Ty))
     (s : Stated) : Stated :=
   let σ : RelSetting :=
-    { factSetting inv ctx .canonical Layouts.machine with
+    { factSetting inv ctx Layouts.machine with
       referent := some
       field := fun t x => if x == "inner" then (boxContent t).map (0, ·) else none
       element := fun t =>

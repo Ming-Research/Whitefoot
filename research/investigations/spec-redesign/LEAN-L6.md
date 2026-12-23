@@ -83,8 +83,12 @@ the one the trusted base owes among the trusted base's conditions.
 | `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
 | `ResultsKeptBetween` | L4, L8 | wherever a frame reaches the deduplicated node, the same activation earlier completed the first call, and no access since writes a place overlapping its destinations |
 | `ResultUntouched` | L2 (GRAM-13, ERR-3), L4 (OWN-1, OWN-7, REF-3, STOR-3), L12 (WAIT-2, WAIT-3, PAR-1) | between the exit's write and the return sink's consumption, no step of this path accesses any place overlapping the reached temporary or begins or ends its binding's activation [EXEC-2, EXEC-3] |
+| `CallTakesNothing` | L3, L4 | the step of the call that is deduplicated only reads, and no argument's release does work, so the copy in its place leaves nothing unconsumed or unreleased |
+| `RowsFollowRenaming` | #762's reading of a body into rows; EXEC-5 | the row of a renamed activation is the row, renamed (`Renaming.lean`): a row uses the identities of activations and objects only as names |
 | `LicensedCreatesNone` | L3, L4; EFF-3, EXEC-2 | no row at a point of a function the callee may run ends in a creation |
 | `LicensedSharesNone` | L3, L4; EFF-3, SHARE-3 | no such row reads or claims a one-word cell's word, closes a handle or begins an atomic statement |
+| `LicensedReadsNone` | L2, L3; EFF-3, EXEC-7 | the callee is no host function, and no such row makes a host call or is given an input |
+| `LicensedStartsNone` | L2, L3; EFF-3, WAIT-3 | no such row starts a context; an overlap site is admitted |
 
 Both premises use L4's places (`OverlapAt.places`) under the realization's
 valuation. Applying L4's results requires #762's map between the two views
@@ -164,26 +168,22 @@ reading of those rows ahead of it. An observation asks #762 and part L12 to
 mark that node in the view, admit a member's return there and nowhere else,
 and prove that the overlapped-run fixture's code realizes the program.
 
-`PureLicenceSound` (EFF-3) takes three further premises that no rule of the
-draft gives. Each is named once and its doc comment says so:
-
-| Premise | Where | What it says | The text that lacks it |
-| --- | --- | --- | --- |
-| `HostDeterministic` | `CallStatements.lean` | a host function with an empty row that does not wait gives equal outcomes for equal arguments within one permitted history | appendix B |
-| `SourceCallDeterministic` | `Realize.lean` | two calls of a function with a definition that receive equal arguments return equal results, whatever its body reads: host outcomes and writes, and input values [EXEC-7] | EFF-3's ground, which names the heap, creations and waiting calls |
-| `LicensedStartsNone` | `Realize.lean` | no row at a point of a function the callee reaches through call nodes starts a context or an overlapped run | EFF-3, which asks no new storage identity [EXEC-2] and says nothing of a started strand |
-
+Every premise of `PureLicenceSound` on the callee's code states a condition
+EFF-3 sets on a licensed call. `LicensedReadsNone` and `LicensedStartsNone`
+state its last two: executing the call reads no input of the execution
+[EXEC-7] and executes no starting call [WAIT-3]. With them a licensed call
+makes no host call and calls with equal arguments return equal results, which
+earlier forms of the statement took as premises the draft did not give.
 `LicensedSharesNone` is given by rules of the draft: EFF-3's boundary that
 reaches no one-word cell excludes the word's reads and claims, and a
 licensed call is not a waiting call, so by WAIT-1 nothing it may run waits,
 while a close of a handle is a call of `shared_close`, a waiting function of
 appendix A, and an atomic statement is a waiting step [SHARE-2].
 
-The two premises of the code, `LicensedCreatesNone` and
-`LicensedSharesNone`, are stated over the rows at the points of the functions
-the callee may run, as `LicensedStartsNone` is: a row is what a step at its
-point does (`execRow`), so a row that ends in no creation and makes no shared
-access gives no step taken there a new object or a shared effect.
+The four premises of the code are stated over the rows at the points of the
+functions the callee may run (`CalleePoint`): a row is what a step at its
+point does (`execRow`), so a row that ends in no creation, no host call and no
+start and makes no shared access gives no step taken there one.
 
 ## Joining the parts built beside L6
 
@@ -230,11 +230,11 @@ access gives no step taken there a new object or a shared effect.
     context a binding statement started hands its results to that binding
     under FN-1's count (`whyResults`), and a self-tail transfer's releases
     are admitted as a release's are.
-  - Events carry their origin. The histories' checks and maps
-    (`wellFormedFrom`, `dropCalls`, `renumberHost`) know a call by its
-    origin and count, `normalizeHost` leaves out a `hostNow` event's
-    accesses, whose places name activations, and `HostDeterministic` reads
-    `hostNow` events. The host's termination event names the root context
+  - Events carry their origin. The histories' check (`wellFormedFrom`)
+    knows a call by its origin and count, and `Event.hostRename`, which
+    `PureLicenceSound` compares histories by, leaves out a
+    `hostNow` event's accesses, whose places name activations. The host's
+    termination event names the root context
     as its strand and its origin, whatever activation that context runs.
   - L12's `MemberReordering` also keeps the host's writes and termination,
     and its fixtures' explorer tries the host's steps too.
@@ -404,10 +404,10 @@ against the host's production of an outcome:
 - L6's `ForwardedFailureReturned` speaks of every finite prefix after
   the exit. Termination can leave releases pending and the failure saved.
   Only a return step that actually runs owes delivery to the caller.
-- L6's `PureLicenceSound`: the inputs of the deduplicated code may place the
-  termination at a count shifted by the host calls it leaves out
-  (`OnlyCountedInputsDiffer`), and the end status is compared, so a
-  terminated execution is matched as one that ends otherwise is.
+- L6's `PureLicenceSound`: the termination stays at its count of host
+  effects, which a licensed call, making none, does not change, and the end
+  status is compared, so a terminated execution is matched as one that ends
+  otherwise is.
 - L12's `PermissionKeepsInOrder`: (a) stays true. An execution that
   overlaps nothing pushes every member's frame at the site, so
   `MembersReturned` holds of a terminated one only where the termination
@@ -538,45 +538,37 @@ against the host's production of an outcome:
 - **`exit_now`.** HOST-2's context end by a waiting host call is a call event
   followed by the context end event in one step (`Control.endExecution`),
   as SKELETON's S3 lists them.
-- **EFF-3's licence.** The licensed callee may be a host function or a
-  function with a definition. Deduplicating a call removes the steps and
-  host calls it would make, and since the deduplicated node runs in every
-  activation, in a loop or in each call of its function, it may remove
-  several runs of a context's host calls and steps and shift every later
-  count of that context, by runs that need not be adjacent.
-  `PureLicenceSound` therefore uses a form with no indices: the deduplicated
-  code runs under some inputs that differ from the original's only where
-  those shifted counts key them (`OnlyCountedInputsDiffer`: the host's
-  outcomes, writes and order, the count at which the host terminates, input
-  values and exhaustion; the implementation's choice at each overlap site
-  is the same, since it is keyed by an origin's count of sites and a
-  licensed callee's code starts no overlapped run), and the two histories are compared with the events
-  of the host functions the callee reaches through call nodes left out of
-  both (`hostReach`, the callee itself when it is a host function;
-  `dropCalls`) and each context's remaining host calls numbered by their
-  order of occurrence (`normalizeHost`), together with the end status.
-  Events name no activation, so calls of those host functions made outside
-  the deduplicated call are left out too; and a produced outcome carries the
-  values the host writes and not their places, so the activations a
-  deduplicated call of a function with a definition does not begin, which
-  renumber the later activations of its context, change no event. Every
-  other host call's outcome and writes are in the compared lists, so they
-  pin those inputs; the reached host calls the deduplicated code keeps, the
-  input values and exhaustion are in neither and reach the execution only
-  through what it then does. That the callee's results equal what the
-  original received is a premise: `HostDeterministic` for a host callee,
-  `SourceCallDeterministic` for a callee with a definition; and
-  `LicensedStartsNone` keeps a deduplicated call from leaving out a strand,
-  whose host effects are observable and whose leaving out renumbers the
-  strands its context starts later. EFF-3's conditions on the callee's code,
-  that it creates no object and makes no shared effect, are the premises
-  `LicensedCreatesNone` and `LicensedSharesNone`, and that the first call's
-  results stay in its destinations until the second is `ResultsKeptBetween`.
-  `Fixtures/Dedup.lean` runs three programs on both codes and proves each
-  pair a case of the statement; its `ResultsKeptBetween` examples check, by
-  the kernel's evaluation, every machine of the root context's run, which
-  holds every machine an execution reaches when only the root context
-  steps.
+- **EFF-3's licence.** The licensed callee is a function with a definition: a
+  host function's call reads its outcome, an input. Deduplicating a call
+  removes its steps, its activation and, where the callee reaches an overlap
+  site, a count of sites and the origins of the site's members; since the
+  deduplicated node runs in every activation, in a loop or in each call of its
+  function, it may remove several runs of each. No host call is removed, so
+  every count of host calls and of the inputs stays. What changes is the names
+  of the members and contexts the same origin starts later.
+  `PureLicenceSound` therefore gives the deduplicated code the same inputs and
+  compares the same history and end, both under one renaming of strands
+  (`Inputs.rename`, `SameObserved` in `Renaming.lean`), and chooses anew only
+  the exhaustion, keyed by a strand's count of steps, and the overlap choice,
+  keyed by an origin's count of sites.
+  The renaming needs two premises. The rows use identities only as names
+  (`RowsFollowRenaming`): a row that returned its activation's number would
+  show the activations left out. And the callee's row covers its accesses
+  (`RowCoverHyp`), without which an empty row would not say that the callee
+  reads nothing of its caller. An overlap site in the callee gives one result
+  under either choice by `SafeRuns`, `CellsAccumulate` and `CellsLawfulIn`.
+  The copy that replaces the call consumes no argument, so the call's own step
+  only reads (`CallTakesNothing`); a compiler that deduplicates a call taking
+  an argument releases the argument as well.
+  `Fixtures/Dedup.lean` runs four programs on both codes: a loop, for which it
+  proves the premises of the calls and of the callee's code; a callee with an
+  overlap site before a site and a started context of the caller, where the
+  renaming moves two strands; a callee that reads a clock, which
+  `LicensedReadsNone` refuses and whose deduplication changes the status; and
+  the row that returns its activation's number. Its `ResultsKeptBetween`
+  example checks, by the kernel's evaluation, every machine of the root
+  context's run, which holds every machine an execution reaches when only the
+  root context steps.
 - **The places a call names at a step.** A strand's step reads a cell's copy
   in place of the cell (`Place.redirectBy`), and part L4's places read the
   store as the code names it. `Fixtures/CallPlaces.lean` proves

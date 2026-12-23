@@ -34,12 +34,12 @@ def statusOf : Held → Option Int
 /-- The provisional operation rows: the host function `exit_status` and the
 prelude function `array_filled`, the model's stand-in
 (`arrayFilledRow`, `Whitefoot/ArrayRows.lean`); every operation of the table is part L5's
-(`tableOperation`), its NaN bits the canonical rule's. -/
+(`tableOperation`). -/
 def operation (row : String) (targs : List String) (xs : List Owned) : Except String Owned :=
   match row, targs, xs with
   | "std::process::exit_status", [], [.int 8 false c] => .ok (statusV c)
   | "array_filled", [t, n], [.int bits signed v] => arrayFilledRow [t, n] [.int bits signed v]
-  | _, _, _ => tableOperation NanRule.canonical row targs xs
+  | _, _, _ => tableOperation row targs xs
 
 /-- Whether a name spells a value row of the operation table. -/
 def isTableRow (n : String) : Bool :=
