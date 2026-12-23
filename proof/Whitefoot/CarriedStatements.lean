@@ -186,8 +186,9 @@ on nonempty paths, for the `e` steps and `d` declared invariants of its
 graph. Over the positions of a program that are within the limit, the sum is
 at most a product of three numbers of the program: `positions` bounds how
 many there are, `steps` the steps and `decls` the declared invariants of all
-its type instances. Bounding the three in the written program's size belongs
-to the limit on generic expansion (#1094). -/
+its type instances. The three stay premises: the limit on generic expansion
+(#1094) bounds the instances one module's input generates, and no bound holds
+for a program whose levels lie in the bodies of different modules. -/
 def CarryLimitTotal : Prop :=
   ∀ (base : RelSetting) (inp : CarryInputs base), SameTypes base → Closed base inp →
     (∀ T ∈ inp.instances, WithinCarryLimit base inp T → carriedBelow base inp T ≤
