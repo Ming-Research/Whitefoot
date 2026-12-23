@@ -108,6 +108,13 @@ fn a_cycle_that_an_earlier_declaration_boxes_is_refused_at_its_own_field() {
             "\"L\", \"R\"",
         ),
         ("struct S {\n  up: Box<S>;\n  next: S;\n}\n", "next: S;", "\"S\""),
+        // `A`, still being formed when the cycle is met, is a part of `B`.
+        ("struct A {\n  up: Box<B>;\n}\n\nstruct B {\n  a: A;\n  next: B;\n}\n", "next: B;", "\"B\""),
+        (
+            "struct Outer<T: drop> {\n  v: T;\n  b: Box<G<T>>;\n}\n\nstruct G<T: drop> {\n  v: T;\n  next: G<T>;\n}\n\nstruct Use {\n  o: Outer<u8>;\n}\n",
+            "next: G<T>;",
+            "\"G<u8>\"",
+        ),
     ]);
 }
 
