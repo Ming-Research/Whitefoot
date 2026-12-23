@@ -85,8 +85,10 @@ struct Counted {
 /// beside `probe`, and `probe`'s last statements, where `CHOSEN` is a
 /// reference a join at every level formed and `OTHER` the path of a place
 /// apart from each it may name.
-/// The statements read no value through `CHOSEN` after the judgment: such a
-/// read asks what each place it may name holds, which is no judgment's work.
+///
+/// The statements read no value through `CHOSEN` where they can do without: a
+/// value read there is one for each path, and what a proof over such values
+/// costs is no work of a judgment.
 struct Growing {
     name: &'static str,
     leaf: &'static str,
@@ -165,10 +167,10 @@ impl Growing {
 /// [OWN-7] the pairs of places a judgment meets and the conditions it poses
 /// grow with the joins a reference passes, and not with its paths, which
 /// double at each join; the judgments grow with the events and the
-/// references held at them.
-fn grows_with_the_joins(growing: &Growing) {
+/// references held at them. Each of `levels` is two more than the one before.
+fn grows_with_the_joins(growing: &Growing, levels: &[usize]) {
     let mut before: Option<Counted> = None;
-    for levels in [4, 6, 8] {
+    for levels in levels.iter().copied() {
         let counted = growing.counted(levels);
         eprintln!("{} at {levels} levels: {counted:?}", growing.name);
         if let Some(fewer) = before {
@@ -187,60 +189,67 @@ fn grows_with_the_joins(growing: &Growing) {
 
 #[test]
 fn two_arguments_of_a_call_are_judged_with_work_that_grows_with_the_joins() {
-    grows_with_the_joins(&Growing {
+    let growing = Growing {
         name: "two arguments of a call [EFF-5]",
         leaf: "value: u64;",
         beside: "fn put(first: &L0, second: &L0) -> result: unit writes(first), writes(second) {\n  set first^.value = 1_u64;\n  set second^.value = 2_u64;\n  return unit;\n}\n",
         parameters: "",
         row: "",
         last: "  put(first: CHOSEN, second: &OTHER);\n  return 0_u64;\n",
-    });
+    };
+    grows_with_the_joins(&growing, &[4, 6, 8]);
 }
 
 #[test]
 fn a_reference_after_a_write_is_judged_with_work_that_grows_with_the_joins() {
-    grows_with_the_joins(&Growing {
+    let growing = Growing {
         name: "a reference after a write [REF-2]",
         leaf: "value: u64;",
         beside: "",
         parameters: "",
         row: "",
         last: "  let kept = &CHOSEN^.value;\n  set OTHER = L0(value: 0_u64);\n  let again = &kept^;\n  return 0_u64;\n",
-    });
+    };
+    grows_with_the_joins(&growing, &[4, 6, 8]);
 }
 
 #[test]
 fn an_exchange_is_judged_with_work_that_grows_with_the_joins() {
-    grows_with_the_joins(&Growing {
+    let growing = Growing {
         name: "the places of an exchange [OP-11]",
         leaf: "value: u64;\n  next: Option<Box<L0>>;",
         beside: "",
         parameters: "",
         row: "",
         last: "  let parent = &OTHER;\n  match parent^.next {\n    Some(value: child) => {\n      swap(first: CHOSEN, second: &child^.inner);\n    }\n    None() => {\n    }\n  }\n  return 0_u64;\n",
-    });
+    };
+    grows_with_the_joins(&growing, &[4, 6, 8]);
 }
 
 #[test]
 fn entries_after_a_write_of_a_key_set_are_judged_with_work_that_grows_with_the_joins() {
-    grows_with_the_joins(&Growing {
+    // The formation states the length it reads through the reference.
+    let growing = Growing {
         name: "entries after a write of a key set [REF-2, SHARE-2]",
         leaf: "keys: KeySet;",
         beside: "const names: Array<u8, 2> =[97_u8, 98_u8];\n",
         parameters: "m: &ConcurrentHashMap<u8>, ",
         row: "reads(m), ",
         last: "  let entries = &m^[CHOSEN^.keys];\n  key_set_insert(keys: &OTHER.keys, key: &names[0_u64..1_u64]);\n  return entries^.len;\n",
-    });
+    };
+    grows_with_the_joins(&growing, &[2, 4]);
 }
 
 #[test]
 fn a_page_after_a_call_on_another_window_is_judged_with_work_that_grows_with_the_joins() {
-    grows_with_the_joins(&Growing {
+    // The page's bound is a length read through the reference.
+    let growing = Growing {
         name: "a page after a call that shortens another window [REF-2, OP-10]",
         leaf: "window: Box<Paged<u64>>;",
         beside: "fn drop_last(window: &Paged<u64>) -> result: unit writes(window.last), writes(window.len) contract {\n  requires window^.len > 0_u64;\n} {\n  let old = take_back(window: window);\n  return unit;\n}\n",
         parameters: "",
         row: "",
         last: "  if CHOSEN^.window.inner.pages.len > 0_u64 {\n    if OTHER.window.inner.len > 0_u64 {\n      let page = &CHOSEN^.window.inner.pages[0_u64];\n      drop_last(window: &OTHER.window.inner);\n      let again = &page^[0_u64..0_u64];\n    }\n  }\n  return 0_u64;\n",
-    });
+    };
+    grows_with_the_joins(&growing, &[2, 4]);
 }
