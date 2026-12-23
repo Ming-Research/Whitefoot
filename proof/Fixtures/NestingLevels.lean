@@ -1,0 +1,283 @@
+import Whitefoot.ConcurrencyProof.SerialBack
+import Fixtures.CleanupTransfer
+import Fixtures.MemberOrigins
+
+/-!
+# The seven parts between adjacent levels, decided on scripts
+
+`Whitefoot/ConcurrencyProof/SerialLevels.lean` relates a serial execution of
+a choice one level of nesting down with one of the level above, and seven
+statements say how the steps of either side match. `levelReport` walks every
+pair of machines the two sides reach together from the start of a script: it
+takes each serial step above, asks its part for the step below, and asks
+`SerialBack` at each pair. It gives the kinds of step it met, so a guard also
+says that a part's steps were taken, or the first failure.
+-/
+
+namespace Probe.NestingLevels
+
+open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
+  Probe.ConcurrencyLemmas Probe.MemberSteps
+
+variable {C P Q : Type} [Code C P] [BEq P]
+
+/-- A launch at a differing site, with its members' strands. -/
+abbrev Launch (P : Type) := MemberSite P × List StrandId
+
+/-- The launch a step makes at a site that an origin of length `L` reached
+and whose permission is taken. -/
+def launchOf (c : C) (L : Nat) (n n' : Machine P) : StepSource → Option (Launch P)
+  | .strand s =>
+    match n.strand? s, n'.strand? s with
+    | some st, some st' =>
+      match st.pending, st.mode, st.frames, st'.mode with
+      | [], .run, f :: _, .joining ids _ _ =>
+        match execRow st.reach (Code.rowAt c f.point f.act) n.store [] with
+        | .ok store _ (.overlap entries cells next) =>
+          if f.origin.length == L then
+            some ({ before := n, starter := st, frame := f, entries, cells, next, store, start := n' }, ids)
+          else none
+        | _ => none
+      | _, _, _, _ => none
+    | _, _ => none
+  | _ => none
+
+/-- The launches with the one of a step, which replaces an earlier one of the
+same starter. -/
+def withLaunch (c : C) (L : Nat) (ls : List (Launch P)) (n n' : Machine P) (s : StepSource) : List (Launch P) :=
+  match launchOf c L n n' s with
+  | some l => l :: ls.filter (·.1.starter.id != l.1.starter.id)
+  | none => ls
+
+/-- What `MemberPosition` and `MemberControl` ask of strand `z` of `n` and of
+the run alone at `u`, but for the storage `membersMatched` compares. -/
+def positionB (n u : Machine P) (z : Strand P) : Bool :=
+  match u.strand? z.id with
+  | some t =>
+    Probe.Determinism.listSame Probe.Determinism.frameSame z.frames t.frames &&
+      z.completed == t.completed && z.redirect == t.redirect &&
+      Probe.Determinism.listSame Probe.Determinism.pendingSame
+        (z.pending.filter (Pending.programPlace n)) (t.pending.filter (Pending.programPlace u)) &&
+      n.origins.all fun (o, k) => !z.id.isPrefixOf o || Probe.Determinism.countsSame k (u.counts o)
+  | none => false
+
+/-- The records `LevelSite.Open` admits for a launch whose starter still
+waits at its join in `n`: one for each position of the running member. -/
+def openAt (c : C) (env : Env) (n : Machine P) (l : Launch P) : List (LevelSite P) :=
+  let site := l.1
+  let base : LevelSite P := { site, ids := l.2, actual := site.start, varied := site.start }
+  match (base.split n).2, base.reduced n with
+  | [], some _ => [base]
+  | z :: later, some r =>
+    let copies := (List.range site.cells.length).zip site.cells |>.foldl (fun s (i, cl) =>
+      s.setRoot (copyPlace (z.id, 0) i).root (r.store.get? (site.starter.reached cl.cell))) site.start.store
+    let us := alone c env.solo z.id 30 site.start
+    let vs := alone c env.solo z.id 30 { site.start with store := copies }
+    if later.all fun x => strandOptSame (site.start.strand? x.id) (some x) then
+      (us.zip vs).filterMap fun (u, v) =>
+        if positionB n u z && strandOptSame (v.strand? z.id) (u.strand? z.id) &&
+            v.trace.toList == u.trace.toList then
+          some { base with actual := u, varied := v }
+        else none
+    else []
+  | _, none => []
+
+/-- Every choice of records for the sites whose starters wait in `n`. A site
+with no member may be left out. -/
+def openChoices (c : C) (env : Env) (n : Machine P) (ls : List (Launch P)) : List (List (LevelSite P)) :=
+  (ls.filter fun l => (n.strand? l.1.starter.id).any fun st =>
+    match st.mode with
+    | .joining ids _ next => ids == l.2 && next == l.1.next
+    | _ => false).foldl (fun acc l =>
+      (openAt c env n l).flatMap (fun o => acc.map (· ++ [o])) ++ if l.2.isEmpty then acc else []) [[]]
+
+/-- `Machine.LevelSame` decided. An object's walk is a function the code
+fixes: only whether there is one is compared. -/
+def levelSameB (m n : Machine P) : Bool :=
+  let bare := fun (st : Strand P) => { st with steps := 0 }
+  sameStoreTest m.store n.store &&
+    m.store.acts.all (n.store.acts.contains ·) && n.store.acts.all (m.store.acts.contains ·) &&
+    ((m.objects ++ n.objects).map (·.1)).all (fun o =>
+      m.obj? o == n.obj? o && (m.walk? o).isSome == (n.walk? o).isSome) &&
+    ((m.origins ++ n.origins).map (·.1)).all (fun o => Probe.Determinism.countsSame (m.counts o) (n.counts o)) &&
+    ((m.strands ++ n.strands).map (·.id)).all (fun s =>
+      strandOptSame ((m.strand? s).map bare) ((n.strand? s).map bare)) &&
+    m.members.all (n.members.contains ·) && n.members.all (m.members.contains ·) &&
+    (history m.trace).map Event.proj == (history n.trace).map Event.proj &&
+    heldSame m.ended n.ended && m.endedByHost == n.endedByHost &&
+    m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends && m.record == n.record
+
+/-- `LevelRelated` decided, the launches being those of `n`'s execution. -/
+def relatedB (c : C) (env : Env) (L : Nat) (ls : List (Launch P)) (m n : Machine P) : Bool :=
+  (openChoices c env n ls).any fun os =>
+    (n.strands.all fun st => n.members.all fun (z, _) =>
+      !n.levelMember L z || !st.mode.joins z || os.any (·.site.starter.id == st.id)) &&
+      match n.lower L os with
+      | some r => levelSameB m r
+      | none => false
+
+/-- `SiteReady` decided. -/
+def siteReadyB (L : Nat) (n : Machine P) (s : StrandId) : Bool :=
+  (n.strand? s).any fun st => !st.completed && st.pending.isEmpty &&
+    match st.mode with
+    | .joining ids _ _ => ids.any (n.levelMember L) && (waitingAtJoin n ids).isNone
+    | _ => false
+
+def noneReady (L : Nat) (n : Machine P) : Bool := n.strands.all fun st => !siteReadyB L n st.id
+
+/-- The machines of two serial executions at adjacent levels, and the
+launches of the upper one at the sites that differ. -/
+structure Pair (P : Type) where
+  low : Machine P
+  high : Machine P
+  launches : List (Launch P)
+
+/-- The serial steps from `m`. -/
+def serialFrom (c : C) (env : Env) (m : Machine P) : List (StepSource × Machine P) :=
+  (stepsFrom c env m).filter fun (s, _) => serialOk m s
+
+/-- The kind of a serial step above and the pairs its part gives: at a ready
+differing site only the pair with the same machine below, at another join
+that or a step below, and for every other kind a step below. -/
+def matchStep (c : C) (env : Env) (L : Nat) (p : Pair P) (s : StepSource) (n' : Machine P) :
+    SerialKind × List (Pair P) :=
+  let kind := serialKind c p.high s
+  let launches := withLaunch c L p.launches p.high n' s
+  let ready := siteReadyB L p.high s.concerns
+  let stay := if kind == .join && relatedB c env L launches p.low n' then [p.low] else []
+  let moved := if ready then [] else
+    ((serialFrom c (env.below L) p.low).map (·.2)).filter fun m' => relatedB c env L launches m' n'
+  (kind, (stay ++ moved).map fun m' => { low := m', high := n', launches })
+
+/-- The pair after the joins that leave the machine below as it is. -/
+def joined (c : C) (env : Env) (L : Nat) : Nat → Pair P → Pair P
+  | 0, p => p
+  | k + 1, p =>
+    match (serialFrom c (env.below (L + 1)) p.high).find? fun (s, n') =>
+        serialKind c p.high s == .join && relatedB c env L p.launches p.low n' with
+    | some (_, n') => joined c env L k { p with high := n' }
+    | none => p
+
+/-- The first part of `SerialJoin` at a pair: each ready differing site is
+joined by a serial step. -/
+def readyJoins (c : C) (env : Env) (L : Nat) (p : Pair P) : Bool :=
+  p.high.ended.isSome || p.high.strands.all fun st => !siteReadyB L p.high st.id ||
+    (serialOk p.high (.strand st.id) &&
+      (stepAt c (env.below (L + 1)) p.high (.strand st.id)).any (relatedB c env L p.launches p.low))
+
+/-- The three parts of `SerialBack` at a pair. -/
+def backB (c : C) (env : Env) (L : Nat) (p : Pair P) : Bool × Bool × Bool :=
+  let lo := env.below L
+  let hi := env.below (L + 1)
+  let m := p.low
+  let n := p.high
+  let q := joined c env L 6 p
+  let steps := (serialFrom c lo m).all fun (_, m') =>
+    (serialFrom c hi q.high).any fun (s, n') =>
+      relatedB c env L (withLaunch c L q.launches q.high n' s) m' n' && (n'.ended.isNone || noneReady L n')
+  let returned := !(Probe.Determinism.isFinal c lo m && membersReturnedB m && (n.ended.isNone || noneReady L n)) ||
+    (relatedB c env L q.launches m q.high && Probe.Determinism.isFinal c hi q.high &&
+      membersReturnedB q.high && sameStoreTest m.store q.high.store)
+  let ends := !noSerialStepB c hi n n ||
+    (noSerialStepB c lo m m &&
+      (n.objects.all fun (o, _) => n.strands.any (·.holding.contains o) ||
+        (!m.strands.any (·.holding.contains o) &&
+          heldSame (m.store.root? (.state o)) (n.store.root? (.state o)))) &&
+      (!settledB n || (settledB m && sameStoreTest m.store n.store)))
+  (steps, returned, ends)
+
+/-- The pairs from `ps` on, each once, walked level by level. Gives the kinds
+met with the number of steps of each, or what failed first. -/
+def walkPairs (c : C) (env : Env) (L : Nat) : Nat → List (Pair P) → List SerialKind → Except String (List SerialKind)
+  | 0, ps, met => if ps.isEmpty then .ok met else .error "out of fuel"
+  | k + 1, ps, met =>
+    if ps.isEmpty then .ok met else
+    let bad := ps.findSome? fun p =>
+      if !readyJoins c env L p then some s!"a ready join, {p.high.trace.size} events" else
+      match backB c env L p with
+      | (true, true, true) => none
+      | b => some s!"back {b}, {p.high.trace.size} events"
+    match bad with
+    | some e => .error e
+    | none =>
+      let next := ps.flatMap fun p =>
+        (serialFrom c (env.below (L + 1)) p.high).map fun (s, n') => (p, matchStep c env L p s n')
+      match next.find? (·.2.2.isEmpty) with
+      | some (p, kind, _) => .error s!"{reprStr kind} not matched, {p.high.trace.size} events"
+      | none =>
+        let ps' := (next.flatMap (·.2.2)).foldl (fun acc p =>
+          if acc.any fun q => Probe.Determinism.same p.low q.low && Probe.Determinism.same p.high q.high
+          then acc else acc ++ [p]) []
+        walkPairs c env L k ps' (met ++ next.map (·.2.1)).eraseDups
+
+/-- The kinds of the serial steps of `c` at level `L + 1` of `env`'s choice,
+where each part holds at every pair of machines, or the first failure. -/
+def levelReport (c : C) (env : Env) (L : Nat) (fuel : Nat := 60) : Except String (List SerialKind) :=
+  let start : Pair P := { low := Machine.start c, high := Machine.start c, launches := [] }
+  if relatedB c env L [] start.low start.high then walkPairs c env L fuel [start] []
+  else .error "the start"
+
+/-- Whether every part holds of `c` between the levels `L + 1` and `L`, some
+steps of each of `kinds` being met. -/
+def partsHold (c : C) (env : Env) (L : Nat) (kinds : List SerialKind) : Bool :=
+  match levelReport c env L with
+  | .ok met => kinds.all met.contains
+  | .error _ => false
+
+/-- Two members each call a function that first reads the cell they
+accumulate into a binding of its own and adds to it in its next step: in
+order that binding holds what the members before left in the cell, and taken
+what the member's own copy held. -/
+def carriedRead : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 7)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("c", .ref (v a "C")), ("x", .owned (u8 3))]),
+       ((1, 0), [("c", .ref (v a "C")), ("x", .owned (u8 4))])]
+      [{ cell := v a "C", family := addFamily }] (0, 2)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "c") fun c => .read (v a "x") fun x =>
+      .finish (.call (2, 0) [("c", c), ("x", x)] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref cp _ => .read cp fun w => .write (v a "t") w (.finish (.goto (2, 1)))
+      | _ => .outside "not a reference",
+    fun a => .read (v a "t") fun t => .read (v a "x") fun x => .read (v a "c") fun c =>
+      match t, x, c with
+      | .owned w, .owned d, .ref cp _ => .write cp (.owned (addCodes w d)) (.finish (.ret []))
+      | _, _, _ => .outside "not a value" ]
+]⟩
+
+#guard (finals carriedRead takeAll).map (·.ended) == [some (renderHeld (status 14))]
+#guard (finals carriedRead {}).map (·.ended) == [some (renderHeld (status 14))]
+
+/-- A site with no member, before one with members. -/
+def emptySite : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 7)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [] [{ cell := v a "C", family := addFamily }] (0, 2)),
+    fun _ => .finish (.overlap [((1, 0), []), ((1, 0), [])] [] (0, 3)),
+    fun a => exitWith (v a "C") ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+#eval levelReport nestedAdd endsCovered 1
+#eval levelReport nestedAdd endsCovered 0
+#eval levelReport nested takeAll 1
+#eval levelReport nested takeAll 0
+#eval levelReport hostAccumulate takeAll 0
+#eval levelReport tailMarkNested takeAll 0
+#eval levelReport siteInStatement takeAll 0
+#eval levelReport callInMember { takeAll with inputs := { inputValue := byOrigin } } 0
+#eval levelReport CleanupTransfer.flatRelease takeAll 0
+#eval levelReport CleanupTransfer.nestedRelease takeAll 0
+#eval levelReport CleanupTransfer.cutBeforeJoin takeAll 1
+#eval levelReport CleanupTransfer.cutBeforeJoin takeAll 0
+#eval levelReport hostBetween takeAll 0
+#eval levelReport MemberOrigins.outsideProduction MemberOrigins.valueWrite 0
+#eval levelReport stuckMember takeAll 0
+#eval levelReport carriedRead takeAll 0
+#eval levelReport emptySite takeAll 0
+#eval levelReport copyWrite takeAll 0
+#eval levelReport divergentCell firstHost 0
+
+end Probe.NestingLevels

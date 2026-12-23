@@ -526,17 +526,17 @@ adds one contribution to whatever its copy starts from. `nestedAccumulation`
 combines with an operation that is not associative, so it meets neither the
 cells' laws nor their contributions. -/
 
-#guard [2, 1, 0].all fun L => premisesHold addJudge addSites nestedAdd (below endsCovered L)
+#guard [2, 1, 0].all fun L => premisesHold addJudge addSites nestedAdd (Env.below endsCovered L)
 #guard levelMatched nestedAdd endsCovered 1
 #guard levelMatched nestedAdd endsCovered 0
 #guard [2, 1].all fun L =>
-  targetAt nestedAdd addSites [[]] [] (v ([], 0) "C") [.read, .write] (below takeAll L)
-#guard targetAt nestedAdd addSites [[], []] [0] (copyPlace ([0], 0) 0) [.read, .write] (below takeAll 2)
+  targetAt nestedAdd addSites [[]] [] (v ([], 0) "C") [.read, .write] (Env.below takeAll L)
+#guard targetAt nestedAdd addSites [[], []] [0] (copyPlace ([0], 0) 0) [.read, .write] (Env.below takeAll 2)
 #guard [2, 1].all fun L =>
-  twoStarts nestedAdd [[], []] [0] addFamily (some (.owned (u8 7))) 6 (below takeAll L) &&
-    twoStarts nestedAdd [[], []] [1] addFamily (some (.owned (u8 10))) 4 (below takeAll L)
+  twoStarts nestedAdd [[], []] [0] addFamily (some (.owned (u8 7))) 6 (Env.below takeAll L) &&
+    twoStarts nestedAdd [[], []] [1] addFamily (some (.owned (u8 10))) 4 (Env.below takeAll L)
 #guard ([(0, 7), (1, 8)] : List (Nat × Int)).all fun (i, w) =>
-  twoStarts nestedAdd [[], [], [0]] [0, i] addFamily (some (.owned (u8 w))) 4 (below takeAll 2)
+  twoStarts nestedAdd [[], [], [0]] [0, i] addFamily (some (.owned (u8 w))) 4 (Env.below takeAll 2)
 
 #guard exitOf (run nestedAdd) == some 13
 #guard exitOf (run nestedAdd takeAll) == some 13

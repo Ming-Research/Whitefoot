@@ -158,6 +158,7 @@ import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
+import Fixtures.NestingLevels
 import Fixtures.MemberTransfer
 import Fixtures.JoinHandleProof
 import Fixtures.JoinHandlePositions

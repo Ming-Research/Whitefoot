@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.SerialLevels
 import Whitefoot.Realizes
 import Fixtures.ConcurrencyCounterexamples
 
@@ -746,18 +746,14 @@ The choice that takes the sites `env` takes at origins of length less than
 `L` reach, whose members reach the sites inside them at longer origins, so each
 member they differ on overlaps nothing inside. -/
 
-/-- `env`'s choice at the sites origins of length less than `L` reach, and
-none at the others. -/
-def below (env : Env) (L : Nat) : Env := { env with overlap := fun o n => env.overlap o n && decide (o.length < L) }
-
 /-- Piece 1 between two levels, both ways: each serial execution at `L + 1` has
 a serial one at `L` with the same end and history, which has no serial step
 left where the first has none and then holds the same store where it is settled
 (`Machine.Settled`); and each serial final at `L` whose members all returned has a serial
 final at `L + 1` with the same end, history and store. -/
 def levelMatched (c : C) (env : Env) (L : Nat) (fuel : Nat := 60) : Bool :=
-  let hi := below env (L + 1)
-  let lo := below env L
+  let hi := Env.below env (L + 1)
+  let lo := Env.below env L
   let his := (pathsBy c hi serialOk fuel (Machine.start c)).map (·.2)
   let los := (pathsBy c lo serialOk fuel (Machine.start c)).map (·.2)
   let shows := fun (m n : Machine P) =>
@@ -779,21 +775,21 @@ def takesBothLevels (c : C) (env : Env) : Bool :=
 #guard takesBothLevels nestedAccumulation endsCovered
 #guard takesBothLevels nested endsCovered
 -- Level 2 takes every site here, and level 0 takes none.
-#guard (explore nestedAccumulation (below endsCovered 2) 120 (Machine.start nestedAccumulation)).map
+#guard (explore nestedAccumulation (Env.below endsCovered 2) 120 (Machine.start nestedAccumulation)).map
   (fun ms => (ms.map seen).eraseDups) == some (finals nestedAccumulation endsCovered 120)
-#guard (finals nestedAccumulation (below endsCovered 1)).length == 1
-#guard finals nestedAccumulation (below endsCovered 0) == finals nestedAccumulation endsCovered.inOrder
+#guard (finals nestedAccumulation (Env.below endsCovered 1)).length == 1
+#guard finals nestedAccumulation (Env.below endsCovered 0) == finals nestedAccumulation endsCovered.inOrder
 -- Each level matches the next, and the premises a machine decides hold at the
 -- level between.
 #guard levelMatched nestedAccumulation endsCovered 1
 #guard levelMatched nestedAccumulation endsCovered 0
 #guard levelMatched nested endsCovered 1
 #guard levelMatched nested endsCovered 0
-#guard premisesHold pathJudges nestedSites nestedAccumulation (below endsCovered 1)
+#guard premisesHold pathJudges nestedSites nestedAccumulation (Env.below endsCovered 1)
 -- There the outer member is taken and the members of the site inside it are
 -- not: they accumulate in the outer member's copy, which no view of theirs
 -- names, so the cover is asked of taken members only (`CoveredIn`).
-#guard (machinesOf nestedAccumulation (below endsCovered 1)).any fun m =>
+#guard (machinesOf nestedAccumulation (Env.below endsCovered 1)).any fun m =>
   m.members.any fun (y, k) => !k.taken && !memberCoveredB nestedSites m y k
 #guard levelMatched stuckMember takeAll 0
 -- The form detects a level that does not match: the member that names its copy.
