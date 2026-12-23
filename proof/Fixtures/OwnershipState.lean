@@ -563,7 +563,7 @@ private def deadBinder : Lowered :=
       nodes := [
         nd [.init "k" (.leaf (lit (boxed (u 3)))), .init "go" (.leaf (lit (bool false))),
             .share "h" (.leaf (lit (strct [full [boxed (u 1)], full [boxed (u 2)]]))) "Shelves"] [1],
-        nd [.call 1 [.ref (B "h"), .ref (B "k"), .ref (B "go")] [B "k", B "go"] none false] [2],
+        nd [.call 1 [.ref (B "h"), .ref (B "k"), .ref (B "go")] [B "k"] none false] [2],
         nd [.scopeExit [["h", "k", "go"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Shared<Shelves>", .ref), ("q", "Box<u64>", .ref), ("go", "bool", .ref)],
@@ -585,7 +585,7 @@ private def deadBinder : Lowered :=
 
 #eval expectEq "statement binding invalid, program and run"
   (let r := checkRun deadBinder
-   (premisesHold deadBinder, r.exit, r.findings)) (true, some 0, [])
+   (premisesHold deadBinder, premisesMissed deadBinder, r.exit, r.findings)) (true, [], some 0, [])
 #eval expectEq "statement binding invalid, reference into its state valid through a cover"
   (let l := deadBinder
    let an := analyzeBody cells (l.pr 1) (l.prog.getD 1 {})
