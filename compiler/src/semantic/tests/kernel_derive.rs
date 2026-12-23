@@ -688,6 +688,48 @@ fn a_payload_one_remaining_input_passes_is_no_part() {
     assert_eq!(recorded(&mut state, &inputs), 0);
 }
 
+/// [STATE-4] an integer below a subscript of a joined value is no part: both
+/// inputs bound an element and a field of the value they pass alike, and the
+/// join records the field's bound alone.
+#[test]
+fn an_element_of_a_joined_value_is_no_part() {
+    let items = "struct Digits {\n  values: Array<u64, 4>;\n  count: u64;\n}\n\nfn choose(flag: Bool, first: Digits, second: Digits, at: u64) -> r: Digits pure {\n  let selected = if flag {\n    give first;\n  } else {\n    give second;\n  }\n  return selected;\n}\n";
+    let (kept, _) = checked(items, "choose");
+    let mut state = kept.state().expect("the state forms");
+    let join = the_join(&kept.form, &state);
+    let entered = state.parameter_values(block_id(0)).expect("the parameters");
+    let at = *entered.last().expect("the index");
+    let (joined, passed) = state
+        .parameter_values(join)
+        .expect("the values")
+        .into_iter()
+        .find_map(|value| match state.node(value) {
+            Node::Select { arms, .. } => Some((value, arms.clone())),
+            _ => None,
+        })
+        .expect("a joined value");
+    let mut inputs = Vec::new();
+    for value in passed {
+        let element = state.sub(value, vec![Step::Field(0), Step::Index(at)]).expect("the element");
+        let count = state.sub(value, vec![Step::Field(1)]).expect("the count");
+        inputs.push(vec![
+            Fact::Relation(at_most(&Sum::term(element), &constant(7))),
+            Fact::Relation(at_most(&Sum::term(count), &constant(7))),
+        ]);
+    }
+    let count = state.sub(joined, vec![Step::Field(1)]).expect("the joined count");
+    let bounded = bounds(&mut state, join, &inputs)
+        .expect("bounds")
+        .facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Bound { relation } => Some(values_of(relation)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(bounded, [vec![count]]);
+}
+
 /// [STATE-4] an arm form is taken from each comparison an input states that
 /// the fork's state does not, though every input states it: at `spread`'s
 /// join each input newly states `n + m <= 4`, one with `n <= 0` and
