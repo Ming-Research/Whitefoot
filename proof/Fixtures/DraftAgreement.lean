@@ -417,4 +417,91 @@ private def branch (a : Nat) : StmtW :=
   | .reject rule .. => rule == "OP-7"
   | _ => false
 
+/-! ## A construction that writes a variant after a type name [TYPE-5]
+
+Condition 8 rejects it unless a source enum of the name declares the
+variant. The prelude's variants are written alone. -/
+
+private def pairAndSign : List ItemView :=
+  [structOf "Pair" [("a", tyP "u8")] 10,
+   .decl { kind := .enum, name := "Sign", variants := ["Neg"], site := cat 30 36 }]
+private def built (head : String) (variant : Option String) (args : List TyW := [])
+    (fields : List (String × AtomW) := []) : Program :=
+  constructed (pairAndSign ++ [mainWith
+    [letCall "s" { callW (here head) (cat 802 812) fields (member := variant) with bare := args } (cat 800 813)]])
+private def one : List (String × AtomW) := [("value", lit "1" "u8" (cat 806 810))]
+#eval agree [
+  ("Run::v()", verdict (built "Run" (some "v")), "TYPE-5 802..812"),
+  ("Pair::v()", verdict (built "Pair" (some "v")), "TYPE-5 802..812"),
+  ("Sign::Pos()", verdict (built "Sign" (some "Pos")), "TYPE-5 802..812"),
+  ("Option<u8>::Some(value: 1_u8)", verdict (built "Option" (some "Some") [tyP "u8"] one), "TYPE-5 802..812"),
+  ("Sign::Neg()", verdict (built "Sign" (some "Neg")), "accept"),
+  ("Some<u8>(value: 1_u8)", verdict (built "Some" none [tyP "u8"] one), "accept"),
+  ("Box<u8>::v()", verdict (built "Box" (some "v") [tyP "u8"]), "TYPE-2 802..812")]
+#guard [("Run", "v", [], []), ("Pair", "v", [], []), ("Sign", "Pos", [], []), ("Option", "Some", [tyP "u8"], one)].all
+  fun (head, variant, args, fields) =>
+    ((reports (built head (some variant) args fields)).map (·.payload)) == [["condition 8", head, variant]]
+
+private def constSign (variant : String) : Program :=
+  withMain (pairAndSign ++ [.decl (constItem "c" (tyN "Sign") [.construct (here "Sign") [] (some variant) []] (cat 40 60))])
+#eval agree [
+  ("const, Pos", sitesOf "TYPE-5" (constSign "Pos"), "TYPE-5 40..60"),
+  ("const, Neg", verdict (constSign "Neg"), "accept")]
+
+/-! ## A name the prelude does not declare [PRE-1] -/
+
+#guard (Kernel.prelClasses fixtureParams l3Fixture "BoxSlots").isEmpty
+#eval agree [("BoxSlots()", verdict (built "BoxSlots" none), "TYPE-6 802..812"),
+  ("slots_new", verdict (constructed [mainWith
+    [letCall "v" (callW (here "slots_new") (cat 802 812) [] [tyP "u8", cTerm (.num 3)]) (cat 800 813)]]), "accept")]
+
+/-! ## A package's type beside a host type of its path [TYPE-1]
+
+`pkg::time` declares `enum Instant { Start(); }` and the standard library's
+`time` the opaque `Instant`. The two are distinct types. -/
+
+private def instants (passed : Bool) : Program :=
+  let file : FileId := (["time"], "module.wfm")
+  let host : FileId := (stdDir ++ ["time"], "module.wfm")
+  let start := letCall "s" (callW (here "Chosen") ⟨rootMain, 102, 112⟩ (member := some "Start")) ⟨rootMain, 100, 113⟩
+  let call := stmt (.call (callW (here "take") ⟨rootMain, 114, 119⟩ [("x", rd "s" ⟨rootMain, 116, 117⟩)])) ⟨rootMain, 114, 120⟩
+  moduleProgram [[], ["time"]] [rootMain, rootIface, graphFile, file]
+    { rows := [row ["time"] [], row [] [pkgP ["time"], stdP ["process"], stdP ["time"]]],
+      entries := [entryOf "main" ["main"] false] }
+    [(file, { items := [.decl { kind := .enum, name := "Instant", variants := ["Start"], isPublic := true, site := ⟨file, 0, 40⟩ }] }),
+     (host, { items := [.decl { kind := .struct, name := "Instant", isPublic := true, isOpaque := true, site := ⟨host, 0, 20⟩ }] }),
+     (rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++
+       [pathAlias "Chosen" true ["time", "Instant"] rootMain 2 3,
+        .aliasItem { name := "Moment", upper := true, path := stdP ["time", "Instant"], site := ⟨rootMain, 3, 4⟩ },
+        .decl (fnDef "take" rootMain 70 75 [stmt (.ret [.atom (lit "unit" "" ⟨rootMain, 80, 84⟩)]) ⟨rootMain, 78, 85⟩]
+          { params := [{ name := "x", ty := tyN "Moment" }], results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }),
+        .decl (mainView (start :: (if passed then [call] else []) ++ [exitWith "0" ⟨rootMain, 121, 150⟩]) ⟨rootMain, 90, 99⟩)] }),
+     (rootIface, rootInterface rootIface)]
+#eval agree [("built", verdict (instants false), "accept"), ("passed", verdict (instants true), "TYPE-5 116..117")]
+
+/-! ## A const argument that another module declares [CONST-1]
+
+`fn f(x: &Narrow<k>)` with `struct Narrow<const n: u8>` and `alias k = pkg::data::k;`:
+the constant's own type is compared with `n`'s. -/
+
+private def otherConstant (ty : String) : String :=
+  let p := moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface]
+    (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := [constIn dataIface true "k" (tyP ty) [.num 3 ty] 25] }),
+     (rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++
+       [pathAlias "k" false ["data", "k"] rootMain 2 3,
+        .decl { kind := .struct, name := "Narrow", site := ⟨rootMain, 10, 26⟩,
+                header := { generics := [{ name := "n", kind := "const", ty := tyP "u8" }] },
+                fields := [{ name := "size", ty := tyP "u8", site := ⟨rootMain, 27, 34⟩ }] },
+        .decl (fnDef "f" rootMain 70 75 [stmt (.ret [.atom (lit "unit" "" ⟨rootMain, 80, 84⟩)]) ⟨rootMain, 78, 85⟩]
+          { params := [{ name := "x", kind := "&", ty := tyN "Narrow" [cTerm (.name "k")] }],
+            results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }),
+        .decl (mainView [exitWith "0" ⟨rootMain, 120, 150⟩] ⟨rootMain, 90, 100⟩)] }),
+     (rootIface, rootInterface rootIface)]
+  match runProbe p with
+  | .accept => "accept"
+  | .reject r => r.rule
+  | _ => "no verdict"
+#eval agree [("u8", otherConstant "u8", "accept"), ("u64", otherConstant "u64", "CONST-1")]
+
 end Kernel.Modules.Fixtures.DraftAgreement

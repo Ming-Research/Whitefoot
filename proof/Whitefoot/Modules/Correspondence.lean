@@ -270,6 +270,7 @@ def Generic.nsig (res : Path → String) (gens : List String) (tyN : List STok �
       clauses := nclauses res gens ((s.params ++ s.results).map (·.name)) s.clauses }
 
 -- spec MOD-15 220eabc357183582
+-- spec MOD-15 734ef86dbed17499
 -- spec MOD-15 f381c8977bafbc95
 /-- A signature normalized for comparison: every path by its identity,
 generic binders by their order, compound contract definitions by their

@@ -175,11 +175,18 @@ private theorem growsCallArgs {cx pt c n ps} : Grows (Prelude.callArgs cx pt c n
     | with_reducible exact growsOperands
     | grow_step
 
-private theorem growsConstruction {cx pt c id v} : Grows (constructionTy cx pt c id v) := by
-  unfold constructionTy
+private theorem growsConstructed {cx pt c id v} : Grows (constructedTy cx pt c id v) := by
+  unfold constructedTy
   repeat' first
     | with_reducible exact growsOperands
     | with_reducible exact growsArgs
+    | grow_step
+
+private theorem growsConstruction {cx pt c id v} : Grows (constructionTy cx pt c id v) := by
+  unfold constructionTy
+  repeat' first
+    | with_reducible exact growsConstructed
+    | with_reducible exact growsOperands
     | grow_step
 
 private theorem growsMember {cx pt c r iface name} : Grows (memberCall cx pt c r iface name) := by
@@ -1259,6 +1266,15 @@ theorem operands_retain {cx pt args} {s : TState} (h : bad ∈ s.staged) :
 private theorem reportsLeft {m : TM α} {f : α → TM β}
     (h : Reports m bad) (g : ∀ a, Grows (f a)) : Reports (m >>= f) bad :=
   ⟨fun s => retain (s := (m.run s).2) (g (m.run s).1) (h.run s)⟩
+
+/-- The check of a written variant keeps what the construction reports. -/
+theorem reportsConstruction {cx pt c id v} (h : Reports (constructedTy cx pt c id v) bad) :
+    Reports (constructionTy cx pt c id v) bad := by
+  unfold constructionTy
+  refine reportsLeft h fun _ => ?_
+  repeat' first
+    | with_reducible exact growsOperands
+    | grow_step
 
 theorem reportsAfter {m : TM α} {f : α → TM β} {P : α → Prop}
     (h : Returns m P) (k : ∀ a, P a → Reports (f a) bad) : Reports (m >>= f) bad :=

@@ -262,8 +262,8 @@ ModifierRemovesCapability L3 proved modifierRemovesCapability
 # only the two agreement clauses for #1558, which layoutSearchAgreement
 # and layoutReportsExact prove.
 # #1562 TypeProof/CycleFields.lean proves layoutFieldsRetained_of from
-# ExpandedArguments, WrittenEdges and Modules.AcceptedGraphAcyclic. Only
-# ExpandedArguments is open.
+# ExpandedArguments, WrittenEdges and Modules.AcceptedGraphAcyclic, all
+# proved. The composition applies them.
 LayoutFieldsRetained L3 open
 LayoutSearchExact L3 proved layoutSearchExact
 LayoutReportsExact L3 proved layoutReportsExact
@@ -351,8 +351,7 @@ ModuleRecursionSources L3 proved moduleRecursionSources
 # L3 shared statements and their composition (TypeProof/Interface.lean)
 # TypeProof/ArgumentChecks.lean proves expandedArguments_of from these
 # four checks and the five laws below, which TypeProof/Arguments.lean
-# proves. The conclusion remains conditional on
-# ArgumentKindsAndScope, the one open check.
+# proves.
 # #1416 TypeProof/BindingCycles.lean gives bindingCycleChecks_of from
 # LookupExtendsResolve, InventoryConditionsGiveOnce and
 # Modules.AcceptedGraphAcyclic, which are proved.
@@ -365,21 +364,17 @@ ApplicationReportChecks L3 proved applicationReportChecks
 # include both ordered lists at each written call. ApplicationChecks.lean
 # applies it.
 ArgumentExpansionExists L3 proved argumentExpansionExists
-# #1415 TypeProof/ArgumentComposition.lean gives argumentKindsAndScope_of
-# from ConstructionHeaders.
-ArgumentKindsAndScope L3 open
-# #1415 the draft states no rejection of a construction whose callee has no
-# inventory row: `let s = Run::v();` passes the argument checks with no
-# header for `Run` (Fixtures/ConstSources.lean, RunMember).
-ConstructionHeaders L3 open
+# TypeProof/ArgumentComposition.lean (#1415, #1307)
+ArgumentKindsAndScope L3 proved argumentKindsAndScope
+# TypeProof/ConstructionHeaders.lean (#1307), from TYPE-5's condition 8.
+ConstructionHeaders L3 proved constructionHeaders
 ArgumentNumbering L3 proved argumentNumbering
 ParameterOrigins L3 proved parameterOrigins
 ArgumentSubstitution L3 proved argumentSubstitution
 InstantiationArity L3 proved instantiationArity
 ArgumentEncoding L3 proved argumentEncoding
-# #1415 TypeProof/ArgumentComposition.lean gives expandedArguments_of_graph
-# from Modules.AcceptedGraphAcyclic, proved, and ConstructionHeaders.
-ExpandedArguments L3 open
+# TypeProof/ArgumentComposition.lean (#1415, #1307)
+ExpandedArguments L3 proved expandedArguments
 HeapProjection L3 proved heapProjection
 SummaryFixedPoint L3 proved summaryFixedPoint
 # TypeProof/Constants.lean proves interfaceConstantsTyped_of from expansion,

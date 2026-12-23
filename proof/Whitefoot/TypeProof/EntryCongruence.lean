@@ -702,10 +702,14 @@ theorem nominalHeaderEq (id : DeclId) :
     L3.nominalHeader (inScope es sc) id = L3.nominalHeader sc id := by
   simp only [L3.nominalHeader, constructionHeaderEq]
 
+private theorem constructedEq (pt : Point) (c : CallW) (id : DeclId) (v : Option String) :
+    constructedTy (inContext es cx) pt c id v = constructedTy cx pt c id v := by
+  simp only [constructedTy, cxInv, expandedEq, kindsEq, cxScope, constructionHeaderEq, noteEq,
+    writtenFnsEq, checkOperandsEq, checkArgsEq]
+
 private theorem constructEq (pt : Point) (c : CallW) (id : DeclId) (v : Option String) :
     constructionTy (inContext es cx) pt c id v = constructionTy cx pt c id v := by
-  simp only [constructionTy, cxInv, expandedEq, kindsEq, cxScope, constructionHeaderEq, noteEq,
-    writtenFnsEq, checkOperandsEq, checkArgsEq]
+  simp only [constructionTy, constructedEq, cxInv, checkOperandsEq]
 
 theorem memberAppEq (r : DeclRef) (c : CallW) (pt : Point) :
     memberApp (inScope es sc) r c pt = memberApp sc r c pt := by

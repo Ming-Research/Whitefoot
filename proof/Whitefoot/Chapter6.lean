@@ -944,7 +944,8 @@ def applicationBoundFaults (sc : NameScope) (inv : Inventory) (d : DeclView) : L
 
 /-- A constructor in a cvalue has the same receiving declaration as
 a construction in a statement. Check the complete ordered argument
-kinds before projecting to the types and constants used by CONST-2. -/
+kinds before projecting to the types and constants used by CONST-2, and
+the variant it writes with those of its enum (`variantFault`). -/
 def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :=
   let cx := TCtx.of sc inv
   sc.d.initializerCalls.flatMap fun c =>
@@ -952,7 +953,7 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
     match found with
     | some (.construct id _) =>
       -- applicationFaults and constResolution report the written uses.
-      match argumentKinds sc none c.site c.bare with
+      (match argumentKinds sc none c.site c.bare with
       | none => []
       | some actual =>
         match L3.constructionHeader sc id with
@@ -960,7 +961,7 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
           match constructionFault c id header actual with
           | some r => [(Modules.Stage.semantic, r)]
           | none => []
-        | none => []
+        | none => []) ++ (variantFault inv c id).toList.map fun r => (Modules.Stage.semantic, r)
     | _ => st.staged
 
 /-- Elaboration also encounters const names, with the entire enclosing

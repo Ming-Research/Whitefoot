@@ -720,6 +720,7 @@ import Whitefoot.TypeProof.ApplicationTrace
 import Whitefoot.TypeProof.ApplicationChecks
 import Whitefoot.TypeProof.ArgumentKinds
 import Whitefoot.TypeProof.ArgumentHeaders
+import Whitefoot.TypeProof.ConstructionHeaders
 import Whitefoot.TypeProof.ArgumentParamScopes
 import Whitefoot.TypeProof.ArgumentFunctionKinds
 import Whitefoot.TypeProof.ArgumentTypes

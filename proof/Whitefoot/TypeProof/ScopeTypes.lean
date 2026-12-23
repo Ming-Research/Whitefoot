@@ -749,7 +749,15 @@ def Constructed (P : Ty → Prop) (sc : NameScope) (inv : Inventory) (pt : Point
 private theorem construction {id : DeclId} {v : Option String}
     (source : Constructed P cx.sc cx.inv pt c id) :
     Returns (constructionTy cx pt c id v) (WhenSome (Has P)) := by
-  unfold constructionTy
+  suffices typed : Returns (constructedTy cx pt c id v) (WhenSome (Has P)) by
+    unfold constructionTy
+    refine returnsBind typed fun result ok => ?_
+    repeat' first
+      | exact returnsPure ok
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | split
+      | dsimp only
+  unfold constructedTy
   split
   · exact returnsPure True.intro
   rename_i d found

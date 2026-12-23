@@ -113,30 +113,22 @@ private theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Pr
   obtain ⟨init, args⟩ := simpleNames_resolved (Kernel.NameScope.of pr l3 p m f d) names
   exact ⟨init, args, faults⟩
 
-/-- A declaration of the unit, with no call and no initializer, in a
-program that passes the checks above. -/
+/-- A declaration of the unit in a program that passes the checks above. -/
 def kindReady (sc : Kernel.NameScope) : Bool :=
   decide (sc.m ∈ sc.p.unitModules) &&
     (Kernel.moduleDecls sc.p sc.m).any (fun x => decide (x = (sc.f, sc.d))) &&
-    argumentsPass sc.pr sc.l3 sc.p && sc.d.writtenCalls.isEmpty && sc.d.initializerCalls.isEmpty
+    argumentsPass sc.pr sc.l3 sc.p
 
-/-- Such a declaration makes no construction, so its arguments have the
-kinds and scope `kindChecks_of_scope` gives (#1415). -/
+/-- Such a declaration's arguments have the kinds and scope
+`kindChecks_of_scope` gives (#1415). -/
 theorem kindChecks_ready {pr : Params} {l3 : Kernel.L3Params} {p : Program} {m : ModId}
     {f : FileId} {d : DeclView} (ok : kindReady (Kernel.NameScope.of pr l3 p m f d) = true) :
     Kernel.L3.KindChecks (Kernel.NameScope.of pr l3 p m f d) := by
-  simp only [kindReady, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, List.any_eq_true] at ok
-  obtain ⟨⟨⟨⟨hm, x, hd, same⟩, pass⟩, calls⟩, inits⟩ := ok
+  simp only [kindReady, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at ok
+  obtain ⟨⟨hm, x, hd, same⟩, pass⟩ := ok
   rw [same] at hd
-  refine Kernel.L3.kindChecks_of_scope (Kernel.L3.ApplicationReports.inRecord hm hd)
-    (argumentsPass_sound _ _ _ pass) ?_
-  intro s id xs h
-  obtain ⟨pt, c, site, _⟩ := h
-  rcases site with ⟨i, _, mem⟩ | ⟨_, mem⟩
-  · rw [calls] at mem
-    cases mem
-  · rw [inits] at mem
-    cases mem
+  exact Kernel.L3.kindChecks_of_scope (Kernel.L3.ApplicationReports.inRecord hm hd)
+    (argumentsPass_sound _ _ _ pass)
 
 namespace BindingScope
 open Kernel.L3
@@ -2952,9 +2944,8 @@ end Heads
 /-! ## A member construction of the paged run's name
 
 `let s = Run::v();` names the prelude's `Run`, which has no inventory row
-and so no header. The draft states no rejection of such a callee: the
-argument checks pass, no fault is reported and the program is accepted,
-so `ConstructionKnown` fails for `main` (#1415). -/
+and so no header. TYPE-5's condition 8 rejects it, so a program that passes
+the argument checks holds no such construction. -/
 namespace RunMember
 
 private def call : CallW := callW (here "Run") (cat 40 50) (member := some "v")
@@ -2967,22 +2958,61 @@ private def prog : Program := constructed [.decl body]
 private def mainScope : Kernel.NameScope :=
   Kernel.NameScope.of fixtureParams l3Fixture prog Kernel.bundleModule constructedFile body
 
-#guard argumentsPass fixtureParams l3Fixture prog
-#guard (Kernel.L3.argumentFaults mainScope).isEmpty
+#guard !argumentsPass fixtureParams l3Fixture prog
 #guard (Kernel.L3.nominalHeader mainScope (.prelude "Run")).isNone
 #guard match runProbe prog with
-  | .accept => true
+  | .reject r => r.rule == "TYPE-5" && r.site == cat 40 50 && r.payload == ["condition 8", "Run", "v"]
   | _ => false
 
-example : ¬ Kernel.L3.ConstructionKnown mainScope := by
+end RunMember
+
+/-! ## A type whose interface record its module does not list
+
+A lookup reads the interface record of a registered module directly, and
+the inventory reads the records the module lists. Where the host holds no
+file of that name, `Shape(size: 1_u8)` resolves to a struct with no header,
+though every argument check passes. `ConstructionHeaders` takes
+`InterfacesRecorded` for this reason, which every source program gives. -/
+namespace UnlistedInterface
+
+open Kernel.Modules.Fixtures.VerdictInputs (vectorFile vectorMod)
+
+private def call : CallW := callW (here "Shape") (cat 40 60) [("size", lit "1" "u8" (cat 50 54))]
+
+private def body : DeclView :=
+  mainCalling [stmt (.letE "s" (.call call)) (cat 40 61)]
+
+private def prog (listed : Bool) : Program :=
+  let shape : DeclView :=
+    { kind := .struct, name := "Shape", isPublic := true, site := ⟨vectorFile, 0, 30⟩,
+      fields := [{ name := "size", ty := tyP "u8", isPublic := true, site := ⟨vectorFile, 15, 23⟩ }] }
+  let p := bundleProgram constructedFile
+    { items := caseAliases (cat 0 1) (cat 1 2) ++
+        [.aliasItem { name := "Shape", upper := true, path := stdP ["collections", "vector", "Shape"], site := cat 2 3 },
+         .decl body] }
+    [(vectorFile, { items := [.decl shape] })]
+  if listed then p
+  else { p with host := { p.host with files := p.host.files.filter (· != vectorFile) } }
+
+private def mainScope (listed : Bool) : Kernel.NameScope :=
+  Kernel.NameScope.of fixtureParams l3Fixture (prog listed) Kernel.bundleModule constructedFile body
+
+private def shapeId : Kernel.DeclId := .program vectorMod "Shape"
+
+#guard [true, false].all fun listed =>
+  argumentsPass fixtureParams l3Fixture (prog listed) &&
+    SourceRecord.interfaceRecorded (prog listed) vectorMod == listed &&
+    (Kernel.L3.nominalHeader (mainScope listed) shapeId).isSome == listed
+
+example : ¬ Kernel.L3.ConstructionKnown (mainScope false) := by
   intro known
-  have first : (0, call) ∈ mainScope.d.writtenCalls :=
-    List.mem_of_getElem? (l := mainScope.d.writtenCalls) (i := 0) (a := (0, call)) (by rfl)
-  have h := known call.site (.prelude "Run") []
-    ⟨some 0, call, .inl ⟨0, rfl, first⟩, rfl, ⟨some "v", rfl⟩, .nil _ _ _⟩
-  have noHeader : (Kernel.L3.nominalHeader mainScope (.prelude "Run")).isSome = false := by rfl
+  have first : (0, call) ∈ (mainScope false).d.writtenCalls :=
+    List.mem_of_getElem? (l := (mainScope false).d.writtenCalls) (i := 0) (a := (0, call)) (by rfl)
+  have h := known call.site shapeId []
+    ⟨some 0, call, .inl ⟨0, rfl, first⟩, rfl, ⟨none, by rfl⟩, .nil _ _ _⟩
+  have noHeader : (Kernel.L3.nominalHeader (mainScope false) shapeId).isSome = false := by rfl
   rw [noHeader] at h
   cases h
 
-end RunMember
+end UnlistedInterface
 end Kernel.Modules.Fixtures.ConstSources

@@ -146,12 +146,43 @@ theorem outer (encoding : ArgumentEncoding) (unit : Selection.InUnit u sc) :
     refine reportsResolved (cx := cx) found ?_
     refine mapResult (m := constructionTy cx (some i) c id v)
       (f := fun r => (r.map ([·]), true)) ?_
-    simp only [constructionTy, cx, inv, row]
+    refine TypingState.reportsConstruction ?_
+    simp only [constructedTy, cx, inv, row]
     split
     · simp only [actual, header, Option.bind_eq_bind, Option.bind_some, bad]
       exact afterStep fun _ => reportOnly
     · simp only [actual, header, Option.bind_some, bad]
       exact afterStep fun _ => reportChecked
   · exact (initializer_refusal sc encoding c init).2 id xs ks ⟨⟨v, found⟩, read⟩ expected wrong
+
+/-- Without a report, each construction that writes a variant writes one
+that a source enum declares [TYPE-5 condition 8]. -/
+theorem variant_declared (clean : argumentFaults sc = []) {pt : Point} {v : Option String}
+    (calls : (∃ i, pt = some i ∧ (i, c) ∈ sc.d.writtenCalls) ∨ (pt = none ∧ c ∈ sc.d.initializerCalls))
+    (found : (Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) pt c).run {})).1 =
+      some (.construct id v)) :
+    variantFault (Inventory.ofProgram sc.pr sc.l3 sc.p) c id = none := by
+  cases fault : variantFault (Inventory.ofProgram sc.pr sc.l3 sc.p) c id with
+  | none => rfl
+  | some r =>
+    have mem : (Modules.Stage.semantic, r) ∈ argumentFaults sc := by
+      rcases calls with ⟨i, rfl, written⟩ | ⟨rfl, init⟩
+      · apply fromCall written
+        intro b ls
+        let cx := TCtx.mk sc (Inventory.ofProgram sc.pr sc.l3 sc.p) b ls
+        unfold callTy
+        refine reportsResolved (cx := cx) found ?_
+        refine mapResult (m := constructionTy cx (some i) c id v)
+          (f := fun r => (r.map ([·]), true)) ?_
+        simp only [constructionTy, cx, fault, bind_assoc]
+        exact afterStep fun _ => afterStep fun _ => reportOnly
+      · refine initializer_variant init found fault ?_
+        unfold variantFault at fault
+        obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp fault
+        dsimp only at eq
+        split at eq <;> cases eq
+        exact (by decide : "TYPE-5" ≠ "CONST-1")
+    rw [clean] at mem
+    cases mem
 
 end Kernel.L3.ApplicationReports

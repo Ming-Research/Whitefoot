@@ -122,7 +122,7 @@ theorem initializerArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} 
     case construct id v =>
       dsimp only
       rw [bareAgree]
-      rw [ok.2]
+      rw [ok.2, InputTyping.variantFault_eq R.inv ok.1]
     all_goals rfl
 
 /-! ## TYPE-8 -/

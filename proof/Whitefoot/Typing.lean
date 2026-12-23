@@ -741,6 +741,18 @@ def constructionFault (c : CallW) (id : DeclId) (header : L3.ConstructionHeader)
   else if header.kinds == actual then none
   else some (condRej "TYPE-5" 6 c.site [id.text, s!"{header.kinds.map L3.Kind.text}", s!"{actual.map L3.Kind.text}"])
 
+-- spec TYPE-5 90687d583f2945d5
+/-- TYPE-5's condition 8: a construction that writes a variant after a type
+name constructs a variant that a source enum of that name declares. A
+standard library module's enum is a source enum; the prelude's variants are
+written alone. -/
+def variantFault (inv : Inventory) (c : CallW) (id : DeclId) : Option Rejection :=
+  c.member.bind fun v =>
+    let declared := match id with
+      | .prelude _ => false
+      | _ => (inv.find? id).any fun (d : Decl) => d.kind == DeclKind.enum && d.variants.any (·.name == v)
+    if declared then none else some (condRej "TYPE-5" 8 c.site [c.callee.text, v])
+
 -- spec TYPE-2 3f5120d2fb252669
 -- spec TYPE-2 2ee863499b1c0204
 -- spec TYPE-2 97f0046ec72df990
@@ -749,7 +761,7 @@ nominal's name, matching its expanded parameters in count and kind, a
 prelude variant written alone; an opaque struct is never
 constructed by a program, a value of it being formed only by what the build
 supplies; and each field value of its field's declared type. -/
-def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant : Option String) :
+def constructedTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant : Option String) :
     TM (Option MT) := do
   match cx.inv.find? id with
   | none => pure none
@@ -790,6 +802,17 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
       let formals := fields.map fun (f : Field) => (f.name, f.mode ts cs fas)
       checkArgs cx pt formals [] c.args
       pure (some (.owned t))
+
+/-- A construction whose written variant, if it writes one, its source enum
+declares. Without that variant no field fixes an operand's type, so each
+operand has its own lookups alone. -/
+def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant : Option String) :
+    TM (Option MT) := do
+  let result ← constructedTy cx pt c id variant
+  if let some r := variantFault cx.inv c id then
+    checkOperands cx pt c.args
+    emit .semantic r
+  pure result
 
 /-- An added list has an application root whose head spans the callee,
 including the qualifier of a member call. Without a root use the
@@ -1146,7 +1169,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     checkArgs cx pt s.params s.row c.args
     pure (some s.results, false)
 
--- spec TYPE-5 a8688a157a5de685
+-- spec TYPE-5 a86895157a5df936
 -- spec OP-16 07938127e5a434cc
 /-- An expression's mode and type. An `==` or a `!=` whose operands' type is
 not an equality type has no row [OP-16], OP-7's refusal at the operator with
@@ -1176,7 +1199,7 @@ def exprTy (cx : TCtx) (pt : Point) : ExprW → TM (Option MT)
 -- spec TYPE-5 60482e857a13aa07
 -- spec TYPE-5 e4b2cbb5e82c8450
 -- spec TYPE-5 e98ecb116682cdd8
--- spec TYPE-5 a8688a157a5de685
+-- spec TYPE-5 a86895157a5df936
 -- spec TYPE-5 0cfc778e86c30c27
 /-- The binders of a binder list take their call's results, binder `i` the
 pair of result `i`; a binder list whose count differs from the call's

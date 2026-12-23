@@ -751,18 +751,31 @@ theorem resolveOK (C : CallReads key a cx.sc pt c) :
 
 /-! ## Constructions and calls -/
 
+theorem variantFault_eq {ib : Inventory} (A : Agree key ia ib) {id : DeclId} (h : key id) :
+    variantFault ia c id = variantFault ib c id := by
+  cases id <;> simp only [variantFault, A.find _ h]
+
 theorem constructEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     (C : CallReads key a cx.sc pt c) (atoms : ∀ x ∈ c.args, AtomSrc cx.sc.d pt x.2)
     {id : DeclId} {v : Option String}
     (ok : key id ∧ L3.constructionHeader a id = L3.constructionHeader cx.sc id) :
     constructionTy (lift a ia cx) pt c id v = constructionTy cx pt c id v := by
-  unfold constructionTy
+  unfold constructionTy constructedTy
+  rw [lift_inv, variantFault_eq R.inv ok.1]
   simp only [lift_sc, lift_inv, R.inv.find id ok.1, noteEq R.std, C.bare, C.bareKinds, C.bareFns, ok.2,
     checkOperandsEq R L atoms, checkArgsEq R L atoms]
 
 theorem constructKnown (C : CallReads key a cx.sc pt c) {id : DeclId} {v : Option String}
     (hk : key id) : Returns (constructionTy cx pt c id v) (WhenSome (KnownMT key)) := by
-  unfold constructionTy
+  suffices known : Returns (constructedTy cx pt c id v) (WhenSome (KnownMT key)) by
+    unfold constructionTy
+    refine returnsBind known fun result ok => ?_
+    repeat' first
+      | exact returnsPure ok
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | split
+      | dsimp only
+  unfold constructedTy
   repeat' first
     | with_reducible refine returnsAfter (fun _ => ?_)
     | exact returnsPure (known_named.mpr ⟨hk, C.bareKnown _ ‹_›⟩)
