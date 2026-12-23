@@ -1577,7 +1577,7 @@ impl<'unit> TypeContext<'unit> {
                     range: run || matches!(step, PlaceStep::Range(_) | PlaceStep::Page(_)),
                 }))
             }
-            PlaceStep::Measure(_) | PlaceStep::Part(_) => Ok(None),
+            PlaceStep::Entries(_) | PlaceStep::Measure(_) | PlaceStep::Part(_) => Ok(None),
         }
     }
     /// [TYPE-9] runtime-capacity content cannot leave the Box that owns its
@@ -1951,16 +1951,8 @@ impl<'unit> TypeContext<'unit> {
         self.readonly_path_member(check_context, path, bindings, true)
     }
 
-    /// [SHARE-2] whether a table subscript selects `Entries<V>`, a run of
-    /// entries, given the step that follows it: a `KeySet` offset selects the
-    /// run and the next step subscripts it, while a key offset selects the
-    /// one `Option` entry and the next step is its payload. The step after
-    /// the subscript is the only place a resolved path records which.
-    fn table_selects_entries(next: Option<&PlaceStep>) -> bool {
-        matches!(next, Some(PlaceStep::Index(_)))
-    }
     /// [SHARE-2] the `Option` entry type of a table's subscript.
-    fn table_entry_of(&self, ty: Option<CheckedType>) -> Result<Option<CheckedType>, CheckStop> {
+    pub(in crate::semantic::check) fn table_entry_of(&self, ty: Option<CheckedType>) -> Result<Option<CheckedType>, CheckStop> {
         let Some(CheckedType::Nominal(nominal)) = ty else {
             return Ok(None);
         };
@@ -1973,10 +1965,10 @@ impl<'unit> TypeContext<'unit> {
         })
     }
     /// [SHARE-2, REF-1] indexed atomic roots already carry the selected
-    /// Option/Entries type. Their original self-rooted index is an identity
+    /// Option/Entries type. Their original self-rooted selector is an identity
     /// prefix, not a second element selection: the number of leading steps
     /// of `path` that select nothing below the root's own type.
-    fn atomic_index_prefix(
+    pub(in crate::semantic::check) fn atomic_index_prefix(
         &self,
         declaration: DeclarationId,
         path: &ResolvedPlace,
@@ -1987,7 +1979,10 @@ impl<'unit> TypeContext<'unit> {
             .declaration(declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         if record.role() != crate::DeclarationRole::AtomicBinder
-            || !matches!(path.path.first(), Some(PlaceStep::Index(_)))
+            || !matches!(
+                path.path.first(),
+                Some(PlaceStep::Index(_) | PlaceStep::Entries(_))
+            )
         {
             return Ok(0);
         }
@@ -2033,9 +2028,6 @@ impl<'unit> TypeContext<'unit> {
         enum PathType {
             Value(CheckedType),
             Range(CheckedType),
-            // [SHARE-2, REF-1] a map selector names either its Option entry
-            // or Entries; the next resolved step determines the projection.
-            MapSelection(CheckedType),
         }
 
         let mut prefix = 0;
@@ -2059,27 +2051,6 @@ impl<'unit> TypeContext<'unit> {
             }
         };
         for step in &path.path[prefix..] {
-            if let PathType::MapSelection(entry) = ty {
-                ty = match step {
-                    PlaceStep::Payload { .. } | PlaceStep::Index(_) => {
-                        if Self::table_selects_entries(Some(step)) {
-                            PathType::Range(entry)
-                        } else {
-                            PathType::Value(entry)
-                        }
-                    }
-                    // Entries.len is readonly; a checked Option entry cannot
-                    // have a measure selection [SHARE-2, OP-15].
-                    PlaceStep::Measure(_) | PlaceStep::Descendant(_) => ty,
-                    PlaceStep::Field(_)
-                    | PlaceStep::Deref
-                    | PlaceStep::Range(_)
-                    | PlaceStep::Page(_)
-                    | PlaceStep::Part(_) => {
-                        return Err(SemanticCompilerFailure::InvalidResolution.into());
-                    }
-                };
-            }
             match *step {
                 PlaceStep::Descendant(target) => {
                     if target.frozen_content {
@@ -2147,6 +2118,16 @@ impl<'unit> TypeContext<'unit> {
                     }
                     ty = PathType::Value(field.ty);
                 }
+                // [SHARE-2] a key set selects a run of the map's entries.
+                PlaceStep::Entries(_) => {
+                    let PathType::Value(selected) = ty else {
+                        return Err(SemanticCompilerFailure::InvalidResolution.into());
+                    };
+                    ty = PathType::Range(
+                        self.table_entry_of(Some(selected))?
+                            .ok_or(SemanticCompilerFailure::InvalidResolution)?,
+                    );
+                }
                 PlaceStep::Index(_)
                 | PlaceStep::Range(_)
                 | PlaceStep::Page(_)
@@ -2156,9 +2137,6 @@ impl<'unit> TypeContext<'unit> {
                     // map-entry projection; a new checked shape needs a case.
                     let (element, run) = match ty {
                         PathType::Range(element) => (element, false),
-                        PathType::MapSelection(_) => {
-                            return Err(SemanticCompilerFailure::InvalidResolution.into());
-                        }
                         PathType::Value(current) => match current {
                             CheckedType::Array { element, .. }
                             | CheckedType::Window { element, .. }
@@ -2174,7 +2152,7 @@ impl<'unit> TypeContext<'unit> {
                                     shape: crate::semantic::CheckedShared::Map { entry },
                                     ..
                                 } if matches!(step, PlaceStep::Index(_)) => {
-                                    ty = PathType::MapSelection(*entry);
+                                    ty = PathType::Value(*entry);
                                     continue;
                                 }
                                 CheckedNominalKind::Struct { .. }

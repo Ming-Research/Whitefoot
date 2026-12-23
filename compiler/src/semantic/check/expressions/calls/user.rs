@@ -1735,6 +1735,9 @@ impl<'unit> TypeContext<'unit> {
                 PlaceStep::Page(page) => {
                     projections.push(GoalProjection::Page(page));
                 }
+                PlaceStep::Entries(selection) => {
+                    projections.push(GoalProjection::Entries(selection));
+                }
                 // A window-part effect is not a value projection. Failing
                 // to represent a value must not substitute its parent.
                 PlaceStep::Part(_) | PlaceStep::Descendant(_) => {

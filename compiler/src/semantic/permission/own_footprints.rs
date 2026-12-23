@@ -270,7 +270,7 @@ fn own_access(places: &PlaceMap, named: &[BindingId], written: bool, place: &Res
             .collect(),
         held,
         path: match (place.root, place.path.as_slice()) {
-            (PlaceRoot::Binding(binding), [PlaceStep::Index(_), below @ ..])
+            (PlaceRoot::Binding(binding), [PlaceStep::Index(_) | PlaceStep::Entries(_), below @ ..])
                 if places.summary(binding).is_some_and(|summary| summary.indexed_atomic) =>
             {
                 below.to_vec()

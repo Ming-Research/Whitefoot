@@ -606,7 +606,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   both successful construction and the complete `actualCells` projection.
   The latter must agree with `ownedStepTys` on concrete types, including
   the map's owned `Option<V>` entries. A measure adds no owned child,
-  and the `Entries` view retains its non-injective subscript.
+  and the `Entries` view's subscript is injective, since the keys of one set
+  are distinct (#1766).
 
 Only the join supplies those implementations to the consumers and applies
 the implications in dependency order. It checks each new hypothesis at
