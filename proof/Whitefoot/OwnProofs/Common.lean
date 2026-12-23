@@ -340,21 +340,6 @@ theorem OwnProgram.sequential_node {prog : OwnProgram Ty} {fn j : Nat} {b : Body
     rw [hany] at h2
     cases h2
 
-omit [DecidableEq Ty] in
-/-- No event of a program that runs no concurrent event is one. -/
-theorem OwnProgram.sequential_mem {prog : OwnProgram Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
-    (hseq : prog.sequential = true) (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs) :
-    e.concurrent = false := by
-  unfold OwnProgram.sequential at hseq
-  have h1 := List.all_eq_true.mp hseq b hb
-  have h2 := List.all_eq_true.mp h1 node hn
-  cases hc : e.concurrent with
-  | false => rfl
-  | true =>
-    have hany : node.evs.any Ev.concurrent = true := List.any_eq_true.mpr ⟨e, he, hc⟩
-    rw [hany] at h2
-    cases h2
-
 /-- A concurrent control `controlMatches` admits ends a node whose last
 event is concurrent. -/
 theorem controlMatches_concurrent {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
