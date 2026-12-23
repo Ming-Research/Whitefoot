@@ -273,6 +273,13 @@ fn a_restatement_does_not_redeclare_a_constant_of_the_callers_module() {
     never_wrong(across_modules("const d3: u64 = 1_u64;\n\n", None, "pkg::lib::need"));
 }
 
+/// A constant is visible in every file of its module, not only in the one that
+/// declares it.
+#[test]
+fn a_restatement_does_not_redeclare_a_constant_of_another_file_of_the_module() {
+    never_wrong(across_modules("", Some("const d3: u64 = 1_u64;\n"), "pkg::lib::need"));
+}
+
 /// [MOD-4, TYPE-6] so is a file's alias of a module.
 #[test]
 fn a_restatement_does_not_redeclare_an_alias_of_the_callers_file() {
