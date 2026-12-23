@@ -168,6 +168,27 @@ end
 
 #guard firstRefused plain three 8 (Machine.start plain) == none
 
+/-- A shared object is created and a host call then ends the execution: no
+scope exit releases the handle, as [EXEC-8] states. -/
+def endsHolding : Script := ⟨[
+  [ fun a => .finish (.create .shared Owned.handles (u8 1) (v a "cell") (0, 1)),
+    fun _ => .finish (.endExecution "exit_now" [u8 0] (status 0)) ] ]⟩
+
+/-- The handles given and ended of the first object, where the execution ended
+with a handle-free status and the host did not terminate it: the case in which
+`AllHandlesEnded` states the two are equal. -/
+def handlesAtEnd (c : Script) : Option (Nat × Nat) :=
+  match run c three with
+  | .ended (.owned v) m =>
+    if v.handles.isEmpty && m.trace.all (fun e => match e.kind with | .hostTermination _ => false | _ => true) then
+      some (handlesGiven m.trace ([], 0), handlesEnded m.trace ([], 0))
+    else none
+  | _ => none
+
+-- Once such a call is admitted, that statement needs the condition that the
+-- entry's return ended the execution.
+#guard handlesAtEnd endsHolding == some (1, 0)
+
 end Probe.RealizationControls
 
 namespace OwnCounter
