@@ -705,7 +705,7 @@ theorem Inv.path {c : C} {env : Env} (path : Reaches c env m n) (h : Inv m) : In
 /-- Leading object cleanup is read from the object records. An owed
 release keeps its classification when the strand's write holdings have a
 handle counted while it runs. -/
-private theorem filter_kept (life : Life m u) (dead : DeadZero m) {t : Strand P} (owes : Owes m t)
+theorem filter_kept (life : Life m u) (dead : DeadZero m) {t : Strand P} (owes : Owes m t)
     (held : t.completed = false → ∀ i ∈ t.writes, ∀ a, m.obj? i = some a → a.live = true → a.handles ≠ 0) :
     t.pending.filter (Pending.programPlace u) = t.pending.filter (Pending.programPlace m) := by
   apply List.filter_congr
@@ -733,7 +733,7 @@ private theorem filter_kept (life : Life m u) (dead : DeadZero m) {t : Strand P}
 
 /-- A frozen value or word whose object's life has not ended keeps that fact
 at the earlier machine. Other places are compared on the isolated side. -/
-private theorem retained_back (life : Life m u) {k : Machine P} {t : Strand P} {p : Place}
+theorem retained_back (life : Life m u) {k : Machine P} {t : Strand P} {p : Place}
     (h : MemberRetained u k t p) : MemberRetained m k t p := by
   cases hr : p.root with
   | frozen o =>
