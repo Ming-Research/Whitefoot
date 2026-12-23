@@ -69,8 +69,9 @@ def callee (src : Source) (path : List String) : Callee :=
     | [n], .unresolved why => if (Prelude.function? n).isSome then .external n else .unresolved why
     | _, c => c
 
-/-- The rows' parameters, releasing at each scope end the handles the
-bindings `handles` hold, each a function and a binding. -/
+/-- The rows' parameters, releasing at each scope end the values the
+bindings `handles` hold, each a function and a binding, with the end of every
+handle in them. A whole-statement start's result is released so as well. -/
 def params (handles : List (String × String)) : Kernel.Params :=
   { Fixture.params with
     callee
@@ -78,7 +79,8 @@ def params (handles : List (String × String)) : Kernel.Params :=
       | .field "inner" => some 0
       | s => declaredStep src s
     readOnlyTarget := fun _ _ _ => some false
-    release := (releasing handles).release }
+    release := (releasing handles).release
+    resultRelease := fun _ _ => some Owned.handles }
 
 /-- A selected instance: a prelude function at its type and const arguments. -/
 abbrev Pick := String × List Ty × List CArg
@@ -241,7 +243,8 @@ def caseProblems (name text : String) (status : Int) : List String :=
     | "share1-pos-shared-close-returns-a-droppable-state" =>
       checkEnd text (["shared_new", "shared_share", "shared_close", "shared_share", "shared_close"].map (·, [u8], []))
         status [("release_now", "handle")]
-    | "fn10-pos-key-set-release" => checkEnd text [("key_set_new", [], [])] status
+    | "fn10-pos-key-set-release" =>
+      checkEnd text [("key_set_new", [], [])] status [("walk", binderName "keys" [1])]
     | "fn1-run-calls-in-a-result-list" => checkEnd text [] status
     | "wait2-run-exit-from-nested-call" =>
       let env := answering [(([], 2), statusV 4), (([], 4), statusV 6)]
