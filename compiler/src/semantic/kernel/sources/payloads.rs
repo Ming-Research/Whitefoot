@@ -378,14 +378,15 @@ fn range_routes(
         values.extend(state.read_root(*root, &[], &[])?);
     }
     let mut routes = Vec::new();
-    let written = !obligation.contains(DESCRIBED_OPEN);
+    let written = !obligation.contains(DESCRIBED_OPEN) && range_text::range_terms(obligation);
     let parameter = |name: &&str| walk.context.function.parameters.iter().any(|parameter| parameter.name == **name);
     let (contracts, function) = (walk.context.contracts, walk.context.function.id);
     let named = |contract: &super::contracts::Contract| {
         range_text::clause_name(&contract.spelling).is_some_and(|name| range_text::clause_name(obligation) == Some(name))
     };
     let states = |text: &str| {
-        range_text::free_names(text).iter().all(parameter)
+        range_text::range_terms(text)
+            && range_text::free_names(text).iter().all(parameter)
             && !range_text::bound_names(text).iter().any(parameter)
             && !contracts.requirements(function).iter().chain(contracts.postconditions(function)).any(named)
     };
@@ -623,7 +624,7 @@ fn restatement(
         // [FORM-5] a negative literal carries its sign.
         let literal = argument.strip_prefix('-').unwrap_or(argument);
         if literal.starts_with(|first: char| first.is_ascii_digit() || first == '\'')
-            || holds_entry(walk, state, point, place)?
+            || (range_text::range_terms(place) && holds_entry(walk, state, point, place)?)
         {
             restating.push(*label);
         }

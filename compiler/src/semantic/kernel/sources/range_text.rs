@@ -108,7 +108,10 @@ pub(super) fn places_of<'t>(text: &'t str, name: &str) -> Vec<Option<Vec<&'t str
     let word = |character: char| !(character.is_ascii_alphanumeric() || character == '_');
     let members = |mut rest: &'t str| {
         let mut found = Vec::new();
-        while let Some(member) = rest.strip_prefix('.').filter(|member| !member.starts_with('.')) {
+        while let Some(member) = rest
+            .strip_prefix('.')
+            .filter(|member| !member.starts_with('.'))
+        {
             let end = member.find(word).unwrap_or(member.len());
             found.push(&member[..end]);
             rest = &member[end..];
@@ -121,6 +124,31 @@ pub(super) fn places_of<'t>(text: &'t str, name: &str) -> Vec<Option<Vec<&'t str
     written
         .map(|written| members(&text[written.end..]))
         .collect()
+}
+
+/// Whether no place `text` writes ends at a member other than a measure: a
+/// struct's field is no range term outside an element [RANGE-1].
+pub(super) fn range_terms(text: &str) -> bool {
+    let word = |character: char| !(character.is_ascii_alphanumeric() || character == '_');
+    names(text).into_iter().all(|name| {
+        let mut rest = &text[name.end..];
+        let mut last = None;
+        loop {
+            if let Some(after) = rest.strip_prefix('^') {
+                rest = after;
+            } else if let Some(member) = rest
+                .strip_prefix('.')
+                .filter(|member| !member.starts_with('.'))
+            {
+                let end = member.find(word).unwrap_or(member.len());
+                last = Some(&member[..end]);
+                rest = &member[end..];
+            } else {
+                break;
+            }
+        }
+        rest.starts_with('[') || matches!(last, None | Some("len" | "cap" | "bytes"))
+    })
 }
 
 /// The variables the range clause `text` binds.
