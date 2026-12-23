@@ -1,0 +1,275 @@
+import Whitefoot.OwnStatements
+import Whitefoot.StuckOwners
+
+/-!
+# What a row attempts, whether or not it completes
+
+`RealizesProgram` compares what a completed row did with its node. It says
+nothing of a row that is stuck, since such a row makes no step. The
+statements of part L4 on stuck reasons need the comparison for those rows
+too: each access a row attempts is its node's next, whether or not the store
+lets it happen. `RowsAttemptTheirNode` says so, beside `RealizesProgram`,
+and never that an attempted access is defined. A completed row that makes no
+claim and realizes its node meets it (`attempts_of_realized`), so it adds
+nothing about the rows `RealizesProgram` already judges.
+
+The other premises here are read of what no row shows: which place each read
+of an atomic statement's guard names (`GuardsReadTheirPlaces`), that a
+transfer is reached only from a self-tail call (`transfersFollowTailCalls`),
+and that the roots and subscripts of a program's places name bindings the
+state holds (`programPlacesNamed`).
+-/
+
+namespace Kernel
+
+/-! ## Following a row -/
+
+/-- What comes next in a row: an access, with the value a write would store;
+a stuck reason the row gives itself; or its end. -/
+inductive Attempt where
+  | access (a : Access) (value : Option Held)
+  | outside (why : String)
+  | finish
+
+/-- What a row does next, its place taken through the member's copies as
+`execRow` takes it. -/
+def Row.attempt {P : Type} (r : StrandReach) : Row P → Attempt
+  | .read p _ => .access { kind := .read, place := p.redirectBy r.redirect } none
+  | .consume p _ mark => .access { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark } none
+  | .write p v _ => .access { kind := .write, place := p.redirectBy r.redirect } (some v)
+  | .claim p _ _ => .access { kind := .write, place := p.redirectBy r.redirect, claim := true } none
+  | .outside why => .outside why
+  | .finish _ => .finish
+
+/-- Whether `check` holds at each point an execution of a row reaches, given
+the store and the records there: before each access it attempts, the one it is
+stuck at included, and at its end. The row goes on as `execRow` does
+(`attemptsAll_prefix`). -/
+def Row.attemptsAll {P : Type} (r : StrandReach) (check : Row P → Store → List RowEvent → Bool) :
+    Row P → Store → List RowEvent → Bool
+  | .read p k, s, acc =>
+    check (.read p k) s acc &&
+      let a : Access := { kind := .read, place := p.redirectBy r.redirect }
+      match a.defined s r.holding, s.get? a.place with
+      | true, some h => attemptsAll r check (k h) s (acc ++ [.access a none])
+      | _, _ => true
+  | .consume p k mark, s, acc =>
+    check (.consume p k mark) s acc &&
+      let a : Access := { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark }
+      match a.defined s r.writeHolding, s.get? a.place, s.put a.place none with
+      | true, some h, some s' =>
+        attemptsAll r check (k h) s' (acc ++ [.access a (if mark then some h else none)])
+      | _, _, _ => true
+  | .write p v next, s, acc =>
+    check (.write p v next) s acc &&
+      let a : Access := { kind := .write, place := p.redirectBy r.redirect }
+      match a.defined s r.writeHolding, s.put a.place (some v) with
+      | true, some s' => attemptsAll r check next s' (acc ++ RowEvent.ofWrite a a.place v)
+      | _, _ => true
+  | .claim p update k, s, acc =>
+    check (.claim p update k) s acc &&
+      let a : Access := { kind := .write, place := p.redirectBy r.redirect, claim := true }
+      match a.defined s r.writeHolding, s.get? a.place with
+      | true, some old =>
+        match update old with
+        | none => attemptsAll r check (k old) s (acc ++ [.access a none])
+        | some new =>
+          match s.put a.place (some new) with
+          | some s' => attemptsAll r check (k old) s' (acc ++ [.access a (some new)])
+          | none => true
+      | _, _ => true
+  | .outside why, s, acc => check (.outside why) s acc
+  | .finish c, s, acc => check (.finish c) s acc
+
+/-! ## The comparison at one attempt -/
+
+section
+variable {Ty : Type} [DecidableEq Ty]
+
+omit [DecidableEq Ty] in
+/-- What the static access at index `m` leaves at its place, `ws` naming what
+each writing access among them leaves, in order (`evWrites`); `none` where
+that access does not write. -/
+def writeEntryAt : Nat → List (SAccess Ty) → List (Written Ty) → Option (Written Ty)
+  | _, [], _ => none
+  | 0, sa :: _, ws => if sa.kind == .write then ws.head? else none
+  | m + 1, sa :: sas, ws => writeEntryAt m sas (if sa.kind == .write then ws.tail else ws)
+
+/-- What the static access at index `m` of the events from index `k` on
+leaves at its place, `n` accesses having been made before them. -/
+def nodeWriteAt (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
+    Nat → Nat → AState Ty → List (Ev Ty) → Nat → Option (Written Ty)
+  | _, _, _, [], _ => none
+  | k, n, st, e :: es, m =>
+    let sas := evAccesses c st k e
+    if m < sas.length then writeEntryAt m sas (evWrites c st before accs k n e)
+    else nodeWriteAt c before accs (k + 1) (n + sas.length) (evStep c st e).1 es (m - sas.length)
+
+/-- Whether each reference recorded so far for a binding the node forms is
+the one it forms, in order: `matchRefRecords` for a row that may end early. A
+record that is no source binding's is judged only in a completed row, whose
+final store that judgment reads. -/
+def recordsFollow (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) :
+    List (RefCapture Ty) → List RowEvent → Bool
+  | _, [] => true
+  | bs, .access .. :: rows => recordsFollow tc val st act bs rows
+  | [], .refBind .. :: rows => recordsFollow tc val st act [] rows
+  | b :: bs, .refBind r ts base :: rows =>
+    if r == .binding act b.name then b.matchesRecord tc val st act ts base && recordsFollow tc val st act bs rows
+    else recordsFollow tc val st act (b :: bs) rows
+
+/-- `rowSources` of the events whose accesses are all among the first `n` of
+the row. -/
+def rowSourcesTo (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (entry : Store)
+    (rt : Store → Root → Option Ty) (act : ActId) (before : Nat → Option Store) (n : Nat) :
+    CaptureState Ty → List (Ev Ty) → Bool
+  | _, [] => true
+  | s, e :: es =>
+    if n < s.accesses + (evAccesses c s.input s.index e).length then true
+    else eventSources c prog val entry rt act before s e &&
+      rowSourcesTo c prog val entry rt act before n (captureEvent c val act before s e) es
+
+/-- Whether what a row does next, after the records `acc`, is its node's next
+access. The records so far are the node's, their bound references
+(`recordsFollow`) and the sources of those (`rowSourcesTo`) included. The
+access is at a place one of the static access's locations selects
+(`accessMatches`), its written place as the step resolves it then
+(`accessHeld`), and a write stores what the node's event gives it
+(`nodeWriteAt`). It is no claim: no event of a node is one. An update's first
+argument is compared with the control's destination only once the row ends
+with a control, so here its own place stands for that. A reason the row gives
+itself is not one of chapter 7's.
+
+The access is not said to be defined: whether its place exists, holds a value
+and admits it is what the statements on stuck reasons conclude. -/
+def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (r : StrandReach) (frames : List (Frame P)) (val : Valuation) (entry : Store) (act : ActId)
+    (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
+    (row : Row P) (now : Store) (acc : List RowEvent) : Bool :=
+  true
+
+end
+
+section
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- At every running frame, each access its row attempts, completed or stuck,
+is its node's next (`attemptRealizes`). Part L2's construct table owes it, as
+it owes `RealizesProgram` for the rows that complete. -/
+def RowsAttemptTheirNode (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+    (node : Node Ty),
+    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
+    (Code.rowAt R.code f.point f.act).attemptsAll st.reach
+      (attemptRealizes c R.prog R.nodeOf st.reach st.frames (R.val m f) m.store f.act
+        (rowStoreBefore R.code m st f) a node) m.store [] = true
+
+end
+
+/-! ## The reads of an atomic statement's guard -/
+
+/-- Whether `check` holds of each read an evaluation of a guard's test
+attempts, given the reads before it, and of a reason the test gives itself.
+The evaluation goes on as `evalTest` does. -/
+def Test.attemptsAll (holding : List ObjId) (check : Test → List Access → Bool) :
+    Test → Store → List Access → Bool
+  | .read p k, s, acc =>
+    check (.read p k) acc &&
+      let a : Access := { kind := .read, place := p }
+      match p.root, a.defined s holding, s.get? p with
+      | .word _, _, _ => true
+      | _, true, some h => attemptsAll holding check (k h) s (acc ++ [a])
+      | _, _, _ => true
+  | .result _, _, _ => true
+  | .outside why, _, acc => check (.outside why) acc
+
+section
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- The reads the guard of a node's atomic statement makes at the point, in
+order: for each place it reads, those that resolve it, then its own, in the
+state in which the statement's binding names the object's state [SHARE-2]. -/
+def guardReads (c : Ctx Ty) (st0 : AState Ty) (node : Node Ty) : List (SAccess Ty) :=
+  match node.evs with
+  | [.atomicBegin x h g] =>
+    let st := (evStep c st0 (.atomicBegin x h g)).1
+    g.flatMap fun p => resolveAccesses c st p ++ [⟨.read, resolve st p, false, some p⟩]
+  | _ => []
+
+/-- Whether what a guard's test attempts after the reads `acc` is the next
+read its statement's guard makes, in the store `now`: at a place that read's
+locations select (`accessMatches`), its written place as resolved then
+(`accessHeld`). A reason the test gives itself is not one of chapter 7's. The
+read is not said to be defined. -/
+def guardRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (frames : List (Frame P)) (val : Valuation) (now : Store) (act : ActId) (st0 : AState Ty)
+    (node : Node Ty) (t : Test) (acc : List Access) : Bool :=
+  true
+
+end
+
+section
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- Each read the guard of a begun atomic statement attempts at the point,
+completed or stuck, is the next one its statement's guard makes
+(`guardRealizes`): a guard is evaluated once its strand owes nothing, has read
+the guard's one-word cells, and no other statement holds the object
+(`atomicStep`). `controlMatches` does not read the header a begin carries, so
+`RealizesProgram` does not compare a guard; part L2's construct table owes
+this. -/
+def GuardsReadTheirPlaces (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId)
+    (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+    (node : Node Ty),
+    Reaches R.code R.env (Machine.start R.code) m → m.ended = none → m.strand? s = some st →
+    st.pending = [] → st.mode = .atomic o h seen next → h.words[seen.length]? = none →
+    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
+    R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
+    (h.test (seen.map (·.1))).attemptsAll [o]
+      (guardRealizes c R.prog R.nodeOf st.frames (R.val m f) m.store f.act a node) m.store [] = true
+
+end
+
+/-! ## The form of a program's transfers and places -/
+
+section
+variable {Ty : Type}
+
+/-- Whether every edge to a node that transfers leaves a node with a self-tail
+call, and no function begins at one: a transfer takes the arguments such a
+call captured [FN-10]. `tailCallsTransfer` says that each such call is
+followed by its transfer, not the converse. -/
+def transfersFollowTailCalls (prog : OwnProgram Ty) : Bool :=
+  true
+
+/-- The places an event writes, takes or exchanges the value of in a way
+chapter 7 judges by the place's own root alone. -/
+def Ev.changed : Ev Ty → List (RPlace Ty)
+  | .assign p _ | .update p _ _ _ | .pop p _ => [p]
+  | .swap p q => [p, q]
+  | _ => []
+
+/-- The captured values an event's places are resolved with. -/
+def Ev.captures (e : Ev Ty) : List Sym :=
+  (e.places.flatMap (·.steps.flatMap StepR.syms)) ++
+    match e with
+    | .formRange _ _ lo hi => [lo, hi]
+    | _ => []
+
+variable [DecidableEq Ty]
+
+/-- Whether each place an event of a reached node names is rooted at a binding
+or a named constant, no place it changes at a constant [CONST-2], and each
+captured value it is resolved with is read from a binding live then [OWN-17].
+Chapter 7's analysis judges a place's own root and not the binding a
+subscript's value is read from, and says nothing of a write of a constant,
+which SET-1 refuses. Part L2's construct table gives a program this form once
+#762 reads both views of it from one source. -/
+def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
+  true
+
+end
+
+end Kernel

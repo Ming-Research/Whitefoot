@@ -1,15 +1,21 @@
 import Fixtures.OwnershipAtomicRealizes
-import Whitefoot.SafetyPremises
+import Fixtures.OwnershipCounterexamples
+import Whitefoot.StopStatements
 
 /-!
 # A stuck row realizes any node (#1878)
 
 `stepRealizesAt` accepts every row that is not defined, whatever the row
-attempted. So the premises `OwnershipPremises.stops` takes do not exclude a
-stop for a reason of chapter 7: `loneReturn`'s one node returns a status and
-reads nothing, and code whose row there reads a binding that was never
-created (`readsMissing`), or gives chapter 7's reason itself
+attempted. So `RealizesProgram`, `ProvesHolds` and the constants' premise do
+not exclude a stop for a reason of chapter 7: `loneReturn`'s one node returns
+a status and reads nothing, and code whose row there reads a binding that was
+never created (`readsMissing`), or gives chapter 7's reason itself
 (`returnsReference`), meets each of them and is stuck at its first step.
+
+`OwnershipStepsProgress` takes the premises of `Attempts.lean` beside them.
+The second part shows that each refuses the codes that need it, these two
+among them, and that `RowsAttemptTheirNode` accepts a stuck row that attempts
+its node's next access.
 -/
 
 namespace OwnStuck
@@ -94,8 +100,9 @@ theorem stuck_of_why {r : StrandStep Pt} {why : String} (h : stuckWhy r = some w
     rfl
   · cases h
 
-/-- The premises `OwnershipPremises.stops` takes, but that the execution has
-no race, and a stop chapter 7 is to exclude. -/
+/-- The premises on the code's realization that `OwnershipStepsProgress`
+takes beside those of `Attempts.lean` and that the execution has no race, and
+a stop chapter 7 is to exclude. -/
 theorem Checked.stops_false {L : Lowered} (h : Checked L) {why : String}
     (stuck : stuckWhy (stepStrand L ({} : Env) (Machine.start L) []) = some why)
     (owner : stuckOwner why = some .ownership) :
@@ -144,5 +151,168 @@ theorem returnsReference_stops :
       constantsHeld cells returnsReference.prog (Machine.start returnsReference : Machine Pt).store = true ∧
       ¬ StopsExcluded returnsReference ({} : Env) .ownership :=
   returnsReference_checked.stops_false (why := whyReturnRef) (by decide +kernel) (by decide +kernel)
+
+/-! ## What the premises on attempts refuse and accept -/
+
+/-- Whether each running frame's row attempts its node's accesses at `m`
+(`RowsAttemptTheirNode`), under the numbers of the symbols. -/
+def attemptsAt (L : Lowered) (m : Machine Pt) : Bool :=
+  m.strands.all fun st =>
+    match st.pending, st.mode, st.frames with
+    | [], .run, f :: _ =>
+      match nodeAt? cells L.prog L.pr f.point.1 f.point.2 with
+      | some (c, a, node) =>
+        (Code.rowAt L f.point f.act).attemptsAll st.reach
+          (attemptRealizes c L.prog (fun p => some p) st.reach st.frames Sym.own m.store f.act
+            (rowStoreBefore L m st f) a node) m.store []
+      | none => false
+    | _, _, _ => true
+
+/-- Whether each guard evaluated at `m` reads its statement's places
+(`GuardsReadTheirPlaces`), under the numbers of the symbols. -/
+def guardsAt (L : Lowered) (m : Machine Pt) : Bool :=
+  m.strands.all fun st =>
+    match st.pending, st.mode, st.frames with
+    | [], .atomic o h seen _, f :: _ =>
+      match nodeAt? cells L.prog L.pr f.point.1 f.point.2 with
+      | some (c, a, node) =>
+        h.words[seen.length]?.isSome ||
+          (h.test (seen.map (·.1))).attemptsAll [o]
+            (guardRealizes c L.prog (fun p => some p) st.frames Sym.own m.store f.act a node) m.store []
+      | none => false
+    | _, _, _ => true
+
+/-- The machine after `n` steps of the root strand. -/
+def after (L : Lowered) : Nat → Option (Machine Pt)
+  | 0 => some (Machine.start L)
+  | n + 1 => (after L n).bind fun m => stepBy L ({} : Env) m []
+
+/-- The first machine of the root strand's run whose next step is stuck,
+with the reason. -/
+def stopFrom (L : Lowered) : Nat → Machine Pt → Option (Machine Pt × String)
+  | 0, _ => none
+  | n + 1, m =>
+    match stepStrand L ({} : Env) m [] with
+    | .stop (.stuck why) => some (m, why)
+    | _ => (stepBy L ({} : Env) m []).bind (stopFrom L n)
+
+def stopOf (L : Lowered) : Option (Machine Pt × String) := stopFrom L 60 (Machine.start L)
+
+/-- The reason a code's run from the start stops with, whether every row
+before it and there attempts its node's accesses, and whether every guard
+does. -/
+def verdict (L : Lowered) : Option String × Bool × Bool :=
+  let ms := (List.range 60).filterMap (after L)
+  ((stopOf L).map (·.2), ms.all (attemptsAt L), ms.all (guardsAt L))
+
+def noRead : String := "a read of a place that does not exist, holds no value or does not admit it"
+def noConsumption : String :=
+  "a consumption of a place that does not exist, holds no value or does not admit it"
+
+/-- A body that writes a field of a pair, with a change of that row. -/
+def writesField (change : Row Pt → Row Pt) : Lowered :=
+  { prog := [{
+      locals := [("p", "Pair", .own)],
+      nodes := [
+        nd [.init "p" (.agg false 0 [lit (u 1), lit (u 1)])] [1],
+        nd [.assign (at_ "p" [.field 0]) (.leaf (lit (u 2))), .scopeExit []] [2],
+        nd [.scopeExit [["p"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), change)] }
+
+/-- The row writes a reference where its node assigns a value. -/
+def storesReference : Lowered :=
+  writesField (patchRow (fun p v => if p.path.isEmpty then v else .ref ⟨p.root, []⟩) id)
+
+/-- The row claims the field, and gives it a reference. -/
+def claimsField : Lowered :=
+  writesField fun
+    | .read p k => .read p fun h =>
+      match k h with
+      | .write tmp old (.write q _ next) => .write tmp old (.claim q (fun _ => some (.ref ⟨q.root, []⟩)) (fun _ => next))
+      | row => row
+    | row => row
+
+/-- The row claims a binding its node initializes, which holds nothing. -/
+def claimsFresh : Lowered :=
+  { writesField id with patch := [((0, 0), fun
+      | .write p _ next => .claim p (fun _ => none) (fun _ => next)
+      | row => row)] }
+
+/-- A node reads a binding nothing initialized, at its first access or after
+one of its writes: chapter 7 rejects the program, and the row attempts what
+its node does. -/
+def readsDead (written : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own)],
+      nodes := [
+        nd ((if written then [.init "x" (.leaf (lit (u 1)))] else []) ++ [.read (B "y")]) [1],
+        nd [retStatus 0] []] }] }
+
+/-- A function whose branch goes on at a transfer, with no self-tail call
+before it. -/
+def jumpsToTransfer : Lowered :=
+  { prog := [
+      { nodes := [
+          nd [.call 1 [.own (lit (bool true))] [] none false] [1],
+          nd [retStatus 0] []] },
+      { params := [("more", "bool", .own)],
+        nodes := [
+          nd [.branch (B "more")] [1, 2],
+          nd [.transfer 1 1] [],
+          nd [.scopeExit [["more"]]] [3],
+          nd [.ret none none] []] }] }
+
+/-- An atomic statement whose guard reads its state through its binding,
+lowered with a guard that reads binding `x` first, then what it selects. -/
+def guardReading (x : String) : Lowered :=
+  { prog := [{
+      locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
+        nd [.atomicBegin "v" (B "h") [via "v"]] [2],
+        nd [.atomicEnd "v"] [3],
+        nd [.scopeExit [["v"], ["h"]]] [4],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), patchRow (fun _ v => v) fun
+      | .atomicBegin o _ next => .atomicBegin o
+          { test := fun _ => .read (Place.binding ([], 0) x) fun h =>
+              match h with
+              | .ref q _ => .read q fun v => .result (natOf v == 1)
+              | _ => .result false } next
+      | ctl => ctl)] }
+
+-- Each code but the two that read a dead binding meets the premises on the
+-- program alone, and its completed steps realize their nodes.
+#eval expectEq "accepted codes" ([storesReference, claimsField, claimsFresh, jumpsToTransfer, guardReading "missing"].map
+    fun L => (OwnCounter.premisesHold L, OwnCounter.firstUnrealized L))
+  (List.replicate 5 (true, none))
+
+-- `RowsAttemptTheirNode` refuses a read of a binding the node does not name,
+-- a reason the row gives itself, a write of a reference where the node
+-- assigns a value, and a claim; and accepts the unchanged code.
+#eval expectEq "rows refused" ([readsMissing, returnsReference, storesReference, claimsField, claimsFresh].map verdict)
+  [(some noRead, false, true), (some whyReturnRef, false, true), (some whyWriteUndefined, false, true),
+    (some "a claim of a place that names no part", false, true),
+    (some "a claim of a place that does not exist, holds no value or does not admit it", false, true)]
+#eval expectEq "rows accepted" (verdict (writesField id)) (none, true, true)
+
+-- It accepts a stuck row that attempts its node's next access, at the first
+-- access and after a write.
+#eval expectEq "stuck rows accepted" ([false, true].map fun w => verdict (readsDead w))
+  (List.replicate 2 (some noRead, true, true))
+
+-- `transfersFollowTailCalls` refuses a transfer reached from a branch, whose
+-- code is stuck at the argument no call left.
+#eval expectEq "transfer after a branch" (transfersFollowTailCalls jumpsToTransfer.prog,
+    (stopOf jumpsToTransfer).map fun (m, why) => ((rootFrame m).map fun (_, f) => f.point, why))
+  (false, some (some (1, 1), noConsumption))
+#eval expectEq "transfer after a tail call" (transfersFollowTailCalls selfTransfer.low.prog) true
+
+-- `GuardsReadTheirPlaces` refuses a guard that reads another place than its
+-- statement's and accepts one that reads its statement's.
+#eval expectEq "guards" ([guardReading "missing", guardReading "h", guardReading "v"].map verdict)
+  [(some "a guard reads a place that does not exist, holds no value or does not admit it", true, false),
+    (none, true, false), (none, true, true)]
 
 end OwnStuck
