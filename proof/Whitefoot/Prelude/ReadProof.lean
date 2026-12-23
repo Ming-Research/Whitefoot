@@ -35,13 +35,31 @@ private theorem items_read : (CTree.toTreeList fenceItems).mapM readFunction = s
     let some (_, lhs, _) := (← Lean.instantiateMVars (← goal.getType)).eq? | Lean.throwError "not an equation"
     goal.assign (← Lean.Meta.mkEqRefl lhs)
 
+private theorem names_nodup : (functions.map (·.name)).Nodup := by decide +kernel
+
+/-- Removing the repeats of a list without repeats changes nothing. -/
+private theorem eraseDups_nodup {α : Type} [BEq α] [LawfulBEq α] :
+    ∀ {xs : List α}, xs.Nodup → xs.eraseDups = xs
+  | [], _ => rfl
+  | x :: xs, h => by
+    rw [List.nodup_cons] at h
+    rw [List.eraseDups_cons, List.filter_eq_self.mpr fun y hy => ?_, eraseDups_nodup h.2]
+    simp only [Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq]
+    rintro rfl
+    exact h.1 hy
+
+private theorem some_function : functions.isEmpty = false := by decide +kernel
+
 private theorem names_once :
     (!functions.isEmpty && (functions.map (·.name)).eraseDups == functions.map (·.name)) = true := by
-  decide +kernel
+  rw [eraseDups_nodup names_nodup, some_function, beq_self_eq_true]
+  rfl
+
+private theorem blocks_read : ∀ f ∈ functions, f.block.isSome = true := by decide +kernel
 
 /-- The literal inventory is the reader's result on the fence. -/
 theorem inventoryAgreement : InventoryAgreement := by
-  refine ⟨?_, by decide +kernel, by decide +kernel⟩
+  refine ⟨?_, names_nodup, blocks_read⟩
   unfold readFunctions
   rw [fence_parses]
   simp only [Option.bind_eq_bind, Option.bind_some, Tree.kids, items_read, names_once, guard, ↓reduceIte,

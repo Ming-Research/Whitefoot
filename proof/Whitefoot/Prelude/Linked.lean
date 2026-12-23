@@ -432,55 +432,133 @@ private theorem two_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.leng
       · exact .inl ⟨x, y, fun n hn => ⟨(z n hn).1, rfl⟩⟩
       · exact .inr r) (h a), fun _ h => by cases h; exact k⟩
 
-set_option maxHeartbeats 1600000 in
+private theorem leave_ends {next : P} (_ : ActId) : Fine (Ends next True) (ret .unit) := ret_ends _
+
+private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : Param Ty} {entry next : P}
+    {d : Definition P} (one : fn.boundary.results.length = 1)
+    (h : supplyObject tc fn p entry next = some d) : Stays d fn entry next := by
+  unfold supplyObject at h
+  dsimp only at h
+  split at h
+  · obtain rfl := Option.some.inj h
+    exact object_stays one _ _ _ _
+  split at h
+  · obtain rfl := Option.some.inj h
+    exact two_stays one _ _ (fun _ => .write _ _ _
+      (.finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, trivial⟩⟩))) receive_ends
+  split at h
+  · obtain rfl := Option.some.inj h
+    exact two_stays one _ _ (fun _ => exit_ends trivial _ _) leave_ends
+  split at h
+  · obtain rfl := Option.some.inj h
+    exact two_stays one _ _ (fun _ => .read _ _ fun _ => clearMap_ends trivial _ _ _) leave_ends
+  · cases h
+
+private theorem window_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types : List Ty} {row : WindowRow}
+    {entry next : P} {d : Definition P} (one : fn.boundary.results.length = 1)
+    (h : supplyWindow tc fn types row entry next = some d) : Stays d fn entry next := by
+  unfold supplyWindow at h
+  dsimp only at h
+  split at h
+  · split at h
+    · split at h
+      · obtain rfl := Option.some.inj h
+        exact two_stays one _ _ (fun _ => freeEmpty_ends trivial _ _ _) leave_ends
+      · cases h
+    · split at h
+      · obtain rfl := Option.some.inj h
+        exact two_stays one _ _ (fun _ => takeArgs_ends _ _ _ fun _ => window_ends _ _ _ _ _ fun _ => trivial)
+          leave_ends
+      · rename_i other
+        obtain rfl := Option.some.inj h
+        exact ⟨rfl, rfl, one, fun _ => takeArgs_ends _ _ _ fun _ =>
+          window_ends _ _ _ _ _ fun clear => absurd clear other, fun _ h => nomatch h⟩
+  · cases h
+
+private theorem named_supply {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause} {entry next : P}
+    {d : Definition P} (one : fn.boundary.results.length = 1)
+    (h : supplyNamed tc inputs fn entry next = some d) : Stays d fn entry next := by
+  have control : ∀ c : Control P, ownedByNoKind c → c.memberEntries = [] → c.continuations = [next] →
+      Fine (Ends next True) (.finish c) := fun c a b e =>
+    .finish _ (.inl ⟨a, b, fun n hn => ⟨List.mem_singleton.mp (e ▸ hn), trivial⟩⟩)
+  have claimed : ∀ v : Option Owned, Stays (once fn entry fun
+      | [h] => decision h v
+      | _ => .outside "decision argument count") fn entry next := by
+    intro v
+    refine once_stays one _ _ fun hs => ?_
+    split
+    · exact decision_ends _ _
+    · row_ends
+  have scanned : Stays { fn, entry, first := fun a => Row.finish (.input (resultPlace a) next),
+      after := some fun a => Row.consume (resultPlace a) fun report =>
+        takeArgs a fn.boundary.params fun args => withReport inputs fn.name args report } fn entry next :=
+    two_stays one _ _ (fun _ => control _ trivial rfl rfl)
+      fun _ => .consume _ _ fun _ => takeArgs_ends _ _ _ fun _ => withReport_ends _ _ _ _
+  unfold supplyNamed at h
+  split at h
+  · obtain rfl := Option.some.inj h
+    refine once_stays one _ _ fun hs => ?_
+    split
+    · exact .read _ _ fun _ => .read _ _ fun _ => .write _ _ _ (.write _ _ _ (ret_ends _))
+    · row_ends
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact two_stays one _ _ (fun _ => control _ trivial rfl rfl) takeResult_ends
+  · obtain rfl := Option.some.inj h
+    exact claimed none
+  · obtain ⟨v, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact claimed (some v)
+  · obtain ⟨v, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact claimed (some v)
+  · obtain rfl := Option.some.inj h
+    refine once_stays one _ _ fun hs => ?_
+    split
+    · exact natArg_ends _ _ fun _ => ret_ends _
+    · row_ends
+  · obtain rfl := Option.some.inj h
+    refine once_stays one _ _ fun hs => ?_
+    split
+    · exact mapCount_ends _ _ fun _ => ret_ends _
+    · row_ends
+  · obtain rfl := Option.some.inj h
+    refine once_stays one _ _ fun hs => ?_
+    split
+    · exact keySetInsert_ends _ _ _ _ fun _ => ret_ends _
+    · row_ends
+  · obtain rfl := Option.some.inj h
+    refine once_stays one _ _ fun hs => ?_
+    split
+    · exact natArg_ends _ _ fun _ => keySetReadKey_ends _ _ _ _ fun _ => ret_ends _
+    · row_ends
+  iterate 4
+    · obtain rfl := Option.some.inj h
+      exact scanned
+  · cases h
+
 private theorem supply_stays {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause} {types : List Ty}
     {consts : List CArg} {entry next : P} {d : Definition P}
     (h : supply tc inputs fn types consts entry next = some d) : Stays d fn entry next := by
-  have leave : ∀ _ : ActId, Fine (Ends next True) (ret .unit) := fun _ => ret_ends _
   unfold supply at h
-  obtain ⟨_, supplied, h⟩ := Option.bind_eq_some_iff.mp h
-  have one : fn.boundary.results.length = 1 := by
-    have ok : (fn.boundary.supplied && !fn.host && fn.body.isNone && fn.boundary.results.length == 1) = true := by
-      unfold guard at supplied
-      split at supplied
-      · assumption
-      · cases supplied
-    simp only [Bool.and_eq_true, beq_iff_eq] at ok
-    exact ok.2
-  clear supplied
-  simp only [Option.pure_def, Option.bind_eq_bind] at h
-  repeat' first
-    | (rw [Option.some.injEq] at h; subst h)
-    | (rw [Option.bind_eq_some_iff] at h; obtain ⟨_, _, h⟩ := h)
-    | split at h
-    | contradiction
-  all_goals first
-    | exact object_stays one _ _ _ _
-    | refine two_stays one _ _ (fun a => ?_) leave
-    | refine two_stays one _ _ (fun a => ?_) takeResult_ends
-    | refine two_stays one _ _ (fun a => ?_) receive_ends
-    | exact once_stays one _ _ (construction_ends ‹_›)
-    | refine once_stays one _ _ fun hs => ?_
-    | refine two_stays one _ _ (fun a => ?_) fun a => ?_
-  all_goals first
-    | exact exit_ends trivial _ _
-    | exact .read _ _ fun _ => clearMap_ends trivial _ _ _
-    | exact freeEmpty_ends trivial _ _ _
-    | exact takeArgs_ends _ _ _ fun _ => window_ends _ _ _ _ _ fun _ => trivial
-    | exact window_ends _ _ _ _ _ fun clear => absurd clear ‹_›
-    | exact .consume _ _ fun _ => takeArgs_ends _ _ _ fun _ => withReport_ends _ _ _ _
-    | exact .write _ _ _ (.finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, trivial⟩⟩))
-    | exact .finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, trivial⟩⟩)
-    | skip
-  all_goals
-    split <;> first
-      | exact .read _ _ fun _ => .read _ _ fun _ => .write _ _ _ (.write _ _ _ (ret_ends _))
-      | exact decision_ends _ _
-      | exact natArg_ends _ _ fun _ => ret_ends _
-      | exact mapCount_ends _ _ fun _ => ret_ends _
-      | exact keySetInsert_ends _ _ _ _ fun _ => ret_ends _
-      | exact natArg_ends _ _ fun _ => keySetReadKey_ends _ _ _ _ fun _ => ret_ends _
-      | row_ends
+  split at h
+  · rename_i ok
+    have one : fn.boundary.results.length = 1 := by
+      simp only [Bool.and_eq_true, beq_iff_eq] at ok
+      exact ok.2
+    dsimp only at h
+    split at h
+    · rename_i object
+      obtain rfl := Option.some.inj h
+      split at object
+      · exact object_supply one object
+      · cases object
+    split at h
+    · exact window_supply one h
+    · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · rename_i built
+        obtain rfl := Option.some.inj h
+        exact once_stays one _ _ (construction_ends built)
+      · exact named_supply one h
+  · cases h
 
 /-! ## Linking -/
 
@@ -552,7 +630,8 @@ theorem linkedEntriesConfined : LinkedEntriesConfined := by
       have at_ : code.definitions[i]? = some d := by rw [List.getElem?_eq_getElem hi, at_]
       rw [(stays i d at_).at_]
       change code.definitions[i]?.map (·.fn.name) = some name
-      rw [at_, Option.map_some, eq_of_beq (List.find?_some hd)]
+      have named := List.find?_some hd
+      rw [at_, Option.map_some, eq_of_beq named]
     next none =>
       obtain ⟨d, hd, _, named⟩ := declared
       exact absurd (beq_iff_eq.mpr named) (List.find?_eq_none.mp none d hd)

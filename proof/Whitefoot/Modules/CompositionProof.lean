@@ -402,8 +402,9 @@ theorem noHeapClosureSound : NoHeapClosureSound := by
       | some i =>
         rw [first] at report
         simp only [Option.bind_eq_bind, Option.bind_some] at report
+        have introduced := List.find?_some first
         obtain ⟨w, inC, user⟩ := HeapComponents.introducing_user closed nd' sub ne
-          (List.mem_of_find?_eq_some first) (List.find?_some first)
+          (List.mem_of_find?_eq_some first) introduced
         obtain ⟨y, hy, rfl⟩ := List.mem_map.mp (sub user)
         obtain ⟨k, hk, at_⟩ := List.mem_iff_getElem.mp hy
         have pos : (k, y) ∈ indexed (closure pr fuel p fn) := by
