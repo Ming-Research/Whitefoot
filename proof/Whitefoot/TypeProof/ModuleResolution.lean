@@ -649,7 +649,7 @@ theorem resolved_scope {r : DeclRef} {a : DeclView}
     simp [yes] at no
   | some k => exact ⟨_,rfl,rfl⟩
 
-private theorem declared_scope {r : DeclRef} {a : DeclView}
+theorem declared_scope {r : DeclRef} {a : DeclView}
     (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
     (hit : PartTypes.resolved (NameScope.of pr l3 p m f d) q = some (.decl r a)) :
     ∃ dst, scopeOf (NameScope.of pr l3 p m f d) r a = some dst := by

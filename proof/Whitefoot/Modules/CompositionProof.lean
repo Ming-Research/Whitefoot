@@ -208,12 +208,11 @@ private theorem definition_found {p : Program} {n : ModId} {name : String} {x : 
 private theorem function_domain {k : DeclKind} (h : k.domain = .callable) : k = .func := by
   cases k <;> first | rfl | cases h
 
-theorem call_reference {p : Program} {f : FileId} {d : DeclView} (hd : d ∈ (p.view f).decls)
-    {c : CallView} (hc : c ∈ d.calls) {q : Path} {tys : List TyRef} {fns : List FnArg}
-    (h : c.callee = .func q tys fns) : q ∈ (p.view f).references := by
+theorem call_reference {p : Program} {m : ModId} {f : FileId} {d : DeclView} (hd : d ∈ (p.view f).decls)
+    {c : CallView} (hc : c ∈ (d.typingIn m).calls) {q : Path} {tys : List TyRef} {fns : List FnArg}
+    (h : c.callee = .func q tys fns) : q ∈ (p.view f).references m := by
   refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨d, hd, ?_⟩)
-  unfold DeclView.paths
-  simp only [List.append_assoc]
+  unfold DeclView.pathsIn
   exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨c, hc, by rw [h]; exact List.mem_cons_self⟩)
 
 /-- A call of an instance of declared functions gives one again. -/
@@ -237,6 +236,7 @@ private theorem call_within {pr : Params} {p : Program} {u : BoundUnit} (hu : bo
         rw [hr] at found own
         obtain ⟨rfl, hf, hd⟩ := definition_found found
         obtain ⟨c, hc, hs⟩ := List.mem_filterMap.mp hs
+        unfold stepOf at hs
         split at hs
         · obtain ⟨a, ha, eq⟩ := Option.map_eq_some_iff.mp hs
           cases eq
@@ -441,7 +441,10 @@ private theorem calls_eq (pr : Params) (i : Inst) : callsOf pr (withEntries p es
   have fn (n : ModId) (f : FileId) (q : Path) :
       resolveFn pr (withEntries p es) n f q = resolveFn pr p n f q := by
     simp only [resolveFn, EntryChange.pathEq]
-  simp only [callsOf, definition_eq, fn]
+  have step (n : ModId) (f : FileId) : stepOf pr (withEntries p es) n f i = stepOf pr p n f i := by
+    funext c
+    simp only [stepOf, fn]
+  simp only [callsOf, definition_eq, step]
 
 private theorem succs_eq (pr : Params) (i : Inst) : succsOf pr (withEntries p es) i = succsOf pr p i := by
   simp only [succsOf, calls_eq]
