@@ -160,11 +160,13 @@ fn a_restatement_does_not_redeclare_a_definition_a_clause_names() {
     ));
 }
 
-/// A body binding may take a definition's spelling, which is not visible in
-/// the body.
+/// A body binding may take the spelling of a definition, which is not visible
+/// in the body, or of the clause's name or bound variable: none redeclares
+/// another [TYPE-6], so the restatement is still offered.
 #[test]
 fn a_restatement_beside_a_body_binding_of_the_same_name_is_accepted() {
-    never_wrong(restate(&sum_callee(), SIGNATURE, &[], &format!("  let d3 = 1_u64;\n{CALL}")));
+    let body = format!("  let d3 = 1_u64;\n  let small = d3;\n  let k = small;\n{CALL}");
+    repaired(restate(&sum_callee(), SIGNATURE, &[], &body));
 }
 
 /// A definition of 1,000 bytes written out is written and one of 1,001 is
