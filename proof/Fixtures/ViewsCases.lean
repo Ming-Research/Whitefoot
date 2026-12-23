@@ -55,7 +55,7 @@ def copiedElement : Both where
           nd [.assign (via "v" [.index "Array<u64>" (.at 100)]) (.leaf (bare (B "x")))] [1],
           nd [.scopeExit [["x", "i"]]] [2],
           nd [retUnit] []] }],
-           facts := [(0, .ltLen (.at 104) (B "a")), (1, .ltLen (.at 100) (via "v"))] }
+           facts := [(0, .ltLen (.at 104) (B "a")), (0, .ne (.at 103) (.at 104)), (1, .ltLen (.at 100) (via "v"))] }
   prog := [
     fn 0 (bnd [] []) [step 1,
       (callTo 1 [.ref [own "a"], copyArg (own "a" [.index "one"]), litArg], [2], []), step 3, done],

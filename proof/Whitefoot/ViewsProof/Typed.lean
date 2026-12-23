@@ -220,8 +220,8 @@ theorem discarded_drops {result : Option T} (h : StartsStrand tc none result) {r
     dsimp only at accepted
     repeat' split at accepted
     all_goals first
-      | cases accepted
       | (rename_i no; exact absurd (by decide) no)
+      | cases accepted
 
 /-! ## The function an event stands in -/
 
@@ -243,7 +243,6 @@ theorem name_inj (h : functionsAgree bodies prog vm = true) {f g : Nat} (hf : f 
     exact hf
   exact (List.Nodup.getElem?_inj lt nodup).mp (by rw [at' f hf, at' g hg, same])
 
-omit [ContractReads K] in
 /-- Each node of chapter 7's program is one of chapter 9's. -/
 theorem view_exists (functions : functionsAgree bodies prog vm = true)
     (numbered : bodiesAgree bodies prog states vm = true) {fn j : Nat} {b : Body T} {node : Node T}
@@ -462,7 +461,7 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
           · rename_i len
             rw [results, hr] at len
             cases written with
-            | nil => exact absurd (by decide) len
+            | nil => exact absurd (by simp) len
             | cons w rest => simpa using same
         | propagate _ _ => rw [hx] at same; exact same
         | _ => rw [hx] at same; cases same
