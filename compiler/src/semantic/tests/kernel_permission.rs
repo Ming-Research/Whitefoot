@@ -2444,9 +2444,9 @@ fn a_helper_that_changes_the_length_or_reads_another_element_accumulates_nothing
 #[test]
 fn a_helper_that_marks_a_value_with_a_measure_and_reads_one_accumulates_nothing() {
     let windows = "fn empty(cells: &Array<Slots<u64, 8>, 2>) -> result: unit writes(cells) {\n  if 0_u64 < cells^[0_u64].len {\n    let none = slots_new::<u64, 8>();\n    set cells^[0_u64] = move none;\n  }\n  return unit;\n}\n";
-    let (verdict, cells, report) = helper_loop(windows, "Array<Slots<u64, 8>, 2>", "    empty(cells: cells);\n");
-    assert_ne!(verdict, "granted", "{report}");
-    assert_eq!(cells, [], "{report}");
+    let (verdict, cells, printed) = helper_loop(windows, "Array<Slots<u64, 8>, 2>", "    empty(cells: cells);\n");
+    assert_ne!(verdict, "granted", "{printed}");
+    assert_eq!(cells, [], "{printed}");
     let rows = |test: &str| {
         let functions = concrete(&format!(
             "const zeros: Array<u64, 2> =[0_u64, 0_u64];\n\nfn wipe(cells: &[Array<u64, 2>], at: u64) -> result: unit writes(cells) contract {{\n  requires at < cells^.len;\n}} {{\n{test}  set cells^[at] = zeros;\n  return unit;\n}}\n\nfn loops(cells: &[Array<u64, 2>], n: u64) -> result: unit writes(cells) contract {{\n  requires 0_u64 < cells^.len;\n}} {{\n  for (i in 0_u64..n) {{\n    wipe(cells: cells, at: 0_u64);\n  }}\n  return unit;\n}}\n"
