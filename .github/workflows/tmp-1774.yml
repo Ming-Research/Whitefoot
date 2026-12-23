@@ -1,0 +1,39 @@
+# Temporary (#1774): the new checker's tests, the repairs, the ledger and the
+# corpus comparisons on one commit. Removed before the merge.
+name: tmp-1774
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  WHITEFOOT_CHECK_TIMEOUT: '3000'
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: checker
+            args: --lib -- semantic::kernel semantic::tests::kernel_derive semantic::tests::postcondition driver::draft_rules driver::diagnostic driver::tests::relation_formation semantic::check --skip probes
+          - part: repairs
+            args: --lib -- driver::pinned
+          - part: corpus
+            args: --lib -- driver::tests::kernel_corpus::no_obligation driver::tests::kernel_corpus::the_sources
+          - part: ledger
+            args: --test corpus -- conformance::adapter::ledger
+    name: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Run
+        run: |
+          set +e
+          perl .github/run-check.pl tmp-1774 cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} >"$RUNNER_TEMP/out" 2>&1
+          code=$?
+          grep -nE '^(error|warning)' -A12 "$RUNNER_TEMP/out" | head -200
+          awk '/^failures:/{f=1} f' "$RUNNER_TEMP/out" | cut -c1-1500 | head -600
+          grep -E '^test result|FAILED|tmp-1774' "$RUNNER_TEMP/out" | tail -40
+          exit $code
