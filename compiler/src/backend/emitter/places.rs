@@ -204,7 +204,9 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::ContainerMeasure { measure, container } => {
                 self.emit_container_measure(result, ty, *measure, *container)?;
             }
-            IrOperation::SliceFromRun { run } => self.emit_slice_from_run(result, ty, *run)?,
+            IrOperation::SliceFromRun { run, measured } => {
+                self.emit_slice_from_run(result, ty, *run, *measured)?;
+            }
             IrOperation::ProjectAddress {
                 address,
                 projection,

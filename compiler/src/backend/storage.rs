@@ -1127,7 +1127,7 @@ impl FlowInstruction {
                 };
                 let exposed = match operation {
                     IrOperation::AddressOf { value, .. } => Some(index(*value)),
-                    IrOperation::SliceFromRun { run } => Some(index(*run)),
+                    IrOperation::SliceFromRun { run, .. } => Some(index(*run)),
                     _ => None,
                 };
                 (Some(index(*result)), reuse, exposed)

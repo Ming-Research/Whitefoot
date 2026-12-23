@@ -2132,7 +2132,7 @@ fn nested_indexed_aliases_capture_enclosing_blocks_and_dense_families() {
                     definitions
                         .iter()
                         .find_map(|(result, operation)| {
-                            matches!(operation, IrOperation::SliceFromRun { run } if *run == cells)
+                            matches!(operation, IrOperation::SliceFromRun { run, .. } if *run == cells)
                                 .then_some(*result)
                         })
                         .expect("the indexed range comes from the leaf's cells")

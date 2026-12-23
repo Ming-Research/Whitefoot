@@ -1233,8 +1233,13 @@ pub enum IrOperation {
     /// A Paged window instead produces a Run's directory, zero origin and
     /// initialized length; slicing changes its origin and count without
     /// assuming that its elements occupy one contiguous allocation.
+    ///
+    /// `measured` says whether the descriptor states the window's length. A
+    /// subrange takes its length from its own endpoints, so the descriptor it
+    /// is cut from is formed without reading the window's, and states zero.
     SliceFromRun {
         run: IrValueId,
+        measured: bool,
     },
     /// A statically proved relative subrange of an existing descriptor.
     SliceRange {
@@ -1658,6 +1663,12 @@ pub enum IrOperation {
         value: IrValueId,
         referent: IrAddressed,
     },
+    /// A reference nothing reads or writes through: an address, a range, a run
+    /// or an entries reference that names no storage, formed without reading
+    /// any. A call passes it for a parameter its callee's declared effects do
+    /// not name, and a loop split for a capture its chunk does not use. Its
+    /// pointer is nonnull, as a reference parameter's is.
+    UnusedReference,
     /// Address of immutable program-lifetime storage. It never owns a frame
     /// slot or participates in local destination reuse.
     ConstantAddress {
@@ -1825,6 +1836,7 @@ impl IrOperation {
             | Self::InsertStruct { .. }
             | Self::ProjectVariant { .. }
             | Self::AddressOf { .. }
+            | Self::UnusedReference
             | Self::ConstantAddress { .. }
             | Self::ProjectAddress { .. }
             | Self::Load { .. }
@@ -2335,6 +2347,11 @@ pub struct IrFunction {
     /// checked effects, so a call cannot replace the box the formal reaches.
     /// A formal with no declared write qualifies too.
     pub(crate) box_keeping_reference_parameters: Vec<IrValueId>,
+    /// Original reference formals, ranges and runs included, that no entry of
+    /// the declared effects names, copied from checked effects. The body
+    /// reads and writes nothing through one [EFF-2], so a caller may pass
+    /// [`IrOperation::UnusedReference`] for it.
+    pub(crate) unnamed_reference_parameters: Vec<IrValueId>,
     /// Checked source modes, or `None` for a compiler-synthesized function.
     /// Internal transfer contracts must not be invented from representation.
     pub(crate) source_signature: Option<IrSourceSignature>,
