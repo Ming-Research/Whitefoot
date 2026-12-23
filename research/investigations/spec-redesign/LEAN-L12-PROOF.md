@@ -3822,7 +3822,7 @@ F2's route (#1859): the seven controls of the class after `rowAlike`, namely
 create, share, close, scope exit, and the beginning and end of an atomic
 statement with the reads of its row; the three steps a strand owes, a
 release, an end of life and a drop; and a begun statement's word read, effect
-and reread. `ForgetProof.lean` splits the step function in the same cases for
+and reread. `StepCongr.lean` splits the step function in the same cases for
 two machines.
 
 Item 835 is the delivery of F1 to F3 and proves nothing of its own. A
