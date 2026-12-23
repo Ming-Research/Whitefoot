@@ -157,8 +157,8 @@ and takes a parallel part's statement as a premise.
 | 1 (item 817) | `Realizes.lean`, `References.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean` | the six corrections of "Block D's instances", and the shared lemmas: a frame's agreement is the same under the valuations before and after a step of a realized run (`frameAgrees_of_capturesKept`), and the agreement of a frame and of the frames that wait depends on a machine only through its store, its trace and the frames' valuations | none |
 | 2, the skeleton | `OwnProofs/RowSteps.lean` | Proves `HeldFitsWithHoles` and derives `RowEventsAgreeShared`, `RowEventsAgree` with the running frame's map of its target identities as a hypothesis, from the twelve statements below, `RowHeldFit` among them, by `rowEventsAgree_of_obligations`; `RowEventsAgree` follows at reached machines (`rowEventsAgree_of_shared`) | parts 4a to 6c3 |
 | 3a (item 920), the steps' corrections | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowNext.lean` | the five corrections of the handoff (item 920's section below), the statement `CreateKeepsSuspended`, and the lemmas parts 3b and 3c share | none |
-| 3b (item 1084), a step to a node of its function | `OwnProofs/RowNext.lean`, `OwnProofs/Joins.lean`, `Realizes.lean` | `gotoStepAgrees_of_obligations` derives `GotoStepAgrees`, including the transfer to node 0 | `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
-| 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
+| 3b (item 1084), a step to a node of its function | `OwnProofs/RowNext.lean`, `OwnProofs/Joins.lean`, `Realizes.lean` | the lemmas of a step to the next node and of the transfer to node 0, which item 1514 joins into `GotoStepAgrees` | E's `EdgeKeepsAgreement` |
+| 3c, a creation | `OwnProofs/RowCreate.lean` | the lemmas of a creation's two writes, which item 1514 joins into `CreateStepAgrees` | part L1's `ReachableWellFormed` |
 | 4a (item 921), the corrections and the fits | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowEstablished.lean`, `Fixtures/Lowering.lean`, the affected proofs and fixtures | the four corrections of "Block D's new bindings and owners after a row (#921)" below, the harness's check of each of part 4's statements, `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, and `RowHeldWellFormed` (conjunct 9) from `RowPrefixReferences` | part 5c4c3's `RowPrefixReferences` |
 | 4b (items 1013 and 1515), owners and entry holders | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `OwnProofs/RowEntryHolder.lean`, `OwnProofs/RowPrefixBindings.lean`, `References.lean`, `Realizes.lean` | `rowOwnersLive` covers the binding roots and pending destination (#1013). `rowEntryHolder` recovers the same valid holder on entry when the row has no binding record for it (#1515). | 4a, B's lemmas and part 5c4c2's `RowPrefixBindings` |
 | 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding` conditionally, from `RowSharingInduction` and `RowFormedPlacesPresent` ("Block D's last binding of a valid holder (#1579)" below); item 1611 drops its `FramesDistinct` premise, which main proves. Item 1580 proves occupancy at a binding from the occupancy of each event boundary (`RowOccupied.occupied_of_boundary`, `rowBindingOccupied_of_boundaries`); `RowBindingOccupied` stays open until the boundary statement is proved. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
@@ -191,13 +191,14 @@ and takes a parallel part's statement as a premise.
 | 5c4e, the call projection (item 1612) | `OwnProofs/CallWaits.lean` | `RowCallApart` for 5c5, and `RowSharingInduction` assembled | the node induction and item 930's call-entry lemmas |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares` | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
-| 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use. The sequential proof uses 5c4c3 for ranges and proves `RowSelectorRootsKept` for each recorded key set |
+| 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use. `OwnProofs/RowSelection.lean` joins its clauses for every program (item 1514) |
 | 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied` (part 4c) and `ValidRootsLive` and the harness's checks of both | none |
 | 6c2a (item 1518), state sources and occupancy statements | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/Interface.lean`, `Fixtures/OwnershipHeldFit.lean` | The state source check shared with 4d, its projections and the two occupancy statements | none |
-| 6c2b (item 1575), occupancy at a selected place | `OwnProofs/RowBoundary.lean`, `OwnProofs/EntryKeySets.lean` | `rowBoundarySelected_of` gives `RowBoundarySelected`, the selection and occupancy of each holder valid at an event boundary, which the call proof (#930) reads before the call's event; at the row's end it gives `RowSelectedOccupied`; the same induction gives `RowBindingOccupied`, `RowFormedPlacesPresent` and `RowLastBinding` ("What a valid reference selects at each event boundary (#1575)" below) | 6b's `RowSelectionKept`, proved for sequential programs, item 1708's `openStateShapedOnEntry`, and item 766's `entryKeySetsHeld` |
+| 6c2b (item 1575), occupancy at a selected place | `OwnProofs/RowBoundary.lean`, `OwnProofs/EntryKeySets.lean` | `rowBoundarySelected` proves `RowBoundarySelected`, the selection and occupancy of each holder valid at an event boundary, which the call proof (#930) reads before the call's event; at the row's end it gives `RowSelectedOccupied`; the same induction gives `RowBindingOccupied`, `RowFormedPlacesPresent` and `RowLastBinding` ("What a valid reference selects at each event boundary (#1575)" below) | 6b's `RowSelectionKept`, proved for sequential programs, item 1708's `openStateShapedOnEntry`, and item 766's `entryKeySetsHeld` |
 | 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/RowOuterEntry.lean` | `RowOuterEntryOccupied` for restoring the shape of a containing value | 4b's proved `rowEntryHolder`, 5c4c2's `RowPrefixBindings`, 5c4c3's `RowPrefixReferences`, and, for the slot from the row's entry to its end, 4c's entry occupancy (item 1636) |
 | 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `rowHeldFit_of_occupied` gives `RowHeldFit`, the shape of what a valid holder selects at the row's end, from the premises listed here with 4a's fits, 6c3's `validRootsLive` and the constants' fit; `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations` | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, and `OpenStateRootTyped` (proved by item #1620); `RowOwners.dest_holds` keeps the holes clear of a storage's slots component (#1647) |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
+| every program (item 1514) | `OwnProofs/RowSelection.lean`, `OwnProofs/EntryKeySets.lean`, `OwnProofs/RowAgrees.lean`, `OwnProofs/OtherStrands.lean`, `OwnProofs/RowStepsAgree.lean` | `RowSelectionKept` and, through it, every statement 2 joins, `RowEventsAgreeShared`, `OtherStrandsAgree`, `GotoStepAgrees`, `CreateStepAgrees` and `ScopeExitStepAgrees`, with no premise ("The frame proofs for several strands (#1514)" below) | none |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
 `RowContext`. Each `RowAccess` carries a path from the actual start and the
@@ -253,8 +254,9 @@ The corrected claim check below ensures the trace records the parameter's
 new binding. Together these facts establish agreement at `entryState`.
 `Joins.entry_transfer` carries it to the analysis's recorded input even
 when node 0 heads a loop. Both paths use the waiting-frame premise and
-transport the valuations to the machine reached. The theorem table leaves
-`GotoStepAgrees` open until the implication's premises are discharged.
+transport the valuations to the machine reached. `gotoStepAgrees` and
+`createStepAgrees` in `OwnProofs/RowStepsAgree.lean` join these lemmas for
+every program (item 1514).
 
 ### What one access preserves (#923)
 
@@ -1662,8 +1664,8 @@ Item 1516 splits the shape obligation at three points.
   descriptor on the suffix. The new probes gave no further
   `RowBindingOccupied` finding under the old test. That test omitted
   the new case. The earlier `slotAtEntry 1` fails
-  `callsTyped` after #1137. `rowSelectionKept_of_sequential` excludes
-  atomic statements, so it cannot settle the concurrent case.
+  `callsTyped` after #1137. The proof of `RowSelectionKept` then on main
+  excluded atomic statements, so it could not settle the concurrent case.
 
 There was an independent failure of `RowEntryHolder` on a second begin
 that reuses a stale reference without a binding record. The same name
@@ -4377,21 +4379,20 @@ reference at the next boundary.
 ### What a valid reference selects at each event boundary (#1575)
 
 **What is proved.** `OwnProofs/RowBoundary.lean` proves the induction, and
-`OwnProofs/EntryKeySets.lean` reads off it, for any row context, from
-`RowSelectionKept` alone:
+`OwnProofs/EntryKeySets.lean` reads off it, for any row context:
 
 | Theorem | Statement |
 |---|---|
-| `rowBoundarySelected_of` | `RowBoundarySelected` |
-| `rowSelectedOccupied_of` | `RowSelectedOccupied`, at the row's last boundary |
-| `rowBindingOccupied_of` | `RowBindingOccupied`, through #1580's lemma |
-| `rowFormedPlacesPresent_of` | `RowFormedPlacesPresent`, through #1638's step |
-| `rowLastBinding_of'` | `RowLastBinding`, through #1611's composition |
-| `rowHeldFit_of` | `RowHeldFit`, through #1577's lemma |
+| `rowBoundarySelected` | `RowBoundarySelected` |
+| `rowSelectedOccupied` | `RowSelectedOccupied`, at the row's last boundary |
+| `rowBindingOccupied` | `RowBindingOccupied`, through #1580's lemma |
+| `rowFormedPlacesPresent` | `RowFormedPlacesPresent`, through #1638's step |
+| `rowLastBinding` | `RowLastBinding`, through #1611's composition |
+| `rowHeldFit` | `RowHeldFit`, through #1577's lemma |
 
-The six stay open in `theorems.txt` until the premise is proved.
-`RowSelectionKept` is proved for sequential programs
-(`rowSelectionKept_of_sequential`).
+At #1575 they took `RowSelectionKept` as their one premise. #1514 proves it
+for every program (`rowSelectionKept`, `OwnProofs/RowSelection.lean`), so the
+six take none.
 
 **The induction.** `boundary_sound` goes over the prefixes of the node's
 events. At each boundary it has the shape (`BoundaryShaped`) and, for each
@@ -4428,9 +4429,8 @@ case.
 
 **Fit over one access.** `RowKept.fit_held` is one lemma for sequential and
 concurrent programs. It takes the set of roots at which every write of the row
-lies under a reached entry target (`Covered`). For
-`rowSelectionKept_of_sequential` these are the bindings of other activations.
-Here they also contain each object's state that no statement binding of the
+lies under a reached entry target (`Covered`). They are the bindings of other
+activations and each object's state that no statement binding of the
 body selected when the row started (`Foreign`); `WriteSource.write_origin`
 covers the writes there. A valid reference to any other state is under the
 open state, which is exempt, or an entry target's. No statement binding of a
@@ -4458,8 +4458,7 @@ excludes the store
 
 **What is proved.** `EntryKeys.entryKeySetsHeld`, in
 `OwnProofs/EntryKeySets.lean`: on entry to a row, every key set an argument of
-the activation depends on is live [PRE-1]. Its one premise is
-`RowSelectionKept`, which is proved for sequential programs.
+the activation depends on is live [PRE-1]. It takes no premise.
 
 **The induction** (`keysHeld`) is over the run before the row. At each machine,
 for every strand, every key set an argument of a frame depends on is live, and
@@ -7004,7 +7003,7 @@ descriptor's release work to its owner. `RowSelectorRootsKept` concerns
 the same held reference as `RowAccess.Keeps`. The access cannot write or
 consume the set or any enclosing place. Every other edit preserves the
 descriptor's allocation flag and tag (`SameHead.backed`). This is the
-key-set step of `rowSelectionKept_of_sequential`.
+key-set step of `RowSelectionKept`.
 
 #### A wrapped last slot inside a row (#1395)
 
@@ -9695,8 +9694,9 @@ The port follows main's definitions, reusing main's facts where they exist:
   calls and resumes makes none, since only scope exits follow one
   (`tailCallEnds`), which `call_no_tail` reads.
 
-Every lemma that reads the call stack takes `R.prog.sequential = true`, as
-`reached_shape` does since `4396eb749`. On `d5f78e0af`
+Every lemma that read the call stack took `R.prog.sequential = true`, as
+`reached_shape` does since `4396eb749`; #1514 states the call history of every
+strand of every program. On `d5f78e0af`
 ([run 50507740209](https://github.com/Ming-Research/Whitefoot/actions/runs/50507740209))
 one error was left. On `6e5ece36b` the elaboration reported none
 ([run 50509263752](https://github.com/Ming-Research/Whitefoot/actions/runs/50509263752)),
@@ -11914,11 +11914,10 @@ premises are `RowEventsAgreeShared`, `SuspendedFramesAgree` and
 4. A node that transfers stands alone and ends with a `goto`, so a scope
    exit's node does not transfer, as `scopeExitRecords` already uses.
 
-The theorem table keeps `ScopeExitStepAgrees` open. What #814 still has to
-supply is `RowEventsAgreeShared` and `SuspendedFramesAgree`.
-`OtherExitStacksAgree` then follows by `otherExitStacksAgree_of_holding` of
-#1586, whose other two premises, `AtomicStackHolds` (#1584) and
-`StateRootsHeld` (#1625), are proved.
+#1514 proves the three premises and closes the theorem
+(`scopeExitStepAgrees`, `OwnProofs/RowStepsAgree.lean`).
+`OtherExitStacksAgree` is the scope exit's case of `OtherStrandsAgree`, which
+takes a step of any kind.
 
 ### Part 2 (#1584): holding
 
@@ -12011,9 +12010,10 @@ Lean errors were fixed one module at a time, are not listed.
 
 ### Part 4 (#1586): the other strands' stacks
 
-`otherExitStacksAgree_of_holding` in `OwnProofs/ExitOthers.lean` has the
-type `AtomicStackHolds → StateRootsHeld → RowEventsAgreeShared →
-OtherExitStacksAgree`. None of the four statements changed. It is proved
+#1586 proved `AtomicStackHolds → StateRootsHeld → RowEventsAgreeShared →
+OtherExitStacksAgree`. #1514 replaced that theorem by `otherStrandsAgree`
+(`OwnProofs/OtherStrands.lean`), which takes a step of any kind and uses the
+same modules, and takes `otherExitStacksAgree` from it. None of the four statements changed. It is proved
 for every program and uses Lean's three standard axioms only
 (`StandardAxioms` builds with the model). Nothing was found false, so there
 is no counterexample to report.
@@ -12065,7 +12065,7 @@ and `refsAt`, `reachableWellFormed` (the store's roots have distinct keys),
    (`Access.admitted`); the store and the trace the step leaves differ from
    the earlier ones only at roots the strand `t` does not read, and the scope
    end names roots of the acting activation.
-4. `ExitOthers.lean` joins them: `t`'s record is unchanged by the step
+4. `ExitOthers.lean` holds the lemmas that join them: `t`'s record is unchanged by the step
    (`exit_other`), so `t`'s stack agrees at the machine before the step
    (`AllAgree`) and the stack lemma moves it to the machine after.
 
@@ -12154,7 +12154,7 @@ consumes the object's root: it is outside these statements, and
   an activation run with no frame in their own strand and do not use these
   statements: `OwedRetire.lean` (#1630) keeps the other strands' stacks by
   what those strands can read.
-* #1586 (merged, `otherExitStacksAgree_of_holding`): it did not need this
+* #1586 (merged, `OtherExitStacksAgree`): it did not need this
   lemma. A consumption by the acting row at a root the other strand does not
   read is an event apart from what that strand reads (`EvApart`), and the
   other strand's stack is carried by `SameOn` and `valid_extend`. Its
@@ -12994,8 +12994,7 @@ whose build of `StandardAxioms` allows only Lean's three standard axioms.
 **Limits.** The theorem is of the draft model: of runs that realize an
 accepted program (`Reached`), at machines that have not ended. It says which
 states a frame's selections use, not that the frame agrees with the
-analysis. `OtherExitStacksAgree` and `ScopeExitStepAgrees` still need
-`RowEventsAgreeShared`, and the second `SuspendedFramesAgree`.
+analysis. #1514 proves `OtherExitStacksAgree` and `ScopeExitStepAgrees`.
 `OwedStepAgrees` follows by #1630's assembly.
 
 ## Instances found before block F's proofs
@@ -13195,7 +13194,7 @@ discharges the hypotheses.
 | --- | --- | --- | --- |
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
-| 3, calls and returns (item 930) | `CallEntry.lean`, `CallHistory.lean`, `CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean`, and for item 1674 `UpdateTarget.lean`, `UpdateReturn.lean` in `OwnProofs/` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (other programs belong to item 1514), and `UpdateReturnAgrees`, which is stated of sequential programs | Entry takes `RowEventsAgreeShared`, `RowBoundaryWitnesses` and `RowBoundarySelected`. Update separation takes `RowBoundaryWitnesses`. Return takes none. |
+| 3, calls and returns (item 930) | `CallEntry.lean`, `CallHistory.lean`, `CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean`, and for item 1674 `UpdateTarget.lean`, `UpdateReturn.lean` in `OwnProofs/` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (of other programs item 1796 proves the entry and the separation of an update, item 1797 the return); the calls that began the frames of each strand, of every program (`CallHistory.lean`, item 1514), and `UpdateReturnAgrees`, which is stated of sequential programs | Entry takes `RowEventsAgreeShared`, `RowBoundaryWitnesses` and `RowBoundarySelected`. Update separation takes `RowBoundaryWitnesses`. Return takes none. |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
 | 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Waiting.lean`, ownership fixtures | Call and update checks, the waiting relation, preservation under narrower writes and the implication for `UpdateEntryApart` | Selection of the callee's writes and soundness of the comparison at the call |
 | 4, older callers (item 1146) | `OwnProofs/` | `WaitingStackOrder` excludes references and saved destinations into newer activations | Realized reachable executions, with the machine's well-formedness if needed |
@@ -13784,9 +13783,10 @@ from a machine that no longer exercises the fault.
   binding, so the blanket destination check in the probe is too broad
   as a general rule. The caller must still show such a binding never holds
   release work. The comparison does not establish that proof.
-* `OwnProofs/RowNext.lean` now proves `gotoStepAgrees_of_obligations`
-  from waiting-frame preservation. Use its transfer lemmas directly.
-  Likewise `OwnProofs/RowCreate.lean` uses both waiting obligations.
+* `OwnProofs/RowStepsAgree.lean` proves `GotoStepAgrees` from
+  waiting-frame preservation. Use the transfer lemmas of
+  `OwnProofs/RowNext.lean` directly. `CreateStepAgrees` uses both waiting
+  obligations and the lemmas of `OwnProofs/RowCreate.lean`.
   Its `installed_at` uses `at_creation` and takes `ReachableWellFormed`
   to obtain freshness of the object from the count before the row.
   Take that open statement as an explicit implication hypothesis when
@@ -14023,7 +14023,7 @@ program, concurrent ones included, and take no open statement.
   open needs no cover for the frames below it, because a strand begins a
   statement only where it holds no object (`OwnProofs/OpenBelow.lean`). A
   sequential program's calls meet the condition because it has no state root.
-  What a concurrent program's call must show is item 1514's.
+  What a concurrent program's call must show is item 1796's.
 - `structuralWritesCovered` also reads the window of an end take. The take
   ends the references to the window's last slot, while its own accesses, the
   slot and the length, can both have primitive types. Without the clause such
@@ -14075,7 +14075,7 @@ its row does not write.
 `updateReturnAgrees` proves `UpdateReturnAgrees`, and with it
 `returnAgrees_of_obligations` gives `ReturnAgrees`'s conclusion for every
 sequential program with no open premise. The returns of the other programs
-stay with item 1514.
+are item 1797's.
 
 The callee's result is written to the place the update saved. That place can
 be inside a binding of any waiting frame, or inside what one was passed. Each
@@ -15052,7 +15052,9 @@ state type of a handle type (part L3's `stateStepTys` has it). A step of one
 strand keeps another strand's frames in agreement only if no reference or
 destination of one strand's frames selects storage another strand writes:
 part L12's `ReferencesStayInContext` and `RowsStayLocalIn` (block I, #827)
-with `FrameWrites` and `FrameRecords` (#1197). By reading.
+with `FrameWrites` and `FrameRecords` (#1197). By reading. #1514 proves the last
+sentence of a step of any kind (`otherStrandsAgree`), from the strand and the
+holding of each root and not from `ReferencesStayInContext`.
 
 ## Realization for several strands (#1221): starts and joins
 
@@ -15099,13 +15101,14 @@ corollary. By the build and the axiom check.
 
 **What stays one-strand.** The proofs that read `m.strands = [st]`
 (`Calls.lean`, `Handles.lean`, `HandleCount.lean`, `ReleaseOwners.lean`,
-`RowCreate.lean`, `RowNext.lean`, `TerminalHandles.lean`) take
-`prog.sequential = true`, and their block statements, all open rows, take it
-as a premise; `otherStepsAgree_of_sequential` keeps the old proof of
+`RowCreate.lean`, `RowNext.lean`, `TerminalHandles.lean`) took
+`prog.sequential = true` at #1221, and their block statements, then all open
+rows, as a premise; `otherStepsAgree_of_sequential` keeps the old proof of
 `OtherStepsAgree`, whose row is open again: it now speaks of the step of a
-strand waiting at a join. The compositions `gotoStepAgrees_of_obligations`,
-`createStepAgrees_of_obligations` and `releasedExactlyOnce_of_obligations`
-give their statement's conclusion for one realized program `R` with
+strand waiting at a join. #1514 proves the goto and the creation for every
+program, so `RowNext.lean` takes the premise no more. The composition
+`releasedExactlyOnce_of_obligations`
+gives its statement's conclusion for one realized program `R` with
 `R.prog.sequential = true`, a premise of that `R`; asked of every realized
 program, the premise would hold of none that starts a strand, and nothing
 could apply them. `ReleaseWalkOrder` stays proved for every program:
@@ -15240,7 +15243,9 @@ walk reported `RowsKeepHandles` at that start (`proof` check of `81880ee4a`);
 `carriedHandles` now counts a starting call's arguments as a call's, and the
 finding is gone (`proof` check of `6c277b281`). No proof read the start's
 case: the count's proofs rule out every control a sequential run does not
-take.
+take, until item 1798 takes them to every program. Item 1799 has the three
+statements above with those of starts and joins, and item 1811 the step of a
+strand that waits (`OtherStepsAgree`).
 
 **What the fixtures showed.** `Fixtures/OwnershipAtomic.lean`, with the
 lowering's rows for the three events and `checkWalk` judging a strand whose
@@ -15508,3 +15513,46 @@ none. The check before the merge runs `proof.yml` and judges each stage
 against its row; a stage over its row is put to the owner in the pull
 request, and this work leaves the table as it is.
 
+## The frame proofs for several strands (#1514)
+
+The frame proofs of blocks D and F were first written for programs whose run
+has one strand. #1514 proves the shared part for every program. The architect
+chose option 1 of its question `split` for the owner: this item, then a call's
+entry (#1796) and a function's return (#1797), both after it, and the release
+exactly once (#1798), which needs nothing of it.
+
+**What is proved, of every program and with no premise.**
+
+| Theorem | File in `OwnProofs/` | From |
+| --- | --- | --- |
+| `rowSelectionKept` | `RowSelection.lean` | the clauses of one access in `RowKept.lean`; the last record of a reference is what its binding holds (`ExitHistory.recordedBefore`) |
+| `rowBoundarySelected` and the five statements after it | `EntryKeySets.lean` | #1575's induction |
+| `rowEventsAgreeShared` | `RowAgrees.lean` | the proofs of its premises |
+| `otherStrandsAgree`, `otherExitStacksAgree` | `OtherStrands.lean` | below |
+| `gotoStepAgrees`, `createStepAgrees`, `scopeExitStepAgrees` | `RowStepsAgree.lean` | `rowEventsAgreeShared`, `suspendedFramesAgree`, `createKeepsSuspended` and `otherStrandsAgree` |
+
+**The other strands.** A frame reads bindings of its own strand's activations,
+named constants and the states its strand holds (`StrandLocal.Readable`). A
+step of another strand writes bindings of its own activations, states it holds
+and the state of an object it creates, and two strands hold no object at once
+(`atomicStackHolds`). `frameWrites` and `frameRecords` then give the frame the
+same store at the roots it reads and the same record, and
+`StackLocal.lean` carries the invariant over. The proof has no case for one
+kind of control, so starts, joins and atomic steps read it too.
+
+**The call history.** `Realized.Reached.stack` (`CallHistory.lean`) gives, of
+each strand of a machine that has not ended, the call that began each frame:
+its destinations and the point where its caller waits come from one execution
+of the caller's row, and each reference an entry binding of the caller holds
+was there when that row started. It is an instance of the induction over a run
+in `FrameSteps.lean`. A machine that has ended takes no step, so no step's
+proof asks for its frames.
+
+**What still takes the premise that the program is sequential.** In the shared
+files, six lemmas: `RowKept.state_untyped`, and in `RowCreate.lean`
+`safe_reached`, `origins_at`, `checked_at`, which `origins_at` reads,
+`formation_roots` and `typed_input`. The proofs of a call and a return use
+them (`CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`,
+`UpdateReturn.lean`), and #1796 and #1797 remove them with their last use.
+`Handles.lean`, `HandleCount.lean`, `ReleaseOwners.lean` and
+`TerminalHandles.lean` are #1798's.
