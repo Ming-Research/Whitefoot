@@ -1706,7 +1706,18 @@ def takesAtJoin (L : Lowered) (name : String) (n : Nat) : Bool := Id.run do
     dest == Place.binding f.act name && m.store.holds dest && !store.holds dest &&
     decide (v = strct [u n]) && updateArgMatches rows v
 
+/-- Where the call returns, every frame agrees, and the binding written is
+live though the reference the update names is not. -/
+def resumesAtJoin (L : Lowered) (name : String) : Option (List Finding × Bool × Bool) := do
+  let (m, _, _) ← stepAt L (0, 6)
+  let (st, _) ← rootFrame m
+  let b ← L.prog[0]?
+  let a ← ((analyzeBody cells (L.pr 0) b).pass.ins[6]?).bind id
+  return (stackChecks L [] m st.frames st.frames [] [] none, a.live.contains name, a.live.contains "r")
+
 #guard takesAtJoin updateAtJoin "x" 1 && runPremises updateAtJoin
+#eval expectEq "the resumed frame, the written binding's liveness and the reference's"
+  (resumesAtJoin updateAtJoin "x") (some ([], true, false))
 #guard takesAtJoin takeOtherTarget "y" 2
 #eval expectEq "take and commit at the untaken target" (realizesAt takeOtherTarget 5) (some false)
 
@@ -2184,6 +2195,32 @@ def popCaptures (L : Lowered) (split : Bool := false) : Option (List (List Place
 #eval expectEq "page records and final store after pop"
   ([pageAfterPop false true, pageAfterPop true true, stalePageAfterPop true].map (bindingChecks 2))
   [some (true, true), some (true, true), some (false, true)]
+
+/-- A ring of capacity three that holds two elements from head two, so the
+element at offset zero is in the last slot and the one at offset one in the
+first. One row forms `r = &w[0]` and `r2 = &r^`, writes the element through
+`r2` and then takes the last element. -/
+def wrappedRing : Lowered :=
+  { prog := [{
+      locals := [("w", "Ring<u64>", .own), ("y", "u64", .own), ("r", "u64", .ref), ("r2", "u64", .ref)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 2 3 2 [some (u 1), none, some (u 3)])))] [1],
+        nd [.formRef "r" (at_ "w" [.index "Ring<u64>" 0]), .formRef "r2" (via "r"),
+          .assign (via "r2") (.leaf (lit (u 9))), .pop (B "w") "y"] [2],
+        nd [.scopeExit [["w", "y", "r", "r2"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/- At each event boundary of these runs each valid reference selects filled
+slots (`RowBoundarySelected`): a subscript of a ring and a reference that
+inherits its slot, before an end take in the same row; a range sliced again
+through a loop's cover; and a page and its slice after an end take.
+`SegmentCall.findings` checks a run of segments, and `slotBeforeTake` a
+subscript below a cover across an end take. -/
+#eval expectEq "selected slots at event boundaries: ring, sliced range, page"
+  ([wrappedRing, OwnCounter.resliced, pageAfterPop true true].map fun L =>
+    let r := checkRun L
+    (OwnCounter.premisesHold L, r.exit, r.rowStatements))
+  (List.replicate 3 (true, some 0, []))
 
 /- The same captures in the take's own row are refused at the capture: the
 bound the entry facts give describes y before the take. -/
@@ -2766,5 +2803,80 @@ def copyInsidePair : Lowered :=
     resultsLandDead cells copyInsidePair.pr copyInsidePair.prog,
     programFormed cells copyInsidePair.pr copyInsidePair.prog)
   (true, [], false, false)
+
+/-! ## A return to an update of a place nested in an older frame [OP-12, FN-3]
+
+`main` holds `z` and calls `c(&z.0)`, `c(w)` calls `g(&w^.k)`, and `g(y)`
+updates `y^` by `h`. The place saved for `h`'s result is the field of `z`, and
+three frames wait while `h` runs: it is in a binding of the oldest, and under
+what the other two were passed. Each must agree but at the place before the
+return, and wholly after it. -/
+
+/-- The four functions, for field `k` of type `t` and the callee `h`. -/
+def nestedUpdate (k : Nat) (t : String) (h : Body T) : Lowered :=
+  { prog := [{
+      locals := [("z", "Deep", .own)],
+      nodes := [
+        nd [.init "z" (.leaf (lit (strct [strct [strct [u 1], u 2], u 3])))] [1],
+        nd [.call 1 [.ref (at_ "z" [.field 0])] [at_ "z" [.field 0, .field k]] none false] [2],
+        nd [.scopeExit [["z"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("w", "Outer", .ref)], row := [rowWrites "w" [.field k]],
+      nodes := [
+        nd [.call 2 [.ref (via "w" [.field k])] [via "w" [.field k]] none false] [1],
+        nd [retUnit] []] },
+    { params := [("y", t, .ref)], row := [rowWrites "y"],
+      nodes := [
+        nd [.update (via "y") 3 [] []] [1],
+        nd [retUnit] []] },
+    h] }
+
+/-- `set y^ = h(y^)` on the `u64` `z.0.1`, which `h` replaces by 7. -/
+def returnNested : Lowered :=
+  nestedUpdate 1 "u64"
+    { params := [("old", "u64", .own)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (lit (u 7)))) none] []] }
+
+/-- `set y^ = h(move y^)` on the `Inner` `z.0.0`, which is empty while `h` runs. -/
+def returnNestedTaken : Lowered := nestedUpdate 0 "Inner" keepInner
+
+/-- At `h`'s return: the frames on the stack, whether `h` saved the one place
+`path` of `z`, whether that place holds a value, and what the stack's checks
+find. Where `g` resumes: whether the place holds what `h` returned, and what
+the checks find. -/
+def nestedReturn (L : Lowered) (path : List Nat) :
+    Option ((Nat × Bool × Bool × List Finding) × Bool × List Finding) := do
+  let dest := (Place.binding oneAct "z").below path
+  let (m, f, .ok _ _ (.ret [v])) ← stepAt L (3, 0) | none
+  let (n, _, _) ← stepAt L (2, 1)
+  let (st, _) ← rootFrame m
+  let (st', _) ← rootFrame n
+  let written := match n.store.get? dest with
+    | some (.owned w) => decide (w = v)
+    | _ => false
+  return ((st.frames.length, f.dests == [dest], m.store.holds dest,
+      stackChecks L [] m st.frames st.frames [] [] none),
+    written, stackChecks L [] n st'.frames st'.frames [] [] none)
+
+#guard runPremises returnNested && cleanRun returnNested
+#guard runPremises returnNestedTaken && cleanRun returnNestedTaken
+#eval expectEq "a copied nested place at h's return and after it" (nestedReturn returnNested [0, 1])
+  (some ((4, true, true, []), true, []))
+#eval expectEq "a taken nested place at h's return and after it" (nestedReturn returnNestedTaken [0, 0])
+  (some ((4, true, false, []), true, []))
+
+/-- The saved place moved to its parent `z.0`, which is strictly above the
+entry target of `g` and is what `c` was passed. `g`'s row does not cover it,
+so the actions of `g`'s step do not match its node. -/
+def returnAbove : Lowered :=
+  { returnNested with
+    patch := [((2, 0), patchRow (fun _ v => v) fun
+      | .call e args [q] r => .call e args [⟨q.root, q.path.dropLast⟩] r
+      | ctl => ctl)] }
+
+#eval expectEq "the frame whose entry target the moved write removes"
+  ((nestedReturn returnAbove [0]).map fun r => r.2.2.contains ("FrameAgrees", "function 2 node 1")) (some true)
+#eval expectEq "the moved place is outside the row of g"
+  (firstUnrealized returnAbove) (some "function 2 node 0")
 
 end OwnTesting

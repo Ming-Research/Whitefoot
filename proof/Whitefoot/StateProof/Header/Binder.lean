@@ -1,5 +1,6 @@
 import Whitefoot.StateProof.Extend.Header
 import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.PointReads
 
 /-!
 # A loop's counted binder at its header: `HeaderBinderCovered` (#1745)
@@ -19,6 +20,8 @@ one that covers it with the binder [STATE-5].
   of a referent, so each adds at most one value, the whole of its root's
   version, and the valuation that covered the arrival before them covers it
   after them (`valuesFor_reads`).
+- `headerValues_counted` says what the header's state with the binder is over
+  the state its endpoints are read in, at the endpoints' type.
 - `binder_covers` adds the binder's value, its version, its name and the two
   facts, over the valuation with the binder's content supplied.
 -/
@@ -30,176 +33,11 @@ namespace HeaderBinder
 open Growing ValueActs Extend
 open HeaderSummary (version_of_type)
 open Iterations (formal?_known)
+open ReadKey (readKey_free whole_version)
 
 variable {σ : StateSetting}
 
-/-! ## The name of a whole read gives its version -/
-
-/-- The text of a component of a read's name encodes each character by one
-of its own, which begins with no delimiter of a path. -/
-theorem readComponent_code : ∃ f : Char → List Char, (∀ x, (readComponent x).toList = x.toList.flatMap f) ∧
-    (∀ c, ∃ d t, f c = d :: t ∧ d ≠ '.' ∧ d ≠ '@' ∧ d ≠ '[') ∧
-    ∀ c c' r r', f c ++ r = f c' ++ r' → c = c' ∧ r = r' := by
-  refine ⟨_, fun x => String.toList_ofList, fun c => ?_, fun c c' r r' h => ?_⟩
-  · split
-    all_goals refine ⟨_, _, rfl, ?_, ?_, ?_⟩
-    all_goals first
-      | decide
-      | assumption
-  · split at h <;> split at h <;> first
-      | (simp_all; done)
-      | (simp only [List.cons_append, List.nil_append, List.cons.injEq] at h
-         obtain ⟨h1, _⟩ := h
-         subst h1
-         simp_all
-         done)
-
-theorem code_inj {f : Char → List Char} (hd : ∀ c, ∃ d t, f c = d :: t ∧ d ≠ '.' ∧ d ≠ '@' ∧ d ≠ '[')
-    (hi : ∀ c c' r r', f c ++ r = f c' ++ r' → c = c' ∧ r = r') {r : List Char}
-    (hr : r = [] ∨ ∃ d t, r = d :: t ∧ (d = '.' ∨ d = '@' ∨ d = '[')) :
-    ∀ a b : List Char, a.flatMap f = b.flatMap f ++ r → a = b ∧ r = []
-  | [], [], h => ⟨rfl, by simpa using h.symm⟩
-  | [], c :: b, h => by
-    obtain ⟨d, t, hc, _⟩ := hd c
-    simp [hc] at h
-  | c :: a, [], h => by
-    obtain ⟨d, t, hc, h1, h2, h3⟩ := hd c
-    have h' : d :: (t ++ a.flatMap f) = r := by simpa [hc] using h
-    rcases hr with hr | ⟨e, u, hr, he⟩
-    · rw [hr] at h'
-      cases h'
-    · rw [hr] at h'
-      have hde : d = e := (List.cons.inj h').1
-      rw [← hde] at he
-      rcases he with he | he | he
-      · exact absurd he h1
-      · exact absurd he h2
-      · exact absurd he h3
-  | c :: a, c' :: b, h => by
-    rw [List.flatMap_cons, List.flatMap_cons, List.append_assoc] at h
-    obtain ⟨h1, h2⟩ := hi _ _ _ _ h
-    obtain ⟨h3, h4⟩ := code_inj hd hi hr a b h2
-    exact ⟨by rw [h1, h3], h4⟩
-
-/-- The text of a path of one step or more begins with a delimiter. -/
-theorem pathKey_head : ∀ p : SPath, (SPath.key p).toList = [] ∧ p = [] ∨
-    ∃ d t, (SPath.key p).toList = d :: t ∧ (d = '.' ∨ d = '@' ∨ d = '[')
-  | [] => Or.inl ⟨by unfold SPath.key; rw [String.toList_join]; rfl, rfl⟩
-  | s :: p => by
-    refine Or.inr ?_
-    have hk : (SPath.key (s :: p)).toList = s.key.toList ++ (p.map SStep.key).flatMap String.toList := by
-      unfold SPath.key
-      rw [String.toList_join, List.map_cons, List.flatMap_cons]
-    rw [hk]
-    have h1 : ".".toList = ['.'] := by decide
-    have h2 : "@".toList = ['@'] := by decide
-    have h3 : "[".toList = ['['] := by decide
-    cases s with
-    | field f =>
-      refine ⟨'.', (readComponent f).toList ++ (p.map SStep.key).flatMap String.toList, ?_, Or.inl rfl⟩
-      unfold SStep.key
-      rw [String.toList_append, h1]
-      rfl
-    | payload v f =>
-      refine ⟨'@', (readComponent v).toList ++ ".".toList ++ (readComponent f).toList ++
-        (p.map SStep.key).flatMap String.toList, ?_, Or.inr (Or.inl rfl)⟩
-      unfold SStep.key
-      rw [String.toList_append, String.toList_append, String.toList_append, h2]
-      rfl
-    | index i =>
-      refine ⟨'[', (readComponent i).toList ++ "]".toList ++ (p.map SStep.key).flatMap String.toList, ?_,
-        Or.inr (Or.inr rfl)⟩
-      unfold SStep.key
-      rw [String.toList_append, String.toList_append, h3]
-      rfl
-
-/-- The name of a whole version's read is that of no other read. -/
-theorem wholeName_inj {ver u : String} {q : SPath} (h : versionReadName ver [] = versionReadName u q) :
-    ver = u ∧ q = [] := by
-  obtain ⟨f, hf, hd, hi⟩ := readComponent_code
-  have h1 := congrArg String.toList h
-  rw [versionReadName_toList, versionReadName_toList, hf, hf] at h1
-  have h2 := (List.cons.inj (List.cons.inj h1).2).2
-  have h0 : (SPath.key []).toList = [] := by
-    unfold SPath.key
-    rw [String.toList_join]
-    rfl
-  rw [h0, List.append_nil] at h2
-  have hr : (SPath.key q).toList = [] ∨ ∃ d t, (SPath.key q).toList = d :: t ∧ (d = '.' ∨ d = '@' ∨ d = '[') := by
-    rcases pathKey_head q with hq | hq
-    · exact Or.inl hq.1
-    · exact Or.inr hq
-  obtain ⟨h3, h4⟩ := code_inj hd hi hr _ _ h2
-  refine ⟨String.toList_inj.1 h3, ?_⟩
-  rcases pathKey_head q with hq | ⟨d, t, hq, _⟩
-  · exact hq.2
-  · rw [h4] at hq
-    cases hq
-
-theorem readKey_ne_entry (st : State σ) (ver : String) (p : SPath) (y : String) :
-    st.readKey ver p ≠ entryVerName y := by
-  unfold State.readKey
-  dsimp only
-  split
-  · refine unused_ne_entry st [] (c := 'r')
-      (cs := ['e', 'a', 'd', ' '] ++ (versionReadName ver (p.canonical st.canon)).toList) ?_ (by decide) y
-    unfold State.alternateReadName
-    rw [String.toList_append, show "read ".toList = ['r', 'e', 'a', 'd', ' '] by decide]
-    rfl
-  · intro he
-    have h1 := congrArg String.toList he
-    rw [versionReadName_toList, entryVerName, String.toList_append,
-      show "entry ".toList = ['e', 'n', 't', 'r', 'y', ' '] by decide] at h1
-    exact absurd (List.cons.inj h1).1 (by decide)
-
-/-- A node that already has the name a whole version's read is given is that
-read. -/
-theorem readKey_has {st : State σ} (w : WF st) {ver : String} (h : st.has (st.readKey ver []) = true) :
-    ∃ ty, (⟨st.readKey ver [], .val (.read ver []), ty⟩ : SNode σ) ∈ st.nodes := by
-  have hk : st.readKey ver [] = versionReadName ver [] := by
-    unfold State.readKey at h ⊢
-    dsimp only at h ⊢
-    split
-    · next hc =>
-      rw [ite_eq_left hc, (unused_apart st _ []).2.1] at h
-      cases h
-    · rfl
-  obtain ⟨n, hn, he⟩ := node_of_has h
-  have hr := w.named n hn
-  unfold readNamed at hr
-  obtain ⟨name, kind, ty⟩ := n
-  have he' : name = st.readKey ver [] := he
-  subst he'
-  dsimp only at hr
-  rw [hk, versionReadName_v, Bool.not_true, Bool.false_or] at hr
-  cases kind with
-  | ver v => cases hr
-  | val sv =>
-    cases sv with
-    | read u q =>
-      obtain ⟨h1, h2⟩ := wholeName_inj (beq_iff_eq.1 hr)
-      subst h1
-      subst h2
-      exact ⟨ty, hn⟩
-    | _ => cases hr
-
 /-! ## The read of a whole version -/
-
-/-- A value that holds a whole version's read has the version's content. -/
-theorem holdsRead_whole {T : State σ} (hw : T.WellFormed = true) {v : SValuation} {ver : String} {n : SNode σ}
-    {hd : Held} (hn : n ∈ T.nodes) (h : HoldsRead T ver [] n) (hv : contentIn (evalAll σ v T) ver = some hd)
-    (hin : inTypeRange σ hd n.ty = true) : contentIn (evalAll σ v T) n.name = some hd := by
-  rcases h with h | ⟨_, m, hm, hname, hk⟩
-  · have h1 : nodeContent σ v (evalAll σ v T) T.tyOf n = some hd := by
-      obtain ⟨nm, kind, ty⟩ := n
-      cases h
-      exact hv
-    rw [node_content hw v hn, evalNode_val h, h1]
-    exact filter_some_of hin
-  · rw [← hname, node_content hw v hm] at hv
-    obtain ⟨nm, kind, ty⟩ := m
-    cases hk
-    exact hv
 
 /-- What the read of a whole version gives: a state that covers the arrival
 under the same valuation, with a value of the version's type and content. -/
@@ -217,76 +55,22 @@ theorem readVer_whole (hl : StateLaws σ) {st : State σ} (w : WF st) {a : Arriv
     (hc : CoversUnder σ st a v) :
     WholeRead st (st.readVer (st.readKey ver []) ver []) a v (st.readKey ver []) ty hd := by
   have hw := w.wellFormed
-  have R := readVer_wf hl w (readKey_name hl w ver []) hver (fun i hi => by cases hi)
-  have h1 : (st.tyOf ver).bind (fun t => pathTy σ t (SPath.canonical [] st.canon)) = some ty := by
-    rw [hty]
-    rfl
-  have hwT := R.wf.wellFormed
-  have hsub := R.quiet.adds.nodes
-  have hconT : contentIn (evalAll σ v (st.readVer (st.readKey ver []) ver [])) ver = some hd := by
-    rw [content_cases v hw hwT hsub (Or.inl (has_of_isVer hver))]
-    exact hcon
-  cases hh : st.has (st.readKey ver []) with
-  | false =>
-    have S := readVer_spec hl (readable_of_wf hw) hh (readKey_name hl w ver []).free
-      (readKey_ne_entry st ver []) ver []
-    obtain ⟨n, hn, hname, hnt, ⟨sv, hk⟩, hr⟩ :=
-      readVer_found hl (readable_of_wf hw) hh (readKey_name hl w ver []).free h1
-    have hcn := holdsRead_whole hwT hn hr hconT (by rw [hnt]; exact hin)
-    rw [hname] at hcn
-    refine ⟨S.kept, S.sub, readSpec_covers hl hw hwT S (by rw [hcn]; rfl) hc, ⟨sv, ?_⟩, hcn⟩
-    obtain ⟨nm, kind, nty⟩ := n
+  have hwT := (readVer_wf hl w (readKey_name hl w ver []) hver (fun i hi => by cases hi)).wf.wellFormed
+  have G := grow_readVer (readKey_free st ver []) ver []
+  have hhas := has_of_isVer hver
+  obtain ⟨n, hn, hname, hnt, ⟨sv, hk⟩, _, hcn, hf⟩ := whole_version hl hwT (v := v) hver (Grow.refl _)
+    ((tyOf_cases hw hwT G.mem (Or.inl hhas)).trans hty)
+    ((content_cases v hw hwT G.mem (Or.inl hhas)).trans hcon) hin
+  refine ⟨G.kept, G.mem, kept_covers hw hwT G.mem G.kept (fun f hm => ?_) hc, ⟨sv, ?_⟩, by rw [← hname]; exact hcn⟩
+  · rcases hf f hm with h | ⟨m, hm', ⟨_, hk'⟩, hsome, hs⟩
+    · exact Or.inl h
+    · exact Or.inr (typeFact_true hl hwT a hm' hk' hsome hs)
+  · obtain ⟨nm, kind, nty⟩ := n
     cases hk
     have h2 : nm = _ := hname
     have h3 : nty = ty := hnt
     rw [← h2, ← h3]
     exact hn
-  | true =>
-    obtain ⟨ty', hn⟩ := readKey_has w hh
-    have hty' : ty' = ty := by
-      have hk : (st.isVer ver && ((st.tyOf ver).bind fun t => pathTy σ t []).any fun t => σ.sameTy t ty') = true :=
-        w.kinds _ hn
-      rw [hty, Bool.and_eq_true] at hk
-      exact (hl.same_ty _ _ hk.2).symm
-    subst hty'
-    have hcan := R.wf.canon (has_of_sub hsub hh)
-    have hcn := holdsRead_whole hwT (hsub _ hn) (Or.inl rfl) hconT hin
-    have S : Kept st (st.readVer (st.readKey ver []) ver []) ∧
-        ∀ f ∈ (st.readVer (st.readKey ver []) ver []).facts, f ∈ st.facts ∨
-          ∃ n ∈ st.nodes, (∃ sv, n.kind = .val sv) ∧ HoldsRead st ver [] n ∧ n.ty = ty' ∧
-            f.stated ∈ typeFacts σ n.name n.ty := by
-      rw [readVer_eq, h1]
-      dsimp only
-      cases h2 : olderRead st ver (SPath.canonical [] st.canon) ty' with
-      | none =>
-        have he : st.addValue (st.readKey ver []) (.read ver (SPath.canonical [] st.canon)) ty' = st := by
-          unfold State.addValue
-          rw [ite_eq_left hh]
-        dsimp only
-        rw [he]
-        exact ⟨Kept.refl st, fun _ hf => Or.inl hf⟩
-      | some y =>
-        obtain ⟨n, hn2, hny, hnt, hk2, hr2⟩ := olderRead_spec hl (readable_of_wf hw) h2
-        have he : st.alias (st.readKey ver []) y = st := by
-          unfold State.alias
-          rw [hh, Bool.or_true]
-          rfl
-        dsimp only
-        rw [he]
-        refine ⟨addTypeFacts_kept _ _ _ _, fun f hf => ?_⟩
-        rcases addTypeFacts_mem _ _ _ _ hf with h3 | h3
-        · exact Or.inl h3
-        · exact Or.inr ⟨n, hn2, hk2, hr2, hnt.symm, by rw [hny, ← hnt]; exact h3.2.2.2⟩
-    refine ⟨S.1, hsub, kept_covers hw hwT hsub S.1 (fun f hf => ?_) hc, ⟨.read ver [], ?_⟩, ?_⟩
-    · rcases S.2 f hf with h3 | ⟨n, hn2, ⟨sv, hk2⟩, hr2, hnt, hs⟩
-      · exact Or.inl h3
-      · refine Or.inr (typeFact_true hl hwT a (hsub n hn2) hk2 ?_ hs)
-        rw [holdsRead_whole hwT (hsub n hn2) (holdsRead_sub hsub hr2) hconT (by rw [hnt]; exact hin)]
-        rfl
-    · rw [hcan]
-      exact hsub _ hn
-    · rw [hcan]
-      exact hcn
 
 /-! ## The reads of the endpoints -/
 
@@ -398,6 +182,68 @@ theorem valuesFor_reads (hl : StateLaws σ) {st : State σ} (w : WF st) {a : Arr
     (fun r x hx hr => nameStep_reads hl w hr x (hxs x (List.mem_eraseDups.1 hx))) _ ?_
   exact ⟨w, fun _ h => h, Kept.refl st, hc, ⟨rfl, fun _ => rfl, fun _ => rfl⟩, fun _ _ h => by cases h⟩
 
+/-- The steps of a list of names map each of them whose root has a version,
+and keep what the map gave before. -/
+theorem names_mapped (hl : StateLaws σ) {st0 : State σ} (ev : String → Option String) :
+    ∀ (l : List String) (t : State σ) (m : ReadMap), MapInv st0 (t, m) ∧ NamesInv (t, m) → ∀ x,
+      (x ∈ l ∧ ∃ r ver, t.names.lookup x = some r ∧ t.rootVer r = some ver) ∨ (m.name x).isSome = true →
+        ((l.foldl (nameStep ev) (t, m)).2.name x).isSome = true
+  | [], _, _, _, _, h => by
+    rcases h with ⟨h, _⟩ | h
+    · cases h
+    · exact h
+  | y :: l, t, m, hinv, x, h => by
+    have hw : t.WellFormed = true := WF.wellFormed hinv.1.wf
+    have g := PointReads.name_grow ev hw m y
+    have hi := nameStep_inv hl ev hinv y
+    have hself : ∀ r ver, t.names.lookup y = some r → t.rootVer r = some ver →
+        ((nameStep ev (t, m) y).2.name y).isSome = true := by
+      intro r ver hx hr
+      rw [PointReads.nameStep_resolved hx hr (wf_rootVer hw _ (mem_of_lookup _ hr)),
+        (PointReads.tail_grow ev _ _ y _).2.1.name]
+      show (if (y == y) = true then some (PointReads.headName t r ver) else m.name y).isSome = true
+      rw [beq_self_eq_true]
+      rfl
+    have hidle : (¬ ∃ r ver, t.names.lookup y = some r ∧ t.rootVer r = some ver) →
+        nameStep ev (t, m) y = (t, m) := fun hno =>
+      PointReads.nameStep_unresolved fun r ver hx hr => hno ⟨r, ver, hx, hr⟩
+    rw [List.foldl_cons]
+    generalize nameStep ev (t, m) y = r0 at g hi hself hidle ⊢
+    obtain ⟨t', m'⟩ := r0
+    refine names_mapped hl ev l t' m' hi x ?_
+    by_cases hxy : x = y
+    · subst hxy
+      right
+      by_cases hres : ∃ r ver, t.names.lookup x = some r ∧ t.rootVer r = some ver
+      · obtain ⟨r, ver, h1, h2⟩ := hres
+        exact hself r ver h1 h2
+      · rcases h with ⟨_, h⟩ | h
+        · exact absurd h hres
+        · have he : m' = m := congrArg Prod.snd (hidle hres)
+          rw [he]
+          exact h
+    · rcases h with ⟨hm, r, ver, h1, h2⟩ | h
+      · left
+        refine ⟨(List.mem_cons.1 hm).resolve_left hxy, r, ver, ?_, ?_⟩
+        · rw [g.grow.kept.names]
+          exact h1
+        · unfold State.rootVer at h2 ⊢
+          rw [g.grow.kept.roots]
+          exact h2
+      · right
+        have he : m'.name x = m.name x := g.name x hxy
+        rw [he]
+        exact h
+
+/-- Each name read whose root has a version has a value. -/
+theorem valuesFor_named (hl : StateLaws σ) {st : State σ} (w : WF st) {xs : List String}
+    {ev : String → Option String} {us : Option (List ReadUse)} {x r ver : String} (hx : x ∈ xs)
+    (hr : st.names.lookup x = some r) (hv : st.rootVer r = some ver) :
+    ((st.valuesFor xs ev us).2.name x).isSome = true := by
+  rw [valuesFor_eq]
+  exact names_mapped hl ev xs.eraseDups st _ ⟨MapInv.start w rfl, fun _ _ h => by cases h⟩ x
+    (Or.inl ⟨List.mem_eraseDups.2 hx, r, ver, hr, hv⟩)
+
 /-! ## What the store holds of an endpoint -/
 
 /-- A root that is no formal's holds at its place the content of its
@@ -437,8 +283,7 @@ theorem heldAt_content {st : State σ} {a : ArrivalAt σ} {xs : List String} {x 
 theorem name_mem_valueReads {st : State σ} {xs : List String} {x r ver : String} (hx : x ∈ xs)
     (hl : st.names.lookup x = some r) (hv : st.rootVer r = some ver) : Term.name x ∈ st.valueReads xs := by
   apply valueReads_of_mem hx
-  cases hsg : (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) <;>
-    simp [State.valueReads, hl, hv, hsg]
+  simp [State.valueReads, hl, hv]
 
 /-- A name in scope reads in the point frame what its root's version holds. -/
 theorem evalVal_point {st : State σ} {a : ArrivalAt σ} {v : SValuation} {x r ver : String} {p : Place} {w : Owned}
@@ -481,8 +326,9 @@ theorem ends_ordered {derives : State σ → Obligation → Bool} (hd : DerivesS
 
 /-- What `HeaderInfo.formedIn` gives of a counted binder: its endpoints'
 roots `rl` and `ru` hold versions of one type `tl` that has a range, the root
-of its next value holds that type in each next-header input, and an entry
-version its root has belongs to a root the entering state has. -/
+of its next value holds that type in each next-header input, an entry
+version its root has belongs to a root the entering state has, and a version
+that root has there has that type. -/
 structure CountedOk (entering : State σ) (nexts : List (State σ)) (h : HeaderInfo) (b : Counted)
     (rl ru vl vu : String) (tl : σ.Ty) : Prop where
   nameLower : entering.names.lookup b.lower = some rl
@@ -495,6 +341,7 @@ structure CountedOk (entering : State σ) (nexts : List (State σ)) (h : HeaderI
   entry : entering.has (entryVerName b.root) = true → (entering.rootVer b.root).isSome = true
   next : ∀ s ∈ nexts, s.formal? b.next = none ∧ ∃ ver, s.rootVer b.next = some ver ∧ s.tyOf ver = some tl
   apart : entering.bindingsApart [b.lower, b.upper] = true
+  root : ∀ ty, entering.versionType b.root [] = some ty → ty = tl
 
 theorem countedOk_of (hl : StateLaws σ) {entering : State σ} {nexts : List (State σ)} {h : HeaderInfo}
     (hf : h.formedIn entering nexts = true) {b : Counted} (hc : h.counted = some b) :
@@ -522,12 +369,13 @@ theorem countedOk_of (hl : StateLaws σ) {entering : State σ} {nexts : List (St
         | none => simp [hnl, hnu, htl, htu] at e2
         | some tu =>
           simp only [hnl, hnu, Option.bind_some, htl, htu, Bool.and_eq_true] at e2
-          obtain ⟨⟨r1, r2⟩, r3⟩ := e2
+          obtain ⟨⟨⟨r1, r2⟩, r5⟩, r3⟩ := e2
           have htt := hl.same_ty _ _ r2
           subst htt
           obtain ⟨vl, a1, a2⟩ := version_of_type htl
           obtain ⟨vu, a3, a4⟩ := version_of_type htu
-          refine ⟨rl, ru, vl, vu, tl, ⟨hnl, hnu, a1, a3, a2, a4, r1, fun he => ?_, fun s hs => ?_, c4⟩⟩
+          refine ⟨rl, ru, vl, vu, tl, ⟨hnl, hnu, a1, a3, a2, a4, r1, fun he => ?_, fun s hs => ?_, c4,
+            fun ty hty => ?_⟩⟩
           · rw [Bool.or_eq_true] at e1
             rcases e1 with e | e
             · exact e
@@ -545,6 +393,9 @@ theorem countedOk_of (hl : StateLaws σ) {entering : State σ} {nexts : List (St
               have htt := hl.same_ty _ _ ht
               subst htt
               exact ⟨Option.isNone_iff_eq_none.1 r4.1, version_of_type hv⟩
+          · rw [hty] at r5
+            have ht : σ.sameTy tl ty = true := r5
+            exact (hl.same_ty _ _ ht).symm
 
 /-! ## The binder and its endpoints at every arrival -/
 
@@ -738,6 +589,60 @@ theorem headerSummaries_hasRoot {entering : State σ} {h : HeaderInfo} {r : Stri
   · rw [setRoot_rootVer_ne st ver he]
     exact h1
 
+/-- The type of a root's version is the one `versionType` gives the root. -/
+theorem type_of_version {st : State σ} (w : WF st) {r ver : String} {ty : σ.Ty} (hv : st.rootVer r = some ver)
+    (ht : st.tyOf ver = some ty) : st.versionType r [] = some ty := by
+  obtain ⟨⟨nm, kind, t⟩, v, hn, hk⟩ := isVer_iff.1 (w.rootsVer (r, ver) (mem_of_lookup _ hv))
+  have hk' : kind = .ver v := hk
+  subst hk'
+  have hn' : st.node? ver = some ⟨nm, .ver v, t⟩ := hn
+  rw [tyOf_of_node? hn'] at ht
+  unfold State.versionType
+  rw [hv, Option.bind_some, hn']
+  exact ht
+
+/-- The header's versions and summaries give each root of the entering state
+a version of the type it has there. -/
+theorem summaries_typed (hl : StateLaws σ) {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+    (hw : entering.WellFormed = true) (hf : h.formedIn entering nexts = true) {r ev : String} {ty : σ.Ty}
+    (hv : entering.rootVer r = some ev) (ht : entering.tyOf ev = some ty) :
+    ∃ sv, (headerSummaries entering h).rootVer r = some sv ∧ (headerSummaries entering h).tyOf sv = some ty := by
+  have hm := headerSummaries_made hl (wellFormed_iff.1 hw) (headerOk_of hf)
+  obtain ⟨sv, hsv⟩ := Option.isSome_iff_exists.1
+    (headerSummaries_hasRoot (entering := entering) (h := h) (r := r) (by rw [hv]; rfl))
+  refine ⟨sv, hsv, ?_⟩
+  have hmem : (r, sv) ∈ (headerSummaries entering h).roots := mem_of_lookup _ hsv
+  cases hs : h.summaries.any (·.1 == r) with
+  | true =>
+    obtain ⟨⟨r', ts⟩, hp, he⟩ := List.any_eq_true.1 hs
+    have he' : r' = r := beq_iff_eq.1 he
+    subst he'
+    obtain ⟨ty', ht', hS⟩ := (HeaderSummary.summariesShape (HeaderSummary.headerFormed_of hf)).done _ _ hp
+    obtain ⟨ev', hv', hty'⟩ := version_of_type ht'
+    obtain rfl := Option.some.inj (hv.symm.trans hv')
+    obtain rfl := Option.some.inj (ht.symm.trans hty')
+    have h5 : sv = HeaderSummary.versionName h r' := hS.root _ hmem rfl
+    rw [h5]
+    exact tyOf_of_node? hS.version
+  | false =>
+    rcases Iterations.root_cases hw (Iterations.headerParts_of hl hf) hmem hs with
+      ⟨_, hp⟩ | ⟨_, ev', ty', h1, h2, h3, h4⟩
+    · have hn : ∀ x ∈ h.writes, x.1 ≠ r := by
+        intro x hx he
+        have h6 : x ∈ h.writes.filter (·.1 == r) := List.mem_filter.2 ⟨hx, beq_iff_eq.2 he⟩
+        rw [List.map_eq_nil_iff.1 hp] at h6
+        cases h6
+      rw [headerSummaries_rootVer hs hn, hv] at hsv
+      rw [← Option.some.inj hsv]
+      exact hm.rooted.adds.kept.tyOf _ ht
+    · have h6 : entering.tyOf ev = some ty' := by
+        rw [Option.some.inj (hv.symm.trans h1)]
+        exact h2
+      obtain rfl := Option.some.inj (ht.symm.trans h6)
+      have h5 : sv = HeaderSummary.versionName h r := h3
+      rw [h5]
+      exact tyOf_of_mem hm.wf.nodup h4
+
 /-! ## The binder's value, version, name and facts -/
 
 /-- `T` is `s` with the counted binder: its value and its version, of the
@@ -815,6 +720,124 @@ theorem binderValue_added {s : State σ} {b : Counted} {ty : σ.Ty} (h1 : s.has 
     rcases addValue_facts_mem s b.value .own ty hf' with h3 | h3
     · exact Or.inl h3
     · exact Or.inr (Or.inl h3.2.2.2)
+
+/-- The names of a counted binder's value and version are new to the entering
+state and to the header's versions and summaries. -/
+theorem binder_new (hl : StateLaws σ) {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+    (hw : entering.WellFormed = true) (hf : h.formedIn entering nexts = true) {b : Counted}
+    (hc : h.counted = some b) : (entering.fresh b.value = true ∧ Unused (headerSummaries entering h) b.value) ∧
+      (entering.fresh b.ver = true ∧ Unused (headerSummaries entering h) b.ver) ∧ b.ver ≠ b.value := by
+  have ok := headerOk_of hf
+  have ap := ok.apart
+  have hm := headerSummaries_made hl (wellFormed_iff.1 hw) ok
+  have hbn : binderNames h = [b.value, b.ver] := by
+    unfold binderNames
+    rw [hc]
+    rfl
+  have mv : b.value ∈ binderNames h := by
+    rw [hbn]
+    exact List.mem_cons_self
+  have mr : b.ver ∈ binderNames h := by
+    rw [hbn]
+    exact List.mem_cons_of_mem _ List.mem_cons_self
+  have f1 := ok.freshBinder mv
+  have f2 := ok.freshBinder mr
+  refine ⟨⟨f1, hm.unused f1 (ap.binder _ mv).1 (ap.binder _ mv).2⟩,
+    ⟨f2, hm.unused f2 (ap.binder _ mr).1 (ap.binder _ mr).2⟩, fun he => ?_⟩
+  have hn := ap.binders
+  rw [hbn, List.nodup_cons] at hn
+  exact hn.1 (by rw [he]; exact List.mem_cons_self)
+
+/-- The header's state with its counted binder, where the versions and
+summaries cover an arrival whose store holds `dl` and `du` at the endpoints'
+places: the reads of the endpoints leave a state `s` with a value of each
+content, at the endpoints' type `tl`, and the binder is added to `s` at that
+type. -/
+theorem headerValues_counted (hl : StateLaws σ) (derives : State σ → Obligation → Bool) {entering : State σ}
+    {h : HeaderInfo} {nexts : List (State σ)} (hw : entering.WellFormed = true)
+    (hf : h.formedIn entering nexts = true) {b : Counted} (hc : h.counted = some b) {rl ru vl vu : String}
+    {tl : σ.Ty} (cok : CountedOk entering nexts h b rl ru vl vu tl) {a : ArrivalAt σ} {w : SValuation}
+    (hcov : CoversUnder σ (headerSummaries entering h) a w) {pl pu : Place} {dl du : Owned}
+    (hpl : a.place rl = some pl) (hpu : a.place ru = some pu) (hgl : a.store.get? pl = some (.owned dl))
+    (hgu : a.store.get? pu = some (.owned du)) :
+    ∃ (s : State σ) (m : ReadMap) (lo hi : String) (svl svu : SVal) (terms : String → Term),
+      ReadInv (headerSummaries entering h) a w (s, m) ∧ Unused s b.value ∧
+      BinderAdded s b tl terms (BinderFact b terms lo hi (derives entering (orderedEnds b)))
+        (headerValues σ derives entering h) ∧
+      (⟨lo, .val svl, tl⟩ : SNode σ) ∈ s.nodes ∧ contentIn (evalAll σ w s) lo = some (.owned dl) ∧
+      (⟨hi, .val svu, tl⟩ : SNode σ) ∈ s.nodes ∧ contentIn (evalAll σ w s) hi = some (.owned du) ∧
+      typedHeld σ (.owned dl) tl = true := by
+  have hm := headerSummaries_made hl (wellFormed_iff.1 hw) (headerOk_of hf)
+  have hwH := hm.wf
+  have hends : ∀ x rt v pt wt, entering.names.lookup x = some rt → entering.rootVer rt = some v →
+      entering.tyOf v = some tl → a.place rt = some pt → a.store.get? pt = some (.owned wt) →
+      ∃ sv, (headerSummaries entering h).names.lookup x = some rt ∧
+        (headerSummaries entering h).rootVer rt = some sv ∧ (headerSummaries entering h).tyOf sv = some tl ∧
+        contentIn (evalAll σ w (headerSummaries entering h)) sv = some (.owned wt) ∧
+        typedHeld σ (.owned wt) tl = true := by
+    intro x rt v pt wt hx hv ht hp hg
+    have hx' : (headerSummaries entering h).names.lookup x = some rt := by
+      rw [hm.rooted.names]
+      exact hx
+    obtain ⟨sv, h1, h2⟩ := summaries_typed hl hw hf hv ht
+    obtain ⟨p1, hp1, hg1, ht1⟩ := plain_agrees hcov (formal?_of_name hx') h1
+    have hpp : p1 = pt := Option.some.inj (hp1.symm.trans hp)
+    subst hpp
+    exact ⟨sv, hx', h1, h2, hg1.symm.trans hg, ht1 _ _ hg h2⟩
+  obtain ⟨sl, l1, l2, l3, l4, l5⟩ := hends _ _ _ _ _ cok.nameLower cok.verLower cok.tyLower hpl hgl
+  obtain ⟨su, u1, u2, u3, u4, u5⟩ := hends _ _ _ _ _ cok.nameUpper cok.verUpper cok.tyUpper hpu hgu
+  have ml : b.lower ∈ [b.lower, b.upper] := List.mem_cons_self
+  have mu : b.upper ∈ [b.lower, b.upper] := List.mem_cons_of_mem _ List.mem_cons_self
+  have hR := valuesFor_reads hl hwH hcov [b.lower, b.upper] (by
+    intro x hx rt ver h1 h2
+    rcases List.mem_cons.1 hx with hx | hx
+    · rw [hx, l1] at h1
+      rw [← Option.some.inj h1, l2] at h2
+      rw [← Option.some.inj h2]
+      exact ⟨tl, _, l3, l4, inTypeRange_of_typedHeld l5⟩
+    · rw [List.mem_singleton.1 hx, u1] at h1
+      rw [← Option.some.inj h1, u2] at h2
+      rw [← Option.some.inj h2]
+      exact ⟨tl, _, u3, u4, inTypeRange_of_typedHeld u5⟩)
+  have hE := valuesFor_empty hl hwH [b.lower, b.upper]
+  have nl := valuesFor_named hl hwH (ev := fun _ => none) (us := some []) ml l1 l2
+  have nu := valuesFor_named hl hwH (ev := fun _ => none) (us := some []) mu u1 u2
+  generalize hRe : (headerSummaries entering h).valuesFor [b.lower, b.upper] (fun _ => none) (some []) = R
+    at hR hE nl nu
+  obtain ⟨s, m⟩ := R
+  have hsw : WF s := hR.wf
+  obtain ⟨lo, hlo⟩ := Option.isSome_iff_exists.1 nl
+  obtain ⟨hi, hhi⟩ := Option.isSome_iff_exists.1 nu
+  have hlo' : m.name b.lower = some lo := hlo
+  have hhi' : m.name b.upper = some hi := hhi
+  obtain ⟨r1, ver1, t1, sv1, d1, n1, v1, ty1, c1, m1, k1⟩ := hR.value _ _ hlo
+  obtain ⟨r2, ver2, t2, sv2, d2, n2, v2, ty2, c2, m2, k2⟩ := hR.value _ _ hhi
+  obtain rfl := Option.some.inj (l1.symm.trans n1)
+  obtain rfl := Option.some.inj (l2.symm.trans v1)
+  obtain rfl := Option.some.inj (l3.symm.trans ty1)
+  obtain rfl := Option.some.inj (l4.symm.trans c1)
+  obtain rfl := Option.some.inj (u1.symm.trans n2)
+  obtain rfl := Option.some.inj (u2.symm.trans v2)
+  obtain rfl := Option.some.inj (u3.symm.trans ty2)
+  obtain rfl := Option.some.inj (u4.symm.trans c2)
+  have htlo : s.tyOf lo = some tl := tyOf_of_mem hsw.nodup m1
+  obtain ⟨⟨f1, hv0⟩, ⟨f2, hv1⟩, hne⟩ := binder_new hl hw hf hc
+  have w1 : Unused s b.value := hE.unused _ (fresh_parts f1).2.2.1 hv0
+  have w2 : Unused s b.ver := hE.unused _ (fresh_parts f2).2.2.1 hv1
+  obtain ⟨terms, hA⟩ := binderValue_added (b := b) (ty := tl) w1.new (w2.addValue hne .own tl).new
+  have hB := binderFacts_added hA (h.name ++ " binder lower") (h.name ++ " binder upper") lo hi
+    (derives entering (orderedEnds b))
+  refine ⟨s, m, lo, hi, sv1, sv2, terms, hR, w1, ?_, m1, k1, m2, k2, l5⟩
+  unfold headerValues
+  dsimp only
+  rw [hc]
+  dsimp only
+  rw [hRe]
+  dsimp only
+  rw [hlo', hhi']
+  dsimp only
+  rw [htlo]
+  exact hB
 
 theorem evalRel_le {f : RelFrame σ.toRelSetting} {s t : Term} {x y : Int}
     (hs : evalVal σ.toRelSetting f s = some (.int x)) (ht : evalVal σ.toRelSetting f t = some (.int y))
@@ -965,135 +988,47 @@ theorem headerBinderCovered : HeaderBinderCovered := by
   obtain ⟨hl, hw, _, hf, ha⟩ := harr
   have w0 := wellFormed_iff.1 hw
   have ok := headerOk_of hf
-  have ap := ok.apart
   have hm := headerSummaries_made hl w0 ok
-  have hwH := hm.wf
-  have hwv := (headerValues_wf hl derives w0 ok).2.wellFormed
-  revert hwv
-  unfold headerValues
-  dsimp only
+  have hwT := (headerValues_wf hl derives w0 ok).2.wellFormed
   cases hc : h.counted with
-  | none => exact fun _ => ⟨w, hcov, keeps_refl⟩
+  | none =>
+    have he : headerValues σ derives entering h = headerSummaries entering h := by
+      unfold headerValues
+      dsimp only
+      rw [hc]
+    rw [he]
+    exact ⟨w, hcov, keeps_refl⟩
   | some b =>
-    dsimp only
     obtain ⟨rl, ru, vl, vu, tl, cok⟩ := countedOk_of hl hf hc
-    obtain ⟨sl', su', pl, pu, p, bl, sl, zl, bu, su, zu, bz, sz, z, hpl, hpu, hp, hgl, hgu, hg, hlz, hzu, hty⟩ :=
+    obtain ⟨_, _, pl, pu, p, bl, sl, zl, bu, su, zu, bz, sz, z, hpl, hpu, hp, hgl, hgu, hg, hlz, hzu, hty⟩ :=
       headerCounts hd hc cok ha
-    have hends : ∀ x rt pt wt, entering.names.lookup x = some rt → a.place rt = some pt →
-        a.store.get? pt = some (.owned wt) → ∀ rt' ver, (headerSummaries entering h).names.lookup x = some rt' →
-        (headerSummaries entering h).rootVer rt' = some ver → ∃ ty hd,
-          (headerSummaries entering h).tyOf ver = some ty ∧
-          contentIn (evalAll σ w (headerSummaries entering h)) ver = some hd ∧ hd = .owned wt ∧
-          typedHeld σ hd ty = true := by
-      intro x rt pt wt hx hpt hgt rt' ver hx' hv
-      have hrt : rt' = rt := by
-        rw [hm.rooted.names, hx] at hx'
-        exact (Option.some.inj hx').symm
-      subst hrt
-      obtain ⟨p1, hp1, hg1, ht1⟩ := plain_agrees hcov (formal?_of_name hx') hv
-      have hpp : p1 = pt := Option.some.inj (hp1.symm.trans hpt)
-      subst hpp
-      have hcv := hg1.symm.trans hgt
-      obtain ⟨ty, hty⟩ := tyOf_of_node (node_of_content hcv)
-      exact ⟨ty, _, hty, hcv, rfl, ht1 _ _ hgt hty⟩
-    have hR := valuesFor_reads hl hwH hcov [b.lower, b.upper] (by
-      intro x hx rt ver h1 h2
-      have h3 : ∃ ty hd, (headerSummaries entering h).tyOf ver = some ty ∧
-          contentIn (evalAll σ w (headerSummaries entering h)) ver = some hd ∧ typedHeld σ hd ty = true := by
-        rcases List.mem_cons.1 hx with hx | hx
-        · subst hx
-          obtain ⟨ty, hd, e1, e2, _, e3⟩ := hends _ _ _ _ cok.nameLower hpl hgl rt ver h1 h2
-          exact ⟨ty, hd, e1, e2, e3⟩
-        · have hx := List.mem_singleton.1 hx
-          subst hx
-          obtain ⟨ty, hd, e1, e2, _, e3⟩ := hends _ _ _ _ cok.nameUpper hpu hgu rt ver h1 h2
-          exact ⟨ty, hd, e1, e2, e3⟩
-      obtain ⟨ty, hd, e1, e2, e3⟩ := h3
-      exact ⟨ty, hd, e1, e2, inTypeRange_of_typedHeld e3⟩)
-    have hE := valuesFor_empty hl hwH [b.lower, b.upper]
-    generalize (headerSummaries entering h).valuesFor [b.lower, b.upper] (fun _ => none) (some []) = R at hR hE ⊢
-    obtain ⟨s, m⟩ := R
+    obtain ⟨s, m, lo, hi, svl, svu, terms, hR, u1, hB, m1, k1, m2, k2, htl⟩ :=
+      headerValues_counted hl derives hw hf hc cok hcov hpl hpu hgl hgu
     have hsw : WF s := hR.wf
     have hkept : Kept (headerSummaries entering h) s := hR.kept
     have hsc : CoversUnder σ s a w := hR.covers
-    dsimp only
-    cases hlo : m.name b.lower with
-    | none => cases m.name b.upper <;> exact fun _ => ⟨w, hsc, keeps_refl⟩
-    | some lo =>
-      cases hhi : m.name b.upper with
-      | none => exact fun _ => ⟨w, hsc, keeps_refl⟩
-      | some hi =>
-        obtain ⟨r1, ver1, t1, sv1, d1, n1, v1, ty1, c1, m1, k1⟩ := hR.value _ _ hlo
-        obtain ⟨r2, ver2, t2, sv2, d2, n2, v2, ty2, c2, m2, k2⟩ := hR.value _ _ hhi
-        have htlo : s.tyOf lo = some t1 := tyOf_of_mem hsw.nodup m1
-        dsimp only
-        rw [htlo]
-        dsimp only
-        intro hwT
-        have hr1 : r1 = rl := by
-          rw [hm.rooted.names, cok.nameLower] at n1
-          exact (Option.some.inj n1).symm
-        have hd1 : d1 = .owned (.int bl sl zl) ∧ typedHeld σ d1 t1 = true := by
-          obtain ⟨ty, hd, e1, e2, e3, e4⟩ := hends _ _ _ _ cok.nameLower hpl hgl r1 ver1 n1 v1
-          rw [ty1] at e1
-          rw [c1] at e2
-          rw [Option.some.inj e1, Option.some.inj e2]
-          exact ⟨e3, e4⟩
-        have hd2 : d2 = .owned (.int bu su zu) := by
-          obtain ⟨ty, hd, _, e2, e3, _⟩ := hends _ _ _ _ cok.nameUpper hpu hgu r2 ver2 n2 v2
-          rw [c2] at e2
-          rw [Option.some.inj e2]
-          exact e3
-        rw [hd1.1] at k1
-        rw [hd2] at k2
-        have htz : typedHeld σ (.owned (.int bz sz z)) t1 = true := by
-          rcases hty with he | ⟨he, hnw⟩
-          · rw [hg, hgl] at he
-            rw [Option.some.inj he, ← hd1.1]
-            exact hd1.2
-          · rw [hr1, headerSummaries_rootVer sl' hnw, cok.verLower] at v1
-            rw [← Option.some.inj v1, hm.rooted.adds.kept.tyOf _ cok.tyLower] at ty1
-            rw [← Option.some.inj ty1]
-            exact he
-        have hbn : binderNames h = [b.value, b.ver] := by
-          unfold binderNames
-          rw [hc]
-          rfl
-        have mv : b.value ∈ binderNames h := by
-          rw [hbn]
-          exact List.mem_cons_self
-        have mr : b.ver ∈ binderNames h := by
-          rw [hbn]
-          exact List.mem_cons_of_mem _ List.mem_cons_self
-        have hne : b.ver ≠ b.value := by
-          have hn := ap.binders
-          rw [hbn, List.nodup_cons] at hn
-          exact fun he => hn.1 (by rw [he]; exact List.mem_cons_self)
-        have f1 := ok.freshBinder mv
-        have f2 := ok.freshBinder mr
-        have hv0 := hm.unused f1 (ap.binder _ mv).1 (ap.binder _ mv).2
-        have u1 : Unused s b.value := hE.unused _ (fresh_parts f1).2.2.1 hv0
-        have u2 : Unused s b.ver := hE.unused _ (fresh_parts f2).2.2.1
-          (hm.unused f2 (ap.binder _ mr).1 (ap.binder _ mr).2)
-        obtain ⟨terms, hA⟩ := binderValue_added (b := b) (ty := t1) u1.new (u2.addValue hne .own t1).new
-        have hB := binderFacts_added hA (h.name ++ " binder lower") (h.name ++ " binder upper") lo hi
-          (derives entering (orderedEnds b))
-        refine ⟨w.supply [(b.value, some (.owned (.int bz sz z)))], ?_,
-          keeps_supply _ (fresh_parts f1).1 hv0.new⟩
-        refine binder_covers hl hsw.wellFormed hwT hB u1.new (fresh_ne_entry f1) (fresh_ne_entry f2)
-          (fun e he => ok.binder b hc e ?_) (fun he => ?_) m1 m2 k1 k2 hp hg htz hlz hzu hsc
-        · rw [hkept.known, hm.rooted.known] at he
-          exact he
-        · have h1 : entering.has (entryVerName b.root) = true := by
-            rcases hm.new _ (hkept.entry _ he) with h1 | h1 | h1
-            · exact h1
-            · exact absurd rfl (fresh_ne_entry (ok.freshVersion h1.1) b.root)
-            · rcases List.mem_append.1 h1 with h1 | h1
-              · exact absurd rfl (fresh_ne_entry (ok.freshInput h1) b.root)
-              · exact absurd rfl (fresh_ne_entry (ok.freshSummary h1) b.root)
-          have h2 := headerSummaries_hasRoot (h := h) (cok.entry h1)
-          unfold State.rootVer at h2 ⊢
-          rw [hkept.roots]
-          exact h2
+    obtain ⟨⟨f1, hv0⟩, ⟨f2, _⟩, _⟩ := binder_new hl hw hf hc
+    have htz : typedHeld σ (.owned (.int bz sz z)) tl = true := by
+      rcases hty with he | ⟨he, _⟩
+      · rw [hg, hgl] at he
+        rw [Option.some.inj he]
+        exact htl
+      · exact he
+    refine ⟨w.supply [(b.value, some (.owned (.int bz sz z)))], ?_, keeps_supply _ (fresh_parts f1).1 hv0.new⟩
+    refine binder_covers hl hsw.wellFormed hwT hB u1.new (fresh_ne_entry f1) (fresh_ne_entry f2)
+      (fun e he => ok.binder b hc e ?_) (fun he => ?_) m1 m2 k1 k2 hp hg htz hlz hzu hsc
+    · rw [hkept.known, hm.rooted.known] at he
+      exact he
+    · have h1 : entering.has (entryVerName b.root) = true := by
+        rcases hm.new _ (hkept.entry _ he) with h1 | h1 | h1
+        · exact h1
+        · exact absurd rfl (fresh_ne_entry (ok.freshVersion h1.1) b.root)
+        · rcases List.mem_append.1 h1 with h1 | h1
+          · exact absurd rfl (fresh_ne_entry (ok.freshInput h1) b.root)
+          · exact absurd rfl (fresh_ne_entry (ok.freshSummary h1) b.root)
+      have h2 := headerSummaries_hasRoot (h := h) (cok.entry h1)
+      unfold State.rootVer at h2 ⊢
+      rw [hkept.roots]
+      exact h2
 
 end Kernel

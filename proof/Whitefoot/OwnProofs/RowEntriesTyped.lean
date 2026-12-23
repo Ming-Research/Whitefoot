@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.RowShares
+import Whitefoot.OwnProofs.RowTailSelections
 
 /-!
 # Part L4, block D, part 4d (#1573): typed positions after a row
@@ -354,7 +355,7 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
     (w : RowAccess d.toRowRun) (wr : w.access.writes = true) (nc : ∀ c, w.access.place.root ≠ .constant c) :
     RowKept.Protected w.access.place z := by
   by_cases same : w.access.place.root = z.root
-  · have mem := (RowKept.covered_here w).2
+  · have mem := RowKept.access_mem w
     have wf := (inputFacts d).2.2
     simp only [heldWellFormed, Bool.and_eq_true] at wf
     cases hr : z.root with
@@ -485,5 +486,8 @@ theorem rowEntriesTyped_of_tails (tails : RowTailSelections) : RowEntriesTyped :
       refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
       · exact EntriesTyped.entry_or d param
       · exact EntriesTyped.temp_after d tails param
+
+/-- Part 4d (#1573): `RowEntriesTyped`. -/
+theorem rowEntriesTyped : RowEntriesTyped := rowEntriesTyped_of_tails rowTailSelections
 
 end Kernel

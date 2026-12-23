@@ -61,6 +61,12 @@ struct Fixture {
 }
 
 fn fixture(items: &str, name: &str) -> Fixture {
+    fixture_of(items, name, |_| true)
+}
+
+/// The fixture of the first function named `name` that `chosen` admits, one
+/// instance of a generic function.
+fn fixture_of(items: &str, name: &str, chosen: impl Fn(&KeptForm) -> bool) -> Fixture {
     let source = format!("{items}{MAIN}");
     let states = Recording::keeping(&[name]);
     let relations = Relations::start();
@@ -71,7 +77,7 @@ fn fixture(items: &str, name: &str) -> Fixture {
     let (_, kept) = states.finish();
     let kept = kept
         .into_iter()
-        .find(|form| form.function.name == name)
+        .find(|form| form.function.name == name && chosen(form))
         .unwrap_or_else(|| panic!("{name} builds an analysis phase"));
     Fixture {
         kept,
@@ -124,13 +130,21 @@ impl Fixture {
     /// the one derivation on the walk's facts at the invariant's point, with
     /// its target.
     fn judge(&self, invariant: &str, edit: impl FnOnce(&mut Vec<Step>)) -> (Outcome, Target) {
+        self.judge_at(invariant, false, edit)
+    }
+
+    /// [`Self::judge`], where `at_template` says that the certificate's
+    /// redundancy and repeated steps are judged at the generic body, and not
+    /// here [FN-2].
+    fn judge_at(&self, invariant: &str, at_template: bool, edit: impl FnOnce(&mut Vec<Step>)) -> (Outcome, Target) {
         let (mut state, _) = self.walked();
         let (point, node) = invariant_point(&self.kept, invariant);
         let target = self.target(&mut state, point, &node);
         let mut steps = self.steps(&node).expect("the steps are posed");
         edit(&mut steps);
         let outcome =
-            certificate::judge(&mut state, &mut One::new(Shortcuts::On), point, &target, &steps, false).expect("judged");
+            certificate::judge(&mut state, &mut One::new(Shortcuts::On), point, &target, &steps, at_template)
+                .expect("judged");
         (outcome, target)
     }
 
@@ -572,6 +586,7 @@ fn a_step_that_does_not_form_rejects_before_redundancy() {
             }),
             shape: None,
             multiplicity: None,
+            subscripts: Vec::new(),
         },
     };
     let (_, node) = invariant_point(&fixture.kept, "fits");

@@ -617,8 +617,8 @@ def tableClauses : List Stated :=
 #guard tableClauses.all fun s => formed .requirement s
 #guard (owedAtEntry { boundsContract with requires := tableClauses }).map
   (fun (fs, o) => (fs.length, tag o)) == [(0, "defined 0"), (1, "defined 1")]
--- A postcondition's reads at the entry version are owed at the body's entry,
--- after every requirement, and its reads at the exit version at the exit:
+-- Every read of a postcondition is owed at the exit, before the instance, a
+-- read at the entry version included, and none at the body's entry:
 -- `values^[i] <= entry(values^[i])`.
 def grownPost : Contract :=
   { boundsContract with
@@ -626,18 +626,13 @@ def grownPost : Contract :=
                   body := .rel (.cmp .le (.index (deref "values") (n "i"))
                     (.entry (.index (deref "values") (n "i")))) }] }
 #guard (owedAtEntry grownPost).map (fun (fs, o) => (fs.length, tag o)) ==
-  [(0, "defined 0"), (0, "defined 0"), (1, "defined 1"), (1, "defined 1"), (2, "defined 0"),
-   (2, "defined 0")]
-#guard (owedAtEntry grownPost).drop 4 |>.all fun (_, o) =>
-  match o with
-  | .defined .postcondition 0 t => t.hasEntry
-  | _ => false
+  [(0, "defined 0"), (0, "defined 0"), (1, "defined 1"), (1, "defined 1")]
 #guard (owedAtExit grownPost { mayHold := none } false (fun _ => none)).map tag ==
-  ["defined 0", "defined 0", "holds 0"]
-#guard (owedAtExit grownPost { mayHold := none } false (fun _ => none)).all fun o =>
+  ["defined 0", "defined 0", "defined 0", "defined 0", "holds 0"]
+#guard (owedAtExit grownPost { mayHold := none } false (fun _ => none)).filterMap (fun o =>
   match o with
-  | .defined _ _ t => !t.hasEntry
-  | _ => true
+  | .defined .postcondition 0 t => some t.hasEntry
+  | _ => none) == [false, false, true, true]
 -- At a call the arguments' values replace the parameters.
 def callee : Contract :=
   { params := ["x"], result := "res", requires := [.rel (.cmp .lt (n "x") (lit 5))], ensures := [] }

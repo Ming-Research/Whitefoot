@@ -363,6 +363,12 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       rw [hr] at hv
       have hargs : args.mapM (contentValue memo) = args.mapM (contentValue memo') := listMapM_congr args hv
       simp only [nodeContent, hargs]
+    | construct tag fields =>
+      have hr : (⟨nm, .val (.construct tag fields), ty⟩ : SNode σ).reads = fields.map (·.2) := rfl
+      rw [hr] at hv
+      have hfields : (fields.map (·.2)).mapM (contentValue memo) = (fields.map (·.2)).mapM (contentValue memo') :=
+        listMapM_congr _ hv
+      simp only [nodeContent, hfields]
     | read ver path =>
       have hr : (⟨nm, .val (.read ver path), ty⟩ : SNode σ).reads = ver :: path.subscripts := rfl
       rw [hr] at hm ht
@@ -508,19 +514,20 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
         have h4 := hv x (Or.inr (Or.inr (Or.inr List.mem_cons_self)))
         simp only [nodeContent, h1, h2, h3, h4, hp, ha]
       | effect | consumed => simp only [nodeContent, h1, h2, h3, hp, ha]
-    | region old src row =>
+    | region old before src row =>
       simp only [SNode.reads, List.mem_cons, List.mem_append] at hm ht hv hi
       have h1 := hv old (Or.inl rfl)
-      have h2 := hm src.ref (Or.inr (Or.inl rfl))
-      have h3 := ht src.ref (Or.inr (Or.inl rfl))
+      have h4 := hv before (Or.inr (Or.inl rfl))
+      have h2 := hm src.ref (Or.inr (Or.inr (Or.inl rfl)))
+      have h3 := ht src.ref (Or.inr (Or.inr (Or.inl rfl)))
       have hp := parent_congr (memo := memo) (memo' := memo') src.projection
-        (fun x hx => hm x (Or.inr (Or.inr (Or.inl hx))))
+        (fun x hx => hm x (Or.inr (Or.inr (Or.inr (Or.inl hx)))))
       have ha : (row.positions.map fun x => (x, contentIndex memo x)) =
           (row.positions.map fun x => (x, contentIndex memo' x)) := by
         apply List.map_congr_left
         intro x hx
-        rw [hi x (Or.inr (Or.inr (Or.inr hx)))]
-      simp only [nodeContent, h1, h2, h3, hp, ha]
+        rw [hi x (Or.inr (Or.inr (Or.inr (Or.inr hx))))]
+      simp only [nodeContent, h1, h2, h3, h4, hp, ha]
     | cond c choice chosen other =>
       have hr : (⟨nm, .ver (.cond c choice chosen other), ty⟩ : SNode σ).reads =
           chosen :: other :: choiceReads choice := rfl
@@ -2008,6 +2015,52 @@ theorem setAt_shape {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned}
         next => cases h
       next => cases h
   all_goals simp [Owned.setAt] at h
+
+/-- A value one of whose parts is set keeps its variant. -/
+theorem setAt_tag {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned} (h : a.setAt (i :: rest) x = some b) :
+    ∃ t, a.tag? = some t ∧ b.tag? = some t := by
+  have h1 := (setAt_shape h).1
+  cases a
+  case agg hp tg ps => exact ⟨tg, rfl, h1.symm⟩
+  all_goals simp [Owned.setAt] at h
+
+/-- The range of a type tells no two values of one variant apart. -/
+theorem inRange_tag {σ : StateSetting} (ty : σ.Ty) {a b : Owned} {t : Nat} (ha : a.tag? = some t)
+    (hb : b.tag? = some t) : inTypeRange σ (.owned a) ty = inTypeRange σ (.owned b) ty := by
+  cases a
+  case agg _ ta _ =>
+    cases b
+    case agg _ tb _ =>
+      have h1 : ta = t := Option.some.inj ha
+      have h2 : tb = t := Option.some.inj hb
+      subst h1
+      subst h2
+      unfold inTypeRange
+      rcases σ.range ty with _ | ⟨lo, hi⟩ <;> rcases σ.variants ty with _ | (_ | ⟨_, _⟩) <;> rfl
+    all_goals simp [Owned.tag?] at hb
+  all_goals simp [Owned.tag?] at ha
+
+/-- What `formalAgreement` asks of the contents of a referent that is no
+range. -/
+theorem plainClause_iff {α : Type} {l : List α} {x y : Option Owned} {f : Owned → Bool} :
+    (l.isEmpty || (x.isSome == y.isSome && x.all f && y.all f)) = true ↔
+      (l ≠ [] → x.isSome = y.isSome ∧ x.all f = true ∧ y.all f = true) := by
+  cases l with
+  | nil => exact ⟨fun _ h => absurd rfl h, fun _ => rfl⟩
+  | cons a l =>
+    rw [List.isEmpty_cons, Bool.false_or, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq]
+    exact ⟨fun h _ => ⟨h.1.1, h.1.2, h.2⟩, fun h =>
+      have h' := h (List.cons_ne_nil _ _)
+      ⟨⟨h'.1, h'.2.1⟩, h'.2.2⟩⟩
+
+/-- Whether a formal observes anything does not depend on the content. -/
+theorem observedEach_nil {σ : StateSetting} {st : State σ} {d : FormalReads} {memo : List (String × Option Held)}
+    {entry : Store} {ty : σ.Ty} {w w' : Option Owned} (h : observedEach st d memo entry ty w = []) :
+    observedEach st d memo entry ty w' = [] := by
+  unfold observedEach at h ⊢
+  dsimp only at h ⊢
+  rw [List.map_eq_nil_iff] at h ⊢
+  exact h
 
 /-! ### Where a part can be set -/
 
@@ -3549,8 +3602,6 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
     (h : frameReads σ (pointFrame σ st v a) (st.valueReads xs) = true) : HeldAt σ st a xs := by
   obtain ⟨_, hplace, _, hroots, _⟩ := hc
   have hbound : (pointFrame σ st v a).bound = [] := rfl
-  have hnow : (pointFrame σ st v a).now = a.store := rfl
-  have hhist : (pointFrame σ st v a).history = a.history := rfl
   have hall : ∀ t ∈ st.valueReads xs, readHolds σ.toRelSetting (pointFrame σ st v a) t = true :=
     List.all_eq_true.1 h
   unfold HeldAt heldAt
@@ -3569,8 +3620,7 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
       have hvp : v.place r = some p := by rw [hplace]; exact hpa'
       have hm : Term.name x ∈ st.valueReads xs := by
         apply valueReads_of_mem hx
-        cases hsg : (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) <;>
-          simp [State.valueReads, hl, hv, hsg]
+        simp [State.valueReads, hl, hv]
       cases hs : a.store.get? p with
       | none =>
         exfalso
@@ -3579,35 +3629,7 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
         have hpe : pointEntry σ st v x = none := by simp [pointEntry, hl, hv, hvp, hco]
         have hRl : (pointFrame σ st v a).lookup x = none := pointFrame_lookup_none hpe
         simp [readHolds, readAt, evalVal, constRead, hbound, hRl, hk x hm] at hnx
-      | some hd =>
-        cases hsg : (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) with
-        | false => simp [hv, hpa', hs, hsg]
-        | true =>
-          cases hd with
-          | ref q =>
-            have hco : contentIn (evalAll σ v st) ver = some (.ref q) := hst.symm.trans hs
-            obtain ⟨ty, hty⟩ := tyOf_of_node (node_of_content hco)
-            have hpe : pointEntry σ st v x = some { name := x, root := p.root, held := .ref q, ty } := by
-              simp [pointEntry, hl, hv, hvp, hco, hty]
-            have hRl := pointFrame_lookup_of (a := a) hl hpe
-            have hnd : readHolds σ.toRelSetting (pointFrame σ st v a) (.deref (.name x)) = true := by
-              apply hall
-              apply valueReads_of_mem hx
-              simp [State.valueReads, hl, hv, hsg]
-            have hq : (a.store.get? q).isSome = true := by
-              cases hrt : σ.referent ty with
-              | none =>
-                simp [readHolds, readAt, evalVal, stepDeref, hbound, hRl, hrt] at hnd
-              | some ty' =>
-                cases hrv : σ.refValid a.history p.root with
-                | false =>
-                  simp [readHolds, readAt, evalVal, stepDeref, hbound, hhist, hRl, hrt, hrv] at hnd
-                | true =>
-                  simpa [readHolds, readAt, stepDeref, derefStep, hbound, hnow, hhist, hRl, List.lookup, hrt,
-                    hrv] using hnd
-            simp [hv, hpa', hs, hsg, hq]
-          | owned w => simp [hv, hpa', hs, hsg]
-          | range b es => simp [hv, hpa', hs, hsg]
+      | some hd => simp [hv, hpa', hs]
 
 /-! ## Part L7's derivation over part L8's states -/
 

@@ -3,19 +3,25 @@
 //! next point on once derived. One with a written certificate is derived
 //! with its steps instead (`certificate::judge`): it holds where its
 //! certificate holds, and the walk keeps the certificate's verdict.
+//!
+//! The bound of each subscript the invariant reads is owed at the same
+//! point, before the invariant [REL-3, REL-4, REL-6]. A certificate's own
+//! judgment owes those its comparison steps read [PRF-1], so its verdict
+//! answers their records; one with no verdict leaves them unanswered.
 
 use super::super::certificate::recording::NotPosed;
 use super::super::certificate::{self, Outcome as Certificate, Target};
 use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Relation};
-use super::super::sources::contracts::{Binder, Contract};
+use super::super::sources::contracts::{Binder, Contract, owed_reads, relation_bounds};
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{Formed, RecordKind};
 use super::super::sources::{Certified, Claim, Goal, Slot, Unsupported, Walk, payloads};
 use super::super::state::facts::Fact;
 use super::super::state::{Point, State, StateFailure};
 use crate::NodePath;
-use crate::semantic::SemanticRule;
+use crate::semantic::obligations::OwedIn;
+use crate::semantic::{RelationPlace, SemanticRule};
 
 /// Answers the local invariant record `record` owed at `point`, and adds
 /// its relation from the next point where it is derived.
@@ -41,8 +47,18 @@ pub(crate) fn record(
             return Ok(());
         }
     };
+    let binder = Binder::Body { at: point, results: None };
+    let mut bounded = true;
+    for (read, subscript) in owed_reads(function, contract, RelationPlace::LocalInvariant, &entry.site) {
+        let formed = relation_bounds(walk, state, &binder, RelationPlace::LocalInvariant, contract, subscript, &[])?;
+        let answer = walk.answered(state, derivation, point, read, formed)?;
+        bounded &= answer.as_ref().is_some_and(|answer| answer.outcome == Outcome::Proved);
+        if let Some(answer) = answer {
+            walk.sources.answers[read as usize] = Slot::One(Box::new(answer));
+        }
+    }
     let (claim, fact) = match relation {
-        FormedRelation::Plain(relation) => match (Binder::Body { at: point, results: None }).instance(state, relation)? {
+        FormedRelation::Plain(relation) => match binder.instance(state, relation)? {
             Ok(instance) => {
                 payloads::name_reads(walk, state, point, &contract.reads)?;
                 (Claim::Relation(instance.clone()), Fact::Relation(instance))
@@ -81,7 +97,16 @@ pub(crate) fn record(
     // certificate.
     let (outcome, payload) = if entry.rule == SemanticRule::Prf1 {
         match certified(walk, state, derivation, point, record, (&entry.site, contract), &formed)? {
-            Some(answered) => answered,
+            Some(answered) => {
+                for (slot, record) in walk.sources.answers.iter_mut().zip(&function.obligations) {
+                    if record.owed_in == OwedIn::CertificateStep
+                        && record.site.components().starts_with(entry.site.components())
+                    {
+                        *slot = Slot::Certified;
+                    }
+                }
+                answered
+            }
             None => return Ok(()),
         }
     } else {
@@ -97,7 +122,8 @@ pub(crate) fn record(
     if let Some(slot) = walk.sources.answers.get_mut(record as usize) {
         *slot = Slot::One(Box::new(answer));
     }
-    if proved {
+    // [PAR-1] in an iteration judged alone the fact rests on its bounds too.
+    if proved && (bounded || !walk.context.judged_alone(state, point.block)) {
         let after = Point {
             block: point.block,
             index: point.index + 1,
@@ -114,8 +140,10 @@ type Answered = (Outcome, Option<payloads::Payload>);
 /// judged at `point` [PRF-1], the certificate's verdict kept: proved where
 /// the certificate holds, the target's outcome and REL-6's payload where
 /// the steps hold and do not derive it, and open, with no payload of its
-/// own, where the certificate is rejected. `None`, the record stopped,
-/// where the certificate is not judged.
+/// own, where the certificate is rejected. In an iteration judged alone a
+/// step that names a range fact the iteration does not have leaves the
+/// invariant open, with no verdict kept. `None`, the record stopped, where
+/// the certificate is not judged.
 fn certified(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -137,6 +165,14 @@ fn certified(
         return stop(walk, "the unit's contract table holds no certificate for it".to_owned());
     };
     let verdict = match contracts.steps(function.id, written) {
+        // A step that names a fact the iteration judged alone does not have
+        // is not derived in it. A fact missing because a source could not
+        // form it is listed there with why.
+        Ok(steps)
+            if walk.context.judged_alone(state, point.block) && certificate::names_absent_fact(state, point, &steps)? =>
+        {
+            return Ok(Some((Outcome::Open { undecided: Vec::new() }, None)));
+        }
         Ok(steps) => {
             // Each part of a conjunction spelled by the one renderer of
             // relations, as REL-6's payload names the first not derived.
