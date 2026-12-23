@@ -721,10 +721,11 @@ fn formed(items: &str, goal: &str, form: &str, own: bool) -> String {
     )
 }
 
-/// [PAR-1, PAR-2] what an operation's domain says of its operands is a fact of
-/// the iteration only where the iteration derives the domain itself. Each form
-/// follows from the header invariant alone and would separate the writes, so
-/// its certificate rejects; by the requirement the same program's holds.
+/// [PAR-1, PAR-2] what an operation's domain gives of its operands or result
+/// is a fact of the iteration only where the iteration derives the domain
+/// itself. Each form follows from the header invariant alone and would
+/// separate the writes, so its certificate rejects; by the requirement the
+/// same program's holds.
 #[test]
 fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
     let wide = "      let base = k * 4294967296_u64;\n      let at = base +wrap v;\n      if at < out^.len {\n        set out^[at] = k;\n      }\n";
@@ -740,7 +741,7 @@ fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
         ("a range", "", "<= 9_u64", format!("      invariant within: v <= 9_u64;\n      let part = &order^[v..9_u64];\n      let n = part^.len;\n{wide}")),
         ("a call", limited, "<= 9_u64", format!("      let same = limited(value: v);\n{wide}")),
         ("a product", "", "<= 9_u64", format!("      invariant within: v <= 9_u64;\n      let big = v * 4294967296_u64;\n{wide}")),
-        ("a remainder", "", "== 1_u64", near("        invariant within: v == 1_u64;\n        let rest = 5_u64 % v;\n")),
+        ("a remainder", "", "== 1_u64", format!("      invariant within: v == 1_u64;\n      let rest = 5_u64 % v;\n{}", replaced(wide, "+wrap v", "+wrap rest"))),
         ("a taken element", "", "== 1_u64", near(taken)),
     ] {
         for own in [true, false] {
