@@ -641,7 +641,7 @@ theorem execExchange {P : Type} (r : StrandReach) (p q : Place) (s : Store)
     exact ⟨_, rfl⟩
 
 /-- One possible pair of an exchange's targets: how each is written in a
-report, and OWN-7's one judgment of the two. -/
+report, and OWN-7's verdict on the two (`exchangeVerdict`). -/
 structure ExchangePair where
   first : String
   second : String
