@@ -1132,7 +1132,9 @@ theorem repeats_drop {act : ActId} (rm : Reaches c env.unordered (Machine.start 
       dsimp only
       rw [owes]
       exact List.mem_singleton.mpr rfl
-    have q := dropped p (mine _) (roots_nodup rm) (roots_nodup rn) (by rw [hs]; rfl) _ rfl
+    have q := dropped p (mine _) (roots_nodup rm) (roots_nodup rn) (by rw [hs]; rfl)
+      { st with steps := st.steps + 1, pending := rest,
+                completed := st.completed || (st.frames.isEmpty && rest.isEmpty) } rfl
     refine q.repeats rfl (stepAt_of ((stepOwed (ag.ended.trans going) (ag.strand.trans hs) active owes).trans ?_)
       (turnAlike (fun i hi => absurd hi (Nat.not_lt_zero i)) turn)) (emit_members _ _ _) (emit_members _ _ _) ?_ ?_
     · rw [activation_alike (p.agree.acts act (mine _)) (roots_nodup rm) (roots_nodup rn)] at idle
