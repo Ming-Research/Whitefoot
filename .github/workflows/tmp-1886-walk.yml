@@ -28,5 +28,5 @@ jobs:
           perl .github/run-check.pl tmp/walk cargo test --manifest-path compiler/Cargo.toml "${cargo_args[@]}" --locked --offline --lib --test=corpus --no-fail-fast -- \
             semantic::tests::kernel semantic::kernel:: driver::tests::kernel_corpus driver::tests::redundancy_corpus driver::draft_rules \
             the_ledger_reaches_its_target_under_the_draft_rules > "$RUNNER_TEMP/walk.log" 2>&1 || status=$?
-          grep -v "^test .* ok$\|^KEPT" "$RUNNER_TEMP/walk.log" | tail -n 600 | cut -c1-900
+          grep -n "FAILED\|panicked at\|test result\|^error" -A6 "$RUNNER_TEMP/walk.log" | cut -c1-700 | head -n 400
           exit "${status:-0}"

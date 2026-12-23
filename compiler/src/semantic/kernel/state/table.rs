@@ -740,11 +740,6 @@ impl State<'_> {
         }
         let declared = self.declared_row(content, root, previous, call, path)?;
         let row = self.storage_row(call)?;
-        if let Some(row @ (StorageRow::SplitOff | StorageRow::Append | StorageRow::Clear)) = row
-            && path.last() == Some(&Step::Measure(CheckedMeasure::Length))
-        {
-            return self.lengths(row, (content, root, previous), point, call, path, declared);
-        }
         if self.over() {
             return Ok(Looked::Over);
         }
@@ -756,10 +751,17 @@ impl State<'_> {
         if self.over() {
             return Ok(Looked::Over);
         }
-        if matches!(row, Some(StorageRow::SplitOff | StorageRow::Append)) {
-            return self.moved((content, root, previous), point, call, path, declared);
+        let left = if matches!(row, Some(StorageRow::SplitOff | StorageRow::Append)) {
+            self.moved((content, root, previous), point, call, path, declared)?
+        } else {
+            declared
+        };
+        if let Some(row @ (StorageRow::SplitOff | StorageRow::Append | StorageRow::Clear)) = row
+            && path.last() == Some(&Step::Measure(CheckedMeasure::Length))
+        {
+            return self.lengths(row, (content, root, previous), point, call, path, left);
         }
-        Ok(declared)
+        Ok(left)
     }
 
     /// Prototype of #1886: the exact length each window of the row has after
@@ -1330,6 +1332,28 @@ impl State<'_> {
                 return if renewed && word == CheckedMeasure::Length {
                     let length = self.counted_leaf(old, full)?;
                     self.offset(length, if matches!(row, StorageRow::InsertAt | StorageRow::PlaceFront) { 1 } else { -1 })
+                } else if renewed && matches!(row, StorageRow::PlaceFront | StorageRow::TakeFront) {
+                    let fresh = self.fresh(content, &full)?;
+                    let mut capacity = window.to_vec();
+                    capacity.push(Step::Measure(CheckedMeasure::Capacity));
+                    let capacity = self.leaf(old, capacity)?;
+                    let head = self.counted_leaf(old, full)?;
+                    let terms = match (row, self.integer(capacity)) {
+                        (StorageRow::TakeFront, _) => (vec![(head, Num::ONE)], Num::ONE),
+                        (_, Some(constant)) => (vec![(head, Num::ONE)], constant.plus(&Num::from(-1_i128))),
+                        _ => (vec![(head, Num::ONE), (capacity, Num::ONE)], Num::from(-1_i128)),
+                    };
+                    let Some(moved) = self.affine(&terms.0, &terms.1)? else { return Ok(fresh) };
+                    let u64_type = CheckedType::Integer(IntegerType::U64);
+                    let Some(operand_type) = self.ir_type(u64_type) else { return Ok(fresh) };
+                    let row = IrOperation::Integer {
+                        operation: crate::ir::IrIntegerOperation::RemainderExact,
+                        operand_type,
+                        arguments: vec![IrValueId(0); 2],
+                    };
+                    let value = self.apply_row(&row, vec![moved, capacity])?;
+                    self.values.note_type(value, u64_type)?;
+                    Ok(value)
                 } else if renewed {
                     self.fresh(content, &full)
                 } else {
