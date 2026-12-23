@@ -22,9 +22,9 @@
 //!   problem first, and open is the search's own answer.
 //! - It is tried only on a problem within the ceilings [DER-2], so a problem
 //!   over one has that outcome with the shortcut on and off.
-//! - It tries cases, so it answers no question of the basis [DER-3], which splits
-//!   nothing. It answers no question of a value's interval [OP-18] or a join's
-//!   bound [STATE-4] either, which split nothing too, nor whether a state is
+//! - It tries cases, so it answers no question of the basis [DER-3], which
+//!   tries none. It answers no question of a value's interval [OP-18] or a
+//!   join's bound [STATE-4] either, which try none too, nor whether a state is
 //!   contradictory, which has no goal to connect from.
 
 use std::collections::BTreeMap;
@@ -43,8 +43,8 @@ pub(crate) enum Shortcuts {
 }
 
 /// The decision [DER-1] on the part of `problem` connected to the goal
-/// whose negation `negated` it holds: whether the part is contradictory in
-/// every branch, with the decision's work; `None` where the part would be
+/// whose negation `negated` it holds: whether the part is refuted by the
+/// trials of cases, with the decision's work; `None` where the part would be
 /// the whole problem, which the search decides anyway.
 pub(crate) fn decide(problem: &Problem, negated: &[Vec<Literal>]) -> Option<(bool, Work)> {
     let part = phases::time(Phase::Part, || part(problem, negated))?;

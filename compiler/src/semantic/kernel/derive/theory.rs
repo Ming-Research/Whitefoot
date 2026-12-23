@@ -14,8 +14,8 @@
 //! nothing it derives.
 //!
 //! Ported from the range judgment's solver (`range_judgment/solver.rs`),
-//! over exact numbers. Each literal carries the splits it rests on, so a
-//! contradiction names the splits it needs.
+//! over exact numbers. Each literal carries the trials it rests on, so a
+//! contradiction names the trials it needs.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -33,8 +33,8 @@ pub(crate) enum AtomKind {
     Read { base: u32, subscripts: Vec<Lin> },
 }
 
-/// The splits one literal, solution or contradiction rests on: the depths
-/// of the splits along the current branch, as a bit set.
+/// The trials one literal, solution or contradiction rests on: the depths
+/// of the trials along the current branch, as a bit set.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Tags(Vec<u64>);
 
@@ -77,7 +77,7 @@ impl Tags {
     }
 }
 
-/// A literal a branch holds, with the splits it rests on.
+/// A literal a branch holds, with the trials it rests on.
 #[derive(Clone, Debug)]
 pub(crate) struct Unit {
     pub(crate) literal: Literal,
@@ -101,7 +101,7 @@ pub(crate) struct TheoryWork {
 }
 
 /// Solved equalities: each solved atom's value over the free atoms, with
-/// the splits it rests on.
+/// the trials it rests on.
 #[derive(Clone, Default)]
 pub(crate) struct Solved {
     pub(crate) solution: BTreeMap<AtomId, Rc<(Lin, Tags)>>,
@@ -182,7 +182,7 @@ impl Solved {
         self.solution.insert(atom, Rc::new((value, tags)));
     }
 
-    /// `lin` with every solved atom replaced, and the splits the replaced
+    /// `lin` with every solved atom replaced, and the trials the replaced
     /// solutions rest on.
     pub(crate) fn substituted(&self, lin: &Lin) -> (Lin, Tags) {
         let mut used = Tags::default();
@@ -297,7 +297,7 @@ impl Theory<'_> {
         }
     }
 
-    /// The splits a contradiction among the units rests on, or `None` when
+    /// The trials a contradiction among the units rests on, or `None` when
     /// they are consistent in the theory.
     pub(crate) fn contradiction(&self, units: &[Unit], work: &mut TheoryWork) -> Option<Tags> {
         work.calls += 1;
@@ -347,7 +347,7 @@ impl Theory<'_> {
     }
 
     /// The tightest bounds the theory gives `form` under the units, with no
-    /// split: `None` where the units are contradictory, and otherwise the
+    /// case tried: `None` where the units are contradictory, and otherwise the
     /// least and greatest integers the form can take once tightened as a
     /// literal over it is [OP-18]. A side with no bound is `None`.
     pub(crate) fn bounds(&self, units: &[Unit], form: &Lin, work: &mut TheoryWork) -> Option<(Option<Num>, Option<Num>)> {
@@ -665,7 +665,7 @@ impl Parts {
 }
 
 /// Fourier-Motzkin elimination of every atom but `keep`. A contradiction is
-/// `Err` with the splits it rests on; otherwise the integer range the
+/// `Err` with the trials it rests on; otherwise the integer range the
 /// inequalities leave `keep` (`ceil` of its least rational value and `floor`
 /// of its greatest), or two `None` where there is no `keep`. Inequalities
 /// that share no atom, directly or through others, are contradictory

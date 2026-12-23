@@ -31,7 +31,7 @@ pub(crate) struct Held<'a> {
 /// An inequality `lin <= 0` of the set.
 #[derive(Clone)]
 struct Bound {
-    /// As the literal states it, and the splits that literal rests on.
+    /// As the literal states it, and the trials that literal rests on.
     written: Lin,
     tags: Tags,
     /// Over the solutions and tightened.
@@ -71,7 +71,7 @@ impl<'a> Held<'a> {
         self.exclusions.iter().map(Rc::as_ref)
     }
 
-    /// The inclusions of the set, with the splits each rests on.
+    /// The inclusions of the set, with the trials each rests on.
     pub(crate) fn inclusions(&self) -> impl Iterator<Item = &(Literal, Tags)> {
         self.included.iter().map(Rc::as_ref)
     }
@@ -83,7 +83,7 @@ impl<'a> Held<'a> {
 
     /// Whether the solutions fix `literal`, a domain atom counting as fixed
     /// where it or its opposite is in the set: whether it holds, with the
-    /// splits that rests on.
+    /// trials that rests on.
     pub(crate) fn fixes(&self, literal: &Literal) -> Option<(bool, Tags)> {
         if let Rel::Domain { key, positive } = literal.rel {
             return [positive, !positive]
@@ -105,7 +105,7 @@ impl<'a> Held<'a> {
         Some((holds, why))
     }
 
-    /// The splits a contradiction of the set with `literals` rests on, or
+    /// The trials a contradiction of the set with `literals` rests on, or
     /// `None` where they are consistent.
     pub(crate) fn refutes<'l>(
         &self,
@@ -116,7 +116,7 @@ impl<'a> Held<'a> {
         self.clone().add(literals.into_iter().map(|literal| (literal, tags)), work)
     }
 
-    /// Adds literals, each with the splits it rests on: the splits a
+    /// Adds literals, each with the trials it rests on: the trials a
     /// contradiction rests on, after which the set is no longer one to add
     /// to, or `None` where it stays consistent.
     pub(crate) fn add<'l>(

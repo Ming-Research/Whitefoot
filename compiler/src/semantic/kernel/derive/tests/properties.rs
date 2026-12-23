@@ -222,7 +222,7 @@ fn a_contradictory_set_stays_contradictory_as_literals_are_added() {
 /// [OP-18] the interval of a value is [lo, hi], lo the greatest c for which
 /// the facts with `v <= c - 1` are contradictory by the theory step, hi the
 /// least c for which they are with `v >= c + 1`; where the facts are
-/// contradictory with no split, no interval is read. On generated units and
+/// contradictory with no case tried, no interval is read. On generated units and
 /// forms, the theory's bounds are exactly these, asked of the theory step at
 /// each side of each bound; a side the theory leaves unbounded has no c.
 #[test]
@@ -353,8 +353,8 @@ fn sorted(verdict: Verdict) -> Verdict {
     }
 }
 
-/// [DER-1] step 4: "each split covers its item's cases, so the order of
-/// splits and probes does not change the outcome", and the joins an open
+/// [DER-1] step 4: "the order of steps, items and cases does not change the
+/// outcome", and the joins an open
 /// outcome names are those undecided once the root is probed. The decision
 /// gives one verdict, naming one set of joins, with the problem's literals,
 /// choices, alternatives and rules in other orders and its atoms under other
@@ -423,7 +423,7 @@ fn the_decision_does_not_depend_on_the_order_of_the_problem() {
 }
 
 /// [DER-1, STATE-1] the decision finds a problem contradictory only where
-/// every branch is, so never where one valuation satisfies its literals,
+/// no case holds, so never where one valuation satisfies its literals,
 /// one alternative of each choice, a join's among them, and each rule whose
 /// guards it satisfies; two reads at equal subscripts taking one value.
 #[test]
@@ -500,8 +500,8 @@ fn shifted(literal: &Literal, offset: usize) -> Literal {
     }
 }
 
-/// [DER-1] the shortcut's ground: "A set stays contradictory when literals
-/// are added to it, and each split covers its item's cases". A generated
+/// [DER-1] the shortcut's ground: "a refuted set stays refuted at the same
+/// level with literals added and at every higher level". A generated
 /// problem, with two more atoms that literals of their own name, holds a
 /// generated negation of one to three alternatives over its first atoms;
 /// wherever the decision refutes the part connected to the negation, it
