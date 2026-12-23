@@ -1345,11 +1345,20 @@ private def leafDef : ItemView :=
   .decl { fnDef "leaf" rootMain 200 220 [retAtom (lit "0" "u8" (mainAt 210 214)) (mainAt 208 215)] leafSig with
           generic := true }
 
+/-- `enum Choice<const k: i32> { Left(x: u8), }` and `fn apply<fn h() -> result: u8 pure>() -> result: u8 pure`. -/
+private def choice : ItemView :=
+  .decl { kind := .enum, name := "Choice", isPublic := true, generic := true, variants := ["Left"],
+          header := { generics := [i32Generic "k"] },
+          fields := [{ name := "x", ty := tyP "u8", variant := some "Left", site := at' 133 136 }], site := at' 130 139 }
+private def applyDef' : ItemView :=
+  .decl { fnDef "apply" rootMain 230 250 [retAtom (lit "0" "u8" (mainAt 240 244)) (mainAt 238 245)]
+            { u8Sig with generics := [u8Formal "h"] } with generic := true }
+
 private def placing (d : DeclView) (value : Int) : Program :=
   { TwoScopes.program "base" with
     records := [
-      (rootIface, { items := [.decl (konst value), .decl counter] ++ holders ++ [leafDecl] }),
-      (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, leafDef, .decl { d with generic := true }] })] }
+      (rootIface, { items := [.decl (konst value), .decl counter] ++ holders ++ [leafDecl, choice] }),
+      (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, leafDef, applyDef', .decl { d with generic := true }] })] }
 
 private def templ (body : List StmtW) (header : Sig := i32Sig) : DeclView := fnDef "g" rootMain 20 90 body header
 
@@ -1376,6 +1385,13 @@ private def places : List (String × DeclView) :=
    ("function argument in a type",
       templ [zero] { i32Sig with params := [{ name := "x", ty := tyN "Tag" [.fnArg (here "leaf") 1 :: bad] }] }),
    ("call", templ [stmt (.ret [.call (callW (here "leaf") (mainAt 60 64) [] [bad])]) (mainAt 58 65)]),
+   ("function argument of a call",
+      templ [stmt (.ret [.call (callW (here "apply") (mainAt 60 64) [] [.fnArg (here "leaf") 1 :: bad])]) (mainAt 58 65)]),
+   ("type argument of a prelude call",
+      templ [letCall "s" (callW (here "slots_new") (mainAt 40 50) [] [counterBad, cTerm (.num 4)]) (mainAt 38 51), zero]),
+   ("variant construction",
+      templ [letCall "c" { callW (here "Choice") (mainAt 40 50) [("x", lit "1" "u8" (mainAt 44 48))] (member := some "Left")
+        with bare := [bad] } (mainAt 38 51), zero]),
    ("construction",
       templ [letCall "c" { callW (here "Counter") (mainAt 40 50) [("x", lit "1" "u8" (mainAt 44 48))] with bare := [bad] }
         (mainAt 38 51), zero]),
@@ -1397,6 +1413,13 @@ private def checkPlaces : IO Unit :=
      (s!"{name} at -1", reports (placing d (-1)), if name == "destructuring" then [once, once] else [once])]
 
 #eval checkPlaces
+
+-- A capacity takes a u64 parameter, so only a literal can lie above it there.
+private def capacity (term : Nat) : DeclView :=
+  templ [zero] { u8Sig with generics := [{ name := "n", kind := "const", ty := tyP "u64" }],
+    params := [{ name := "x", kind := "&", ty := tyN "Slots" [tyP "u8", cOp (.name "n") "+" (.num term)] }] }
+#guard reports (placing (capacity (2 ^ 64 - 1)) 1) == []
+#guard reports (placing (capacity (2 ^ 64)) 1) == [outside "n + 18446744073709551616" "18446744073709551616"]
 
 /-! ## Comparison at depth
 
@@ -1446,7 +1469,7 @@ gives CONST-1 alone. A shape that is no window is refused beside it. -/
 private def slotsOf (e : TyW) : TyW := tyN "Slots" [e, cTerm (.num 4)]
 
 private def windowing (put : List DeclView) (base other : Int) (target : String) : Program :=
-  let templates : List ItemView := put.map fun d => .decl { d with generic := true }
+  let templates : List ItemView := put.map fun d => .decl { d with generic := !d.header.generics.isEmpty }
   { TwoScopes.program "base" with
     records := [
       (rootIface, { items := [.decl (konst2 "base" base 40), .decl (konst2 "other" other 50), .decl counter] }),
@@ -1500,6 +1523,50 @@ private def checkWindows : IO Unit := do
     throw (IO.userError ("\n".intercalate wrong))
 
 #eval checkWindows
+
+/-! ## Refinement
+
+FN-4 compares an actual's parameter and result types with its formal's.
+`act<const k: i32>` writes `low` and the formal `near`, in a function
+argument and in an entry of a binding. Two consts at or above zero are told
+apart, and a const below zero gives CONST-1 alone. -/
+
+private def refining (result entry : Bool) : List DeclView :=
+  let typed (k least : String) : TyW := tyN "Counter" [cOp (.name k) "+" (.name least)]
+  let ps (k least : String) : List Param := if result then [] else [{ name := "x", ty := typed k least }]
+  let rs (k least : String) : List Param := [{ name := "result", ty := if result then typed k least else tyP "u8" }]
+  let act := fnDef "act" rootMain 100 120
+    [if result then stmt (.ret [.call (callW (here "act") (mainAt 110 114) [] [cTerm (.name "k")])]) (mainAt 108 115)
+     else retAtom (lit "0" "u8" (mainAt 110 114)) (mainAt 108 115)]
+    { generics := [i32Generic "k"], params := ps "k" "low", results := rs "k" "low", row := [.lit "pure"] }
+  if entry then
+    [act, ifaceView "J" [{ name := "run", site := mainAt 132 136,
+                           sig := { params := ps "m" "near", results := rs "m" "near", row := [.lit "pure"] } }]
+       (mainAt 130 139) [i32Generic "m"],
+     bindingView "B" "J" [cTerm (.num 3)] [{ member := "run", fn := here "act", targs := [cTerm (.num 3)], site := mainAt 152 156 }]
+       (mainAt 150 159)]
+  else
+    [act, fnDef "apply" rootMain 130 150 [retAtom (lit "0" "u8" (mainAt 140 144)) (mainAt 138 145)]
+       { u8Sig with generics := [i32Generic "n",
+           { name := "work", kind := "fn", fnSig := some { params := ps "n" "near", results := rs "n" "near", row := [.lit "pure"] } }] },
+     fnDef "put" rootMain 20 90
+       [stmt (.ret [.call (callW (here "apply") (mainAt 60 64) []
+         [cTerm (.name "n"), .fnArg (here "act") 1 :: cTerm (.name "n")])]) (mainAt 58 65)] i32Sig]
+
+private def checkRefinements : IO Unit := do
+  let programs := [("parameter", false, false), ("result", true, false), ("entry parameter", false, true),
+      ("entry result", true, true)].flatMap fun (name, result, entry) =>
+    let put := refining result entry
+    [(s!"{name}, one const", windowing put 1 2 "base", []),
+     (s!"{name}, two consts", windowing put 1 2 "other", ["FN-4"]),
+     (s!"{name}, one negative const", windowing put (-1) (-2) "base", ["CONST-1"]),
+     (s!"{name}, two negative consts", windowing put (-1) (-2) "other", ["CONST-1"])]
+  let wrong := programs.filterMap fun (name, p, want) =>
+    if (rules p).eraseDups == want then none else some s!"{name}: got {reprStr (reports p)}"
+  unless wrong.isEmpty do
+    throw (IO.userError ("\n".intercalate wrong))
+
+#eval checkRefinements
 
 /-! A const with no value, here one whose value is its own name, is also held
 by its name. CONST-2 refuses it, so excusing its types hides nothing. -/
