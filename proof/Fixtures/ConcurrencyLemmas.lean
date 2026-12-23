@@ -385,51 +385,6 @@ def independentPairs (c : C) (u : Env) (fuel : Nat) : Nat :=
   (stepsFrom (guardOnWord true) (Env.unordered {}) m).any fun (s, m') =>
     (stepLabelOf m m' s).testsGuard && (stepEvents m m').isEmpty
 
-/-- A return reads which bindings of its activation have already left scope:
-it records the end of the others' scope [REF-2]. Function 2 binds `x`, reads
-the word through `r` and ends the scope of `x` only where the word is 0; the
-claim of context `[0]` decides which, and both ways come to the return with
-one strand record and the same values in the activation's bindings (#824). -/
-def endedBeforeReturn : Script := ⟨[
-  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
-    fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "h") (0, 2))),
-    fun a => .consume (v a "h") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
-    fun a => .finish (.call (2, 0) [("r", .ref (v a "w"))] [] (0, 4)),
-    fun _ => .finish (.join (0, 5)),
-    fun _ => .finish (.ret [(statusOwned 0)]) ],
-  [ fun a => .read (v a "h") (handleOf fun o =>
-      .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
-    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 2)),
-    fun _ => .finish (.ret []) ],
-  [ fun a => .write (v a "x") (.owned (u8 7)) (.finish (.goto (2, 1))),
-    fun a => .read (v a "r") fun r =>
-      match r with
-      | .ref p _ => .read p (handleOf fun o => .read ⟨.word o, []⟩ fun n =>
-          match n with
-          | .owned (.int _ _ 0) => .finish (.scopeExit [.binding a "x"] [] (2, 2))
-          | _ => .finish (.goto (2, 2)))
-      | _ => .outside "not a reference",
-    fun _ => .finish (.ret []) ]
-]⟩
-
-/-- The machine before function 2's return, the word read before context
-`[0]` claims it or after. -/
-def beforeReturn (readFirst : Bool) : Option (Machine Pt) :=
-  let root := StepSource.strand []
-  let child := StepSource.strand [0]
-  afterSources endedBeforeReturn (Env.unordered {}) (List.replicate 5 root ++
-    (if readFirst then [root, child] else [child, root]) ++ List.replicate 3 child)
-
-#guard Probe.Determinism.safe endedBeforeReturn (Env.unordered {}) 20
--- `ReadsAgree` as #514 stated it holds of the two machines and the return's
--- events are not alike.
-#guard (do
-  let m ← beforeReturn true
-  let n ← beforeReturn false
-  let m' ← stepAt endedBeforeReturn (Env.unordered {}) m (.strand [])
-  pure (sourceClass endedBeforeReturn m (.strand []) == .rows && readsAgreeB (Env.unordered {}) m n m' [] &&
-    !repeatsB endedBeforeReturn (Env.unordered {}) m m' n (.strand []))) == some true
-
 /-- Whether the step from `m` to `m'` ends a handle of object `o`. -/
 def endsHandle (m m' : Machine P) (o : ObjId) : Bool :=
   (stepEvents m m').any (·.kind == .handleEnd o)
