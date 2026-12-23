@@ -32,7 +32,68 @@ pub(super) enum ContractReadStep {
     Computed(CheckedRangeTerm, Vec<(BindingId, GoalExpression)>),
 }
 
+thread_local! {
+    static EXIT_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn step_keys(signature: &FunctionSignature, root: DeclarationId, steps: &[ContractReadStep]) -> Vec<String> {
+    let at = |d: DeclarationId| signature.parameters.iter().position(|p| p.declaration == d).map_or_else(|| format!("{d:?}"), |n| format!("#{n}"));
+    let mut keys = vec![at(root)];
+    for step in steps {
+        keys.push(match step {
+            ContractReadStep::Row(CheckedEffectStep::Index(d)) => format!("index {}", at(*d)),
+            ContractReadStep::Row(CheckedEffectStep::Page(d)) => format!("page {}", at(*d)),
+            ContractReadStep::Row(CheckedEffectStep::Range { start, end }) => format!("range {} {}", at(*start), at(*end)),
+            ContractReadStep::Row(step) => format!("{step:?}"),
+            other => format!("{other:?}"),
+        });
+    }
+    keys
+}
+
 impl Checker<'_, '_> {
+    /// Temporary (#1841): list the places an actual's postconditions read that a call through the formal does not compare.
+    pub(super) fn count_uncompared(
+        &mut self,
+        check_context: &CheckContext<'_>,
+        formal: &FunctionSignature,
+        actual: &FunctionSignature,
+    ) -> Result<(), CheckStop> {
+        if std::env::var_os("WF_UNCOMPARED").is_none() {
+            return Ok(());
+        }
+        let mut compared: Vec<Vec<String>> = self
+            .contract_read_footprint(check_context, formal)?
+            .iter()
+            .map(|r| step_keys(formal, r.root, &r.steps))
+            .collect();
+        let mut writes = Vec::new();
+        for (path, write) in formal.declared_effects.reads.iter().map(|p| (p, false)).chain(formal.declared_effects.writes.iter().map(|p| (p, true))) {
+            let steps: Vec<_> = path.steps.iter().map(|s| ContractReadStep::Row(*s)).collect();
+            let keys = step_keys(formal, path.root, &steps);
+            if write {
+                writes.push(keys[0].clone());
+            }
+            compared.push(keys);
+        }
+        let mut fresh = actual.clone();
+        fresh.contract_reads = None;
+        EXIT_ONLY.set(std::env::var("WF_UNCOMPARED").is_ok_and(|v| v == "exit"));
+        let exits = self.contract_read_footprint(check_context, &fresh);
+        EXIT_ONLY.set(false);
+        let exits = exits?;
+        eprintln!("WFU pair {} exits {}", actual.name, exits.len());
+        for read in exits {
+            let keys = step_keys(actual, read.root, &read.steps);
+            if compared.iter().any(|c| keys.starts_with(c)) {
+                continue;
+            }
+            let other = writes.iter().any(|w| *w != keys[0]);
+            eprintln!("WFU uncompared other-write={other} {} formal={} {keys:?} compared={compared:?}", actual.name, formal.name);
+        }
+        Ok(())
+    }
+
     /// All currently available signatures precede body checking, so forward
     /// and recursive calls see the same footprint. Operand-directed and
     /// formal signatures formed later use `contract_read_footprint` at a call.
@@ -155,6 +216,9 @@ impl Checker<'_, '_> {
                     &mut reads,
                 );
             }
+            if EXIT_ONLY.get() {
+                reads.clear();
+            }
             let selectors = self.postcondition_selectors_for_signature(signature)?;
             for postcondition in self.check_range_postconditions(context, &selectors, &bindings)? {
                 collect_range_clause(
@@ -188,6 +252,9 @@ impl Checker<'_, '_> {
         // existing TYPE-11 substitution. Owned result roots supply no
         // reference argument and therefore add no compared read.
         for requirement in self.implicit_type_invariant_requirements(signature)? {
+            if EXIT_ONLY.get() {
+                continue;
+            }
             collect_goal(
                 &requirement.template.root,
                 signature,
@@ -197,6 +264,9 @@ impl Checker<'_, '_> {
         }
         self.append_range_type_invariant_contracts(signature, &parameters)?;
         for clause in &self.body.range_facts.requirements {
+            if EXIT_ONLY.get() {
+                continue;
+            }
             collect_range_clause(clause, signature, &[], ClauseState::Entry, &mut reads);
         }
         for postcondition in &self.body.range_facts.postconditions {
