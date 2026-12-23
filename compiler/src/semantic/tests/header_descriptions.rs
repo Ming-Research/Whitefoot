@@ -20,7 +20,7 @@ use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::Step as StateStep;
 use crate::semantic::kernel::state::Point;
 use crate::semantic::model::{BindingId, CheckedStatement, CheckedValue};
-use crate::{RuleSet, SemanticOutcome, SemanticRule};
+use crate::{RuleSet, SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
@@ -209,7 +209,7 @@ fn render(statements: &[Stmt], form: Form, depth: usize, conditions: &mut usize,
             }
             Stmt::If(then, other) => {
                 *conditions += 1;
-                writeln!(text, "{pad}if n > {conditions}_u64 {{").expect("a string");
+                writeln!(text, "{pad}if pick{conditions} {{").expect("a string");
                 render(then, form, depth + 1, conditions, text);
                 writeln!(text, "{pad}}} else {{").expect("a string");
                 render(other, form, depth + 1, conditions, text);
@@ -228,14 +228,18 @@ fn render(statements: &[Stmt], form: Form, depth: usize, conditions: &mut usize,
 /// The function `name` of `program`. With a `kept` place, a reference below
 /// the box there is formed first and read last.
 fn function(name: &str, program: &Program, form: Form, kept: Option<&Place>) -> String {
-    let mut text = format!("fn {name}(n: u64, l: &Top, m: &Top, xs: &Array<Leaf, 4>) -> result: u64 writes(l), writes(m), writes(xs) {{\n");
+    let (mut body, mut conditions) = (String::new(), 0);
+    render(&program.body, form, 1, &mut conditions, &mut body);
+    // Each choice is a parameter of its own, so none decides another.
+    let picks = (1..=conditions).map(|pick| format!(", pick{pick}: Bool")).collect::<String>();
+    let mut text = format!("fn {name}(n: u64, l: &Top, m: &Top, xs: &Array<Leaf, 4>{picks}) -> result: u64 writes(l), writes(m), writes(xs) {{\n");
     for (holder, place) in HOLDERS.iter().zip(&program.start) {
         writeln!(text, "  let {holder} = &{};", spelled(place)).expect("a string");
     }
     if let Some(kept) = kept {
         writeln!(text, "  let kept = &{}.inner;", spelled(kept)).expect("a string");
     }
-    render(&program.body, form, 1, &mut 0, &mut text);
+    text.push_str(&body);
     text.push_str(if kept.is_some() { "  let seen = kept^;\n" } else { "  let seen = 0_u64;\n" });
     // The row names whole roots, so each is written.
     for place in ["l^.a.a.a", "m^.a.a.a", "xs^[0_u64].a"] {
@@ -533,15 +537,36 @@ fn each_write_of_random_loops_names_the_places_the_drafts_rule_gives() {
     assert!(compared >= 500 && covers >= 100 && parted >= 100, "{compared}, {covers}, {parted}");
 }
 
+/// `statements` with each write a rebinding of its reference to where that
+/// started.
+fn without_writes(statements: &[Stmt], start: &[Place]) -> Vec<Stmt> {
+    statements
+        .iter()
+        .map(|statement| match statement {
+            Stmt::Write(holder, _) => Stmt::Rebind(*holder, Named::Fresh(start[*holder].clone())),
+            Stmt::If(then, other) => Stmt::If(without_writes(then, start), without_writes(other, start)),
+            Stmt::Loop(own, body) => Stmt::Loop(*own, without_writes(body, start)),
+            Stmt::Rebind(..) => statement.clone(),
+        })
+        .collect()
+}
+
 /// [REF-1, REF-2] under the draft's rules the structural checker refuses the
 /// read of a reference kept across random loops exactly where a write may,
-/// by the rule, replace the box it names a part of. Every program some run of
-/// which replaces that box is among them.
+/// by the rule, replace the box it names a part of, and accepts no program
+/// some run of which replaces that box. In half the programs the one write
+/// stands last. In the others a write in a loop may also end one of the
+/// rebound references, which is then what is refused.
 #[test]
 fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
-    let (mut refused, mut accepted, mut replaced) = (0, 0, 0);
-    for seed in 0..240_u64 {
-        let program = program(10_000 + seed);
+    let (mut refused, mut accepted, mut replaced, mut others) = (0, 0, 0, 0);
+    for seed in 0..320_u64 {
+        let mut program = program(10_000 + seed);
+        if seed % 2 == 0 {
+            let last = program.body.pop().expect("a write");
+            program.body = without_writes(&program.body, &program.start);
+            program.body.push(last);
+        }
         let mut maker = Maker {
             random: Lcg(seed),
             writes: 0,
@@ -562,13 +587,21 @@ fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
             }
             SemanticOutcome::SourceIssue { issue, .. } => {
                 assert_eq!(issue.rule(), SemanticRule::Ref2, "{source}\n{outcome:?}");
-                assert!(ends, "refused, though no write may end `kept`:\n{source}\n{outcome:?}");
-                refused += 1;
+                let SemanticIssueKind::InvalidReferenceUse { binder, .. } = issue.kind() else {
+                    panic!("{source}\n{outcome:?}");
+                };
+                if binder == "kept" {
+                    assert!(ends, "refused, though no write may end `kept`:\n{source}\n{outcome:?}");
+                    refused += 1;
+                } else {
+                    assert_ne!(seed % 2, 0, "nothing ends {binder}:\n{source}\n{outcome:?}");
+                    others += 1;
+                }
             }
             _ => panic!("{source}\n{outcome:?}"),
         });
     }
-    eprintln!("{refused} refused, {accepted} accepted, {replaced} replaced in a run");
+    eprintln!("{refused} refused, {accepted} accepted, {others} where another reference ends, {replaced} replaced in a run");
     assert!(refused >= 40 && accepted >= 40 && replaced >= 20, "{refused}, {accepted}, {replaced}");
 }
 
