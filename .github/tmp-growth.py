@@ -104,35 +104,44 @@ def profile(command, label):
         return
     data = OUT / "perf.data"
     subprocess.run(["timeout", "-k", "1", "60", tool, "record", "-q", "-F", "499", "-g", "-o", data, *map(str, command)], capture_output=True, timeout=300)
-    report = subprocess.run([tool, "report", "-i", data, "--children", "--demangle", "-g", "none", "--percent-limit", "4", "--stdio"], capture_output=True, text=True, timeout=300).stdout
-    lines = [line[:210] for line in report.splitlines() if line.strip() and not line.startswith("#")]
+    report = subprocess.run([tool, "report", "-i", data, "--children", "--demangle", "-g", "none", "--percent-limit", "3", "--stdio"], capture_output=True, text=True, timeout=300).stdout
+    lines = [line[:210] for line in report.splitlines() if line.strip() and not line.startswith("#") and "whitefoot" in line[60:]]
     print(f"== profile {label}\n" + "\n".join(lines[:70]), flush=True)
 
 
+def original(levels):
+    text = "struct T1 {\n  a: u64;\n  b: u64;\n}\n\n"
+    body = "  let v1 = T1(a: 1_u64, b: 2_u64);\n"
+    for level in range(2, levels + 1):
+        text += f"struct T{level} {{\n  a: T{level-1};\n  b: T{level-1};\n}}\n\n"
+        body += f"  let v{level} = T{level}(a: v{level-1}, b: v{level-1});\n"
+    text += f"struct Root {{\n  x: T{levels};\n  y: T{levels};\n  pad: u64;\n}}\n\n"
+    body += f"  let q{levels} = &root^.x;\n  if n > {levels}_u64 {{\n    set q{levels} = &root^.y;\n  }}\n  set q{levels}^ = v{levels};\n"
+    body += descent(levels, "    set root^.pad = 1_u64;\n")
+    return text + f"fn probe(root: &Root, n: u64) -> result: unit writes(root) {{\n{body}  let x = q0^;\n  invariant same: x <= 2_u64;\n  return unit;\n}}\n" + MAIN
+
+
+READS = lambda row: (lambda n: padded(n, arm="", write="  let x = q0^;\n", row=row))
+
+
 def cli():
-    OUT.mkdir(parents=True, exist_ok=True)
     tool = ROOT / "compiler/target/gate/whitefootc"
-    for name, shape in SHAPES.items():
-        for n in (4, 5, 6, 7, 8, 9, 10):
+    for name, shape in (("original", original), ("original-no-goal", lambda n: original(n).replace("  invariant same: x <= 2_u64;\n", "")),
+                        ("row-reads", READS("pure")), ("row-reads-extra", READS("reads(root), writes(root.pad)"))):
+        for n in (4, 5, 6, 7, 8, 9, 10, 11):
             path = OUT / f"{name}{n}.wf"
             path.write_text(shape(n))
             if run([tool, "--check", path], f"{name} n={n}")[1] > 6:
                 break
-    for name, shape in (("chunk-call", chunk), ("chunk-set", chunk_set), ("chunk-read", chunk_read)):
-        for n in (1, 2, 4, 6, 8):
-            path = OUT / f"{name}{n}.wf"
-            path.write_text(shape(n))
-            text, took = run([tool, "--emit-llvm", "--par", "--par-ledger", "-o", OUT / "out.ll", path], f"{name} n={n}")
-            if n == 1:
-                print((text or "")[:1500])
-            if took > 6:
-                break
-    for n in (2, 5, 10, 15, 18, 20, 22, 25):
-        text, took = run([tool, "--check", "--graph", modules(n)], f"defines n={n}")
-        if took > 6:
-            break
-    profile([tool, "--check", OUT / "arm-pad-read7.wf"], "arm-pad-read7")
-    profile([tool, "--check", OUT / "arm-pad-only7.wf"], "arm-pad-only7")
+    for n in (4, 5, 6, 7):
+        path = OUT / f"chunk{n}.wf"
+        path.write_text(chunk(n))
+        run([tool, "--check", path], f"chunk check n={n}")
+        run([tool, "--emit-llvm", "-o", OUT / "o.ll", path], f"chunk emit n={n}")
+        run([tool, "--emit-llvm", "--par", "-o", OUT / "o.ll", path], f"chunk emit par n={n}")
+    profile([tool, "--emit-llvm", "--par", "-o", OUT / "o.ll", OUT / "chunk6.wf"], "chunk6 emit par")
+    profile([tool, "--check", OUT / "original6.wf"], "original6")
+    profile([tool, "--check", OUT / "row-reads10.wf"], "row-reads10")
 
 
 PROBE = '''
@@ -185,7 +194,7 @@ def instrument():
 
 
 def tests():
-    found = [p for p in glob.glob(str(ROOT / "compiler/target/gate/deps/whitefoot-*")) if os.access(p, os.X_OK) and not p.endswith((".so", ".d"))]
+    found = subprocess.run(["find", ROOT / "compiler/target/gate", "-type", "f", "-name", "whitefoot-*", "-perm", "-u+x", "!", "-name", "*.so"], capture_output=True, text=True).stdout.split()
     binary = max(found, key=os.path.getmtime)
     for name in ("trial_value_copies", "trial_padded_time"):
         full = f"semantic::tests::kernel_derive::read_values::{name}"
