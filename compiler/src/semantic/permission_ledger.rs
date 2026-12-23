@@ -433,6 +433,10 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
             "the body writes shared storage without an admitted element or range family, or reads that storage outside the family's permitted accesses, at {}",
             source.spelling(argument)?
         ),
+        LoopDenial::EntersMap { statement } => format!(
+            "each iteration forms a reference to write entries of one map, which may change the whole map, at {}; form it before the loop where the entries are the same in every iteration",
+            source.spelling(statement)?
+        ),
         LoopDenial::UnresolvedWrite { argument } => format!(
             "unresolved write footprint through {}",
             source.spelling(argument)?
