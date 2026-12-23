@@ -111,6 +111,20 @@ fn a_record_only_nested_joins_prove_is_listed() {
     assert!(listed.iter().any(|record| record.contains("probe")), "{:?}", tally.rows("test"));
 }
 
+/// The same record, its nested proof given no trials: it is not proved, and
+/// the function is listed rather than taken to need no nesting.
+#[test]
+fn a_rejudge_out_of_trials_is_listed() {
+    let source = format!(
+        "{CLAMPS}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+    );
+    census::limit_nested_trials(Some(0));
+    let tally = counted(source);
+    census::limit_nested_trials(None);
+    let listed = tally.listed.get("function whose rejudge ran out of trials").cloned().unwrap_or_default();
+    assert!(listed.iter().any(|function| function.contains("probe")), "{:?}", tally.rows("test"));
+}
+
 const CLAMPS: &str = "fn probe(stack: &Box<Slots<u64>>, dest: u64, src: u64, count: u64, n: u64) -> r: unit writes(stack) {
   let length = stack^.inner.len;
   if dest < length {

@@ -114,6 +114,9 @@ impl Tally {
         if problem.only_with_joins {
             self.list("proved at 2 only where joins nest", place.clone());
         }
+        if problem.joins_out_of_trials {
+            self.list("out of trials with joins nested", place.clone());
+        }
         if let Some(violation) = &problem.violation {
             self.list("violation", format!("{place}: {violation}"));
         }
@@ -122,7 +125,10 @@ impl Tally {
     fn function(&mut self, unit: &str, name: &str, counts: &Counts) {
         self.functions += 1;
         self.names.insert(name.to_owned());
-        let key = format!("{name} {:?} {:?} {:?} {:?}", counts.problems, counts.expansions, counts.headers, counts.joins);
+        let key = format!(
+            "{name} {:?} {:?} {:?} {:?} {:?} {:?}",
+            counts.problems, counts.expansions, counts.headers, counts.joins, counts.undescribed, counts.unknown_joins
+        );
         if !self.seen.insert(key) {
             return;
         }
@@ -149,6 +155,12 @@ impl Tally {
         }
         for places in &counts.joins {
             self.quantity("join places", *places, &place);
+        }
+        for unknown in counts.undescribed.values().flatten() {
+            self.list("header reference not described", format!("{place} {unknown}"));
+        }
+        for holder in &counts.unknown_joins {
+            self.list("join reference not counted", format!("{place} holder={holder}"));
         }
     }
 
@@ -315,7 +327,13 @@ fn visit(
     let flipped = match &judged {
         Ok(kept) if unproved(kept) => {
             println!("CENSUS rejudge start {unit}: {}", function.name);
-            let flipped = census::nesting_joins(judge).map(|(nested, _)| flips(function, kept, &nested));
+            let (nested, out_of_trials) = census::nesting_joins(judge);
+            if out_of_trials > 0 {
+                println!("CENSUS nested out of trials: {unit}: {}: {out_of_trials}", function.name);
+                let mut tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
+                tally.list("function whose rejudge ran out of trials", format!("{unit}: {}", function.name));
+            }
+            let flipped = nested.map(|(nested, _)| flips(function, kept, &nested));
             println!("CENSUS rejudge done {unit}: {} after {}s", function.name, started.elapsed().as_secs());
             flipped
         }

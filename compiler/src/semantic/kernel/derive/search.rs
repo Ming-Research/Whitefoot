@@ -123,6 +123,7 @@ enum ReadPair {
     Settled,
 }
 
+#[derive(Clone)]
 struct Branch {
     units: Vec<Unit>,
     decided: Vec<bool>,

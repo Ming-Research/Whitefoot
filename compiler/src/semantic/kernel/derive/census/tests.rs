@@ -1,7 +1,7 @@
 //! The counts on small problems whose values are derived by hand.
 
 use super::super::literal::{Lin, Literal};
-use super::super::search::{Choice, Given, Problem};
+use super::super::search::{Choice, Given, JoinChoice, Problem};
 use super::super::theory::AtomKind;
 use super::super::super::number::Num;
 use super::*;
@@ -71,6 +71,20 @@ fn a_bounded_proof_the_full_search_denies_is_a_violation() {
     let wrong = count_with("Relation", &open, &|_, _| Some(true));
     assert!(!wrong.proved);
     assert!(wrong.violation.is_some(), "{wrong:?}");
+}
+
+/// A decision with joins nested that runs out of trials is no "not proved".
+#[test]
+fn a_nested_decision_out_of_trials_is_marked() {
+    let mut open = problem(1, Vec::new(), &[(0, 0, 1)]);
+    open.choices[0].join = Some(JoinChoice {
+        join: 0,
+        order: 0,
+        names: vec![0],
+    });
+    assert!(!count("Relation", &open).joins_out_of_trials);
+    let cut = count_with("Relation", &open, &|_, joins| (!joins).then_some(false));
+    assert!(cut.joins_out_of_trials, "{cut:?}");
 }
 
 /// Three upper and three lower bounds of `x`, each against its own atom:

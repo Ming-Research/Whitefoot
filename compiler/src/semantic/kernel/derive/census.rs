@@ -78,6 +78,8 @@ pub(crate) struct ProblemCount {
     pub(crate) level: Option<Level>,
     /// Proved at [`PROBE_LEVEL`] only where a join's choice may also be nested.
     pub(crate) only_with_joins: bool,
+    /// The trials ran out before that was known.
+    pub(crate) joins_out_of_trials: bool,
     /// A bounded proof the full search or a deeper bound denies: a defect.
     pub(crate) violation: Option<String>,
     /// The case trials of a decision at [`PROBE_LEVEL`], without and with a
@@ -114,28 +116,50 @@ pub(crate) struct Counts {
     pub(crate) headers: BTreeMap<(u32, usize), HeaderPaths>,
     /// The distinct places per root of a holder at an ordinary join.
     pub(crate) joins: Vec<usize>,
+    /// By header content value: what the last round of the descriptions could
+    /// not count of its reference.
+    pub(crate) undescribed: BTreeMap<u32, Vec<String>>,
+    /// The holder of each ordinary join whose places are not known.
+    pub(crate) unknown_joins: Vec<usize>,
 }
 
 thread_local! {
     static COUNTS: RefCell<Option<Counts>> = const { RefCell::new(None) };
     static INEQUALITIES: Cell<usize> = const { Cell::new(0) };
     static NESTING_JOINS: Cell<bool> = const { Cell::new(false) };
+    static NESTED_LIMIT: Cell<Option<usize>> = const { Cell::new(None) };
+    static NESTED_OUT_OF_TRIALS: Cell<usize> = const { Cell::new(0) };
 }
 
 /// Runs `work` with this thread's verdicts also taking a proof that nests a
 /// join's choice (setting B), which a study compares with the checker's own.
-pub(crate) fn nesting_joins<T>(work: impl FnOnce() -> T) -> T {
+/// Gives also how many of those proofs ran out of trials, each counted as no
+/// proof.
+pub(crate) fn nesting_joins<T>(work: impl FnOnce() -> T) -> (T, usize) {
     let kept = NESTING_JOINS.replace(true);
+    NESTED_OUT_OF_TRIALS.set(0);
     let result = work();
     NESTING_JOINS.set(kept);
-    result
+    (result, NESTED_OUT_OF_TRIALS.get())
+}
+
+/// Lowers the case trials of this thread's [`nesting_joins`] proofs, which a
+/// test does to run them out; `None` restores the run's limit.
+pub(crate) fn limit_nested_trials(trials: Option<usize>) {
+    NESTED_LIMIT.set(trials);
 }
 
 /// Whether [`nesting_joins`] proves a problem the full search leaves open.
 pub(crate) fn proved_nesting_joins(problem: &Problem) -> bool {
-    NESTING_JOINS.get()
-        && problem.has_join_choice()
-        && problem.contradictory_within(PROBE_LEVEL, true, TRIALS) == Some(true)
+    if !(NESTING_JOINS.get() && problem.has_join_choice()) {
+        return false;
+    }
+    let limit = NESTED_LIMIT.get().unwrap_or_else(|| TRIAL_LIMIT.load(Ordering::Relaxed));
+    let answer = problem.contradictory_within(PROBE_LEVEL, true, limit);
+    if answer.is_none() {
+        NESTED_OUT_OF_TRIALS.set(NESTED_OUT_OF_TRIALS.get() + 1);
+    }
+    answer == Some(true)
 }
 
 /// Counts this thread's derivation from now on.
@@ -243,7 +267,9 @@ fn count_with(kind: &str, problem: &Problem, bounded: &dyn Fn(u8, bool) -> Optio
     }
     let settled = matches!(count.level, Some(Level::At(level)) if level <= PROBE_LEVEL);
     if !settled && problem.has_join_choice() {
-        count.only_with_joins = bounded(PROBE_LEVEL, true) == Some(true);
+        let nested = bounded(PROBE_LEVEL, true);
+        count.only_with_joins = nested == Some(true);
+        count.joins_out_of_trials = nested.is_none();
     }
     let limit = TRIAL_LIMIT.load(Ordering::Relaxed);
     if SUM_TRIALS.load(Ordering::Relaxed) {
@@ -297,6 +323,23 @@ pub(crate) fn header(key: (u32, usize), paths: HeaderPaths) {
         kept.entering_shapes = kept.entering_shapes.max(paths.entering_shapes);
         kept.added_shapes = kept.added_shapes.max(paths.added_shapes);
     });
+}
+
+/// What a round of the descriptions could not count of the reference of header
+/// content `content`; nothing clears what an earlier round said.
+pub(crate) fn undescribed(content: u32, unknown: Vec<String>) {
+    with(|counts| {
+        if unknown.is_empty() {
+            counts.undescribed.remove(&content);
+        } else {
+            counts.undescribed.insert(content, unknown);
+        }
+    });
+}
+
+/// The places holder `holder` names after an ordinary join are not known.
+pub(crate) fn unknown_join(holder: usize) {
+    with(|counts| counts.unknown_joins.push(holder));
 }
 
 /// The distinct places a holder names at one root after an ordinary join.

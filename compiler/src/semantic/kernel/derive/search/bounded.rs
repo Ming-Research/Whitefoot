@@ -124,7 +124,7 @@ impl Run<'_> {
                     if let Some(index) = item.choice {
                         next.decided[index] = true;
                     }
-                    if !self.within(Self::copy(&next), level - 1, join_items, trials)? {
+                    if !self.within(next.clone(), level - 1, join_items, trials)? {
                         open.push(next);
                         // Two cases left: the item is not decided yet.
                         if open.len() > 1 {
@@ -142,15 +142,6 @@ impl Run<'_> {
                 }
             }
             return Some(false);
-        }
-    }
-
-    fn copy(branch: &Branch) -> Branch {
-        Branch {
-            units: branch.units.clone(),
-            decided: branch.decided.clone(),
-            fired: branch.fired.clone(),
-            reached: branch.reached.clone(),
         }
     }
 }
