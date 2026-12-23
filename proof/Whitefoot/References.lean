@@ -611,6 +611,7 @@ itself or a place above it, which names the window and stays valid [OP-10]. -/
 def intoWindow (c : Ctx Ty) (w : Ty) (x t : Loc Ty) : Bool :=
   overlapsLoc c.tc c.proves t (x.extend [.part w .filled]) && !atOrAbove t x
 
+-- spec OP-10 a7dbd24cf201b6ba
 /-- The bound a reference into the window at `x` was formed under, where its
 location continues `x` by identical steps and then an element or a range
 step: `i < x.len` or `hi <= x.len` [REF-4]. Any other reference into the
@@ -694,6 +695,7 @@ def windowChanges (c : Ctx Ty) (writes : List (RPlace Ty)) : List (RPlace Ty × 
       | _, _ => none
     | _ => none
 
+-- spec OP-10 ce795b73b8f021ca
 -- spec REF-1 19eaeb6f1ea9abc7
 /-- A call's events: its owned operands are used in order and its reference
 arguments are resolved and checked, a bare reference variable passing that

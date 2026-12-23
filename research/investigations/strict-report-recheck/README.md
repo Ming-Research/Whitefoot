@@ -78,6 +78,40 @@ that the function keeps the active verdict for another reason.
 | 26 readonly field | accepts | new proves | reached |
 | 27 prefix after `take_back` or `remove_at` | rejects | rejects, REF-2 | the draft's own rule: OP-10 |
 
+## What the owner answered
+
+The draft itself rejects these programs, all of them safe. The rewrites are
+listed below.
+
+| Item | Answer |
+| --- | --- |
+| 1a swapped references | the rejection stays |
+| 6 wrapping forms and shifts | the rejection stays: the exact operation already states the equality |
+| 9 a page beside an element of another page | the rejection stays |
+| 10 page count from the length | to be relaxed by a separate item, see below |
+| 17 product of two elements | the rejection stays |
+| 27 a reference across `take_back` or `remove_at` | the rejection stays, and OP-10's sentence is cleared |
+
+Item 10: the draft is to gain three facts that do not name the page length B. A
+length of 0 gives 0 pages, a length above 0 gives a page count above 0, and the
+page count is at most the length. They make `10-paged-first-page-pos` and
+`10-paged-empty-count-pos` accepted. `10-paged-full-page-second-neg`,
+`10-paged-empty-first-page-neg` and also `10-paged-second-page-pos`, which is
+safe, stay rejected. No case of this work changes its verdict then.
+
+Item 27: OP-10 said that a reference stays valid while its bound holds and that
+an end take or a removal ends it. It now says that the bound is necessary and
+that the two operations end every earlier reference, even one whose bound still
+holds. The rejection is of the direct operation. The call of a function that
+may remove elements keeps a reference whose bound its postconditions prove
+(`ref2-pos-slot-reference-after-user-length-ensures`), which the rule now says
+outright. No verdict changed.
+
+The Lean model of the draft ended every reference at such a call. It now asks
+for the bound after it, for an element and a range reference. A page reference
+still ends there, because the model's page step does not hold the extent
+captured at formation (`callKeeps` in `proof/Whitefoot/References.lean`).
+
 ## The product of two elements (item 17)
 
 A function that states a range requirement keeps the active verdict, so
@@ -106,8 +140,7 @@ stays accepted (run 51162749881).
 - Item 6: the exact `+`, `-` or `*` where the bound is known
   (`06-exact-add-pos`, `06-exact-subtract-pos`,
   `06-exact-multiply-constant-pos`), and `* 8_u64` in place of a shift by 3
-  (`06-exact-multiply-for-shift-pos`). The owner kept the draft as it is here:
-  the wrapping forms and shifts publish no equality.
+  (`06-exact-multiply-for-shift-pos`).
 - Item 9: name both through their pages (`09-paged-both-pages-pos`).
 - Item 10: a guard on `pages.len` (`10-paged-second-page-guarded-pos`).
 - Item 27: form the reference again after the window operation
