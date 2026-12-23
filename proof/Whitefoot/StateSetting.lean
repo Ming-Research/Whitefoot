@@ -152,6 +152,33 @@ def RowRegion.positions (r : RowRegion) : List String :=
     | .page i | .segment i => [i]
     | _ => []) ++ r.suffix.subscripts
 
+/-- A place a step may change, below a root: the places at or below a path,
+or the one word that stores a measure of the window at the path [WIN-1]. The
+capacity, the length and a ring's start are such words, and a step may change
+one and keep the others and the elements [STATE-3]. -/
+structure ChangedPlace where
+  path : SPath
+  word : Option String := none
+  deriving DecidableEq, Repr
+
+/-- Whether the place is the whole of its root. -/
+def ChangedPlace.whole (c : ChangedPlace) : Bool := c.path.isEmpty && c.word.isNone
+
+theorem ChangedPlace.eq_of_whole {c : ChangedPlace} (h : c.whole = true) : c = { path := [] } := by
+  obtain ⟨p, w⟩ := c
+  cases p <;> cases w <;> simp_all [ChangedPlace.whole]
+
+/-- The changed place a row's entry names below the place `base` its reference
+names, where one place covers it. An entry of every filled slot names each
+slot, whose offset `"*"` stands for. An interval, a page and a selected slot
+give none. -/
+def RowRegion.changed (base : SPath) (r : RowRegion) : Option ChangedPlace :=
+  match r.selection with
+  | .whole => some { path := base ++ r.path ++ r.suffix }
+  | .measure m => if r.suffix.isEmpty then some { path := base ++ r.path, word := some m } else none
+  | .all => some { path := base ++ r.path ++ (SStep.index "*" :: r.suffix) }
+  | _ => none
+
 /-- The activation retains the original reads, including their scopes.
 Only the comparison of footprints widens a variable position. -/
 structure FormalReads where
@@ -326,10 +353,10 @@ inductive Ver where
   input's conditions [STATE-4]. -/
   | joined (join : String) (inputs : List String)
   /-- A loop's header version, one for every iteration: a value of its own
-  along each path at or below a place the body may write, and the entering
+  along each path at or below a place the body may change, and the entering
   version's read along every other path [STATE-5]. A projected version
   holds the elements of a range formal in capture order. -/
-  | header (entering : String) (writes : List SPath) (projected : Bool)
+  | header (entering : String) (changes : List ChangedPlace) (projected : Bool)
   deriving DecidableEq
 
 /-- One lookup in a storage layout. Range capture offsets use their
@@ -397,6 +424,9 @@ structure StateSetting extends RelSetting where
   /-- The entries a function's effect row writes, including their
   selectors and terminal operations [EFF-1] (L6). -/
   rowWrites : String → List (String × RowRegion)
+  /-- The operation table row a function is the record of, where it is one
+  [OP-17] (L5). -/
+  rowOp : String → Option String := fun _ => none
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
   component : String → List String
@@ -411,6 +441,38 @@ structure StateSetting extends RelSetting where
   contradictory with a set of relations, where one exists [DER-1] (L9).
   `TheorySup` states that it is that least integer. -/
   theorySup : List Rel → Term → Option Int
+
+-- spec STATE-3 0aa549764f4f36aa
+/-- The places a call of an operation table row changes, of those its effect
+row writes: the entries whose value the row's Result value and Result facts
+cells do not give as the value before the call [STATE-3, OP-17]. Growth keeps
+the length, a ring's start and every element, so of the window in its cell it
+changes the capacity alone. A ring's front row keeps the capacity, and moves
+the start, so every logical offset names another element.
+
+A row not listed changes what it writes. `insert_at`, `remove_at` and
+`split_off` write every filled slot, though their cells give the elements
+below the index as before. A header's subscripts stand for any offset
+[STATE-5], so the elements below the index are among the places a header
+takes as changed either way, and a larger list only leaves more to a value of
+its own. -/
+def changedPlaces (op : String) (writes : List (String × RowRegion)) : List (String × RowRegion) :=
+  match op with
+  | "grow" | "grow_paged" =>
+    writes.map fun (r, w) => (r, { w with path := w.path ++ [SStep.field "inner"], selection := .measure "cap" })
+  | "place_front" | "take_front" =>
+    writes.flatMap fun (r, w) =>
+      [(r, { w with selection := .measure "len" }), (r, { w with selection := .measure "head" }),
+       (r, { w with selection := .all })]
+  | _ => writes
+
+/-- The places a call of a function changes, over its parameters: those of the
+operation table row it is the record of, and otherwise the places its effect
+row writes [STATE-3]. -/
+def StateSetting.rowChanges (σ : StateSetting) (fn : String) : List (String × RowRegion) :=
+  match σ.rowOp fn with
+  | some op => changedPlaces op (σ.rowWrites fn)
+  | none => σ.rowWrites fn
 
 /-- The relation `F >= c + 1`. -/
 def atLeastNext (F : Term) (c : Int) : Rel :=

@@ -152,6 +152,7 @@ import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Summaries
+import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
 import Whitefoot.StateProof.CallWrites.Observed

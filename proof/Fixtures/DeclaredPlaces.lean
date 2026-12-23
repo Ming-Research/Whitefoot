@@ -360,7 +360,7 @@ private def borrowOf (place : String) : Option (List String × String × List St
 def headerWrites (text : String) (q : SPos) : Option (List (String × List String)) :=
   (treeOf text).bind fun tree =>
     match SymCode.into (symOf tree) { fn := "main", pos := q, tag := "header" } with
-    | .header _ _ h => some (h.writes.map fun (r, p) => (r, pathText p))
+    | .header _ _ h => some (h.writes.map fun (r, p) => (r, pathText p.path ++ p.word.toList))
     | _ => none
 
 -- An element below a field is written at any subscript [STATE-5].

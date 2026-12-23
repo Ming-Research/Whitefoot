@@ -48,6 +48,7 @@ state reads from other chapters beyond the relation language:
 | `constBounds` | the least and greatest integer a constant's read may select | CONST-2 | L3 |
 | `rowPaths` | the paths at or below a reference parameter's referent its effect row names | EFF-1 | L6 |
 | `rowWrites` | the entries a function's effect row writes | EFF-1 | L6 |
+| `rowOp` | the operation table row a function is the record of, which `rowChanges` reads | OP-17 | L5 |
 | `component` | the functions of a function's call-graph component | CALL-6 | L6 |
 | `carriedClause` | an invariant a type carries, as a clause over its binder | INV-2 | L11 |
 | `theoryContra` | DER-1's theory step over a list of relations | DER-1 | L9 |
@@ -2422,6 +2423,45 @@ therefore owes neither comparison.
 **Affected blocks.** Only the composition (item 893) and the assemblies that
 prove `Describes` read `Untouched`. The statements of the other pieces are
 unchanged.
+
+### The places a loop's header takes as changed (item 1771)
+
+STATE-3 says which places a step changes: those it writes or, for a call of
+an operation table row, those of them whose value the row's cells do not give
+as before. STATE-5's header version keeps every place no iteration changes.
+`StateSetting.rowChanges` gives a call's changed places and `callChanges`
+substitutes them. `headerOf` lists them for the header, and `HeaderInfo.writes`
+names each as a `ChangedPlace`: a path, or the word that stores a measure of the
+window there. For a growth that is the capacity of the window in the cell, and
+for a ring's two front rows the length, the head and every element.
+`overlayWord` takes the word from the header's own value. It also takes the
+number of slots from there, which no read observes, and each slot keeps the
+entering content's value where both contents hold one.
+
+`StateProof/Header/Windows.lean` proves the list against part L5's rows: the
+window or cell each of the four rows stores is the one before it with the
+listed places taken from the new one (`grow_changes`, `growPaged_changes`,
+`placeFront_changes`, `takeFront_changes`). `Fixtures/HeaderChanges.lean` has
+a header over a growing cell. Its version has the entering length and
+elements whatever the header's own value is, and its capacity is the own
+value's. With the whole cell listed instead, it has neither. An
+iteration that changes an element fails the comparison of `UnwrittenKept`.
+
+Two readings are coarser than STATE-3's sentence, and item 1790 takes both up:
+
+- **A call in straight-line code.** `callWritten` gives every place the
+  callee's row writes a value of its own, changed or not. After a growth or a
+  front row the state holds of the window only what the call's postconditions
+  state, so the elements a growth keeps have no known value.
+- **The elements below an index.** `insert_at`, `remove_at` and `split_off`
+  keep the elements below theirs, and `changedPlaces` lists every filled slot
+  their rows write. A header's subscripts stand for any offset, so no header
+  can keep those elements. A call in straight-line code can.
+
+Both are sound. A place that takes a value of its own has no fact of the old
+content, and the valuation gives it what the store holds, so the state says
+less and what it says stays true. What they cost is completeness: the draft
+accepts programs whose relations this model does not derive.
 
 ### The header's corrections before its parts (item 1685)
 

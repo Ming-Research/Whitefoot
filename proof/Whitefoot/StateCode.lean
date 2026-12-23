@@ -1013,9 +1013,9 @@ def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ
 root, or a reference root's summary. A write below the root keeps the
 root's value present, so only these may empty or fill the root itself. -/
 def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
-  h.writes.any (fun w => w.1 == r && w.2.isEmpty) || h.summaries.any (·.1 == r)
+  h.writes.any (fun w => w.1 == r && w.2.whole) || h.summaries.any (·.1 == r)
 
--- spec STATE-5 7a055cad74eb2259
+-- spec STATE-5 3d121cdac1098a25
 /-- An arrival at a loop's header in a later iteration agrees with an earlier
 one at every place of a root of the entering state but those the header
 lists as written: its content is the earlier content with the written

@@ -797,13 +797,13 @@ def KeepsHeaderValues (σ : StateSetting) (entering : State σ) (h : HeaderInfo)
   ∀ x, (headerSummaries entering h).has x = true → w'.own x = w.own x
 
 /-- STATE-5's overlay leaves a formal's observations of a content those of
-the content it takes the written places from: where the two contents are
+the content it takes the changed places from: where the two contents are
 observed alike in each region, so are the overlay of the first by the second,
-at any written places, and the second. A range's contents have its elements' type and one
+at any changed places, and the second. A range's contents have its elements' type and one
 length. -/
 def HeaderOverlayObserved : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (d : FormalReads) (memo : List (String × Option Held)) (entry : Store)
-    (ty : σ.Ty) (o x : Owned) (pats : List SPath),
+    (ty : σ.Ty) (o x : Owned) (pats : List ChangedPlace),
     StateLaws σ → (d.mode.isSome = true → (σ.element ty).isSome = true ∧ o.partCount = x.partCount) →
     observedEach st d memo entry ty (some o) = observedEach st d memo entry ty (some x) →
       observedEach st d memo entry ty (some (headerOverlay σ d.mode.isSome o x ty pats)) =

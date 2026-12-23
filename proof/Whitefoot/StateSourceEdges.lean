@@ -79,8 +79,8 @@ private def targetOfActs {σ : StateSetting} (referent : String → Option (Stri
     | _ => none
 
 /-- The substituted place of each write of a call, with its version's name
-[CALL-6], or nothing for one with no single static path. The same places give
-the loop header's writes and the whole roots the arrival can record. Target 0
+[CALL-6], or nothing for one with no single static path. These places give
+the whole roots the arrival can record. Target 0
 is the one unconditional target, checked against the evaluated arguments
 before use in source acceptance. -/
 def callWritePlaces {σ : StateSetting} (referent : String → Option (String × SPath))
@@ -97,13 +97,15 @@ def wholeCallWrites {σ : StateSetting} (rd : ActReads σ) (args : List (Act σ)
     | some (ver, root, []) => some (ver, root)
     | _ => none
 
-/-- The places the call on an edge writes [CALL-6, STATE-5], its references
-resolved at the edge's source, or nothing for a write whose place the code
+/-- The places the call on an edge changes [STATE-3, STATE-5], its references
+resolved at the edge's source, or nothing for one whose place the code
 does not know. A write through a reference to a run is taken as one of the
 place the run lies in. -/
-def SymEdge.callWrites {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) : List (Option (String × SPath)) :=
+def SymEdge.changes {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) : List (Option (String × ChangedPlace)) :=
   e.call.toList.flatMap fun c =>
-    (callWritePlaces (fun r => (referentPlaceAt f e.src.pos r).map fun p => (p.root, p.path)) e.acts c.info).map (·.map (·.2))
+    (callChanges σ c.info).map fun (r, row) => do
+      let (root, path) ← targetOfActs (fun r => (referentPlaceAt f e.src.pos r).map fun p => (p.root, p.path)) e.acts r
+      return (root, ← row.changed path)
 
 -- spec CALL-6 0e3e423fa1cd6bb3
 /-- Recover the names given to a bound start's arguments by phase 0.

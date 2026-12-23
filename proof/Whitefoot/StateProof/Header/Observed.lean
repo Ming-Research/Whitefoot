@@ -160,6 +160,55 @@ theorem Mix.at_same {o x z : Owned} (h : Mix o x z) {q : Path} (hq : o.at? q = x
   · rw [ha, hb] at hq
     rw [hc, ha, hm.self (Option.some.inj hq)]
 
+/-- What mixes a mix of two contents with the second of them mixes the two. -/
+theorem Mix.trans {y x z : Owned} (h1 : Mix y x z) : ∀ {o : Owned}, Mix o x y → Mix o x z := by
+  induction h1 with
+  | left => exact fun h => h
+  | right => exact fun _ => .right _ _
+  | parts y x hp t ps head one both mixed ih =>
+    intro o h2
+    have hz : Mix y x (.agg hp t ps) := .parts y x hp t ps head one both mixed
+    cases h2 with
+    | left => exact hz
+    | right =>
+      rw [hz.self rfl]
+      exact .right _ _
+    | parts _ _ hp2 t2 ps2 head2 one2 both2 mixed2 =>
+      refine .parts _ _ hp t ps ?_ ?_ ?_ ?_
+      · rcases head with ⟨qs, hq, hn⟩ | h
+        · cases hq
+          rcases head2 with ⟨q, hq, hn2⟩ | ⟨q, hq, hn2⟩
+          · exact .inl ⟨q, hq, hn2.trans hn⟩
+          · exact .inr ⟨q, hq, hn2.trans hn⟩
+        · exact .inr h
+      · intro i hi
+        have hy := one2 i hi
+        have hb : x.at? [i] = none ∨ ∃ b, x.at? [i] = some b := by cases x.at? [i] <;> simp
+        rcases hb with hb | ⟨b, hb⟩
+        · rcases one i (.inr hb) with h | h
+          · rcases hy with hy | hy
+            · exact .inl (h.trans hy)
+            · exact .inr (h.trans hy)
+          · exact .inr h
+        · have ho : o.at? [i] = none := by
+            rcases hi with h | h
+            · exact h
+            · rw [hb] at h
+              cases h
+          rcases hy with hy | hy
+          · rcases one i (.inl (hy.trans ho)) with h | h
+            · exact .inl (h.trans hy)
+            · exact .inr h
+          · obtain ⟨c, hc⟩ := both i b b (hy.trans hb) hb
+            have he := (mixed i b b c (hy.trans hb) hb hc).self rfl
+            exact .inr (by rw [hc, he, hb])
+      · intro i a b ha hb
+        obtain ⟨d, hd⟩ := both2 i a b ha hb
+        exact both i d b hd hb
+      · intro i a b c ha hb hc
+        obtain ⟨d, hd⟩ := both2 i a b ha hb
+        exact ih i d b c hd hb hc (mixed2 i a b d ha hb hd)
+
 /-! ### The overlay is a mix -/
 
 /-- Setting one part to what mixes the two contents' parts there mixes them. -/
@@ -245,6 +294,16 @@ theorem Mix.setPath : ∀ (rest : Path) (i : Nat) {o x z a b m : Owned},
     rw [at_cons] at hb
     obtain ⟨d, hd, hb⟩ := Option.bind_eq_some_iff.1 hb
     exact .setPart hz (.inr (.inr ⟨c, d, c', hc, hd, rfl, Mix.setPath ks k ha hb hm hset⟩))
+
+/-- Setting a part to the second content's part there mixes the two. -/
+theorem Mix.setFrom : ∀ (rest : Path) (i : Nat) {o x z w : Owned},
+    x.at? (i :: rest) = some w → o.setAt (i :: rest) (some w) = some z → Mix o x z
+  | [], _, _, _, _, _, hx, h => .setPart h (.inr (.inl hx.symm))
+  | k :: ks, i, o, x, z, w, hx, h => by
+    obtain ⟨c, c', hc, hset, hz⟩ := setAt_cons h
+    rw [at_cons] at hx
+    obtain ⟨d, hd, hx⟩ := Option.bind_eq_some_iff.1 hx
+    exact .setPart hz (.inr (.inr ⟨c, d, c', hc, hd, rfl, Mix.setFrom ks k hx hset⟩))
 
 /-- What `Parts.overlayWith` gives at one index. -/
 def overlayOne (k : Owned → Owned → Owned) : Option Owned → Option Owned → Option Owned
@@ -332,12 +391,55 @@ theorem overlayPart_mix (o x : Owned) (i : Nat) (k : Owned → Owned → Owned) 
     | none => exact set none (.inr (.inl hb.symm))
     | some b => exact set _ (.inr (.inr ⟨a, b, k a b, ha, hb, rfl, hk a b⟩))
 
-/-- A header's overlay by one written path mixes the two contents [STATE-5]. -/
-theorem overlayAt_mix : ∀ (pat : SPath) (projected : Bool) (o x : Owned) (ty : σ.Ty),
-    Mix o x (overlayAt σ projected o x ty pat)
-  | [], _, o, x, _ => by
-    rw [overlayAt]
-    exact .right o x
+theorem withSlotsOf_mix (o x : Owned) (i : Nat) (q : Path) : Mix o x (withSlotsOf o x (i :: q)) := by
+  unfold withSlotsOf
+  cases ho : o.at? (i :: q) with
+  | none => exact .right o x
+  | some c =>
+    cases hx : x.at? (i :: q) with
+    | none => cases c <;> exact .right o x
+    | some d =>
+      cases c
+      case agg h1 t1 ps =>
+        cases d
+        case agg h2 t2 qs =>
+          dsimp only
+          split
+          · exact .left o x
+          · have hm := overlayWith_mix (fun a _ => a) (fun a b => .left a b) h1 h2 t1 t2 ps qs
+            cases hs : o.setAt (i :: q) (some (.agg h2 t2 (Parts.overlayWith (fun a _ => a) ps qs))) with
+            | none => exact .right o x
+            | some z => exact Mix.setPath q i ho hx hm hs
+        all_goals exact .right o x
+      all_goals exact .right o x
+
+theorem withPartOf_mix (o x : Owned) (i : Nat) (q : Path) : Mix o x (withPartOf o x (i :: q)) := by
+  unfold withPartOf
+  cases hx : x.at? (i :: q) with
+  | none => exact .right o x
+  | some w =>
+    dsimp only
+    cases hs : o.setAt (i :: q) (some w) with
+    | none => exact .right o x
+    | some z => exact Mix.setFrom q i hx hs
+
+theorem overlayWord_mix (o x : Owned) (ty : σ.Ty) (m : String) : Mix o x (overlayWord σ o x ty m) := by
+  unfold overlayWord
+  split
+  · exact (withPartOf_mix _ x _ _).trans (withSlotsOf_mix o x _ _)
+  · exact .right o x
+
+/-- A header's overlay by one changed place mixes the two contents [STATE-5]. -/
+theorem overlayAt_mix {word : Option String} : ∀ (pat : SPath) (projected : Bool) (o x : Owned) (ty : σ.Ty),
+    Mix o x (overlayAt σ word projected o x ty pat)
+  | [], _, o, x, ty => by
+    cases word with
+    | none =>
+      rw [overlayAt]
+      exact .right o x
+    | some m =>
+      rw [overlayAt]
+      exact overlayWord_mix o x ty m
   | .field f :: rest, _, o, x, ty => by
     rw [overlayAt]
     cases σ.field ty f with
@@ -370,7 +472,7 @@ theorem overlayAt_mix : ∀ (pat : SPath) (projected : Bool) (o x : Owned) (ty :
             cases d
             case agg h2 t2 qs =>
               dsimp only
-              have hm := overlayWith_mix (fun a b => overlayAt σ false a b ty' rest)
+              have hm := overlayWith_mix (fun a b => overlayAt σ word false a b ty' rest)
                 (fun a b => overlayAt_mix rest false a b ty') h1 h2 t1 t2 ps qs
               cases pre with
               | nil =>
@@ -379,7 +481,7 @@ theorem overlayAt_mix : ∀ (pat : SPath) (projected : Bool) (o x : Owned) (ty :
                 subst hx
                 exact hm
               | cons i tail =>
-                generalize Owned.agg h2 t2 (Parts.overlayWith (fun a b => overlayAt σ false a b ty' rest) ps qs) = m
+                generalize Owned.agg h2 t2 (Parts.overlayWith (fun a b => overlayAt σ word false a b ty' rest) ps qs) = m
                   at hm ⊢
                 show Mix o x ((o.setAt (i :: tail) (some m)).getD o)
                 cases hs : o.setAt (i :: tail) (some m) with
@@ -1149,7 +1251,7 @@ theorem headerOverlayObserved : HeaderOverlayObserved := by
   induction pats generalizing o with
   | nil => exact h
   | cons pat pats ih =>
-    have hm := overlayAt_mix (σ := σ) pat d.mode.isSome o x ty
+    have hm := overlayAt_mix (σ := σ) (word := pat.word) pat.path d.mode.isSome o x ty
     rw [List.foldl_cons]
     refine ih _ (fun he => ⟨(hp he).1, ?_⟩) ?_
     · rcases hm.header with hh | hh

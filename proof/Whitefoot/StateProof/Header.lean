@@ -91,16 +91,42 @@ theorem overlayPart_self (o : Owned) (i : Nat) (k : Owned → Owned → Owned)
     rw [hk, Owned.setAt_of_at? [] o i a ha]
     rfl
 
-theorem overlayAt_self : ∀ (pat : SPath) (projected : Bool) (o : Owned) (ty : σ.Ty),
-    overlayAt σ projected o o ty pat = o
-  | [], _, _, _ => by simp [overlayAt]
+theorem withSlotsOf_self (o : Owned) (pre : Path) : withSlotsOf o o pre = o := by
+  unfold withSlotsOf
+  cases o.at? pre with
+  | none => rfl
+  | some c => cases c <;> first | rfl | simp
+
+theorem withPartOf_self (o : Owned) (i : Nat) (q : Path) : withPartOf o o (i :: q) = o := by
+  unfold withPartOf
+  cases hp : o.at? (i :: q) with
+  | none => rfl
+  | some c =>
+    dsimp only
+    rw [Owned.setAt_of_at? q o i c hp]
+    rfl
+
+theorem overlayWord_self (o : Owned) (ty : σ.Ty) (m : String) : overlayWord σ o o ty m = o := by
+  unfold overlayWord
+  split
+  · rw [withSlotsOf_self, withPartOf_self]
+  · rfl
+
+theorem overlayAt_self {word : Option String} : ∀ (pat : SPath) (projected : Bool) (o : Owned) (ty : σ.Ty),
+    overlayAt σ word projected o o ty pat = o
+  | [], _, o, ty => by
+    cases word with
+    | none => simp [overlayAt]
+    | some m =>
+      rw [overlayAt]
+      exact overlayWord_self o ty m
   | .field f :: rest, _, o, ty => by
     rw [overlayAt]
     cases hf : σ.field ty f with
     | none => rfl
     | some p =>
       obtain ⟨i, ty'⟩ := p
-      exact overlayPart_self o i (fun a b => overlayAt σ false a b ty' rest)
+      exact overlayPart_self o i (fun a b => overlayAt σ word false a b ty' rest)
         (fun a => overlayAt_self rest false a ty')
   | .payload vn f :: rest, _, o, ty => by
     rw [overlayAt]
@@ -108,7 +134,7 @@ theorem overlayAt_self : ∀ (pat : SPath) (projected : Bool) (o : Owned) (ty : 
     | none => rfl
     | some p =>
       obtain ⟨i, ty'⟩ := p
-      exact overlayPart_self o i (fun a b => overlayAt σ false a b ty' rest)
+      exact overlayPart_self o i (fun a b => overlayAt σ word false a b ty' rest)
         (fun a => overlayAt_self rest false a ty')
   | .index x :: rest, projected, o, ty => by
     rw [overlayAt]
@@ -123,7 +149,7 @@ theorem overlayAt_self : ∀ (pat : SPath) (projected : Bool) (o : Owned) (ty : 
         cases c
         case agg hb tg ps =>
           dsimp only
-          rw [overlayWith_self (fun a b => overlayAt σ false a b ty' rest)
+          rw [overlayWith_self (fun a b => overlayAt σ word false a b ty' rest)
             (fun a => overlayAt_self rest false a ty') ps]
           split
           · rename_i hempty
@@ -143,7 +169,7 @@ theorem overlayAt_self : ∀ (pat : SPath) (projected : Bool) (o : Owned) (ty : 
         all_goals rfl
 
 /-- The overlay of a content on itself is that content. -/
-theorem headerOverlay_self (projected : Bool) (o : Owned) (ty : σ.Ty) (pats : List SPath) :
+theorem headerOverlay_self (projected : Bool) (o : Owned) (ty : σ.Ty) (pats : List ChangedPlace) :
     headerOverlay σ projected o o ty pats = o := by
   unfold headerOverlay
   induction pats with
@@ -153,8 +179,8 @@ theorem headerOverlay_self (projected : Bool) (o : Owned) (ty : σ.Ty) (pats : L
 
 /-- A pattern naming the whole root makes the overlay the later content: a
 loop that writes the root whole may give it any content. -/
-theorem headerOverlay_of_nil_mem (projected : Bool) (o x : Owned) (ty : σ.Ty) (pats : List SPath)
-    (hmem : [] ∈ pats) : headerOverlay σ projected o x ty pats = x := by
+theorem headerOverlay_of_nil_mem (projected : Bool) (o x : Owned) (ty : σ.Ty) (pats : List ChangedPlace)
+    (hmem : { path := [] } ∈ pats) : headerOverlay σ projected o x ty pats = x := by
   unfold headerOverlay
   induction pats generalizing o with
   | nil => cases hmem
@@ -162,12 +188,13 @@ theorem headerOverlay_of_nil_mem (projected : Bool) (o x : Owned) (ty : σ.Ty) (
     rw [List.foldl_cons]
     rcases List.mem_cons.mp hmem with hp | hp
     · subst hp
-      have h0 : overlayAt σ projected o x ty [] = x := by simp [overlayAt]
+      have h0 : overlayAt σ none projected o x ty [] = x := by simp [overlayAt]
+      change List.foldl _ (overlayAt σ none projected o x ty []) ps = x
       rw [h0]
       have hself := headerOverlay_self (σ := σ) projected x ty ps
       unfold headerOverlay at hself
       exact hself
-    · exact ih (overlayAt σ projected o x ty p) hp
+    · exact ih (overlayAt σ p.word projected o x ty p.path) hp
 
 /-! ## What the header keeps of the entering state
 

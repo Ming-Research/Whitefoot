@@ -153,7 +153,7 @@ def headerFields (ranged : Bool) : Bool := Id.run do
   let fs := StateProbe.sig [("p", RelProbe.T.ref (.arr .pair), true)]
   let entering := entryRoots StateProbe.stSetting { fs with
     ranges := if ranged then [("p", .contiguous)] else [] }
-  let loop : HeaderInfo := { name := "L", writes := [("p^", [.index "i", .field "hi"])] }
+  let loop : HeaderInfo := { name := "L", writes := [("p^", { path := [.index "i", .field "hi"] })] }
   let st := headerValues StateProbe.stSetting StateProbe.derives entering loop
   let held : Held := if ranged then
       .range base [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
@@ -316,7 +316,7 @@ def pairRow (a b : Int) : Owned :=
 #guard
   let fs := StateProbe.sig [("p", RelProbe.T.ref (.arr (.arr .pair)), true)]
   let entering := entryRoots StateProbe.stSetting { fs with ranges := [("p", .contiguous)] }
-  let h : HeaderInfo := { name := "L", writes := [("p^", [.index "i", .index "j", .field "hi"])] }
+  let h : HeaderInfo := { name := "L", writes := [("p^", { path := [.index "i", .index "j", .field "hi"] })] }
   let st := headerValues StateProbe.stSetting StateProbe.derives entering h
   let old := projection (pairRow 10 11) (pairRow 20 21)
   let fresh := projection (pairRow 30 31) (pairRow 40 41)

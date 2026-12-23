@@ -462,7 +462,7 @@ private def loopWrites (t : Tree) : Option (List (String × SPath)) := do
   let c := secondCaseSymOf (readSource t)
   let pt : SPt := { fn := "main", pos := [4, 0, 0], tag := "header" }
   let .header _ _ h := SymCode.into c pt | none
-  return h.writes
+  h.writes.mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
 
 #guard (loopWrite true).bind loopWrites == some []
 #guard (loopWrite false).bind loopWrites == some [(binderName "a" [1], [])]
@@ -493,7 +493,7 @@ private def countVersionKept (t : Tree) : Option Bool := do
   let atHead ← (← states.lookup h).rootVer n
   let atCall ← (← states.lookup { fn := "main", pos := [4, 0, 0] }).rootVer n
   guard (atCall == atHead)
-  guard (atHead == if info.writes.contains (n, []) then info.name ++ " " ++ n else before)
+  guard (atHead == if info.writes.contains (n, { path := [] }) then info.name ++ " " ++ n else before)
   return atHead == before
 
 #guard (aliasLoop true).bind countVersionKept == some true
@@ -514,7 +514,7 @@ private def headerWritesAt (lines : List String) (loopPos : SPos) : Option (List
   let t ← replaceFill (["  let m = 0_u64;", "  let k = 0_u64;"] ++ lines)
   let c := secondCaseSymOf (readSource t)
   let .header _ _ h := SymCode.into c { fn := "main", pos := loopPos, tag := "header" } | none
-  return h.writes
+  h.writes.mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
 
 private def sameWrites (got? : Option (List (String × SPath))) (want : List (String × SPath)) : Bool :=
   got?.any fun got => got.length == want.length && want.all got.contains
