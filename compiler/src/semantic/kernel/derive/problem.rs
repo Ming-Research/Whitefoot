@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::super::relation::{Atom, CompareOp, DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow};
+use super::super::relation::{Atom, CompareOp, DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared};
 use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, Node, Step, ValueId};
@@ -148,6 +148,9 @@ pub(crate) struct Former<'s, 'f> {
     clause_reads: Vec<clauses::ClauseRead>,
     /// The numbers of the clause reads written as one read at one point.
     clause_read_places: HashMap<(Point, Read), Vec<usize>>,
+    /// What each subscript of the clause being formed is over the problem's
+    /// atoms, by its address in that clause.
+    clause_offsets: HashMap<usize, Option<Shared<super::instances::Template>>>,
     domains: HashMap<(SelectedRow, Vec<Lin>), u32>,
     /// The atoms each join's guarded facts name, and the atom of each value
     /// it defines, by iteration.
@@ -203,6 +206,7 @@ impl<'s, 'f> Former<'s, 'f> {
             named_reads: Vec::new(),
             clause_reads: Vec::new(),
             clause_read_places: HashMap::new(),
+            clause_offsets: HashMap::new(),
             domains: HashMap::new(),
             join_names: HashMap::new(),
             joins: BTreeMap::new(),
@@ -234,6 +238,7 @@ impl<'s, 'f> Former<'s, 'f> {
             named_reads: self.named_reads.clone(),
             clause_reads: self.clause_reads.clone(),
             clause_read_places: self.clause_read_places.clone(),
+            clause_offsets: HashMap::new(),
             domains: self.domains.clone(),
             join_names: self.join_names.clone(),
             joins: self.joins.clone(),

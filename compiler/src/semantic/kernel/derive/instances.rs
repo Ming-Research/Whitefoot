@@ -18,13 +18,16 @@
 //! n writes behind it adds n definitions, however many of them its clause
 //! would meet.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::number::Num;
 use super::search::{Problem, Rule};
 use super::super::state::StateFailure;
 use super::super::state::values::ValueId;
+use super::super::relation::Shared;
+#[cfg(test)]
+use super::super::tallies::{self, Tally};
 
 /// The most atoms a problem holds [DER-2].
 pub(crate) const ATOMS: usize = 4096;
@@ -39,17 +42,17 @@ pub(crate) enum Ceiling {
 }
 
 /// A term of a clause.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Key {
     Atom(AtomId),
     /// A bound variable, by position.
     Bound(u32),
     /// The clause's read numbered `base` at the subscripts.
-    Read { base: u32, subscripts: Vec<Template> },
+    Read { base: u32, subscripts: Vec<Shared<Template>> },
 }
 
 /// An affine expression over a clause's terms.
-#[derive(Clone, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Template {
     pub(crate) terms: Vec<(Key, Num)>,
     pub(crate) constant: Num,
@@ -78,12 +81,16 @@ impl Template {
         }
     }
 
-    fn reads<'a>(&'a self, out: &mut Vec<(u32, &'a [Template])>) {
+    /// The reads this expression is over, a shared subscript's once however
+    /// often `walked` has met it.
+    fn reads<'a>(&'a self, out: &mut Vec<(u32, &'a [Shared<Template>])>, walked: &mut HashSet<usize>) {
         for (key, _) in &self.terms {
             if let Key::Read { base, subscripts } = key {
                 out.push((*base, subscripts));
                 for subscript in subscripts {
-                    subscript.reads(out);
+                    if walked.insert(subscript.address()) {
+                        subscript.reads(out, walked);
+                    }
                 }
             }
         }
@@ -128,15 +135,16 @@ impl Clause {
     /// clause's own reads whose subscript there is that variable, bare.
     fn selectors(&self) -> BTreeMap<u32, Vec<(u32, usize)>> {
         let mut reads = Vec::new();
+        let walked = &mut HashSet::new();
         for (lower, upper) in &self.ranges {
-            lower.reads(&mut reads);
-            upper.reads(&mut reads);
+            lower.reads(&mut reads, walked);
+            upper.reads(&mut reads, walked);
         }
         for read in &self.cancelled {
-            read.reads(&mut reads);
+            read.reads(&mut reads, walked);
         }
         for literal in self.literals() {
-            literal.lin.reads(&mut reads);
+            literal.lin.reads(&mut reads, walked);
         }
         let mut selectors: BTreeMap<u32, Vec<(u32, usize)>> = BTreeMap::new();
         for (base, subscripts) in reads {
@@ -181,17 +189,38 @@ pub(crate) trait Reads {
     fn define(&mut self) -> Result<(), StateFailure>;
 
     fn instance_lin(&mut self, template: &Template, values: &[Lin]) -> Result<Lin, StateFailure> {
+        self.instance_lin_in(template, values, &mut HashMap::new())
+    }
+
+    /// [`Self::instance_lin`], with `formed` holding what each shared
+    /// subscript comes to at `values`.
+    fn instance_lin_in(
+        &mut self,
+        template: &Template,
+        values: &[Lin],
+        formed: &mut HashMap<usize, Lin>,
+    ) -> Result<Lin, StateFailure> {
         let mut out = Lin::constant(template.constant.clone());
         for (key, coefficient) in &template.terms {
+            #[cfg(test)]
+            tallies::add(Tally::Term);
             let term = match key {
                 Key::Atom(atom) => Lin::atom(*atom),
                 Key::Bound(bound) => values.get(*bound as usize).cloned().unwrap_or_default(),
                 Key::Read { base, subscripts } => {
-                    let mut formed = Vec::with_capacity(subscripts.len());
+                    let mut at = Vec::with_capacity(subscripts.len());
                     for subscript in subscripts {
-                        formed.push(self.instance_lin(subscript, values)?);
+                        let value = match formed.get(&subscript.address()) {
+                            Some(value) => value.clone(),
+                            None => {
+                                let value = self.instance_lin_in(subscript, values, formed)?;
+                                formed.insert(subscript.address(), value.clone());
+                                value
+                            }
+                        };
+                        at.push(value);
                     }
-                    self.read(*base, &formed)?
+                    self.read(*base, &at)?
                 }
             };
             out = out.plus(&term.scaled(coefficient));

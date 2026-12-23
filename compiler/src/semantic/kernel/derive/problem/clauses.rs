@@ -23,7 +23,8 @@
 use std::collections::{BTreeSet, HashSet};
 
 use super::super::super::relation::{
-    Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Relation, Root, Step as ReadStep,
+    Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Relation, Root, Shared,
+    Step as ReadStep,
 };
 use super::super::super::state::facts::{ClauseRoots, Instance};
 use super::super::super::state::values::{Node, Step, ValueId};
@@ -203,6 +204,7 @@ impl Former<'_, '_> {
         roots: &ClauseRoots,
         check: &ReadCheck<Read>,
     ) -> Result<Option<Clause>, StateFailure> {
+        self.clause_offsets.clear();
         let mut goal = match prefix {
             Some((clause, scope)) => {
                 let Some(goal) = self.prefix(clause, at, roots, scope)? else { return Ok(None) };
@@ -232,6 +234,7 @@ impl Former<'_, '_> {
         roots: &ClauseRoots,
         for_repetition: bool,
     ) -> Result<Option<Clause>, StateFailure> {
+        self.clause_offsets.clear();
         let Some(mut formed) = self.prefix(clause, at, roots, clause.binders.len())? else {
             return Ok(None);
         };
@@ -419,14 +422,15 @@ impl Former<'_, '_> {
         let prefix = || Read { steps: read.steps[..position].to_vec(), ..read.clone() };
         let literal = match (&read.steps[position], condition) {
             (ReadStep::Index(offset), ReadCondition::Nonnegative) => {
-                let Some(subscript) = self.linear(at, roots, offset)? else { return Ok(None) };
+                let Some(subscript) = self.subscript(at, roots, offset)? else { return Ok(None) };
                 let mut lin = Template::constant(Num::ZERO);
                 add_scaled(&mut lin, &subscript, &Num::from(-1));
                 TemplateLiteral { lin, rel: Rel::Le }
             }
             (ReadStep::Index(offset), ReadCondition::BelowLength) => {
                 let Some(length) = self.length(at, roots, prefix())? else { return Ok(None) };
-                let Some(mut lin) = self.linear(at, roots, offset)? else { return Ok(None) };
+                let Some(subscript) = self.subscript(at, roots, offset)? else { return Ok(None) };
+                let mut lin = Template::clone(&subscript);
                 add_scaled(&mut lin, &length, &Num::from(-1));
                 lin.constant = lin.constant.plus(&Num::ONE);
                 TemplateLiteral { lin, rel: Rel::Le }
@@ -489,6 +493,22 @@ impl Former<'_, '_> {
         Ok(Some(template))
     }
 
+    /// [`Self::linear`] of a subscript, formed once in the clause however
+    /// many reads hold it.
+    fn subscript(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        offset: &Shared<Linear<Read>>,
+    ) -> Result<Option<Shared<Template>>, StateFailure> {
+        if let Some(formed) = self.clause_offsets.get(&offset.address()) {
+            return Ok(formed.clone());
+        }
+        let formed = self.linear(at, roots, offset)?.map(Shared::new);
+        self.clause_offsets.insert(offset.address(), formed.clone());
+        Ok(formed)
+    }
+
     /// One read of a clause over the problem's atoms: a bound variable, a
     /// subscripted read at its subscripts, or the atom of the value any other
     /// read names at `at`.
@@ -514,7 +534,7 @@ impl Former<'_, '_> {
         let mut subscripts = Vec::new();
         for step in &read.steps {
             if let ReadStep::Index(offset) = step {
-                let Some(subscript) = self.linear(at, roots, offset)? else {
+                let Some(subscript) = self.subscript(at, roots, offset)? else {
                     return Ok(None);
                 };
                 subscripts.push(subscript);
