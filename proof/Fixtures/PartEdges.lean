@@ -354,7 +354,7 @@ private def storedLater (m : Machine SourcePt) : Machine SourcePt :=
         | h => h) } }
 #guard (treeOf firstTwo).any fun tree =>
   (runProblems tree (symOf tree)).isEmpty &&
-    (runProblems tree (symOf tree) storedLater).any fun p => (p.splitOn "does not hold the content").length > 1
+    (runProblems tree (symOf tree) (alter := storedLater)).any fun p => (p.splitOn "does not hold the content").length > 1
 
 -- A call's write through a run, not recorded.
 #guard differs markedInline unrecorded
