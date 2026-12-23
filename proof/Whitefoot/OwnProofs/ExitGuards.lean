@@ -18,6 +18,7 @@ variable {Ty : Type} [DecidableEq Ty]
 
 /-! ## The binders of a body -/
 
+omit [DecidableEq Ty] in
 theorem mem_atomicBinders {b : Body Ty} {x : String} (hx : x ∈ b.atomicBinders) :
     ∃ node ∈ b.nodes, ∃ (h : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin x h g ∈ node.evs := by
   unfold Body.atomicBinders at hx
@@ -41,10 +42,12 @@ theorem binder_ref {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Bo
   · refine ⟨t, ?_⟩
     cases mode <;> first | rfl | (simp [evTyped, hd] at hty)
 
+omit [DecidableEq Ty] in
 theorem not_own_of_ref {b : Body Ty} {x : String} {t : Ty} (hd : b.decl? x = some (t, BindMode.ref)) :
     b.isOwn x = false := by
   simp [Body.isOwn, hd]
 
+omit [DecidableEq Ty] in
 /-- A binder is no machine name. -/
 theorem binder_not_machine {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} {x : String}
     (hn : namesFormed prog = true) (hb : prog[fn]? = some b) (hx : x ∈ b.atomicBinders) :
@@ -64,6 +67,7 @@ theorem atomicsFormed_of_form {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty
   simp only [programFormed, Bool.and_eq_true] at hf
   exact List.all_eq_true.mp hf.2.2 b (List.mem_of_getElem? hb)
 
+omit [DecidableEq Ty] in
 /-- A binder is no parameter. -/
 theorem binder_not_param {b : Body Ty} (fm : b.atomicsFormed = true) {x : String}
     (hx : x ∈ b.atomicBinders) : ∀ (i : Nat) (t : Ty) (m : BindMode), b.params[i]? ≠ some (x, t, m) := by
@@ -74,6 +78,7 @@ theorem binder_not_param {b : Body Ty} (fm : b.atomicsFormed = true) {x : String
     List.any_eq_true.mpr ⟨(x, t, m), List.mem_of_getElem? hi, by simp⟩
   simp [hany] at h
 
+omit [DecidableEq Ty] in
 /-- No reference variable an event binds is a binder. -/
 theorem binder_not_boundRef {b : Body Ty} (fm : b.atomicsFormed = true) {node : Node Ty}
     (hn : node ∈ b.nodes) {e : Ev Ty} (he : e ∈ node.evs) {x : String} (hx : x ∈ e.boundRefs) :
@@ -124,15 +129,18 @@ abbrev Quiet (e : Ev Ty) : Prop :=
   (∀ y (h : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin y h g) ∧
     (∀ f n, e ≠ Ev.transfer f n) ∧ ∀ s r, e ≠ Ev.ret s r
 
+omit [DecidableEq Ty] in
 theorem quiet_of_not_ends {e : Ev Ty} (h : e.endsStep = false) : Quiet e := by
   refine ⟨fun y hh g he => ?_, fun f n he => ?_, fun s r he => ?_⟩ <;> subst he <;>
     simp [Ev.endsStep] at h
 
+omit [DecidableEq Ty] in
 theorem plain_of_not_ends {e : Ev Ty} (h : e.endsStep = false) :
     (∀ x (hh : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin x hh g) ∧
       ∀ x, e ≠ Ev.atomicEnd x := by
   refine ⟨fun x hh g he => ?_, fun x he => ?_⟩ <;> subst he <;> simp [Ev.endsStep] at h
 
+omit [DecidableEq Ty] in
 theorem quiet_of_open {x : String} {e : Ev Ty} {out : Option String}
     (h : Ev.openAfter (some x) e = some out) : Quiet e := by
   refine ⟨fun y hh g he => ?_, fun f n he => ?_, fun s r he => ?_⟩ <;> subst he <;>
@@ -153,6 +161,7 @@ theorem dropLast_snoc {α : Type} (pre : List α) (a : α) : (pre ++ [a]).dropLa
     | nil => rfl
     | cons y ys => exact congrArg (List.cons x) ih
 
+omit [DecidableEq Ty] in
 theorem last_of_fold : ∀ (pre : List (Ev Ty)) (l : Ev Ty) (o out : Option String),
     (∀ e ∈ pre, (∀ x (hh : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin x hh g) ∧
       ∀ x, e ≠ Ev.atomicEnd x) →
@@ -169,6 +178,7 @@ theorem last_of_fold : ∀ (pre : List (Ev Ty)) (l : Ev Ty) (o out : Option Stri
       rw [h1] at h'
       exact last_of_fold pre l o out (fun e' he' => hp e' (List.mem_cons_of_mem _ he')) h'
 
+omit [DecidableEq Ty] in
 /-- Where a statement is open on entry to a node, no event of the node
 begins one, transfers or returns. -/
 theorem open_node {node : Node Ty} {x : String} {out : Option String}
@@ -202,6 +212,7 @@ theorem open_label {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
   | none => simp [ho] at check
   | some out => exact open_node (steps_of_formed hf) ho
 
+omit [DecidableEq Ty] in
 /-- The label a node leaves is what its last event leaves, where the events before
 it end no step. -/
 theorem openAfter_last {node : Node Ty} {o out : Option String} {e : Ev Ty}

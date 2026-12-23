@@ -574,14 +574,16 @@ fn main() -> status: std::process::ExitStatus pure {
     }
     // The union is 520 bytes (tag, padding, 64 u64s). Its active window
     // occupies [16, 280): retain both the prefix and all inactive suffix.
-    assert_eq!(
-        zero_stores("choice"),
-        [
-            "store [16 x i8] zeroinitializer",
-            "store [240 x i8] zeroinitializer"
-        ]
-    );
+    assert_eq!(zero_stores("choice"), ["store [16 x i8] zeroinitializer"]);
     let choice = emitted_body(&module, "choice");
+    // The other interval is past the largest value stored in one instruction,
+    // so it is filled by address.
+    assert!(
+        choice
+            .lines()
+            .any(|line| line.contains("@llvm.memset.p0.i64(") && line.contains("i8 0, i64 240,")),
+        "{choice}"
+    );
     for offset in [0, 280] {
         assert!(
             choice.lines().any(
@@ -591,10 +593,19 @@ fn main() -> status: std::process::ExitStatus pure {
             "{choice}"
         );
     }
-    for name in ["empty_product", "other", "plain"] {
-        let stores = zero_stores(name);
-        assert_eq!(stores.len(), 1, "{name}: {stores:?}");
-        assert!(stores[0].starts_with("store %wf.t."), "{name}: {stores:?}");
+    let stores = zero_stores("plain");
+    assert_eq!(stores.len(), 1, "plain: {stores:?}");
+    assert!(stores[0].starts_with("store %wf.t."), "plain: {stores:?}");
+    // These two clear a whole value past the largest stored in one
+    // instruction, so it is filled by address.
+    for name in ["empty_product", "other"] {
+        assert!(zero_stores(name).is_empty(), "{name}");
+        let body = emitted_body(&module, name);
+        let fills = body
+            .lines()
+            .filter(|line| line.contains("@llvm.memset.p0.i64(") && line.contains("%wf.t."))
+            .count();
+        assert_eq!(fills, 1, "{name}: {body}");
     }
     let output = compile_and_run(&module);
     assert_eq!(output.status.code(), Some(0), "{output:?}");

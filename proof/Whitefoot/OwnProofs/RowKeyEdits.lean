@@ -72,6 +72,7 @@ theorem selects_plain {n : Nat} {l : Loc Ty} (plain : SelectorIdentities.Plain n
         (fun i hi => same i (List.mem_append.mpr (.inr hi)))]
       exact run
 
+omit [DecidableEq Ty] in
 /-- `selects_plain` for a selection at an event boundary. -/
 theorem selected_plain {n : Nat} {l : Loc Ty} (plain : SelectorIdentities.Plain n l) (vals : KeyVals val v)
     {G : TargetMap} (q : Place) {x : Sel} (h : RowComparison.Selected tc val s act G l x) :
@@ -165,17 +166,18 @@ theorem reads_on {u : Store} {rt' : Root → Option Ty} (wf : rangesWellFormed s
     Reads tc v u rt' act G q l := by
   classical
   let rt0 : Root → Option Ty := fun r => if r = q.root then rt r else none
-  have here : rt0 q.root = rt q.root := if_pos rfl
+  have here : rt0 q.root = rt q.root := ite_eq_left rfl
   have rooted : ∀ z, rootSel s act l.known.root = some z → Rooted (selRoot z) z := fun _ hz => start_rooted wf hz
   have before := reads_retype (rt' := rt0) rooted here reads
   have after := reads_store (u := u) (fun r some => by
     by_cases eq : r = q.root
     · rw [eq]
       exact same
-    · rw [show rt0 r = none from if_neg eq] at some
+    · rw [show rt0 r = none from ite_eq_right eq] at some
       cases some) root before
   exact reads_retype (fun z hz => rooted z (root.symm.trans hz)) (types.trans here.symm) after
 
+omit [DecidableEq Ty] in
 /-- A place whose root has no type covers no typed place. -/
 theorem untyped_misses {a : Place} {t : Ty} (untyped : rt a.root = none)
     (typed : RowEdit.addressTy tc s rt q = some t) : a.covers q = false := by
@@ -345,7 +347,7 @@ theorem access_plain {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs 
   cases hp : sa.place with
   | none =>
     obtain ⟨y, rfl⟩ := RowKept.bound_event _ _ _ _ sa mem hp l' hl
-    exact ⟨by simp [bindingLoc, wholeOf, Loc.syms], trivial⟩
+    exact ⟨by simp [bindingLoc, Loc.syms], trivial⟩
   | some p =>
     rw [placed_event _ _ _ _ (clean_at events) sa mem popOnly nonread p hp] at hl
     have named := node_named d.toRowRun e (by rw [events]; simp)
@@ -375,7 +377,7 @@ theorem reads_after (x : RowAccess d.toRowRun) {v : Valuation} {G : TargetMap} {
       exact misses
     have base : ∀ b ∈ (keySelection q l).held.base, x.access.place.covers b = false := by
       intro b hb
-      simp [keySelection, Held.base] at hb
+      simp [Held.base] at hb
     cases hk : x.access.kind with
     | read => exact absurd hk nonread
     | write =>
@@ -574,7 +576,7 @@ theorem take_keeps {p : RPlace Ty} {dest : String} (events : d.node.evs = pre ++
     exact window
   have base : ∀ b ∈ (keySelection q k.selector).held.base, take.window.covers b = false := by
     intro b hb
-    simp [keySelection, Held.base] at hb
+    simp [Held.base] at hb
   have below {a : Place} (covers : take.window.covers a = true) (strict : take.window.path.length < a.path.length) :
       a.covers q = false := (RowPop.below_excluded targets base covers strict).1 q (List.mem_singleton_self q)
   rcases take.accesses x sa atEvent snr placed with last | shorten
