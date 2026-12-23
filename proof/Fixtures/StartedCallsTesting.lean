@@ -57,6 +57,9 @@ private def ownDecl := DeclaredPlaces.purseDecl ++
   "fn own(token: Token) -> done: unit pure waits contract {\n  requires token.number >= 5_u64;\n} {\n" ++
   "  let n = token.number;\n  return unit;\n}\n\n"
 
+private def stampDecl := "fn stamp(first: u64) -> made: Token pure contract {\n  ensures made.number >= 5_u64;\n} {\n" ++
+  "  let token = Token(number: 6_u64, mark: first);\n  return move token;\n}\n\n"
+
 private def arms : List Case := [
   { what := "whole-statement start in the arm whose condition gives its requirement", alike := true
     body := ["  if a >= 5_u8 {", "    spawn need(v: a);", "  }"] },
@@ -141,12 +144,15 @@ private def arguments : List Case := [
   { what := "function that starts itself with its own argument", decls := downDecl "v", alike := true, body := [] },
   { what := "function that starts itself with a value below its requirement", decls := downDecl "n", alike := true
     rejects := [("[1].0 call", 0)], body := [] },
-  { what := "moved value whose field a condition bounds", decls := ownDecl, alike := true
-    body := ["  let token = Token(number: 6_u64, mark: 4_u64);", "  if token.number >= 5_u64 {", "    spawn own(token: move token);", "  }"] },
-  { what := "moved value whose field does not", decls := ownDecl, alike := true, rejects := [("[1].0 call", 0)]
+  -- The fixtures' stand-in derivation takes a field of a value as an atom of
+  -- its own (`Term.lin`), so the bound comes from a contract that names it.
+  { what := "moved value whose field another call's guarantee bounds", decls := ownDecl ++ stampDecl, alike := true
+    body := ["  let token = stamp(first: 6_u64);", "  let q = spawn own(token: move token);"] },
+  { what := "moved parameter whose field its function's own requirement bounds", alike := true, body := []
+    decls := ownDecl ++ "fn pass(token: Token) -> done: unit pure waits contract {\n  requires token.number >= 5_u64;\n} {\n" ++
+      "  spawn own(token: move token);\n  return unit;\n}\n\n" },
+  { what := "moved value whose field is below its requirement", decls := ownDecl, alike := true, rejects := [("[1].0 call", 0)]
     body := ["  let token = Token(number: 1_u64, mark: 4_u64);", "  let q = spawn own(token: move token);"] },
-  { what := "moved part whose field a condition bounds", decls := ownDecl, alike := true
-    body := ["  let s = make_purse(first: 6_u64);", "  if s.token.number >= 5_u64 {", "    let q = spawn own(token: move s.token);", "  }"] },
   { what := "moved part of which nothing is known, whole statement", decls := ownDecl, alike := true
     rejects := [("[1].0 call", 0)], body := ["  let s = make_purse(first: 6_u64);", "  spawn own(token: move s.token);"] },
   { what := "moved part of which nothing is known, bound", decls := ownDecl, alike := true
