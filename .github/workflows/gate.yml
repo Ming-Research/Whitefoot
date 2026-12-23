@@ -511,7 +511,7 @@ jobs:
           # The seconds and the budget of each stage of this job, as the two
           # files the engine reads beside the results. Their unit is the
           # job's name, which tells apart the machines whose budgets differ.
-          python3 -B .github/junit.py stages --command gate --job "$JOB" --unit "$STAGE ($STAGE_OS)" \
+          python3 -B .github/junit.py stages --command gate --job "$JOB" --unit="$STAGE ($STAGE_OS)" \
             --out-dir "$RUNNER_TEMP/junit" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
 

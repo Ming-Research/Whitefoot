@@ -18,9 +18,12 @@ LLVM_CC ?= clang
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
 WINDOWS_LLVM_CC ?= clang --target=x86_64-w64-windows-gnu
 WINE ?= /usr/lib/wine/wine64
-WINEPREFIX ?= $(WHITEFOOT_SCRATCH_ROOT)/wineprefix
+# Two checkouts on one machine keep their own scratch directories: this one's
+# name ends in the checksum of the repository's path.
+CHECKOUT_ID := $(shell printf '%s' '$(abspath $(CURDIR)/..)' | cksum | cut -d ' ' -f 1)
+WINEPREFIX ?= $(WHITEFOOT_SCRATCH_ROOT)/wineprefix-$(CHECKOUT_ID)
 WHITEFOOT_SCRATCH_ROOT ?= $(patsubst %/,%,$(if $(TMPDIR),$(TMPDIR),/tmp))/whitefoot
-STAGE_DIR := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-gate-stages
+STAGE_DIR := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-gate-stages-$(CHECKOUT_ID)
 
 # Every gate target that executes a compiled program runs it with the core
 # file limit at zero.

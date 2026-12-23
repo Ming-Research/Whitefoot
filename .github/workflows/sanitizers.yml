@@ -266,7 +266,7 @@ jobs:
           JOB: ${{ matrix.sanitizer }} ${{ matrix.part == 'programs' && matrix.part || format('conformance {0} of 3', matrix.part) }}
           UNIT: ${{ matrix.sanitizer }} ${{ matrix.part == 'programs' && matrix.part || format('conformance {0}/3', matrix.part) }}
         run: |
-          python3 -B .github/junit.py stages --command sanitizers --job "$JOB" --unit "$UNIT" \
+          python3 -B .github/junit.py stages --command sanitizers --job "$JOB" --unit="$UNIT" \
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
           echo "artifact=stages-sanitizers-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"

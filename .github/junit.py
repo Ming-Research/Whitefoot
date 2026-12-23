@@ -1269,7 +1269,7 @@ class Tests(unittest.TestCase):
                 # The reading of the records, and the choice to skip a commit that cannot record,
                 # are written once, in junit.py: the step only names the stage.
                 script = step_run(publisher)
-                self.assertIn(f"stages --when-supported --command {job} --job {job} --unit {job}", script)
+                self.assertIn(f"stages --when-supported --command {job} --job {job} --unit={job}", script)
                 self.assertNotIn(".stages", script)
                 self.assertTrue([step for step in steps if f"          name: junit-{job}" in step], heads)
 

@@ -279,7 +279,7 @@ jobs:
         id: stages
         if: ${{ !cancelled() && inputs.call }}
         run: |
-          python3 -B .github/junit.py stages --command io-hosts --job 'completion-linux (ubuntu-24.04)' --unit 'completion-linux (ubuntu-24.04)' \
+          python3 -B .github/junit.py stages --command io-hosts --job 'completion-linux (ubuntu-24.04)' --unit='completion-linux (ubuntu-24.04)' \
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
       - uses: actions/upload-artifact@v4
@@ -729,7 +729,7 @@ jobs:
         shell: bash
         run: |
           record=$(cygpath -w "$WHITEFOOT_TIME_BUDGET_RECORD")
-          python -B .github/junit.py stages --command io-hosts --job 'completion-windows (windows-latest)' --unit 'completion-windows (windows-latest)' \
+          python -B .github/junit.py stages --command io-hosts --job 'completion-windows (windows-latest)' --unit='completion-windows (windows-latest)' \
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$record" --record "$record.native" --record "$record.programs"
       - uses: actions/upload-artifact@v4
