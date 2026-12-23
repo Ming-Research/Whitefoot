@@ -118,6 +118,8 @@ theorem trace_eq (c : C) :
   show ((startEvents (Code.entryStart c)).map _).toArray = _
   simp only [origin, startEvents, List.map_append, prepared]
   simp
+  intro _ _
+  exact origin
 
 /-- A place an argument selects or depends on lies outside the entry's
 activation. -/

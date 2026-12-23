@@ -11,8 +11,8 @@ import Whitefoot.FirstCaseDivisionStuck
 /-!
 # Controls of the safety statement
 
-The three theorems of `Safety.lean` are read at three points where the
-answer is known.
+The three theorems of `Safety.lean` are read at points where the answer is
+known.
 
 - `firstCase_meets`: for the first concurrent case, whose safety and facts
   the kernel proves, the conclusions of the three theorems hold under every
@@ -20,6 +20,9 @@ answer is known.
 - `misreading_not_neverStuck`: a reader whose views leave the bodies out, so
   that it accepts a division by a binding that holds 0, makes `NeverStuck`
   false.
+- `lending_trusted`: the trusted base holds of a program whose entry writes
+  through a reference parameter, under chapter 7's history, so the theorems
+  speak of such an entry.
 - `wrongOutcome_not_hostMeets`: a host that answers a call with a value of
   another type than its declaration's fails the trusted base's condition.
 -/
@@ -85,10 +88,11 @@ def program : SourceProgram where
   records := [(([], "main.wf"), .source, zeroDivisionBytes)]
 
 /-- The reader that reads every program as the code `c`, over the first
-case's parameters and part L8's symbolic code of it. It gives chapters 5, 7
+case's parameters and part L8's symbolic code of it, in the setting `σ`. It gives chapters 5, 7
 and 9 no function, and no rejection of an operation's domain, so their
 judgments accept whatever the code does. -/
-def reader (c : SourceCodeK) : Reader where
+def readerOver (σ : StateSetting) (states : RowParams → Source → SourceStateParams σ)
+    (derives : State σ → Obligation → Bool) (history : Array Event → σ.History) (c : SourceCodeK) : Reader where
   source _ := c.source
   params _ := c.params
   sites _ := []
@@ -105,10 +109,10 @@ def reader (c : SourceCodeK) : Reader where
   judges _ := SiteCode.judges ⟨c, []⟩
   views _ := SiteCode.views ⟨c, []⟩
   certified _ := []
-  setting _ := firstCaseStateSetting
-  stateParams _ := stateParamsOf c.params c.source
-  derives _ := firstCaseDerives
-  history _ := fun _ => ()
+  setting _ := σ
+  stateParams _ := states c.params c.source
+  derives _ := derives
+  history _ := history
   stateRejections _ _ := []
   OwnTy := String
   ownTyEq := inferInstance
@@ -126,6 +130,10 @@ def reader (c : SourceCodeK) : Reader where
   declaration _ _ := none
   hostArguments _ _ _ _ := []
   inputTy _ _ := none
+
+/-- That reader in the first case's setting. -/
+def reader (c : SourceCodeK) : Reader :=
+  readerOver firstCaseStateSetting stateParamsOf firstCaseDerives (fun _ => ()) c
 
 /-! ## A code with no site and its source's code -/
 
@@ -181,50 +189,109 @@ theorem firstCase_meets (env : Env) :
   · intro m reach
     exact (safe m (reaches_nil reach)).2
 
-/-! ## The trusted base of a program that takes nothing -/
+/-! ## The trusted base -/
 
-/-- What the entry's condition asks of a signature with no parameter, no
-requirement and no compared place, decided. -/
-def entryReceivesNothing (c : SourceCodeK) : Bool :=
-  match (reader c).entrySig program with
-  | some sig => sig.params.isEmpty && sig.contract.requires.isEmpty &&
-      (let a := arrivalRead firstCaseStateSetting (fun _ => ()) referentBinding none []
-        ((reader c).entryFrame program {}) ((reader c).startOf program {})
-       comparedApart firstCaseStateSetting sig a.entry (entryFrame firstCaseStateSetting sig a).roots &&
-         (comparisonParts firstCaseStateSetting sig a.entry (entryFrame firstCaseStateSetting sig a).roots).all
-           (·.isEmpty))
+/-- Whether an entry whose signature has no requirement and no type invariant
+meets the trusted base's condition on what it receives, decided: the
+conjuncts of `Receives`, `EntryMeets` and `WritesNoFrozen`. -/
+def entryChecked (R : Reader) (src : SourceProgram) (start : EntryStart) : Bool :=
+  match R.entrySig src with
   | none => false
+  | some sig =>
+    let a := arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
+      (R.startOf src start)
+    decide ((start.args.take sig.params.length).map (·.1) = sig.params.map (·.1)) &&
+    decide ((start.args.drop sig.params.length).map (·.2) =
+      (sig.params.zip start.args).filterMap fun x => if x.1.2.2 then some x.2.2 else none) &&
+    sig.params.all (fun (x, ty, isRef) =>
+      (a.place x).any fun p => (a.store.get? p).any fun h =>
+        typedHeld (R.setting src) h ty &&
+        (isRef || match h with
+          | .owned _ => true
+          | _ => false) &&
+        (!isRef || (R.setting src).refValid a.history p.root &&
+          (a.place (referentName x)).any fun q => ((R.setting src).referent ty).any fun rty =>
+            captureTyped (R.setting src) rty (sig.ranges.lookup x) a.entry q h)) &&
+    comparedApart (R.setting src) sig a.entry (entryFrame (R.setting src) sig a).roots &&
+    sig.contract.requires.isEmpty && (invariantPositions (R.setting src).toRelSetting sig.ctx).isEmpty &&
+    (comparisonParts (R.setting src) sig a.entry (entryFrame (R.setting src) sig a).roots).all fun parts =>
+      parts.all fun p => !p.writes || match p.place.root with
+        | .constant _ | .frozen _ => false
+        | _ => true
 
-/-- The default environment is one the trusted base allows a program whose
-entry takes nothing, that calls no host function and links no definition. -/
-theorem trusted {c : SourceCodeK} (takes : entryReceivesNothing c = true) :
-    (reader c).TrustedBase (fun _ => True) program firstCaseEnv {} where
+theorem entry_of_checked {R : Reader} {src : SourceProgram} {start : EntryStart}
+    (checked : entryChecked R src start = true) :
+    ∃ sig, R.entrySig src = some sig ∧ Receives sig.params start.args ∧
+      EntryMeets (R.setting src) sig
+        (arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
+          (R.startOf src start)) ∧
+      WritesNoFrozen (R.setting src) sig
+        (arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
+          (R.startOf src start)) := by
+  unfold entryChecked at checked
+  split at checked
+  · cases checked
+  · rename_i sig found
+    simp only [Bool.and_eq_true] at checked
+    obtain ⟨⟨⟨⟨⟨⟨names, copies⟩, params⟩, apart⟩, requires⟩, invariants⟩, writes⟩ := checked
+    refine ⟨sig, found, ⟨of_decide_eq_true names, of_decide_eq_true copies⟩, ⟨?_, apart, ?_, ?_⟩, ?_⟩
+    · intro x ty isRef mem
+      obtain ⟨p, place, held⟩ := (Option.any_eq_true _ _).mp (List.all_eq_true.mp params _ mem)
+      obtain ⟨h, get, held⟩ := (Option.any_eq_true _ _).mp held
+      simp only [Bool.and_eq_true] at held
+      obtain ⟨⟨typed, owned⟩, ref⟩ := held
+      refine ⟨p, h, place, get, typed, ?_, ?_⟩
+      · intro value
+        subst value
+        cases h with
+        | owned w => exact ⟨w, rfl⟩
+        | ref => cases owned
+        | range => cases owned
+      · intro isTrue
+        subst isTrue
+        simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at ref
+        obtain ⟨valid, ref⟩ := ref
+        obtain ⟨q, at_, ref⟩ := (Option.any_eq_true _ _).mp ref
+        obtain ⟨rty, referent, capture⟩ := (Option.any_eq_true _ _).mp ref
+        exact ⟨valid, q, rty, at_, referent, capture⟩
+    · intro s mem
+      rw [List.isEmpty_iff.mp requires] at mem
+      cases mem
+    · intro x c mem
+      rw [List.isEmpty_iff.mp invariants] at mem
+      cases mem
+    · intro parts eq p mem written
+      rw [eq] at writes
+      have here := List.all_eq_true.mp writes p mem
+      simp only [written, Bool.not_true, Bool.false_or] at here
+      constructor
+      · intro x root
+        rw [root] at here
+        cases here
+      · intro o root
+        rw [root] at here
+        cases here
+
+/-- The default environment is one the trusted base allows a program that
+calls no host function and links no definition, from a start that passes the
+check and holds no object. -/
+theorem trusted {σ : StateSetting} {states : RowParams → Source → SourceStateParams σ}
+    {derives : State σ → Obligation → Bool} {history : Array Event → σ.History} {c : SourceCodeK}
+    {src : SourceProgram} {start : EntryStart}
+    (checked : entryChecked (readerOver σ states derives history c) src start = true) (formed : start.Formed)
+    (objects : start.objects = []) :
+    (readerOver σ states derives history c).TrustedBase (fun _ => True) src firstCaseEnv start where
   entry := by
-    refine ⟨?_, ?_⟩
-    · unfold entryReceivesNothing at takes
-      split at takes
-      · rename_i sig found
-        simp only [Bool.and_eq_true, List.isEmpty_iff] at takes
-        obtain ⟨⟨params, requires⟩, apart, none⟩ := takes
-        refine ⟨sig, found, ⟨by rw [params]; rfl, by rw [params]; rfl⟩, ⟨?_, apart, ?_, ?_⟩, ?_⟩
-        · intro x ty isRef mem
-          rw [params] at mem
-          cases mem
-        · intro s mem
-          rw [requires] at mem
-          cases mem
-        · intro x cl _ ty isRef mem
-          rw [params] at mem
-          cases mem
-        · intro parts eq p mem
-          rw [eq] at none
-          rw [List.isEmpty_iff.mp none] at mem
-          cases mem
-      · cases takes
-    · refine ⟨EntryStart.formed_empty, fun _ => 0, ?_⟩
-      intro o h v found
-      have none_ : (none : Option Held) = some (.owned v) := found
-      cases none_
+    refine ⟨entry_of_checked checked, formed, fun _ => 0, ?_⟩
+    intro o h v found
+    have found : (Machine.start (⟨(readerOver σ states derives history c).code src, start, formed⟩ :
+        Started SiteCode) : Machine SourcePt).store.root? (.state o) = some (.owned v) := found
+    rcases Machine.start_root?_some found with held | ⟨_, _, _, eq, _⟩
+    · obtain ⟨i, x, _, get, _⟩ := held.objectRoot (k := .shared) rfl
+      have get : start.objects[i]? = some x := get
+      rw [objects] at get
+      simp at get
+    · cases eq
   host := {
     histories := fun _ _ => True.intro
     outcomes := by
@@ -338,7 +405,7 @@ theorem zeroDivision_accepted : (reader zeroDivisionCode).Accepts program := by
       intro l mem
       exact absurd mem List.not_mem_nil }
 
-theorem zeroDivision_takesNothing : entryReceivesNothing zeroDivisionCode = true := by
+theorem zeroDivision_checked : entryChecked (reader zeroDivisionCode) program {} = true := by
   decide +kernel
 
 /-- Whether the root context's step after `n` of its steps is stuck at the
@@ -359,10 +426,101 @@ theorem misreading_not_neverStuck : ¬ (reader zeroDivisionCode).NeverStuck := b
   unfold zeroDivisionStuckAfter at stuck
   split at stuck
   · rename_i m reached
-    exact safe program zeroDivision_accepted (fun _ => True) firstCaseEnv {} (trusted zeroDivision_takesNothing) m
+    exact safe program zeroDivision_accepted (fun _ => True) firstCaseEnv {}
+      (trusted zeroDivision_checked EntryStart.formed_empty rfl) m
       (reaches_of_base (divisionAfter_reaches reached)) [] divisionDomainFails
       ((stepStrand_nil m []).trans (stuckFor_stop stuck))
   · cases stuck
+
+/-! ## An entry that writes through a reference parameter -/
+
+/-- The lines of a program whose entry writes storage of its caller. -/
+def lendingLines : List String := [
+  "fn main(r: &u8) -> status: std::process::ExitStatus writes(r) {",
+  "  set r^ = 9_u8;",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"
+]
+
+/-- Its bytes, as a literal. -/
+def lendingBytes : Bytes := nats% linesBytes lendingLines
+
+/-- The items of its derivation tree, as a literal. -/
+def lendingItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes lendingLines))
+
+/-- Its code: the construct table's rows over its source. -/
+def lendingCode : SourceCodeK :=
+  { source := readSource (.node "program" (CTree.toTreeList lendingItems)), params := firstCaseParams }
+
+/-- The program: its one record. -/
+def lendingProgram : SourceProgram where
+  stdRoot := ["std"]
+  main := .graph []
+  records := [(([], "main.wf"), .source, lendingBytes)]
+
+/-- The first case's setting with chapter 7's history: the recorded trace,
+from which a reference's validity is read [REF-2]. The entry's row writes the
+whole of what `r` selects. -/
+def lendingSetting : StateSetting :=
+  { firstCaseStateSetting with
+    toRelSetting := firstCaseRelSetting.withOwnership
+    rangeBinding := fun _ _ => none
+    rowPaths := fun _ _ => []
+    rowWrites := fun fn => if fn == "main" then [("r", { path := [] })] else [] }
+
+/-- What its entry's condition reads of the source. -/
+def lendingStates (_ : RowParams) (src : Source) : SourceStateParams lendingSetting where
+  entry f := some { fn := f.name, params := firstCaseParamTys src f.name,
+                    contract := { params := f.params, result := "status", requires := [], ensures := [] },
+                    ctx := {} }
+  declared _ := none
+  litTy := firstCaseLitTy
+  exprTy _ _ _ := none
+  refOf := firstCaseRefOf
+  stateOf := firstCaseStateOf
+  headerInvariants _ _ := []
+  localInvariant _ _ := none
+
+def lendingReader : Reader := readerOver lendingSetting lendingStates (fun _ _ => false) (fun t => t) lendingCode
+
+/-- The entry's caller lends its binding `k`. -/
+def lendingStart (held : Held) : EntryStart :=
+  { args := [("r", held), (entryName "r", held)], caller := [("k", .int 8 false 4)] }
+
+/-- The place of the caller's binding. -/
+def lentPlace : Place := ⟨.binding ([], 0) "k", []⟩
+
+theorem lendingStart_formed : (lendingStart (.ref lentPlace)).Formed where
+  args := by decide +kernel
+  caller := by decide +kernel
+  refs := by
+    intro a mem p hp
+    have held : a.2 = .ref lentPlace := by
+      rcases List.mem_cons.mp mem with rfl | mem
+      · rfl
+      · rw [List.mem_singleton.mp mem]
+    rw [held] at hp
+    have eq : p = lentPlace := by
+      simpa [Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors] using hp
+    subst eq
+    exact ⟨rfl, by decide⟩
+  known := by
+    intro o mem
+    simp [lendingStart, EntryStart.handles, Held.handleList, Owned.handles] at mem
+  counted := by
+    intro i x get
+    simp [lendingStart] at get
+
+/-- The trusted base holds of a program with a reference parameter. -/
+theorem lending_trusted :
+    lendingReader.TrustedBase (fun _ => True) lendingProgram firstCaseEnv (lendingStart (.ref lentPlace)) :=
+  trusted (by decide +kernel) lendingStart_formed rfl
+
+-- The condition refuses a reference to a constant the entry would write, and
+-- a value in the place of the reference.
+#guard entryChecked lendingReader lendingProgram (lendingStart (.ref lentPlace))
+#guard !entryChecked lendingReader lendingProgram (lendingStart (.ref ⟨.constant "k", []⟩))
+#guard !entryChecked lendingReader lendingProgram (lendingStart (.owned (.int 8 false 4)))
 
 /-! ## A host that answers with a value of another type -/
 
