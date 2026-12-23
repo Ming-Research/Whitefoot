@@ -22,43 +22,9 @@ fn show(name: &str, source: &str) {
 }
 #[test]
 fn probe_1767() {
-    show("TWO_LAYERS", r#"fn both(n: u64, seen: &[u64], data: &[u64]) -> result: u64 reads(seen), reads(data) contract {
-  requires n <= seen^.len;
-} {
-  for (
-    k in 0_u64..n,
-    invariant forall outer(x in 0_u64..k): seen^[x] < data^.len
-  ) {
-    for (
-      j in 0_u64..n,
-      invariant forall inner(y in 0_u64..j): seen^[y] < data^.len
-    ) {
-      if 0_u64 < k {
-        if 0_u64 < j {
-          let at = seen^[0_u64];
-          let v = data^[at];
-        }
-      }
-      let near = seen^[j];
-      if near >= data^.len {
-        loop @spin {
-          let idle = 0_u64;
-        }
-      }
-    }
-    let here = seen^[k];
-    if here >= data^.len {
-      loop @spin {
-        let idle = 0_u64;
-      }
-    }
-  }
-  return 0_u64;
-}
-"#);
-    show("REVERSE", r#"fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
-  requires count <= 1000_u64;
-  requires 4_u64 <= seen^.len;
+    show("inner-invariant-separates", r#"fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= 1000000_u64;
+  requires steps <= seen^.len;
 } {
   for (
     k in 0_u64..count,
@@ -69,218 +35,327 @@ fn probe_1767() {
     if base < out^.len {
       set out^[base] = k;
     }
-    for (
-      j in 0_u64..4_u64,
-      invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
-    ) {
-      if 0_u64 < j {
-        let before = j - 1_u64;
-        let at = seen^[before];
-        let p = base +wrap at;
-        if p < out^.len {
-          let v = out^[p];
-        }
-      }
-      let near = seen^[j];
-      if near >= 4_u64 {
-        loop @spin {
-          let idle = 0_u64;
-        }
-      }
-    }
-  }
-  return 0_u64;
-}
-"#);
-    show("REVERSE_GUARDED", r#"fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
-  requires count <= 1000_u64;
-  requires 4_u64 <= seen^.len;
-} {
-  for (
-    k in 0_u64..count,
-    apart(a, b) {
-    }
-  ) {
-    let base = k * 4_u64;
-    if base < out^.len {
-      set out^[base] = k;
-    }
-    for (
-      j in 0_u64..4_u64,
-      invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
-    ) {
-      if 0_u64 < j {
-        let before = j - 1_u64;
-        let at = seen^[before];
-        let p = base +wrap at;
-        if at < 4_u64 {
-          if p < out^.len {
-            let v = out^[p];
-          }
-        }
-      }
-      let near = seen^[j];
-      if near >= 4_u64 {
-        loop @spin {
-          let idle = 0_u64;
-        }
-      }
-    }
-  }
-  return 0_u64;
-}
-"#);
-    show("REVERSE_NO_INVARIANT", r#"fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
-  requires count <= 1000_u64;
-  requires 4_u64 <= seen^.len;
-} {
-  for (
-    k in 0_u64..count,
-    apart(a, b) {
-    }
-  ) {
-    let base = k * 4_u64;
-    if base < out^.len {
-      set out^[base] = k;
-    }
-    for (
-      j in 0_u64..4_u64
-    ) {
-      if 0_u64 < j {
-        let before = j - 1_u64;
-        let at = seen^[before];
-        let p = base +wrap at;
-        if p < out^.len {
-          let v = out^[p];
-        }
-      }
-      let near = seen^[j];
-      if near >= 4_u64 {
-        loop @spin {
-          let idle = 0_u64;
-        }
-      }
-    }
-  }
-  return 0_u64;
-}
-"#);
-    show("REVERSE_PAIR_INLINE", r#"fn settled(value: u64) -> result: u64 pure contract {
-  ensures result == value;
-  ensures result < 4_u64;
-} {
-  loop @spin {
-    if value < 4_u64 {
-      return value;
-    }
-  }
-}
-
-fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
-  requires count <= 1000_u64;
-  requires 4_u64 <= seen^.len;
-} {
-  for (
-    k in 0_u64..count,
-    apart(a, b) {
-    }
-  ) {
-    let base = k * 4_u64;
-    if base < out^.len {
-      set out^[base] = k;
-    }
-    let at = seen^[0_u64];
-    let one = settled(value: at);
-    if 0_u64 < k {
-      let p = base +wrap at;
-      if p < out^.len {
-        let v = out^[p];
-      }
-    }
-  }
-  return 0_u64;
-}
-"#);
-    show("REVERSE_STATEMENTS", r#"fn settled(value: u64) -> result: u64 pure contract {
-  ensures value < 4_u64;
-} {
-  loop @spin {
-    if value < 4_u64 {
-      return value;
-    }
-  }
-}
-
-fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
-  requires count <= 1000_u64;
-  requires 4_u64 <= seen^.len;
-} {
-  for (
-    k in 0_u64..count,
-    apart(a, b) {
-    }
-  ) {
-    let base = k * 4_u64;
-    if base < out^.len {
-      set out^[base] = k;
-    }
-    let at = seen^[0_u64];
-    let p = base +wrap at;
-    let one = settled(value: at);
-    if p < out^.len {
-      let v = out^[p];
-    }
-  }
-  return 0_u64;
-}
-"#);
-    show("THREE", r#"fn deep(n: u64, order: &[u64]) -> result: u64 reads(order) contract {
-  requires n <= order^.len;
-} {
-  for (
-    p in 0_u64..n,
-    invariant forall one(x in 0_u64..p, y in 0_u64..x): order^[x] != order^[y]
-  ) {
-    for (
-      q in 0_u64..n,
-      invariant forall two(x in 0_u64..q, y in 0_u64..x): order^[x] != order^[y]
-    ) {
-      let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
-      if 2_u64 <= p {
-        if 2_u64 <= q {
-          for (
-            k in 0_u64..2_u64,
-            apart(i, j) {
-            }
-          ) {
-            let at = order^[k];
-            if at < 16_u64 {
-              set own.inner[at] = k;
-            }
-          }
-        }
-      }
-      let near = order^[q];
+    if k < 1_u64 {
+      let total = 0_u64;
       for (
-        z in 0_u64..q,
-        invariant forall fresh(y in 0_u64..z): near != order^[y]
+        j in 0_u64..steps,
+        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
       ) {
-        let other = order^[z];
-        if near == other {
+        if 0_u64 < j {
+          let before = j - 1_u64;
+          let at = seen^[before];
+          if at < 1000000_u64 {
+            let p = base + at;
+            if p < out^.len {
+              let v = out^[p];
+              set total = total +wrap v;
+            }
+          }
+        }
+        let near = seen^[j];
+        if near >= 4_u64 {
           loop @spin {
             let idle = 0_u64;
           }
         }
       }
+      if base < out^.len {
+        set out^[base] = total;
+      }
     }
-    let here = order^[p];
+  }
+  return 0_u64;
+}
+"#);
+    show("guard-separates", r#"fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= 1000000_u64;
+  requires steps <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    if k < 1_u64 {
+      let total = 0_u64;
+      for (
+        j in 0_u64..steps,
+        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
+      ) {
+        if 0_u64 < j {
+          let before = j - 1_u64;
+          let at = seen^[before];
+          if at < 4_u64 {
+            let p = base + at;
+            if p < out^.len {
+              let v = out^[p];
+              set total = total +wrap v;
+            }
+          }
+        }
+        let near = seen^[j];
+        if near >= 4_u64 {
+          loop @spin {
+            let idle = 0_u64;
+          }
+        }
+      }
+      if base < out^.len {
+        set out^[base] = total;
+      }
+    }
+  }
+  return 0_u64;
+}
+"#);
+    show("inner-local-invariant-separates", r#"fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= 1000000_u64;
+  requires steps <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    if k < 1_u64 {
+      let total = 0_u64;
+      for (
+        j in 0_u64..steps,
+        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
+      ) {
+        if 0_u64 < j {
+          let before = j - 1_u64;
+          let at = seen^[before];
+          if at < 1000000_u64 {
+            invariant small: at < 4_u64;
+            let p = base + at;
+            if p < out^.len {
+              let v = out^[p];
+              set total = total +wrap v;
+            }
+          }
+        }
+        let near = seen^[j];
+        if near >= 4_u64 {
+          loop @spin {
+            let idle = 0_u64;
+          }
+        }
+      }
+      if base < out^.len {
+        set out^[base] = total;
+      }
+    }
+  }
+  return 0_u64;
+}
+"#);
+    show("earlier-call-separates", r#"fn settled(value: u64) -> result: u64 pure contract {
+  ensures value < 4_u64;
+} {
+  let total = 0_u64;
+  for (r in 0_u64..400000_u64) {
+    let turned = total *wrap 31_u64;
+    set total = turned +wrap r;
+  }
+  if value < 4_u64 {
+    return total;
+  }
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+fn peek(cell: &u64) -> result: u64 reads(cell) {
+  let total = 0_u64;
+  for (r in 0_u64..400000_u64) {
+    let turned = total *wrap 31_u64;
+    set total = turned +wrap cell^;
+  }
+  return total;
+}
+
+fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= 1000000_u64;
+  requires 2_u64 <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    if k < 1_u64 {
+      let at = seen^[1_u64];
+      if at < 1000000_u64 {
+        let p = base + at;
+        if p < out^.len {
+          let one = settled(value: at);
+          let two = peek(cell: &out^[p]);
+          let sum = one +wrap two;
+          if base < out^.len {
+            set out^[base] = sum;
+          }
+        }
+      }
+    }
+  }
+  return 0_u64;
+}
+"#);
+    show("three-either", r#"fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= 1000000_u64;
+  requires steps <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    let total = 0_u64;
     for (
-      z in 0_u64..p,
-      invariant forall fresh(y in 0_u64..z): here != order^[y]
+      i in 0_u64..steps,
+      invariant forall mid(x in 0_u64..i): seen^[x] < 4_u64
     ) {
-      let other = order^[z];
-      if here == other {
-        loop @spin {
+      for (
+        j in 0_u64..steps,
+        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
+      ) {
+        if 0_u64 < i {
+          if 0_u64 < j {
+            let at = seen^[0_u64];
+            if at < 1000000_u64 {
+              let p = base + at;
+              if p < out^.len {
+                let v = out^[p];
+                set total = total +wrap v;
+              }
+            }
+          }
+        }
+        let near = seen^[j];
+        if near >= 4_u64 {
+          loop @spin {
+            let idle = 0_u64;
+          }
+        }
+      }
+      let here = seen^[i];
+      if here >= 4_u64 {
+        loop @halt {
+          let idle = 0_u64;
+        }
+      }
+    }
+  }
+  return 0_u64;
+}
+"#);
+    show("three-inner", r#"fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= 1000000_u64;
+  requires steps <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    let total = 0_u64;
+    for (i in 0_u64..steps) {
+      for (
+        j in 0_u64..steps,
+        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
+      ) {
+        if 0_u64 < i {
+          if 0_u64 < j {
+            let at = seen^[0_u64];
+            if at < 1000000_u64 {
+              let p = base + at;
+              if p < out^.len {
+                let v = out^[p];
+                set total = total +wrap v;
+              }
+            }
+          }
+        }
+        let near = seen^[j];
+        if near >= 4_u64 {
+          loop @spin {
+            let idle = 0_u64;
+          }
+        }
+      }
+      let here = seen^[i];
+      if here >= 4_u64 {
+        loop @halt {
+          let idle = 0_u64;
+        }
+      }
+    }
+  }
+  return 0_u64;
+}
+"#);
+    show("three-middle", r#"fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= 1000000_u64;
+  requires steps <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    let total = 0_u64;
+    for (
+      i in 0_u64..steps,
+      invariant forall mid(x in 0_u64..i): seen^[x] < 4_u64
+    ) {
+      for (j in 0_u64..steps) {
+        if 0_u64 < i {
+          if 0_u64 < j {
+            let at = seen^[0_u64];
+            if at < 1000000_u64 {
+              let p = base + at;
+              if p < out^.len {
+                let v = out^[p];
+                set total = total +wrap v;
+              }
+            }
+          }
+        }
+        let near = seen^[j];
+        if near >= 4_u64 {
+          loop @spin {
+            let idle = 0_u64;
+          }
+        }
+      }
+      let here = seen^[i];
+      if here >= 4_u64 {
+        loop @halt {
           let idle = 0_u64;
         }
       }
