@@ -2255,6 +2255,16 @@ def listRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
       if second then value (m.names pt.pos ++ pi.scope) ((rowExprs m.stmt).headD e)
       else holdRow mk prm src pt act pi m (20 + 2 * i + 1)
 
+/-- The function name of the points that stand for supplied entries. No
+source declares it, since a function's name is an IDENT. -/
+def suppliedFn := "%supplied"
+
+/-- The reason at the entry of a supplied definition in a code that links
+none: `LinkedCode` enters the definition instead. -/
+def whyUnlinked : String := "a supplied definition the code does not link"
+
+def noFunctionText (fn : String) : String := s!"no function {fn}"
+
 /-- The row at an ordinary source point [GRAM-13]. A member entry first needs
 its site to select the saved caller and redirect the successor. A statement
 that moves a part out of a binding takes the row that ends the binding and
@@ -2265,7 +2275,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
     (pt : SourcePt) (act : ActId) : Row Q :=
   match pt.caller, src.fn? pt.fn with
   | some _, _ => .outside "a member entry without its site"
-  | none, none => .outside s!"no function {pt.fn}"
+  | none, none => .outside (if pt.fn = suppliedFn then whyUnlinked else noFunctionText pt.fn)
   | none, some f =>
     match info f pt.pos with
     | none => .outside whyNormalExit

@@ -19,12 +19,11 @@ records (#762). Four things stand between them.
 1. The construct table's rows do not meet `RealizesProgram` (#1225).
 2. `RealizesCalls` admits no overlapped member that completes (#1838).
 3. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
-   item that owes each where one does. No item owes two of them that whole
-   programs need. No row makes a tail transfer for `return musttail f(..)`.
-   None calls a function whose definition the build or the host supplies:
-   `Rows.lean` makes no host call, takes no host input, ends no execution and
-   links no definition of `Prelude/Supplied.lean`, so the trusted base's
-   conditions on both speak of no step of a program yet.
+   item that owes each. One of them stands at every call of a
+   function whose definition the build supplies: the rows enter the definition
+   and `LinkedCode` runs it, but `Reader.code` links none
+   (`whyUnlinked`, #1848), so the trusted base's conditions on those
+   definitions speak of no step of a program yet.
 4. The statements of the chapters start an execution at `Machine.start`, so an
    entry with parameters, which `startWith` begins, is outside the
    composition (#1824).

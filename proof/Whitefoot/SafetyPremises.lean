@@ -203,10 +203,7 @@ structure ContextPremises : Prop where
   out (`StopOwner.unmodeled`). It is false of an accepted program that uses
   one of those forms, and goes away as each row is written; no part excludes
   such a reason. `stopTable` lists them, each with the item that owes its
-  row. No item owes five: a `musttail` call, a call of a function whose
-  definition the build or the host supplies, a result list bound from such a
-  call or from a starting call, a returned list that holds a call, and an
-  object made as a whole statement or in such a list.
+  row.
 - `named`: no other reason is reached. The rows' own reasons are all in the
   table (`Fixtures/StuckOwners.lean`); an operation or a forwarding outcome
   the reader supplies may give a text of its own (`Params`, #762). -/

@@ -20,10 +20,6 @@ inductive CallName where
   | supplied (index : Nat)
   | host (fn : Fn Ty RelClause) (ends : Bool := false)
 
-/-- The function name of the points that stand for supplied entries. No
-source declares it, since a function's name is an IDENT. -/
-def suppliedFn : String := "%supplied"
-
 /-- The point a row enters the supplied definition of an index at. -/
 def suppliedPt (i : Nat) : SourcePt := { fn := suppliedFn, pos := [i] }
 

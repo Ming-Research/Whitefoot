@@ -104,7 +104,9 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a member that is no call of a function of the source",
      .exact "no function of the site",
      .exact "a member with no call of a function of the source",
-     .exact "a member that is no expression statement"]),
+     .exact "a member that is no expression statement",
+     -- A waiting host function takes a reference, which no start passes.
+     .exact "a start of a host function"]),
    (.operations,
     [.around "the domain of " "'s row does not hold at its operands",
      .exact "a subscript past the elements of a range reference"]),
@@ -134,6 +136,10 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a counted loop endpoint that is no u64",
      .exact "a counted loop binder that is no u64",
      .exact "array_filled's value is not of its element type",
+     .exact "an argument whose value is not of its parameter's mode",
+     .exact "a call whose arguments are not one for each parameter",
+     .exact "the end of the execution by a call without one status",
+     .exact "an operation on a reference",
      .around "no row of " " takes these operands"]),
    (.form,
     [.exact "an integer literal with no integer suffix",
@@ -165,6 +171,10 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "no row at this point",
      .exact "a call with no callee",
      .exact "an entry place waits for part L4",
+     .exact "a result of no call to release",
+     .exact "a result list's stage past its expressions",
+     .around "" " is called through its record",
+     .around "" " names no row of the operation table",
      .around "no function " ""]),
    (.unmodeled,
     -- A run of elements, and leaving an atomic statement by a jump (#1834).
@@ -185,20 +195,18 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .around "the name " " is not in scope",
      .exact "array_filled's type arguments are outside the provisional rows",
      .exact "array_filled takes an element type and a count, and one value",
-     -- `return musttail f(..)`, whose row no item owes; a call of a function
-     -- whose definition the build or the host supplies gives this reason too.
+     -- A call in an atomic statement's guard (#1848). The second is also given where the reader names no instance of the callee
+     -- (`Params.target`).
      .exact "a function call outside a call position",
-     -- Such a call, by what its arguments, its results or its name are taken
-     -- for. No item owes its row.
-     .exact "an operation on a reference",
-     .around "" " is called through its record",
-     .around "" " names no row of the operation table",
-     -- Such a call, or a starting call, bound to a result list. No item owes
-     -- its row.
+     .around "no instance of " " at a call position here",
+     -- The entry of a definition the build supplies, in a code that links none.
+     -- `LinkedCode` enters it; the reader's code does not link (#1848).
+     .exact whyUnlinked,
+     -- A starting call bound to a result list (#1848).
      .exact "a result list bound from no function",
-     -- `return f(..), b`, and an object made as a whole statement or in such
-     -- a list. No item owes their rows.
-     .exact "a result list holding a call waits for part L13",
+     -- An object made as a whole statement or in a result list, by a reader
+     -- that takes its function for an operation and not for one with no source
+     -- body (#1848).
      .exact "an object's creation or share whose handle no binding, assignment, delivery or return takes"])]
 
 /-- The part whose judgments exclude a stuck reason, or none for a reason of
