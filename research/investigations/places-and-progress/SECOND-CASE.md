@@ -245,8 +245,8 @@ Their own check is coverage.
 **The state table's acceptance over a source.** The source check first
 checks incoming control flow, matches calls against the symbolic code's
 calls and checks the formation of the arguments. The decider walks the
-ordinary calls' continuations and the starts of `spawn` and checks each call's `owedAtCall` in the caller's state
-with part L7's `firstUnderived`.
+ordinary calls' continuations and the starts of `spawn` and checks each
+call's `owedAtCall` in the caller's state with part L7's `firstUnderived`.
 
 **The two proof goals.**
 - By a kernel walk of the rows' code: no stuck strand or race, every end
