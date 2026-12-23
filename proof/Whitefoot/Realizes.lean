@@ -2831,11 +2831,6 @@ def ownedFits (tc : TypeCells Ty) (t : Ty) : Held → Bool
   | .owned v => fitsTy tc t v
   | _ => false
 
-/-- Whether no two places of a list overlap. -/
-def placesApart : List Place → Bool
-  | [] => true
-  | q :: rest => rest.all (fun r => !q.overlaps r) && placesApart rest
-
 /-- Whether a host call of function `f` that passes `passed` writes the places
 `writes`, those its row's `writes` entries select, in their order
 (`hostWriteTargets`), and each holds, in the store `store` the row leaves, an
