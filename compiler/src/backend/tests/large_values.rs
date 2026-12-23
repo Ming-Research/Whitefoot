@@ -6,8 +6,9 @@
 //! clang, not in the emitted text, so these cases count the instructions of
 //! the optimized assembly at two lengths.
 
+use super::system::with_parallel_ir;
 use super::{BoundedOutput, clang, compile_and_run_with, emit, emit_with_overlap, test_directory};
-use crate::HOST_OPTIMIZATION_ARGUMENTS;
+use crate::{HOST_OPTIMIZATION_ARGUMENTS, IrInstruction, IrOperation};
 
 /// Both lengths are past every small-size expansion clang applies to a copy, a
 /// fill or a stack probe, so equal programs give equal instruction counts.
@@ -267,6 +268,25 @@ fn moving_large_values_costs_no_instruction_per_element() {
 
 #[test]
 fn a_split_reduction_beside_a_large_array_costs_no_instruction_per_element() {
+    // The case is about the ancestor copy, so the leaf must reference its
+    // block through one.
+    with_parallel_ir(&at_length(REDUCED, LENGTHS[0]), |program| {
+        assert!(
+            program
+                .functions()
+                .iter()
+                .flat_map(|function| function.blocks())
+                .flat_map(|block| block.instructions())
+                .any(|instruction| matches!(
+                    instruction,
+                    IrInstruction::Define {
+                        operation: IrOperation::IndexedReference { roots, .. },
+                        ..
+                    } if roots.iter().any(|root| root.path.len() > 1)
+                )),
+            "no leaf copies the struct above its block"
+        );
+    });
     assert_length_free(REDUCED, emit_with_overlap);
 }
 
