@@ -10373,8 +10373,10 @@ event (firstUpdate's `entry` and `holder` premises). `ownerSlot` and
 waiting frame whose live binding holds E's root agrees with holes that do not
 cover E, since `waitsHeld` keeps each place the frame above writes apart from
 its protected destinations, and its `liveFit` counts the slot filled through
-`windowShapedExcept`; for the root frame `EntryRealized` gives the place filled
-as the execution starts. The
+`windowShapedExcept`. The first frame of a strand reaches such a place only in
+the storage of the entry's caller, which no frame runs; there
+`ReturnPlaces.callerFit` (`CallerShaped.lean`) gives at every machine a value
+of the binding's type, filled but where a call's result is awaited. The
 holder machinery the plan first cited does not carry this over the row's
 accesses: `RowEdit.classified` classifies an access against a selection's
 storage steps, and `RowKept.fit_place` exempts every reached entry target. The
