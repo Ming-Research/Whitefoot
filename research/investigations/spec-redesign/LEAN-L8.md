@@ -2228,10 +2228,12 @@ window through another.
 
 **What an assembly owes.** Whoever proves `Describes` for a program supplies
 the `SymRun`, and with it `writesAlike` and `shownAlike` at each call, under
-every valuation the run admits. The composition (item 893) takes the `SymRun`
-as given. The argument below is not proved. It carries one invariant along the
-run: the version of a formal's referent and the store have the same shape, and
-differ only at or below a place written through another root.
+every valuation the run admits. That is the step that connects a concrete
+program to the model. No part proves either premise yet. The composition (item
+893) takes the `SymRun` as given. The argument below is not proved. It carries
+one invariant along the run: the version of a formal's referent and the store
+have the same shape, and differ only at or below a place written through
+another root.
 
 | Where the valuation comes from | Why the invariant holds after it |
 | --- | --- |
