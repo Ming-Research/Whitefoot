@@ -336,13 +336,16 @@ fn shape(which: usize, levels: usize) -> String {
 fn explore_shape(which: usize, most: usize) {
     let mut line = format!("SHAPE {which}:");
     for levels in 4..=most {
+        let start = std::time::Instant::now();
         let posed = Posed::of(&shape(which, levels), "probe");
+        let compiled = start.elapsed();
         let work = |forms_all, ceiling| {
             let mut state = posed.kept.state().expect("state").tried(ceiling, Trial { forms_all, ..Trial::default() });
             let (work, _, goal) = super::reads::formed_with_work(&posed, &mut state, "same");
             (work, is_over(&state, only_value(&goal)))
         };
         let _ = write!(line, " {levels}={:?}/{:?}/{:?}", work(false, 8), work(false, 32), work(true, 32));
+        let _ = write!(line, "({compiled:.1?}, {:.1?})", start.elapsed());
         eprintln!("{line}");
     }
     panic!("{line}");
@@ -352,9 +355,9 @@ fn explore_shape_0() { explore_shape(0, 11); }
 #[test]
 fn explore_shape_1() { explore_shape(1, 11); }
 #[test]
-fn explore_shape_2() { explore_shape(2, 9); }
+fn explore_shape_2() { explore_shape(2, 6); }
 #[test]
-fn explore_shape_3() { explore_shape(3, 9); }
+fn explore_shape_3() { explore_shape(3, 6); }
 #[test]
 fn explore_shape_4() { explore_shape(4, 10); }
 #[test]
