@@ -121,7 +121,7 @@ theorem onward (T : Taken R m st f callers u evs ctl M1 fn j b node) {n : P} {k 
 
 end Taken
 
-theorem goto (T : Taken R m st f callers u evs (.goto n) M1 fn j b node)
+theorem goto {n : P} (T : Taken R m st f callers u evs (.goto n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers (.goto n)
       accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) : Count R (fun _ => 0) m₂ := by
   have strands := goto_strands hss
@@ -261,7 +261,7 @@ theorem joinOne {dest : Place} {n : P} (T : Taken R m st f callers u evs (.joinO
   have root : dest.root = .binding f.act x := congrArg Place.root own
   have quiet : Quiet u dest := dest_quiet T.reach T.run T.running T.row.hfr T.res List.mem_cons_self
     (x := x) root
-  have store := joinOne_store hss
+  have store := ControlSame.joinOne_store hss
   have mv : Moves st.id st.holding [] [] (fun _ => 0) (fun _ => 0) M1 m₂ := by
     simp only [applyControl] at hss
     split at hss
@@ -357,7 +357,7 @@ theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn
     BinderSet.label_binder j (List.getElem?_eq_some_iff.mp T.row.rf.hn).1 xe hl
   obtain ⟨t, decl, walk⟩ := T.count.binders o _
     ⟨f, b, xe, ⟨st, T.row.hmem, T.top, fn, j, T.row.rf.point, T.row.rf.body, binder⟩, hroot, rfl⟩
-  have store := (atomicEnd_store hss).trans T.row.hM1
+  have store := (ControlSame.atomicEnd_store hss).trans T.row.hM1
   have fits : ∀ v, u.root? (.state o) = some (.owned v) → fitsTy R.tc t v = true := by
     intro v root
     have all := OpenStates.row_fit T.reach T.run (OpenStates.openFit T.reach T.run) T.running T.row.hfr T.res
@@ -432,7 +432,7 @@ theorem scopeExit {es : List Root} {rs : List (Place × (Owned → List ObjId))}
       (.scopeExit es rs n) accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) :
     Count R (fun _ => 0) m₂ := by
   have strands := scopeExit_out hss
-  have store := (scopeExit_store hss).trans T.row.hM1
+  have store := (ControlSame.scopeExit_store hss).trans T.row.hM1
   rw [T.row.hM1s] at strands
   have mv : Moves st.id st.holding [] [] (fun _ => 0) (fun _ => 0) M1 m₂ := by
     simp only [applyControl] at hss
@@ -508,7 +508,9 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
     exact (((bound.trans (.emit _ _ _)).trans (.setCounts _ _ _)).trans (.setStrand _ _)).weaken
       (fun _ h => by simpa using h) (fun _ h => h) fun _ => by simp
   have nil : m.strands ++ [] = m.strands := List.append_nil _
-  refine T.count.next (extra := []) T.live (T.moves.trans mv) T.row.hmem rfl (by exact rfl) (by rw [nil]; exact strands)
+  have strands' := strands
+  rw [← nil] at strands'
+  refine T.count.next (extra := []) T.live (T.moves.trans mv) T.row.hmem rfl (by exact rfl) strands'
     (by rw [nil]; exact T.nodup) rfl (fun _ h => by cases h) (fun q => ?_) (fun _ h no => (no h).elim)
     (.empty T.row.hpend0) (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
     (fun x hx => ?_) (fun x hx ne => ?_) (fun x _ _ c => ?_) (fun i hi => ?_) back
@@ -572,7 +574,7 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
   have unclaimed : child ∉ claimed m.strands := fun h => by
     obtain ⟨y, hy, eq⟩ := claimed_strand T.reach h
     exact apart y hy eq
-  refine T.count.next T.live (T.moves.trans mv) T.row.hmem rfl rfl strands nd rfl (fun S hS => ?_) (fun q => ?_)
+  refine T.count.next T.live (T.moves.trans mv) T.row.hmem rfl (by exact rfl) strands nd rfl (fun S hS => ?_) (fun q => ?_)
     (fun _ h no => (no h).elim) (.empty T.row.hpend0) (fun _ h => by cases h)
     (fun q _ owes => (owes.not_empty T.row.hpend0).elim) (fun x hx => ?_) (fun x hx ne => ?_) (fun x _ eq c => ?_)
     (fun i hi => ?_) back

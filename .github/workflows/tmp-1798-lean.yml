@@ -46,7 +46,7 @@ jobs:
           timeout 2100 lake build $(grep -v '^#' "$GITHUB_WORKSPACE/.github/workflows/tmp-1798-targets.txt") > "$RUNNER_TEMP/build.txt" 2>&1
           code=$?
           grep -oE '✔ .*|✖ .*|⚠ .*' "$RUNNER_TEMP/build.txt" | grep -E 'Built' | grep -oE '[A-Za-z.0-9]+ \([0-9.]+s\)' | sort -t'(' -k2 -rn | head -12
-          awk '/^error:/{p=60} /^(✔|⚠|✖|ℹ|warning:|info:)/{p=0} p>0{print; p--}' "$RUNNER_TEMP/build.txt" | cut -c1-900 | head -900
+          awk '/^error:/{p=60} /^(✔|⚠|✖|ℹ|warning:|info:)/{p=0} p>0{print; p--}' "$RUNNER_TEMP/build.txt" | cut -c1-900 | grep -vE "^ +(readOnly|completed|member|starter|redirect|within|withinReadOnly|resultTo|result|resultRelease|steps|holding|pending|mode|id)( :=|,)|:= st\.(steps|completed|result|within)" | head -900
           grep -E '^warning: Whitefoot/OwnProofs/(Strand|Count|Handle|Terminal|Return|ReleaseWalks|Handles)' "$RUNNER_TEMP/build.txt" | cut -c1-200 | head -40
           grep -A8 'depends on axioms' "$RUNNER_TEMP/build.txt" | head -20
           grep '^- ' "$RUNNER_TEMP/build.txt" | tail -20
