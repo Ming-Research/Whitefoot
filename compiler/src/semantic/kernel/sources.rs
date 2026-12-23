@@ -53,7 +53,7 @@ use super::derive::{Outcome, Shortcuts, add};
 use super::invariant;
 use super::state::Types;
 use derivation::{Derivation, One};
-use obligations::{DraftKind, ObligationKey, RecordKind};
+use obligations::{DraftKind, ExitRecords, ObligationKey, RecordKind};
 use operations::{IntegerStep, Mode};
 use payloads::{Origin, Payload};
 
@@ -112,7 +112,8 @@ pub(crate) struct Answer {
     pub(crate) order: usize,
 }
 
-/// A postcondition record's answer at one exit [REL-6].
+/// The answer at one exit of a postcondition's record or of the record of a
+/// subscript it reads [REL-6].
 #[derive(Clone, Debug)]
 pub(crate) enum ExitAnswer {
     Judged { point: Point, answer: Box<Answer> },
@@ -183,7 +184,8 @@ pub(crate) enum Unsupported {
 }
 
 /// A goal the walk formed with no checker record, where it is posed and how
-/// the derivation answered it. A range clause's decides its function's
+/// the derivation answered it. A goal of a clause without a record, a range
+/// clause or one the active formation stops at, decides its function's
 /// verdict as a record's answer does; the corpus audit and the report of
 /// goals proved in a contradictory state read the others.
 #[derive(Clone, Debug)]
@@ -195,9 +197,20 @@ pub(crate) struct Drafted {
     /// a goal of any other kind.
     pub(crate) carried: Option<CarriedAt>,
     pub(crate) answer: Answer,
-    /// The construct that owes a range clause's goal and the node the clause
-    /// is formed from, which its rejection names [REL-6].
-    pub(crate) owed: Option<(NodePath, NodePath)>,
+    /// What owes the goal of a clause without a record, which its rejection
+    /// names [REL-6].
+    pub(crate) owed: Option<OwedBy>,
+}
+
+/// What owes the goal of a clause without a record.
+#[derive(Clone, Debug)]
+pub(crate) struct OwedBy {
+    /// The construct that owes it, or the subscript whose bound it is.
+    pub(crate) site: NodePath,
+    /// The node the clause is formed from.
+    pub(crate) clause: NodePath,
+    /// The statement of the exit a postcondition's goal is owed at.
+    pub(crate) exit: Option<NodePath>,
 }
 
 /// The identity of a carried invariant's goal [DIAG-2]: its key, and for one
@@ -240,9 +253,10 @@ pub(crate) struct Sources {
     /// postcondition no exit selects, where the entry state is not
     /// contradictory: condition 7 of [REL-5] fails for each.
     pub(crate) unselected: Vec<u32>,
-    /// The clause of each range postcondition no exit selects, where the
-    /// entry state is not contradictory, for which condition 7 fails too.
-    pub(crate) unselected_ranges: Vec<NodePath>,
+    /// The clause of each postcondition without a record no exit selects,
+    /// where the entry state is not contradictory, for which condition 7
+    /// fails too.
+    pub(crate) unselected_clauses: Vec<NodePath>,
     /// Whether the function owes or takes a type invariant written as a
     /// range clause [INV-2].
     pub(crate) range_invariant: bool,
@@ -495,8 +509,8 @@ pub(crate) struct Walk<'c> {
     /// The place steps a record has claimed: block, instruction, step and
     /// conjunct.
     pub(crate) claimed: HashSet<(usize, usize, usize, u8)>,
-    /// How many exits owe each postcondition record.
-    exits: HashMap<u32, usize>,
+    /// The records the function's reachable exits answer.
+    exits: ExitRecords,
     /// Why a record of this block's kinds stopped.
     stops: HashMap<u32, Unsupported>,
     /// Where each value a read or an operation gave comes from, in walk
@@ -518,8 +532,8 @@ pub(crate) struct Walk<'c> {
     /// The carried invariants a record answered at a site: the site's block
     /// and index, and which of the site's obligations each is.
     pub(crate) carried: HashSet<(usize, usize, invariant::identity::CarriedIdentity)>,
-    /// The node of each range postcondition some exit selects.
-    pub(crate) selected_ranges: HashSet<NodePath>,
+    /// The node of each postcondition without a record some exit selects.
+    pub(crate) selected_clauses: HashSet<NodePath>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
     pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch<'c>>>,
     #[cfg(test)]
@@ -537,28 +551,14 @@ impl<'c> Walk<'c> {
     fn new(state: &mut State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
         state.note_sources();
         let function = context.function;
-        // A record owes an answer at each reachable exit, the exits the walk
-        // visits.
-        let mut exits: HashMap<u32, usize> = HashMap::new();
-        for (index, block) in state.form().blocks.iter().enumerate() {
-            let id = IrBlockId::from_index(index).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
-            if !state.reachable(id) {
-                continue;
-            }
-            for instruction in &block.instructions {
-                if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Postcondition { record, .. })) =
-                    instruction
-                {
-                    *exits.entry(*record).or_default() += 1;
-                }
-            }
-        }
         let answers = function
             .obligations
             .iter()
             .map(|record| match obligations::kind(function, record) {
                 RecordKind::Other => Slot::Other,
-                RecordKind::Postcondition | RecordKind::CarriedPostcondition => Slot::Exits(Vec::new()),
+                RecordKind::Postcondition
+                | RecordKind::CarriedPostcondition
+                | RecordKind::RelationBounds(RelationPlace::Postcondition) => Slot::Exits(Vec::new()),
                 _ => Slot::Unanswered,
             })
             .collect();
@@ -572,14 +572,14 @@ impl<'c> Walk<'c> {
             guards: HashMap::new(),
             judged: 0,
             claimed: HashSet::new(),
-            exits,
+            exits: ExitRecords::of(state, function)?,
             stops: HashMap::new(),
             origins: HashMap::new(),
             checked: HashMap::new(),
             spelled: HashMap::new(),
             named: HashMap::new(),
             carried: HashSet::new(),
-            selected_ranges: HashSet::new(),
+            selected_clauses: HashSet::new(),
             batches: HashMap::new(),
             #[cfg(test)]
             atomic_guard_facts: false,
@@ -594,15 +594,20 @@ impl<'c> Walk<'c> {
         let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
         // The carried requirements hold after the written ones, which the
         // walk adds as it reaches their instructions.
-        let entry = (state.order().first() == Some(&block)).then(|| invariant::boundary::entry_index(ir));
+        let first = state.order().first() == Some(&block);
+        let entry = first.then(|| invariant::boundary::entry_index(ir));
+        let requirements = if first { contracts::unrecorded_requirements(self, state, ir) } else { Vec::new() };
+        let mut requirements = requirements.into_iter().peekable();
         if let Some(inputs) = form.analysis.loops.get(&id.0) {
             loops::header(state, derivation, block)?;
             invariant::header::base(self, state, derivation, id, inputs)?;
         }
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index)?;
+            while let Some((_, contract)) = requirements.next_if(|(from, _)| *from == index) {
+                contracts::unrecorded_requirement(self, state, derivation, point, contract)?;
+            }
             if entry == Some(index) {
-                contracts::range_requirements(self, state, derivation, point)?;
                 invariant::boundary::entry(self, state, point)?;
             }
             match instruction {
@@ -618,14 +623,16 @@ impl<'c> Walk<'c> {
             }
         }
         let end = Point::at(block, ir.instructions.len())?;
+        for (_, contract) in requirements {
+            contracts::unrecorded_requirement(self, state, derivation, end, contract)?;
+        }
         if entry == Some(ir.instructions.len()) {
-            contracts::range_requirements(self, state, derivation, end)?;
             invariant::boundary::entry(self, state, end)?;
         }
         branches::terminator(self, state, end, &ir.terminator)?;
         invariant::header::next(self, state, derivation, id)?;
         if let IrTerminator::Return { value, .. } = &ir.terminator {
-            contracts::range_exits(self, state, derivation, end, *value)?;
+            contracts::unrecorded_exits(self, state, derivation, end, *value)?;
             invariant::boundary::exit(self, state, derivation, end, *value)?;
         }
         Ok(())
@@ -748,9 +755,13 @@ impl<'c> Walk<'c> {
         {
             // The header's batch answers it as the walk enters the header.
             Some(RecordKind::HeaderInvariant) => return Ok(()),
-            // The relation that reads the subscript answers its bound.
+            // The relation that reads the subscript answers its bound: a
+            // postcondition's at the exits, whatever its record's place in
+            // the body.
             Some(
-                RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant)
+                RecordKind::RelationBounds(
+                    RelationPlace::Postcondition | RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant,
+                )
                 | RecordKind::CertificateBounds,
             ) => return Ok(()),
             Some(RecordKind::LocalInvariant) => return invariant::local::record(self, state, derivation, point, record),
@@ -865,7 +876,11 @@ impl<'c> Walk<'c> {
             point,
             carried,
             answer,
-            owed: drafted.site.zip(drafted.relation),
+            owed: drafted.site.zip(drafted.relation).map(|(site, clause)| OwedBy {
+                site,
+                clause,
+                exit: kind.at_exit().then(|| obligations::exit_statement(state, point)).flatten().cloned(),
+            }),
         };
         if obligations::DRAFT_ONLY_KINDS.contains(&entry.kind) {
             self.sources.draft_only.push(entry);
@@ -897,7 +912,9 @@ impl<'c> Walk<'c> {
         })
     }
 
-    /// Answers a postcondition record at one exit [REL-6].
+    /// Answers at one exit a postcondition's record and the records of the
+    /// subscripts it reads there [REL-4, REL-6]. The contract says what the
+    /// exit owes, and each answer is then filed under its record.
     fn exit(
         &mut self,
         state: &mut State<'_>,
@@ -909,35 +926,73 @@ impl<'c> Walk<'c> {
         if !matches!(self.sources.answers.get(record as usize), Some(Slot::Exits(_))) {
             return Ok(());
         }
-        let answer = match contracts::exit_goal(self, state, point, record, value)? {
-            Ok(None) => ExitAnswer::NotSelected { point },
-            Ok(Some(formed)) => {
-                let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
-                    self.stops.insert(record, Unsupported::RangeClause);
-                    return Ok(());
-                };
-                let payload = payloads::payload(self, state, point, &formed, &judged)?;
-                let contradictory = self.vacuous(state, derivation, point, &judged.outcome)?;
-                ExitAnswer::Judged {
-                    point,
-                    answer: Box::new(Answer {
-                        goal: formed.goal,
-                        outcome: judged.outcome,
-                        contradictory,
-                        payload,
-                        order: self.next_order(),
-                    }),
+        let function = self.context.function;
+        let reads = self.exits.reads_at(state, function, point, record).to_vec();
+        match contracts::clause_at_exit(self, state, point, record, value)? {
+            Err(unsupported) => {
+                for record in reads.into_iter().chain([record]) {
+                    self.stop(record, unsupported.clone());
                 }
             }
-            Err(unsupported) => {
-                self.stops.insert(record, unsupported);
-                return Ok(());
+            Ok(None) => {
+                for record in reads.into_iter().chain([record]) {
+                    self.file(record, ExitAnswer::NotSelected { point });
+                }
             }
-        };
+            Ok(Some(owed)) => {
+                for (node, formed) in owed.reads {
+                    let answer = self.at_exit(state, derivation, point, formed)?;
+                    let read = reads
+                        .iter()
+                        .copied()
+                        .find(|read| function.obligations.get(*read as usize).is_some_and(|entry| entry.site == node));
+                    match (read, answer) {
+                        (Some(read), Ok(answer)) => self.file(read, ExitAnswer::Judged { point, answer: Box::new(answer) }),
+                        (Some(read), Err(unsupported)) => self.stop(read, unsupported),
+                        (None, Ok(answer)) => self.sources.unrecorded.push(Drafted {
+                            kind: DraftKind::PostconditionReads,
+                            point,
+                            carried: None,
+                            answer,
+                            owed: None,
+                        }),
+                        (None, Err(unsupported)) => self.sources.unformed.push(unsupported),
+                    }
+                }
+                match self.at_exit(state, derivation, point, owed.instance)? {
+                    Ok(answer) => self.file(record, ExitAnswer::Judged { point, answer: Box::new(answer) }),
+                    Err(unsupported) => self.stop(record, unsupported),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Files one exit's answer under `record`.
+    fn file(&mut self, record: u32, answer: ExitAnswer) {
         if let Some(Slot::Exits(exits)) = self.sources.answers.get_mut(record as usize) {
             exits.push(answer);
         }
-        Ok(())
+    }
+
+    /// The answer to one goal owed at the exit `point`; why it has none,
+    /// where the goal is not formed or the derivation declines it.
+    fn at_exit(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        formed: Result<obligations::Formed, Unsupported>,
+    ) -> Result<Result<Answer, Unsupported>, StateFailure> {
+        let formed = match formed {
+            Ok(formed) => formed,
+            Err(unsupported) => return Ok(Err(unsupported)),
+        };
+        let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
+            return Ok(Err(Unsupported::RangeClause));
+        };
+        let payload = payloads::payload(self, state, point, &formed, &judged)?;
+        self.answer(state, derivation, point, formed.goal, judged.outcome, payload).map(Ok)
     }
 
     /// Whether a goal with `outcome` at `point` is proved in a contradictory
@@ -1229,10 +1284,10 @@ impl<'c> Walk<'c> {
     /// The sources, each record of this block's kinds answered or listed.
     fn finish(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
         self.collect(state)?;
-        let unselected = !self.sources.unselected.is_empty() || !self.sources.unselected_ranges.is_empty();
+        let unselected = !self.sources.unselected.is_empty() || !self.sources.unselected_clauses.is_empty();
         if unselected && Self::uninhabited(state, derivation)? {
             self.sources.unselected.clear();
-            self.sources.unselected_ranges.clear();
+            self.sources.unselected_clauses.clear();
         }
         Ok(self.sources)
     }
@@ -1246,7 +1301,8 @@ impl<'c> Walk<'c> {
         let Some(block) = state.form().blocks.get(entry) else {
             return Ok(false);
         };
-        let point = Point::at(entry, invariant::boundary::entry_index(block))?;
+        let entered = payloads::entry_point(state).map_or(0, |entry| entry.index);
+        let point = Point::at(entry, invariant::boundary::entry_index(block).max(entered))?;
         derivation.contradictory(state, point)
     }
 
@@ -1254,31 +1310,16 @@ impl<'c> Walk<'c> {
     /// exit selects that condition 7 of [REL-5] asks an exit for: a routed
     /// postcondition of a type invariant [INV-2] may have none. Every return
     /// owes every postcondition, so one owed nowhere is that of a body no
-    /// return of which is reachable, and no exit selects it either.
+    /// return of which is reachable, and no exit selects it either. The
+    /// record of a subscript a postcondition reads belongs to one exit, and
+    /// is answered where that exit selects another variant or is not reached.
     fn collect(&mut self, state: &State<'_>) -> Result<(), StateFailure> {
         let function = self.context.function;
-        let vacuous = |record: u32| {
-            function
-                .obligations
-                .get(record as usize)
-                .and_then(|entry| match entry.subject {
-                    ObligationSubject::Postcondition { relation_ordinal } => {
-                        function.postconditions.get(relation_ordinal as usize)
-                    }
-                    _ => None,
-                })
-                .is_some_and(|postcondition| postcondition.selector.vacuous_when_unselected())
+        let needs_exit = |record: u32| {
+            obligations::postcondition(function, record)
+                .is_some_and(|postcondition| !postcondition.selector.vacuous_when_unselected())
         };
-        let form = state.form();
-        let origin_of = |point: Point| -> Option<&NodePath> {
-            let node = form
-                .blocks
-                .get(point.block.index())?
-                .origins
-                .get(point.index)?
-                .node;
-            form.analysis.nodes.get(node.index())
-        };
+        let statement = |exit: &ExitAnswer| obligations::exit_statement(state, exit.point()).map(NodePath::components);
         for (record, slot) in self.sources.answers.iter_mut().enumerate() {
             let record = u32::try_from(record).map_err(|_| StateFailure("too many records".to_owned()))?;
             match slot {
@@ -1287,16 +1328,12 @@ impl<'c> Walk<'c> {
                     self.sources.unanswered.push((record, why));
                 }
                 Slot::Exits(exits) => {
-                    exits.sort_by(|left, right| {
-                        origin_of(left.point())
-                            .map(NodePath::components)
-                            .cmp(&origin_of(right.point()).map(NodePath::components))
-                    });
-                    let owed = self.exits.get(&record).copied().unwrap_or(0);
-                    if exits.len() < owed {
+                    exits.sort_by(|left, right| statement(left).cmp(&statement(right)));
+                    let owed = self.exits.owed.get(&record).copied().unwrap_or(0);
+                    if exits.len() < owed || self.stops.contains_key(&record) {
                         let why = self.stops.remove(&record).unwrap_or(Unsupported::Unreached);
                         self.sources.unanswered.push((record, why));
-                    } else if !vacuous(record)
+                    } else if needs_exit(record)
                         && exits.iter().all(|exit| matches!(exit, ExitAnswer::NotSelected { .. }))
                     {
                         self.sources.unselected.push(record);
@@ -1312,12 +1349,12 @@ impl<'c> Walk<'c> {
                 Slot::Other | Slot::One(_) | Slot::Certified => {}
             }
         }
-        self.sources.unselected_ranges = self
+        self.sources.unselected_clauses = self
             .context
             .contracts
             .postconditions(self.context.function.id)
             .iter()
-            .filter(|contract| contract.range && !self.selected_ranges.contains(&contract.node))
+            .filter(|contract| !contract.recorded() && !self.selected_clauses.contains(&contract.node))
             .map(|contract| contract.node.clone())
             .collect();
         Ok(())

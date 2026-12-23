@@ -441,6 +441,42 @@ pub(super) fn restated(
         .then_some(declarations)
 }
 
+/// `text`, which a postcondition writes, as a requirement writes the same
+/// values: `entry(rows)` names there what `rows` does where the body is
+/// entered [MSR-3].
+pub(super) fn at_entry(text: &str) -> String {
+    const FORMER: &str = "entry(";
+    let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
+    let mut plain = String::with_capacity(text.len());
+    // Whether each parenthesis still open is an entry former's.
+    let mut formers = Vec::new();
+    let mut skip = 0;
+    let mut within = false;
+    for (at, symbol) in symbols(text) {
+        if at < skip {
+            continue;
+        }
+        if !within && text[at..].starts_with(FORMER) {
+            formers.push(true);
+            skip = at + FORMER.len();
+            continue;
+        }
+        within = symbol.starts_with(word);
+        let former = match symbol {
+            "(" => {
+                formers.push(false);
+                false
+            }
+            ")" => formers.pop() == Some(true),
+            _ => false,
+        };
+        if !former {
+            plain.push_str(symbol);
+        }
+    }
+    plain
+}
+
 /// Whether the last selection of `place` is a range [REF-4].
 fn is_slice(place: &str) -> bool {
     let mut depth = 0_usize;
@@ -471,7 +507,7 @@ pub(super) fn conclusion(clause: &str, ordinal: usize, count: usize) -> Option<S
 
 #[cfg(test)]
 mod tests {
-    use super::{Meaning, arguments, conclusion, free_names};
+    use super::{Meaning, arguments, at_entry, conclusion, free_names};
 
     fn at_call(text: &str, meanings: &[(String, Meaning)], call: &str) -> String {
         super::at_call(
@@ -630,5 +666,20 @@ mod tests {
         assert_eq!(conclusion(clause, 0, 2).as_deref(), Some("x[a] < y[b]"));
         assert_eq!(conclusion(clause, 1, 2).as_deref(), Some("min::<u64>(left: a, right: b) == 0_u64"));
         assert_eq!(conclusion(clause, 0, 3), None);
+    }
+
+    /// [MSR-3] only the former goes: what it encloses, every other call and
+    /// a name that ends in its word stay.
+    #[test]
+    fn an_entry_read_is_spelled_as_a_requirement_reads_it() {
+        for (written, plain) in [
+            ("i < entry(rows)^.len", "i < rows^.len"),
+            ("entry(rows)^[entry(at)^.len].len", "rows^[at^.len].len"),
+            ("entry(rows^[(i + 1_u64)].len)", "rows^[(i + 1_u64)].len"),
+            ("reentry(rows)^.len", "reentry(rows)^.len"),
+            ("rows^[i].len", "rows^[i].len"),
+        ] {
+            assert_eq!(at_entry(written), plain);
+        }
     }
 }

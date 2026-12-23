@@ -1162,7 +1162,7 @@ gate must never depend on this research document or its examples.
 
 A hosted timing trial, if authorized after semantic review, uses one driver
 on one CPU and four drivers, with the same instrumented source, base,
-candidate and interleaved twin control on the 14900K CI runner. Use a
+candidate and interleaved twin control on the NUC. Use a
 100 ms threshold and force acquisition queueing longer than that threshold;
 start time is instrumented separately. Proposed trial criterion: no busy
 publication before recorded start + 100 ms; cancellation and publication
