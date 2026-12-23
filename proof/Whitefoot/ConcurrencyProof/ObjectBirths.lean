@@ -344,7 +344,7 @@ theorem birthWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h _ _ _ _ _ _ _ => h.keep rfl rfl rfl
   emit := fun h _ => h.emit _ _
   ended := fun h => h.keep rfl rfl rfl
-  drop := fun h => h.keep rfl rfl rfl
+  drop := fun h _ => h.keep rfl rfl rfl
   write := fun h ok => h.write ok
   counts := fun h _ _ _ _ => h.keep rfl rfl rfl
   call := by
