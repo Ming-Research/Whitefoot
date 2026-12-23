@@ -609,7 +609,7 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   match m[a] {
     Some(value: seen) => {
-      if seen^ != 9_u8 {
+      if seen != 9_u8 {
         return std::process::exit_status(code: 2_u8);
       }
     }
@@ -627,7 +627,7 @@ fn main() -> status: std::process::ExitStatus pure {
   fill(m: &m, keys: &keys);
   match m[b] {
     Some(value: seen) => {
-      if seen^ != 5_u8 {
+      if seen != 5_u8 {
         return std::process::exit_status(code: 5_u8);
       }
     }
