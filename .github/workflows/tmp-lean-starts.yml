@@ -12,11 +12,21 @@ env:
   REPLAY: 68e389425246d8919ac60cd7c56bd9c338c41ad0
 jobs:
   faults:
-    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Time the driver's test on main, before and after its last change
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          git fetch --quiet --depth=1 origin +refs/heads/main:refs/remotes/origin/main 3789e45468c7aface00861c9b9fa99dc02725afe
+          for v in main=origin/main before=3789e45468c7aface00861c9b9fa99dc02725afe after=HEAD; do
+            mkdir "$RUNNER_TEMP/${v%%=*}"; git archive "${v#*=}" | tar -x -C "$RUNNER_TEMP/${v%%=*}"
+          done
+          for i in 1 2 3; do for v in main before after; do
+            (cd "$RUNNER_TEMP/$v" && /usr/bin/time -f "TIME $v %e s wall, %U user, %S system" bash .github/test-proof-check.sh > "$RUNNER_TEMP/$v.log" 2> "$RUNNER_TEMP/$v.err") || { tail -20 "$RUNNER_TEMP/$v.log" "$RUNNER_TEMP/$v.err"; exit 1; }
+            tail -1 "$RUNNER_TEMP/$v.err"
+          done; done
       - run: bash .github/tmp-1820/faults.sh
   cache-test:
     if: ${{ false }}

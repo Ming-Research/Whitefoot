@@ -983,14 +983,13 @@ git config uploadpack.allowFilter true
 printf '/whitefoot-times\n' > proof/.gitignore
 for stem in Base Solo Far; do echo "def x$stem := 1" > "proof/$stem.lean"; done
 for stem in Left Right; do printf 'import Base\ndef x%s := 1\n' "$stem" > "proof/$stem.lean"; done
-: > "$work/tree-names"
-# commit_as NAME [MODULE]: commits a change of the module and names its tree.
+# commit_as NAME MODULE: commits a change of the module and tags it.
 commit_as() {
-    [ -z "${2:-}" ] || echo "-- $1" >> "proof/$2.lean"
-    git add proof
-    git commit -q -m "$1"
-    echo "s/$(git rev-parse HEAD:proof)/$1/g" >> "$work/tree-names"
+    echo "-- $1" >> "proof/$2.lean"
+    git commit -q -a -m "$1"
+    git tag "tree/$1"
 }
+git add proof
 for index in 1 2 3 4 5 6 7 8 9; do commit_as "old$index" Base; done
 commit_as root Base
 git checkout -q -b work
@@ -999,7 +998,7 @@ git checkout -q main
 commit_as main1 Right
 git checkout -q work
 git merge -q --no-edit main
-echo "s/$(git rev-parse HEAD:proof)/merge/g" >> "$work/tree-names"
+git tag tree/merge
 git checkout -q -b other
 commit_as other Solo
 git checkout -q main
@@ -1007,6 +1006,11 @@ commit_as main2 Far
 git checkout -q work
 commit_as head Solo
 git update-ref refs/remotes/origin/main main
+# Each name's tree, as edits that put the names in a key, and the keys' other parts.
+git for-each-ref --format='%(refname):proof %(refname:strip=3)' refs/tags/tree \
+    | git cat-file --batch-check='s/%(objectname)/%(rest)/g' > "$work/tree-names"
+printf 's/%s-Linux-cfg-/%s:/g\n' proof-lake-v2 formal fast-proof-v3 fast > "$work/names"
+cat "$work/tree-names" >> "$work/names"
 tree_of() { sed -n "s|^s/\(.*\)/$1/g\$|\1|p" "$work/tree-names"; }
 start_times() { printf '10000 Base.lean\n%s Left.lean\n30000 Right.lean\n5000 Solo.lean\n40000 Far.lean\n' "$1" > proof/whitefoot-times; }
 # entries [REF:]SPACE:NAME[:SECONDS] ...: what the cache holds; SPACE is formal
@@ -1032,7 +1036,7 @@ expect_start() {
     got=$(perl -0777 -ne '
         my %v = /^(\w+)<<END_OF_KEYS\n(.*?)\nEND_OF_KEYS$/gms;
         print join(" ", $v{kept}, grep { $_ ne "" } $v{key}, split /\n/, $v{restore_keys});
-    ' "$work/start-output" | sed -f "$work/tree-names" | sed -e 's/proof-lake-v2-Linux-cfg-/formal:/g' -e 's/fast-proof-v3-Linux-cfg-/fast:/g')
+    ' "$work/start-output" | sed -f "$work/names")
     [ "$got" = "$3" ] || fail "$1: chose '$got', not '$3': $(cat "$work/start.txt")"
 }
 sources=$(dirname "$script")/proof-sources.pl
@@ -1106,8 +1110,7 @@ expect_keep() {
     matched=${matched/head/$(tree_of head)} matched=${matched/main1/$(tree_of main1)}
     GITHUB_OUTPUT=$work/keep-output perl "$sources" keep "$logs" Linux-cfg "$2" "$3" "$matched" > "$work/keep.txt" 2>&1 \
         || fail "$1: $(cat "$work/keep.txt")"
-    got=$(sed -n '/^key<</{n;p;}' "$work/keep-output" | sed -f "$work/tree-names" \
-        | sed -e 's/proof-lake-v2-Linux-cfg-/formal:/' -e 's/fast-proof-v3-Linux-cfg-/fast:/')
+    got=$(sed -n '/^key<</{n;p;}' "$work/keep-output" | sed -f "$work/names")
     [ "${got:--}" = "$8" ] || fail "$1: kept as '$got', not '$8': $(cat "$work/keep.txt")"
 }
 start_case expect_keep 'a passed formal build' formal none formal:main1 0 narrow - formal:head

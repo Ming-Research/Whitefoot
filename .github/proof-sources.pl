@@ -57,7 +57,6 @@ use warnings;
 use Digest::SHA;
 use Encode qw(decode_utf8 encode_utf8);
 use File::Find;
-use JSON::PP qw(decode_json);
 use List::Util qw(max sum0);
 use Time::HiRes ();
 
@@ -356,6 +355,7 @@ sub parse_key {
 
 sub list_entries {
     my ($config, $use) = @_;
+    require JSON::PP;
     my %entries;
     for my $space ('proof-lake-v2', $use eq 'fast' ? 'fast-proof-v3' : ()) {
         open my $list, '-|', 'gh', 'api', '--paginate', '--slurp',
@@ -363,7 +363,7 @@ sub list_entries {
             or return (undef, "gh did not start: $!");
         my $text = do { local $/; <$list> };
         close $list or return (undef, 'gh ended with status ' . ($? >> 8));
-        my $pages = eval { decode_json($text // '') };
+        my $pages = eval { JSON::PP::decode_json($text // '') };
         return (undef, 'the list is not JSON') unless ref $pages eq 'ARRAY';
         for my $page (@$pages) {
             return (undef, 'the list has no actions_caches') unless ref $page eq 'HASH' && ref $page->{actions_caches} eq 'ARRAY';
