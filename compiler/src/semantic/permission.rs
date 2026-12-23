@@ -1188,14 +1188,6 @@ impl<'check> Program<'check> {
                                 }),
                         );
                     }
-                    let written = footprint.writes[target_start..].iter().map(|access| &access.place);
-                    storage_effects
-                        .released
-                        .extend(target_maps(target, written).into_iter().map(|map| StoragePlace {
-                            place: Some(map),
-                            source: node_path.clone(),
-                            owner: false,
-                        }));
                     footprint
                 });
                 (Some(node_path), None, None, "a set statement", footprint)
@@ -2789,70 +2781,31 @@ fn resolve_storage_places(
     }
 }
 
-/// How many steps of `path` lie at and below its subscript of a map, where it
-/// has one.
-pub(super) fn steps_from_map(path: &[CheckedPlaceStep]) -> Option<usize> {
-    // Of the bases a subscript has, only a map is a nominal type.
-    path.iter()
-        .position(|step| {
-            matches!(step, CheckedPlaceStep::Subscript(index) if matches!(index.base_type, CheckedType::Nominal(_)))
-        })
-        .map(|position| path.len() - position)
-}
-
-/// `place` without its last `steps` steps.
-fn above_steps(mut place: ResolvedPlace, steps: usize) -> ResolvedPlace {
-    place.path.truncate(place.path.len().saturating_sub(steps));
-    place
-}
-
 /// The maps in which forming the reference `expression`, which may be written
 /// through, may add an entry and free an emptied one: no other access of such
-/// a map may run beside it.
+/// a map may run beside it. A path selects entries of a map only by its last
+/// subscript [OP-4].
 pub(super) fn entered_maps(expression: &CheckedExpression) -> Vec<ResolvedPlace> {
-    let (path, entries) = match expression {
+    let (last, entries) = match expression {
         CheckedExpression::BorrowAddressed {
             root,
             writable: true,
             write_places,
             ..
-        } => (&root.path, write_places),
+        } => (root.path.last(), write_places),
         CheckedExpression::BorrowRangeIndex {
             place,
             writable: true,
             write_places,
             ..
-        } => (&place.path, write_places),
+        } => (place.path.last(), write_places),
         _ => return Vec::new(),
     };
-    let Some(steps) = steps_from_map(path) else {
+    // Of the bases a subscript has, only a map is a nominal type.
+    if !matches!(last, Some(CheckedPlaceStep::Subscript(index)) if matches!(index.base_type, CheckedType::Nominal(_))) {
         return Vec::new();
-    };
-    entries
-        .list(Listing::HandOver)
-        .into_iter()
-        .map(|entry| above_steps(entry, steps))
-        .collect()
-}
-
-/// The maps a `set` of `target` enters as a formation does [`entered_maps`],
-/// where `written` are the places it writes.
-pub(super) fn target_maps<'w>(
-    target: &CheckedSetTarget,
-    written: impl IntoIterator<Item = &'w ResolvedPlace>,
-) -> Vec<ResolvedPlace> {
-    let path = match target {
-        CheckedSetTarget::Place(_) => return Vec::new(),
-        CheckedSetTarget::RangeIndex(place) => &place.path,
-        CheckedSetTarget::Storage(root) => &root.path,
-    };
-    let Some(steps) = steps_from_map(path) else {
-        return Vec::new();
-    };
-    written
-        .into_iter()
-        .map(|place| above_steps(place.clone(), steps))
-        .collect()
+    }
+    entries.above_last_index().list(Listing::HandOver)
 }
 
 /// The caller places one actual names [REF-1].

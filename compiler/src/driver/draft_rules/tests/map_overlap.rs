@@ -218,24 +218,6 @@ fn formed_each_round(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: uni
   return unit;
 }
 
-fn passed_each_round(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: unit reads(keys), writes(map) {
-  for (i in 0_u64..1000_u64) {
-    if i < map^[keys^].len {
-      fill(slot: &map^[keys^][i]);
-    }
-  }
-  return unit;
-}
-
-fn set_each_round(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: unit reads(keys), writes(map) {
-  for (i in 0_u64..1000_u64) {
-    if i < map^[keys^].len {
-      set map^[keys^][i] = Some<u64>(value: i);
-    }
-  }
-  return unit;
-}
-
 fn formed_before(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: unit reads(keys), writes(map) {
   let entries = &map^[keys^];
   for (i in 0_u64..1000_u64) {
@@ -268,12 +250,10 @@ OTHERS
 fn main() -> status: std::process::ExitStatus pure waits {
   let keys = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
-STORE  held(store: &store, keys: &keys);
+STORE  held_whole(store: &store, keys: &keys);
   let sum = 0_u64;
   atomic t = &store {
     formed_each_round(map: t, keys: &keys);
-    passed_each_round(map: t, keys: &keys);
-    set_each_round(map: t, keys: &keys);
     formed_before(map: t, keys: &keys);
     set sum = read_each_round(map: t, keys: &keys);
   }
@@ -283,7 +263,7 @@ STORE  held(store: &store, keys: &keys);
 
 /// A loop in a statement that holds the map whole.
 const HELD: &str = "
-fn held(store: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet) -> result: unit reads(store), reads(keys) waits {
+fn held_whole(store: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet) -> result: unit reads(store), reads(keys) waits {
   atomic t = &store^ {
     for (i in 0_u64..1000_u64) {
       let entries = &t^[keys^];
@@ -369,19 +349,4 @@ fn a_loop_that_selects_entries_to_write_is_split_only_over_maps_of_its_iteration
             "  let map = map_new::<u64>(capacity: 1_u64);\n  let store = shared_new::<ConcurrentHashMap<u64>>(value: move map);\n",
         );
     assert_eq!(splitting(&draft, RuleSet::Draft), ["formed_before", "own_maps", "read_each_round"]);
-}
-
-/// [PAR-1] two calls may write different entries of one key set at the same
-/// time only through a reference formed before them: selecting an entry in the
-/// call may make it.
-#[test]
-fn calls_that_select_entries_of_one_key_set_never_run_at_the_same_time() {
-    let with_keys = |calls: &str| {
-        format!("  let keys = key_set_new(capacity: 1_u64);\n  key_set_insert(keys: &keys, key: a);\n{calls}")
-    };
-    let selected = "  if 1_u64 < pair^.left[keys].len {\n    fill(slot: &pair^.left[keys][0_u64]);\n    fill(slot: &pair^.left[keys][1_u64]);\n  }\n";
-    let beside_a_set = "  if 1_u64 < pair^.left[keys].len {\n    fill(slot: &pair^.left[keys][0_u64]);\n    set pair^.left[keys][1_u64] = Some<u64>(value: 2_u64);\n  }\n";
-    let formed_before = "  let entries = &pair^.left[keys];\n  if 1_u64 < entries^.len {\n    fill(slot: &entries^[0_u64]);\n    fill(slot: &entries^[1_u64]);\n  }\n";
-    let found = [selected, beside_a_set, formed_before].map(|calls| overlaps(&with_keys(calls)));
-    assert_eq!(found, [false, false, true]);
 }

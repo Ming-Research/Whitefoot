@@ -392,7 +392,7 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
             source.spelling(argument)?
         ),
         LoopDenial::EntersMap { statement } => format!(
-            "each iteration selects an entry to write in one map, which may change the whole map, at {}; a reference to the entries formed before the loop leaves the map as it is",
+            "each iteration forms a reference to write entries of one map, which may change the whole map, at {}; form it before the loop where the entries are the same in every iteration",
             source.spelling(statement)?
         ),
         LoopDenial::UnresolvedWrite { argument } => format!(

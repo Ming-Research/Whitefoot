@@ -63,9 +63,9 @@ fn main() -> status: ExitStatus pure waits {
     return exit_status(code: 1_u8);
   }
   let store = shared_new::<ConcurrentHashMap<u64>>(value: move map);
-  let held = 0_u64;
+  let missed = 0_u64;
   atomic t = &store {
-    set held = owned(map: t, keys: &keys);
+    set missed = owned(map: t, keys: &keys);
     for (i in 0_u64..256_u64) {
       let entries = &t^[keys];
       if i < entries^.len {
@@ -74,10 +74,10 @@ fn main() -> status: ExitStatus pure waits {
     }
     let sum = total(map: t, keys: &keys);
     if sum != 2016_u64 {
-      set held = held +wrap 1_u64;
+      set missed = missed +wrap 1_u64;
     }
   }
-  if held != 0_u64 {
+  if missed != 0_u64 {
     return exit_status(code: 2_u8);
   }
   return exit_status(code: 0_u8);
