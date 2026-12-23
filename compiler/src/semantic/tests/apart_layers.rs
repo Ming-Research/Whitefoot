@@ -25,7 +25,7 @@ fn permissions(source: &str, name: &str) -> FunctionPermissions {
             .named(name)
             .expect("a checked function has permissions")
             .clone(),
-        other => panic!("expected acceptance, got {other:?}\n{source}"),
+        other => panic!("expected acceptance, got {other:?}"),
     })
 }
 
@@ -67,15 +67,16 @@ const CALLEES: &str = "fn settled(value: u64) -> result: u64 pure contract {
   }
 }
 
-fn refused(value: u64) -> result: unit pure contract {
-  ensures value < 4_u64;
+fn sorted(value: u64) -> result: Result<u64, u64> pure contract {
+  ensures when Ok(value: small): small == value;
+  ensures when Ok(value: small): small < 4_u64;
+  ensures when Err(error: large): large == value;
+  ensures when Err(error: large): 4_u64 <= large;
 } {
   if value < 4_u64 {
-    return unit;
+    return Ok<u64, u64>(value: value);
   }
-  loop @spin {
-    let idle = 0_u64;
-  }
+  return Err<u64, u64>(error: value);
 }
 
 fn vouched(seen: &[u64]) -> result: u64 reads(seen) contract {
@@ -172,19 +173,26 @@ fn a_range_clause_an_earlier_call_ensures_is_withheld() {
     assert!(overlap(&judged, ["vouched", "peek"]), "{judged:?}");
 }
 
-/// The call is reached only where `at` is at least 4 and ensures that it is
-/// not, so the conditional's arm never completes: that is what bounds `at`
-/// after the conditional.
+/// In the second arm `at` is at least 4 and `settled` ensures that it is not,
+/// so that arm never completes: the first arm's bound holds after the match.
 #[test]
 fn an_arm_only_an_earlier_call_excludes_is_not_excluded_beside_it() {
     let judged = permissions(
         &spread(&at_first(&format!(
-            "        if 4_u64 <= at {{\n          refused(value: at);\n        }}\n{ACCESS}"
+            "        match sorted(value: at) {{
+          Ok(value: small) => {{
+            let kept = other(value: small);
+          }}
+          Err(error: large) => {{
+            let gone = settled(value: at);
+          }}
+        }}
+{ACCESS}"
         ))),
         "spread",
     );
     assert_eq!(loops(&judged), [true], "{judged:?}");
-    assert!(!overlap(&judged, ["refused", "peek"]), "{judged:?}");
+    assert!(!overlap(&judged, ["sorted", "peek"]), "{judged:?}");
 }
 
 /// Either the inner loop's invariant or the call's `ensures` bounds `at`. The
