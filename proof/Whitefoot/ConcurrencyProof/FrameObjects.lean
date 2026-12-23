@@ -31,6 +31,7 @@ namespace Kernel
 namespace FrameObjects
 
 open FrameStep FrameReads FrameSample StorePut
+open ReplayOwed (emit_objects emit_walks emit_walk)
 
 variable {C P : Type} {m n m' m₁ n₁ a b : Machine P} {s y o : StrandId} {ks new new' : List EvKind}
 
@@ -38,19 +39,6 @@ variable {C P : Type} {m n m' m₁ n₁ a b : Machine P} {s y o : StrandId} {ks 
 
 /-- What `ReadsAgree` compares of the record of an object a step uses. -/
 def face (ob : Obj) : ObjKind × Bool × Nat := (ob.kind, ob.live, ob.handles)
-
-theorem emit_objects (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).objects = m.objects := by
-  unfold Machine.emit
-  split <;> rfl
-
-theorem emit_walks (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).walks = m.walks := by
-  unfold Machine.emit
-  split <;> rfl
-
-theorem walk?_emit (m : Machine P) (y : StrandId) (ks : List EvKind) (x : ObjId) :
-    (m.emit y ks).walk? x = m.walk? x := by
-  unfold Machine.walk?
-  rw [emit_walks]
 
 theorem setObj_walk? (m : Machine P) (x : ObjId) (v : Obj) (z : ObjId) : (m.setObj x v).walk? z = m.walk? z := rfl
 
@@ -389,36 +377,6 @@ theorem plain_access (x : Access) : Plain (.access x) := ⟨fun _ e => (by cases
 
 /-! ## A release and a close -/
 
-/-- A place that holds a value exists. -/
-theorem exists_of_get {t : Store} (bound : FrameStep.Bound t) {p : Place} {h : Held} (g : t.get? p = some h) :
-    t.placeExists p = true := by
-  have root : ∀ r, (t.root? r).isSome = true → t.rootExists r = true := by
-    intro r hr
-    cases r with
-    | binding act name => exact List.contains_iff_mem.mpr (bound act name hr)
-    | _ => rfl
-  obtain ⟨r, path⟩ := p
-  cases path with
-  | nil =>
-    have e : t.root? r = some h := g
-    have live := root r (by rw [e]; rfl)
-    simp [Store.placeExists, live]
-  | cons i l =>
-    cases h with
-    | owned v => exact (rel_placeExists_of_get root g).1
-    | ref =>
-      exfalso
-      simp only [Store.get?] at g
-      cases hr : t.root? r with
-      | none => simp [hr] at g
-      | some z => cases z <;> simp [hr] at g
-    | range =>
-      exfalso
-      simp only [Store.get?] at g
-      cases hr : t.root? r with
-      | none => simp [hr] at g
-      | some z => cases z <;> simp [hr] at g
-
 theorem goes_release {walk : Owned → List ObjId} {p : Place} {q : List Pending} (bound : FrameStep.Bound m.store)
     (ok : release walk m y p = .ok (m', q)) :
     ∃ new, (∀ k ∈ new, Plain k) ∧
@@ -432,7 +390,7 @@ theorem goes_release {walk : Owned → List ObjId} {p : Place} {q : List Pending
       | some t => exact ⟨h, t, rfl, rfl⟩
   obtain ⟨h, t, hg, hp⟩ := parts
   have first := goes_put (y := y) (o := o) (new := [.access { kind := .consume, place := p }]) hp
-    (exists_of_get bound hg) List.mem_cons_self rfl
+    (existsOfGet bound hg) List.mem_cons_self rfl
   have one : ∀ k ∈ [EvKind.access { kind := .consume, place := p }], Plain k :=
     plain_cons (plain_access _) plain_none
   cases h with
@@ -495,7 +453,7 @@ theorem face_dead (v w : Obj) (e : face v = face w) : face (dead v) = face (dead
 theorem life_none {x : ObjId} {ob : Obj} {w : Owned → List ObjId} (hm : m.obj? x = some ob) (live : ob.live = true)
     (hw : m.walk? x = some w) : endOfLife m y x none =
       .ok ((m.setObj x (dead ob)).emit y [.endOfLife x false], [.release ⟨ob.kind.root x, []⟩ w]) := by
-  simp only [endOfLife, hm, live, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.isSome_none, walk?_emit,
+  simp only [endOfLife, hm, live, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.isSome_none, emit_walk,
     setObj_walk?, hw, dead]
 
 theorem life_some {x : ObjId} {ob : Obj} {r : Place} {v : Held} {t : Store} (hm : m.obj? x = some ob)
@@ -568,7 +526,7 @@ theorem goes_life {x : ObjId} {r : Option Place} {q : List Pending} (ok : endOfL
       | none =>
         cases hw : m.walk? x with
         | none =>
-          simp [endOfLife, hm, live, walk?_emit, setObj_walk?, hw] at ok
+          simp [endOfLife, hm, live, emit_walk, setObj_walk?, hw] at ok
         | some w =>
           rw [life_none hm live hw] at ok
           cases ok
@@ -762,7 +720,7 @@ theorem afterRow_walk? (m : Machine P) (y : StrandId) (t : Store) (evs : List Ro
   obtain ⟨os, e⟩ := noteClaims_objects (RowEvent.accesses evs)
     (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
   rw [e]
-  exact walk?_emit _ _ _ _
+  exact emit_walk _ _ _ _
 
 /-- The accesses of a row, the first operation of its step. -/
 theorem begins_row {r : StrandReach} {code : Row P} {t : Store} {evs : List RowEvent} {ctl : Control P}

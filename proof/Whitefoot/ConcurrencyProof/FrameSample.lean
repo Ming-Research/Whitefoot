@@ -19,8 +19,11 @@ events each has made so far. A step's own kinds of events come from the same
 derivation with the machine beside itself (`Pair.self`), so that no step's
 events are computed twice.
 
-`FrameObjects.lean` builds each step of its class on `Pair` and takes its
-share from here.
+`Pair` and `repeats_share` stay: `FrameObjects.lean` builds each step of its
+class on `Pair` and takes its share from here. `repeats_call` is deleted once
+`FrameRepeatsRows` (#824) is proved, and `repeats_start` once
+`FrameRepeatsSites` (#826) is, each with its axiom check in
+`proof/Fixtures/ExchangeUnsafe.lean`, unless that proof uses it.
 -/
 
 namespace Kernel
