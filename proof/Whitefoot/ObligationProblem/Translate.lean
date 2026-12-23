@@ -389,11 +389,11 @@ def relTr (E : Env σ) (C : Ctx) : Rel → Tr σ RelRes
       | _, _ => .error .none
     | _ => .error .none
   | .defined q a b =>
-    match typesOf σ (E.typeName C) (.cons a (.cons b .nil)) with
+    match typesOf σ.toRelSetting (E.typeName C) (.cons a (.cons b .nil)) with
     | some [ta, tb] => domainTr E C q [ta] [a, b] [ta, tb]
     | _ => .error .none
   | .bare (.row q tys args) =>
-    match tys.mapM σ.named, typesOf σ (E.typeName C) args with
+    match tys.mapM σ.named, typesOf σ.toRelSetting (E.typeName C) args with
     | some ts, some ats => if σ.rowQuery q then domainTr E C q ts args.toList ats else .error .none
     | _, _ => .error .none
   | _ => .error .none
@@ -636,7 +636,7 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
       let w ← match w with
         | .value y =>
           if (pathTy σ n.ty place).any fun t => (E.st.tyOf y).any (σ.sameTy t) then do
-            return WVal.read (← E.ver (.node y)) []
+            pure (WVal.read (← E.ver (.node y)) [])
           else pure WVal.own
         | _ => pure WVal.own
       return [(self, .write o p w)]
