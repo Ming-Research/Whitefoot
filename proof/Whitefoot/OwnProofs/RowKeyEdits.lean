@@ -147,26 +147,8 @@ theorem untyped_misses {a : Place} {t : Ty} (untyped : rt a.root = none)
 itself, and a key set's type is not primitive [PRE-1]. -/
 theorem primitive_misses (law : LawfulCells tc) {a : Place} {t : Ty} (prim : tc.primitive t = true)
     (ha : RowEdit.addressTy tc s rt a = some t) (h : Reads tc v s rt act G q l) : a.covers q = false := by
-  obtain ⟨tq, typed, key⟩ := reads_typed h
-  cases hit : a.covers q with
-  | false => rfl
-  | true =>
-    obtain ⟨root, pre⟩ := ov_covers_iff.mp hit
-    have notProper := RowEditAccess.primitive_no_proper prim ha typed
-    have le := pre.length_le
-    rcases Nat.lt_or_ge a.path.length q.path.length with lt | ge
-    · rw [RowEditClass.proper_of_prefix root.symm lt pre] at notProper
-      cases notProper
-    · have path : a.path = q.path := pre.eq_of_length (Nat.le_antisymm le ge)
-      have same : a = q := by
-        cases a
-        cases q
-        simp only at root path
-        rw [root, path]
-      rw [same, typed] at ha
-      cases ha
-      rw [law.primitive_not_keySet _ prim] at key
-      cases key
+  obtain ⟨_, typed, key⟩ := reads_typed h
+  exact RowEditClass.primitive_no_keySet law prim ha typed key
 
 end
 

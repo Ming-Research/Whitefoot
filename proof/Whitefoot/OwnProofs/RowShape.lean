@@ -56,7 +56,7 @@ slot. -/
 theorem Whole.occupied {u : Store} {T t : Ty} {Z q : Place} (h : Whole d u T Z) (cov : Z.covers q = true)
     (tq : RowEdit.addressTy d.R.tc u (RowKept.startTy d) q = some t) (ex : u.placeExists q = true)
     (filled : slotFilled d.R.tc u (RowKept.startTy d) q = true) : ∃ w, u.get? q = some (.owned w) :=
-  fit_value (project (RowEditAccess.lawful d) h.1 (h.address cov tq) tq cov ex (.inr filled))
+  fit_value (project (RowEditAccess.lawful d) h.1 (h.address cov tq) tq cov (ancestors ex) (.inr filled))
 
 /-- A place a valid reference selects at the boundary holds a value or is a
 filled slot. -/
@@ -770,7 +770,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
   have bef4 := before_eq c4 at3
   have at4 := after_eq c4
   have k4 : x4.access.kind = .consume := kind_eq ev4
-  obtain ⟨put4, nc⟩ := advance_consume x4.advance k4
+  obtain ⟨put4, _⟩ := advance_consume x4.advance k4
   have inside4 := inside3.trans (List.append_cons ..)
   have held4 : writesHeld d.R.tc d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses + L.length + 4)
       (⟨.write, (resolve (d.captures pre).input p).map (·.extend [.measure Layout.len]), false,
@@ -880,13 +880,13 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
   obtain ⟨vw, _, hvw, _⟩ := whole.value
   have owned : ∃ w, v1 = .owned w := by
     obtain ⟨hr, ⟨l, hl⟩⟩ := ov_covers_iff.mp cov
-    rw [EntryOccupancy.place_below hr hl.symm, EntryOccupancy.get_below hvw] at hv1
+    rw [EntryOccupancy.place_below hr hl.symm, ov_get_path hvw] at hv1
     obtain ⟨w, _, hw⟩ := Option.map_eq_some_iff.mp hv1
     exact ⟨w, hw.symm⟩
   obtain ⟨w1, rfl⟩ := owned
   obtain ⟨vq, hvq⟩ := EntriesTyped.get_owned_of_below (by simp) hv1
   have own : ∃ m v, s.get? q = some (.owned v) ∧ fitsF d.R.tc m t v [] = true := by
-    obtain ⟨m, hm⟩ := FitEdit.fit_down whole.1 (whole.address cq tq) tq cq hvq
+    obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d) whole.1 (whole.address cq tq) tq cq hvq
     exact ⟨m, vq, hvq, hm⟩
   -- the length read is an integer, and the write leaves one less
   rw [found1, hv1] at val5
@@ -926,9 +926,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
             simp [Place.below]
           · exfalso
             rw [eq] at hE
-            refine EntryOccupancy.no_take d nil hE (fun c hc => nc c ?_) H.split H.cut k window
-            rw [place4]
-            exact hc
+            exact EntryOccupancy.no_take d nil hE H.split H.cut k window
         · obtain ⟨_, o, rfl, _⟩ := RowFormedStep.open_at H.before hO
           exact (FitEdit.same_of_cover cqz (Nat.zero_le _)).symm
     by_cases above : Z.covers q = true

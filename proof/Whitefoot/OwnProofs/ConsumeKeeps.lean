@@ -1749,7 +1749,7 @@ theorem protectHeld_release (h : Released d s s') {a : AState Ty} {act : ActId} 
   · rw [hr] at hx'
     have ht : x.targets = none := h.noRef x hx'.2
     cases x with
-    | owned o => simp [Held.targets, Held.base]
+    | owned o => simp [Held.targets, Held.base, Held.selectors]
     | ref q => simp [Held.targets] at ht
     | range b es => simp [Held.targets] at ht
   · apply hp x

@@ -723,6 +723,20 @@ theorem callArgsMatch_update {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val
     · contradiction
   · contradiction
 
+/-- The value an update passes its callee is the one its target held. -/
+theorem callArgsMatch_value {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation}
+    {store : Store} {act : ActId} {a : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent}
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    {p : RPlace Ty} {fa : Nat} {as : List (Arg Ty)} {ws : List (RPlace Ty)}
+    (he : evs.getLast? = some (.update p fa as ws))
+    (h : callArgsMatch c prog val store act a evs rows (.call entry args dests resume) = true) :
+    ∃ v, updateMatches c val store act a (stateBeforeLast c a evs) evs rows p dests v = true := by
+  simp only [callArgsMatch, he, Bool.and_eq_true] at h
+  have front := h.1.1
+  split at front
+  · exact ⟨_, (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp front).1).2⟩
+  · contradiction
+
 /-- The facts about what a step leaves that the row proofs use. -/
 structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (st : Store)
     (act : ActId) (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)

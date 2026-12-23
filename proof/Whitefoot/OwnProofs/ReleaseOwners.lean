@@ -714,22 +714,6 @@ private theorem good_before (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj :
   exact Joins.fold_inv (Joins.Good (Joins.Allowed Written)) (good_in hr hb hj ha)
     (fun _ hs e h => hs.event _ e (hall e (List.mem_append.mpr (.inl h))))
 
-omit [DecidableEq Ty] in
-private theorem resolved_name (ha : Joins.Good (Joins.Allowed Written) a) {p : RPlace Ty}
-    (hn : Joins.Allowed Written p.root) {l : Loc Ty} (hl : l ∈ resolve a p) :
-    Joins.Allowed Written l.root := by
-  unfold resolve at hl
-  split at hl
-  · split at hl
-    · rename_i h hh
-      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hl
-      have he := (ha.holders.paths h (List.mem_of_find?_eq_some hh) y hy).2
-      cases y <;> exact he
-    · rw [List.mem_singleton.mp hl]
-      exact hn
-  · rw [List.mem_singleton.mp hl]
-    exact hn
-
 /-- An update resolves its target in the analysis state before the last
 event. The control selects the concrete destination in the store left by
 the row, so the typing of entry targets must hold in that store. -/
@@ -758,7 +742,7 @@ private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   · intro act y hy
     rw [heq] at hy
     obtain ⟨_, rfl⟩ := Root.binding.inj hy
-    exact resolved_name hg hp hl _ hx
+    exact hg.resolve_root hp hl _ hx
 
 /-! ## Which events can write a reserved binding -/
 
@@ -892,7 +876,7 @@ omit [DecidableEq Ty] in
 private theorem targets_resolved {e : Ev Ty} (hg : Joins.Good (Joins.Allowed Written) a) {p : RPlace Ty}
     (hp : Joins.Allowed Written p.root) :
     ∀ l ∈ resolve a p, Joins.Allowed (Destination b e) l.root :=
-  fun _ hl x hx => .source (resolved_name hg hp hl x hx)
+  fun _ hl x hx => .source (hg.resolve_root hp hl x hx)
 
 omit [DecidableEq Ty] in
 private theorem targets_binders {e : Ev Ty} {bs : List (String × Nat)} (hs : ∀ x ∈ bs.map Prod.fst, Written x) :
@@ -1196,7 +1180,7 @@ private theorem consumes_leaf (h : Joins.Good (Joins.Allowed Written) a) (l : Le
   | use p mode =>
     have hp : Joins.Allowed Written p.root := fun x hx => names x (by simp [Leaf.names, SRoot.name?, hx])
     cases mode <;> simp [leafAccesses]
-    exact fun _ hl => resolved_name h hp hl
+    exact fun _ hl => h.resolve_root hp hl
 
 omit [DecidableEq Ty] in
 private theorem consumes_args (h : Joins.Good (Joins.Allowed Written) a) (args : List (Arg Ty))
@@ -1250,13 +1234,13 @@ private theorem event_consumes (good : Joins.Good (Joins.Allowed Written) a) (k 
     simp only [evAccesses, targets_append, consumes_resolve, true_and]
     refine ⟨?_, consumes_args good args fun x hx => names x (by simp [Ev.names, hx])⟩
     cases targetConsumed c p <;> simp
-    exact fun _ hl => resolved_name good hp hl
+    exact fun _ hl => good.resolve_root hp hl
   | pop p dest =>
     have hp := root p (fun y hy => List.mem_cons_of_mem _ hy)
     simp [evAccesses, wordRead]
     split <;> simp
     intro l hl
-    have h := resolved_name good hp hl
+    have h := good.resolve_root hp hl
     cases l <;> exact h
   | start fn args dest => simpa only [evAccesses] using leaves args (fun y hy => List.mem_append.mpr (.inl hy))
   | transfer => cases ordinary

@@ -62,12 +62,26 @@ theorem typed_between {A q : Place} {T U : Ty} {v : Owned} (ta : RowEdit.address
   exact ⟨l, rfl, walk⟩
 
 /-- A value under a fitting place fits its address type. -/
-theorem fit_down {A q : Place} {T U : Ty} {w : Owned} (fit : holdsFitExcept tc s T A [] = true)
+theorem fit_down (law : LawfulCells tc) {A q : Place} {T U : Ty} {w : Owned}
+    (fit : holdsFitExcept tc s T A [] = true)
     (ta : RowEdit.addressTy tc s rt A = some T) (tq : RowEdit.addressTy tc s rt q = some U)
     (cov : A.covers q = true) (hw : s.get? q = some (.owned w)) : ∃ m, fitsF tc m U w [] = true := by
-  obtain ⟨v, n, hv, hf⟩ := EntryOccupancy.fits_no_holes fit
-  obtain ⟨l, rfl, ty⟩ := typed_between ta tq cov hv ⟨w, hw⟩
-  exact EntryOccupancy.fit_project l hf ty (EntryOccupancy.at_of_get hv hw)
+  have above : ∀ n, n < q.path.length → s.holds ⟨q.root, q.path.take n⟩ = true := by
+    intro n lt
+    have eq : (⟨q.root, q.path.take n⟩ : Place).below (q.path.drop n) = q := by
+      simp [Place.below, List.take_append_drop]
+    have rest : q.path.drop n ≠ [] := fun nil => by
+      have len := congrArg List.length nil
+      simp only [List.length_drop, List.length_nil] at len
+      omega
+    obtain ⟨v, hv⟩ := EntriesTyped.get_owned_of_below rest (by rw [eq]; exact hw)
+    simp [Store.holds, hv]
+  obtain ⟨v, hv, hf⟩ := holdsFit_get (project law fit ta tq cov above (.inl (by simp [Store.holds, hw])))
+    (by simp [exemptUnder])
+  obtain rfl : w = v := by
+    rw [hw] at hv
+    simpa using hv
+  exact ⟨_, hf⟩
 
 omit [DecidableEq Ty] in
 theorem fit_of_get {q : Place} {T : Ty} {v : Owned} {m : Nat} (hv : s.get? q = some (.owned v))
@@ -108,24 +122,10 @@ theorem no_map {m : Nat} {S e : Ty} {hp : Bool} {tag b : Nat} {sg : Bool} {n : I
 
 /-- A place strictly under a fitting one that holds a value counts as filled
 where it is a slot. -/
-theorem filled_under {A q : Place} {T U : Ty} (fit : holdsFitExcept tc s T A [] = true)
-    (ta : RowEdit.addressTy tc s rt A = some T) (tq : RowEdit.addressTy tc s rt q = some U)
-    (cov : A.covers q = true) (ne : q ≠ A) (occ : ∃ w, s.get? q = some (.owned w)) :
-    slotFilled tc s rt q = true := by
-  rcases EntryOccupancy.slot_cases (tc := tc) q with all | ⟨p, j, rfl⟩
-  · exact all s rt
-  cases hT : RowEdit.storageAt tc s rt p with
-  | none => exact EntryOccupancy.slotFilled_none hT
-  | some S =>
-    obtain ⟨w, hw⟩ := occ
-    obtain ⟨vp, hvp⟩ := EntriesTyped.get_owned_of_below (by simp) hw
-    obtain ⟨tp, _, e, he⟩ := RowEdit.storage_facts hT
-    rcases EntryOccupancy.cover_two cov with c | c | c
-    · obtain ⟨m, hf⟩ := fit_down fit ta tp c hvp
-      exact EntryOccupancy.filled_of_fit hT he hvp hf hw
-    · rw [c, slots_untyped tp he] at ta
-      cases ta
-    · exact absurd c.symm ne
+theorem filled_under {A q : Place} {T : Ty} (fit : holdsFitExcept tc s T A [] = true)
+    (ta : RowEdit.addressTy tc s rt A = some T) (cov : A.covers q = true) (ne : q ≠ A)
+    (occ : ∃ w, s.get? q = some (.owned w)) : slotFilled tc s rt q = true :=
+  EntryOccupancy.filled_of_fit ta fit (fun _ h => by cases h) cov ne.symm occ
 
 /-- A place at or under a slot lies apart from the storage's words. -/
 theorem word_apart {p W : Place} {i j : Nat} (inside : (p.below [Layout.slots, j]).covers W = true)
@@ -265,7 +265,7 @@ theorem put_fit (law : LawfulCells tc) {A W : Place} {T U : Ty} {x : Owned} {m :
       exact tw
     refine fit_close law r' ta' tw' ?_ (fit_of_get self new) open'
     rw [filled_kept put (ov_covers_refl W)]
-    exact filled_under fit ta tw c ne occ
+    exact filled_under fit ta c ne occ
   · refine fit_of_same (StateProof.get?_put_apart put ?_) fit
     simp [Place.overlaps, r', Bool.eq_false_iff.mpr c]
 
@@ -447,7 +447,7 @@ theorem take_fit (law : LawfulCells tc) {s1 s2 : Store} {A q : Place} {T S : Ty}
         obtain ⟨hp, tag, ps, rfl⟩ := form
         have hk : tc.keyed S = false := by
           have first := word
-          rw [EntryOccupancy.get_below hv] at first
+          rw [ov_get_below hv] at first
           cases ps with
           | full a r =>
             obtain rfl : a = .int b sg x := by simpa [Owned.at?, Parts.get?, Layout.len] using first
@@ -458,18 +458,18 @@ theorem take_fit (law : LawfulCells tc) {s1 s2 : Store} {A q : Place} {T S : Ty}
         exact hf.2.1
     obtain ⟨hp, tag, b1, s1', len, b2, s2', cap, b3, s3, head, sh, st, xs, rest, rfl⟩ := window_form shape
     have hword : x = len ∧ b = b1 ∧ sg = s1' := by
-      rw [EntryOccupancy.get_below hv] at word
+      rw [ov_get_path hv] at word
       simp [Owned.at?, Parts.get?, Layout.len] at word
       exact ⟨word.2.2.symm, word.1.symm, word.2.1.symm⟩
     obtain ⟨rfl, rfl, rfl⟩ := hword
     have hdesc : x.toNat = n ∧ head.toNat = h ∧ cap.toNat = c := by
       unfold descriptor wordAt at desc
-      rw [EntryOccupancy.get_below hv, EntryOccupancy.get_below hv, EntryOccupancy.get_below hv] at desc
+      rw [ov_get_path hv, ov_get_path hv, ov_get_path hv] at desc
       simpa [Owned.at?, Parts.get?, Layout.len, Layout.head, Layout.cap] using desc
     obtain ⟨rfl, rfl, rfl⟩ := hdesc
     have gone : v1.at? [Layout.slots, (tc.subscript S).slot head.toNat cap.toNat (x.toNat - 1)] = none := by
       have := StateProof.get?_put_self take
-      rw [EntryOccupancy.get_below h1] at this
+      rw [ov_get_path h1] at this
       simpa using this
     simp only [Owned.setAt, Layout.slots, Parts.get?, Parts.set?, List.isEmpty_cons, List.isEmpty_nil,
       Bool.false_eq_true, ↓reduceIte] at e1
@@ -484,7 +484,7 @@ theorem take_fit (law : LawfulCells tc) {s1 s2 : Store} {A q : Place} {T S : Ty}
         | none => rfl
         | some w => simp [Owned.at?, Layout.slots, Parts.get?, at'] at gone
       have there := StateProof.get?_put_self shorten
-      rw [EntryOccupancy.get_below h2] at there
+      rw [ov_get_path h2] at there
       simp only [Owned.setAt, Layout.len, List.isEmpty_nil, ↓reduceIte] at e2
       cases x2 with
       | none =>
@@ -508,7 +508,7 @@ theorem take_fit (law : LawfulCells tc) {s1 s2 : Store} {A q : Place} {T S : Ty}
     have open2 := fit_edit (.inr ⟨_, shorten⟩) (ov_covers_below q _) c' above ta1 tq1 ⟨v1, h1⟩ open1
     refine fit_close law above ta2 tq2 ?_ self open2
     rw [filled_kept shorten (ov_covers_below q _), filled_kept take (ov_covers_below q _)]
-    exact filled_under fit ta tq' c' (fun e => eq e.symm) ⟨v, hv⟩
+    exact filled_under fit ta c' (fun e => eq e.symm) ⟨v, hv⟩
   · have apart : ∀ l, (q.below l).overlaps A = false := by
       intro l
       have a1 : (q.below l).covers A = false := Bool.eq_false_iff.mpr fun h => by
@@ -824,7 +824,9 @@ theorem arm_fit {b : Body Ty} {q : RPlace Ty} {um : Spell} {v : Option Nat} {bs 
     split at here
     · rename_i t ht
       refine ⟨t, ht, fun w hw => ?_⟩
-      exact ⟨m, EntryOccupancy.part_of_fit fit el ((part i).trans (by simpa using here)) (EntryOccupancy.agg_get hw)⟩
+      obtain ⟨w', hw', hf⟩ := part_fit_except (u := t) fit rfl el ((part i).trans (by simpa using here)) rfl
+      obtain rfl : w' = w := Option.some.inj (hw'.symm.trans hw)
+      exact ⟨m, hf⟩
     · cases here
 
 end Kernel.FitEdit

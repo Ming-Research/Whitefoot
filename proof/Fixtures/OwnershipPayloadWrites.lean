@@ -12,6 +12,8 @@ So the clause for waiting frames protects a reference from the structural
 writes of the frame above alone (`waitsHeld`), and `RowCallApart` compares
 those alone. A structural write must lie under a structural entry of the row
 (`structuralWritesCovered`), which carries the protection down the stack.
+A write to the state of an object is allowed to a waiting frame that has the
+object open, and otherwise only under that frame's own row (`coverHeld`).
 -/
 
 namespace OwnershipPayloadWrites
@@ -148,9 +150,9 @@ it. -/
   ([[0], [0, 0]].map fun path => topWaits cells heldAtWrite.low (1, 0) (heldBelow path)) [some true, some true]
 
 /-- Cells in which the primitive `u64` lists fields of two struct types, the
-second with copy. -/
+second with copy, and of a window. -/
 def partedCells : TypeCells T :=
-  { selectionCells 0 false with fields := fun t => if t == "u64" then ["Inner", "Pair"] else cells.fields t }
+  { selectionCells 0 false with fields := fun t => if t == "u64" then ["Inner", "Pair", "Slots<u8>"] else cells.fields t }
 
 example : LawfulCells partedCells := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
@@ -192,7 +194,7 @@ rows cover every write. -/
   | some (m, _, _), some bg, some bh =>
     match m.strands.head?.map (·.frames) with
     | some (h :: g :: _) =>
-      (writeEntryPlaces m.store bh h.act).all (coverHeld g.act (writeEntryPlaces m.store bg g.act))
+      (writeEntryPlaces m.store bh h.act).all (coverHeld g.act false (writeEntryPlaces m.store bg g.act))
     | _ => false
   | _, _, _ => false)
 
@@ -208,21 +210,78 @@ def wordRow (e : Ev T) : Lowered :=
 def looseCells : TypeCells T :=
   { partedCells with primitive := fun t => t != "u64" && partedCells.primitive t }
 
-/-- Whether an event of `wordRow` writes or consumes a place itself. -/
-def writesItself (e : Ev T) : Bool :=
-  !programEvsAll partedCells (wordRow e).pr (wordRow e).prog fun _ _ c st e =>
-    (evAccesses c st 0 e).all (·.kind == .read)
+/-- Whether an event of `wordRow` writes or consumes a structural place in an
+access of its own. -/
+def structuralAccess (e : Ev T) : Bool :=
+  !programEvsAll partedCells (wordRow e).pr (wordRow e).prog fun _ b c st e =>
+    (evAccesses c st 0 e).all fun acc => acc.kind == .read || !acc.place.any (b.structural partedCells)
 
-/- The check also reads a node's own write and an update's target. The
-update's target has a type with copy, so the event only reads it
-(`targetConsumed`) and the check of the node's own writes finds nothing. Each
-field lies under the primitive entry alone and is refused; once the entry is
+/- The check also reads a node's own write, an update's target and the window
+of an end take. The update's target has a type with copy, so the event only
+reads it (`targetConsumed`), and the take consumes a byte and writes the
+length, both primitive, so for these two the check of the node's own writes
+finds nothing. Each field lies under the primitive entry alone and is refused; once the entry is
 structural all of `rowsCover` holds, so nothing else of it refuses the
 program. -/
-#eval expectEq "a node's own write and an update's target below a primitive entry"
-  ([.assign (via "p" [.field 0]) (.leaf (lit (u 9))), .update (via "p" [.field 1]) 1 [] []].map fun e =>
-    (writesItself e, structuralWritesCovered partedCells (wordRow e).pr (wordRow e).prog,
+#eval expectEq "a node's own write, an update's target and a take's window below a primitive entry"
+  ([.assign (via "p" [.field 0]) (.leaf (lit (u 9))), .update (via "p" [.field 1]) 1 [] [],
+    .pop (via "p" [.field 2]) "y"].map fun e =>
+    (structuralAccess e, structuralWritesCovered partedCells (wordRow e).pr (wordRow e).prog,
      rowsCover looseCells (wordRow e).pr (wordRow e).prog))
-  [(true, false, true), (false, false, true)]
+  [(true, false, true), (false, false, true), (false, false, true)]
+
+/-! ## The state of an opened object -/
+
+/-- `main` opens an object and passes a part of its state to `f`, which
+passes the word in it to `g`. `g` writes the word while both wait. -/
+def openedBelow : Lowered :=
+  { prog := [{
+      locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
+        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.call 1 [.ref (via "v" [.field 0])] [via "v" [.field 0]] none false] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["h"]]] [6],
+        nd [retStatus 0] []] },
+    { params := [("p", "Inner", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.call 2 [.ref (via "p" [.field 0])] [via "p" [.field 0]] none false] [1],
+        nd [retUnit] []] },
+    { params := [("q", "u64", .ref)], row := [rowWrites "q"],
+      nodes := [
+        nd [.assign (via "q") (.leaf (lit (u 9))), .scopeExit []] [1],
+        nd [retUnit] []] }] }
+
+/-- While `g` runs, in the store after `edit` for its activation: the root its
+row's write is in, and the clause between each frame and the one that waits
+on it, from the top of the stack. -/
+def openedWaits (edit : ActId → Store → Store) : Option (Bool × List Bool) := do
+  let (m, f, _) ← stepAt openedBelow (2, 0)
+  let st ← m.strands.head?
+  let b ← openedBelow.prog[2]?
+  let s := edit f.act m.store
+  let inState := (writeEntryPlaces s b f.act).map fun q => match q.root with
+    | .state _ => true
+    | _ => false
+  return (inState == [true], (st.frames.zip (st.frames.drop 1)).map fun (above, g) =>
+    waitsHeld cells openedBelow.prog openedBelow.pr s g.point.1 g.point.2 g.act above.point.1 above.act
+      above.dests)
+
+/-- `g`'s entry target moved to the word beside the part `f`'s row writes. -/
+def besidePart (act : ActId) (s : Store) : Store :=
+  match s.root? (.binding act (entryName "q")) with
+  | some (.ref q) => s.setRoot (.binding act (entryName "q")) (some (.ref ⟨q.root, [1]⟩))
+  | _ => s
+
+#guard clean openedBelow
+
+/- `f` has no statement open, so what `g` writes in the state must lie under
+`f`'s own row, and the word beside it does not. `main` has the object open,
+so `f`'s write needs no row of `main`'s. -/
+#eval expectEq "a write to an opened object's state two calls down"
+  [openedWaits fun _ s => s, openedWaits besidePart]
+  [some (true, [true, true]), some (true, [false, true])]
 
 end OwnershipPayloadWrites
