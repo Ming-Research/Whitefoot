@@ -100,8 +100,8 @@ fn the_ledgers_cases_of_the_storage_rows_are_decided() {
         ("turn", case!("op17-pos-place-front-turns-the-head-as-its-row-states"), case!("op17-neg-place-front-turns-the-head-no-other-way")),
         ("turn", case!("op17-pos-take-front-turns-the-head-as-its-row-states"), case!("op17-neg-take-front-turns-the-head-no-other-way")),
     ] {
-        decided_of(name, accepted).expect("the row leaves what the program says");
-        decided_of(name, refused).expect_err("the row leaves something else");
+        decided_of(accepted, name).expect("the row leaves what the program says");
+        decided_of(refused, name).expect_err("the row leaves something else");
     }
 }
 

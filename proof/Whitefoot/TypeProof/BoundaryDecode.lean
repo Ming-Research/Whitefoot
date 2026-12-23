@@ -244,23 +244,20 @@ theorem ntok_path {res : Modules.Path → String} {ns : Modules.Names} (q : Modu
     Modules.ntok res ns (.path q) = .ident (res q) := rfl
 
 /-- A name or a path is not a literal after normalization. -/
-theorem ntok_nonlit {res : Modules.Path → String} {ns : Modules.Names} (hat : ns.atoms = [])
+theorem ntok_nonlit {res : Modules.Path → String} {ns : Modules.Names}
     (t : STok) (h : ∀ s, t ≠ .lit s) : ∀ s, Modules.ntok res ns t ≠ .lit s := by
   intro s
   cases t with
   | lit s' => exact absurd rfl (h s')
   | path q => intro e; cases e
   | binder b =>
-    have : Modules.ntok res ns (.binder b) = Modules.ntok0 res ns (.binder b) := by
-      simp [Modules.ntok, hat]
-    rw [this]
-    simp only [Modules.ntok0]
+    simp only [Modules.ntok]
     repeat' split
     all_goals (intro e; cases e)
 
-theorem ntok_head {res : Modules.Path → String} {ns : Modules.Names} (hat : ns.atoms = [])
+theorem ntok_head {res : Modules.Path → String} {ns : Modules.Names}
     (t : STok) (h : ∀ s, t ≠ .lit s) : isHead (Modules.ntok res ns t) = true :=
-  isHead_nonlit (ntok_nonlit hat t h)
+  isHead_nonlit (ntok_nonlit t h)
 
 /-- A written token the images below can be read for. -/
 def Valid : WTok → Prop
@@ -273,22 +270,22 @@ theorem termStok_nonlit (gens : List String) (n : String) : ∀ s, termStok gens
   simp only [termStok] at e
   split at e <;> cases e
 
-theorem termImg_head {res : Modules.Path → String} {ns : Modules.Names} (hat : ns.atoms = [])
+theorem termImg_head {res : Modules.Path → String} {ns : Modules.Names}
     (t : CTerm) : isHead (Modules.ntok res ns (termStok ns.gens t)) = true := by
   cases t with
   | num n =>
     obtain ⟨a, o⟩ := numeral_plain n
     exact isHead_of (by simpa [isAngle, termStok, ntok_lit] using a) (by simpa [isOp, termStok, ntok_lit] using o)
-  | name s => exact ntok_head hat _ (termStok_nonlit ns.gens s)
+  | name s => exact ntok_head _ (termStok_nonlit ns.gens s)
 
-theorem termImg_ne_fn {res : Modules.Path → String} {ns : Modules.Names} (hat : ns.atoms = [])
+theorem termImg_ne_fn {res : Modules.Path → String} {ns : Modules.Names}
     (t : CTerm) : Modules.ntok res ns (termStok ns.gens t) ≠ NTok.lit "fn" := by
   cases t with
   | num n => exact numeral_ne_fn n
-  | name s => exact ntok_nonlit hat _ (termStok_nonlit ns.gens s) _
+  | name s => exact ntok_nonlit _ (termStok_nonlit ns.gens s) _
 
 /-- The first token of the image of a valid token starts an image. -/
-theorem tokImg_head {res : Modules.Path → String} {ns : Modules.Names} (hat : ns.atoms = [])
+theorem tokImg_head {res : Modules.Path → String} {ns : Modules.Names}
     {t : WTok} (v : Valid t) : ∃ h tl, tokImg res ns t = h :: tl ∧ isHead h = true := by
   cases t with
   | prim kw =>
@@ -296,7 +293,7 @@ theorem tokImg_head {res : Modules.Path → String} {ns : Modules.Names} (hat : 
     exact ⟨.lit kw, [], rfl, isHead_of a o⟩
   | name q k =>
     refine ⟨_, _, tokImg_cons (x := Modules.nameTok ns.gens q k) rfl, ?_⟩
-    apply ntok_head hat
+    apply ntok_head
     intro s h
     unfold Modules.nameTok at h
     split at h
@@ -304,22 +301,22 @@ theorem tokImg_head {res : Modules.Path → String} {ns : Modules.Names} (hat : 
     · cases h
   | const c =>
     exact ⟨Modules.ntok res ns (termStok ns.gens c.left), (constTail ns.gens c).map (Modules.ntok res ns),
-      tokImg_cons (t := WTok.const c) (const_toks ns.gens c), termImg_head hat c.left⟩
+      tokImg_cons (t := WTok.const c) (const_toks ns.gens c), termImg_head c.left⟩
   | fnArg q k a =>
     exact ⟨.lit "fn", _, rfl, isHead_of fn_plain.1 fn_plain.2⟩
   | run => exact ⟨.lit "[]", [], rfl, isHead_of run_plain.1 run_plain.2⟩
 
-theorem tokImg_ne_nil {res : Modules.Path → String} {ns : Modules.Names} (hat : ns.atoms = [])
+theorem tokImg_ne_nil {res : Modules.Path → String} {ns : Modules.Names}
     {t : WTok} (v : Valid t) : tokImg res ns t ≠ [] := by
-  obtain ⟨h, tl, e, _⟩ := tokImg_head hat v
+  obtain ⟨h, tl, e, _⟩ := tokImg_head (res := res) (ns := ns) v
   rw [e]
   exact List.cons_ne_nil _ _
 
-theorem starts_flatMap {res : Modules.Path → String} {ns : Modules.Names} (hat : ns.atoms = []) :
+theorem starts_flatMap {res : Modules.Path → String} {ns : Modules.Names} :
     ∀ {w : TyW}, (∀ t ∈ w, Valid t) → Starts (w.flatMap (tokImg res ns))
   | [], _ => starts_nil
   | t :: w, v => by
-    obtain ⟨h, tl, e, hh⟩ := tokImg_head (res := res) hat (v t (by simp))
+    obtain ⟨h, tl, e, hh⟩ := tokImg_head (res := res) (ns := ns) (v t (by simp))
     intro x hx
     simp only [List.flatMap_cons, e, List.cons_append, List.head?_cons, Option.some.injEq] at hx
     rw [← hx]
@@ -414,7 +411,7 @@ theorem tokImg_name_succ {res : Modules.Path → String} {ns : Modules.Names} (q
   simp [tokImg, stoks, ntok_lit]
 
 /-- A valid token's image, followed by a stream that starts an image, is split off. -/
-theorem split_tokImg {res : Modules.Path → String} {ns : Modules.Names} (hat : ns.atoms = [])
+theorem split_tokImg {res : Modules.Path → String} {ns : Modules.Names}
     {t : WTok} (v : Valid t) {r : List NTok} (hr : Starts r) :
     splitImg (tokImg res ns t ++ r) = (tokImg res ns t, r) := by
   cases t with
@@ -424,7 +421,7 @@ theorem split_tokImg {res : Modules.Path → String} {ns : Modules.Names} (hat :
     exact splitImg_plain (prim_ne_fn v) hr
   | name q k =>
     have hne : Modules.ntok res ns (Modules.nameTok ns.gens q k) ≠ NTok.lit "fn" := by
-      apply ntok_nonlit hat
+      apply ntok_nonlit
       intro s h
       unfold Modules.nameTok at h
       split at h
@@ -445,7 +442,7 @@ theorem split_tokImg {res : Modules.Path → String} {ns : Modules.Names} (hat :
         Modules.ntok res ns (termStok ns.gens c.left) :: (constTail ns.gens c).map (Modules.ntok res ns) :=
       tokImg_cons (const_toks ns.gens c)
     rw [e]
-    have hne := termImg_ne_fn (res := res) hat c.left
+    have hne := termImg_ne_fn (res := res) (ns := ns) c.left
     rcases c with ⟨l, _ | ⟨o, mode, r'⟩⟩
     · simpa [constTail] using splitImg_plain hne hr
     · have ho := v o mode r' rfl
@@ -464,8 +461,7 @@ theorem split_tokImg {res : Modules.Path → String} {ns : Modules.Names} (hat :
     exact splitImg_plain (by decide) hr
 
 /-- Equal streams of valid tokens come from tokens with equal images. -/
-theorem decode_images {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ : Modules.Names}
-    (h₁ : ns₁.atoms = []) (h₂ : ns₂.atoms = []) :
+theorem decode_images {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ : Modules.Names} :
     ∀ (w₁ w₂ : TyW), (∀ t ∈ w₁, Valid t) → (∀ t ∈ w₂, Valid t) →
       w₁.flatMap (tokImg res₁ ns₁) = w₂.flatMap (tokImg res₂ ns₂) →
       Pointwise (fun a b => tokImg res₁ ns₁ a = tokImg res₂ ns₂ b) w₁ w₂ := by
@@ -478,20 +474,20 @@ theorem decode_images {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ : M
     | cons b w₂ =>
       exfalso
       simp only [List.flatMap_nil, List.flatMap_cons] at e
-      exact tokImg_ne_nil h₂ (v₂ b (by simp)) (List.append_eq_nil_iff.mp e.symm).1
+      exact tokImg_ne_nil (v₂ b (by simp)) (List.append_eq_nil_iff.mp e.symm).1
   | cons a w₁ ih =>
     intro w₂ v₁ v₂ e
     cases w₂ with
     | nil =>
       exfalso
       simp only [List.flatMap_nil, List.flatMap_cons] at e
-      exact tokImg_ne_nil h₁ (v₁ a (by simp)) (List.append_eq_nil_iff.mp e).1
+      exact tokImg_ne_nil (v₁ a (by simp)) (List.append_eq_nil_iff.mp e).1
     | cons b w₂ =>
       simp only [List.flatMap_cons] at e
       have vt₁ : ∀ t ∈ w₁, Valid t := fun t ht => v₁ t (List.mem_cons_of_mem _ ht)
       have vt₂ : ∀ t ∈ w₂, Valid t := fun t ht => v₂ t (List.mem_cons_of_mem _ ht)
-      have s₁ := split_tokImg (res := res₁) h₁ (v₁ a (by simp)) (starts_flatMap (res := res₁) h₁ vt₁)
-      have s₂ := split_tokImg (res := res₂) h₂ (v₂ b (by simp)) (starts_flatMap (res := res₂) h₂ vt₂)
+      have s₁ := split_tokImg (res := res₁) (ns := ns₁) (v₁ a (by simp)) (starts_flatMap (res := res₁) (ns := ns₁) vt₁)
+      have s₂ := split_tokImg (res := res₂) (ns := ns₂) (v₂ b (by simp)) (starts_flatMap (res := res₂) (ns := ns₂) vt₂)
       rw [e] at s₁
       obtain ⟨he, hf⟩ := Prod.mk.inj (s₁.symm.trans s₂)
       exact .cons he (ih w₂ vt₁ vt₂ hf)

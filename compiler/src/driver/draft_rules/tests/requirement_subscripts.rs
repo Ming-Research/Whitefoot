@@ -35,11 +35,11 @@ fn probe(head: &str, row: &str, contract: &str, body: &str) -> String {
 /// The draft's verdict on `source`, the new checker having decided every
 /// instance of `probe`.
 pub(super) fn decided(source: &str) -> Result<(), CompilationFailure> {
-    decided_of("probe", source)
+    decided_of(source, "probe")
 }
 
-/// [`decided`] of the functions whose names start with `name`.
-pub(super) fn decided_of(name: &str, source: &str) -> Result<(), CompilationFailure> {
+/// [`decided`] of the function `name` instead of `probe`.
+pub(super) fn decided_of(source: &str, name: &str) -> Result<(), CompilationFailure> {
     let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
     let made = made
         .iter()
