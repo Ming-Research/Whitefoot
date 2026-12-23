@@ -27,15 +27,17 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
 /-! ## The result binding a call keeps ready -/
 
 /-- The analysis's state after a node of a reached run's function keeps
-every location of a reference variable resolved and off the state of an
-atomic statement. -/
+every location of a reference variable resolved, and none is the state an
+atomic statement opened under the name of an own-mode binding. -/
 private theorem Realized.Reached.goodOut {fn j : Nat} {b : Body Ty} {node : Node Ty} {o : AState Ty}
-    (h : R.Reached m) (hseq : R.prog.sequential = true) (hb : R.prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node) (ho : R.outAt fn j = some o) : Joins.Good Creation.OffState o := by
+    {name : String} {t : Ty}
+    (h : R.Reached m) (hb : R.prog[fn]? = some b) (decl : b.decl? name = some (t, .own))
+    (hn : b.nodes[j]? = some node) (ho : R.outAt fn j = some o) :
+    Joins.Good (· ≠ SRoot.state name) o := by
   have real := h.1
   have hj := (List.getElem?_eq_some_iff.mp hn).1
-  obtain ⟨_, pass⟩ := Joins.final_pass_for real.1 real.2.1 hb (by simp [Creation.OffState])
-    (Creation.formation_roots hseq real.2.2.2.1 hb)
+  obtain ⟨_, pass⟩ := Joins.final_pass_for (allow := (· ≠ SRoot.state name)) real.1 real.2.1 hb
+    (fun _ e => by cases e) (Creation.formation_roots_own real.2.2.2.1 hb decl)
   have out := Realized.outAt_of (R := R) hb (pass.atNode hj).after
   rw [ho] at out
   rw [Option.some.inj out]
@@ -192,7 +194,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
     {node : Node Ty} {o u : AState Ty} {name : String} {t : Ty} {actuals : List (Arg Ty)}
     {writes : List (RPlace Ty)} {fresh : ActId} {entry resume : P} {args : List (String × Held)}
     {dests : List Place}
-    (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
+    (h : R.StepFrom m s st m')
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
@@ -211,7 +213,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
       x.selectsInside (Place.binding f.act name) = false := by
   intro z hz hv x hx
   obtain ⟨recv, _, o', ho', carries, whole⟩ :=
-    h.1.receiver (g := { f with point := resume }) (fs := fs) (rs := store) hseq hk hb hn hed he decl hu
+    h.1.receiver (g := { f with point := resume }) (fs := fs) (rs := store) hk hb hn hed he decl hu
   obtain rfl := Option.some.inj (ho.symm.trans ho')
   obtain ⟨y', hy', ny, vy, _⟩ := carries z hz hv
   have hy'' : y' ∈ o.holders.map (Holder.atHeader k (reboundAt b k)) := hy'
@@ -230,30 +232,28 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
   obtain ⟨x', ts, hx', ht, locs, _, _, _⟩ := holder_of_frameAgrees hag hy0 vy
   obtain rfl := Option.some.inj (hx0.symm.trans hx')
   obtain ⟨l, hl, sel⟩ := List.any_eq_true.mp locs
-  obtain ⟨resolved, off⟩ := (h.1.goodOut hseq hb hn ho).holders.paths y0 hy0 l hl
+  obtain ⟨resolved, off⟩ := (h.1.goodOut hb decl hn ho).holders.paths y0 hy0 l hl
   have whole' : l.known.root = .binding name → ts = [Place.binding f.act name] ∧ x.base = none := by
     intro root
     have eq := whole np y0 hy0 vy l hl resolved root
     rw [eq] at sel
     exact Creation.selected_whole sel
-  have safe : Creation.Safe (m.afterRow st.id store evs) := by
-    have origins := Creation.origins_at (R := R) hseq h.1.1
-    have before := Creation.safe_reached hseq h.1.1 origins h.1.2.2.1
-    have writes := (before.strands st (List.mem_of_find?_eq_some h.2.2.1)).1
-    exact (before.row (origins m before) (h.running hp hm hs) writes hr).1
-  obtain ⟨o0, track⟩ := trackedStore safe
-  rw [(afterRow_state m st.id store evs).1] at track
+  obtain ⟨o0, track⟩ : ∃ o, Creation.Tracked o store (m.afterRow st.id store evs).trace := by
+    refine Creation.tracked_unused fun r x ts held targets => ?_
+    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter h.1 (h.running hp hm hs) hr _ _ _ held targets
+    rw [h.strandId]
+    exact ⟨i, last⟩
   have outside : passedRefsOutside store f.act = true := by
     have hw := hag
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hw
     exact hw.1.2.2.1
   have inst : Creation.Installed o0 f.act name store
       (store.setRoot (.binding f.act name) (some (.owned .unit))) (m.afterRow st.id store evs).trace .unit :=
-    ⟨.inl rfl, track, outside, recv.user⟩
-  have off' : Creation.OffState l.known.root := by
+    ⟨rfl, track, outside, recv.user⟩
+  have off' : l.known.root ≠ .state name := by
     rw [Joins.known_root]
     exact off
-  obtain ⟨_, prot⟩ := inst.location resolved (off' name) whole' sel
+  obtain ⟨_, prot⟩ := inst.location resolved off' whole' sel
   cases x with
   | owned => cases ht
   | ref q =>
@@ -279,7 +279,7 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a o u : AState Ty} {name : Option String} {actuals : List (Arg Ty)}
     {writes : List (RPlace Ty)} {entry resume : P} {args : List (String × Held)}
     {dests : List Place}
-    (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
+    (h : R.StepFrom m s st m')
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     (point : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
@@ -304,9 +304,9 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
   · intro z hz valid x hx
     refine List.all_eq_true.mpr fun d hd => ?_
     obtain ⟨y, t, rfl, rfl, decl, _⟩ := site d hd
-    have bound := (h.callControl hseq hp hm hs hr).2.1
-    have lt : f.act.2 < act.2 := (h.rowBound hseq hp hm hs hr).2 f (by rw [hs]; exact List.mem_cons_self)
-    have clear := h.callResultClear hseq hp hm hs hr hb hn hed he hk hu ho decl point
+    have bound := (h.callControl hp hm hs hr).2.1
+    have lt : f.act.2 < act.2 := (h.rowBound hp hm hs hr).2 f (by rw [hs]; exact List.mem_cons_self)
+    have clear := h.callResultClear hp hm hs hr hb hn hed he hk hu ho decl point
       (fun _ => qualified) hag bound lt z hz valid x hx
     simp only [clear, Bool.not_false]
   · intro d hd
@@ -320,7 +320,7 @@ arguments changes only the fresh activation, and a resume point
 has the same declarations as the calling point. -/
 private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body Ty}
     {o u : AState Ty} {entry resume : P} {args : List (String × Held)} {dest : Place} {t : Ty}
-    (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
+    (h : R.StepFrom m s st m')
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args [dest] resume))
     (point : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
@@ -337,9 +337,9 @@ private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body T
       { point := entry, act, dests := [dest], origin := f.origin } := by
   intro row act
   have view : BelowView act.2 store m'.store := by
-    rw [(h.callControl hseq hp hm hs hr).2.1]
+    rw [(h.callControl hp hm hs hr).2.1]
     exact BelowView.bind store act args
-  have older := (h.rowBound hseq hp hm hs hr).2
+  have older := (h.rowBound hp hm hs hr).2
   rw [hs] at older position
   refine ⟨⟨fn, k, b, u, hk, hb, hu, ?_⟩, ?_⟩
   · intro z hz valid x hx
@@ -396,8 +396,8 @@ entry, the caller waits on it and every older frame keeps agreeing. The
 passed holders' selections come from `RowBoundarySelected` at the
 boundary before the call's event. -/
 private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
-    (selected : RowBoundarySelected)
-    (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
+    (others : OtherStrandsAgree) (selected : RowBoundarySelected)
+    (h : R.StepFrom m s st m')
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dests resume))
@@ -425,7 +425,10 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
   have nodeEq := Option.some.inj (hn'.symm.trans hn)
   subst node'
   obtain ⟨cb, hcb, sub, bind, outside, call⟩ :=
-    h.checkedEntry hseq hp hm hs hr hb hn ha he hc hnames hargs
+    h.checkedEntry hp hm hs hr hb hn ha he hc hnames hargs
+  have names : args.map Prod.fst = cb.boundNames := by
+    rw [hcb] at hnames
+    exact hnames
   let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
   obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast he
   have pend : ctx.ctl.pendingDest = (name.map (Place.binding ctx.f.act)).toList := callDests (R := R) he ctrl
@@ -445,25 +448,26 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
     fun r hr => call.writtenRoot (d := ctx) he hc (ctx.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1 r
       (fun y _ _ => hr y)
   have passed : PassedReady ctx (.call fa actuals ws name false) before G :=
-    ctx.passedReady hseq selected cut facts
-      (fun E hole out => ctx.entryTarget hseq row dests hole out (same E.root (outside_root out)))
+    ctx.passedReady selected cut facts rfl
+      (fun E hole out => ctx.entryTarget row dests hole out
+        (RowContext.callTypesKept (d := ctx) he hc cut) (same E.root (outside_root out)))
       (fun H hH out => by rw [dests H hH] at out; cases out)
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
     (h.1.targetsBeforeLast hb hn ha) facts shared passed
-  have values := CheckedCall.valuesAtCall (d := ctx) call selected hseq he hc hcb cut good shared facts bind roots
-  have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb hag values
+  have values := CheckedCall.valuesAtCall (d := ctx) call selected he hc hcb cut good shared facts bind roots
+  have head := h.calleeFrame hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb names hag values
     bind outside (CheckedCall.entryApart (d := ctx) call he hc hcb sub bind)
-  obtain ⟨_, hst, _, pushed⟩ := h.callControl hseq hp hm hs hr
-  obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
+  obtain ⟨_, hst, _, pushed⟩ := h.callControl hp hm hs hr
+  obtain ⟨_, hlt⟩ := h.rowBound hp hm hs hr
   have params := (h.1.comparedRows hb hn ha he hcb sub).1
-  have waits := h.waitsForCall hseq hp hm hs hr hfn hb hn ha hed hu he hc hcb
+  have waits := h.waitsForCall hp hm hs hr hfn hb hn ha ho hk hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
-    (fun u => updateEntryApart_of_sequential hseq u) hst pushed rfl sub bind params call tr hag
+    (fun u => updateEntryApart C P Ty R u) hst pushed rfl sub bind params call tr hag
     (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.callKeys hp hm hs hr hfn hb hn ha ho he hc hcb call)
     (h.liveBeforeLast hb hn ha)
-  have pending := h.pendingCall hseq hp hm hs hr hfn hb hn hed he hk hu ho hcb hen ctrl
+  have pending := h.pendingCall hp hm hs hr hfn hb hn hed he hk hu ho hcb hen ctrl
     ctx.qualifiedAfter hag
-  exact h.callBelow hseq hw edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hag head waits pending
+  exact h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits pending
 
 /-- Block F, part 3, at an atomic update: the callee's frame agrees on
 entry, the caller waits on it with the saved destination ready for the
@@ -472,8 +476,8 @@ read and its old value come from the update's access record, the passed
 holders' selections from `RowBoundarySelected` at the boundary before the
 update's event. -/
 private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
-    (selected : RowBoundarySelected)
-    (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
+    (others : OtherStrandsAgree) (selected : RowBoundarySelected)
+    (h : R.StepFrom m s st m')
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dests resume))
@@ -502,12 +506,15 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   subst node'
   obtain ⟨tags, dest, rfl, sel⟩ := callArgsMatch_update he hargs
   obtain ⟨cb, hcb, sub, bind, outside, call⟩ :=
-    h.checkedEntry hseq hp hm hs hr hb hn ha he hc hnames hargs
+    h.checkedEntry hp hm hs hr hb hn ha he hc hnames hargs
+  have names : args.map Prod.fst = cb.boundNames := by
+    rw [hcb] at hnames
+    exact hnames
   let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
   obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast he
   have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) := by
     simp [nodeAt?, hb, Realized.ins_of_stateAt hb ha, hn, ctxAt]
-  obtain ⟨_, hst, _, pushed⟩ := h.callControl hseq hp hm hs hr
+  obtain ⟨_, hst, _, pushed⟩ := h.callControl hp hm hs hr
   let push : UpdatePush R :=
     ⟨m, m', s, st, f, fs, store, evs,
       { point := entry, act := (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts),
@@ -521,68 +528,59 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have pend : ctx.ctl.pendingDest = [dest] := rfl
   have all : R.AllAgree m := h.2.1
   obtain ⟨initial, position, mid, snapshot, read, posT, slotB⟩ := CheckedCall.firstUpdate (d := ctx) call
-    hseq row he cut good shared facts.held ok type layout tags pend sel matched fit
-    (ctx.entryUpdateSlot hseq all selected he cut good shared ok pend sel matched)
-    (ctx.holderUpdateSlot hseq all selected he cut good shared ok pend sel matched)
-  obtain ⟨dact, dname, droot⟩ : ∃ act name, dest.root = .binding act name := by
-    have typed := (Bool.and_eq_true_iff.mp position).1
-    cases hroot : dest.root with
-    | binding act name => exact ⟨act, name, rfl⟩
-    | constant c =>
-      exact (ctx.updateNotConstant hseq all he cut good shared ok pend sel matched hroot).elim
-    | state o => simp [typedAt, hroot, RowKept.state_untyped (R := ctx.R) hseq] at typed
-    | frozen o => simp [typedAt, hroot, Realized.rootTy, stackRootTy] at typed
-    | word o => simp [typedAt, hroot, Realized.rootTy, stackRootTy] at typed
+    row he cut good shared facts.held ok type layout tags pend sel matched fit
+    (ctx.entryUpdateSlot all selected he cut good shared ok pend sel matched)
+    (ctx.holderUpdateSlot all selected he cut pend)
+  have nc : ∀ c, dest.root ≠ .constant c := fun _ root =>
+    ctx.updateNotConstant all he cut good shared ok pend sel matched root
   have posB : pendingPosition R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by
     rcases read.first with ⟨_, put, addrB⟩ | ⟨_, rfl⟩
     · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩, slotB⟩
     · exact posT
   have sameT : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = mid.root? r :=
     fun r hr => call.writtenRoot (d := ctx) he hc snapshot r (fun y _ _ => hr y)
-  have written (outside : OutsideActivation ctx.f.act dest) : ∃ e ∈ ctx.b.row, e.cat = .writes ∧
-      ∃ z ∈ heldRowPlaces e.path (ctx.m.store.root? (.binding ctx.f.act (entryName e.path.param))),
-        z.covers dest = true := by
-    obtain ⟨e, mem, hw, _, z, hz, cz⟩ := ctx.updateWrite he cut good shared ok pend sel matched outside
-    exact ⟨e, mem, hw, z, hz, cz⟩
+  have written := ctx.updateSource he pend
   have rows : rowsOnRefParams ctx.R.prog = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ctx.reached.1.2.1).2).1
   have passed : PassedReady ctx (.update p fa actuals ws) before G := by
-    refine ctx.passedReady hseq selected cut facts
-      (fun E hole out => ctx.entryTargetUpdate hseq row pend read sameT fit posT posB droot written hole out) ?_
+    refine ctx.passedReady selected cut facts rfl
+      (fun E hole out => ctx.entryTargetUpdate row (RowContext.callTypesKept (d := ctx) he hc cut) pend read sameT
+        fit posT posB nc written hole out) ?_
     intro H hH out
     rw [pend, List.mem_singleton] at hH
     rw [hH] at out ⊢
     refine ⟨?_, t, old, posB, read.read, fit⟩
-    have outside : OutsideActivation ctx.f.act dest :=
-      ⟨dact, dname, droot, fun same => by simp [outsideAct, droot, same] at out⟩
-    obtain ⟨e, mem, hw, z, hz, cz⟩ := written outside
+    rcases written out with ⟨e, mem, hw, z, hz, cz⟩ | opened
+    rotate_left
+    · exact ⟨⟨dest.root, []⟩, List.mem_append_right _ (by rw [opened]; exact List.mem_singleton_self _),
+        ov_covers_iff.mpr ⟨rfl, dest.path, rfl⟩⟩
     cases hr : ctx.m.store.root? (.binding ctx.f.act (entryName e.path.param)) with
     | none => simp [hr, heldRowPlaces, rowSels_none] at hz
     | some v =>
       rw [hr] at hz
       obtain ⟨y, hy, rfl⟩ := heldRowPlaces_target hz
-      refine ⟨y, ?_, ov_covers_trans (ov_covers_below _ _) cz⟩
+      refine ⟨y, List.mem_append_left _ ?_, ov_covers_trans (ov_covers_below _ _) cz⟩
       obtain ⟨u, decl⟩ := rowParameter rows (List.mem_of_getElem? ctx.body) mem
       have inRow : ctx.b.inRow e.path.param = true := List.any_eq_true.mpr ⟨e, mem, by simp⟩
       simp only [rowHoles, List.nil_append, List.mem_flatMap]
       exact ⟨(e.path.param, u, .ref), decl, by simpa [inRow, heldTargets, hr] using hy⟩
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
     (h.1.targetsBeforeLast hb hn ha) facts shared passed
-  have values := CheckedCall.valuesAtCall (d := ctx) call selected hseq he hc hcb cut good shared facts bind roots
-  have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb hag values
+  have values := CheckedCall.valuesAtCall (d := ctx) call selected he hc hcb cut good shared facts bind roots
+  have head := h.calleeFrame hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb names hag values
     bind outside (CheckedCall.entryApart (d := ctx) call he hc hcb sub bind)
-  obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
+  obtain ⟨_, hlt⟩ := h.rowBound hp hm hs hr
   have params := (h.1.comparedRows hb hn ha he hcb sub).1
-  have waits := h.waitsForCall hseq hp hm hs hr hfn hb hn ha hed hu he hc hcb
+  have waits := h.waitsForCall hp hm hs hr hfn hb hn ha ho hk hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
-    (fun u => updateEntryApart_of_sequential hseq u) hst pushed rfl sub bind params call tr hag
+    (fun u => updateEntryApart C P Ty R u) hst pushed rfl sub bind params call tr hag
     (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.callKeys hp hm hs hr hfn hb hn ha ho he hc hcb call)
     (h.liveBeforeLast hb hn ha)
   have addr : RowEdit.addressTy R.tc store (R.rootTy st.frames store) dest = some t :=
-    CallFill.typed_address droot (Bool.and_eq_true_iff.mp position).1
+    CallFill.address_of_typed nc (Bool.and_eq_true_iff.mp position).1
   have clear := ctx.updateClear he rfl ok type addr pend sel matched
-  have pending := h.pendingUpdate hseq hp hm hs hr hfn hb hk hu tr hcb hen result clear position
-  exact h.callBelow hseq hw edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hag head waits pending
+  have pending := h.pendingUpdate hp hm hs hr hfn hb hk hu tr hcb hen result clear position
+  exact h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits pending
 
 end
 
@@ -600,7 +598,7 @@ theorem returnAgrees_of_obligations [Code C P] [DecidableEq Ty] (R : Realized C 
   cases callers with
   | nil => exact returnAgrees_last h hseq hp hm hs hr
   | cons g fs =>
-    obtain ⟨_, control⟩ := h.returnControl hseq hp hm hs hr
+    obtain ⟨_, control⟩ := h.returnControl hp hm hs hr
     rcases control with ⟨hd, _, _⟩ | ⟨d, v, hd, hv, _, _, fn, j, t, hfn, fit, site⟩
     · exact returnAgrees_discard suspendedFramesAgree h hseq hp hm hs hr hd
     subst hv
@@ -619,12 +617,12 @@ theorem updateReturnAgrees : UpdateReturnAgrees := by
   intros
   exact returnAgrees_of_obligations R hseq m m' s st f (g :: fs) store evs [v] h hp hm hs hr
 
-/-- Block F, part 3, at a call of a sequential program: the node's last
+/-- Block F, part 3, at a call: the node's last
 event is an ordinary call (`Realized.StepFrom.ordinaryCall`) or an atomic
 update (`Realized.StepFrom.updateCall`). -/
-theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared)
+theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (selected : RowBoundarySelected)
-    [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true) :
+    [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
     ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
       (store : Store) (evs : List RowEvent) (entry : P) (args : List (String × Held)) (dests : List Place)
       (resume : P),
@@ -634,9 +632,9 @@ theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared)
   obtain ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu, hen, he, hc, hnames, hargs,
     ho, tr, hag⟩ := h.callResume row hp hm hs hr
   rcases callee_cases hc with ⟨actuals, name, rfl⟩ | ⟨p, actuals, rfl⟩
-  · exact h.ordinaryCall row suspendedFramesAgree selected hseq hp hm hs hr hfn hb hn ha hk hed hu
+  · exact h.ordinaryCall row suspendedFramesAgree others selected hp hm hs hr hfn hb hn ha hk hed hu
       hen he hnames hargs ho tr hag
-  · exact h.updateCall row suspendedFramesAgree selected hseq hp hm hs hr hfn hb hn ha hk hed hu
+  · exact h.updateCall row suspendedFramesAgree others selected hp hm hs hr hfn hb hn ha hk hed hu
       hen he hnames hargs ho tr hag
 
 end Kernel

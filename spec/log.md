@@ -21,6 +21,17 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-22 positions tell map entries apart below one key-set selection only
+
+Rules: changed SHARE-2
+
+Summary: SHARE-2 said what `&t^[ks]` names at each index but not when two indices name two entries. The compiler separated distinct indices whichever key sets selected the entries, so a payload reference stayed in use after another set's reference had replaced the same entry, and a call took one entry by two writable arguments (#1766): two sets may hold one key at different positions. SHARE-2 now says that distinct indices select distinct entries below one formation, whose keys are distinct, and that indices below two formations, or below a formation and a key, establish no separation. OWN-7 already overlaps every pair no rule separates. A program that uses a payload reference after a write through another selection of its map is now rejected by REF-2, and a call that passes entries of two selections at distinct positions, one of them written, by EFF-5; below one selection distinct positions separate as before. The owner chose option 1 of `key-set-entry-wording`: the sentence stands beside the borrow it is about, and OWN-7 names no type.
+## 2026-12-22 a float type has one NaN
+
+Rules: changed OP-6, OP-8, SNAP-2
+
+Summary: The rules left the sign and the other bits of a NaN that arithmetic makes unstated, while `fcopysign` and `reinterpret` let a program read them, so one accepted program gave different results on x86-64 and AArch64, and on x86-64 between a constant and a run-time operand (#1780; `research/investigations/float-nan-results/README.md`). A float type now has one NaN: every encoding of a NaN encodes it, `reinterpret` to an integer reads `0x7FC00000` or `0x7FF8000000000000`, `fcopysign` counts a NaN sign operand as positive, `fneg`, `fabs` and conversions give NaN for NaN, and a snapshot writes the same fixed bits. A program that made a NaN with other bits no longer reads them back. The overseer chose this for the owner (option 1 of the question `nan-result`) over fixing the bits after every operation, which costs several instructions for each one, and over leaving them to the machine, which gives an accepted program more than one behavior; and the owner chose to amend the active specification now (option 1 of `codegen-when`) instead of at the switch.
+
 ## 2026-12-22 one iteration's certificate and permission use no fact of the iterations before it
 
 Rules: changed RANGE-5, PAR-2

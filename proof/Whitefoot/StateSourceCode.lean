@@ -137,6 +137,10 @@ structure SrcCode (σ : StateSetting) where
   arrivals : List ((SourcePt × SourcePt) × List (Arrive σ))
   joins : List (SourcePt × String) := []
   predecessors : List (SourcePt × List SourcePt) := []
+  /-- Each call a reachable point starts [WAIT-3]: the point, the acts that
+  evaluate its arguments and what it is given. A start changes nothing the
+  caller knows, so no point's state arises from it. -/
+  starts : List (SPt × List (Act σ) × CallInfo σ) := []
   /-- The local invariants before each function's first point. -/
   entryReads : List (String × List (ReadSite σ)) := []
 
@@ -221,7 +225,7 @@ private def setWrites (f : SourceFn) (pos : SPos) : List (Option (String × SPat
       | _ => []
   | none => []
 
--- spec STATE-5 7a055cad74eb2259
+-- spec STATE-5 3d121cdac1098a25
 /-- The writes of the assignments in the block that are on a path to the
 loop's next header. A step that returns or leaves the loop, and reaches no
 next-header input, writes nothing for the header [STATE-5]. An assignment the
@@ -239,15 +243,15 @@ private def setsIn {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourceP
       body.any (fun e => e.src.pos == pos && back.contains e.dst) ||
         !edges.any fun e => e.src.pos == pos) |>.flatMap (setWrites f)
 
-/-- The places calls write on paths reaching the next header [STATE-5,
-CALL-6]. Follow the reachable body's edges backwards from the header,
+/-- The places calls change on paths reaching the next header [STATE-3,
+STATE-5]. Follow the reachable body's edges backwards from the header,
 including the counted update. -/
-private def continuingCallWrites {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
-    (edges : List (SymEdge σ)) : List (Option (String × SPath)) :=
+private def continuingCallChanges {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
+    (edges : List (SymEdge σ)) : List (Option (String × ChangedPlace)) :=
   let (body, back) := headerReach q head edges
   (body.filter fun e => back.contains e.dst).flatMap fun e =>
-    (e.callWrites f).map fun place => place.map fun (root, path) =>
-      (root, path.map fun | .index _ => SStep.index "*" | step => step)
+    (e.changes f).map fun place => place.map fun (root, c) =>
+      (root, { c with path := c.path.map fun | .index _ => SStep.index "*" | step => step })
 
 /-- The roots a write through a reference may reach, whichever it is: each
 in scope at the loop but those that hold references, whose bindings only an
@@ -258,7 +262,7 @@ private def referentRoots {σ : StateSetting} (sp : SourceStateParams σ) (f : S
     if ((sp.exprTy f q named).bind σ.referent).isSome then none else some r) ++
     (staticRefs f q).map (·.2)
 
-/-- A header lists the places assignments and calls write on a path to a
+/-- A header lists the places assignments and calls change on a path to a
 next-header input, restricted to roots in scope at the loop. A write whose
 place the code does not know may be to any of `referentRoots`. A counted
 binder starts at the lower capture and takes the update's sum on each
@@ -270,8 +274,11 @@ def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q :
   | some s0 =>
     let s := s0.stmt
     let inScope := fun (r : String) => (scopeAt f q).any (·.2 == r) || (staticRefs f q).any (·.2 == r)
-    let places := setsIn f q head edges ++ continuingCallWrites f q head edges
-    let anywhere := if places.contains none then (referentRoots sp f q).map (·, []) else []
+    let sets : List (Option (String × ChangedPlace)) :=
+      (setsIn f q head edges).map (·.map fun (root, path) => (root, { path }))
+    let places := sets ++ continuingCallChanges f q head edges
+    let anywhere : List (String × ChangedPlace) :=
+      if places.contains none then (referentRoots sp f q).map (·, { path := [] }) else []
     let writes := (places.filterMap id ++ anywhere).eraseDups
     let base : HeaderInfo :=
       { name := s!"L{q}", writes := writes.filter (inScope ·.1),
@@ -294,6 +301,7 @@ structure FnCode (σ : StateSetting) where
   arrivals : List ((SourcePt × SourcePt) × List (Arrive σ)) := []
   joins : List (SourcePt × String) := []
   preds : List (SourcePt × List SourcePt) := []
+  starts : List (SPt × List (Act σ) × CallInfo σ) := []
   entryReads : List (String × List (ReadSite σ)) := []
 
 /-- The symbolic code of one function: its points with how each state
@@ -393,6 +401,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
       arrivals := grouped,
       joins := (joined.filterMap (·.2.2)).map fun (q, j, _) => (q, j),
       preds := headerParts.map (·.2.2.2) ++ joined.map (·.2.1),
+      starts := edges.filterMap fun e => e.start.map (SPt.of e.src, ·),
       entryReads := [(f.name, localReads entryVs)] }
 
 /-- The points in an order in which each follows the points its state is
@@ -420,6 +429,7 @@ def srcCode {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
   let table := parts.flatMap (·.table)
   { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),
     joins := parts.flatMap (·.joins), predecessors := parts.flatMap (·.preds),
+    starts := parts.flatMap (·.starts),
     entryReads := parts.flatMap (·.entryReads) }
 
 instance {σ : StateSetting} : SymCode (SrcCode σ) SPt σ where
