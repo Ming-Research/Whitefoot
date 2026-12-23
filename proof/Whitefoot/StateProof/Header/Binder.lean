@@ -219,8 +219,7 @@ theorem heldAt_content {st : State σ} {a : ArrivalAt σ} {xs : List String} {x 
 theorem name_mem_valueReads {st : State σ} {xs : List String} {x r ver : String} (hx : x ∈ xs)
     (hl : st.names.lookup x = some r) (hv : st.rootVer r = some ver) : Term.name x ∈ st.valueReads xs := by
   apply valueReads_of_mem hx
-  cases hsg : (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) <;>
-    simp [State.valueReads, hl, hv, hsg]
+  simp [State.valueReads, hl, hv]
 
 /-- A name in scope reads in the point frame what its root's version holds. -/
 theorem evalVal_point {st : State σ} {a : ArrivalAt σ} {v : SValuation} {x r ver : String} {p : Place} {w : Owned}

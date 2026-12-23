@@ -779,14 +779,9 @@ theorem entryRoots_apart {sig : EntrySig σ} (hf : sig.formed = true) (xs : List
     rw [hl] at hx
     simp only at hx
     split at hx
-    · split at hx
-      · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-        rcases hx with hx | hx <;> subst hx
-        · exact hc
-        · rfl
-      · simp only [List.mem_singleton] at hx
-        subst hx
-        exact hc
+    · simp only [List.mem_singleton] at hx
+      subst hx
+      exact hc
     · simp at hx
 
 theorem entryRoots_root_mem_ref {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
@@ -1697,7 +1692,7 @@ theorem entryRoots_heldAt {sig : EntrySig σ} {a : ArrivalAt σ}
     (ha : EntryArrival σ sig a) (xs : List String) :
     HeldAt σ (entryRoots σ sig) a xs := by
   have hf := ha.1
-  obtain ⟨-, hes, -, hplaced, -, -, -⟩ := ha
+  obtain ⟨-, -, -, hplaced, -, -, -⟩ := ha
   unfold HeldAt heldAt
   rw [List.all_eq_true]
   intro x _
@@ -1707,27 +1702,8 @@ theorem entryRoots_heldAt {sig : EntrySig σ} {a : ArrivalAt σ}
     obtain ⟨hr, ty, b, hp⟩ := entryRoots_names_mem hf hlk
     subst hr
     have hrv := entryRoots_rootVer_param hf hp
-    obtain ⟨pl, h, hpl, hh, -, hown, href⟩ := hplaced _ _ _ hp
-    simp only [hrv, hpl, hh]
-    split
-    · cases b with
-      | false =>
-        obtain ⟨w, rfl⟩ := hown rfl
-        rfl
-      | true =>
-        obtain ⟨-, q, rty, -, -, hct⟩ := href rfl
-        cases h with
-        | ref q0 =>
-          simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct
-          obtain ⟨⟨-, hqq⟩, hany⟩ := hct
-          subst hqq
-          rw [← hes]
-          cases hget : a.entry.get? q with
-          | none => simp [ownedAt, hget] at hany
-          | some hv => cases hv <;> simp [ownedAt, hget] at hany ⊢
-        | owned w => rfl
-        | range b es => rfl
-    · rfl
+    obtain ⟨pl, h, hpl, hh, -, -, -⟩ := hplaced _ _ _ hp
+    simp [hrv, hpl, hh]
 
 /-- Each name of a parameter of an entry arrival has its root in the entry
 frame, and the point frame of any valuation covering the entry's roots gives

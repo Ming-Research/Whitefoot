@@ -3862,13 +3862,13 @@ def a : ArrivalAt stSetting :=
     history := [rootOf "slot"] }
 def v := witness a [("entry p^", u 3)]
 def wrong : ArrivalAt stSetting := { a with history := [rootOf "p"] }
+def clause : Stated := .rel (.cmp .le (deref "p") (lit 5))
 
 #guard covered st a v && covered st wrong v && heldAt stSetting st a ["p"]
-#guard (st.valueReads ["p"]).length == 2
 #guard (readAt stSetting.toRelSetting (pointFrame stSetting st v a) false (deref "p")).isSome
 #guard (readAt stSetting.toRelSetting (pointFrame stSetting st v wrong) false (deref "p")).isNone
-#guard frameReads stSetting (pointFrame stSetting st v a) (st.valueReads ["p"])
-#guard !frameReads stSetting (pointFrame stSetting st v wrong) (st.valueReads ["p"])
+#guard frameReads stSetting (pointFrame stSetting st v a) (st.readsFor [clause])
+#guard !frameReads stSetting (pointFrame stSetting st v wrong) (st.readsFor [clause])
 
 end ReferenceRoot
 
