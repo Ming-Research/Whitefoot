@@ -116,6 +116,7 @@ owners read their conclusions, and they take these.
 | `SafeRuns` | the composition itself (`NeverStuckAt`, `RaceFreeAt`) | #516 |
 | `LicensedCreatesNone`, `LicensedSharesNone`, `LicensedReadsNone`, `LicensedStartsNone` | conditions EFF-3 sets on a licensed call | none: hypotheses on the call, met where the statement is used |
 | `ArgsUnchangedBetween`, `ResultsKeptBetween` | the state between the two calls of a deduplication (parts L4 and L8) | none: hypotheses on the two calls, met where the statement is used |
+| `ResultUntouched` | L2's graph and temporaries, L4's ownership and L12's joins, between an exit's write and the return sink | none: `ForwardedFailureReturned` takes it of the path it speaks of |
 | `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1877 |
 | `LocalDerivationSound` | `DerivesSound`, at the frames of the run | #1205 |
 | `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1877 |
