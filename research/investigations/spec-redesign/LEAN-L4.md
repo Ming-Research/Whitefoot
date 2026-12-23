@@ -9443,7 +9443,7 @@ numbers 0 and 1 are equal. The fixture retains its proofs of the
 individual bounds and stability, and uses offset 0 of the two-element
 run to refute the new conjunction. The fixed and moving tables each
 satisfy uniqueness for any one value. Only the fixed one preserves
-the boundaries across element edits. In `CallSteps`, `segmentBound`
+the boundaries across element edits. In `CallEntry`, `segmentBound`
 uses the descriptor of the selected run for both formation and
 separation. The call proof no longer has a segment comparison of its own: it
 separates arguments by the merged comparison (`RowComparison.compare`), whose
