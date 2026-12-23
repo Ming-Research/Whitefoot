@@ -13,7 +13,7 @@ use crate::{
 };
 
 use super::super::model::CheckedMode;
-use super::super::places::{PlaceRoot, ResolvedPlace};
+use super::super::places::{PlaceRoot, Places};
 use super::{CheckStop, Checker, FunctionSignature, LocalBinding};
 
 impl Checker<'_, '_> {
@@ -122,16 +122,16 @@ impl Checker<'_, '_> {
         node: NodeId,
         function: &FunctionSignature,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-        paths: &[Vec<ResolvedPlace>],
-        anchors: &[Vec<ResolvedPlace>],
+        paths: &[Places],
+        anchors: &[Places],
         modes: &[CheckedMode],
     ) -> Result<bool, CheckStop> {
-        let incoming = |path: &ResolvedPlace| {
+        let incoming = |root: &PlaceRoot| {
             function.parameters.iter().any(|parameter| {
                 parameter.mode.is_reference()
                     && bindings
                         .get(&parameter.declaration)
-                        .is_some_and(|local| path.root == PlaceRoot::Binding(local.binding))
+                        .is_some_and(|local| *root == PlaceRoot::Binding(local.binding))
             })
         };
         let marked = self.types.declarations.is_musttail_call(node)?;
@@ -139,9 +139,9 @@ impl Checker<'_, '_> {
             if !mode.is_reference() {
                 continue;
             }
-            let condition = if paths.is_empty() || !paths.iter().all(incoming) {
+            let condition = if paths.is_empty() || !paths.roots().iter().all(incoming) {
                 "every musttail reference argument must be rooted at a reference parameter, not current-activation storage"
-            } else if !anchors[ordinal].iter().all(incoming) {
+            } else if !anchors[ordinal].roots().iter().all(incoming) {
                 "every key set a musttail reference argument depends on must be rooted at a reference parameter, not current-activation storage"
             } else {
                 continue;
@@ -179,8 +179,8 @@ impl Checker<'_, '_> {
                         reference.is_valid()
                             && reference
                                 .paths
-                                .iter()
-                                .any(|path| path.root == PlaceRoot::Binding(owner.binding))
+                                .roots()
+                                .contains(&PlaceRoot::Binding(owner.binding))
                     })
             });
             if referenced {
