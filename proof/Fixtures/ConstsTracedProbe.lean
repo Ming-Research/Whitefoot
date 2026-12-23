@@ -35,11 +35,11 @@ private def iGroup : Generic := { name := "I", kind := "interface", group := som
 and `main`. -/
 def memberProgram : Program :=
   constructed
-    [.decl { kind := .struct, name := "Marker", generic := true,
+    [.decl { kind := .struct, name := "Marker",
              header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
              fields := [{ name := "size", ty := tyP "u8", site := cat 16 20 }], site := cat 10 15 },
      .decl (ifaceView "J" [] (cat 21 25) [{ name := "T" }]),
-     .decl { kind := .struct, name := "Foo", generic := true, site := cat 26 30,
+     .decl { kind := .struct, name := "Foo", site := cat 26 30,
              header := { generics := [{ name := "J", kind := "interface", group := some (here "J"),
                                         binders := ["T"] }] } },
      .decl (bindingView "B" "J" [marker] [] (cat 31 40)),
