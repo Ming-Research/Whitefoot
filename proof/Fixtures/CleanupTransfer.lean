@@ -220,4 +220,103 @@ def blockedEnv : Env := endsBy [[1], [0]] [[9]] [] []
 #guard everyFinal hostAfter (endsBy [[1], [0]] [[9]] [] []).inOrder fun m =>
   (hostArgs m).isEmpty && m.strands.any fun st => !st.pending.isEmpty
 
+/-! ## An end by another strand while a site's members run
+
+The root starts context `[0]`, which reaches a taken site, and ends the
+execution. That end is no host termination (`HostTerminated`), and it cuts
+the site short at any machine. -/
+
+/-- The root starts function 1 and ends the execution. -/
+def endsBeside (fns : List (List (ActId → Row Pt))) : Script := ⟨
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
+    fun _ => .finish (.endExecution "exit_now" [] (status 3)) ] :: fns⟩
+
+/-- The one site, which context `[0]` reaches. -/
+def contextSite : Sites :=
+  { view := fun o n => if o == [0] && n == 0 then .run noAccess else .run [],
+    place := fun _ _ _ q => rootPlace q }
+
+/-- The finals of `c` that meet the premises of the pieces and `ok`. -/
+def cutFinals (c : Script) (env : Env) (ok : Machine Pt → Bool) : List (Machine Pt) :=
+  (finalsOf c env).filter fun m => m.ended.isSome && ok m && takenFaithfulB pathJudges contextSite c env m
+
+/-- Whether strand `s` has completed. -/
+def completedB (m : Machine Pt) (s : StrandId) : Bool := (m.strand? s).any (·.completed)
+
+/-- What an execution cut short still has of one that overlaps nothing: some
+final of the latter ends alike, holds the state of every shared object no late
+step touched, and has the history without the effects of late origins. -/
+def cutMatched (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+  (finalsOf c env.unordered.inOrder).any fun n =>
+    heldSame n.ended m.ended &&
+      (m.objects.map (·.1)).all (fun o =>
+        !untouchedLateB m o || heldSame (n.store.root? (.state o)) (m.store.root? (.state o))) &&
+      (history n.trace).map Event.proj ==
+        ((history m.trace).filter fun e => !afterIncompleteB m e.origin).map Event.proj
+
+/-- The second member makes a host call; the first only returns. -/
+def cutBeforeFirst : Script := endsBeside [
+  [ fun _ => .finish (.overlap [((2, 0), []), ((3, 0), [])] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.host "write" [] false (v a "y") [] (3, 1)),
+    fun _ => .finish (.ret []) ] ]
+
+def cutBeforeFirstEnv : Env :=
+  { inputs := { hostOrder := [[0, 1], [], []], firstEnd := [[]] }, overlap := fun _ _ => true }
+
+-- The second member completed, the first took no step, and the root ended the
+-- execution. The second member's steps are late and the end is not, so the end
+-- lies in the serial part and no late step follows it: the execution has no
+-- rearrangement (`TakenReordersToSerial`). The weaker comparison holds.
+#guard
+  let ms := cutFinals cutBeforeFirst cutBeforeFirstEnv fun m => !completedB m [0, 0] && completedB m [0, 1]
+  !ms.isEmpty && ms.all fun m => (rearrangements cutBeforeFirst cutBeforeFirstEnv m 40).isEmpty &&
+    cutMatched cutBeforeFirst cutBeforeFirstEnv m
+
+/-- Each member writes a binding of its own and returns. -/
+def cutBeforeJoin : Script :=
+  let member (n : Nat) : List (ActId → Row Pt) :=
+    [ fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (n, 1))), fun _ => .finish (.ret []) ]
+  endsBeside [
+    [ fun _ => .finish (.overlap [((2, 0), []), ((3, 0), [])] [] (1, 1)),
+      fun _ => .finish (.ret []) ],
+    member 2, member 3 ]
+
+def cutEnv (outerEnds : List StrandId) : Env :=
+  { inputs := {
+      hostOrder := [[], []], firstEnd := [[]],
+      handleEndOrder := fun o => if o == ([0], 0) then outerEnds else [] },
+    overlap := fun _ _ => true }
+
+-- Both members completed and the root ended the execution before the join, so
+-- both members' bindings are in the store. In order the first member's leave
+-- it at its return, before the second's is written: no execution that overlaps
+-- nothing has the store (`PermissionKeepsInOrder` (b)).
+#guard
+  let ms := cutFinals cutBeforeJoin (cutEnv []) fun m => membersCompleteTest m && completedB m [0, 0] && !completedB m [0]
+  !ms.isEmpty && ms.all fun m =>
+    ((finalsOf cutBeforeJoin (cutEnv []).unordered.inOrder).all fun n => !sameStoreTest m.store n.store) &&
+      cutMatched cutBeforeJoin (cutEnv []) m
+
+/-- Context `[0]` gives each of two members a handle of one frozen object. -/
+def cutInCleanup : Script := endsBeside [
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "o") (1, 1)),
+    fun a => .read (v a "o") (handleOf fun o => .finish (.share o (v a "o2") (1, 2))),
+    fun a => .consume (v a "o") fun h => .consume (v a "o2") fun k =>
+      .finish (.overlap [((2, 0), [("h", h)]), ((3, 0), [("h", k)])] [] (1, 3)),
+    fun _ => .finish (.ret []) ],
+  releases 2, releases 3 ]
+
+-- The second member ended its handle and completed, the first ended the last
+-- one, and the root ended the execution while the first owed the object's
+-- cleanup. In serial order the cleanup is the second member's, which completes
+-- only after it, so the comparison of the whole store fails at an ended machine
+-- too.
+#guard
+  let env := cutEnv [[0, 1], [0, 0]]
+  let ms := cutFinals cutInCleanup env fun m => completedB m [0, 1] &&
+    (m.strand? [0, 0]).any fun st => st.pending.any fun p => p matches .endOfLife _ _
+  !ms.isEmpty && ms.all fun m => (rearrangements cutInCleanup env m 40).isEmpty && cutMatched cutInCleanup env m
+
 end Probe.CleanupTransfer
