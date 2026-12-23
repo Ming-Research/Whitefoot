@@ -995,7 +995,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn the_new_checker_decides_each_repaired_source() {
     let mut wrong = Vec::new();
-    for pair in DRAFT_SOURCES {
+    for pair in DRAFT_SOURCES.iter().chain([past_the_bounded_parts()]) {
         let check = |source: &[u8]| {
             decisions(|| {
                 check_under(&[SourceInput::new(pair.name, source)], CompilerLimits::default(), RuleSet::Draft)
