@@ -26,14 +26,14 @@ fn a_rebinding_is_apart_from_what_does_not_use_the_name() {
 /// One that rebinds a variable it declared itself writes only its own.
 #[test]
 fn iterations_that_rebind_an_outer_reference_are_not_apart() {
-    let moved = |certificate: &str| {
+    let moved = |header: &str| {
         format!(
-            "fn moved(v: &[u64], out: &[u64]) -> result: unit reads(v), writes(out) contract {{\n  requires v^.len == out^.len;\n  requires 1_u64 <= v^.len;\n}} {{\n  let n = v^.len;\n  let p = &v^[0_u64];\n  for (i in 0_u64..n{certificate}) {{\n    let seen = p^;\n    set out^[i] = seen;\n    set p = &v^[i];\n  }}\n  return unit;\n}}\n"
+            "fn moved(v: &[u64], out: &[u64]) -> result: unit reads(v), writes(out) contract {{\n  requires v^.len == out^.len;\n  requires 1_u64 <= v^.len;\n}} {{\n  let n = v^.len;\n  let p = &v^[0_u64];\n  for ({header}) {{\n    let seen = p^;\n    set out^[i] = seen;\n    set p = &v^[i];\n  }}\n  return unit;\n}}\n"
         )
     };
-    let functions = concrete(&moved(""));
+    let functions = concrete(&moved("i in 0_u64..n"));
     assert_ne!(kind(&only_loop(&functions, "moved").verdict), "granted", "{}", report(&functions, "moved"));
-    assert_overlaps(&moved(", apart(a, b) {\n  }"), "moved");
+    assert_overlaps(&moved("\n    i in 0_u64..n,\n    apart(a, b) {\n    }\n  "), "moved");
     assert_holds(
         "fn own(v: &[u64], out: &[u64]) -> result: unit reads(v), writes(out) contract {\n  requires v^.len == out^.len;\n} {\n  let n = v^.len;\n  for (\n    i in 0_u64..n,\n    apart(a, b) {\n    }\n  ) {\n    let p = &v^[i];\n    set p = &v^[0_u64];\n    let seen = p^;\n    set out^[i] = seen;\n  }\n  return unit;\n}\n",
         "own",

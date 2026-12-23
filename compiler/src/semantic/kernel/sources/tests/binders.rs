@@ -15,8 +15,9 @@ const SPIN: &str = "    loop @spin {\n      let idle = 0_u64;\n    }\n";
 /// `probe` over `count` and `data`: its requirement, the statement before the
 /// loop, the header, and the body before the loop that never leaves.
 fn endless(requirement: &str, before: &str, header: &str, body: &str) -> String {
+    let row = if body.contains("data^[") { "reads(data)" } else { "pure" };
     format!(
-        "fn probe(count: u64, data: &[u64]) -> result: unit reads(data) contract {{\n  requires {requirement};\n}} {{\n{before}  for ({header}) {{\n{body}{SPIN}  }}\n  return unit;\n}}\n"
+        "fn probe(count: u64, data: &[u64]) -> result: unit {row} contract {{\n  requires {requirement};\n}} {{\n{before}  for ({header}) {{\n{body}{SPIN}  }}\n  return unit;\n}}\n"
     )
 }
 

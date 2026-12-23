@@ -604,8 +604,7 @@ impl<'unit> Checker<'_, 'unit> {
             if matched.can_continue
                 && let Some(reference) = &reference
             {
-                self.body
-                    .record_reference_origins(binding, &reference.paths);
+                self.body.record_reference(binding, reference);
             }
             if matched.can_continue
                 && bindings
@@ -708,8 +707,7 @@ impl<'unit> Checker<'_, 'unit> {
         // Contract definitions use temporary binding namespaces and are
         // erased, so they do not contribute to the executable body's map.
         if !contract_definition && let Some(reference) = &reference {
-            self.body
-                .record_reference_origins(binding, &reference.paths);
+            self.body.record_reference(binding, reference);
         }
         let local = LocalBinding {
             binding,

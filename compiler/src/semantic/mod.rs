@@ -54,7 +54,7 @@ pub(crate) use entry::{EntryRejection, EntryRequest};
 
 /// Each checked function's analysis phase, built again for the rewrites
 /// that take it to the run phase.
-pub(crate) use analysis_form::ProgramAnalysis;
+pub(crate) use analysis_form::{ProgramAnalysis, remove_parameters_of_one_definition};
 
 /// What the analysis phase's build reads beside its function, which a
 /// compiler test that visits each built function receives.

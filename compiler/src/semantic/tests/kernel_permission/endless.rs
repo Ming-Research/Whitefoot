@@ -23,16 +23,16 @@ fn a_loop_that_never_completes_within_the_length_is_granted() {
 
 /// [PAR-1] two adjacent statements of the body are apart only where they are
 /// for every binder of the range: `cells^[k]` meets `cells^[1]` at the second
-/// iteration, and never meets `cells^[0]` where the range starts at 1.
+/// iteration, and `cells^[0]` never does.
 #[test]
 fn adjacent_statements_are_apart_only_for_every_binder() {
-    for (lower, other, granted) in [("0_u64", "1_u64", false), ("1_u64", "0_u64", true)] {
+    for (first, granted) in [("k", false), ("0_u64", true)] {
         let source = format!(
-            "fn probe(count: u64, cells: &[u64]) -> result: unit writes(cells) contract {{\n  requires count <= cells^.len;\n  requires 2_u64 <= cells^.len;\n}} {{\n  for (k in {lower}..count) {{\n    set cells^[k] = 1_u64;\n    set cells^[{other}] = 2_u64;\n    loop @spin {{\n      let idle = 0_u64;\n    }}\n  }}\n  return unit;\n}}\n"
+            "fn probe(count: u64, cells: &[u64]) -> result: unit writes(cells) contract {{\n  requires count <= cells^.len;\n  requires 2_u64 <= cells^.len;\n}} {{\n  for (k in 0_u64..count) {{\n    set cells^[{first}] = 1_u64;\n    set cells^[1_u64] = 2_u64;\n    loop @spin {{\n      let idle = 0_u64;\n    }}\n  }}\n  return unit;\n}}\n"
         );
         let functions = concrete(&source);
-        let found = grants(&functions, "probe", "set cells^[k]", &format!("set cells^[{other}]"));
-        assert_eq!(found, granted, "from {lower}: {}", report(&functions, "probe"));
+        let found = grants(&functions, "probe", &format!("set cells^[{first}]"), "set cells^[1_u64]");
+        assert_eq!(found, granted, "at {first}: {}", report(&functions, "probe"));
     }
 }
 

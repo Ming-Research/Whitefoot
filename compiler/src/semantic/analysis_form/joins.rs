@@ -207,7 +207,7 @@ impl Builder<'_> {
 /// keeps its parameter at the loop's header: it holds a value of its own
 /// there [STATE-5], also where no backedge returns, and the header's entering
 /// edge alone passes the lower endpoint's.
-pub(super) fn remove_parameters_of_one_definition(function: &mut IrFunction) {
+pub(crate) fn remove_parameters_of_one_definition(function: &mut IrFunction) {
     let mut replacement: Vec<Option<IrValueId>> = vec![None; function.values.len()];
     // A chain is at most as long as the table; the bound keeps a cycle of
     // parameters only each other reach from looping here, and the validator

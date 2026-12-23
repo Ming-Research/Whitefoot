@@ -566,11 +566,10 @@ fn a_call_whose_arguments_are_apart_by_the_header_invariant_alone_is_not_granted
 /// iteration at 1 reads outside `data`.
 #[test]
 fn a_loop_that_never_completes_and_states_its_first_value_is_not_granted() {
-    assert_rests(
-        "fn first(count: u64, data: &[u64]) -> result: u64 reads(data) contract {\n  requires 1_u64 <= data^.len;\n} {\n  for (\n    k in 0_u64..count,\n    invariant first: k == 0_u64\n  ) {\n    let v = data^[k];\n    loop @spin {\n      let idle = 0_u64;\n    }\n  }\n  return 0_u64;\n}\n",
-        "first",
-        "the bound of a subscript",
-    );
+    let source = "fn first(count: u64, data: &[u64]) -> result: u64 reads(data) contract {\n  requires 1_u64 <= data^.len;\n} {\n  for (\n    k in 0_u64..count,\n    invariant first: k == 0_u64\n  ) {\n    let v = data^[k];\n    loop @spin {\n      let idle = 0_u64;\n    }\n  }\n  return 0_u64;\n}\n";
+    for source in [source, &replaced(source, "k == 0_u64", "k <= 0_u64")] {
+        assert_rests(source, "first", "the bound of a subscript");
+    }
 }
 
 /// [PAR-1] a header invariant nothing rests on costs no permission.
@@ -614,15 +613,15 @@ fn an_outer_certificate_keeps_its_permission_over_the_inner_loop_it_rests_on() {
         "if at < 1000000_u64 {\n            invariant small: at < 4_u64;\n",
     );
     let guarded = replaced(INNER_SEPARATES, "if at < 1000000_u64 {", "if at < 4_u64 {");
-    let middle = "      i in 0_u64..steps,\n      invariant forall mid(x in 0_u64..i): seen^[x] < 4_u64\n";
-    let inner = "        j in 0_u64..steps,\n        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64\n";
+    let middle = "(\n      i in 0_u64..steps,\n      invariant forall mid(x in 0_u64..i): seen^[x] < 4_u64\n    )";
+    let inner = "(\n        j in 0_u64..steps,\n        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64\n      )";
     for (source, expected) in [
         (INNER_SEPARATES, &[true, false][..]),
         (&local, &[true, false]),
         (&guarded, &[true, true]),
         (EITHER_SEPARATES, &[true, true, false]),
-        (&replaced(EITHER_SEPARATES, middle, "      i in 0_u64..steps\n"), &[true, true, false]),
-        (&replaced(EITHER_SEPARATES, inner, "        j in 0_u64..steps\n"), &[true, false, true]),
+        (&replaced(EITHER_SEPARATES, middle, "(i in 0_u64..steps)"), &[true, true, false]),
+        (&replaced(EITHER_SEPARATES, inner, "(j in 0_u64..steps)"), &[true, false, true]),
     ] {
         assert_granted(source, "spread", expected);
     }
@@ -633,17 +632,18 @@ fn an_outer_certificate_keeps_its_permission_over_the_inner_loop_it_rests_on() {
 /// permission from either loop. Without the invariant nothing bounds `y`.
 #[test]
 fn an_invariant_read_after_its_loop_rests_on_no_iteration_before() {
-    let source = |invariant: &str| {
+    let source = |header: &str| {
         format!(
-            "fn settled(count: u64, data: &[u64], out: &[u64]) -> result: u64 reads(data), writes(out) contract {{\n  requires count <= 1000_u64;\n}} {{\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let base = k * 8_u64;\n    let y = 0_u64;\n    for (r in 0_u64..4_u64{invariant}) {{\n      set y = y +wrap 1_u64;\n    }}\n    let at = base +wrap y;\n    if at < out^.len {{\n      set out^[at] = k;\n    }}\n  }}\n  return 0_u64;\n}}\n"
+            "fn settled(count: u64, data: &[u64], out: &[u64]) -> result: u64 writes(out) contract {{\n  requires count <= 1000_u64;\n}} {{\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let base = k * 8_u64;\n    let y = 0_u64;\n    for ({header}) {{\n      set y = y +wrap 1_u64;\n    }}\n    let at = base +wrap y;\n    if at < out^.len {{\n      set out^[at] = k;\n    }}\n  }}\n  return 0_u64;\n}}\n"
         )
     };
-    let kept = source(", invariant small: y <= r");
+    let kept = source("\n      r in 0_u64..4_u64,\n      invariant small: y <= r\n    ");
     assert_granted(&kept, "settled", &[true, true]);
     let bounded = replaced(&kept, "  requires count <= 1000_u64;\n", "  requires count <= 1000_u64;\n  requires 5_u64 <= data^.len;\n");
     let bounded = replaced(&bounded, "= k;\n", "= data^[y];\n");
+    let bounded = replaced(&bounded, "u64 writes(out)", "u64 reads(data), writes(out)");
     assert_granted(&bounded, "settled", &[true, true]);
-    let (granted, shown) = loops(&source(""), "settled");
+    let (granted, shown) = loops(&source("r in 0_u64..4_u64"), "settled");
     assert!(!granted[0], "{shown}");
 }
 
@@ -664,8 +664,9 @@ fn formed(items: &str, goal: &str, form: &str, own: bool) -> String {
     } else {
         (format!("  requires forall low(x in 0_u64..count): seen^[x] {goal};\n"), String::new())
     };
+    let not = if goal == "== 1_u64" { "!= 1_u64" } else { "> 9_u64" };
     format!(
-        "{items}fn trail(count: u64, seen: &[u64], order: &[u64], out: &[u64]) -> result: u64 reads(seen), reads(order), writes(out) contract {{\n  requires count <= seen^.len;\n  requires count <= 1000_u64;\n  requires 9_u64 <= order^.len;\n{requires}}} {{\n  for (\n    k in 0_u64..count,\n{header}    apart(i, j) {{\n    }}\n  ) {{\n    if 0_u64 < k {{\n      let before = k - 1_u64;\n      let v = seen^[before];\n{form}    }}\n    let here = seen^[k];\n    let good = here {goal};\n    if good {{\n      let idle = 0_u64;\n    }} else {{\n      loop @spin {{\n        let idle = 0_u64;\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
+        "{items}fn trail(count: u64, seen: &[u64], order: &[u64], out: &[u64]) -> result: u64 reads(seen), reads(order), writes(out) contract {{\n  requires count <= seen^.len;\n  requires count <= 1000_u64;\n  requires 9_u64 <= order^.len;\n{requires}}} {{\n  for (\n    k in 0_u64..count,\n{header}    apart(i, j) {{\n    }}\n  ) {{\n    if 0_u64 < k {{\n      let before = k - 1_u64;\n      let v = seen^[before];\n{form}    }}\n    let here = seen^[k];\n    let some = order^[0_u64];\n    if here {not} {{\n      loop @spin {{\n        let idle = 0_u64;\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
     )
 }
 
