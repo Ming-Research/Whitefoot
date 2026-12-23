@@ -1,6 +1,7 @@
 import Fixtures.ExchangeRuns
 import Fixtures.OwnershipProbes
 import Fixtures.Chapter6Testing
+import Whitefoot.Calls
 import Whitefoot.ExchangeOf
 import Whitefoot.TypeProof.Storage
 
@@ -161,7 +162,7 @@ symbols of `f`'s index parameters. -/
 private def lowerSteps (tc : TypeCells Ty) (indices : List String) : Ty → List Step → List (StepR Ty)
   | _, [] => []
   | t, .field i :: ss => .field i :: lowerSteps tc indices ((tc.fields t).getD i t) ss
-  | t, .slot x :: ss => .index t (100 + indices.idxOf x) :: lowerSteps tc indices ((tc.elem t).getD t) ss
+  | t, .slot x :: ss => .index t (.at (100 + indices.idxOf x)) :: lowerSteps tc indices ((tc.elem t).getD t) ss
 
 private def Description.place (d : Description) (o : Operand) : RPlace Ty :=
   let t := ((d.params.lookup o.param).map d.typeOf).getD .unit
@@ -170,7 +171,7 @@ private def Description.place (d : Description) (o : Operand) : RPlace Ty :=
 /-- `f`'s instance as chapter 7 analyzes it. -/
 def Description.body (d : Description) : Body Ty :=
   { params := d.params.map (fun (x, t) => (x, d.typeOf t, .ref)) ++ d.indices.map fun x => (x, d.indexTy, .own)
-    syms := (List.range d.indices.length).map fun i => (100 + i, d.indices.getD i "")
+    syms := (List.range d.indices.length).map fun i => (.at (100 + i), d.indices.getD i "")
     row := d.row.map fun (x, path) => ⟨.writes, ⟨x, path.map .field⟩⟩
     nodes := [{ evs := [.swap (d.place d.first) (d.place d.second), .scopeExit []], succ := [1] },
       { evs := [.ret (some (.leaf (.lit .unit))) none] }] }
@@ -275,7 +276,7 @@ body with its row, which part L6 does [EFF-1], so the source has no report. -/
 
 The fixtures of the abstract machine have no map, so this case is judged and
 not run. Two subscripts of one `Entries` overlap [TYPE-12], so an entry is
-exchanged with a local. The key set that selects the entries is a local's, or
+exchanged with a local, an `Option` of the value type as an entry is. The key set that selects the entries is a local's, or
 lies in an entry of the map itself. -/
 
 private def groupTy := Ty.named (.program Kernel.bundleModule "Group") [] [] []
@@ -291,7 +292,7 @@ private def entryExchanged (inside entryFirst : Bool) : List Bool :=
   let c : Ctx Ty := {
     tc := groupCells
     body := {
-      params := [("m", mapTy, .own), ("keys", keySetTy, .own), ("spare", groupTy, .own)]
+      params := [("m", mapTy, .own), ("keys", keySetTy, .own), ("spare", Ty.option groupTy, .own)]
       locals := [("entries", entriesTy, .ref)] }
     node := 0
     pr := fun _ q => match q with
