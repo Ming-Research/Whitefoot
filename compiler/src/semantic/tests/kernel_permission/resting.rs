@@ -680,14 +680,14 @@ fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
     let near = |form: &str| {
         format!("      if v <= 1_u64 {{\n{form}        let at = k +wrap v;\n        if at < out^.len {{\n          set out^[at] = k;\n        }}\n      }}\n")
     };
-    let checked = "fn checked(value: u64) -> result: u64 pure contract {\n  requires value <= 9_u64;\n  ensures value <= 9_u64;\n} {\n  return value;\n}\n\n";
+    let limited = "fn limited(value: u64) -> result: u64 pure contract {\n  requires value <= 9_u64;\n  ensures value <= 9_u64;\n} {\n  return value;\n}\n\n";
     let taken = "        let own = slots_new::<u64, 4>();\n        for (\n          r in 0_u64..v,\n          invariant grown: own.len == r\n        ) {\n          place_back(window: &own, value: r);\n        }\n        let popped = take_back(window: &own);\n";
     let mut failures = Vec::new();
     for (what, items, goal, form) in [
         ("a difference", "", "<= 9_u64", format!("      let rest = 9_u64 - v;\n{wide}")),
         ("a conversion", "", "<= 9_u64", format!("      let narrow = cvt::<u64, u8>(v);\n{wide}")),
         ("a range", "", "<= 9_u64", format!("      let part = &order^[v..9_u64];\n      let n = part^.len;\n{wide}")),
-        ("a call", checked, "<= 9_u64", format!("      let same = checked(value: v);\n{wide}")),
+        ("a call", limited, "<= 9_u64", format!("      let same = limited(value: v);\n{wide}")),
         ("a product", "", "<= 9_u64", format!("      let big = v * 4294967296_u64;\n{wide}")),
         ("a remainder", "", "== 1_u64", near("        let rest = 5_u64 % v;\n")),
         ("a taken element", "", "== 1_u64", near(taken)),

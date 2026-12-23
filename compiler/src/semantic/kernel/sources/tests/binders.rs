@@ -29,8 +29,8 @@ fn proved(items: &str, kind: RecordKind) -> bool {
     });
     match outcome {
         Some(Outcome::Proved) => true,
-        Some(Outcome::Open { .. }) => false,
-        other => panic!("proved or left open: {other:?} in {items}"),
+        Some(Outcome::Open { .. } | Outcome::Refuted) => false,
+        other => panic!("proved or not: {other:?} in {items}"),
     }
 }
 
