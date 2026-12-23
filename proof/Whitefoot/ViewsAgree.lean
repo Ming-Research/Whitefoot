@@ -469,4 +469,48 @@ def RunsAgree {P : Type} (vm : ViewMap) (nodeOf : P → Option (Nat × Nat)) (r 
     (∀ pt name i, r.site pt = some (name, i) → ∃ fn j, nodeOf pt = some (fn, j)) ∧
     ∀ m f, r.val m f = val m f
 
+/-- What the store before a step owes to `apartGround` at two places a node's
+answers hold apart: wherever two entries of chapter 7's row cover them, one a
+`writes` entry, or one covers the first and the second is a constant, both
+paths select and select nothing in common, not even the base of a range
+(`coveringPathsApart`). An entry of chapter 7's row ends before a position, so
+#1891 owes that both select and that neither selects the base of a range the
+other selects; #814 owes that their places do not overlap, from part L4's
+`rowsApartHeld`. -/
+def EntriesApartAt (tc : TypeCells T) (pr : Query T → Bool) (b : Body T) (val : Valuation) (st : Store) (act : ActId)
+    (p q : RPlace T) : Prop :=
+  ∀ e ∈ b.row, ∀ x, p.root = .refParam x →
+    (∀ f ∈ b.row, ∀ y, q.root = .refParam y → entryCovers tc pr x false p e = true →
+      entryCovers tc pr y false q f = true → (e.cat = .writes ∨ f.cat = .writes) →
+      coveringPathsApart tc val st act e.path.place f.path.place = true) ∧
+    ∀ c, q.root = .constant c → entryCovers tc pr x true p e = true →
+      coveringPathsApart tc val st act e.path.place ⟨.constant c, []⟩ = true
+
+/-- `EntriesApartAt` at every running frame, for the places its node's answers
+hold apart, asked in the order the answer has and, for a constant named
+first, in the other. -/
+def CutEntriesApart {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells T)
+    (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
+    (val : Machine P → Frame P → Valuation) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body T),
+    RunningFrame c env m s st f → nodeOf f.point = some (fn, j) → bodies[fn]? = some b →
+    ∀ p q, pr fn j (.apart p q) = true → EntriesApartAt tc (pr fn j) b (val m f) m.store f.act p q ∧
+      ((∃ k, p.root = .constant k) → EntriesApartAt tc (pr fn j) b (val m f) m.store f.act q p)
+
+/-- A location a node writes selects, in the store the step forms it in, a
+place under what each of its prefixes selects in the store before the step: no
+earlier write of the same row moves a descriptor word one of its positions
+reads [OP-4, WIN-1]. #508 owes it with the read half of `RowCoverHyp`, whose
+places are those of the store before the step. -/
+def WritesFormedBefore {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells T)
+    (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
+    (val : Machine P → Frame P → Valuation) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (x : Ctx T) (st0 : AState T)
+    (node : Node T) (store : Store) (evs : List RowEvent) (ctl : Control P),
+    RunningFrame c env m s st f → nodeOf f.point = some (fn, j) → nodeAt? tc bodies pr fn j = some (x, st0, node) →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+    ∀ a ∈ RowEvent.accesses evs, a.writes = true → ∀ w ∈ nodeAccesses x st0 node.evs, a.kind = w.kind → ∀ l ∈ w.locs,
+      ∀ now, concretizesB tc (val m f) (formationStore m.store now f.act l.known.root) f.act l a.place = true →
+      ∀ k, ∃ q ∈ selPlaces tc (val m f) m.store f.act (l.known.take k), q.covers a.place = true
+
 end Kernel

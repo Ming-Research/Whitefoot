@@ -4,6 +4,8 @@ Whitefoot.ViewsProof.Consumed
 Whitefoot.ViewsProof.Constants
 Whitefoot.ViewsProof.Covered
 Whitefoot.ViewsProof.Typed
+Whitefoot.ViewsProof.Written
+Whitefoot.ViewsProof.Grounds
 Fixtures.TwoViews
 Fixtures.ViewsAgree
 Fixtures.ViewsCases
