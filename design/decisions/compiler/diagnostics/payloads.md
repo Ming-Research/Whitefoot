@@ -43,6 +43,6 @@ A non-exhaustive match records its edit site and the same structural walk contin
 - rejected: an agent proposed changing ERR-2 to promise only the first site; the owner rejected it, because that removes the stated toolchain promise and leaves an agent to find one edit per compile round.
 
 ### decision long-definitions-are-named-in-payloads
-A range clause's text names a `define` whose expansion passes 1,000 bytes in words, and the repair restates the callee's definitions and requirement where the caller can write them.
+A range clause's text names a `define` whose expansion passes 1,000 bytes instead of writing it, and the repair restates the callee's declarations where the caller can write them.
 - replaced: writing out every `define` in full was on main; an agent changed it, because a chain of `define`s each using the one before twice made rejection text double with each.
 - rejected: an agent proposed listing each `define` with its arguments in the payload's relation fields; an agent rejected it, because each field holds one relation, and the repair already writes the declarations.
