@@ -998,13 +998,12 @@ fn a_held_fact_says_nothing_of_the_content_after_a_write() {
     assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
 }
 
-/// `Cap`'s range invariant `top` reads no element, so no read selects an
-/// instance of it. The certificate's one step is replaced by the named step
+/// `Cap`'s range invariant `top` reads no element at its bound variable, so no
+/// read selects an instance of it. The certificate's one step is replaced by the named step
 /// its test states, as [`STRIP`]'s is.
 const CAP: &str = "struct Cap {
-  count: u64;
-  limit: u64;
-  invariant(run): forall top(k in 0_u64..run^.count): k <= run^.limit;
+  cells: Array<u64, 4>;
+  invariant(run): forall top(k in 0_u64..4_u64): k <= run^.cells[0_u64];
 }
 
 struct Pair {
@@ -1012,16 +1011,16 @@ struct Pair {
   high: Cap;
 }
 
-fn inner(cap: Cap, pair: Pair, caps: Array<Cap, 4>, i: u64, v: u64, m: u64, flag: Bool) -> r: u64 pure contract {
+fn inner(cap: Cap, pair: Pair, caps: Array<Cap, 4>, i: u64, v: u64, raw: Array<u64, 4>, flag: Bool) -> r: u64 pure contract {
   requires i < 4_u64;
-  requires v < BOUND.count;
-  requires BOUND.limit <= m;
+  requires v < 4_u64;
 } {
+  let m = BOUND.cells[0_u64];
   let extra = 0_u64;
   if flag {
     set extra = 1_u64;
   }
-  let loose = Cap(count: m, limit: 0_u64);
+  let loose = Cap(cells: raw);
   invariant small: v <= m {
     use (i < 4_u64);
   }
@@ -1099,8 +1098,8 @@ fn a_held_type_invariant_gives_the_instance_of_a_value_or_its_part() {
 #[test]
 fn a_step_whose_fact_is_not_held_without_a_condition_is_derived() {
     let test = fixture(&CAP.replace("BOUND", "cap"), "inner");
-    let CheckedStatement::Let { binding, .. } = &test.kept.function.body.as_ref().expect("the body of inner")[2] else {
-        panic!("loose is the third statement");
+    let CheckedStatement::Let { binding, .. } = &test.kept.function.body.as_ref().expect("the body of inner")[3] else {
+        panic!("loose is the fourth statement");
     };
     let root = Root::Local(*binding);
     let judged = |conditions: Option<&[usize]>| {

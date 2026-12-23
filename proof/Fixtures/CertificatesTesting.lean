@@ -14,7 +14,7 @@ other probe reaches. Each names the sentence it rests on.
 namespace CertTesting
 
 open Kernel CertProbe
-open RelProbe (T u64 pairV)
+open RelProbe (T u64 arrV pairV)
 
 /-! ## A rejection of an earlier stage comes first [DIAG-4]
 
@@ -362,9 +362,10 @@ def heldState : Toy := { termState with held := fun _ _ => some (rangeInstance c
 #guard failsAt (run { state := heldState, target := fitsTarget, steps := [.named "kept" [v "i"], .named "kept" [v "i"]] })
   "PRF-1" (.step 1) "repeated"
 -- The reads a written value depends on are derived to be defined, held or not.
-#guard failsAt (run { state := { heldState with definedReads := false }, target := fitsTarget,
-    steps := [.named "kept" [.index (v "values") (v "i")]] }) "PRF-1" (.step 0) "not derived"
-#guard acceptsWith { state := heldState, target := fitsTarget, steps := [.named "kept" [.index (v "values") (v "i")]] }
+def readValue : List ProofUse := [.named "kept" [.index (v "values") (v "i")]]
+#guard failsAt (run { state := { heldState with definedReads := false }, target := fitsTarget, steps := readValue })
+  "PRF-1" (.step 0) "not derived"
+#guard acceptsWith { state := heldState, target := fitsTarget, steps := readValue }
   [rangeInstance cappedBefore [] [v "i"]]
 
 /-! ## What `NamedInstanceSound` needs of a range fact

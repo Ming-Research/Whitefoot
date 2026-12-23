@@ -15,7 +15,7 @@ use crate::ir::{
     IrOperation, IrPlaceId, IrProof, IrRootId, IrRootKey, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::kernel::certificate::{self, rejection::{Condition, Rejection}};
+use crate::semantic::kernel::certificate;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::invariant::{Subject, carried, lift};
@@ -696,10 +696,10 @@ fn a_local_invariant_is_a_fact_only_once_derived() {
 }
 
 /// [PRF-1] a local invariant with a written certificate is judged by it at
-/// its point: answered as proved and a fact from the next point where every
-/// step and the target are derived, and answered as not proved, its
-/// certificate rejected at the step not derived and no fact, where a step
-/// is not.
+/// its point: its step names a requirement the state holds, which is not
+/// derived, so it is answered as proved and a fact from the next point where
+/// the target is derived, and answered as not proved and no fact where the
+/// target is not.
 #[test]
 fn a_certificate_is_judged_by_its_steps() {
     for (outcome, holds) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {
@@ -714,11 +714,7 @@ fn a_certificate_is_judged_by_its_steps() {
             assert_eq!(certified.name, "bounded");
             match &certified.verdict {
                 Ok(certificate::Outcome::Holds) => assert!(holds, "{certified:?}"),
-                Ok(certificate::Outcome::Rejected(Rejection::Prf1(payload))) => {
-                    assert!(!holds, "{certified:?}");
-                    assert_eq!(payload.condition, Condition::Derivation, "{payload:?}");
-                    assert_eq!(payload.step.as_deref(), Some("use valid(i);"), "{payload:?}");
-                }
+                Ok(certificate::Outcome::TargetNotDerived(_)) => assert!(!holds, "{certified:?}"),
                 other => panic!("a verdict of the steps: {other:?}"),
             }
             let Slot::One(answer) = &sources.answers[*record as usize] else {
