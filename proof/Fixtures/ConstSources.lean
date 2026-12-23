@@ -3139,13 +3139,14 @@ private def picked (generic : Bool) : Program :=
 #guard (VerdictInputs.reports fixtureParams l3Fixture (picked true)).any fun rs =>
   rs.any fun (stage, r) => stage == .inventory && r.rule == "MOD-4"
 
-example (d : DeclView) (j : Nat) (ty : Kernel.Ty) :
-    ¬ Kernel.L3.ReceivesConst
-      (Kernel.NameScope.of fixtureParams l3Fixture (picked false) rootMod rootMain d)
-      .typeName (here "Picked") j ty := by
-  have target : resolvePath fixtureParams (picked false) rootMod rootMain .typeName (here "Picked") =
-      some (.variant (.decl rootMod "Chosen") { chosen with generic := false, site := mainAt 27 49 } "V") := rfl
-  simp [Kernel.L3.ReceivesConst, Kernel.NameScope.of, target]
+#guard match resolvePath fixtureParams (picked false) rootMod rootMain .typeName (here "Picked") with
+  | some (.variant (.decl m "Chosen") _ "V") => m == rootMod
+  | _ => false
+
+example (sc : Kernel.NameScope) (q : Path) (r : DeclRef) (e : DeclView) (v : String) (j : Nat) (ty : Kernel.Ty)
+    (target : resolvePath sc.pr sc.p sc.m sc.f .typeName q = some (.variant r e v)) :
+    ¬ Kernel.L3.ReceivesConst sc .typeName q j ty := by
+  simp [Kernel.L3.ReceivesConst, target]
 
 end RunMember
 end Kernel.Modules.Fixtures.ConstSources

@@ -7479,6 +7479,23 @@ draft rejects such a callee, which #1307 covers. The receiver proof
 therefore takes `ConstructionHeaders` as its premise, as the proof of
 `ArgumentKindsAndScope` does.
 
+**A construction through an alias of a variant.** `picked` in `RunMember`
+has `Picked = pkg::Chosen::V` and the construction `Picked<3>()`, where the
+enum `Chosen` has a `const` parameter. MOD-4 refuses an alias of a variant
+of a generic enum, and `aliasTarget` in
+[`Inventory.lean`](../../../proof/Whitefoot/Modules/Inventory.lean) reads
+that from `DeclView.generic`. TYPE-5 reads the kinds from
+`header.generics`. No source record check compares the two fields. In a
+record with a `const` parameter and `generic := false`, the record checks
+pass, no module check reports and the verdict has no rejection. The collected
+slot has no receiver, since module resolution gives the variant, for which
+`ReceivesConst` is false. With `generic := true` the alias has a MOD-4
+report. `Chosen` has a header, so `ConstructionHeaders` does not exclude this
+program, and `ConstApplicationReceivers` cannot follow from it until the two
+fields agree. A program with this source is refused by MOD-4: the gap is in
+what the model asks of a record. The guards evaluate the verdict, so this is
+executable evidence, not a kernel proof of the negation.
+
 ### Module inputs (#1063)
 
 `Chapter6Statements.lean` asks for two different comparisons. For any
