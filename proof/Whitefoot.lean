@@ -397,6 +397,7 @@ import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
 import Whitefoot.SourceRowsProof
+import Whitefoot.SourceRowsRealize
 import Whitefoot.SourceArguments
 import Whitefoot.OverlapCaseProof.Choice
 import Whitefoot.PremiseForms
@@ -1016,6 +1017,10 @@ at its code are proved under `OverlapCaseProof/`, those premises for every
 code with sites from a source in `SourceSitesProof.lean`. For the same codes
 `SourceRowsProof.lean` proves that starts pass only values and that sites
 list no cells, settling both premises about accumulated cells.
+`SourceRowsRealize.lean` proves that the rows of calls of functions with no
+source body, of self-tail transfers and of the calls in a result list meet
+chapter 9's realization, over the targets `Prelude/LinkedSource.lean` gives a
+linked source.
 `SourceArguments.lean` proves that both launches preserve statement order
 and each member evaluates its arguments as its ordinary source call does.
 `OverlapStall.lean` compares executions when the first member loops.

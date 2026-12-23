@@ -388,15 +388,17 @@ private def everywhere : String := textOf (
 #eval expectNone "supplied calls in every position" (checkEnd everywhere
   ((List.replicate 5 "box_new").map (·, [u8], []) ++ [("shared_new", [u8], []), ("shared_close", [u8], [])]) 93)
 
-/-- One function at two types: the release of the `Shared` instance ends its
-handle, which the walk of the other instance's type would not. -/
+/-- One function at two types: the release of the instance for a box of a
+handle ends the handle, which the walk of `u8`, the other instance's type,
+does not reach. -/
 private def twoTypes : String := textOf (
-  mainOf ["  let cell = shared_new::<u8>(value: 40_u8);", "  let whole = box_new::<u8>(value: 2_u8);",
-   "  release::<Shared<u8>>(value: move cell);", "  release::<Box<u8>>(value: move whole);", exits "2_u8"])
+  mainOf ["  let cell = shared_new::<u8>(value: 40_u8);", "  let whole = box_new::<Shared<u8>>(value: move cell);",
+   "  release::<Box<Shared<u8>>>(value: move whole);", "  release::<u8>(value: 2_u8);", exits "2_u8"])
 
 private def twoPicks (swapped : Bool) : List Pick :=
-  let rs : List Pick := [("release", [Ty.prelude "Shared" [u8]], []), ("release", [Ty.prelude "Box" [u8]], [])]
-  [("shared_new", [u8], []), ("box_new", [u8], [])] ++ (if swapped then rs.reverse else rs)
+  let shared := Ty.prelude "Shared" [u8]
+  let rs : List Pick := [("release", [Ty.prelude "Box" [shared]], []), ("release", [u8], [])]
+  [("shared_new", [u8], []), ("box_new", [shared], [])] ++ (if swapped then rs.reverse else rs)
 
 private def allEnded (picks : List Pick) : Bool :=
   let env := answering [(([], 0), statusV 2)]
@@ -438,8 +440,9 @@ private def closePicks : List Pick := [("shared_new", [u8], []), ("shared_close"
 
 #eval expectNone "a started close" (checkEnd startedClose closePicks 5)
 
-/-- The rules the views of chapter 12 refuse a program under. -/
-private def rules (text : String) (picks : List Pick) (typing : SourceTyping := firstCaseTyping) : Option (List String) :=
+/-- The rules the views of chapter 12 refuse a program under, where `u8` may be
+a state. -/
+private def rules (text : String) (picks : List Pick) (typing : SourceTyping := viewTyping) : Option (List String) :=
   (link text picks).map fun l => (sourceRejections l.prm l.src typing).map (·.rule)
 
 #guard rules startedClose closePicks == some []
@@ -463,9 +466,9 @@ private def atomicPicks : List Pick := [("map_new", [u8], []), ("shared_new", [u
 #guard rules (atomicOf " when map_count::<u8>(map: &m)" "    set value^ = 1_u8;")
   (atomicPicks ++ [("map_count", [u8], [])]) == some ["SHARE-2"]
 
-/-- The first case's typing with no type an object's state may be. -/
+/-- The same typing with no type an object's state may be. -/
 private def noStates : SourceTyping :=
-  { firstCaseTyping with
+  { viewTyping with
     table := { firstCaseTypes with facts := fun t => { firstCaseTypes.facts t with placesAsState := false } } }
 
 #guard rules leavingHandle oneNew noStates == some ["SHARE-1"]

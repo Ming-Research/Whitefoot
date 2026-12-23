@@ -40,6 +40,15 @@ handle is read-only (part L3). A row reads through a reference by
 that leave them, which the machine records [REF-2]. Every row that
 cannot go on without one of them, and every construct whose execution waits
 for a later part, ends in `outside` with the reason.
+
+`SourceRowsRealize.lean` proves that the rows of a call of a function with no
+source body, of a self-tail transfer and of each call in a result list meet
+chapter 9's realization (`Realize.lean`). Two rows of a result list that
+holds a call do not: its last row returns one packed value where `ReturnsWith`
+asks one value for each declared result (#1838), and a call of a source
+function in it, as every such call here, makes no entry binding
+(`entryName`) for its reference arguments, which `RefArgsRealized` asks for
+(#1225).
 -/
 
 namespace Kernel

@@ -2,6 +2,7 @@ import Lean
 import Std.Data.HashMap.Lemmas
 import Fixtures.Dedup
 import Fixtures.Provisional
+import Whitefoot.SourceRowsRealize
 
 /-!
 # Part L2's own rows meet chapter 9's realization
@@ -296,11 +297,6 @@ macro "row_step" : tactic =>
     | refine ReachesWith.claim _ _ _ fun _ => ?_
     | refine ReachesWith.outside _ ?_
     | split))
-
-/-- The reading of a literal's text fails for no reason chapter 9's judgments exclude. -/
-theorem literalValue_error {t : Tok} {why : String} (h : literalValue t = .error why) : ¬ L6Stuck why := by
-  unfold literalValue at h
-  repeat' (first | split at h | (cases h <;> (unfold L6Stuck; decide)))
 
 /-- The fixture's operation rows fail for no reason chapter 9's judgments exclude. -/
 theorem operation_error {row : String} {targs : List String} {vs : List Owned} {why : String}

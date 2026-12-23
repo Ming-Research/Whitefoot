@@ -16,7 +16,7 @@ starting row checks the result of `withArgs` for references.
 
 namespace Kernel
 
-variable {P : Type}
+variable {P P' : Type}
 
 /-! ## Evaluating operands and writing bindings
 
@@ -46,26 +46,27 @@ end RowFinishes
 
 /-- The operations an argument can perform before its continuation.
 Related evaluations read or consume the same place and continue with
-the same value, or fail for the same reason. -/
-structure OperandRelation (R : Row P → Row P → Prop) : Prop where
+the same value, or fail for the same reason. The two rows may name points of
+two kinds. -/
+structure OperandRelation (R : Row P → Row P' → Prop) : Prop where
   outside : ∀ why, R (.outside why) (.outside why)
-  read : ∀ p {k l : Held → Row P}, (∀ h, R (k h) (l h)) → R (.read p k) (.read p l)
-  consume : ∀ p {k l : Held → Row P} (mark : Bool), (∀ h, R (k h) (l h)) →
+  read : ∀ p {k : Held → Row P} {l : Held → Row P'}, (∀ h, R (k h) (l h)) → R (.read p k) (.read p l)
+  consume : ∀ p {k : Held → Row P} {l : Held → Row P'} (mark : Bool), (∀ h, R (k h) (l h)) →
     R (.consume p k mark) (.consume p l mark)
 
 namespace OperandRelation
 
-variable {R : Row P → Row P → Prop}
+variable {R : Row P → Row P' → Prop}
 
 /-- An atom may use a place, and a step of the place may use an atom.
 All three calls decrease the same fuel. -/
 theorem operands (rel : OperandRelation R) (prm : Params) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) :
-    (∀ n (k l : Held → Row P), (∀ h, R (k h) (l h)) →
+    (∀ n (k : Held → Row P) (l : Held → Row P'), (∀ h, R (k h) (l h)) →
       R (withAtom prm src act scope fuel n k) (withAtom prm src act scope fuel n l)) ∧
-    (∀ n (k l : Place → Row P), (∀ q, R (k q) (l q)) →
+    (∀ n (k : Place → Row P) (l : Place → Row P'), (∀ q, R (k q) (l q)) →
       R (withPlace prm src act scope fuel n k) (withPlace prm src act scope fuel n l)) ∧
-    (∀ p ss (k l : Place → Row P), (∀ q, R (k q) (l q)) →
+    (∀ p ss (k : Place → Row P) (l : Place → Row P'), (∀ q, R (k q) (l q)) →
       R (withSteps prm src act scope fuel p ss k) (withSteps prm src act scope fuel p ss l)) := by
   induction fuel with
   | zero =>
@@ -99,7 +100,7 @@ theorem operands (rel : OperandRelation R) (prm : Params) (src : Source) (act : 
           | split
 
 theorem atoms (rel : OperandRelation R) (prm : Params) (src : Source) (act : ActId)
-    (scope : List (String × String)) (fuel : Nat) (ns : List Tree) (k l : List Held → Row P)
+    (scope : List (String × String)) (fuel : Nat) (ns : List Tree) (k : List Held → Row P) (l : List Held → Row P')
     (hk : ∀ hs, R (k hs) (l hs)) :
     R (withAtoms prm src act scope fuel ns k) (withAtoms prm src act scope fuel ns l) := by
   induction ns generalizing k l with
@@ -113,7 +114,7 @@ theorem atoms (rel : OperandRelation R) (prm : Params) (src : Source) (act : Act
 
 theorem args (rel : OperandRelation R) (prm : Params) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) (as : List (String × Tree))
-    (k l : List (String × Held) → Row P) (hk : ∀ hs, R (k hs) (l hs)) :
+    (k : List (String × Held) → Row P) (l : List (String × Held) → Row P') (hk : ∀ hs, R (k hs) (l hs)) :
     R (withArgs prm src act scope fuel as k) (withArgs prm src act scope fuel as l) := by
   unfold withArgs
   apply rel.atoms
@@ -127,7 +128,7 @@ variable {Q : Control P → Prop} {prm : Params} {src : Source} {act : ActId}
   {scope : List (String × String)} {fuel : Nat}
 
 private theorem firstRow (Q : Control P → Prop) :
-    OperandRelation (fun r _ => RowFinishes Q r) where
+    OperandRelation (fun r (_ : Row P) => RowFinishes Q r) where
   outside := fun why => .outside why
   read := by
     intro p k l h
