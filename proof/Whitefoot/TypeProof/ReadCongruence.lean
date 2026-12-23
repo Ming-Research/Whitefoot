@@ -277,7 +277,7 @@ theorem resolvePathEq {path : Modules.Path} (hp : PathReads q p m f path)
       · simp only [↓reduceIte, r.graph.lookupInEq (fun _ => r.sees) (hp n hx hn)]
     | unbound _ => rfl
     | unregistered _ => rfl
-  · simp only [↓reduceIte, r.resolveNameEq]
+  · cases path.single? <;> simp only [↓reduceIte, Option.bind_none, Option.bind_some, r.resolveNameEq]
 
 theorem mod5PathEq {path : Modules.Path} (hp : PathReads q p m f path) (dom : Domain) (site : Site) :
     Modules.mod5Path q m f dom path site = Modules.mod5Path p m f dom path site := by
