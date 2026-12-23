@@ -117,7 +117,6 @@ pub(crate) struct LoopPermission {
     /// The loop's separation certificate's verdict, where it carries one
     /// [PAR-3].
     pub(crate) apart: Option<Apart>,
-    pub(crate) probe: String,
 }
 
 /// Whether two members may be executed overlapped.

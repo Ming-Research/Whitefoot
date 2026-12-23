@@ -105,15 +105,11 @@ pub(crate) fn permissions(
             None if apart == Some(Apart::Holds) => Verdict::Granted,
             None => pairs(state, &tree, counted.entry, Members::Iterations(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
         };
-        let probe = if verdict == Verdict::Granted {
-            super::apart::obligations_probe(program, body, &tree, Loop { id, region, freed: was_freed })
-        } else { String::new() };
         permissions.loops.push(LoopPermission {
             node,
             verdict,
             cells,
             apart,
-            probe,
         });
     }
     Ok(permissions)
@@ -506,27 +502,4 @@ fn cells(tree: &Tree<'_>, member: &[Met], own: &HashSet<IrRootId>, tags: &Tags) 
         }
     }
     cells
-}
-
-/// Temporary (#1767): the pairs of one call's accesses, by two arguments, of
-/// which one writes, judged before the call: how many, and those left.
-pub(super) fn separated_probe(state: &mut State<'_>, tree: &Tree<'_>, at: &[Point]) -> Result<(usize, Vec<String>), StateFailure> {
-    let (mut asked, mut left) = (0, Vec::new());
-    let own = HashSet::new();
-    for point in at {
-        let member = mets(state, &[*point])?;
-        let mut pairing = Pairing { state: &mut *state, at: *point, members: Members::Statements(&[]), own: &own, decide: Decide::Standard,
-            seen: Seen::new(), reached: Vec::new(), answers: HashMap::new() };
-        for (position, one) in member.iter().enumerate() {
-            for other in &member[position + 1..] {
-                if one.access.argument == other.access.argument || (!one.access.kind.writes() && !other.access.kind.writes()) { continue }
-                asked += 1;
-                if let Some(disposition) = pairing.disposition(one, other)? {
-                    left.push(format!("{:?}/{:?} {disposition:?}", one.access.argument, other.access.argument));
-                }
-            }
-        }
-    }
-    let _ = tree;
-    Ok((asked, left))
 }
