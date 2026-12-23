@@ -826,7 +826,6 @@ def workFormal : Generic :=
 `run`, which calls its function-kind formal, or `keep`, which does not. -/
 def runDef (name : String) (a b : Nat) (body : List StmtW) : DeclView :=
   { fnDef name rootMain a b body with
-    generic := true,
     header := { u8Sig with generics := [workFormal] } }
 
 -- tests/conformance/cases/stor8-neg-called-allocating-actual
@@ -1083,7 +1082,7 @@ def typeArgument : Program :=
         .decl { fnDef "hold" rootMain 93 130
                   [letCall "empty" { callW (here "None") (mainAt 145 155) with bare := [tyN "T"] } (mainAt 133 156),
                    retAtom (lit "0" "u8" (mainAt 166 170)) (mainAt 159 171)] with
-                generic := true, header := { u8Sig with generics := [{ name := "T" }] } },
+                header := { u8Sig with generics := [{ name := "T" }] } },
         .decl (mainDef rootMain 180 220
           [letCall "code" (callW (here "hold") (mainAt 234 251) [] [tyN "Box" [tyP "u8"]]) (mainAt 223 252),
            exitWithBinder "code" (mainAt 255 286) (mainAt 280 284)])] }),

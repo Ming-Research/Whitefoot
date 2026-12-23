@@ -810,7 +810,7 @@ example : ¬ Kernel.L3.WrittenExpansions shortScope := by
 the parameter that `Foo` declares. -/
 private def fooApplication (formal : Generic) : Program :=
   constructed
-    [.decl { kind := .struct, name := "Foo", generic := true, header := { generics := [formal] },
+    [.decl { kind := .struct, name := "Foo", header := { generics := [formal] },
              site := cat 10 20 },
      .decl (fnView "f"
        { generics := [{ name := "n", kind := "const", ty := tyN "Foo" [[.const three]] }],
@@ -968,7 +968,7 @@ private def iface := ifaceView "I" [] (cat 6 9) [{ name := "n", kind := "const",
 private def arg : ConstW := { left := .name "m" }
 private def items : List TyW := [[.const arg]]
 private def owner : DeclView :=
-  { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
+  { kind := .struct, name := "Holder", site := cat 10 40,
     header := { generics := [{ name := "A" },
       { name := "I", kind := "interface", group := some (here "I"), binders := ["m"] }] },
     fields := [{ name := "x", ty := tyN "A" items, site := cat 20 30 }] }
@@ -1046,7 +1046,7 @@ def runOfConst := holder (tyN "Slots" [[.run, .const one], [.const three]])
 -- binder's token as it is, and that token is what this program tests.
 /-- `Holder`, whose field forwards its binder m to G as the item `binder`. -/
 private def binderHolder (binder : TyW) : DeclView :=
-  { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
+  { kind := .struct, name := "Holder", site := cat 10 40,
     header := { generics := [{ name := "G", kind := "interface", group := some (here "G"),
                                binders := ["m"] }] },
     fields := [{ name := "x", ty := tyN "Slots" [tyP "u8", tyN "G" [binder]], site := cat 20 30 }] }
@@ -1084,7 +1084,7 @@ private def boundFieldWith (header : Sig) : Program :=
   constructed
     [.decl (ifaceView "I" [] (cat 3 8) [{ name := "n", kind := "const", ty := tyP "u16" }]),
      .decl { (bindingView "B" "I" [[.const three]] [] (cat 9 14)) with header },
-     .decl { kind := .struct, name := "Tag", generic := true, site := cat 15 19,
+     .decl { kind := .struct, name := "Tag", site := cat 15 19,
              header := { generics := [{ name := "k", kind := "const", ty := tyP "u8" }] } },
      .decl { kind := .struct, name := "Holder", site := cat 20 40,
              fields := [{ name := "x", ty := tyN "Tag" [tyN "B"], site := cat 25 35 }] },
@@ -1144,7 +1144,7 @@ private def large : ConstW := { left := .num 256 }
 private def bound := bindingView "B" "I" [[.const large]] [] (cat 10 19)
 
 private def pack : DeclView :=
-  { kind := .struct, name := "Pack", generic := true, site := cat 20 29,
+  { kind := .struct, name := "Pack", site := cat 20 29,
     header := { generics := ["a", "b", "c", "d"].map fun n =>
       { name := n, kind := "const", ty := tyP "u8" } } }
 
@@ -1155,7 +1155,7 @@ private def forwarded : List TyW := [[.const { left := .name "m" }]]
 private def items : List TyW := [[.const one], tyN "I" forwarded, tyN "B", tyN "B"]
 
 private def owner : DeclView :=
-  { kind := .struct, name := "Owner", generic := true, site := cat 30 80,
+  { kind := .struct, name := "Owner", site := cat 30 80,
     header := { generics := [introI] },
     fields := [{ name := "x", ty := tyN "Pack" items, site := cat 40 70 }],
     argumentSites := [((0, 3), { argument := cat 50 51 }), ((0, 4), { argument := cat 54 55 }),
@@ -1264,7 +1264,7 @@ private def groupRecord (f : FileId) (name : String) (arg : TyW) (uses : List Mo
 private def actuals : List TyW := [tyN "B", [.const { left := .name "n" }]]
 private def fieldSite : Site := ⟨outer.interfaceFile, 113, 135⟩
 private def owner : DeclView :=
-  { kind := .struct, name := "Owner", generic := true, site := ⟨outer.interfaceFile, 90, 140⟩,
+  { kind := .struct, name := "Owner", site := ⟨outer.interfaceFile, 90, 140⟩,
     header := { generics := [param "n"] },
     fields := [{ name := "x", ty := tyN "Pair" actuals, site := fieldSite }] }
 
@@ -1274,7 +1274,7 @@ private def program : Program :=
   let h := lastMod.interfaceFile
   let shared := groupRecord f "B" [.name nextX 0] [sigUse f nextX 40 49]
   let pair : DeclView :=
-    { kind := .struct, name := "Pair", generic := true, site := ⟨f, 56, 89⟩,
+    { kind := .struct, name := "Pair", site := ⟨f, 56, 89⟩,
       header := { generics := [param "a", param "b"] } }
   { main := .graph [], stdRoot := ["child"],
     host := { dirs := [[], ["s"], ["child"], ["child", "s"]],
@@ -1324,7 +1324,6 @@ private def closedPair : Bool :=
   let args := [tyN "B", tyN "B"]
   let d : DeclView :=
     { owner with
-      generic := false
       header := {}
       fields := [{ name := "x", ty := tyN "Pair" args, site := fieldSite }] }
   let f := outer.interfaceFile
@@ -1357,7 +1356,7 @@ private def partialReports (m : ModId) : Bool :=
                       ((1, 1), { argument := atF 145 156, left := some (atF 145 149),
                                  right := some (atF 152 156) })] }
   let pair : DeclView :=
-    { kind := .struct, name := "Pair", generic := true, site := atF 56 89,
+    { kind := .struct, name := "Pair", site := atF 56 89,
       header := { generics := [param "a", { param "b" with ty := tyP "u8" }] } }
   let loop := { publicBinding f "Loop" (tyN "Loop") with site := atF 166 190 }
   let p := linked false
@@ -1443,7 +1442,7 @@ end SharedRecord
 namespace CallHeads
 
 private def pair : DeclView :=
-  { kind := .struct, name := "Pair", generic := true, site := cat 1 20,
+  { kind := .struct, name := "Pair", site := cat 1 20,
     header := { generics := [{ name := "T" }, { kind := "const", name := "k", ty := tyP "u64" }] } }
 
 private def symbolic : TyW := [.const { left := .name "n" }]
@@ -1470,7 +1469,7 @@ private def program (c : CallW) (extra : List Generic := []) (decls : List DeclV
     (arg.toList.map fun site => ((root, argOffset), { argument := site }))
   { host := stdHost, stdRoot := Kernel.Modules.Reader.stdDir, graphs := [], main := .bundle [constructedFile],
     records := [(constructedFile, { items := (pairDecl :: decls).map ItemView.decl ++
-      [.decl { fn with generic := true, argumentSites := sites }] })] }
+      [.decl { fn with argumentSites := sites }] })] }
 
 private def source (p : Program) : Bool :=
   VerdictInputs.sourceRecords p
@@ -1679,7 +1678,7 @@ private def preludeCall (arg : TyW) : Program :=
 written after `Wrap`. -/
 private def destructured (args : List TyW) : Program :=
   let wrap : DeclView :=
-    { kind := .struct, name := "Wrap", generic := true, site := cat 1 20,
+    { kind := .struct, name := "Wrap", site := cat 1 20,
       header := { generics := [{ name := "T" }] } }
   let fn := fnView "f"
     { params := [{ name := "x", ty := tyN "Wrap" [tyP "u8"] }],
@@ -2013,7 +2012,7 @@ private def insertedFunction : Program :=
 -- The declared function takes a position beside the other arguments.
 private def withFunction (supply : Bool) : Program :=
   let tagged : DeclView :=
-    { kind := .struct, name := "Tagged", generic := true, site := cat 12 15,
+    { kind := .struct, name := "Tagged", site := cat 12 15,
       header := { generics := [{ kind := "fn", name := "run", fnSig := some unitSigW }] } }
   program { callee := here "Tagged", site := cat 50 62,
             bare := if supply then [[.fnArg (here "pick") 0]] else [] }
@@ -2240,7 +2239,7 @@ private def onlyConstLookup (p : Program) (site : Site) : Bool :=
 -- supplies zero parameters. Its declared constant type always writes B.
 private def emptyDecls : List DeclView :=
   emptyGroup ++ [
-    { kind := .struct, name := "S", generic := true, site := cat 16 19,
+    { kind := .struct, name := "S", site := cat 16 19,
       header := { generics := [{ name := "I", kind := "interface", group := some (here "I") }] } },
     { kind := .struct, name := "Plain", site := cat 20 22 }]
 
@@ -2344,9 +2343,9 @@ private def chosen (args : List TyW) (generic := false) : Program :=
     [(rootIface, {}), (rootMain, { items := [
       pathAlias "Chosen" true ["Signal", "Ready"] rootMain 0 26,
       .decl {
-        kind := .enum, name := "Signal", variants := ["Ready"], generic, site := mainAt 27 49,
+        kind := .enum, name := "Signal", variants := ["Ready"], site := mainAt 27 49,
         header := { generics := if generic then [{ name := "T" }] else [] } },
-      .decl { fn with generic := true }] })]
+      .decl fn] })]
 
 #guard
   let p := chosen []
@@ -2388,7 +2387,7 @@ private def taggedInit (arg : TyW) (nestedType := false) (declared : TyW := [.fn
     Kernel.NameScope :=
   let formal : Generic := { kind := "fn", name := "run", fnSig := some unitSigW }
   let tagged : DeclView :=
-    { kind := .struct, name := "Tagged", generic := true, site := cat 10 15,
+    { kind := .struct, name := "Tagged", site := cat 10 15,
       header := { generics := [formal] },
       fields := [{ name := "value", ty := tyP "u8", site := cat 11 14 }] }
   let outer := { tagged with
@@ -2548,7 +2547,7 @@ private def symbolic : TyW := [.const { left := .name "n" }]
 
 /-- `struct Holder<T, const n: u64> { x: T<items> }`. -/
 private def holderDecl (items : List TyW) : DeclView :=
-  { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
+  { kind := .struct, name := "Holder", site := cat 10 40,
     header := { generics := [{ name := "T" }, { name := "n", kind := "const", ty := tyP "u64" }] },
     fields := [{ name := "x", ty := tyN "T" items, site := cat 20 30 }] }
 
@@ -2674,7 +2673,7 @@ example : ConstApplication
 /-- `struct Holder<interface G: G<m>> { x: G<m> }`: an interface application
 at the head of a written type, outside any binding. -/
 private def groupDecl : DeclView :=
-  { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
+  { kind := .struct, name := "Holder", site := cat 10 40,
     header := { generics := [{ name := "G", kind := "interface", group := some (here "G"), binders := ["m"] }] },
     fields := [{ name := "x", ty := tyN "G" [[.const { left := .name "m" }]], site := cat 20 30 }] }
 
@@ -2709,7 +2708,7 @@ private def unitBody : List StmtW := [stmt (.ret [.atom (lit "unit" "" (cat 32 3
 
 private def withFn (header : Sig) (stmts : List StmtW := unitBody) : Program :=
   let fn := fnView "f" header stmts (cat 20 30)
-  constructed [.decl gIface, .decl { fn with generic := true }, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+  constructed [.decl gIface, .decl fn, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
 
 private def pureSig (generics : List Generic) (params results : List Param) : Sig :=
   { generics, params, results, row := [.lit "pure"] }
@@ -2718,7 +2717,7 @@ private def pureSig (generics : List Generic) (params results : List Param) : Si
 -- result type, and f's first generic receives the literal.
 private def closedCall : Kernel.NameScope :=
   let sig := pureSig [{ name := "k", kind := "const", ty := tyP "u64" }] [] unitResult
-  let f := { fnView "f" sig unitBody (cat 20 30) with generic := true }
+  let f := fnView "f" sig unitBody (cat 20 30)
   let c := callW (here "f") (cat 62 70) [] fourItems
   let d := mainView [stmt (.letE "v" (.call c)) (cat 61 71), exitWith "0" (cat 72 90)] (cat 50 59)
   Kernel.NameScope.of fixtureParams l3Fixture (constructed [.decl f, .decl d])
@@ -2744,9 +2743,8 @@ private def gCall (method : Option String) : CallW :=
 private def construction : StmtW := stmt (.letE "v" (.call (gCall none))) (cat 39 49)
 
 private def fnFormalDecl : DeclView :=
-  let fn := fnView "f" (pureSig [intro, { name := "cb", kind := "fn", fnSig := some cbSig }] [] unitResult)
+  fnView "f" (pureSig [intro, { name := "cb", kind := "fn", fnSig := some cbSig }] [] unitResult)
     unitBody (cat 20 30)
-  { fn with generic := true }
 
 private def fnFormal : Program :=
   constructed [.decl gIface, .decl fnFormalDecl, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
@@ -2769,7 +2767,7 @@ private def interfaceConstructed : Rejection :=
 -- introduction to apply. The member's parameter type is refused as a type
 -- name at the member.
 #guard
-  let p := constructed [.decl gIface, .decl { ifaceView "H" [member] (cat 10 19) [intro] with generic := true },
+  let p := constructed [.decl gIface, .decl (ifaceView "H" [member] (cat 10 19) [intro]),
     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
   let rs := (VerdictInputs.reports fixtureParams l3Fixture p).getD []
   VerdictInputs.sourceRecords p && rs.length == 2 && rs.contains (.semantic, interfaceAsMember) &&
@@ -2784,7 +2782,7 @@ private def interfaceConstructed : Rejection :=
 -- selects a member of the introduced interface.
 private def memberRoot : DeclView :=
   let call := stmt (.letE "v" (.call (gCall (some "run")))) (cat 39 49)
-  { fnView "f" (pureSig [intro] [] unitResult) (call :: unitBody) (cat 20 30) with generic := true }
+  fnView "f" (pureSig [intro] [] unitResult) (call :: unitBody) (cat 20 30)
 
 private def memberProgram : Program :=
   constructed [.decl { gIface with members := [{ member with sig := unitSigW }] },
@@ -2833,12 +2831,12 @@ private def withSig (decls : List DeclView) (generics : List Generic) (sig : FnS
   let fn := fnView "f" (pureSig (generics ++ [{ name := "cb", kind := "fn", fnSig := some sig }]) [] unitResult)
     unitBody (cat 20 30)
   constructed (decls.map ItemView.decl ++
-    [.decl { fn with generic := true }, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))])
+    [.decl fn, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))])
 
 private def withHeader (decls : List DeclView) (header : Sig) : Program :=
   let fn := fnView "f" header unitBody (cat 20 30)
   constructed (decls.map ItemView.decl ++
-    [.decl { fn with generic := true }, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))])
+    [.decl fn, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))])
 
 private def withMember (decls : List DeclView) (sig : FnSigW) : Program :=
   constructed (decls.map ItemView.decl ++
@@ -2885,9 +2883,9 @@ private def definitionOf (declared name : String) (applied : Bool := false) (bod
   let m : TyW := [.const { left := .name "m" }]
   let intro : List Generic := if applied then [{ name := "I", kind := "interface", group := some (here "G"), binders := ["m"] }] else []
   let sig (n : String) : Sig := pureSig ({ name := n } :: intro) [{ name := "x", ty := tyN n (if applied then [m] else []) }] unitResult
-  let decl : DeclView := { kind := .func, name := "f", isPublic := true, doc := true, generic := true, header := sig declared, site := ⟨rootIface, 130, 170⟩ }
+  let decl : DeclView := { kind := .func, name := "f", isPublic := true, doc := true, header := sig declared, site := ⟨rootIface, 130, 170⟩ }
   let ret := stmt (.ret [.atom (lit "unit" "" ⟨rootMain, 52, 56⟩)]) ⟨rootMain, 51, 57⟩
-  let defn : DeclView := { fnDef "f" rootMain 10 30 (body ++ [ret]) (sig name) with generic := true }
+  let defn : DeclView := fnDef "f" rootMain 10 30 (body ++ [ret]) (sig name)
   let g : DeclView := { ifaceView "G" [] ⟨rootIface, 116, 128⟩ [{ name := "k", kind := "const", ty := tyP "u64" }] with isPublic := true }
   (moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
     [(rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++ [.decl defn, .decl (mainView [exitWith "0" ⟨rootMain, 80, 110⟩] ⟨rootMain, 70, 79⟩)] }),
@@ -2904,8 +2902,8 @@ private def privateShadow : Program × DeclView :=
   let m : TyW := [.const { left := .name "m" }]
   let intro : Generic := { name := "I", kind := "interface", group := some (here "G"), binders := ["m"] }
   let ret := stmt (.ret [.atom (lit "unit" "" ⟨rootMain, 52, 56⟩)]) ⟨rootMain, 51, 57⟩
-  let h : DeclView := { fnDef "h" rootMain 10 30 [ret]
-    (pureSig [{ name := "G" }, intro] [{ name := "x", ty := tyN "G" [m] }] unitResult) with generic := true }
+  let h : DeclView := fnDef "h" rootMain 10 30 [ret]
+    (pureSig [{ name := "G" }, intro] [{ name := "x", ty := tyN "G" [m] }] unitResult)
   let g : DeclView := { ifaceView "G" [] ⟨rootIface, 116, 128⟩ [{ name := "k", kind := "const", ty := tyP "u64" }] with isPublic := true }
   (moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
     [(rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++ [.decl h, .decl (mainView [exitWith "0" ⟨rootMain, 80, 110⟩] ⟨rootMain, 70, 79⟩)] }),
@@ -2971,10 +2969,10 @@ private def runArgument (construct : Bool) : Program :=
   let fn := fnView "f" { generics, results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
     [stmt (.ret [.atom (lit "unit" "" (cat 32 36))]) (cat 31 37)] (cat 20 30)
   constructed
-    [.decl { kind := .struct, name := "Wrap", generic := true, site := cat 10 19,
+    [.decl { kind := .struct, name := "Wrap", site := cat 10 19,
              header := { generics },
              fields := [{ name := "v", ty := tyP "u8", site := cat 14 18 }] },
-     .decl { fn with generic := true },
+     .decl fn,
      .decl (mainView [stmt (.letE "v" (.call call)) (cat 61 71), exitWith "0" (cat 72 90)] (cat 50 59))]
 
 #guard [false, true].all fun construct => VerdictInputs.sourceRecords (runArgument construct)
@@ -3032,7 +3030,7 @@ example : ¬ Kernel.L3.ConstructionKnown mainScope := by
 -- whose head declares no parameter to receive it (#1385). The control
 -- names a variant of an enum with a const parameter.
 private def chosen : DeclView :=
-  { kind := .enum, name := "Chosen", generic := true, site := cat 21 22,
+  { kind := .enum, name := "Chosen", site := cat 21 22,
     header := { generics := [{ kind := "const", name := "k", ty := tyP "u64" }] },
     variants := ["V"] }
 
@@ -3118,31 +3116,21 @@ example (d : DeclView) (pt : Kernel.Point) (s : Site) :
   cases found
 
 -- `Picked<3>()` constructs through an alias of a variant. MOD-4 refuses
--- such an alias when `DeclView.generic` is set, and TYPE-5 compares the
--- arguments with the enum's written generic list. The source record
--- checks do not compare the two, so with the flag unset every check
--- passes although the alias names a variant, which receives no argument.
-private def picked (generic : Bool) : Program :=
+-- the alias, since the enum has a const parameter.
+private def picked : Program :=
   let c : CallW := { callee := here "Picked", bare := [[.const three]], site := mainAt 70 80 }
   let fn := fnView "f" { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
     [letCall "x" c (mainAt 62 81), retAtom (lit "unit" "" (mainAt 90 94)) (mainAt 83 95)] (mainAt 50 61)
   moduleProgram [[]] [rootMain, rootIface, graphFile] { rows := [row [] []] }
     [(rootIface, {}), (rootMain, { items := [
       pathAlias "Picked" true ["Chosen", "V"] rootMain 0 26,
-      .decl { chosen with generic, site := mainAt 27 49 }, .decl fn] })]
+      .decl { chosen with site := mainAt 27 49 }, .decl fn] })]
 
-#guard VerdictInputs.sourceRecords (picked false)
-#guard VerdictInputs.clean fixtureParams l3Fixture (picked false)
-#guard (slotsOf fixtureParams l3Fixture (picked false) "f").map
-  (fun a => (a.head, a.position, a.receiver)) == [(0, 0, none)]
-#guard VerdictInputs.sourceRecords (picked true)
-#guard (VerdictInputs.reports fixtureParams l3Fixture (picked true)).any fun rs =>
+#guard VerdictInputs.sourceRecords picked
+#guard (VerdictInputs.reports fixtureParams l3Fixture picked).any fun rs =>
   rs.any fun (stage, r) => stage == .inventory && r.rule == "MOD-4"
 
-#guard match resolvePath fixtureParams (picked false) rootMod rootMain .typeName (here "Picked") with
-  | some (.variant (.decl m "Chosen") _ "V") => m == rootMod
-  | _ => false
-
+-- A head that names a variant receives no argument.
 example (sc : Kernel.NameScope) (q : Path) (r : DeclRef) (e : DeclView) (v : String) (j : Nat) (ty : Kernel.Ty)
     (target : resolvePath sc.pr sc.p sc.m sc.f .typeName q = some (.variant r e v)) :
     ¬ Kernel.L3.ReceivesConst sc .typeName q j ty := by
