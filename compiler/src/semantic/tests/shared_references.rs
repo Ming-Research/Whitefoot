@@ -39,7 +39,9 @@ fn field_steps(levels: usize, name: &str) -> String {
 /// `body` below a reference `q0` that takes one of two fields at each level.
 fn fields(levels: usize, leaf: &str, body: &str) -> String {
     let (types, steps) = (field_types(levels, leaf), field_steps(levels, "q"));
-    format!("{types}fn descents(root: &T{levels}, n: u64) -> result: unit writes(root) {{\n  let q{levels} = root;\n{steps}{body}  return unit;\n}}\n")
+    format!(
+        "{types}fn descents(root: &T{levels}, n: u64) -> result: unit writes(root) {{\n  let q{levels} = root;\n{steps}{body}  return unit;\n}}\n"
+    )
 }
 
 /// An observation held through such a reference in an atomic statement whose
@@ -50,7 +52,9 @@ fn held(levels: usize) -> String {
         .lines()
         .map(|line| format!("  {line}\n"))
         .collect::<String>();
-    format!("{types}struct State {{\n  top: T{levels};\n  visits: u64;\n}}\n\nfn observe(value: &u64) -> result: u64 reads(value) contract {{\n  requires held(value);\n}} {{\n  return value^;\n}}\n\nfn sample(state: &Shared<State>, n: u64) -> result: u64 reads(state) waits {{\n  atomic current = &state^ {{\n    set current^.visits = 1_u64;\n    let q{levels} = &current^.top;\n{steps}    let seen = observe(value: q0);\n    set current^.visits = 2_u64;\n    return seen;\n  }}\n}}\n")
+    format!(
+        "{types}struct State {{\n  top: T{levels};\n  visits: u64;\n}}\n\nfn observe(value: &u64) -> result: u64 reads(value) contract {{\n  requires held(value);\n}} {{\n  return value^;\n}}\n\nfn sample(state: &Shared<State>, n: u64) -> result: u64 reads(state) waits {{\n  atomic current = &state^ {{\n    set current^.visits = 1_u64;\n    let q{levels} = &current^.top;\n{steps}    let seen = observe(value: q0);\n    set current^.visits = 2_u64;\n    return seen;\n  }}\n}}\n"
+    )
 }
 
 /// A use, after an append on the window `root`, of a reference to one of many
@@ -68,7 +72,9 @@ fn windowed(levels: usize) -> String {
         })
         .collect::<String>();
     let ty = format!("Slots<{}, 4>", nested(levels));
-    format!("fn elements(root: &{ty}, more: &{ty}, n: u64{parameters}, lo: u64) -> result: unit writes(root), writes(more) contract {{\n{bounds}  requires lo < root^.len;\n  requires more^.len <= 4_u64 - root^.len;\n}} {{\n  let p{levels} = &root^[lo];\n{steps}  append(destination: root, source: more);\n  set p0^ = 5_u64;\n  return unit;\n}}\n")
+    format!(
+        "fn elements(root: &{ty}, more: &{ty}, n: u64{parameters}, lo: u64) -> result: unit writes(root), writes(more) contract {{\n{bounds}  requires lo < root^.len;\n  requires more^.len <= 4_u64 - root^.len;\n}} {{\n  let p{levels} = &root^[lo];\n{steps}  append(destination: root, source: more);\n  set p0^ = 5_u64;\n  return unit;\n}}\n"
+    )
 }
 
 fn nested(levels: usize) -> String {
@@ -80,7 +86,8 @@ fn nested(levels: usize) -> String {
 fn elements(levels: usize, two: bool, callee: &str, body: &str) -> String {
     let each = |text: &dyn Fn(usize) -> String| (0..levels).map(text).collect::<String>();
     let parameters = each(&|level| format!(", x{level}: u64, y{level}: u64"));
-    let bounds = each(&|level| format!("  requires x{level} < 2_u64;\n  requires y{level} < 2_u64;\n"));
+    let bounds =
+        each(&|level| format!("  requires x{level} < 2_u64;\n  requires y{level} < 2_u64;\n"));
     let descent = |name: &str, top: &str| {
         let steps = (0..levels)
             .rev()
@@ -91,10 +98,16 @@ fn elements(levels: usize, two: bool, callee: &str, body: &str) -> String {
             .collect::<String>();
         format!("  let {name}{levels} = &root^[{top}];\n{steps}")
     };
-    let second = if two { descent("q", "hi") } else { String::new() };
+    let second = if two {
+        descent("q", "hi")
+    } else {
+        String::new()
+    };
     let ty = nested(levels + 1);
     let first = descent("p", "lo");
-    format!("{callee}fn elements(root: &{ty}, n: u64{parameters}, lo: u64, hi: u64) -> result: unit writes(root) contract {{\n{bounds}  requires lo < hi;\n  requires hi < 2_u64;\n}} {{\n{first}{second}{body}  return unit;\n}}\n")
+    format!(
+        "{callee}fn elements(root: &{ty}, n: u64{parameters}, lo: u64, hi: u64) -> result: unit writes(root) contract {{\n{bounds}  requires lo < hi;\n  requires hi < 2_u64;\n}} {{\n{first}{second}{body}  return unit;\n}}\n"
+    )
 }
 
 /// A function that writes one row of what `levels` levels hold.
@@ -196,7 +209,10 @@ fn an_exchange_of_joined_references_grows_with_their_levels() {
         let more = format!("  let p{levels} = root;\n{}", field_steps(levels, "p"));
         let exchange = "  swap(first: &p0^.x, second: &q0^.y);\n";
         let pair = "struct Pair {\n  x: Box<u64>;\n  y: Box<u64>;\n}\n\n";
-        format!("{pair}{}", fields(levels, "Pair", &format!("{more}{exchange}")))
+        format!(
+            "{pair}{}",
+            fields(levels, "Pair", &format!("{more}{exchange}"))
+        )
     };
     grows_with_the_levels("exchange", shape);
     asks_nothing("exchange", shape);

@@ -15,9 +15,8 @@ use crate::semantic::places::compare::{
 };
 use crate::semantic::places::sets::{Listing, OrderedPath};
 use crate::semantic::places::{
-    CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, PlaceSets,
-    PlaceStep, Places, ResolvedPlace, SeparationOracle, UnprovedSeparations, WindowPart,
-    places_overlap,
+    CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, PlaceSets, PlaceStep,
+    Places, ResolvedPlace, SeparationOracle, UnprovedSeparations, WindowPart, places_overlap,
 };
 
 const LEVELS: usize = 5;
@@ -267,7 +266,12 @@ struct Rule<'r> {
 
 type Pairs = Vec<(ResolvedPlace, ResolvedPlace)>;
 
-fn listed(rule: &Rule<'_>, left: &[ResolvedPlace], right: &[ResolvedPlace], asked: Decision) -> Pairs {
+fn listed(
+    rule: &Rule<'_>,
+    left: &[ResolvedPlace],
+    right: &[ResolvedPlace],
+    asked: Decision,
+) -> Pairs {
     let pair = |one: &ResolvedPlace, other: &ResolvedPlace| {
         ((rule.listed)(one, other) == asked).then(|| (one.clone(), other.clone()))
     };
@@ -295,7 +299,14 @@ fn walked(rule: &Rule<'_>, left: &Places, right: &Places) -> (Pairs, Pairs) {
     let open = |meeting| (rule.met)(meeting) && (rule.open)(meeting);
     let refused = |meeting| (rule.met)(meeting) && !(rule.open)(meeting);
     let list = |asked: &dyn Fn(Meeting) -> bool, one| {
-        let pairs = left.pairs(right, &rule.comparison, rule.outer, asked, one, Listing::Questions);
+        let pairs = left.pairs(
+            right,
+            &rule.comparison,
+            rule.outer,
+            asked,
+            one,
+            Listing::Questions,
+        );
         assert_eq!(
             pairs.is_empty(),
             !left.any(right, &rule.comparison, asked),
@@ -349,7 +360,11 @@ fn pair_entries<'p>(
 
 fn block_place(place: &ResolvedPlace) -> ResolvedPlace {
     ResolvedPlace {
-        path: place.path.iter().map_while(|step| in_block(*step)).collect(),
+        path: place
+            .path
+            .iter()
+            .map_while(|step| in_block(*step))
+            .collect(),
         ..place.clone()
     }
 }
@@ -360,14 +375,18 @@ fn held(region: &ResolvedPlace, write: &ResolvedPlace) -> Decision {
         matches!(
             step,
             PlaceStep::Index(_) | PlaceStep::Page(_) | PlaceStep::Range(_) | PlaceStep::Part(_)
-        ) && [CheckedMeasure::Length, CheckedMeasure::Capacity, CheckedMeasure::Head]
-            .into_iter()
-            .any(|measure| {
-                let mut support = region.clone();
-                support.path.truncate(depth);
-                support.path.push(PlaceStep::Measure(measure));
-                places_overlap(&InBlock, &support, &write)
-            })
+        ) && [
+            CheckedMeasure::Length,
+            CheckedMeasure::Capacity,
+            CheckedMeasure::Head,
+        ]
+        .into_iter()
+        .any(|measure| {
+            let mut support = region.clone();
+            support.path.truncate(depth);
+            support.path.push(PlaceStep::Measure(measure));
+            places_overlap(&InBlock, &support, &write)
+        })
     });
     decided(
         support || places_overlap(&InBlock, &region, &write),
@@ -443,8 +462,9 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
                 positions.iter().any(|position| position.names_its_values())
             })
         };
-        let positions =
-            |one: &ResolvedPlace, other: &ResolvedPlace| separable_by_position(one, other).is_some();
+        let positions = |one: &ResolvedPlace, other: &ResolvedPlace| {
+            separable_by_position(one, other).is_some()
+        };
         let preserved = |one: &ResolvedPlace, other: &ResolvedPlace, equal| {
             decided(
                 one.may_be_prefix_of(&UnprovedSeparations, other, equal),
@@ -618,7 +638,9 @@ fn every_change_of_a_set_is_that_of_its_places() {
             "case {case}"
         );
         assert_eq!(
-            one.set.with_aliases(&[BindingId(5)]).list(Listing::Rejection),
+            one.set
+                .with_aliases(&[BindingId(5)])
+                .list(Listing::Rejection),
             each(&|place| place.atomic_aliases = vec![BindingId(5)]),
             "case {case}"
         );
@@ -656,7 +678,11 @@ fn every_change_of_a_set_is_that_of_its_places() {
             (&one, &one.set, &one.list[..]),
             (&one, &both, &[&one.list[..], &other.list[..]].concat()[..]),
             (&other, &one.set, &one.list[..]),
-            (&one, &one.lacking, &one.lacking.list(Listing::Rejection)[..]),
+            (
+                &one,
+                &one.lacking,
+                &one.lacking.list(Listing::Rejection)[..],
+            ),
         ]
         .map(|(some, set, list)| {
             let expected = among(&some.list, list);
@@ -674,7 +700,10 @@ fn every_change_of_a_set_is_that_of_its_places() {
                 .collect::<HashSet<_>>()
         };
         let covering = one.set.covering();
-        assert!(covering.iter().all(|place| one.list.contains(place)), "case {case}");
+        assert!(
+            covering.iter().all(|place| one.list.contains(place)),
+            "case {case}"
+        );
         assert_eq!(edges(&covering), edges(&one.list), "case {case}");
         assert_eq!(covering.first(), one.list.first(), "case {case}");
         assert_eq!(

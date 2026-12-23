@@ -567,6 +567,7 @@ impl Checker<'_, '_> {
         let reference = ReferenceInfo::formed(
             ReferenceKind::Single,
             self.types.places.one(&ResolvedPlace::binding(binding)),
+            None,
         );
         self.body
             .record_reference_origins(binding, &reference.paths);
@@ -677,7 +678,7 @@ impl Checker<'_, '_> {
             }
             None => None,
         };
-        let (index, referent, set_places) = if let Some(place) = set_place {
+        let (index, referent, anchors) = if let Some(place) = set_place {
             let set =
                 self.check_place_borrow(context, atom, atom, place, block_bindings, loop_depth)?;
             if set.expression.ty() != CheckedType::KeySet {
@@ -713,10 +714,17 @@ impl Checker<'_, '_> {
             let referent = CheckedType::Entries {
                 element: self.types.intern_element(entry_type)?,
             };
+            // [SHARE-2] the entries follow the set, one step inside so that a
+            // write of the set itself ends the binding, and what the
+            // reference the set is reached through follows.
+            let anchors = Places::join(
+                std::iter::once(places.below([PlaceStep::Index(CapturedValue::unknown())]))
+                    .chain(set.reference.map(|reference| reference.anchors)),
+            );
             (
                 CheckedTargetKind::MapSet(Box::new(set.expression)),
                 referent,
-                places,
+                anchors,
             )
         } else {
             let mut probe = block_bindings.clone();
@@ -760,11 +768,7 @@ impl Checker<'_, '_> {
                 Places::default(),
             )
         };
-        Ok((
-            index,
-            referent,
-            set_places.below([PlaceStep::Index(CapturedValue::unknown())]),
-        ))
+        Ok((index, referent, anchors))
     }
     /// Source mentions survive proof erasure and inactive generic range clauses.
     /// Only the guard and block count; the target declarations and places do not.

@@ -36,10 +36,9 @@ use crate::{
 };
 
 use super::super::model::{
-    BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression,
-    CheckedLoopId, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep,
-    CheckedRangeRoot, CheckedRangeSource, CheckedTargetDomainObligation,
-    CheckedType, WindowShape,
+    BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedLoopId,
+    CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep, CheckedRangeRoot,
+    CheckedRangeSource, CheckedTargetDomainObligation, CheckedType, WindowShape,
 };
 use super::super::place_graph::Side;
 use super::super::places::compare::{BelowWindow, Comparison, Known, Meeting};
@@ -47,11 +46,9 @@ use super::super::places::{
     CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, Listing, PlaceRoot, PlaceStep,
     Places, ResolvedPlace,
 };
-use super::separations::{EventNames, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::effect_set::{EffectPaths, EffectRow, EffectStep, effect_path_covers};
-use super::{
-    CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression,
-};
+use super::separations::{EventNames, OpenPairs, OpenRule, Preservation, PreservationRule};
+use super::{CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};
 
 /// The member of a `Segments<T>` place that names the run of every element
 /// in segment order [TYPE-9].
@@ -145,6 +142,10 @@ pub(super) enum InvalidationEvent {
     CallWrite,
     /// The scope of the local variable the path starts at ended.
     RootScopeEnded,
+    /// A key set that selects the entries the reference goes through was
+    /// written, moved out of or released [SHARE-2]. The set is on no path of
+    /// the reference.
+    KeySetEnded,
     /// A window operation moved the boundary or the logical origin the
     /// reference's bound was formed under [OP-10, REF-4].
     ///
@@ -163,6 +164,9 @@ impl InvalidationEvent {
             Self::PrefixReleased => "the reference's path or a prefix of it was released",
             Self::CallWrite => "a call wrote a proper prefix of the reference's path",
             Self::RootScopeEnded => "the scope of the local variable the path starts at ended",
+            Self::KeySetEnded => {
+                "a key set that selects the entries the reference goes through was written, moved out of or released"
+            }
             Self::WindowBoundaryMoved => {
                 "a window operation moved the boundary or origin the reference was formed under"
             }
@@ -206,10 +210,7 @@ impl HandleWatch {
     /// Marks every watch in scope whose places `written` may overlap. A
     /// handle is opaque, so nothing is written below a watched place, and
     /// overlap in either direction marks.
-    pub(super) fn observe(
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-        written: &Places,
-    ) {
+    pub(super) fn observe(bindings: &HashMap<DeclarationId, LocalBinding>, written: &Places) {
         for watch in bindings
             .values()
             .filter_map(|local| local.handle_watch.as_deref())
@@ -471,16 +472,42 @@ impl LoopReferenceSummary {
 }
 
 impl ReferenceInfo {
+    /// [REF-2, SHARE-2] ends the reference when a path or a key set it
+    /// depends on starts at one of `leaving`, whose scopes end.
+    pub(super) fn end_with_scopes(&mut self, leaving: &[BindingId]) {
+        let leaves = |places: &Places| {
+            places.roots().into_iter().any(|root| match root {
+                PlaceRoot::Binding(binding) => leaving.contains(&binding),
+                PlaceRoot::Constant(_) => false,
+            })
+        };
+        if leaves(&self.paths) {
+            self.invalidate(InvalidationEvent::RootScopeEnded);
+        } else if leaves(&self.anchors) {
+            self.invalidate(InvalidationEvent::KeySetEnded);
+        }
+    }
+
     /// One freshly formed reference naming every path its base may select at
     /// run time [REF-1]. No member is representative: validity, overlap and
     /// effect judgments must retain the complete union.
-    pub(super) fn formed(kind: ReferenceKind, paths: Places) -> Self {
+    ///
+    /// `through` is the reference the formation's written root names, whose
+    /// key sets the new reference depends on too [SHARE-2]; none where the
+    /// root is storage.
+    pub(super) fn formed(
+        kind: ReferenceKind,
+        paths: Places,
+        through: Option<&ReferenceInfo>,
+    ) -> Self {
         let selection = paths.single().map(ReferenceSelection::Exact);
         Self {
             kind,
             paths,
             selection,
-            anchors: Places::default(),
+            anchors: through
+                .map(|reference| reference.anchors.clone())
+                .unwrap_or_default(),
             validity: ReferenceValidity::Valid,
             loop_dependencies: Vec::new(),
             preservations: Vec::new(),
@@ -535,8 +562,9 @@ impl ReferenceInfo {
     /// and the meet of the validity facts, because a check must hold on every
     /// incoming edge.
     ///
-    /// An index one edge superseded is superseded after the join too, so the
-    /// same capture on both edges stays one member rather than two.
+    /// An index one edge superseded is superseded after the join too, in the
+    /// paths and the key sets alike, so the same capture on both edges stays
+    /// one member rather than two.
     pub(super) fn join(&mut self, other: &Self) {
         if !self
             .selection
@@ -547,13 +575,14 @@ impl ReferenceInfo {
             self.selection = None;
         }
         let paths = self.paths.or(&other.paths);
-        let superseded = paths
-            .superseded_captures()
+        let anchors = self.anchors.or(&other.anchors);
+        let superseded = [&paths, &anchors]
             .into_iter()
+            .flat_map(Places::superseded_captures)
             .map(|(capture, term)| (Some(capture), term))
             .collect::<Vec<_>>();
         self.paths = paths.superseding(&superseded);
-        self.anchors = self.anchors.or(&other.anchors);
+        self.anchors = anchors.superseding(&superseded);
         if let ReferenceValidity::Invalid(event) = &other.validity {
             self.invalidate(event.clone());
         }
@@ -980,18 +1009,7 @@ impl<'unit> Checker<'_, 'unit> {
             .values_mut()
             .flat_map(|local| local.reference.iter_mut())
         {
-            if reference
-                .paths
-                .roots()
-                .into_iter()
-                .chain(reference.anchors.roots())
-                .any(|root| match root {
-                    PlaceRoot::Binding(binding) => leaving.contains(&binding),
-                    PlaceRoot::Constant(_) => false,
-                })
-            {
-                reference.invalidate(InvalidationEvent::RootScopeEnded);
-            }
+            reference.end_with_scopes(leaving);
         }
     }
 
@@ -1235,7 +1253,8 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Type7,
                 place_node,
                 SemanticIssueKind::MissingDereference {
-                    mechanical_fix: "apply `^` only to a reference; name an owned place as itself".to_owned(),
+                    mechanical_fix: "apply `^` only to a reference; name an owned place as itself"
+                        .to_owned(),
                 },
             );
         }
@@ -1463,7 +1482,11 @@ impl<'unit> Checker<'_, 'unit> {
                 place: places.clone(),
                 selected: true,
             });
-            let mut reference = ReferenceInfo::formed(ReferenceKind::Single, places.clone());
+            let mut reference = ReferenceInfo::formed(
+                ReferenceKind::Single,
+                places.clone(),
+                local.reference.as_ref(),
+            );
             reference.selection =
                 Some(self.payload_selection_identity(&expression, &places, carrier, bindings)?);
             return Ok(TypedExpression {
@@ -1512,7 +1535,13 @@ impl<'unit> Checker<'_, 'unit> {
         // reference root is replaced by every path it may name before any
         // validity, overlap or effect judgment reads the formation.
         let places = self.named_places(root_binding.as_ref(), &place);
-        let mut reference = ReferenceInfo::formed(ReferenceKind::Single, places.clone());
+        let mut reference = ReferenceInfo::formed(
+            ReferenceKind::Single,
+            places.clone(),
+            root_binding
+                .as_ref()
+                .and_then(|local| local.reference.as_ref()),
+        );
         if let Some(CheckedPlaceStep::Subscript(index)) = path.last()
             && matches!(ty, CheckedType::Entries { .. })
             && let CheckedExpression::BorrowAddressed { root: keys, .. } = &index.offset
@@ -1522,25 +1551,19 @@ impl<'unit> Checker<'_, 'unit> {
                 root: keys.root,
                 path: keys.path.iter().map(CheckedPlaceStep::place_step).collect(),
             };
+            // [SHARE-2] the entries follow the set, and what the reference
+            // the set is reached through follows.
             let keys = match keys.root {
                 PlaceRoot::Binding(root) => bindings.values().find(|local| local.binding == root),
                 PlaceRoot::Constant(_) => None,
             };
-            reference.anchors = self
+            let set = self
                 .named_places(keys, &key_place)
                 .below([PlaceStep::Index(CapturedValue::unknown())]);
-        }
-        // [REF-1, SHARE-2, REF-2] a borrow of all a reference names follows
-        // what that reference follows. So does one of the length of the
-        // entries a key set names, which is the set's own.
-        if (path.is_empty()
-            || matches!(root_type, CheckedType::Entries { .. })
-                && matches!(path.as_slice(), [CheckedPlaceStep::Measure(_)]))
-            && let Some(source) = root_binding
-                .as_ref()
+            let inherited = keys
                 .and_then(|local| local.reference.as_ref())
-        {
-            reference.anchors = source.anchors.clone();
+                .map(|reference| reference.anchors.clone());
+            reference.anchors = Places::join([reference.anchors, set].into_iter().chain(inherited));
         }
         let kind = ReferenceKind::Single;
         // Retain the point-current ownership judgment, not the function-wide
@@ -1788,9 +1811,7 @@ impl<'unit> Checker<'_, 'unit> {
         if matches!(segment, crate::semantic::CheckedSegmentSelect::Page(_)) {
             // [REF-4] a page's initialized extent is selected by the current
             // length word; forming the ordinary slice reads that word.
-            for path in
-                self.effect_paths_for_descriptor(&run, bindings, CheckedMeasure::Length)
-            {
+            for path in self.effect_paths_for_descriptor(&run, bindings, CheckedMeasure::Length) {
                 carried.effects.add_read(path);
             }
             carried.accesses.push(PlaceAccess {
@@ -1815,7 +1836,11 @@ impl<'unit> Checker<'_, 'unit> {
             place: places.clone(),
             selected: true,
         });
-        let mut reference = ReferenceInfo::formed(ReferenceKind::Range, places.clone());
+        let mut reference = ReferenceInfo::formed(
+            ReferenceKind::Range,
+            places.clone(),
+            root_binding.and_then(|local| local.reference.as_ref()),
+        );
         reference.selection =
             Some(self.payload_selection_identity(&expression, &places, carrier, bindings)?);
         Ok(TypedExpression {
@@ -2170,7 +2195,11 @@ impl<'unit> Checker<'_, 'unit> {
             place: places.clone(),
             selected: true,
         });
-        let mut reference = ReferenceInfo::formed(ReferenceKind::Range, places.clone());
+        let mut reference = ReferenceInfo::formed(
+            ReferenceKind::Range,
+            places.clone(),
+            root_binding.and_then(|local| local.reference.as_ref()),
+        );
         reference.selection =
             Some(self.payload_selection_identity(&expression, &places, carrier, bindings)?);
         Ok(TypedExpression {
@@ -2662,6 +2691,7 @@ impl<'unit> TypeContext<'unit> {
                 written: window.clone(),
                 names: self.event_names([window, &paths], bindings),
                 reference: paths,
+                anchors: Places::default(),
             });
             if let Some(reference) = bindings
                 .get_mut(&declaration)
@@ -2910,7 +2940,9 @@ impl<'unit> TypeContext<'unit> {
         let before = bindings
             .iter()
             .filter_map(|(declaration, local)| {
-                Some((*declaration, local.reference.as_ref()?.paths.clone()))
+                let reference = local.reference.as_ref()?;
+                let followed = (reference.paths.clone(), reference.anchors.clone());
+                Some((*declaration, followed))
             })
             .collect::<HashMap<_, _>>();
         let superseded = self.supersede_reference_offsets(bindings, written, false);
@@ -2937,20 +2969,33 @@ impl<'unit> TypeContext<'unit> {
             if keeps_pointers || !reference.is_valid() {
                 continue;
             }
+            // [SHARE-2] a key set the reference depends on ends it as a path
+            // does, and is told apart from the write as a path is.
             let above = |meeting: Meeting| meeting.may_be_prefix(include_equal);
-            let met = written.ends(&reference.paths, &comparison);
-            if written.any(&reference.anchors, &comparison, above)
-                || met
-                    .iter()
-                    .any(|meeting| above(*meeting) && (site.is_none() || !meeting.admitted()))
-            {
-                reference.invalidate(event.clone());
-            } else if met.into_iter().any(above) {
+            let ending =
+                |meeting: Meeting| above(meeting) && (site.is_none() || !meeting.admitted());
+            let sets = written.ends(&reference.anchors, &comparison);
+            let paths = written.ends(&reference.paths, &comparison);
+            let set_ends = sets.iter().any(|meeting| ending(*meeting));
+            let path_ends = paths.iter().any(|meeting| ending(*meeting));
+            if set_ends || path_ends {
+                // The first written place that ends the reference names the
+                // event, by a key set before a path.
+                let first =
+                    |followed: &Places| written.first(followed, &comparison, Side::Left, ending);
+                let by_set = set_ends
+                    && (!path_ends || first(&reference.anchors) <= first(&reference.paths));
+                reference.invalidate(if by_set {
+                    InvalidationEvent::KeySetEnded
+                } else {
+                    event.clone()
+                });
+            } else if sets.into_iter().chain(paths).any(above) {
                 preserved.push(*declaration);
             }
         }
         for declaration in preserved {
-            let (Some(site), Some(reference)) = (site, before.get(&declaration)) else {
+            let (Some(site), Some((reference, anchors))) = (site, before.get(&declaration)) else {
                 continue;
             };
             let preservation = Rc::new(Preservation {
@@ -2962,7 +3007,8 @@ impl<'unit> TypeContext<'unit> {
                 },
                 written: written.clone(),
                 reference: reference.clone(),
-                names: self.event_names([written, reference], bindings),
+                anchors: anchors.clone(),
+                names: self.event_names([written, reference, anchors], bindings),
             });
             if let Some(reference) = bindings
                 .get_mut(&declaration)
@@ -3060,10 +3106,7 @@ mod tests {
                 bindings.get_mut(&id).unwrap().mode = CheckedMode::Reference;
                 assert_eq!(checker.captured_parameter(capture, &bindings), None);
                 let paths = checker
-                    .effect_paths_for_place(
-                        &checker.types.places.one(&place),
-                        &bindings,
-                    )
+                    .effect_paths_for_place(&checker.types.places.one(&place), &bindings)
                     .into_iter()
                     .flat_map(|access| {
                         checker
@@ -3084,10 +3127,7 @@ mod tests {
                 bindings.get_mut(&id).unwrap().mode = CheckedMode::Own;
                 assert!(
                     checker
-                        .effect_paths_for_place(
-                        &checker.types.places.one(&place),
-                        &bindings,
-                    )
+                        .effect_paths_for_place(&checker.types.places.one(&place), &bindings,)
                         .is_empty()
                 );
                 bindings.get_mut(&id).unwrap().call_value = false;
@@ -3112,10 +3152,7 @@ mod tests {
                 assert_eq!(checker.captured_parameter(capture, &bindings), None);
                 assert!(
                     checker
-                        .effect_paths_for_place(
-                        &checker.types.places.one(&place),
-                        &bindings,
-                    )
+                        .effect_paths_for_place(&checker.types.places.one(&place), &bindings,)
                         .is_empty()
                 );
             }
@@ -3132,6 +3169,7 @@ mod tests {
         ReferenceInfo::formed(
             ReferenceKind::Single,
             sets.one(&ResolvedPlace::binding(BindingId(binding))),
+            None,
         )
     }
 
@@ -3159,6 +3197,7 @@ mod tests {
                     root,
                     path,
                 }),
+                None,
             )),
             refinement_witnesses: Vec::new(),
             handle_watch: None,
@@ -3447,7 +3486,7 @@ mod tests {
                 CaptureId::source(capture),
                 CapturedTerm::Binding(BindingId(1)),
             ));
-            ReferenceInfo::formed(ReferenceKind::Single, sets.one(&place))
+            ReferenceInfo::formed(ReferenceKind::Single, sets.one(&place), None)
         };
         let mut unwritten = indexed(0);
         let mut written = indexed(0);
@@ -3457,14 +3496,24 @@ mod tests {
         unwritten.join(&written);
         assert_eq!(unwritten.paths, written.paths);
 
+        // A key set selected by the same index follows the same rule, here
+        // where no path of the reference holds the index.
+        let over_set = |anchor: &ReferenceInfo| {
+            let map = ResolvedPlace::binding(BindingId(2));
+            let mut entries = ReferenceInfo::formed(ReferenceKind::Single, sets.one(&map), None);
+            entries.anchors.clone_from(&anchor.paths);
+            entries
+        };
+        let mut entries = over_set(&indexed(0));
+        entries.join(&over_set(&written));
+        assert_eq!(entries.anchors, written.paths);
+
         let mut other_formation = indexed(1);
         other_formation.join(&written);
         let joined = other_formation.paths.list(Listing::Rejection);
         assert_eq!(joined.len(), 2);
         assert_eq!(
-            joined[0]
-                .spelled_indices()
-                .collect::<Vec<_>>(),
+            joined[0].spelled_indices().collect::<Vec<_>>(),
             [(CaptureId::source(1), CapturedTerm::Binding(BindingId(1)))]
         );
     }
@@ -3516,6 +3565,7 @@ mod tests {
                         reference: Some(ReferenceInfo::formed(
                             ReferenceKind::Single,
                             types.places.one(&target),
+                            None,
                         )),
                         refinement_witnesses: Vec::new(),
                         handle_watch: None,
@@ -3556,7 +3606,7 @@ mod tests {
                 crate::semantic::places::CaptureId::source(capture),
                 crate::semantic::places::CapturedTerm::Literal(value),
             ));
-            ReferenceInfo::formed(ReferenceKind::Single, sets.one(&place))
+            ReferenceInfo::formed(ReferenceKind::Single, sets.one(&place), None)
         };
         let first = indexed(0, 1);
         let moved = indexed(1, 2);
@@ -3571,7 +3621,7 @@ mod tests {
             crate::semantic::places::CapturedTerm::Literal(1),
         ));
         longer.path.push(PlaceStep::Field(0));
-        let extended = ReferenceInfo::formed(ReferenceKind::Single, sets.one(&longer));
+        let extended = ReferenceInfo::formed(ReferenceKind::Single, sets.one(&longer), None);
         assert!(
             !first.shape_agrees_with(&extended),
             "descent leaves the entering static shape and needs a cover"

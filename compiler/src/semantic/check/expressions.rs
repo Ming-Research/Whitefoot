@@ -104,9 +104,12 @@ impl ResolvedPlaceSet {
 
     pub(in crate::semantic::check) fn extend_fields(&mut self, fields: &[u32]) {
         self.identity.extend_fields(fields);
-        self.members = self
-            .members
-            .below(fields.iter().copied().map(super::super::places::PlaceStep::Field));
+        self.members = self.members.below(
+            fields
+                .iter()
+                .copied()
+                .map(super::super::places::PlaceStep::Field),
+        );
     }
 }
 
@@ -368,11 +371,8 @@ impl<'unit> Checker<'_, 'unit> {
                 },
             );
         }
-        let resolved = ResolvedPlace::spelled(
-            PlaceRoot::Binding(local.binding),
-            false,
-            fields.clone(),
-        );
+        let resolved =
+            ResolvedPlace::spelled(PlaceRoot::Binding(local.binding), false, fields.clone());
         // A dead root reached here has no suffixes and no old value to
         // release [SET-1]. Leave its reinitialization to the commit's
         // liveness judgment; a live target still owes [WIN-3] at entry.
@@ -1159,7 +1159,10 @@ impl<'unit> Checker<'_, 'unit> {
                     if !fields.is_empty() {
                         self.types.invalidate_references(
                             bindings,
-                            &self.types.places.one(&ResolvedPlace::binding(local.binding)),
+                            &self
+                                .types
+                                .places
+                                .one(&ResolvedPlace::binding(local.binding)),
                             &super::references::InvalidationEvent::PrefixMoved,
                         )?;
                     }

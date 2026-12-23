@@ -71,6 +71,9 @@ impl EntryAccess {
 struct SubstitutedEntry {
     /// A proof-only contract observation; compared only across arguments.
     contract_read: bool,
+    /// A key set the argument's reference depends on [SHARE-2], compared
+    /// with every effect of the call, the argument's own included [EFF-5].
+    key_set: bool,
     contract_indices: Vec<(CapturedValue, GoalExpression)>,
     /// Every place the entry may name: each path of the actual, whose steps
     /// the caller formed, with the declared row's own steps supplied below
@@ -311,11 +314,13 @@ impl<'unit> Checker<'_, 'unit> {
         // control-flow join gave more than one path [REF-1]; every check must
         // then hold for every member.
         let mut actual_paths: Vec<Places> = Vec::with_capacity(fields.len());
+        // [SHARE-2] the key sets each actual reference depends on, in
+        // parameter order.
+        let mut actual_anchors: Vec<Places> = Vec::with_capacity(fields.len());
         // [TYPE-2] the admission of the paths a written reference argument may
         // name, in parameter order; none for an argument the callee only reads
         // or takes by value.
         let mut actual_admissions: Vec<Option<WriteAdmission>> = Vec::with_capacity(fields.len());
-        let mut actual_anchors: Vec<Places> = Vec::new();
         let mut actual_captures = Vec::with_capacity(fields.len());
         let mut actual_modes = Vec::with_capacity(fields.len());
         let call = self.types.declarations.tree.path(node)?.clone();
@@ -483,11 +488,15 @@ impl<'unit> Checker<'_, 'unit> {
             )?);
             argument_nodes.push(self.types.declarations.tree.path(atom)?.clone());
             argument_atoms.push(atom);
-            if let Some(reference) = &argument.reference {
-                actual_anchors.push(reference.anchors.clone());
-            }
 
             actual_paths.push(paths);
+            actual_anchors.push(
+                argument
+                    .reference
+                    .as_ref()
+                    .map(|reference| reference.anchors.clone())
+                    .unwrap_or_default(),
+            );
             actual_admissions.push(admission);
             if let Ok(spelling) = self.types.declarations.tree.source_spelling(atom) {
                 self.types.source_spellings.insert(atom, spelling);
@@ -536,7 +545,7 @@ impl<'unit> Checker<'_, 'unit> {
                 function,
                 bindings,
                 &actual_paths,
-                &Places::join(actual_anchors),
+                &actual_anchors,
                 &actual_modes,
             )?;
         // [EFF-5] substitute, compare pairwise, then project the surviving
@@ -685,6 +694,7 @@ impl<'unit> Checker<'_, 'unit> {
             if let Some(actual) = actual_paths.get(argument).filter(|actual| !actual.is_empty()) {
                 compared.push(SubstitutedEntry {
                     contract_read: true,
+                    key_set: false,
                     contract_indices,
                     place: actual.supplied(suffix),
                     access: EntryAccess::Read,
@@ -694,6 +704,25 @@ impl<'unit> Checker<'_, 'unit> {
                         .ok_or(SemanticCompilerFailure::CounterOverflow)?,
                 });
             }
+        }
+        // [EFF-5, SHARE-2] each key set a reference argument depends on is a
+        // read the argument supplies.
+        let key_set_origin = origin_start
+            .checked_add(contract_reads.len())
+            .ok_or(SemanticCompilerFailure::CounterOverflow)?;
+        for (argument, anchors) in actual_anchors.iter().enumerate() {
+            if anchors.is_empty() {
+                continue;
+            }
+            compared.push(SubstitutedEntry {
+                contract_read: false,
+                key_set: true,
+                contract_indices: Vec::new(),
+                place: anchors.above_last_index(),
+                access: EntryAccess::Read,
+                argument,
+                origin: key_set_origin,
+            });
         }
         self.check_call_pairwise_disjointness(node, signature, &compared, bindings)?;
         self.check_held_call(node, function, signature, &actual_paths, bindings)?;
@@ -961,7 +990,9 @@ impl<'unit> Checker<'_, 'unit> {
     /// declared paths may be separated by the values of their positions: a
     /// pair that overlaps at every position is reached through that one
     /// parameter, which the callee's own body is checked against, so the
-    /// call has nothing to prove about it. The caller's kills and reference
+    /// call has nothing to prove about it. A key set an argument depends on
+    /// is compared with every effect, its own argument's included: an entry
+    /// it reaches may hold the set that selects it. The caller's kills and reference
     /// invalidations still take every substituted write [REF-2, ENT-5].
     fn check_call_pairwise_disjointness(
         &mut self,
@@ -977,6 +1008,12 @@ impl<'unit> Checker<'_, 'unit> {
             let mut open = Vec::new();
             let mut refused = Vec::new();
             for right in entries.iter().skip(index + 1) {
+                let key_set = left.key_set || right.key_set;
+                if key_set && exchange {
+                    // [EFF-5] an exchange has no body that could use the
+                    // entries after its writes, so it compares no key set.
+                    continue;
+                }
                 if (left.contract_read || right.contract_read) && left.argument == right.argument {
                     continue;
                 }
@@ -1022,6 +1059,7 @@ impl<'unit> Checker<'_, 'unit> {
                 place: entry.place.clone(),
                 contract_indices: entry.contract_indices.clone(),
                 argument: entry.argument,
+                key_set: entry.key_set,
             };
             let pairs = OpenPairs {
                 site: self.types.declarations.tree.path(node)?.clone(),
@@ -1101,6 +1139,8 @@ impl<'unit> Checker<'_, 'unit> {
                 // at the call's positions.
                 mechanical_fix: if exchange {
                     "exchange equal or disjoint places without an ancestor relation"
+                } else if left.key_set || right.key_set {
+                    super::super::super::repairs::KEY_SET_OVERLAP
                 } else if left.argument == right.argument
                     && !unnamed_positions
                     && one.place.root == other.place.root
@@ -1233,6 +1273,7 @@ impl<'unit> TypeContext<'unit> {
                 };
                 entries.push(SubstitutedEntry {
                     contract_read: false,
+                    key_set: false,
                     contract_indices: Vec::new(),
                     place: actual.supplied(steps),
                     access,
@@ -1257,6 +1298,7 @@ impl<'unit> TypeContext<'unit> {
                     .is_none_or(|copy| !copy);
                 entries.push(SubstitutedEntry {
                     contract_read: false,
+                    key_set: false,
                     contract_indices: Vec::new(),
                     place: place.clone(),
                     // A `move` empties the place, which [EFF-1] classes with

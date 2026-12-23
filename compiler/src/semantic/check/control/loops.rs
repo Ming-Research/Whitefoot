@@ -216,14 +216,15 @@ impl<'unit> Checker<'_, 'unit> {
             .values_mut()
             .filter_map(|local| local.reference.as_mut())
         {
-            reference.paths = reference.paths.superseding(&terms);
-            spelled.extend(
-                reference
-                    .paths
-                    .steps()
-                    .into_iter()
-                    .filter_map(PlaceStep::spelled_index),
-            );
+            for places in [&mut reference.paths, &mut reference.anchors] {
+                *places = places.superseding(&terms);
+                spelled.extend(
+                    places
+                        .steps()
+                        .into_iter()
+                        .filter_map(PlaceStep::spelled_index),
+                );
+            }
         }
         for local in bindings.values_mut() {
             if superseded.contains(&crate::semantic::places::CapturedTerm::Binding(
@@ -1327,9 +1328,11 @@ impl BodyChecker {
             let Some(reference) = local.reference.as_ref() else {
                 continue;
             };
-            for (capture, binding) in reference.paths.superseded_captures() {
-                if spelled.contains(&(capture, binding)) {
-                    grown |= recorded.insert(binding);
+            for places in [&reference.paths, &reference.anchors] {
+                for (capture, binding) in places.superseded_captures() {
+                    if spelled.contains(&(capture, binding)) {
+                        grown |= recorded.insert(binding);
+                    }
                 }
             }
         }

@@ -13,7 +13,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::compare::{Comparison, KeptRoot, KeptStep, Meeting};
-use super::{CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace};
+use super::{
+    CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
+};
 use crate::semantic::model::BindingId;
 use crate::semantic::place_graph::{Chain, Fold, Pairing, PlaceGraph, PlaceId, Side};
 
@@ -285,19 +287,20 @@ impl Places {
 
     fn extended(&self, steps: impl IntoIterator<Item = PlaceStep>, supplied: bool) -> Self {
         self.made(|kept, id| {
-            steps
-                .into_iter()
-                .fold(id, |at, step| kept.graph.step(at, KeptStep { step, supplied }))
+            steps.into_iter().fold(id, |at, step| {
+                kept.graph.step(at, KeptStep { step, supplied })
+            })
         })
     }
 
     /// The same places with each step replaced.
     pub(crate) fn map(&self, step: impl Fn(PlaceStep) -> PlaceStep) -> Self {
         self.made(|kept, id| {
-            kept.graph.map(id, &|root| root, &|kept: KeptStep| KeptStep {
-                step: step(kept.step),
-                ..kept
-            })
+            kept.graph
+                .map(id, &|root| root, &|kept: KeptStep| KeptStep {
+                    step: step(kept.step),
+                    ..kept
+                })
         })
     }
 
@@ -314,6 +317,25 @@ impl Places {
     /// Each place up to its first step `ends` holds of.
     pub(crate) fn above(&self, ends: impl Fn(PlaceStep) -> bool) -> Self {
         self.made(|kept, id| kept.graph.above(id, &|kept| ends(kept.step)))
+    }
+
+    /// Each place without its last step where that is an index.
+    pub(crate) fn above_last_index(&self) -> Self {
+        let Some((sets, id)) = &self.0 else {
+            return Self::default();
+        };
+        let mut kept = sets.kept();
+        let arms = kept
+            .graph
+            .arms(*id)
+            .into_iter()
+            .map(|arm| match kept.graph.last(arm) {
+                Some((above, last)) if matches!(last.step, PlaceStep::Index(_)) => above,
+                _ => arm,
+            })
+            .collect::<Vec<_>>();
+        let above = kept.graph.join(arms);
+        Self(above.map(|id| (Arc::clone(sets), id)))
     }
 
     /// The one place of a set of one.
@@ -394,17 +416,15 @@ impl Places {
             return self.clone();
         }
         self.map(|step| {
-            superseded
-                .iter()
-                .fold(step, |step, (capture, term)| step.superseding(*capture, *term))
+            superseded.iter().fold(step, |step, (capture, term)| {
+                step.superseding(*capture, *term)
+            })
         })
     }
 
     /// Whether each place provably is some place of `other`.
     pub(crate) fn each_among(&self, other: &Self) -> bool {
-        let (Some((sets, _)), Some((_, right))) =
-            (&self.0, &other.made(Kept::identified).0)
-        else {
+        let (Some((sets, _)), Some((_, right))) = (&self.0, &other.made(Kept::identified).0) else {
             return self.is_empty();
         };
         let Some((_, left)) = self.made(Kept::identified).0 else {
@@ -507,12 +527,17 @@ impl Places {
     /// How the pairs of one place of this set and one of `other` that no step
     /// separates stand, each way once.
     pub(crate) fn ends(&self, other: &Self, comparison: &Comparison<'_>) -> Vec<Meeting> {
-        self.paired(other, comparison, Vec::new(), |kept, comparison, left, right| {
-            let mut pairing = Pairing::new(&kept.graph, comparison, left, right);
-            let ends = pairing.ends();
-            counted::pairs(pairing.met());
-            ends
-        })
+        self.paired(
+            other,
+            comparison,
+            Vec::new(),
+            |kept, comparison, left, right| {
+                let mut pairing = Pairing::new(&kept.graph, comparison, left, right);
+                let ends = pairing.ends();
+                counted::pairs(pairing.met());
+                ends
+            },
+        )
     }
 
     pub(crate) fn any(
@@ -541,15 +566,10 @@ impl Places {
         self.paired(other, comparison, None, |kept, comparison, left, right| {
             let mut found = None;
             let mut pairing = Pairing::new(&kept.graph, comparison, left, right);
-            let _ = pairing.chains(
-                outer,
-                None,
-                &asked,
-                &mut |chain| {
-                    found = Some(chain.order);
-                    ControlFlow::Break(())
-                },
-            );
+            let _ = pairing.chains(outer, None, &asked, &mut |chain| {
+                found = Some(chain.order);
+                ControlFlow::Break(())
+            });
             counted::pairs(pairing.met());
             found
         })
@@ -567,9 +587,14 @@ impl Places {
         one: bool,
         why: Listing,
     ) -> Vec<(OrderedPath, OrderedPath)> {
-        let pairs = self.paired(other, comparison, Vec::new(), |kept, comparison, left, right| {
-            list_pairs(kept, comparison, (left, right), outer, &asked, one)
-        });
+        let pairs = self.paired(
+            other,
+            comparison,
+            Vec::new(),
+            |kept, comparison, left, right| {
+                list_pairs(kept, comparison, (left, right), outer, &asked, one)
+            },
+        );
         counted::add(why, pairs.len());
         pairs
     }

@@ -56,6 +56,13 @@ def local(guard):
         body = "".join(f"    {u}\n" for u in use)
     return CELL + RESET + fn("walk", "cells: &Array<Cell, 4>, n: u64, i: u64", "writes(cells)", B[:1], LOCAL % body)
 pair("ref2-local", local, True, False)
+NAMES = "const names: Array<u8, 2> =[97_u8, 98_u8];\n\n"
+FILL = NAMES + "fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {\n  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);\n  return entries^.len;\n}\n\n"
+def keyed(prelude, use):
+    return lambda r: prelude + fn("choose", "m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>, n: u64, i: u64, j: u64, k: u64", "reads(m), writes(sets)",
+        [f"{p} < sets^.len" for p in "ijk"] + r, "  let one = &sets^[i];\n  let two = &sets^[j];\n" + pick("&m^[one^]", "&m^[two^]") + use)
+pair("ref2-keys", keyed(NAMES, "  key_set_insert(keys: &sets^[k], key: &names[0_u64..1_u64]);\n  let seen = chosen^.len;\n"), ["i != k", "j != k"], ["i != k"])
+pair("eff5-keys", keyed(FILL, "  let seen = fill(entries: chosen, keys: &sets^[k]);\n"), ["i != k", "j != k"], ["i != k"])
 if __name__ == "__main__":
     os.makedirs(sys.argv[1], exist_ok=True)
     for name, text in P.items():

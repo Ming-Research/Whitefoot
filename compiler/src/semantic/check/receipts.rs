@@ -770,7 +770,9 @@ impl Checker<'_, '_> {
                 }
                 IdKind::Place => format!(
                     "place set\n{}",
-                    self.types.places.node_text(PlaceId::from_index(position)?)?
+                    self.types
+                        .places
+                        .node_text(PlaceId::from_index(position)?)?
                 ),
                 IdKind::FormalOffset => {
                     let id = FormalOffsetId(u32::try_from(position).ok()?);

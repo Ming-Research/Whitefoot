@@ -163,8 +163,17 @@ impl<'unit> Checker<'_, 'unit> {
             if places.is_empty() {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
-            let mut reference =
-                ReferenceInfo::formed(super::super::references::ReferenceKind::Single, places);
+            // [SHARE-2] the payloads follow what the matched place's root does.
+            let through = self.types.declarations.scrutinee_reference(
+                check_context,
+                expression_node,
+                bindings,
+            )?;
+            let mut reference = ReferenceInfo::formed(
+                super::super::references::ReferenceKind::Single,
+                places,
+                Some(through),
+            );
             reference.selection = Some(self.payload_selection_identity(
                 &scrutinee.expression,
                 &reference.paths,
@@ -1234,6 +1243,35 @@ impl<'unit> DeclarationInventory<'unit> {
             ScrutineeSpelling::OwnedPlace
         })
     }
+
+    /// The reference a scrutinee written through `^` is rooted at [TYPE-7].
+    fn scrutinee_reference<'bindings>(
+        &self,
+        check_context: &CheckContext<'_>,
+        expression: NodeId,
+        bindings: &'bindings HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<&'bindings ReferenceInfo, CheckStop> {
+        let place = self
+            .tree
+            .first_child_with(expression, Production::Atom)?
+            .map(|atom| self.tree.first_child_with(atom, Production::Place))
+            .transpose()?
+            .flatten()
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        let pbase = self
+            .tree
+            .first_child_with(place, Production::Pbase)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        let usage = self.use_at(check_context, pbase, LexicalUseRole::PlaceBase)?;
+        let ResolvedTarget::Source { declaration, .. } = usage.target() else {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
+        };
+        bindings
+            .get(&declaration)
+            .and_then(|local| local.reference.as_ref())
+            .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
+    }
+
     /// [GRAM-6] the two `else` spellings the rule refuses, each reported at
     /// the node the rule names.
     fn reject_unspellable_else(

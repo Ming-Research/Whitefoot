@@ -119,7 +119,9 @@ fn joined_borrow(levels: usize, other: &str) -> String {
             format!("  let q{level} = &q{above}^.a;\n  if n > {level}_u64 {{\n    set q{level} = &q{above}^.{field};\n  }}\n")
         })
         .collect::<String>();
-    format!("{types}fn put(value: &u64) -> result: unit writes(value) {{\n  set value^ = 1_u64;\n  return unit;\n}}\n\nfn descents(root: &T{levels}, n: u64) -> result: unit writes(root) {{\n  let q{levels} = root;\n{steps}  put(value: &q0^);\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n")
+    format!(
+        "{types}fn put(value: &u64) -> result: unit writes(value) {{\n  set value^ = 1_u64;\n  return unit;\n}}\n\nfn descents(root: &T{levels}, n: u64) -> result: unit writes(root) {{\n  let q{levels} = root;\n{steps}  put(value: &q0^);\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+    )
 }
 
 /// [MOD-8, REF-1] the places a borrow through a joined reference names are
@@ -156,7 +158,10 @@ fn a_borrow_of_joined_places_is_keyed_by_the_places() {
         );
         assert!(key > 0);
         if let Some(before) = before {
-            assert!(2 * key <= 5 * before, "{levels} levels: {key} after {before}");
+            assert!(
+                2 * key <= 5 * before,
+                "{levels} levels: {key} after {before}"
+            );
         }
         before = Some(key);
     }

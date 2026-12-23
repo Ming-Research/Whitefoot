@@ -614,8 +614,7 @@ pub(crate) trait Fold {
     fn roots(&self, left: Self::Root, right: Self::Root) -> Option<Self::State>;
 
     /// The state below a step of each path at one position.
-    fn both(&self, above: Self::State, left: Self::Step, right: Self::Step)
-    -> Option<Self::State>;
+    fn both(&self, above: Self::State, left: Self::Step, right: Self::Step) -> Option<Self::State>;
 
     /// The state below a step of the left path past the right path's end.
     fn left_on(&self, above: Self::State, step: Self::Step) -> Option<Self::State>;
@@ -820,7 +819,15 @@ impl<'g, F: Fold> Pairing<'g, F> {
             Side::Left => self.left,
             Side::Right => self.right,
         });
-        self.up(side, fixed, &ends, finals, &mut Vec::new(), &mut Vec::new(), take)
+        self.up(
+            side,
+            fixed,
+            &ends,
+            finals,
+            &mut Vec::new(),
+            &mut Vec::new(),
+            take,
+        )
     }
 
     /// One level of [`Self::chains`]: the nodes the path may be at, in order,
@@ -913,7 +920,8 @@ impl<'g, F: Fold> Pairing<'g, F> {
                     state: *state,
                 };
                 if fixed.is_some_and(|fixed| {
-                    count.checked_sub(1).and_then(|at| fixed.nodes.get(at)) != Some(&other(&above, side))
+                    count.checked_sub(1).and_then(|at| fixed.nodes.get(at))
+                        != Some(&other(&above, side))
                 }) {
                     continue;
                 }

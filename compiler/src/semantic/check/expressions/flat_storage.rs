@@ -721,11 +721,7 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 self.check_commit_places_live(&resolved.members, use_node)?;
                 let mut effects = range.offsets.effects.union(carried.effects);
-                for path in self.effect_paths_for_descriptor(
-                    &resolved.members,
-                    bindings,
-                    measure,
-                ) {
+                for path in self.effect_paths_for_descriptor(&resolved.members, bindings, measure) {
                     effects.add_read(path);
                 }
                 let mut accesses = carried
@@ -1317,9 +1313,7 @@ impl<'unit> Checker<'_, 'unit> {
                 target_domain: CheckedTargetDomainObligation::ElementAddress,
             },
             CheckedIndexedPlace::Buffer(buffer) => {
-                for path in
-                    self.effect_paths_for_place(&buffer.resolved.members, bindings)
-                {
+                for path in self.effect_paths_for_place(&buffer.resolved.members, bindings) {
                     effects.add_read(path);
                 }
                 CheckedExpression::BufferIndex {

@@ -368,6 +368,7 @@ impl TypeContext<'_> {
                         references::ReferenceKind::Single
                     },
                     self.places.one(&ResolvedPlace::binding(binding)),
+                    None,
                 )
             }),
             refinement_witnesses: Vec::new(),

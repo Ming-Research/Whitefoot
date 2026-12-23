@@ -227,9 +227,9 @@ impl EntryTree {
         };
         let below = &self.points[point].1;
         if page == PageBesideFilled::Covered
-            && below.iter().any(|(entry, below)| {
-                filled_holds_page(*entry, step) && self.points[*below].0
-            })
+            && below
+                .iter()
+                .any(|(entry, below)| filled_holds_page(*entry, step) && self.points[*below].0)
         {
             return Beside::Covered;
         }
@@ -461,14 +461,10 @@ impl EffectGraph {
     /// way once.
     fn beside(&self, node: PlaceId, tree: &EntryTree, page: PageBesideFilled) -> Vec<Beside> {
         let steps = Cell::new(0);
-        let found = self.graph().ends(
-            node,
-            &|_| tree.at(0),
-            &|above, step| {
-                steps.set(steps.get() + 1);
-                tree.below(above, step, page)
-            },
-        );
+        let found = self.graph().ends(node, &|_| tree.at(0), &|above, step| {
+            steps.set(steps.get() + 1);
+            tree.below(above, step, page)
+        });
         counted::pairs(steps.get());
         found
     }
@@ -620,7 +616,8 @@ mod tests {
         for one in paths {
             if random.flag(3) {
                 let mut path = one.path.clone();
-                path.steps.truncate(random.below(path.steps.len() + 1).max(1));
+                path.steps
+                    .truncate(random.below(path.steps.len() + 1).max(1));
                 found.push(path);
             } else if random.flag(2) {
                 found.push(one.path.clone());
@@ -716,9 +713,9 @@ mod tests {
                 // access whose paths lie under different entries.
                 together += usize::from(all_under(&paths, &row.writes) && !one_entry);
                 let written = paths.iter().all(|path| {
-                    row.writes
-                        .iter()
-                        .any(|entry| entry.root == path.root && path.steps.starts_with(&entry.steps))
+                    row.writes.iter().any(|entry| {
+                        entry.root == path.root && path.steps.starts_with(&entry.steps)
+                    })
                 });
                 assert_eq!(
                     graph.covers(&row.writes, *access, PageBesideFilled::Apart),
@@ -728,7 +725,9 @@ mod tests {
                 exact += usize::from(all_under(&paths, &row.writes) && !written);
             }
         }
-        eprintln!("matched {matched}, refused {refused}, only together {together}, a page beside the filled part {exact} told apart");
+        eprintln!(
+            "matched {matched}, refused {refused}, only together {together}, a page beside the filled part {exact} told apart"
+        );
         assert!(matched >= 200 && refused >= 200 && together >= 100 && exact > 0);
     }
 }

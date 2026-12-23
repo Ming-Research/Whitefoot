@@ -20,10 +20,11 @@ use super::super::place_graph::Side;
 use super::super::places::compare::{
     BelowWindow, Comparison, Known, Meeting, below_window, separable_by_position,
 };
-use super::super::places::sets::{KeptPath, OrderedPath, counted};
+use super::super::places::sets::{OrderedPath, counted};
 use super::super::places::{
     CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace,
 };
+use super::references::InvalidationEvent;
 use super::{CheckStop, Checker, LocalBinding, TypeContext};
 use crate::{DeclarationId, NodePath};
 
@@ -79,7 +80,10 @@ impl TypeContext<'_> {
             captured.extend(places.steps().into_iter().flat_map(PlaceStep::captured));
         }
         let mut met = HashSet::new();
-        let mut terms = captured.into_iter().map(|value| value.term).collect::<Vec<_>>();
+        let mut terms = captured
+            .into_iter()
+            .map(|value| value.term)
+            .collect::<Vec<_>>();
         while let Some(term) = terms.pop() {
             if !met.insert(term) {
                 continue;
@@ -144,6 +148,8 @@ pub(super) struct Preservation {
     pub(super) written: Places,
     /// The reference's paths when the event reached it.
     pub(super) reference: Places,
+    /// What the reference then followed without naming it [SHARE-2].
+    pub(super) anchors: Places,
     pub(super) names: EventNames,
 }
 
@@ -153,6 +159,8 @@ pub(super) struct ComparedEntry {
     pub(super) place: Places,
     pub(super) contract_indices: Vec<(CapturedValue, GoalExpression)>,
     pub(super) argument: usize,
+    /// A key set the argument depends on [SHARE-2].
+    pub(super) key_set: bool,
 }
 
 /// The rule of one judgment that left pairs of places open.
@@ -210,10 +218,7 @@ pub(super) fn call_comparison(exchange: bool) -> (Comparison<'static>, fn(Meetin
 /// [HOLD-1] a step as the complete block reads it: a captured value that may
 /// change in the block names none, and a cover ends the path, since only its
 /// containing owned cover is stable across the block's states.
-pub(super) fn block_step(
-    unstable: &HashSet<CapturedValue>,
-    step: PlaceStep,
-) -> Option<PlaceStep> {
+pub(super) fn block_step(unstable: &HashSet<CapturedValue>, step: PlaceStep) -> Option<PlaceStep> {
     let stable = |value: CapturedValue| {
         if unstable.contains(&value) {
             CapturedValue::unknown()
@@ -248,10 +253,7 @@ pub(super) fn atomic_comparison() -> Comparison<'static> {
     }
 }
 
-type Positions = (
-    Vec<CheckedCallSeparationPositions>,
-    Option<ResolvedPlace>,
-);
+type Positions = (Vec<CheckedCallSeparationPositions>, Option<ResolvedPlace>);
 
 /// The positions a proof of a call's pair can answer, and the window one of
 /// them reads.
@@ -276,7 +278,7 @@ fn named_positions(left: &ResolvedPlace, right: &ResolvedPlace) -> Option<Positi
 fn beside_each(
     others: impl Iterator<Item = Vec<(OrderedPath, OrderedPath)>>,
     outer: Side,
-) -> Vec<(usize, Rc<KeptPath>, Rc<KeptPath>)> {
+) -> Vec<(usize, OrderedPath, OrderedPath)> {
     let mut pairs = others
         .enumerate()
         .flat_map(|(at, pairs)| pairs.into_iter().map(move |pair| (at, pair)))
@@ -295,7 +297,7 @@ fn beside_each(
     }
     pairs
         .into_iter()
-        .map(|(at, (left, right))| (at, left.path, right.path))
+        .map(|(at, (left, right))| (at, left, right))
         .collect()
 }
 
@@ -372,7 +374,7 @@ impl TypeContext<'_> {
                     )
                 });
                 for (at, one, other) in beside_each(found, Side::Left) {
-                    let (mut one, mut other) = (one.place.clone(), other.place.clone());
+                    let (mut one, mut other) = (one.path.place.clone(), other.path.place.clone());
                     let Some(positions) = named_positions(&one, &other) else {
                         continue;
                     };
@@ -384,10 +386,15 @@ impl TypeContext<'_> {
                         positions.0.first(),
                         Some(CheckedCallSeparationPositions::Ranges(..))
                     ) && let Some(depth) =
-                        one.path.iter().zip(&other.path).position(|(first, second)| {
-                            matches!((first, second), (PlaceStep::Range(_), PlaceStep::Range(_)))
-                                && first != second
-                        })
+                        one.path
+                            .iter()
+                            .zip(&other.path)
+                            .position(|(first, second)| {
+                                matches!(
+                                    (first, second),
+                                    (PlaceStep::Range(_), PlaceStep::Range(_))
+                                ) && first != second
+                            })
                     {
                         one.path.truncate(depth + 1);
                         other.path.truncate(depth + 1);
@@ -404,7 +411,11 @@ impl TypeContext<'_> {
                             .chain(&rights[at].contract_indices)
                             .cloned()
                             .collect(),
-                        one_argument: left.argument == rights[at].argument,
+                        // Merging row entries separates no key set from a
+                        // write, so that repair is not offered for one.
+                        one_argument: left.argument == rights[at].argument
+                            && !left.key_set
+                            && !rights[at].key_set,
                         ..question(occasion, positions, spelled(&one)?, spelled(&other)?)
                     });
                 }
@@ -414,15 +425,14 @@ impl TypeContext<'_> {
                 used,
                 binder,
             } => {
-                let reference_use = CheckedReferencePreservationUse {
-                    site: used.clone(),
-                    binder: binder.clone(),
-                    event: preservation.event,
-                };
-                for (occasion, positions, left, right) in self.preserved(preservation)? {
+                for (event, occasion, positions, left, right) in self.preserved(preservation)? {
                     questions.push(CheckedCallSeparation {
                         site: preservation.site.clone(),
-                        reference_use: Some(reference_use.clone()),
+                        reference_use: Some(CheckedReferencePreservationUse {
+                            site: used.clone(),
+                            binder: binder.clone(),
+                            event,
+                        }),
                         ..question(occasion, positions, left, right)
                     });
                 }
@@ -454,9 +464,8 @@ impl TypeContext<'_> {
                     ..place.clone()
                 };
                 for (_, region, write) in beside_each(found, Side::Right) {
-                    let (region, write) = (&region.place, &write.place);
-                    let Some(positions) = separable_by_position(&read(region), &read(write))
-                    else {
+                    let (region, write) = (&region.path.place, &write.path.place);
+                    let Some(positions) = separable_by_position(&read(region), &read(write)) else {
                         continue;
                     };
                     questions.push(CheckedCallSeparation {
@@ -504,7 +513,16 @@ impl TypeContext<'_> {
     fn preserved(
         &self,
         preservation: &Preservation,
-    ) -> Result<Vec<(CheckedSeparationOccasion, Positions, String, String)>, CheckStop> {
+    ) -> Result<
+        Vec<(
+            &'static str,
+            CheckedSeparationOccasion,
+            Positions,
+            String,
+            String,
+        )>,
+        CheckStop,
+    > {
         let names = &preservation.names;
         let mut found = Vec::new();
         match &preservation.rule {
@@ -512,15 +530,30 @@ impl TypeContext<'_> {
                 include_equal,
                 superseded,
             } => {
-                for (written, reference) in preservation.written.pairs(
-                    &preservation.reference,
-                    &Comparison::prefix(Known::OneState),
-                    Side::Left,
-                    |meeting| meeting.may_be_prefix(*include_equal) && meeting.admitted(),
-                    false,
-                    Listing::Questions,
-                ) {
-                    let mut path = reference.path.place.clone();
+                // [SHARE-2] a written place meets the key sets the reference
+                // follows before its paths.
+                let followed = [&preservation.anchors, &preservation.reference];
+                let met = followed.into_iter().map(|followed| {
+                    preservation.written.pairs(
+                        followed,
+                        &Comparison::prefix(Known::OneState),
+                        Side::Left,
+                        |meeting| meeting.may_be_prefix(*include_equal) && meeting.admitted(),
+                        false,
+                        Listing::Questions,
+                    )
+                });
+                for (at, written, followed) in beside_each(met, Side::Left) {
+                    let mut path = followed.path.place.clone();
+                    let event = if at == 0 {
+                        // An anchor ends one step inside its set.
+                        if matches!(path.path.last(), Some(PlaceStep::Index(_))) {
+                            path.path.pop();
+                        }
+                        InvalidationEvent::KeySetEnded.phrase()
+                    } else {
+                        preservation.event
+                    };
                     for (term, first) in superseded {
                         if first.as_slice() <= &*written.order {
                             path.supersede_term(*term);
@@ -529,6 +562,7 @@ impl TypeContext<'_> {
                     let written = &written.path.place;
                     if let Some(positions) = separable_by_position(written, &path) {
                         found.push((
+                            event,
                             CheckedSeparationOccasion::Call,
                             positions,
                             self.render_resolved_place(written, names)?,
@@ -554,6 +588,7 @@ impl TypeContext<'_> {
                         let mut window = path.clone();
                         window.path.truncate(depth);
                         found.push((
+                            preservation.event,
                             CheckedSeparationOccasion::WindowBound,
                             (vec![position], Some(window.clone())),
                             self.render_resolved_place(path, names)?,
