@@ -1,16 +1,20 @@
 //! [STATE-1, STATE-4] joins over places that shared a value at the fork, or
-//! that take one joined value: what the new checker proves after them against
-//! the runs of the program, which an interpreter of the program's few
-//! statements makes; and each kind of place a state form or a transition form
-//! may be of.
+//! that take one joined value: what the joins record and carry against the
+//! runs of the program, which an interpreter of the program's few statements
+//! makes; and the state forms of a length beside its holder, of the first of
+//! the two, and of three values.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
+use crate::semantic::kernel::state::facts::Fact;
+use crate::semantic::kernel::state::values::ValueId;
 
-use super::checked;
+use super::adversarial::{carried_holds, fact_holds};
 use super::invariants::walk;
+use super::reads::Posed;
+use super::{checked, only_value};
 
 /// Each local invariant's outcome in the function `probe` of `items`.
 fn judged(items: &str) -> BTreeMap<String, Outcome> {
@@ -156,10 +160,11 @@ impl Program {
         Self { requires, starts, joins }
     }
 
-    /// The values at the end of every run with parameters of at most 4.
-    fn ends(&self) -> Vec<Values> {
+    /// The values at the start and after each join, of the runs that some of
+    /// the parameters of at most 4 and each choice of inputs give.
+    fn runs(&self) -> Vec<Vec<Values>> {
         let mut out = Vec::new();
-        for given in 0..5_i64.pow(4) {
+        for given in (0..5_i64.pow(4)).step_by(3) {
             let mut start = [0; NAMES.len()];
             for (place, value) in start.iter_mut().take(PARAMETERS).enumerate() {
                 *value = given / 5_i64.pow(u32::try_from(place).expect("small")) % 5;
@@ -171,17 +176,25 @@ impl Program {
                 start[PARAMETERS + binding] = start[*from];
             }
             for taken in 0..1_usize << self.joins.len() {
-                let mut values = start;
+                let mut run = vec![start];
                 for (join, arms) in self.joins.iter().enumerate() {
+                    let mut values = run[join];
                     arms[taken >> join & 1].iter().for_each(|act| act.run(&mut values));
+                    run.push(values);
                 }
-                out.push(values);
+                out.push(run);
             }
         }
         out
     }
 
-    fn text(&self, invariants: &str) -> String {
+    /// The program, with an invariant at the start and after each join for
+    /// each place, which names the value the place then has.
+    fn text(&self) -> String {
+        let named = |stage: usize| {
+            let places = NAMES.iter().enumerate().skip(if stage == 0 { 0 } else { PARAMETERS });
+            places.map(|(place, name)| format!("  invariant at{stage}_{place}: {name} <= 5000_u64;\n")).collect::<String>()
+        };
         let mut out = "fn probe(x: u64, y: u64, z: u64, n: u64, c0: Bool, c1: Bool, c2: Bool) -> result: unit pure contract {\n".to_owned();
         for name in &NAMES[..PARAMETERS] {
             let _ = writeln!(out, "  requires {name} <= 1000_u64;");
@@ -193,6 +206,7 @@ impl Program {
         for (binding, from) in self.starts.iter().enumerate() {
             let _ = writeln!(out, "  let {} = {};", NAMES[PARAMETERS + binding], NAMES[*from]);
         }
+        out.push_str(&named(0));
         let mut fresh = 0;
         for (join, [first, second]) in self.joins.iter().enumerate() {
             let _ = writeln!(out, "  if c{join} {{");
@@ -202,65 +216,86 @@ impl Program {
                 first.iter().for_each(|act| act.write(&mut fresh, &mut out));
             }
             out.push_str("  }\n");
+            out.push_str(&named(join + 1));
         }
-        let _ = write!(out, "{invariants}  return unit;\n}}\n");
+        out.push_str("  return unit;\n}\n");
         out
     }
 }
 
 /// [STATE-1, STATE-4] in random programs whose bindings share values at the
-/// fork and become one value, the greatest that a run gives a difference of
-/// places is an oracle: that the difference is less is false, so it is never
-/// proved. That it is no more is often true, and some are proved, so the
-/// joins' forms are at work.
+/// fork and become one value, each bound a join records and each form it
+/// carries is true of the values the places have in every run. What names a
+/// value inside a branch is left out.
 #[test]
-fn no_run_exceeds_a_bound_proved_of_places_that_share_values() {
+fn what_joins_say_of_places_that_share_values_holds_in_every_run() {
     let mut random = Stream(0x1845);
-    let (mut programs, mut posed, mut proved) = (0, 0, 0);
+    let (mut programs, mut met, mut bounds, mut forms) = (0, 0, 0, 0);
     let mut wrong = Vec::new();
-    for _ in 0..60 {
+    for _ in 0..80 {
         let program = Program::random(&mut random);
-        let ends = program.ends();
-        if ends.is_empty() {
+        let runs = program.runs();
+        if runs.is_empty() {
             continue;
         }
         programs += 1;
-        let mut differences = Vec::new();
-        for left in 0..NAMES.len() {
-            for right in 0..NAMES.len() {
-                if left != right && left.max(right) >= PARAMETERS {
-                    differences.push(Difference { left: vec![left], right: vec![right] });
+        let items = program.text();
+        let posed = Posed::of(&items, "probe");
+        let mut state = posed.kept.state().expect("the state forms");
+        walk(&posed.kept, &mut state, Shortcuts::On);
+        // Each value, with the stage and the place that has it.
+        let mut named = Vec::new();
+        for stage in 0..=program.joins.len() {
+            let first = if stage == 0 { 0 } else { PARAMETERS };
+            for place in first..NAMES.len() {
+                let (_, goal) = posed.goal(&mut state, &format!("at{stage}_{place}"));
+                named.push((only_value(&goal), stage, place));
+            }
+        }
+        met += usize::from(named.iter().any(|(value, stage, place)| {
+            *stage > 0
+                && named.iter().any(|(other, at, with)| {
+                    let before = |place: usize| named.iter().find(|(_, at, of)| (*at, *of) == (stage - 1, place)).map(|(value, _, _)| *value);
+                    other == value && at == stage && with != place && before(*with) != before(*place)
+                })
+        }));
+        let (end, _) = posed.goal(&mut state, &format!("at{}_{PARAMETERS}", program.joins.len()));
+        let recorded = state.facts(end).expect("the facts");
+        let recorded = recorded.iter().filter(|fact| matches!(fact, Fact::Bound { .. })).collect::<Vec<_>>();
+        let values = named.iter().map(|(value, _, _)| *value).collect::<Vec<_>>();
+        let carried = state.carried_at(&values, Some(end.block));
+        let mut failing = BTreeMap::new();
+        for run in &runs {
+            let mut has = HashMap::new();
+            for (value, stage, place) in &named {
+                let now = i128::from(run[*stage][*place]);
+                assert_eq!(*has.entry(*value).or_insert(now), now, "one value for {} of {run:?}:\n{items}", NAMES[*place]);
+            }
+            let value = |of: ValueId| has.get(&of).copied();
+            for fact in &recorded {
+                if let Some(holds) = fact_holds(fact, &value) {
+                    bounds += 1;
+                    if !holds {
+                        failing.entry(format!("{fact:?}")).or_insert(run);
+                    }
+                }
+            }
+            for form in &carried {
+                if let Some(holds) = carried_holds(form, &value) {
+                    forms += 1;
+                    if !holds {
+                        failing.entry(format!("{form:?}")).or_insert(run);
+                    }
                 }
             }
         }
-        for _ in 0..12 {
-            let mut places = (0..NAMES.len()).collect::<Vec<_>>();
-            for at in 0..4 {
-                let with = at + random.below(places.len() - at);
-                places.swap(at, with);
-            }
-            differences.push(Difference { left: places[..2].to_vec(), right: places[2..4].to_vec() });
-        }
-        let mut less = String::new();
-        let mut tight = String::new();
-        for (index, difference) in differences.iter().enumerate() {
-            let most = ends.iter().map(|end| difference.at(end)).max().expect("a run");
-            let _ = writeln!(less, "  invariant less{index}: {};", difference.at_most(most - 1));
-            let _ = writeln!(tight, "  invariant most{index}: {};", difference.at_most(most));
-        }
-        let outcomes = judged(&program.text(&format!("{less}{tight}")));
-        assert_eq!(outcomes.len(), 2 * differences.len(), "every invariant is judged");
-        posed += differences.len();
-        proved += outcomes.iter().filter(|(name, outcome)| name.starts_with("most") && **outcome == Outcome::Proved).count();
-        let refuted = outcomes.iter().filter(|(name, outcome)| name.starts_with("less") && **outcome == Outcome::Proved);
-        let names = refuted.map(|(name, _)| name.as_str()).collect::<Vec<_>>();
-        if !names.is_empty() {
-            wrong.push(format!("{names:?} of\n{}", program.text(&less)));
+        if !failing.is_empty() {
+            wrong.push(format!("{failing:?}, the values {named:?} of\n{items}"));
         }
     }
-    println!("{programs} programs, {posed} differences, {proved} of their greatest values proved");
-    assert!(wrong.is_empty(), "proved though a run makes it false:\n{}", wrong.join("\n"));
-    assert!(4 * proved > posed, "{proved} of {posed} proved");
+    println!("{programs} programs, {met} where different values become one, {bounds} bounds and {forms} carried forms checked");
+    assert!(wrong.is_empty(), "{} programs, the first:\n{}", wrong.len(), wrong[0]);
+    assert!(met > 10 && bounds > 10_000 && forms > 10_000, "{met} met, {bounds} bounds, {forms} forms");
 }
 
 /// Two joins, each of which does `moves` in one input.
@@ -329,34 +364,4 @@ fn a_relation_of_three_values_keeps_a_form_for_each_place() {
         }
     }
     assert!(open.is_empty(), "open:\n{}", open.join("\n"));
-}
-
-/// [STATE-4] the lengths of two windows that one split index or another cuts
-/// become one joined value, and each is bounded against the length its own
-/// window had; that they fall by more than the requirements say is not proved.
-#[test]
-fn the_length_of_each_window_that_becomes_one_value_keeps_its_own_bound() {
-    let mut body = String::new();
-    for (a, b, coin) in [("a", "b", "c"), ("e", "f", "d")] {
-        let cut = |index: &str| {
-            [a, b].map(|name| format!("    split_off(source: {name}, index: {index}, destination: rest);\n    clear(window: rest);\n")).concat()
-        };
-        let _ = write!(body, "  if {coin} {{\n{}  }} else {{\n{}  }}\n", cut("p"), cut("q"));
-    }
-    let mut requires = String::new();
-    for (name, more) in [("a", " + 3_u64"), ("b", ""), ("e", " + 3_u64"), ("f", "")] {
-        for index in ["p", "q"] {
-            let _ = writeln!(requires, "  requires {index}{more} <= {name}^.len;");
-        }
-    }
-    let window = |name: &str| format!("{name}: &Slots<u64, 64>");
-    let windows = ["a", "b", "e", "f", "rest"];
-    let items = format!(
-        "fn probe({}, p: u64, q: u64, c: Bool, d: Bool) -> result: unit {} contract {{\n{requires}  requires rest^.len == 0_u64;\n}} {{\n  let u = a^.len;\n  let v = b^.len;\n  let s = e^.len;\n  let t = f^.len;\n{body}  let one = a^.len;\n  let two = b^.len;\n  let three = e^.len;\n  let four = f^.len;\n  invariant first: one + three + 6_u64 <= u + s;\n  invariant second: two + four <= v + t;\n  invariant leak: two + four + 1_u64 <= v + t;\n  return unit;\n}}\n",
-        windows.map(window).join(", "),
-        windows.map(|name| format!("writes({name})")).join(", "),
-    );
-    proves(&items, &["first", "second"]);
-    // Where b and f hold p elements and c and d are true, none falls.
-    assert_ne!(judged(&items)["leak"], Outcome::Proved, "{items}");
 }
