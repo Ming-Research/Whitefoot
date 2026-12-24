@@ -100,7 +100,7 @@ theorem dupI_model : Model dupProblem dupI where
   bounds := by simp [dupProblem]
   ranges := by simp [dupProblem]
   schemas := by
-    intro s hs xs _ _ _ c hc _
+    intro s hs _ xs _ _ _ c hc _
     simp [dupProblem] at hs
     subst hs
     simp [dupSchema] at hc
