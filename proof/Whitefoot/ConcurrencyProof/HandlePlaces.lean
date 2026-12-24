@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.HandleOrder
+import Whitefoot.ConcurrencyProof.HandleWitness
 import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.ConcurrencyProof.ObjectRoots
 import Whitefoot.ConcurrencyProof.StorePut

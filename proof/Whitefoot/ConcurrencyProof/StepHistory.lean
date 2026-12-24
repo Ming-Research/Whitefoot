@@ -462,7 +462,8 @@ theorem beganAt (reach : Reaches c env (Machine.start c) m) :
         cases step
         rw [show ∀ (u : Machine P) (es : List Effect), (commit u es).strand? s = u.strand? s from
           fun _ _ => rfl] at look
-        have eq := ChildEvents.strand?_setStrand (by exact StepWalk.found_id found) look
+        have id : x.id = s := StepWalk.found_id found
+        have eq := ChildEvents.strand?_setStrand (by exact id) look
         rw [eq] at mode
         cases mode
       | terminate =>

@@ -769,7 +769,8 @@ counted before and after it. Each holder after the step was one before, or the
 step put the handle there; each holder before it is one after, or the step took
 the handle. A step that puts a handle and takes none creates or shares the
 object or begins a statement on it, and one that takes a handle and puts none
-ends a handle [EXEC-2]. A handle that ends or is closed was held: by the
+ends a handle [EXEC-2]. A step ends or closes a handle of an object that
+existed before it only while the object lives, and the handle was held: by the
 strand's statement, or at a place the step wrote or consumed before. -/
 def HandlesMove : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (src : StepSource),
@@ -783,11 +784,11 @@ def HandlesMove : Prop :=
     (m.liveAt o = true → m'.liveAt o = true → ∀ h, m.heldAt o h = true → m.takes m' src o h = true →
       (∀ h', m'.heldAt o h' = true → m.puts m' src o h' = false) →
       ∃ e ∈ stepEvents m m', e.kind = .handleEnd o) ∧
-    (m.liveAt o = true → ∀ (j : Nat) (e : Event), m.trace.size ≤ j → m'.trace[j]? = some e →
+    (m.obj? o ≠ none → ∀ (j : Nat) (e : Event), m.trace.size ≤ j → m'.trace[j]? = some e →
       e.kind = .handleEnd o ∨ e.kind = .close o →
-      m.heldAt o (.statement src.concerns) = true ∨
+      m.liveAt o = true ∧ (m.heldAt o (.statement src.concerns) = true ∨
       ∃ (p : Place) (l : Nat) (d : Event) (a : Access), m.heldAt o (.place p) = true ∧ m.trace.size ≤ l ∧
-        l < j ∧ m'.trace[l]? = some d ∧ d.kind = .access a ∧ a.writes = true ∧ a.place.covers p = true)
+        l < j ∧ m'.trace[l]? = some d ∧ d.kind = .access a ∧ a.writes = true ∧ a.place.covers p = true))
 
 /-- Event `i` is event `k` or happens before it. -/
 def AtOrBefore (t : Array Event) (i k : Nat) : Prop :=

@@ -212,13 +212,14 @@ def handlesMove (s : Step P) : Bool :=
     (!m'.liveAt o || !new.any puts || old.any takes ||
       makes fun k => k == .create o || k == .share o || k == .atomicBegin o) &&
     (!m.liveAt o || !m'.liveAt o || !old.any takes || new.any puts || makes (· == .handleEnd o)) &&
-    (!m.liveAt o || m.heldAt o (.statement s.source.concerns) ||
-      (stepEvents m m').zipIdx.all fun (e, j) => !(e.kind == .handleEnd o || e.kind == .close o) ||
-        ((stepEvents m m').take j).any fun d => match d.kind with
-          | .access a => a.writes && old.any fun
-            | .place p => a.place.covers p
-            | _ => false
-          | _ => false)
+    ((m.obj? o).isNone || (stepEvents m m').zipIdx.all fun (e, j) =>
+      !(e.kind == .handleEnd o || e.kind == .close o) ||
+        m.liveAt o && (m.heldAt o (.statement s.source.concerns) ||
+          ((stepEvents m m').take j).any fun d => match d.kind with
+            | .access a => a.writes && old.any fun
+              | .place p => a.place.covers p
+              | _ => false
+            | _ => false))
 
 /-- `BeforeUseOf`. -/
 def beforeUseOf (s : Step P) (x : StrandId) (i : Nat) : Bool :=
