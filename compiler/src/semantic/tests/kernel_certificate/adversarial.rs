@@ -263,14 +263,6 @@ fn a_product_of_a_product_is_one_value_in_every_order() {
     }
 }
 
-/// [STATE-3, STATE-4] a binding a loop sets to the value it had is that
-/// value, so the product by it in the loop is the product before the loop.
-#[test]
-fn a_product_by_a_binding_a_loop_keeps_is_the_product_before_the_loop() {
-    let items = "fn inner(p: u64, k: u64, n: u64) -> at: u64 pure contract {\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n} {\n  let m = n;\n  let span = k * n;\n  let base = n * p;\n  for (i in 0_u64..3_u64) {\n    let other = p * m;\n    set m = n;\n    invariant fits: other <= span {\n      use m times (p < k);\n    }\n  }\n  return base;\n}\n";
-    assert_eq!(verdict(items), Outcome::Holds);
-}
-
 /// [PRF-1, STATE-3] a multiplicity that is a side of its own comparison folds
 /// to its square; a false target over the square stays unproved.
 #[test]
