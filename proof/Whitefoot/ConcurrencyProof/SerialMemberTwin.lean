@@ -4,6 +4,7 @@ import Whitefoot.ConcurrencyProof.JoinChildLocal
 import Whitefoot.ConcurrencyProof.JoinAvailable
 import Whitefoot.ConcurrencyProof.MemberPlaces
 import Whitefoot.ConcurrencyProof.ReplayAccess
+import Whitefoot.ConcurrencyProof.MemberTakes
 
 /-!
 # One step of the two runs of the running member
@@ -231,37 +232,32 @@ theorem row_kind {store : Store} {evs : List RowEvent} {ctl : Control P} {m₂ :
 
 end solo
 
-/-! ## The running member's step -/
+section twins
+variable {C P : Type} [Code C P] {c : C} {env : Env} {T : Place → Owned → Prop} {n a a₁ v : Machine P}
+  {b : MemberSite P} {z : StrandId} {k : MemberKey} {copies : Store}
 
-section running
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
-  {m n a₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P} {later : List (Strand P)}
-  {k : MemberKey}
-
-/-- A step of the run from the launch is one of the run `varied`, and the runs
-after it are compared again. -/
-theorem twin_step (h : Runner c env J T L m n os o x later y st k) (first : (o.split n).2 = x :: later)
-    (step : stepBy c (env.below (L + 1)).solo o.actual x.id = some a₁) :
-    ∃ v₁, stepBy c (env.below (L + 1)).solo o.varied x.id = some v₁ ∧ Twin x.id a₁ v₁ ∧
-      CopyAccesses o.site x.id a₁ ∧ FrameStep.Inv o.varied ∧ CopyNamesApart c o.varied x.id := by
-  obtain ⟨_, ⟨k', starts, pos⟩, copies, r, legal, _, _, alone, record, _⟩ := h.site.running x later first
-  obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
-  have occ := h.site.launch
-  have sound := (mf.sites o.site occ).2
+/-- A step of a member's run alone from its launch is one of the run compared
+with it from other copies. -/
+theorem twin_next (sound : b.Contributions c env T) (occ : b.Occurs c env n) (starts : b.Starts z k)
+    (legal : b.CopyStarts T z copies) (path : StepsAlone c env.solo z (fun _ => True) b.start a)
+    (alone : StepsAlone c env.solo z (fun _ => True) { b.start with store := copies } v)
+    (record : v.strand? z = a.strand? z) (step : stepBy c env.solo a z = some a₁) :
+    ∃ v₁, stepBy c env.solo v z = some v₁ ∧ Twin z a₁ v₁ ∧ CopyAccesses b z a₁ ∧ FrameStep.Inv v ∧
+      CopyNamesApart c v z := by
   have ne := member_nonroot starts
-  have more := ChildLocal.snoc pos.alone step
+  have more := ChildLocal.snoc path step
   obtain ⟨w, pathW, tw, access⟩ := partner sound starts legal more
   obtain ⟨⟨t₀, look₀, ok₀⟩, _⟩ := born occ starts
   have inv₀ := copies_inv occ starts legal
-  have invA := inv_along pos.alone (ReplayCleanup.birthSafe (member_start occ starts)).2
+  have invA := inv_along path (ReplayCleanup.birthSafe (member_start occ starts)).2
   have invV := inv_along alone inv₀
-  obtain ⟨t, lookA, ok⟩ := ReplayControl.childAlong pos.alone t₀ look₀ ok₀
+  obtain ⟨t, lookA, ok⟩ := ReplayControl.childAlong path t₀ look₀ ok₀
   obtain ⟨t', look', _, one, _⟩ := one_step ne invA lookA ok step
-  have lookV : o.varied.strand? x.id = some t := record.trans lookA
-  have lookW : w.strand? x.id = some t' := tw.strand.trans look'
-  have names : CopyNamesApart c o.varied x.id := by
-    obtain ⟨_, own, pairs⟩ := sound x.id k' starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
-    exact (pairs copies o.site.start.store legal own o.varied alone).1
+  have lookV : v.strand? z = some t := record.trans lookA
+  have lookW : w.strand? z = some t' := tw.strand.trans look'
+  have names : CopyNamesApart c v z := by
+    obtain ⟨_, own, pairs⟩ := sound z k starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
+    exact (pairs copies b.start.store legal own v alone).1
   rcases ReplaySides.soloComparable alone pathW with ahead | behind
   · cases ahead with
     | refl =>
@@ -288,6 +284,47 @@ theorem twin_step (h : Runner c env J T L m n os o x later y st k) (first : (o.s
       rw [Option.some.inj lookW] at one
       omega
     · omega
+
+/-- What the two runs owe next is of one kind. -/
+theorem owing_same (tw : Twin z a v) (h : MemberTakes.Owing z a) : MemberTakes.Owing z v := by
+  obtain ⟨t, x, ys, look, owes, no⟩ := h
+  exact ⟨t, x, ys, tw.strand.trans look, owes, (congrFun (program_same tw.objects) x).trans no⟩
+
+/-- The cleanup of objects the run from the launch does, the run compared with
+it does too. -/
+theorem twin_along (sound : b.Contributions c env T) (occ : b.Occurs c env n) (starts : b.Starts z k)
+    (legal : b.CopyStarts T z copies) {a' : Machine P}
+    (steps : StepsAlone c env.solo z (MemberTakes.Owing z) a a') :
+    StepsAlone c env.solo z (fun _ => True) b.start a → ∀ v, Twin z a v →
+    StepsAlone c env.solo z (fun _ => True) { b.start with store := copies } v →
+      ∃ v', StepsAlone c env.solo z (MemberTakes.Owing z) v v' ∧ Twin z a' v' := by
+  induction steps with
+  | refl => exact fun _ v tw _ => ⟨v, .refl _, tw⟩
+  | step u u₁ _ owing move _ ih =>
+    intro path v tw alone
+    obtain ⟨v₁, moveV, tw₁, _⟩ := twin_next sound occ starts legal path alone tw.strand move
+    obtain ⟨v', rest, last⟩ := ih (ChildLocal.snoc path move) v₁ tw₁ (ChildLocal.snoc alone moveV)
+    exact ⟨v', .step _ _ _ (owing_same tw owing) moveV rest, last⟩
+
+end twins
+
+/-! ## The running member's step -/
+
+section running
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+  {m n a₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P} {later : List (Strand P)}
+  {k : MemberKey}
+
+/-- A step of the run from the launch is one of the run `varied`, and the runs
+after it are compared again. -/
+theorem twin_step (h : Runner c env J T L m n os o x later y st k) (first : (o.split n).2 = x :: later)
+    (step : stepBy c (env.below (L + 1)).solo o.actual x.id = some a₁) :
+    ∃ v₁, stepBy c (env.below (L + 1)).solo o.varied x.id = some v₁ ∧ Twin x.id a₁ v₁ ∧
+      CopyAccesses o.site x.id a₁ ∧ FrameStep.Inv o.varied ∧ CopyNamesApart c o.varied x.id := by
+  obtain ⟨_, ⟨k', starts, pos⟩, copies, r, legal, _, _, alone, record, _⟩ := h.site.running x later first
+  obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
+  have occ := h.site.launch
+  exact twin_next (mf.sites o.site occ).2 occ starts legal pos.alone alone record step
 
 /-- Where an event of the member's step accesses a place: it keeps off the
 cells, it is the member's as a context tells them apart, and it is in no other
