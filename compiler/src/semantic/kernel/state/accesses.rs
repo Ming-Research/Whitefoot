@@ -70,6 +70,13 @@ pub(crate) struct Access {
     pub(crate) through: Through,
 }
 
+/// Whether an access of `kind` is asked whether it reads a captured length.
+/// A loop's write set keeps no read, and a length may be a value of the very
+/// loop whose write set is being found.
+const fn captures(kind: AccessKind, subscripts: Subscripts) -> bool {
+    matches!((kind, subscripts), (AccessKind::Read, Subscripts::Classes))
+}
+
 impl State<'_> {
     /// Whether every path of `place` ends in a measure [TYPE-12].
     pub(crate) fn in_measure(&self, place: &Accessed) -> bool {
@@ -297,7 +304,7 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Result<(), StateFailure> {
         self.selecting_accesses(place, point, subscripts, accesses)?;
-        let kind = if kind == AccessKind::Read && self.referent_measure_read(point, place)?.is_some() {
+        let kind = if captures(kind, subscripts) && self.referent_measure_read(point, place)?.is_some() {
             AccessKind::CapturedLength
         } else {
             kind
@@ -484,7 +491,7 @@ impl State<'_> {
             return Ok(self.placed_accesses(kind, &unknown, reached, accesses));
         };
         let captured = match call.arguments.get(position) {
-            Some(argument) if kind == AccessKind::Read => {
+            Some(argument) if captures(kind, subscripts) => {
                 self.reference_measure(argument.value, CheckedMeasure::Length)?.is_some()
             }
             _ => false,

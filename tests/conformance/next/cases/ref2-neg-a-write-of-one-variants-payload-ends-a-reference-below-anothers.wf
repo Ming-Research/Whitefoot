@@ -3,7 +3,7 @@ enum Side {
   Two(left: Box<u64>);
 }
 
-fn probe(m: &Side, spare: &u64, fresh: Box<u64>) -> result: u64 reads(spare), writes(m) {
+fn probe(m: &Side, spare: &u64) -> result: u64 reads(spare), writes(m) {
   let p = spare;
   match m^ {
     One(foo: c) => {
@@ -16,7 +16,8 @@ fn probe(m: &Side, spare: &u64, fresh: Box<u64>) -> result: u64 reads(spare), wr
     One(foo: e) => {
     }
     Two(left: f) => {
-      set f^ = move fresh;
+      let made = box_new::<u64>(value: 7_u64);
+      set f^ = move made;
     }
   }
   return p^;

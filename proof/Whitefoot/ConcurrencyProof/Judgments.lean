@@ -72,7 +72,7 @@ theorem accumulatingPair_comm (acc : Nat → Option AccBy) (a b : Use) :
   · subst h
     rfl
   · have h' : d ≠ c := fun e => h e.symm
-    simp [h, h']
+    simp [beq_false_of_ne h, beq_false_of_ne h']
 
 /-- What the pair judgment gives of two accesses taken in the other order,
 of which one writes and which are no pair of accumulating accesses. -/
