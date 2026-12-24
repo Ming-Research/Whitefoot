@@ -14,6 +14,11 @@ rows give it. `TypesRead` says so, and that the source is well typed by these
 types, where the acts of an edge pass a value on: at a return, an argument,
 an assignment and a counted loop's endpoints.
 
+A type the source fixes and the reading does not give is refused, and not
+passed over: a place whose steps the setting does not know, for one, or a
+binding with no type (`Gives`). Where nothing is asked of an expression, its
+form says so (`fixedType`).
+
 A name `σ.named` does not give, of a struct or a host type for one, is tied
 by its uses alone: the same type node has one type at each.
 -/
@@ -24,6 +29,9 @@ variable {σ : StateSetting}
 
 /-- Each equation whose left side the source fixes holds. -/
 def Fixes {α : Type} (l : List (Option α × Option α)) : Prop := ∀ x ∈ l, ∀ t, x.1 = some t → x.2 = some t
+
+/-- Each equation holds, and both of its sides give the type. -/
+def Gives {α : Type} (l : List (Option α × Option α)) : Prop := ∀ x ∈ l, ∃ t, x.1 = some t ∧ x.2 = some t
 
 /-! ## A signature -/
 
@@ -111,24 +119,58 @@ def typedTrees (s : Tree) : List Tree :=
   ns.filter (·.prod == "expr") ++ atoms ++ (ns.filter (·.prod == "place")).map placeExpr ++
     atoms.filterMap fun a => (borrowedRun a).map fun run => placeExpr run.base
 
+/-- A statement up to its guard, if it has one. -/
+def beforeGuard (s0 : Tree) : Tree := .node s0.stmt.prod (s0.stmt.kids.takeWhile fun k => !k.isLeafOf "when")
+
 /-- The expressions a function types, each at the position it is read at: the
-guard of an atomic statement is read inside its block [SHARE-3]. -/
+guard of an atomic statement is read inside its block, where the statement's
+binding is in scope [SHARE-3], and not at the statement. -/
 def typedExprs (f : SourceFn) : List (SPos × Tree) :=
   (statementsOf f).flatMap fun (pos, s) =>
-    (typedTrees s).map (pos, ·) ++ (atomicGuard? s).toList.flatMap fun g => (typedTrees g).map (pos ++ [0, 0], ·)
+    (typedTrees (beforeGuard s)).map (pos, ·) ++ (atomicGuard? s).toList.flatMap fun g => (typedTrees g).map (pos ++ [0, 0], ·)
 
 /-- The type of an operand at a position. -/
 def operandTy (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (a : Tree) : Option σ.Ty :=
   sp.exprTy f pos (atomExpr a)
 
-/-- The type a place reaches below its base's: a referent step the
-referent's, any other step the part's it selects. A range selects no one
-part. -/
-def reachedTy (base : Option σ.Ty) (steps : List Tree) : Option σ.Ty :=
-  steps.foldl (init := base) fun t s => t.bind fun t =>
-    if isReferentStep s then σ.referent t
-    else if hasNode s.kids "range_tail" then none
-    else (wildStep s).bind fun step => pathTy σ t [step]
+/-- Whether a place step is a subscript that selects no one part: a range, or
+one whose first word is no atom. -/
+def selectsMany (s : Tree) : Bool :=
+  match s.kids with
+  | .leaf o :: a :: more => o.text == "[" && (a.prod != "atom" || hasNode more "range_tail")
+  | _ => false
+
+/-- The binding a place starts from, whether its first step selects that
+binding's referent, and its path below. It is none by the place's form alone,
+where `placeActs` gives the place no acts, so that a point that evaluates it
+has no edge, which acceptance refuses (`incompleteFlow`): its base is no
+binding in scope, or a step below selects no one part, is a referent step
+below another step, or is of no known form. A place that ends in a range is
+borrowed as a run, of which `TypesRead.runs` speaks. -/
+def placeParts (f : SourceFn) (pos : SPos) (p : Tree) : Option (String × Bool × SPath) :=
+  match p.kids with
+  | .node "pbase" [.leaf x] :: steps => do
+    let b ← List.lookup x.text (scopeAt f pos)
+    let held := (steps.take 1).any isReferentStep
+    let below := if held then steps.drop 1 else steps
+    if below.any selectsMany then none else return (b, held, ← wildPath below)
+  | _ => none
+
+/-- The type a path reaches from a binding's type, or from its referent's. -/
+def reachedTy (base : Option σ.Ty) (held : Bool) (path : SPath) : Option σ.Ty :=
+  (if held then base.bind σ.referent else base).bind fun t => pathTy σ t path
+
+/-- The type of a place at a position, `rootTy` giving each binding's, where
+its form fixes one: what its path reaches, which is none where the setting
+does not know a step. -/
+def placeTy (rootTy : String → Option σ.Ty) (f : SourceFn) (pos : SPos) (p : Tree) : Option (Option σ.Ty) :=
+  (placeParts f pos p).map fun (b, held, path) => reachedTy (rootTy b) held path
+
+/-- The place an expression borrows, where it borrows no run. -/
+def borrowedPlace (e : Tree) : Option Tree :=
+  match e.kids with
+  | [.node "atom" [.node "borrow_expr" [_, p]]] => if (runBorrow? p).isSome then none else some p
+  | _ => none
 
 /-- The function a call names, as a call reads it: of the source or one a
 declaration names. -/
@@ -140,30 +182,31 @@ def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (cal
 /-- The type the source fixes of an expression at a position, `rootTy` giving
 each binding's: a comparison's and a truth row's is `Bool`; any other infix
 row's its left operand's [OP-17]; a call's its callee's declared result
-[CALL-6]; an exchange's `unit`; a literal's its spelling's; a place's what it
-reaches; and a borrow's the reference to that. A run of elements, a
-construction, an object's creation and the call of a row no declaration names
-have none here: `TypesRead.runs`, `.constructions`, `.objects` and `.rows`
-speak of them. -/
+[CALL-6]; an exchange's `unit`; a literal's its spelling's; and a place's what
+it reaches (`placeTy`).
+
+The outer option is none where the form fixes no type, and the inner one
+where it fixes one that the reading does not give, which `TypesRead` refuses.
+The forms that fix none are a run of elements, another borrow, a
+construction, an object's creation and the call of a row no declaration
+names, of which `TypesRead.runs`, `.borrows`, `.constructions`, `.objects` and
+`.rows` speak; and those the symbolic code gives no acts, so that acceptance
+refuses the point: a call of a function with no declaration or of nothing
+known, a word that is no literal, and a place `placeParts` does not read. -/
 def fixedType (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rootTy : String → Option σ.Ty)
-    (f : SourceFn) (pos : SPos) (e : Tree) : Option σ.Ty :=
-  let placed := fun (p : Tree) =>
-    match p.kids with
-    | .node "pbase" [.leaf x] :: steps => ((scopeAt f pos).lookup x.text).bind fun b => reachedTy (rootTy b) steps
-    | _ => none
+    (f : SourceFn) (pos : SPos) (e : Tree) : Option (Option σ.Ty) :=
   match e.kids with
-  | [a, .node "infix_tail" (op :: _)] => if op.prod == "compare_op" then some σ.truth else operandTy sp f pos a
-  | [.node "truth_apply" _] => some σ.truth
+  | [a, .node "infix_tail" (op :: _)] => some (if op.prod == "compare_op" then some σ.truth else operandTy sp f pos a)
+  | [.node "truth_apply" _] => some (some σ.truth)
   | [.node "call" ck] =>
     match resolveCall prm src (.node "call" ck) with
-    | .exchange => sp.litTy .unit
-    | _ => (calledDecl prm sp src (.node "call" ck)).map (·.resultTy)
+    | .exchange => some (sp.litTy .unit)
+    | _ => (calledDecl prm sp src (.node "call" ck)).map fun d => some d.resultTy
   | [.node "atom" [.leaf t]] =>
     match literalValue t with
-    | .ok v => sp.litTy v
+    | .ok v => some (sp.litTy v)
     | .error _ => none
-  | [.node "atom" [.node "borrow_expr" [_, p]]] => if (runBorrow? p).isSome then none else (placed p).bind sp.refOf
-  | [.node "atom" [.leaf _, p]] | [.node "atom" [p]] => placed p
+  | [.node "atom" [.leaf _, p]] | [.node "atom" [p]] => placeTy rootTy f pos p
   | _ => none
 
 /-- The bindings a statement introduces, each with the type its form gives
@@ -171,7 +214,11 @@ it: a `let`'s its initializer's, the success's payload's or each delivered
 value's [TYPE-5, ERR-3, GIVE-1]; a list's or a destructuring's the field's; a
 counted loop's binder and captures their endpoint's; an atomic statement's a
 reference to its handle's state [SHARE-2]; and an arm's binder the payload's,
-or a reference to it where the match selects through one [OWN-13]. -/
+or a reference to it where the match selects through one [OWN-13]. A type
+that is none here is one the reading does not give, which `TypesRead`
+refuses. The statements left out bind nothing here: a `let` whose initializer
+is a conditional or a `match` has its type from each delivery, and a result
+list of no function of the source has no edge. -/
 def introduced (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) (s0 : Tree) :
     List (String × Option σ.Ty) :=
   let s := s0.stmt
@@ -225,18 +272,22 @@ def introduced (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
 
 /-- What the source fixes of the types of a function's bindings and
 expressions: a parameter's its entry's, any other binding's its form's, and
-each expression's (`fixedType`). -/
+each expression's whose form fixes one (`fixedType`). -/
 def typeEquations (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (rootTy : String → Option σ.Ty) : List (Option σ.Ty × Option σ.Ty) :=
   (((sp.entry f).map (·.params)).getD []).map (fun (x, ty, _) => (some ty, rootTy x)) ++
     ((statementsOf f).flatMap fun (pos, s) => (introduced prm sp src f pos s).map fun (b, ty) => (ty, rootTy b)) ++
-    (typedExprs f).map fun (pos, e) => (fixedType prm sp src rootTy f pos e, sp.exprTy f pos e)
+    (typedExprs f).filterMap fun (pos, e) => (fixedType prm sp src rootTy f pos e).map fun ty => (ty, sp.exprTy f pos e)
 
 /-- Where a value is passed on, the type of where it goes, and its own: a
 returned value's the declared result, or the field of its result [REL-6];
 an argument's the parameter's [CALL-6]; an assigned value's its target's
 [TYPE-5]; and a counted loop's endpoints' that of the 1 its update adds
-[GRAM-13]. -/
+[GRAM-13]. A type of where it goes that is none asks nothing: of an undeclared
+function's result, which acceptance refuses at the function's end
+(`exitRejections`); of an argument for no parameter, or a loop with no type
+for its 1, which has no edge; and of an assigned place with none, whose
+statement has none either (`placeParts`). -/
 def passedEquations (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
     List (Option σ.Ty × Option σ.Ty) :=
   let result := (sp.declared f.name).map (·.resultTy)
@@ -311,7 +362,10 @@ def HandleState (sp : SourceStateParams σ) (op : ObjectOp) (handle : σ.Ty) (ar
 - `signatures`: one map gives each type node of a signature a type, by which a
   function is entered and called; a word's is the type it names.
 - `expressions`: one map gives each binding of a function a type, and each
-  expression has the type its form fixes by it (`typeEquations`).
+  expression whose form fixes a type has it by that map (`typeEquations`). A
+  type that is fixed and not given is refused.
+- `borrows`: the type of a borrow that is given refers to the type of the
+  place it borrows, and that place has one [REF-1].
 - `passed`: the source is well typed by them where a value is passed on
   (`passedEquations`).
 - `rows`, `constructions`, `lists`, `objects`: the value an operation row, a
@@ -324,7 +378,10 @@ structure TypesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
   signatures : ∃ typeAt : Tree → Option σ.Ty, ∀ d ∈ src.decls, d.prod = "fn_decl" →
     (∀ n ∈ (writtenParams d).map (·.2.1) ++ (writtenResults d).map (·.2), (typeAt n).isSome = true) ∧
       Fixes (signatureEquations sp typeAt d)
-  expressions : ∀ f ∈ src.fns, ∃ rootTy : String → Option σ.Ty, Fixes (typeEquations prm sp src f rootTy)
+  expressions : ∀ f ∈ src.fns, ∃ rootTy : String → Option σ.Ty, Gives (typeEquations prm sp src f rootTy)
+  borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (p : Tree) (ty : σ.Ty),
+    borrowedPlace x.2 = some p → sp.exprTy f x.1 x.2 = some ty →
+    ∃ t, σ.referent ty = some t ∧ sp.exprTy f x.1 (placeExpr p) = some t
   passed : ∀ f ∈ src.fns, Fixes (passedEquations prm sp src f)
   rows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (r : String) (args : List Tree) (ty : σ.Ty) (ts : List σ.Ty)
       (ws : List Owned) (w : Owned),
@@ -349,5 +406,42 @@ structure TypesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
   one : ∀ ty, sp.litTy (.int 64 false 1) = some ty → σ.typed (.int 64 false 1) ty = true
   next : ∀ ty (w z : Owned), sp.litTy (.int 64 false 1) = some ty → σ.typed w ty = true →
     σ.apply (rowKeyOf "+" []) [w, .int 64 false 1] = some z → σ.typed z ty = true
+
+/-- A place below a parameter has a type: the setting knows each step from
+the type the function is entered with. -/
+theorem TypesRead.parameter_place {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    (types : TypesRead src prm sp) {f : SourceFn} (hf : f ∈ src.fns) {sig : EntrySig σ} (he : sp.entry f = some sig)
+    {b : String} {ty : σ.Ty} {byRef : Bool} (hb : (b, ty, byRef) ∈ sig.params) {pos : SPos} {ks : List Tree}
+    (hx : (pos, placeExpr (.node "place" ks)) ∈ typedExprs f) {held : Bool} {path : SPath}
+    (hp : placeParts f pos (.node "place" ks) = some (b, held, path)) :
+    ∃ t, reachedTy (some ty) held path = some t ∧ sp.exprTy f pos (placeExpr (.node "place" ks)) = some t := by
+  obtain ⟨rootTy, h⟩ := types.expressions f hf
+  have root : rootTy b = some ty := by
+    have hm : (some ty, rootTy b) ∈ typeEquations prm sp src f rootTy := by
+      unfold typeEquations
+      refine List.mem_append_left _ (List.mem_append_left _ ?_)
+      rw [he]
+      exact List.mem_map.mpr ⟨(b, ty, byRef), hb, rfl⟩
+    obtain ⟨t, h₁, h₂⟩ := h _ hm
+    exact h₂.trans h₁.symm
+  have fixed : fixedType prm sp src rootTy f pos (placeExpr (.node "place" ks)) =
+      some (reachedTy (some ty) held path) := by
+    have read : fixedType prm sp src rootTy f pos (placeExpr (.node "place" ks)) =
+        placeTy rootTy f pos (.node "place" ks) := by
+      first
+        | rfl
+        | simp [fixedType, placeExpr, Tree.kids]
+    rw [read]
+    unfold placeTy
+    rw [hp, ← root]
+    rfl
+  have hm : (reachedTy (some ty) held path, sp.exprTy f pos (placeExpr (.node "place" ks))) ∈
+      typeEquations prm sp src f rootTy := by
+    unfold typeEquations
+    refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, hx, ?_⟩)
+    show (fixedType prm sp src rootTy f pos (placeExpr (.node "place" ks))).map _ = _
+    rw [fixed]
+    rfl
+  exact h _ hm
 
 end Kernel

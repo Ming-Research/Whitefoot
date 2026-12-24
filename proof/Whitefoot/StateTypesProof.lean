@@ -40,6 +40,23 @@ theorem fixesB_iff {l : List (Option σ.Ty × Option σ.Ty)} : fixesB l = true �
       simp only [Option.all_some, decide_eq_true_eq]
       exact h x hx t ht
 
+/-- `Gives`, decided. -/
+def givesB (l : List (Option σ.Ty × Option σ.Ty)) : Bool :=
+  l.all fun x => x.1.isSome && decide (x.2 = x.1)
+
+theorem gives_of_givesB {l : List (Option σ.Ty × Option σ.Ty)} (h : givesB l = true) : Gives l := by
+  intro x hx
+  have hx' := List.all_eq_true.mp h x hx
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hx'
+  obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp hx'.1
+  exact ⟨t, ht, hx'.2.trans ht⟩
+
+/-- What `TypesRead.borrows` asks of an expression, decided. -/
+def borrowRead (sp : SourceStateParams σ) (f : SourceFn) (x : SPos × Tree) : Bool :=
+  match borrowedPlace x.2, sp.exprTy f x.1 x.2 with
+  | some p, some ty => (σ.referent ty).isSome && decide (sp.exprTy f x.1 (placeExpr p) = σ.referent ty)
+  | _, _ => true
+
 /-- What `TypesRead.signatures` asks of a declaration, decided. -/
 def signatureRead (sp : SourceStateParams σ) (typeAt : Tree → Option σ.Ty) (d : Tree) : Bool :=
   d.prod != "fn_decl" ||
@@ -81,7 +98,8 @@ several results. -/
 structure TypingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (typeAt : Tree → Option σ.Ty)
     (rootTy : SourceFn → String → Option σ.Ty) (known : KnownRows σ) : Prop where
   signatures : (src.decls.all (signatureRead sp typeAt)) = true
-  expressions : (src.fns.all fun f => fixesB (typeEquations prm sp src f (rootTy f))) = true
+  expressions : (src.fns.all fun f => givesB (typeEquations prm sp src f (rootTy f))) = true
+  borrows : (src.fns.all fun f => (typedExprs f).all (borrowRead sp f)) = true
   passed : (src.fns.all fun f => fixesB (passedEquations prm sp src f)) = true
   rows : (src.fns.all fun f => (typedExprs f).all (rowRead known prm sp src f)) = true
   objects : (src.fns.all fun f => (typedExprs f).all (objectRead prm sp src f)) = true
@@ -114,7 +132,15 @@ theorem TypesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePar
     unfold signatureRead at h
     simp only [hp, bne_self_eq_false, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h
     exact ⟨h.1, fixesB_iff.mp h.2⟩
-  expressions f hf := ⟨rootTy f, fixesB_iff.mp (List.all_eq_true.mp facts.expressions f hf)⟩
+  expressions f hf := ⟨rootTy f, gives_of_givesB (List.all_eq_true.mp facts.expressions f hf)⟩
+  borrows := by
+    intro f hf x hx p ty hp he
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.borrows f hf) x hx
+    unfold borrowRead at h
+    rw [hp, he] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp h.1
+    exact ⟨t, ht, h.2.trans ht⟩
   passed f hf := fixesB_iff.mp (List.all_eq_true.mp facts.passed f hf)
   rows := by
     intro f hf x hx r args ty ts ws w hr he hts operands applied
@@ -367,6 +393,7 @@ theorem firstCaseTypingFacts :
       (fun f b => List.lookup b (firstCaseBindings firstCaseParams firstCaseSource f)) firstRows where
   signatures := by decide +kernel
   expressions := by decide +kernel
+  borrows := by decide +kernel
   passed := by decide +kernel
   rows := by decide +kernel
   objects := by decide +kernel
@@ -501,6 +528,7 @@ theorem secondCaseTypingFacts :
       (fun f b => List.lookup b (secondCaseBindings secondCaseSource f)) secondRows where
   signatures := by decide +kernel
   expressions := by decide +kernel
+  borrows := by decide +kernel
   passed := by decide +kernel
   rows := by decide +kernel
   objects := by decide +kernel
