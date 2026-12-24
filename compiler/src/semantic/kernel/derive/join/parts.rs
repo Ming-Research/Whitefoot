@@ -343,9 +343,9 @@ impl Said {
 
     /// Whether only its type bounds the integer `value` here. A value of a
     /// join or a write is none of its cases' to a bound, which opens no
-    /// definition; a `measure` of one is computed from theirs. A window's
-    /// length is at most the capacity beside it [STATE-2], so it has more than
-    /// its type's range where the capacity has.
+    /// definition; a `measure` of one is computed from theirs. A
+    /// measure is at most the one beside it that bounds it [TYPE-12], so it
+    /// has more than its type's range where that one has.
     fn misses(&self, state: &mut State<'_>, value: ValueId, range: &(Num, Num), measure: bool) -> Result<bool, StateFailure> {
         let unknown = match state.node(value) {
             Node::Sub { value, .. } => !matches!(state.node(*value), Node::NamedConst(_)),
@@ -362,8 +362,8 @@ impl Said {
         if !unknown || self.values.contains(&value) || range_of(state, value).is_some_and(|known| known != *range) {
             return Ok(false);
         }
-        match state.capacity_beside(value)? {
-            Some(capacity) => self.misses(state, capacity, range, measure),
+        match state.bound_beside(value)? {
+            Some((_, beside)) => self.misses(state, beside, range, measure),
             None => Ok(true),
         }
     }
