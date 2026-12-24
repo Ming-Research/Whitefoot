@@ -35,8 +35,8 @@ the type its object was created with on that path (`Created`,
 `begin_typed_of_walk`), the creations' walks, lawful cells and
 `noReboundHolders` (`capturesKept_const`), it gives `RealizesProgram`
 (`realizes_of_walk`); with a test at each end that its trace has no race by
-`racesE`, a derivation that answers nothing and the named constants held at
-the start, it gives `RunPremises` at every machine an execution reaches
+`racesE`, a derivation that answers nothing, the named constants held at
+the start and `StatementObjectsLive`, it gives `RunPremises` at every machine an execution reaches
 (`runPremises_of_walk`), the race freedom as `firstCaseSafe` has it: the
 host's termination keeps the record (`terminate_record`) and adds to the
 trace at most its own event, which is no access.
@@ -500,9 +500,8 @@ meets the decidable premises, its entry is node 0 of function 0, its
 creations carry their types' walks, its cells are lawful, no valid reference
 variable is one a loop may rebind, and a walk of every interleaving that
 carries the creations of its path checks the running frames with grounded
-separation answers, the liveness of the objects its strands' atomic
-statements hold or have begun on, and at each end that every begin on the
-path was at its object's creation type. -/
+separation answers, and at each end that every begin on the path was at its
+object's creation type. -/
 theorem realizes_of_walk {node : Machine P → Bool} {leaf : Created Ty → Machine P → Bool} {n : Nat}
     (hstatic : staticPremises tc pr prog = true) (hentry : nodeOf (Code.entry c) = some (0, 0))
     (hcreate : ∀ env, CreationsWalkTheirType c env tc prog nodeOf) (hcells : LawfulCells tc)
@@ -513,7 +512,6 @@ theorem realizes_of_walk {node : Machine P → Bool} {leaf : Created Ty → Mach
     (hnode : ∀ x, node x = true →
       envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
     (hok : ∀ a x, leaf a x = true → a.ok = true)
-    (hlive : ∀ x, node x = true → statementObjectsLiveB x = true)
     (hground : ∀ x, node x = true → answersGroundedAt c tc prog pr nodeOf v x)
     (env : Env) : RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) := by
   unfold staticPremises at hstatic
@@ -521,8 +519,7 @@ theorem realizes_of_walk {node : Machine P → Bool} {leaf : Created Ty → Mach
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := hstatic
   refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hentry, h11,
     fun _ _ _ _ hrun => stepClause_of_walk hins hw hnode hground env hrun,
-    ⟨hcreate env, ?_⟩,
-    ⟨capturesKept_const hcap, statementObjectsLive_of_walk hw (fun x h => (hnode x h).1) hlive env⟩, hcells⟩
+    ⟨hcreate env, ?_⟩, capturesKept_const hcap, hcells⟩
   intro m reach live st mem
   have hx := walk_live_node hw (fun x h => (hnode x h).1) (reaches_unordered reach) live
   have checked := (hnode m hx).2.2
@@ -539,8 +536,9 @@ theorem realizes_of_walk {node : Machine P → Bool} {leaf : Created Ty → Mach
     begin_typed_of_walk hw (fun x h => (hnode x h).1) hok live ht mem beginAt⟩
 
 /-- With a test at each end of the walk that the trace has no race by
-`racesE`, a derivation that answers nothing and the named constants held at
-the start, every machine an execution reaches meets `RunPremises`. -/
+`racesE`, one at each machine that the objects atomic statements hold or have
+begun on live, a derivation that answers nothing and the named constants held
+at the start, every machine an execution reaches meets `RunPremises`. -/
 theorem runPremises_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
     {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hreal : ∀ env, RealizesProgram c env tc pr prog nodeOf (fun _ _ => v))
@@ -548,6 +546,7 @@ theorem runPremises_of_walk {node : Machine P → Bool} {carry : α → Machine 
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
     (hnode : ∀ x, node x = true →
       envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
+    (hlive : ∀ x, node x = true → statementObjectsLiveB x = true)
     (hleaf : ∀ b x, leaf b x = true → racesE x.trace.toList = false)
     (hpr : ∀ fn j q, pr fn j q = false)
     (hconst : constantsHeld tc prog (Machine.start c).store = true)
@@ -567,7 +566,7 @@ theorem runPremises_of_walk {node : Machine P → Bool} {carry : α → Machine 
     have := racesE_of_races hn
     rw [hclean] at this
     cases this
-  refine ⟨hreal env, ?_, hr, ?_, ?_, hconst⟩
+  refine ⟨hreal env, ?_, hr, ?_, ?_, hconst, (statementObjectsLive_of_walk hw hfree hlive env).upTo m⟩
   · intro _ _ _ _ fn j _ _ _ _ q hq
     rw [hpr fn j q] at hq
     cases hq

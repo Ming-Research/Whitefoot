@@ -28,7 +28,7 @@ theorem bothTypes_realizes (env : Env) :
       (fun _ _ => Sym.own) := by
   refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType bothTypes rfl) cells_lawful
     (by decide +kernel) (insOf_eq bothTypes (by decide +kernel)) bothTypes_walk
-    (realizedTest_parts bothTypes) typedEnd_ok (realizedTest_live bothTypes) ?_ env
+    (realizedTest_parts bothTypes) typedEnd_ok ?_ env
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
   contradiction
@@ -40,7 +40,7 @@ theorem bothTypes_premises (env : Env) (m : Machine Pt)
     RunPremises bothTypes env cells bothTypes.pr bothTypes.prog (fun p => some p)
       (fun _ _ => Sym.own) m :=
   runPremises_of_walk bothTypes_realizes bothTypes_walk (realizedTest_parts bothTypes)
-    typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel) env m hr
+    (realizedTest_live bothTypes) typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel) env m hr
 
 /-! ## The second program realizes -/
 
@@ -76,7 +76,7 @@ theorem branchTypes_realizes (env : Env) :
       (fun _ _ => Sym.own) := by
   refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType branchTypes rfl) cells_lawful
     (by decide +kernel) (insOf_eq branchTypes (by decide +kernel)) branchTypes_walk
-    (realizedTest_parts branchTypes) typedEnd_ok (realizedTest_live branchTypes) ?_ env
+    (realizedTest_parts branchTypes) typedEnd_ok ?_ env
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
   contradiction
@@ -88,6 +88,6 @@ theorem branchTypes_premises (env : Env) (m : Machine Pt)
     RunPremises branchTypes env cells branchTypes.pr branchTypes.prog (fun p => some p)
       (fun _ _ => Sym.own) m :=
   runPremises_of_walk branchTypes_realizes branchTypes_walk (realizedTest_parts branchTypes)
-    typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel) env m hr
+    (realizedTest_live branchTypes) typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel) env m hr
 
 end OwnFixture

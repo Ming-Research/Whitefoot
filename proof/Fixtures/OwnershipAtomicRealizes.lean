@@ -30,14 +30,13 @@ symbol its own number, the program naming none a loop rebinds:
 - the kernel's walk of every interleaving (`firstAtomic_walk`), checked as
   its top to depth 16 (`firstAtomic_top`) and 102 subtrees
   (`OwnershipAtomicRealizesWalk1.lean` to `OwnershipAtomicRealizesWalk6.lean`)
-  joined by `walk_of_split_at` (`WalkSplit.lean`), gives the step clause and,
-  by its test that every object a strand's atomic statement holds or has
-  begun on lives, `StatementObjectsLive` (`realizes_of_walk`,
-  `WalkRealizes.lean`).
+  joined by `walk_of_split_at` (`WalkSplit.lean`), gives the step clause
+  (`realizes_of_walk`, `WalkRealizes.lean`).
 
 Every machine an execution reaches then meets the premises of the
 statements about runs (`firstAtomic_premises`), its trace free of races by
-the walk's test at each end, and part L4's proved `ReleaseWalkOrder` holds of
+the walk's test at each end and the objects its strands' atomic statements
+hold or have begun on live by its test at each machine, and part L4's proved `ReleaseWalkOrder` holds of
 the first case (`firstAtomic_releaseWalkOrder`): every object's walk is the
 derived walk of a type, and every release a scope exit makes applies the
 derived walk of the type its node's release names.
@@ -233,7 +232,7 @@ theorem firstAtomic_realizes (env : Env) :
   refine realizes_of_walk firstAtomic_static rfl
     (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful
     firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk
-    (realizedTest_parts firstAtomic) typedEnd_ok (realizedTest_live firstAtomic) ?_ env
+    (realizedTest_parts firstAtomic) typedEnd_ok ?_ env
   -- This program supplies no positive answers, at any node.
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
@@ -246,7 +245,7 @@ theorem firstAtomic_premises (env : Env) (m : Machine Pt)
     RunPremises firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
       (fun _ _ => Sym.own) m :=
   runPremises_of_walk firstAtomic_realizes firstAtomic_walk (realizedTest_parts firstAtomic)
-    typedEnd_raceFree (fun _ _ _ => rfl) firstAtomic_consts env m hr
+    (realizedTest_live firstAtomic) typedEnd_raceFree (fun _ _ _ => rfl) firstAtomic_consts env m hr
 
 /-- The first case's run, as the statements of part L4 take it. -/
 def firstRealized (env : Env) : Realized Lowered Pt T :=
