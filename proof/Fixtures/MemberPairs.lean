@@ -93,4 +93,35 @@ def somePair (ok : DrainedLabel → DrainedLabel → Placed → Bool) (c : Scrip
 #guard !everyOpen (fun u m => (memberPairs flatRelease u m (starter := true)).all fun (a, b, _) => spareAt a b)
   flatRelease takeAll
 
+/-! ## A scope ended through a reference -/
+
+/-- The root binds `x` and gives each of two members a reference to it. The
+first writes `x`; the second ends the scope of `x`, a binding of the root's
+activation and not of its own. No access shows the end, so the members' views
+do not conflict. -/
+def endsStartersScope : Script := ⟨[
+  [ fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (v a "x"))]), ((2, 0), [("r", .ref (v a "x"))])] [] (0, 2)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => writeThrough a (.owned (u8 2)) (1, 1),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p _ => .finish (.scopeExit [p.root] [] (2, 1))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The first member writes `x`, and the second accesses only its own binding. -/
+def writesX : List (Member Path') := [{ accesses := [wr ["x"]] }, { accesses := [] }]
+
+-- The premises hold of it, and `MemberStepsSpare` does not: the write begins a
+-- new lifetime of the binding whose scope the other member ends.
+#guard premisesHold pathJudges (oneSite writesX) endsStartersScope takeAll
+#guard premisesOf (oneSite writesX) endsStartersScope
+#guard everyOpen (fun u m => (memberPairs endsStartersScope u m).all fun (a, b, p) => apartAt m a b p)
+  endsStartersScope takeAll
+#guard !memberStepsHold endsStartersScope
+
 end Probe.MemberPairs
