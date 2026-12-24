@@ -931,14 +931,15 @@ theorem close (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (p d : Plac
 
 /-! ## Starting and joining members -/
 
-private def Together (g : Gone) (T V : Array Event) {α : Type} (x y : Machine P × List α) : Prop :=
+/-- Two results of starting members: related machines and one list. -/
+def Together (g : Gone) (T V : Array Event) {α : Type} (x y : Machine P × List α) : Prop :=
   Fewer g T V x.1 y.1 ∧ x.2 = y.2
 
-private theorem Together.cons {α : Type} {x y : Machine P × List α} {v : α} (h : Together g T V x y) :
+theorem Together.cons {α : Type} {x y : Machine P × List α} {v : α} (h : Together g T V x y) :
     Together g T V (x.1, v :: x.2) (y.1, v :: y.2) :=
   ⟨h.1, congrArg (List.cons v) h.2⟩
 
-private theorem start (h : Fewer g T V a b) (s o : StrandId) (site : Nat) (cs : List Cell)
+theorem start (h : Fewer g T V a b) (s o : StrandId) (site : Nat) (cs : List Cell)
     (r : StrandReach) (i : Nat) (ms : List (P × List (String × Held))) :
     Together g T V (startMembers a s o site cs r i ms) (startMembers b s o site cs r i ms) := by
   induction ms generalizing a b i with
@@ -950,7 +951,7 @@ private theorem start (h : Fewer g T V a b) (s o : StrandId) (site : Nat) (cs : 
     apply ih
     exact ((((h.bind _ _).push _).key _).setCounts _ _).emit _ _
 
-private theorem inOrder (h : Fewer g T V a b) (o : StrandId) (site i : Nat)
+theorem inOrder (h : Fewer g T V a b) (o : StrandId) (site i : Nat)
     (ms : List (P × List (String × Held))) :
     Together g T V (inOrderMembers a o site i ms) (inOrderMembers b o site i ms) := by
   induction ms generalizing a b i with
@@ -962,11 +963,11 @@ private theorem inOrder (h : Fewer g T V a b) (o : StrandId) (site i : Nat)
     apply ih
     exact ((h.bind _ _).key _).setCounts _ _
 
-private theorem copies (h : Fewer g T V a b) (act : ActId) (i : Nat) :
+theorem copies (h : Fewer g T V a b) (act : ActId) (i : Nat) :
     a.store.get? (copyPlace act i) = b.store.get? (copyPlace act i) :=
   h.get (p := copyPlace act i) (h.fits.binding act (copyName i))
 
-private theorem reduce (h : Fewer g T V a b) (s : StrandId) (r : StrandReach)
+theorem reduce (h : Fewer g T V a b) (s : StrandId) (r : StrandReach)
     (acts : List ActId) (i : Nat) (c : Cell) :
     Res True (Fewer g T V) (reduceCell a s r acts i c) (reduceCell b s r acts i c) := by
   simp only [reduceCell, h.copies]
@@ -994,7 +995,7 @@ private theorem reduce (h : Fewer g T V a b) (s : StrandId) (r : StrandReach)
     · exact (h.emit _ _).write _ _ _ _
     · exact .ok (h.emit _ _)
 
-private theorem reduceAll (h : Fewer g T V a b) (s : StrandId) (r : StrandReach)
+theorem reduceAll (h : Fewer g T V a b) (s : StrandId) (r : StrandReach)
     (acts : List ActId) (i : Nat) (cs : List Cell) :
     Res True (Fewer g T V) (reduceCells a s r acts i cs) (reduceCells b s r acts i cs) := by
   induction cs generalizing a b i with
@@ -1005,7 +1006,7 @@ private theorem reduceAll (h : Fewer g T V a b) (s : StrandId) (r : StrandReach)
     · exact .error _ _
     · apply ih; exact he
 
-private theorem results (h : Fewer g T V a b) (s : StrandId) (r : StrandReach) (ids : List StrandId) :
+theorem results (h : Fewer g T V a b) (s : StrandId) (r : StrandReach) (ids : List StrandId) :
     Res True (Fewer g T V) (joinResults a s r ids) (joinResults b s r ids) := by
   induction ids generalizing a b with
   | nil => exact .ok h
@@ -1024,14 +1025,14 @@ private theorem results (h : Fewer g T V a b) (s : StrandId) (r : StrandReach) (
           · exact .error _ _
           · exact ih he
 
-private theorem waiting (h : Fewer g T V a b) (ids : List StrandId) :
+theorem waiting (h : Fewer g T V a b) (ids : List StrandId) :
     waitingAtJoin a ids = waitingAtJoin b ids := by
   unfold waitingAtJoin
   congr 1
   funext i
   rcases h.lookup i with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb, _⟩ <;> rw [ha, hb] <;> rfl
 
-private theorem child (h : Fewer g T V a b) (ids : List StrandId) (d : Place) :
+theorem child (h : Fewer g T V a b) (ids : List StrandId) (d : Place) :
     (ids.find? fun i => match a.strand? i with
       | some x => x.resultTo == some d
       | none => false) =
@@ -1041,6 +1042,1038 @@ private theorem child (h : Fewer g T V a b) (ids : List StrandId) (d : Place) :
   congr 1
   funext i
   rcases h.lookup i with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb, _⟩ <;> rw [ha, hb] <;> rfl
+
+/-! ## The accesses of a row and of a guard's test -/
+
+end Fewer
+
+theorem execRow_extends {r : StrandReach} (row : Row P) :
+    ∀ {s : Store} {acc : List RowEvent} {t : Store} {evs : List RowEvent} {ctl : Control P},
+      execRow r row s acc = .ok t evs ctl → ∃ more, evs = acc ++ more := by
+  induction row with
+  | read p k ih =>
+    intro s acc t evs ctl h
+    simp only [execRow] at h
+    split at h
+    · obtain ⟨more, rfl⟩ := ih _ h
+      exact ⟨_, List.append_assoc _ _ _⟩
+    · cases h
+  | consume p k mark ih =>
+    intro s acc t evs ctl h
+    simp only [execRow] at h
+    split at h
+    · obtain ⟨more, rfl⟩ := ih _ h
+      exact ⟨_, List.append_assoc _ _ _⟩
+    · cases h
+  | write p v next ih =>
+    intro s acc t evs ctl h
+    simp only [execRow] at h
+    split at h
+    · obtain ⟨more, rfl⟩ := ih h
+      exact ⟨_, List.append_assoc _ _ _⟩
+    · cases h
+  | claim p update k ih =>
+    intro s acc t evs ctl h
+    simp only [execRow] at h
+    split at h
+    · split at h
+      · obtain ⟨more, rfl⟩ := ih _ h
+        exact ⟨_, List.append_assoc _ _ _⟩
+      · split at h
+        · obtain ⟨more, rfl⟩ := ih _ h
+          exact ⟨_, List.append_assoc _ _ _⟩
+        · cases h
+    · cases h
+  | outside why =>
+    intro s acc t evs ctl h
+    simp [execRow] at h
+  | finish c =>
+    intro s acc t evs ctl h
+    simp only [execRow, RowResult.ok.injEq] at h
+    exact ⟨[], by rw [List.append_nil]; exact h.2.1.symm⟩
+
+/-- The two results of a row: the same events and control, on the store
+without the gone roots and on the whole; both stuck; or only the first stuck,
+and the row's accesses on the whole store name a gone root. -/
+inductive RowRes (g : Gone) : RowResult P → RowResult P → Prop
+  | ok (t : Store) (evs : List RowEvent) (ctl : Control P) (kept : goneRoots g.root t = g.kept) :
+      RowRes g (.ok (t.without g.root) evs ctl) (.ok t evs ctl)
+  | stuck (why why' : String) : RowRes g (.stuck why) (.stuck why')
+  | needs (why : String) (y : RowResult P)
+      (names : ∀ t evs ctl, y = .ok t evs ctl → ∃ a ∈ RowEvent.accesses evs, g.root a.place.root = true) :
+      RowRes g (.stuck why) y
+
+private theorem named {g : Gone} {r : StrandReach} {row : Row P} {s t : Store} {acc : List RowEvent} {a : Access}
+    {v : Option Held} {evs : List RowEvent} {ctl : Control P} (gone : g.root a.place.root = true)
+    (h : execRow r row s (acc ++ [.access a v]) = .ok t evs ctl) :
+    ∃ a ∈ RowEvent.accesses evs, g.root a.place.root = true := by
+  obtain ⟨more, rfl⟩ := execRow_extends row h
+  exact ⟨a, by simp [RowEvent.accesses], gone⟩
+
+theorem row {g : Gone} (fits : g.Fits) (r : StrandReach) (row : Row P) :
+    ∀ (s : Store) (acc : List RowEvent), goneRoots g.root s = g.kept →
+      RowRes g (execRow r row (s.without g.root) acc) (execRow r row s acc) := by
+  induction row with
+  | read p k ih =>
+    intro s acc kept
+    cases gone : g.root (p.redirectBy r.redirect).root with
+    | false =>
+      simp only [execRow, get?_without s gone,
+        defined_without s (a := { kind := .read, place := p.redirectBy r.redirect }) r.holding gone]
+      split
+      · exact ih _ s _ kept
+      · exact .stuck _ _
+    | true =>
+      have stuck : ∃ why, execRow r (.read p k) (s.without g.root) acc = .stuck why := by
+        simp only [execRow, get?_gone s gone]
+        exact ⟨_, rfl⟩
+      obtain ⟨why, e⟩ := stuck
+      rw [e]
+      refine .needs _ _ fun t evs ctl h => ?_
+      simp only [execRow] at h
+      split at h
+      · exact named gone h
+      · cases h
+  | consume p k mark ih =>
+    intro s acc kept
+    cases gone : g.root (p.redirectBy r.redirect).root with
+    | false =>
+      simp only [execRow, get?_without s gone, put_without s gone,
+        defined_without s (a := { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark })
+          r.writeHolding gone]
+      cases ({ kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark } : Access).defined s
+        r.writeHolding with
+      | false => exact .stuck _ _
+      | true =>
+        cases s.get? (p.redirectBy r.redirect) with
+        | none => exact .stuck _ _
+        | some v =>
+          cases put : s.put (p.redirectBy r.redirect) none with
+          | none => exact .stuck _ _
+          | some t => exact ih _ t _ ((goneRoots_put gone put).trans kept)
+    | true =>
+      have no := fun t => fits.undefined
+        (a := { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark }) gone (by simp) rfl t
+          r.writeHolding
+      simp only [execRow, no]
+      exact .stuck _ _
+  | write p v next ih =>
+    intro s acc kept
+    cases gone : g.root (p.redirectBy r.redirect).root with
+    | false =>
+      simp only [execRow, put_without s gone,
+        defined_without s (a := { kind := .write, place := p.redirectBy r.redirect }) r.writeHolding gone]
+      cases ({ kind := .write, place := p.redirectBy r.redirect } : Access).defined s r.writeHolding with
+      | false => exact .stuck _ _
+      | true =>
+        cases put : s.put (p.redirectBy r.redirect) (some v) with
+        | none => exact .stuck _ _
+        | some t => exact ih t _ ((goneRoots_put gone put).trans kept)
+    | true =>
+      have no := fun t => fits.undefined (a := { kind := .write, place := p.redirectBy r.redirect }) gone
+        (by simp) rfl t r.writeHolding
+      simp only [execRow, no]
+      exact .stuck _ _
+  | claim p update k ih =>
+    intro s acc kept
+    cases gone : g.root (p.redirectBy r.redirect).root with
+    | false =>
+      simp only [execRow, get?_without s gone, put_without s gone,
+        defined_without s (a := { kind := .write, place := p.redirectBy r.redirect, claim := true })
+          r.writeHolding gone]
+      split
+      · split
+        · exact ih _ s _ kept
+        · rename_i new _
+          cases put : s.put (p.redirectBy r.redirect) (some new) with
+          | none => exact .stuck _ _
+          | some t => exact ih _ t _ ((goneRoots_put gone put).trans kept)
+      · exact .stuck _ _
+    | true =>
+      have stuck : ∃ why, execRow r (.claim p update k) (s.without g.root) acc = .stuck why := by
+        simp only [execRow, get?_gone s gone]
+        exact ⟨_, rfl⟩
+      obtain ⟨why, e⟩ := stuck
+      rw [e]
+      refine .needs _ _ fun t evs ctl h => ?_
+      simp only [execRow] at h
+      split at h
+      · split at h
+        · exact named gone h
+        · split at h
+          · exact named gone h
+          · cases h
+      · cases h
+  | outside why =>
+    intro s acc kept
+    exact .stuck _ _
+  | finish c =>
+    intro s acc kept
+    exact .ok s acc c kept
+
+/-- The two results of a guard's test, as `RowRes` has them of a row. -/
+inductive TestRes (g : Gone) : Except String (Bool × List Access) → Except String (Bool × List Access) → Prop
+  | ok (v : Bool × List Access) : TestRes g (.ok v) (.ok v)
+  | error (e e' : String) : TestRes g (.error e) (.error e')
+  | needs (e : String) (y : Except String (Bool × List Access))
+      (names : ∀ v reads, y = .ok (v, reads) → ∃ a ∈ reads, g.root a.place.root = true) : TestRes g (.error e) y
+
+theorem evalTest_extends {hs : List ObjId} (test : Test) : ∀ {s : Store} {acc : List Access} {v : Bool}
+    {reads : List Access}, evalTest hs test s acc = .ok (v, reads) → ∃ more, reads = acc ++ more := by
+  induction test with
+  | read p k ih =>
+    intro s acc v reads h
+    simp only [evalTest] at h
+    split at h
+    · cases h
+    · obtain ⟨more, rfl⟩ := ih _ h
+      exact ⟨_, List.append_assoc _ _ _⟩
+    · cases h
+  | result b =>
+    intro s acc v reads h
+    simp only [evalTest, Except.ok.injEq, Prod.mk.injEq] at h
+    exact ⟨[], by rw [List.append_nil]; exact h.2.symm⟩
+  | outside why =>
+    intro s acc v reads h
+    cases h
+
+theorem test {g : Gone} (hs : List ObjId) (test : Test) (s : Store) : ∀ acc : List Access,
+    TestRes g (evalTest hs test (s.without g.root) acc) (evalTest hs test s acc) := by
+  induction test with
+  | read p k ih =>
+    intro acc
+    cases gone : g.root p.root with
+    | false =>
+      simp only [evalTest, get?_without s gone, defined_without s (a := { kind := .read, place := p }) hs gone]
+      split
+      · exact .error _ _
+      · exact ih _ _
+      · exact .error _ _
+    | true =>
+      have none : ∃ e, evalTest hs (.read p k) (s.without g.root) acc = .error e := by
+        simp only [evalTest, get?_gone s gone]
+        split
+        · exact ⟨_, rfl⟩
+        · rename_i e
+          cases e
+        · exact ⟨_, rfl⟩
+      obtain ⟨why, e⟩ := none
+      rw [e]
+      refine .needs _ _ fun v reads h => ?_
+      simp only [evalTest] at h
+      split at h
+      · cases h
+      · obtain ⟨more, rfl⟩ := evalTest_extends _ h
+        exact ⟨{ kind := .read, place := p }, by simp, gone⟩
+      · cases h
+  | result b =>
+    intro acc
+    exact .ok _
+  | outside why =>
+    intro acc
+    exact .error _ _
+
+/-! ## The control of a row -/
+
+/-- A strand that takes no step. -/
+def Halts (x : StrandStep P) : Prop := ∀ m e, x ≠ .next m e
+
+theorem halts_stop {s : Stop} : Halts (.stop s : StrandStep P) := by
+  intro m e h
+  cases h
+
+/-- The two results of a strand's turn, as `Res` has them of an operation. -/
+inductive Ans (g : Gone) (T V : Array Event) (clear : Prop) : StrandStep P → StrandStep P → Prop
+  | next {m n : Machine P} (h : Fewer g T V m n) (es : List Effect) : Ans g T V clear (.next m es) (.next n es)
+  | halt {x y : StrandStep P} (hx : Halts x) (hy : Halts y) : Ans g T V clear x y
+  | needs {x y : StrandStep P} (hx : Halts x) (h : ¬ clear) : Ans g T V clear x y
+
+namespace Ans
+
+variable {g : Gone} {T V : Array Event} {clear clear' : Prop} {x y : StrandStep P}
+
+theorem mono (h : Ans g T V clear x y) (weak : clear' → clear) : Ans g T V clear' x y := by
+  cases h with
+  | next h es => exact .next h es
+  | halt hx hy => exact .halt hx hy
+  | needs hx no => exact .needs hx (no ∘ weak)
+
+theorem stops {s s' : Stop} : Ans g T V clear (.stop s : StrandStep P) (.stop s') := .halt halts_stop halts_stop
+
+end Ans
+
+theorem reach_steps (st : Strand P) (k : Nat) : ({ st with steps := k } : Strand P).reach = st.reach := rfl
+
+theorem writes_steps (st : Strand P) (k : Nat) : ({ st with steps := k } : Strand P).writes = st.writes := rfl
+
+theorem reached_steps (st : Strand P) (k : Nat) (p : Place) :
+    ({ st with steps := k } : Strand P).reached p = st.reached p := rfl
+
+private theorem claims_rest (m : Machine P) (xs : List Access) :
+    (m.noteClaims xs).origins = m.origins ∧ (m.noteClaims xs).store = m.store := by
+  unfold Machine.noteClaims
+  induction xs generalizing m with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons x xs ih =>
+    rw [List.foldl_cons]
+    refine ⟨(ih _).1.trans ?_, (ih _).2.trans ?_⟩ <;> (split <;> first | rfl | (split <;> rfl))
+
+private theorem counts_after (m : Machine P) (t : Store) (s : StrandId) (ks : List EvKind) (xs : List Access)
+    (o : StrandId) : ((({ m with store := t } : Machine P).emit s ks).noteClaims xs).counts o = m.counts o := by
+  unfold Machine.counts
+  rw [(claims_rest _ _).1]
+  unfold Machine.emit
+  split <;> rfl
+
+private theorem store_after (m : Machine P) (t : Store) (s : StrandId) (ks : List EvKind) (xs : List Access) :
+    ((({ m with store := t } : Machine P).emit s ks).noteClaims xs).store = t := by
+  rw [(claims_rest _ _).2, Machine.emit_store]
+
+/-- What a control needs of the first machine `a` beyond what both have: each
+handle it ends, and one of the object it takes a further handle of. `t` is
+the second machine's store after the row's accesses, `st` the strand. -/
+def CtlClear (a : Machine P) (t : Store) (st : Strand P) : Control P → Prop
+  | .share o _ _ => 0 < a.handlesOf o
+  | .close p _ _ => ∀ o, t.get? (st.reached p) = some (.owned (.handle o)) → 0 < a.handlesOf o
+  | .atomicBegin o _ _ => 0 < a.handlesOf o
+  | .atomicEnd _ => Enough a st.holding
+  | _ => True
+
+namespace Fewer
+
+variable {g : Gone} {T V : Array Event} {a b : Machine P} {clear : Prop}
+
+theorem install (h : Fewer g T V a b) {x y : Strand P} {es : List Effect} (hs : strip g x = strip g y) :
+    Ans g T V clear (.next (a.setStrand x) es) (.next (b.setStrand y) es) := .next (h.set hs) es
+
+theorem held (h : Fewer g T V a b) (act : ActId) (cs : List Place) :
+    a.store.held act cs = b.store.held act cs := by
+  rw [h.store, held_without h.fits.binding]
+
+theorem activation (h : Fewer g T V a b) (act : ActId) : a.store.activation act = b.store.activation act := by
+  rw [h.store, activation_without h.fits.binding]
+
+private theorem ok_ok {x y : Except String (Machine P)} (p : Res True (Fewer g T V) x y) {m n : Machine P}
+    (hx : x = .ok m) (hy : y = .ok n) : Fewer g T V m n := by
+  subst hx hy
+  cases p with
+  | ok h => exact h
+
+private theorem ok_error {x y : Except String (Machine P)} (p : Res True (Fewer g T V) x y) {m : Machine P}
+    {e : String} (hx : x = .ok m) (hy : y = .error e) : False := by
+  subst hx hy
+  cases p
+
+private theorem error_ok {x y : Except String (Machine P)} (p : Res True (Fewer g T V) x y) {n : Machine P}
+    {e : String} (hx : x = .error e) (hy : y = .ok n) : False := by
+  subst hx hy
+  cases p with
+  | needs _ _ no => exact no trivial
+
+private theorem goto_strip {x y : Strand P} {p : P} (h : strip g x = strip g y) :
+    strip g (x.goto p) = strip g (y.goto p) := by
+  have hf : x.frames = y.frames := congrArg Strand.frames h
+  cases he : y.frames with
+  | nil => simpa only [Strand.goto, hf, he] using h
+  | cons f fs =>
+    simp only [Strand.goto, hf, he]
+    exact congrArg (fun t : Strand P => { t with frames := { f with point := p } :: fs }) h
+
+section
+variable (h : Fewer g T V a b) (env : Env) (st : Strand P) (k : Nat) (f : Frame P) (fs : List (Frame P))
+  (xs : List Access) (es : List Effect)
+include h
+
+set_option maxHeartbeats 2000000 in
+theorem ctlReturn (results : List Owned) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.ret results) xs es)
+      (applyControl env b st f fs (.ret results) xs es) := by
+  cases fs with
+  | nil =>
+    simp only [applyControl, h.held, List.isEmpty_nil, Bool.and_true, ↓reduceIte, writes_steps]
+    repeat' split
+    all_goals first
+      | exact .stops
+      | exact .next ((h.finish _).emit _ _) _
+      | exact (h.lastReturn _ _).install rfl
+      | (rename_i hx _ _ hy; exact (ok_ok (h.write _ _ _ _) hx hy).install rfl)
+      | (rename_i hx _ _ hy; exact (ok_error (h.write _ _ _ _) hx hy).elim)
+      | (rename_i hx _ _ hy; exact (error_ok (h.write _ _ _ _) hx hy).elim)
+  | cons g' rest =>
+    have hd := (h.emitActivationEnd st.id f.act).dropActivations [f.act]
+    simp only [applyControl, h.held, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    repeat' split
+    all_goals first
+      | exact .stops
+      | (rename_i hx _ _ hy; exact (ok_ok (hd.writePairs _ _ _) hx hy).install rfl)
+      | (rename_i hx _ _ hy; exact (ok_error (hd.writePairs _ _ _) hx hy).elim)
+      | (rename_i hx _ _ hy; exact (error_ok (hd.writePairs _ _ _) hx hy).elim)
+
+theorem ctlCall (entry : P) (args : List (String × Held)) (dests : List Place) (resume : P) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.call entry args dests resume) xs es)
+      (applyControl env b st f fs (.call entry args dests resume) xs es) := by
+  simp only [applyControl, h.counts]
+  exact (((h.bind _ _).emit _ _).setCounts _ _).install rfl
+
+theorem ctlTail (entry : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.tail entry args rel) xs es)
+      (applyControl env b st f fs (.tail entry args rel) xs es) := by
+  simp only [applyControl, h.counts, writes_steps, reached_steps]
+  repeat' split
+  all_goals first
+    | exact .stops
+    | exact (((h.bind _ _).emit _ _).setCounts _ _).install rfl
+
+theorem ctlStart (entry : P) (args : List (String × Held)) (dest : Option Place) (next : P)
+    (w : Option (Owned → List ObjId)) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.start entry args dest next w) xs es)
+      (applyControl env b st f fs (.start entry args dest next w) xs es) := by
+  simp only [applyControl, h.counts]
+  exact ((((h.bind _ _).push _).setCounts _ _).emit _ _).install rfl
+
+theorem ctlJoinOne (d : Place) (next : P) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.joinOne d next) xs es)
+      (applyControl env b st f fs (.joinOne d next) xs es) := by
+  have same := h.child f.children d
+  simp only [applyControl]
+  generalize (f.children.find? fun i => match a.strand? i with
+    | some x => x.resultTo == some d
+    | none => false) = found at same ⊢
+  subst same
+  split
+  · exact h.install rfl
+  · exact .stops
+
+theorem ctlOverlap (ms : List (P × List (String × Held))) (cs : List Cell) (next : P) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.overlap ms cs next) xs es)
+      (applyControl env b st f fs (.overlap ms cs next) xs es) := by
+  let c := b.counts f.origin
+  have hc := h.setCounts f.origin { c with sites := c.sites + 1 }
+  simp only [applyControl, h.counts, reach_steps]
+  split
+  · obtain ⟨hp, hi⟩ := hc.start st.id f.origin c.sites cs st.reach 0 ms
+    apply hp.install
+    rw [hi]
+    rfl
+  · obtain ⟨hp, hi⟩ := hc.inOrder f.origin c.sites 0 ms
+    rw [hi]
+    exact (hp.emit _ _).install rfl
+
+theorem ctlCreate (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o)
+    (kind : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (next : P) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.create kind w v d next) xs es)
+      (applyControl env b st f fs (.create kind w v d next) xs es) := by
+  simp only [applyControl, h.counts, writes_steps, reached_steps]
+  rcases (h.create st.id st.writes (new (f.origin, (b.counts f.origin).creations) (Nat.lt_irrefl _)) kind w v
+      (st.reached d)).sure with ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
+  · exact .stops
+  · exact (he.setCounts _ _).install rfl
+
+theorem ctlShare (o : ObjId) (d : Place) (next : P) :
+    Ans g T V (0 < a.handlesOf o) (applyControl env a { st with steps := k } f fs (.share o d next) xs es)
+      (applyControl env b st f fs (.share o d next) xs es) := by
+  simp only [applyControl, writes_steps, reached_steps]
+  rcases (h.share st.id st.writes o (st.reached d)).out with
+    ⟨_, _, hl, hr⟩ | ⟨_, hl, no⟩ | ⟨_, _, he, hl, hr⟩
+  · simp only [hl, hr]
+    exact .stops
+  · simp only [hl]
+    exact .needs halts_stop no
+  · simp only [hl, hr]
+    exact he.install rfl
+
+theorem ctlClose (p d : Place) (next : P) :
+    Ans g T V (∀ o, b.store.get? (st.reached p) = some (.owned (.handle o)) → 0 < a.handlesOf o)
+      (applyControl env a { st with steps := k } f fs (.close p d next) xs es)
+      (applyControl env b st f fs (.close p d next) xs es) := by
+  simp only [applyControl, writes_steps, reached_steps]
+  cases gone : g.root (st.reached p).root with
+  | true =>
+    have no : ∀ m : Machine P, ∃ e, Kernel.close m st.id st.writes (st.reached p) (st.reached d) = .error e := by
+      intro m
+      have undef := h.fits.undefined (a := { kind := .consume, place := st.reached p }) gone (by simp) rfl
+        m.store st.writes
+      simp only [Kernel.close, undef]
+      split
+      · rename_i e _ _ _
+        cases e
+      · exact ⟨_, rfl⟩
+      · exact ⟨_, rfl⟩
+    obtain ⟨_, hl⟩ := no a
+    obtain ⟨_, hr⟩ := no b
+    simp only [hl, hr]
+    exact .stops
+  | false =>
+    rw [h.get gone]
+    rcases (h.close st.id st.writes (st.reached p) (st.reached d)).out with
+      ⟨_, _, hl, hr⟩ | ⟨_, hl, no⟩ | ⟨⟨_, _⟩, ⟨_, _⟩, ⟨he, hp⟩, hl, hr⟩
+    · simp only [hl, hr]
+      exact .stops
+    · simp only [hl]
+      exact .needs halts_stop no
+    · simp only [hl, hr]
+      exact he.install (by simp only [strip, List.filter_append]; rw [hp])
+
+theorem ctlScopeExit (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (next : P) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.scopeExit ends rel next) xs es)
+      (applyControl env b st f fs (.scopeExit ends rel next) xs es) := by
+  simp only [applyControl, writes_steps, reached_steps]
+  split
+  · split
+    · exact h.install rfl
+    · exact (h.emit _ _).install rfl
+  · exact .stops
+
+theorem ctlAtomicBegin (o : ObjId) (hd : Atomic) (next : P) :
+    Ans g T V (0 < a.handlesOf o) (applyControl env a { st with steps := k } f fs (.atomicBegin o hd next) xs es)
+      (applyControl env b st f fs (.atomicBegin o hd next) xs es) := by
+  simp only [applyControl, reach_steps]
+  by_cases ht : (!st.reach.holding.isEmpty) = true
+  · rw [ite_eq_left ht, ite_eq_left ht]
+    exact .stops
+  · rw [ite_eq_right ht, ite_eq_right ht]
+    rcases (h.beginAtomic st.id o).out with ⟨_, _, hl, hr⟩ | ⟨_, hl, no⟩ | ⟨_, _, he, hl, hr⟩
+    · simp only [hl, hr]
+      exact .stops
+    · simp only [hl]
+      exact .needs halts_stop no
+    · simp only [hl, hr]
+      exact he.install rfl
+
+theorem ctlAtomicEnd (next : P) :
+    Ans g T V (Enough a st.holding) (applyControl env a { st with steps := k } f fs (.atomicEnd next) xs es)
+      (applyControl env b st f fs (.atomicEnd next) xs es) := by
+  simp only [applyControl]
+  rcases (h.complete st.id st.holding).out with
+    ⟨_, _, hl, hr⟩ | ⟨_, hl, no⟩ | ⟨⟨_, _⟩, ⟨_, _⟩, ⟨he, hp⟩, hl, hr⟩
+  · simp only [hl, hr]
+    exact .stops
+  · simp only [hl]
+    exact .needs halts_stop no
+  · simp only [hl, hr]
+    exact he.install (by simp only [strip, List.filter_append]; rw [hp])
+
+set_option maxHeartbeats 2000000 in
+theorem ctlHost (fn : HostFn) (args : List Owned) (waits : Bool) (d : Place) (ws : List Place) (next : P) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.host fn args waits d ws next) xs es)
+      (applyControl env b st f fs (.host fn args waits d ws next) xs es) := by
+  have hc := h.setCounts f.origin
+    { b.counts f.origin with hostCalls := (b.counts f.origin).hostCalls + 1 }
+  cases waits with
+  | true =>
+    simp only [applyControl, h.counts, ↓reduceIte]
+    split
+    · exact .stops
+    · exact (hc.emit _ _).install rfl
+  | false =>
+    simp only [applyControl, h.counts, writes_steps, reached_steps, Bool.false_eq_true, ↓reduceIte]
+    generalize [EvKind.hostNow _ _ _ _ _ _] = ks
+    rcases ((hc.emit st.id ks).writePairs st.id st.writes
+        ((ws.map st.reached).zip (env.inputs.hostWrites f.origin (b.counts f.origin).hostCalls))).sure with
+      ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
+    · exact .stops
+    · rcases (he.write st.id st.writes (st.reached d)
+          (env.inputs.hostOutcome f.origin (b.counts f.origin).hostCalls)).sure with
+        ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
+      · exact .stops
+      · exact he.install rfl
+
+theorem ctlInput (d : Place) (next : P) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.input d next) xs es)
+      (applyControl env b st f fs (.input d next) xs es) := by
+  simp only [applyControl, h.counts, writes_steps, reached_steps]
+  rcases (h.write st.id st.writes (st.reached d) (env.inputs.inputValue f.origin (b.counts f.origin).inputs)).sure
+    with ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
+  · exact .stops
+  · exact (he.setCounts _ _).install rfl
+
+theorem ctlEnd (fn : HostFn) (args : List Owned) (status : Held) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.endExecution fn args status) xs es)
+      (applyControl env b st f fs (.endExecution fn args status) xs es) := by
+  simp only [applyControl, h.counts]
+  split
+  · exact .stops
+  · exact .next (((h.finish _).emit _ _).setCounts _ _) _
+
+/-- A control, whatever it is. -/
+theorem control (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o) (ctl : Control P) :
+    Ans g T V (CtlClear a b.store st ctl) (applyControl env a { st with steps := k } f fs ctl xs es)
+      (applyControl env b st f fs ctl xs es) := by
+  cases ctl with
+  | goto => exact h.install rfl
+  | call => exact h.ctlCall env st k f fs xs es _ _ _ _
+  | ret => exact h.ctlReturn env st k f fs xs es _
+  | tail => exact h.ctlTail env st k f fs xs es _ _ _
+  | start => exact h.ctlStart env st k f fs xs es _ _ _ _ _
+  | join => exact h.install rfl
+  | joinOne => exact h.ctlJoinOne env st k f fs xs es _ _
+  | overlap => exact h.ctlOverlap env st k f fs xs es _ _ _
+  | create => exact h.ctlCreate env st k f fs xs es new _ _ _ _ _
+  | share => exact h.ctlShare env st k f fs xs es _ _ _
+  | close => exact h.ctlClose env st k f fs xs es _ _ _
+  | scopeExit => exact h.ctlScopeExit env st k f fs xs es _ _ _
+  | atomicBegin => exact h.ctlAtomicBegin env st k f fs xs es _ _ _
+  | atomicEnd => exact h.ctlAtomicEnd env st k f fs xs es _
+  | host => exact h.ctlHost env st k f fs xs es _ _ _ _ _ _
+  | input => exact h.ctlInput env st k f fs xs es _ _
+  | endExecution => exact h.ctlEnd env st k f fs xs es _ _ _
+
+end
+
+/-! ## A row, an owed step and a step of a begun statement -/
+
+/-- What the row at the head of strand `st` needs of the first machine: its
+accesses name no gone root, and `CtlClear`. -/
+def _root_.Kernel.MoreHandles.RowClear [Code C P] (c : C) (g : Gone) (a b : Machine P) (st : Strand P) : Prop :=
+  ∀ f callers, st.frames = f :: callers → ∀ t evs ctl,
+    execRow st.reach (Code.rowAt c f.point f.act) b.store [] = .ok t evs ctl →
+    (∀ x ∈ RowEvent.accesses evs, g.root x.place.root = false) ∧ CtlClear a t st ctl
+
+theorem stepRow [Code C P] (h : Fewer g T V a b)
+    (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o) (c : C) (env : Env) (st : Strand P)
+    (k : Nat) : Ans g T V (RowClear c g a b st) (rowStep c env a { st with steps := k }) (rowStep c env b st) := by
+  cases frames : st.frames with
+  | nil =>
+    simp only [rowStep, frames]
+    exact .stops
+  | cons f fs =>
+    have r := row h.fits st.reach (Code.rowAt c f.point f.act) b.store [] h.kept
+    rw [← h.store] at r
+    simp only [rowStep, frames, reach_steps]
+    generalize left : execRow st.reach (Code.rowAt c f.point f.act) a.store [] = x at r ⊢
+    generalize right : execRow st.reach (Code.rowAt c f.point f.act) b.store [] = y at r ⊢
+    cases r with
+    | stuck => exact .stops
+    | needs why y names =>
+      cases y with
+      | stuck => exact .stops
+      | ok t evs ctl =>
+        refine .needs halts_stop fun clear => ?_
+        obtain ⟨x, mem, gone⟩ := names t evs ctl rfl
+        have := (clear f fs frames t evs ctl right).1 x mem
+        rw [gone] at this
+        cases this
+    | ok t evs ctl kept =>
+      have start : Fewer g T V { a with store := t.without g.root } { b with store := t } :=
+        h.withStore (kept.trans h.kept.symm)
+      have at1 := (start.emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
+      have counted : ∀ o, ((({ b with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
+          (RowEvent.accesses evs)).counts o = b.counts o := fun o => counts_after _ _ _ _ _ _
+      refine (at1.control env st k f fs _ _ (fun o no => new o (by rw [← counted]; exact no)) ctl).mono fun clear => ?_
+      have ready := (clear f fs frames t evs ctl right).2
+      have same : ∀ o, ((({ a with store := t.without g.root } : Machine P).emit st.id
+          (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).handlesOf o = a.handlesOf o :=
+        fun o => (handlesOf_claims _ _ _).trans (handlesOf_emit _ _ _ _)
+      rw [store_after]
+      cases ctl <;> simp only [CtlClear, Enough, same] at ready ⊢ <;> exact ready
+
+/-- An owed step that is compared reaches no gone root. -/
+def _root_.Kernel.MoreHandles.Shown (g : Gone) : Pending → Prop
+  | .release p _ => g.root p.root = false
+  | .endOfLife _ r => ∀ d, r = some d → g.root d.root = false
+  | .drop _ => True
+
+/-- The first machine has the handles that an owed step ends. -/
+def _root_.Kernel.MoreHandles.OwedClear (a b : Machine P) : Pending → Prop
+  | .release p w => ∀ v, b.store.get? p = some (.owned v) → Enough a (w v)
+  | _ => True
+
+section
+variable (h : Fewer g T V a b) (st : Strand P) (k : Nat) {ps : List Pending}
+  (rest : (ps.filter fun q => !g.entry q) = st.pending.filter fun q => !g.entry q)
+include h rest
+
+theorem owedRelease {p : Place} (w : Owned → List ObjId) (shown : g.root p.root = false) :
+    Ans g T V (∀ v, b.store.get? p = some (.owned v) → Enough a (w v))
+      (pendingStep a { st with steps := k, pending := ps } (.release p w)) (pendingStep b st (.release p w)) := by
+  simp only [pendingStep, h.get shown]
+  rcases (h.release w st.id shown).out with
+    ⟨_, _, hl, hr⟩ | ⟨_, hl, no⟩ | ⟨⟨_, _⟩, ⟨_, _⟩, ⟨he, hp⟩, hl, hr⟩
+  · simp only [hl, hr]
+    exact .stops
+  · simp only [hl]
+    exact .needs halts_stop no
+  · simp only [hl, hr]
+    exact he.install (by simp only [strip, List.filter_append]; rw [hp, rest])
+
+theorem owedLife {o : ObjId} {r : Option Place} (kept : g.entry (.endOfLife o r) = false)
+    (shown : ∀ d, r = some d → g.root d.root = false) :
+    Ans g T V clear (pendingStep a { st with steps := k, pending := ps } (.endOfLife o r))
+      (pendingStep b st (.endOfLife o r)) := by
+  have shared : ∀ ob, b.obj? o = some ob → ob.kind = .shared := fun ob hob =>
+    Decidable.byContradiction fun ne => by
+      rw [h.kinds o (fun ob' h' => by rw [hob] at h'; cases h'; exact ne) r] at kept
+      cases kept
+  simp only [pendingStep]
+  rcases (h.life st.id shared shown).sure with ⟨_, _, hl, hr⟩ | ⟨⟨_, _⟩, ⟨_, _⟩, ⟨he, hp⟩, hl, hr⟩
+  · simp only [hl, hr]
+    exact .stops
+  · simp only [hl, hr]
+    exact he.install (by simp only [strip, List.filter_append]; rw [hp, rest])
+
+theorem owedDrop (act : ActId) (empty : ps.isEmpty = st.pending.isEmpty) :
+    Ans g T V clear (pendingStep a { st with steps := k, pending := ps } (.drop act))
+      (pendingStep b st (.drop act)) := by
+  simp only [pendingStep, h.activation]
+  split
+  · exact .stops
+  · exact ((h.emitActivationEnd st.id act).dropActivations [act]).install
+      (by simp only [strip, empty]; rw [rest])
+
+/-- An owed step, whichever it is. -/
+theorem owed (x : Pending) (kept : g.entry x = false) (shown : Shown g x)
+    (last : ∀ act, x = .drop act → ps.isEmpty = st.pending.isEmpty) :
+    Ans g T V (OwedClear a b x) (pendingStep a { st with steps := k, pending := ps } x) (pendingStep b st x) := by
+  cases x with
+  | release => exact h.owedRelease st k rest _ shown
+  | endOfLife => exact h.owedLife st k rest kept shown
+  | drop act => exact h.owedDrop st k rest act (last act rfl)
+
+end
+
+/-- A step of a begun statement reads no gone root. -/
+def _root_.Kernel.MoreHandles.AtomicClear (g : Gone) (b : Machine P) (o : ObjId) (hd : Atomic)
+    (seen : List (Held × Nat)) : Prop :=
+  (∀ p, hd.words[seen.length]? = some p → g.root p.root = false) ∧
+    (hd.words[seen.length]? = none → ∀ v reads, evalTest [o] (hd.test (seen.map (·.1))) b.store [] = .ok (v, reads) →
+      ∀ x ∈ reads, g.root x.place.root = false)
+
+theorem claimCount (h : Fewer g T V a b) (w : ObjId) :
+    (a.obj? w).map (·.claims) = (b.obj? w).map (·.claims) := by
+  rcases (h.obj w).out with ⟨ha, hb⟩ | ⟨x, y, ha, hb, l⟩ <;> rw [ha, hb]
+  exact congrArg some l.2.1
+
+theorem claimMoved (h : Fewer g T V a b) (w : ObjId) (n : Nat) :
+    (a.obj? w).map (·.claims != n) = (b.obj? w).map (·.claims != n) := by
+  rcases (h.obj w).out with ⟨ha, hb⟩ | ⟨x, y, ha, hb, l⟩ <;> rw [ha, hb]
+  exact congrArg (fun c => some (c != n)) l.2.1
+
+theorem busy (h : Fewer g T V a b) (s : StrandId) (o : ObjId) :
+    (a.strands.any fun x => x.id != s && x.holding.contains o) =
+      (b.strands.any fun x => x.id != s && x.holding.contains o) := by
+  have e := congrArg (fun l : List (Strand P) => l.any fun x => x.id != s && x.holding.contains o) h.strands
+  simp only [List.any_map] at e
+  exact e
+
+theorem atomic (h : Fewer g T V a b) (st : Strand P) (k : Nat) (o : ObjId) (hd : Atomic)
+    (seen : List (Held × Nat)) (next : P) :
+    Ans g T V (AtomicClear g b o hd seen) (atomicStep a { st with steps := k } o hd seen next)
+      (atomicStep b st o hd seen next) := by
+  cases word : hd.words[seen.length]? with
+  | some p =>
+    simp only [atomicStep, word]
+    cases gone : g.root p.root with
+    | true =>
+      refine .needs (fun m e eq => ?_) fun clear => ?_
+      · have none : a.store.get? p = none := by rw [h.store, get?_gone _ gone]
+        rw [none] at eq
+        split at eq <;> first | contradiction | cases eq
+      · have := clear.1 p word
+        rw [gone] at this
+        cases this
+    | false =>
+      have def' : ({ kind := .read, place := p } : Access).defined a.store [] =
+          ({ kind := .read, place := p } : Access).defined b.store [] := by
+        rw [h.store, defined_without b.store (a := { kind := .read, place := p }) [] gone]
+      simp only [h.get gone, def', h.claimCount]
+      split
+      · exact (h.emit _ _).install rfl
+      · exact .stops
+  | none =>
+    simp only [atomicStep, word, h.busy]
+    split
+    · exact .stops
+    · have t := test (g := g) [o] (hd.test (seen.map (·.1))) b.store []
+      rw [← h.store] at t
+      generalize left : evalTest [o] (hd.test (seen.map (·.1))) a.store [] = x at t ⊢
+      generalize right : evalTest [o] (hd.test (seen.map (·.1))) b.store [] = y at t ⊢
+      cases t with
+      | error => exact .stops
+      | needs _ y names =>
+        cases y with
+        | error => exact .stops
+        | ok v =>
+          obtain ⟨v, reads⟩ := v
+          refine .needs halts_stop fun clear => ?_
+          obtain ⟨x, mem, gone⟩ := names v reads rfl
+          have := clear.2 word v reads right x mem
+          rw [gone] at this
+          cases this
+      | ok v =>
+        obtain ⟨v, reads⟩ := v
+        cases v with
+        | true => exact (h.emit _ _).install (goto_strip rfl)
+        | false =>
+          simp only [h.claimMoved]
+          split
+          · exact h.install rfl
+          · exact .stops
+
+/-! ## A strand and its turn -/
+
+/-- The next owed steps of a strand in the two machines: none in either, or
+one step that is compared. -/
+def _root_.Kernel.MoreHandles.Lined (g : Gone) (x y : Strand P) : Prop :=
+  (x.pending = [] ∧ y.pending = []) ∨ ∃ p ps qs, x.pending = p :: ps ∧ y.pending = p :: qs ∧
+    g.entry p = false ∧ Shown g p ∧ ∀ act, p = .drop act → ps.isEmpty = qs.isEmpty
+
+/-- What the next step of strand `st` of `b` needs of `a` beyond what both
+have. -/
+def _root_.Kernel.MoreHandles.StrandClear [Code C P] (c : C) (g : Gone) (a b : Machine P) (st : Strand P) : Prop :=
+  match st.pending with
+  | p :: _ => OwedClear a b p
+  | [] =>
+    match st.mode with
+    | .run => RowClear c g a b st
+    | .atomic o hd seen _ => AtomicClear g b o hd seen
+    | _ => True
+
+theorem joining [Code C P] (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k : Nat) (ids : List StrandId)
+    (cells : List Cell) (next : P) :
+    Ans g T V clear
+      (match waitingAtJoin a ids with
+      | some i => .stop (.waits (.join i))
+      | none =>
+        match reduceCells (a.emit s (ids.map EvKind.join)) s y.reach (ids.map fun i => (i, 0)) 0 cells with
+        | .ok m =>
+          match joinResults m s y.reach ids with
+          | .ok m =>
+            .next (((m.emit s ((ids.map fun i => (i, 0)).flatMap (activationEnd m))).dropActivations
+              (ids.map fun i => (i, 0))).setStrand
+                (Strand.goto { y with steps := k, mode := .run } next)) []
+          | .error e => .stop (.stuck e)
+        | .error e => .stop (.stuck e))
+      (match waitingAtJoin b ids with
+      | some i => .stop (.waits (.join i))
+      | none =>
+        match reduceCells (b.emit s (ids.map EvKind.join)) s y.reach (ids.map fun i => (i, 0)) 0 cells with
+        | .ok m =>
+          match joinResults m s y.reach ids with
+          | .ok m =>
+            .next (((m.emit s ((ids.map fun i => (i, 0)).flatMap (activationEnd m))).dropActivations
+              (ids.map fun i => (i, 0))).setStrand (Strand.goto { y with mode := .run } next)) []
+          | .error e => .stop (.stuck e)
+        | .error e => .stop (.stuck e)) := by
+  rw [h.waiting]
+  split
+  · exact .stops
+  · rcases ((h.emit s (ids.map EvKind.join)).reduceAll s y.reach (ids.map fun i => (i, 0)) 0 cells).sure with
+      ⟨_, _, ht, hu⟩ | ⟨_, _, hr, ht, hu⟩ <;> simp only [ht, hu]
+    · exact .stops
+    · rcases (hr.results s y.reach ids).sure with ⟨_, _, hm, hn⟩ | ⟨_, _, hj, hm, hn⟩ <;> simp only [hm, hn]
+      · exact .stops
+      · exact ((hj.emitActivationEnds s _).dropActivations _).install (goto_strip rfl)
+
+theorem resuming (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k call : Nat) (dest : Place) (v : Held)
+    (next : P) :
+    Ans g T V clear
+      (match lifecycleWrite (a.emit s [.hostResume call]) s y.writes (y.reached dest) v with
+      | .ok m => .next (m.setStrand (Strand.goto { y with steps := k, mode := .run } next)) [.host]
+      | .error e => .stop (.stuck e))
+      (match lifecycleWrite (b.emit s [.hostResume call]) s y.writes (y.reached dest) v with
+      | .ok m => .next (m.setStrand (Strand.goto { y with mode := .run } next)) [.host]
+      | .error e => .stop (.stuck e)) := by
+  rcases ((h.emit s [.hostResume call]).write s y.writes (y.reached dest) v).sure with
+    ⟨_, _, ht, hu⟩ | ⟨_, _, he, ht, hu⟩ <;> simp only [ht, hu]
+  · exact .stops
+  · exact he.install (goto_strip rfl)
+
+/-- A strand's step, whatever it does next. -/
+theorem strandStep [Code C P] (h : Fewer g T V a b)
+    (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o) (c : C) (env : Env) (s : StrandId)
+    (lined : ∀ x y, a.strand? s = some x → b.strand? s = some y → Lined g x y) :
+    Ans g T V (∀ y, b.strand? s = some y → StrandClear c g a b y) (stepStrand c env.unordered a s)
+      (stepStrand c env.unordered b s) := by
+  have same : a.ended = b.ended := h.view Machine.ended
+  cases ended : b.ended with
+  | some _ =>
+    simp only [stepStrand, same, ended]
+    exact .stops
+  | none =>
+  rcases h.lookup s with ⟨ha, hb⟩ | ⟨y, k, ps, ha, hb, e⟩
+  · simp only [stepStrand, same, ended, ha, hb]
+    exact .halt (fun _ _ h => by cases h) (fun _ _ h => by cases h)
+  · cases done : y.completed with
+    | true =>
+      simp only [stepStrand, same, ended, ha, hb, done, ↓reduceIte]
+      exact .halt (fun _ _ h => by cases h) (fun _ _ h => by cases h)
+    | false =>
+      have rest : (ps.filter fun q => !g.entry q) = y.pending.filter fun q => !g.entry q :=
+        congrArg Strand.pending e
+      rcases lined _ _ ha hb with ⟨hp, hq⟩ | ⟨p, ps', qs, hp, hq, entry, shown, last⟩
+      · have hp : ps = [] := hp
+        subst hp
+        have ha' : a.strand? s = some { y with steps := k } := ha.trans (congrArg some (by rw [← hq]))
+        have clear : (∀ z, b.strand? s = some z → StrandClear c g a b z) → StrandClear c g a b y :=
+          fun all => all y hb
+        simp only [StrandClear, hq] at clear
+        cases mode : y.mode with
+        | run =>
+          rw [mode] at clear
+          simp only [stepStrand, same, ended, ha', hb, done, hq, mode, exhausted_unordered, Bool.false_eq_true,
+            ↓reduceIte]
+          exact (h.stepRow new c env.unordered { y with steps := y.steps + 1 } (k + 1)).mono clear
+        | joining ids cells next =>
+          simp only [stepStrand, same, ended, ha', hb, done, hq, mode, exhausted_unordered, Bool.false_eq_true,
+            ↓reduceIte]
+          exact h.joining s { y with steps := y.steps + 1 } (k + 1) ids cells next
+        | host call dest ws next produced =>
+          simp only [stepStrand, same, ended, ha', hb, done, hq, mode, exhausted_unordered, Bool.false_eq_true,
+            ↓reduceIte]
+          cases produced with
+          | none => exact .stops
+          | some v => exact h.resuming s { y with steps := y.steps + 1 } (k + 1) call dest v next
+        | atomic o hd seen next =>
+          rw [mode] at clear
+          simp only [stepStrand, same, ended, ha', hb, done, hq, mode, exhausted_unordered, Bool.false_eq_true,
+            ↓reduceIte]
+          exact (h.atomic { y with steps := y.steps + 1 } (k + 1) o hd seen next).mono clear
+      · have hp : ps = p :: ps' := hp
+        subst hp
+        have clear : (∀ z, b.strand? s = some z → StrandClear c g a b z) → StrandClear c g a b y :=
+          fun all => all y hb
+        simp only [StrandClear, hq] at clear
+        have shownHead : (!g.entry p) = true := by rw [entry]; rfl
+        rw [hq, List.filter_cons_of_pos (by exact shownHead), List.filter_cons_of_pos (by exact shownHead)] at rest
+        simp only [stepStrand, same, ended, ha, hb, done, hq, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
+        exact (h.owed { y with steps := y.steps + 1, pending := qs } (k + 1) (List.cons.inj rest).2 p entry shown
+          last).mono clear
+
+/-! ## A step of a source -/
+
+theorem commit (h : Fewer g T V a b) (es : List Effect) : Fewer g T V (Kernel.commit a es) (Kernel.commit b es) :=
+  ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.view fun m => Kernel.commit m es, h.trace, h.kinds⟩
+
+theorem turn (h : Fewer g T V a b) (env : Env) (s : StrandId) (es : List Effect) :
+    stepInTurn env.unordered a s es = stepInTurn env.unordered b s es := by
+  have one : ∀ k x, inTurn env.unordered a s k x = inTurn env.unordered b s k x := by
+    intro k x
+    have done : a.hostDone = b.hostDone := h.view Machine.hostDone
+    by_cases hx : x = .host
+    · subst hx
+      simp only [inTurn, h.origin, done]
+    · rw [inTurn_unordered env a s k x fun e => (hx e).elim, inTurn_unordered env b s k x fun e => (hx e).elim]
+  simp only [stepInTurn, one]
+
+/-- The comparison begun anew at these machines. -/
+theorem rebase (h : Fewer g T V a b) : Fewer g a.trace b.trace a b :=
+  ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.core, ⟨#[], by simp, by simp⟩, h.kinds⟩
+
+theorem after (h : Fewer g T V a b) {m n : Machine P} (k : Fewer g a.trace b.trace m n) : Fewer g T V m n := by
+  obtain ⟨xs, hx, hy⟩ := h.trace
+  obtain ⟨es, ex, ey⟩ := k.trace
+  exact ⟨k.fits, k.store, k.kept, k.obj, k.strands, k.core,
+    ⟨xs ++ es, by rw [ex, hx, Array.append_assoc], by rw [ey, hy, Array.append_assoc]⟩, k.kinds⟩
+
+private theorem marks {m : Machine P} {es : Array Event} (e : m.trace = T ++ es) :
+    (m.markHost T.size).trace = T ++ es.map fun e => { e with byHost := true } := by
+  apply Array.ext'
+  have := Machine.markHost_append (m := { m with trace := T }) (n := m) (es := es.toList)
+    (by rw [e, Array.toList_append])
+  rw [Array.toList_append, Array.toList_map]
+  exact this
+
+theorem marked (h : Fewer g T V a b) : Fewer g T V (a.markHost T.size) (b.markHost V.size) := by
+  obtain ⟨es, hx, hy⟩ := h.trace
+  exact ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.core, ⟨_, marks hx, marks hy⟩, h.kinds⟩
+
+theorem produce (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (call : Nat) (v : Held)
+    (ws : List (Place × Held)) :
+    Res True (Fewer g T V) (Kernel.produce a s hs call v ws) (Kernel.produce b s hs call v ws) := by
+  simp only [Kernel.produce]
+  rcases ((h.rebase.emit s [.hostProduce call v (ws.map Prod.snd)]).writePairs s hs ws).sure with
+    ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
+  · exact .error _ _
+  · exact .ok (h.after he.marked)
+
+/-- The host's production of an outcome: in both machines or in neither. -/
+theorem hostStep (h : Fewer g T V a b) (env : Env) (s : StrandId) :
+    (produceStep env.unordered a s = none ∧ produceStep env.unordered b s = none) ∨
+      ∃ m n, produceStep env.unordered a s = some m ∧ produceStep env.unordered b s = some n ∧ Fewer g T V m n := by
+  rcases h.lookup s with ⟨ha, hb⟩ | ⟨y, k, ps, ha, hb, e⟩
+  · exact .inl ⟨by simp only [produceStep, ha], by simp only [produceStep, hb]⟩
+  · have writes : ({ y with steps := k, pending := ps } : Strand P).writes = y.writes := rfl
+    have origin : ({ y with steps := k, pending := ps } : Strand P).origin = y.origin := rfl
+    have reached : ({ y with steps := k, pending := ps } : Strand P).reached = y.reached := rfl
+    cases mode : y.mode with
+    | host call dest ws next produced =>
+      cases produced with
+      | some _ => exact .inl ⟨by simp only [produceStep, ha, mode], by simp only [produceStep, hb, mode]⟩
+      | none =>
+        simp only [produceStep, ha, hb, mode, h.turn, writes, origin, reached]
+        by_cases may : (!y.completed && stepInTurn env.unordered b s [.host]) = true
+        · simp only [may, ↓reduceIte]
+          rcases (h.produce s y.writes call (env.unordered.inputs.hostOutcome y.origin call)
+              ((ws.map y.reached).zip (env.unordered.inputs.hostWrites y.origin call))).sure with
+            ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
+          · exact .inl ⟨rfl, rfl⟩
+          · refine .inr ⟨_, _, rfl, rfl, (he.set ?_).commit _⟩
+            exact congrArg (fun t : Strand P => { t with
+              mode := .host call dest ws next (some (env.unordered.inputs.hostOutcome y.origin call)) }) e
+        · simp only [may, Bool.false_eq_true, ↓reduceIte]
+          exact .inl ⟨trivial, trivial⟩
+    | _ => exact .inl ⟨by simp only [produceStep, ha, mode], by simp only [produceStep, hb, mode]⟩
+
+/-- What a source's next step needs of `a` beyond what both machines have:
+only a strand's step needs anything. -/
+def _root_.Kernel.MoreHandles.SourceClear [Code C P] (c : C) (g : Gone) (a b : Machine P) : StepSource → Prop
+  | .strand s => ∀ y, b.strand? s = some y → StrandClear c g a b y
+  | _ => True
+
+/-- A step of a source other than the host's termination: one of the first
+machine is one of the second, and one of the second that is clear is one of the
+first, to machines compared as these are. -/
+theorem step [Code C P] (h : Fewer g T V a b)
+    (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o) (c : C) (env : Env) (src : StepSource)
+    (strands : src ≠ .terminate)
+    (lined : ∀ s, src = .strand s → ∀ x y, a.strand? s = some x → b.strand? s = some y → Lined g x y) :
+    (∀ m, stepAt c env.unordered a src = some m → ∃ n, stepAt c env.unordered b src = some n ∧ Fewer g T V m n) ∧
+      ∀ n, stepAt c env.unordered b src = some n → SourceClear c g a b src →
+        ∃ m, stepAt c env.unordered a src = some m ∧ Fewer g T V m n := by
+  cases src with
+  | terminate => exact (strands rfl).elim
+  | strand s =>
+    have ans := h.strandStep new c env s (lined s rfl)
+    simp only [stepAt, stepBy, h.turn]
+    generalize stepStrand c env.unordered a s = x at ans ⊢
+    generalize stepStrand c env.unordered b s = y at ans ⊢
+    cases ans with
+    | next he es =>
+      dsimp only
+      split
+      · refine ⟨fun m hm => ?_, fun n hn _ => ?_⟩
+        · cases hm
+          exact ⟨_, rfl, he.commit es⟩
+        · cases hn
+          exact ⟨_, rfl, he.commit es⟩
+      · exact ⟨fun _ hm => by cases hm, fun _ hn => by cases hn⟩
+    | halt hx hy =>
+      refine ⟨fun m hm => ?_, fun n hn _ => ?_⟩
+      · cases x with
+        | next m' es => exact (hx m' es rfl).elim
+        | _ => cases hm
+      · cases y with
+        | next n' es => exact (hy n' es rfl).elim
+        | _ => cases hn
+    | needs hx no =>
+      refine ⟨fun m hm => ?_, fun n hn clear => (no clear).elim⟩
+      cases x with
+      | next m' es => exact (hx m' es rfl).elim
+      | _ => cases hm
+  | host s =>
+    have may : a.hostMay env.unordered = b.hostMay env.unordered := by
+      have same : a.ended = b.ended := h.view Machine.ended
+      simp only [Machine.hostMay, exhausted_unordered, same]
+    simp only [stepAt, may]
+    split
+    · rcases h.hostStep env s with ⟨ha, hb⟩ | ⟨m, n, ha, hb, he⟩ <;> rw [ha, hb]
+      · exact ⟨fun _ hm => by cases hm, fun _ hn => by cases hn⟩
+      · refine ⟨fun m hm => ?_, fun n hn _ => ?_⟩
+        · cases hm
+          exact ⟨_, rfl, he⟩
+        · cases hn
+          exact ⟨_, rfl, he⟩
+    · exact ⟨fun _ hm => by cases hm, fun _ hn => by cases hn⟩
 
 end Fewer
 end MoreHandles
