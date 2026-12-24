@@ -676,7 +676,8 @@ theorem follow_start {Made : ObjKind → (Owned → List ObjId) → Owned → Pr
     RootChanges.Follow Made o b b := by
   have valid := (ObjectPlaces.reachedFacts (ObjectPlaces.stepLaw c) path).2 o (.frozen o) (.inl rfl)
   have first : RootChanges.Follow Made o ({ u with store := t } : Machine P) { u with store := t } :=
-    .refl (fun here => valid.bound ((ObjectPlaces.life_ne u o).mpr here)) fun none_ => bare_of (ObjectWalks.reached path) none_
+    .refl (fun here => valid.bound ((ObjectPlaces.life_ne u o).mpr here)) fun none_ =>
+      (bare_of (ObjectWalks.reached path) none_ : u.walk? o = none)
   have next := first.keep keep
   exact .refl next.low next.bare
 
@@ -807,7 +808,9 @@ theorem Sound.step {src : StepSource} (made : HandlesNotMade c env m) (lists : C
       rw [ends]
       exact ⟨sound.receivers, sound.lone, fun o k kind ne => by
         obtain ⟨w, own⟩ := sound.own o k kind ne
-        exact ⟨w, own.known, own.gives, own.value, own.present, own.queued, own.single⟩⟩
+        exact ⟨w, own.known, own.gives, fun h at_ => by
+          obtain ⟨x, eq, good⟩ := own.value h at_
+          exact ⟨x, eq, good.later fun _ _ kind => kind⟩, own.present, own.queued, own.single⟩⟩
     | nil =>
       by_cases mode : x.mode = .run
       · rw [stepStrand_row live look active room hp mode] at raw
