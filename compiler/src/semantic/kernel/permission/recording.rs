@@ -370,6 +370,7 @@ mod tests {
                 verdict: Verdict::Granted,
             }],
             loops: Vec::new(),
+            runs: Vec::new(),
         }
     }
 

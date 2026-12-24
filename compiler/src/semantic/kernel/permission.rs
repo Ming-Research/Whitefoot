@@ -101,6 +101,8 @@ pub(crate) struct Permissions {
     pub(crate) pairs: Vec<PairPermission>,
     /// Each counted loop, in source order [PAR-2].
     pub(crate) loops: Vec<LoopPermission>,
+    /// The statements that may be overlapped, all of one run together.
+    pub(crate) runs: Vec<Vec<NodePath>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

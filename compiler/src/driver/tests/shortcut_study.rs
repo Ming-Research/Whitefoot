@@ -695,7 +695,7 @@ fn compare_loops(groups: &[GroupRecord]) -> Named {
                 let new = if counted.verdict == Verdict::Granted { "granted" } else { "refused" };
                 named.count(format!("loops: active {old}, new {new}"));
                 if (old, new) != ("granted", "granted") {
-                    let alone = NewPermissions { pairs: Vec::new(), loops: vec![counted.clone()] };
+                    let alone = NewPermissions { loops: vec![counted.clone()], ..NewPermissions::default() };
                     let lines = report::lines(&alone, |node| function.spell(node).chars().take(200).collect());
                     named.lines.push(format!("active {old}, new {new}\t{}\t{}\t{}", key.module, key.function, lines.join(" | ")));
                 }
