@@ -72,7 +72,7 @@ A shared object's acquisition queue stores only its tail, whose next link is its
 
 ### decision claims-queue-in-the-claimants-contexts
 The claims' circular queue lives in one record of each claimant's context, and its tail shares the header's one reservation slot, told apart by the address's low bit.
-- replaced: Records on the claimants' stacks were on main; the overseer changed it for the owner, because a waiting statement now gives its thread up, and its native stack with it.
+- replaced: Keeping the records on the claimants' stacks was on main; the overseer changed it for the owner, because a waiting statement now gives its thread up, and its native stack with it.
 - rejected: an agent proposed growing the header and moving every object's state; the owner rejected it, because the header already fills the 64 bytes before the state, on which emitted code and the cancellation state's address depend.
 - rejected: an agent proposed a global table of claims keyed by object, behind a lock of its own; the owner rejected it, because the claims and the reservation are read only under the object's lock, so one tag test is all the shared slot adds to an admission.
 
