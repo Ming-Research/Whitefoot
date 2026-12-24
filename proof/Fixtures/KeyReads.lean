@@ -1,5 +1,6 @@
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipTesting
+import Fixtures.OwnershipStuckRows
 
 /-!
 # The reads of a map's key and of a segment's index
@@ -212,6 +213,54 @@ private def otherOperands (use : Use) : List Lowered :=
 #eval expectEq "a key captured from no reference to bytes: rejections and premises missed"
   ([Use.form, .assign].map fun use => (otherOperands use).map fun L => (rejectionsOf L, premisesMissed L))
   (List.replicate 2 (List.replicate 3 ([], ["callsTyped"]) ++ List.replicate 2 ([], ["callsTyped", "rowsCover"])))
+
+/-- An atomic statement whose guard reads the entry the key names, after the
+events `between`. -/
+private def guarded (syms : List (Sym × String)) (between : List (Ev T) := []) : Lowered :=
+  { prog := [{
+      locals := [("table", "Map<u8>", .own), ("bytes", "Array<u8>", .own), ("k", "Range<u8>", .ref),
+        ("h", "Shared", .own), ("v", "u64", .ref)],
+      syms,
+      nodes := [
+        nd [.init "table" (.leaf (lit (.emptyMap 0)))] [1],
+        nd [.init "bytes" (.leaf (lit source))] [2],
+        nd [.formRange "k" (B "bytes") 1 3] [3],
+        nd (between ++ [.scopeExit []]) [4],
+        nd [.share "h" (.leaf (lit (u 1))) "u64"] [5],
+        nd [.atomicBegin "v" (B "h") [entry]] [6],
+        nd [.atomicEnd "v"] [7],
+        nd [.scopeExit [["v"]]] [8],
+        nd [.scopeExit [["table", "bytes", "k", "h"]]] [9],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 1 3), (0, .leLen 3 (B "bytes"))] }
+
+#eval expectEq "a guard's key captured from a reference to bytes, and from no binding"
+  ([[(5, "k")], []].map fun syms => (rejectionsOf (guarded syms), premisesMissed (guarded syms)))
+  [([], []), ([], ["callsTyped"])]
+
+/-! ## What a row or a guard attempts with a key
+
+A row that is stuck is compared with its node up to the access it is stuck
+at, so the reads of a key are compared there as in a completed row. -/
+
+/-- Whether the row at the use of the entry attempts its node's accesses. -/
+private def attempts (use : Use) (patch : Row Pt → Row Pt) : Option Bool := do
+  let L := { keyed use 1 3 with patch := [((0, 4), patch)] }
+  let (m, _, _) ← stepAt L (0, 4)
+  return OwnStuck.attemptsAt L m fun _ s => if s == 5 then Sparse.index [97, 255] else s.own
+
+#eval expectEq "each byte attempted once, in order"
+  ([Use.form, .assign].map fun use => attempts use (withReads fun p q k => .read p fun x => .read q (k x)))
+  [some true, some true]
+#eval expectEq "the bytes attempted in another order"
+  ([Use.form, .assign].map fun use => attempts use (withReads fun p q k => .read q fun y => .read p fun x => k x y))
+  [some false, some false]
+
+-- A valid reference holds the key, though no reference is a live owner; the
+-- checker does not judge the key of a guard, so this premise alone refuses it.
+#eval expectEq "a key's reference before and after a write that ends it"
+  ([keyed .form 1 3, guarded [(5, "k")], guarded [(5, "k")] [.assign (B "bytes") (.leaf (lit source))]].map fun L =>
+    (rejectionsOf L, programPlacesNamed cells L.pr L.prog)) [([], true), ([], true), ([], false)]
 
 /-! ## The read of a segment's index -/
 

@@ -93,6 +93,7 @@ structure TRow where
   releaseAction : Bool := false
   state : Option String := none
   keyed : Bool := false
+  readOnly : Bool := false
 
 /-- The types the fixtures name, each the type of a case it transcribes. -/
 def rows : List TRow := [
@@ -102,6 +103,7 @@ def rows : List TRow := [
   { name := "bool", copy := true, variants := [[], []] },
   { name := "Status", copy := true, fields := ["u8"] },
   { name := "Shared", handle := true, releaseAction := true, state := some "u64" },
+  { name := "SharedRead", handle := true, releaseAction := true, state := some "u64", readOnly := true },
   { name := "Shared<u8>", handle := true, releaseAction := true, state := some "u8" },
   { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
   { name := "Shared<Outer>", handle := true, releaseAction := true, state := some "Outer" },
@@ -205,6 +207,7 @@ def cells : TypeCells T where
   word := "u64"
   state t := (row t).state
   keyed t := (row t).keyed
+  readOnly t := (row t).readOnly
 
 /-! ## Values -/
 

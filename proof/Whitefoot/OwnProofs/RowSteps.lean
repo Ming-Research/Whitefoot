@@ -203,7 +203,8 @@ end
 section
 variable {Ty : Type}
 
-private theorem access_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
+/-- A row's access and the static access at its index match. -/
+theorem accessesMatch_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
     {dest : List Place} (pre : List Access) (a : Access) (post : List Access) :
     ∀ (before : Nat → Option Store) (ss : List (SAccess Ty)),
       accessesMatch tc val entry before act dest (pre ++ a :: post) ss = true →
@@ -229,7 +230,7 @@ private theorem access_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} 
 /-- The access a step makes after the records `acc ++ pre` is at the written
 place of the static access at its index (`accessHeld`), in the store before
 it, given the walk of the held accesses from the records `acc` on. -/
-private theorem held_at [DecidableEq Ty] {rt : Store → Root → Option Ty} {c : Ctx Ty} {val : Valuation} {entry : Store}
+theorem accessesHeld_at [DecidableEq Ty] {rt : Store → Root → Option Ty} {c : Ctx Ty} {val : Valuation} {entry : Store}
     {before : Nat → Option Store} {act : ActId}
     {a : Access} {v : Option Held} {post : List RowEvent} {sa : SAccess Ty} (pre : List RowEvent) :
     ∀ (acc : List RowEvent) (ss : List (SAccess Ty)),
@@ -780,9 +781,9 @@ theorem RowAccess.matched {d : RowRun C P Ty} (x : RowAccess d) : x.Matched := b
     rw [he, hadd]
     simp only [List.append_assoc, List.cons_append]
   rw [hacc] at hm
-  obtain ⟨sa, hi, hs⟩ := access_at _ _ _ _ _ hm
+  obtain ⟨sa, hi, hs⟩ := accessesMatch_at _ _ _ _ _ hm
   rw [hrecs] at hheld
-  have hh := held_at x.prior [] _ hheld hi
+  have hh := accessesHeld_at x.prior [] _ hheld hi
   rw [List.nil_append] at hh
   have hb := x.path.storeBefore
   rw [hb, Option.any_some] at hs hh

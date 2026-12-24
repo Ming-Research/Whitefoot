@@ -1211,6 +1211,11 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
     | _, _ => false
   | _ => true
 
+/-- The places an atomic statement's guard reads, through its binding. -/
+def Ev.guardPlaces : Ev Ty → List (RPlace Ty)
+  | .atomicBegin _ _ g => g
+  | _ => []
+
 /-- Whether the symbol of each key step a place writes is captured from a
 declared reference to a range of primitive elements, the byte run a map's
 subscript takes [OP-4]. Every other step takes no key. -/
@@ -1227,7 +1232,7 @@ its bindings (`evTyped`) [FN-1, FN-6, FN-10, OP-12, OWN-13, TYPE-8, EXEC-2].
 Every slot path, including those in value operands, has a typed root and
 the storage type required at each step (`stepsTyped`). Each step agrees
 with its base type's layout (`layoutTyped`) [TYPE-2], and each key step
-takes a reference to bytes (`keysTyped`) [OP-4]. This also covers
+takes a reference to bytes (`keysTyped`) [OP-4], in a guard's places too. This also covers
 the implicit range of a formation and the last slot of a pop.
 
 `RealizesProgram` takes this premise over chapter 7's view. Once #762 reads
@@ -1246,7 +1251,7 @@ def callsTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
     match prog[fn]? with
     | some b => b.nodes.all fun node => node.evs.all fun e =>
         evTyped tc prog fn b e && e.places.all (stepsTyped tc b) && e.places.all (layoutTyped tc b) &&
-          e.places.all (keysTyped tc b)
+          (e.places ++ e.guardPlaces).all (keysTyped tc b)
     | none => true
 
 /-- The event and each of its operands are typed at the same program point. -/
@@ -1403,11 +1408,6 @@ def Body.atomicBinders (b : Body Ty) : List String :=
   b.nodes.flatMap fun node => node.evs.filterMap fun
     | .atomicBegin x _ _ => some x
     | _ => none
-
-/-- The places an atomic statement's guard reads, through its binding. -/
-def Ev.guardPlaces : Ev Ty → List (RPlace Ty)
-  | .atomicBegin _ _ g => g
-  | _ => []
 
 /-- Whether a node is the end of the atomic statement whose binding is `x`,
 and nothing else. -/
