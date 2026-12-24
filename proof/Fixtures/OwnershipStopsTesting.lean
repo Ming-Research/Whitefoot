@@ -215,9 +215,10 @@ def assignsEntry (v : Owned) (e : T := "u64") : Lowered :=
           nd [.scopeExit [["m"]]] [3],
           nd [retStatus 0] []] }] }
 
-#eval IO.println s!"Probe {[updatesEntry, assignsEntry].map fun f =>
-  [f (.agg false 1 (.full (u 5) .nil)), f (.agg true 1 (.full (u 5) .nil)),
-   f (.agg false 1 (.full (u 5) .nil)) "Three", f (.agg false 2 (.full (u 5) .nil)) "Three"].map fun L =>
+#eval IO.println s!"Probe {[updatesEntry (.agg false 1 (.full (u 5) .nil)), updatesEntry (.agg true 1 (.full (u 5) .nil)),
+   updatesEntry (.agg false 1 (.full (u 5) .nil)) "Three", updatesEntry (.agg false 2 (.full (u 5) .nil)) "Three",
+   assignsEntry (.agg false 1 (.full (u 5) .nil)), assignsEntry (.agg true 1 (.full (u 5) .nil)),
+   assignsEntry (.agg false 1 (.full (u 5) .nil)) "Three", assignsEntry (.agg false 2 (.full (u 5) .nil)) "Three"].map fun L =>
   ((OwnStops.stop L).map fun (w, s) => (w, reprStr s, reprStr (siteGroup s w)), missed L)}"
 
 def suspects : List (String × Lowered) :=
