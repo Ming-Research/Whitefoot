@@ -336,9 +336,9 @@ theorem unreceived {r : List Owned} (reach : R.Reached m) (running : RunningFram
   rcases CountRows.return_length reach running res with rfl | ⟨v, rfl⟩
   · rfl
   obtain ⟨fn, j, b, t, point, body, result, fits⟩ := declares reach running received res
-  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, runs, _, called, same, _⟩ :=
+  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, before, runs, _, called, same, _⟩ :=
     reach.returnSite running.2.1 running.2.2.1 stack
-  obtain ⟨fi, k, bi, nodei, ai, J⟩ := CountRows.judged ⟨reach.1, reach.2.1, runs.1, reach.2.2.2⟩ runs called
+  obtain ⟨fi, k, bi, nodei, ai, J⟩ := CountRows.judged before runs called
   have control := J.control
   unfold controlMatches at control
   generalize nodeReleases _ ai nodei.evs = pair at control
@@ -635,8 +635,7 @@ theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProg
   intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep walks
     starts edges owners
     m s why path step owned
-  have reach : R.Reached m := ⟨real, holds, path, consts⟩
-  have premises : R.premises m := ⟨real, holds, path, ExitHistory.recording reach, free m path, consts⟩
+  have premises : R.premises m := premises_of_realizes real holds consts keep walks starts m path (free m path)
   obtain ⟨site, hsite⟩ := site_of_stop step owned
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g hg =>
     ⟨step, owned, site, hsite, hg⟩

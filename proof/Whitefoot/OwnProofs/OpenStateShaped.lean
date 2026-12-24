@@ -878,7 +878,7 @@ theorem pending_states (reach : R.Reached m) (live : m.ended = none)
           obtain ⟨ob, found, dead⟩ := ExitHistory.pendingObjectsEnded reach st mem
             (⟨ObjKind.root .shared o', []⟩ : Place) walk .shared o' (by rw [hp]; exact List.mem_cons_self) rfl
           obtain ⟨ob', found', alive⟩ :=
-            statementObjectsLive_of_realizes reach.1 m reach.2.2.1 y hy o' (.inl ho)
+            reach.statementsLive y hy o' (.inl ho)
           rw [found] at found'
           obtain rfl := Option.some.inj found'
           rw [dead] at alive
@@ -1082,7 +1082,7 @@ end Waits
 
 /-- A step of a strand keeps the fit of the states strands hold. -/
 theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m) {s : StrandId}
-    {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m')
+    {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m') (after : R.Reached m')
     (hss : stepStrand R.code R.env m s = .next m₂ e) : OpenFit R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -1120,7 +1120,7 @@ theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
             ⟨mem, hfr, hmode, shape.redirect, hp, rf,
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
-          exact control_fit reach run old ⟨reach, run.agree, hs, step, run.share, run⟩ running hfr res S hss
+          exact control_fit reach run old ⟨reach, run.agree, hs, step, run.share, run, after.2.2.2.2⟩ running hfr res S hss
     · exact joining_fit reach old hend hs hcomp hexh hp hmode hfr hjoin hss
     · exact atomic_fit reach run old hend hs hcomp hexh hp hmode hfr hh0 hwait hss
 
@@ -1132,7 +1132,7 @@ theorem reaches_of_agreed (run : R.AgreedRun m) : Reaches R.code R.env (Machine.
 /-- At every machine of an agreed run the state of each object a strand holds
 has its statement's type, but at the places the frames called from inside the
 statement write on their return. -/
-theorem openFit {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) : OpenFit R m := by
+theorem openFit (reach : R.Reached m) (run : R.AgreedRun m) : OpenFit R m := by
   induction run with
   | start _ _ =>
     intro y hy
@@ -1140,7 +1140,7 @@ theorem openFit {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m
     subst hy
     exact ⟨statesFit_none, fun _ set => by cases set⟩
   | @step m m' src run step _ _ old =>
-    have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
+    have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → OpenFit R x → OpenFit R y := by
       intro x y hs ht fit z hz
       rw [hs] at hz
@@ -1158,11 +1158,11 @@ theorem openFit {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m
         · exact (Option.some.inj next).symm
         · cases next
       rw [eq]
-      exact carry (x := u) rfl rfl (step_fit here run old taken hu)
+      exact carry (x := u) rfl rfl (step_fit here run (old here) taken reach hu)
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
-      exact carry hs ht old
+      exact carry hs ht (old here)
 
 /-- A strand that is read-only is inside statements on read-only handles only
 [SHARE-2]. -/

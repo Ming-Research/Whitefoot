@@ -400,10 +400,10 @@ effect. -/
 private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o : ObjId} {hd : Atomic}
     {seen : List (Held × Nat)} {next : P} (hfr : st.frames = g :: rest) (hm : st.mode = .atomic o hd seen next)
     (free : st.holding = []) (waits : Strands.AtomicWait R.prog R.nodeOf g next) : R.AllAgree m' := by
-  have reached := RowControl.next_reached hfrom
+  have reached := hfrom.next_reached
   have reach := hfrom.1
   have hs := hfrom.2.2.1
-  have run := hfrom.2.2.2.2.2
+  have run := hfrom.2.2.2.2.2.1
   have taken := hfrom.2.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have sid : st.id = s := ExitOthers.strand_id hs

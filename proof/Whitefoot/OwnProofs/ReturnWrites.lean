@@ -378,14 +378,14 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
     exact agree.1.2.2
   have src : Source b g.act a.live (StateHeld.Opened d.R g) d.m.store q := by
     obtain ⟨_, _, fi', k, next', bg, nodeg, prev, sid, caller, site, post, events, entry, args, pointg, edge, bodyg,
-      atNodeg, runs, pointSite, act, res, kept, kind⟩ := d.reached.savedResult live found stack d.point d.body saved
+      atNodeg, called, runs, pointSite, act, res, kept, kind⟩ := d.reached.savedResult live found stack d.point d.body saved
     rw [here.waits.point] at pointg
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj pointg)
     rw [here.waits.body] at bodyg
     obtain rfl := Option.some.inj bodyg
     rcases kind with ⟨as, ws, name, last, _, rfl⟩ | ⟨p, as, ws, last, _⟩
     · exact .inr (.inl ⟨name, rfl, fun _ => d.reached.result_live here.waits.body atNodeg edge last here.waits.state⟩)
-    · exact site_source d.reached runs pointSite here.waits.body atNodeg edge act res kept last here.waits.state
+    · exact site_source called runs pointSite here.waits.body atNodeg edge act res kept last here.waits.state
         fun _ _ param row => entry_reference agree param row
   have fixed : ∀ c, q.root ≠ .constant c := by
     intro c eq

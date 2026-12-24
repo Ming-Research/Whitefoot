@@ -1,7 +1,7 @@
 import Whitefoot.StopStatements
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.WalkOrder
-import Whitefoot.OwnProofs.ExitHistory
+import Whitefoot.OwnProofs.CountedRuns
 
 /-!
 # The groups of chapter 7's stuck reasons (part L4)

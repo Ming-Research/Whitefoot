@@ -769,7 +769,7 @@ private def CalledBy (R : Realized C P Ty) (entries : Store → ActId → Prop) 
   | [] => dests = [] ∧ ∀ i b, fn = some i → R.prog[i]? = some b → ∀ x ty, (x, ty, BindMode.ref) ∉ b.params
   | g :: _ =>
     ∃ m s st f store evs entry args,
-      RunningFrame R.code R.env m s st f ∧ f.act = g.act ∧
+      R.Reached m ∧ RunningFrame R.code R.env m s st f ∧ f.act = g.act ∧
       R.result m st f = .ok store evs (.call entry args dests g.point) ∧
       (R.nodeOf entry).map Prod.fst = fn ∧ entries m.store g.act
 
@@ -780,18 +780,16 @@ private def EntriesRecorded (u : Store) (t : History) (s : Store) (a : ActId) : 
     ExitHistory.RootPoints u a (entryName x) r →
     ∃ w, s.root? (.binding a (entryName x)) = some w ∧ w.targets = some ts ∧ w.support = support
 
-omit [DecidableEq Ty] in
 private theorem CalledBy.mono {p q : Store → ActId → Prop} {fn : Option Nat} {dests : List Place}
     {rest : List (Frame P)} (h : CalledBy R p fn dests rest) (weaken : ∀ g ∈ rest, ∀ s, p s g.act → q s g.act) :
     CalledBy R q fn dests rest := by
   cases rest with
   | nil => exact h
   | cons g gs =>
-    obtain ⟨m, s, st, f, store, evs, entry, args, run, act, res, callee, entries⟩ := h
-    exact ⟨m, s, st, f, store, evs, entry, args, run, act, res, callee,
+    obtain ⟨m, s, st, f, store, evs, entry, args, reach, run, act, res, callee, entries⟩ := h
+    exact ⟨m, s, st, f, store, evs, entry, args, reach, run, act, res, callee,
       weaken g List.mem_cons_self _ entries⟩
 
-omit [DecidableEq Ty] in
 private theorem CalledBy.keep {fn : Option Nat} {dests : List Place} {rest : List (Frame P)}
     (h : CalledBy R (EntriesRecorded u t) fn dests rest)
     (hk : ∀ g ∈ rest, FrameSteps.Holds u t v t' g.act) : CalledBy R (EntriesRecorded v t') fn dests rest := by
@@ -840,7 +838,6 @@ private theorem row_stays {ctl : Control P} (reach : R.Reached m) (run : Running
   simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at typed
   exact typed.1
 
-omit [DecidableEq Ty] in
 private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : Control P} {fn j : Nat}
     {node : Node Ty} (point : R.nodeOf f.point = some (fn, j))
     (stays : Strands.ControlStays R.nodeOf fn node ctl)
@@ -960,7 +957,7 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
     exact fun eq => Nat.ne_of_lt lt (congrArg Prod.snd eq)
   call := @fun m s st f _ u es entry _ args _ _ reach run _ res _ after store _ => by
     have kept := call_entries_recorded reach run res after store
-    exact ⟨m, s, st, f, u, es, entry, args, run, rfl, res, rfl, kept⟩
+    exact ⟨m, s, st, f, u, es, entry, args, reach, run, rfl, res, rfl, kept⟩
   start reach run _ res _ _ _ _ := ⟨rfl, start_values reach run res⟩
 
 /-- The saved call of each frame, with the caller's entry references read in
@@ -1016,7 +1013,6 @@ def StackBelow (R : Realized C P Ty) (now : Store) : Nat → List (Frame P) → 
     CalledBy R (fun s a => CallScope.EntriesFrom s now a) ((R.nodeOf f.point).map Prod.fst) f.dests fs ∧
     StackBelow R now f.act.2 fs
 
-omit [DecidableEq Ty] in
 theorem StackBelow.lt {now : Store} {n : Nat} {fs : List (Frame P)} (h : StackBelow R now n fs) :
     ∀ f ∈ fs, f.act.2 < n := by
   induction fs generalizing n with
@@ -1028,7 +1024,6 @@ theorem StackBelow.lt {now : Store} {n : Nat} {fs : List (Frame P)} (h : StackBe
     · exact h.2.1
     · exact Nat.lt_trans (ih h.2.2.2 f hf) h.2.1
 
-omit [DecidableEq Ty] in
 private theorem stackBelow {now : Store} {fs : List (Frame P)} : ∀ {n : Nat},
     fs.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) → (∀ g ∈ fs, g.origin = g.act.1) →
     (∀ g ∈ fs, g.act.2 < n) → Calls R now fs → StackBelow R now n fs := by
@@ -1076,7 +1071,6 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f g : Frame P} {fs : List (Frame P)}
   {store : Store} {evs : List RowEvent}
 
-omit [DecidableEq Ty] in
 /-- The activations of a stack's frames decrease. -/
 private theorem StackBelow.order : ∀ {now : Store} {n : Nat} {frames : List (Frame P)}, StackBelow R now n frames →
     frames.Pairwise (fun f g => g.act.2 < f.act.2)
@@ -1701,7 +1695,7 @@ theorem Realized.Reached.returnSite (h : R.Reached m) (live : m.ended = none) (f
     (hs : st.frames = f :: g :: fs) :
     (∀ p, st.reached p = p) ∧ (∀ u ∈ g :: fs, u.act ≠ f.act) ∧
     ∃ prev sid caller site post events entry args,
-      RunningFrame R.code R.env prev sid caller site ∧ site.act = g.act ∧
+      R.Reached prev ∧ RunningFrame R.code R.env prev sid caller site ∧ site.act = g.act ∧
       R.result prev caller site = .ok post events (.call entry args f.dests g.point) ∧
       (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst ∧
       CallScope.EntriesFrom prev.store m.store g.act := by
@@ -1721,7 +1715,7 @@ theorem Realized.Reached.returnSite (h : R.Reached m) (live : m.ended = none) (f
 theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: fs) :
     (∀ p, st.reached p = p) ∧ (∀ u ∈ g :: fs, u.act ≠ f.act) ∧
     ∃ prev sid caller site post events entry args,
-      RunningFrame R.code R.env prev sid caller site ∧ site.act = g.act ∧
+      R.Reached prev ∧ RunningFrame R.code R.env prev sid caller site ∧ site.act = g.act ∧
       R.result prev caller site = .ok post events (.call entry args f.dests g.point) ∧
       (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst ∧
       CallScope.EntriesFrom prev.store m.store g.act :=
@@ -1776,7 +1770,7 @@ def Realized.ResultSite (R : Realized C P Ty) (now : Store) (g : Frame P) (fn : 
   ∃ prev sid caller site post events entry args,
     R.nodeOf g.point = some (fi, next) ∧ (next ∈ node.succ ∨ node.back = some next) ∧
     R.prog[fi]? = some b ∧
-    b.nodes[k]? = some node ∧ RunningFrame R.code R.env prev sid caller site ∧
+    b.nodes[k]? = some node ∧ R.Reached prev ∧ RunningFrame R.code R.env prev sid caller site ∧
     R.nodeOf site.point = some (fi, k) ∧ site.act = g.act ∧
     R.result prev caller site = .ok post events (.call entry args [d] g.point) ∧
     CallScope.EntriesFrom prev.store now g.act ∧
@@ -1792,7 +1786,7 @@ theorem Realized.Reached.savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
     (h : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st) (hs : st.frames = f :: g :: fs)
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some cb)
     (hd : f.dests = [d]) : ∃ t, cb.result = some t ∧ R.ResultSite m.store g fn d t := by
-  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hrun, hact, hr, heq, kept⟩ :=
+  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hprev, hrun, hact, hr, heq, kept⟩ :=
     h.returnSite live found hs
   obtain ⟨fi, k, hsite, hz⟩ := realizes_at h.1 hrun
   unfold Realized.result at hr
@@ -1840,7 +1834,7 @@ theorem Realized.Reached.savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
             have htu : t = u := beq_iff_eq.mp hty.2.1
             subst u
             refine ⟨t, rfl, fi, k, next, b, node, prev, sid, caller, site, post, events, entry, args,
-              hresume, edge, hbody, hnode, hrun, hsite, hact, hr, kept, .inl ⟨eargs, writes, name, he, hdecl, ?_⟩⟩
+              hresume, edge, hbody, hnode, hprev, hrun, hsite, hact, hr, kept, .inl ⟨eargs, writes, name, he, hdecl, ?_⟩⟩
             rw [hdest, hact]
   · rename_i p i eargs writes he
     simp only [Bool.and_eq_true] at hh
@@ -1858,7 +1852,7 @@ theorem Realized.Reached.savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
       rw [hi] at he
       obtain ⟨⟨⟨hlayout, hresult⟩, _⟩, _⟩ := hty
       refine ⟨t, beq_iff_eq.mp hresult, fi, k, next, b, node, prev, sid, caller, site, post, events,
-        entry, args, hresume, edge, hbody, hnode, hrun, hsite, hact, hr, kept,
+        entry, args, hresume, edge, hbody, hnode, hprev, hrun, hsite, hact, hr, kept,
         .inr ⟨p, eargs, writes, he, hp, hlayout, hvariant, hsel⟩⟩
   · cases hh
 
@@ -1872,7 +1866,7 @@ private theorem toList_short (o : Option Place) : o.toList = [] ∨ ∃ d, o.toL
 update's one place. -/
 theorem Realized.Reached.savedDests (h : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
     (hs : st.frames = f :: g :: fs) : f.dests = [] ∨ ∃ d, f.dests = [d] := by
-  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hrun, _, hr, _⟩ :=
+  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, _, hrun, _, hr, _⟩ :=
     h.returnSite live found hs
   obtain ⟨fi, k, _, hz⟩ := realizes_at h.1 hrun
   unfold Realized.result at hr
