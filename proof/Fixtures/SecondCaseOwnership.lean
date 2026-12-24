@@ -1,6 +1,5 @@
 import Whitefoot.SecondCaseOwnership
 import Whitefoot.SecondCaseProof.Acceptance
-import Fixtures.BoundContextSchedules
 import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseRealizes
 
@@ -64,11 +63,3 @@ theorem ownership (holes : NoHoleObserved)
     m s st f f.point.1 f.point.2 run.1 record.1.1.1.2 (clean reach) run rfl
 
 end SecondCaseRuns.LoweredWalk
-
-#standard_axioms_only SecondCaseRuns.LoweredWalk.walked SecondCaseRuns.LoweredWalk.realizes
-  SecondCaseRuns.LoweredWalk.statements_live
-  SecondCaseRuns.LoweredWalk.covered SecondCaseRuns.LoweredWalk.reads SecondCaseRuns.LoweredWalk.sound
-  SecondCaseRuns.LoweredWalk.bounds SecondCaseRuns.LoweredWalk.operands SecondCaseRuns.LoweredWalk.agrees
-  SecondCaseRuns.LoweredWalk.direct
-  SecondCaseRuns.LoweredWalk.answers SecondCaseRuns.LoweredWalk.final_state SecondCaseRuns.LoweredWalk.ends
-  SecondCaseRuns.LoweredWalk.ownership

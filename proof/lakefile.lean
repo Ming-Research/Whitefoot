@@ -16,7 +16,7 @@ lean_lib Whitefoot where
   precompileModules := true
 
 -- Building `StandardAxioms` fails when any declaration of either model
--- depends on an axiom beyond Lean's standard three.
+-- or of `Fixtures` depends on an axiom beyond Lean's standard three.
 @[default_target]
 lean_lib StandardAxioms
 

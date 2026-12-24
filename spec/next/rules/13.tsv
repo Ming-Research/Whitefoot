@@ -1,5 +1,5 @@
 old	part	disposition	new	item	note
-DIAG-1	1-17	keep	DIAG-1	S10	the location encodings, now with the designators a Rejection line names, and the payload fields every rule shares
+DIAG-1	1-17	keep	DIAG-1	S10	the location encodings, now with the designators a Rejection line names, and the payload fields every rule shares, a residual naming also what a join left unbounded past the first 512 (#1754 parts-ceiling)
 DIAG-1	26-27	merge	DIAG-4	S10	segment judgment's three named steps, each scanning a segment whole and gated on the earlier steps for that segment, the segment's rejection coming from the first step that rejects; graph formation judges each graph record it reads by stages 2 to 4 alone before its own judgments, and the segments of one graph record are reported together
 DIAG-1	29-31	merge	DIAG-4	S10	segments judged independently and their rejections reported together, or a non-language failure alone
 DIAG-1	33-35	merge	DIAG-4	S10	the complete derivation, the canonical rendering and the later stages each admitted by the success of the earlier; the start production the complete derivation keeps is GRAM-2's (see its row for line 28)

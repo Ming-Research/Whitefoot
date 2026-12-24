@@ -4,7 +4,6 @@ import Fixtures.OwnershipAtomicRealizesWalk3
 import Fixtures.OwnershipAtomicRealizesWalk4
 import Fixtures.OwnershipAtomicRealizesWalk5
 import Fixtures.OwnershipAtomicRealizesWalk6
-import Fixtures.BoundContextSchedules
 import Fixtures.LoweringWalks
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.WalkOrder
@@ -320,16 +319,5 @@ def handleElsewhere : Lowered := patched firstAtomic (0, 3) fun
 -- The top's check reads the list of paths: without its last path, it is false.
 #guard !walkTop firstAtomic ({} : Env).unordered (realizedTest firstAtomic) raceFreeEnd
   firstAtomicFrontier.dropLast 16 [] (Machine.start firstAtomic)
-
-#standard_axioms_only OwnFixture.cells_lawful OwnFixture.insOf_eq OwnFixture.firstAtomic_static
-  OwnFixture.firstAtomic_insAgree OwnFixture.firstAtomic_rebound OwnFixture.firstAtomic_consts
-  OwnFixture.firstAtomic_walk OwnFixture.firstAtomic_creationTypes OwnFixture.firstAtomic_realizes
-  OwnFixture.firstAtomic_premises
-  OwnFixture.firstAtomic_releaseWalkOrder OwnFixture.firstAtomic_top OwnFixture.firstAtomic_subtrees
-  OwnFixture.subtreesFrom_end OwnFixture.realizedTest_parts OwnFixture.realizedTest_live
-  Kernel.realizes_of_walk Kernel.runPremises_of_walk
-  Kernel.capturesKept_const Kernel.stepClause_of_walk Kernel.nodeAtIns_eq Kernel.stepRealizes_eq_at
-  Kernel.walk_of_split Kernel.walk_of_split_at Kernel.statementObjectsLive_of_walk
-  Kernel.statementObjectsLiveB_iff Kernel.terminate_objects
 
 end OwnFixture

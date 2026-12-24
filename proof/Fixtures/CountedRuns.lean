@@ -1,4 +1,3 @@
-import Fixtures.BoundContextSchedules
 import Whitefoot.OwnProofs.CountedRuns
 
 /-!
@@ -24,6 +23,3 @@ example {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (reached_of_realizes real holds constants keeps exits starts m reach).2.2⟩
 
 end OwnFixture
-
-#standard_axioms_only Kernel.reached_of_realizes Kernel.statementObjectsLive_of_realizes
-  Kernel.premises_of_realizes

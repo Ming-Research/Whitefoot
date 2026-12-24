@@ -159,6 +159,7 @@ import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
+import Fixtures.CleanupTransfer
 import Fixtures.FrameReads
 import Fixtures.ExchangeCounterexamples
 import Fixtures.ExchangeUnsafe
@@ -167,6 +168,9 @@ import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
+import Fixtures.RaceParts
+import Fixtures.RacePartCases
+import Fixtures.NestingLevels
 import Fixtures.MemberTransfer
 import Fixtures.MemberRows
 import Fixtures.JoinHandleProof
@@ -175,6 +179,7 @@ import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
+import Fixtures.JoinPartBounds
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.OpCounterexamples
@@ -198,6 +203,10 @@ import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
 import Fixtures.RunReferencesTesting
 import Fixtures.StuckOwners
+import Fixtures.OwnershipStuckRows
+import Fixtures.StopSites
+import Fixtures.StopReasons
+import Fixtures.OwnershipStopsTesting
 import Fixtures.SafetyControls
 import Fixtures.StatementStepsTesting
 import Fixtures.StatementStepsCorners
