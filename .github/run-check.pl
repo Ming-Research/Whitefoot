@@ -73,7 +73,7 @@ sub registered_stage_groups {
 # later one finds the record and leaves it, since the owner stops only once.
 sub record_stage_deadline {
     my ($label) = @_;
-    if (sysopen my $stop, "$lock/stop", O_CREAT | O_EXCL | O_WRONLY, 0600) {
+    if (sysopen my $stop, "$lock/stop", O_CREAT | O_WRONLY, 0600) {
         print {$stop} "$label\n";
         close $stop or warn "close $lock/stop: $!\n";
     } elsif (!$!{EEXIST}) {
