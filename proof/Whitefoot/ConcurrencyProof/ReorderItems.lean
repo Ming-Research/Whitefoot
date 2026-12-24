@@ -94,7 +94,7 @@ theorem bare_of_alike (h : Machine.AlikeButCleanup m n) : Bare m n := by
   exact same
 
 /-- What a step of the view of the cleanups leaves. -/
-structure Leaves (w w' : View) : Prop where
+structure Leaves (w w' : CleanupOrder.View) : Prop where
   states : ∀ i, w'.root (.state i) = w.root (.state i)
   kinds : ∀ x, (w'.obj x).map Obj.kind = (w.obj x).map Obj.kind
   objects : ∀ x ob, ob.kind = .shared → (w'.obj x = some ob ↔ w.obj x = some ob)
@@ -106,7 +106,7 @@ theorem unsharedRoot {ob : Obj} (kind : ob.kind ≠ .shared) (o : ObjId) :
   | frozen => exact ⟨o, .inl rfl⟩
   | word => exact ⟨o, .inr rfl⟩
 
-theorem viewLeaves {w w' : View} {o : ObjId} (g : w.Good) (e : w.step o = some w') : Leaves w w' := by
+theorem viewLeaves {w w' : CleanupOrder.View} {o : ObjId} (g : w.Good) (e : w.step o = some w') : Leaves w w' := by
   rcases g.cases e with ⟨ob, walk, at', rfl⟩ | ⟨ob, walk, h, at', rfl⟩
   · refine ⟨fun _ => rfl, fun x => ?_, fun x ob' kind => ?_⟩
     · rw [View.afterEnd_obj]
@@ -154,7 +154,7 @@ theorem viewLeaves {w w' : View} {o : ObjId} (g : w.Good) (e : w.step o = some w
             cases same
             exact absurd kind shared
 
-theorem pathLeaves {w w' : View} {os : List ObjId} (path : Confluence.Path View.step w os w') :
+theorem pathLeaves {w w' : CleanupOrder.View} {os : List ObjId} (path : Confluence.Path View.step w os w') :
     w.Good → Leaves w w' := by
   induction path with
   | nil w => exact fun _ => ⟨fun _ => rfl, fun _ => rfl, fun _ _ _ => .rfl⟩
@@ -474,6 +474,19 @@ theorem fit_of {src : StepSource} (reach : Reaches c env.unordered (Machine.star
 theorem startDrained : Drained c env (Machine.start c : Machine P).drain :=
   ⟨(drain_distinct (distinct_of_reaches (c := c) (env := env.unordered) (.refl _))).1, _, .refl _, .refl _⟩
 
+/-- A step to a machine the host has not terminated is not its termination,
+and is from one it has not terminated. -/
+theorem notTermination {E : Env} {src : StepSource} (reach : Reaches c E (Machine.start c) m)
+    (step : stepAt c E m src = some n) (going : ¬ HostTerminated n) : src ≠ .terminate ∧ ¬ HostTerminated m := by
+  have trace := trace_step reach step
+  refine ⟨?_, fun ⟨e, he, rest⟩ => going ⟨e, by rw [trace]; exact List.mem_append_left _ he, rest⟩⟩
+  rintro rfl
+  simp only [stepAt] at step
+  split at step
+  · obtain ⟨status, tr, _⟩ := terminated (counted reach).record step
+    exact going ⟨_, by rw [tr]; exact List.mem_append_right _ (List.mem_singleton.mpr rfl), status, rfl⟩
+  · cases step
+
 /-- An execution that the host has not terminated is a path of items. -/
 theorem projected (hT : CleanupTransfers) (hp : CleanupPremises c env)
     (reach : Reaches c env.unordered (Machine.start c) m) : ¬ HostTerminated m →
@@ -489,15 +502,8 @@ theorem projected (hT : CleanupTransfers) (hp : CleanupPremises c env)
   · exact fun _ => ⟨[], _, .nil _, .refl _, fun _ h => (by cases h), fun _ _ => rfl⟩
   · intro m n src reach ih step going
     have trace := trace_step reach step
-    have no : src ≠ .terminate := by
-      rintro rfl
-      simp only [stepAt] at step
-      split at step
-      · obtain ⟨status, tr, _⟩ := terminated (counted reach).record step
-        exact going ⟨_, by rw [tr]; exact List.mem_append_right _ (List.mem_singleton.mpr rfl), status, rfl⟩
-      · cases step
-    obtain ⟨w, d, path, alike, fits, follows⟩ := ih fun ⟨e, he, rest⟩ =>
-      going ⟨e, by rw [trace]; exact List.mem_append_left _ he, rest⟩
+    obtain ⟨no, before⟩ := notTermination reach step going
+    obtain ⟨w, d, path, alike, fits, follows⟩ := ih before
     have live := live_of_step step
     have one : Reaches c env.unordered m n := .step _ _ _ _ step (.refl _)
     obtain ⟨cleans, steps⟩ := hT.2.2.1 C P c env m n src hp reach step

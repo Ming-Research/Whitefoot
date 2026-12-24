@@ -138,7 +138,7 @@ theorem runs_completes (hp : CleanupPremises c env) (h : Runs c env m w n) :
       exact ⟨i, List.mem_cons_of_mem _ hi, eq⟩
 
 /-- An item's strand is above its origin, and late where the origin is. -/
-theorem Given.itemStrand (G : Given c env J T b) (h : Runs c env m w n)
+theorem itemStrand (h : Runs c env m w n)
     (reach : Reaches c env.unordered (Machine.start c) m) (toEnd : Reaches c env.unordered n q)
     (like : Bare b q) (hi : i ∈ w) :
     i.strand <+: i.origin ∧ (ReorderTree.Late b i.strand ↔ ReorderTree.Late b i.origin) := by
@@ -237,7 +237,7 @@ theorem Given.serialRuns (G : Given c env J T b) (like : Bare b q) (h : Runs c e
     have tail := ih reach₂ toEnd rest sorted' (fun i hi => early i (List.mem_cons_of_mem _ hi)) future
     have earlyX : ¬ ReorderTree.Late b x.strand := fun late =>
       early x List.mem_cons_self
-        (((Given.itemStrand G whole reach toEnd like List.mem_cons_self).2).mp late)
+        (((itemStrand whole reach toEnd like List.mem_cons_self).2).mp late)
     have ahead : ∀ a z, Sib b a z → z <+: x.origin → Open m a → ¬ Open b a → False := by
       intro a z sib pre op done
       have later : ∀ j ∈ w ++ rest, a <+: j.origin → False := fun j hj sub =>
@@ -246,7 +246,7 @@ theorem Given.serialRuns (G : Given c env J T b) (like : Bare b q) (h : Runs c e
       · obtain ⟨j, hj, sub⟩ := future a still done
         exact later j (List.mem_append_right _ hj) sub
       · obtain ⟨i, hi, eq⟩ := runs_completes G.premises whole reach op still
-        have under := (Given.itemStrand G whole reach toEnd like hi).1
+        have under := (itemStrand whole reach toEnd like hi).1
         rw [eq] at under
         rcases List.mem_cons.mp hi with rfl | hi
         · exact G.tree.apart sib under pre
@@ -360,7 +360,7 @@ structure Serial (c : C) (env : Env) (b : Machine P) (sl tl : List Item) (k u : 
     u.trace.toList.filter (ordered f) = sl.flatMap fun x => x.label.events.filter (ordered f)
   opens : ∀ a, Open u a → ¬ Open b a → ∃ j ∈ tl, a <+: j.origin
 
-theorem Given.finished (G : Given c env J T b) (last : Machine.AlikeButCleanup b.drain n)
+theorem finished (last : Machine.AlikeButCleanup b.drain n)
     (calm : b.OwesNothing) (reach : Reaches c env.unordered (Machine.start c) q)
     (alike : Machine.AlikeButCleanup q.drain n) : q.drain.OwesNothing := by
   rw [drain_of_owesNothing calm] at last
@@ -417,7 +417,7 @@ theorem Given.serialPart (G : Given c env J T b)
     (sorted : Sorted (Sib b) (Open b) Item.origin (sl ++ tl)) (early : ∀ i ∈ sl, ¬ ReorderTree.Late b i.origin)
     (late : ∀ i ∈ tl, ReorderTree.Late b i.origin) : ∃ u, Serial c env b sl tl k u := by
   obtain ⟨u, runs, alike, distinct⟩ :=
-    expandPath G.cleanup G.premises first (.refl _) startDrained.1 (.refl _)
+    expandPath G.cleanup G.premises first (.refl _) (startDrained (env := env)).1 (.refl _)
   have reach := runs.reaches
   obtain ⟨q, after, alikeQ, _⟩ := expandPath G.cleanup G.premises second reach distinct alike
   have like : Bare b q := G.bareEnd last (reaches_append reach after.reaches) alikeQ
@@ -427,12 +427,12 @@ theorem Given.serialPart (G : Given c env J T b)
     intro a op done
     rw [open_bare like] at done
     obtain ⟨i, hi, eq⟩ := runs_completes G.premises after reach op done
-    exact ⟨i, hi, eq ▸ (Given.itemStrand G after reach (.refl _) like hi).1⟩
+    exact ⟨i, hi, eq ▸ (itemStrand after reach (.refl _) like hi).1⟩
   have serial := Given.serialRuns G like runs (.refl _) after.reaches tl sorted early opens
   have owed : ∀ t, Pend u t → ¬ ReorderTree.Late b t := by
     intro t owes
     rcases runs_pend runs (.refl _) owes with ⟨i, hi, rfl⟩ | bad
-    · exact fun h => early i hi ((Given.itemStrand G runs (.refl _) after.reaches like hi).2.mp h)
+    · exact fun h => early i hi ((itemStrand runs (.refl _) after.reaches like hi).2.mp h)
     · exact absurd bad start_calm
   have follows : ∀ f, Relevant b f →
       u.trace.toList.filter (ordered f) = sl.flatMap fun x => x.label.events.filter (ordered f) :=
@@ -462,8 +462,8 @@ theorem Given.serialPart (G : Given c env J T b)
     · intro st mem
       have look := strand?_of_nodup (distinct_of_reaches reachV).strands mem
       refine Classical.byContradiction fun owes => owes (Given.settled G reachV (fun s => own s trivial) after'
-        (like'.ended.symm.trans G.live) (Given.finished G last calm reachQ' alikeQ') look fun i hi eq => ?_)
-      have lateI := (Given.itemStrand G after' reachV (.refl _) like' hi).2.mpr (late i hi)
+        (like'.ended.symm.trans G.live) (finished last calm reachQ' alikeQ') look fun i hi eq => ?_)
+      have lateI := (itemStrand after' reachV (.refl _) like' hi).2.mpr (late i hi)
       rw [eq] at lateI
       exact owed st.id (pendClean clean reach ⟨st, look, owes⟩) lateI
     · rw [cleanupQuiet G.premises clean reach live ((rel.bare like').back reachV after'.reaches)]
@@ -496,14 +496,14 @@ theorem Given.latePart (G : Given c env J T b) (reach : Reaches c env.unordered 
   have steps := lateRuns (b := b) G.premises runs reach late
   by_cases calm : b.OwesNothing
   · obtain ⟨v, clean, _, owes, _⟩ :=
-      cleanupFinishes C P c env q G.premises reachQ live (Given.finished G last calm reachQ alikeQ)
+      cleanupFinishes C P c env q G.premises reachQ live (finished last calm reachQ alikeQ)
     obtain ⟨_, drained, same⟩ := cleaned G.premises clean reachQ live
     refine ⟨v, late_append steps (cleanLate clean fun v' s p _ next => ?_), reaches_append reachQ clean.reaches,
       drained.symm.trans alikeQ, distinct', fun _ => owes, fun f rel => ?_, like.trans same⟩
     · obtain ⟨y, look, still⟩ := pend_of_cleans next
       have lateS : ReorderTree.Late b s := by
         rcases runs_pend runs reach (pendClean p reachQ ⟨y, look, still⟩) with ⟨i, hi, rfl⟩ | old
-        · exact (Given.itemStrand G runs reach (.refl _) like hi).2.mpr (late i hi)
+        · exact (itemStrand runs reach (.refl _) like hi).2.mpr (late i hi)
         · exact owed calm s old
       exact late_iff.mp (late_above lateS (MemberBeside.ownerOf (reaches_append reachQ p.reaches) look).under)
     · rw [cleanupQuiet G.premises clean reachQ live (rel.bare (like.trans same))]

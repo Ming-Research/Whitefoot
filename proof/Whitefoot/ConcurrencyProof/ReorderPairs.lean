@@ -43,7 +43,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
 theorem Given.all (G : Given c env J T b) : ChoiceFaithful (P := P) c env.unordered J T :=
   G.facts.within (Env.Within.unordered G.quiet)
 
-theorem Given.tree (G : Given c env J T b) : Tree (Sib b) (Open b) := ReorderTree.tree G.all G.reach G.live
+theorem Given.tree (G : Given c env J T b) : SerialOrder.Tree (Sib b) (Open b) := ReorderTree.tree G.all G.reach G.live
 
 /-! ## The members' names on machines that agree but for cleanups -/
 
@@ -270,7 +270,7 @@ theorem Given.allowed (G : Given c env J T b) (last : Machine.AlikeButCleanup b.
   obtain ⟨k₁, stepG, rest⟩ := rest.uncons
   obtain ⟨k₂, stepY, rest⟩ := rest.uncons
   obtain ⟨p, runs, alikeP, distinctP⟩ :=
-    expandPath G.cleanup G.premises before (.refl _) startDrained.1 (.refl _)
+    expandPath G.cleanup G.premises before (.refl _) (startDrained (env := env)).1 (.refl _)
   have reachP := runs.reaches
   obtain ⟨m₁, m₂, lg, eg⟩ := G.expandItem reachP distinctP alikeP stepG
   obtain ⟨m₃, m₄, ly, ey⟩ := G.expandItem eg.reach₂ eg.distinct eg.alike stepY
@@ -386,7 +386,7 @@ theorem nth {f : Effect} : ∀ {es : List Effect} {k : Nat}, k < es.count f →
       | zero => exact ⟨0, rfl, rfl⟩
       | succ k =>
         rw [List.count_cons_self] at h
-        obtain ⟨i, at', count⟩ := nth (es := es) (k := k) (by omega)
+        obtain ⟨i, at', count⟩ := nth (f := a) (es := es) (k := k) (by omega)
         exact ⟨i + 1, at', by rw [List.take_succ_cons, List.count_cons_self, count]⟩
     · rw [List.count_cons_of_ne eq] at h
       obtain ⟨i, at', count⟩ := nth (es := es) h
@@ -454,8 +454,12 @@ theorem Given.together (G : Given c env J T b) (reach : Reaches c env.unordered 
   have like : Bare b q := G.bareEnd last (reaches_append reach₁ runsQ.reaches) alikeQ
   have sourceI : li.source = i.label.source := labelI.1.1
   have sourceJ : lj.source = j.label.source := labelJ.1.1
-  rw [late_bare like, ← originI, ← likeD.origin, ← sourceI] at late
-  rw [late_bare like, ← originJ, ← likeD.origin, ← sourceJ] at early
+  rw [late_bare like, ← originI, ← likeD.origin] at late
+  rw [late_bare like, ← originJ, ← likeD.origin] at early
+  change ReorderTree.Late q (u.originOf i.label.source.concerns) at late
+  change ¬ ReorderTree.Late q (u.originOf j.label.source.concerns) at early
+  rw [← sourceI] at late
+  rw [← sourceJ] at early
   have pair := G.lateBeside reachU takesI takesJ (.step _ _ _ _ takesI.step runsQ.reaches) late early
   refine ⟨(G.pass pair).1.congr labelI labelJ, fun o ob found shared mine other => ?_⟩
   have leaves := (G.apart C P Q c env J T u li lj G.facts G.handles pair).2 ⟨u₁, u₂, takesI, takesJ⟩
