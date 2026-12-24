@@ -200,7 +200,7 @@ impl Checker<'_, '_> {
     ) -> Option<Shadow> {
         let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
         let recording = recording::records();
-        if !draft && !recording::active() && super::contradictory_contracts::tmp_study() != 1 {
+        if !draft && !recording::active() {
             return None;
         }
         let formed_at = |site: &RelationSite<'_>, text: &mut _| {
@@ -233,7 +233,7 @@ impl Checker<'_, '_> {
     /// sources: under the draft's rules, or where a test records the
     /// relation formation.
     pub(super) fn keeps_contracts(&self) -> bool {
-        self.types.declarations.rule_set() == crate::RuleSet::Draft || recording::active() || super::contradictory_contracts::tmp_study() == 1
+        self.types.declarations.rule_set() == crate::RuleSet::Draft || recording::active()
     }
 
     /// The active formation's `outcome` of one clause of `function`, whose
@@ -602,7 +602,7 @@ impl Checker<'_, '_> {
         selector: &CheckedPostconditionSelector,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Option<Shadow> {
-        if !recording::active() && super::contradictory_contracts::tmp_study() != 1 && self.types.declarations.rule_set() != crate::RuleSet::Draft {
+        if !recording::active() && self.types.declarations.rule_set() != crate::RuleSet::Draft {
             return None;
         }
         let records = self.types.declarations.resolved.postconditions();
