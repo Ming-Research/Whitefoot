@@ -252,8 +252,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
     rename_i w' pend run
     injection raw with hw _
     subst hw
-    obtain ⟨_, _, _, tr, same⟩ := ChildEvents.endOfLife_shape inv.record run
-    obtain ⟨ob, hob, after, walk, rfl⟩ := ChildWalk.lifeObj run
+    obtain ⟨ob, walk, rfl, tr, same, hob, after⟩ := ChildEvents.endOfLife_shape inv.record run
     have zero : ob.handles = 0 := by
       obtain ⟨ob', hob', zero⟩ := other.owes t mem (.endOfLife o none) (by
         rw [owed]

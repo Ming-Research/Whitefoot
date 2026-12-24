@@ -3,7 +3,7 @@
 //! executed overlapped or why not, each accumulated cell with its row or
 //! mark, and a separation certificate's verdict.
 
-use super::{Accumulation, Apart, Disposition, Exclusion, Overlapping, Permissions, Verdict};
+use super::{Accumulation, Apart, Disposition, Exclusion, Overlapping, Permissions, Resting, Verdict};
 use crate::NodePath;
 
 /// The report's lines, each node spelled by `spell`.
@@ -60,6 +60,29 @@ fn verdict(verdict: &Verdict, spell: &impl Fn(&NodePath) -> String) -> String {
                 Exclusion::Leaves => "a member has an edge that leaves it",
             }
         ),
+        Verdict::Rests(resting) => format!("not granted: {}", rests(resting, spell)),
+    }
+}
+
+fn rests(resting: &Resting, spell: &impl Fn(&NodePath) -> String) -> String {
+    match resting {
+        Resting::Obligation { at, what } => {
+            format!("{what} {} is not derived without what the members before establish", spell(at))
+        }
+        Resting::Paths { at, first, second } => format!(
+            "{first} and {second} at {} are not proved apart without what the members before establish",
+            spell(at)
+        ),
+        Resting::Separation { of, overlapping } => {
+            let pair = overlapping
+                .as_ref()
+                .map_or_else(String::new, |overlapping| format!(": {}", overlap(overlapping, spell)));
+            format!(
+                "the certificate of {} does not hold without what the members before establish{pair}",
+                spell(of)
+            )
+        }
+        Resting::Unjudged(why) => format!("the members alone are not judged: {why}"),
     }
 }
 

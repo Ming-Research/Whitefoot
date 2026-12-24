@@ -248,6 +248,23 @@ theorem obj?_emit (m : Machine P) (s : StrandId) (ks : List EvKind) (o : ObjId) 
     (m.emit s ks).obj? o = m.obj? o := by
   unfold Machine.emit; split <;> rfl
 
+theorem obj?_setObj_self (m : Machine P) (o : ObjId) (v : Obj) :
+    (m.setObj o v).obj? o = (m.obj? o).map fun _ => v := by
+  let update := fun (p : ObjId × Obj) => if p.1 == o then (p.1, v) else p
+  have key : ((fun p : ObjId × Obj => p.1 == o) ∘ update) = (fun p => p.1 == o) := by
+    funext p
+    simp only [Function.comp_apply, update]
+    split <;> rfl
+  change ((m.objects.map update).find? (·.1 == o)).map (·.2) = _
+  rw [List.find?_map, key]
+  unfold Machine.obj?
+  cases hf : m.objects.find? (·.1 == o) with
+  | none => rfl
+  | some p =>
+    have hp : p.1 = o := by simpa using List.find?_some hf
+    show some (update p).2 = some v
+    simp [update, hp]
+
 theorem counted_of_handles {A B : Machine P} {o : ObjId}
     (h : (A.obj? o).map Obj.handles = (B.obj? o).map Obj.handles) (c : Counted A o) : Counted B o := by
   obtain ⟨ob, found, nz⟩ := c

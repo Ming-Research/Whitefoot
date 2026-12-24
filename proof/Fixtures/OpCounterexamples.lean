@@ -588,6 +588,6 @@ theorem lt_u8_typed_at_program :
       OperandsTyped (Inventory.of []) [Ty.u8, Ty.u8] [.int 8 false 0, .int 8 false 1] ∧
       rowOrder.eval .lt [] [.int 8 false 0, .int 8 false 1] = some (Owned.bool true) ∧
       HasType (Inventory.of []) Ty.bool (Owned.bool true) :=
-  ⟨lt_u8_selects _, lt_u8_operands _, lt_u8_eval, Values.hasType_bool [] true⟩
+  ⟨lt_u8_selects _, lt_u8_operands _, lt_u8_eval, hasType_bool [] true⟩
 
 end OpCounter

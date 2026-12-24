@@ -1040,10 +1040,11 @@ ReleasedExactlyOnce L4 open
 FramesAgree L4 open
 
 # #1878 OwnProofs/Stops.lean: the groups of chapter 7's stuck reasons.
-# ownershipStepsProgress_of gives OwnershipStepsProgress from the three open
-# groups, the rows (#1893), the handles (#1894) and the releases (#1895).
+# ownershipStepsProgress_of_open (OwnProofs/HandleStops.lean) gives
+# OwnershipStepsProgress from the two open groups, the rows (#1893) and the
+# releases (#1895).
 RowStopsExcluded L4 open
-HandleStopsExcluded L4 open
+HandleStopsExcluded L4 proved handleStopsExcluded
 ReleaseStopsExcluded L4 open
 MachineStopsExcluded L4 proved machineStopsExcluded
 UnadmittedStopsExcluded L4 proved unadmittedStopsExcluded
@@ -1134,13 +1135,26 @@ AtomicExclusive L12 open
 StartedStrandIsolated L12 proved startedStrandIsolated
 PermissionSeparates L12 proved permissionSeparates
 
-# #831 ConcurrencyProof/RaceFree.lean
+# #831 ConcurrencyProof/RaceFree.lean, from the four statements of a step
+# below by `chapterTwelveRaceFree_of`
 ChapterTwelveRaceFree L12 open
+
+# #1930 ConcurrencyProof/StrandOrder.lean
+StrandsOrdered L12 open
+ActivationsOrdered L12 open
+BindingsOrdered L12 open
+
+# #1931 ConcurrencyProof/HandleOrder.lean
+HandlesOrdered L12 open
+FrozenWordsOrdered L12 open
+
+# #1932 ConcurrencyProof/StateOrder.lean
+StatesOrdered L12 open
 
 # #832 ConcurrencyProof/Exchange.lean
 StepsExchange L12 open
 StepsExchangeDiamond L12 open
-OrdersReadBack L12 open
+OrdersReadBack L12 proved ordersReadBack
 
 # #778, with part L1's SameRespectsSteps
 AlikeRespectsSteps L12 open
