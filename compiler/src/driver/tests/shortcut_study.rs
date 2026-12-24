@@ -589,9 +589,9 @@ fn shortcut_study_over_downstream() {
 
 /// Lines a study names, and counts of what it found by key.
 #[derive(Default)]
-struct Named {
-    lines: Vec<String>,
-    counts: BTreeMap<String, usize>,
+pub(super) struct Named {
+    pub(super) lines: Vec<String>,
+    pub(super) counts: BTreeMap<String, usize>,
 }
 
 impl Named {
@@ -625,7 +625,7 @@ fn why_open(answer: &Answer) -> Option<String> {
 /// reason, and each condition the new one decides with what the active one
 /// says of it [OP-5]. A certificate's step bounds are answered by the
 /// certificate, and are counted apart.
-fn gaps_of(records: &[StateRecord]) -> Named {
+pub(super) fn gaps_of(records: &[StateRecord]) -> Named {
     let mut named = Named::default();
     for record in records {
         let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
