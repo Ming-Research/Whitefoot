@@ -15234,7 +15234,7 @@ have nothing to do with strands:
    `w %lower@[1], w %upper@[1], w index@[1, 0]` and ends with `goto`.
 2. A return whose scope has releases writes its value to `%ret`, ends with
    `scopeExit [] rel` and returns from a later row (`returnRest`), while
-   `controlMatches` asks a `scopeExit` control to carry the roots its node's
+   `controlMatches` asks a `scopeExit` control to carry the names its node's
    scope exit ends, and a node's return follows its scope exits. By reading.
 3. `set p = e` is one write and `goto`; `Ev.assign` over a live place of a
    type with drop is `Target.displaces`, whose accesses read the old value

@@ -20,7 +20,7 @@ theorem Executing.counted (r : Executing c env last m n u st f fs ctl)
   · rw [r.origin, q.count]; exact starts
   · rw [r.origin]; exact eq
 
-theorem Executing.exit {ends : List Root} {rel : List (Place × (Owned → List ObjId))} {pt : P}
+theorem Executing.exit {ends : List String} {rel : List (Place × (Owned → List ObjId))} {pt : P}
     (r : Executing c env last m n u st f fs (.scopeExit ends rel pt))
     (run : Yields n (applyControl env u (running st) f fs (.scopeExit ends rel pt) accs eff)) :
     Advance c env last m n st.id := by
@@ -31,9 +31,10 @@ theorem Executing.exit {ends : List Root} {rel : List (Place × (Owned → List 
     obtain ⟨⟨q, walk⟩, hq, rfl⟩ := List.mem_map.mp hp
     obtain ⟨⟨a, w⟩, ha, eq⟩ := List.mem_map.mp hq
     cases eq
-    exact (r.operands.places a (List.mem_append_right _ (List.mem_map.mpr ⟨_, ha, rfl⟩))).redirect
+    exact (r.operands.places a (List.mem_map.mpr ⟨_, ha, rfl⟩)).redirect
       r.safe
-  let w := if ends.isEmpty then u else u.emit st.id [.scopeEnd ends]
+  let gone := ends.map (Root.binding f.act)
+  let w := if gone.isEmpty then u else u.emit st.id [.scopeEnd gone]
   have q : Quiet st.origin [] u w := by
     unfold w
     split

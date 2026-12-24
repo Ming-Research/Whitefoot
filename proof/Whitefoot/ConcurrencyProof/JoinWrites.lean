@@ -836,7 +836,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
       · intro q hq
         simp only [h.empty, List.nil_append, List.mem_map] at hq
         obtain ⟨_, ⟨x, hx, rfl⟩, rfl⟩ := hq
-        exact Or.inl ⟨x.1, h.place (List.mem_append_right _ (List.mem_map.mpr ⟨x, hx, rfl⟩)), rfl⟩
+        exact Or.inl ⟨x.1, h.place (List.mem_map.mpr ⟨x, hx, rfl⟩), rfl⟩
     · cases step
   case atomicEnd next =>
     simp only [applyControl] at step

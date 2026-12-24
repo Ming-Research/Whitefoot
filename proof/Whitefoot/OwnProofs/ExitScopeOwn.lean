@@ -49,7 +49,7 @@ variable [Code C P] {R : Realized C P Ty} {m : Machine P}
 /-- A scope exit of a running frame releases only places that are bindings of the
 frame's activation, which no atomic statement binds. -/
 theorem scope_places_own {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {ends : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    {events : List RowEvent} {ends : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) :
     ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧

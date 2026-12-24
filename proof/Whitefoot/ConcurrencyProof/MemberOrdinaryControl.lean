@@ -420,11 +420,12 @@ theorem ret (r : RowStart m u a f fs) (data : Built m u a v) (results : List Own
         exact r.pop final (same.trans first.strands)
 
 theorem scope (r : RowStart m u a f fs) (data : Built m u a v)
-    (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (k : P)
+    (ends : List String) (rel : List (Place × (Owned → List ObjId))) (k : P)
     (loc : RowLocal m a f es (.scopeExit ends rel k))
     {out : List Effect} {accs : List Access} (step : applyControl env v { a with steps := a.steps + 1 } f fs
       (.scopeExit ends rel k) accs eff = .next w out) : Move m u w a.id := by
-  let log := if ends.isEmpty then v else v.emit a.id [.scopeEnd ends]
+  let gone := ends.map (Root.binding f.act)
+  let log := if gone.isEmpty then v else v.emit a.id [.scopeEnd gone]
   have after : Built m u a log := by
     unfold log
     split
@@ -441,8 +442,7 @@ theorem scope (r : RowStart m u a f fs) (data : Built m u a v)
     have admit := List.all_eq_true.mp ok (p, walk) hp
     obtain ⟨⟨q, wq⟩, hq, eq⟩ := List.mem_map.mp hp
     change (a.reached q, wq) = (p, walk) at eq
-    have selected := loc.control q (List.mem_append_right _
-      (List.mem_map.mpr ⟨(q, wq), hq, rfl⟩))
+    have selected := loc.control q (List.mem_map.mpr ⟨(q, wq), hq, rfl⟩)
     have localP : Local m a.id p := by
       rw [← (Prod.mk.inj eq).1]
       exact r.cur.reached selected

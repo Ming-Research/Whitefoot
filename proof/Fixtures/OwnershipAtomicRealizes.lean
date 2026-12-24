@@ -260,7 +260,7 @@ theorem firstAtomic_releaseWalkOrder (env : Env) (m : Machine Pt)
     (hr : Reaches firstAtomic env (Machine.start firstAtomic) m) :
     (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk cells t) ∧
     ∀ (st : Strand Pt) (f : Frame Pt) (fn j : Nat), (firstRealized env).runs m st f fn j →
-      ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
+      ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
       (n : Pt), (firstRealized env).result m st f = .ok store evs (.scopeExit ends rel n) →
         ∀ (b : Body T) (node : Node T) (a : AState T), firstAtomic.prog[fn]? = some b →
           b.nodes[j]? = some node → (firstRealized env).stateAt fn j = some a →

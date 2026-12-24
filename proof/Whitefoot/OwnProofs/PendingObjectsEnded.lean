@@ -205,7 +205,8 @@ private theorem Dead.control (hD : ∀ y : Machine P, y.objects = n.objects → 
     split at hc
     · cases hc
       rw [setStrand_strands]
-      have same : (if ends.isEmpty then m else m.emit st.id [.scopeEnd ends]).strands = m.strands := by
+      have same : (if (ends.map (Root.binding f.act)).isEmpty then m
+        else m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))]).strands = m.strands := by
         split
         · rfl
         · exact Machine.emit_strands ..

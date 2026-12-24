@@ -88,7 +88,7 @@ def nestedBody : Body T :=
 
 #guard (edgeReleasesFor cells nestedBody { scope := ["a", "b", "c"], live := ["a", "b", "c"] }
     [["c"], ["a", "b"]] ([], 0)).1 ==
-  [Root.binding ([], 0) "c", Root.binding ([], 0) "a", Root.binding ([], 0) "b"]
+  ["c", "a", "b"]
 
 /-! ## References passed to an activation lie outside it
 

@@ -1010,7 +1010,8 @@ theorem controls {env : Env} (w : StrandAt a s x) (g : Front a s x f callers) (r
   case scopeExit ends rel' next =>
     split at ok
     · cases ok
-      have c : Calm m (if ends.isEmpty then m else m.emit st.id [.scopeEnd ends]) := by
+      have c : Calm m (if (ends.map (Root.binding f.act)).isEmpty then m
+        else m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))]) := by
         split
         · exact .refl _
         · exact calm_emit _ _ _

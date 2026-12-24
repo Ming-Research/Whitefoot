@@ -137,11 +137,12 @@ theorem pendingPlaces_exit (rs : List (Place × (Owned → List ObjId))) (g : Pl
 successor with the releases queued behind its own, and the machine with the
 event that ends the bindings appended when there are some. -/
 theorem applyControl_scopeExit {env : Env} {M m'' : Machine P} {st : Strand P} {f : Frame P}
-    {callers : List (Frame P)} {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    {callers : List (Frame P)} {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     {accs : List Access} {eff e : List Effect}
     (hac : applyControl env M st f callers (.scopeExit es rs n) accs eff = .next m'' e) :
     ∃ X : Strand P,
-      m'' = (if es.isEmpty = true then M else M.emit st.id [.scopeEnd es]).setStrand X ∧
+      m'' = (if (es.map (Root.binding f.act)).isEmpty = true then M
+        else M.emit st.id [.scopeEnd (es.map (Root.binding f.act))]).setStrand X ∧
       X.id = st.id ∧ X.frames = { f with point := n } :: callers ∧
       X.pending = st.pending ++
         (rs.map fun (p, w) => (st.reached p, w)).map fun (p, w) => Pending.release p w := by
@@ -162,7 +163,7 @@ variable {P Ty : Type} [DecidableEq Ty]
 its node. -/
 theorem next_of_scopeExit {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
-    {u : Store} {act : ActId} {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    {u : Store} {act : ActId} {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (hn : c.body.nodes[c.node]? = some node)
     (hc : controlMatches c fn prog nodeOf val st0 node.evs u act (.scopeExit es rs n) = true) :
     ∃ k, nodeOf n = some (fn, k) ∧ (k ∈ node.succ ∨ node.back = some k) := by
@@ -319,7 +320,7 @@ record kept; and its strand's one frame at the successor with the exit's
 releases queued, found by the strand's identity. -/
 theorem scopeExit_after {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
-    {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.scopeExit es rs n))
     (hred : st.redirect = []) :
@@ -327,7 +328,8 @@ theorem scopeExit_after {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} 
       pendingPlaces X.pending = rs.map (·.1) ∧ m'.strand? s = some X ∧ m'.store = store ∧
       m'.record = m.record ∧
       (m'.trace = (m.afterRow s store evs).trace ∨
-        ∃ e : Event, e.kind = .scopeEnd es ∧ m'.trace = (m.afterRow s store evs).trace.push e) := by
+        ∃ e : Event, e.kind = .scopeEnd (es.map (Root.binding f.act)) ∧
+          m'.trace = (m.afterRow s store evs).trace.push e) := by
   obtain ⟨m'', e, hac, hm'⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   obtain ⟨X, hX, hid, hfrX, hpend⟩ := applyControl_scopeExit hac
   have hs : st.id = s := strand?_id hfrom.2.2.1
@@ -404,9 +406,10 @@ theorem scopeExitStepAgrees_of_obligations
   have hjlt := (List.getElem?_eq_some_iff.mp hn).1
   obtain ⟨o, ho⟩ : ∃ o, R.outAt fn j = some o :=
     ⟨_, Realized.outAt_of (R := R) hb (pass.atNode hjlt).after⟩
-  have recs : ExitFacts.records store (m.afterRow s store evs).trace f.act o (· ∉ es) ∧
+  have recs : ExitFacts.records store (m.afterRow s store evs).trace f.act o (· ∉ es.map (Root.binding f.act)) ∧
       ∀ g ∈ callers, ExitFacts.atFrame R g fun _ a =>
-        ExitFacts.records store (m.afterRow s store evs).trace g.act a (· ∉ es) :=
+        ExitFacts.records store (m.afterRow s store evs).trace g.act a
+          (· ∉ es.map (Root.binding f.act)) :=
     scopeExitRecords C P Ty R m s st f callers fn j o store evs es rs n hfrom.1 run hfr hj ho hres
   have aft : frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace
       (R.rootTy st.frames store) b f.act [] (rs.map (·.1)) o = true :=
@@ -420,7 +423,7 @@ theorem scopeExitStepAgrees_of_obligations
     · rw [h]
       exact aft
     · rw [h]
-      exact ScopeExit.frameAgrees_push ev es hev recs.1 aft
+      exact ScopeExit.frameAgrees_push ev _ hev recs.1 aft
   refine ⟨hrecord.trans hag.1, ?_⟩
   intro hend' t x hx
   by_cases hts : t = s
@@ -432,7 +435,7 @@ theorem scopeExitStepAgrees_of_obligations
     · rw [hstore]
       exact agreeO
     · exact ScopeExit.suspendedAgree_extend (R := R.valuedAt m) (x := m.afterRow s store evs) (y := m')
-        (frames := st.frames) (store := store) (ends := es) hstore (Machine.afterRow_store m s store evs)
+        (frames := st.frames) (store := store) (ends := es.map (Root.binding f.act)) hstore (Machine.afterRow_store m s store evs)
         (fun _ => rfl) hext callers (fun g hg => recs.2 g hg) [] f hw
   · exact other C P Ty R m m' s st f callers store evs es rs n hfrom hp hm hfr hres hend' t x hts hx
 

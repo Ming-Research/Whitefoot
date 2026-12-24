@@ -182,13 +182,12 @@ they failed.
 | Instance | What the step reads or orders | Found by |
 | --- | --- | --- |
 | `claimedByAnother` | A step that finds a guard false and reads its words again makes no event. It reads the words' counts of claims, whether another strand holds the object, and what the test reads [SHARE-3] | #825 |
-| `endedByAnother` | The drop of a replaced activation records the end of the scopes that have not ended, so it reads which have [REF-2] | #825 |
+| `endedBeforeDrop` | The drop of a replaced activation records the end of the scopes that have not ended, so it reads which have [REF-2] | #825 |
 | `endedBeforeReturn` | A return does the same for the activation it leaves | #824 |
 | `endedApart`, `tailApart` | A join does the same for the first activation of each strand it joins, which may have ended before | #826 |
 | `entryApart` | A write of a component whose parent is an aggregate in one machine and a map in the other. The component exists and holds alike in both, but an entry of a map takes an `Option` value alone [PRE-1], so the write is stuck at the map | #825, in the proof of the row lemma |
 | `effectBesideReread`, `guardBesideStatement` | The point or completion of a statement beside a guard's reread on the same object: before the completion the reread is not allowed | #825, #832 |
-| `foreignScopeEnd` | A scope end that names a binding of the activation another strand's return ends | #832 |
-| `thirdScopeEnd` | One strand ends the scope of the root's binding and another writes it whole. The two orders leave machines that differ only in which bindings have left scope, which the fixtures' decider of `Machine.Alike` did not compare | #825 |
+| `scopeEndBesideWrite` | One strand ends the scope of its own binding and another writes that binding whole. The two orders leave machines that differ only in which bindings have left scope, which the fixtures' decider of `Machine.Alike` did not compare | #825 |
 | `writeBesideTest` | A write of a place a false test reads. In safe code the two steps do exchange, since the write cannot change the test's result without a race with the effect's reads. The label still orders them, because `ReadsAgree` compares the places a test reads | #825 |
 | `returnBesideTest` | A return ends an activation whose binding another strand's false test reads. The reread makes no event and the return makes no access, so only the guard of one label and the activations of the other show it. The code is not safe, since the test is not defined after the return. The label orders the steps for the same reason | the review of #825 |
 | `wordParts` | One strand's guard reads a part of a word while another claims another part of it. The places do not overlap, but the read records the count of claims of the whole word, which the claim raises, so the two orders leave the guard with different counts. No execution of the script is stuck or has a race within the fixture's bound | #832, in the proof of the exchange |
@@ -462,7 +461,7 @@ Item #832 asked for seven changes before block X could be proved:
 | Point | Answer | Why |
 | --- | --- | --- |
 | 1. The guard's object in the label | Adopted, but the end of a handle stays independent of a reread | The reread asks who holds the object and never reads its counts of handles; block M2b has fewer pairs to exclude |
-| 2. A scope end of a foreign binding | Adopted | `foreignScopeEnd`, `thirdScopeEnd` |
+| 2. A scope end beside another strand's use of the binding | Adopted | `scopeEndBesideWrite`. A scope exit then listed roots, so a strand could also end the scope of another activation's binding (`foreignScopeEnd`, removed). Since #1959 it names bindings of the running activation, and no row can make that pair |
 | 3. The strands compared whole | Adopted: only the ones joined | A child's own step changes its record, so the first form said nothing of a starter beside its child |
 | 4. The running activation | Adopted: only where the step leaves it | Any other step reads its bindings by accesses |
 | 5. Objects by field, and the change of a record | Adopted | Two shares of one object, and a claim beside a share, exchange though each changes the record |

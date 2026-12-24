@@ -50,7 +50,7 @@ theorem strand?_set_of_id {m : Machine P} {s t : StrandId} {st' : Strand P} (hid
 /-- The step of a scope exit changes no strand but the one that takes it. -/
 theorem exit_other {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
     {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
-    {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (hend : m.ended = none) (hs : m.strand? s = some st) (hp : st.pending = [])
     (hmode : st.mode = .run) (hfr : st.frames = f :: callers)
     (res : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.scopeExit es rs n))

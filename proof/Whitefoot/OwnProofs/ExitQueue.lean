@@ -218,7 +218,7 @@ private theorem drop_queued (i : Nat) (rs : Releases) :
 /-- Use the analysis of the actual edge even while the destination
 cannot run because releases are due. -/
 private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {ends : List Root} {rs : Releases} {n : P}
+    {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
     Due R st.id ({ f with point := n } :: callers) (queued rs) ∧
@@ -299,7 +299,7 @@ private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store :
 /-- Use the analysis of the actual edge even while the destination
 cannot run because releases are due. -/
 theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {ends : List Root} {rs : Releases} {n : P}
+    {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
     Due R st.id ({ f with point := n } :: callers) (queued rs) :=
@@ -308,7 +308,7 @@ theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
 /-- A scope exit queues only releases of bindings of the activation that
 leaves scope: no release of an object's state or value. -/
 theorem scope_places {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {ends : List Root} {rs : Releases} {n : P}
+    {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) :
     ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x :=
