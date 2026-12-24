@@ -1778,8 +1778,8 @@ def releasesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
   | _, _ => false
 
 /-- Where the points of a code stand in a program's bodies, with what no body
-declares: the types of the storage of the entry's caller that the entry's
-arguments reach, by binding, and of the states of the objects that exist
+declares: the types of the bindings of the entry's caller that the start holds
+(`EntryStart.caller`), by name, and of the states of the objects that exist
 before the entry starts, by number [PROG-3]. -/
 structure NodeMap (P Ty : Type) where
   node : P → Option (Nat × Nat)

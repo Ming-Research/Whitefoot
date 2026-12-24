@@ -2,6 +2,7 @@ import Fixtures.OwnershipCases
 import Fixtures.Provisional
 import Whitefoot.Safety
 import Whitefoot.OwnProofs.HandlesAtEnd
+import Whitefoot.TypeProof.Segments
 
 /-!
 # Entries that receive arguments (PROG-3)
@@ -408,7 +409,10 @@ def slotsOf (len cap : Owned) : Owned :=
 #guard !judged cells .shared "u64" "Slots<u64>" (slotsOf (u 1) (.int 8 false 2))
 
 /-- The cells with a run of segments. -/
-def segmentCells : TypeCells T := { cells with segmented := fun t => t == "Run<u64>" }
+def segmentCells : TypeCells T :=
+  { cells with
+    segmented := fun t => t == "Run<u64>"
+    segmentExtent := fun _ => L3.checkedExtent L3.segmentsLengths }
 
 /-- One segment of two elements that ends at `last`. -/
 def oneSegment (last : Owned) : Owned :=

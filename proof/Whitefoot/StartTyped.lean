@@ -44,14 +44,27 @@ def sizeOfType (tc : TypeCells Ty) (t : Ty) (cap : Owned) : Bool :=
   | some n, .int _ _ c => c == Int.ofNat n
   | some _, _ => false
 
+/-- Whether the words after the elements of `v`, a run of `len` segments and
+`cap` elements of type `t`, are its boundaries [OP-13]: one more than the
+segments, from 0 to the number of elements, each segment's extent the two
+boundaries around it. Any other list leaves a segment below `len` that no
+step selects, or that is not what its boundaries say. -/
+def boundariesOfType (tc : TypeCells Ty) (t : Ty) (v len cap : Owned) (bounds : Parts) : Bool :=
+  match len, cap, L3.wordsOf bounds with
+  | .int _ _ n, .int _ _ c, some bs =>
+    bs.length == n.toNat + 1 && bs.head? == some 0 && bs.getLast? == some c.toNat &&
+      (bs.zip bs.tail).zipIdx.all fun x =>
+        decide (x.1.1 ≤ x.1.2) && tc.segmentExtent t v x.2 == some x.1
+  | _, _, _ => false
+
 /-- The parts of a value of type `t` that have no parts of their own, each
 with its type: a scalar or a handle, reached through the fields of a struct,
 the payload of an enum's variant, and the slots or entries of a storage, and
 each number a storage or a key set keeps beside its elements, which is a
 descriptor word (`TypeCells.word`): a window's length, capacity and head, the
 boundaries of a run of segments, and a map's capacity. A part that has no such
-shape, or whose node, head or constant size is not of its type, is listed as it is, so that
-a judgment of the list judges the whole value. The fuel is the value's size,
+shape, or whose node, head, constant size or boundaries are not of its type,
+is listed as it is, so that a judgment of the list judges the whole value. The fuel is the value's size,
 which every step down consumes. -/
 def leavesF (tc : TypeCells Ty) : Nat → Ty → Owned → List (Ty × Owned)
   | 0, t, v => [(t, v)]
@@ -67,7 +80,8 @@ def leavesF (tc : TypeCells Ty) : Nat → Ty → Owned → List (Ty × Owned)
           words [cap] ++ s.payloads.flatMap fun p => leavesF tc n e (.agg false 1 p)
         | .full len (.full cap (.full head (.full (.agg false 0 slots) rest))) =>
           let bounds := match rest with
-            | .full (.agg false 0 bs) _ => words (bs.toList.filterMap id)
+            | .full (.agg false 0 bs) _ =>
+              if boundariesOfType tc t v len cap bs then words (bs.toList.filterMap id) else [(t, v)]
             | .nil => []
             | _ => [(t, v)]
           if !(headOfType tc t cap head && sizeOfType tc t cap) then [(t, v)] else

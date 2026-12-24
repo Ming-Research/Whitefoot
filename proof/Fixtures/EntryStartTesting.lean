@@ -1,6 +1,6 @@
 import Fixtures.EntryArguments
 import Whitefoot.Equality
-import Whitefoot.TypeProof.Storage
+import Whitefoot.TypeProof.Segments
 
 /-!
 # More starts of an entry with arguments (PROG-3)
@@ -24,7 +24,7 @@ section Values
 
 local instance : DecidableEq Ty := Ty.decEq
 
-def actual : TypeCells Ty := L3.actualCells (Inventory.of []) (fun _ => none)
+def actual : TypeCells Ty := L3.actualCells (Inventory.of []) L3.segmentsLengths
 
 /-- Whether the start's typing takes `v` as a value of `t`, where object 0 is
 of kind `k` and holds a value of type `s`. -/
@@ -103,6 +103,40 @@ example : HasType (Inventory.of []) (sized "Array" 2) (.fullArray [u 1, u 2]) :=
 -- A window of three slots is no `Slots<u64, 2>` and no `Ring<u64, 2>`.
 #guard !value (sized "Slots" 2) (storage 1 3 0 [some (u 5), none, none])
 #guard !value (sized "Ring" 2) (storage 1 3 0 [some (u 5), none, none])
+
+/-! A run of segments: its boundaries are one more than its segments, from 0
+to the number of its elements [OP-13]. -/
+
+def segments : Ty := .prelude "Segments" [.u64]
+
+/-- Whether the machine selects segment `i` of `v`. -/
+def selects (v : Owned) (i : Nat) : Bool :=
+  let s : Place := .binding ([], 0) "s"
+  (selStep actual (fun _ => i) { roots := [(s.root, .owned v)] } (.one s) (.segment segments 0)).isSome
+
+/-- Whether the value is one of `Segments<u64>`, also in its cell. -/
+def segmentsValue (v : Owned) : Bool :=
+  value segments v && value (.prelude "Box" [segments]) (boxed v)
+
+#guard segmentsValue (L3.segmentsMake [] (u 5))
+#guard segmentsValue (L3.segmentsMake [2] (u 5)) && selects (L3.segmentsMake [2] (u 5)) 0
+#guard segmentsValue (L3.segmentsMake [2, 0, 3] (u 5))
+#guard segmentsValue (segmentRunOf 1 [0, 2] [u 5, u 6])
+
+/-- Whether the shape alone admits the value and the start's typing refuses
+it, in its cell too. -/
+def refusedSegments (v : Owned) : Bool :=
+  fitsTy actual segments v && !value segments v && !value (.prelude "Box" [segments]) (boxed v)
+
+-- Boundaries that end past the elements or before their end, and too few of
+-- them: the count gives a segment that the machine does not select.
+#guard refusedSegments (segmentRunOf 1 [0, 3] [u 5, u 6]) && !selects (segmentRunOf 1 [0, 3] [u 5, u 6]) 0
+#guard refusedSegments (segmentRunOf 1 [0, 1] [u 5, u 6]) && !selects (segmentRunOf 1 [0, 1] [u 5, u 6]) 0
+#guard refusedSegments (segmentRunOf 2 [0, 2] [u 5, u 6]) && !selects (segmentRunOf 2 [0, 2] [u 5, u 6]) 1
+#guard refusedSegments (segmentRunOf 0 [] []) && refusedSegments (segmentRunOf 1 [0, 1, 2] [u 5, u 6])
+-- Boundaries that do not start at 0, and ones that go back.
+#guard refusedSegments (segmentRunOf 1 [1, 3] [u 5, u 6])
+#guard refusedSegments (segmentRunOf 3 [0, 1, 0, 1] [u 5, u 6])
 
 end Values
 

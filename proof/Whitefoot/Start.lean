@@ -25,8 +25,11 @@ structure StartObject where
   walk : Owned → List ObjId
 
 /-- What the call of the entry brings to an execution [PROG-3]: the value of
-each argument, by its parameter's name; the bindings of the entry's caller
-that a reference argument reaches; and the objects the handles in them name.
+each argument, by its parameter's name; bindings of the entry's caller, those
+a reference argument reaches and those in which the caller keeps a handle of
+an object of the start; and the objects the handles in them name. A binding
+that keeps a handle may be one no argument reaches: a reference into a frozen
+object is valid only while such a handle is left [REF-2] (`FrozenKept`).
 The `i`-th object is the `i`-th the root context created, `([], i)`. -/
 structure EntryStart where
   args : List (String × Held) := []

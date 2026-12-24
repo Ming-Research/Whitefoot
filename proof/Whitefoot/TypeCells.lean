@@ -140,6 +140,12 @@ reader's input. A value without that part already exposes no slots. -/
 def segmentMetadata (v : Owned) : Owned :=
   (v.setAt [Layout.slots] none).getD v
 
+/-- The numbers parts of integer words hold. -/
+def wordsOf : Parts → Option (List Nat)
+  | .nil => some []
+  | .full (.int _ _ z) rest => (wordsOf rest).map (z.toNat :: ·)
+  | _ => none
+
 /-- Read the boundaries only when they account for the whole element run. -/
 def checkedExtent (lengths : Owned → Option (List Nat)) (v : Owned) (i : Nat) :
     Option (Nat × Nat) := do

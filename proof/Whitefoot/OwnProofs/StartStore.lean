@@ -224,16 +224,6 @@ theorem before_plain {c : C} {r : Root} {held : Held} (mem : (r, held) ∈ (befo
     cases eq
     rfl
 
-/-- Binding the arguments keeps every root. -/
-theorem before_kept {c : C} {record : Bool} {r : Root} {held : Held}
-    (mem : (r, held) ∈ (before (P := P) c).roots) :
-    (r, held) ∈ (Machine.start c record : Machine P).store.roots := by
-  rcases List.mem_append.mp mem with mem | mem
-  · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ mem))
-  rcases List.mem_append.mp mem with mem | mem
-  · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ mem))
-  · exact List.mem_append_right _ mem
-
 /-- The entry's frame. -/
 abbrev frame (c : C) : Frame P := { point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }
 
