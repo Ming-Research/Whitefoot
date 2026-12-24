@@ -1036,5 +1036,5 @@ One Lean item lists what gives each premise of the safety composition and correc
 - rejected: an agent proposed two further items, one for ownership, calls, syntax and types and one for facts and concurrency; the architect rejected it for the owner, because unrelated parts would still queue within each and each review would be larger.
 
 ### decision derivation-soundness-takes-where-references-point
-The Lean statement that the derivation is sound in a state takes that each reference the obligation reads through points where the state records it, and that the stores hold the named constants as folded.
+The Lean statement that the derivation is sound in a state takes that each reference an obligation reads points where the state records it, and that the stores hold named constants as folded.
 - rejected: an agent proposed a derivation that refuses every obligation reading through a reference rebound in a loop; the architect rejected it for the owner, because the model would reject programs the specification accepts, and supporting them later would redo the proofs built on it.
