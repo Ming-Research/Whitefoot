@@ -106,7 +106,7 @@ def applyRow (st : State σ) (name r : String) (args : List String) (ty : σ.Ty)
     (σ.rowFacts r (args.map st.termOf) (.name name)).zipIdx.foldl
       (fun st (f, i) => st.addFact s!"{name}:row{i}" [] (.rel f) .row) st
 
--- spec STATE-2 c14eb6946a052f7a
+-- spec STATE-2 d7ebf074b0e86428
 /-- A read of a measure of a value, named `name`: what the measure's
 Measures cell states of it in every state. -/
 def measureRead (st : State σ) (name x m : String) : State σ :=
@@ -118,7 +118,7 @@ def measureRead (st : State σ) (name x m : String) : State σ :=
       (fun st (f, i) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure) st
   | none => st
 
--- spec STATE-2 c14eb6946a052f7a
+-- spec STATE-2 d7ebf074b0e86428
 -- spec STATE-3 8c36281e39a12048
 /-- A program's read of a measure of the value `x`, named `name`: one value
 with an older read of that measure, with what the measure's Measures cell
