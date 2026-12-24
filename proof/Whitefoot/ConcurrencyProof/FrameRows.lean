@@ -576,9 +576,13 @@ variable [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame P} {callers :
 
 /-- A step's host events are as many as the places of the order of host
 effects it takes. -/
-theorem hostCount (t : StepCounts.Tally m m₁ e) :
+theorem hostCount {y : StrandId} (t : StepCounts.Tally y m m₁ e) :
     ((stepEvents m (commit m₁ e)).filter Event.host).length = e.count .host := by
-  obtain ⟨new, tr, _, host, _⟩ := t.events
+  obtain ⟨new, tr, same, _⟩ := t.events
+  have host : new.countP Event.host = e.count .host := by
+    have own := t.own
+    rw [← same] at own ⊢
+    exact StepCounts.events_count own (x := .host) (by simp)
   have ev : stepEvents m (commit m₁ e) = new := by
     show m₁.trace.toList.drop m.trace.size = new
     rw [tr, ← Array.length_toList, List.drop_left]
