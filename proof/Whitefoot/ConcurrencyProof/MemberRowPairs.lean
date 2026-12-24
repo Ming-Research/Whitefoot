@@ -114,9 +114,9 @@ theorem makesStarts (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
       Makes m (startMembers m s o site cells r i entries).1 []
   | [], _, _ => .none rfl rfl
   | (entry, args) :: rest, m, i => by
-    rw [StepWalk.startMembers_cons]
+    rw [startMembers_cons]
     refine Makes.trans (ws := []) (ws' := []) ?_ (makesStarts s o site cells r rest _ (i + 1))
-    refine Makes.before (n := StepWalk.startBase m s o site cells r i entry args)
+    refine Makes.before (n := startBase m s o site cells r i entry args)
       (Makes.emit _ s (silent fun a h => ?_)) rfl rfl
     rcases List.mem_cons.mp h with h | h
     · cases h
@@ -127,8 +127,8 @@ theorem makesInOrder (o : StrandId) (site : Nat) :
       Makes m (inOrderMembers m o site i entries).1 []
   | [], _, _ => .none rfl rfl
   | (entry, args) :: rest, m, i => by
-    rw [StepWalk.inOrderMembers_cons]
-    exact (makesInOrder o site rest (StepWalk.inOrderNext m o site i args) (i + 1)).before rfl rfl
+    rw [inOrderMembers_cons]
+    exact (makesInOrder o site rest (inOrderNext m o site i args) (i + 1)).before rfl rfl
 
 /-- The writes of a member's control, from what the control, the frames, the
 strand's reach, the origin's counts and the host's writes say. -/
@@ -211,7 +211,8 @@ theorem controlMakes (member : st.member = true) (named : st.id.isEmpty = false)
   case call entry args dests resume =>
     simp only [applyControl] at ok
     cases ok
-    exact Makes.set (Makes.count (Makes.before (Makes.emit _ _ (silent (bindSilent _ _))) rfl rfl) _ _) _
+    refine Makes.set (ws := []) (Makes.count (Makes.before (Makes.emit _ _
+      (silent (bindSilent _ _))) ?_ ?_) _ _) _ <;> rfl
   case tail entry args rel =>
     simp only [applyControl] at ok
     split at ok
@@ -219,17 +220,20 @@ theorem controlMakes (member : st.member = true) (named : st.id.isEmpty = false)
     split at ok
     · cases ok
     cases ok
-    exact Makes.set (Makes.count (Makes.before (Makes.emit _ _ (silent (bindSilent _ _))) rfl rfl) _ _) _
+    refine Makes.set (ws := []) (Makes.count (Makes.before (Makes.emit _ _
+      (silent (bindSilent _ _))) ?_ ?_) _ _) _ <;> rfl
   case overlap members cells next =>
     simp only [applyControl] at ok
     split at ok
     · cases ok
-      exact Makes.set (Makes.before (makesStarts _ _ _ _ _ _ _ _) rfl rfl) _
+      refine Makes.set (ws := []) (Makes.before (makesStarts _ _ _ _ _ _ _ _) ?_ ?_) _ <;> rfl
     · cases ok
-      refine Makes.set (Makes.trans (ws := []) (ws' := [])
-        (Makes.before (makesInOrder _ _ _ _ _) rfl rfl) (Makes.emit _ _ (silent fun a h => ?_))) _
-      obtain ⟨⟨g, p, args⟩, _, h⟩ := List.mem_flatMap.mp h
-      exact bindSilent _ _ a h
+      refine Makes.set (ws := []) (Makes.trans (ws := []) (ws' := [])
+        (Makes.before (makesInOrder _ _ _ _ _) ?_ ?_) (Makes.emit _ _ (silent fun a h => ?_))) _
+      · rfl
+      · rfl
+      · obtain ⟨⟨g, p, args⟩, _, h⟩ := List.mem_flatMap.mp h
+        exact bindSilent _ _ a h
   case create kind walk value dest next =>
     simp only [applyControl] at ok
     split at ok
