@@ -98,7 +98,8 @@ private def realizedAs (L : Lowered) (k l : List (Fin 256)) : Option Bool := do
 /-! ## The bytes are those the reference names at the read -/
 
 private def rebound := keys [.formRange "k" (B "bytes") 0 2, .formRef "e" one]
-private def rewritten := keys [.assign (at_ "bytes" [.index "Array<u8>" 1]) (.leaf (lit (byte 9))), .formRef "e" one]
+private def rewritten := keys
+  [.assign (at_ "bytes" [.index "Array<u8>" 1]) (.leaf (lit (byte 9))), .formRef "e" one, .scopeExit []]
 
 #eval expectEq "a key's reference rebound earlier in the node, or its bytes written: rejections and premises"
   ([rebound, rewritten].map fun L => (rejectionsOf L, premisesMissed L)) (List.replicate 2 ([], []))
