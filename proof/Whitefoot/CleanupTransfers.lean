@@ -327,7 +327,7 @@ theorem drainedStep_some [Code C P] {c : C} {env : Env} {d n : Machine P} {l : D
   unfold drainedStep
   by_cases t : l.source = .terminate
   · simp [t]
-  · rw [if_neg t]
+  · rw [ite_eq_right t]
     cases h : stepAt c env.unordered d l.source with
     | none => simp
     | some d' =>

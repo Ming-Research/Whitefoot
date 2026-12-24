@@ -100,33 +100,41 @@ def alikeButCleanupB (m n : Machine P) : Bool :=
 def drainedLabelAlikeB (x y : DrainedLabel) : Bool :=
   labelAlikeB x.toStepLabel y.toStepLabel && x.lastShared == y.lastShared
 
-/-- `DrainedLabel.MayExchange` without its last clause, on the accesses of one
-word, decided; it takes the condition on the last ends of shared objects'
-handles when `last`. -/
-def placesMayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
+/-- `DrainedLabel.Apart` without its last clause, on the accesses of one word,
+decided; it takes the condition on the last ends of shared objects' handles
+when `last`. -/
+def placesApartB (last : Bool) (x y : DrainedLabel) : Bool :=
   x.source.concerns != y.source.concerns &&
   x.events.all (fun e => y.events.all fun e' =>
     match e.kind, e'.kind with
     | .access a, .access b => !a.overlaps b || (!a.writes && !b.writes)
     | _, _ => true) &&
-  x.events.all (fun e => y.events.all fun e' =>
+  x.events.all fun e => y.events.all fun e' =>
     match e.kind.objectUse, e'.kind.objectUse with
     | some (o, _), some (o', _) =>
       o != o' || (e.kind.useApart e'.kind &&
         (!last || (!x.lastShared.contains o && !y.lastShared.contains o)))
-    | _, _ => true) &&
-  sparesB y.toStepLabel x.toStepLabel && sparesB x.toStepLabel y.toStepLabel
+    | _, _ => true
 
-/-- `DrainedLabel.MayExchange` decided but for its condition on the last ends
-of shared objects' handles, which it takes when `last`. -/
-def mayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
-  placesMayExchangeB last x y && x.events.all fun e => y.events.all fun e' =>
+/-- The last clause of `DrainedLabel.Apart` decided. -/
+def wordsApartB (x y : DrainedLabel) : Bool :=
+  x.events.all fun e => y.events.all fun e' =>
     match e.kind, e'.kind with
     | .access a, .access b =>
       match a.place.root with
       | .word w => b.place.root != .word w || (!a.claim && !b.claim)
       | _ => true
     | _, _ => true
+
+/-- `DrainedLabel.MayExchange` decided but for the clause on the accesses of
+one word; `last` as for `placesApartB`. -/
+def placesMayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
+  placesApartB last x y && sparesB y.toStepLabel x.toStepLabel && sparesB x.toStepLabel y.toStepLabel
+
+/-- `DrainedLabel.MayExchange` decided but for its condition on the last ends
+of shared objects' handles, which it takes when `last`. -/
+def mayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
+  placesMayExchangeB last x y && wordsApartB x y
 
 /-- `DrainedLabel.MayPass` decided. -/
 def mayPassB (x y : DrainedLabel) : Bool := mayExchangeB true x y.beforeEnd
