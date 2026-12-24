@@ -266,27 +266,27 @@ fn caller() -> result: unit pure {
 
 ```whitefoot
 fn note(p: &u64, q: &u64) -> result: unit writes(q) contract {
-  ensures p^ == entry(p)^;
+  requires p^ <= 9_u64;
 } {
-  set q^ = 1_u64;
+  set q^ = 10_u64;
   return unit;
 }
 
 fn outer(p: &u64, q: &u64) -> result: unit writes(q) contract {
-  ensures p^ == entry(p)^;
+  requires p^ <= 9_u64;
 } {
   note(p: p, q: q);
   return unit;
 }
 ```
 
-被拒：`outer` 没有提到 `p`，它的调用者可以把同一处传给 `p` 和 `q`，`note` 的后置条件就不成立了。
+被拒：`outer` 没有提到 `p`，它的调用者可以把同一处传给 `p` 和 `q`，`note` 写完 `q` 以后，还以为 `p^` 不超过 9。
 
 ```whitefoot reject EFF-5
 fn note(p: &u64, q: &u64) -> result: unit writes(q) contract {
-  ensures p^ == entry(p)^;
+  requires p^ <= 9_u64;
 } {
-  set q^ = 1_u64;
+  set q^ = 10_u64;
   return unit;
 }
 

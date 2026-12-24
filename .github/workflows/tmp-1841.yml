@@ -27,6 +27,7 @@ jobs:
           printf '#include <stdlib.h>\nvoid *wf__heap_take(long n){return malloc(n);}\nvoid wf__heap_give(void*p,long n){free(p);}\n' > "$RUNNER_TEMP/h.c"
           /usr/bin/clang -fsanitize=address -O0 -c -o "$RUNNER_TEMP/s.o" -x ir "$ll" &&
           /usr/bin/clang -fsanitize=address -O0 -no-pie -Wl,--unresolved-symbols=ignore-all -o "$RUNNER_TEMP/s" "$RUNNER_TEMP/s.o" "$RUNNER_TEMP/h.c" || exit 1
+          nm "$RUNNER_TEMP/s.o" | grep ' U '
           "$RUNNER_TEMP/s" > "$RUNNER_TEMP/s.run" 2>&1; code=$?
           echo "unoptimized run exit $code"; head -40 "$RUNNER_TEMP/s.run"; exit $code
   downstream:
@@ -52,9 +53,8 @@ jobs:
           for p in 'firn-test firn/modules.wfg firn' 'halo-e2e tests/halo-e2e/modules.wfg test' 'snowghost renderer/modules.wfg layout_oracle'; do
             set -- $p
             src=$(python3 -B .github/measure-firn.py source "$1") || { echo "no source of $1"; bad=1; continue; }
-            cd "$src"
-            "$wf" --graph "$2" --check-modules --cache "$t/c-$1" > "$t/m" 2>&1; said "$1 modules" $? "$t/m"
-            "$wf" --graph "$2" --entry "$3" --emit-llvm -o /dev/null > "$t/e" 2>&1; said "$1 entry" $? "$t/e"
+            "$wf" --graph "$src/$2" --check-modules --cache "$t/c-$1" > "$t/m" 2>&1; said "$1 modules" $? "$t/m"
+            "$wf" --graph "$src/$2" --entry "$3" --emit-llvm -o /dev/null > "$t/e" 2>&1; said "$1 entry" $? "$t/e"
           done
           exit $bad
   tests:
@@ -76,4 +76,4 @@ jobs:
           sh .github/host-toolchain.sh wait clang | tail -2
           set +e
           perl .github/run-check.pl tmp-test cargo test --manifest-path compiler/Cargo.toml --profile gate ${{ matrix.target }} --locked --offline -- ${{ matrix.filters }} > "$RUNNER_TEMP/t" 2>&1; code=$?
-          grep '^test result' "$RUNNER_TEMP/t"; sed -n '/^failures:/,$p' "$RUNNER_TEMP/t" | cut -c1-1500 | head -300; exit $code
+          grep '^test result' "$RUNNER_TEMP/t"; sed -n '/^failures:/,$p' "$RUNNER_TEMP/t" | grep -v ' ok$' | cut -c1-1500 | head -300; exit $code

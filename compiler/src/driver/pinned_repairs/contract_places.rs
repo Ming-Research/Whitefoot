@@ -38,7 +38,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "FN-4",
-        sentences: &["]: UnnamedSuppliedRead\n  place: p^.right\n", SUPPLIED],
+        sentences: &["]: UnnamedSuppliedRead\n", "\n  place: p^.right\n", SUPPLIED],
         repaired: &[
             br#"struct Pair {
   left: u64;
@@ -114,7 +114,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "FN-4",
-        sentences: &["]: UnnamedSuppliedRead\n  place: r^\n", SUPPLIED],
+        sentences: &["]: UnnamedSuppliedRead\n", "\n  place: r^\n", SUPPLIED],
         repaired: &[
             br#"fn bump(p: &u64, r: &u64) -> result: unit writes(p) contract {
   requires r^ <= 18446744073709551615_u64;
@@ -184,7 +184,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "EFF-5",
-        sentences: &["]: UnpassedContractRead\n  unnamed: p^.right\n  written: q^\n", PASSED_ON],
+        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: p^.right\n  written: q^\n", PASSED_ON],
         repaired: &[
             br#"struct Pair {
   left: u64;
@@ -243,7 +243,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "EFF-5",
-        sentences: &["]: UnpassedContractRead\n  unnamed: p^.right\n  written: q^\n", PASSED_ON],
+        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: p^.right\n  written: q^\n", PASSED_ON],
         repaired: &[
             br#"struct Pair {
   left: u64;

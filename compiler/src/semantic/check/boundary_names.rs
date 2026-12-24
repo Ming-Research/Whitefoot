@@ -634,19 +634,21 @@ impl Checker<'_, '_> {
                 _ => return None,
             }
         }
+        let call_value = bindings[&parameter.declaration].call_value;
         if parameter.mode.is_reference() {
-            // A write of the row below this parameter may have changed what
-            // the place held at the call.
-            if function
-                .declared_effects
-                .writes
-                .iter()
-                .any(|path| path.root == parameter.declaration)
+            // A write below this parameter that a path to here made may have
+            // changed what the place held at the call.
+            if !call_value
+                && function
+                    .declared_effects
+                    .writes
+                    .iter()
+                    .any(|path| path.root == parameter.declaration)
             {
                 return None;
             }
             projections.insert(0, GoalProjection::Deref);
-        } else if !projections.is_empty() || !bindings[&parameter.declaration].call_value {
+        } else if !projections.is_empty() || !call_value {
             // A field of a value parameter may have been set by itself.
             return None;
         }
