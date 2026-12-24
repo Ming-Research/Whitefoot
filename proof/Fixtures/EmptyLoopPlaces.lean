@@ -114,7 +114,7 @@ def structural : List (String × String) :=
 /-- The full lists of `Accepts.complete` under the first case's parameters,
 for a `main` that opens an atomic block over `block`. -/
 def atomicProbe (block : List String) : Option (Bool × Bool × List Nat) :=
-  match judgeRecord .source (FirstCaseProbe.linesBytes (
+  match judgeRecord .source (linesBytes (
       ["fn main() -> status: std::process::ExitStatus pure waits {",
         "  let cell = shared_new::<u64>(value: 0_u64);", "  atomic value = &cell {"] ++ block ++
         ["  }", "  return std::process::exit_status(code: 0_u8);", "}"])) with
