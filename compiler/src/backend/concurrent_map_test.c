@@ -3915,7 +3915,7 @@ static int merged_read_write_child(unsigned unused) {
     void *object = wf__shared_map_new(16, 8, 2);
     wf_cmap *map = *(wf_cmap **)((char *)object + WF_SHARED_STATE_OFFSET);
     wf_cmap_holding first, second;
-    wf_atomic_target group[2] = {{object, &first, 0}, {object, &second, 1}};
+    wf_atomic_target group[2] = {{object, &first, 0, 0}, {object, &second, 1, 0}};
     wf__table_hold_begin(&first, map);
     wf__table_hold_read(&first);
     wf__table_hold_whole(&first);
@@ -3936,7 +3936,7 @@ static int merged_read_read_child(unsigned unused) {
     void *object = wf__shared_map_new(16, 8, 2);
     wf_cmap *map = *(wf_cmap **)((char *)object + WF_SHARED_STATE_OFFSET);
     wf_cmap_holding first, second;
-    wf_atomic_target group[2] = {{object, &first, 0}, {object, &second, 0}};
+    wf_atomic_target group[2] = {{object, &first, 0, 0}, {object, &second, 0, 0}};
     wf__table_hold_begin(&first, map);
     wf__table_hold_read(&first);
     wf__table_hold_whole(&first);
@@ -3980,7 +3980,7 @@ static void shared_map_groups(void) {
     void *object = wf__shared_map_new(16, 8, 2);
     wf_cmap *map = *(wf_cmap **)((char *)object + WF_SHARED_STATE_OFFSET);
     wf_cmap_holding first, second;
-    wf_atomic_target group[2] = {{object, &first, 0}, {object, &second, 0}};
+    wf_atomic_target group[2] = {{object, &first, 0, 0}, {object, &second, 0, 0}};
     for (unsigned present = 0; present < 2; ++present) {
         if (present) {
             wf_table_entry entry;

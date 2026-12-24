@@ -94,7 +94,7 @@ pub(super) fn record_prelude(program: &IrProgram, function: &IrFunction) -> Stri
             | IrOperation::AtomicGroupRelease { record, .. }
             | IrOperation::TableHoldRead { record }
             | IrOperation::TableHoldWhole { record }
-            | IrOperation::TableHoldTake { record }
+            | IrOperation::TableHoldTake { record, .. }
             | IrOperation::TableHoldSlot { record, .. }
             | IrOperation::TableHoldRelease { record, .. }
             | IrOperation::EntriesOfHold { hold: record, .. }
