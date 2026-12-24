@@ -613,10 +613,10 @@ theorem guardReads_is {s : StrandId} {x : Strand P} (look : a.strand? s = some x
 
 theorem reads_same {x y : Except String (Bool × List Access)} (h : MoreHandles.TestRes g x y)
     (shown : ∀ v reads, y = .ok (v, reads) → ∀ r ∈ reads, g.root r.place.root = false) :
-    (match x with
+    (match (generalizing := false) x with
       | .ok (_, reads) => reads
       | .error _ => []) =
-    match y with
+    match (generalizing := false) y with
       | .ok (_, reads) => reads
       | .error _ => [] := by
   cases h with
