@@ -1,7 +1,4 @@
 import Fixtures.StopReasons
-import Lean
-import Whitefoot.OwnProofs.RowBoundary
-import Whitefoot.OwnProofs.ExitFrames
 
 /-!
 # Codes that meet every premise and are stuck (#1878)
@@ -408,32 +405,3 @@ def rangeEnd (live : Bool) : OwnProgram T :=
   false
 
 end OwnStopsTesting
-
-open Lean Elab Command in
-elab "#dependence_probe" : command => do
-  let env ← getEnv
-  let targets := [``Kernel.ExitHistory.rootTracked_row]
-  for start in [``Kernel.RowBoundary.boundary_sound, ``Kernel.ExitHistory.tracked_row] do
-    let mut parent : NameMap Name := {}
-    let mut todo := #[start]
-    parent := parent.insert start start
-    while !todo.isEmpty do
-      let n := todo.back!
-      todo := todo.pop
-      if let some info := env.find? n then
-        let used := info.type.getUsedConstants ++ ((info.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
-        for u in used do
-          unless parent.contains u do
-            parent := parent.insert u n
-            todo := todo.push u
-    for t in targets do
-      if parent.contains t then
-        let mut chain := [t]
-        let mut at_ := t
-        while at_ != start do
-          at_ := (parent.find? at_).getD start
-          chain := at_ :: chain
-        logError m!"PROBE {start} reaches {t} by {chain}"
-      else logError m!"PROBE {start} does not reach {t} ({parent.size} constants)"
-
-#dependence_probe
