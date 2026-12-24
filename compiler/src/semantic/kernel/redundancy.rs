@@ -26,7 +26,7 @@ use super::state::{Point, State, StateFailure};
 use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConstant, IrEnumType, IrFunction, IrInstruction, IrOperation, IrProof,
-    IrRegion, IrRegionKind, IrRootKey, IrTerminator,
+    IrRegion, IrRegionKind, IrRootKey, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{CheckedFunction, CheckedType};
@@ -90,6 +90,8 @@ pub(crate) struct Condition {
     pub(crate) site: NodePath,
     /// The block whose match the condition ends.
     pub(crate) block: IrBlockId,
+    /// The truth value the match reads.
+    pub(crate) scrutinee: IrValueId,
     /// The link: the `if` statement or value `if` the condition opens.
     pub(crate) link: NodePath,
     /// Whether the link is the first link of a value `if` chain, which binds
@@ -184,8 +186,8 @@ pub(crate) fn conditions(form: &IrFunction, function: &CheckedFunction) -> Vec<C
     for (block, body) in form.blocks.iter().enumerate() {
         let IrTerminator::Match {
             enum_type: IrEnumType::Bool,
+            scrutinee,
             targets,
-            ..
         } = &body.terminator
         else {
             continue;
@@ -212,6 +214,7 @@ pub(crate) fn conditions(form: &IrFunction, function: &CheckedFunction) -> Vec<C
         found.push(Condition {
             site,
             block: IrBlockId(u32::try_from(block).unwrap_or(u32::MAX)),
+            scrutinee: *scrutinee,
             link: form.analysis.nodes[node.index()].clone(),
             value: matches!(link.kind, IrRegionKind::Initializer(_)),
             region,
