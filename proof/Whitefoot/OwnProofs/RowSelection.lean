@@ -255,7 +255,7 @@ incomplete. -/
 theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (before : RowSelected d.toRowRun h x.before x.prior w) (nr : x.access.kind ≠ .read)
     (edit : RowKept.Edit x.before x.after x.access.place) (keep : x.Keeps h w)
-    (out : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true) :
+    (out : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true) :
     heldFits d.R.tc x.after (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held =
       true := by
   have outs : ∀ q ∈ w.targets, outsideAct d.f.act q = true :=

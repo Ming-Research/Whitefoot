@@ -333,8 +333,8 @@ private theorem measure_selection {tc : TypeCells Ty} {val : Valuation} {entry s
   | some selection =>
     cases selection with
     | elems q es =>
-      have ne : (word == Layout.len) = false := beq_eq_false_iff_ne.mpr other
-      simp [base, formationStep, Sel.stepBound, Sel.stepShaped, selStep, ne] at formed
+      simp [base, formationStep, Sel.stepBound, Sel.stepShaped, selStep] at formed
+      exact absurd formed.1.1 other
     | one q =>
       simp [base, formationStep, Sel.stepBound, Sel.stepShaped, selStep] at formed
       subst sel

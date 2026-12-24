@@ -193,7 +193,7 @@ theorem captureContents_same {s t entry : Store} {ty : σ.Ty} {mode : Option Ran
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at ht
     have hb : p = b := ht.1.1.2
     subst hb
-    have hall : ∀ q ∈ es, p.covers q = true := by
+    have hall : ∀ q ∈ es, b.covers q = true := by
       have hel := ht.2
       cases he : σ.element ty with
       | none =>
@@ -202,7 +202,7 @@ theorem captureContents_same {s t entry : Store} {ty : σ.Ty} {mode : Option Ran
       | some el =>
         rw [he] at hel
         intro q hq
-        have h := List.all_eq_true.1 (show es.all (fun q => p.covers q &&
+        have h := List.all_eq_true.1 (show es.all (fun q => b.covers q &&
           (ownedAt entry q).any (fun w => typedHeld σ (.owned w) el)) = true from hel) q hq
         exact (Bool.and_eq_true_iff.1 h).1
     have hm : es.map (ownedAt t) = es.map (ownedAt s) :=

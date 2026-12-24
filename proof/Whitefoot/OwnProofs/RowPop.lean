@@ -386,7 +386,8 @@ private theorem slots_aside {tc : TypeCells Ty} {now : Store} {rt : Root → Opt
       cases clear
     · have len := congrArg (fun p : Place => p.path.length) eq
       simp [Place.below] at len
-  · have hit := aside.2 _ mem
+  · obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_def.mp mem)
+    have hit := aside.2 c hc
     rw [ov_covers_refl] at hit
     cases hit
 

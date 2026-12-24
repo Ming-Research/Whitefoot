@@ -588,7 +588,7 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     simp [slotRootTyped, sameRoot.trans eq] at slot'
   have holder : ∀ g ∈ (d.captures pre).input.holders, g.invalid = none →
       ∃ w t x, RowSelected d.toRowRun g s prior w ∧
-        ((w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
+        ((w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
           heldFits d.R.tc s (boundarySelectionHoles d pre g.name) d.b g.name w.held = true) ∧
         d.b.decl? g.name = some (t, .ref) ∧ w.held.sel? = some x ∧
         RowEdit.selectionPlaced d.R.tc s (d.R.rootTy d.st.frames s) t x = true ∧

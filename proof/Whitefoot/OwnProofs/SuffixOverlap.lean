@@ -166,7 +166,7 @@ private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref)
       obtain ⟨n, hh, c⟩ := d
       simp [selStep, hd, slotPlaces, Layout.slotPath] at he
       subst x
-      simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below]
+      simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below, Place.run]
 
 omit [DecidableEq Ty] in
 theorem ov_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :

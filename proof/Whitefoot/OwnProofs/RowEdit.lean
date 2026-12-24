@@ -1542,6 +1542,17 @@ private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
   intro n step z hn hz
   rcases effect with rfl | ⟨v, put, wr⟩
   · rfl
+  have elems (q : RunBase) (es : List Place) (hz : rawFrom tc val s start (ss.take n) = some (.elems q es)) :
+      storageAt tc u rt q = storageAt tc s rt q := by
+    have hs := sibs_at_prefix (tc := tc) (val := val) wf startSibs (ss := ss.take n)
+    rw [hz] at hs
+    have hp := encloses_at_prefix (s := s) (tc := tc) (val := val)
+      (start := start) (show ss = ss.take n ++ ss.drop n from (List.take_append_drop _ _).symm)
+      hd hen
+    rw [hz] at hp
+    obtain ⟨ht, hb⟩ := encloses_slots hp hs
+    have hq := (protected_ancestor keep ht hb hold).2 wr
+    exact storageAt_put (tc := tc) (rt := rt) (q := q) put (by simp [hq])
   cases hty : step.baseTy? with
   | none =>
     cases z with
@@ -1552,24 +1563,17 @@ private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
       | key _ => simp only [RowEdit.slotBase, kept rfl]
       | keys _ => simp only [RowEdit.slotBase, kept rfl]
       | _ => simp [RowEdit.slotBase, hty]
-    | elems q es => cases step <;> simp [RowEdit.slotBase, hty]
+    | elems q es =>
+      cases step with
+      | measure _ => simp only [RowEdit.slotBase, elems q es hz]
+      | _ => simp [RowEdit.slotBase, hty]
   | some t =>
     cases z with
     | one q =>
       have hq := safe q step ⟨ov_isSlot_of_baseTy hty, n, hn, hz⟩ wr
       have same := storageAt_put (tc := tc) (rt := rt) (q := q) put (by simp [hq])
       simp only [RowEdit.slotBase, hty, same]
-    | elems q es =>
-      have hs := sibs_at_prefix (tc := tc) (val := val) wf startSibs (ss := ss.take n)
-      rw [hz] at hs
-      have hp := encloses_at_prefix (s := s) (tc := tc) (val := val)
-        (start := start) (show ss = ss.take n ++ ss.drop n from (List.take_append_drop _ _).symm)
-        hd hen
-      rw [hz] at hp
-      obtain ⟨ht, hb⟩ := encloses_slots hp hs
-      have hq := (protected_ancestor keep ht hb hold).2 wr
-      have same := storageAt_put (tc := tc) (rt := rt) (q := q) put (by simp [hq])
-      simp only [RowEdit.slotBase, hty, same]
+    | elems q es => simp only [RowEdit.slotBase, hty, elems q es hz]
 
 private theorem walk_kept {rt : Root → Option Ty} {a : Access} {act : ActId} {w : RowSelection Ty}
     {strand origin : StrandId} {start : Option Sel} {ss : List (StepR Ty)}
@@ -1908,7 +1912,7 @@ private theorem suffix_walk {rt : Root → Option Ty} {w : RowSelection Ty} {G :
     have pre : x.IsPrefix y := Sel.matchesCapture_prefix captured
     refine ⟨well, y, rfl, checks, raw, rd, tst, ?_⟩
     rw [raw, ← hp, ← hb]
-    refine ⟨fun q hq => ⟨q, pre.places_subset hq, ov_covers_refl _⟩, fun q hq => ?_⟩
+    refine ⟨fun q hq => ⟨q, .inl (pre.places_subset hq), ov_covers_refl _⟩, fun q hq => ?_⟩
     rw [pre.base_eq] at hq
     cases y with
     | one => cases hq

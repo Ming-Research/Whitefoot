@@ -271,7 +271,7 @@ variable {tc : TypeCells Ty} {v : Valuation} {st : Store} {act : ActId}
 omit [DecidableEq Ty] in
 theorem under_iff {t : Nat × String} {s : List (StepR Ty)} {crossed : Bool} {q : Place} :
     concretizesB tc v st act (.cover a t s crossed) q = true ↔ Under (concretize tc v st act a) q := by
-  unfold concretizesB Under
+  show (concretize tc v st act a).any (fun x => x.holds q) = true ↔ Under (concretize tc v st act a) q
   cases concretize tc v st act a with
   | none => exact ⟨fun h => by simp at h, fun ⟨_, h, _⟩ => absurd h ov_cell_none⟩
   | some x => exact ov_holds_iff

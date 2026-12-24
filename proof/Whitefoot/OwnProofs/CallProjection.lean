@@ -107,8 +107,8 @@ private theorem rowReads_elems {ss : List RowStep} {o : Option Sel} {b : RunBase
       induction ts with
       | nil => rfl
       | cons _ _ ih => exact ih
-    change rowReads rest (rowRead o a) = some (.elems b es) at h
-    have one : rowRead o a = none ∨ ∃ q, rowRead o a = some (.one q) := by
+    change rowReads rest (rowReadStep o a) = some (.elems b es) at h
+    have one : rowReadStep o a = none ∨ ∃ q, rowReadStep o a = some (.one q) := by
       cases o with
       | none => exact .inl rfl
       | some x =>
@@ -118,7 +118,7 @@ private theorem rowReads_elems {ss : List RowStep} {o : Option Sel} {b : RunBase
           cases a with
           | field | payload => exact .inl rfl
           | measure m =>
-            simp only [rowRead]
+            simp only [rowReadStep]
             split
             · exact .inr ⟨_, rfl⟩
             · exact .inl rfl
@@ -158,8 +158,8 @@ private theorem shorter {b : RunBase} {es : List Place} {name : String} {write :
   have first : q.steps = (e.path.steps.take q.steps.length).map RowStep.toStepR := by
     have cut := congrArg (List.take q.steps.length) steps
     rw [List.take_append_of_le_length (Nat.le_refl _), List.take_length] at cut
-    rw [← cut, List.map_take]
-    rfl
+    rw [List.map_take]
+    exact cut.symm
   obtain ⟨walk, hw, captured⟩ := hy.exactPath
   have cap := Sel.matchesCapture_prefix (x := .elems b es) captured
   cases walk with
@@ -240,10 +240,10 @@ private theorem projectedPath {b : RunBase} {es : List Place}
       (fun _ _ _ _ h sel => shorter roots hy h sel)
       (hx.comparedAt roots) (hy.cut.comparedAt roots)).2 with
     ⟨_, _, _, _, _, _, hu, hv, _, hab⟩ | ⟨_, apart⟩ | ⟨_, _, _, u, hu, clear⟩
-  case inr.inl =>
-    exact (noProper (rootsBeside_beside apart (hx.comparedAt roots) (hy.cut.comparedAt roots))).1 w hw z hz
-  case inr.inr =>
-    -- The caller's entry takes the length of these elements, and its written
+  · exact (noProper (beside_under (query_apart hab hu.2.1 hv.2.1)
+      (covering_encloses hu) (covering_encloses hv))).1 w hw z hz
+  · exact (noProper (rootsBeside_beside apart (hx.comparedAt roots) (hy.cut.comparedAt roots))).1 w hw z hz
+  · -- The caller's entry takes the length of these elements, and its written
     -- entry reaches above none of them.
     obtain ⟨a, ha, above⟩ := ((covering_encloses hu).1 w hw).reach
     have miss := clear a ha z hz
@@ -258,8 +258,6 @@ private theorem projectedPath {b : RunBase} {es : List Place}
           List.isPrefixOf_iff_prefix]
         exact ⟨⟨root.symm.trans e.1.1, Nat.lt_of_le_of_lt le.length_le e.1.2⟩, ov_prefix_trans le e.2⟩
       exact yes.symm.trans miss
-  exact (noProper (beside_under (query_apart hab hu.2.1 hv.2.1)
-    (covering_encloses hu) (covering_encloses hv))).1 w hw z hz
 
 /-- Compare a selected write to the elements whose range is being
 projected. The caller tested every resolution of the extended paths.
@@ -398,7 +396,7 @@ theorem stepsFrom_row (tc : TypeCells Ty) (val : Valuation) (u : Store)
     induction ss generalizing o with
     | nil => rfl
     | cons a rest ih =>
-      have step : (o.bind fun y => formationStep tc val u y a.toStepR) = rowRead o a := by
+      have step : (o.bind fun y => formationStep tc val u y a.toStepR) = rowReadStep o a := by
         cases o with
         | none => rfl
         | some y => cases y <;> cases a <;> rfl

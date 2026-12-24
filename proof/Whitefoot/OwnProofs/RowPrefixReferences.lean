@@ -317,8 +317,7 @@ private theorem local_location {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {
     have hroot : rootSel (formationStore d.m.store x.before d.f.act (.refParam binder)) d.f.act (.refParam binder) =
         rootSel d.m.store d.f.act (.refParam binder) := by
       simp only [rootSel, formationStore, Store.root?_setRoot_self]
-    change r ∈ ovReach (rootSel s d.f.act (.refParam binder)) at hr
-    rw [show s = formationStore d.m.store x.before d.f.act (.refParam binder) by simp [s, Joins.known_root, hl], hroot] at hr
+    rw [hroot] at hr
     have allHeld := d.agrees
     simp only [frameAgrees, Bool.and_eq_true] at allHeld
     have outside := (Bool.and_eq_true_iff.mp allHeld.1.2.2).1
@@ -647,7 +646,7 @@ private theorem location_outside {T : Type} [DecidableEq T] {l : Loc T}
     intro k hk eq
     subst k
     simp [RPlace.hasDeref] at checks
-    exact checks.1.1 hk
+    exact checks.1.1.1 hk
   have param : ∃ binder, l.known.root = .refParam binder := by
     cases l with
     | path path | cover path _ _ _ => cases path with
@@ -703,7 +702,7 @@ theorem tail_record (d : RowRun C P Ty) (outside : passedRefsOutside d.m.store d
     (record : transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
       d.node.evs (RowEvent.accesses d.events) r ts support = true) :
     ∃ i name t, r = .binding d.f.act (tempName "arg" i) ∧ d.b.params[i]? = some (name, t, .ref) ∧
-      ts.all (outsideAct d.f.act) = true ∧ support.base.all (outsideAct d.f.act) = true ∧
+      ts.all (outsideAct d.f.act) = true ∧ support.base.all (fun b => outsideAct d.f.act b.toPlace) = true ∧
       support.selectors.all (outsideAct d.f.act) = true ∧
       (∃ l : Loc Ty, argLocHolds d.context.tc (d.R.val d.m d.f)
         (formationStore d.m.store d.store d.f.act l.known.root) d.f.act l ts support.base = true) ∧
@@ -977,9 +976,11 @@ theorem temporary_recorded {pre post : List (Ev Ty)} {fn : Nat} {args : List (Ar
   have found : (List.range args.length).find? (tempName "arg" · == tempName "arg" i) = some i := by
     cases hf : (List.range args.length).find? (tempName "arg" · == tempName "arg" i) with
     | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp hf i (List.mem_range.mpr lt))
-    | some j => rw [ReleaseOwners.arg_inj (beq_iff_eq.mp (List.find?_some hf))]
+    | some j =>
+      have hit : (tempName "arg" j == tempName "arg" i) = true := List.find?_some (p := (tempName "arg" · == tempName "arg" i)) hf
+      exact congrArg some (ReleaseOwners.arg_inj (beq_iff_eq.mp hit))
   have captured : capturedRef? d.context d.input d.node.evs (tempName "arg" i) = some (sa, p) := by
-    simp [capturedRef?, named, first, found, arg]
+    simp only [capturedRef?, named, first, Option.bind_eq_bind, Option.bind_some, found, arg] <;> rfl
   have claim : x.access.claim = false := by
     cases claim : x.access.claim with
     | false => rfl

@@ -85,7 +85,7 @@ def boundAgain : Store :=
 /-! ## A reference to a run -/
 
 /-- The run of the elements `y` and `cell`, in that order, taken of `cell`. -/
-def pieces : Held := .range cell [Place.binding act "y", cell] []
+def pieces : Held := .range cell.run [Place.binding act "y", cell] []
 
 /-- `live` where `x` holds the run, and `y` holds 0. -/
 def ofRun : Store :=

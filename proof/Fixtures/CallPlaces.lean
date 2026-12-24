@@ -188,7 +188,7 @@ def fillRow (a : ActId) : Row Pt :=
 
 def loopCode : Rows := Rows.ofFns [[
   fun a => .write (v a "s") (.owned (Owned.agg false 0 (Parts.ofList (List.replicate 4 (some (u8 0))))))
-    (.write (v a (entryName "buf")) (.range (v a "s") (elemsOf a))
+    (.write (v a (entryName "buf")) (.range (v a "s").run (elemsOf a))
       (.write (v a "lo") (u64v 0) (.write (v a "hi") (u64v 2) (.finish (.goto (0, 1)))))),
   fillRow,
   fun a => .read (v a "lo") fun hl => .read (v a "hi") fun hh =>
@@ -269,11 +269,11 @@ theorem fill_subst :
 /-- The places of `buf[lo..hi]` are the referent's elements from `lo` up to
 `hi` at the step. -/
 theorem places_range (val : Valuation) (st : Store) (act : ActId) (b : Place) (es : List Place)
-    {ks : List Place} (h : st.get? (v act (entryName "buf")) = some (.range b es ks)) :
+    {ks : List Place} (h : st.get? (v act (entryName "buf")) = some (.range b.run es ks)) :
     (overlapAt []).places val st act ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (es.drop (val (symIx "lo"))).take (val (symIx "hi") - val (symIx "lo")) := by
-  have hr : rootSel st act (.refParam "buf") = some (.elems b es) := by
-    have h' : st.root? (.binding act (entryName "buf")) = some (.range b es ks) := h
+  have hr : rootSel st act (.refParam "buf") = some (.elems b.run es) := by
+    have h' : st.root? (.binding act (entryName "buf")) = some (.range b.run es ks) := h
     simp only [rootSel, h']
   have e : (overlapAt []).places val st act ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (((rootSel st act (.refParam "buf")).bind fun sel =>
@@ -284,7 +284,7 @@ theorem places_range (val : Valuation) (st : Store) (act : ActId) (b : Place) (e
 
 /-- Node 1's host call writes the places of `buf[lo..hi]` at its step. -/
 theorem fill_realized {m : Machine Pt} {fr : Frame Pt} {b : Place} {es : List Place} {hl hh : Held}
-    {ks : List Place} (hgb : m.store.get? (v fr.act (entryName "buf")) = some (.range b es ks))
+    {ks : List Place} (hgb : m.store.get? (v fr.act (entryName "buf")) = some (.range b.run es ks))
     (hgl : m.store.get? (v fr.act "lo") = some hl) (hgh : m.store.get? (v fr.act "hi") = some hh) :
     CallControlRealized progL (realL.placesAt m fr "main" 1) fr.act (.call fillSite 1) []
       (.host "fill" [] false (v fr.act "r") ((es.drop (natOf hl)).take (natOf hh - natOf hl)) (0, 2)) := by

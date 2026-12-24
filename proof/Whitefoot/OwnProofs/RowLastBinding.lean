@@ -824,7 +824,7 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
         wit.1.2.2.2.2.1 wit.1.2.2.2.2.2⟩
     intro outside
     have base' : (sel.capture base.selectors).base = base.base := congrArg RefSupport.base hb
-    have outside' : (ts.all (outsideAct d.f.act) && base.base.all (outsideAct d.f.act)) = true := by
+    have outside' : (ts.all (outsideAct d.f.act) && base.base.all (fun b => outsideAct d.f.act b.toPlace)) = true := by
       rw [← hp, ← base']
       exact outside
     have same : ∀ q ∈ sel.places, x.after.get? q = x.before.get? q := by

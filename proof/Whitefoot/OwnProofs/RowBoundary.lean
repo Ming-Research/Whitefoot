@@ -62,7 +62,7 @@ def Sound (d : RowContext C P Ty) (h : Holder Ty) (w : RowSelection Ty) (u : Sto
     Prop :=
   RowSelected d.toRowRun h u es w ∧ KeySetsHeld d u w.held ∧
   (d.node.beginsAtomic = false →
-    (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
+    (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
     heldFits d.R.tc u (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true) ∧
   Filled d u w
 
@@ -72,7 +72,7 @@ theorem fit_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
     {h : Holder Ty} {w : RowSelection Ty} (survives : x.SurvivesTo h)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (selected : RowSelected d.toRowRun h x.before x.prior w) (keep : x.Keeps h w)
-    (out : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true)
+    (out : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true)
     (fit : heldFits d.R.tc x.before (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true) :
     heldFits d.R.tc x.after (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true := by
   have typed := selected.typed
@@ -312,7 +312,7 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
     obtain ⟨_, _, _, later, hm, _⟩ := survives
     exact d.toRowRun.prefix_user later.1 hm
   suffices rest : KeySetsHeld d x.after w.held ∧ (d.node.beginsAtomic = false →
-      (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
+      (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
       heldFits d.R.tc x.after (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true) from
     ⟨w, chosen, rest.1, rest.2, fun q hq qual =>
       RowOccupied.occupied_of_boundary d x binds chosen occupied q hq qual⟩

@@ -590,7 +590,7 @@ key set the reference was selected by, or above one, ends it [PRE-1]. -/
 def protectHeld (refs : List Held) (q : Place) : Bool :=
   refs.all fun h =>
     (h.targets.getD []).all (fun t => !machineRel.properPrefix q t) &&
-      !(h.base.any q.covers) && !(h.selectors.any q.covers)
+      !(h.base.any (fun b => q.covers b.toPlace)) && !(h.selectors.any q.covers)
 
 /-- A write rooted in the waiting activation is in a live binding. -/
 def liveHeld (act : ActId) (live : List String) (q : Place) : Bool :=
@@ -727,7 +727,7 @@ def keepsTests (strand origin : StrandId) (a : Access) (w : RowSelection Ty) : B
 separate validity judgment also protects the selecting key sets. -/
 def keepsPathTests (strand origin : StrandId) (a : Access) (w : RowSelection Ty) : Bool :=
   match invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ with
-  | some inv => !(w.targets.any (invalidates machineRel inv)) && !(w.held.base.any (rangePathEnds inv))
+  | some inv => !(w.targets.any (invalidates machineRel inv)) && !(w.held.base.any (fun b => rangePathEnds inv b.toPlace))
   | none => true
 
 omit [DecidableEq Ty] in
@@ -774,7 +774,7 @@ def slotWords (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (w : Row
     (w.targets.flatMap fun q =>
       match q.path.reverse with
       | _ :: k :: rest => if k == Layout.slots then words ⟨q.root, rest.reverse⟩ else []
-      | _ => []) ++ w.held.base.toList.flatMap words
+      | _ => []) ++ w.held.basePlace.toList.flatMap words
 
 /-- Whether access `a`, made in store `before`, writes no descriptor word of a
 storage the selection `w` holds a slot of through a cover, nor of its range's
@@ -1529,7 +1529,7 @@ theorem intro (root : s.root? (.binding d.f.act h.name) = some w.held)
     (existsAt : w.targets.all s.placeExists = true)
     (valid : refValid (d.m.afterRow d.strand s es).trace (.binding d.f.act h.name) = true)
     (typed : holderTyped d.R.tc s (d.R.rootTy d.st.frames s) d.b d.f.act h = true)
-    (fits : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
+    (fits : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
       heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true)
     (qualified : w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h = true)
     (known : w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true) :
@@ -1561,7 +1561,7 @@ theorem typed (hs : RowSelected d h s es w) :
   (selectedIn_iff.mp hs.1).2.2.2.2.2.2.1
 
 theorem fits (hs : RowSelected d h s es w)
-    (ho : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true) :
+    (ho : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true) :
     heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true :=
   (selectedIn_iff.mp hs.1).2.2.2.2.2.2.2 ho
 
@@ -1742,7 +1742,7 @@ def FormedPlacesPresentAt (d : RowContext C P Ty) (x : RowAccess d.toRowRun) : P
     held.targets = some ts → held.support = support →
     ts.all x.before.placeExists = true ∧
     (∀ q ∈ support.selectors, q.root ≠ .binding d.f.act name) ∧
-    ((ts.all (outsideAct d.f.act) && support.base.all (outsideAct d.f.act)) = true →
+    ((ts.all (outsideAct d.f.act) && support.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
       heldFits d.R.tc x.before (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl name)
         d.b name held = true)
 
@@ -2764,7 +2764,7 @@ def olderFramesOutside {P : Type} (store : Store) (f : Frame P) (older : List (F
   (f :: older).all (fun g => g.dests.all outside) &&
     older.all fun g =>
       g.act != f.act && (store.activation g.act).all fun h =>
-        (h.targets.getD []).all outside && h.base.toList.all outside
+        (h.targets.getD []).all outside && h.base.toList.all (fun b => outside b.toPlace)
 
 /-- The order of activations and references at every cut of a stack. -/
 def StackOrdered {P : Type} (store : Store) (frames : List (Frame P)) : Prop :=

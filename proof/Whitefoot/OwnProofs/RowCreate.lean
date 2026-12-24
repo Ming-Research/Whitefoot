@@ -135,9 +135,9 @@ theorem tracked_unused
     (logged : ∀ r x ts, u.root? r = some x → x.targets = some ts →
       ∃ i, lastBind t r = some (i, ts, x.support)) : ∃ o, Tracked o u t := by
   obtain ⟨o, free⟩ := exists_unused (u.roots.flatMap fun z =>
-    rootObjects z.1 ++ (z.2.targets.getD [] ++ z.2.base.toList).flatMap fun q => rootObjects q.root)
+    rootObjects z.1 ++ (z.2.targets.getD [] ++ z.2.basePlace.toList).flatMap fun q => rootObjects q.root)
   have away : ∀ z ∈ u.roots, ∀ r : Root,
-      (r = z.1 ∨ ∃ q ∈ z.2.targets.getD [] ++ z.2.base.toList, r = q.root) → r ≠ .state o := by
+      (r = z.1 ∨ ∃ q ∈ z.2.targets.getD [] ++ z.2.basePlace.toList, r = q.root) → r ≠ .state o := by
     intro z hz r named eq
     apply free
     refine List.mem_flatMap.mpr ⟨z, hz, ?_⟩
@@ -149,7 +149,7 @@ theorem tracked_unused
     | none => rfl
     | some x => exact (away _ (ov_root?_mem hr) _ (.inl rfl) rfl).elim
   · exact away (r, x) (ov_root?_mem hr) _ (.inr ⟨q, List.mem_append_left _ (by simpa [ht] using hq), rfl⟩)
-  · exact away (r, x) (ov_root?_mem hr) _ (.inr ⟨q, List.mem_append_right _ (by simp [hq]), rfl⟩)
+  · exact away (r, x) (ov_root?_mem hr) _ (.inr ⟨q.toPlace, List.mem_append_right _ (by simp [hq]), rfl⟩)
 
 theorem Tracked.push (h : Tracked o u t) (e : Event)
     (quiet : ∀ r ts b, e.kind ≠ .refBind r ts b) : Tracked o u (t.push e) := by
@@ -491,12 +491,13 @@ theorem write_valid {d : Place} {r : Root} {i : Nat} {ks : List Place}
     rcases ht q hq with ne | eq
     · simp [invalidates, machineRel, Ne.symm ne]
     · simp [invalidates, machineRel, eq]
-  · change (base.toList ++ ks).any (rangePathEnds (.write d)) = false
+  · change (base.toList.map (·.toPlace) ++ ks).any (rangePathEnds (.write d)) = false
     apply List.any_eq_false.mpr
     intro q hq
     have diff : q.root ≠ d.root := by
       rcases List.mem_append.mp hq with h | h
-      · exact hr q (by simpa using h)
+      · obtain ⟨b, h, rfl⟩ := List.mem_map.mp h
+        exact hr b (by simpa using h)
       · exact hk q h
     simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff]
 
@@ -627,7 +628,7 @@ theorem select_step {step : StepR Ty} (hs : RootsAt (Untouched o act name) sel) 
     cases y with
     | elems => cases step <;> rfl
     | one q =>
-      have hq := hs q.run (.inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl q)))
+      have hq : Untouched o act name q.root := hs q.run (.inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl q)))
       have hd : descriptor v q = descriptor u q := by simp only [descriptor, h.word hq]
       cases step <;> simp only [selStep, h.get hq, hd]
 
@@ -682,7 +683,7 @@ theorem bounded {p : RPlace Ty} (hs : p.root ≠ .state name) (hn : p.root ≠ .
         cases z with
         | elems => rfl
         | one q =>
-          have hq := roots q.run (.inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _)))
+          have hq : Untouched o act name q.root := roots q.run (.inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _)))
           simp only [Option.any_some, Sel.pageBound, h.word hq]
 
 theorem shaped {p : RPlace Ty} (hs : p.root ≠ .state name) (hn : p.root ≠ .binding name)
@@ -706,7 +707,7 @@ theorem shaped {p : RPlace Ty} (hs : p.root ≠ .state name) (hn : p.root ≠ .b
       cases sel with
       | elems => cases step <;> rfl
       | one q =>
-        have hq := roots q.run (.inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _)))
+        have hq : Untouched o act name q.root := roots q.run (.inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _)))
         have hd : descriptor v q = descriptor u q := by simp only [descriptor, h.word hq]
         cases step <;> simp only [Sel.stepShaped, Sel.lenShaped, hd, h.get hq]
 
@@ -720,7 +721,7 @@ theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : l.known.root ≠ .st
     obtain ⟨rfl, rfl⟩ := he hn
     have hg := (encloses_of_selects (Bool.and_eq_true_iff.mp hl).1).1 _ List.mem_cons_self
     have empty : l.known.steps = [] := by
-      obtain ⟨q, hq, hc⟩ := hg
+      obtain ⟨q, hq, hc⟩ := hg.reach
       have hp : q.path = [] := by simpa [Place.binding] using (ov_covers_iff.mp hc).2.length_le
       cases eq : l.known.steps with
       | nil => rfl
@@ -735,7 +736,7 @@ theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : l.known.root ≠ .st
     refine ⟨?_, .inr ⟨rfl, rfl⟩⟩
     cases l <;> simp only [Loc.known] at hn empty <;>
       simp [locHolds, locSelects, Sel.matchesCapture, concretizesB, Loc.boundedAt, Loc.known,
-        concretize, boundedIn, shapedAlong, empty, hn, rootSel, Sel.places, ov_covers_refl]
+        concretize, boundedIn, shapedAlong, empty, hn, rootSel, Sel.places, Sel.holds, ov_covers_refl]
   obtain ⟨eq, roots⟩ := h.select (tc := tc) (val := val) (p := l.known) hs hn hr
   have encl := encloses_of_selects (Bool.and_eq_true_iff.mp hl).1
   refine ⟨?_, .inl ⟨fun q hq => roots q.run (.inl (encl.1 q hq)), fun q hq => roots q (encl.2 q hq)⟩⟩

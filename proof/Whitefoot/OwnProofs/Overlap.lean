@@ -89,10 +89,10 @@ theorem levelStep_ge {Ty : Type} [DecidableEq Ty]
     (acc : Nat × Bool) (x : StepR Ty) : acc.1 ≤ (levelStep acc x).1 := by
   unfold levelStep
   split
-  · exact Nat.le_refl _
-  · split <;> simp
-  · split <;> simp
-  · simp
+  all_goals first
+    | exact Nat.le_refl _
+    | exact Nat.le_succ _
+    | (split <;> first | exact Nat.le_refl _ | exact Nat.le_succ _)
 
 /-- Steps go no level up. -/
 theorem foldl_levelStep_ge (l : List (StepR Ty)) (acc : Nat × Bool) :
@@ -606,8 +606,7 @@ theorem ov_reach_one {x p : Place} : x ∈ ovReach (some (.one p)) ↔ x = p := 
 
 theorem ov_reach_elems {x : Place} {b : RunBase} {es : List Place} :
     x ∈ ovReach (some (.elems b es)) ↔ x ∈ es ∨ (b.keyed = true ∧ x = b.below [Layout.lengths]) := by
-  unfold ovReach Sel.reach
-  cases h : b.keyed <;> simp
+  cases h : b.keyed <;> simp [ovReach, Sel.reach, h]
 
 theorem ov_places_reach {o : Option Sel} {x : Place} (h : x ∈ ovPlaces o) : x ∈ ovReach o := by
   cases o with
@@ -687,6 +686,7 @@ theorem ov_holds_iff {x : Sel} {q : Place} :
           have len := congrArg (fun p : Place => p.path.length) eq
           simp only [← path, List.length_append] at len
           simp [Place.below] at len
+          omega
 
 /-- Every place of a selection of elements is a slot of its base. -/
 def SibsO : Option Sel → Prop
@@ -1004,7 +1004,7 @@ theorem resolve_final_step (step : Sel → StepR Ty → Option Sel) (b : Body Ty
 /-- What a row step reads from a selection: a part of one place, or the length
 of selected entries, which their map keeps (`Layout.lengths`). It reads no
 store, and is `rowSel` but for that length, which nothing writes. -/
-def rowRead (o : Option Sel) (s : RowStep) : Option Sel :=
+def rowReadStep (o : Option Sel) (s : RowStep) : Option Sel :=
   match o, s with
   | some (.one q), s => some (.one (q.below [s.part]))
   | some (.elems b es), .measure m =>
@@ -1012,7 +1012,7 @@ def rowRead (o : Option Sel) (s : RowStep) : Option Sel :=
   | _, _ => none
 
 /-- What a row path's steps read from a selection. -/
-def rowReads (steps : List RowStep) (o : Option Sel) : Option Sel := steps.foldl rowRead o
+def rowReads (steps : List RowStep) (o : Option Sel) : Option Sel := steps.foldl rowReadStep o
 
 theorem rowReads_of_sels {steps : List RowStep} {o : Option Sel} {z : Sel}
     (h : rowSels steps o = some z) : rowReads steps o = some z := by
@@ -1020,7 +1020,7 @@ theorem rowReads_of_sels {steps : List RowStep} {o : Option Sel} {z : Sel}
   | nil => exact h
   | cons s ss ih =>
     change rowSels ss (rowSel o s) = some z at h
-    change rowReads ss (rowRead o s) = some z
+    change rowReads ss (rowReadStep o s) = some z
     cases o with
     | none => exact absurd ((rowSels_none ss).symm.trans h) nofun
     | some x =>
@@ -1062,7 +1062,7 @@ theorem rowReads_places {path : RowPath} {v : Option Held} {q : Place} (h : q �
 
 omit [DecidableEq Ty] in
 theorem ovStep_rowStep (o : Option Sel) (s : RowStep) :
-    ovStep tc val st o (RowStep.toStepR s) = rowRead o s := by
+    ovStep tc val st o (RowStep.toStepR s) = rowReadStep o s := by
   cases o with
   | none => rfl
   | some sel => cases sel <;> cases s <;> rfl
@@ -1347,7 +1347,7 @@ theorem ov_elems_shape (b : RunBase) (es : List Place) (s : StepR Ty) (hs : s �
     by_cases hm : m = Layout.len
     · subst hm
       cases h : b.keyed with
-      | true => exact .inr (.inr (.inr ⟨h, rfl, by rw [ov_sel_elems_measure, h] <;> rfl⟩))
+      | true => exact .inr (.inr (.inr ⟨rfl, rfl, by rw [ov_sel_elems_measure, h] <;> rfl⟩))
       | false => exact .inl (by rw [ov_sel_elems_measure, h] <;> rfl)
     · exact .inl (by rw [ov_sel_elems_measure, beq_false_of_ne hm] <;> rfl)
   | key _ | keys _ | segment _ _ => exact .inl rfl
@@ -1426,7 +1426,7 @@ theorem ov_slot_reach {sel : Sel} {s : StepR Ty} {t : Ty} (ht : s.baseTy? = some
             cases s <;> first
               | rfl
               | cases ht
-              | exact absurd ⟨_, _, rfl⟩ one
+              | exact (one ⟨_, _, rfl⟩).elim
           rw [ov_sel_elems hd ht elems hns]
           exact plain rfl
   | elems b es =>
@@ -1656,17 +1656,17 @@ theorem rowReads_stored {steps : List RowStep} {o : Option Sel}
   | nil => rfl
   | cons s ss ih =>
     simp only [List.map_cons, takesLength, Bool.or_eq_false_iff] at h
-    have rest : takesLength tc val st (rowRead o s) (ss.map RowStep.toStepR) = false := by
+    have rest : takesLength tc val st (rowReadStep o s) (ss.map RowStep.toStepR) = false := by
       rw [← ovStep_rowStep (tc := tc) (val := val) (st := st)]
       exact h.2
-    have same : rowRead o s = rowSel o s := by
+    have same : rowReadStep o s = rowSel o s := by
       cases o with
       | none => rfl
       | some x =>
         cases x with
         | one => rfl
         | elems => cases s <;> first | rfl | exact absurd (show true = false from h.1) (by decide)
-    change rowReads ss (rowRead o s) = rowSels ss (rowSel o s)
+    change rowReads ss (rowReadStep o s) = rowSels ss (rowSel o s)
     rw [ih rest, same]
 
 omit [DecidableEq Ty] in
@@ -2309,9 +2309,9 @@ theorem ov_sep_ne_deref {base : RPlace Ty} {a b : StepR Ty} (h : stepJudge tc pr
     a ≠ .deref ∧ b ≠ .deref := by
   constructor
   · rintro rfl
-    cases b <;> simp [stepJudge, typesDiffer, StepR.baseTy?, StepR.isSlot] at h
+    cases b <;> simp [stepJudge, typesDiffer, StepR.baseTy?, StepR.isSlot, StepR.clearOf] at h
   · rintro rfl
-    cases a <;> simp [stepJudge, typesDiffer, StepR.baseTy?, StepR.isSlot] at h
+    cases a <;> simp [stepJudge, typesDiffer, StepR.baseTy?, StepR.isSlot, StepR.clearOf] at h
 
 /-! ### Each separating pair -/
 
@@ -2722,8 +2722,8 @@ theorem ov_clear {m : Nat} {b : StepR Ty} (h : b.clearOf m = true) :
   cases b with
   | segment t i | segAll t => exact ⟨rfl, .inr ⟨of_decide_eq_true h, t, rfl⟩⟩
   | _ =>
-    obtain ⟨slot, lt⟩ := Bool.and_eq_true_iff.mp h
-    exact ⟨slot, .inl (of_decide_eq_true lt)⟩
+    simp only [StepR.clearOf, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨h.1, .inl h.2⟩
 
 /-- A measure and a slot step clear of it reach, from one selection, different
 parts. -/
@@ -3615,7 +3615,11 @@ theorem ov_disjoint (hcells : LawfulCells tc)
       · rename_i hap
         have h := hf _ hap
         simp only [Query.holds, Bool.and_eq_true, List.all_eq_true] at h
-        have h₂ := h.1.1 a (ov_places_reach ha) b (ov_places_reach hb)
+        have reached {o : Option Sel} {x : Place} (hx : x ∈ ovPlaces o) : x ∈ (o.map Sel.reach).getD [] := by
+          cases o with
+          | none => cases hx
+          | some s => exact Sel.places_reach hx
+        have h₂ := h.1.1 a (reached ha) b (reached hb)
         simpa using h₂
       · cases hj
 

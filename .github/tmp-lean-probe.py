@@ -71,9 +71,13 @@ def build(name):
                                text=True, env=env)
         if not os.path.exists(out):
             text += "\nPROBE: no olean written: " + (again.stdout + again.stderr)[-1500:]
-    keep = []
+    keep, noise = [], 0
     for block in re.split(r"(?=^\S+\.lean:\d+:\d+: )", text, flags=re.M):
         if re.match(r"\S+: (error|warning)", block) or not re.match(r"\S+\.lean:\d+:\d+: ", block):
+            if re.search("cannot evaluate code because|Aborting evaluation since|`decide` failed to reduce", block):
+                noise += 1
+                if noise > 2:
+                    continue
             if block.strip():
                 keep.append("\n".join(block.splitlines()[:30])[:1300])
     return name, said.returncode, "\n".join(keep)

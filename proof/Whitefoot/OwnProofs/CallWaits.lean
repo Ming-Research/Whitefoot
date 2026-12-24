@@ -3380,7 +3380,7 @@ theorem RowContext.passedReady (d : RowContext C P Ty)
       (RowEdit.addressTy d.R.tc before (d.R.rootTy d.st.frames before) q = some a ∨
         (a = d.R.tc.word ∧ RowEdit.wordPos d.R.tc before (d.R.rootTy d.st.frames before) q = true)) ∧
       holdsFitExcept d.R.tc before a q (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl g.name) = true := by
-    have allOut : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true := by
+    have allOut : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true := by
       have hp := sel.places
       have root := sel.root
       cases hw : w.held with

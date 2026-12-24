@@ -168,7 +168,8 @@ private theorem Limits.roots {a : ActId} {x : String} {ts : List Place} {support
     (h : Limits a x ts support) : ExitFacts.rootsOf ts support (ExitFacts.accessible a) :=
   ⟨h.1.1, fun q hq => by
     rcases List.mem_append.mp hq with hb | hk
-    · exact h.1.2 q (by simpa using hb)
+    · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hb
+      exact h.1.2 b (by simpa using hb)
     · exact h.2.1 q hk⟩
 
 /-- Every reference the store holds is in a binding and selects places at
@@ -399,7 +400,7 @@ private theorem argLoc_parts {act : ActId} {l : Loc Ty} {ts : List Place} {base 
     l.known.hasDeref = false ∧ locHolds tc val s act l ts base = true := by
   unfold argLocHolds at h
   simp only [Bool.and_eq_true] at h
-  exact ⟨by simpa using h.1.1, h.2⟩
+  exact ⟨by simpa using h.1.1.1, h.2⟩
 
 /-- A self-tail temporary has no referent step, so only its root reads a
 store: the store on entry for a reference parameter's. -/
@@ -1151,7 +1152,7 @@ private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : 
         · obtain ⟨l, _, hq⟩ := List.any_eq_true.mp hd
           intro d hmem
           rw [List.mem_singleton.mp hmem]
-          exact place_of (post.path (Le.refl act) l.known) hq
+          exact place_of (post.path (Le.refl act) l.known) (Bool.and_eq_true_iff.mp hq).1
         · simp at hd
     · cases hh
   case start entry args dest next walk =>
@@ -1239,7 +1240,7 @@ private theorem Frames.dests {fs : List (Frame P)} (h : Frames fs) :
 
 private theorem Refs.outside {s : Store} (h : Refs s) {a f : ActId} (e : a.1 = f.1) (lt : a.2 < f.2)
     {v : Held} (hv : v ∈ s.activation a) :
-    (v.targets.getD []).all (outsideAct f) = true ∧ v.base.toList.all (outsideAct f) = true := by
+    (v.targets.getD []).all (outsideAct f) = true ∧ v.base.toList.all (fun b => outsideAct f b.toPlace) = true := by
   obtain ⟨⟨r, w⟩, mem, eq⟩ := List.mem_filterMap.mp hv
   cases r with
   | binding b x =>
@@ -2082,7 +2083,7 @@ theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
   case call =>
     intro z hz ts ht
     have out : ts.all (outsideAct (d.f.origin, (d.m.counts d.f.origin).acts)) = true ∧
-        z.2.base.all (outsideAct (d.f.origin, (d.m.counts d.f.origin).acts)) = true :=
+        z.2.base.all (fun b => outsideAct (d.f.origin, (d.m.counts d.f.origin).acts) b.toPlace) = true :=
       ((selected_iff (a := d.f.act) ht).mp (pushed.1 z hz).1).outside orig.symm lt
     have keys : z.2.selectors.all (outsideAct (d.f.origin, (d.m.counts d.f.origin).acts)) = true :=
       (pushed.1 z hz).2.outside orig.symm lt

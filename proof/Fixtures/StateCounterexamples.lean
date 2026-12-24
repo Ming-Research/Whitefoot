@@ -2456,13 +2456,13 @@ def summary (r : String) : HeaderInfo :=
 def h : HeaderInfo := summary (referentName "p")
 
 def store : Store :=
-  storeOf [("s", .ref (pl "t")), ("p", .range (pl "s") []), ("t", o 1), ("q", .ref (pl "t"))]
+  storeOf [("s", .ref (pl "t")), ("p", .range (pl "s").run []), ("t", o 1), ("q", .ref (pl "t"))]
 def a : ArrivalAt cxF :=
   { store, entry := store, history := ([] : List Root),
     place := fun r => some (pl (if r == referentName "p" then "s" else r)), took := fun _ => none }
 def v : SValuation :=
   { base := fun x => if x == entryVerName (referentName "p") then some (projectRange store []) else none,
-    own := fun x => if x == "&p" then some (.range (pl "s") []) else if x == "Q" then some (.ref (pl "t")) else none,
+    own := fun x => if x == "&p" then some (.range (pl "s").run []) else if x == "Q" then some (.ref (pl "t")) else none,
     took := a.took, place := a.place }
 def problems (st : State cxF) (w : SValuation) : List String :=
   (checkCovers cxF st a w (fun _ => "")).problems
@@ -3462,7 +3462,7 @@ def atExit : St := entered.applyAll exitActs
 /-- What the entry store holds at `s`: an aggregate with no part. -/
 def empty : Owned := .agg false 0 .nil
 def a : ArrivalAt stSetting := arrive [("s", .owned empty)]
-def v : SValuation := witness a [("entry s", empty)] [("cap", .range (pl "s") [])]
+def v : SValuation := witness a [("entry s", empty)] [("cap", .range (pl "s").run [])]
 
 def retFrame : RelFrame stSetting.toRelSetting :=
   returnFrame stSetting [entryOf "s" (T.arr u64) (.owned empty)] (entryOf "result" u64 (o 5)) a.entry a.store a.history
@@ -4460,7 +4460,7 @@ def clause : Stated := .rel (.defined "+defined" (len (deref "p")) (lit 0))
 def ctx : PlaceCtx rel := { params := [("p", T.ref (T.arr u64))] }
 def source : RelFrame rel :=
   { entry := storeOf [("a", o 5)], now := storeOf [("a", o 5)], history := [rootOf "p"],
-    roots := [{ name := "p", root := rootOf "p", held := .range (pl "x") [pl "a"], ty := T.ref T.pair }] }
+    roots := [{ name := "p", root := rootOf "p", held := .range (pl "x").run [pl "a"], ty := T.ref T.pair }] }
 def values : RelFrame rel :=
   { entry := storeOf [], now := storeOf [], history := [],
     roots := [{ name := "n", root := rootOf "n", held := o 1, ty := u64 }] }
@@ -4478,7 +4478,7 @@ def body : Option Stated := clause.checkedValues cfg m
 
 -- Where the referent's type has elements and `len`, as at an array, both hold.
 def arrSource : RelFrame rel :=
-  { source with roots := [{ name := "p", root := rootOf "p", held := .range (pl "x") [pl "a"],
+  { source with roots := [{ name := "p", root := rootOf "p", held := .range (pl "x").run [pl "a"],
                             ty := T.ref (T.arr u64) }] }
 #guard rel.hasMeasure (T.arr u64) "len"
 #guard decideStated rel arrSource clause && body.any fun b => decideStated rel values b
@@ -4503,7 +4503,7 @@ def clause : Stated :=
            concl := [.cmp .eq (.index (deref "p") (n "k")) (lit 0)] }
 def source (h : Held) : RelFrame cx.toRelSetting :=
   { entry := held h, now := held h, history := [rootOf "p"],
-    roots := [{ name := "p", root := rootOf "p", held := .range (pl "x") [pl "a"], ty := T.ref (T.arr u64) }] }
+    roots := [{ name := "p", root := rootOf "p", held := .range (pl "x").run [pl "a"], ty := T.ref (T.arr u64) }] }
 def values (h : Held) : RelFrame cx.toRelSetting :=
   { entry := storeOf [], now := storeOf [], history := [],
     roots := [{ name := "cur", root := rootOf "cur", held := .owned (projectRange (held h) [pl "a"]),
@@ -4745,7 +4745,7 @@ namespace EqualExtents
 def xs := arrV [3, 7]
 def a : ArrivalAt cx := { arriveCx [("xs", .owned xs)] with history := [rootOf "r"] }
 def later := storeOf [("xs", .owned (arrV [3, 9]))]
-def captured (lo : Nat) : Held := .range (pl "xs") [⟨rootOf "xs", [Layout.slots, lo]⟩]
+def captured (lo : Nat) : Held := .range (pl "xs").run [⟨rootOf "xs", [Layout.slots, lo]⟩]
 def fieldFrame (lo : Nat) (s : Store) : RelFrame cx.toRelSetting :=
   { now := s, entry := a.entry, history := a.history,
     roots := [entryOf "r" (T.ref (T.arr u64)) (captured lo)] }
@@ -4812,7 +4812,7 @@ def slice (lo hi : String) (parent : Option String := none) : Capture :=
 def formSlice (c : Capture) (k : Int) : Act cx :=
   .formRange "r" "size" "xs" [] refTy c (lit k)
 def witnessFor (es : List Place) (k : Int) := val machine []
-  [("r", .range (pl "xs") es), ("size", o k)]
+  [("r", .range (pl "xs").run es), ("size", o k)]
 def realizesSlice (c : Capture) (es : List Place) (k : Int) : Bool :=
   let v := witnessFor es k
   let act := formSlice c k
@@ -4884,7 +4884,7 @@ def subslice := slice "i1" "i2" (some "r")
 def child : Act cx := .formRange "s" "length" "xs" [] refTy subslice (lit 1)
 def subVal (i : Nat) :=
   (witnessFor [slot 0, slot 1] 2).supply
-    [("s", some (.range (pl "xs") [slot i])), ("length", some (o 1))]
+    [("s", some (.range (pl "xs").run [slot i])), ("length", some (o 1))]
 #guard child.formedIn parentState && (parentState.perform child).WellFormed
 -- The root list carries no binding. TemporaryCapture supplies the trace
 -- for both the matching and the wrong child below this parent.
@@ -4933,8 +4933,8 @@ def mappedAt (st : Cx) (v : SValuation) (i : Int) (term : Term) : Bool :=
 -- Slicing a formal indexes its projection, even though the same
 -- element in the machine array lies below the slots descriptor.
 def logical : RangeSource := ⟨"p^", "s", some "p"⟩
-def parentHeld : Option Held := some (.range (pl "xs") [slot 0, slot 1])
-def childHeld : Option Held := some (.range (pl "xs") [slot 1])
+def parentHeld : Option Held := some (.range (pl "xs").run [slot 0, slot 1])
+def childHeld : Option Held := some (.range (pl "xs").run [slot 1])
 #guard logical.relative none parentHeld (slot 1) == some [1]
 #guard (logical.relative none childHeld (slot 0)).isNone
 #guard (logical.contents none parentHeld childHeld (some projected)).any (·.same (projV [7]))
@@ -4952,7 +4952,7 @@ def beforeWrite : Cx :=
   (st.addMapped "first" oldRead m .entry).perform (.lit "nine" (u 9) u64)
 def afterWrite : Cx := beforeWrite.perform (.through "r" [.index "i0"] (.value "nine") "w")
 def withBinding (second : Int) : ArrivalAt cx :=
-  { machine with store := storeOf [("xs", .owned (storage second)), ("r", .range (pl "xs") [slot 1])] }
+  { machine with store := storeOf [("xs", .owned (storage second)), ("r", .range (pl "xs").run [slot 1])] }
 
 #guard beforeWrite.facts.any (·.id == "first")
 #guard covers beforeWrite (withBinding 7) (witnessFor [slot 1] 1)
@@ -4982,10 +4982,10 @@ def moveCut : List (Act cx) := [.write "cut" [] (.value "i0") "cut1", .read "cur
 def afterCut := splitState.applyAll moveCut
 def cutArrival (k : Int) : ArrivalAt cx :=
   { arriveCx [("cut", o k), ("xs", .owned (storage 7)),
-      ("l", .range (pl "xs") [slot 0]), ("r", .range (pl "xs") [slot 1])] with
+      ("l", .range (pl "xs").run [slot 0]), ("r", .range (pl "xs").run [slot 1])] with
     entry := storeOf [("cut", o 1)], history := [rootOf "l", rootOf "r"] }
 def cutVal := val (cutArrival 1) [("entry cut", u 1)]
-  [("l", .range (pl "xs") [slot 0]), ("lsize", o 1), ("r", .range (pl "xs") [slot 1]), ("size", o 1)]
+  [("l", .range (pl "xs").run [slot 0]), ("lsize", o 1), ("r", .range (pl "xs").run [slot 1]), ("size", o 1)]
 
 def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
   let (t, m) := st.valuesFor ["l", "r"]
@@ -4995,7 +4995,7 @@ def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
     ((Stated.rel (.cmp .eq term (lit z))).checkedValues cx m).any (decideStated cx.toRelSetting f)
   st.WellFormed && covers st a cutVal && covers t a cutVal &&
     [("l", 0, 3), ("r", 1, 7)].all fun (x, i, z) =>
-      sameHeld (contentIn memo x) (some (.range (pl "xs") [slot i])) &&
+      sameHeld (contentIn memo x) (some (.range (pl "xs").run [slot i])) &&
       readsAs (len (deref x)) 1 && readsAs (.index (deref x) (lit 0)) z
 
 #guard atCut.actsFormed slices && splitState.actsFormed moveCut
@@ -5013,7 +5013,7 @@ def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
 -- Either use the evaluated temporary directly or read back the
 -- binding holding it. The machine stores here include the fresh
 -- parameter binding, with its own validity root.
-def passed : Held := .range (pl "xs") [slot 1]
+def passed : Held := .range (pl "xs").run [slot 1]
 def argName (direct : Bool) := if direct then "r" else "arg"
 def sending (direct : Bool) : Cx :=
   if direct then operands.perform (formSlice right 1)
@@ -5050,8 +5050,8 @@ def bindsRange (direct : Bool) (sent received : Held) (history : List Root) : Pr
     ["p"] [.name (argName direct)]
 
 example (direct : Bool) (es : List Place) :
-    bindsRange direct (.range (pl "xs") es) (.range (pl "xs") es) [rootOf (argName direct)] := by
-  let passed := Held.range (pl "xs") es
+    bindsRange direct (.range (pl "xs").run es) (.range (pl "xs").run es) [rootOf (argName direct)] := by
+  let passed := Held.range (pl "xs").run es
   refine ⟨rfl, rfl, rfl, rfl, rfl, ?_, ?_, ?_⟩
   · intro x h
     by_cases e : x = "p"
@@ -5084,26 +5084,26 @@ example (direct : Bool) (es : List Place) :
 -- Read the two equalities from ArgsBind itself. Changing only the caller's
 -- history must fail even when both sides still hold the same range.
 private theorem bindingRequires {direct : Bool} {sent : Held} {es : List Place} {history : List Root}
-    (h : bindsRange direct sent (.range (pl "xs") es) history) :
-    sent = .range (pl "xs") es ∧ history.contains (rootOf (argName direct)) = true := by
+    (h : bindsRange direct sent (.range (pl "xs").run es) history) :
+    sent = .range (pl "xs").run es ∧ history.contains (rootOf (argName direct)) = true := by
   obtain ⟨_, e, he, _, arg⟩ := h.2.2.2.2.2.2.2 "p" (.name (argName direct)) (List.mem_singleton.mpr rfl)
-  change some (RelProbe.entryOf "p" refTy (.range (pl "xs") es)) = some e at he
+  change some (RelProbe.entryOf "p" refTy (.range (pl "xs").run es)) = some e at he
   obtain rfl := (Option.some.inj he).symm
   rcases arg with ⟨_, eq, _⟩ | ⟨hd, y, r, hy, hr, hs, hp, _, valid⟩
   · cases eq
   · obtain rfl := (Term.name.inj hy).symm
-    have found : (callerArg direct sent (.range (pl "xs") es) history).lookup (argName direct) =
+    have found : (callerArg direct sent (.range (pl "xs").run es) history).lookup (argName direct) =
         some (RelProbe.entryOf (argName direct) refTy sent) := by cases direct <;> rfl
     obtain rfl := Option.some.inj (hr.symm.trans found)
     exact ⟨hs.trans hp.symm, valid⟩
 
 example (direct : Bool) :
-    ¬ bindsRange direct (.range (pl "xs") [slot 0]) passed [rootOf (argName direct)] := by
+    ¬ bindsRange direct (.range (pl "xs").run [slot 0]) passed [rootOf (argName direct)] := by
   intro h
-  exact (by decide : Held.range (pl "xs") [slot 0] ≠ passed) (bindingRequires h).1
+  exact (by decide : Held.range (pl "xs").run [slot 0] ≠ passed) (bindingRequires h).1
 
-def orderedPair := Held.range (pl "xs") [slot 0, slot 1]
-def reversedPair := Held.range (pl "xs") [slot 1, slot 0]
+def orderedPair := Held.range (pl "xs").run [slot 0, slot 1]
+def reversedPair := Held.range (pl "xs").run [slot 1, slot 0]
 
 example (direct : Bool) :
     ¬ bindsRange direct reversedPair orderedPair [rootOf (argName direct)] := by
@@ -5162,8 +5162,8 @@ example (direct : Bool) :
     Or.inr ⟨pl "xs", [slot 0, slot 1], [], rfl⟩⟩⟩ <;> cases direct <;> rfl
 
 private theorem returnedCapture {direct : Bool} {st : Cx} {v : SValuation} {es : List Place}
-    (h : ReturnArgs cx st (lookupCall direct) v [RelProbe.entryOf "p" refTy (.range (pl "xs") es)]) :
-    contentIn (evalAll cx v st) (st.canon (argName direct)) = some (.range (pl "xs") es) := by
+    (h : ReturnArgs cx st (lookupCall direct) v [RelProbe.entryOf "p" refTy (.range (pl "xs").run es)]) :
+    contentIn (evalAll cx v st) (st.canon (argName direct)) = some (.range (pl "xs").run es) := by
   rcases (h.2.2 _ (List.mem_singleton.mpr rfl)).2 with ⟨_, _, _, eq, _⟩ | ⟨r, _, hr, eq, _⟩
   · cases eq
   · change some (argName direct) = some r at hr
@@ -5172,7 +5172,7 @@ private theorem returnedCapture {direct : Bool} {st : Cx} {v : SValuation} {es :
 
 example (direct : Bool) :
     ¬ ReturnArgs cx (sending direct) (lookupCall direct) (witnessFor [slot 1] 1)
-      [RelProbe.entryOf "p" refTy (.range (pl "xs") [slot 0])] := by
+      [RelProbe.entryOf "p" refTy (.range (pl "xs").run [slot 0])] := by
   intro h
   have bad := congrArg (fun x => sameHeld x (some passed)) (returnedCapture h)
   cases direct <;> change true = false at bad <;> contradiction
@@ -5198,7 +5198,7 @@ example (direct : Bool) :
     (evalInt setting recipient (.index (deref "p") (lit 1))).isNone &&
     (evalInt setting { recipient with history := [] } (.index (deref "p") (lit 0))).isNone &&
     !sameHeld (contentIn (evalAll cx v st) (st.canon (argName direct)))
-      (some (.range (pl "xs") [slot 0]))
+      (some (.range (pl "xs").run [slot 0]))
 
 end EqualExtents
 
@@ -5214,7 +5214,7 @@ namespace OverlappingActuals
 def slot (i : Nat) := (pl "xs").below [Layout.slots, i]
 def versionOf (isRange : Bool) (xs : List Int) := if isRange then projV xs else arrV xs
 def capture (isRange : Bool) : Held :=
-  if isRange then .range (pl "xs") [slot 0, slot 1] else .ref (pl "xs")
+  if isRange then .range (pl "xs").run [slot 0, slot 1] else .ref (pl "xs")
 def a (isRange : Bool) : ArrivalAt stSetting :=
   { arrive [("xs", .owned EqualExtents.xs), ("p", capture isRange), ("q", .ref (slot 1))] with
     place := fun r => if r == "q^" then some (slot 1) else if r == "p^" then some (pl "xs") else some (pl r)
@@ -5288,7 +5288,7 @@ def describesAfter (r : Bool) : Bool :=
   let bad := { v r with base := fun x => if x == "entry p^" then some (versionOf r [3, 9]) else (v r).base x }
   !covered (after r) (left r) bad &&
     !(modelsProblems (after r) (pointFrame stSetting (after r) bad (left r)) bad).isEmpty
-#guard !covered (before true) (a true) { v true with own := fun _ => some (.range (pl "xs") [slot 1, slot 0]) }
+#guard !covered (before true) (a true) { v true with own := fun _ => some (.range (pl "xs").run [slot 1, slot 0]) }
 
 -- The contract alone can require separation. A result subscript has
 -- no value at the call, so its comparison includes every offset.
@@ -6119,7 +6119,7 @@ def element : Stated := .rel (.cmp .le (lit 1) (.index (n "w") (lit 0)))
 def extent : Stated := .rel (.cmp .le (lit 2) (len (n "w")))
 
 def slot (i : Nat) : Place := (pl "xs").below [Layout.slots, i]
-def range : Held := .range (pl "xs") [slot 0, slot 1]
+def range : Held := .range (pl "xs").run [slot 0, slot 1]
 
 def sigI (s : Stated) : EntrySig (settingOf s) :=
   { fn := "f", params := [("p", T.ref (T.arr u64), true)], ranges := [("p", .contiguous)], ctx := {},
@@ -6169,7 +6169,7 @@ theorem invariant_returned : InvariantsAtReturn (settingOf extent) (info extent)
 -- The control: a range of one element does not meet the bound of two.
 #guard !decideStated (settingOf extent).toRelSetting
   { frame extent with
-    roots := [{ name := "q", root := rootOf "p", held := .range (pl "xs") [slot 0], ty := T.ref (T.arr u64) }] }
+    roots := [{ name := "q", root := rootOf "p", held := .range (pl "xs").run [slot 0], ty := T.ref (T.arr u64) }] }
   (overReferent extent)
 
 /-- The invariant `extent` 819 times over: 4094 expression nodes, which its
@@ -6200,7 +6200,7 @@ reference no value, and the continuation adds no fact of the clause. -/
 namespace MixedPaths
 
 def slot (i : Nat) : Place := (pl "ys").below [Layout.slots, i]
-def range : Held := .range (pl "ys") [slot 0]
+def range : Held := .range (pl "ys").run [slot 0]
 def base : Cx := ({} : Cx).applyAll
   [.lit "X" (arrV [3, 7]) (T.arr u64), .declare "xs" "xs" "X" "xs0",
    .lit "Y" (arrV [3, 7]) (T.arr u64), .declare "ys" "ys" "Y" "ys0",
@@ -6307,7 +6307,7 @@ def observed : Cx :=
 def before : Cx :=
   (observed.addValue "vi" (.read (entryVerName "i") []) u64).addNode "r" (.val (.summary [target])) (T.ref (T.arr u64))
 def row (k : Nat) : Place := (pl "xs").below [Layout.slots, k]
-def range (k : Nat) : Held := .range (row k) [(row k).below [Layout.slots, 0]]
+def range (k : Nat) : Held := .range (row k).run [(row k).below [Layout.slots, 0]]
 def a : ArrivalAt cx :=
   { store := storeOf [("p", .ref (pl "xs")), ("i", o 0), ("xs", .owned (rowsV [[3], [6]]))],
     entry := storeOf [("p", .ref (pl "xs")), ("i", o 0), ("xs", .owned (rowsV [[3], [5]]))],
@@ -6344,7 +6344,7 @@ target now holds a value. -/
 
 namespace ConsumedRange
 
-def range : Held := .range (pl "xs") []
+def range : Held := .range (pl "xs").run []
 def held : Cx := (({} : Cx).applyAll
   [.lit "X" (arrV [3, 7]) (T.arr u64), .declare "xs" "xs" "X" "xs0"]).addNode "r"
     (.val (.summary [{ cond := [], root := "xs", ver := "xs0", path := [], capture := .all }])) (T.ref (T.arr u64))
@@ -6391,7 +6391,7 @@ it, typed as a reference to `ty`. -/
 def before (ty : T) : Cx :=
   ((observed ty).addValue "vi" (.lit (u 0)) u64).addNode "r" (.val (.summary [target])) (T.ref u64)
 def slot : Place := (pl "xs").below [Layout.slots, 0]
-def range : Held := .range (pl "xs") [slot]
+def range : Held := .range (pl "xs").run [slot]
 def pairs : Owned := .fullArray [pairV 3 4 0]
 def a : ArrivalAt cx :=
   { arriveCx [("p", range), ("xs", .owned pairs)] with
@@ -7175,7 +7175,7 @@ example : ActOutput operands (formSlice left 1) original original :=
 
 example : ¬ ActOutput operands (formSlice left 1) original other := by
   intro h
-  have e := congrArg (fun x => sameHeld x (some (.range (pl "xs") [slot 0]))) (h.2 "r" rfl)
+  have e := congrArg (fun x => sameHeld x (some (.range (pl "xs").run [slot 0]))) (h.2 "r" rfl)
   change true = false at e
   contradiction
 
@@ -7184,7 +7184,7 @@ def loop : HeaderInfo :=
   { name := "L", writes := [], summaries := [("r", locationsOf incoming "r")] }
 def summaryValue (i : Nat) :=
   (loop.withSummaries incoming (withBinding 7) other).supply
-    [("L r summary", some (.range (pl "xs") [slot i]))]
+    [("L r summary", some (.range (pl "xs").run [slot i]))]
 
 #guard loop.summaries == [("r", [runOf "xs"])]
 #guard loop.formedIn incoming [] && covers incoming (withBinding 7) (summaryValue 0)
@@ -7213,7 +7213,7 @@ def before : Cx := ({} : Cx).applyAll
   [.lit "data" branches (T.arr T.insn), .declare "xs" "xs" "data" "xs0",
    .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64,
    .formRange "r" "size" "xs" [] runTy (slice "i1" "i2") (lit 1)]
-def v := val arrival [] [("r", .range (pl "xs") [slot 1])]
+def v := val arrival [] [("r", .range (pl "xs").run [slot 1])]
 def part (path : SPath) (ty : T := T.ref u64) : Act cx := .refPart "p" "r" path ty
 def payload := part [.index "i0", .payload "Branch" "c"]
 def nine := (before.perform payload).applyAll [.lit "nine" (u 9) u64]
@@ -7274,7 +7274,7 @@ def visit (n : Nat) : ArrivalAt cx :=
               ("x", .ref (slot (if n == 0 then 0 else 1)))] with
     history := ["part", "first", "second", "x"].map rootOf }
 def valued (h : HeaderInfo) (back : Cx) : Nat → SValuation
-  | 0 => h.atArrival seed seed (visit 0) (val (visit 0) [] [("part", .range (pl "xs") [slot 0, slot 1])]) (fun _ => none)
+  | 0 => h.atArrival seed seed (visit 0) (val (visit 0) [] [("part", .range (pl "xs").run [slot 0, slot 1])]) (fun _ => none)
   | n + 1 => h.atArrival seed back (visit (n + 1)) (valued h back n) (fun _ => none)
 
 #guard h.summaries == [("x", [{ root := "xs", steps := [.run .range, .place (.index "*")] }])] && settledAt h back
@@ -7663,7 +7663,7 @@ def hdr := header cx never seed h
 def rebind : Act cx := .write "r" [] (.value "fromY") "next"
 def back := hdr.perform rebind
 def cap (r : String) (indices : List Nat := [1]) : Held :=
-  .range (pl r) (indices.map fun i => (pl r).below [Layout.slots, i])
+  .range (pl r).run (indices.map fun i => (pl r).below [Layout.slots, i])
 def visit (held : Held) : ArrivalAt cx :=
   { arriveCx [("xs", .owned (storage 7)), ("ys", .owned (storage 8)), ("r", held)] with
     history := [rootOf "r"] }
@@ -8605,7 +8605,7 @@ def bound := parentState.perform (.declare "p" "binding" "r" "pv")
 def atBinding (slots : List Place) : ArrivalAt cx :=
   { machine with
     history := [rootOf "binding"]
-    store := storeOf [("xs", .owned (storage 7)), ("binding", .range (pl "xs") slots)] }
+    store := storeOf [("xs", .owned (storage 7)), ("binding", .range (pl "xs").run slots)] }
 def current := atBinding [slot 0, slot 1]
 
 #guard !accepted parentState machine
@@ -8633,9 +8633,9 @@ def parent : State traced := ({} : State traced).applyAll
    .formRange "r" "size" "xs" [] refTy left (lit 1)]
 def cut := slice "i0" "i1" (some "r")
 def inputs := (witnessFor [slot 0] 1).supply
-  [("s", some (.range (pl "xs") [slot 0])), ("length", some (o 1))]
+  [("s", some (.range (pl "xs").run [slot 0])), ("length", some (o 1))]
 def bind (b : Place) (es : List Place) : Event :=
-  ⟨[], .refBind (rootOf "r") es ⟨some b, []⟩, [], false⟩
+  ⟨[], .refBind (rootOf "r") es ⟨some b.run, []⟩, [], false⟩
 def firstBind := bind (pl "xs") [slot 0]
 def ended : History := #[firstBind, ⟨[], .scopeEnd [rootOf "r"], [], false⟩]
 def visit (h : History) : ArrivalAt traced :=
@@ -8646,7 +8646,7 @@ def rebound := ended.push (bind (pl "xs") [slot 1])
 
 #guard parent.WellFormed && (Act.formRange "s" "length" "xs" [] refTy cut (lit 1)).formedIn parent
 #guard (visit rebound).store.get? (pl "r") == none && traced.refValid rebound (rootOf "r")
-#guard sameHeld (contentIn (evalAll traced inputs parent) "r") (some (.range (pl "xs") [slot 0]))
+#guard sameHeld (contentIn (evalAll traced inputs parent) "r") (some (.range (pl "xs").run [slot 0]))
 #guard accepts #[firstBind] && !accepts ended
 #guard !accepts rebound
 #guard !accepts (ended.push (bind (pl "other") [slot 0]))
@@ -9626,7 +9626,7 @@ def input (x ver : String) : CxP :=
 def inputs : List CxP := [input "A" "s1", input "B" "s2"]
 def joined : CxP := join cxP "J" fork inputs
 
-def held : Held := .range (pl "xs") [EqualExtents.slot 0, EqualExtents.slot 1]
+def held : Held := .range (pl "xs").run [EqualExtents.slot 0, EqualExtents.slot 1]
 def store : Store := storeOf [("xs", .owned (arrV [3, 7])), ("s", held)]
 def a : ArrivalAt cxP :=
   { store, entry := store, history := ([rootOf "s"] : List Root),
@@ -9872,15 +9872,15 @@ def slot (i : Nat) : Place := ⟨rootOf "xs", [Layout.slots, i]⟩
 
 /-- The arrival passing the elements `es` of the two-element array `xs`. -/
 def arrival (es : List Place) : ArrivalAt cxR :=
-  { store := storeOf [("xs", .owned (arrV [3, 7])), ("p", .range (pl "xs") es)],
-    entry := storeOf [("xs", .owned (arrV [3, 7])), ("p", .range (pl "xs") es)],
+  { store := storeOf [("xs", .owned (arrV [3, 7])), ("p", .range (pl "xs").run es)],
+    entry := storeOf [("xs", .owned (arrV [3, 7])), ("p", .range (pl "xs").run es)],
     history := [rootOf "p"],
     place := fun r => some (pl (if r == "p^" then "xs" else r)), took := fun _ => none }
 
 def witnessR (es : List Place) : SValuation :=
   let a := arrival es
   { base := fun x => if x == "entry p^" then some (projectRange a.store es) else none,
-    own := fun x => if x == "&p" then some (.range (pl "xs") es) else none,
+    own := fun x => if x == "&p" then some (.range (pl "xs").run es) else none,
     took := a.took, place := a.place }
 
 def probsR (es : List Place) : List String :=
@@ -9951,8 +9951,8 @@ def slot (i : Nat) : Place := ⟨rootOf "xs", [Layout.slots, i]⟩
 
 /-- The arrival passing the elements `es` of the two-element array `xs`. -/
 def arrival (es : List Place) : ArrivalAt cxL :=
-  { store := storeOf [("xs", .owned (arrV [1, 0])), ("p", .range (pl "xs") es)],
-    entry := storeOf [("xs", .owned (arrV [1, 0])), ("p", .range (pl "xs") es)],
+  { store := storeOf [("xs", .owned (arrV [1, 0])), ("p", .range (pl "xs").run es)],
+    entry := storeOf [("xs", .owned (arrV [1, 0])), ("p", .range (pl "xs").run es)],
     history := [rootOf "p"],
     place := fun r => some (pl (if r == "p^" then "xs" else r)), took := fun _ => none }
 
@@ -9960,7 +9960,7 @@ def probs (es : List Place) : List String :=
   let a := arrival es
   (checkCovers cxL st a
     { base := fun x => if x == "entry p^" then some (projectRange a.store es) else none,
-      own := fun x => if x == "&p" then some (.range (pl "xs") es) else none,
+      own := fun x => if x == "&p" then some (.range (pl "xs").run es) else none,
       took := a.took, place := a.place } (fun _ => "")).problems
 
 /-- The premises of an entry arrival before the reads were asked for, those
@@ -9969,9 +9969,9 @@ def before (es : List Place) : Bool :=
   let a := arrival es
   let fr := entryFrame cxL sigL a
   sigL.formed && comparedApart cxL sigL a.entry fr.roots &&
-    a.store.get? (pl "p") == some (.range (pl "xs") es) &&
-    typedHeld cxL (.range (pl "xs") es) refTy && cxL.refValid a.history (rootOf "p") &&
-    captureTyped cxL (T.arr u64) (some .contiguous) a.entry (pl "xs") (.range (pl "xs") es) &&
+    a.store.get? (pl "p") == some (.range (pl "xs").run es) &&
+    typedHeld cxL (.range (pl "xs").run es) refTy && cxL.refValid a.history (rootOf "p") &&
+    captureTyped cxL (T.arr u64) (some .contiguous) a.entry (pl "xs") (.range (pl "xs").run es) &&
     sigL.contract.requires.all (decideStated cxL.toRelSetting fr)
 
 /-- What the reads' availability asks of the range's length. -/
@@ -10171,7 +10171,7 @@ def st (next : Nat) (declared : SRowSelection) : State (layout next) :=
   let st := st.addValue "r" (.ref [target]) (T.ref (T.arr u64))
   { st with known := st.known.map fun (r, d) =>
       (r, { d with reads := [{ path := [], selection := .all }], writes := [{ path := [], selection := declared }] }) }
-def captured : Held := .range (pl "xs") [(pl "xs").below [0]]
+def captured : Held := .range (pl "xs").run [(pl "xs").below [0]]
 def a (next : Nat) (last : Int) : ArrivalAt (layout next) :=
   { store := storeOf [("xs", .owned (projV [1, 3, last])), ("p", .ref (pl "xs")), ("r", captured)],
     entry := storeOf [("xs", .owned (projV [1, 3, 7])), ("p", .ref (pl "xs"))],
@@ -10269,7 +10269,7 @@ def st : State nest :=
     [.lit "one" (u 1) u64, .lit "new" (leaf 1) T.pair]
   let rows : List RowRegion := [{ path := [], selection := .all }]
   { st with known := st.known.map fun (r, d) => (r, { d with reads := rows, writes := rows }) }
-def xs (second : Path) : Held := .range (pl "xs") [(pl "xs").below [0], (pl "xs").below second]
+def xs (second : Path) : Held := .range (pl "xs").run [(pl "xs").below [0], (pl "xs").below second]
 def a (second : Path) : ArrivalAt nest :=
   let s := storeOf [("xs", .owned (node [node [leaf 0], leaf 0])), ("p", xs second)]
   { store := s, entry := s, history := [rootOf "p"], took := fun _ => none,
@@ -10314,7 +10314,7 @@ def st : State layout :=
   let st := ((Length.st 2 (.measure "len")).addNode "p1" (.ver .base) (T.arr u64)).setRoot "p^" "p1"
   let rows : List RowRegion := [{ path := [], selection := .all }]
   { st with known := st.known.map fun (r, d) => (r, { d with reads := rows, writes := rows }) }
-def captured : Held := .range (pl "xs") [(pl "xs").below [1]]
+def captured : Held := .range (pl "xs").run [(pl "xs").below [1]]
 def vacant : Owned := .agg false 0 (.full (u 1) (.vacant .nil))
 def a : ArrivalAt layout :=
   { Length.a 2 7 with store := storeOf [("xs", .owned vacant), ("p", .ref (pl "xs")), ("r", captured)] }

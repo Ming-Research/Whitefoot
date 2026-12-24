@@ -202,7 +202,7 @@ private theorem keepsPathTests_of {strand origin : StrandId} {a : Access} {w : R
     {inv : InvEv Place Root}
     (ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some inv)
     (targets : w.targets.any (invalidates machineRel inv) = false)
-    (base : w.held.base.any (rangePathEnds inv) = false) :
+    (base : w.held.base.any (fun b => rangePathEnds inv b.toPlace) = false) :
     keepsPathTests strand origin a w = true := by
   unfold keepsPathTests
   rw [ev]

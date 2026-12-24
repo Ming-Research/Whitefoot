@@ -285,7 +285,7 @@ private theorem keeps_path (respects : Respects d k) (x : RowAccess d.toRowRun) 
     (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots])) (strand origin : StrandId) :
     keepsPathTests strand origin x.access w = true := by
   have step := step_at respects x read reach
-  have noBase : w.held.base.any x.access.place.covers = false := by
+  have noBase : w.held.base.any (fun b => x.access.place.covers b.toPlace) = false := by
     cases hb : w.held.base with
     | none => rfl
     | some q =>
@@ -315,7 +315,7 @@ private theorem keeps_path (respects : Respects d k) (x : RowAccess d.toRowRun) 
       Bool.not_eq_true']
     exact ⟨clear, noBase⟩
   · have write : keepsPathTests strand origin x.access w =
-        (!(w.targets.any (machineRel.properPrefix x.access.place)) && !(w.held.base.any x.access.place.covers)) := by
+        (!(w.targets.any (machineRel.properPrefix x.access.place)) && !(w.held.base.any (fun b => x.access.place.covers b.toPlace))) := by
       cases kind : x.access.kind with
       | read => exact (read kind).elim
       | write =>

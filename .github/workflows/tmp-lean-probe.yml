@@ -41,53 +41,55 @@ jobs:
           perl .github/run-check.pl lean-probe python3 -B .github/tmp-lean-probe.py "$RUNNER_TEMP/plan" "$RUNNER_TEMP/said"
         env:
           WHITEFOOT_CHECK_TIMEOUT: 4800
+      - name: Pack the errors
+        run: gzip -9 -c "$RUNNER_TEMP/said" | base64 -w 100 > "$RUNNER_TEMP/packed"
       - name: Errors, part 0
-        run: tail -c +1 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +1 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 1
-        run: tail -c +6001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +59 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 2
-        run: tail -c +12001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +117 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 3
-        run: tail -c +18001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +175 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 4
-        run: tail -c +24001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +233 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 5
-        run: tail -c +30001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +291 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 6
-        run: tail -c +36001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +349 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 7
-        run: tail -c +42001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +407 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 8
-        run: tail -c +48001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +465 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 9
-        run: tail -c +54001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +523 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 10
-        run: tail -c +60001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +581 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 11
-        run: tail -c +66001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +639 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 12
-        run: tail -c +72001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +697 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 13
-        run: tail -c +78001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +755 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 14
-        run: tail -c +84001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +813 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 15
-        run: tail -c +90001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +871 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 16
-        run: tail -c +96001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +929 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 17
-        run: tail -c +102001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +987 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 18
-        run: tail -c +108001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +1045 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 19
-        run: tail -c +114001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +1103 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 20
-        run: tail -c +120001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +1161 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 21
-        run: tail -c +126001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +1219 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 22
-        run: tail -c +132001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +1277 "$RUNNER_TEMP/packed" | head -n 58
       - name: Errors, part 23
-        run: tail -c +138001 "$RUNNER_TEMP/said" | head -c 6000
+        run: tail -n +1335 "$RUNNER_TEMP/packed" | head -n 58
       - name: Whether every module elaborated
         run: test ! -s "$RUNNER_TEMP/said"

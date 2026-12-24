@@ -1841,7 +1841,7 @@ the range's elements break what the frame must hold. -/
 def dupStore : Store :=
   let w : Place := ⟨.constant "W", []⟩
   { roots := [(.constant "W", .owned ringTwo),
-      (.binding oneAct (entryName "r"), .range w [w.below [Layout.slots, 0], w.below [Layout.slots, 0]])],
+      (.binding oneAct (entryName "r"), .range w.run [w.below [Layout.slots, 0], w.below [Layout.slots, 0]])],
     acts := [oneAct] }
 
 /-- Element `i` of the range parameter `r`. -/
@@ -3683,7 +3683,7 @@ def copiedTailRange : Lowered :=
   { emptyRangeTransfer with
     patch := [((1, 2), patchRow (fun p v =>
       match p.root with
-      | .binding a x => if x == tempName "arg" 1 then .range (Place.binding a "x") [] else v
+      | .binding a x => if x == tempName "arg" 1 then .range (Place.binding a "x").run [] else v
       | _ => v) id)] }
 
 #guard premisesHold emptyRangeTransfer
@@ -4305,16 +4305,16 @@ def emptyRangeArgs : Lowered :=
 def otherRangeBase : Lowered :=
   { emptyRangeArgs with patch := [((1, 4), patchRow (fun q v =>
     match q with
-    | ⟨.binding _ x, []⟩ => if x == tempName "arg" 0 then .range (Place.binding ([], 0) "b") [] else v
+    | ⟨.binding _ x, []⟩ => if x == tempName "arg" 0 then .range (Place.binding ([], 0) "b").run [] else v
     | _ => v) id)] }
 
 #eval checkRebuild "capture two empty ranges" emptyRangeArgs []
 #guard (match stepAt otherRangeBase (1, 4), nodeAt? cells otherRangeBase.prog otherRangeBase.pr 1 4 with
   | some (m, f, .ok store _ _), some (_, sa, _) =>
     let b := Place.binding ([], 0) "b"
-    (resolve sa (via "r")).any (fun l => locHolds cells Sym.own m.store f.act l [] (some b)) &&
-    (m.store.root? (.binding f.act "r")).any (fun h => h.selects (.elems (Place.binding ([], 0) "a") [])) &&
-    (store.root? (.binding f.act (tempName "arg" 0))).any (fun h => h.selects (.elems b []))
+    (resolve sa (via "r")).any (fun l => locHolds cells Sym.own m.store f.act l [] (some b.run)) &&
+    (m.store.root? (.binding f.act "r")).any (fun h => h.selects (.elems (Place.binding ([], 0) "a").run [])) &&
+    (store.root? (.binding f.act (tempName "arg" 0))).any (fun h => h.selects (.elems b.run []))
   | _, _ => false)
 #eval expectEq "capture with the other empty range's base" (firstUnrealized otherRangeBase)
   (some "function 1 node 4: what it leaves")
@@ -4367,7 +4367,7 @@ def checkReboundCapture (ranges chain : Bool) : IO Unit := do
   let changed := if chain then "s" else tempName "arg" 0
   let sel := fun x =>
     let q := Place.binding ([], 0) x
-    if ranges then Sel.elems q [] else Sel.one q
+    if ranges then Sel.elems q.run [] else Sel.one q
   let stale : Lowered := { L with patch := [((1, 4), patchRow (fun q v =>
     match q with
     | ⟨.binding _ x, []⟩ => if x == changed then (sel "a").capture [] else v
@@ -6128,8 +6128,8 @@ def preparedRangeRow (whole same : Bool) : Bool × Bool :=
     row := [rowWrites "p" (if whole then [] else [.measure Layout.len]), rowReads "q"] }
   let s : Store := {
     acts := [act, oneAct]
-    roots := [(.binding act (entryName "p"), .range base [x]), (.binding act (entryName "q"), .ref y),
-      (.binding act (tempName "arg" 0), .range base [y]),
+    roots := [(.binding act (entryName "p"), .range base.run [x]), (.binding act (entryName "q"), .ref y),
+      (.binding act (tempName "arg" 0), .range base.run [y]),
       (.binding act (tempName "arg" 1), .ref (if same then y else x))] }
   (rowsApartHeld s b act, writeEntryPlaces s b act == (if whole then [x, y] else []))
 
@@ -6153,7 +6153,7 @@ private def lengthAgainstWrite (prepared : Bool) : List Bool :=
   let q := if prepared then tempName "arg" 1 else entryName "q"
   let pair := fun es w => rowsApartHeld {
     acts := [act, oneAct]
-    roots := [(.binding act p, .range base es), (.binding act q, .ref w)] } b act
+    roots := [(.binding act p, .range base.run es), (.binding act q, .ref w)] } b act
   [pair [x] base, pair [x] x, pair [x] y, pair [] base]
 
 #eval expectEq "range length beside container, element and sibling writes, then empty range"
@@ -6288,7 +6288,7 @@ private def guardedEntryRecords : Option (List Bool) := do
   let check := fun es => stepLeaves c l.prog Sym.own m.store f.act (stepStoreBefore l m) a node store es ctl
   let other := Root.binding (f.act.1, f.act.2 + 1) "v"
   return [check rows, check (rows.dropLast ++ [.refBind other [p] ⟨none, []⟩]),
-    check (rows.dropLast ++ [.refBind r [p] ⟨some p, []⟩]),
+    check (rows.dropLast ++ [.refBind r [p] ⟨some p.run, []⟩]),
     check (rows ++ [.refBind other [p] ⟨none, []⟩]), check rows.dropLast]
 
 #eval expectEq "guarded atomic: whole state, other activation, range, extra record, missing record"
@@ -6361,7 +6361,7 @@ def claimAtExit (value : Place → Held) : Lowered :=
 
 def claimRepeatedSlot : Lowered := claimAtExit fun b =>
   let q := b.below [Layout.slots, 0]
-  .range b [q, q]
+  .range b.run [q, q]
 
 #guard premisesHold claimRepeatedSlot && agreesIn claimRepeatedSlot (0, 0) (fun _ s => s)
 #guard (match stepAt claimRepeatedSlot (0, 0), claimRepeatedSlot.prog[0]? with
@@ -6973,7 +6973,7 @@ condition by itself. -/
           | some a =>
             let below := m.store.setRoot (.binding main.act "r") (some (.ref ⟨.binding main.act "x", [0, 0]⟩))
             let base := (Place.binding main.act "x").below [0]
-            let emptyAt := fun p => m.store.setRoot (.binding main.act "r") (some (.range p []))
+            let emptyAt := fun (p : Place) => m.store.setRoot (.binding main.act "r") (some (.range p.run []))
             let selectedBy := fun k =>
               m.store.setRoot (.binding main.act "r") (some (.ref ⟨.binding main.act "x", [1]⟩ [k]))
             let protectedAt := fun s =>
@@ -9263,7 +9263,7 @@ def pageCall (p : RPlace T) (t : T) : Bool :=
 #guard !pageCall (at_ "w" [.range "Paged<u64>" 0 1]) "Paged<u64>"
 
 def pageRoot : Place := ⟨.constant "W", []⟩
-def heldPage : Held := .range pageRoot [pageRoot.below [Layout.slots, 0]]
+def heldPage : Held := .range pageRoot.run [pageRoot.below [Layout.slots, 0]]
 
 def pageStore (h : Held) : Store :=
   { roots := [(pageRoot.root, .owned (full [u 7])), (.binding oneAct "r", h),
@@ -9940,7 +9940,7 @@ def changeFirstRange (change : Place → List Place → Place × List Place) : R
   | .read p k => .read p fun h => changeFirstRange change (k h)
   | .write p (.range b es _) next =>
     let (b', es') := change b es
-    .write p (.range b' es') next
+    .write p (.range b'.run es') next
   | row => row
 
 /-- Re-slice a covered reference twice and then restore it from its
@@ -9965,7 +9965,7 @@ def coveredWrites (change : Place → List Place → Place × List Place) (valid
   let root := Root.binding f.act "cur"
   let some (.range base [p, q] _) := m.store.root? root | throw (IO.userError "expected two elements")
   let writes := rows.filterMap fun
-    | .refBind r es ⟨some b, []⟩ => if r == root then some (b, es) else none
+    | .refBind r es ⟨some b, []⟩ => if r == root then some (b.toPlace, es) else none
     | _ => none
   let first := change base [p, q]
   expectEq "second slice reads the first write, third restores the input"
@@ -10461,7 +10461,7 @@ private def slotBeforeTake : Option (List (Bool × Bool × Bool)) := do
     keepsTests st.id (m.originOf st.id) { kind := .write, place := q } w
   guard (!mayProperPrefix cells c.proves cursor cursor && !intoWindow c "Slots<E>" cursor cursor &&
     cursor.readsBelow cells Sym.own x.before G (.ref q) && atWindow ⟨.ref q, [q], cursor⟩)
-  let alternatives : List (RowSelection T) := [⟨.ref first, [first], cursor⟩, ⟨.range q [], [], cursor⟩]
+  let alternatives : List (RowSelection T) := [⟨.ref first, [first], cursor⟩, ⟨.range q.run [], [], cursor⟩]
   guard (alternatives.all fun w =>
     locHolds cells Sym.own x.before f.act cursor w.targets w.held.base &&
     !cursor.readsBelow cells Sym.own x.before G w.held &&
@@ -10557,7 +10557,7 @@ def coverWordWrite : List (List Bool) :=
     acts := [oneAct] }
   let loc : Loc T := .cover (B "w") (0, "cur") [] false
   let write : Access := { kind := .write, place := w.below [Layout.len] }
-  [(⟨.ref slot, [slot], loc⟩ : RowSelection T), ⟨.range w [], [], loc⟩].map fun sel =>
+  [(⟨.ref slot, [slot], loc⟩ : RowSelection T), ⟨.range w.run [], [], loc⟩].map fun sel =>
     [keepsTests [] [] write sel, wordsKept cells Sym.own s oneAct "r" write sel,
       keepsAccess cells Sym.own s (fun r => if r == w.root then some "Slots<u64>" else none) oneAct [] [] "r"
         write sel]
@@ -10628,7 +10628,7 @@ def emptyAliasFit (first second : T) : Option (List String × Bool × Bool × Bo
   let some out ← (analyzeBody cells (L.pr 1) b).pass.outs[0]? | none
   let h ← out.holders.find? (·.name == "s")
   let [loc] := h.targets | none
-  let w := Held.range (Place.binding f.act "a") []
+  let w := Held.range (Place.binding f.act "a").run []
   let ty := frameTypes L st.frames s
   guard (h.invalid.isNone && fitsIn cells s b f.act [] out &&
     selectedIn cells Sym.own s (m.afterRow st.id s es).trace ty b f.act [] h ⟨w, [], loc⟩)
@@ -11036,7 +11036,7 @@ private def crossedRangeRows : List Bool :=
   let root := Root.binding oneAct
   let arg := fun i => root (tempName "arg" i)
   let s : Store := { roots := [
-    (root (entryName "p"), .range base [x, y]), (arg 0, .range base [x]),
+    (root (entryName "p"), .range base.run [x, y]), (arg 0, .range base.run [x]),
     (root (entryName "q"), .ref y), (arg 2, .ref x),
     (root (entryName "r"), .ref x), (arg 3, .ref y)] }
   let b : Body T := {
@@ -11072,11 +11072,11 @@ private def savedRangeState : Option (List Bool) := do
   let saved := Root.binding f.act (entryName "q")
   let plain := (m.store.setRoot (.binding f.act (entryName "p"))
     (some (.ref (Place.binding f.act "again")))).setRoot (.binding f.act "v") (some (.ref ⟨.state ([], 1), []⟩))
-  let input := plain.setRoot saved (some (.range (q.below [1]) []))
+  let input := plain.setRoot saved (some (.range (q.below [1]).run []))
   let bind := fun (s : Store) act => s.setRoot (.binding act "w") (some (.ref q))
   let conflict := bind input f.act
   let foreign := bind input (1 :: f.act.1, f.act.2)
-  let changed := conflict.setRoot saved (some (.range (other.below [1]) []))
+  let changed := conflict.setRoot saved (some (.range (other.below [1]).run []))
   let check := fun before after =>
     stepRealizesAt (some ({ c with body := b }, a, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 before
       f.act (fun _ => some before) st.frames (.ok after events ctl)
@@ -11215,7 +11215,7 @@ private def lengthComparisons : List Bool :=
   let bare : RowPath := ⟨"p", []⟩
   let length : RowPath := ⟨"p", [.measure Layout.len]⟩
   let h := some heldPage
-  let empty := some (Held.range pageRoot [])
+  let empty := some (Held.range pageRoot.run [])
   [rowApartFrom z h bare, rowApartFrom z h length, rowApartFrom pageRoot h length,
    rowApartFrom z empty bare, rowApartFrom pageRoot empty length,
    heldRowPlaces length h == [], heldRowPlaces bare h == [z],
@@ -11233,7 +11233,7 @@ private def rangeFrameCases (prepared : Bool) : List Bool :=
   let p := if prepared then tempName "arg" 0 else entryName "p"
   let q := if prepared then tempName "arg" 1 else entryName "q"
   let test := fun (es : List Place) (steps : List RowStep) (w : Place) =>
-    let store : Store := { roots := [(.binding oneAct p, .range base es), (.binding oneAct q, .ref w)] }
+    let store : Store := { roots := [(.binding oneAct p, .range base.run es), (.binding oneAct q, .ref w)] }
     let b : Body T := {
       params := [("p", "Range<u64>", .ref), ("q", if w == base then "Array<u64>" else "u64", .ref)]
       row := [rowReads "p" steps, rowWrites "q"] }

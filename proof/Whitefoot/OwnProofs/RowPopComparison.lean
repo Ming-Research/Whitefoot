@@ -70,7 +70,7 @@ private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)
   · obtain ⟨u, hu⟩ := present holds
     rw [hu] at holds
     rw [hu, atWindow] at beside
-    exact noProper (beside_under (swap (beside_of_walk beside)) (singleton_encloses q) holds)
+    exact noProper (beside_under (apart_of_walk beside).swap (singleton_encloses q) holds)
   · have sub : as.drop bs.length ⊆ as := by
       intro a ha
       simpa only [List.take_append_drop] using List.mem_append_right (as.take bs.length) ha

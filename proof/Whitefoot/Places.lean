@@ -789,14 +789,16 @@ theorem Sel.matchesCapture_prefix {x walk : Sel} {steps : List (StepR Ty)}
     cases walk with
     | one q => simp [matchesCapture, places, base?] at h
     | elems q ys =>
-      simp only [matchesCapture, places, base?, Bool.and_eq_true, beq_iff_eq, Option.some.injEq] at h
-      refine ⟨h.2, ?_⟩
+      have base : p = q := by simpa [matchesCapture, places, base?] using (Bool.and_eq_true_iff.mp h).2
+      have kept := (Bool.and_eq_true_iff.mp h).1
+      simp only [matchesCapture, places] at kept
+      refine ⟨base, ?_⟩
       by_cases last : (steps.getLast?.any StepR.isPage && !q.keyed) = true
-      · have hp : (!xs.isEmpty && xs.isPrefixOf ys) = true := by simpa only [last, ite_true] using h.1
+      · have hp : (!xs.isEmpty && xs.isPrefixOf ys) = true := by simpa only [last, ite_true] using kept
         refine ⟨List.isPrefixOf_iff_prefix.mp (Bool.and_eq_true_iff.mp hp).2, fun keyed => ?_⟩
-        rw [h.2] at keyed
+        rw [base] at keyed
         simp [keyed] at last
-      · have eq : xs = ys := by simpa only [last, Bool.false_eq_true, ite_false, beq_iff_eq] using h.1
+      · have eq : xs = ys := by simpa only [last, Bool.false_eq_true, ite_false, beq_iff_eq] using kept
         exact ⟨eq ▸ List.prefix_refl xs, fun _ => eq⟩
 
 omit [DecidableEq Ty] in
@@ -1001,10 +1003,8 @@ theorem Sel.places_reach {x : Sel} {q : Place} (h : q ∈ x.places) : q ∈ x.re
   cases x with
   | one p => exact h
   | elems b es =>
-    unfold Sel.reach
-    split
-    · exact List.mem_append.mpr (.inl h)
-    · exact h
+    have mem : q ∈ es := h
+    by_cases k : b.keyed = true <;> simp [Sel.reach, k, mem]
 
 /-- Whether a place lies under a selection: under one of its places, or, for
 selected entries of a map, under one of the map's lengths, where the length of

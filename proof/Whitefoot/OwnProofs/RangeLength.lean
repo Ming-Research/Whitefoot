@@ -107,8 +107,10 @@ private theorem range_length {refs : List (String × Option Sel)} {p : RPlace Ty
       | elems q es =>
         have hb : v hi ≤ es.length := by
           simpa [Sel.stepBound, Sel.len?] using (Bool.and_eq_true_iff.mp ok).1
-        simp only [selStep, Option.some.injEq] at he
-        subst sel
+        simp only [selStep] at he
+        split at he
+        · cases he
+        cases he
         refine ⟨_, _, held_elems hs, ?_⟩
         rw [List.length_take, List.length_drop]
         omega
@@ -176,7 +178,7 @@ theorem page_stays_filled [DecidableEq Ty] {tc : TypeCells Ty} {st' : Store} {t 
     exact slotPlaces_prefix _ _ _ _ _ (by omega)
   have nonempty : es.isEmpty = false := by simpa using ne
   have reach : v k * tc.pageSize t + es.length ≤ n' := by
-    simpa [Query.holds, window, holds, after, page, nonempty] using filled
+    simpa [Query.holds, window, holds, after, page, nonempty, Place.run] using filled
   constructor
   · have size : 0 < tc.pageSize t := by omega
     have count : v k < pageCount (tc.pageSize t) n' := by

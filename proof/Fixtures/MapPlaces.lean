@@ -130,8 +130,8 @@ private def keySetSample : Owned := .agg true 0 (Parts.ofList [
 
 private def first := Place.binding act "keys"
 private def second := Place.binding act "other"
-private def captured (selector : Place) : Held := .range base [entry] [selector]
-private def emptyView (selector : Place) : Held := .range base [] [selector]
+private def captured (selector : Place) : Held := .range base.keyedBase [entry] [selector]
+private def emptyView (selector : Place) : Held := .range base.keyedBase [] [selector]
 private def element (selector : Place) : Held := .ref entry [selector]
 
 /-- The trace comes from the actual bindings. A write of the same key set
@@ -333,8 +333,8 @@ private def direct := Ev.formRef "one" (tablePath.extend [.key 0])
 #guard !sourcesAt (.run false item) keySetTy pick
 #guard !sourcesAt (.run false item) keySetTy direct
 #guard !sourcesAt (mapOf Ty.u8) Ty.unit pick
-#guard !RowEdit.selectionTyped tc initial (fun _ => some (mapOf Ty.u8)) (.run false item) (.elems base [])
-#guard !RowEdit.selectionTyped tc initial (fun _ => some (.run false item)) viewTy (.elems base [])
+#guard !RowEdit.selectionTyped tc initial (fun _ => some (mapOf Ty.u8)) (.run false item) (.elems base.keyedBase [])
+#guard !RowEdit.selectionTyped tc initial (fun _ => some (.run false item)) viewTy (.elems base.keyedBase [])
 
 private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
   let s := selectionEvents.foldl (fun st e => (evStep selectionCtx st e).1) (entryState selectionBody)
@@ -399,7 +399,7 @@ private def entriesBody : Body Ty :=
 #guard layoutTyped tc entriesBody entriesLength
 private def heldSelection : Store :=
   { acts := [act], roots := [(localMap.root, .owned (.emptyMap 0)),
-      ((Place.binding act "picked").root, .range localMap [localMap.entry [], localMap.entry [0, 255]] [first])] }
+      ((Place.binding act "picked").root, .range localMap.keyedBase [localMap.entry [], localMap.entry [0, 255]] [first])] }
 #guard (resolveFormation { ctx with body := entriesBody } (fun _ => 0) heldSelection act [] entriesLength).isNone
 -- The control: an entry of the same selection is selected.
 #guard (resolveFormation { ctx with body := entriesBody } (fun _ => 0) heldSelection act []
@@ -412,7 +412,7 @@ private def heldSelection : Store :=
   | some (.one q) => q == localMap.entry [97]
   | _ => false
 
-private def selected : Held := .range base [atKey [], atKey [0, 255]] [first]
+private def selected : Held := .range base.keyedBase [atKey [], atKey [0, 255]] [first]
 private def viewBody : Body Ty := { params := [("view", viewTy, .ref)] }
 private def viewCtx : Ctx Ty := { ctx with body := viewBody }
 private def viewStore : Store :=
@@ -445,7 +445,7 @@ cases. The shared object's state is held during each row. -/
 
 private def names : Place := ⟨.constant "names", []⟩
 private def slot (i : Nat) := names.below (Layout.slotPath i)
-private def sliceAt (i : Nat) := Held.range names [slot i]
+private def sliceAt (i : Nat) := Held.range names.run [slot i]
 private def namesStore (b : Int) : Store :=
   let array := Owned.fullArray [.int 8 false 97, .int 8 false b]
   initial.setRoot names.root (some (.owned array))
@@ -497,7 +497,7 @@ private def fillFromArgument : Bool := Id.run do
   let st := ((namesStore 98).setRoot first.root (some (.owned set))).setRoot arg.root (some (.ref first))
   let row : Row Unit := twoKeys fun a b =>
     .read arg fun keys => .mapEntries (.ref base) keys fun selection =>
-      if selection == .range base [a, b] [first] then
+      if selection == .range base.keyedBase [a, b] [first] then
         .write dst selection (fillEntries (selection.targets.getD []))
       else .outside "selection disagrees with the two byte keys"
   let .ok s es (.ret [.int 8 false status]) := execRow { holding := [object] } row st [] | return false

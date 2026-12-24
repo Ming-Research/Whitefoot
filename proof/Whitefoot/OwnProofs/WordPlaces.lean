@@ -104,12 +104,12 @@ theorem wordPath_head {t : Ty} {ws : Path} (word : wordPath tc t ws = true) : �
 theorem wordPath_prefix {t : Ty} {l ws : Path} (short : wordPath tc t l = true) (long : wordPath tc t ws = true)
     (pre : l <+: ws) : l = ws := by
   have clash : ∀ i, i < Layout.lengths → Layout.lengths = i → False := fun _ lt eq => Nat.ne_of_lt lt eq.symm
-  obtain ⟨_, ⟨i, rfl, short⟩ | ⟨n, _, rfl, _⟩⟩ := wordPath_shape short <;>
-    obtain ⟨_, ⟨j, rfl, long⟩ | ⟨m, _, rfl, _⟩⟩ := wordPath_shape long
+  obtain ⟨_, ⟨i, rfl, how⟩ | ⟨n, _, rfl, _⟩⟩ := wordPath_shape short <;>
+    obtain ⟨_, ⟨j, rfl, _⟩ | ⟨m, _, rfl, _⟩⟩ := wordPath_shape long
   · exact pre.eq_of_length rfl
   · have eq : Layout.lengths = i := (List.cons_prefix_cons.mp pre).1.symm
     refine (clash i ?_ eq).elim
-    rcases short with ⟨_, lt⟩ | ⟨_, _, _, _, lt⟩
+    rcases how with ⟨_, lt⟩ | ⟨_, _, _, _, lt⟩
     · exact Nat.lt_trans lt (by decide)
     · exact Nat.lt_trans lt (by decide)
   · exact absurd pre.length_le (by simp)
@@ -225,8 +225,8 @@ theorem selectionPlaced_one : RowEdit.selectionPlaced tc s rt want (.one q) = tr
   simp [RowEdit.selectionPlaced, RowEdit.selectionTyped]
 
 /-- A range selects no word. -/
-theorem selectionPlaced_elems {es : List Place} :
-    RowEdit.selectionPlaced tc s rt want (.elems q es) = RowEdit.selectionTyped tc s rt want (.elems q es) := by
+theorem selectionPlaced_elems {b : RunBase} {es : List Place} :
+    RowEdit.selectionPlaced tc s rt want (.elems b es) = RowEdit.selectionTyped tc s rt want (.elems b es) := by
   simp [RowEdit.selectionPlaced]
 
 theorem placed_of_typed {sel : Sel} (h : RowEdit.selectionTyped tc s rt want sel = true) :

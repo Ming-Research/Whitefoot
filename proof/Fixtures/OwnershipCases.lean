@@ -1372,7 +1372,7 @@ not. -/
 #guard heldAt arrayView (0, 3) fun _ s => s
 #guard !heldAt arrayView (0, 3) fun act s =>
   let v := Place.binding act "values"
-  s.setRoot (.binding act "view") (some (.range v [v.below [Layout.slots, 0], v.below [Layout.slots, 0]]))
+  s.setRoot (.binding act "view") (some (.range v.run [v.below [Layout.slots, 0], v.below [Layout.slots, 0]]))
 
 /-- At the first step of `c`'s run at `pt`, the findings of the strand's
 frames (`stackChecks`), in the machine's store with `edit` applied to it. -/

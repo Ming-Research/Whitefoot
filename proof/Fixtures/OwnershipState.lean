@@ -517,7 +517,7 @@ private def slotInputs : Option (List Bool) := do
   let z := q.below [Layout.slots, 1]
   let inBlock := bindingSlotOk cells m.store b f s rt
   let atBegin := bindingSlotOk cells m.store b { f with point := (0, 1) } s rt
-  let empty := Held.range q []
+  let empty := Held.range q.run []
   let view : Body T := { locals := [("r", "Range<u64>", .ref)] }
   guard (s.holds a && s.holds z && empty.targets == some [] && rt q.root == some "Slots<u64>")
   return [slotFilled cells s rt a, slotFilled cells s rt z, inBlock a, inBlock z, atBegin z,

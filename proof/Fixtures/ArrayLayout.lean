@@ -156,7 +156,7 @@ def headerFields (ranged : Bool) : Bool := Id.run do
   let loop : HeaderInfo := { name := "L", writes := [("p^", { path := [.index "i", .field "hi"] })] }
   let st := headerValues StateProbe.stSetting StateProbe.derives entering loop
   let held : Held := if ranged then
-      .range base [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
+      .range base.run [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
     else .ref base
   let capture := fun a b =>
     captureContents (store.setRoot base.root (some (.owned (OwnFixture.full [a, b])))) held
@@ -263,7 +263,7 @@ def table (last : Int) : Owned :=
 
 -- The first subscript uses the captured place. The second starts from
 -- that place and selects a machine slot [REF-4, OP-4].
-def capture := Held.range base [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
+def capture := Held.range base.run [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
 
 def atByte (last : Int) : Store :=
   (({} : Store).beginActivation act).setRoot base.root (some (.owned (table last)))
@@ -300,7 +300,7 @@ def projection (a b : Owned) : Owned := .agg false 0 (.full a (.full b .nil))
 
 #guard
   let src : RangeSource := ⟨"p^", "q", some "p"⟩
-  let sub := Held.range base [base.below [Layout.slots, 0]]
+  let sub := Held.range base.run [base.below [Layout.slots, 0]]
   let row : RowRegion := { path := [.index "i", .index "j"] }
   let old := projection (bytes 195 169) (bytes 11 12)
   let post := projection (bytes 50 51) (bytes 52 53)
