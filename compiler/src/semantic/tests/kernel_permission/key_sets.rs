@@ -58,9 +58,10 @@ fn a_loop_reads_the_key_set_another_iteration_may_write() {
 
 /// Entries a loop selects by the key set of a leaf `levels` two-way choices
 /// below `root`, used beside a write of `written`. They are first selected by
-/// another set, so that no fact after the loop names the length of the leaf's:
-/// a read below the choices is one read for each path, and a problem that
-/// holds a fact of it grows with them whatever the key sets cost.
+/// the set of a leaf reached with no choice, so that no fact after the loop
+/// names the length of the chosen one's: a read below the choices is one read
+/// for each path, and a problem that holds a fact of it grows with them
+/// whatever the key sets cost.
 fn selected_below_a_descent(levels: usize, written: &str) -> String {
     let each = |text: &dyn Fn(usize) -> String| (1..=levels).rev().map(text).collect::<String>();
     let types = (1..=levels)
@@ -72,8 +73,9 @@ fn selected_below_a_descent(levels: usize, written: &str) -> String {
         let below = level - 1;
         format!("  let q{below} = &q{level}^.items[x{level}];\n  if n > {level}_u64 {{\n    set q{below} = &q{level}^.items[y{level}];\n  }}\n")
     });
+    let straight = each(&|level| format!(".items[x{level}]"));
     format!(
-        "const letters: Array<u8, 2> =[97_u8, 98_u8];\n\nnocopy struct L0 {{\n  keys: KeySet;\n}}\n\n{types}nocopy struct Top {{\n  tree: L{levels};\n  mine: KeySet;\n  first: KeySet;\n}}\n\nfn total(entries: &Entries<u8>) -> result: u64 reads(entries) {{\n  return entries^.len;\n}}\n\nfn fill(keys: &KeySet) -> result: unit writes(keys) {{\n  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);\n  return unit;\n}}\n\nfn probe(m: &ConcurrentHashMap<u8>, root: &Top, n: u64{parameters}) -> result: u64 reads(m), writes(root) contract {{\n{bounds}}} {{\n  let q{levels} = &root^.tree;\n{steps}  let entries = &m^[root^.first];\n  for (i in 0_u64..n) {{\n    set entries = &m^[q0^.keys];\n  }}\n  let count = total(entries: entries);\n  fill(keys: &{written});\n  return count;\n}}\n"
+        "const letters: Array<u8, 2> =[97_u8, 98_u8];\n\nnocopy struct L0 {{\n  keys: KeySet;\n}}\n\n{types}nocopy struct Top {{\n  tree: L{levels};\n  mine: KeySet;\n}}\n\nfn total(entries: &Entries<u8>) -> result: u64 reads(entries) {{\n  return entries^.len;\n}}\n\nfn fill(keys: &KeySet) -> result: unit writes(keys) {{\n  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);\n  return unit;\n}}\n\nfn probe(m: &ConcurrentHashMap<u8>, root: &Top, n: u64{parameters}) -> result: u64 reads(m), writes(root) contract {{\n{bounds}}} {{\n  let q{levels} = &root^.tree;\n{steps}  let first = &root^.tree{straight};\n  let entries = &m^[first^.keys];\n  for (i in 0_u64..n) {{\n    set entries = &m^[q0^.keys];\n  }}\n  let count = total(entries: entries);\n  fill(keys: &{written});\n  return count;\n}}\n"
     )
 }
 
