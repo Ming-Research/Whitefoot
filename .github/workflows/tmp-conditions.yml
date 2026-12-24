@@ -16,6 +16,37 @@ env:
   WHITEFOOT_CHECK_TIMEOUT: 2400
 
 jobs:
+  compare:
+    name: Conditions over ${{ matrix.program }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { program: firn, pin: firn-test }
+          - { program: halo, pin: halo-e2e }
+          - { program: snowghost, pin: snowghost }
+    env:
+      WHITEFOOT_SHORTCUT_PROGRAM: ${{ matrix.program }}
+      WHITEFOOT_SHORTCUT_MODE: compare
+      WHITEFOOT_TRIAL: 1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Compare the two checkers
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/compare.tsv
+        run: |
+          WHITEFOOT_SHORTCUT_SOURCE=$(python3 -B .github/measure-firn.py source "${{ matrix.pin }}")
+          export WHITEFOOT_SHORTCUT_SOURCE
+          perl .github/run-check.pl trial-compare cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture > "$RUNNER_TEMP/log" 2>&1 || failed=1
+          grep -E 'decided (true|false), the active|TRIAL WORK|conditions the new|Condition|== END|panicked|^error' "$RUNNER_TEMP/log" | cut -c1-600
+          tail -5 "$RUNNER_TEMP/log" | cut -c1-600
+          exit "${failed:-0}"
   walks:
     name: The corpus and the ledger
     runs-on: ubuntu-24.04

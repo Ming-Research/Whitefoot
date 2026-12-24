@@ -24,6 +24,12 @@ use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_
 use super::{Claim, Goal};
 use crate::semantic::model::{CheckedType, IntegerType};
 
+thread_local! {
+    pub(crate) static TRIAL_BY_PARTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+pub(crate) static TRIAL_CONDITIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub(crate) static TRIAL_ALL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// One goal judged: its outcome and what remains of it [DIAG-1], as the one
 /// derivation's judgment holds them.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -475,10 +481,18 @@ impl Derivation for One {
             return Ok(Tested::Unlisted);
         };
         let decided = truths.into_iter().zip(ids).find(|(_, id)| basis.decides(*id));
+        if std::env::var_os("WHITEFOOT_TRIAL").is_some()
+            && let Some((_, id)) = decided
+        {
+            let spent = basis.work;
+            TRIAL_BY_PARTS.set(!basis.whole(id));
+            basis.work = spent;
+        }
         let tested = match decided {
             Some((truth, _)) if !basis.contradictory() => Tested::Decided(truth),
             _ => Tested::Admitted,
         };
+        TRIAL_CONDITIONS.fetch_add(basis.work.literals, std::sync::atomic::Ordering::Relaxed);
         self.spend(&basis);
         Ok(tested)
     }
@@ -497,6 +511,7 @@ impl Derivation for One {
                 return Ok(Vec::new());
             };
             let decided = ids.iter().all(|id| basis.decides(*id));
+            TRIAL_CONDITIONS.fetch_add(basis.work.literals, std::sync::atomic::Ordering::Relaxed);
             self.spend(&basis);
             read = basis.folded().to_vec();
             if decided {

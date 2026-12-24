@@ -38,6 +38,7 @@ use crate::semantic::model::{BindingId, CheckedConstant, CheckedFunction, Checke
 /// One function's state as the hook formed and checked it.
 #[derive(Clone, Debug)]
 pub(crate) struct StateRecord {
+    pub(crate) id: FunctionId,
     pub(crate) function: String,
     pub(crate) outcome: Result<(), StateFailure>,
     /// What the one derivation found over the state [DER-1].
@@ -365,6 +366,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             })
         });
         recorded.lock().unwrap_or_else(PoisonError::into_inner).records.push(StateRecord {
+            id: function.id,
             function: function.name.clone(),
             outcome: Ok(()),
             derivation: Err(StateFailure("not exercised".to_owned())),
@@ -463,6 +465,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         });
     }
     recorded.records.push(StateRecord {
+        id: function.id,
         function: function.name.clone(),
         outcome,
         derivation,
@@ -570,7 +573,7 @@ pub(crate) fn answered(function: &CheckedFunction, refused: Option<(usize, Strin
         .records
         .iter_mut()
         .rev()
-        .find(|record| record.function == function.name)
+        .find(|record| record.id == function.id && record.function == function.name)
     {
         record.active = Some(ActiveAnswers { discharged, refused });
     }

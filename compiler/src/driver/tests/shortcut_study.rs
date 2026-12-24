@@ -558,6 +558,11 @@ fn shortcut_study_over_downstream() {
         let gaps = gaps_of(&records);
         written.extend(gaps.counts.iter().map(|(key, count)| (key.clone(), count.to_string())));
         print_lines(&program, "GAP", &gaps.lines);
+        println!(
+            "TRIAL WORK {program}: conditions {:?} of {:?} literals",
+            sources::derivation::TRIAL_CONDITIONS,
+            sources::derivation::TRIAL_ALL
+        );
         for (kind, lines) in &compared.only_new {
             print_lines(&program, &format!("only the new checker proves {kind}"), lines);
         }
@@ -621,8 +626,9 @@ fn why_open(answer: &Answer) -> Option<String> {
 
 /// Each record the active checker discharged that the new one does not prove,
 /// with why, and the records the new one leaves unanswered counted by kind and
-/// reason. A certificate's step bounds are answered by the certificate, and
-/// are counted apart.
+/// reason, and each condition the new one decides with what the active one
+/// says of it [OP-5]. A certificate's step bounds are answered by the
+/// certificate, and are counted apart.
 fn gaps_of(records: &[StateRecord]) -> Named {
     let mut named = Named::default();
     for record in records {
@@ -642,7 +648,25 @@ fn gaps_of(records: &[StateRecord]) -> Named {
                 named.count(format!("answered by its certificate {kind}"));
                 continue;
             }
-            if active.discharged.get(index) != Some(&Some(true)) {
+            let discharged = active.discharged.get(index).copied().flatten();
+            if let Slot::Condition(Some(decided)) = slot {
+                let active = match discharged {
+                    Some(true) => "admits",
+                    Some(false) => "rejects",
+                    None => "gives no answer",
+                };
+                named.count(format!("conditions the new checker decides and the active checker {active}"));
+                named.lines.push(format!(
+                    "decided {}, the active checker {active}\t{}\t{:?}\t{}\t{}",
+                    decided.truth,
+                    record.function,
+                    judged.sources.keys[index],
+                    decided.condition.split_whitespace().collect::<Vec<_>>().join(" "),
+                    decided.facts.join("; ")
+                ));
+                continue;
+            }
+            if discharged != Some(true) {
                 continue;
             }
             let open = answers_of(slot).into_iter().filter_map(why_open).collect::<Vec<_>>();
@@ -774,6 +798,7 @@ fn judged_records(source: &str) -> Vec<StateRecord> {
             locals: Vec::new(),
         });
         visited.lock().unwrap_or_else(PoisonError::into_inner).push(StateRecord {
+            id: function.id,
             function: function.name.clone(),
             outcome: Ok(()),
             derivation: Err(StateFailure("not exercised".to_owned())),
