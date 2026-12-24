@@ -33,13 +33,13 @@ variable {C P : Type}
 /-! ## The steps that end handles -/
 
 /-- A control that ends a handle is a close, or completes the statement its
-strand holds an object for. -/
+strand holds an object for, and does not end the execution. -/
 theorem control_ends {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     {ctl : Control P} {accs : List Access} {eff es : List Effect} {o : ObjId}
-    (none : eff.count (.handleEnd o) = 0) (h : applyControl env m st f fs ctl accs eff = .next n es)
-    (pos : 0 < es.count (.handleEnd o)) :
-    (∃ p q next, ctl = .close p q next) ∨
-      ∃ next, ctl = .atomicEnd next ∧ es.count (.handleEnd o) = st.holding.count o := by
+    (none : eff.count (.handleEnd o) = 0) (calm : Effect.ending ∉ eff)
+    (h : applyControl env m st f fs ctl accs eff = .next n es) (pos : 0 < es.count (.handleEnd o)) :
+    Effect.ending ∉ es ∧ ((∃ p q next, ctl = .close p q next) ∨
+      ∃ next, ctl = .atomicEnd next ∧ es.count (.handleEnd o) = st.holding.count o) := by
   have quiet : (es = eff ∨ ∃ more, es = eff ++ more ∧ HandleCounts.NoEnds more) → False := by
     rintro (e | ⟨more, e, no⟩)
     · rw [e, none] at pos
@@ -47,12 +47,25 @@ theorem control_ends {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P}
     · rw [e, List.count_append, none, no o] at pos
       exact Nat.lt_irrefl 0 pos
   cases ctl
-  case close p q next => exact .inl ⟨p, q, next, rfl⟩
+  case close p q next =>
+    refine ⟨fun mem => ?_, .inl ⟨p, q, next, rfl⟩⟩
+    simp only [applyControl] at h
+    split at h
+    · cases h
+      rcases List.mem_append.mp mem with mem | mem
+      · exact calm mem
+      · split at mem <;> simp at mem
+    · cases h
   case atomicEnd next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      exact .inr ⟨next, rfl, by rw [List.count_append, none, HandleCounts.count_ends, Nat.zero_add]⟩
+      refine ⟨fun mem => ?_,
+        .inr ⟨next, rfl, by rw [List.count_append, none, HandleCounts.count_ends, Nat.zero_add]⟩⟩
+      rcases List.mem_append.mp mem with mem | mem
+      · exact calm mem
+      · obtain ⟨_, _, e⟩ := List.mem_map.mp mem
+        cases e
     · cases h
   case ret results =>
     refine (quiet ?_).elim
@@ -88,12 +101,12 @@ structure Rests (x X : Strand P) : Prop where
   mode : X.mode = x.mode
   kids : ∀ t, (X.frames.any fun f => f.children.contains t) = x.frames.any fun f => f.children.contains t
 
-/-- A step that ends handles of an object adds none. It ends those its strand
-holds through its statement, or it changes nothing outside the store that
-holds handles. -/
+/-- A step that ends handles of an object adds none and does not end the
+execution. It ends those its strand holds through its statement, or it changes
+nothing outside the store that holds handles. -/
 theorem ends_shape [Code C P] {c : C} {env : Env} {u k : Machine P} {s : StrandId} {es : List Effect} {o : ObjId}
     (raw : stepStrand c env u s = .next k es) (pos : 0 < es.count (.handleEnd o)) :
-    (∀ a, ¬ Guards.RowAdds c u s a) ∧ ∃ x, u.strand? s = some x ∧
+    (∀ a, ¬ Guards.RowAdds c u s a) ∧ Effect.ending ∉ es ∧ ∃ x, u.strand? s = some x ∧
       (es.count (.handleEnd o) = x.holding.count o ∨
         (k.ended = none ∧ ∃ X, k.strands = Strands.setL u.strands X ∧ Rests x X)) := by
   obtain ⟨hend, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape raw
@@ -101,12 +114,37 @@ theorem ends_shape [Code C P] {c : C} {env : Env} {u k : Machine P} {s : StrandI
     fun no h => Nat.lt_irrefl 0 (Nat.lt_of_lt_of_eq h (no o))
   cases hp : x.pending with
   | cons q rest =>
-    refine ⟨?_, x, look, .inr ?_⟩
+    refine ⟨?_, ?_, x, look, ?_⟩
     · rintro a ⟨x', _, _, _, _, _, look', empty, _⟩
       cases look.symm.trans look'
       rw [hp] at empty
       cases empty
     · rw [stepStrand_pending hend look active room hp] at raw
+      intro mem
+      cases q with
+      | release p walk =>
+        simp only [pendingStep] at raw
+        split at raw
+        · cases raw
+          split at mem
+          · obtain ⟨_, _, e⟩ := List.mem_map.mp mem
+            cases e
+          · cases mem
+        · cases raw
+      | endOfLife i r =>
+        simp only [pendingStep] at raw
+        split at raw
+        · cases raw
+          cases mem
+        · cases raw
+      | drop act =>
+        simp only [pendingStep] at raw
+        split at raw
+        · cases raw
+        · cases raw
+          cases mem
+    · right
+      rw [stepStrand_pending hend look active room hp] at raw
       cases q with
       | release p walk =>
         simp only [pendingStep] at raw
@@ -141,8 +179,10 @@ theorem ends_shape [Code C P] {c : C} {env : Env} {u k : Machine P} {s : StrandI
         · cases raw
         · rename_i t evs ctl run
           have run : execRow x.reach (Code.rowAt c f.point f.act) u.store [] = .ok t evs ctl := run
-          have cs := control_ends (HandleCounts.noAccesses _ o) raw pos
-          refine ⟨?_, x, look, ?_⟩
+          obtain ⟨calm, cs⟩ := control_ends (HandleCounts.noAccesses _ o) (fun mem => by
+            obtain ⟨_, _, e⟩ := List.mem_map.mp mem
+            cases e) raw pos
+          refine ⟨?_, calm, x, look, ?_⟩
           · rintro a ⟨x', f', fs', t', evs', ctl', look', _, _, frames', run', adds⟩
             cases look.symm.trans look'
             cases frames.symm.trans frames'
@@ -349,6 +389,10 @@ theorem ends_eq (k : EvKind) : Guards.ends o k = (k == EvKind.handleEnd o) := by
   · rintro rfl
     exact Guards.self
 
+theorem ends_countP : ((stepEvents u u').map (·.kind)).countP (Guards.ends o) = stepEnds u u' o := by
+  rw [List.countP_map]
+  exact congrArg (fun f => (stepEvents u u').countP f) (funext fun e => ends_eq e.kind)
+
 /-- A strand's step that ends handles of an object that lives on lowers its
 count by them. -/
 theorem ends_balance {s : StrandId} (reach : Reaches c env (Machine.start c) u)
@@ -390,10 +434,7 @@ theorem ends_balance {s : StrandId} (reach : Reaches c env (Machine.start c) u)
         · exact (quiet _ row).elim
         · rw [k] at g
           cases g
-    have ends : ((stepEvents u u').map (·.kind)).countP (Guards.ends o) = stepEnds u u' o := by
-      rw [List.countP_map]
-      exact congrArg (fun f => (stepEvents u u').countP f) (funext fun e => ends_eq e.kind)
-    rw [gains, ends] at balance
+    rw [gains, ends_countP] at balance
     have live : ob.live = true := by
       cases l : ob.live with
       | true => rfl
@@ -404,6 +445,67 @@ theorem ends_balance {s : StrandId} (reach : Reaches c env (Machine.start c) u)
     rw [HandleCounts.countOf_of look', HandleCounts.countOf_of look]
     exact balance
 
+/-- A step of a source other than the host's termination that ends handles of
+an object that lives on is a strand's, adds none and does not end the
+execution. -/
+theorem ends_strand (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u a = some u')
+    (live : a ≠ .terminate) (pos : 0 < stepEnds u u' o) :
+    ∃ s k es, a = .strand s ∧ stepStrand c env u s = .next k es ∧ u' = commit k es ∧
+      stepEnds u u' o = es.count (.handleEnd o) := by
+  cases a with
+  | terminate => exact absurd rfl live
+  | host s =>
+    exfalso
+    simp only [stepAt] at step
+    split at step
+    · obtain ⟨k, e, t⟩ :=
+        StepCounts.produceTally (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record step
+      have ends : stepEnds u u' o = 0 := by
+        rw [e]
+        exact (HandleCounts.stepEnds_of t o).trans (HandleCounts.noHost o)
+      omega
+    · cases step
+  | strand s =>
+    have step : stepBy c env u s = some u' := step
+    obtain ⟨k, es, raw⟩ := stepBy_next step
+    have done := ReplaySteps.commitOf step raw
+    refine ⟨s, k, es, rfl, raw, done, ?_⟩
+    rw [done]
+    exact StepOrders.handleEnds reach raw o
+
+/-- `ends_balance` of any source, and that the step does not end the
+execution. -/
+theorem ends_own (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u a = some u')
+    (live : a ≠ .terminate) (lives : Lives u u' o) (pos : 0 < stepEnds u u' o) :
+    u'.countOf o + stepEnds u u' o = u.countOf o ∧ ∀ e ∈ stepEvents u u', e.ending = false := by
+  obtain ⟨s, k, es, rfl, raw, done, ends⟩ := ends_strand reach step live pos
+  obtain ⟨quiet, calm, _⟩ := ends_shape raw (o := o) (by omega)
+  refine ⟨(ends_balance reach step quiet lives pos).2.2, ?_⟩
+  obtain ⟨b, fs, eq, t, _⟩ := StepOrders.stepTally (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
+    step live
+  have counted := (stepCountsFromEvents C P c env u u' _ reach step).2.2
+  have one := (StepCounts.strandTally (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record raw).ends
+  have total : u'.ends = k.ends + es.count .ending := congrArg Machine.ends done
+  have none : es.count .ending = 0 := List.count_eq_zero.mpr calm
+  have zero : (stepEvents u u').countP Event.ending = 0 := by omega
+  intro e he
+  simpa using List.countP_eq_zero.mp zero e he
+
+/-- An object with a handle keeps one over a step that ends its last handle at
+most where it ends none. -/
+theorem count_after (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u a = some u')
+    (pos : 0 < u.countOf o) (kept : 0 < stepEnds u u' o → 0 < u'.countOf o) : 0 < u'.countOf o := by
+  by_cases ends : 0 < stepEnds u u' o
+  · exact kept ends
+  cases look : u.obj? o with
+  | none => simp [Machine.countOf, look] at pos
+  | some ob =>
+    obtain ⟨ob', look', _, balance⟩ := (Guards.stepLog reach step).2.2 o ob look
+    rw [HandleCounts.countOf_of look] at pos
+    rw [HandleCounts.countOf_of look']
+    have none : ((stepEvents u u').map (·.kind)).countP (Guards.ends o) = stepEnds u u' o := ends_countP
+    omega
+
 /-! ## The handles a step finds beside another -/
 
 /-- Beside a step that neither creates an object nor ends its life, one that
@@ -411,28 +513,8 @@ does neither finds the handles of it that it ends. -/
 theorem ends_le (premises : CleanupPremises c env) (h : Beside c env.unordered a b p p' u u' n)
     (mine : Lives u u' o) (theirs : Lives p p' o) (pos : 0 < stepEnds u u' o) :
     stepEnds u u' o ≤ n.countOf o := by
-  cases a with
-  | terminate => exact absurd rfl h.live
-  | host s =>
-    exfalso
-    have step := h.step
-    simp only [stepAt] at step
-    split at step
-    · obtain ⟨k, e, t⟩ :=
-        StepCounts.produceTally (FrameStep.inv_reaches h.reachU (FrameStep.inv_start c)).record step
-      have ends : stepEnds u u' o = 0 := by
-        rw [e]
-        exact (HandleCounts.stepEnds_of t o).trans (HandleCounts.noHost o)
-      omega
-    · cases step
-  | strand s =>
-    have step : stepBy c env.unordered u s = some u' := h.step
-    obtain ⟨k, es, raw⟩ := stepBy_next step
-    have done := ReplaySteps.commitOf step raw
-    have ends : stepEnds u u' o = es.count (.handleEnd o) := by
-      rw [done]
-      exact StepOrders.handleEnds h.reachU raw o
-    obtain ⟨quiet, x, look, shape⟩ := ends_shape raw (o := o) (by omega)
+  obtain ⟨s, k, es, rfl, raw, done, ends⟩ := ends_strand h.reachU h.step h.live pos
+  · obtain ⟨quiet, _, x, look, shape⟩ := ends_shape raw (o := o) (by omega)
     obtain ⟨aliveU, aliveU', balance⟩ := ends_balance h.reachU h.step quiet mine pos
     have aliveN : HeldLive.Alive n o := alive_of
       (h.flip (fun m => (m.obj? o).map fun x => (x.kind, x.live)) (lifeKept h.reach h.other theirs).1) aliveU
@@ -513,17 +595,16 @@ theorem use_cases {k : EvKind} {v : Bool} (use : k.objectUse = some (o, v)) :
     | (cases use; exact .inr (.inr (.inr (.inr (.inl rfl)))))
     | (cases use; exact .inr (.inr (.inr (.inr (.inr rfl)))))
 
-/-- Of an object that neither of two steps beside each other creates or ends
-the life of, a step that uses it finds a handle where the other was taken, and
-as many as it ends. -/
-theorem uses_handle (premises : CleanupPremises c env) (h : Beside c env.unordered a b p p' u u' n)
-    (mine : Lives u u' o) (theirs : Lives p p' o) {e : Event} (he : e ∈ stepEvents u u') {v : Bool}
-    (use : e.kind.objectUse = some (o, v)) : 0 < n.countOf o ∧ stepEnds u u' o ≤ n.countOf o := by
-  by_cases pos : 0 < stepEnds u u' o
-  · have le := ends_le premises h mine theirs pos
-    exact ⟨Nat.lt_of_lt_of_le pos le, le⟩
-  refine ⟨?_, Nat.le_trans (Nat.le_of_not_lt pos) (Nat.zero_le _)⟩
-  obtain ⟨adds, paired, _⟩ := Guards.stepLog h.reachU h.step
+/-- A step that uses an object without creating it, ending its life or ending
+a handle of it reads a handle of it in the store or is of the atomic statement
+its strand has begun on it. -/
+theorem use_source (premises : CleanupPremises c env) (reach : Reaches c env.unordered (Machine.start c) u)
+    (step : stepAt c env.unordered u a = some u') (mine : Lives u u' o) (pos : ¬ 0 < stepEnds u u' o)
+    {e : Event} (he : e ∈ stepEvents u u') {v : Bool} (use : e.kind.objectUse = some (o, v)) :
+    (∃ q w, u.store.get? q = some w ∧ o ∈ w.handleList ∧
+      ∃ e' ∈ stepEvents u u', ∃ y, e'.kind = .access y ∧ y.place.covers q = true) ∨
+      ∃ x, u.strand? a.concerns = some x ∧ HeldLive.Holds x o := by
+  obtain ⟨adds, paired, _⟩ := Guards.stepLog reach step
   have noEnd : EvKind.handleEnd o ∉ (stepEvents u u').map (·.kind) := by
     intro mem
     obtain ⟨e', he', k⟩ := List.mem_map.mp mem
@@ -542,13 +623,13 @@ theorem uses_handle (premises : CleanupPremises c env) (h : Beside c env.unorder
       exact absurd (paired o (.inr here)) noEnd
   obtain ⟨s, src, which⟩ := adds e he loud
   subst src
-  have reach := reachN h
   rcases which with ⟨x, f, fs, t, evs, ctl, look, empty, mode, frames, run, adds⟩ |
       ⟨x, i, hd, seen, next, look, mode, k⟩
-  · have step : stepBy c env.unordered u s = some u' := h.step
+  · left
+    have step : stepBy c env.unordered u s = some u' := step
     have id : x.id = s := ReplaySteps.foundId look
-    have sources := (premises.sourced u' (h.reachU.tail h.step)).1 u x f fs t evs ctl
-      ⟨h.reachU, u', by rw [id]; exact step, .refl _⟩ (List.mem_of_find?_eq_some look) mode empty frames run
+    have sources := (premises.sourced u' (reach.tail step)).1 u x f fs t evs ctl
+      ⟨reach, u', by rw [id]; exact step, .refl _⟩ (List.mem_of_find?_eq_some look) mode empty frames run
     have selects : SelectsHandle u.store x f (ReadIn (RowEvent.accesses evs)) o := by
       have chosen := sources.2.2.2.1
       rcases adds with ⟨i, _, _, rfl, k⟩ | ⟨i, _, _, rfl, k⟩
@@ -559,21 +640,58 @@ theorem uses_handle (premises : CleanupPremises c env) (h : Beside c env.unorder
         cases use
         exact chosen.1
     obtain ⟨q, w, read, get, has⟩ := selected_read selects
-    obtain ⟨e', he', k'⟩ := row_events h.reachU step look empty mode frames run read
-    have same : p'.store.get? q = p.store.get? q := (h.place he' k').2.2 q (ov_covers_refl q)
-    have getN : n.store.get? q = some w := (h.flip (fun m => m.store.get? q) same).trans get
-    obtain ⟨w', mem, there⟩ := Store.handleAtRoot getN has
-    have alive : HeldLive.Alive n o := (premises.owned n reach).live (q.root, w') mem o there
-    have stored := count_pos getN has
-    rw [counted_at premises reach alive, held_eq]
-    omega
-  · rw [k] at use
+    obtain ⟨e', he', k'⟩ := row_events reach step look empty mode frames run read
+    exact ⟨q, w, get, has, e', he', _, k', ov_covers_refl q⟩
+  · right
+    rw [k] at use
     cases use
-    have there : n.strand? s = some x := (h.flip (fun m => m.strand? s) h.strand).trans look
-    have mem := List.mem_of_find?_eq_some there
-    have holds : HeldLive.Holds x o := .inr (by rw [mode]; simp [Mode.begun])
-    have alive := HeldLive.All.along reach (.start c) (fun w to _ => premises.counted w to) (.initial c) x mem o holds
-    rw [counted_at premises reach alive]
-    exact held_by_strand mem holds
+    exact ⟨x, look, .inr (by rw [mode]; simp [Mode.begun])⟩
+
+/-- An object the store holds a handle of counts one. -/
+theorem counts_stored (premises : CleanupPremises c env) (reach : Reaches c env.unordered (Machine.start c) m)
+    {q : Place} {w : Held} (get : m.store.get? q = some w) (has : o ∈ w.handleList) : 0 < m.countOf o := by
+  obtain ⟨w', mem, there⟩ := Store.handleAtRoot get has
+  have alive : HeldLive.Alive m o := (premises.owned m reach).live (q.root, w') mem o there
+  have stored := count_pos get has
+  rw [counted_at premises reach alive, held_eq]
+  omega
+
+/-- An object a strand holds through an atomic statement counts a handle. -/
+theorem counts_begun (premises : CleanupPremises c env) (reach : Reaches c env.unordered (Machine.start c) m)
+    {s : StrandId} {x : Strand P} (look : m.strand? s = some x) (holds : HeldLive.Holds x o) :
+    0 < m.countOf o := by
+  have mem := List.mem_of_find?_eq_some look
+  have alive := HeldLive.All.along reach (.start c) (fun w to _ => premises.counted w to) (.initial c) x mem o holds
+  rw [counted_at premises reach alive]
+  exact held_by_strand mem holds
+
+/-- An object that a step uses and neither creates nor ends the life of has a
+handle where the step is taken. -/
+theorem uses_here (premises : CleanupPremises c env) (reach : Reaches c env.unordered (Machine.start c) u)
+    (step : stepAt c env.unordered u a = some u') (live : a ≠ .terminate) (mine : Lives u u' o)
+    {e : Event} (he : e ∈ stepEvents u u') {v : Bool} (use : e.kind.objectUse = some (o, v)) :
+    0 < u.countOf o := by
+  by_cases pos : 0 < stepEnds u u' o
+  · have := (ends_own reach step live mine pos).1
+    omega
+  rcases use_source premises reach step mine pos he use with ⟨q, w, get, has, _⟩ | ⟨x, look, holds⟩
+  · exact counts_stored premises reach get has
+  · exact counts_begun premises reach look holds
+
+/-- Of an object that neither of two steps beside each other creates or ends
+the life of, a step that uses it finds a handle where the other was taken, and
+as many as it ends. -/
+theorem uses_handle (premises : CleanupPremises c env) (h : Beside c env.unordered a b p p' u u' n)
+    (mine : Lives u u' o) (theirs : Lives p p' o) {e : Event} (he : e ∈ stepEvents u u') {v : Bool}
+    (use : e.kind.objectUse = some (o, v)) : 0 < n.countOf o ∧ stepEnds u u' o ≤ n.countOf o := by
+  by_cases pos : 0 < stepEnds u u' o
+  · have le := ends_le premises h mine theirs pos
+    exact ⟨Nat.lt_of_lt_of_le pos le, le⟩
+  refine ⟨?_, Nat.le_trans (Nat.le_of_not_lt pos) (Nat.zero_le _)⟩
+  rcases use_source premises h.reachU h.step mine pos he use with
+    ⟨q, w, get, has, e', he', y, k', over⟩ | ⟨x, look, holds⟩
+  · have same : p'.store.get? q = p.store.get? q := (h.place he' k').2.2 q over
+    exact counts_stored premises (reachN h) ((h.flip (fun m => m.store.get? q) same).trans get) has
+  · exact counts_begun premises (reachN h) ((h.flip (fun m => m.strand? a.concerns) h.strand).trans look) holds
 
 end Kernel.HandleRoom

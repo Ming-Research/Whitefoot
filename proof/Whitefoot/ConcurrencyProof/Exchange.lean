@@ -50,7 +50,7 @@ theorem StepLabel.Independent.symm {x y : StepLabel} (h : x.Independent y) : y.I
   exact (places e' he' e he b a k' k back).symm
 
 /-- A step counts the host effects among its events. -/
-private theorem hostDone_step {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : StepSource}
+theorem hostDone_step {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : StepSource}
     (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) :
     n.hostDone = m.hostDone + ((stepEvents m n).filter Event.host).length := by
   rw [← List.countP_eq_length_filter]
