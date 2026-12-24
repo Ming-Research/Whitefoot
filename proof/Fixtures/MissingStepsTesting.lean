@@ -105,9 +105,10 @@ private def formedWith (upper : String → String) : List String :=
       | .formRange name len root path ty (.interval mode lo hi parent) e =>
         .formRange name len root path ty (.interval mode lo (upper hi) parent) e
       | a => a
-    let c := { c with table := c.table.map fun (q, i) => (q, match i with
-      | .step p acts => .step p (acts.map act)
-      | i => i),
+    let c := { c with
+      table := c.table.map fun (q, i) => (q, match i with
+        | .step p acts => .step p (acts.map act)
+        | i => i)
       arrivals := c.arrivals.map fun (e, as) => (e, as.map fun a =>
         { a with formed := a.formed.map fun r => { r with input := (r.input.1, r.input.2.map act) } }) }
     runProblems tree c
@@ -188,9 +189,10 @@ private def bumpDecl := fnText "bump(slot: &u64) -> made: u64 writes(slot)" ["se
     "  set slot = &part^[1_u64];", "  set slot^ = i;", "  let a = slot^;", "}", "let b = v[2_u64];", "let c = v[1_u64];", "let d = c;"]
     [("b", [4], 1), ("c", [5], 1)]]
 
--- The state after the write through the element does not hold the old value.
+-- The state after the write through the element does not hold the old value,
+-- which another read of the version before it would give.
 #guard (derivedValues (program "" (["let v = array_filled::<u64, 3>(value: 1_u64);", part, "let slot = &part^[0_u64];", "set slot^ = 9_u64;",
-  "let a = v[1_u64];", "let b = a;"].map ("  " ++ ·))) [5] "a" [1, 9]) == [9]
+  "let a = v[1_u64];", "let b = a;"].map ("  " ++ ·))) [5] "a" [1]).isEmpty
 
 -- A reference that names the array's element at that offset, without the run it
 -- was selected through, is not the machine's.
@@ -226,12 +228,13 @@ private def summarized (tree : Tree) :
   let states := Kernel.statesOf c srcDerives
   let found := c.table.map fun (q, i) => match i with
     | .header e acts h =>
-      match (states.lookup e).map (·.applyAll acts) with
-      | some st =>
+      match states.lookup e with
+      | some (before : State (sourceStateSettingOf (typeDeclsOf tree))) =>
+        let st := before.applyAll acts
         let ts := ((st.rootVer carriedSlot).map (st.targetsOf st.nodes.length)).getD []
         let h := { h with summaries := [(carriedSlot, ts)] }
         let names := h.selectorNames st carriedSlot ts
-        ((q, .header e acts h), [(names.1, names.2, h.summaryName carriedSlot :: h.choiceNames st carriedSlot ts)])
+        ((q, Into.header e acts h), [(names.1, names.2, h.summaryName carriedSlot :: h.choiceNames st carriedSlot ts)])
       | none => ((q, i), [])
     | i => ((q, i), [])
   ({ c with table := found.map (·.1) }, found.flatMap (·.2))
@@ -253,14 +256,14 @@ private def carriedProblems (runs : Bool → String) : List String :=
         if !at_ then (act, w) else
         let get := fun x => m.store.get? (Place.binding ([], 0) x)
         let was := fun x => k.prev.store.get? (Place.binding ([], 0) x)
-        let own := inputs.flatMap fun (offsets, parents, slots) =>
+        let own := inputs.flatMap fun ((offsets, parents, slots) : List String × List String × List String) =>
           offsets.map (·, some (.owned (.int 64 false 0))) ++ parents.map (·, was (runs (w.last.phase == 3))) ++ slots.map (·, get carriedSlot)
         (act, { w with own := (own.filterMap fun (x, h) => h.map (x, ·)) ++ w.own.filter fun p => own.all (·.1 != p.1) })
     let ended := match machines code with
       | [] => ["no start"]
       | m :: rest => (rest.foldl (init := factsStart F m) fun k next =>
           factsFrom F k.records (supplied k next) k.problems (stepArrivals k.prev next) next).problems.map
-            fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
+            fun (p : FactsProblem) => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
     problem (inputs.length == 1) "no header" ++ ended.take 3 ++ codeProblems params src c srcDerives
 
 private def runBefore (next : Bool) : String := if next then binderName "other" [3, 0, 1] else binderName "part" [1]

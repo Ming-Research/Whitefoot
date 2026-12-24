@@ -630,7 +630,7 @@ def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget
   | some d =>
     if atEntry && activation && ver == entryVerName t.root then true
     else if st.versionRead t.root t.path then true
-    else activation && d.parameter == x && d.capture == st.canon ref && t.path.isEmpty &&
+    else activation && d.parameter == x && d.capture == st.canon ref && t.path.isEmpty && t.capture.below.isEmpty &&
       (m.requested x atEntry).any fun us => us.all fun u =>
         let matchesUse := fun (req : Bool) (a : ReadUse) =>
           u.same a && st.positionsKept d req u u.term

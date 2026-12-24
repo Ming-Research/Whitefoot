@@ -219,9 +219,9 @@ theorem headerSummaries_inv (P : State σ → Prop) {entering : State σ} {h : H
     (hvalue : ∀ st name sv ty, P st → P (st.addValue name sv ty))
     (hroot : ∀ st r ver, r ∈ h.overlayRoots ∨ h.summaries.any (·.1 == r) = true → P st → P (st.setRoot r ver))
     (h0 : P entering) : P (headerSummaries entering h) := by
-  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : σ.Ty) (st : State σ), P st →
-      P (l.foldl (fun s key => s.addNode key k ty) st) := fun l k ty st h1 =>
-    foldl_inv P l (fun s key _ hs => hnode s key k ty hs) st h1
+  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : String → σ.Ty) (st : State σ), P st →
+      P (l.foldl (fun s key => s.addNode key k (ty key)) st) := fun l k ty st h1 =>
+    foldl_inv P l (fun s key _ hs => hnode s key k (ty key) hs) st h1
   have hbases : P (headerBases entering h) := by
     unfold headerBases
     dsimp only
@@ -612,11 +612,11 @@ theorem rootValues_has {entering : State σ} {h : HeaderInfo} {a : ArrivalAt σ}
     have keepNode : ∀ (s : State σ) (key : String) (k : NodeKind) (ty : σ.Ty),
         s.has (h.name ++ " " ++ r) = true → (s.addNode key k ty).has (h.name ++ " " ++ r) = true :=
       fun s key k ty hs => (Extend.addNode_kept s key k ty).has hs
-    have keepNodes : ∀ (l : List String) (k : NodeKind) (ty : σ.Ty) (s : State σ),
+    have keepNodes : ∀ (l : List String) (k : NodeKind) (ty : String → σ.Ty) (s : State σ),
         s.has (h.name ++ " " ++ r) = true →
-          (l.foldl (fun s key => s.addNode key k ty) s).has (h.name ++ " " ++ r) = true := fun l k ty s hs =>
+          (l.foldl (fun s key => s.addNode key k (ty key)) s).has (h.name ++ " " ++ r) = true := fun l k ty s hs =>
       Extend.foldl_inv (fun s : State σ => s.has (h.name ++ " " ++ r) = true) l
-        (fun s key _ hs => keepNode s key k ty hs) s hs
+        (fun s key _ hs => keepNode s key k (ty key) hs) s hs
     have hbases : (headerBases entering h).has (h.name ++ " " ++ r) = true := by
       unfold headerBases
       dsimp only
@@ -638,7 +638,7 @@ theorem rootValues_has {entering : State σ} {h : HeaderInfo} {a : ArrivalAt σ}
     dsimp only
     split
     · refine keepNode _ _ _ _ ?_
-      obtain ⟨n, hn, hne⟩ := node_of_has (keepNodes (h.choiceNames entering q ts) (.val .own) _ s hs)
+      obtain ⟨n, hn, hne⟩ := node_of_has (keepNodes (h.choiceNames entering q ts) (.val .own) (fun _ => _) s hs)
       rw [← hne]
       exact has_of_mem ((addValue_keeps _ _ _ _).1 n hn)
     · exact hs

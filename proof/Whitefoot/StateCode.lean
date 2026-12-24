@@ -831,6 +831,13 @@ def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
   InvariantsAtEntry σ sig a ∧
   ∀ u ∈ entryUses σ sig, u.available σ (entryFrame σ sig a)
 
+/-- The held value a reference's path begins from: the capture a range
+formal's root indexes, or the root's own place. -/
+def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : Place) : Option Held :=
+  match proj with
+  | some r => contentIn memo r
+  | none => some (.ref p)
+
 /-- Resolve the captured path to physical storage. For a range, the
 array is the one the path names, and each logical slot must be in it and in
 the backing root or parent capture. The array holds a value where the root is
@@ -848,10 +855,7 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
   if !st.isVer ver then return false
   let some baseTy := st.tyOf ver | return false
   let memo := evalAll σ v st
-  let base := match st.projectionOf t.root with
-    | some r => contentIn memo r
-    | none => some (.ref p)
-  let some parent := base | return false
+  let some parent := parentIn memo (st.projectionOf t.root) p | return false
   let src := st.rangeSource t.root ""
   let array := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
   let runAt := fun (b : Place) (es : List Place) (ty : σ.Ty) =>
@@ -867,7 +871,7 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     let run := t.capture.source ""
     let some (.range b es ks) := contentIn memo run | return false
     let some runTy := (st.tyOf run).bind σ.referent | return false
-    return runAt b es runTy && (pathTy σ runTy t.capture.below).any (σ.sameTy ty) &&
+    return runAt b es runTy && b != q && (pathTy σ runTy t.capture.below).any (σ.sameTy ty) &&
       selectedPlace σ s (contentIndex memo) runTy (.range b es ks) t.capture.below == some q
   | .range b es _ => return t.capture.isRun && runAt b es ty
   | _ => return false

@@ -1920,7 +1920,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
     have hmd : (formalReads σ sig x).mode = none := hm
     rw [hm] at hproj
     simp only [Option.bind_none] at hproj
-    simp [hplace, hrv, hiv, htyq, hproj, hmd, pathTy, selectedPlace, hl.same_ty_refl]
+    simp [hplace, hrv, hiv, htyq, hproj, hmd, parentIn, pathTy, selectedPlace, hl.same_ty_refl]
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct
     obtain ⟨⟨⟨hsome, hqq⟩, hnd⟩, hel⟩ := hct
@@ -1945,9 +1945,9 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
         have hi : es.idxOf q' < es.length := List.idxOf_lt_length_iff.2 hq'
         rw [hcov, Bool.true_and]
         simp [State.rangeSource, RangeSource.relative, hproj, hi, guard]
-      simp only [hplace, hrv, hiv, htyq, hproj, hcont, hall, hmd, Bool.not_true, Bool.false_eq_true,
+      simp only [hplace, hrv, hiv, htyq, hproj, parentIn, hcont, hall, hmd, Bool.not_true, Bool.false_eq_true,
         ↓reduceIte, Option.map_some, Option.getD_some, List.isEmpty_nil, Bool.true_or, Bool.and_true]
-      simp [hnd]
+      simp [hnd, Capture.isRun, Capture.mode?]
 
 /-- The reads of the entry's clauses have their sources in the entry's roots
 under every valuation that covers them. -/

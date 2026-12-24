@@ -1600,9 +1600,8 @@ theorem rangeAt_spec {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name r
 /-- What a reference value to a run of elements holds is the state's own
 value of its name. -/
 theorem ranged_content {T : State σ} (hw : T.WellFormed = true) {v : SValuation} {name : String} {t : RefTarget}
-    {ty : σ.Ty} (hm : (⟨name, .val (.ref [t]), ty⟩ : SNode σ) ∈ T.nodes) (hp : t.capture ≠ .plain) {h : Held}
+    {ty : σ.Ty} (hm : (⟨name, .val (.ref [t]), ty⟩ : SNode σ) ∈ T.nodes) (hb : t.capture.isRun = true) {h : Held}
     (hc : contentIn (evalAll σ v T) name = some h) : v.own name = some h := by
-  have hb : (t.capture != .plain) = true := by simpa using hp
   have h1 := val_content hw hm rfl hc
   unfold nodeContent at h1
   dsimp only at h1
@@ -1651,11 +1650,11 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
   have hfl : st.fresh len = true := hf'.1.1.1.1.1.2
   have hne : name ≠ len := bne_iff_ne.1 hf'.1.1.1.1.2
   have hev : st.termReadsValues (st.canonTerm e) = true := hf'.1.2
-  have hplain : sel.canonical st.canon ≠ .plain := by
+  have hrun : (sel.canonical st.canon).isRun = true := by
     have h := hf'.2
     cases sel <;> first
       | (cases h; done)
-      | (intro he; cases he)
+      | rfl
   have hwT := perform_wf hT hl hw hf
   have hw' := hwT.2
   have hsub := hwT.1.1.1
@@ -1670,14 +1669,14 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     rw [hp]
     exact hc
   | some ver =>
-    obtain ⟨t, htp, hp⟩ : ∃ t : RefTarget, t.capture ≠ .plain ∧
+    obtain ⟨t, htp, hp⟩ : ∃ t : RefTarget, t.capture.isRun = true ∧
         st.perform (.formRange name len root path ty sel e) =
         ((st.addValue name (.ref [t]) ty).addValue len (.extent name) (σ.int 64 false)).addFact
           s!"{name}:formation" [] (.rel (.cmp .eq (.name len) (st.canonTerm e))) .formation := by
-      show ∃ t : RefTarget, t.capture ≠ .plain ∧ st.formRange name len root path ty sel (st.canonTerm e) = _
+      show ∃ t : RefTarget, t.capture.isRun = true ∧ st.formRange name len root path ty sel (st.canonTerm e) = _
       unfold State.formRange
       rw [hv]
-      exact ⟨_, hplain, rfl⟩
+      exact ⟨_, hrun, rfl⟩
     generalize st.perform (.formRange name len root path ty sel e) = T at hn hw' hsub hp ⊢
     have hlen1 : (st.addValue name (.ref [t]) ty).has len = false := by
       cases h : (st.addValue name (.ref [t]) ty).has len with
