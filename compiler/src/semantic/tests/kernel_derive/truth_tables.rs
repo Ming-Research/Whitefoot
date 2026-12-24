@@ -255,3 +255,85 @@ fn a_written_equality_of_bools_is_one_value_in_every_pairing() {
         assert_eq!((judged.outcome, judged.work.trials), (Outcome::Proved, 0));
     });
 }
+
+const ENUMS: &str = "enum Step {\n  Small();\n  Large();\n}\n\nenum Wide {\n  Low();\n  Middle();\n  High();\n}\n\nenum Slot {\n  Empty();\n  Full(value: Bool);\n}\n\n";
+
+/// [DER-1] step 2 takes the tag of every type of two variants for a truth
+/// value, and no other tag. So rows computed over equalities of a type of two
+/// variants, one of three and one whose second variant has a payload are
+/// derived only where the table of all values of the parameters gives them,
+/// and a chain of `==` over those equalities is one value in every
+/// association.
+#[test]
+fn an_equality_of_enum_values_is_derived_only_where_the_values_give_it() {
+    // Each parameter's value by number: `Slot`'s are `Empty`, and `Full` of
+    // either `Bool`.
+    let rows = (0..648_usize).map(|row| [row % 2, row / 2 % 2, row / 4 % 3, row / 12 % 3, row / 36 % 3, row / 108 % 3, row / 324]);
+    let rows = rows.collect::<Vec<_>>();
+    let table = |holds: &dyn Fn(&[usize; 7]) -> bool| rows.iter().map(holds).collect::<Vec<bool>>();
+    let leaves = [
+        ("s == t", table(&|row| row[0] == row[1])),
+        ("s != t", table(&|row| row[0] != row[1])),
+        ("v == w", table(&|row| row[2] == row[3])),
+        ("v != w", table(&|row| row[2] != row[3])),
+        ("p == q", table(&|row| row[4] == row[5])),
+        ("p != q", table(&|row| row[4] != row[5])),
+        ("bnot(f)", table(&|row| row[6] != 0)),
+    ];
+    let probe = |body: &str, test: &str, ask: &str| {
+        format!(
+            "{ENUMS}fn probe(s: Step, t: Step, v: Wide, w: Wide, p: Slot, q: Slot, f: Bool) -> result: unit pure {{\n{body}  if {test} {{\n    mark(flag: {ask});\n  }} else {{\n    mark(flag: {ask});\n  }}\n  return unit;\n}}\n"
+        )
+    };
+    let written = leaves.iter().enumerate().map(|(at, (row, _))| format!("  let g{at} = {row};\n")).collect::<String>();
+
+    let mut stream = Stream(0x1749_e4a3);
+    let (mut proved, mut refuted, mut open) = (0, 0, 0);
+    for _ in 0..30 {
+        let mut body = written.clone();
+        let mut tables = leaves.iter().map(|(_, table)| table.clone()).collect::<Vec<_>>();
+        for at in leaves.len()..leaves.len() + 4 {
+            let [left, right] = [stream.next(at), stream.next(at)];
+            let (row, holds): (String, fn(bool, bool) -> bool) = match stream.next(5) {
+                0 => (format!("band(g{left}, g{right})"), |x, y| x && y),
+                1 => (format!("bor(g{left}, g{right})"), |x, y| x || y),
+                2 => (format!("bxor(g{left}, g{right})"), |x, y| x != y),
+                3 => (format!("g{left} == g{right}"), |x, y| x == y),
+                _ => (format!("g{left} != g{right}"), |x, y| x != y),
+            };
+            writeln!(body, "  let g{at} = {row};").expect("written");
+            tables.push(tables[left].iter().zip(&tables[right]).map(|(x, y)| holds(*x, *y)).collect());
+        }
+        let [tested, asked] = [stream.next(tables.len()), stream.next(tables.len())];
+        let items = probe(&body, &format!("g{tested}"), &format!("g{asked}"));
+        at_marks(&items, |state, marks| {
+            assert_eq!(marks.len(), 2, "{items}");
+            for ((point, value), arm) in marks.iter().zip([true, false]) {
+                let mut asked = tables[tested].iter().zip(&tables[asked]).filter(|(test, _)| **test == arm).map(|(_, ask)| *ask);
+                let goal = is(state, *value, true);
+                match judge(state, *point, &goal).expect("judged").outcome {
+                    Outcome::Proved => {
+                        proved += 1;
+                        assert!(asked.all(|ask| ask), "proved where the test is {arm} in\n{items}");
+                    }
+                    Outcome::Refuted => {
+                        refuted += 1;
+                        assert!(asked.all(|ask| !ask), "refuted where the test is {arm} in\n{items}");
+                    }
+                    Outcome::Open { .. } => open += 1,
+                    Outcome::OverCeiling(ceiling) => panic!("over {ceiling:?}"),
+                }
+            }
+        });
+    }
+    assert!(proved > 3 && refuted > 3 && open > 3, "{proved} proved, {refuted} refuted, {open} open");
+
+    let chains = "  let a1 = g0 == g2;\n  let a2 = a1 == g4;\n  let a3 = a2 == f;\n  let b1 = g4 == f;\n  let b2 = g2 == b1;\n  let b3 = g0 == b2;\n";
+    at_marks(&probe(&format!("{written}{chains}"), "a3", "b3"), |state, marks| {
+        for ((point, value), arm) in marks.iter().zip([true, false]) {
+            let goal = is(state, *value, arm);
+            let judged = judge_with(state, *point, &[], &goal, Shortcuts::Off).expect("judged");
+            assert_eq!((judged.outcome, judged.work.trials), (Outcome::Proved, 0), "where the test is {arm}");
+        }
+    });
+}
