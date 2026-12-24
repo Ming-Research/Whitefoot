@@ -13,18 +13,18 @@ use std::path::Path;
 
 use super::redundant_deletion::{checker_unit, span_of};
 use super::{CompilerLimits, check, compile};
+use crate::SourceInput;
 use crate::driver::{FormatGrammar, canonical_format};
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, judge};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::redundancy::{self, Instance};
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::relation::{Relation, Sum, Written, compare};
-use crate::semantic::kernel::state::{StateFailure, truth_tag};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::ValueId;
+use crate::semantic::kernel::state::{StateFailure, truth_tag};
 use crate::semantic::tests::kernel_derive::redundancy::instance;
 use crate::syntax::views::SyntaxView;
-use crate::SourceInput;
 
 /// A branch edge the derivation proves is never taken.
 #[derive(Clone, Debug, Eq, PartialEq)]

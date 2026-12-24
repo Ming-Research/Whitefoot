@@ -520,6 +520,12 @@ pub(super) struct AtFork {
     /// Its end block, `None` where the join has none.
     fork: Option<IrBlockId>,
     /// The values its facts name and its bindings and their measures hold.
+    /// A value that only a fact under a condition names is one of them,
+    /// though an arrival at the fork may not have computed it. This set
+    /// chooses the forms a join tries, not what it records of them: a
+    /// supremum reads only what its input states under no condition, so the
+    /// bound follows from the facts of whichever input an arrival took,
+    /// whatever such a value is taken to be there [STATE-1].
     named: HashSet<ValueId>,
 }
 
