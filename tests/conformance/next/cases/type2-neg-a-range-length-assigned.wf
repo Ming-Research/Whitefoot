@@ -1,0 +1,8 @@
+fn probe(part: &[u8]) -> result: unit writes(part) {
+  set part^.len = 0_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

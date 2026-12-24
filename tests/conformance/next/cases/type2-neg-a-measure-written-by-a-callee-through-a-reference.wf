@@ -1,0 +1,15 @@
+fn overwrite(word: &u64) -> result: unit writes(word) {
+  set word^ = 0_u64;
+  return unit;
+}
+
+fn probe() -> result: unit pure {
+  let slots = slots_new::<u8, 4>();
+  let word = &slots.len;
+  overwrite(word: word);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -150,7 +150,7 @@ An invariant's measure below such a subscript is invalid under the active rules 
 draft's [REL-2]. `inv1-neg-nested-subscript-offset` and `prf1-neg-nested-subscript-offset`, which #1774 adds to the
 manifest, wait in section 4.1.
 
-### 4.1 Cases of the manifest (27)
+### 4.1 Cases of the manifest (28)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -181,8 +181,9 @@ manifest, wait in section 4.1.
 | `prf1-pos-scaled-certificate-after-exhaustion` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-after-exhaustion` | C8 redundancy (the basis of C3) |
 | `prf1-pos-three-weighted-premises` | `now-redundant` | removed, replaced by `prf1-pos-three-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
+| `type5-neg-index-offset-type` | `renumbered` | reject OP-4 | the draft front end gives the offset's type to TYPE-5; waits for the new checker's typing (item 1043) |
 
-### 4.2 New cases (99)
+### 4.2 New cases (102)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -285,6 +286,9 @@ manifest, wait in section 4.1.
 | `type11-pos-stored-field-holder` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-swap-broken-then-restore` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-swap-elements` | `new-case` | accept | C7 invariants (INV-2) with C3 |
+| `type2-neg-a-range-length-assigned` | `new-case` | reject TYPE-2 | the draft front end reports TYPE-5 at the assigned value; waits for the new checker's typing (item 1043) |
+| `type7-neg-a-reference-as-a-range-endpoint` | `new-case` | reject TYPE-7 | the draft front end reports TYPE-5 at the endpoint; waits for the new checker's typing (item 1043) |
+| `type7-neg-a-reference-as-a-subscript-offset` | `new-case` | reject TYPE-7 | the draft front end reports TYPE-5 at the offset; waits for the new checker's typing (item 1043) |
 
 ## 5. The cases of PR #484, PR #540 and PR #481 on the redesigned rules
 
