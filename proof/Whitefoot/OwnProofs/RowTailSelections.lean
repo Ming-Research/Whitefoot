@@ -473,8 +473,8 @@ theorem placed_congr {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty}
   rw [typed_congr h]
   cases x with
   | one q =>
-    simp only [RowEdit.wordPos,
-      storageAt_congr (tc := tc) (s := s) (u := u) (rt := rt) (rt' := rt) (q := ⟨q.root, q.path.dropLast⟩) h rfl]
+    simp only [wordPos_congr (q := q) fun z (root : z.root = q.root) =>
+      addressTy_congr (tc := tc) (s := s) (u := u) (rt := rt) (rt' := rt) (q := z) (by rw [root]; exact h) rfl]
   | elems => rfl
 
 omit [DecidableEq Ty] in

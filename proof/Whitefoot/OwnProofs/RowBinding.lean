@@ -540,7 +540,7 @@ theorem selection_type_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.
 theorem placed_type_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (z : Sel) (want : Ty) : RowEdit.selectionPlaced tc u rt want z = RowEdit.selectionPlaced tc s rt want z :=
   selectionPlaced_congr (fun z => selection_type_eq same z want)
-    fun q _ => by simp only [RowEdit.wordPos, storage_eq same]
+    fun q _ => wordPos_congr fun z _ => address_eq same z
 
 private theorem slot_declared {step : StepR Ty} {q : Place} {t : Ty} (kind : step.baseTy? = some t)
     (typed : RowEdit.slotBase tc s rt (.one q) step = true) : (rt q.root).isSome = true := by
@@ -2096,8 +2096,7 @@ private theorem selection_roots_typed {tc : TypeCells Ty} {s : Store} {rt : Root
       cases h : rt p.root with
       | none => simp [h] at typed
       | some _ => rfl
-    · obtain ⟨z, i, u, rfl, _, base⟩ := wordPos_iff.mp word
-      have typed := (RowEdit.storage_facts base).1
+    · obtain ⟨z, _, u, rfl, _, typed⟩ := wordPos_iff.mp word
       unfold RowEdit.addressTy at typed
       show (rt z.root).isSome = true
       cases h : rt z.root with

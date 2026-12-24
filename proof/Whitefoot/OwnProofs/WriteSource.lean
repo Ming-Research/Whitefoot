@@ -584,13 +584,10 @@ theorem write_structural (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (non
       dsimp only at steps
       subst steps
       obtain ⟨q, fits, rfl⟩ := RowKept.fresh_measure fresh
-      simp only [RowEdit.parentFits, Bool.and_eq_true] at fits
-      obtain ⟨u, base⟩ := Option.isSome_iff_exists.mp fits.1
-      obtain ⟨at0, _, _, elem⟩ := RowEdit.storage_facts base
+      obtain ⟨u, base, path⟩ := measure_word fits
       have eq : x.access.place = q.below [i] := by simpa [Sel.places] using member
       rw [eq] at address
-      have no := RowHeldFit.layout_untyped (tc := d.R.tc) i at0 elem
-      cases address.symm.trans no
+      cases address.symm.trans (RowEdit.word_untyped path base)
     obtain ⟨u, type, address'⟩ := RowEditClass.typed_address typed nonread fun _ => noWord
     have type : d.b.placeTy d.R.tc p = some t := type.trans (address'.symm.trans address)
     have structural : d.b.structural d.R.tc p = true := by simp [Body.structural, type, parts]

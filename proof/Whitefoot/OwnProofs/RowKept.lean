@@ -417,9 +417,8 @@ theorem Protected.above {l : Path} (safe : Protected p (q.below l)) : Protected 
 /-- A descriptor word stays one under an edit of no proper prefix of it. -/
 theorem Edit.word [DecidableEq Ty] (h : Edit s t p) (safe : Protected p q) (old : wordTyped tc s rt ty q = true) :
     wordTyped tc t rt ty q = true := by
-  obtain ⟨z, i, T, u, rfl, lt, word, root, under, plain, elem⟩ := wordTyped_iff.mp old
-  exact wordTyped_iff.mpr ⟨z, i, T, u, rfl, lt, word, root,
-    (h.under safe.above tc T).symm.trans under, plain, elem⟩
+  obtain ⟨z, ws, T, u, rfl, path, word, root, under⟩ := wordTyped_iff.mp old
+  exact wordTyped_iff.mpr ⟨z, ws, T, u, rfl, path, word, root, (h.under safe.above tc T).symm.trans under⟩
 
 theorem Edit.place [DecidableEq Ty] (h : Edit s t p) (safe : Protected p q) (old : placeTyped tc s rt ty q = true) :
     placeTyped tc t rt ty q = true := by
@@ -1311,24 +1310,23 @@ theorem exempt {a : Place} {xs : List Place} (mem : a ∈ xs) (cover : a.covers 
 /-- No part of a type lies at or below a descriptor word. -/
 theorem word_apart {a : Place} {e : Ty} (nc : ∀ c, q.root ≠ .constant c) (word : wordTyped tc s rt ty q = true)
     (typed : typedAt tc s rt e a = true) (below : q.covers a = true) : False := by
-  obtain ⟨z, i, T, u, rfl, lt, _, root, under, _, elem⟩ := wordTyped_iff.mp word
+  obtain ⟨z, ws, T, u, rfl, path, _, root, under⟩ := wordTyped_iff.mp word
   obtain ⟨same, l, eq⟩ := ov_covers_iff.mp below
   change a.root = z.root at same
-  change (z.path ++ [i]) ++ l = a.path at eq
+  change (z.path ++ ws) ++ l = a.path at eq
   obtain ⟨U, declared, walked⟩ := typed_walk typed fun c h => nc c (same.symm.trans h)
   rw [same, root] at declared
   cases declared
   rw [walk_root] at under
   rw [same, ← eq, List.append_assoc, walk_suffix _ _ under] at walked
-  obtain ⟨v, el⟩ := Option.isSome_iff_exists.mp elem
-  cases l with
-  | nil =>
-    rw [List.append_nil, walk_short el] at walked
+  obtain ⟨i, rest, rfl, _, none⟩ := wordPath_head path
+  rw [List.cons_append] at walked
+  unfold walk at walked
+  simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at walked
+  split at walked
+  · rw [none] at walked
     cases walked
-  | cons j rest =>
-    have ne : i ≠ Layout.slots := Nat.ne_of_lt lt
-    rw [show [i] ++ j :: rest = i :: j :: rest from rfl, walk_slot el, ite_eq_right fun h => ne h.1] at walked
-    cases walked
+  · cases walked
 
 /-- An edit at or under a typed place the fit exempts keeps the fit. An edit
 of a descriptor word is under a place above it, which exempts the word. -/
@@ -1631,8 +1629,8 @@ theorem bound_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
       | split
       | (intro hn _ _ hl; simp_all)
 
-/-- A written place whose last step is a measure is the word of a storage
-the place before it selects. -/
+/-- A written place whose last step is a measure is a word of the place the
+steps before it select. -/
 theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty}
     {act : ActId} {refs : List (String × Option Sel)} {root : SRoot} {ys : List (StepR Ty)} {i : Nat}
     {sel : Sel} (h : RowEdit.fresh c val entry now rt act refs ⟨root, ys ++ [.measure i]⟩ = some sel) :
@@ -1702,18 +1700,21 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
       simp only [RowEdit.editTyped, nread, Bool.false_eq_true, ↓reduceIte] at typed
       split at typed
       · rename_i i hlast
-        obtain ⟨kw, il⟩ := Bool.and_eq_true_iff.mp typed
+        obtain ⟨edit, base⟩ := Bool.and_eq_true_iff.mp typed
+        obtain ⟨kw, il⟩ := Bool.and_eq_true_iff.mp edit
         obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp hlast
         obtain ⟨root, steps⟩ := p
         dsimp only at hys
         subst hys
         obtain ⟨q, fits, rfl⟩ := fresh_measure hsel
-        simp only [RowEdit.parentFits, Bool.and_eq_true] at fits
-        obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp fits.1
         have il : i = Layout.len := by simpa using il
         subst il
         have place : x.access.place = q.below [Layout.len] := by
           simpa [Sel.places] using List.contains_iff_mem.mp mem
+        rw [place] at base
+        obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp base
+        have ht : RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = some t := by
+          simpa [Place.below] using ht
         refine .inr (.inr ⟨q, t, by simpa using kw, place, ht, ?_⟩)
         rintro step ⟨slot, n, hi, hc⟩
         have reads : q.below [Layout.len] ∈

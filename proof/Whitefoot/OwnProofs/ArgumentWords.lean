@@ -157,9 +157,8 @@ omit [DecidableEq Ty] in
 /-- A place whose root holds and is declared the same in two stores is a word
 position in both or in neither. -/
 theorem wordPos_root {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} {q : Place}
-    (h : s.root? q.root = u.root? q.root) : RowEdit.wordPos tc s rt q = RowEdit.wordPos tc u rt q := by
-  simp only [RowEdit.wordPos, RowTail.storageAt_congr (tc := tc) (s := s) (u := u) (rt := rt) (rt' := rt)
-    (q := ⟨q.root, q.path.dropLast⟩) h rfl]
+    (h : s.root? q.root = u.root? q.root) : RowEdit.wordPos tc s rt q = RowEdit.wordPos tc u rt q :=
+  wordPos_congr fun _ root => RowTail.addressTy_congr (by rw [root]; exact h) rfl
 
 /-- An argument for a written parameter selects no descriptor word: its steps
 are checked in the store `now`, and in the store `s` at the start of its event,

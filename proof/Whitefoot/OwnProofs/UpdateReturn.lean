@@ -234,7 +234,7 @@ theorem word_fits {u : Ty} {L : List Place} (kept : Protected q z) (word : wordT
       cases cover
     · rw [RowKept.exempt mem cover] at ended
       cases ended
-  obtain ⟨_, _, _, _, _, _, rfl, _⟩ := wordTyped_iff.mp word
+  obtain rfl := wordTyped_ty word
   obtain ⟨w, value, leaf⟩ := RowHeldFit.word_head_same h.law old open'
   have head := RowKept.Edit.head (.inr ⟨_, h.put⟩) (q := z) (by rw [off]; simp)
   rw [value] at head

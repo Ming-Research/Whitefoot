@@ -319,8 +319,7 @@ theorem typed_above {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {rt :
     typedAt tc s rt U z = true := by
   rcases Bool.or_eq_true_iff.mp typed with typed | word
   · exact typed
-  · obtain ⟨_, _, _, _, _, _, eq, _⟩ := wordTyped_iff.mp word
-    rw [eq] at fit
+  · rw [wordTyped_ty word] at fit
     exact (word_leaf law fit cover ne occ).elim
 
 /-- An entry target that covers another place that holds a value is a part of

@@ -1879,25 +1879,22 @@ section
 variable {rt : Root → Option Ty} {p : RPlace Ty} {t u w : Ty} {v : Held}
   {n : Nat} {sel sel' : Sel} {sa' : AState Ty}
 
-/-- A measure of a storage that is an argument's part is one of its
-descriptor words, which holds a value of the word's type [MSR-1]. -/
+/-- A measure of an argument's part is one of its descriptor words, which
+holds a value of the word's type [MSR-1]. -/
 private theorem TypedArgument.measureAt {q : Place} {i : Nat} (ht : TypedArgument c t p) (hl : LawfulCells c.tc)
     (hs : p.steps[n]? = some (.measure i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (h : TargetAt c.tc store rt u q) : PlacedAt c.tc store rt c.tc.word (.one (q.below [i])) := by
   have hm := List.all_eq_true.mp ht.measures n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
-  simp only [hs, hp.type, Option.any_some, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hm
-  obtain ⟨⟨⟨⟨el, hpr⟩, hh⟩, lt⟩, _⟩ := hm
-  obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp el
-  have plain : (c.tc.primitive u || c.tc.handle u) = false := by simp [hpr, hh]
-  obtain ⟨_, _, _, _, get, inside, value, fits⟩ := RowHeldFit.word_value_of hl plain he lt h.fits rfl
-  have there := FormedFit.child_exists h.present get inside
+  simp only [hs, hp.type, Option.any_some, Bool.and_eq_true] at hm
+  obtain ⟨_, get, fits⟩ := RowHeldFit.word_value hl hm.1 h.fits rfl
+  have there := RowHeldFit.below_there h.present get
   have holds : holdsFitExcept c.tc store c.tc.word (q.below [i]) [] = true :=
-    RowHeldFit.holdsFit_mk value (fits _)
+    RowHeldFit.holdsFit_mk get (fits _)
   by_cases const : ∃ k, q.root = .constant k
   · obtain ⟨k, root⟩ := const
     exact Or.inl ⟨there, holds, by simp [typedAt, Place.below, root]⟩
   · exact Or.inr ⟨_, rfl, there, holds,
-      wordTyped_of_storage lt h.typed (fun k root => const ⟨k, root⟩) plain el⟩
+      wordTyped_of_storage hm.1 h.typed (fun k root => const ⟨k, root⟩)⟩
 
 /-- No step leaves a descriptor word, whose type has no parts [TYPE-2]. -/
 private theorem TypedArgument.wordEnd {q : Place} {s : StepR Ty} (ht : TypedArgument c t p)
@@ -1914,7 +1911,7 @@ private theorem TypedArgument.wordEnd {q : Place} {s : StepR Ty} (ht : TypedArgu
   | payload tag i => exact no (hp.payload ht.layout arg.variants hs hw).1
   | measure i =>
     have hm := List.all_eq_true.mp ht.measures n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
-    simp [hs, hp.type, prim] at hm
+    simp [hs, hp.type, prim, wordPath] at hm
   | _ => exact no (hp.elemBase ht.layout hs rfl).1
 
 /-- Follow one step other than a measure below the argument's own root or
@@ -2043,8 +2040,7 @@ private theorem TypedArgument.follow {s : StepR Ty} (ht : TypedArgument c t p)
         subst sel'
         exact ht.measureAt hl hs hp h
     · exact Or.inl (ht.advance arg hl (fun i eq => measure ⟨i, eq⟩) hnp hr hsel hs hnd hp hw hx h)
-  · obtain ⟨_, _, _, _, _, _, ty, _⟩ := wordTyped_iff.mp word.word
-    subst ty
+  · obtain rfl := wordTyped_ty word.word
     exact (ht.wordEnd arg hl hs hnd hp hw).elim
 
 omit [DecidableEq Ty] in

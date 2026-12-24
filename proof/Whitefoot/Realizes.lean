@@ -859,10 +859,22 @@ def fieldStepTyped (tc : TypeCells Ty) (t : Ty) (s : StepR Ty) : Bool :=
     | .payload .. => true
     | _ => false
 
-/-- A measure step at a place of type `t`: one of the storage's descriptor
-words, `len`, `cap` or `head`, and the place's last step [TYPE-2]. -/
+/-- Whether `path` leads from a value of type `t` to one of its descriptor
+words, which a program may read and take a reference to, and never write
+[TYPE-2]: `len`, `cap` or `head` of a storage [MSR-1], or `len` or `bytes` of
+a key set, whose third word is its allocation and no measure. A key set has
+no elements and shows no fields. -/
+def wordPath (tc : TypeCells Ty) (t : Ty) : Path → Bool
+  | [i] => !(tc.primitive t || tc.handle t) &&
+      (((tc.elem t).isSome && decide (i < Layout.slots)) ||
+        ((tc.elem t).isNone && tc.keySet t && (tc.fields t).isEmpty && (tc.variants t).isEmpty &&
+          decide (i < 2)))
+  | _ => false
+
+/-- A measure step at a place of type `t`: one of its descriptor words, and
+the place's last step [TYPE-2]. -/
 def measureStepTyped (tc : TypeCells Ty) (t : Ty) (m : Nat) (last : Bool) : Bool :=
-  (tc.elem t).isSome && decide (m < Layout.slots) && last
+  wordPath tc t [m] && last
 
 /-- The step at offset `n` in a path selecting slots [OP-4, TYPE-12].
 A page, segment or window part needs its own storage descriptor
@@ -898,18 +910,15 @@ def stepsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
   !p.steps.any StepR.isSlot ||
     (slotRootTyped b p && (List.range p.steps.length).all (slotStepTyped tc b p))
 
-/-- A measure named by a call names a word of a storage descriptor
-[MSR-1]. Its base must have the aggregate storage shape of `fitsF`, and
-the integer in the descriptor must fit the word type. Which measures a
+/-- A measure named by a call names a descriptor word of its base
+[MSR-1], and the integer in the word must fit the word type. Which measures a
 source type declares as fields is checked by source typing. That nothing
 writes the word through the argument is the judgment's (`writesMeasure`). -/
 def argumentMeasuresTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
     | some (.measure i) =>
-      (b.placeTy tc (p.take n)).any fun t =>
-        (tc.elem t).isSome && !tc.primitive t && !tc.handle t &&
-          decide (i < Layout.slots) && tc.primitive tc.word
+      (b.placeTy tc (p.take n)).any fun t => wordPath tc t [i] && tc.primitive tc.word
     | _ => true
 
 /-- On a reference argument or update target, an ordinary field must
@@ -947,7 +956,7 @@ def argumentReferentTyped (b : Body Ty) (p : RPlace Ty) : Bool :=
 /-- Whether each step of place `p` is of the layout its base's type has
 [TYPE-2]: a field step at a struct and a payload step at an enum, each a
 declared field (`fieldStepTyped`), and a measure, as the last step, at a
-storage (`measureStepTyped`). The other steps are judged where the place
+type with that word (`measureStepTyped`). The other steps are judged where the place
 selects slots (`stepsTyped`). A prefix with no type, one rooted at an object's
 state, is not judged: a statement's state is written only within it. -/
 def layoutTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
@@ -2188,13 +2197,12 @@ def selectionTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (wa
       tc.elem t == tc.rangeElem? want && tc.keyed t == (tc.entryView want).isSome) &&
       rangeHeldOk (q.root, .range q es)
 
-/-- Whether a place is a descriptor word of a storage: its last step is
-`len`, `cap` or `head`, and what it steps from is a storage. No part of a
-type is a word (`addressTy`), so only a read reaches one, directly or through
-a reference to it [TYPE-2]. -/
+/-- Whether a place is a descriptor word of an addressed place above it
+(`wordPath`). No part of a type is a word (`addressTy`), so only a read
+reaches one, directly or through a reference to it [TYPE-2]. -/
 def wordPos (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Bool :=
-  q.path.getLast?.any (fun i => decide (i < Layout.slots)) &&
-    (storageAt tc s rt ⟨q.root, q.path.dropLast⟩).isSome
+  (List.range q.path.length).any fun n =>
+    (addressTy tc s rt ⟨q.root, q.path.take n⟩).any fun t => wordPath tc t (q.path.drop n)
 
 /-- What a reference to `want` may select: a part of that type, or a
 descriptor word where `want` is the type of a word [REF-1, WIN-1]. -/
@@ -2235,7 +2243,7 @@ def parentFits (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Se
         | .field _, .agg .. => true
         | _, _ => false
     | _, _ => false
-  | .one q, .measure i => (storageAt tc s rt q).isSome && decide (i < Layout.slots)
+  | .one q, .measure i => (addressTy tc s rt q).any fun t => wordPath tc t [i]
   | _, .deref => false
   | _, _ => slotBase tc s rt z a
 
@@ -2253,8 +2261,9 @@ def fresh (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Opti
 place's type: an edit has the type used by writeEffect, and a read finds a
 value of the type its node is judged at (`leafTyped`), so a place that names
 a range reads none of its elements as a value of the storage's type. A read
-of a descriptor word is at a word of the storage it steps from
-(`parentFits`), and a read through a reference may find one (`wordPos`). A pop edits a length word directly after consuming the last
+of a descriptor word is at a word of the place it steps from
+(`parentFits`), and a read through a reference may find one (`wordPos`). A
+pop edits the length word of a storage directly after consuming the last
 slot. -/
 def editTyped (c : Ctx Ty) (now : Store) (rt : Root → Option Ty) (a : Access) (p : RPlace Ty) : Bool :=
   if a.kind == .read then
@@ -2263,7 +2272,8 @@ def editTyped (c : Ctx Ty) (now : Store) (rt : Root → Option Ty) (a : Access) 
     | _ => (c.body.placeTy c.tc p).any fun t => selectionPlaced c.tc now rt t (.one a.place)
   else
   match p.steps.getLast? with
-  | some (.measure i) => a.kind == .write && i == Layout.len
+  | some (.measure i) => a.kind == .write && i == Layout.len &&
+      (storageAt c.tc now rt ⟨a.place.root, a.place.path.dropLast⟩).isSome
   | _ => (c.body.placeTy c.tc p).any fun t => addressTy c.tc now rt a.place == some t
 
 end RowEdit

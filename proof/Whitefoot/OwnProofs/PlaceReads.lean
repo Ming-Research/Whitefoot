@@ -144,41 +144,13 @@ section Store
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {val : Valuation}
 
 omit [DecidableEq Ty] in
-/-- Each descriptor word of a storage that is there exists and holds a value. -/
-theorem word_there {q : Place} {S : Ty} {i : Nat} (good : FormedFit.Good tc s rt [] q)
-    (base : RowEdit.storageAt tc s rt q = some S) (lt : i < Layout.slots) :
-    s.placeExists (q.below [i]) = true ∧ s.holds (q.below [i]) = true := by
-  obtain ⟨ty, plain, e, he⟩ := RowEdit.storage_facts base
-  obtain ⟨pq, fit⟩ := good.part S ty
-  obtain ⟨v, hg, hf⟩ := holdsFit_get fit (by simp [exemptUnder])
-  simp only [exemptUnder, List.filterMap_nil] at hf
-  simp only [Bool.or_eq_false_iff] at plain
-  obtain ⟨hp, tag, ps, rfl⟩ := FitEdit.agg_of_fit plain.1 plain.2 hf
-  have words : ∃ w0 w1 w2 rest, ps = .full w0 (.full w1 (.full w2 rest)) := by
-    simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-      Bool.and_eq_true, he] at hf
-    have body := hf.2
-    cases hk : tc.keyed S with
-    | true =>
-      simp only [hk, ↓reduceIte] at body
-      split at body
-      · exact ⟨_, _, _, _, rfl⟩
-      · cases body
-    | false =>
-      simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, eq⟩ := window_form body.1
-      cases eq
-      exact ⟨_, _, _, _, rfl⟩
-  obtain ⟨w0, w1, w2, rest, rfl⟩ := words
-  have bound : i < 3 := lt
-  have part : ∃ w, (Parts.full w0 (.full w1 (.full w2 rest))).get? i = some (some w) := by
-    rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl
-    · exact ⟨w0, rfl⟩
-    · exact ⟨w1, rfl⟩
-    · exact ⟨w2, rfl⟩
-  obtain ⟨w, hw⟩ := part
-  refine ⟨FormedFit.child_exists pq hg (by simp only [Parts.length]; omega), ?_⟩
-  simp [Store.holds, RowHeldFit.get_part hg hw]
+/-- Each descriptor word of a place that is there exists and holds a value. -/
+theorem word_there (law : LawfulCells tc) {q : Place} {S : Ty} {ws : Path} (good : FormedFit.Good tc s rt [] q)
+    (base : RowEdit.addressTy tc s rt q = some S) (word : wordPath tc S ws = true) :
+    s.placeExists (q.below ws) = true ∧ s.holds (q.below ws) = true := by
+  obtain ⟨pq, fit⟩ := good.part S base
+  obtain ⟨w, value, _⟩ := word_value law word fit (by simp [exemptUnder])
+  exact ⟨below_there pq value, by simp [Store.holds, value]⟩
 
 omit [DecidableEq Ty] in
 /-- A place whose root has a type is there: it exists, holds a value and fits
@@ -195,9 +167,9 @@ theorem root_good {q : Place} (whole : q.path = [])
   rintro ⟨T, hT⟩
   refine ⟨fun u hu => ?_, fun word => ?_, .inl (holds_of_holdsFitExcept_nil (h T hT).2)⟩
   · exact h u (by simpa [RowEdit.addressTy, RowEdit.route, whole] using hu)
-  · obtain ⟨z, i, _, eq, _⟩ := wordPos_iff.mp word
+  · obtain ⟨z, ws, _, eq, path, _⟩ := wordPos_iff.mp word
     rw [eq] at whole
-    simp [Place.below] at whole
+    exact absurd (List.append_eq_nil_iff.mp whole).2 (wordPath_ne path)
 
 omit [DecidableEq Ty] in
 /-- A place that exists and fits what a reference selects it as is good: no
@@ -269,14 +241,13 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
         split at one
         · cases z with
           | one q =>
-            simp only [RowEdit.parentFits, Bool.and_eq_true, decide_eq_true_eq] at parent
-            obtain ⟨S, hS⟩ := Option.isSome_iff_exists.mp parent.1
+            obtain ⟨S, hS, path⟩ := measure_word parent
             simp only [selStep, Option.some.injEq] at one
             subst one
             rw [List.mem_singleton.mp mem]
             have good := goods q (List.mem_singleton_self q)
-              (RowFormedStep.PlaceAt.rooted (q := q) (Or.inl (RowEdit.storage_facts hS).1))
-            exact ⟨good.1, word_there good.2 hS parent.2⟩
+              (RowFormedStep.PlaceAt.rooted (q := q) (Or.inl hS))
+            exact ⟨good.1, word_there law good.2 hS path⟩
           | elems b es => simp [selStep] at one
         · cases one
       · cases one

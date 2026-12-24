@@ -875,7 +875,8 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
   have cq : Z.covers q = true := by
     rcases near q Layout.len (by simp [RPlace.extend]) place1 with cq | hole
     · exact cq
-    rcases whole.over_word storage (by decide) cov with cq | ⟨eq, _⟩
+    obtain ⟨tw, path⟩ := RowEdit.storage_word storage (show Layout.len < Layout.slots by decide)
+    rcases whole.over_word tw path cov with cq | ⟨eq, _⟩
     · exact cq
     · rw [eq] at hole
       exact (EntryOccupancy.no_take d (by simp) hole H.split H.cut k window).elim

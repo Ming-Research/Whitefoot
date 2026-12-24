@@ -122,48 +122,122 @@ theorem slot_types {rt : Root → Option Ty} {b : Place} {es : List Place} {t e 
     simp only [Place.below, hr, Option.bind_some, route_append h, route, outer, el, beq_self_eq_true,
       ite_true, Bool.false_eq_true, ite_false]
 
-/-- One part of a storage, the slots component or a descriptor word, has no
-address type. -/
-theorem component_untyped {rt : Root → Option Ty} {q : Place} {t : Ty} (i : Nat)
-    (base : storageAt tc s rt q = some t) : addressTy tc s rt (q.below [i]) = none := by
-  obtain ⟨ta, np, e, el⟩ := storage_facts base
-  unfold addressTy at ta ⊢
-  cases hT : rt q.root with
-  | none => simp [hT] at ta
+/-- No part of a type lies on the way from a value to one of its descriptor
+words, at the word or below it. -/
+theorem word_route {rt : Root → Option Ty} {z : Place} {t : Ty} {l ws : Path} (word : wordPath tc t ws = true)
+    (base : addressTy tc s rt z = some t) (pre : l <+: ws) (ne : l ≠ []) (m : Path) :
+    addressTy tc s rt (z.below (l ++ m)) = none := by
+  obtain ⟨i, rest, rfl, no, _⟩ := wordPath_head word
+  obtain ⟨j, l, rfl⟩ := List.exists_cons_of_ne_nil ne
+  obtain ⟨rfl, _⟩ := List.cons_prefix_cons.mp pre
+  unfold addressTy at base ⊢
+  cases hT : rt z.root with
+  | none => simp [hT] at base
   | some T =>
-    simp only [hT, Option.bind_some] at ta
-    show (rt q.root).bind (fun T => route tc s ⟨q.root, []⟩ T (q.path ++ [i])) = none
-    simp only [hT, Option.bind_some]
-    rw [route_append ta]
-    simp [route, el]
+    simp only [hT, Option.bind_some] at base
+    show (rt z.root).bind (fun T => route tc s ⟨z.root, []⟩ T (z.path ++ (j :: l ++ m))) = none
+    rw [hT, Option.bind_some, route_append base, List.cons_append, no]
+
+/-- A descriptor word of an addressed place has no address type. -/
+theorem word_untyped {rt : Root → Option Ty} {z : Place} {t : Ty} {ws : Path} (word : wordPath tc t ws = true)
+    (base : addressTy tc s rt z = some t) : addressTy tc s rt (z.below ws) = none := by
+  have none := word_route word base (List.prefix_refl ws) (wordPath_ne word) []
+  rwa [List.append_nil] at none
 
 /-- A descriptor word is no part of a type. -/
 theorem wordPos_untyped {rt : Root → Option Ty} {q : Place} (word : wordPos tc s rt q = true) :
     addressTy tc s rt q = none := by
-  obtain ⟨z, i, t, rfl, _, base⟩ := wordPos_iff.mp word
-  exact component_untyped i base
+  obtain ⟨z, ws, t, rfl, path, base⟩ := wordPos_iff.mp word
+  exact word_untyped path base
 
-/-- A slot of a storage is no descriptor word. -/
-theorem wordPos_slot {rt : Root → Option Ty} {q : Place} {t : Ty} (base : storageAt tc s rt q = some t)
-    (i k : Nat) : wordPos tc s rt (q.below [i, k]) = false := by
+/-- A part of a type is no descriptor word. -/
+theorem wordPos_typed {rt : Root → Option Ty} {q : Place} {t : Ty} (ty : addressTy tc s rt q = some t) :
+    wordPos tc s rt q = false := by
   refine Bool.eq_false_iff.mpr fun word => ?_
-  obtain ⟨z, j, u, eq, _, inner⟩ := wordPos_iff.mp word
-  rw [below_two] at eq
-  obtain ⟨rfl, _⟩ := below_one_inj eq
-  have ty := (storage_facts inner).1
-  rw [component_untyped i base] at ty
+  rw [wordPos_untyped word] at ty
   cases ty
 
-/-- A field of a value that is no storage is no descriptor word. -/
-theorem wordPos_field {rt : Root → Option Ty} {q : Place} {t : Ty} (ty : addressTy tc s rt q = some t)
-    (el : tc.elem t = none) (i : Nat) : wordPos tc s rt (q.below [i]) = false := by
-  refine Bool.eq_false_iff.mpr fun word => ?_
-  obtain ⟨z, j, u, eq, _, inner⟩ := wordPos_iff.mp word
-  obtain ⟨rfl, _⟩ := below_one_inj eq
-  obtain ⟨ty', _, e, el'⟩ := storage_facts inner
-  obtain rfl := Option.some.inj (ty.symm.trans ty')
-  rw [el] at el'
-  cases el'
+/-- A storage's word. -/
+theorem storage_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)
+    (lt : i < Layout.slots) : addressTy tc s rt q = some t ∧ wordPath tc t [i] = true := by
+  obtain ⟨ty, plain, e, el⟩ := storage_facts base
+  exact ⟨ty, wordPath_storage plain el lt⟩
+
+private theorem below_cut {z z' : Place} {l ws : Path} (eq : z.below l = z'.below ws) :
+    (∃ c, z' = z.below c ∧ l = c ++ ws) ∨ ∃ c, z = z'.below c ∧ ws = c ++ l := by
+  obtain ⟨r, p⟩ := z
+  obtain ⟨r', p'⟩ := z'
+  simp only [Place.below, Place.mk.injEq] at eq
+  obtain ⟨rfl, path⟩ := eq
+  rcases List.append_eq_append_iff.mp path with ⟨c, h1, h2⟩ | ⟨c, h1, h2⟩
+  · exact .inl ⟨c, by simp [Place.below, h1], h2⟩
+  · exact .inr ⟨c, by simp [Place.below, h1], h2⟩
+
+/-- A place on the way from an addressed place to one of its words, which is
+itself a word of an addressed place, is that word of that place. -/
+theorem word_unique {rt : Root → Option Ty} {z z' : Place} {t t' : Ty} {l ws ws' : Path}
+    (word : wordPath tc t ws = true) (base : addressTy tc s rt z = some t)
+    (word' : wordPath tc t' ws' = true) (base' : addressTy tc s rt z' = some t')
+    (pre : l <+: ws) (ne : l ≠ []) (eq : z.below l = z'.below ws') : z = z' ∧ l = ws ∧ ws' = ws := by
+  have same : z' = z ∧ l = ws' := by
+    rcases below_cut eq with ⟨c, rfl, rfl⟩ | ⟨c, rfl, rfl⟩
+    · by_cases empty : c = []
+      · subst empty
+        exact ⟨by simp [Place.below], rfl⟩
+      · have none := word_route word base ((List.prefix_append c ws').trans pre) empty []
+        rw [List.append_nil, base'] at none
+        cases none
+    · by_cases empty : c = []
+      · subst empty
+        exact ⟨by simp [Place.below], rfl⟩
+      · have none := word_route word' base' (List.prefix_append c l) empty []
+        rw [List.append_nil, base] at none
+        cases none
+  obtain ⟨rfl, rfl⟩ := same
+  obtain rfl := Option.some.inj (base.symm.trans base')
+  have whole := wordPath_prefix word' word pre
+  exact ⟨rfl, whole, whole⟩
+
+/-- A place a reference may select that covers a word covers the place the
+word belongs to, or is the word. -/
+theorem word_over {rt : Root → Option Ty} {a z : Place} {t : Ty} {ws : Path} (word : wordPath tc t ws = true)
+    (base : addressTy tc s rt z = some t) (placed : Placed tc s rt a) (cover : a.covers (z.below ws) = true) :
+    a.covers z = true ∨ a = z.below ws := by
+  obtain ⟨root, m, path⟩ := ov_covers_iff.mp cover
+  have eq : a.below m = z.below ws := by
+    obtain ⟨r, p⟩ := a
+    simp only [Place.below] at root path ⊢
+    rw [path, root]
+  rcases below_cut eq with ⟨c, rfl, _⟩ | ⟨l, rfl, rfl⟩
+  · exact .inl (ov_covers_below a c)
+  by_cases empty : l = []
+  · subst empty
+    exact .inl (by simp [Place.below, ov_covers_refl])
+  have pre := List.prefix_append l m
+  rcases placed with ⟨u, ty⟩ | isWord
+  · have none := word_route word base pre empty []
+    rw [List.append_nil, ty] at none
+    cases none
+  · obtain ⟨z', ws', t', same, word', base'⟩ := wordPos_iff.mp isWord
+    obtain ⟨_, eq, _⟩ := word_unique word base word' base' pre empty same
+    exact .inr (by rw [← eq])
+
+/-- A field of a value has an address of its type. -/
+theorem field_typed {rt : Root → Option Ty} {q : Place} {t : Ty} {v : Owned} {i : Nat}
+    (ty : addressTy tc s rt q = some t) (value : s.get? q = some (.owned v))
+    (plain : (tc.primitive t || tc.handle t) = false) (el : tc.elem t = none)
+    (part : (partTy tc t v i).isSome = true) : ∃ u, addressTy tc s rt (q.below [i]) = some u := by
+  obtain ⟨u, part⟩ := Option.isSome_iff_exists.mp part
+  refine ⟨u, ?_⟩
+  unfold addressTy at ty ⊢
+  cases hT : rt q.root with
+  | none => simp [hT] at ty
+  | some T =>
+    simp only [hT, Option.bind_some] at ty
+    show (rt q.root).bind (fun T => route tc s ⟨q.root, []⟩ T (q.path ++ [i])) = some u
+    have self : (⟨q.root, []⟩ : Place).below q.path = q := by cases q; simp [Place.below]
+    rw [hT, Option.bind_some, route_append ty, self]
+    simp [route, plain, el, value, part]
 
 /-- The one base lookup of the range check suffices to type all the
 ordered elements. The declaration must accept a range even for an
@@ -192,10 +266,21 @@ theorem word_step [DecidableEq Ty] {rt : Root → Option Ty} {z : Sel} {a : Step
   unfold formationStep at step
   split at step
   case isFalse => cases step
-  have clash {p : Place} {i k : Nat} {t : Ty} (base : storageAt tc s rt p = some t)
-      (eq : q = p.below [i, k]) : False := by
-    rw [eq, wordPos_slot base] at word
-    cases word
+  have clash {p : Place} {k : Nat} {t : Ty} (base : storageAt tc s rt p = some t)
+      (eq : q = p.below [Layout.slots, k]) : False := by
+    obtain ⟨_, _, e, el⟩ := storage_facts base
+    have ty := slot_types base el (es := [q]) (fun x mem => ⟨k, (List.mem_singleton.mp mem).trans eq⟩) q
+      List.mem_cons_self
+    rw [wordPos_untyped word] at ty
+    cases ty
+  have field {p : Place} {t : Ty} {v : Owned} {i : Nat} (ty : addressTy tc s rt p = some t)
+      (value : s.get? p = some (.owned v)) (plain : (!(tc.primitive t || tc.handle t)) = true)
+      (el : tc.elem t = none) (typed : fieldStepTyped tc t a = true) (same : partTy tc t v i = stepTy tc t a)
+      (eq : p.below [i] = q) : False := by
+    simp only [fieldStepTyped, Bool.and_eq_true] at typed
+    obtain ⟨u, there⟩ := field_typed ty value (by simpa using plain) el (by rw [same]; exact typed.1.2)
+    rw [eq, wordPos_untyped word] at there
+    cases there
   cases z with
   | one p =>
     cases a with
@@ -206,19 +291,19 @@ theorem word_step [DecidableEq Ty] {rt : Root → Option Ty} {z : Sel} {a : Step
       simp only [parentFits] at parent
       split at parent
       case h_2 => cases parent
-      rename_i t v ty _
-      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at parent
-      rw [wordPos_field ty parent.1.1.1.2] at word
-      cases word
+      rename_i t v ty value
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq] at parent
+      obtain ⟨⟨⟨⟨plain, el⟩, typed⟩, same⟩, _⟩ := parent
+      exact (field ty value plain el typed same rfl).elim
     | payload k i =>
       obtain rfl : p.below [i] = q := by simpa [selStep] using step
       simp only [parentFits] at parent
       split at parent
       case h_2 => cases parent
-      rename_i t v ty _
-      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at parent
-      rw [wordPos_field ty parent.1.1.1.2] at word
-      cases word
+      rename_i t v ty value
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq] at parent
+      obtain ⟨⟨⟨⟨plain, el⟩, typed⟩, same⟩, _⟩ := parent
+      exact (field ty value plain el typed same rfl).elim
     | index t i =>
       have base : storageAt tc s rt p = some t := by simpa [parentFits, slotBase, StepR.baseTy?] using parent
       simp only [selStep] at step
@@ -689,21 +774,16 @@ theorem wordPos_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
     (put : s.put p w = some u) (safe : p.covers q = true → q.path.length ≤ p.path.length) :
     wordPos tc u rt q = wordPos tc s rt q := by
   unfold wordPos
-  cases last : q.path.getLast? with
-  | none => simp
-  | some i =>
-    rw [storageAt_put put]
-    intro cover
-    exfalso
-    obtain ⟨root, short⟩ := ov_covers_iff.mp cover
-    have bound := safe (ov_covers_iff.mpr ⟨root, short.trans (List.dropLast_prefix _)⟩)
-    have le := short.length_le
-    have ne : q.path ≠ [] := by
-      intro e
-      simp [e] at last
-    have pos := List.length_pos_iff.mpr ne
-    simp only [List.length_dropLast] at le
-    omega
+  refine own_any_congr fun n lt => ?_
+  rw [addressTy_put put]
+  intro cover
+  exfalso
+  have lt := List.mem_range.mp lt
+  obtain ⟨root, short⟩ := ov_covers_iff.mp cover
+  have bound := safe (ov_covers_iff.mpr ⟨root, short.trans (List.take_prefix n _)⟩)
+  have le := short.length_le
+  simp only [List.length_take] at le
+  omega
 
 section
 variable [DecidableEq Ty]

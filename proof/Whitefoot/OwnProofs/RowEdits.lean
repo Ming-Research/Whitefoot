@@ -63,13 +63,14 @@ def TargetsTyped (d : RowContext C P Ty) (s : Store) : Prop :=
     typedAt d.R.tc d.m.store (startTy d) ty a = true → typedAt d.R.tc s (startTy d) ty a = true
 
 /-- A place with an address type when the row starts, or a component of a
-storage, its slots or a descriptor word, or the slots of a key set [PRE-1]. A key set is named through its slots, so
-that a write of the whole set does not keep it. -/
+storage, or the slots of a key set [PRE-1], or a descriptor word. A key set is
+named through its slots, so that a write of the whole set does not keep it. -/
 def Shaped (d : RowContext C P Ty) (z : Place) : Prop :=
   (∃ t, RowEdit.addressTy d.R.tc d.m.store (startTy d) z = some t) ∨
     (∃ b i t, z = b.below [i] ∧ RowEdit.storageAt d.R.tc d.m.store (startTy d) b = some t) ∨
-    ∃ y t, z = y.below [Layout.slots] ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d) y = some t ∧
-      d.R.tc.keySet t = true
+    (∃ y t, z = y.below [Layout.slots] ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d) y = some t ∧
+      d.R.tc.keySet t = true) ∨
+    RowEdit.wordPos d.R.tc d.m.store (startTy d) z = true
 
 /-- What the limits of a chain need for the edits of the row to respect them. -/
 structure Respects (d : RowContext C P Ty) (k : Limits) : Prop where
@@ -121,7 +122,7 @@ private theorem address_protected (respects : Respects d k)
       rcases respects.kept z kept with all | ⟨shape, _⟩
       · exact all p (outside.entry origin) nc
       refine protect fun cover => Nat.le_of_not_lt fun lt => ?_
-      rcases shape with ⟨tz, start⟩ | ⟨b, _, tb, rfl, start⟩ | ⟨y, ty, rfl, start, key⟩
+      rcases shape with ⟨tz, start⟩ | ⟨b, _, tb, rfl, start⟩ | ⟨y, ty, rfl, start, key⟩ | word
       · have no := RowEditAccess.primitive_no_proper prim address ((chain.address kept).trans start)
         rw [RowEditClass.proper_of_prefix root lt (ov_covers_iff.mp cover).2] at no
         cases no
@@ -138,6 +139,14 @@ private theorem address_protected (respects : Respects d k)
           cases above
         · rw [same] at lt
           exact Nat.lt_irrefl _ lt
+      · obtain ⟨b, ws, tb, rfl, path, start⟩ := wordPos_iff.mp word
+        obtain ⟨i, rest, eq, _⟩ := wordPath_head path
+        have base : RowEdit.addressTy d.R.tc s (startTy d) b = some tb :=
+          (chain.part (i := i) (l := rest) (by rw [← eq]; exact kept)).trans start
+        have no := RowEditAccess.primitive_no_placed prim address
+          (.inr (wordPos_iff.mpr ⟨b, ws, tb, rfl, path, base⟩))
+        rw [RowEditClass.proper_of_prefix root lt (ov_covers_iff.mp cover).2] at no
+        cases no
     · exact EntriesTyped.protect_apart root
 
 /-- A place below one that replaces no proper ancestor replaces none. -/

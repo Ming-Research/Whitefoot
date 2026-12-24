@@ -187,7 +187,10 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
     | none => exact EntryOccupancy.slotFilled_none hT
     | some T =>
       have at' := wordPos_of_typed (fun c hc => const ⟨c, hc⟩) word
-      rw [RowEdit.wordPos_slot hT] at at'
+      obtain ⟨_, _, e, el⟩ := RowEdit.storage_facts hT
+      have ty := RowEdit.slot_types hT el (es := [p.below [Layout.slots, j]])
+        (fun x mem => ⟨j, List.mem_singleton.mp mem⟩) _ List.mem_cons_self
+      rw [RowEdit.wordPos_typed ty] at at'
       cases at'
   obtain ⟨u, hu, _⟩ := RowKept.typed_walk typed (fun c hc => const ⟨c, hc⟩)
   have whole : ∀ T, RowKept.startTy d p.root = some T →

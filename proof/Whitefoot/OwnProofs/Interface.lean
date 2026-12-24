@@ -188,14 +188,14 @@ def bindingTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option T
     | none => false
   | _ => true
 
-/-- Whether place `q` is a descriptor word, of the type `want`, of a storage
-that is a part of the root it lies under. No part of a type is a word, so
+/-- Whether place `q` is a descriptor word, of the type `want`, of a part of
+the root it lies under (`wordPath`). No part of a type is a word, so
 `typedAt` holds of none outside a constant. -/
 def wordTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (want : Ty) (q : Place) : Bool :=
-  want == tc.word && q.path.getLast?.any (fun i => decide (i < Layout.slots)) &&
-    (rootTy q.root).any fun t =>
-      (typeUnder tc store t ⟨q.root, []⟩ ⟨q.root, q.path.dropLast⟩).any fun u =>
-        !(tc.primitive u || tc.handle u) && (tc.elem u).isSome
+  want == tc.word && (rootTy q.root).any fun t =>
+    (List.range q.path.length).any fun n =>
+      (typeUnder tc store t ⟨q.root, []⟩ ⟨q.root, q.path.take n⟩).any fun u =>
+        wordPath tc u (q.path.drop n)
 
 /-- Whether one reference binding holds a reference to a descriptor word. -/
 def bindingWord (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (act : ActId)

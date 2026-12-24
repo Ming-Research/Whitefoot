@@ -118,13 +118,13 @@ theorem measure_written {c : Ctx Ty} {p : RPlace Ty} {i : Nat} (last : p.steps.g
     | nil => simp at last
     | cons a l => simpa [List.getLast?_cons_cons] using last
 
-/-- A fresh resolution that ends at a stored word selects that word of a
-storage. -/
+/-- A fresh resolution that ends at a stored word selects that word of an
+addressed place. -/
 theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty} {act : ActId}
     {refs : List (String × Option Sel)} {p : RPlace Ty} {sel : Sel} {i : Nat} {W : Place}
     (last : p.steps.getLast? = some (.measure i))
     (fresh : RowEdit.fresh c val entry now rt act refs p = some sel) (mem : W ∈ sel.places) :
-    ∃ q S, W = q.below [i] ∧ RowEdit.storageAt c.tc now rt q = some S ∧ i < Layout.slots := by
+    ∃ q ws S, W = q.below ws ∧ RowEdit.addressTy c.tc now rt q = some S ∧ wordPath c.tc S ws = true := by
   unfold RowEdit.fresh at fresh
   rw [RowTail.resolve_split] at fresh
   obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp (measure_written (c := c) last)
@@ -138,11 +138,10 @@ theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     split at hz
     · cases z with
       | one q =>
-        simp only [RowEdit.parentFits, Bool.and_eq_true, decide_eq_true_eq] at parent
-        obtain ⟨S, hS⟩ := Option.isSome_iff_exists.mp parent.1
+        obtain ⟨S, hS, path⟩ := measure_word parent
         simp only [selStep, Option.some.injEq] at hz
         subst hz
-        exact ⟨q, S, List.mem_singleton.mp mem, hS, parent.2⟩
+        exact ⟨q, [i], S, List.mem_singleton.mp mem, hS, path⟩
       | elems b es => simp [selStep] at hz
     · cases hz
   · cases hz
@@ -221,48 +220,14 @@ section Words
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
 
 omit [DecidableEq Ty] in
-/-- A word a fitting storage holds before its slots fits the word's type. -/
-theorem word_fits (law : LawfulCells tc) {q : Place} {S : Ty} {i m : Nat} {v w : Owned}
-    (st : RowEdit.storageAt tc s rt q = some S) (hi : i < Layout.slots) (hv : s.get? q = some (.owned v))
-    (fit : fitsF tc m S v [] = true) (hw : s.get? (q.below [i]) = some (.owned w)) :
-    ∃ k, fitsF tc k tc.word w [] = true := by
-  obtain ⟨_, plain, e, he⟩ := RowEdit.storage_facts st
-  simp only [Bool.or_eq_false_iff] at plain
-  obtain ⟨hp, tag, ps, rfl⟩ := FitEdit.agg_of_fit plain.1 plain.2 fit
-  cases m with
-  | zero => simp [fitsF] at fit
-  | succ m =>
-    have prim : tc.primitive tc.word = true := law.word_primitive
-    have bound : i < 3 := hi
-    refine ⟨1, ?_⟩
-    simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-      Bool.and_eq_true, he] at fit
-    have body := fit.2
-    cases hk : tc.keyed S with
-    | true =>
-      -- a map's descriptor: no value but the capacity
-      simp only [hk, ↓reduceIte] at body
-      have words : ∃ cap s, ps = .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) .nil))) := by
-        split at body
-        · exact ⟨_, _, rfl⟩
-        · cases body
-      obtain ⟨cap, s, rfl⟩ := words
-      have hat := hw
-      rw [ov_get_path hv] at hat
-      rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl <;>
-        · simp only [Owned.at?, Parts.get?, Option.map_some, Option.some.injEq, Held.owned.injEq] at hat
-          subst hat
-          simp [fitsF, prim]
-    | false =>
-    simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, pathsUnder, List.filterMap_nil] at body
-    obtain ⟨hp', tag', b1, s1, len, b2, s2, cap, b3, s3, head, sh, st', xs, rest, eq⟩ := window_form body.1
-    rw [eq] at hv
-    have hat := hw
-    rw [ov_get_path hv] at hat
-    rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl <;>
-      · simp only [Owned.at?, Parts.get?, Option.map_some, Option.some.injEq, Held.owned.injEq] at hat
-        subst hat
-        simp [fitsF, prim]
+/-- A word a fitting value holds fits the word's type. -/
+theorem word_fits (law : LawfulCells tc) {q : Place} {S : Ty} {ws : Path} {m : Nat} {v w : Owned}
+    (word : wordPath tc S ws = true) (hv : s.get? q = some (.owned v)) (fit : fitsF tc m S v [] = true)
+    (hw : s.get? (q.below ws) = some (.owned w)) : ∃ k, fitsF tc k tc.word w [] = true := by
+  obtain ⟨w', found, good⟩ := word_at law word fit rfl
+  rw [ov_get_path hv, found] at hw
+  obtain rfl : w' = w := by simpa using hw
+  exact ⟨1, good []⟩
 
 end Words
 
@@ -283,8 +248,7 @@ theorem placeAt_of_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
     RowFormedStep.PlaceAt tc s rt t q := by
   rcases Bool.or_eq_true_iff.mp h with typed | word
   · exact .inl (CallFill.address_of_typed nc typed)
-  · obtain ⟨_, _, _, _, _, _, eq, _⟩ := wordTyped_iff.mp word
-    exact .inr ⟨eq, wordPos_of_typed nc word⟩
+  · exact .inr ⟨wordTyped_ty word, wordPos_of_typed nc word⟩
 
 variable {d : RowContext C P Ty}
 
@@ -311,13 +275,8 @@ theorem _root_.Kernel.RowFormedStep.PlaceAt.put {tc : TypeCells Ty} {s u : Store
     rw [RowEdit.addressTy_put put safe]
     exact ty
   · refine .inr ⟨eq, ?_⟩
-    obtain ⟨z, i, t, rfl, lt, base⟩ := wordPos_iff.mp word
-    refine wordPos_iff.mpr ⟨z, i, t, rfl, lt, ?_⟩
-    rw [RowEdit.storageAt_put put fun c => ?_]
-    · exact base
-    · have le := safe (ov_covers_trans c (ov_covers_below z [i]))
-      simp only [Place.below, List.length_append, List.length_singleton] at le
-      omega
+    rw [RowEdit.wordPos_put put safe]
+    exact word
 
 /-- A whole place above a typed one has an address type. -/
 theorem Whole.address {u : Store} {T t : Ty} {Z q : Place} (h : Whole d u T Z) (cov : Z.covers q = true)
@@ -348,19 +307,17 @@ theorem Whole.below {u : Store} {T t : Ty} {Z q : Place} {v : Held} (h : Whole d
   obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d) h.1 (h.address cov tq) tq cov hv
   exact ⟨w, m, rfl, hm⟩
 
-/-- A whole place above a storage's word is above the storage or is the word. -/
-theorem Whole.over_word {u : Store} {T S : Ty} {Z q : Place} {i : Nat} (h : Whole d u T Z)
-    (st : RowEdit.storageAt d.R.tc u (RowKept.startTy d) q = some S) (hi : i < Layout.slots)
-    (cov : Z.covers (q.below [i]) = true) :
-    Z.covers q = true ∨ (Z = q.below [i] ∧ T = d.R.tc.word) := by
-  rcases cover_one cov with c | rfl
+/-- A whole place above a descriptor word is above the place the word belongs
+to or is the word. -/
+theorem Whole.over_word {u : Store} {T S : Ty} {Z q : Place} {ws : Path} (h : Whole d u T Z)
+    (ty : RowEdit.addressTy d.R.tc u (RowKept.startTy d) q = some S) (path : wordPath d.R.tc S ws = true)
+    (cov : Z.covers (q.below ws) = true) : Z.covers q = true ∨ (Z = q.below ws ∧ T = d.R.tc.word) := by
+  rcases RowEdit.word_over path ty (h.2.imp (fun ty => ⟨T, ty⟩) (·.2)) cov with c | rfl
   · exact .inl c
-  rcases h.2 with ty | ⟨eq, _⟩
-  case inr => exact .inr ⟨rfl, eq⟩
-  exfalso
-  have apart := RowEditAccess.word_apart st (Nat.ne_of_lt hi) ty
-  rw [ov_covers_refl] at apart
-  cases apart
+  rcases h.2 with typed | ⟨eq, _⟩
+  · rw [RowEdit.word_untyped path ty] at typed
+    cases typed
+  · exact .inr ⟨rfl, eq⟩
 
 /-- A write of a fitting value over a value keeps a whole place that it is
 not strictly above. -/
@@ -757,17 +714,16 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
   obtain ⟨_, _, _, operand⟩ := x.positions.2 _ _ _ ev
   obtain ⟨sel, _, mem, fresh, edit⟩ := operand p hp
   rw [types_at H.before.noBegin x, bef] at fresh edit
-  -- a value found at a word of a storage
-  have atWord : ∀ {q : Place} {S : Ty} {i : Nat}, x.access.place = q.below [i] →
-      RowEdit.storageAt d.R.tc u (RowKept.startTy d) q = some S → i < Layout.slots →
+  -- a value found at a descriptor word
+  have atWord : ∀ {q : Place} {S : Ty} {ws : Path}, x.access.place = q.below ws →
+      RowEdit.addressTy d.R.tc u (RowKept.startTy d) q = some S → wordPath d.R.tc S ws = true →
       ∃ w m, v = .owned w ∧ fitsF d.R.tc m d.R.tc.word w [] = true := by
-    intro q S i eq st hi
-    have tq := (RowEdit.storage_facts st).1
+    intro q S ws eq tq path
     obtain ⟨R0, hR0⟩ := root_typed tq
     obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at M bef ev hp ready noPart noState locs (T0 := R0)
       (by rw [eq]; exact hR0)
     rw [eq] at cov hv
-    rcases whole.over_word st hi cov with cq | ⟨rfl, rfl⟩
+    rcases whole.over_word tq path cov with cq | ⟨rfl, rfl⟩
     case inr =>
       obtain ⟨o, m, ho, fits⟩ := whole.value
       exact ⟨o, m, Option.some.inj (hv.symm.trans ho), fits⟩
@@ -778,20 +734,20 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       obtain ⟨w, _, hw⟩ := Option.map_eq_some_iff.mp hv
       exact ⟨w, hw.symm⟩
     obtain ⟨w, rfl⟩ := owned
-    obtain ⟨vq, hvq⟩ := EntriesTyped.get_owned_of_below (by simp) hv
+    obtain ⟨vq, hvq⟩ := EntriesTyped.get_owned_of_below (wordPath_ne path) hv
     obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d) whole.1 (whole.address cq tq) tq cq hvq
-    obtain ⟨k, hk⟩ := word_fits (RowEditAccess.lawful d) st hi hvq hm hv
+    obtain ⟨k, hk⟩ := word_fits (RowEditAccess.lawful d) path hvq hm hv
     exact ⟨w, k, rfl, hk⟩
   by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
   · obtain ⟨i, last⟩ := last
-    obtain ⟨q, S, eq, st, hi⟩ := fresh_measure last fresh mem
+    obtain ⟨q, ws, S, eq, st, path⟩ := fresh_measure last fresh mem
     rw [measure_ty last ty]
-    exact atWord eq st hi
+    exact atWord eq st path
   · rcases edit_placed edit (fun i h => last ⟨i, h⟩) ty with addr | ⟨eq, word⟩
     case inr =>
-      obtain ⟨q, i, S, here, hi, st⟩ := wordPos_iff.mp word
+      obtain ⟨q, ws, S, here, path, st⟩ := wordPos_iff.mp word
       rw [eq]
-      exact atWord here st hi
+      exact atWord here st path
     obtain ⟨R0, hR0⟩ := root_typed addr
     obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at M bef ev hp ready noPart noState locs hR0
     exact whole.below cov addr hv

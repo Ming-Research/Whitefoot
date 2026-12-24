@@ -348,16 +348,11 @@ private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
 #guard invalidAfter (wholeOf "keys")
 #guard !invalidAfter (wholeOf "other")
 
-/-! ### The two measures the statements of part L4 leave out
+/-! ### A key set's measures, and the one the statements of part L4 leave out
 
-A reference to a storage's `len`, `cap` or `head` is covered
-(`Fixtures/MeasureReferences.lean`). Two measures are
-not; #1916 owns both.
-
-`keySetMeasuresOutside`: a key set's `len` and `bytes`, borrowed or read by
-value. The program premise on typed places admits a measure only at a type with
-elements (`measureStepTyped`), and a key set's keys are no elements, so
-`callsTyped` refuses the program and nothing else does.
+`keys.len` and `keys.bytes`, borrowed or read by value, are descriptor words
+(`wordPath`), and every premise on the program holds of their uses. A key set's
+third word is its allocation and no measure.
 
 `entriesLengthOutside`: the length of a captured selection of entries,
 `&entries^.len`. The machine holds a selection as its base and its places, so
@@ -385,15 +380,15 @@ private def measureUse (t : Ty) (evs : List (Ev Ty)) : OwnProgram Ty :=
 private def measureOf (i : Nat) : RPlace Ty := ⟨.binding "keys", [.measure i]⟩
 private def borrowed (i : Nat) : List (Ev Ty) := [.formRef "n" (measureOf i), .read ⟨.binding "n", [.deref]⟩]
 
-/-- `keySetMeasuresOutside`: word 0 is `len` and word 1 is `bytes`. -/
-private def keySetMeasuresMissed : List (List String) :=
-  [borrowed 0, [.read (measureOf 0)], borrowed 1, [.read (measureOf 1)]].map
-    fun evs => missedBy (measureUse keySetTy evs)
+private def usesOf (i : Nat) : List (List (Ev Ty)) := [borrowed i, [.read (measureOf i)]]
 
-#guard keySetMeasuresMissed == List.replicate 4 ["callsTyped"]
--- The control: the same uses of a storage's `len` and `cap`.
-#guard [borrowed 0, [.read (measureOf 0)], borrowed 1, [.read (measureOf 1)]].all fun evs =>
+-- Word 0 is `len` and word 1 is `bytes`.
+#guard (usesOf 0 ++ usesOf 1).all fun evs => missedBy (measureUse keySetTy evs) == []
+#guard (usesOf 2).all fun evs => missedBy (measureUse keySetTy evs) == ["callsTyped"]
+-- A storage has a third word, `head`, and no fourth.
+#guard (usesOf 0 ++ usesOf 1 ++ usesOf 2).all fun evs =>
   missedBy (measureUse (Ty.prelude "Ring" [Ty.u8]) evs) == []
+#guard (usesOf 3).all fun evs => missedBy (measureUse (Ty.prelude "Ring" [Ty.u8]) evs) == ["callsTyped"]
 
 /-- `entriesLengthOutside`: whether the formation `&picked^.len` is typed, and
 what its source selects once the machine holds the selection of two keys. -/

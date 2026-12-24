@@ -490,6 +490,7 @@ structure RowRun.TakeAccesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPla
   lenStore : len.before = s
   lenRefs : boundSoFar d.f.act len.prior = boundSoFar d.f.act prior
   takeStore : take.before = s
+  takeRefs : boundSoFar d.f.act take.prior = boundSoFar d.f.act prior
   accesses : ∀ (x : RowAccess d) (sa : SAccess Ty), x.atEvent pre (.pop p dest) sa →
     sa.kind ≠ .read → sa.place ≠ none →
     (RowEvent.accesses x.prior).length = start + 3 ∨ (RowEvent.accesses x.prior).length = start + 4
@@ -681,7 +682,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     rw [kStore] at before
     exact measure_at resolved ⟨sel, before, mem⟩
   refine ⟨⟨n, l, k, u, w, by simpa only [Nat.add_zero] using lIndex,
-    kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
+    kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, kRefs, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
     resolved, ⟨last, lastSel, lastPlace⟩, takeKind, takeMark, updated, shortenKind, shortenPlace⟩⟩
   exact ⟨t, q, last, l.access, h.access, c.access, k.access, w.access, u.access,
     type, resolved, lastSel, block, lPlace, measure_at resolved headHeld, measure_at resolved capHeld,

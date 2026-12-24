@@ -538,21 +538,21 @@ theorem typedAt_of_address {tc : TypeCells Ty} {s : Store} {rt : Root → Option
 theorem wordTyped_of_pos {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place}
     (word : RowEdit.wordPos tc s rt q = true) (ex : s.placeExists q = true) :
     wordTyped tc s rt tc.word q = true := by
-  obtain ⟨⟨r, p⟩, i, t, rfl, lt, base⟩ := wordPos_iff.mp word
-  obtain ⟨ty, plain, e, el⟩ := RowEdit.storage_facts base
+  obtain ⟨⟨r, p⟩, ws, t, rfl, path, ty⟩ := wordPos_iff.mp word
   unfold RowEdit.addressTy at ty
   cases h0 : rt r with
   | none => simp [h0] at ty
   | some t0 =>
     simp only [h0, Option.bind_some] at ty
-    have owned := owned_prefix (r := r) (p := p ++ [i]) ex
+    have owned := owned_prefix (r := r) (p := p ++ ws) ex
     have w : RowKept.walk tc s ⟨r, []⟩ t0 p = some t :=
       route_walk p.length p (Nat.le_refl _) ⟨r, []⟩ t0 t ty (fun k hk => by
+        have pos := List.length_pos_iff.mpr (wordPath_ne path)
         have here := owned k (by simp only [List.length_append]; omega)
         rw [List.take_append_of_le_length (Nat.le_of_lt hk)] at here
         simpa [below_nil, Place.below] using here)
-    exact wordTyped_iff.mpr ⟨⟨r, p⟩, i, t0, t, rfl, lt, rfl, h0,
-      (RowKept.walk_root tc s ⟨r, p⟩ t0).trans w, plain, by simp [el]⟩
+    exact wordTyped_iff.mpr ⟨⟨r, p⟩, ws, t0, t, rfl, path, rfl, h0,
+      (RowKept.walk_root tc s ⟨r, p⟩ t0).trans w⟩
 
 /-- A reference to a placed selection which exists is typed there, as a part of its root's type
 or as a word. -/

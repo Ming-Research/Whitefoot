@@ -1218,9 +1218,8 @@ theorem selectionTyped_rt {z : Sel} (agree : rt' (selRoot z) = rt (selRoot z)) (
 
 omit [DecidableEq Ty] in
 theorem word_rt {q : Place} (agree : rt' q.root = rt q.root) :
-    RowEdit.wordPos tc s rt' q = RowEdit.wordPos tc s rt q := by
-  simp only [RowEdit.wordPos,
-    storage_rt (tc := tc) (s := s) (rt := rt) (rt' := rt') (q := ⟨q.root, q.path.dropLast⟩) agree]
+    RowEdit.wordPos tc s rt' q = RowEdit.wordPos tc s rt q :=
+  wordPos_congr fun _ root => address_rt (by rw [root]; exact agree)
 
 theorem selectionPlaced_rt {z : Sel} (agree : rt' (selRoot z) = rt (selRoot z)) (want : Ty) :
     RowEdit.selectionPlaced tc s rt' want z = RowEdit.selectionPlaced tc s rt want z := by

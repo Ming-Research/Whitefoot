@@ -625,7 +625,7 @@ private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Na
       simp only [hi, hx, Bool.not_true, Bool.false_or, argTyped, bindingTyped, bindingWord, he] at hty
       rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp hty).1 with part | word
       · exact typed_ordinary hn part
-      · obtain ⟨z, i, T, _, eq, _, _, root, _⟩ := wordTyped_iff.mp (Bool.and_eq_true_iff.mp word).2
+      · obtain ⟨z, _, T, _, eq, _, _, root, _⟩ := wordTyped_iff.mp (Bool.and_eq_true_iff.mp word).2
         rw [eq]
         exact rooted_ordinary hn root
     | range base es =>
