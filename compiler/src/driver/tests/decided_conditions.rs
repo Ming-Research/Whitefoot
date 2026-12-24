@@ -232,6 +232,9 @@ fn a_page_length_after_an_append_is_the_runs() {
   doc "A reference keeps the length its page had, and the page has the length it has now.";
   let storage = box_paged_new::<u64>(capacity: 3_u64);
   place_back(window: &storage.inner, value: 7_u64);
+  if storage.inner.pages.len < 1_u64 {
+    return std::process::exit_status(code: 4_u8);
+  }
   let captured = &storage.inner.pages[0_u64];
   if storage.inner.pages[0_u64].len != 1_u64 {
     return std::process::exit_status(code: 1_u8);
@@ -239,6 +242,9 @@ fn a_page_length_after_an_append_is_the_runs() {
   place_back(window: &storage.inner, value: 11_u64);
   if captured^.len != 1_u64 {
     return std::process::exit_status(code: 2_u8);
+  }
+  if storage.inner.pages.len < 1_u64 {
+    return std::process::exit_status(code: 5_u8);
   }
   if storage.inner.pages[0_u64].len != 2_u64 {
     return std::process::exit_status(code: 3_u8);
@@ -292,12 +298,10 @@ fn gaps(a: u64, b: u64, first: Bool, second: Bool) -> code: u8 pure {
         set high = gap;
       }
     }
-  } else {
-    if a >= b {
-      let gap = a - b;
-      if gap <= 9_u64 {
-        set high = gap +wrap 1_u64;
-      }
+  } else if a >= b {
+    let gap = a - b;
+    if gap <= 9_u64 {
+      set high = gap +wrap 1_u64;
     }
   }
   if a < b {
@@ -334,10 +338,8 @@ fn amounts(from: &Held, first: Bool, second: Bool) -> code: u8 reads(from) {
         if n <= 7_u64 {
           set high = n;
         }
-      } else {
-        if n <= 9_u64 {
-          set high = n +wrap 1_u64;
-        }
+      } else if n <= 9_u64 {
+        set high = n +wrap 1_u64;
       }
     }
   }
