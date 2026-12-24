@@ -124,7 +124,8 @@ def pageSlots (w : Owned) (sel : SRowSelection) (idx : String → Option Int) : 
     return (offsets (k.toNat * 4) (min ((k.toNat + 1) * 4) n)).map (around.slot h c)
   | _ => none
 
-/-- The setting. `row` is what the function's effect row reads below `p`. -/
+/-- The setting, `field` giving a type's fields. Below `p` its row reads what
+the function's does. -/
 def settingWith (field : MT → String → Option (Nat × MT)) : StateSetting :=
   { secondCaseStateSetting with
     toRelSetting := relWith field
@@ -614,8 +615,7 @@ theorem page_typed {field : MT → String → Option (Nat × MT)} {place borrow 
     exact tokens
   · exact absurd hp (by simp)
 
-/-- A reading that gives a page's place no type is refused, by its places and
-its types. -/
+/-- A reading that gives a page's place no type is refused. -/
 theorem untyped_refused : ¬ TypesRead src prm (readingWith (fun _ _ => none) none (some pageRef)) := by
   intro types
   obtain ⟨t, h, _⟩ := page_typed types
