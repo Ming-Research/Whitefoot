@@ -494,4 +494,8 @@ private def inLoop := program (fnText "through(a: &u64, b: &u64) -> made: u64 re
 #guard derives (program "" ((steps ++ [part, "let k = part^.len;", "set part = &v[0_u64..1_u64];", "set v[0_u64] = 1_u64;", "let n = part^.len;", "let m = n;"]).map
   ("  " ++ ·))) "main" [8] "n" 1
 
+-- After the join the state gives no length but that of the run's own path.
+#guard [(1, 1), (0, 2)].all fun (k, n) =>
+  (derivedValues (program "" ((joinedRun k).map ("  " ++ ·))) [6] "n" [0, 1, 2, 3]).all (· == n)
+
 end DeclaredPlaces.MissingStepsTesting
