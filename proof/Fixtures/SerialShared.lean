@@ -8,7 +8,8 @@ import Fixtures.SerialOwed
 of a site put back on its starter's stack. `sharedReport` walks the pairs of
 machines `levelReport` walks and asks each statement at every pair and at every
 serial step from it. It gives how often each was asked, so a guard also says
-that a statement was not met for want of a case, or the first failure.
+that a statement was not met for want of a case, or the first failure. The last
+guards make one input of the member's comparisons wrong and ask for the failure.
 -/
 
 namespace Probe.SerialShared
@@ -181,8 +182,15 @@ def memberB (c : C) (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P
         m.obj? d == n.obj? d && [Root.state d, .frozen d, .word d].all fun r =>
           !os.any (regionB · r) && Probe.ConcurrencyLemmas.heldSame (m.store.root? r) (n.store.root? r))
 
+/-- A change of what a member's step of these kinds is compared with, the site
+or the machine below. It shows that a wrong one is refused. -/
+abbrev Bend (P : Type) := List Asked → LevelSite P → Machine P → LevelSite P × Machine P
+
+/-- The failure of a member's step of kinds `what`. -/
+def memberFails (what : List Asked) : String := s!"the member's {repr what}"
+
 /-- What was asked at a pair, or the name of a statement that fails there. -/
-def pairShared (c : C) (env : Env) (L : Nat) (p : Pair P) : Except String (List Asked) := do
+def pairShared (c : C) (env : Env) (L : Nat) (bend : Bend P) (p : Pair P) : Except String (List Asked) := do
   let m := p.low
   let n := p.high
   let some os := (openChoices c env n p.launches).find? fun os =>
@@ -211,29 +219,31 @@ def pairShared (c : C) (env : Env) (L : Nat) (p : Pair P) : Except String (List 
       | x :: later, some y =>
         let some v := o.varied.strand? x.id | throw "no run"
         unless standsB n o x later y v do throw "MemberStands"
-        let (what, ok) := memberB c m n os o x y v
+        let what := (memberB c m n os o x y v).1
+        let (o', m') := bend what o m
         asked := what ++ asked
-        unless ok do throw s!"the member's {repr what}"
+        unless (memberB c m' n os o' x y v).2 do throw (memberFails what)
       | _, _ => pure ()
   return asked.eraseDups
 
 /-- `pairShared` at every pair reached from `ps`. -/
-def sharedPairs (c : C) (env : Env) (L : Nat) : Nat → List (Pair P) → List Asked → Except String (List Asked)
+def sharedPairs (c : C) (env : Env) (L : Nat) (bend : Bend P) : Nat → List (Pair P) → List Asked → Except String (List Asked)
   | 0, ps, met => if ps.isEmpty then .ok met else .error "out of fuel"
   | k + 1, ps, met => do
     if ps.isEmpty then return met
     let mut met := met
     for p in ps do
-      met := (met ++ (← pairShared c env L p)).eraseDups
+      met := (met ++ (← pairShared c env L bend p)).eraseDups
     let next := ps.flatMap fun p =>
       (serialFrom c (env.below (L + 1)) p.high).flatMap fun (s, n') => (matchStep c env L p s n').2
     let ps' := next.foldl (fun acc p =>
       if acc.any fun q => Probe.Determinism.same p.low q.low && Probe.Determinism.same p.high q.high
       then acc else acc ++ [p]) []
-    sharedPairs c env L k ps' met
+    sharedPairs c env L bend k ps' met
 
-def sharedReport (c : C) (env : Env) (L : Nat) (fuel : Nat := 60) : Except String (List Asked) :=
-  sharedPairs c env L fuel [{ low := Machine.start c, high := Machine.start c, launches := [] }] []
+def sharedReport (c : C) (env : Env) (L : Nat) (bend : Bend P := fun _ o m => (o, m)) (fuel : Nat := 60) :
+    Except String (List Asked) :=
+  sharedPairs c env L bend fuel [{ low := Machine.start c, high := Machine.start c, launches := [] }] []
 
 /-- Whether every shared statement holds of `c` between the levels `L + 1` and
 `L`, each of `kinds` being asked. -/
@@ -269,5 +279,34 @@ def sharedHolds (c : C) (env : Env) (L : Nat) (kinds : List Asked) : Bool :=
 #guard sharedHolds (SerialOwed.besideContext .shared) takeAll 0 [.outsideStep, .outsideBelow, .owed, .cleanup]
 -- A waiting host call produced while a site is open.
 #guard sharedHolds hostBetween takeAll 0 [.outsideStep, .row]
+
+/-! ## Wrong results are refused
+
+Each script below passes above. One input of the comparison of one kind of
+step is made wrong, and the walk has to fail at that kind. -/
+
+/-- Whether the walk with `bend` fails at a member's step of kind `kind`. -/
+def refusedAt (bend : Bend P) (c : C) (L : Nat) (kind : Asked) : Bool :=
+  match sharedReport c takeAll L bend with
+  | .ok _ => false
+  | .error e => e == memberFails [kind]
+
+/-- At steps of kind `kind`, the member's actual run, whose copies start at the
+launch, in place of the one that starts from the values in order. -/
+def actualRun (kind : Asked) : Bend P := fun what o m =>
+  if what == [kind] then ({ o with varied := o.actual }, m) else (o, m)
+
+/-- One handle too many of each object below. -/
+def moreHandles : Bend P := fun _ o m =>
+  (o, { m with objects := m.objects.map fun (i, ob) => (i, { ob with handles := ob.handles + 1 }) })
+
+-- The value a row takes from the cell, and the one a release ends, are those
+-- of the run in order.
+#guard refusedAt (actualRun .row) takenCell 0 .row
+#guard refusedAt (actualRun .owed) SerialOwed.releaseKept 0 .owed
+#guard refusedAt moreHandles SerialOwed.tailRelease 0 .cleanup
+-- A kind of step the script does not have is not met, though every statement
+-- holds of it.
+#guard [Asked.owed, .cleanup, .twoOpen, .outsideStep].all fun kind => !sharedHolds takenCell takeAll 0 [.row, kind]
 
 end Probe.SerialShared
