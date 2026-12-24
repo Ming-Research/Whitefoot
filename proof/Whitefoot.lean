@@ -966,6 +966,7 @@ import Whitefoot.OwnProofs.TransferArguments
 import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
+import Whitefoot.OwnProofs.HandleStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine

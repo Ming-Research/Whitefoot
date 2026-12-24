@@ -1309,9 +1309,9 @@ The place proofs of section 7 supply protection against outside writes.
 `ConcurrencyProof/MemberPending.lean` proves `MemberPendingTransfers`. A
 release can end several handles of one object. `walkBound` counts the
 occurrences in the walk, using its permutation of the value's handles from
-`MemberResources`, and `put_count` in `OwnProofs/HandleCount.lean` bounds
-them by what the store holds before the release. `endHandlesOk` then ends
-them by induction, one occurrence at each step. The place can be cleared
+`MemberResources`, and `walk_count` in `OwnProofs/HandleCount.lean` bounds
+them by what the store holds before the release. `endHandlesOk`, there too,
+then ends them by induction, one occurrence at each step. The place can be cleared
 because it exists (`StorePut.putDefined`). For an end of life the
 receiver, walk and root come from `MemberResources`.
 
