@@ -157,12 +157,12 @@ theorem goes_resume {q : Option Arrival} (notLoop : prodAt f.body pt.pos ≠ som
     unfold stmtContinuation
     split
     · exact goes b rfl run
-    · exact goes_lit (f := f) (pt := pt) (phase := 1) id (by decide) (fun _ => notLoop) (by decide)
-        (by decide) _ rfl run
+    · exact goes_lit (f := f) (pt := pt) (phase := 1) id (by decide) (fun _ => notLoop)
+        (fun e => by simp [emptyBodyPhase] at e) (by decide) _ rfl run
 
 theorem goes_again (notLoop : prodAt f.body pt.pos ≠ some "loop_stmt") :
     Goes f pt (some ((pt.pos, 1), [])) :=
-  goes_lit id (by decide) (fun _ => notLoop) (by decide) (by decide)
+  goes_lit id (by decide) (fun _ => notLoop) (fun e => by simp [emptyBodyPhase] at e) (by decide)
 
 theorem goes_header (counted : prodAt f.body pt.pos = some "for_stmt") :
     Goes f pt (some ((pt.pos, 2), [.header pt.pos])) := by
@@ -211,7 +211,8 @@ theorem goes_into {q : SPos} {k : Nat} (runs : Runnable f.body q) : Goes f pt (e
   exact enter_good (stmtAt_length _ _ _ at') h
 
 theorem goes_update {q : SPos} (runs : Runnable f.body q) : Goes f pt (some ((q, 3), [])) :=
-  goes_lit (fun _ => runs) (by decide) (by decide) (by decide) (by decide)
+  goes_lit (fun _ => runs) (by decide) (fun e => by simp [emptyBodyPhase] at e)
+    (fun e => by simp [emptyBodyPhase] at e) (by decide)
 
 theorem goes_delivered :
     Goes f pt ((enclosingInit f.body pt.pos).bind fun (q, _) => followingWith f.body q) := by
@@ -281,16 +282,13 @@ theorem goes_chain {ss : List Tree} {key : Option Nat} {i x j : Nat} {rest : Lis
     exact notHead (this ▸ head)
   simp only [headerOf, List.findSome?_nil, entryLoop, show (5 : Nat) ≠ 2 by decide,
     show (5 : Nat) ≠ 0 by decide, five, false_and, ite_false, List.dropLast_concat, block,
-    List.getLast?_append, List.getLast?_singleton, Option.some_or, Option.getD_some, true_and, false_or,
+    List.getLast?_append, List.getLast?_singleton, Option.some_or, Option.getD_some, false_or,
     other, and_false]
 
 theorem testKind_cases {s : Tree} {t : String} (h : testKind? s = some t) :
     t = "if_stmt" ∨ t = "match_stmt" := by
   unfold testKind? at h
-  split at h
-  · cases h; exact .inl rfl
-  · cases h; exact .inr rfl
-  · cases h
+  split at h <;> cases h <;> simp
 
 theorem not_loop {s : Tree} {d : String} (prod : prodAt f.body pt.pos = some s.prod)
     (h : (testKind? s).getD s.prod = d) (ne : d ≠ "loop_stmt") :
@@ -325,7 +323,8 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge branches armPattern armSteps
     held armEdges returned outcome outcomeArms succeeded resultTy failure failed exitValue ending
-    returning returningCall objectEdge startEdge listed site form
+    returning returningCall objectEdge startEdge names list listed b site form i moved fields
+    taken values blocks
   have hNext : Goes f pt next := goes_next
   have hEdge : ∀ (k : Nat) q acts call owns, Goes f pt q → One f pt k (edge k q acts call owns) :=
     fun _ _ _ _ _ h => one_mk h
@@ -402,6 +401,17 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       cases h
       exact ⟨block, rfl, fun n hn => goes_siteKey hn⟩
     · cases h
+  have hTaken : ∀ es, taken = some es → Fine f pt es := by
+    intro es h
+    simp only [taken] at h
+    split at h
+    · cases h
+      repeat' first
+        | exact fine_nil
+        | exact fine_of_one (hEdge _ _ _ _ _ hNext)
+        | split
+        | (dsimp only)
+    · cases h
   have resumeGoes : prodAt f.body pt.pos ≠ some "loop_stmt" → Goes f pt resume :=
     fun h => goes_resume h hNext
   have againGoes : prodAt f.body pt.pos ≠ some "loop_stmt" → Goes f pt again := fun h => goes_again h
@@ -441,6 +451,7 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | exact goes_resume (not_loop prod (by first | assumption | (subst_vars; assumption)) (by decide))
           (goes_after (enclosingInit_runs (by assumption)))
       | exact goes_delivered
+      | exact hTaken _ (by assumption)
       | exact goes_joined (hSite _ _ _ _ _ (by assumption)).1 (hSite _ _ _ _ _ (by assumption)).2.2
       | split
       | (dsimp only)
