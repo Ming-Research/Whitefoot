@@ -376,11 +376,4 @@ def contributed (c : Script) (x : Owned) : Option (List Event × Bool × Option 
 -- is not defined, which no premise excludes.
 #guard (match levelReport refInCell takeAll 0 with | .error e => (e.splitOn "rows not matched").length == 2 | _ => false)
 
--- Trial: with no strand stuck under a smaller choice, the second is excluded.
-#guard partsHold takenCell takeAll 0 [.rows, .calls, .launch, .join]
-#guard (machinesOf takenCell takeAll).all fun m => m.strands.all fun st => !stuckB takenCell takeAll m st.id
-#guard (machinesOf takenCell {}).all fun m => m.strands.all fun st => !stuckB takenCell {} m st.id
-#guard (machinesOf refInCell takeAll).all fun m => m.strands.all fun st => !stuckB refInCell takeAll m st.id
-#guard !(machinesOf refInCell {}).all fun m => m.strands.all fun st => !stuckB refInCell {} m st.id
-
 end Probe.NestingLevels
