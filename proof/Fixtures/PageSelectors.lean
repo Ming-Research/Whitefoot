@@ -265,7 +265,7 @@ def silentSteps (σ : StateSetting) (t : σ.Ty) : List Tree → Bool
 
 theorem steps_of_silent {σ : StateSetting} {t : σ.Ty} :
     ∀ {steps : List Tree}, silentSteps σ t steps = true → StepsSelect prm src σ t steps
-  | [], _ => by rw [StepsSelect]; trivial
+  | [], _ => trivial
   | [_], h => by exact absurd h (by simp [silentSteps])
   | _ :: _ :: _ :: _, h => by exact absurd h (by simp [silentSteps])
   | [s, u], h => by
@@ -275,14 +275,14 @@ theorem steps_of_silent {σ : StateSetting} {t : σ.Ty} :
     obtain ⟨one, h⟩ := Bool.and_eq_true_iff.mp h
     rw [StepsSelect, ite_eq_left selects]
     refine ⟨Option.isNone_iff_eq_none.mp none_, rfl, ?_⟩
-    rw [PagesSelect]
+    rw [PagesSelect.eq_def]
+    dsimp only
     split
     · rename_i f heq
       rw [heq] at h
       exact ⟨eq_of_beq h, rfl, rfl, fun _ e => absurd (show (none : Option MeasureRead) = some _ from e) (by simp)⟩
     · refine ⟨by simpa using one, fun _ e => absurd (show (none : Option Subscript) = some _ from e) (by simp), ?_⟩
-      rw [PageSelects]
-      trivial
+      exact trivial
     · rename_i first second
       split at h
       · rename_i heq
@@ -503,10 +503,9 @@ theorem length_refused (h : pagedAt σ t = true) {i : String} {path : List Nat}
     (word : prm.measure src len = some (.word path)) : ¬ StepsSelect prm src σ t [pages, at_ i, len] := by
   intro steps
   have run := (selected h steps).2.2
-  rw [PagesSelect] at run
-  have after : PageSelects prm src σ t [len] := run.2.2
-  rw [PageSelects] at after
-  exact absurd (after.2.2.2 _ word) (by simp)
+  have after : PageSelects prm src σ t [len] := (show _ ∧ _ ∧ PageSelects prm src σ t [len] from run).2.2
+  have own : _ ∧ _ ∧ _ ∧ ∀ how, prm.measure src len = some how → how = .elements := after
+  exact absurd (own.2.2.2 _ word) (by simp)
 
 /-- Rows that give an element of a page a subscript cell, by which it would be
 the container's element. -/
@@ -514,10 +513,8 @@ theorem cell_refused (h : pagedAt σ t = true) {i j : String} {sub : Subscript}
     (cell : prm.subscript src (at_ j) = some sub) : ¬ StepsSelect prm src σ t [pages, at_ i, at_ j] := by
   intro steps
   have run := (selected h steps).2.2
-  rw [PagesSelect] at run
-  have after : PageSelects prm src σ t [at_ j] := run.2.2
-  rw [PageSelects] at after
-  have none_ : prm.subscript src (at_ j) = none := after.1
+  have after : PageSelects prm src σ t [at_ j] := (show _ ∧ _ ∧ PageSelects prm src σ t [at_ j] from run).2.2
+  have none_ : prm.subscript src (at_ j) = none := (show prm.subscript src (at_ j) = none ∧ _ from after).1
   rw [none_] at cell
   exact absurd cell (by simp)
 
@@ -528,8 +525,8 @@ elements are in two pages. -/
 theorem count_refused {prm : RowParams} (word : prm.measure src len = some (.word [Layout.len])) :
     ¬ StepsSelect prm src setting paged [pages, len] := by
   intro steps
-  have count := (selected (by decide +kernel) steps).2.2
-  rw [PagesSelect] at count
+  have count : _ ∧ _ ∧ _ ∧ ∀ how, prm.measure src len = some how →
+      how ≠ .elements ∧ MeasureSelects setting paged MeasureCell.pageCount.name how := (selected (by decide +kernel) steps).2.2
   obtain ⟨_, each⟩ := (count.2.2.2 _ word).2
   obtain ⟨z, stores, counts⟩ := each (value 5 8 0) (by decide +kernel)
   have five : (value 5 8 0).at? [Layout.len] = some (.int 64 false 5) := by decide +kernel
@@ -585,7 +582,9 @@ theorem page_typed {field : MT → String → Option (Nat × MT)} {place borrow 
         show (("pages" == "pages") && decide (0 < cells.pageSize paged)) = true
         decide +kernel
       show reachedPath pageTy paged [.field "pages", .index "*"] = _
-      rw [reachedPath, ite_eq_left select]
+      rw [reachedPath.eq_def]
+      dsimp only
+      rw [ite_eq_left select]
       rfl
     rw [through] at reached
     have ht : pageTy paged = some t := by

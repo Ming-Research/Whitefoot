@@ -217,7 +217,9 @@ theorem reachedPath_plain (pageTy : σ.Ty → Option σ.Ty) :
     ∀ (path : SPath) (t : σ.Ty), MeetsNoPage σ t path → reachedPath pageTy t path = pathTy σ t path
   | [], _, _ => rfl
   | s :: rest, t, ⟨plain, below⟩ => by
-    rw [pathTy_cons, reachedPath, ite_eq_right (by rw [plain]; decide)]
+    rw [pathTy_cons, reachedPath.eq_def]
+    dsimp only
+    rw [ite_eq_right (by rw [plain]; decide)]
     cases hu : pathTy σ t [s] with
     | none => rfl
     | some u => exact reachedPath_plain pageTy rest u (below u hu)
