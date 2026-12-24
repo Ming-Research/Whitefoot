@@ -5,6 +5,8 @@
 
 use super::permission::permission_of;
 
+pub(super) mod corners;
+
 /// Each function holds the one pair its name says.
 pub(super) const FUNCTIONS: &str = r#"fn build(n: u64, width: u64) -> result: Box<Segments<u64>> pure {
   let lengths = box_array_filled::<u64>(count: n, value: width);
