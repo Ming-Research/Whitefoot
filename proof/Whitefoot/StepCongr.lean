@@ -633,8 +633,8 @@ theorem changeSteps_writes (st : Strand P) (k : Nat) :
     ({ st with steps := k } : Strand P).writes = st.writes := rfl
 
 omit c in
-theorem changeSteps_reached (st : Strand P) (k : Nat) (p : Place) :
-    ({ st with steps := k } : Strand P).reached p = st.reached p := rfl
+theorem changeSteps_reached (st : Strand P) (k : Nat) :
+    ({ st with steps := k } : Strand P).reached = st.reached := rfl
 
 set_option maxHeartbeats 2000000 in
 theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (hid : st.id = s) (k : Nat)
