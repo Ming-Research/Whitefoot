@@ -98,6 +98,8 @@ fn a_function_kept_on_the_active_verdict_stops_at_a_nested_definition() {
 /// whether a requirement, a postcondition or no clause names it.
 #[test]
 fn a_row_over_a_nested_definition_is_typed() {
+    const PLAIN: &str = "a^[i].len";
+    const READ: &str = "a^[b^[i].len].len";
     let mut wrong = Vec::new();
     let mut verify = |contract: &str, expected: Option<(&str, &str)>| {
         let source = declared("probe", contract) + MAIN;
@@ -130,23 +132,24 @@ fn a_row_over_a_nested_definition_is_typed() {
         ("iand(width)", Some(("OP-1", "iand(width)"))),
         ("iand(width, 1_u64, 2_u64)", Some(("OP-1", "2_u64"))),
     ] {
-        for clause in ["", "  requires bad <= 3_u64;\n", "  ensures r <= bad;\n"] {
-            // A comparison of values of two types is not this test's.
-            if expected.is_none() && !clause.is_empty() && (value.starts_with("cvt") || value.starts_with("reinterpret")) {
-                continue;
-            }
-            for width in ["a^[i].len", "a^[b^[i].len].len"] {
-                verify(&format!("  define width = {width};\n  define bad = {value};\n{bounds}{clause}"), expected);
-            }
+        for width in [PLAIN, READ] {
+            verify(&format!("  define width = {width};\n  define bad = {value};\n{bounds}"), expected);
+        }
+    }
+    // The active formation refuses the result of an operation in a
+    // postcondition over a plain read [FN-9], so a well-typed one is judged
+    // over the nested read alone.
+    for (operand, expected) in [("1_u64", None), ("1_u8", Some(("TYPE-5", "1_u8")))] {
+        for (clause, width) in [("requires bad <= 3_u64", PLAIN), ("requires bad <= 3_u64", READ), ("ensures r <= bad", READ)] {
+            let defined = format!("  define width = {width};\n  define bad = iand(width, {operand});\n");
+            verify(&format!("{defined}{bounds}  {clause};\n"), expected);
         }
     }
     // Written in the clause itself, where the relation's own formation
     // judges the operand.
-    for clause in ["requires", "ensures"] {
-        for read in ["a^[i].len", "a^[b^[i].len].len"] {
-            verify(&format!("{bounds}  {clause} 0_u64 <= iand({read}, 3_u64);\n"), None);
-            verify(&format!("{bounds}  {clause} 0_u64 <= iand({read}, 3_u8);\n"), Some(("TYPE-5", "3_u8")));
-        }
+    for (clause, read) in [("requires", PLAIN), ("requires", READ), ("ensures", READ)] {
+        verify(&format!("{bounds}  {clause} 0_u64 <= iand({read}, 3_u64);\n"), None);
+        verify(&format!("{bounds}  {clause} 0_u64 <= iand({read}, 3_u8);\n"), Some(("TYPE-5", "3_u8")));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

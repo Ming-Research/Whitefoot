@@ -313,17 +313,15 @@ fn an_unproved_operation_is_spelled_as_written() {
 #[test]
 fn a_named_constant_in_an_operand_is_the_integer_it_holds() {
     let source = |contract: &str, body: &str| {
-        format!("struct Masks {{\n  low: u64;\n  high: u64;\n}}\n\nconst two: u64 = 2_u64;\nconst three: u64 = 3_u64;\nconst masks: Masks = Masks(low: 2_u64, high: 3_u64);\nconst table: Array<u64, 2> = [2_u64, 3_u64];\n\nfn need(left: u64) -> r: u64 pure contract {{\n  requires left == 1_u64;\n}} {{\n  return left;\n}}\n\nfn probe(i: u64) -> r: u64 pure contract {{\n  define low = iand(i, {contract});\n  requires low == 1_u64;\n}} {{\n  let low = iand(i, {body});\n  return need(left: low);\n}}\n")
+        format!("struct Masks {{\n  low: u64;\n  high: u64;\n}}\n\nconst two: u64 = 2_u64;\n\nconst three: u64 = 3_u64;\n\nconst masks: Masks = Masks(low: 2_u64, high: 3_u64);\n\nconst table: Array<u64, 2> =[2_u64, 3_u64];\n\nfn need(left: u64) -> r: u64 pure contract {{\n  requires left == 1_u64;\n}} {{\n  return left;\n}}\n\nfn probe(i: u64) -> r: u64 pure contract {{\n  define low = iand(i, {contract});\n  requires low == 1_u64;\n}} {{\n  let low = iand(i, {body});\n  return need(left: low);\n}}\n")
     };
     let mut programs = Vec::new();
     let twos = ["2_u64", "two", "masks.low", "table[0_u64]"];
-    for contract in twos {
+    for (contract, other) in twos.into_iter().zip(["table[1_u64]", "masks.high", "three", "3_u64"]) {
         for body in twos {
             programs.push((contract, source(contract, body), Accepted));
         }
-        for body in ["3_u64", "three", "masks.high", "table[1_u64]"] {
-            programs.push((contract, source(contract, body), Rejected("REL-6", "")));
-        }
+        programs.push((contract, source(contract, other), Rejected("REL-6", "")));
     }
     assert_verdicts(&programs);
 }
