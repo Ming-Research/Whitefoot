@@ -623,16 +623,16 @@ program's, with host effects ordered by HOST-1, which stands apart in L12.
   family, OP, and the other rules pass unlisted; the new list does not allow
   that. With every part written it takes only `rule` entries, and each line
   outside has its reason.
-- The theorem table `proof/Whitefoot/theorems.txt` has one line per
-  statement: `STATEMENT PART proved THEOREM` or `STATEMENT PART open`. Each
-  statement is a `Prop` definition; a `proved` theorem's type is exactly that
-  statement; every theorem uses only Lean's three standard axioms, so an open
-  statement has no `sorry` placeholder.
+- Each statement is a `Prop` definition. It is proved when a theorem's type is
+  exactly that statement, and open when it has its file under
+  `proof/Whitefoot/open/`; `lake exe theorems` fails on a statement with
+  neither or both. Every theorem uses only Lean's three standard axioms, so an
+  open statement has no `sorry` placeholder.
 
 **P14's check.** The top theorems instantiate this project's machine and
 acceptance judgment, and every hypothesis inside them is proved.
 
-L1 builds the table's check, its `lake exe` target, the `StandardAxioms`
+L1 builds the statements' check, its `lake exe` target, the `StandardAxioms`
 prefix for the new library and the `proof.yml` path change to `spec/next/**`,
 a protected workflow. L1 delivers runnable fragments first; the full matrix of
 run cases is checked once the L parts it needs exist.
@@ -740,7 +740,7 @@ names the checker block whose merge moves it into the ledger (T6's is
 | C10 | one shared object per atomic statement in the new checker, from PR 523's code, with a map a field of a shared state |
 | the wiring C item | the comparison of this design, its observation record, and the two decisions above |
 | C13 | the overlay written into the manifest, with no owed case; the design tree brought to the new language, below; the repair of a `Bool` written alone, and for item 742 the changes to the manual and the safety claims, both in `MANUAL-AFTER-SWITCH.md` |
-| L1 | the theorem table's check, the `pending` line, the new library's axioms prefix, and the `proof.yml` path change |
+| L1 | the theorem check, the `pending` line, the new library's axioms prefix, and the `proof.yml` path change |
 | S7 | chapter 10's hand-offs in `CHAPTER-10.md`: the exclusions' destinations, the collected items' examples for T2 and T3, the map's ambiguous ids by case kind for T2, T3 and C5, the grammar split and the construct table's cells for S2 |
 | S8 | chapter 11's hand-offs in `CHAPTER-11.md`: the owner's answers and where each is written, 352 section 5's six examples traced to their rules, the collected items' examples for T1 to T3, the map's ambiguous ids by case kind, the certificate grammar for S2, the sources that use the retired step forms, and the repair C12 owes |
 

@@ -6,7 +6,7 @@ import Whitefoot.Rearrange
 # The statements of part L12
 
 The sentences of chapter 12 that state a consequence, each a closed `Prop`
-listed in `theorems.txt` with part L12, and the definitions they are stated
+of part L12, and the definitions they are stated
 over. The judgments of `Permission.lean` and `Sharing.lean` reach the machine
 through three parameters that other parts give once they exist: the view of
 each overlap site (part L2's construct table), which concrete places a view's
@@ -1606,6 +1606,12 @@ def StartedStrandIsolated : Prop :=
     ∀ (x : StrandId) (e : Event) (a : Access) (y : StrandId) (n : Nat) (name : String),
       x ≠ [] → IsContext m x → e ∈ m.trace.toList → e.kind = .access a →
       a.place.root = .binding (y, n) name → (x <+: e.strand ↔ x <+: y)
+
+/-! `AtomicExclusive`, `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites` and
+`ReadOnlyNeverWrites` speak of the machine's atomic statement, which holds one
+object. A statement that also names states that settle once [SHARE-2] has no
+row, so a program that runs one meets a reason of `StopOwner.unmodeled` and
+none of the four covers it. -/
 
 -- spec SHARE-3 e21f139e01feccd2
 -- spec SHARE-3 58ab9b2c85edb0e3

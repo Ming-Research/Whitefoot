@@ -5,7 +5,7 @@ import Whitefoot.TypeProof.Interface
 
 The proofs of `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`
 and `ExtentBounds`, each a theorem of namespace `Kernel` whose type is the
-statement, listed in `Whitefoot/theorems.txt` under this file. They are
+statement. They are
 facts of the position maps of TYPE-12's Subscript column and of the segment
 extent `L3.checkedExtent` computes, and take no other piece's statement as
 a premise.

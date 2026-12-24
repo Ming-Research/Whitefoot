@@ -4,6 +4,9 @@ import Whitefoot.Places
 /-!
 # The state and its meaning (STATE-1, STATE-3)
 
+The states and what they describe fill part L7's `Derivation`
+(`stateDerivation`).
+
 A state at a program point names its values and versions as nodes, gives
 each root a version, says which root each name in scope reads, and holds
 facts, each a relation of chapter 10 over the names of values with the
