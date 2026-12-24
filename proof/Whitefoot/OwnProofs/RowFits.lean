@@ -38,20 +38,20 @@ theorem constant_value (d : RowWhole C P Ty) {c : String} (root : z.root = .cons
 started, and a value of it but at the pending destinations. -/
 theorem entry_end (d : RowDone C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ t, holdsFitExcept d.R.tc d.store t x d.ctl.pendingDest = true ∧
-      typedAt d.R.tc d.store (startTy d) t x = true := by
+      typedAt d.R.tc d.store (startTy d.toRowContext) t x = true := by
   obtain ⟨t, fit, typed⟩ := entry_target d rowEntriesTyped hx
-  obtain ⟨_, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d hx
+  obtain ⟨_, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d.toRowContext hx
   refine ⟨t, fit, ?_⟩
-  rw [EntriesTyped.typedAt_root (EntriesTyped.rootTy_kept d d.finalBoundary row saved hz)] at typed
+  rw [EntriesTyped.typedAt_root (EntriesTyped.rootTy_kept d.toRowContext d.finalBoundary row saved hz)] at typed
   exact typed
 
 /-- An entry target counted as a filled slot when the row starts is one when
 it ends. -/
 theorem entry_filled (d : RowDone C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
-    slotFilled d.R.tc d.store (startTy d) x = slotFilled d.R.tc d.m.store (startTy d) x := by
-  rw [← EntryOccupancy.occupancy_kept d d.finalBoundary hx]
-  obtain ⟨_, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d hx
-  have root := EntriesTyped.rootTy_kept d d.finalBoundary row saved hz
+    slotFilled d.R.tc d.store (startTy d.toRowContext) x = slotFilled d.R.tc d.m.store (startTy d.toRowContext) x := by
+  rw [← EntryOccupancy.occupancy_kept d.toRowContext d.finalBoundary hx]
+  obtain ⟨_, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d.toRowContext hx
+  have root := EntriesTyped.rootTy_kept d.toRowContext d.finalBoundary row saved hz
   rcases EntryOccupancy.slot_cases (tc := d.R.tc) x with always | ⟨p, j, rfl⟩
   · rw [always, always]
   · exact EntryOccupancy.slotFilled_same (EntryOccupancy.storageAt_root (q := p) root.symm) fun _ _ => rfl
@@ -67,11 +67,11 @@ private theorem no_slots {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
 each of which has a typed position when the row ends, holds one then but at
 `L` and the places the row's control writes. -/
 theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ rowHoles d.m.store d.b d.f.act [])
-    (kept : k.kept z) (typed : typedAt d.R.tc d.m.store (startTy d) U z = true)
+    (kept : k.kept z) (typed : typedAt d.R.tc d.m.store (startTy d.toRowContext) U z = true)
     (fit : holdsFitExcept d.R.tc d.m.store U z L = true)
-    (holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d) t q = true) :
+    (holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d.toRowContext) t q = true) :
     holdsFitExcept d.R.tc d.store U z (d.ctl.pendingDest ++ L) = true := by
-  have law := lawful d.toRowRun
+  have law := lawful d.toRowWhole
   by_cases exempt : (exemptUnder z (d.ctl.pendingDest ++ L)).contains [] = true
   · exact holdsFit_of_exempt exempt
   have free : ∀ h ∈ d.ctl.pendingDest ++ L, h.covers z = false := fun h mem =>
@@ -86,7 +86,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
   · obtain ⟨c, root⟩ := const
     refine holdsFit_mono (L := L) (fun h mem => List.mem_append_right _ mem) ?_
     unfold holdsFitExcept at fit ⊢
-    rw [constant_value d.toRowRun root]
+    rw [constant_value d.toRowWhole root]
     exact fit
   have nc : ∀ c, z.root ≠ .constant c := fun c root => const ⟨c, root⟩
   have chain := final_chain respects
@@ -104,7 +104,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
     · subst same
       obtain rfl := Option.some.inj (endTyped.symm.trans addressE)
       exact toEnd fitE
-    · obtain ⟨T, typedS, fitS⟩ := EntryOccupancy.entry_fit d mem
+    · obtain ⟨T, typedS, fitS⟩ := EntryOccupancy.entry_fit d.toRowContext mem
       have filled := EntryOccupancy.filled_of_fit (CallFill.address_of_typed ncE typedS) fitS (by simp) cover same
         ⟨v, value⟩
       refine toEnd (project law fitE addressE endTyped cover (fun n lt => ?_)
@@ -133,7 +133,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
       refine ⟨toEnd fitX, ?_⟩
       rw [entry_filled d hx]
       refine EntryOccupancy.filled_of_fit startTyped fit (fun h mem => freeX h (List.mem_append_right _ mem)) cover ?_
-        (EntryOccupancy.entry_present d hx)
+        (EntryOccupancy.entry_present d.toRowContext hx)
       rintro rfl
       have no := none_ _ hx
       rw [ov_covers_refl] at no

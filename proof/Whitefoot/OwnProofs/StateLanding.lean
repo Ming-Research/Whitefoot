@@ -465,7 +465,7 @@ theorem input_user (d : RowWhole C P Ty) {g : Holder Ty} (mem : g ∈ d.input.ho
   have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
   have declared := FirstEvent.declared_at names typed d.body hj (Realized.ins_of_stateAt d.body d.state)
   obtain ⟨_, hd⟩ := RowTail.isRef_decl (declared g mem)
-  exact RowTail.decl_not_machine d hd
+  exact RowTail.decl_not_machine d.toRowRun hd
 
 /-- An ordinary row records no binding of an entry target. -/
 theorem no_entry_bind (d : RowWhole C P Ty) (x : String) (ts : List Place) (base : RefSupport) :
@@ -1392,7 +1392,7 @@ theorem unbound_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (
   have gname : g'.name = r := by simpa using List.find?_some hf
   obtain ⟨_, _, isRef⟩ := RowBinding.holder_shape hh
   obtain ⟨_, decl⟩ := RowTail.isRef_decl isRef
-  have user : machineName r = false := RowTail.decl_not_machine d decl
+  have user : machineName r = false := RowTail.decl_not_machine d.toRowRun decl
   obtain ⟨held, ts, get, ht, sl⟩ := sst
   have start := snapshot_binding d he hx user look snap get ht
   have free : g'.name ∉ pre.flatMap refWrites := by
@@ -1453,7 +1453,7 @@ theorem start_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev
     exact src_resolve d hh hf (unbound_src d tin he hx hh hf valid' look snap sst)
   · exact Or.inl (entry_start d he hx snap sst)
   · obtain ⟨q, hq, qr⟩ := named
-    exact absurd (qr.trans root) (RowTail.place_not_state d emem hq z)
+    exact absurd (qr.trans root) (RowTail.place_not_state d.toRowRun emem hq z)
 
 /-- A key set a capture inherits through its place's start has an origin
 through the place's locations and key sets. -/
@@ -1518,7 +1518,7 @@ theorem fresh_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev
           (d.snapshot (d.captures pre).accesses) e g.name, ∀ o, q.root = .state o →
         Src d g.targets g.dependencies o := by
   have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
-  have formed := event_formed d emem
+  have formed := event_formed d.toRowRun emem
   have clean := clean_at d he
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) emem).1
   obtain ⟨snap, p, hp, res⟩ := captureSelection_parts form
@@ -1558,7 +1558,7 @@ theorem kept_step (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev
     fun b hb => capture_matched d ⟨post, by rw [he]; simp⟩ hb
   rw [captures_snoc] at matched ⊢
   have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
-  have good := h.1.event _ e (event_formed d emem)
+  have good := h.1.event _ e (event_formed d.toRowRun emem)
   refine ⟨good, ?_⟩
   intro g hg valid b found
   have hg' : g ∈ (evStep d.context (d.captures pre).input e).1.holders := hg
@@ -2034,7 +2034,7 @@ theorem named_origin (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List 
   obtain ⟨_, decl⟩ := RowTail.isRef_decl isRef
   have user : machineName g.name = false := by
     rw [gname]
-    exact RowTail.decl_not_machine d decl
+    exact RowTail.decl_not_machine d.toRowRun decl
   have notBinder : ∀ q gs, Ev.atomicBegin g.name q gs ∉ d.node.evs := by
     intro q gs mem
     have only := alone d mem rfl
@@ -2065,7 +2065,7 @@ theorem place_origin (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List 
   · simp [List.lookup] at look
   · exact named_origin d tin he quiet hh valid sst
   · exact Or.inr (entry_logged d sst)
-  · exact absurd root (RowTail.place_not_state d emem hp z)
+  · exact absurd root (RowTail.place_not_state d.toRowRun emem hp z)
 
 /-- A key set a reference argument's place inherits in the store the row
 leaves lies only in states with an origin. -/

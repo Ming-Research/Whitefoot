@@ -58,7 +58,7 @@ private theorem return_quiet (d : RowDone C P Ty) {results : List Owned} (ctl : 
 
 /-- The callers give a root they name the type the whole stack gave it. -/
 private theorem same_type (h : Here d callers above g rest fn r b a) {x : Root} (foot : Foot d.R (g :: rest) x) :
-    d.R.rootTy callers d.store x = startTy d x := by
+    d.R.rootTy callers d.store x = startTy d.toRowContext x := by
   rw [row_types h.stack fun _ hx => hx]
   exact callers_type h.stack (h.outside foot)
 
@@ -71,14 +71,14 @@ private def unedited : StoreEdits.Limits where
 /-- A caller that agrees with the store the row left under the types of the
 whole stack agrees with it under those of the callers. -/
 private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet : d.node.beginsAtomic = false)
-    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true)
+    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
     (nd : (d.store.roots.map (·.1)).Nodup) {tr : History}
     (old : frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy d.st.frames d.store) b g.act L [] a = true) :
     frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy callers d.store) b g.act L [] a = true := by
-  rw [RowShares.boundary_types d quiet d.finalBoundary] at old
-  have carries : WaitingKept.Carries unedited d.R.tc (d.R.val d.m g) (startTy d) (d.R.rootTy callers d.store) d.store d.store
+  rw [RowShares.boundary_types d.toRowContext quiet d.finalBoundary] at old
+  have carries : WaitingKept.Carries unedited d.R.tc (d.R.val d.m g) (startTy d.toRowContext) (d.R.rootTy callers d.store) d.store d.store
       tr tr b g.act a L L :=
-    { law := RowEdits.lawful d.toRowRun
+    { law := RowEdits.lawful d.toRowWhole
       chain := .refl
       nd
       ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
@@ -277,7 +277,7 @@ private theorem result_agrees (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ct
             SavedKeys.RefsFrom.row d.reached d.running d.ran ne _ w ts (Store.root?_of_dropActivation root) targets,
             ho⟩ q (by rw [saved]; exact List.mem_cons_self)
       write :=
-        { law := RowEdits.lawful d.toRowRun
+        { law := RowEdits.lawful d.toRowWhole
           put, fixed, position, fit
           ranges := RootKept.dropActivation_ranges d.f.act
             (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2

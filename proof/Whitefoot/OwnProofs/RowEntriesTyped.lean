@@ -500,8 +500,8 @@ theorem rowEntriesTyped_of_tails (tails : RowTailSelections) : RowEntriesTyped :
     | own => rfl
     | ref =>
       refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
-      · exact EntriesTyped.entry_or d param
-      · exact EntriesTyped.temp_after d tails param
+      · exact EntriesTyped.entry_or d.toRowContext param
+      · exact EntriesTyped.temp_after d.toRowContext tails param
 
 /-- Part 4d (#1573): `RowEntriesTyped`. -/
 theorem rowEntriesTyped : RowEntriesTyped := rowEntriesTyped_of_tails rowTailSelections

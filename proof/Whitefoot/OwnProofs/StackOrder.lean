@@ -875,7 +875,7 @@ private theorem runRefs [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.store) : 
       intro root ts base hm
       rcases records.2 x root ts base hm with tr | atm | ⟨pre, e, post, i, name, events, binder, hr, src⟩
       · obtain ⟨k, _, _, hr, _, outside, baseOut, keysOut, ⟨l, hl⟩, sa, p, sels⟩ :=
-          RowPrefixReferencesProof.tail_record d (h.passed d.f.act) tr
+          RowPrefixReferencesProof.tail_record d.toRowRun (h.passed d.f.act) tr
         exact ⟨d.f.act, tempName "arg" k, hr, tail_targets (h.closed d.f.act) (Le.refl _) hl,
           argSelectors_keys (h.closed d.f.act) (h.keys d.f.act) (Le.refl _) sels,
           fun _ => ⟨outside, places_outside baseOut keysOut⟩⟩

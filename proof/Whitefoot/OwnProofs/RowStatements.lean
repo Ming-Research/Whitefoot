@@ -69,7 +69,7 @@ as they were. -/
 theorem join_silent {e : Ev Ty} (last : d.node.evs.getLast? = some e) (join : e = .join ∨ ∃ x, e = .joinOne x) :
     d.store = d.m.store ∧ d.events = [] := by
   have only : d.node.evs = [e] :=
-    StateLanding.alone d.toRowRun (Ev.mem_of_getLast? last) (by rcases join with rfl | ⟨x, rfl⟩ <;> rfl)
+    StateLanding.alone d.toRowWhole (Ev.mem_of_getLast? last) (by rcases join with rfl | ⟨x, rfl⟩ <;> rfl)
   have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have access := acts.1.2
@@ -165,10 +165,10 @@ theorem atomicBegin_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAg
   rw [ctl] at res after below goes
   obtain ⟨_, x, q, gs, last⟩ := goes
   have mem := Ev.mem_of_getLast? last
-  have only := StateLanding.alone d.toRowRun mem rfl
+  have only := StateLanding.alone d.toRowWhole mem rfl
   -- no statement is open at the begin, so the state on entry holds no valid reference by its binding's name
-  have binder := StateLanding.begin_binder d.toRowRun mem
-  obtain ⟨lj, out, label, opens, _⟩ := StateLanding.alone_labels d.toRowRun atomicStackHolds frames only
+  have binder := StateLanding.begin_binder d.toRowWhole mem
+  obtain ⟨lj, out, label, opens, _⟩ := StateLanding.alone_labels d.toRowWhole atomicStackHolds frames only
     (StateLanding.atomic_of_binder binder)
   obtain ⟨rfl, _⟩ := StateLanding.begin_open opens
   have tracked := StateHeld.tracked_in atomicStackHolds d.reached d.running frames d.fn d.j d.b d.input d.point

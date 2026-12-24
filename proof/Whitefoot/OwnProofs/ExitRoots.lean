@@ -510,7 +510,7 @@ theorem inherited (d : RowWhole C P Ty) {a : ActId} {name : String}
   rcases d.source_records.2 w _ _ _ record with tr | atomic |
       ⟨pre, e, post, i, y, split, binder, eq, _⟩
   · obtain ⟨i, _, _, eq, _⟩ :=
-      RowPrefixReferencesProof.tail_record d (StackOrder.passedOutsideAt d.reached d.f.act) tr
+      RowPrefixReferencesProof.tail_record d.toRowRun (StackOrder.passedOutsideAt d.reached d.f.act) tr
     obtain ⟨ea, en⟩ := Root.binding.inj eq
     have user := (free ea).2
     rw [en, Creation.argument_machine i] at user

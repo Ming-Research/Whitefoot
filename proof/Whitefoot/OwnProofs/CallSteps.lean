@@ -169,7 +169,7 @@ private theorem RowDone.updateClear (d : RowDone C P Ty)
     rw [out] at hz
     obtain ⟨live, passed⟩ := survivesUpdate ok hz hv
     obtain ⟨G, s, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
-    obtain ⟨l, hl, left, mem, chosen⟩ := CallAccess.selectedTarget (d := d)
+    obtain ⟨l, hl, left, mem, chosen⟩ := CallAccess.selectedTarget (d := d.toRowContext)
       (split_last last) cut good shared (updateReady ok) pending selected matched
     obtain ⟨r, hr, right, held, other⟩ := RowComparison.holder good shared live hv
     have test := (RowComparison.compare facts chosen other).1 ((passed (by

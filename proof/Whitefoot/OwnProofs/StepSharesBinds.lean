@@ -198,7 +198,7 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
     unfold FrameSteps.Ready at ready
     simp only [hm, hfr] at ready
     have now : ReferenceNames.NamesAt R m.store f := ready.1.2.2
-    exact ReferenceNames.ordinary_names d.toRowRun (now fn j b at'.point at'.body)
+    exact ReferenceNames.ordinary_names d.toRowWhole (now fn j b at'.point at'.body)
   have mine : ∀ n, u.root? (.binding f.act n) = store.root? (.binding f.act n) := fun n => same s st hs _ fid
   have names' : ReferenceNames.Names u f.act b := by
     rintro y r ⟨held, ts, root, targets, sel⟩
@@ -438,7 +438,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
     (at'.unbegun fun _ _ _ eq => by cases eq)
   let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
-  have plain : ∀ z ∈ args, z.2.targets = none := StackOrder.arguments row.toRowRun
+  have plain : ∀ z ∈ args, z.2.targets = none := StackOrder.arguments row.toRowWhole
   -- the started strand's identity is new
   have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
   have fresh : ∀ y ∈ m.strands, y.id ≠ S.id := by

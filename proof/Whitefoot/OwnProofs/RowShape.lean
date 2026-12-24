@@ -1014,13 +1014,13 @@ theorem start_cut (cut : d.boundary [] s prior) : s = d.m.store ∧ prior = [] :
 /-- After the node's last event the row's end is shaped but at the pending
 destination. -/
 theorem shaped_end (d : RowDone C P Ty) {s : Store} {prior : List RowEvent}
-    (cut : d.boundary d.node.evs s prior) : BoundaryShaped d d.node.evs s := by
+    (cut : d.boundary d.node.evs s prior) : BoundaryShaped d.toRowContext d.node.evs s := by
   have last : d.snapshot (d.captures d.node.evs).accesses = some d.store :=
     (d.toRowRun.position_of_boundary _ _ _ d.finalBoundary).2.2.2.1
   have here : d.snapshot (d.captures d.node.evs).accesses = some s :=
     (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
   obtain rfl : s = d.store := Option.some.inj (here.symm.trans last)
-  have holes : boundaryHoles d d.node.evs = d.ctl.pendingDest := by simp [boundaryHoles]
+  have holes : boundaryHoles d.toRowContext d.node.evs = d.ctl.pendingDest := by simp [boundaryHoles]
   unfold BoundaryShaped
   rw [holes]
   refine ⟨?_, rowEntryTargetsFit C P Ty d, fun x t q hb hd ho => ?_⟩

@@ -74,15 +74,15 @@ theorem dependency_missed {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
     (events : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) {p : RPlace Ty} (place : p ∈ e.places)
     {l : Loc Ty} (hl : l ∈ resolve (d.captures pre).input p) {y : Sel}
     (left : RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l y) {q : Place} (hq : q ∈ y.places)
-    {z : Place} {r : Loc Ty} (selects : RowKeySets.Selects d G s z r)
+    {z : Place} {r : Loc Ty} (selects : RowKeySets.Selects d.toRowContext G s z r)
     (test : overlapsLoc d.R.tc d.context.proves l r = false) : q.covers z = false := by
   obtain ⟨_, w, vals, reads⟩ := selects
   obtain ⟨facts, roots⟩ := d.comparisonAt cut
   have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
   have mem : e ∈ d.node.evs := by rw [events]; simp
   have factsAt : RowComparison.Facts d.R.tc d.context.proves w d.m.store s d.f.act :=
-    ⟨facts.cells, facts.held, RowKeyEdits.answers_under d vals, fun _ _ _ _ ha hx hy =>
-      RowComparison.compared (RowKeyEdits.comparisons_under d w s (StatesApart.at_boundary d cut)) ha
+    ⟨facts.cells, facts.held, RowKeyEdits.answers_under d.toRowContext vals, fun _ _ _ _ ha hx hy =>
+      RowComparison.compared (RowKeyEdits.comparisons_under d.toRowContext w s (StatesApart.at_boundary d.toRowContext cut)) ha
         (hx.comparedAt roots) (hy.comparedAt roots)⟩
   have plain := SelectorIdentities.resolved (RowKeyEdits.prefix_separate d.toRowRun hp)
     (SelectorIdentities.headName_place (RowKeyEdits.node_named d.toRowRun e mem) place) _ hl
@@ -181,7 +181,7 @@ theorem entries_same (d : RowDone C P Ty) : ∀ n,
   d.toRowRun.boundary_invariant
     (Q := fun v => ∀ name, v.root? (.binding d.f.act (entryName name)) =
       d.m.store.root? (.binding d.f.act (entryName name)))
-    (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding d x name).trans (before name))
+    (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding d.toRowContext x name).trans (before name))
     d.finalBoundary
 
 /-- `typed_direct` of a call's typed arguments. -/
@@ -199,11 +199,11 @@ set of an argument. -/
 theorem tail_keys_apart (d : RowDone C P Ty) (tail : d.node.evs.any Ev.isTailCall = true) :
     argumentKeysApart d.store d.b d.f.act := by
   obtain ⟨⟨st0, args⟩, ta⟩ := StateLanding.tail_some d.context d.node.evs d.input tail
-  have prepared := StateLanding.tail_held d.toRowRun
+  have prepared := StateLanding.tail_held d.toRowWhole
   simp only [tailArgsHeld, ta] at prepared
   obtain ⟨pre, fn, writes, dest, post, events, _⟩ := StateLanding.tail_at d.context d.node.evs d.input ta
   have mem : Ev.call fn args writes dest true ∈ d.node.evs := by rw [events]; simp
-  obtain ⟨self, typed⟩ := StateLanding.call_typed d.toRowRun mem
+  obtain ⟨self, typed⟩ := StateLanding.call_typed d.toRowWhole mem
   subst self
   have noBegin : ∀ e ∈ d.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
     intro e he n p guard eq
@@ -216,10 +216,10 @@ theorem tail_keys_apart (d : RowDone C P Ty) (tail : d.node.evs.any Ev.isTailCal
   have good := RowEdit.prefix_good (d := d.toRowRun) cut.1
   obtain ⟨_, selected⟩ := rowTailSelections C P Ty d pre d.fn args writes dest post s prior events cut
   have exits := (RowTail.tail_split (post := post) (e := .call d.fn args writes dest true) rfl pre
-    (by rw [← events]; exact StateLanding.tail_ends d.toRowRun)).2
-  have total := RowTail.tail_total d events exits
-  have agree := RowTail.agree_between d events total (Nat.le_refl _) (by omega) (Nat.le_refl _)
-    (d.toRowRun.position_of_boundary pre s prior cut).2.2.2.1 (RowPrefixReferencesProof.final_snapshot d)
+    (by rw [← events]; exact StateLanding.tail_ends d.toRowWhole)).2
+  have total := RowTail.tail_total d.toRowContext events exits
+  have agree := RowTail.agree_between d.toRowContext events total (Nat.le_refl _) (by omega) (Nat.le_refl _)
+    (d.toRowRun.position_of_boundary pre s prior cut).2.2.2.1 (RowPrefixReferencesProof.final_snapshot d.toRowContext)
   have called : (Ev.call d.fn args writes dest true).calledRow d.R.prog = some (substRow d.b args 0, writes) := by
     simp [Ev.calledRow, d.body]
   intro z key e he cat j u declared q hq

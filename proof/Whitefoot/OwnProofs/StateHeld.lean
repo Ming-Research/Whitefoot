@@ -78,7 +78,7 @@ private theorem target_noDeref (mem : Ev.update p fn args ws ∈ d.node.evs) :
       targetConsumed d.context p, some p⟩
     (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp static
-  obtain ⟨x, _, _, facts⟩ := access_at_static d hi
+  obtain ⟨x, _, _, facts⟩ := access_at_static d.toRowRun hi
   obtain ⟨_, _, held, _⟩ := facts
   simp only [accessHeld] at held
   split at held

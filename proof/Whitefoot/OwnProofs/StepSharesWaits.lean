@@ -172,11 +172,11 @@ theorem begin_roots (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : L
     (only : d.node.evs = [.atomicBegin n p guard]) :
     ∀ r, r ≠ .binding d.f.act n → d.store.root? r = d.m.store.root? r := by
   intro r ne
-  have result := RowBinding.root_interval d (root := r) (first_snapshot d) (Nat.le_of_eq (Nat.zero_add _))
+  have result := RowBinding.root_interval d.toRowContext (root := r) (first_snapshot d) (Nat.le_of_eq (Nat.zero_add _))
     (fun y _ _ => by
       by_cases read : y.access.kind = .read
       · rw [y.advance.read_store read]
-      · obtain ⟨place, _⟩ := begin_write d only y read
+      · obtain ⟨place, _⟩ := begin_write d.toRowContext only y read
         rcases RowKept.edit_of_advance y.advance with same | ⟨_, edit, _⟩
         · rw [same]
         · rcases edit with same | ⟨v, put⟩

@@ -189,16 +189,16 @@ theorem ordinary_names (d : RowWhole C P Ty) (input : Names d.m.store d.f.act d.
   rcases d.source_records.2 w _ _ _ record with tr | atomic |
       ⟨pre, e, post, i, y, split, binder, eq, _⟩
   · obtain ⟨i, _, _, eq, _⟩ :=
-      RowPrefixReferencesProof.tail_record d (StackOrder.passedOutsideAt d.reached d.f.act) tr
+      RowPrefixReferencesProof.tail_record d.toRowRun (StackOrder.passedOutsideAt d.reached d.f.act) tr
     exact .inr (.inr ⟨i, (Root.binding.inj eq).2⟩)
   · obtain ⟨y, p, guards, last, eq⟩ := atomicBindMatches_root atomic
     rw [(Root.binding.inj eq).2]
     have binder : y ∈ d.b.atomicBinders :=
       List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode,
         List.mem_filterMap.mpr ⟨_, Ev.mem_of_getLast? last, rfl⟩⟩
-    exact .inl (RowEditEvents.atomic_ref d binder)
+    exact .inl (RowEditEvents.atomic_ref d.toRowRun binder)
   · rw [(Root.binding.inj eq).2]
-    exact .inl (RowBinding.binding_declared (d := d) (e := e) (by simp [split]) (List.mem_of_getElem? binder))
+    exact .inl (RowBinding.binding_declared (d := d.toRowRun) (e := e) (by simp [split]) (List.mem_of_getElem? binder))
 
 /-- A row keeps the names of its activation's references, and goes on in the
 same function. -/

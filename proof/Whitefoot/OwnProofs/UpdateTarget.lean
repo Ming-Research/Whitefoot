@@ -73,7 +73,7 @@ theorem row_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List
         exact absurd hr ov_mem_none
       | ref x => simp only [rootSel, held, kept name _ _ held rfl]
       | range x es => simp only [rootSel, held, kept name _ _ held rfl]
-  rcases WriteSource.location_source d under here entries with
+  rcases WriteSource.location_source d.toRowRun under here entries with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, known, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · exact .inl ⟨e, mem, writes, z, hz, cover⟩
   · refine .inr (.inl ⟨y, root, fun own => ?_⟩)
@@ -84,12 +84,12 @@ theorem row_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List
     rw [(d.capturePositions d.node.evs.dropLast).2.2.1]
     exact mem
   · have mem : Ev.update p fa args ws ∈ d.node.evs := Ev.mem_of_getLast? last
-    have good := RowBinding.state_good (d := d) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
+    have good := RowBinding.state_good (d := d.toRowRun) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
     rw [(d.capturePositions d.node.evs.dropLast).2.2.1] at good
     have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
-      (fun name eq => (RowTail.place_not_state d mem (p := p) (by simp [Ev.places]) name eq).elim) hl
+      (fun name eq => (RowTail.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
     have binder : y ∈ d.b.atomicBinders := state y ((Joins.known_root l).symm.trans known)
-    have start := WriteSource.binder_start d binder (fun z g begins => by
+    have start := WriteSource.binder_start d.toRowRun binder (fun z g begins => by
       rw [d.atomic_only begins] at last
       simp at last) d.finalBoundary bound
     obtain ⟨_, stack⟩ := d.running.2.2.2.2.2

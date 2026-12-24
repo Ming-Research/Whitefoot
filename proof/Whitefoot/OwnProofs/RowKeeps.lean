@@ -117,7 +117,7 @@ theorem Here.typed (H : Here d pre e post s prior) : evTyped d.R.tc d.R.prog d.f
   exact (callsTyped_at typed.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole H.mem)).1
 
 theorem Here.ok (H : Here d pre e post s prior) : RowOwners.EvOk d.context d.R.prog d.fn e :=
-  (RowOwners.row_facts d).2 e H.mem
+  (RowOwners.row_facts d.toRowRun).2 e H.mem
 
 theorem Here.clean (H : Here d pre e post s prior) : (evStep d.context (d.captures pre).input e).2 = [] :=
   RowShares.clean_at H.split
@@ -126,8 +126,8 @@ theorem Here.mid (H : Here d pre e post s prior) : Mid d pre s (d.captures pre).
   restricts := FirstEvent.Restricts.refl _
   inv := by
     rw [(d.capturePositions pre).2.2.1]
-    refine RowOwners.RInv.events (RowOwners.row_facts d).1 (prog := d.R.prog) (fn := d.fn) fun z hz => ?_
-    exact (RowOwners.row_facts d).2 z (by rw [H.split]; exact List.mem_append_left _ hz)
+    refine RowOwners.RInv.events (RowOwners.row_facts d.toRowRun).1 (prog := d.R.prog) (fn := d.fn) fun z hz => ?_
+    exact (RowOwners.row_facts d.toRowRun).2 z (by rw [H.split]; exact List.mem_append_left _ hz)
   nodup := (RowEdit.prefix_good (d := d.toRowRun) H.cut.1).liveNodup
   res := fun _ => rfl
   same := fun _ _ => rfl

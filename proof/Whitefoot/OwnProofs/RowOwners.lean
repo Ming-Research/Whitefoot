@@ -2633,7 +2633,7 @@ private theorem live {C P : Type} [Code C P] (d : RowDone C P Ty) :
   simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hmid, -⟩, -⟩, -⟩, htt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hf
   -- The facts the walk over the node's events reads.
-  obtain ⟨hinv, hok⟩ := row_facts d
+  obtain ⟨hinv, hok⟩ := row_facts d.toRowRun
   have hunder := nodeAccessesUnderRow hnode hrows
   have F : Facts (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.R.prog d.fn (d.R.val d.m d.f) d.m.store d.f.act
       d.ctl.pendingDest d.node.evs d.input (RowEvent.accesses d.events) :=

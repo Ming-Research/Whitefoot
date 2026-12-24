@@ -352,8 +352,8 @@ private theorem not_entry {x : RowAccess d.toRowRun} (writes : x.access.writes =
   obtain ⟨l, lmem, kind, root⟩ := local_location position eq
   have allowed : sa.kind != .read := by simpa [kind, Access.writes] using writes
   cases hs : sa.kind with
-  | write => exact (ReleaseOwners.ordinary_write_names d events mem hs lmem).1 name root
-  | consume => exact ReleaseOwners.ordinary_consume_names d events mem hs lmem name root
+  | write => exact (ReleaseOwners.ordinary_write_names d.toRowRun events mem hs lmem).1 name root
+  | consume => exact ReleaseOwners.ordinary_consume_names d.toRowRun events mem hs lmem name root
   | read => simp [hs] at allowed
 
 private theorem after_cut (x : RowAccess d.toRowRun) :
@@ -909,7 +909,7 @@ private theorem prepared_shape {x : RowAccess d.toRowRun} {i : Nat} {name : Stri
   obtain ⟨pre, e, sa, position⟩ := x.positions.1
   obtain ⟨post, events, mem⟩ := event_access position
   obtain ⟨l, lmem, kind, locRoot⟩ := local_location position root
-  obtain ⟨fn, args, writes, dest, rfl⟩ := (ReleaseOwners.ordinary_write_names d events mem
+  obtain ⟨fn, args, writes, dest, rfl⟩ := (ReleaseOwners.ordinary_write_names d.toRowRun events mem
     (kind.trans write) lmem).2 i locRoot
   obtain ⟨_, left, right, _, list, offset⟩ := position
   have atAccess : (evAccesses d.context (d.captures pre).input pre.length

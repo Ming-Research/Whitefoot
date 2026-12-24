@@ -38,8 +38,8 @@ theorem level (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fram
     (structural : ∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) above (g :: rest) p)
     (old : d.R.SuspendedAgree d.m d.st.frames holes above (g :: rest)) :
     ∃ fn r b a, Here d callers above g rest fn r b a ∧
-      (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a) ∧
-      frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act (holes ++ above.dests) [] a = true := by
+      (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a) ∧
+      frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act (holes ++ above.dests) [] a = true := by
   simp only [Realized.SuspendedAgree] at old
   obtain ⟨agree, waiting, _, _⟩ := old
   obtain ⟨fn, r, b, a, waits⟩ := waits_of d.reached waiting
@@ -71,8 +71,8 @@ theorem here_at (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fr
       (∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) top low p) →
       d.R.SuspendedAgree d.m d.st.frames holes top low → (above :: g :: rest) <:+ (top :: low) →
       ∃ fn r b a, Here d callers above g rest fn r b a ∧
-        (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a) ∧
-        ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act L [] a = true
+        (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a) ∧
+        ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true
   | [], _, _, _, _, _, _, sub => absurd sub.length_le (by simp)
   | z :: low, holes, top, suffix, apart, structural, old, sub => by
     obtain ⟨fn, r, b, a, here, share, agree⟩ := level d stack suffix apart structural old

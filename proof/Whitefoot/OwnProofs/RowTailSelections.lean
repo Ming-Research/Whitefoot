@@ -1321,9 +1321,9 @@ theorem rowTailSelections : RowTailSelections := by
   rw [hsplit] at ends
   obtain ⟨_, hpost⟩ := tail_split (post := post) (e := .call fn args writes dest true) rfl pre ends
   -- The positions: the preparation's store is the one the row leaves.
-  have total := tail_total d hsplit hpost
+  have total := tail_total d.toRowContext hsplit hpost
   have stopEq := tail_stop d.toRowRun pre (.call fn args writes dest true)
-  have final := RowPrefixReferencesProof.final_snapshot d
+  have final := RowPrefixReferencesProof.final_snapshot d.toRowContext
   obtain ⟨count, source, prepared, hsource, hprepared, matchArgs⟩ :=
     d.preparation_positions d.savedSelections pre fn args writes dest post hsplit
   have stopTotal : (d.captures (pre ++ [.call fn args writes dest true])).accesses =
@@ -1342,7 +1342,7 @@ theorem rowTailSelections : RowTailSelections := by
   have callMem : Ev.call fn args writes dest true ∈ d.node.evs := by
     rw [hsplit]
     exact List.mem_append_right _ List.mem_cons_self
-  obtain ⟨fnEq, typedArgs⟩ := call_typed d callMem
+  obtain ⟨fnEq, typedArgs⟩ := call_typed d.toRowContext callMem
   subst fnEq
   obtain ⟨p, hp⟩ := ref_arg typedArgs param
   have hmem : Arg.ref p ∈ args := List.mem_of_getElem? hp
@@ -1369,11 +1369,11 @@ theorem rowTailSelections : RowTailSelections := by
   have count' : (d.captures (pre ++ [.call d.fn args writes dest true])).accesses =
       (d.captures pre).accesses + (args.flatMap (argAccesses d.context (d.captures pre).input)).length +
         args.length := count
-  have A1 := agree_between d hsplit total (Nat.le_refl _) (Nat.le_add_right _ _) (by omega) hs hsource'
-  have A2 := agree_between d hsplit total (Nat.le_add_right _ _) (Nat.add_le_add_left takeLe _)
+  have A1 := agree_between d.toRowContext hsplit total (Nat.le_refl _) (Nat.le_add_right _ _) (by omega) hs hsource'
+  have A2 := agree_between d.toRowContext hsplit total (Nat.le_add_right _ _) (Nat.add_le_add_left takeLe _)
     (by omega) hnow hsource'
-  have A3 := agree_between d hsplit total (Nat.le_add_right _ _) (by omega) (Nat.le_refl _) hnow final
-  have A4 := agree_between d hsplit total (Nat.le_add_right _ _) (by omega) (Nat.le_refl _) hsource' final
+  have A3 := agree_between d.toRowContext hsplit total (Nat.le_add_right _ _) (by omega) (Nat.le_refl _) hnow final
+  have A4 := agree_between d.toRowContext hsplit total (Nat.le_add_right _ _) (by omega) (Nat.le_refl _) hsource' final
   -- The resolution after the operands, from its start.
   have srcFold : (writtenSteps d.context p).2.foldl (fun (acc : Option Sel) a => acc.bind fun sel =>
       formationStep d.context.tc (d.R.val d.m d.f) source sel a) (startSel d.context source d.f.act [] p) =
@@ -1391,20 +1391,20 @@ theorem rowTailSelections : RowTailSelections := by
     -- At the event's input.
     have atS : resolveFormation d.context (d.R.val d.m d.f) s d.f.act [] p = some x := by
       unfold resolveFormation
-      rw [resolve_split, start_agree d A1 notState, hz]
+      rw [resolve_split, start_agree d.toRowContext A1 notState, hz]
       exact fold_congr _ z x nd srcFold (anchorEq A1.symm)
     -- At the argument's operand, with the node's earlier bindings.
     have freshNow := RowEdit.fresh_resolves hy
-    rw [resolve_split, start_now d hsplit cut A1 A2 A4 entryEnd notState (by rw [hz]; simp)] at freshNow
+    rw [resolve_split, start_now d.toRowContext hsplit cut A1 A2 A4 entryEnd notState (by rw [hz]; simp)] at freshNow
     rw [hz] at freshNow
     have toNow := fold_congr _ z x nd srcFold (anchorEq A2.symm)
     have yx : y = x := Option.some.inj (freshNow.symm.trans toNow)
     rw [yx] at hy ty
     -- The type in the store the row leaves.
     have typedEnd : RowEdit.selectionTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
-      rw [← rootTy_agree d A3, ← typed_congr (anchorEq A3)]
+      rw [← rootTy_agree d.toRowContext A3, ← typed_congr (anchorEq A3)]
       exact ty
-    refine ⟨p, v, x, hp, hv, hvx, atS, nd, holder_valid d hsplit hmem, typedEnd, now, source, d.store,
+    refine ⟨p, v, x, hp, hv, hvx, atS, nd, holder_valid d.toRowContext hsplit hmem, typedEnd, now, source, d.store,
       hnow, hy, hsource, hx, ?_, hv⟩
     rw [stopTotal]
     exact final

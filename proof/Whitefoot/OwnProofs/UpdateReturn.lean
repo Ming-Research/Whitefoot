@@ -314,8 +314,8 @@ when the row starts. -/
 theorem callers_here (stack : d.st.frames = d.f :: callers)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (suffix : (above :: g :: rest) <:+ d.st.frames) :
     ∃ fn r b a, Here d callers above g rest fn r b a ∧
-      (∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true) ∧
-      ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act L [] a = true :=
+      (∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true) ∧
+      ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true :=
   let ⟨fn, r, b, a, here, share, agree⟩ :=
     Suspended.here_at d stack callers [] d.f (by rw [stack]; exact List.suffix_refl _)
       (fun _ entry => .inl (entry_writes (view := id) entry))
@@ -363,7 +363,7 @@ theorem drop_types (stack : d.st.frames = d.f :: callers) {gs : List (Frame P)} 
 stack that it has with the running frame above: a state has another only
 through the binding of a statement that frame has open. -/
 theorem callers_type (stack : d.st.frames = d.f :: callers) {x : Root} (out : RowEdits.Outside d x) :
-    d.R.rootTy callers d.m.store x = startTy d x := by
+    d.R.rootTy callers d.m.store x = startTy d.toRowContext x := by
   change _ = d.R.rootTy d.st.frames d.m.store x
   rw [stack]
   cases x with
@@ -424,7 +424,7 @@ theorem root {x : Root} (out : ∀ n, x ≠ .binding d.f.act n) : y.store.root? 
 
 /-- The callers declare the types of their roots as the whole stack did when
 the row started. -/
-theorem types {x : Root} (out : RowEdits.Outside d x) : d.R.rootTy callers y.store x = startTy d x := by
+theorem types {x : Root} (out : RowEdits.Outside d x) : d.R.rootTy callers y.store x = startTy d.toRowContext x := by
   rw [k.store, drop_types k.stack fun _ hx => hx, row_types k.stack fun _ hx => hx]
   exact callers_type k.stack out
 
@@ -472,7 +472,7 @@ theorem binding (x : String) : y.store.root? (.binding g.act x) = d.store.root? 
 
 theorem machine : SameMachine d.m.store y.store g.act := fun n special => (k.binding h n).trans (h.machine n special)
 
-theorem known (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true)
+theorem known (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
     {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) : ∃ w : RowSelection Ty,
       w.Known d.R.tc (d.R.val d.m g) g.act y.store (d.R.rootTy callers y.store) b z := by
   obtain ⟨w, before, after⟩ := h.known_after share mem valid
@@ -502,7 +502,7 @@ theorem named (x : String) (p : Place) (ks : List Place)
 /-- The frame agrees after the write, where the place written is in none of its
 bindings that is not live and no proper ancestor of an entry target it
 reaches. -/
-theorem frame (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true)
+theorem frame (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
     (dead : ∀ x, x ∉ a.live → q.root ≠ .binding g.act x)
     (entries : ∀ x, b.inRow x = true → ∀ w, d.m.store.root? (.binding g.act (entryName x)) = some w →
       ∀ z ∈ w.targets.getD [], Protected q z)
@@ -558,7 +558,7 @@ theorem saved (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q) (hp :
     have out : RowEdits.Outside d q.root := by
       rw [root]
       exact h.outside (Foot.own x)
-    have typedQ : typedAt d.R.tc y.store (startTy d) ty q = true := by
+    have typedQ : typedAt d.R.tc y.store (startTy d.toRowContext) ty q = true := by
       rw [EntriesTyped.typedAt_root (k.types out).symm]
       exact k.write.typed
     have whole := h.primitive_whole decl prim root typedQ

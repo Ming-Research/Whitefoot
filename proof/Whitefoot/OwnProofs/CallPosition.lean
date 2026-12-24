@@ -53,7 +53,7 @@ theorem update {C P : Type} [Code C P] {r : RowDone C P Ty}
     intro g live valid
     obtain ⟨_, _, x, read, _⟩ := RowComparison.holder good shared live valid
     exact ⟨x, read⟩
-  exact SlotFilled.fresh (r := r) cut held (FirstEvent.access access) (fun name _ => roots name) noPart
+  exact SlotFilled.fresh (r := r.toRowContext) cut held (FirstEvent.access access) (fun name _ => roots name) noPart
     checked mem
 
 end Kernel.CallPosition
