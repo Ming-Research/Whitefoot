@@ -164,8 +164,8 @@ theorem host_call (d : RowContext C P Ty) {name : String} {args : List Owned} {w
     simp only [evTyped, body, Bool.and_eq_true] at typed
     obtain ⟨check, len⟩ := checked (c := d.context) (st := d.m.store) (lead := []) typed.1.1 kept
       (call_actuals accepted) (fun _ _ _ h => by cases h) all.matched
-    refine ⟨⟨_, f, ws', cb, _, last, rfl, body, by simp [Ev.calledRow, body, callActuals, callOffset], check, len, ⟨_, _, _, _, ctl⟩,
-      all.written, all.holds, all.apart, all.typed, .inl ?_⟩⟩
+    refine ⟨⟨_, f, ws', cb, _, last, rfl, body, by simp [Ev.calledRow, body, callActuals, callOffset], check, len,
+      ⟨_, _, _, _, ctl⟩, all.written, all.holds, all.apart, all.typed, .inl ?_⟩⟩
     rcases control with ⟨f', eargs', ws, y, last', _, place⟩ | ⟨_, _, _, _, last', _⟩
     · obtain ⟨rfl, rfl, rfl, rfl, _⟩ := Ev.call.inj (Option.some.inj (last.symm.trans last'))
       exact ⟨_, y, rfl, place⟩
@@ -185,8 +185,9 @@ theorem host_call (d : RowContext C P Ty) {name : String} {args : List Owned} {w
           obtain rfl : t = s := Option.some.inj (first.symm.trans hs)
           exact fit
         | succ k => simp at hw) all.matched
-    refine ⟨⟨_, f, ws', cb, _, last, rfl, body, by simp [Ev.calledRow, body, callActuals, callOffset], check, len, ⟨_, _, _, _, ctl⟩,
-      all.written, all.holds, all.apart, all.typed, .inr ⟨p, eargs, v, rfl, update_place hit, hit, tags, x, u, _, own, ?_⟩⟩⟩
+    refine ⟨⟨_, f, ws', cb, _, last, rfl, body, by simp [Ev.calledRow, body, callActuals, callOffset], check, len,
+      ⟨_, _, _, _, ctl⟩, all.written, all.holds, all.apart, all.typed, .inr ⟨p, eargs, v, rfl, update_place hit, hit,
+        tags, x, u, _, own, ?_⟩⟩⟩
     have same : t = u := by simpa [own] using first.symm
     rw [← same]
     exact fit
@@ -265,7 +266,8 @@ theorem address {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.
   have distinct := boundNames_nodup d.reached.1.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? h.body)
   have decl := StructuralRow.param_decl distinct (List.mem_of_getElem? param)
   have checked := List.all_eq_true.mp h.typed r inRow
-  simp only [cat, show (RowCat.writes != .writes) = false from rfl, Bool.false_or, index, Option.bind_some, held] at checked
+  simp only [cat, show (RowCat.writes != .writes) = false from rfl, Bool.false_or, index, Option.bind_some,
+    held] at checked
   rw [type'] at type
   cases v with
   | owned => cases sel
@@ -310,7 +312,8 @@ theorem writes_from {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.t
   refine ⟨from', fun t type parts => structural (row.structural ?_ place ?_)⟩
   · exact boundNames_nodup d.reached.1.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? h.body)
   have checked := List.all_eq_true.mp h.typed r inRow
-  simp only [cat, show (RowCat.writes != .writes) = false from rfl, Bool.false_or, index, Option.bind_some, held] at checked
+  simp only [cat, show (RowCat.writes != .writes) = false from rfl, Bool.false_or, index, Option.bind_some,
+    held] at checked
   rw [type'] at type
   cases v with
   | range b es ks =>
