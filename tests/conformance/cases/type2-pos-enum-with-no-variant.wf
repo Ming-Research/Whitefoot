@@ -2,7 +2,7 @@ enum Never {
 }
 
 fn keep(n: u64) -> result: Result<u64, Never> pure {
-  return Ok(value: n);
+  return Ok<u64, Never>(value: n);
 }
 
 fn main() -> status: std::process::ExitStatus pure {

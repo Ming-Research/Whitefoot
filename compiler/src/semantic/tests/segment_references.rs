@@ -62,8 +62,7 @@ fn written_before_another() -> result: u64 pure {
 fn each_its_own(s: &Segments<u64>) -> result: unit writes(s) {
   let count = s^.len;
   for (i in 0_u64..count) {
-    let run = &s^[i];
-    fill(item: i, window: run);
+    fill(item: i, window: &s^[i]);
   }
   return unit;
 }
