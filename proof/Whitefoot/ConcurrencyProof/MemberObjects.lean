@@ -178,7 +178,7 @@ inductive ObjectUse (u n : Machine P) (src : StepSource) (o : ObjId) (k : EvKind
   | counts (eq : k = .share o ∨ k = .atomicBegin o ∨ k = .handleEnd o ∨ k = .close o) (counted : HeldLive.Counted u o)
   | statement {x : Strand P} (eq : k = .atomicEffect o ∨ k = .atomicEnd o)
       (look : u.strand? src.concerns = some x)
-      (holds : Holds x o) (counted : HeldLive.Counted u o)
+      (holds : HeldLive.Holds x o) (counted : HeldLive.Counted u o)
   | over {b : Bool} (eq : k = .endOfLife o b) (owes : Owing u src o)
 
 theorem live_counted (h : u.liveAt o = true) {x : HandleHolder} (counted : HandlesCountedIn u)
@@ -255,7 +255,7 @@ theorem objectUse (moves : HandlesMove) (reach : Reaches c env (Machine.start c)
     exact .made rfl fresh there
   | effect mode =>
     obtain rfl := named rfl
-    have holds : Holds x _ := .inr (by rw [mode]; simp [Mode.begun])
+    have holds : HeldLive.Holds x _ := .inr (by rw [mode]; simp [Mode.begun])
     exact .statement (.inl rfl) look holds (heldCounted counted (all x mem _ holds) mem holds)
   | complete held =>
     obtain rfl := named rfl

@@ -259,7 +259,7 @@ theorem Good.reached (good : Good c env m) (look : m.strand? s = some x) (active
     (holds : o ∈ x.reach.holding) : HeldLive.Counted m o :=
   reach_counted good.reach good.counted good.all (List.mem_of_find?_eq_some look) active holds
 
-theorem Good.holds (good : Good c env m) (look : m.strand? s = some x) (holds : Holds x o) : HeldLive.Counted m o :=
+theorem Good.holds (good : Good c env m) (look : m.strand? s = some x) (holds : HeldLive.Holds x o) : HeldLive.Counted m o :=
   have mem := List.mem_of_find?_eq_some look
   heldCounted good.counted (good.all x mem o holds) mem holds
 
@@ -274,7 +274,7 @@ theorem zero_there (h : OtherStep.Zero m o) : m.obj? o ≠ none := by
   simp
 
 theorem begun_holds {h : Atomic} {seen : List (Held × Nat)} {next : P} (mode : x.mode = .atomic o h seen next) :
-    Holds x o := .inr (by rw [mode]; simp [Mode.begun])
+    HeldLive.Holds x o := .inr (by rw [mode]; simp [Mode.begun])
 
 /-- What both of two separated strands touch, one of which is in no atomic
 statement of its own, stands alike for them. -/
