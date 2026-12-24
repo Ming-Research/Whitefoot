@@ -250,14 +250,16 @@ def forkOf (prm : RowParams) (src : Source) (f : SourceFn) (srcs : List SourcePt
       | none => 0
     some { fn := f.name, pos, phase }
 
+/-- The set `seen` closed under `edges`, over at most `n` passes. -/
+def reachableGo (edges : List (SourcePt × SourcePt)) : Nat → List SourcePt → List SourcePt
+  | 0, seen => seen
+  | n + 1, seen =>
+    let more := ((edges.filter fun e => seen.contains e.1 && !seen.contains e.2).map (·.2)).eraseDups
+    if more.isEmpty then seen else reachableGo edges n (seen ++ more)
+
 /-- Each pass that extends the set reaches a new edge destination. -/
-private def reachableVia (e0 : SourcePt) (edges : List (SourcePt × SourcePt)) : List SourcePt :=
-  let rec go : Nat → List SourcePt → List SourcePt
-    | 0, seen => seen
-    | n + 1, seen =>
-      let more := ((edges.filter fun e => seen.contains e.1 && !seen.contains e.2).map (·.2)).eraseDups
-      if more.isEmpty then seen else go n (seen ++ more)
-  go (edges.length + 1) [e0]
+def reachableVia (e0 : SourcePt) (edges : List (SourcePt × SourcePt)) : List SourcePt :=
+  reachableGo edges (edges.length + 1) [e0]
 
 /-- The machine points reachable from the function's first point. -/
 def reachable {σ : StateSetting} (e0 : SourcePt) (edges : List (SymEdge σ)) : List SourcePt :=
@@ -547,23 +549,28 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
       exits := exits.map (·.2),
       headers := headerParts.map (·.2.2.2.2) }
 
+/-- One pass over `rest`, placing each point whose inputs are placed by then,
+or are not among the `known` points. `placed` holds the placed points last
+first, and so does the list of those that wait. -/
+def topoPass {σ : StateSetting} (known placed : List SPt) (rest : List (SPt × Into σ SPt)) :
+    List SPt × List (SPt × Into σ SPt) :=
+  rest.foldl (fun (acc : List SPt × List (SPt × Into σ SPt)) (qi : SPt × Into σ SPt) =>
+    if qi.2.deps.all fun d => acc.1.contains d || !known.contains d then (qi.1 :: acc.1, acc.2)
+    else (acc.1, qi :: acc.2)) (placed, [])
+
+/-- Passes until none places a point, at most `n` of them. -/
+def topoGo {σ : StateSetting} (known : List SPt) : Nat → List SPt → List (SPt × Into σ SPt) → List SPt
+  | 0, placed, _ => placed.reverse
+  | n + 1, placed, rest =>
+    let next := topoPass known placed rest
+    if next.2.length == rest.length then next.1.reverse
+    else topoGo known n next.1 next.2.reverse
+
 /-- The points in an order in which each follows the points its state is
 computed from. Each pass places, in the table's order, every point whose
 inputs are placed by then, so a chain in the table's order takes one pass. -/
 def topo {σ : StateSetting} (table : List (SPt × Into σ SPt)) : List SPt :=
-  let known := table.map (·.1)
-  let pass := fun (placed : List SPt) (rest : List (SPt × Into σ SPt)) =>
-    rest.foldl (fun (acc : List SPt × List (SPt × Into σ SPt)) (qi : SPt × Into σ SPt) =>
-      if qi.2.deps.all fun d => acc.1.contains d || !known.contains d then (qi.1 :: acc.1, acc.2)
-      else (acc.1, qi :: acc.2)) (placed, [])
-  -- `placed` holds the placed points last first.
-  let rec go : Nat → List SPt → List (SPt × Into σ SPt) → List SPt
-    | 0, placed, _ => placed.reverse
-    | n + 1, placed, rest =>
-      let (placed', wait) := pass placed rest
-      if wait.length == rest.length then placed'.reverse
-      else go n placed' wait.reverse
-  go (table.length + 1) [] table
+  topoGo (table.map (·.1)) (table.length + 1) [] table
 
 instance {σ : StateSetting} : SymCode (SrcCode σ) SPt σ where
   into c q := ((c.table.find? (·.1 == q)).map (·.2)).getD (.step q [])
