@@ -55,6 +55,7 @@ theorem ofWrite_onStack (b : MemberSite P) (z : StrandId) {a : Access} {v : Held
       intro x p
       unfold RowEvent.ofWrite
       rw [ref]
+      cases p.path <;> rfl
     rw [plain, plain]
     rfl
   | some ts =>
