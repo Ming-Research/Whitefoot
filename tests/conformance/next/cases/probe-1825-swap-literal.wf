@@ -1,18 +1,7 @@
-nocopy struct Sealed {
-  value: u64;
-  invariant small(it): it.value <= 30_u64;
-}
-
-fn mix<T>(part: &Slots<T, 4>) -> result: unit writes(part) {
-  let n = part^.len;
-  for (i in 0_u64..n) {
-    swap(first: &part^[0_u64], second: &part^[i]);
-  }
-  return unit;
-}
-
-fn use_it() -> result: unit pure {
-  let w = slots_new::<Sealed, 4>();
-  mix::<Sealed>(part: &w);
+fn exchange_at<T>(heap: &Slots<T, 16>, left: u64, right: u64) -> result: unit writes(heap) contract {
+  requires left < heap^.len;
+  requires right < heap^.len;
+} {
+  swap(first: &heap^[left], second: &heap^[right]);
   return unit;
 }

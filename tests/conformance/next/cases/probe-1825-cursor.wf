@@ -31,4 +31,3 @@ fn walk(start: Link) -> result: u64 pure {
   let got = inspect(link: &head);
   return got;
 }
-
