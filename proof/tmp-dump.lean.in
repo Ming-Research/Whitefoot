@@ -126,3 +126,4 @@ end TmpDump
 open DerivedObligationsTesting DerivedObligations StateProbe RelProbe TmpDump
 #eval TmpDump.dump "247" TruthValues.joined (.rel (.isV (n "b") false "True"))
 #eval TmpDump.dump "421" Calls.bumped (.rel (DerivedObligationsTesting.eq (DerivedObligationsTesting.hi (n "w")) (lit 7)))
+#eval TmpDump.dump "381" References.st (.rel (DerivedObligationsTesting.eq (.index (deref "q") (n "i")) (lit 1)))
