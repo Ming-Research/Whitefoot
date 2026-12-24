@@ -90,6 +90,9 @@ def misfilled : SourceStateParams secondCaseStateSetting :=
   let sp := secondCaseStateParams secondCaseSource
   { sp with exprTy := fun f pos e => (sp.exprTy f pos e).map fun t => if (arrayOf? t).isSome then wordMT else t }
 
+/-- `u64` as a type of the second case's setting. -/
+def wordTy : secondCaseStateSetting.Ty := wordMT
+
 /-- A reading that gives a call no declaration names a type its value is not
 of is not true of the second case: `array_filled` of a `u64` is no `u64`. -/
 theorem misfilled_not_reading (bound : List (String × Owned)) :
@@ -97,8 +100,8 @@ theorem misfilled_not_reading (bound : List (String × Owned)) :
   intro reading
   have found : (secondCaseSource.fns.any fun f => (typedExprs f).any fun x =>
       match rowApplied secondCaseParams secondCaseSource x.2, misfilled.exprTy f x.1 x.2 with
-      | some (r, [a]), some ty => r == "array_filled u64 4" && decide (ty = wordMT) &&
-          decide (operandTy misfilled f x.1 a = some wordMT)
+      | some (r, [a]), some ty => r == "array_filled u64 4" && decide (ty = wordTy) &&
+          decide (operandTy misfilled f x.1 a = some wordTy)
       | _, _ => false) = true := by
     decide +kernel
   obtain ⟨f, hf, h⟩ := List.any_eq_true.mp found
@@ -107,9 +110,10 @@ theorem misfilled_not_reading (bound : List (String × Owned)) :
   · rename_i r a ty hr he
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
     obtain ⟨⟨rfl, hty⟩, ha⟩ := h
-    have typed := reading.types.rows f hf x hx _ _ ty [wordMT] [.int 64 false 0] _ hr he
+    have typed := reading.types.rows f hf x hx _ _ ty [wordTy] [.int 64 false 0] _ hr he
       (by simp [ha]) ⟨rfl, fun p hp => by
         cases List.mem_singleton.mp hp
+        show mtTyped (.int 64 false 0) wordMT = true
         exact mtTyped_word.mpr (by decide +kernel)⟩ (secondCase_fills 0)
     rw [hty] at typed
     revert typed
