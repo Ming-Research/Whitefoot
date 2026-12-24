@@ -595,3 +595,21 @@ fn a_placement_does_not_add_a_page() {
     let items = "fn probe(p: &Paged<u64>) -> result: unit writes(p) contract {\n  requires p^.len == 1_u64;\n  requires p^.pages.len == 1_u64;\n  requires p^.len < p^.cap;\n} {\n  place_back(window: p, value: 1_u64);\n  at_least_u(value: p^.pages.len, floor: 2_u64);\n  return unit;\n}\n";
     assert_refused(&[("two pages after two elements", items.to_owned())]);
 }
+
+/// Two programs whose verdict rests on how a page count is read after its
+/// window's length changes [MSR-1, STATE-3].
+#[test]
+fn page_counts_after_a_length_change() {
+    let none = "fn none(count: u64) -> result: unit pure contract {\n  requires count == 0_u64;\n} {\n  return unit;\n}\n\n";
+    let same = "fn same(left: u64, right: u64) -> result: unit pure contract {\n  requires left == right;\n} {\n  return unit;\n}\n\n";
+    assert_refused(&[
+        (
+            "none after clear",
+            format!("{none}fn probe(p: &Paged<u64>) -> result: unit writes(p) {{\n  clear(window: p);\n  none(count: p^.pages.len);\n  return unit;\n}}\n"),
+        ),
+        (
+            "as before after a placement and a removal",
+            format!("{same}fn probe(p: &Paged<u64>) -> result: unit writes(p) contract {{\n  requires p^.len < p^.cap;\n}} {{\n  let before = p^.pages.len;\n  place_back(window: p, value: 1_u64);\n  let last = take_back(window: p);\n  same(left: before, right: p^.pages.len);\n  return unit;\n}}\n"),
+        ),
+    ]);
+}
