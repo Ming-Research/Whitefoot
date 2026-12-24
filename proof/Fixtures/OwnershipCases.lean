@@ -407,7 +407,7 @@ def fieldMove : Case where
 /-- A write of `a[1]` keeps a reference to `a[1]` valid, and it reads the new
 content [REF-2]; SKELETON's F5, first half. -/
 def contentWrite : Case where
-  id := some "ref2-pos-content-write-keeps-validity"
+  id := some "ref2-pos-content-write-keeps-validity-test-deleted"
   kind := "accept"
   oldRules := ["REF-2", "REF-1", "SET-1"]
   modelRule := none
