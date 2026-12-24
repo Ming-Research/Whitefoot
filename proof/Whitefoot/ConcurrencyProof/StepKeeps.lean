@@ -11,7 +11,10 @@ strand that steps what the walks over a step's operations do not carry
 (`Keeps`): where its result goes stays; a strand it is to join was one before
 or is a child of the origin it ran in; what it holds changes only where the
 step makes the event of that object's statement taking effect or completing;
-and a word its begun statement's guard has read is of an object that exists.
+a statement it has begun, taken effect or not, was begun before or is begun by
+the step, and one begun before stays begun or completes in the step, each with
+its event; and a word its begun statement's guard has read is of an object
+that exists.
 
 So at every machine an execution reaches a strand is to join only children of
 origins it owns, and no strand is to be joined by two (`kidsApart`); a strand

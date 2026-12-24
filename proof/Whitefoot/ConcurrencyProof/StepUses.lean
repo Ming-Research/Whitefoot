@@ -6,8 +6,9 @@ import Whitefoot.ConcurrencyProof.WordAccess
 `Src` says of each event of a strand's step what made it: an access of the
 strand's row, with the accesses the row made before it; the control the row
 ran; a guard's read; the point of an atomic statement and the reads of its
-test; the completion of a statement; or a step the strand owes. An event that
-uses no object and joins no context (`Idle`) needs no source. `Tidy` says where a use can follow a
+test; the completion of a statement; the record that is joining the strand,
+for a join; or a step the strand owes. An event that uses no object and joins
+no context (`Idle`) needs no source. `Tidy` says where a use can follow a
 creation in one step: only the write of the created object's root does, right
 after it. `sources` proves both of every step, by one case split over the step
 function, and `eventAt` reads them at an index of the trace.

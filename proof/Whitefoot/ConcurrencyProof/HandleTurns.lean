@@ -279,14 +279,14 @@ theorem neat (reach : Reaches c env (Machine.start c) m) : Neat m := by
 
 /-- The host's termination leaves the strands and the store. -/
 theorem terminated (step : stepAt c env m .terminate = some n) :
-    n.strands = m.strands ∧ n.store = m.store ∧ n.endedByHost = true := by
+    n.strands = m.strands ∧ n.store = m.store := by
   simp only [stepAt] at step
   split at step
   · unfold terminateStep at step
     split at step <;> try contradiction
     split at step <;> try contradiction
     cases step
-    exact ⟨rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl⟩
   · cases step
 
 /-- Where an event of a step that is not idle comes from. -/
@@ -409,7 +409,7 @@ theorem places_lose (reach : Reaches c env (Machine.start c) m) (step : stepAt c
   by_cases live : src = .terminate
   · subst live
     refine .inl (decide_eq_true ?_)
-    rw [(terminated step).2.1]
+    rw [(terminated step).2]
     exact i
   rcases (placed reach step o).lose p i with still | ⟨a, mem, w, covers⟩ | gone
   · exact .inl (decide_eq_true still)

@@ -154,12 +154,6 @@ theorem ended_one {ks : List EvKind} {r : Option Place} {ps : List Pending}
   · cases ok
     exact done rec
 
-theorem emit_none (m : Machine P) (y : StrandId) : m.emit y [] = m := by
-  unfold Machine.emit
-  split
-  · simp [Machine.noteBindings]
-  · rfl
-
 theorem ended_all : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
     endHandles m y os = .ok (n, ps) → Drained m n
   | [], _, _, ok => by
@@ -173,7 +167,7 @@ theorem ended_all : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
     rename_i rest
     cases ok
     exact (ended_one (ks := []) (fun _ h => (by cases h))
-      ((congrArg (fun z => endHandle z y o none) (emit_none m y)).trans first)).trans (ended_all rest)
+      ((congrArg (fun z => endHandle z y o none) (FrameReads.emit_nil m y)).trans first)).trans (ended_all rest)
 
 theorem ended_statement : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
     completeStatement m y os = .ok (n, ps) → Drained m n

@@ -23,7 +23,7 @@ namespace Kernel
 namespace HandleSteps
 
 open StepUses
-open HandleOrder (create_old life_uses)
+open HandleOrder (create_old life_uses there_of_live live_of_there)
 open StrandTrace (mem_events)
 
 variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : StepSource} {o : ObjId}
@@ -49,21 +49,6 @@ theorem no_status (step : stepAt c env m src = some n) : m.heldAt o .status = fa
 theorem recorded (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) {ob : Obj}
     (found : m.obj? o = some ob) : n.obj? o = some ((stepEvents m n).foldl (Obj.after o) ob) :=
   ((frameFromEvents C P c env m n src reach step).1 o ob found).1
-
-theorem live_found (h : m.liveAt o = true) : ∃ ob, m.obj? o = some ob ∧ ob.live = true := by
-  unfold Machine.liveAt at h
-  cases found : m.obj? o with
-  | none =>
-    rw [found] at h
-    cases h
-  | some ob =>
-    rw [found] at h
-    exact ⟨ob, rfl, h⟩
-
-theorem found_live {ob : Obj} (found : m.obj? o = some ob) (live : ob.live = true) : m.liveAt o = true := by
-  unfold Machine.liveAt
-  rw [found]
-  exact live
 
 /-! ## The ends of a step -/
 
@@ -308,7 +293,7 @@ theorem put_makes (counted : HandlesCountedIn m) (counted' : HandlesCountedIn n)
     (none' : ∀ h', m.heldAt o h' = true → m.takes n src o h' = false) :
     ∃ e ∈ stepEvents m n, e.kind = .create o ∨ e.kind = .share o ∨ e.kind = .atomicBegin o := by
   refine Classical.byContradiction fun no => ?_
-  obtain ⟨ob', found', live'⟩ := live_found live
+  obtain ⟨ob', found', live'⟩ := there_of_live live
   cases found : m.obj? o with
   | none =>
     obtain ⟨i, e, hi, kind⟩ := HandlePlaces.creation_of (reach.tail step) (o := o) (by rw [found']; exact nofun)
@@ -352,8 +337,8 @@ theorem take_ends (counted : HandlesCountedIn m) (counted' : HandlesCountedIn n)
     (none' : ∀ h', n.heldAt o h' = true → m.puts n src o h' = false) :
     ∃ e ∈ stepEvents m n, e.kind = .handleEnd o := by
   refine Classical.byContradiction fun no => ?_
-  obtain ⟨ob, found, was⟩ := live_found live
-  obtain ⟨ob', found', now⟩ := live_found live'
+  obtain ⟨ob, found, was⟩ := there_of_live live
+  obtain ⟨ob', found', now⟩ := there_of_live live'
   have after := recorded reach step found
   rw [found'] at after
   obtain rfl := Option.some.inj after
@@ -404,7 +389,7 @@ theorem end_held (counted : HandlesCountedIn m) (counted' : HandlesCountedIn n) 
     | false =>
       have := dead o ob found l
       omega
-  refine ⟨found_live found was, Classical.byContradiction fun no => ?_⟩
+  refine ⟨live_of_there found was, Classical.byContradiction fun no => ?_⟩
   obtain ⟨s, x, rfl, look, ending⟩ := ending_of reach step mem ends
   have now : ((stepEvents m n).foldl (Obj.after o) ob).live = true :=
     fold_lives (fun d hd r => (ending_apart reach step look ending hd).2 o r) was
