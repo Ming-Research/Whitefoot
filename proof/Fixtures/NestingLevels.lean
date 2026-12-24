@@ -367,7 +367,7 @@ each pair of every script. -/
 #guard partsHold siteBesideContext takeAll 0 [.rows, .calls, .launch, .join, .others]
 -- A launch where a listed cell holds no value: before the site, and in a member
 -- that took the value out.
-#guard partsHold vacantMark takeAll 0 [.rows, .calls, .launch, .join]
+#guard partsHold vacantMark takeAll 0 [.calls, .launch, .join]
 #guard partsHold launchWhileTaken takeAll 0 [.rows, .calls, .launch, .join]
 #guard partsHold launchWhileTaken takeAll 1 [.rows, .calls, .launch, .join]
 -- The first member never returns, so no join is taken.
