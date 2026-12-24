@@ -463,10 +463,10 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | exact goes_resume (not_loop prod (by first | assumption | (subst_vars; assumption)) (by decide))
           (goes_after (enclosingInit_runs (by assumption)))
       | exact goes_delivered
-      | exact hTaken _ (by assumption)
-      | exact fine_of_one (hTaken _ (by assumption))
-      | exact hJoined _ _ _ _ _ (by assumption)
-      | exact hChain _ _ _ _ _ (by assumption) _ _ _ _ (by assumption)
+      | exact hTaken _ rfl
+      | exact fine_of_one (hTaken _ rfl)
+      | exact hJoined _ _ _ _ _ rfl
+      | exact hChain _ _ _ _ _ rfl _ _ _ _ (by assumption)
       | split
       | (dsimp only)
       | apply fine_of_one
