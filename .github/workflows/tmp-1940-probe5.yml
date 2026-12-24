@@ -1,0 +1,42 @@
+name: tmp-1940-probe5
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the self-test on the changed script and on a copy without the poll bound
+        env:
+          PROBE_DIR: ${{ runner.temp }}/probe5
+        run: |
+          set +e
+          P=$PROBE_DIR
+          rm -rf "$P"
+          mkdir -p "$P/nobound"
+          python3 -I - "$P" <<'PY'
+          import sys
+          root = sys.argv[1]
+          lines = open('.github/host-toolchain.sh').read().split('\n')
+          bound = '    if [ "$attempts" -ge 6000 ] || [ ! -d "${1%/*}" ]; then'
+          hits = [i for i, l in enumerate(lines) if l == bound]
+          assert len(hits) == 1, hits
+          lines[hits[0]] = '    if [ ! -d "${1%/*}" ]; then'
+          open(root + '/nobound/host-toolchain.sh', 'w').write('\n'.join(lines))
+          PY
+          echo "== current script: self-test"
+          timeout 600 sh .github/host-toolchain.sh --self-test > "$P/current.out" 2>&1
+          echo "current exit=$?"
+          tail -n 8 "$P/current.out"
+          echo "== copy without the poll bound: self-test"
+          timeout 600 sh "$P/nobound/host-toolchain.sh" --self-test > "$P/nobound.out" 2>&1
+          echo "nobound exit=$?"
+          tail -n 12 "$P/nobound.out"
+          exit 0
