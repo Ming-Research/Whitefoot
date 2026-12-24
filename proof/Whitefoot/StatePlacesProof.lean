@@ -103,7 +103,7 @@ theorem stepsSelect_of_read {src : Source} {prm : RowParams} {subscripted : σ.T
             | some u => stepsRead σ subscripted u rest
             | none => false) = true := h
           rw [hu] at h'
-          exact absurd h' (by decide)
+          exact Bool.noConfusion h'
         | some u =>
           have h' : (match pathTy σ t [step] with
             | some u => stepsRead σ subscripted u rest
@@ -124,7 +124,7 @@ theorem placeSelects_of_read {src : Source} {prm : RowParams} {subscripted : σ.
     | some t => stepsRead σ subscripted t steps
     | none => false) = true := h
   cases ht : baseTy σ rootTy b held with
-  | none => rw [ht] at h'; exact absurd h' (by decide)
+  | none => rw [ht] at h'; exact Bool.noConfusion h'
   | some t => rw [ht] at h'; exact ⟨t, rfl, stepsSelect_of_read fields measures slots steps t h'⟩
 
 /-- An edge's releases are whole bindings where the rows give each as one. -/
