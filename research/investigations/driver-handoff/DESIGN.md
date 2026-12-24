@@ -1085,10 +1085,40 @@ file, against the same base (`firn-repeats.csv`):
 
 None of the three reads lower, so the slowdown of `mset-d1-c1` is not confirmed,
 and `get-d16-c1` passes. With these, each of the nine pieces the NUC can
-measure is within 2 percent. GET, SET and MSET at depth 1 on two server CPUs
-have no reading here: the NUC's clients, as `compare-firn` places them, bound
-them. #1829 measures those three on the NUC, once #1831 has made `compare-firn`
-able to; performance is no longer measured on the 14900K.
+measure at that time is within 2 percent.
+
+### GET, SET and MSET at depth 1 on two server CPUs (2026-12-23)
+
+These three pieces had no reading above, because the NUC's clients bounded
+them. #1831 gave `compare-firn` a client that costs less CPU a request, and
+#1829 then measured them on the NUC: the base is main before item 159
+(7e630476f), the candidate is 89d3f3c92, whose content is that of item 159's
+merge (ac5a5be0b), and both compile one Firn source. The request was
+`tests=get,set,mset depths=1 cpus=2`, runs 51464502187, 51466554630,
+51467886672 and 51469360275.
+
+The rule was written in the message of 89d3f3c92 before the first reading:
+
+1. a piece counts only where the server is at least 97 percent busy and the
+   busiest client at most 90 percent;
+2. `rps` within 2 percent, or read as higher, is not slower;
+3. a piece read as lower is measured once more alone, and is slower only if
+   both readings are lower;
+4. a piece not told apart in its time is measured once more alone.
+
+Requests per second are medians, and the changes are 95 percent intervals:
+
+| Piece | Rounds | Base | Candidate | Candidate against base | Base against itself | Read as |
+|---|---|---|---|---|---|---|
+| `get-d1-c2` | 48 | 258,671 | 261,849 | +0.19 to +1.83 % | -0.43 to +1.23 % | higher |
+| `set-d1-c2` | 12 | 257,042 | 258,731 | -0.62 to +1.55 % | -2.11 to +1.58 % | within 2 % |
+| `mset-d1-c2` | 24 | 201,967 | 202,480 | -1.56 to +1.32 % | -1.46 to +1.64 % | within 2 % |
+
+The server was 99 percent busy, and the busiest client 85, 84 and 70 percent
+for GET, SET and MSET. No piece is slower, and none needed a second reading.
+The higher reading of GET is below 2 percent, about as large as the base's
+spread against itself, and was taken once, so it is no evidence of a speed-up.
+With these, all twelve pieces item 159 asked for have a reading.
 
 ### Statements that keep their thread while they wait
 
