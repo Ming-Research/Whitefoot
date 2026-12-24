@@ -816,15 +816,16 @@ level too few, which it refuses, and counts the machines and the levels.
 
 **On the corrected rows (#1942).** An assignment now reads and releases the
 value it displaces, a return makes its releases before it takes its result
-back, and the loop's exit is a step of its own. There are 989 distinct
-machines in 54 levels. `relay_levels` took 22.9 s and its process peaked at
-4 936 172 KiB (4.71 GiB) on an EPYC 7763
-([workflow run 51540100468](https://github.com/Ming-Research/Whitefoot/actions/runs/51540100468)):
-within the 60 s, and 741 868 KiB over the 4 GiB this experiment set itself
+back, and an edge releases every live binding, the `u8`s `seen` of `consume`
+and `code` of `main` among them. There are 1081 distinct machines in 56
+levels. `relay_levels` took 27.2 s and its process peaked at 5 180 592 KiB
+(4.94 GiB) on an EPYC 7763
+([workflow run 51600201582](https://github.com/Ming-Research/Whitefoot/actions/runs/51600201582)):
+within the 60 s, and 986 288 KiB over the 4 GiB this experiment set itself
 before the check was taken. No check enforces that figure. The proof build's
 own limit, 13 935 MiB for all its processes together, holds: the `proof`
-check of the same commit used 9 047 MiB at most
-([run 51540103525](https://github.com/Ming-Research/Whitefoot/actions/runs/51540103525)).
+check of the same rows used 9 088 MiB at most
+([run 51600197774](https://github.com/Ming-Research/Whitefoot/actions/runs/51600197774)).
 
 ## What other items use of this work
 
