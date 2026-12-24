@@ -4,7 +4,7 @@ import Whitefoot.CarriedStatements
 /-!
 # The statements over the positions that carry invariants (part L11)
 
-Each statement is a closed `Prop` listed in `theorems.txt`; the proofs are in
+Each statement is a closed `Prop`; the proofs are in
 `DeclaredInvariantProofs.lean`. They say what the limit's verdict decides,
 that it judges every type REL-3's type invariant row reads an invariant from
 at a function's boundary, and that a position, a path and a declaration's
