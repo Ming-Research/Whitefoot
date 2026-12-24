@@ -809,10 +809,18 @@ def simulationAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
               else (m.objects.map (·.1)).all fun o =>
                 !untouchedLateB m o || heldSame (m'.store.root? (.state o)) (m.store.root? (.state o))))
 
-/-- The premises of `ChoiceFaithful` a machine decides, at every machine of
-every execution under `env` and of every one that overlaps nothing. -/
-def choiceHoldsB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) : Bool :=
+/-- No strand of a machine `c` reaches under `env` is stuck. -/
+def neverStuck (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
+  (machinesOf c env fuel).all fun m => m.strands.all fun st => !stuckB c env m st.id
+
+/-- The members' facts of `ChoiceFaithful` a machine decides, at every machine
+of every execution under `env` and of every one that overlaps nothing. -/
+def factsHoldB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) : Bool :=
   premisesHold J S c env && premisesHold J S c env.inOrder
+
+/-- The premises of `ChoiceFaithful` a machine decides, at the same machines. -/
+def choiceHoldsB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) : Bool :=
+  factsHoldB J S c env && neverStuck c env && neverStuck c env.inOrder
 
 /-- The premises of `HandlesFaithful` a machine or a step decides, at every
 state of every execution under `env` and of every one that overlaps
@@ -847,6 +855,11 @@ def piecesConclude (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
 /-- `piecesConclude` where the premises the pieces take hold. -/
 def piecesHold (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
   choiceHoldsB J S c env && handlesHoldB c env && piecesConclude c env fuel
+
+/-- `piecesConclude` where a member has no defined step, which
+`ChoiceFaithful` excludes, and the other premises the pieces take hold. -/
+def piecesHoldStuck (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
+  factsHoldB J S c env && !neverStuck c env && handlesHoldB c env && piecesConclude c env fuel
 
 /-- Piece 1 (a) over the finals of `c` that overlap nothing under `env`: each
 whose members all returned is matched by a serial final of `env`'s choice
@@ -893,11 +906,14 @@ def releaseSites : Sites :=
 #guard piecesHold (pathJudges (identities := ["add"])) (oneSite hostAccumulateViews) hostAccumulate
   accumulateCovered
 #guard piecesHold pathJudges (oneSite hostBetweenViews) hostBetween betweenCovered
-#guard piecesHold pathJudges (oneSite [{ accesses := [] }, { accesses := [wr ["A", "1"]] }]) stuckMember takeAll
--- `lateRelease` hands its second member the one handle of a shared object, an
--- overlap the permission is to refuse (`MembersEndNoOutsideShared`), so the
--- pieces no longer speak of it. Their conclusions hold of it all the same.
-#guard choiceHoldsB pathJudges releaseSites lateRelease releaseCovered
+-- A member with no defined step, which `ChoiceFaithful` excludes and the
+-- members' facts do not: the pieces hold there as well.
+#guard piecesHoldStuck pathJudges (oneSite [{ accesses := [] }, { accesses := [wr ["A", "1"]] }]) stuckMember takeAll
+-- `lateRelease` has such a member too, and hands its second member the one
+-- handle of a shared object, an overlap the permission is to refuse
+-- (`MembersEndNoOutsideShared`). The pieces speak of neither. Their
+-- conclusions hold of it all the same.
+#guard factsHoldB pathJudges releaseSites lateRelease releaseCovered && !neverStuck lateRelease releaseCovered
 #guard piecesConclude lateRelease releaseCovered
 #guard !handlesHoldB lateRelease releaseCovered
 

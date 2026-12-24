@@ -28,7 +28,7 @@ private theorem takenFaithful (hRace : ChapterTwelveRaceFree) {c : C} {env : Env
     {T : Place → Owned → Prop} {m : Machine P} (facts : ChoiceFaithful (P := P) c env J T)
     (handles : HandlesFaithful (P := P) c env) (r : Reaches c env (Machine.start c) m)
     (cov : OrdersCover env m) (nt : ¬ HostTerminated m) : TakenFaithful c env J T m :=
-  have ⟨V, den, h⟩ := facts env m (.refl env) r
+  have ⟨⟨V, den, h⟩, _⟩ := facts env m (.refl env) r
   ⟨facts, handles, r, cov, nt, hRace C P Q c env J V den m h.separation h.permitted h.values r h.faithful⟩
 
 /-- Where no origin is late, the serial part is the whole rearrangement. -/
