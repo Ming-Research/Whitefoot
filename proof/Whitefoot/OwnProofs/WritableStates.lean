@@ -254,7 +254,7 @@ theorem written_checks (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
     · have one := List.all_eq_true.mp under (i, .writes, w) mem
       exact List.all_eq_true.mp one l hl
     · rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp keeps (i, .writes, w) mem) with bad | ok
-      · exact absurd bad (by decide)
+      · exact absurd bad (by change ¬(RowCat.writes != RowCat.writes) = true; decide)
       · exact ok
   · subst eq
     exact ⟨fun l hl => List.all_eq_true.mp rows'.2 l hl, only'.2⟩

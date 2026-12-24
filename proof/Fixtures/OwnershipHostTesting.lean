@@ -66,7 +66,9 @@ def calls (waits : Bool) : Lowered := { prog := [
       nd [retStatus 0] []] },
   reads waits] }
 
-/-- A started context runs while the root context waits on the host. -/
+/-- A started context runs while the root context waits on the host: its first
+step calls the host too, and the interpreter takes the steps with an effect in
+the order of the contexts, so the root context is waiting by then. -/
 def callsBeside : Lowered := { prog := [
   { result := some "Status",
     locals := [("out", "u64", .own), ("got", "u64", .own)],
@@ -80,10 +82,11 @@ def callsBeside : Lowered := { prog := [
   reads true,
   { params := [("n", "u64", .own)], locals := [("a", "u64", .own), ("b", "u64", .own)], result := some "u64",
     nodes := [
-      nd [.init "a" (.leaf (bare (B "n")))] [1],
+      nd [.call 3 [.own (lit (u 1)), .own (lit (u 2))] [] (some "a") false] [1],
       nd [.init "b" (.leaf (bare (B "a")))] [2],
       nd [.scopeExit [["a", "b"]]] [3],
-      nd [.ret (some (.leaf (bare (B "n")))) none] []] }] }
+      nd [.ret (some (.leaf (bare (B "n")))) none] []] },
+  after false] }
 
 /-- A host call in the body of a loop, which runs twice. -/
 def callsInLoop (waits : Bool) : Lowered := { prog := [
@@ -165,6 +168,10 @@ def takesInput (t : T := "u64") (held : Option Owned := none) : Lowered := { pro
       nd [.input "x" t] [2],
       nd [.scopeExit [if held.isSome then ["x"] else ["w", "x"]]] [3],
       nd [retStatus 0] []] }] }
+
+/-- An input to a binding that holds a value of its primitive type, so that
+the input's place is all a changed one gets wrong. -/
+def takesHeld : Lowered := takesInput "u64" (some (u 1))
 
 /-- An input whose value the next statement reads. -/
 def usesInput : Lowered := { prog := [
@@ -367,7 +374,7 @@ def wrong : List (String × Lowered × Env × List String) :=
      { inputs := { nine.inputs with hostWrites := fun _ _ => [.owned (boxed (u 9))] } }, ["values"]),
    ("an input of another type", takesInput, { inputs := { inputValue := fun _ _ => .owned (boxed (u 5)) } },
      ["values"]),
-   ("an input to another binding", patched takesInput (0, 1) (resultTo (at0 "w")), nine, ["control"])]
+   ("an input to another binding", patched takesHeld (0, 1) (resultTo (at0 "w")), nine, ["control"])]
 
 #eval expectNone "wrong host steps" <| wrong.filterMap fun (n, L, env, checks) =>
   let found := firstRefusal L env
@@ -462,7 +469,7 @@ def atRest (L : Lowered) (env : Env) : List String :=
 /-- Codes whose host value goes to a place that does not exist, with why the
 run rests there and the checks that refuse the step. -/
 def misplaced : List (String × Lowered × List String × List String) :=
-  [("an input", patched takesInput (0, 1) (resultTo nowhere), [whyWriteUndefined], ["control"]),
+  [("an input", patched takesHeld (0, 1) (resultTo nowhere), [whyWriteUndefined], ["control"]),
    ("a write of a call that does not wait", callWith false (writesTo fun _ => [nowhere]), [whyWriteUndefined],
      ["arguments"]),
    ("the outcome of a call that does not wait", callWith false (resultTo nowhere), [whyWriteUndefined], ["control"]),
