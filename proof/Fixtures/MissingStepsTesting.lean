@@ -371,4 +371,127 @@ private def placedProblems (current : Bool) : List String :=
 -- hold what `a^` held at entry.
 #guard !(placedProblems true).isEmpty
 
+/-! ## Corners of the same forms
+
+Each value is worked out from the text by the draft: endpoints and offsets are
+captured once, where the reference is formed [REF-1, REF-4], an assignment
+evaluates its right side before its target [SET-1], and a referent root keeps
+the place the caller passed [STATE-6]. -/
+
+private def spanDecl := "struct Span {\n  len: u64;\n  cells: Array<u64, 3>;\n}\n\n"
+private def twoFields := "struct Duo {\n  left: u64;\n  right: u64;\n}\n\n"
+/-- An array of three different elements: 4, 5 and 6. -/
+private def steps := ["let v = array_filled::<u64, 3>(value: 4_u64);", "set v[1_u64] = 5_u64;", "set v[2_u64] = 6_u64;"]
+
+private def joinedRun (k : Nat) := steps ++ [part, s!"if {k}_u64 == 1_u64 \{", "  set part = &v[0_u64..1_u64];", "}",
+  "let n = part^.len;", "let a = part^[0_u64];", "set part^[0_u64] = 9_u64;", "let b = v[0_u64];", "let c = v[1_u64];", "let d = c;"]
+
+#eval report "corners of lengths" [
+  plain "a run a branch binds again" "" (joinedRun 1) [("n", [5], 1), ("a", [6], 4), ("b", [8], 9), ("c", [9], 5)],
+  plain "a run a branch leaves" "" (joinedRun 0) [("n", [5], 2), ("a", [6], 5), ("b", [8], 4), ("c", [9], 9)],
+  plain "a run bound again" "" [ones, part, "let k = part^.len;", "set part = &v[0_u64..1_u64];", "let n = part^.len;", "let m = n;"]
+    [("k", [2], 2), ("n", [4], 1)],
+  plain "a run whose endpoint changes after it" "" [ones, "let hi = 3_u64;", "let part = &v[1_u64..hi];", "set hi = 2_u64;",
+    "set v[0_u64] = 9_u64;", "let n = part^.len;", "let m = n;"] [("n", [5], 2)],
+  plain "a part of a run" "" [ones, part, "let n = part^[0_u64..1_u64].len;", "let h = &v;", "let m = h^[1_u64..3_u64].len;", "let k = m;"]
+    [("n", [2], 1), ("m", [4], 2)],
+  plain "a field named len beside a measure" spanDecl [ones, "let s = Span(len: 7_u64, cells: v);", "let n = s.len;", "let m = s.cells.len;",
+    "let h = &s;", "let i = h^.len;", "let j = h^.cells.len;", "let k = s.cells[1_u64..3_u64].len;", "let e = k;"]
+    [("n", [2], 7), ("m", [3], 3), ("i", [5], 7), ("j", [6], 3), ("k", [7], 2)],
+  plain "a length as an endpoint and an offset" "" (steps ++ ["let part = &v[1_u64..v.len];", "let n = part^.len;", "let a = v[part^.len];",
+    "set v[part^.len] = part^.len;", "let b = v[2_u64];", "let c = b;"]) [("n", [4], 2), ("a", [5], 6), ("b", [7], 2)],
+  plain "lengths as operands, fields and arguments" (twoFields ++ fnText "same(x: u64) -> made: u64 pure" ["return x;"])
+    [ones, part, "let n = v.len + part^.len;", "let d = Duo(left: v.len, right: part^.len);", "let a = d.right;", "let b = same(x: part^.len);",
+     "let c = if part^.len == 2_u64 {", "  give v.len;", "} else {", "  give 0_u64;", "}", "let e = c;"]
+    [("n", [2], 5), ("a", [4], 2), ("b", [5], 2), ("c", [6], 3)],
+  plain "a length in a loop that writes the run" "" [ones, part, "for (i in 0_u64..part^.len) {", "  let n = part^.len;", "  set part^[i] = n;", "}",
+    "let k = part^.len;", "let a = v[2_u64];", "let b = a;"] [("k", [3], 2), ("a", [4], 2)],
+  plain "a run bound again in a loop" "" [ones, part, "for (i in 0_u64..2_u64) {", "  set part = &v[0_u64..1_u64];", "  let n = part^.len;",
+    "  set part^[0_u64] = n;", "}", "let a = v[0_u64];", "let b = v[1_u64];", "let c = b;"] [("a", [3], 1)]]
+
+private def putDecl := fnText "put(part: &[u64], i: u64) -> made: u64 writes(part)"
+  ["let slot = &part^[i];", "set slot^ = 9_u64;", "let rest = &part^[1_u64..part^.len];", "let last = &rest^[0_u64];", "set last^ = 8_u64;", "return slot^;"]
+private def sumDecl2 := fnText "shift(to: &u64, from: &u64) -> made: u64 reads(from), writes(to)" ["set to^ = from^;", "return to^;"]
+private def mixed (k : Nat) := steps ++ [part, "let slot = &v[0_u64];", s!"if {k}_u64 == 1_u64 \{", "  set slot = &part^[1_u64];", "}",
+  "let a = slot^;", "set slot^ = 9_u64;", "let x = bump(slot: slot);", "let b = v[0_u64];", "let c = v[2_u64];", "let d = c;"]
+
+#eval report "corners of elements of a run" [
+  plain "an element kept after its run is bound again" "" (steps ++ [part, "let slot = &part^[0_u64];", "set part = &v[0_u64..1_u64];",
+    "let a = slot^;", "set slot^ = 9_u64;", "let b = v[1_u64];", "let c = part^[0_u64];", "let d = c;"]) [("a", [6], 5), ("b", [8], 9), ("c", [9], 4)],
+  plain "an offset that changes after the reference is formed" "" (steps ++ [part, "let i = 0_u64;", "let slot = &part^[i];", "set i = 1_u64;",
+    "set slot^ = 9_u64;", "let a = v[1_u64];", "let b = v[2_u64];", "let c = b;"]) [("a", [8], 9), ("b", [9], 6)],
+  plain "a second name of an element" "" (steps ++ [part, "let slot = &part^[1_u64];", "let other = slot;", "set other^ = 9_u64;",
+    "let a = slot^;", "let b = v[2_u64];", "let c = b;"]) [("a", [7], 9), ("b", [8], 9)],
+  plain "two elements" "" (steps ++ [part, "let p = &part^[0_u64];", "let q = &part^[1_u64];", "set p^ = 9_u64;", "let a = q^;", "set q^ = 8_u64;",
+    "let b = p^;", "let c = v[2_u64];", "let d = c;"]) [("a", [7], 6), ("b", [9], 9), ("c", [10], 8)],
+  plain "two elements passed together" sumDecl2 (steps ++ [part, "let x = shift(to: &part^[0_u64], from: &part^[1_u64]);", "let a = v[1_u64];",
+    "let b = v[2_u64];", "let c = b;"]) [("x", [4], 6), ("a", [5], 6), ("b", [6], 6)],
+  plain "a joined element or place, the element taken" bumpDecl (mixed 1) [("a", [6], 6), ("x", [8], 9), ("b", [9], 4), ("c", [10], 9)],
+  plain "a joined element or place, the place taken" bumpDecl (mixed 0) [("a", [6], 4), ("x", [8], 9), ("b", [9], 9), ("c", [10], 6)],
+  plain "an element of a joined run" "" (steps ++ [part, "if 1_u64 == 1_u64 {", "  set part = &v[0_u64..2_u64];", "}", "let slot = &part^[1_u64];",
+    "let a = slot^;", "set slot^ = 9_u64;", "let b = v[1_u64];", "let c = v[2_u64];", "let d = c;"]) [("a", [6], 5), ("b", [8], 9), ("c", [9], 6)],
+  plain "elements of a run a parameter holds" putDecl (steps ++ ["let x = put(part: &v[1_u64..3_u64], i: 0_u64);", "let a = v[0_u64];",
+    "let b = v[1_u64];", "let c = v[2_u64];", "let d = c;"]) [("x", [3], 9), ("a", [4], 4), ("b", [5], 9), ("c", [6], 8)],
+  plain "each element of a run in a loop" "" (steps ++ [part, "for (i in 0_u64..part^.len) {", "  let slot = &part^[i];", "  set slot^ = i;",
+    "  let a = slot^;", "}", "let a = v[0_u64];", "let b = v[1_u64];", "let c = v[2_u64];", "let d = c;"]) [("a", [5], 4), ("b", [6], 0), ("c", [7], 1)]]
+
+private def inRun := fnText "edit(part: &[u64], h: &Array<u64, 3>) -> made: u64 writes(part), writes(h)"
+  ["let a = part^[1_u64..2_u64][0_u64];", "set part^[0_u64..2_u64][1_u64] = 9_u64;", "set h^[1_u64..3_u64][0_u64] = a;", "return h^[0_u64..2_u64][1_u64];"]
+
+#eval report "corners of range steps" [
+  plain "two in one operation" "" (steps ++ ["let a = v[0_u64..2_u64][0_u64] +wrap v[1_u64..3_u64][1_u64];", "let b = a;"]) [("a", [3], 10)],
+  plain "one as the offset of another" "" (steps ++ ["set v[0_u64] = 1_u64;", "let a = v[1_u64..3_u64][v[0_u64..2_u64][0_u64]];", "let b = a;"])
+    [("a", [4], 6)],
+  plain "on both sides of an assignment" "" (steps ++ ["set v[1_u64..3_u64][1_u64] = v[0_u64..2_u64][1_u64];", "let a = v[2_u64];", "let b = v[1_u64];",
+    "let c = b;"]) [("a", [4], 5), ("b", [5], 5)],
+  plain "a target after a call" (fnText "next(slot: &u64) -> made: u64 writes(slot)" ["set slot^ = 1_u64;", "return 9_u64;"])
+    (steps ++ ["let lo = 0_u64;", "set v[lo..3_u64][0_u64] = next(slot: &lo);", "let a = v[0_u64];", "let b = v[1_u64];", "let c = b;"])
+    [("a", [5], 4), ("b", [6], 9)],
+  plain "through parameters" inRun (steps ++ ["let w = array_filled::<u64, 3>(value: 2_u64);", "let x = edit(part: &v[0_u64..3_u64], h: &w);",
+    "let a = v[1_u64];", "let b = w[1_u64];", "let c = b;"]) [("x", [4], 5), ("a", [5], 9), ("b", [6], 5)],
+  plain "passed to a call" bumpDecl (steps ++ ["let x = bump(slot: &v[1_u64..3_u64][1_u64]);", "let a = v[2_u64];", "let b = v[1_u64];", "let c = b;"])
+    [("x", [3], 9), ("a", [4], 9), ("b", [5], 5)],
+  plain "read in a loop" "" (steps ++ ["let sum = 0_u64;", "for (i in 0_u64..2_u64) {", "  let a = v[1_u64..3_u64][i];", "  set sum = sum +wrap a;", "}",
+    "let b = sum;", "let c = b;"]) [("b", [5], 11)]]
+
+private def pairOfPlaces := ["  let x = 3_u64;", "  let y = 5_u64;"]
+private def chosen (k : Nat) := program (fnText "through(a: &u64, b: &u64, k: u64) -> made: u64 writes(a), writes(b)"
+    ["if k == 0_u64 {", "  set a = b;", "}", "let n = a^;", "set a^ = 9_u64;", "let m = b^;", "return n;"])
+  (pairOfPlaces ++ [s!"  let r = through(a: &x, b: &y, k: {k}_u64);", "  let p = x;", "  let q = y;", "  let s = q;"])
+private def passedOn := program (bumpDecl ++ fnText "through(a: &u64, b: &u64) -> made: u64 reads(a), writes(b)"
+    ["set a = b;", "let n = bump(slot: a);", "let m = b^;", "return m;"])
+  (pairOfPlaces ++ ["  let r = through(a: &x, b: &y);", "  let p = x;", "  let q = y;", "  let s = q;"])
+private def toLocal := program (fnText "through(a: &u64) -> made: u64 reads(a)"
+    ["let old = a^;", "let z = 7_u64;", "set a = &z;", "set a^ = 9_u64;", "return z;"])
+  ["  let x = 3_u64;", "  let r = through(a: &x);", "  let p = x;", "  let s = p;"]
+private def toElement := program (fnText "through(a: &u64, part: &[u64]) -> made: u64 reads(a), writes(part)"
+    ["set a = &part^[1_u64];", "set a^ = 9_u64;", "return part^[1_u64];"])
+  (["let v = array_filled::<u64, 3>(value: 4_u64);", "let x = 3_u64;", "let r = through(a: &x, part: &v[1_u64..3_u64]);", "let p = x;",
+    "let q = v[2_u64];", "let s = q;"].map ("  " ++ ·))
+private def swapped := program (fnText "inner(a: &u64, b: &u64) -> made: u64 reads(a), writes(b)" ["set a = b;", "set a^ = 9_u64;", "return b^;"] ++
+    fnText "outer(a: &u64, b: &u64) -> made: u64 writes(a), reads(b)" ["let old = b^;", "let n = inner(a: b, b: a);", "set b = a;", "return b^;"])
+  (pairOfPlaces ++ ["  let r = outer(a: &x, b: &y);", "  let p = x;", "  let q = y;", "  let s = q;"])
+private def lengthAfter := program (fnText "through(a: &[u64], b: &[u64]) -> made: u64 reads(a), reads(b)"
+    ["let m = a^.len;", "set a = b;", "let n = a^.len;", "let k = n;", "return n;"])
+  (["let v = array_filled::<u64, 3>(value: 3_u64);", "let r = through(a: &v[0_u64..2_u64], b: &v[2_u64..3_u64]);", "let s = r;"].map ("  " ++ ·))
+private def ensured := program
+  "fn through(a: &u64, b: &u64) -> made: u64 reads(a), writes(b) contract {\n  ensures made == a^;\n} {\n  let old = a^;\n  set a = b;\n  set a^ = 9_u64;\n  return old;\n}\n\n"
+  (pairOfPlaces ++ ["  let r = through(a: &x, b: &y);", "  let p = x;", "  let q = y;", "  let s = q;"])
+private def inLoop := program (fnText "through(a: &u64, b: &u64) -> made: u64 reads(a), writes(b)"
+    ["let old = a^;", "for (i in 0_u64..2_u64) {", "  set a = b;", "  set a^ = i;", "}", "return b^;"])
+  (pairOfPlaces ++ ["  let r = through(a: &x, b: &y);", "  let p = x;", "  let q = y;", "  let s = q;"])
+
+#eval report "corners of parameters bound again" [
+  { what := "in the branch taken", text := chosen 0, holds := [("r", [2], 5), ("p", [3], 3), ("q", [4], 9)] },
+  { what := "in the branch not taken", text := chosen 1, holds := [("r", [2], 3), ("p", [3], 9), ("q", [4], 5)] },
+  { what := "passed on", text := passedOn, holds := [("r", [2], 9), ("p", [3], 3), ("q", [4], 9)] },
+  { what := "to a binding of the function", text := toLocal, holds := [("r", [1], 9), ("p", [2], 3)] },
+  { what := "to an element of a run", text := toElement, holds := [("r", [2], 9), ("p", [3], 3), ("q", [4], 9)] },
+  { what := "in a call within a call", text := swapped, holds := [("r", [2], 9), ("p", [3], 9), ("q", [4], 5)] },
+  { what := "to a run of another length", text := lengthAfter, holds := [("r", [1], 1)] },
+  { what := "with a relation of its referent", text := ensured, holds := [("r", [2], 3), ("p", [3], 3), ("q", [4], 9)] },
+  { what := "in a loop", text := inLoop, holds := [("r", [2], 1), ("p", [3], 3), ("q", [4], 1)] }]
+#guard derives (program "" ((steps ++ [part, "let k = part^.len;", "set part = &v[0_u64..1_u64];", "set v[0_u64] = 1_u64;", "let n = part^.len;", "let m = n;"]).map
+  ("  " ++ ·))) "main" [8] "n" 1
+
 end DeclaredPlaces.MissingStepsTesting

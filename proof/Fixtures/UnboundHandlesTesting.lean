@@ -154,4 +154,40 @@ private def byValue (what : String) (before body : List String) (handles : List 
     byValue "after a start" ["fn idle() -> result: unit pure waits {", "  return unit;", "}", ""]
       ["  spawn idle();", "  return shared_share::<u8>(shared: &cell), 1_u8;"]
 
+/-! ## Corners of the same forms
+
+A handle a statement makes ends at the statement's end, before the edge that
+follows leaves a scope or goes to a loop's header [STOR-3]. -/
+
+/-- How many handles end and how many shares are made along a run. -/
+private def counts (ms : List (Machine SourcePt)) : Nat × Nat :=
+  (((traceOf ms).filterMap handleEnded).length, ((traceOf ms).filter isShare).length)
+
+private def counted (want : Nat × Nat) (ms : List (Machine SourcePt)) : List String :=
+  problem (counts ms == want) s!"handles ended and shares made: {counts ms}" ++
+    problem (((ms.getLast?.map (·.objects.filter (·.2.live))).getD []).isEmpty) "an object is live at the end of the run"
+
+private def shareCell : String := "shared_share::<u8>(shared: &cell);"
+
+#eval expectNone "a handle a statement makes, last in its block" <|
+  runProblems "in a counted loop" (mainOf (["  for (i in 0_u64..2_u64) {", "    let step = 5_u8;", "    " ++ shareCell, "  }"] ++ readCell))
+      cellOf 3 ["main"] (counted (3, 2)) ++
+    runProblems "in a branch" (mainOf (["  if 1_u8 == 1_u8 {", "    let step = 5_u8;", "    " ++ shareCell, "  }"] ++ readCell))
+      cellOf 3 ["main"] (counted (2, 1)) ++
+    runProblems "a creation in a loop" (mainOf (["  loop {", "    shared_new::<u8>(value: 4_u8);", "    break;", "  }"] ++ readCell))
+      cellOf 3 ["main"] (counted (2, 0)) ++
+    runProblems "in an atomic block" (mainOf ["  let seen = 0_u8;", "  atomic value = &cell {", "    set seen = value^;", "    " ++ shareCell, "  }",
+      "  return std::process::exit_status(code: seen);"]) cellOf 3 ["main"] (counted (2, 1))
+
+#eval expectNone "corners of a handle in a result list" <|
+  byReference "three handles" "handle: Shared<u8>, made: Shared<u8>, last: Shared<u8>" s!"{share}, {create}, {share}" "more, fresh, other"
+      ["more", "fresh", "other"] (fun ms => problem (made ms == [true, false, true]) s!"made {made ms}") ++
+    byReference "a share, then an operation" "handle: Shared<u8>, count: u8" s!"{share}, 1_u8 +wrap 2_u8" "more, count" ["more"] ++
+    runProblems "a share, then the handle it is taken of"
+      (mainOf (before := pairOf "handle: Shared<u8>, given: Shared<u8>" ["  return shared_share::<u8>(shared: &cell), move cell;"] (params := "cell: Shared<u8>"))
+        (["  let given = shared_share::<u8>(shared: &cell);", "  let (more, back) = pair(cell: move given);"] ++ readCell))
+      (cellOf [("main", binderName "more" [2]), ("main", binderName "back" [2])]) 3 ["pair"] (counted (3, 2)) ++
+    byValue "in a loop, under a conditional" [] ["  loop {", "    let step = 1_u8;", "    if step == 1_u8 {",
+      "      return shared_share::<u8>(shared: &cell), step;", "    }", "  }"]
+
 end UnboundHandlesTesting
