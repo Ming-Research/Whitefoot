@@ -239,6 +239,27 @@ private def guardedBy (readsKey : Bool) : Lowered :=
 #eval expectEq "a guard's key under a row that leaves the read out"
   (rejectionsOf (guardedBy false), premisesMissed (guardedBy false)) ([], ["rowsCover"])
 
+/-- The same guard under a key `q = &k^[0..1]`, a local reference that names
+part of the parameter's bytes, which the row owes as `reads(k)` [REF-1]. -/
+private def guardedByPart (readsKey : Bool) : Lowered :=
+  { prog := [{ nodes := [nd [retStatus 0] []] },
+    { params := [("h", "Shared<Map<u8>>", .ref), ("k", "Range<u8>", .ref)],
+      row := rowReads "h" :: (if readsKey then [rowReads "k"] else []),
+      locals := [("q", "Range<u8>", .ref), ("v", "Map<u8>", .ref)],
+      syms := [(5, "q")],
+      nodes := [
+        nd [.formRange "q" (via "k") 0 1] [1],
+        nd [.atomicBegin "v" (via "h") [via "v" [.key 5]]] [2],
+        nd [.atomicEnd "v"] [3],
+        nd [.scopeExit [["v"]]] [4],
+        nd [.scopeExit [["h", "k", "q"]]] [5],
+        nd [retUnit] []] }],
+    facts := [(1, .le 0 1), (1, .leLen 1 ⟨.refParam "k", []⟩)] }
+
+#eval expectEq "a guard's key that is part of a parameter's bytes, and a row that leaves it out"
+  ([true, false].map fun reads => (rejectionsOf (guardedByPart reads), premisesMissed (guardedByPart reads)))
+  [([], []), ([], ["rowsCover"])]
+
 /-- `atomic v = h when p^ == 0_u64 and v^ == 0_u64`: the guard reads the
 target of a parameter, which the row owes, and its object's state, which it
 does not [SHARE-2]. -/
