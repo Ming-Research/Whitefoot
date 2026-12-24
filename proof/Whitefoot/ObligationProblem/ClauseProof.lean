@@ -675,7 +675,7 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
   cases pure_ok hcl
   have hvars := binders_atoms hb
   refine B.goal_binders (I := I) hnd c.binders 0 _ C' vars [] [] (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb rfl rfl rfl rfl (fun xs _ _ => ?_)
-    fun xs g' hx _ U' hr r hrc hg => ?_
+    fun xs g' hlen _ U' hr r hrc hg => ?_
   · exact { below_tuple (xs := xs) hI hvars hbase with
       cond := rfl
       frame := rfl
@@ -694,7 +694,7 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
       have hcl' : cl = (Der.bandAll (ds1 ++ [x.lit]), x.facts) := (pure_ok hc1).symm
       subst hcl'
       have D := relTr_den B.laws R r x hx
-      have h1 := hs xs hx hr (fun l hl => by
+      have h1 := hs xs hlen hr (fun l hl => by
         have hl' : l ∈ gs.map (·.lit) := hl
         obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl'
         obtain ⟨g0, hg0, hy'⟩ := tr_mapM_mem hgs' hy
