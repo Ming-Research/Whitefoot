@@ -760,6 +760,7 @@ pub(crate) fn contradictory_with_no_split(state: &mut State<'_>, point: Point) -
 /// Whether the basis at `point` decides `relation` [DER-3]: the theory step
 /// finds its negation contradictory with the facts that hold there with no
 /// case and the type ranges of the values they name, no definition opened.
+/// A negation that holds in one of several ways is no literal of that step.
 /// With no relation, whether the basis finds the state contradictory.
 #[cfg_attr(not(test), expect(dead_code, reason = "the redundancy judgments and the derivation's tests read the basis; the checker reads it through the fact sources' adapter"))]
 pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
@@ -782,20 +783,17 @@ pub(crate) fn basis_with(
         former.fact(fact)?;
     }
     let negated = match relation {
-        Some(relation) => former.alternatives(relation, false)?,
-        None => vec![Vec::new()],
+        Some(relation) => former.conjunction(relation, false)?,
+        None => Vec::new(),
     };
     former.ranges()?;
-    let given = units(&former.problem);
+    let mut set = units(&former.problem);
+    set.extend(negated.into_iter().map(Unit::given));
     let theory = Theory {
         atoms: &former.problem.atoms,
     };
     let mut work = TheoryWork::default();
-    let decided = negated.into_iter().all(|alternative| {
-        let mut set = given.clone();
-        set.extend(alternative.into_iter().map(Unit::given));
-        theory.contradiction(&set, &mut work).is_some()
-    });
+    let decided = theory.contradiction(&set, &mut work).is_some();
     Ok((decided, work))
 }
 

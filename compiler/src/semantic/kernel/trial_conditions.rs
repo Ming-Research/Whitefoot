@@ -105,39 +105,6 @@ fn atom(state: &mut State<'_>, value: ValueId) -> Result<Relation<ValueId>, Stat
     ))
 }
 
-/// The literals that hold where `relation` is `positive`; a combination
-/// that holds in one of several ways gives none.
-fn literals(relation: &Relation<ValueId>, positive: bool, out: &mut Vec<Relation<ValueId>>) {
-    match (relation, positive) {
-        (Relation::Not(inner), _) => literals(inner, !positive, out),
-        (Relation::And(parts), true) | (Relation::Or(parts), false) => {
-            for part in parts {
-                literals(part, positive, out);
-            }
-        }
-        (Relation::And(parts), false) | (Relation::Or(parts), true) => {
-            if let [part] = parts.as_slice() {
-                literals(part, positive, out);
-            }
-        }
-        (Relation::True, true) | (Relation::False, false) => {}
-        (Relation::True, false) | (Relation::False, true) => out.push(Relation::False),
-        (Relation::Atom(_), _) => out.push(if positive {
-            relation.clone()
-        } else {
-            Relation::Not(Box::new(relation.clone()))
-        }),
-    }
-}
-
-/// Whether the literals of `relation`'s negation contradict the facts.
-fn unsplit(state: &mut State<'_>, point: Point, relation: &Relation<ValueId>, holds: bool) -> Result<bool, StateFailure> {
-    let mut left = Vec::new();
-    literals(relation, !holds, &mut left);
-    let goal = Relation::Not(Box::new(Relation::And(left)));
-    One::new(Shortcuts::On).basis(state, point, &goal)
-}
-
 /// Judges every condition of `function` over the facts its sources left.
 pub(crate) fn trials(state: &mut State<'_>, form: &IrFunction, function: &CheckedFunction) -> Result<Vec<Trial>, StateFailure> {
     let mut found = Vec::new();
@@ -179,14 +146,12 @@ pub(crate) fn trials(state: &mut State<'_>, form: &IrFunction, function: &Checke
                         .map(|fact| spell_fact(state, form, function, fact))
                         .collect();
                 }
-                if trial.unsplit.is_none() && unsplit(state, point, &relation, holds)? {
-                    trial.unsplit = Some(holds);
-                }
                 if trial.atom.is_none() && basis_with(state, point, &facts, Some(own_of))?.0 {
                     trial.atom = Some(holds);
                 }
             }
         }
+        trial.unsplit = trial.split;
         trial.relation = spell_fact(state, form, function, &Fact::Relation(relation)).chars().take(300).collect();
         found.push(trial);
     }

@@ -531,6 +531,44 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(out)
     }
 
+    /// The literals that hold wherever `relation` is `positive`, with no
+    /// case taken [DER-3]: a combination that holds in one of several ways
+    /// gives none, and one that never holds the literal that is false.
+    pub(crate) fn conjunction(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Literal>, StateFailure> {
+        let mut literals = Vec::new();
+        let mut pending = vec![(relation, positive)];
+        while let Some((relation, positive)) = pending.pop() {
+            match relation {
+                Relation::Not(inner) => pending.push((inner, !positive)),
+                Relation::And(parts) | Relation::Or(parts) => {
+                    if matches!(relation, Relation::And(_)) == positive || parts.len() == 1 {
+                        pending.extend(parts.iter().rev().map(|part| (part, positive)));
+                    } else if parts.is_empty() {
+                        literals.push(Literal::at_most(&Lin::constant(Num::ONE), &Lin::default()));
+                    }
+                }
+                Relation::True | Relation::False => {
+                    if matches!(relation, Relation::True) != positive {
+                        literals.push(Literal::at_most(&Lin::constant(Num::ONE), &Lin::default()));
+                    }
+                }
+                Relation::Atom(_) => {
+                    // An equality that does not hold is one disequality.
+                    let (holds, positive) = if positive { (relation.clone(), true) } else {
+                        match relation.denied() {
+                            Relation::Not(_) => (relation.clone(), false),
+                            denied => (denied, true),
+                        }
+                    };
+                    if let [alternative] = self.alternatives_of(&holds, positive)?.as_mut_slice() {
+                        literals.append(alternative);
+                    }
+                }
+            }
+        }
+        Ok(literals)
+    }
+
     fn alternatives_of(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
         Ok(match relation {
             Relation::True => {
