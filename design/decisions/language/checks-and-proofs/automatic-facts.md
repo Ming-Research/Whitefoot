@@ -81,6 +81,10 @@ Each outcome's conditional numeric facts use the existing weakest-bound join and
 - rejected: an agent proposed exact-template intersection, or identical written bounds required at a conditional-value join; the owner rejected it, because the existing difference-bound join already keeps the weakest common bound without a new inference family.
 - rejected: an agent proposed branch-history enumeration, or a work budget that selects acceptance; the owner rejected it, because the finite rules keep common weaker consequences without correlating independent guards or equating different iterations.
 
+### decision type-ranges-give-joins-no-form
+In the draft, the range of a value's type gives a join no candidate bound, so the join keeps the tighter bound its arms prove.
+- replaced: the Lean model taking a type's range as a fact of the fork was on main; the overseer changed it for the owner, because the join then kept `x <= 255` and lost the tighter `x <= 7` its arms proved.
+
 ### decision offset-disequalities-in-l0
 L0 stores an offset disequality between two terms and tightens a bound at its excluded constant in either direction, with the same support, snapshot and join rules as a zero-offset one.
 - replaced: keeping constant disequalities outside L0 was on main; the owner changed it, because the false edge of an equality sentinel test then cannot tighten the loop's upper bound, which its increment needs.

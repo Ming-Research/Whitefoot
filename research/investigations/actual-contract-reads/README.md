@@ -62,7 +62,7 @@ is it or a prefix of it.
 
 Another 1890 files were not accepted when compiled alone, rejecting cases and
 files of module programs among them, and are not counted.
-`reference-formation-loads/actual_require.wf`, written for this work, names one.
+The conformance case `fn4-neg-supplied-requires-reads-an-unnamed-place`, written for this work, names one.
 
 ## A direct call passes the same gap up
 
