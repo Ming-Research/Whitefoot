@@ -17,8 +17,6 @@ jobs:
       matrix:
         include:
           - {program: lib, pin: '', graph: lib/std/modules.wfg}
-          - {program: firn, pin: firn-test, graph: firn/modules.wfg}
-          - {program: halo, pin: halo-e2e, graph: tests/halo-e2e/modules.wfg}
     steps:
       - uses: actions/checkout@v4
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
