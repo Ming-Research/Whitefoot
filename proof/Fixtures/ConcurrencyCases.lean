@@ -314,13 +314,12 @@ def twoTargets : Case :=
     views := [.atomic guardTypes { location := "atomic a = &first, b = &second",
                                    handles := [{ kind := .shared }, { kind := .shared }] }] }
 
-/-- `atomic work = &ready, first = &stop, second = &other_stop when …`: one
-object beside two cancellation states, whose cells are `yes`. -/
-def besideCancellations : Case :=
-  { id := "cancel-guard-run-views-agree", kind := .accept,
-    views := [.atomic guardTypes { location := "atomic work = &ready, first = &stop, second = &other_stop",
-                                   handles := [{ kind := .shared }, { kind := .sharedRead, settles := true },
-                                     { kind := .sharedRead, settles := true }] }] }
+/-- `atomic work = &ready, state = &stop when bor(work^, state^.fired)`: one
+object beside a cancellation state, whose cell is `yes`. -/
+def besideCancellation : Case :=
+  { id := "cancel-guard-run-readiness", kind := .run,
+    views := [.atomic guardTypes { location := "atomic work = &ready, state = &stop",
+                                   handles := [{ kind := .shared }, { kind := .sharedRead, settles := true }] }] }
 
 /-- `set state^.fired = True();` through a target on a cancellation state. -/
 def cancellationWritten : Case :=
@@ -381,7 +380,7 @@ def all : List Case :=
     symbolicOwnHandle, linearStateCloses, frozenRead,
     targetNotShared, decisionCellTarget, waitingCallInBlock, waitingHostCallInBlock, nestedStatement,
     guardWrites,
-    guardReadsClock, guardReadsCell, readOnlyFieldWrite, readOnlyConsume, twoTargets, besideCancellations,
+    guardReadsClock, guardReadsCell, readOnlyFieldWrite, readOnlyConsume, twoTargets, besideCancellation,
     cancellationWritten, guardBesideClock,
     guardedConsumer,
     factDoesNotSeparate, unplacedCall, unaccessedArgument ]

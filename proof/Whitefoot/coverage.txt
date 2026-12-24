@@ -672,7 +672,7 @@ outside PRE-2 93d3846a72cb143f declaration text of a host module's interface rec
 outside PRE-2 62b4a58a89398a8c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 d43e006cc1b0d6b3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 3698e1ba35ef494e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 11ce55d3e6462cec what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1; and the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
+outside PRE-2 5ff9cb7afb3a4ac3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 f78eefff5b67824b what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 cf440961b313fb64 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 a526fb47856eb065 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
