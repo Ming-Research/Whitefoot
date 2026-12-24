@@ -1,5 +1,10 @@
 # Part L8 of the Lean model: the checker's state
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L8/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 496 (L8) models the state of chapter 11 of `spec/next/kernel-spec.md`:
 STATE-1, STATE-3, STATE-6, STATE-2, STATE-4 and STATE-5, and CALL-6, which
 `proof/Whitefoot/coverage.txt` gives to this part. The part is ten files
@@ -91,6 +96,7 @@ needs one takes `StateLaws` whole.
 | `layout_stable` | Preserving the tag, part count and each descriptor at its old path preserves the support paths and lookup result, including failure, for a slot, group or measure. | L3, with L6's selector interpretation |
 | `layout_apart` | In one value, two parts that single steps select are one part of one type or lie apart, and neither holds a word a slot, group or measure lookup reads; and a type with elements has neither fields nor payload fields (`layoutApart`). | L3 |
 | `slots_apart` | No slot a row's selector names (`rowSlots`) holds a word a slot, group or measure lookup reads (`slotsApart`). A row may name a slot no subscript selects, as `next` of a window, of which `layout_apart` says nothing. | L3 |
+| `steps_fields`, `steps_payloads` | Every field and every payload field of a type is among the steps to its parts (`partSteps`), so a header's walk over the values below an unknown tail misses none. | L3 |
 | `measure_inside` | A measure is stored in a word inside its value, never as the whole value (`measurePath` is not `[]`), so a call that writes only a measure leaves the value one of its type's range. | L3 |
 | `projection_row_slots` | The elements a row's selector names on the private projection depend only on its length and supplied arguments. | L3 and L6 |
 | `projection_slots` | The private type keeps the element type, has no range or variants and uses logical offsets within the projection. | L3 |
@@ -156,8 +162,8 @@ read premise of `DerivesSound`.
   fragment's readers (`Fixtures/SourceStates.lean`) and the first case from
   stand-ins read from its tree (`FirstCaseState.lean`). `RowTakesActs`
   (`DescribeStatements.lean`, open, #1911) states that its steps are the
-  rows' (the construct table's half of `Describes`); "The order of a row and
-  of its acts" below compares the two form by form.
+  rows' (the construct table's half of `Describes`);
+  [the record of #1881](LEAN-L8/1881.md) compares the two form by form.
 - **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
@@ -2567,7 +2573,9 @@ restriction, and the definition would still differ from STATE-5.
 `HeaderVersionReads` states this for every valuation, with the listed parts
 tied to the changed places by a predicate of their own
 (`ChangedPlace.Names`), and `ChangedPlaceCoversRow` that a changed place covers
-every part its entry selects. `StateProof/Header/Places.lean` proves both.
+every part its entry selects. `ChangedPlaceCoversTail` says the same of a write
+below a known prefix, for every path between the two.
+`StateProof/Header/Places.lean` proves all three.
 `Fixtures/PartialWrites.lean` runs `tests/programs/heap_run.wf`, the contents
 one side lacks, every storage row and loops that write through runs. On the
 definitions before this change it fails in each of these parts
@@ -4179,6 +4187,7 @@ joins, aliases and parts a second time, and the two could disagree. Part L4's
 analysis reads another description of the program, and nothing yet shows that
 the two descriptions agree. The places below a known prefix cannot be listed,
 since a recursive type has no greatest depth, so the header keeps the prefix.
+What a write changes below it is found in the entering value, which is finite.
 
 The rounds derive nothing from a state's facts, so they may keep a join input
 that the final states leave out as contradictory. The settled summary then
@@ -4196,10 +4205,29 @@ listed at the header with the places the reference has where that statement
 stands (`HeaderLoc.changed`), and not with those the header gives the holder,
 which the iteration may have rebound before the write and bound back after it.
 Below a run the change is of the elements at any subscript and keeps the
-fields below them apart. Below a cover it is of the whole known prefix, even
-where the written part is a known field: STATE-5 would change only the places
-that field may have below the prefix. The header then gives a value of its
-own to more places than STATE-5 names, never to fewer.
+fields below them apart. Below a cover it keeps the three parts STATE-5
+compares: the known prefix, an unknown tail that may be any path, and the
+steps the write or the reference adds after the tail (`ChangedPlace.above`
+and `ChangedPlace.path`). A holder's own description at a header ends at its
+tail [REF-1], so steps are added only by references formed from it and by the
+written place.
+
+The overlay reads such a place in the entering value. It walks from the
+prefix to every value below it (`valuesBelow`), by the fields and payload
+fields `partSteps` lists for each type and by every slot, and takes the
+written part below each. The walk is over the value and not over the type, so
+it has no depth limit. `StateLaws` asks that `partSteps` lists every field and
+payload field, since an omitted one would hide a changed part.
+`ChangedPlaceCoversTail` states that no path the tail may stand for is missed.
+
+A payload step in a changed place names a part only where the value holds the
+step's variant, for a known place and below a tail alike: a write through one
+variant leaves what is read through another variant unchanged. The value holds
+the written variant when the write is made, and a change of the variant is a
+write of the whole enum, a changed place of its own. The draft does not state
+this reading yet. OWN-7 calls the payloads of two variants overlapping, and
+STATE-3 says what a read after a write gives only at or below the written
+place, above it, or disjoint from it.
 
 `Arrive.passes` gives the header an edge passes, the state that enters its
 loop and the state the edge brings there, each a point with its acts.
@@ -4273,46 +4301,6 @@ A root that stands for what a reference refers to is named
 `x^` after the binding `x` that holds the reference, so `referentBinding`
 gives `arrivalsOf` the `referent` that `placesAt` reads, a parameter's in the
 entry store.
-
-### The order of a row and of its acts (item 1881)
-
-`stmtRow` (`Rows.lean`) reads and writes the store in an order, and
-`stmtEdges` (`StateSourceEdges.lean`) gives the acts of the same statement in
-one. Read on 2026-12-23, form by form. Operands are evaluated by one walk of
-the expression on each side (`withExpr`, `exprActs`), left to right.
-
-| Form | The row | The acts | Difference |
-| --- | --- | --- | --- |
-| `let`, `give`, an expression | the operands, then the write of the binding; `give` writes the initializer's binding | the operands' reads and rows, then `declare` | none |
-| `let`, `give`, a call that runs a body | the arguments, the call; its return writes the binding and arrives at the continuation (phase 1) | the arguments before the call; after it `declare` | none |
-| `let`, `give`, `return`, `set`, an object's creation | the argument, then the object with its handle written | the argument, `own` of the handle, `declare` | the handle is a value of its own, whose content the machine gives |
-| `let` of a starting call | the arguments, the start; at the join point the result is written | the arguments; on the join point's edge the result is `declare`d | none |
-| a destructuring | the place, read or consumed; then each binding | the place's reads, each field read and `declare`d, last the consumption for `move` | the row consumes first. The store after the edge is the same, since no field's binding is part of the place |
-| a result list bound | the call into a temporary; at phase 1 the temporary consumed, then each binding | the call; at phase 1 a root for the list, each field read and `declare`d, the root left | the row consumes the temporary first; no root of the state is the temporary |
-| a propagation | the operand, then the payload written on success; on failure the function's own failure made and returned | the operand, `arm`, a root for the outcome, the payload read, `declare`; on failure `arm`, the payload read, `construct`, then the end | none |
-| `set`, an expression | the value first, then the place's subscripts, then the write | the value's acts, the place's subscripts, the `write` or `through` | none |
-| `set`, an update in place | the target's place, its value taken, the other arguments, the call, the write at that place | the place's subscripts and the read, the other arguments, the call, the write at the place that read located | none |
-| an expression statement | the call, or the operands | the same | none |
-| `return`, an expression | the operands, then the value returned | the operands' acts, then the end or the phase the return goes on at | none |
-| `return`, a result list | each value in order, then one value of them | each value's acts in order, then `construct` | none |
-| `return`, a result list that makes a handle | from phase 20 one expression at a time, each into a slot of its own; at 17 one value of the slots | an edge for each expression, `own` for a handle; at 17 `construct` over their values | the slots are no roots of the state, and their values keep their names |
-| an expression statement that makes a handle | the argument, the object with its handle in a hidden slot; at phase 15 the handle released | the argument, `own` of the handle; no act at 15 | the slot is no root of the state |
-| an operand that is a length | the word of the measure, or the reference to the run | `measureAt`, `measureThrough` or `lengthOf` | none |
-| a return's way out | the value kept, the atomic statement completed (phase 12), its binding ended (13), contexts joined (14, 9), values released (4), then `ret` | an edge for each phase; at 12 the state's root left; the released roots written `consumed` on the edge into phase 4 | the value is a value of the state from phase 0 on, and the row keeps it in a temporary |
-| `if`, a value `if` | the condition, then the block chosen | the condition's acts, then `branch` on each edge | none |
-| `match`, a value `match` | the scrutinee, read, or consumed for `move`; then each payload's binding | the scrutinee's reads, `arm`, each payload read or referred to and `declare`d, last the consumption for `move` | the row consumes first; the store after the edge is the same, as for a destructuring |
-| `loop`, `break`, `continue`, an invariant statement | a jump | no act | none |
-| `for`, its entry | the lower endpoint, the upper, then the captures and the binder written | the same order | none |
-| `for`, its header | the binder and the capture read, then a jump | `binder` on each edge | none |
-| `for`, its update | the binder read, written one higher | the read, the literal, the row `+`, the `write` | none |
-| `atomic`, its entry | the handle read, the statement's reference written, then the wait at the guard, which is tested when the strand is chosen | the handle's read, `atomic`, the reference formed and `declare`d, then the guard's acts and `branch` | the acts are taken from the store at the test, not at the arrival (`OthersKeep.waits`) |
-| `atomic`, its end | the statement completed (phase 7), then a jump (8) | the state's root left at 7 | none |
-
-The forms with no edge are those named above: an atomic statement whose guard
-calls a declared function, a part of a run whose place is not known, a result
-list that holds a call, and an element of a run no reference holds. The
-comparison found two gaps, both closed by the ends above: an operation
-returned at once had no act, and a call returned in place had no edge.
 
 ### The requirements of a call `spawn` starts (item 1837)
 
