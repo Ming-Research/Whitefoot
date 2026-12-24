@@ -53,7 +53,8 @@ a join; part L1's machine did each of these in a narrower form.
   (`Machine.members`), which the statements read.
 - **Atomic statements.** A statement names one object (SHARE-2 line 1); L1's
   took a list. Its header (`Atomic`) gives whether its handle is read-only,
-  the one-word cells its guard reads and the guard's test. Each word read is
+  the one-word cells its guard reads (none in a source's statement [SHARE-2])
+  and the guard's test. Each word read is
   a step of its own and a shared effect before the point; the point is a step
   at which no other strand holds the object and the test, on the state then
   and on the values read, is true (`atomicStep`). A test that is false reads
