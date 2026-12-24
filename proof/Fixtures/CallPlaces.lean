@@ -181,7 +181,7 @@ endpoints it reads at this step. -/
 def fillRow (a : ActId) : Row Pt :=
   .read (v a (entryName "buf")) fun hb =>
     match hb with
-    | .range _ es _ =>
+    | .range ⟨_, false⟩ es _ =>
       .read (v a "lo") fun hl => .read (v a "hi") fun hh =>
         .finish (.host "fill" [] false (v a "r") ((es.drop (natOf hl)).take (natOf hh - natOf hl)) (0, 2))
     | _ => .outside "buf holds no range reference"
@@ -312,10 +312,14 @@ theorem fill_step {m : Machine Pt} {s : StrandId} {st : Strand Pt} {fr : Frame P
   | owned o => exact (exec_outside hx).elim
   | ref q => exact (exec_outside hx).elim
   | range b es =>
-    obtain ⟨hl, _, hgl, hx⟩ := exec_read hred hx
-    obtain ⟨hh, _, hgh, hx⟩ := exec_read hred hx
-    obtain rfl := exec_finish hx
-    exact fill_realized hgb hgl hgh
+    obtain ⟨b, keyed⟩ := b
+    cases keyed with
+    | true => exact (exec_outside hx).elim
+    | false =>
+      obtain ⟨hl, _, hgl, hx⟩ := exec_read hred hx
+      obtain ⟨hh, _, hgh, hx⟩ := exec_read hred hx
+      obtain rfl := exec_finish hx
+      exact fill_realized hgb hgl hgh
 
 example : RealizesCalls loopCode envL progL realL := by
   refine realizesCalls_of loopCode envL progL realL layoutL (fun _ => rfl)
@@ -328,8 +332,12 @@ example : RealizesCalls loopCode envL progL realL := by
       (RowEnds.read _ _ fun hb => by
         cases hb with
         | range b es =>
-          exact RowEnds.read _ _ fun _ => RowEnds.read _ _ fun _ =>
-            RowEnds.finish _ (Or.inl ⟨_, _, _, _, rfl⟩)
+          obtain ⟨b, keyed⟩ := b
+          cases keyed with
+          | true => exact RowEnds.outside _ (by unfold L6Stuck; decide)
+          | false =>
+            exact RowEnds.read _ _ fun _ => RowEnds.read _ _ fun _ =>
+              RowEnds.finish _ (Or.inl ⟨_, _, _, _, rfl⟩)
         | owned o => exact RowEnds.outside _ (by unfold L6Stuck; decide)
         | ref q => exact RowEnds.outside _ (by unfold L6Stuck; decide))
   · exact site_at fnL_main rfl fun _ => node_other (by decide) (by decide) rfl

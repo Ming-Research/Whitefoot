@@ -296,7 +296,7 @@ theorem location_source (d : RowRun C P Ty) {row : List RowEntry} {st : Store} {
   | refParam y =>
     obtain ⟨e, mem, writes, named, q, hq, qp⟩ := selectedEntry under stored (.inr ⟨y, root⟩)
     have same := entry _ named
-    simp only [rootSel_refParam] at same
+    simp only [rootSel] at same
     refine .inl ⟨e, mem, writes, q, ?_, qp⟩
     unfold heldRowPlaces at hq ⊢
     rwa [same] at hq
@@ -548,7 +548,7 @@ theorem write_structural (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (non
   obtain ⟨⟨pre, e, sa, at'⟩, facts⟩ := x.positions
   obtain ⟨_, matched, _, operand⟩ := facts pre e sa at'
   simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at matched
-  obtain ⟨⟨⟨kind, _⟩, _⟩, l, loc, _, _, stored⟩ := matched
+  obtain ⟨⟨⟨kind, _⟩, _⟩, l, loc, here, _, stored⟩ := matched
   have nonread' : sa.kind ≠ .read := kind ▸ nonread
   have stored := (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using nonread)
   obtain ⟨post, left, right, events, inside, _⟩ := id at'

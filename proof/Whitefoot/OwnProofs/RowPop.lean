@@ -107,7 +107,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
   | one z =>
     have mem : z ∈ w.targets := by rw [← places]; simp [Sel.places]
     obtain ⟨a, ha, covers⟩ := enclosed.1 z (by simp [Sel.places])
-    obtain rfl := ov_mem_one.mp ha
+    obtain rfl := ov_cell_one.mp ha
     rcases typed.1 z mem with ⟨zt, addr⟩ | isWord
     · rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) addr] at covers
       contradiction
@@ -121,7 +121,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
     have mem : b ∈ w.held.base := by rw [← base]; rfl
     obtain ⟨bt, bs⟩ := typed.2 b mem
     rcases enclosed.2 b rfl with ⟨a, ha, covers⟩ | ⟨_, impossible⟩
-    · obtain rfl := ov_mem_one.mp ha
+    · obtain rfl := ov_cell_one.mp ha
       rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) (RowEdit.storage_facts bs).1] at covers
       contradiction
     · cases impossible

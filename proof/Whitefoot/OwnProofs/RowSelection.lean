@@ -112,11 +112,11 @@ theorem traced_here (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
         · exact unbound ⟨ts', base, a⟩
         · exact free ⟨ts', base, b⟩
       · exact later ⟨ts', base, late⟩
-    exact .inr (.inr (.inr (.inr ⟨h, OuterEntry.valid_before d cut mem valid none, valid, held, init, q,
-      by rw [places]; exact hq, ov_covers_refl q⟩)))
+    exact .inr (.inr (.inr (.inr (.inl ⟨h, OuterEntry.valid_before d cut mem valid none, valid, held, init, q,
+      by rw [places]; exact hq, ov_covers_refl q⟩))))
   · obtain ⟨tail', full⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-    exact OuterEntry.records_traced d h.name ts held.support (by rw [full]; simp [rec])
-      (d.toRowRun.prefix_user cut.1 mem) q hq
+    exact (OuterEntry.records_traced d h.name ts held.support (by rw [full]; simp [rec])
+      (d.toRowRun.prefix_user cut.1 mem)).1 q hq
 
 /-- The row cannot break the fit of a traced place outside the activation
 but at its entry targets: a state such a place is in is the open statement's
@@ -125,30 +125,43 @@ theorem guarded (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) 
     (traced : OuterEntry.Traced d q) (out : outsideAct d.f.act q = true) {u : Store} {ty : Ty}
     (typed : placeTyped d.R.tc u (RowKept.startTy d) ty q = true) :
     RowKept.Guarded (Foreign d) (rowEntryTargets d.m.store d.b d.f.act d.j) q := by
-  rcases traced with inside | const | ⟨z, hz, zc⟩ | ⟨_, begins⟩ | ⟨g, gm, gv, hg, hr, t, ht, tq⟩
-  · rw [out] at inside
-    cases inside
+  have named : (∃ c, q.root = .constant c) ∨ (∃ z ∈ rowHoles d.m.store d.b d.f.act [], z.covers q = true) ∨
+      ∀ o, q.root = .state o → OuterEntry.StateNamed d o := by
+    rcases traced with inside | const | hole | ⟨_, begins⟩ | ⟨g, gm, gv, hg, hr, t, ht, tq⟩ | ⟨_, named⟩
+    · rw [out] at inside
+      cases inside
+    · exact .inl const
+    · exact .inr (.inl hole)
+    · exact .inr (.inr fun _ _ => .inl begins)
+    · refine .inr (.inr fun o root => .inr (.inr ⟨g, gm, gv, hg, hg.targets.getD [], hr, ?_, .inl (.inl ⟨t, ht,
+        (ov_covers_iff.mp tq).1.symm.trans root⟩)⟩))
+      cases hts : hg.targets with
+      | none => simp [hts] at ht
+      | some ts => rfl
+    · exact .inr (.inr named)
+  rcases named with const | ⟨z, hz, zc⟩ | named
   · exact .inl const
   · exact .inr (.inl ⟨z, List.mem_append_left _ hz, zc⟩)
-  · rw [noBegin] at begins
-    cases begins
   cases hqr : q.root with
   | binding a n => exact .inr (.inr (.inl ⟨a, n, hqr, by simpa [outsideAct, hqr] using out⟩))
   | constant c => exact .inl ⟨c, hqr⟩
   | frozen o => simp [placeTyped, wordTyped, typedAt, hqr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
   | word o => simp [placeTyped, wordTyped, typedAt, hqr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
   | state o =>
-    have tr : t.root = .state o := (ov_covers_iff.mp tq).1.symm.trans hqr
+    have unbound : ExitFacts.entryRecords d.m.trace d.f.act d.b o →
+        RowKept.Guarded (Foreign d) (rowEntryTargets d.m.store d.b d.f.act d.j) q := fun recorded =>
+      .inr (.inr (.inr ⟨o, hqr, fun y hy pts =>
+        OpenBelow.binder_unnamed d.reached d.running d.point d.body hy pts (.inl recorded)⟩))
+    rcases named o hqr with begins | ⟨x, held, ts, root, targets, used⟩ | ⟨g, gm, gv, held⟩
+    · rw [noBegin] at begins
+      cases begins
+    · obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt d.reached _ held ts root targets
+      exact unbound ⟨x, k, ts, held.support, last, used⟩
     obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
     have top : d.f ∈ d.st.frames := by rw [frames]; exact List.mem_cons_self
-    obtain ⟨ts, places⟩ : ∃ ts, hg.targets = some ts := by
-      cases hts : hg.targets with
-      | none => simp [hts] at ht
-      | some ts => exact ⟨ts, rfl⟩
-    rw [places] at ht
     have origins := frameStateOrigins atomicStackHolds C P Ty d.R d.m d.strand d.st d.reached d.running.2.1
       d.running.2.2.1 d.f top d.fn d.j d.b d.input d.point d.body d.state
-    rcases origins o (.inl ⟨g, gm, gv, hg, ts, hr, places, .inl (.inl ⟨t, ht, tr⟩)⟩) with
+    rcases origins o (.inl ⟨g, gm, gv, held⟩) with
       ⟨x, label, holds⟩ | recorded
     · have stack := (atomicStackHolds C P Ty d.R d.m d.strand d.st d.reached d.running.2.1
         d.running.2.2.1).1
@@ -179,8 +192,7 @@ theorem guarded (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) 
         refine .inr (.inl ⟨⟨.state o, []⟩, List.mem_append_right _ ?_, ov_covers_iff.mpr ⟨hqr, List.nil_prefix⟩⟩)
         rw [opened]
         simp
-    · exact .inr (.inr (.inr ⟨o, hqr, fun y hy pts =>
-        OpenBelow.binder_unnamed d.reached d.running d.point d.body hy pts (.inl recorded)⟩))
+    · exact unbound recorded
 
 end Targets
 

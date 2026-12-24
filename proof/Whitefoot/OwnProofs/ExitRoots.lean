@@ -119,7 +119,7 @@ theorem Tracks.away (h : Tracks u act a) {g : Holder Ty} (hg : g ∈ a.holders)
   have hq' : q ∈ held.base.toList.map (·.toPlace) ++ held.selectors := hq
   rcases List.mem_append.mp hq' with hb | hk
   · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hb
-    exact no (Or.inl (Or.inr ⟨b, by simpa using hb, eq⟩))
+    exact no (Or.inl (Or.inr ⟨b, Option.mem_toList.mp hb, eq⟩))
   · exact no (Or.inr ⟨q, hk, eq⟩)
 
 /-! ## The root selected at formation -/
@@ -227,7 +227,7 @@ private theorem selector_root {l : Loc Ty} {tc : TypeCells Ty} {val : Valuation}
     intro s hs he
     subst s
     simp [RPlace.hasDeref] at plain
-    exact plain hs
+    exact plain.1 hs
   exact selection_root outside resolved holds (Or.inl ⟨q, List.mem_singleton_self q, root⟩)
 
 end
@@ -476,7 +476,7 @@ theorem Points.not_outside {x : String} {held : Held}
     intro q hq
     exact List.mem_append.mpr hq
   rcases sel with sel | ⟨q, hq, root⟩
-  · have bottom : held.base.all (fun b => outsideAct act b) = true := by
+  · have bottom : held.base.all (fun b => outsideAct act b.toPlace) = true := by
       cases hb : held.base with
       | none => rfl
       | some q =>

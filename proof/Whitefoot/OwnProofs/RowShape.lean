@@ -875,8 +875,8 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     obtain ⟨address, plain, _, el⟩ := RowEdit.storage_facts base
     have untyped := RowEdit.word_route (wordPath_length (n := n) plain el keyed) address (l := [Layout.lengths])
       ⟨[n], rfl⟩ (by simp) []
-    rw [List.append_nil, tq] at untyped
-    cases untyped
+    rw [List.append_nil] at untyped
+    cases untyped.symm.trans tq
   obtain ⟨T, Z, cov, whole, _, near⟩ := H.cover_at H.mid bef1 ev1 rfl readyW
     (by simpa [namesPart, RPlace.extend] using noPart) (fun z hz => noState z hz) (fun l hl => by
       obtain ⟨l0, hl0, rfl⟩ := List.mem_map.mp hl

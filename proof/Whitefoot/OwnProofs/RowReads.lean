@@ -495,7 +495,7 @@ theorem Here.holder (H : Here d pre e post s prior) {g : Holder Ty} (gm : g ∈ 
     ∃ t x, d.b.decl? g.name = some (t, .ref) ∧
       (s.root? (.binding d.f.act g.name)).bind Held.sel? = some x ∧
       RowEdit.selectionPlaced d.R.tc s (d.R.rootTy d.st.frames s) t x = true ∧
-      ((x.places.all (outsideAct d.f.act) && x.base?.all (outsideAct d.f.act)) = true →
+      ((x.places.all (outsideAct d.f.act) && x.base?.all (fun b => outsideAct d.f.act b.toPlace)) = true →
         selFitsExcept d.R.tc s (rowEntryTargets d.m.store d.b d.f.act d.j) t (some x) = true) := by
   obtain ⟨w, chosen, _, fits⟩ := H.selected g gm valid
   obtain ⟨t, x, hd, hs, ty⟩ := qualified_placed chosen.2.1
@@ -521,7 +521,7 @@ theorem access_lookup (x : RowAccess d.toRowRun) {name : String} {sel : Sel}
   exact RowBinding.prefix_newest x.path (RowShares.access_claims x) d.f.act name get
 
 /-- An access at a written place through a valid reference is at or under a
-place the reference selects. -/
+place the reference selects, or at the length of selected entries. -/
 theorem Here.through (H : Here d pre e post s prior) {a : AState Ty} {u : Store} (M : Mid d pre s a u)
     {x : RowAccess d.toRowRun} (bef : x.before = u) {p : RPlace Ty} {r : String} {sel : Sel}
     (hh : holderOf d.context p = some r) (ready : FirstEvent.Ready d.context a p) (noPart : namesPart p = false)
@@ -529,7 +529,8 @@ theorem Here.through (H : Here d pre e post s prior) {a : AState Ty} {u : Store}
       (boundSoFar d.f.act x.prior) p = some sel) :
     ∃ g ∈ (d.captures pre).input.holders, g.invalid = none ∧ ∃ x0,
       (s.root? (.binding d.f.act g.name)).bind Held.sel? = some x0 ∧
-      ∀ q ∈ sel.places, (∃ y ∈ x0.places, y.covers q = true) ∧
+      ∀ q ∈ sel.places, ((∃ y ∈ x0.places, y.covers q = true) ∨
+          RowEdit.lengthPlace d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = true) ∧
         (slotFilled d.R.tc u (RowKept.startTy d) q = true ∨ q ∈ x0.places) := by
   obtain ⟨_, hroot, rest, hsteps⟩ := RowTail.holder_some hh
   obtain ⟨ss, x0, part, fold, origin⟩ := RowFormedStep.start d (s := x.before) (prior := x.prior)
@@ -549,7 +550,7 @@ theorem Here.through (H : Here d pre e post s prior) {a : AState Ty} {u : Store}
     refine ⟨g, gm, valid, x0, hx, fun q hq => ⟨?_, ?_⟩⟩
     · obtain ⟨x2, eq, under⟩ := OuterEntry.fresh_under ss (some x0) fold
       obtain rfl := Option.some.inj eq
-      exact under q hq
+      exact (under q hq).imp id (·.2)
     · rcases SlotFilled.steps ss (some x0) fold hq part with filled | ⟨x2, eq, mem⟩
       · left
         rw [← bef, ← types_at H.before.noBegin x]
@@ -562,7 +563,8 @@ prefix resolves to, or the length of the entries it resolves to. -/
 theorem fresh_prefix {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty} {act : ActId}
     {refs : List (String × Option Sel)} {p : RPlace Ty} {sel : Sel} {i : Nat}
     (fresh : RowEdit.fresh c val entry now rt act refs (p.extend [.measure i]) = some sel) :
-    (∃ q, RowEdit.fresh c val entry now rt act refs p = some (.one q) ∧ sel = .one (q.below [i])) ∨
+    (∃ q, RowEdit.fresh c val entry now rt act refs p = some (.one q) ∧ sel = .one (q.below [i]) ∧
+        RowEdit.lengthPlace c.tc now rt q = false) ∨
       ∃ q, RowEdit.lengthPlace c.tc now rt q = true ∧ sel = .one q := by
   unfold RowEdit.fresh at fresh
   rw [resolve_final_step _ _ _ _ _ p (.measure i) (by simp)] at fresh
@@ -575,7 +577,9 @@ theorem fresh_prefix {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Ro
     · cases z with
       | one q =>
         simp only [selStep, Option.some.injEq] at step
-        exact .inl ⟨q, hz, step.symm⟩
+        refine .inl ⟨q, hz, step.symm, Bool.eq_false_iff.mpr fun len => ?_⟩
+        rw [OuterEntry.length_stops len] at parent
+        cases parent
       | elems b es =>
         simp only [selStep] at step
         split at step
@@ -604,7 +608,7 @@ theorem source_stored {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEve
     ∃ l ∈ sa.locs, l.stored d.R.tc (d.R.val d.m d.f) (formationStore d.m.store x.before d.f.act l.known.root)
       d.f.act x.access.place = true := by
   by_cases read : x.access.kind = .read
-  · exact (x.read_source ev hp read).resolve_left fun h => by rw [show _ = false from nl] at h; cases h
+  · exact (x.read_source ev hp read).resolve_left fun h => Bool.false_ne_true (nl.symm.trans h)
   · have matched := (x.positions.2 _ _ _ ev).2.1
     simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at matched
     obtain ⟨_, l, hl, _, _, stored⟩ := matched
@@ -721,7 +725,7 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
         have deref : StepR.deref ∉ [(StepR.measure i : StepR Ty)] := by simp
         have holder := FirstEvent.holder_extend d.context p0 [.measure i] deref
         have owner := FirstEvent.owner_extend d.context p0 [.measure i] deref
-        rcases fresh_prefix fresh with ⟨q0, fresh0, eq0⟩ | ⟨q0, len, eq0⟩
+        rcases fresh_prefix fresh with ⟨q0, fresh0, eq0, above⟩ | ⟨q0, len, eq0⟩
         rotate_left
         · rw [eq0] at wmem
           rw [List.mem_singleton.mp wmem] at nl
@@ -732,13 +736,13 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
         obtain ⟨g, gm, valid, x0, hx0, places⟩ := H.through M bef (p := p0) (holder.symm.trans hh)
           (by unfold FirstEvent.Ready at ready ⊢; rw [holder, owner] at ready; exact ready)
           (by simpa [namesPart, RPlace.extend] using noPart) fresh0
-        obtain ⟨⟨y0, hy0, cov⟩, _⟩ := places q0 (List.mem_singleton_self q0)
+        obtain ⟨y0, hy0, cov⟩ := (places q0 (List.mem_singleton_self q0)).1.resolve_right (by rw [above]; simp)
         refine ⟨g, gm, valid, x0, hx0, y0, hy0, by rw [here]; exact ov_covers_trans cov (ov_covers_below q0 _),
           fun q j _ eq => ?_⟩
         obtain ⟨rfl, _⟩ := below_one_inj (here.symm.trans eq)
         exact cov
       · obtain ⟨g, gm, valid, x0, hx0, places⟩ := H.through M bef hh ready noPart fresh
-        obtain ⟨⟨y0, hy0, cov⟩, _⟩ := places _ wmem
+        obtain ⟨y0, hy0, cov⟩ := (places _ wmem).1.resolve_right (by rw [nl]; simp)
         exact ⟨g, gm, valid, x0, hx0, y0, hy0, cov, fun _ i h => absurd ⟨i, h⟩ last⟩
     obtain ⟨t, x1, _, hx1, ty, fits⟩ := H.holder gm valid
     obtain rfl : x0 = x1 := Option.some.inj (hx0.symm.trans hx1)

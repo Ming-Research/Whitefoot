@@ -330,7 +330,7 @@ theorem dest_table (respects : Respects d k) {c : Place} (hq : c.below [Layout.l
   have notOwn : ∀ y, c.below [Layout.lengths] ≠ Place.binding d.f.act y :=
     fun y eq => outside.own y (congrArg Place.root eq)
   have held := (dest_held respects hq kept above lt).resolve_left fun ⟨y, eq⟩ => notOwn y eq
-  obtain ⟨g, he, writes, r, hr, over⟩ := outside.entry (dest_origin d hq)
+  obtain ⟨g, he, writes, r, hr, over⟩ := Outside.entry (p := c.below [Layout.lengths]) outside (dest_origin d hq)
   obtain ⟨a, mem, rfl, _⟩ := entry_hole d he writes hr []
   have top := ov_covers_trans (ov_covers_below a _) over
   have shape : ∃ x U, x.covers c = true ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d) x = some U ∧

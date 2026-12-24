@@ -201,16 +201,15 @@ theorem heldAvoids_roots {d : Root} {held : Held} {ts : List Place} (h : HeldAvo
     refine ⟨fun q hq => ?_, fun q hq => ?_⟩
     · rw [List.mem_singleton.mp hq]
       exact h.1
-    · simp only [Held.support, RefSupport.places, Held.base, Held.selectors, Option.toList,
-        List.nil_append] at hq
-      exact h.2 q hq
+    · rcases List.mem_append.mp hq with none | hq
+      · cases none
+      · exact h.2 q hq
   | range b es ks =>
     cases ht
     refine ⟨h.1.2, fun q hq => ?_⟩
-    simp only [Held.support, RefSupport.places, Held.base, Held.selectors, Option.toList,
-      List.singleton_append, List.mem_cons] at hq
-    rcases hq with rfl | hq
-    · exact h.1.1
+    rcases List.mem_append.mp hq with base | hq
+    · obtain rfl : q = b.toPlace := List.mem_singleton.mp base
+      exact h.1.1
     · exact h.2 q hq
 
 /-! ## Values of the right shape -/

@@ -155,20 +155,24 @@ theorem bounds_index {t : Ty} {i : Nat} (part : tc.boundsPart t i = true) : i = 
   simp only [TypeCells.boundsPart, Bool.and_eq_true, beq_iff_eq] at part
   exact part.2
 
-/-- The boundaries of a run of segments have no address type. -/
-theorem bounds_untyped {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)
-    (part : tc.boundsPart t i = true) : addressTy tc s rt (q.below [i]) = none := by
-  obtain rfl := bounds_index part
+/-- A part of a storage has no address type. -/
+theorem part_untyped {rt : Root → Option Ty} {q : Place} {t : Ty} (i : Nat) (base : storageAt tc s rt q = some t) :
+    addressTy tc s rt (q.below [i]) = none := by
   obtain ⟨ta, np, e, el⟩ := storage_facts base
   unfold addressTy at ta ⊢
   cases hT : rt q.root with
   | none => simp [hT] at ta
   | some T =>
     simp only [hT, Option.bind_some] at ta
-    show (rt q.root).bind (fun T => route tc s ⟨q.root, []⟩ T (q.path ++ [Layout.bounds])) = none
+    show (rt q.root).bind (fun T => route tc s ⟨q.root, []⟩ T (q.path ++ [i])) = none
     simp only [hT, Option.bind_some]
     rw [route_append ta]
     simp [route, el]
+
+/-- The boundaries of a run of segments have no address type. -/
+theorem bounds_untyped {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)
+    (_ : tc.boundsPart t i = true) : addressTy tc s rt (q.below [i]) = none :=
+  part_untyped i base
 
 /-- The boundaries of a run of segments are no descriptor word. -/
 theorem bounds_no_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)

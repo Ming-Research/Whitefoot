@@ -1081,8 +1081,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
             exact ⟨binding_there ready.active _, live_fit live (owner plain x own) decl⟩
         · have there := place_there law rfl (K := fun r => r = .constant x) rfl parts (fun z start _ => ?_)
             (fun _ at_ get => under_root (by
-              rw [show acc.place.root = .constant x from at_]
-              rfl) get) fresh inside held.2
+              rw [show acc.place.root = .constant x from at_]) get) fresh inside held.2
           · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
               (.inr ⟨x, there.1, kind.trans rd⟩)
           · have start := start_root through start

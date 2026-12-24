@@ -391,14 +391,34 @@ theorem fold_none : ∀ ss : List (StepR Ty),
   | [] => rfl
   | _ :: ss => fold_none ss
 
+/-- The length of selected entries is good where it exists. -/
+theorem Good.of_length (law : LawfulCells tc) {K : List Place} {q : Place}
+    (len : RowEdit.lengthPlace tc s rt q = true) (there : s.placeExists q = true) : Good tc s rt K q := by
+  obtain ⟨_, n, _, _, _, _, value⟩ := lengthPlace_iff.mp len
+  have prim : tc.primitive tc.word = true := law.word_primitive
+  exact ⟨fun u ty => by cases (RowEdit.wordPos_untyped (lengthPlace_word len)).symm.trans ty,
+    fun _ => ⟨there, holdsFit_mk (k := 1) value (by simp [fitsF, prim])⟩, .inl (by simp [Store.holds, value])⟩
+
+/-- No step starts at the length of selected entries. -/
+theorem length_last {q d : Place} {a : StepR Ty} {z : Sel} (len : RowEdit.lengthPlace tc s rt q = true)
+    (parent : RowEdit.parentFits tc s rt (.one q) a = true) (shape : (Sel.one q).stepShaped tc val s a = true)
+    (sel : selStep tc val s (.one q) a = some z) (member : d ∈ z.places) (part : ∀ t w, a ≠ .part t w) : False := by
+  have untyped := RowEdit.wordPos_untyped (lengthPlace_word len)
+  rcases child parent shape sel member part with ⟨_, _, _, _, ta, _⟩ | ⟨_, _, _, _, ta, _⟩ | ⟨_, _, _, base, _⟩
+  · cases untyped.symm.trans ta
+  · cases untyped.symm.trans ta
+  · cases untyped.symm.trans (RowEdit.storage_facts base).1
+
 /-- The steps of a written place keep what holds of each place selected with
-the root `r0`. -/
+the root `r0`, or end at the length of selected entries. That length is below
+none of the entries, and there may be none. -/
 theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
     (again : R → Restart tc s rt r0 K) :
     ∀ (ss : List (StepR Ty)) (x : Sel) {z : Sel},
       ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some x) = some z →
-      (∀ t w, StepR.part t w ∉ ss) → (∀ d ∈ x.places, d.root = r0 → R ∧ Good tc s rt K d) →
-      ∀ d ∈ z.places, d.root = r0 → R ∧ Good tc s rt K d
+      (∀ t w, StepR.part t w ∉ ss) →
+      (∀ d ∈ x.places, d.root = r0 → (R ∧ Good tc s rt K d) ∨ RowEdit.lengthPlace tc s rt d = true) →
+      ∀ d ∈ z.places, d.root = r0 → (R ∧ Good tc s rt K d) ∨ RowEdit.lengthPlace tc s rt d = true
   | [], x, z, h, _, start => by
     obtain rfl := Option.some.inj h
     exact start
@@ -422,9 +442,19 @@ theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
           obtain ⟨bound, shape⟩ := Bool.and_eq_true_iff.mp check
           cases x with
           | one q =>
-            exact next law again (start q (List.mem_singleton_self q)) parent bound shape hy no
+            intro d member hr
+            exact .inl (next law again (fun same => (start q (List.mem_singleton_self q) same).resolve_right
+              fun len => length_last len parent shape hy member no) parent bound shape hy no d member hr)
           | elems b es =>
             intro d member hr
+            by_cases measure : ∃ i, a = .measure i
+            · obtain ⟨i, rfl⟩ := measure
+              simp only [selStep] at hy
+              split at hy
+              · obtain rfl := Option.some.inj hy
+                rw [List.mem_singleton.mp member]
+                exact .inr (measure_length parent)
+              · cases hy
             refine start d ?_ hr
             cases a <;> simp only [RowEdit.parentFits, selStep] at parent hy <;> try contradiction
             case index t j =>
@@ -433,9 +463,12 @@ theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
               rw [List.mem_singleton.mp member]
               exact List.mem_of_getElem? get
             case range t lo hi =>
+              split at hy
+              · cases hy
               obtain rfl := Option.some.inj hy
               obtain ⟨_, _, _, get⟩ := ov_mem_drop_take es (val lo) (val hi - val lo) d member
               exact List.mem_of_getElem? get
+            case measure i => exact (measure ⟨i, rfl⟩).elim
         · contradiction
       · contradiction
 
@@ -492,9 +525,12 @@ theorem addressed {d : Place} :
               rw [List.mem_singleton.mp member]
               exact List.mem_of_getElem? get
             case range t lo hi =>
+              split at hy
+              · cases hy
               obtain rfl := Option.some.inj hy
               obtain ⟨_, _, _, get⟩ := ov_mem_drop_take es (val lo) (val hi - val lo) e member
               exact List.mem_of_getElem? get
+            case measure i => exact (kept i rfl).elim
         · contradiction
       · contradiction
 

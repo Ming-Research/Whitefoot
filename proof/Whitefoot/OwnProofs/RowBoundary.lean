@@ -580,7 +580,7 @@ theorem inner_entry (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {pr
     rw [EntryOccupancy.occupancy_kept d cut hole]
     have troot := (ov_covers_iff.mp cover).1
     rcases OuterEntry.target_traced d cut mem valid selected.root selected.places q hq with
-      inside | ⟨c, hc⟩ | ⟨z, hz, zc⟩ | ⟨⟨o, ho⟩, begins⟩ | source
+      inside | ⟨c, hc⟩ | ⟨z, hz, zc⟩ | ⟨⟨o, ho⟩, begins⟩ | source | ⟨free, _⟩
     · rw [out] at inside
       cases inside
     · exact EntryOccupancy.filled_constant d (troot.trans hc) (EntryOccupancy.entry_present d hole)
@@ -594,6 +594,7 @@ theorem inner_entry (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {pr
       · obtain ⟨c, hc⟩ := const
         exact EntryOccupancy.filled_constant d (troot.trans hc) (EntryOccupancy.entry_present d hole)
       · exact OuterEntry.counted d hole source cover (fun eq => ne eq.symm) (fun c hc => const ⟨c, hc⟩)
+    · exact absurd (free _ hole cover).symm ne
   · have found : d.b.openState d.j d.m.store d.f.act = some t := by simpa using opened
     obtain ⟨x, _, bound⟩ := Option.bind_eq_some_iff.mp found
     obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq bound

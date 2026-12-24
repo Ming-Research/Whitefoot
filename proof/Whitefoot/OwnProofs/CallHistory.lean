@@ -265,7 +265,8 @@ theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
     · refine List.any_eq_false.mpr fun q hq ended => ?_
       have low : RootBelow act.2 q.root := by
         rcases List.mem_append.mp hq with hb | hk
-        · exact below.2 q (by simpa [Held.support] using hb)
+        · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hb
+          exact below.2 b (Option.mem_toList.mp hb)
         · exact keys r w hr hw q hk
       exact Bool.false_ne_true ((away q low).symm.trans ended)
 

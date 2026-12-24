@@ -1878,11 +1878,13 @@ private theorem CheckedCall.argumentBefore
     (arg : SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) p v) :
     resolveFormation d.context (d.R.val d.m d.f) before d.f.act [] p = v.sel? ∧
-      ArgumentWalk d.context (d.R.val d.m d.f) before d.f.act p v := by
+      ArgumentWalk d.context (d.R.val d.m d.f) before d.f.act p v ∧
+        CallReplay.LengthsHeld d.R.tc (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before) d.f.act p := by
   obtain ⟨now, z, snapshot, source, _⟩ := d.toRowRun.referenceSource last callee body actual param
   have origin := h.origin actual typed arg
   have eval := h.evaluation (d := d) last callee cut i snapshot
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+  rw [← spanTypes (d := d) (callBeginsNothing (d := d) last callee) eval.first]
   exact (origin.replay (d := d) cut eval law source arg).2
 
 /-- Both a normal move and a marked take are apart from the final
@@ -1980,6 +1982,23 @@ private theorem PlacedAt.of_word {tc : TypeCells Ty} {rt : Root → Option Ty} {
   obtain ⟨v, value, _⟩ := copiedParent (q := z) (path := ws) get (ov_covers_refl _)
   exact Or.inr ⟨_, rfl, there, fit, wordTyped_of_storage path (EntriesTyped.typed_of_address addr ⟨_, value⟩)
     (fun c root => const ⟨c, root⟩)⟩
+
+/-- What tells the length of selected entries places it for an argument. -/
+private theorem LengthsPlaced.of_held {p : RPlace Ty} (cut : d.boundary pre before prior)
+    (h : CallReplay.LengthsHeld d.R.tc (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before) d.f.act p) :
+    LengthsPlaced d.context (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before) d.f.act p := by
+  intro n i b es step pick
+  have len := h n i b es step pick
+  obtain ⟨_, m, _, _, _, _, value⟩ := lengthPlace_iff.mp len
+  obtain ⟨_, path, _⟩ := cut.2.2
+  have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+  refine PlacedAt.of_word (lengthPlace_word len) (rel_placeExists_of_get ?_ value).1
+    (RowHeldFit.holdsFit_mk (k := 1) value (by simp [fitsF, law.word_primitive]))
+  intro r hr
+  cases r with
+  | binding act name => exact List.contains_iff_mem.mpr (bound act name hr)
+  | _ => rfl
 
 omit [DecidableEq Ty] in
 /-- The parents of a place that exists hold values. -/
@@ -2531,9 +2550,10 @@ theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
     simp [argPlaced, written, RowEdit.selectionTyped, none] at placed
   rw [kept]
   intro i name p t v actual param typed arg
-  obtain ⟨formed, path⟩ := h.argumentBefore (d := d) last callee body cut actual param typed arg
+  obtain ⟨formed, path, lengths⟩ := h.argumentBefore (d := d) last callee body cut actual param typed arg
   have ref := h.reference facts.cells roots
     (RowContext.constantsBefore (d := d) cut (List.mem_of_getElem? d.body)) actual typed arg path
+    (LengthsPlaced.of_held (d := d) cut lengths)
   obtain ⟨nd, valid⟩ := (h.origin actual typed arg).ready good
   obtain ⟨x, hx, _⟩ := arg.walk.concrete
   obtain ⟨l, hl, right⟩ := RowComparison.operand (c := d.context) good shared nd valid (formed.trans hx)
@@ -2814,34 +2834,11 @@ private theorem RowContext.passedStorage (d : RowContext C P Ty) {e : Ev Ty} {fa
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
     (body : d.R.prog[fa]? = some cb) (arg : (callActuals e)[i]? = some (.ref p))
     (param : cb.params[i + callOffset e]? = some (x, t, .ref)) (written : cb.writesParam x = true)
-    (loc : l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p) : l.throughMeasure = false := by
-  cases through : l.throughMeasure with
-  | false => rfl
-  | true =>
-    exfalso
-    have crossed := List.any_eq_true.mpr ⟨l, loc, through⟩
-    have clean : writesMeasure d.R.prog (stateBeforeLast d.context d.input d.node.evs) e = false :=
-      measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state)
-        (split_last last)
-    cases e with
-    | call f args w dest tail =>
-      cases tail with
-      | true => simp [Ev.callee] at callee
-      | false =>
-        simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
-        obtain ⟨rfl, rfl⟩ := callee
-        simp only [callActuals, callOffset] at arg param
-        simp only [writesMeasure, List.any_eq_false, List.mem_range] at clean
-        have here := clean i (List.getElem?_eq_some_iff.mp arg).1
-        simp [arg, body, param, written, crossed] at here
-    | update target f args w =>
-      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
-      obtain ⟨rfl, rfl⟩ := callee
-      simp only [callActuals, callOffset] at arg param
-      simp only [writesMeasure, Bool.or_eq_false_iff, List.any_eq_false, List.mem_range] at clean
-      have here := clean.2 i (List.getElem?_eq_some_iff.mp arg).1
-      simp [arg, body, param, written, crossed] at here
-    | _ => simp [Ev.callee] at callee
+    (loc : l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p) : l.throughMeasure = false :=
+  (passes_of_callee callee body).noMeasure_at
+    (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state)
+      (split_last last))
+    arg param written loc
 
 /-- What a callee writes through an argument lies in storage a write may reach
 from the argument's location. -/
@@ -2862,8 +2859,9 @@ private theorem RowContext.passedStored (d : RowContext C P Ty) {e : Ev Ty} {fa 
   | none =>
     obtain ⟨_, target, _⟩ := heldRowPlaces_target hq
     simp [ht] at target
-  | some ts => exact FirstEvent.extend_stored ht (by simpa only [ht, Option.getD_some] using checks) through
-      (FirstEvent.row_places hq)
+  | some ts =>
+    rw [ht] at checks
+    exact FirstEvent.extend_stored ht checks through (FirstEvent.row_places hq)
 
 /-- What a callee writes through an argument is under a place an entry of the
 caller's row writes, in a binding of the caller, or in the state of an object.
@@ -3104,7 +3102,7 @@ theorem RowContext.calleeKeysApart (d : RowContext C P Ty) {entry resume : P} {b
       intro z entry
       obtain ⟨ts, l', targets', loc, checks⟩ := row.selection.location
       have stored := d.passedStored last callee body hr writes row loc
-        (by simpa only [targets', Option.getD_some] using checks) hp
+        (by rw [targets']; exact checks) hp
       have written' : (i, RowCat.writes, r.path.subst a) ∈ substRow cb (callActuals e) (callOffset e) := written
       have loc' : l'.extend (r.path.steps.map RowStep.toStepR) ∈
           resolve (stateBeforeLast d.context d.input d.node.evs) (r.path.subst a) := by
@@ -3867,7 +3865,7 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
     (bound : m'.store = bindArgs store fresh args)
     (pushed : ∃ x, m'.strand? s = some x ∧ x.frames =
       { point := entry, act := fresh, dests, origin := f.origin } :: { f with point := resume } :: fs)
-    (actuals : written = callActuals e)
+    (actuals : written = callActuals e) (shift : off = callOffset e)
     (hrow : e.calledRow R.prog = some (substRow cb written off, ws))
     (bind : EntryBindings cb store fresh args)
     (params : ∀ d ∈ cb.row, ∃ t, (d.path.param, t, BindMode.ref) ∈ cb.params) :
@@ -3920,7 +3918,7 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
       ∃ o, q.root = .state o ∧ StateHeld.Opened R { f with point := resume } ∧
         ¬ StateHeld.Names m.trace f o := by
     intro row d i p v l q entry writes sel hx named passed under
-    subst actuals
+    subst actuals shift
     have stored := ctx.passedStored he hc hcb entry writes sel.toRowActual sel.resolved sel.checks hx
     obtain ⟨x, target, rfl⟩ := heldRowPlaces_target hx
     cases ht : v.targets with
@@ -4015,7 +4013,7 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
     have under := (attr i _ row).2 (l.extend (d.path.steps.map RowStep.toStepR))
       (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem sel.resolved)
     exact ⟨kept.1, fun y hy => kept.2 y hy, keys d i p v sel.toRowActual mem g prev hv w hw
-      (fun l' hl' => (tests _ mem structural l' hl').2) q hx ((source b.row sel hx mem bound under).imp id
+      (fun l' hl' => (tests _ mem structural l' hl').2) q hx ((source b.row hd cat sel hx mem bound under).imp id
         (Or.imp id fun ⟨o, root, _, unnamed⟩ => ⟨o, root, unnamed⟩))⟩
 
 /-- The call saving this edge supplies the checks for each actual and

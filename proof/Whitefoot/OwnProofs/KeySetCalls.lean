@@ -248,7 +248,7 @@ theorem tail_keys_apart (d : RowContext C P Ty) (tail : d.node.evs.any Ev.isTail
     have left := base.extend (s := e.path.steps.map RowStep.toStepR) (by
       intro mem
       obtain ⟨step, _, eq⟩ := List.mem_map.mp mem
-      cases step <;> cases eq) ((RowComparison.stepsFrom_row _ _ _ _ _).trans below)
+      cases step <;> cases eq) ((RowComparison.stepsFrom_row _ _ _ _ _).trans (rowReads_of_sels below))
     have within : l.extend (e.path.steps.map RowStep.toStepR) ∈ resolve (d.captures pre).input (e.path.subst p) := by
       rw [RowComparison.resolve_row_subst]
       exact List.mem_map_of_mem hl

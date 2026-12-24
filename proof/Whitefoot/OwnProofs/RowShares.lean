@@ -2645,4 +2645,23 @@ theorem rowCoversApart : RowCoversApart := by
   obtain ⟨G, entry⟩ := d.shares
   exact coversApart_of (begin_obligations d G) entry x h w survives selected cover
 
+/-! ## A node with a formation begins no statement -/
+
+theorem begins_none {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowRun C P Ty) {e : Ev Ty}
+    (he : e ∈ d.node.evs) {name : String}
+    (bound : name ∈ e.boundRefs) : d.node.beginsAtomic = false := by
+  cases h : d.node.beginsAtomic with
+  | false => rfl
+  | true =>
+    exfalso
+    unfold Node.beginsAtomic at h
+    obtain ⟨e', he', hm⟩ := List.any_eq_true.mp h
+    cases e' with
+    | atomicBegin x p g =>
+      have only := d.atomic_only he'
+      rw [only] at he
+      rw [List.mem_singleton.mp he] at bound
+      simp [Ev.boundRefs] at bound
+    | _ => simp at hm
+
 end Kernel.RowShares

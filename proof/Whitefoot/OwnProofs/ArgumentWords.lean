@@ -80,6 +80,15 @@ theorem PassesArgs.noMeasure {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {
       have here := List.any_eq_false.mp clean.2 i (List.mem_range.mpr idx)
       simp [actual, body, param, written, through] at here
 
+omit [DecidableEq Ty] in
+/-- `noMeasure` at one location of the argument. -/
+theorem PassesArgs.noMeasure_at {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
+    {a : AState Ty} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode} {l : Loc Ty}
+    (h : PassesArgs prog e cb args off) (clean : writesMeasure prog a e = false) (actual : args[i]? = some (.ref p))
+    (param : cb.params[i + off]? = some (x, t, mode)) (written : cb.writesParam x = true)
+    (mem : l ∈ resolve a p) : l.throughMeasure = false :=
+  Bool.eq_false_iff.mpr (List.any_eq_false.mp (h.noMeasure clean actual param written) l mem)
+
 /-- A location at a reference parameter that a row covers for a write is at a
 parameter the row writes. -/
 theorem writesParam_of_under {tc : TypeCells Ty} {pr : Query Ty → Bool} {b : Body Ty} {l : Loc Ty} {y : String}

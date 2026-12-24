@@ -884,6 +884,8 @@ theorem extend_stored {l : Loc Ty} {held : Held}
         exact pre.places_subset hq
       · rw [Bool.not_eq_true']
         refine takesLength_join plain ?_
+        change takesLength tc v store (p.steps.foldl (ovStep tc v store) (rootSel store act p.root))
+          (steps.map RowStep.toStepR) = false
         rw [show p.steps.foldl (ovStep tc v store) (rootSel store act p.root) = some walk from hc]
         exact more
   | cover anchor tag suf _ =>

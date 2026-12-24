@@ -579,7 +579,7 @@ theorem holderTyped_of_held {tc : TypeCells Ty} {s : Store} {rt : Root → Optio
     holderTyped tc s rt b act h = true := by
   obtain ⟨t, sel, decl, hsel, typed⟩ := qualified_iff.mp qualified
   simp only [holderTyped, decl]
-  have ranged {c : Place} {es : List Place} (z : sel = .elems c es) :
+  have ranged {c : RunBase} {es : List Place} (z : sel = .elems c es) :
       RowEdit.selectionTyped tc s rt t sel = true := by
     subst z
     rcases typed with typed | ⟨_, placed⟩

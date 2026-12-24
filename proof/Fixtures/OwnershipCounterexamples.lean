@@ -9276,7 +9276,7 @@ def pageStore (h : Held) : Store :=
 #guard entryTargetsFit cells (pageStore (.ref pageRoot)) (pageParam "Paged<u64>") oneAct []
 #guard entryTargetsFit cells (pageStore heldPage) (pageParam "Range<u64>") oneAct []
 #guard !entryTargetsFit cells (pageStore heldPage) (pageParam "Paged<u64>") oneAct []
-#guard !entryTargetsFit cells (pageStore (.range pageRoot [])) (pageParam "Slots<u64>") oneAct []
+#guard !entryTargetsFit cells (pageStore (.range pageRoot.run [])) (pageParam "Slots<u64>") oneAct []
 #guard !entryTargetsFit { cells with window := fun _ => false } (pageStore heldPage)
   (pageParam "Paged<u64>") oneAct []
 #guard !entryTargetsFit { segCells with window := fun _ => false } (pageStore heldPage)

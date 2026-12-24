@@ -584,7 +584,10 @@ theorem protects {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = no
   have all := List.all_eq_true.mp (h.waits.structural w hw).2 v
     (List.mem_filterMap.mpr ⟨z, mem, by simp [valid, root]⟩)
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at all
-  refine ⟨all.1.1, fun o base => by simpa [base] using all.1.2, fun y hy => ?_⟩
+  refine ⟨all.1.1, fun o base => ?_, fun y hy => ?_⟩
+  · have away := all.1.2
+    rw [Option.mem_def.mp base] at away
+    exact away
   refine Bool.eq_false_iff.mpr fun hit => ?_
   have some_ := List.any_eq_true.mpr ⟨y, hy, hit⟩
   rw [all.2] at some_

@@ -782,7 +782,7 @@ private def capturedPaths : Bool :=
   let pr := fun q => Query.holds cells Sym.own st act q
   (concretize cells Sym.own st act i).map Sel.places == some [slot] &&
     (concretize cells Sym.own st act e).map Sel.places == some [] &&
-    (concretize cells Sym.own st act e).bind Sel.base? == some base &&
+    (concretize cells Sym.own st act e).bind Sel.base? == some base.run &&
     mayPrefixOrSelf cells pr (.path i) (.path p) &&
     !mayProperPrefix cells pr (.path i) (.path p) &&
     !mayPrefixOrSelf cells pr (.path i) (.path e)
@@ -938,7 +938,7 @@ private def segmentChoices (i : Nat) : Option (Bool × Bool × Bool × Bool × B
   let held ← m.store.root? (.binding f.act "y")
   let ts ← held.targets
   let q := (Place.binding f.act "runs").below [i, 0]
-  guard (ts == [q.below [Layout.slots, 0]] && held.base == some q)
+  guard (ts == [q.below [Layout.slots, 0]] && held.base == some q.run)
   let path ← h.targets.find? (fun l => !isCover l)
   let cover ← h.targets.find? isCover
   let g : TargetMap := fun t =>
@@ -980,7 +980,7 @@ private def segmentStep (tc : TypeCells T) (v : Owned) (s : StepR T) (slots : Li
   let st : Store := { roots := [(base.root, .owned v)] }
   let p := at_ "s" [s]
   let expected := fun (x : Sel) =>
-    x.base? == some base && x.places == slots.map (fun i => base.below [Layout.slots, i])
+    x.base? == some base.run && x.places == slots.map (fun i => base.below [Layout.slots, i])
   (boundedIn (fun q => q.holds tc Sym.own st act) p,
    (selStep tc Sym.own st (.one base) s).any expected,
    (Loc.path p).boundedAt tc Sym.own st act,
@@ -1859,9 +1859,9 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
     throw (IO.userError "expected the two input slots")
   let arg := Root.binding f.act (tempName "arg" 1)
   let writes := rows.filterMap fun
-    | .refBind r es ⟨some q, []⟩ => if r == arg then some (q.toPlace, es) else none
+    | .refBind r es ⟨some q, []⟩ => if r == arg then some (q, es) else none
     | _ => none
-  let emptyBase := if moveBase then x else base
+  let emptyBase := if moveBase then x.run else base
   let both := if repeatSlot then [x, x] else if reverseSlots then [y, x] else [x, y]
   expectEq "all four temporary records"
     (writes == [(base, [x]), (emptyBase, []), (base, both), (base, [x])]) true

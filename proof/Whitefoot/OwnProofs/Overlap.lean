@@ -1425,8 +1425,8 @@ theorem ov_slot_reach {sel : Sel} {s : StepR Ty} {t : Ty} (ht : s.baseTy? = some
         · have elems : s.selectsElems = true := by
             cases s <;> first
               | rfl
-              | cases ht
               | exact (one ⟨_, _, rfl⟩).elim
+              | cases ht
           rw [ov_sel_elems hd ht elems hns]
           exact plain rfl
   | elems b es =>
@@ -2717,6 +2717,7 @@ theorem ov_sep_gp (hL : LawfulSubscripts tc) {base : RPlace Ty} {o : Option Sel}
   have h₃ := Nat.lt_of_lt_of_le h₂.2 (Nat.min_le_right _ _)
   omega
 
+omit [DecidableEq Ty] in
 theorem ov_clear {m : Nat} {b : StepR Ty} (h : b.clearOf m = true) :
     b.isSlot = true ∧ (m < Layout.slots ∨ (m ≠ Layout.slots ∧ ∃ t, b.baseTy? = some t)) := by
   cases b with
@@ -3619,6 +3620,7 @@ theorem ov_disjoint (hcells : LawfulCells tc)
           cases o with
           | none => cases hx
           | some s => exact Sel.places_reach hx
+        simp only [ov_selPlaces] at ha hb
         have h₂ := h.1.1 a (reached ha) b (reached hb)
         simpa using h₂
       · cases hj

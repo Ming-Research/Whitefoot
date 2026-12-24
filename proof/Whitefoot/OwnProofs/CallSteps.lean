@@ -462,7 +462,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
   have params := (h.1.comparedRows hb hn ha he hcb sub).1
   have waits := h.waitsForCall hp hm hs hr hfn hb hn ha ho hk hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
-    (fun u => updateEntryApart C P Ty R u) hst pushed rfl sub bind params call tr hag
+    (fun u => updateEntryApart C P Ty R u) hst pushed rfl rfl sub bind params call tr hag
     (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.callKeys hp hm hs hr hfn hb hn ha ho he hc hcb call)
     (h.liveBeforeLast hb hn ha)
   have pending := h.pendingCall hp hm hs hr hfn hb hn hed he hk hu ho hcb hen ctrl
@@ -573,7 +573,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have params := (h.1.comparedRows hb hn ha he hcb sub).1
   have waits := h.waitsForCall hp hm hs hr hfn hb hn ha ho hk hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
-    (fun u => updateEntryApart C P Ty R u) hst pushed rfl sub bind params call tr hag
+    (fun u => updateEntryApart C P Ty R u) hst pushed rfl rfl sub bind params call tr hag
     (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.callKeys hp hm hs hr hfn hb hn ha ho he hc hcb call)
     (h.liveBeforeLast hb hn ha)
   have addr : RowEdit.addressTy R.tc store (R.rootTy st.frames store) dest = some t :=

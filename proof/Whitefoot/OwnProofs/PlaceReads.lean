@@ -290,13 +290,14 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
       cases this
     have walk : ∀ (ss : List (StepR Ty)) {z : Sel}, (∀ x ∈ ss, x ∈ (writtenSteps c p).2) →
         ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep c.tc val s rt x a) (some z0) = some z →
-        ∀ d ∈ z.places, (∃ T, rt d.root = some T) → K d.root ∧ FormedFit.Good c.tc s rt [] d := by
+        ∀ d ∈ z.places, (∃ T, rt d.root = some T) →
+          (K d.root ∧ FormedFit.Good c.tc s rt [] d) ∨ RowEdit.lengthPlace c.tc s rt d = true := by
       intro ss z sub h d hd rooted
       exact FormedFit.walk law (r0 := d.root) (R := K d.root) (K := [])
         (fun _ q u _ _ _ _ bad => by simp [exemptUnder] at bad) ss z0 h (fun t w m => no t w (sub _ m))
         (fun d' hd' same => by
           rw [← same] at rooted ⊢
-          exact ⟨(goods d' hd').1, (goods d' hd').2 rooted⟩) d hd rfl
+          exact .inl ⟨(goods d' hd').1, (goods d' hd').2 rooted⟩) d hd rfl
     by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
     · obtain ⟨i, last⟩ := last
       obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp (RowShape.measure_written (c := c) last)
@@ -315,8 +316,9 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
             simp only [selStep, Option.some.injEq] at one
             subst one
             rw [List.mem_singleton.mp mem]
-            have good := goods q (List.mem_singleton_self q)
-              (RowFormedStep.PlaceAt.rooted (q := q) (Or.inl hS))
+            have good := (goods q (List.mem_singleton_self q)
+              (RowFormedStep.PlaceAt.rooted (q := q) (Or.inl hS))).resolve_right fun len => by
+                cases (RowEdit.wordPos_untyped (lengthPlace_word len)).symm.trans hS
             rcases path with path | ⟨storage, bounds⟩
             · exact ⟨good.1, word_there law good.2 hS path⟩
             · exact ⟨good.1, bounds_there good.2 storage bounds⟩
@@ -343,9 +345,11 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
       obtain ⟨t, ht⟩ := some_
       have ta := RowShape.edit_placed typed nm ht
       rw [at_] at ta
-      obtain ⟨under, good⟩ := walk _ (fun _ h => h) fresh W mem ta.rooted
-      obtain ⟨there, fit⟩ := FormedFit.good_at good ta
-      exact ⟨under, there, holds_of_holdsFitExcept_nil fit⟩
+      rcases walk _ (fun _ h => h) fresh W mem ta.rooted with ⟨under, good⟩ | len
+      · obtain ⟨there, fit⟩ := FormedFit.good_at good ta
+        exact ⟨under, there, holds_of_holdsFitExcept_nil fit⟩
+      · obtain ⟨_, _, _, _, _, _, value⟩ := lengthPlace_iff.mp len
+        exact ⟨under, exist _ under value, by simp [Store.holds, value]⟩
 
 end Store
 

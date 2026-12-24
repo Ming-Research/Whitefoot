@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ArgumentWords
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Resolution
 import Whitefoot.OwnProofs.RowPrefixReferences
@@ -83,6 +84,7 @@ theorem held_places {path : RowPath} {h : Held} {q : Place} (hq : q ∈ ovPlaces
   | none => rw [s] at hq; exact absurd hq ov_mem_none
   | some x => rw [s] at hq; exact hq
 
+omit [DecidableEq Ty] in
 theorem Within.entry (h : Within chosen b act s) {e : RowEntry} (he : e ∈ b.row) (hw : e.cat = .writes)
     {q : Place} (hq : q ∈ heldRowPlaces e.path (s.root? (.binding act (entryName e.path.param)))) :
     Under chosen q := by
@@ -223,19 +225,11 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part)
           simp only [write, structural, Bool.not_true, Bool.false_or] at one
           exact List.all_eq_true.mp one _ (resolve_subst member e.path)
       -- The judgment refuses a location that crosses a measure at a written parameter.
-      have through : l.throughMeasure = false := by
-        cases through : l.throughMeasure with
-        | false => rfl
-        | true =>
-          exfalso
-          have clean := measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode
-            (Realized.ins_of_stateAt d.body d.state) events
-          have written : d.b.writesParam e.path.param = true :=
-            List.any_eq_true.mpr ⟨e, of.rows he, by simp [hw]⟩
-          have some_ := List.any_eq_true.mpr ⟨l, member, through⟩
-          simp only [writesMeasure, List.any_eq_false, List.mem_range] at clean
-          have here := clean i (List.getElem?_eq_some_iff.mp arg).1
-          simp [arg, d.body, param, written, some_] at here
+      have through : l.throughMeasure = false :=
+        PassesArgs.noMeasure_at (.inl ⟨_, _, _, _, rfl, rfl, d.body⟩)
+          (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode
+            (Realized.ins_of_stateAt d.body d.state) events)
+          arg param (List.any_eq_true.mpr ⟨e, of.rows he, by simp [hw]⟩) member
       have conc := FirstEvent.extend_stored ht checks through hq
       have ext : (l.extend (e.path.steps.map RowStep.toStepR)).known.root = l.known.root := by
         cases l <;> rfl

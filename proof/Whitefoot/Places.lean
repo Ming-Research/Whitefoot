@@ -791,7 +791,7 @@ theorem Sel.matchesCapture_prefix {x walk : Sel} {steps : List (StepR Ty)}
     | elems q ys =>
       have base : p = q := by simpa [matchesCapture, places, base?] using (Bool.and_eq_true_iff.mp h).2
       have kept := (Bool.and_eq_true_iff.mp h).1
-      simp only [matchesCapture, places] at kept
+      simp only [places] at kept
       refine ⟨base, ?_⟩
       by_cases last : (steps.getLast?.any StepR.isPage && !q.keyed) = true
       · have hp : (!xs.isEmpty && xs.isPrefixOf ys) = true := by simpa only [last, ite_true] using kept
