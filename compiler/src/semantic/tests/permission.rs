@@ -346,7 +346,7 @@ pub(super) fn signatures_of(
 
 #[test]
 fn borrowed_conditional_dispatch_conflicts_with_a_write_to_its_guard() {
-    use super::super::permission::analyze_permission;
+    use super::super::permission::{NoHandles, analyze_permission};
     use crate::semantic::{CheckedExpression, CheckedStatement};
 
     let source = br#"fn write_flag(flag: &Bool) -> result: unit writes(flag) {
@@ -407,6 +407,7 @@ fn main() -> status: std::process::ExitStatus pure {
             let table = analyze_permission(
                 functions,
                 &signatures,
+                &NoHandles,
                 &vec![true; functions.len()],
                 &|_, _| std::collections::BTreeMap::new(),
             );
