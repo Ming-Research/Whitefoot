@@ -1298,7 +1298,7 @@ fn a_let_left_unread_is_listed_when_the_round_deletes_an_unread_let_of_its_spell
 #[test]
 fn a_certificate_s_stop_names_its_stage() {
     for (id, expected) in [
-        ("inv1-neg-false-target-with-range-fact", vec![]),
+        ("inv1-neg-false-target-with-range-fact", Vec::<&str>::new()),
         ("range4-pos-use-in-local-invariant", vec![]),
         ("share2-pos-binding-named-only-in-inactive-range-use", vec![]),
     ] {

@@ -11,6 +11,7 @@ use super::{Carried, SourceInput, apply, canonical, checker_unit, limits, progra
 use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrEnumType, IrInstruction, IrTerminator};
 use crate::semantic::kernel::redundancy::{Change, Repair};
+use crate::semantic::kernel::state::Point;
 use crate::semantic::kernel::state::recording::Recording;
 use crate::syntax::views::SyntaxView;
 

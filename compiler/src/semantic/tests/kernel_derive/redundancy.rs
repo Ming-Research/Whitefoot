@@ -149,7 +149,7 @@ fn judge_form(kept: &KeptForm, instance: Instance, judged: &mut Judged) -> Resul
                 _ => None,
             });
             let proved = answered.is_some_and(|answer| answer.outcome == Outcome::Proved);
-            if proved && answered.is_some_and(|answer| answer.contradictory) {
+            if proved && answered.is_some_and(|answer| answer.contradictory == Some(true)) {
                 judged.contradictory_successes.push(format!("{name}: {}", proof.name));
             }
             if proof.uses.is_empty() {

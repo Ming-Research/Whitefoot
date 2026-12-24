@@ -16,6 +16,19 @@ env:
   WHITEFOOT_CHECK_TIMEOUT: 2400
 
 jobs:
+  pairs:
+    name: The decided conditions and their pairs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Pairs
+        run: |
+          perl .github/run-check.pl trial-pairs cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::draft_rules::tests::trial_pairs::trial_pairs -- --exact --nocapture > "$RUNNER_TEMP/log" 2>&1 || failed=1
+          grep -E 'PAIR|== END|panicked|^error' "$RUNNER_TEMP/log" | cut -c1-900
+          exit "${failed:-0}"
   compare:
     name: Conditions over ${{ matrix.program }}
     runs-on: ubuntu-24.04
