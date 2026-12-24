@@ -68,13 +68,9 @@ jobs:
           }
           echo "== control, no load"
           run_set control 3
-          echo "== 2 busy loops per core"
-          start_load $(( $(nproc) * 2 ))
-          run_set load2x 5
-          stop_load
           echo "== 4 busy loops per core"
           start_load $(( $(nproc) * 4 ))
-          run_set load4x 5
+          run_set load4x 30
           stop_load
           echo "== summary of failing groups"
           grep -ho 'the cases of group [a-z_]* failed' "$keep"/*.out | sort | uniq -c
