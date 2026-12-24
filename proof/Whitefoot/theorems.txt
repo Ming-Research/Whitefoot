@@ -863,6 +863,8 @@ HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
 # (tracked_row, aligned_pending). They have declaration parameters, so they
 # are not rows of this table.
 StateRootsHeld L4 proved stateRootsHeld
+# #1876 OwnProofs/StateHeld.lean
+AwaitedStatesHeld L4 proved awaitedStatesHeld
 # #1628 OwnProofs/StateOrigins.lean states the origin of a frame's state
 # selections as two statements under the premise AtomicStackHolds:
 # FrameStateOrigins, which the induction over the run gives of every reached
@@ -907,8 +909,9 @@ OwedStepAgrees L4 proved owedStepAgrees
 # under the valuation of the machine before the step (frameAgrees_of_capturesKept
 # carries it to the machine after), where no frame reads the consumed root. The
 # last two derive that from ExitStackOrigins and bindingRelease for a binding of
-# the running frame, and from ExitStackOrigins and StateRootsHeld, with the
-# object's end of life and StatementObjectsLive, for the root of an object.
+# the running frame, and from ExitStackOrigins, StateRootsHeld and
+# AwaitedStatesHeld, with the object's end of life and StatementObjectsLive, for
+# the root of an object.
 ConsumeKeepsFrames L4 proved consumeKeepsFrames
 ReleaseOfBindingKeepsFrames L4 proved releaseOfBindingKeepsFrames
 ReleaseOfObjectKeepsFrames L4 proved releaseOfObjectKeepsFrames
@@ -940,7 +943,7 @@ OwedEndOfLifeAgrees L4 proved owedEndOfLifeAgrees
 # keeps the frames in agreement under the next machine's valuation, which is
 # what OwedStepAgrees concludes: ReleaseOfObjectKeepsFrames, carried to the
 # machine after the step by #1632's allAgree_of_valuedAt_kept. Its premises are
-# ExitStackOrigins and StateRootsHeld.
+# ExitStackOrigins, StateRootsHeld and AwaitedStatesHeld.
 OwedObjectReleaseAgrees L4 proved owedObjectReleaseAgrees
 # #1630 OwnProofs/OwedRetire.lean: the two steps a strand owes once it has no
 # frame left, the release of a result no binding receives and the retirement of
