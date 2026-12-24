@@ -46,14 +46,3 @@ jobs:
           echo "PACKED $(gzip -9c "$RUNNER_TEMP/gaps.txt" | base64 -w0 | wc -c)"
           gzip -9c "$RUNNER_TEMP/gaps.txt" | base64 -w 4000 | sed 's/^/GZ /'
           exit $status
-      - name: Records
-        if: matrix.program == 'firn'
-        env:
-          WHITEFOOT_SHORTCUT_PROGRAM: ${{ matrix.program }}
-          WHITEFOOT_SHORTCUT_MODE: compare
-          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/records.tsv
-          WHITEFOOT_CHECK_TIMEOUT: 3000
-        run: |
-          perl .github/run-check.pl shortcut-records cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture > "$RUNNER_TEMP/out2" 2>&1 || true
-          grep -aE 'panicked|test result' "$RUNNER_TEMP/out2" | head || true
-          grep -aE 'rename_body|copy_body|run_rename|run_copy' "$RUNNER_TEMP/out2" | cut -c1-900 | head -20 || true

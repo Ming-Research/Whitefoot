@@ -74,14 +74,10 @@ impl Checker<'_, '_> {
                 permissions.runs.iter().map(|run| run.sites.iter().map(statement).collect()).collect(),
             );
             for pair in &permissions.pairs {
-                verdicts.push(OldVerdict {
-                    key: self.key(function, &statement(&pair.first), "PAR-1"),
-                    granted: pair.verdict.is_eligible(),
-                    denial: match &pair.verdict {
-                        PermissionVerdict::PermittedEligible => String::new(),
-                        PermissionVerdict::Denied(denial) => denial_kind(&format!("{denial:?}")),
-                    },
-                });
+                verdicts.push(self.pair_verdict(function, &statement(&pair.first), &pair.verdict));
+            }
+            for (first, verdict) in &permissions.unreported {
+                verdicts.push(self.pair_verdict(function, first, verdict));
             }
             for counted in &permissions.loops {
                 verdicts.push(OldVerdict {
@@ -102,6 +98,17 @@ impl Checker<'_, '_> {
                 .map(|function| (function.id.0, own_footprints(function, signatures)))
                 .collect(),
         );
+    }
+
+    fn pair_verdict(&self, function: &CheckedFunction, first: &NodePath, verdict: &PermissionVerdict) -> OldVerdict {
+        OldVerdict {
+            key: self.key(function, first, "PAR-1"),
+            granted: verdict.is_eligible(),
+            denial: match verdict {
+                PermissionVerdict::PermittedEligible => String::new(),
+                PermissionVerdict::Denied(denial) => denial_kind(&format!("{denial:?}")),
+            },
+        }
     }
 
     fn key(&self, function: &CheckedFunction, node: &NodePath, role: &'static str) -> Key {

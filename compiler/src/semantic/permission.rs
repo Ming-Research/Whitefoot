@@ -520,6 +520,10 @@ pub(crate) struct FunctionPermissions {
     /// The [PAR-2] verdict of every counted loop of this function, in source
     /// order.
     pub(crate) loops: Vec<LoopPermission>,
+    /// The verdicts that `pairs` leaves out, by the pair's first statement,
+    /// where a test records permissions.
+    #[cfg(test)]
+    pub(crate) unreported: Vec<(NodePath, PermissionVerdict)>,
 }
 
 /// The whole-program permission table, dense by [`FunctionId`].
@@ -904,6 +908,8 @@ impl<'check> Program<'check> {
             runs: Vec::new(),
             storage_pairs: Vec::new(),
             loops: Vec::new(),
+            #[cfg(test)]
+            unreported: Vec::new(),
         };
         // [PAR-1] the planned pair range separations the analysis proved,
         // each with what its proof rests on.
@@ -1032,6 +1038,13 @@ impl<'check> Program<'check> {
             let [first, second] = window else {
                 continue;
             };
+            #[cfg(test)]
+            if super::kernel::permission::recording::active()
+                && !matches!((&first.site, &second.site), (Some(one), Some(two)) if one.call.is_some() || two.call.is_some())
+            {
+                let verdict = self.judge(&reliance, index, first, second, proved, layers);
+                permissions.unreported.push((block[index].statement_path().clone(), verdict));
+            }
             // The ledger reports adjacencies a writer can act on. A pair of
             // two statements neither of which holds a call has no hand-out to
             // gain and would bury the lines that do, so it is judged for the

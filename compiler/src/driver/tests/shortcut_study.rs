@@ -673,8 +673,8 @@ fn permitted(check: impl FnOnce() -> Result<(), String>) -> Result<Vec<GroupReco
 /// the active checker's denial and the new checker's report. A run of one
 /// checker is the other's where one of the other's runs holds its statements;
 /// otherwise its first adjacent pair that no run of the other holds is named.
-/// The active checker gives a pair with no call no verdict, and judges it in
-/// its runs alone.
+/// A pair the active checker leaves out of its report is compared by the
+/// verdict its runs take.
 pub(super) fn compare_permissions(groups: &[GroupRecord]) -> Named {
     let mut named = Named::default();
     for group in groups {
@@ -1047,6 +1047,9 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(loops.counts.get("loops: active granted, new granted"), Some(&1), "{:?} {:?}", loops.counts, loops.lines);
     assert_eq!(loops.counts.get("loops: active refused, new refused"), Some(&1), "{:?} {:?}", loops.counts, loops.lines);
     assert!(loops.lines.len() == 1 && loops.lines[0].contains("\tone\t") && loops.lines[0].contains("not granted"), "{:?}", loops.lines);
+    // A pair with no call, which the active checker does not report, is
+    // compared by the verdict its runs take.
+    assert!(!loops.counts.keys().any(|key| key.starts_with("pairs: active no verdict")), "{:?}", loops.counts);
     // The active checker names a branch by the one call it does.
     assert_eq!(loops.counts.get("pairs: active granted, new granted"), Some(&3), "{:?}", loops.counts);
     assert_eq!(loops.counts.get("runs: active, in one of the other's"), Some(&2), "{:?}", loops.counts);
