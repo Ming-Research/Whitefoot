@@ -331,6 +331,7 @@ import Whitefoot.ConcurrencyProof.ReorderEvents
 import Whitefoot.ConcurrencyProof.ReorderItems
 import Whitefoot.ConcurrencyProof.ReorderTree
 import Whitefoot.ConcurrencyProof.ReorderPairs
+import Whitefoot.ConcurrencyProof.ReorderRuns
 import Whitefoot.ConcurrencyProof.LateSteps
 import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberHandles
