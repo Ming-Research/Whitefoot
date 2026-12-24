@@ -1,0 +1,28 @@
+fn replace_last(window: &Paged<u64>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+  requires window^.len > 0_u64;
+  ensures window^.len == entry(window)^.len;
+} {
+  let old = take_back(window: window);
+  place_back(window: window, value: old);
+  return unit;
+}
+
+fn probe(window: &Paged<u64>, later: Bool) -> result: u64 writes(window) contract {
+  requires window^.len >= 1_u64;
+  requires window^.len < window^.cap;
+  requires window^.pages.len > 0_u64;
+} {
+  let page = &window^.pages[0_u64];
+  place_back(window: window, value: 7_u64);
+  if later {
+    if window^.pages.len > 0_u64 {
+      set page = &window^.pages[0_u64];
+    }
+  }
+  replace_last(window: window);
+  return page^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
