@@ -1152,9 +1152,9 @@ PermissionSeparates L12 proved permissionSeparates
 ChapterTwelveRaceFree L12 open
 
 # #1930 ConcurrencyProof/StrandOrder.lean
-StrandsOrdered L12 open
-ActivationsOrdered L12 open
-BindingsOrdered L12 open
+StrandsOrdered L12 proved strandsOrdered
+ActivationsOrdered L12 proved activationsOrdered
+BindingsOrdered L12 proved bindingsOrdered
 
 # #1931 ConcurrencyProof/HandleOrder.lean
 HandlesOrdered L12 open
