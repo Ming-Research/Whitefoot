@@ -1122,7 +1122,7 @@ structure Counted where
   upper : String
   next : String
 
--- spec STATE-5 a081006d90c43c8e
+-- spec STATE-5 ffdaedf039c2707e
 /-- What a loop's header is given: its name, each root and the place a step
 on some path from the header to a next-header input may change, the next
 inputs being the end of the loop's body and each edge that continues this

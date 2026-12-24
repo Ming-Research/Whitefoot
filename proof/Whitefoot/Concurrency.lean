@@ -204,9 +204,10 @@ def CoveredIn {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P) : Pro
     m.trace[i]? = some e → e.kind = .access a → m.objectReleaseAt i = false →
     (y, k) ∈ m.members → k.taken = true → y <+: e.origin → AccessCovered V den m y k a
 
+-- spec WAIT-1 360530962e9b0764
 /-- Whether a control is a waiting step: a waiting host call, the beginning
 of an atomic statement, a close, `shared_close` being a waiting call, a
-starting call, whose callee may wait, a join, which waits for the strands an
+starting call, itself a waiting call, a join, which waits for the strands an
 activation started, and the end of the execution, a waiting host call
 [WAIT-1, WAIT-2, WAIT-3, SHARE-2, HOST-2]. -/
 def Control.waits {P : Type} : Control P → Bool
@@ -335,7 +336,7 @@ execution reaching `m` passes, whatever the choice there, at origin `o` after
 view accumulates (`SiteView.acc`), cell `i` of the list being the place that
 each of the view's uses of cell `i` stands for, with an operation's family
 where the view accumulates the cell by an operation and a mark's where by a
-mark [PAR-4, WAIT-2]. A waiting step requires a view that may wait [PAR-1,
+mark [PAR-4, WAIT-2]. A waiting step requires a view that contains one [PAR-1,
 WAIT-1], and each external word read or claim requires a call boundary
 reaching a one-word cell. These are facts of the code's rows. A site
 inside a later member of a taken site whose earlier member never returns is
@@ -681,7 +682,7 @@ def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
     execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next walk) →
     ∀ a ∈ args, ∃ v, a.2 = .owned v
 
--- spec PAR-1 41e386ac7b082bfe
+-- spec PAR-1 dc35131b6545d3cd
 /-- A member's first frame makes a self-tail transfer only where the member's
 view has a row that leaves it other than by its normal continuation [PAR-1].
 A `return` statement leaves the member, and a self-tail transfer is the sole

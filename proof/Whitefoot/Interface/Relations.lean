@@ -89,7 +89,7 @@ def lastBind (h : History) (r : Root) : Option (Nat × List Place × RefSupport)
 
 -- REF-2 also ends the capture when its selecting set itself is written.
 -- Window invalidation can affect a nested selector just as it can a target.
--- spec PRE-1 9bbe4bdafe57ebd3
+-- spec PRE-1 55d6688b3ba9e87f
 def RefSupport.endedBy (b : RefSupport) (ev : InvEv Place Root) : Bool :=
   match ev with
   | .other hit => b.selectors.any hit
