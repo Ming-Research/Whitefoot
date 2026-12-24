@@ -286,7 +286,7 @@ fn rich(stream: &mut Stream) -> Problem {
 /// joins those sentences leave undecided once the problem is settled.
 #[test]
 fn the_decision_is_the_one_the_draft_s_sentences_give() {
-    let mut stream = Stream(0x1749_ad5e);
+    let mut stream = Stream(0x1749_0002);
     let (mut first, mut open, mut named, mut conditioned) = ([0_usize; 3], 0, 0, 0);
     for _ in 0..400 {
         let problem = rich(&mut stream);

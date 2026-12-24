@@ -370,20 +370,20 @@ A near join's choice nested as well would prove one more function, Halo's
 `move_results` (`lib/halo/vm/calls.wf`, lines 55 and 58), which Firn builds
 too; #1751 found the same one.
 
-Counted again after equalities of `Bool`s and computed `bnot` took their
-present form (run 51559372581, commit 62d275606, with main 3570f06ce merged
-in). These are problems, not units; no level is unknown:
+Counted again over the rule in its present form, in which an instance under a
+join's condition makes a join near only once it takes part (run 51596684573,
+commit 632b44529, with main a7c528000 merged in). These are problems, not units; no level is unknown:
 
 | Target | Proved at level 0, 1, 2, 3 |
 | --- | --- |
-| conformance | 9713, 95, 3, 0 |
-| draft cases and ledger, the ceiling cases included | 13222, 105, 5, 1 |
+| conformance | 9720, 79, 3, 0 |
+| draft cases and ledger, the ceiling cases included | 13428, 92, 5, 1 |
 | `tests/programs`, `wfgrep.wf` included | 5599, 5, 0, 0 |
 | Firn | 11379, 0, 0, 0 |
 | Halo | 7032, 0, 0, 0 |
-| Snowghost | 16409, 17, 0, 0 |
+| Snowghost | 16411, 15, 0, 0 |
 
-The one at level 3 is the same case. In the count before it (run 51505071516,
+The one at level 3 is the same case. In an earlier count (run 51505071516,
 commit 320443f96) nested join choices would prove `move_results` in Firn and
 Halo as before, and one relation in each of two
 cases that came with main 96b61c460, `state4-neg-a-payload-below-a-joined-count` and
@@ -396,38 +396,38 @@ number; the most held at once was 212 (run 51505071516).
 ### Work
 
 One judgment of each function's fact sources and permission, both sides in run
-51559372581 over the same programs and cases: main is the compiler of commit
-3570f06ce, built that of commit 62d275606. The two-round ceiling cases and
+51596684573 over the same programs and cases: main is the compiler of commit
+a7c528000, built that of commit 632b44529. The two-round ceiling cases and
 `wfgrep.wf` are left out, since an earlier main did not finish the first in
 3000 s.
 
 | Target | Main: calls, literals | Built |
 | --- | --- | --- |
-| conformance | 44771, 1840999 | 47646, 684485 |
-| draft cases and ledger | 63795, 3289937 | 52639, 767865 |
-| `tests/programs` | 15473, 236229 | 12960, 174785 |
-| Firn | 26665, 1796190 | 16150, 144724 |
-| Halo | 12473, 375182 | 9965, 88952 |
-| Snowghost | 90821, 11565821 | 77951, 984432 |
+| conformance | 42845, 1501614 | 44908, 660595 |
+| draft cases and ledger | 62553, 2966838 | 50502, 751121 |
+| `tests/programs` | 15473, 236336 | 12960, 174932 |
+| Firn | 26665, 1796127 | 16150, 144723 |
+| Halo | 12473, 375119 | 9965, 88951 |
+| Snowghost | 90669, 11568721 | 77496, 982934 |
 
-Of 12042 functions, five answer otherwise than on main. The built rule proves
+Of 12103 functions, five answer otherwise than on main. The built rule proves
 one or two goals more in `mark` of `range5-pos-children-fresh-values`, which both
 suites hold, in `der1-pos-a-guarded-range-fact-after-one-arm-writes` and in
 `der1-pos-a-routed-postcondition-of-each-variant`. It leaves open the one goal of
 `der1-neg-four-distinct-values-in-three-need-a-third-trial`, written to be
 rejected at two levels.
 
-Calls grow on the conformance cases, by 6%, and literals fall everywhere.
+Calls grow on the conformance cases, by 5%, and literals fall everywhere.
 The growth is in three functions, which both suites hold: `cascade` of
-`range5-pos-level-cascade` (2043 calls on main, 6042 built),
-`range5-neg-parent-read-without-depth` (1987, 5958) and
-`range3-neg-grouping-not-fresh` (3127, 3381); without them both targets make
+`range5-pos-level-cascade` (1936 calls on main, 5814 built),
+`range5-neg-parent-read-without-depth` (1880, 5730) and
+`range3-neg-grouping-not-fresh` (3020, 3153); without them both targets make
 fewer calls than main. In the first and the last most of it is one goal (run
 51383599938): the trials ask each of its 96 or 64 open items at the root, and
 those of each trial again, before a case is left alone, where main followed one
 path of splits and jumped back. The literals of the three fall by a third to
-four fifths. Snowghost's `level_index`, two functions, has the same shape: about
-2030 calls each on main, 5262 and 5209 built.
+four fifths. Snowghost's `level_index`, two functions, has the same shape:
+3845 calls on main and 10016 built for the two together.
 
 The overseer accepted this growth for the owner on 2026-12-23: the calls come
 from the rule, which tries each open item, the literals read fall, and no suite
