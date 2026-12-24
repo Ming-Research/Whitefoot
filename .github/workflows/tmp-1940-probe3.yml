@@ -36,7 +36,9 @@ jobs:
               hits = [i for i, l in enumerate(lines) if pred(l)]
               assert len(hits) == 1, (what, hits)
               return hits[0]
-          release = only(lambda l: l == '    : > "$HOST_TOOLCHAIN_DIR/release" || exit 1', 'release line')
+          clock = only(lambda l: l.endswith('125 > "$TOOLCHAIN_TEST_CLOCK" || exit 1'), 'clock line')
+          release = clock + 1
+          assert lines[release] == '    : > "$HOST_TOOLCHAIN_DIR/release" || exit 1', lines[release]
           nohup = only(lambda l: l.endswith('< /dev/null &'), 'nohup line')
           only(lambda l: l == '    if [ "$attempts" -ge 6000 ] || [ ! -d "${1%/*}" ]; then', 'bound line')
           hooked = list(lines)
