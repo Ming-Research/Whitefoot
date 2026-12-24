@@ -290,15 +290,15 @@ theorem refs_at {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store} {prior 
     obtain rfl := Option.some.inj last
     exact refs.2
 
-/-- The boundary before an event of a node that begins no statement. -/
-theorem before_at {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
-    {prior : List RowEvent} (split : d.node.evs = pre ++ e :: post)
-    (cut : d.boundary pre s prior) (noBegin : d.node.beginsAtomic = false) (shaped : BoundaryShaped d pre s) :
-    Before d pre s := by
+/-- A boundary with no pending destination, of a node that begins no
+statement. -/
+theorem before_none {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+    (none_ : boundaryHoles d pre = []) (cut : d.boundary pre s prior) (noBegin : d.node.beginsAtomic = false)
+    (shaped : BoundaryShaped d pre s) : Before d pre s := by
   obtain ⟨params, held⟩ := refs_at cut
   obtain ⟨_, roots, _⟩ := PlaceFrame.reached d.reached.2.2.1
   obtain ⟨live, entries, opened⟩ := shaped
-  rw [boundaryHoles_nil d split] at live entries opened
+  rw [none_] at live entries opened
   exact {
     cut := ⟨prior, cut⟩
     noBegin
@@ -309,6 +309,13 @@ theorem before_at {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} 
     consts := d.toRowRun.boundary_invariant (Q := ConstantsKept.ConstsSame d.m.store) (ConstantsKept.ConstsSame.refl _)
       (fun x h => h.trans (advance_consts x.advance)) cut
     live, entries, opened }
+
+/-- The boundary before an event of a node that begins no statement. -/
+theorem before_at {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+    {prior : List RowEvent} (split : d.node.evs = pre ++ e :: post)
+    (cut : d.boundary pre s prior) (noBegin : d.node.beginsAtomic = false) (shaped : BoundaryShaped d pre s) :
+    Before d pre s :=
+  before_none (boundaryHoles_nil d split) cut noBegin shaped
 
 theorem before_of (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} {name : String} (split : d.node.evs = pre ++ e :: post)
