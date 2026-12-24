@@ -1,4 +1,5 @@
 import Whitefoot.StateProof.Extend.ValuesFor
+import Whitefoot.StateProof.Header.Observed
 
 /-!
 # Piece 8 of part L8's proofs: a loop's header (#901)
@@ -83,107 +84,66 @@ theorem setAt_vacant_self (o : Owned) (i : Nat) (h : o.at? [i] = none) :
     rfl
   all_goals simp [Owned.setAt]
 
-theorem overlayWith_self (k : Owned → Owned → Owned) (hk : ∀ a, k a a = a) :
-    ∀ ps : Parts, Parts.overlayWith k ps ps = ps
-  | .nil => rfl
-  | .vacant r => by simp [Parts.overlayWith, overlayWith_self k hk r]
-  | .full a r => by simp [Parts.overlayWith, hk, overlayWith_self k hk r]
+/-- Setting a part to what a value holds there leaves the value. -/
+theorem setAt_same : ∀ (rest : Path) (i : Nat) (w z : Owned),
+    w.setAt (i :: rest) (w.at? (i :: rest)) = some z → z = w
+  | [], i, w, z, h => by
+    cases ha : w.at? [i] with
+    | none =>
+      have h1 := setAt_vacant_self w i ha
+      rw [ha] at h
+      rw [h] at h1
+      exact h1
+    | some a =>
+      rw [ha, Owned.setAt_of_at? [] w i a ha] at h
+      exact (Option.some.inj h).symm
+  | k :: ks, i, w, z, h => by
+    cases ha : w.at? (i :: k :: ks) with
+    | some a =>
+      rw [ha, Owned.setAt_of_at? (k :: ks) w i a ha] at h
+      exact (Option.some.inj h).symm
+    | none =>
+      obtain ⟨c, c', hc, hset, hz⟩ := setAt_cons h
+      have e : w.at? (i :: k :: ks) = c.at? (k :: ks) := by
+        simp only [at_cons w i (k :: ks), hc, Option.bind_some]
+      rw [e] at hset
+      rw [setAt_same ks k c c' hset, Owned.setAt_of_at? [] w i c hc] at hz
+      exact (Option.some.inj hz).symm
 
-theorem overlayPart_self (o : Owned) (i : Nat) (k : Owned → Owned → Owned)
-    (hk : ∀ a, k a a = a) : overlayPart o o i k = o := by
-  unfold overlayPart
-  cases ha : o.at? [i] with
-  | none => exact setAt_vacant_self o i ha
-  | some a =>
-    dsimp only
-    rw [hk, Owned.setAt_of_at? [] o i a ha]
-    rfl
-
-theorem withSlotsOf_self (o : Owned) (pre : Path) : withSlotsOf o o pre = o := by
-  unfold withSlotsOf
-  cases o.at? pre with
-  | none => rfl
-  | some c => cases c <;> first | rfl | simp
-
-theorem withPartOf_self (o : Owned) (i : Nat) (q : Path) : withPartOf o o (i :: q) = o := by
-  unfold withPartOf
-  cases hp : o.at? (i :: q) with
-  | none => rfl
-  | some c =>
-    dsimp only
-    rw [Owned.setAt_of_at? q o i c hp]
-    rfl
-
-theorem overlayWord_self (o : Owned) (ty : σ.Ty) (m : String) : overlayWord σ o o ty m = o := by
-  unfold overlayWord
-  split
-  · rw [withSlotsOf_self, withPartOf_self]
-  · rfl
-
-theorem overlayAt_self {word : Option String} : ∀ (pat : SPath) (projected : Bool) (o : Owned) (ty : σ.Ty),
-    overlayAt σ word projected o o ty pat = o
-  | [], _, o, ty => by
-    cases word with
-    | none => simp [overlayAt]
-    | some m =>
-      rw [overlayAt]
-      exact overlayWord_self o ty m
-  | .field f :: rest, _, o, ty => by
-    rw [overlayAt]
-    cases hf : σ.field ty f with
-    | none => rfl
-    | some p =>
-      obtain ⟨i, ty'⟩ := p
-      exact overlayPart_self o i (fun a b => overlayAt σ word false a b ty' rest)
-        (fun a => overlayAt_self rest false a ty')
-  | .payload vn f :: rest, _, o, ty => by
-    rw [overlayAt]
-    cases hf : σ.payloadField ty vn f with
-    | none => rfl
-    | some p =>
-      obtain ⟨i, ty'⟩ := p
-      exact overlayPart_self o i (fun a b => overlayAt σ word false a b ty' rest)
-        (fun a => overlayAt_self rest false a ty')
-  | .index x :: rest, projected, o, ty => by
-    rw [overlayAt]
-    dsimp only
-    generalize hpre : (if projected = true then [] else σ.slotsPath ty) = pre
-    cases he : σ.element ty with
-    | none => rfl
-    | some ty' =>
-      cases hp : o.at? pre with
+/-- A content that takes its own part stays as it is. -/
+theorem takeFrom_self (o : Owned) (q : Path) : takeFrom o o q = o := by
+  cases q with
+  | nil => simp [takeFrom, Owned.takePart, Owned.at?]
+  | cons i rest =>
+    have h : (o.setAt (i :: rest) (o.at? (i :: rest))).getD o = o := by
+      cases h : o.setAt (i :: rest) (o.at? (i :: rest)) with
       | none => rfl
-      | some c =>
-        cases c
-        case agg hb tg ps =>
-          dsimp only
-          rw [overlayWith_self (fun a b => overlayAt σ word false a b ty' rest)
-            (fun a => overlayAt_self rest false a ty') ps]
-          split
-          · rename_i hempty
-            have hnil : pre = [] := List.isEmpty_iff.mp hempty
-            subst hnil
-            simp only [Owned.at?, Option.some.injEq] at hp
-            exact hp.symm
-          · rename_i hne
-            have hq : pre ≠ [] := by
-              intro hnil
-              subst hnil
-              exact hne rfl
-            obtain ⟨j, tail, hcons⟩ := List.exists_cons_of_ne_nil hq
-            subst hcons
-            rw [Owned.setAt_of_at? tail o j _ hp]
-            rfl
-        all_goals rfl
+      | some z => exact setAt_same rest i o z h
+    unfold takeFrom
+    split
+    · exact h
+    · rfl
+
+/-- No sequence of a content is longer than itself. -/
+theorem roomFrom_self (o : Owned) (q : Path) : roomFrom o o q = o := by
+  unfold roomFrom
+  cases o.at? q with
+  | none => rfl
+  | some c => cases c <;> first | rfl | exact ite_eq_right fun h => Nat.lt_irrefl _ h.2.2
+
+theorem foldl_id {α β : Type} (f : β → α → β) (b : β) (h : ∀ a, f b a = b) : ∀ l : List α, l.foldl f b = b
+  | [] => rfl
+  | a :: l => by rw [List.foldl_cons, h a, foldl_id f b h l]
+
+theorem overlayPlace_self (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) :
+    overlayPlace σ projected o o ty c = o := by
+  unfold overlayPlace
+  rw [foldl_id (roomFrom o) o (roomFrom_self o), foldl_id (takeFrom o) o (takeFrom_self o)]
 
 /-- The overlay of a content on itself is that content. -/
 theorem headerOverlay_self (projected : Bool) (o : Owned) (ty : σ.Ty) (pats : List ChangedPlace) :
-    headerOverlay σ projected o o ty pats = o := by
-  unfold headerOverlay
-  induction pats with
-  | nil => rfl
-  | cons p ps ih =>
-    simp only [List.foldl_cons, overlayAt_self, ih]
+    headerOverlay σ projected o o ty pats = o :=
+  foldl_id (fun acc c => overlayPlace σ projected acc o ty c) o (overlayPlace_self projected o ty) pats
 
 /-- A pattern naming the whole root makes the overlay the later content: a
 loop that writes the root whole may give it any content. -/
@@ -196,13 +156,12 @@ theorem headerOverlay_of_nil_mem (projected : Bool) (o x : Owned) (ty : σ.Ty) (
     rw [List.foldl_cons]
     rcases List.mem_cons.mp hmem with hp | hp
     · subst hp
-      have h0 : overlayAt σ none projected o x ty [] = x := by simp [overlayAt]
-      change List.foldl _ (overlayAt σ none projected o x ty []) ps = x
+      have h0 : overlayPlace σ projected o x ty { path := [] } = x := by
+        simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, wildParts, takeFrom, Owned.takePart, Owned.at?]
+      show List.foldl _ (overlayPlace σ projected o x ty { path := [] }) ps = x
       rw [h0]
-      have hself := headerOverlay_self (σ := σ) projected x ty ps
-      unfold headerOverlay at hself
-      exact hself
-    · exact ih (overlayAt σ p.word projected o x ty p.path) hp
+      exact headerOverlay_self (σ := σ) projected x ty ps
+    · exact ih (overlayPlace σ projected o x ty p) hp
 
 /-! ## What the header keeps of the entering state
 

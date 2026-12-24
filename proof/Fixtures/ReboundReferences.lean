@@ -184,6 +184,9 @@ private def swapped (decls : String) (made : List String) (first second : String
 -- below a prefix changes all the prefix covers.
 private def elementOfRun : HeaderLoc := { root := "v", steps := [.run .range, anyIndex] }
 #guard elementOfRun.changed { path := [.field "left"] } == some ("v", { path := [.index "*", .field "left"] })
+-- A call that writes a whole run changes its elements alone.
+#guard ({ root := "v", steps := [.run .range], mode := some .contiguous } : HeaderLoc).changed { path := [] } ==
+  some ("v", { path := [.index "*"] })
 #guard ({ elementOfRun with cover := true } : HeaderLoc).changed { path := [.field "left"] } == some ("v", { path := [] })
 
 /-! ## What the comparison refuses -/

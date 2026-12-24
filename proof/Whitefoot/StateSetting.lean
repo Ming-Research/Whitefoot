@@ -214,15 +214,18 @@ theorem ChangedPlace.eq_of_whole {c : ChangedPlace} (h : c.whole = true) : c = {
   cases p <;> cases w <;> simp_all [ChangedPlace.whole]
 
 /-- The changed place a row's entry names below the place `base` its reference
-names, where one place covers it. An entry of every filled slot names each
-slot, whose offset `"*"` stands for. An interval, a page and a selected slot
-give none. -/
+names. An entry that selects elements changes every element: a subscript
+stands for any offset [STATE-5], so one place, with the offset `"*"`, covers the
+slots of an interval, of a segment and of every row selector, a vacant slot's
+too, and those of a page, whose step overlaps every element index and range at
+its origin [OWN-7]. A measure's word overlaps no slot [WIN-2], so it is no part
+of that place. An entry that goes on below a measure names no place, for a
+measure has no parts. -/
 def RowRegion.changed (base : SPath) (r : RowRegion) : Option ChangedPlace :=
   match r.selection with
   | .whole => some { path := base ++ r.path ++ r.suffix }
   | .measure m => if r.suffix.isEmpty then some { path := base ++ r.path, word := some m } else none
-  | .all => some { path := base ++ r.path ++ (SStep.index "*" :: r.suffix) }
-  | _ => none
+  | _ => some { path := base ++ r.path ++ (SStep.index "*" :: r.suffix) }
 
 /-- The activation retains the original reads, including their scopes.
 Only the comparison of footprints widens a variable position. -/

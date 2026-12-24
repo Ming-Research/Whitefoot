@@ -495,8 +495,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
           result := if e.src.phase == 5 then none else e.call.map fun (c : SymCall σ) => c.info.result,
           owns := e.owns, formed := runsFormed (SPt.of e.src) e.acts,
           writes := e.call.toList.flatMap fun c =>
-            (callWrites σ c.info).zipIdx.filterMap fun ((ref, row), i) =>
-              if row.selection == .whole then some (c.info.writeName i, ref) else none,
+            (callWrites σ c.info).zipIdx.map fun ((ref, _), i) => (c.info.writeName i, ref),
           called := e.call.map fun _ => e.callPoint }
       ((e.src, e.dst), a.withHeader last hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))

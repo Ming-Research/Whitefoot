@@ -1,4 +1,5 @@
 import Whitefoot.StateCode
+import Whitefoot.StateSource
 
 /-!
 # Where a loop's header says a rebound reference may refer (part L8)
@@ -84,10 +85,11 @@ def HeaderInfo.locOf (h : HeaderInfo) (choice : String) : Option HeaderLoc :=
   h.summaries.findSome? fun (r, ls) => ls.find? fun l => h.choiceName r l.root == choice
 
 /-- What a change of `row` below a reference at the location changes: the
-row's place below the location's, or all of the known prefix. -/
+row's place below the location's (`ReferentPlace.changed`), or all of the
+known prefix. -/
 def HeaderLoc.changed (l : HeaderLoc) (row : RowRegion) : Option (String × ChangedPlace) :=
   if l.cover then some (l.root, { path := l.path })
-  else (row.changed l.storage).map fun c =>
+  else (({ root := l.root, path := l.storage, elements := l.mode.isSome } : ReferentPlace).changed row).map fun c =>
     (l.root, { c with path := c.path.map fun | .index _ => SStep.index "*" | step => step })
 
 end Kernel

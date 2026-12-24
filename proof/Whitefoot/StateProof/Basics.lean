@@ -730,10 +730,11 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
           simp only [nodeContent, hj, hx, h1]
     | header entering pats projected =>
       have hr : (⟨nm, .ver (.header entering pats projected), ty⟩ : SNode σ).reads = [entering] := rfl
-      rw [hr] at ht hv
+      rw [hr] at ht hv hm
+      have h1 := hm entering List.mem_cons_self
       have h2 := ht entering List.mem_cons_self
       have h3 := hv entering List.mem_cons_self
-      simp only [nodeContent, h2, h3]
+      simp only [nodeContent, h1, h2, h3]
 
 /-- A node's content reads only the contents and the types of the nodes it
 reads. -/

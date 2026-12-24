@@ -102,11 +102,23 @@ def exactRowFacts : String → List Term → Term → List Rel
 /-- The place a reference refers to: a root and the static path below it, a
 subscript standing for any offset. A reference formed through a range is a
 `run` of the place's elements, whose own offsets start at the run's first
-element, so the place is more than it refers to [REF-4]. -/
+element, so the place is more than it refers to [REF-4]. A reference to a part
+of an element of a run is formed through the range too, and its path ends at
+that part; `elements` holds only of a reference to the elements themselves,
+whose path ends at the value that has them. -/
 structure ReferentPlace where
   root : String
   path : SPath := []
   run : Bool := false
+  elements : Bool := false
+
+/-- The changed place of an entry of a call's row, for a reference to `p`. An
+entry that writes the whole of a run changes elements and nothing else of the
+value that has them: the range may start at any offset [STATE-5], and no
+measure's word overlaps a slot [WIN-2]. An entry that goes on below the run
+starts with a subscript, so its place is an element's already. -/
+def ReferentPlace.changed (p : ReferentPlace) (row : RowRegion) : Option ChangedPlace :=
+  if p.elements && row == ({ path := [] } : RowRegion) then some { path := p.path ++ [.index "*"] } else row.changed p.path
 
 /-- Where a point's acts read: each name in scope with its root; each
 reference binding whose referent root the code knows, with that root, and
@@ -305,7 +317,7 @@ def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → T
           let (as, src) ← runActs rd run fuel (← runBorrow? formed) (borrowOf formed)
           let (bs, path) ← stepsActs rd name fuel steps.length rest
           return (as ++ bs, { root := none, path, through := some run,
-                              referent := src.place.map fun (root, path) => { root, path, run := true } })
+                              referent := src.place.map fun (root, path) => { root, path, run := true, elements := true } })
         | [] =>
         match steps with
         | s :: rest =>
@@ -618,7 +630,12 @@ def referentPlaceAt (f : SourceFn) (pos : SPos) (r : String) : Option ReferentPl
           | [] => some ({ root := base }, [])
         let (ranges, selected) := below.partition fun s => hasNode s.kids "range_tail"
         let path ← wildPath selected
-        return { above with path := above.path ++ path ++ payload, run := above.run || !ranges.isEmpty }
+        -- Only a borrow that ends in a range step refers to the elements; a
+        -- subscript after one selects an element [OP-4, REF-4].
+        let ends := below.getLast?.any fun s => hasNode s.kids "range_tail"
+        return { above with
+          path := above.path ++ path ++ payload, run := above.run || !ranges.isEmpty,
+          elements := payload.isEmpty && (ends || (below.isEmpty && above.elements)) }
   resolve (positions.length + 1) pos r
 
 /-- The root the reference binding `r` refers to at a position, where it
