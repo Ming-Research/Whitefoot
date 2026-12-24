@@ -490,17 +490,20 @@ def letsBefore : List Tree → SPos → Nat → Nat → List (String × String) 
       letsBefore rest b (j + 1) i ((bindsAfter s).reverse.map (fun x => (x, binderName x (b ++ [j]))) ++ env)
     else env
 
-/-- The bindings in scope at a position, by source name, newest first. -/
-def scopeIn : List Tree → SPos → SPos → List (String × String) → List (String × String)
+/-- The bindings in scope at a position, by source name, newest first.
+`keeps` gives what a statement at a position keeps in scope around its blocks
+besides what the source names, older than what the block binds. -/
+def scopeIn (keeps : Tree → SPos → List (String × String)) :
+    List Tree → SPos → SPos → List (String × String) → List (String × String)
   | ss, b, [i], env => letsBefore ss b 0 i env
   | ss, b, i :: k :: rest, env =>
     let env := letsBefore ss b 0 i env
     match ss[i]? with
     | some s =>
       let blk := b ++ [i, k]
-      let env := boundIn s k blk ++ env
+      let env := boundIn s k blk ++ (keeps s (b ++ [i]) ++ env)
       match (blocksOf s)[k]? with
-      | some ss' => scopeIn ss' blk rest env
+      | some ss' => scopeIn keeps ss' blk rest env
       | none => env
     | none => env
   | _, _, [], env => env
@@ -508,19 +511,22 @@ def scopeIn : List Tree → SPos → SPos → List (String × String) → List (
 /-- The bindings in scope at a position of a function: its parameters, then
 what the enclosing blocks bind before it. -/
 def scopeAt (f : SourceFn) (pos : SPos) : List (String × String) :=
-  scopeIn f.body [] pos (f.params.reverse.map fun p => (p, p))
+  scopeIn (fun _ _ => []) f.body [] pos (f.params.reverse.map fun p => (p, p))
 
 /-- The hidden bindings written once by a counted loop's preheader, newest
 first [GRAM-13]. -/
 def countedCaptures (pos : SPos) : List String :=
   [hiddenName "upper" pos, hiddenName "lower" pos]
 
-/-- The roots in scope before a statement. Each enclosing counted loop
-keeps both captures through its body and back to its header [STATE-5].
-Only the source bindings in `scopeAt` participate in name lookup. -/
+/-- The roots in scope before a statement, newest first. Each enclosing
+counted loop keeps both captures through its body and back to its header
+[STATE-5]: they are older than its binder and newer than every binding
+outside the loop [GRAM-13, STOR-3]. Only the source bindings in `scopeAt`
+participate in name lookup. -/
 def rootsBefore (f : SourceFn) (pos : SPos) : List String :=
-  (scopeAt f pos).map (·.2) ++ (enclosing pos).flatMap fun q =>
-    if (stmtAt f.body q).any (fun s => s.stmt.prod == "for_stmt") then countedCaptures q else []
+  let captures : Tree → SPos → List (String × String) := fun s q =>
+    if s.stmt.prod == "for_stmt" then (countedCaptures q).map fun x => (x, x) else []
+  (scopeIn captures f.body [] pos (f.params.reverse.map fun p => (p, p))).map (·.2)
 
 /-- The bindings in scope at a point, with newly established bindings first
 for scope-exit order [STOR-3]. At a counted loop's header or update the
@@ -595,7 +601,7 @@ def namesBinding (body : List Tree) (q : SPos) (x binder : String) (executableOn
   (positionsUnder body q).any fun p =>
     match stmtAt body p with
     | some s => (ownBases s.stmt executableOnly).contains x &&
-        List.lookup x (scopeIn body [] p []) == some binder
+        List.lookup x (scopeIn (fun _ _ => []) body [] p []) == some binder
     | none => false
 
 -- spec WAIT-3 9dd439ed7b3159fa

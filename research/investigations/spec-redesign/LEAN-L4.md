@@ -15964,7 +15964,11 @@ in a step of its own (`discardPhase`), where the parameters give the releases
   `Interface/Constructs.lean`). `edgeReleases` gives the same releases, in
   the same order, for one scope that lists the block in declaration order.
   The other way, one scope for each block, would have the rows list each
-  scope in declaration order and release in reverse.
+  scope in declaration order and release in reverse. A counted loop's two
+  captures belong to the loop: they come after its binder and before every
+  binding declared outside it, on each edge that leaves the loop
+  (`rootsBefore`). A binding the rows make for a call's result, which no
+  source declares, comes first.
 - **A held result with copy is read.** A return takes such a result back by a
   read, since a use of a value with copy does not consume it [OWN-16].
   Chapter 9's `TakesToReturn` (`Realize.lean`) asked for a consuming take of
