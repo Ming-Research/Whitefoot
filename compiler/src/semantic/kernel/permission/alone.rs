@@ -291,6 +291,8 @@ impl Nest<'_, '_> {
                 Slot::Inputs(inputs) => inputs.iter().all(|(_, answer)| answer.outcome == Outcome::Proved),
                 // The local invariant's record covers it.
                 Slot::Certified => true,
+                // The draft's exchange owes no invariant [REL-3, OP-11].
+                Slot::Unowed => true,
                 // One no path reaches is not owed.
                 Slot::Unanswered => iteration.sources.unanswered.iter().any(|(unanswered, why)| {
                     usize::try_from(*unanswered) == Ok(number)
@@ -322,9 +324,15 @@ impl Nest<'_, '_> {
                 None => entry.is_some_and(|entry| iteration.state.dominates(entry, drafted.point.block)),
             };
             if inside {
-                // A callee's clause is not of this function, so its call is named.
+                // The clause of a callee or of a type is not of this
+                // function, so the construct that owes it is named.
                 let at = match &drafted.owed {
-                    Some(owed) if !matches!(drafted.kind, DraftKind::RangeRequirement | DraftKind::MovedRequirement) => {
+                    Some(owed)
+                        if !matches!(
+                            drafted.kind,
+                            DraftKind::RangeRequirement | DraftKind::MovedRequirement | DraftKind::CarriedInvariant
+                        ) =>
+                    {
                         owed.clause.clone()
                     }
                     _ => self.tree.origin(drafted.point),

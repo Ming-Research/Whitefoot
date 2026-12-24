@@ -1000,7 +1000,7 @@ def entryInvariants (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
     (σ.carriedClause c).2.substMany [((σ.carriedClause c).1,
       if sig.params.any fun (y, _, r) => y == x && r then Term.deref (.name x) else .name x)]
 
--- spec REL-3 35503342afb4244a
+-- spec REL-3 4a404f549b5621e9
 /-- What a call of the function owes for the type invariants REL-3 gives its
 parameters as requirements: each clause the entry state adds
 (`entryInvariants`), with the arguments' values before the call for the
