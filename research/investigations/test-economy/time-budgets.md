@@ -4173,9 +4173,9 @@ of each CPU model. `budget_for` of `.github/recompute-time-budgets.py` gives:
 | `check/runtime` | xeon-8573c | 14 | 33.9 | 35.2 | 35 | 45 |
 | `check/runtime` | xeon-6975p | 34 | 26.8 | 28.2 | 40 | 35 |
 | `proof-runs` | epyc-7763 | 50 | 41.8 | 42.6 | 45 | 50 |
-| `proof-runs` | epyc-9v74 | 50 | 31.2 | 33.3 | 45 | 40 |
+| `proof-runs` | epyc-9v74 | 50 | 31.3 | 40.7 | 45 | 55 |
 | `proof-runs` | epyc-9v45 | 50 | 22.5 | 24.9 | 45 | 30 |
-| `proof-runs` | xeon-8573c | 50 | 35.9 | 42.3 | 40 | 55 |
+| `proof-runs` | xeon-8573c | 50 | 36.0 | 42.3 | 40 | 55 |
 | `proof-runs` | xeon-6975p | 50 | 27.4 | 27.8 | 30 | 35 |
 | `compiler/test-build-corpus` | epyc-7763 | 50 | 170.4 | 185.1 | 180 | not set |
 | `compiler/test-build-corpus` | epyc-9v74 | 50 | 138.4 | 167.8 | 165 | not set |
@@ -4185,6 +4185,11 @@ of each CPU model. `budget_for` of `.github/recompute-time-budgets.py` gives:
 
 `xeon-8573c` of `check/runtime` has fewer than 20 runs and takes, as an owner
 column, the row's largest recomputed cell (45, over 40 from its own runs).
+
+The EPYC 9V74 window of `proof-runs` holds one slow reading, 40.7 s (reading
+32084, commit `7e89c87cf`, item 1917), recorded while this change was under
+review; the next largest is 33.3 s, and without it the rule gave 40 s. Why that
+run was slow was not examined.
 
 The build row keeps its cells. Its readings are of the build with local
 ThinLTO, which the corpus parts

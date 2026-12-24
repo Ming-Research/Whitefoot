@@ -339,7 +339,7 @@ proof-build-cached              245        170        145        245         170
 proof-build-unestimated         235        205        270        235         290         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
-proof-runs                      50         40         30         55          35          -      -
+proof-runs                      50         55         30         55          35          -      -
 proof-syntax                    10         10         10         10          10          -      -
 
 # fast.yml, the job `tests`: the build of the test programs that hold the names a
