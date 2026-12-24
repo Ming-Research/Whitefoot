@@ -54,11 +54,13 @@ structure SharedHandlesKept (u : Machine P) (z : StrandId) : Prop where
 theorem over_owes (h : Over u x o) : Owes u x o := by
   cases h with
   | life owes found live =>
-    refine .inl ⟨_, ?_⟩
+    rename_i r _ _
+    refine .inl ⟨r, ?_⟩
     rw [owes]
     exact List.mem_cons_self
   | release owes found dead =>
-    refine .inr ⟨⟨_, found, dead⟩, _, ?_⟩
+    rename_i walk _ _
+    refine .inr ⟨⟨_, found, dead⟩, walk, ?_⟩
     rw [owes]
     exact List.mem_cons_self
 
@@ -248,7 +250,7 @@ theorem none_left (L : Law (P := P) c env J R) (running : n.ended = none) (zero 
 
 /-- The accesses a member made over a step are those it had made and those of
 the step. -/
-theorem traced_step (live : src ≠ .terminate) (present : Present u z) (traced : Traced u z)
+theorem traced_step (live : src ≠ .terminate) (traced : Traced u z)
     (new : ∀ d ∈ stepEvents u n, z <+: d.origin → ∀ b, d.kind = .access b → ∀ i, b.place.root = .state i →
       z <+: i.1 ∨ ∃ st, u.strand? z = some st ∧ i ∈ st.within) : Traced n z := by
   have keeps := keepsStep reach step live
@@ -312,9 +314,6 @@ theorem below : z <+: src.concerns := by
   exact (ownerOf I.reach mv.before).longest z I.present I.origin
 
 theorem keeps : Keeps u n := keepsStep I.reach I.step I.live
-
-theorem moved (o : ObjId) := I.law.moves C P c env u n src I.reach I.step (I.law.counted I.reach)
-  (I.law.counted I.next) o
 
 /-- The strand is in no atomic statement of its own. -/
 theorem noStatement (look : u.strand? src.concerns = some x) : ¬ HeldLive.Holds x o := by
@@ -402,7 +401,9 @@ theorem takesInside (shared : OfShared u o) {h : HandleHolder} (held : u.heldAt 
 after the step. -/
 theorem stays (shared : OfShared u o) (held : u.heldAt o (.place p) = true) (out : ¬ OwnRoot z p.root) :
     n.heldAt o (.place p) = true := by
-  rcases (I.moved o).2.1 (live_place (I.law.owned I.reach) held) _ held with still | taken
+  have moved := I.law.moves C P c env u n src I.reach I.step (I.law.counted I.reach)
+    (I.law.counted I.next) o
+  rcases moved.2.1 (live_place (I.law.owned I.reach) held) _ held with still | taken
   · exact still
   · exact absurd (I.takesInside shared held taken) out
 
@@ -485,6 +486,8 @@ theorem uses (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ stepEven
     rw [source] at step
     rw [id]
     exact ⟨I.reach, n, step, .refl _⟩
+  have moved := I.law.moves C P c env u n src I.reach I.step (I.law.counted I.reach)
+    (I.law.counted I.next) o
   have rows := (I.law.rows n I.next).1 u x
   have inside {h : HandleHolder} (live : u.liveAt o = true) (held : u.heldAt o h = true) (at_ : Inside z h) :
       KeptOutside n z o := I.keptStays before (K.kept o before live outer h held at_)
@@ -498,7 +501,7 @@ theorem uses (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ stepEven
       exact ⟨q, I.stays before held own, own, d, mem, under, _, dk, trivial, cov⟩
   have ending (ends : e.kind = .handleEnd o ∨ e.kind = .close o) : KeptOutside n z o := by
     obtain ⟨live, held | ⟨p, l, d, a, held, low', _, hd, dk, wrote, cov⟩⟩ :=
-      (I.moved o).2.2.2.2 there j e low hj ends
+      moved.2.2.2.2 there j e low hj ends
     · exact inside live held I.below
     · by_cases own : OwnRoot z p.root
       · exact inside live held own
@@ -547,7 +550,7 @@ theorem uses (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ stepEven
 /-- A step under the member keeps the invariant. -/
 theorem after (running : n.ended = none) : SharedHandlesKept n z where
   traced := by
-    refine traced_step I.reach I.step I.live I.present K.traced fun d hd _ b kind i root => ?_
+    refine traced_step I.reach I.step I.live K.traced fun d hd _ b kind i root => ?_
     cases stateUse I.reach I.step (I.law.receives u I.reach) hd kind root with
     | made absent there =>
       left
@@ -562,9 +565,11 @@ theorem after (running : n.ended = none) : SharedHandlesKept n z where
       exact I.below
   known := by
     intro o shared live own h held
+    have moved := I.law.moves C P c env u n src I.reach I.step (I.law.counted I.reach)
+      (I.law.counted I.next) o
     by_cases absent : u.obj? o = none
     · exact I.putNear running held (fresh_holder I.reach I.step I.law running absent live held)
-    · rcases (I.moved o).1 live h held with old | put
+    · rcases moved.1 live h held with old | put
       · rcases K.known o (sharedBefore I.reach I.step shared absent) (live_before I.reach I.step live absent) own h
           old with inside | ⟨p, eq, near⟩
         · exact .inl inside
@@ -572,6 +577,8 @@ theorem after (running : n.ended = none) : SharedHandlesKept n z where
       · exact I.putNear running held put
   kept := by
     intro o shared live outer h held inside
+    have moved := I.law.moves C P c env u n src I.reach I.step (I.law.counted I.reach)
+      (I.law.counted I.next) o
     have there : u.obj? o ≠ none := by
       intro absent
       obtain ⟨_, found, _⟩ := shared
@@ -584,9 +591,9 @@ theorem after (running : n.ended = none) : SharedHandlesKept n z where
     · exact I.keptStays before kept
     · have none : ∀ h', u.heldAt o h' = true → ¬ Inside z h' := fun h' held' at_ =>
         kept (K.kept o before live' outer h' held' at_)
-      rcases (I.moved o).1 live h held with old | put
+      rcases moved.1 live h held with old | put
       · exact absurd inside (none h old)
-      · obtain ⟨e, he, made⟩ := (I.moved o).2.2.1 live h held put fun h' held' => by
+      · obtain ⟨e, he, made⟩ := moved.2.2.1 live h held put fun h' held' => by
           cases taken : u.takes n src o h' with
           | false => rfl
           | true => exact absurd (I.takesInside before held' taken) (none h' held')
@@ -594,6 +601,8 @@ theorem after (running : n.ended = none) : SharedHandlesKept n z where
         exact I.uses K shared outer he use
   owed := by
     intro x mem o shared owes
+    have moved := I.law.moves C P c env u n src I.reach I.step (I.law.counted I.reach)
+      (I.law.counted I.next) o
     rcases owed_before I.reach I.step I.law I.live shared mem owes with
       ⟨y, hy, id, before, was⟩ | ⟨id, zero, nonzero⟩
     · rw [← id]
@@ -611,7 +620,7 @@ theorem after (running : n.ended = none) : SharedHandlesKept n z where
         · obtain ⟨p, held', _⟩ := I.keptStays before (K.kept o before live outer h held inside)
           rw [none] at held'
           cases held'
-        · rcases (I.moved o).2.1 live h held with still | taken
+        · rcases moved.2.1 live h held with still | taken
           · rw [none] at still
             cases still
           · exact inside (I.takesInside before held taken)
@@ -669,7 +678,7 @@ theorem outerAfter (K : SharedHandlesKept u z) (running : n.ended = none) : Shar
       Inside z h ∨ ∃ p, h = .place p ∧ Near u z (fun _ => True) p :=
     at_.imp id fun ⟨p, eq, d, hd, under, b, kind, _, cov⟩ => ⟨p, eq, d, hd, under, b, kind, trivial, cov⟩
   constructor
-  · refine traced_step O.reach O.step O.live O.present K.traced fun d hd under b kind i root => ?_
+  · refine traced_step O.reach O.step O.live K.traced fun d hd under b kind i root => ?_
     rcases StepEvents.source O.step hd with ⟨_, eo, _⟩ | ⟨_, v, other⟩
     · rw [eo] at under
       exact absurd under O.out
@@ -803,9 +812,21 @@ theorem atBirth (L : Law (P := P) c env J R) (reach : Reaches c env (Machine.sta
         obtain ⟨V, den, facts⟩ := L.facts n next
         rw [(absentStateRootsEmpty C P Q c env J V den R n facts i).1 n ⟨next, .refl _⟩ gone] at at_
         cases at_
-      | _ =>
+      | frozen i =>
+        rw [r] at own at_
+        refine noObject (o := i) (fun gone => ?_) (List.isPrefixOf_iff_prefix.mp own)
+        obtain ⟨V, den, facts⟩ := L.facts n next
+        rw [((absentRootsEmpty C P Q c env J V den R n facts i).1 n ⟨next, .refl _⟩ gone).1] at at_
+        cases at_
+      | word i =>
+        rw [r] at own at_
+        refine noObject (o := i) (fun gone => ?_) (List.isPrefixOf_iff_prefix.mp own)
+        obtain ⟨V, den, facts⟩ := L.facts n next
+        rw [((absentRootsEmpty C P Q c env J V den R n facts i).1 n ⟨next, .refl _⟩ gone).2] at at_
+        cases at_
+      | constant _ =>
         rw [r] at own
-        simp [OwnRoot, ownRootB] at own
+        exact Bool.noConfusion (show false = true from own)
     | result s =>
       have pre : z <+: s := inside
       rcases first with old | put
