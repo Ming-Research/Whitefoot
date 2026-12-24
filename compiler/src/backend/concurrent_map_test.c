@@ -110,6 +110,13 @@ static void hold_seen(struct wf_cmap_user *u, int closed);
 #define WF_CMAP_PATIENCE(u) patience_of(u)
 #define WF_CMAP_HOLD_QUEUED(u) hold_seen((u), 0)
 #define WF_CMAP_HOLD_CLOSED(u) hold_seen((u), 1)
+/* What the running statement really waited, counted apart from the map's own
+ * count, so that a statement that gives up sooner fails on any host. */
+static _Thread_local uint64_t really_waited;
+static void gave_up(struct wf_cmap_user *u);
+#define WF_CMAP_STARTED(u) ((void)(u), really_waited = 0)
+#define WF_CMAP_PAUSED(pauses) ((void)(really_waited += (uint64_t)(pauses)))
+#define WF_CMAP_GAVE_UP(u) gave_up(u)
 /* The control build lets the runtime's refusals go by: a request that the
  * ordinary build stops then goes on, which shows each refusal is what stops
  * it. */
@@ -268,6 +275,11 @@ static uint64_t mix64(uint64_t z) {
 static void fail(const char *what, unsigned long long a, unsigned long long b) {
     printf("concurrent-map-test: %s (%llu, %llu)\n", what, a, b);
     exit(1);
+}
+
+static void gave_up(wf_cmap_user *u) {
+    if (really_waited <= patience_of(u))
+        fail("a statement gave up before it had waited its patience (waited, patience)", really_waited, patience_of(u));
 }
 
 static void finishing(struct wf_cmap *map) {
@@ -2234,8 +2246,9 @@ static void *audit_accounts(void *arg) {
     return NULL;
 }
 
-/* With capacity 1 the map moves while holds are taken and locked, and with
- * no patience every hold that waits holds the whole map instead. */
+/* With capacity 1 the map moves while holds are taken and locked, with no
+ * patience every hold that waits holds the whole map instead, and with
+ * patience that never runs out none does for having waited. */
 static void holds_move_amounts(uint64_t capacity, uint64_t patient) {
     enum { MOVERS = 3, COUNTERS = 2 };
     wf_cmap *map = wf_cmap_create_entries(8, 8, capacity);
@@ -2259,10 +2272,12 @@ static void holds_move_amounts(uint64_t capacity, uint64_t patient) {
     pthread_join(t[MOVERS + COUNTERS], NULL);
     if (m[MOVERS + COUNTERS].checks < 3)
         fail("the audit never held the accounts every way", m[MOVERS + COUNTERS].checks, 3);
-    /* Keys with different hashes and ordinary patience: a hold holds the
-     * map only after a wait no cycle causes or when the table is full, so
-     * nearly every hold holds its entries. */
-    if (TIMED_RATIOS && !SHARED_HASHES && patient == PATIENCE && atomic_load(&set_wholes) * 20 > atomic_load(&set_holds))
+    /* Keys with different hashes and patience that never runs out: a hold
+     * holds the map only when the table is full, so nearly every hold holds
+     * its entries. A wait's length, which the host's load decides, does not
+     * enter. */
+    if (TIMED_RATIOS && !SHARED_HASHES && patient == UINT64_MAX &&
+        atomic_load(&set_wholes) * 20 > atomic_load(&set_holds))
         fail("holds held the whole map more than once in twenty (whole, holds)", atomic_load(&set_wholes),
              atomic_load(&set_holds));
     check_cells(map, "holds and keyed statements miscounted the cells they took (counted, taken)");
@@ -5534,6 +5549,12 @@ int main(int argc, char **argv) {
         holds_move_amounts(0, PATIENCE);
         holds_move_amounts(1, PATIENCE);
         holds_move_amounts(1, 0);
+        /* Holds of keys that share a hash can wait for each other, which
+         * only patience that runs out ends. */
+        if (!SHARED_HASHES) {
+            holds_move_amounts(0, UINT64_MAX);
+            holds_move_amounts(1, UINT64_MAX);
+        }
         holds_across_maps();
     }
     if (ENTRY_TESTS && WORD_TESTS) {
