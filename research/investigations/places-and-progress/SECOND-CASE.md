@@ -179,11 +179,12 @@ relies on them.
 - The construct rows' code (`SourceCodeK`) runs it.
 - Part L8's symbolic code gives its states.
 - A chapter 7 transcription with its own lowered code is what part L4
-  judges and what `RealizesProgram` can be proved of, as for the first case
-  (decision `l4-first-concurrent-instance-is-a-hand-transcription`).
+  judges and what `RealizesProgram` is proved of, as it was for the first
+  case when this was designed. The first case's proof has since moved to the
+  code the construct table gives
+  (decision `l4-first-concurrent-instance-is-the-generated-code`).
 
-The rows' code cannot carry the ownership statements until #1225, so W has
-two codes. The rows and states read the same tree. The transcription is
+No theorem says that W's rows realize its bodies (#1225), so W has two codes. The rows and states read the same tree. The transcription is
 written by hand from it. The native runs compare the sum and exit status.
 Part 3 proves that the states cover the rows' arrivals. Part 4 proves
 coverage for the lowered transcription. Both codes use the array layout
@@ -815,8 +816,35 @@ and agreement for the same prefix. The fixture instance uses that bridge
 and `secondCaseAccepted` from `Whitefoot/SecondCaseProof/Acceptance.lean`.
 Only `NoHoleObserved`, `ConsumedNotReused` and `ValidReferenceExists`
 remain as chapter 7 premises. Coverage and status 0 on both executions
-do not establish realization of the construct rows. That connection
-remains with #1225.
+do not establish realization of the construct rows, which
+[the comparison below](#the-tables-code-against-the-realization-1942)
+judges on one execution.
+
+The rows take a call statement's discarded result and the exit of a counted
+loop in steps of their own, for which the lowered bodies have no node. The
+lowered walk's witness follows the source's edges through those points
+(`sourcePath` in `Fixtures/SecondCaseWalk.lean`).
+
+## The table's code against the realization (#1942)
+
+`Fixtures/SecondCaseRows.lean` judges `secondCaseCode`, the construct table's
+code of the program, row by row on its one execution, as
+`Fixtures/RowsAgainstRealization.lean` judges the first case's. The bodies
+there are written by hand, node for node with the rows and with the table's
+names. `SecondCaseBodies.lean` keeps a Bool for each loop's test, which the
+table does not make.
+
+The pinned list of differences is empty, so no difference is left for
+another item. The same comparison with the assignments' releases left out
+names exactly the four assignments. The execution takes 86 steps.
+
+What the comparison does not give, and who owes it:
+
+| Missing | Owner |
+| --- | --- |
+| A theorem. It judges one execution and proves no `RealizesProgram` of `secondCaseCode` | #1225 |
+| Answers from the states. The bodies ask whether each subscript is below its array's `len`, and the fixture answers yes. Part L8's states answer at the nodes of `SecondCaseBodies.lean`, and nothing carries the answers to these nodes | #1877 |
+| Bodies read off the source | #762 |
 
 ## The split
 

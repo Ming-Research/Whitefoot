@@ -17,10 +17,12 @@ It is the composition and not the safety statement, which is `NeverStuck`,
 `FactsHold` and `RaceFree` at the reader that reads every view from the
 records (#762). Three things stand between them.
 
-1. The construct table's rows do not meet `RealizesProgram` (#1225), which
-   itself admits no overlapped run, self-tail transfer, host call, host input
-   or end of the execution (#1888), and no closing of a shared handle and no
-   creation of a frozen object or a one-word cell (no item yet).
+1. That the construct table's rows meet `RealizesProgram` is proved of one
+   program (`firstCase_realizes`) and not of every program (#1225). The
+   relation itself admits no function with several results (#1891), no
+   overlapped run, self-tail transfer, host call, host input or end of the
+   execution (#1888), and no closing of a shared handle and no creation of a
+   frozen object or a one-word cell (no item yet).
 2. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
    item that owes each. Whole programs need two that #1848 owes. No row makes
    a tail transfer for `return musttail f(..)`. None calls a function whose

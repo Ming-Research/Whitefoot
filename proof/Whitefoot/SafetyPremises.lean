@@ -84,8 +84,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 /-- What chapter 7's statements take (part L4).
 
 - `realizes`: the code realizes the accepted bodies, `RealizesProgram`. The
-  construct table's rows owe it (part L2, #1225): they do not meet it yet,
-  as `Fixtures/RowsAgainstRealization.lean` shows on the first case. Its
+  construct table's rows owe it for every program (part L2, #1225). They
+  meet it for the first concurrent case (`firstCase_realizes`,
+  `FirstCaseRealizes.lean`). A function with several results cannot meet it,
+  since a body names at most one (#1891). Its
   conjuncts on the bodies alone follow from other judgments once both views
   are read from one program (#762): `programArgsApart` and `refArgsApart`
   from EFF-5, `tailArgsFromParams` from FN-10, `rowsCover` from EFF-1,
@@ -123,9 +125,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   edges leave no owner to a return or a scope's end. Each is decided on
   the bodies and is of the form the construct table gives them (part L2,
   #762), but for two: `states` also needs chapter 12's judgment of those
-  statements read on these bodies (#1877), and `results` needs the table's
-  `expr_stmt` row to give a dropped result that is not primitive a binding and
-  its release, where it gives the call no destination (#1225).
+  statements read on these bodies (#1877), and `results` needs the releases
+  of a call statement's results: the table's `expr_stmt` row gives them
+  bindings and releases only where its parameters give the releases
+  (`RowParams.discarded`; #1872 for releases that do work).
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
