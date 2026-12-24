@@ -331,7 +331,7 @@ impl Checker<'_, '_> {
                         } else {
                             Some(SemanticUnsupported {
                                 feature: UnsupportedSemanticFeature::UnresolvedPlace,
-                                node: self.types.declarations.source_location(node)?,
+                                node: self.types.declarations.node_location(node)?,
                             })
                         };
                         add_stopped_read(signature, *ordinal, stated.steps, stop, reads);

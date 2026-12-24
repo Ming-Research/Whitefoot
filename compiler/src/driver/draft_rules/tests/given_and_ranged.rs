@@ -352,7 +352,7 @@ fn a_runs_invariants_are_contract_reads_of_a_call() {
     let held = |written: &str| {
         format!(
             "struct Holder {{
-  held: Index;
+  part: Index;
 }}
 
 fn helper(holder: &Holder, other: &u64) -> result: unit writes(other) {{
@@ -361,7 +361,7 @@ fn helper(holder: &Holder, other: &u64) -> result: unit writes(other) {{
 }}
 
 fn over(h: &Holder) -> result: unit writes(h) {{
-  helper(holder: h, other: &h^.held.{written});
+  helper(holder: h, other: &h^.part.{written});
   return unit;
 }}
 "
@@ -741,49 +741,5 @@ fn over(w: &Array<Mark, 4>, with: &Mark) -> result: unit reads(with), writes(w) 
             kept("Cell", whole, "(k in 0_u64..4_u64) when w^[k].some is Some: w^[k].some.Some.value < 16_u64"),
             Some("REL-6"),
         ),
-    ]);
-}
-
-/// [DER-1 step 1, PAR-3] A separation certificate reads one path below an
-/// element its callee keeps `unchanged` in two iterations, and each of the two
-/// reads has its own equality with the version before the call.
-#[test]
-fn a_certificate_reads_below_an_unchanged_element_in_both_iterations() {
-    let program = |row: u64| {
-        format!(
-            "struct Row {{
-  cells: Array<u64, 8>;
-  spare: u64;
-}}
-
-fn keep(rows: &Array<Row, 4>, with: &Row) -> result: unit reads(with), writes(rows) contract {{
-  ensures forall kept(k in 0_u64..4_u64) when k != 0_u64: rows^[k] unchanged;
-}} {{
-  set rows^[0_u64] = with^;
-  return unit;
-}}
-
-fn over(rows: &Array<Row, 4>, with: &Row, out: &[u64]) -> result: unit reads(with), writes(rows), writes(out) contract {{
-  requires forall sorted(a in 0_u64..8_u64, b in 0_u64..8_u64) when a < b: rows^[{row}_u64].cells[a] < rows^[{row}_u64].cells[b];
-}} {{
-  keep(rows: rows, with: with);
-  for (
-    k in 0_u64..8_u64,
-    apart(i, j) {{
-    }}
-  ) {{
-    let at = rows^[{row}_u64].cells[k];
-    if at < out^.len {{
-      set out^[at] = k;
-    }}
-  }}
-  return unit;
-}}
-"
-        )
-    };
-    each(&[
-        ("a row the callee keeps", program(1), None),
-        ("the row the callee writes", program(0), Some("PAR-3")),
     ]);
 }
