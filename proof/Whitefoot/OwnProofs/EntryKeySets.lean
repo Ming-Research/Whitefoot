@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.HostPlaces
 import Whitefoot.OwnProofs.Narrowing
 import Whitefoot.OwnProofs.OtherRoots
 import Whitefoot.OwnProofs.RowBoundary
@@ -22,6 +23,9 @@ covers a key set of a frame below it (`StackKeys`).
   activation, or it holds no release work and a live key set is release work
   (`dest_quiet`).
 * A return writes only that place.
+* A host call names places its own frame may write (`HostCall.source`), which
+  are apart from the key sets its stack's arguments depend on (`source_keys`);
+  they stay so while the strand waits for the host (`waiting_keys`).
 * No other step writes a root in which an argument of another strand or of a
   waiting frame lies.
 
@@ -35,6 +39,7 @@ namespace EntryKeys
 open ExitFacts BinderSet Strands ControlSame Hold StrandLocal OpenStates
 open CallScope (EntriesFrom)
 open OtherRoots (strand_of dest_readable both_read)
+open HostPlaces (write_root)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
@@ -287,6 +292,52 @@ theorem waiting_kept (stack : d.st.frames = d.f :: callers) (hg : g ∈ callers)
   obtain rfl := Option.some.inj body
   exact (WaitingKept.chain d).sameHead (here.entry_key_kept entry passed foot) (ov_covers_below q _)
     StoreEdits.below_lt (Q := fun x => selectorBacked x = true) (fun same back => same.backed back) old
+
+/-- A place the running frame may write covers no key set an argument of a frame
+of the stack depends on. -/
+theorem source_keys (stack : d.st.frames = d.f :: callers) {live : List String} {p : Place}
+    (src : UpdateReturn.Source d.b d.f.act live (StateHeld.Opened d.R d.f) d.m.store p) (hg : g ∈ d.st.frames)
+    (key : Key d.R d.m.store g q) : p.covers q = false := by
+  have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
+  have order := WaitingWrites.order_of d.reached d.running.2.1 d.running.2.2.1
+  rw [stack] at order
+  obtain ⟨near, away, names⟩ := key_place d.reached d.history d.running.2.1 mem hg key
+  have members := hg
+  rw [stack] at members
+  rcases List.mem_cons.mp members with rfl | low
+  · refine Bool.eq_false_iff.mpr fun cover => ?_
+    have root := (ov_covers_iff.mp cover).1
+    rcases src with ⟨e, he, writes, z, hz, over⟩ | ⟨x, own, _⟩ | ⟨o, state, opened⟩
+    · obtain ⟨fn', j', b', point, body, entry⟩ := key
+      rw [d.point] at point
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+      rw [d.body] at body
+      obtain rfl := Option.some.inj body
+      obtain ⟨_, _, _, passed⟩ := d.shared
+      have no := (passed q entry).2 e he writes z hz
+      rw [ov_covers_trans over cover] at no
+      cases no
+    · simp [outsideAct, root, own] at away
+    · obtain ⟨x, hx, other⟩ := WaitingWrites.named_open d.reached d.running
+        (by rw [stack]; exact List.suffix_refl _) (names o (root.trans state))
+      exact (List.pairwise_cons.mp order.opened).1 x hx opened other
+  · obtain ⟨_, waiting⟩ := running_agrees d.history d.running stack
+    obtain ⟨above, rest, suf⟩ := above_of (f := d.f) low
+    have place := UpdateReturn.apart_below (q := p) stack waiting (fun waits w hw => (waits.allows w hw).1) callers d.f
+      ⟨[], stack.symm⟩ (HostPlaces.source_apart d stack src) suf
+    obtain ⟨fn, r, b, a, here, ⟨G, shared⟩, _⟩ := Suspended.here_at d stack callers [] d.f ⟨[], stack.symm⟩
+      (fun _ entry => .inl (WaitingWrites.entry_writes (view := id) entry))
+      (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry)) waiting suf
+    obtain ⟨_, _, passed⟩ := shared
+    have foot : WaitingWrites.Foot d.R (g :: rest) q.root := .accessible near fun o root => by
+      obtain ⟨x, hx, opened⟩ := WaitingWrites.named_open d.reached d.running here.suf (names o root)
+      exact ⟨x, List.mem_cons_of_mem _ hx, opened⟩
+    obtain ⟨fn', j', b', point, body, entry⟩ := key
+    rw [here.waits.point] at point
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+    rw [here.waits.body] at body
+    obtain rfl := Option.some.inj body
+    exact here.entry_key_apart entry passed foot place
 
 /-- A place a row's control saves for a call's result, or writes itself, is a
 binding of the running activation or covers no live key set: it holds no
@@ -541,17 +592,6 @@ theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
   | _ => exact False.elim S.rf.edge
 
 omit [Code C P] [DecidableEq Ty] in
-/-- A write the machine makes is at no constant. -/
-private theorem write_root {n n' : Machine P} {sid : StrandId} {holding : List ObjId} {p : Place} {v : Held}
-    (h : lifecycleWrite n sid holding p v = .ok n') : ∀ c, p.root ≠ .constant c := by
-  intro c root
-  simp only [lifecycleWrite] at h
-  split at h
-  · rename_i t defined put
-    simp [Access.defined, Access.admitted, root] at defined
-  · cases h
-
-omit [Code C P] [DecidableEq Ty] in
 /-- Writes to places that cover no key set, but at a constant, keep it. -/
 private theorem pairs_backed {sid : StrandId} {holding : List ObjId} {q : Place} :
     ∀ (pairs : List (Place × Held)) (n n' : Machine P), writePairs n sid holding pairs = .ok n' →
@@ -643,6 +683,79 @@ theorem set_keys_one {st' : Strand P} (hs : m₂.strands = setL m.strands st') (
     (own : StackKeys R m₂.store st'.frames) : KeysHeld R m₂ :=
   set_keys (extra := []) (by rw [List.append_nil]; exact hs) id others (fun _ h => by cases h) own
 
+/-- No place a host call names covers a key set an argument of its strand's
+stack depends on. -/
+theorem call_off {name : String} {args : List Owned} {waits : Bool} {d : Place} {ws : List Place} {n : P}
+    (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs (.host name args waits d ws n)) :
+    ∀ p ∈ d :: ws, ∀ g ∈ st.frames, ∀ q, Key R m.store g q → p.covers q = false :=
+  HostPlaces.with_call
+    (Q := fun R m _ x _ => ∀ p ∈ d :: ws, ∀ g ∈ x.frames, ∀ q, Key R m.store g q → p.covers q = false)
+    (fun row stack h _ hp _ hg _ key => source_keys row stack (h.source hp) hg key) reach run running stack res
+
+/-- None does while the strand waits for the host. -/
+theorem waiting_off {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) {x : Strand P}
+    (hx : x ∈ m.strands) {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (mode : x.mode = .host k dest writes next produced) :
+    ∀ p ∈ dest :: writes, ∀ g ∈ x.frames, ∀ q, Key R m.store g q → p.covers q = false := by
+  refine OtherRoots.waiting
+    (Q := fun m x => ∀ k dest writes next produced, x.mode = .host k dest writes next produced →
+      ∀ p ∈ dest :: writes, ∀ g ∈ x.frames, ∀ q, Key R m.store g q → p.covers q = false) ?_ ?_ ?_ reach run x hx
+    ⟨_, _, _, _, _, mode⟩ k dest writes next produced mode
+  · intro m m₁ s st f callers store evs name args dest writes next here now after step made k' dest' writes' next' p' eq
+    have same : (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) =
+        .host k' dest' writes' next' p' := eq
+    cases same
+    have off := call_off here now made.running made.frames made.row
+    have mem : st ∈ m.strands := List.mem_of_find?_eq_some made.running.2.2.1
+    intro p hp g hg q key
+    rw [OtherRoots.made_store made step] at key
+    obtain ⟨fn, j, b, node, rf⟩ := row_facts here made.running made.row
+    have came : ∀ g ∈ f :: callers, EntriesFrom m.store store g.act := by
+      intro g hg
+      rcases List.mem_cons.mp hg with top | low
+      · rw [top]
+        exact HostPlaces.with_call (Q := fun _ m f _ t => EntriesFrom m.store t f.act)
+          (fun row _ _ => running_entries row) here now made.running made.frames made.row
+      · exact CallScope.EntriesFrom.row here made.running made.row (lower_act here mem made.frames low)
+    obtain ⟨_, at_⟩ := rf.edge
+    rcases List.mem_cons.mp hg with rfl | low
+    · exact off p hp f (by rw [made.frames]; exact List.mem_cons_self) q
+        ((key.moved (f := f) (f' := { f with point := next }) rfl rf.point rf.body at_).back
+          (came f List.mem_cons_self))
+    · exact off p hp g (by rw [made.frames]; exact List.mem_cons_of_mem _ low) q
+        (key.back (came g (List.mem_cons_of_mem _ low)))
+  · intro m m' x here _ hx _ _ same old k' dest' writes' next' p' eq p hp g hg q key
+    have own := ((reached_inv1 here.1 here.2.2.1).2.2 x hx g hg).1
+    refine old _ _ _ _ _ eq p hp g hg q (key.back fun y w ts saved _ => ?_)
+    exact (same (.binding g.act (entryName y)) own).symm.trans saved
+  · intro m m' x k dest writes next here _ step hx mode old k' dest' writes' next' p' eq p hp g hg q key
+    have same : (Mode.host k dest writes next (some (R.env.inputs.hostOutcome x.origin k)) : Mode P) =
+        .host k' dest' writes' next' p' := eq
+    cases same
+    refine old _ _ _ _ _ mode p hp g hg q (key.back (CallScope.EntriesFrom.plain ?_ _))
+    exact StackOrder.Plain.production .refl step fun y k d w n found eq =>
+      (HostCalls.supplied_waiting here.1 here.2.2.1 (List.mem_of_find?_eq_some found) eq).1
+
+/-- Writes of values at places strand `st` reads, which cover no key set its
+stack's arguments depend on, keep the key sets of every frame's arguments. -/
+theorem written_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m) (live : m.ended = none)
+    (mem : st ∈ m.strands) {ps : List Place} {t : Store} (plain : StackOrder.Plain m.store t)
+    (wrote : HostPlaces.Written ps m.store t)
+    (off : ∀ p ∈ ps, ∀ g ∈ st.frames, ∀ q, Key R m.store g q → p.covers q = false)
+    (read : ∀ p ∈ ps, Readable st.id st.holding p.root) : ∀ y ∈ m.strands, StackKeys R t y.frames := by
+  intro y hy
+  refine (old y hy).keep (fun g _ => CallScope.EntriesFrom.plain plain g.act) fun g hg q key back =>
+    wrote.backed (fun p hp nc => ?_) back
+  by_cases same : y.id = st.id
+  · rw [strand_eq_of_id reach hy mem same] at hg
+    exact off p hp g hg q key
+  · refine Bool.eq_false_iff.mpr fun cover => ?_
+    have root := (ov_covers_iff.mp cover).1
+    obtain ⟨c, eq⟩ := both_read reach hy mem same (key_readable reach run live hy hg key)
+      (by rw [root]; exact read p hp)
+    exact nc c (root.symm.trans eq)
+
 /-- A call to the host keeps the key sets of every frame's arguments. -/
 theorem host_keys {name : String} {args : List Owned} {waits : Bool} {d : Place} {ws : List Place} {n : P}
     (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
@@ -652,7 +765,42 @@ theorem host_keys {name : String} {args : List Owned} {waits : Bool} {d : Place}
     (vals : HostCalls.supplied env M1 f.origin (.host name args waits d ws n))
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.host name args waits d ws n) accs eff = .next m₂ e) : KeysHeld R m₂ := by
-  sorry
+  have live := running.2.1
+  have base := row_keys reach run old running stack res
+  have wrote : HostPlaces.Written (d :: ws) u m₂.store := by
+    rw [← S.hM1]
+    exact HostPlaces.call_written hss S.hred
+  have ids := ExitHistory.frame_ids reach live S.hmem f (by rw [stack]; exact List.mem_cons_self)
+  have read : ∀ q ∈ d :: ws, Readable st.id st.holding q.root := fun q hq =>
+    OtherRoots.readable_of (StackOrder.hostPlaces reach running res q hq)
+      (StateHeld.host_held atomicStackHolds reach running stack res q hq) ids
+  have off := call_off reach run running stack res
+  have others : ∀ y ∈ m.strands, y.id ≠ st.id → StackKeys R m₂.store y.frames := by
+    intro y hy ne
+    obtain ⟨rows, held⟩ := row_others reach run old running stack res hy ne
+    refine held.keep (fun g hg => control_entries reach S vals hss hy hg) fun g hg q key back =>
+      wrote.backed (fun p hp nc => Bool.eq_false_iff.mpr fun cover => ?_) back
+    have root := (ov_covers_iff.mp cover).1
+    obtain ⟨c, eq⟩ := both_read reach hy S.hmem ne (key_readable reach run live hy hg (key.back (rows g hg)))
+      (by rw [root]; exact read p hp)
+    exact nc c (root.symm.trans eq)
+  have all : ∀ g ∈ f :: callers, EntriesFrom m.store u g.act := by
+    intro g hg
+    rcases List.mem_cons.mp hg with top | low
+    · rw [top]
+      rcases base.entries with ⟨_, h⟩ | first
+      · cases h
+      · exact first
+    · exact CallScope.EntriesFrom.row reach running res (lower_act reach S.hmem stack low)
+  have stay : StackKeys R m₂.store (f :: callers) :=
+    base.held.keep (fun g hg => control_entries reach S vals hss S.hmem (by rw [stack]; exact hg))
+      fun g hg q key back => wrote.backed
+        (fun p hp _ => off p hp g (by rw [stack]; exact hg) q (key.back (all g hg))) back
+  obtain ⟨mode, h2, _⟩ := ctlHost_strands hss
+  rw [S.hM1s] at h2
+  obtain ⟨_, at_⟩ := S.rf.edge
+  exact set_keys_one (st := st) h2 rfl others
+    (stay.head (f' := { f with point := n }) rfl fun _ key => key.moved rfl S.rf.point S.rf.body at_)
 
 /-- A row and its control keep the key sets of every frame's arguments. -/
 theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
@@ -1063,12 +1211,27 @@ theorem resume_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld 
     (hx : m.exhausted R.env = false) (hp : st.pending = []) (hfr : st.frames = g :: rest)
     (hm : st.mode = .host k dest writes g.point produced) (h : stepStrand R.code R.env m s = .next m₂ e) :
     KeysHeld R m₂ := by
-  sorry
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have red := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem).redirect
+  obtain ⟨vals, given⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 mem hm
+  have all := written_keys reach run old hend mem (StackOrder.Plain.resume .refl hend hs hc hx hp hm vals given h)
+    (HostPlaces.resume_written hend hs hc hx hp hm red h) (waiting_off reach run mem hm)
+    (OtherRoots.host_readable reach mem hm)
+  have own := all st mem
+  rw [hfr] at own
+  exact set_keys_one (st := st) (HostPlaces.resume_strands hend hs hc hx hp hm hfr h) rfl (fun y hy _ => all y hy)
+    (own.head (f' := { g with point := g.point }) rfl fun _ key => key)
 
 /-- The host's production of an outcome keeps the key sets. -/
 theorem production_keys {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
     (step : stepAt R.code R.env m (.host s) = some m') : KeysHeld R m' := by
-  sorry
+  obtain ⟨st, k, dest, writes, next, live, hs, mem, _, _, mode, strands⟩ := HostCalls.produced_strands step
+  have red := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem).redirect
+  have plain : StackOrder.Plain m.store m'.store := .production .refl step fun _ _ _ _ _ found eq =>
+    (HostCalls.supplied_waiting reach.1 reach.2.2.1 (List.mem_of_find?_eq_some found) eq).1
+  have all := written_keys reach run old live mem plain (HostPlaces.production_written step hs mode red)
+    (waiting_off reach run mem mode) (OtherRoots.host_readable reach mem mode)
+  exact set_keys_one (st := st) strands rfl (fun y hy _ => all y hy) (all st mem)
 
 end Waits
 

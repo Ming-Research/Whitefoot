@@ -1,5 +1,7 @@
 import Whitefoot.OwnProofs.CallSteps
+import Whitefoot.OwnProofs.ExitControlSame
 import Whitefoot.OwnProofs.HostCalls
+import Whitefoot.OwnProofs.OpenStateShaped
 
 /-!
 # The places a host call writes (#1876)
@@ -11,6 +13,10 @@ an ordinary one (`HostCall`). From it come, for each place the host writes, the
 entry that writes it, where the calling frame has the place from, and what the
 references still valid after the call have at it (`HostCall.writes_from`), as
 `RowContext.calledWrites` gives them of an ordinary callee's writes.
+
+The last part gives what each of the three steps that write for a host call
+leaves of the store: the call itself where it does not wait, the host's
+production of the outcome, and the step that takes it (`Written`).
 -/
 
 namespace Kernel
@@ -192,6 +198,23 @@ theorem host_call (d : RowContext C P Ty) {name : String} {args : List Owned} {w
     rw [← same]
     exact fit
 
+/-- A call binds the name it gives its result, and leaves it live. -/
+theorem call_live {c : Ctx Ty} {a : AState Ty} {fa : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
+    {name : String} : name ∈ (evStep c a (.call fa args ws (some name) false)).1.live := by
+  obtain ⟨u, eq⟩ : ∃ u, (evStep c a (.call fa args ws (some name) false)).1 =
+      (writeEffect c u (wholeOf name)).bind name := by
+    show ∃ u, (callStep c a args ws (some name)).1 = (writeEffect c u (wholeOf name)).bind name
+    unfold callStep
+    generalize args.foldl _ (a, ([] : List OwnRejection)) = z
+    cases z
+    exact ⟨_, rfl⟩
+  rw [eq]
+  simp only [AState.bind]
+  split
+  · rename_i yes
+    simpa using yes
+  · simp
+
 namespace HostCall
 variable {d : RowContext C P Ty} {dest : Place} {writes : List Place} (h : HostCall d dest writes)
 include h
@@ -358,7 +381,272 @@ theorem written_keys {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.
     cases work
   | false => exact (((h.writes_from mem).2 t type prim).2 z hz valid w root).2.2 o ho
 
+/-- Each place the call names, the outcome's and the ones the host writes, is
+under one an entry of the frame's row writes, in a binding of the frame that is
+live after the call, or in the state of the statement the frame has open. -/
+theorem source {q : Place} (mem : q ∈ dest :: writes) :
+    UpdateReturn.Source d.b d.f.act d.output.live (StateHeld.Opened d.R d.f) d.m.store q := by
+  rcases List.mem_cons.mp mem with same | written
+  · rcases h.kind with ⟨eargs, x, ev, place⟩ | ⟨p, eargs, v, ev, _⟩
+    · refine .inr (.inl ⟨x, congrArg Place.root (same.trans place), fun _ => ?_⟩)
+      rw [h.output, ev]
+      exact call_live
+    · have last := h.last
+      rw [ev] at last
+      rw [h.output, ev]
+      refine UpdateReturn.target_source d.toRowRun last ?_
+        (fun x w ts saved _ => (KeySetCalls.entries_same d x).symm.trans saved) (h.opened mem)
+      obtain ⟨_, _, _, _, ctl⟩ := h.control
+      rw [ctl, same]
+      exact List.mem_singleton_self _
+  · rw [h.written] at written
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp written
+    obtain ⟨from', live⟩ := (h.writes_from hy).1
+    rcases from' with ⟨e, he, cat, z, hz, cover⟩ | ⟨x, root⟩ | ⟨o, root, opened, _⟩
+    · rw [KeySetCalls.entries_same d] at hz
+      exact .inl ⟨e, he, cat, z, hz, cover⟩
+    · exact .inr (.inl ⟨x, root, fun _ => (live x root).2⟩)
+    · exact .inr (.inr ⟨o, root, opened⟩)
+
 end HostCall
+
+/-! ## The frames below the one that calls -/
+
+section Below
+
+variable (d : RowContext C P Ty) {callers : List (Frame P)} {live : List String} {q z : Place}
+
+/-- A place the running frame may write is under one its row writes, or in a
+root no frame below it names. -/
+theorem source_apart (stack : d.st.frames = d.f :: callers)
+    (src : UpdateReturn.Source d.b d.f.act live (StateHeld.Opened d.R d.f) d.m.store q) :
+    WaitingWrites.Apart d.R d.m id d.f callers q := by
+  have order := WaitingWrites.order_of d.reached d.running.2.1 d.running.2.2.1
+  rw [stack] at order
+  rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, root, _⟩ | ⟨o, root, opened⟩
+  · exact .inl ⟨z, ⟨d.fn, d.j, d.b, d.point, d.body, WriteSource.entry_place he writes hz⟩, cover⟩
+  · refine .inr fun foot => ?_
+    rw [root] at foot
+    obtain ⟨y, hy, _, le⟩ := foot
+    exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt le ((List.pairwise_cons.mp order.acts).1 y hy).2)
+  · refine .inr fun foot => ?_
+    rw [root] at foot
+    obtain ⟨y, hy, below⟩ := foot
+    exact (List.pairwise_cons.mp order.opened).1 y hy opened below
+
+/-- A place the running frame may write overlaps no place in a state that every
+write of its row is apart from, where a frame below has that state open. -/
+theorem source_off (stack : d.st.frames = d.f :: callers)
+    (src : UpdateReturn.Source d.b d.f.act live (StateHeld.Opened d.R d.f) d.m.store q)
+    (away : (WaitingKept.limits d).apart z) {o : ObjId} (state : z.root = .state o)
+    (low : ∃ x ∈ callers, StateHeld.Opened d.R x) : q.overlaps z = false := by
+  by_cases same : q.root = z.root
+  case neg => exact ov_overlaps_of_root same
+  rcases src with entry | ⟨y, root, _⟩ | ⟨_, _, opened⟩
+  · exact away.2 q entry fun c h => by
+      rw [same, state] at h
+      cases h
+  · cases root.symm.trans (same.trans state)
+  · obtain ⟨x, hx, other⟩ := low
+    have order := (WaitingWrites.order_of d.reached d.running.2.1 d.running.2.2.1).opened
+    rw [stack] at order
+    exact ((List.pairwise_cons.mp order).1 x hx opened other).elim
+
+end Below
+
+/-- What holds of each row that ends in a host call holds of the row of a
+running frame that ends in one. -/
+theorem with_call {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {n : P}
+    {Q : Realized C P Ty → Machine P → Frame P → Strand P → Store → Prop}
+    (use : ∀ d : RowContext C P Ty, d.st.frames = d.f :: callers → HostCall d dest writes →
+      Q d.R d.m d.f d.st d.store)
+    (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers)
+    (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) :
+    Q R m f st store := by
+  obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := OpenStates.running_agrees run running stack
+  obtain ⟨node, _, o, atNode, ordinary, _, out⟩ :=
+    ExitOthers.row_node reach running res (fun _ h => by cases h) point body
+  let d : RowContext C P Ty :=
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs
+      ctl := .host name args waits dest writes n, reached := reach, running, point, body, atNode, ordinary, state
+      out, result := res, agrees, shared := Realized.shares_of_running run.share running point body state
+      history := run }
+  obtain ⟨h⟩ := host_call d (name := name) (args := args) (waits := waits) (n := n) rfl
+  exact use d stack h
+
+/-! ## The store after a step that writes for a host call -/
+
+/-- Store `t` is `s` after writes at places of `ps`, none of them at a
+constant. -/
+inductive Written (ps : List Place) : Store → Store → Prop
+  | refl (s : Store) : Written ps s s
+  | put {s t u : Store} {q : Place} {v : Held} : q ∈ ps → (∀ c, q.root ≠ .constant c) →
+      s.put q (some v) = some t → Written ps t u → Written ps s u
+
+namespace Written
+variable {ps : List Place} {s t u : Store} {q : Place}
+
+theorem trans (first : Written ps s t) (second : Written ps t u) : Written ps s u := by
+  induction first with
+  | refl => exact second
+  | put mem plain wrote _ ih => exact .put mem plain wrote (ih second)
+
+/-- What a place apart from each written one holds stays. -/
+theorem value (h : Written ps s t) (away : ∀ p ∈ ps, p.overlaps q = false) : t.get? q = s.get? q := by
+  induction h with
+  | refl => rfl
+  | put mem _ wrote _ ih => exact ih.trans (StateProof.get?_put_apart wrote (away _ mem))
+
+/-- A root of no written place stays. -/
+theorem same {r : Root} (h : Written ps s t) (away : ∀ p ∈ ps, (∀ c, p.root ≠ .constant c) → p.root ≠ r) :
+    RootKept.Same r s t := by
+  induction h with
+  | refl => exact .refl _ _
+  | put mem plain wrote _ ih => exact (StoreSame.put_spare wrote (.other (away _ mem plain))).trans ih
+
+/-- A live key set that no written place covers stays live. -/
+theorem backed (h : Written ps s t) (away : ∀ p ∈ ps, (∀ c, p.root ≠ .constant c) → p.covers q = false)
+    (live : selectorBacked (s.get? q) = true) : selectorBacked (t.get? q) = true := by
+  induction h with
+  | refl => exact live
+  | put mem plain wrote _ ih =>
+    refine ih ?_
+    have edit : RowKept.Edit _ _ _ := .inr ⟨_, wrote⟩
+    exact (edit.head (by rw [away _ mem plain]; exact Bool.false_ne_true)).backed live
+
+end Written
+
+section Steps
+
+variable {m m₂ : Machine P} {s : StrandId} {st : Strand P} {ps : List Place}
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A write the machine makes is at no constant. -/
+theorem write_root {n n' : Machine P} {holding : List ObjId} {p : Place} {v : Held}
+    (h : lifecycleWrite n s holding p v = .ok n') : ∀ c, p.root ≠ .constant c := by
+  intro c root
+  simp only [lifecycleWrite] at h
+  split at h
+  · rename_i t defined put
+    simp [Access.defined, Access.admitted, root] at defined
+  · cases h
+
+omit [Code C P] [DecidableEq Ty] in
+theorem one_written {n n' : Machine P} {holding : List ObjId} {p : Place} {v : Held}
+    (h : lifecycleWrite n s holding p v = .ok n') (mem : p ∈ ps) : Written ps n.store n'.store :=
+  .put mem (write_root h) (StoreSame.lifecycleWrite_put h) (.refl _)
+
+omit [Code C P] [DecidableEq Ty] in
+theorem pairs_written {holding : List ObjId} : ∀ (pairs : List (Place × Held)) {n n' : Machine P},
+    writePairs n s holding pairs = .ok n' → (∀ pv ∈ pairs, pv.1 ∈ ps) → Written ps n.store n'.store
+  | [], _, _, h, _ => by
+    simp only [writePairs] at h
+    cases h
+    exact .refl _
+  | (p, v) :: rest, n, n', h, mem => by
+    cases h1 : lifecycleWrite n s holding p v with
+    | error err => simp [writePairs, h1] at h
+    | ok n1 =>
+      simp only [writePairs, h1] at h
+      exact (one_written h1 (mem (p, v) List.mem_cons_self)).trans
+        (pairs_written rest h fun pv hpv => mem pv (List.mem_cons_of_mem _ hpv))
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The places a host call has the host write are the ones it names. -/
+theorem given_mem {dest : Place} {writes : List Place} {vs : List Held} (hred : st.redirect = []) :
+    ∀ pv ∈ (writes.map st.reached).zip vs, pv.1 ∈ dest :: writes := by
+  intro pv hpv
+  obtain ⟨q, hq, eq⟩ := List.mem_map.mp (List.of_mem_zip hpv).1
+  rw [← eq, Strand.reached_nil hred]
+  exact List.mem_cons_of_mem _ hq
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A host call writes at the places it names, in its own step where it does
+not wait. -/
+theorem call_written {env : Env} {f : Frame P} {callers : List (Frame P)} {name : String} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {n : P} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m st f callers (.host name args waits dest writes n) accs eff = .next m₂ e)
+    (hred : st.redirect = []) : Written (dest :: writes) m.store m₂.store := by
+  simp only [applyControl] at h
+  cases waits with
+  | true =>
+    simp only [↓reduceIte] at h
+    split at h
+    · cases h
+    · cases h
+      have same : ∀ {t : Store}, t = m.store → Written (dest :: writes) m.store t := fun eq => by
+        rw [eq]
+        exact .refl _
+      exact same (by simp only [setStrand_store, Machine.emit_store, setCounts_store])
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte] at h
+    split at h
+    · cases h
+    · rename_i m3 h1
+      split at h
+      · rename_i m4 h2
+        cases h
+        have first := pairs_written (ps := dest :: writes) _ h1 (given_mem hred)
+        simp only [Machine.emit_store, setCounts_store] at first
+        rw [setStrand_store]
+        exact first.trans (one_written h2 (by
+          rw [Strand.reached_nil hred]
+          exact List.mem_cons_self))
+      · cases h
+
+omit [DecidableEq Ty] in
+/-- A strand that takes the outcome of its host call writes at the place the
+call names for it. -/
+theorem resume_written {c : C} {env : Env} {e : List Effect} {k : Nat} {dest : Place} {writes : List Place}
+    {next : P} {produced : Option Held} (hend : m.ended = none) (hs : m.strand? s = some st)
+    (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
+    (hm : st.mode = .host k dest writes next produced) (hred : st.redirect = [])
+    (h : stepStrand c env m s = .next m₂ e) : Written (dest :: writes) m.store m₂.store := by
+  obtain ⟨v, m₁, _, hw, rfl⟩ := HostCalls.resume_step hend hs hc hx hp hm h
+  have wrote := one_written (ps := dest :: writes) hw (by
+    rw [Strand.reached_nil hred]
+    exact List.mem_cons_self)
+  rw [Machine.emit_store] at wrote
+  exact wrote
+
+omit [DecidableEq Ty] in
+/-- Its top frame then stands where the call goes on. -/
+theorem resume_strands {c : C} {env : Env} {e : List Effect} {k : Nat} {dest : Place} {writes : List Place}
+    {next : P} {produced : Option Held} {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none)
+    (hs : m.strand? s = some st) (hc : st.completed = false) (hx : m.exhausted env = false)
+    (hp : st.pending = []) (hm : st.mode = .host k dest writes next produced) (hfr : st.frames = g :: rest)
+    (h : stepStrand c env m s = .next m₂ e) :
+    m₂.strands = setL m.strands
+      { st with steps := st.steps + 1, mode := .run, frames := { g with point := next } :: rest } := by
+  obtain ⟨v, m₁, _, hw, rfl⟩ := HostCalls.resume_step hend hs hc hx hp hm h
+  rw [setStrand_strands, lifecycleWrite_strands hw, Machine.emit_strands]
+  have goes : ∀ x : Strand P, x.frames = g :: rest →
+      Strand.goto x next = { x with frames := { g with point := next } :: rest } := by
+    intro x frames
+    unfold Strand.goto
+    rw [frames]
+  exact congrArg (setL m.strands) (goes _ hfr)
+
+omit [DecidableEq Ty] in
+/-- The host's production of an outcome writes at the places the call lets the
+host write. -/
+theorem production_written {c : C} {env : Env} {k : Nat} {dest : Place} {writes : List Place} {next : P}
+    (step : stepAt c env m (.host s) = some m₂) (hs : m.strand? s = some st)
+    (hm : st.mode = .host k dest writes next none) (hred : st.redirect = []) :
+    Written (dest :: writes) m.store m₂.store := by
+  obtain ⟨st', k', dest', writes', next', n, _, hs', _, hm', hn, rfl⟩ := Strands.stepAt_host step
+  obtain rfl := Option.some.inj (hs.symm.trans hs')
+  rw [hm] at hm'
+  cases hm'
+  obtain ⟨w, hp, rfl⟩ := HostCalls.produce_step hn
+  have wrote := pairs_written (ps := dest :: writes) _ hp (given_mem hred)
+  rw [Machine.emit_store] at wrote
+  exact wrote
+
+end Steps
 
 end HostPlaces
 end Kernel
