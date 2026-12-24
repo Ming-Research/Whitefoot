@@ -947,7 +947,7 @@ pub(super) fn places(
             }
             let considered = holder.map_or(inputs.remaining, |holder| holders[holder].remaining.as_slice());
             let x0 = match x0 {
-                Some(x0) if measure && holder.is_none() => Some(state.sub(*x0, path)?),
+                Some(x0) if measure && holder.is_none() => Some(state.sub(*x0, path.clone())?),
                 _ => None,
             };
             // An input in which only its type bounds the part has the ends of
@@ -991,6 +991,7 @@ pub(super) fn places(
                 range: Some(range),
                 holder,
                 root: Some(*root),
+                at: binding.map(|binding| (binding, path)),
             });
         }
     }

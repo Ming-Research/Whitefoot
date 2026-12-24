@@ -16,7 +16,10 @@
 //!   join's bound states ([`comparisons`]), under no route, no "when G:" and
 //!   no condition that depends on a join, or a form a join that dominates the
 //!   fork carries, naming the x0 of a bounded place with the
-//!   coefficient 1 or -1, with the joined value in its place.
+//!   coefficient 1 or -1. Each bounded place whose x0 it names gives two,
+//!   with that place's joined value in the place of that x0: in one every
+//!   other x0 it names becomes the joined value of the first place that has
+//!   it, and in the other it stays.
 //! - The transition forms are v - x0 and x0 - v, and v - E and E - v for each
 //!   input whose value E is affine over values at the fork and names x0.
 //! - The interval forms are v and -v.
@@ -88,6 +91,31 @@ struct Place {
     /// The joined value the place is a part or a measure of, `None` for a
     /// binding's own integer or truth value, which takes no relative form.
     root: Option<ValueId>,
+    /// The binding's root the place is read from and the path below it, `None`
+    /// for a value an input passes along its edge, which has no `x0`.
+    at: Option<(IrRootId, Path)>,
+}
+
+impl Place {
+    /// The place's rank among those with one `x0` [STATE-4]: the bindings as
+    /// declared, which is the order of their roots, a binding's own value
+    /// before the measures below it, and these by their paths, a struct's or
+    /// a variant's fields as declared, then a `Box`'s content or an element,
+    /// then the measures. Paths that differ in their subscripts alone have
+    /// one rank.
+    fn rank(&self) -> Option<(u32, Vec<(u8, u32, u32)>)> {
+        let (root, path) = self.at.as_ref()?;
+        let steps = path
+            .iter()
+            .map(|step| match step {
+                Step::Field(field) => (0, 0, *field),
+                Step::Payload { variant, field } => (0, *variant, *field),
+                Step::Measure(measure) => (2, 0, *measure as u32),
+                _ => (1, 0, 0),
+            })
+            .collect();
+        Some((root.0, steps))
+    }
 }
 
 /// What a candidate form is [STATE-4]; a form that is a state form and also
@@ -653,7 +681,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
         let Some(value) = state.value_at(entry, root, &[])? else {
             continue;
         };
-        joined.push((value, x0, None));
+        joined.push((value, x0, None, Some((root, Vec::new()))));
         wholes.push((value, x0, Some(root)));
         for measure in state.root_measures(root, &MEASURES)? {
             let path = [Step::Measure(measure)];
@@ -667,7 +695,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
             };
             if let Some(measured) = state.value_at(entry, root, &path)? {
                 named.extend(x0);
-                joined.push((measured, x0, Some(value)));
+                joined.push((measured, x0, Some(value), Some((root, path.to_vec()))));
             }
         }
     }
@@ -686,20 +714,20 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
         if let Some(value) = state.value_at(entry, root, &path)? {
             let whole = state.value_at(entry, root, &[])?;
             at_fork.named.extend(x0);
-            joined.push((value, x0, Some(whole.unwrap_or(value))));
+            joined.push((value, x0, Some(whole.unwrap_or(value)), Some((root, path))));
         }
     }
     // A reference passed along an edge has no parts, whatever type its
     // referent has.
     let references = state.parameter_references(join)?;
     for (value, reference) in state.parameter_values(join)?.into_iter().zip(references) {
-        joined.push((value, None, None));
+        joined.push((value, None, None, None));
         if !reference {
             wholes.push((value, None, None));
         }
     }
     let mut read: Option<HashSet<ValueId>> = None;
-    for (value, x0, measured) in joined {
+    for (value, x0, measured, at) in joined {
         if !matches!(state.type_of(value), None | Some(CheckedType::Integer(_) | CheckedType::Bool)) {
             continue;
         }
@@ -738,6 +766,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
                 range,
                 holder: None,
                 root: measured,
+                at,
             }),
         }
     }
@@ -848,7 +877,11 @@ fn candidates(
     // State forms: a comparison that a fact at the fork other than a join's
     // bound states under no condition (`stated`), or a form a join that
     // dominates the fork carries, naming a bounded place's x0 with the
-    // coefficient 1 or -1, the joined value in its place.
+    // coefficient 1 or -1. Each such place gives the form with its joined
+    // value for its x0, once with the joined value of the first place for
+    // every other x0 and once with every other x0 kept.
+    let mut ordered = integers.clone();
+    ordered.sort_by_cached_key(|place| place.rank());
     let facts = fork_facts
         .iter()
         .filter(|fact| !matches!(fact, Fact::Bound { .. }))
@@ -856,21 +889,31 @@ fn candidates(
         .map(|(terms, constant)| (terms, constant.neg()));
     let carried = read.iter().map(|carried| (carried.form.clone(), carried.bound.clone()));
     for (terms, bound) in facts.chain(carried) {
-        let mut names = false;
-        let mut form = Vec::with_capacity(terms.len());
-        let mut refused = false;
-        for (value, coefficient) in &terms {
-            match integers.iter().find(|place| place.x0 == Some(*value)) {
-                Some(place) => {
-                    names = true;
-                    refused |= !coefficient.is_one_or_minus_one();
-                    form.push((place.value, coefficient.clone()));
-                }
-                None => form.push((*value, coefficient.clone())),
-            }
+        let held = terms
+            .iter()
+            .map(|(value, _)| ordered.iter().filter(|place| place.x0 == Some(*value)).collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        if terms.iter().zip(&held).any(|((_, coefficient), held)| !held.is_empty() && !coefficient.is_one_or_minus_one()) {
+            continue;
         }
-        if names && !refused {
-            push(form, false, Kind::State, Some(Carried { form: terms, bound }));
+        for (chosen, places) in held.iter().enumerate() {
+            for place in places {
+                for kept in [false, true] {
+                    let form = terms
+                        .iter()
+                        .enumerate()
+                        .map(|(index, (value, coefficient))| {
+                            let taken = match held[index].first() {
+                                _ if index == chosen => Some(place),
+                                first if !kept => first,
+                                _ => None,
+                            };
+                            (taken.map_or(*value, |place| place.value), coefficient.clone())
+                        })
+                        .collect();
+                    push(form, false, Kind::State, Some(Carried { form: terms.clone(), bound: bound.clone() }));
+                }
+            }
         }
     }
     for place in &integers {
