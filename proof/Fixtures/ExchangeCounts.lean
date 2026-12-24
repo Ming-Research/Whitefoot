@@ -8,9 +8,9 @@ The exchange of two drained steps (`DrainedStepsExchange` and
 every machine cleaned from a state of a script. A step reads the count of an
 object in use only to end its handles: with any other count that is not zero
 and covers the ends the step makes, it is the same step, and it owes the
-object's end of life exactly where it leaves no handle. This holds of shared
-objects too, and with fewer handles as with more (`StepsIgnoreSpareHandles`
-speaks of more, of the other two kinds).
+object's end of life exactly where it leaves no handle
+(`StepsIgnoreHandleCounts`). This holds of shared objects too, and with fewer
+handles as with more.
 -/
 
 namespace Probe.ExchangeCounts
@@ -42,10 +42,13 @@ structure Recount where
   ends : Nat
   count : Nat
 
-/-- The steps from `n` with each object in use and each count up to two more
-than it has. -/
-def recounts (c : Script) (u : Env) (n : Machine Pt) : List Recount :=
-  (stepsFrom c u n).flatMap fun (s, k) => (n.objects.filter fun (_, ob) => ob.live && ob.handles != 0).flatMap
+/-- Whether an object is live and has a handle. -/
+def inUse (ob : Obj) : Bool := ob.live && ob.handles != 0
+
+/-- The steps from `n` with each object `ok` admits and each count up to two
+more than it has. -/
+def recounts (ok : Obj → Bool) (c : Script) (u : Env) (n : Machine Pt) : List Recount :=
+  (stepsFrom c u n).flatMap fun (s, k) => (n.objects.filter fun (_, ob) => ok ob).flatMap
     fun (o, ob) => (List.range (ob.handles + 2)).map fun h =>
       ⟨s, k, o, (stepEvents n k).countP (·.kind == .handleEnd o), h + 1⟩
 
@@ -67,12 +70,12 @@ def cleanedStates (c : Script) (env : Env) : List (Machine Pt) := (liveStates c 
 states of `c`. -/
 def countsIgnored (c : Script) (env : Env := takeAll) : Bool :=
   let ns := cleanedStates c env
-  !ns.isEmpty && ns.all fun n => (recounts c env.unordered n).all (sameStepAt c env.unordered n)
+  !ns.isEmpty && ns.all fun n => (recounts inUse c env.unordered n).all (sameStepAt c env.unordered n)
 
 /-- Some step of `c` ends handles of an object of kind `kind`, not its last,
 and with a smaller count ends the last. -/
 def becomesLast (kind : ObjKind) (c : Script) (env : Env := takeAll) : Bool :=
-  (cleanedStates c env).any fun n => (recounts c env.unordered n).any fun r =>
+  (cleanedStates c env).any fun n => (recounts inUse c env.unordered n).any fun r =>
     (n.obj? r.object).any (·.kind == kind) && r.ends != 0 && r.count == r.ends &&
       r.ends < handlesOf n r.object
 
@@ -81,14 +84,21 @@ def becomesLast (kind : ObjKind) (c : Script) (env : Env := takeAll) : Bool :=
 #guard countsIgnored sharedFirst
 #guard countsIgnored sharesInside
 #guard countsIgnored twiceInside
+#guard countsIgnored cutInCleanup
 #guard countsIgnored closesSee
 #guard countsIgnored frozenLastHandle {}
 #guard countsIgnored closeDuringStatement {}
 #guard countsIgnored twoHandlesInOne {}
 #guard countsIgnored wordInFrozen {}
+#guard countsIgnored waitsForHost {}
 
 #guard becomesLast .frozen flatRelease
 #guard becomesLast .shared closesSee
 #guard becomesLast .shared closeDuringStatement {}
+
+-- Where a count may start from zero, the end of life owed stays owed of an
+-- object that has a handle.
+#guard !(cleanedStates flatRelease takeAll).all fun n =>
+  (recounts (·.live) flatRelease takeAll.unordered n).all (sameStepAt flatRelease takeAll.unordered n)
 
 end Probe.ExchangeCounts
