@@ -98,8 +98,8 @@ structure Begin (m : Machine P) (w : StrandId) (st : Strand P) (k : Nat) (e : Ev
 /-- What the trace of a machine holds of its strands. -/
 structure Log (m : Machine P) : Prop where
   root : Present m []
-  known : ∀ i e, m.trace[i]? = some e → Present m e.strand
-  homes : ∀ i e, m.trace[i]? = some e → e.strand <+: e.origin
+  known : ∀ (i : Nat) (e : Event), m.trace[i]? = some e → Present m e.strand
+  homes : ∀ (i : Nat) (e : Event), m.trace[i]? = some e → e.strand <+: e.origin
   begun : ∀ w st, m.strand? w = some st → w ≠ [] → ∃ k e, Begin m w st k e
   owner : ∀ w st, m.strand? w = some st → st.member = true →
     ∃ o j, w = o ++ [j] ∧ Owner m st.starter o
@@ -133,7 +133,7 @@ theorem old (h : Adds u n By) (hi : n.trace[i]? = some e) (lt : i < u.trace.size
 
 /-- The start of a strand `u` has stays what it was. -/
 theorem begins (h : Adds u n By) {st' : Strand P} (look : u.strand? w = some st) (ne : w ≠ [])
-    (apart : st.member = true → st.starter ≠ w) (member : st'.member = st.member)
+    (member : st'.member = st.member)
     (starter : st'.starter = st.starter) (done : st.completed = true → st'.completed = true)
     (b : Begin u w st k e) : Begin n w st' k e := by
   have low := inside b.here
@@ -204,7 +204,7 @@ structure Move (u n : Machine P) (s : StrandId) (x X : Strand P) : Prop where
   owner : Owner u s x.origin
   growth : Growth u n
   record : u.record = true
-  homes : ∀ i e, u.trace.size ≤ i → n.trace[i]? = some e → e.strand <+: e.origin
+  homes : ∀ (i : Nat) (e : Event), u.trace.size ≤ i → n.trace[i]? = some e → e.strand <+: e.origin
 
 /-- The start of a strand the step adds. -/
 theorem Move.arrives (mv : Move u n s x X) (log : Log u) (ne : w ≠ s) (absent : u.strand? w = none)
@@ -260,13 +260,13 @@ theorem Move.log (mv : Move u n s x X) (log : Log u) : Log n := by
     · subst eq
       cases Option.some.inj (hy.symm.trans mv.here)
       obtain ⟨k, e, b⟩ := log.begun w x mv.before ne
-      refine ⟨k, e, mv.adds.begins mv.before ne (fun is => (log.apart mv.before is).1) mv.same.member
+      refine ⟨k, e, mv.adds.begins mv.before ne mv.same.member
         mv.same.starter (fun done => ?_) b⟩
       rw [mv.adds.active w x rfl mv.before] at done
       cases done
     · rcases mv.each w y eq hy with old | ⟨absent, ar⟩
       · obtain ⟨k, e, b⟩ := log.begun w y old ne
-        exact ⟨k, e, mv.adds.begins old ne (fun is => (log.apart old is).1) rfl rfl (fun done => done) b⟩
+        exact ⟨k, e, mv.adds.begins old ne rfl rfl (fun done => done) b⟩
       · exact mv.arrives log eq absent (foundId hy) ar
   · by_cases eq : w = s
     · subst eq
@@ -356,9 +356,8 @@ theorem joinsFirst (rec : u.record = true) (step : stepAt c env u src = some n) 
   | strand s =>
     obtain ⟨ids, rest, mem, all, trace⟩ := join_shape rec step look pending joins
     obtain ⟨xs, ys, rfl⟩ := List.append_of_mem mem
-    refine ⟨all w mem, u.trace.size + xs.length, _, Nat.le_add_right _ _, ?_, rfl, rfl, ?_⟩
-    · exact u.originOf s
-    · exact false
+    refine ⟨all w mem, u.trace.size + xs.length,
+      { strand := s, kind := .join w, origin := u.originOf s }, Nat.le_add_right _ _, ?_, rfl, rfl, ?_⟩
     · rw [at_append trace]
       simp
     · intro i e le lt hi
@@ -378,8 +377,8 @@ theorem moves (own : EventsOwn) (reach : Reaches c env (Machine.start c) u)
   have nodup := strandIds_nodup reach
   have records : Records u n src.concerns := by
     cases src with
-    | strand s => exact ownStep step
-    | host s => exact hostStep step
+    | strand s => exact HeldLive.ownStep step
+    | host s => exact HeldLive.hostStep step
     | terminate => exact absurd rfl live
   obtain ⟨x, X, look, active, here, follows, all⟩ := records
   obtain ⟨_, _, look', moved⟩ :=
@@ -468,7 +467,7 @@ theorem Log.step (own : EventsOwn) (reach : Reaches c env (Machine.start c) u)
         exact List.prefix_refl _
     · rw [look] at hy
       obtain ⟨k, e, b⟩ := log.begun w y hy ne
-      exact ⟨k, e, adds.begins hy ne (fun is => (log.apart hy is).1) rfl rfl (fun done => done) b⟩
+      exact ⟨k, e, adds.begins hy ne rfl rfl (fun done => done) b⟩
     · rw [look] at hy
       obtain ⟨o, j, id, owned⟩ := log.owner w y hy member
       exact ⟨o, j, id, fun o i pre => Nat.lt_of_lt_of_le (owned.used o i pre) (rel.grow o).2, owned.under,
