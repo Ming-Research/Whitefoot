@@ -264,6 +264,7 @@ import Whitefoot.FirstCaseProof.Joins
 import Whitefoot.FirstCaseProof.Mutant
 import Whitefoot.FirstCaseProof.Division
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.CleanupTransfers
 import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.ConcurrencyProof.FrameReads
 import Whitefoot.ConcurrencyProof.FrameRows
@@ -288,6 +289,7 @@ import Whitefoot.ConcurrencyProof.SerialJoin
 import Whitefoot.ConcurrencyProof.SerialOthers
 import Whitefoot.ConcurrencyProof.SerialBack
 import Whitefoot.ConcurrencyProof.Serial
+import Whitefoot.ConcurrencyProof.CleanupSteps
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberHandles
