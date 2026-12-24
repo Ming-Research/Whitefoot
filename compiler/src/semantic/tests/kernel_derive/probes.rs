@@ -1231,9 +1231,20 @@ fn enum_equality(k: usize) -> (String, usize) {
 
 /// A condition of `k` flags known true and one that is not known.
 fn known_parts(k: usize) -> (String, usize) {
+    parts(k, k)
+}
+
+/// A condition of `k + 1` flags all known true, whose rejection names the
+/// facts that decide it.
+fn all_parts_known(k: usize) -> (String, usize) {
+    parts(k, k + 1)
+}
+
+/// A condition of `k + 1` flags, the first `known` of them known true.
+fn parts(k: usize, known: usize) -> (String, usize) {
     let parameters = (0..=k).map(|j| format!("p{j}: Bool")).collect::<Vec<_>>().join(", ");
     let mut probe = Probe::new(&format!("{parameters}, x: u64"), &["x <= 7_u64".to_owned()]);
-    for j in 0..k {
+    for j in 0..known {
         probe.line(1, &format!("if bnot(p{j}) {{"));
         probe.line(2, "return unit;");
         probe.line(1, "}");
@@ -1242,10 +1253,10 @@ fn known_parts(k: usize) -> (String, usize) {
     for j in 2..=k {
         probe.line(1, &format!("let c{j} = band(c{}, p{j});", j - 1));
     }
+    probe.goal(1, "x <= 7_u64");
     probe.line(1, &format!("if c{k} {{"));
     probe.line(2, "return unit;");
     probe.line(1, "}");
-    probe.goal(1, "x <= 7_u64");
     probe.finish()
 }
 
@@ -1270,6 +1281,14 @@ fn alternating_rows(k: usize) -> (String, usize) {
 #[test]
 fn a_condition_of_known_parts_grows_at_most_five_fold_when_it_doubles() {
     grows_at_most_five_fold("known-parts", known_parts);
+}
+
+/// [OP-5, DIAG-1] leaving a fact out asks again only the parts it decides, so
+/// the facts named for a combination of known parts cost no more than its
+/// judgment.
+#[test]
+fn a_decided_condition_of_known_parts_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("all-parts-known", all_parts_known);
 }
 
 /// [DER-3] a combination nested in another is asked once, not once for each
