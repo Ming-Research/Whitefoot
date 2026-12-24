@@ -10,9 +10,10 @@ starts and joins and whatever atomic statements it runs (`StrandsShape`,
 `reached_strands`): every strand redirects nothing, reaches through no other
 strand's atomic statement and holds at most one object; each frame of a
 strand is at a point of a node, and a completed strand has none; a strand runs
-rows, waits at a join node for the strands its join names, or, holding no
-object, waits at an atomic statement's begin node until the statement takes
-effect (`AtomicWait`); and every strand a frame started and has not joined, and
+rows, waits at a join node for the strands its join names, waits, holding no
+object, at an atomic statement's begin node until the statement takes effect
+(`AtomicWait`), or waits on the host at the point its call goes on at
+(`HostWaits`); and every strand a frame started and has not joined, and
 every strand a waiting strand joins, is a strand of the machine, whose result,
 where it goes to a binding of the frame's activation, fits that binding's
 declared type.

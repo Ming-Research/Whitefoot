@@ -2234,17 +2234,29 @@ conjuncts 1 and 4.
 `FramesAgree` says that on every machine of a realized run whose execution
 has not ended, every frame of every strand agrees.
 
-`allAgree_of_reached` proves agreement from fourteen obligations by
-induction on the run (`reaches_invariant`). A step is a step of the host
-(`HostStepsAgree`), a step the strand owes after a scope exit
-(`OwedStepAgrees`), a row step that ends with one of the five controls a
-realized step of a program that starts and joins no strand can end with
-(`goto`, `scopeExit`, `call`, `ret`, the creation of a shared object), a row
-step that starts a strand (`StartStepAgrees`), joins (`JoinStepAgrees`),
-gives a further handle (`ShareStepAgrees`), or begins or completes an atomic
-statement (`AtomicBeginStepAgrees`, `AtomicEndStepAgrees`),
-or any other step of a strand (`OtherStepsAgree`); the start is
-`StartAgrees`. Lean checks that the cases are every step: a row step's
+`allAgree_of_reached` proves both invariants by induction on the run
+(`reaches_invariant`), from eighteen obligations of each and one more,
+`StepsKeepStates`, that an open state keeps its shape
+([#1708](#the-open-state-on-entry-to-a-row-1708)). The obligations of
+agreement are these. The start is `StartAgrees`. A step is one of:
+
+- a step of the host (`HostStepsAgree`);
+- a step the strand owes after a scope exit (`OwedStepAgrees`);
+- a row step that ends with `goto`, `scopeExit`, `call`, `ret` or the creation
+  of a shared object (`GotoStepAgrees`, `ScopeExitStepAgrees`,
+  `CallEntryAgrees`, `ReturnAgrees`, `CreateStepAgrees`);
+- a row step that takes an input (`InputStepAgrees`), ends the execution by a
+  host call (`EndExecutionStepAgrees`) or calls the host
+  (`HostCallStepAgrees`);
+- a row step that starts a strand (`StartStepAgrees`), joins
+  (`JoinStepAgrees`), gives a further handle (`ShareStepAgrees`), or begins or
+  completes an atomic statement (`AtomicBeginStepAgrees`,
+  `AtomicEndStepAgrees`);
+- the step in which a strand takes the outcome of its host call
+  (`HostResumeAgrees`);
+- any other step of a strand (`OtherStepsAgree`).
+
+Lean checks that the cases are every step: a row step's
 control is one of those (`stepRealizes_controls`). The host's
 steps are part L6's (#494): the host produces the outcome of a strand's
 waiting host call or terminates the execution [HOST-2]. The host's
@@ -2261,12 +2273,12 @@ host terminates" of `proof/Fixtures/OwnershipCounterexamples.lean` shows why:
 a realized run the host terminates after a creation ends with one handle
 given and none ended.
 
-A realized run of a program that starts and joins no strand has one
-strand. At its nodes `controlMatches` admits only the five controls, so no
-step starts, joins or overlaps a context, and none reaches a host or atomic
-statement (`reached_shape`, `OwnProofs/Strands.lean`). `OtherStepsAgree` then
-is about no step a run takes. Of a program that starts strands or begins atomic
-statements it is about the steps of a strand that waits, at a join or at a
+A realized run of a sequential program (`OwnProgram.sequential`) has one
+strand, which runs rows or waits on the host (`reached_shape`,
+`OwnProofs/Strands.lean`): it may call the host, take inputs and end by a host
+call, but no step starts, joins or overlaps a context or begins an atomic
+statement. `OtherStepsAgree` then is about no step a run takes. Of a program
+that starts strands or begins atomic statements it is about the steps of a strand that waits, at a join or at a
 statement's begin, and #1811 proves it of every program
 ([below](#the-steps-of-a-strand-that-waits-1811)).
 
@@ -2503,9 +2515,12 @@ none, so a transfer's entry agrees on every row entry only with it.
 
 The construct table owes `ReleasedExactlyOnce` four premises outside
 `RealizesProgram` (item 821's `handle-premise` and `release-premises-more`,
-both option 1, and `StartsWalkTheirType` since item 1798). The independent
-count `Realized.CountHandles` also takes the first three. Part L2 must supply
-those three before race freedom is available.
+both option 1, and `StartsWalkTheirType` since item 1798). A fifth,
+`HostValuesHoldNoHandle`, says that no value passed to or from the host holds a
+handle ([#1876](LEAN-L4/1876.md)); the declarations of the host functions a
+program calls owe it. The independent count `Realized.CountHandles` takes all
+but `programReleasesOwners`, and what it takes must be supplied before race
+freedom is available.
 The `droppedHandle` and `misfitAtExit` instances below lose a handle in a
 row and in an exit walk respectively.
 
@@ -5885,7 +5900,8 @@ as its last conjunct, `RowContext` holds the running frame's map
 take `RowEventsAgreeShared` with the map from `StepFrom`, and
 `rowEventsAgree_of_shared` gives `RowEventsAgree`, which the release block
 reads, at reached machines. `allAgree_of_reached` proves both invariants
-from the fourteen obligations of each, the host's steps' among them
+from the eighteen obligations of each and `StepsKeepStates`, the host's steps'
+among them
 (`HostStepsAgree` and `HostStepsShare`, both proved in
 `OwnProofs/HostSteps.lean`; the second invariant asks nothing once the host
 has terminated the execution); the release block and every `…Agrees` statement are
@@ -10659,7 +10675,7 @@ no further handle; item 1798 proves them of every realized program.
 | --- | --- | --- | --- |
 | Trace | `Handles.lean` | `ReleaseTrace.of_reaches` gives C1 and C3 | realization, reachability and `ReachableWellFormed` |
 | Scope exits and returns | `ReleaseOwners.lean` | `scopeAndReturn` proves `Realized.ScopeAndReturn` (C4 and C5), and `rowReleases` says it of a row at any reached machine | the row, frame and program premises |
-| Count | `StrandJoins.lean`, `ReturnPlaces.lean`, `HandleMoves.lean`, `StrandCount.lean`, `CountRows.lean`, `CountControls.lean`, `CountReturns.lean`, `CountSteps.lean`, over the store sums of `HandleCount.lean` and the walks of `ReleaseWalks.lean` | `countHandles` proves `Realized.CountHandles` at every passed machine | `Realized.AgreedRun` at every reached machine, `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` |
+| Count | `StrandJoins.lean`, `ReturnPlaces.lean`, `HandleMoves.lean`, `StrandCount.lean`, `CountRows.lean`, `CountControls.lean`, `CountReturns.lean`, `CountSteps.lean`, over the store sums of `HandleCount.lean` and the walks of `ReleaseWalks.lean` | `countHandles` proves `Realized.CountHandles` at every passed machine | `Realized.AgreedRun` at every reached machine, `RowsKeepHandles`, `HostValuesHoldNoHandle`, `ExitsWalkTheirType`, `StartsWalkTheirType` |
 | End | `HandlesAtEnd.lean`, and `TerminalHandles.lean` for sequential programs | `terminalHandles` proves `Realized.TerminalHandles` (C2), and `releasedExactlyOnce_of_obligations` joins the parts | those of the count and of C5 |
 
 `releasedExactlyOnce_of_obligations` takes `ReachableWellFormed`,
@@ -11540,9 +11556,9 @@ step and replay proofs. A check in every `endHandle` would also obstruct
 legitimate completion, since `completeStatement` ends the handle before
 the strand clears its holding. The chosen premise leaves these
 transitions unchanged, and a provider of a lowering owes no separate proof
-of it: it follows from the realization, `ProvesHolds`, the constants and the
-three facts of the rows' handles. It only protects the objects of unfinished
-statements. The release and counting statements still need their own
+of it: it follows from the realization, `ProvesHolds`, the constants, the
+three facts of the rows' handles and `HostValuesHoldNoHandle`. It only
+protects the objects of unfinished statements. The release and counting statements still need their own
 stronger inputs.
 
 ### The premise on the objects of statements
@@ -16173,7 +16189,9 @@ that the object is there.
 
 The statement takes `RowsKeepHandles`, `ExitsWalkTheirType` and
 `StartsWalkTheirType`, which the count needs and each of which a code of
-`proof/Fixtures/OwnershipStopsTesting.lean` shows necessary. It takes no
+`proof/Fixtures/OwnershipStopsTesting.lean` shows necessary, and
+`HostValuesHoldNoHandle`, without which the count is wrong
+([#1876](LEAN-L4/1876.md)). It takes no
 `RowsAttemptTheirNode`: each step of the group is the control of a completed
 row or a release the strand owes, so no stuck row is read. The composition from
 the two groups still open is `ownershipStepsProgress_of_open`.

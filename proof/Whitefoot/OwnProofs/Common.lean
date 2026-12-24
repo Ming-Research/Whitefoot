@@ -15,8 +15,8 @@ admits; the parts of a realized step (`stepRealizes_ok`); the step clause
 the analysis's state at a node (`Realized.stateAt_of`).
 The store's and a row's lemmas are in `Store.lean`. Every machine a realized
 run of a sequential program reaches has one strand, in
-the mode that runs rows, each of whose frames is at a point of a node
-(`reached_shape`, `OwnProofs/Strands.lean`, a corollary of the shape of
+the mode that runs rows or waiting on the host, each of whose frames is at a
+point of a node (`reached_shape`, `OwnProofs/Strands.lean`, a corollary of the shape of
 every strand of any realized run, `reached_strands`). The start's store holds only
 the named constants' roots, which hold no handle (`storeHandles_start`); that
 no step changes them is `ConstantsKept.lean`'s.

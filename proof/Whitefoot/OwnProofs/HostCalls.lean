@@ -744,24 +744,6 @@ theorem written_value {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat 
   obtain ⟨_, v, _, held, _⟩ := fits y hy
   exact ⟨v, held⟩
 
-/-- No two of the places a running row's host call writes overlap. -/
-theorem written_apart {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
-    (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P} {s : StrandId} {st : Strand P}
-    {f : Frame P} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool}
-    {dest : Place} {writes : List Place} {n : P} (run : RunningFrame c env m s st f)
-    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
-      .ok store evs (.host name args waits dest writes n)) :
-    writes.Pairwise fun q r => q.overlaps r = false := by
-  obtain ⟨fn, j, _, hz⟩ := realizes_at hreal run
-  rw [row] at hz
-  obtain ⟨cx, st0, node, _, hacts, hleaves⟩ := stepRealizes_ok hz
-  unfold stepActs at hacts
-  simp only [Bool.and_eq_true] at hacts
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all⟩ :=
-    host_passes hacts.2 (stepLeaves_parts hleaves).callArgsMatch
-  exact all.apart
-
 /-- The outcome and the values the host writes for a strand that waits on it
 hold no reference. -/
 theorem supplied_waiting {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
