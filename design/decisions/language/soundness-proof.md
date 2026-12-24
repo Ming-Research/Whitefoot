@@ -112,10 +112,6 @@ L8's `UnwrittenKept` compares each iteration with the one before, keeps agreemen
 - rejected: an agent proposed keeping the comparison under a condition that the loop keep the parts above each written place and each array's length; the architect rejected it for the owner, because composing overlays across iterations is unmeasured work guessed at over a thousand lines.
 - rejected: an agent proposed counting a written root that a loop may empty as written whole in STATE-5's header; the architect rejected it for the owner, because it revises the specification, the compiler and the model and gives the header fewer facts with no correct program newly accepted.
 
-### decision l8-header-version-differs-only-at-changed-places
-For every valuation, a loop's header version in L8 is the entering version with only the parts its changed places name taken from the header's own value.
-- rejected: the architect proposed leaving the overlay and restricting the header's own values as one way; an agent rejected it, because every theorem over valuations would carry the premise and the definition would still differ from STATE-5.
-
 ### decision l8-call-return-is-proved-in-three-parts
 L8's piece 9 has three parts joined by statements: the call's writes (`CallWritesCovered`), its continuation's reads (`CallReadMapAgrees`), and their assembly with `ReadMapMeans`.
 - replaced: piece 9 as one item was on main; the architect changed it for the owner, because an estimated three to five thousand lines would be written in sequence on one account, the longest L8 item, holding up the composition.

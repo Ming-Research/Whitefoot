@@ -2519,6 +2519,10 @@ The overlay lists the parts of the entering content a changed place names
 the part above it. It takes nothing else, so a version with no entering
 content has none, unless the loop changes the whole root.
 
+Restricting the header's own values and leaving the overlay would also have
+excluded the third fault. Every theorem over valuations would then carry the
+restriction, and the definition would still differ from STATE-5.
+
 `HeaderVersionReads` states this for every valuation, with the listed parts
 tied to the changed places by a predicate of their own
 (`ChangedPlace.Names`), and `ChangedPlaceCoversRow` that a changed place covers
