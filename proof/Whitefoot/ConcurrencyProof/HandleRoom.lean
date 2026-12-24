@@ -441,7 +441,8 @@ theorem ends_le (premises : CleanupPremises c env) (h : Beside c env.unordered a
     · have short := (Guards.fine_reaches h.reachU x (List.mem_of_find?_eq_some look)).held
       have le : x.holding.count o ≤ x.holding.length := List.count_le_length
       have there : n.strand? s = some x := (h.flip (fun m => m.strand? s) h.strand).trans look
-      have pos' := held_by_strand (List.mem_of_find?_eq_some there) (.inl (List.count_pos_iff.mp (by omega)))
+      have holds : 0 < x.holding.count o := by omega
+      have pos' := held_by_strand (List.mem_of_find?_eq_some there) (.inl (List.count_pos_iff.mp holds))
       omega
     · have strands' : u'.strands = Strands.setL u.strands X := by
         rw [done]
