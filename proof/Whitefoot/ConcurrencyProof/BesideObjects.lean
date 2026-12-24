@@ -704,7 +704,7 @@ theorem next (conf : AllConfined w start y hz u) : AllConfined w start y hz v :=
         exact now.ends t₀ h₀ r old
       · obtain ⟨ob, found, zero, live⟩ := (reachableWellFormed C P c env v h.after.1).2.2.2.2.2.2 t ht o r mem
         exact absurd (zeros ⟨ob, found, zero⟩ ⟨ob, found, live⟩) added
-    · rcases h.queue ht mem with ⟨t₀, h₀, eq, old⟩ | ⟨eq, admitted | ⟨t₀, h₀, eq₀, o', r, rest, ob, pend, found, at_⟩⟩
+    · rcases h.queue ht mem with ⟨t₀, h₀, eq, old⟩ | ⟨eq, ⟨_, admitted⟩ | ⟨t₀, h₀, eq₀, o', r, rest, ob, pend, found, at_⟩⟩
       · rw [← eq]
         exact (conf o fresh).2 t₀ h₀ p f old root
       · -- the strand would hold the object
