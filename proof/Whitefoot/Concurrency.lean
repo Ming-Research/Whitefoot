@@ -645,7 +645,7 @@ def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
     execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next walk) →
     ∀ a ∈ args, ∃ v, a.2 = .owned v
 
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 41e386ac7b082bfe
 /-- A member's first frame makes a self-tail transfer only where the member's
 view has a row that leaves it other than by its normal continuation [PAR-1].
 A `return` statement leaves the member, and a self-tail transfer is the sole

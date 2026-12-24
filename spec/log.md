@@ -21,6 +21,11 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-23 a member that may end an outside shared handle does not overlap
+
+Rules: changed PAR-1, PAR-2, CAP-1
+
+Summary: PAR-1 permitted two statements whose footprints are disjoint, and a release contributes no path, so two members that each end a handle of a different shared object could be executed overlapped. Which handle of an object ends last decides which context's `shared_close` receives the object's state [SHARE-1], so another context that closed both objects could receive a combination that source order excludes, and the promise that every state place equals the source-order result did not hold. A statement that writes or consumes a place outside the storage it creates whose type is, or holds at any depth outside a handle's state, a `Shared<T>` or a `SharedRead<T>` now has no overlap permission, and a counted loop whose iterations do so has none, whatever element family, range reference or separation certificate places its writes. Reading a handle, making one, ending one the member made, using or ending a `Frozen<T>` handle and rebinding a reference keep their permission. CAP-1, PAR-1 and PAR-2 name the condition as the one sharing classification the permission adds. No source program changes its acceptance and no conformance verdict changes. The alternatives were to delay the ends of the handles to the members' join in member order, which the execution model, the compiler and the runtime would each need a mechanism for and which releases objects later, and to promise less than the source-order result for overlapped members.
 ## 2026-12-23 permissions of overlapped layers are taken together only on grounds free of either's earlier members
 
 Rules: changed PAR-1, PAR-2
