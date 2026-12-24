@@ -13,6 +13,15 @@ Each argument on an instantiation cycle is the caller's parameter at the same po
 - rejected: an agent proposed admitting finite permutations through a more precise termination analysis; the owner rejected it, because same-position forwarding and closed terms establish finiteness directly, with no search for a terminating instance graph.
 - rejected: an agent proposed a depth, time or fuel limit on instantiation; the owner rejected it, because a limit makes acceptance depend on a budget instead of a structural rule over the written program.
 
+### decision expansion-limit-grows-with-written-code
+The draft's rules, in the compiler and the Lean model, allow in each module's check 16 argument lists at a declaration per open application on the way; the active rules set no limit.
+- rejected: an agent proposed 4 vectors for each open application; the overseer rejected it for the owner, because containers of containers and libraries built in several layers would reach the limit more easily.
+- rejected: an agent proposed at most 16 vectors at each target; the overseer rejected it for the owner, because a large generic module in which nothing multiplies would be refused, and its writer would have to keep a copy of the code for concrete types.
+- rejected: an agent proposed counting again at composition over every module's body; the owner rejected it, because a change to a library's body could then make a user who changed nothing stop compiling.
+- rejected: an agent proposed writing the expansions a public generic function causes in its interface; the owner rejected it, because it adds syntax and a list to maintain for each such function, and the interface would expose what a body uses.
+- rejected: an agent proposed joining the limit to FN-6; the overseer rejected it for the owner, because a rule of its own judges one thing, can be cited alone and has one kind of rejection site.
+- rejected: an agent proposed a stage of its own that judges every module for FN-6 and the limit before any other check; the overseer rejected it for the owner, because every check would gain a pass over the whole program and slow incremental builds, while the same programs are refused.
+
 ### decision type-arguments-hold-no-references
 Type arguments to functions, nominals and interface groups contain no reference or range reference at any depth after substitution.
 - rejected: an agent proposed an exclusion list of special leaf types; the owner rejected it, because the rule that values hold no references must stay closed under generic wrapping.
