@@ -60,7 +60,9 @@ theorem rangeLength_isVal {heads : Nat → Option String} {st : State σ} (hw : 
     · split at h
       · cases h
       · split at h
-        · exact extentOf_isVal hw h
+        · split at h
+          · exact extentOf_isVal hw h
+          · cases h
         · cases h
     · cases h
   · cases h
