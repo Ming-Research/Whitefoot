@@ -125,6 +125,10 @@ pub(crate) fn payload(
     formed: &Formed,
     judged: &Judged,
 ) -> Result<Option<Payload>, StateFailure> {
+    // No writer reads a rejection of members judged alone.
+    if walk.context.alone.is_some() {
+        return Ok(None);
+    }
     let disposition = match &judged.outcome {
         Outcome::Proved => return Ok(None),
         Outcome::Refuted => Disposition::Refuted,

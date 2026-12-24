@@ -3,15 +3,17 @@
 //! callee's declared row with the actual paths substituted [EFF-5]. Reaching
 //! a place also reads what selects it: the reference variable it is reached
 //! through [REF-1], the length a page takes its extent from [REF-4] and what
-//! a shared map's key names [OP-4], and naming a reference reads each key set
-//! it depends on [PAR-1, SHARE-2]. A loop's write set [STATE-5] and the
-//! overlap permission [PAR-1] read this one list.
+//! a shared map's key names [OP-4]; forming a reference to a segment or to
+//! `all` reads the length it captures [REF-4], and naming a reference reads
+//! each key set it depends on [PAR-1, SHARE-2]. A loop's write set [STATE-5]
+//! and the overlap permission [PAR-1] read this one list.
 //! An access through a reference that may name several places is one access of
 //! all of them, a node of the state's graph of places.
 
 use super::sides::Through;
 use super::table::Subscripts;
 use super::targets::{Offset, Placed, Raw, RawPath, Target};
+use super::types::Named;
 use super::values::{Path, Step};
 use super::{Point, State, StateFailure};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrStep, IrValueId};
@@ -150,9 +152,10 @@ impl State<'_> {
             }
             IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
             // Naming a referent reads and writes none of it [REF-1], only
-            // what selects it.
+            // what selects it and the length a segment reference captures.
             IrAnalysisInstruction::Borrow { place, .. } => {
                 self.selecting_accesses(*place, point, subscripts, &mut accesses)?;
+                self.captured_length(*place, point, subscripts, &mut accesses)?;
             }
             // A compiler-derived release is no access of the construct table
             // [STOR-3, GRAM-13], and the other kinds compute from values the
@@ -210,25 +213,7 @@ impl State<'_> {
                     argument: None,
                     through: Through::Itself,
                 }),
-                IrStep::Page(_) => {
-                    let paged = match self.place_naming(place, point, position)? {
-                        Some(naming) => self.named_node(&naming, subscripts)?,
-                        None => None,
-                    };
-                    let Some(paged) = paged else {
-                        accesses.push(Access {
-                            kind: AccessKind::Read,
-                            place: Accessed::Unresolved {
-                                within: Some(self.reachable_roots(place)),
-                            },
-                            argument: None,
-                            through: Through::Itself,
-                        });
-                        continue;
-                    };
-                    let length = self.below_node(paged, &[Raw::Measure(CheckedMeasure::Length)], subscripts)?;
-                    self.placed_accesses(AccessKind::Read, &length, (None, Through::Place(place, point)), accesses);
-                }
+                IrStep::Page(_) => self.length_read(place, point, position, subscripts, accesses)?,
                 IrStep::Index { offset, .. } if self.is_key(offset) => {
                     self.key_accesses(offset, subscripts, accesses)?;
                 }
@@ -242,6 +227,76 @@ impl State<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The length that forming a reference to the last run `place` selects
+    /// reads: `s[i].len` for `&s[i]`, and `s.len`, which every write that can
+    /// change the total covers, for `&s.all` [REF-4]. A direct access through
+    /// the same selection captures no length and reads none [OP-4]. A base the
+    /// state does not know may be a `Segments`, so its read is unresolved; a
+    /// subscript of a known run selects an element.
+    fn captured_length(
+        &mut self,
+        place: IrPlaceId,
+        point: Point,
+        subscripts: Subscripts,
+        accesses: &mut Vec<Access>,
+    ) -> Result<(), StateFailure> {
+        let form = self.form;
+        let steps = &form.analysis.places[place.index()].steps;
+        let measured = match steps.last() {
+            Some(IrStep::All) => steps.len() - 1,
+            Some(IrStep::Index { .. }) => {
+                let base = match self.place_naming(place, point, steps.len() - 1)? {
+                    Some(naming) => self.named_node(&naming, Subscripts::Unspecified)?.and_then(|base| base.node),
+                    None => None,
+                };
+                match base {
+                    Some((_, Named::Value(CheckedType::Segments { .. }))) => steps.len(),
+                    Some(_) => return Ok(()),
+                    None => {
+                        accesses.push(self.unresolved_read(place));
+                        return Ok(());
+                    }
+                }
+            }
+            _ => return Ok(()),
+        };
+        self.length_read(place, point, measured, subscripts, accesses)
+    }
+
+    /// The read of the length of what the first `keep` steps of `place` name.
+    fn length_read(
+        &mut self,
+        place: IrPlaceId,
+        point: Point,
+        keep: usize,
+        subscripts: Subscripts,
+        accesses: &mut Vec<Access>,
+    ) -> Result<(), StateFailure> {
+        let measured = match self.place_naming(place, point, keep)? {
+            Some(naming) => self.named_node(&naming, subscripts)?,
+            None => None,
+        };
+        let Some(measured) = measured else {
+            accesses.push(self.unresolved_read(place));
+            return Ok(());
+        };
+        let length = self.below_node(measured, &[Raw::Measure(CheckedMeasure::Length)], subscripts)?;
+        self.placed_accesses(AccessKind::Read, &length, (None, Through::Place(place, point)), accesses);
+        Ok(())
+    }
+
+    /// A read somewhere in what `place` may reach.
+    fn unresolved_read(&self, place: IrPlaceId) -> Access {
+        Access {
+            kind: AccessKind::Read,
+            place: Accessed::Unresolved {
+                within: Some(self.reachable_roots(place)),
+            },
+            argument: None,
+            through: Through::Itself,
+        }
     }
 
     /// Whether the subscript `offset` is a key of a shared map or its key

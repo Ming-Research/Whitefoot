@@ -30,10 +30,11 @@ PROV-6; two cases keep it.
 
 ### Gap 9
 
-The report was of the active checker. The new one permits all three of its
+The report was of the active checker. The new one permitted all three of its
 programs, also the one whose second statement is safe only through the first's
-postcondition, which it should refuse. #1945 is to judge each statement without the
-facts of the other; that program is its control.
+postcondition, which it should refuse. #1945 now judges each statement without the
+facts of the other; its tests in `kernel_permission/alone.rs` refuse a pair that
+rests on the first statement's postcondition.
 
 ### Limits found on the way
 

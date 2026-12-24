@@ -41,8 +41,8 @@ use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrTerminator,
-    IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrRegionId,
+    IrTerminator, IrValueId,
 };
 use crate::semantic::analysis_form::{AnalysisInputs, ConstGenericNames, Taken};
 use crate::semantic::RelationPlace;
@@ -301,7 +301,7 @@ pub(crate) struct Sources {
     /// owed with no record that the walk could not form or does not judge
     /// yet, with why.
     pub(crate) unformed: Vec<Unsupported>,
-    /// Each obligation with no record that the walk of an iteration judged
+    /// Each obligation with no record that the walk of a member judged
     /// alone could not form or judge: the point it is owed at, and why.
     pub(crate) unjudged: Vec<(Point, Unsupported)>,
     /// Each local invariant's certificate the walk judged, in the order it
@@ -311,7 +311,7 @@ pub(crate) struct Sources {
     /// What each of the function's judgments of places came to, by its
     /// number.
     pub(crate) separations: separations::Judged,
-    /// Each invariant of a loop inside an iteration judged alone that the
+    /// Each invariant of a loop inside a member judged alone that the
     /// walk added as a fact and did not derive at a next-header input
     /// [`Alone`].
     pub(crate) underived: Vec<NodePath>,
@@ -392,18 +392,23 @@ pub(crate) struct Context<'c> {
     /// rejections reach no one has none, and offers no restatement.
     pub(crate) taken: Option<&'c (dyn Fn(FunctionId) -> Taken + Sync)>,
     pub(crate) vacuity: Vacuity,
-    /// The loops an iteration of each of which is judged alone [PAR-1].
+    /// The members judged alone, where some are [PAR-1].
     pub(crate) alone: Option<Alone>,
 }
 
-/// Counted loops an iteration of each of which the walk judges by what it
-/// establishes itself [PAR-1]. A fact that rests on an obligation of the
-/// iteration holds only where the walk derives that obligation too, since one
-/// it does not derive may rest on the iterations before.
+/// Members of overlapped execution that the walk judges by what each
+/// establishes itself [PAR-1]: an iteration of each of some counted loops, and
+/// statements a statement before is overlapped with. A fact that rests on an
+/// obligation of a member holds only where the walk derives that obligation
+/// too, since one it does not derive may rest on the members before.
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Alone {
     /// The loops' headers, whose own invariants rest on the iterations before
     /// [PAR-2] and are no facts of their bodies.
     pub(crate) headers: Vec<IrBlockId>,
+    /// The statements that a statement before is overlapped with. The state
+    /// gives each the facts from before the first (`State::withhold`).
+    pub(crate) later: Vec<IrRegionId>,
     /// The invariants of other loops inside them that an earlier walk did not
     /// derive at a next-header input, by the node each is written at: no
     /// facts.
@@ -414,11 +419,12 @@ pub(crate) struct Alone {
 }
 
 impl Context<'_> {
-    /// Whether `block` belongs to an iteration judged alone.
-    pub(crate) fn judged_alone(&self, state: &State<'_>, block: IrBlockId) -> bool {
-        self.alone
-            .as_ref()
-            .is_some_and(|alone| alone.headers.iter().any(|header| state.dominates(*header, block)))
+    /// Whether `point` belongs to a member judged alone.
+    pub(crate) fn judged_alone(&self, state: &State<'_>, point: Point) -> bool {
+        self.alone.as_ref().is_some_and(|alone| {
+            alone.headers.iter().any(|header| state.dominates(*header, point.block))
+                || alone.later.iter().any(|region| state.in_region(*region, point))
+        })
     }
 }
 
@@ -619,27 +625,98 @@ impl<'c> Walk<'c> {
         })
     }
 
+    /// The walk of a part of the function, over a state the walk of what is
+    /// before it went over: what it answers is read as it goes, so it has no
+    /// keys and awaits no exit. What an atomic statement owes is left to the walk
+    /// of the whole function: a member that holds one may wait, so it is never
+    /// judged alone [PAR-1].
+    pub(crate) fn partial(state: &mut State<'_>, context: &'c Context<'c>) -> Self {
+        state.note_sources();
+        let answers = context
+            .function
+            .obligations
+            .iter()
+            .map(|record| match obligations::kind(context.function, record) {
+                RecordKind::Condition => Slot::Other,
+                _ => Slot::Unanswered,
+            })
+            .collect();
+        Self {
+            context,
+            sources: Sources { answers, ..Sources::default() },
+            guards: HashMap::new(),
+            judged: 0,
+            claimed: HashSet::new(),
+            exits: ExitRecords::default(),
+            stops: HashMap::new(),
+            origins: HashMap::new(),
+            spelled: HashMap::new(),
+            named: HashMap::new(),
+            pending: HashMap::new(),
+            edges: Vec::new(),
+            holds: Vec::new(),
+            selected_clauses: HashSet::new(),
+            separations: context.function.separations.iter().map(|_| None).collect(),
+            exited: false,
+            batches: HashMap::new(),
+        }
+    }
+
+    /// Why `record` has no answer, once the walk went over where it is owed.
+    pub(crate) fn unanswered(&self, record: usize) -> Option<&Unsupported> {
+        u32::try_from(record).ok().and_then(|record| self.stops.get(&record))
+    }
+
     fn block(&mut self, state: &mut State<'_>, derivation: &mut dyn Derivation, block: usize) -> Result<(), StateFailure> {
-        let form = state.form();
-        let Some(ir) = form.blocks.get(block) else {
-            return Ok(());
-        };
+        let end = state.form().blocks.get(block).map_or(0, |ir| ir.instructions.len());
+        self.enter(state, derivation, block)?;
+        self.steps(state, derivation, block, 0..end)?;
+        self.leave(state, derivation, block)
+    }
+
+    /// The facts where `block` begins, and a loop's batch at its header.
+    pub(crate) fn enter(&mut self, state: &mut State<'_>, derivation: &mut dyn Derivation, block: usize) -> Result<(), StateFailure> {
         let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
         // Every fact of the block's inputs is published by now, and no value
         // after the join has been asked for: the arms the join leaves out
         // decide which values it keeps [STATE-4].
         state.enter(block)?;
-        // The carried requirements hold after the written ones, which the
-        // walk adds as it reaches their instructions.
-        let first = state.order().first() == Some(&block);
-        let entry = first.then(|| invariant::boundary::entry_index(ir));
-        let requirements = if first { contracts::unrecorded_requirements(self, state, ir) } else { Vec::new() };
-        let mut requirements = requirements.into_iter().peekable();
-        if let Some(inputs) = form.analysis.loops.get(&id.0) {
+        if let Some(inputs) = state.form().analysis.loops.get(&id.0) {
             loops::header(state, derivation, block)?;
             invariant::header::base(self, state, derivation, id, inputs)?;
         }
-        for (index, instruction) in ir.instructions.iter().enumerate() {
+        Ok(())
+    }
+
+    /// What the walk adds at the function's first block `block` before some of
+    /// its instructions: the carried requirements, which hold after the
+    /// written ones, that the walk adds as it reaches their instructions, and
+    /// the index of its entry facts; nothing at another block.
+    fn entry(&self, state: &State<'_>, block: usize) -> (Vec<(usize, &'c contracts::Contract)>, Option<usize>) {
+        match state.form().blocks.get(block) {
+            Some(ir) if state.order().first() == Some(&block) => (
+                contracts::unrecorded_requirements(self, state, ir),
+                Some(invariant::boundary::entry_index(ir)),
+            ),
+            _ => (Vec::new(), None),
+        }
+    }
+
+    /// The instructions of `block` at `indices`, in order.
+    pub(crate) fn steps(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        block: usize,
+        indices: std::ops::Range<usize>,
+    ) -> Result<(), StateFailure> {
+        let form = state.form();
+        let Some(ir) = form.blocks.get(block) else {
+            return Ok(());
+        };
+        let (requirements, entry) = self.entry(state, block);
+        let mut requirements = requirements.into_iter().filter(|(from, _)| *from >= indices.start).peekable();
+        for (index, instruction) in ir.instructions.iter().enumerate().take(indices.end).skip(indices.start) {
             let point = Point::at(block, index)?;
             while let Some((_, contract)) = requirements.next_if(|(from, _)| *from == index) {
                 contracts::unrecorded_requirement(self, state, derivation, point, contract)?;
@@ -660,11 +737,22 @@ impl<'c> Walk<'c> {
                 _ => {}
             }
         }
+        Ok(())
+    }
+
+    /// The facts on the edges out of `block`, and what is owed at its end.
+    pub(crate) fn leave(&mut self, state: &mut State<'_>, derivation: &mut dyn Derivation, block: usize) -> Result<(), StateFailure> {
+        let form = state.form();
+        let Some(ir) = form.blocks.get(block) else {
+            return Ok(());
+        };
+        let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
         let end = Point::at(block, ir.instructions.len())?;
-        for (_, contract) in requirements {
+        let (requirements, entry) = self.entry(state, block);
+        for (_, contract) in requirements.into_iter().filter(|(from, _)| *from >= end.index) {
             contracts::unrecorded_requirement(self, state, derivation, end, contract)?;
         }
-        if entry == Some(ir.instructions.len()) {
+        if entry == Some(end.index) {
             invariant::boundary::entry(self, state, end)?;
         }
         invariant::boundary::atomic_exits(self, state, derivation, end)?;
@@ -935,6 +1023,8 @@ impl<'c> Walk<'c> {
         };
         if let Some((_, stated)) = &carried
             && judged.outcome != Outcome::Proved
+            // No writer reads a rejection of members judged alone.
+            && self.context.alone.is_none()
         {
             drafted.stated = stated(self, state)?;
         }
@@ -1088,7 +1178,7 @@ impl<'c> Walk<'c> {
         })
     }
 
-    /// Lists `record` as unanswered for `why`. An iteration judged alone has
+    /// Lists `record` as unanswered for `why`. A member judged alone has
     /// no other reader of its records, so there a record whose proof would
     /// add a fact also counts as a fact not formed; one that guards no
     /// instruction adds none.
