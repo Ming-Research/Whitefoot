@@ -296,6 +296,7 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok => h.keep ((frameWalk c env s).reduce h.rel ok) (reduceCells_strands _ ok)
   results := fun h ok => h.keep ((frameWalk c env s).results h.rel ok) (joinResults_strands _ ok)
   commit := fun h => h.keep ((frameWalk c env s).commit h.rel) rfl
+  note := fun h => h.keep ((frameWalk c env s).note h.rel) rfl
 
 /-! ## The host's steps -/
 

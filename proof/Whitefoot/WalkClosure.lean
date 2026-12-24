@@ -79,7 +79,7 @@ def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool
     decide (m.endedByHost = n.endedByHost) && decide (m.shared = n.shared) &&
     decide (m.hostDone = n.hostDone) && decide (m.ends = n.ends) && walks m.walks n.walks &&
     decide (m.origins = n.origins) && decide (m.members = n.members) &&
-    decide (m.endedBindings = n.endedBindings)
+    decide (m.endedBindings = n.endedBindings) && decide (m.launches = n.launches)
 
 /-- Compare machines with empty walk lists using `Strand.sameB` on their strands. -/
 def Machine.sameB [DecidableEq P] : Machine P → Machine P → Bool :=

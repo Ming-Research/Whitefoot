@@ -1127,6 +1127,7 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok => h.same (OwnStep.reduceCells_strands _ ok)
   results := fun h ok => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
+  note := fun h => h.same rfl
 
 theorem originsHost (s : StrandId) : HostWalk s (Origins (P := P) s) where
   mark := fun h => h.same rfl

@@ -21,13 +21,13 @@ def frameEvents (gs : List (Frame P)) (entries : List (P × List (String × Held
 theorem Executing.order
     (r : Executing c env last m n u st f fs (.overlap entries cells pt))
     (batch : inOrderMembers (siteStep u f.origin) f.origin site 0 entries = (v, gs))
-    (eq : n = commit ((v.emit st.id (frameEvents gs entries)).setStrand
+    (eq : n = commit (((v.emit st.id (frameEvents gs entries)).noteLaunch f.origin site f.point).setStrand
       (resumeWith st (gs ++ { f with point := pt } :: fs))) eff) :
     Advance c env last m n st.id := by
   let t := resumeWith st (gs ++ { f with point := pt } :: fs)
-  let w := v.emit st.id (frameEvents gs entries)
+  let w := (v.emit st.id (frameEvents gs entries)).noteLaunch f.origin site f.point
   have q : Quiet f.origin [] v w := by
-    refine .emit _ _ _ ?_
+    refine .trans (.emit _ _ _ ?_) (.noteLaunch _ _ _ _)
     intro k hk
     obtain ⟨⟨g, _, args⟩, _, h⟩ := List.mem_flatMap.mp hk
     exact bindKinds g.act args k h

@@ -444,7 +444,7 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
     rw [S.counts]
     cases ok
     refine ⟨_, _, rfl, ?_⟩
-    simp only [ReplayEffects.setStrand_store, Machine.emit_store]
+    simp only [ReplayEffects.setStrand_store, Machine.noteLaunch_store, Machine.emit_store]
     refine inOrderEdited S.originA S.foundA S.originB S.foundB _ members _ _ 0
       (S.relU.setCounts S.originA { v.counts f.origin with sites := (v.counts f.origin).sites + 1 } ?_ ?_)
       (S.relV.setCounts S.originB { v.counts f.origin with sites := (v.counts f.origin).sites + 1 }

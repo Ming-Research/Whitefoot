@@ -148,6 +148,10 @@ theorem Tally.setStrand (h : Tally m n es) (st : Strand P) : Tally m (n.setStran
 theorem Tally.setCounts (h : Tally m n es) (o : StrandId) (k : Counts) : Tally m (n.setCounts o k) es :=
   h.more (.silent rfl rfl rfl rfl rfl)
 
+theorem Tally.noteLaunch (h : Tally m n es) (o : StrandId) (site : Nat) (pt : P) :
+    Tally m (n.noteLaunch o site pt) es :=
+  h.more (.silent rfl rfl rfl rfl rfl)
+
 theorem Tally.setObj (h : Tally m n es) (o : ObjId) (ob : Obj) : Tally m (n.setObj o ob) es :=
   h.more (.silent rfl rfl rfl rfl rfl)
 
@@ -494,9 +498,9 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
   case overlap entries cells next =>
     split at ok
     · cases ok
-      exact adds_none ((h.setCounts _ _).launch.setStrand _)
+      exact adds_none (((h.setCounts _ _).launch.noteLaunch _ _ _).setStrand _)
     · cases ok
-      refine adds_none (((h.setCounts _ _).inOrder.emit _ ?_).setStrand _)
+      refine adds_none ((((h.setCounts _ _).inOrder.emit _ ?_).noteLaunch _ _ _).setStrand _)
       intro k hk
       obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
       exact plainArgs frame.act args k hb

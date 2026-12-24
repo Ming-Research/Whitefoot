@@ -91,6 +91,9 @@ theorem setStrand_ended (n : Machine P) (st : Strand P) : (n.setStrand st).ended
 
 theorem setCounts_ended (n : Machine P) (o : StrandId) (k : Counts) : (n.setCounts o k).ended = n.ended := rfl
 
+theorem noteLaunch_ended (n : Machine P) (o : StrandId) (site : Nat) (pt : P) :
+    (n.noteLaunch o site pt).ended = n.ended := rfl
+
 theorem setObj_ended (n : Machine P) (o : ObjId) (ob : Obj) : (n.setObj o ob).ended = n.ended := rfl
 
 theorem dropActivations_ended (n : Machine P) (acts : List ActId) : (n.dropActivations acts).ended = n.ended := rfl
@@ -360,9 +363,9 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
     simp only [applyControl] at h
     split at h
     · cases h
-      rw [setStrand_ended, startMembers_ended, setCounts_ended, hm]
+      rw [setStrand_ended, noteLaunch_ended, startMembers_ended, setCounts_ended, hm]
     · cases h
-      rw [setStrand_ended, emit_ended, inOrderMembers_ended, setCounts_ended, hm]
+      rw [setStrand_ended, noteLaunch_ended, emit_ended, inOrderMembers_ended, setCounts_ended, hm]
   | create kind walk value dest next =>
     exfalso; apply hn
     simp only [applyControl] at h

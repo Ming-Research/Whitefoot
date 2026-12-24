@@ -332,6 +332,8 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
     R a m → joinResults m y r ids = .ok n → R a n
   /-- The counts of the ordered effects. -/
   commit : ∀ {a m : Machine P} {es : List Effect}, R a m → R a (commit m es)
+  /-- The record of a site's launch. -/
+  note : ∀ {a m : Machine P} {o : StrandId} {site : Nat} {pt : P}, R a m → R a (m.noteLaunch o site pt)
 
 /-- What a relation `R a m` is closed under besides the operations of a
 strand's step, for the host's two steps that concern strand `s`
@@ -695,14 +697,15 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
       rfl rfl (Nat.le_refl _)
     split at ok
     · cases ok
-      exact w.set (w.launch g ho ⟨x, hs⟩) hs hid owesNone (.of_eq hfr) (admitted rfl) (adv rfl) (.empty hp (by simp) same)
+      exact w.set (w.note (w.launch g ho ⟨x, hs⟩)) hs hid owesNone (.of_eq hfr) (admitted rfl) (adv rfl) (.empty hp (by simp) same)
     · cases ok
       refine w.set ?_ hs hid owesNone ?_ (admitted rfl) (adv rfl) (.run running hp same)
-      · apply w.emit (w.inOrder g ho ⟨x, hs⟩)
+      · apply w.note
+        apply w.emit (w.inOrder g ho ⟨x, hs⟩)
         intro k hk
         obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
         exact fixedArgs frame.act args _ hb
-      · rw [ho]
+      · rw [ho, Machine.noteLaunch_counts]
         exact FramesFrom.inOrder e _ _ _ _ _ _
   case create =>
     split at ok

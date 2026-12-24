@@ -663,6 +663,7 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
   reduce := fun h ok => h.calm (calm_reduces ok)
   results := fun h ok => h.calm (calm_results ok)
   commit := fun h => h.same rfl rfl
+  note := fun h => h.same rfl rfl
 
 /-- `Rel` is closed under what the host's steps compose. -/
 private theorem relHost (s : StrandId) : HostWalk s (Rel (P := P)) where

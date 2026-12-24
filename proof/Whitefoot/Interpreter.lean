@@ -532,11 +532,11 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     let m := m.setCounts o { c with sites := c.sites + 1 }
     if env.overlap o c.sites then
       let (m', ids) := startMembers m s o c.sites cells st.reach 0 members
-      .next (m'.setStrand { st with mode := .joining ids cells next }) eff
+      .next ((m'.noteLaunch o c.sites f.point).setStrand { st with mode := .joining ids cells next }) eff
     else
       let (m', fs) := inOrderMembers m o c.sites 0 members
       let m' := m'.emit s ((fs.zip members).flatMap fun (g, (_, args)) => bindEvents g.act args)
-      .next (m'.setStrand { st with frames := fs ++ here next }) eff
+      .next ((m'.noteLaunch o c.sites f.point).setStrand { st with frames := fs ++ here next }) eff
   | .create kind walk value dest next =>
     let c := m.counts o
     match create m s st.writes (o, c.creations) kind walk value (st.reached dest) with

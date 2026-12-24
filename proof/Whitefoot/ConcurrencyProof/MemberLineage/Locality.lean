@@ -182,6 +182,10 @@ structure Quiet (o : StrandId) (ids : List StrandId) (m n : Machine P) : Prop wh
 theorem Quiet.refl (m : Machine P) : Quiet o ids m m :=
   ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩, .same rfl⟩
 
+theorem Quiet.noteLaunch (m : Machine P) (x : StrandId) (site : Nat) (pt : P) :
+    Quiet o ids m (m.noteLaunch x site pt) :=
+  ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩, .same rfl⟩
+
 theorem Quiet.trans (h : Quiet o ids m n) (k : Quiet o ids n u) : Quiet o ids m u :=
   ⟨k.strands.trans h.strands, k.origins.trans h.origins, k.members.trans h.members,
    fun r => ⟨(k.store (h.store r).1).1, (k.store (h.store r).1).2.trans (h.store r).2⟩,

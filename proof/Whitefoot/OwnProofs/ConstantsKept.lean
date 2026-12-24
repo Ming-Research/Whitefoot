@@ -553,6 +553,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok => h.keeps (reduceCells_keeps ok)
   results := fun h ok => h.keeps (joinResults_keeps ok)
   commit := fun h => ⟨h.consts, h.before, h.now⟩
+  note := fun h => ⟨h.consts, h.before, h.now⟩
 
 /-- The host's steps keep every constant: a production writes only through a
 call's arguments, by lifecycle writes, and sets the record of the strand

@@ -79,7 +79,8 @@ theorem inOrder_strands {members : List (P × List (String × Held))} {cells : L
     rw [order] at yes
     cases yes
   · cases h
-    (rw [Strands.setStrand_strands, Machine.emit_strands, OwnStep.inOrderMembers_strands]) <;> rfl
+    (rw [Strands.setStrand_strands, Machine.noteLaunch_strands, Machine.emit_strands,
+      OwnStep.inOrderMembers_strands]) <;> rfl
 
 /-- A host call that does not wait goes on at its successor. -/
 theorem hostNow_strands {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place}

@@ -90,6 +90,10 @@ private theorem Agree.setCounts (h : Agree T U a b) (s : StrandId) (c : Counts) 
     Agree T U (a.setCounts s c) (b.setCounts s c) :=
   ⟨h.view (fun m : Machine P => m.setCounts s c), h.2⟩
 
+private theorem Agree.noteLaunch (h : Agree T U a b) (o : StrandId) (site : Nat) (pt : P) :
+    Agree T U (a.noteLaunch o site pt) (b.noteLaunch o site pt) :=
+  ⟨h.view (fun m : Machine P => m.noteLaunch o site pt), h.2⟩
+
 private theorem Agree.push (h : Agree T U a b) (st : Strand P) :
     Agree T U { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] } := by
   have he := h.view (fun m => ({ m with strands := m.strands ++ [st.unstep] } : Machine P))
@@ -554,12 +558,12 @@ private theorem Agree.control (h : Agree T U a b) (env : Env) (st : Strand P) (k
     simp only [applyControl, h.counts, changeSteps_reach]
     split
     · obtain ⟨hp, hi⟩ := hc.start st.id f.origin c.sites cs st.reach 0 ms
-      apply hp.install
+      apply (hp.noteLaunch _ _ _).install
       rw [hi]
       rfl
     · obtain ⟨hp, hi⟩ := hc.inOrder f.origin c.sites 0 ms
       rw [hi]
-      exact (hp.emit _ _).install rfl
+      exact ((hp.emit _ _).noteLaunch _ _ _).install rfl
   | create kind w v d =>
     simp only [applyControl, h.counts, changeSteps_writes, changeSteps_reached]
     rcases (h.create st.id st.writes (f.origin, (b.counts f.origin).creations) kind w v (st.reached d)).out with
