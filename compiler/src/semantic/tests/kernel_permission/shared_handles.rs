@@ -425,7 +425,7 @@ fn a_statement_that_writes_part_of_a_run_of_shared_handles_does_not_overlap() {
 #[test]
 fn a_statement_that_writes_map_entries_overlaps_only_where_they_hold_no_shared_handle() {
     let holding = [
-        ("clear", "map: &ConcurrentHashMap<Shared<u8>>", "writes(map)", "  map_clear(map: map);\n"),
+        ("clear", "map: &ConcurrentHashMap<Shared<u8>>", "writes(map)", "  map_clear::<Shared<u8>>(map: map);\n"),
         (
             "an entry",
             "map: &ConcurrentHashMap<Shared<u8>>, key: &[u8]",
@@ -435,7 +435,7 @@ fn a_statement_that_writes_map_entries_overlaps_only_where_they_hold_no_shared_h
     ];
     assert_eq!(differing(&holding, ENDS), []);
     let plain = [
-        ("clear", "map: &ConcurrentHashMap<u8>", "writes(map)", "  map_clear(map: map);\n"),
+        ("clear", "map: &ConcurrentHashMap<u8>", "writes(map)", "  map_clear::<u8>(map: map);\n"),
         (
             "an entry",
             "map: &ConcurrentHashMap<u8>, key: &[u8]",
@@ -527,22 +527,17 @@ fn looped(parameters: &str, row: &str, body: &str) -> Verdicts {
 /// element the reference names is not.
 #[test]
 fn a_loop_that_replaces_shared_handles_through_its_own_references_does_not_overlap() {
-    assert_eq!(
-        looped(
-            "slots: &Array<Shared<u8>, 8>",
-            "writes(slots)",
-            "    let named = &slots^[k];\n    set named^ = shared_new::<u8>(value: 1_u8);\n"
-        ),
-        ENDS
+    let bound = looped(
+        "slots: &Array<Shared<u8>, 8>",
+        "writes(slots)",
+        "    let named = &slots^[k];\n    set named^ = shared_new::<u8>(value: 1_u8);\n",
     );
-    assert_eq!(
-        looped(
-            "slots: &Array<Option<Shared<u8>>, 8>",
-            "writes(slots)",
-            "    match slots^[k] {\n      Some(value: inner) => {\n        set inner^ = shared_new::<u8>(value: 1_u8);\n      }\n      None() => {\n      }\n    }\n"
-        ),
-        ENDS
+    let payload = looped(
+        "slots: &Array<Option<Shared<u8>>, 8>",
+        "writes(slots)",
+        "    match slots^[k] {\n      Some(value: inner) => {\n        set inner^ = shared_new::<u8>(value: 1_u8);\n      }\n      None() => {\n      }\n    }\n",
     );
+    assert_eq!([bound, payload], [ENDS, ENDS]);
 }
 
 /// [PAR-2] what an iteration creates it may write, directly, through a
@@ -563,7 +558,7 @@ fn a_loop_that_writes_only_its_own_handles_or_plain_fields_overlaps() {
         looped(
             "n: u64",
             "pure",
-            "    let fresh = shared_new::<u8>(value: 1_u8);\n    let held = slots_new::<Shared<u8>, 2>();\n    place_back(window: &held, value: move fresh);\n"
+            "    let fresh = shared_new::<u8>(value: 1_u8);\n    let own = slots_new::<Shared<u8>, 2>();\n    place_back(window: &own, value: move fresh);\n"
         ),
         GRANTED,
         "a window"
