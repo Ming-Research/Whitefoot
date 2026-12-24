@@ -145,7 +145,7 @@ def broken (x : Site) (premise : Bool) (row : Row Pt) : List String :=
   let here := s!"function {x.frame.point.1} node {x.frame.point.2}"
   let bounds := if x.node.transfers then [] else
     (List.range x.node.evs.length).filterMap fun n =>
-      let k := (nodeAccesses x.ctx x.input (x.node.evs.take n)).length
+      let k := (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length
       match cs[k]? with
       | some (_, s, acc) =>
         if (!premise || x.accepts row cs k) && !x.boundary n s acc then some s!"{here}: boundary {n}" else none
@@ -331,7 +331,7 @@ def shown (ps : List (String × Lowered)) (premise : Bool) (rows : Site → List
 def changedStore (L : Lowered) (point : Pt) (n : Nat) (change : ActId → Store → Option Store)
     (state : Site → Site := id) : List (Bool × Option Bool) :=
   (((sitesOf L).filter (·.frame.point == point)).map state).filterMap fun x =>
-    (x.cutsOf x.row)[(nodeAccesses x.ctx x.input (x.node.evs.take n)).length]?.map fun (_, s, acc) =>
+    (x.cutsOf x.row)[(nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length]?.map fun (_, s, acc) =>
       (x.boundary n s acc, (change x.frame.act s).map fun t => x.boundary n t acc)
 
 /-- The store with the window `a` cut to its first element: the slots after it

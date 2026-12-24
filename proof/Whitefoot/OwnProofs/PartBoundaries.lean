@@ -71,11 +71,11 @@ structure Standing (d : RowPart C P Ty) (pre : List (Ev Ty)) where
   post : List (Ev Ty)
   split : d.node.evs = pre ++ e :: post
   N : Nat
-  loc : AllLocal d.context N 0 0 d.input pre
-  low : N ≤ (nodeAccesses d.context d.input pre).length
-  late : ∀ i sa, N ≤ i → (nodeAccesses d.context d.input pre)[i]? = some sa →
-    ∃ j, sa = ⟨.write, [bindingLoc (tempName "arg" j)], false, none⟩
-  size : d.made = (nodeAccesses d.context d.input pre).length
+  loc : AllLocal d.widths d.context N 0 0 d.input pre
+  low : N ≤ (nodeAccesses d.widths d.context d.input pre).length
+  late : ∀ i sa, N ≤ i → (nodeAccesses d.widths d.context d.input pre)[i]? = some sa →
+    ∃ j, sa = ⟨.write, [bindingLoc (tempName "arg" j)], false, none, none⟩
+  size : d.made = (nodeAccesses d.widths d.context d.input pre).length
   start : Row P
   store : Store
   events : List RowEvent
@@ -96,11 +96,11 @@ theorem standing_at {d : RowPart C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} (
       rw [split, List.dropLast_append_of_ne_nil (by simp)]
       exact List.mem_append_left _ mem
     simpa using List.all_eq_true.mp inner x inside
-  obtain ⟨N, loc, low, _, late⟩ := local_of (c := d.context) pre 0 0 d.input goes (ends_first pre _ ends)
-  have low : N ≤ (nodeAccesses d.context d.input pre).length := by rw [nodeAccesses]; omega
-  have late : ∀ i sa, N ≤ i → (nodeAccesses d.context d.input pre)[i]? = some sa →
-      ∃ j, sa = ⟨.write, [bindingLoc (tempName "arg" j)], false, none⟩ := fun i sa from_ => late i sa (by omega)
-  have size : (RowEvent.accesses d.events).length = (nodeAccesses d.context d.input pre).length := at_.2
+  obtain ⟨N, loc, low, _, late⟩ := local_of (kw := d.widths) (c := d.context) pre 0 0 d.input goes (ends_first pre _ ends)
+  have low : N ≤ (nodeAccesses d.widths d.context d.input pre).length := by rw [nodeAccesses]; omega
+  have late : ∀ i sa, N ≤ i → (nodeAccesses d.widths d.context d.input pre)[i]? = some sa →
+      ∃ j, sa = ⟨.write, [bindingLoc (tempName "arg" j)], false, none, none⟩ := fun i sa from_ => late i sa (by omega)
+  have size : (RowEvent.accesses d.events).length = (nodeAccesses d.widths d.context d.input pre).length := at_.2
   obtain ⟨start, store, events, path, kept⟩ :=
     kept_at split loc low late d.path (by omega) (by omega) (.finish (.goto d.f.point))
   exact ⟨⟨e, post, split, N, loc, low, late, at_.2, start, store, events, path, kept⟩⟩
@@ -118,17 +118,17 @@ theorem plain {x : Ev Ty} (mem : x ∈ pre) : x.isTransfer = false := by
   obtain ⟨xs, ys, rfl⟩ := List.append_of_mem mem
   exact h.loc.at_.plain
 
-theorem count : (RowEvent.accesses h.events).length = (nodeAccesses d.context d.input pre).length := by
+theorem count : (RowEvent.accesses h.events).length = (nodeAccesses d.widths d.context d.input pre).length := by
   rw [h.kept.accesses]
   exact h.size
 
 /-- An access of the row that stands for the cut, with its node's. -/
 theorem access {p q : List RowEvent} {a : Access} {v : Option Held} (eq : h.events = p ++ .access a v :: q) :
-    ∃ sa u, (nodeAccesses d.context d.input pre)[(RowEvent.accesses p).length]? = some sa ∧
+    ∃ sa u, (nodeAccesses d.widths d.context d.input pre)[(RowEvent.accesses p).length]? = some sa ∧
       h.start.storeBefore d.st.reach d.f.point d.m.store (RowEvent.accesses p).length = some u ∧
       accessMatches d.R.tc (d.R.val d.m d.f) d.m.store u d.f.act [a.place] a sa = true ∧
       accessHeld d.context (d.R.val d.m d.f) d.m.store u (d.R.rootTy d.st.frames u) d.f.act p a sa = true := by
-  have small : (RowEvent.accesses p).length < (nodeAccesses d.context d.input pre).length := by
+  have small : (RowEvent.accesses p).length < (nodeAccesses d.widths d.context d.input pre).length := by
     rw [← h.count, eq, RowEvent.accesses_append, List.length_append]
     simp [RowEvent.accesses]
   have here := List.getElem?_eq_getElem small
@@ -150,9 +150,9 @@ theorem claimless {a : Access} {v : Option Held} (mem : RowEvent.access a v ∈ 
 
 include h in
 /-- No event before the boundary marks an in-place update's target. -/
-theorem unmarked {i : Nat} {sa : SAccess Ty} (at_ : (nodeAccesses d.context d.input pre)[i]? = some sa) :
+theorem unmarked {i : Nat} {sa : SAccess Ty} (at_ : (nodeAccesses d.widths d.context d.input pre)[i]? = some sa) :
     sa.updateTarget = false := by
-  obtain ⟨p1, x, p2, left, right, parts, inside, _⟩ := nodeAccesses_at d.context pre 0 d.input i sa at_
+  obtain ⟨p1, x, p2, left, right, parts, inside, _⟩ := nodeAccesses_at d.widths d.context pre 0 d.input i sa at_
   refine unmarked_event (h.goes (x := x) (by rw [parts]; simp)) sa (by rw [inside]; simp)
 
 private theorem compared : rowCompared d.context d.R.prog d.R.nodeOf d.st.frames (d.R.val d.m d.f) d.m.store d.f.act
@@ -216,8 +216,8 @@ private theorem compared : rowCompared d.context d.R.prog d.R.nodeOf d.st.frames
 /-- The references the node forms before the boundary, in order, are those the
 records bind. -/
 theorem names : (((bindsOf d pre).take h.N).filterMap id) = pre.flatMap Ev.boundRefs := by
-  rw [← nodeBinds_names (c := d.context) pre 0 d.input]
-  conv => rhs; rw [← List.take_append_drop h.N (nodeBinds d.context 0 d.input pre)]
+  rw [← nodeBinds_names (kw := d.widths) (c := d.context) pre 0 d.input]
+  conv => rhs; rw [← List.take_append_drop h.N (nodeBinds d.widths d.context 0 d.input pre)]
   rw [List.filterMap_append]
   have none_ : ((bindsOf d pre).drop h.N).filterMap id = [] := by
     refine List.filterMap_eq_nil_iff.mpr fun o mem => ?_

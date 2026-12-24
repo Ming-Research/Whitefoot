@@ -123,57 +123,57 @@ theorem writes_of {tc : TypeCells Ty} {before : Nat → Option Store} {accs : Li
     rfl
   | x :: xs, n, ws, len, h => by
     rw [RowWrites.held_cons]
-    cases kw : (x.kind == .write) with
+    cases isw : (x.kind == .write) with
     | true =>
       cases ws with
-      | nil => simp [kw] at len
+      | nil => simp [isw] at len
       | cons w ws =>
         simp only [↓reduceIte, Bool.and_eq_true]
-        obtain ⟨w', at_, left⟩ := h 0 x rfl (beq_iff_eq.mp kw)
-        have eq : w = w' := by simpa [writeEntryAt, kw] using at_
+        obtain ⟨w', at_, left⟩ := h 0 x rfl (beq_iff_eq.mp isw)
+        have eq : w = w' := by simpa [writeEntryAt, isw] using at_
         subst eq
-        refine ⟨by simpa using left, writes_of xs (n + 1) ws (by simpa [kw] using len) fun i sa hi hk => ?_⟩
+        refine ⟨by simpa using left, writes_of xs (n + 1) ws (by simpa [isw] using len) fun i sa hi hk => ?_⟩
         obtain ⟨w', at_, left⟩ := h (i + 1) sa (by simpa using hi) hk
-        exact ⟨w', by simpa [writeEntryAt, kw] using at_, by rwa [show n + 1 + i = n + (i + 1) by omega]⟩
+        exact ⟨w', by simpa [writeEntryAt, isw] using at_, by rwa [show n + 1 + i = n + (i + 1) by omega]⟩
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
-      refine writes_of xs (n + 1) ws (by simpa [kw] using len) fun i sa hi hk => ?_
+      refine writes_of xs (n + 1) ws (by simpa [isw] using len) fun i sa hi hk => ?_
       obtain ⟨w', at_, left⟩ := h (i + 1) sa (by simpa using hi) hk
-      exact ⟨w', by simpa [writeEntryAt, kw] using at_, by rwa [show n + 1 + i = n + (i + 1) by omega]⟩
+      exact ⟨w', by simpa [writeEntryAt, isw] using at_, by rwa [show n + 1 + i = n + (i + 1) by omega]⟩
 
 end Pointwise
 
 /-! ## Events that read nothing past an index -/
 
 section Local
-variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty}
+variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty}
 
 /-- The event `e` at index `k`, after `n` accesses, does not end its step and
 reads nothing after the access `N`: it lies before it, or it is a self-tail
 call and `N` is where its operands end. -/
-def Local (c : Ctx Ty) (N k n : Nat) (st : AState Ty) (e : Ev Ty) : Prop :=
+def Local (kw : KeyWidths) (c : Ctx Ty) (N k n : Nat) (st : AState Ty) (e : Ev Ty) : Prop :=
   e.endsStep = false ∧
-    ((e.isTailCall = false ∧ n + (evAccesses c st k e).length ≤ N) ∨
-      ∃ f args ws dest, e = .call f args ws dest true ∧ n + (args.flatMap (argAccesses c st)).length = N)
+    ((e.isTailCall = false ∧ n + (evAccesses kw c st k e).length ≤ N) ∨
+      ∃ f args ws dest, e = .call f args ws dest true ∧ n + (args.flatMap (argAccesses kw c st)).length = N)
 
-theorem Local.start {N k n : Nat} {st : AState Ty} {e : Ev Ty} (h : Local c N k n st e) : n ≤ N := by
+theorem Local.start {N k n : Nat} {st : AState Ty} {e : Ev Ty} (h : Local kw c N k n st e) : n ≤ N := by
   rcases h.2 with ⟨_, le⟩ | ⟨_, _, _, _, _, eq⟩ <;> omega
 
 omit [DecidableEq Ty] in
-theorem Local.plain {N k n : Nat} {st : AState Ty} {e : Ev Ty} [DecidableEq Ty] (h : Local c N k n st e) :
+theorem Local.plain {N k n : Nat} {st : AState Ty} {e : Ev Ty} [DecidableEq Ty] (h : Local kw c N k n st e) :
     e.isTransfer = false := by
   have goes := h.1
   cases e <;> first | rfl | simp [Ev.endsStep] at goes
 
 /-- `Local` of each event of `es`. -/
-def AllLocal (c : Ctx Ty) (N : Nat) : Nat → Nat → AState Ty → List (Ev Ty) → Prop
+def AllLocal (kw : KeyWidths) (c : Ctx Ty) (N : Nat) : Nat → Nat → AState Ty → List (Ev Ty) → Prop
   | _, _, _, [] => True
   | k, n, st, e :: es =>
-    Local c N k n st e ∧ AllLocal c N (k + 1) (n + (evAccesses c st k e).length) (evStep c st e).1 es
+    Local kw c N k n st e ∧ AllLocal kw c N (k + 1) (n + (evAccesses kw c st k e).length) (evStep c st e).1 es
 
 theorem AllLocal.at_ {N : Nat} : ∀ {pre : List (Ev Ty)} {k n : Nat} {st : AState Ty} {e : Ev Ty} {post : List (Ev Ty)},
-    AllLocal c N k n st (pre ++ e :: post) →
-      Local c N (k + pre.length) (n + (nodeAccessesFrom c k st pre).length)
+    AllLocal kw c N k n st (pre ++ e :: post) →
+      Local kw c N (k + pre.length) (n + (nodeAccessesFrom kw c k st pre).length)
         (pre.foldl (fun s e => (evStep c s e).1) st) e
   | [], _, _, _, _, _, h => h.1
   | x :: pre, k, n, st, e, post, h => by
@@ -184,28 +184,28 @@ theorem AllLocal.at_ {N : Nat} : ∀ {pre : List (Ev Ty)} {k n : Nat} {st : ASta
 
 theorem call_accesses (st : AState Ty) (k f : Nat) (args : List (Arg Ty)) (ws : List (RPlace Ty))
     (dest : Option String) :
-    evAccesses c st k (.call f args ws dest true) = args.flatMap (argAccesses c st) ++
-      (List.range args.length).map fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩ := by
+    evAccesses kw c st k (.call f args ws dest true) = args.flatMap (argAccesses kw c st) ++
+      (List.range args.length).map fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩ := by
   rw [← args_flat]
   rfl
 
 /-- Events none of which ends its step read nothing after the accesses they
 make, but for the writes of a self-tail call, which is the last of them. -/
 theorem local_of : ∀ (es : List (Ev Ty)) (k n : Nat) (st : AState Ty), (∀ e ∈ es, e.endsStep = false) →
-    tailCallEnds es = true → ∃ N, AllLocal c N k n st es ∧ N ≤ n + (nodeAccessesFrom c k st es).length ∧ n ≤ N ∧
-      ∀ i sa, N ≤ n + i → (nodeAccessesFrom c k st es)[i]? = some sa →
-        ∃ j, sa = ⟨.write, [bindingLoc (tempName "arg" j)], false, none⟩
+    tailCallEnds es = true → ∃ N, AllLocal kw c N k n st es ∧ N ≤ n + (nodeAccessesFrom kw c k st es).length ∧ n ≤ N ∧
+      ∀ i sa, N ≤ n + i → (nodeAccessesFrom kw c k st es)[i]? = some sa →
+        ∃ j, sa = ⟨.write, [bindingLoc (tempName "arg" j)], false, none, none⟩
   | [], _, n, _, _, _ => ⟨n, trivial, by simp [nodeAccessesFrom], Nat.le_refl _, by simp [nodeAccessesFrom]⟩
   | e :: es, k, n, st, goes, ends => by
     have here := goes e List.mem_cons_self
     cases tail : e.isTailCall with
     | false =>
-      obtain ⟨N, all, le, ge, late⟩ := local_of es (k + 1) (n + (evAccesses c st k e).length) (evStep c st e).1
+      obtain ⟨N, all, le, ge, late⟩ := local_of es (k + 1) (n + (evAccesses kw c st k e).length) (evStep c st e).1
         (fun x hx => goes x (List.mem_cons_of_mem _ hx)) (FirstAccess.ends_rest ends tail)
       refine ⟨N, ⟨⟨here, .inl ⟨tail, ge⟩⟩, all⟩, by rw [nodeAccessesFrom, List.length_append]; omega, by omega, ?_⟩
       intro i sa hi at_
       rw [nodeAccessesFrom] at at_
-      by_cases lt : i < (evAccesses c st k e).length
+      by_cases lt : i < (evAccesses kw c st k e).length
       · omega
       · rw [List.getElem?_append_right (by omega)] at at_
         exact late _ sa (by omega) at_
@@ -225,7 +225,7 @@ theorem local_of : ∀ (es : List (Ev Ty)) (k n : Nat) (st : AState Ty), (∀ e 
         cases again with
         | false => cases tail
         | true =>
-          refine ⟨n + (args.flatMap (argAccesses c st)).length,
+          refine ⟨n + (args.flatMap (argAccesses kw c st)).length,
             ⟨⟨here, .inr ⟨f, args, ws, dest, rfl, rfl⟩⟩, trivial⟩, ?_, by omega, ?_⟩
           · rw [nodeAccessesFrom, call_accesses]
             simp only [List.length_append]
@@ -242,12 +242,12 @@ end Local
 /-! ## Two families of snapshots that agree up to an index -/
 
 section Snapshots
-variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {val : Valuation} {entry : Store} {act : ActId}
+variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {val : Valuation} {entry : Store} {act : ActId}
   {b1 b2 : Nat → Option Store} {N : Nat}
 
 theorem argumentSources_agree {rt : Store → Root → Option Ty} {s : CaptureState Ty} :
     ∀ (args : List (Arg Ty)) (n : Nat) (tys : List Ty),
-    (∀ i, i ≤ n + (args.flatMap (argAccesses c s.input)).length → b1 i = b2 i) →
+    (∀ i, i ≤ n + (args.flatMap (argAccesses (keyWidths val) c s.input)).length → b1 i = b2 i) →
       argumentSources c val entry rt act b1 s n tys args = argumentSources c val entry rt act b2 s n tys args
   | [], _, _, _ => by simp only [argumentSources]
   | .own l :: args, n, [], _ => by simp only [argumentSources]
@@ -270,7 +270,7 @@ theorem captureEvent_agree {s : CaptureState Ty} {e : Ev Ty} (h : b1 s.accesses 
   simp only [captureEvent, h]
 
 theorem eventSources_agree {prog : OwnProgram Ty} {rt : Store → Root → Option Ty} {s : CaptureState Ty} {e : Ev Ty}
-    (loc : Local c N s.index s.accesses s.input e) (h : ∀ i, i ≤ N → b1 i = b2 i) :
+    (loc : Local (keyWidths val) c N s.index s.accesses s.input e) (h : ∀ i, i ≤ N → b1 i = b2 i) :
     eventSources c prog val entry rt act b1 s e = eventSources c prog val entry rt act b2 s e := by
   have start := h _ loc.start
   rcases loc.2 with ⟨tail, _⟩ | ⟨f, args, ws, dest, rfl, eq⟩
@@ -286,8 +286,8 @@ theorem eventSources_agree {prog : OwnProgram Ty} {rt : Store → Root → Optio
 what holds of the events whose accesses are made (`rowSourcesTo`), and the
 references they capture are the same in both families. -/
 theorem sources_of {prog : OwnProgram Ty} {rt : Store → Root → Option Ty} {M : Nat} {more : List (Ev Ty)} :
-    ∀ (es : List (Ev Ty)) (s : CaptureState Ty), AllLocal c N s.index s.accesses s.input es →
-    (∀ i, i ≤ N → b1 i = b2 i) → s.accesses + (nodeAccessesFrom c s.index s.input es).length ≤ M →
+    ∀ (es : List (Ev Ty)) (s : CaptureState Ty), AllLocal (keyWidths val) c N s.index s.accesses s.input es →
+    (∀ i, i ≤ N → b1 i = b2 i) → s.accesses + (nodeAccessesFrom (keyWidths val) c s.index s.input es).length ≤ M →
     rowSourcesTo c prog val entry rt act b1 M s (es ++ more) = true →
       rowSources c prog val entry rt act b2 s es = true ∧
         es.foldl (captureEvent c val act b1) s = es.foldl (captureEvent c val act b2) s
@@ -315,16 +315,16 @@ theorem foundAt_agree {accs : List Access} (h : ∀ i, i < accs.length → b1 i 
 
 theorem evWrites_agree {accs : List Access} (h : foundAt b1 accs = foundAt b2 accs) {st : AState Ty} {k n : Nat}
     {e : Ev Ty} (plain : e.isTransfer = false) :
-    evWrites c st b1 accs k n e = evWrites c st b2 accs k n e := by
-  have leaf : ∀ n l, leafValue c st b1 accs n l = leafValue c st b2 accs n l := by
+    evWrites kw c st b1 accs k n e = evWrites kw c st b2 accs k n e := by
+  have leaf : ∀ n l, leafValue kw c st b1 accs n l = leafValue kw c st b2 accs n l := by
     intro n l
     cases l <;> simp only [leafValue, h]
-  have leaves : ∀ (ls : List (Leaf Ty)) n, leafValues c st b1 accs n ls = leafValues c st b2 accs n ls := by
+  have leaves : ∀ (ls : List (Leaf Ty)) n, leafValues kw c st b1 accs n ls = leafValues kw c st b2 accs n ls := by
     intro ls
     induction ls with
     | nil => intro n; rfl
     | cons l ls ih => intro n; simp only [leafValues, leaf, ih]
-  have args : ∀ (as : List (Arg Ty)) n, argWrites c st b1 accs n as = argWrites c st b2 accs n as := by
+  have args : ∀ (as : List (Arg Ty)) n, argWrites kw c st b1 accs n as = argWrites kw c st b2 accs n as := by
     intro as
     induction as with
     | nil => intro n; rfl
@@ -337,12 +337,12 @@ theorem evWrites_agree {accs : List Access} (h : foundAt b1 accs = foundAt b2 ac
 name, from what holds at each access that writes. -/
 theorem matches_of {P : Type} {ctl : Control P} {accs : List Access} {more : List (Ev Ty)}
     (h : ∀ i, i ≤ N → b1 i = b2 i) (low : N ≤ accs.length) : ∀ (es : List (Ev Ty)) (k n : Nat) (st : AState Ty),
-    AllLocal c N k n st es → n + (nodeAccessesFrom c k st es).length ≤ accs.length →
-    (∀ m sa, (nodeAccessesFrom c k st es)[m]? = some sa → sa.kind = .write →
-      ∃ w, nodeWriteAt c b1 (accs.take (n + m)) k n st (es ++ more) m = some w ∧
+    AllLocal kw c N k n st es → n + (nodeAccessesFrom kw c k st es).length ≤ accs.length →
+    (∀ m sa, (nodeAccessesFrom kw c k st es)[m]? = some sa → sa.kind = .write →
+      ∃ w, nodeWriteAt kw c b1 (accs.take (n + m)) k n st (es ++ more) m = some w ∧
         w.leaves c.tc (leftAt b2 accs (n + m)) = true) →
-    variantsHeldTo c b1 accs k n st (es ++ more) = true →
-      writesMatchSourcesFrom c b2 accs ctl k n st es = true
+    variantsHeldTo kw c b1 accs k n st (es ++ more) = true →
+      writesMatchSourcesFrom kw c b2 accs ctl k n st es = true
   | [], _, _, _, _, _, _, _ => by simp only [writesMatchSourcesFrom]
   | e :: es, k, n, st, loc, len, point, var => by
     have plain := loc.1.plain
@@ -358,15 +358,15 @@ theorem matches_of {P : Type} {ctl : Control P} {accs : List Access} {more : Lis
       cases e with
       | select l v bs cov =>
         rcases loc.1.2 with ⟨_, le⟩ | ⟨_, _, _, _, eq, _⟩
-        · have more_ : (leafAccesses c st l).length ≤ (evAccesses c st k (.select l v bs cov)).length := by
+        · have more_ : (leafAccesses kw c st l).length ≤ (evAccesses kw c st k (.select l v bs cov)).length := by
             simp only [evAccesses, List.length_append]
             omega
-          simp only [show decide (accs.length < n + (leafAccesses c st l).length) = false by
+          simp only [show decide (accs.length < n + (leafAccesses kw c st l).length) = false by
             simp only [decide_eq_false_iff_not]; omega, Bool.false_or] at one
           cases l with
           | lit x => exact one
           | use p md =>
-            have pos : 0 < (leafAccesses c st (.use p md)).length := by cases md <;> simp [leafAccesses]
+            have pos : 0 < (leafAccesses kw c st (.use p md)).length := by cases md <;> simp [leafAccesses]
             simp only [variantHeld, leafValue, foundAt] at one ⊢
             rw [← h _ (by omega)]
             exact one
@@ -379,7 +379,7 @@ theorem matches_of {P : Type} {ctl : Control P} {accs : List Access} {more : Lis
       rw [List.cons_append] at at_
       simp only [nodeWriteAt] at at_
       rw [ite_eq_left lt] at at_
-      obtain ⟨q, sq, qi, hq, kq, le⟩ : ∃ q sq, q ≤ i ∧ (evAccesses c st k e)[q]? = some sq ∧ sq.kind = .write ∧
+      obtain ⟨q, sq, qi, hq, kq, le⟩ : ∃ q sq, q ≤ i ∧ (evAccesses kw c st k e)[q]? = some sq ∧ sq.kind = .write ∧
           n + q ≤ N := by
         rcases loc.1.2 with ⟨_, le⟩ | ⟨f, args, ws, dest, rfl, eq⟩
         · exact ⟨i, sa, Nat.le_refl _, hi, hk, by omega⟩
@@ -388,16 +388,16 @@ theorem matches_of {P : Type} {ctl : Control P} {accs : List Access} {more : Lis
           rw [List.getElem?_append_right ge] at hi
           have inside := (List.getElem?_eq_some_iff.mp hi).1
           simp only [List.length_map, List.length_range] at inside
-          refine ⟨_, ⟨.write, [bindingLoc (tempName "arg" 0)], false, none⟩, ge, ?_, rfl, by omega⟩
+          refine ⟨_, ⟨.write, [bindingLoc (tempName "arg" 0)], false, none, none⟩, ge, ?_, rfl, by omega⟩
           rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_map,
             List.getElem?_range (by omega)]
           rfl
       have size : (accs.take (n + q)).length = n + q := by rw [List.length_take]; omega
-      have full : evWrites c st b2 accs k n e = evWrites c st b2 (accs.take (n + q)) k n e := by
+      have full : evWrites kw c st b2 accs k n e = evWrites kw c st b2 (accs.take (n + q)) k n e := by
         have := evWrites_prefix (c := c) (st := st) (before := b2) (part := accs.take (n + q))
           (rest := accs.drop (n + q)) (k := k) (n := n) plain hq kq (by omega)
         rwa [List.take_append_drop] at this
-      have part : evWrites c st b1 (accs.take (n + i)) k n e = evWrites c st b1 (accs.take (n + q)) k n e := by
+      have part : evWrites kw c st b1 (accs.take (n + i)) k n e = evWrites kw c st b1 (accs.take (n + q)) k n e := by
         have := evWrites_prefix (c := c) (st := st) (before := b1) (part := accs.take (n + q))
           (rest := (accs.take (n + i)).drop (n + q)) (k := k) (n := n) plain hq kq (by omega)
         rw [← this]
@@ -407,7 +407,7 @@ theorem matches_of {P : Type} {ctl : Control P} {accs : List Access} {more : Lis
         rw [cut, List.take_append_drop]
       rw [full, ← evWrites_agree (foundAt_agree fun j hj => h j (by omega)) plain, ← part]
       exact at_
-    · obtain ⟨w, at_, left⟩ := point ((evAccesses c st k e).length + m) sa (by
+    · obtain ⟨w, at_, left⟩ := point ((evAccesses kw c st k e).length + m) sa (by
         rw [nodeAccessesFrom, List.getElem?_append_right (by omega), Nat.add_sub_cancel_left]
         exact hm) hk
       rw [List.cons_append] at at_

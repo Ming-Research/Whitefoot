@@ -873,8 +873,8 @@ theorem keys_param {d : RowContext C P Ty} {pre post : List (Ev Ty)} {y : String
     (events : d.node.evs = pre ++ .formEntries y m keys i :: post) {z : String}
     (root : keys.root = .refParam z) : ∃ x ∈ d.b.params, x.1 = z := by
   have under := d.toRowRun.accessesUnderRow d.reached.1.2.2.2.2.2.1
-  have mem : (⟨.read, resolve (d.captures pre).input keys, false, some keys⟩ : SAccess Ty) ∈
-      nodeAccesses d.context d.input d.node.evs := by
+  have mem : (⟨.read, resolve (d.captures pre).input keys, false, some keys, none⟩ : SAccess Ty) ∈
+      nodeAccesses d.widths d.context d.input d.node.evs := by
     obtain ⟨_, _, _, splitAt⟩ := d.capturePositions pre
     rw [events, splitAt]
     refine List.mem_append_right _ ?_

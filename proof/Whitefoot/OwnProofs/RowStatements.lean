@@ -73,7 +73,7 @@ theorem join_silent {e : Ev Ty} (last : d.node.evs.getLast? = some e) (join : e 
   have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have access := acts.1.2
-  have nothing : nodeAccesses d.context d.input d.node.evs = [] := by
+  have nothing : nodeAccesses d.widths d.context d.input d.node.evs = [] := by
     rw [only]
     rcases join with rfl | ⟨x, rfl⟩ <;> rfl
   rw [nothing] at access

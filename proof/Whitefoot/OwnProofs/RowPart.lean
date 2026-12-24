@@ -184,35 +184,35 @@ variable {Ty : Type} [DecidableEq Ty]
 
 /-- The accesses of a run of events are those of its first events, then those
 of the rest in the state the first leave. -/
-theorem nodeAccessesFrom_append (c : Ctx Ty) : ∀ (xs ys : List (Ev Ty)) (k : Nat) (st : AState Ty),
-    nodeAccessesFrom c k st (xs ++ ys) = nodeAccessesFrom c k st xs ++
-      nodeAccessesFrom c (k + xs.length) (xs.foldl (fun s e => (evStep c s e).1) st) ys
+theorem nodeAccessesFrom_append (kw : KeyWidths) (c : Ctx Ty) : ∀ (xs ys : List (Ev Ty)) (k : Nat) (st : AState Ty),
+    nodeAccessesFrom kw c k st (xs ++ ys) = nodeAccessesFrom kw c k st xs ++
+      nodeAccessesFrom kw c (k + xs.length) (xs.foldl (fun s e => (evStep c s e).1) st) ys
   | [], _, _, _ => rfl
   | x :: xs, ys, k, st => by
-    rw [List.cons_append, nodeAccessesFrom, nodeAccessesFrom, nodeAccessesFrom_append c xs ys, List.append_assoc,
+    rw [List.cons_append, nodeAccessesFrom, nodeAccessesFrom, nodeAccessesFrom_append kw c xs ys, List.append_assoc,
       List.length_cons, List.foldl_cons, show k + 1 + xs.length = k + (xs.length + 1) by omega]
 
 /-- The event an access of a node belongs to, and its place among the event's
 accesses. -/
-theorem nodeAccesses_at (c : Ctx Ty) : ∀ (es : List (Ev Ty)) (k : Nat) (st : AState Ty) (n : Nat) (sa : SAccess Ty),
-    (nodeAccessesFrom c k st es)[n]? = some sa →
+theorem nodeAccesses_at (kw : KeyWidths) (c : Ctx Ty) : ∀ (es : List (Ev Ty)) (k : Nat) (st : AState Ty) (n : Nat) (sa : SAccess Ty),
+    (nodeAccessesFrom kw c k st es)[n]? = some sa →
     ∃ pre e post left right, es = pre ++ e :: post ∧
-      evAccesses c (pre.foldl (fun s e => (evStep c s e).1) st) (k + pre.length) e = left ++ sa :: right ∧
-      n = (nodeAccessesFrom c k st pre).length + left.length
+      evAccesses kw c (pre.foldl (fun s e => (evStep c s e).1) st) (k + pre.length) e = left ++ sa :: right ∧
+      n = (nodeAccessesFrom kw c k st pre).length + left.length
   | [], _, _, _, _, h => by simp [nodeAccessesFrom] at h
   | e :: es, k, st, n, sa, h => by
     rw [nodeAccessesFrom] at h
-    by_cases lt : n < (evAccesses c st k e).length
+    by_cases lt : n < (evAccesses kw c st k e).length
     · rw [List.getElem?_append_left lt] at h
       obtain ⟨_, eq⟩ := List.getElem?_eq_some_iff.mp h
-      refine ⟨[], e, es, (evAccesses c st k e).take n, (evAccesses c st k e).drop (n + 1), rfl, ?_, ?_⟩
+      refine ⟨[], e, es, (evAccesses kw c st k e).take n, (evAccesses kw c st k e).drop (n + 1), rfl, ?_, ?_⟩
       · rw [← eq]
         simp only [List.foldl_nil, List.length_nil, Nat.add_zero]
         rw [← List.drop_eq_getElem_cons lt, List.take_append_drop]
       · simp only [nodeAccessesFrom, List.length_nil, Nat.zero_add, List.length_take]
         omega
     · rw [List.getElem?_append_right (by omega)] at h
-      obtain ⟨pre, x, post, left, right, split, inside, count⟩ := nodeAccesses_at c es (k + 1) _ _ _ h
+      obtain ⟨pre, x, post, left, right, split, inside, count⟩ := nodeAccesses_at kw c es (k + 1) _ _ _ h
       refine ⟨e :: pre, x, post, left, right, by rw [split]; rfl, ?_, ?_⟩
       · rw [List.foldl_cons, List.length_cons, show k + (pre.length + 1) = k + 1 + pre.length by omega]
         exact inside
@@ -351,6 +351,10 @@ def ofPrefix (reached : R.Reached m) (attempt : RowsAttemptTheirNode R) (run : R
 /-- The context the node's events are judged in. -/
 def context (d : RowPart C P Ty) : Ctx Ty := ctxAt d.R.tc (d.R.pr d.fn) d.b d.j
 
+/-- The number of reads of each key a subscript names, by the frame's values
+(`keyWidths`). -/
+abbrev widths (d : RowPart C P Ty) : KeyWidths := keyWidths (d.R.val d.m d.f)
+
 /-- The analysis's state after the events `pre` of the node. -/
 def after (d : RowPart C P Ty) (pre : List (Ev Ty)) : AState Ty :=
   pre.foldl (fun s e => (evStep d.context s e).1) d.input
@@ -361,7 +365,7 @@ def made (d : RowPart C P Ty) : Nat := (RowEvent.accesses d.events).length
 /-- The cut is after the accesses of the events `pre` and before any of the
 next event that makes one. -/
 def At (d : RowPart C P Ty) (pre : List (Ev Ty)) : Prop :=
-  pre <+: d.node.evs ∧ d.made = (nodeAccesses d.context d.input pre).length
+  pre <+: d.node.evs ∧ d.made = (nodeAccesses d.widths d.context d.input pre).length
 
 variable (d : RowPart C P Ty)
 
@@ -384,11 +388,11 @@ theorem here : attemptRealizes d.context d.R.prog d.R.nodeOf d.st.reach d.st.fra
 
 /-- The node's access the next one of the row realizes. -/
 theorem next {a : Access} {value : Option Held} (starts : d.row.attempt d.st.reach = .access a value) :
-    a.claim = false ∧ ∃ sa, (nodeAccesses d.context d.input d.node.evs)[d.made]? = some sa ∧
+    a.claim = false ∧ ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa ∧
       accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act [a.place] a sa = true ∧
       accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
         a sa = true ∧
-      value.all (fun v => (nodeWriteAt d.context (rowStoreBefore d.R.code d.m d.st d.f)
+      value.all (fun v => (nodeWriteAt d.widths d.context (rowStoreBefore d.R.code d.m d.st d.f)
         (RowEvent.accesses d.events) 0 0 d.input d.node.evs d.made).any (·.stores d.R.tc v)) = true := by
   have h := d.here
   unfold attemptRealizes at h
@@ -406,7 +410,7 @@ theorem outside {why : String} (starts : d.row.attempt d.st.reach = .outside why
   simpa using h.2
 
 /-- The selections whose operand the row has read took their variants. -/
-theorem variants : variantsHeldTo d.context (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses d.events)
+theorem variants : variantsHeldTo d.widths d.context (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses d.events)
     0 0 d.input d.node.evs = true := by
   have h := d.here
   unfold attemptRealizes at h
@@ -526,8 +530,8 @@ def LaterAccessesDefined : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowPart C P Ty) (pre post : List (Ev Ty)) (e : Ev Ty),
     transfersFollowTailCalls d.R.prog = true → programPlacesNamed d.R.tc d.R.pr d.R.prog = true →
     readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true → d.node.transfers = false → d.BoundariesHold →
-    d.node.evs = pre ++ e :: post → (nodeAccesses d.context d.input pre).length < d.made →
-    d.made < (nodeAccesses d.context d.input (pre ++ [e])).length → d.row.StartsDefined d.st.reach d.store
+    d.node.evs = pre ++ e :: post → (nodeAccesses d.widths d.context d.input pre).length < d.made →
+    d.made < (nodeAccesses d.widths d.context d.input (pre ++ [e])).length → d.row.StartsDefined d.st.reach d.store
 
 /-- FN-10, OWN-1 and REF-3: each access of a transfer past its first is
 defined: it takes an argument the self-tail call before it left, or writes a

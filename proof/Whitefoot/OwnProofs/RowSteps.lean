@@ -16,6 +16,8 @@ of the invariant, the shape of what a holder selects among them
 
 namespace Kernel
 
+variable {kw : KeyWidths}
+
 /-- The bindings an event writes a reference to: the reference variables it
 binds and an atomic statement's binding, which its begin binds to the
 object's state [SHARE-2]. -/
@@ -281,11 +283,11 @@ private theorem in_event_or_rest {α : Type} (xs ys : List α) (i : Nat) (x : α
       · exact .inr ⟨j, hj, by simp only [List.length_cons]; omega⟩
 
 private theorem event_at [DecidableEq Ty] (c : Ctx Ty) (es : List (Ev Ty)) (k : Nat) (st : AState Ty)
-    (i : Nat) (sa : SAccess Ty) (h : (nodeAccessesFrom c k st es)[i]? = some sa) :
+    (i : Nat) (sa : SAccess Ty) (h : (nodeAccessesFrom kw c k st es)[i]? = some sa) :
     ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (left right : List (SAccess Ty)),
       es = pre ++ e :: post ∧
-      evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) st) (k + pre.length) e = left ++ sa :: right ∧
-      i = (nodeAccessesFrom c k st pre).length + left.length := by
+      evAccesses kw c (pre.foldl (fun s ev => (evStep c s ev).1) st) (k + pre.length) e = left ++ sa :: right ∧
+      i = (nodeAccessesFrom kw c k st pre).length + left.length := by
   induction es generalizing k st i with
   | nil => simp [nodeAccessesFrom] at h
   | cons e es ih =>
@@ -686,10 +688,10 @@ theorem captureFold_positions (c : Ctx Ty) (val : Valuation) (act : ActId)
     (before : Nat → Option Store) (s : CaptureState Ty) (pre : List (Ev Ty)) :
     let a := pre.foldl (captureEvent c val act before) s
     a.index = s.index + pre.length ∧
-    a.accesses = s.accesses + (nodeAccessesFrom c s.index s.input pre).length ∧
+    a.accesses = s.accesses + (nodeAccessesFrom (keyWidths val) c s.index s.input pre).length ∧
     a.input = pre.foldl (fun st e => (evStep c st e).1) s.input ∧
-    ∀ tail, nodeAccessesFrom c s.index s.input (pre ++ tail) =
-      nodeAccessesFrom c s.index s.input pre ++ nodeAccessesFrom c a.index a.input tail := by
+    ∀ tail, nodeAccessesFrom (keyWidths val) c s.index s.input (pre ++ tail) =
+      nodeAccessesFrom (keyWidths val) c s.index s.input pre ++ nodeAccessesFrom (keyWidths val) c a.index a.input tail := by
   induction pre generalizing s with
   | nil => simp [nodeAccessesFrom]
   | cons e pre ih =>
@@ -702,7 +704,7 @@ theorem captureFold_positions (c : Ctx Ty) (val : Valuation) (act : ActId)
     · exact Nat.add_assoc _ _ _
     · intro tail
       rw [List.append_assoc]
-      exact congrArg (fun xs => evAccesses c s.input s.index e ++ xs) (ha tail)
+      exact congrArg (fun xs => evAccesses (keyWidths val) c s.input s.index e ++ xs) (ha tail)
 
 end
 
@@ -920,7 +922,7 @@ theorem RowRun.no_begin_of_state (d : RowRun C P Ty) {x : String} {t : Ty} {v : 
   | true =>
     let w := d.asWhole begins
     rcases mem with target | key
-    · exact begins.symm.trans (atomicSources_noLocalState w.atomic_sources param saved target root).1
+    · exact begins.symm.trans (atomicSources_noLocalState (kw := oneRead) w.atomic_sources param saved target root).1
     · have sources := stepRealizes_atomicSelectors w.stepRealized w.nodeAtNode
       simp only [atomicSelectors, Bool.and_eq_true] at sources
       have ok := List.all_eq_true.mp sources.2 _ param
@@ -1085,22 +1087,22 @@ end
 
 theorem RowRun.capturePositions (d : RowRun C P Ty) (pre : List (Ev Ty)) :
     let a := d.captures pre
-    a.index = pre.length ∧ a.accesses = (nodeAccesses d.context d.input pre).length ∧
+    a.index = pre.length ∧ a.accesses = (nodeAccesses d.widths d.context d.input pre).length ∧
     a.input = pre.foldl (fun st e => (evStep d.context st e).1) d.input ∧
-    ∀ tail, nodeAccesses d.context d.input (pre ++ tail) =
-      nodeAccesses d.context d.input pre ++ nodeAccessesFrom d.context a.index a.input tail := by
+    ∀ tail, nodeAccesses d.widths d.context d.input (pre ++ tail) =
+      nodeAccesses d.widths d.context d.input pre ++ nodeAccessesFrom d.widths d.context a.index a.input tail := by
   simpa only [Nat.zero_add, RowRun.captures, capturesThrough, nodeAccesses] using
     captureFold_positions d.context (d.R.val d.m d.f) d.f.act d.snapshot ⟨d.input, 0, 0, []⟩ pre
 
 /-- The accesses of the events made are the first of the program's node. -/
 theorem RowRun.accesses_within (d : RowRun C P Ty) :
-    nodeAccesses d.context d.input d.node.evs <+: nodeAccesses d.context d.input d.whole.evs := by
+    nodeAccesses d.widths d.context d.input d.node.evs <+: nodeAccesses d.widths d.context d.input d.whole.evs := by
   obtain ⟨tail, eq⟩ := d.within
   rw [← eq, (d.capturePositions d.node.evs).2.2.2 tail]
   exact List.prefix_append _ _
 
 theorem RowRun.access_count (d : RowRun C P Ty) :
-    (RowEvent.accesses d.events).length = (nodeAccesses d.context d.input d.node.evs).length := by
+    (RowEvent.accesses d.events).length = (nodeAccesses d.widths d.context d.input d.node.evs).length := by
   have checked := d.compared
   simp only [rowCompared, Bool.and_eq_true] at checked
   exact accessesMatch_length checked.1.1.2

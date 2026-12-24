@@ -61,10 +61,10 @@ theorem witness_kept {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : 
     (events : d.node.evs = pre ++ e :: post) (boundary : d.boundary pre s prior)
     (atBoundary : Witnessed d G s (d.captures pre).input) (hc : Carried d pre e h)
     (notBegin : ∀ n p guard, e ≠ .atomicBegin n p guard) {w : RowSelection Ty} (hw : WitnessIn d G s h w) :
-    ∀ n, n ≤ (evAccesses d.context (d.captures pre).input pre.length e).length →
+    ∀ n, n ≤ (evAccesses d.widths d.context (d.captures pre).input pre.length e).length →
       ∀ t, d.snapshot ((d.captures pre).accesses + n) = some t → WitnessIn d G t h w := by
   have prefixFacts := (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary
-  have total : (d.captures pre).accesses + (evAccesses d.context (d.captures pre).input pre.length e).length ≤
+  have total : (d.captures pre).accesses + (evAccesses d.widths d.context (d.captures pre).input pre.length e).length ≤
       (RowEvent.accesses d.events).length := by
     obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
     rw [d.toRowRun.access_count, events, splitAt (e :: post), hi, hn, List.length_append]
@@ -79,7 +79,7 @@ theorem witness_kept {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : 
     exact hw
   | succ n ih =>
     intro le t ht
-    have lt : n < (evAccesses d.context (d.captures pre).input pre.length e).length := by omega
+    have lt : n < (evAccesses d.widths d.context (d.captures pre).input pre.length e).length := by omega
     obtain ⟨x, hx⟩ := d.toRowRun.access_at ((d.captures pre).accesses + n) (by omega)
     have before : d.snapshot ((d.captures pre).accesses + n) = some x.before := by
       rw [← hx]
@@ -341,7 +341,7 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
     obtain ⟨w, hw⟩ := atBoundary h before valid
     have prefixFacts := (rowPrefixCorrespondence C P Ty d).2.1 _ u later after
     have count : (d.captures (pre ++ [e])).accesses =
-        (d.captures pre).accesses + (evAccesses d.context (d.captures pre).input pre.length e).length := by
+        (d.captures pre).accesses + (evAccesses d.widths d.context (d.captures pre).input pre.length e).length := by
       obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
       rw [(d.capturePositions (pre ++ [e])).2.1, splitAt [e], hi, hn]
       simp [nodeAccessesFrom]
@@ -567,7 +567,7 @@ theorem rowSelectorsApart : RowSelectorsApart := by
   · have hc := carried_of_unwritten atEvent unwritten survives
     obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondence C P Ty d).1 pre ⟨e :: post, events.symm⟩
     have atBoundary := witnesses pre s prior boundary
-    have le : left.length ≤ (evAccesses d.context (d.captures pre).input pre.length e).length := by
+    have le : left.length ≤ (evAccesses d.widths d.context (d.captures pre).input pre.length e).length := by
       rw [inside, List.length_append, List.length_cons]
       omega
     have snap : d.snapshot ((d.captures pre).accesses + left.length) = some x.before := by

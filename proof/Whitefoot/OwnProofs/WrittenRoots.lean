@@ -16,6 +16,8 @@ activation, or in the state a statement binding names then
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace WriteSource
 
 open WholeNames
@@ -68,11 +70,11 @@ private theorem Rooted.reads {xs : List (SAccess Ty)} (h : AllReads xs) : Rooted
 
 omit [DecidableEq Ty] in
 private theorem rooted_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
-    Rooted allow (resolveAccesses c a p) := .reads (allReads_resolve c a p)
+    Rooted allow (resolveAccesses kw c a p) := .reads (allReads_resolve c a p)
 
 omit [DecidableEq Ty] in
 private theorem rooted_leaf {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allow a) {l : Leaf Ty}
-    (place : ∀ p sp, l = .use p sp → allow p.root) : Rooted allow (leafAccesses c a l) := by
+    (place : ∀ p sp, l = .use p sp → allow p.root) : Rooted allow (leafAccesses kw c a l) := by
   cases l with
   | lit => exact .nil
   | use p mode =>
@@ -83,7 +85,7 @@ private theorem rooted_leaf {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allo
 omit [DecidableEq Ty] in
 private theorem rooted_leaves {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allow a) {ls : List (Leaf Ty)}
     (places : ∀ p ∈ ls.filterMap (fun | .use p _ => some p | .lit _ => none), allow p.root) :
-    Rooted allow (ls.flatMap (leafAccesses c a)) :=
+    Rooted allow (ls.flatMap (leafAccesses kw c a)) :=
   .flatMap fun _ hl => rooted_leaf good fun p _ eq =>
     places p (List.mem_filterMap.mpr ⟨_, hl, by rw [eq]⟩)
 
@@ -91,8 +93,8 @@ omit [DecidableEq Ty] in
 private theorem rooted_args {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allow a) {args : List (Arg Ty)}
     (places : ∀ p sp, Arg.own (.use p sp) ∈ args → allow p.root) :
     Rooted allow (args.flatMap fun
-      | .own l => leafAccesses c a l
-      | .ref p => resolveAccesses c a p) := by
+      | .own l => leafAccesses kw c a l
+      | .ref p => resolveAccesses kw c a p) := by
   refine .flatMap fun arg mem => ?_
   cases arg with
   | own l => exact rooted_leaf good fun p sp eq => places p sp (eq ▸ mem)
@@ -103,7 +105,7 @@ place the event names, of a location the state before it holds, or of a
 binding. -/
 private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty} {a : AState Ty}
     (good : Joins.Good allow a) (k : Nat) {e : Ev Ty} (places : ∀ p ∈ e.places, allow p.root) :
-    Rooted allow (evAccesses c a k e) := by
+    Rooted allow (evAccesses kw c a k e) := by
   have binder (y : String) : ∀ l ∈ [bindingLoc (Ty := Ty) y], allow l.root := by
     intro l hl
     rw [List.mem_singleton.mp hl]
@@ -117,7 +119,7 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
     have hr := h y hy
     cases y <;> exact hr
   have covered (l : Leaf Ty) (cov : List Nat) : Rooted allow (if l.consumes then
-      cov.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none⟩ : SAccess Ty) else []) := by
+      cov.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none, none⟩ : SAccess Ty) else []) := by
     split
     · exact .map fun i _ _ => binder _
     · exact .nil
@@ -219,7 +221,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 statement's state, is rooted at the binding of an atomic statement. -/
 theorem written_state (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (events : d.node.evs = pre ++ e :: post) {k : Nat} {sa : SAccess Ty}
-    (mem : sa ∈ evAccesses d.context (d.captures pre).input k e) (nonread : sa.kind ≠ .read)
+    (mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input k e) (nonread : sa.kind ≠ .read)
     {l : Loc Ty} (loc : l ∈ sa.locs) {y : String} (root : l.known.root = .state y) :
     y ∈ d.b.atomicBinders := by
   have here : e ∈ d.node.evs := by rw [events]; simp

@@ -759,7 +759,7 @@ private theorem CheckedCall.writtenMove
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
     (x : RowAccess d.toRowRun)
-    (lo : argumentStart d.context (d.captures d.node.evs.dropLast) e ≤
+    (lo : argumentStart d.widths d.context (d.captures d.node.evs.dropLast) e ≤
       (RowEvent.accesses x.prior).length) :
     x.before = x.after ∨ ∃ name,
       Arg.own (.use (wholeOf name) .move) ∈ callActuals e ∧
@@ -784,13 +784,13 @@ theorem CheckedCall.writtenRoot
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
-    (snapshot : d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast) e) = some now)
+    (snapshot : d.snapshot (argumentStart d.widths d.context (d.captures d.node.evs.dropLast) e) = some now)
     (root : Root) (avoid : ∀ name, Arg.own (.use (wholeOf name) .move) ∈ callActuals e →
       ownRoot d.context (wholeOf name) = some name → root ≠ .binding d.f.act name) :
     d.store.root? root = now.root? root := by
   obtain ⟨_, limit⟩ := CallAccess.bounds (r := d.toRowRun) (split_last last) callee 0
   obtain ⟨_, _, _, path, _⟩ := d.finalBoundary
-  have interval : CallReplay.Interval d (argumentStart d.context (d.captures d.node.evs.dropLast) e)
+  have interval : CallReplay.Interval d (argumentStart d.widths d.context (d.captures d.node.evs.dropLast) e)
       (RowEvent.accesses d.events).length now d.store :=
     ⟨snapshot, path.storeBefore, Nat.le_trans (Nat.le_add_right _ _) limit, Nat.le_refl _⟩
   apply interval.forward (fun u => u.root? root = now.root? root) rfl
@@ -810,7 +810,7 @@ private theorem CheckedCall.updateRoot {p : RPlace Ty} {actuals : List (Arg Ty)}
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args actuals 1)
     (last : d.node.evs.getLast? = some (.update p fa actuals ws))
-    (snapshot : d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast)
+    (snapshot : d.snapshot (argumentStart d.widths d.context (d.captures d.node.evs.dropLast)
       (.update p fa actuals ws)) = some now)
     (member : l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p)
     (chosen : RowComparison.Selected d.R.tc (d.R.val d.m d.f) before d.f.act G l sel)
@@ -955,7 +955,7 @@ private theorem CheckedCall.updateRead {p : RPlace Ty} {actuals : List (Arg Ty)}
     (selected : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some (.one dest))
     (matched : updateMatches d.context (d.R.val d.m d.f) d.store d.f.act d.input
       (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true) :
-    ∃ t, d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast)
+    ∃ t, d.snapshot (argumentStart d.widths d.context (d.captures d.node.evs.dropLast)
       (.update p fa actuals ws)) = some t ∧
       UpdateRead d.R.tc (d.R.rootTy d.st.frames before) before t d.store dest ty old
         (targetConsumed d.context p) := by
@@ -1142,7 +1142,7 @@ private theorem RowDone.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
   have noPart : namesPart p = false := by
     cases bad : namesPart p with
     | false => rfl
-    | true => simp [accessRejection, bad] at access
+    | true => simp [accessRejection, placeRejection, bad] at access
   have kept : p.steps.any StepR.isMeasure = false := by
     obtain ⟨_, _, _, _, _, _, _, _, _, measures, _⟩ := d.reached.1
     unfold measuresKept at measures
@@ -1350,7 +1350,7 @@ inductive FirstOperand (d : RowDone C P Ty) (before : Store) : Ev Ty → Prop wh
   | update {p : RPlace Ty} {fn : Nat} {xs : List (Arg Ty)} {writes : List (RPlace Ty)}
       {now : Store} {dest : Place} {ty : Ty} {old : Owned}
       (pending : d.ctl.pendingDest = [dest])
-      (snapshot : d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast)
+      (snapshot : d.snapshot (argumentStart d.widths d.context (d.captures d.node.evs.dropLast)
         (.update p fn xs writes)) = some now)
       (read : UpdateRead d.R.tc (d.R.rootTy d.st.frames before) before now d.store dest ty old
         (targetConsumed d.context p))
@@ -1761,7 +1761,7 @@ theorem CheckedCall.firstUpdate {p : RPlace Ty} {actuals : List (Arg Ty)}
       slotFilled d.R.tc before (d.R.rootTy d.st.frames before) dest = true) :
     FirstOperand d before (.update p fa actuals ws) ∧
       pendingPosition d.R.tc d.store (d.R.rootTy d.st.frames d.store) ty dest = true ∧
-      ∃ mid, d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast)
+      ∃ mid, d.snapshot (argumentStart d.widths d.context (d.captures d.node.evs.dropLast)
           (.update p fa actuals ws)) = some mid ∧
         UpdateRead d.R.tc (d.R.rootTy d.st.frames before) before mid d.store dest ty old
           (targetConsumed d.context p) ∧
@@ -1812,7 +1812,7 @@ private theorem CheckedCall.localArgument
     rw [decl] at fit
     exact fit
   have keep (t : Store)
-      (snapshot : d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast) e) = some t) :
+      (snapshot : d.snapshot (argumentStart d.widths d.context (d.captures d.node.evs.dropLast) e) = some t) :
       d.store.get? (Place.binding d.f.act x) = t.get? (Place.binding d.f.act x) := by
     apply StateProof.get?_of_same_root
     apply h.writtenRoot (d := d) last callee snapshot
@@ -1854,10 +1854,10 @@ private theorem CheckedCall.evaluation
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
     (cut : d.boundary d.node.evs.dropLast before prior)
-    (i : Nat) (snapshot : d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast) e +
-      (earlierAccesses d.context (d.captures d.node.evs.dropLast).input (callActuals e) i).length) = some now) :
+    (i : Nat) (snapshot : d.snapshot (argumentStart d.widths d.context (d.captures d.node.evs.dropLast) e +
+      (earlierAccesses d.widths d.context (d.captures d.node.evs.dropLast).input (callActuals e) i).length) = some now) :
     let a := d.captures d.node.evs.dropLast
-    let n := argumentStart d.context a e + (earlierAccesses d.context a.input (callActuals e) i).length
+    let n := argumentStart d.widths d.context a e + (earlierAccesses d.widths d.context a.input (callActuals e) i).length
     CallReplay.Evaluation d (d.R.rootTy d.st.frames now) a.accesses n
       (RowEvent.accesses d.events).length before now d.store := by
   obtain ⟨start, limit⟩ := CallAccess.bounds (r := d.toRowRun) (split_last last) callee i
