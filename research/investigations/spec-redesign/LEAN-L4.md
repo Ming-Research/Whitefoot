@@ -14202,7 +14202,7 @@ program, concurrent ones included, and take no open statement.
 
 - `SuspendedFramesAgree` takes the second invariant at the step's machine,
   since #1708 as part of the run before it (`R.AgreedRun m`). A valid reference of a waiting frame has a selection whose
-  target identity the store's address map knows (`RowShares.witness_of_shared`,
+  target identity the store's address map knows (`RowPop.witness_of_shared`,
   read in `Here.agrees`, `Here.references` and `Here.pending`). Without it a
   descriptor word on the way to a held target, such as the length a subscript
   was judged by, is not told apart from a primitive written in its place.
