@@ -173,9 +173,9 @@ private def shape (steps : List Tree) : List (List (String × String)) :=
       [("", "."), ("", "pages")]]
   | _ => false
 #guard shape [dot 10 "pages", at_ 20] == [[("", "."), ("", "pages")], [("", "["), ("atom", "k"), ("", "]")]]
-#guard match (readSource (.node "program" (judgedItems (linesBytes [
-    "fn run(p: &Paged<Item>, k: u64, j: u64) -> result: u64 reads(p) {", "  let r = &p^.pages[k][k..j];", "  return k;", "}"])))).fns.flatMap
-      typedExprs |>.findSome? fun x => match x.2 with
+private def runSrc : Source := readSource (.node "program" (judgedItems (linesBytes [
+  "fn run(p: &Paged<Item>, k: u64, j: u64) -> result: u64 reads(p) {", "  let r = &p^.pages[k][k..j];", "  return k;", "}"])))
+#guard match (runSrc.fns.flatMap typedExprs).findSome? fun x => match x.2 with
         | .node "expr" [.node "atom" [.node "borrow_expr" [_, .node "place" ks]]] => some (ks.drop 2)
         | _ => none with
   | some steps => shape steps == shape [dot 10 "pages", at_ 20, range 30]
@@ -253,22 +253,25 @@ theorem run_length_refused (h : pagedAt σ t = true) {path : List Nat} (word : p
 
 end Steps
 
+/-- The byte at which a step begins. -/
+def firstByte (s : Tree) : Option Nat := s.tokens.head?.map (·.start)
+
 /-- Rows that answer by where a step begins: an ordinary field at the byte 40
 by `i`, the container's cell at 20, the element's own paged field's page at 60,
 and the length of a run at 50. -/
 def rowsAt (i : Nat) : RowParams :=
   { PageSelectors.prm with
-    step := fun _ s => if Fixture.startOf s == some 40 then some i else none
-    subscript := fun _ s => if [some 20, some 60].contains (Fixture.startOf s) then some around else none
-    measure := fun _ s => if Fixture.startOf s == some 50 then some .elements else none }
+    step := fun _ s => if firstByte s == some 40 then some i else none
+    subscript := fun _ s => if [some 20, some 60].contains (firstByte s) then some around else none
+    measure := fun _ s => if firstByte s == some 50 then some .elements else none }
 
 private theorem shelf_paged : pagedAt shelves shelf = true := by decide +kernel
 private theorem paged_paged : pagedAt shelves paged = true := by decide +kernel
 
 private theorem cell_at {t : shelves.Ty} (i n : Nat) (sub : Subscript) (h : (rowsAt i).subscript deepSrc (at_ n) = some sub) :
     ∃ tc, shelves.rangeCells = some tc ∧ tc.subscript t = sub := by
-  have h' : (if [some 20, some 60].contains (Fixture.startOf (at_ n)) = true then some around else none) = some sub := h
-  by_cases c : [some 20, some 60].contains (Fixture.startOf (at_ n)) = true
+  have h' : (if [some 20, some 60].contains (firstByte (at_ n)) = true then some around else none) = some sub := h
+  by_cases c : [some 20, some 60].contains (firstByte (at_ n)) = true
   · rw [ite_eq_left c] at h'
     exact ⟨shelfCells, rfl, Option.some.inj h'⟩
   · rw [ite_eq_right c] at h'
@@ -281,7 +284,7 @@ private theorem item_plain (f : String) : pageStep shelves item (dot 40 f) = fal
 at its own index. -/
 theorem element_field_read : StepsSelect (rowsAt 1) deepSrc shelves shelf [dot 10 "pages", at_ 20, at_ 30, dot 40 "pages"] := by
   rw [at_selector shelf_paged]
-  refine ⟨by decide +kernel, rfl, page_of 20 (cell_at 1 20) (element_of 30 rfl (e := item) (by decide +kernel) ?_)⟩
+  refine ⟨by decide +kernel, rfl, page_of 20 (cell_at 1 20) (element_of 30 rfl (e := item) (show shelfCells.elem shelf = some item by decide +kernel) ?_)⟩
   rw [stepsSelect_cons (item_plain _)]
   refine ⟨?_, fun h => absurd (show false = true from h) (by decide), fun _ h => absurd rfl h⟩
   show ∀ i, some 1 = some i → (shelves.field item "pages").map (·.1) = some i
@@ -295,7 +298,7 @@ theorem element_field_misplaced :
   rw [at_selector shelf_paged]
   rintro ⟨_, _, run⟩
   obtain ⟨e, he, below⟩ := at_element 30 (at_page 20 run).2
-  have he' : some item = some e := (show shelves.element shelf = some item by decide +kernel).symm.trans he
+  have he' : some item = some e := (show shelfCells.elem shelf = some item by decide +kernel).symm.trans he
   cases he'
   rw [stepsSelect_cons (item_plain _)] at below
   have step : ∀ i, some 2 = some i → (shelves.field item "pages").map (·.1) = some i := below.1
@@ -305,7 +308,7 @@ theorem element_field_misplaced :
 theorem nested_page_read :
     StepsSelect (rowsAt 0) deepSrc shelves shelf [dot 10 "pages", at_ 20, at_ 30, dot 40 "deep", dot 45 "pages", at_ 60] := by
   rw [at_selector shelf_paged]
-  refine ⟨by decide +kernel, rfl, page_of 20 (cell_at 0 20) (element_of 30 rfl (e := item) (by decide +kernel) ?_)⟩
+  refine ⟨by decide +kernel, rfl, page_of 20 (cell_at 0 20) (element_of 30 rfl (e := item) (show shelfCells.elem shelf = some item by decide +kernel) ?_)⟩
   rw [stepsSelect_cons (item_plain _)]
   refine ⟨?_, fun h => absurd (show false = true from h) (by decide), fun _ _ step hs => ?_⟩
   · show ∀ i, some 0 = some i → (shelves.field item "deep").map (·.1) = some i
