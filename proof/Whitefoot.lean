@@ -334,6 +334,8 @@ import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.ConcurrencyProof.JoinLaunch
 import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.JoinAvailable
+import Whitefoot.ConcurrencyProof.StepEvents
+import Whitefoot.ConcurrencyProof.LaunchAccesses
 import Whitefoot.ConcurrencyProof.JoinReduce
 import Whitefoot.ConcurrencyProof.ReplaySides
 import Whitefoot.ConcurrencyProof.ReplayEntry
@@ -392,6 +394,7 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.ConcurrencyProof.StepCounts
+import Whitefoot.ConcurrencyProof.StrandSteps
 import Whitefoot.ConcurrencyProof.StepOrders
 import Whitefoot.ConcurrencyProof.StepKeeps
 import Whitefoot.ConcurrencyProof.StepSquare
@@ -659,6 +662,7 @@ import Whitefoot.OwnProofs.WaitingValid
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
 import Whitefoot.OwnProofs.StepSharesCalls

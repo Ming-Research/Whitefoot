@@ -91,9 +91,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   from EFF-5, `tailArgsFromParams` from FN-10, `rowsCover` from EFF-1,
   `writesFromRows` from EFF-2 (part L6), and `callsTyped` from FN-1 (parts L3
   and L6) and GRAM-8 (part L2). `accepted` is acceptance's, so the field
-  takes it. `StatementObjectsLive` is part L12's `HeldObjectsLive` where the
-  handles are counted (#827, #1884). #1877 owes the conjuncts from the other
-  judgments and the map between the two views' nodes; #1891 owes the calls
+  takes it. That the objects atomic statements hold live is no field:
+  `reached_of_realizes` proves it with the count of handles, from `realizes`,
+  `holds`, `constants`, `handles`, `walks` and `starts`. #1877 owes the
+  conjuncts from the other judgments and the map between the two views' nodes; #1891 owes the calls
   that this chapter's rows are too coarse to separate. `measuresKept` follows
   from no judgment: it refuses a reference to a measure, which TYPE-2 allows
   (#1897). In `apartGround`, #814 owes that the compared paths' places do not
@@ -215,8 +216,9 @@ structure StatePremises : Prop where
   derivation, part L10 for a certificate's steps, #508).
 - `faithful`: a step from a machine whose trace has no race reaches one
   whose execution is faithful to the sites and views: the effect cover of
-  its trace (parts L4 and L6), the sites and the places its frames name
-  (parts L2 and L4, #1882), and the count of handles on the store
+  its trace (parts L4 and L6), the sites and the places its frames name,
+  none of them a member's copy of a cell (parts L2 and L4, #1882), and the
+  count of handles on the store
   (`HandlesCountedIn`), which part L4 gives (#1798, `countHandles`) where
   the frames agree (#814) and the rows keep handles (#1225); #827 proves the
   liveness of held objects from that count.

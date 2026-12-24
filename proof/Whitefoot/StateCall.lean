@@ -96,7 +96,7 @@ def CallInfo.carriedPosts {σ : StateSetting} (info : CallInfo σ) : List Stated
     (σ.carriedClause c).2.substMany
       [((σ.carriedClause c).1, if x == info.contract.result then Term.name x else .deref (.name x))]
 
--- spec REL-3 35503342afb4244a
+-- spec REL-3 4a404f549b5621e9
 /-- What each exit of a function's body owes for the type invariants REL-3
 gives as postconditions: each clause a call's continuation adds
 (`CallInfo.carriedPosts`), which has no route, so every exit owes it. `info`
@@ -278,7 +278,7 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
         ((st.tyOf ref).bind σ.referent).any fun ty =>
           row.typedAt σ ty && ts.all fun t =>
             (st.versionType t.root t.path).any fun backing =>
-              if t.capture == .plain then σ.sameTy backing ty
+              if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
               else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el)) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&
     !State.madeByTransfer (info.site ++ " ") &&
