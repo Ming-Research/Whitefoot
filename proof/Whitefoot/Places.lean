@@ -820,7 +820,7 @@ def descriptor (st : Store) (q : Place) : Option (Nat × Nat × Nat) :=
 
 -- spec WIN-1 08ea06c4ed762eff
 -- spec WIN-2 eb711f57bdc99c4e
--- spec REF-4 570895ebd6543f08
+-- spec REF-4 7eab24e2fdbcf082
 /-- What one step selects from a selection. A subscript selects the element
 at its logical offset, at the slot the type's subscript cell gives from the
 stored `head` and `cap`, or the element of a range at that offset; a range its

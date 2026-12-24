@@ -1187,6 +1187,9 @@ impl<'unit> Checker<'_, 'unit> {
         )
     }
 
+    /// The borrow of the place under `place_node`, or of the storage below its
+    /// written prefix `supplied_suffixes`: the base a direct access selects,
+    /// which forms no reference [OP-4].
     #[allow(clippy::too_many_arguments)]
     pub(super) fn check_place_borrow_through(
         &mut self,
@@ -1222,6 +1225,7 @@ impl<'unit> Checker<'_, 'unit> {
             .declarations
             .tree
             .children_with(place_node, Production::Psuffix)?;
+        let forms_reference = supplied_suffixes.is_none();
         let suffixes = supplied_suffixes.unwrap_or(&suffixes);
         let written_suffixes = suffixes;
         let written_deref = self.types.declarations.tree.reference_step(suffixes)? == Some(0);
@@ -1552,6 +1556,7 @@ impl<'unit> Checker<'_, 'unit> {
                     crate::semantic::CheckedSegmentSource::Element(place),
                     element,
                     carried,
+                    forms_reference,
                     Some(local),
                     bindings,
                     loop_depth,
@@ -1615,6 +1620,7 @@ impl<'unit> Checker<'_, 'unit> {
                 }),
                 element,
                 carried,
+                forms_reference,
                 root_binding.as_ref(),
                 bindings,
                 loop_depth,
@@ -1862,6 +1868,7 @@ impl<'unit> Checker<'_, 'unit> {
         base: crate::semantic::CheckedSegmentSource,
         element: crate::semantic::CheckedElement,
         mut carried: super::expressions::flat_storage::CarriedOperands,
+        forms_reference: bool,
         root_binding: Option<&LocalBinding>,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         loop_depth: usize,
@@ -1909,14 +1916,16 @@ impl<'unit> Checker<'_, 'unit> {
         };
         let run = self.named_places(root_binding, &formed);
         let places = run.below([step]);
-        if matches!(segment, crate::semantic::CheckedSegmentSelect::Page(_)) {
-            // [REF-4] a page's initialized extent is selected by the current
-            // length word; forming the ordinary slice reads that word.
-            for path in self.effect_paths_for_descriptor(&run, bindings, CheckedMeasure::Length) {
+        // [REF-4, OP-4] the length the selection reads: a page's, wherever it
+        // is selected, and a segment's or the segment count where a reference
+        // is formed, which captures it.
+        if let Some(length) = segment.length_read(forms_reference) {
+            let length = run.below(length);
+            for path in self.effect_paths_for_place(&length, bindings) {
                 carried.effects.add_read(path);
             }
             carried.accesses.push(PlaceAccess {
-                place: run.below([PlaceStep::Measure(CheckedMeasure::Length)]),
+                place: length,
                 selected: false,
             });
         }
@@ -1925,6 +1934,7 @@ impl<'unit> Checker<'_, 'unit> {
             carrier: self.types.declarations.tree.path(carrier)?.clone(),
             root: base,
             segment,
+            forms_reference,
             element,
             element_type,
         };

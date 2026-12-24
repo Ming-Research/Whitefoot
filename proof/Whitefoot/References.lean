@@ -433,7 +433,7 @@ def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRej
     | _ => none
 
 -- spec REF-4 2052a12aafd414e3
--- spec REF-4 570895ebd6543f08
+-- spec REF-4 7eab24e2fdbcf082
 /-- The bases of each segment index, selector `all` and page selection a
 formation newly writes: a segment index and `all` go over a run of segments
 (`segmented`), and a page selection over paged storage (a positive

@@ -1,14 +1,17 @@
 # A segment reference's formation and an enum with no variant (#1904)
 
 What the active compiler and the new checker did on 2026-12-23 with two cases
-`spec/next/kernel-spec.md` leaves open. The programs ran in CI on commit
+`spec/next/kernel-spec.md` then left open. Both are since settled. REF-4 of
+both specifications states that forming `&s[i]` reads `s[i].len` and forming
+`&s.all` reads `s.len`, and a type with no variant gives no range fact
+(STATE-2 of the draft). The tables below show the state before that. The programs ran in CI on commit
 91de058ad (run 51461556707) and on 47e93d7d8 (run 51460370753).
 
 ## A statement that replaces the whole, then `&s.all`
 
-`&s[i]` and `&s.all` capture a length at formation. [REF-4] states a read for
+`&s[i]` and `&s.all` capture a length at formation. [REF-4] stated a read for
 a page's formation, `p.len`, and none for these two, so a statement that
-replaces all of `s` and the formation after it have no conflicting access.
+replaced all of `s` and the formation after it had no conflicting access.
 
 ```wf
 fn slow(n: u64) -> r: u64 pure {
@@ -57,7 +60,7 @@ lowering's own storage check is what keeps the emitted program right. No
 emitted program that computes a wrong value was found.
 
 A function that forms `&s^[i]` or `&s^.all` and passes it to a `pure`
-function is accepted with the row `pure` by both (run 51459271664).
+function was accepted with the row `pure` by both (run 51459271664).
 
 ## A `Box`'s content has no such gap
 
@@ -104,15 +107,15 @@ fn main() -> status: std::process::ExitStatus pure {
 | the two values as parameters | rejected, OP-4 | accepted |
 | the unproved subscript after the arms join | rejected, OP-4 | rejected, OP-4 |
 
-The new checker gives the tag of such a value the range 0 to -1, which is a
-contradiction, so every obligation in a problem that names the tag is proved.
-[STATE-2] states no fact for a type with no variant, [DER-1] reads as an empty
+The new checker gave the tag of such a value the range 0 to -1, which is a
+contradiction, so every obligation in a problem that named the tag was proved.
+[STATE-2] stated no fact for a type with no variant, [DER-1] read as an empty
 range, and the Lean model gives no fact. No value of the type can be made, so
-the accepted subscript is never reached. The contradiction did not pass a join.
+the accepted subscript was never reached. The contradiction did not pass a join.
 
 ## Downstream functions a stated read would reject
 
-If forming `&s[i]` reads `s[i].len` and forming `&s.all` reads `s.len`, a
+Since forming `&s[i]` reads `s[i].len` and forming `&s.all` reads `s.len`, a
 function is newly rejected when it forms one through a reference parameter and
 its row covers neither. The sources of three programs were searched for
 `Segments`, `box_segments_filled` and `.all` in their `.wf` files, at the main

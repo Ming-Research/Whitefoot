@@ -2706,10 +2706,15 @@ pub(super) fn collect_operand_reads(
         // index and endpoint atoms, which are this expression's own children
         // and are walked below [REF-1, REF-4].
         CheckedExpression::BorrowAddressed { .. } => {}
-        CheckedExpression::BorrowSegment { root, segment, .. } => {
-            if matches!(segment, super::CheckedSegmentSelect::Page(_)) {
+        CheckedExpression::BorrowSegment {
+            root,
+            segment,
+            forms_reference,
+            ..
+        } => {
+            if let Some(length) = segment.length_read(*forms_reference) {
                 let (root, mut path) = root.place();
-                path.push(PlaceStep::Measure(CheckedMeasure::Length));
+                path.extend(length);
                 read(footprint, places.resolve(root, &path));
             }
         }

@@ -110,9 +110,10 @@ impl State<'_> {
             }
             IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
             // Naming a referent reads and writes none of it [REF-1], only
-            // what selects it.
+            // what selects it and the length a segment reference captures.
             IrAnalysisInstruction::Borrow { place, .. } => {
                 self.selecting_accesses(*place, point, subscripts, &mut accesses)?;
+                self.captured_length(*place, point, subscripts, &mut accesses)?;
             }
             // A compiler-derived release is no access of the construct table
             // [STOR-3, GRAM-13], and the other kinds compute from values the
@@ -169,24 +170,7 @@ impl State<'_> {
                     place: self.accessed(ir_place.base, &[]),
                     argument: None,
                 }),
-                IrStep::Page(_) => {
-                    let paged = match self.place_naming(place, point, position)? {
-                        Some(naming) => self.named_node(&naming, subscripts)?,
-                        None => None,
-                    };
-                    let Some(paged) = paged else {
-                        accesses.push(Access {
-                            kind: AccessKind::Read,
-                            place: Accessed::Unresolved {
-                                within: Some(self.reachable_roots(place)),
-                            },
-                            argument: None,
-                        });
-                        continue;
-                    };
-                    let length = self.below_node(paged, &[Raw::Measure(CheckedMeasure::Length)], subscripts)?;
-                    self.placed_accesses(AccessKind::Read, &length, None, accesses);
-                }
+                IrStep::Page(_) => self.length_read(place, point, position, subscripts, accesses)?,
                 IrStep::Index { offset, .. } if self.is_key(offset) => {
                     self.key_accesses(offset, subscripts, accesses)?;
                 }
@@ -199,6 +183,62 @@ impl State<'_> {
                 | IrStep::Measure(_) => {}
             }
         }
+        Ok(())
+    }
+
+    /// The length that forming a reference to the last run `place` selects
+    /// reads: `s[i].len` for `&s[i]`, and `s.len`, which every write that can
+    /// change the total covers, for `&s.all` [REF-4]. A direct access through
+    /// the same selection captures no length and reads none [OP-4].
+    fn captured_length(
+        &mut self,
+        place: IrPlaceId,
+        point: Point,
+        subscripts: Subscripts,
+        accesses: &mut Vec<Access>,
+    ) -> Result<(), StateFailure> {
+        let form = self.form;
+        let steps = &form.analysis.places[place.index()].steps;
+        let measured = match steps.last() {
+            Some(IrStep::All) => steps.len() - 1,
+            Some(IrStep::Index { .. })
+                if matches!(
+                    self.place_type(point, place, steps.len() - 1)?,
+                    Some(CheckedType::Segments { .. })
+                ) =>
+            {
+                steps.len()
+            }
+            _ => return Ok(()),
+        };
+        self.length_read(place, point, measured, subscripts, accesses)
+    }
+
+    /// The read of the length of what the first `keep` steps of `place` name.
+    fn length_read(
+        &mut self,
+        place: IrPlaceId,
+        point: Point,
+        keep: usize,
+        subscripts: Subscripts,
+        accesses: &mut Vec<Access>,
+    ) -> Result<(), StateFailure> {
+        let measured = match self.place_naming(place, point, keep)? {
+            Some(naming) => self.named_node(&naming, subscripts)?,
+            None => None,
+        };
+        let Some(measured) = measured else {
+            accesses.push(Access {
+                kind: AccessKind::Read,
+                place: Accessed::Unresolved {
+                    within: Some(self.reachable_roots(place)),
+                },
+                argument: None,
+            });
+            return Ok(());
+        };
+        let length = self.below_node(measured, &[Raw::Measure(CheckedMeasure::Length)], subscripts)?;
+        self.placed_accesses(AccessKind::Read, &length, None, accesses);
         Ok(())
     }
 
