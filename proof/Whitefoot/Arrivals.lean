@@ -99,17 +99,32 @@ def arrivalSteps {P : Type} (l : List (Machine P)) : List (StepArrival P × Mach
     | some m => (arrivalsAt l j).map (·, m)
     | none => []
 
-/-- The place in `store` of each root of activation `act`. A root that stands
-for what a reference of the activation points to, a reference parameter's
-referent or the state an atomic statement's handle reaches, is named by
-`referent` with the binding that holds that reference, and is where that
-reference points, for a run of elements the place it was taken of [REF-4];
-any other root is the activation's binding of its name. -/
-def placesAt (store : Store) (act : ActId) (referent : String → Option String) (r : String) :
+/-- Whether a binding's name is one a statement declares, which carries the
+statement's position (`binderName`), and no parameter's, which is the source
+name alone: `@` is in no source name. -/
+def declaredInBody (x : String) : Bool := x.toList.contains '@'
+
+/-- The store whose reference in the binding `x` gives the place a root stands
+for. A parameter's referent is the place the call passed, whatever the body
+binds the parameter to later [REF-1, STATE-6], so it is read at the
+activation's entry. An atomic statement's binding has no value there, and no
+statement binds it again [SHARE-2], so it is read at the point. -/
+def referentStore (entry store : Store) (x : String) : Store :=
+  if declaredInBody x then store else entry
+
+/-- The place in `store` of each root of activation `act`, whose entry store
+is `entry`. A root that stands for what a reference of the activation points
+to is named by `referent` with the binding that holds that reference: a
+reference parameter's referent is where that reference pointed at the
+activation's entry, and the state an atomic statement's handle reaches is
+where its binding points (`referentStore`), for a run of elements the place it
+was taken of [REF-4]. Any other root is the activation's binding of its
+name. -/
+def placesAt (entry store : Store) (act : ActId) (referent : String → Option String) (r : String) :
     Option Place :=
   match referent r with
   | some x =>
-    match store.get? (Place.binding act x) with
+    match (referentStore entry store x).get? (Place.binding act x) with
     | some (.ref q _) => some q
     | some (.range b _ _) => some b
     | _ => none
@@ -199,8 +214,9 @@ def arrivalRead {P : Type} (σ : StateSetting) (hist : Array Event → σ.Histor
     (referent : String → Option String) (w : Option (ArrivalState P)) (s : StrandId) (f : Frame P)
     (m : Machine P) : ArrivalAt σ :=
   let r := w.bind fun w => w.get s f.act
-  { store := m.store, entry := (r.map (·.entry)).getD m.store, history := hist m.trace,
-    place := placesAt m.store f.act referent, took := fun j => r.bind fun r => r.took.lookup j }
+  let entry := (r.map (·.entry)).getD m.store
+  { store := m.store, entry, history := hist m.trace,
+    place := placesAt entry m.store f.act referent, took := fun j => r.bind fun r => r.took.lookup j }
 
 /-- The arrivals of an execution whose machines `l` lists from its start, each
 with its point and what STATE-1 reads of it, from the records after its
