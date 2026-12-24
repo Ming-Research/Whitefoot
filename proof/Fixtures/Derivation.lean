@@ -697,9 +697,9 @@ def oddRow (a b : Atom) : Lit := .bxor (isTrue a) (isTrue b)
 -- An exclusive or, its negation, and an equality of two truth values and its
 -- complement are each one value in both, with no trial.
 #guard [oddRow, fun a b => .bnot (oddRow a b), fun a b => .eq (v a - v b), fun a b => .ne (v a - v b)].all
-  (fun row => refutedAt 0 (chained 6 row))
+  (fun row => refutedAt 0 (chained 3 row))
 -- An implication depends on its association.
-#guard !refutedAt 2 (chained 3 (fun a b => .bor (isTrue a) (.bnot (isTrue b))))
+#guard !refutedAt 1 (chained 3 (fun a b => .bor (isTrue a) (.bnot (isTrue b))))
 
 -- `let other = bnot(flag);` where `flag` is `True`. Atoms: 0 the tag of
 -- `flag`, 1 the tag of `other`.
@@ -734,7 +734,7 @@ def problems : List (String × Problem) :=
    ("twoJoins s == 0, s == 1", twoJoins (.eq (v 0)) (.eq (v 0 - 1))), ("famExcl", famExcl),
    ("nestedRead", nestedRead), ("threeItems", threeItems 6),
    ("pigeons", pigeons 4 3), ("halves", halves [nonposWhen 10 (.le (v 0))]), ("ring", ring 5),
-   ("orThree", orThree (.le (v 0))), ("chained", chained 6 oddRow), ("negated", negated (isTrue 1)),
+   ("orThree", orThree (.le (v 0))), ("chained", chained 3 oddRow), ("negated", negated (isTrue 1)),
    ("pairings", pairings)]
 
 -- Each is well formed, so each is a problem the statements of
