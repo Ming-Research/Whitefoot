@@ -57,3 +57,23 @@ jobs:
             "$wf" --graph "$2" --entry "$3" --emit-llvm -o /dev/null > "$t/e" 2>&1; said "$1 entry" $? "$t/e"
           done
           exit $bad
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: library, target: --lib, filters: 'driver:: semantic::'}
+          - {name: corpus, target: --test corpus, filters: 'conformance:: doc_examples::'}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests
+        run: |
+          sh .github/host-toolchain.sh start clang
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate ${{ matrix.target }} --no-run --locked --offline > "$RUNNER_TEMP/b" 2>&1 || { grep -A14 '^error' "$RUNNER_TEMP/b" | head -200; exit 1; }
+          sh .github/host-toolchain.sh wait clang | tail -2
+          set +e
+          perl .github/run-check.pl tmp-test cargo test --manifest-path compiler/Cargo.toml --profile gate ${{ matrix.target }} --locked --offline -- ${{ matrix.filters }} > "$RUNNER_TEMP/t" 2>&1; code=$?
+          grep '^test result' "$RUNNER_TEMP/t"; sed -n '/^failures:/,$p' "$RUNNER_TEMP/t" | cut -c1-1500 | head -300; exit $code
