@@ -419,8 +419,8 @@ def EveryDescribed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Mach
 
 /-- The symbolic code of an accepted program read truly is formed: `srcCode`
 orders its points, and each transfer is formed in the states before it.
-Acceptance asks the second itself (`codeFormed_of`), so what is to be proved
-is the order. -/
+Acceptance asks the second itself (`codeFormed_of`), so what a proof adds is
+the order. -/
 def AcceptedCodeFormed : Prop :=
   ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     CodeFormed (R.setting src) (R.symbolic src) (R.derives src)

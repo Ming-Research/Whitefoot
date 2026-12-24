@@ -163,7 +163,7 @@ needs. Each goes to the item whose statement or proof has what gives it.
 | `ExitSources` | the callee's run to its end, where `EntriesAndReturns` derives the postconditions a return gives. No statement changes: its proof meets the premise | #1912 |
 | `FrameSources`, at the frames of a run (`LocalDerivationSound`) | the reads of chapter 7's questions, and the lemma that proves `ReadSources` | #1880 |
 | `WriteGives`, a part of `ActTaken` | `RowTakesActs` for a row's writes, `EntriesAndReturns` for the acts about a call | #1911, #1912 |
-| `TransfersFormed` | `Accepts.complete`, whose part `unformedSteps` asks it at every point of the order, with the order. `acceptedCodeFormed` gives `CodeFormed`, and `accepted_wellFormed` that under `StateLaws` every state of the code is well formed | #1910 gives both; #1205 states `TransfersFormed` from them |
+| `TransfersFormed` | `Accepts.complete`, whose part `unformedSteps` asks it at every point of the order, with the order. `acceptedCodeFormed` gives `CodeFormed`, and `accepted_states` that under `StateLaws` every point of the order has a well-formed state | #1910 gives both; #1967 states `TransfersFormed` from them, unless the statement is on main when #1910 merges |
 | `MeasuresTyped` | the types of the values a covered state names, along the induction that proves `StepStaysCovered`, whose every point ends with the measures its relations read | #1967 |
 
 Three boundaries go with these statements.
@@ -250,7 +250,7 @@ owners read their conclusions, and they take these.
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | `holds`, from `RunningCovered`, `LocalDerivationSound` and `QueryAgrees`; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites` and `component`, which `RowsRead` asks to be the source's; the slots a segment, a page or a window part of a row selects, `rowSlots`, which `RowsRead` asks to be those of `rangeCells`; the fields, slots and measures, which `PlacesRead` asks to be the ones the rows select; `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
 | #1881 | the statements of the five pieces and the proof that they give the order of the symbolic code's points, the description and the exclusion of `.operations` stops for executions that reach no parallel group (`piecesDescribe`); the judgments of the states acceptance reads; the conditions a true reading meets (`StateReading`) | #1910 to #1914: the pieces; #1915: groups run in order; #893: overlapped groups and `StepStaysCovered`; #762: the conditions of every source, and the reads of a type invariant |
-| #1910 | `AcceptedCodeFormed`, proved with the order of `srcCode`'s points (`SymCode.Ordered`), and `accepted_wellFormed` | none |
+| #1910 | `AcceptedCodeFormed`, proved with the order of `srcCode`'s points (`SymCode.Ordered`), and `accepted_states` | none |
 | #1911 | `RowTakesActs`, `ClauseReadsAvailable`, `AcceptedOperationsDefined` | #1914: what it takes of other sources |
 | #1912 | `EntriesAndReturns`, with `ExitSources` in its proof | #1911, #1914: what it takes of rows, reads and other sources |
 | #1913 | `JoinsAndHeaders` | #1910, #1911, #1914: what it takes of them |

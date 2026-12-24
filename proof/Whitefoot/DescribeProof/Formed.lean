@@ -9,7 +9,7 @@ import Whitefoot.StateProof.Extend
 `srcCode` lists no point twice and orders every point of its table
 (`ordered`), so with acceptance's own check of each transfer the code is
 formed (`acceptedCodeFormed`), and every state it computes is well formed
-(`accepted_wellFormed`).
+(`accepted_states`).
 -/
 
 namespace Kernel.DescribeProof.Formed
@@ -1203,6 +1203,85 @@ theorem applyAll_wellFormed
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     exact applyAll_wellFormed step rest (st.perform a) (step st a wf formed.1).2 formed.2
 
+theorem transfer_some {P : Type} (derives : State σ → Obligation → Bool) (lookup : P → Option (State σ))
+    (into : Into σ P) (h : ∀ d ∈ into.deps, ∃ s, lookup d = some s) :
+    ∃ st, transfer σ derives lookup into = some st := by
+  have one : ∀ d ∈ into.deps, ∀ g : State σ → State σ, ∃ st, (lookup d).map g = some st := by
+    intro d hd g
+    obtain ⟨s, hs⟩ := h d hd
+    exact ⟨g s, by rw [hs]; rfl⟩
+  cases into with
+  | entry sig => exact ⟨_, rfl⟩
+  | step p acts => exact one p (by simp [Into.deps]) _
+  | header p acts hd => exact one p (by simp [Into.deps]) _
+  | continuation p before info after => exact one p (by simp [Into.deps]) _
+  | invariant p acts inv site => exact one p (by simp [Into.deps]) _
+  | join j f ins =>
+    obtain ⟨fs, hf⟩ := h f (by simp [Into.deps])
+    have all : ∀ (l : List (P × List (Act σ))), (∀ x ∈ l, ∃ s, lookup x.1 = some s) →
+        ∃ sts, l.mapM (fun (p, acts) => (lookup p).map (·.applyAll acts)) = some sts := by
+      intro l
+      induction l with
+      | nil => intro _; exact ⟨[], rfl⟩
+      | cons x rest ih =>
+        intro each
+        obtain ⟨s, hs⟩ := each x List.mem_cons_self
+        obtain ⟨sts, hsts⟩ := ih fun y hy => each y (List.mem_cons_of_mem _ hy)
+        exact ⟨s.applyAll x.2 :: sts, by simp [List.mapM_cons, hs, hsts]⟩
+    obtain ⟨sts, hsts⟩ := all ins fun x hx => h x.1 (by
+      simp only [Into.deps, List.mem_cons, List.mem_map]
+      exact .inr ⟨x, hx, rfl⟩)
+    exact ⟨join σ j fs sts, by simp only [transfer, hf, hsts]⟩
+
+/-- Every point of the order of an accepted program's code has a state. -/
+theorem accepted_stated (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
+    ∀ p ∈ SymCode.order (R.symbolic src), ∃ st, stateAt (R.symbolic src) (R.derives src) p = some st := by
+  have order := ordered R src accepts reads
+  generalize R.symbolic src = c at order ⊢
+  obtain ⟨_, before, _⟩ := order
+  let derives := R.derives src
+  let next := fun (acc : List (SPt × State (R.setting src))) (p : SPt) =>
+    match transfer (R.setting src) derives (fun q => acc.lookup q) (SymCode.into c p) with
+    | some st => (p, st) :: acc
+    | none => acc
+  have unfolded : statesOf c derives = (SymCode.order c).foldl next [] := by
+    unfold statesOf
+    congr 1
+    funext acc p
+    simp only [next]
+    cases transfer (R.setting src) derives (fun q => acc.lookup q) (SymCode.into c p) <;> rfl
+  have all : ∀ (post pre : List SPt), SymCode.order c = pre ++ post →
+      (∀ p ∈ pre, ∃ st, (pre.foldl next []).lookup p = some st) →
+      ∀ p ∈ pre ++ post, ∃ st, ((pre ++ post).foldl next []).lookup p = some st := by
+    intro post
+    induction post with
+    | nil => intro pre _ has; simpa using has
+    | cons p rest ih =>
+      intro pre split has
+      have here : SymCode.order c = (pre ++ [p]) ++ rest := by rw [split]; simp
+      have := ih (pre ++ [p]) here ?_
+      · simpa using this
+      intro q hq
+      rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
+      obtain ⟨new, result⟩ := transfer_some derives (fun q => (pre.foldl next []).lookup q) (SymCode.into c p)
+        fun d hd => has d (before pre p rest split d hd)
+      have step : next (pre.foldl next []) p = (p, new) :: pre.foldl next [] := by
+        simp only [next, result]
+      rw [step]
+      by_cases same : q = p
+      · subst same
+        exact ⟨new, by simp [List.lookup]⟩
+      · have : (q == p) = false := by simpa using same
+        simp only [List.lookup, this]
+        refine has q ?_
+        rcases List.mem_append.1 hq with h | h
+        · exact h
+        · exact absurd (List.mem_singleton.1 h) same
+  intro p hp
+  change ∃ st, (statesOf c derives).lookup p = some st
+  rw [unfolded]
+  exact all (SymCode.order c) [] rfl (fun _ h => by cases h) p hp
+
 /-- Every state the symbolic code of an accepted program computes is well
 formed. -/
 theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
@@ -1414,6 +1493,16 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
   change (statesOf c derives).lookup p = some st at h
   rw [unfolded] at h
   exact all (SymCode.order c) [] rfl (by simp) p st h
+
+/-- Every point of the order of an accepted program's code has a well-formed
+state. -/
+theorem accepted_states (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) :
+    ∀ p ∈ SymCode.order (R.symbolic src),
+      ∃ st, stateAt (R.symbolic src) (R.derives src) p = some st ∧ st.WellFormed = true := by
+  intro p hp
+  obtain ⟨st, h⟩ := accepted_stated R src accepts reads p hp
+  exact ⟨st, h, accepted_wellFormed R src accepts reads laws p st h⟩
 
 end DescribeProof.Formed
 
