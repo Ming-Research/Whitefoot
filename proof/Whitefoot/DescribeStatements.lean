@@ -245,7 +245,7 @@ abbrev Way (src : SourceProgram) (p : SPt) (a : ArrivalAt (R.setting src)) (befo
 
 /-- The records of the arrivals of an execution, up to its newest machine. -/
 def recordsOf (src : SourceProgram) (ms : List (Machine SourcePt)) : Option (ArrivalState SourcePt) :=
-  (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (fromStart ms))[ms.length - 1]?
+  (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens (fromStart ms))[ms.length - 1]?
 
 /-- A frame of a strand of an execution's newest machine, read as an arrival
 (`arrivalRead`). -/
@@ -269,7 +269,7 @@ history and where the activation's roots are there. -/
 def AtMachine (src : SourceProgram) (ms : List (Machine SourcePt)) (act : ActId) (a : ArrivalAt (R.setting src)) :
     Prop :=
   ∃ n ∈ ms, a.store = n.store ∧ a.history = R.history src n.trace ∧
-    a.place = placesAt a.entry n.store act referentBinding
+    a.place = placesAt a.entry [] act referentBinding
 
 /-- A symbolic run of activation `act` of strand `s` that reads the execution
 `ms`: it begins at an activation's entry in one of its machines, goes on by

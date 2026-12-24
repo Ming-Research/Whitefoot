@@ -303,7 +303,10 @@ private def placedProblems (current : Bool) : List String :=
         | none => ["no state"]
         | some st =>
           let read := arrivalRead _ F.hist F.referent (some k.records) sf.1 sf.2 m
-          let placed := if current then { read with place := placesAt m.store m.store sf.2.act F.referent } else read
+          let now := fun r => match F.referent r with
+            | some x => referredPlace m.store sf.2.act x
+            | none => read.place r
+          let placed := if current then { read with place := now } else read
           let w := (k.wits.lookup sf.2.act).getD { last := sf.2.point }
           (checkCovers _ st placed (witnessValuation src read sf.2.act sf.2.point w) fun _ => "").problems
     match machines code with

@@ -137,11 +137,11 @@ def visit (prev m : M) (records : ArrivalState Pt) (old : Wits) (ok : Bool) : Sn
   ⟨m, records, wits, ok && runningAll m (checkFrame m records wits)⟩
 
 def initial : Snapshot :=
-  visit start start (arrivalsInto reading.joinOf reading.preds [] (startArrivals start) start) [] true
+  visit start start (arrivalsInto reading.joinOf reading.preds reading.opens [] (startArrivals start) start) [] true
 
 def advance (k : Snapshot) (m : M) : Snapshot :=
   visit k.current m
-    (arrivalsInto reading.joinOf reading.preds k.records (stepArrivals k.current m) m) k.wits k.ok
+    (arrivalsInto reading.joinOf reading.preds reading.opens k.records (stepArrivals k.current m) m) k.wits k.ok
 
 def leaf (k : Snapshot) (m : M) : Bool :=
   k.ok && m.trace.toList.all (fun e => e.strand == []) &&

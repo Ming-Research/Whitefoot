@@ -78,7 +78,7 @@ theorem racesExcluded (races : ChapterTwelveRaceFree) (choice : PermittedChoice 
 machine, which is of one of the three kinds. -/
 theorem StatePremises.describes (h : StatePremises (R := R) src env) (free : RaceFreeRuns (R.code src) env) :
     Describes (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of := by
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of := by
   intro ms ex
   cases ms with
   | nil => exact (ex : False).elim
@@ -92,7 +92,7 @@ theorem StatePremises.describes (h : StatePremises (R := R) src env) (free : Rac
 operation's, a subscript's or a run's. -/
 theorem StatePremises.stops (h : StatePremises (R := R) src env) (free : RaceFreeRuns (R.code src) env)
     (cov : CoveredRuns (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of) :
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of) :
     StopsExcluded (R.code src) env .operations := by
   intro m s why reach stuck
   obtain ⟨prior, ex⟩ := execution_of_reaches reach
@@ -105,9 +105,9 @@ theorem StatePremises.stops (h : StatePremises (R := R) src env) (free : RaceFre
 theorem runsCovered (covered : StepStaysCovered) (accepts : R.Accepts src) (h : StatePremises (R := R) src env)
     (free : RaceFreeRuns (R.code src) env) :
     CoveredRuns (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of :=
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of :=
   describedRunsCovered (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
-    (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of
+    (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
     covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2.1) (h.describes free)
 
 /-- The trusted base's condition on the supplied definitions, stated over the

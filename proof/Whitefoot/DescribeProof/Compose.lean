@@ -228,11 +228,11 @@ theorem all_described
 
 section Records
 
-variable {P : Type} [BEq P] {joinOf : P → Option String} {preds : P → List P}
+variable {P : Type} [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
 
 theorem recordsAfter_append : ∀ (rest more : List (Machine P)) (w : ArrivalState P) (m : Machine P) (i : Nat),
     i < rest.length →
-      (recordsAfter joinOf preds w m (rest ++ more))[i]? = (recordsAfter joinOf preds w m rest)[i]?
+      (recordsAfter joinOf preds opens w m (rest ++ more))[i]? = (recordsAfter joinOf preds opens w m rest)[i]?
   | [], _, _, _, i, h => absurd h (Nat.not_lt_zero i)
   | _ :: _, _, _, _, 0, _ => rfl
   | m' :: rest, more, w, m, i + 1, h => by
@@ -241,7 +241,7 @@ theorem recordsAfter_append : ∀ (rest more : List (Machine P)) (w : ArrivalSta
 
 /-- The records of an execution up to a machine are those of its beginning. -/
 theorem arrivalRecords_append (l more : List (Machine P)) (i : Nat) (h : i < l.length) :
-    (arrivalRecords joinOf preds (l ++ more))[i]? = (arrivalRecords joinOf preds l)[i]? := by
+    (arrivalRecords joinOf preds opens (l ++ more))[i]? = (arrivalRecords joinOf preds opens l)[i]? := by
   cases l with
   | nil => exact absurd h (Nat.not_lt_zero i)
   | cons m rest =>
@@ -279,7 +279,7 @@ strands is reached by a symbolic run. -/
 theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.code src) env ms)
     (all : R.DescribedBefore src env ms) :
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of ms := by
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of ms := by
   intro x hx
   obtain ⟨i, m, s, f, at_, ready, rfl⟩ := mem_readyArrivals_of hx
   have ready : Ready m s f := (readyOf_iff (strandIds_nodup (execution_reaches ex _ _ at_))).mp ready
@@ -287,7 +287,7 @@ theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.cod
   have described : R.Described src env (m :: before) := all _ ⟨more, eq.symm⟩
   obtain ⟨inputs, traced, _⟩ := described.1 s f ready
   have whole : fromStart ms = fromStart (m :: before) ++ fromStart more := by simp [fromStart, eq]
-  have records : (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (fromStart ms))[i]? =
+  have records : (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens (fromStart ms))[i]? =
       R.recordsOf src (m :: before) := by
     have lt : i < (fromStart (m :: before)).length := by simp [fromStart, size]
     rw [whole, arrivalRecords_append _ _ i lt]

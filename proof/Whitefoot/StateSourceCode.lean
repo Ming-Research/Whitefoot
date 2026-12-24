@@ -166,6 +166,13 @@ def SymEdge.arrive {σ : StateSetting} (e : SymEdge σ) (join : Option (String �
       (callWrites σ c.info).zipIdx.map fun ((ref, _), i) => (c.info.writeName i, ref)
     called := e.call.map fun _ => e.callPoint }
 
+/-- The states an edge's atomic entries open: the root of each with the
+binding that holds the reference to it. -/
+def SymEdge.opens {σ : StateSetting} (e : SymEdge σ) : List (String × String) :=
+  e.acts.filterMap fun
+    | .atomic root _ _ _ => (referentBinding root).map (root, ·)
+    | _ => none
+
 /-- The end of an activation: its point, the name of the value it returns
 there and the variants that value may hold [REL-6], and what the edge to it
 sets in the activation's valuation, its call's result and writes among
@@ -192,7 +199,8 @@ def SymEdge.exitPoints {σ : StateSetting} (e : SymEdge σ) : Option (List (SPt 
 header's next-header inputs, the points in an order in which each comes after
 those its state is computed from, how each arrival sets its activation's
 valuation by the edge's source and target, each join point with its join's
-name, and each machine point's predecessors, a join's in its inputs' order. -/
+name, each machine point's predecessors, a join's in its inputs' order, and
+the roots each point opens. -/
 structure SrcCode (σ : StateSetting) where
   table : List (SPt × Into σ SPt)
   nexts : List (SPt × List (SPt × List (Act σ)))
@@ -200,6 +208,8 @@ structure SrcCode (σ : StateSetting) where
   arrivals : List ((SourcePt × SourcePt) × List (Arrive σ))
   joins : List (SourcePt × String) := []
   predecessors : List (SourcePt × List SourcePt) := []
+  /-- The roots each point's row opens (`SymEdge.opens`). -/
+  opened : List (SourcePt × List (String × String)) := []
   /-- Each call a reachable point starts [WAIT-3]: the point, the acts that
   evaluate its arguments and what it is given. A start changes nothing the
   caller knows, so no point's state arises from it. -/
@@ -229,6 +239,12 @@ def SrcCode.joinOf {σ : StateSetting} (c : SrcCode σ) (p : SourcePt) : Option 
 a join's in its inputs' order. -/
 def SrcCode.preds {σ : StateSetting} (c : SrcCode σ) (p : SourcePt) : List SourcePt :=
   (c.predecessors.lookup p).getD []
+
+/-- The roots the row at a point opens: where the point enters an atomic
+statement's block, the statement's state with the statement's binding, whose
+reference gives the state its place [SHARE-2]. -/
+def SrcCode.opens {σ : StateSetting} (c : SrcCode σ) (p : SourcePt) : List (String × String) :=
+  (c.opened.lookup p).getD []
 
 /-- The longest common prefix of positions. -/
 def commonPosPrefix : List SPos → SPos
@@ -432,6 +448,7 @@ structure FnCode (σ : StateSetting) where
   arrivals : List ((SourcePt × SourcePt) × List (Arrive σ)) := []
   joins : List (SourcePt × String) := []
   preds : List (SourcePt × List SourcePt) := []
+  opened : List (SourcePt × List (String × String)) := []
   starts : List (SPt × List (Act σ) × CallInfo σ) := []
   objects : List (SPt × List (Act σ) × String) := []
   entryReads : List (String × List (ReadSite σ)) := []
@@ -541,6 +558,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
       arrivals := grouped,
       joins := (joined.filterMap (·.2.2)).map fun (q, j, _) => (q, j),
       preds := headerParts.map (·.2.2.2.1) ++ joined.map (·.2.1),
+      opened := edges.filterMap fun e => if e.opens.isEmpty then none else some (e.src, e.opens),
       starts := edges.filterMap fun e => e.start.map (SPt.of e.src, ·),
       objects := edges.filterMap fun e => e.object.map (SPt.of e.src, ·),
       entryReads := [(f.name, localReads entryVs)],
@@ -694,6 +712,7 @@ def srcCode {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
   let table := parts.flatMap (·.table)
   { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),
     joins := parts.flatMap (·.joins), predecessors := parts.flatMap (·.preds),
+    opened := parts.flatMap (·.opened),
     starts := parts.flatMap (·.starts), objects := parts.flatMap (·.objects),
     entryReads := parts.flatMap (·.entryReads), exits := parts.flatMap (·.exits)
     unsettled := (src.fns.zip parts).filterMap fun (f, c) => if c.settled then none else some f.name }

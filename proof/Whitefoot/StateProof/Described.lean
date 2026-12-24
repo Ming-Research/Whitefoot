@@ -15,14 +15,14 @@ same composition gives of the joins' bounds and carried forms.
 namespace Kernel
 
 theorem describedRunsCovered : DescribedRunsCovered := by
-  intro C P C' P' σ _ _ _ _ _ sym code env derives hist joinOf preds referent pointOf
+  intro C P C' P' σ _ _ _ _ _ sym code env derives hist joinOf preds opens referent pointOf
     hstep laws sound headers formed desc ms ex x hx
   obtain ⟨inputs, run⟩ := desc ms ex x hx
   obtain ⟨st, v, hst, _, hcov, _⟩ := hstep σ sym derives (pointOf x.1) x.2 inputs laws sound headers formed run
   exact ⟨st, hst, ⟨v, hcov⟩⟩
 
 theorem joinBoundsAtArrivals : JoinBoundsAtArrivals := by
-  intro C P C' P' σ _ _ _ _ _ sym code env derives hist joinOf preds referent pointOf
+  intro C P C' P' σ _ _ _ _ _ sym code env derives hist joinOf preds opens referent pointOf
     hstep laws sound headers formed desc ms ex x hx
   obtain ⟨inputs, run⟩ := desc ms ex x hx
   obtain ⟨st, v, hst, _, hcov, hcar⟩ := hstep σ sym derives (pointOf x.1) x.2 inputs laws sound headers formed run

@@ -2,18 +2,18 @@ import Fixtures.ReturnedOperations
 import Whitefoot.StuckOwners
 
 /-!
-# Three programs for which `RowsTake` is false as it is stated
+# Controls of `RowsTake`
 
 `RowTakesActs` (`Whitefoot/DescribeStatements.lean`) says that a row takes the
 acts of its edge, and that a strand stopped by an operation reached a site
-that is undefined. Both parts fail of a program the premises admit (#1911).
+that is undefined. Each program here has a reading of places, or a premise,
+under which that is false (#1911).
 
 - The place of every root an arrival is read with is compared, by whatever
-  name (`Settles`). A name `x^` is read where the binding `x` points
-  (`referentBinding`), so the name `r@[1]^` has no place before `let r = &a;`
-  and one after it, while no act of the edge gives that name a place. The
-  state an atomic statement opened is read where the binding points now, so an
-  assignment to the binding moves it.
+  name (`Settles`), and only the acts `places` names give one. Read where the
+  binding `r` points now, the name `r@[1]^` would have no place before
+  `let r = &a;` and one after it, and an assignment to an atomic statement's
+  binding would move the statement's state. `placesAt` reads neither so.
 - A reading may declare a name that is a row of the operation table. Its
   application is then a call with nothing owed, and no act applies the row,
   so nothing refuses an operand outside the row's Domain and no site stands
@@ -70,17 +70,20 @@ def mainWith (body : List String) : Source :=
 
 def borrowing : Source := mainWith ["  let a = 1_u64;", "  let r = &a;", "  let b = r^;"]
 
-/-- Whether the name `r` has a place at each arrival of a source's run at the
-statements of `main` in order. -/
-def placed (src : Source) (r : String) : List (SPos × Bool) :=
+/-- What each arrival of a source's run at a statement of `main` reads, in
+order: the statement's position, the activation and the arrival. -/
+def arrivals (src : Source) : List (SPos × ArrivalAt firstCaseStateSetting) :=
   let c : SourceCodeK := { source := src, params := firstCaseParams }
-  (arrivalsOf firstCaseStateSetting (fun _ => ()) (fun _ => none) (fun _ => []) referentBinding
-    (FirstCaseProbe.picked c {} 40 (Machine.start c))).map fun (p, a) => (p.pos, (a.place r).isSome)
+  let sym := ReturnedOperationsProbe.sym src
+  (arrivalsOf firstCaseStateSetting (fun _ => ()) sym.joinOf sym.preds sym.opens referentBinding
+    (FirstCaseProbe.picked c {} 200 (Machine.start c))).map fun (p, a) => (p.pos, a)
 
 /-- The name of what the binding of the second statement refers to. -/
 def pointed : String := referentName (binderName "r" [1])
 
-#guard placed borrowing pointed == [([0], false), ([1], false), ([2], true), ([3], true)]
+-- The name keeps one place, which holds nothing.
+#guard (arrivals borrowing).map (·.1) == [[0], [1], [2], [3]]
+#guard (arrivals borrowing).all fun (_, a) => a.place pointed == some (Place.binding ([], 0) pointed)
 
 -- The statement has an edge, and no act of the code gives the name a place.
 #guard
@@ -93,33 +96,42 @@ def pointed : String := referentName (binderName "r" [1])
 
 /-! ## The place of the state an atomic statement opened -/
 
-/-- A program that points an atomic statement's binding at another place
-inside the block [REF-1]. -/
-def rebinding : Source := mainWith ["  let cell = shared_new::<u64>(value: 0_u64);", "  let y = 3_u64;",
-  "  atomic value = &cell {", "    set value^ = 1_u64;", "    set value = &y;", "    let c = value^;", "  }"]
+/-- The statements of an atomic block that points its binding at another
+place [REF-1]. -/
+def pointsAway : List String :=
+  ["  atomic value = &cell {", "    set value^ = 1_u64;", "    set value = &y;", "    let c = value^;", "  }"]
 
-/-- The binding of the third statement, and the state's root. -/
-def opener : String := binderName "value" [2, 0]
-def opened : String := referentName opener
+def cellAndY : List String := ["  let cell = shared_new::<u64>(value: 0_u64);", "  let y = 3_u64;"]
 
-/-- Whether the state's root is read at the state of an object, at each
+def rebinding : Source := mainWith (cellAndY ++ pointsAway)
+
+/-- The same block, entered in two rounds of a loop. -/
+def rebindingTwice : Source := mainWith (cellAndY ++ ["  for (i in 0_u64..2_u64) {"] ++ pointsAway ++ ["  }"])
+
+/-- The state's root, of the atomic statement at `pos`. -/
+def openedAt (pos : SPos) : String := referentName (binderName "value" (pos ++ [0]))
+
+/-- Whether the root of the state the statement at `pos` opened is read at the
+state of an object, and whether the statement's binding points there, at each
 arrival of a source's run in the block. -/
-def atObject (src : Source) : List (SPos × Bool) :=
-  let c : SourceCodeK := { source := src, params := firstCaseParams }
-  ((arrivalsOf firstCaseStateSetting (fun _ => ()) (fun _ => none) (fun _ => []) referentBinding
-    (FirstCaseProbe.picked c {} 60 (Machine.start c))).filter (·.1.pos.length > 2)).map fun (p, a) =>
-      (p.pos, (a.place opened).any fun q => match q.root with | .state _ => true | _ => false)
+def atObject (src : Source) (pos : SPos) : List (SPos × Bool × Bool) :=
+  ((arrivals src).filter fun (p, _) => p.length > pos.length + 1 && p.take (pos.length + 1) == pos ++ [0]).map fun (p, a) =>
+    (p.drop (pos.length + 1), (a.place (openedAt pos)).any (fun q => match q.root with | .state _ => true | _ => false),
+      a.place (openedAt pos) == referredPlace a.store ([], 0) (binderName "value" (pos ++ [0])))
 
--- After the assignment the root is read at `y`, though the statement still
--- holds the object, and the code has one act that gives it a place.
-#guard atObject rebinding == [([2, 0, 0], true), ([2, 0, 1], true), ([2, 0, 2], false)]
+-- The assignment points the binding away, and the root stays at the object.
+#guard atObject rebinding [2] == [([0], true, true), ([1], true, true), ([2], true, false)]
+#guard atObject rebindingTwice [2, 0, 0] ==
+  [([0], true, true), ([1], true, true), ([2], true, false), ([0], true, true), ([1], true, true), ([2], true, false)]
 
+-- One act gives the root a place, the statement's.
 #guard
   let c := ReturnedOperationsProbe.sym rebinding
   !(c.actsFrom { fn := "main", pos := [2, 0, 1] }).isEmpty &&
-    ((c.table.map (·.1)).filter fun p => (c.actsFrom p).any (·.any (places opened))) == [{ fn := "main", pos := [2] }]
+    ((c.table.map (·.1)).filter fun p => (c.actsFrom p).any (·.any (places (openedAt [2])))) == [{ fn := "main", pos := [2] }]
 
 #guard ReturnedOperationsProbe.flow rebinding == []
+#guard ReturnedOperationsProbe.flow rebindingTwice == []
 
 /-! ## A declared row of the operation table -/
 

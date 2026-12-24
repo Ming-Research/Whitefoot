@@ -32,11 +32,12 @@ stopped because the row's Domain fails.
   occurrence under the stand-in, and `DeriveSoundAt` holds of the stand-in
   there. `divisionSafe_of_covered`, for any code, gives that soundness from
   cover: the state at the division states that the value read of the
-  divisor's version is not 0 and not negative (`divisorGuarded`), cover makes
-  both facts true of the store, which holds that version's content where the
-  row reads the divisor, and #1257's `DivisionStuckOnlyAtZero` says the
-  step is stopped by the Domain only where the divisor is 0 or, for a signed
-  type, -1. It reads neither `GuardedDivisionSafe` nor any walk of the
+  divisor's version is not 0 and not negative (`divisorGuarded`), and that the
+  binding the row reads the divisor through still refers to that version's
+  root (`bindingRefers`). Cover makes both facts true of the store, which
+  holds that version's content where the row reads the divisor, and #1257's
+  `DivisionStuckOnlyAtZero` says the step is stopped by the Domain only where
+  the divisor is 0 or, for a signed type, -1. It reads neither `GuardedDivisionSafe` nor any walk of the
   variant. The guarded variant's cover is the facts closure's (part L8), so
   the statement is proved with it.
 
@@ -504,6 +505,137 @@ theorem divisorGuarded_spec {st : State firstCaseStateSetting} {root : String}
     · contradiction
   · contradiction
 
+section Refers
+
+variable {σ : StateSetting}
+
+/-- The root the first node named `x` of `ns` refers to, where that node is a
+reference to a whole root that no capture maps. -/
+def refersWhole? : List (SNode σ) → String → Option String
+  | [], _ => none
+  | n :: ns, x =>
+    if x == n.name then
+      match n.kind with
+      | .val (.ref [t]) => if t.capture == .plain && t.projection.isNone && t.path.isEmpty then some t.root else none
+      | _ => none
+    else refersWhole? ns x
+
+/-- The root the version `ver` refers to, where the first node of that name
+holds a value that `refersWhole?` gives a root. -/
+def versionRefers? : List (SNode σ) → String → Option String
+  | [], _ => none
+  | n :: ns, ver =>
+    if ver == n.name then
+      match n.kind with
+      | .ver (.value x) => refersWhole? ns x
+      | _ => none
+    else versionRefers? ns ver
+
+theorem filter_content {o : Option Held} {p : Held → Bool} {h : Held} (e : o.filter p = some h) : o = some h := by
+  cases o with
+  | none => simp [Option.filter] at e
+  | some x =>
+    cases hp : p x with
+    | false => simp [Option.filter, hp] at e
+    | true => simpa [Option.filter, hp] using e
+
+theorem refersWhole?_content {v : SValuation} {T : String → Option σ.Ty} :
+    ∀ (ns : List (SNode σ)) {x root : String} {h : Held}, refersWhole? ns x = some root →
+      contentIn (contentsOf σ v T ns) x = some h → ∃ p ks, v.place root = some p ∧ h = .ref p ks
+  | [], _, _, _, hr, _ => by simp [refersWhole?] at hr
+  | n :: ns, x, root, h, hr, hx => by
+    have e : contentsOf σ v T (n :: ns) =
+        (n.name, evalNode σ v (contentsOf σ v T ns) T n) :: contentsOf σ v T ns := rfl
+    rw [e, contentIn_cons] at hx
+    simp only [refersWhole?] at hr
+    cases hxn : (x == n.name) with
+    | false =>
+      simp only [hxn, Bool.false_eq_true, ↓reduceIte] at hr hx
+      exact refersWhole?_content ns hr hx
+    | true =>
+      simp only [hxn, ↓reduceIte] at hr hx
+      obtain ⟨name, kind, ty⟩ := n
+      simp only at hr hx
+      split at hr
+      · rename_i t
+        split at hr
+        · rename_i plain
+          simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none, List.isEmpty_iff] at plain
+          obtain ⟨⟨hc, hp⟩, hpath⟩ := plain
+          simp only [Option.some.injEq] at hr
+          subst hr
+          have hx' : nodeContent σ v (contentsOf σ v T ns) T ⟨name, .val (.ref [t]), ty⟩ = some h :=
+            filter_content hx
+          dsimp only [nodeContent] at hx'
+          split at hx'
+          · rename_i t' found
+            have ht : t' = t := by simpa using List.mem_of_find?_eq_some found
+            subst ht
+            simp only [hc, hp, hpath, Capture.isRun, Capture.mode?, Capture.isSaved, Option.isSome_none, Bool.false_eq_true,
+              ↓reduceIte, bne_self_eq_false] at hx'
+            split at hx'
+            · rename_i p w ty' place _ _
+              simp only [walkPath, Option.map_some, Option.some.injEq, List.append_nil] at hx'
+              exact ⟨p, _, place, hx'.symm⟩
+            · contradiction
+          · contradiction
+        · contradiction
+      · contradiction
+
+theorem versionRefers?_content {v : SValuation} {T : String → Option σ.Ty} :
+    ∀ (ns : List (SNode σ)) {ver root : String} {h : Held}, versionRefers? ns ver = some root →
+      contentIn (contentsOf σ v T ns) ver = some h → ∃ p ks, v.place root = some p ∧ h = .ref p ks
+  | [], _, _, _, hr, _ => by simp [versionRefers?] at hr
+  | n :: ns, ver, root, h, hr, hx => by
+    have e : contentsOf σ v T (n :: ns) =
+        (n.name, evalNode σ v (contentsOf σ v T ns) T n) :: contentsOf σ v T ns := rfl
+    rw [e, contentIn_cons] at hx
+    simp only [versionRefers?] at hr
+    cases hxn : (ver == n.name) with
+    | false =>
+      simp only [hxn, Bool.false_eq_true, ↓reduceIte] at hr hx
+      exact versionRefers?_content ns hr hx
+    | true =>
+      simp only [hxn, ↓reduceIte] at hr hx
+      obtain ⟨name, kind, ty⟩ := n
+      simp only at hr hx
+      split at hr
+      · exact refersWhole?_content ns hr hx
+      · contradiction
+
+end Refers
+
+/-- Whether the state says that the binding `r` still refers to the root
+`root`: an ordinary root whose version is a reference to it. -/
+def bindingRefers (st : State firstCaseStateSetting) (r root : String) : Bool :=
+  (st.formal? r).isNone && (st.rootVer r).any fun ver => versionRefers? st.nodes ver == some root
+
+/-- Where a state says that a binding refers to a root (`bindingRefers`) and
+covers an arrival, a reference the arrival's store holds at the binding's
+place points to the root's place. -/
+theorem bindingRefers_place {st : State firstCaseStateSetting} {r root : String} (hb : bindingRefers st r root = true)
+    {a : ArrivalAt firstCaseStateSetting} (hc : Covers firstCaseStateSetting st a) {q p : Place} {ks : List Place}
+    (hq : a.place r = some q) (hget : a.store.get? q = some (.ref p ks)) : a.place root = some p := by
+  unfold bindingRefers at hb
+  obtain ⟨ordinary, hb⟩ := Bool.and_eq_true_iff.mp hb
+  rw [Option.isNone_iff_eq_none] at ordinary
+  cases hver : st.rootVer r with
+  | none => simp [hver] at hb
+  | some ver =>
+    simp only [hver, Option.any_some, beq_iff_eq] at hb
+    obtain ⟨v, _, hplace, _, hroots, _⟩ := hc
+    obtain ⟨q', hq', agree⟩ := hroots (r, ver) (mem_of_rootLookup hver)
+    simp only at hq' agree
+    rw [hq] at hq'
+    cases hq'
+    simp only [RootAgreement, ordinary] at agree
+    have content : contentIn (contentsOf firstCaseStateSetting v st.tyOf st.nodes) ver = some (.ref p ks) :=
+      agree.1.symm.trans hget
+    obtain ⟨p', ks', hp', heq⟩ := versionRefers?_content st.nodes hb content
+    cases heq
+    rw [← hplace]
+    exact hp'
+
 /-- Where a state is `divisorGuarded` at root `root` and covers an arrival,
 the arrival's store holds at the root's place an integer that is neither 0
 nor negative. -/
@@ -541,17 +673,18 @@ theorem guarded_divisor {st : State firstCaseStateSetting} {root : String} (hg :
 /-- In any code whose ready strands are covered by the states of a
 symbolic code, where the state at point `pt` is `divisorGuarded` at the
 referent root of the binding through which the row at `pt` reads its
-divisor, that binding declared in the body and the row being `/`'s of the operation table, no strand of a
+divisor and says that the binding still refers to that root, the row being `/`'s of the operation table, no strand of a
 machine of an execution, with no copies, that executes that row next is
 stopped by its Domain. -/
 theorem divisionSafe_of_covered {sym : SrcCode firstCaseStateSetting} {c : SourceCodeK} {env : Env}
     {derives : State firstCaseStateSetting → Obligation → Bool}
     {hist : Array Event → firstCaseStateSetting.History}
-    (cov : CoveredRuns firstCaseStateSetting sym c env derives hist sym.joinOf sym.preds referentBinding SPt.of)
+    (cov : CoveredRuns firstCaseStateSetting sym c env derives hist sym.joinOf sym.preds sym.opens referentBinding SPt.of)
     {pt : SourcePt} {r : String}
     (hguard : (stateAt sym derives (SPt.of pt)).map (divisorGuarded · (referentName r)) = some true)
     (hsite : referentOperandSite? c.params c.source posInfo pt = some ("/", r))
-    (hdecl : declaredInBody r = true)
+    (hrefers : (stateAt sym derives (SPt.of pt)).map (bindingRefers · r (referentName r)) = some true)
+    (hplain : referentBinding r = none)
     (hop : ∀ vs, c.params.operation "/" [] vs = tableOperation "/" [] vs)
     {ms : List (Machine SourcePt)} (ex : Execution c env ms) {m : Machine SourcePt} (hm : m ∈ ms)
     (hred : ∀ x ∈ m.strands, x.redirect = [])
@@ -570,13 +703,17 @@ theorem divisionSafe_of_covered {sym : SrcCode firstCaseStateSetting} {c : Sourc
     exact hsite
   obtain ⟨t, a, b, hb, hdom, _⟩ :=
     divisionStuckOnlyAtZero c r env m s f st' hop ready hs (hred st' (mem_of_strand? hs)) hsite' stuck
-  have hp' : placesAt m.store m.store f.act referentBinding (referentName r) = some p :=
-    (placesAt_declared (referentBinding_referentName r) hdecl).symm.trans hp
-  have hheld : rootHeld m.store f.act (referentName r) = some (.owned (.int bits sg z)) :=
-    (rootHeld_place hb hp').trans hget
-  rw [hheld] at hb
-  simp only [Option.some.injEq, Held.owned.injEq, Owned.int.injEq] at hb
-  obtain ⟨_, _, hzb⟩ := hb
+  have hr : bindingRefers st r (referentName r) = true := by
+    rw [hst] at hrefers
+    simpa using hrefers
+  obtain ⟨p', ks, hbind, hheld⟩ := rootHeld_int (referentBinding_referentName r) hb
+  have hsame := bindingRefers_place hr hcov (by simp [arrivalRead, placesAt, hplain]) hbind
+  rw [hp] at hsame
+  cases hsame
+  have hget' : m.store.get? p = some (.owned (.int bits sg z)) := hget
+  rw [hget'] at hheld
+  simp only [Option.some.injEq, Held.owned.injEq, Owned.int.injEq] at hheld
+  obtain ⟨_, _, hzb⟩ := hheld
   subst hzb
   have hne1 : z ≠ -1 := by omega
   simp [divDomain, hz0, hne1] at hdom
@@ -590,17 +727,18 @@ theorem deriveSoundAt_of_covered {c : SourceCodeK} {pt : SourcePt} {r : String}
     {hist : Array Event → firstCaseStateSetting.History}
     (cov : ∀ env : Env,
       CoveredRuns firstCaseStateSetting (codeSym c) c env.unordered derives hist (codeSym c).joinOf
-        (codeSym c).preds referentBinding SPt.of)
+        (codeSym c).preds (codeSym c).opens referentBinding SPt.of)
     (hguard : (stateAt (codeSym c) derives (SPt.of pt)).map (divisorGuarded · (referentName r)) = some true)
     (hsite : referentOperandSite? c.params c.source posInfo pt = some ("/", r))
-    (hdecl : declaredInBody r = true)
+    (hrefers : (stateAt (codeSym c) derives (SPt.of pt)).map (bindingRefers · r (referentName r)) = some true)
+    (hplain : referentBinding r = none)
     (hop : ∀ vs, c.params.operation "/" [] vs = tableOperation "/" [] vs)
     (hred : ∀ (env : Env) ms, Execution c env.unordered ms → ∀ m ∈ ms, m.ended = none →
       ∀ x ∈ m.strands, x.redirect = [])
     (t : IntTy) (derive : Rel → DerivedAs) (hasFact : Bool) : DeriveSoundAt c pt t derive hasFact := by
   intro _ env ms ex m hm s f ready hpt
   rw [divisionDomainFails_eq]
-  exact divisionSafe_of_covered (cov env) hguard hsite hdecl hop ex hm (hred env ms ex m hm ready.1) ready hpt
+  exact divisionSafe_of_covered (cov env) hguard hsite hrefers hplain hop ex hm (hred env ms ex m hm ready.1) ready hpt
 
 /-! ## The unguarded variant -/
 
@@ -693,6 +831,13 @@ theorem guardedDivision_guardFacts :
       (divisorGuarded · (referentName valueBinding)) = some true := by
   decide +kernel
 
+/-- The guarded variant's state at the division says that the atomic
+statement's binding still refers to the object's state. -/
+theorem guardedDivision_bindingRefers :
+    (stateAt (codeSym guardedDivisionCode) firstCaseDerives (SPt.of divisionPoint)).map
+      (bindingRefers · valueBinding (referentName valueBinding)) = some true := by
+  decide +kernel
+
 /-- OP-17 accepts the guarded variant's occurrence of `/` under the stand-in
 derivation of its state. -/
 theorem guardedDivision_accepted :
@@ -712,7 +857,7 @@ stand-in derivation, which is sound there. -/
 theorem guardedDivisionDerived_of_covered {hist : Array Event → firstCaseStateSetting.History}
     (cov : ∀ env : Env,
       CoveredRuns firstCaseStateSetting (codeSym guardedDivisionCode) guardedDivisionCode env.unordered
-        firstCaseDerives hist (codeSym guardedDivisionCode).joinOf (codeSym guardedDivisionCode).preds
+        firstCaseDerives hist (codeSym guardedDivisionCode).joinOf (codeSym guardedDivisionCode).preds (codeSym guardedDivisionCode).opens
         referentBinding SPt.of)
     (hred : ∀ (env : Env) ms, Execution guardedDivisionCode env.unordered ms → ∀ m ∈ ms, m.ended = none →
       ∀ x ∈ m.strands, x.redirect = []) :
@@ -727,7 +872,8 @@ theorem guardedDivisionDerived_of_covered {hist : Array Event → firstCaseState
     have hacc : (judgeOp17 (Inventory.of []) [] d.derive d.hasFact d.occ).accepts = true :=
       Option.some.inj h
     exact ⟨d, hs, Verdict.eq_accept_of_accepts hacc,
-      deriveSoundAt_of_covered cov guardedDivision_guardFacts guardedDivision_site (by decide +kernel)
+      deriveSoundAt_of_covered cov guardedDivision_guardFacts guardedDivision_site guardedDivision_bindingRefers
+        (by decide +kernel)
         firstCaseParams_div hred .u64 d.derive d.hasFact⟩
 
 /-- Control: the unguarded variant's state at the division states nothing
