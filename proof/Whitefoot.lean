@@ -273,6 +273,9 @@ import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.Guards
 import Whitefoot.ConcurrencyProof.Holding
 import Whitefoot.ConcurrencyProof.Separation
+import Whitefoot.ConcurrencyProof.StrandOrder
+import Whitefoot.ConcurrencyProof.StateOrder
+import Whitefoot.ConcurrencyProof.HandleOrder
 import Whitefoot.ConcurrencyProof.RaceFree
 import Whitefoot.ConcurrencyProof.Exchange
 import Whitefoot.ConcurrencyProof.SerialLevels
