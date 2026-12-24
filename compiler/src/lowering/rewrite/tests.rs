@@ -132,6 +132,7 @@ fn attaching_erases_every_proof_instruction_and_nothing_else() {
                 IrProof::SourceProof(_) => "local invariant",
                 IrProof::Postcondition { .. } => "postcondition",
                 IrProof::Obligation { .. } => "obligation",
+                IrProof::Separation { .. } => "separation",
             }),
             _ => None,
         })

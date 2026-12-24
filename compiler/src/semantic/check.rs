@@ -1360,6 +1360,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.collect_deferred_nominal_constants(check_context, &items)?;
         self.collect_function_signatures(check_context, &items)?;
         self.collect_type_invariants(check_context)?;
+        self.form_generic_invariants(check_context)?;
         self.judge_constant_invariants(&items)?;
         self.admit_postcondition_selectors(check_context)?;
         self.collect_contract_reads(check_context)?;
@@ -1456,6 +1457,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     ))
         });
 
+        self.form_generic_invariants(check_context)?;
         let postcondition_schedule = self.analyze_function_inventory(
             &mut function_inventory,
             &callees,
@@ -2175,7 +2177,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         let pending_reads = self
             .types
             .declarations
-            .plan_joins(&statements, &mut self.body.waiting.context_awaits)?;
+            .plan_joins(&statements, &mut self.body.waiting)?;
         let check_context = &CheckContext {
             pending_reads: (!pending_reads.is_empty()).then_some(&pending_reads),
             ..*check_context
@@ -2450,6 +2452,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         } else {
             None
         };
+        let open = std::mem::take(&mut self.body.open_pairs);
+        let (separations, mut questions) = self.separations(&open)?;
+        questions.sort_by_key(|question| question.site.components().to_vec());
         let function = CheckedFunction {
             prelude_element,
             formal_hypothesis: signature.formal_parameter.is_some(),
@@ -2498,12 +2503,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .collect(),
             reference_key_sets: std::mem::take(&mut self.body.reference_key_sets),
             body_disposition: super::model::CheckedBodyDisposition::Inhabited,
-            call_separations: {
-                let open = std::mem::take(&mut self.body.open_pairs);
-                let mut separations = self.separations(&open)?;
-                separations.sort_by_key(|separation| separation.site.components().to_vec());
-                separations
-            },
+            call_separations: questions,
+            separations,
             permission_separation_queries: Vec::new(),
             waiting: super::model::CheckedWaiting {
                 waits: signature.waits,

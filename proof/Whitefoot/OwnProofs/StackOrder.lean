@@ -20,6 +20,8 @@ reference.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace StackOrder
 
 variable {C P Ty : Type}
@@ -342,7 +344,7 @@ private theorem place_of {act : ActId} {l : Loc Ty} (hp : Selected a (concretize
     change Selected a (concretize tc val s act p) at hp
     change (selPlaces tc val s act p).contains q = true at hq
     exact places_of hp (by simpa using hq)
-  | cover p _ _ =>
+  | cover p _ _ _ =>
     change Selected a (concretize tc val s act p) at hp
     change (selPlaces tc val s act p).any (fun r => r.covers q) = true at hq
     obtain ⟨r, hr, hc⟩ := List.any_eq_true.mp hq
@@ -371,7 +373,7 @@ private theorem location_of {act : ActId} {l : Loc Ty} {ts : List Place} {base :
         rw [eq]
         exact hp.1
     · cases hs
-  | cover p _ _ =>
+  | cover p _ _ _ =>
     simp only [locSelects, Bool.and_eq_true] at hs
     rcases Bool.or_eq_true_iff.mp hs.2 with hc | hb
     · exact place_of hp hc
@@ -817,7 +819,7 @@ private theorem matched_static {tc : TypeCells Ty} {val : Valuation} {entry : St
 /-- Only consumption of a prepared argument can supply a copy. -/
 private theorem transfer_source {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {dests : List Place} {c : Ctx Ty} {st0 : AState Ty} {f n : Nat} {sa : SAccess Ty} {acc : Access}
-    (hs : sa ∈ nodeAccesses c st0 [Ev.transfer f n])
+    (hs : sa ∈ nodeAccesses kw c st0 [Ev.transfer f n])
     (hm : accessMatches tc val entry now act dests acc sa = true) (read : acc.kind ≠ .write) :
     ∃ i, acc.place = Place.binding act (tempName "arg" i) := by
   simp only [accessMatches, Bool.and_eq_true] at hm
@@ -1930,10 +1932,10 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       · exact stacks_set rfl old (stk'.top hfr hf' rfl rfl rfl hres)
 
 private theorem reached {m : Machine P} (h : R.Reached m) : Inv m := by
-  refine reaches_invariant Inv (inv_start R.code) ?_ h.2.2.1
-  intro m m' src hrm inv step
+  refine h.invariant Inv (inv_start R.code) ?_
+  intro m m' src hr _ inv step
+  have hrm := hr.2.2.1
   have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches hrm (FrameStep.inv_start R.code)) step
-  have hr : R.Reached m := ⟨h.1, h.2.1, hrm, h.2.2.2⟩
   cases src with
   | strand s =>
     have hstep : stepBy R.code R.env m s = some m' := step

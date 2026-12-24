@@ -24,7 +24,7 @@ theorem MemberStepResult.comparison
     (step : MemberStepResult c env m y (MemberAdvance c env m y k st start n)) :
     MemberStepResult c env m y (fun next => ∃ t, MemberComparison c env next y k t) := by
   apply weaken step
-  rintro next ⟨t, (⟨u, pos⟩ | ⟨site, children, wait, _⟩)⟩
+  rintro next ⟨t, (⟨u, pos, _⟩ | ⟨site, children, wait, _⟩)⟩
   · exact ⟨t, .inl ⟨start, u, pos⟩⟩
   · exact ⟨t, .inr ⟨site, children, n, wait⟩⟩
 

@@ -696,7 +696,8 @@ theorem found_valid {hs : List (Holder Ty)} {r : String}
 theorem access_valid {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {r : String}
     (h : accessRejection c st p = none) (hh : holderOf c p = some r) :
     ∃ g, st.holders.find? (·.name == r) = some g ∧ g.invalid = none := by
-  unfold accessRejection at h
+  replace h := access_placed h
+  unfold placeRejection at h
   split at h
   · cases h
   · rw [hh] at h
@@ -1721,7 +1722,7 @@ theorem transfer_has {k : Nat} {rb : List String} {o a : AState Ty}
   rw [Holder.atHeader_invalid] at good
   have stable : ∀ (t : Nat × String) (x : String),
       Joins.StableAt t (fun l : Loc Ty => l.root = .state x) := by
-    intro t x loc path ok prefixRoot _
+    intro t x loc path _ ok prefixRoot _ _
     show path.root = .state x
     rw [prefixRoot, Joins.known_root]
     exact ok

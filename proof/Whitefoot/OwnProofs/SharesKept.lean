@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ArgumentWords
 import Whitefoot.OwnProofs.ExitControlSame
 import Whitefoot.OwnProofs.ExitHolding
 import Whitefoot.OwnProofs.ExitOthers
@@ -127,7 +128,7 @@ theorem rooted_type {q : Place} {T : Ty} (typed : RowEdit.addressTy tc s rt q = 
 
 /-- A root a typed selection's reference selects has a declared type. -/
 theorem selects_typed {t : Ty} {v : Held} {ts : List Place} {z : Sel} {r : Root} (targets : v.targets = some ts)
-    (sel : v.sel? = some z) (typed : RowEdit.selectionTyped tc s rt t z = true)
+    (sel : v.sel? = some z) (typed : RowEdit.selectionPlaced tc s rt t z = true)
     (at' : ExitHistory.Selects ts v.base r) : ∃ T, rt r = some T := by
   cases v with
   | owned _ => cases targets
@@ -136,11 +137,12 @@ theorem selects_typed {t : Ty} {v : Held} {ts : List Place} {z : Sel} {r : Root}
     cases sel
     rcases at' with ⟨p, mem, rfl⟩ | ⟨p, eq, _⟩
     · rw [List.mem_singleton.mp mem]
-      exact rooted_type (beq_iff_eq.mp typed)
+      exact (RowEdit.placed_of_selection typed).rooted
     · cases eq
   | range b es _ =>
     cases targets
     cases sel
+    rw [selectionPlaced_elems] at typed
     obtain ⟨_, _, base, _, _, _, elems⟩ := RowEdit.range_types typed
     rcases at' with ⟨p, mem, rfl⟩ | ⟨p, eq, rfl⟩
     · exact rooted_type (elems p mem)
@@ -148,6 +150,23 @@ theorem selects_typed {t : Ty} {v : Held} {ts : List Place} {z : Sel} {r : Root}
       subst p
       obtain ⟨_, address, _⟩ := Option.bind_eq_some_iff.mp base
       exact rooted_type address
+
+/-- An argument is placed: a part of its type or a descriptor word. -/
+theorem arg_placed {x : String} {t : Ty} {z : Sel} (h : argPlaced tc s rt b x t z = true) :
+    RowEdit.selectionPlaced tc s rt t z = true := by
+  rcases Bool.or_eq_true_iff.mp h with typed | word
+  · exact placed_of_typed typed
+  · exact (Bool.and_eq_true_iff.mp word).2
+
+/-- What an argument may select depends on the type and the value of the root
+it lies under. -/
+theorem arg_moved {x : String} {t : Ty} {z : Sel} (agree : rt' (selRoot z) = rt (selRoot z))
+    (same : u.root? (selRoot z) = s.root? (selRoot z)) :
+    argPlaced tc u rt' b x t z = argPlaced tc s rt b x t z := by
+  unfold argPlaced
+  rw [selectionTyped_rt agree t, selectionPlaced_rt agree t,
+    RowTail.typed_congr (s := u) (u := s) (by cases z <;> exact same),
+    RowTail.placed_congr (s := u) (u := s) (by cases z <;> exact same)]
 
 /-- A witness selects a place or, where its range is empty, has a base. -/
 theorem some_target (hw : w.Witness tc val act G s rt b h) : ∃ q, q ∈ w.targets ∨ w.held.base = some q := by
@@ -248,8 +267,8 @@ theorem witness_kept (hw : w.Witness tc val act G s rt b h) (resolved : Joins.Re
 
 /-- A place a reference selects nothing strictly inside of, at a typed
 address, protects the reference's targets and the slots of its range's base. -/
-theorem protected_of_clear {q : Place} {v : Held} {ts : List Place} {name : String}
-    (targets : v.targets = some ts) (qualified : v.qualified tc s rt b name = true)
+theorem protected_of_clear {q : Place} {v : Held} {ts : List Place}
+    (targets : v.targets = some ts) (qualified : v.qualified tc s rt b h = true)
     (address : ∃ t, RowEdit.addressTy tc s rt q = some t) (clear : v.selectsInside q = false) :
     (∀ p ∈ ts, RowKept.Protected q p) ∧
       ∀ b' ∈ v.base, RowKept.Protected q (b'.below [Layout.slots]) := by
@@ -268,46 +287,41 @@ theorem protected_of_clear {q : Place} {v : Held} {ts : List Place} {name : Stri
   | range c es _ =>
     have away : q.covers c = false := clear
     cases targets
-    unfold Held.qualified at qualified
-    cases decl : b.decl? name with
-    | none => simp [decl, Held.sel?] at qualified
-    | some pair =>
-      obtain ⟨t, mode⟩ := pair
-      cases mode with
-      | own => simp [decl, Held.sel?] at qualified
-      | ref =>
-        simp only [decl, Held.sel?, RowEdit.selectionTyped, Bool.and_eq_true] at qualified
-        obtain ⟨storage, ranges⟩ := qualified
-        have slots := (ov_range_ok (r := c.root) (keys := []) ranges).1
-        have untyped : q ≠ c.below [Layout.slots] := by
-          intro eq
-          cases stored : RowEdit.storageAt tc s rt c with
-          | none => simp [stored] at storage
-          | some T =>
-            obtain ⟨at', _, e, el⟩ := RowEdit.storage_facts stored
-            obtain ⟨t', typed⟩ := address
-            rw [eq, RowHeldFit.slots_untyped at' el] at typed
-            cases typed
-        have base : RowKept.Protected q (c.below [Layout.slots]) := by
-          refine RowKept.protect fun cover => ?_
-          rcases EntryOccupancy.cover_one cover with above | place
-          · rw [away] at above; cases above
-          · exact (untyped place).elim
-        refine ⟨fun p mem => ?_, fun b' mem => ?_⟩
-        · obtain ⟨k, rfl⟩ := slots p mem
-          refine RowKept.protect fun cover => ?_
-          have split : c.below [Layout.slots, k] = (c.below [Layout.slots]).below [k] := by
-            simp [Place.below]
-          rw [split] at cover ⊢
-          rcases EntryOccupancy.cover_one cover with above | place
-          · rcases EntryOccupancy.cover_one above with above | place
-            · rw [away] at above; cases above
-            · exact (untyped place).elim
-          · rw [place]
-            exact Nat.le_refl _
-        · have eq : c = b' := Option.some.inj mem
-          rw [← eq]
-          exact base
+    obtain ⟨t, z, _, sel, placed⟩ := qualified_placed qualified
+    cases sel
+    rw [selectionPlaced_elems] at placed
+    simp only [RowEdit.selectionTyped, Bool.and_eq_true] at placed
+    obtain ⟨storage, ranges⟩ := placed
+    have slots := (ov_range_ok (r := c.root) (keys := []) ranges).1
+    have untyped : q ≠ c.below [Layout.slots] := by
+      intro eq
+      cases stored : RowEdit.storageAt tc s rt c with
+      | none => simp [stored] at storage
+      | some T =>
+        obtain ⟨at', _, e, el⟩ := RowEdit.storage_facts stored
+        obtain ⟨t', typed⟩ := address
+        rw [eq, RowHeldFit.slots_untyped at' el] at typed
+        cases typed
+    have base : RowKept.Protected q (c.below [Layout.slots]) := by
+      refine RowKept.protect fun cover => ?_
+      rcases cover_one cover with above | place
+      · rw [away] at above; cases above
+      · exact (untyped place).elim
+    refine ⟨fun p mem => ?_, fun b' mem => ?_⟩
+    · obtain ⟨k, rfl⟩ := slots p mem
+      refine RowKept.protect fun cover => ?_
+      have split : c.below [Layout.slots, k] = (c.below [Layout.slots]).below [k] := by
+        simp [Place.below]
+      rw [split] at cover ⊢
+      rcases cover_one cover with above | place
+      · rcases cover_one above with above | place
+        · rw [away] at above; cases above
+        · exact (untyped place).elim
+      · rw [place]
+        exact Nat.le_refl _
+    · have eq : c = b' := Option.some.inj mem
+      rw [← eq]
+      exact base
 
 /-- What a put at `q` keeps: the places it is not strictly above. -/
 def putLimits (q : Place) : StoreEdits.Limits :=
@@ -459,7 +473,7 @@ theorem HolderShared.kept (shared : HolderShared tc val s rt b act G h)
     HolderShared tc val u rt' b act G h := by
   obtain ⟨⟨w, hw⟩, keys⟩ := shared
   obtain ⟨resolved, suffix⟩ := paths w.loc hw.1.2.2.1
-  obtain ⟨t, z, _, sel, typed⟩ := RowLastBinding.qualified_parts hw.1.2.2.2.2.1
+  obtain ⟨t, z, _, sel, typed⟩ := qualified_placed hw.1.2.2.2.2.1
   have points : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → ExitHistory.Selects w.targets w.held.base q.root :=
     fun q hq => hq.elim (fun mem => .inl ⟨q, mem, rfl⟩) fun eq => .inr ⟨q, eq, rfl⟩
   have named : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → ExitHistory.RootPoints s act h.name q.root :=
@@ -493,7 +507,7 @@ theorem HolderShared.put (shared : HolderShared tc val s rt b act G h) (law : La
   obtain ⟨z, start, _⟩ := reads_start wf reads
   refine KeySets.step_reads law (put_step wf put fixed typed) (RowKept.protect fun cover => ?_)
     ((rootSel_kept refs start).trans start.symm) reads
-  rcases EntryOccupancy.cover_one cover with above | place
+  rcases cover_one cover with above | place
   · rw [miss] at above
     cases above
   · rw [place]
@@ -620,8 +634,7 @@ theorem Keeps.kept (reach : R.Reached m) (wf : rangesWellFormed u = true) (refs 
     have sels := sel_selects targets sel
     have named : Named R u g (selRoot z) := ⟨_, x', ts, before, targets, .inl sels,
       fn, j, b, a, point, body, state, .inr ⟨i, x, t, param, rfl⟩⟩
-    rw [selectionTyped_rt (types _ named (selects_typed targets sel typed sels)) t,
-      RowTail.typed_congr (s := w) (u := u) (by cases z <;> exact same _ named)]
+    rw [arg_moved (types _ named (selects_typed targets sel (arg_placed typed) sels)) (same _ named)]
     exact typed
 
 /-- A frame keeps its shared targets where a plain value is put at a typed
@@ -806,14 +819,14 @@ theorem edge_lands (reach : R.Reached m) (step : stepBy R.code R.env m s = some 
 /-! ## The arrival at a function's first node -/
 
 /-- A frame at its function's first node has its targets shared where each
-reference parameter and its entry copy hold one reference of the parameter's
-type, whose key sets the function writes no place at or above. The valuation may be any: the head node zero may be gives each parameter
+reference parameter and its entry copy hold one reference the parameter may
+receive, whose key sets the function writes no place at or above. The valuation may be any: the head node zero may be gives each parameter
 the location its entry copy is. -/
 theorem entry_shares (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.prog[fn]? = some b)
     (start : 0 < b.nodes.length) {rt : Root → Option Ty} {act : ActId} (wf : rangesWellFormed u = true)
     (refs : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∃ held z, u.root? (.binding act x) = some held ∧
       u.root? (.binding act (entryName x)) = some held ∧ held.sel? = some z ∧
-      RowEdit.selectionTyped R.tc u rt t z = true) (apart : entryKeysApart u b act) :
+      argPlaced R.tc u rt b x t z = true) (apart : entryKeysApart u b act) :
     ∃ a G, R.stateAt fn 0 = some a ∧ frameShared R.tc v u rt b act G a := by
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
   obtain ⟨a, state⟩ : ∃ a, R.stateAt fn 0 = some a :=
@@ -821,7 +834,7 @@ theorem entry_shares (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.pr
   have ins := Realized.ins_of_stateAt body state
   have tr := Joins.entry_transfer start ins
   have first : ∀ y ∈ (entryState b).holders, ∃ held ts, u.root? (.binding act y.name) = some held ∧
-      held.targets = some ts ∧ held.qualified R.tc u rt b y.name = true ∧
+      held.targets = some ts ∧ held.qualified R.tc u rt b y = true ∧
       y.targets = [.path ⟨.refParam y.name, []⟩] ∧
       locHolds R.tc v u act (.path ⟨.refParam y.name, []⟩) ts held.base = true := by
     intro y mem
@@ -830,8 +843,11 @@ theorem entry_shares (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.pr
     obtain ⟨ts, ht⟩ := sel_targets sel
     refine ⟨held, ts, root, ht, ?_, targets, ?_⟩
     · have decl := StructuralRow.param_decl (StateRuns.names_nodup reach body) param
-      simp only [Held.qualified, decl, sel]
-      exact typed
+      refine qualified_iff.mpr ⟨t, z, decl, sel, (Bool.or_eq_true_iff.mp typed).imp id fun word => ?_⟩
+      obtain ⟨unwritten, placed⟩ := Bool.and_eq_true_iff.mp word
+      refine ⟨?_, placed⟩
+      rw [targets]
+      simpa [Loc.mayWord, Loc.throughMeasure, Loc.known] using unwritten
     · cases held <;> simp [Held.targets] at ht
       all_goals
         subst ts
@@ -1029,8 +1045,7 @@ theorem top_prepared (d : RowContext C P Ty) : d.R.PreparedAt d.store d.st.frame
       all_goals simp [Ev.isTailCall] at call
     obtain ⟨u, prior, cut⟩ := (rowPrefixPositions C P Ty d).1 pre ⟨_, split.symm⟩
     refine ⟨fun i x t param held z root sel => ?_, KeySetCalls.tail_keys_apart d tail⟩
-    obtain ⟨_, all⟩ := rowTailSelections C P Ty d pre f' args writes dest post u prior split cut
-    obtain ⟨_, held', z', _, root', sel', _, _, _, typed, _⟩ := all i x t param
+    obtain ⟨held', z', root', sel', typed⟩ := d.tailArgumentPlaced split cut param
     rw [root'] at root
     obtain rfl := Option.some.inj root
     rw [sel'] at sel
@@ -1303,7 +1318,7 @@ theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm
     (edge : k ∈ node.succ ∨ node.back = some k) (other : ∀ o hd n, ctl ≠ .atomicBegin o hd n) : R.AllShare m' := by
   have reach := hfrom.1
   have run := running_of hfrom hp hm hfr
-  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary (at'.unbegun other)
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary (at'.unbegun other)
   have wf : rangesWellFormed m'.store = true := by rw [stored]; exact after.ranges
   have own : m'.strand? s = some X := own_strand hfrom strands id
   have types : R.rootTy X.frames = R.rootTy st.frames := by

@@ -49,20 +49,6 @@ theorem place_below {t p : Place} {l : Path} (hr : t.root = p.root) (hp : t.path
   simp only [Place.below, Place.mk.injEq]
   exact ⟨hr, hp⟩
 
-/-- A place covering a child of `p` covers `p` or is that child. -/
-theorem cover_one {t p : Place} {a : Nat} (h : t.covers (p.below [a]) = true) :
-    t.covers p = true ∨ t = p.below [a] := by
-  obtain ⟨hr, r, hl⟩ := ov_covers_iff.mp h
-  have hr' : t.root = p.root := hr.symm
-  change t.path ++ r = p.path ++ [a] at hl
-  rcases List.append_eq_append_iff.mp hl with ⟨a', h1, _⟩ | ⟨c', h1, h2⟩
-  · exact .inl (ov_covers_iff.mpr ⟨hr'.symm, a', h1.symm⟩)
-  · rcases c' with _ | ⟨x, _ | ⟨y, ys⟩⟩
-    · exact .inl (ov_covers_iff.mpr ⟨hr'.symm, [], by simp [h1]⟩)
-    · obtain ⟨hx, _⟩ := List.cons.inj h2
-      exact .inr (place_below hr' (by rw [h1, ← hx]))
-    · simp at h2
-
 /-- A place covering a grandchild of `p` covers `p`, or is the child or the
 grandchild on the way. -/
 theorem cover_two {t p : Place} {a b : Nat} (h : t.covers (p.below [a, b]) = true) :
@@ -240,24 +226,37 @@ theorem entry_parts (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m
     | some v => exact ⟨x, t, v, hp, row, saved, by simpa [heldTargets, saved] using target⟩
   · simp at target
 
+/-- An entry target is a part of a type or a descriptor word. -/
 theorem entry_typed (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
-    ∃ ty, typedAt d.R.tc d.m.store (RowKept.startTy d) ty e = true := by
+    ∃ ty, placeTyped d.R.tc d.m.store (RowKept.startTy d) ty e = true := by
   obtain ⟨x, u, v, hp, row, saved, hz⟩ := entry_parts d he
-  exact RowKept.entry_typed (EntriesTyped.inputFacts d).2.1 hp row (by simp [heldTargets, saved, hz])
+  have target : e ∈ heldTargets d.m.store (.binding d.f.act (entryName x)) := by simpa [heldTargets, saved] using hz
+  obtain ⟨ty, typed | ⟨_, word⟩⟩ := RowKept.entry_placed (EntriesTyped.inputFacts d).2.1 hp row target
+  · exact ⟨ty, placeTyped_of_typed typed⟩
+  · exact ⟨ty, placeTyped_of_word word⟩
 
 /-- A target of a reference binding that is typed and fits with no exempt
 place is typed and fits at one type. -/
 theorem target_fit {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {act : ActId} {u : Ty} {n : String}
-    {held : Held} (saved : s.root? (.binding act n) = some held) (typed : bindingTyped tc s rt act u n = true)
+    {held : Held} (saved : s.root? (.binding act n) = some held)
+    (typed : bindingTyped tc s rt act u n = true ∨ bindingWord tc s rt act u n = true)
     (fits : selFitsExcept tc s [] u held.sel? = true) {t : Place} (ht : t ∈ held.targets.getD []) :
-    ∃ U, typedAt tc s rt U t = true ∧ holdsFitExcept tc s U t [] = true := by
+    ∃ U, placeTyped tc s rt U t = true ∧ holdsFitExcept tc s U t [] = true := by
+  rcases typed with typed | word
+  case inr =>
+    obtain ⟨q, _, here, word⟩ := bindingWord_iff.mp word
+    rw [saved] at here
+    cases here
+    simp only [Held.targets, Option.getD_some, List.mem_singleton] at ht
+    subst ht
+    exact ⟨u, placeTyped_of_word word, by simpa [Held.sel?, selFitsExcept] using fits⟩
   simp only [bindingTyped, saved] at typed
   cases held with
   | owned => simp [Held.targets] at ht
   | ref q =>
     simp only [Held.targets, Option.getD_some, List.mem_singleton] at ht
     subst ht
-    exact ⟨u, typed, by simpa [Held.sel?, selFitsExcept] using fits⟩
+    exact ⟨u, placeTyped_of_typed typed, by simpa [Held.sel?, selFitsExcept] using fits⟩
   | range b es =>
     simp only [Held.targets, Option.getD_some] at ht
     cases hre : tc.rangeElem? u with
@@ -265,12 +264,12 @@ theorem target_fit {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {ac
     | some el =>
       have elem := EntriesTyped.elem_of_rangeElem hre
       simp only [Held.sel?, selFitsExcept, hre, elem, List.all_eq_true] at typed fits
-      exact ⟨el, typed t ht, fits t ht⟩
+      exact ⟨el, placeTyped_of_typed (typed t ht), fits t ht⟩
 
 /-- An entry target is typed when the row starts and fits there with no exempt
 place. -/
 theorem entry_fit (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
-    ∃ U, typedAt d.R.tc d.m.store (RowKept.startTy d) U e = true ∧
+    ∃ U, placeTyped d.R.tc d.m.store (RowKept.startTy d) U e = true ∧
       holdsFitExcept d.R.tc d.m.store U e [] = true := by
   obtain ⟨x, u, v, hp, row, saved, hz⟩ := entry_parts d he
   have agree := d.agrees
@@ -286,13 +285,52 @@ theorem entry_fit (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.s
   have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
   simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
-  exact target_fit saved ok.1 fit hz
+  exact target_fit saved ((Bool.or_eq_true_iff.mp ok.1).imp id fun word => (Bool.and_eq_true_iff.mp word).2) fit hz
 
 /-- An entry target holds a value when the row starts. -/
 theorem entry_present (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ w, d.m.store.get? e = some (.owned w) := by
   obtain ⟨_, _, fit⟩ := entry_fit d he
   exact EntriesTyped.occupied fit
+
+omit [DecidableEq Ty] in
+/-- A value of the shape of a descriptor word has no value below it. -/
+theorem word_leaf {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {q z : Place}
+    (fit : holdsFitExcept tc s tc.word z [] = true) (cover : z.covers q = true) (ne : z ≠ q)
+    (occ : ∃ w, s.get? q = some (.owned w)) : False := by
+  have prim := law.word_primitive
+  obtain ⟨v, value, fits⟩ := holdsFit_get fit (by simp [exemptUnder])
+  obtain ⟨root, l, path⟩ := ov_covers_iff.mp cover
+  obtain rfl := place_below root path.symm
+  obtain ⟨w, below⟩ := occ
+  rw [ov_get_path value] at below
+  cases l with
+  | nil => exact ne (by cases z; simp [Place.below])
+  | cons i l =>
+    cases v with
+    | agg | keyed => simp [fitsF, exemptUnder, prim] at fits
+    | _ => simp [Owned.at?] at below
+
+/-- A position that is typed, fits and covers another that holds a value is a
+part of a type. -/
+theorem typed_above {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {q z : Place}
+    {U : Ty} (typed : placeTyped tc s rt U z = true) (fit : holdsFitExcept tc s U z [] = true)
+    (cover : z.covers q = true) (ne : z ≠ q) (occ : ∃ w, s.get? q = some (.owned w)) :
+    typedAt tc s rt U z = true := by
+  rcases Bool.or_eq_true_iff.mp typed with typed | word
+  · exact typed
+  · obtain ⟨_, _, _, _, _, _, eq, _⟩ := wordTyped_iff.mp word
+    rw [eq] at fit
+    exact (word_leaf law fit cover ne occ).elim
+
+/-- An entry target that covers another place that holds a value is a part of
+a type and fits it when the row starts. -/
+theorem entry_above (d : RowContext C P Ty) {q z : Place} (hz : z ∈ rowHoles d.m.store d.b d.f.act [])
+    (cover : z.covers q = true) (ne : z ≠ q) (occ : ∃ w, d.m.store.get? q = some (.owned w)) :
+    ∃ U, typedAt d.R.tc d.m.store (RowKept.startTy d) U z = true ∧
+      holdsFitExcept d.R.tc d.m.store U z [] = true := by
+  obtain ⟨U, typed, fit⟩ := entry_fit d hz
+  exact ⟨U, typed_above (RowEditAccess.lawful d) typed fit cover ne occ, fit⟩
 
 /-- A target of a parameter the row reaches is an entry target of the row. -/
 theorem target_hole (d : RowContext C P Ty) {name : String} (inRow : d.b.inRow name = true) {q : Place}
@@ -477,7 +515,7 @@ theorem filled_constant (d : RowContext C P Ty) {q : Place} {c : String} (root :
     simp [RowEdit.storageAt, RowEdit.addressTy, proot, hu]
   | some u =>
     refine filled_of_fit (z := ⟨.constant c, []⟩) (U := u) (L := []) ?_
-      (constantsHeld_fit (constantsHeld_reached d.reached.2.2.2 d.reached.2.2.1) hu) (by simp)
+      (constantsHeld_fit (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1) hu) (by simp)
       (ov_covers_iff.mpr ⟨root, List.nil_prefix⟩) ?_ occ
     · simp [RowEdit.addressTy, hu, RowEdit.route]
     · intro eq
@@ -492,7 +530,7 @@ theorem inner_filled (d : RowContext C P Ty) {q z : Place} (hq : q ∈ rowHoles 
   by_cases const : ∃ c, z.root = .constant c
   · obtain ⟨c, hc⟩ := const
     exact filled_constant d ((ov_covers_iff.mp cover).1.trans hc) (entry_present d hq)
-  · obtain ⟨U, typed, fit⟩ := entry_fit d hz
+  · obtain ⟨U, typed, fit⟩ := entry_above d hz cover ne (entry_present d hq)
     exact filled_of_fit (CallFill.address_of_typed (fun c h => const ⟨c, h⟩) typed) fit (by simp) cover ne
       (entry_present d hq)
 

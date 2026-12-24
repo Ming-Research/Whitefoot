@@ -1002,6 +1002,17 @@ pub enum SemanticIssueKind {
         /// Exact restructuring required by TYPE-9.
         mechanical_fix: String,
     },
+    /// [TYPE-2] a nominal type is among its own owned parts other than
+    /// through a `Box`, so its layout would be read from itself. Printed only
+    /// under the draft's rules [`crate::RuleSet::Draft`]; the active rules
+    /// stop as unsupported there.
+    NominalContainsItself {
+        /// The nominal types on the cycle in order, beginning at the one that
+        /// declares the reported field.
+        cycle: Vec<String>,
+        /// Exact restructuring required by TYPE-2.
+        mechanical_fix: String,
+    },
     /// [OP-11] `swap` was written over a copy place. `swap` exists because no
     /// source body can write it without a hole [WIN-3]; a copy place has no
     /// hole to avoid.
@@ -1943,6 +1954,18 @@ pub enum UnsupportedSemanticFeature {
     RangeCallFootprint,
     /// A page's length in a postcondition has no return-site measure term yet.
     PageLengthPostcondition,
+    /// A place a call or a reference's preservation compares that the new
+    /// checker's state cannot name [EFF-5, OP-11, REF-2]. The rules give every
+    /// such place, so reaching here is a checker gap.
+    UnresolvedPlace,
+    /// Under the draft's rules, a type invariant a function owes [REL-3, INV-2]
+    /// that neither checker judges: the new checker leaves the function to the
+    /// active one, which has no record of it.
+    UnjudgedTypeInvariant,
+    /// Under the draft's rules, a constant whose type declares an invariant the
+    /// active checker has no form of: one of a generic struct, or of a relation
+    /// wider than TYPE-11's comparison. The new checker judges no constant.
+    UnjudgedConstantInvariant,
 }
 
 /// Exact source node at which an unimplemented compiler family was required.

@@ -44,10 +44,6 @@ private structure Loop where
   bounds : String := "0_u64..2_u64"
   /-- The headers inside the loop that list the same places. -/
   inside : List SPos := []
-  /-- Whether the state has the steps the program takes. It has none that
-  forms a reference to an element of a run (#1843), so there only the header's
-  list is compared. -/
-  steps : Bool := true
 
 private def Loop.text (l : Loop) : String :=
   program decls (l.before ++ [s!"  for (i in {l.bounds}) \{"] ++ l.body ++ ["  }", s!"  let e = {l.read};", "  let g = e;"])
@@ -56,7 +52,7 @@ private def Loop.text (l : Loop) : String :=
 private def listed (text fn : String) (q : SPos) : Option (List (String × List String)) :=
   (treeOf text).bind fun tree =>
     match SymCode.into (symOf tree) { fn, pos := q, tag := "header" } with
-    | .header _ _ h => some (h.writes.map fun (r, p) => (r, pathText p.path ++ p.word.toList))
+    | .header _ _ h => some (h.writes.map fun (r, p) => (r, placeText p))
     | _ => none
 
 private def sameLists (got : Option (List (String × List String))) (want : List (String × List String)) : Bool :=
@@ -77,7 +73,7 @@ private def Loop.failures (l : Loop) : List String :=
   ([l.count] :: l.inside).filterMap (fun q =>
     if sameLists (listed l.text "main" q) l.lists then none
     else some s!"{l.what}: the header at {q} lists {listed l.text "main" q}, not {l.lists}") ++
-  if l.steps then ranProblems l.what l.text l.count else []
+  ranProblems l.what l.text l.count
 
 private def ones := "  let v = array_filled::<u64, 3>(value: 1_u64);"
 private def inV := [(binderName "v" [0], ["[*]"])]
@@ -95,7 +91,13 @@ private def runs : List Loop := [
   { what := "run taken of a copied run and copied, in the loop", before := [ones, whole, "  let q = part;"]
     body := ["    let rest = &q^[1_u64..3_u64];", "    let s = rest;", "    mark(part: s);"], count := 3, lists := inV, read := "v[1_u64]" },
   { what := "copy of a reference to an element of a run", before := [ones, last, "  let s = &part^[0_u64];", "  let t = s;"]
-    body := ["    bump(slot: t);"], count := 4, lists := inV, read := "v[1_u64]", steps := false },
+    body := ["    bump(slot: t);"], count := 4, lists := inV, read := "v[1_u64]" },
+  { what := "element of a run, formed in the call", before := [ones, last], body := ["    bump(slot: &part^[0_u64]);"]
+    count := 2, lists := inV, read := "v[1_u64]" },
+  { what := "element of a range step, formed in the call", before := [ones], body := ["    bump(slot: &v[1_u64..3_u64][0_u64]);"]
+    count := 1, lists := inV, read := "v[1_u64]" },
+  { what := "element of a range step, bound", before := [ones, "  let s = &v[1_u64..3_u64][0_u64];"], body := ["    bump(slot: s);"]
+    count := 2, lists := inV, read := "v[1_u64]" },
   { what := "element at the loop's own index", before := [ones], body := ["    let s = &v[i];", "    bump(slot: s);"]
     count := 1, lists := inV, read := "v[1_u64]", bounds := "1_u64..3_u64" },
   { what := "run written in a loop inside the loop", before := [ones]
@@ -103,6 +105,8 @@ private def runs : List Loop := [
     inside := [[1, 0, 1]] },
   { what := "element written by a condition", before := [ones]
     body := ["    if flag(slot: &v[1_u64]) {", "      let z = 0_u64;", "    }"], count := 1, lists := inV, read := "v[1_u64]" },
+  { what := "element of a run written by a condition", before := [ones, last]
+    body := ["    if flag(slot: &part^[0_u64]) {", "      let z = 0_u64;", "    }"], count := 2, lists := inV, read := "v[1_u64]" },
   { what := "run written by a call whose result is stored", before := [ones, last, "  let k = 0_u64;"]
     body := ["    set k = mark(part: part);"], count := 3, lists := (binderName "k" [2], []) :: inV, read := "v[1_u64]" },
   -- The code does not know which of two runs this is, so any root may change.
@@ -163,18 +167,17 @@ private def sweep (before body : List String) : String :=
       "".intercalate ((before ++ ["  for (i in 0_u64..2_u64) {"] ++ body ++ ["  }"]).map (· ++ "\n")) ++ "  return 3_u64;\n}\n\n")
     [ones, "  sweep(part: &v[0_u64..3_u64]);", "  let e = v[1_u64];", "  let g = e;"]
 
-/-- Each with whether the state has its steps, as in `Loop.steps`. -/
-private def received : List (String × List String × List String × Bool) := [
-  ("run of a received run, formed in the call", [], ["    mark(part: &part^[1_u64..3_u64]);"], true),
-  ("run of a received run, bound", ["  let rest = &part^[1_u64..3_u64];"], ["    mark(part: rest);"], true),
-  ("element of a run of a received run", ["  let rest = &part^[1_u64..3_u64];"], ["    bump(slot: &rest^[0_u64]);"], false)]
+private def received : List (String × List String × List String) := [
+  ("run of a received run, formed in the call", [], ["    mark(part: &part^[1_u64..3_u64]);"]),
+  ("run of a received run, bound", ["  let rest = &part^[1_u64..3_u64];"], ["    mark(part: rest);"]),
+  ("element of a run of a received run", ["  let rest = &part^[1_u64..3_u64];"], ["    bump(slot: &rest^[0_u64]);"])]
 
 #eval show IO Unit from do
-  let bad := received.flatMap fun (what, before, body, steps) =>
+  let bad := received.flatMap fun (what, before, body) =>
     let text := sweep before body
     let got := listed text "sweep" [before.length]
     (if sameLists got [(referentName "part", ["[*]"])] then [] else [s!"{what}: the header lists {got}"]) ++
-      if steps then ranProblems what text 1 else []
+      ranProblems what text 1
   unless bad.isEmpty do throw (IO.userError ("loops over a received run:\n" ++ "\n".intercalate bad))
 
 /-! ## Windows through references
@@ -249,7 +252,7 @@ private def changedThrough (lines : List String) (x : String) (pos : SPos) : Opt
   let f ← (readSource tree).fn? "main"
   let place ← referentPlaceAt f pos (binderName x pos)
   let c ← place.changed { path := [] }
-  return (place.root, pathText c.path ++ c.word.toList)
+  return (place.root, placeText c)
 
 private def inW (path : List String) : Option (String × List String) := some (binderName "w" [0], path)
 private def run := "  let r = &w[0_u64..4_u64];"
@@ -265,6 +268,8 @@ private def belowElement := ["  let p = &w.items[2_u64];", "  let a = &p^.cells[
 #guard changedThrough [run, one, "  let t = &s^.name;"] "t" [3] == inW ["[*]", ".name"]
 #guard changedThrough [run, one, "  let a = &s^[0_u64..2_u64];"] "a" [3] == inW ["[*]", "[*]"]
 #guard changedThrough [run, one, "  let a = &s^.cells[0_u64..2_u64];"] "a" [3] == inW ["[*]", ".cells", "[*]"]
+#guard changedThrough ["  let s = &w[0_u64..4_u64][1_u64];", "  let t = &s^.name;"] "s" [1] == inW ["[*]"]
+#guard changedThrough ["  let s = &w[0_u64..4_u64][1_u64];", "  let t = &s^.name;"] "t" [2] == inW ["[*]", ".name"]
 #guard changedThrough [run, "  let t = r;", "  let u = &t^[0_u64..2_u64];", "  let q = u;"] "q" [4] == inW ["[*]"]
 #guard changedThrough ["  let m = &w;", "  let n = &m^;", "  let o = &n^.cells[0_u64..2_u64];"] "o" [3] == inW [".cells", "[*]"]
 -- A binder in a run's element refers to its payload, no run; a run of it is one.

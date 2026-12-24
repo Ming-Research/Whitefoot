@@ -36,11 +36,11 @@ def versionNames (h : HeaderInfo) : List String :=
   (h.overlayRoots ++ h.summaries.map (·.1)).map fun r => h.name ++ " " ++ r
 
 /-- The names of the inputs a header's summaries choose by. -/
-def captureNames (h : HeaderInfo) (st : State σ) : List String :=
-  h.summaries.flatMap fun (r, ts) => h.summaryInputNames st r ts
+def captureNames (h : HeaderInfo) : List String :=
+  h.summaries.flatMap fun (r, ls) => h.choiceNames r ls
 
 /-- The names of a header's opaque inputs: its indices and its captures. -/
-def inputNames (h : HeaderInfo) (st : State σ) : List String := h.indices ++ captureNames h st
+def inputNames (h : HeaderInfo) : List String := h.indices ++ captureNames h
 
 def summaryNames (h : HeaderInfo) : List String := h.summaries.map fun p => h.summaryName p.1
 
@@ -48,51 +48,45 @@ def binderNames (h : HeaderInfo) : List String := h.counted.toList.flatMap fun b
 
 /-- What the proof reads of `HeaderInfo.formedIn`. -/
 structure HeaderOk (h : HeaderInfo) (st : State σ) : Prop where
-  nodup : (versionNames h ++ h.indices ++ captureNames h st ++ summaryNames h ++ binderNames h).Nodup
-  fresh : ∀ x ∈ versionNames h ++ h.indices ++ captureNames h st ++ summaryNames h ++ binderNames h,
+  nodup : (versionNames h ++ h.indices ++ captureNames h ++ summaryNames h ++ binderNames h).Nodup
+  fresh : ∀ x ∈ versionNames h ++ h.indices ++ captureNames h ++ summaryNames h ++ binderNames h,
     st.fresh x = true
   binder : ∀ b, h.counted = some b → ∀ e ∈ st.known, e.1 ≠ b.root
-  operands : ∀ r ts, (r, ts) ∈ h.summaries → ∀ g ∈ st.summaryGroups ts, ∀ u ∈ g, ∀ y ∈ u.operands,
-    st.isVal y = true
-  targets : ∀ r ts, (r, ts) ∈ h.summaries → ∀ t ∈ h.targets st (headerBases st h) r ts,
+  targets : ∀ r ts, (r, ts) ∈ h.summaries → ∀ t ∈ h.targets (headerBases st h) r ts,
     (headerBases st h).isVer t.ver = true ∧
       (∀ i ∈ t.path.subscripts, (headerBases st h).isVal ((headerBases st h).canon i) = true) ∧
-      ∀ y ∈ t.capture.operands, (headerBases st h).isVal y = true
+      ∀ y ∈ t.projection, (headerBases st h).isVal y = true
 
 theorem headerOk_of {st : State σ} {h : HeaderInfo} {nexts : List (State σ)} (hf : h.formedIn st nexts = true) :
     HeaderOk h st := by
   unfold HeaderInfo.formedIn at hf
   simp only [Bool.and_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, _⟩, _⟩, _⟩, _⟩, c8⟩, c9⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, _⟩, _⟩, _⟩, _⟩, _⟩, c9⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hf
   refine ⟨noRepeat_iff.1 c1, fun x hx => List.all_eq_true.1 c2 x hx, fun b hb e he => ?_,
-    fun r ts hp g hg u hu y hy => ?_, fun r ts hp t ht => ?_⟩
+    fun r ts hp t ht => ?_⟩
   · rw [hb] at c3
     have c3' : st.known.all (fun e => e.1 != b.root) = true := c3
     exact bne_iff_ne.1 (List.all_eq_true.1 c3' e he)
-  · have h1 := List.all_eq_true.1 c8 (r, ts) hp
-    simp only [Bool.and_eq_true] at h1
-    have h2 := List.all_eq_true.1 h1.2 g hg
-    simp only [Bool.and_eq_true] at h2
-    have h3 := List.all_eq_true.1 h2.2 u hu
-    simp only [Bool.and_eq_true] at h3
-    exact List.all_eq_true.1 h3.1.2 y hy
   · have h1 := List.all_eq_true.1 c9 (r, ts) hp
     have h2 := List.all_eq_true.1 h1 t ht
     simp only [Bool.and_eq_true] at h2
     have h3 := h2.1.1.2
     unfold State.capturePath at h3
     rw [Bool.and_eq_true] at h3
-    exact ⟨h2.1.1.1.2, fun i hi => List.all_eq_true.1 h3.2 i hi, fun y hy => List.all_eq_true.1 h2.1.2 y hy⟩
+    exact ⟨h2.1.1.1.2, fun i hi => List.all_eq_true.1 h3.2 i hi, fun y hy => by
+      have h4 := h2.1.2
+      rw [Option.mem_def.1 hy] at h4
+      exact h4⟩
 
 /-- Names of different kinds a header gives are different. -/
-structure NamesApart (h : HeaderInfo) (st : State σ) : Prop where
-  version : ∀ x ∈ versionNames h, x ∉ inputNames h st
-  summary : ∀ x ∈ summaryNames h, x ∉ versionNames h ∧ x ∉ inputNames h st
+structure NamesApart (h : HeaderInfo) : Prop where
+  version : ∀ x ∈ versionNames h, x ∉ inputNames h
+  summary : ∀ x ∈ summaryNames h, x ∉ versionNames h ∧ x ∉ inputNames h
   summaries : (summaryNames h).Nodup
-  binder : ∀ x ∈ binderNames h, x ∉ versionNames h ∧ x ∉ inputNames h st ++ summaryNames h
+  binder : ∀ x ∈ binderNames h, x ∉ versionNames h ∧ x ∉ inputNames h ++ summaryNames h
   binders : (binderNames h).Nodup
 
-theorem HeaderOk.apart {h : HeaderInfo} {st : State σ} (ok : HeaderOk h st) : NamesApart h st := by
+theorem HeaderOk.apart {h : HeaderInfo} {st : State σ} (ok : HeaderOk h st) : NamesApart h := by
   obtain ⟨n4, n5, d4⟩ := List.nodup_append.1 ok.nodup
   obtain ⟨n3, n4', d3⟩ := List.nodup_append.1 n4
   obtain ⟨n2, _, d2⟩ := List.nodup_append.1 n3
@@ -117,7 +111,7 @@ theorem HeaderOk.freshVersion {h : HeaderInfo} {st : State σ} (ok : HeaderOk h 
   ok.fresh x (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx))))
 
 theorem HeaderOk.freshInput {h : HeaderInfo} {st : State σ} (ok : HeaderOk h st) {x : String}
-    (hx : x ∈ inputNames h st) : st.fresh x = true := by
+    (hx : x ∈ inputNames h) : st.fresh x = true := by
   refine ok.fresh x (List.mem_append_left _ (List.mem_append_left _ ?_))
   rcases List.mem_append.1 hx with hx | hx
   · exact List.mem_append_left _ (List.mem_append_right _ hx)
@@ -204,21 +198,28 @@ theorem Made.own {st0 st : State σ} {V S : List String} (h : Made st0 V S st) {
     (addNode_wf h.wf fun _ => h.nodeOk hf (fun _ hy => absurd hy List.not_mem_nil) rfl).2,
     h.newAt (addNode_kept st x _ ty) (fun _ hy => addNode_node?_ne st x _ ty hy) (fun _ hy => hy) (Or.inr hx)⟩
 
-theorem Made.owns {st0 : State σ} {V S : List String} {ty : σ.Ty} :
+theorem Made.ownsEach {st0 : State σ} {V S : List String} {ty : String → σ.Ty} :
     ∀ (l : List String) {st : State σ}, Made st0 V S st → (∀ x ∈ l, st0.fresh x = true ∧ x ∈ S) →
-      Made st0 V S (l.foldl (fun s k => s.addNode k (.val .own) ty) st) ∧
-        NodesKept st (l.foldl (fun s k => s.addNode k (.val .own) ty) st) ∧
-        ∀ x ∈ l, (l.foldl (fun s k => s.addNode k (.val .own) ty) st).has x = true
+      Made st0 V S (l.foldl (fun s k => s.addNode k (.val .own) (ty k)) st) ∧
+        NodesKept st (l.foldl (fun s k => s.addNode k (.val .own) (ty k)) st) ∧
+        ∀ x ∈ l, (l.foldl (fun s k => s.addNode k (.val .own) (ty k)) st).has x = true
   | [], _, h, _ => ⟨h, fun _ _ hn => hn, fun _ hx => absurd hx List.not_mem_nil⟩
   | k :: l, st, h, hl => by
     rw [List.foldl_cons]
     have hk := hl k List.mem_cons_self
-    obtain ⟨a, b, c⟩ := Made.owns l (h.own hk.1 hk.2 ty) fun x hx => hl x (List.mem_cons_of_mem _ hx)
-    refine ⟨a, fun x n hn => b x n (addNode_kept st k _ ty x n hn), fun x hx => ?_⟩
+    obtain ⟨a, b, c⟩ := Made.ownsEach l (h.own hk.1 hk.2 (ty k)) fun x hx => hl x (List.mem_cons_of_mem _ hx)
+    refine ⟨a, fun x n hn => b x n (addNode_kept st k _ (ty k) x n hn), fun x hx => ?_⟩
     rcases List.mem_cons.1 hx with hx | hx
     · rw [hx]
-      exact b.has (addNode_has st k _ ty)
+      exact b.has (addNode_has st k _ (ty k))
     · exact c x hx
+
+theorem Made.owns {st0 : State σ} {V S : List String} {ty : σ.Ty} (l : List String) {st : State σ}
+    (h : Made st0 V S st) (hl : ∀ x ∈ l, st0.fresh x = true ∧ x ∈ S) :
+    Made st0 V S (l.foldl (fun s k => s.addNode k (.val .own) ty) st) ∧
+      NodesKept st (l.foldl (fun s k => s.addNode k (.val .own) ty) st) ∧
+      ∀ x ∈ l, (l.foldl (fun s k => s.addNode k (.val .own) ty) st).has x = true :=
+  Made.ownsEach (ty := fun _ => ty) l h hl
 
 /-- A new version is added and becomes its root's. -/
 theorem Made.version {st0 st : State σ} {V S : List String} (h : Made st0 V S st) {x : String} (r : String)
@@ -264,16 +265,15 @@ theorem value_kindOk (hl : StateLaws σ) {st : State σ} {x y : String} {ty : σ
 /-! ## The versions and inputs of a header -/
 
 theorem headerBases_made {h : HeaderInfo} {st : State σ} (w : WF st) (ok : HeaderOk h st) :
-    Made st (versionNames h) (inputNames h st) (headerBases st h) := by
+    Made st (versionNames h) (inputNames h) (headerBases st h) := by
   have ap := ok.apart
   unfold headerBases
   dsimp only
-  refine foldl_inv (Made st (versionNames h) (inputNames h st)) _ ?summary _
-    (Made.owns h.indices (foldl_inv (Made st (versionNames h) (inputNames h st)) _ ?version _
-      (Made.refl w _ _)) ?index).1
+  refine (Made.owns h.indices (foldl_inv (Made st (versionNames h) (inputNames h)) _ ?version _
+    (Made.refl w _ _)) ?index).1
   case index =>
     intro x hx
-    have hm : x ∈ inputNames h st := List.mem_append_left _ hx
+    have hm : x ∈ inputNames h := List.mem_append_left _ hx
     exact ⟨ok.freshInput hm, hm⟩
   case version =>
     intro s r hr hs
@@ -291,107 +291,25 @@ theorem headerBases_made {h : HeaderInfo} {st : State σ} (w : WF st) (ok : Head
         have hy' : y ∈ [ev] := hy
         rw [List.mem_singleton.1 hy']
         exact has_of_tyOf ht
-  case summary =>
-    intro s p hp hs
-    obtain ⟨r, ts⟩ := p
-    try dsimp only
-    generalize hq : h.selectorNames st r ts = q
-    obtain ⟨ps, qs⟩ := q
-    try dsimp only
-    have hm : ∀ x ∈ ps ++ qs, st.fresh x = true ∧ x ∈ inputNames h st := by
-      intro x hx
-      have hi : x ∈ inputNames h st := by
-        refine List.mem_append_right _ (List.mem_flatMap.2 ⟨(r, ts), hp, ?_⟩)
-        show x ∈ h.summaryInputNames st r ts
-        unfold HeaderInfo.summaryInputNames
-        rw [hq]
-        exact List.mem_append_left _ hx
-      exact ⟨ok.freshInput hi, hi⟩
-    have h1 := (Made.owns (ty := σ.int 64 false) ps hs fun x hx => hm x (List.mem_append_left _ hx)).1
-    cases st.versionType r [] with
-    | none => exact h1
-    | some ty => exact (Made.owns (ty := ty) qs h1 fun x hx => hm x (List.mem_append_right _ hx)).1
-
 /-! ## The targets of a summary -/
-
-/-- The step of `HeaderInfo.indexPath`. -/
-def indexStep (acc : String × List SStep) (step : SStep) : String × List SStep :=
-  match step with
-  | .index _ =>
-    let k := acc.1 ++ "[]"
-    (k, .index k :: acc.2)
-  | s => (acc.1 ++ s.key, s :: acc.2)
-
-theorem indexStep_canonical (f : String → String) : ∀ (p : SPath) (acc : String × List SStep),
-    (SPath.canonical p f).foldl indexStep acc = p.foldl indexStep acc
-  | [], _ => rfl
-  | .field x :: rest, acc => indexStep_canonical f rest (indexStep acc (.field x))
-  | .payload v x :: rest, acc => indexStep_canonical f rest (indexStep acc (.payload v x))
-  | .index i :: rest, acc => indexStep_canonical f rest (indexStep acc (.index i))
-
-/-- A header's path does not depend on the names of the indices it replaces. -/
-theorem indexPath_canonical (h : HeaderInfo) (r root : String) (p : SPath) (f : String → String) :
-    h.indexPath r root (p.canonical f) = h.indexPath r root p := by
-  show ((SPath.canonical p f).foldl indexStep
-      (h.name ++ " index " ++ readComponent r ++ "@" ++ readComponent root, [])).2.reverse =
-    (p.foldl indexStep (h.name ++ " index " ++ readComponent r ++ "@" ++ readComponent root, [])).2.reverse
-  rw [indexStep_canonical]
-
-/-- A shape keeps the path, the root and the projection of a source. -/
-theorem shapes_mem {h : HeaderInfo} {st : State σ} {r : String} {ts : List RefTarget} {u : RefTarget}
-    (hu : u ∈ h.shapes st r ts) : ∃ g ∈ st.summaryGroups ts, ∃ s ∈ g,
-      u.path = s.path ∧ u.root = s.root ∧ u.projection = s.projection := by
-  unfold HeaderInfo.shapes HeaderInfo.expandShapes at hu
-  obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
-  obtain ⟨g, hg, hs⟩ := List.mem_flatten.1 hs
-  refine ⟨g, hg, s, hs, ?_⟩
-  try dsimp only at hu
-  split at hu
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hu
-    rcases hu with hu | hu <;> rw [hu] <;> exact ⟨rfl, rfl, rfl⟩
-  · rw [List.mem_singleton.1 hu]
-    exact ⟨rfl, rfl, rfl⟩
-
-/-- A resolved source keeps the root of a source and its path with the
-subscripts resolved. -/
-theorem summaryGroups_mem {st : State σ} {ts : List RefTarget} {g : List RefTarget} {u : RefTarget}
-    (hg : g ∈ st.summaryGroups ts) (hu : u ∈ g) : ∃ s ∈ ts,
-      u.path = s.path.canonical st.canon ∧ u.root = s.root := by
-  unfold State.summaryGroups at hg
-  obtain ⟨s, hs, rfl⟩ := List.mem_map.1 hg
-  refine ⟨s, (List.mem_filter.1 hs).1, ?_⟩
-  try dsimp only at hu
-  repeat' split at hu
-  all_goals first
-    | (obtain ⟨_, _, rfl⟩ := List.mem_map.1 hu
-       exact ⟨rfl, rfl⟩)
-    | (rw [List.mem_singleton.1 hu]
-       exact ⟨rfl, rfl⟩)
 
 /-- What a summary's targets read is in every state that has the header's
 versions and inputs and the summary's choices. -/
 theorem targets_has {h : HeaderInfo} {st T : State σ} (w : WF st) (ok : HeaderOk h st) {r : String}
-    {ts : List RefTarget} (hp : (r, ts) ∈ h.summaries) (hb : NodesKept (headerBases st h) T)
-    (hs : NodesKept st T) (hc : ∀ x ∈ h.choiceNames st r ts, T.has x = true) :
-    ∀ t ∈ h.targets st (headerBases st h) r ts, ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands),
+    {ts : List HeaderLoc} (hp : (r, ts) ∈ h.summaries) (hb : NodesKept (headerBases st h) T)
+    (hc : ∀ x ∈ h.choiceNames r ts, T.has x = true) :
+    ∀ t ∈ h.targets (headerBases st h) r ts, ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands),
       T.has y = true := by
   intro t ht y hy
   obtain ⟨h1, h2, h3⟩ := ok.targets r ts hp t ht
-  unfold HeaderInfo.targets at ht
-  obtain ⟨u, hu, he⟩ := List.mem_map.1 (List.mem_eraseDups.1 ht)
-  obtain ⟨g, hg, s, hsg, e1, e2, e3⟩ := shapes_mem hu
+  obtain ⟨l, hl, he⟩ := List.mem_map.1 ht
   rcases List.mem_cons.1 hy with hy | hy
   · rw [hy]
     exact hb.has (has_of_isVer h1)
   rcases List.mem_append.1 hy with hy | hy
   · have hi : y ∈ h.indices := by
-      obtain ⟨s', hs', p1, p2⟩ := summaryGroups_mem hg hsg
-      have hpath : t.path = h.indexPath r s'.root s'.path := by
-        rw [← he]
-        show h.indexPath r u.root u.path = _
-        rw [e1, e2, p1, p2, indexPath_canonical]
-      rw [hpath] at hy
-      exact List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨(r, ts), hp, List.mem_flatMap.2 ⟨s', hs', hy⟩⟩)
+      rw [← he] at hy
+      exact List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨(r, ts), hp, List.mem_flatMap.2 ⟨l, hl, hy⟩⟩)
     have hf := ok.freshInput (List.mem_append_left _ hi)
     have hcan : (headerBases st h).canon y = y := by
       unfold State.canon
@@ -403,28 +321,25 @@ theorem targets_has {h : HeaderInfo} {st T : State σ} (w : WF st) (ok : HeaderO
   · have hy' : y ∈ (t.capture.operands ++ t.projection.toList) ++ choiceReads t.choice := hy
     rcases List.mem_append.1 hy' with hy' | hy'
     · rcases List.mem_append.1 hy' with hy' | hy'
-      · exact hb.has (has_of_isVal (h3 y hy'))
-      · refine hs.has (has_of_isVal (ok.operands r ts hp g hg s hsg y ?_))
-        have hpr : t.projection = s.projection := by
-          rw [← he]
-          exact e3
-        rw [hpr] at hy'
-        exact List.mem_append_left _ (List.mem_append_right _ hy')
-    · refine hc y (List.mem_eraseDups.2 (List.mem_map.2 ⟨u, hu, ?_⟩))
+      · rw [← he] at hy'
+        have hy'' : y ∈ (if l.plain then Capture.plain else .saved l.mode).operands := hy'
+        split at hy'' <;> exact absurd hy'' List.not_mem_nil
+      · exact hb.has (has_of_isVal (h3 y (Option.mem_toList.1 hy')))
+    · refine hc y (List.mem_map.2 ⟨l, hl, ?_⟩)
       rw [← he] at hy'
-      have hy'' : y ∈ [h.choiceName r u] := hy'
+      have hy'' : y ∈ [h.choiceName r l.root] := hy'
       exact (List.mem_singleton.1 hy'').symm
 
 /-! ## The summaries -/
 
 /-- The step of `headerSummaries`. -/
-def summaryStep (st0 : State σ) (h : HeaderInfo) (st : State σ) (p : String × List RefTarget) : State σ :=
+def summaryStep (st0 : State σ) (h : HeaderInfo) (st : State σ) (p : String × List HeaderLoc) : State σ :=
   let (r, ts) := p
   match (st.rootVer r).bind st.tyOf with
   | some ty =>
     let hv := h.name ++ " " ++ r
-    let targets := h.targets st0 (headerBases st0 h) r ts
-    let st := (h.choiceNames st0 r ts).foldl (fun st key => st.addNode key (.val .own) ty) st
+    let targets := h.targets (headerBases st0 h) r ts
+    let st := (h.choiceNames r ts).foldl (fun st key => st.addNode key (.val .own) ty) st
     let st := st.addValue (h.summaryName r) (.summary targets) ty
     (st.addNode hv (.ver (.value (h.summaryName r))) ty).setRoot r hv
   | none => st
@@ -433,8 +348,8 @@ theorem headerSummaries_eq (st : State σ) (h : HeaderInfo) :
     headerSummaries st h = h.summaries.foldl (summaryStep st h) (headerBases st h) := rfl
 
 theorem summaryStep_made (hl : StateLaws σ) {h : HeaderInfo} {st s : State σ} (w : WF st) (ok : HeaderOk h st)
-    {S : List String} {p : String × List RefTarget} (hp : p ∈ h.summaries) (hs : Made st (versionNames h) S s)
-    (hb : NodesKept (headerBases st h) s) (hi : ∀ x ∈ inputNames h st, x ∈ S) (hv : ∀ x ∈ versionNames h, x ∉ S)
+    {S : List String} {p : String × List HeaderLoc} (hp : p ∈ h.summaries) (hs : Made st (versionNames h) S s)
+    (hb : NodesKept (headerBases st h) s) (hi : ∀ x ∈ inputNames h, x ∈ S) (hv : ∀ x ∈ versionNames h, x ∉ S)
     (hn : h.summaryName p.1 ∉ S) :
     Made st (versionNames h) (S ++ [h.summaryName p.1]) (summaryStep st h s p) ∧
       NodesKept (headerBases st h) (summaryStep st h s p) := by
@@ -449,30 +364,27 @@ theorem summaryStep_made (hl : StateLaws σ) {h : HeaderInfo} {st s : State σ} 
   | none => exact ⟨hs.mono fun _ hx => List.mem_append_left _ hx, hb⟩
   | some ty =>
     dsimp only
-    obtain ⟨a, b, c⟩ := Made.owns (ty := ty) (h.choiceNames st r ts) hs fun x hx => by
-      have hm : x ∈ inputNames h st := by
-        refine List.mem_append_right _ (List.mem_flatMap.2 ⟨(r, ts), hp, ?_⟩)
-        show x ∈ h.summaryInputNames st r ts
-        unfold HeaderInfo.summaryInputNames
-        exact List.mem_append_right _ hx
+    obtain ⟨a, b, c⟩ := Made.owns (ty := ty) (h.choiceNames r ts) hs fun x hx => by
+      have hm : x ∈ inputNames h := by
+        exact List.mem_append_right _ (List.mem_flatMap.2 ⟨(r, ts), hp, hx⟩)
       exact ⟨ok.freshInput hm, hi x hm⟩
-    generalize (h.choiceNames st r ts).foldl (fun s k => s.addNode k (.val .own) ty) s = s1 at a b c ⊢
+    generalize (h.choiceNames r ts).foldl (fun s k => s.addNode k (.val .own) ty) s = s1 at a b c ⊢
     have hb1 : NodesKept (headerBases st h) s1 := fun x n hx => b x n (hb x n hx)
     have hnew := (a.unused (ok.freshSummary hsum) (ap.summary _ hsum).1 hn).new
-    have h2 := a.value (x := h.summaryName r) (sv := .summary (h.targets st (headerBases st h) r ts)) (ty := ty)
+    have h2 := a.value (x := h.summaryName r) (sv := .summary (h.targets (headerBases st h) r ts)) (ty := ty)
       (ok.freshSummary hsum) (fun y hy => by
         obtain ⟨t, ht, hy⟩ := List.mem_flatMap.1 hy
-        exact targets_has w ok hp hb1 a.rooted.adds.kept c t ht y hy) rfl
-    have hval : (s1.addValue (h.summaryName r) (.summary (h.targets st (headerBases st h) r ts)) ty).isVal
+        exact targets_has w ok hp hb1 c t ht y hy) rfl
+    have hval : (s1.addValue (h.summaryName r) (.summary (h.targets (headerBases st h) r ts)) ty).isVal
         (h.summaryName r) = true := addValue_isVal fun hh => by
       rw [hnew] at hh
       cases hh
-    have hty := addValue_tyOf hnew (.summary (h.targets st (headerBases st h) r ts)) ty
+    have hty := addValue_tyOf hnew (.summary (h.targets (headerBases st h) r ts)) ty
     have hk2 := (addValue_wf a.wf (name := h.summaryName r)
-      (sv := .summary (h.targets st (headerBases st h) r ts)) (ty := ty) fun _ =>
+      (sv := .summary (h.targets (headerBases st h) r ts)) (ty := ty) fun _ =>
         a.nodeOk (ok.freshSummary hsum) (fun y hy => by
           obtain ⟨t, ht, hy⟩ := List.mem_flatMap.1 hy
-          exact targets_has w ok hp hb1 a.rooted.adds.kept c t ht y hy) rfl).1.adds.kept
+          exact targets_has w ok hp hb1 c t ht y hy) rfl).1.adds.kept
     refine ⟨h2.version r (ok.freshVersion hver) hver (fun hm => ?_) (fun y hy => ?_)
       (value_kindOk hl hval hty), fun x n hx => addNode_kept _ _ _ _ x n (hk2 x n (hb1 x n hx))⟩
     · rcases List.mem_append.1 hm with hm | hm
@@ -484,9 +396,9 @@ theorem summaryStep_made (hl : StateLaws σ) {h : HeaderInfo} {st s : State σ} 
       exact has_of_isVal hval
 
 theorem summaries_made (hl : StateLaws σ) {h : HeaderInfo} {st : State σ} (w : WF st) (ok : HeaderOk h st) :
-    ∀ (l : List (String × List RefTarget)) (S : List String) (s : State σ), (∀ p ∈ l, p ∈ h.summaries) →
+    ∀ (l : List (String × List HeaderLoc)) (S : List String) (s : State σ), (∀ p ∈ l, p ∈ h.summaries) →
       (l.map fun p => h.summaryName p.1).Nodup → (∀ p ∈ l, h.summaryName p.1 ∉ S) →
-      (∀ x ∈ inputNames h st, x ∈ S) → (∀ x ∈ versionNames h, x ∉ S) → Made st (versionNames h) S s →
+      (∀ x ∈ inputNames h, x ∈ S) → (∀ x ∈ versionNames h, x ∉ S) → Made st (versionNames h) S s →
       NodesKept (headerBases st h) s →
       Made st (versionNames h) (S ++ l.map fun p => h.summaryName p.1) (l.foldl (summaryStep st h) s)
   | [], S, s, _, _, _, _, _, hs, _ => by
@@ -508,10 +420,10 @@ theorem summaries_made (hl : StateLaws σ) {h : HeaderInfo} {st : State σ} (w :
         exact (ok.apart.summary _ (List.mem_map.2 ⟨p, hp, rfl⟩)).1 hx
 
 theorem headerSummaries_made (hl : StateLaws σ) {h : HeaderInfo} {st : State σ} (w : WF st) (ok : HeaderOk h st) :
-    Made st (versionNames h) (inputNames h st ++ summaryNames h) (headerSummaries st h) := by
+    Made st (versionNames h) (inputNames h ++ summaryNames h) (headerSummaries st h) := by
   have ap := ok.apart
   rw [headerSummaries_eq]
-  exact summaries_made hl w ok h.summaries (inputNames h st) (headerBases st h) (fun _ hp => hp) ap.summaries
+  exact summaries_made hl w ok h.summaries (inputNames h) (headerBases st h) (fun _ hp => hp) ap.summaries
     (fun p hp => (ap.summary _ (List.mem_map.2 ⟨p, hp, rfl⟩)).2) (fun _ hx => hx) ap.version
     (headerBases_made w ok) (fun _ _ hn => hn)
 

@@ -98,8 +98,9 @@ A type invariant's function-boundary positions are judged on each parameter's an
 - rejected: an agent proposed covering a bare type-parameter parameter while judging a bare result by its written type; the owner rejected it, because a result written `Span` would promise the invariant and one written `T` at T = Span would promise nothing.
 
 ### decision supplied-callables-promise-no-invariants
-A prelude or host callable, whose definition the build supplies, owes its parameters' type invariants as requirements and promises none as postconditions.
+A supplied callable requires its parameters' type invariants and promises none of its results; in the draft `swap` requires none, and `shared_close` gives those of the state it hands back.
 - rejected: an agent proposed trusting a supplied definition with generated postconditions as with its written ones; the owner rejected it, because no body proves such a promise, and `take_back` or `remove_at` would hand out a stored element that no write checked.
+- replaced: requiring them of `swap` too, as of every supplied callable, was on main; the overseer changed it for the owner, because a safe program that repairs a value after exchanging it would be refused, though each later hand-off still owes the proof.
 
 ### decision payload-invariant-positions
 The enum-payload invariant rule reaches only an own enum's variant field holding a struct; container elements, nested payload positions, enum references and range invariants are refused.
@@ -120,3 +121,11 @@ Under the draft's rules, in the Lean model and in the compiler, a type may carry
 ### decision map-entries-carry-no-invariant
 Under the draft's rules, in the Lean model and in the compiler, a map's entries carry no type invariant, a key being no integer offset, so a value read from a map is checked before it is relied on.
 - rejected: an agent proposed carrying each entry's invariant with a bound variable over keys; the owner rejected it, because each edge leaving an atomic block would owe it for all entries, clearing a map would need a new postcondition, and checkers would reason on key equality.
+
+### decision range-references-carry-element-invariants
+Under the draft's rules, the run a `&[T]` or a `&Run<T>` names carries its elements' type invariants: a call owes them, the callee may use them, and an exit owes them again once the run is written.
+- replaced: a range reference carrying nothing, in the draft, was on main; the owner changed it, because a caller could not hand its container on after a callee wrote part of it, and a generic function could not state the clause it needed.
+
+### decision constructions-hold-what-they-are-given
+Under the draft's rules, the result of a construction holds what it was given: a box's or frozen object's content, each converted element at its index, and the value at every index of filled storage.
+- rejected: an agent proposed covering only the box and the two conversions; the overseer rejected it for the owner, because two safe functions, one filling an array and one creating a frozen object, would still be refused.

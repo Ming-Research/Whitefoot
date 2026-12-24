@@ -52,6 +52,9 @@ new binding, and `WriteGaps` what `WriteKeepsCovered` takes: the parameters
 of the referents still roots, a layout whose parts lie apart, a declared
 write of contents, and captured elements that lie apart; and that a range's
 written version has the part and the content the store has.
+
+A new group of instances goes in a new file under `Fixtures/`, imported by
+`Fixtures.lean`, not at the end of this one.
 -/
 
 namespace StateCounter
@@ -560,6 +563,24 @@ With the capture only the selected root can be read or updated. -/
 
 def summaryHolds := summaryAgreement cx
 
+/-- A run of the whole array `r`, as a selection there gives it. -/
+def runOf (r : String) (step : RangeStep := .range) : HeaderLoc :=
+  { root := r, steps := [.run step], mode := some .contiguous }
+
+/-- An element of the array `r`. -/
+def elementOf (r : String) : HeaderLoc := { root := r, steps := [.place (.index "*")] }
+
+/-- The locations of the reference the root `x` holds, one for each root it
+names. -/
+def locationsOf (st : Cx) (x : String) (outer : List HeaderInfo := []) : List HeaderLoc :=
+  ((st.rootVer x).toList.flatMap (st.locations fun c => outer.findSome? (·.locOf c))).foldl joinLoc []
+
+/-- Whether a next input adds nothing to the locations a header has. -/
+def settledAt (h : HeaderInfo) (input : Cx) (outer : List HeaderInfo := []) : Bool :=
+  h.summaries.all fun (x, ls) =>
+    ((input.rootVer x).toList.flatMap (input.locations fun c => (h :: outer).findSome? (·.locOf c))).foldl
+      joinLoc ls == ls
+
 namespace Summary
 
 def entering : Cx := (stateAtEntry cx (sigOf [])).applyAll
@@ -567,8 +588,7 @@ def entering : Cx := (stateAtEntry cx (sigOf [])).applyAll
    .declare "t" "t" "T" "t0", .form "rt" "t" [] (T.ref T.pair) none, .declare "r" "r" "rt" "r0"]
 def h : HeaderInfo :=
   { name := "L", writes := [],
-    summaries := [("r", [{ cond := [], root := "s", ver := "s0", path := [] },
-                         { cond := [], root := "t", ver := "t0", path := [] }])] }
+    summaries := [("r", [{ root := "s", steps := [] }, { root := "t", steps := [] }])] }
 def hdr : Cx := header cx never entering h
 def a : ArrivalAt cx :=
   arriveCx [("s", .owned (pairV 1 0 0)), ("t", .owned (pairV 2 0 0)), ("r", .ref (pl "t"))]
@@ -581,15 +601,15 @@ def v : SValuation := val a []
 
 /-- The summary of the path `r` holds. -/
 def h1 : HeaderInfo :=
-  { name := "L", writes := [], summaries := [("r", [{ cond := [], root := "t", ver := "t0", path := [] }])] }
+  { name := "L", writes := [], summaries := [("r", [{ root := "t", steps := [] }])] }
 
 def live : ArrivalAt cx := { a with history := [rootOf "r"] }
-#guard summaryHolds entering h1 (h1.withSummaries entering entering live v) live
+#guard summaryHolds entering h1 (h1.withSummaries entering live v) live
 #guard h1.formedIn entering []
-#guard covers (header cx never entering h1) live (h1.withSummaries entering entering live v)
+#guard covers (header cx never entering h1) live (h1.withSummaries entering live v)
 
--- Two enabled shapes on different roots. Only t receives the write.
-def supplied := h.withSummaries entering entering live v
+-- One location for each root, of which the arrival enables one. Only t receives the write.
+def supplied := h.withSummaries entering live v
 def staged := hdr.perform (.lit "replacement" (pairV 9 0 0) T.pair)
 def replace : Act cx := .through (h.summaryName "r") [] (.value "replacement") "written"
 #guard h.formedIn entering [] && replace.formedIn staged
@@ -1302,11 +1322,11 @@ def sigM : EntrySig cxI :=
 
 def base : CxI := stateAtEntry cxI sigM
 def two : CxI :=
-  (base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "xs" [] (.value "A") "xs1",
-    .measure "lenA" "A" "len"]).addFact "two" [] (.rel (.cmp .le (n "lenA") (lit 2))) .branch
+  ((base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "xs" [] (.value "A") "xs1"]).measureOf
+    "lenA" "A" "len").addFact "two" [] (.rel (.cmp .le (n "lenA") (lit 2))) .branch
 def three : CxI :=
-  (base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2",
-    .measure "lenB" "B" "len"]).addFact "three" [] (.rel (.cmp .le (n "lenB") (lit 3))) .branch
+  ((base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2"]).measureOf
+    "lenB" "B" "len").addFact "three" [] (.rel (.cmp .le (n "lenB") (lit 3))) .branch
 def joined : CxI := join cxI "J" base [two, three]
 
 /-- The names of a state's measure values. -/
@@ -1343,12 +1363,12 @@ def sigP : EntrySig cxI :=
 
 def base : CxI := (stateAtEntry cxI sigP).applyAll [.lit "zero" (u 0) u64]
 def two : CxI :=
-  (base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "rows" [.index "zero"] (.value "A") "rows1",
-    .read "rowA" "rows" [.index "zero"], .measure "lenA" "rowA" "len"]).addFact
+  ((base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "rows" [.index "zero"] (.value "A") "rows1",
+    .read "rowA" "rows" [.index "zero"]]).measureOf "lenA" "rowA" "len").addFact
     "two" [] (.rel (.cmp .le (n "lenA") (lit 2))) .branch
 def three : CxI :=
-  (base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "rows" [.index "zero"] (.value "B") "rows2",
-    .read "rowB" "rows" [.index "zero"], .measure "lenB" "rowB" "len"]).addFact
+  ((base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "rows" [.index "zero"] (.value "B") "rows2",
+    .read "rowB" "rows" [.index "zero"]]).measureOf "lenB" "rowB" "len").addFact
     "three" [] (.rel (.cmp .le (n "lenB") (lit 3))) .branch
 def joined : CxI := join cxI "J" base [two, three]
 
@@ -1387,7 +1407,7 @@ def sigQ : EntrySig cxI :=
     contract := { params := ["xs", "i"], result := "result", requires := [], ensures := [] }, ctx := {} }
 
 def atFork : CxI :=
-  (stateAtEntry cxI sigQ).applyAll [.read "vi" "i" [], .read "vxs" "xs" [], .measure "len0" "vxs" "len"]
+  ((stateAtEntry cxI sigQ).applyAll [.read "vi" "i" [], .read "vxs" "xs" []]).measureOf "len0" "vxs" "len"
 def base : CxI :=
   ((atFork.addFact "low" [] (.rel (.cmp .le (n "vi") (lit 4))) .branch).addFact
     "cap" [] (.rel (.cmp .le (n "len0") (lit 6))) .branch).addFact
@@ -1395,8 +1415,8 @@ def base : CxI :=
 def shrink : CxI :=
   base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "xs" [] (.value "A") "xs1"]
 def reset : CxI :=
-  (base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2",
-    .measure "lenB" "B" "len", .own "z" u64, .write "i" [] (.value "z") "i1"]).addFact
+  (((base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2"]).measureOf
+    "lenB" "B" "len").applyAll [.own "z" u64, .write "i" [] (.value "z") "i1"]).addFact
     "small" [] (.rel (.cmp .le (n "z") (lit 2))) .branch
 def joined : CxI := join cxI "J" base [shrink, reset]
 
@@ -1411,7 +1431,7 @@ def joined : CxI := join cxI "J" base [shrink, reset]
 
 /-- The first input with the `len` of the array it wrote read too: every
 input reads the measure, so it is a place with a joined value. -/
-def shrinkRead : CxI := shrink.applyAll [.measure "lenA" "A" "len"]
+def shrinkRead : CxI := shrink.measureOf "lenA" "A" "len"
 def joinedRead : CxI := join cxI "J" base [shrinkRead, reset]
 
 #guard (measures joinedRead).contains "J xs value.len"
@@ -1954,7 +1974,8 @@ hold their elements in one slot sequence. -/
 theorem hi_parts {σ : StateSetting} {arrTy el fieldTy : σ.Ty} (o : Owned) (hsl : σ.slotsPath arrTy = [Layout.slots])
     (hel : σ.element arrTy = some el) (hf : σ.field el "hi" = some (1, fieldTy)) :
     ChangedPlace.partsIn σ false o arrTy { path := [.index "i", .field "hi"] } = (slotNumbers o).map hiAt := by
-  rw [StateProof.HeaderPlaces.partsIn_path (c := { path := [.index "i", .field "hi"] }) rfl
+  show ChangedPlace.partsFrom σ false o arrTy { path := [.index "i", .field "hi"] } = _
+  rw [StateProof.HeaderPlaces.partsFrom_path (c := { path := [.index "i", .field "hi"] }) rfl
     fun x hx => SStep.noConfusion (Option.some.inj hx)]
   have field : ∀ w : Option Owned, wildParts σ false w el [.field "hi"] = [([1], fieldTy)] := by
     intro w
@@ -2431,7 +2452,7 @@ def pointers : State cxF :=
   (stateAtEntry cxF sigF).applyAll
     [.lit "T" (u 1) u64, .declare "t" "t" "T" "t0", .own "Q" (T.arr u64), .declare "q" "q" "Q" "q0"]
 def summary (r : String) : HeaderInfo :=
-  { name := "L", writes := [], summaries := [(r, [{ cond := [], root := "t", ver := "t0", path := [] }])] }
+  { name := "L", writes := [], summaries := [(r, [{ root := "t", steps := [] }])] }
 def h : HeaderInfo := summary (referentName "p")
 
 def store : Store :=
@@ -2445,7 +2466,7 @@ def v : SValuation :=
     took := a.took, place := a.place }
 def problems (st : State cxF) (w : SValuation) : List String :=
   (checkCovers cxF st a w (fun _ => "")).problems
-def supplied (h : HeaderInfo) : SValuation := h.withSummaries pointers pointers a v
+def supplied (h : HeaderInfo) : SValuation := h.withSummaries pointers a v
 
 #guard sigF.formed && pointers.WellFormed && (pointers.formal? (referentName "p")).isSome
 #guard (problems pointers v).isEmpty && summaryAgreement cxF pointers h (supplied h) a
@@ -3141,10 +3162,10 @@ def rowsB : Owned := .fullArray [arrV [1, 2, 3]]
 
 def base : CxI := (stateAtEntry cxI sigU).applyAll [.read "vi" "i" []]
 def wroteA : CxI := base.applyAll [.lit "A" rowsA (T.arr (T.arr u64)), .write "rows" [] (.value "A") "rows1"]
-def readA : CxI := wroteA.applyAll [.read "rowA" "rows" [.index "vi"], .measure "lenA" "rowA" "len"]
+def readA : CxI := (wroteA.applyAll [.read "rowA" "rows" [.index "vi"]]).measureOf "lenA" "rowA" "len"
 def afterK : CxI := join cxI "K" wroteA [readA, wroteA]
 def wroteB : CxI := base.applyAll [.lit "B" rowsB (T.arr (T.arr u64)), .write "rows" [] (.value "B") "rows2"]
-def readB : CxI := wroteB.applyAll [.read "rowB" "rows" [.index "vi"], .measure "lenB" "rowB" "len"]
+def readB : CxI := (wroteB.applyAll [.read "rowB" "rows" [.index "vi"]]).measureOf "lenB" "rowB" "len"
 def afterL : CxI := join cxI "L" wroteB [readB, wroteB]
 def joined : CxI := join cxI "J" base [afterK, afterL]
 
@@ -4797,7 +4818,7 @@ def realizesSlice (c : Capture) (es : List Place) (k : Int) : Bool :=
   let act := formSlice c k
   let st := operands.perform act
   act.formedIn operands && st.WellFormed && covers st machine v &&
-    rangeAt cx operands v machine "r" "size" "xs" [] refTy c (lit k)
+    rangeAt cx operands v machine "r" "xs" [] refTy c (lit k)
 def left := slice "i0" "i1"
 def right := slice "i1" "i2"
 def whole := slice "i0" "i2"
@@ -4846,9 +4867,9 @@ def viaRef : Act cx := .through "whole" [.index "j"] (.value "ix") "update"
 #guard !realizesSlice left [slot 1] 1 && !realizesSlice whole [slot 1, slot 0] 2
 #guard !realizesSlice right [slot 1] 2 && !realizesSlice (slice "i2" "i1") [] 0
 #guard !(formSlice (slice "missing" "i1") 1).formedIn operands
-#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "size" "xs" [] refTy
+#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "xs" [] refTy
   (.interval .run "i0" "i1" none) (lit 1)
-#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "size" "xs" [] refTy left (lit 2)
+#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "xs" [] refTy left (lit 2)
 #guard [left, right].zipIdx.all fun (c, i) =>
   let st := operands.perform (formSlice c 1)
   let v := witnessFor [slot i] 1
@@ -4867,7 +4888,7 @@ def subVal (i : Nat) :=
 #guard child.formedIn parentState && (parentState.perform child).WellFormed
 -- The root list carries no binding. TemporaryCapture supplies the trace
 -- for both the matching and the wrong child below this parent.
-#guard !rangeAt cx parentState (subVal 1) machine "s" "length" "xs" [] refTy subslice (lit 1)
+#guard !rangeAt cx parentState (subVal 1) machine "s" "xs" [] refTy subslice (lit 1)
 #guard !(formSlice subslice 1).formedIn operands
 
 -- The first offset of a subrange updates the second physical element.
@@ -4978,16 +4999,16 @@ def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
       readsAs (len (deref x)) 1 && readsAs (.index (deref x) (lit 0)) z
 
 #guard atCut.actsFormed slices && splitState.actsFormed moveCut
-#guard rangeAt cx atCut cutVal (cutArrival 1) "l" "lsize" "xs" [] refTy (slice "i0" "mid") (lit 1)
+#guard rangeAt cx atCut cutVal (cutArrival 1) "l" "xs" [] refTy (slice "i0" "mid") (lit 1)
 #guard rangeAt cx (atCut.applyAll (slices.take 1)) cutVal (cutArrival 1)
-  "r" "size" "xs" [] refTy (slice "mid" "i2") (lit 1)
+  "r" "xs" [] refTy (slice "mid" "i2") (lit 1)
 #guard stillSplit splitState (cutArrival 1) && stillSplit afterCut (cutArrival 0)
 #guard !covers afterCut (cutArrival 1) cutVal
 #guard
   let memo := evalAll cx cutVal afterCut
   afterCut.rootVer "cut" == some "cut1" && intIn memo (afterCut.canon "current") == some 0 &&
     intIn memo (afterCut.canon "mid") == some 1 &&
-    !rangeAt cx afterCut cutVal (cutArrival 0) "r" "size" "xs" [] refTy (slice "current" "i2") (lit 1)
+    !rangeAt cx afterCut cutVal (cutArrival 0) "r" "xs" [] refTy (slice "current" "i2") (lit 1)
 
 -- Either use the evaluated temporary directly or read back the
 -- binding holding it. The machine stores here include the fresh
@@ -5913,10 +5934,9 @@ def look (ref : String) (ty : T) (posts : List Ensures) (resultTy : T := u64) : 
 
 /-! ### A reference two arms of a branch gave
 
-`r` names `s` or `t` by the arm taken, so the state has no one path for it and
-the map gives `q^` no value. The continuation adds no fact of the clause, and
-the statement asked agreement of its read all the same. It now asks it only
-of a clause the map rewrites (`clauses_agree`). -/
+`r` names `s` or `t` by the arm taken, and `look` states `q^.lo == 1` of the
+one it is passed. The branch's input chooses the path at the arrival, so the
+continuation has the clause as a fact of the value read there. -/
 
 namespace JoinedReference
 
@@ -5937,21 +5957,14 @@ def frame : RelFrame stSetting.toRelSetting :=
 #guard before.WellFormed && info.formedIn before && covered before a (v)
 #guard (before.targetsOf before.nodes.length "vr").length == 2
 #guard info.contract.ensures.all fun e => decideStated stSetting.toRelSetting frame e.body
-#guard (usesOf info).any fun u =>
-  u.selection == some false && (u.mapped (callReadMap stSetting before info).2).isNone
-#guard covered (callContinuation stSetting before info) a (v [("answer", o 0)])
-
-/-- What the statement asks of the call's clauses holds here, whatever the
-frame of the state's values. -/
-theorem clauses_agree (g : RelFrame stSetting.toRelSetting) : ∀ c ∈ info.returnClauses,
-    ReturnClauseAgrees stSetting (callReadMap stSetting before info).2 frame g "out" c := by
-  intro c hc
-  have hc' : c ∈ [(clause, (none : Option String))] := hc
-  obtain rfl := List.mem_singleton.mp hc'
-  intro _ avoid body hb
-  have hn : clause.checkedValues stSetting (callReadMap stSetting before info).2 avoid = none :=
-    unread_unchecked (by decide +kernel)
-  exact nomatch hn.symm.trans hb
+def after := callContinuation stSetting before info
+def reads := (callReadMap stSetting before info).2
+def answered := (v [("answer", o 0)]).supply (reads.batch stSetting frame)
+#guard (usesOf info).all fun u => u.selection == none || (u.mapped reads).isSome
+#guard after.facts.any (·.id == "look postcondition 0") && covered after a answered
+-- The fact is of the value read: with 2 there it does not hold.
+#guard (reads.deref "q").any fun key =>
+  !covered after a (answered.supply [(key, some (.owned (pairV 2 0 0)))])
 
 end JoinedReference
 
@@ -6197,8 +6210,8 @@ def targets : List RefTarget :=
    { cond := [], root := "ys", ver := "ys0", path := [], choice := some "c2",
      capture := .interval .contiguous "lo" "hi" none }]
 def before : Cx := base.addNode "r" (.val (.summary targets)) (T.ref (T.arr u64))
-def info : CallInfo cx :=
-  look "r" (T.arr u64) [{ route := none, body := .rel (.cmp .le (.index (deref "q") (lit 0)) (lit 9)) }]
+def clause : Stated := .rel (.cmp .le (.index (deref "q") (lit 0)) (lit 9))
+def info : CallInfo cx := look "r" (T.arr u64) [{ route := none, body := clause }]
 def a : ArrivalAt cx :=
   { arriveCx [("xs", .owned (arrV [3, 7])), ("ys", .owned (arrV [3, 7]))] with history := [rootOf "r"] }
 def v : SValuation := val a [] [("r", range), ("c2", range)]
@@ -6217,6 +6230,18 @@ def frame : RelFrame cx.toRelSetting :=
 #guard
   let t := callContinuation cx before info
   !t.facts.any (·.id == "look postcondition 0") && covers t a (val a [] [("r", range), ("c2", range), ("answer", o 0)])
+
+/-- What the statement asks of the call's clauses holds here, whatever the
+frame of the state's values. -/
+theorem clauses_agree (g : RelFrame cx.toRelSetting) : ∀ c ∈ info.returnClauses,
+    ReturnClauseAgrees cx (callReadMap cx before info).2 frame g "out" c := by
+  intro c hc
+  have hc' : c ∈ [(clause, (none : Option String))] := hc
+  obtain rfl := List.mem_singleton.mp hc'
+  intro _ avoid body hb
+  have hn : clause.checkedValues cx (callReadMap cx before info).2 avoid = none :=
+    unread_unchecked (by decide +kernel)
+  exact nomatch hn.symm.trans hb
 
 end MixedPaths
 
@@ -7156,19 +7181,185 @@ example : ¬ ActOutput operands (formSlice left 1) original other := by
 
 def incoming := named right
 def loop : HeaderInfo :=
-  { name := "L", writes := [], summaries := [("r", incoming.targetsOf incoming.nodes.length "r")] }
+  { name := "L", writes := [], summaries := [("r", locationsOf incoming "r")] }
 def summaryValue (i : Nat) :=
-  (loop.withSummaries incoming incoming (withBinding 7) other).supply
+  (loop.withSummaries incoming (withBinding 7) other).supply
     [("L r summary", some (.range (pl "xs") [slot i]))]
 
+#guard loop.summaries == [("r", [runOf "xs"])]
 #guard loop.formedIn incoming [] && covers incoming (withBinding 7) (summaryValue 0)
 #guard summaryHolds incoming loop (summaryValue 1) (withBinding 7)
 #guard !summaryHolds incoming loop (summaryValue 0) (withBinding 7)
-#guard summaryHolds incoming loop (loop.withSummaries incoming incoming (withBinding 7) (summaryValue 0)) (withBinding 7)
+#guard summaryHolds incoming loop (loop.withSummaries incoming (withBinding 7) (summaryValue 0)) (withBinding 7)
 #guard covers (header cx never incoming loop) (withBinding 7) (summaryValue 1)
 #guard !covers (header cx never incoming loop) (withBinding 7) (summaryValue 0)
 
 end CaptureStep
+
+/-! ## A payload of an element of a run
+
+A match of `part^[i]` binds a reference below that element, whose offset is
+among those the run captured [REF-1, OWN-13]. Its path starts with the
+offset: below a run itself there is no variant. -/
+namespace ElementPayload
+
+open EqualExtents
+
+def branches : Owned := .agg false 0 (Parts.ofList [some (u 2), some (u 2), some (u 0),
+  some (.agg false 0 (Parts.ofList [some (branch 4 6), some (branch 5 7)]))])
+def arrival : ArrivalAt cx := { arriveCx [("xs", .owned branches)] with history := [rootOf "r"] }
+def runTy := T.ref (T.arr T.insn)
+def before : Cx := ({} : Cx).applyAll
+  [.lit "data" branches (T.arr T.insn), .declare "xs" "xs" "data" "xs0",
+   .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64,
+   .formRange "r" "size" "xs" [] runTy (slice "i1" "i2") (lit 1)]
+def v := val arrival [] [("r", .range (pl "xs") [slot 1])]
+def part (path : SPath) (ty : T := T.ref u64) : Act cx := .refPart "p" "r" path ty
+def payload := part [.index "i0", .payload "Branch" "c"]
+def nine := (before.perform payload).applyAll [.lit "nine" (u 9) u64]
+def write : Act cx := .through "p" [] (.value "nine") "write"
+
+#guard before.WellFormed && payload.formedIn before && (before.perform payload).WellFormed
+#guard covers (before.perform payload) arrival v
+#guard match contentIn (evalAll cx v (before.perform payload)) "p", contentIn (evalAll cx v (before.perform (part [.index "i0"] (T.ref T.insn)))) "p" with
+  | some (.ref q _), some (.ref e _) => e == slot 1 && q == (slot 1).below [1]
+  | _, _ => false
+#guard sameHeld (arrival.store.get? ((slot 1).below [1])) (some (o 7))
+#guard write.formedIn nine && (nine.perform write).WellFormed
+-- A path that names no element, one past a reference to an element, and a
+-- type that is not the place's are refused.
+#guard !(part [.payload "Branch" "c"]).formedIn before && !(part [] runTy).formedIn before
+#guard !(part [.index "i0", .payload "Branch" "c"] (T.ref T.insn)).formedIn before
+#guard !(part [.index "i0", .field "missing"]).formedIn before
+
+-- A part of the element, taken through a reference to the element, is the same
+-- place as the one taken of the run.
+def element := before.perform (.refPart "whole" "r" [.index "i0"] (T.ref T.insn))
+def below : Act cx := .refPart "p" "whole" [.payload "Branch" "c"] (T.ref u64)
+#guard below.formedIn element && (element.perform below).WellFormed
+#guard sameHeld (contentIn (evalAll cx v (element.perform below)) "p") (contentIn (evalAll cx v (before.perform payload)) "p")
+
+end ElementPayload
+
+/-! ## An element of a run carried round a loop [REF-1, STATE-5]
+
+`x` enters with the run's first element and each iteration binds it to the
+second, after a write of the element's `lo`. The header holds `x` as the
+iteration's saved reference and takes only the elements' `lo` as changed, so
+their `hi` is the entering one. The provisional rows make arrays of integers
+alone, so the states are built here by their acts. -/
+namespace CarriedElement
+
+open EqualExtents
+
+def pairs (los his : List Int) : Owned := .agg false 0 (Parts.ofList [some (u 2), some (u 2), some (u 0),
+  some (.agg false 0 (Parts.ofList ((los.zip his).map fun (lo, hi) => some (pairV lo hi 0))))])
+def seed : Cx := ({} : Cx).applyAll
+  [.lit "data" (pairs [1, 1] [2, 4]) (T.arr T.pair), .declare "xs" "xs" "data" "xs0",
+   .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64, .lit "nine" (u 9) u64,
+   .formRange "part" "size" "xs" [] (T.ref (T.arr T.pair)) (slice "i0" "i2") (lit 2),
+   .refPart "first" "part" [.index "i0"] (T.ref T.pair), .refPart "second" "part" [.index "i1"] (T.ref T.pair),
+   .declare "x" "x" "first" "x0"]
+def loop (changed : SPath) : HeaderInfo :=
+  { name := "H", writes := [("xs", { path := changed }), ("x", { path := [] })], summaries := [("x", locationsOf seed "x")] }
+def h := loop [.index "*", .field "lo"]
+def hdr := header cx never seed h
+def body : List (Act cx) :=
+  [.through (h.summaryName "x") [.field "lo"] (.value "nine") "put", .write "x" [] (.value "second") "next"]
+def back := hdr.applyAll body
+
+/-- The header's arrival after `n` iterations. -/
+def visit (n : Nat) : ArrivalAt cx :=
+  { arriveCx [("xs", .owned (pairs [if n == 0 then 1 else 9, if n < 2 then 1 else 9] [2, 4])),
+              ("x", .ref (slot (if n == 0 then 0 else 1)))] with
+    history := ["part", "first", "second", "x"].map rootOf }
+def valued (h : HeaderInfo) (back : Cx) : Nat → SValuation
+  | 0 => h.atArrival seed seed (visit 0) (val (visit 0) [] [("part", .range (pl "xs") [slot 0, slot 1])]) (fun _ => none)
+  | n + 1 => h.atArrival seed back (visit (n + 1)) (valued h back n) (fun _ => none)
+
+#guard h.summaries == [("x", [{ root := "xs", steps := [.run .range, .place (.index "*")] }])] && settledAt h back
+#guard seed.WellFormed && h.formedIn seed [back] && hdr.WellFormed && hdr.actsFormed body && back.WellFormed
+#guard [0, 1, 2].all fun n => summaryHolds seed h (valued h back n) (visit n) && covers hdr (visit n) (valued h back n)
+#guard [0, 1].all fun n => covers back (visit (n + 1)) (valued h back n)
+
+/-- What the header's version of the array holds where the valuation gives it
+a value of its own with other fields throughout. -/
+def content (h : HeaderInfo) : Option Owned :=
+  let w := (valued h back 0).supply [("H xs", some (.owned (pairs [7, 8] [5, 6])))]
+  contentValue (evalAll cx w (header cx never seed h)) "H xs"
+def words (h : HeaderInfo) (field : Nat) : List (Option Owned) :=
+  [0, 1].map fun i => (content h).bind (·.at? [Layout.slots, i, field])
+
+#guard words h 0 == [some (u 7), some (u 8)] && words h 1 == [some (u 2), some (u 4)]
+-- With the whole elements taken as changed, `hi` is the header's own.
+#guard words (loop [.index "*"]) 1 == [some (u 5), some (u 6)]
+-- The write of `lo` left out: the arrival after an iteration is not covered.
+#guard
+  let other := loop [.index "*", .field "hi"]
+  covers (header cx never seed other) (visit 0) (valued other back 0) &&
+    !covers (header cx never seed other) (visit 1) (valued other back 1)
+
+end CarriedElement
+
+/-! ## The measures a window stores [WIN-1, OP-15]
+
+A version's read gives each measure the word that stores it, and two reads
+of one measure of one version are one value. -/
+namespace StoredMeasures
+
+open EqualExtents
+
+def words (t : T) (m : String) (w : Owned) : Option Int := do
+  guard (t == T.wordStorage)
+  let i ← ["len", "cap", "head"].findIdx? (· == m)
+  let some (.int 64 false n) := w.at? [i] | none
+  return n
+def setting : StateSetting := { cx with measure := words }
+def window : Owned := .agg false 0 (Parts.ofList [some (u 2), some (u 3), some (u 1), some (projV [3, 7])])
+def st : State setting := ({} : State setting).applyAll
+  [.lit "data" window T.wordStorage, .declare "xs" "xs" "data" "xs0", .measureAt "n" "xs" [] "len", .measureAt "m" "xs" [] "cap",
+   .measureAt "k" "xs" [] "head", .measureAt "j" "xs" [] "len"]
+def v : SValuation := { base := fun _ => none, own := fun _ => none, took := fun _ => none, place := fun r => some (pl r) }
+def content (x : String) := contentIn (evalAll setting v st) (st.canon x)
+
+#guard st.WellFormed && sameHeld (content "n") (some (o 2)) && sameHeld (content "m") (some (o 3)) && sameHeld (content "k") (some (o 1))
+#guard st.canon "j" == st.canon "n" && st.canon "m" != st.canon "n"
+-- After a write of the window another read is another value.
+def later := st.applyAll [.lit "new" window T.wordStorage, .write "xs" [] (.value "new") "xs1", .measureAt "l" "xs" [] "len"]
+#guard later.WellFormed && later.canon "l" != later.canon "n"
+
+/-! Where a function's row names only one measure of what its parameter `p`
+refers to, that measure is read through a reference value, and neither the
+whole value nor another measure is [EFF-1, STATE-6]. -/
+
+def named (path : SPath) : StateSetting :=
+  { setting with
+    rowPaths := fun _ x => if x == "p" then [{ path, selection := .measure "len" }] else []
+    payloadField := fun (t : T) v f => if t == T.insn && v == "Branch" && f == "t" then some (0, T.wordStorage) else tPayloadField t v f }
+def entered (path : SPath) (ty : T) : State (named path) :=
+  stateAtEntry (named path) { fn := "f", params := [("p", T.ref ty, true)], ctx := {}
+                              contract := { params := ["p"], result := "result", requires := [], ensures := [] } }
+def ofLen {path : SPath} (ref m : String) : Act (named path) := .measureThrough "n" ref [] m
+def held {path : SPath} (st : State (named path)) (w : Owned) (x : String) : Option Held :=
+  contentIn (evalAll (named path) { v with base := fun y => if y == entryVerName "p^" then some w else none } st) (st.canon x)
+
+def whole := entered [] T.wordStorage
+#guard whole.WellFormed && (ofLen "&p" "len").formedIn whole && !(ofLen "&p" "cap").formedIn whole
+#guard !(Act.readThrough "w" "&p" []).formedIn whole
+#guard (whole.perform (ofLen "&p" "len")).WellFormed && sameHeld (held (whole.perform (ofLen "&p" "len")) window "n") (some (o 2))
+-- The same length read twice is one value, and one read after a write another.
+def twice := whole.applyAll [ofLen "&p" "len", .measureThrough "again" "&p" [] "len", .lit "new" window T.wordStorage,
+  .write "p^" [] (.value "new") "p1", .measureThrough "after" "&p" [] "len"]
+#guard twice.WellFormed && twice.canon "again" == twice.canon "n" && twice.canon "after" != twice.canon "n"
+
+-- A payload binder's reference to a stored part, of which only the length is known.
+def payloadPath : SPath := [.payload "Branch" "t"]
+def bound := (entered payloadPath T.insn).perform (.refPart "c" "&p" payloadPath (T.ref T.wordStorage))
+#guard bound.WellFormed && (ofLen "c" "len").formedIn bound && !(ofLen "c" "cap").formedIn bound
+#guard !(Act.readThrough "w" "c" []).formedIn bound && (bound.perform (ofLen "c" "len")).WellFormed
+#guard sameHeld (held (bound.perform (ofLen "c" "len")) (.agg true 1 (Parts.ofList [some window, some (u 6)])) "n") (some (o 2))
+
+end StoredMeasures
 
 /-! ## A root name without a version, and a value used as a version -/
 namespace MissingVersion
@@ -7230,10 +7421,13 @@ namespace ReboundSummary
 def entering : Cx := EqualExtents.base.applyAll
   [.lit "i" (u 0) u64, .lit "j" (u 1) u64,
    .form "first" "xs" [.index "i"] (T.ref u64) none, .declare "r" "r" "first" "binding"]
-def target (idx : String) (i : Nat) : RefTarget :=
-  { cond := [⟨"choice", i⟩], root := "xs", ver := "xs0", path := [.index idx] }
+-- The branch before the loop leaves `r` at slot 0 or moves it to `index`.
+def armsBy (st : Cx) (index : String) : List Cx :=
+  [st, st.applyAll [.form "other" "xs" [.index index] (T.ref u64) none, .write "r" [] (.value "other") "moved"]]
+def joinedBy (st : Cx) (index : String) : Cx := join cx "choice" st (armsBy st index)
+def joined := joinedBy entering "j"
 def loop : HeaderInfo :=
-  { name := "H", writes := [("r", { path := [] })], summaries := [("r", [target "i" 0, target "j" 1])] }
+  { name := "H", writes := [("r", { path := [] })], summaries := [("r", [elementOf "xs"])] }
 def onlySummary : HeaderInfo := { loop with writes := [] }
 def atSlot (i : Nat) : ArrivalAt cx :=
   { arriveCx [("xs", .owned EqualExtents.xs), ("r", .ref (EqualExtents.slot i))] [("choice", i)]
@@ -7242,38 +7436,45 @@ def atSlot (i : Nat) : ArrivalAt cx :=
 def offsetAt (h : HeaderInfo) (i : Nat) (key : String) : Option Held :=
   if (h.indexPath "r" "xs" [.index "i"]).subscripts == [key] then some (o i) else none
 
+/-- The arrival after arm `i`, at the state joined there. -/
 def atChoice (st : Cx) (h : HeaderInfo) (i : Nat) :=
   h.atArrival st st (atSlot i) (val (atSlot i) []) (offsetAt h i)
 
 #guard entering.WellFormed && covers entering (atSlot 0) (val (atSlot 0) [])
-#guard [0, 1].all fun i => summaryHolds entering loop (atChoice entering loop i) (atSlot i)
-#guard !summaryHolds entering loop (atChoice entering loop 0) (atSlot 1)
-#guard onlySummary.formedIn entering [entering] && !onlySummary.replacesBinding "xs"
+#guard joinFormed "choice" entering (armsBy entering "j") && joined.WellFormed
+#guard locationsOf joined "r" == [elementOf "xs"]
+#guard [0, 1].all fun i => summaryHolds joined loop (atChoice joined loop i) (atSlot i)
+#guard !summaryHolds joined loop (atChoice joined loop 0) (atSlot 1)
+-- The header's subscript takes the value the incoming reference has.
+#guard [0, 1].all fun i => loop.indices.length == 1 && loop.indices.all fun key =>
+  sameHeld (loop.indexValues joined (val (atSlot i) []) key) (some (o i))
+#guard onlySummary.formedIn joined [joined] && !onlySummary.replacesBinding "xs"
 #guard onlySummary.replacesBinding "r"
-#guard loop.formedIn entering [entering]
-#guard !({ onlySummary with summaries := loop.summaries ++ loop.summaries }).formedIn entering []
-#guard match (headerValues cx never entering loop).node? "H r" with
+#guard loop.formedIn joined [joined]
+#guard !({ onlySummary with summaries := loop.summaries ++ loop.summaries }).formedIn joined []
+#guard match (headerValues cx never joined loop).node? "H r" with
   | some ⟨_, .ver (.value x), _⟩ => x == loop.summaryName "r"
   | _ => false
-#guard [0, 1].all fun i => covers (header cx never entering loop) (atSlot i) (atChoice entering loop i)
+#guard [0, 1].all fun i => covers (header cx never joined loop) (atSlot i) (atChoice joined loop i)
 
--- A source alias used in a summary must denote the same earlier node
--- in the formation check, the concrete path and the published value.
-def aliased := entering.alias "offset" "j"
-def byAlias : HeaderInfo :=
-  { onlySummary with summaries := [("r", [target "i" 0, target "offset" 1])] }
-#guard aliased.WellFormed && byAlias.formedIn aliased []
-#guard (header cx never aliased byAlias).WellFormed
-#guard summaryHolds aliased byAlias (atChoice aliased byAlias 1) (atSlot 1)
-#guard covers (header cx never aliased byAlias) (atSlot 1) (atChoice aliased byAlias 1)
+-- A holder has one location for a root. Another place below the root makes
+-- it a known prefix.
+def anywhere : HeaderLoc := { root := "xs", steps := [], cover := true }
+#guard !({ loop with summaries := [("r", [elementOf "xs", anywhere])] }).formedIn joined []
+#guard joinLoc [elementOf "xs"] { root := "xs", steps := [] } == [anywhere]
+#guard joinLoc [elementOf "xs"] (elementOf "xs") == [elementOf "xs"]
+#guard joinLoc [elementOf "xs"] (elementOf "ys") == [elementOf "xs", elementOf "ys"]
 
-def sliced := CaptureStep.incoming.alias "begin" "i1"
-def interval : HeaderInfo :=
-  let t : RefTarget :=
-    { cond := [], root := "xs", ver := "xs0", path := [], capture := EqualExtents.slice "begin" "i2" }
-  { CaptureStep.loop with summaries := [("r", [t])] }
-#guard sliced.WellFormed && interval.formedIn sliced []
-#guard (header cx never sliced interval).WellFormed
+-- An alias in the incoming subscript denotes the same earlier value.
+def aliased := joinedBy (entering.alias "offset" "j") "offset"
+#guard aliased.WellFormed && loop.formedIn aliased [] && (header cx never aliased loop).WellFormed
+#guard summaryHolds aliased loop (atChoice aliased loop 1) (atSlot 1)
+#guard covers (header cx never aliased loop) (atSlot 1) (atChoice aliased loop 1)
+
+def sliced := (EqualExtents.operands.alias "begin" "i1").applyAll
+  [EqualExtents.formSlice (EqualExtents.slice "begin" "i2") 1, .declare "r" "r" "r" "binding"]
+#guard sliced.WellFormed && locationsOf sliced "r" == [runOf "xs"] && CaptureStep.loop.formedIn sliced []
+#guard (header cx never sliced CaptureStep.loop).WellFormed
 
 end ReboundSummary
 
@@ -7287,9 +7488,7 @@ open ReboundSummary
 
 def atHead (i : Nat) : ArrivalAt cx :=
   { atSlot i with took := fun _ => none }
-def pathTo (x : String) : RefTarget := { target x 0 with cond := [] }
-def info : HeaderInfo :=
-  { loop with summaries := [("r", [pathTo "i", pathTo "j"])] }
+def info : HeaderInfo := loop
 def start := header cx never entering info
 def rebind : Act cx := .write "r" [] (.value "second") "next"
 def rhs := start.perform (.form "second" "xs" [.index "j"] (T.ref u64) none)
@@ -7298,10 +7497,12 @@ def supplied (i : Nat) :=
   info.atArrival entering (if i == 0 then entering else back)
     (atHead i) (val (atHead 0) []) (offsetAt info i)
 
--- No entering join enables a guarded alternative here. Matching the
--- capture without the right path, offset or type is insufficient.
-#guard !summaryHolds entering loop (supplied 1) (atHead 1)
-#guard !summaryHolds entering info (info.withSummaries entering back (atHead 1) (val (atHead 0) [])) (atHead 1)
+-- The choice of this visit holds this visit's reference. The previous
+-- one's, or none, does not do, and neither does another offset or a value
+-- of another type.
+#guard [some (.ref (EqualExtents.slot 0)), none].all fun held =>
+  !summaryHolds entering info ((supplied 1).supply [(info.choiceName "r" "xs", held)]) (atHead 1)
+#guard !summaryHolds entering info (info.withSummaries back (atHead 1) (val (atHead 0) [])) (atHead 1)
 #guard !summaryHolds entering info
   (info.atArrival entering back (atHead 1) (val (atHead 0) []) (offsetAt info 0)) (atHead 1)
 #guard !summaryHolds entering info
@@ -7320,8 +7521,7 @@ def supplied (i : Nat) :=
 #guard covers start (atHead 1) (supplied 1)
 #guard !summaryHolds entering info (supplied 0) (atHead 1)
 #guard !summaryHolds entering info (supplied 2) (atHead 2)
-#guard summaryHolds entering { info with summaries := [("r", [pathTo "j", pathTo "i"])] }
-  (supplied 1) (atHead 1)
+#guard settledAt info back
 
 -- A write through the current reference changes just the selected slot.
 def update : Act cx := .through (info.summaryName "r") [] (.value "j") "updated"
@@ -7342,7 +7542,7 @@ open ConsecutiveVisits
 def seed := EqualExtents.base.applyAll
   [.lit "i" (u 0) u64, .form "first" "xs" [.index "i"] (T.ref u64) none,
    .declare "r" "r" "first" "binding"]
-def shape : HeaderInfo := { info with summaries := [("r", [pathTo "i"])] }
+def shape : HeaderInfo := info
 def hdr := header cx never seed shape
 def body : List (Act cx) :=
   [.lit "step" (u 1) u64, .row "offset" "+" ["i", "step"] u64,
@@ -7404,8 +7604,6 @@ def w := witnessAt later 1
 #guard placeUnder cx hdr w "xs" [.index "j"] == some EqualExtents.p1
 #guard sameHeld (contentIn (evalAll cx w hdr) "xs0") (some (.owned (arrV [3]))) &&
   sameHeld (contentIn (evalAll cx w hdr) "first") (some (.ref EqualExtents.p0))
--- Hold the selector fixed at one to isolate the version used in the walk.
-#guard summaryHolds seed { loopInfo with summaries := [("r", [pathTo "j"])] } w later
 #guard summaryHolds seed loopInfo w later && covers hdr later w
 #guard
   let (st, m) := hdr.valuesFor ["r"]
@@ -7420,8 +7618,8 @@ end ReplacedBacking
 /-! ## A holder's choice is distinct from its physical address -/
 namespace SameAddress
 
-def p : RefTarget := { root := "p^", ver := "entry p^", path := [], cond := [] }
-def q : RefTarget := { root := "q^", ver := "entry q^", path := [], cond := [] }
+def p : HeaderLoc := { root := "p^", steps := [] }
+def q : HeaderLoc := { root := "q^", steps := [] }
 def seed := (entryRoots cx (sigOf [("p", T.ref u64, true), ("q", T.ref u64, true)])).perform
   (.declare "r" "r" "&p" "binding")
 def h : HeaderInfo := { name := "H", writes := [("r", { path := [] })], summaries := [("r", [p, q])] }
@@ -7432,8 +7630,8 @@ def a : ArrivalAt cx :=
   { arriveCx [("p", .ref (pl "x")), ("q", .ref (pl "x")), ("r", .ref (pl "x")), ("x", o 7)]
       [] [("p^", "x"), ("q^", "x")] with history := ["p", "q", "r"].map rootOf }
 def v := val a [("entry p^", u 7), ("entry q^", u 7)]
-def first := h.withSummaries seed seed a v
-def later := h.withSummaries seed back a first
+def first := h.withSummaries seed a v
+def later := h.withSummaries back a first
 def chosen (st : Cx) (ref : String) (w : SValuation) :=
   ((st.targetsOf st.nodes.length ref).filter (RefTarget.selected w (evalAll cx w st))).map (·.root)
 
@@ -7447,13 +7645,6 @@ def chosen (st : Cx) (ref : String) (w : SValuation) :=
   let swapped := { h with summaries := [("r", [q, p])] }
   summaryHolds seed swapped later a && chosen (header cx never seed swapped) "H r" later == ["q^"]
 
--- Two enabled descriptions of the same shape denote one target.
-open ReboundSummary
-def both := { loop with summaries := [("r", [ConsecutiveVisits.pathTo "i", target "j" 1])] }
-#guard both.formedIn entering [] &&
-  summaryHolds entering both (atChoice entering both 1) (atSlot 1) &&
-  chosen (header cx never entering both) "H r" (atChoice entering both 1) == ["xs"]
-
 end SameAddress
 
 /-! ## An ordered capture rebound to another descriptor -/
@@ -7461,15 +7652,13 @@ namespace RangeChoice
 
 open EqualExtents
 
-def target (r : String) (sel : Capture := right) : RefTarget :=
-  { root := r, ver := r ++ "0", path := [], capture := sel, cond := [] }
 def seed := operands.applyAll
   [.lit "dataY" (storage 8) T.wordStorage, .declare "ys" "ys" "dataY" "ys0",
    .formRange "fromX" "nx" "xs" [] refTy right (lit 1),
    .formRange "fromY" "ny" "ys" [] refTy right (lit 1),
    .declare "r" "r" "fromX" "binding", .lit "nine" (u 9) u64]
 def h : HeaderInfo :=
-  { name := "H", writes := [("r", { path := [] })], summaries := [("r", [target "xs", target "ys"])] }
+  { name := "H", writes := [("r", { path := [] })], summaries := [("r", [runOf "xs", runOf "ys"])] }
 def hdr := header cx never seed h
 def rebind : Act cx := .write "r" [] (.value "fromY") "next"
 def back := hdr.perform rebind
@@ -7480,7 +7669,7 @@ def visit (held : Held) : ArrivalAt cx :=
     history := [rootOf "r"] }
 def v := val (visit (cap "xs")) [] [("fromX", cap "xs"), ("fromY", cap "ys"), ("nx", o 1), ("ny", o 1)]
 def witness (r : String) :=
-  h.withSummaries seed (if r == "xs" then seed else back) (visit (cap r)) v
+  h.withSummaries (if r == "xs" then seed else back) (visit (cap r)) v
 def storeNine : Act cx := .through "H r summary" [.index "i0"] (.value "nine") "put"
 
 #guard seed.WellFormed && covers seed (visit (cap "xs")) v && rebind.formedIn hdr &&
@@ -7498,15 +7687,15 @@ def storeNine : Act cx := .through "H r summary" [.index "i0"] (.value "nine") "
   sameHeld (read "xs") (some (.owned (storage (if r == "xs" then 9 else 7)))) &&
     sameHeld (read "ys") (some (.owned (storage (if r == "ys" then 9 else 8))))
 
-def single (sel : Capture) (held : Held) : Bool :=
-  let one := { h with summaries := [("r", [target "xs" sel])] }
+-- The choice of `xs` holds the holder's own run, and that run lies in `xs`
+-- and names a slot once.
+def saves (choice held : Held) : Bool :=
+  let one := { h with summaries := [("r", [runOf "xs"])] }
   let a := visit held
-  let source := operands.applyAll
-    [formSlice sel (if sel == whole then 2 else 1), .declare "r" "r" "r" "binding"]
-  let incoming := v.supply [("r", some held), ("size", some (o (if sel == whole then 2 else 1)))]
-  summaryHolds seed one (one.withSummaries seed source a incoming) a
-#guard single whole (cap "xs" [0, 1]) && !single whole (cap "xs" [1, 0])
-#guard !single right (cap "xs" [0]) && !single right (cap "ys")
+  summaryHolds seed one ((one.withSummaries seed a v).supply [(one.choiceName "r" "xs", some choice)]) a
+#guard [[0], [1], [0, 1]].all fun is => saves (cap "xs" is) (cap "xs" is)
+#guard !saves (cap "xs" [1]) (cap "xs" [0]) && !saves (cap "xs" [0, 1]) (cap "xs" [0])
+#guard !saves (cap "ys") (cap "ys") && !saves (cap "xs" [0, 0]) (cap "xs" [0, 0])
 
 end RangeChoice
 
@@ -7566,7 +7755,7 @@ open EqualExtents
 
 def seed := named left
 def h : HeaderInfo :=
-  { name := "H", writes := [("r", { path := [] })], summaries := [("r", [RangeChoice.target "xs" left])] }
+  { name := "H", writes := [("r", { path := [] })], summaries := [("r", [runOf "xs"])] }
 def hdr := header cx never seed h
 def wide := slice "i0" "upper"
 def body : List (Act cx) :=
@@ -7578,30 +7767,28 @@ def finish := RangeChoice.cap "xs" [0, 1]
 def visit (held : Held) : ArrivalAt cx :=
   { machine with store := storeOf [("xs", .owned (storage 7)), ("r", held)] }
 def v := witnessFor [slot 0] 1
-def first := h.withSummaries seed seed (visit start) v
+def first := h.withSummaries seed (visit start) v
 def arrived := first.supply [("wide", some finish), ("count", some (o 2))]
-def later := h.withSummaries seed back (visit finish) arrived
+def later := h.withSummaries back (visit finish) arrived
 
 #guard !seed.has "upper" && h.formedIn seed [back] && hdr.actsFormed body && back.WellFormed
 #guard covers seed (visit start) v && summaryHolds seed h first (visit start) &&
   covers hdr (visit start) first && covers back (visit finish) arrived
 #guard rangeAt cx (hdr.perform (.row "upper" "+" ["i1", "i1"] u64)) arrived (visit start)
-  "wide" "count" "xs" [] refTy wide (lit 2)
+  "wide" "xs" [] refTy wide (lit 2)
 #guard summaryHolds seed h later (visit finish) && covers hdr (visit finish) later
 #guard SameAddress.chosen hdr "H r" later == ["xs"] &&
   mappedAt hdr later 2 (len (deref "r")) && mappedAt hdr later 7 (atOffset 1)
-#guard !summaryHolds seed h (h.withSummaries seed back (visit start) arrived) (visit start)
-#guard
-  match hdr.targetsOf hdr.nodes.length "H r" with
-  | [{ capture := .interval _ lo hi none, .. }] =>
-    let memo := evalAll cx later hdr
-    lo != hi && !seed.has lo && !seed.has hi && contentIndex memo lo == some 0 &&
-      contentIndex memo hi == some 2 && contentIndex memo "i1" == some 1
-  | _ => false
+#guard !summaryHolds seed h (h.withSummaries back (visit start) arrived) (visit start)
+-- The header has no endpoint of its own for the run: its target names the
+-- saved reference alone.
+#guard (hdr.targetsOf hdr.nodes.length "H r").map (fun t => (t.root, t.path, t.capture, t.operands)) ==
+  [("xs", [], .saved (some .contiguous), [h.choiceName "r" "xs"])]
+#guard settledAt h back
 
 end ReboundRange
 
-/-! ## REF-1. Each range step contributes to the endpoint position -/
+/-! ## REF-1. Each range step contributes to the shape -/
 namespace SlicePositions
 
 open EqualExtents
@@ -7616,14 +7803,12 @@ def acts : List (Act cx) :=
    cut "q" whole 2, cut "viaP" (childOf "p"), cut "viaQ" (slice "i1" "i2" (some "q")),
    cut "deeper" (childOf "viaP"), .declare "r" "r" "p" "r0"]
 def seed := operands.applyAll acts
-def shapes (names : List String) :=
-  names.flatMap (seed.targetsOf seed.nodes.length)
+def locs (names : List String) : List HeaderLoc :=
+  (names.flatMap (seed.locations fun _ => none)).foldl joinLoc []
 def info (names : List String) : HeaderInfo :=
-  { name := "H", writes := [("r", { path := [] })], summaries := [("r", shapes names)] }
-def positions (names : List String) :=
-  let h := info names
-  let ts := h.targets seed (headerBases seed h) "r" (shapes names)
-  (ts.flatMap fun t => t.capture.positions).eraseDups
+  { name := "H", writes := [("r", { path := [] })], summaries := [("r", locs names)] }
+def runs (n : Nat) : HeaderLoc := { runOf "xs" with steps := List.replicate n (.run .range) }
+def below (n : Nat) : HeaderLoc := { runs n with cover := true }
 
 def h := info ["p", "viaP", "viaQ", "deeper"]
 def hdr := header cx never seed h
@@ -7635,41 +7820,35 @@ def a : ArrivalAt cx :=
 def v := val a [] [("p", held), ("p len", o 1), ("q", RangeChoice.cap "xs" [0, 1]), ("q len", o 2),
   ("viaP", held), ("viaP len", o 1), ("viaQ", held), ("viaQ len", o 1),
   ("deeper", held), ("deeper len", o 1)]
-def first := h.withSummaries seed seed a v
-def later := h.withSummaries seed back a first
+def first := h.withSummaries seed a v
+def later := h.withSummaries back a first
 
 #guard operands.actsFormed acts && seed.WellFormed && h.formedIn seed [back] && hdr.WellFormed &&
   bind.formedIn hdr && covers seed a v && covers back a first
 #guard summaryHolds seed h first a && summaryHolds seed h later a && covers hdr a later
-#guard (positions ["p", "viaP"]).length == 4
-#guard (positions ["viaP"]).length == 2 && positions ["viaP"] == positions ["viaQ"]
-#guard (positions ["p", "viaP", "viaQ", "deeper"]).length == 6
--- The live endpoints move from [1,2) to [0,1). Clear the unused pair
--- even though the physical capture is unchanged.
-#guard
-  let values := fun w names => (positions names).map (contentIndex (evalAll cx w hdr))
-  values first ["p"] == [some 1, some 2] && values first ["viaP"] == [none, none] &&
-    values later ["p"] == [none, none] && values later ["viaP"] == [some 0, some 1]
+-- Two and three range steps are other shapes than one, so the header knows
+-- the run of `p` as a prefix. Two slices of two steps have one shape.
+#guard locs ["p"] == [runs 1] && locs ["viaP"] == [runs 2] && locs ["viaQ"] == [runs 2] &&
+  locs ["deeper"] == [runs 3]
+#guard locs ["viaP", "viaQ"] == [runs 2] && locs ["deeper", "viaP"] == [below 2]
+#guard h.summaries == [("r", [below 1])] && settledAt h back
 
--- Another slice through the outer header has three possible parent
--- paths. Each arrival must choose just the one the outer header took.
+-- Another slice through the outer header is at or below the prefix that
+-- header has.
 def again := cut "again" (childOf (h.summaryName "r"))
 def innerSeed := hdr.applyAll [again, .write "r" [] (.value "again") "inner r"]
 def inner : HeaderInfo :=
-  { name := "I", writes := [], summaries := [("r", innerSeed.targetsOf innerSeed.nodes.length "again")] }
+  { name := "I", writes := [], summaries := [("r", locationsOf innerSeed "r" [h])] }
 def innerInput (w : SValuation) :=
-  inner.withSummaries innerSeed innerSeed a (w.supply [("again", some held), ("again len", some (o 1))])
+  inner.withSummaries innerSeed a (w.supply [("again", some held), ("again len", some (o 1))])
 #guard again.formedIn hdr && inner.formedIn innerSeed [] &&
   summaryHolds innerSeed inner (innerInput first) a && summaryHolds innerSeed inner (innerInput later) a
-#guard
-  let st := headerBases innerSeed inner
-  let ts := inner.targets innerSeed st "r" (innerSeed.targetsOf innerSeed.nodes.length "again")
-  let slots := (ts.flatMap fun t => t.capture.positions).eraseDups
-  let used := fun w => slots.filter fun x => ((innerInput w).own x).isSome
-  slots.length == 6 && (used first).length == 2 && (used later).length == 2 && used first != used later
+#guard inner.summaries == [("r", [below 1])]
 
--- A value with no reference path cannot serve as the parent.
-#guard !({ h with summaries := [("r", [RangeChoice.target "xs" (childOf "i1")])] }).formedIn seed []
+-- A value with no reference path cannot serve as the parent, and a holder
+-- without a location is not summarized.
+#guard !(cut "bad" (childOf "i1")).formedIn seed
+#guard !({ h with summaries := [("r", [])] }).formedIn seed []
 
 end SlicePositions
 
@@ -7678,15 +7857,10 @@ namespace SelfSlice
 
 open SlicePositions
 
--- Each example starts at a direct interval. The ownership summary
--- covers further descent at that anchor, including the empty range.
-def withCover (loop : HeaderInfo) : HeaderInfo :=
-  { loop with summaries := loop.summaries.map fun (r, ts) =>
-      (r, ts.map fun t => { t with coversSlices := t.capture.parent?.isNone }) }
-#guard !(withCover ConsecutiveVisits.info).formedIn ReboundSummary.entering []
-def h := withCover SlicePositions.h
-def hdr := header cx never seed h
-def first := h.withSummaries seed seed a v
+-- The holder is at or below the first run, the empty range included.
+def h := SlicePositions.h
+def hdr := SlicePositions.hdr
+def first := SlicePositions.first
 def emptyRange := RangeChoice.cap "xs" []
 def after : ArrivalAt cx :=
   { a with store := storeOf [("xs", .owned (EqualExtents.storage 7)), ("p", held), ("r", emptyRange)] }
@@ -7697,30 +7871,30 @@ def edge := hdr.applyAll (body "i0")
 def supplied (w : SValuation) :=
   w.supply [("nextSlice", some emptyRange), ("nextSlice len", some (o 0))]
 def forms (w : SValuation) (start : ArrivalAt cx) :=
-  rangeAt cx hdr (supplied w) start "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy (part "i0") (lit 0) &&
+  rangeAt cx hdr (supplied w) start "nextSlice" "xs" [] EqualExtents.refTy (part "i0") (lit 0) &&
     covers edge after (supplied w)
-def step (w : SValuation) := h.withSummaries seed edge after (supplied w)
+def step (w : SValuation) := h.withSummaries edge after (supplied w)
 def arrives (w : SValuation) :=
   summaryHolds seed h w after && covers hdr after w && SameAddress.chosen hdr "H r" w == ["xs"]
 
 -- A single entering slice [0..1] already needs a descendant on
 -- the very first back edge.
-def one := withCover ReboundRange.h
+def one : HeaderInfo := { ReboundRange.h with summaries := [("r", [below 1])] }
 def oneHead := header cx never ReboundRange.seed one
 def single := oneHead.applyAll (body "i0")
 def singleEnd := ReboundRange.visit emptyRange
-def singleInput := supplied (one.withSummaries ReboundRange.seed ReboundRange.seed
+def singleInput := supplied (one.withSummaries ReboundRange.seed
   (ReboundRange.visit ReboundRange.start) ReboundRange.v)
 #guard one.formedIn ReboundRange.seed [single] && oneHead.actsFormed (body "i0") &&
   covers single singleEnd singleInput && rangeAt cx oneHead singleInput
-    (ReboundRange.visit ReboundRange.start) "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy (part "i0") (lit 0)
-#guard summaryHolds ReboundRange.seed one (one.withSummaries ReboundRange.seed single singleEnd singleInput) singleEnd
--- Omitting the cover must not silently enable a missing path.
-#guard !summaryHolds ReboundRange.seed ReboundRange.h
-  (ReboundRange.h.withSummaries ReboundRange.seed single singleEnd singleInput) singleEnd
+    (ReboundRange.visit ReboundRange.start) "nextSlice" "xs" [] EqualExtents.refTy (part "i0") (lit 0)
+#guard summaryHolds ReboundRange.seed one (one.withSummaries single singleEnd singleInput) singleEnd
+-- The shape of the entering slice alone is not settled: the back edge
+-- brings a run below it.
+#guard settledAt one single
+#guard !settledAt ReboundRange.h ((header cx never ReboundRange.seed ReboundRange.h).applyAll (body "i0"))
 
--- The first two transitions have explicit static paths. The third
--- descends beyond them, without changing the empty ordered capture.
+-- Each visit goes one slice deeper, with no more in the header's location.
 def once := step first
 def twice := step once
 def third := step twice
@@ -7729,29 +7903,23 @@ def fourth := step third
 #guard arrives once && forms once after && arrives twice && forms twice after
 #guard arrives third
 #guard forms third after && arrives fourth
-def selectedKeys (w : SValuation) :=
-  ((hdr.targetsOf hdr.nodes.length "H r").filter (RefTarget.selected w (evalAll cx w hdr))).filterMap (·.choice)
-#guard
-  let keys := [first, once, twice, third].map selectedKeys
-  let ts := (hdr.targetsOf hdr.nodes.length "H r").filter (RefTarget.selected fourth (evalAll cx fourth hdr))
-  keys.all (·.length == 1) && keys.eraseDups.length == 4 && selectedKeys third == selectedKeys fourth &&
-    ts.map RefTarget.coverSteps == [[.range, .cover]]
+#guard settledAt h edge
 
--- The supplied child agrees with the binding in both cases. Slicing
--- past the empty parent or returning a slot for [0..0] is still wrong.
-#guard !summaryHolds seed h (h.withSummaries seed (hdr.applyAll (body "i1")) after (supplied twice)) after
+-- Slicing past the empty parent or returning a slot for [0..0] is still wrong.
+def sliceAt (w : SValuation) (start : ArrivalAt cx) (hi : String) (size : Int) :=
+  rangeAt cx hdr w start "nextSlice" "xs" [] EqualExtents.refTy (part hi) (lit size)
+#guard !sliceAt (supplied twice) after "i1" 0
 #guard
   let wrong := twice.supply [("nextSlice", some held), ("nextSlice len", some (o 1))]
-  !summaryHolds seed h (h.withSummaries seed edge a wrong) a
+  !sliceAt wrong after "i0" 1 && !sliceAt wrong after "i0" 0
 
 -- A nonempty subrange below the cover still reads and updates the
 -- selected slot. A different slot of the same length is inadmissible.
 def keep := hdr.applyAll [cut "nextSlice" (part "i1"), .write "r" [] (.value "nextSlice") "rebound"]
 def keepInput (w : SValuation) := w.supply [("nextSlice", some held), ("nextSlice len", some (o 1))]
-def keepStep (w : SValuation) := h.withSummaries seed keep a (keepInput w)
+def keepStep (w : SValuation) := h.withSummaries keep a (keepInput w)
 def deep := keepStep (keepStep (keepStep first))
-#guard summaryHolds seed h deep a && selectedKeys deep == selectedKeys third &&
-  summaryHolds seed h (keepStep deep) a
+#guard settledAt h keep && summaryHolds seed h deep a && summaryHolds seed h (keepStep deep) a
 #guard
   let (st, m) := hdr.valuesFor ["r"]
   let w := deep.supply (m.batch cx (pointFrame cx hdr deep a))
@@ -7763,13 +7931,12 @@ def deep := keepStep (keepStep (keepStep first))
     (some (.owned (EqualExtents.storage 2)))
 #guard
   let other := RangeChoice.cap "xs" [0]
-  let wrong := { a with store := storeOf [("xs", .owned (EqualExtents.storage 7)), ("p", held), ("r", other)] }
-  let input := (keepInput deep).supply [("nextSlice", some other)]
-  !summaryHolds seed h (h.withSummaries seed keep wrong input) wrong
+  let wrong := (keepInput deep).supply [("nextSlice", some other)]
+  sliceAt (keepInput deep) a "i1" 1 && !sliceAt wrong a "i1" 1
 
 end SelfSlice
 
-/-! ## REF-1, STATE-5. Only the taken arm can supply a static path or cover -/
+/-! ## REF-1, STATE-5. Two arms of a branch give one root's location -/
 namespace GuardedSlice
 
 open EqualExtents
@@ -7783,10 +7950,8 @@ def other : List (Act cx) :=
   [SlicePositions.cut "child" (slice "i0" "i0" (some "p")) 0, .write "r" [] (.value "child") "r1"]
 def arms := [fork, fork.applyAll other]
 def entering := join cx "J" fork arms
-def sources := entering.targetsOf entering.nodes.length "J r"
-def info (ts : List RefTarget) : HeaderInfo := { ReboundRange.h with summaries := [("r", ts)] }
-def direct := SelfSlice.withCover (info sources)
-def both := info (sources.map fun t => { t with coversSlices := true })
+def info (ls : List HeaderLoc) : HeaderInfo := { ReboundRange.h with summaries := [("r", ls)] }
+def joined := info (locationsOf entering "r")
 def before (i : Nat) : ArrivalAt cx :=
   let r := if i == 0 then ReboundRange.start else SelfSlice.emptyRange
   { arriveCx [("xs", .owned (storage 7)), ("p", ReboundRange.start), ("r", r)] [("J", i)] with
@@ -7795,66 +7960,50 @@ def after (i : Nat) := { before i with store := (before 1).store }
 def inputs (i : Nat) :=
   let v := val (before i) [] [("p", ReboundRange.start), ("p len", o 1)]
   if i == 0 then v else v.supply [("child", some SelfSlice.emptyRange), ("child len", some (o 0))]
-def first (h : HeaderInfo) (i : Nat) := h.withSummaries entering entering (before i) (inputs i)
+def first (h : HeaderInfo) (i : Nat) := h.withSummaries entering (before i) (inputs i)
 def hdr (h : HeaderInfo) := header cx never entering h
 def back (h : HeaderInfo) := (hdr h).applyAll (SelfSlice.body "i0")
 def nextVisit (h : HeaderInfo) (i : Nat) :=
-  h.withSummaries entering (back h) (after i) (SelfSlice.supplied (first h i))
-def selects (h : HeaderInfo) (i : Nat) (steps : List RangeStep) :=
+  h.withSummaries (back h) (after i) (SelfSlice.supplied (first h i))
+def keeps (h : HeaderInfo) (i : Nat) :=
   let w := nextVisit h i
-  let st := hdr h
-  let ts := (st.targetsOf st.nodes.length "H r").filter (RefTarget.selected w (evalAll cx w st))
-  summaryHolds entering h w (after i) && covers st (after i) w && ts.map (·.parentSteps) == [some steps]
+  summaryHolds entering h w (after i) && covers (hdr h) (after i) w && SameAddress.chosen (hdr h) "H r" w == ["xs"]
 
 #guard operands.actsFormed start && fork.actsFormed other && joinFormed "J" fork arms &&
-  entering.WellFormed && sources.map (·.cond) == [[⟨"J", 0⟩], [⟨"J", 1⟩]]
-#guard [direct, both].all fun h =>
+  entering.WellFormed
+-- Arm 0 gives a run of `xs` and arm 1 a run of that run.
+#guard joined.summaries == [("r", [SlicePositions.below 1])] && settledAt joined (back joined)
+#guard
+  let h := joined
   h.formedIn entering [back h] && (hdr h).actsFormed (SelfSlice.body "i0") && (back h).WellFormed &&
   [0, 1].all fun i =>
     let w := first h i
     let v := SelfSlice.supplied w
     covers entering (before i) (inputs i) && summaryHolds entering h w (before i) &&
       covers (hdr h) (before i) w && tookKept entering (before i) (after i) &&
-      rangeAt cx (hdr h) v (before i) "nextSlice" "nextSlice len" "xs" [] refTy (SelfSlice.part "i0") (lit 0) &&
+      rangeAt cx (hdr h) v (before i) "nextSlice" "xs" [] refTy (SelfSlice.part "i0") (lit 0) &&
       covers (back h) (after i) v
--- On arm 0 the exact shape belongs to arm 1. On arm 1 both anchors
--- are prefixes, but only the longer one is enabled.
-#guard selects direct 0 [.range, .cover]
-#guard selects both 1 [.range, .range, .cover]
-#guard !summaryHolds entering direct (nextVisit direct 1) (after 1)
--- The same static shape under a second, satisfied condition wins
--- over the enabled cover, even when its first condition is false.
-#guard
-  let extra := (sources.filter fun t => t.capture.parent?.isSome).map fun t =>
-    { t with cond := [⟨"J", 0⟩] }
-  let h := SelfSlice.withCover (info (sources ++ extra))
-  h.formedIn entering [back h] && selects h 0 [.range]
+#guard keeps joined 0 && keeps joined 1
 
 -- Move the join one level up the path. The new slice itself has no
--- condition. Its parent supplies the two mutually exclusive paths.
+-- condition. Its parent has the two paths.
 def below : List (Act cx) :=
   [.read "parent" "r" [], SlicePositions.cut "sub" (slice "i0" "i0" (some "parent")) 0,
    .write "r" [] (.value "sub") "r2"]
 def nested := entering.applyAll below
-def paths := (nested.targetsOf nested.nodes.length "r2").map fun t => { t with coversSlices := true }
+def paths := locationsOf nested "r"
 def loop := info paths
 def headState := header cx never nested loop
 def edge := headState.applyAll (SelfSlice.body "i0")
 def witness (i : Nat) := (inputs i).supply [("sub", some SelfSlice.emptyRange), ("sub len", some (o 0))]
-def initial (i : Nat) := loop.withSummaries nested nested (after i) (witness i)
-#guard entering.actsFormed below && paths.map (·.cond) == [[]] && loop.formedIn nested [edge] &&
+def initial (i : Nat) := loop.withSummaries nested (after i) (witness i)
+#guard entering.actsFormed below && paths == [SlicePositions.below 2] && settledAt loop edge && loop.formedIn nested [edge] &&
   headState.actsFormed (SelfSlice.body "i0") && edge.WellFormed && [0, 1].all fun i =>
     covers nested (after i) (witness i) && summaryHolds nested loop (initial i) (after i) &&
       covers edge (after i) (SelfSlice.supplied (initial i))
--- Exactly the taken parent's static path and its cover are available.
 #guard [0, 1].all fun i =>
-  let keys := loop.choiceNames nested "r" paths
-  keys.length == 4 && (keys.filter (loop.enabled nested (initial i) "r" paths)).length == 2
-#guard [0, 1].all fun i =>
-  let w := loop.withSummaries nested edge (after i) (SelfSlice.supplied (initial i))
-  let ts := (headState.targetsOf headState.nodes.length "H r").filter (RefTarget.selected w (evalAll cx w headState))
-  summaryHolds nested loop w (after i) &&
-    ts.map (·.parentSteps) == [some (List.replicate (i + 2) RangeStep.range ++ [.cover])]
+  let w := loop.withSummaries edge (after i) (SelfSlice.supplied (initial i))
+  summaryHolds nested loop w (after i) && SameAddress.chosen headState "H r" w == ["xs"]
 
 end GuardedSlice
 
@@ -7864,64 +8013,41 @@ namespace NestedSlices
 open SlicePositions
 
 -- All three outer paths select xs[1..2]. The inner loop starts with
--- r = &r^[0..1] and repeats that assignment on each back edge. Only
--- the chosen outer path can supply the parent of the inner anchor.
-def deepest := h.withSummaries seed (hdr.perform (.write "r" [] (.value "deeper") "last")) a first
-def sources := (innerSeed.targetsOf innerSeed.nodes.length "again").map fun t =>
-  { t with coversSlices := true }
-def loop : HeaderInfo := { inner with writes := [("r", { path := [] })], summaries := [("r", sources)] }
+-- r = &r^[0..1] and repeats that assignment on each back edge.
+def deepest := h.withSummaries (hdr.perform (.write "r" [] (.value "deeper") "last")) a first
+def loop : HeaderInfo := { inner with writes := [("r", { path := [] })] }
 def headState := header cx never innerSeed loop
 def part := childOf (loop.summaryName "r")
 def body : List (Act cx) := [cut "nextSlice" part, .write "r" [] (.value "nextSlice") "nextInner"]
 def edge := headState.applyAll body
 def start (w : SValuation) :=
-  loop.withSummaries innerSeed innerSeed a (w.supply [("again", some held), ("again len", some (o 1))])
-def step (w : SValuation) := loop.withSummaries innerSeed edge a (SelfSlice.keepInput w)
-def selected (w : SValuation) :=
-  (headState.targetsOf headState.nodes.length "I r").filter (RefTarget.selected w (evalAll cx w headState))
+  loop.withSummaries innerSeed a (w.supply [("again", some held), ("again len", some (o 1))])
+def step (w : SValuation) := loop.withSummaries edge a (SelfSlice.keepInput w)
+def selected (w : SValuation) := SameAddress.chosen headState "I r" w
 
-#guard innerSeed.WellFormed && loop.formedIn innerSeed [edge] && headState.actsFormed body && edge.WellFormed
-#guard [first, later, deepest].zipIdx.all fun (w, i) =>
+#guard innerSeed.WellFormed && loop.formedIn innerSeed [edge] && headState.actsFormed body && edge.WellFormed &&
+  settledAt loop edge [h]
+#guard [first, later, deepest].all fun w =>
   let v := start w
   let input := SelfSlice.keepInput v
   summaryHolds seed h w a && covers hdr a w && covers innerSeed a v &&
     summaryHolds innerSeed loop v a && covers headState a v &&
-    (selected v).map (·.parentSteps) == [some (List.replicate (i + 1) RangeStep.range)] &&
-    rangeAt cx headState input a "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy part (lit 1) &&
+    selected v == ["xs"] &&
+    rangeAt cx headState input a "nextSlice" "xs" [] EqualExtents.refTy part (lit 1) &&
     covers edge a input && covers headState a (step v)
 
--- The shallow path must not use an inactive deeper exact position.
--- At the deepest position the shorter inactive covers must not compete.
-#guard [first, later].all fun w => summaryHolds innerSeed loop (step (start w)) a
-#guard summaryHolds innerSeed loop (step (start deepest)) a
-
-def repeats (w : SValuation) (depth : Nat) : Bool :=
+def repeats (w : SValuation) : Bool :=
   let next := step (start w)
   let again := step next
-  let anchor := List.replicate (depth + 1) RangeStep.range
-  let expected := [some (anchor ++ [.cover])]
-  (selected next).map (·.parentSteps) == expected &&
-    summaryHolds innerSeed loop again a && covers headState a again &&
-    (selected again).map (·.parentSteps) == expected
+  [next, again].all fun u =>
+    summaryHolds innerSeed loop u a && covers headState a u && selected u == ["xs"]
+#guard [first, later, deepest].all repeats
 
-#guard repeats first 1
-#guard repeats later 2
-#guard repeats deepest 3
-
--- Reserve all three positions and their covers. On each arrival
--- only the chosen outer path supplies a position and its cover.
-#guard
-  let keys := loop.choiceNames innerSeed "r" sources
-  keys.length == 6 && [first, later, deepest].all fun w =>
-    (keys.filter (loop.enabled innerSeed (start w) "r" sources)).length == 2
-
--- Keep the outer choice and physical binding. Substituting another
--- path's inner inputs must fail even though that slice has the same slots.
-#guard
-  let other := start later
-  let inputs := (loop.summaryInputNames innerSeed "r" sources).map fun key => (key, other.own key)
-  let wrong := (start first).supply inputs
-  summaryHolds seed h wrong a && covers headState a wrong && !summaryHolds innerSeed loop wrong a
+-- Keep the outer choice and the binding. Another slot in the inner header's
+-- choice, or none, must fail.
+#guard [some (RangeChoice.cap "xs" [0]), none].all fun held =>
+  let wrong := (start first).supply [(loop.choiceName "r" "xs", held)]
+  summaryHolds seed h wrong a && !summaryHolds innerSeed loop wrong a
 
 end NestedSlices
 
@@ -7933,34 +8059,29 @@ open EqualExtents
 def layer (st : Cx) (j : String) : Cx × Bool :=
   let p := j ++ "p"
   let size := j ++ "size"
-  let reads : List (Act cx) := [.read p "r" [], .measure size p "len"]
-  let base := st.applyAll reads
+  let reads : List (Act cx) := [.read p "r" []]
+  let base := (st.applyAll reads).measureOf size p "len"
   let cuts : List (List (Act cx)) := ["i0", size].map fun hi =>
     let x := j ++ hi
     [Act.formRange x (x ++ "len") "xs" [] refTy (slice "i0" hi (some p)) (n hi),
      .write "r" [] (.value x) (x ++ "ver")]
   let arms := cuts.map base.applyAll
-  (join cx j base arms, st.actsFormed reads && cuts.all base.actsFormed && joinFormed j base arms)
+  (join cx j base arms, st.actsFormed reads && base.WellFormed && cuts.all base.actsFormed && joinFormed j base arms)
 
 def a1 := layer ReboundRange.seed "A"
 def a2 := layer a1.1 "B"
 def a3 := layer a2.1 "C"
 def st := a3.1.applyAll [.read "parent" "r" [],
   SlicePositions.cut "last" (slice "i0" "i0" (some "parent")) 0]
-def ts := st.targetsOf st.nodes.length "last"
-def loop := GuardedSlice.info ts
+def seen := (st.locationsIn (fun _ => none) (st.nodes.length + 1) "last" []).2
 
-#guard a1.2 && a2.2 && a3.2 && st.WellFormed && loop.formedIn st [] &&
-  (loop.selectorNames st "r" ts).1.length == 2
-def table := st.selectorPaths (fun _ => true) (fun _ => true)
-def paths (x : String) := (table.lookup x).getD []
--- Each shared parent is represented once in the table.
-#guard noRepeat (table.map Prod.fst) && ["A r", "B r", "C r"].all fun x => (table.lookup x).isSome
--- The two upper bounds differ, but the position below the parent
--- is the same. Each join contributes exactly one more range step.
-#guard paths "A r" == [[.range, .range]]
-#guard paths "B r" == [[.range, .range, .range]]
-#guard paths "parent" == [[.range, .range, .range, .range]]
+#guard a1.2 && a2.2 && a3.2 && st.WellFormed
+-- The two upper bounds differ, but both arms give one shape. Each join
+-- contributes exactly one more range step, and each shared parent is read
+-- once.
+#guard noRepeat (seen.map (·.1)) && seen.map (·.2.length) == seen.map fun _ => 1
+#guard ["A r", "B r", "C r", "last"].zipIdx.all fun (x, i) =>
+  st.locations (fun _ => none) x == [SlicePositions.runs (i + 2)]
 
 end SharedParents
 
@@ -7988,7 +8109,7 @@ def changes (pages : Bool) : Bool × Bool :=
      .lit "i0" (u 0) u64, .lit "one" (u 1) u64,
      .formRange "orig" "n" "xs" [] refTy sel (lit count), .declare "r" "r" "orig" "binding"]
   let h : HeaderInfo :=
-    { name := "H", writes := [("r", { path := [] })], summaries := [("r", [RangeChoice.target "xs" sel])] }
+    { name := "H", writes := [("r", { path := [] })], summaries := [("r", [runOf "xs" (if pages then .page else .segment)])] }
   let hdr := header σ (fun _ _ => false) seed h
   let next := selector pages "k"
   let computeIndex : Act σ := .row "k" "+" ["i0", "one"] u64
@@ -8002,12 +8123,12 @@ def changes (pages : Bool) : Bool × Bool :=
       place := machine.place, store := storeOf [("xs", .owned data), ("r", orig)] }
   let b := { a with store := storeOf [("xs", .owned data), ("r", now)] }
   let v := val machine [] [("orig", orig), ("n", o count)]
-  let first := h.withSummaries seed seed a v
+  let first := h.withSummaries seed a v
   let w := first.supply [("new", some now), ("n1", some (o count))]
-  let later := h.withSummaries seed back b w
+  let later := h.withSummaries back b w
   let input := !seed.has "k" && h.formedIn seed [back] && hdr.actsFormed body && back.WellFormed &&
     summaryAgreement σ seed h first a &&
-    rangeAt σ (hdr.perform computeIndex) w a "new" "n1" "xs" [] refTy next (lit count) &&
+    rangeAt σ (hdr.perform computeIndex) w a "new" "xs" [] refTy next (lit count) &&
     (checkCovers σ back b w (fun _ => "")).problems.isEmpty
   (input, summaryAgreement σ seed h later b && (checkCovers σ hdr b later (fun _ => "")).problems.isEmpty)
 
@@ -8034,7 +8155,7 @@ def operandsAtPage := ({} : State env).applyAll
 def seed := operandsAtPage.applyAll
   [.formRange "page" "n" "xs" [] refTy (.page "i0") (lit 1), .declare "r" "r" "page" "binding"]
 def h : HeaderInfo :=
-  { name := "H", writes := [("xs", { path := [] })], summaries := [("r", [RangeChoice.target "xs" (.page "i0")])] }
+  { name := "H", writes := [("xs", { path := [] })], summaries := [("r", [runOf "xs" .page])] }
 def hdr := header env (fun _ _ => false) seed h
 def saved := RangeChoice.cap "xs" [0]
 def original := storeOf [("xs", .owned oneSlot), ("r", saved)]
@@ -8053,7 +8174,7 @@ def later (cap : Held) := h.atArrival seed hdr (visit cap) advanced (fun _ => no
 
 #guard filled == some (storage 7) && !WinOp.placeBack.invalidation [pl "xs"] (slot 0)
 #guard seed.WellFormed && h.formedIn seed [hdr] && summaryAgreement env seed h first start &&
-  rangeAt env operandsAtPage v start "page" "n" "xs" [] refTy (.page "i0") (lit 1)
+  rangeAt env operandsAtPage v start "page" "xs" [] refTy (.page "i0") (lit 1)
 #guard (checkCovers env hdr (visit saved) advanced (fun _ => "")).problems.isEmpty &&
   env.refValid (visit saved).history (rootOf "r") &&
   sameHeld (selectionAt (TerminalIndex.cells true) (visit saved).store (pl "xs") T.wordStorage
@@ -8081,8 +8202,7 @@ def seed := ({} : Cx).applyAll
    .declare "p" "p" "rx" "p0", .declare "q" "q" "ry" "q0", .declare "r" "r" "rx" "r0"]
 def h : HeaderInfo :=
   { name := "H", writes := [("p", { path := [] }), ("q", { path := [] })],
-    summaries := [("p", [{ root := "x", ver := "x0", path := [], cond := [] }]),
-                  ("q", [{ root := "y", ver := "y0", path := [], cond := [] }])] }
+    summaries := [("p", [{ root := "x", steps := [] }]), ("q", [{ root := "y", steps := [] }])] }
 def hdr := header cx never seed h
 def bind (key : String) : Act cx := .write "r" [] (.value (h.summaryName key)) ("via " ++ key)
 def arms := [hdr.perform (bind "p"), hdr.perform (bind "q")]
@@ -8091,7 +8211,7 @@ def store (root : String) := storeOf
   [("x", o 3), ("y", o 7), ("p", .ref (pl "x")), ("q", .ref (pl "y")), ("r", .ref (pl root))]
 def a : ArrivalAt cx :=
   { arriveCx [] with entry := store "x", store := store "x", history := ["p", "q", "r"].map rootOf }
-def v := h.withSummaries seed seed a (val a [])
+def v := h.withSummaries seed a (val a [])
 def visit (i : Nat) : ArrivalAt cx :=
   { a with store := store (if i == 0 then "x" else "y"), took := fun j => if j == "J" then some i else none }
 def choice (i : Nat) : SValuation := { v with took := (visit i).took }
@@ -8131,6 +8251,43 @@ def reads (i : Nat) : Bool :=
     sameHeld (get "y") (some (o (if i == 0 then 7 else 0)))
 
 end JoinedHolders
+
+/-! ## A join of a header's reference and one an arm forms
+
+One arm keeps the reference the header gives `p`, which a choice of the
+header selects, and the other binds `r` to a reference to `y` formed before
+the loop, which only the join's condition selects. The reference parameter
+of `look` has its value on either arm, so the call's clause is a fact after
+it. -/
+namespace KeptOrFormed
+
+open ReturnReads (look)
+open JoinedHolders (hdr bind choice visit store)
+
+def bothArms := [hdr.perform (bind "p"), hdr.perform (.write "r" [] (.value "ry") "formed")]
+def before : Cx := (join cx "J" hdr bothArms).perform (.read "viaR" "r" [])
+def small : Stated := .rel (.cmp .le (deref "q") (lit 7))
+def info : CallInfo cx := look "viaR" u64 [{ route := none, body := small }]
+def after : Cx := callContinuation cx before info
+def returned (i : Nat) : RelFrame cx.toRelSetting :=
+  returnFrame cx [{ entryOf "q" (T.ref u64) (.ref (pl (if i == 0 then "x" else "y"))) with root := rootOf "r" }]
+    (entryOf "out" u64 (o 0)) (visit i).store (visit i).store (visit i).history
+def reads : ReadMap := (callReadMap cx before info).2
+def answered (i : Nat) : SValuation :=
+  ((choice i).supply [("answer", some (o 0))]).supply (reads.batch cx (returned i))
+
+#guard joinFormed "J" hdr bothArms && before.WellFormed && info.formedIn before
+#guard (before.targetsOf before.nodes.length "viaR").map (fun t => (t.root, t.choice.isSome, t.cond.isEmpty)) ==
+  [("x", true, false), ("y", false, false)]
+#guard after.facts.any (·.id == "look postcondition 0")
+#guard [0, 1].all fun i => covers before (visit i) (choice i) && covers after (visit i) (answered i) &&
+  (reads.deref "q").any fun key =>
+    sameHeld (contentIn (evalAll cx (answered i) after) key) (some (o (if i == 0 then 3 else 7)))
+-- The fact is of the value read: with 8 there it does not hold.
+#guard [0, 1].all fun i => (reads.batch cx (returned i)).all fun (key, _) =>
+  !covers after (visit i) ((answered i).supply [(key, some (o 8))])
+
+end KeptOrFormed
 
 /-! ## A local invariant immediately following a header
 
@@ -8443,7 +8600,7 @@ namespace ParentValidity
 open EqualExtents
 
 def accepted (st : Cx) (a : ArrivalAt cx) :=
-  rangeAt cx st (subVal 1) a "s" "length" "xs" [] refTy subslice (lit 1)
+  rangeAt cx st (subVal 1) a "s" "xs" [] refTy subslice (lit 1)
 def bound := parentState.perform (.declare "p" "binding" "r" "pv")
 def atBinding (slots : List Place) : ArrivalAt cx :=
   { machine with
@@ -8484,7 +8641,7 @@ def ended : History := #[firstBind, ⟨[], .scopeEnd [rootOf "r"], [], false⟩]
 def visit (h : History) : ArrivalAt traced :=
   { store := machine.store, entry := machine.entry, history := h, place := machine.place, took := machine.took }
 def accepts (h : History) :=
-  rangeAt traced parent inputs (visit h) "s" "length" "xs" [] refTy cut (lit 1)
+  rangeAt traced parent inputs (visit h) "s" "xs" [] refTy cut (lit 1)
 def rebound := ended.push (bind (pl "xs") [slot 1])
 
 #guard parent.WellFormed && (Act.formRange "s" "length" "xs" [] refTy cut (lit 1)).formedIn parent
@@ -8502,7 +8659,7 @@ def ordered (es : List Place) (i : Nat := 1) :=
      .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64,
      .formRange "r" "size" "xs" [] refTy whole (lit 2)]
   rangeAt traced (st.alias "parent" "r") (subVal i) (visit #[bind (pl "xs") es])
-    "s" "length" "xs" [] refTy (slice "i1" "i2" (some "parent")) (lit 1)
+    "s" "xs" [] refTy (slice "i1" "i2" (some "parent")) (lit 1)
 #guard ordered [slot 0, slot 1]
 #guard !ordered [slot 0, slot 1] 0
 #guard !ordered [slot 1, slot 0]
@@ -10715,4 +10872,5 @@ end WholeMeasure
 
 end CallWriteGaps
 
+-- A new group of instances goes in a new file under `Fixtures/`, not here.
 end StateCounter

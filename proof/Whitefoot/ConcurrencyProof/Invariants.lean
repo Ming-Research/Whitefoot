@@ -191,28 +191,18 @@ theorem Tree.holder (tree : Tree u) : ∀ (n : Nat) (st : Strand P), st.id.lengt
 
 /-! ## References at an ended machine -/
 
-/-- A reached machine is the first one or is left by a last step. -/
-theorem lastStep {a : Machine P} (path : Reaches c env a m) :
-    m = a ∨ ∃ u src, Reaches c env a u ∧ stepAt c env u src = some m := by
-  induction path with
-  | refl => exact .inl rfl
-  | step a b d src first _ ih =>
-    rcases ih with rfl | ⟨u, src', reach, last⟩
-    · exact .inr ⟨a, src, .refl _, first⟩
-    · exact .inr ⟨u, src', .step _ _ _ _ first reach, last⟩
-
 /-- What the step that ends an execution leaves of the machine `u` it is taken
 from: every strand, and the store or what a row of a running strand made of
 it. -/
-def EndKeeps (c : C) (env : Env) (u m : Machine P) : Prop :=
+def EndKeeps (c : C) (env : Env) (src : StepSource) (u m : Machine P) : Prop :=
   m.strands = u.strands ∧ (m.store = u.store ∨
     ∃ (st : Strand P) (f : Frame P) (fs : List (Frame P)) (evs : List RowEvent) (ctl : Control P),
-      stepBy c env u st.id = some m ∧ u.strand? st.id = some st ∧ st.pending = [] ∧ st.mode = .run ∧
-      st.frames = f :: fs ∧
+      src = .strand st.id ∧ stepBy c env u st.id = some m ∧ u.strand? st.id = some st ∧ st.pending = [] ∧
+      st.mode = .run ∧ st.frames = f :: fs ∧
       execRow st.reach (Code.rowAt c f.point f.act) u.store [] = .ok m.store evs ctl)
 
 theorem endKeeps {src : StepSource} (step : stepAt c env u src = some m) (running : u.ended = none)
-    (ended : m.ended ≠ none) : EndKeeps c env u m := by
+    (ended : m.ended ≠ none) : EndKeeps c env src u m := by
   rcases endsOnlyByItsSource C P c env u m src step running ended with
     rfl | ⟨s, fs, ctl, rfl, ⟨st, f, store, evs, look, pending, mode, frames, exec⟩, how⟩
   · refine ⟨HeldLive.terminateStrands step, .inl ?_⟩
@@ -230,7 +220,7 @@ theorem endKeeps {src : StepSource} (step : stepAt c env u src = some m) (runnin
     cases exec'
     suffices kept : m₂.strands = u.strands ∧ m₂.store = store by
       have stored : m.store = store := by rw [eq]; exact kept.2
-      refine ⟨by rw [eq]; exact kept.1, .inr ⟨st, f, fs, evs, ctl, by rw [id]; exact step,
+      refine ⟨by rw [eq]; exact kept.1, .inr ⟨st, f, fs, evs, ctl, by rw [id], by rw [id]; exact step,
         by rw [id]; exact look, pending, mode, frames, by rw [stored]; exact exec⟩⟩
     have strands := ReplaySteps.rowMachine_strands u st.id store evs
     have stores := ReplaySteps.rowMachine_store u st.id store evs
@@ -253,6 +243,105 @@ theorem endKeeps {src : StepSource} (step : stepAt c env u src = some m) (runnin
         · show (Machine.emit _ _ _).store = store
           rw [Machine.emit_store]
           exact stores
+
+/-- An execution that has ended was left by a step of a machine that had not. -/
+theorem endedBy (reach : Reaches c env (Machine.start c) m) (ended : m.ended ≠ none) :
+    ∃ u src, Reaches c env (Machine.start c) u ∧ stepAt c env u src = some m ∧ u.ended = none := by
+  rcases reach.last with rfl | ⟨u, src, before, last⟩
+  · exact (ended rfl).elim
+  · refine ⟨u, src, before, last, ?_⟩
+    cases was : u.ended with
+    | none => rfl
+    | some w =>
+      rw [endedTakesNoStep C P c env u src (by rw [was]; rfl)] at last
+      cases last
+
+/-- The step that ends an execution makes accesses only in its row, each at a
+place on its strand's side of each context boundary. -/
+theorem endEvents {src : StepSource} {r : Machine P} (before : Reaches c env (Machine.start c) u)
+    (step : stepAt c env u src = some m) (running : u.ended = none) (ended : m.ended ≠ none)
+    (state : Ordinary.State r u) (rows : RowsStayLocalIn c env m) :
+    ∀ e ∈ m.trace.toList, e ∈ u.trace.toList ∨
+      ∀ a, e.kind = .access a → Ordinary.Local r e.strand a.place := by
+  intro e he
+  rcases endsOnlyByItsSource C P c env u m src step running ended with
+    rfl | ⟨s, fs, ctl, rfl, ⟨st, f, store, evs, look, pending, mode, frames, exec⟩, how⟩
+  · simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold terminateStep at step
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    cases step
+    simp only [commit] at he
+    split at he
+    · rw [Array.toList_push] at he
+      rcases List.mem_append.mp he with old | new
+      · exact .inl old
+      · cases List.mem_singleton.mp new
+        exact .inr (fun a kind => by cases kind)
+    · exact .inl he
+  · have id := Ordinary.idOf look
+    have tail (n : Machine P) (y : StrandId) (ks : List EvKind)
+        (quiet : ∀ k ∈ ks, Ordinary.Checks (fun _ => False) k) :
+        ∀ d ∈ (n.emit y ks).trace.toList, d ∈ n.trace.toList ∨
+          ∀ a, d.kind = .access a → Ordinary.Local r d.strand a.place := by
+      intro d hd
+      obtain ⟨more, eq, events⟩ := Ordinary.Emits.emit n y ks quiet
+      rw [eq] at hd
+      rcases List.mem_append.mp hd with old | new
+      · exact .inl old
+      · right
+        intro a kind
+        have none := (events d new).2.2
+        rw [kind] at none
+        exact False.elim none
+    have fromRow : ∀ d ∈ (ReplaySteps.rowMachine u st.id store evs).trace.toList,
+        d ∈ u.trace.toList ∨ ∀ a, d.kind = .access a → Ordinary.Local r d.strand a.place := by
+      have mem := List.mem_of_find?_eq_some look
+      have ok := state.strands st mem
+      have frame := ok.frames f (by rw [frames]; exact List.mem_cons_self)
+      have taken : StepTaken c env m u st.id := ⟨before, m, by rw [id]; exact step, .refl _⟩
+      have sources := rows.1 u st f fs store evs ctl taken mem mode pending frames exec
+      have named := Ordinary.RowLocal.ofSources sources state.refs
+        (by rw [frame.act]; exact frame.same) ok.copies
+      obtain ⟨more, eq, events⟩ := (Ordinary.Built.row state.refs named exec).log
+      intro d hd
+      have grown : (ReplaySteps.rowMachine u st.id store evs).trace.toList =
+        u.trace.toList ++ more := eq
+      rw [grown] at hd
+      rcases List.mem_append.mp hd with old | new
+      · exact .inl old
+      · right
+        intro a kind
+        obtain ⟨strand, _, within⟩ := events d new
+        rw [kind] at within
+        rw [strand]
+        exact within.1
+    obtain ⟨store', evs', ctl', m₂, effs, exec', control, eq⟩ :=
+      ReplaySteps.rowNext (show stepBy c env u s = some m from step) look pending mode frames
+    rw [exec] at exec'
+    cases exec'
+    have here : e ∈ m₂.trace.toList := by
+      rw [eq] at he
+      exact he
+    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
+    · have empty : st.id = [] := id.trans root
+      simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
+      rw [empty] at fromRow
+      split at control
+      · cases control
+      · cases control
+        rcases tail _ _ _ (by simp [Ordinary.Checks]) e here with row | quiet
+        · exact fromRow e row
+        · exact .inr quiet
+    · simp only [applyControl] at control
+      split at control
+      · cases control
+      · cases control
+        have here : e ∈ (Machine.emit _ _ _).trace.toList := here
+        rcases tail _ _ _ (by simp [Ordinary.Checks]) e here with row | quiet
+        · exact fromRow e row
+        · exact .inr quiet
 
 /-- Every reference and every frame of a machine that some machine `r` with
 the same strands compares stays in its context. -/
@@ -299,33 +388,26 @@ theorem referencesStayInContext : ReferencesStayInContext := by
     have state := Ordinary.stateAlong (Ordinary.advancesLocal values rows ended) ⟨reach, .refl _⟩
     exact stays rfl state.refs state.strands x context
   | some v =>
-    rcases lastStep reach with rfl | ⟨u, src, before, last⟩
-    · cases ended
-    · have running : u.ended = none := by
-        cases was : u.ended with
-        | none => rfl
-        | some w =>
-          rw [endedTakesNoStep C P c env u src (by rw [was]; rfl)] at last
-          cases last
-      have suffix : Reaches c env u m := .step _ _ _ _ last (.refl _)
-      have state := Ordinary.stateAlong
-        (Ordinary.advancesLocal values (MemberRestriction.localRows suffix rows) running)
-        ⟨before, .refl _⟩
-      obtain ⟨strands, stores⟩ := endKeeps last running (by rw [ended]; exact Option.some_ne_none v)
-      refine stays strands ?_ state.strands x context
-      rcases stores with same | ⟨st, f, fs, evs, ctl, step, look, pending, mode, frames, exec⟩
-      · rw [same]
-        exact state.refs
-      · have mem := List.mem_of_find?_eq_some look
-        have ok := state.strands st mem
-        have frame := ok.frames f (by rw [frames]; exact List.mem_cons_self)
-        have taken : StepTaken c env m u st.id := ⟨before, m, step, .refl _⟩
-        have sources := rows.1 u st f fs m.store evs ctl taken mem mode pending frames exec
-        have named := Ordinary.RowLocal.ofSources sources state.refs
-          (by rw [frame.act]; exact frame.same) ok.copies
-        have built := (Ordinary.Built.row state.refs named exec).refs
-        rwa [show (u.afterRow st.id m.store evs).store = m.store from
-          ReplaySteps.rowMachine_store u st.id m.store evs] at built
+    obtain ⟨u, src, before, last, running⟩ := endedBy reach (by rw [ended]; exact Option.some_ne_none v)
+    have suffix : Reaches c env u m := .step _ _ _ _ last (.refl _)
+    have state := Ordinary.stateAlong
+      (Ordinary.advancesLocal values (MemberRestriction.localRows suffix rows) running)
+      ⟨before, .refl _⟩
+    obtain ⟨strands, stores⟩ := endKeeps last running (by rw [ended]; exact Option.some_ne_none v)
+    refine stays strands ?_ state.strands x context
+    rcases stores with same | ⟨st, f, fs, evs, ctl, _, step, look, pending, mode, frames, exec⟩
+    · rw [same]
+      exact state.refs
+    · have mem := List.mem_of_find?_eq_some look
+      have ok := state.strands st mem
+      have frame := ok.frames f (by rw [frames]; exact List.mem_cons_self)
+      have taken : StepTaken c env m u st.id := ⟨before, m, step, .refl _⟩
+      have sources := rows.1 u st f fs m.store evs ctl taken mem mode pending frames exec
+      have named := Ordinary.RowLocal.ofSources sources state.refs
+        (by rw [frame.act]; exact frame.same) ok.copies
+      have built := (Ordinary.Built.row state.refs named exec).refs
+      rwa [show (u.afterRow st.id m.store evs).store = m.store from
+        ReplaySteps.rowMachine_store u st.id m.store evs] at built
 
 /-- Where the handles are counted at every machine passed through, an object a
 strand's atomic statement holds or has begun on lives [EXEC-2]. -/

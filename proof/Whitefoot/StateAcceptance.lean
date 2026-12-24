@@ -17,7 +17,8 @@ state may know more than it did at the start, such as what another join gave.
 and after them the type invariants each callee's parameters carry [REL-3].
 Before using it for source acceptance, check the flow into each reachable
 point and match source calls against the same list. An incomplete
-projection gives no source verdict.
+projection gives no source verdict, and neither does one with a step that is
+not formed (`unformedSteps`).
 -/
 
 namespace Kernel
@@ -33,7 +34,7 @@ value at `testPhase`. A propagation, from the point that has its operand's
 value, needs the edge of a success, and that of a failure where the return
 the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
 it goes on too, or where its expression enters a function or makes an object
-first, as does the join of the calls its activation started (phase 9). The
+first, one expression of a result list at a time (`listStage?`), as does the join of the calls its activation started (phase 9). The
 release that ends an activation (phase 4) has none, and every other point
 must continue. -/
 def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
@@ -64,7 +65,8 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
           | "return_stmt", _ =>
               let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
                 (callOf prm src e).isSome || (objectOf prm src e).isSome
-              if ends then none else some (if goesOn || first then [0] else [])
+              if (listStage? prm src stmt p.phase).isSome then some [0]
+              else if ends then none else some (if goesOn || first then [0] else [])
           | _, _ => none
         match outcomes with
         | some ks => !(ks.all fun k => edges.any (·.choice == some k))
@@ -140,6 +142,24 @@ def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt
       let here := st.applyAll before
       st.actsFormed before && info.argumentsFormed here && writesRecorded c p here info
     if formed then none else some (p, info.callee)
+
+/-- The points whose state a step does not give: the transfer into the point
+is not formed in the states before it (`SymCode.formedAt`), so what its state
+holds need not be true at an arrival. Such a program has no verdict. -/
+def unformedSteps (c : SrcCode σ) (derives : State σ → Obligation → Bool) (states : List (SPt × State σ)) :
+    List SPt :=
+  c.order.filter fun p => !SymCode.formedAt c derives (fun q => states.lookup q) p
+
+/-- An ordered symbolic code without an unformed step is formed. -/
+theorem codeFormed_of {c : SrcCode σ} {derives : State σ → Obligation → Bool} (ordered : SymCode.Ordered c)
+    (h : unformedSteps c derives (statesOf c derives) = []) : CodeFormed σ c derives := by
+  refine ⟨ordered, fun p hp => ?_⟩
+  have hn : ¬ (!SymCode.formedAt c derives (stateAt c derives) p) = true := List.filter_eq_nil_iff.1 h p hp
+  cases hb : SymCode.formedAt c derives (stateAt c derives) p with
+  | true => rfl
+  | false =>
+    rw [hb] at hn
+    exact absurd rfl hn
 
 /-- The caller's view and the terms substituted at the call [REL-3, REL-6].
 `State.valuesFor` reads binding names. Give each nonliteral a fresh binding

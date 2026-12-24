@@ -48,6 +48,7 @@ my $path_coverage = 'receipt_coverage::every_accepted_analysis_is_taken_from_its
 # `--self-test` reads the driver tests' sources and requires every test that
 # calls corpus(), directly or through a function of its file, to be named.
 my @corpus_readers = qw(
+    driver::tests::kernel_corpus::a_wrong_answer_about_places_is_found
     driver::tests::kernel_corpus::apart_certificates_keep_their_verdict
     driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new
     driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new
@@ -55,6 +56,7 @@ my @corpus_readers = qw(
     driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus
     driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them
     driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus
+    driver::tests::kernel_corpus::the_questions_about_places_are_answered_as_the_active_checker_answers_them
     driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus
     driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus
     driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed
@@ -116,6 +118,7 @@ sub parse_corpus_part {
 # parts, never which tests run. Refresh the durations from the engine's
 # per-test times of a full run when the parts drift apart.
 my @heavy = (
+    ['driver::tests::decided_conditions::no_condition_the_new_checker_decides_is_contradicted_by_a_run', 36061],
     ['semantic::entailment::state::tests::generated_flows_close_incrementally_like_the_complete_closure', 24576],
     ['driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone', 22334],
     ['semantic::tests::kernel_derive::probes::a_guarded_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doubles', 17891],
