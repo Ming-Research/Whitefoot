@@ -88,8 +88,11 @@ watch older than the threshold, so that its notification reserves the object.
 
 Run [51581017271](https://github.com/Ming-Research/Whitefoot/actions/runs/51581017271)
 on the commit ccdffc781, 2026-12-24, on GitHub's `ubuntu-24.04`, up to four
-rows at a time. Times are in seconds, at least 1. Every row
-ends with no error. The counts are the same under both models.
+rows at a time. Case 9 under IMM is run
+[51595691402](https://github.com/Ming-Research/Whitefoot/actions/runs/51595691402)
+on 0c712ba21, with the same runtime and clients. Times are in seconds, at
+least 1. Every row ends with no error. The counts are the same under both
+models.
 
 | Client | Flags | Complete executions | Blocked | RC11 s | IMM s |
 |---|---|---|---|---|---|
@@ -110,7 +113,7 @@ ends with no error. The counts are the same under both models.
 | `map.c` | `HASTY, CASE=7` | 95 | 0 | 6 | 50 |
 | `map.c` | `CASE=8` | 80 | 5 | 7 | 8 |
 | `map.c` | `HASTY, CASE=8` | 90 | 0 | 7 | 20 |
-| `map.c` | `CASE=9` | 47,791 | 70,140 | 874 | - |
+| `map.c` | `CASE=9` | 47,791 | 70,140 | 874 | 1729 |
 | `map.c` | `CASE=10` | 6 | 0 | 5 | 4 |
 | `map.c` | `STABLE=1, CASE=10` | 26 | 8 | 5 | 5 |
 | `map.c` | `HASTY, CASE=10` | 13 | 0 | 5 | 4 |

@@ -4234,9 +4234,11 @@ are estimates; the class is recomputed once it has 20 runs of the new build.
 
 The waits of a map statement now suspend it, so the map's clients have more
 executions and three new cases, and there are more planted faults. The rows of
-the four stages that changed are set again by the rule for a new row, from the
+the five stages that changed are set again by the rule for a new row, from the
 runs in which every row of the stage passed with the clients as they now are
-(workflow runs 51519712147, 51562385767 and 51581017271):
+(workflow runs 51519712147, 51562385767 and 51581017271, and 51595691402 for
+`model-map-imm-move`, whose client reaches 70,140 blocked executions where it
+reached 19,019):
 
 | stage | runs, s | old | new |
 |---|---|---:|---:|
@@ -4244,6 +4246,7 @@ runs in which every row of the stage passed with the clients as they now are
 | `model-faults` | 9.5, 25.5 | 10 | 40 |
 | `model-map-rc11` | 359.4, 591.2, 934.4 | 405 | 1375 |
 | `model-map-imm` | 609.7, 893.5 | 460 | 1125 |
+| `model-map-imm-move` | 1730.5 | 1365 | 1905 |
 
 The logs name no CPU model, and the spread is that of the hosted machines: the
 counts of executions are the same in every run.

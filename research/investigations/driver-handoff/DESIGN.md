@@ -1194,6 +1194,55 @@ promises a context its next step beside such a block, and a statement its
 effect only while blocks end. Serving the other keys would need a queue for
 each key and moves that pass a held one.
 
+**What Firn pays.** `compare-firn` on the NUC, the base main at af0e62216 and
+the candidate ccdffc781, which merges it. The rule is that of the section
+above (its points 2 to 4), and its point 1 for depth 1 on two server CPUs. It
+stood in the plan of #1887 before the first reading. Changes in `rps` against
+the base are 95 percent intervals:
+
+| Piece | First request | Rounds | Once more alone | Rounds | By the rule |
+|---|---|---|---|---|---|
+| `get-d1-c1` | -0.19 to +1.50 %, within 2 % | 12 | | | not slower |
+| `set-d1-c1` | -0.79 to +2.35 %, not told apart | 24 | -0.17 to +1.27 %, within 2 % | 48 | not slower |
+| `mset-d1-c1` | +1.81 to +9.57 %, higher | 6 | | | not slower |
+| `get-d16-c1` | -1.52 to -0.14 %, lower | 24 | -1.24 to +1.07 %, no verdict | 12 | not slower |
+| `set-d16-c1` | -2.53 to +0.57 %, not told apart | 24 | -1.28 to +0.34 %, within 2 % | 48 | not slower |
+| `mset-d16-c1` | -0.68 to +2.63 %, not told apart | 24 | -2.23 to -0.01 %, lower | 6 | not slower: lower once of two |
+| `get-d16-c2` | -2.37 to -0.31 %, lower | 12 | -0.95 to +0.94 %, within 2 % | 12 | not slower |
+| `set-d16-c2` | -1.23 to +1.65 %, within 2 % | 6 | | | not slower |
+| `mset-d16-c2` | +0.01 to +1.79 %, higher | 6 | | | not slower |
+| `get-d1-c2` | +0.24 to +2.34 %, higher | 12 | | | not slower |
+| `set-d1-c2` | +0.50 to +2.57 %, higher | 24 | | | not slower |
+| `mset-d1-c2` | +0.20 to +5.33 %, higher | 12 | | | not slower |
+
+`get-d16-c1` had no verdict the second time because the base read against
+itself was off by +0.49 to +2.02 percent. On two server CPUs at depth 1 the
+server was 99 percent busy, and the busiest client 89, 85 and 69 percent for
+GET, SET and MSET (medians).
+
+No piece is slower by the rule, but the rule does not see a cost below its
+resolution. Two readings of GET at depth 16 and one of MSET lie wholly below
+the base, all by less than 2.4 percent. A count of the server's own
+instructions, on 6f30e4f88 (the runtime of ccdffc781, against main at
+434aab346, run 51571395616), found 1.6 to 1.7 percent
+more a request at depth 16 on one CPU: 2,957 against 2,907 for GET, 2,769
+against 2,724 for SET and 12,715 against 12,516 for MSET. So a cost of about
+that size at depth 16 is likely. The higher readings at depth 1 are single
+ones, and no evidence of a speed-up.
+
+The first form of the change (3a6ad40b2) was slower by the rule: GET and SET
+at depth 16 on one CPU read lower in both requests, down to -4.4 percent
+(runs 51519731558 and 51535202507 with their later slices). In the final form
+the ways that wait for the map stand apart from the ordinary take and release
+of one key.
+
+The runs, by request: the nine default pieces 51583103694, 51587909945 and
+51591692000; depth 1 on two CPUs 51581033315, 51586545609 and 51590485176;
+alone, `get-d16-c1` 51600640849 and 51605329884, `get-d16-c2` 51595718581 and
+51601843669, `mset-d16-c1` 51597976856, `set-d16-c1` 51596815681, 51602996023,
+51606508873 and 51609305909, `set-d1-c1` 51599495643, 51604199512, 51607957646
+and 51611263147.
+
 ### The runtime test fails on each removed condition
 
 `driver_service_test.c` was built and run on mutants of `bridge.c`, each
