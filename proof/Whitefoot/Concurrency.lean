@@ -1156,11 +1156,17 @@ so take it: `PermissionKeepsInOrder`, `HostEffectsFollowSharedState`,
 `NonCompletingIteration` and the pieces of their simulation. The absence of
 races does not: `ChapterTwelveRaceFree` takes the facts of the execution at
 hand alone, so part L14's induction on an execution needs no fact of another
-one. -/
-def ChoiceFaithful (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) : Prop :=
+one.
+
+The views and what their places stand for are those of the machine reached.
+`Views` names a site by the origin that reaches it and how many it reached
+before, and which site that is depends on the execution: another order of the
+shared effects may give a context another value to branch on. So one view of
+a key need not fit every execution (`Fixtures/ConcurrencyCounterexamples.lean`,
+`orderedSite`). -/
+def ChoiceFaithful (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) : Prop :=
   ∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m →
-    MemberFacts c env' J V den T m
+    ∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m
 
 end
 
@@ -1173,9 +1179,8 @@ theorem Env.Within.trans {a b d : Env} (h : a.Within b) (h' : b.Within d) : a.Wi
     h.maps.trans h'.maps⟩
 
 theorem ChoiceFaithful.within {C P Q : Type} [Code C P] {c : C} {env env' : Env} {J : Judges Q}
-    {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
-    (h : ChoiceFaithful (P := P) c env J V den T) (w : env'.Within env) :
-    ChoiceFaithful (P := P) c env' J V den T :=
+    {T : Place → Owned → Prop} (h : ChoiceFaithful (P := P) c env J T) (w : env'.Within env) :
+    ChoiceFaithful (P := P) c env' J T :=
   fun e m we r => h e m (we.trans w) r
 
 /-- No strand owes a step of an operation it began (`Strand.pending`):
@@ -1321,9 +1326,9 @@ execution that takes no more sites (`ChoiceFaithful`): the premises of the
 execution at hand say nothing of the other choice's, whose member may read
 another path (`Fixtures/ConcurrencyCounterexamples.lean`). -/
 def PermissionKeepsInOrder : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop),
-    ChoiceFaithful (P := P) c env J V den T →
+    ChoiceFaithful (P := P) c env J T →
     (∀ m, Reaches c env.inOrder (Machine.start c) m → Final c env.inOrder m → MembersReturned m →
       ∃ m', Reaches c env (Machine.start c) m' ∧ Final c env m' ∧ SameStore m.store m'.store ∧
         m'.ended = m.ended ∧ (history m.trace).map Event.proj = (history m'.trace).map Event.proj) ∧
@@ -1358,9 +1363,9 @@ passes the site's join. The model reads [PAR-2]'s "observables" there as
 the state's, which the join publishes, and host effects as [HOST-1] orders
 them. -/
 def HostEffectsFollowSharedState : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (m : Machine P),
-    ChoiceFaithful (P := P) c env J V den T → Reaches c env (Machine.start c) m → OrdersCover env m →
+    ChoiceFaithful (P := P) c env J T → Reaches c env (Machine.start c) m → OrdersCover env m →
     ¬ HostTerminated m →
     ∃ (env' : Env) (m' : Machine P) (late merged : List Event),
       MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
@@ -1397,9 +1402,9 @@ allows: the model reads "observables" here as the state's, and host effects
 as [HOST-1] orders them, which lets an independent member's host effects
 come while an earlier member never completes. -/
 def NonCompletingIteration : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (m : Machine P),
-    ChoiceFaithful (P := P) c env J V den T → Reaches c env (Machine.start c) m → OrdersCover env m →
+    ChoiceFaithful (P := P) c env J T → Reaches c env (Machine.start c) m → OrdersCover env m →
     ¬ HostTerminated m → Final c env m → (m.ended = none → m.OwesNothing) → ¬ m.Settled →
     ∃ (env' : Env) (m' : Machine P) (late merged : List Event),
       MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧

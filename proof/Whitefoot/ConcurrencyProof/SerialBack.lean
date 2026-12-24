@@ -22,9 +22,9 @@ none below and has the same state, and the stores are the same where the
 machine above is settled (`Machine.Settled`). -/
 def SerialBack : Prop :=
   TakenMemberStepsDefined → SerialJoin →
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (L : Nat) (m n : Machine P),
-    ChoiceFaithful (P := P) c env J V den T → LevelPair c env T L m n →
+    ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →
     (∀ (s : StepSource) (m' : Machine P), ¬ AfterIncomplete m (m.originOf s.concerns) →
       stepAt c (env.below L) m s = some m' →
       ∃ n', SerialReaches c (env.below (L + 1)) n n' ∧ LevelRelated c env T L m' n' ∧

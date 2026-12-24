@@ -24,11 +24,11 @@ variable {C P Q : Type} [Code C P]
 /-- The premises of the pieces that rearrange an execution: no race in its
 trace is `ChapterTwelveRaceFree`'s, which takes only the members' premises of
 that execution. -/
-private theorem takenFaithful (hRace : ChapterTwelveRaceFree) {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P}
-    (facts : ChoiceFaithful (P := P) c env J V den T) (r : Reaches c env (Machine.start c) m)
-    (cov : OrdersCover env m) (nt : ¬ HostTerminated m) : TakenFaithful c env J V den T m :=
-  have h := facts env m (.refl env) r
+private theorem takenFaithful (hRace : ChapterTwelveRaceFree) {c : C} {env : Env} {J : Judges Q}
+    {T : Place → Owned → Prop} {m : Machine P} (facts : ChoiceFaithful (P := P) c env J T)
+    (r : Reaches c env (Machine.start c) m)
+    (cov : OrdersCover env m) (nt : ¬ HostTerminated m) : TakenFaithful c env J T m :=
+  have ⟨V, den, h⟩ := facts env m (.refl env) r
   ⟨facts, r, cov, nt, hRace C P Q c env J V den m h.separation h.permitted h.values r h.faithful⟩
 
 /-- Where no origin is late, the serial part is the whole rearrangement. -/
@@ -42,17 +42,17 @@ private theorem LateAside.eq_of_none {c : C} {env : Env} {last m₁ m₂ : Machi
 
 theorem permissionKeepsInOrder_of (hSerial : SerialMatchesInOrder) (hReorder : TakenReordersToSerial)
     (hRace : ChapterTwelveRaceFree) : PermissionKeepsInOrder := by
-  intro C P Q _ c env J V den T facts
+  intro C P Q _ c env J T facts
   refine ⟨fun m r fin ret => ?_, fun m r cov nt fin settled => ?_⟩
-  · obtain ⟨m', s, fin', same, en, hist⟩ := (hSerial C P Q c env J V den T facts).1 m r fin ret
+  · obtain ⟨m', s, fin', same, en, hist⟩ := (hSerial C P Q c env J T facts).1 m r fin ret
     exact ⟨m', s.reaches, fin', same, en, hist⟩
   · have tf := takenFaithful hRace facts r cov nt
-    obtain ⟨env', m₁, m₂, re, hns⟩ := hReorder C P Q c env J V den T m tf
+    obtain ⟨env', m₁, m₂, re, hns⟩ := hReorder C P Q c env J T m tf
     have e : m₂ = m₁ := LateAside.eq_of_none (not_afterIncomplete_of_complete settled.complete) re.late
     subst e
     have same := re.matched settled.owes
     obtain ⟨m', r', en', hist', hfin⟩ :=
-      (hSerial C P Q c env' J V den T (facts.within (re.reordering.within re.choice))).2 m₂ re.serial
+      (hSerial C P Q c env' J T (facts.within (re.reordering.within re.choice))).2 m₂ re.serial
         fun h => nt (re.hostOrder.hostTerminated h)
     obtain ⟨fin', _, hsame⟩ := hfin (hns fin)
     obtain ⟨h₁, hs, hp⟩ := re.hostOrder
@@ -62,12 +62,12 @@ theorem permissionKeepsInOrder_of (hSerial : SerialMatchesInOrder) (hReorder : T
 
 theorem hostEffectsFollowSharedState_of (hSerial : SerialMatchesInOrder) (hReorder : TakenReordersToSerial)
     (hLate : LateStepsLeave) (hRace : ChapterTwelveRaceFree) : HostEffectsFollowSharedState := by
-  intro C P Q _ c env J V den T m facts r cov nt
+  intro C P Q _ c env J T m facts r cov nt
   have tf := takenFaithful hRace facts r cov nt
-  obtain ⟨env', m₁, m₂, re, _⟩ := hReorder C P Q c env J V den T m tf
-  obtain ⟨_, _, _, late, hlate, hmerge⟩ := hLate C P Q c env J V den T m env' m₁ m₂ tf re
+  obtain ⟨env', m₁, m₂, re, _⟩ := hReorder C P Q c env J T m tf
+  obtain ⟨_, _, _, late, hlate, hmerge⟩ := hLate C P Q c env J T m env' m₁ m₂ tf re
   obtain ⟨m', r', _, hist', _⟩ :=
-    (hSerial C P Q c env' J V den T (facts.within (re.reordering.within re.choice))).2 m₁ re.serial
+    (hSerial C P Q c env' J T (facts.within (re.reordering.within re.choice))).2 m₁ re.serial
       fun h => nt (re.hostOrder.hostTerminated (hmerge.hostTerminated h))
   obtain ⟨merged, hm', hproj⟩ := Merge.along Event.proj hmerge hist'
   obtain ⟨h₁, hs, hp⟩ := re.hostOrder
@@ -75,12 +75,12 @@ theorem hostEffectsFollowSharedState_of (hSerial : SerialMatchesInOrder) (hReord
 
 theorem nonCompletingIteration_of (hSerial : SerialMatchesInOrder) (hReorder : TakenReordersToSerial)
     (hLate : LateStepsLeave) (hRace : ChapterTwelveRaceFree) : NonCompletingIteration := by
-  intro C P Q _ c env J V den T m facts r cov nt fin _ _
+  intro C P Q _ c env J T m facts r cov nt fin _ _
   have tf := takenFaithful hRace facts r cov nt
-  obtain ⟨env', m₁, m₂, re, hns⟩ := hReorder C P Q c env J V den T m tf
-  obtain ⟨hend, hstate, hhold, late, hlate, hmerge⟩ := hLate C P Q c env J V den T m env' m₁ m₂ tf re
+  obtain ⟨env', m₁, m₂, re, hns⟩ := hReorder C P Q c env J T m tf
+  obtain ⟨hend, hstate, hhold, late, hlate, hmerge⟩ := hLate C P Q c env J T m env' m₁ m₂ tf re
   obtain ⟨m', r', en', hist', hfin⟩ :=
-    (hSerial C P Q c env' J V den T (facts.within (re.reordering.within re.choice))).2 m₁ re.serial
+    (hSerial C P Q c env' J T (facts.within (re.reordering.within re.choice))).2 m₁ re.serial
       fun h => nt (re.hostOrder.hostTerminated (hmerge.hostTerminated h))
   obtain ⟨fin', hheld, _⟩ := hfin (hns fin)
   obtain ⟨merged, hm', hproj⟩ := Merge.along Event.proj hmerge hist'

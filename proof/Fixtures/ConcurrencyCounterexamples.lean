@@ -1201,4 +1201,66 @@ def frozenSites : Sites :=
 #guard targetsDefinedB frozenTarget 1 frozenCell == some false
 #guard targetsDefinedB copyWrite 1 { cell := v ([], 0) "C", family := .op (u8 0) addCodes } == some true
 
+/-! ## A site the order of shared effects selects (`ChoiceFaithful`) -/
+
+/-- The root reads a shared state in an atomic statement while the context it
+started sets that state from 0 to 1 in another, and after the join comes to a
+site of two members if it read 0 and to a site of three if not. -/
+def orderedSite : Script := ⟨[
+  [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "a") (0, 1)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin o {} (0, 4))),
+    fun a => .read (v a "a") (handleOf fun o => .read ⟨.state o, []⟩ fun x =>
+      .write (v a "seen") x (.finish (.atomicEnd (0, 5)))),
+    fun _ => .finish (.join (0, 6)),
+    fun a => .read (v a "seen") fun x => .finish (.goto (0, match x with
+      | .owned (.int _ _ 0) => 7
+      | _ => 8)),
+    fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (0, 9)),
+    fun _ => .finish (.overlap [((2, 0), []), ((2, 0), []), ((2, 0), [])] [] (0, 9)),
+    fun a => .finish (.scopeExit [] [(v a "a", Owned.handles)] (0, 10)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (1, 1))),
+    fun a => .read (v a "h") (handleOf fun o =>
+      .write ⟨.state o, []⟩ (.owned (u8 1)) (.finish (.atomicEnd (1, 2)))),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 3)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- Every site taken, the shared effects in the order `o`. -/
+def orderedBy (o : List StrandId) : Env := { takeAll with inputs := { sharedOrder := o } }
+
+/-- One site of `n` members that access nothing. -/
+def idleSite (n : Nat) : Sites := oneSite (List.replicate n { accesses := [] })
+
+/-- The two orders are of one choice: each environment is within the other. -/
+example (o o' : List StrandId) : (orderedBy o).Within (orderedBy o') :=
+  ⟨fun _ _ h => h, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Whether there is a final under the order `o`, and `n` members at each. -/
+def membersUnder (o : List StrandId) (n : Nat) : Bool :=
+  (explore orderedSite (orderedBy o) 80 (Machine.start orderedSite)).map
+    (fun ms => !ms.isEmpty && ms.all fun m => m.ended.isSome && m.members.length == n) == some true
+
+/-- Whether the views of `n` members meet the premises of a site at every
+machine under the order `o`. -/
+def viewsFit (o : List StrandId) (n : Nat) : Bool :=
+  (machinesOf orderedSite (orderedBy o)).all
+    (sitesAtChoice (orderedBy o) pathJudges (idleSite n) orderedSite)
+
+-- The root's first site has two members where its statement comes first and
+-- three where the other's does.
+#guard membersUnder [[], [0]] 2
+#guard membersUnder [[0], []] 3
+-- Each execution meets the premises with the views of the site it reaches,
+-- and neither with those of the other's. So `ChoiceFaithful` takes the views
+-- of the machine reached: with one view of the key for every order, no view
+-- of a run would meet it here.
+#guard premisesHold pathJudges (idleSite 2) orderedSite (orderedBy [[], [0]])
+#guard premisesHold pathJudges (idleSite 3) orderedSite (orderedBy [[0], []])
+#guard !viewsFit [[0], []] 2
+#guard !viewsFit [[], [0]] 3
+
 end Probe.ConcurrencyCounterexamples

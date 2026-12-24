@@ -138,7 +138,7 @@ the case's code that takes no more sites than one under `env` does, where
 `env`'s trusted base reports no exhaustion (`ChoiceFaithful`). -/
 def OverlapCaseChoiceFaithful : Prop :=
   ∀ (T : Place → Owned → Prop) (env : Env), NoExhaustion env →
-    ChoiceFaithful (P := SourcePt) overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T
+    ChoiceFaithful (P := SourcePt) overlapCaseCode env overlapCaseCode.judges T
 
 /-- Every machine at which an execution of the case's code stops, under an
 environment whose trusted base reports no exhaustion, is past the join of
@@ -157,7 +157,7 @@ terminate (`HostTerminated`), so this says nothing of one it did. -/
 def OverlapCaseTakenFaithful : Prop :=
   ∀ (T : Place → Owned → Prop) (env : Env) (m : Machine SourcePt), NoExhaustion env →
     Reaches overlapCaseCode env (Machine.start overlapCaseCode) m → OrdersCover env m → ¬ HostTerminated m →
-    TakenFaithful overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T m
+    TakenFaithful overlapCaseCode env overlapCaseCode.judges T m
 
 /-! ## Their proofs -/
 
@@ -215,7 +215,7 @@ theorem overlapCaseMemberFacts : OverlapCaseMemberFacts := by
 
 theorem overlapCaseChoiceFaithful : OverlapCaseChoiceFaithful := by
   intro T env hno env' m hw hr
-  refine overlapCaseMemberFacts T env' m (fun s n => ?_) hr
+  refine ⟨overlapCaseCode.views, siteDenotes, overlapCaseMemberFacts T env' m (fun s n => ?_) hr⟩
   rw [hw.exhaust]
   exact hno s n
 

@@ -231,7 +231,7 @@ theorem inOrder_serial_from (path : Reaches c env.inOrder m n)
 /-! ## One level -/
 
 section
-variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop} {L : Nat}
+variable {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
 
 theorem start_pair (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) :
     LevelPair (P := P) c env T L (Machine.start c) (Machine.start c) := by
@@ -252,7 +252,7 @@ structure Down : Prop where
   join : SerialJoin
   others : SerialOthers
 
-theorem Down.step (d : Down) (facts : ChoiceFaithful (P := P) c env J V den T) (pair : LevelPair c env T L m n)
+theorem Down.step (d : Down) (facts : ChoiceFaithful (P := P) c env J T) (pair : LevelPair c env T L m n)
     {s : StepSource} (late : ¬ AfterIncomplete n (n.originOf s.concerns))
     (step : stepAt c (env.below (L + 1)) n s = some n') :
     ∃ m', SerialReaches c (env.below L) m m' ∧ LevelRelated c env T L m' n' := by
@@ -260,7 +260,7 @@ theorem Down.step (d : Down) (facts : ChoiceFaithful (P := P) c env J V den T) (
       ∃ m', SerialReaches c (env.below L) m m' ∧ LevelRelated c env T L m' n' := by
     intro kind part is
     obtain ⟨s', m', late', step', related⟩ :=
-      part C P Q c env J V den T L m n n' s facts pair late is step
+      part C P Q c env J T L m n n' s facts pair late is step
     exact ⟨m', single late' step', related⟩
   cases kind : serialKind c n s with
   | rows => exact one _ d.rows kind
@@ -269,12 +269,12 @@ theorem Down.step (d : Down) (facts : ChoiceFaithful (P := P) c env J V den T) (
   | launch => exact one _ d.launch kind
   | others => exact one _ d.others kind
   | join =>
-    rcases (d.join C P Q c env J V den T L m n facts pair).2 s n' late kind step with
+    rcases (d.join C P Q c env J T L m n facts pair).2 s n' late kind step with
       related | ⟨s', m', late', step', related⟩
     · exact ⟨m, .refl _, related⟩
     · exact ⟨m', single late' step', related⟩
 
-theorem descend_from (d : Down) (facts : ChoiceFaithful (P := P) c env J V den T)
+theorem descend_from (d : Down) (facts : ChoiceFaithful (P := P) c env J T)
     (path : SerialReaches c (env.below (L + 1)) a b) :
     ∀ m, LevelPair c env T L m a → ∃ m', LevelPair c env T L m' b := by
   induction path with
@@ -284,7 +284,7 @@ theorem descend_from (d : Down) (facts : ChoiceFaithful (P := P) c env J V den T
     obtain ⟨m', below, related⟩ := d.step facts pair late first
     exact ih m' ⟨trans pair.inside below, trans pair.outside (single late first), related⟩
 
-theorem descend (d : Down) (facts : ChoiceFaithful (P := P) c env J V den T)
+theorem descend (d : Down) (facts : ChoiceFaithful (P := P) c env J T)
     (path : SerialReaches c (env.below (L + 1)) (Machine.start c) n) : ∃ m, LevelPair c env T L m n :=
   descend_from d facts path _ (start_pair c env T L)
 
@@ -328,7 +328,7 @@ theorem ascend (back : Back (P := P) c env T L) (path : SerialReaches c (env.bel
 
 /-- What (b) says between the choice that overlaps nothing and level `L`. -/
 theorem descend_all (d : Down) (back : ∀ L, Back (P := P) c env T L)
-    (facts : ChoiceFaithful (P := P) c env J V den T) :
+    (facts : ChoiceFaithful (P := P) c env J T) :
     ∀ (L : Nat) (n : Machine P), SerialReaches c (env.below L) (Machine.start c) n →
       ∃ m, SerialReaches c (env.below 0) (Machine.start c) m ∧ m.ended = n.ended ∧
         (history m.trace).map Event.proj = (history n.trace).map Event.proj ∧
@@ -376,9 +376,9 @@ levels and the steps of taken members. -/
 theorem serialMatchesInOrder_of (rows : SerialRows) (calls : SerialCalls) (pending : SerialPending)
     (launch : SerialLaunch) (join : SerialJoin) (others : SerialOthers) (backward : SerialBack)
     (defined : TakenMemberStepsDefined) : SerialMatchesInOrder := by
-  intro C P Q _ c env J V den T facts
+  intro C P Q _ c env J T facts
   have back : ∀ L, Back (P := P) c env T L := fun L m n pair =>
-    backward defined join C P Q c env J V den T L m n facts pair
+    backward defined join C P Q c env J T L m n facts pair
   have start : FrameStep.Inv (Machine.start c : Machine P) := FrameStep.inv_start c
   refine ⟨fun m path final returned => ?_, fun n path _ => ?_⟩
   · obtain ⟨B, short⟩ := shallow_exists m

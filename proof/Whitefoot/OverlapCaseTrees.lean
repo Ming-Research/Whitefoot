@@ -37,8 +37,8 @@ theorem overlapCase_permissionKeepsInOrder (h : PermissionKeepsInOrder) (T : Pla
         Reaches overlapCaseCode env'.inOrder (Machine.start overlapCaseCode) m' ∧
         Final overlapCaseCode env'.inOrder m' ∧ SameStore m.store m'.store ∧ m'.ended = m.ended ∧
         HostOrderAdmits m (history m'.trace) (history m.trace)) := by
-  obtain ⟨ha, hb⟩ := h SiteCode SourcePt SitePlace overlapCaseCode env overlapCaseCode.judges
-    overlapCaseCode.views siteDenotes T (overlapCaseChoiceFaithful T env hno)
+  obtain ⟨ha, hb⟩ := h SiteCode SourcePt SitePlace overlapCaseCode env overlapCaseCode.judges T
+    (overlapCaseChoiceFaithful T env hno)
   refine ⟨fun m hr hnt hf => ?_, fun m hr hc hnt hf => ?_⟩
   · exact ha m hr hf (overlapCaseInOrderFinals env m hno hr hnt hf)
   · exact hb m hr hc hnt hf (overlapCaseSettled env m hno hr hnt hf)
@@ -63,8 +63,8 @@ theorem overlapCase_serialMatchesInOrder (h : SerialMatchesInOrder) (T : Place �
           (∀ o, (∀ st ∈ m₁.strands, o ∉ st.holding) →
             m'.store.root? (.state o) = m₁.store.root? (.state o)) ∧
           (m₁.Settled → SameStore m₁.store m'.store))) := by
-  obtain ⟨ha, hb⟩ := h SiteCode SourcePt SitePlace overlapCaseCode env overlapCaseCode.judges
-    overlapCaseCode.views siteDenotes T (overlapCaseChoiceFaithful T env hno)
+  obtain ⟨ha, hb⟩ := h SiteCode SourcePt SitePlace overlapCaseCode env overlapCaseCode.judges T
+    (overlapCaseChoiceFaithful T env hno)
   refine ⟨fun m hr hnt hf => ?_, hb⟩
   · exact ha m hr hf (overlapCaseInOrderFinals env m hno hr hnt hf)
 
@@ -77,7 +77,7 @@ theorem overlapCase_takenReordersToSerial (h : TakenReordersToSerial) (T : Place
     (hnt : ¬ HostTerminated m) :
     ∃ (env' : Env) (m₁ m₂ : Machine SourcePt), Rearranged overlapCaseCode env env' m m₁ m₂ ∧
       (Final overlapCaseCode env m → NoSerialStep overlapCaseCode env' m₁ m₁) :=
-  h SiteCode SourcePt SitePlace overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T m
+  h SiteCode SourcePt SitePlace overlapCaseCode env overlapCaseCode.judges T m
     (overlapCaseTakenFaithful T env m hno hr hc hnt)
 
 /-- `LateStepsLeave` on the case: the late steps of a rearrangement of an
@@ -92,7 +92,7 @@ theorem overlapCase_lateStepsLeave (h : LateStepsLeave) (T : Place → Owned →
     (∀ o, (∃ st ∈ m₁.strands, o ∈ st.holding) ↔ (∃ st ∈ m₂.strands, o ∈ st.holding)) ∧
     ∃ late : List Event, (∀ e ∈ late, AfterIncomplete m e.origin) ∧
       Merge (history m₁.trace) late (history m₂.trace) :=
-  h SiteCode SourcePt SitePlace overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T m
+  h SiteCode SourcePt SitePlace overlapCaseCode env overlapCaseCode.judges T m
     env' m₁ m₂ (overlapCaseTakenFaithful T env m hno hr hc hnt) hre
 
 /-- `TakenMemberStepsDefined` on the case: no member of its site that an

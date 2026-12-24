@@ -245,9 +245,9 @@ def serialKind (c : C) (m : Machine P) : StepSource → SerialKind
 /-- A serial step of `n`'s execution of kind `kind` is matched by one serial
 step of `m`'s, after which the machines are related. -/
 def SerialStepsMatch (kind : SerialKind) : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (L : Nat) (m n n' : Machine P) (s : StepSource),
-    ChoiceFaithful (P := P) c env J V den T → LevelPair c env T L m n →
+    ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →
     ¬ AfterIncomplete n (n.originOf s.concerns) → serialKind c n s = kind →
     stepAt c (env.below (L + 1)) n s = some n' →
     ∃ (s' : StepSource) (m' : Machine P), ¬ AfterIncomplete m (m.originOf s'.concerns) ∧

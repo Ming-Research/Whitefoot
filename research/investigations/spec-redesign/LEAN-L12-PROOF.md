@@ -231,6 +231,19 @@ So these statements take `ChoiceFaithful`, the members' premises
 than the choice at hand (`Env.Within`), whatever its orders. The widening is
 of these statements alone.
 
+Those executions have the inputs of the one at hand except the orders, and
+the orders are enough to change which site a key of `Views` names. A key is
+the origin that reaches a site and how many sites it reached before. In
+`orderedSite` (`proof/Fixtures/ConcurrencyCounterexamples.lean`) the root
+reads a shared state that another context writes and then branches: with its
+statement first its site 0 has two members, and with the other's first three.
+No view of a run fits both, so with one `V` for every execution the premise
+would exclude such a program. `ChoiceFaithful` therefore asks for views, and
+for what their places stand for, at each machine reached. The statements name
+no views: their conclusions compare machines, and each statement of one
+execution that their proofs use (`ChapterTwelveRaceFree`,
+`TakenMemberStepsDefined`) takes the views of the machine it speaks of.
+
 The induction above uses none of them. In `proof/Whitefoot/SafetyProof.lean`,
 `racesExcluded` proves the absence of races by induction on the execution from
 `ChapterTwelveRaceFree`, which takes `StepsFaithful` of the execution at hand,

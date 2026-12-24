@@ -995,9 +995,9 @@ gives the pieces that rearrange it: the premises the three simulation
 statements take (`ChoiceFaithful`), the host's termination absent among them
 (`HostTerminated`), and no race in its trace, which `ChapterTwelveRaceFree`
 gives of them. -/
-structure TakenFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q)
-    (den : Denotes Q) (T : Place → Owned → Prop) (m : Machine P) : Prop where
-  facts : ChoiceFaithful (P := P) c env J V den T
+structure TakenFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q)
+    (T : Place → Owned → Prop) (m : Machine P) : Prop where
+  facts : ChoiceFaithful (P := P) c env J T
   reached : Reaches c env (Machine.start c) m
   covered : OrdersCover env m
   notTerminated : ¬ HostTerminated m
@@ -1017,9 +1017,9 @@ members' premises of every execution that takes no more sites
 through those between them; neither speaks of the execution piece 2
 rearranges. -/
 def SerialMatchesInOrder : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop),
-    ChoiceFaithful (P := P) c env J V den T →
+    ChoiceFaithful (P := P) c env J T →
     (∀ m : Machine P, Reaches c env.inOrder (Machine.start c) m → Final c env.inOrder m → MembersReturned m →
       ∃ m', SerialReaches c env (Machine.start c) m' ∧ Final c env m' ∧ SameStore m.store m'.store ∧
         m'.ended = m.ended ∧ (history m.trace).map Event.proj = (history m'.trace).map Event.proj) ∧
@@ -1037,9 +1037,9 @@ serial execution followed by late steps; where the execution is final, no
 strand that is not late at the serial part's last machine has a step left
 there. -/
 def TakenReordersToSerial : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (m : Machine P),
-    TakenFaithful c env J V den T m →
+    TakenFaithful c env J T m →
     ∃ (env' : Env) (m₁ m₂ : Machine P), Rearranged c env env' m m₁ m₂ ∧
       (Final c env m → NoSerialStep c env' m₁ m₁)
 
@@ -1049,9 +1049,9 @@ strand holds, that no late origin created and none of whose handles a late
 origin ended (`UntouchedLate`); not which objects a statement holds; and they
 add to the history only host events of late origins. -/
 def LateStepsLeave : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (m : Machine P) (env' : Env) (m₁ m₂ : Machine P),
-    TakenFaithful c env J V den T m → Rearranged c env env' m m₁ m₂ →
+    TakenFaithful c env J T m → Rearranged c env env' m m₁ m₂ →
     m₂.ended = m₁.ended ∧
     (∀ o, UntouchedLate m o → m₂.store.root? (.state o) = m₁.store.root? (.state o)) ∧
     (∀ o, (∃ st ∈ m₁.strands, o ∈ st.holding) ↔ (∃ st ∈ m₂.strands, o ∈ st.holding)) ∧

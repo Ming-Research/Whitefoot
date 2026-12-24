@@ -24,9 +24,9 @@ serial one, and the machine below stays related without a step. Any other
 join matches one step of the level below; a site with no member may have
 joined there before. -/
 def SerialJoin : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (L : Nat) (m n : Machine P),
-    ChoiceFaithful (P := P) c env J V den T → LevelPair c env T L m n →
+    ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →
     (∀ s, SiteReady L n s → n.ended = none →
       ¬ AfterIncomplete n (n.originOf s) ∧
         ∃ n', stepAt c (env.below (L + 1)) n (.strand s) = some n' ∧ LevelRelated c env T L m n') ∧
