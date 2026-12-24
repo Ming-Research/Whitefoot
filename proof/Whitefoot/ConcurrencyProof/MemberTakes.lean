@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.MemberRowControl
+import Whitefoot.ConcurrencyProof.ReplayControl
 
 /-!
 # What a member's step accesses in the two runs
@@ -65,19 +66,12 @@ def MemberTransfer (c : C) (env : Env) (m : Machine P) (y : StrandId) (k : Membe
     ∃ b ids, MemberWaiting c env next y k t b ids n ∧ t.completed = false ∧
       b.before = m ∧ b.starter = st ∧ b.start = next
 
-theorem alone_mono {c : C} {env : Env} {y : StrandId} {inside inside' : Machine P → Prop} {n n' : Machine P}
-    (keep : ∀ w, inside w → inside' w) (path : StepsAlone c env y inside n n') :
-    StepsAlone c env y inside' n n' := by
-  induction path with
-  | refl => exact .refl _
-  | step _ _ _ here move _ ih => exact .step _ _ _ (keep _ here) move ih
-
 theorem MemberTransfer.advance {c : C} {env : Env} {m : Machine P} {y : StrandId} {k : MemberKey}
     {st : Strand P} {start n next : Machine P} (h : MemberTransfer c env m y k st start n next) :
     MemberAdvance c env m y k st start n next := by
   obtain ⟨t, ⟨n₁, n₂, pos, path, how⟩ | waits⟩ := h
   · refine ⟨t, .inl ⟨n₂, pos, ?_⟩⟩
-    have rest := alone_mono (inside' := fun _ => True) (fun _ _ => trivial) path
+    have rest := ReplayControl.weaken path
     rcases how with ⟨_, rfl⟩ | ⟨_, step, _⟩
     · exact rest
     · exact .step _ _ _ trivial step rest
