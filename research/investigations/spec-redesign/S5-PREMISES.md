@@ -64,10 +64,10 @@ be redone.
 | `handles`, `walks`, `starts`, `edges` | `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` and `EdgeInputs`: the rows | #1225 |
 
 `OwnershipStepsProgress` (open) concludes from these that no strand is stuck
-for a reason of chapter 7's. `ownershipStepsProgress_of` gives it from
-`RowStopsExcluded` (#1893), `HandleStopsExcluded` (#1894) and
-`ReleaseStopsExcluded` (#1895), which are open; the machine's own reasons and
-those of controls the relation does not admit are proved excluded.
+for a reason of chapter 7's. `ownershipStepsProgress_of_open` gives it from
+`RowStopsExcluded` (#1893) and `ReleaseStopsExcluded` (#1895), which are open;
+the reasons of handles (`HandleStopsExcluded`), the machine's own and those of
+controls the relation does not admit are proved excluded.
 
 ### Chapter 9: `CallPremises`
 
@@ -158,7 +158,7 @@ owners read their conclusions, and they take these.
 | #1876 | `RealizesProgram` admits `.host`, `.input` and `.endExecution`, and the proved theorems of chapter 7 still follow | #1889: `.tail`; #1890: `.overlap`; #1896: host functions that create, share or end a handle; #1225: that the rows meet the relation. `.close`, `.create .frozen` and `.create .word` have no item yet |
 | #1877 | the map between the nodes of chapter 7's and chapter 9's views, and every premise the tables give it: the two views read one program | #762: the views themselves; #508: the reads; #1891: calls that chapter 7's coarser row does not separate, and that the paths `apartGround` compares select places and miss each other's range bases; #814: that those places do not overlap |
 | #1897 | `measuresKept`: chapter 7's proofs cover references to a measure such as a length | none |
-| #1893, #1894, #1895 | `RowStopsExcluded`, `HandleStopsExcluded` and `ReleaseStopsExcluded`, which `OwnershipStepsProgress` follows from | #814: the statements of L4 they use; #1225: that the rows meet `attempts` and `headers` |
+| #1893, #1895 | `RowStopsExcluded` and `ReleaseStopsExcluded`, which `OwnershipStepsProgress` follows from | #814: the statements of L4 they use; #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
 | #1881 | `Describes`, `CodeFormed` and `StopsExcluded .operations`, for executions that take no overlap permission | #893: overlapped programs |

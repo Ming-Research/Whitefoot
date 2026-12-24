@@ -20,7 +20,7 @@ and 9b share, each piece has a
 file for its proofs, and `proof/Whitefoot/CoverCheck.lean` proves that a
 cover check reporting no problem gives cover. Its fixtures are
 `proof/Fixtures/States.lean`, `SourceStates.lean`, `FirstCaseStates.lean`,
-`SecondCase.lean` and `StateCounterexamples.lean`. The fixtures share
+`SecondCase.lean`, `StateCounterexamples.lean` and `JoinPartBounds.lean`. The fixtures share
 `proof/Whitefoot/IntervalTheory.lean` with the second whole program.
 `proof/Runs.lean` decides STATE-1 and the premises the statements take during the runs of
 the fragment's cases on part L2's construct-table rows and of the first
@@ -335,6 +335,27 @@ read premise of `DerivesSound`.
     arrival that took an input which did not read the measure: the part may
     not exist there (a subscript out of range, another variant), and a
     measure's type facts enter with no condition.
+- **The parts of a joined value** (item 1754). `join` first makes the joined
+  versions and values with their bounds (`joinWhole`), and then bounds the
+  parts of each joined version (`verParts`). A part is a term, a path of
+  fields, one payload field and a measure over a value a node names, and a
+  payload's bound is a fact of the join's source with the holder and its
+  variant as its route. A node for a payload would get type facts with no
+  condition, which need a content the value lacks when it holds another
+  variant. As for a binding, the model does not ask whether the remaining
+  inputs pass different values of a part, and where they pass one value the
+  bound it records is that value's. The first 512 integers and measures of a
+  joined value's type are bounded, and every measure below a subscript
+  (`StateSetting.boundsPart`): the setting lists the steps below a type in
+  order (`partSteps`) and how deep they go (`partDepth`), and the number is
+  its `partCeiling`, which a fixture lowers. It records less than STATE-4 in four
+  places. A selection has no range of its type among an input's relations,
+  since a value of its own need not be typed in its parts under every
+  valuation. A construction's field is a read of its own, as everywhere in
+  the model, so a fact of the value it was built of names no part. A value a
+  join made may hold every variant (`State.mayHold`). And a value exists at
+  the fork where the fork's state names it (`partForms`), so a field of a
+  value at the fork that is first read after it gives no relative form.
 - **A value read again.** STATE-2's type row enters a value's range wherever
   the value is read, and its row for an operation table row at each step
   that applies the row. The model names an older value again where a read or
@@ -2411,6 +2432,13 @@ back to the value of its place in the input taken (`Bounds/Fold.lean`,
 input's frame, where the supremum `theorySup` gives is a bound
 (`Bounds/Forms.lean`).
 
+Since item 1754 that proof is of `joinWhole`, `wholeBoundsHold_of`, and
+`StateProof/JoinParts.lean` proves the last stage and both statements of the
+whole join, `joinBoundsHold_of` and `joinKeepsCovered_of`. A bound under a
+variant is true only where the value holds the variant, so `JoinBoundsHold`
+takes that the fact's route is selected, as `JoinBoundsAtArrivals` does, and
+`State.WellFormed` admits a route on a fact of the join's source.
+
 `JoinBoundsAtArrivals` says what this gives of whole executions: at each
 ready strand of each execution, every bound of a join whose condition holds
 is true and every carried form is true. It is proved from
@@ -3285,7 +3313,7 @@ The statements with other conclusions:
 | `StepStaysCovered` (composition) | the point has a state | `SymCode.Ordered` puts every reached point in the order by induction on the run using `incoming`. Induct on prefixes for the total construction of states there. All dependencies are earlier. Use distinctness and `LawfulBEq` to preserve earlier lookups, `SymCode.formedAt` for each transfer and `TransfersExtend` for well-formedness, including the other arms and next-header inputs. |
 | | one witness satisfies `inputs`, `CoversUnder` and `CarriedHold` | Use the induction below, starting from `EntryCovered`, unconstrained entry inputs and no carried forms. |
 | `ContradictoryHasNoArrival` (proved) | no covered arrival | `covers_models` from prem `Covers`, prem `DerivesSound` applied to `Obligation.falsum`, which reads nothing |
-| `Call6RejectsContradictoryRoute` (proved) | the requirements are not contradictory, and the route's state is | `findSome?_witness` over `call6Rejection` |
+| `Call6RejectsContradictoryRoute` (proved) | the requirements are not contradictory, and the route's state is | `List.exists_of_findSome?_eq_some` over `call6Rejection` |
 | `TransfersExtend` (3) | the entry state is well formed | `EntrySig.formed` separates parameter and referent roots and checks range kinds against reference and element types. `entryRoots` installs both versions, adding the reference value before the parameter version that names it. Use `const_names`, `addNode_keeps`, `addValue_keeps`, `addFact_keeps`, `foldl_preserves` |
 | | an act extends its state and keeps it well formed | prem `Act.formedIn`, `State.WellFormed`. `setRoot` uses an installed version. For declarations and whole writes, `readsVal` checks the canonical value that `declare` or `canonWrite` supplies. `nodeKinds` gives `binderEdge` a typed value for each reused whole read. `Act.formedIn` checks a whole write against the root type. Use `pathTy` for fresh reads and `same_ty_refl` for identical types. `applyRow` stores canonical value names, and `nodeKinds` gives a branch these operands for old rows. `atomicInvariant?` checks each invariant before `addRead`. Use laws `row_facts_names`, `measure_facts_names`, `const_names`; `addNode_keeps`, `addValue_keeps`, `addFact_keeps`, `foldl_addFact_keeps`, the `setRoot_`, `addNode_`, `addValue_`, `alias_` lemmas; `extendsWhere_refl`, `extends_trans` |
 | | `valuesFor`, a header, a call's continuation, a local invariant: the same | prem `State.WellFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`; the same lemmas; `State.addRead`'s test of each clause. Preserve `nodeKinds` on old nodes and install each new version before assigning its root. For counted endpoints, `valuesFor` uses the same [whole-read argument](#whole-reads-at-counted-loops) as the edge. `mapLeg` checks the selected type before allocating a private snapshot read. `summaryGroups` shares the parent table across the sources. `HeaderInfo.formedIn` requires a nonempty group for each source, checks that each `coversSlices` source names a range, reserves a disjoint batch using `selectorNames` on `HeaderInfo.shapes` including the extra positions for covered slices, and checks the instantiated paths. `headerBases` installs the numeric selectors and parent captures before the choice inputs, summary values and versions. `SNode.reads` tracks each guard's choices and source. `SNode.namesJoin` tracks its conditions. `headerValues` adds the binder value before its version |
@@ -3396,8 +3424,8 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 4a | 1688 | `ReadMap.lean`, `ReadMap/` | `ReadMapMeans`, proved | none |
 | 4b | 1689 | `ValuesFor.lean`, over `PointReads.lean`, `FrozenValue.lean`, `Frozen.lean` and `ReadKey.lean` | `ValuesForCovered`, over item 1681's lemmas on the shared read map in `Selections.lean` | none |
 | 5 | 898 | `Entry.lean` | `EntryCovered` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` (the freshness of the inputs `valuesFor` allocates, which `prepare_inputs` needs) |
-| 6 | 899 | `Join.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
-| 7 | 900 | `Bounds.lean`, over `Bounds/` | `JoinBoundsHold` (`joinBoundsHold_of`); `JoinBoundsAtArrivals`, proved outright in `Described.lean` | `TransfersExtend` |
+| 6 | 899 | `Join.lean`, and `JoinParts.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
+| 7 | 900 | `Bounds.lean`, over `Bounds/`, and `JoinParts.lean` | `JoinBoundsHold` (`joinBoundsHold_of`); `JoinBoundsAtArrivals`, proved outright in `Described.lean` | `TransfersExtend` |
 | 8 | 901 | `Header.lean` | `HeaderCoversEveryIteration`, composed in `Header.lean` from the parts "Piece 8 split (item 901)" gives | `HeaderExtends`, `ReadMapMeans`, `ValuesForCovered`; each part names its own |
 | 9 | 902 | `Call.lean` | `CallContinuationCovered` (`callContinuationCovered_of`) | `ReadMapMeans`, `CallWritesCovered`, `CallReadMapAgrees` |
 | 9a | 1680 | `CallWrites.lean`, over `CallWrites/` | `CallWritesCovered`, proved outright (`callWritesCovered`): the state after a call's writes, with a table row's values in it (`callValued`), covers the returned arrival, over piece 2b's `writeThrough_contents` | none |
@@ -3873,6 +3901,12 @@ F3 checks `heldAt` and `frameReads` at both the base and next batch.
 The exchange checks the same two decisions on bindings. `Bump` checks
 the reference's selection and both stores at the call. `ExitView` and
 `OnRoute` check the return reads, the latter with its payload binders.
+
+`proof/Fixtures/JoinPartBounds.lean` holds the probes of the bounds of parts:
+a payload's bound under its variant, over the inputs that may hold it, and the
+state that records it with no variant, which does not cover an arrival at
+another variant; the order of two fields; a delivered container's length below
+a parameter; and which part stands for a value two fields pass.
 
 In `Interfaces`, the checked rewrite of the exchange's length comparison
 succeeds once. That same body holds for the mapped array of length 3 and

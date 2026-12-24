@@ -171,8 +171,11 @@ is one value, the row's integer result there (`ScalarRow.singleFacts`).
 - the operands a row decodes: `ScalarRow.eval_some` (a value only where the
   row decodes its operands and its Domain holds), `int1?_some`,
   `int2?_some`, `sint1?_some`, `intShift?_some`, the operand types that come
-  with them (`OperandsTyped.int1`, `.int2`, `.shift`), and the integer type
-  a step's facts read (`FactCtx.intTy?_of_tys`, `atIntTy_of`);
+  with them (`OperandsTyped.one`, `.int1`, `.int2`, `.shift`), and the integer
+  type a step's facts read (`FactCtx.intTy?_of_tys`, `atIntTy_of`);
+- an integer type's range (`IntTy.lo_of_signed`, `IntTy.lo_le_zero`,
+  `inRange_iff`, ...), and the values that stay in it: `min_mem`, `max_mem`,
+  `clampTo_mem`, `fdivNat_mem` and `mulhi_mem`;
 - what a relation means in an application's environment: `Term.arith`
   gives the value of a term of integer literals, names, `+`, `-` and `*`,
   and `evalVal_arith` that L7's evaluation gives that value;
@@ -184,8 +187,14 @@ is one value, the row's integer result there (`ScalarRow.singleFacts`).
 - wrap_T: `wrap_mem`, `wrap_of_mem`, `wrap_emod`, `wrap_congr`,
   `wrap_add_wrap` and `wrap_mul_wrap` with their right-hand forms;
 - monotonicity: `MonotoneOnParts.of_le` for an expression nondecreasing in
-  each operand, `monotoneOnParts_add`, and operand values drawn from their
-  parts (`inParts1`, `inParts2`, `parts2_nonempty`);
+  each operand, `monotoneOnParts_add`, `monotoneOnParts_one` and
+  `monotoneOnParts_two` for one monotone over each part (`MonoOn`, with
+  `monoOn_mul_left` and its companions for `*`, abs and the shifts), operand
+  values drawn from their parts (`inParts1`, `inParts2`), nonempty parts
+  (`parts2_nonempty`, `splitSigned_nonempty`, `shiftItv_nonempty`), and the
+  bound a hull gives (`hull1_mem`, `hull2_mem`);
+- the prelude's enums without payload fields at a program's inventory
+  (`hasType_tag`, `hasType_bool`);
 - two rows' facts as the pattern: `rowAdd_facts_sound`, with no premise, and
   `rowAddWrap_facts_sound`, with `CornerHullExact` as its premise. Item 858
   started with `+wrap` done.
