@@ -678,10 +678,11 @@ private theorem relHost (s : StrandId) : HostWalk s (Rel (P := P)) where
 /-! ## Where an owed step comes from -/
 
 /-- A step strand `t` owes that it did not owe at `a`: a release its own
-writes admit, the release of the root of the object whose end of life it owed
-first at `a`, or the end of life of an object that had a handle at `a`. -/
+writes admit while it runs, the release of the root of the object whose end of
+life it owed first at `a`, or the end of life of an object that had a handle
+at `a`. -/
 def Added (a : Machine P) (t : Strand P) : Pending → Prop
-  | .release p _ => ({ kind := .consume, place := p } : Access).admitted t.writes = true ∨
+  | .release p _ => (t.completed = false ∧ ({ kind := .consume, place := p } : Access).admitted t.writes = true) ∨
       ∃ t₀ ∈ a.strands, t₀.id = t.id ∧ ∃ (o : ObjId) (r : Option Place) (rest : List Pending) (ob : Obj),
         t₀.pending = .endOfLife o r :: rest ∧ a.obj? o = some ob ∧ p = ⟨ob.kind.root o, []⟩
   | .endOfLife o _ => ¬ Zero a o
@@ -907,7 +908,7 @@ private theorem tracedWalk (c : C) (env : Env) (s : StrandId) :
     refine h.install ((relWalk c env s).set h.rel hs hid owes frames admitted adv funs) ?_
     intro q hq
     cases q with
-    | release p w => exact .inr (.inl (admitted p w hq).2)
+    | release p w => exact .inr (.inl (admitted p w hq))
     | endOfLife o r => exact absurd hq (owes o r)
     | drop act => exact .inr trivial
   emit := fun h _ _ => h.calm (calm_emit _ _ _)
@@ -1179,6 +1180,34 @@ theorem endOfLife_ended (path : Reaches c env (Machine.start c) m) {x : Strand P
     inv.owes x hx (.endOfLife o r) (by rw [hp]; exact List.mem_cons_self)
   obtain ⟨_, life, ends⟩ := end_life zero h
   exact ⟨life.deadStays, ends.ended⟩
+
+/-! ### The entries a step queues -/
+
+/-- What an entry that strand `t` owes comes from, where `t` did not owe it at
+the machine `a` the step is taken from: an end of life, of an object that had
+a handle at `a` or no record; a release, of a place the strand's own writes
+admit while it runs, or of the root of an object whose end of life the strand owed. -/
+def NewEntry (a : Machine P) (t : Strand P) : Pending → Prop
+  | .endOfLife i _ => ¬ Zero a i
+  | .release p _ => (t.completed = false ∧ ({ kind := .consume, place := p } : Access).admitted t.writes = true) ∨
+      ∃ x ∈ a.strands, x.id = t.id ∧ ∃ i r, Pending.endOfLife i r ∈ x.pending ∧
+        ∃ kind : ObjKind, p.root = kind.root i
+  | .drop _ => True
+
+/-- Each entry a strand owes after a step it owed before, or is new
+(`NewEntry`). -/
+theorem newEntries {src : StepSource} (path : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some n) :
+    ∀ t ∈ n.strands, ∀ q ∈ t.pending, (∃ x ∈ m.strands, x.id = t.id ∧ q ∈ x.pending) ∨ NewEntry m t q := by
+  intro t ht q hq
+  refine ((Inv.path path (Inv.start c)).queued step t ht q hq).imp_right fun new => ?_
+  cases q with
+  | release p w =>
+    rcases new with own | ⟨x, mem, same, o, r, rest, ob, owes, _, rfl⟩
+    · exact .inl own
+    · exact .inr ⟨x, mem, same, o, r, by rw [owes]; exact List.mem_cons_self, ob.kind, rfl⟩
+  | endOfLife o r => exact new
+  | drop act => exact trivial
 
 end Export
 

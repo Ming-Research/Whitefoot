@@ -117,7 +117,7 @@ def rows (t : Ty) : List (List Nat × Nat × TypeInvariant) :=
     ((expected "i32" 9).zipIdx.map fun (i, k) => ([1], k, i))
 #guard (carryLimitRejection inputs [("parameter 0", rack)]).isNone
 
-/-! ## A range reference's elements are no part of it
+/-! ## A range reference's elements carry their invariants
 
 Part L7 reads a reference kind as a type with a referent, and part L3 has no
 such type, so three names stand for the kinds `&[T]`, `&Run<T>` and `&T`. -/
@@ -139,7 +139,7 @@ def small : Ty := gauge Ty.u8 4
 
 def kindInputs : CarryInputs kinds :=
   CarryInputs.ofDeclared kinds id id inv table
-    [small, Ty.prelude "Segments" [small], Ty.run false small, Ty.u8, Ty.u64] fun _ _ => []
+    [small, Ty.prelude "Segments" [small], Ty.run false small, Ty.run true small, Ty.u8, Ty.u64] fun _ _ => []
 
 /-- A function that writes its one parameter `xs: t` and returns a `u64`. -/
 def takes (t : Ty) : PlaceCtx kindInputs.setting :=
@@ -153,16 +153,16 @@ def owedOf (t : Ty) : List (List Nat × Nat × PlaceKind) :=
 def both (l : List (List Nat × Nat)) : List (List Nat × Nat × PlaceKind) :=
   [PlaceKind.requirement, .postcondition].flatMap fun k => l.map fun (p, r) => (p, r, k)
 
--- The elements a range reference names are no owned part of it.
-#guard owedOf (refTo "Range" small) == []
-#guard owedOf (refTo "Pages" small) == []
+-- The run a range reference names carries each element's three, below one
+-- subscript, whichever of the two forms it has.
+#guard owedOf (refTo "Range" small) == both [([0], 0), ([0], 1), ([0], 2)]
+#guard owedOf (refTo "Pages" small) == both [([0], 0), ([0], 1), ([0], 2)]
 -- A plain reference to one element carries the element's own three, and one to
 -- a `Segments` the two with no bound variable, through two subscripts.
 #guard owedOf (refTo "Ref" small) == both [([], 0), ([], 1), ([], 2)]
 #guard owedOf (refTo "Ref" (Ty.prelude "Segments" [small])) == both [([0, 0], 0), ([0, 0], 1)]
--- Nor is the limit judged at the run, though its step below a `Segments` is.
+-- The limit is judged at the run.
 #guard (boundaryTypes kindInputs.setting (takes (refTo "Range" small))).any fun q => (show Ty from q.2) == Ty.run false small
-#guard (limitPositions kindInputs (takes (refTo "Range" small))).all fun q => (show Ty from q.2) != Ty.run false small
 #guard (carried kinds kindInputs (Ty.run false small)).map Lifted.places == [[0], [0], [0]]
 
 /-! ## The clause part L8 reads -/

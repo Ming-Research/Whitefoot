@@ -3,7 +3,7 @@ import Whitefoot.ConcurrencyProof.JoinAvailable
 import Whitefoot.ConcurrencyProof.JoinLaunch
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.MemberLineage
-import Whitefoot.ConcurrencyProof.MemberObjects
+import Whitefoot.ConcurrencyProof.BesideObjects
 import Whitefoot.ConcurrencyProof.MemberPlaceSources
 import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.ReplayAccess
@@ -176,7 +176,7 @@ theorem Given.launched (g : Given c env J V den T last) {b : MemberSite P} (occu
       have here := (recorded_passed g.made b.before
         ⟨reach, .step _ _ _ (.strand b.starter.id) step rest⟩).store.held o stored
       obtain ⟨k', was⟩ := kind_of_some here
-      have eqk := kind_unique kind (MemberObjects.kinds_step (src := .strand b.starter.id) reach step was)
+      have eqk := kind_unique kind (BesideObjects.kinds_step (src := .strand b.starter.id) reach step was)
       rw [← eqk] at was
       obtain ⟨a, _, _, _, w, hw, ⟨own, writes, _⟩, defines, holds⟩ := g.launch b.before b.starter b.frame fs
         b.store evs b.entries b.cells b.next i entry arg turn mem mode pending frames row taken at_ harg

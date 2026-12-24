@@ -30,7 +30,7 @@ namespace Kernel
 namespace OutsideHandles
 
 open HandleLeaves (count_lt stored below)
-open MemberObjects (Beside Turn held_open kinds_step)
+open BesideObjects (Beside Turn held_open kinds_step)
 open OwnedCleanup (recorded_passed live_passed kind_of_some kind_some kind_unique)
 open RootChanges (KindIs)
 open StarterPlaces
@@ -177,7 +177,7 @@ theorem no_write {e : Event} (he : e ∈ stepEvents u v) {a : Access} (kind : e.
     have place : p.root = ob.kind.root t := congrArg Place.root eq
     have root : p.root = q.root := root
     have isState : ob.kind = .shared := by
-      have plain := MemberObjects.leaf_ordinary h.given.made h.given.lists h.given.facts.faithful.stayLocal
+      have plain := BesideObjects.leaf_ordinary h.given.made h.given.lists h.given.facts.faithful.stayLocal
         h.path shared leaf
       cases kindO : ob.kind with
       | shared => rfl
@@ -398,7 +398,7 @@ theorem outer_leaf (out : ¬ y <+: u.originOf src.concerns) (kind : KindIs v o .
   | state t =>
     rw [root] at own
     have pre := ownState.mp own
-    have fresh : MemberObjects.Fresh w start y t := ⟨h.absent pre, h.same_below pre⟩
+    have fresh : BesideObjects.Fresh w start y t := ⟨h.absent pre, h.same_below pre⟩
     have conf := h.beside.confined turn.from_ turn.rest
     have was : u.obj? t ≠ none := fun gone => out (by
       rw [← created turn.before.1 turn.step gone (state_there turn.after.1 leaf root)]
@@ -626,7 +626,7 @@ theorem inner (inside : y <+: u.originOf src.concerns) (g : Guarded c env w star
         have left_ := List.count_pos_iff.mpr (within.keeps lq ⟨b, look, shared⟩ far).held
         omega
     · rcases turn.queue ht mem with ⟨t₀, h₀, eq, old⟩ |
-        ⟨eq, admitted | ⟨t₀, h₀, eq₀, o', r, rest, ob, pend, found, at_⟩⟩
+        ⟨eq, ⟨_, admitted⟩ | ⟨t₀, h₀, eq₀, o', r, rest, ob, pend, found, at_⟩⟩
       · exact (g.quiet t₀ h₀ (by rw [eq]; exact preT) o foreign).2 p f old root
       · have write : Ordinary.Writable w v t p := turn.state'.pending t ht _ mem
         have reach := (Ordinary.Granted.admitted (u := v) (a := { kind := .consume, place := p })

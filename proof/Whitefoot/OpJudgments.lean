@@ -755,7 +755,7 @@ def construct (lay : Layouts) (t : Ty) (template : Owned) (count : Nat) (elems :
     pure { windows := [w], result := w, allocates := [count] }
   else none
 
--- spec OP-13 7f211be17d20c185
+-- spec OP-13 f18f18adfe4b46b3
 /-- The construction of segments from a list of lengths: segment k holds as
 many copies of the supplied value as the list's k-th length, and the block
 holds one more boundary than the list has lengths. -/
