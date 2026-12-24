@@ -130,7 +130,9 @@ def boundary (x : Site) (n : Nat) (s : Store) (acc : List RowEvent) : Bool :=
       | some ts => h.targets.any fun l =>
         let w : RowSelection T := { held := v, targets := ts, loc := l }
         selectedIn cells x.val s trace rt b act (rowEntryTargets entry b act j) h w &&
-          v.qualified cells s rt b h.name && l.knownTyped cells x.val s rt act && selectorRootsLive s v
+          v.qualified cells s rt b h.name && l.knownTyped cells x.val s rt act && selectorRootsLive s v &&
+          ts.all fun q => slotFilled cells s rt q ||
+            outsideAct act q && !(rowEntryTargets entry b act j).any (fun t => t.covers q && t != q)
       | none => false
     | none => false
   liveFit cells s b act [] a && entryTargetsFit cells s b act [] && opened && held
