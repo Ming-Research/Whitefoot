@@ -6,6 +6,7 @@
 
 use super::contract_subscript_corners::Expected::{self, Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
+use super::{MAIN, judge, span};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
@@ -79,8 +80,8 @@ fn a_call_owes_a_requirement_that_names_a_nested_definition() {
 fn a_function_kept_on_the_active_verdict_stops_at_a_nested_definition() {
     for clause in ["", "  requires width <= 3_u64;\n", "  ensures r <= width;\n", ENDS] {
         let own = declared("probe", &format!("{WIDTH}{INNER}{OUTER}{clause}")).replace("probe(", "probe(kept: Span, ");
-        let source = format!("{SPAN}{own}{}", super::MAIN);
-        let (verdict, made) = decisions(|| super::judge(&source, RuleSet::Draft));
+        let source = format!("{SPAN}{own}{}", MAIN);
+        let (verdict, made) = decisions(|| judge(&source, RuleSet::Draft));
         let failure = verdict.expect_err(&source);
         assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{source}{failure}");
         assert!(
@@ -89,17 +90,75 @@ fn a_function_kept_on_the_active_verdict_stops_at_a_nested_definition() {
         );
     }
     let plain = declared("probe", &format!("{INNER}{OUTER}")).replace("probe(", "probe(kept: Span, ");
-    let source = format!("{SPAN}{plain}{}", super::MAIN);
-    let verdict = super::judge(&source, RuleSet::Draft);
+    let source = format!("{SPAN}{plain}{}", MAIN);
+    let verdict = judge(&source, RuleSet::Draft);
     assert!(verdict.is_ok(), "{source}{verdict:?}");
+}
+
+/// [OP-7, OP-17] a definition over a nested definition is typed as one over
+/// a plain one is, by the same rule at the same operation or operand,
+/// whether a requirement, a postcondition or no clause names it.
+#[test]
+fn a_row_over_a_nested_definition_is_typed() {
+    let mut wrong = Vec::new();
+    let mut verify = |contract: &str, expected: Option<(&str, &str)>| {
+        let source = declared("probe", contract) + MAIN;
+        let verdict = judge(&source, RuleSet::Draft);
+        let right = match (&verdict, expected) {
+            (Ok(()), None) => true,
+            (Err(failure), Some((rule, cited))) => {
+                failure.rule_id() == Some(rule) && failure.source_coordinate().is_some() && &source[span(failure)] == cited
+            }
+            _ => false,
+        };
+        if !right {
+            wrong.push(format!("expected {expected:?}: {verdict:?}\n{source}"));
+        }
+    };
+    let bounds = format!("{INNER}{OUTER}  requires i < a^.len;\n");
+    for (value, expected) in [
+        ("iand(width, 1_u64)", None),
+        ("iand(width, 1_u8)", Some(("TYPE-5", "1_u8"))),
+        ("width +wrap 1_u64", None),
+        ("width +wrap 1_u8", Some(("TYPE-5", "1_u8"))),
+        ("ishl.wrap(width, 1_u32)", None),
+        ("ishl.wrap(width, 1_u64)", Some(("TYPE-5", "1_u64"))),
+        ("cvt.wrap::<u64, u8>(width)", None),
+        ("cvt.wrap::<u32, u8>(width)", Some(("TYPE-5", "width"))),
+        ("reinterpret::<u64, i64>(width)", None),
+        ("reinterpret::<u64, i32>(width)", Some(("OP-1", "reinterpret::<u64, i32>(width)"))),
+        ("ineg.wrap(width)", Some(("OP-1", "ineg.wrap(width)"))),
+        ("fneg(width)", Some(("OP-1", "fneg(width)"))),
+        ("iand(width)", Some(("OP-1", "iand(width)"))),
+        ("iand(width, 1_u64, 2_u64)", Some(("OP-1", "2_u64"))),
+    ] {
+        for clause in ["", "  requires bad <= 3_u64;\n", "  ensures r <= bad;\n"] {
+            // A comparison of values of two types is not this test's.
+            if expected.is_none() && !clause.is_empty() && (value.starts_with("cvt") || value.starts_with("reinterpret")) {
+                continue;
+            }
+            for width in ["a^[i].len", "a^[b^[i].len].len"] {
+                verify(&format!("  define width = {width};\n  define bad = {value};\n{bounds}{clause}"), expected);
+            }
+        }
+    }
+    // Written in the clause itself, where the relation's own formation
+    // judges the operand.
+    for clause in ["requires", "ensures"] {
+        for read in ["a^[i].len", "a^[b^[i].len].len"] {
+            verify(&format!("{bounds}  {clause} 0_u64 <= iand({read}, 3_u64);\n"), None);
+            verify(&format!("{bounds}  {clause} 0_u64 <= iand({read}, 3_u8);\n"), Some(("TYPE-5", "3_u8")));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// The active rules have no other judge, so each of these stops.
 #[test]
 fn the_active_rules_stop_at_a_nested_definition() {
     for clause in ["", "  requires width <= 3_u64;\n", "  ensures r <= width;\n"] {
-        let source = declared("probe", &format!("{WIDTH}{INNER}{OUTER}{clause}")) + super::MAIN;
-        let failure = super::judge(&source, RuleSet::Active).expect_err(&source);
+        let source = declared("probe", &format!("{WIDTH}{INNER}{OUTER}{clause}")) + MAIN;
+        let failure = judge(&source, RuleSet::Active).expect_err(&source);
         assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{source}{failure}");
     }
 }

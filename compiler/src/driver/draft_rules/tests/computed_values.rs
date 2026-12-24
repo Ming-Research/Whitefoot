@@ -283,6 +283,51 @@ fn an_unproved_computed_subscript_is_spelled_as_written() {
     }
 }
 
+/// [REL-6, DIAG-1] an operation a requirement applies is spelled as its
+/// clause writes it over the arguments, in the instance and in the guard the
+/// repair offers, alone and below a subscript.
+#[test]
+fn an_unproved_operation_is_spelled_as_written() {
+    let mut wrong = Vec::new();
+    for sum in ["i", "i + 1_u64", "i * 2_u64", "10_u64 - i"] {
+        for (clause, instance) in [
+            ("low == 1_u64", format!("iand({sum}, 7_u64) == 1_u64")),
+            ("rows^[low].len == 1_u64", format!("rows^[iand({sum}, 7_u64)].len == 1_u64")),
+        ] {
+            let contract = format!("  define sum = {sum};\n  define low = iand(sum, 7_u64);\n  requires i <= 10_u64;\n  requires low < rows^.len;\n");
+            let source = format!(
+                "fn need({ROWS}) -> r: u64 pure contract {{\n{contract}  requires {clause};\n}} {{\n  return 0_u64;\n}}\n\nfn probe({ROWS}) -> r: u64 pure contract {{\n{contract}}} {{\n  return need(rows: rows, i: i);\n}}\n{MAIN}"
+            );
+            let text = decided(&source).expect_err(&source).to_string();
+            if field(&text, "instance") != instance || !text.contains(&format!("with `if {instance} {{")) {
+                wrong.push(format!("{instance}: {text}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [REL-2, CONST-2, STATE-3] a named constant's integer, a field of one
+/// included, is the literal it holds where a row is applied to it, so a
+/// contract and a body that write the one and the other compute one value.
+#[test]
+fn a_named_constant_in_an_operand_is_the_integer_it_holds() {
+    let source = |contract: &str, body: &str| {
+        format!("struct Masks {{\n  low: u64;\n  high: u64;\n}}\n\nconst two: u64 = 2_u64;\nconst three: u64 = 3_u64;\nconst masks: Masks = Masks(low: 2_u64, high: 3_u64);\nconst table: Array<u64, 2> = [2_u64, 3_u64];\n\nfn need(left: u64) -> r: u64 pure contract {{\n  requires left == 1_u64;\n}} {{\n  return left;\n}}\n\nfn probe(i: u64) -> r: u64 pure contract {{\n  define low = iand(i, {contract});\n  requires low == 1_u64;\n}} {{\n  let low = iand(i, {body});\n  return need(left: low);\n}}\n")
+    };
+    let mut programs = Vec::new();
+    let twos = ["2_u64", "two", "masks.low", "table[0_u64]"];
+    for contract in twos {
+        for body in twos {
+            programs.push((contract, source(contract, body), Accepted));
+        }
+        for body in ["3_u64", "three", "masks.high", "table[1_u64]"] {
+            programs.push((contract, source(contract, body), Rejected("REL-6", "")));
+        }
+    }
+    assert_verdicts(&programs);
+}
+
 const NODES: &str = "public struct Node {\n  public readonly count: u64;\n  public tag: u64;\n}\n\n";
 
 /// A loop to `end` whose body is `body`, in a function of the row `row`.
