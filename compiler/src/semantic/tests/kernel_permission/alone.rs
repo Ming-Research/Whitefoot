@@ -247,6 +247,56 @@ fn a_subscript_a_join_bounds_by_the_statement_before_is_not_overlapped() {
     }
 }
 
+/// `alone` calls `settled` and then writes `part^[0_u64..a]` in an arm of a
+/// match, and also requires `required`.
+fn sliced_in_an_arm(required: &str) -> String {
+    format!(
+        "{SETTLED}fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {{
+  let n = part^.len;
+  for (i in 0_u64..n) {{
+    set part^[i] = value;
+  }}
+  return unit;
+}}
+
+fn sort_n(n: u64) -> result: Result<u64, u64> pure {{
+  return Ok<u64, u64>(value: n);
+}}
+
+fn alone(a: u64, b: u64, end: u64, part: &[u64]) -> result: u64 writes(part) contract {{
+  requires end <= part^.len;
+  requires b <= end;
+{required}}} {{
+  let first = settled(value: a);
+  match sort_n(n: a) {{
+    Ok(value: good) => {{
+      stamp(part: &part^[0_u64..a], value: 1_u64);
+      stamp(part: &part^[b..end], value: 2_u64);
+    }}
+    Err(error: bad) => {{
+      let none = bad;
+    }}
+  }}
+  return first;
+}}
+"
+    )
+}
+
+/// [PAR-1] a slice inside the second statement is within its bounds by the
+/// function's requirements, also where the call before gives another proof,
+/// `a < 4 <= b <= end`. Where that is the only proof, it is not overlapped.
+#[test]
+fn a_slice_is_within_its_bounds_by_the_requirements_and_not_by_the_call_before() {
+    for (required, expected) in [
+        ("  requires a <= end;\n", true),
+        ("  requires a <= end;\n  requires 4_u64 <= b;\n", true),
+        ("  requires 4_u64 <= b;\n", false),
+    ] {
+        assert_pair(&sliced_in_an_arm(required), ("let first", "match sort_n"), expected);
+    }
+}
+
 /// [PAR-1] a requirement of a call in the second statement.
 #[test]
 fn a_requirement_the_statement_before_proves_is_not_overlapped() {

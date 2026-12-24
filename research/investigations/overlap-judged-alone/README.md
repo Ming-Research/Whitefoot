@@ -95,17 +95,24 @@ it has no permission to compare (136 rows).
 
 ## Work
 
-The derivation's calls of the theory and the literals it is given, over the
-judgment of the whole corpus:
+The derivation's calls of the theory and the literals it is given over the
+judgment of the whole corpus, 11,329 functions. Before is main 434aab346 with the
+former permission, after is this permission with that main merged, both over one
+corpus (runs 51563757788 and 51563757794):
 
-| | Theory calls | Literals |
-|---|---:|---:|
-| Before (run 51517958919) | 422,826 | 10,187,887 |
-| After (run 51525304727) | 572,422 | 15,110,869 |
-| Ratio | 1.35 | 1.48 |
+| | Calls before | Calls after | Literals before | Literals after |
+|---|---:|---:|---:|---:|
+| The kernel's judgment of the functions, permission left out | 418,758 | 418,758 | 9,947,727 | 9,947,727 |
+| The permission | 5,193 | 80,351 | 176,696 | 2,640,100 |
+| Together | 423,951 | 499,109 | 10,124,423 | 12,587,827 |
+| Ratio of the two together | | 1.18 | | 1.24 |
+| Asked again by the tests | 27,811 | 126,809 | 750,720 | 3,898,740 |
+| Ratio with those | | 1.39 | | 1.52 |
 
-Both were counted before a statement or iteration that holds an unguarded `atomic`
-was excluded, as [SHARE-2] asks; that only takes work away.
+The permission step alone asks 15 times as often as the former one, which ran no
+fact source. What is asked again is the second judgment of each function's
+permission, which only the tests make, to compare the two, and the questions a
+debug build asks again after a shortcut answered them.
 
 What doubling a program's size does (run 51559100933; depth 16 of the last
 shape but one, run 51555655935). Each test of `kernel_permission/alone.rs` that
