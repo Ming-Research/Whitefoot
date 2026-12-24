@@ -4138,6 +4138,12 @@ header, and the rounds end when none changes a header. `FnCode.settle` states
 the bound on their number and why it suffices. A function with no holder is
 built once, without states.
 
+A separate analysis of locations over the source would write the rules for
+joins, aliases and parts a second time, and the two could disagree. Part L4's
+analysis reads another description of the program, and nothing yet shows that
+the two descriptions agree. The places below a known prefix cannot be listed,
+since a recursive type has no greatest depth, so the header keeps the prefix.
+
 The rounds derive nothing from a state's facts, so they may keep a join input
 that the final states leave out as contradictory. The settled summary then
 describes at least what each input that is not contradictory brings in the

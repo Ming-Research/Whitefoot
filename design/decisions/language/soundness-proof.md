@@ -1003,16 +1003,10 @@ Each arrival of the Lean model's symbolic code lists its edge's values: a call's
 ### decision lean-state-headers-save-a-rebound-reference
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.
 - replaced: giving a rebound run's endpoints and parent opaque identities was on main; the architect changed it for the owner, because a prefix would still need the saved reference, two representations would need two proofs, and no fact names an endpoint.
-- rejected: an agent proposed listing the places below a known prefix; the architect rejected it for the owner, because a recursive type has no greatest depth, so the list has no end.
-
-### decision lean-header-summaries-are-settled-from-the-states
-Part L8 settles what each loop header says of a rebound reference by joining, until nothing changes, the locations the symbolic states before the header give it.
-- rejected: an agent proposed a separate analysis of locations over the source; the architect rejected it for the owner, because the rules for joins, aliases and parts would be written twice and could disagree.
-- rejected: an agent proposed taking the summaries of part L4's analysis; the architect rejected it for the owner, because it reads another description of the program, which nothing yet shows to agree with part L8's.
 
 ### decision lean-programs-with-an-unformed-step-are-not-accepted
 The Lean model accepts a program only when every step of its symbolic code is formed, so its theorems say nothing of a program with a step its definitions cannot express.
-- rejected: an agent proposed that the safety proofs take it as a premise that every step is formed; the architect rejected it for the owner, because an accepted program could then have a step its state does not follow, and the statement would say nothing of it.
+- replaced: a premise of the safety proofs that every step is formed was on main; the architect changed it for the owner, because acceptance already asks that no point or call is missing, and a gap in the model then only refuses more programs.
 
 ### decision lean-constructions-name-their-fields-values
 The Lean state model records a construction with fields as a value of its own kind, naming its variant and the value written for each field.
