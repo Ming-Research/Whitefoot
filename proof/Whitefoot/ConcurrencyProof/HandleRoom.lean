@@ -560,7 +560,7 @@ theorem row_events {s : StrandId} (reach : Reaches c env (Machine.start c) u) (s
     refine Eq.trans ?_ base
     exact congrArg (fun l : Array Event => l.toList.map (·.kind)) noted.1
   have recorded : (ReplaySteps.rowMachine u x.id t evs).record = true :=
-    noted.2.1.trans ((Guards.emit_record _ _ _).trans record)
+    noted.2.1.trans ((Guards.Log.emit_record _ _ _).trans record)
   obtain ⟨ks, d, _⟩ := Guards.controlLog (st := { x with steps := x.steps + 1 }) mode
     (Guards.fine_reaches reach x (List.mem_of_find?_eq_some look)).held frames act
   have all : Guards.kinds (commit k es) = Guards.kinds u ++ (evs.map RowEvent.toEvKind ++ ks) := by

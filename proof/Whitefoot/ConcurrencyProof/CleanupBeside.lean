@@ -369,7 +369,7 @@ theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unorde
       | _ => exact trivial
     | atomic o hd seen next =>
       dsimp only
-      obtain ⟨framed, bound, _⟩ := Guards.fine_reaches reached x mem o hd seen next mode
+      obtain ⟨framed, bound, _⟩ := (Guards.fine_reaches reached x mem).waits o hd seen next mode
       obtain ⟨f, callers, frames⟩ := List.exists_cons_of_ne_nil framed
       refine ⟨fun p word => ?_, fun none v reads test a ha => ?_⟩
       · exact word_shown h acc live counted

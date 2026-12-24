@@ -98,7 +98,7 @@ or adds a handle is one `q` admits. -/
 def Log (q : EvKind → Prop) (m n : Machine P) : Prop :=
   ∃ ks, Does ks m n ∧ (∀ k ∈ ks, loud k = true → q k) ∧ Paired ks
 
-theorem emit_record (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).record = m.record := by
+theorem Log.emit_record (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).record = m.record := by
   unfold Machine.emit
   split <;> rfl
 
@@ -153,7 +153,7 @@ theorem same (trace : n.trace = m.trace) (record : n.record = m.record) (objects
 
 theorem emit (y : StrandId) (ks : List EvKind) (no : ∀ k ∈ ks, ∀ w, ends w k = false ∧ gains w k = false) :
     Does ks m (m.emit y ks) := by
-  refine ⟨emit_record m y ks, fun f => by rw [Machine.emit_strands]; exact f, emit_kinds m y ks,
+  refine ⟨Log.emit_record m y ks, fun f => by rw [Machine.emit_strands]; exact f, emit_kinds m y ks,
     fun w ob look => ⟨ob, (HeldLive.obj?_emit m y ks w).trans look, .inl rfl, ?_⟩⟩
   rw [none_counted fun k hk => (no k hk w).1, none_counted fun k hk => (no k hk w).2]
 
@@ -169,7 +169,7 @@ theorem tell {o : ObjId} {ob v : Obj} (y : StrandId) (look : m.obj? o = some ob)
     (balance : v.handles + ks.countP (ends o) = ob.handles + ks.countP (gains o))
     (others : ∀ w, w ≠ o → ks.countP (ends w) = 0 ∧ ks.countP (gains w) = 0) :
     Does ks m ((m.setObj o v).emit y ks) := by
-  refine ⟨emit_record _ y ks, fun f => by rw [Machine.emit_strands]; exact f, emit_kinds (m.setObj o v) y ks,
+  refine ⟨Log.emit_record _ y ks, fun f => by rw [Machine.emit_strands]; exact f, emit_kinds (m.setObj o v) y ks,
     fun w ob' look' => ?_⟩
   rw [HeldLive.obj?_emit]
   by_cases e : w = o
