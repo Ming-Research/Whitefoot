@@ -85,17 +85,17 @@ def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
   (h.writes.map (·.1)).eraseDups.map (fun r => (h.name ++ " " ++ r, r)) ++
     (h.counted.toList.map fun b => (b.value, b.root))
 
-/-- A reference to a run that an edge forms [REF-4], by its name, the name of
-its length, and the edge's source with the acts that form it. -/
+/-- A reference to a run that an edge forms [REF-4], by its name and the
+edge's source with the acts that form it. Its length is the state's own value,
+computed from it. -/
 structure RunFormed (σ : StateSetting) where
   name : String
-  length : String
   input : SPt × List (Act σ)
 
 /-- The runs a list of acts from a point forms, in order. -/
 def runsFormed {σ : StateSetting} (p : SPt) (acts : List (Act σ)) : List (RunFormed σ) :=
   acts.filterMap fun
-    | .formRange name length _ _ _ _ _ => some { name, length, input := (p, acts) }
+    | .formRange name .. => some { name, input := (p, acts) }
     | _ => none
 
 /-- An arrival records its source, the edge it takes among its source's
@@ -333,6 +333,19 @@ structure FnCode (σ : StateSetting) where
   starts : List (SPt × List (Act σ) × CallInfo σ) := []
   entryReads : List (String × List (ReadSite σ)) := []
 
+/-- The phases the rows of the statement at `pos` may run in: those of any
+statement; for a return, two for each expression of its result list
+(`listStage?`); and for a test, one for each of its edges that leaves a scope
+(`leavePhase`). -/
+def stmtPhases (f : SourceFn) (pos : SPos) : List Nat :=
+  let listed := match (stmtAt f.body pos).map (·.stmt) with
+    | some s => if s.prod == "return_stmt" then (s.kids.filter (·.prod == "expr")).length else 0
+    | none => 0
+  let edges := match (stmtAt f.body pos).map (·.stmt) with
+    | some s => if s.prod == "for_stmt" || (testKind? s).isSome then max 2 (blocksOf s).length else 0
+    | none => 0
+  List.range 18 ++ (List.range (2 * listed)).map (20 + ·) ++ (List.range edges).map leavePhase
+
 /-- The symbolic code of one function: its points with how each state
 arises, its headers' next-header inputs, how an arrival over each edge from a
 point its runs reach sets the valuation, its join points and each machine
@@ -345,12 +358,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     let inv := sp.localInvariant f
     let (e0, passed0) := entryWith f
     let pts : List SourcePt := (fnPositions f).flatMap fun pos =>
-      -- A test has a point for each of its edges that leaves a scope.
-      let leaving : List Nat := match (stmtAt f.body pos).map (·.stmt) with
-        | some s => if s.prod == "for_stmt" || (testKind? s).isSome then
-            (List.range (max 2 (blocksOf s).length)).map leavePhase else []
-        | none => []
-      (List.range 15 ++ leaving).map fun phase => { fn := f.name, pos, phase }
+      (stmtPhases f pos).map fun phase => { fn := f.name, pos, phase }
     let all := pts.flatMap (symEdgesOf prm sp src f)
     let live := reachable e0 all
     let edges := all.filter fun e => live.contains e.src

@@ -28,8 +28,9 @@ def FixedControl (hdr : P → ActId → Atomic) (W : Owned → List ObjId)
 def RowsFixed [Code C P] (c : C) (hdr : P → ActId → Atomic) (W : Owned → List ObjId) : Prop :=
   ∀ pt act, RowFinishes (FixedControl hdr W pt act) (Code.rowAt c pt act)
 
-/-- The common-walk premise applies to every source of release functions
-in a program. Other programs may use different type walks. -/
+/-- The common-walk premise applies to each source of release functions in a
+program, the release of a handle no binding takes among them. Other programs
+may use different type walks. -/
 structure RowParams.Walks (prm : RowParams) (src : Source) (W : Owned → List ObjId) : Prop where
   create : ∀ path k w, prm.callee src path = .object (.create k w) → w = W
   release : ∀ pt act gone, ∀ e ∈ prm.release pt act gone, e.2 = W
@@ -37,6 +38,7 @@ structure RowParams.Walks (prm : RowParams) (src : Source) (W : Owned → List O
   resultRelease : ∀ pt f w, prm.resultRelease pt f = some w → w = W
   displaced : ∀ pt act w, prm.displaced src pt act = some (.held w) → w = W
   discarded : ∀ pt g ws, prm.discarded pt g = some ws → ∀ w ∈ ws, w = W
+  handleWalk : prm.handleWalk = W
 
 theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List ObjId}
     (hw : prm.Walks src W) (info : PosLookup) (pt : SourcePt) (act : ActId) :
@@ -59,11 +61,12 @@ theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List O
     · cases someWalk
   case scopeExit =>
     intro e he
-    rcases h e he with ⟨q, gone, mem⟩ | ⟨q, eq⟩ | ⟨q, g, ws, eq, mem⟩ | ⟨q, ended, rest, eq, mem⟩
+    rcases h e he with ⟨q, gone, mem⟩ | ⟨q, eq⟩ | ⟨q, g, ws, eq, mem⟩ | ⟨q, ended, rest, eq, mem⟩ | eq
     · exact hw.release q act gone e mem
     · exact hw.displaced q act _ eq
     · exact hw.discarded q g ws eq _ mem
     · exact hw.remaining q act ended rest eq e mem
+    · exact eq.trans hw.handleWalk
 
 theorem sourceRowsFixed (c : SourceCodeK) {W : Owned → List ObjId}
     (hw : c.params.Walks c.source W) : RowsFixed c (atomicHeaderAt c.params c.source) W :=

@@ -72,8 +72,13 @@ theorem run (rel : OperandRelation R) (sub? : Option Subscript) (base lo hi : He
     | (apply rel.read; intro)
     | split
 
-/-- An atom may use a place, and a step of the place may use an atom.
-All three calls decrease the same fuel. -/
+theorem count (rel : OperandRelation R) (k l : Held → Row P) (hk : ∀ h, R (k h) (l h)) (h : Held) :
+    R (withCount k h) (withCount l h) := by
+  simp only [withCount]
+  split <;> first | exact hk _ | exact rel.outside _
+
+/-- An atom may use a place or a run, and a step of the place may use an
+atom. Each call decreases the same fuel. -/
 theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k l : Held → Row P), (∀ h, R (k h) (l h)) →
@@ -81,13 +86,20 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
     (∀ n (k l : Place → Row P), (∀ q, R (k q) (l q)) →
       R (withPlace prm src act scope fuel n k) (withPlace prm src act scope fuel n l)) ∧
     (∀ p ss (k l : Place → Row P), (∀ q, R (k q) (l q)) →
-      R (withSteps prm src act scope fuel p ss k) (withSteps prm src act scope fuel p ss l)) := by
+      R (withSteps prm src act scope fuel p ss k) (withSteps prm src act scope fuel p ss l)) ∧
+    (∀ r (k l : Held → Row P), (∀ h, R (k h) (l h)) →
+      R (withRunOf prm src act scope fuel r k) (withRunOf prm src act scope fuel r l)) ∧
+    (∀ h s ss (k l : Place → Row P), (∀ q, R (k q) (l q)) →
+      R (withRangeStep prm src act scope fuel h s ss k) (withRangeStep prm src act scope fuel h s ss l)) ∧
+    (∀ h ss (k l : Place → Row P), (∀ q, R (k q) (l q)) →
+      R (withElement prm src act scope fuel h ss k) (withElement prm src act scope fuel h ss l)) := by
   induction fuel with
   | zero =>
-    exact ⟨fun _ _ _ _ => rel.outside _, fun _ _ _ _ => rel.outside _, fun _ _ _ _ _ => rel.outside _⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
+      simp only [withAtom, withPlace, withSteps, withRunOf, withRangeStep, withElement] <;> exact rel.outside _
   | succ fuel ih =>
-    obtain ⟨atom, place, steps⟩ := ih
-    refine ⟨?_, ?_, ?_⟩
+    obtain ⟨atom, place, steps, runOf, range, element⟩ := ih
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro n k l hk
       rw [withAtom, withAtom]
       split
@@ -96,10 +108,14 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
       · rename_i p _
         cases runBorrow? p with
         | none => exact place _ _ _ fun q => hk (.ref q)
-        | some r =>
-          exact place _ _ _ fun q => rel.runBase _ _ _ _ fun base =>
-            atom _ _ _ fun lo => atom _ _ _ fun hi => rel.run _ _ _ _ _ _ hk
-      · exact place _ _ _ fun q => rel.read q hk
+        | some r => exact runOf _ _ _ hk
+      · repeat' first
+          | exact rel.outside _
+          | exact place _ _ _ fun q => rel.read _ hk
+          | exact place _ _ _ fun q => rel.read _ (rel.count _ _ hk)
+          | exact place _ _ _ fun _ => hk _
+          | exact runOf _ _ _ (rel.count _ _ hk)
+          | split
       · exact rel.outside _
     · intro n k l hk
       rw [withPlace, withPlace]
@@ -114,7 +130,29 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
         repeat' first
           | exact rel.outside _
           | exact steps _ _ _ _ hk
+          | exact range _ _ _ _ _ hk
+          | exact element _ _ _ _ hk
           | (apply rel.read; intro)
+          | (apply atom; intro)
+          | split
+    · intro r k l hk
+      rw [withRunOf, withRunOf]
+      exact place _ _ _ fun q => rel.runBase _ _ _ _ fun base =>
+        atom _ _ _ fun lo => atom _ _ _ fun hi => rel.run _ _ _ _ _ _ hk
+    · intro h s ss k l hk
+      rw [withRangeStep, withRangeStep]
+      split
+      · exact atom _ _ _ fun lo => atom _ _ _ fun hi =>
+          rel.run _ _ _ _ _ _ fun run => element _ _ _ _ hk
+      · exact rel.outside _
+    · intro h ss k l hk
+      cases ss with
+      | nil => rw [withElement, withElement]; exact rel.outside _
+      | cons s rest =>
+        rw [withElement, withElement]
+        repeat' first
+          | exact rel.outside _
+          | exact steps _ _ _ _ hk
           | (apply atom; intro)
           | split
 
@@ -166,7 +204,7 @@ theorem of_withPlace {n : Tree} {k : Place → Row P} (hk : ∀ q, RowFinishes Q
 
 theorem of_withSteps {p : Place} {ss : List Tree} {k : Place → Row P} (hk : ∀ q, RowFinishes Q (k q)) :
     RowFinishes Q (withSteps prm src act scope fuel p ss k) :=
-  ((firstRow Q).operands prm src act scope fuel).2.2 p ss k k hk
+  ((firstRow Q).operands prm src act scope fuel).2.2.1 p ss k k hk
 
 theorem of_withAtoms {ns : List Tree} {k : List Held → Row P} (hk : ∀ hs, RowFinishes Q (k hs)) :
     RowFinishes Q (withAtoms prm src act scope fuel ns k) :=
@@ -233,6 +271,15 @@ theorem of_takeHeld {ps : List (Place × Option Bool)} {k : List Held → Row P}
   | cons e ps ih =>
     exact of_takeOne fun _ => ih fun _ => hk _
 
+theorem of_takeList {n i : Nat} {k : List Held → Row P} (hk : ∀ hs, RowFinishes Q (k hs)) :
+    RowFinishes Q (takeList act n i k) := by
+  induction n generalizing i k with
+  | zero => exact hk []
+  | succ n ih =>
+    apply RowFinishes.consume
+    intro h
+    exact ih fun hs => hk (h :: hs)
+
 theorem of_edge {mk : SourcePt → List Passed → P} {info : PosLookup} {f : SourceFn}
     {pos : SPos} {ph : Nat} {established : List String} {target : Option Arrival}
     {first : List (Place × (Owned → List ObjId))} {own : List String}
@@ -286,12 +333,12 @@ private theorem ownedAll_some {args : List (String × Held)} {vs : List Owned}
         | some vs' => exact ih ht a ha
 
 /-- A release the parameters owe an activation: of a binding an edge leaves, of
-the value an assignment displaces, of a call statement's result, or of what
-is left of a binding a part moves out of. -/
+the value an assignment displaces, of a call statement's result, of what is
+left of a binding a part moves out of, or of a handle no binding takes. -/
 def RowParams.Owes (prm : RowParams) (src : Source) (act : ActId) (e : Place × (Owned → List ObjId)) : Prop :=
   (∃ q gone, e ∈ prm.release q act gone) ∨ (∃ q, prm.displaced src q act = some (.held e.2)) ∨
     (∃ q g ws, prm.discarded q g = some ws ∧ e.2 ∈ ws) ∨
-    ∃ q ended rest, prm.remaining q act ended = some rest ∧ e ∈ rest
+    (∃ q ended rest, prm.remaining q act ended = some rest ∧ e ∈ rest) ∨ e.2 = prm.handleWalk
 
 /-- Besides the start and overlap properties, record where each function
 carried by a control came from, before considering any particular program. -/
@@ -409,6 +456,9 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
          | exact fun _ he => by
              obtain rfl := List.mem_singleton.mp he
              exact Or.inr (Or.inl ⟨_, by assumption⟩)
+         | exact fun _ he => by
+             obtain rfl := List.mem_singleton.mp he
+             exact Or.inr (Or.inr (Or.inr (Or.inr rfl)))
          | (apply begins <;> assumption)
          | (apply creation_source <;> assumption))
     | (refine .finish _ ⟨True.intro, show startsWhole f.body = true from ?_⟩; assumption)
@@ -434,6 +484,7 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     | (apply RowFinishes.of_withAtom; intro)
     | (apply RowFinishes.of_withExpr; intro)
     | (apply RowFinishes.of_withExprs; intro)
+    | (apply RowFinishes.of_takeList; intro)
     | dsimp only
     | split
   all_goals
@@ -444,9 +495,9 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     exact ⟨_, _, rfl⟩
 
 private theorem holdRow_origin_and_joins (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
-    (info : PosLookup) (pt : SourcePt) (act : ActId) (pi : PosInfo) (m : PartMove) :
+    (info : PosLookup) (pt : SourcePt) (act : ActId) (pi : PosInfo) (m : PartMove) (second : Nat) :
     RowFinishes (fun c => Control.FromSource mk prm src info pt act c ∧ Control.SourceJoins mk prm src info pt c)
-      (holdRow mk prm src pt act pi m) := by
+      (holdRow mk prm src pt act pi m second) := by
   unfold holdRow
   split
   · exact .outside _
@@ -455,11 +506,30 @@ private theorem holdRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     induction held with
     | nil =>
       simp only [holdAll]
-      exact .finish _ ⟨fun _ he => Or.inr (Or.inr (Or.inr ⟨pt, m.ended, rest, left, he⟩)), True.intro⟩
+      exact .finish _ ⟨fun _ he => Or.inr (Or.inr (Or.inr (Or.inl ⟨pt, m.ended, rest, left, he⟩))), True.intro⟩
     | cons entry _ ih =>
       obtain ⟨x, a⟩ := entry
       simp only [holdAll]
       exact RowFinishes.of_withAtom fun v => .write _ v _ ih
+
+private theorem listRow_origin_and_joins (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
+    (info : PosLookup) (pt : SourcePt) (act : ActId) (pi : PosInfo) (es : List Tree) (i : Nat) (second : Bool) :
+    RowFinishes (fun c => Control.FromSource mk prm src info pt act c ∧ Control.SourceJoins mk prm src info pt c)
+      (listRow mk prm src pt act pi es i second) := by
+  unfold listRow
+  simp only [ObjectOp.apply]
+  repeat' first
+    | exact .outside _
+    | exact .finish _ ⟨True.intro, True.intro⟩
+    | exact holdRow_origin_and_joins mk prm src info pt act pi _ _
+    | (refine .finish _ ⟨?_, True.intro⟩
+       apply creation_source <;> assumption)
+    | apply RowFinishes.write
+    | (apply RowFinishes.read; intro)
+    | (apply RowFinishes.of_withAtom; intro)
+    | (apply RowFinishes.of_withExpr; intro)
+    | dsimp only
+    | split
 
 private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
@@ -479,11 +549,19 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
       simp only [sourceRowWith, ordinary, hf, hi]
       exact .outside _
     | some pi =>
+      cases stage : listStage? prm src pi.stmt pt.phase with
+      | some found =>
+        obtain ⟨es, i, second⟩ := found
+        have row : sourceRowWith mk prm src info pt act = listRow mk prm src pt act pi es i second := by
+          simp only [sourceRowWith, ordinary, hf, hi, stage]
+        rw [row]
+        exact listRow_origin_and_joins mk prm src info pt act pi es i second
+      | none =>
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
         have row : ∀ act, sourceRowWith mk prm src info pt act = stmtRow mk prm src info pt act f pi := by
           intro act
-          simp only [sourceRowWith, ordinary, hf, hi, moves]
+          simp only [sourceRowWith, ordinary, hf, hi, stage, moves]
         rw [row]
         apply (stmtRow_origin_and_joins mk prm src info pt act f pi).mono
         rintro c ⟨origin, joins⟩
@@ -500,14 +578,14 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
       | some m =>
         by_cases start : pt.phase = 0
         · have row : sourceRowWith mk prm src info pt act = holdRow mk prm src pt act pi m := by
-            simp only [sourceRowWith, ordinary, hf, hi, moves, ite_eq_left start]
+            simp only [sourceRowWith, ordinary, hf, hi, stage, moves, ite_eq_left start]
           rw [row]
-          exact holdRow_origin_and_joins mk prm src info pt act pi m
+          exact holdRow_origin_and_joins mk prm src info pt act pi m _
         · have row : ∀ act, sourceRowWith mk prm src info pt act =
               stmtRow mk prm src info { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase } act f
                 { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope } := by
             intro act
-            simp only [sourceRowWith, ordinary, hf, hi, moves, ite_eq_right start]
+            simp only [sourceRowWith, ordinary, hf, hi, stage, moves, ite_eq_right start]
           rw [row]
           apply (stmtRow_origin_and_joins mk prm src info _ act f _).mono
           rintro c ⟨origin, joins⟩

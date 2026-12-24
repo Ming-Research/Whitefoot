@@ -54,6 +54,7 @@ theorem firstCase_walks (src : Source) : firstCaseParams.Walks src firstCaseWalk
       revert known
       decide
     · cases walk
+  handleWalk := rfl
 
 theorem firstCase_codeFixed :
     CodeFixed firstCaseCode (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk :=

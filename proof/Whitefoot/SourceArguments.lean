@@ -57,7 +57,11 @@ private theorem statementCall {prm : RowParams} {src : Source} {fn : String} {po
     (hc : callOf prm src (.node "expr" [call]) = some (g, args)) :
     ∃ (dests : List Place) (resume : Arrival → SourcePt), sourceRowOf prm src info { fn, pos } caller =
       callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args dests (pi.next.map resume) := by
-  simp only [sourceRowOf, sourceRowWith, hf, hi, moves]
+  have stage : listStage? prm src pi.stmt 0 = none := by
+    unfold listStage?
+    rw [kind]
+    rfl
+  simp only [sourceRowOf, sourceRowWith, hf, hi, stage, moves]
   simp only [stmtRow, kind, kids, hc, show ¬ leavePhase 0 ≤ 0 from by decide, ↓reduceIte]
   generalize prm.discarded { fn := fn, pos := pos, phase := 0, caller := none } g = walks
   cases walks <;> exact ⟨_, _, rfl⟩

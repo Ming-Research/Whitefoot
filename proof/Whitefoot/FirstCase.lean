@@ -216,6 +216,7 @@ def firstCaseParams : RowParams where
   -- results, by the results' declared types.
   copyResult := firstCaseCopies
   discarded := fun _ g => g.resultTypes.mapM firstCaseResultWalk
+  handleWalk := firstCaseWalk
   -- Part L4's path steps: the first case selects no field.
   step := fun _ _ => none
   -- Part L6's `propagate` [ERR-3]: the first case propagates nothing.

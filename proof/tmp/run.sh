@@ -14,7 +14,7 @@ case "$1" in
   counts) for f in TmpCounts TmpStall TmpSecond TmpKeys TmpRelay; do one Fixtures.$f; done ;;
   steps|steps-base) one Fixtures.TmpKernelSteps ;;
   modules)
-    for m in Whitefoot.SourceRowsProof Whitefoot.SourceArguments Whitefoot.SafetyProof Fixtures.RowsRealized Fixtures.FirstCaseCorners \
+    for m in Whitefoot.SourceRowsProof Whitefoot.SourceArguments Whitefoot.SyntaxProof.ReferentOperand Whitefoot.FirstCaseProof.Fixed Fixtures.UnboundHandlesTesting Fixtures.MissingStepsTesting Fixtures.RowsRealized Fixtures.FirstCaseCorners \
       Fixtures.FirstCase Fixtures.WaitingChild Fixtures.WaitRestoration Fixtures.OverlapArguments \
       Whitefoot.OverlapCaseProof.Judged Fixtures.Rows Fixtures.RowsAgainstRealization; do one $m; done ;;
   walk) one Whitefoot.FirstCaseWalk ;;
