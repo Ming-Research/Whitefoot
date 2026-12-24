@@ -387,7 +387,6 @@ fn a_rule_fires_only_on_entailed_premises() {
         condition: Vec::new(),
         guards: vec![Literal::at_most(&c(3), &x(a))],
         conclusions: vec![Literal::equal(&x(b), &c(0))],
-        reaches: true,
     };
     let with = |lower| Problem {
         atoms: plain(2),
@@ -694,10 +693,9 @@ fn the_theory_agrees_with_the_range_solver_on_generated_problems() {
             let (guard, old_guard) = literal(&mut stream);
             let (conclusion, old_conclusion) = literal(&mut stream);
             problem.rules.push(Rule {
-        condition: Vec::new(),
+                condition: Vec::new(),
                 guards: vec![guard],
                 conclusions: vec![conclusion],
-                reaches: true,
             });
             reference.rules.push(old::Rule {
                 guards: vec![old_guard],
@@ -992,6 +990,45 @@ fn a_range_fact_is_instanced_at_the_read_it_selects() {
     }
 }
 
+/// [DER-1] step 4: an instance of a range fact under a join's condition
+/// makes the values it names reached only once that condition is entailed.
+/// `forall j: a[j] <= v` holds where t is 0, and the join 9 names v alone:
+/// it is named undecided until t is known to be 0, and then probed.
+#[test]
+fn a_range_fact_under_a_condition_makes_a_join_near_once_it_takes_part() {
+    let (v, t, s_) = (1, 2, 3);
+    let mut fact = clause(vec![Conclusion {
+        literal: TemplateLiteral {
+            lin: Template {
+                terms: vec![(read_at_bound(0), n(1)), (Key::Atom(v), n(-1))],
+                constant: n(0),
+            },
+            rel: Rel::Le,
+        },
+        defined: Vec::new(),
+    }]);
+    fact.condition = vec![Literal::equal(&x(t), &c(0))];
+    for (holds, undecided) in [(false, vec![9]), (true, Vec::new())] {
+        let mut problem = reads(1, 3);
+        problem.given = given(vec![Literal::unequal(&x(s_), &c(0))]);
+        if holds {
+            problem.given.extend(given(vec![Literal::equal(&x(t), &c(0))]));
+        }
+        problem.choices = vec![join_choice(
+            9,
+            1,
+            vec![v],
+            vec![
+                vec![Literal::equal(&x(s_), &c(0)), Literal::equal(&x(v), &c(1))],
+                vec![Literal::equal(&x(s_), &c(1)), Literal::equal(&x(v), &c(2))],
+            ],
+        )];
+        assert_eq!(ceiling(&mut problem, std::slice::from_ref(&fact)), None);
+        assert_eq!(problem.rules.len(), 1);
+        assert_eq!(verdict(&problem), Verdict::Open { undecided }, "the condition holds: {holds}");
+    }
+}
+
 /// T2's C3 row, the atoms pair of section 4 [DER-2], counted as DER-2's
 /// atoms are counted here, one for each distinct value: a fill fact
 /// `forall k: targets[k] == value` over arrays of `length` elements has one
@@ -1267,10 +1304,9 @@ fn the_shortcut_does_not_pair_a_read_named_only_by_an_instance_and_its_type_rang
             })
             .to_vec(),
         rules: vec![Rule {
-        condition: Vec::new(),
+            condition: Vec::new(),
             guards: vec![Literal::at_most(&c(0), &x(i))],
             conclusions: vec![Literal::equal(&x(next), &x(i)), Literal::equal(&x(at_next), &c(0))],
-            reaches: true,
         }],
         ..Problem::default()
     };
@@ -1394,10 +1430,9 @@ fn the_shortcut_takes_no_literal_of_a_case() {
             ),
         ],
         rules: vec![Rule {
-        condition: Vec::new(),
+            condition: Vec::new(),
             guards: vec![Literal::at_most(&x(u), &c(-1))],
             conclusions: vec![none],
-            reaches: true,
         }],
         named: Vec::new(),
     };

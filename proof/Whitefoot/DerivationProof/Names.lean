@@ -994,9 +994,9 @@ theorem cases_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) : ∀ (cs : List (List 
         exact ⟨y, List.mem_cons_of_mem _ hy, hyh⟩
 
 /-- An implication holds. -/
-abbrev Imp (J : Interp) (i : Impl) : Prop := (∀ q ∈ i.prem, q.holds J) → i.concl.holds J
+abbrev Imp (J : Interp) (i : Impl) : Prop := (∀ q ∈ i.cond ++ i.prem, q.holds J) → i.concl.holds J
 
-abbrev ImpLow (N : Nat) (i : Impl) : Prop := LB N i.prem ∧ Low N i.concl
+abbrev ImpLow (N : Nat) (i : Impl) : Prop := LB N (i.cond ++ i.prem) ∧ Low N i.concl
 
 theorem impls_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) : ∀ (is : List Impl), (∀ i ∈ is, ImpLow n0 i) →
     ∀ n J, OK I n0 n J → Out I n0 n J (Names.impls T is n)
@@ -1006,7 +1006,9 @@ theorem impls_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) : ∀ (is : List Impl),
       fun _ _ hl => absurd hl List.not_mem_nil⟩
   | i :: is, hb, n, J, h => by
     obtain ⟨hbp, hbc⟩ := hb i List.mem_cons_self
-    obtain ⟨J1, hA1, hle1, hO1, hb1, hi1⟩ := conj_spec hT i.prem hbp n J h
+    have hbd : LB n0 i.cond := fun q hq => hbp q (List.mem_append_left _ hq)
+    have hbr : LB n0 i.prem := fun q hq => hbp q (List.mem_append_right _ hq)
+    obtain ⟨J1, hA1, hle1, hO1, hb1, hi1⟩ := conj_spec hT i.prem hbr n J h
     obtain ⟨J2, hA2, hle2, hO2, hb2, hi2⟩ := conj_spec hT [i.concl]
       (fun m hm => by rw [List.mem_singleton.1 hm]; exact hbc) _ J1 hO1
     obtain ⟨J3, hA3, hle3, hO3, hb3, hi3⟩ :=
@@ -1016,14 +1018,18 @@ theorem impls_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) : ∀ (is : List Impl),
     · intro x hx
       rcases List.mem_append.1 hx with hx | hx
       · obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hx
-        exact ⟨hb1.mono (Nat.le_trans hle2 hle3), Low.mono (hb2 m hm) hle3⟩
+        exact ⟨LB.append (hbd.mono hO3.le) (hb1.mono (Nat.le_trans hle2 hle3)), Low.mono (hb2 m hm) hle3⟩
       · exact hb3 x hx
     · intro hall x hx
       rcases List.mem_append.1 hx with hx | hx
       · obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hx
         intro hprem
-        have h1 : ∀ q ∈ i.prem, q.holds I :=
-          hi1.1 (fun q hq => (holds_agree hA13 (hb1 q hq)).1 (hprem q hq))
+        have h1 : ∀ q ∈ i.cond ++ i.prem, q.holds I := by
+          intro q hq
+          rcases List.mem_append.1 hq with hq | hq
+          · exact (holds_agree hO3.base (hbd q hq)).1 (hprem q (List.mem_append_left _ hq))
+          · exact hi1.1 (fun q hq => (holds_agree hA13 (hb1 q hq)).1
+              (hprem q (List.mem_append_right _ hq))) q hq
         have h2 : i.concl.holds I := hall i List.mem_cons_self h1
         exact (holds_agree hA3 (hb2 m hm)).2
           (hi2.2 (fun q hq => by rw [List.mem_singleton.1 hq]; exact h2) m hm)

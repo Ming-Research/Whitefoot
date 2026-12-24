@@ -159,24 +159,28 @@ def litCases : Lit → Option (List (List Lit))
 of its premises failing. -/
 def implCases (i : Impl) : List (List Lit) := (i.prem ++ [i.concl]) :: i.prem.flatMap failing
 
+/-- The instances that take part at a set of literals: those whose condition
+the theory step finds entailed, the condition neither added nor assumed. -/
+def Ctx.live (c : Ctx) (ls : List Lit) : List Impl :=
+  c.insts.filter (fun i => i.cond.all (c.entails ls))
+
 -- spec DER-1 103adcc247408b0e
 -- spec DER-1 e83caf469887af3b
-/-- The items of a set of literals, each by its cases: the instances'
-conclusions, the definitions, the pairs of reads open at the root, and the
-literals that are items. A join's choice is none, and a fact under a join's
-condition takes part only once that condition is entailed, its conclusion
-then being a literal. -/
+/-- The items of a set of literals, each by its cases: the conclusions of the
+instances that take part, the definitions, the pairs of reads open at the
+root, and the literals that are items. A join's choice is none, and a fact
+under a join's condition is a literal once that condition is entailed. -/
 def Ctx.items (c : Ctx) (ls : List Lit) : List (List (List Lit)) :=
-  c.insts.map implCases ++ c.defs ++ c.pairs.map pairCases ++ ls.filterMap litCases
+  (c.live ls).map implCases ++ c.defs ++ c.pairs.map pairCases ++ ls.filterMap litCases
 
 -- spec DER-1 2915b4f827c2ff1e
 /-- The atoms that make a join's choice near: those named by a literal of the
-set, which is no join bound and no type range; by an instance; by a
-definition; and the reads and subscripts of the pairs open at the root. An
+set, which is no join bound and no type range; by a premise or conclusion of
+an instance that takes part; by a definition; and the reads and subscripts of the pairs open at the root. An
 atom is near only as itself: one the solutions make one value with a near
 atom is not near through it. -/
 def Ctx.nearAtoms (c : Ctx) (ls : List Lit) : List Atom :=
-  litAtoms ls ++ (implAtoms c.insts ++ c.defs.flatMap casesAtoms ++
+  litAtoms ls ++ ((c.live ls).flatMap (fun i => litAtoms i.prem ++ i.concl.atoms) ++ c.defs.flatMap casesAtoms ++
     c.pairs.flatMap (fun pr => pr.1.atoms ++ pr.2.atoms))
 
 -- spec DER-1 2915b4f827c2ff1e
@@ -186,9 +190,9 @@ those. -/
 def Ctx.near (c : Ctx) (ls : List Lit) (ch : Choice) : Bool :=
   (ch.atom :: ch.names).any (fun a => (c.nearAtoms ls).contains a)
 
-/-- What may add a literal to a set: an instance's premise, a fact under a
-join's condition, the conclusion of an instance whose premises are all among
-the literals, the cases of a definition or of a near join's choice, or the
+/-- What may add a literal to a set: a premise of an instance that takes part,
+a fact under a join's condition, the conclusion of an instance that takes part
+and whose premises are all among the literals, the cases of a definition or of a near join's choice, or the
 trials of an item's cases. -/
 inductive Source where
   | prem (q : Lit)
@@ -201,8 +205,8 @@ inductive Source where
 /-- What may add a literal to the set `ls`, trials among them where
 `trying`. -/
 def Ctx.sources (c : Ctx) (trying : Bool) (ls : List Lit) : List Source :=
-  c.insts.flatMap (fun i => i.prem.map .prem) ++
-  (c.insts.filter (fun i => i.prem.all (fun q => ls.contains q))).map (fun i => .concl i.concl) ++
+  (c.live ls).flatMap (fun i => i.prem.map .prem) ++
+  ((c.live ls).filter (fun i => i.prem.all (fun q => ls.contains q))).map (fun i => .concl i.concl) ++
   c.facts.map .fact ++ c.defs.map .cases ++
   (c.choices.filter (c.near ls)).map (fun ch => .cases ch.cases) ++
   (if trying then (c.items ls).map .trial else [])
@@ -218,7 +222,7 @@ of an item not refuted at the level below, `lower`, together with them. -/
 def Ctx.left (c : Ctx) (lower : List Lit → Bool) (ls : List Lit) : Source → List (List Lit)
   | .prem q => (if c.contra ls [q] = true then [] else [[q]]) ++
       (if c.entails ls q = true then [] else [[q.neg]])
-  | .fact i => [i.concl] :: (if i.prem.all (c.entails ls) = true then [] else [[]])
+  | .fact i => [i.concl] :: (if (i.cond ++ i.prem).all (c.entails ls) = true then [] else [[]])
   | .concl l => [[l]]
   | .cases cs => cs.filter (fun w => !c.contra ls w)
   | .trial cs => cs.filter (fun w => !lower (ls ++ w))

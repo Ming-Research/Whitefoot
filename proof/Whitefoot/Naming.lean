@@ -231,14 +231,15 @@ def Names.cases (T : List Atom) : List (List Lit) → Names → List (List Lit) 
     let b := Names.cases T cs a.2
     (a.1 :: b.1, b.2)
 
-/-- Each implication as one for each literal of its conclusion. -/
+/-- Each implication as one for each literal of its conclusion. Its condition
+is selector equalities, which hold no combination. -/
 def Names.impls (T : List Atom) : List Impl → Names → List Impl × Names
   | [], n => ([], n)
   | i :: is, n =>
     let a := Names.conj T i.prem n
     let c := Names.conj T [i.concl] a.2
     let b := Names.impls T is c.2
-    (c.1.map (Impl.mk a.1) ++ b.1, b.2)
+    (c.1.map (fun l => ⟨a.1, l, i.cond⟩) ++ b.1, b.2)
 
 -- spec DER-1 aa89a039ea9e6f10
 /-- The cases of a definition of `t`, or where they say that `t` holds `True`

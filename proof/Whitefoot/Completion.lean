@@ -16,9 +16,10 @@ Three readings, where the rules leave something open (recorded in
   and opens again; DER-2's atoms are counted after the last opening.
 - (b) A fact's condition "over the branches taken" is a list of selector
   equalities, one for each join it depends on and the case it took
-  (`Join`). A fact with a condition is a literal once the literals entail its
-  condition, as an instance's premises are entailed, so no join's choice is
-  tried for it. A selector is no value, and a well-formed problem names it
+  (`Join`). A fact with a condition is a literal, and an instance of a range
+  fact with one takes part, once the literals entail that condition, as an
+  instance's premises are entailed: the condition is neither added nor
+  assumed, and no join's choice is tried for it. A selector is no value, and a well-formed problem names it
   only in conditions (`Problem.WellFormed`).
 - (c) The negation of an owed range clause: fresh values for its bound
   variables, each within its range, the guards holding, and the disjunction,
@@ -30,12 +31,15 @@ namespace Kernel.Der
 
 /-! ## Steps 1 and 2: the problem completed -/
 
-/-- A literal that holds where its premises do: an instance's conclusion
-under its ranges, guards and the definedness of the reads it depends on, or
-a fact under its condition. -/
+/-- A literal that holds where its condition and its premises do. An
+instance's conclusion has its ranges, its guards and the definedness of the
+reads it depends on as premises, which are tried; its condition is what the
+joins its range fact is under must have taken, which is only asked, as a
+fact's is. A fact under a condition has no premise. -/
 structure Impl where
   prem : List Lit
   concl : Lit
+  cond : List Lit
   deriving DecidableEq
 
 /-- The read of a written version, opened by its cases [STATE-3], or a
@@ -90,7 +94,7 @@ def St.register (st : St) (ver : Nat) (path : List Step) : Atom × St :=
   | none => (st.next, { st with reads := st.reads ++ [⟨st.next, ver, path⟩], next := st.next + 1 })
 
 def implAtoms (ims : List Impl) : List Atom :=
-  ims.flatMap (fun i => litAtoms i.prem ++ i.concl.atoms)
+  ims.flatMap (fun i => litAtoms (i.cond ++ i.prem) ++ i.concl.atoms)
 
 def casesAtoms (cs : List (List Lit)) : List Atom := cs.flatMap litAtoms
 
@@ -112,8 +116,8 @@ def St.atomCount (st : St) : Nat :=
     st.defs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
     st.choices.flatMap (fun c => c.sel :: c.atom :: c.names ++ casesAtoms c.cases) ++
     readAtoms st.reads
-  let lits := st.lits ++ st.bounds ++ st.facts.flatMap (fun i => i.prem ++ [i.concl]) ++
-    st.insts.flatMap (fun i => i.prem ++ [i.concl]) ++
+  let lits := st.lits ++ st.bounds ++ st.facts.flatMap (fun i => i.cond ++ i.prem ++ [i.concl]) ++
+    st.insts.flatMap (fun i => i.cond ++ i.prem ++ [i.concl]) ++
     st.defs.flatMap (fun d => d.cases.flatMap id) ++
     st.choices.flatMap (fun c => c.cases.flatMap id)
   let excls := dedup ((lits.flatMap (Lit.clos true)).filterMap (fun l => match l with
@@ -277,11 +281,11 @@ def rangeLits (s : Schema) (σ : List (Atom × Affine)) (ts : List Affine) : Lis
 -- spec DER-1 8dcea450081a8a95
 /-- An instance of a range fact at a tuple: each conclusion, with the
 definedness of the reads it depends on, asserted where its ranges, its
-guards and that definedness hold [REL-4]. -/
+guards and that definedness hold [REL-4], under the range fact's condition. -/
 def instantiate (st : St) (s : Schema) (ts : List Affine) : List Impl × St :=
   let (σ, st) := bindSchema st s ts
   let pre := rangeLits s σ ts ++ s.guards.map (Lit.subst σ)
-  (s.concls.map (fun c => ⟨pre ++ c.2.map (Lit.subst σ), Lit.subst σ c.1⟩), st)
+  (s.concls.map (fun c => ⟨pre ++ c.2.map (Lit.subst σ), Lit.subst σ c.1, s.cond⟩), st)
 
 def stepAt? (path : List Step) (k : Nat) : Option Step := path[k]?
 
@@ -384,13 +388,13 @@ def Use.Holds : Use → Goal → Interp → Prop
 
 /-- `I` makes the problem that steps 1 and 2 completed true: its reads are
 the contents of their versions, its literals, join bounds and type ranges
-hold, each fact with a condition and each instance holds where its premises
-do, and each definition and join choice has a case all of whose literals
+hold, each fact with a condition and each instance holds where its condition
+and premises do, and each definition and join choice has a case all of whose literals
 hold. -/
 def St.Holds (st : St) (I : Interp) : Prop :=
   ReadsCoherent I st.reads ∧
   (∀ l ∈ st.lits ++ st.bounds, l.holds I) ∧
-  (∀ i ∈ st.facts ++ st.insts, (∀ q ∈ i.prem, q.holds I) → i.concl.holds I) ∧
+  (∀ i ∈ st.facts ++ st.insts, (∀ q ∈ i.cond ++ i.prem, q.holds I) → i.concl.holds I) ∧
   (∀ d ∈ st.defs, ∃ cs ∈ d.cases, ∀ l ∈ cs, l.holds I) ∧
   (∀ c ∈ st.choices, ∃ cs ∈ c.cases, ∀ l ∈ cs, l.holds I)
 
@@ -408,7 +412,7 @@ def St.init (p : Problem) (u : Use) : St × List Schema :=
     reads := p.reads, next := p.next,
     lits := p.facts.filterMap (fun f => if f.1.isEmpty then some f.2 else none),
     bounds := p.bounds ++ rangeBounds p.ranges,
-    facts := p.facts.filterMap (fun f => if f.1.isEmpty then none else some ⟨f.1, f.2⟩),
+    facts := p.facts.filterMap (fun f => if f.1.isEmpty then none else some ⟨[], f.2, f.1⟩),
     insts := [], defs := [], choices := [], seen := [], formed := [] }
   let (gl, gs, st) := goalLits st p.goal u
   ({ st with lits := st.lits ++ gl }, p.schemas ++ gs)
@@ -416,12 +420,12 @@ def St.init (p : Problem) (u : Use) : St × List Schema :=
 /-- Every literal of facts and instances, each with every literal its ways
 can add. -/
 def implLits (ims : List Impl) : List Lit :=
-  (ims.flatMap (fun i => i.prem ++ [i.concl])).flatMap (Lit.clos true)
+  (ims.flatMap (fun i => i.cond ++ i.prem ++ [i.concl])).flatMap (Lit.clos true)
 
 /-- Every literal of the problem as steps 1 and 2 have completed it so far:
 the facts with no condition and the obligation's, the join bounds and type
 ranges, the facts with a condition (their conditions and conclusions), the
-instances, and the cases of the definitions and join choices opened, each
+instances with theirs, and the cases of the definitions and join choices opened, each
 with every literal its ways can add. -/
 def St.allLits (st : St) : List Lit :=
   (st.lits ++ st.bounds ++ st.defs.flatMap (fun d => d.cases.flatMap id) ++

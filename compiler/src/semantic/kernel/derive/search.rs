@@ -65,10 +65,9 @@ pub(crate) struct Choice {
     pub(crate) join: Option<JoinChoice>,
 }
 
-/// `condition and guards => conclusions`. An instance's rule makes the
-/// values it names reached [DER-1]; a fact under a join's condition, or a
-/// bypass, names its values only once its condition is entailed, whether its
-/// conclusions or the negation of a guard is then added.
+/// `condition and guards => conclusions`. A rule makes the values its guards
+/// and conclusions name reached once its condition is entailed, so one with
+/// no condition from the start [DER-1].
 #[derive(Clone, Debug)]
 pub(crate) struct Rule {
     /// What the joins the fact is under must have taken: asked of the theory
@@ -76,7 +75,6 @@ pub(crate) struct Rule {
     pub(crate) condition: Vec<Literal>,
     pub(crate) guards: Vec<Literal>,
     pub(crate) conclusions: Vec<Literal>,
-    pub(crate) reaches: bool,
 }
 
 /// A literal of the problem, and whether it makes the values it names
@@ -470,7 +468,7 @@ impl<'p> Run<'p> {
         {
             reached.extend(given.literal.atoms());
         }
-        for rule in problem.rules.iter().filter(|rule| rule.reaches || rule.condition.is_empty()) {
+        for rule in problem.rules.iter().filter(|rule| rule.condition.is_empty()) {
             for literal in rule.guards.iter().chain(&rule.conclusions) {
                 reached.extend(literal.atoms());
             }

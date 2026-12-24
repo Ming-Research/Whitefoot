@@ -304,7 +304,7 @@ theorem refutes_of_clash {c : Ctx} {ls : List Lit} (h : c.clash ls = true) :
 
 /-- `I` makes what the decision reads of the completed problem true: its
 reads are the contents of their versions, its bounds hold, its facts and
-instances hold where their premises do, and some case of each definition and
+instances hold where their conditions and premises do, and some case of each definition and
 join choice holds. -/
 structure CtxSat (c : Ctx) (I : Interp) : Prop where
   reads : ReadsCoherent I c.reads
@@ -462,7 +462,8 @@ theorem gaps_cover (I : Interp) (e : Affine) (s : List Int) (hv : e.eval I.val �
             Affine.eval_sub, Affine.eval_ofConst]
           omega
 
-theorem implCases_cover {I : Interp} {i : Impl} (h : Imp I i) : Has I (implCases i) := by
+theorem implCases_cover {I : Interp} {i : Impl} (h : (∀ q ∈ i.prem, q.holds I) → i.concl.holds I) :
+    Has I (implCases i) := by
   unfold implCases
   by_cases hp : ∀ q ∈ i.prem, q.holds I
   · refine ⟨_, List.mem_cons_self, all_append hp (fun l hl => ?_)⟩
@@ -518,7 +519,16 @@ def SrcTrue (I : Interp) : Source → Prop
   | .cases cs => Has I cs
   | .trial cs => Has I cs
 
-theorem items_cover {c : Ctx} {I : Interp} (hc : CtxSat c I) {ls : List Lit}
+/-- An instance that takes part holds where its premises do. -/
+theorem live_imp (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I) {ls : List Lit}
+    (hls : ∀ l ∈ ls, l.holds I) {i : Impl} (hi : i ∈ c.live ls) (h : ∀ q ∈ i.prem, q.holds I) :
+    i.concl.holds I := by
+  unfold Ctx.live at hi
+  obtain ⟨h1, h2⟩ := List.mem_filter.1 hi
+  exact hc.insts i h1
+    (all_append (fun q hq => entails_holds hT hc hls (List.all_eq_true.1 h2 q hq)) h)
+
+theorem items_cover (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I) {ls : List Lit}
     (hls : ∀ l ∈ ls, l.holds I) : ∀ cs ∈ c.items ls, Has I cs := by
   intro cs h
   unfold Ctx.items at h
@@ -526,14 +536,14 @@ theorem items_cover {c : Ctx} {I : Interp} (hc : CtxSat c I) {ls : List Lit}
   · rcases List.mem_append.1 h with h | h
     · rcases List.mem_append.1 h with h | h
       · obtain ⟨i, hi, rfl⟩ := List.mem_map.1 h
-        exact implCases_cover (hc.insts i hi)
+        exact implCases_cover (live_imp hT hc hls hi)
       · exact hc.defs cs h
     · obtain ⟨pr, _, rfl⟩ := List.mem_map.1 h
       exact pairCases_cover I pr
   · obtain ⟨l, hl, hcs⟩ := List.mem_filterMap.1 h
     exact litCases_cover (hls l hl) hcs
 
-theorem sources_true {c : Ctx} {I : Interp} (hc : CtxSat c I) {ls : List Lit}
+theorem sources_true (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I) {ls : List Lit}
     (hls : ∀ l ∈ ls, l.holds I) (t : Bool) : ∀ src ∈ c.sources t ls, SrcTrue I src := by
   intro src h
   unfold Ctx.sources at h
@@ -547,7 +557,8 @@ theorem sources_true {c : Ctx} {I : Interp} (hc : CtxSat c I) {ls : List Lit}
             trivial
           · obtain ⟨i, hi, rfl⟩ := List.mem_map.1 h
             obtain ⟨h1, h2⟩ := List.mem_filter.1 hi
-            exact hc.insts i h1 (fun q hq => hls q (List.contains_iff_mem.1 (List.all_eq_true.1 h2 q hq)))
+            exact live_imp hT hc hls h1
+              (fun q hq => hls q (List.contains_iff_mem.1 (List.all_eq_true.1 h2 q hq)))
         · obtain ⟨i, hi, rfl⟩ := List.mem_map.1 h
           exact hc.facts i hi
       · obtain ⟨d, hd, rfl⟩ := List.mem_map.1 h
@@ -558,7 +569,7 @@ theorem sources_true {c : Ctx} {I : Interp} (hc : CtxSat c I) {ls : List Lit}
     | false => exact absurd h List.not_mem_nil
     | true =>
       obtain ⟨cs, hcs, rfl⟩ := List.mem_map.1 h
-      exact items_cover hc hls cs hcs
+      exact items_cover hT hc hls cs hcs
 
 /-- A source leaves a case that holds. -/
 theorem left_sound (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
@@ -580,8 +591,8 @@ theorem left_sound (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I
       exact ⟨[q.neg], List.mem_append_right _ (List.mem_singleton.2 rfl),
         hone ((Lit.holds_neg I q).2 hq)⟩
   | fact i =>
-    show Has I ([i.concl] :: (if i.prem.all (c.entails ls) = true then [] else [[]]))
-    by_cases hp : i.prem.all (c.entails ls) = true
+    show Has I ([i.concl] :: (if (i.cond ++ i.prem).all (c.entails ls) = true then [] else [[]]))
+    by_cases hp : (i.cond ++ i.prem).all (c.entails ls) = true
     · exact ⟨_, List.mem_cons_self,
         hone (hs (fun q hq => entails_holds hT hc hls (List.all_eq_true.1 hp q hq)))⟩
     · rw [ite_eq_right hp]
@@ -609,7 +620,7 @@ theorem close_sound (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c 
       intro left h
       obtain ⟨src, hs, h1, _⟩ := next_some h
       rw [← h1]
-      exact left_sound hT hc hlow hls src (sources_true hc hls t src hs)
+      exact left_sound hT hc hlow hls src (sources_true hT hc hls t src hs)
     rcases close_step c t lower ls with ⟨h1, _⟩ | ⟨_, ⟨_, e⟩ | ⟨hx, _⟩ | ⟨w, rest, hx, hr, e⟩ | ⟨w, rest, _, _, e⟩⟩
     · rw [clash_false hT hc hls] at h1
       cases h1

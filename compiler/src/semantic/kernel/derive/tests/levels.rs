@@ -42,7 +42,6 @@ fn guarded_pigeons(count: u32, values: i128) -> Problem {
                 condition: Vec::new(),
                 guards: vec![Literal::at_most(&x(left), &x(right))],
                 conclusions: vec![Literal::at_most(&x(left).plus(&c(1)), &x(right))],
-                reaches: true,
             });
         }
     }
@@ -86,7 +85,6 @@ fn facts_that_decide_a_premise_keep_a_refutation() {
         condition: Vec::new(),
         guards: vec![guard],
         conclusions: vec![Literal::at_most(&x(w), &c(0))],
-        reaches: true,
     };
     for sign in [1, -1] {
         // The mirror asks whether `-x' <= 0` where the first asks `x >= 1`.
@@ -130,7 +128,6 @@ fn facts_that_decide_a_premise_keep_a_refutation() {
             condition: Vec::new(),
             guards: vec![Literal::at_most(&c(1), &x(x_))],
             conclusions: vec![Literal::at_most(&c(0), &x(w))],
-            reaches: true,
         };
         Problem {
             atoms: plain(5),
@@ -296,7 +293,6 @@ fn premises_that_stay_open_are_asked_once() {
                     condition: Vec::new(),
                     guards: vec![Literal::at_most(&x(n + index), &c(0))],
                     conclusions: vec![Literal::at_most(&x(2 * n), &c(i128::from(index)))],
-                    reaches: true,
                 })
                 .collect(),
             ..Problem::default()

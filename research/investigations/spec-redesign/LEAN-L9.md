@@ -88,11 +88,14 @@ it is for the item that owns chapter 11. This work changes no rule.
   join it depends on and the case that join took (decision
   `joins-record-their-bypasses` names `selector == arm`), and a fact with a
   condition is added to a set of literals once they entail its condition,
-  which is itself neither added nor tried. So no join's choice is
-  split for a fact's condition, as DER-1 step 4 requires. A selector is the
-  form of a condition, not a value, so a well-formed problem
-  (`Problem.WellFormed`) names it only in the conditions of facts and of
-  other joins' cases, each time as an equality `selector == k` that selects
+  which is itself neither added nor tried. A range fact, a family or a clause
+  `when G:` with a condition gives it to each of its instances, and an
+  instance takes part from where the literals entail it (`Ctx.live`): from
+  there it is an item, its premises and conclusion can be added, and it makes
+  the values it names near. So no join's choice is tried for a condition, as
+  DER-1 step 4 requires. A selector is the form of a condition, not a value,
+  so a well-formed problem (`Problem.WellFormed`) names it only in the
+  conditions of facts, of range facts and of other joins' cases, each time as an equality `selector == k` that selects
   one of its join's cases; the statements speak only of such problems.
 - **(c) The negation of an owed range clause.** REL-1 gives a range clause
   the meaning of a bounded `forall`, REL-6 makes its instance an
@@ -274,6 +277,8 @@ cases by hand and checks its outcome with `#guard`, under three strategies:
 | `domXor` | a range fact with a domain atom of its bound variable, instantiated at two values | open, not proved by a false clash |
 | `sameRead`, `sameGoal` | `P unchanged` after a call, and owed | proved |
 | `nearByDef` | a joined value named only by an open definition's case | open, no join undecided |
+| `underJoin` | a range fact under a join's condition, where probing settles that join on its case and where it does not | proved; open, naming join 8 |
+| `nearUnderJoin` | a joined value named only by such a fact, in the same two problems | open, no join undecided; open, naming both joins |
 | `famCond` | a family instantiated at a value only a fact with a condition names | the state is contradictory |
 | `famExcl` | a family instantiated at an exclusion's member | proved |
 | `nearOrder` | a join's choice near through a definition whose case is among the literals | proved in every order; the state is contradictory |

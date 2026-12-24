@@ -550,6 +550,35 @@ def nearTwoJoins : Problem := twoJoins (.le (2 - v 0)) (.le (v 0 + 1))
 #guard !decide nearTwoJoins.WellFormed
 #guard !decide (twoJoins (.eq (v 0 - 2)) (.eq (v 0 - 2))).WellFormed
 
+-- The range fact `forall (k in 0..): a[k] <= bound` holds where join 8 took
+-- its first case. The obligation `u <= 0` names the value `u` of join 8, whose
+-- choice probing decides for that case where `other`, the condition of its
+-- second case, is false. Atoms: 0 the selector of join 8, 1 `u`, 2 and 3 what
+-- its cases pass, 4 `a[0]`; placeholders 20 `k`, 21 `a[k]`.
+def underJoin (other bound : Affine) (joins : List Join) (goal : Lit) : Problem :=
+  { facts := [([], .le (v 1 - 9))],
+    schemas := [{ vars := [⟨20, 0, none⟩], concls := [(.le (v 21 - bound), [])],
+                  reads := [⟨21, 0, [.sub (v 20)]⟩], cond := [.eq (v 0)] }],
+    reads := [⟨4, 0, [.sub 0]⟩],
+    joins := { id := 8, sel := 0, cases := [[], [.le other]], values := [(1, [some (v 2), some (v 3)])] } :: joins,
+    goal := .rel goal, next := 22 }
+
+-- An instance of the fact is used once the literals entail its condition,
+-- and says nothing before that: the condition is not assumed.
+#guard outcome (underJoin 1 0 [] (.le (v 4))) == some .proved
+#guard outcome (underJoin 0 0 [] (.le (v 4))) == some (.undecided [8])
+
+-- The value `w` of join 7, atom 6, is named by the fact alone, as the bound.
+-- Probing would decide join 7, whose first case has the condition `1 <= 0`:
+-- it is near once the instance takes part and undecided before that. Atoms:
+-- 5 the selector of join 7, 7 and 8 what its cases pass.
+def nearUnderJoin (other : Affine) : Problem :=
+  underJoin other (v 6)
+    [{ id := 7, sel := 5, cases := [[Lit.bot], []], values := [(6, [some (v 7), some (v 8)])] }] (.le (v 1))
+
+#guard outcome (nearUnderJoin 1) == some (.undecided [])
+#guard outcome (nearUnderJoin 0) == some (.undecided [7, 8])
+
 /-! ## Families -/
 
 -- A family is instantiated at a value that only a fact with a condition
@@ -730,7 +759,8 @@ def problems : List (String × Problem) :=
    ("eitherAnd", asked [eitherAnd] eitherAnd), ("oddOf", asked [oddOf 11] (oddOf 11)),
    ("fn8", fn8), ("sharePos", sharePos), ("shareNeg", shareNeg), ("innerRange", innerRange),
    ("manyAtoms", manyAtoms), ("manyInstances", manyInstances), ("bothCeilings", bothCeilings),
-   ("joined", joined []), ("nearByDef", nearByDef), ("nearOrder", nearOrder), ("famCond", famCond),
+   ("joined", joined []), ("underJoin", underJoin 1 0 [] (.le (v 4))), ("nearUnderJoin", nearUnderJoin 0),
+   ("nearByDef", nearByDef), ("nearOrder", nearOrder), ("famCond", famCond),
    ("twoJoins s == 0, s == 1", twoJoins (.eq (v 0)) (.eq (v 0 - 1))), ("famExcl", famExcl),
    ("nestedRead", nestedRead), ("threeItems", threeItems 6),
    ("pigeons", pigeons 4 3), ("halves", halves [nonposWhen 10 (.le (v 0))]), ("ring", ring 5),

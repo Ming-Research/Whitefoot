@@ -637,7 +637,6 @@ impl<'s, 'f> Former<'s, 'f> {
                 condition,
                 guards: Vec::new(),
                 conclusions,
-                reaches: false,
             });
         }
         Ok(())
@@ -701,7 +700,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// Step 1's instance of a clause "when G:" [DER-1]: `fact` asserted where
     /// `guard` holds, under the conditions of the joins in `guards`.
     fn when(&mut self, guards: &[(IrBlockId, Vec<usize>)], guard: &Fact, fact: &Fact) -> Result<(), StateFailure> {
-        let (Some((premises, _)), Some((conclusions, reaching))) = (self.stated(guard)?, self.stated(fact)?) else {
+        let (Some((premises, _)), Some((conclusions, _))) = (self.stated(guard)?, self.stated(fact)?) else {
             return Ok(());
         };
         let condition = self.join_premises(guards)?;
@@ -715,7 +714,6 @@ impl<'s, 'f> Former<'s, 'f> {
             condition,
             guards: premises,
             conclusions,
-            reaches: guards.is_empty() && reaching,
         });
         Ok(())
     }
@@ -791,7 +789,6 @@ impl<'s, 'f> Former<'s, 'f> {
                     condition: condition.clone(),
                     guards: vec![premise],
                     conclusions: vec![conclusion],
-                    reaches: guards.is_empty(),
                 });
             }
         }
@@ -1050,7 +1047,6 @@ impl<'s, 'f> Former<'s, 'f> {
                 condition: vec![Literal::at_most(&low, &lin), Literal::at_most(&lin, &high)],
                 guards: Vec::new(),
                 conclusions: vec![Literal::equal(&stored, &lin)],
-                reaches: false,
             });
         }
         Ok(stored)
@@ -1360,7 +1356,6 @@ impl<'s, 'f> Former<'s, 'f> {
                     condition: vec![guard],
                     guards: Vec::new(),
                     conclusions: vec![conclusion],
-                    reaches: false,
                 });
                 let passing = passed
                     .iter()
@@ -1374,7 +1369,6 @@ impl<'s, 'f> Former<'s, 'f> {
                     condition: vec![guard],
                     guards: Vec::new(),
                     conclusions: vec![Literal::below(&selector, &Lin::constant(Num::from(earlier_arms as i128)))],
-                    reaches: false,
                 });
             }
         }

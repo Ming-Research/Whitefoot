@@ -331,7 +331,6 @@ pub(super) fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: b
             condition: Vec::new(),
             guards: vec![literal(stream, count, domains)],
             conclusions: vec![literal(stream, count, domains)],
-            reaches: stream.next(2) == 0,
         })
         .collect();
     Problem {
@@ -403,7 +402,6 @@ fn the_decision_does_not_depend_on_the_order_of_the_problem() {
                         condition: rule.condition.clone(),
                         guards: rule.guards.iter().map(|literal| renaming.literal(literal)).collect(),
                         conclusions: rule.conclusions.iter().map(|literal| renaming.literal(literal)).collect(),
-                        reaches: rule.reaches,
                     })
                     .collect(),
                 named: Vec::new(),

@@ -267,7 +267,6 @@ fn rich(stream: &mut Stream) -> Problem {
             _ => vec![shared],
         };
         problem.rules.push(Rule {
-            reaches: condition.is_empty(),
             condition,
             guards,
             conclusions: literals(stream, count, true, 2),

@@ -500,7 +500,7 @@ fn close_ranged(
             former.ceiling(clauses, most_atoms)?
         }
         Closing::Instance(clause, tuple) => {
-            former.hold_instance(&clause, &tuple)?;
+            hold_written(&mut former, &[(clause, tuple)])?;
             former.ceiling(clauses, most_atoms)?
         }
         Closing::Clause(clause) => {

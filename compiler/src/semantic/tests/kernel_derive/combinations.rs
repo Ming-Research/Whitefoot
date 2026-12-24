@@ -5,9 +5,12 @@
 
 use std::cell::Cell;
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use super::*;
-use crate::semantic::kernel::derive::{Judgment, basis_with};
+use crate::semantic::kernel::derive::{Judgment, Posed, basis_with, decide_goal_in};
+use crate::semantic::kernel::relation::{DomainSide, RangeClause, Root, Version};
+use crate::semantic::kernel::state::facts::Instance;
 
 /// Runs `run` at `close` with the values x and y, no fact added.
 pub(super) fn with_values(run: impl Fn(&mut State<'_>, Point, ValueId, ValueId)) {
@@ -214,6 +217,61 @@ fn a_conditional_fact_is_tried_both_ways() {
         assert_eq!(outcome(state, &both, 70), Outcome::Proved);
         assert!(matches!(outcome(state, &both, 69), Outcome::Open { .. }));
         assert!(matches!(outcome(state, &both[..1], 70), Outcome::Open { .. }));
+    });
+}
+
+/// [DER-1, REL-6] an owed instance asserted to refute it is the same item as
+/// any other: its premises with its conclusion, or a premise failing. With
+/// `y != z`, `y <= x` and `z <= x + 2 * y`, each side of the disequality
+/// refutes `x < 1`, and `z > y` leaves the theory step x = y = 1/2. There
+/// `4 * x + y <= 3` holds, so `where 1 <= x, 4 * x + y <= 3` is refuted only
+/// with its premise beside its conclusion.
+#[test]
+fn an_owed_instance_is_refuted_with_its_premises() {
+    let facts = |x: ValueId, y: ValueId, z: ValueId| {
+        let mut above = Sum::term(x);
+        above.add_term(y, &Num::from(2_i128));
+        vec![
+            Fact::Relation(compare(&Sum::term(y), Written::NotEqual, &Sum::term(z))),
+            Fact::Relation(at_most(&Sum::term(y), &Sum::term(x))),
+            Fact::Relation(at_most(&Sum::term(z), &above)),
+        ]
+    };
+    at_close(facts, |state, point, goal| {
+        let values = values_of(goal);
+        let bound = |position| Read {
+            root: Root::Bound(position),
+            steps: Vec::new(),
+            version: Version::AtPoint,
+            domain: DomainSide::HoldsWhereDefined,
+        };
+        let number = |value: i128| Sum::<Read>::constant(Num::from(value));
+        let mut weighed = Sum::term(bound(1));
+        weighed.add_term(bound(0), &Num::from(4_i128));
+        let clause = |most| RangeClause {
+            binders: vec![(number(0).linear(), number(1 << 64).linear()); 2],
+            endpoints: Vec::new(),
+            path_reads: Vec::new(),
+            guards: vec![compare(&number(1), Written::LessEqual, &Sum::term(bound(0)))],
+            conclusions: vec![compare(&weighed, Written::LessEqual, &number(most))],
+            written: Arc::default(),
+            guard_reads: Vec::new(),
+            conclusion_reads: vec![Vec::new()],
+        };
+        for (most, expected) in [(3, Some(Outcome::Refuted)), (4, None)] {
+            let owed = Instance {
+                clause: clause(most),
+                at: point,
+                roots: Vec::new(),
+                values: values.clone(),
+            };
+            let judged = decide_goal_in(state, point, None, &[], Posed::Instance(&owed), Shortcuts::Off).expect("judged");
+            let outcome = judged.expect("a judgment").outcome;
+            match expected {
+                Some(expected) => assert_eq!(outcome, expected, "at most {most}"),
+                None => assert!(matches!(outcome, Outcome::Open { .. }), "at most {most}: {outcome:?}"),
+            }
+        }
     });
 }
 

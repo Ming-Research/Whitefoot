@@ -338,7 +338,6 @@ pub(crate) trait Reads {
                 condition: clause.condition.clone(),
                 guards,
                 conclusions: vec![literal],
-                reaches: true,
             });
         }
         Ok(rules)
@@ -358,23 +357,6 @@ pub(crate) trait Reads {
             }
         }
         Ok(alternatives)
-    }
-
-    /// The instance holds if, for each conclusion, some premise fails
-    /// or the conclusion holds. Keep one choice per conclusion so forming
-    /// the problem never multiplies independent alternatives.
-    fn hold_instance(&mut self, clause: &Clause, tuple: &[Lin]) -> Result<(), StateFailure> {
-        for rule in self.instance(clause, tuple)? {
-            let mut cases = rule
-                .guards
-                .iter()
-                .flat_map(Literal::negation)
-                .map(|negated| vec![negated])
-                .collect::<Vec<_>>();
-            cases.push(rule.conclusions);
-            super::problem::hold(self.problem(), cases, true);
-        }
-        Ok(())
     }
 
     /// Step 1 over the clauses, then the ceiling the problem exceeds, if
