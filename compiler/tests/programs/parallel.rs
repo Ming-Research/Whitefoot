@@ -6,6 +6,7 @@ use std::process::{Command, Output};
 use super::support::{
     build_program, build_program_from_fragments, build_program_with_guard_counters, compile_program,
     compile_program_with_overlap, compile_program_without_overlap, fixture_directory,
+    program_permission_ledger, read_program,
 };
 use crate::support::run_command;
 use whitefoot::{FragmentGranularity, module_requires_parallel_runtime, split_module};
@@ -492,20 +493,21 @@ fn full_helper_guard_callbacks_admit_relevant_writes_on_one_driver_and_on_two() 
 /// Count actual false re-parks, including the lowering and emitted guard.
 /// The helper has an early return and an Option match; its notice stays None,
 /// so it equals the inline comparison for every state this witness reaches.
-/// On one driver, the FIFO launch queue runs the waiter before the writer;
-/// neither child has enough immediate waits to reach the cooperative yield
-/// threshold first. The existing test clock makes the waiter older than the
-/// guard-turn threshold before the first write. With an absent filter, every
-/// unrelated write therefore reserves the object for the waiter: the writer's
-/// next acquisition must wait until the waiter has retried false and parked.
-/// Before helper-guard callbacks, the helper call had no derived filter and
-/// reported eight false re-parks and nine wakes; with the callback, the helper
-/// reports zero and one, as the inline filter does. No sleep, elapsed host time, callback-specific
-/// API or synthetic counter selects this result. Checking one wake also rejects
-/// a run that never registered the waiter before the final write made it ready.
-/// Argument count includes argv[0]. Distinct successful statuses (4 for inline,
-/// 0 for helper) verify mode selection independently of the counters; selecting
-/// inline in both runs must fail even when both counter reports would pass.
+/// On one driver, the FIFO launch queue runs the waiter before the writer; the
+/// handoff monitor's clock stands still, so neither child is asked to yield
+/// first, however long the host holds a run. The existing test clock makes the
+/// waiter older than the guard-turn threshold before the first write. With an
+/// absent filter, every unrelated write therefore reserves the object for the
+/// waiter: the writer's next acquisition must wait until the waiter has retried
+/// false and parked. Before helper-guard callbacks, the helper call had no
+/// derived filter and reported eight false re-parks and nine wakes; with the
+/// callback, the helper reports zero and one, as the inline filter does. No
+/// sleep, elapsed host time, callback-specific API or synthetic counter selects
+/// this result. Checking one wake also rejects a run that never registered the
+/// waiter before the final write made it ready. Argument count includes
+/// argv[0]. Distinct successful statuses (4 for inline, 0 for helper) verify
+/// mode selection independently of the counters; selecting inline in both runs
+/// must fail even when both counter reports would pass.
 #[test]
 fn helper_and_inline_guards_avoid_false_reparks_after_unrelated_writes() {
     let llvm = compile_program("helper_guard_false_wakes.wf");
@@ -517,6 +519,8 @@ uint64_t wf__guard_clock_ns(void) {
     static _Atomic uint64_t now = UINT64_C(1);
     return atomic_fetch_add_explicit(&now, UINT64_C(2000000), memory_order_relaxed);
 }
+
+uint64_t wf__monitor_clock_ns(void) { return 1; }
 "#;
     let program = build_program_with_guard_counters(&llvm, clock);
     let modes: [(&str, &[&[u8]], i32); 2] = [("inline", &[b"inline"], 4), ("helper", &[], 0)];
@@ -615,6 +619,37 @@ fn contexts_take_turns_appending_to_one_parked_file() {
             }
             assert_eq!(counts, [100, 200, 300], "drivers {drivers}, round {round}");
         }
+    }
+}
+
+/// [EFF-2, PAR-1] a function forms a reference below one parameter's `Box`,
+/// replaces the whole owner through another parameter for the same place, and
+/// passes the reference on, in ordinary calls and in calls handed to other
+/// workers, to a callee that reads nothing through it. Reading a pointer to
+/// form that reference would read storage the replacement freed, which a run
+/// built for a sanitizer reports.
+#[test]
+fn a_reference_nothing_reads_through_is_formed_without_reading_freed_storage() {
+    let name = "unused_reference_handed_out.wf";
+    let plain = build_program(&compile_program(name));
+    let parallel = build_program(&compile_program_with_overlap(name));
+    for (program, workers) in [(&plain, None), (&parallel, Some("4"))] {
+        let output = program.run_with_settings(workers, &[]);
+        assert_eq!(output.status.code(), Some(0), "{workers:?}: {output:?}");
+    }
+}
+
+/// [EFF-2, PAR-1] the same for a reference that a self tail call, a branch, a
+/// loop, a loop in a loop and a guarded call pass on, each after the owner it
+/// was formed below is replaced through another parameter.
+#[test]
+fn an_unused_reference_is_passed_on_by_every_route_without_reading_freed_storage() {
+    let name = "unused_reference_routes.wf";
+    let plain = build_program(&compile_program(name));
+    let parallel = build_program(&compile_program_with_overlap(name));
+    for (program, workers) in [(&plain, None), (&parallel, Some("4"))] {
+        let output = program.run_with_settings(workers, &[]);
+        assert_eq!(output.status.code(), Some(0), "{workers:?}: {output:?}");
     }
 }
 
@@ -800,6 +835,14 @@ fn meta_commit_output(output: &Output) -> (u64, u64) {
 fn statements_on_different_keys_compute_together_and_meet_only_at_the_meta_commit() {
     let overlap = build_program(&compile_program("meta_commit_overlap.wf"));
     let held = build_program(&compile_program("meta_commit_held.wf"));
+    assert_overlap_until_the_meta_commit(&overlap, &held);
+}
+
+/// The criterion above, over the two programs of one rule set.
+pub(super) fn assert_overlap_until_the_meta_commit(
+    overlap: &super::support::CompiledProgram,
+    held: &super::support::CompiledProgram,
+) {
     let mut overlap_best = u64::MAX;
     let mut held_best = u64::MAX;
     let mut rounds = Vec::new();
@@ -909,10 +952,14 @@ fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
 /// false guard wakes nobody, so the write wakes those two alone. A
 /// guarded read holds its entry alone, and its release once woke the map's
 /// guards as a write does (two wakes). One driver runs the woken context
-/// before the write, so an early wake is a wake of its own.
+/// before the write, so an early wake is a wake of its own. The handoff
+/// monitor's clock stands still, so the waiter is not asked to yield and
+/// registers before the reads: a waiter that registered after them would miss
+/// a wake they make, and the counts would be the same.
 #[test]
 fn reads_of_a_map_wake_no_guard() {
-    let clock = "#include <stdint.h>\nuint64_t wf__guard_clock_ns(void) { static uint64_t now = 1; return now += 2000000; }\n";
+    let clock = "#include <stdint.h>\nuint64_t wf__guard_clock_ns(void) { static uint64_t now = 1; return now += 2000000; }\n\
+                 uint64_t wf__monitor_clock_ns(void) { return 1; }\n";
     let program = build_program_with_guard_counters(&compile_program("map_read_wakes.wf"), clock);
     let mut woken = Vec::new();
     for form in 0..7 {
@@ -1145,4 +1192,58 @@ fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
         [("beside_alias", 0, vec![true, true]), ("beside_two", 2, vec![false, false, true])]
     );
     assert_eq!(split, [("looked_up_in_rounds", true)]);
+}
+
+/// Another context closes one object and then a second, and in order the
+/// second object's handle in `name` ends first, so the context never receives
+/// the first object's state alone, status 1. The members that end the two
+/// handles touch nothing else in common, so the ledger denies them for the
+/// handle, and running them overlapped would give that status. Status 0 says
+/// that both handles ended after the context closed its own, and 3, which a
+/// loaded machine can give, that both ended before.
+///
+/// `statement` is the text that begins the one line where those members
+/// stand, and `denied` how the ledger names them there: the program holds
+/// other members denied for a handle.
+fn handles_end_in_order(name: &str, statement: &str, denied: &str) {
+    let source = String::from_utf8(read_program(name)).expect("the program is text");
+    let lines = (1..)
+        .zip(source.lines())
+        .filter(|(_, text)| text.trim_start().starts_with(statement))
+        .map(|(line, _)| line)
+        .collect::<Vec<u32>>();
+    let [line] = lines[..] else {
+        panic!("{statement} begins {lines:?}");
+    };
+    let site = format!("{name}:{line}  {denied}");
+    let ledger = program_permission_ledger(name);
+    assert!(
+        ledger
+            .iter()
+            .any(|entry| entry.contains(&site) && entry.contains("whose type holds a shared handle")),
+        "{site}: {ledger:#?}"
+    );
+    let program = build_program(&compile_program_with_overlap(name));
+    let output = program.run_with_settings(Some("4"), &[("WF_DRIVERS", "2")]);
+    assert!(matches!(output.status.code(), Some(0 | 3)), "{output:?}");
+}
+
+/// [PAR-1, SHARE-1]
+#[test]
+fn statements_that_end_shared_handles_end_them_in_order() {
+    handles_end_in_order(
+        "parallel/handle_ends_in_two_calls.wf",
+        "let long = end_after(",
+        "pair(end_after, end_after)",
+    );
+}
+
+/// [PAR-2, SHARE-1]
+#[test]
+fn iterations_that_end_shared_handles_end_them_in_order() {
+    handles_end_in_order(
+        "parallel/handle_ends_in_iterations.wf",
+        "for (i in 0_u64..1024_u64) {",
+        "loop  denied",
+    );
 }

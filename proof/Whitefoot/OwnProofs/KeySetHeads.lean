@@ -28,8 +28,9 @@ def HeadKeyed (rb : List String) (xs : List (Holder Ty)) : Prop :=
 
 variable {rb : List String} {xs : List (Holder Ty)} {j : Nat}
 
-theorem AllKeyed.known {l : Loc Ty} {p : RPlace Ty} {t : Nat × String} (h : AllKeyed l)
-    (hp : p.steps <+: l.known.steps) : AllKeyed (.cover p t []) := by
+theorem AllKeyed.known {l : Loc Ty} {p : RPlace Ty} {t : Nat × String} {crossed : Bool}
+    (h : AllKeyed l)
+    (hp : p.steps <+: l.known.steps) : AllKeyed (.cover p t [] crossed) := by
   intro i hi
   have hi' : i ∈ p.steps.flatMap StepR.syms := by
     simpa only [Loc.syms, List.flatMap_nil, List.append_nil] using hi
@@ -51,21 +52,60 @@ theorem HeadKeyed.atHeader (j : Nat) (rb : List String) (xs : List (Holder Ty)) 
   obtain ⟨u, _, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hd)
   exact fun i hi => (header_loc_syms u.selector i hi).trans (keys_machine _)
 
-theorem HeadKeyed.covers (h : HeadKeyed rb xs) (names : List String) :
-    HeadKeyed rb (xs.map (Holder.joinCovers j names)) := by
+theorem HeadKeyed.entering (h : HeadKeyed rb xs) (names : List String) :
+    HeadKeyed rb (xs.map (Holder.joinEntering j names)) := by
   intro x hx named d hd
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
-  rw [Holder.joinCovers_name] at named
-  rw [Holder.joinCovers_dependencies] at hd
+  rw [Holder.joinEntering_name] at named
+  rw [Holder.joinEntering_dependencies] at hd
   exact h y hy named d hd
 
-theorem keyed_part {t : Nat × String} {same : List (Loc Ty)} (hs : ∀ x ∈ same, AllKeyed x) {l : Loc Ty}
+/-- A contribution to one description of each root keeps its location or a
+prefix of it. -/
+theorem keyed_add {t : Nat × String} {cur : List (Loc Ty)} (h : ∀ l ∈ cur, AllKeyed l) {l : Loc Ty}
+    (hl : AllKeyed l) : ∀ u ∈ contribute t cur l, AllKeyed u := by
+  intro u hu
+  unfold contribute at hu
+  split at hu
+  · exact h u hu
+  dsimp only at hu
+  split at hu
+  · rcases List.mem_append.mp hu with hm | hm
+    · exact h u hm
+    · rw [List.mem_singleton.mp hm]
+      cases l with
+      | path => exact hl
+      | cover p s suf _ => exact hl.known (List.prefix_refl _)
+  · split at hu
+    · exact h u hu
+    · rcases List.mem_append.mp hu with hm | hm
+      · exact h u (List.mem_filter.mp hm).1
+      · rw [List.mem_singleton.mp hm]
+        exact hl.known (anchor_pre (cur.filter (·.root == l.root)) l.known.steps).1
+
+/-- The one description of each root the key sets of a reference are joined
+to has only identities of key sets where each of them has. -/
+theorem HeadKeyed.keySets (h : HeadKeyed rb xs) (names : List String) :
+    HeadKeyed rb (xs.map (Holder.joinKeySets j names)) := by
+  intro x hx named d hd
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+  rw [Holder.joinKeySets_name] at named
+  have old := h y hy named
+  unfold Holder.joinKeySets at hd
+  split at hd
+  · refine fold_inv (fun ls : List (Loc Ty) => ∀ l ∈ ls, AllKeyed l) (by simp) ?_ _ (joinSelectors_mem hd).1
+    intro ls hls l hl u hu
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hl
+    exact keyed_add hls (old w hw) u hu
+  · exact old d hd
+
+theorem keyed_part {t : Nat × String} {same : List (Loc Ty)} (_hs : ∀ x ∈ same, AllKeyed x) {l : Loc Ty}
     (hl : AllKeyed l) : AllKeyed (summarizePart t same l) := by
   unfold summarizePart
   split
   · cases l with
     | path => exact hl
-    | cover p s suf => exact hl.known (List.prefix_refl _)
+    | cover p s suf _ => exact hl.known (List.prefix_refl _)
   · split
     · exact hl
     · exact hl.known (anchor_pre same l.known.steps).1
@@ -106,6 +146,7 @@ theorem HeadKeyed.enter (h : HeadKeyed rb xs) (live : List String) {summary : Li
       (fun _ hds d hd => keyed_contribute hds
         (hs g (List.mem_of_find?_eq_some hf) (by rw [same]; exact named) d hd))
 
+omit [DecidableEq Ty] in
 theorem HeadKeyed.keep {old new : List (Holder Ty)} (ho : HeadKeyed rb old) (hn : HeadKeyed rb new) :
     HeadKeyed rb (keepHolders old new) := by
   intro x hx
@@ -157,9 +198,9 @@ theorem input_keyed (c : Ctx Ty) (ps : List (AState Ty)) {summary : List (Holder
     HeadKeyed (reboundAt c.body c.node) (passInput c ps summary).1.holders := by
   unfold passInput
   split
-  · exact ((HeadKeyed.atHeader c.node _ _).covers _).enter _ hs
+  · exact (((HeadKeyed.atHeader c.node _ _).entering _).enter _ hs).keySets _
   · split
-    · exact ((HeadKeyed.atHeader c.node _ _).covers _).enter _ hs
+    · exact (((HeadKeyed.atHeader c.node _ _).entering _).enter _ hs).keySets _
     · rename_i hh
       have hrb : reboundAt c.body c.node = [] := by
         unfold reboundAt

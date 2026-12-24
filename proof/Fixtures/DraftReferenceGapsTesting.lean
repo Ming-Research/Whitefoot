@@ -74,9 +74,9 @@ def headOf (name : String) (edges : List (List (Loc T))) (added : List (Loc T)) 
   (passInput c (edges.map fun ls => ({ live := ["e"], holders := [{ name, targets := ls }] } : AState T))
     summary).1.holders.flatMap (·.targets)
 
-def own (steps : List (StepR T)) : Loc T := .cover (at_ "e" steps) (1, "cur") []
-def left : Loc T := .cover (at_ "e" [.field 0, .field 0]) (7, "p") []
-def right : Loc T := .cover (at_ "e" [.field 0, .field 1]) (7, "q") []
+def own (steps : List (StepR T)) : Loc T := .cover (at_ "e" steps) (1, "cur") [] false
+def left : Loc T := .cover (at_ "e" [.field 0, .field 0]) (7, "p") [] false
+def right : Loc T := .cover (at_ "e" [.field 0, .field 1]) (7, "q") [] false
 
 -- "the longest common definitely identical prefix", not the root.
 #guard headOf "cur" [[left], [right]] [] == [own [.field 0]]
@@ -85,14 +85,14 @@ def right : Loc T := .cover (at_ "e" [.field 0, .field 1]) (7, "q") []
 #guard headOf "cur" [[left], [right]] [.path (at_ "e" [.field 2])] == [own []]
 -- Alternatives that share a root and step kinds share the captured identity,
 -- so it is part of the common prefix.
-#guard headOf "cur" [[.cover (at_ "e" [.index "Slots<E>" 5, .field 0]) (7, "p") []],
-    [.cover (at_ "e" [.index "Slots<E>" 6, .field 1]) (7, "q") []]] [] ==
+#guard headOf "cur" [[.cover (at_ "e" [.index "Slots<E>" 5, .field 0]) (7, "p") [] false],
+    [.cover (at_ "e" [.index "Slots<E>" 6, .field 1]) (7, "q") [] false]] [] ==
   [own [.index "Slots<E>" (.header 1 "cur" (.binding "e") [.index] 0)]]
--- One root's cover joins that root's paths and leaves another root's a set.
+-- Each root has one description, whether its alternatives are paths or covers.
 #guard
   let ls := headOf "cur" [[.path (at_ "f" [.field 0]), left], [.path (at_ "e" [.field 1]), .path (at_ "f" [.field 1])]] []
   ls.filter (·.root == .binding "e") == [own []] &&
-    ls.filter (·.root == .binding "f") == [.path (at_ "f" [.field 0]), .path (at_ "f" [.field 1])]
+    ls.filter (·.root == .binding "f") == [.cover (B "f") (1, "cur") [] false]
 -- Control: the description is of a holder the loop may rebind; another keeps
 -- the union of its edges.
 #guard headOf "other" [[left], [right]] [] == [left, right]
@@ -123,10 +123,10 @@ def stateCursor : Lowered := { prog := [{
 
 -- A consumption below an element is none of its window or of the element
 -- itself. Control: past a referent step the depth is unknown.
-#guard !mayPrefixOrSelf cells noAnswer (.cover (at_ "x" [.index "Slots<E>" 0]) (3, "cur") []) (.path (B "x"))
-#guard !mayPrefixOrSelf cells noAnswer (.cover (at_ "x" [.index "Slots<Outer>" 0, .field 0]) (3, "cur") [])
+#guard !mayPrefixOrSelf cells noAnswer (.cover (at_ "x" [.index "Slots<E>" 0]) (3, "cur") [] false) (.path (B "x"))
+#guard !mayPrefixOrSelf cells noAnswer (.cover (at_ "x" [.index "Slots<Outer>" 0, .field 0]) (3, "cur") [] false)
   (.path (at_ "x" [.index "Slots<Outer>" 0]))
-#guard mayPrefixOrSelf cells noAnswer (.cover (at_ "x" [.deref, .field 0]) (3, "cur") []) (.path (B "x"))
+#guard mayPrefixOrSelf cells noAnswer (.cover (at_ "x" [.deref, .field 0]) (3, "cur") [] false) (.path (B "x"))
 
 /-! ## Every integer row at operands of one value [OP-17]
 

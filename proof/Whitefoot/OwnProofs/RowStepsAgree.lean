@@ -96,7 +96,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
   have real := hfrom.1.1
   obtain ⟨run, frame, callersAgree⟩ := StackNext.before hfrom hp hm hfr
   have hw := suspendedFramesAgree C P Ty R m s st f callers store evs (.goto n) hfrom.1 run hfr frame
-    callersAgree hfrom.2.2.2.2.2 hres
+    callersAgree hfrom.2.2.2.2.2.1 hres
   obtain ⟨fn, j, b, a, hj, hb, ha, before⟩ := frame
   obtain ⟨g, i, hg, hz⟩ := realizes_at real run
   rw [hj] at hg
@@ -133,7 +133,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
     · have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
       exact edgeKeepsAgreement C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn edge ho ha'
         carried (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn
-          ordinary ha ho before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2 hres)
+          ordinary ha ho before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres)
     · have event := single transfers
       have live := transfer_live (R := R) real.1 real.2.1 hb hn ha event
       have fit := (stepLeaves_parts leaves).fitsAfter
@@ -156,7 +156,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
         toTransferRow := SelfTransfer.TransferRow.ofStep R s j real hfrom.2.1.1 hb transfers event hres
           checked leaves
         rt := R.rootTy st.frames m.store, roots, cells := ?_, rows := ?_, oldLive := live, before, fit }
-      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := real
+      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := real
         exact cells
       · intro e' hmemb
         have hrow := List.all_eq_true.mp wf.2.1 b (List.mem_of_getElem? hb)

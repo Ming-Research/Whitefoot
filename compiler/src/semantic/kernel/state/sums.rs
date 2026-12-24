@@ -146,9 +146,9 @@ impl State<'_> {
     }
 
     /// `path`, a read's, as it is compared with `written` [OWN-7]: where the
-    /// written path has a subscript at a range step of the read's, the read
-    /// element is named by its slot in the base; everywhere else the read
-    /// keeps its steps.
+    /// written path has a subscript or a window part at a range step of the
+    /// read's, the read element is named by its slot in the base; everywhere
+    /// else the read keeps its steps.
     pub(super) fn read_beside<'p>(&mut self, path: &'p [Step], written: &[Step]) -> Result<Cow<'p, [Step]>, StateFailure> {
         if !path.iter().any(|step| matches!(step, Step::Range { .. })) {
             return Ok(Cow::Borrowed(path));
@@ -158,7 +158,7 @@ impl State<'_> {
         while let Some((step, after)) = rest.split_first() {
             let ranges = rest.iter().take_while(|step| matches!(step, Step::Range { .. })).count();
             if ranges > 0
-                && matches!(written.get(out.len()), Some(Step::Index(_)))
+                && matches!(written.get(out.len()), Some(Step::Index(_) | Step::Part { .. }))
                 && let Some(Step::Index(index)) = rest.get(ranges)
             {
                 out.push(self.slot(&rest[..ranges], *index)?);

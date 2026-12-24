@@ -10,7 +10,7 @@ mod stack_ledger;
 mod storage;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 pub use emitter::emit_llvm;

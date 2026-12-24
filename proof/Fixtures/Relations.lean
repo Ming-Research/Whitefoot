@@ -1,4 +1,5 @@
 import Whitefoot.Contract
+import Whitefoot.StateSetting
 
 /-!
 # Probes of part L7's relation language
@@ -76,6 +77,12 @@ def tPayloadField : T → String → String → Option (Nat × T)
   | .insn, "Branch", "t" => some (0, u64)
   | .insn, "Branch", "c" => some (1, u64)
   | _, _, _ => none
+
+/-- The fields and payload fields, as declared, each with its type. -/
+def tPartSteps : T → List (SStep × T)
+  | .pair => [(.field "lo", u64), (.field "hi", u64), (.field "secret", u64)]
+  | .insn => [(.payload "Jump" "t", u64), (.payload "Branch" "t", u64), (.payload "Branch" "c", u64)]
+  | _ => []
 
 def tAccessible : T → String → Bool
   | .pair, "secret" => false
@@ -520,7 +527,8 @@ def invCtx : PlaceCtx setting := { binder := some ("w", .pair) }
 -- type, or whose referent's type, carries an invariant owes it as a
 -- requirement; each result whose type carries one, and each written reference
 -- whose referent's type does, gives it as a postcondition; in parameter or
--- result order, then the carried set's; a supplied definition gains none.
+-- result order, then the carried set's; a supplied definition gains none, and
+-- the exchange owes none either.
 def boundaryCtx : PlaceCtx setting :=
   { params := [("p", .pair), ("i", u64), ("r", .ref .pair), ("k", .ref .pair)],
     results := [("res", .pair)], written := ["r"] }
@@ -531,6 +539,7 @@ def positions (c : PlaceCtx setting) : List (String × String × PlaceKind) :=
    ("res", "ordered", .postcondition), ("r", "ordered", .postcondition)]
 #guard positions { boundaryCtx with supplied := true } ==
   [("p", "ordered", .requirement), ("r", "ordered", .requirement), ("k", "ordered", .requirement)]
+#guard positions { boundaryCtx with supplied := true, exchange := true } == []
 -- Condition 6, in the contract presence stage.
 #guard (blockFailure { defines := [], requires := [], ensures := [] }).map
   (fun e => (e.condition, e.stage)) == some (6, .contractPresence)

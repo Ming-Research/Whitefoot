@@ -1,37 +1,62 @@
 //! The bindings an atomic statement's guard and body reach, which the
-//! rewrite's atomic expansion groups and takes, and the builder's map-table
-//! and record helpers.
-use super::IrBuilder;
+//! rewrite's atomic expansion groups and takes.
 use crate::semantic::{
     BindingId, CheckedArrayRoot, CheckedContainerRoot, CheckedExpression, CheckedPlaceStep,
-    CheckedRangeElementPlace, CheckedRangeSource, CheckedSetTarget, CheckedStatement,
+    CheckedRangeElementPlace, CheckedRangeSource, CheckedSetTarget, CheckedStatement, FunctionId,
 };
-use crate::{IrNominalId, IrNominalKind, IrShared, IrType};
-#[derive(Clone, Copy)]
+/// One place a guard or block reaches from a binding: the struct fields
+/// selected first, and what follows them.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::lowering) struct Root {
     pub(in crate::lowering) binding: BindingId,
+    pub(in crate::lowering) fields: Vec<u32>,
+    pub(in crate::lowering) below: Below,
+}
+/// What follows a reach's struct fields.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::lowering) enum Below {
+    /// Nothing: the whole value the fields select.
+    Whole,
+    /// A subscript, by the binding its offset is, if it is one alone.
+    Subscript(Option<BindingId>),
+    /// Another selection.
+    Part,
+    /// Nothing: the whole value, borrowed as an argument of this function.
+    Argument(FunctionId),
 }
 impl Root {
     fn whole(binding: BindingId) -> Self {
-        Self { binding }
+        Self::fields(binding, Vec::new())
     }
-    fn path(binding: BindingId, _steps: &[CheckedPlaceStep]) -> Self {
-        Self { binding }
+    fn fields(binding: BindingId, fields: Vec<u32>) -> Self {
+        Self {
+            binding,
+            fields,
+            below: Below::Whole,
+        }
     }
-}
-impl IrBuilder<'_> {
-    pub(super) fn table_nominal(&self, ty: IrType) -> Option<IrNominalId> {
-        let IrType::Nominal(nominal) = ty else {
-            return None;
+    fn path(binding: BindingId, steps: &[CheckedPlaceStep]) -> Self {
+        let fields = steps
+            .iter()
+            .map_while(|step| match step {
+                CheckedPlaceStep::Field(field) => Some(*field),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let below = match steps.get(fields.len()) {
+            None => Below::Whole,
+            Some(CheckedPlaceStep::Subscript(subscript)) => Below::Subscript(match &subscript.offset {
+                CheckedExpression::Binding { binding, .. }
+                | CheckedExpression::DerefAddressed { binding, .. } => Some(*binding),
+                _ => None,
+            }),
+            Some(_) => Below::Part,
         };
-        matches!(
-            self.nominals[nominal.index()].kind,
-            IrNominalKind::Shared {
-                shape: IrShared::Map { .. },
-                ..
-            }
-        )
-        .then_some(nominal)
+        Self {
+            binding,
+            fields,
+            below,
+        }
     }
 }
 /// The bindings the statements of a block, nested blocks included, reach
@@ -80,9 +105,7 @@ pub(in crate::lowering) fn statement_bindings(statement: &CheckedStatement, root
         }
         CheckedStatement::Set { target, value, .. } => {
             match target {
-                CheckedSetTarget::Place(place) => roots.push(Root {
-                    binding: place.binding,
-                }),
+                CheckedSetTarget::Place(place) => roots.push(Root::fields(place.binding, place.fields.clone())),
                 CheckedSetTarget::RangeIndex(place) => element_roots(place, roots),
                 CheckedSetTarget::Storage(root) => container_roots(root, roots),
             }
@@ -105,13 +128,31 @@ pub(in crate::lowering) fn expression_bindings(expression: &CheckedExpression, r
         CheckedExpression::Constant(_) | CheckedExpression::NamedConstant { .. } => {}
         CheckedExpression::Binding { binding, .. }
         | CheckedExpression::DerefAddressed { binding, .. } => roots.push(Root::whole(*binding)),
-        CheckedExpression::Project { binding, .. } => roots.push(Root { binding: *binding }),
+        CheckedExpression::Project { binding, fields, .. } => {
+            roots.push(Root::fields(*binding, fields.clone()));
+        }
         CheckedExpression::BoxTake { binding, path, .. } => {
             roots.push(Root::path(*binding, path));
             steps_roots(path, roots);
         }
-        CheckedExpression::UserCall { arguments, .. }
-        | CheckedExpression::IntegerOperation { arguments, .. }
+        CheckedExpression::UserCall {
+            function,
+            arguments,
+            ..
+        } => {
+            for argument in arguments {
+                expression_bindings(argument, roots);
+                if matches!(
+                    argument,
+                    CheckedExpression::Binding { .. } | CheckedExpression::BorrowAddressed { .. }
+                ) && let Some(root) = roots.last_mut()
+                    && root.below == Below::Whole
+                {
+                    root.below = Below::Argument(*function);
+                }
+            }
+        }
+        CheckedExpression::IntegerOperation { arguments, .. }
         | CheckedExpression::FloatOperation { arguments, .. }
         | CheckedExpression::BooleanOperation { arguments, .. }
         | CheckedExpression::ValueEquality { arguments, .. }
@@ -128,7 +169,7 @@ pub(in crate::lowering) fn expression_bindings(expression: &CheckedExpression, r
         // A field read through a reference, `s^.f.g`, reaches the place at
         // that path and not the whole referent.
         CheckedExpression::ProjectValue { value, .. } => match projected_root(expression) {
-            Some((binding, _fields)) => roots.push(Root { binding }),
+            Some((binding, fields)) => roots.push(Root::fields(binding, fields)),
             None => expression_bindings(value, roots),
         },
         CheckedExpression::NumericConversion { value, .. }
@@ -220,8 +261,11 @@ fn element_roots(place: &CheckedRangeElementPlace, roots: &mut Vec<Root>) {
 }
 
 fn array_roots(root: &CheckedArrayRoot, roots: &mut Vec<Root>) {
-    if let CheckedArrayRoot::Binding { binding, .. } = root {
-        roots.push(Root { binding: *binding });
+    if let CheckedArrayRoot::Binding { binding, fields } = root {
+        roots.push(Root {
+            below: Below::Part,
+            ..Root::fields(*binding, fields.clone())
+        });
     }
 }
 

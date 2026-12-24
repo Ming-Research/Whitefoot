@@ -65,8 +65,7 @@ expects the same place.
 
 ## The propositions
 
-Each is a closed `Prop` with a proved row of part L14 in
-[theorems.txt](../../../proof/Whitefoot/theorems.txt).
+Each is a closed `Prop` of part L14 and is proved.
 
 Part L6 (item #494) gave the machine two steps of the host: it produces the
 outcome of a waiting host call, and it terminates the execution with a
@@ -129,10 +128,11 @@ reads them through `fromStart`, the one place the list is reversed. An
 arrival is a step that brings a strand's running frame to a point with no
 release left to run on the way. It reads the store there and the store at
 the activation's first arrival. The history comes from `hist`. Each root
-is placed by `placesAt`: a root that stands for what a reference of the
-activation refers to, a reference parameter's referent or the state an
-atomic statement's handle reaches, is where the binding `referent` names
-for it refers; any other root is the activation's binding of its name.
+is placed by `placesAt`, where `referent` names the binding of a root that
+stands for what a reference refers to: a reference parameter's referent is
+where that binding pointed at the activation's entry, and the state an
+atomic statement's handle reaches is where its binding points at the
+arrival. Any other root is the activation's binding of its name.
 Each join records the predecessor it was reached from. The library reads
 the entry stores and the join edges in one pass over the machines,
 `arrivalRecords`, keyed by strand and activation. The runner's state
@@ -279,13 +279,15 @@ take the same `leavesBlock` and `returnWith` as a return does.
   fair execution.
   - Since #1180, `Fair` stays as it was, as weak fairness. The model states
     the rest of WAIT-2's promise for a begun statement as `StarvationFree`
-    (`Interpreter.lean`), conditional on WAIT-2's premise (`ReachesWaits`).
+    (`Interpreter.lean`), conditional on WAIT-2's premises: at most as many
+    contexts as drivers compute for ever (`BoundedComputing`), and every
+    statement's block ends (`BlocksEnd`).
     The promise is the two together, and a progress statement that needs it,
     such as one under contention or a join that waits on a contended
     statement, takes both as premises.
     [`Fixtures/Starvation.lean`](../../../proof/Fixtures/Starvation.lean)
     proves, on the contention script whose rounds are atomic statements
-    alone, an execution that is `Fair`, meets the premise and is not
+    alone, an execution that is `Fair`, meets the premises and is not
     `StarvationFree` (`contention_fair_not_starvationFree`), and another that
     is all three (`contention_served_fair_starvationFree`; commit
     `362ef8710`, `proof` check of fast workflow run 49538933791).
@@ -298,12 +300,16 @@ take the same `leavesBlock` and `returnWith` as a return does.
     `firstCase_fair_exists` (`FirstCaseProgress.lean`) and `fair_of_final`
     (`Fixtures/BoundContextSchedules.lean`).
   - The runtime is trusted, without proof, to keep WAIT-2's progress line,
-    which promises progress only while every strand keeps reaching its
-    completion or a legal wait. `Fair` is required of every execution, so a
+    which promises progress only while at most as many contexts as drivers
+    compute without reaching their completion or a legal wait and every
+    statement's block ends. `Fair` is required of every execution, so a
     statement under `Fair` is backed by the runtime's promise only on
-    executions where that premise holds. It holds of every fair execution of
-    the first case (`firstCase_reachesWaits` in
-    [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean)):
+    executions where both premises hold. They hold of every fair execution of
+    the first case at every driver count, since each ends, which counts as
+    past every block, and no context computes for ever in one
+    (`firstCase_reachesWaits` in
+    [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean),
+    with `boundedComputing_of_reachesWaits`):
     each ends (`firstCaseProgress`), and `ReachesWaits` counts an execution's
     end as reached, since no strand steps after it
     (`reachesWaits_of_ended`, `FairEnd.lean`). The end must count, as the

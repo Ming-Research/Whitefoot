@@ -1,15 +1,14 @@
 import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
-# Part L4, block F, part 3 (#930): a call and a return keep the frame invariant
+# Part L4, block F, part 3 (#930): a call keeps the frame invariant
 
 A call saves the caller at its resume edge, where the result is still
-pending. A return uses the destination saved by that call. The proof
-tracks the call site through the intervening steps, including transfers.
-The caller's resume edge and a loop head at the callee's entry both use
-the settled pass of block E. `CallEntry.lean`, `CallHistory.lean`,
-`CallWaits.lean`, `CallReturn.lean` and, for a return to an update (#1674),
-`UpdateReturn.lean` prove the parts; this file joins them.
+pending. The proof tracks the call site through the intervening steps,
+including transfers. The caller's resume edge and a loop head at the callee's
+entry both use the settled pass of block E. `CallEntry.lean`,
+`CallHistory.lean`, `CallWaits.lean` and `CallReturn.lean` prove the parts;
+this file joins them for every program. A return is `ReturnStep.lean`'s.
 -/
 
 namespace Kernel
@@ -93,7 +92,7 @@ the physical types of their declarations in that store. -/
 private theorem RowContext.qualifiedAfter (d : RowContext C P Ty) :
     ∀ y ∈ d.output.holders, y.invalid = none →
       ∀ v, d.store.root? (.binding d.f.act y.name) = some v →
-        v.qualified d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b y.name = true := by
+        v.qualified d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b y = true := by
   obtain ⟨G, shared⟩ := d.shares
   have witnesses := RowShares.rowBoundaryWitnesses C P Ty d G shared
   have cut := d.finalBoundary
@@ -205,7 +204,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
     (decl : b.decl? name = some (t, .own)) (point : R.nodeOf f.point = some (fn, j))
     (qualified : R.tc.primitive t = true → ∀ y ∈ o.holders, y.invalid = none →
       ∀ v, store.root? (.binding f.act y.name) = some v →
-        v.qualified R.tc store (R.rootTy st.frames store) b y.name = true)
+        v.qualified R.tc store (R.rootTy st.frames store) b y = true)
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] o = true)
     (bound : m'.store = bindArgs store fresh args) (hlt : f.act.2 < fresh.2) :
@@ -291,7 +290,7 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     (ctrl : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a
       node.evs store f.act (.call entry args dests resume) = true)
     (qualified : ∀ y ∈ o.holders, y.invalid = none → ∀ v, store.root? (.binding f.act y.name) = some v →
-      v.qualified R.tc store (R.rootTy st.frames store) b y.name = true)
+      v.qualified R.tc store (R.rootTy st.frames store) b y = true)
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] o = true) :
     let row := m.afterRow st.id store evs
@@ -450,7 +449,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
       (fun y _ _ => hr y)
   have passed : PassedReady ctx (.call fa actuals ws name false) before G :=
     ctx.passedReady selected cut facts rfl
-      (fun E hole out => ctx.entryTarget row dests hole out
+      (fun E hole out => ctx.entryTarget dests hole out
         (RowContext.callTypesKept (d := ctx) he hc cut) (same E.root (outside_root out)))
       (fun H hH out => by rw [dests H hH] at out; cases out)
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
@@ -545,7 +544,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ctx.reached.1.2.1).2).1
   have passed : PassedReady ctx (.update p fa actuals ws) before G := by
     refine ctx.passedReady selected cut facts rfl
-      (fun E hole out => ctx.entryTargetUpdate row (RowContext.callTypesKept (d := ctx) he hc cut) pend read sameT
+      (fun E hole out => ctx.entryTargetUpdate (RowContext.callTypesKept (d := ctx) he hc cut) pend read sameT
         fit posT posB nc written hole out) ?_
     intro H hH out
     rw [pend, List.mem_singleton] at hH
@@ -584,39 +583,6 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   exact h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits pending
 
 end
-
-/-- Block F, part 3, at a return of a sequential program: the last frame
-ends the strand, a caller without a destination resumes, and a caller
-with one resumes with the result written to its binding or to the place
-its update saved. -/
-theorem returnAgrees_of_obligations [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
-    (hseq : R.prog.sequential = true) :
-    ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store)
-      (evs : List RowEvent) (r : List Owned),
-      R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
-      R.result m st f = .ok store evs (.ret r) → R.AllAgree m' := by
-  intro m m' s st f callers store evs r h hp hm hs hr
-  cases callers with
-  | nil => exact returnAgrees_last h hseq hp hm hs hr
-  | cons g fs =>
-    obtain ⟨_, control⟩ := h.returnControl hp hm hs hr
-    rcases control with ⟨hd, _, _⟩ | ⟨d, v, hd, hv, _, _, fn, j, t, hfn, fit, site⟩
-    · exact returnAgrees_discard suspendedFramesAgree h hseq hp hm hs hr hd
-    subst hv
-    obtain ⟨fi, k, next, b, node, prev, sid, caller, site, post, events, entry, args, hpt, hed, hb, hn,
-      hrun, hsp, hact, hres, kept, kind⟩ := site
-    rcases kind with ⟨as, ws, name, he, decl, rfl⟩ | ⟨p, as, ws, he, _⟩
-    · exact h.bindingReturn hseq suspendedFramesAgree hp hm hs hr hd hpt hb hn hed he decl fit
-    · obtain ⟨fn', j', cb, _, hfn', hcb, _⟩ := (h.beforeRow hp hm hs).1
-      exact h.updateReturn hseq hp hm hs hr hd hfn' hcb hpt hed hb hn hrun hsp hact hres kept he
-
-/-- Block F, part 3, at a return to a caller waiting at an update. The call
-history supplies the call that saved the place, with the entry references the
-caller's activation still holds. -/
-theorem updateReturnAgrees : UpdateReturnAgrees := by
-  intro C P Ty _ _ R m m' s st f g fs store evs v _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hseq h hp hm hs hr
-  intros
-  exact returnAgrees_of_obligations R hseq m m' s st f (g :: fs) store evs [v] h hp hm hs hr
 
 /-- Block F, part 3, at a call: the node's last
 event is an ordinary call (`Realized.StepFrom.ordinaryCall`) or an atomic

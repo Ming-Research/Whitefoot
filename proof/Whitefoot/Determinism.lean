@@ -20,7 +20,7 @@ and a machine is good when an execution with every order open reaches it from
 the start of code no execution of which has a stuck strand or a race
 (`Good`).
 
-Each local property is a closed `Prop` that `theorems.txt` lists, and
+Each local property is a closed `Prop`, and
 `inputsDetermineContexts_of` proves that they give `InputsDetermineContexts`.
 They name the machine only through `stepAt`, `Reaches`, `Machine.Same`,
 `Good`, `strandEvents` and the two steps defined from `stepAt`, so a change

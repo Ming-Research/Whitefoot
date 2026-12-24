@@ -101,7 +101,7 @@ pub(crate) fn replace_call_argument_datums(text: &str, stand_in: &str) -> String
 /// REF-2]: the left path, a fixed connective, the right path, a fixed tail.
 /// The renderer formats a residual from a form and the text check splits one
 /// by the same forms, so a sentence the table lacks is a defect.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SeparationForm {
     between: &'static str,
     tail: &'static str,
@@ -143,8 +143,11 @@ impl SeparationForm {
         " select different storage (the page's extent ends at or below the window's length)",
     );
 
+    /// No position of the two paths has values a proof could tell apart.
+    pub(crate) const PLACES_APART: Self = Self::new(" and ", " select different storage");
+
     /// Every form a residual is written in.
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::INDEX_BELOW_LENGTH,
         Self::END_AT_OR_BELOW_LENGTH,
         Self::FORMATION_LENGTH_AT_OR_BELOW_LENGTH,
@@ -154,6 +157,7 @@ impl SeparationForm {
         Self::INDEX_OUTSIDE_RANGE,
         Self::RANGE_WITHIN_LENGTH,
         Self::PAGE_WITHIN_LENGTH,
+        Self::PLACES_APART,
     ];
 
     /// The residual of this form over two paths.
@@ -215,6 +219,11 @@ pub(crate) const BOOLEAN_DISJUNCTION_FIX: &str = "there is no `||`; in a body wr
 pub(crate) const CHARACTER_SUFFIX_FIX: &str = "write a character literal with its mandatory suffix: `u8` for ASCII or `u32` for any Unicode scalar, such as `'a'_u8` [FORM-5, FORM-7]";
 
 pub(crate) const DECIMAL_INTEGER_FIX: &str = "write an integer literal in decimal with its mandatory type suffix, such as `255_u32` [FORM-5, FORM-7]";
+
+/// A `const` term is a bare decimal [CONST-1], so its digits are what a
+/// writer of a suffixed literal meant. The parser does not know the
+/// parameter's type, and a value outside it is refused there [CONST-1].
+pub(crate) const CONST_ARGUMENT_FIX: &str = "write a const argument's decimal digits without a type suffix, as `4` for `4_u64`, provided the value lies in the range of the parameter's type [CONST-1]";
 
 pub(crate) const REMAINDER_MODE_FIX: &str = "write `%`, `%defined`, or `%checked` for remainder; `%wrap` is not an infix operator [GRAM-1, GRAM-5]";
 
