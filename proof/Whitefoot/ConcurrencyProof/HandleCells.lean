@@ -1,9 +1,10 @@
 import Whitefoot.ConcurrencyProof.FrameStep
+import Whitefoot.ConcurrencyProof.HandlePlaces
 import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.OwnProofs.HandleCount
 
-/-! # The places that hold a store's handles (#1964)
+/-! # The handles a store holds, counted by their places (#1964)
 
 Every handle a store holds stands at a place (`storeAt`), and no place that
 holds a handle stands under another. So where each place at which one store
@@ -15,67 +16,13 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
 
-namespace Kernel.HandlePlaces
+namespace Kernel.HandleCells
 
 open HandleCount
 
 variable {o : ObjId}
 
-/-! ## Where a value holds its handles -/
-
-mutual
-theorem ownedAt : ∀ v : Owned, o ∈ v.handles → ∃ l, v.at? l = some (.handle o)
-  | .handle x, h => ⟨[], by
-      have e : o = x := by simpa [Owned.handles] using h
-      rw [e]
-      rfl⟩
-  | .agg _ _ ps, h => by
-    obtain ⟨i, w, l, part, there⟩ := partsAt ps h
-    refine ⟨i :: l, ?_⟩
-    simp only [Owned.at?, part]
-    exact there
-  | .keyed s, h => by
-    obtain ⟨i, w, l, part, there⟩ := sparseAt s h
-    refine ⟨i :: l, ?_⟩
-    simp only [Owned.at?, part]
-    exact there
-  | .int .., h => by simp [Owned.handles] at h
-  | .float .., h => by simp [Owned.handles] at h
-  | .unit, h => by simp [Owned.handles] at h
-
-theorem partsAt : ∀ ps : Parts, o ∈ ps.handles →
-    ∃ i w l, ps.get? i = some (some w) ∧ w.at? l = some (.handle o)
-  | .nil, h => by simp [Parts.handles] at h
-  | .vacant r, h => by
-    obtain ⟨i, w, l, part, there⟩ := partsAt r h
-    exact ⟨i + 1, w, l, part, there⟩
-  | .full v r, h => by
-    rcases List.mem_append.mp (show o ∈ v.handles ++ r.handles from h) with h | h
-    · obtain ⟨l, there⟩ := ownedAt v h
-      exact ⟨0, v, l, rfl, there⟩
-    · obtain ⟨i, w, l, part, there⟩ := partsAt r h
-      exact ⟨i + 1, w, l, part, there⟩
-
-theorem sparseAt : ∀ s : Sparse, o ∈ s.handles →
-    ∃ i w l, s.get i = some w ∧ w.at? l = some (.handle o)
-  | .nil, h => by simp [Sparse.handles] at h
-  | .cell k ps tail, h => by
-    rcases List.mem_append.mp (show o ∈ ps.handles ++ tail.handles from h) with h | h
-    · obtain ⟨i, w, l, part, there⟩ := partsAt ps h
-      refine ⟨k, .agg false 1 ps, i :: l, ?_, ?_⟩
-      · cases ps with
-        | nil => simp [Parts.get?] at part
-        | _ => simp [Sparse.get, Sparse.find?, Sparse.unpack]
-      · simp only [Owned.at?, part]
-        exact there
-    · obtain ⟨i, w, l, part, there⟩ := sparseAt tail h
-      refine ⟨i + (k + 1), w, l, ?_, there⟩
-      have below : ¬ (i + (k + 1) < k) := by omega
-      have other : i + (k + 1) ≠ k := by omega
-      unfold Sparse.get at part ⊢
-      rw [← part]
-      simp only [Sparse.find?, below, other, ↓reduceIte, Nat.add_sub_cancel]
-end
+/-! ## Where a store holds its handles -/
 
 theorem lookup {r : Root} {w : Held} : ∀ {L : List (Root × Held)}, (L.map Prod.fst).Nodup → (r, w) ∈ L →
     (L.find? (·.1 == r)).map (·.2) = some w
@@ -98,7 +45,7 @@ theorem storeAt {s : Store} (unique : Unique s) (has : o ∈ storeHandles s) : �
   have root : s.root? r = some w := lookup unique mem
   cases w with
   | owned v =>
-    obtain ⟨l, there⟩ := ownedAt v has
+    obtain ⟨l, there⟩ := HandlePlaces.owned_path v has
     refine ⟨⟨r, l⟩, ?_⟩
     rw [PlaceFrame.get?_root_owned root, there]
     rfl
@@ -218,4 +165,4 @@ theorem count_le : ∀ (k : Nat) {a b d : Store}, Unique a → Unique b → Uniq
         omega
     · omega
 
-end Kernel.HandlePlaces
+end Kernel.HandleCells

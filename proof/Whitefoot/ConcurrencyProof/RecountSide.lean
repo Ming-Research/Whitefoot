@@ -176,10 +176,9 @@ theorem stepActs_recount {u k w : Machine P} {s : StrandId} (up down : ObjId →
     rw [store, ended]
     congr 1
     cases hw : w.strand? s <;> cases hk : k.strand? s <;> rw [hw, hk] at frames <;> simp at frames
-    · rfl
-    · rw [frames]
+    simp only [frames]
   unfold Machine.stepActs
-  refine congrArg₂ (· ++ ·) (by rw [store]; rfl) ?_
+  refine congr (congrArg HAppend.hAppend (by rw [store]; rfl)) ?_
   rw [show (u.recount up down).strand? s = u.strand? s from rfl]
   cases u.strand? s with
   | none => rfl
@@ -317,7 +316,7 @@ theorem carry (frame : FrameRepeatsRecounted) (premises : CleanupPremises c env)
     members := by rw [rests.members] at members; exact members
     started := fun e he t k ne => (started e he t k).trans (rests.others t ne) }⟩
   · rintro s rfl
-    exact guard_same stepW ag
+    exact guard_same (m := u.recount up down) stepW ag
   · have no : ¬ Both (stepEvents u u') (stepEvents p p') o := fun both => (use.lives both e he).1 k
     obtain ⟨one, two⟩ := created e he o k
     refine ⟨one.trans ?_, two.trans (rests.walks o)⟩

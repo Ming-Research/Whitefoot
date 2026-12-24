@@ -1,6 +1,6 @@
 import Whitefoot.ConcurrencyProof.Guards
 import Whitefoot.ConcurrencyProof.HandleCounts
-import Whitefoot.ConcurrencyProof.HandlePlaces
+import Whitefoot.ConcurrencyProof.HandleCells
 import Whitefoot.ConcurrencyProof.IndependentReads
 
 /-! # A step beside another finds the handles it uses (#1964)
@@ -18,7 +18,7 @@ The count of a live object is the number of handles the machine holds
 atomic statement its strand holds the object for, or ends handles the store
 held (`ends_shape`). Each place where the store held one holds it after the
 step or after the other one (`handleStays`), so the store after the other one
-holds as many as the step ends (`HandlePlaces.count_le`).
+holds as many as the step ends (`HandleCells.count_le`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -26,7 +26,7 @@ machinery over part L1's machine.
 
 namespace Kernel.HandleRoom
 
-open HandleCount HandlePlaces IndependentReads
+open HandleCount HandleCells IndependentReads
 
 variable {C P : Type}
 

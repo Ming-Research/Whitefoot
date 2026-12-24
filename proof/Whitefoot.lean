@@ -305,7 +305,7 @@ import Whitefoot.ConcurrencyProof.Serial
 import Whitefoot.ConcurrencyProof.CleanupSteps
 import Whitefoot.ConcurrencyProof.CleanupMachines
 import Whitefoot.ConcurrencyProof.HandleCounts
-import Whitefoot.ConcurrencyProof.HandlePlaces
+import Whitefoot.ConcurrencyProof.HandleCells
 import Whitefoot.ConcurrencyProof.HandleRoom
 import Whitefoot.ConcurrencyProof.RecountSide
 import Whitefoot.ConcurrencyProof.CleanupOrder
