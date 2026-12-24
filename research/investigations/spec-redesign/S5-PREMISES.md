@@ -80,7 +80,7 @@ controls the relation does not admit are proved excluded.
 | `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `same_ty`, `same_ty_refl` | L3's types and constants | #1880 |
 | `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slot_outside`, `projection_slots` | L3's layouts | #1880 |
 | `sound` | `DerivesSound`: L9's composition | #1205 |
-| `formed` | `CodeFormed`: no statement says the symbolic code of an accepted source is formed | #1881 |
+| `ordered` | `SymCode.Ordered`: no statement says the symbolic code of an accepted source lists its points in an order. That each step is formed is a condition of acceptance (`unformedSteps`) | #1881 |
 | `describes` | `Describes`: no statement. It needs `ReadUse.available`, `ReturnSelectionSource`, `writesAlike`, `shownAlike` and `PlaceApart` at each step | #1881, for executions that take no overlap permission; #893 for the others, once the owner has chosen what SAFE-2 says of them |
 | `stops` | the obligation of each applied row and subscript, derived in a covering state | #1881 |
 
@@ -97,6 +97,7 @@ controls the relation does not admit are proved excluded.
 | `faithful`, `stayLocal` | `RowsStayLocalIn`: no row names a place its frame may not name | #1882 |
 | `faithful`, `counted` | `HandlesCountedIn` at each machine passed. `reached_of_realizes` (`OwnProofs/CountedRuns.lean`) proves it for every realized program, with the agreement of the machines its run reaches, from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType` | proved; #1225: the three premises on rows |
 | `faithful`, `firstFrame` | `FirstFrameTailsIn`: PAR-1 lets no member with a tail transfer overlap | #1882 |
+| `faithful`, `names` | `CopiesUnnamedIn`: no step names a member's copy of a cell. The source's names come from the construct table [GRAM-13], and the names of the copies are reserved to the machine (`machineName`, `Realizes.lean`) | #1882 |
 | `stops`, a member whose step waits | `MembersNeverWait` (L12, proved) excludes it, from `permitted`, `sites` and `stayLocal`; the composition uses it | none |
 | `stops`, every other reason of chapter 12's | that contexts are joined, that statements begin on live objects, and that no row gives one of these texts of its own | #1882 |
 
@@ -151,7 +152,7 @@ owners read their conclusions, and they take these.
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
 | #1881 | `Describes`, `CodeFormed` and `StopsExcluded .operations`, for executions that take no overlap permission | #893: overlapped programs |
-| #1882 | `covered`, `sites`, `stayLocal` and `firstFrame` of `StepsFaithful`, and what `ContextPremises.stops` still says | #1798: `counted`; #827: live objects |
+| #1882 | `covered`, `sites`, `stayLocal`, `firstFrame` and `names` of `StepsFaithful`, and what `ContextPremises.stops` still says | #1798: `counted`; #827: live objects |
 
 No premise has two of these items as its owner. `CodeFormed`,
 `ValuesWellTyped` and `TypeValuesExact` were

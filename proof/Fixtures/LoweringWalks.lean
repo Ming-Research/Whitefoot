@@ -41,6 +41,26 @@ theorem fin_withShape {t : T} {q : Place} {k : Nat → Nat → Row Pt}
     | exact fin_withWords q _ _ fun _ => hk _ _
     | exact hk _ _
 
+theorem fin_readKeyBytes :
+    ∀ (ps : List Place) (k : Prelude.MapKey → Row Pt), (∀ key, RowFinishes Q (k key)) →
+      RowFinishes Q (Row.readKeyBytes ps k)
+  | [], _, hk => hk []
+  | _ :: ps, _, hk => .read _ _ fun h => by
+    cases h with
+    | owned v =>
+      dsimp only
+      split
+      · exact fin_readKeyBytes ps _ fun _ => hk _
+      · exact .outside _
+    | _ => exact .outside _
+
+theorem fin_mapEntry {m bytes : Held} {k : Held → Row Pt} (hk : ∀ h, RowFinishes Q (k h)) :
+    RowFinishes Q (Row.mapEntry m bytes k) := by
+  unfold Row.mapEntry
+  split
+  · exact fin_readKeyBytes _ _ fun _ => hk _
+  · exact .outside _
+
 theorem fin_stepRow {b : Body T} {act : ActId} {sel : Sel} {s : StepR T} {k : Sel → Row Pt}
     (hk : ∀ sel, RowFinishes Q (k sel)) : RowFinishes Q (stepRow b act sel s k) := by
   unfold stepRow
@@ -52,6 +72,9 @@ theorem fin_stepRow {b : Body T} {act : ActId} {sel : Sel} {s : StepR T} {k : Se
     | exact fin_withSym fun _ => fin_withSym fun _ => hk _
     | exact fin_withSym fun _ => fin_withWords _ _ _ fun _ => fin_withShape fun _ _ => hk _
     | exact fin_withSym fun _ => by split <;> first | exact hk _ | exact .outside _
+    | (split
+       · exact .read _ _ fun _ => fin_mapEntry fun _ => by split <;> first | exact hk _ | exact .outside _
+       · exact .outside _)
 
 theorem fin_stepsRow {b : Body T} {act : ActId} :
     ∀ (sel : Sel) (ss : List (StepR T)) (k : Sel → Row Pt), (∀ sel, RowFinishes Q (k sel)) →

@@ -12,8 +12,8 @@ import Whitefoot.FirstCaseDivisionStuck
 /-!
 # Controls of the safety statement
 
-The three theorems of `Safety.lean` are read at points where the answer is
-known.
+The three theorems of `Safety.lean` and what they ask are read at points where
+the answer is known.
 
 - `firstCase_meets`: for the first concurrent case, whose safety and facts
   the kernel proves, the conclusions of the three theorems hold under every
@@ -29,6 +29,9 @@ known.
   base on the entry but the one on what it writes.
 - `shared_startFormed`: a start whose shared object's state meets its type's
   invariant is typed, and one whose state breaks it is refused for that alone.
+- `bodyLocal_not_accepted`: a program that writes through a reference to a
+  binding whose scope has ended has a step its states do not follow, and no
+  judgment accepts it.
 - `wrongOutcome_not_hostMeets`: a host that answers a call with a value of
   another type than its declaration's fails the trusted base's condition.
 -/
@@ -447,6 +450,8 @@ theorem zeroDivision_states :
         zeroDivisionCode.source (codeSym zeroDivisionCode)).isEmpty &&
       (unformedCalls (codeSym zeroDivisionCode)
         (statesOf (codeSym zeroDivisionCode) firstCaseDerives)).isEmpty &&
+      (unformedSteps (codeSym zeroDivisionCode) firstCaseDerives
+        (statesOf (codeSym zeroDivisionCode) firstCaseDerives)).isEmpty &&
       headersPass (codeSym zeroDivisionCode) firstCaseDerives &&
       (callRejections (codeSym zeroDivisionCode) firstCaseDerives).isEmpty &&
       (sourceRejections firstCaseParams zeroDivisionCode.source firstCaseTyping).isEmpty) = true := by
@@ -455,7 +460,7 @@ theorem zeroDivision_states :
 theorem zeroDivision_accepted : (reader zeroDivisionCode).Accepts program := by
   have states := zeroDivision_states
   simp only [Bool.and_eq_true, List.isEmpty_iff] at states
-  obtain ⟨⟨⟨⟨⟨flow, missing⟩, unformed⟩, headers⟩, requirements⟩, contexts⟩ := states
+  obtain ⟨⟨⟨⟨⟨⟨flow, missing⟩, unformed⟩, steps⟩, headers⟩, requirements⟩, contexts⟩ := states
   have record := zeroDivision_record
   simp only [Bool.and_eq_true, List.isEmpty_iff] at record
   exact {
@@ -471,7 +476,7 @@ theorem zeroDivision_accepted : (reader zeroDivisionCode).Accepts program := by
     calls := by
       intro f mem
       exact absurd mem List.not_mem_nil
-    complete := ⟨flow, missing, unformed⟩
+    complete := ⟨flow, missing, unformed, steps⟩
     headers := headersAccepted headers
     requirements := requirements
     states := rfl
@@ -872,6 +877,49 @@ example : StartFormed sharedCells none (sharedStart 5) where
     · intro x v mem
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
       exact ⟨by decide +kernel, by decide +kernel⟩
+
+/-! ## A program with a step its states do not follow -/
+
+/-- The lines of a program that binds a reference again on one branch, to
+`target`, and writes through it after the branch. -/
+def reboundLines (target : String) : List String := [
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let first = 1_u64;",
+  "  let slot = &first;",
+  "  if first <= 2_u64 {",
+  "    let inner = 2_u64;",
+  "    set slot = &" ++ target ++ ";",
+  "  }",
+  "  set slot^ = 5_u64;",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"
+]
+
+/-- The branch's own binding, which is gone where the write is [REF-1]. -/
+def bodyLocalItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes (reboundLines "inner")))
+
+def bodyLocalCode : SourceCodeK :=
+  { source := readSource (.node "program" (CTree.toTreeList bodyLocalItems)), params := firstCaseParams }
+
+/-- The points of a code's program whose step is not formed. -/
+def stepsUnformed (c : SourceCodeK) : List SPt :=
+  unformedSteps (codeSym c) firstCaseDerives (statesOf (codeSym c) firstCaseDerives)
+
+theorem bodyLocal_unformed : (stepsUnformed bodyLocalCode).isEmpty = false := by
+  decide +kernel
+
+/-- The write has no place, so its step is not formed and the program is not
+accepted. -/
+theorem bodyLocal_not_accepted : ¬ (reader bodyLocalCode).Accepts program := by
+  intro accepts
+  have none_ : stepsUnformed bodyLocalCode = [] := accepts.complete.2.2.2
+  have some_ := bodyLocal_unformed
+  rw [none_] at some_
+  cases some_
+
+-- Bound to the place it already has, every step is formed.
+#guard (stepsUnformed ({ source := readSource (.node "program" (judgedItems (linesBytes (reboundLines "first"))))
+                         params := firstCaseParams } : SourceCodeK)).isEmpty
 
 /-! ## A host that answers with a value of another type -/
 

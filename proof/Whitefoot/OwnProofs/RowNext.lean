@@ -33,6 +33,8 @@ that the target exists.
 
 namespace Kernel
 
+variable {kw : KeyWidths}
+
 section
 variable {P : Type}
 
@@ -490,7 +492,7 @@ structure TransferRow (P Ty : Type) [DecidableEq Ty] where
   names : ∀ x t mode, (x, t, mode) ∈ c.body.params → machineName x = false
   run : execRow reach row m.store [] = .ok store es (.goto next)
   matchesRow : accessesMatch c.tc val m.store stores act [] (RowEvent.accesses es)
-    (evAccesses c a 0 (.transfer fn c.body.params.length)) = true
+    (evAccesses (keyWidths val) c a 0 (.transfer fn c.body.params.length)) = true
   binds : ∀ x t, (x, t, .ref) ∈ c.body.params → ∀ u v, RowEvent.access u v ∈ es →
     u.place = Place.binding act x → u.claim = false
   entry : entryHeld c store act [.transfer fn c.body.params.length] = true
@@ -767,7 +769,7 @@ private theorem matched {tc : TypeCells Ty} {val : Valuation} {st : Store} {bf :
 omit [DecidableEq Ty] in
 private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st now : Store} {act : ActId}
     {u : Access} {k : AccessKind} {y : String}
-    (h : accessMatches tc val st now act [] u ⟨k, [bindingLoc y], false, none⟩ = true) :
+    (h : accessMatches tc val st now act [] u ⟨k, [bindingLoc y], false, none, none⟩ = true) :
     u.kind = k ∧ u.place = Place.binding act y := by
   simp only [accessMatches, Bool.and_eq_true, List.any_cons, List.any_nil, Bool.or_false] at h
   exact ⟨beq_iff_eq.mp h.1.1.1,
@@ -808,8 +810,8 @@ theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
 
 private theorem consumes (hi : i < d.c.body.params.length) :
     ∃ u ∈ RowEvent.accesses d.es, u.place = Place.binding d.act (tempName "arg" i) := by
-  have hm : (⟨.consume, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty) ∈
-      evAccesses d.c d.a 0 (.transfer d.fn d.c.body.params.length) :=
+  have hm : (⟨.consume, [bindingLoc (tempName "arg" i)], false, none, none⟩ : SAccess Ty) ∈
+      evAccesses (keyWidths d.val) d.c d.a 0 (.transfer d.fn d.c.body.params.length) :=
     List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, List.mem_cons_self⟩
   obtain ⟨u, hu, _, ok⟩ := (matched d.matchesRow).2 _ hm
   exact ⟨u, hu, (at_binding ok).2⟩
@@ -817,8 +819,8 @@ private theorem consumes (hi : i < d.c.body.params.length) :
 private theorem writes (hp : (x, t, .ref) ∈ d.c.body.params) :
     ∃ u ∈ RowEvent.accesses d.es, u.place = Place.binding d.act x := by
   obtain ⟨_, j, _, hj⟩ := d.param hp
-  have hm : (⟨.write, [bindingLoc x], false, none⟩ : SAccess Ty) ∈
-      evAccesses d.c d.a 0 (.transfer d.fn d.c.body.params.length) := by
+  have hm : (⟨.write, [bindingLoc x], false, none, none⟩ : SAccess Ty) ∈
+      evAccesses (keyWidths d.val) d.c d.a 0 (.transfer d.fn d.c.body.params.length) := by
     simp only [evAccesses]
     refine List.mem_flatMap.mpr ⟨j, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1, ?_⟩
     rw [hj]
