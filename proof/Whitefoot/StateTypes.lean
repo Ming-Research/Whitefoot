@@ -163,7 +163,7 @@ def reachedTy (base : Option σ.Ty) (held : Bool) (path : SPath) : Option σ.Ty 
 /-- The type of a place at a position, `rootTy` giving each binding's, where
 its form fixes one: what its path reaches, which is none where the setting
 does not know a step. -/
-def placeTy (rootTy : String → Option σ.Ty) (f : SourceFn) (pos : SPos) (p : Tree) : Option (Option σ.Ty) :=
+def selectedTy (rootTy : String → Option σ.Ty) (f : SourceFn) (pos : SPos) (p : Tree) : Option (Option σ.Ty) :=
   (placeParts f pos p).map fun (b, held, path) => reachedTy (rootTy b) held path
 
 /-- The place an expression borrows, where it borrows no run. -/
@@ -183,7 +183,7 @@ def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (cal
 each binding's: a comparison's and a truth row's is `Bool`; any other infix
 row's its left operand's [OP-17]; a call's its callee's declared result
 [CALL-6]; an exchange's `unit`; a literal's its spelling's; and a place's what
-it reaches (`placeTy`).
+it reaches (`selectedTy`).
 
 The outer option is none where the form fixes no type, and the inner one
 where it fixes one that the reading does not give, which `TypesRead` refuses.
@@ -206,7 +206,7 @@ def fixedType (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (root
     match literalValue t with
     | .ok v => some (sp.litTy v)
     | .error _ => none
-  | [.node "atom" [.leaf _, p]] | [.node "atom" [p]] => placeTy rootTy f pos p
+  | [.node "atom" [.leaf _, p]] | [.node "atom" [p]] => selectedTy rootTy f pos p
   | _ => none
 
 /-- The bindings a statement introduces, each with the type its form gives
@@ -427,12 +427,12 @@ theorem TypesRead.parameter_place {src : Source} {prm : RowParams} {sp : SourceS
   have fixed : fixedType prm sp src rootTy f pos (placeExpr (.node "place" ks)) =
       some (reachedTy (some ty) held path) := by
     have read : fixedType prm sp src rootTy f pos (placeExpr (.node "place" ks)) =
-        placeTy rootTy f pos (.node "place" ks) := by
+        selectedTy rootTy f pos (.node "place" ks) := by
       first
         | rfl
         | simp [fixedType, placeExpr, Tree.kids]
     rw [read]
-    unfold placeTy
+    unfold selectedTy
     rw [hp, ← root]
     rfl
   have hm : (reachedTy (some ty) held path, sp.exprTy f pos (placeExpr (.node "place" ks))) ∈
