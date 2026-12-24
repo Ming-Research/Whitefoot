@@ -38,12 +38,12 @@ condition of acceptance.
 | `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
 | `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
 | `realizes`, `CreationsWalkTheirType`, `SharedStates` | the rows of a creation and an atomic statement | #1225 |
-| `realizes`, `CapturesKept`, the identities of loop heads | `HeadDescriptionSelects`, for holders of one place, and `HeadIdentitiesKept` (L8, proved), where the two views describe the same targets | #1877: that they do |
+| `realizes`, `CapturesKept`, the identities of loop heads | `HeadDescriptionSelects`, for holders of one place, and `HeadIdentitiesKept` (L8, proved). The first takes that the two views, chapter 7's and chapter 8's, describe the same targets (`DescribesTarget`). The second takes that the state at each head covers its arrivals, which `StepStaysCovered` (L8, open) concludes, and `TransfersFormed` | none yet: that the two views describe the same targets; #1910: `TransfersFormed` |
 | `realizes`, `CapturesKept`, the symbols a formation captures (`Sym.at`) | the rows of a formation, each with symbols of its own | #1225 |
 | `realizes`, `CapturesKept`, the paths a loop head's summary holds no separate offsets of (a run's two ends, a cover's anchor, and paths below a captured range, a captured element or a whole parameter), and its form as a function of the machine and the frame | no statement; the two proved ones speak of the arrivals of a run | #1880 |
 | the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
 | `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
-| `holds` | `ProvesHoldsOfCover` (L8, proved) from its five premises: `RunningCovered`, `LocalDerivationSound`, `QueryAgrees`, `LocalValuesSound` and `HeadersAgree` (below) | #1880; #1877 for `HeadersAgree` |
+| `holds` | `ProvesHoldsOfCover` (L8, proved) from its five premises: `RunningCovered`, `LocalDerivationSound`, `QueryAgrees`, `LocalValuesSound` and `HeadersAgree` (below) | #1880; no item yet for `HeadersAgree` |
 | `constants` | L3's folded constants | #762 |
 | `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
 | `headers` | `HeadersMatchTheirStatements`: an atomic statement's header is read-only as its handle is, and its guard's reads are the statement's; `controlMatches` compares neither | #1225 |
@@ -137,7 +137,7 @@ owners read their conclusions, and they take these.
 | `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1880 |
 | `LocalDerivationSound` | `stateDerivationSound`, at the frames of the run, given that each reference read points where the state records (`FrameSources`) | #1880 |
 | `LocalValuesSound` | `localValuesSound` | proved (#1205) |
-| `HeadersAgree` | `headAnswersAgree`, given the identities' integers (`identityVal`) and that the described range has the length the holder captured | #1877 |
+| `HeadersAgree` | `headAnswersAgree`, given the identities' integers (`identityVal`) and that the described range has the length the holder captured | none yet |
 | `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1880 |
 | `CellsAccumulate`, `CellsLawfulIn` | `siteCode_cellsAccumulate` and `siteCode_cellsLawfulIn` for every `SiteCode`, whose sites list no cells | none |
 

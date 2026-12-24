@@ -106,18 +106,20 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   that reaches one. Of `CapturesKept`, `HeadDescriptionSelects` and
   `HeadIdentitiesKept` prove what it asks of the identities of loop heads,
   read from the state (`identityVal`), where the two views describe the same
-  targets and the holder holds one place. It is still owed for the symbols a formation captures
+  targets, the state at each head covers its arrivals (`StepStaysCovered`,
+  open) and the holder holds one place. It is still owed for the symbols a
+  formation captures
   (`Sym.at`), which need that the lowering gives each formation its own; for
   the paths a summary holds no separate offsets of, a run's two ends, a
   cover's anchor and those below a captured range, a captured element or a whole
   parameter; and as a
   function of the machine and the frame, where those statements speak of a
-  run. #762 reads both views from one source, #1877 owes the map between them
-  and that they describe the same targets, and #1225 the symbols of
-  formations. #1880 owes the other two parts.
+  run. #762 reads both views from one source, #1225 owes the symbols of
+  formations and #1880 the other two parts. No item owes yet that chapter 7's
+  descriptions and the state's summaries have the same targets.
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
-  #762 reads and #1877 connects).
+  #762 reads. No item owes its premise `HeadersAgree` yet).
 - `constants`: the code gives each named constant a value of its declared
   type (part L3, #762) [CONST-2].
 - `attempts`: each access a row attempts, whether or not it completes, is its
