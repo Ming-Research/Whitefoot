@@ -69,12 +69,12 @@ theorem bind_idle (act : ActId) (args : List (String × Held)) : ∀ k ∈ bindE
   | some ts =>
     simp [ht] at h
     subst h
-    exact ⟨fun _ => rfl, nofun⟩
+    exact ⟨fun _ => rfl, by nofun⟩
 
 theorem end_idle {P : Type} (x : Machine P) (act : ActId) : ∀ k ∈ activationEnd x act, Idle k := by
   intro k hk
   obtain ⟨roots, rfl⟩ := activationEnd_scope hk
-  exact ⟨fun _ => rfl, nofun⟩
+  exact ⟨fun _ => rfl, by nofun⟩
 
 /-! ## The operations of a step -/
 
@@ -91,7 +91,7 @@ theorem write {v : Held} (h : Adds R m n) (idle : ∀ k, Idle k → R k)
   refine (h.store _).emit fun k hk => ?_
   rcases ofWrite_kinds k hk with rfl | ⟨r, ts, b, rfl⟩
   · exact idle _ (idle_write hd.2)
-  · exact idle _ ⟨fun _ => rfl, nofun⟩
+  · exact idle _ ⟨fun _ => rfl, by nofun⟩
 
 theorem write_admitted {v : Held} (ok : lifecycleWrite n s hs p v = .ok u) :
     ({ kind := .write, place := p } : Access).admitted hs = true := by
@@ -136,7 +136,7 @@ theorem launch {y o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReac
     · rfl
     · intro k hk
       rcases List.mem_cons.mp hk with rfl | hk
-      · exact idle _ ⟨fun _ => rfl, nofun⟩
+      · exact idle _ ⟨fun _ => rfl, by nofun⟩
       · exact idle _ (bind_idle _ _ k hk)
 
 theorem endOne {x : ObjId} {dest : Option Place} {ps : List Pending} (h : Adds R m n)
@@ -169,7 +169,7 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} (h : 
   have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }, Idle k := by
     intro k hk
     obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
-    exact ⟨fun _ => rfl, nofun⟩
+    exact ⟨fun _ => rfl, by nofun⟩
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -265,7 +265,7 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
     repeat' split at ok
     all_goals first
       | contradiction
-      | (cases ok; exact (h.finish _).emit (one ⟨fun _ => rfl, nofun⟩))
+      | (cases ok; exact (h.finish _).emit (one ⟨fun _ => rfl, by nofun⟩))
       | (rename_i hw; cases ok; exact (write h idle hw).set _)
       | (cases ok; exact (lastReturn h idle _ _).set _)
       | (cases ok; exact h.set _)
@@ -286,7 +286,7 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
     refine Adds.set (Adds.emit (Adds.counts ?_ _ _) fun k hk => ?_) _
     · exact Adds.same h rfl
     rcases List.mem_cons.mp hk with rfl | hk
-    · exact idle _ ⟨fun _ => rfl, nofun⟩
+    · exact idle _ ⟨fun _ => rfl, by nofun⟩
     · exact binds _ _ k hk
   | join next =>
     simp only [applyControl] at ok
@@ -346,7 +346,7 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
     apply Adds.set
     split
     · exact h
-    · exact h.emit (one ⟨fun _ => rfl, nofun⟩)
+    · exact h.emit (one ⟨fun _ => rfl, by nofun⟩)
   | atomicBegin k hd next =>
     simp only [applyControl] at ok
     split at ok
@@ -397,14 +397,14 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
     · split at ok
       · contradiction
       · cases ok
-        exact ((h.counts _ _).emit (one ⟨fun _ => rfl, nofun⟩)).set _
+        exact ((h.counts _ _).emit (one ⟨fun _ => rfl, by nofun⟩)).set _
     · split at ok
       · contradiction
       · rename_i first
         split at ok
         · rename_i last
           cases ok
-          exact (write (writes ((h.counts _ _).emit (one ⟨fun _ => rfl, nofun⟩)) idle first) idle last).set _
+          exact (write (writes ((h.counts _ _).emit (one ⟨fun _ => rfl, by nofun⟩)) idle first) idle last).set _
         · contradiction
   | input dest next =>
     simp only [applyControl] at ok
@@ -420,7 +420,7 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
     · cases ok
       refine Adds.counts (Adds.emit (h.finish _) fun k hk => ?_) _ _
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-      rcases hk with rfl | rfl <;> exact idle _ ⟨fun _ => rfl, nofun⟩
+      rcases hk with rfl | rfl <;> exact idle _ ⟨fun _ => rfl, by nofun⟩
 
 end
 
@@ -619,7 +619,7 @@ theorem row_events {f : Frame P} {callers : List (Frame P)} {store : Store} {evs
       (fun b hb => row_seen hb), .inr (.inl clean)⟩
     rw [parts]
     simp [RowEvent.accesses]
-  | refBind r ts sup => exact .idle ⟨fun _ => rfl, nofun⟩
+  | refBind r ts sup => exact .idle ⟨fun _ => rfl, by nofun⟩
 
 /-- The machine a row leaves, before its control. -/
 theorem row_lists (recs : m.record = true) (y : StrandId) (store : Store) (evs : List RowEvent)
@@ -774,7 +774,7 @@ theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : Lis
         | (cases done; exact changed)
         | exact endMany changed (fun o => .inr (.inr ⟨o, rfl⟩)) done
         | (refine endMany (Adds.emit changed fun k hk => ?_) (fun o => .inr (.inr ⟨o, rfl⟩)) done
-           exact .inr (.inl (single ⟨fun _ => rfl, nofun⟩ k hk)))
+           exact .inr (.inl (single ⟨fun _ => rfl, by nofun⟩ k hk)))
     refine pathOfAdds (adds.set _) fun before k all hk => ⟨?_, .inr (.inl (clean_of ?_ all))⟩
     · rcases hk with rfl | hk | ⟨o, rfl⟩
       · exact .release owes
@@ -924,7 +924,7 @@ theorem strandPath {es : List Effect} (recs : m.record = true) (hs : m.strand? s
       · split at raw
         · rename_i hw
           cases raw
-          exact idlePath ((write ((Adds.refl m).emit (single ⟨fun _ => rfl, nofun⟩)) (fun _ g => g) hw).set _)
+          exact idlePath ((write ((Adds.refl m).emit (single ⟨fun _ => rfl, by nofun⟩)) (fun _ g => g) hw).set _)
         · cases raw
     | joining ids cells next =>
       simp only [stepStrand, hend, look, active, room, hp, hm, Bool.false_eq_true, ↓reduceIte] at raw
@@ -972,7 +972,7 @@ theorem produced (ok : produceStep env m s = some n) : Adds Idle m n := by
     cases made
     cases ok
     obtain ⟨new, tr, each⟩ : Adds Idle m u :=
-      writes ((Adds.refl m).emit (single ⟨fun _ => rfl, nofun⟩)) (fun _ g => g) hpairs
+      writes ((Adds.refl m).emit (single ⟨fun _ => rfl, by nofun⟩)) (fun _ g => g) hpairs
     refine ⟨_, Machine.markHost_append tr, fun e he => ?_⟩
     obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
     exact each e' he'
@@ -1014,7 +1014,7 @@ theorem sources {src : StepSource} (reach : Reaches c env (Machine.start c) m)
     · obtain ⟨_, tr, _⟩ := StepCounts.terminated recs step
       refine .inr ⟨_, tr, fun e he => ?_⟩
       rw [List.mem_singleton.mp he]
-      exact ⟨fun _ => rfl, nofun⟩
+      exact ⟨fun _ => rfl, by nofun⟩
     · cases step
 
 end
