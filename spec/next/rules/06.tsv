@@ -23,7 +23,7 @@ FN-6	all	keep	FN-6	S3	its examples of closed terms become a fenced example; it s
 -	-	new	FN-12	S3	a limit on the instances that one module's written applications multiply into: 16 argument lists at a declaration for each open application on the way, judged in each module's check and never at composition; it turns the nine-level doubling chain of fn2-pos-nine-levels-of-two-wrappers from accept to reject (research/investigations/generic-expansion/LIMIT.md)
 OP-9	all	keep	OP-9	S3	the layout ceilings become a column of the type property table
 OP-16	all	keep	OP-16	S3	its list of types with `==` becomes a column of the type property table
--	-	new	TYPE-12	S3	the type property table; the Subscript cell `key` gives a byte-run reference's entry, `Option<V>`, and leaves a subscript by a key-set place to PRE-1, which states the reference it forms (#1043)
+-	-	new	TYPE-12	S3	the type property table
 DIAG-1	139-149	merge	TYPE-6	S3	role ownership, role classes and the role and subtoken ordinals
 DIAG-1	154-155	merge	TYPE-6	S3	a role's coordinate; line 155 (the node an event names) is DIAG-1's declaration and use designators and is dropped
 DIAG-1	157-177	merge	TYPE-6	S3	the inventory: its five conditions in order with their payloads, TYPE-6 conditions 1 to 5, a reserved name and a binder that is not fresh being TYPE-6's own; line 164's least key is DIAG-4's and the first condition at that event TYPE-6's; line 175's citation of INV-1 for an invariant name becomes TYPE-6's sentence that a collision another rule's text states is that rule's; stage inventory, at the declaration

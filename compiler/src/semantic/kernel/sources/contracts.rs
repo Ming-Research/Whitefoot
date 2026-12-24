@@ -773,7 +773,7 @@ pub(crate) fn unrecorded_requirement(
                         };
                         walk.draft(state, derivation, at, DraftKind::MovedRequirementReads, formed)?;
                     }
-                    // A map's key selects an entry and owes no bound [SHARE-1].
+                    // A map's key selects an entry and owes no bound [TYPE-12].
                     Err(Unsupported::NoInstruction) => {}
                     Err(unsupported) => walk.sources.unformed.push(unsupported),
                 }
@@ -1053,7 +1053,7 @@ pub(crate) fn relation_bounds(
 /// [OP-4, REL-4] what `subscript` owes where `binder` reads it: its offset
 /// lies below the length of what it subscripts, and an offset that is no one
 /// value is also at least zero. `None` where what it subscripts has no
-/// length, as a map, whose key selects an entry [SHARE-1].
+/// length, as a map, whose key selects an entry [TYPE-12].
 pub(crate) fn subscript_bound(
     binder: &Binder<'_>,
     state: &mut State<'_>,
@@ -1648,7 +1648,7 @@ fn contract_at_exit(
         Ok(FormedRelation::Plain(relation)) => {
             for subscript in &contract.subscripts {
                 match relation_bounds(walk, state, &binder, RelationPlace::Postcondition, contract, subscript, &assuming)? {
-                    // A map's key selects an entry and owes no bound [SHARE-1].
+                    // A map's key selects an entry and owes no bound [TYPE-12].
                     Err(Unsupported::NoInstruction) => {}
                     formed => reads.push((subscript.node.clone(), formed)),
                 }

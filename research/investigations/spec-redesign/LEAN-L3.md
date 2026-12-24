@@ -8604,9 +8604,7 @@ The type model accepted the forms below. Each is a control in
   (TYPE-10).
 - **A key set's entries.** `&m^[ks]` with a key set `ks` was typed as one
   entry, `&Option<V>`. `subscriptType` now reads whether the offset is a key
-  set and gives `Entries<V>` (PRE-1). The draft's legend of the Subscript
-  cell `key` gave `Option<V>` for either offset, and now leaves the key set's
-  case to PRE-1.
+  set and gives `Entries<V>`, as the Subscript cell `key` and PRE-1 state.
 - **Where a run selector or a key-set offset stands.** A segment or a page
   that was read, assigned or ranged over was accepted or given to TYPE-7, and
   so was a map read by a key set. `positionFault` states the uses OP-4 admits,

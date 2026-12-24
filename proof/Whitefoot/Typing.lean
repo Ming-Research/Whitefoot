@@ -448,7 +448,7 @@ def offsetMT : Ty → MT
   | .run p e => .ref (.run p e)
   | t => .owned t
 
-/-- Whether an offset is a key-set place [SHARE-2]. -/
+/-- Whether an offset is a key-set place [OP-4]. -/
 def MT.isKeySet : MT → Bool
   | .owned t => t == keySetTy
   | _ => false
@@ -2118,7 +2118,7 @@ def declTy (cx : TCtx) : TM TCtx := do
   judgeWrites last
   pure last
 
--- spec FN-2 cf0eb184c18db9af
+-- spec FN-2 07534810e7f6d4a9
 /-- Typing's state at the end of a declaration: every rejection it gives,
 with its stage, and every use whose owner it gives; and the context its
 body's walk ends in. -/
