@@ -790,9 +790,22 @@ def Env.computed (E : Env σ) (n : SNode σ) : Bool :=
     | .val (.row r [a, b]) => (σ.rowCmp r).isSome && E.st.isVal a && E.st.isVal b
     | _ => false
 
+/-- What one alternative of a read through a reference says where it is the
+one taken: its target's condition, and, where it reads a version along a path
+of the read's type, that the read holds the integer there. -/
+def Env.choiceTr (E : Env σ) (x : Affine) (ty : σ.Ty) (r : RefRead) : Tr σ Lit := do
+  let c ← condTr E r.target.cond
+  if r.source.isNone && E.reaches r.version r.path ty then do
+    let v ← E.ver (.node r.version)
+    let p ← pathTr E r.path
+    let a ← E.key (.read v p)
+    return Der.bandAll (c ++ [.eq (x - Affine.var a)])
+  else return Der.bandAll c
+
 /-- What a node's definition says of its integers with no version written: a
-literal's value, a measure's, the tag of a construction, and the atom that
-stands for the tag of a computed truth value. -/
+literal's value, a measure's, the tag of a construction, the atom that
+stands for the tag of a computed truth value, and, of a read through a
+reference that has a value, that one of its alternatives gives it. -/
 def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
   match n.kind with
   | .val (.lit (.int b s z)) =>
@@ -818,6 +831,13 @@ def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       let v ← E.ver (.node n.name)
       let a ← E.endAt {} v [] .tag
       return [.eq (Affine.var a - Affine.var (← E.key (.truth n.name)))]
+    else .ok []
+  | .val (.refRead reads _) =>
+    if E.valued [] n.name && (defaultHeld σ n.ty).isSome then do
+      let v ← E.ver (.node n.name)
+      let a ← E.key (.read v [])
+      let ds ← reads.mapM (E.choiceTr (Affine.var a) n.ty)
+      return [Der.borAll ds]
     else .ok []
   | _ => .ok []
 
@@ -883,9 +903,14 @@ def presentTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
 /-! ## The obligation -/
 
 /-- What the types of the names known to hold values of theirs state, and that
-they hold one. -/
+they hold one; and what the types of the names read as the frame binds them
+state, since what it binds one to lies in its type's range whether or not the
+value exists. -/
 def typedFacts (E : Env σ) : Tr σ (List Lit) := do
-  let rs := E.typed.flatMap fun x => match E.st.node? x with
+  let raws := E.vers.filterMap fun k => match k with
+    | .raw x => some x
+    | _ => none
+  let rs := (E.typed ++ raws).flatMap fun x => match E.st.node? x with
     | some ⟨_, .val _, ty⟩ => (typeFacts σ x ty).filterMap fun s => match s with
       | .rel r => some r
       | .range _ => none

@@ -301,6 +301,57 @@ theorem Base.computed_ok (B : Base E v entry now hist) {name r : String} {args :
     exact ⟨x, y, op, wx, wy, w, rfl, hop, h2, h3, h9, h11, h8, Growing.contentValue_of hh⟩
   · cases hm
 
+theorem tr_mapM_of {α β : Type} {g : α → Tr σ β} : ∀ {xs : List α} {ws : List β}, xs.mapM g = .ok ws →
+    ∀ {x : α}, x ∈ xs → ∃ w ∈ ws, g x = .ok w
+  | [], _, _, _, hx => by cases hx
+  | y :: xs, ws, h, x, hx => by
+    rw [List.mapM_cons] at h
+    obtain ⟨w0, hw, h⟩ := bind_ok h
+    obtain ⟨ws', hws, h⟩ := bind_ok h
+    cases pure_ok h
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact ⟨w0, List.mem_cons_self, hw⟩
+    · obtain ⟨w, h1, h2⟩ := tr_mapM_of hws hx
+      exact ⟨w, List.mem_cons_of_mem _ h1, h2⟩
+
+/-- The alternative a read through a reference takes holds what it says. -/
+theorem Base.choice_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
+    {n : SNode σ} (hn : n ∈ E.st.nodes) {w : Owned} (hw : contentValue (evalAll σ v E.st) n.name = some w)
+    {x : Nat} {a : Der.Atom} (hver : E.ver (.node n.name) = .ok x) (ha : E.key (.read x []) = .ok a) {r : RefRead}
+    (hsel : r.target.selected v (evalAll σ v E.st) = true)
+    (hcon : r.content σ v (evalAll σ v E.st) E.st.tyOf = some (.owned w)) {d : Lit}
+    (h : E.choiceTr (Affine.var a) n.ty r = .ok d) : d.holds J := by
+  unfold Env.choiceTr at h
+  obtain ⟨c, hc, h⟩ := bind_ok h
+  unfold RefTarget.selected at hsel
+  have hcond : ∀ l ∈ c, Lit.holds J l := (B.cond_iff hJ hc).2 (Bool.and_eq_true_iff.1 hsel).1
+  split at h
+  · next hs =>
+    rw [Bool.and_eq_true] at hs
+    obtain ⟨m, hm, h⟩ := bind_ok h
+    obtain ⟨p, hp, h⟩ := bind_ok h
+    obtain ⟨b, hb, h⟩ := bind_ok h
+    cases pure_ok h
+    refine holds_and.2 fun l hl => ?_
+    rcases List.mem_append.1 hl with hl | hl
+    · exact hcond l hl
+    · rw [List.mem_singleton.1 hl]
+      obtain ⟨t, ht, hpt⟩ := reaches_ok B.laws hs.2
+      have hsrc := Option.isNone_iff_eq_none.1 hs.1
+      have hr : readContent σ (evalAll σ v E.st) E.st.tyOf r.version r.path = some (.owned w) := by
+        unfold RefRead.content at hcon
+        rw [hsrc] at hcon
+        exact hcon
+      have h2 := B.read_mem ht hpt hr (B.pathTr_val hJ hp) []
+      rw [List.append_nil] at h2
+      have h3 : J.val b = E.versMem v (evalAll σ v E.st) m (p.map (Der.Step.val J.val)) := B.key_val hJ hb
+      rw [Env.mem_ok v _ hm] at h3
+      refine eq_holds ?_
+      rw [Der.Affine.eval_var, Der.Affine.eval_var, B.node_read hJ hver ha, B.mem_content hn hw [], h3]
+      exact h2.symm
+  · cases pure_ok h
+    exact holds_and.2 hcond
+
 /-- What a node's definition says of its integers holds. -/
 theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {n : SNode σ}
     (hn : n ∈ E.st.nodes) {ls : List Lit} (h : nodeFacts E n = .ok ls) : ∀ l ∈ ls, l.holds J := by
@@ -396,6 +447,38 @@ theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
       have hl := labelAt_spec hk
       rw [leaf_end hk (by simp only [partStep, hl])]
       simp only [endLeaf, hl, Option.bind_some]
+    · cases h
+      intro l hl
+      cases hl
+  · next reads selection =>
+    split at h
+    · next hc =>
+      rw [Bool.and_eq_true] at hc
+      obtain ⟨n, hver, h⟩ := bind_ok h
+      obtain ⟨a, ha, h⟩ := bind_ok h
+      obtain ⟨ds, hds, h⟩ := bind_ok h
+      cases pure_ok h
+      intro l hl
+      rw [List.mem_singleton.1 hl]
+      obtain ⟨h0, hh0⟩ := Option.isSome_iff_exists.1
+        (B.valued_content (c := []) rfl hn (sv := .refRead reads selection) rfl hc.1)
+      have hh1 : frameHeld σ (evalAll σ v E.st) ⟨name, .val (.refRead reads selection), ty⟩ = some h0 := by
+        unfold frameHeld
+        rw [hh0]
+      obtain ⟨w, rfl⟩ := owned_of_default hc.2 (B.held_inRange hn (sv := .refRead reads selection) rfl hh1)
+      have h1 := Growing.val_content B.wf hn (sv := .refRead reads selection) rfl hh0
+      simp only [nodeContent] at h1
+      split at h1
+      · next r hf =>
+        have hr : r ∈ reads.filter (RefRead.selected (selection.origin v.took) v (evalAll σ v E.st)) := by
+          rw [hf]
+          exact List.mem_singleton.2 rfl
+        obtain ⟨hr, hsel⟩ := List.mem_filter.1 hr
+        unfold RefRead.selected at hsel
+        obtain ⟨d, hd, hd'⟩ := tr_mapM_of hds hr
+        exact holds_or.2 ⟨d, hd, B.choice_holds hJ hn (Growing.contentValue_of hh0) hver ha
+          (Bool.and_eq_true_iff.1 hsel).2 h1 hd'⟩
+      · cases h1
     · cases h
       intro l hl
       cases hl

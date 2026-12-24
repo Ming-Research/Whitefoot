@@ -3995,8 +3995,10 @@ def inv : LocalInvariant :=
 #guard st.WellFormed && covered st a v
 #guard frameReads stSetting (pointFrame stSetting st v a) (st.readsFor [.rel inv.rel])
 #guard !heldAt stSetting st a ["N"]
-#guard (owedAtInvariant inv).all (derives st)
-#guard (problems (st.localInvariant derives inv "bounded") a v).any (·.endsWith "names a value with no content")
+-- The one derivation refuses a read of a name that a constant has too. Under
+-- one that does not, the invariant's fact names a value with no content.
+#guard !(owedAtInvariant inv).any (derives st)
+#guard (problems (st.localInvariant (fun _ _ => true) inv "bounded") a v).any (·.endsWith "names a value with no content")
 
 def kept : ArrivalAt stSetting := { a with store := a.entry }
 #guard covered entered kept v && heldAt stSetting entered kept ["N"]

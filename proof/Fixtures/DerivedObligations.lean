@@ -165,13 +165,14 @@ clause, or by the write. -/
 
 namespace Filled
 
+def filled : RangeClause :=
+  { name := "filled", binders := [{ var := "k", lo := lit 0, hi := len (n "result") }], guards := [],
+    concl := [.cmp .eq (at_ "result" "k") (n "value")] }
 def call : CallInfo stSetting :=
   { callee := "array_filled",
     contract := { params := ["value"], result := "result", requires := [],
                   ensures := [{ route := none, body := .rel (.cmp .eq (len (n "result")) (lit 4)) },
-                    { route := none, body := .range
-                      { name := "filled", binders := [{ var := "k", lo := lit 0, hi := len (n "result") }], guards := [],
-                        concl := [.cmp .eq (at_ "result" "k") (n "value")] } }] },
+                              { route := none, body := .range filled }] },
     ctx := { params := [("value", u64)], results := [("result", .arr u64)] },
     values := [("value", "two")], result := "filled", resultTy := .arr u64, site := "call array_filled" }
 

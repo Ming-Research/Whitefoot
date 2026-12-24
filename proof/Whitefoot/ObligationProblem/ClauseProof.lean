@@ -1,4 +1,5 @@
 import Whitefoot.ObligationProblem.FactProof
+import Whitefoot.StateProof.ReadMap.Clause
 
 /-!
 # Range clauses of a problem
@@ -54,7 +55,7 @@ theorem atTuple_low (hv : ∀ w ∈ s.vars, localBase ≤ w.atom) (hr : ∀ r �
     cases h : (s.vars.zip xs).find? (fun p => p.1.atom == a) with
     | none => rfl
     | some p =>
-      have h1 := beq_iff_eq.1 (List.find?_some h)
+      have h1 : p.1.atom = a := by simpa using List.find?_some h
       have h2 := hv p.1 (List.of_mem_zip (List.mem_of_find?_eq_some h)).1
       exact absurd (h1 ▸ h2) (Nat.not_le.2 ha)
   · rw [readVals_eq, readVals_keys, List.map_nil, List.nil_append]
@@ -353,19 +354,6 @@ end Has
 
 /-! ## Bound variables -/
 
-theorem tr_mapM_of {α β : Type} {g : α → Tr σ β} : ∀ {xs : List α} {ws : List β}, xs.mapM g = .ok ws →
-    ∀ {x : α}, x ∈ xs → ∃ w ∈ ws, g x = .ok w
-  | [], _, _, _, hx => by cases hx
-  | y :: xs, ws, h, x, hx => by
-    rw [List.mapM_cons] at h
-    obtain ⟨w0, hw, h⟩ := bind_ok h
-    obtain ⟨ws', hws, h⟩ := bind_ok h
-    cases pure_ok h
-    rcases List.mem_cons.1 hx with rfl | hx
-    · exact ⟨w0, List.mem_cons_self, hw⟩
-    · obtain ⟨w, h1, h2⟩ := tr_mapM_of hws hx
-      exact ⟨w, List.mem_cons_of_mem _ h1, h2⟩
-
 theorem num_int {E : Env σ} {C : Ctx} {g : RelFrame σ.toRelSetting} {J : Interp} {r : Res σ} {e : Affine} {t : Term}
     (R : Reading E C g J) (D : Den E C g J r t) (he : r.num E C = .ok e) {z : Int}
     (h : evalInt σ.toRelSetting g t = some z) : e.eval J.val = z := by
@@ -458,7 +446,8 @@ theorem binders_needs {goal : Bool} : ∀ {bs : List Binder} {C C' : Ctx} {n : N
     rfl
   | b :: bs, C, C', n, vs, h => by
     obtain ⟨lo, hi, l, u, vs', _, _, _, _, _, hr, rfl⟩ := binders_cons h
-    exact binders_needs hr
+    have h1 := binders_needs hr
+    exact h1
 
 /-- The bound variables lie in their ranges. -/
 def InRanges (J : Interp) (vs : List Der.BVar) : Prop :=
@@ -604,7 +593,8 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         cases pure_ok hcl
         have hvars := binders_atoms hb
         intro xs _ hrange hguards cl hcl hcs
-        have hJ := below_tuple (xs := xs) hI hvars hbase
+        have hJ := below_tuple (s := { vars, guards := route.toList ++ gs.map (·.lit), concls, reads := ls })
+          (xs := xs) hI hvars hbase
         have hv : v.holds fact.cond = true := by
           rw [List.isEmpty_iff.1 hcond]
           rfl
