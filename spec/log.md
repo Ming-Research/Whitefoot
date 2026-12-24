@@ -21,6 +21,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-23 forming a segment reference reads the length it captures
+
+Rules: changed REF-4, OP-4, EFF-2
+
+Summary: `&s[i]` and `&s.all` capture a length where they are formed, and no rule said what that reads, so a statement that replaces all of `s` and a formation beside it had no conflicting access and PAR-1 permitted their overlap (runs 51460370753 and 51461556707; `research/investigations/spec-redesign/SEGMENT-FORMATION.md`). REF-4 now states that forming `&s[i]` reads `s[i].len` and forming `&s.all` reads `s.len`, which every write that can change a segment's length covers. OP-4 no longer gives a run selector the effect attribution of its borrow: evaluating a selector makes the reads of its selection, such as a page's of `p.len`, and forming a reference adds those of the formation, so a direct access `s[i][j]` reads no length and keeps its row. EFF-2's table points to REF-4 for both. A function that forms such a reference through a reference parameter, and whose row covers neither read, is now rejected by EFF-2 and accepted with the read declared; the overlaps above are denied. The overseer chose for the owner, of `segment_formation_read` (#1904), the segment's own length over reading `s.len` for both forms, which would add an entry to every function that works on one segment, and over a read that counts for overlap alone, which would leave the gap across a call; and, of `segment_active_too`, to change the active rules together with the redesigned draft.
+
 ## 2026-12-23 a member that may end an outside shared handle does not overlap
 
 Rules: changed PAR-1, PAR-2, CAP-1
