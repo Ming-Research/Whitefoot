@@ -70,7 +70,7 @@ fn a_local_invariant_over_a_nested_subscript_is_derived_or_rejected() {
         format!(
             "fn probe({HEAD}, p: u64, k: u64, j: u64, n: u64) -> at: u64 pure contract {{\n{unbounded}  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n  requires j < n;\n}} {{\n  let span = n * k;\n  let base = n * p;\n  invariant fits: base + j < span {{\n    use n times (p < k);\n    use (j < n);\n    use ({low});\n  }}\n  return base;\n}}\n"
         ),
-        Rejected("PRF-1", "[b^[i].len]"),
+        Rejected("PRF-1", "use (0_u64 <= a^[b^[i].len].len);"),
     ));
     assert_verdicts(&programs);
 }

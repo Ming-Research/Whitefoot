@@ -85,7 +85,7 @@ fn a_module_interface_function_is_judged_at_its_declaration() {
         let clauses = clauses.iter().map(|clause| format!("  {clause}\n")).collect::<String>();
         let head = format!("fn apply(x: u64) -> r: u64 pure contract {{\n{clauses}}}");
         let interface = format!("public {head} doc \"Gives a bound.\";\n\n");
-        module_judge(&interface, &format!("{head} {{\n  return x;\n}}\n\n"), RuleSet::Draft)
+        module_judge(&interface, &format!("{head} {{\n  return x;\n}}\n"), RuleSet::Draft)
     };
     let failure = judged(&[LEAST, MOST, ABOVE]).expect_err("contradictory");
     assert_eq!(failure.rule_id(), Some("CALL-6"), "{failure}");
