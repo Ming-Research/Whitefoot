@@ -977,7 +977,7 @@ fn verdict_name(verdict: &Verdict) -> &'static str {
             ..
         }) => "open",
         Verdict::NotGranted(Overlapping {
-            disposition: Disposition::OverCeiling,
+            disposition: Disposition::OverCeiling(_),
             ..
         }) => "over a ceiling",
         Verdict::Excluded(_) => "excluded",
@@ -1368,10 +1368,11 @@ type CaseLoop = (&'static str, &'static str, &'static [&'static str]);
 
 /// Each helper case's loops, with what [PAR-4] gives them through a call:
 /// the function, the verdict and the cells. `mark`'s own loop writes the
-/// element at its binder and is granted; a caller's loop is refused where
+/// element at its binder and is granted. A caller's loop is refused where
 /// the callee writes the referent by two rows, reads it other than as an
-/// accumulation's old value (a length, a check, a value that reaches a
-/// branch), calls itself, or writes a value that is no accumulation.
+/// accumulation's old value (a check, a value that reaches a branch), calls
+/// itself, or writes a value that is no accumulation. A callee's read of the
+/// referent's length refuses nothing.
 const HELPERS: &[(&str, &[CaseLoop])] = &[
     (
         "par2-neg-indexed-helper-aliased-operations.wf",
@@ -1380,7 +1381,7 @@ const HELPERS: &[(&str, &[CaseLoop])] = &[
     ("par2-neg-indexed-helper-aliased-read.wf", &[("reduce", "refuted", &["+wrap"])]),
     (
         "par2-neg-indexed-helper-argument-read.wf",
-        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &[])],
+        &[("mark", "granted", &["ior"]), ("reduce", "granted", &["ior"])],
     ),
     (
         "par2-neg-indexed-helper-check-before-update.wf",
@@ -1388,7 +1389,7 @@ const HELPERS: &[(&str, &[CaseLoop])] = &[
     ),
     (
         "par2-neg-indexed-helper-mixed-operations.wf",
-        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &["ixor"])],
+        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &["ixor", "ior"])],
     ),
     (
         "par2-neg-indexed-helper-recursive.wf",
@@ -1410,8 +1411,8 @@ fn case_loops(case: &CaseRecords) -> Vec<(String, String, Vec<String>)> {
                 let cells = counted
                     .cells
                     .iter()
-                    .map(|cell| match cell.accumulation {
-                        Accumulation::Row(row) => row.to_owned(),
+                    .map(|cell| match &cell.accumulation {
+                        Accumulation::Row(row) => (*row).to_owned(),
                         Accumulation::Mark(_) => "mark".to_owned(),
                     })
                     .collect();

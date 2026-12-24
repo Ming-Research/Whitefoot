@@ -831,10 +831,11 @@ def basis (ch : TheoryChoice) (p : Problem) : Bool :=
     theory ch (St.init p .negated).1.reads
       ((St.init p .negated).1.bounds ++ (St.init p .negated).1.lits)
 
--- spec DER-3 f4c8c5a8315dfd13
-/-- A branch condition [OP-5] and a certificate [PRF-1] are redundant when
-the basis decides the relation they are asked for; a stronger derivation
-decides no further redundancy. -/
+-- spec DER-3 d9b4280d707d87fd
+/-- A branch condition is decided [OP-5] and a certificate is redundant
+[PRF-1] when the basis decides the relation they are asked for; a stronger
+derivation decides no further condition and makes no further certificate
+redundant. -/
 def redundant (ch : TheoryChoice) (p : Problem) : Bool := basis ch p
 
 /-- A shortcut of an implementation proves only what the derivation proves:

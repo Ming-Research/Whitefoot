@@ -20,6 +20,7 @@ mod joined_references;
 mod lock_units;
 mod map_overlap;
 mod map_key_sets;
+mod measures;
 mod nested_map_key_sets;
 mod nested_subscripts;
 mod postcondition_subscripts;
