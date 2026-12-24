@@ -366,8 +366,9 @@ theorem join_closes (above : LevelAbove c env J T L n) (shared : m.LevelShared n
     · rw [HeldLive.goto_mode] at waits
       cases waits
     · obtain ⟨p, hp, id⟩ := sites.covers y old z member waits
-      exact ⟨p, (kept p).mpr ⟨hp, fun e =>
-        ne (id.symm.trans (e.trans (w.id.symm.trans (StepWalk.goto_id _ _).symm)))⟩, id⟩
+      have away : y.id ≠ st.id := fun e => ne (e.trans (StepWalk.goto_id
+        { st with steps := st.steps + 1, mode := .run } o.site.next).symm)
+      exact ⟨p, (kept p).mpr ⟨hp, fun e => away (id.symm.trans (e.trans w.id.symm))⟩, id⟩
   refine related_of ⟨above.faithful, serial_tail (src := .strand st.id) above.outside early step⟩
     (closed.shared shared) sites' ⟨fun p hp => ?_, fun x off => ?_, fun a off => ?_, fun t member => ?_,
       fun t none other => ?_, fun x => ?_⟩
