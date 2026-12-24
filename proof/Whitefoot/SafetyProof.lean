@@ -1,5 +1,6 @@
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyMachine
+import Whitefoot.RaceByEvents
 import Whitefoot.StateProof.Described
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SourceRowsProof
@@ -49,20 +50,6 @@ def ChaptersGiveSafety : Prop :=
     R.NeverStuckAt src env start ∧ R.FactsHoldAt src env start ∧ R.RaceFreeAt src env start
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-
-/-- The start of an execution has no race: it makes no access. -/
-theorem start_raceFree {C P : Type} [Code C P] (c : C) : ¬ Race (Machine.start c : Machine P).trace := by
-  intro race
-  obtain ⟨i, _, found⟩ := List.any_eq_true.mp race
-  obtain ⟨j, _, found⟩ := List.any_eq_true.mp found
-  simp only [Bool.and_eq_true] at found
-  have accesses := found.1.2
-  unfold conflict at accesses
-  split at accesses
-  · rename_i first second
-    have mem := List.mem_of_getElem? ((Array.getElem?_toList).trans first)
-    obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event mem <;> simp at k
-  · cases accesses
 
 /-- No execution has a race, by induction on its steps: the start makes
 no access, and a step from a machine with no race is faithful, so chapter 12's

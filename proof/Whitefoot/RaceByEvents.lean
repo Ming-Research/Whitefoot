@@ -306,4 +306,18 @@ theorem race_of_push {t : Array Event} {e : Event} (h : Race (t.push e))
     conflict_congr (getElem?_of_prefix pre (by omega)) (getElem?_of_prefix pre hjt)
   exact races_intro hij hjt (ec.symm.trans hc) fun htg => hnot (transGen_of_extension pre htg)
 
+/-- The start of an execution has no race: it makes no access. -/
+theorem start_raceFree {C P : Type} [Code C P] (c : C) : ¬ Race (Machine.start c : Machine P).trace := by
+  intro race
+  obtain ⟨i, _, found⟩ := List.any_eq_true.mp race
+  obtain ⟨j, _, found⟩ := List.any_eq_true.mp found
+  simp only [Bool.and_eq_true] at found
+  have accesses := found.1.2
+  unfold conflict at accesses
+  split at accesses
+  · rename_i first second
+    have mem := List.mem_of_getElem? ((Array.getElem?_toList).trans first)
+    obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event mem <;> simp at k
+  · cases accesses
+
 end Kernel

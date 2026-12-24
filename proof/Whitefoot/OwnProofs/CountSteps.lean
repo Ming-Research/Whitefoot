@@ -49,11 +49,6 @@ theorem clean_activation {t : Store} {a : ActId} (h : (t.activation a).any Held.
     List.mem_filterMap.mpr ⟨(.binding a x, v), StrandLocal.mem_of_root? root, by simp⟩
   simpa using List.any_eq_false.mp h v mem
 
-theorem outstanding_emit (m : Machine P) (y : StrandId) (ks : List EvKind) (o : ObjId) :
-    (m.emit y ks).outstanding o = m.outstanding o := by
-  unfold Machine.emit
-  split <;> rfl
-
 /-- A join of strands whose results no binding receives writes nothing. -/
 theorem join_none {r : StrandReach} : ∀ {ids : List StrandId} {M M' : Machine P},
     (∀ i ∈ ids, ∀ y, M.strand? i = some y → y.resultTo = none) → joinResults M s r ids = .ok M' → M' = M
@@ -156,6 +151,18 @@ theorem owed_step (reach : R.Reached m) (count : Count R (fun _ => 0) m) (live :
     · rw [open_] at c
       cases c
 
+/-- The walk of the release a strand owes next visits the handles of the value
+its place holds. -/
+theorem release_visits (count : Count R (fun _ => 0) m) (mem : st ∈ m.strands) {q : Place}
+    {walk : Owned → List ObjId} {rest : List Pending} (due : st.pending = .release q walk :: rest) {w : Owned}
+    (get : m.store.get? q = some (.owned w)) : Visits (walk w) w := by
+  have ready := (count.queue st mem).ready
+  have item := (count.queue st mem).items (.release q walk) (by rw [due]; exact List.mem_cons_self)
+  rw [due] at ready
+  rcases item with ⟨a, x, root⟩ | ⟨o, rfl, spent, walk_⟩
+  · exact (ready.1 a x root).2.1 w get
+  · exact count.visits o walk w (count.free spent.2) walk_ get
+
 theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m) (live : m.ended = none)
     (mem : st ∈ m.strands) (open_ : st.completed = false) {p : Pending} {rest : List Pending}
     (due : st.pending = p :: rest)
@@ -176,13 +183,15 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m) (live : m
       cases hss
       obtain ⟨v, t, M, os, get, put, store, mid, ends, exact_⟩ := release_parts hr
       -- the walk visits what the place holds, and the place is the strand's to take
-      have facts : (∀ w, v = .owned w → Visits (walk w) w) ∧
-          ((∃ a x, q.root = .binding a x ∧ a.1 = st.id ∧ a ∈ m.store.acts) ∨ (∃ o ∈ st.holding, q.root = .state o) ∨
+      have visits : ∀ w, v = .owned w → Visits (walk w) w := fun w h =>
+        release_visits count mem due (by rw [get, h])
+      have facts : ((∃ a x, q.root = .binding a x ∧ a.1 = st.id ∧ a ∈ m.store.acts) ∨
+            (∃ o ∈ st.holding, q.root = .state o) ∨
             ((none : Option Held) = none ∧ ∃ o, q = ⟨.state o, []⟩)) ∧
           StrandCount.Ready st.id t rest ∧ ∀ o, q = ⟨.state o, []⟩ → t.root? (.state o) = none := by
-        rcases item with ⟨a, x, root⟩ | ⟨o, rfl, spent, walk_⟩
-        · obtain ⟨own, fit, next⟩ := ready.1 a x root
-          refine ⟨fun w h => fit w (by rw [get, h]), .inl ⟨a, x, root, own, ?_⟩, next v t get put, fun o h => ?_⟩
+        rcases item with ⟨a, x, root⟩ | ⟨o, rfl, _, _⟩
+        · obtain ⟨own, _, next⟩ := ready.1 a x root
+          refine ⟨.inl ⟨a, x, root, own, ?_⟩, next v t get put, fun o h => ?_⟩
           · cases hv : m.store.root? q.root with
             | none => rw [FrameStep.get?_of_root?_none hv] at get; cases get
             | some z => exact count.active a x z (by rw [← root]; exact hv)
@@ -190,16 +199,14 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m) (live : m
             exact nomatch (show Root.state o = Root.binding a x from root)
         · have set : some (m.store.setRoot (.state o) none) = some t := put
           have set := Option.some.inj set
-          refine ⟨fun w h => ?_, .inr (.inr ⟨rfl, o, rfl⟩), ?_, fun o' h => ?_⟩
-          · rw [h] at get
-            exact count.visits o walk w (count.free spent.2) walk_ get
+          refine ⟨.inr (.inr ⟨rfl, o, rfl⟩), ?_, fun o' h => ?_⟩
           · refine ready_sub (ready.2 fun a x root => nomatch (show Root.state o = Root.binding a x from root)) fun a x z _ root => ?_
             rw [← set, Store.root?_setRoot_other _ _ (by intro h; cases h)] at root
             exact root
           · cases h
             rw [← set]
             exact Store.root?_setRoot_self _ _ _
-      obtain ⟨visits, here, next, cleared⟩ := facts
+      obtain ⟨here, next, cleared⟩ := facts
       have mv : Moves st.id st.holding [] pend (fun _ => 0) (fun _ => 0) m
           (m₃.setStrand { st with steps := st.steps + 1, pending := pend ++ rest }) := by
         refine ((((Moves.put unique put out here).trans (mid _ _)).trans (.ends ends)).trans (.setStrand _ _)).weaken
@@ -517,6 +524,36 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m)
       · exact ⟨_, List.mem_cons_self, rfl⟩
       · exact ⟨k, List.mem_cons_of_mem _ hk, rfl⟩
 
+/-- A row that completes leaves its control a machine whose handles are counted
+(`CountControls.Taken`). -/
+theorem row_taken (keeps : RowsKeepHandles R) (starts : StartsWalkTheirType R) (reach : R.Reached m)
+    (run : R.AgreedRun m) (count : Count R (fun _ => 0) m) {f : Frame P} {callers : List (Frame P)}
+    {store : Store} {evs : List RowEvent} {ctl : Control P} (running : RunningFrame R.code R.env m st.id st f)
+    (frames : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) :
+    ∃ fn j b node, CountControls.Taken R m st f callers store evs ctl (m.afterRow st.id store evs) fn j b node := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
+  have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
+  have strands : (m.afterRow st.id store evs).strands = m.strands := by
+    simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands]
+  have counts : ∀ o, (m.afterRow st.id store evs).counts o = m.counts o := fun o => by
+    unfold Machine.afterRow
+    rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl
+  obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
+  have row : Hold.RowStep R m st f callers store ctl (m.afterRow st.id store evs) fn j b node :=
+    ⟨mem, frames, running.2.2.2.2.1, shape.redirect, running.2.2.2.1, rf,
+      fun a x hpr => row_roots reach (hold_inv reach) running res rf frames hpr, strands,
+      by rw [Machine.afterRow_store], counts⟩
+  refine ⟨fn, j, b, node, reach, run, count, reached_joins starts reach, running, res, row,
+    row_moves reach run keeps count running frames res, fun o ob h => ?_⟩
+  obtain ⟨ob', h⟩ := claims_objects _ _ h
+  refine (reachableWellFormed C P R.code R.env m reach.2.2.1).2.2.2.2.1 o ob' ?_
+  have same : (Machine.emit ({ m with store := store } : Machine P) st.id (evs.map RowEvent.toEvKind)).objects =
+      m.objects := by
+    unfold Machine.emit
+    split <;> rfl
+  rw [same] at h
+  exact h
+
 /-- A step of a strand keeps the count of handles. -/
 theorem step (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (reach : R.Reached m) (run : R.AgreedRun m) (count : Count R (fun _ => 0) m)
@@ -549,35 +586,8 @@ theorem step (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts 
         | ok store evs ctl =>
           have res : R.result m st f = .ok store evs ctl := ran
           simp only [frames, ran] at hss
-          obtain ⟨M1, accs, eff, left, hss⟩ : ∃ (M1 : Machine P) (accs : List Access) (eff : List Effect),
-              M1 = m.afterRow st.id store evs ∧
-              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
-                callers ctl accs eff = .next m₂ e := ⟨_, _, _, rfl, hss⟩
-          have strands : M1.strands = m.strands := by
-            rw [left]
-            simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands]
-          have counts : ∀ o, M1.counts o = m.counts o := fun o => by
-            rw [left]
-            unfold Machine.afterRow
-            rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl
-          have stored : M1.store = store := by rw [left, Machine.afterRow_store]
-          obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
-          have row : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨mem, frames, mode, shape.redirect, due, rf,
-              fun a x hpr => row_roots reach (hold_inv reach) running res rf frames hpr, strands, stored, counts⟩
-          have moves := row_moves reach run keeps count running frames res
-          rw [← left] at moves
-          refine CountControls.control exits ⟨reach, run, count, joins, running, res, row, moves, fun o ob h => ?_⟩ hss
-            back
-          rw [left] at h
-          obtain ⟨ob', h⟩ := claims_objects _ _ h
-          refine (reachableWellFormed C P R.code R.env m reach.2.2.1).2.2.2.2.1 o ob' ?_
-          have same : (Machine.emit ({ m with store := store } : Machine P) st.id (evs.map RowEvent.toEvKind)).objects =
-              m.objects := by
-            unfold Machine.emit
-            split <;> rfl
-          rw [same] at h
-          exact h
+          obtain ⟨fn, j, b, node, T⟩ := row_taken keeps starts reach run count running frames res
+          exact CountControls.control exits T hss back
     · exact joining reach joins count live found open_ more due mode frames waits hss back
     · exact atomic reach count live found open_ more due mode frames free hss back
 

@@ -78,8 +78,11 @@ pub(crate) fn where_variant(
     if given != value {
         // The value read back holds the variant here, and so does the
         // written one: what that gives under a condition of its own, or for
-        // each integer, holds with no further one.
-        let conditional = held_where(state, point, given, tag)?.into_iter().filter(|fact| !matches!(fact, Fact::Relation(_)));
+        // each integer, holds with no further one. A relation or a join's
+        // bound stays under the variant.
+        let conditional = held_where(state, point, given, tag)?
+            .into_iter()
+            .filter(|fact| !matches!(fact, Fact::Relation(_) | Fact::Bound { .. }));
         facts.extend(conditional);
     }
     let Node::Select { join, arms } = state.node(given).clone() else {
@@ -105,7 +108,7 @@ pub(crate) fn where_variant(
 
 /// The value `value` is defined as: the written one where it is read back,
 /// and itself otherwise.
-fn written(state: &State<'_>, mut value: ValueId) -> ValueId {
+pub(crate) fn written(state: &State<'_>, mut value: ValueId) -> ValueId {
     while let Node::ReadBack { written, .. } = state.node(value) {
         value = *written;
     }

@@ -192,6 +192,11 @@ theorem selIn_sel? {held : Held} (h : HeldIn Z held) : SelIn Z held.sel? := by
   | ref p => exact h.1
   | range b es => exact h.1.2
 
+theorem selIn_places {sel : Sel} (h : SelIn Z (some sel)) : ∀ q ∈ sel.places, Z q.root := by
+  cases sel with
+  | one p => intro q hq; exact List.mem_singleton.mp hq ▸ h
+  | elems b es => exact h
+
 theorem heldIn_selectors {held : Held} (h : HeldIn Z held) : ∀ q ∈ held.selectors, Z q.root := by
   cases held with
   | owned v => intro q hq; simp [Held.selectors] at hq
@@ -199,12 +204,8 @@ theorem heldIn_selectors {held : Held} (h : HeldIn Z held) : ∀ q ∈ held.sele
   | range b es ks => exact h.2
 
 theorem selectorRootsLive_congr (h : SameOn Z s s') {held : Held} (hk : ∀ q ∈ held.selectors, Z q.root) :
-    selectorRootsLive s' held = selectorRootsLive s held := by
-  unfold selectorRootsLive
-  apply all_congr_of_mem (fun _ => Iff.rfl)
-  intro q hq
-  obtain ⟨r, path⟩ := q
-  rw [h.get? path (hk _ hq)]
+    selectorRootsLive s' held = selectorRootsLive s held :=
+  selectorRootsLive_same fun q hq => h.get? q.path (hk q hq)
 
 theorem rootSel_refParam (st : Store) (act : ActId) (x : String) :
     rootSel st act (.refParam x) =
@@ -291,10 +292,8 @@ variable {Ty : Type} [DecidableEq Ty]
 omit [DecidableEq Ty] in
 theorem holdsFitExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {q : Place}
     {holes : List Place} (hq : Z q.root) :
-    holdsFitExcept tc s' t q holes = holdsFitExcept tc s t q holes := by
-  obtain ⟨r, path⟩ := q
-  unfold holdsFitExcept
-  simp only [h.get? path hq]
+    holdsFitExcept tc s' t q holes = holdsFitExcept tc s t q holes :=
+  holdsFitExcept_same (h.get? q.path hq)
 
 omit [DecidableEq Ty] in
 theorem selFitsExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {holes : List Place}
@@ -302,19 +301,7 @@ theorem selFitsExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {ho
     selFitsExcept tc s' holes t o = selFitsExcept tc s holes t o := by
   cases o with
   | none => rfl
-  | some sel =>
-    cases sel with
-    | one q =>
-      unfold selFitsExcept
-      exact holdsFitExcept_congr h ho
-    | elems b es =>
-      unfold selFitsExcept
-      cases tc.rangeElem? t with
-      | none => rfl
-      | some e =>
-        apply all_congr_of_mem (fun _ => Iff.rfl)
-        intro q hq
-        exact holdsFitExcept_congr h (ho q hq)
+  | some sel => exact selFitsExcept_same fun q hq => h.get? q.path (selIn_places ho q hq)
 
 omit [DecidableEq Ty] in
 theorem liveFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
@@ -768,18 +755,10 @@ theorem heldIn_base {held : Held} (hh : HeldIn Z held) : ∀ q, held.base = some
 omit [DecidableEq Ty] in
 theorem heldFits_congr (h : SameOn Z s s') {tc : TypeCells Ty} {holes : List Place} {b : Body Ty}
     {x : String} {held : Held} (hh : HeldIn Z held) :
-    heldFits tc s' holes b x held = heldFits tc s holes b x held := by
-  unfold heldFits
-  cases hd : b.decl? x with
-  | none => rfl
-  | some d =>
-    obtain ⟨t, m⟩ := d
-    cases m with
-    | own => rfl
-    | ref =>
-      show (selFitsExcept tc s' holes t held.sel? && selectorRootsLive s' held) =
-        (selFitsExcept tc s holes t held.sel? && selectorRootsLive s held)
-      rw [selFitsExcept_congr h (selIn_sel? hh), selectorRootsLive_congr h (heldIn_selectors hh)]
+    heldFits tc s' holes b x held = heldFits tc s holes b x held :=
+  heldFits_same
+    (fun _ hs q hq => h.get? q.path (selIn_places (hs ▸ selIn_sel? hh) q hq))
+    fun q hq => h.get? q.path (heldIn_selectors hh q hq)
 
 /-- The frame invariant of a frame whose reads lie under `Z` carries over to a
 store that agrees on `Z`, given the trace and the valuation answer the same.
