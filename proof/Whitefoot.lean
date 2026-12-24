@@ -312,6 +312,8 @@ import Whitefoot.ConcurrencyProof.OwedEnds
 import Whitefoot.ConcurrencyProof.StepQueue
 import Whitefoot.ConcurrencyProof.CleanupBeside
 import Whitefoot.ConcurrencyProof.CleanedMachines
+import Whitefoot.ConcurrencyProof.CleanupsAfterStep
+import Whitefoot.ConcurrencyProof.CleanupsDone
 import Whitefoot.ConcurrencyProof.MemberSteps
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables

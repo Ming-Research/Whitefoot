@@ -34,16 +34,19 @@ one. -/
 def Fine (k : EvKind) : Prop := Opens k ∧ k.endsLife = false
 
 /-- Machine `m` adds to the events `l` some that end no life and the first of
-which belongs to no cleanup before it; at least one, where `begun` holds. -/
+which belongs to no cleanup before it, none the host's; at least one, where
+`begun` holds. -/
 structure Since (begun : Prop) (l : Array Event) (m : Machine P) : Prop where
   record : m.record = true
   events : ∃ es, m.trace.toList = l.toList ++ es ∧ (begun → es ≠ []) ∧
-    (∀ e, es.head? = some e → Opens e.kind) ∧ ∀ e ∈ es, e.kind.endsLife = false
+    (∀ e, es.head? = some e → Opens e.kind) ∧ ∀ e ∈ es, e.kind.endsLife = false ∧ e.byHost = false
 
-/-- The events a step adds to `a` are no cleanup's. -/
+/-- The events a step adds to `a` are no cleanup's, and all or none of them are
+the host's. -/
 def Plain (a n : Machine P) : Prop :=
   ∃ es, n.trace.toList = a.trace.toList ++ es ∧ (∀ e, es.head? = some e → Opens e.kind) ∧
-    ∀ e ∈ es, ∀ o b, e.kind = .endOfLife o b → a.unshared o = false
+    (∀ e ∈ es, ∀ o b, e.kind = .endOfLife o b → ∃ ob, a.obj? o = some ob ∧ ob.kind = .shared) ∧
+    ∃ b, ∀ e ∈ es, e.byHost = b
 
 theorem emit_trace {m : Machine P} (rec : m.record = true) (y : StrandId) (ks : List EvKind) :
     (m.emit y ks).trace.toList = m.trace.toList ++ ks.map (event y (m.originOf y)) := by
@@ -174,7 +177,7 @@ theorem emit (h : Since b l m) (y : StrandId) (fine : ∀ k ∈ ks, Fine k) : Si
     rcases List.mem_append.mp he with he | he
     · exact quiet e he
     · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
-      exact (fine k hk).2
+      exact ⟨(fine k hk).2, rfl⟩
 
 /-- After an event of the step any that ends no life may come. -/
 theorem later (h : Since True l m) (y : StrandId) (quiet : ∀ k ∈ ks, k.endsLife = false) :
@@ -191,7 +194,7 @@ theorem later (h : Since True l m) (y : StrandId) (quiet : ∀ k ∈ ks, k.endsL
     rcases List.mem_append.mp he with he | he
     · exact old e he
     · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
-      exact quiet k hk
+      exact ⟨quiet k hk, rfl⟩
 
 theorem first (h : Since b l m) (y : StrandId) (nonempty : ks ≠ []) (fine : ∀ k ∈ ks, Fine k) :
     Since True l (m.emit y ks) := by
@@ -406,9 +409,17 @@ theorem inOrder (o : StrandId) (site : Nat) :
     rw [inOrderMembers_cons]
     exact inOrder o site rest _ _ (h.same (n := inOrderNext m o site i args) rfl rfl)
 
-theorem mark (h : Since b a.trace m) : Since b a.trace (m.markHost a.trace.size) := by
-  obtain ⟨es, tr, some_, head, quiet⟩ := h.events
-  refine ⟨h.record, _, Machine.markHost_append tr, fun hb none => some_ hb (List.map_eq_nil_iff.mp none), ?_, ?_⟩
+theorem plain (h : Since b a.trace n) : Plain a n := by
+  obtain ⟨es, tr, _, head, quiet⟩ := h.events
+  refine ⟨es, tr, head, fun e he o r kind => ?_, false, fun e he => (quiet e he).2⟩
+  have no := (quiet e he).1
+  rw [kind] at no
+  cases no
+
+/-- The events of the host's step. -/
+theorem mark (h : Since b a.trace m) : Plain a (m.markHost a.trace.size) := by
+  obtain ⟨es, tr, _, head, quiet⟩ := h.events
+  refine ⟨_, Machine.markHost_append tr, ?_, ?_, true, ?_⟩
   · intro e he
     cases es with
     | nil => cases he
@@ -416,16 +427,15 @@ theorem mark (h : Since b a.trace m) : Since b a.trace (m.markHost a.trace.size)
       have he : some ({ e' with byHost := true } : Event) = some e := he
       cases he
       exact head e' rfl
-  · intro e he
+  · intro e he o r kind
     obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
-    exact quiet e' he'
-
-theorem plain (h : Since b a.trace n) : Plain a n := by
-  obtain ⟨es, tr, _, head, quiet⟩ := h.events
-  refine ⟨es, tr, head, fun e he o r kind => ?_⟩
-  have no := quiet e he
-  rw [kind] at no
-  cases no
+    have no := (quiet e' he').1
+    have kind : e'.kind = .endOfLife o r := kind
+    rw [kind] at no
+    cases no
+  · intro e he
+    obtain ⟨e', _, rfl⟩ := List.mem_map.mp he
+    rfl
 
 end Since
 
@@ -446,20 +456,24 @@ theorem life_plain {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pend
   generalize (m.setObj o { ob with live := false }).emit y [.endOfLife o r.isSome] = M at ok one recM
   generalize (m.setObj o { ob with live := false }).originOf y = g at one
   have one : M.trace.toList = m.trace.toList ++ [event y g (.endOfLife o r.isSome)] := one
-  have end_ : ∀ i b, (event y g (.endOfLife o r.isSome)).kind = .endOfLife i b → m.unshared i = false := by
+  have kindO : ob.kind = .shared := by simpa [Machine.unshared, look] using shared
+  have end_ : ∀ i b, (event y g (.endOfLife o r.isSome)).kind = .endOfLife i b →
+      ∃ ob, m.obj? i = some ob ∧ ob.kind = .shared := by
     intro i b kind
     cases kind
-    exact shared
+    exact ⟨ob, look, kindO⟩
   cases r with
   | none =>
     dsimp only at ok
     split at ok <;> try contradiction
     cases ok
-    refine ⟨_, one, fun e he => ?_, fun e he i b kind => ?_⟩
+    refine ⟨_, one, fun e he => ?_, fun e he i b kind => ?_, false, fun e he => ?_⟩
     · cases he
       exact True.intro
     · rw [List.mem_singleton.mp he] at kind
       exact end_ i b kind
+    · rw [List.mem_singleton.mp he]
+      rfl
   | some d =>
     dsimp only at ok
     split at ok <;> try contradiction
@@ -471,7 +485,7 @@ theorem life_plain {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pend
       [.access { kind := .consume, place := ⟨ob.kind.root o, []⟩ }, .access { kind := .write, place := d }]
     generalize ({ M with store := t } : Machine P).originOf y = g' at two
     refine ⟨_, two.trans ((congrArg (· ++ _) one).trans (List.append_assoc _ _ _)), fun e he => ?_,
-      fun e he i b kind => ?_⟩
+      fun e he i b kind => ?_, false, fun e he => ?_⟩
     · have he : some (event y g (.endOfLife o true)) = some e := he
       cases he
       exact True.intro
@@ -483,6 +497,11 @@ theorem life_plain {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pend
         · cases kind
         · rw [List.mem_singleton.mp hk] at kind
           cases kind
+    · rcases List.mem_append.mp he with he | he
+      · rw [List.mem_singleton.mp he]
+        rfl
+      · obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
+        rfl
 
 /-- What the step of a strand whose next owed step is no cleanup leaves. -/
 def Left (s : StrandId) (a n : Machine P) : Prop :=
@@ -612,7 +631,7 @@ theorem plain [Code C P] {c : C} {env : Env} {src : StepSource} (step : stepAt c
   | host s =>
     obtain ⟨x, md, u, k, v, ws, hs, qs, _, writes, _, tr⟩ := host_shape step
     have made := ((Since.refl rec).emit s (fine_one (k := .hostProduce k v ws) ⟨True.intro, rfl⟩)).writes writes
-    obtain ⟨es, tr', rest⟩ := made.mark.plain
+    obtain ⟨es, tr', rest⟩ := made.mark
     exact ⟨es, by rw [tr]; exact tr', rest⟩
 
 /-! ## The queues after a step -/
