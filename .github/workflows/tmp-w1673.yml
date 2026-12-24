@@ -69,6 +69,18 @@ jobs:
           grep -h -m5 -E "error(\[E[0-9]+\])?:|^\s*-->" "$(cygpath -m "$RUNNER_TEMP")"/build-logs/*.log || true
           python -B .github/junit.py recurs --log "$(cygpath -m "$RUNNER_TEMP")"/build-logs/*.log >> "$GITHUB_OUTPUT"
           echo "written: $(cat -A "$GITHUB_OUTPUT")"
+  red:
+    name: the new self-test against the old workflow
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: |
+          git show 1ae69339e80e1845d9719118de57925887955607:.github/workflows/io-hosts.yml > .github/workflows/io-hosts.yml
+          status=0; python3 -B .github/junit.py --self-test > "$RUNNER_TEMP/log" 2>&1 || status=$?
+          grep -E -A12 "^(FAIL|ERROR):" "$RUNNER_TEMP/log" | head -40; tail -3 "$RUNNER_TEMP/log"; echo "exit $status"
   read:
     name: what the next job reads
     needs: broken
