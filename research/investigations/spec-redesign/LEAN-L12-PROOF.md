@@ -2219,7 +2219,11 @@ handle of a shared object and end it, and between them a context may close
 another handle or take effect in a statement on it. Those steps have to pass
 the members' shares too (`sharesInside`, `sharesBesideStatement`, the guards
 on `onlyEnds`). The rest of `MayExchange` is `StepLabel.Independent`'s, its
-conditions on guards, activations and scopes (`StepLabel.Spares`) included. A drained label shows no cleanup, so the exchange needs the
+conditions on guards, activations and scopes (`StepLabel.Spares`) included. It
+also refuses a claim of a word beside any access of a part of that word, whose
+count of claims a guard's read records (`claimsOtherPart`).
+`StepLabel.Independent` lacks that condition here; #832 found it needed there
+too and adds it. A drained label shows no cleanup, so the exchange needs the
 premise that no execution in any order of effects has a race: a read that
 nothing orders before the release of a frozen root is independent of the last
 end by its label (`racyRead`).
@@ -2271,9 +2275,9 @@ effects. Each premise is to come from:
 `MembersEndNoOutsideShared` is no part of `CleanupPremises`: the exchange holds
 without it, and it is what makes the exchanges reach the serial order. It is to
 come from [PAR-1] once that rule refuses such a member. The proofs of this
-premise and of the two that no statement gives yet are one item under #918,
-「在Lean里证明换序证明还缺来源的三条前提」 (the three premises of the
-rearrangement that have no source yet). It waits for #834 and #1868.
+premise and of the two that no statement gives yet are one item under #918, on
+the three premises of the rearrangement that have no source yet. It waits for
+#834 and #1868.
 
 **Why the pairs the serial order exchanges may be exchanged.** Such a pair is
 a step of a taken member, or of a strand under it, and an adjacent step of a
@@ -2290,6 +2294,7 @@ decides the whole on the scripts):
 | The sources concern different strands | One strand is under the member and the other is not. Two steps of one strand keep their order |
 | No two accesses overlap where one writes | `PermissionSeparates` between two members' program accesses. Between a member and another strand, and for an object's release, `ChapterTwelveRaceFree`: two overlapping accesses are ordered by a start, a join or an object's use, and the rows below show that no such order stands between adjacent steps of the pair |
 | They use no object both, unless each only adds a handle; `MayExchange`: one of the two events only adds or ends a handle, and neither step ended a shared object's last | A member's uses are creations, shares, ends of handles and claims of words private to it (`SitesFaithfulIn.wordPrivate`). No strand outside holds a handle of an object the member created before the join. The member ends no handle of a shared object it was given (`MembersEndNoOutsideShared`); one it took itself is not the last, since the one it was taken from outlives the member (`HandlesCountedIn`, `RowsStayLocalIn`). An outside step that ends an object's last handle leaves the member none to use. The end of life and release of a frozen or one-word object are no steps of their own after a drain |
+| Where one claims a word, the other accesses no part of it (in `MayExchange`) | A member accesses only words private to it (`SitesFaithfulIn.wordPrivate`), which no strand outside it reaches |
 | Neither starts or joins the other's strand | The member starts and joins no context, and only the site's starter joins the member (`MembersJoinedByStarter`) |
 | Neither ends the execution | The member does not. An outside step that does is the last, and is taken off before the rearrangement (`LateAside`) |
 | Neither changes what the other's guard read | The member tests no guard. Beside an outside strand's guard it claims no word that strand reads (`SitesFaithfulIn.wordPrivate`), and begins and completes no statement. It writes no state of the guard's object, since only members of a site in that object's statement reach the state and no guard is tested while a statement holds the object (`AtomicExclusive`); and it writes no binding the test reads, since the test reads places of its own frame (`RowsStayLocalIn`) and contexts are apart (`StartedStrandIsolated`) |

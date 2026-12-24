@@ -189,7 +189,9 @@ def EvKind.useApart (e e' : EvKind) : Bool :=
 `StepLabel.Independent`, but steps that use one object may be so related
 where one of any two of their events that use it only adds or ends a handle
 (`EvKind.useApart`) and neither step ended the last handle of a shared
-one. -/
+one. Where one step claims a word, the other accesses no part of that word: a
+claim raises the count of claims of the whole word, which a guard's read of
+any part of it records [SHARE-3]. -/
 def DrainedLabel.MayExchange (x y : DrainedLabel) : Prop :=
   x.source.concerns ≠ y.source.concerns ∧
   (∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (a b : Access),
@@ -197,7 +199,10 @@ def DrainedLabel.MayExchange (x y : DrainedLabel) : Prop :=
   (∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (o : ObjId) (b b' : Bool),
     e.kind.objectUse = some (o, b) → e'.kind.objectUse = some (o, b') →
     e.kind.useApart e'.kind = true ∧ o ∉ x.lastShared ∧ o ∉ y.lastShared) ∧
-  y.Spares x.toStepLabel ∧ x.Spares y.toStepLabel
+  y.Spares x.toStepLabel ∧ x.Spares y.toStepLabel ∧
+  ∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (a b : Access) (w : ObjId),
+    e.kind = .access a → e'.kind = .access b → a.place.root = .word w → b.place.root = .word w →
+      a.claim = false ∧ b.claim = false
 
 open Classical in
 /-- A step under the environment with every order open, of the label's

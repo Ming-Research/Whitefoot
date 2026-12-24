@@ -94,9 +94,10 @@ def alikeButCleanupB (m n : Machine P) : Bool :=
 def drainedLabelAlikeB (x y : DrainedLabel) : Bool :=
   labelAlikeB x.toStepLabel y.toStepLabel && x.lastShared == y.lastShared
 
-/-- `DrainedLabel.MayExchange` decided but for its condition on the last ends
-of shared objects' handles, which it takes when `last`. -/
-def mayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
+/-- `DrainedLabel.MayExchange` without its last clause, on the accesses of one
+word, decided; it takes the condition on the last ends of shared objects'
+handles when `last`. -/
+def placesMayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
   x.source.concerns != y.source.concerns &&
   x.events.all (fun e => y.events.all fun e' =>
     match e.kind, e'.kind with
@@ -109,6 +110,17 @@ def mayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
         (!last || (!x.lastShared.contains o && !y.lastShared.contains o)))
     | _, _ => true) &&
   sparesB y.toStepLabel x.toStepLabel && sparesB x.toStepLabel y.toStepLabel
+
+/-- `DrainedLabel.MayExchange` decided but for its condition on the last ends
+of shared objects' handles, which it takes when `last`. -/
+def mayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
+  placesMayExchangeB last x y && x.events.all fun e => y.events.all fun e' =>
+    match e.kind, e'.kind with
+    | .access a, .access b =>
+      match a.place.root with
+      | .word w => b.place.root != .word w || (!a.claim && !b.claim)
+      | _ => true
+    | _, _ => true
 
 /-! ## The clauses -/
 
@@ -338,6 +350,28 @@ def exchangeOver (ok : DrainedLabel → DrainedLabel → Bool) (alike : Machine 
 -- drain. Of the premises the script fails that of races.
 #guard (openStates racyRead {}).any fun m => races m.trace
 #guard !exchangeOver (mayExchangeB true) alikeButCleanupB racyRead {}
+
+/-- The root's guard reads one part of a word of two parts, and context `[0]`,
+which has a handle of it too, claims the other. -/
+def claimsOtherPart : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (pair 0 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
+    fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 3))),
+    fun a => .consume (v a "w2") fun h => .finish (.start (1, 0) [("w", h)] none (0, 4)),
+    fun a => .read (v a "s") (handleOf fun o => .read (v a "w") (handleOf fun w =>
+      .finish (.atomicBegin o { words := [⟨.word w, [1]⟩], test := fun _ => .result true } (0, 5)))),
+    fun _ => .finish (.atomicEnd (0, 6)),
+    fun _ => .finish (.join (0, 7)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .read (v a "w") (handleOf fun o =>
+      .claim ⟨.word o, [0]⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 2)),
+    fun _ => .finish (.ret []) ] ]⟩
+
+-- The two places do not overlap, but the guard's read records the word's count
+-- of claims, which the claim raises.
+#guard cleanupTransfersHold claimsOtherPart {}
+#guard !exchangeOver (placesMayExchangeB true) alikeButCleanupB claimsOtherPart {}
 
 /-- Not a drain: the owed cleanup is taken off the queues and never done. -/
 def forgets (m : Machine Pt) : Machine Pt :=
