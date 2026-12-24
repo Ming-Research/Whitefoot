@@ -143,6 +143,7 @@ import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipAtomicTesting
 import Fixtures.RowsAgainstRealization
+import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizesWalk
 import Fixtures.OwnershipAtomicRealizesWalk1
 import Fixtures.OwnershipAtomicRealizesWalk2
