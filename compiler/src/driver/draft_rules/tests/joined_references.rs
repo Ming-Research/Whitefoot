@@ -1087,3 +1087,135 @@ fn op10_neg_insert_at_zero_read_at_any_index() {
         "10_u64 / b[j]",
     );
 }
+
+/// Probe of #1908: a loop writes the payload of one variant, and the payload
+/// of the other is read after it.
+#[test]
+fn probe_other_variant_given() {
+    accepts(
+        r"enum Side {
+  One(foo: u64);
+  Two(left: u64);
+}
+
+fn probe(n: u64, given: Side) -> result: u64 pure {
+  let m = given;
+  match &m {
+    One(foo: a) => {
+      if a^ == 0_u64 {
+        return 0_u64;
+      }
+    }
+    Two(left: b) => {
+      return 0_u64;
+    }
+  }
+  for (i in 0_u64..n) {
+    match &m {
+      One(foo: c) => {
+      }
+      Two(left: d) => {
+        set d^ = 0_u64;
+      }
+    }
+  }
+  match &m {
+    One(foo: k) => {
+      return 10_u64 / k^;
+    }
+    Two(left: l) => {
+      return 0_u64;
+    }
+  }
+}
+",
+    );
+}
+
+/// Probe of #1908: a loop writes the payload of one variant, and the payload
+/// of the other is read after it.
+#[test]
+fn probe_other_variant_built() {
+    accepts(
+        r"enum Side {
+  One(foo: u64);
+  Two(left: u64);
+}
+
+fn probe(n: u64, given: Side) -> result: u64 pure {
+  let m = One(foo: 1_u64);
+  match &m {
+    One(foo: a) => {
+      if a^ == 0_u64 {
+        return 0_u64;
+      }
+    }
+    Two(left: b) => {
+      return 0_u64;
+    }
+  }
+  for (i in 0_u64..n) {
+    match &m {
+      One(foo: c) => {
+      }
+      Two(left: d) => {
+        set d^ = 0_u64;
+      }
+    }
+  }
+  match &m {
+    One(foo: k) => {
+      return 10_u64 / k^;
+    }
+    Two(left: l) => {
+      return 0_u64;
+    }
+  }
+}
+",
+    );
+}
+
+/// Probe of #1908: a loop writes the payload of one variant, and the payload
+/// of the other is read after it.
+#[test]
+fn probe_other_variant_unwritten() {
+    accepts(
+        r"enum Side {
+  One(foo: u64);
+  Two(left: u64);
+}
+
+fn probe(n: u64, given: Side) -> result: u64 pure {
+  let m = given;
+  match &m {
+    One(foo: a) => {
+      if a^ == 0_u64 {
+        return 0_u64;
+      }
+    }
+    Two(left: b) => {
+      return 0_u64;
+    }
+  }
+  for (i in 0_u64..n) {
+    match &m {
+      One(foo: c) => {
+      }
+      Two(left: d) => {
+        let z = d^;
+      }
+    }
+  }
+  match &m {
+    One(foo: k) => {
+      return 10_u64 / k^;
+    }
+    Two(left: l) => {
+      return 0_u64;
+    }
+  }
+}
+",
+    );
+}
