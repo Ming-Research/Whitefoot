@@ -1,17 +1,15 @@
 import Fixtures.NestingLevels
 
-/-! # Calls and returns between two adjacent levels -/
+/-! # Calls and returns between two adjacent levels
+
+Scripts whose strands call, return a result and make a tail transfer while a
+member of another strand's site runs, and one whose member calls with its copy
+empty. Each guard decides the parts of `NestingLevels.lean` at every pair. -/
 
 namespace Probe.SerialCalls
 
 open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
   Probe.ConcurrencyLemmas Probe.MemberSteps Probe.NestingLevels
-
-/-- Print what a walk gives, as an error so that the check lists it. -/
-def tell (name : String) (r : Except String (List SerialKind)) : IO Unit :=
-  throw <| IO.userError <| name ++ ": " ++ match r with
-    | .ok met => s!"holds, {reprStr met}"
-    | .error e => s!"FAILS, {e}"
 
 /-- Calls a function with `x`, adds its result to the cell and returns. The
 function keeps the cell's value in a binding of its own, which differs in
@@ -116,13 +114,11 @@ def discardedHandle : Script := ⟨[
       | .owned w => .finish (.ret [w])
       | _ => .outside "not a value" ] ]⟩
 
-#eval tell "contextCalls" (levelReport contextCalls takeAll 0 200)
-#eval tell "entryCalls 1" (levelReport entryCalls takeAll 1 200)
-#eval tell "entryCalls 0" (levelReport entryCalls takeAll 0 200)
-#eval tell "movedThroughCall" (levelReport movedThroughCall takeAll 0 200)
-#eval tell "discardedHandle" (levelReport discardedHandle takeAll 0 200)
-#eval tell "finals" (.error (reprStr
-  [(finals contextCalls takeAll).map (·.ended.isSome), (finals entryCalls takeAll).map (·.ended.isSome),
-   (finals movedThroughCall takeAll).map (·.ended.isSome), (finals discardedHandle takeAll).map (·.ended.isSome)]))
+#guard partsHold contextCalls takeAll 0 [.rows, .calls, .owed, .launch, .join, .others]
+#guard partsHold entryCalls takeAll 1 [.rows, .calls, .owed, .launch, .join, .others]
+#guard partsHold entryCalls takeAll 0 [.rows, .calls, .owed, .launch, .join, .others]
+#guard partsHold discardedHandle takeAll 0 [.rows, .calls, .owed, .launch, .join, .others]
+-- The cell is empty in order too while the running member's copy is.
+#guard partsHold movedThroughCall takeAll 0 [.rows, .calls, .launch, .join]
 
 end Probe.SerialCalls
