@@ -324,12 +324,93 @@ example : ¬ StartFormed cells readsNumber.prog[0]? wideNumber := by
     startValue_part arg (x := ("u8", u 7)) (by simp [leavesF, u])
   exact absurd scalar (by decide +kernel)
 
+/-- `main(r: Ring<u64>)` reads the ring's first element as the construct
+table's rows read it, from its head and capacity. -/
+def readsRing : Lowered :=
+  { prog := [{ params := [("r", "Ring<u64>", .own)], nodes := [nd [.scopeExit [["r"]]] [1], nd [retStatus 0] []] }],
+    patch := [((0, 0), fun _ => withSlot (subscriptOf "Ring<u64>") (Place.binding ([], 0) "r") 0 fun q =>
+      .read q fun _ => .finish (.goto (0, 1)))] }
+
+/-- A ring of capacity 2 that holds one element, with the given head. -/
+def ringAt (head : Owned) : Owned :=
+  .agg false 0 (.full (u 1) (.full (u 2) (.full head
+    (.full (.agg false 0 (Parts.ofList [some (u 5), none])) .nil))))
+
+def oneRing (head : Owned) : EntryStart := { args := [("r", .owned (ringAt head))] }
+
+#guard exitOf (ran readsRing (oneRing (u 0))) == some 0
+-- A head that is no `u64` fits the ring's shape and stops the machine.
+#guard fitsTy cells "Ring<u64>" (ringAt (.int 8 false 0))
+#guard (ran readsRing (oneRing (.int 8 false 0))).ended.isNone
+theorem narrowHead_formed : (oneRing (.int 8 false 0)).Formed := formed_of_check (by decide +kernel)
+example : ¬ StartFormed cells readsRing.prog[0]? (oneRing (.int 8 false 0)) := by
+  intro ⟨_, _, _, typed⟩
+  obtain ⟨v, mem, arg⟩ := typed.args _ rfl "r" "Ring<u64>" List.mem_cons_self
+  have mem : ("r", Held.owned v) ∈ [("r", Held.owned (ringAt (.int 8 false 0)))] := mem
+  obtain rfl : v = ringAt (.int 8 false 0) := by simpa using mem
+  have word : cells.scalar "u64" (.int 8 false 0) = true :=
+    startValue_part arg (x := ("u64", .int 8 false 0)) (by decide +kernel)
+  exact absurd word (by decide +kernel)
+
+/-- `main(s: Status)` passes `s` to a function that returns at once. -/
+def passesStatus : Lowered :=
+  { prog := [
+      { params := [("s", "Status", .own)],
+        nodes := [nd [.call 1 [.own (bare (B "s"))] [] none false] [1], nd [retStatus 0] []] },
+      { params := [("t", "Status", .own)], nodes := [nd [retUnit] []] }] }
+
+def oneStatus (heap : Bool) : EntryStart := { args := [("s", .owned (.agg heap 0 (.full (.int 8 false 3) .nil)))] }
+
+#guard exitOf (ran passesStatus (oneStatus false)) == some 0
+-- A status that is an allocation fits the shape, and the return of a function
+-- that holds one stops the machine.
+#guard fitsTy cells "Status" (.agg true 0 (.full (.int 8 false 3) .nil))
+#guard (ran passesStatus (oneStatus true)).ended.isNone
+
 -- A handle is judged wherever a value holds it: in a field, in a window's
 -- slot and in a map's entry.
 /-- Whether a value of type `t` is one where object 0, of kind `k`, holds a
 value of type `s`. -/
 def judged (tc : TypeCells T) (k : ObjKind) (s t : T) (v : Owned) : Bool :=
   startValue tc [{ object s 1 (u 5) with kind := k }] (fun _ => s) t v
+
+-- An allocation where the type has one, and nowhere else.
+#guard judged cells .shared "u64" "Status" (.agg false 0 (.full (.int 8 false 3) .nil))
+#guard !judged cells .shared "u64" "Status" (.agg true 0 (.full (.int 8 false 3) .nil))
+#guard judged cells .shared "u64" "Box<u64>" (boxed (u 1))
+#guard !judged cells .shared "u64" "Box<u64>" (strct [u 1])
+#guard !judged cells .shared "u64" "Box<u64>" (.agg true 1 (.full (u 1) .nil))
+
+-- A window's length, capacity and head are descriptor words, and a ring's
+-- head lies below its capacity.
+#guard judged cells .shared "u64" "Ring<u64>" (ringAt (u 0))
+#guard !judged cells .shared "u64" "Ring<u64>" (ringAt (.int 8 false 0))
+#guard !judged cells .shared "u64" "Ring<u64>" (ringAt (.int 64 false (-1)))
+#guard fitsTy cells "Ring<u64>" (ringAt (u 2)) && !judged cells .shared "u64" "Ring<u64>" (ringAt (u 2))
+def slotsOf (len cap : Owned) : Owned :=
+  .agg false 0 (.full len (.full cap (.full (u 0) (.full (.agg false 0 (Parts.ofList [some (u 5), none])) .nil))))
+#guard judged cells .shared "u64" "Slots<u64>" (slotsOf (u 1) (u 2))
+#guard !judged cells .shared "u64" "Slots<u64>" (slotsOf (.int 8 false 1) (u 2))
+#guard !judged cells .shared "u64" "Slots<u64>" (slotsOf (u 1) (.int 8 false 2))
+
+/-- The cells with a run of segments. -/
+def segmentCells : TypeCells T := { cells with segmented := fun t => t == "Run<u64>" }
+
+/-- One segment of two elements that ends at `last`. -/
+def oneSegment (last : Owned) : Owned :=
+  .agg false 0 (.full (u 1) (.full (u 2) (.full (u 0) (.full (.agg false 0 (Parts.ofList [some (u 5), some (u 6)]))
+    (.full (.agg false 0 (Parts.ofList [some (u 0), some last])) .nil)))))
+#guard judged segmentCells .shared "u64" "Run<u64>" (oneSegment (u 2))
+#guard !judged segmentCells .shared "u64" "Run<u64>" (oneSegment (.int 8 false 2))
+
+/-- The cells with a set of keys. -/
+def keySetCells : TypeCells T :=
+  { cells with keySet := fun t => t == "KeySet", releaseAction := fun t => t == "KeySet" || cells.releaseAction t }
+
+/-- An empty set of keys of the given capacity. -/
+def noKeys (cap : Owned) : Owned := .agg true 0 (.full (u 0) (.full (u 0) (.full cap .nil)))
+#guard judged keySetCells .shared "u64" "KeySet" (noKeys (u 4))
+#guard !judged keySetCells .shared "u64" "KeySet" (noKeys (.int 64 false (2 ^ 64)))
 
 def aHandle : Owned := .handle ([], 0)
 
@@ -342,16 +423,20 @@ def aHandle : Owned := .handle ([], 0)
 def mapCells : TypeCells T :=
   { cells with
     keyed := fun t => t == "Map"
+    releaseAction := fun t => t == "Map" || cells.releaseAction t
     elem := fun t => if t == "Map" then some "Entry" else cells.elem t
     variants := fun t => if t == "Entry" then [[], ["Shared"]] else cells.variants t }
 
-/-- A map of capacity 8 that holds a handle at key 3. -/
-def handleMap : Owned :=
-  .agg false 0 (.full .unit (.full (u 8) (.full .unit
+/-- A map of the given capacity that holds a handle at key 3. -/
+def handleMap (cap : Owned) : Owned :=
+  .agg true 0 (.full .unit (.full cap (.full .unit
     (.full (.keyed (.cell 3 (.full aHandle .nil) .nil)) .nil))))
 
-#guard judged mapCells .shared "u64" "Map" handleMap
-#guard !judged mapCells .shared "u8" "Map" handleMap
+#guard judged mapCells .shared "u64" "Map" (handleMap (u 8))
+#guard !judged mapCells .shared "u8" "Map" (handleMap (u 8))
+-- A capacity past `u64` fits the shape.
+#guard fitsTy mapCells "Map" (handleMap (.int 64 false (2 ^ 64)))
+#guard !judged mapCells .shared "u64" "Map" (handleMap (.int 64 false (2 ^ 64)))
 
 -- A handle of a frozen object is judged by its own cell, and refused where
 -- the cells give none.

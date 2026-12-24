@@ -201,8 +201,8 @@ def entryChecked (R : Reader) (src : SourceProgram) (start : EntryStart) : Bool 
     let a := arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
       (R.startOf src start)
     decide ((start.args.take sig.params.length).map (·.1) = sig.params.map (·.1)) &&
-    decide ((start.args.drop sig.params.length).map (·.2) =
-      (sig.params.zip start.args).filterMap fun x => if x.1.2.2 then some x.2.2 else none) &&
+    decide (start.args.drop sig.params.length =
+      (sig.params.zip start.args).filterMap fun x => if x.1.2.2 then some (entryName x.1.1, x.2.2) else none) &&
     sig.params.all (fun (x, ty, isRef) =>
       (a.place x).any fun p => (a.store.get? p).any fun h =>
         typedHeld (R.setting src) h ty &&
@@ -529,6 +529,13 @@ theorem lending_trusted :
 #guard entryChecked lendingReader lendingProgram (lendingStart (.ref lentPlace))
 #guard !entryChecked lendingReader lendingProgram (lendingStart (.ref ⟨.constant "k", []⟩))
 #guard !entryChecked lendingReader lendingProgram (lendingStart (.owned (.int 8 false 4)))
+-- The second binding of the reference is named as every call names it.
+example : Receives [("r", "u8", true)] [("r", .ref lentPlace), (entryName "r", .ref lentPlace)] := by
+  unfold Receives
+  decide +kernel
+example : ¬ Receives [("r", "u8", true)] [("r", .ref lentPlace), ("q", .ref lentPlace)] := by
+  unfold Receives
+  decide +kernel
 
 /-! ## A host that answers with a value of another type -/
 

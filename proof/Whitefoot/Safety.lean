@@ -419,12 +419,13 @@ structure StartFormed {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (entry : 
 
 /-- The entry's call passes each parameter's argument under its name, in
 order, and after them, for each reference parameter, the reference it passes,
-again: the binding that keeps what the parameter selected at the entry, as
-every call of the model binds (`entryArgsMatch`, `Realizes.lean`). -/
+again, under the name of the binding that keeps what the parameter selected at
+the entry (`entryName`), as every call of the model binds (`Body.boundNames`,
+`entryArgsMatch`). -/
 def Receives {T : Type} (params : List (String × T × Bool)) (args : List (String × Held)) : Prop :=
   (args.take params.length).map (·.1) = params.map (·.1) ∧
-    (args.drop params.length).map (·.2) =
-      (params.zip args).filterMap fun x => if x.1.2.2 then some x.2.2 else none
+    args.drop params.length =
+      (params.zip args).filterMap fun x => if x.1.2.2 then some (entryName x.1.1, x.2.2) else none
 
 /-- The entry writes no named constant and no frozen object [CONST-2,
 SHARE-1]: no place its row writes through an argument lies under one. -/

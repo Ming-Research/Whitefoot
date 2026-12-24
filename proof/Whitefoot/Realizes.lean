@@ -3622,10 +3622,6 @@ structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (pro
   args : ∀ b, prog[0]? = some b → EntryArguments tc (Machine.start c).store
     (stackRootTy prog nodeOf [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args
 
-omit [DecidableEq Ty] in
-theorem Body.boundNames_nil {b : Body Ty} (h : b.params.isEmpty = true) : b.boundNames = [] := by
-  simp [Body.boundNames, List.isEmpty_iff.mp h]
-
 /-- An entry with no parameter that receives nothing meets it. -/
 theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {nodeOf : NodeMap P Ty} (start : Code.entryStart c = {}) (untyped : ∀ x, nodeOf.caller x = none)
