@@ -377,7 +377,7 @@ impl<'a, 'f> Layers<'a, 'f> {
         let item = self.items[number];
         let (cut, withheld) = match item.kind {
             Kind::Loop(region, id) => self.iterations(&item, (region, id), start, frame, summaries)?,
-            Kind::Pair(first, second) => self.run(&item, (first, second), start, frame, summaries)?,
+            Kind::Pair(first, second) => self.run(&item, (first, second), start, frame)?,
         };
         let cut = match (cut, frame) {
             (Some(cut), Some(frame)) if strict => self.beside(&item, cut, frame, summaries)?,
@@ -644,7 +644,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             Layer::Run(members) => {
                 for (position, second) in members.iter().enumerate() {
                     for first in &members[..position] {
-                        let verdict = judge::statements(tree, judged.state, (*first, *second), summaries, Facts::AtEach)?;
+                        let verdict = judge::statements(tree, judged.state, (*first, *second), Facts::AtEach)?;
                         if let Verdict::NotGranted(overlapping) = verdict {
                             return Ok(Some(self.overlaps(*second, Some(overlapping))));
                         }
@@ -803,7 +803,6 @@ impl<'a, 'f> Layers<'a, 'f> {
         (first, second): (IrRegionId, IrRegionId),
         start: &Start<'f>,
         frame: Option<&Frame<'_, 'f>>,
-        summaries: &mut Summaries<'_, '_>,
     ) -> Result<(Option<Cut>, Vec<NodePath>), StateFailure> {
         let alone = self.alone;
         let tree = alone.tree;
@@ -833,7 +832,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             let member = statements[position];
             let mut verdict = Verdict::Granted;
             for before in &statements[..position] {
-                verdict = judge::statements(tree, judged.state, (*before, member), summaries, Facts::AtEach)?;
+                verdict = judge::statements(tree, judged.state, (*before, member), Facts::AtEach)?;
                 if verdict != Verdict::Granted {
                     break;
                 }

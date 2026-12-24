@@ -525,6 +525,26 @@ fn a_run_holds_the_statements_apart_from_every_one_before() {
     }
 }
 
+/// [PAR-1, PAR-4, EFF-5] two adjacent calls that write one value to one cell
+/// are judged by the callee's row, which says no value, so they overlap; the
+/// same writes in place accumulate, and so do two iterations' calls [PAR-2].
+#[test]
+fn only_a_loop_accumulates_through_a_call() {
+    let source = |body: &str| {
+        format!(
+            "fn mark(cell: &u64) -> result: unit writes(cell) {{\n  set cell^ = 7_u64;\n  return unit;\n}}\n\nfn alone(cell: &u64) -> result: unit writes(cell) {{\n{body}  return unit;\n}}\n"
+        )
+    };
+    let functions = concrete(&source("  mark(cell: cell);\n  mark(cell: cell);\n"));
+    let (_, permissions) = function(&functions, "alone");
+    assert_ne!(kind(&permissions.pairs[0].verdict), "granted", "{}", report(&functions, "alone"));
+    let functions = concrete(&source("  set cell^ = 7_u64;\n  set cell^ = 7_u64;\n"));
+    let (_, permissions) = function(&functions, "alone");
+    assert_eq!(kind(&permissions.pairs[0].verdict), "granted", "{}", report(&functions, "alone"));
+    let functions = concrete(&source("  for (i in 0_u64..4_u64) {\n    mark(cell: cell);\n  }\n"));
+    assert_eq!(kind(&only_loop(&functions, "alone").verdict), "granted", "{}", report(&functions, "alone"));
+}
+
 /// [PAR-2, OWN-7, REF-4] two pages are apart where their offsets are proved
 /// distinct, and one page is one place, which two iterations write with two
 /// values.

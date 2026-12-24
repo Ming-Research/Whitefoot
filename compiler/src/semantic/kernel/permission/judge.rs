@@ -83,7 +83,7 @@ pub(crate) fn permissions(
             Some(exclusion) => Some(Verdict::Excluded(exclusion)),
             // A member with nothing to do is apart from any other.
             None if tree.begins(first).is_none() || tree.begins(second).is_none() => Some(Verdict::Granted),
-            None => refuted(statements(&tree, &mut state, (first, second), summaries, Facts::BeforeFirst)?),
+            None => refuted(statements(&tree, &mut state, (first, second), Facts::BeforeFirst)?),
         };
         layers.pair((first, second), settled.is_none());
         permissions.pairs.push(PairPermission {
@@ -152,12 +152,13 @@ pub(super) fn iterations(
 
 /// The accesses of two statements, the first before the second in a block,
 /// judged with the facts `facts` names [PAR-1]: with those before the first
-/// alone, whether they surely meet.
+/// alone, whether they surely meet. A call accumulates nothing for them: its
+/// accesses are those its declared row states, and only [PAR-2] reads the
+/// callee's body for the permission it gives [PAR-4].
 pub(super) fn statements(
     tree: &Tree<'_>,
     state: &mut State<'_>,
     (first, second): (IrRegionId, IrRegionId),
-    summaries: &mut Summaries<'_, '_>,
     facts: Facts,
 ) -> Result<Verdict, StateFailure> {
     let (first_points, second_points) = (tree.statement(first).to_vec(), tree.statement(second).to_vec());
@@ -173,7 +174,7 @@ pub(super) fn statements(
             (first_points.as_slice(), members[0].as_slice()),
             (second_points.as_slice(), members[1].as_slice()),
         ],
-        Some(summaries),
+        None,
     )?;
     let regions = &state.form().analysis.regions;
     let loops = [first, second]
