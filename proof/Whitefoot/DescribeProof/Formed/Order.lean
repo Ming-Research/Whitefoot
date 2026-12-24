@@ -51,7 +51,7 @@ theorem pass_spec (known : List SPt) (table : List (SPt × Into σ SPt)) :
     have subRest : ∀ e ∈ rest, e ∈ table := fun e he => sub e (List.mem_cons_of_mem _ he)
     rw [List.foldl_cons] at h
     by_cases c : (x.2.deps.all fun d => acc.1.contains d || !known.contains d) = true
-    · rw [if_pos c] at h
+    · rw [ite_eq_left c] at h
       have sound' : Sound known table (x.1 :: acc.1) :=
         ⟨⟨x.2, sub x List.mem_cons_self, (waits_test known acc.1 x.2).1 c⟩, sound⟩
       obtain ⟨s, perm, mem, le, _⟩ := ih (x.1 :: acc.1, acc.2) r h subRest sound'
@@ -68,7 +68,7 @@ theorem pass_spec (known : List SPt) (table : List (SPt × Into σ SPt)) :
       · intro eq
         simp only [List.length_cons] at eq
         omega
-    · rw [if_neg c] at h
+    · rw [ite_eq_right c] at h
       obtain ⟨s, perm, mem, le, same⟩ := ih (acc.1, x :: acc.2) r h subRest sound
       simp only [List.length_cons, List.map_cons] at perm mem le same
       refine ⟨s, ?_, ?_, ?_, ?_⟩
@@ -117,7 +117,7 @@ theorem go_spec (known : List SPt) (table : List (SPt × Into σ SPt)) (keys : L
       obtain ⟨one, none, two⟩ := same eq
       refine ⟨(topoPass known placed rest).1, (topoPass known placed rest).2, ?_, s, perm'.trans perm,
         fun e he => sub e (mem' e he), ?_⟩
-      · simp only [topoGo, c, if_true]
+      · simp only [topoGo, c, ite_true]
       · intro e he
         rw [one]
         exact none e (mem' e he)
