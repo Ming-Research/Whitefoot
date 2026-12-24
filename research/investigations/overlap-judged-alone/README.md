@@ -107,9 +107,10 @@ judgment of the whole corpus:
 Both were counted before a statement or iteration that holds an unguarded `atomic`
 was excluded, as [SHARE-2] asks; that only takes work away.
 
-What doubling a program's size does (run 51541062849). Each test of
-`kernel_permission/alone.rs` that ends in `_double` or `_doubles` allows
-five-fold for every column:
+What doubling a program's size does (run 51559100933; depth 16 of the last
+shape but one, run 51555655935). Each test of `kernel_permission/alone.rs` that
+ends in `_double` or `_doubles` allows five-fold for every column, but for the
+literals of that shape, which it allows eight-fold:
 
 | Shape | Size | Instructions walked | Values copied | Theory calls | Literals |
 |---|---:|---:|---:|---:|---:|
@@ -131,12 +132,39 @@ five-fold for every column:
 | Nested, tried one by one | 2 | 1,032 | 604 | 362 | 6,698 |
 | | 4 | 2,248 | 1,868 | 746 | 17,794 |
 | | 8 | 6,208 | 7,980 | 830 | 8,374 |
+| Loops nested in a crossing pair, by depth | 2 | 748 | 200 | 318 | 3,768 |
+| | 4 | 1,740 | 432 | 632 | 8,490 |
+| | 8 | 4,344 | 1,136 | 1,708 | 32,122 |
+| Nested loops with a crossing pair in each, by depth | 2 | 1,506 | 724 | 312 | 4,296 |
+| | 4 | 4,554 | 2,648 | 960 | 21,596 |
+| | 8 | 15,210 | 9,808 | 3,264 | 126,884 |
+| | 16 | 54,762 | 37,376 | 11,904 | 844,212 |
+| The same, the innermost pair refused | 1 | 6,078 | 3,318 | 4,954 | 190,560 |
+| | 2 | 11,744 | 6,568 | 8,566 | 378,396 |
+| | 4 | 25,212 | 14,886 | 15,964 | 888,762 |
 
-A doubled depth multiplies the work by at most 4.9 (values copied for pairs, from
-depth 4 to 8; 4.4 from 8 to 16), the checks between inner and outer members
-included, so it grows about as the square of the depth and not by a factor for
-each level. From some depth on the walk asks once for the whole
-function whether the facts are contradictory, which is why literals fall there.
+A crossing pair is two statements that are apart but join no run, for the second
+conflicts with one before the first.
+
+The instructions, values and calls grow at most 4.9-fold per doubled depth (values
+copied for pairs, from depth 4 to 8; 4.4 from 8 to 16), the checks between inner
+and outer members included, so they grow about as the square of the depth and not
+by a factor for each level. From some depth on the walk asks once for the whole
+function whether the facts are contradictory, which is why some literals fall
+there.
+
+With a crossing pair in each nested loop the literals grow 5.0, 5.9 and 6.7-fold,
+towards eight, the cube of the depth. Each layer is walked with all that is inside
+it, and most literals are of questions that read every fact in scope: the bounds
+of an operand [OP-18] and whether a loop's header is contradictory (calls counted
+by caller, run 51556749893). A single walk of that function in order already
+hands over 3.5 times the literals from depth 4 to 8; walking each layer again
+multiplies that by about two.
+
+Of the three programs' functions the slowest in this step alone are Firn's and
+Halo's `next` (13 to 20 s) and Snowghost's `stack_flow` (6.3 s); Snowghost's
+`finish_lines` takes 3.6 s and `lay_out_table` 1.2 s (run 51550840260, a release
+build on a hosted machine).
 
 ## Reproduce
 
