@@ -54,7 +54,7 @@ use super::derive::{Outcome, Shortcuts, add};
 use super::invariant;
 use super::invariant::identity::Position;
 use super::state::Types;
-use derivation::{Derivation, One};
+use derivation::{Derivation, Judged, One};
 use obligations::{DraftKind, ExitRecords, ObligationKey, RecordKind};
 use operations::{IntegerStep, Mode};
 use payloads::{Origin, Payload};
@@ -815,13 +815,7 @@ impl<'c> Walk<'c> {
                     self.stop(record, Unsupported::RangeClause);
                     return Ok(());
                 };
-                let mut payload = payloads::payload(self, state, point, &formed, &judged)?;
-                if let Some(payload) = &mut payload
-                    && payload.disposition == payloads::Disposition::Unproved
-                    && let Some(repair) = payloads::joined_lengths(self, state, derivation, point, &formed)?
-                {
-                    payload.repairs = vec![repair];
-                }
+                let payload = self.payload(state, derivation, point, &formed, &judged)?;
                 let outcome = judged.outcome;
                 let contradictory = self.vacuous(state, derivation, point, &outcome)?;
                 if let Some(guarded) = formed.guarded {
@@ -868,8 +862,28 @@ impl<'c> Walk<'c> {
             self.stop(record, Unsupported::RangeClause);
             return Ok(None);
         };
-        let payload = payloads::payload(self, state, point, &formed, &judged)?;
+        let payload = self.payload(state, derivation, point, &formed, &judged)?;
         self.answer(state, derivation, point, formed.goal, judged.outcome, payload).map(Some)
+    }
+
+    /// What the rejection of `formed`, answered as `judged`, says; `None`
+    /// where it is proved.
+    fn payload(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        formed: &obligations::Formed,
+        judged: &Judged,
+    ) -> Result<Option<Payload>, StateFailure> {
+        let mut payload = payloads::payload(self, state, point, formed, judged)?;
+        if let Some(payload) = &mut payload
+            && payload.disposition == payloads::Disposition::Unproved
+            && let Some(repair) = payloads::joined_lengths(self, state, derivation, point, formed)?
+        {
+            payload.repairs = vec![repair];
+        }
+        Ok(payload)
     }
 
     /// The next place in the order the walk judges goals in.
@@ -924,7 +938,7 @@ impl<'c> Walk<'c> {
         {
             drafted.stated = stated(self, state)?;
         }
-        let payload = payloads::payload(self, state, point, &drafted, &judged)?;
+        let payload = self.payload(state, derivation, point, &drafted, &judged)?;
         let answer = self.answer(state, derivation, point, drafted.goal, judged.outcome, payload)?;
         let entry = Drafted {
             kind,
@@ -1053,7 +1067,7 @@ impl<'c> Walk<'c> {
         let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
             return Ok(Err(Unsupported::RangeClause));
         };
-        let payload = payloads::payload(self, state, point, &formed, &judged)?;
+        let payload = self.payload(state, derivation, point, &formed, &judged)?;
         self.answer(state, derivation, point, formed.goal, judged.outcome, payload).map(Ok)
     }
 

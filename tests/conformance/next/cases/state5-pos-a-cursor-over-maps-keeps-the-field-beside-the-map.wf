@@ -21,7 +21,6 @@ fn probe(root: &Node, key: &[u8], n: u64) -> result: u64 reads(key), writes(root
         set cursor = &child^.inner;
       }
       None() => {
-        break;
       }
     }
   }

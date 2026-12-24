@@ -49,7 +49,7 @@ fn overlaps(record: &FunctionRecord, first: &str, second: &str) -> bool {
     let pair = permissions
         .pairs
         .iter()
-        .find(|pair| record.spell(&pair.first).starts_with(first) && record.spell(&pair.second).starts_with(second))
+        .find(|pair| record.spell(&pair.first).contains(first) && record.spell(&pair.second).contains(second))
         .unwrap_or_else(|| panic!("{first} and {second} are a pair: {shown}"));
     matches!(pair.verdict, Verdict::Granted)
 }
@@ -83,7 +83,7 @@ fn entries_a_loop_selects_below_a_cursor_depend_on_their_own_key_set() {
             &format!("{NODES}fn probe(root: &Node, keys: &KeySet, other: &KeySet) -> result: u64 reads(root), {row} {{\n  let size = other^.len;\n  let cursor = root;\n  let entries = &cursor^.users[keys^];\n  for (i in 0_u64..2_u64) {{\n    match cursor^.next {{\n      Some(value: child) => {{\n        set cursor = &child^.inner;\n      }}\n      None() => {{\n        break;\n      }}\n    }}\n    set entries = &cursor^.users[keys^];\n  }}\n  let count = total(entries: entries);\n  fill(keys: {written});\n  return count;\n}}\n"),
             "probe",
         );
-        assert_eq!(overlaps(&record, "let count = total", "fill("), overlap, "{written}: {}", report(&record));
+        assert_eq!(overlaps(&record, "let count = total", "fill(keys:"), overlap, "{written}: {}", report(&record));
     }
 }
 
@@ -187,36 +187,38 @@ fn a_multiplied_step_that_does_not_give_the_rows_leaves_the_certificate_rejected
     }
 }
 
-/// A loop that fills a row of each of `rows` slices, each of its own width,
-/// with a step for each.
-fn many_rows(rows: usize) -> String {
-    let each = |text: &dyn Fn(usize) -> String| (0..rows).map(text).collect::<String>();
+/// A loop that fills its row of `bits` beside `steps` multiplications by
+/// different widths, with a step for each. No two steps state one comparison
+/// [PRF-1].
+fn many_products(steps: usize) -> String {
+    let each = |text: &dyn Fn(usize) -> String| (0..steps).map(text).collect::<String>();
     format!(
-        "{}fn probe({}count: u64) -> r: unit {} contract {{\n  requires count <= 1000_u64;\n{}}} {{\n  for (\n    i in 0_u64..count,\n    apart(a, b) {{\n{}    }}\n  ) {{\n{}  }}\n  return unit;\n}}\n",
+        "{}fn probe(bits: &[u64], {}count: u64) -> r: unit writes(bits) contract {{\n  requires count <= 1000_u64;\n{}}} {{\n  for (\n    i in 0_u64..count,\n    apart(a, b) {{\n{}    }}\n  ) {{\n{}    let end = start0 + words0;\n    if end <= bits^.len {{\n      fill(out: &bits^[start0..end], value: i);\n    }}\n  }}\n  return unit;\n}}\n",
         ROWS.split_once("fn probe").expect("the helper comes first").0,
-        each(&|row| format!("bits{row}: &[u64], words{row}: u64, ")),
-        (0..rows).map(|row| format!("writes(bits{row})")).collect::<Vec<_>>().join(", "),
-        each(&|row| format!("  requires words{row} <= 1000_u64;\n")),
-        each(&|row| format!("      use words{row} times (a + 1_u64 <= b);\n")),
-        each(&|row| format!("    let start{row} = words{row} * i;\n    let end{row} = start{row} + words{row};\n    if end{row} <= bits{row}^.len {{\n      fill(out: &bits{row}^[start{row}..end{row}], value: i);\n    }}\n")),
+        each(&|step| format!("words{step}: u64, ")),
+        each(&|step| format!("  requires words{step} <= 1000_u64;\n")),
+        each(&|step| match step {
+            0 => "      use words0 times (a + 1_u64 <= b);\n".to_owned(),
+            _ => format!("      use words{step} times (a <= b + {step}_u64);\n"),
+        }),
+        each(&|step| format!("    let start{step} = words{step} * i;\n")),
     )
 }
 
-/// The products a certificate's steps are compared with grow with the steps
-/// and the body's multiplications, and with nothing else.
+/// Each step's products are compared with the body's multiplications, so
+/// twice as many of both compare four times as many.
 #[test]
-fn the_products_of_a_certificate_grow_at_most_five_fold_when_its_rows_double() {
+fn the_products_of_a_certificate_grow_at_most_five_fold_when_its_steps_double() {
     let mut before = None;
-    for rows in [2, 4, 8] {
+    for steps in [2, 4, 8] {
         let counting = Counting::start();
-        let record = judged(&many_rows(rows), "probe");
+        let record = judged(&many_products(steps), "probe");
         let products = counting.of(Tally::Product);
         drop(counting);
-        assert_eq!(certified(&record).apart, Some(Apart::Holds), "{rows} rows: {}", report(&record));
-        eprintln!("{rows} rows: {products} products");
+        assert_eq!(certified(&record).apart, Some(Apart::Holds), "{steps} steps: {}", report(&record));
         assert!(products > 0, "the products are counted");
         if let Some(before) = before {
-            assert!(products <= 5 * before, "{products} at {rows} rows, {before} at half as many");
+            assert!(products <= 5 * before, "{products} at {steps} steps, {before} at half as many");
         }
         before = Some(products);
     }

@@ -526,7 +526,6 @@ pub(crate) fn joined_lengths(
         }
     }
     let (mut texts, mut facts) = (Vec::new(), Vec::new());
-    eprintln!("DBG {written} ends {ends:?}");
     for read in ends {
         let (Root::Parameter(position), [ReadStep::Referent, ReadStep::Measure(CheckedMeasure::Length)]) =
             (&read.root, read.steps.as_slice())
@@ -541,7 +540,6 @@ pub(crate) fn joined_lengths(
         if !argument.chars().all(|letter| letter == '_' || letter.is_ascii_alphanumeric()) {
             continue;
         }
-        eprintln!("DBG length {:?}", state.joined_range_length(actual.value)?);
         let Some(length) = state.joined_range_length(actual.value)? else {
             continue;
         };
@@ -553,7 +551,6 @@ pub(crate) fn joined_lengths(
         };
         let relation = compare(&Sum::term(value), Written::Equal, &Sum::constant(length.clone()));
         let stated = Goal::relation(relation.clone());
-        eprintln!("DBG stated {:?}", derivation.judge(state, point, &stated)?);
         if derivation.judge(state, point, &stated)?.is_none_or(|judged| judged.outcome != Outcome::Proved) {
             continue;
         }
@@ -565,7 +562,6 @@ pub(crate) fn joined_lengths(
     }
     let mut goal = formed.goal.clone();
     goal.assuming.extend(facts);
-    eprintln!("DBG goal {:?}", derivation.judge(state, point, &goal)?);
     let serves = derivation.judge(state, point, &goal)?.is_some_and(|judged| judged.outcome == Outcome::Proved);
     let requirement = range_text::at_call(&contract.spelling, &contract.names, &passed).0;
     Ok(serves.then(|| words::state_joined_length(&texts, &written, &requirement)))

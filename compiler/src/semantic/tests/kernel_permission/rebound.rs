@@ -80,7 +80,7 @@ fn a_call_through_a_rebound_reference_reaches_the_places_it_may_name_there() {
     let named = |name: &str, row: &str, body: &str| {
         format!("fn {name}(keys: &KeySet, other: &KeySet, third: &KeySet, flag: Bool, n: u64) -> result: unit {row} {{\n{body}  return unit;\n}}\n\n")
     };
-    let functions = concrete(&[
+    let source = [
         SETS.to_owned(),
         named("straight", "reads(keys), writes(other)", "  let chosen = keys;\n  let before = count_of(keys: chosen);\n  set chosen = other;\n  let count = count_of(keys: keys);\n  fill(keys: chosen);\n"),
         named("before", "reads(other), writes(keys)", "  let chosen = keys;\n  let count = count_of(keys: other);\n  fill(keys: chosen);\n  set chosen = other;\n"),
@@ -88,7 +88,9 @@ fn a_call_through_a_rebound_reference_reaches_the_places_it_may_name_there() {
         named("branch", "writes(keys), writes(other)", "  let chosen = keys;\n  if flag {\n    set chosen = other;\n  }\n  let count = count_of(keys: keys);\n  fill(keys: chosen);\n"),
         named("branch_beside_a_third", "writes(keys), writes(other), reads(third)", "  let chosen = keys;\n  if flag {\n    set chosen = other;\n  }\n  let count = count_of(keys: third);\n  fill(keys: chosen);\n"),
         named("header", "writes(keys), writes(other)", "  let chosen = keys;\n  for (i in 0_u64..n) {\n    let count = count_of(keys: keys);\n    fill(keys: chosen);\n    set chosen = other;\n  }\n"),
-    ].concat());
+    ]
+    .concat();
+    let functions = concrete(source.strip_suffix('\n').expect("each function ends with an empty line"));
     for (name, granted) in [
         ("straight", true),
         ("before", true),
