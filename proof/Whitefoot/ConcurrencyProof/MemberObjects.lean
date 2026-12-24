@@ -49,6 +49,7 @@ theorem hands_pos {xs : List (Strand P)} {t : Strand P} (mem : t ∈ xs) (held :
     unfold StrandCount.part StrandCount.mark
     have has : t.holding.contains o = true := by simpa using held
     rw [has]
+    simp
   omega
 
 /-- The strands hold no handle of an object that no stored or unjoined handle
@@ -140,7 +141,8 @@ theorem held_shared (rows : RowsStayLocalIn c env m) :
             simp [stepAt, produceStep, look, mode] at step
           | terminate =>
             have same := StrandOrigins.strand?_same (HeldLive.terminateStrands step) StepSource.terminate.concerns
-            obtain rfl : x = X := Option.some.inj (look.symm.trans (same.symm.trans here))
+            have eq : x = t := Option.some.inj (look.symm.trans (same.symm.trans here))
+            rw [← eq] at held
             exact h x mem o held
       · simp [HeldLive.Holds, born.holding, born.mode, Mode.begun] at held
     · exact kinds_step path step (h t (same ▸ ht) o held)
