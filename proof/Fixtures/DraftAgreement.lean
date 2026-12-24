@@ -671,6 +671,39 @@ private def ranged' (lo hi : IndexW) : String := typedPlace (.borrow (place "a" 
   ("end, an undeclared name", ranged' (number 0 "u64" offsetAt) (named "nothing" endAt), "TYPE-5 125..126"),
   ("both u64", ranged' (named "n64" offsetAt) (number 3 "u64" endAt), "")]
 
+/-! ## The place a subscript selects [OP-4, REF-4, TYPE-10, TYPE-12]
+
+`fn f(m: &ConcurrentHashMap<u64>, g: &Segments<u8>, s: &Paged<u8>, b: &Box<Array<u8, 4>>, x: &Q, key: &[u8]) { let y = <atom>; }`
+calls the callee whose parameter `n` has the type the selected place should
+have: an entry `Option<u64>`, a segment or a page `&[u8]`, a range of paged
+storage `&Run<u8>`. -/
+
+private def selected (want : TyW) (a : AtomW) : String :=
+  let g := unitDecl "g" [] 300 [] [{ name := "n", kind := "&", ty := want }]
+  let ps : List Param := [{ name := "m", kind := "&", ty := tyN "ConcurrentHashMap" [tyP "u64"] },
+    { name := "g", kind := "&", ty := tyN "Segments" [tyP "u8"] },
+    { name := "s", kind := "&", ty := tyN "Paged" [tyP "u8"] },
+    { name := "b", kind := "&", ty := tyN "Box" [tyN "Array" [tyP "u8", cTerm (.num 4)]] },
+    { name := "x", kind := "&", ty := tyN "Q" }, { name := "key", kind := "&", ty := .run :: tyP "u8" }]
+  let f := unitDecl "f" [] 100 [stmt (.call (callW (here "g") (cat 118 128) [("n", a)])) (cat 118 129)] ps
+  " ".intercalate ((reports (constructed [structOf "Q" [("size", tyP "u8")] 10, .decl g, .decl f, mainWith []])).map placed)
+private def borrowOf (x : String) (steps : List PStep) : AtomW := .borrow (place x (cat 120 127) (.referent :: steps))
+private def first64 : PStep := .index (number 0 "u64" offsetAt)
+private def sliceU8 : TyW := .run :: tyP "u8"
+#eval agree [
+  ("a map's entry", selected (tyN "Option" [tyP "u64"]) (borrowOf "m" [.index (named "key" offsetAt)]), ""),
+  ("a map's entry as unit", selected (tyP "unit") (borrowOf "m" [.index (named "key" offsetAt)]), "TYPE-5 120..127"),
+  ("a segment", selected sliceU8 (borrowOf "g" [first64]), ""),
+  ("a segment as an element", selected (tyP "u8") (borrowOf "g" [first64]), "TYPE-5 120..127"),
+  ("a segment's element", selected (tyP "u8") (borrowOf "g" [first64, first64]), ""),
+  ("a page", selected sliceU8 (borrowOf "s" [.field "pages", first64]), ""),
+  ("a page's element", selected (tyP "u8") (borrowOf "s" [.field "pages", first64, first64]), ""),
+  ("an element of paged storage", selected (tyP "u8") (borrowOf "s" [first64]), ""),
+  ("a range of paged storage", selected runU8 (borrowOf "s" [.range (number 0 "u64" offsetAt) (number 1 "u64" endAt)]), ""),
+  ("a box", selected (tyP "u8") (borrowOf "b" [first64]), "OP-4 123..124"),
+  ("a box's content", selected (tyP "u8") (borrowOf "b" [.field "inner", first64]), ""),
+  ("pages of a plain struct", selected sliceU8 (borrowOf "x" [.field "pages", first64]), "TYPE-5 120..127")]
+
 /-! ## Writes that reach a measure or a readonly field [TYPE-2]
 
 `g(n: &u64) writes n` and `h(n: &u64) reads n` are the callees. In
