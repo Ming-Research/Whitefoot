@@ -135,6 +135,9 @@ pub(crate) struct One {
     iterations: Option<CountedLoop>,
 }
 
+pub(crate) static TRIAL_CONDITIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub(crate) static TRIAL_ALL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 impl One {
     /// What a range clause's goal, one of its instances or one of its reads'
     /// conditions gives in the state at `point`.
@@ -339,6 +342,7 @@ fn basis_of(
 
 impl One {
     fn spend(&mut self, basis: &Basis) {
+        TRIAL_CONDITIONS.fetch_add(basis.work.literals, std::sync::atomic::Ordering::Relaxed);
         self.work = derive::add(self.work, Work { theory: basis.work, ..Work::default() });
     }
 

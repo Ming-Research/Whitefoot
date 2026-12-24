@@ -556,6 +556,11 @@ fn shortcut_study_over_downstream() {
         let records = recorded(|| check_program(&graph)).unwrap_or_else(|why| panic!("the active check of {program} fails: {why}"));
         let compared = compare_old_new(&program, &records);
         written.extend(old_new_rows(&compared));
+        println!(
+            "TRIAL WORK {program}: conditions {:?} of {:?} literals",
+            crate::semantic::kernel::sources::derivation::TRIAL_CONDITIONS,
+            crate::semantic::kernel::sources::derivation::TRIAL_ALL
+        );
         let gaps = gaps_of(&records);
         written.extend(gaps.counts.iter().map(|(key, count)| (key.clone(), count.to_string())));
         print_lines(&program, "GAP", &gaps.lines);

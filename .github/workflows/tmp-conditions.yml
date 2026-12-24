@@ -74,7 +74,7 @@ jobs:
           sudo sysctl -w kernel.core_pattern=core
           sh .github/host-toolchain.sh wait
           failed=0
-          perl .github/run-check.pl walk-lib cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib -- driver::tests::kernel_corpus driver::draft_rules semantic::tests::kernel driver::tests::redundant_deletion driver::tests::relation_formation driver::pinned_repairs driver::diagnostic semantic::kernel syntax || failed=1
+          perl .github/run-check.pl walk-lib cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib -- driver::tests::kernel_corpus driver::draft_rules semantic::tests::kernel driver::tests::redundant_deletion driver::tests::relation_formation driver::pinned_repairs driver::tests::decided_conditions driver::diagnostic semantic::kernel syntax || failed=1
           perl .github/run-check.pl walk-compare cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib -- driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new --exact --nocapture || failed=1
           perl .github/run-check.pl walk-ledger cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --test corpus -- the_ledger_reaches_its_target_under_the_draft_rules --nocapture || failed=1
           exit $failed
