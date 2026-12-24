@@ -313,7 +313,7 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     (reach : Reaches c env (Machine.start c) u) (step : stepBy c env u s = some v)
     (rest : Reaches c env v m) (kept : Kept b z k u) (get : u.strand? s = some t)
     (below : z <+: s) (empty : t.pending = []) : News b z s u v := by
-  have plain := JoinProtection.cellNames names launch
+  have plain := Ordinary.originalCell names launch
   have mem : t ∈ u.strands := List.mem_of_find?_eq_some get
   have record := kept.records s t get below
   have good := record.idle empty
@@ -469,7 +469,7 @@ theorem Kept.step {u v : Machine P} {src : StepSource}
         obtain ⟨_, ⟨t, get, _⟩, _⟩ := stepStrand_next_shape raw
         cases owed : t.pending with
         | cons q ps =>
-          exact owedNews (JoinProtection.cellNames names launch) reach step' get owed
+          exact owedNews (Ordinary.originalCell names launch) reach step' get owed
             (kept.records s t get below)
         | nil =>
           exact rowNews sites permitted names launch starts reach step' rest kept get below owed

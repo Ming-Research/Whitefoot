@@ -256,7 +256,7 @@ private theorem setCountsAt (m : Machine P) (o : StrandId) (cs : Counts) :
 
 /-- Allocation is contiguous even for a launch with no new strands.
 Each new membership records the offset used to allocate its strand. -/
-structure Installed (before after : Machine P) (o : StrandId)
+private structure Installed (before after : Machine P) (o : StrandId)
     (site first size : Nat) (ids : List StrandId) : Prop where
   allocated : ∀ z ∈ ids, ∃ j, j < size ∧ z = o ++ [(before.counts o).started + j]
   keys : ∀ z key, (z, key) ∈ after.members → (z, key) ∉ before.members →
@@ -291,7 +291,7 @@ private theorem prepend {o : StrandId} {site i size : Nat} {u : Machine P}
     exact PlaceFrame.chain (rest.bound q (fun u hu => sep u (List.mem_cons_of_mem _ hu)))
       (bound q (sep _ (List.mem_cons_self ..)))
 
-theorem installed (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell)
+private theorem installed (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell)
     (r : StrandReach) (i : Nat) (entries : List (P × List (String × Held))) :
     Installed m (startMembers m s o site cells r i entries).1 o site i entries.length
       (startMembers m s o site cells r i entries).2 := by
@@ -546,18 +546,6 @@ theorem startsAt (wait : MemberWaiting c env m y k st b ids n)
     (fresh : (z, l) ∉ b.before.members) : b.Starts z l :=
   startsOf wait.launch born fresh
 
-/-- The checked execution of the launch row must actually finish on
-the same control. In particular the listed cells have program names. -/
-theorem cellNames (names : CopiesUnnamedIn c env m)
-    (launch : b.Occurs c env m) (cl : Cell) (hc : cl ∈ b.cells) :
-    cl.cell.outsideCopies = true := by
-  obtain ⟨pre, current, run, pending, ⟨fs, stack⟩, ⟨evs, row⟩, _, step, rest⟩ := launch
-  have ok := names b.before b.starter.id ⟨pre, b.start, step, rest⟩
-    _ _ _ _ _ _ current run pending stack row
-  have names := own_execRow_finishes _ (JoinWrites.checkedControl _) ok
-  exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp names).1 _
-    (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨cl, hc, rfl⟩)))
-
 /-- A step of this child which changes a pre-existing target must
 have written above it. Its trace entry supplies a permission cover. -/
 private theorem changeOfAccess (facts : MemberFacts c env J V den T m)
@@ -578,7 +566,7 @@ private theorem changeOfAccess (facts : MemberFacts c env J V den T m)
   obtain ⟨child, key, _, born, newKey, _⟩ := wait.children z hz
   have cov := facts.faithful.covered i e a z key seen access program (members _ born)
     (startsAt wait born newKey).2.2.1 (atOrigin.symm ▸ under)
-  have names := cellNames facts.faithful.names wait.launch
+  have names := Ordinary.originalCell facts.faithful.names wait.launch
   have no : (b.starter.reached cl.cell).covers a.place ≠ true := by
     rw [hit]
     exact belowTarget outer (names cl hc) name (maps cl hc) fresh
@@ -1661,7 +1649,8 @@ theorem actualAccess (facts : MemberFacts c env J V den T m)
     intro cl hc
     obtain ⟨dest, mem⟩ := maps cl hc
     rw [hit]
-    exact awayFromCells inner ⟨dest, List.mem_append.mpr (.inl mem)⟩ (cellNames facts.faithful.names launch cl hc)
+    exact awayFromCells inner ⟨dest, List.mem_append.mpr (.inl mem)⟩
+      (Ordinary.originalCell facts.faithful.names launch cl hc)
   · exact (mine owned).elim
   · exfalso
     rw [eq] at ord held

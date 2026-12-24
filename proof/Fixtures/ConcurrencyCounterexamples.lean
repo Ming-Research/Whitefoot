@@ -1170,7 +1170,8 @@ def copyWrite : Script := besideCell
 #guard (finals copyWrite takeAll).map (·.ended) == [some (renderHeld (status 10))]
 #guard (machinesOf copyWrite takeAll).any fun m => !copyNamesAt copyWrite m
 
-/-! ## A site that lists a member's copy by its name (`PermissionSeparates`) -/
+/-! ## A site that lists a member's copy by its name (`PermissionSeparates`,
+`ChapterTwelveRaceFree`) -/
 
 /-- The root's site lists `C`. Its first member reaches a site of two members
 that lists, as its cell, the binding that member's own copy of `C` has, and
