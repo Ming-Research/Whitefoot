@@ -65,8 +65,7 @@ reaches. -/
 def Receives (u : Machine P) : Prop :=
   ∀ x ∈ u.strands, ∀ i p, Pending.endOfLife i (some p) ∈ x.pending → ∀ o, p.root = .state o → o ∈ x.reach.holding
 
-theorem index (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n)
-    (he : e ∈ stepEvents u n) : ∃ j, u.trace.size ≤ j ∧ n.trace[j]? = some e := by
+theorem index (he : e ∈ stepEvents u n) : ∃ j, u.trace.size ≤ j ∧ n.trace[j]? = some e := by
   obtain ⟨i, hi⟩ := List.getElem?_of_mem he
   unfold stepEvents at hi
   rw [List.getElem?_drop, Array.getElem?_toList] at hi
@@ -129,7 +128,7 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
   have named {k : ObjKind} {i : ObjId} (h : k.root i = .state o) : k = .shared ∧ i = o := by
     cases k <;> simp [ObjKind.root] at h
     exact ⟨rfl, h⟩
-  obtain ⟨j, low, hj⟩ := index reach step he
+  obtain ⟨j, low, hj⟩ := index he
   rcases sources reach step with ⟨s, x, rfl, look, path⟩ | ⟨hs, owner, es, tr, each⟩
   · obtain ⟨before, here, seen, _, _⟩ := eventAt path low hj
     have mem := List.mem_of_find?_eq_some look
@@ -169,7 +168,7 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
       cases eq
       exact .over ⟨_, x', rfl, look', .life owes found live⟩
   · rw [StepCounts.stepEvents_append tr] at he
-    obtain ⟨x, look, mem⟩ := owner o ((each e he).2 a kind o root)
+    obtain ⟨x, look, mem⟩ := owner o ((each e he).2.1 a kind o root)
     exact .held look (ChildWrites.writeHolding_sub mem)
 
 /-- How a step comes to use object `o` with an event of kind `k`. -/
@@ -201,7 +200,7 @@ theorem objectUse (moves : HandlesMove) (reach : Reaches c env (Machine.start c)
     (step : stepAt c env u src = some n) (local' : RowsStayLocalIn c env n) (counted : HandlesCountedIn u)
     (counted' : HandlesCountedIn n) (all : All u) (he : e ∈ stepEvents u n) {b : Bool}
     (use : e.kind.objectUse = some (o, b)) : ObjectUse u n src o e.kind := by
-  obtain ⟨j, low, hj⟩ := index reach step he
+  obtain ⟨j, low, hj⟩ := index he
   have runs : u.ended = none := by
     cases h : u.ended with
     | none => rfl

@@ -69,7 +69,7 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     (faith : RowsStayLocalIn c env n) (own : u.sourceCleans src = false) (he : e ∈ stepEvents u n)
     (kind : e.kind = .access a) (root : a.place.root = .frozen o ∨ a.place.root = .word o) :
     ValueUse u n src o a := by
-  obtain ⟨j, low, hj⟩ := MemberObjects.index reach step he
+  obtain ⟨j, low, hj⟩ := MemberObjects.index he
   have uses : e.kind.usesObject o = true := by rw [kind]; exact HandleOrder.access_uses root
   obtain ⟨s, x, before, rfl, look, here, seen, _, _⟩ := HandleOrder.origin reach step low hj uses
   have id : x.id = s := StepWalk.found_id look

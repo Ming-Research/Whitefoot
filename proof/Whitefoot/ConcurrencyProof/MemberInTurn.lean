@@ -99,14 +99,14 @@ theorem endOld (there : n.obj? o ≠ none) {j : Nat} {e : Event} (low : n.trace.
     | some y =>
       obtain ⟨y', look', holds⟩ := T.holdsBefore look (o := o) (by simpa [look, HeldLive.Holds] using held)
       exact counted_there ((T.good m T.start).holds look' holds) absent
-  · exact T.noNew U absent held (mem_events low' hd) dk (fun w covers => JoinAvailable.overlapsOfCommon covers cov)
+  · exact T.noNew U absent held (mem_events low' hd) dk (fun w covers => JoinProtection.overlapsOfCommon covers cov)
       fun d' hd' b kb _ over => (T.accesses U W hd' (mem_events low' hd) kb dk over).1
 
 /-- An object the second step uses existed before the first, or the second
 creates it. -/
 theorem useOld {e : Event} (he : e ∈ stepEvents n m₂) {b : Bool} (use : e.kind.objectUse = some (o, b))
     (there : n.obj? o ≠ none) : m.obj? o ≠ none := by
-  obtain ⟨j, low, hj⟩ := MemberObjects.index T.reachN T.second he
+  obtain ⟨j, low, hj⟩ := MemberObjects.index he
   have uses : e.kind.usesObject o = true := by
     unfold EvKind.usesObject
     split

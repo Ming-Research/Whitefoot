@@ -52,14 +52,15 @@ theorem idle_consume {p : Place} {hs : List ObjId}
   exact idle_access (fun o e => by simp only at e; rw [e] at ordinary; exact ordinary)
     (fun o e => by simp only at e; rw [e] at ordinary; exact ordinary)
 
-/-- An event that uses no object, and accesses the state only of an object
-of `hs`. -/
+/-- An event that uses no object, accesses the state only of an object of
+`hs`, and joins no strand. -/
 def Kept (hs : List ObjId) (k : EvKind) : Prop :=
-  Idle k ∧ ∀ a, k = .access a → ∀ o, a.place.root = .state o → o ∈ hs
+  Idle k ∧ (∀ a, k = .access a → ∀ o, a.place.root = .state o → o ∈ hs) ∧ ∀ i, k ≠ .join i
 
 theorem Kept.plain {hs : List ObjId} {k : EvKind} (idle : Idle k)
-    (no : ∀ a, k ≠ .access a := by intro _ e; first | cases e | exact nomatch e) : Kept hs k :=
-  ⟨idle, fun a e => absurd e (no a)⟩
+    (no : ∀ a, k ≠ .access a := by intro _ e; first | cases e | exact nomatch e)
+    (join : ∀ i, k ≠ .join i := by intro _ e; first | cases e | exact nomatch e) : Kept hs k :=
+  ⟨idle, fun a e => absurd e (no a), join⟩
 
 theorem admitted_state {a : Access} {hs : List ObjId} (h : a.admitted hs = true) {o : ObjId}
     (root : a.place.root = .state o) : o ∈ hs := by
@@ -68,7 +69,7 @@ theorem admitted_state {a : Access} {hs : List ObjId} (h : a.admitted hs = true)
 theorem kept_write {p : Place} {hs : List ObjId}
     (h : ({ kind := .write, place := p } : Access).admitted hs = true) :
     Kept hs (.access { kind := .write, place := p }) :=
-  ⟨idle_write h, by rintro _ ⟨⟩ o root; exact admitted_state h root⟩
+  ⟨idle_write h, by rintro _ ⟨⟩ o root; exact admitted_state h root, fun _ e => nomatch e⟩
 
 theorem idle_not_create {k : EvKind} (h : Idle k) (o : ObjId) : k ≠ .create o := by
   rintro rfl
@@ -205,33 +206,34 @@ theorem endMany {xs : List ObjId} {ps : List Pending} (h : Adds R m n)
     have there := end_there first
     exact ih (endOne h (put y (keys y there.1)) first) (fun o mem => keys o (there.2 o mem)) rest
 
-theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} (h : Adds (Kept r.writeHolding) m n)
-    (ok : reduceCell n s r acts i cl = .ok u) : Adds (Kept r.writeHolding) m u := by
+theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} (h : Adds R m n)
+    (idle : ∀ k, Kept r.writeHolding k → R k) (ok : reduceCell n s r acts i cl = .ok u) : Adds R m u := by
   have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }, Kept r.writeHolding k := by
     intro k hk
     obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
-    exact ⟨fun _ => rfl, by rintro _ ⟨⟩ o root; cases root⟩
+    exact ⟨fun _ => rfl, by rintro _ ⟨⟩ o root; cases root, fun _ e => nomatch e⟩
   simp only [reduceCell] at ok
   split at ok
   · split at ok
     · split at ok
       · cases ok
-      · refine write (h.emit fun k hk => ?_) (fun _ g => g) ok
+      · refine write (h.emit fun k hk => idle k ?_) idle ok
         rcases List.mem_cons.mp hk with rfl | hk
         · have adm := write_admitted ok
           exact ⟨idle_access (fun _ => (ChildEvents.admitted_write_not_object rfl rfl adm).1)
             (fun _ => (ChildEvents.admitted_write_not_object rfl rfl adm).2), by
               rintro _ ⟨⟩ o root
-              exact admitted_state adm root⟩
+              exact admitted_state adm root, fun _ e => nomatch e⟩
         · exact reads k hk
     · cases ok
   · split at ok
-    · exact write (h.emit reads) (fun _ g => g) ok
+    · exact write (h.emit fun k hk => idle k (reads k hk)) idle ok
     · cases ok
-      exact h.emit reads
+      exact h.emit fun k hk => idle k (reads k hk)
 
-theorem reduceAll {r : StrandReach} {acts : List ActId} : ∀ {cells : List Cell} {n u : Machine P} {i : Nat},
-    Adds (Kept r.writeHolding) m n → reduceCells n s r acts i cells = .ok u → Adds (Kept r.writeHolding) m u
+theorem reduceAll {r : StrandReach} {acts : List ActId} (idle : ∀ k, Kept r.writeHolding k → R k) :
+    ∀ {cells : List Cell} {n u : Machine P} {i : Nat},
+    Adds R m n → reduceCells n s r acts i cells = .ok u → Adds R m u
   | [], _, _, _, h, ok => by
     cases ok
     exact h
@@ -239,11 +241,12 @@ theorem reduceAll {r : StrandReach} {acts : List ActId} : ∀ {cells : List Cell
     rw [reduceCells] at ok
     split at ok
     · rename_i _ first
-      exact reduceAll (reduce h first) ok
+      exact reduceAll idle (reduce h idle first) ok
     · cases ok
 
-theorem results {r : StrandReach} : ∀ {ids : List StrandId} {n u : Machine P},
-    Adds (Kept r.writeHolding) m n → joinResults n s r ids = .ok u → Adds (Kept r.writeHolding) m u
+theorem results {r : StrandReach} (idle : ∀ k, Kept r.writeHolding k → R k) :
+    ∀ {ids : List StrandId} {n u : Machine P},
+    Adds R m n → joinResults n s r ids = .ok u → Adds R m u
   | [], _, _, h, ok => by
     cases ok
     exact h
@@ -252,8 +255,8 @@ theorem results {r : StrandReach} : ∀ {ids : List StrandId} {n u : Machine P},
     repeat' split at ok
     all_goals first
       | (cases ok; done)
-      | exact results h ok
-      | (rename_i _ hw; exact results (write h (fun _ g => g) hw) ok)
+      | exact results idle h ok
+      | (rename_i _ hw; exact results idle (write h idle hw) ok)
 
 end
 
@@ -375,7 +378,7 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
         (.inr (.inr (.inr (.inr ⟨_, .inl there, .inr rfl⟩)))) done) _
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
       rcases hk with rfl | rfl
-      · exact idle _ ⟨idle_consume hd.2, by rintro _ ⟨⟩ o root; exact admitted_state hd.2 root⟩
+      · exact idle _ ⟨idle_consume hd.2, by rintro _ ⟨⟩ o root; exact admitted_state hd.2 root, fun _ e => nomatch e⟩
       · exact .inr (.inr (.inr (.inr ⟨_, .inl there, .inl rfl⟩)))
     · cases ok
   | scopeExit ends rel next =>
@@ -482,8 +485,8 @@ have a record after the step. -/
 inductive Src (c : C) (m : Machine P) (x : Strand P) (known : ObjId → Prop) (before : List EvKind) :
     EvKind → Prop
   | idle {k : EvKind} (h : Idle k) (state : ∀ a, k = .access a → ∀ o, a.place.root = .state o →
-      o ∈ x.reach.writeHolding ∨ ∃ i rest, x.pending = .endOfLife i (some a.place) :: rest) :
-      Src c m x known before k
+      o ∈ x.reach.writeHolding ∨ ∃ i rest, x.pending = .endOfLife i (some a.place) :: rest)
+      (join : ∀ i, k = .join i → x.mode.joins i = true) : Src c m x known before k
   | row {f callers store evs ctl prior a rest} (ran : Ran c m x f callers store evs ctl)
       (split : RowEvent.accesses evs = prior ++ a :: rest) (seen : ∀ b ∈ prior, .access b ∈ before) :
       Src c m x known before (.access a)
@@ -619,7 +622,7 @@ theorem clean_of {S : EvKind → Prop} (no : ∀ k, S k → ∀ o, k ≠ .create
 
 theorem At.idle {before : List EvKind} {k : EvKind} (h : Kept x.reach.writeHolding k) :
     At c m x known before k :=
-  ⟨.idle h.1 fun a e o root => .inl (h.2 a e o root), .inl h.1⟩
+  ⟨.idle h.1 (fun a e o root => .inl (h.2.1 a e o root)) fun i e => absurd e (h.2.2 i), .inl h.1⟩
 
 theorem idlePath (h : Adds (Kept x.reach.writeHolding) m n) : Path (At c m x known) m n :=
   pathOfAdds h fun _ _ _ hk => .idle hk
@@ -884,7 +887,7 @@ theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : Lis
         simp only [List.nil_append, List.cons_append, List.cons.injEq] at split
         obtain ⟨rfl, rfl, rfl, _⟩ := split
         have idle : Idle (.access { kind := .write, place := r }) := idle_access away.1 away.2
-        exact ⟨.idle idle (by rintro _ ⟨⟩ o _; exact .inr ⟨_, _, owes⟩), .inl idle⟩
+        exact ⟨.idle idle (by rintro _ ⟨⟩ o _; exact .inr ⟨_, _, owes⟩) fun _ e => nomatch e, .inl idle⟩
       | d :: d' :: d'' :: pre, split => simp at split
   | drop act =>
     simp only [pendingStep] at raw
@@ -978,16 +981,24 @@ theorem strandPath {es : List Effect} (recs : m.record = true) (hs : m.strand? s
       split at raw <;> try contradiction
       rename_i second
       cases raw
-      have joins : ∀ k ∈ ids.map EvKind.join, Kept x.reach.writeHolding k := by
+      let S : EvKind → Prop := fun k => Kept x.reach.writeHolding k ∨ ∃ i ∈ ids, k = .join i
+      have idle : ∀ k, Kept x.reach.writeHolding k → S k := fun _ => .inl
+      have joins : ∀ k ∈ ids.map EvKind.join, S k := by
         intro k hk
-        obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
-        exact .plain fun _ => rfl
-      have after := results (reduceAll ((Adds.refl m).emit joins) first) second
-      refine idlePath (Adds.set ?_ _)
-      refine Adds.same (after.emit (s := s) (ks := (ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd _))
-        fun k hk => ?_) rfl
-      obtain ⟨act, _, hk⟩ := List.mem_flatMap.mp hk
-      exact end_idle _ _ k hk
+        obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hk
+        exact .inr ⟨i, hi, rfl⟩
+      have after := results (m := m) (R := S) idle (reduceAll idle ((Adds.refl m).emit joins) first) second
+      refine pathOfAdds (S := S) (Adds.set ?_ _) fun before k _ hk => ?_
+      · refine Adds.same (after.emit (s := s) (ks := (ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd _))
+          fun k hk => ?_) rfl
+        obtain ⟨act, _, hk⟩ := List.mem_flatMap.mp hk
+        exact idle _ (end_idle _ _ k hk)
+      · rcases hk with hk | ⟨i, hi, rfl⟩
+        · exact .idle hk
+        · refine ⟨.idle (fun _ => rfl) (fun _ e => nomatch e) ?_, .inl fun _ => rfl⟩
+          rintro _ ⟨⟩
+          rw [hm]
+          exact List.contains_iff_mem.mpr hi
 
 /-- The host's production. -/
 theorem produced (ok : produceStep env m s = some n) :

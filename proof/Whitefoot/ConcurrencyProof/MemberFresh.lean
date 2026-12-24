@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.JoinAvailable
 import Whitefoot.ConcurrencyProof.MemberWords
 
 /-!
@@ -116,21 +117,22 @@ theorem noNew (absent : m.obj? o = none) {q : Place} (held : n.heldAt o (.place 
     · exact same
     · rw [FrameStep.get?_of_root?_none gone] at get
       cases get
-  have get₁ : m₁.store.get? q = some (.owned (.handle o)) := by
-    rw [← FrameStep.get?_of_root same]
-    exact get
+  have get₁ : m₁.store.get? q = some (.owned (.handle o)) :=
+    (FrameStep.get?_of_root (t := m₁.store) (t' := n.store) (q := q) same).symm.trans get
   have self : o ∈ Held.handleList (.owned (.handle o)) := List.mem_singleton.mpr rfl
   obtain ⟨ob, found, live⟩ := stored_there (T.owned T.reach₁) get₁ self
   have at_ : a.place.root = q.root := by
     have := over q (by simp [Place.covers])
     simp only [Place.overlaps, Place.covers, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at this
     rcases this with h | h
-    · exact h.1.symm
     · exact h.1
+    · exact h.1.symm
   obtain ⟨mem, es, under⟩ := T.eventAfter he kind
   rcases (U.moves C P c env.unordered m m₁ src T.start T.first (T.good m T.start).counted
-    (T.good m₁ T.reach₁).counted o).1 (HandleOrder.live_of_there found live) _ (decide_eq_true get₁) with old | put
-  · obtain ⟨ob', found', _⟩ := stored_there (T.owned T.start) (of_decide_eq_true old) self
+    (T.good m₁ T.reach₁).counted o).1 (HandleOrder.live_of_there found live) (.place q)
+    (show m₁.heldAt o (.place q) = true from decide_eq_true get₁) with old | put
+  · obtain ⟨ob', found', _⟩ := stored_there (T.owned T.start)
+      (show m.store.get? q = some (.owned (.handle o)) from of_decide_eq_true old) self
     rw [absent] at found'
     cases found'
   · simp only [Machine.puts, Bool.or_eq_true] at put
@@ -164,7 +166,7 @@ theorem selects_old (sel : SelectsHandle n.store y f source o) (reads : Reads n 
     obtain ⟨e, he, kind⟩ := reads p from'
     have eq := HandleOrder.covers_root cov
     have at_ : e.kind = .access { kind := .read, place := p } := kind
-    refine T.noNew U absent held he kind (fun w covers => JoinAvailable.overlapsOfCommon covers cov)
+    refine T.noNew U absent held he kind (fun w covers => JoinProtection.overlapsOfCommon covers cov)
       fun d hd b kb rb over => ?_
     rcases root with ⟨act, name, r⟩ | ⟨i, r, _⟩
     · exact (bindingsInTurn U.facts T.start T.first T.live T.path T.second T.live' T.ne T.sides.apart hd he
@@ -175,9 +177,8 @@ theorem selects_old (sel : SelectsHandle n.store y f source o) (reads : Reads n 
     have same : n.store.root? (.frozen i) = m.store.root? (.frozen i) :=
       frozenRootKept C P c env.unordered env.unordered m m n i T.start (.refl _) T.between ih
         (by simp [found, live])
-    have get' : m.store.get? p = some h := by
-      rw [← FrameStep.get?_of_root (by rw [root]; exact same)]
-      exact get
+    have get' : m.store.get? p = some h :=
+      (FrameStep.get?_of_root (t := m.store) (t' := n.store) (q := p) (by rw [root]; exact same)).symm.trans get
     obtain ⟨ob', found', _⟩ := stored_there (T.owned T.start) get' has
     rw [found']
     simp
