@@ -538,6 +538,7 @@ Part L12's proofs are split into blocks, one file each under `proof/Whitefoot/Co
 - replaced: a block reading another's statement only as a premise of an implication, a proved one included, was on main; the architect changed it for the owner, because a proved statement left as a premise has to be passed on by every user and by the final composition.
 - rejected: an agent proposed seven larger blocks, the three frame blocks as one, the guards with holding, separation with race freedom, and the exchange with the simulation; the owner rejected it, because at most five could be written at once and the simulation block would likely be split again.
 - rejected: an agent proposed that the launch correspondence prove the protection of member places and the restriction to earlier machines itself; the architect rejected it for the owner, because it would repeat proofs of execution history, outside writes and object liveness that other items write.
+- rejected: an agent proposed one change with the whole proof that an overlapped execution is rearranged; the architect rejected it for the owner, because its three parts could only be written one after another and would merge much later.
 
 ### decision l12-frame-of-reads-shares-one-correction
 Part L12 has one statement of what a step reads and one file of the lemmas its three classes of step share; the three class proofs are items of their own that rest on it.
@@ -561,7 +562,8 @@ L12's `ChapterTwelveRaceFree` follows from orders one step establishes, stated t
 - rejected: an agent proposed the statements and every proof in one item; the architect rejected it for the owner, because an error in a statement would be found late and, in a proof two to three times the first estimate, by a guess, one part that is held up would hold up the others.
 
 ### decision simulation-frees-the-end-order-of-frozen-and-word-handles
-In L12's reordered inputs a frozen or word object's handles may end in any order, so another member may clean it up; a shared object's keep their order but for exchanges between members.
+In L12's rearrangement a frozen or word object's handles end in any order and machines compare after its cleanup, whoever did it; a shared object's keep their order but for members' exchanges.
+- replaced: keeping the order in which each object's handles end was on main; the architect changed it for the owner, because the member that cleans an object up when overlapped need not be the one that does in order.
 - rejected: an agent proposed making an object's cleanup a machine step of its own instead of the last holder's; the architect rejected it for the owner, because the machine's match to the specification and the merged frame, counting and determinism proofs would be partly redone.
 
 ### decision taken-member-steps-defined-is-open-beside-the-amended-permission
@@ -785,7 +787,7 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
 ### decision l4-ownership-stops-are-proved-by-group
-Five statements that compose exclude chapter 7's stuck reasons; the rows' one follows from four open statements proved in parallel after its premise, partial row and composition.
+Five statements that compose exclude chapter 7's stuck reasons; the rows' one follows from four statements proved in parallel after its premise, partial row and composition.
 - rejected: an agent proposed proving every group in one item; the architect rejected it for the owner, because the three groups could only be proved one after another, and the new premises would reach main last, so that other work built on the old ones would be redone.
 - replaced: the rows group as one item was on main; the architect changed it for the owner, because the corrected premise reaches main first and four proofs proceed and are reviewed at once, though the theorem waits for all four and four more items need planning and review.
 
@@ -934,10 +936,11 @@ L4's argument premise requires every possible pair of an exchange's targets equa
 - rejected: an agent proposed proving the exchange in an item of its own, its selection an open statement until then; the architect rejected it for the owner, because the case is a few hundred lines and the validity proof would get only an implication.
 - rejected: an agent proposed refusing such an exchange in the checker's own exchange step; the architect rejected it for the owner, because the checker would judge a rule of another part and every proof by cases on its exchange step would change.
 
-### decision l4-statement-objects-live-is-a-realization-premise
-Part L4's realization requires that every machine an execution reaches keeps live each object a strand's atomic statement holds or has begun on, as SHARE-2 states.
+### decision l4-statement-objects-live-up-to-each-machine
+L4's facts at a machine take from the machines passed up to it that objects atomic statements hold or have begun on live [SHARE-2]; one induction with the count of handles proves it.
 - rejected: an agent proposed a premise that no strand owes such an object's end of life or root release; the architect rejected it for the owner, because it reads the machine's pending work, matches no sentence of the specification, and its proof needs that a root release follows the end of life.
 - rejected: an agent proposed that the machine refuse any end taking a statement's last handle; the architect rejected it for the owner, because the machine and its step and replay proofs would change, and the check would block normal completion, which ends that handle before clearing the holding.
+- replaced: a conjunct of the realization that these objects live at every machine an execution reaches was on main; the architect changed it for the owner, because it asked for later machines before the next step was proved, so the count and this fact could not be proved in one induction.
 
 ### decision l4-row-paths-select-held-storage
 L4 compares the storage each effect path selects, so a captured length selects no place and a write through another parameter must still miss strict ancestors of the range's elements.
@@ -962,7 +965,7 @@ Part L4's `.apart` answer means that the places two paths select do not overlap 
 - rejected: an agent proposed keeping the meaning, asking the answer only of parameter pairs the row lists, and an invariant conjunct that no place a parameter may write covers another's range base; the architect rejected it for the owner, because every merged block would prove the conjunct kept.
 
 ### decision lean-arrivals-are-read-in-one-pass-from-the-start
-Part L8's statements read an execution's arrivals from its start, keep entry stores and join edges in one pass by strand and activation, and place a referent root where its reference points.
+Part L8 reads arrivals in one pass from an execution's start, placing a parameter's referent where its reference pointed at the activation's entry, an atomic binding's state where it points.
 - rejected: an agent proposed keeping `arrivalsOf` and placing referent roots by a second reading proved equal to it; the architect rejected it for the owner, because `arrivalsOf` would keep the shared state's wrong place, and the second reading and a walk's equality lemma cost hundreds of lines.
 
 ### decision lean-model-forms-pages-and-segments-only-over-their-storage
@@ -992,7 +995,7 @@ Part L4's model gives a storage's descriptor words no typed position, and its pr
 - rejected: an agent proposed a statement of its own, with an induction over every step, that no write lands on a descriptor word; the architect rejected it for the owner, because it repeats each block's proofs by kind of step, a form the owner refused for the release block.
 
 ### decision lean-arrivals-list-the-values-their-edges-make
-Each arrival of the Lean model's symbolic code lists its edge's own values: a call's writes by reference value, a formed run and its length by name and forming state, all others by root.
+Each arrival of the Lean model's symbolic code lists its edge's own values: a call's writes by reference value, a formed run by name and forming state, its length computed from it, all others by root.
 - replaced: the run fixture reading a loop header's values of its own from the header itself was on main; the architect changed it for the owner, because the symbolic code then gives them in one place, which the fixtures and part 4's proof read alike.
 - rejected: an agent proposed leaving arrivals unchanged, the fixtures and part 4 each finding from the state the binding each such value is in; the architect rejected it for the owner, because the inference would be written twice and could disagree, and part 4 would compute it in the kernel too.
 - rejected: an agent proposed listing a formed run by the root that holds it, as other values are; the architect rejected it for the owner, because the run would be read back from its binding and compared with itself, so a wrong capture would pass.

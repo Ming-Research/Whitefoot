@@ -129,6 +129,7 @@ def SecondCaseOwnership : Prop :=
     (val : Machine P → Frame P → Valuation),
     SecondCaseAccepted → NoHoleObserved → ConsumedNotReused → ValidReferenceExists → ProvesHoldsOfCover →
     RealizesProgram c env secondCaseCells secondCasePr secondCaseProg nodeOf val →
+    StatementObjectsLive (P := P) c env →
     RunningCovered secondCaseReading c env nodeOf secondCaseStateAt →
     LocalDerivationSound secondCaseReading c env nodeOf secondCaseStateAt secondCaseProg secondCasePr
       secondCaseDerives →

@@ -141,10 +141,12 @@ structure ActPath where
   base : PathBase
   path : SPath
 
-/-- The place an act reads, writes or refers to, where it has one. -/
+/-- The place an act reads, a measure's base among them, writes or refers to,
+where it has one. -/
 def Act.place? : Act σ → Option ActPath
-  | .read _ r path | .form _ r path _ _ | .formRange _ _ r path _ _ _ | .write r path _ _ => some ⟨.root r, path⟩
-  | .readThrough _ ref path | .refPart _ ref path _ | .through ref path _ _ => some ⟨.through ref, path⟩
+  | .read _ r path | .form _ r path _ _ | .formRange _ _ r path _ _ _ | .write r path _ _
+  | .measureAt _ r path _ => some ⟨.root r, path⟩
+  | .readThrough _ ref path | .measureThrough _ ref path _ | .refPart _ ref path _ | .through ref path _ _ => some ⟨.through ref, path⟩
   | _ => none
 
 /-- The binding of the value at a place, in a state that reads it there. -/
@@ -169,7 +171,7 @@ def State.lengthAt (st : State σ) (p : ActPath) : Option (State σ × Term) :=
     | .through ref => some ref
   let ofRun := fun (ref : String) =>
     let ts := st.targetsOf st.nodes.length ref
-    if ts.isEmpty then none else some (ts.all (·.capture != .plain), ts.all (·.capture == .plain))
+    if ts.isEmpty then none else some (ts.all (·.capture.isRun), ts.all (!·.capture.isRun))
   let whole := (st.bindPlace p).bind fun (view, t, ty) =>
     match fixedLen σ ty t with
     | some n => some (view, n)
@@ -235,7 +237,7 @@ def judgeRange (derives : State σ → Obligation → Bool) (st : State σ) (roo
       askRel derives view (rLt index len)
     | none => [.unread "the length a segment is selected in"]
   | .all => []
-  | .plain | .formal _ => [.unread "the endpoints of a run"]
+  | .plain | .formal _ | .element .. => [.unread "the endpoints of a run"]
 
 /-- The runs a symbolic code forms whose endpoints are not derived to lie in
 their base. -/

@@ -24,10 +24,12 @@ root that holds each, but for what the call writes. Production by production:
   phase 1 where the statement makes an object or its call enters a function
   of the source, or written as the call returns where it is an in-place
   update [OP-12];
-* an expression statement. A call it starts goes on with the statement after
+* an expression statement; one that makes a handle keeps it in a hidden slot
+  and releases it on an edge of its own [STOR-3]. A call it starts goes on with the statement after
   it. These edges describe the starter, not a product of every strand's
   states;
-* a `return` of one value or of a list, with the join of the calls the
+* a `return` of one value or of a list, whose expressions have an edge each
+  where one of them makes a handle, with the join of the calls the
   activation started as whole statements (phase 9, or phase 14 where the
   return is out of an atomic block) and the consumption of each value it
   releases. Where the row ends the activation, its edge goes to no point of
@@ -111,25 +113,22 @@ def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (established : Lis
 
 /-- The place of a reference formed or read by this edge [REF-1].
 For a bare reference, resolve the holder in the scope of the read. A reference
-formed below another one, whose value an act of the edge reads first, names a
-part of what that one refers to, a subscript standing for any offset. -/
+formed through another one, which an earlier act reads or forms, names a part
+of what that one refers to, a subscript standing for any offset. -/
 private def targetOfActs {σ : StateSetting} (referent : String → Option ReferentPlace) (acts : List (Act σ))
     (ref : String) : Option ReferentPlace :=
-  let read := fun (name : String) => acts.findSome? fun
-    | .read x holder [] => if x == name then referent holder else none
-    | _ => none
-  acts.findSome? fun
-    | .form name root path _ _ => if name == ref then some { root, path } else none
-    | .formRange name _ root path _ _ _ => if name == ref then some { root, path, run := true, elements := true } else none
-    | .refPart name value path _ =>
-      if name == ref then
-        (read value).map fun p =>
-          { p with
-            path := p.path ++ path.map (fun | SStep.index _ => SStep.index "*" | step => step),
-            elements := p.elements && path.isEmpty }
-      else none
-    | .read name holder [] => if name == ref then referent holder else none
-    | _ => none
+  let places := acts.foldl (fun (known : List (String × ReferentPlace)) act =>
+    match act with
+    | .form name root path _ _ => (name, { root, path }) :: known
+    | .formRange name _ root path _ _ _ => (name, { root, path, run := true, elements := true }) :: known
+    | .read name holder [] => ((referent holder).map fun p => (name, p)).toList ++ known
+    | .refPart name above path _ =>
+      ((known.lookup above).map fun p =>
+        (name, { p with
+          path := p.path ++ path.map (fun | SStep.index _ => SStep.index "*" | step => step),
+          elements := p.elements && path.isEmpty })).toList ++ known
+    | _ => known) []
+  places.lookup ref
 
 /-- The changed place of an entry of a call's row, for a reference to `p`. An
 entry that writes the whole of a run changes elements and nothing else of the
@@ -176,11 +175,13 @@ its own meanwhile, OWN-13's owned temporary. A value reached through the
 reference value `through` stays where it is, and each binder is a reference to
 its payload, of the type `refTy` gives [OWN-13]; its root is known only where
 the code knows the reference's referent, and elsewhere the reference's value
-gives it. -/
+gives it. An element of a range step is an own place, though a reference the
+source does not name reaches it, so its binders are values (`values`). -/
 structure Matched (σ : StateSetting) where
   root : Option String
   path : SPath
   through : Option String := none
+  values : Bool := false
   refTy : String → String → Option σ.Ty := fun _ _ => none
   hold : List (Act σ) := []
   drop : List (Act σ) := []
@@ -201,7 +202,7 @@ def matchedOf {σ : StateSetting} (rd : ActReads σ) (refOf : σ.Ty → Option �
       match q.root, q.through.or (if byRef then some v else none) with
       | some root, none => some { root := some root, path := q.path }
       | root, some ref => some
-        { root, path := q.path, through := some ref,
+        { root, path := q.path, through := some ref, values := !byRef,
           refTy := fun variant field =>
             ((rd.exprTy (dispatchedExpr e)).bind (σ.payloadField · variant field)).bind fun (_, ty) => refOf ty }
       | none, none => none
@@ -219,7 +220,9 @@ def Matched.payload {σ : StateSetting} (m : Matched σ) (name variant field : S
   | none, root => root.map fun r => .read name r (m.path ++ [.payload variant field])
   | some _, some root => (m.refTy variant field).map fun ty =>
       .form name root (m.path ++ [.payload variant field]) ty none
-  | some ref, none => (m.refTy variant field).map fun ty => .refPart name ref (m.path ++ [.payload variant field]) ty
+  | some ref, none =>
+    if m.values then some (.readThrough name ref (m.path ++ [.payload variant field]))
+    else (m.refTy variant field).map fun ty => .refPart name ref (m.path ++ [.payload variant field]) ty
 
 /-- The acts that establish an arm's payload binders, `blk` its block: each
 binder takes its payload from the matched value and gets a root [OWN-13]. -/
@@ -232,6 +235,16 @@ def bindPayloads {σ : StateSetting} (m : Matched σ) (nm : String → String) (
       return [take, .declare x (binderName x blk) (nm s!"payload {x}") (nm s!"version {x}")]
     return m.hold ++ takes.flatten ++ m.drop
   | _, _ => some []
+
+/-- The names of the values a result list's expressions `es` have where each
+has an edge of its own (`listEdges`), in order: a handle's `object`, any other
+`value`, named by the phase of the edge that makes it, the second of two where
+the expression moves a part. -/
+def listedValues (prm : RowParams) (src : Source) (pos : SPos) (scope : List (String × String)) (es : List Tree) :
+    List String :=
+  es.zipIdx.map fun (e, i) =>
+    let phase := if (partMove? scope (.node "return_stmt" [e])).isSome then 20 + 2 * i + 1 else if i = 0 then 0 else 20 + 2 * i
+    s!"{pos}.{phase} {if (objectOf prm src e).isSome then "object" else "value"}"
 
 -- spec SHARE-2 1e6eadba342a1a2b
 /-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
@@ -565,10 +578,14 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       | some dc, _ => callEdge 0 (if dc.enters then resume else next) dc [] none
       | none, some _ => startEdge resume (.node "expr" [c])
       | none, none =>
+        if (objectOf prm src (.node "expr" [c])).isSome then
+          objectEdge (some ((pt.pos, 15), [])) (.node "expr" [c]) (nm0 "result") "%result" []
+        else
         match exprActs prm sp src rd σ.truth fuel (nm "value") (.node "expr" [c]) with
         | some (acts, _) => edge 0 next acts none []
         | none => []
     | [] => []
+  | "expr_stmt", 15 => edge 0 again [] none []
   | "expr_stmt", 1 => edge 0 next [] none []
   | "return_stmt", 0 =>
     match s.kids.filter (·.prod == "expr") with
@@ -592,6 +609,12 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
         returning 0 (parts.flatMap (·.1) ++ packed)
       | none => []
   | "return_stmt", 1 => returning 0 []
+  | "return_stmt", 17 =>
+    -- The values of a result list that had an edge each, as one value.
+    let values := ((stmtAt f.body pt.pos).map fun s =>
+      listedValues prm src pt.pos (scopeAt f pt.pos) (s.stmt.kids.filter (·.prod == "expr"))).getD []
+    returning 0 (resultTy.toList.map fun ty =>
+      .construct (nm0 "values") 0 ((f.results.zip values).map fun (r, v) => (.field r, v)) ty)
   | "if_stmt", 0 =>
     let blocks := (blocksOf form).length
     match expr? form with
@@ -713,11 +736,49 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | _, _ => []
   | _, _ => []
 
+/-- The edge of one expression of a result list that makes a handle, as
+`listRow` makes its steps: the expression's value, a handle it makes held by
+its hidden slot; or, where it moves a part, first the end of the part's owner,
+then the value over the values that edge held [WIN-3]. -/
+def listEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (pt : SourcePt) (rd : ActReads σ) (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) : List (SymEdge σ) :=
+  let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
+  let value := fun (rd : ActReads σ) (e : Tree) (leaves : List (Act σ)) =>
+    let edge := fun (acts : List (Act σ)) (owns : List (String × String)) =>
+      mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) (acts ++ leaves) none owns
+    match objectOf prm src e with
+    | some (_, [a]) =>
+      match atomActs rd (nm "argument") fuel a, rd.exprTy e with
+      | some (acts, v), some ty =>
+        (edge (acts ++ [.own (nm "object") ty]) [(nm "object", s!"%list{i}")]).map ({ · with object := some (acts, v) })
+      | _, _ => []
+    | some _ => []
+    | none =>
+      match exprActs prm sp src rd σ.truth fuel (nm "value") e with
+      | some (acts, _) => edge acts []
+      | none => []
+  match es[i]? with
+  | none => []
+  | some e =>
+    match partMove? rd.names (.node "return_stmt" [e]) with
+    | none => value rd e []
+    | some m =>
+      let held := m.names pt.pos
+      if second then
+        value { rd with names := held ++ rd.names, exprTy := fun e => rd.exprTy (m.written fuel e) }
+          ((rowExprs m.stmt).headD e) (held.map fun (_, r) => .leave r)
+      else
+        match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos m nm with
+        | some _, some acts => mkEdge f pt [] 0 (some ((pt.pos, 20 + 2 * i + 1), [])) acts none []
+        | _, _ => []
+
 /-- The edges of a point's row, as `sourceRowWith` makes its steps. A
 statement that moves a part has one edge to its second row, which ends the
 part's owner, and that row's edges are the statement's over the held values.
 They name their values as phase 0 does, for phase 1 and a join to read, and
-the bindings that held values leave the state on them [WIN-3, STATE-3]. -/
+the bindings that held values leave the state on them [WIN-3, STATE-3]. A
+return whose result list makes a handle has one edge or two for each
+expression (`listEdges`). -/
 def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (pt : SourcePt) : List (SymEdge σ) :=
   match stmtAt f.body pt.pos with
@@ -727,7 +788,11 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     let scope := scopeAt f pt.pos
     let fuel := s.tokens.length * 4 + 8
     let rd : ActReads σ :=
-      { names := scope, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos }
+      { names := scope, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos,
+        measure := measured? prm src }
+    if let some (es, i, second) := listStage? prm src s pt.phase then
+      listEdges prm sp src f pt rd fuel es i second
+    else
     match partMove? scope s with
     | none => stmtEdges prm sp src f pt s rd fuel
     | some m =>
