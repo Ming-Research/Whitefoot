@@ -427,10 +427,10 @@ def calleesOf (fs : List (String × Boundary FTy Clause)) : Prog FTy Clause :=
 def actRight (param : String) : FootRead := ⟨param, [.plain (.field "right")]⟩
 def actB : Boundary FTy Clause :=
   { bnd [refP "p", refP "q"] [ent .writes "p" [.field "left"], ent .writes "q" []] with ensures := [⟨[actRight "p"]⟩] }
-def outerB (requires ensures : Bool) : Boundary FTy Clause :=
+def outerB (r e : Bool) : Boundary FTy Clause :=
   { bnd [refP "p", refP "q"] [ent .writes "p" [.field "left"], ent .writes "q" []]
-      (reqs := if requires then [⟨[actRight "p"]⟩] else []) with
-    ensures := if ensures then [⟨[actRight "p"]⟩] else [] }
+      (reqs := if r then [⟨[actRight "p"]⟩] else []) with
+    ensures := if e then [⟨[actRight "p"]⟩] else [] }
 def outerCall (r e : Bool) : Bool :=
   (callCheck (calleesOf [("act", actB)]) (outerB r e) (overlapAt []) 0
     { callee := "act", args := [par "p", par "q"] }).isNone
