@@ -193,6 +193,59 @@ rejected by the draft's (REL-6, run 51538659372):
 - `16-checked-two-arms`: two arms compute one checked product under different
   bounds. Matching it in each arm is accepted by both.
 
+## Which relations a join keeps for equal bindings
+
+STATE-4 forms, at a join, the relations of the fork over the joined values. Where
+several bindings hold one value x0 at the fork, four readings were compared, on
+44e3a8f61 with a trial in `candidates()` (`semantic/kernel/derive/join.rs`). Before
+the measurement the criterion was: under five times the work when the program
+doubles, and at most 1% more work over the three programs.
+
+- first: x0 becomes the first binding that held it. Main does this.
+- one each: one relation for each binding, every other old value becoming the first
+  binding that held it.
+- one each, or kept: as before, and for each binding one more relation in which
+  every other old value stays as it was.
+- pairs: any two old values become any of their bindings or stay.
+
+Every choice for every old value was not tried: a relation over t old values with
+two bindings each has 2^t of them.
+
+| Program | first | one each | one each, or kept | pairs |
+|---|---|---|---|---|
+| `15-two-bindings` | REL-6 | accepted | accepted | accepted |
+| `20-kept-old-value` | REL-6 | REL-6 | accepted | accepted |
+| `21-later-with-later` | REL-6 | REL-6 | REL-6 | accepted |
+| `21-later-with-later-said` | accepted | accepted | accepted | accepted |
+
+The active rules accept all four (`15` run 51538659372, the others run 51550831634;
+`15` under the last two columns is inferred, since each holds every relation of
+"one each"). The last program states the lost relation as an `invariant` between
+the joins. All readings accept the same programs with one join, which the
+derivation proves by probing it.
+
+Literals of the derivation when a program doubles (run 51550831634):
+
+| Doubled | first | one each | one each, or kept | pairs |
+|---|---|---|---|---|
+| bindings of each old value: 4, 8, 16, 32 | 1,866; 5,990; 21,150; 79,118 | 2,106; 6,886; 24,510; 92,014 | 2,262; 7,390; 26,286; 98,638 | 2,613; 10,477; 51,261; 297,565 |
+| old values in one relation, two bindings each: 2, 4, 8, 16 | 784; 2,494; 8,794; 32,914 | 790; 2,506; 8,818; 32,962 | 930; 2,978; 10,530; 39,458 | 965; 4,158; 21,658; 133,650 |
+| bindings over a chain of old values: 4, 8, 16 | 6,011; 21,955; 84,083 | 6,577; 23,705; 89,929 | 7,322; 26,146; 98,354 | 7,833; 27,825; 104,097 |
+| three old values, all moved: 8, 16, 32 | 16,305; 60,121; 230,697 | 16,305; 60,121; 230,697 | 18,073; 65,761; 250,225 | 38,409; 196,041; 1,163,721 |
+
+The worst step is 3.84 times for "first", 3.81 for "one each, or kept" and 6.17 for
+"pairs". Over the programs "one each, or kept" raises the literals from 701,856 to
+702,558 in Firn (0.10%) and from 697,822 to 700,753 in Snowghost (0.42%); Halo has no
+count for "first". No obligation of the three programs changes under any reading
+(run 51548605555).
+
+## A loop with `apart`
+
+`08-scatter-slices` still stops as unsupported (`RangeOrdinaryGoal`) under both rule
+sets, while the new checker proves its four obligations: under the draft's rules a
+loop with `apart` keeps the active checker's verdict whole. Without `apart` the
+draft's rules accept it (run 51543474835). #1972 owns this, after #1945.
+
 ## Work without a memo
 
 Three walks repeated shared work before #1704:
