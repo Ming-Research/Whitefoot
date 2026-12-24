@@ -213,7 +213,7 @@ theorem cleanup_same (same : ∀ i, m.obj? i = n.obj? i) (p : Place) : m.cleanup
   simp only [same]
 
 /-- What the running member releases as the program's holds the same below as
-in the run `varied`. -/
+in the run `varied`, whose release takes the ordered effects of the member's. -/
 theorem release_known (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
@@ -221,7 +221,8 @@ theorem release_known (h : Runner c env J T L n os o x st k) (b : Between c env 
     {p : Place} {walk : Owned → List ObjId} {rest : List Pending} (owes : x.pending = .release p walk :: rest)
     (program : (Pending.release p walk).programPlace n = true) :
     SerialBeside.Lands o.site x.id p ∧ PlaceProjects m.store (o.site.onStack x.id p) o.varied.store p ∧
-      o.varied.store.placeExists p = true ∧ ∃ alone, o.varied.store.put p none = some alone := by
+      o.varied.store.placeExists p = true ∧ (∃ alone, o.varied.store.put p none = some alone) ∧
+      SerialEffects.ofOwed o.varied.store (.release p walk) = SerialEffects.ofOwed n.store (.release p walk) := by
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
   have live := h.stage.live
   obtain ⟨t, lookA, control, _⟩ := h.position.control
@@ -233,7 +234,7 @@ theorem release_known (h : Runner c env J T L n os o x st k) (b : Between c env 
   obtain ⟨held, _, get, put, _, _, adds⟩ := PendingStep.releasedStep hstep
   obtain ⟨ev, inStep, a, kind, eq⟩ := PendingStep.consumed (src := .strand x.id) F.frame step get put adds
   have storage := PendingStep.releaseStorage (F.inv.owes t (List.mem_of_find?_eq_some lookA)) memT programT
-  obtain ⟨v₁, stepV, _, access, invV, _⟩ := twin_step h first step
+  obtain ⟨v₁, stepV, tw, access, invV, _⟩ := twin_step h first step
   obtain ⟨i, le, found⟩ : ∃ i, o.actual.trace.size ≤ i ∧ (commit nn e).trace[i]? = some ev := by
     have inStep : ev ∈ (commit nn e).trace.toList.drop o.actual.trace.size := inStep
     obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp inStep
@@ -252,7 +253,7 @@ theorem release_known (h : Runner c env J T L n os o x st k) (b : Between c env 
     rw [through] at eq
     rw [eq] at copy ⊢
     exact copy_under h layer plain copy
-  obtain ⟨_, _, hstepV, _⟩ : ∃ nv ev, pendingStep o.varied
+  obtain ⟨_, _, hstepV, doneV⟩ : ∃ nv ev, pendingStep o.varied
       { t with steps := t.steps + 1, pending := ts } (.release p walk) = .next nv ev ∧ v₁ = commit nv ev := by
     obtain ⟨nv, ev, raw, done⟩ := ReplayControl.soloStepBy stepV
     obtain ⟨hend, _, room⟩ := stepStrand_next_shape raw
@@ -260,7 +261,7 @@ theorem release_known (h : Runner c env J T L n os o x st k) (b : Between c env 
     exact ⟨nv, ev, raw, done⟩
   obtain ⟨_, _, getV, putV, _⟩ := PendingStep.releasedStep hstepV
   have there := ReplayRelease.existsOfGet invV.bound getV
-  refine ⟨⟨site, copies⟩, same_at h b mem first site copies ?_ loc ?_ apart (fun _ => agree), there, _, putV⟩
+  refine ⟨⟨site, copies⟩, same_at h b mem first site copies ?_ loc ?_ apart (fun _ => agree), there, ⟨_, putV⟩, ?_⟩
   · intro act name root
     have live := ((PlaceFrame.exists_iff _ _).mp there).1
     rw [root] at live
@@ -270,6 +271,12 @@ theorem release_known (h : Runner c env J T L n os o x st k) (b : Between c env 
     rw [root] at storage
     rw [control.2.2.1]
     exact storage
+  · have after := tw.trace
+    rw [doneV] at after
+    have same := SerialEffects.same_effects (StepCounts.owed F.frame.record hstep)
+      (StepCounts.owed invV.record hstepV) h.twin.trace after
+    rw [SerialEffects.effects_owed hstep, SerialEffects.effects_owed hstepV] at same
+    exact same.trans (SerialEffects.owed_same (agree.2 _ (ov_covers_refl _)).symm)
 
 /-- The place the starter releases as the program's is no object's root to clean
 up. -/
@@ -338,7 +345,7 @@ theorem memberPendingLowers : MemberPendingLowers := by
   have start := beside_start h b run.listed run.first
   refine ⟨⟨t, ts, h.twin.strand.trans lookA, owesT⟩, ?_, ?_⟩
   · rintro p walk rfl
-    obtain ⟨lands, same, there, alone, put⟩ := release_known h b run.listed run.first layer owes program
+    obtain ⟨lands, same, there, ⟨alone, put⟩, _⟩ := release_known h b run.listed run.first layer owes program
     have below := (ReplayRows.projects_iff.mp same)
     have thereM : m.store.placeExists (o.site.onStack x.id p) = true := below.1.trans there
     obtain ⟨store, putM⟩ : ∃ store, m.store.put (o.site.onStack x.id p) none = some store :=

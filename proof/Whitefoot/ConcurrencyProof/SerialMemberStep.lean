@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.SerialMemberTwin
+import Whitefoot.ConcurrencyProof.SerialEffects
 
 /-!
 # The row of the running member, below
@@ -66,7 +67,9 @@ theorem names_below (h : Runner c env J T L n os o x st k)
 
 /-- What a member's next step is, where it owes nothing: the rows of the two
 runs and of the member are of one kind, and each place the row of `varied`
-accesses holds in the starter's store what it holds in the run's. -/
+accesses holds in the starter's store what it holds in the run's. The control of
+the member's row neither waits nor ends an atomic statement, and where that of
+`varied`'s ends none the two rows take the same ordered effects. -/
 theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
@@ -79,6 +82,9 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
       execRow v.reach (Code.rowAt c f.point f.act) o.varied.store [] = .ok alone evs' ctl' ∧
       execRow v.reach (Code.rowAt c f.point f.act).checkCopyNames o.varied.store [] = .ok alone evs' ctl' ∧
       ctl'.serialKind = ctl.serialKind ∧
+      ((∀ i, ctl' ≠ .atomicEnd i) → (∀ a b i, ctl' ≠ .close a b i) ∧ (∀ fn args s, ctl' ≠ .endExecution fn args s) ∧
+        SerialEffects.ofRow evs' ++ SerialEffects.added ctl' = SerialEffects.ofRow evs ++ SerialEffects.added ctl) ∧
+      (ctl.waits = false ∧ ∀ i, ctl ≠ .atomicEnd i) ∧
       ∀ a ∈ RowEvent.accesses evs', ReplayKeep.OnSite o.site x.id a.place ∧
         PlaceProjects m.store (o.site.onStack x.id a.place) o.varied.store a.place := by
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
@@ -120,7 +126,7 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
   have knownV := facts rowV fun a ha => by
     obtain ⟨i, ev, le, found, kind⟩ := seenV a ha
     exact ⟨i, ev, by rw [← h.twin.trace]; exact le, by rw [← tw.trace]; exact found, kind⟩
-  have ctlN : ctlA = ctl := row_same o.site checkedA (by rw [← reach]; exact row) fun a ha =>
+  obtain ⟨ctlN, evsN⟩ := row_same o.site checkedA (by rw [← reach]; exact row) fun a ha =>
     StorePut.agrees_symm (knownA a ha).2.2.2
   obtain ⟨t', lookA', _, _, _⟩ := one_step ne solo.frame lookA
     (PendingStep.soloRecord h.position.birth h.position.alone lookA) step
@@ -130,7 +136,18 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
     intro u w eq
     unfold Machine.counts
     rw [eq]
-  refine ⟨t, storeV, evsV, ctlV, lookV, emptyT, framesE.symm, reach.symm, rowV, checkedV, ?_, fun a ha => ?_⟩
+  obtain ⟨quiet, _, _, stays⟩ := rows t f fs storeA evsA ctlA lookA modeT emptyT framesT rowA
+  have named : t.id.isEmpty = false := by
+    rw [ReplaySteps.foundId lookA]
+    exact List.isEmpty_eq_false_iff.mpr ne
+  have after := tw.trace
+  rw [doneV, doneA] at after
+  have effects := SerialEffects.same_rows ctlTA ctlTV solo.frame.record invV.record h.twin.trace after memberT named
+    quiet stays
+  rw [ctlN, evsN] at effects
+  rw [ctlN] at quiet stays
+  refine ⟨t, storeV, evsV, ctlV, lookV, emptyT, framesE.symm, reach.symm, rowV, checkedV, ?_, effects,
+    ⟨quiet, stays⟩, fun a ha => ?_⟩
   · rw [← ctlN, kindV, kindA]
     exact SerialControl.kind_same (counts h.twin.origins) (counts tw.origins)
   · obtain ⟨site, loc, apart, agree⟩ := knownV a ha
@@ -157,7 +174,7 @@ theorem memberRowLowers : MemberRowLowers := by
   have b := running_between faithful run
   obtain ⟨⟨_, _, _, _, layer⟩, framesY, ⟨modeY, pendingY, liveY⟩, ⟨_, _, redirectY⟩, _⟩ :=
     memberStands C P Q c env J T L m n os o x later y faithful run
-  obtain ⟨v, alone, evs', ctl', lookV, emptyV, framesV, reachV, rowV, checked, kind, known⟩ :=
+  obtain ⟨v, alone, evs', ctl', lookV, emptyV, framesV, reachV, rowV, checked, kind, _, _, known⟩ :=
     row_known h b run.listed run.first layer empty frames row
   have live : m.ended = none := run.pair.related.1.ended.1.trans run.unended
   obtain ⟨below, evs₂, ctl₂, rowM⟩ := row_runs faithful run.pair.inside.reaches live run.starter liveY

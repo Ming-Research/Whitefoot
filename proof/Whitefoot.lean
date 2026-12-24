@@ -304,6 +304,8 @@ import Whitefoot.ConcurrencyProof.SerialMemberPlaces
 import Whitefoot.ConcurrencyProof.SerialMemberTwin
 import Whitefoot.ConcurrencyProof.SerialMemberStep
 import Whitefoot.ConcurrencyProof.SerialMemberOwed
+import Whitefoot.ConcurrencyProof.SerialEffects
+import Whitefoot.ConcurrencyProof.SerialMemberEffect
 import Whitefoot.ConcurrencyProof.SerialMemberRuns
 import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
 import Whitefoot.ConcurrencyProof.SerialRows

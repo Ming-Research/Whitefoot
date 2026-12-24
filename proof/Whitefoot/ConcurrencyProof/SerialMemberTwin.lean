@@ -148,16 +148,20 @@ theorem row_plain {r : StrandReach} (row : Row P) :
       exact ih _ _ _ _ _ _ run (grow (ChildWrites.accesses_single _ _) ⟨p, plain, rfl⟩ old)
 
 /-- One row from two stores that agree at the places it accesses ends in the
-same control. -/
+same control and makes the same events. -/
 theorem row_same (b : MemberSite P) {r : StrandReach} {row : Row P} {s t s' t' : Store}
     {evs₁ evs₂ : List RowEvent} {ctl₁ ctl₂ : Control P}
     (left : execRow r row.checkCopyNames s [] = .ok s' evs₁ ctl₁) (right : execRow r row t [] = .ok t' evs₂ ctl₂)
-    (same : ∀ x ∈ RowEvent.accesses evs₁, PlaceAgrees s t x.place) : ctl₁ = ctl₂ :=
-  (SerialMemberRow.rowExact (b := { b with cells := [] }) (z := []) (r₁ := r) (r₂ := r)
+    (same : ∀ x ∈ RowEvent.accesses evs₁, PlaceAgrees s t x.place) : ctl₁ = ctl₂ ∧ evs₁ = evs₂ := by
+  have run := SerialMemberRow.rowExact (b := { b with cells := [] }) (z := []) (r₁ := r) (r₂ := r)
     (log := RowEvent.accesses evs₁) (R := fun _ s t => ∀ y ∈ RowEvent.accesses evs₁, PlaceAgrees s t y.place)
     (fun _ _ => rfl) (fun x hx _ _ _ rel => (rel x hx).2 _ (ov_covers_refl _)) (fun _ _ _ _ _ rel => rel)
     (fun _ _ _ _ _ _ _ _ _ rel es et _ ps pt y hy => StorePut.agreesPut (rel y hy) ps pt es et)
-    row _ _ _ _ [] [] _ _ _ _ left right (fun _ h => h) rfl same).1
+    row _ _ _ _ [] [] _ _ _ _ left right (fun _ h => h) rfl same
+  have still : evs₁.map (RowEvent.onStack { b with cells := [] } []) = evs₁ := by
+    refine (List.map_congr_left (g := id) fun e _ => ?_).trans (List.map_id _)
+    cases e <;> rfl
+  exact ⟨run.1, (run.2.2.trans still).symm⟩
 
 end row
 
