@@ -16196,6 +16196,11 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
   a place exists, holds a value or fits after the write.
 - The four statements together give `RowStopsExcluded` (`rowStopsExcluded_of`,
   `RowStops.lean`), with no other hypothesis.
+- Every access of a transfer is defined (`transferAccessesDefined`,
+  `FirstAccess.lean`, #1937). It writes a whole binding, or takes an argument
+  temporary that held a value at the start of the row
+  (`TransferArguments.prepared`). Only a consumption of the temporary removes
+  the value, and the transfer consumes each once.
 
 **What is open.** None of the statements assumes that the row completed.
 
@@ -16203,7 +16208,6 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
 |---|---|---|---|
 | #1935 | `PartBoundariesHold` | the frame's facts hold at every event boundary a partial row reaches | the lemmas under `boundary_sound`, restated over `RowPart`; `ready_after_init` and `ready_after_select` in `PartRows.lean` are the first two events. For the live key sets, `boundaries_keyed` restated the same way: it needs no premise that a partial row's key sets are covered (`boundSelectorsCovered`) |
 | #1936 | `LaterAccessesDefined` | within an event of an ordinary node, each access past its first is defined, given #1935's facts | `RowPart.first_at_boundary`, and the event's own accesses before this one |
-| #1937 | `TransferAccessesDefined` | each access of a transfer past its first is defined | the argument temporaries (`TransferArguments.lean`) |
 | #1938 | `GuardReadsDefined` | each read of an atomic statement's guard is defined | `HeadersMatchTheirStatements` and `programPlacesNamed` |
 
 A fact these proofs may meet has its own owner: that a callee which can write a
