@@ -1012,8 +1012,7 @@ theorem split_cons (m : Machine P) (owed : Option (ObjId × Bool)) (e : Event) (
       match nextOf m owed e.kind with
       | some owed' => ((m.splitCleanup owed' es).1, e.kind :: (m.splitCleanup owed' es).2)
       | none => (e :: (m.splitCleanup none es).1, (m.splitCleanup none es).2) := by
-  rw [Machine.splitCleanup]
-  generalize e.kind = k
+  obtain ⟨s, k, g, h⟩ := e
   rcases owed with _ | ⟨o, _ | _⟩ <;> cases k <;> rfl
 
 /-- A strand's record has no part in how events are read. -/
@@ -1609,7 +1608,7 @@ theorem moved_release {n : Machine P} (g : n.Cleanable) {st : Strand P} {o : Obj
   · by_cases hy : y ∈ ReplayOwed.walked walk h
     · obtain ⟨ob', found, lv, k, _⟩ := at'.handle good hy
       have found' : n.obj? y = some ob' := found
-      exact .inr ⟨ob', _, found', by rw [obj, found', Option.map_some], lv, k, rfl⟩
+      exact .inr ⟨ob', less ob' ((ReplayOwed.walked walk h).count y), found', by rw [obj, found']; rfl, lv, k, rfl⟩
     · exact .inl (still y hy)
   · rw [store, View.afterRelease_root]
     by_cases e : r = ob.kind.root o
@@ -1689,7 +1688,7 @@ theorem moved_release {n : Machine P} (g : n.Cleanable) {st : Strand P} {o : Obj
         omega
     obtain ⟨ob', found, lv, k, _⟩ := at'.handle good l.1
     have found' : n.obj? x = some ob' := found
-    exact unshared_iff.mpr ⟨_, by rw [obj, found', Option.map_some], k⟩
+    exact unshared_iff.mpr ⟨less ob' ((ReplayOwed.walked walk h).count x), by rw [obj, found']; rfl, k⟩
   · obtain ⟨x, e⟩ := gone.only _ hq
     cases e
   · rw [obj] at hy

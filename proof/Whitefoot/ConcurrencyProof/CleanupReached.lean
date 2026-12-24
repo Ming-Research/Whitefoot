@@ -201,7 +201,10 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     obtain ⟨B, strands, _, born, _⟩ := FrameReach.startMembers_strands y o site cells r entries m i
     exact h.more strands fun t ht => (born t ht).pending
   inOrder := fun h _ _ => h.same (OwnStep.inOrderMembers_strands _ _ _ _ _)
-  create := fun h _ ok _ => h.same (create_strands ok)
+  create := by
+    intro a m n y hs o k w v p h _ ok _
+    have strands := create_strands ok
+    exact h.same strands
   share := fun h ok => h.same (OwnStep.share_strands ok)
   close := by
     intro a m n y hs p d pend x st h ok _ id owes _ _ _ _
@@ -269,13 +272,13 @@ theorem strandStep_fine [Code C P] {c : C} {env : Env} {a n : Machine P} {s : St
       simp only [pendingStep] at ok
       split at ok
       · cases ok
-        exact fine_live _ rfl live
+        exact fine_live _ rfl rfl
       · contradiction
     | endOfLife o r =>
       simp only [pendingStep] at ok
       split at ok
       · cases ok
-        exact fine_live _ rfl live
+        exact fine_live _ rfl rfl
       · contradiction
     | drop act =>
       simp only [pendingStep] at ok
@@ -283,8 +286,8 @@ theorem strandStep_fine [Code C P] {c : C} {env : Env} {a n : Machine P} {s : St
       · contradiction
       · cases ok
         refine fine_set _ rfl fun done => ?_
-        have both : (x.completed || (x.frames.isEmpty && rest.isEmpty)) = true := done
-        rw [live, Bool.false_or, Bool.and_eq_true, List.isEmpty_iff, List.isEmpty_iff] at both
+        have both : (false || (x.frames.isEmpty && rest.isEmpty)) = true := done
+        rw [Bool.false_or, Bool.and_eq_true, List.isEmpty_iff, List.isEmpty_iff] at both
         exact both.2
   · next empty =>
     split at ok
@@ -293,28 +296,28 @@ theorem strandStep_fine [Code C P] {c : C} {env : Env} {a n : Machine P} {s : St
       · contradiction
       · split at ok
         · contradiction
-        · refine controls_fine (st := { x with steps := x.steps + 1 }) (base.same ?_) live empty ok
+        · refine controls_fine (st := { x with steps := x.steps + 1, completed := false }) (base.same ?_) rfl empty ok
           rw [Machine.noteClaims_strands, Machine.emit_strands]
     · split at ok
       · contradiction
       · split at ok
         · split at ok
           · cases ok
-            exact fine_live _ (StepWalk.goto_id _ _) ((FrameReach.goto_fields _ _).2.1.trans live)
+            exact fine_live _ (StepWalk.goto_id _ _) (FrameReach.goto_fields _ _).2.1
           · contradiction
         · contradiction
     · split at ok
       · contradiction
       · split at ok
         · cases ok
-          exact fine_live _ (StepWalk.goto_id _ _) ((FrameReach.goto_fields _ _).2.1.trans live)
+          exact fine_live _ (StepWalk.goto_id _ _) (FrameReach.goto_fields _ _).2.1
         · contradiction
     · simp only [atomicStep] at ok
       repeat' split at ok
       all_goals first
         | contradiction
-        | (cases ok; exact fine_live _ rfl live)
-        | (cases ok; exact fine_live _ (StepWalk.goto_id _ _) ((FrameReach.goto_fields _ _).2.1.trans live))
+        | (cases ok; exact fine_live _ rfl rfl)
+        | (cases ok; exact fine_live _ (StepWalk.goto_id _ _) (FrameReach.goto_fields _ _).2.1)
 
 /-! ## The events of a step -/
 
@@ -322,7 +325,9 @@ theorem events_append {a n : Array Event} {more : List Event} {y : StrandId}
     (h : n.toList = a.toList ++ more) (others : ∀ e ∈ more, e.source ≠ .strand y) :
     strandEvents n y = strandEvents a y := by
   unfold strandEvents
-  rw [h, List.filter_append, List.filter_eq_nil_iff.mpr fun e he => by simpa using others e he, List.append_nil]
+  have none : more.filter (·.source == .strand y) = [] :=
+    List.filter_eq_nil_iff.mpr fun e he => by simpa using others e he
+  rw [h, List.filter_append, none, List.append_nil]
 
 theorem source_strand {e : Event} {y : StrandId} (h : e.source = .strand y) : e.strand = y := by
   unfold Event.source at h
@@ -545,15 +550,15 @@ theorem Inv.host [Code C P] {c : C} {env : Env} {a n : Machine P} {s : StrandId}
     have old : ∀ t : Strand P, t ∈ a.strands →
         Rooted (u.markHost a.trace.size).trace t ∧ (t.completed = true → t.pending = []) :=
       fun t ht => ⟨(h.roots t ht).moved (same t.id), h.done t ht⟩
-    have all : ∀ t ∈ ((u.markHost a.trace.size).setStrand _).strands,
+    have all : ∀ (md : Mode P), ∀ t ∈ ((u.markHost a.trace.size).setStrand { x with mode := md }).strands,
         Rooted (u.markHost a.trace.size).trace t ∧ (t.completed = true → t.pending = []) := by
-      intro t ht
+      intro md t ht
       rcases mem_set ht with rfl | ⟨ht, _⟩
       · exact old x mem
       · refine old t ?_
         rw [← strands]
         exact ht
-    exact ⟨fun t ht => (all t ht).1, fun t ht => (all t ht).2⟩
+    exact ⟨fun t ht => (all _ t ht).1, fun t ht => (all _ t ht).2⟩
 
 theorem Inv.terminate [Code C P] {c : C} {env : Env} {a n : Machine P} (h : Inv a)
     (step : stepAt c env a .terminate = some n) : Inv n := by
@@ -690,7 +695,7 @@ theorem _root_.Kernel.cleanable_of_reaches [Code C P] {c : C} {env : Env} {m : M
     | true =>
       -- Of a live object only its end of life is owed.
       have most := both.2
-      simp only [Reachability.live, alive, if_true] at most
+      simp only [Reachability.live, alive, ite_true] at most
       refine Nat.le_trans (flat_due (o := o) fun t ht q hq cl => ?_) (Nat.le_trans (Nat.le_add_right _ _) most)
       cases q with
       | endOfLife o' r =>
@@ -707,7 +712,7 @@ theorem _root_.Kernel.cleanable_of_reaches [Code C P] {c : C} {env : Env} {m : M
       -- Of a dead one only the release behind its one end of life is.
       have none : Reachability.total m.strands o = 0 := by
         have most := both.2
-        simp only [Reachability.live, alive, Bool.false_eq_true, if_false] at most
+        simp only [Reachability.live, alive, Bool.false_eq_true, ite_false] at most
         omega
       have few : Reachability.ended m.trace.toList o ≤ 1 := by
         have most := both.1
@@ -769,7 +774,7 @@ theorem _root_.Kernel.cleanable_of_reaches [Code C P] {c : C} {env : Env} {m : M
       | false => rfl
       | true =>
         rw [hob] at most
-        simp only [Reachability.dead, alive, if_true] at most
+        simp only [Reachability.dead, alive, ite_true] at most
         omega
 
 end CleanupReached
