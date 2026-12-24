@@ -20,6 +20,8 @@ namespace Kernel
 namespace StateProof
 namespace HeaderPlaces
 
+open Writes (observe_prefix)
+
 variable {σ : StateSetting}
 
 /-! ## The parts a changed place gives are those it names -/
@@ -364,7 +366,7 @@ structure Laid (h o w : Owned) (P R : List Path) : Prop where
     (w.setAt p (h.at? p)).isSome = true ∨ w.at? p = h.at? p
 
 theorem Laid.start (h o : Owned) : Laid h o o [] [] :=
-  ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl, fun _ hp => nomatch hp, fun _ hp => .inl hp⟩
+  ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl, fun _ hp => (nomatch hp), fun _ hp => .inl hp⟩
 
 theorem Laid.take {h o w : Owned} {P R : List Path} (L : Laid h o w P R) (q : Path) :
     Laid h o (takeFrom h w q) (P ++ [q]) R where
@@ -399,7 +401,7 @@ theorem Laid.room {h o w : Owned} {P R : List Path} (L : Laid h o w P R) (q : Pa
     exact L.beside x hx fun s hs => hr s (List.mem_append_left _ hs)
   header x hx := (room_header x).trans (L.header x hx)
   shape x hx hr :=
-    (room_shape fun he => hr (he ▸ List.mem_append_right _ List.mem_cons_self)).trans
+    (room_shape fun he : x = q => hr (by rw [he]; exact List.mem_append_right _ List.mem_cons_self)).trans
       (L.shape x hx fun hs => hr (List.mem_append_left _ hs))
   own p hp hb := room_own (L.own p hp hb)
   part p hp := (L.part p hp).imp room_part room_own
@@ -433,7 +435,7 @@ theorem Laid.overlay {h o : Owned} {projected : Bool} {ty : σ.Ty} : ∀ (pats :
     rw [List.append_nil, List.append_nil]
     exact L
   | c :: cs, w, P, R, L => by
-    have h1 := Laid.overlay cs (overlayPlace σ projected w h ty c) (P ++ c.partsIn σ projected w ty)
+    have h1 := Laid.overlay (projected := projected) (ty := ty) cs (overlayPlace σ projected w h ty c) (P ++ c.partsIn σ projected w ty)
       (R ++ c.roomsIn σ projected w ty) (Laid.takes _ P _ (Laid.rooms _ R w L))
     rw [List.append_assoc, List.append_assoc] at h1
     exact h1
@@ -955,7 +957,7 @@ theorem headerVersionReads : HeaderVersionReads := by
   · have hno : ∀ h, v.own name ≠ some (.owned h) := fun h h1 => hown ⟨h, h1⟩
     refine ⟨o, ?_, fun _ => rfl, fun h h1 => absurd h1 (hno h)⟩
     rw [Iterations.header_entering hw v hn hp (.inr hno)]
-    exact contentValue_some ho
+    exact Growing.contentValue_some ho
 
 /-- The changed place of an entry of a call's row covers what the entry
 selects. -/
@@ -1001,8 +1003,8 @@ theorem changedPlaceCoversRow : ChangedPlaceCoversRow := by
       have hc := Option.some.inj hc
       subst hc
       rw [List.isEmpty_iff.1 hs] at hpart
-      dsimp only [List.map_nil] at hpart
-      rw [List.append_nil] at hpart
+      have hpart := Eq.mp (congrArg (fun O => part ∈ observePath σ idx O [] ty (some w) projected)
+        (List.append_nil ((base ++ path).map F ++ [ObservationStep.measure m]))) hpart
       obtain ⟨x, hx, hp⟩ := walk_part laws (tail := [.measure m])
         (fun he => by cases List.mem_singleton.1 he) hn _ _ hpath (fun h0 => nomatch h0) [] ty (some w) projected hk hpart
       cases hb : (projected && (base ++ path).isEmpty) with
@@ -1033,6 +1035,6 @@ theorem changedPlaceCoversRow : ChangedPlaceCoversRow := by
   | _ =>
     have hc := Option.some.inj hc
     subst hc
-    exact contents_covered laws (slots _ trivial) hn hk hpart
+    exact contents_covered laws (slots (.group _) trivial) hn hk hpart
 
 end Kernel
