@@ -518,7 +518,7 @@ theorem create (h : Built m u st v) {k : ObjKind} {w : Owned → List ObjId}
     (by simp only [List.mem_cons, List.not_mem_nil, or_false]
         rintro _ (rfl | rfl)
         · trivial
-        · exact ⟨fun _ _ root => by cases k <;> cases root, fun _ => .inr ⟨k, o, rfl, fresh⟩⟩)
+        · exact ⟨fun _ _ root => (by cases k <;> cases root), fun _ => .inr ⟨k, o, rfl, fresh⟩⟩)
   exact logged.write (val := .owned (.handle o)) loc rfl run
 
 end Built
