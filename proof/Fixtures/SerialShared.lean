@@ -583,4 +583,38 @@ def readsOwn (waits : Bool) : List (Member Path') :=
 -- The root of an object cleaned up is empty in both machines.
 #guard refusedAt (otherBelow .afterCleanup ⟨.frozen ([0], 0), []⟩ (u8 7)) readAndClose 0 .afterCleanup
 
+/-! ## A member that ends its starter's atomic statement -/
+
+/-- The root holds an object while the members of a site add to `C`. A member
+that reads other than 0 from `C` ends its row in the end of an atomic statement,
+which it did not begin, and one that reads 0 goes on. -/
+def endsStarters : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 7)) (.finish (.goto (0, 1))),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (0, 3))),
+    fun a => .finish (.overlap
+      [((1, 0), [("c", .ref (v a "C")), ("x", .owned (u8 3))]), ((1, 0), [("c", .ref (v a "C")), ("x", .owned (u8 4))])]
+      [{ cell := v a "C", family := addFamily }] (0, 4)),
+    fun _ => .finish (.atomicEnd (0, 5)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "x") fun x => .read (v a "c") fun c =>
+      match x, c with
+      | .owned d, .ref p _ => .read p fun w =>
+          writeCombined addCodes p d (if w == .owned (u8 0) then .goto (1, 1) else .atomicEnd (1, 1)) w
+      | _, _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ]
+]⟩
+
+-- The premises a machine decides hold of it, and the member's runs alone from
+-- the identity and from the cell's value compare: a strand that holds no object
+-- ends none, so the two controls leave one record and one trace. Below, the
+-- starter ends its own handle, which the member does not.
+#guard choiceHoldsB addJudges (oneSite [accumulatorView, accumulatorView]) endsStarters takeAll
+#guard (contributed endsStarters (u8 0) 5).map (·.2) == some (true, some (renderHeld (.owned (u8 3)))) &&
+  (contributed endsStarters (u8 7) 5).map (·.2) == some (true, some (renderHeld (.owned (u8 10)))) &&
+  (contributed endsStarters (u8 0) 5).map (·.1) == (contributed endsStarters (u8 7) 5).map (·.1)
+#guard match levelReport endsStarters takeAll 0 with
+  | .ok _ => false
+  | .error e => e.startsWith "ordered effects"
+
 end Probe.SerialShared
