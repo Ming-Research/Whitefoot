@@ -304,24 +304,27 @@ fn deciding_facts_of_arms_and_combinations_are_spelled_as_source() {
     let arms = |one: &str, rest: &str| {
         format!("  match x {{\n    1_u64 => {{\n{one}      set y = 1_u64;\n    }}\n    2_u64 => {{\n      set y = 2_u64;\n    }}\n    else => {{\n{rest}      set y = 3_u64;\n    }}\n  }}\n")
     };
-    let test = |condition: &str| format!("      if {condition} {{\n        set y = 4_u64;\n      }}\n");
+    let test = |depth: usize, condition: &str| {
+        let indent = "  ".repeat(depth);
+        format!("{indent}if {condition} {{\n{indent}  set y = 4_u64;\n{indent}}}\n")
+    };
     let small = "x <= 100_u64";
     let either = "bor(x < 2_u64, x > 5_u64)";
     for (requires, tests, facts) in [
-        (small, arms(&test("x == 1_u64"), ""), vec!["x == 1_u64"]),
-        (small, arms("", &test("x == 2_u64")), vec!["band(x != 1_u64, x != 2_u64)"]),
+        (small, arms(&test(3, "x == 1_u64"), ""), vec!["x == 1_u64"]),
+        (small, arms("", &test(3, "x == 2_u64")), vec!["band(x != 1_u64, x != 2_u64)"]),
         (
             small,
             "  match sign {\n    Neg() => {\n      set y = 1_u64;\n    }\n    Pos(magnitude: m) => {\n      let least = Sign::Neg();\n      if sign == least {\n        set y = m;\n      }\n    }\n  }\n".to_owned(),
             vec!["sign is \u{2039}a Pos value\u{203a}"],
         ),
-        (small, format!("  if bor(p, q) {{\n{}  }}\n", test("bor(p, q)")), vec!["bor(p, q)"]),
+        (small, format!("  if bor(p, q) {{\n{}  }}\n", test(2, "bor(p, q)")), vec!["bor(p, q)"]),
         (
             small,
-            format!("  if band(p, q) {{\n    set y = 1_u64;\n  }} else {{\n{}  }}\n", test("band(p, q)")),
+            format!("  if band(p, q) {{\n    set y = 1_u64;\n  }} else {{\n{}  }}\n", test(2, "band(p, q)")),
             vec!["bnot(band(p, q))"],
         ),
-        (either, test(either), vec!["bor(x <= 1_u64, 6_u64 <= x)"]),
+        (either, test(1, either), vec!["bor(x <= 1_u64, 6_u64 <= x)"]),
     ] {
         let found = probe(requires, &tests);
         assert_eq!(only(&found).deciding_facts, facts, "{tests}");
