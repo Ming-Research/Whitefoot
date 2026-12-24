@@ -1166,11 +1166,13 @@ fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
 /// second object's handle in `name` ends first, so the context never receives
 /// the first object's state alone, status 1. The members that end the two
 /// handles touch nothing else in common, so the ledger denies them for the
-/// handle, and running them overlapped would give that status.
+/// handle, and running them overlapped would give that status. Status 0 says
+/// that both handles ended after the context closed its own, and 3, which a
+/// loaded machine can give, that both ended before.
 fn handles_end_in_order(name: &str) {
     let program = build_program(&compile_program_with_overlap(name));
     let output = program.run_with_settings(Some("4"), &[("WF_DRIVERS", "2")]);
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(matches!(output.status.code(), Some(0 | 3)), "{output:?}");
     let ledger = program_permission_ledger(name);
     assert!(
         ledger

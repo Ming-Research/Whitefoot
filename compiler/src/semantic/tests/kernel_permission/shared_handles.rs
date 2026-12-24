@@ -278,7 +278,7 @@ fn a_statement_that_reads_the_handle_the_last_one_made_does_not_overlap_it() {
 /// [REF-1] a reference variable that is rebound stores a path and no handle.
 #[test]
 fn a_statement_that_only_rebinds_a_reference_to_a_shared_handle_overlaps() {
-    let items = "fn probe(one: &Shared<u8>, two: &Shared<u8>) -> result: u64 reads(one), reads(two) {\n  let named = &one^;\n  set named = &two^;\n  let other = beside(n: 1_u64);\n  let seen = peek(handle: named);\n  return other;\n}\n";
+    let items = "fn probe(one: &Shared<u8>, two: &Shared<u8>) -> result: u64 reads(two) {\n  let named = &one^;\n  set named = &two^;\n  let other = beside(n: 1_u64);\n  let seen = peek(handle: named);\n  return other;\n}\n";
     assert_eq!(pair_in(items, "probe"), GRANTED);
 }
 
@@ -318,11 +318,11 @@ fn a_statement_that_writes_a_plain_field_beside_a_shared_handle_overlaps() {
 /// without one [PAR-3].
 #[test]
 fn a_loop_that_replaces_shared_handles_does_not_overlap() {
-    for certificate in ["", ", apart(i, j) {\n  }"] {
+    for header in ["k in 0_u64..8_u64", "\n    k in 0_u64..8_u64,\n    apart(i, j) {\n    }\n  "] {
         let items = format!(
-            "fn probe(slots: &Array<Shared<u8>, 8>) -> result: unit writes(slots) {{\n  for (k in 0_u64..8_u64{certificate}) {{\n    let fresh = shared_new::<u8>(value: 1_u8);\n    set slots^[k] = move fresh;\n  }}\n  return unit;\n}}\n"
+            "fn probe(slots: &Array<Shared<u8>, 8>) -> result: unit writes(slots) {{\n  for ({header}) {{\n    let fresh = shared_new::<u8>(value: 1_u8);\n    set slots^[k] = move fresh;\n  }}\n  return unit;\n}}\n"
         );
-        assert_eq!(counted(&items), ENDS, "{certificate:?}");
+        assert_eq!(counted(&items), ENDS, "{header:?}");
     }
     let items = "fn probe(slots: &Array<Shared<u8>, 8>) -> result: unit writes(slots) {\n  for (k in 0_u64..8_u64) {\n    renew(slot: &slots^[k]);\n  }\n  return unit;\n}\n";
     assert_eq!(counted(items), ENDS);

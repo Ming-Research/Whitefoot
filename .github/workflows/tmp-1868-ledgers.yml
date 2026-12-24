@@ -17,7 +17,7 @@ jobs:
         run: |
           sh .github/host-toolchain.sh start
           cargo fetch --locked --manifest-path compiler/Cargo.toml
-          git worktree add "$RUNNER_TEMP/base" 4db4efc4e
+          git worktree add "$RUNNER_TEMP/base" 4f04ba076
       - name: Build both compilers
         run: |
           perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
@@ -61,24 +61,13 @@ jobs:
           for head in *.head; do
             name=${head%.head}
             if [ "${name#pin-}" != "$name" ]; then
-              echo "== $name: $(wc -l < "$name.base") lines, $(grep -c permitted "$name.base") permitted, $(tail -1 "$name.base"), $(tail -1 "$head")"
+              echo "== $name: $(wc -l < "$name.base") lines, $(grep -c '^PAR.*permitted' "$name.base") permitted, $(tail -1 "$name.base"), $(tail -1 "$head")"
             fi
             cmp -s "$name.base" "$head" && continue
-            echo "== $name differs"
-            diff "$name.base" "$head" | grep '^[<>]' | cut -c1-420 | head -60 || true
+            diff "$name.base" "$head" > "$name.diff" || true
+            sed -n "s|^< \(PAR.*permitted.*\)|LOST \1|p" "$name.diff" | sed "s|$RUNNER_TEMP/pins/downstream/||g" | cut -c1-260
+            grep '^> PAR *\(denied\|permitted\|loop\)' "$name.diff" | grep -v 'holds a shared handle' | sed 's/^/UNEXPECTED /' || true
           done
+          echo "differing: $(ls ./*.diff | wc -l)"
+          cat ./*.diff | grep -c '^> .*holds a shared handle'
           echo "programs compiled: $(grep -lx 'status 0' ./*.head | wc -l) of $(ls ./*.head | wc -l)"
-  suite:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set up
-        run: |
-          sh .github/host-toolchain.sh start
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-          sh .github/host-toolchain.sh wait
-      - name: Library tests
-        env:
-          WHITEFOOT_CHECK_TIMEOUT: '3600'
-        run: perl .github/run-check.pl tmp-lib cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --format terse

@@ -62,7 +62,7 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   let watched_second = shared_share::<u8>(shared: &second);
   let watch_clock = std::time::clock_share(clock: &clock);
   let seen = spawn watch(clock: move watch_clock, first: move watched_first, second: move watched_second);
-  let long = end_after(handle: move second, rounds: 1000_u64);
+  let long = end_after(handle: move second, rounds: 6000_u64);
   let short = end_after(handle: move first, rounds: 10_u64);
   if long == short {
     return exit_status(code: 9_u8);
