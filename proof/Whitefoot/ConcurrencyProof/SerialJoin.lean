@@ -1,5 +1,7 @@
 import Whitefoot.ConcurrencyProof.SerialLevels
 import Whitefoot.ConcurrencyProof.HeldLive
+import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+import Whitefoot.ConcurrencyProof.StepCounts
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.MemberRestrict
@@ -107,9 +109,9 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x)
     have owed : p :: rest ≠ [] := by simp
     rcases ReplaySteps.pending_strands raw with ⟨pend, _, _, hs⟩ | ⟨act, _, hs⟩
     · have h := sets _ _ hs look hid
-      exact ⟨congrArg Strand.resultTo h, fun _ _ _ _ => .inl ⟨by rw [hp]; exact owed, congrArg Strand.mode h⟩⟩
+      exact ⟨(congrArg Strand.resultTo h :), fun _ _ _ _ => .inl ⟨by rw [hp]; exact owed, (congrArg Strand.mode h :)⟩⟩
     · have h := sets _ _ hs look hid
-      exact ⟨congrArg Strand.resultTo h, fun _ _ _ _ => .inl ⟨by rw [hp]; exact owed, congrArg Strand.mode h⟩⟩
+      exact ⟨(congrArg Strand.resultTo h :), fun _ _ _ _ => .inl ⟨by rw [hp]; exact owed, (congrArg Strand.mode h :)⟩⟩
   | nil =>
     cases hm : x.mode with
     | joining ids cells next =>
@@ -184,7 +186,7 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x)
             exact quiet _ _ hs (Strands.strandAt_append_some here) hid rfl still
           | join p =>
             have h := sets _ _ (Strands.join_strands raw) here hid
-            refine ⟨congrArg Strand.resultTo h, fun ids cells next mode => .inr ?_⟩
+            refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_⟩
             rw [h] at mode
             obtain ⟨_, none, _⟩ := Mode.joining.inj mode
             exact ⟨hm, hp, (congrArg Strand.pending h).trans hp,
@@ -193,7 +195,7 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x)
           | joinOne dest p =>
             obtain ⟨i, y, _, _, _, hs⟩ := Strands.joinOne_strands raw
             have h := sets _ _ hs here hid
-            refine ⟨congrArg Strand.resultTo h, fun ids cells next mode => .inr ?_⟩
+            refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_⟩
             rw [h] at mode
             obtain ⟨_, none, _⟩ := Mode.joining.inj mode
             exact ⟨hm, hp, (congrArg Strand.pending h).trans hp,
@@ -209,13 +211,13 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x)
                     unfold Machine.strand?
                     rw [Strands.setCounts_strands]
                     exact here)) hid
-                refine ⟨congrArg Strand.resultTo h, fun ids cells next mode => .inr ?_⟩
+                refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_⟩
                 rw [h] at mode
                 obtain ⟨_, sameCells, sameNext⟩ := Mode.joining.inj mode
                 subst sameCells sameNext
-                exact ⟨hm, hp, (congrArg Strand.pending h).trans hp, congrArg Strand.origin h, f, fs,
+                exact ⟨hm, hp, (congrArg Strand.pending h).trans hp, (congrArg Strand.origin h :), f, fs,
                   store, evs, _, frames, row, .inr ⟨entries, rfl, by rw [← hMc]; exact chosen,
-                    congrArg Strand.frames h, congrArg Strand.reach h⟩⟩
+                    (congrArg Strand.frames h :), (congrArg Strand.reach h :)⟩⟩
               · contradiction
             · exact quiet _ _ (ReplaySteps.inOrder_strands (Bool.eq_false_iff.mpr chosen) raw) here hid rfl still
           | create kind walk value dest p =>
@@ -285,7 +287,7 @@ theorem produced (step : stepAt c env u (.host s) = some u') (look : u.strand? s
       ReplaySteps.found (m := w.markHost u.trace.size) (old := a) (by
         unfold Machine.strand?
         rw [strands]
-        exact look) (ReplaySteps.foundId look) (Strands.setStrand_strands _ _)
+        exact look) (ReplaySteps.foundId look :) (Strands.setStrand_strands _ _)
     have eq : X = Y := Option.some.inj (now.symm.trans h)
     rw [eq]
     exact ⟨rfl, fun _ _ _ => by simp [Y]⟩
@@ -436,13 +438,13 @@ theorem noResult (facts : MemberFacts c env J V den T n) (unended : n.ended = no
 theorem results_none {r : StrandReach} {y : StrandId} : ∀ {ids : List StrandId},
     (∀ z ∈ ids, ∀ st, m.strand? z = some st → st.resultTo = none) → joinResults m y r ids = .ok m
   | [], _ => rfl
-  | z :: ids, none => by
-    have rest := results_none (r := r) (y := y) (ids := ids) fun i hi => none i (List.mem_cons_of_mem _ hi)
+  | z :: ids, unread => by
+    have rest := results_none (r := r) (y := y) (ids := ids) fun i hi => unread i (List.mem_cons_of_mem _ hi)
     rw [joinResults]
     cases look : m.strand? z with
     | none => exact rest
     | some x =>
-      simp only [none z List.mem_cons_self x look]
+      simp only [unread z List.mem_cons_self x look]
       exact rest
 
 /-- A step after which a strand waiting at a join is late in its origin was
@@ -634,6 +636,331 @@ theorem ready_steps (facts : MemberFacts c env J V den T n) (unended : n.ended =
   simp [stepInTurn]
 
 end
+
+/-! ## What a join changes
+
+The store at the roots it names, the trace and the ends of bindings. The
+history gains nothing, since no event of a join is the host's. -/
+
+section change
+variable {P : Type} {m n u m' n' : Machine P} {s y y' : StrandId} {r : StrandReach} {acts : List ActId}
+  {ks : List EvKind}
+
+open StrandLocal (SameOn)
+
+/-- `n` is `m` but for the roots in `W`, the trace and the ends of bindings,
+with `m`'s history and activations. -/
+structure Changed (W : Root → Prop) (m n : Machine P) : Prop where
+  rest : n = { m with store := n.store, trace := n.trace, endedBindings := n.endedBindings }
+  history : history n.trace = history m.trace
+  acts : n.store.acts = m.store.acts
+  roots : ∀ x, ¬ W x → n.store.root? x = m.store.root? x
+
+theorem Changed.refl (W : Root → Prop) (m : Machine P) : Changed W m m := ⟨rfl, rfl, rfl, fun _ _ => rfl⟩
+
+theorem Changed.trans {W : Root → Prop} (a : Changed W m n) (b : Changed W n u) : Changed W m u := by
+  refine ⟨?_, b.history.trans a.history, b.acts.trans a.acts,
+    fun x h => (b.roots x h).trans (a.roots x h)⟩
+  have hb := b.rest
+  rw [a.rest] at hb
+  exact hb
+
+theorem Changed.mono {W W' : Root → Prop} (a : Changed W m n) (sub : ∀ x, W x → W' x) : Changed W' m n :=
+  ⟨a.rest, a.history, a.acts, fun x h => a.roots x fun w => h (sub x w)⟩
+
+/-- Events that are not the host's leave the history. -/
+theorem changed_emit (W : Root → Prop) (m : Machine P) (y : StrandId)
+    (quiet : ∀ k ∈ ks, StepCounts.hostKind k = false) : Changed W m (m.emit y ks) := by
+  have store := FrameStep.emit_store m y ks
+  refine ⟨?_, ?_, by rw [store], fun _ _ => by rw [store]⟩
+  · unfold Machine.emit
+    split <;> rfl
+  · unfold Machine.emit
+    split
+    · have none : (ks.map fun k => ({ strand := y, kind := k, origin := m.originOf y } : Event)).filter
+          Event.host = [] := by
+        rw [List.filter_eq_nil_iff]
+        intro e he
+        obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
+        have q := quiet k hk
+        simp only [StepCounts.hostKind, Event.host] at q ⊢
+        simp [q]
+      simp only [Kernel.history, FrameStep.trace_toList_append, List.filter_append, none, List.append_nil]
+    · rfl
+
+theorem quiet_write (a : Access) (p : Place) (v : Held) :
+    ∀ k ∈ EvKind.ofWrite a p v, StepCounts.hostKind k = false := by
+  intro k hk
+  obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
+  cases e <;> rfl
+
+theorem changed_write {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWrite m y hs p v = .ok n) :
+    Changed (· = p.root) m n := by
+  simp only [lifecycleWrite] at ok
+  split at ok
+  · rename_i t _ put
+    cases ok
+    have first : Changed (· = p.root) m { m with store := t } := by
+      obtain ⟨h, rfl, _⟩ := FrameStep.put_root put
+      exact ⟨rfl, rfl, FrameStep.setRoot_acts _ _ _, fun x ne => Store.root?_setRoot_other _ _ ne⟩
+    exact first.trans (changed_emit _ _ _ (quiet_write _ _ _))
+  · cases ok
+
+theorem quiet_reads (acts : List ActId) (i : Nat) :
+    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }),
+      StepCounts.hostKind k = false := by
+  intro k hk
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+  rfl
+
+theorem changed_cell {i : Nat} {cl : Cell} (ok : reduceCell m y r acts i cl = .ok n) :
+    Changed (· = (cl.cell.redirectBy r.redirect).root) m n := by
+  simp only [reduceCell] at ok
+  repeat' split at ok
+  all_goals first
+    | (cases ok; done)
+    | (cases ok; exact changed_emit _ _ _ (quiet_reads acts i))
+    | exact (changed_emit _ _ _ (quiet_reads acts i)).trans (changed_write ok)
+    | (refine (changed_emit _ _ _ ?_).trans (changed_write ok)
+       intro k hk
+       rcases List.mem_cons.mp hk with rfl | hk
+       · rfl
+       · exact quiet_reads acts i k hk)
+
+/-- A join's reductions change the roots of the cells alone. -/
+theorem changed_cells : ∀ {cells : List Cell} {m n : Machine P} {i : Nat},
+    reduceCells m y r acts i cells = .ok n →
+      Changed (fun x => ∃ cl ∈ cells, x = (cl.cell.redirectBy r.redirect).root) m n
+  | [], m, n, i, ok => by
+    simp only [reduceCells, Except.ok.injEq] at ok
+    rw [ok]
+    exact .refl _ _
+  | cl :: cs, m, n, i, ok => by
+    cases h : reduceCell m y r acts i cl with
+    | error e => simp [reduceCells, h] at ok
+    | ok u =>
+      simp only [reduceCells, h] at ok
+      exact ((changed_cell h).mono fun x e => ⟨cl, List.mem_cons_self, e⟩).trans
+        ((changed_cells ok).mono fun x ⟨c, hc, e⟩ => ⟨c, List.mem_cons_of_mem _ hc, e⟩)
+
+/-! ### The same writes in two stores -/
+
+/-- A write reads only its place's root: where another store holds the same
+there, it sets that root to the same value. -/
+theorem put_like {a b a' : Store} {p : Place} {w : Option Held} (same : b.root? p.root = a.root? p.root)
+    (put : a.put p w = some a') : ∃ h, a' = a.setRoot p.root h ∧ b.put p w = some (b.setRoot p.root h) := by
+  cases path : p.path with
+  | nil =>
+    simp only [Store.put, path] at put ⊢
+    exact ⟨w, (Option.some.inj put).symm, rfl⟩
+  | cons i rest =>
+    obtain ⟨v, v', w', held, edit, eq⟩ := FrameStep.put_cons path put
+    refine ⟨_, eq, ?_⟩
+    simp only [Store.put, path, same, held] at put ⊢
+    cases w with
+    | none =>
+      obtain ⟨x, hx, back⟩ := WinFacts.map_some put
+      have eq' := congrArg (fun t : Store => t.root? p.root) (back.trans eq)
+      simp only [Store.root?_setRoot_self, Option.some.injEq, Held.owned.injEq] at eq'
+      rw [hx, ← eq']
+      rfl
+    | some z =>
+      cases z with
+      | owned z =>
+        obtain ⟨x, hx, back⟩ := WinFacts.map_some put
+        have eq' := congrArg (fun t : Store => t.root? p.root) (back.trans eq)
+        simp only [Store.root?_setRoot_self, Option.some.injEq, Held.owned.injEq] at eq'
+        rw [hx, ← eq']
+        rfl
+      | ref _ => cases put
+      | range _ _ => cases put
+
+theorem same_setRoot {Z : Root → Prop} {a b : Store} (same : SameOn Z a b) (x : Root) (h : Option Held) :
+    SameOn Z (a.setRoot x h) (b.setRoot x h) := by
+  refine ⟨fun q hq => ?_, fun act name hq => ?_⟩
+  · by_cases e : q = x
+    · rw [e, Store.root?_setRoot_self, Store.root?_setRoot_self]
+    · rw [Store.root?_setRoot_other _ _ e, Store.root?_setRoot_other _ _ e]
+      exact same.root q hq
+  · rw [FrameStep.setRoot_acts, FrameStep.setRoot_acts]
+    exact same.act act name hq
+
+theorem same_write {Z : Root → Prop} (same : SameOn Z m.store m'.store) {hs : List ObjId} {p : Place} {v : Held}
+    (used : Z p.root) (ok : lifecycleWrite m y hs p v = .ok n) :
+    ∃ n', lifecycleWrite m' y' hs p v = .ok n' ∧ SameOn Z n.store n'.store := by
+  simp only [lifecycleWrite] at ok
+  split at ok
+  · rename_i t defined put
+    cases ok
+    obtain ⟨h, rfl, put'⟩ := put_like (same.root _ used) put
+    have defined' : ({ kind := .write, place := p } : Access).defined m'.store hs = true := by
+      obtain ⟨x, path⟩ := p
+      simp only [Access.defined, same.placeExists path used, same.holds path used] at defined ⊢
+      exact defined
+    refine ⟨({ m' with store := m'.store.setRoot p.root h } : Machine P).emit y'
+      (EvKind.ofWrite { kind := .write, place := p } p v), ?_, ?_⟩
+    · simp only [lifecycleWrite, defined', put']
+    · rw [FrameStep.emit_store, FrameStep.emit_store]
+      exact same_setRoot same _ h
+  · cases ok
+
+theorem any_like {α : Type} {f g : α → Bool} : ∀ (l : List α), (∀ x ∈ l, f x = g x) → l.any f = l.any g
+  | [], _ => rfl
+  | a :: l, h => by
+    rw [List.any_cons, List.any_cons, h a List.mem_cons_self,
+      any_like l fun x hx => h x (List.mem_cons_of_mem _ hx)]
+
+/-- A reduction reads the cell and the copies: where another store holds the
+same at their roots, it is defined there and leaves the same. -/
+theorem same_cell {Z : Root → Prop} (same : SameOn Z m.store m'.store) {i : Nat} {cl : Cell}
+    (target : Z (cl.cell.redirectBy r.redirect).root) (copies : ∀ a ∈ acts, Z (.binding a (copyName i)))
+    (ok : reduceCell m y r acts i cl = .ok n) :
+    ∃ n', reduceCell m' y' r acts i cl = .ok n' ∧ SameOn Z n.store n'.store := by
+  have cell : m'.store.get? (cl.cell.redirectBy r.redirect) = m.store.get? (cl.cell.redirectBy r.redirect) :=
+    same.get? _ target
+  have copy : ∀ a ∈ acts, m'.store.get? (copyPlace a i) = m.store.get? (copyPlace a i) :=
+    fun a ha => same.get? (r := .binding a (copyName i)) [] (copies a ha)
+  have emits : ∀ ks ks', SameOn Z (m.emit y ks).store (m'.emit y' ks').store := by
+    intro ks ks'
+    rw [FrameStep.emit_store, FrameStep.emit_store]
+    exact same
+  obtain ⟨p, family⟩ := cl
+  cases family with
+  | op e op =>
+    have values : (acts.filterMap fun a => match m'.store.get? (copyPlace a i) with
+        | some (.owned w) => some w
+        | _ => none) = acts.filterMap fun a => match m.store.get? (copyPlace a i) with
+        | some (.owned w) => some w
+        | _ => none :=
+      WinFacts.filterMap_congr_mem _ fun a ha => by rw [copy a ha]
+    simp only [reduceCell] at ok cell ⊢
+    rw [cell, values]
+    split at ok
+    · split at ok
+      · cases ok
+      · rename_i count
+        simp only [count]
+        exact same_write (emits _ _) target ok
+    · cases ok
+  | mark x =>
+    have marks : (acts.any fun a => (m'.store.get? (copyPlace a i)).isSome) =
+        acts.any fun a => (m.store.get? (copyPlace a i)).isSome :=
+      any_like _ fun a ha => by rw [copy a ha]
+    simp only [reduceCell] at ok ⊢
+    rw [marks]
+    split at ok
+    · rename_i test
+      simp only [test, ↓reduceIte]
+      exact same_write (emits _ _) target ok
+    · rename_i test
+      cases ok
+      simp only [test]
+      exact ⟨_, rfl, emits _ _⟩
+
+theorem same_cells {Z : Root → Prop} : ∀ {cells : List Cell} {m m' n : Machine P} {i : Nat},
+    SameOn Z m.store m'.store → (∀ cl ∈ cells, Z (cl.cell.redirectBy r.redirect).root) →
+    (∀ a ∈ acts, ∀ j, Z (.binding a (copyName j))) → reduceCells m y r acts i cells = .ok n →
+      ∃ n', reduceCells m' y' r acts i cells = .ok n' ∧ SameOn Z n.store n'.store
+  | [], m, m', n, i, same, _, _, ok => by
+    simp only [reduceCells, Except.ok.injEq] at ok
+    subst ok
+    exact ⟨m', rfl, same⟩
+  | cl :: cs, m, m', n, i, same, targets, copies, ok => by
+    cases h : reduceCell m y r acts i cl with
+    | error e => simp [reduceCells, h] at ok
+    | ok u =>
+      simp only [reduceCells, h] at ok
+      obtain ⟨u', h', same'⟩ := same_cell (y' := y') same (targets cl List.mem_cons_self)
+        (fun a ha => copies a ha i) h
+      obtain ⟨n', ok', done⟩ := same_cells same' (fun c hc => targets c (List.mem_cons_of_mem _ hc)) copies ok
+      exact ⟨n', by simp only [reduceCells, h', ok'], done⟩
+
+/-! ### The activations a join ends -/
+
+theorem dropped_other {x : Root} : ∀ {acts : List ActId} {m : Machine P},
+    (∀ a ∈ acts, ∀ name, x ≠ .binding a name) → (m.dropActivations acts).store.root? x = m.store.root? x
+  | [], _, _ => rfl
+  | a :: acts, m, h => by
+    show ((m.dropActivation a).dropActivations acts).store.root? x = _
+    rw [dropped_other fun b hb => h b (List.mem_cons_of_mem _ hb)]
+    exact FrameStep.root?_drop_other _ _ (h a List.mem_cons_self)
+
+theorem dropped_gone {a : ActId} {name : String} : ∀ {acts : List ActId} {m : Machine P}, a ∈ acts →
+    (m.dropActivations acts).store.root? (.binding a name) = none
+  | b :: acts, m, h => by
+    show ((m.dropActivation b).dropActivations acts).store.root? _ = none
+    by_cases later : a ∈ acts
+    · exact dropped_gone later
+    · have eq : a = b := (List.mem_cons.mp h).resolve_right later
+      subst eq
+      rw [dropped_other fun b hb name' e => later ((Root.binding.inj e).1 ▸ hb)]
+      exact FrameStep.root?_drop_self _ _ _
+
+theorem same_dropped {Z : Root → Prop} (same : SameOn Z m.store m'.store) (acts : List ActId) :
+    SameOn Z (m.dropActivations acts).store (m'.dropActivations acts).store := by
+  refine ⟨fun x hx => ?_, fun act name hx => ?_⟩
+  · by_cases h : ∃ a ∈ acts, ∃ name, x = .binding a name
+    · obtain ⟨a, ha, name, rfl⟩ := h
+      rw [dropped_gone ha, dropped_gone ha]
+    · have away : ∀ a ∈ acts, ∀ name, x ≠ .binding a name := fun a ha name e => h ⟨a, ha, name, e⟩
+      rw [dropped_other away, dropped_other away]
+      exact same.root x hx
+  · rw [StrandOrigins.mem_dropAll, StrandOrigins.mem_dropAll, same.act act name hx]
+
+/-- The machine a join with no result to write leaves is the one its
+reductions at `n` leave, with the members' activations gone: it holds the
+same, and `n`'s objects, counts, members and history. -/
+theorem joined {q : Machine P} {cells : List Cell} {ids : List StrandId}
+    (ok : reduceCells n s r acts 0 cells = .ok q) :
+    ∃ u, reduceCells (n.emit s (ids.map EvKind.join)) s r acts 0 cells = .ok u ∧
+      ∀ st : Strand P,
+        let n' := ((u.emit s (acts.flatMap (activationEnd u))).dropActivations acts).setStrand st
+        SameOn (fun _ => True) (q.dropActivations acts).store n'.store ∧
+        history n'.trace = history n.trace ∧
+        n' = { n with store := n'.store, trace := n'.trace, endedBindings := n'.endedBindings,
+                      strands := (n.setStrand st).strands } := by
+  have first : Changed (fun _ => True) n (n.emit s (ids.map EvKind.join)) := by
+    refine changed_emit _ _ _ fun k hk => ?_
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+    rfl
+  have start : SameOn (fun _ => True) n.store (n.emit s (ids.map EvKind.join)).store := by
+    rw [FrameStep.emit_store]
+    exact ⟨fun _ _ => rfl, fun _ _ _ => Iff.rfl⟩
+  obtain ⟨u, reduced, same⟩ := same_cells (y' := s) start (fun _ _ => trivial) (fun _ _ _ => trivial) ok
+  refine ⟨u, reduced, fun st => ?_⟩
+  have last : Changed (fun _ => True) u (u.emit s (acts.flatMap (activationEnd u))) := by
+    refine changed_emit _ _ _ fun k hk => ?_
+    obtain ⟨a, _, hk⟩ := List.mem_flatMap.mp hk
+    exact (StepCounts.plainExit u a k hk).2.1
+  have all := (first.trans ((changed_cells reduced).mono fun _ _ => trivial)).trans last
+  refine ⟨?_, all.history, ?_⟩
+  · have same' : SameOn (fun _ => True) q.store (u.emit s (acts.flatMap (activationEnd u))).store := by
+      rw [FrameStep.emit_store]
+      exact same
+    exact same_dropped same' acts
+  · generalize u.emit s (acts.flatMap (activationEnd u)) = w at all
+    have eq := all.rest
+    rw [eq]
+    rfl
+
+end change
+
+/-- The binding a joined context's result goes to is one of the context that
+joins it, or no binding [WAIT-3]. -/
+theorem result_local {C Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {n : Machine P} {s z : StrandId} {st x : Strand P}
+    {ids : List StrandId} {cells : List Cell} {next : P} {d : Place}
+    (facts : MemberFacts c env J V den T n) (unended : n.ended = none) (look : n.strand? s = some st)
+    (mode : st.mode = .joining ids cells next) (listed : z ∈ ids) (child : n.strand? z = some x)
+    (dest : x.resultTo = some d) : Ordinary.Local n s d := by
+  have state := Ordinary.stateAlong (Ordinary.advances facts unended) ⟨facts.reached, .refl n⟩
+  have ok := state.strands st (List.mem_of_find?_eq_some look)
+  obtain ⟨i, edge⟩ := (ok.joining _ _ _ mode).1 z listed
+  have to := (state.strands x (List.mem_of_find?_eq_some child)).resultTo st.origin i
+    ((Lineage.foundId child).trans edge) d dest
+  intro act name root
+  rw [← Lineage.foundId look]
+  exact ok.sameOrigin.trans (to act name root)
 
 end SerialJoins
 
