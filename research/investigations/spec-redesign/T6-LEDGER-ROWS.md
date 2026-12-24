@@ -144,19 +144,15 @@ The exchange of #217 has its refusal already: `op11-neg-wildcard-ancestor-exchan
 citing REF-1, REF-2, OWN-7 and OP-11, which are kept) rejects the exchange of a place with its own ancestor by OP-11, so
 it has no entry and is not rewritten.
 
-## Rows the draft rules cannot judge yet
+## Rows whose source calls `shared_map_new`
 
-The ledger test judges each entry of `t6.jsonl` under the draft rules and fails an entry whose target they do not
-reach, so these two are ready lines in `tests/conformance/next/ready/t6.jsonl` (`spec/next/README.md`), and move into
-`t6.jsonl` when the ledger test lists them as reached.
+The draft's prelude has no `shared_map_new`, so the draft refuses these two sources at that name. Each is removed, and a case
+that keeps its question in one-object form replaces it.
 
-| Row | What the draft rules reach today | Moved by |
+| Row | Its line | Replaced by |
 | --- | --- | --- |
-| `eff1-pos-entries-indexed-payload-row` | judgment differs: reject OP-1, the unresolved `shared_map_new` | C10, the shared-state checker with a map a field of a state |
-| `share-neg-map-entries-as-a-range` | judgment differs: reject OP-1, the unresolved `shared_map_new` | C10 |
-
-Both rows read the target as SHARE-2's rejection at the handle, from the rule map's note on SHARE-2 and the text of
-SHARE-2; if C10 or T7 settles another rule or location for an entry target, the row changes before it moves.
+| `eff1-pos-entries-indexed-payload-row` | `ledger/t6.jsonl`: removed | `eff1-pos-entries-indexed-payload-row-one-object`, run 41 |
+| `share-neg-map-entries-as-a-range` | `ledger/t7.jsonl`: removed | `share-neg-map-entries-as-a-range-one-object`, reject REF-4 |
 
 ## The cases of other families that cite OWN-1, REF-4, EFF-2 or ERR-4
 

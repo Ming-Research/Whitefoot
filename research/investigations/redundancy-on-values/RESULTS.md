@@ -179,7 +179,8 @@ and it is reported to the state's owner. It is not a ready line.
 
 ### Ready lines of class `now-redundant`
 
-`tests/conformance/next/ready/` has 31 lines:
+This work wrote 31 lines, now in `tests/conformance/next/ready/` with those of
+other works:
 
 - 15 cases that the active checker accepts and the new checker rejects at a
   decided test [OP-5, DER-3], each with its pair

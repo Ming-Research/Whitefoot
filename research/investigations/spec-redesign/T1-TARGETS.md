@@ -35,9 +35,9 @@ all are back.
 
 | Conclusion section 6 kind | Class used here | Cases |
 | --- | --- | --- |
-| reject to accept: a value moved, copied, exchanged, passed or returned keeps its facts | `transfer-keeps-facts` | 16 existing cases (15 with a target of accept; `ent1-neg-generic-transitive-callee-postconditions` stays a rejection, at REL-6) and 6 new ones (class `new-case`), all ready lines (section 4) |
+| reject to accept: a value moved, copied, exchanged, passed or returned keeps its facts | `transfer-keeps-facts` | 16 existing cases (15 with a target of accept; `ent1-neg-generic-transitive-callee-postconditions` stays a rejection, at REL-6) and 6 new ones (class `new-case`), all in the ledger now (section 4) |
 | reject to accept: a form the old rules could not write | `relation-shape-widened` | the 3 counted-endpoint cases, ready lines; the new `rel2-pos-*` cases (clause constants beyond `i128`) |
-| reject to accept: a stronger derivation | `derivation-stronger` | 3 cases, ready lines |
+| reject to accept: a stronger derivation | `derivation-stronger` | 3 cases, in the ledger now |
 | accept to reject: a test or certificate that is now provable (kind 1) | `now-redundant` | 2 accept cases and 3 reject cases whose rejection moves to PRF-1, ready lines; 5 accepting pairs |
 | accept to reject: over the ceiling N (kind 2) | none | there is no N (`research/investigations/derivation-ceiling/DESIGN.md`, "What the owner chose") |
 | accept to reject: the eight items left behind (kind 3, which must be zero) | none | see section 3 |
@@ -121,11 +121,13 @@ table names the block whose merge makes the draft compiler reach the line.
 
 | Block | Class | Existing cases | New cases |
 | --- | --- | --- | --- |
-| C4 | `transfer-keeps-facts` | `ent1-neg-generic-transitive-callee-postconditions`<br>`ent2-neg-placement-entries-writable-payload-field` | none |
 | C4 | `relation-shape-widened` | `ent2-neg-counted-subscript-endpoint`<br>`ent2-neg-writable-field-below-subscript-endpoint`<br>`ent2-neg-element-offset-readonly-field-endpoint` | none |
 | item 1103 (type invariants with a range clause) | `renumbered` | `ent5-neg-grow-then-element-write-invariant` | none |
 | C5 | `new-case` | none | `rel2-pos-an-ensures-side-beyond-i128-is-exact` |
 | C13 (item 480), or the draft's rules forming a type invariant before the active checker's MSR-3 judgment | `renumbered` | `msr3-neg-entry-bare-type-invariant`<br>`msr3-neg-entry-ordinary-type-invariant`<br>`msr3-neg-entry-range-type-invariant` | none |
+
+The file also holds `ent2-pos-array-length-survives-root-replace` and the two `mod7-neg-entry-of-a-define*` cases, and
+the lines of "A bare `Bool` in a contract" below.
 
 #796 answered the fact sources (C4, #471) by the one derivation (C3, #470) and let the new checker decide, under the
 draft's rules, each function whose records it answers. Its temporary ready-line walk (fast run 48028590890, commit
@@ -164,6 +166,7 @@ and gives a read below a page selector its value. `ent2-neg-placement-page-writa
 
 The verdicts below are the draft's rules' on commit c055500a0. A rejection whose kind is the active checker's is the
 active verdict a function keeps where the new checker does not decide it (`compiler/src/semantic/check/draft_acceptance.rs`).
+The first two cases have reached their targets since and are in `ledger/t1.jsonl`.
 
 | Case | Under the draft's rules now | What it waits for |
 | --- | --- | --- |
@@ -204,8 +207,8 @@ into the ledger in #796.
 | Witness | Cases | Target and ground |
 | --- | --- | --- |
 | #226, immutable data at a join | `state4-neg-an-arms-value-is-no-fact-at-the-join`, `state4-pos-the-addition-inside-the-arm` | the program of `CHAPTERS-1-2.md`, "Data that one arm computes, at the join (#226)", rejects at [OP-17] (the owner's item wants it rejected, and [STATE-4] gives the same); the pair moves the addition into the arm. Both are in the ledger |
-| #309, an exchange keeps the length | `state3-pos-a-swap-of-two-boxed-windows-carries-the-length-bound` (ready), `state3-neg-a-swap-carries-only-the-length-bound-it-was-given` (ledger) | the original `research/experiments/halo-coroutines/witnesses/length_transport/probe.wf` of Halo-wf at `main`, commit `c0f3dc4`, copied unchanged (31 lines, exit 0); the control lowers its requirement to 255 and rejects at [REL-6]. The redundancy rule's judgment of the test `if saved.inner.len < saved.inner.cap` in its loop is C8's: if [OP-5] rejects it, that is a finding about the program, which is not edited |
-| #216, a write under another outer subscript | `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact` (ready), `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact` (ledger) | the item's program text is in neither the repository nor the engine's records, so the cases are written from its description: write `rows^[a][k]`, the fact over `rows^[b][l]`, `k < l` keeps the fact, `k <= l` does not |
+| #309, an exchange keeps the length | `state3-pos-a-swap-of-two-boxed-windows-carries-the-length-bound` (ledger), `state3-neg-a-swap-carries-only-the-length-bound-it-was-given` (ledger) | the original `research/experiments/halo-coroutines/witnesses/length_transport/probe.wf` of Halo-wf at `main`, commit `c0f3dc4`, copied unchanged (31 lines, exit 0); the control lowers its requirement to 255 and rejects at [REL-6]. The redundancy rule's judgment of the test `if saved.inner.len < saved.inner.cap` in its loop is C8's: if [OP-5] rejects it, that is a finding about the program, which is not edited |
+| #216, a write under another outer subscript | `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact` (ledger), `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact` (ledger) | the item's program text is in neither the repository nor the engine's records, so the cases are written from its description: write `rows^[a][k]`, the fact over `rows^[b][l]`, `k < l` keeps the fact, `k <= l` does not |
 | PR #481, clause constants beyond `i128` | the nine `rel2-pos-*` cases and `rel2-neg-a-folded-bound-is-no-stronger-than-it-states` | the item says 8 `msr5-*` cases; the branch `claude/clause-i128-overflow` adds 9 (5 reject, 4 accept) beside `inv1-neg-strict-below-i128-minimum`, `inv1-pos-strict-above-i128-minimum` and `range1-neg-term-product-leaves-i128`. [REL-2] folds a constant expression "exactly, with no bound on its size", so all nine are accepted; the five rejects of the branch are the cases whose accept target is a ready line or reached |
 
 The ids of the nine are new and differ from the branch's, which is based on the active specification v0.150 and amends

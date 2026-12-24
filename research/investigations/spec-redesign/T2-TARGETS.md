@@ -36,7 +36,8 @@ the case's reject rule is not among its mapped rules. The other 24 map
 without ambiguity and keep their verdict, so `spec/next/README.md` gives them
 no entry (section 1.1).
 
-The 228 cases divide into four sets, which total 231: three ids are in two. The ledger
+Of the 236 cases whose first rule is a RANGE rule today, three have both an entry
+and a ready line. The ledger
 entry of `range5-pos-children-fresh-values` holds the rejection the draft
 compiler reaches, [REL-6], and its ready line (section 5, group G) the case's
 own target, a run, which needs a derivation DER-1 does not give yet. The ledger
@@ -47,23 +48,21 @@ rejection the draft compiler reaches, since the draft front end still judges
 acceptance the redesigned rules give; the ledger holds only targets the draft
 compiler reaches (decision the-ledger-holds-only-targets-the-draft-reaches), so
 each line waits until the new checker's permission is wired into the front end
-and then replaces the entry. Every other id is in exactly one set:
+and then replaces the entry. The sets:
 
 | Set | Cases | Where |
 | --- | --- | --- |
-| entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 188 | the ledger |
-| ready line, a target the draft compiler does not reach | 17 | `tests/conformance/next/ready/t2.jsonl` |
-| pending line in section 6, no target yet | 1 | this record |
-| not owed, unchanged | 25 | neither |
+| entry, reached by the draft compiler | 221, the three among them | `tests/conformance/next/ledger/t2.jsonl`, two of them in `t3.jsonl` |
+| ready line, a target the draft compiler does not reach | 17, the three among them | `tests/conformance/next/ready/t2.jsonl` |
+| not owed, unchanged | 1 | neither |
 
-`t2.jsonl` also holds 65 new cases whose verdict the draft compiler
-reaches, and section 5 holds 3 new cases whose verdict it does not:
-253 entries in the file and 20 ready lines in all. Item 1664, which let the new
+`t2.jsonl` holds 65 new cases besides, and `ready/t2.jsonl` 3 new cases whose
+verdict the draft compiler does not reach: 284 entries and 20 ready lines in all.
+Item 1664, which let the new
 checker decide a function with range clauses, moved 66 ready lines into the
 file, and `range2-neg-free-empty-requirement` rejects at [REL-6], the rule item
-1682 decided for the `requires` of a prelude declaration. A one-off script over the manifest, `t2.jsonl` and this record (not kept) checked
-the partition before group F was added: an id was in at most one of the three
-places, and the 227 family ids were all in exactly one set.
+1682 decided for the `requires` of a prelude declaration. `check-spec-next.py` holds each case that owes a line
+to have one.
 
 Every entry's target is reached by the draft compiler: the test
 `the_ledger_reaches_its_target_under_the_draft_rules` runs each entry's source

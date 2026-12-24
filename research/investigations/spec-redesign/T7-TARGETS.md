@@ -175,7 +175,5 @@ cases (T8) are for their own T items too.
 - T8, shared_map_new: `share-pos-map-release-reserve-read-handle` (done: `share-pos-map-release-reserve-read-map` replaces it in `t8.jsonl`)
 
 The two cases of the stopped branch that rebind an atomic statement's binding are for T4, since their first rule is
-TYPE-11. Their lines in the branch's manifest give the lead; the draft front end reached the branch's verdict (reject
-TYPE-11) on both, which the rule map names REL-6 (a type invariant not derived at an exit). T4 takes the lines as they
-stand or chooses otherwise; their sources are the branch's, `git show
-origin/one-object-core:tests/conformance/cases/<id>.wf`.
+TYPE-11. The draft front end reaches the branch's verdict, reject TYPE-11, which the rule map names REL-6: a type
+invariant is not derived at an exit. Their entries are in `ledger/t4.jsonl`, reject REL-6.
