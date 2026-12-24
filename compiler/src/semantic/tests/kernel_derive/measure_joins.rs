@@ -158,3 +158,51 @@ fn a_head_one_branch_turns_says_nothing_of_the_capacity_past_the_join() {
         assert_ne!(outcome(&items, "leak"), Outcome::Proved, "a ring of capacity 0 refutes it:\n{items}");
     }
 }
+
+/// [TYPE-12, STATE-4] a page count read after the join is bounded by the
+/// length of its own path: the length the skipped take would have left gives
+/// no bound, and the one it leaves where it ran still does.
+#[test]
+fn a_page_count_after_a_take_in_one_branch_gives_no_bound_past_the_join() {
+    let mut wrong = Vec::new();
+    for (refuted_by, items) in [
+        (
+            "p is empty: the call is skipped and the count is zero",
+            turn(
+                "(p: &Paged<u64>) -> result: unit writes(p)",
+                "  requires p^.len <= p^.cap;\n",
+                "  let before = p^.len;\n  if 1_u64 <= before {\n    let gone = take_back(window: p);\n  }\n  let pages = p^.pages.len;\n",
+                "pages <= before",
+                "before + pages >= 1_u64",
+            ),
+        ),
+        (
+            "row r is empty: the call is skipped and the count is zero",
+            turn(
+                "(rows: &Array<Box<Paged<u64>>, 4>, i: u64, r: u64) -> result: unit writes(rows)",
+                "  requires i < 4_u64;\n  requires r == i;\n",
+                "  let before = rows^[r].inner.len;\n  let count = rows^[i].inner.len;\n  if 1_u64 <= count {\n    let gone = take_back(window: &rows^[i].inner);\n  }\n  let pages = rows^[r].inner.pages.len;\n",
+                "pages <= before",
+                "before + pages >= 1_u64",
+            ),
+        ),
+        (
+            "p holds two elements, on one page",
+            turn(
+                "(p: &Paged<u64>, flag: Bool) -> result: unit writes(p)",
+                "  requires 2_u64 <= p^.len;\n",
+                "  if flag {\n    let gone = take_back(window: p);\n  }\n  let pages = p^.pages.len;\n",
+                "pages >= 1_u64",
+                "pages >= 2_u64",
+            ),
+        ),
+    ] {
+        if outcome(&items, "kept") != Outcome::Proved {
+            wrong.push(format!("not proved though it holds:\n{items}"));
+        }
+        if outcome(&items, "leak") == Outcome::Proved {
+            wrong.push(format!("proved though refuted by: {refuted_by}:\n{items}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
