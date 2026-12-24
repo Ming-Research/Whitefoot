@@ -441,7 +441,8 @@ theorem inv {pre : List (Ev Ty)} (ordinary : d.node.transfers = false) (inside :
 its type's shape in each live binding, each reached entry target and the
 state of the statement open on entry; and, for each reference variable the
 analysis holds valid, a reference one of its locations selects, of places
-that exist and are its type's, with live key sets, valid by the trace. A
+that exist and are parts of its type, or a descriptor word where it may name
+one (`holderTyped`), with live key sets, valid by the trace. A
 selected place that is a slot of a storage in the activation, or lies strictly
 under a reached entry target or the open state, is one the storage counts
 filled: a place exists where its slot is empty too [WIN-1]. Elsewhere outside
