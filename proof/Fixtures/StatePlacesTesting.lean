@@ -323,4 +323,67 @@ def rightSlot : Whitefoot.Ty → Owned → Int → Option Nat := (sourceStateSet
     (problemsWith rightMeasure fun t w z => (rightSlot t w z).bind fun k => (rightMeasure t "len" w).map fun n => n.toNat - 1 - k)
     ["slot [1_u64]", "slot [2_u64]"]
 
+/-! ## Names that two types declare -/
+
+/-- Two structs with one name for fields at other places, and two enums with
+one name for a variant of another tag and another order. -/
+def sharedText : String := program
+  ("struct Pair {\n  left: u64;\n  right: u64;\n}\n\nstruct Swapped {\n  right: u64;\n  left: u64;\n}\n\n" ++
+    "enum First {\n  Made(a: u64, b: u64);\n}\n\nenum Second {\n  Empty();\n  Made(b: u64, a: u64);\n}\n\n" ++
+    FirstCaseCorners.textOf [
+    "fn of(p: &Pair, s: &Swapped, x: First, y: Second) -> r: u64 reads(p), reads(s) {",
+    "  let a = p^.left;",
+    "  let b = s^.left;",
+    "  let c = x.Made.a;",
+    "  let d = y.Made.a;",
+    "  let z = 0_u64;",
+    "  match x {",
+    "    Made(a: g, b: h) => {",
+    "      set z = g;",
+    "    }",
+    "  }",
+    "  match y {",
+    "    Empty() => {",
+    "    }",
+    "    Made(b: g, a: h) => {",
+    "      set z = h;",
+    "    }",
+    "  }",
+    "  return z;",
+    "}",
+    ""]) []
+
+/-- The problems of that program under these parameters of the rows. -/
+def sharedProblems (prm : RowParams) : List String :=
+  match treeOf sharedText with
+  | none => ["the text derives no tree"]
+  | some tree =>
+    let src := readSource tree
+    let d := typeDeclsOf tree
+    let fis := fnInfos tree src d
+    let sp := sourceParams src fis d
+    readingProblems prm src (sourceStateSettingOf d) (samples d 5) sp.exprTy
+      (fun f => (sp.declared f).map (·.resultTy))
+      (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
+
+/-- Rows that find a field by its name, as `Pair` and `First` declare it. -/
+def stepOfFirst (s : Tree) : Option Nat :=
+  match s.kids with
+  | [.leaf _, .leaf f] => indexIn f.text ["left", "right"]
+  | [.leaf _, .leaf _, .leaf _, .leaf f] => indexIn f.text ["a", "b"]
+  | _ => none
+
+-- Each field and variant is that of the type it is taken of.
+#eval FirstCaseCorners.expectNone "a true reading of shared names" (sharedProblems DeclaredPlaces.params)
+
+-- With the other type's answer, the places and the arm of that type alone are refused.
+#eval FirstCaseCorners.expectNone "another type's field"
+  (let found := sharedProblems { DeclaredPlaces.params with step := fun _ s => stepOfFirst s }
+   if found == ["field .left", "payload .Made.a"] then [] else [s!"found {found}"])
+
+#eval FirstCaseCorners.expectNone "another enum's arm"
+  (let found := sharedProblems { DeclaredPlaces.params with arm := fun _ a =>
+     (firstLeaf? a.kids).bind fun n => if n.text == "Made" then some (0, ["a", "b"]) else some (0, []) }
+   if found == ["arm Made"] then [] else [s!"found {found}"])
+
 end StatePlacesTesting
