@@ -197,31 +197,37 @@ def someFive : Owned := .agg false 1 (.full (u 5) .nil)
 def heapFive : Owned := .agg true 1 (.full (u 5) .nil)
 def thirdFive : Owned := .agg false 2 (.full (u 5) .nil)
 
+/-- A function that makes an empty map `m` and a reference `k` to two bytes and
+then runs `use`, which works on the entry `m[k^]` (`keyedEntry`). `functions`
+follow it. -/
+def onEntry (use : List (Ev T)) (e : T) (functions : List (Body T) := []) : Lowered :=
+  { prog :=
+      { result := some "Status",
+        locals := [("m", s!"Map<{e}>", .own), ("bytes", "Array<u8>", .own), ("k", "Range<u8>", .ref)],
+        syms := [(5, "k")],
+        nodes := [
+          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
+          nd [.init "bytes" (.leaf (lit (full ((List.range 4).map fun n => .int 8 false n))))] [2],
+          nd [.formRange "k" (B "bytes") 1 3] [3],
+          nd use [4],
+          nd [.scopeExit [["m", "bytes", "k"]]] [5],
+          nd [retStatus 0] []] } :: functions,
+    facts := [(0, .le 1 3), (0, .leLen 3 (B "bytes"))] }
+
+/-- The entry `m[k^]`. -/
+def keyedEntry : RPlace T := at_ "m" [.key 5]
+
 /-- A map's entry updated by a function that returns `v`. The entry's type is
 an enum of an empty variant and one with a word, or, for `Three`, of a third
 variant too. -/
 def updatesEntry (v : Owned) (e : T := "u64") : Lowered :=
-  { prog := [
-      { result := some "Status",
-        locals := [("m", s!"Map<{e}>", .own)],
-        nodes := [
-          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
-          nd [.update (at_ "m" [.key 0]) 1 [] []] [2],
-          nd [.scopeExit [["m"]]] [3],
-          nd [retStatus 0] []] },
-      { params := [("x", s!"Opt<{e}>", .own)], result := some s!"Opt<{e}>",
-        nodes := [nd [.scopeExit [["x"]]] [1], nd [.ret (some (.leaf (lit v))) none] []] }] }
+  onEntry [.update keyedEntry 1 [] []] e
+    [{ params := [("x", s!"Opt<{e}>", .own)], result := some s!"Opt<{e}>",
+       nodes := [nd [.scopeExit [["x"]]] [1], nd [.ret (some (.leaf (lit v))) none] []] }]
 
 /-- A map's entry assigned `v`. -/
 def assignsEntry (v : Owned) (e : T := "u64") : Lowered :=
-  { prog := [
-      { result := some "Status",
-        locals := [("m", s!"Map<{e}>", .own)],
-        nodes := [
-          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
-          nd [.assign (at_ "m" [.key 0]) (.leaf (lit v)), .scopeExit []] [2],
-          nd [.scopeExit [["m"]]] [3],
-          nd [retStatus 0] []] }] }
+  onEntry [.assign keyedEntry (.leaf (lit v)), .scopeExit []] e
 
 /-- An owned selection of variant 0 of an `Either`, whose field it binds as
 the window `w`, and a read of `w.len` in the same node. The value `v` that `e`

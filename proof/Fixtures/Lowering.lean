@@ -351,7 +351,6 @@ def stepRow (b : Body T) (act : ActId) (sel : Sel) (s : StepR T) (k : Sel → Ro
   | .one q, .field i => k (.one (q.below [i]))
   | .one q, .payload _ i => k (.one (q.below [i]))
   | .one q, .measure m => k (.one (q.below [m]))
-  | .one q, .key i => withSym b act i fun n => k (.one (q.below [Layout.slots, n]))
   | .one q, .index t i =>
     withSym b act i fun n => withShape t q fun h c => k (.one (q.below [Layout.slots, (subscriptOf t).slot h c n]))
   | .elems _ es, .index _ i =>
