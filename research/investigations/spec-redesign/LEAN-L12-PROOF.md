@@ -37,6 +37,7 @@ made their correction.
 | --- | --- | --- | --- |
 | `coverGap` | `PermissionSeparates`, `ChapterTwelveRaceFree` | Premise `Covered` speaks only of executions that overlap nothing, so it says nothing of a member that no such execution reaches because an earlier member never returns; taken, that member executes | `Covered` is stated of the execution at hand (section 3) |
 | `ownGap` | the same two | `pairOk` passes a pair when a view marks an access `own`, and no premise says that storage marked so is the member's own or that another member cannot name it | `Covered` splits each access into the member's own storage, decided on the machine, and storage a view place stands for, which is no member's own |
+| `copyListed` | `PermissionSeparates`, `ChapterTwelveRaceFree` | A nested site lists, by its reserved name, the enclosing member's copy of a cell; each of the site's members reaches the cell through the enclosing site's cell, so its own redirect does not apply and both write that one copy | No step names a member's copy (`CopiesUnnamedIn`, section 3), which parts L2 and L4 give |
 | `foreignBinding` | `StartedStrandIsolated`, `ChapterTwelveRaceFree` | A row may name any place, so a strand writes a binding of another strand's activation with no reference passed; `StartArgsAreValues` does not exclude it | A premise that a row names only its activation's bindings and what references it holds reach (`RowsStayLocal`, section 3), which part L4 gives |
 | `markRelease` | `PermissionKeepsInOrder` (a) | The machine's copy of a marked cell holds the mark's value; a return that leaves a binding holding a value whose release does work is not defined, so a taken member that marks with such a value never returns | `Family.Lawful` of a mark asks that its constant's release does no work; an operation's carrier likewise |
 | `hostBetween` | `PermissionKeepsInOrder` (b) | `MemberReordering` and `HostOrderAdmits` exchange only adjacent entries of two members, so two members' entries with another strand's entry between them never change places | Both exchange an entry of a member of a taken site with an adjacent entry of any origin outside that member (section 3) |
@@ -187,10 +188,10 @@ reach every block that uses them.
 
 ## 3. The corrected premises
 
-Block A made these corrections. `StepsFaithful` gathers the four facts an
+Block A made these corrections. `StepsFaithful` gathers the six facts an
 execution gives of its own steps (`CoveredIn`, `SitesFaithfulIn`,
-`RowsStayLocalIn`, and `HandlesCountedIn` at every machine it passed), and
-`LEAN-L12.md`'s table of premises lists each premise with the part that gives
+`RowsStayLocalIn`, `HandlesCountedIn` at every machine it passed,
+`FirstFrameTailsIn` and `CopiesUnnamedIn`), and `LEAN-L12.md`'s table of premises lists each premise with the part that gives
 it. Each has a decidable form, now in `proof/Whitefoot/PremiseForms.lean`
 with a soundness lemma in `PremiseFormsProof.lean`, that
 `proof/Fixtures/ConcurrencyPremises.lean` checks true of the accurate scripts
@@ -350,7 +351,8 @@ where no cell of the site covers both. It takes `SeparationSound`,
 a member before either. `Fixtures/SoloMembers.lean` shows, for members apart
 from the machine, that an interleaving then makes no other accesses, so that
 none conflict and no member is stuck. For the machine that step remains
-`PermissionSeparates`' and `ChapterTwelveRaceFree`'s, both open.
+`PermissionSeparates`', proved in `ConcurrencyProof/Separation.lean` from the
+cover of the trace at hand, and `ChapterTwelveRaceFree`'s, which stays open.
 
 **Orders and histories.** `MemberReordering` and `HostOrderAdmits` exchange
 adjacent entries `a`, `b` when one executes for a member of a taken site and
@@ -573,7 +575,7 @@ argument from the definitions. The guards do not prove a negation in Lean.
   step adds one to the stepping strand's `steps`, with fresh strands
   starting at zero. Thus no longer path reaches the same endpoint.
   `prefixesOk` enumerates through that length, including alternate orders,
-  checking the four parts of `StepsFaithful` and also the value check of
+  checking the four parts `StepsFaithful` had then and also the value check of
   `cellsHoldAt`. No object is created. Waiting controls occur in none of
   the members. The only cell index in any view is 0 in the inner site and
   every run view has at most two entries. Beyond those entries the default
@@ -664,7 +666,8 @@ The specific witnesses and their controls passed in
   versions of `coveredInB` and `memberCoveredB` accepted the unresolved
   write but rejected its resolved form. The execution is the racing
   `ownGap` of section 1.
-  `PermissionSeparates` takes no row-locality premise. In the non-owned
+  `PermissionSeparates` takes no row-locality premise, and its proof needs
+  none. In the non-owned
   branch of `AccessCovered`, check that the concrete access root belongs
   to no member of this site before splitting on the view's place. A
   resolved covering place has this same root. An unresolved non-private
@@ -1967,8 +1970,8 @@ statement before block A's correction; section 1 gives each correction.
 | `ReadOnlyNeverWrites` | false (`readOnlyRelease`) | every write of a step is admitted under `Strand.writes`, the creation's and the end of life's roots apart; held objects exist; fresh identities | `ReachableWellFormed` | 400 |
 | `FrozenNeverChanges` | true; proved (#1130) | the instance of `FrozenRootKept`, which `MemberObjectPlaces.lean` proves from its step law: a strand's step changes a frozen root only by the object's death, a creation of an absent object or a claim of a word, and a host step keeps it | nothing | 50, as written |
 | `AtomicExclusive` | true | invariant: a member that has not completed has a starter that is joining it and whose reach it copied; a holder's id prefixes its members' | `ReachableWellFormed` | 500 |
-| `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3 | `RowsStayLocalIn` (L4) | 700 |
-| `PermissionSeparates` | false (`coverGap`, `ownGap`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | `ReachableWellFormed` | 700 |
+| `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3, which the walk of an ordinary run carries (`Ordinary.logged`) | proved (#830) from its own premises, `StartArgsAreValues` and `RowsStayLocalIn` | 700; the walk was there, and the theorem is about 25 |
+| `PermissionSeparates` | false (`coverGap`, `ownGap`, `copyListed`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | proved (#830) from its own premises, `CopiesUnnamedIn` among them; it takes no open statement | 700; about 1,200 in `LaunchAccesses.lean` and `StepEvents.lean` |
 | `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles, `wordWitness`, `wordContext`) | By four statements of one step ([section 7](#the-three-parts-of-race-freedom)). Bindings use isolation, `PermissionSeparates` and the start and join orders. States use `AtomicExclusive` and the order from completion to the next point. For frozen values and words use handle sources, counts and the order from each handle end to the end of life. Word reads and claims also have the shared order and the PAR-1 boundary check. | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 130 for the composition; 2,600 to 3,900 for its parts, a guess |
 | `PermissionKeepsInOrder` | (a) false (`markRelease`, `copyWrite`, `frozenTarget`), (b) false (`hostBetween`, `shortOrder`, `terminatedLocal`, `copyRead`, `copyWrite`, `nestedRelease`, `cutBeforeJoin`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
 | `HostEffectsFollowSharedState` | false (`shortOrder`, `terminatedHosts`, `divergentCell`) | the same simulation, on every prefix | the same | |
@@ -2456,10 +2459,10 @@ names and leaves `X` open (section 8).
 | I | 827 | `ConcurrencyProof/HeldLive.lean`, `ConcurrencyProof/Invariants.lean` | `MembersJoinedByStarter`, `HolderPrefixesMembers`, `ReferencesStayInContext`, `HeldObjectsLive`, all proved | nothing | yes, once, in `HeldLive.lean`; `ReferencesStayInContext` takes the ordinary run's invariant (`MemberOrdinaryControl.lean`) |
 | G1 | 828 | `ConcurrencyProof/Guards.lean`, `ConcurrencyProof/FrameReach.lean` | `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites`, both proved. `FrameReach.lean` says of no guard: a frame below another stays while that one does, a starter's frame stays while the strand it started has one, and so no step of another source ends an activation a waiting strand's frame may name (`FrameReach.kept`) | nothing; it uses `frameWrites` and `frameRecords` | yes |
 | G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `AtomicExclusive`; `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130) | the frame statements, the invariants, `ReachableWellFormed` | yes |
-| R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
+| R1 | 830 | `ConcurrencyProof/Separation.lean`, `LaunchAccesses.lean`, `StepEvents.lean` | `StartedStrandIsolated`, `PermissionSeparates`, both proved. `LaunchAccesses.lean` says of every interleaving that an access below a launched member is at its own storage or under no cell of the launch, and that two members of one site are of one launch; `StepEvents.lean` says whose events a step makes | nothing | yes, in `StepEvents.lean`; the accesses below a member go through `JoinWrites.stepMoves` |
 | R2 | 831 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/RaceFree.lean` | the six statements and the composition of [the three parts below](#the-three-parts-of-race-freedom): `chapterTwelveRaceFree_of` | `BindingsOrdered`, `StatesOrdered`, `HandlesOrdered`, `FrozenWordsOrdered` | no |
-| R2a | 1930 | `ConcurrencyProof/StrandOrder.lean` | `StrandsOrdered`, `ActivationsOrdered`, `BindingsOrdered` | nothing for the first; `StrandsOrdered`, `StartedStrandIsolated` and `PermissionSeparates` for the other two | yes (inferred) |
-| R2b | 1932 | `ConcurrencyProof/StateOrder.lean` | `StatesOrdered` | `StrandsOrdered`, `PermissionSeparates`, `AtomicExclusive` | yes (inferred) |
+| R2a | 1930 | `ConcurrencyProof/StrandOrder.lean` | `StrandsOrdered`, `ActivationsOrdered`, `BindingsOrdered` | nothing for the first; `StrandsOrdered` for the other two; it uses R1's two | yes (inferred) |
+| R2b | 1932 | `ConcurrencyProof/StateOrder.lean` | `StatesOrdered` | `StrandsOrdered`, `AtomicExclusive`; it uses `PermissionSeparates` | yes (inferred) |
 | R2c | 1931 | `ConcurrencyProof/HandleOrder.lean` | `HandlesOrdered`, `FrozenWordsOrdered` | the four statements of R2a and R2b and their premises; `HandlesOrdered` for the second | yes (inferred) |
 | E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, as a trial of `FrameRepeatsFor` before F1 to F3, its whole conclusion for a call, a share and a start (`FrameSample.lean`), of which F3 uses the start and the lemmas on two steps side by side, and the last of F1 to F3 deletes what none of them uses | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
 | X | 832 | `ConcurrencyProof/Exchange.lean`, `IndependentReads.lean`, `StepKeeps.lean`, `WordAccess.lean`, `StepOrders.lean`, `StepCounts.lean` | `OrdersReadBack`, proved; `StepsExchange` and `StepsExchangeDiamond` as `stepsExchange_of` and `stepsExchangeDiamond_of`; the clause of `StepLabel.Independent` on the words a step claims | for the two exchanges alone, `FrameRepeats` and `EventsStayWithTheirStrand`; it uses the theorems of E, I and W and `FrameFromEvents` | yes, in `StepKeeps.lean` for what a strand's record keeps, in `WordAccess.lean` for the accesses at an empty word, and in `StepCounts.lean` for the ordered effects, the split E shares |
@@ -4361,7 +4364,7 @@ starts now, and S has merged (PR708); Z starts when the other blocks have
 merged and item 777 has proved `ReachableWellFormed`. A block whose proof splits the step function
 by cases starts after A and part L6's model have merged: F1, F2, F3, I, G1,
 G2 and M1, by the routes of section 5. The column "Splits the step function"
-says which. With the shared statements written, X, R1, R2, M2b and M2c take as
+says which. With the shared statements written, X, R2, M2b and M2c take as
 premises only statements, each of which the table above names, and none of
 them a step of `stepStrand`: they prove by those statements (inferred: no
 proof of them is written), so they need only A, and part L6's two host steps
