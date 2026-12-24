@@ -136,7 +136,7 @@ section Step
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- A stack has the types it had where its first frame moves within its
 function and activation. -/
 theorem rootTy_top {f' : Frame P} (act : f'.act = f.act) {fn j k : Nat}

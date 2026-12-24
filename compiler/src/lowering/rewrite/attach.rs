@@ -1,7 +1,10 @@
 //! Attaching: from the analysis phase to the attached phase.
 //!
 //! A function's proof instructions run nothing; once its analysis has
-//! discharged them they are erased, each with its origin, along with the loop proof inputs.
+//! discharged them they are erased, each with its origin, along with the loop
+//! proof inputs. With those gone, the binder of a counted loop no backedge
+//! returns to is a parameter of one definition like any other, and is
+//! replaced by it.
 //!
 //! What an atomic statement holds is storage of its own to the checker, with
 //! the target's binding a reference to it. A run reaches it only through the
@@ -14,6 +17,7 @@ use std::collections::HashSet;
 
 use super::{RewriteFailure, expect_phase};
 use crate::ir::{IrAnalysisInstruction, IrParameterOf};
+use crate::semantic::remove_parameters_of_one_definition;
 use crate::{IrFunction, IrInstruction, IrPhase, IrRootId, IrTerminator};
 
 /// Erases `function`'s proof instructions, gives each atomic target's binding
@@ -43,6 +47,7 @@ pub(crate) fn attach(function: &mut IrFunction) -> Result<(), RewriteFailure> {
     if !held.is_empty() {
         remove_contents(function, &held);
     }
+    remove_parameters_of_one_definition(function);
     function.phase = IrPhase::Attached;
     Ok(())
 }
