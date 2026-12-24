@@ -331,7 +331,7 @@ program execution.
   `.github/check-spec-next.py`, that workflow or its scripts for proof checking
   and cache cleanup, drafts included,
   and on such a push to `main` (both Lean models' sentence coverage, their
-  proofs, the draft model's theorem table, each model's run over the
+  proofs, the draft model's theorem check, each model's run over the
   conformance cases in its fragment, and the draft model's grammar data
   against the draft's fences and its lexical, grammar and GIVE-1 judgment of
   every case against the overlay, and the restored-cache regression with Lake

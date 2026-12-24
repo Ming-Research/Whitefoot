@@ -6,9 +6,7 @@ import Whitefoot.TypeProof.Domains
 The consequences chapter 6 of the draft states, and the agreement of each
 computed property with its definition, each written as a closed `Prop`. Both
 bundle and multi-module inventories have fixed prelude and host declarations.
-`theorems.txt` lists
-each with its part and whether it is proved; `lake exe theorems` checks the
-list against this library.
+`lake exe theorems` says which are proved.
 -/
 
 namespace Kernel

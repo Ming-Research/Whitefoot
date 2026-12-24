@@ -1,5 +1,10 @@
 # Chapter 6 proof boundaries
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L3/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Part L3 of the draft model has several consumers of type walks. The property
 table computes a property of an instance. The declaration check also has
 to identify the fields of a particular cycle. The entry check looks for
