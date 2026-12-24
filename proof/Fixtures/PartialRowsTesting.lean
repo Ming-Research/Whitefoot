@@ -482,4 +482,39 @@ def anyStop (L : Lowered) : Nat → Machine Pt → Option String
       (OwnStops.unattempted L 60 (Machine.start L) []).contains (1, 1)))
   [(some noRead, true, false), (none, false, false)]
 
+/-! ## The premises of an event's later accesses -/
+
+/-- The premises of `missed` that `LaterAccessesDefined` does not take. A
+premise added to that statement is removed here. -/
+def notTakenLater : List String :=
+  ["HeadersMatchTheirStatements", "resultsReceived", "programReleasesOwners", "releaseInputsFormed", "RowsKeepHandles",
+    "ExitsWalkTheirType", "StartsWalkTheirType"]
+
+/-- Where a run is stuck for a reason of chapter 7's at an access of an event
+past its first, every boundary before an event of the row holding what
+`Boundary` says: the node, the event and the access, each counted from 0. -/
+def stuckLater (L : Lowered) : List (Pt × Nat × Nat) :=
+  (sitesOf L).flatMap fun x =>
+    match execRow x.strand.reach x.row x.machine.store [] with
+    | .ok .. => []
+    | .stuck why =>
+      if stuckOwner why != some .ownership || x.node.transfers || !(x.broken false x.row).all (·.endsWith why) then [] else
+      let made := (x.cutsOf x.row).length - 1
+      (List.range x.node.evs.length).filterMap fun n =>
+        let k := (nodeAccesses x.ctx x.input (x.node.evs.take n)).length
+        if k < made && made < (nodeAccesses x.ctx x.input (x.node.evs.take (n + 1))).length then
+          some (x.frame.point, n, made - k) else none
+
+def allSuspects : List (String × Lowered) := suspects ++ moreSuspects.map fun (n, L, _) => (n, L)
+
+-- The check below reads a stop at a later access: the write of the state is
+-- the fourth access of its event.
+#eval expectEq "a later access under a read-only header" (stuckLater (assignsState true)) [((0, 2), 0, 3)]
+
+-- A code that meets what `LaterAccessesDefined` takes and is stuck at a later
+-- access of an event makes that statement false.
+#eval expectNone "codes that meet the premises of LaterAccessesDefined and are stuck at a later access"
+  (allSuspects.filterMap fun (n, L) =>
+    if !(stuckLater L).isEmpty && (missed L).all notTakenLater.contains then some s!"{n}: {missed L}" else none)
+
 end PartialRowsTesting
