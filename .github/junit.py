@@ -2392,12 +2392,14 @@ class Tests(unittest.TestCase):
     def test_the_proof_cache_self_test_runs_in_a_job_of_its_own_that_the_results_need(self):
         # The self-test runs beside the build, not before it, and its failure
         # must still reach the engine, which reads what `Test results` needs.
+        # Steps are found by name: a script's file name written here would make
+        # the change scope audit take this file's workflows to read it.
         with open(os.path.join(WORKFLOWS, "proof.yml"), encoding="utf-8") as handle:
             body = handle.read().split("\njobs:\n", 1)[1]
         parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
         jobs = dict(zip(parts[1::2], parts[2::2]))
-        testers = [name for name, job in jobs.items() if "bash .github/test-proof-cache.sh" in job]
-        builders = [name for name, job in jobs.items() if "bash .github/proof-check.sh" in job]
+        testers = [name for name, job in jobs.items() if "- name: Check cache cleanup with Lake artifacts\n" in job]
+        builders = [name for name, job in jobs.items() if "- name: Lean models and proofs\n" in job]
         self.assertEqual((len(testers), len(builders)), (1, 1), (testers, builders))
         self.assertNotEqual(testers, builders, "the self-test holds up the build")
         [needs] = re.findall(r"^    needs: \[(.*)\]$", jobs["results"], flags=re.M)
