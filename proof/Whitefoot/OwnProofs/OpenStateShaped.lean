@@ -743,7 +743,7 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     rw [h2] at hy
     by_cases same : y.id = st.id
     · rw [strand_eq_of_id reach hy S.hmem same, stack, Strand.awaited_run S.hmode]
-      exact statesFit_same (kept fun _ h => nomatch h) base
+      exact moved (fun _ h => nomatch h) rfl f rfl fun _ h => h
     · exact statesFit_same (others y hy same) (old y hy)
   | start entry args dest n walk =>
     obtain ⟨started, h2, _, _, _, _, empty⟩ := start_out hss

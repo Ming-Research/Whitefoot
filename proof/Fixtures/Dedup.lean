@@ -218,7 +218,8 @@ theorem dest_host {prog : Prog FTy Clause} {places : CodePath → List Place} {a
 nothing, with no destination. -/
 theorem dest_end {prog : Prog FTy Clause} {places : CodePath → List Place} {act : ActId} {site : CallSite}
     {d : Nat} {fn : String} {args : List Owned} {status : Held} :
-    CallControlRealized prog places act (.call site d) [] (.endExecution fn args status) := by
+    CallControlRealized prog places act (.call site d) []
+      (.endExecution fn args status : Control Pt) := by
   show ResultsTo places act [] []
   exact resultsTo_nil fun _ hd => nomatch hd
 
