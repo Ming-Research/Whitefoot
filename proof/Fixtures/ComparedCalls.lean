@@ -24,13 +24,17 @@ def word (i : Nat) (a : Owned) : Option Int :=
   | some (.int _ _ z) => some z
   | _ => none
 
-/-- The slot of an offset below the length: `(head + i) mod cap` [WIN-1]. -/
-def slotOf (a : Owned) (z : Int) : Option Nat := do
-  let n ← word Layout.len a
+/-- The slot of an offset: `(head + i) mod cap` [WIN-1]. -/
+def slotAt (a : Owned) (z : Int) : Option Nat := do
   let c ← word Layout.cap a
   let h ← word Layout.head a
-  guard (0 ≤ z ∧ z < n)
   return ((h + z) % c).toNat
+
+/-- The slot of an offset below the length. -/
+def slotOf (a : Owned) (z : Int) : Option Nat := do
+  let n ← word Layout.len a
+  guard (0 ≤ z ∧ z < n)
+  slotAt a z
 
 /-- A setting whose windows are the machine's, with these rows. -/
 def windows (reads : List RowRegion) (writes : List (String × RowRegion)) : StateSetting :=
@@ -40,7 +44,9 @@ def windows (reads : List RowRegion) (writes : List (String × RowRegion)) : Sta
       slot := fun _ a z => slotOf a z }
     rowPaths := fun _ x => if x == "a" then reads else []
     rowWrites := fun _ => writes
-    rowSlots := fun _ a sel _ => if sel == .window "next" then (word Layout.len a).map fun n => [n.toNat] else none }
+    rowSlots := fun _ a sel _ => if sel == .window "next" then
+        ((word Layout.len a).bind (slotAt a)).map fun k => [k]
+      else none }
 
 def window : T := T.arr u64
 
