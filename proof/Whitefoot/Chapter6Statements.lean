@@ -270,6 +270,26 @@ def TypingFillsView : Prop :=
       (calleeView sc (typeBinders d.header.generics).length i c).map fun ce =>
         ({ callee := ce, site := c.site } : Modules.CallView)
 
+/-- FN-2, FN-3: every function that an argument of an accepted program's call
+names, at any depth, is one the unit declares. This is the premise that part
+L13's `ComposedClosureDefined` takes of a typed program. -/
+def CallArgumentsTyped : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    Modules.CallArgumentsDeclared (p.typed pr l3) u.modules
+
+/-- MOD-8, line 4, for an accepted program: every function of a composed
+entry's execution closure has a definition, one the build supplies, or is the
+prelude's. No premise about the entry or the calls remains. -/
+def AcceptedClosureDefined : Prop :=
+  ∀ (α : Type) (pr : Modules.Params) (fuel : Nat) (l3 : L3Params) (sel : Modules.Select)
+    (others : List Modules.ModuleJudgment) (checks : Modules.InstanceChecks α) (supplied : DeclRef → Bool)
+    (p : Program) (u : Modules.BoundUnit) (e : Modules.EntryDecl),
+    L3.ModulesPass pr l3 sel p u → L3.Selected pr l3 p e →
+    Modules.composes pr fuel sel others checks supplied (p.typed pr l3) u e = .accept →
+    ∀ x ∈ Modules.closure pr fuel (p.typed pr l3) (Modules.entryFunction (p.typed pr l3).ownRoot e),
+      (Modules.definitionOf (p.typed pr l3) x.1.fn).isSome = true ∨ supplied x.1.fn = true ∨
+        ∃ n, x.1.fn = .prel n
+
 /-! ## What a module's verdict reads -/
 
 /-- MOD-8 for chapter 6: each of its judgments reads of a module only its own

@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.EntryComposition
+import Whitefoot.TypeProof.Composition
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.EntryRows

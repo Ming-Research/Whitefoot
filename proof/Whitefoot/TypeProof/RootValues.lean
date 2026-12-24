@@ -116,7 +116,6 @@ open L3
 /-- Every value of a reachable instance has a concrete type. The value
 induction runs at the final typing table, and the instance substitution then closes each type. -/
 theorem rootValuesConcrete_of (traced : ConstsTraced) (boundary : BoundaryConstsQuiet)
-    (_ : ConstApplicationSources)
     (verdicts : ModuleVerdictSources) (ea : ExpandedArguments)
     (projection : ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → FieldProjection pr l3 p) :
     RootValuesConcrete := by
@@ -135,10 +134,9 @@ theorem rootValuesConcrete_of (traced : ConstsTraced) (boundary : BoundaryConsts
 /-- The successful-root composition with this part's proof. -/
 example (instances : RootInstanceChecks) (written : WrittenConstsEvaluate)
     (arguments : RootArgumentsLiteral) (traced : ConstsTraced) (boundary : BoundaryConstsQuiet)
-    (applications : ConstApplicationSources)
     (verdicts : ModuleVerdictSources) (ea : ExpandedArguments) (fields : RootFieldsConcrete)
     (cycles : RootCycleTransfer) : SuccessfulRootsHold :=
   successfulRootsHold_of_parts instances written arguments
-    (rootValuesConcrete_of traced boundary applications verdicts ea fields.1) fields cycles
+    (rootValuesConcrete_of traced boundary verdicts ea fields.1) fields cycles
 
 end Kernel

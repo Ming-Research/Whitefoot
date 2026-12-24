@@ -206,16 +206,22 @@ structure Reading (pr : Params) (l3 : L3Params) (p : Modules.Program) (sc : Name
   shape : SourceRecord.shape sc.d = true
   program : sc.pr = pr ∧ sc.l3 = l3 ∧ sc.p = p
 
-theorem Supply.reading (facts : Supply pr l3 p start Q C) {m f d} (home : m ∈ p.unitModules)
-    (mem : (f, d) ∈ moduleDecls p m) : Reading pr l3 p (NameScope.of pr l3 p m f d) := by
-  obtain ⟨sel, u, passed⟩ := facts.passed
-  have checked := Names.checkedScope home (facts.arguments m home).1 mem
+theorem readingOf {sel : Modules.Select} {u : Modules.BoundUnit} (passed : ModulesPass pr l3 sel p u)
+    (arguments : ArgumentsPass pr l3 p) (applications : UnitApplications pr l3 p) {m f d}
+    (home : m ∈ p.unitModules) (mem : (f, d) ∈ moduleDecls p m) :
+    Reading pr l3 p (NameScope.of pr l3 p m f d) := by
+  have checked := Names.checkedScope home (arguments m home).1 mem
   have reports := (moduleReportSources _ _ sel _ u passed m home).2.declarations f d mem
   obtain ⟨_, _, fd⟩ := List.mem_flatMap.mp mem
   obtain ⟨_, hd, eq⟩ := List.mem_map.mp fd
   cases eq
-  exact ⟨checked, Scope.itemsOf (facts.applications m home f d mem) facts.arguments passed.source checked, reports,
+  exact ⟨checked, Scope.itemsOf (applications m home f d mem) arguments passed.source checked, reports,
     passed.source.shape _ _ hd, rfl, rfl, rfl⟩
+
+theorem Supply.reading (facts : Supply pr l3 p start Q C) {m f d} (home : m ∈ p.unitModules)
+    (mem : (f, d) ∈ moduleDecls p m) : Reading pr l3 p (NameScope.of pr l3 p m f d) := by
+  obtain ⟨sel, u, passed⟩ := facts.passed
+  exact readingOf passed facts.arguments facts.applications home mem
 
 /-- Either declaration of a reachable function is one a module of the unit reads. -/
 theorem Supply.scope (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3 p start i)
@@ -245,6 +251,23 @@ theorem Reading.clean (reading : Reading pr l3 p sc) : writtenType8Faults sc
 /-- Even with an implementation in a different record, the inventory
 contains the function. It drops a definition only for an interface
 declaration with the same name. -/
+theorem inventoryHit {n f d} (mem : (f, d) ∈ moduleDecls p n) (kind : d.kind = .func) :
+    ∃ x ∈ Modules.inventory p n, (x.2.name == d.name && x.2.kind == .func) = true := by
+  let declared := (moduleDecls p n).filter fun x =>
+    Modules.isInterface x.1 && !p.isBundleModule n && x.2.kind == .func
+  cases hdcl : declared.any (·.2.name == d.name) with
+  | false =>
+    refine ⟨(f,d), List.mem_filter.mpr ⟨mem, ?_⟩, by simp [kind]; rfl⟩
+    change (_ || !(declared.any (·.2.name == d.name))) = true
+    simp [hdcl]
+  | true =>
+    obtain ⟨x, hx, eq⟩ := List.any_eq_true.mp hdcl
+    obtain ⟨written, ok⟩ := List.mem_filter.mp hx
+    obtain ⟨i, fn⟩ := Bool.and_eq_true_iff.mp ok
+    have intf := (Bool.and_eq_true_iff.mp i).1
+    exact ⟨x, List.mem_filter.mpr ⟨written, by simp [intf]⟩, Bool.and_eq_true_iff.mpr ⟨eq, fn⟩⟩
+
+/-- A function with a body has a declaration its callers read. -/
 theorem bodyBoundary {r} (body : Defined pr l3 p r sc) :
     ∃ dst, boundaryScope pr l3 p r = some dst := by
   obtain ⟨m, f, d, h, rfl⟩ := body
@@ -255,20 +278,7 @@ theorem bodyBoundary {r} (body : Defined pr l3 p r sc) :
     subst m name
     have mem : (f, d) ∈ moduleDecls p n :=
       List.mem_flatMap.mpr ⟨f, (List.mem_filter.mp hf).1, List.mem_map.mpr ⟨d, hd, rfl⟩⟩
-    let declared := (moduleDecls p n).filter fun x =>
-      Modules.isInterface x.1 && !p.isBundleModule n && x.2.kind == .func
-    have hit : ∃ x ∈ Modules.inventory p n, (x.2.name == d.name && x.2.kind == .func) = true := by
-      cases hdcl : declared.any (·.2.name == d.name) with
-      | false =>
-        refine ⟨(f,d), List.mem_filter.mpr ⟨mem, ?_⟩, by simp [kind]; rfl⟩
-        change (_ || !(declared.any (·.2.name == d.name))) = true
-        simp [hdcl]
-      | true =>
-        obtain ⟨x, hx, eq⟩ := List.any_eq_true.mp hdcl
-        obtain ⟨written, ok⟩ := List.mem_filter.mp hx
-        obtain ⟨i, fn⟩ := Bool.and_eq_true_iff.mp ok
-        have intf := (Bool.and_eq_true_iff.mp i).1
-        exact ⟨x, List.mem_filter.mpr ⟨written, by simp [intf]⟩, Bool.and_eq_true_iff.mpr ⟨eq, fn⟩⟩
+    have hit := inventoryHit mem kind
     rw [boundaryScope]
     cases found : (Modules.inventory p n).find? (fun x => x.2.name == d.name && x.2.kind == .func) with
     | none =>

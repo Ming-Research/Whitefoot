@@ -225,6 +225,14 @@ private theorem typed_view (pr : Params) (l3 : L3Params) (p : Modules.Program) (
   | none => dsimp only [fill, typedRecord, Option.map_none, Option.getD_none]; split <;> rfl
   | some => rfl
 
+private theorem map_decls (r : RecordView) (g : DeclView → DeclView) :
+    (r.mapDecls g).decls = r.decls.map g := by
+  simp only [RecordView.decls, RecordView.mapDecls, Modules.itemDecls, List.filterMap_map,
+    List.map_filterMap]
+  congr 1
+  funext it
+  cases it <;> rfl
+
 private theorem typed_decls (pr : Params) (l3 : L3Params)
     (hm : m ∈ p.unitModules) (hf : f ∈ p.recordsOf m) :
     ((p.typed pr l3).view f).decls = (p.view f).decls.map (filled pr l3 p f) := by
@@ -235,11 +243,53 @@ private theorem typed_decls (pr : Params) (l3 : L3Params)
     have h := reader hm hf
     rw [List.isEmpty_iff.mp empty] at h
     contradiction
-  · simp only [RecordView.decls, RecordView.mapDecls, Modules.itemDecls, List.filterMap_map,
-      List.map_filterMap]
-    congr 1
-    funext it
-    cases it <;> rfl
+  · exact map_decls _ _
+
+/-- A call of a typed declaration is one its source writes, in a module of
+the source's unit. A record that only the typed program's unit selects
+holds no typed call. -/
+theorem typed_call (source : SourceFormat p) {c : Modules.CallView} (hf : f ∈ p.recordsOf m)
+    (hd : d ∈ ((p.typed pr l3).view f).decls) (hc : c ∈ (d.typingIn m).calls) :
+    m ∈ p.unitModules ∧ ∃ w ∈ (p.view f).decls, w.kind = .func ∧
+      ∃ k call, (k, call) ∈ w.writtenCalls ∧
+        calleeView (NameScope.of pr l3 p m f w) (typeBinders w.header.generics).length k call =
+          some c.callee := by
+  by_cases hm : m ∈ p.unitModules
+  · refine ⟨hm, ?_⟩
+    rw [typed_decls pr l3 hm hf] at hd
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hd
+    rw [filled_in pr l3 w hm hf] at hc
+    by_cases kind : w.kind = .func
+    · simp only [typingFillsView pr l3 (Inventory.ofProgram pr l3 p) p m f w kind,
+        List.mem_filterMap] at hc
+      obtain ⟨⟨k, call⟩, mem, view⟩ := hc
+      obtain ⟨ce, h, rfl⟩ := Option.map_eq_some_iff.mp view
+      exact ⟨w, hw, kind, k, call, mem, h⟩
+    · exact absurd hc (by simp [typedDecl, kind])
+  · exfalso
+    have blank : d.typing.lookup m = none := by
+      rw [typed_view] at hd
+      dsimp only [typedRecord] at hd
+      split at hd
+      · have same : (p.view f).untyped = p.view f := by
+          rw [← ReportModules.view, source.untyped_eq]
+        rw [← same, ReportModules.decls] at hd
+        obtain ⟨w, _, rfl⟩ := List.mem_map.mp hd
+        rfl
+      · rw [map_decls] at hd
+        obtain ⟨w, _, rfl⟩ := List.mem_map.mp hd
+        let result := fun n => typedDecl pr l3 (Inventory.ofProgram pr l3 p) p n f w
+        have absent (ms : List ModId) (no : m ∉ ms) :
+            (ms.map fun n => (n, result n)).lookup m = none := by
+          induction ms with
+          | nil => rfl
+          | cons n ms ih =>
+            rw [List.map_cons, List.lookup_cons,
+              beq_eq_false_iff_ne.mpr (fun eq => no (eq ▸ List.mem_cons_self))]
+            exact ih (fun h => no (List.mem_cons_of_mem _ h))
+        exact absent (p.readers f) (fun h => hm (List.mem_filter.mp h).1)
+    rw [DeclView.typingIn, blank] at hc
+    exact absurd (show c ∈ ([] : List Modules.CallView) from hc) List.not_mem_nil
 
 /-- Both searches choose the same file and declaration, including when
 there is no definition. No uniqueness of record or declaration is needed. -/
@@ -963,7 +1013,7 @@ theorem checked_use (facts : UnitFacts pr l3 p u) (v : InProgram pr l3 p sc) (us
   have types := (facts.kinds v).uses.projectedType s a use (facts.bindings v s a)
   rwa [v.params, v.tables, v.program] at types
 
-private theorem checked_call (facts : UnitFacts pr l3 p u) (v : InProgram pr l3 p sc)
+theorem checked_call (facts : UnitFacts pr l3 p u) (v : InProgram pr l3 p sc)
     (call : Call sc s a) : fullCall sc a = true :=
   (facts.kinds v).uses.call s a call (facts.bindings v s a) (used_headers v (.inl call))
 
@@ -998,12 +1048,11 @@ inductive Template (sc : NameScope) (nt : Nat) : Argument → Modules.Callee →
 private def Tracks (sc : NameScope) (nt : Nat) (s : Site) (target : Argument → Prop)
     (view : Option Modules.Callee) : Prop :=
   (∀ a, target a → ∃ ce, view = some ce ∧ Template sc nt a ce) ∧
-  ∀ ce, view = some ce → ∀ caller dst site,
-    Modules.stepOf sc.pr sc.p sc.m sc.f caller ⟨ce, s⟩ = some (.inst dst site) →
+  ∀ ce, view = some ce → (∀ op ty, ce ≠ .op op ty) →
     ∃ a, target a ∧ Template sc nt a ce
 
-/-- Each actual call has a template. Conversely, a template contributing
-an instance must come from a target at this very occurrence. -/
+/-- Each actual call has a template. Conversely, a template that is no
+operation must come from a target at this very occurrence. -/
 def Templates (sc : NameScope) (k : Nat) (c : Modules.CallW) : Prop :=
   let nt := (typeBinders sc.d.header.generics).length
   Tracks sc nt c.site (TargetOf sc k c) (calleeView sc nt k c)
@@ -1026,7 +1075,7 @@ private theorem direct_template (read : ReadsCall sc nt k c)
   constructor
   · rintro _ ⟨xs, exp, rfl⟩
     exact ⟨_, read.1 xs exp, .direct xs path⟩
-  · intro ce view _ _ _ _
+  · intro ce view _
     obtain ⟨xs, exp⟩ := read.2 ce view
     cases Option.some.inj (view.symm.trans (read.1 xs exp))
     exact ⟨_, ⟨xs, exp, rfl⟩, .direct xs path⟩
@@ -1037,9 +1086,9 @@ private theorem no_template : Tracks sc nt s (fun _ => False) none :=
 private theorem operation_template (op : Modules.OpKind) (ty : TyRef) :
     Tracks sc nt s (fun _ => False) (some (.op op ty)) := by
   refine ⟨fun _ h => h.elim, ?_⟩
-  rintro _ eq _ _ _ step
+  rintro _ eq other
   cases eq
-  cases step
+  exact (other _ _ rfl).elim
 
 private theorem formal_template {name : String} (slot : SlotAt sc name) :
     Tracks sc nt s (fun a => ∃ j : Nat, (fnBinders sc)[j]? = some name ∧ a = .fnParam j)
@@ -1047,7 +1096,7 @@ private theorem formal_template {name : String} (slot : SlotAt sc name) :
   constructor
   · rintro _ ⟨j, get, rfl⟩
     exact ⟨_, Option.map_eq_some_iff.mpr ⟨j, (slot j).mp get, rfl⟩, .formal j⟩
-  · intro ce view _ _ _ _
+  · intro ce view _
     obtain ⟨j, get, rfl⟩ := Option.map_eq_some_iff.mp view
     exact ⟨_, ⟨j, (slot j).mpr get, rfl⟩, .formal j⟩
 
@@ -1067,7 +1116,7 @@ private theorem member_template {iface : Modules.DeclView} {name : String}
     have pos := (slots gi g app j mem get eq l).mp slot
     rw [app, (member j mem).mp ⟨get, eq⟩]
     exact ⟨_, Option.map_eq_some_iff.mpr ⟨l, pos, rfl⟩, .formal l⟩
-  · intro ce view _ _ _ _
+  · intro ce view _
     split at view
     next gi g j mem app found =>
       obtain ⟨get, eq⟩ := (member j mem).mpr found
@@ -1287,11 +1336,9 @@ theorem recorded_calls (facts : UnitFacts pr l3 p u)
   rw [recorded_step facts.bound facts.source entry reach]
   constructor
   · rintro ⟨sc, body, k, c, mem, ce, view, step⟩
-    have same : sc.pr = pr ∧ sc.p = p := by
-      obtain ⟨_, _, _, _, rfl⟩ := body
-      exact ⟨rfl, rfl⟩
-    obtain ⟨a, target, tmpl⟩ := (templates sc body k c mem).2 ce view (encoding.pack i) dst site
-      (by rw [same.1, same.2]; exact step)
+    obtain ⟨a, target, tmpl⟩ := (templates sc body k c mem).2 ce view (by
+      rintro op ty rfl
+      cases step)
     have call : Call sc c.site a := ⟨k, c, mem, rfl, target⟩
     obtain ⟨kinds, args⟩ := complete sc body
     obtain ⟨j, sub, out⟩ := template_step facts body

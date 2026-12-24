@@ -242,13 +242,13 @@ ConstEvalTyped L3 proved constEvalTyped
 ReleaseCellCovers L3 proved releaseCellCovers
 # TypeProof/Capabilities.lean takes SummaryFixedPoint for copyDecides_of,
 # dropDecides_of, eqTypeDecides_of and constAdmittedDecides_of.
-CopyDecides L3 open
-DropDecides L3 open
-EqTypeDecides L3 open
-ReleasePartsDecides L3 open
-ConstAdmittedDecides L3 open
+CopyDecides L3 proved copyDecides
+DropDecides L3 proved dropDecides
+EqTypeDecides L3 proved eqTypeDecides
+ReleasePartsDecides L3 proved releasePartsDecides
+ConstAdmittedDecides L3 proved constAdmittedDecides
 # TypeProof/Placement.lean proves placementDecides_of from SummaryFixedPoint.
-PlacementDecides L3 open
+PlacementDecides L3 proved placementDecides
 PlaceFaultReached L3 proved placeFaultReached
 LayoutDecides L3 proved layoutDecides
 LookupUnique L3 proved lookupUnique
@@ -262,28 +262,31 @@ ModifierRemovesCapability L3 proved modifierRemovesCapability
 # layoutCyclesBelow_of gives LayoutCyclesBelow. TypeProof/CycleSearch.lean
 # (#1563) proves search and TypeProof/CycleReports.lean (#1564) proves
 # reporting, so layoutCycleDecides_of_fields and layoutCyclesBelow_of_fields
-# take only #1562, whose premises #1043 discharges. layoutFaultsAgree uses
+# take only #1562. layoutFaultsAgree uses
 # only the two agreement clauses for #1558, which layoutSearchAgreement
 # and layoutReportsExact prove.
 # #1562 TypeProof/CycleFields.lean proves layoutFieldsRetained_of from
-# ExpandedArguments, WrittenEdges and Modules.AcceptedGraphAcyclic, all
-# proved; no theorem without premises applies them yet.
-LayoutFieldsRetained L3 open
+# ExpandedArguments, WrittenEdges and Modules.AcceptedGraphAcyclic.
+LayoutFieldsRetained L3 proved layoutFieldsRetained
 LayoutSearchExact L3 proved layoutSearchExact
 LayoutReportsExact L3 proved layoutReportsExact
-LayoutCycleDecides L3 open
+LayoutCycleDecides L3 proved layoutCycleDecides
 # TypeProof/Layout.lean proves layoutAcyclicWellFormed_of from PartTypesFinite.
-LayoutAcyclicWellFormed L3 open
+LayoutAcyclicWellFormed L3 proved layoutAcyclicWellFormed
 # boundGrantsCapability_of uses the same SummaryFixedPoint premise.
-BoundGrantsCapability L3 open
+BoundGrantsCapability L3 proved boundGrantsCapability
 InstantiationPreservesWellFormed L3 proved instantiationPreservesWellFormed
 AllCallTargetsSelected L3 proved allCallTargetsSelected
+# TypeProof/CallArguments.lean gives part L13 the premises of
+# Modules.ComposedClosureDefined at an accepted program.
+CallArgumentsTyped L3 proved callArgumentsTyped
+AcceptedClosureDefined L3 proved acceptedClosureDefined
 # Part 13f (#1273) TypeProof/InstanceFiniteness.lean proves instancesFinite_of
 # from LookupExtendsResolve, Modules.AcceptedGraphAcyclic and WrittenEdges,
 # which are proved.
 InstancesFinite L3 proved instancesFinite
 # Composed by acceptedClosureEnds_of_parts from the entry walks and the L3 sources below.
-AcceptedClosureEnds L3 open
+AcceptedClosureEnds L3 proved acceptedClosureEnds
 # #1094 ExpansionLimitStatements.lean: the limit on generic expansion in one
 # module's verdict, proved in TypeProof/ExpansionLimit.lean. None takes a
 # premise about FN-6, and none bounds a whole program.
@@ -382,8 +385,8 @@ ExpandedArguments L3 proved expandedArguments
 HeapProjection L3 proved heapProjection
 SummaryFixedPoint L3 proved summaryFixedPoint
 # TypeProof/Constants.lean proves interfaceConstantsTyped_of from expansion,
-# lookup and module verdicts. The composition supplies these premises.
-InterfaceConstantsTyped L3 open
+# lookup and module verdicts.
+InterfaceConstantsTyped L3 proved interfaceConstantsTyped
 ConstReadback L3 proved constReadback
 ConstArgumentSources L3 proved constArgumentSources
 # #1379 TypeProof/ConstApplications.lean joins the three declaration
@@ -407,20 +410,20 @@ ConstApplicationSources L3 proved constApplicationSources
 # it; #1551 TypeProof/ConstNames.lean proves it.
 ConstNameValues L3 proved constNameValues
 InventorySources L3 proved inventorySources
-TypedViewSources L3 open
+TypedViewSources L3 proved typedViewSources
 WrittenEdges L3 proved writtenEdges
 # Part 13f (#1273) proves partTypesFinite_of for all Applied types from
 # the premises of instancesFinite_of plus ExpandedArguments and LookupByRoleOnly.
-PartTypesFinite L3 open
+PartTypesFinite L3 proved partTypesFinite
 # Part 14.3 (#1264) TypeProof/PartsWalk.lean proves heapWalkDecides_of
 # from HeapProjection, PartTypesFinite, ModuleVerdictSources and SuccessfulRootsHold.
-HeapWalkDecides L3 open
-LayoutCyclesBelow L3 open
+HeapWalkDecides L3 proved heapWalkDecides
+LayoutCyclesBelow L3 proved layoutCyclesBelow
 # #1069 TypeProof/Cells.lean proves rowCellsLawful_of_bounds from
 # SlotMapInjective and ExtentBounds (#1067).
-RowCellsLawful L3 open
-ActualCellsLawful L3 open
-ActualEntryChecks L3 open
+RowCellsLawful L3 proved rowCellsLawful
+ActualCellsLawful L3 proved actualCellsLawful
+ActualEntryChecks L3 proved actualEntryChecks
 
 # #1059 TypeProof/Typing.lean, piece 11's part 1; its typedViewSources_of_parts
 # gives TypedViewSources from the statements of parts 3 to 7, each stated in
@@ -444,20 +447,20 @@ TypedViewsEntryFree L3 proved typedViewsEntryFree
 ModuleReportSources L3 proved moduleReportSources
 # #1328 TypeProof/ModuleResolution.lean proves moduleResolutionSources_of_inventory
 # from InventoryConditionsGiveOnce.
-ModuleResolutionSources L3 open
+ModuleResolutionSources L3 proved moduleResolutionSources
 # #1329 TypeProof/ModuleFields.lean proves moduleFieldSources_of
 # from ExpandedArguments and LookupByRoleOnly.
-ModuleFieldSources L3 open
-ModuleVerdictSources L3 open
+ModuleFieldSources L3 proved moduleFieldSources
+ModuleVerdictSources L3 proved moduleVerdictSources
 
 # #1270 TypeProof/ScopeTypes.lean, piece 11's part 5. scopeTypeSources_of
 # gives ScopeTypeSources from ExpandedArguments, LookupUnique, LookupByRoleOnly,
 # LookupExtendsResolve, PlacementDecides, ConstArgumentSources, InventorySources,
-# ModuleReportSources and ModuleVerdictSources. Open until composition.
-ScopeTypeSources L3 open
+# ModuleReportSources, ModuleVerdictSources and PreludeSignatureTypes.
+ScopeTypeSources L3 proved scopeTypeSources
 # #1418 TypeProof/ArgumentTraces.lean gives rawExchangeSources_of from
 # ExpandedArguments and ModuleVerdictSources, both inputs of the scope proof.
-RawExchangeSources L3 open
+RawExchangeSources L3 proved rawExchangeSources
 # Every PRE-1 signature, read in its own scope, writes types of that scope's
 # domain. The scope proof reads it beside the operation table's rows.
 # #515 TypeProof/PreludeSignatures.lean proves it for the 47 records.
@@ -469,35 +472,34 @@ PreludeSignatureTypes L3 proved preludeSignatureTypes
 ViewSources L3 proved viewSources
 
 # #1272 TypeProof/Roots.lean, piece 11's part 7. successfulRootsHold_of_parts
-# derives SuccessfulRootsHold from the following six open statements.
-SuccessfulRootsHold L3 open
+# derives SuccessfulRootsHold from the following six statements.
+SuccessfulRootsHold L3 proved successfulRootsHold
 # #1317 TypeProof/RootInstances.lean proves rootInstanceChecks_of from
 # ModuleVerdictSources.
-RootInstanceChecks L3 open
+RootInstanceChecks L3 proved rootInstanceChecks
 # #1318 TypeProof/WrittenConsts.lean: writtenConstsEvaluate_of derives it
 # from ConstApplicationSources and ConstNameValues, both proved.
-WrittenConstsEvaluate L3 open
+WrittenConstsEvaluate L3 proved writtenConstsEvaluate
 # #1319 TypeProof/RootArguments.lean proves rootArgumentsLiteral_of from
 # ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources and
-# InventoryConditionsGiveOnce; ConstsTraced and ModuleVerdictSources are open.
-RootArgumentsLiteral L3 open
+# InventoryConditionsGiveOnce.
+RootArgumentsLiteral L3 proved rootArgumentsLiteral
 # #1552 TypeProof/RootValues.lean proves rootValuesConcrete_of from
-# ConstsTraced, BoundaryConstsQuiet, BoundaryConstTypes,
-# ConstApplicationSources, ModuleVerdictSources, ExpandedArguments and
-# the field projection of RootFieldsConcrete.
-RootValuesConcrete L3 open
+# ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources,
+# ExpandedArguments and the field projection of RootFieldsConcrete.
+RootValuesConcrete L3 proved rootValuesConcrete
 # #1321 TypeProof/RootFields.lean proves rootFieldsConcrete_of from
 # ExpandedArguments, LookupByRoleOnly, ModuleVerdictSources,
 # InventoryConditionsGiveOnce and ConstsTraced.
-RootFieldsConcrete L3 open
+RootFieldsConcrete L3 proved rootFieldsConcrete
 # #1322 TypeProof/RootCycles.lean proves rootCycleTransfer_of from
 # LayoutCyclesBelow, ModuleReportSources, ModuleVerdictSources,
 # GeneratedFinite, ExpandedArguments and LookupByRoleOnly.
-RootCycleTransfer L3 open
+RootCycleTransfer L3 proved rootCycleTransfer
 # The sources of the consts of written uses, TypeProof/Sources.lean (#1319).
 # #1553 TypeProof/ConstsTraced.lean proves constsTraced_of from
 # ConstApplicationSources, which is proved.
-ConstsTraced L3 open
+ConstsTraced L3 proved constsTraced
 # A defined function's interface declaration under MOD-15 (#1319).
 # TypeProof/BoundaryConsts.lean: boundaryConstsQuiet_of derives it from the
 # two statements below (#1554), which TypeProof/BoundaryTypes.lean composes
@@ -521,8 +523,7 @@ L3.InterfaceHeadsAgree L3 proved L3.interfaceHeadsAgree
 L3.InterfaceConstsAgree L3 proved L3.interfaceConstsAgree
 L3.InterfaceGroupsQuiet L3 proved L3.interfaceGroupsQuiet
 # The integer const parameter types of that interface declaration and of the
-# definition, position by position, under MOD-15 (#1552). Its users read no
-# other type (#1658).
+# definition, position by position, under MOD-15 (#1552, #1658).
 BoundaryConstTypes L3 proved boundaryConstTypes
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
@@ -531,7 +532,7 @@ ClosureWalkExact L3 proved closureWalkExact
 # #1062 TypeProof/Closure.lean
 # Part 14.3 (#1264) TypeProof/PartsWalk.lean proves rootWalksDecide_of
 # from HeapProjection, PartTypesFinite, ModuleVerdictSources and ScopeTypeSources.
-RootWalksDecide L3 open
+RootWalksDecide L3 proved rootWalksDecide
 # Part 14.4 (#1265), TypeProof/InstanceChecks.lean. entryChecksExact_of_parts
 # joins parts 2 to 9 with ViewSources. successfulEntryConsts uses the
 # local literal propagation steps at a successful entry.
@@ -540,22 +541,22 @@ RootWalksDecide L3 open
 # pending signatures. entryConstChecks_of takes ConstApplicationSources
 # (#1379), ModuleVerdictSources, InventoryConditionsGiveOnce and
 # WrittenConstsEvaluate (#1318).
-EntryConstChecks L3 open
+EntryConstChecks L3 proved entryConstChecks
 # Part 14.4.3 (#1343), TypeProof/FunctionChecks.lean proves
 # entryFunctionChecks_of from ModuleVerdictSources.
-EntryFunctionChecks L3 open
+EntryFunctionChecks L3 proved entryFunctionChecks
 FullArgumentsRead L3 proved fullArgumentsRead
 EntryRequestsEnumerated L3 proved entryRequestsEnumerated
 # #1346 TypeProof/EntryRows.lean proves entryRowsRecovered_of_viewSources
 # with ViewSources as a premise.
-EntryRowsRecovered L3 open
+EntryRowsRecovered L3 proved entryRowsRecovered
 # Part 14.4.7 (#1347), TypeProof/RequestCoverage.lean proves
 # requestsCovered_of from ModuleVerdictSources.
-RequestsCovered L3 open
+RequestsCovered L3 proved requestsCovered
 EntryVisitsScheduled L3 proved entryVisitsScheduled
 # Part 14.4.9 (#1341), TypeProof/EntryReports.lean.
 EntryReportsExact L3 proved entryReportsExact
-# TypeProof/EntryComposition.lean (#1341, #1307)
+# TypeProof/Composition.lean (#1341, #1307)
 EntryChecksExact L3 proved entryChecksExact
 
 # #1266 TypeProof/EntryChecks.lean, piece 14's part 5
@@ -588,7 +589,7 @@ GeneratedFinite L3 proved generatedFinite
 CallsCovered L3 proved callsCovered
 # Part 13e, TypeProof/PartTypes.lean (#1278) proves partTypesFromFields_of
 # from ExpandedArguments and LookupByRoleOnly.
-PartTypesFromFields L3 open
+PartTypesFromFields L3 proved partTypesFromFields
 
 # #815 OwnProofs/Overlap.lean
 OverlapSound L4 proved overlapSound
@@ -1268,7 +1269,7 @@ Modules.OneDirectoryOnePackage L13 proved Modules.oneDirectoryOnePackage
 Modules.ResolutionAtMostOne L13 proved Modules.resolutionAtMostOne
 Modules.PublicSignatureVisibleToClients L13 proved Modules.publicSignatureVisibleToClients
 Modules.CorrespondenceEquivalence L13 proved Modules.correspondenceEquivalence
-# Part L3's typing owes its premise CallArgumentsDeclared.
+# CallArgumentsTyped of part L3 gives its premise CallArgumentsDeclared.
 Modules.ComposedClosureDefined L13 proved Modules.composedClosureDefined
 Modules.NoHeapClosureSound L13 proved Modules.noHeapClosureSound
 Modules.NoHeapReportUsesHeap L13 proved Modules.noHeapReportUsesHeap

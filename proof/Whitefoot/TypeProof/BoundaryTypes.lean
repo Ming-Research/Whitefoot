@@ -287,8 +287,8 @@ theorem L3.boundaryHeaders {pr : Modules.Params} {l3 : L3Params} {sel : Modules.
     rw [L3.header_eq, L3.header_eq]
     exact L3.kinds_same both.params
 
-/-- `RootArgumentsLiteral` from the premises still open: the application
-sources (#1379) and the module verdicts. -/
+/-- `RootArgumentsLiteral` from the application sources and the module
+verdicts. -/
 example (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources) : RootArgumentsLiteral :=
   rootArgumentsLiteral_of (constsTraced_of sources) boundaryConstsQuiet verdicts inventoryConditionsGiveOnce
 
@@ -296,7 +296,7 @@ example (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources) : 
 example (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources) (ea : ExpandedArguments)
     (projection : ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.FieldProjection pr l3 p) :
     RootValuesConcrete :=
-  rootValuesConcrete_of (constsTraced_of sources) boundaryConstsQuiet sources verdicts ea
+  rootValuesConcrete_of (constsTraced_of sources) boundaryConstsQuiet verdicts ea
     projection
 
 end Kernel
