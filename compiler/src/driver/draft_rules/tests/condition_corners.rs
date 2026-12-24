@@ -38,20 +38,14 @@ fn assert_verdicts(cases: &[(&str, String, Verdict)]) {
 
 /// A function over two flags and two integers with the requirements, the
 /// lines before its test and the condition given. A requirement's combination
-/// names its parts: `on_p` and `on_q` that a flag is true, `low` and `high`
-/// a comparison, each opposite with `not_` before it.
+/// names its parts: `low` and `high` a comparison, each opposite with `not_`
+/// before it.
 fn probe(requires: &[&str], before: &str, test: &str) -> String {
     let named = [
-        ("on_p", "p is True"),
-        ("on_q", "q is True"),
-        ("not_on_p", "bnot(on_p)"),
         ("low", "x < 2_u64"),
         ("high", "y > 5_u64"),
         ("not_low", "x >= 2_u64"),
         ("not_high", "y <= 5_u64"),
-        ("either_on", "bor(on_p, on_q)"),
-        ("both_on", "band(on_p, on_q)"),
-        ("one_on", "bxor(on_p, on_q)"),
         ("low_or_high", "bor(low, high)"),
         ("low_and_high", "band(low, high)"),
     ];
@@ -74,26 +68,8 @@ fn probe(requires: &[&str], before: &str, test: &str) -> String {
     )
 }
 
-/// [DER-3, STATE-2] a combination of flags a requirement states decides the
-/// condition whose edge publishes that relation. A flag states that it holds
-/// the true variant and `bnot(p)` that relation's negation, so the negation
-/// of `p is True` in a contract is what `bnot(p)` states in a body.
-#[test]
-fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
-    let not_p = "  let off = bnot(p);\n";
-    assert_verdicts(&[
-        ("a disjunction", probe(&["either_on"], "", "bor(p, q)"), Some(true)),
-        ("a negated disjunction", probe(&["bnot(either_on)"], "", "bor(p, q)"), Some(false)),
-        ("a negated conjunction", probe(&["bnot(both_on)"], "", "band(p, q)"), Some(false)),
-        ("a disjunction of a negated flag", probe(&["bor(not_on_p, on_q)"], not_p, "bor(off, q)"), Some(true)),
-        ("an exclusive disjunction", probe(&["one_on"], "", "bxor(p, q)"), Some(true)),
-        ("a negated exclusive disjunction", probe(&["bnot(one_on)"], "", "bxor(p, q)"), Some(false)),
-        ("a disjunction of others", probe(&["bor(on_p, low)"], "", "bor(p, q)"), None),
-    ]);
-}
-
-/// [DER-3] the same over comparisons, whose negation is the opposite
-/// comparison; the members of a negated disjunction are facts of their own.
+/// [DER-3] a negated combination of comparisons is the combination of the
+/// opposite ones; the members of a negated disjunction are facts of their own.
 #[test]
 fn a_negated_combination_of_comparisons_is_read_by_its_members() {
     let parts = "  let small = x < 2_u64;\n  let large = y > 5_u64;\n";
@@ -172,18 +148,6 @@ fn a_combination_over_a_name_written_since_is_admitted() {
         ("an exclusive disjunction", body("bxor(now, q)", write), None),
         ("a disjunction a loop writes", body("bor(now, q)", looped), None),
         ("a disjunction not written", body("bor(now, q)", ""), Some(true)),
-    ]);
-}
-
-/// [STATE-2, DER-3] a proved local invariant that states a computed flag is
-/// true is a fact with no condition, so it decides the test of that flag.
-#[test]
-fn a_flag_an_invariant_states_decides_its_condition() {
-    let held = "  let either = bor(q, p);\n  invariant held: either is True;\n";
-    let unstated = "  let either = bor(q, p);\n";
-    assert_verdicts(&[
-        ("an invariant", probe(&["either_on"], held, "either"), Some(true)),
-        ("no invariant", probe(&["low"], unstated, "either"), None),
     ]);
 }
 

@@ -265,6 +265,45 @@ fn a_contradictory_state_admits_its_condition() {
     assert_eq!(found.admitted, 1, "{found:?}");
 }
 
+/// [DER-3, STATE-2] a combination of flags a requirement states decides the
+/// condition whose edge publishes that relation. A flag states that it holds
+/// the true variant and `bnot(p)` that relation's negation, so
+/// `bnot(p is True)` in a contract is what `bnot(p)` states in a body. The
+/// front end has no `is` yet, and the active rules' bare flag states it.
+#[test]
+fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
+    let probe = |defines: &str, stated: &str, before: &str, test: &str| {
+        format!("fn probe(p: Bool, q: Bool, x: u64) -> r: u64 pure contract {{\n{defines}  requires {stated};\n}} {{\n{before}  let y = x;\n  if {test} {{\n    set y = 1_u64;\n  }}\n  return y;\n}}\n")
+    };
+    let either = "  define either = bor(p, q);\n";
+    let both = "  define both = band(p, q);\n";
+    let one = "  define one = bxor(p, q);\n";
+    let negated = "  define not_p = bnot(p);\n";
+    let low = "  define low = x < 2_u64;\n";
+    let off = "  let off = bnot(p);\n";
+    let held = "  let again = bor(q, p);\n  invariant held: again;\n";
+    let wrong = [
+        ("a disjunction", probe(either, "either", "", "bor(p, q)"), Some(true)),
+        ("a negated disjunction", probe(either, "bnot(either)", "", "bor(p, q)"), Some(false)),
+        ("a negated conjunction", probe(both, "bnot(both)", "", "band(p, q)"), Some(false)),
+        ("a disjunction of a negated flag", probe(negated, "bor(not_p, q)", off, "bor(off, q)"), Some(true)),
+        ("an exclusive disjunction", probe(one, "one", "", "bxor(p, q)"), Some(true)),
+        ("a negated exclusive disjunction", probe(one, "bnot(one)", "", "bxor(p, q)"), Some(false)),
+        ("a disjunction of others", probe(low, "bor(p, low)", "", "bor(p, q)"), None),
+        ("a flag an invariant states", probe(either, "either", held, "again"), Some(true)),
+    ]
+    .into_iter()
+    .filter_map(|(name, items, expected)| {
+        let judged = judged(&items);
+        let found = judged.redundant.iter().map(|(_, found)| found.decided.clone()).collect::<Vec<_>>();
+        let expected = Vec::from_iter(expected.map(Decided::Truth));
+        (found != expected || !judged.unproved.is_empty() || !judged.not_posed.is_empty())
+            .then(|| format!("{name}: expected {expected:?}, found {judged:?}"))
+    })
+    .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// [DIAG-1, OP-17] the facts that decide a condition are spelled as source: a
 /// comparison with the locals and parameters it is written over, a selection
 /// as the comparison with its variant, `Bool`'s as the value or its negation,
