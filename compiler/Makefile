@@ -225,7 +225,7 @@ endif
 # lifetime objects until exit. SANITIZER_FILTER holds test harness arguments,
 # such as names that select cases or --skip NAME, and SANITIZER_STAGE names
 # the part of the corpus a filter selects, for its own time budget.
-SANITIZER_REPORTS := $(WHITEFOOT_SCRATCH_ROOT)/sanitizer-reports
+SANITIZER_REPORTS := $(WHITEFOOT_SCRATCH_ROOT)/sanitizer-reports-$(CHECKOUT_ID)
 SANITIZER_FILTER ?=
 SANITIZER_STAGE ?=
 SANITIZER_LOG := log_path=$(SANITIZER_REPORTS)/report:exitcode=86
