@@ -523,12 +523,11 @@ theorem Base.goal_binders (B : Base E v entry now hist) {I : Interp} {s : Schema
       · have h2 := congrArg (List.take n) hxs
         rw [List.take_take, Nat.min_eq_left (Nat.le_succ n), List.take_left' hy] at h2
         exact h2
-      · have h2 := congrArg (·[n]?) hxs
-        dsimp only at h2
+      · have h2 : (xs.take (n + 1))[n]? = (ys ++ [z])[n]? := by rw [hxs]
         rw [List.getElem?_take_of_lt (Nat.lt_succ_self n), List.getElem?_append_right (Nat.le_of_eq hy), hy,
           Nat.sub_self] at h2
         exact h2
-    refine B.goal_binders hnd bs (n + 1) _ C' vs' (pre ++ [{ atom := localBase + n, lo := l, hi := some u }])
+    refine B.goal_binders (I := I) hnd bs (n + 1) _ C' vs' (pre ++ [{ atom := localBase + n, lo := l, hi := some u }])
       (ys ++ [z]) _ hrec (by rw [hs, List.append_assoc]; rfl) (by rw [List.length_append, hp]; rfl)
       (by rw [List.length_append, hy]; rfl) hn (fun xs hx ht => ?_) fun xs g' hx ht U' hr => ?_
     · obtain ⟨h2, h3⟩ := split xs ht
@@ -675,7 +674,7 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
   obtain ⟨concls, hconcl, hcl⟩ := bind_ok hcl
   cases pure_ok hcl
   have hvars := binders_atoms hb
-  refine B.goal_binders hnd c.binders 0 _ C' vars [] [] (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb rfl rfl rfl rfl (fun xs _ _ => ?_)
+  refine B.goal_binders (I := I) hnd c.binders 0 _ C' vars [] [] (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb rfl rfl rfl rfl (fun xs _ _ => ?_)
     fun xs g' hx _ U' hr r hrc hg => ?_
   · exact { below_tuple (xs := xs) hI hvars hbase with
       cond := rfl

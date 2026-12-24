@@ -224,7 +224,7 @@ namespace Routed
 def call : CallInfo stSetting :=
   { callee := "classify",
     contract := { params := ["value"], result := "result", requires := [],
-                  ensures := [{ route := some "Jump", body := .rel (le (n "value") (lit 4)) }] },
+                  ensures := [{ route := some { result := none, variant := "Jump", binds := [] }, body := .rel (le (n "value") (lit 4)) }] },
     ctx := { params := [("value", u64)], results := [("result", .insn)] },
     values := [("value", "vx")], result := "got", resultTy := .insn, site := "call classify" }
 def called : St :=

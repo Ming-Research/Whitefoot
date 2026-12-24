@@ -56,6 +56,7 @@ theorem fill_same (facts : List Fact) (goal : Stated) (E : Env σ) : Same E (E.f
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
+  refine Same.trans ?_ (settleEach_same _ _ _)
   exact (settle_same _ _ E).trans (settle_same _ _ _)
 
 theorem envOf_same (st : State σ) (typed : List String) (facts : List Fact) (goal : Stated) :
@@ -126,10 +127,13 @@ theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
       obtain ⟨l, hl, rfl⟩ := List.mem_map.1 h
       obtain ⟨c, ls⟩ := p
       rcases List.mem_append.1 hp with hp | hp
+      · rcases List.mem_append.1 hp with hp | hp
+        · obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1 hp
+          exact B.fact_holds hJ (hfacts fact hf) (ok_of_toOption ho) hc l hl
+        · obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1 hp
+          exact B.present_holds hJ hf (ok_of_toOption ho) hc l hl
       · obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1 hp
-        exact B.fact_holds hJ (hfacts fact hf) (ok_of_toOption ho) hc l hl
-      · obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1 hp
-        exact B.present_holds hJ hf (ok_of_toOption ho) hc l hl
+        exact B.copied_holds hJ hf (ok_of_toOption ho) hc l hl
     · obtain ⟨n, hn, h⟩ := List.mem_flatMap.1 h
       obtain ⟨fs, ho, h⟩ := orNone_mem h
       exact B.ex_facts hJ (reached_mem hn) ho g h hc

@@ -318,39 +318,28 @@ theorem tr_mapM_of {α β : Type} {g : α → Tr σ β} : ∀ {xs : List α} {ws
 theorem Base.choice_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
     {n : SNode σ} (hn : n ∈ E.st.nodes) {w : Owned} (hw : contentValue (evalAll σ v E.st) n.name = some w)
     {x : Nat} {a : Der.Atom} (hver : E.ver (.node n.name) = .ok x) (ha : E.key (.read x []) = .ok a) {r : RefRead}
-    (hsel : r.target.selected v (evalAll σ v E.st) = true)
+    (hs : (r.source.isNone && E.reaches r.version r.path n.ty) = true)
     (hcon : r.content σ v (evalAll σ v E.st) E.st.tyOf = some (.owned w)) {d : Lit}
-    (h : E.choiceTr (Affine.var a) n.ty r = .ok d) : d.holds J := by
+    (h : E.choiceTr (Affine.var a) r = .ok d) : d.holds J := by
   unfold Env.choiceTr at h
-  obtain ⟨c, hc, h⟩ := bind_ok h
-  unfold RefTarget.selected at hsel
-  have hcond : ∀ l ∈ c, Lit.holds J l := (B.cond_iff hJ hc).2 (Bool.and_eq_true_iff.1 hsel).1
-  split at h
-  · next hs =>
-    rw [Bool.and_eq_true] at hs
-    obtain ⟨m, hm, h⟩ := bind_ok h
-    obtain ⟨p, hp, h⟩ := bind_ok h
-    obtain ⟨b, hb, h⟩ := bind_ok h
-    cases pure_ok h
-    refine holds_and.2 fun l hl => ?_
-    rcases List.mem_append.1 hl with hl | hl
-    · exact hcond l hl
-    · rw [List.mem_singleton.1 hl]
-      obtain ⟨t, ht, hpt⟩ := reaches_ok B.laws hs.2
-      have hsrc := Option.isNone_iff_eq_none.1 hs.1
-      have hr : readContent σ (evalAll σ v E.st) E.st.tyOf r.version r.path = some (.owned w) := by
-        unfold RefRead.content at hcon
-        rw [hsrc] at hcon
-        exact hcon
-      have h2 := B.read_mem ht hpt hr (B.pathTr_val hJ hp) []
-      rw [List.append_nil] at h2
-      have h3 : J.val b = E.versMem v (evalAll σ v E.st) m (p.map (Der.Step.val J.val)) := B.key_val hJ hb
-      rw [Env.mem_ok v _ hm] at h3
-      refine eq_holds ?_
-      rw [Der.Affine.eval_var, Der.Affine.eval_var, B.node_read hJ hver ha, B.mem_content hn hw [], h3]
-      exact h2.symm
-  · cases pure_ok h
-    exact holds_and.2 hcond
+  rw [Bool.and_eq_true] at hs
+  obtain ⟨m, hm, h⟩ := bind_ok h
+  obtain ⟨p, hp, h⟩ := bind_ok h
+  obtain ⟨b, hb, h⟩ := bind_ok h
+  cases pure_ok h
+  obtain ⟨t, ht, hpt⟩ := reaches_ok B.laws hs.2
+  have hsrc := Option.isNone_iff_eq_none.1 hs.1
+  have hr : readContent σ (evalAll σ v E.st) E.st.tyOf r.version r.path = some (.owned w) := by
+    unfold RefRead.content at hcon
+    rw [hsrc] at hcon
+    exact hcon
+  have h2 := B.read_mem ht hpt hr (B.pathTr_val hJ hp) []
+  rw [List.append_nil] at h2
+  have h3 : J.val b = E.versMem v (evalAll σ v E.st) m (p.map (Der.Step.val J.val)) := B.key_val hJ hb
+  rw [Env.mem_ok v _ hm] at h3
+  refine eq_holds ?_
+  rw [Der.Affine.eval_var, Der.Affine.eval_var, B.node_read hJ hver ha, B.mem_content hn hw [], h3]
+  exact h2.symm
 
 /-- What a node's definition says of its integers holds. -/
 theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {n : SNode σ}
@@ -453,7 +442,8 @@ theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
   · next reads selection =>
     split at h
     · next hc =>
-      rw [Bool.and_eq_true] at hc
+      rw [Bool.and_eq_true, Bool.and_eq_true] at hc
+      obtain ⟨hc, hall⟩ := hc
       obtain ⟨n, hver, h⟩ := bind_ok h
       obtain ⟨a, ha, h⟩ := bind_ok h
       obtain ⟨ds, hds, h⟩ := bind_ok h
@@ -473,11 +463,10 @@ theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
         have hr : r ∈ reads.filter (RefRead.selected (selection.origin v.took) v (evalAll σ v E.st)) := by
           rw [hf]
           exact List.mem_singleton.2 rfl
-        obtain ⟨hr, hsel⟩ := List.mem_filter.1 hr
-        unfold RefRead.selected at hsel
+        have hr := (List.mem_filter.1 hr).1
         obtain ⟨d, hd, hd'⟩ := tr_mapM_of hds hr
         exact holds_or.2 ⟨d, hd, B.choice_holds hJ hn (Growing.contentValue_of hh0) hver ha
-          (Bool.and_eq_true_iff.1 hsel).2 h1 hd'⟩
+          (List.all_eq_true.1 hall r hr) h1 hd'⟩
       · cases h1
     · cases h
       intro l hl
@@ -731,6 +720,55 @@ theorem Base.present_holds (B : Base E v entry now hist) {J : Interp} (hJ : Belo
         exact Int.le_refl _
       · cases pure_ok h1
         cases hl
+    · cases pure_ok h1
+      cases hl
+  · cases pure_ok h
+    intro l hl
+    cases hl
+
+theorem Base.copied_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {fact : Fact}
+    (hf : fact ∈ E.st.facts) {c ls : List Lit} (h : copiedTr E fact = .ok (c, ls)) (hc : ∀ d ∈ c, d.holds J) :
+    ∀ l ∈ ls, l.holds J := by
+  unfold copiedTr at h
+  split at h
+  · next hs =>
+    rw [Bool.and_eq_true] at hs
+    obtain ⟨c', hcnd, h⟩ := bind_ok h
+    obtain ⟨lss, hlss, h⟩ := bind_ok h
+    cases pure_ok h
+    intro l hl
+    obtain ⟨l1, hl1, hl⟩ := List.mem_flatten.1 hl
+    obtain ⟨x, hx, h1⟩ := tr_mapM_mem hlss hl1
+    split at h1
+    · next hval =>
+      rw [Bool.and_eq_true] at hval
+      obtain ⟨o, ho, h1⟩ := bind_ok h1
+      split at h1
+      · cases pure_ok h1
+        cases hl
+      · obtain ⟨a, ha, h1⟩ := bind_ok h1
+        cases pure_ok h1
+        rw [List.mem_singleton.1 hl, holds_isOne]
+        obtain ⟨n, hn, rfl, sv, hk⟩ := isVal_mem hval.1
+        have h5 := (B.facts fact hf ((B.cond_iff hJ hcnd).1 hc)).2 (beq_iff_eq.1 hs.1) n.name hx hval.1
+        obtain ⟨hh, h6⟩ := Option.isSome_iff_exists.1 h5
+        have h7 : frameHeld σ (evalAll σ v E.st) n = some hh := by
+          unfold frameHeld
+          rw [h6]
+        have hdd := hval.2
+        rw [tyOf_of_mem B.names hn, Option.bind_some] at hdd
+        have hrange := B.held_inRange hn hk h7
+        obtain ⟨w, rfl⟩ := owned_of_default hdd hrange
+        have hsub : Sub σ E.labels J o.1 (o.2.map (Der.Step.val J.val)) w n.ty := fun q =>
+          (B.origin_mem hJ _ n.name o ho q).symm.trans (B.mem_content hn (Growing.contentValue_of h6) q)
+        have R := (reading_of B (C := {}) (g := frameOf σ E.st (evalAll σ v E.st) entry now hist)
+          { hJ with
+            cond := rfl
+            frame := rfl
+            bound := fun _ => rfl
+            locals := fun _ h => by cases h
+            read := fun _ h => by cases h }).toReading
+        rw [R.present ha hsub, if_pos hrange]
     · cases pure_ok h1
       cases hl
   · cases pure_ok h

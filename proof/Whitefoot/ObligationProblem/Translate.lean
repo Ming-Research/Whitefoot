@@ -791,21 +791,19 @@ def Env.computed (E : Env σ) (n : SNode σ) : Bool :=
     | _ => false
 
 /-- What one alternative of a read through a reference says where it is the
-one taken: its target's condition, and, where it reads a version along a path
-of the read's type, that the read holds the integer there. -/
-def Env.choiceTr (E : Env σ) (x : Affine) (ty : σ.Ty) (r : RefRead) : Tr σ Lit := do
-  let c ← condTr E r.target.cond
-  if r.source.isNone && E.reaches r.version r.path ty then do
-    let v ← E.ver (.node r.version)
-    let p ← pathTr E r.path
-    let a ← E.key (.read v p)
-    return Der.bandAll (c ++ [.eq (x - Affine.var a)])
-  else return Der.bandAll c
+one taken: the read holds the integer its version holds at its path. -/
+def Env.choiceTr (E : Env σ) (x : Affine) (r : RefRead) : Tr σ Lit := do
+  let v ← E.ver (.node r.version)
+  let p ← pathTr E r.path
+  let a ← E.key (.read v p)
+  return .eq (x - Affine.var a)
 
 /-- What a node's definition says of its integers with no version written: a
 literal's value, a measure's, the tag of a construction, the atom that
 stands for the tag of a computed truth value, and, of a read through a
-reference that has a value, that one of its alternatives gives it. -/
+reference that has a value, that one of its alternatives gives it. Which one
+goes with which input of a join is not said: a join's selector may occur only
+in a fact's condition [DER-1]. -/
 def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
   match n.kind with
   | .val (.lit (.int b s z)) =>
@@ -833,10 +831,11 @@ def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       return [.eq (Affine.var a - Affine.var (← E.key (.truth n.name)))]
     else .ok []
   | .val (.refRead reads _) =>
-    if E.valued [] n.name && (defaultHeld σ n.ty).isSome then do
+    if (E.valued [] n.name && (defaultHeld σ n.ty).isSome) &&
+        reads.all fun r => r.source.isNone && E.reaches r.version r.path n.ty then do
       let v ← E.ver (.node n.name)
       let a ← E.key (.read v [])
-      let ds ← reads.mapM (E.choiceTr (Affine.var a) n.ty)
+      let ds ← reads.mapM (E.choiceTr (Affine.var a))
       return [Der.borAll ds]
     else .ok []
   | _ => .ok []
@@ -897,6 +896,19 @@ def presentTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
       match findAt Key.same E.keys (.ex x), (E.st.tyOf x).bind (defaultHeld σ) with
       | some a, some _ => if E.st.isVal x then pure [exists_ a] else pure []
       | _, _ => pure []
+    return (c, ls.flatten)
+  else return ([], [])
+
+/-- A type fact says, under its condition, that a part whose copy it names is
+present, where some read of the problem asks that of a part. -/
+def copiedTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
+  if f.source == .type && (labelAt E.labels .present).isSome then do
+    let c ← condTr E f.cond
+    let ls ← f.stated.names.mapM fun x =>
+      if E.st.isVal x && ((E.st.tyOf x).bind (defaultHeld σ)).isSome then do
+        let o ← E.nameVer (.node x)
+        if o.2.isEmpty then return [] else return [isOne (← E.endAt {} o.1 o.2 .present)]
+      else return []
     return (c, ls.flatten)
   else return ([], [])
 
@@ -1008,6 +1020,7 @@ def Env.fill (facts : List Fact) (goal : Stated) (E : Env σ) : Env σ :=
   let E := settleEach truthTr ns E
   let E := settleEach exTr ns E
   let E := settleEach presentTr E.st.facts E
+  let E := settleEach copiedTr E.st.facts E
   settleEach (fun E k => joinTr E [] 0 k) E.keys E
 
 /-- What a translation gives, an empty list where it gives nothing. -/
@@ -1027,7 +1040,8 @@ def keysOrdered (ks : List Key) : Bool := ks.zipIdx.all fun e => e.1.below e.2
 def Env.facts (E : Env σ) (facts : List Fact) (more : List Lit) : List (List Lit × Lit) :=
   let ns := E.reached
   Der.dedup (((facts.filterMap fun f => (factTr E f).toOption) ++
-      (E.st.facts.filterMap fun f => (presentTr E f).toOption)).flatMap (fun f => f.2.map (f.1, ·)) ++
+      (E.st.facts.filterMap fun f => (presentTr E f).toOption) ++
+      (E.st.facts.filterMap fun f => (copiedTr E f).toOption)).flatMap (fun f => f.2.map (f.1, ·)) ++
     (ns.flatMap fun n => orNone (exTr E n)) ++
     (more ++ orNone (typedFacts E) ++ ns.flatMap fun n => orNone (nodeFacts E n)).map ([], ·))
 
