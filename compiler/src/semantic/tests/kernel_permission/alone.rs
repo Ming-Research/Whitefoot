@@ -391,7 +391,7 @@ fn a_pair_across_two_runs_gives_way_to_the_permission_around_it() {
 fn an_invariant_holds_after_its_loop_in_the_second_statement_of_a_crossing_pair() {
     let source = |before: &str, first: &str, element: &str| {
         format!(
-            "{SETTLED}fn alone(flag: Bool, value: u64, cells: &[u64], order: &[u64], d: &u64) -> result: unit writes(cells), writes(order), writes(d) contract {{\n  requires cells^.len == 4_u64;\n  requires order^.len == 4_u64;\n}} {{\n{before}  {first}\n  if flag {{\n    for (i in 0_u64..4_u64, invariant forall small(x in 0_u64..i): order^[x] < 4_u64) {{\n      set order^[i] = {element};\n    }}\n    let at = order^[0_u64];\n    set cells^[at] = 3_u64;\n  }}\n  return unit;\n}}\n"
+            "{SETTLED}fn alone(flag: Bool, value: u64, cells: &[u64], order: &[u64], d: &u64) -> result: unit writes(cells), writes(order), writes(d) contract {{\n  requires cells^.len == 4_u64;\n  requires order^.len == 4_u64;\n}} {{\n{before}  {first}\n  if flag {{\n    for (\n      i in 0_u64..4_u64,\n      invariant forall small(x in 0_u64..i): order^[x] < 4_u64\n    ) {{\n      set order^[i] = {element};\n    }}\n    let at = order^[0_u64];\n    set cells^[at] = 3_u64;\n  }}\n  return unit;\n}}\n"
         )
     };
     let conflicting = "  set cells^[0_u64] = 1_u64;\n";
