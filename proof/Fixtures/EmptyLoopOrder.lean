@@ -40,6 +40,7 @@ def clean : List Nat := [0, 0, 0, 0, 0, 0, 0]
 
 -- An empty body, first in the function and after a statement.
 #guard probe ["  loop {", "  }"] == (true, false, clean)
+#eval probe ["  let a = 1_u64;", "  loop {", "  }"]
 #guard probe ["  let a = 1_u64;", "  loop {", "  }"] == (true, false, clean)
 
 end EmptyLoopOrderProbe
