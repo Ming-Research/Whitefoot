@@ -46,3 +46,13 @@ fn a_formed_pages_length_is_apart_from_a_call_that_shortens_the_window() {
         assert_eq!(grants(&functions, "paged", "let seen", "shorten("), call, "{read}: {shown}");
     }
 }
+
+/// [STATE-5] what a loop writes is found without the length of a slice the
+/// loop passes, which may itself be a value the loop's header gives.
+#[test]
+fn a_loop_is_judged_where_a_passed_slices_length_comes_from_its_header() {
+    let functions = concrete(
+        "struct Tally {\n  count: u64;\n  total: u64;\n}\n\nfn add(part: &[u64], total: &u64) -> result: unit reads(part), writes(total) {\n  for (k in 0_u64..part^.len) {\n    set total^ = total^ +wrap part^[k];\n  }\n  return unit;\n}\n\nfn run(v: &[u64], tally: &Tally, rounds: u64) -> result: unit reads(v), reads(tally.count), writes(tally.total) {\n  for (i in 0_u64..rounds) {\n    let n = tally^.count;\n    if n <= v^.len {\n      add(part: &v^[0_u64..n], total: &tally^.total);\n    }\n  }\n  return unit;\n}\n",
+    );
+    only_loop(&functions, "run");
+}
