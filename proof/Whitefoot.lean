@@ -299,6 +299,9 @@ import Whitefoot.ConcurrencyProof.SerialMemberRow
 import Whitefoot.ConcurrencyProof.SerialFirst
 import Whitefoot.ConcurrencyProof.SerialMember
 import Whitefoot.ConcurrencyProof.SerialMemberStart
+import Whitefoot.ConcurrencyProof.SerialControl
+import Whitefoot.ConcurrencyProof.SerialMemberPlaces
+import Whitefoot.ConcurrencyProof.SerialMemberTwin
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
 import Whitefoot.ConcurrencyProof.SerialPending
