@@ -624,12 +624,12 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
               (fun x hx => hi x (mem x (List.mem_append_left _ hx)))
           have hne : (Capture.element par below != .plain) = true := by simp
           rw [hcp] at hrun
-          simp only [nodeContent, ← hs, hf, hcp, hrun, hne, Bool.false_eq_true, ↓reduceIte, Capture.source, Capture.below, hc, hty, hpr, h3, ha]
+          simp only [nodeContent, ← hs, hf, hcp, hrun, hne, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, Capture.source, Capture.below, hc, hty, hpr, h3, ha]
         | plain =>
           have hpl : (Capture.plain != .plain) = false := rfl
           rw [hcp] at hrun
           cases hp : t.projection with
-          | none => simp only [nodeContent, ← hs, hf, hcp, hrun, hpl, Bool.false_eq_true, ↓reduceIte, hp, h2, h3, hw]
+          | none => simp only [nodeContent, ← hs, hf, hcp, hrun, hpl, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, hp, h2, h3, hw]
           | some ref =>
             have mem := hop ref (List.mem_append_left _ (List.mem_append_right _ (by rw [hp]; exact List.mem_cons_self)))
             have hc := hm ref mem
@@ -638,7 +638,10 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
               address_congr (σ := σ) src b parent cap ty w t.path
                 (idx := contentIndex memo) (idx' := contentIndex memo')
                 (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
-            simp only [nodeContent, ← hs, hf, hcp, hrun, hpl, Bool.false_eq_true, ↓reduceIte, hp, hc, hty, h3, ha]
+            simp only [nodeContent, ← hs, hf, hcp, hrun, hpl, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, hp, hc, hty, h3, ha]
+        | saved _ =>
+          have hsv : t.capture.isSaved = true := by rw [hcp]; rfl
+          simp only [nodeContent, ← hs, hf, hrun, hsv, Bool.false_eq_true, ↓reduceIte]
         | _ => rw [hcp] at hrun; cases hrun
     | handed call =>
       have h := tableGives_congr (v := v) (v' := v) call (fun x hx => hm x hx) (fun x hx => ht x hx)
