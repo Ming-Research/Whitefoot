@@ -67,7 +67,7 @@ use self::parts::Holder;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::ir::IrIntegerOperation;
-use crate::semantic::model::CheckedType;
+use crate::semantic::model::{BindingId, CheckedType};
 
 /// The facts each input ends with, in arm order, and the inputs that remain.
 #[derive(Clone, Copy)]
@@ -96,28 +96,19 @@ struct Place {
     at: Option<(IrRootId, Path)>,
 }
 
-/// A binding's root, then a rank for each step below it ([`Place::rank`]).
-type PlaceRank = (u32, Vec<(u8, u32, u32)>);
+/// A binding, then the order of each step below it ([`Place::rank`]).
+type PlaceRank = (BindingId, Vec<(u32, u32, u32)>);
 
 impl Place {
     /// The place's rank among those with one `x0` [STATE-4]: the bindings as
-    /// declared, which is the order of their roots, a binding's own value
-    /// before the measures below it, and these by their paths, a struct's or
-    /// a variant's fields as declared, then a `Box`'s content or an element,
-    /// then the measures. Paths that differ in their subscripts alone have
-    /// one rank.
-    fn rank(&self) -> Option<PlaceRank> {
+    /// declared, a binding's own value before the measures below it, and
+    /// these by their paths ([`parts::order`]). Paths that differ in their
+    /// subscripts alone have one rank. A root's number is no rank: a
+    /// reference numbers every binding it may name where it is first passed,
+    /// one declared later among them.
+    fn rank(&self, state: &State<'_>) -> Option<PlaceRank> {
         let (root, path) = self.at.as_ref()?;
-        let steps = path
-            .iter()
-            .map(|step| match step {
-                Step::Field(field) => (0, 0, *field),
-                Step::Payload { variant, field } => (0, *variant, *field),
-                Step::Measure(measure) => (2, 0, *measure as u32),
-                _ => (1, 0, 0),
-            })
-            .collect();
-        Some((root.0, steps))
+        Some((state.root_binding(*root)?, path.iter().map(parts::order).collect()))
     }
 }
 
@@ -884,7 +875,7 @@ fn candidates(
     // value for its x0, once with the joined value of the first place for
     // every other x0 and once with every other x0 kept.
     let mut ordered = integers.clone();
-    ordered.sort_by_cached_key(|place| place.rank());
+    ordered.sort_by_cached_key(|place| place.rank(state));
     let facts = fork_facts
         .iter()
         .filter(|fact| !matches!(fact, Fact::Bound { .. }))

@@ -363,6 +363,25 @@ fn later_with_later(f_first: bool) -> (String, usize) {
     probe.finish()
 }
 
+/// `e` is the first declared binding of `hi`, and a reference that names `f`
+/// only after the joins is passed to a call before either is declared. The
+/// form with `b` takes `e` all the same.
+fn named_before_declared() -> (String, usize) {
+    let mut probe = Probe::new("lo: u64, hi: u64", &["lo <= hi".to_owned(), "hi <= 1000_u64".to_owned()]);
+    probe.line(1, "let p = &lo;");
+    probe.line(1, "let early = peek(v: p);");
+    for (name, value) in [("a", "lo"), ("b", "lo"), ("e", "hi"), ("f", "hi")] {
+        probe.line(1, &format!("let {name} = {value};"));
+    }
+    two_moves(&mut probe, &[("e", 1), ("f", 2)], &[("a", 3, "<= f"), ("b", 4, "<= e")]);
+    probe.goal(1, "b <= e");
+    probe.line(1, "set p = &f;");
+    probe.line(1, "let late = peek(v: p);");
+    let (source, goals) = probe.finish();
+    let peek = "fn peek(v: &u64) -> result: u64 reads(v) {\n  let held = v^;\n  return held;\n}\n\n";
+    (format!("{peek}{source}"), goals)
+}
+
 /// `reread`'s programs with each arm moving its places so that the form
 /// keeps its constant, its margin 0, where `reread` has the margin 1: with
 /// one place, `x` taken down by one; with two, `lo` down and `hi` up. The
@@ -700,6 +719,7 @@ probes! {
     q_kept_limit_k2: kept_limit() => true;
     q_later_with_first_k2: later_with_later(true) => true;
     q_later_with_later_k2: later_with_later(false) => false;
+    q_named_before_declared_k2: named_before_declared() => true;
 }
 
 /// [DER-1] the shortcut answers some of the probes' obligations: walked

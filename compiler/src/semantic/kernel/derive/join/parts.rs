@@ -112,14 +112,16 @@ fn is_part(path: &[Step], entered: bool) -> bool {
     path.iter().all(below) && payloads + usize::from(entered) <= 1
 }
 
-/// A fixed order of steps, for paths a hash table listed.
-fn order(step: &Step) -> (u32, u32, u32) {
+/// The order of steps that [STATE-4] compares paths by: a struct's or a
+/// variant's fields as declared, a `Box`'s content, a subscript, the measures.
+/// Subscripts are not told apart.
+pub(super) fn order(step: &Step) -> (u32, u32, u32) {
     match step {
         Step::Field(field) => (0, *field, 0),
         Step::Payload { variant, field } => (1, *variant, *field),
         Step::Deref => (2, 0, 0),
-        Step::Measure(measure) => (3, *measure as u32, 0),
-        _ => (4, 0, 0),
+        Step::Measure(measure) => (4, *measure as u32, 0),
+        _ => (3, 0, 0),
     }
 }
 
