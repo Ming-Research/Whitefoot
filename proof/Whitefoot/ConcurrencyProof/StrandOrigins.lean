@@ -482,7 +482,7 @@ theorem settle (hs : a.strand? s = some x) (ho : a.originOf s = o) (c : Carries 
       rw [strand?_setStrand_other b (by rw [hid]; exact ne)] at hy
       rcases c.others t y hy with old | ⟨bg, new⟩
       · exact .inl old
-      · exact .inr ⟨⟨bg.frames, bg.pending, bg.mode, bg.completed, bg.live, bg.result⟩, new⟩
+      · exact .inr ⟨⟨bg.frames, bg.pending, bg.mode, bg.completed, bg.live, bg.result, bg.unbound⟩, new⟩
     dropped := dropped }
 
 /-- A step that sets no record. -/
@@ -1322,14 +1322,14 @@ theorem produced {env : Env} (w : StrandAt a s x) (hs : a.strand? s = some x)
       w hs active c hid rfl w.homed rfl (less_kids rfl)
     exact ⟨_, r.here, r.live, r.nodup, r.homed, r.done, r.kids, r.sources, r.present,
       fun t y ne hy => (r.others t y ne hy).imp id fun ⟨bg, new⟩ =>
-        ⟨⟨bg.frames, bg.pending, bg.mode, bg.completed, bg.live, bg.result⟩, new⟩, r.dropped⟩
+        ⟨⟨bg.frames, bg.pending, bg.mode, bg.completed, bg.live, bg.result, bg.unbound⟩, new⟩, r.dropped⟩
 
 /-! ## Every strand of a reached machine -/
 
 theorem Moved.commits (h : Moved a n s x y) (es : List Effect) : Moved a (commit n es) s x y :=
   ⟨h.here, h.live, h.nodup, h.homed, h.done, h.kids, h.sources, h.present,
     fun t y ne hy => (h.others t y ne hy).imp id fun ⟨bg, new⟩ =>
-      ⟨⟨bg.frames, bg.pending, bg.mode, bg.completed, bg.live, bg.result⟩, new⟩, h.dropped⟩
+      ⟨⟨bg.frames, bg.pending, bg.mode, bg.completed, bg.live, bg.result, bg.unbound⟩, new⟩, h.dropped⟩
 
 theorem StrandAt.origin (inv : Inv a) (w : StrandAt a s x) (hs : a.strand? s = some x) :
     Owner a s (a.originOf s) := by
