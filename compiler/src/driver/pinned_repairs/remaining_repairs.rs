@@ -950,6 +950,7 @@ public fn consume(value: Parcel) -> result: unit pure doc "Consumes the parcel."
                 &inputs,
                 Some(graph.modules()),
                 CompilerLimits::default(),
+                crate::VerdictScope::Composition,
                 |checked, _| {
                     Ok(checked.contradictory_successes(&[
                         "finish".to_owned(),

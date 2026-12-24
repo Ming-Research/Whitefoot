@@ -468,6 +468,232 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
+    // [REL-6] a definition too long to write out is named in the payload,
+    // and the requirement is restated by its declarations.
+    RepairPair {
+        name: "draft-source-long-definition-requirement-unproved.wf",
+        rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure {
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  instance: forall small(k in 0_u64..v^.len): v^[k] < \u{2039}the value d7 that the callee's contract defines\u{203a}\n",
+            "\n  mechanical_fix: restate the requirement of `need` in the function's `contract`, so that each caller establishes it: add `define d0 = n + n;`, `define d1 = d0 + d0;`, `define d2 = d1 + d1;`, `define d3 = d2 + d2;`, `define d4 = d3 + d3;`, `define d5 = d4 + d4;`, `define d6 = d5 + d5;`, `define d7 = d6 + d6;`, `requires forall small(k in 0_u64..v^.len): v^[k] < d7;`\n",
+        ],
+        repaired: &[br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // The same call after the function has changed what it passes: no
+    // requirement of its own states the callee's clause.
+    RepairPair {
+        name: "draft-source-long-definition-requirement-of-a-changed-argument.wf",
+        rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure {
+  set n = n +wrap 1_u64;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  mechanical_fix: change what reaches `need(v: v, n: n)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that forall small(k in 0_u64..v^.len): v^[k] < \u{2039}the value d7 that the callee's contract defines\u{203a} holds there, or change the operation or clause that poses it\n",
+        ],
+        repaired: &[br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [REL-6, DIAG-5] a requirement states what a parameter held at entry, so
+    // the requirement offered after the function has assigned one states the
+    // value it assigned and does not name it.
+    RepairPair {
+        name: "draft-source-range-requirement-of-an-assigned-argument.wf",
+        rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure {
+  set n = 4_u64;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  mechanical_fix: add `requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;` to the function, so that each caller establishes it; or establish `forall small(k in 0_u64..v^.len): v^[k] < n` before `need(v: v, n: n)` in a counted loop over its range: write it as an invariant in the loop's header with the loop's binder as the end of the range, and let the body write each element so that it holds, or leave where a test of the element fails; a clause over several ranges takes one loop inside another\n",
+        ],
+        repaired: &[br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;
+} {
+  set n = 4_u64;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [REL-6, SET-1] a requirement names what a reference parameter named at
+    // entry, so none is offered once the function has set it to another path.
+    RepairPair {
+        name: "draft-source-range-requirement-of-a-reassigned-reference.wf",
+        rejected: br#"fn need(v: &Array<u64, 4>, n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..4_u64): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &Array<u64, 4>, w: &Array<u64, 4>, n: u64) -> result: unit pure {
+  set v = &w^;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  mechanical_fix: establish `forall small(k in 0_u64..4_u64): v^[k] < n` before `need(v: v, n: n)` in a counted loop over its range: write it as an invariant in the loop's header with the loop's binder as the end of the range, and let the body write each element so that it holds, or leave where a test of the element fails; a clause over several ranges takes one loop inside another\n",
+        ],
+        repaired: &[br#"fn need(v: &Array<u64, 4>, n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..4_u64): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &Array<u64, 4>, w: &Array<u64, 4>, n: u64) -> result: unit reads(w) {
+  set v = &w^;
+  for (
+    i in 0_u64..4_u64,
+    invariant forall small(k in 0_u64..i): v^[k] < n
+  ) {
+    let got = v^[i];
+    if got >= n {
+      return unit;
+    }
+  }
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     // [REL-6] a callee's range requirement, spelled over the caller's
     // argument, with its first conclusion not derived.
     RepairPair {

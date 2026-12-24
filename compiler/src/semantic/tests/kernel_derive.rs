@@ -13,6 +13,7 @@ mod invariants;
 mod joined_values;
 mod left_out;
 mod listed_reads;
+mod measure_joins;
 mod probes;
 mod random_joins;
 mod read_arms;
@@ -23,6 +24,7 @@ mod reads;
 pub(crate) mod redundancy;
 mod stopped_joins;
 mod truths;
+mod window_measures;
 
 use std::collections::BTreeMap;
 
