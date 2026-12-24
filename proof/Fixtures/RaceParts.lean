@@ -130,9 +130,10 @@ def stepsAlong (c : C) (env : Env) (sched : List StrandId) : Option (List (Step 
         (m', s.births, s :: steps))
     (some (Machine.start c, [], []))).map fun r => r.2.2.reverse
 
-/-- The machine after a step, its trace without the events `gone` names. -/
+/-- A step whose two traces lose the events `gone` names. -/
 def without (gone : EvKind → Bool) (s : Step P) : Step P :=
-  { s with after := { s.after with trace := s.after.trace.filter fun e => !gone e.kind } }
+  let kept := fun (m : Machine P) => { m with trace := m.trace.filter fun e => !gone e.kind }
+  { s with before := kept s.before, after := kept s.after }
 
 /-! ## A frozen object handed through a shared object's state -/
 
