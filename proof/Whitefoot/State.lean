@@ -4,6 +4,9 @@ import Whitefoot.Places
 /-!
 # The state and its meaning (STATE-1, STATE-3)
 
+The states and what they describe fill part L7's `Derivation`
+(`stateDerivation`).
+
 A state at a program point names its values and versions as nodes, gives
 each root a version, says which root each name in scope reads, and holds
 facts, each a relation of chapter 10 over the names of values with the
@@ -1672,7 +1675,7 @@ def targetsKnown (st : State σ) : Nat → String → Bool
 def placesKnown (st : State σ) (ref : String) : Bool :=
   st.targetsKnown st.nodes.length ref
 
--- spec STATE-3 74b4aaf5481d107f
+-- spec STATE-3 8c36281e39a12048
 /-- STATE-3's first bullet: two values are one without a proof exactly when
 they are one name, the results of one row at operands that are one, the
 reads of one version along one path whose subscripts are one, or the value
