@@ -289,7 +289,22 @@ pub(crate) fn position<F>(
     same: &dyn Fn(ValueId) -> bool,
     ask: impl FnOnce(Condition, bool) -> Result<Answer, F>,
 ) -> Result<Position, F> {
-    let (pair, left_first) = pair(left, right, same);
+    let (pair, left_first) = match (pair(left, right, same), left, right) {
+        // Two pages are apart where their offsets are, and steps below them
+        // are compared only past one page step taken by both.
+        ((Pair::MayOverlap, _), Step::Page(left), Step::Page(right)) => {
+            let answer = ask(Condition::Equal(left, right), true)?;
+            return Ok(match answer {
+                Answer::Fails => Position::Apart,
+                Answer::Holds | Answer::Open | Answer::OverCeiling => Position::Meet {
+                    surely: false,
+                    on: false,
+                    over: answer == Answer::OverCeiling,
+                },
+            });
+        }
+        (pair, ..) => pair,
+    };
     let (condition, on) = match pair {
         Pair::Same => return Ok(Position::SAME),
         Pair::Disjoint => return Ok(Position::Apart),

@@ -97,7 +97,7 @@ impl Tally {
 }
 
 /// The values the definition being formed names.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Collector {
     tally: Tally,
     /// Whether it is a write's through a reference that may name several

@@ -74,6 +74,7 @@ pub(crate) fn type_below(types: Types<'_>, ty: CheckedType, step: &Step) -> Opti
 
 /// How many integers and measures are below each type asked for, a payload
 /// entered above it or not, up to the ceiling.
+#[derive(Clone)]
 pub(crate) struct PartCounts {
     ceiling: usize,
     counts: HashMap<(NominalId, bool), usize>,

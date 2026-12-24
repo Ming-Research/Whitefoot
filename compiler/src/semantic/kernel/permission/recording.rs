@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::sources::Names;
-use super::super::sources::obligations::{self, RecordKind};
+use super::super::sources::contracts::ContractTable;
 use super::super::state::{StateFailure, Types};
 use crate::semantic::analysis_form::AnalysisInputs;
 use super::accumulate::Summaries;
@@ -65,6 +65,7 @@ struct Group {
     constants: Vec<CheckedConstant>,
     boundaries: Vec<Boundary>,
     bodies: BTreeMap<u32, Body>,
+    contracts: Option<Arc<ContractTable>>,
     spellings: HashMap<NodePath, Spelling>,
     old: Option<Vec<OldVerdict>>,
     /// Each function's statements' own footprints, by its id.
@@ -199,33 +200,23 @@ pub(crate) fn open_group(
 }
 
 /// Keeps one built function's analysis phase in this thread's group, and
-/// what the fact sources read where a counted loop of it carries a
-/// separation certificate or a header invariant.
+/// what the fact sources read.
 pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) {
     let Some(Sink(recorded, Some(group))) = current() else {
         return;
     };
-    let judged_alone = function
-        .range_facts
-        .loops
-        .values()
-        .any(|range| range.apart.is_some() || !range.invariants.is_empty())
-        || function
-            .obligations
-            .iter()
-            .any(|record| obligations::kind(function, record) == RecordKind::HeaderInvariant);
-    let sourced = judged_alone.then(|| Sourced {
-        contracts: inputs.contracts.clone(),
-        names: Names::of(function, form, inputs),
-    });
+    let names = Names::of(function, form, inputs);
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(group) = recorded.groups.get_mut(group) {
+        // One inventory's functions are analyzed over one table.
+        let contracts = group.contracts.get_or_insert_with(|| Arc::new(inputs.contracts.clone()));
+        let contracts = Arc::clone(contracts);
         group.bodies.insert(
             function.id.0,
             Body {
                 function: function.clone(),
                 form: form.clone(),
-                sourced,
+                sourced: Sourced { contracts, names },
             },
         );
     }

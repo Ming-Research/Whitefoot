@@ -306,7 +306,7 @@ pub(crate) enum Node {
 }
 
 /// The interned values of one state.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Values {
     nodes: Vec<Node>,
     ids: HashMap<Node, ValueId>,

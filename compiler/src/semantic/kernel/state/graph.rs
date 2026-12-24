@@ -30,6 +30,7 @@ pub(super) struct Edge {
     pub(super) slot: usize,
 }
 
+#[derive(Clone)]
 pub(super) struct Graph {
     pub(super) defs: Vec<Option<Def>>,
     /// The edges into each block, by source block and then terminator order.
