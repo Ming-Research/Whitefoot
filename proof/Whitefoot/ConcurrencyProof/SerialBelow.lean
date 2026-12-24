@@ -498,6 +498,14 @@ theorem plain_origin (none : u.levelMember L x.id = false) (gx : u.strand? x.id 
 
 end Between
 
+/-- No machine reached under the choices of a level is out of a resource. -/
+theorem unexhausted (faithful : ChoiceFaithful (P := P) c env J T) {l : Nat}
+    (reach : Reaches c (env.below l) (Machine.start c) m) : m.exhausted (env.below l) = false := by
+  obtain ⟨_, _, facts⟩ := everywhere (P := P) faithful l m reach
+  simp only [Machine.exhausted, List.any_eq_false]
+  intro t _
+  simp [facts.inexhaustible t.id t.steps]
+
 end
 
 end Kernel.SerialSites
@@ -652,14 +660,8 @@ theorem serialTurnKept : SerialTurnKept := by
       show namesNext (m.originOf _) (env.inputs.firstEnd[m.ends + k]?) =
         namesNext (n.originOf _) (env.inputs.firstEnd[n.ends + k]?)
       rw [origin, shared.taken.2.2]
-  have room : ∀ {l : Nat} {w : Machine P}, SerialReaches c (env.below l) (Machine.start c) w →
-      w.exhausted (env.below l) = false := by
-    intro l w path
-    obtain ⟨_, _, facts⟩ := everywhere (P := P) faithful l w path.reaches
-    simp only [Machine.exhausted, List.any_eq_false]
-    intro t _
-    simp [facts.inexhaustible t.id t.steps]
-  refine ⟨origin, ?_, ⟨room pair.outside, room pair.inside⟩, fun e => by simp only [stepInTurn, turn]⟩
+  refine ⟨origin, ?_, ⟨unexhausted faithful pair.outside.reaches, unexhausted faithful pair.inside.reaches⟩,
+    fun e => by simp only [stepInTurn, turn]⟩
   rw [origin]
   exact fun late => early (b.stands.late.mp (b.late_above late))
 

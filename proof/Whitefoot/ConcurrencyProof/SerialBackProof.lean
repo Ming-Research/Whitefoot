@@ -85,10 +85,6 @@ theorem goto_frame {st : Strand P} {f : Frame P} (hf : f ∈ st.frames) (p : P) 
     · exact ⟨f, List.mem_cons_of_mem _ hf, rfl⟩
   · exact ⟨f, hf, rfl⟩
 
-theorem goto_pending (st : Strand P) (p : P) : (st.goto p).pending = st.pending := by
-  unfold Strand.goto
-  split <;> rfl
-
 end store
 
 section
@@ -319,13 +315,6 @@ theorem ready_left (b : Between c env J T L m n n os) (joined : ∀ t, n.JoinRea
   exact Lineage.clear none w.id listed ⟨w, gx, lx⟩
 
 /-! ## A step below, above -/
-
-theorem unexhausted (faithful : ChoiceFaithful (P := P) c env J T) {l : Nat}
-    (reach : Reaches c (env.below l) (Machine.start c) m) : m.exhausted (env.below l) = false := by
-  obtain ⟨_, _, facts⟩ := everywhere (P := P) faithful l m reach
-  simp only [Machine.exhausted, List.any_eq_false]
-  intro t _
-  simp [facts.inexhaustible t.id t.steps]
 
 /-- The root context runs for no member. -/
 theorem root_early (b : Between c env J T L m n u os) : ¬ AfterIncomplete u (u.originOf []) := by
@@ -637,7 +626,7 @@ theorem settled_strand (b : Between c env J T L m n u os) (none : ∀ o ∈ os, 
       rw [split_eq, none o ho]
       rfl
     rw [rest] at bare
-    exact ⟨((congrArg Strand.pending bare :) : y.pending = _).trans (goto_pending _ _),
+    exact ⟨((congrArg Strand.pending bare :) : y.pending = _).trans (StepWalk.goto_pending _ _),
       .inr (((congrArg Strand.mode bare :) : y.mode = _).trans (HeldLive.goto_mode _ _))⟩
   · have same := b.plain free fun o ho e => here ⟨o, ho, e⟩
     rw [look, hx] at same
