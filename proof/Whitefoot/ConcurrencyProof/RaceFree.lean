@@ -17,14 +17,15 @@ that no two of them take each other:
 | Statement | Item and file | May take as premises |
 | --- | --- | --- |
 | `StrandsOrdered` | #1930, `StrandOrder.lean` | nothing |
-| `ActivationsOrdered` | #1930, `StrandOrder.lean` | `StrandsOrdered`, `StartedStrandIsolated`, `PermissionSeparates` |
-| `BindingsOrdered` | #1930, `StrandOrder.lean` | the same three |
-| `StatesOrdered` | #1932, `StateOrder.lean` | `StrandsOrdered`, `PermissionSeparates`, `AtomicExclusive` |
+| `ActivationsOrdered` | #1930, `StrandOrder.lean` | `StrandsOrdered` |
+| `BindingsOrdered` | #1930, `StrandOrder.lean` | `StrandsOrdered` |
+| `StatesOrdered` | #1932, `StateOrder.lean` | `StrandsOrdered`, `AtomicExclusive` |
 | `HandlesOrdered` | #1931, `HandleOrder.lean` | the four above and their premises |
 | `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` and what it takes |
 
-Every proved statement of `theorems.txt` may be used as well. What each
-statement gives the others' arguments is in
+Every proved statement of `theorems.txt` may be used as well,
+`StartedStrandIsolated` and `PermissionSeparates` (`Separation.lean`) among
+them. What each statement gives the others' arguments is in
 `research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7.
 -/
 
