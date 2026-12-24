@@ -314,6 +314,25 @@ A near join's choice nested as well would prove one more function, Halo's
 `move_results` (`lib/halo/vm/calls.wf`, lines 55 and 58), which Firn builds
 too; #1751 found the same one.
 
+Counted again with main 96b61c460 merged in, whose joins also bound the parts
+of a value (run 51505071516, commit 320443f96). These are problems, not units;
+no level is unknown:
+
+| Target | Proved at level 0, 1, 2, 3 |
+| --- | --- |
+| conformance | 9435, 95, 3, 0 |
+| draft cases and ledger, the ceiling cases included | 12956, 104, 5, 1 |
+| `tests/programs`, `wfgrep.wf` included | 5583, 5, 0, 0 |
+| Firn | 11379, 0, 0, 0 |
+| Halo | 7032, 0, 0, 0 |
+| Snowghost | 16408, 17, 0, 0 |
+
+The one at level 3 is the same case. Nested join choices would prove
+`move_results` in Firn and Halo as before, and one relation in each of two
+cases that came with that main, `state4-neg-a-payload-below-a-joined-count` and
+`state4-neg-a-payload-below-another-field-read-back`. The ledger's target for
+both is a rejection, which they get. The work below was not counted again.
+
 No elimination that began with 50 inequalities or more grew beyond its own
 number; the most held at once was 212.
 
