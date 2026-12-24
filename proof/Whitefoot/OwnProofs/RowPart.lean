@@ -24,8 +24,8 @@ access of an event is known to be defined from what the store holds before the
 event: what it holds there (`PartBoundariesHold`), an
 event's accesses past its first (`LaterAccessesDefined`), a transfer's
 (`TransferAccessesDefined`) and a guard's reads (`GuardReadsDefined`).
-`OwnProofs/RowStops.lean` composes them, and `OwnProofs/FirstAccess.lean`
-proves the transfer's. None says that the row completes.
+`OwnProofs/RowStops.lean` composes them. `OwnProofs/FirstAccess.lean` proves
+the transfer's and `OwnProofs/GuardReads.lean` the guard's. None says that the row completes.
 -/
 
 namespace Kernel

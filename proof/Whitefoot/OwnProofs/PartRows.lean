@@ -75,7 +75,7 @@ end PartRows
 
 namespace RowPart
 
-open FirstAccess PartRows
+open FirstAccess PartRows PlaceReads
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowPart C P Ty)
 
