@@ -292,7 +292,7 @@ impl FormedStep {
         match &self.claim {
             Claim::Relation(relation) => Some(Fact::Relation(relation.clone())),
             Claim::Instance(instance) => Some(Fact::Instance(instance.clone())),
-            Claim::Clause { .. } | Claim::Defined(_) => None,
+            Claim::Clause { .. } | Claim::Defined(_) | Claim::Separation(_) => None,
         }
     }
 }

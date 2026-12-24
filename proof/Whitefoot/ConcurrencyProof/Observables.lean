@@ -9,8 +9,8 @@ import Whitefoot.OpenOrders
 (`SerialMatchesInOrder`, `TakenReordersToSerial`, `LateStepsLeave`) and
 `ChapterTwelveRaceFree`, which gives the pieces the race freedom of the
 execution they rearrange (`research/investigations/spec-redesign/LEAN-L12-PROOF.md`,
-section 6). Each theorem is `x_of`: the statement stays open in
-`theorems.txt` until the pieces are proved, and block Z (#822) then writes the
+section 6). Each theorem is `x_of`: the statement stays open (`open/`)
+until the pieces are proved, and block Z (#822) then writes the
 statement's theorem from it. Where every member of a taken site completed no
 origin is late, so the rearrangement has no late step, and direction (b) of
 `PermissionKeepsInOrder` is pieces 1 and 2; the other two statements take
@@ -28,7 +28,7 @@ private theorem takenFaithful (hRace : ChapterTwelveRaceFree) {c : C} {env : Env
     {T : Place → Owned → Prop} {m : Machine P} (facts : ChoiceFaithful (P := P) c env J T)
     (handles : HandlesFaithful (P := P) c env) (r : Reaches c env (Machine.start c) m)
     (cov : OrdersCover env m) (nt : ¬ HostTerminated m) : TakenFaithful c env J T m :=
-  have ⟨V, den, h⟩ := facts env m (.refl env) r
+  have ⟨⟨V, den, h⟩, _⟩ := facts env m (.refl env) r
   ⟨facts, handles, r, cov, nt, hRace C P Q c env J V den m h.separation h.permitted h.values r h.faithful⟩
 
 /-- Where no origin is late, the serial part is the whole rearrangement. -/

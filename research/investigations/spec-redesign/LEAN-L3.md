@@ -1,5 +1,10 @@
 # Chapter 6 proof boundaries
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L3/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Part L3 of the draft model has several consumers of type walks. The property
 table computes a property of an instance. The declaration check also has
 to identify the fields of a particular cycle. The entry check looks for
@@ -4512,8 +4517,8 @@ locals of several scopes and the steps to a selected field.
 `rootInstanceChecks_of` in `TypeProof/RootInstances.lean` derives item 2,
 `RootInstanceChecks`, from `ModuleVerdictSources` alone. The placement
 half takes `PlacementDecides` from `placementDecides_of summaryFixedPoint`,
-so it is not a premise. The statement stays open in `theorems.txt` until
-`ModuleVerdictSources` is proved.
+so it is not a premise. The composition (#1043) proves
+`ModuleVerdictSources`, and with it the statement.
 
 Readback follows `functionReadback`. `EntrySuccess` makes the instance
 report and each requested nominal's faults empty, and each empty list
@@ -6112,9 +6117,8 @@ the applied declaration back to the field's owner.
 `Modules.AcceptedGraphAcyclic` (#1672). The last premise, with the proved
 `LookupExtendsResolve`, gives `WrittenCyclesStayInModule` through
 `writtenCyclesStayInModule_of_lookup`. `WrittenEdges` with `PassesFN6`
-gives the absence of `Invalid` edges. All three are proved, and
-`theorems.txt` still lists `LayoutFieldsRetained` as open because no
-theorem applies them. The executable traversal, its guard and its obstruction evidence
+gives the absence of `Invalid` edges. All three are proved, and the
+composition (#1043) applies them. The executable traversal, its guard and its obstruction evidence
 on raw records are unchanged.
 
 * **Routes.** `TypeProof/CycleRoutes.lean` proves
@@ -8529,8 +8533,8 @@ in the compiler's source and not run.
 
 [`Composition.lean`](../../../proof/Whitefoot/TypeProof/Composition.lean)
 applies each piece to the proofs of the statements it reads, in the order
-they depend on each other. Every row of part L3 has one named theorem
-without a premise, and `proof/Whitefoot/theorems.txt` has no open L3 row.
+they depend on each other. Every statement of part L3 has one named theorem
+without a premise, and none has a file under `proof/Whitefoot/open/`.
 Four parts needed a proof of their own.
 
 - `actualCellsLawful` (`ActualCells.lean`) takes `segmentOps` as the reader

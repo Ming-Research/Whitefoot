@@ -4,8 +4,8 @@ import Whitefoot.Modules.Composition
 # The statements of part L13
 
 The sentences of chapter 5 that state a consequence rather than a
-definition, each written as a closed `Prop`. `theorems.txt` lists each with
-its part and whether it is proved.
+definition, each written as a closed `Prop`. `lake exe theorems` says which are
+proved.
 -/
 
 namespace Kernel.Modules
@@ -15,8 +15,8 @@ inductive Reaches {α : Type} (r : α → α → Prop) : α → α → Prop
   | step {a b : α} : r a b → Reaches r a b
   | trans {a b c : α} : r a b → Reaches r b c → Reaches r a c
 
-/-- MOD-8, line 1, over the scope the owner's answer to `module-verdict-scope`
-fixes: a module's source verdict, for every list of the other chapters'
+-- spec MOD-8 6dcc65c3a4583a5b
+/-- MOD-8, line 1: a module's source verdict, for every list of the other chapters'
 judgments that read only the interfaces reachable along its rows and every
 conforming choice of DIAG-4, is the same in two programs that agree on the
 graph, the module's own records and the interfaces reachable from it; no
@@ -28,9 +28,8 @@ def ModuleVerdictReadsOnlyInterfaces : Prop :=
       ScopeView.of closureScope p m = ScopeView.of closureScope p' m →
       moduleVerdict pr sel others p m = moduleVerdict pr sel others p' m
 
--- spec MOD-8 fb116de2629b2955
-/-- MOD-8, line 1, over its literal scope for this chapter's own judgments:
-each reads only the module's records, the graph, the prelude and the
+/-- A narrower scope than MOD-8's, for this chapter's own judgments: each reads
+only the module's records, the graph, the prelude and the
 interfaces of the modules the module may name. -/
 def Ch5JudgmentsReadNamedInterfaces : Prop :=
   ∀ pr : Params, ∀ j ∈ chapter5Judgments pr, ReadsOnly namedScope j

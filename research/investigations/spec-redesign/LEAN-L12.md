@@ -1,5 +1,10 @@
 # Part L12 of the Lean model: concurrency and overlap permission
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L12/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 500 (L12) models chapter 12 of `spec/next/kernel-spec.md` in the
 library `Whitefoot` of `proof/`: the overlap permission (PAR-1 to PAR-4), the
 order of host effects (HOST-1), starting calls (WAIT-3) and shared objects
@@ -167,7 +172,7 @@ one exists.
 | `CellsLawfulIn` (`AccRow.Lawful` at a type, `Family.Holds`) | each site the execution at hand passes | L3 (OP-17) and L5 (the rows' values) | none |
 | `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, with `FirstFrameTailsIn` (a tail transfer of a member's first frame only where its view may leave; L2 and L6, PAR-1) and `CopiesUnnamedIn` (`CopyNamesApart`, below, at every step taken) | none |
 | `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
-| `ChoiceFaithful` (`MemberFacts` at every machine of every execution under an `Env.Within` environment) | every execution that takes no more sites than the choice at hand, whatever its orders, with the views of each machine reached; only the statements that compare results take it | part L14, once its induction has excluded races for every permitted choice (`LEAN-L12-PROOF.md`, section 3) | none; the first overlap case has it (`overlapCaseChoiceFaithful`) |
+| `ChoiceFaithful` (`MemberFacts` at every machine of every execution under an `Env.Within` environment, and no strand stuck at any of them) | every execution that takes no more sites than the choice at hand, whatever its orders, with the views of each machine reached; only the statements that compare results take it | part L14, once its induction has excluded races for every permitted choice (`LEAN-L12-PROOF.md`, section 3). That no strand is stuck is the conclusion of the safety theorem (`safeRunsUnderEnv`), no assumption about the source program | none; the first overlap case has it (`overlapCaseChoiceFaithful`) |
 | `HandlesFaithful` (`HandleFacts`: `MembersEndNoOutsideShared`, `FrozenHoldsNoShared`, `owed`) | the same executions; the three simulation statements take it, and pieces 2 and 3 | `MembersEndNoOutsideShared`: PAR-1, once it refuses a member that ends a handle of a shared object it was given. `FrozenHoldsNoShared`: SHARE-1 and TYPE-12. `owed`: `CleanupOwned`, the release walk of each frozen or one-word object's type (STOR-3), whichever strand cleans it up and wherever that stands in its queue. One item under #918 proves the three (`LEAN-L12-PROOF.md`, section 6) | none; the first overlap case has it (`overlapCaseHandlesFaithful`) |
 | `¬ Race m.trace` (`TakenFaithful.raceFree`), for pieces 2 and 3 of the simulation | the trace of the execution at hand | this part, `ChapterTwelveRaceFree` | open |
 | a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | the model's step rule: a guard reads a word again after a later claim; a source's guard reads none (SHARE-2) | a premise of the statement; its companion, that the step writes no part of such a cell, names the cell since a claim is counted for the whole of it |
@@ -348,11 +353,13 @@ of accumulations of one cell is no conflict, as PAR-1 counts it.
 
 ## One reading
 
-- PAR-1 line 7 and WAIT-3 line 2 say that a member or a starting call's
-  callee "may wait", which no rule defines. The model reads it as WAIT-1's
-  declared kind: a member has no permission when it contains a waiting call
-  or an atomic statement, and a starting call's callee is a waiting function.
-  The conformance cases agree (`wait3-neg-callee-does-not-wait`).
+- PAR-1 line 7 and WAIT-3 line 2 said that a member or a starting call's
+  callee "may wait", which no rule defined. The model read it as WAIT-1's
+  declared kind, and item 1781 wrote that reading into WAIT-1: a member has no
+  permission when it contains a waiting step, which is a waiting call, an
+  atomic statement or a join of a started strand, and a starting call is a
+  waiting call. The conformance cases agree
+  (`wait3-neg-callee-does-not-wait`).
 
 ## An iteration that does not complete
 

@@ -28,22 +28,26 @@ def commonShape : List ShapeStep → List ShapeStep → List ShapeStep
 
 /-- Join one location to a holder's: the first of a root is its location, a
 location of the same static shape keeps that shape, and any other gives every
-place at or below the longest common prefix, which can then only shorten
+place at or below the longest common prefix, which can then only shorten. A
+description's unknown tail absorbs what the location has below its own
 [REF-1]. -/
 def joinLoc (ls : List HeaderLoc) (l : HeaderLoc) : List HeaderLoc :=
   if ls.any (·.root == l.root) then
     ls.map fun d =>
       if d.root != l.root || (!d.cover && !l.cover && d.steps == l.steps) then d
       else { d with steps := commonShape d.steps l.steps, cover := true }
-  else ls ++ [l]
+  else ls ++ [{ l with suffix := [] }]
+
+/-- The storage steps of a shape. -/
+def shapeStorage (steps : List ShapeStep) : SPath :=
+  steps.filterMap fun
+    | .place s => some s
+    | .run _ => none
 
 /-- The storage path of a location below its root, without the steps that
 select a run: an element of a run is an element of the place the run lies
 in. -/
-def HeaderLoc.storage (l : HeaderLoc) : SPath :=
-  l.steps.filterMap fun
-    | .place s => some s
-    | .run _ => none
+def HeaderLoc.storage (l : HeaderLoc) : SPath := shapeStorage l.steps
 
 /-- The locations of a reference value of the state, over every path to the
 point, with those of each value read on the way: a run several paths slice is
@@ -67,7 +71,8 @@ def State.locationsIn {σ : StateSetting} (st : State σ) (known : String → Op
         | .element parent path, _ =>
           let (ps, seen) := st.locationsIn known n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map fun l =>
-            { l with steps := if l.cover then l.steps else l.steps ++ path.shape, mode := none }, seen)
+            if l.cover then { l with suffix := l.suffix ++ path.shape, mode := none }
+            else { l with steps := l.steps ++ path.shape, mode := none }, seen)
         | _, some parent =>
           let (ps, seen) := st.locationsIn known n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map below, seen)
@@ -85,11 +90,12 @@ def HeaderInfo.locOf (h : HeaderInfo) (choice : String) : Option HeaderLoc :=
   h.summaries.findSome? fun (r, ls) => ls.find? fun l => h.choiceName r l.root == choice
 
 /-- What a change of `row` below a reference at the location changes: the
-row's place below the location's (`ReferentPlace.changed`), or all of the
-known prefix. -/
+row's place below the location's (`ReferentPlace.changed`), and below a known
+prefix that place under any value at or below the prefix [STATE-5]. -/
 def HeaderLoc.changed (l : HeaderLoc) (row : RowRegion) : Option (String × ChangedPlace) :=
-  if l.cover then some (l.root, { path := l.path })
-  else (({ root := l.root, path := l.storage, elements := l.mode.isSome } : ReferentPlace).changed row).map fun c =>
-    (l.root, { c with path := c.path.map fun | .index _ => SStep.index "*" | step => step })
+  let base := if l.cover then shapeStorage l.suffix else l.storage
+  (({ root := l.root, path := base, elements := l.mode.isSome } : ReferentPlace).changed row).map fun c =>
+    let c := { c with path := c.path.map fun | .index _ => SStep.index "*" | step => step }
+    (l.root, if l.cover then c.belowAny l.storage else c)
 
 end Kernel
