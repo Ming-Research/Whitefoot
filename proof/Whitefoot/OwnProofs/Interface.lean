@@ -1530,6 +1530,10 @@ structure RowAccess (d : RowRun C P Ty) where
   advance : RowAdvance d.st.reach row before access added next after
   rest : execRow d.st.reach next after (prior ++ added) = .ok d.store d.events d.ctl
 
+/-- The number of bytes each key has in the step, which its accesses read
+one by one (`keyAccesses`). -/
+abbrev RowRun.widths (d : RowRun C P Ty) : KeyWidths := keyWidths (d.R.val d.m d.f)
+
 /-- The access index counts only accesses. In the static list it falls
 inside the event after `pre`, at the offset given by `left`. The access is at
 a place a location of that static access selects (`accessMatches`), and at
@@ -1541,8 +1545,8 @@ def RowAccess.Matched {d : RowRun C P Ty} (x : RowAccess d) : Prop :=
   ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty))
       (left : List (SAccess Ty)) (sa : SAccess Ty) (right : List (SAccess Ty)),
     d.node.evs = pre ++ e :: post ∧
-    evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
-    (RowEvent.accesses x.prior).length = (nodeAccesses c d.input pre).length + left.length ∧
+    evAccesses d.widths c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
+    (RowEvent.accesses x.prior).length = (nodeAccesses d.widths c d.input pre).length + left.length ∧
     accessMatches d.R.tc (d.R.val d.m d.f) d.m.store x.before d.f.act d.ctl.pendingDest x.access sa = true ∧
     accessHeld c (d.R.val d.m d.f) d.m.store x.before (d.R.rootTy d.st.frames x.before) d.f.act x.prior x.access sa = true
 
@@ -1565,7 +1569,7 @@ agree. The continuation fixes the records to this execution. -/
 def RowRun.boundary (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent) :
     Prop :=
   pre <+: d.node.evs ∧
-  (RowEvent.accesses prior).length = (nodeAccesses d.context d.input pre).length ∧
+  (RowEvent.accesses prior).length = (nodeAccesses d.widths d.context d.input pre).length ∧
   ∃ row, RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s prior ∧
     execRow d.st.reach row s prior = .ok d.store d.events d.ctl
 
@@ -1701,8 +1705,8 @@ def RowAccess.SharesCover {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty) 
   ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty))
       (left : List (SAccess Ty)) (sa : SAccess Ty) (right : List (SAccess Ty)),
     d.node.evs = pre ++ e :: post ∧
-    evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
-    (RowEvent.accesses x.prior).length = (nodeAccesses c d.input pre).length + left.length ∧
+    evAccesses d.widths c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
+    (RowEvent.accesses x.prior).length = (nodeAccesses d.widths c d.input pre).length + left.length ∧
     ∃ (a a' : RPlace Ty) (t : Nat × String) (s s' : List (StepR Ty)),
       Loc.cover a t s ∈ sa.locs ∧ Loc.cover a' t s' ∈ h.targets
 
@@ -2142,7 +2146,7 @@ def RowRun.endTake (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (s : Store) (prior : List RowEvent) : Prop :=
   let a := d.captures pre
   let val := d.R.val d.m d.f
-  let n := a.accesses + (resolveAccesses d.context a.input p).length
+  let n := a.accesses + (resolveAccesses d.widths d.context a.input p).length
   ∃ (t : Ty) (q : Place) (last : Sel) (len head cap take shorten put : Access),
     d.b.placeTy d.R.tc p = some t ∧
     resolvePlaceWith (formationStep d.R.tc val s) d.b (formationStore d.m.store s d.f.act p.root)
@@ -2163,7 +2167,7 @@ def RowRun.prefixFacts (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store)
   d.snapshot a.accesses = some s ∧
   (∀ name ∈ pre.flatMap Ev.boundRefs, (boundSoFar d.f.act prior).lookup name = a.refs.lookup name) ∧
   (∀ tail, d.node.evs = pre ++ tail →
-    nodeAccesses c d.input d.node.evs = nodeAccesses c d.input pre ++ nodeAccessesFrom c a.index a.input tail) ∧
+    nodeAccesses d.widths c d.input d.node.evs = nodeAccesses d.widths c d.input pre ++ nodeAccessesFrom d.widths c a.index a.input tail) ∧
   (∀ e post, d.node.evs = pre ++ e :: post →
     d.formations pre e s prior ∧
     (post = [] → a.input = stateBeforeLast c d.input d.node.evs) ∧
@@ -2175,7 +2179,7 @@ def RowAccess.atEvent {d : RowRun C P Ty} (x : RowAccess d) (pre : List (Ev Ty))
     (e : Ev Ty) (sa : SAccess Ty) : Prop :=
   let a := d.captures pre
   ∃ (post : List (Ev Ty)) (left right : List (SAccess Ty)), d.node.evs = pre ++ e :: post ∧
-    evAccesses d.context a.input pre.length e = left ++ sa :: right ∧
+    evAccesses d.widths d.context a.input pre.length e = left ++ sa :: right ∧
     (RowEvent.accesses x.prior).length = a.accesses + left.length
 
 /-- The checked operand and its projection for comparisons select the
@@ -2226,8 +2230,8 @@ def RowRun.prefixPosition (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store)
   a.index = pre.length ∧ a.accesses = (RowEvent.accesses prior).length ∧
   a.input = pre.foldl (fun st e => (evStep d.context st e).1) d.input ∧
   d.snapshot a.accesses = some s ∧
-  (∀ tail, d.node.evs = pre ++ tail → nodeAccesses d.context d.input d.node.evs =
-    nodeAccesses d.context d.input pre ++ nodeAccessesFrom d.context a.index a.input tail) ∧
+  (∀ tail, d.node.evs = pre ++ tail → nodeAccesses d.widths d.context d.input d.node.evs =
+    nodeAccesses d.widths d.context d.input pre ++ nodeAccessesFrom d.widths d.context a.index a.input tail) ∧
   (∀ e, d.node.evs = pre ++ [e] → a.input = stateBeforeLast d.context d.input d.node.evs)
 
 /-- The first four clauses of `factsAt`, for the static access with
@@ -2246,8 +2250,8 @@ def RowRun.preparedAt (d : RowRun C P Ty) (pre : List (Ev Ty)) (fn : Nat)
     (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String) : Prop :=
   let a := d.captures pre
   let operands := args.flatMap fun
-    | .own l => leafAccesses d.context a.input l
-    | .ref p => resolveAccesses d.context a.input p
+    | .own l => leafAccesses d.widths d.context a.input l
+    | .ref p => resolveAccesses d.widths d.context a.input p
   let start := a.accesses + operands.length
   let stop := (d.captures (pre ++ [.call fn args writes dest true])).accesses
   stop = start + args.length ∧
@@ -2300,8 +2304,8 @@ def RowTailSelections : Prop :=
     let rt := d.R.rootTy d.st.frames
     let call := Ev.call fn args writes dest true
     let offset := fun (xs : List (Arg Ty)) => a.accesses + (xs.flatMap fun
-      | .own l => leafAccesses d.context a.input l
-      | .ref p => resolveAccesses d.context a.input p).length
+      | .own l => leafAccesses d.widths d.context a.input l
+      | .ref p => resolveAccesses d.widths d.context a.input p).length
     d.node.evs = pre ++ call :: post → d.boundary pre s prior →
     d.ctl.pendingDest = [] ∧
     ∀ (i : Nat) (name : String) (t : Ty), d.b.params[i]? = some (name, t, .ref) →

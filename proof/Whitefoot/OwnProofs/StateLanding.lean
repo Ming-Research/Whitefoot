@@ -721,7 +721,8 @@ theorem found_valid {hs : List (Holder Ty)} {r : String}
 theorem access_valid {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {r : String}
     (h : accessRejection c st p = none) (hh : holderOf c p = some r) :
     ∃ g, st.holders.find? (·.name == r) = some g ∧ g.invalid = none := by
-  unfold accessRejection at h
+  replace h := access_placed h
+  unfold placeRejection at h
   split at h
   · cases h
   · rw [hh] at h

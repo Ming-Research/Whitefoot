@@ -16,6 +16,8 @@ from the classification of the edit the matched static access gives.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace RowKept
 
 variable {Ty : Type} {s t : Store} {p q : Place}
@@ -1483,9 +1485,10 @@ selection does not step through: the access writes no place the selection
 is read at (`wordsKept`).
 -/
 
-/-- A static access with no written place selects whole bindings. -/
+/-- A static access with no written place selects whole bindings, unless it
+reads the bytes of a key. -/
 def Bound (sa : SAccess Ty) : Prop :=
-  sa.place = none → ∀ l ∈ sa.locs, ∃ y, l = bindingLoc y
+  sa.place = none → sa.kind ≠ .read → ∀ l ∈ sa.locs, ∃ y, l = bindingLoc y
 
 def AllBound (xs : List (SAccess Ty)) : Prop := ∀ sa ∈ xs, Bound sa
 
@@ -1524,53 +1527,34 @@ theorem AllBound.map {α : Type} {xs : List α} {f : α → SAccess Ty}
 
 omit [DecidableEq Ty] in
 theorem bound_placed {k : AccessKind} {ls : List (Loc Ty)} {u : Bool} {p : RPlace Ty} :
-    Bound ⟨k, ls, u, some p⟩ := fun h => by simp at h
+    Bound ⟨k, ls, u, some p, none⟩ := fun h => by simp at h
 
 omit [DecidableEq Ty] in
 theorem bound_binding {k : AccessKind} {u : Bool} {y : String} :
-    Bound (Ty := Ty) ⟨k, [bindingLoc y], u, none⟩ := fun _ _ hl => ⟨y, List.mem_singleton.mp hl⟩
+    Bound (Ty := Ty) ⟨k, [bindingLoc y], u, none, none⟩ := fun _ _ _ hl => ⟨y, List.mem_singleton.mp hl⟩
 
 omit [DecidableEq Ty] in
-theorem bound_empty {k : AccessKind} {u : Bool} : Bound (Ty := Ty) ⟨k, [], u, none⟩ :=
-  fun _ _ hl => by cases hl
+theorem bound_empty {k : AccessKind} {u : Bool} : Bound (Ty := Ty) ⟨k, [], u, none, none⟩ :=
+  fun _ _ _ hl => by cases hl
 
 omit [DecidableEq Ty] in
 theorem bound_word (ls : List (Loc Ty)) (p : RPlace Ty) (n : Nat) : Bound (wordRead ls p n) :=
   fun h => by simp [wordRead] at h
 
 omit [DecidableEq Ty] in
-theorem bound_sym (b : Body Ty) (i : Sym) : AllBound (symRead b i) := by
-  unfold symRead
-  split
-  · exact .cons bound_binding .nil
-  · exact .nil
+theorem bound_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AllBound (resolveAccesses kw c st p) :=
+  fun _ h _ nonread => absurd (resolveAccesses_read h) nonread
 
 omit [DecidableEq Ty] in
-theorem bound_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AllBound (resolveAccesses c st p) := by
-  unfold resolveAccesses
-  dsimp only
-  refine .append ?_ (.flatMap fun n _ => ?_)
-  all_goals
-    try dsimp only
-    repeat' first
-      | exact AllBound.nil
-      | exact bound_sym _ _
-      | exact bound_word _ _ _
-      | exact bound_binding
-      | refine AllBound.append ?_ ?_
-      | refine AllBound.cons ?_ ?_
-      | split
-
-omit [DecidableEq Ty] in
-theorem bound_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) : AllBound (leafAccesses c st l) := by
+theorem bound_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) : AllBound (leafAccesses kw c st l) := by
   cases l with
   | lit => exact .nil
   | use p mode =>
     cases mode <;> simp only [leafAccesses] <;> exact .append (bound_resolve c st p) (.cons bound_placed .nil)
 
 theorem bound_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
-    AllBound (evAccesses c st k e) := by
-  have leaves (ls : List (Leaf Ty)) : AllBound (ls.flatMap (leafAccesses c st)) :=
+    AllBound (evAccesses kw c st k e) := by
+  have leaves (ls : List (Leaf Ty)) : AllBound (ls.flatMap (leafAccesses kw c st)) :=
     .flatMap fun l _ => bound_leaf c st l
   cases e <;> simp only [evAccesses]
   all_goals
@@ -1588,7 +1572,7 @@ theorem bound_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
       | (refine AllBound.map ?_; intro _ _)
       | (refine AllBound.flatMap ?_; intro _ _)
       | split
-      | (intro hn _ hl; simp_all)
+      | (intro hn _ _ hl; simp_all)
 
 /-- A written place whose last step is a measure is the word of a storage
 the place before it selects. -/
@@ -1645,8 +1629,9 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
     have mem : sa ∈ left ++ sa :: right := by simp
     rw [← hacc] at mem
     simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at hmatch
-    obtain ⟨_, l, hl, hcon, _⟩ := hmatch
-    obtain ⟨y, rfl⟩ := bound_event _ _ _ e sa mem hp l hl
+    obtain ⟨⟨⟨kind, _⟩, _⟩, l, hl, hcon, _⟩ := hmatch
+    have nread' : sa.kind ≠ .read := fun h => rd ((beq_iff_eq.mp kind).trans h)
+    obtain ⟨y, rfl⟩ := bound_event _ _ _ e sa mem hp nread' l hl
     have place : x.access.place = Place.binding d.f.act y := by
       simp [concretizesB, bindingLoc, concretize, rootSel, Sel.places, Loc.known,
         formationStore] at hcon

@@ -100,28 +100,14 @@ summaries. -/
 structure Avoids (entering : State σ) (h : HeaderInfo) (y : String) : Prop where
   version : ∀ r, (r ∈ h.overlayRoots ∨ r ∈ h.summaries.map (·.1)) → versionName h r ≠ y
   index : ∀ k ∈ h.indices, k ≠ y
-  input : ∀ r ts, (r, ts) ∈ h.summaries → ∀ k ∈ h.summaryInputNames entering r ts, k ≠ y
+  input : ∀ r ts, (r, ts) ∈ h.summaries → ∀ k ∈ h.choiceNames r ts, k ≠ y
   summary : ∀ r ts, (r, ts) ∈ h.summaries → h.summaryName r ≠ y
 
 theorem headerBases_grows {entering : State σ} {h : HeaderInfo} {y : String} (av : Avoids entering h y) :
     Grows y (h.overlayRoots.foldl (versionStep entering h) entering) (headerBases entering h) := by
   unfold headerBases
   dsimp only
-  refine Grows.trans (Grows.owns (ty := σ.int 64 false) h.indices av.index _) (Grows.fold _ ?_ _)
-  intro st x hx
-  obtain ⟨r, ts⟩ := x
-  dsimp only
-  have hin := av.input r ts hx
-  unfold HeaderInfo.summaryInputNames at hin
-  generalize h.selectorNames entering r ts = q at hin ⊢
-  obtain ⟨positions, parents⟩ := q
-  dsimp only at hin ⊢
-  have h1 := Grows.owns (ty := σ.int 64 false) positions
-    (fun k hk => hin k (List.mem_append_left _ (List.mem_append_left _ hk))) st
-  split
-  · exact h1
-  · exact h1.trans (Grows.ownsEach _ parents
-      (fun k hk => hin k (List.mem_append_left _ (List.mem_append_right _ hk))) _)
+  exact Grows.owns (ty := σ.int 64 false) h.indices av.index _
 
 theorem headerSummaries_grows {entering : State σ} {h : HeaderInfo} {y : String} (av : Avoids entering h y) :
     Grows y (headerBases entering h) (headerSummaries entering h) := by
@@ -132,14 +118,10 @@ theorem headerSummaries_grows {entering : State σ} {h : HeaderInfo} {y : String
   obtain ⟨r, ts⟩ := x
   dsimp only
   have hin := av.input r ts hx
-  unfold HeaderInfo.summaryInputNames at hin
-  generalize h.selectorNames entering r ts = q at hin
-  obtain ⟨positions, parents⟩ := q
-  dsimp only at hin
   split
   · refine Grows.trans (Grows.trans (Grows.trans (Grows.owns _ ?_ _) (Grows.addValue _ _ _ (av.summary r ts hx)))
       (Grows.addNode _ _ _ (av.version r (Or.inr (List.mem_map.2 ⟨(r, ts), hx, rfl⟩))))) (Grows.setRoot y _ _ _)
-    exact fun k hk => hin k (List.mem_append_right _ hk)
+    exact hin
   · exact Grows.refl y st
 
 theorem header_grows {entering : State σ} {h : HeaderInfo} {y : String} (av : Avoids entering h y) :
@@ -259,16 +241,7 @@ theorem headerBases_roots (entering : State σ) (h : HeaderInfo) :
     fun l k ty st => foldl_preserves State.roots (fun s key => addNode_roots s key k (ty key)) l st
   unfold headerBases
   dsimp only
-  refine (foldl_preserves State.roots ?_ _ _).trans (hnodes h.indices _ (fun _ => σ.int 64 false) _)
-  intro st x
-  obtain ⟨r, ts⟩ := x
-  dsimp only
-  generalize h.selectorNames entering r ts = q
-  obtain ⟨positions, parents⟩ := q
-  dsimp only
-  split
-  · exact hnodes positions _ (fun _ => σ.int 64 false) _
-  · exact (hnodes parents _ (h.parentTy entering r ts _) _).trans (hnodes positions _ (fun _ => σ.int 64 false) _)
+  exact hnodes _ _ _ _
 
 theorem foldl_roots {α : Type} {g : State σ → String × α → State σ}
     (hg : ∀ st x, ∀ rv ∈ (g st x).roots, x.1 = rv.1 ∨ rv ∈ st.roots) :

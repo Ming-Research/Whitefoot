@@ -290,13 +290,13 @@ def refusals (L : Lowered) (env : Env) (vals : Vals) (m : Machine Pt) (st : Stra
     let accs := RowEvent.accesses evs
     let root := stackRootTy L.prog (fun p : Pt => some p) st.frames
     let checks : List (String × Bool) :=
-      [("accesses", accessesHeld c val m.store before root f.act evs (nodeAccesses c st0 node.evs) &&
-          accessesMatch c.tc val m.store before f.act ctl.pendingDest accs (nodeAccesses c st0 node.evs)),
+      [("accesses", accessesHeld c val m.store before root f.act evs (nodeAccesses (keyWidths val) c st0 node.evs) &&
+          accessesMatch c.tc val m.store before f.act ctl.pendingDest accs (nodeAccesses (keyWidths val) c st0 node.evs)),
        ("control", controlMatches c fn L.prog (fun p : Pt => some p) val st0 node.evs store f.act ctl),
        ("arguments", callArgsMatch c L.prog val store f.act st0 node.evs evs ctl),
        ("results", openStateFit c m.store store f.act node ctl &&
           fitsAfter c store f.act st0 node.evs ctl.pendingDest &&
-          pendingFit c store st0 node.evs ctl.pendingDest && writesMatchSources c before accs st0 node.evs ctl),
+          pendingFit c store st0 node.evs ctl.pendingDest && writesMatchSources (keyWidths val) c before accs st0 node.evs ctl),
        ("values", controlValuesFit env c val L.prog node store m f ctl),
        ("handles", (ctl.hostHandles env f.origin (m.counts f.origin) store).isEmpty)]
     let failing := checks.filterMap fun (n, ok) => if ok then none else some n
