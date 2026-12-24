@@ -4,6 +4,7 @@ import Whitefoot.ConcurrencyProof.MemberLineage
 import Whitefoot.ConcurrencyProof.Separation
 import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.HappensBefore
+import Whitefoot.OwnProofs.ConstantsKept
 
 /-!
 # The orders between strands and on bindings (#1930)
@@ -16,6 +17,12 @@ ends at a context. If the two contexts differ, one of them contains one strand
 and not the other. If they are one, either a strand is above the other or two
 members of one starter are, and the starter's trace orders the two members'
 strands, unless they are siblings at a site whose permission was taken.
+
+On a binding, `StartedStrandIsolated` and `PermissionSeparates` exclude the two
+cases without an order. No access writes a named constant
+(`reaches_spares_constants`). An activation a step begins is reached from the
+strand that steps or from the context it starts, so what the strand used
+before comes first.
 -/
 
 namespace Kernel
@@ -315,12 +322,12 @@ whose origin prefixes `o` or is a child of it, as a joined member's is. -/
 def Near (e : Event) : Prop :=
   ∀ acc, e.kind = .access acc → ∃ q, Lineage.Local (e.origin ++ [q]) acc.place
 
-theorem near_of_trace (own : StrandTrace.EventsOwn) {src : StepSource} {ids : List StrandId}
+theorem near_of_trace {src : StepSource} {ids : List StrandId}
     (step : stepAt c env u src = some n) (made : Trace (u.originOf src.concerns) ids u n)
     (kids : ∀ x ∈ ids, Child u (u.originOf src.concerns) x) : ∀ e ∈ stepEvents u n, Near e := by
   intro e he acc kind
   have reached := made.events he
-  rcases own C P c env u n src step e he with ⟨_, origin, _⟩ | ⟨_, v, other⟩
+  rcases StepEvents.source step he with ⟨_, origin, _⟩ | ⟨_, v, other⟩
   · rw [kind] at reached
     rw [origin]
     rcases reached with here | ⟨x, hx, below⟩
@@ -338,7 +345,7 @@ theorem mem_old_or_new (pre : u.trace.toList <+: n.trace.toList) (h : e ∈ n.tr
   exact List.mem_append.mp h
 
 /-- The accesses of an execution that has not ended. -/
-theorem near_open (own : StrandTrace.EventsOwn) (steps : Preserves c env n)
+theorem near_open (steps : Preserves c env n)
     (reach : Reaches c env (Machine.start c) u) :
     Reaches c env u n → ∀ e ∈ u.trace.toList, Near e := by
   refine reaches_invariant (c := c) (env := env)
@@ -351,10 +358,10 @@ theorem near_open (own : StrandTrace.EventsOwn) (steps : Preserves c env n)
     rcases mem_old_or_new pre he with old | new
     · exact ih path e old
     · obtain ⟨ids, made, _, kids, _⟩ := (steps a b src before step rest (steps.state ⟨before, path⟩)).locality
-      exact near_of_trace own step made kids e new
+      exact near_of_trace step made kids e new
 
 /-- The step that ends an execution makes accesses only in its row. -/
-theorem near_end (own : StrandTrace.EventsOwn) {src : StepSource} (reach : Reaches c env (Machine.start c) u)
+theorem near_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
     (step : stepAt c env u src = some n) (running : u.ended = none) (ended : n.ended ≠ none)
     (state : State c env u u) (rows : RowsStayLocalIn c env n) : ∀ e ∈ stepEvents u n, Near e := by
   have made : Trace (u.originOf src.concerns) [] u n := by
@@ -411,11 +418,11 @@ theorem near_end (own : StrandTrace.EventsOwn) {src : StepSource} (reach : Reach
               · cases List.mem_singleton.mp hk
                 trivial)
           exact ⟨es, grown, fine⟩
-  exact near_of_trace own step made (fun _ h => by cases h)
+  exact near_of_trace step made (fun _ h => by cases h)
 
 /-- Each access of an execution that meets the premises of
 `ChapterTwelveRaceFree` is near its origin. -/
-theorem near {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} (own : StrandTrace.EventsOwn)
+theorem near {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
     (permitted : PermittedChoice J V env) (reach : Reaches c env (Machine.start c) n)
     (faithful : StepsFaithful c env J V den n) : ∀ e ∈ n.trace.toList, Near e := by
   have steps {u : Machine P} (faithful : StepsFaithful c env J V den u) (running : u.ended = none) :
@@ -425,7 +432,7 @@ theorem near {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} (own : St
     exact turn.row faithful.stayLocal faithful.sites permitted (Lineage.controls c env running) mode
       pending run
   cases ended : n.ended with
-  | none => exact near_open own (steps faithful ended) reach (.refl _)
+  | none => exact near_open (steps faithful ended) reach (.refl _)
   | some v =>
     have done : n.ended ≠ none := by rw [ended]; exact Option.some_ne_none v
     obtain ⟨u, src, before, last, running⟩ := Invariants.endedBy reach done
@@ -433,8 +440,8 @@ theorem near {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} (own : St
     have keeps := steps (MemberRestriction.faithful path faithful) running
     intro e he
     rcases mem_old_or_new (prefix_of_reaches before path.2) he with old | new
-    · exact near_open own keeps before (.refl _) e old
-    · exact near_end own before last running done (keeps.state ⟨before, .refl _⟩) faithful.stayLocal e new
+    · exact near_open keeps before (.refl _) e old
+    · exact near_end before last running done (keeps.state ⟨before, .refl _⟩) faithful.stayLocal e new
 
 /-! ## An activation a step begins -/
 
@@ -469,20 +476,19 @@ theorem one_edge {i j : Nat} (h : o ++ [i] <+: x) (h' : o ++ [j] <+: x) : i = j 
 
 end
 
-/-- No access writes a named constant's root. -/
-def ConstantsUnwritten : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P), Reaches c env (Machine.start c) m →
-    ∀ e ∈ m.trace.toList, ∀ a, e.kind = .access a → a.writes = true → ∀ x, a.place.root ≠ .constant x
-
 end StrandOrder
 
 open StrandTrace StrandOrder Lineage in
-theorem strandsOrdered_of (own : StrandTrace.EventsOwn) : StrandsOrdered := by
+/-- Of two uses, the earlier happens before the later, or a context separates
+their strands, or two members of a taken site made them. -/
+theorem strandsOrdered : StrandsOrdered := by
   intro C P _ c env m reach i j e e' lt hi hj use use'
-  exact StrandOrder.ordered (StrandTrace.logged own reach) lt hi hj use use'
+  exact StrandOrder.ordered (StrandTrace.logged reach) lt hi hj use use'
 
 open StrandTrace StrandOrder Lineage in
-theorem activationsOrdered_of (own : StrandTrace.EventsOwn) : ActivationsOrdered := by
+/-- What a strand used before or in the step that begins an activation happens
+before each access to a binding of it. -/
+theorem activationsOrdered : ActivationsOrdered := by
   intro C P Q _ c env J V den m m' n src act _ permitted values reach step rest faithful old new
     i j e e' a name lt early hi hj strand use kind root
   have reach' : Reaches c env (Machine.start c) m' := reach.tail step
@@ -496,11 +502,11 @@ theorem activationsOrdered_of (own : StrandTrace.EventsOwn) : ActivationsOrdered
     split at step <;> try contradiction
     cases step
     exact old new
-  obtain ⟨x, X, mv⟩ := moves own reach step live
+  obtain ⟨x, X, mv⟩ := moves reach step live
   have running : m.originOf src.concerns = x.origin := by simp [Machine.originOf, mv.before]
   have born := begun_origin reach step old new
   rw [running] at born
-  have log := logged own reachN
+  have log := logged reachN
   have grown := growth reach (.step _ _ _ _ step rest)
   have ownN := grown.owner mv.owner
   have use' : e'.kind.isUse = true := by rw [kind]; rfl
@@ -541,7 +547,7 @@ theorem activationsOrdered_of (own : StrandTrace.EventsOwn) : ActivationsOrdered
     rcases mv.each z z₁ other hz₁ with was | ⟨none, arrived⟩
     · exact absurd ⟨z₁, was⟩ absent
     obtain ⟨p, d, _, hp, starts, by', _, later, after⟩ :=
-      mv.arrival (logged own reach) other none (foundId hz₁) arrived
+      mv.arrival (logged reach) other none (foundId hz₁) arrived
     have pre := prefix_of_reaches reach' rest
     have hp' : n.trace[p]? = some d := (getElem?_of_prefix pre (StrandTrace.inside hp)).trans hp
     have first : i < p := by
@@ -564,7 +570,7 @@ theorem activationsOrdered_of (own : StrandTrace.EventsOwn) : ActivationsOrdered
     have home := log.homes i e hi (live_of use)
     have home' := log.homes j e' hj (live_of use')
     have inside : z <+: src.concerns := strand ▸ home.longest z ⟨y, hy⟩ pre
-    obtain ⟨q, reachable⟩ := near own permitted reachN faithful e' mem' a kind
+    obtain ⟨q, reachable⟩ := near permitted reachN faithful e' mem' a kind
     have sub : act.1 <+: e'.origin ++ [q] := reachable act name root
     obtain ⟨o, l, l', ez, ez', far⟩ := taken_edges reachN mem mem'' taken taken' origin site diff
     rcases lastChild (chain (above inside) sub) with below | edge
@@ -597,7 +603,8 @@ theorem activationsOrdered_of (own : StrandTrace.EventsOwn) : ActivationsOrdered
       exact (nested log hy is .self hj hi use' starter.symm (strand.trans self.symm)).2 lt
 
 open StrandTrace StrandOrder in
-theorem bindingsOrdered_of (own : StrandTrace.EventsOwn) (kept : ConstantsUnwritten) : BindingsOrdered := by
+/-- A step leaves no race on a binding or a named constant. -/
+theorem bindingsOrdered : BindingsOrdered := by
   intro C P Q _ c env J V den m m' src separation permitted values reach step faithful _ _
     i j e a lt _ hi kind root clash
   have reach' : Reaches c env (Machine.start c) m' := reach.tail step
@@ -631,7 +638,7 @@ theorem bindingsOrdered_of (own : StrandTrace.EventsOwn) (kept : ConstantsUnwrit
   | binding act name =>
     have use : e.kind.isUse = true := by rw [kind]; rfl
     have use' : e'.kind.isUse = true := by rw [kind']; rfl
-    rcases ordered (logged own reach') lt hi hj use use' with before | ⟨x, ne, context, sep⟩ | apart
+    rcases ordered (logged reach') lt hi hj use use' with before | ⟨x, ne, context, sep⟩ | apart
     · exact before
     · have iso := startedStrandIsolated C P c env m' values reach' faithful.stayLocal x e a act.1 act.2 name
         ne context mem kind place
@@ -657,8 +664,8 @@ theorem bindingsOrdered_of (own : StrandTrace.EventsOwn) (kept : ConstantsUnwrit
       cases none
   | constant x =>
     rcases Bool.or_eq_true_iff.mp writes with w | w
-    · exact absurd place (kept C P c env m' reach' e mem a kind w x)
-    · exact absurd (same.trans place) (kept C P c env m' reach' e' mem' a' kind' w x)
+    · exact absurd place (reaches_spares_constants reach' mem kind w x)
+    · exact absurd (same.trans place) (reaches_spares_constants reach' mem' kind' w x)
   | _ => rw [place] at root; exact root.elim
 
 end Kernel

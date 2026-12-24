@@ -2488,26 +2488,38 @@ uses, and each use before a later end of the object's life.
 items of their own (#1930, #1931, #1932), which can be proved at once.
 
 The table lists each statement, what it says, and which statement gives each
-step of its argument. The arguments are proposals: no proof of them is
-written.
+step of its argument. The first three are proved (`StrandOrder.lean`); the
+arguments of the other three are proposals.
 
 | Statement | Says | Argument, with what gives each step |
 | --- | --- | --- |
-| `StrandsOrdered` | of two uses, the earlier happens before the later, or a started context contains one strand and not the other, or the two are `Apart` | an invariant of the trace and the strand tree. Two contexts are separated by the one that does not prefix the other. A starter's use comes before its site, and so before a member's (`start`), or after the join, and so after it (`join`): `MembersJoinedByStarter`, proved. |
-| `ActivationsOrdered` | what a strand used before or in the step that begins an activation happens before each access to a binding of it | a strand outside the context that contains the activation has no access: `StartedStrandIsolated`. A strand inside it that is not the starter begins with that step or later: `StrandsOrdered`'s invariant, and the `start` event. |
-| `BindingsOrdered` | a step leaves no race on a binding or a named constant | `StrandsOrdered` leaves two cases. A context that separates the strands: `StartedStrandIsolated` puts the binding on one side. Two taken members: `PermissionSeparates`; the exception for an object's release is of no binding. No access writes a constant. |
+| `StrandsOrdered` | of two uses, the earlier happens before the later, or a started context contains one strand and not the other, or the two are `Apart` | proved. Climb from each strand through the starters of members (`Under`); each climb ends at a context. Two contexts are separated by the one that does not prefix the other. Under one context, one strand is above the other or two members of one starter are. The facts of `StrandTrace.Log` below then give the `start`s down to a strand and the `join`s up from it. |
+| `ActivationsOrdered` | what a strand used before or in the step that begins an activation happens before each access to a binding of it | proved. Where a context separates the strands, `StartedStrandIsolated` leaves only the context the step starts, whose `start` follows the step's uses and comes before every event below it. Two taken members do not occur: an access to a binding of the activation is made from an origin that extends the activation's, or by the join that reads a member's copy (`StrandOrder.near`). It does not take `PermissionSeparates`. |
+| `BindingsOrdered` | a step leaves no race on a binding or a named constant | proved. `StrandsOrdered` leaves two cases. A context that separates the strands: `StartedStrandIsolated` puts the binding on one side. Two taken members: `PermissionSeparates`; the exception for an object's release is of no binding. No access writes a constant: `reaches_spares_constants`. |
 | `StatesOrdered` | a step leaves no race on a shared object's state | within one statement: `StrandsOrdered` and `PermissionSeparates`. Two statements: `AtomicExclusive`, then `atomicEnd` before the later `atomicEffect`. The creation before a statement's begin, or before the last handle's end, both of earlier steps: the assumed `HandlesInOrder`. The last end of a handle, the end of life and the release: the direct order of the first two, and one strand for the last two. |
 | `HandlesOrdered` | a step keeps `HandlesInOrder` | follow each handle by the position that holds it. A step puts a handle of `o` only where it took or shared one or created `o`: `HandlesCountedIn` before and after the step, with `FrameWrites` and `FrameRecords`, proved. A handle in a binding is reached by accesses that `BindingsOrdered` orders; one in a state, by those that `StatesOrdered` orders; one passed as an argument, by `ActivationsOrdered`; a result of a joined strand, by the `join`. The last handle's end comes before the end of life by the direct order. |
 | `FrozenWordsOrdered` | a step leaves no race on a frozen object's value or a word | the only write of a frozen value after its creation is its release: the creation and the end of life are ordered with every read by `HandlesOrdered`, and the release follows the end of life on its strand. No read comes between those two: `HandleSources`, in `StepsFaithful`, asks a live object with a positive count at each read. `HandlesInOrder` does not say it (`lateGuardRace`). Two accesses of a word that are both shared effects have the shared order; a word's creation and release are as for a frozen value. |
 
-Three facts a part has to prove for itself, since no statement of
+`StrandTrace.Log` holds at every machine an execution reaches (`logged`), and
+the other two parts may use it. It says of each strand `w` but the root:
+
+- the start of `w` comes before each event of `w`;
+- for a member of a taken site, its starter recorded that start, and either
+  is joining `w` still, or recorded the join after the last event of `w`, which
+  has completed;
+- between that start and that join, or the end of the trace, the starter
+  makes no use and starts only `w` and its siblings;
+- the strand that recorded an event is the longest that prefixes the event's
+  origin.
+
+No access an execution records writes a named constant
+(`reaches_spares_constants`, `OwnProofs/ConstantsKept.lean`). `StepWalk` says
+for it that the events a step appends apart from its named operations write no
+place.
+
+Two facts a part has to prove for itself, since no statement of
 `theorems.txt` gives them:
 
-- No access writes a named constant (R2a). `Access.admitted` refuses it for a
-  row. `reaches_keeps_constants` says that no constant's value changes and not
-  that the trace holds no such access, and `StepWalk` lets a step record any
-  event that names no object. The fact needs a walk that bounds the recorded
-  accesses, which #829 plans to add to `StepWalk`.
 - The order from an object's count of handles to its `handleEnd` events (R2c).
   `ReleaseTrace` has it of a realized program only.
 - A handle inside a frozen value (R2c), by induction on `SelectsHandle`.

@@ -1103,7 +1103,7 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
         exact (h.same (by rw [Machine.dropActivation_strands, Machine.emit_strands])).set hid
   row := fun h _ => h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := fun h _ hid _ _ _ _ _ => h.set hid
-  emit := fun h _ => h.same (Machine.emit_strands _ _ _)
+  emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
   drop := fun h _ => h.same rfl
   write := fun h ok => h.same (lifecycleWrite_strands ok)

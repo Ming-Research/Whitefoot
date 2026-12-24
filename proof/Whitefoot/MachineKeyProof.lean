@@ -317,7 +317,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
     (by rw [claims_walks, emit_walks])
   set := fun k hs _ _ _ _ _ src h => Fixed.set rows h (k h) hs src
-  emit := fun k _ h => (k h).emit _ _
+  emit := fun k _ _ h => (k h).emit _ _
   ended := fun k h => (k h).keep rfl rfl
   drop := fun k _ h => (k h).keep rfl rfl
   write := fun k ok h => (k h).keep (lifecycleWrite_strands ok) (write_walks ok)

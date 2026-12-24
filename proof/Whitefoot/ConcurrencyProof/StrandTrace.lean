@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.StepCounts
+import Whitefoot.ConcurrencyProof.StepEvents
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.RaceByEvents
 
@@ -350,15 +351,6 @@ theorem join_shape (rec : u.record = true) (step : stepBy c env u s = some n)
       · cases raw
   | _ => rw [mode] at joins; cases joins
 
-/-- Every event of a step is made by the strand the step concerns at its
-running origin, or is the host's termination. -/
-def EventsOwn : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (a n : Machine P) (src : StepSource),
-    stepAt c env a src = some n → ∀ e ∈ stepEvents a n,
-      (e.strand = src.concerns ∧ e.origin = a.originOf src.concerns ∧
-        ∃ x, a.strand? src.concerns = some x) ∨
-      (e.strand = [] ∧ ∃ v, e.kind = .hostTermination v)
-
 theorem joinsFirst (rec : u.record = true) (step : stepAt c env u src = some n) (live : src ≠ .terminate)
     (look : u.strand? src.concerns = some x) (pending : x.pending = []) (joins : x.mode.joins w = true) :
     (∀ z, u.strand? w = some z → z.completed = true) ∧
@@ -392,7 +384,7 @@ theorem joinsFirst (rec : u.record = true) (step : stepAt c env u src = some n) 
       exact ⟨_, rfl⟩
 
 /-- A step other than the host's termination, as a `Move`. -/
-theorem moves (own : EventsOwn) (reach : Reaches c env (Machine.start c) u)
+theorem moves (reach : Reaches c env (Machine.start c) u)
     (step : stepAt c env u src = some n) (live : src ≠ .terminate) :
     ∃ x X, Move u n src.concerns x X := by
   have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
@@ -419,7 +411,7 @@ theorem moves (own : EventsOwn) (reach : Reaches c env (Machine.start c) u)
   refine ⟨x, X, ⟨rel.trace, rel.members, fun i e new hi => ?_, fun t z eq hz => ?_, kept,
     fun t p w eq hp pending joins => ?_⟩, look, here, follows.same, fun t z ne hz => ?_, ?_,
     moved.growth rel look', inv.record, fun i e new hi live => ?_⟩
-  · exact (own C P c env u n src step e (mem_events new hi)).imp_left fun h => h.1
+  · exact (StepEvents.source step (mem_events new hi)).imp_left fun h => h.1
   · subst eq
     cases Option.some.inj (hz.symm.trans look)
     exact active
@@ -440,7 +432,7 @@ theorem moves (own : EventsOwn) (reach : Reaches c env (Machine.start c) u)
       · exact absurd (id.symm.trans (foundId here)) ne
       · exact ar
   · exact owner
-  · rcases own C P c env u n src step e (mem_events new hi) with ⟨strand, here, _⟩ | ⟨_, v, kind⟩
+  · rcases StepEvents.source step (mem_events new hi) with ⟨strand, here, _⟩ | ⟨_, v, kind⟩
     · exact ⟨strand, here.trans origin⟩
     · exact absurd kind (live v)
 
@@ -467,7 +459,7 @@ theorem growth (reach : Reaches c env (Machine.start c) u) (path : Reaches c env
       fun y => Nat.le_trans (g.started y) (more.started y), fun t h => more.present t (g.present t h),
       fun t res h => g.old t res (more.old t (g.reserved res) h)⟩
 
-theorem Log.step (own : EventsOwn) (reach : Reaches c env (Machine.start c) u)
+theorem Log.step (reach : Reaches c env (Machine.start c) u)
     (step : stepAt c env u src = some n) (log : Log u) : Log n := by
   by_cases live : src = .terminate
   · subst live
@@ -510,7 +502,7 @@ theorem Log.step (own : EventsOwn) (reach : Reaches c env (Machine.start c) u)
     · rw [look] at hy
       obtain ⟨k, e, b⟩ := log.begun w y hy ne
       exact ⟨k, e, adds.begins hy ne rfl rfl (fun done => done) b⟩
-  · obtain ⟨x, X, mv⟩ := moves own reach step live
+  · obtain ⟨x, X, mv⟩ := moves reach step live
     exact mv.log log
 
 theorem Log.start (c : C) : Log (Machine.start c : Machine P) := by
@@ -527,9 +519,9 @@ theorem Log.start (c : C) : Log (Machine.start c : Machine P) := by
 
 /-- Every machine an execution reaches has its strands' starts and joins in
 its trace. -/
-theorem logged (own : EventsOwn) (reach : Reaches c env (Machine.start c) m) : Log m :=
+theorem logged (reach : Reaches c env (Machine.start c) m) : Log m :=
   reaches_invariant (c := c) (env := env) (fun m : Machine P => Log m) (Log.start c)
-    (fun _ _ _ reach log step => log.step own reach step) reach
+    (fun _ _ _ reach log step => log.step reach step) reach
 
 end
 
