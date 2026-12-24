@@ -631,7 +631,7 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     | drop act => trivial
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.same rfl rfl
-  drop := fun h _ => h.same rfl rfl
+  drop := fun h _ _ => h.same rfl rfl
   write := fun h ok => h.calm (calm_write ok)
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _).counts _ _
@@ -1147,7 +1147,7 @@ private theorem entriesWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     | drop act => exact .inr trivial
   emit := fun h a b => h.keep ((relWalk c env s).emit h.rel a b) (Machine.emit_strands _ _ _)
   ended := fun h => h.keep ((relWalk c env s).ended h.rel) rfl
-  drop := fun h d => h.keep ((relWalk c env s).drop h.rel d) rfl
+  drop := fun h owed left => h.keep ((relWalk c env s).drop h.rel owed left) rfl
   write := fun h ok => h.keep ((relWalk c env s).write h.rel ok) (calm_write ok).strands
   counts := fun h a b d e => h.keep ((relWalk c env s).counts h.rel a b d e) rfl
   call := fun h a b => h.keep ((relWalk c env s).call h.rel a b)
