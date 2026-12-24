@@ -461,7 +461,7 @@ def HoldingChangesAreLabelled : Prop :=
   AtomicStackHolds →
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
     (s : StrandId) (st st' : Strand P),
-    R.Reached m → m.strand? s = some st → stepBy R.code R.env m s = some m' → m'.ended = none →
+    R.Reached m → R.Reached m' → m.strand? s = some st → stepBy R.code R.env m s = some m' → m'.ended = none →
     m'.strand? s = some st' →
     (∀ o, st.holding = [] → st'.holding = [o] →
       ∃ (g : Frame P) (rest : List (Frame P)) (x : String), st'.frames = g :: rest ∧
@@ -502,16 +502,12 @@ theorem holdingChangePoints : HoldingChangePoints := by
 
 open HoldingChanges in
 theorem holdingChangesAreLabelled : HoldingChangesAreLabelled := by
-  intro hasl C P Ty _ _ R m m' s st st' hrm hs hstep hend' hs'
+  intro hasl C P Ty _ _ R m m' s st st' hrm hrm' hs hstep hend' hs'
   obtain ⟨⟨st1, hs1, hcase⟩, _, _⟩ := holdingChangePoints C P Ty R m m' s st hrm hs hstep
   have e1 : st1 = st' := Option.some.inj (hs1.symm.trans hs')
   rw [e1] at hcase
   obtain ⟨_, _, hn⟩ := stepBy_next hstep
   obtain ⟨hend, _, _⟩ := stepStrand_next_shape hn
-  have hrm' : R.Reached m' := by
-    obtain ⟨hreal, hproves, hreach, hconst⟩ := hrm
-    unfold Realized.Reached
-    exact ⟨hreal, hproves, hreach.tail (s := .strand s) hstep, hconst⟩
   have A := hasl C P Ty R m s st hrm hend hs
   have A' := hasl C P Ty R m' s st' hrm' hend' hs'
   have hA := A.1

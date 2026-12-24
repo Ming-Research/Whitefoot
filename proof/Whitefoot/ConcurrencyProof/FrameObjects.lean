@@ -123,7 +123,7 @@ theorem setObj (h : Twin S y o a b ks m n) (x : ObjId) (v w : Obj) (used : S.use
   · have g := (h.used z hz).1
     by_cases e : z = x
     · subst e
-      rw [ChildWalk.obj?_setObj_self, ChildWalk.obj?_setObj_self]
+      rw [HeldLive.obj?_setObj_self, HeldLive.obj?_setObj_self]
       cases hm : m.obj? z <;> cases hn : n.obj? z <;> rw [hm, hn] at g
       · rfl
       · cases g
@@ -134,7 +134,7 @@ theorem setObj (h : Twin S y o a b ks m n) (x : ObjId) (v w : Obj) (used : S.use
   · have g := h.added z hz
     by_cases e : z = x
     · subst e
-      rw [ChildWalk.obj?_setObj_self, ChildWalk.obj?_setObj_self]
+      rw [HeldLive.obj?_setObj_self, HeldLive.obj?_setObj_self]
       cases hm : m.obj? z <;> cases hn : n.obj? z <;> rw [hm, hn] at g
       · rfl
       · cases g
@@ -711,7 +711,7 @@ theorem goes_create {hs : List ObjId} {i : ObjId} {k : ObjKind} {w : Owned → L
 theorem afterRow_face (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) (x : ObjId) :
     ((afterRow m y t evs).obj? x).map face = (m.obj? x).map face := by
   unfold afterRow
-  rw [noteClaims_keeps face (fun _ _ => rfl), ChildWalk.obj?_emit]
+  rw [noteClaims_keeps face (fun _ _ => rfl), HeldLive.obj?_emit]
   rfl
 
 theorem afterRow_walk? (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) (x : ObjId) :
@@ -778,8 +778,10 @@ theorem repeats_from (rm : Reaches c env.unordered (Machine.start c) m)
     · obtain ⟨ev, hv, rfl⟩ := event k hk
       exact ⟨ev, hv, u⟩
   obtain ⟨n₁, r, t⟩ := goes _ n cov (Twin.start im inn here ag)
-  refine t.pair.repeatsMade rfl (stepAt_of (again kinds n₁ r) (turnAlike (fun i hi => ag.terminates i ?_) turn))
-    t.membersL t.membersR (fun x hx => made x hx n₁ r) fun t ht => absurd rfl (starts _ ht t)
+  refine t.pair.repeatsMade (added := []) rfl rfl
+    (stepAt_of (again kinds n₁ r) (turnAlike (fun i hi => ag.terminates i ?_) turn))
+    (t.membersL.trans (List.append_nil _).symm) (t.membersR.trans (List.append_nil _).symm)
+    (fun x hx => made x hx n₁ r) fun t ht => absurd rfl (starts _ ht t)
   rw [hostEvents (StepCounts.strandTally im.record step)]
   exact hi
 
@@ -1053,13 +1055,7 @@ theorem dropped {Z : Place → Prop} {A : ActId → Prop} {act : ActId} (h : Pai
     Pair Z A (· = y) o a b (ks ++ activationEnd m act)
       (((m.emit y (activationEnd m act)).dropActivation act).setStrand x)
       (((n.emit y (activationEnd n act)).dropActivation act).setStrand x) := by
-  have same := activationEnd_alike (h.agree.acts act ha) um un
-  have p : Pair Z A (· = y) o a b (ks ++ activationEnd m act) (m.emit y (activationEnd m act))
-      (n.emit y (activationEnd n act)) :=
-    ⟨h.agree.emit y same, h.preL.trans (emit_grows h.agree.recordL y _),
-      h.preR.trans (emit_grows h.agree.recordR y _),
-      stepEvents_alike h.preL h.preR h.agree.recordL h.agree.recordR h.events same (h.agree.origin (y := y) rfl), by
-      rw [stepEvents_emit h.preL h.agree.recordL, List.map_append, h.kinds, emitted_kinds]⟩
+  have p := h.emitAlike (y := y) rfl (activationEnd_alike (h.agree.acts act ha) um un)
   refine (p.silent (p.agree.drop act) rfl rfl).setStrand x hx ?_
   rw [hx]
   show ((m.emit y (activationEnd m act)).strands.find? (·.id == y)).isSome = true
@@ -1093,8 +1089,10 @@ theorem repeats_drop {act : ActId} (rm : Reaches c env.unordered (Machine.start 
     have q := dropped p (mine _) (roots_nodup rm) (roots_nodup rn) (by rw [hs]; rfl)
       { st with steps := st.steps + 1, pending := rest,
                 completed := st.completed || (st.frames.isEmpty && rest.isEmpty) } rfl
-    refine q.repeats rfl (stepAt_of ((stepOwed (ag.ended.trans going) (ag.strand.trans hs) active owes).trans ?_)
-      (turnAlike (fun i hi => absurd hi (Nat.not_lt_zero i)) turn)) (emit_members _ _ _) (emit_members _ _ _) ?_ ?_
+    refine q.repeats (added := []) rfl rfl
+      (stepAt_of ((stepOwed (ag.ended.trans going) (ag.strand.trans hs) active owes).trans ?_)
+      (turnAlike (fun i hi => absurd hi (Nat.not_lt_zero i)) turn))
+      ((emit_members _ _ _).trans (List.append_nil _).symm) ((emit_members _ _ _).trans (List.append_nil _).symm) ?_ ?_
     · rw [activation_alike (p.agree.acts act (mine _)) (roots_nodup rm) (roots_nodup rn)] at idle
       simp only [pendingStep]
       rw [ite_eq_right idle]

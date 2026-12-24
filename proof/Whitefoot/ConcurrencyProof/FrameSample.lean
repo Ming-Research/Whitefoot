@@ -19,10 +19,10 @@ events each has made so far. A step's own kinds of events come from the same
 derivation with the machine beside itself (`Pair.self`), so that no step's
 events are computed twice.
 
-`Pair` and `repeats_share` stay: `FrameObjects.lean` builds each step of its
-class on `Pair` and takes its share from here. `repeats_call` is deleted once
-`FrameRepeatsRows` (#824) is proved, and `repeats_start` once
-`FrameRepeatsSites` (#826) is, each with its axiom check in
+`Pair`, the lemmas on it, `repeats_share` and `repeats_start` stay:
+`FrameObjects.lean` takes its share from here, `FrameSites.lean` its start, and
+both build their steps on `Pair`. `repeats_call` is deleted once
+`FrameRepeatsRows` (#824) is proved, with its axiom check in
 `proof/Fixtures/ExchangeUnsafe.lean`, unless that proof uses it.
 -/
 
@@ -149,7 +149,7 @@ theorem noteClaims_keeps {β : Type} (f : Obj → β) (hf : ∀ (ob : Obj) (k : 
          | some ob =>
            by_cases e : o = w
            · subst e
-             simp [ChildWalk.obj?_setObj_self, ho, hf]
+             simp [HeldLive.obj?_setObj_self, ho, hf]
            · simp only [obj?_setObj_other m _ e])
 
 /-- So it changes no count of handles. -/
@@ -160,7 +160,7 @@ theorem noteClaims_handles (xs : List Access) (m : Machine P) (o : ObjId) :
 theorem afterRow_handles (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) (o : ObjId) :
     ((afterRow m y t evs).obj? o).map (·.handles == 0) = (m.obj? o).map (·.handles == 0) := by
   unfold afterRow
-  rw [noteClaims_handles, ChildWalk.obj?_emit]
+  rw [noteClaims_handles, HeldLive.obj?_emit]
   rfl
 
 section Row
@@ -333,12 +333,18 @@ theorem silent {m₁ n₁ : Machine P} (h : Pair Z A T o a b ks m n) (agree : Ag
   exact ⟨agree, by rw [tl]; exact h.preL, by rw [tr]; exact h.preR, by rw [el, er]; exact h.events,
     by rw [el]; exact h.kinds⟩
 
+/-- Events that are alike, such as the ends of scope of one activation in the
+order of each machine's store. -/
+theorem emitAlike (h : Pair Z A T o a b ks m n) (hy : T y) {new new' : List EvKind} (same : KindsAlike new new') :
+    Pair Z A T o a b (ks ++ new) (m.emit y new) (n.emit y new') :=
+  ⟨h.agree.emit y same, h.preL.trans (emit_grows h.agree.recordL y new),
+    h.preR.trans (emit_grows h.agree.recordR y new'),
+    stepEvents_alike h.preL h.preR h.agree.recordL h.agree.recordR h.events same (h.agree.origin hy), by
+    rw [stepEvents_emit h.preL h.agree.recordL, List.map_append, h.kinds, emitted_kinds]⟩
+
 theorem emit (h : Pair Z A T o a b ks m n) (hy : T y) (new : List EvKind) :
     Pair Z A T o a b (ks ++ new) (m.emit y new) (n.emit y new) :=
-  ⟨h.agree.emit y (.refl _), h.preL.trans (emit_grows h.agree.recordL y new),
-    h.preR.trans (emit_grows h.agree.recordR y new),
-    stepEvents_alike h.preL h.preR h.agree.recordL h.agree.recordR h.events (.refl _) (h.agree.origin hy), by
-    rw [stepEvents_emit h.preL h.agree.recordL, List.map_append, h.kinds, emitted_kinds]⟩
+  h.emitAlike hy (.refl _)
 
 theorem setStrand (h : Pair Z A T o a b ks m n) (x : Strand P) (hx : T x.id)
     (here : (m.strand? x.id).isSome = true) : Pair Z A T o a b ks (m.setStrand x) (n.setStrand x) :=
@@ -364,18 +370,20 @@ theorem row (h : Pair Z A T o m n [] m n) (hy : T y) {r : StrandReach} {code : R
     (claims_trace _ _)⟩
 
 /-- The whole conclusion of the frame of reads, from two steps built side by
-side: each object they create has one record and one walk at both. -/
+side: they add the same members, and each object they create has one record and
+one walk at both. -/
 theorem repeatsMade [Code C P] {c : C} {env : Env} {m₁ n₁ : Machine P} {e : List Effect}
-    (h : Pair (Named m (commit m₁ e)) (· ∈ m.stepActs (commit m₁ e) s) (· = s) o m n ks m₁ n₁)
+    {added : List (StrandId × MemberKey)}
+    (h : Pair (Named m (commit m₁ e)) (· ∈ m.stepActs (commit m₁ e) s) T o m n ks m₁ n₁) (hs : T s)
     (ho : m.originOf s = o) (step : stepAt c env.unordered n (.strand s) = some (commit n₁ e))
-    (ml : m₁.members = m.members) (mr : n₁.members = n.members)
+    (ml : m₁.members = m.members ++ added) (mr : n₁.members = n.members ++ added)
     (made : ∀ x, EvKind.create x ∈ ks → n₁.obj? x = m₁.obj? x ∧ n₁.walk? x = m₁.walk? x)
     (begun : ∀ t, EvKind.start t ∈ ks → n₁.strand? t = m₁.strand? t) :
     Repeats c env m (commit m₁ e) n (.strand s) := by
   have kind : ∀ ev ∈ stepEvents m (commit m₁ e), ev.kind ∈ ks := fun ev hv => by
     rw [← h.kinds]
     exact List.mem_map.mpr ⟨ev, hv, rfl⟩
-  refine ⟨commit n₁ e, step, h.events.symm, (h.agree.strands s rfl).symm, ?_, h.agree.ended.symm, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨commit n₁ e, step, h.events.symm, (h.agree.strands s hs).symm, ?_, h.agree.ended.symm, ?_, ?_, ?_, ?_, ?_⟩
   · rw [show m.originOf (StepSource.concerns (.strand s)) = o from ho]
     exact h.agree.counts.symm
   · rintro q ⟨ev, hv, x, k, _, cov⟩
@@ -392,20 +400,35 @@ theorem repeatsMade [Code C P] {c : C} {env : Env} {m₁ n₁ : Machine P} {e : 
     exact ⟨g.live.symm, fun name => ⟨(g.roots name).symm, (g.ended name).symm⟩⟩
   · intro ev hv x k
     exact made x (by rw [← k]; exact kind ev hv)
-  · intro y
-    exact ⟨fun hy => .inl (by rw [← ml]; exact hy), fun hy => .inl (by rw [← mr]; exact hy)⟩
+  · intro z
+    constructor
+    · intro hz
+      have hz : z ∈ m₁.members := hz
+      rw [ml] at hz
+      exact (List.mem_append.mp hz).imp id fun hz => by
+        show z ∈ n₁.members
+        rw [mr]
+        exact List.mem_append_right _ hz
+    · intro hz
+      have hz : z ∈ n₁.members := hz
+      rw [mr] at hz
+      exact (List.mem_append.mp hz).imp id fun hz => by
+        show z ∈ m₁.members
+        rw [ml]
+        exact List.mem_append_right _ hz
   · intro ev hv t k
     exact begun t (by rw [← k]; exact kind ev hv)
 
 /-- The whole conclusion of the frame of reads, from two steps built side by
-side that create no object. -/
+side that create no object and add the same members. -/
 theorem repeats [Code C P] {c : C} {env : Env} {m₁ n₁ : Machine P} {e : List Effect}
-    (h : Pair (Named m (commit m₁ e)) (· ∈ m.stepActs (commit m₁ e) s) (· = s) o m n ks m₁ n₁)
+    {added : List (StrandId × MemberKey)}
+    (h : Pair (Named m (commit m₁ e)) (· ∈ m.stepActs (commit m₁ e) s) T o m n ks m₁ n₁) (hs : T s)
     (ho : m.originOf s = o) (step : stepAt c env.unordered n (.strand s) = some (commit n₁ e))
-    (ml : m₁.members = m.members) (mr : n₁.members = n.members) (made : ∀ x, EvKind.create x ∉ ks)
-    (begun : ∀ t, EvKind.start t ∈ ks → n₁.strand? t = m₁.strand? t) :
+    (ml : m₁.members = m.members ++ added) (mr : n₁.members = n.members ++ added)
+    (made : ∀ x, EvKind.create x ∉ ks) (begun : ∀ t, EvKind.start t ∈ ks → n₁.strand? t = m₁.strand? t) :
     Repeats c env m (commit m₁ e) n (.strand s) :=
-  h.repeatsMade ho step ml mr (fun x hx => absurd hx (made x)) begun
+  h.repeatsMade hs ho step ml mr (fun x hx => absurd hx (made x)) begun
 
 end Pair
 
@@ -528,15 +551,17 @@ theorem repeats_call [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowE
       (by rw [afterRow_counts]; exact (FrameStep.Rel.refl (s := st.id) im).freshCall f.origin)
       (called_mem (m := afterRow m st.id t evs) (st := { st with steps := st.steps + 1 }) (callers := callers)
         (entry := entry) (args := args) (dests := dests) (resume := resume)))
-  refine q.repeats ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
+  refine q.repeats (added := []) rfl ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
   · refine (stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans ?_
     show StrandStep.next (FrameSample.called (afterRow n st.id u evs) { st with steps := st.steps + 1 } f callers
       ((afterRow n st.id u evs).counts f.origin) entry args dests resume) _ = _
     rw [← same]
   · rw [noHost] at hi
     exact absurd hi (Nat.not_lt_zero _)
-  · exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
-  · exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
+  · rw [List.append_nil]
+    exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
+  · rw [List.append_nil]
+    exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
   · intro x hx
     rcases List.mem_append.mp hx with h | h
     · exact (row_plain h).1 x rfl
@@ -658,7 +683,7 @@ theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame 
         · rw [List.mem_singleton.mp h]
           exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
       · exact row_plain h
-    refine q.repeats ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
+    refine q.repeats (added := []) rfl ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
     · refine (stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans ?_
       show sharedStep { st with steps := st.steps + 1 } f callers next _
         (share (afterRow n st.id u evs) st.id st.writes x (st.reached dest)) = _
@@ -666,8 +691,8 @@ theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame 
       rfl
     · rw [noHost] at hi
       exact absurd hi (Nat.not_lt_zero _)
-    · exact ml.trans (afterRow_members _ _ _ _)
-    · exact mr.trans (afterRow_members _ _ _ _)
+    · exact (ml.trans (afterRow_members _ _ _ _)).trans (List.append_nil _).symm
+    · exact (mr.trans (afterRow_members _ _ _ _)).trans (List.append_nil _).symm
     · exact fun o ho => (plain _ ho).1 o rfl
     · exact fun o ho => absurd rfl ((plain _ ho).2 o)
 
@@ -745,14 +770,15 @@ theorem Pair.launched {Z : Place → Prop} {A : ActId → Prop} {ks : List EvKin
   rw [find?_append_some hx]
   rfl
 
-/-- The strand the next start of an origin begins does not exist yet. -/
-theorem freshStrand (h : Inv m) (o : StrandId) : m.strand? (o ++ [(m.counts o).started]) = none := by
-  cases hy : m.strand? (o ++ [(m.counts o).started]) with
+/-- No strand has an identity an origin has not given to a start yet. -/
+theorem freshStrand (h : Inv m) (o : StrandId) {j : Nat} (hj : (m.counts o).started ≤ j) :
+    m.strand? (o ++ [j]) = none := by
+  cases hy : m.strand? (o ++ [j]) with
   | none => rfl
   | some z =>
     have r := h.ids z (List.mem_of_find?_eq_some hy)
     rw [StepWalk.found_id hy] at r
-    exact absurd (r o _ (List.prefix_refl _)) (Nat.lt_irrefl _)
+    exact absurd (r o _ (List.prefix_refl _)) (Nat.not_lt.mpr hj)
 
 /-- A start is taken alike, with the whole conclusion of the frame of reads. -/
 theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowEvent}
@@ -804,17 +830,17 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
   have noL : (afterRow m st.id t evs).strand?
       (f.origin ++ [((afterRow m st.id t evs).counts f.origin).started]) = none := by
     rw [afterRow_strand, afterRow_counts]
-    exact freshStrand im _
+    exact freshStrand im _ (Nat.le_refl _)
   have noR : (afterRow n st.id u evs).strand?
       (f.origin ++ [((afterRow m st.id t evs).counts f.origin).started]) = none := by
     rw [afterRow_strand, afterRow_counts, counts]
-    exact freshStrand inn _
+    exact freshStrand inn _ (Nat.le_refl _)
   have ne : f.origin ++ [((afterRow m st.id t evs).counts f.origin).started] ≠ st.id := by
     intro eq
     rw [eq] at noL
     rw [noL] at here
     cases here
-  refine q.repeats ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
+  refine q.repeats (added := []) rfl ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
   · refine (stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans ?_
     show StrandStep.next (FrameSample.launched (afterRow n st.id u evs) { st with steps := st.steps + 1 } f
       callers ((afterRow n st.id u evs).counts f.origin)
@@ -822,8 +848,10 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
     rw [← same]
   · rw [noHost] at hi
     exact absurd hi (Nat.not_lt_zero _)
-  · exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
-  · exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
+  · rw [List.append_nil]
+    exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
+  · rw [List.append_nil]
+    exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
   · intro x hx
     rcases List.mem_append.mp hx with h | h
     · exact (row_plain h).1 x rfl

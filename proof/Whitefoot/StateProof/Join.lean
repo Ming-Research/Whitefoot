@@ -4,9 +4,11 @@ import Whitefoot.StateProof.Bounds
 /-!
 # Piece 6 of part L8's proofs: the structure of a join (#899)
 
-`joinKeepsCovered_of` proves `JoinKeepsCovered` from `JoinBoundsHold` and
-`TransfersExtend`: an arrival that took one of a join's inputs, and that
-the input's state covers, is covered by the join under the same valuation.
+`wholeKeepsCovered_of` proves of a join before it bounds the parts of its
+joined values (`joinWhole`) what `JoinKeepsCovered` says of the join, from
+`WholeBoundsHold` and `WholeExtends`: an arrival that took one of a join's
+inputs, and that the input's state covers, is covered by the join under the
+same valuation. `StateProof/JoinParts.lean` adds the last stage.
 
 - The basis does not leave the input out: every fact it reads is true at
   the arrival, and the theory step is sound where the stores hold the named
@@ -21,7 +23,7 @@ the input's state covers, is covered by the join under the same valuation.
   joined value is made only where the input taken has a value of the place
   whose type's facts it holds with no condition, so it has that value's
   content (`read_placed`, `measure_placed`), and its facts are true of it.
-- `JoinBoundsHold` gives the bounds and the carried forms.
+- `WholeBoundsHold` gives the bounds and the carried forms.
 
 The file reads the lemmas of `StateProof/JoinStages.lean`,
 `StateProof/Bounds/`, `StateProof/Growing.lean`, `StateProof/Values.lean` and
@@ -567,7 +569,7 @@ theorem joinPlace_cases (j : String) (fork : State σ) (remaining : List (Nat ×
     (rv : String × String) :
     joinPlace j fork remaining acc rv = acc ∨
       ∃ ty, joinPlace j fork remaining acc rv =
-        (measuredPlaces remaining rv.1).foldl (measurePlace j fork remaining rv.1)
+        (measuredPlaces remaining rv.1 ty).foldl (measurePlace j fork remaining rv.1)
           (bindingPlace j fork remaining acc rv.1 ty) := by
   unfold joinPlace
   split
@@ -591,11 +593,11 @@ theorem joinPlaces_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {v 
     exact fun _ hf => Or.inl hf
   · rw [he] at hJ' ⊢
     have hb := (bindingPlace_grows j fork remaining acc q.1 ty).1
-    have hrest := (foldl_placed_grows (measurePlace_grows j fork remaining q.1) (measuredPlaces remaining q.1)
+    have hrest := (foldl_placed_grows (measurePlace_grows j fork remaining q.1) (measuredPlaces remaining q.1 ty)
       (bindingPlace j fork remaining acc q.1 ty)).1
     intro f hf
     rcases foldl_placed_facts (V := V) (P := FactTrue J a v) (measurePlace_grows j fork remaining q.1)
-        (measuredPlaces remaining q.1)
+        (measuredPlaces remaining q.1 ty)
         (fun acc' pm _ hV' hG => measurePlace_facts hP hre fork hi acc' pm hV' hG)
         (bindingPlace j fork remaining acc q.1 ty) (hV.trans hb) hJ' f hf with h | h
     · exact bindingPlace_facts hP hre fork hi acc ty hV (hrest.trans hJ') f h
@@ -893,29 +895,39 @@ end Take
 end JoinCovered
 
 open Growing JoinStages JoinCovered ValueActs in
-/-- STATE-4's join keeps an arrival covered that took an input whose state
-covers it, and the forms it carries hold. -/
-theorem joinKeepsCovered_of (hB : JoinBoundsHold) (hT : TransfersExtend) : JoinKeepsCovered := by
-  intro σ j fork inputs i st a hl hjf hwf hi htook hff hfc v hc hcar hcs
+/-- STATE-4's join, before it bounds the parts of its joined values, keeps an
+arrival covered that took an input whose state covers it, and the forms it
+carries hold. -/
+theorem wholeKeepsCovered_of {σ : StateSetting} (hB : WholeBoundsHold σ) (hE : WholeExtends σ) :
+    ∀ (j : String) (fork : State σ) (inputs : List (State σ)) (i : Nat) (st : State σ)
+      (a : ArrivalAt σ),
+      StateLaws σ → joinFormed j fork inputs = true → (∀ s ∈ inputs, s.WellFormed = true) →
+      inputs[i]? = some st → a.took j = some i →
+      fork.facts ⊆ st.facts → fork.carried ⊆ st.carried →
+      ∀ v, CoversUnder σ st a v → CarriedHold σ st v a.entry a.store a.history →
+        ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
+        CoversUnder σ (joinWhole σ j fork inputs) a v ∧
+          CarriedHold σ (joinWhole σ j fork inputs) v a.entry a.store a.history := by
+  intro j fork inputs i st a hl hjf hwf hi htook hff hfc v hc hcar hcs
   have hf := joinFormed_parts hjf
   have hbasis := basis_kept hl (hwf st (List.mem_of_getElem? hi)) hc hcs
   have hrem := mem_joinRemaining.2 ⟨hi, hbasis⟩
   have hlive := liveInputs_remaining hrem
-  obtain ⟨hJ, hext⟩ := (hT σ (fun _ _ => false) hl).2.2.2.2.2.2 j fork inputs hjf hwf
+  obtain ⟨hJ, hext⟩ := hE hl j fork inputs hjf hwf
   obtain ⟨k, first, hm, hgp, hgv, hnn, hbf⟩ := join_grows (j := j) (fork := fork) hf.nonempty
   have hfirst := mem_joinRemaining.1 (by rw [← hlive]; exact hm)
-  have ht : Take j fork inputs i k st first (join σ j fork inputs) v :=
+  have ht : Take j fork inputs i k st first (joinWhole σ j fork inputs) v :=
     { laws := hl, formed := hf, wf := hwf, input := hi, took := by rw [hc.1]; exact htook
       taken := by rw [hlive]; exact hrem
       live := hm, jwf := hJ, sub := (hext i st hi (Or.inl hbasis)).1
       firstSub := (hext k first hfirst.1 (Or.inl hfirst.2)).1, grows := hgv, named := hnn }
   have hw := hwf st ht.mem
-  have hP : Placing j st (versionsOf j fork inputs first) (join σ j fork inputs) a v :=
+  have hP : Placing j st (versionsOf j fork inputs first) (joinWhole σ j fork inputs) a v :=
     ⟨hl, hf.made, hw, hJ, ht.sub, hc.2.2.2.2, hf.measures st ht.mem⟩
-  obtain ⟨hbounds, hcarried⟩ := hB σ j fork inputs i st a v hl hjf hwf hi htook hc hff hfc hcar hcs hbasis
+  obtain ⟨hbounds, hcarried⟩ := hB j fork inputs i st a v hl hjf hwf hi htook hc hff hfc hcar hcs hbasis
   refine ⟨⟨hc.1, hc.2.1, ht.chooses hrem hc.2.2.1, ht.roots hc, fun f hfm hh => ?_⟩, hcarried⟩
   rcases hbf f hfm with hfm | ⟨hsrc, hnm⟩
-  · rcases joinPlaces_facts hP fork hrem ht.rootJoined hgp f hfm with hfm | h
+  · rcases joinPlaces_facts hP fork hrem (fun q hq => ht.rootJoined q (mem_declaredOrder.1 hq)) hgp f hfm with hfm | h
     · rw [ht.made.facts] at hfm
       exact ht.baseFacts hc.2.2.2.2 f hfm hh
     · exact h hh

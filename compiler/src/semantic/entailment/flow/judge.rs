@@ -477,43 +477,7 @@ impl Judging<'_, '_, '_> {
             discharged,
             refuted: false,
             contradictory: proof.is_some_and(|proof| proof.route == Some(ProofRoute::Contradiction)),
-            residual: (!discharged).then(|| {
-                let form = match separation.positions.first() {
-                    Some(CheckedCallSeparationPositions::Live(_))
-                        if separation.occasion == CheckedSeparationOccasion::WindowBound =>
-                    {
-                        SeparationForm::INDEX_BELOW_LENGTH
-                    }
-                    Some(CheckedCallSeparationPositions::RangeWithinLength(_))
-                        if separation.occasion == CheckedSeparationOccasion::WindowBound =>
-                    {
-                        SeparationForm::END_AT_OR_BELOW_LENGTH
-                    }
-                    Some(CheckedCallSeparationPositions::PageWithinLength(_))
-                        if separation.occasion == CheckedSeparationOccasion::WindowBound =>
-                    {
-                        SeparationForm::FORMATION_LENGTH_AT_OR_BELOW_LENGTH
-                    }
-                    Some(CheckedCallSeparationPositions::Indices(..)) => {
-                        SeparationForm::DISTINCT_INDICES
-                    }
-                    Some(CheckedCallSeparationPositions::Ranges(..)) => SeparationForm::RANGES,
-                    Some(CheckedCallSeparationPositions::Live(..)) => {
-                        SeparationForm::INDEX_AND_WINDOW
-                    }
-                    Some(CheckedCallSeparationPositions::IndexOutsideRange(..)) => {
-                        SeparationForm::INDEX_OUTSIDE_RANGE
-                    }
-                    Some(CheckedCallSeparationPositions::RangeWithinLength(..)) => {
-                        SeparationForm::RANGE_WITHIN_LENGTH
-                    }
-                    Some(CheckedCallSeparationPositions::PageWithinLength(..)) => {
-                        SeparationForm::PAGE_WITHIN_LENGTH
-                    }
-                    None => unreachable!("checker hands off at least one position candidate"),
-                };
-                form.render(&separation.left_spelling, &separation.right_spelling)
-            }),
+            residual: (!discharged).then(|| separation_residual(separation)),
             overlap_targets: Some((
                 separation.left_spelling.clone(),
                 separation.right_spelling.clone(),
@@ -550,8 +514,10 @@ impl Judging<'_, '_, '_> {
             let query = self.output.permission_separations[index].query.clone();
             let derivation = self
                 .reasoning()
-                .prove_permission_separation(&query, state)
+                .prove_permission_separation(&query, &state.facts, &state.affine)
                 .and_then(|proof| proof.derivation);
+            let derivation = derivation
+                .map(|proof| self.separation_without_the_layers_around(&query, state, proof));
             let attempt = &mut self.output.permission_separations[index];
             attempt.attempted = true;
             attempt.discharged &= derivation.is_some();
@@ -559,6 +525,72 @@ impl Judging<'_, '_, '_> {
                 attempt.derivations.push(derivation);
             }
         }
+    }
+
+    /// [PAR-1] `proof`, or a proof of the same separation that needs no fact
+    /// of the layers the pair lies in, where there is one. A state proves a
+    /// separation in several ways and the first found may pass through what a
+    /// call before the match around the pair ensures, or an invariant of a
+    /// loop around it, although neither is needed. So where it does, the
+    /// separation is proved once more with those facts withheld. What the
+    /// kept proof rests on is read from its derivation afterwards, as for any
+    /// other, so this choice can only spare a permission.
+    fn separation_without_the_layers_around(
+        &mut self,
+        query: &PermissionSeparationQuery,
+        state: &ProofFlowState,
+        proof: DerivationId,
+    ) -> DerivationId {
+        if state.facts.all_derivable {
+            return proof;
+        }
+        let Some(mut withheld) = super::super::reliance::Withheld::around(
+            &query.first,
+            self.input.function,
+            &super::super::reliance::WalkSoFar {
+                marks: &self.output.statement_marks,
+                source_proofs: &self.output.source_proofs,
+                source_proof_derivations: &self.output.source_proof_derivations,
+                joined_source_proofs: &self.output.joined_source_proofs,
+            },
+            &self.vocabulary.invariant_events,
+        ) else {
+            return proof;
+        };
+        let ledger = &self.vocabulary.derivations;
+        if !withheld.reached_by(ledger, proof) {
+            return proof;
+        }
+        let mut facts = state.facts.clone();
+        facts.kill_proof_candidates(ledger, |_, _, proof| withheld.reached_by(ledger, proof));
+        let goals = facts
+            .opaque_proofs
+            .iter()
+            .map(|((goal, _), proof)| (*goal, *proof))
+            .chain(
+                facts
+                    .exclusions
+                    .iter()
+                    .map(|fact| (fact.expression, fact.proof)),
+            )
+            .filter(|(_, proof)| withheld.reached_by(ledger, *proof))
+            .map(|(goal, _)| goal)
+            .collect::<HashSet<_>>();
+        facts.kill_goals(|goal| goals.contains(&goal));
+        let mut affine = state.affine.clone();
+        affine.facts.retain(|fact| match fact.evidence {
+            AffineFactEvidence::Source(source) => !withheld.stated_by(ledger, source),
+            AffineFactEvidence::Derivation(proof) => !withheld.reached_by(ledger, proof),
+        });
+        let mut reasoning = Reasoning {
+            input: self.input,
+            vocabulary: self.vocabulary,
+        };
+        reasoning
+            .prove_permission_separation(query, &facts, &affine)
+            .and_then(|proof| proof.derivation)
+            .filter(|free| !withheld.reached_by(&self.vocabulary.derivations, *free))
+            .unwrap_or(proof)
     }
 
     pub(super) fn finalize_permission_separations(&mut self) -> Vec<PermissionSeparationProof> {
@@ -2238,4 +2270,53 @@ pub(super) struct IndexTerms {
     pub(super) offset: Option<TermId>,
     pub(super) length: Option<TermId>,
     pub(super) residual: Option<String>,
+}
+
+/// What is not proved of the two paths of `separation`, as its rejection
+/// says it.
+fn separation_residual(
+    separation: &super::super::super::model::CheckedCallSeparation,
+) -> String {
+    separation_form(separation).render(&separation.left_spelling, &separation.right_spelling)
+}
+
+/// The question the first position of `separation` poses.
+pub(crate) fn separation_form(
+    separation: &super::super::super::model::CheckedCallSeparation,
+) -> SeparationForm {
+    use super::super::super::model::CheckedCallSeparationPositions;
+    match separation.positions.first() {
+        Some(CheckedCallSeparationPositions::Live(_))
+            if separation.occasion == CheckedSeparationOccasion::WindowBound =>
+        {
+            SeparationForm::INDEX_BELOW_LENGTH
+        }
+        Some(CheckedCallSeparationPositions::RangeWithinLength(_))
+            if separation.occasion == CheckedSeparationOccasion::WindowBound =>
+        {
+            SeparationForm::END_AT_OR_BELOW_LENGTH
+        }
+        Some(CheckedCallSeparationPositions::PageWithinLength(_))
+            if separation.occasion == CheckedSeparationOccasion::WindowBound =>
+        {
+            SeparationForm::FORMATION_LENGTH_AT_OR_BELOW_LENGTH
+        }
+        Some(CheckedCallSeparationPositions::Indices(..)) => {
+            SeparationForm::DISTINCT_INDICES
+        }
+        Some(CheckedCallSeparationPositions::Ranges(..)) => SeparationForm::RANGES,
+        Some(CheckedCallSeparationPositions::Live(..)) => {
+            SeparationForm::INDEX_AND_WINDOW
+        }
+        Some(CheckedCallSeparationPositions::IndexOutsideRange(..)) => {
+            SeparationForm::INDEX_OUTSIDE_RANGE
+        }
+        Some(CheckedCallSeparationPositions::RangeWithinLength(..)) => {
+            SeparationForm::RANGE_WITHIN_LENGTH
+        }
+        Some(CheckedCallSeparationPositions::PageWithinLength(..)) => {
+            SeparationForm::PAGE_WITHIN_LENGTH
+        }
+        None => unreachable!("checker hands off at least one position candidate"),
+    }
 }

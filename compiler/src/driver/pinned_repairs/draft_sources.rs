@@ -468,6 +468,232 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
+    // [REL-6] a definition too long to write out is named in the payload,
+    // and the requirement is restated by its declarations.
+    RepairPair {
+        name: "draft-source-long-definition-requirement-unproved.wf",
+        rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure {
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  instance: forall small(k in 0_u64..v^.len): v^[k] < \u{2039}the value d7 that the callee's contract defines\u{203a}\n",
+            "\n  mechanical_fix: restate the requirement of `need` in the function's `contract`, so that each caller establishes it: add `define d0 = n + n;`, `define d1 = d0 + d0;`, `define d2 = d1 + d1;`, `define d3 = d2 + d2;`, `define d4 = d3 + d3;`, `define d5 = d4 + d4;`, `define d6 = d5 + d5;`, `define d7 = d6 + d6;`, `requires forall small(k in 0_u64..v^.len): v^[k] < d7;`\n",
+        ],
+        repaired: &[br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // The same call after the function has changed what it passes: no
+    // requirement of its own states the callee's clause.
+    RepairPair {
+        name: "draft-source-long-definition-requirement-of-a-changed-argument.wf",
+        rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure {
+  set n = n +wrap 1_u64;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  mechanical_fix: change what reaches `need(v: v, n: n)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that forall small(k in 0_u64..v^.len): v^[k] < \u{2039}the value d7 that the callee's contract defines\u{203a} holds there, or change the operation or clause that poses it\n",
+        ],
+        repaired: &[br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [REL-6, DIAG-5] a requirement states what a parameter held at entry, so
+    // the requirement offered after the function has assigned one states the
+    // value it assigned and does not name it.
+    RepairPair {
+        name: "draft-source-range-requirement-of-an-assigned-argument.wf",
+        rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure {
+  set n = 4_u64;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  mechanical_fix: add `requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;` to the function, so that each caller establishes it; or establish `forall small(k in 0_u64..v^.len): v^[k] < n` before `need(v: v, n: n)` in a counted loop over its range: write it as an invariant in the loop's header with the loop's binder as the end of the range, and let the body write each element so that it holds, or leave where a test of the element fails; a clause over several ranges takes one loop inside another\n",
+        ],
+        repaired: &[br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;
+} {
+  set n = 4_u64;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [REL-6, SET-1] a requirement names what a reference parameter named at
+    // entry, so none is offered once the function has set it to another path.
+    RepairPair {
+        name: "draft-source-range-requirement-of-a-reassigned-reference.wf",
+        rejected: br#"fn need(v: &Array<u64, 4>, n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..4_u64): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &Array<u64, 4>, w: &Array<u64, 4>, n: u64) -> result: unit pure {
+  set v = &w^;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  mechanical_fix: establish `forall small(k in 0_u64..4_u64): v^[k] < n` before `need(v: v, n: n)` in a counted loop over its range: write it as an invariant in the loop's header with the loop's binder as the end of the range, and let the body write each element so that it holds, or leave where a test of the element fails; a clause over several ranges takes one loop inside another\n",
+        ],
+        repaired: &[br#"fn need(v: &Array<u64, 4>, n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..4_u64): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &Array<u64, 4>, w: &Array<u64, 4>, n: u64) -> result: unit reads(w) {
+  set v = &w^;
+  for (
+    i in 0_u64..4_u64,
+    invariant forall small(k in 0_u64..i): v^[k] < n
+  ) {
+    let got = v^[i];
+    if got >= n {
+      return unit;
+    }
+  }
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     // [REL-6] a callee's range requirement, spelled over the caller's
     // argument, with its first conclusion not derived.
     RepairPair {
@@ -1175,6 +1401,96 @@ pub(super) fn over_ceiling() -> &'static RepairPair {
     })
 }
 
+/// Nine struct declarations, the last of 512 integers, as many as a join
+/// bounds of one value [STATE-4].
+fn many() -> String {
+    let mut text = "struct Manya {\n  left: u64;\n  right: u64;\n}\n\n".to_owned();
+    for (below, level) in ('a'..='h').zip('b'..='i') {
+        text.push_str(&format!("struct Many{level} {{\n  left: Many{below};\n  right: Many{below};\n}}\n\n"));
+    }
+    text
+}
+
+/// A program whose `Wide` is a struct of 512 integers and `last`, declared in
+/// the order `fields` gives, and whose `scaled` is `function` after its name.
+fn wide_value(fields: &str, function: &str) -> String {
+    format!("{}struct Wide {{\n{fields}}}\n\nfn scaled({function}}}\n{MAIN}", many())
+}
+
+/// An integer after the first 512 of a joined value has no bound [STATE-4], so
+/// the product of one that is at most 7 in each input is open. The repair
+/// names it and says why; bound to a binding of its own before the branches
+/// join, its product is accepted. The inputs are elements of two arrays, since
+/// the active checker, which decides the guard's redundancy, bounds the
+/// product of a value built or written in the branches.
+pub(super) fn past_the_bounded_parts() -> &'static RepairPair {
+    static PAIR: OnceLock<RepairPair> = OnceLock::new();
+    PAIR.get_or_init(|| {
+        let leak = |joined: &str, body: &str| -> &'static [u8] {
+            let function = format!(
+                "flag: Bool, left: &Array<Wide, 2>, right: &Array<Wide, 2>, index: u64) -> result: u64 reads(left), reads(right) contract {{\n  requires index < 2_u64;\n}} {{\n  if left^[index].last > 7_u64 {{\n    return 0_u64;\n  }}\n  if right^[index].last > 7_u64 {{\n    return 0_u64;\n  }}\n  let {joined} = if flag {{\n    give left^[index]{field};\n  }} else {{\n    give right^[index]{field};\n  }}\n{body}",
+                field = if joined == "last" { ".last" } else { "" },
+            );
+            Box::leak(wide_value("  many: Manyi;\n  last: u64;\n", &function).into_boxed_str()).as_bytes()
+        };
+        RepairPair {
+            name: "draft-source-past-the-bounded-parts.wf",
+            rejected: leak("value", "  let product = value.last * 1000_u64;\n  return product;\n"),
+            rule: "OP-17",
+            sentences: &[
+                "]: UnprovedObligation\n",
+                "\n  obligation: value.last *defined 1000_u64\n",
+                "\n  disposition: Unproved\n",
+                "\n  mechanical_fix: guard `value.last * 1000_u64` with `if value.last *defined 1000_u64 { ... }`, so that it is reached only where `value.last *defined 1000_u64` holds; or bind `value.last` on its own before the branches join, give that binding its value in each branch and use it in place of `value.last` in `value.last * 1000_u64`, since `value.last` comes after the first 512 integers and lengths of the value the branches join and the join gives it no bound\n",
+            ],
+            repaired: Box::leak(
+                vec![
+                    leak(
+                        "value",
+                        "  if value.last *defined 1000_u64 {\n    let product = value.last * 1000_u64;\n    return product;\n  }\n  return 0_u64;\n",
+                    ),
+                    leak("last", "  let product = last * 1000_u64;\n  return product;\n"),
+                ]
+                .into_boxed_slice(),
+            ),
+        }
+    })
+}
+
+/// [STATE-4, DIAG-1] the same goal on an integer among the first 512, whose
+/// bound is too wide for it, is refused with nothing said of the ones after
+/// them; and so is a binding given an integer after them once the branches
+/// joined, which the repair names.
+#[test]
+fn only_an_integer_past_the_bounded_parts_is_repaired_by_a_binding() {
+    let fix = |fields: &str, body: &str| {
+        let function = format!("flag: Bool, given: Wide) -> result: u64 pure {{\n  let value = given;\n{body}");
+        let source = wide_value(fields, &function);
+        let failure = check_under(
+            &[SourceInput::new("wide-value.wf", source.as_bytes())],
+            CompilerLimits::default(),
+            RuleSet::Draft,
+        )
+        .expect_err("the product may overflow");
+        assert_eq!(failure.rule_id(), Some("OP-17"), "{failure}");
+        failure.to_string()
+    };
+    let set = |greatest: &str| {
+        format!("  if flag {{\n    set value.last = 3_u64;\n  }} else {{\n    set value.last = {greatest};\n  }}\n")
+    };
+    let within = fix(
+        "  last: u64;\n  many: Manyi;\n",
+        &format!("{}  let product = value.last * 1000_u64;\n  return product;\n", set("10000000000000000000_u64")),
+    );
+    assert!(within.contains("guard `value.last * 1000_u64`"), "{within}");
+    assert!(!within.contains("on its own before the branches join"), "{within}");
+    let bound = fix(
+        "  many: Manyi;\n  last: u64;\n",
+        &format!("{}  let taken = value.last;\n  let product = taken * 1000_u64;\n  return product;\n", set("7_u64")),
+    );
+    assert!(bound.contains("` on its own before the branches join"), "{bound}");
+}
+
 /// Guarding a goal the state refutes is no repair [DIAG-1]: where the guard's
 /// entering state is contradictory, the goal inside it is proved only
 /// because of that, and under the draft's rules the new checker, which
@@ -1218,7 +1534,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn the_new_checker_decides_each_repaired_source() {
     let mut wrong = Vec::new();
-    for pair in DRAFT_SOURCES {
+    for pair in DRAFT_SOURCES.iter().chain([past_the_bounded_parts()]) {
         let check = |source: &[u8]| {
             decisions(|| {
                 check_under(&[SourceInput::new(pair.name, source)], CompilerLimits::default(), RuleSet::Draft)

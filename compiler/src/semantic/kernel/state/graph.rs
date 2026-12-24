@@ -2,7 +2,7 @@
 //! defined, the edges into each block, dominators, natural loops, and the
 //! content each root holds where a block begins.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::StateFailure;
 use super::facts::Selected;
@@ -43,6 +43,9 @@ pub(super) struct Graph {
     pub(super) bodies: Vec<Vec<usize>>,
     /// The root each content value is a content of.
     pub(super) content_roots: HashMap<IrValueId, IrRootId>,
+    /// The binder's content at each counted loop's header, a value of its own
+    /// there whether or not a backedge returns to the header [STATE-5].
+    pub(super) binders: HashSet<IrValueId>,
     /// The key or the key set an atomic statement selected each root it
     /// holds by, for a target with one [SHARE-2].
     pub(super) held_keys: HashMap<IrRootId, IrValueId>,
@@ -190,6 +193,7 @@ impl Graph {
             idom,
             bodies: vec![Vec::new(); count],
             content_roots: HashMap::new(),
+            binders: HashSet::new(),
             held_keys: HashMap::new(),
             previous: HashMap::new(),
             entry: vec![Vec::new(); count],
@@ -324,6 +328,9 @@ impl Graph {
                         .ok_or_else(|| StateFailure(format!("root {} is outside the table", root.0)))?;
                     *entry = Some(*value);
                     self.content_roots.insert(*value, root);
+                    if form.analysis.counted_binder(block, role) {
+                        self.binders.insert(*value);
+                    }
                 }
             }
             self.entry[block] = running.clone();
