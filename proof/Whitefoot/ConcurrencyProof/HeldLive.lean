@@ -54,18 +54,19 @@ theorem Same.refl (x : Strand P) : Same x x := ⟨rfl, rfl, rfl, rfl, rfl, rfl�
 /-- What the record `X` that a strand's step sets keeps of its record `x` at
 the machine `u` the step is taken from: what it was started with, and an
 object it holds or has begun on is one the old record held or had begun on,
-or one that had a handle at `u`. -/
+or one that had a handle at `u`; one it holds is one of the first two. -/
 structure Follows (u : Machine P) (x X : Strand P) : Prop where
   same : Same x X
   holds : ∀ o, Holds X o → Holds x o ∨ Counted u o
+  held : ∀ o ∈ X.holding, Holds x o
 
 theorem Follows.refl (u : Machine P) (x : Strand P) : Follows u x x :=
-  ⟨.refl x, fun _ h => Or.inl h⟩
+  ⟨.refl x, fun _ h => Or.inl h, fun _ h => Or.inl h⟩
 
 theorem Follows.of {u : Machine P} {x X : Strand P} (w : Same x X)
     (held : ∀ o ∈ X.holding, Holds x o) (begun : ∀ o, X.mode.begun o = true → Holds x o ∨ Counted u o) :
     Follows u x X :=
-  ⟨w, fun o h => Or.elim h (fun m => Or.inl (held o m)) (begun o)⟩
+  ⟨w, fun o h => Or.elim h (fun m => Or.inl (held o m)) (begun o), held⟩
 
 /-- A record that holds the same objects and begins on none the old one had
 not begun on. -/
