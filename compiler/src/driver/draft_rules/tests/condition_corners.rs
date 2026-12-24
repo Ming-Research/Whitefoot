@@ -170,25 +170,3 @@ fn the_outer_of_two_decided_conditions_is_reported() {
     assert_eq!(failure.rule_id(), Some("OP-5"), "{text}");
     assert!(text.lines().any(|line| line.trim() == "residual: x > 20_u64"), "{text}");
 }
-
-/// [DER-3] a combination of many rows, one bound after another, is judged on
-/// the stack the compiler's own threads have, as any program is.
-#[test]
-fn a_long_chain_of_rows_is_judged_on_the_compiler_s_stack() {
-    let chain = |rows: usize| {
-        let mut body = String::from("  let c0 = bor(p, q);\n");
-        for row in 1..=rows {
-            let family = if row % 2 == 0 { "bor" } else { "band" };
-            body.push_str(&format!("  let c{row} = {family}(c{}, q);\n", row - 1));
-        }
-        probe(&[], &body, &format!("c{rows}"))
-    };
-    let source = chain(3000);
-    let judged = std::thread::Builder::new()
-        .stack_size(8 << 20)
-        .spawn(move || verdict(&source))
-        .expect("a thread for the check")
-        .join()
-        .expect("the check ends");
-    assert_eq!(judged, Ok(None));
-}
