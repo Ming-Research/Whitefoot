@@ -441,7 +441,7 @@ const PROVED_TWICE: &str = "fn alone(flag: Bool, count: u64, last: u64, order: &
         let before = k - 1_u64;
         for (
           j in 0_u64..4_u64,
-          invariant proven: order^[before] < 4_u64
+          invariant forall proven(x in before..k): order^[x] < 4_u64
         ) {
           let idle = 0_u64;
         }
