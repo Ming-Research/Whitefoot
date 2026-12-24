@@ -23,10 +23,11 @@ jobs:
       - name: Take the base's sources
         if: ${{ matrix.part == 'steps-base' }}
         run: |
-          cp -r proof/tmp "$RUNNER_TEMP/tmp"
+          cp -r proof/tmp proof/Fixtures/TmpKernelSteps.lean "$RUNNER_TEMP/"
           git fetch --quiet --no-tags --depth=1 origin 13a4dfc173908cf1ba850f05a92954c4dd70ca58
           git checkout --quiet 13a4dfc173908cf1ba850f05a92954c4dd70ca58
           cp -r "$RUNNER_TEMP/tmp" proof/tmp
+          cp "$RUNNER_TEMP/TmpKernelSteps.lean" proof/Fixtures/
       - name: Install the pinned Lean toolchain
         working-directory: proof
         run: |

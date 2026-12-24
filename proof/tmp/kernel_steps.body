@@ -1,9 +1,0 @@
-open Kernel
-def tag : Outcome SourcePt → Nat
-  | .outOfFuel m => 1 + m.strands.length
-  | .ended _ _ => 1000
-  | .stopped _ _ => 2000
-def ov (n : Nat) : Nat := tag (runFrom overlapCaseCode ({} : Env) n (Machine.start overlapCaseCode))
-def fc (n : Nat) : Nat := tag (runFrom firstCaseCode ({} : Env) n (Machine.start firstCaseCode))
-#ksteps "overlap" ov 1 30
-#ksteps "first" fc 1 40

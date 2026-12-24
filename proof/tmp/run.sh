@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Temporary (#1942): the parts of tmp-1942.yml.
+# Temporary (#1942): the parts of tmp-1942.yml. Each process may map at most
+# 11 GB, so that one that grows without bound fails alone.
 cd proof || exit 1
 status=0
-show() { awk '/^(error|info|KTIME|COUNT|KEYS|BAD|PROBLEM|UNCHECKED)/{p=1} /^(trace:|✔|ℹ|==)/{p=0} /^✖/{print} p{print}' | cut -c1-900 | head -c 60000; }
+ulimit -v 11000000
+show() { awk '/^(error|info|KTIME|COUNT|KEYS|BAD|PROBLEM|UNCHECKED)/{p=1} /^(trace:|✔|ℹ|==)/{p=0} /^✖/{print} p{print}' | cut -c1-900 | head -c 40000; }
 one() {
-  echo "--- $1"
-  /usr/bin/time -f "PEAK $1 %M KiB, %e s" timeout "${2:-1500}" lake lean "$1" 2>&1 | grep -v '^\(✔\|ℹ\)' | cut -c1-900 | head -c 40000
+  /usr/bin/time -f "PEAK $1 %M KiB, %e s" -o "$RUNNER_TEMP/peak" timeout 1500 lake build "$1" > "$RUNNER_TEMP/log" 2>&1 || status=1
+  echo "--- $1"; show < "$RUNNER_TEMP/log"; grep "Built ${1//./\\.} \|Building ${1//./\\.} " "$RUNNER_TEMP/log" | cut -c1-200
+  tail -n 2 "$RUNNER_TEMP/log" | cut -c1-200; cat "$RUNNER_TEMP/peak"
 }
-build() { lake build "$@" > "$RUNNER_TEMP/log" 2>&1 || status=1; show < "$RUNNER_TEMP/log"; tail -n 5 "$RUNNER_TEMP/log" | cut -c1-300; }
 case "$1" in
-  counts) for f in Counts Stall Second; do one tmp/$f.lean; done ;;
-  steps|steps-base) one tmp/KernelSteps.lean ;;
+  counts) for f in TmpCounts TmpStall TmpSecond TmpKeys TmpRelay; do one Fixtures.$f; done ;;
+  steps|steps-base) one Fixtures.TmpKernelSteps ;;
   modules)
-    build Whitefoot.SourceArguments Whitefoot.SafetyProof Fixtures.RowsRealized Fixtures.FirstCaseCorners \
-      Fixtures.FirstCase Fixtures.WaitingChild Fixtures.WaitRestoration \
-      Fixtures.OverlapArguments Whitefoot.OverlapCaseProof.Judged Fixtures.Rows Fixtures.RowsAgainstRealization
-    ;;
-  walk) build Whitefoot.WaitingChild Whitefoot.WalkSafe Whitefoot.RaceByEvents Whitefoot.FirstCase
-    one Whitefoot/FirstCaseWalk.lean 2400 ;;
+    for m in Whitefoot.SourceRowsProof Whitefoot.SourceArguments Whitefoot.SafetyProof Fixtures.RowsRealized Fixtures.FirstCaseCorners \
+      Fixtures.FirstCase Fixtures.WaitingChild Fixtures.WaitRestoration Fixtures.OverlapArguments \
+      Whitefoot.OverlapCaseProof.Judged Fixtures.Rows Fixtures.RowsAgainstRealization; do one $m; done ;;
+  walk) one Whitefoot.FirstCaseWalk ;;
 esac
 exit $status

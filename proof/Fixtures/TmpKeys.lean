@@ -10,18 +10,6 @@ import Whitefoot.FirstCaseProof.Fixed
 open Kernel
 def say (s : String) : IO Unit := do IO.println s; (← IO.getStdout).flush
 
-partial def tally {C P : Type} [Code C P] (c : C) (env : Env) (d : Nat) (acc : Nat × Nat × Nat) (m : Machine P) :
-    Nat × Nat × Nat :=
-  let ms := nextMachines c env m
-  ms.foldl (tally c env (d + 1)) (acc.1 + 1, max acc.2.1 d, acc.2.2 + (if ms.isEmpty then 1 else 0))
-
-def two : Env := overlapTaken.unordered
-#eval say s!"COUNT overlap in order {tally overlapCaseCode ({} : Env).unordered 0 (0,0,0) (Machine.start overlapCaseCode)}"
-#eval say s!"COUNT overlap plain {tally overlapCasePlainCode ({} : Env).unordered 0 (0,0,0) (Machine.start overlapCasePlainCode)}"
-#eval say s!"COUNT overlap taken {tally overlapCaseCode two 0 (0,0,0) (Machine.start overlapCaseCode)}"
-#eval say s!"COUNT first {tally firstCaseCode ({} : Env).unordered 0 (0,0,0) (Machine.start firstCaseCode)}"
-#eval say s!"COUNT division {tally guardedDivisionCode ({} : Env).unordered 0 (0,0,0) (Machine.start guardedDivisionCode)}"
-
 def specOf (src : Source) (sym : SrcCode firstCaseStateSetting) : FactsSpec firstCaseStateSetting :=
   { src, sym, derives := firstCaseDerives, hist := fun _ => (), referent := referentBinding }
 
@@ -44,9 +32,3 @@ def keyReport (name : String) (F : FactsSpec firstCaseStateSetting) (c : SourceC
 #eval keyReport "first" (specOf firstCaseSource firstCaseSym) firstCaseCode
 #eval keyReport "division" (specOf guardedDivisionCode.source (srcCode firstCaseParams (stateParamsOf firstCaseParams guardedDivisionCode.source) guardedDivisionCode.source)) guardedDivisionCode
 
-def relayFix := Machine.fixUp (atomicHeaderAt relayParams relaySource) firstCaseWalk
-def relayWidths : Nat → List (LevelEntry SourcePt) → List Nat
-  | 0, _ => []
-  | _, [] => [0]
-  | n + 1, ls => ls.length :: relayWidths n (levelAfter relayCode ({} : Env).unordered relayFix Machine.sameKeyB ls)
-#eval let w := relayWidths 120 (startLevel relayCode); say s!"COUNT relay levels {w.length} machines {w.foldl (·+·) 0} {w}"
