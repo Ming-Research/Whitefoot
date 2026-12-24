@@ -402,17 +402,28 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       cases h
       exact ⟨block, rfl, fun n hn => goes_siteKey hn⟩
     · cases h
-  have hTaken : ∀ es, taken = some es → Fine f pt es := by
+  have hTaken : ∀ es, taken = some es → One f pt 0 es := by
     intro es h
     simp only [taken] at h
     split at h
     · cases h
       repeat' first
-        | exact fine_nil
-        | exact fine_of_one (hEdge _ _ _ _ _ hNext)
+        | exact one_nil
+        | exact hEdge _ _ _ _ _ hNext
         | split
         | (dsimp only)
     · cases h
+  have hJoined : ∀ x ck chain key ss, site = some (x, ck, chain, key, ss) →
+      Goes f pt (joinTarget f.body pt.pos.dropLast ss key) := by
+    intro x ck chain key ss h
+    obtain ⟨block, _, valid⟩ := hSite x ck chain key ss h
+    exact goes_joined block valid
+  have hChain : ∀ x ck chain key ss, site = some (x, ck, chain, key, ss) → ∀ i y j rest,
+      chain.dropWhile (· != i) = y :: j :: rest → Goes f pt (some ((pt.pos.dropLast ++ [j], 5), [])) := by
+    intro x ck chain key ss h i y j rest dropped
+    obtain ⟨block, same, _⟩ := hSite x ck chain key ss h
+    subst same
+    exact goes_chain block dropped
   have resumeGoes : prodAt f.body pt.pos ≠ some "loop_stmt" → Goes f pt resume :=
     fun h => goes_resume h hNext
   have againGoes : prodAt f.body pt.pos ≠ some "loop_stmt" → Goes f pt again := fun h => goes_again h
@@ -453,7 +464,9 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
           (goes_after (enclosingInit_runs (by assumption)))
       | exact goes_delivered
       | exact hTaken _ (by assumption)
-      | exact goes_joined (hSite _ _ _ _ _ (by assumption)).1 (hSite _ _ _ _ _ (by assumption)).2.2
+      | exact fine_of_one (hTaken _ (by assumption))
+      | exact hJoined _ _ _ _ _ (by assumption)
+      | exact hChain _ _ _ _ _ (by assumption) _ _ _ _ (by assumption)
       | split
       | (dsimp only)
       | apply fine_of_one
