@@ -658,6 +658,25 @@ def StateSetting.boundsPart (σ : StateSetting) (ty : σ.Ty) (p : SPath) (m : Op
   p.any (fun s => match s with | .index _ => true | _ => false) ||
     (σ.partPlace false ty p m).any fun place => decide (place < σ.partCeiling)
 
+/-- The name `fixedLen` reads a type's `len` under, which no source name
+spells. -/
+def lenProbe : String := "%len"
+
+/-- The `len` every value of a type has, where the type's Measures cell
+states that `len` equals one literal [TYPE-12]. The cell's facts hold of
+every value of the type (`StateLaws.measures`), and this one names no value,
+so the length it fixes does not depend on the value; no value is passed to
+read it. -/
+def fixedLen (σ : StateSetting) (ty : σ.Ty) (base : Term) : Option Term :=
+  (σ.measureFacts ty "len" base (.name lenProbe)).findSome? fun
+    | .cmp .eq (.name y) (.lit bits signed z) => if y == lenProbe then some (.lit bits signed z) else none
+    | _ => none
+
+/-- The `len` of a base of a type [WIN-1]: the literal its type fixes
+(`fixedLen`), and otherwise the base's measure. -/
+def lenTerm (σ : StateSetting) (ty : σ.Ty) (base : Term) : Term :=
+  (fixedLen σ ty base).getD (.measure base "len")
+
 -- spec STATE-3 0aa549764f4f36aa
 /-- The places a call of an operation table row changes, of those its effect
 row writes: the entries whose value the row's Result value and Result facts
