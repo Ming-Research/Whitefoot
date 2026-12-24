@@ -59,11 +59,15 @@ The new checker of main and the changed one were run over the corpus, 39,507
 answers and permissions each, and over Firn, Halo and Snowghost at the pins of
 `.github/measure-programs.pin`.
 
-- Obligations: no answer differs, over the corpus and Snowghost (run 51581156349) or
-  Firn and Halo (run 51574527009).
-- Counted loops: no permission differs.
-- Adjacent statements of the downstream programs were not compared; the study
-  prints loops only.
+- Obligations: no answer differs, over the corpus (run 51583662419), Snowghost
+  (run 51581156349) or Firn and Halo (run 51574527009).
+- Counted loops: no permission differs (run 51583662419).
+- Adjacent statements of Firn and Halo: no permission differs, of 7,149 and
+  3,371 pairs permitted (run 51583662419).
+- Adjacent statements of Snowghost: one more pair is permitted, 13,337 in all
+  (run 51583662419). In `has_pseudo` of `renderer/style/cascade.wf`, a call that
+  writes the elements of the slice `out` stands before `let count = out^.len;`.
+  The length is a value of the reference, which the call does not change (gap 7).
 - Adjacent statements of the corpus: eight pairs turn from not proved to permitted
   and none the other way.
 
