@@ -743,3 +743,104 @@ fn over(w: &Array<Mark, 4>, with: &Mark) -> result: unit reads(with), writes(w) 
         ),
     ]);
 }
+
+/// [EFF-5, FN-2, FN-4] The invariants a parameter takes are those of the
+/// instance called, whether the call is in a generic body or through a
+/// function parameter, and of either kind of range reference; a length an
+/// invariant reads is apart from the elements beside it.
+#[test]
+fn a_calls_contract_reads_are_those_of_the_instance_called() {
+    let generic = |argument: &str, element: &str| {
+        format!(
+            "fn helper<T: copy>(part: &[T], other: &T, with: &T) -> result: unit reads(with), writes(other) {{
+  set other^ = with^;
+  return unit;
+}}
+
+fn middle<T: copy>(w: &Array<T, 4>, with: &T) -> result: unit reads(with), writes(w) {{
+  helper::<T>(part: &w^[0_u64..2_u64], other: &w^[{argument}], with: with);
+  return unit;
+}}
+
+fn over(w: &Array<{element}, 4>, with: &{element}) -> result: unit reads(with), writes(w) {{
+  middle::<{element}>(w: w, with: with);
+  return unit;
+}}
+"
+        )
+    };
+    let formal = |at: u64| {
+        let signature = "(part: &[Index], other: &Index) -> result: unit writes(other.value)";
+        format!(
+            "fn helper{signature} {{
+  set other^.value = 1_u64;
+  return unit;
+}}
+
+fn drive<fn act{signature}>(w: &Array<Index, 4>) -> result: unit writes(w) {{
+  act(part: &w^[0_u64..2_u64], other: &w^[{at}_u64]);
+  return unit;
+}}
+
+fn over(w: &Array<Index, 4>) -> result: unit writes(w) {{
+  drive::<fn helper>(w: w);
+  return unit;
+}}
+"
+        )
+    };
+    let paged = |from: u64| {
+        format!(
+            "fn helper(part: &Run<Index>, other: &Index) -> result: unit writes(other.value) {{
+  set other^.value = 1_u64;
+  return unit;
+}}
+
+fn over(p: &Paged<Index>) -> result: unit writes(p) contract {{
+  requires p^.len == 4_u64;
+}} {{
+  helper(part: &p^[{from}_u64..4_u64], other: &p^[1_u64]);
+  return unit;
+}}
+"
+        )
+    };
+    let measured = |parameter: &str, argument: &str, other: &str| {
+        format!(
+            "nocopy struct Cursor {{
+  at: u64;
+  items: Slots<u64, 4>;
+  invariant within(it): it.at <= it.items.len;
+}}
+
+nocopy struct Reader {{
+  cursor: Cursor;
+}}
+
+fn helper(whole: &{parameter}, other: &u64) -> result: unit writes(other) {{
+  set other^ = 0_u64;
+  return unit;
+}}
+
+fn over(r: &Reader) -> result: unit writes(r.cursor) contract {{
+  requires 1_u64 <= r^.cursor.items.len;
+}} {{
+  helper(whole: {argument}, other: &r^.cursor.{other});
+  return unit;
+}}
+"
+        )
+    };
+    each(&[
+        ("a generic call at a type with an invariant", generic("1_u64", "Index"), Some("EFF-5")),
+        ("a generic call outside the run", generic("2_u64", "Index"), None),
+        ("a generic call at a type with none", generic("1_u64", "u64"), None),
+        ("a call through a function parameter", formal(1), Some("EFF-5")),
+        ("a call through a function parameter outside the run", formal(2), None),
+        ("an element of a run of paged storage", paged(1), Some("EFF-5")),
+        ("an element before a run of paged storage", paged(2), None),
+        ("an element beside its window's length", measured("Cursor", "&r^.cursor", "items[0_u64]"), None),
+        ("an element beside its window's length in a part", measured("Reader", "r", "items[0_u64]"), None),
+        ("a field an invariant of a part compares with a length", measured("Reader", "r", "at"), Some("EFF-5")),
+    ]);
+}
