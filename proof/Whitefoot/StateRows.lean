@@ -135,8 +135,8 @@ theorem RowRegion.selects_plain {σ : StateSetting} {r : RowRegion} (whole : r.s
     | cons s rest ih =>
       intro t h
       cases s with
-      | field f => exact ⟨fun _ e => nomatch e, fun u _ => ih u h⟩
-      | payload v f => exact ⟨fun _ e => nomatch e, fun u _ => ih u h⟩
+      | field f => exact ⟨fun _ e => (nomatch e), fun u _ => ih u h⟩
+      | payload v f => exact ⟨fun _ e => (nomatch e), fun u _ => ih u h⟩
       | index i => exact absurd h (by simp [SPath.subscripts])
   obtain ⟨p, sel, s⟩ := r
   cases whole
