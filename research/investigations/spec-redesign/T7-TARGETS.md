@@ -31,7 +31,7 @@ Item 479 then moved the two `renumbered` lines of `share1-neg-frozen-range-wrong
 the target REL-6: the ledger has 284 entries, 146 of them `renumbered`, and those two cases owe an entry until they move. Item 1664 moved the first (run 51233935207) and item 1103 the second.
 
 Item 1823 then gave `share-run-guard-deadline-through-a-cancel-watch` its manifest verdict back, as `renumbered`: its
-second target is a cancellation state, which SHARE-2 now admits. It added 16 `new-case` entries for that form.
+second target is a cancellation state, which SHARE-2 now admits. The other entries for that form are of the class `new-case`.
 
 No case of the family uses `std::snapshot`, `capture_export` or a `held` clause, so the fourth class of the
 conclusion's section 6 (a retired capability) is empty here.
