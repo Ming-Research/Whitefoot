@@ -626,8 +626,8 @@ theorem bindingsOrdered : BindingsOrdered := by
   have same : a'.place.root = a.place.root := by
     simp only [Place.overlaps, Place.covers, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at over
     rcases over with h | h
-    · exact h.1.symm
     · exact h.1
+    · exact h.1.symm
   have mem : e ∈ m'.trace.toList := by
     rw [← Array.getElem?_toList] at hi
     exact List.mem_of_getElem? hi
