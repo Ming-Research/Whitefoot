@@ -38,7 +38,7 @@ condition of acceptance.
 | `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
 | `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
 | `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
-| `realizes`, `StatementObjectsLive` | `HeldObjectsLive` (L12, open), from the count of handles | #827; #1884 states it of machines already passed, so that it and the count are proved in one induction |
+| the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
 | `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1877 |
 | `constants` | L3's folded constants | #762 |
@@ -98,7 +98,7 @@ launch of the site on a way to the machine at hand whose trace has no race
 | `covered` | `MemberAccessesCovered`: `EffectCover` (L4, proved) for the writes, the map between the views (#1877), the read half (#508), a part for the states of objects, which `EffectCover` leaves out, and the same up the call stack to the member's statement. The launch is one of any way to the machine, so the cover is to be proved of every way through it | #1920 |
 | `places` | `RowsNameTheirPlaces`: no row names a place its frame may not name | #1921 |
 | `waits` | `WaitsAreInTheView`: a member waits, and reaches a one-word cell of others, only where its view may wait | #1922 |
-| `counted` | `HandlesAreCounted`: `HandlesCountedIn` at each machine passed. `countHandles` (`OwnProofs/CountSteps.lean`, #1798) proves it for every realized program from the agreement of the machines its run reaches and from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType` | #1798, proved; #814: the agreement; #1225: the three premises on rows |
+| `counted` | `HandlesAreCounted`: `HandlesCountedIn` at each machine passed. `reached_of_realizes` (`OwnProofs/CountedRuns.lean`) proves it for every realized program, with the agreement of the machines its run reaches, from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType` | proved; #1225: the three premises on rows |
 | `sites` | `SitesFormed`: each site is of two or more call statements of a function of the source. Proved of the sites `sitesOf` derives (`sitesFormed_of_sitesOf`) | #762, for the sites its reader gives |
 | `views` | `ViewsHaveTheirMembers`: the view of a site's point has the site's members and accumulates no cell | #762 |
 | `joins` | `JoinsAreDefined`: contexts are joined before their activation leaves, and have a result for the binding that waits for one (WAIT-3) | #1923 |
@@ -121,7 +121,7 @@ field `CopyNamesApart`, which #830 adds.
 | --- | --- | --- |
 | `ReaderNames`, `source` | no name of the source is one the machine keeps for copies | #762 |
 | `ReaderNames`, `release` and `remaining` | the releases the reader gives for such names are of such places | #762 |
-| `RowPremises.texts` (`ReaderTexts`, below) | `operation`, `callee` and `outcome` of `RowParams` give no reason of chapter 12's | #762 |
+| `RowPremises.texts` (`ReaderTexts`, below) | `operation`, `callee` and `outcome` of `RowParams` give only reasons `stopTable` lists, and none of chapter 12's, at every operand and path, reached or not. The model's operation table does (`Fixtures/ReaderConditions.lean`). The `callee` and `outcome` of the first and second cases do not: their texts are not listed, so #762's reader gives listed ones | #762 |
 
 Each of the 25 reasons `stopTable` gives chapter 12 is excluded by one part.
 
@@ -142,7 +142,7 @@ Each of the 25 reasons `stopTable` gives chapter 12 is excluded by one part.
 | --- | --- | --- |
 | `form` | L2's recognition and L13's names, for each row | #1879 |
 | `typing` | L3's typing of each operand | #1879 |
-| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason: #1834, #1843, #1848 and #762, and #1872 for what #1848 leaves |
+| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #1848 or #762; #1872 for a function's call in an atomic statement's guard, which stops with a reason listed under #1848 and is not part of that item |
 | `texts` | `ReaderTexts`: the operation table, name resolution and forwarding outcome the reader supplies (`RowParams`) give only reasons that have an owner, and none of chapter 12's. Every other reason has an owner (`siteCode_stops`) | #762 |
 
 A reason is a text (`.outside why`), and `StopsExcluded` compares texts. So

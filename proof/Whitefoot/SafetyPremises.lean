@@ -94,9 +94,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   from EFF-5, `tailArgsFromParams` from FN-10, `rowsCover` from EFF-1,
   `writesFromRows` from EFF-2 (part L6), and `callsTyped` from FN-1 (parts L3
   and L6) and GRAM-8 (part L2). `accepted` is acceptance's, so the field
-  takes it. `StatementObjectsLive` is part L12's `HeldObjectsLive` where the
-  handles are counted (#827, #1884). #1877 owes the conjuncts from the other
-  judgments and the map between the two views' nodes; #1891 owes the calls
+  takes it. That the objects atomic statements hold live is no field:
+  `reached_of_realizes` proves it with the count of handles, from `realizes`,
+  `holds`, `constants`, `handles`, `walks` and `starts`. #1877 owes the
+  conjuncts from the other judgments and the map between the two views' nodes; #1891 owes the calls
   that this chapter's rows are too coarse to separate. `measuresKept` follows
   from no judgment: it refuses a reference to a measure, which TYPE-2 allows
   (#1897). In `apartGround`, #814 owes that the compared paths' places do not
@@ -221,9 +222,9 @@ structure StatePremises : Prop where
 - `places`: rows name places of their frames (#1921).
 - `waits`: a member waits, or reads a one-word cell of others, only where its
   view says so (#1922).
-- `counted`: the count of handles on the store, which part L4 gives (#1798,
-  `countHandles`) where the frames agree (#814) and the rows keep handles
-  (#1225); #827 proves the liveness of held objects from that count.
+- `counted`: the count of handles on the store, which part L4 gives
+  (`reached_of_realizes`) where the rows keep handles (#1225); #827 proves the
+  liveness of held objects from that count.
 - `sites` and `views`: the reader's sites are of call statements, and the view
   it gives of each has their members (#762). With them the launches fit their
   views (`siteCode_launchesFit`). No row makes a self-tail transfer yet

@@ -114,35 +114,38 @@ structure ReaderTexts (prm : RowParams) (src : Source) : Prop where
 theorem Fine.of_other {why : String} (h : stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts) : Fine why :=
   ⟨h.1, fun mem => h.2 (codeStops_contexts why mem)⟩
 
-private theorem fine_of_around {why b a : String} (entry : ∃ x ∈ stopTable, ReasonText.around b a ∈ x.2)
-    (apart : ∀ t ∈ codeStops, (ReasonText.around b a).matches t = false)
-    (same : (ReasonText.around b a).matches why = true) : Fine why := by
-  refine ⟨?_, fun mem => ?_⟩
+/-- A reason of a form `stopTable` lists, a name between two texts, has an
+owner, which is not chapter 12 where no reason of that chapter has the form. -/
+theorem other_of_around {why b a : String} (entry : ∃ x ∈ stopTable, ReasonText.around b a ∈ x.2)
+    (apart : ∀ t ∈ contextTexts, (ReasonText.around b a).matches t = false)
+    (same : (ReasonText.around b a).matches why = true) :
+    stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts := by
+  refine ⟨?_, fun owner => ?_⟩
   · unfold stuckOwner
     split
     · exact Option.some_ne_none _
     · intro none
       obtain ⟨x, hx, hr⟩ := entry
       exact List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) x hx (List.any_eq_true.mpr ⟨_, hr, same⟩)
-  · rw [apart why mem] at same
+  · rw [apart why (context_text owner)] at same
     cases same
 
-private theorem matches_around (b x a : String) : (ReasonText.around b a).matches (b ++ x ++ a) = true := by
+theorem matches_around (b x a : String) : (ReasonText.around b a).matches (b ++ x ++ a) = true := by
   simp only [ReasonText.matches, String.toList_append, Bool.and_eq_true]
   exact ⟨List.isPrefixOf_iff_prefix.mpr ⟨x.toList ++ a.toList, (List.append_assoc _ _ _).symm⟩,
     List.isSuffixOf_iff_suffix.mpr ⟨_, rfl⟩⟩
 
 private theorem fine_name (x : String) : Fine s!"the name {x} is not in scope" :=
-  fine_of_around (b := "the name ") (a := " is not in scope") (by decide +kernel) (by decide +kernel)
-    (matches_around _ x _)
+  .of_other (other_of_around (b := "the name ") (a := " is not in scope") (by decide +kernel) (by decide +kernel)
+    (matches_around _ x _))
 
 private theorem fine_function (x : String) : Fine s!"no function {x}" := by
   have eq : s!"no function {x}" = "no function " ++ x ++ "" := by
     show "no function " ++ x = "no function " ++ x ++ ""
     simp
   rw [eq]
-  exact fine_of_around (b := "no function ") (a := "") (by decide +kernel) (by decide +kernel)
-    (matches_around _ x _)
+  exact .of_other (other_of_around (b := "no function ") (a := "") (by decide +kernel) (by decide +kernel)
+    (matches_around _ x _))
 
 /-! ## What a control goes on to -/
 
@@ -225,6 +228,13 @@ private theorem ends_run {sub? : Option Subscript} {base lo hi : Held} {k : Held
     | (apply RowEnds.read; intro)
     | split
 
+private theorem ends_count {k : Held → Row P} (hk : ∀ h, RowEnds K Fine (k h)) (h : Held) :
+    RowEnds K Fine (withCount k h) := by
+  simp only [withCount]
+  split
+  · exact hk _
+  · exact .outside _ (by decide +kernel)
+
 private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
     (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h, RowEnds K Fine (k h)) →
@@ -232,19 +242,21 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
     (∀ n (k : Place → Row P), (∀ q, RowEnds K Fine (k q)) →
       RowEnds K Fine (withPlace prm src act scope fuel n k)) ∧
     (∀ p ss (k : Place → Row P), (∀ q, RowEnds K Fine (k q)) →
-      RowEnds K Fine (withSteps prm src act scope fuel p ss k)) := by
+      RowEnds K Fine (withSteps prm src act scope fuel p ss k)) ∧
+    (∀ r (k : Held → Row P), (∀ h, RowEnds K Fine (k h)) →
+      RowEnds K Fine (withRunOf prm src act scope fuel r k)) ∧
+    (∀ h s ss (k : Place → Row P), (∀ q, RowEnds K Fine (k q)) →
+      RowEnds K Fine (withRangeStep prm src act scope fuel h s ss k)) ∧
+    (∀ h ss (k : Place → Row P), (∀ q, RowEnds K Fine (k q)) →
+      RowEnds K Fine (withElement prm src act scope fuel h ss k)) := by
   induction fuel with
   | zero =>
-    refine ⟨fun _ _ _ => ?_, fun _ _ _ => ?_, fun _ _ _ _ => ?_⟩
-    · rw [withAtom]
-      exact .outside _ (by decide +kernel)
-    · rw [withPlace]
-      exact .outside _ (by decide +kernel)
-    · rw [withSteps]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
+      simp only [withAtom, withPlace, withSteps, withRunOf, withRangeStep, withElement] <;>
       exact .outside _ (by decide +kernel)
   | succ fuel ih =>
-    obtain ⟨atom, place, steps⟩ := ih
-    refine ⟨?_, ?_, ?_⟩
+    obtain ⟨atom, place, steps, runOf, range, element⟩ := ih
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro n k hk
       rw [withAtom]
       split
@@ -255,10 +267,14 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
       · rename_i p _
         cases runBorrow? p with
         | none => exact place _ _ fun q => hk (.ref q)
-        | some r =>
-          exact place _ _ fun q => ends_runBase fun base =>
-            atom _ _ fun lo => atom _ _ fun hi => ends_run hk
-      · exact place _ _ fun q => .read q k hk
+        | some r => exact runOf _ _ hk
+      · repeat' first
+          | exact .outside _ (by decide +kernel)
+          | exact place _ _ fun q => .read _ _ hk
+          | exact place _ _ fun q => .read _ _ (ends_count hk)
+          | exact place _ _ fun _ => hk _
+          | exact runOf _ _ (ends_count hk)
+          | split
       · exact .outside _ (by decide +kernel)
     · intro n k hk
       rw [withPlace]
@@ -277,7 +293,29 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
         repeat' first
           | exact .outside _ (by decide +kernel)
           | exact steps _ _ _ hk
+          | exact range _ _ _ _ hk
+          | exact element _ _ _ hk
           | (apply RowEnds.read; intro)
+          | (apply atom; intro)
+          | split
+    · intro r k hk
+      rw [withRunOf]
+      exact place _ _ fun q => ends_runBase fun base => atom _ _ fun lo => atom _ _ fun hi => ends_run hk
+    · intro h s ss k hk
+      rw [withRangeStep]
+      split
+      · exact atom _ _ fun lo => atom _ _ fun hi => ends_run fun run => element _ _ _ hk
+      · exact .outside _ (by decide +kernel)
+    · intro h ss k hk
+      cases ss with
+      | nil =>
+        rw [withElement]
+        exact .outside _ (by decide +kernel)
+      | cons s rest =>
+        rw [withElement]
+        repeat' first
+          | exact .outside _ (by decide +kernel)
+          | exact steps _ _ _ hk
           | (apply atom; intro)
           | split
 
@@ -334,6 +372,12 @@ theorem ends_withExprs (texts : ReaderTexts prm src) {es : List Tree} {k : List 
   | cons e es ih =>
     rw [withExprs]
     exact ends_withExpr texts fun h => ih fun hs => hk (h :: hs)
+
+theorem ends_takeList {n i : Nat} {k : List Held → Row P} (hk : ∀ hs, RowEnds K Fine (k hs)) :
+    RowEnds K Fine (takeList act n i k) := by
+  induction n generalizing i k with
+  | zero => exact hk []
+  | succ n ih => exact .consume _ _ fun h => ih fun hs => hk (h :: hs)
 
 theorem ends_propagateCont {outcome : Owned → Except String (Bool × Owned)} {onOk : Owned → Row P}
     {onErr : Held → Row P} (ho : ∀ v why, outcome v = .error why → Fine why)
@@ -501,6 +545,7 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
     | (refine ends_propagateCont (fun v why eq => .of_other (texts.outcome v why eq)) ?_ ?_ _ <;> intro)
     | apply ends_writeAll
     | apply RowEnds.write
+    | (apply ends_takeList; intro)
     | (apply RowEnds.consume; intro)
     | (apply RowEnds.read; intro)
     | (apply ends_withArgs; intro)
@@ -513,8 +558,8 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
     | split
 
 private theorem holdRow_ends (good : ∀ q ps, q.caller = none → G (mk q ps)) {pt : SourcePt}
-    (plain : pt.caller = none) (pi : PosInfo) (m : PartMove) :
-    RowEnds (Control.Settled G) Fine (holdRow mk prm src pt act pi m) := by
+    (plain : pt.caller = none) (pi : PosInfo) (m : PartMove) (second : Nat) :
+    RowEnds (Control.Settled G) Fine (holdRow mk prm src pt act pi m second) := by
   unfold holdRow
   split
   · exact .outside _ (by decide +kernel)
@@ -527,6 +572,20 @@ private theorem holdRow_ends (good : ∀ q ps, q.caller = none → G (mk q ps)) 
       obtain ⟨x, a⟩ := entry
       simp only [holdAll]
       exact ends_withAtom fun v => .write _ v _ ih
+
+private theorem listRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.caller = none → G (mk q ps))
+    {pt : SourcePt} (plain : pt.caller = none) (pi : PosInfo) (es : List Tree) (i : Nat) (second : Bool) :
+    RowEnds (Control.Settled G) Fine (listRow mk prm src pt act pi es i second) := by
+  unfold listRow
+  repeat' first
+    | exact .outside _ (by decide +kernel)
+    | exact holdRow_ends good plain pi _ _
+    | exact ends_apply (good _ _ plain)
+    | exact .write _ _ _ (.finish _ (good _ _ plain))
+    | (apply ends_withAtom; intro)
+    | (refine ends_withExpr texts ?_; intro)
+    | dsimp only
+    | split
 
 /-- The row at a point of the source without a saved caller. -/
 theorem sourceRowWith_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.caller = none → G (mk q ps))
@@ -542,18 +601,24 @@ theorem sourceRowWith_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.cal
       simp only [sourceRowWith, plain, hf, hi]
       exact .outside _ (by decide +kernel)
     | some pi =>
+      cases stage : listStage? prm src pi.stmt pt.phase with
+      | some found =>
+        obtain ⟨es, i, second⟩ := found
+        simp only [sourceRowWith, plain, hf, hi, stage]
+        exact listRow_ends texts good plain pi es i second
+      | none =>
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
-        simp only [sourceRowWith, plain, hf, hi, moves]
+        simp only [sourceRowWith, plain, hf, hi, stage, moves]
         exact stmtRow_ends texts good info plain f pi
       | some m =>
         by_cases start : pt.phase = 0
-        · simp only [sourceRowWith, plain, hf, hi, moves, ite_eq_left start]
-          exact holdRow_ends good plain pi m
+        · simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_left start]
+          exact holdRow_ends good plain pi m _
         · have row := stmtRow_ends (act := act) texts good info
             (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase }) plain f
             { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }
-          simp only [sourceRowWith, plain, hf, hi, moves, ite_eq_right start]
+          simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right start]
           simpa only [plain] using row
 
 end Rows
