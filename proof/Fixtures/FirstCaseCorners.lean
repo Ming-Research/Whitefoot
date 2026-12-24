@@ -1223,6 +1223,9 @@ def besideSettled : SourceTyping :=
     handle := fun _ _ i => if i == 0 then .shared else .sharedRead
     settles := fun _ _ i => i != 0 }
 
+/-- The program of `atomicNaming "value^"` whose function does not wait [WAIT-1]. -/
+def atomicWithoutWaits : String := (atomicNaming "value^").replace " waits " " "
+
 /-- A program whose atomic statement's guard calls `is_set` on the state's
 value. -/
 def guardCalling : String := textOf [
@@ -1281,6 +1284,7 @@ def viewCases : List (String × String × SourceTyping × List String) := [
   ("an atomic statement leaving a settled state's binding unnamed", atomicNamingSeveral 3 2, besideSettled,
     ["SHARE-2"]),
   ("an atomic statement naming two ordinary objects", atomicNamingSeveral 2 2, viewTyping, ["SHARE-2"]),
+  ("an atomic statement in a function that does not wait", atomicWithoutWaits, viewTyping, ["WAIT-1"]),
   ("a starting call assigned by set", spawnInSet, viewTyping, ["WAIT-3"]),
   ("a starting call delivered by give", spawnInGive, viewTyping, ["WAIT-3"])]
 
