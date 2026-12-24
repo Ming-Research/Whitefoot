@@ -678,10 +678,11 @@ private def bound (r : String) (e : AtomW) (scope : List Nat := []) : StmtW := s
 
 /-! ## The place a subscript selects [OP-4, REF-4, TYPE-10, TYPE-12, PRE-1]
 
-`fn f(m: &ConcurrentHashMap<u64>, g: &Segments<u8>, s: &Paged<u8>, b: &Box<Array<u8, 4>>, x: &Q, key: &[u8], ks: KeySet)`
+`fn f(m: &ConcurrentHashMap<u64>, g: &Segments<u8>, s: &Paged<u8>, b: &Box<Array<u8, 4>>, x: &Q, key: &[u8], ks: KeySet, w: &Ring<u8, 4>)`
 calls the callee whose parameter `n` has the type the selected place should
 have: an entry `Option<u64>`, the entries of a key set `Entries<u64>`, a segment or a page `&[u8]`, a range of paged
-storage `&Run<u8>`. -/
+storage `&Run<u8>`. A range of a ring or of segmented storage selects no place
+of a type: REF-4 refuses it where the reference forms, and typing adds nothing. -/
 
 private def selectedAfter (body : List StmtW) (want : TyW) (a : AtomW) : String :=
   let g := unitDecl "g" [] 300 [] [{ name := "n", kind := "&", ty := want }]
@@ -689,7 +690,8 @@ private def selectedAfter (body : List StmtW) (want : TyW) (a : AtomW) : String 
     { name := "g", kind := "&", ty := tyN "Segments" [tyP "u8"] },
     { name := "s", kind := "&", ty := tyN "Paged" [tyP "u8"] },
     { name := "b", kind := "&", ty := tyN "Box" [tyN "Array" [tyP "u8", cTerm (.num 4)]] },
-    { name := "x", kind := "&", ty := tyN "Q" }, { name := "key", kind := "&", ty := .run :: tyP "u8" }, { name := "ks", ty := tyN "KeySet" }]
+    { name := "x", kind := "&", ty := tyN "Q" }, { name := "key", kind := "&", ty := .run :: tyP "u8" }, { name := "ks", ty := tyN "KeySet" },
+    { name := "w", kind := "&", ty := tyN "Ring" [tyP "u8", cTerm (.num 4)] }]
   let f := unitDecl "f" [] 100 (body ++ [stmt (.call (callW (here "g") (cat 118 128) [("n", a)])) (cat 118 129)]) ps
   " ".intercalate ((reports (constructed [structOf "Q" [("size", tyP "u8")] 10, .decl g, .decl f, mainWith []])).map placed)
 private def selected : TyW → AtomW → String := selectedAfter []
@@ -710,6 +712,9 @@ private def underKey : AtomW := borrowOf "m" [.index (named "key" offsetAt)]
   ("a page's element", selected (tyP "u8") (borrowOf "s" [.field "pages", first64, first64]), ""),
   ("an element of paged storage", selected (tyP "u8") (borrowOf "s" [first64]), ""),
   ("a range of paged storage", selected runU8 (borrowOf "s" [.range (number 0 "u64" offsetAt) (number 1 "u64" endAt)]), ""),
+  ("a range of a ring", selected sliceU8 (borrowOf "w" [.range (number 0 "u64" offsetAt) (number 1 "u64" endAt)]), ""),
+  ("a range of segments", selected sliceU8 (borrowOf "g" [.range (number 0 "u64" offsetAt) (number 1 "u64" endAt)]), ""),
+  ("an element of a ring as a run", selected sliceU8 (borrowOf "w" [first64]), "TYPE-5 120..127"),
   ("a box", selected (tyP "u8") (borrowOf "b" [first64]), "OP-4 123..124"),
   ("a box's content", selected (tyP "u8") (borrowOf "b" [.field "inner", first64]), ""),
   ("pages of a plain struct", selected sliceU8 (borrowOf "x" [.field "pages", first64]), "TYPE-5 120..127"),
