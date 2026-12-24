@@ -308,7 +308,7 @@ depends on the expansion cost study (#1088). The limit chosen from it,
 FN-12, bounds one module's input and no entry's closure. The shared statements and the
 proofs of finiteness and coverage can proceed independently of that
 boundary. Only #1043 applies the proofs to one another
-([Composition](#composition-1043)).
+([Composition](LEAN-L3/1043.md)).
 No row is open since then. The premises column below says what the
 theorem of each piece takes as a hypothesis.
 
@@ -373,7 +373,7 @@ supply, so its row names piece 11 as a whole.
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
 | 20 #1068 | `Segments.lean` | `SegmentReadback` for construction, measures, extents and the places selected | 19 |
 | 21 #1069 | `Cells.lean` | `RowCellsLawful` for the slot, range, page, segment, primitive and handle projections, any length reader and arbitrary unrelated cells | 19 |
-| 22 #1043 | `Composition.lean`, `ActualCells.lean`, `CallArguments.lean` | [Composition](#composition-1043): every L3 row with no premise, including `ActualCellsLawful` for L4, and `ActualEntryChecks`, `CallArgumentsTyped` and `AcceptedClosureDefined` for L13 | 2–21 |
+| 22 #1043 | `Composition.lean`, `ActualCells.lean`, `CallArguments.lean` | [Composition](LEAN-L3/1043.md): every L3 row with no premise, including `ActualCellsLawful` for L4, and `ActualEntryChecks`, `CallArgumentsTyped` and `AcceptedClosureDefined` for L13 | 2–21 |
 
 The common interface reads the one L13 view. For operations supplied later
 it binds explicit parameters with specifications over the same input and
@@ -3353,7 +3353,7 @@ the chain's end gives another read.
 
 This section describes the model before #1043, which made typing read
 the operation table and removed the supplier of results, `readResult` and
-the guards on both ([Composition](#composition-1043)).
+the guards on both ([Composition](LEAN-L3/1043.md)).
 
 Chapter 6 judges a module for every supplier of operation results,
 including one `externalAt` refuses. Pair 4 of `Fixtures/ModuleLocality.lean`
@@ -3865,7 +3865,7 @@ only the formal of `Foo` to `const k: u64` keeps the same root, head,
 position and token and gives the slot a `u64` receiver.
 
 The next two paragraphs describe `RowsInDomain`, a premise that #1043
-removed ([Composition](#composition-1043)).
+removed ([Composition](LEAN-L3/1043.md)).
 `RowsInDomain` stated what chapter 6 needs from the supplied interfaces.
 An operation preserves the domain of its inputs. The types of prelude
 parameters, results and const formals must elaborate successfully in the
@@ -4330,7 +4330,7 @@ const parameter of another type, and `IntegerReceivers.lean` proves the
 fact for every accepted program.
 
 The condition proposed here was `ExternalResults`. #1043 removed it with
-the supplied results it speaks of ([Composition](#composition-1043)). The rest of this
+the supplied results it speaks of ([Composition](LEAN-L3/1043.md)). The rest of this
 section describes the statements while they carried it.
 
 In `TypeProof/Sources.lean`, keep `ValueType`, `TypeRoot`, `EntrySuccess`,
@@ -6236,7 +6236,7 @@ takes `LayoutSearchExact` and `LayoutReportsExact`, which
 
 `ExternalResults` and `RowsInDomain` in this section are premises that
 #1043 removed with the supplied operation results
-([Composition](#composition-1043)).
+([Composition](LEAN-L3/1043.md)).
 
 The question was whether item 5, `RootValuesConcrete` in
 `TypeProof/Roots.lean`, holds as #1272 stated it. It takes
@@ -6779,7 +6779,7 @@ that already failed elsewhere cannot supply this premise. Keep
 
 **Successful entries and the supplied types.** This part and the premise
 of the composition below describe the statements while they took
-`ExternalResults`, which #1043 removed ([Composition](#composition-1043)). In #1272 at `f468bde21`
+`ExternalResults`, which #1043 removed ([Composition](LEAN-L3/1043.md)). In #1272 at `f468bde21`
 (also `6f901abcd`), `Fixtures/Roots.lean` lines 252–270 change the
 const receiver of `slots_new` to `unit`. The `badReceiver` guards
 check an empty `moduleStaged` list and a slot for `4` with that
@@ -8528,113 +8528,6 @@ in the compiler's source and not run.
   cites TYPE-7, and the draft OP-5, which requires `Bool`.
 - `propagate r`: the compiler cites TYPE-7 for every referent, and the draft
   only for the success-or-failure enum.
-
-### Composition (#1043)
-
-[`Composition.lean`](../../../proof/Whitefoot/TypeProof/Composition.lean)
-applies each piece to the proofs of the statements it reads, in the order
-they depend on each other. Every statement of part L3 has one named theorem
-without a premise, and none has a file under `proof/Whitefoot/open/`.
-Four parts needed a proof of their own.
-
-- `actualCellsLawful` (`ActualCells.lean`) takes `segmentOps` as the reader
-  and compares the owned parts of `actualCells` with `ownedStepTys` for
-  each Parts cell.
-- `actualEntryChecks` runs with L13's parameters built from the program's
-  own inventory. `paramsInventory` in `ScopeCongruence.lean` proves that
-  the inventory does not read them, so the rows L13 reads are the property
-  table's. #1268's change of entries uses the same lemmas.
-- `callArgumentsTyped` (`CallArguments.lean`) proves
-  `Modules.CallArgumentsDeclared` for an accepted program: the argument
-  checks found a header for each function an argument names, at any depth.
-- `acceptedClosureDefined` applies it, so `Modules.ComposedClosureDefined`
-  holds of an accepted program with no premise about its calls.
-
-#### Operation results come from the table
-
-Typing took the result of an operation from a parameter of the model,
-`L3Params.opResult`. Two premises limited it: `ExternalResults`, that the
-results used by one program are the table's, and `RowsInDomain`, that every
-result keeps the domain of its operands. Neither follows from a program's
-acceptance, because the parameter was arbitrary. Typing now reads
-`opRowType`, and the parameter and both premises are gone. The parameter
-could have stayed with an added check that it agrees with the table. That was
-not done, because the check would give the model a verdict that the
-specification does not have. What the two premises supplied is proved:
-
-- a row keeps its operands' domain, by the row lemmas of `RootRows.lean`;
-- a prelude signature's types are `preludeSignatureTypes`, and its results
-  are templates of the signature for each of PRE-1's records;
-- a const parameter has an integer type by CONST-1's condition 5, which the
-  draft now states. `IntegerReceivers.lean` carries it to each parameter
-  that receives an argument, through introductions and the prelude;
-- a module's restricted input gives the rows of the whole program:
-  `ModuleOperationSources`, now about `opRowType` at types both inputs know.
-
-These fixture controls gave typing a result that no row gives. No program
-can state such a case now, so they are removed:
-
-| Fixture | Removed | What stays |
-| --- | --- | --- |
-| `ModuleLocality.lean`, pair 4 | `supplying`, `readAt`, `tableAt`: a result naming another module's private type, and the read that withheld it | a module's reports do not depend on the modifier of a hidden type, and `==` at two operands of that type gives `Bool` |
-| `Views.lean` | `altered`: `imin` returning `Hidden` | `Hidden` is absent from the view of the same program |
-| `RootValuesProbe.lean` | `badAt`: a wrong row only at an incomplete operand list, and the two wrong suppliers of `valueOperand` | the same programs with the table's rows |
-| `Roots.lean` | `opGiving`, and `slotsResults`, a prelude signature with another result | the template check itself on a good and two wrong results |
-| `ConstSources.lean` | `suppliedAt`, `groupedConversion`: a wrong row at one argument list of `cvt` | the conversion reads its row at the complete list only |
-| `TypeInterface.lean` | `fixture_rows` and the refutation of `RowsInDomain` | the controls on prelude signatures |
-
-The guards that `externalResults` holds of a program are removed with it in
-these files and in the `View*` fixtures.
-
-#### Forms the type model accepted against the draft
-
-The type model accepted the forms below, and refused the selector `all`.
-Each is a control in
-[`DraftAgreement.lean`](../../../proof/Fixtures/DraftAgreement.lean).
-
-- **Offsets.** `offsetTypes` states the types a subscript's offset may
-  take for each base, and both typing and `judgeOp4` read it. An offset of
-  another type is OP-4's at the offset, and one that is a reference to such
-  a type is TYPE-7's. A base without a subscript is OP-4's at the selector.
-  The view gives a selector no site of its own, so the model reports that
-  case at the offset's site. A cell is such a base: only its content,
-  `b.inner`, is subscripted.
-- **What a subscript selects.** A map's subscript was typed `unit`, and a
-  segment's, and a page's, as one element. `subscriptType` gives the entry
-  `Option<V>` and the run of the segment or page, and a borrow of that run
-  forms a run reference (REF-4). A range of paged storage forms `&Run<T>`
-  through `rangeReference`. A range of a base with no range kind, such as a
-  ring, has no type here and is left to REF-4. `pages` is a selector only
-  where the type's Subscript cell holds `page`, and a field name elsewhere
-  (TYPE-10).
-- **A key set's entries.** `&m^[ks]` with a key set `ks` was typed as one
-  entry, `&Option<V>`. `subscriptType` now reads whether the offset is a key
-  set and gives `Entries<V>`, as the Subscript cell `key` and PRE-1 state.
-- **Where a run selector or a key-set offset stands.** A segment or a page
-  that was read, assigned or ranged over was accepted or given to TYPE-7, and
-  so was a map read by a key set. `positionFault` states the uses OP-4 admits,
-  and both typing and `judgeOp4` read it. A run selector is a borrow's
-  complete place, its length's base or a further subscript's base. A key-set
-  offset's subscript is a borrow's complete place. Both failures stand at the
-  offset's site in the model.
-- **The selector `all`** of segmented storage had no type, so `&s.all` was
-  refused as an unknown field. It now selects the run of every element where it
-  ends a borrow's complete place (REF-4), and stays TYPE-5's elsewhere.
-- **Range endpoints** take `u64`. The draft did not say so, and TYPE-5 now
-  does.
-- **Undeclared offsets** are TYPE-5's at the offset's own site, also after a
-  step that fails.
-- **Measures.** `len` of a run, or of a segmented run's pages, is no
-  target of an assignment (TYPE-2).
-- **Writes through a reference to a measure or a readonly field.** After
-  `let r = &w.len`, `set r^` and passing `r` to a parameter whose row writes
-  it were accepted, and so was a write through the binder of a match on
-  another module's readonly field. TYPE-2's condition 3 now rejects them,
-  along the same paths as SET-1's read-only references (`bodyBarriers`).
-
-An offset in the view is a literal or a name. A compound offset, such as
-`x[p^]` or `x[s.n]`, stays outside the view, so the model judges neither its
-type nor its reads.
 
 ## Cost of visiting instances
 
