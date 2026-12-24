@@ -412,6 +412,7 @@ import Whitefoot.FirstCaseProof.WalkPart1
 import Whitefoot.FirstCaseProof.WalkPart2
 import Whitefoot.FirstCaseProof.WalkPart3
 import Whitefoot.FirstCaseWalk
+import Whitefoot.FirstCaseRealizes
 import Whitefoot.FirstCaseSafety
 import Whitefoot.WaitRestoration
 import Whitefoot.WaitingChild

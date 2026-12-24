@@ -1410,6 +1410,10 @@ FirstCaseNoStall L14 proved firstCaseNoStall
 FirstCaseEnds L14 proved firstCaseEnds
 FirstCaseProgress L14 proved firstCaseProgress
 
+# #1942 FirstCaseRealizes.lean: the same code meets chapter 7's shared premise;
+# Fixtures/FirstCaseCalls.lean proves that it realizes chapter 9's calls
+FirstCaseRealizes L14 proved firstCase_realizes
+
 # #1197 WaitingChildKept.lean: the root context's steps keep the context waiting at its guard,
 # in the first case and in the relay case (RelayCase.lean)
 FirstCaseWaitingChildKept L14 proved firstCaseWaitingChildKept
