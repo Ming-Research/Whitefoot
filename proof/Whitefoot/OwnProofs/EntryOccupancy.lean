@@ -230,8 +230,8 @@ theorem entry_parts (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m
 theorem entry_typed (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ ty, placeTyped d.R.tc d.m.store (RowKept.startTy d) ty e = true := by
   obtain ⟨x, u, v, hp, row, saved, hz⟩ := entry_parts d he
-  obtain ⟨ty, typed | ⟨_, word⟩⟩ :=
-    RowKept.entry_placed (EntriesTyped.inputFacts d).2.1 hp row (by simp [heldTargets, saved, hz])
+  have target : e ∈ heldTargets d.m.store (.binding d.f.act (entryName x)) := by simpa [heldTargets, saved] using hz
+  obtain ⟨ty, typed | ⟨_, word⟩⟩ := RowKept.entry_placed (EntriesTyped.inputFacts d).2.1 hp row target
   · exact ⟨ty, placeTyped_of_typed typed⟩
   · exact ⟨ty, placeTyped_of_word word⟩
 
@@ -293,6 +293,7 @@ theorem entry_present (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d
   obtain ⟨_, _, fit⟩ := entry_fit d he
   exact EntriesTyped.occupied fit
 
+omit [DecidableEq Ty] in
 /-- A value of the shape of a descriptor word has no value below it. -/
 theorem word_leaf {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {q z : Place}
     (fit : holdsFitExcept tc s tc.word z [] = true) (cover : z.covers q = true) (ne : z ≠ q)
