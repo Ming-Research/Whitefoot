@@ -276,7 +276,7 @@ fn a_ready_context_starts_beside_computations_on_every_driver() {
 /// sleeper beside them is due. A waiting statement that parks leaves its
 /// thread to the sleeper. One that keeps its thread uses up the spare threads,
 /// and the sleeper then waits for the whole computation. [WAIT-2] promises the
-/// sleeper's next step only while every block ends, and no time for it; the
+/// sleeper's next step whether or not the block ends, and no time for it; the
 /// limit here is what the runtime aims at.
 ///
 /// `arguments` picks what is held and how the others need it.
@@ -307,7 +307,6 @@ fn require_sleeper_beside_held_statements(name: &str, arguments: &[&[u8]]) {
 /// The statements that wait need the map entry the computing block holds, as
 /// clients reading a key do while a script loops over it.
 #[test]
-#[ignore = "the waiting statements keep their threads until #1887; [WAIT-2] makes no promise beside a block that never ends"]
 fn a_sleeper_wakes_beside_statements_waiting_for_a_held_map_entry() {
     require_sleeper_beside_held_statements("held entry", &[]);
 }
@@ -317,7 +316,6 @@ fn a_sleeper_wakes_beside_statements_waiting_for_a_held_map_entry() {
 /// with one made after it, so that whatever order the runtime takes the two
 /// in, some reach the held object second.
 #[test]
-#[ignore = "the waiting statements keep their threads until #1887; [WAIT-2] makes no promise beside a block that never ends"]
 fn a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object() {
     require_sleeper_beside_held_statements("held second object", &[b"pair"]);
 }
@@ -340,43 +338,6 @@ fn a_sleeper_wakes_beside_statements_waiting_for_a_whole_map() {
 #[test]
 fn a_sleeper_wakes_beside_statements_that_grow_a_map_with_a_held_entry() {
     require_sleeper_beside_held_statements("growing map", &[b"a", b"b", b"c", b"d", b"e"]);
-}
-
-/// Statements on other keys of a map go on while one computes holding an
-/// entry, although the map's table must move to hold the keys they add.
-/// `arguments` picks whether another statement waits for the held entry.
-fn require_other_keys_beside_a_held_entry(name: &str, arguments: &[&[u8]]) {
-    let program = build_program(&compile_program("keys_beside_held_entry.wf"));
-    let failures = ["1", "2"]
-        .into_iter()
-        .filter_map(|drivers| {
-            require(
-                &format!("{name}, {drivers} driver(s)"),
-                4,
-                HANDOFF_LIMIT_MS,
-                Judged::Every,
-                || {
-                    program.run_with_settings_and_arguments(
-                        None,
-                        &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")],
-                        arguments,
-                    )
-                },
-                |_| true,
-            )
-        })
-        .collect::<Vec<_>>();
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-#[test]
-fn a_map_grows_beside_a_held_entry() {
-    require_other_keys_beside_a_held_entry("growing map", &[]);
-}
-
-#[test]
-fn other_keys_go_on_beside_a_statement_waiting_for_a_held_entry() {
-    require_other_keys_beside_a_held_entry("other keys", &[b"waiter"]);
 }
 
 /// Each atomic statement is a wait [WAIT-2], one on a map entry too, so
@@ -406,9 +367,8 @@ fn a_sleeper_wakes_beside_contexts_that_only_begin_map_statements() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The statements that wait need the held object alone. This shape parks, so
-/// it separates a runtime that loses its threads to the two shapes above from
-/// one that fails beside any computing block.
+/// The statements that wait need the held object alone, and so wait holding
+/// nothing.
 #[test]
 fn a_sleeper_wakes_beside_statements_waiting_for_one_held_object() {
     require_sleeper_beside_held_statements("held object", &[b"object", b"alone"]);

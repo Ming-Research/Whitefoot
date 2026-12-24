@@ -79,7 +79,7 @@ fn main() -> status: std::process::ExitStatus pure waits {{
 }
 
 #[test]
-fn the_first_group_parks_and_a_later_group_does_not() {
+fn the_first_group_is_acquired_and_a_later_group_taken() {
     with_ir(grouped(false).as_bytes(), |program| {
         assert_eq!(group_takes(program), [(true, 2)]);
     });
