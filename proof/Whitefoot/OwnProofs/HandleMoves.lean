@@ -253,7 +253,8 @@ theorem Moves.more {ob : Obj} (ho : m.obj? o = some ob) (some_ : ob.handles ≠ 
     · subst q
       simp [Machine.outstanding, ho]
     · simp [eq, Ne.symm eq]
-  exact .objects (kinds_set ho _ rfl) (fun q => .inl (life_keep ho _ rfl q)) (fun q => by rw [count]; rfl)
+  exact .objects (kinds_set ho _ rfl) (fun q => .inl (life_keep ho { ob with handles := ob.handles + 1 } rfl q))
+    (fun q => by rw [count]; rfl)
     (fun q zero ne => absurd (Nat.eq_zero_of_add_eq_zero_right ((count q).symm.trans zero)) ne)
     (fun q zero => by
       rw [count, zero]
