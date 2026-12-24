@@ -61,7 +61,8 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
   | start entry args dest next walk =>
     simp only [applyControl] at ok
     cases ok
-    refine Adds.set (Adds.emit (Adds.same h rfl) fun k hk => ?_) _
+    refine Adds.set (Adds.emit (Adds.counts ?_ _ _) fun k hk => ?_) _
+    · exact Adds.same h rfl
     rcases List.mem_cons.mp hk with rfl | hk
     · exact fun _ e => nomatch e
     · exact .still (bindEvents_still _ _ k hk)
@@ -350,8 +351,10 @@ theorem own [Code C P] {c : C} {env : Env} {es : List Effect} {st : Strand P} (h
         intro k hk
         obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
         exact fun _ e => nomatch e
-      refine Adds.set (Adds.same ((((bare.emit s joins).reduceAll first).results second).1.emit
-        (ks := (ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd _)) (s := s) (fun k hk => ?_)) rfl) _
+      have after := (((bare.emit s joins).reduceAll first).results second).1
+      refine Adds.set ?_ _
+      refine Adds.same (after.emit (s := s) (ks := (ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd _))
+        fun k hk => ?_) rfl
       obtain ⟨act, _, hk⟩ := List.mem_flatMap.mp hk
       exact .still (activationEnd_still _ _ k hk)
 
@@ -396,7 +399,7 @@ theorem accesses [Code C P] {c : C} {env : Env} {src : StepSource} (reach : Reac
     obtain ⟨b, es, raw⟩ := stepBy_next (step : stepBy c env m s = some n)
     obtain ⟨_, ⟨st, look, _⟩, _⟩ := stepStrand_next_shape raw
     rw [ReplaySteps.commitOf step raw]
-    exact own look (fun hm => ⟨s, st, rfl, look, hm⟩) (StepKeeps.owesRuns reach look) empty raw
+    exact (own look (fun hm => ⟨s, st, rfl, look, hm⟩) (StepKeeps.owesRuns reach look) empty raw).same rfl
   | host s =>
     simp only [stepAt] at step
     split at step
