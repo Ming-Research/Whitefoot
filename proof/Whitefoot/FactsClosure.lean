@@ -218,7 +218,7 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
         exact ((FreshSteps.refl a).keep (Machine.emit_strands _ _ _)).set hs hid
   row := fun h _ => h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := fun h hs hid _ _ _ _ _ => h.set hs hid
-  emit := fun h _ => h.keep (Machine.emit_strands _ _ _)
+  emit := fun h _ _ => h.keep (Machine.emit_strands _ _ _)
   ended := fun h => h.keep rfl
   drop := fun h _ => h.keep rfl
   write := fun h ok => h.keep (lifecycleWrite_strands ok)
