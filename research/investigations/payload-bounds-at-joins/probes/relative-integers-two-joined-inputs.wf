@@ -1,0 +1,32 @@
+fn below(index: u64, count: u64) -> result: u64 pure contract {
+  requires index < count;
+  ensures result < count;
+} {
+  return index;
+}
+
+fn probe(flag: Bool, other: Bool, count: u64) -> result: u64 pure contract {
+  requires count >= 8_u64;
+  ensures result < count;
+} {
+  let first = if flag {
+    give below(index: 1_u64, count: count);
+  } else {
+    give below(index: 2_u64, count: count);
+  }
+  let second = if flag {
+    give below(index: 3_u64, count: count);
+  } else {
+    give below(index: 4_u64, count: count);
+  }
+  let selected = if other {
+    give first;
+  } else {
+    give second;
+  }
+  return selected;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

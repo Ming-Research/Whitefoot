@@ -366,7 +366,7 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       rw [write]
       refine RowLastBinding.get?_setRoot_other _ _ _ (fun root => ?_)
       simp [outsideAct, root] at o
-    rw [heldEq, RowLastBinding.heldFits_congr same sameKeys]
+    rw [heldEq, heldFits_capture_same same sameKeys]
     exact fits outs
 
 end Selection

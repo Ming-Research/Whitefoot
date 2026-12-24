@@ -3133,25 +3133,18 @@ private theorem exempt_free {q : Place} {holes : List Place}
   · cases hf
 
 omit [DecidableEq Ty] in
-private theorem holdsFitExcept_congr {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
+private theorem holdsFitExcept_holes {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
     {holes holes' : List Place} (h : exemptUnder q holes = exemptUnder q holes') :
     holdsFitExcept tc s t q holes = holdsFitExcept tc s t q holes' := by
   unfold holdsFitExcept
   rw [h]
 
 omit [DecidableEq Ty] in
-private theorem holdsFitExcept_root {tc : TypeCells Ty} {s s' : Store} {t : Ty} {q : Place}
-    {holes : List Place} (same : s.root? q.root = s'.root? q.root) :
-    holdsFitExcept tc s t q holes = holdsFitExcept tc s' t q holes := by
-  unfold holdsFitExcept
-  rw [StateProof.get?_of_same_root q same]
-
-omit [DecidableEq Ty] in
 /-- A hole neither above nor below the place exempts nothing there. -/
 private theorem holdsFitExcept_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {q H : Place}
     {holes : List Place} (outer : q.covers H = false) (inner : H.covers q = false) :
     holdsFitExcept tc s t q (H :: holes) = holdsFitExcept tc s t q holes := by
-  apply holdsFitExcept_congr
+  apply holdsFitExcept_holes
   simp only [exemptUnder, List.filterMap_cons, outer, inner, Bool.false_eq_true, ↓reduceIte]
 
 omit [DecidableEq Ty] in
@@ -3275,10 +3268,10 @@ theorem RowContext.entryTarget (d : RowContext C P Ty)
     rw [outsideAct_of_root eq, outside] at inside
     cases inside
   have noDest : holdsFitExcept d.R.tc d.store t E d.ctl.pendingDest = holdsFitExcept d.R.tc d.store t E [] :=
-    holdsFitExcept_congr (by rw [exempt_apart apart]; rfl)
+    holdsFitExcept_holes (by rw [exempt_apart apart]; rfl)
   rw [← types]
   exact ⟨t, (placed_root same.symm).trans typed,
-    (holdsFitExcept_root same.symm).trans (noDest.symm.trans fit)⟩
+    (holdsFitExcept_same (StateProof.get?_of_same_root _ same.symm)).trans (noDest.symm.trans fit)⟩
 
 /-- What the holders a call passes give at the boundary before its event
 (`PassedReady`), from their selection and occupancy there
@@ -3650,7 +3643,7 @@ theorem RowContext.entryTargetUpdate (d : RowContext C P Ty)
   have placedT : placeTyped d.R.tc mid (d.R.rootTy d.st.frames before) tE E = true :=
     (placed_root rootsE).symm.trans typedD
   have fitT : holdsFitExcept d.R.tc mid tE E [dest] = true :=
-    (holdsFitExcept_root rootsE).symm.trans fitD
+    (holdsFitExcept_same (StateProof.get?_of_same_root _ rootsE)).symm.trans fitD
   have typedDest := (Bool.and_eq_true_iff.mp posT).1
   have only (under : dest.covers E = true) : E = dest := by
     by_cases eq : E = dest
@@ -3682,7 +3675,7 @@ theorem RowContext.entryTargetUpdate (d : RowContext C P Ty)
       have wordU := RowKept.Edit.word (.inr ⟨_, hu⟩)
         (RowKept.protect fun c => by rw [inner] at c; cases c) isWord
       refine ⟨tE, (placed_root same).symm.trans (placeTyped_of_word wordU),
-        (holdsFitExcept_root same).symm.trans ?_⟩
+        (holdsFitExcept_same (StateProof.get?_of_same_root _ same)).symm.trans ?_⟩
       simpa only [holdsFitExcept, StateProof.get?_put_apart hu
         (show dest.overlaps E = false by simp [Place.overlaps, inner, outer])] using fitT
     · exact ⟨tE, placedT, fitT⟩
@@ -3704,7 +3697,7 @@ theorem RowContext.entryTargetUpdate (d : RowContext C P Ty)
       (fun c => absurd c under) fitT
     have typedU := edit.typed (RowKept.protect (fun c => absurd c under)) typedT
     exact ⟨tE, placeTyped_of_typed ((CallFill.typed_root (roots E.root)).symm.trans typedU),
-      (holdsFitExcept_root (roots E.root)).symm.trans filled⟩
+      (holdsFitExcept_same (StateProof.get?_of_same_root _ (roots E.root))).symm.trans filled⟩
 
 /-- Both sides of the callee's comparison use the same map at the
 last event boundary. The additional parameter-root equalities let a

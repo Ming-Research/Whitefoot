@@ -309,12 +309,12 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
     | ref q ks =>
       rw [hh] at places fit sameKeys
       have eq : [q] = w.targets := Option.some.inj places
-      exact (RowLastBinding.heldFits_congr (sel := .one q) (ks := ks)
+      exact (heldFits_capture_same (sel := .one q) (ks := ks)
         (fun z hz => same z (by rw [← eq]; exact hz)) sameKeys).trans fit
     | range base es ks =>
       rw [hh] at places fit sameKeys
       have eq : es = w.targets := Option.some.inj places
-      exact (RowLastBinding.heldFits_congr (sel := .elems base es) (ks := ks)
+      exact (heldFits_capture_same (sel := .elems base es) (ks := ks)
         (fun z hz => same z (by rw [← eq]; exact hz)) sameKeys).trans fit
 
 end Kept

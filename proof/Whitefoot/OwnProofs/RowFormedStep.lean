@@ -1120,7 +1120,7 @@ theorem formed_present (d : RowContext C P Ty)
     simp only [decl, hs, Bool.and_eq_true]
     refine ⟨?_, List.all_eq_true.mpr fun q hq => (sets q hq).1⟩
     refine selFits_iff.mpr ⟨v, hv, fun q hq => ?_⟩
-    rw [RowLastBinding.holdsFitExcept_congr (under q hq q.path)]
+    rw [holdsFitExcept_same (under q hq q.path)]
     exact (good q hq v (addr q hq)).2 (outs q hq)
 
 end Row
