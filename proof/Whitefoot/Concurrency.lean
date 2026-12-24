@@ -6,7 +6,7 @@ import Whitefoot.Rearrange
 # The statements of part L12
 
 The sentences of chapter 12 that state a consequence, each a closed `Prop`
-listed in `theorems.txt` with part L12, and the definitions they are stated
+of part L12, and the definitions they are stated
 over. The judgments of `Permission.lean` and `Sharing.lean` reach the machine
 through three parameters that other parts give once they exist: the view of
 each overlap site (part L2's construct table), which concrete places a view's

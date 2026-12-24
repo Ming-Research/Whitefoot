@@ -1,5 +1,10 @@
 # Part L12 of the Lean model: concurrency and overlap permission
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L12/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 500 (L12) models chapter 12 of `spec/next/kernel-spec.md` in the
 library `Whitefoot` of `proof/`: the overlap permission (PAR-1 to PAR-4), the
 order of host effects (HOST-1), starting calls (WAIT-3) and shared objects
