@@ -72,11 +72,29 @@ theorem started_ascend (m : Machine P) (s o : StrandId) (site : Nat) (cells : Li
     Ascending (startMembers m s o site cells r k es).2 :=
   (started_ids (n := (startMembers m s o site cells r k es).1) rfl).2
 
-/-- What a step of a strand with record `x` at `u` was, where it leaves the
-strand the record `X`, waiting at a join: a step it owed, or a join row,
-which reduces no cell, or a site whose permission is taken, whose members it
-waits for in the order it started them. -/
-def Entered (c : C) (env : Env) (u : Machine P) (x X : Strand P) : Prop :=
+/-- The strands a site starts are members that were not there before. -/
+theorem started_members (inv : FrameStep.Inv u) {m : Machine P} (strands : m.strands = u.strands) {o : StrandId}
+    (count : (u.counts o).started ≤ (m.counts o).started) {site : Nat} {cells : List Cell} {r : StrandReach}
+    {k : Nat} {es : List (P × List (String × Held))} {i : StrandId}
+    (hi : i ∈ (startMembers m s o site cells r k es).2) : u.strand? i = none ∧
+      ∃ w, (startMembers m s o site cells r k es).1.strand? i = some w ∧ w.member = true := by
+  obtain ⟨j, le, eq⟩ := (started_ids (n := (startMembers m s o site cells r k es).1) rfl).1 i hi
+  have fresh : ∀ z ∈ u.strands, z.id ≠ i := by
+    intro z hz id
+    have lt := inv.ids z hz o j (by rw [id, eq]; exact List.prefix_refl _)
+    omega
+  obtain ⟨w, hw⟩ := (StrandOrigins.launched s o site cells r es m k (StrandOrigins.carriesSame rfl)
+    (Nat.le_refl _)).2.2.2 i hi
+  refine ⟨List.find?_eq_none.mpr fun z hz => by simpa using fresh z hz, w, hw, ?_⟩
+  rcases HeldLive.launch_born s o site cells r es m k w (List.mem_of_find?_eq_some hw) with old | ⟨_, _, _, _, member, _⟩
+  · exact absurd (ReplaySteps.foundId hw) (fresh w (by rw [← strands]; exact old))
+  · exact member
+
+/-- What a step from `u` to `u'` of a strand with record `x` was, where it
+leaves the strand the record `X`, waiting at a join: a step it owed, or a join
+row, which reduces no cell, or a site whose permission is taken, whose members
+it waits for in the order it started them. -/
+def Entered (c : C) (env : Env) (u u' : Machine P) (x X : Strand P) : Prop :=
   ∀ ids cells next, X.mode = .joining ids cells next →
     (x.pending ≠ [] ∧ X.mode = x.mode) ∨
     (x.mode = .run ∧ x.pending = [] ∧ X.pending = [] ∧ X.origin = x.origin ∧
@@ -85,18 +103,19 @@ def Entered (c : C) (env : Env) (u : Machine P) (x X : Strand P) : Prop :=
         ((cells = [] ∧ ctl.waits = true) ∨
           ∃ entries, ctl = .overlap entries cells next ∧
             env.overlap f.origin (u.counts f.origin).sites = true ∧ X.frames = x.frames ∧
-            X.reach = x.reach ∧ Ascending ids))
+            X.reach = x.reach ∧ Ascending ids ∧ ∀ i ∈ ids, ∃ w, u'.strand? i = some w ∧ w.member = true))
 
 /-- A strand's own step keeps the binding its result goes to, and leaves it
 at a join only as `Entered` says. -/
-theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x)
-    (now : u'.strand? s = some X) : X.resultTo = x.resultTo ∧ Entered c env u x X := by
+theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : u.strand? s = some x)
+    (now : u'.strand? s = some X) : X.resultTo = x.resultTo ∧ Entered c env u u' x X := by
   have hid : x.id = s := ReplaySteps.foundId look
   obtain ⟨m₂, e, raw⟩ := stepBy_next step
   have done := ReplaySteps.commitOf step raw
-  have now' : m₂.strand? s = some X := by
-    rw [done] at now
-    exact now
+  have found : ∀ i, u'.strand? i = m₂.strand? i := fun i => by
+    rw [done]
+    rfl
+  have now' : m₂.strand? s = some X := (found s).symm.trans now
   obtain ⟨hend, ⟨x', look', active'⟩, room⟩ := stepStrand_next_shape raw
   have active : x.completed = false := by
     rw [← Option.some.inj (look'.symm.trans look)]
@@ -110,7 +129,7 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x)
     exact Option.some.inj (now'.symm.trans h)
   have quiet : ∀ (L : List (Strand P)) (Y : Strand P), m₂.strands = setL L Y → strandAt L s = some x →
       Y.id = s → Y.resultTo = x.resultTo → (∀ i d p, Y.mode ≠ .joining i d p) →
-      X.resultTo = x.resultTo ∧ Entered c env u x X := by
+      X.resultTo = x.resultTo ∧ Entered c env u u' x X := by
     intro L Y hs hL hY hr hm
     rw [sets L Y hs hL hY]
     exact ⟨hr, fun i d p h => absurd h (hm i d p)⟩
@@ -178,7 +197,7 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x)
           have here : strandAt M.strands s = some x := by
             rw [hMs]
             exact look
-          have stay : m₂.strands = M.strands → X.resultTo = x.resultTo ∧ Entered c env u x X := by
+          have stay : m₂.strands = M.strands → X.resultTo = x.resultTo ∧ Entered c env u u' x X := by
             intro hs
             have h : strandAt m₂.strands s = some x := by
               rw [hs]
@@ -230,10 +249,20 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x)
                 rw [h] at mode
                 obtain ⟨sameIds, sameCells, sameNext⟩ := Mode.joining.inj mode
                 subst sameCells sameNext
-                exact ⟨hm, hp, (congrArg Strand.pending h).trans hp, (congrArg Strand.origin h :), f, fs,
+                refine ⟨hm, hp, (congrArg Strand.pending h).trans hp, (congrArg Strand.origin h :), f, fs,
                   store, evs, _, frames, row, .inr ⟨entries, rfl, by rw [← hMc]; exact chosen,
                     (congrArg Strand.frames h :), (congrArg Strand.reach h :),
-                    by rw [← sameIds]; exact started_ascend _ _ _ _ _ _ _ _⟩⟩
+                    by rw [← sameIds]; exact started_ascend _ _ _ _ _ _ _ _, fun i hi => ?_⟩⟩
+                rw [← sameIds] at hi
+                obtain ⟨none, w, hw, member⟩ := started_members inv
+                  (m := M.setCounts f.origin { M.counts f.origin with sites := (M.counts f.origin).sites + 1 }) hMs
+                  (by rw [StepWalk.counts_setCounts]; exact Nat.le_of_eq (congrArg Counts.started (hMc _)).symm) hi
+                refine ⟨w, ?_, member⟩
+                rw [found]
+                refine (FrameStep.strand?_setStrand_other _ fun eq => ?_).trans hw
+                have eq : i = x.id := eq
+                rw [eq, hid, look] at none
+                cases none
               · contradiction
             · exact quiet _ _ (ReplaySteps.inOrder_strands (Bool.eq_false_iff.mpr chosen) raw) here hid rfl still
           | create kind walk value dest p =>
@@ -269,11 +298,11 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x)
             · cases raw
               simp only [Strands.setCounts_strands, Machine.emit_strands]
 
-/-- The host's production leaves its strand at the host call, and keeps the
-binding its result goes to. -/
+/-- The host's production leaves its strand at the host call, and keeps its
+frames and the binding its result goes to. -/
 theorem produced (step : stepAt c env u (.host s) = some u') (look : u.strand? s = some x)
     (now : u'.strand? s = some X) :
-    X.resultTo = x.resultTo ∧ ∀ ids cells next, X.mode ≠ .joining ids cells next := by
+    (X.frames = x.frames ∧ X.resultTo = x.resultTo) ∧ ∀ ids cells next, X.mode ≠ .joining ids cells next := by
   simp only [stepAt] at step
   split at step <;> try contradiction
   unfold produceStep at step
@@ -306,7 +335,7 @@ theorem produced (step : stepAt c env u (.host s) = some u') (look : u.strand? s
         exact look) (ReplaySteps.foundId look :) (Strands.setStrand_strands _ _)
     have eq : X = Y := Option.some.inj (now.symm.trans h)
     rw [eq]
-    exact ⟨rfl, fun _ _ _ => by simp [Y]⟩
+    exact ⟨⟨rfl, rfl⟩, fun _ _ _ => by simp [Y]⟩
 
 end own
 
@@ -344,7 +373,7 @@ the step concerns, or of a strand that begins running. -/
 theorem records (reach : Reaches c env (Machine.start c) m) {src : StepSource}
     (step : stepAt c env m src = some n) (look : n.strand? s = some st) :
     m.strand? s = some st ∨
-      (∃ x, src = .strand s ∧ m.strand? s = some x ∧ st.resultTo = x.resultTo ∧ Entered c env m x st) ∨
+      (∃ x, src = .strand s ∧ m.strand? s = some x ∧ st.resultTo = x.resultTo ∧ Entered c env m n x st) ∨
       (∃ x, m.strand? s = some x ∧ st.resultTo = x.resultTo ∧
         ∀ ids cells next, st.mode ≠ .joining ids cells next) ∨
       (st.mode = .run ∧ m.strand? s = none) := by
@@ -356,10 +385,10 @@ theorem records (reach : Reaches c env (Machine.start c) m) {src : StepSource}
   · subst same
     cases src with
     | strand t =>
-      obtain ⟨keeps, entered⟩ := own step look' look
+      obtain ⟨keeps, entered⟩ := own inv step look' look
       exact .inr (.inl ⟨x, rfl, look', keeps, entered⟩)
     | host t =>
-      obtain ⟨keeps, leaves⟩ := produced step look' look
+      obtain ⟨⟨_, keeps⟩, leaves⟩ := produced step look' look
       exact .inr (.inr (.inl ⟨x, look', keeps, leaves⟩))
     | terminate => exact .inl ((StrandOrigins.strand?_same (HeldLive.terminateStrands step) _).symm.trans look)
   · rcases moves.others s st same look with old | ⟨begun, j, le, eq⟩

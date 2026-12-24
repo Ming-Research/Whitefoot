@@ -282,6 +282,8 @@ import Whitefoot.ConcurrencyProof.SerialOutside
 import Whitefoot.ConcurrencyProof.SerialBelow
 import Whitefoot.ConcurrencyProof.SerialOutsideRow
 import Whitefoot.ConcurrencyProof.SerialLike
+import Whitefoot.ConcurrencyProof.SerialStep
+import Whitefoot.ConcurrencyProof.SerialChildren
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
 import Whitefoot.ConcurrencyProof.SerialPending

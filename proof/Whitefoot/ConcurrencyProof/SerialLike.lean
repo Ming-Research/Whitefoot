@@ -24,9 +24,9 @@ variable {P : Type}
 /-- `m` and `n` share what `LevelShared` names; they hold the same at the roots
 in `Z`; the strands in `K` have the same record but for their steps; and `m`
 has no strand for the members in `G`, which are those of the level `L`, and
-holds their sites as executed in order. -/
-structure Like (Z : Root → Prop) (K : StrandId → Prop) (G : StrandId → Bool) (L : Nat) (m n : Machine P) :
-    Prop where
+holds their sites as executed in order. The step is of strand `S`. -/
+structure Like (Z : Root → Prop) (K : StrandId → Prop) (G : StrandId → Bool) (L : Nat) (S : StrandId)
+    (m n : Machine P) : Prop where
   recordL : m.record = true
   recordR : n.record = true
   ended : m.ended = n.ended ∧ m.endedByHost = n.endedByHost
@@ -42,48 +42,49 @@ structure Like (Z : Root → Prop) (K : StrandId → Prop) (G : StrandId → Boo
   members : ∀ x, x ∈ m.members ↔
     x ∈ n.members.map fun (y, k) => (y, { k with taken := k.taken && k.origin.length != L })
   level : ∀ t, n.levelMember L t = G t
+  here : (n.strand? S).isSome = true
 
 /-- A write of `p` under `hs` is admitted only where its root is in `Z`. -/
 def Admits (Z : Root → Prop) (hs : List ObjId) (p : Place) : Prop :=
   ({ kind := .write, place := p } : Access).admitted hs = true → Z p.root
 
-variable {Z : Root → Prop} {K : StrandId → Prop} {G : StrandId → Bool} {L : Nat} {m n : Machine P}
-  {y o : StrandId} {hs : List ObjId}
+variable {Z : Root → Prop} {K : StrandId → Prop} {G : StrandId → Bool} {L : Nat} {S : StrandId}
+  {m n : Machine P} {y o : StrandId} {hs : List ObjId}
 
 /-- Where the operation is defined above, it is defined below and leaves the
 machines alike. -/
-inductive Both (Z : Root → Prop) (K : StrandId → Prop) (G : StrandId → Bool) (L : Nat) :
+inductive Both (Z : Root → Prop) (K : StrandId → Prop) (G : StrandId → Bool) (L : Nat) (S : StrandId) :
     Except String (Machine P) → Except String (Machine P) → Prop
-  | error (x : Except String (Machine P)) (e : String) : Both Z K G L x (.error e)
-  | ok {m n : Machine P} (h : Like Z K G L m n) : Both Z K G L (.ok m) (.ok n)
+  | error (x : Except String (Machine P)) (e : String) : Both Z K G L S x (.error e)
+  | ok {m n : Machine P} (h : Like Z K G L S m n) : Both Z K G L S (.ok m) (.ok n)
 
 /-- The same of an operation that leaves work, which is the same work. -/
-inductive Work (Z : Root → Prop) (K : StrandId → Prop) (G : StrandId → Bool) (L : Nat) :
+inductive Work (Z : Root → Prop) (K : StrandId → Prop) (G : StrandId → Bool) (L : Nat) (S : StrandId) :
     Except String (Machine P × List Pending) → Except String (Machine P × List Pending) → Prop
-  | error (x : Except String (Machine P × List Pending)) (e : String) : Work Z K G L x (.error e)
-  | ok {m n : Machine P} (h : Like Z K G L m n) (ps : List Pending) : Work Z K G L (.ok (m, ps)) (.ok (n, ps))
+  | error (x : Except String (Machine P × List Pending)) (e : String) : Work Z K G L S x (.error e)
+  | ok {m n : Machine P} (h : Like Z K G L S m n) (ps : List Pending) : Work Z K G L S (.ok (m, ps)) (.ok (n, ps))
 
-theorem Both.out {x y : Except String (Machine P)} (p : Both Z K G L x y) :
-    (∃ e, y = .error e) ∨ ∃ m n, Like Z K G L m n ∧ x = .ok m ∧ y = .ok n := by
+theorem Both.out {x y : Except String (Machine P)} (p : Both Z K G L S x y) :
+    (∃ e, y = .error e) ∨ ∃ m n, Like Z K G L S m n ∧ x = .ok m ∧ y = .ok n := by
   cases p with
   | error _ e => exact .inl ⟨e, rfl⟩
   | ok h => exact .inr ⟨_, _, h, rfl, rfl⟩
 
-theorem Work.out {x y : Except String (Machine P × List Pending)} (p : Work Z K G L x y) :
-    (∃ e, y = .error e) ∨ ∃ m n ps, Like Z K G L m n ∧ x = .ok (m, ps) ∧ y = .ok (n, ps) := by
+theorem Work.out {x y : Except String (Machine P × List Pending)} (p : Work Z K G L S x y) :
+    (∃ e, y = .error e) ∨ ∃ m n ps, Like Z K G L S m n ∧ x = .ok (m, ps) ∧ y = .ok (n, ps) := by
   cases p with
   | error _ e => exact .inl ⟨e, rfl⟩
   | ok h ps => exact .inr ⟨_, _, ps, h, rfl, rfl⟩
 
 /-- What the operation gives below, from what it gives above. -/
-theorem Both.lower {x y : Except String (Machine P)} (p : Both Z K G L x y) {n : Machine P} (ok : y = .ok n) :
-    ∃ m, x = .ok m ∧ Like Z K G L m n := by
+theorem Both.lower {x y : Except String (Machine P)} (p : Both Z K G L S x y) {n : Machine P} (ok : y = .ok n) :
+    ∃ m, x = .ok m ∧ Like Z K G L S m n := by
   subst ok
   cases p with
   | ok h => exact ⟨_, rfl, h⟩
 
-theorem Work.lower {x y : Except String (Machine P × List Pending)} (p : Work Z K G L x y) {n : Machine P}
-    {ps : List Pending} (ok : y = .ok (n, ps)) : ∃ m, x = .ok (m, ps) ∧ Like Z K G L m n := by
+theorem Work.lower {x y : Except String (Machine P × List Pending)} (p : Work Z K G L S x y) {n : Machine P}
+    {ps : List Pending} (ok : y = .ok (n, ps)) : ∃ m, x = .ok (m, ps) ∧ Like Z K G L S m n := by
   subst ok
   cases p with
   | ok h => exact ⟨_, rfl, h⟩
@@ -139,7 +140,7 @@ private theorem none_host {y : StrandId} {ks : List EvKind} (quiet : ∀ k ∈ k
   simp [q]
 
 namespace Like
-variable (h : Like Z K G L m n)
+variable (h : Like Z K G L S m n)
 include h
 
 /-! ## What the machines hold -/
@@ -169,14 +170,14 @@ theorem origin (k : K y) : m.originOf y = n.originOf y := by
 /-- The trace and the ends of bindings, where the host's events stay alike. -/
 theorem trace {s t : Array Event} {a b : List Root}
     (same : (Kernel.history s).map Event.proj = (Kernel.history t).map Event.proj) :
-    Like Z K G L { m with trace := s, endedBindings := a } { n with trace := t, endedBindings := b } :=
+    Like Z K G L S { m with trace := s, endedBindings := a } { n with trace := t, endedBindings := b } :=
   ⟨h.recordL, h.recordR, h.ended, h.taken, h.objects, h.walks, h.counts, same, h.roots, h.live, h.strands, h.gone,
-    h.members, h.level⟩
+    h.members, h.level, h.here⟩
 
 theorem emitted {ks ks' : List EvKind}
     (same : ((FrameStep.emitted m y ks).filter Event.host).map Event.proj =
       ((FrameStep.emitted n y ks').filter Event.host).map Event.proj) :
-    Like Z K G L (m.emit y ks) (n.emit y ks') := by
+    Like Z K G L S (m.emit y ks) (n.emit y ks') := by
   rw [FrameStep.emit_eq m y ks h.recordL, FrameStep.emit_eq n y ks' h.recordR]
   refine h.trace ?_
   have old := h.history
@@ -185,22 +186,22 @@ theorem emitted {ks ks' : List EvKind}
     List.map_append, List.map_append, old, same]
 
 /-- Events of a strand that goes on under the same origin. -/
-theorem emit (k : K y) (ks : List EvKind) : Like Z K G L (m.emit y ks) (n.emit y ks) :=
+theorem emit (k : K y) (ks : List EvKind) : Like Z K G L S (m.emit y ks) (n.emit y ks) :=
   h.emitted (by unfold FrameStep.emitted; rw [h.origin k])
 
 /-- Events that are not the host's, which the two may emit differently. -/
 theorem quiet (y : StrandId) {ks ks' : List EvKind} (q : ∀ k ∈ ks, hostKind k = false)
-    (q' : ∀ k ∈ ks', hostKind k = false) : Like Z K G L (m.emit y ks) (n.emit y ks') :=
+    (q' : ∀ k ∈ ks', hostKind k = false) : Like Z K G L S (m.emit y ks) (n.emit y ks') :=
   h.emitted (by rw [none_host q, none_host q'])
 
 theorem store {s t : Store} (roots : ∀ x, Z x → s.root? x = t.root? x)
     (live : ∀ x, Z x → s.rootExists x = t.rootExists x) :
-    Like Z K G L { m with store := s } { n with store := t } :=
+    Like Z K G L S { m with store := s } { n with store := t } :=
   ⟨h.recordL, h.recordR, h.ended, h.taken, h.objects, h.walks, h.counts, h.history, roots, live, h.strands, h.gone,
-    h.members, h.level⟩
+    h.members, h.level, h.here⟩
 
 theorem setRoot (r : Root) (v : Option Held) :
-    Like Z K G L { m with store := m.store.setRoot r v } { n with store := n.store.setRoot r v } := by
+    Like Z K G L S { m with store := m.store.setRoot r v } { n with store := n.store.setRoot r v } := by
   refine h.store (fun x z => ?_) fun x z => ?_
   · by_cases e : x = r
     · rw [e, Store.root?_setRoot_self, Store.root?_setRoot_self]
@@ -211,12 +212,12 @@ theorem setRoot (r : Root) (v : Option Held) :
 
 /-- A place's new value is put below as above. -/
 theorem put {p : Place} {v : Option Held} {t : Store} (z : Z p.root) (ok : n.store.put p v = some t) :
-    ∃ s, m.store.put p v = some s ∧ Like Z K G L { m with store := s } { n with store := t } := by
+    ∃ s, m.store.put p v = some s ∧ Like Z K G L S { m with store := s } { n with store := t } := by
   obtain ⟨w, rfl, below⟩ := SerialJoins.put_like (h.roots _ z) ok
   exact ⟨_, below, h.setRoot _ _⟩
 
 theorem bind (act : ActId) (args : List (String × Held)) :
-    Like Z K G L { m with store := bindArgs m.store act args } { n with store := bindArgs n.store act args } := by
+    Like Z K G L S { m with store := bindArgs m.store act args } { n with store := bindArgs n.store act args } := by
   refine h.store (fun x z => FrameSample.bindArgs_same act args (h.roots x z)) fun x z => ?_
   by_cases mine : ∃ name, x = .binding act name
   · obtain ⟨name, rfl⟩ := mine
@@ -225,8 +226,8 @@ theorem bind (act : ActId) (args : List (String × Held)) :
     rw [MemberEdits.bindArgs_exists_other _ _ _ other, MemberEdits.bindArgs_exists_other _ _ _ other]
     exact h.live x z
 
-theorem drop (act : ActId) : Like Z K G L (m.dropActivation act) (n.dropActivation act) := by
-  have base : Like Z K G L { m with store := m.store.dropActivation act }
+theorem drop (act : ActId) : Like Z K G L S (m.dropActivation act) (n.dropActivation act) := by
+  have base : Like Z K G L S { m with store := m.store.dropActivation act }
       { n with store := n.store.dropActivation act } := by
     refine h.store (fun x z => ?_) fun x z => ?_
     · exact ((h.reads (p := ⟨x, []⟩) z).drop act).get.symm
@@ -234,28 +235,28 @@ theorem drop (act : ActId) : Like Z K G L (m.dropActivation act) (n.dropActivati
       simpa [Store.placeExists] using same.symm
   exact base.trace base.history
 
-theorem drops (acts : List ActId) : Like Z K G L (m.dropActivations acts) (n.dropActivations acts) := by
+theorem drops (acts : List ActId) : Like Z K G L S (m.dropActivations acts) (n.dropActivations acts) := by
   induction acts generalizing m n with
   | nil => exact h
   | cons act acts ih => exact ih (h.drop act)
 
-theorem setObj (x : ObjId) (v : Obj) : Like Z K G L (m.setObj x v) (n.setObj x v) := by
+theorem setObj (x : ObjId) (v : Obj) : Like Z K G L S (m.setObj x v) (n.setObj x v) := by
   refine ⟨h.recordL, h.recordR, h.ended, h.taken, fun o => ?_, h.walks, h.counts, h.history, h.roots, h.live,
-    h.strands, h.gone, h.members, h.level⟩
+    h.strands, h.gone, h.members, h.level, h.here⟩
   by_cases e : o = x
   · rw [e, ChildWalk.obj?_setObj_self, ChildWalk.obj?_setObj_self, h.objects]
   · rw [FrameStep.obj?_setObj_other m v e, FrameStep.obj?_setObj_other n v e]
     exact h.objects o
 
-theorem setCounts (x : StrandId) (v : Counts) : Like Z K G L (m.setCounts x v) (n.setCounts x v) := by
+theorem setCounts (x : StrandId) (v : Counts) : Like Z K G L S (m.setCounts x v) (n.setCounts x v) := by
   refine ⟨h.recordL, h.recordR, h.ended, h.taken, h.objects, h.walks, fun o => ?_, h.history, h.roots, h.live,
-    h.strands, h.gone, h.members, h.level⟩
+    h.strands, h.gone, h.members, h.level, h.here⟩
   by_cases e : o = x
   · rw [e, StepWalk.counts_setCounts, StepWalk.counts_setCounts]
   · rw [StepWalk.counts_setCounts_other m v e, StepWalk.counts_setCounts_other n v e]
     exact h.counts o
 
-theorem noteClaims (xs : List Access) : Like Z K G L (m.noteClaims xs) (n.noteClaims xs) := by
+theorem noteClaims (xs : List Access) : Like Z K G L S (m.noteClaims xs) (n.noteClaims xs) := by
   unfold Machine.noteClaims
   induction xs generalizing m n with
   | nil => exact h
@@ -270,13 +271,21 @@ theorem noteClaims (xs : List Access) : Like Z K G L (m.noteClaims xs) (n.noteCl
     · exact h
 
 /-- The step's own strand, which each machine has. -/
-theorem setStrand {a b : Strand P} (same : a.bare = b.bare) (hm : (m.strand? a.id).isSome = true)
-    (hn : (n.strand? b.id).isSome = true) : Like Z K G L (m.setStrand a) (n.setStrand b) := by
+theorem setStrand {a b : Strand P} (same : a.bare = b.bare) (own : b.id = S) (k : K S) :
+    Like Z K G L S (m.setStrand a) (n.setStrand b) := by
   have id : a.id = b.id := (congrArg Strand.id same :)
+  have hn : (n.strand? b.id).isSome = true := by
+    rw [own]
+    exact h.here
+  have hm : (m.strand? a.id).isSome = true := by
+    have both := congrArg Option.isSome (h.strands S k)
+    rw [Option.isSome_map, Option.isSome_map, h.here] at both
+    rw [id, own]
+    exact both
   obtain ⟨a₀, ha⟩ := Option.isSome_iff_exists.mp hm
   obtain ⟨b₀, hb⟩ := Option.isSome_iff_exists.mp hn
   refine ⟨h.recordL, h.recordR, h.ended, h.taken, h.objects, h.walks, h.counts, h.history, h.roots, h.live,
-    fun t k => ?_, fun t g => ?_, h.members, h.level⟩
+    fun t k => ?_, fun t g => ?_, h.members, h.level, ?_⟩
   · by_cases e : t = a.id
     · rw [e, FrameStep.strand?_setStrand_self m rfl ha, id, FrameStep.strand?_setStrand_self n rfl hb]
       exact congrArg some same
@@ -288,15 +297,17 @@ theorem setStrand {a b : Strand P} (same : a.bare = b.bare) (hm : (m.strand? a.i
       cases ha
     rw [FrameStep.strand?_setStrand_other m e]
     exact h.gone t g
+  · rw [← own, FrameStep.strand?_setStrand_self n rfl hb]
+    rfl
 
 /-- A strand a launch adds, which is no member of the level `L`. -/
 theorem push (b : Strand P) (free : G b.id = false) :
-    Like Z K G L { m with strands := m.strands ++ [b] } { n with strands := n.strands ++ [b] } := by
+    Like Z K G L S { m with strands := m.strands ++ [b] } { n with strands := n.strands ++ [b] } := by
   have grown : ∀ (w : Machine P) (t : StrandId),
       ({ w with strands := w.strands ++ [b] } : Machine P).strand? t = (w.strand? t).or ([b].find? (·.id == t)) :=
     fun w t => List.find?_append
   refine ⟨h.recordL, h.recordR, h.ended, h.taken, h.objects, h.walks, h.counts, h.history, h.roots, h.live,
-    fun t k => ?_, fun t g => ?_, h.members, h.level⟩
+    fun t k => ?_, fun t g => ?_, h.members, h.level, ?_⟩
   · have same := h.strands t k
     rw [grown, grown]
     cases hm : m.strand? t <;> cases hn : n.strand? t <;> simp [hm, hn] at same ⊢
@@ -307,11 +318,14 @@ theorem push (b : Strand P) (free : G b.id = false) :
       cases g
     rw [grown, h.gone t g]
     simp [ne]
+  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp h.here
+    rw [grown, hx]
+    rfl
 
 /-- The record of a member that is not taken, or whose site is of another
 level. -/
 theorem key (z : StrandId) (k : MemberKey) (other : k.taken = true → k.origin.length ≠ L) :
-    Like Z K G L { m with members := m.members ++ [(z, k)] } { n with members := n.members ++ [(z, k)] } := by
+    Like Z K G L S { m with members := m.members ++ [(z, k)] } { n with members := n.members ++ [(z, k)] } := by
   have keeps : ({ k with taken := k.taken && k.origin.length != L } : MemberKey) = k := by
     obtain ⟨a, b, c, t⟩ := k
     cases t with
@@ -322,7 +336,7 @@ theorem key (z : StrandId) (k : MemberKey) (other : k.taken = true → k.origin.
     | false => rfl
     | true => simp [other t]
   refine ⟨h.recordL, h.recordR, h.ended, h.taken, h.objects, h.walks, h.counts, h.history, h.roots, h.live,
-    h.strands, h.gone, fun x => ?_, fun t => ?_⟩
+    h.strands, h.gone, fun x => ?_, fun t => ?_, h.here⟩
   · show x ∈ m.members ++ [(z, k)] ↔ x ∈ (n.members ++ [(z, k)]).map _
     rw [List.map_append, List.mem_append, List.mem_append, h.members x]
     simp only [List.map_cons, List.map_nil, keeps]
@@ -333,10 +347,10 @@ theorem key (z : StrandId) (k : MemberKey) (other : k.taken = true → k.origin.
 
 /-- An object a step creates, with its walk. -/
 theorem object (x : ObjId) (ob : Obj) (w : Owned → List ObjId) :
-    Like Z K G L { m with objects := m.objects ++ [(x, ob)], walks := m.walks ++ [(x, w)] }
+    Like Z K G L S { m with objects := m.objects ++ [(x, ob)], walks := m.walks ++ [(x, w)] }
       { n with objects := n.objects ++ [(x, ob)], walks := n.walks ++ [(x, w)] } := by
   refine ⟨h.recordL, h.recordR, h.ended, h.taken, fun o => ?_, fun o => ?_, h.counts, h.history, h.roots, h.live,
-    h.strands, h.gone, h.members, h.level⟩
+    h.strands, h.gone, h.members, h.level, h.here⟩
   · have old := h.objects o
     unfold Machine.obj? at old ⊢
     simp only [List.find?_append, Option.map_or, old]
@@ -344,14 +358,14 @@ theorem object (x : ObjId) (ob : Obj) (w : Owned → List ObjId) :
     unfold Machine.walk? at old ⊢
     simp only [List.find?_append, Option.map_or, old]
 
-theorem finish (v : Held) : Like Z K G L { m with ended := some v } { n with ended := some v } :=
+theorem finish (v : Held) : Like Z K G L S { m with ended := some v } { n with ended := some v } :=
   ⟨h.recordL, h.recordR, ⟨rfl, h.ended.2⟩, h.taken, h.objects, h.walks, h.counts, h.history, h.roots, h.live,
-    h.strands, h.gone, h.members, h.level⟩
+    h.strands, h.gone, h.members, h.level, h.here⟩
 
-theorem commit (e : List Effect) : Like Z K G L (Kernel.commit m e) (Kernel.commit n e) :=
+theorem commit (e : List Effect) : Like Z K G L S (Kernel.commit m e) (Kernel.commit n e) :=
   ⟨h.recordL, h.recordR, h.ended, ⟨by simp only [Kernel.commit, h.taken.1],
     by simp only [Kernel.commit, h.taken.2.1], by simp only [Kernel.commit, h.taken.2.2]⟩, h.objects, h.walks,
-    h.counts, h.history, h.roots, h.live, h.strands, h.gone, h.members, h.level⟩
+    h.counts, h.history, h.roots, h.live, h.strands, h.gone, h.members, h.level, h.here⟩
 
 omit h in
 /-- Which events the host made is not shown by the history. -/
@@ -370,7 +384,7 @@ theorem mark_history (u : Machine P) (k : Nat) :
     List.take_of_length_le (l := u.trace.toList.drop k) (by rw [List.length_drop]; exact Nat.le_refl _),
     List.take_append_drop]
 
-theorem mark (j k : Nat) : Like Z K G L (m.markHost j) (n.markHost k) :=
+theorem mark (j k : Nat) : Like Z K G L S (m.markHost j) (n.markHost k) :=
   h.trace (by
     have a := mark_history m j
     have b := mark_history n k
@@ -380,7 +394,7 @@ theorem mark (j k : Nat) : Like Z K G L (m.markHost j) (n.markHost k) :=
 /-! ## Operations on places and objects -/
 
 theorem write {p : Place} (z : Admits Z hs p) (v : Held) :
-    Both Z K G L (lifecycleWrite m y hs p v) (lifecycleWrite n y hs p v) := by
+    Both Z K G L S (lifecycleWrite m y hs p v) (lifecycleWrite n y hs p v) := by
   cases ok : lifecycleWrite n y hs p v with
   | error e => exact .error _ _
   | ok n' =>
@@ -396,7 +410,7 @@ theorem write {p : Place} (z : Admits Z hs p) (v : Held) :
     · cases ok
 
 theorem writes {ps : List (Place × Held)} (z : ∀ x ∈ ps, Admits Z hs x.1) :
-    Both Z K G L (writePairs m y hs ps) (writePairs n y hs ps) := by
+    Both Z K G L S (writePairs m y hs ps) (writePairs n y hs ps) := by
   induction ps generalizing m n with
   | nil => exact .ok h
   | cons p ps ih =>
@@ -409,12 +423,12 @@ theorem writes {ps : List (Place × Held)} (z : ∀ x ∈ ps, Admits Z hs x.1) :
       exact ih he fun x hx => z x (List.mem_cons_of_mem _ hx)
 
 theorem create {d : Place} (z : Admits Z hs d) (x : ObjId) (kind : ObjKind) (w : Owned → List ObjId) (v : Owned) :
-    Both Z K G L (Kernel.create m y hs x kind w v d) (Kernel.create n y hs x kind w v d) :=
+    Both Z K G L S (Kernel.create m y hs x kind w v d) (Kernel.create n y hs x kind w v d) :=
   (((h.setRoot (kind.root x) (some (.owned v))).object x { kind, handles := 1 } w).quiet y
     (quiet_two rfl rfl) (quiet_two rfl rfl)).write z _
 
 theorem share {d : Place} (z : Admits Z hs d) (x : ObjId) :
-    Both Z K G L (Kernel.share m y hs x d) (Kernel.share n y hs x d) := by
+    Both Z K G L S (Kernel.share m y hs x d) (Kernel.share n y hs x d) := by
   simp only [Kernel.share, h.objects]
   split
   · split
@@ -422,7 +436,7 @@ theorem share {d : Place} (z : Admits Z hs d) (x : ObjId) :
     · exact .error _ _
   · exact .error _ _
 
-theorem begin (x : ObjId) : Both Z K G L (beginStatement m y x) (beginStatement n y x) := by
+theorem begin (x : ObjId) : Both Z K G L S (beginStatement m y x) (beginStatement n y x) := by
   simp only [beginStatement, h.objects]
   split
   · split
@@ -430,7 +444,7 @@ theorem begin (x : ObjId) : Both Z K G L (beginStatement m y x) (beginStatement 
     · exact .error _ _
   · exact .error _ _
 
-theorem endOne (x : ObjId) (r : Option Place) : Work Z K G L (endHandle m y x r) (endHandle n y x r) := by
+theorem endOne (x : ObjId) (r : Option Place) : Work Z K G L S (endHandle m y x r) (endHandle n y x r) := by
   simp only [endHandle, h.objects]
   split
   · exact .error _ _
@@ -438,7 +452,7 @@ theorem endOne (x : ObjId) (r : Option Place) : Work Z K G L (endHandle m y x r)
     · exact .error _ _
     · split <;> exact .ok ((h.setObj _ _).quiet y (quiet_one rfl) (quiet_one rfl)) _
 
-theorem endMany (xs : List ObjId) : Work Z K G L (endHandles m y xs) (endHandles n y xs) := by
+theorem endMany (xs : List ObjId) : Work Z K G L S (endHandles m y xs) (endHandles n y xs) := by
   induction xs generalizing m n with
   | nil => exact .ok h []
   | cons x xs ih =>
@@ -453,7 +467,7 @@ theorem endMany (xs : List ObjId) : Work Z K G L (endHandles m y xs) (endHandles
       · simp only [hl, hr]
         exact .ok hg _
 
-theorem complete (xs : List ObjId) : Work Z K G L (completeStatement m y xs) (completeStatement n y xs) := by
+theorem complete (xs : List ObjId) : Work Z K G L S (completeStatement m y xs) (completeStatement n y xs) := by
   induction xs generalizing m n with
   | nil => exact .ok h []
   | cons x xs ih =>
@@ -470,7 +484,7 @@ theorem complete (xs : List ObjId) : Work Z K G L (completeStatement m y xs) (co
         exact .ok hg _
 
 theorem release {p : Place} (z : Z p.root) (w : Owned → List ObjId) :
-    Work Z K G L (Kernel.release w m y p) (Kernel.release w n y p) := by
+    Work Z K G L S (Kernel.release w m y p) (Kernel.release w n y p) := by
   simp only [Kernel.release, h.get z]
   cases look : n.store.get? p with
   | none => exact .error _ _
@@ -493,7 +507,7 @@ theorem release {p : Place} (z : Z p.root) (w : Owned → List ObjId) :
 
 theorem life {x : ObjId} {r : Option Place}
     (z : ∀ ob, n.obj? x = some ob → Z (ob.kind.root x)) (z' : ∀ p, r = some p → Z p.root) :
-    Work Z K G L (endOfLife m y x r) (endOfLife n y x r) := by
+    Work Z K G L S (endOfLife m y x r) (endOfLife n y x r) := by
   simp only [endOfLife, h.objects]
   cases found : n.obj? x with
   | none => exact .error _ _
@@ -531,7 +545,7 @@ theorem life {x : ObjId} {r : Option Place}
 
 theorem close {p d : Place}
     (z : ({ kind := .consume, place := p } : Access).admitted hs = true → Z p.root) :
-    Work Z K G L (Kernel.close m y hs p d) (Kernel.close n y hs p d) := by
+    Work Z K G L S (Kernel.close m y hs p d) (Kernel.close n y hs p d) := by
   cases ok : Kernel.close n y hs p d with
   | error e => exact .error _ _
   | ok res =>
@@ -550,9 +564,9 @@ theorem close {p d : Place}
 
 omit h in
 theorem start {site : Nat} {cells : List Cell} {r : StrandReach} (other : o.length ≠ L) :
-    ∀ (ms : List (P × List (String × Held))) (i : Nat) {m n : Machine P}, Like Z K G L m n →
+    ∀ (ms : List (P × List (String × Held))) (i : Nat) {m n : Machine P}, Like Z K G L S m n →
       (∀ j, (n.counts o).started ≤ j → G (o ++ [j]) = false) →
-      Like Z K G L (startMembers m y o site cells r i ms).1 (startMembers n y o site cells r i ms).1 ∧
+      Like Z K G L S (startMembers m y o site cells r i ms).1 (startMembers n y o site cells r i ms).1 ∧
         (startMembers m y o site cells r i ms).2 = (startMembers n y o site cells r i ms).2
   | [], _, _, _, h, _ => ⟨h, rfl⟩
   | (entry, args) :: ms, i, m, n, h, fresh => by
@@ -581,8 +595,8 @@ theorem start {site : Nat} {cells : List Cell} {r : StrandReach} (other : o.leng
 
 omit h in
 theorem inOrder {site : Nat} :
-    ∀ (ms : List (P × List (String × Held))) (i : Nat) {m n : Machine P}, Like Z K G L m n →
-      Like Z K G L (inOrderMembers m o site i ms).1 (inOrderMembers n o site i ms).1 ∧
+    ∀ (ms : List (P × List (String × Held))) (i : Nat) {m n : Machine P}, Like Z K G L S m n →
+      Like Z K G L S (inOrderMembers m o site i ms).1 (inOrderMembers n o site i ms).1 ∧
         (inOrderMembers m o site i ms).2 = (inOrderMembers n o site i ms).2
   | [], _, _, _, h => ⟨h, rfl⟩
   | (entry, args) :: ms, i, m, n, h => by
@@ -604,7 +618,7 @@ private theorem refused {p : Place} {v : Held} (no : ({ kind := .write, place :=
 theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
     (target : Admits Z r.writeHolding (cl.cell.redirectBy r.redirect))
     (copies : ∀ a ∈ acts, Z (.binding a (copyName i))) :
-    Both Z K G L (reduceCell m y r acts i cl) (reduceCell n y r acts i cl) := by
+    Both Z K G L S (reduceCell m y r acts i cl) (reduceCell n y r acts i cl) := by
   obtain ⟨p, family⟩ := cl
   have copy : ∀ a ∈ acts, m.store.get? (copyPlace a i) = n.store.get? (copyPlace a i) :=
     fun a ha => h.get (p := copyPlace a i) (copies a ha)
@@ -657,7 +671,7 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
 theorem reduces {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
     (targets : ∀ cl ∈ cells, Admits Z r.writeHolding (cl.cell.redirectBy r.redirect))
     (copies : ∀ a ∈ acts, ∀ name, Z (.binding a name)) :
-    Both Z K G L (reduceCells m y r acts i cells) (reduceCells n y r acts i cells) := by
+    Both Z K G L S (reduceCells m y r acts i cells) (reduceCells n y r acts i cells) := by
   induction cells generalizing m n i with
   | nil => exact .ok h
   | cons cl cells ih =>
@@ -672,13 +686,13 @@ theorem reduces {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : N
 theorem results {r : StrandReach} {ids : List StrandId} (known : ∀ i ∈ ids, K i)
     (dests : ∀ i ∈ ids, ∀ x d, n.strand? i = some x → x.resultTo = some d →
       Admits Z r.writeHolding (d.redirectBy r.redirect)) :
-    Both Z K G L (joinResults m y r ids) (joinResults n y r ids) := by
+    Both Z K G L S (joinResults m y r ids) (joinResults n y r ids) := by
   induction ids generalizing m n with
   | nil => exact .ok h
   | cons i ids ih =>
-    have rest : ∀ {m n : Machine P}, Like Z K G L m n → (∀ i ∈ ids, ∀ x d, n.strand? i = some x →
+    have rest : ∀ {m n : Machine P}, Like Z K G L S m n → (∀ i ∈ ids, ∀ x d, n.strand? i = some x →
         x.resultTo = some d → Admits Z r.writeHolding (d.redirectBy r.redirect)) →
-        Both Z K G L (joinResults m y r ids) (joinResults n y r ids) :=
+        Both Z K G L S (joinResults m y r ids) (joinResults n y r ids) :=
       fun g ds => ih g (fun i hi => known i (List.mem_cons_of_mem _ hi)) ds
     have later := fun j (hj : j ∈ ids) => dests j (List.mem_cons_of_mem _ hj)
     have same := h.strands i (known i List.mem_cons_self)
@@ -719,7 +733,7 @@ theorem results {r : StrandReach} {ids : List StrandId} (known : ∀ i ∈ ids, 
             exact look
 
 theorem produce {call : Nat} {v : Held} {ws : List (Place × Held)} (k : K y) (z : ∀ x ∈ ws, Admits Z hs x.1) :
-    Both Z K G L (Kernel.produce m y hs call v ws) (Kernel.produce n y hs call v ws) := by
+    Both Z K G L S (Kernel.produce m y hs call v ws) (Kernel.produce n y hs call v ws) := by
   simp only [Kernel.produce]
   rcases ((h.emit k [.hostProduce call v (ws.map Prod.snd)]).writes (y := y) z).out with
     ⟨_, er⟩ | ⟨_, _, he, hl, hr⟩
