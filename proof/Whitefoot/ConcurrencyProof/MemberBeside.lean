@@ -277,14 +277,16 @@ theorem ownerOf (reach : Reaches c env (Machine.start c) m) (look : m.strand? s 
     Owner m s (m.originOf s) :=
   (StrandOrigins.everyone reach s x look).origin (FrameStep.inv_reaches reach (FrameStep.inv_start c)) look
 
-theorem stateOf (facts : MemberFacts c env J V den T m) (running : m.ended = none) :
-    Lineage.State c env m m := by
+theorem stateAt (faithful : StepsFaithful c env J V den m) (permitted : PermittedChoice J V env)
+    (reach : Reaches c env (Machine.start c) m) (running : m.ended = none) : Lineage.State c env m m := by
   have keeps : Preserves c env m := by
-    apply preservesOfRows facts.faithful.stayLocal running
+    apply preservesOfRows faithful.stayLocal running
     intro a b t turn mode pending run
-    exact turn.row facts.faithful.stayLocal facts.faithful.sites facts.permitted
-      (Lineage.controls c env running) mode pending run
-  exact keeps.state ⟨facts.reached, .refl _⟩
+    exact turn.row faithful.stayLocal faithful.sites permitted (Lineage.controls c env running) mode pending run
+  exact keeps.state ⟨reach, .refl _⟩
+
+theorem stateOf (facts : MemberFacts c env J V den T m) (running : m.ended = none) :
+    Lineage.State c env m m := stateAt facts.faithful facts.permitted facts.reached running
 
 /-- The starter of a taken member that has not completed still runs in the
 origin of the member's site. -/

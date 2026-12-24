@@ -511,8 +511,8 @@ inductive Src (c : C) (m : Machine P) (x : Strand P) (known : ObjId → Prop) (b
       Src c m x known before (.access { kind := .consume, place := p })
   | life {o r rest} {ob : Obj} (owes : x.pending = .endOfLife o r :: rest) (found : m.obj? o = some ob)
       (live : ob.live = true) : Src c m x known before (.endOfLife o r.isSome)
-  | emptied {o : ObjId} {b : Bool} (kind : ObjKind) (after : .endOfLife o b ∈ before) :
-      Src c m x known before (.access { kind := .consume, place := ⟨kind.root o, []⟩ })
+  | emptied {o : ObjId} {b : Bool} {ob : Obj} (found : m.obj? o = some ob) (after : .endOfLife o b ∈ before) :
+      Src c m x known before (.access { kind := .consume, place := ⟨ob.kind.root o, []⟩ })
 
 /-- No event of a list creates an object. -/
 def Clean (ks : List EvKind) : Prop := ∀ o, .create o ∉ ks
@@ -879,7 +879,7 @@ theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : Lis
       | [d], split =>
         simp only [List.nil_append, List.cons_append, List.cons.injEq] at split
         obtain ⟨rfl, rfl, _⟩ := split
-        exact ⟨.emptied ob.kind (List.mem_singleton.mpr rfl), .inr (.inl fun y mem => by simp at mem)⟩
+        exact ⟨.emptied found (List.mem_singleton.mpr rfl), .inr (.inl fun y mem => by simp at mem)⟩
       | [d, d'], split =>
         simp only [List.nil_append, List.cons_append, List.cons.injEq] at split
         obtain ⟨rfl, rfl, rfl, _⟩ := split

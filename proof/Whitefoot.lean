@@ -310,6 +310,8 @@ import Whitefoot.ConcurrencyProof.MemberCleanup
 import Whitefoot.ConcurrencyProof.MemberObjects
 import Whitefoot.ConcurrencyProof.MemberRowPairs
 import Whitefoot.ConcurrencyProof.MemberStands
+import Whitefoot.ConcurrencyProof.MemberFresh
+import Whitefoot.ConcurrencyProof.MemberWords
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberHandles

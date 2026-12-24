@@ -491,7 +491,7 @@ theorem create_access (g : Premises) (t : Turn c env J V den m m' src) (hi : m.t
       (by rw [ends]; exact life_uses o b))) ?_
     exact same_hb (Nat.lt_of_lt_of_le (inside hk) low) (at_longer t.pre hk) hj
       ((strand.trans id).trans (own_use t.step low hj use).1.symm)
-  | @emptied o' b kind' after =>
+  | @emptied o' b ob found after =>
     obtain ⟨l, d, low', less, hd, dk⟩ := seen _ after
     obtain rfl := object_root root
     exact hb_trans (create_life g t hi made low' hd dk)
@@ -769,7 +769,7 @@ theorem classify (reach : Reaches c env (Machine.start c) m)
     rw [Array.getElem?_toList] at hq
     exact .clean (Nat.lt_of_lt_of_le (inside hq) low) (at_longer pre₀ hq) ends
       ((strand.trans id).trans (own_use on.step low there use).1.symm)
-  | @emptied o' b kind' after =>
+  | @emptied o' b ob found after =>
     obtain ⟨l, d, low', less, hd, dk⟩ := seen _ after
     obtain rfl := object_root root
     exact .clean less (at_longer pre₁ hd) dk
