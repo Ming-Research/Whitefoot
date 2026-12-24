@@ -107,6 +107,7 @@ pub(crate) fn judge(
         function,
         contracts: inputs.contracts,
         names: &names,
+        taken: None,
         vacuity: Vacuity::Unasked,
         alone: None,
     };
