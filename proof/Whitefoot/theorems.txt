@@ -1219,7 +1219,7 @@ DrainedStepsPass L12 open
 # #1958
 MemberStepsApart L12 open
 # #1959
-MemberStepsSpare L12 open
+MemberStepsSpare L12 proved memberStepsSpare
 
 # #822 ConcurrencyProof/Theorems.lean: the frame statement of reads from its
 # parts (`frameRepeats_of`), and the three simulation statements from the
