@@ -97,7 +97,7 @@ theorem context_outside (b : Between c env J T L m n n os) (look : n.strand? src
       exact idle _ _ _ w.mode
     · obtain ⟨x, hx, member⟩ := w.present z hz
       obtain ⟨x', hx', context⟩ := b.state.contexts y (Lineage.lookupSelf look) free z ⟨x, hx⟩
-        (by rw [Lineage.foundId look]; exact pre)
+        (by rw [Machine.strand?_id look]; exact pre)
       cases hx.symm.trans hx'
       rw [member] at context
       cases context
@@ -139,7 +139,7 @@ theorem others_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : Lev
       ∃ m', stepAt c (env.below L) m (src.under L n) = some m' ∧ LevelRelated c env T L m' n' := by
   have all : Everywhere (P := P) c (env.below (L + 1)) J T := everywhere faithful _
   have reach := pair.outside.reaches
-  have live := ReadyArrivalsProof.running_of_stepAt step
+  have live := running_of_stepAt step
   obtain ⟨y, look, active, idle⟩ := stepping all reach step host
   obtain ⟨context, joins⟩ : y.member = false ∧ ∀ ids cells next, y.mode ≠ .joining ids cells next := by
     cases src with
@@ -215,7 +215,7 @@ theorem root_early (all : Everywhere (P := P) c env J T) (reach : Reaches c env 
       have pre' : y <+: r.origin := by simpa [Machine.originOf, look] using pre
       obtain ⟨x, hx, _⟩ := state.taken y k ⟨mem, taken⟩
       have sub := (state.get look).owner.longest y ⟨x, hx⟩ pre'
-      rwa [Lineage.foundId look] at sub
+      rwa [Machine.strand?_id look] at sub
   rw [List.prefix_nil.mp under] at e
   exact absurd e (by simp)
 
@@ -283,7 +283,7 @@ theorem terminate_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : 
   have all : Everywhere (P := P) c (env.below (L + 1)) J T := everywhere faithful _
   have allM : Everywhere (P := P) c (env.below L) J T := everywhere faithful _
   have reach := pair.outside.reaches
-  have live := ReadyArrivalsProof.running_of_stepAt step
+  have live := running_of_stepAt step
   have shared := pair.related.1
   have liveM : m.ended = none := shared.ended.1.trans live
   have room : m.exhausted (env.below L) = false := by
