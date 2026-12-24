@@ -2402,6 +2402,8 @@ class Tests(unittest.TestCase):
         builders = [name for name, job in jobs.items() if "- name: Lean models and proofs\n" in job]
         self.assertEqual((len(testers), len(builders)), (1, 1), (testers, builders))
         self.assertNotEqual(testers, builders, "the self-test holds up the build")
+        # It runs the checked commit's scripts, so its token may only read.
+        self.assertIn("\n    permissions:\n      contents: read\n    steps:\n", jobs[testers[0]])
         [needs] = re.findall(r"^    needs: \[(.*)\]$", jobs["results"], flags=re.M)
         self.assertEqual(set(needs.split(", ")), set(jobs) - {"results"})
 
