@@ -382,6 +382,9 @@ theorem selectionAt_interval {mode : RangeMode} {lo hi : String}
   obtain ⟨k, hk, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨⟨n, hd, c⟩, hdesc, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, he, h⟩ := Option.bind_eq_some_iff.1 h
+  cases he
+  dsimp only at h
   obtain ⟨_, hg, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨h1, h2⟩ := guard_some hg
   obtain ⟨sel, hsel, h⟩ := Option.bind_eq_some_iff.1 h

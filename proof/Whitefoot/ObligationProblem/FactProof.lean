@@ -405,8 +405,7 @@ theorem Base.count_read (B : Base E v entry now hist) {J : Interp} (hJ : Below E
     exact B.mem_content hn (Growing.contentValue_of hh0) []
   · have h1 : J.val a = E.versMem v (evalAll σ v E.st) k [] := B.key_val hJ ha
     rw [h1, Env.mem_ok v _ hk]
-    unfold verMem
-    rw [node?_of_mem B.names hn]
+    simp only [verMem, node?_of_mem B.names hn]
 
 theorem Base.count_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
     {n : SNode σ} (hn : n ∈ E.st.nodes) {ls : List Lit} (h : countFacts E n = .ok ls) : ∀ l ∈ ls, l.holds J := by
