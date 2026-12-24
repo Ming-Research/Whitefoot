@@ -421,7 +421,6 @@ theorem host_vacant {name : String} {args : List Owned} {waits : Bool} {d : Plac
     (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u evs (.host name args waits d ws n))
     (S : Hold.RowStep R m st f callers u (.host name args waits d ws n) M1 fn j b node)
-    (vals : HostCalls.supplied env M1 f.origin (.host name args waits d ws n))
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.host name args waits d ws n) accs eff = .next m₂ e) : AllVacant m₂ := by
   have live := running.2.1
@@ -453,7 +452,7 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
       accs eff = .next m₂ e) : AllVacant m₂ := by
   by_cases calls : ∃ name args waits d ws n, ctl = .host name args waits d ws n
   · obtain ⟨name, args, waits, d, ws, n, rfl⟩ := calls
-    exact host_vacant reach run old running stack res S vals hss
+    exact host_vacant reach run old running stack res S hss
   have noHost : ∀ name args waits d ws n, ctl ≠ .host name args waits d ws n :=
     fun name args waits d ws n eq => calls ⟨name, args, waits, d, ws, n, eq⟩
   obtain ⟨base, calls⟩ := row_vacant reach run (old st S.hmem) running stack res

@@ -30,6 +30,7 @@ open Strands
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
+omit [DecidableEq Ty] in
 private theorem grows {u v : Machine P} (path : Reaches R.code R.env u v)
     (reach : Reaches R.code R.env (Machine.start R.code) u) : u.taken ≤ v.taken := by
   induction path with

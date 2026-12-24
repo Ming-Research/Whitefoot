@@ -284,7 +284,7 @@ function's row may write through the argument it is passed. The call compared th
 the update: taking a value compares the whole argument, copying one compares
 only the storage the write selects. Sharing at later boundaries alone would
 lose a holder invalidated by this very event. -/
-theorem RowContext.updateApart [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) {p : RPlace Ty} {fa : Nat}
+theorem RowContext.updateApart (d : RowContext C P Ty) {p : RPlace Ty} {fa : Nat}
     {actuals : List (Arg Ty)} {ws : List (RPlace Ty)} {cb : Body Ty} {args : List (String × Held)}
     {dest w : Place} {old : Owned} {r : RowEntry} {i : Nat} {q : RPlace Ty} {v : Held}
     (last : d.node.evs.getLast? = some (.update p fa actuals ws)) (body : d.R.prog[fa]? = some cb)

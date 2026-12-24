@@ -195,6 +195,7 @@ end Controls
 
 /-! ## Every step -/
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step a strand owes keeps its frames and whether it is read-only. -/
 theorem pending_closed (old : AllClosed R m) {s : StrandId} {st : Strand P} {e : List Effect}
     (hs : m.strand? s = some st) {p : Pending} {rest : List Pending}

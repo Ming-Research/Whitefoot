@@ -273,6 +273,7 @@ theorem walk_live_node {node : Machine P → Bool} {carry : α → Machine P →
     rw [hend] at he
     cases he
 
+omit [DecidableEq Ty] in
 /-- A walk whose test at each machine includes `envFree` meets no step the
 environment gives a value, so `HostValuesFit` holds under every
 environment. -/
@@ -354,6 +355,7 @@ def strandValuesFit (c : C) (env : Env) (tc : TypeCells Ty) (prog : OwnProgram T
     | _, _ => true
   | _, _, _ => true
 
+omit [DecidableEq Ty] in
 /-- `strandValuesFit` at every strand of each machine an execution reaches
 before its end gives `HostValuesFit` under that environment. -/
 theorem hostValuesFit_of_tested {env : Env}

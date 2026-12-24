@@ -119,6 +119,7 @@ abbrev Frames.held (T : Frames P Ty) (R : Realized C P Ty) : Realized C P Ty :=
 variable {R : Realized C P Ty} {T : Frames P Ty} {N N' m₀ : Machine P} {s : StrandId} {h : List ObjId}
   {q q' : Place} {ty ty' : Ty} {v : Owned} {L L₀ : List Place}
 
+omit [Code C P] in
 theorem Frames.At.body {g : Frame P} {b : Body Ty} {a : AState Ty} (here : T.At R g b a) (S : T.Static R) :
     g ∈ T.all ∧ ∃ fn r, R.nodeOf g.point = some (fn, r) ∧ R.prog[fn]? = some b := by
   rcases here with ⟨rfl, rfl, _⟩ | ⟨mem, fn, r, point, body, _⟩
@@ -156,6 +157,7 @@ structure Level (R : Realized C P Ty) (T : Frames P Ty) (N : Machine P) (L : Lis
   low : (T.held R).SuspendedAgree N T.all L T.f T.callers
   fits : StatesFit R N.store T.all T.objects L
 
+omit [Code C P] in
 /-- A step that keeps the store and what each reference's validity reads keeps
 every frame's agreement. -/
 theorem Level.still (old : Level R T N L) (store : N'.store = N.store) (record : N'.record = true)
@@ -208,6 +210,7 @@ theorem law_of : LawfulCells R.tc := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
   exact law
 
+omit [Code C P] in
 /-- The value is written as the result of a call is. -/
 theorem written (law : LawfulCells R.tc) (at' : Level R T N L) (place : Lands R T N.store q ty)
     (fit : fitsTy R.tc ty v = true) (ok : lifecycleWrite N s h q (.owned v) = .ok N') :
@@ -247,7 +250,7 @@ theorem free_of {g : Frame P} {b : Body Ty} {a : AState Ty} (here : T.At R g b a
   have own := StackOrder.own_declared S.order mem declared point body
   exact own_free reach body own names n held ts root targets rfl
 
-omit reach S in
+omit reach S [Code C P] in
 theorem names_after {act : ActId} {b : Body Ty} (old : ReferenceNames.Names N.store act b) :
     ReferenceNames.Names N'.store act b := by
   rintro x r ⟨held, ts, root, targets, sel⟩
@@ -331,6 +334,7 @@ theorem lands_after (old : Rests R T N.store) (place : Lands R T N.store q ty) (
       ⟨(w.chain.filled safe).trans filled, (w.chain.last safe).trans last⟩⟩
   · exact w.site (old.facts g b a here) (place.site g b a here) (other.site g b a here)
 
+omit [Code C P] in
 /-- The states of the objects the strand holds keep the shape of their
 statements' types, and a write at a hole closes it. -/
 theorem fits_after (old : Rests R T N.store) (sub : ∀ p ∈ L₀, p ∈ q :: L)

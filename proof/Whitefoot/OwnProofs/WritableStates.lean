@@ -207,6 +207,7 @@ theorem argument_facts {pre : List (Ev Ty)} {e : Ev Ty} (he : d.node.evs = pre +
       List.mem_cons_of_mem _ (List.mem_append_right ws (List.mem_filterMap.mpr ⟨_, arg, rfl⟩)),
       arg_valid d (update_clean d he') arg⟩
 
+omit [DecidableEq Ty] in
 /-- Neither a call nor an update binds a reference variable. -/
 theorem call_quiet {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} (callee : e.callee = some (fa, ws)) :
     ∀ y ∈ [e], refWrites y = [] := by

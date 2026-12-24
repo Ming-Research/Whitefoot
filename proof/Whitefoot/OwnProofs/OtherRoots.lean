@@ -57,6 +57,7 @@ theorem host_readable (reach : R.Reached m) (hy : y ∈ m.strands) {k : Nat} {de
   exact readable_of (within q hq) (StateHeld.waiting_held atomicStackHolds reach hy mode q hq)
     ((reached_inv1 reach.1 reach.2.2.1).2.2 y hy g (by rw [frames]; exact List.mem_cons_self)).1
 
+omit [DecidableEq Ty] in
 /-- A host call that waits leaves the store of its row. -/
 theorem made_store {m₁ : Machine P} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned}
     {dest : Place} {writes : List Place} {next : P}

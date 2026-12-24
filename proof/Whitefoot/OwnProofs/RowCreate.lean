@@ -962,6 +962,7 @@ theorem wholeTargets_of_clear {allow : SRoot → Prop} (hg : Joins.Good allow ou
     subst hp
     exact ⟨rfl, rfl⟩
 
+omit [DecidableEq Ty] in
 /-- Where the one location of a valid holder rooted at the binding is the
 binding itself, a selection of it is the whole binding. -/
 theorem whole_of_paths (paths : ∀ h ∈ out.holders, h.invalid = none → ∀ l ∈ h.targets,

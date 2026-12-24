@@ -176,7 +176,7 @@ theorem onward (d : RowContext C P Ty) {n : P} (goes : Strands.EdgeTo d.R.nodeOf
   exact ⟨k, _, next, edge, state,
     Joins.edge_transfer pass d.reached.1.2.1 d.body d.atNode edge left (Realized.ins_of_stateAt d.body state)⟩
 
-theorem goes (h : HostCall d dest writes) {name : String} {args : List Owned} {waits : Bool} {n : P}
+theorem goes (_h : HostCall d dest writes) {name : String} {args : List Owned} {waits : Bool} {n : P}
     (ctl : d.ctl = .host name args waits dest writes n) : Strands.EdgeTo d.R.nodeOf d.fn d.node n := by
   have edge := RowControl.control_edge d
   rw [ctl] at edge
@@ -257,7 +257,7 @@ theorem names_top : ReferenceNames.Names d.store d.f.act d.b := by
   exact reference_name d.reached d.running (rest := callers) (by rw [stack]; exact List.suffix_refl _) d.point
     d.body root targets
 
-include stack below in
+include below in
 /-- A place a frame saves for its return has a type in the frames below it. -/
 theorem saved_typed {above g : Frame P} {rest : List (Frame P)} (suf : (above :: g :: rest) <:+ (d.f :: callers))
     {p : Place} (hp : p ∈ above.dests) :
@@ -296,7 +296,7 @@ theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
   · have keeps := kept.keeps g hg
     rw [stack] at keeps
     exact keeps
-  · obtain ⟨t, typed⟩ := saved_typed stack below suf hp
+  · obtain ⟨t, typed⟩ := saved_typed below suf hp
     have low := low_of suf
     show d.R.rootTy (d.f :: callers) d.store p.root = d.R.rootTy (g :: rest) d.store p.root
     rw [types', UpdateReturn.row_types stack fun x hx => low.subset hx]
@@ -451,7 +451,7 @@ theorem lands_of {ty : Ty} (src : UpdateReturn.Source d.b d.f.act d.output.live 
                 ((here.machine _ (Creation.entry_machine x)).symm.trans root) hz
               clear := fun z hz valid w root => (low here z hz valid w root).1
               keys := fun z hz valid w root => (low here z hz valid w root).2 }
-  · obtain ⟨t, saved⟩ := saved_typed stack below suf hp
+  · obtain ⟨t, saved⟩ := saved_typed below suf hp
     have suf' : (above :: g :: rest) <:+ d.st.frames := by rw [stack]; exact suf
     obtain ⟨_, _, _, _, here, _⟩ := UpdateReturn.callers_here stack below suf'
     refine UpdateReturn.saved_aside here (place suf) hp saved fixed (s := d.store) fun _ => ?_

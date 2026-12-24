@@ -371,6 +371,7 @@ theorem lab_edge {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : S
   rw [hl]
   exact label_edge rf.closed rf.edges ha rf.hn hl pl.1 pl.2 edge
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame that went on along an edge of a node that neither begins nor ends
 a statement is open at a statement only where it was open before. -/
 theorem open_moved {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}

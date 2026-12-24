@@ -46,6 +46,7 @@ structure Stands (R : Realized C P Ty) (x : Strand P) (f : Frame P) (callers : L
 
 /-! ## Places that take a value, in another store -/
 
+omit [Code C P] in
 /-- A place that takes a value takes it in a store that agrees at the place's
 root and at the frames' bindings, for frames of the same types that hold no
 more valid. -/
@@ -85,9 +86,10 @@ theorem _root_.Kernel.HostWrites.Lands.move {T T' : Frames P Ty} {u u' : Store} 
 theorem _root_.Kernel.HostWrites.Lands.valued {u : Store} {q : Place} {ty : Ty} {v v' : Frame P → Valuation} {o o' : List ObjId}
     (old : Lands R { f, callers, b, a, v := v, objects := o } u q ty) :
     Lands R { f, callers, b, a, v := v', objects := o' } u q ty :=
-  old.move rfl rfl (fun g c e here => ⟨g, e, here, rfl, fun _ h => h, fun z hz good => ⟨z, hz, good, rfl⟩⟩)
+  old.move rfl rfl (fun g _ e here => ⟨g, e, here, rfl, fun _ h => h, fun z hz good => ⟨z, hz, good, rfl⟩⟩)
     (fun _ _ _ _ _ => rfl) fun above g rest suf => ⟨above, g, rest, suf, rfl⟩
 
+omit [Code C P] in
 theorem Ready.map {T T' : Frames P Ty} {u u' : Store} {gives : List Held} {outcome : Held}
     (ready : Ready R T u dest writes gives outcome)
     (move : ∀ q ∈ dest :: writes, ∀ ty, Lands R T u q ty → Lands R T' u' q ty) :
@@ -100,6 +102,7 @@ theorem Ready.map {T T' : Frames P Ty} {u u' : Store} {gives : List Held} {outco
 
 /-! ## The frames of a strand that waits -/
 
+omit [Code C P] in
 theorem same_state {c : P} {fn j fn' j' : Nat} {b' : Body Ty} {a' : AState Ty} (point : R.nodeOf c = some (fn, j))
     (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) (point' : R.nodeOf c = some (fn', j'))
     (body' : R.prog[fn']? = some b') (state' : R.stateAt fn' j' = some a') :

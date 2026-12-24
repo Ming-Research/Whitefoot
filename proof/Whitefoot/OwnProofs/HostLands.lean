@@ -36,6 +36,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {T : 
 
 /-! ## The root of a place that takes a value -/
 
+omit [Code C P] in
 /-- A frame below the first of a stack agrees but at the holes the stack leaves
 it: the first frame's, and the places the frames between them saved. -/
 theorem low_holes {frames : List (Frame P)} : ∀ (gs : List (Frame P)) (L : List Place) (top : Frame P),
