@@ -767,7 +767,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
       fun a ha => List.mem_append_left _ (row_seen ha)
     refine ⟨?_, .inr (.inl clean)⟩
     rcases hk with hk | ⟨o, dest, next, rfl, rfl⟩ | ⟨o, h, next, rfl, rfl⟩ | ⟨o, held, rfl⟩ | ⟨o, there, rfl | rfl⟩
-    · exact (At.idle (c := c) hk).src
+    · exact (At.idle (c := c) (x := x) hk).src
     · refine .share ran (HeldLive.counted_of_handles (handles o) ?_) seen
       simp only [applyControl] at raw
       split at raw <;> try contradiction
@@ -820,7 +820,7 @@ theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : Lis
     refine pathOfAdds (adds.set _) fun before k all hk => ⟨?_, .inr (.inl (clean_of ?_ all))⟩
     · rcases hk with rfl | hk | ⟨o, there, rfl⟩
       · exact .release owes
-      · exact (At.idle (c := c) hk).src
+      · exact (At.idle (c := c) (x := x) hk).src
       · exact .handleEnd o (.inl there)
     · rintro k (rfl | hk | ⟨o, _, rfl⟩) y
       · exact fun e => nomatch e
