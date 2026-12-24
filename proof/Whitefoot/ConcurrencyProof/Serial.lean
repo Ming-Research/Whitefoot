@@ -214,7 +214,7 @@ theorem untaken_from (none : ∀ o k, env.overlap o k = false) (path : Reaches c
       exact h _ mem
 
 theorem untaken (path : Reaches c env.inOrder (Machine.start c) m) : ∀ x ∈ m.members, x.2.taken = false :=
-  untaken_from (fun _ _ => rfl) path (.refl _) (Launch.initial c) (by simp [Machine.start])
+  untaken_from (fun _ _ => rfl) path (.refl _) (Launch.initial c) (by simp [Machine.start, Machine.startAt])
 
 theorem not_late (h : ∀ x ∈ m.members, x.2.taken = false) (x : StrandId) : ¬ AfterIncomplete m x := by
   rintro ⟨k, ⟨y, _, mem⟩, taken, _⟩
@@ -238,8 +238,8 @@ theorem start_pair (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) 
   refine ⟨.refl _, .refl _, ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl⟩,
     [], List.nodup_nil, by simp, ?_, Machine.start c, ?_, ?_⟩
   · intro st _ z member
-    simp [Machine.levelMember, Machine.start] at member
-  · simp [Machine.lower, Machine.levelMember, Machine.start]
+    simp [Machine.levelMember, Machine.start, Machine.startAt] at member
+  · simp [Machine.lower, Machine.levelMember, Machine.start, Machine.startAt]
   · exact ⟨fun _ => rfl, fun _ => .rfl, fun _ => rfl, fun _ => .rfl⟩
 
 /-- Six of the parts, which give a serial step above a serial execution
