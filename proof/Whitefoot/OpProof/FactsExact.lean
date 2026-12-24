@@ -669,7 +669,7 @@ theorem int2_swap (x y : Owned) : int2? [y, x] = (int2? [x, y]).map fun d => (d.
         rw [Bool.and_eq_true] at hb
         exact h ⟨(eq_of_beq hb.1).symm, (eq_of_beq hb.2).symm⟩
       cases IntTy.ofShape? b s <;> cases IntTy.ofShape? b' s' <;>
-        simp only [h1, h2, Bool.false_and, Bool.false_eq_true, if_false, Option.map_none]
+        simp only [h1, h2, Bool.false_and, Bool.false_eq_true, ite_false, Option.map_none]
 
 /-- The exact multiplication row gives one result, or none, at two operands in
 either order: the ground of STATE-3's sentence that its results at operands

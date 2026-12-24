@@ -689,6 +689,16 @@ def atMost (z : Int) : Bool := derives joined (.holds .localInvariant 0 (.rel (.
 #guard fork.WellFormed && joined.WellFormed && joinFormed "J" fork [arm true 5 "r1", arm false 7 "r2"]
 #guard fork.facts.any fun f => f.source == .type && f.stated.names.contains "vx"
 #guard atMost 7 && !atMost 6
+/-- Whether the join records that a joined value is at most `z`. The derivation
+above also takes the arms one by one, so it does not show the record. -/
+def records (z : Int) : Bool :=
+  joined.facts.any fun f => f.source == .join && match f.stated with
+    | .rel r => (r.asBounds stSetting.toRelSetting).any fun l =>
+        l.k == -z && match l.terms with
+          | [(.name _, 1)] => true
+          | _ => false
+    | _ => false
+#guard records 7 && !records 255
 
 end TypeRange
 
