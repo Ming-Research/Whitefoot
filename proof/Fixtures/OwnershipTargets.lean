@@ -214,7 +214,7 @@ def edgeSharing (tc : TypeCells T) (L : Lowered) (vals vals' : Vals) (G G' : Tgt
 def writtenPlaces (c : Ctx T) (a : AState T) (evs : List (Ev T)) : List (RPlace T) :=
   (evs.foldl (fun (acc : AState T × Nat × List (RPlace T)) e =>
     let (st, k, out) := acc
-    let through : List (RPlace T) := (evAccesses c st k e).filterMap fun sa =>
+    let through : List (RPlace T) := (evAccesses (keyWidths Sym.own) c st k e).filterMap fun sa =>
       match sa.place with
       | some p => if (holderOf c p).isSome then some p else none
       | none => none
@@ -816,7 +816,7 @@ private def ringSelection (v : Owned) : Option (Nat × Bool × Bool × Bool) := 
   guard (slot == q.below [Layout.slots, i])
   let a : Access := { kind := .read, place := slot }
   return (i, (formationStep cells Sym.own st (.one q) s).isSome,
-    accessMatches cells Sym.own st st act [] a ⟨.read, [.path p], false, some p⟩,
+    accessMatches cells Sym.own st st act [] a ⟨.read, [.path p], false, some p, none⟩,
     (stepsFrom cells Sym.own st (.one q) [s]).isSome)
 
 #eval expectEq "ring: raw slot, formation, access and replay with a hole or short capacity"
@@ -858,7 +858,7 @@ private def beforeRead (L : Lowered) : Option (Bool × Bool × Bool) := do
   let pre := node.evs.take 2
   let sa := pre.foldl (fun u e => (evStep c u e).1) a
   let y ← sa.holders.find? (·.name == "y")
-  let n := (nodeAccesses c a pre).length
+  let n := (nodeAccesses (keyWidths Sym.own) c a pre).length
   let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
   let x ← xs[n]?
   let s := x.before
@@ -1194,7 +1194,7 @@ private def pageAccesses : Option (List (Bool × Bool)) := do
   let (s, act, c, a) ← afterPageAppend
   let readAt := fun (p : RPlace T) (i : Nat) =>
     let read : Access := { kind := .read, place := (Place.binding act "w").below [Layout.slots, i] }
-    let sa : SAccess T := ⟨.read, resolve a p, false, some p⟩
+    let sa : SAccess T := ⟨.read, resolve a p, false, some p, none⟩
     (accessMatches cells Sym.own s s act [] read sa,
      accessHeld c Sym.own s s (pageWindowType act) act [] read sa)
   let atIndex := fun (i : Sym) => StepR.index "Range<u64>" i
@@ -1248,8 +1248,8 @@ private def pageTemporaryRecords : Option (List Bool × List Bool) := do
     preparedRefsMatch c Sym.own act [.ref p] store (prepare es)
   let call : Ev T := .call 0 [.ref direct] [] none true
   let evs := [call, call]
-  let first := (evAccesses c a 0 call).length
-  let second := (nodeAccesses c a evs).length
+  let first := (evAccesses (keyWidths Sym.own) c a 0 call).length
+  let second := (nodeAccesses (keyWidths Sym.own) c a evs).length
   let final := prepare slots
   guard (tailArgsHeld c Sym.own final act a evs)
   -- Only the first temporary differs between these two preparations.
@@ -1688,7 +1688,7 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
   guard (q == q')
   let val := ownAt L (1, 1)
   let steps := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses events).length
-  let [_, _, _, take, shorten, put] := steps.drop (resolveAccesses c a window).length | none
+  let [_, _, _, take, shorten, put] := steps.drop (resolveAccesses (keyWidths Sym.own) c a window).length | none
   let last := p.below [Layout.slots, 0]
   guard (take.access.kind == .consume && take.access.place == last &&
     take.before.holds last && !take.after.holds last &&
@@ -1781,7 +1781,7 @@ private def preparationChecks (L : Lowered) : Option (List Bool) := do
   let (c, a, node) ← nodeAt? cells L.prog L.pr 1 3
   let cur ← (m.store.root? (.binding f.act "cur")).bind Held.sel?
   let G : TargetMap := fun t => if t == (2, "cur") then some cur else none
-  let n := (nodeAccesses c a (node.evs.take 1)).length
+  let n := (nodeAccesses (keyWidths Sym.own) c a (node.evs.take 1)).length
   let now ← stepStoreBefore L m n
   let next ← (RowEvent.accesses events)[n]?
   return [premisesHold L, coveredAt L 1 3 "cur", agreesIn L pt (fun _ s => s),
@@ -1803,7 +1803,7 @@ private def preparationChecks (L : Lowered) : Option (List Bool) := do
 private def firstArgumentChecks (L : Lowered) : Option (List Bool) := do
   let (m, f, .ok store _ _) ← stepAt L (1, 3) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 1 3
-  let now ← stepStoreBefore L m (nodeAccesses c a (node.evs.take 1)).length
+  let now ← stepStoreBefore L m (nodeAccesses (keyWidths Sym.own) c a (node.evs.take 1)).length
   let selects := fun s => tailArgsHeld c (ownAt L (1, 3)) s f.act a node.evs
   return [tailCallsTransfer L.prog, heldWellFormed now f.act, selects now, selects store]
 
@@ -1821,7 +1821,7 @@ private def differentPreparations : Option (List Bool) := do
   let L := twicePrepared false true
   let (m, f, .ok store _ _) ← stepAt L (1, 3) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 1 3
-  let now ← stepStoreBefore L m (nodeAccesses c a (node.evs.take 1)).length
+  let now ← stepStoreBefore L m (nodeAccesses (keyWidths Sym.own) c a (node.evs.take 1)).length
   let r := Root.binding f.act (tempName "arg" 1)
   let some (.ref first []) := now.root? r | none
   let some (.ref last []) := store.root? r | none
@@ -1867,7 +1867,7 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
   let some (c, a, _) := nodeAt? cells l.prog l.pr 1 4 |
     throw (IO.userError "no preparation node")
   let some wellFormed := ([1, 2, 3, 4] : List Nat).mapM (fun n => do
-    let count := (nodeAccesses c a (node.evs.take n)).length
+    let count := (nodeAccesses (keyWidths Sym.own) c a (node.evs.take n)).length
     let s ← stepStoreBefore l m count
     return heldWellFormed s f.act)
     | throw (IO.userError "no preparation prefix store")
@@ -1914,7 +1914,7 @@ private def windowChecks (L : Lowered) : Option (List Bool) := do
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
   let [.pop p dest] := node.evs | none
-  let n := (resolveAccesses c a p).length
+  let n := (resolveAccesses (keyWidths Sym.own) c a p).length
   let [len, head, cap, take, shorten, put] := (RowEvent.accesses events).drop n | none
   let some (.one q) := resolveFormation c Sym.own m.store f.act [] p | none
   guard (len.place == q.below [Layout.len] && head.place == q.below [Layout.head] &&
@@ -2342,7 +2342,7 @@ private def payloadWrite (other : Bool) : Lowered :=
 private def editPremises (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt)
     (ctl : Control Pt) (c : Ctx T) (a : AState T) (e : Ev T) (x : RowStepAt)
     (admitted : Bool) : Bool := Id.run do
-  let accesses := evAccesses c a 0 e
+  let accesses := evAccesses (keyWidths Sym.own) c a 0 e
   let n := (RowEvent.accesses x.prior).length
   let some sa := accesses[n]? | return false
   let some snapshot := rowStoreBefore L m st f n | return false
@@ -2364,7 +2364,7 @@ private def payloadEdit (other : Bool) : Option (Bool × Bool × Bool × Bool) :
   let some e := node.evs.head? | none
   let h ← a.holders.find? (·.name == "elt")
   let [l] := h.targets | none
-  let n := (evAccesses c a 0 e).length
+  let n := (evAccesses (keyWidths Sym.own) c a 0 e).length
   let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
   let x ← xs[n - 1]?
   guard (editPremises L m st f ctl c a e x (!other))
@@ -2395,7 +2395,7 @@ private def editType (L : Lowered) : Option (Bool × Bool) := do
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
   let some (.assign dst src) := node.evs.head? | none
   let t ← c.body.placeTy cells dst
-  let n := (evAccesses c a 0 (.assign dst src)).length
+  let n := (evAccesses (keyWidths Sym.own) c a 0 (.assign dst src)).length
   let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
   let x ← xs[n - 1]?
   let u ← typeUnder cells x.before "Either" (Place.binding f.act "e") x.access.place
@@ -2482,7 +2482,7 @@ private def recordEdit (actual : Bool) : Option (List Bool) := do
     | _ => false
   let held ← m.store.root? (.binding f.act h.name)
   let ts ← held.targets
-  let n := (evAccesses c a 0 e).length
+  let n := (evAccesses (keyWidths Sym.own) c a 0 e).length
   let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
   let x ← xs[n - 1]?
   guard (editPremises L m st f ctl c a e x true)
@@ -2607,7 +2607,7 @@ private def pairFormation (L : Lowered) : Option (List Bool) := do
   let [l] := h.targets | none
   let G : TargetMap := fun _ => none
   guard (pre.accesses == 1 && now.root? r == none && h.invalid.isNone &&
-    (resolve pre.input p).contains l && (resolveAccesses c pre.input p).isEmpty &&
+    (resolve pre.input p).contains l && (resolveAccesses (keyWidths Sym.own) c pre.input p).isEmpty &&
     atBind.access.place == Place.binding f.act "r" && atBind.after.root? r == some (.ref field) &&
     targetsShared cells Sym.own now (frameTypes L st.frames now) c.body f.act G pre.input &&
     finalStore.root? q.root == some (.owned (strct [u 1, u 2])))

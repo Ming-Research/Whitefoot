@@ -265,7 +265,7 @@ private def selectionMatches (keys : Prelude.KeySet) (recorded : Place) (reverse
   let val : Valuation := fun _ => code.getD keys.capture
   let before := fun i => some (if i == 0 then s else s.setRoot alias.root (some (.ref first)))
   let caps := nodeCaptures selectionCtx val act before input selectionEvents
-  let accesses := nodeAccesses selectionCtx input selectionEvents
+  let accesses := nodeAccesses (keyWidths val) selectionCtx input selectionEvents
   return accessesMatch tc val s before act [] (RowEvent.accesses es) accesses &&
     accessesHeld selectionCtx val s before selectionRoots act es accesses &&
     rowSources selectionCtx [selectionBody] val s selectionRoots act before ⟨input, 0, 0, []⟩ selectionEvents &&

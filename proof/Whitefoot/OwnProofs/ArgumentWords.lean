@@ -245,9 +245,9 @@ theorem RowContext.tailArgumentPlaced (d : RowContext C P Ty) {pre post : List (
       have exits := (RowTail.tail_split (post := post) (e := .call d.fn args writes dest true) rfl pre
         (by rw [← split]; exact StateLanding.tail_ends d.toRowRun)).2
       have total := RowTail.tail_total d split exits
-      have takeLe := RowTail.flatMap_take_le (RowTail.argAccesses d.context (d.captures pre).input) args i
+      have takeLe := RowTail.flatMap_take_le (RowTail.argAccesses d.widths d.context (d.captures pre).input) args i
       have bound : (d.captures pre).accesses +
-          ((args.take i).flatMap (RowTail.argAccesses d.context (d.captures pre).input)).length ≤
+          ((args.take i).flatMap (RowTail.argAccesses d.widths d.context (d.captures pre).input)).length ≤
             (RowEvent.accesses d.events).length := by
         rw [total, RowTail.call_accesses, List.length_append]
         omega

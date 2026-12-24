@@ -1146,8 +1146,8 @@ ReadOnlyNeverWrites L12 open
 AtomicExclusive L12 open
 
 # #830 ConcurrencyProof/Separation.lean
-StartedStrandIsolated L12 open
-PermissionSeparates L12 open
+StartedStrandIsolated L12 proved startedStrandIsolated
+PermissionSeparates L12 proved permissionSeparates
 
 # #831 ConcurrencyProof/RaceFree.lean, from the four statements of a step
 # below by `chapterTwelveRaceFree_of`
@@ -1396,6 +1396,8 @@ WindowRowFactsSound L5 proved windowRowFactsSound
 PagedReplacementCopiesBounded L5 proved pagedReplacementCopiesBounded
 PageLengthBound L5 proved pageLengthBound
 SubscriptInBoundsSelectsFilled L5 proved subscriptInBoundsSelectsFilled
+WindowMeasuresBounded L5 proved windowMeasuresBounded
+EntryOffsetsInjective L5 proved entryOffsetsInjective
 LayoutMeasuresAgree L5 proved layoutMeasuresAgree
 ClearReleasesInOrder L5 proved clearReleasesInOrder
 FreeEmptyReleasesNoElement L5 proved freeEmptyReleasesNoElement

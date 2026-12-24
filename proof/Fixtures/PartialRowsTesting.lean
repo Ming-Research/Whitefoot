@@ -143,7 +143,7 @@ def broken (x : Site) (premise : Bool) (row : Row Pt) : List String :=
   let here := s!"function {x.frame.point.1} node {x.frame.point.2}"
   let bounds := if x.node.transfers then [] else
     (List.range x.node.evs.length).filterMap fun n =>
-      let k := (nodeAccesses x.ctx x.input (x.node.evs.take n)).length
+      let k := (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length
       match cs[k]? with
       | some (_, s, acc) =>
         if (!premise || x.accepts row cs k) && !x.boundary n s acc then some s!"{here}: boundary {n}" else none

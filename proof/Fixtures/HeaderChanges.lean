@@ -86,14 +86,14 @@ def calling (callee : String) (path : SPath) : SymEdge rows :=
         contract := { params := ["formal"], result := "result", requires := [], ensures := [] } },
       after := [] } }
 
-#guard (calling "grows" [.field "left"]).changes default ==
+#guard ((calling "grows" [.field "left"]).changes default).map (·.2) ==
   [some ("r", { path := [.field "left", .field "inner"], word := some "cap" })]
-#guard (calling "fronts" [.field "inner"]).changes default ==
+#guard ((calling "fronts" [.field "inner"]).changes default).map (·.2) ==
   [some ("r", { path := [.field "inner"], word := some "len" }),
    some ("r", { path := [.field "inner"], word := some "head" }),
    some ("r", { path := [.field "inner", .index "*"] })]
 -- A function that is no table row changes all it writes, whatever its body calls.
-#guard (calling "rewrites" [.field "inner"]).changes default == [some ("r", { path := [.field "inner"] })]
+#guard ((calling "rewrites" [.field "inner"]).changes default).map (·.2) == [some ("r", { path := [.field "inner"] })]
 
 /-! ## The header version -/
 

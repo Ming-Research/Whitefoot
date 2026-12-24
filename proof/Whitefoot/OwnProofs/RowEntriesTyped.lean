@@ -336,7 +336,7 @@ theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : Stri
   cases hr : z.root with
   | state o =>
     obtain ⟨t, param⟩ := row_param d row
-    have noBegin := (atomicSources_noLocalState d.toRowRun.atomic_sources param saved (.inl hz) hr).1
+    have noBegin := (atomicSources_noLocalState (kw := d.widths) d.toRowRun.atomic_sources param saved (.inl hz) hr).1
     exact congrFun (RowShares.access_types d noBegin a) _
   | binding a n => rfl
   | constant c => rfl

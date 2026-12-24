@@ -184,8 +184,9 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   the laws the states read (parts L3 and L5, #1880; the theory's laws are
   part L9's, #1205).
 - `sound`: the one derivation is sound (part L9, #1205).
-- `formed`: the symbolic code read from the source is formed (part L8,
-  #1881).
+- `ordered`: the symbolic code read from the source lists its points in an
+  order (part L8, #1881). That each of its steps is formed is a condition of
+  acceptance (`unformedSteps`).
 - `describes`: that symbolic code describes the construct table's code: each
   machine row is its symbolic step's acts (parts L2 and L5). Its proof needs
   that the reads of an entry's clauses are available in the entry's frame
@@ -197,7 +198,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
 structure StatePremises : Prop where
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
-  formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)
+  ordered : SymCode.Ordered (R.symbolic src)
   describes : RaceFreeRuns (R.code src) env →
     Describes (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of
@@ -214,8 +215,9 @@ structure StatePremises : Prop where
   derivation, part L10 for a certificate's steps, #508).
 - `faithful`: a step from a machine whose trace has no race reaches one
   whose execution is faithful to the sites and views: the effect cover of
-  its trace (parts L4 and L6), the sites and the places its frames name
-  (parts L2 and L4, #1882), and the count of handles on the store
+  its trace (parts L4 and L6), the sites and the places its frames name,
+  none of them a member's copy of a cell (parts L2 and L4, #1882), and the
+  count of handles on the store
   (`HandlesCountedIn`), which part L4 gives (#1798, `countHandles`) where
   the frames agree (#814) and the rows keep handles (#1225); #827 proves the
   liveness of held objects from that count.
