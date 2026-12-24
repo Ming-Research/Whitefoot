@@ -627,7 +627,7 @@ private def constParameter (t : TyW) (header : Bool) : String :=
 
 /-! ## The offset of a subscript and the endpoints of a range [OP-4, TYPE-5, TYPE-7]
 
-`fn f(a: &Array<u8, 4>, m: &ConcurrentHashMap<u64>, x: &P, v: &Run<u8>, key: &[u8], …) { let y = <atom>; }` -/
+`fn f(a: &Array<u8, 4>, m: &ConcurrentHashMap<u64>, x: &P, v: &Run<u8>, key: &[u8], pages: &Run<u8>, …) { let y = <atom>; }` -/
 
 private def named (x : String) (s : Site) : IndexW := .name x s
 private def number (n : Nat) (sfx : String) (s : Site) : IndexW := .lit n sfx s
@@ -637,7 +637,8 @@ private def typedPlace (a : AtomW) : String :=
   let ps : List Param := [{ name := "a", kind := "&", ty := tyN "Array" [tyP "u8", cTerm (.num 4)] },
     { name := "m", kind := "&", ty := tyN "ConcurrentHashMap" [tyP "u64"] },
     { name := "x", kind := "&", ty := tyN "P" }, { name := "v", kind := "&", ty := runU8 },
-    { name := "key", kind := "&", ty := .run :: tyP "u8" }, { name := "pages", kind := "&", ty := runU8 }, { name := "p64", kind := "&", ty := tyP "u64" },
+    { name := "key", kind := "&", ty := .run :: tyP "u8" }, { name := "pages", kind := "&", ty := runU8 },
+    { name := "p64", kind := "&", ty := tyP "u64" },
     { name := "p32", kind := "&", ty := tyP "u32" }, { name := "n64", ty := tyP "u64" },
     { name := "n32", ty := tyP "u32" }, { name := "n8", ty := tyP "u8" }]
   let f := unitDecl "f" [] 100 [stmt (.letE "y" (.atom a)) (cat 118 128)] ps
@@ -665,6 +666,8 @@ private def ranged' (lo hi : IndexW) : String := typedPlace (.borrow (place "a" 
     "TYPE-5 123..124 TYPE-5 120..127"),
   ("start, a reference to u64", ranged' (named "p64" offsetAt) (number 3 "u64" endAt), "TYPE-7 123..124"),
   ("end, a reference to u64", ranged' (number 0 "u64" offsetAt) (named "p64" endAt), "TYPE-7 125..126"),
+  ("end, an owned u32", ranged' (number 0 "u64" offsetAt) (named "n32" endAt), "TYPE-5 125..126"),
+  ("start, a u8 literal", ranged' (number 0 "u8" offsetAt) (number 3 "u64" endAt), "TYPE-5 123..124"),
   ("end, an undeclared name", ranged' (number 0 "u64" offsetAt) (named "nothing" endAt), "TYPE-5 125..126"),
   ("both u64", ranged' (named "n64" offsetAt) (number 3 "u64" endAt), "")]
 

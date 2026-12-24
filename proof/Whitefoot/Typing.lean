@@ -467,12 +467,15 @@ def subscriptFault (inv : Inventory) (t : Ty) (i : IndexW) (offset : Option MT) 
       if types.any fun u => (offsetMT u).agrees mt then none
       else (referenceFault i.expr types.contains none mt).or (op4 "offset" (.offset types))
 
--- spec TYPE-7 11bfaf244ba9d2f6
-/-- A range step's endpoints: a reference to a `u64` where the value is read is
-TYPE-7's. -/
+-- spec TYPE-5 dc54966e6daff01b
+-- spec TYPE-5 3cf191879aa21a64
+/-- A range step's endpoints, each of the owned type `u64`: a reference to one
+is TYPE-7's, and any other pair TYPE-5's condition 4 at the endpoint. -/
 def endpointFaults (bounds : List IndexW) (types : List (Option MT)) : List Rejection :=
   (bounds.zip types).filterMap fun (i, m) =>
-    m.bind (referenceFault i.expr (· == Ty.u64) none)
+    m.bind fun mt =>
+      if (MT.owned Ty.u64).agrees mt then none
+      else (referenceFault i.expr (· == Ty.u64) none mt).or (some (condRej "TYPE-5" 4 i.site [Ty.u64.text, mt.text]))
 
 -- spec TYPE-2 b8996b0a79ecfaca
 -- spec TYPE-10 dc0d947c10de51f9
@@ -658,7 +661,7 @@ def atomTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
     | some { mt := .unread _, .. } => pure (some (.unread true))
     | none => pure none
 
--- spec TYPE-5 d1703ff197075d0e
+-- spec TYPE-5 3cf191879aa21a64
 /-- An expression in a position that fixes a mode and type: a mismatch is
 TYPE-5's condition 4, payload the expected and the actual pair, except a
 reference where a value is required, which `referenceFault` judges. -/
@@ -1651,7 +1654,7 @@ def armMode (through : Bool) : MT → MT
 
 -- spec TYPE-6 062f021334b206ec
 -- spec TYPE-6 09b5f729e36b16dd
--- spec TYPE-5 d1703ff197075d0e
+-- spec TYPE-5 3cf191879aa21a64
 /-- A match: its scrutinee an enum or an integer type; a variant arm's name
 resolves among its scrutinee's enum's variants, and an arm whose variant
 names another enum is condition 10 of TYPE-6; an arm's field binders take
