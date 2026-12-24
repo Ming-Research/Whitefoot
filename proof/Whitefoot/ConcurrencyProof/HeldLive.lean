@@ -408,7 +408,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
             rcases List.mem_append.mp hy with old | new
             · exact .inl (by rw [← hM1s]; exact old)
             · cases List.mem_singleton.mp new
-              exact .inr ⟨rfl, rfl, ⟨_, by rw [origin]⟩, fun _ => rfl, fun h => by cases h,
+              exact .inr ⟨rfl, rfl, ⟨_, by rw [origin]⟩, fun _ => rfl, fun h => (by cases h),
                 fun _ h => absurd h List.not_mem_nil⟩
           | join next =>
             exact Records.set look active hM1s (Strands.join_strands raw)

@@ -516,12 +516,13 @@ theorem after [Code C P] {c : C} {env : Env} {src : StepSource} (step : stepAt c
 running origin, or is the host's termination, which is no access. -/
 theorem source [Code C P] {c : C} {env : Env} {src : StepSource}
     (step : stepAt c env a src = some n) {e : Event} (he : e ∈ stepEvents a n) :
-    (e.strand = src.concerns ∧ e.origin = a.originOf src.concerns) ∨
+    (e.strand = src.concerns ∧ e.origin = a.originOf src.concerns ∧
+        ∃ x, a.strand? src.concerns = some x) ∨
       (e.strand = [] ∧ ∃ v, e.kind = .hostTermination v) := by
   rcases after step with ⟨x, here, made⟩ | ⟨_, only⟩
   · have org : a.originOf src.concerns = x.origin := by simp [Machine.originOf, here]
     have own := made.log.events he
-    exact .inl ⟨own.1, own.2.1.trans org.symm⟩
+    exact .inl ⟨own.1, own.2.1.trans org.symm, x, here⟩
   · exact .inr (only e he)
 
 /-- A step leaves each origin at least the overlap sites it counted. -/
