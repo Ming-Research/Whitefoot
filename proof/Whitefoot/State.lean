@@ -1675,7 +1675,7 @@ def targetsKnown (st : State σ) : Nat → String → Bool
 def placesKnown (st : State σ) (ref : String) : Bool :=
   st.targetsKnown st.nodes.length ref
 
--- spec STATE-3 74b4aaf5481d107f
+-- spec STATE-3 8c36281e39a12048
 /-- STATE-3's first bullet: two values are one without a proof exactly when
 they are one name, the results of one row at operands that are one, the
 reads of one version along one path whose subscripts are one, or the value
