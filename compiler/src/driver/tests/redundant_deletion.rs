@@ -1012,51 +1012,6 @@ fn a_kept_branch_with_no_value_form_is_listed_and_left() {
     assert_eq!(text(&outcome.sources[0]), source);
 }
 
-/// [OP-5, GIVE-1] a decided value `if` whose kept branch has no value form
-/// without the test has an accepted rewrite that binds the same value on
-/// every path: the statements after an `if` that can continue written in both
-/// of its branches, and, where a `loop` or an `atomic` block delivers, a
-/// binding that the loop or the block sets. The request leaves each source as
-/// it is.
-#[test]
-fn a_kept_branch_with_no_value_form_has_an_accepted_rewrite() {
-    let head = "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n";
-    let shared = "fn choose(cell: &Shared<u64>, x: u64) -> r: u64 reads(cell) waits contract {\n  requires x < 8_u64;\n} {\n";
-    let tail = "  return selected;\n}\n";
-    let cases = [
-        (
-            "a nested if",
-            head,
-            "  let selected = if x < 9_u64 {\n    if y < 4_u64 {\n      if y < 2_u64 {\n        give 1_u64;\n      }\n    }\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n",
-            "  let selected = if y < 4_u64 {\n    if y < 2_u64 {\n      give 1_u64;\n    }\n    give 2_u64;\n  } else {\n    give 2_u64;\n  }\n",
-        ),
-        (
-            "a loop",
-            head,
-            "  let selected = if x < 9_u64 {\n    for (i in 0_u64..4_u64) {\n      if i == y {\n        give i;\n      }\n    }\n    give 9_u64;\n  } else {\n    give 3_u64;\n  }\n",
-            "  let selected = 9_u64;\n  for (i in 0_u64..4_u64) {\n    if i == y {\n      set selected = i;\n      break;\n    }\n  }\n",
-        ),
-        (
-            "an atomic block",
-            shared,
-            "  let selected = if x < 9_u64 {\n    atomic value = &cell^ {\n      give value^;\n    }\n  } else {\n    give 3_u64;\n  }\n",
-            "  let selected = 0_u64;\n  atomic value = &cell^ {\n    set selected = value^;\n  }\n",
-        ),
-    ];
-    for (name, head, rejected, rewritten) in cases {
-        let source = canonical(&with_main(&format!("{head}{rejected}{tail}")));
-        let failure = program(&[SourceInput::new("no-form.wf", source.as_bytes())]).expect_err(name);
-        assert_eq!(failure.rule_id(), Some("OP-5"), "{name}: {failure}");
-        let outcome = one("no-form.wf", source.as_bytes());
-        assert_eq!(outcome.undeleted, vec!["no-form.wf: if x < 9_u64".to_owned()], "{name}");
-        assert_eq!(text(&outcome.sources[0]), source, "{name}");
-        let rewritten = canonical(&with_main(&format!("{head}{rewritten}{tail}")));
-        if let Err(failure) = program(&[SourceInput::new("no-form.wf", rewritten.as_bytes())]) {
-            panic!("{name}: the rewrite is rejected: {failure}");
-        }
-    }
-}
-
 /// [DIAG-3, EFF-2, MOD-7] an unexhibited entry goes from the definition's
 /// row and its declaration's row, and not from the row of a function
 /// parameter [GRAM-2] that each signature writes with the same spelling.

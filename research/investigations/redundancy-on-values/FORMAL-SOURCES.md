@@ -45,13 +45,14 @@ which the two differ, and those of a contradictory state.
 
 1. **The page count was taken for the length.** After a `place_back` on a
    `Paged` window the state gave `pages.len` the value `len + 1`. The draft's
-   check accepted a false requirement `2 <= p^.pages.len`
-   (`a_placement_does_not_add_a_page`: accepted in run 51516755448, rejected
-   after the change in run 51516761001). It also decided the test of
+   check accepted a false requirement `2 <= p^.pages.len` (run 51516755448,
+   commit f685b1a72) and rejected it once the count got a value of its own
+   (run 51516761001, commit 1b03a6a88). It also decided the test of
    `pages.len` in `op4-pos-paged-page-place` wrongly and made the rest of
    that function contradictory. It is another wrong decision than the one
    RESULTS.md records of that case, on `pages[0_u64].len`, which the trial
-   no longer showed.
+   no longer showed. Item #1800 corrects this fault, with the facts the draft
+   gives of a page count; the trial's own change is not kept.
 2. **A domain query over constants had no value in the basis.** OP-17 gives
    it one; `op5-neg-redundant-refuted-domain-guard` was admitted and is now
    decided false.
@@ -62,7 +63,7 @@ which the two differ, and those of a contradictory state.
    and no split Firn finished (51518430451). 23 conditions of the corpus were
    decided only by such a split; the active checker admits all 23.
 
-With the three changes the 1114 tests of the new checker and the draft's
+With the three changes, the trial's own for the first, the 1114 tests of the new checker and the draft's
 rules pass, and all 3017 entries of the verdict ledger reach their targets
 (run 51518430451).
 
