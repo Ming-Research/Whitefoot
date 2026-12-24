@@ -933,17 +933,24 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             w.set false run.name (run.held state (w.atPoint c act dst store entry).2 store)) w
           let w := (edgeOwns ++ writtenRoots state x).foldl setOwn w
           let (cv, w) := checkReads c cv act dst w store entry e.reads
-          let passed := let (a, v) := w.atPoint c act dst store entry
-            x.summaryValues state a v
+          -- One case has ten million arrivals: only an edge into a header that
+          -- has summaries reads the arrival for them.
+          let summarized := x.passes.any fun (h, _) => !h.summaries.isEmpty
+          let passed := if summarized then
+              let (a, v) := w.atPoint c act dst store entry
+              x.summaryValues state a v
+            else []
           let w := headerOwns.foldl setOwn w
           let w := passed.foldl (fun (w : Witness) (n, h) => w.set false n h) w
           let (cv, w) := checkReads c cv act dst w store entry e.afterHeader
           let w := match x.join with
             | some (j, i) => w.setTook j i
             | none => w
-          let cv := let (a, v) := w.atPoint c act dst store entry
-            if x.summariesHold state a v then cv
-            else cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: a header's summary does not hold"
+          let cv := if summarized then
+              let (a, v) := w.atPoint c act dst store entry
+              if x.summariesHold state a v then cv
+              else cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: a header's summary does not hold"
+            else cv
           (cv, w, hop.target)
   let (cv, w) := coverAt c cv act dst target w store entry
   { cv with acts := (act, { w with last := dst }) :: cv.acts }
