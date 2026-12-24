@@ -33,7 +33,7 @@ value at `testPhase`. A propagation, from the point that has its operand's
 value, needs the edge of a success, and that of a failure where the return
 the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
 it goes on too, or where its expression enters a function or makes an object
-first, as does the join of the calls its activation started (phase 9). The
+first, one expression of a result list at a time (`listStage?`), as does the join of the calls its activation started (phase 9). The
 release that ends an activation (phase 4) has none, and every other point
 must continue. -/
 def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
@@ -64,7 +64,8 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
           | "return_stmt", _ =>
               let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
                 (callOf prm src e).isSome || (objectOf prm src e).isSome
-              if ends then none else some (if goesOn || first then [0] else [])
+              if (listStage? prm src stmt p.phase).isSome then some [0]
+              else if ends then none else some (if goesOn || first then [0] else [])
           | _, _ => none
         match outcomes with
         | some ks => !(ks.all fun k => edges.any (·.choice == some k))
@@ -116,15 +117,17 @@ def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c
 /-- Check the source projection against the targets that `callReadMap`
 actually writes [CALL-6, STATE-3]. Each outgoing edge must record the write,
 whose roots the arrival finds by the reference's value (`writtenRoots`), one
-root for each of its targets. A write of a selection is not recorded. -/
+root for each of its targets. A write of a selection is recorded as one of the
+whole referent is: the arrival's input is the root's content after the call,
+of which the call's version takes the selected places. -/
 private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : CallInfo σ) : Bool :=
   let writes := callWrites σ info st.canon
   if writes.isEmpty then true
   else
     let edges := c.arrivals.flatMap fun (key, es) => if SPt.of key.1 == p then es else []
-    !edges.isEmpty && writes.zipIdx.all fun ((ref, row), i) =>
+    !edges.isEmpty && writes.zipIdx.all fun ((ref, _), i) =>
       let targets := st.targetsOf st.nodes.length ref
-      row.selection == .whole && !targets.isEmpty &&
+      !targets.isEmpty &&
         edges.all fun e => e.result == some info.result &&
           e.writes.any fun (ver, r) => ver == info.writeName i && st.canon r == ref
 

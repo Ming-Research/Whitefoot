@@ -167,6 +167,7 @@ one exists.
 | `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, together | none |
 | `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
 | `ChoiceFaithful` (`MemberFacts` at every machine of every execution under an `Env.Within` environment) | every execution that takes no more sites than the choice at hand, whatever its orders, with the views of each machine reached; only the statements that compare results take it | part L14, once its induction has excluded races for every permitted choice (`LEAN-L12-PROOF.md`, section 3) | none; the first overlap case has it (`overlapCaseChoiceFaithful`) |
+| `HandlesFaithful` (`HandleFacts`: `MembersEndNoOutsideShared`, `FrozenHoldsNoShared`, `owed`) | the same executions; the three simulation statements take it, and pieces 2 and 3 | `MembersEndNoOutsideShared`: PAR-1, once it refuses a member that ends a handle of a shared object it was given. `FrozenHoldsNoShared`: SHARE-1 and TYPE-12. `owed`: `CleanupOwned`, the release walk of each frozen or one-word object's type (STOR-3), whichever strand cleans it up and wherever that stands in its queue. One item under #918 proves the three (`LEAN-L12-PROOF.md`, section 6) | none; the first overlap case has it (`overlapCaseHandlesFaithful`) |
 | `¬ Race m.trace` (`TakenFaithful.raceFree`), for pieces 2 and 3 of the simulation | the trace of the execution at hand | this part, `ChapterTwelveRaceFree` | open |
 | a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | SHARE-3, a guard reads a word again after a later claim | a premise of the statement; its companion, that the step writes no part of such a cell, names the cell since a claim is counted for the whole of it |
 | the object lives after the step, in `ReadOnlyNeverWrites` | the step at hand | EXEC-2, a statement counts as a handle until it completes | a premise of the statement |
@@ -344,23 +345,24 @@ when taken, so the two choices' histories would otherwise differ where the
 host observes nothing (`hostAccumulate`). Read on the taken execution, a pair
 of accumulations of one cell is no conflict, as PAR-1 counts it.
 
-## Two readings
+## One reading
 
-- PAR-1 line 5 and WAIT-3 line 2 say that a member or a starting call's
+- PAR-1 line 7 and WAIT-3 line 2 say that a member or a starting call's
   callee "may wait", which no rule defines. The model reads it as WAIT-1's
   declared kind: a member has no permission when it contains a waiting call
   or an atomic statement, and a starting call's callee is a waiting function.
   The conformance cases agree (`wait3-neg-callee-does-not-wait`).
-- PAR-2 line 5 says that after an iteration that does not reach its
-  continuation the overlapped execution has no observable, while HOST-1 line
-  3 lets an independent member produce host effects while an earlier one
-  never completes. The model reads PAR-2's observables as the state's, which
-  the join publishes and which a starter that never passes its join never
-  publishes, and host effects as HOST-1 orders them
-  (`NonCompletingIteration`: the same end and the same shared objects' states
-  as an in-order execution, and its history merged with `late` host effects of
-  the site's later members; `HostEffectsFollowSharedState` states the same
-  merge for every execution, final or not).
+
+## An iteration that does not complete
+
+PAR-2 line 6 gives the overlapped execution only the state-place observables
+the in-order one has before that point, and leaves the other iterations' host
+effects to HOST-1, whose line 3 lets an independent member produce them while
+an earlier one never completes. `NonCompletingIteration` states both: the same
+end and the same shared objects' states as an in-order execution, and its
+history merged with `late` host effects of the site's later members.
+`HostEffectsFollowSharedState` states the same merge for every execution,
+final or not.
 
 ## The lead block of "Overlap permission"
 

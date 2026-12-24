@@ -85,17 +85,17 @@ def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
   (h.writes.map (·.1)).eraseDups.map (fun r => (h.name ++ " " ++ r, r)) ++
     (h.counted.toList.map fun b => (b.value, b.root))
 
-/-- A reference to a run that an edge forms [REF-4], by its name, the name of
-its length, and the edge's source with the acts that form it. -/
+/-- A reference to a run that an edge forms [REF-4], by its name and the
+edge's source with the acts that form it. Its length is the state's own value,
+computed from it. -/
 structure RunFormed (σ : StateSetting) where
   name : String
-  length : String
   input : SPt × List (Act σ)
 
 /-- The runs a list of acts from a point forms, in order. -/
 def runsFormed {σ : StateSetting} (p : SPt) (acts : List (Act σ)) : List (RunFormed σ) :=
   acts.filterMap fun
-    | .formRange name length _ _ _ _ _ => some { name, length, input := (p, acts) }
+    | .formRange name .. => some { name, input := (p, acts) }
     | _ => none
 
 /-- An arrival records its source, the edge it takes among its source's
@@ -333,6 +333,15 @@ structure FnCode (σ : StateSetting) where
   starts : List (SPt × List (Act σ) × CallInfo σ) := []
   entryReads : List (String × List (ReadSite σ)) := []
 
+/-- The phases the rows of the statement at `pos` may run in: those of any
+statement, and, for a return, two for each expression of its result list
+(`listStage?`). -/
+def stmtPhases (f : SourceFn) (pos : SPos) : List Nat :=
+  let listed := match (stmtAt f.body pos).map (·.stmt) with
+    | some s => if s.prod == "return_stmt" then (s.kids.filter (·.prod == "expr")).length else 0
+    | none => 0
+  List.range 18 ++ (List.range (2 * listed)).map (20 + ·)
+
 /-- The symbolic code of one function: its points with how each state
 arises, its headers' next-header inputs, how an arrival over each edge from a
 point its runs reach sets the valuation, its join points and each machine
@@ -345,7 +354,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     let inv := sp.localInvariant f
     let (e0, passed0) := entryWith f
     let pts : List SourcePt := (fnPositions f).flatMap fun pos =>
-      (List.range 15).map fun phase => { fn := f.name, pos, phase }
+      (stmtPhases f pos).map fun phase => { fn := f.name, pos, phase }
     let all := pts.flatMap (symEdgesOf prm sp src f)
     let live := reachable e0 all
     let edges := all.filter fun e => live.contains e.src
@@ -420,8 +429,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
           result := if e.src.phase == 5 then none else e.call.map fun (c : SymCall σ) => c.info.result,
           owns := e.owns, formed := runsFormed (SPt.of e.src) e.acts,
           writes := e.call.toList.flatMap fun c =>
-            (callWrites σ c.info).zipIdx.filterMap fun ((ref, row), i) =>
-              if row.selection == .whole then some (c.info.writeName i, ref) else none,
+            (callWrites σ c.info).zipIdx.map fun ((ref, _), i) => (c.info.writeName i, ref),
           called := e.call.map fun _ => e.callPoint }
       ((e.src, e.dst), a.withHeader last hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))

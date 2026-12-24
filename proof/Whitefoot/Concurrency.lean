@@ -121,15 +121,19 @@ whatever the judgment says. -/
 def PermittedChoice {Q : Type} (J : Judges Q) (V : Views Q) (env : Env) : Prop :=
   ∀ o n, env.overlap o n = true → (V o n).permits J = true
 
--- spec PAR-1 22bad289df1a8404
+-- spec PAR-1 740f48ce4e640be2
 /-- The one derivation is sound: an obligation it proves holds of the places
 its places stand for, at any two distinct members of a site. Those are the
 places each of the two reaches when run alone from the launch (`Denotes`), so
 the facts a member itself establishes on the way to its access, and the
-conditions of its branches, hold of them [PAR-1]. A site inside a member
-executed overlapped is one of these sites, launched where the members before
-the enclosing one may not have run, so what is proved there rests on no fact
-one of them establishes [PAR-1]. Proved with the
+conditions of its branches, hold of them [PAR-1]. Where one member executed
+overlapped lies inside another, both sites are taken: the inner one is
+launched where the members before the enclosing one may not have run, and the
+enclosing one's accesses include those its inner members make where the
+members before them may not have run. The places of both are reached so, so
+what is proved at either rests on no fact of a member before one the access
+lies in [PAR-1]; `ObligationsSound` covers an inner member's accesses by
+each enclosing view. Proved with the
 relations of a certificate's steps, it is taken only at the site of a loop
 that carries the certificate, and only for the relations that loop's own
 step judgment gives its steps [PRF-1]. A filling whose step judgment is part
@@ -633,6 +637,42 @@ need. -/
 def HandlesCountedIn {P : Type} (m : Machine P) : Prop :=
   ∀ (o : ObjId) (ob : Obj), m.obj? o = some ob → ob.live = true → ob.handles = handlesHeld m o
 
+/-- Whether a held value is or holds a handle of a shared object. -/
+def Machine.holdsShared {P : Type} (m : Machine P) (h : Held) : Bool :=
+  h.handleList.any fun o => (m.obj? o).any (·.kind == .shared)
+
+/-- No value in a frozen or one-word object holds a handle of a shared
+object: such a handle could change what the object holds [SHARE-1, TYPE-12].
+So the cleanup of a frozen or one-word object ends no handle of a shared one
+[EXEC-6]. -/
+def FrozenHoldsNoShared {P : Type} (m : Machine P) : Prop :=
+  ∀ (r : Root) (h : Held), m.store.root? r = some h →
+    (∃ o, r = .frozen o ∨ r = .word o) → m.holdsShared h = false
+
+/-- A member of a taken site ends no handle of a shared object that existed
+before the site and that the member did not take itself. Each step of the
+execution reaching `m` that starts such a member hands it no value that holds
+a handle of a shared object, and at each step a member takes, no place it
+writes or consumes outside its own storage (`OwnRoot`) holds one. The member
+may take a further handle through a reference and end it: the handle it was
+taken from outlives the member, so that end is not the object's last.
+
+The end of a shared object's last handle decides which close receives the
+state [EXEC-2, SHARE-3], and a member's cleanup of the state is seen by every
+later statement and close, so two members that end such handles are not
+independent. The machine binds a member's arguments in the starter's step, so
+the first clause reads the bindings of the member's first activation. -/
+def MembersEndNoOutsideShared {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
+  ∀ (m₀ m₁ : Machine P) (s : StepSource),
+    Reaches c env (Machine.start c) m₀ → stepAt c env m₀ s = some m₁ → Reaches c env m₁ m →
+    (∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m₁.members → (y, k) ∉ m₀.members → k.taken = true →
+      ∀ (name : String) (h : Held), m₁.store.root? (.binding (y, 0) name) = some h →
+        m₁.holdsShared h = false) ∧
+    ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m₀.members → k.taken = true →
+      y <+: m₀.originOf s.concerns →
+      ∀ e ∈ m₁.trace.toList.drop m₀.trace.size, ∀ a : Access, e.kind = .access a → a.writes = true →
+        ¬ OwnRoot y a.place.root → ∀ h, m₀.store.get? a.place = some h → m₀.holdsShared h = false
+
 /-- Every start of the code passes only values [WAIT-3].
 `siteCode_startArgsAreValues` proves this for every `SiteCode`. -/
 def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
@@ -641,7 +681,7 @@ def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
     execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next walk) →
     ∀ a ∈ args, ∃ v, a.2 = .owned v
 
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 41e386ac7b082bfe
 /-- A member's first frame makes a self-tail transfer only where the member's
 view has a row that leaves it other than by its normal continuation [PAR-1].
 A `return` statement leaves the member, and a self-tail transfer is the sole
@@ -841,6 +881,7 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     ∀ next, ctl ≠ .atomicEnd next
 
 -- spec PAR-1 7c89a09ef20c9fc2
+-- spec PAR-1 740f48ce4e640be2
 -- spec PAR-2 002efe7ba637d7e3
 /-- The one derivation is sound for a member's obligations, at each site the
 execution under `env` reaching `m` passed: where it derives each obligation
@@ -848,7 +889,8 @@ of a member with no fact a member before it establishes [PAR-1], or of an
 iteration with no fact another iteration establishes [PAR-2], that member,
 executed alone with all orders open and overlapping nothing from the machine the site's step
 started it in, takes no step that is not defined and makes only program
-accesses its view covers. The obligations are the domains of the member's partial
+accesses its view, and that of each taken site around it, covers, whichever
+members before one of those have run. The obligations are the domains of the member's partial
 operations and its calls' requirements, derived from the facts of the state
 before the first member, which is that machine's, and those the member itself
 establishes, so none rests on a step of another member. It is a fact of the
@@ -1113,6 +1155,32 @@ def MemberResources (m : Machine P) (st : Strand P) : Prop :=
       m.walk? o = some walk ∧ m.store.root? (ob.kind.root o) ≠ none
   | .drop _ :: _ | [] => True
 
+/-- Whether `o` is a frozen or one-word object. -/
+def Machine.unshared {P : Type} (m : Machine P) (o : ObjId) : Bool := (m.obj? o).any (·.kind != .shared)
+
+/-- Whether a step a strand owes is part of the cleanup of a frozen or
+one-word object: its end of life, or the release of its root after it. -/
+def Machine.cleanupEntry {P : Type} (m : Machine P) : Pending → Bool
+  | .endOfLife o _ => m.unshared o
+  | .release p _ => (m.cleanupObject? p).any m.unshared
+  | .drop _ => false
+
+/-- The cleanup of frozen and one-word objects ends exactly the handles the
+released values hold, whichever strand does it and wherever it stands in that
+strand's queue [EXEC-2, EXEC-6, STOR-3]: every stored handle names a live
+object; each live frozen or one-word object has a value and a walk that lists
+the value's handles; and every such cleanup a strand owes is owned as
+`MemberResources` says it of the step owed next. The head of a queue is not
+enough: a cleanup behind one that is not defined is never a strand's next
+step, though it may be done before that one (`Machine.drain`). -/
+structure CleanupOwned (m : Machine P) : Prop where
+  live : StoredHandlesLive m
+  objects : ∀ (o : ObjId) (ob : Obj), m.obj? o = some ob → ob.kind ≠ .shared → ob.live = true →
+    ∃ walk v, m.walk? o = some walk ∧ m.store.root? (ob.kind.root o) = some (.owned v) ∧
+      (walk v).Perm v.handles
+  queued : ∀ st ∈ m.strands, ∀ x ∈ st.pending, m.cleanupEntry x = true →
+    MemberResources m { st with pending := [x] }
+
 /-- The source premises specific to the member simulation. Each ranges
 over launches or ownership facts of the prefix at hand. -/
 structure MemberFacts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
@@ -1175,6 +1243,25 @@ def ChoiceFaithful (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → P
     (∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m) ∧
       ∀ s why, stepStrand c env' m s ≠ .stop (.stuck why)
 
+/-- What the rearrangement of an execution takes of the handles at a machine
+it reaches, besides `MemberFacts`. The first field is the premise the overlap
+permission gives [PAR-1]; no other premise repeats it. -/
+structure HandleFacts (c : C) (env : Env) (m : Machine P) : Prop where
+  members : MembersEndNoOutsideShared c env m
+  frozen : FrozenHoldsNoShared m
+  /-- `MemberFacts.resources` says what the next step of a member's queue
+  releases. A context outside the site may end an object's last handle too, and
+  the cleanup may stand behind other steps. -/
+  owed : CleanupOwned m
+
+/-- `HandleFacts` at every machine of every execution that takes no more
+sites than `env` does, whatever its orders, as `ChoiceFaithful` has
+`MemberFacts`. The pieces that rearrange an execution take it
+(`TakenFaithful`), and so do the three simulation statements; the piece that
+compares a serial execution with one that overlaps nothing does not. -/
+def HandlesFaithful (c : C) (env : Env) : Prop :=
+  ∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m → HandleFacts c env' m
+
 end
 
 theorem Env.Within.refl (env : Env) : env.Within env :=
@@ -1189,6 +1276,11 @@ theorem ChoiceFaithful.within {C P Q : Type} [Code C P] {c : C} {env env' : Env}
     {T : Place → Owned → Prop} (h : ChoiceFaithful (P := P) c env J T) (w : env'.Within env) :
     ChoiceFaithful (P := P) c env' J T :=
   fun e m we r => h e m (we.trans w) r
+
+/-- Where the trusted base reports no exhaustion, opening the orders leaves
+the choice and everything else as it was. -/
+theorem Env.Within.unordered {env : Env} (h : NoExhaustion env) : env.unordered.Within env :=
+  ⟨fun _ _ t => t, funext fun s => funext fun n => (h s n).symm, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- No strand owes a step of an operation it began (`Strand.pending`):
 between two steps of an object's cleanup some strand does. -/
@@ -1331,11 +1423,14 @@ because a member does not complete or another strand ends the execution, is `Non
 when the site is taken. Both directions take the members' premises of every
 execution that takes no more sites (`ChoiceFaithful`): the premises of the
 execution at hand say nothing of the other choice's, whose member may read
-another path (`Fixtures/ConcurrencyCounterexamples.lean`). -/
+another path (`Fixtures/ConcurrencyCounterexamples.lean`). They also take
+that no member ends a handle of a shared object it was given
+(`HandlesFaithful`): the order of two such ends decides which close receives
+the state (`Fixtures/CleanupTransfer.lean`, `closesSee`). -/
 def PermissionKeepsInOrder : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop),
-    ChoiceFaithful (P := P) c env J T →
+    ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env →
     (∀ m, Reaches c env.inOrder (Machine.start c) m → Final c env.inOrder m → MembersReturned m →
       ∃ m', Reaches c env (Machine.start c) m' ∧ Final c env m' ∧ SameStore m.store m'.store ∧
         m'.ended = m.ended ∧ (history m.trace).map Event.proj = (history m'.trace).map Event.proj) ∧
@@ -1366,13 +1461,13 @@ allows. So members and other strands produce host effects interleaved in any
 way with an independent member, also while an earlier one has not completed
 or never completes, and the overlapped execution has no other observable
 after a member that does not reach its continuation: its starter never
-passes the site's join. The model reads [PAR-2]'s "observables" there as
-the state's, which the join publishes, and host effects as [HOST-1] orders
-them. -/
+passes the site's join. [PAR-2]'s state-place observables are the state the
+join publishes. -/
 def HostEffectsFollowSharedState : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (m : Machine P),
-    ChoiceFaithful (P := P) c env J T → Reaches c env (Machine.start c) m → OrdersCover env m →
+    ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env →
+    Reaches c env (Machine.start c) m → OrdersCover env m →
     ¬ HostTerminated m →
     ∃ (env' : Env) (m' : Machine P) (late merged : List Event),
       MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
@@ -1388,10 +1483,11 @@ def UntouchedLate {P : Type} (m : Machine P) (o : ObjId) : Prop :=
   (∀ st ∈ m.strands, o ∉ st.holding) ∧ ¬ AfterIncomplete m o.1 ∧
     ∀ e ∈ m.trace.toList, e.kind = .handleEnd o → ¬ AfterIncomplete m e.origin
 
--- spec PAR-2 990e7d6da77b309f
+-- spec PAR-2 320dc70688834397
 /-- [PAR-2]: when one member of a taken site does not reach its continuation,
-the overlapped execution has the observables the in-order execution has
-before that point and none after it. A final execution of the permitted
+the overlapped execution has the state-place observables the in-order
+execution has before that point and none after it, and the host effects of
+the other members follow [HOST-1]. A final execution of the permitted
 choice whose inputs' orders name every ordered effect it took [EXEC-7], which
 the host has not terminated (`HostTerminated`), which ended or left no strand
 owing a step (an order may stop a member in a cleanup that in order another
@@ -1405,13 +1501,13 @@ starter never passes the site's join, so no later statement observes what
 later members wrote. Its history is the in-order one's merged with host
 effects `late` of origins after a member that has not completed, which the
 in-order execution never reaches, rearranged only as `HostOrderAdmits`
-allows: the model reads "observables" here as the state's, and host effects
-as [HOST-1] orders them, which lets an independent member's host effects
-come while an earlier member never completes. -/
+allows, since [HOST-1] lets an independent member's host effects come while
+an earlier member never completes. -/
 def NonCompletingIteration : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (m : Machine P),
-    ChoiceFaithful (P := P) c env J T → Reaches c env (Machine.start c) m → OrdersCover env m →
+    ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env →
+    Reaches c env (Machine.start c) m → OrdersCover env m →
     ¬ HostTerminated m → Final c env m → (m.ended = none → m.OwesNothing) → ¬ m.Settled →
     ∃ (env' : Env) (m' : Machine P) (late merged : List Event),
       MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧

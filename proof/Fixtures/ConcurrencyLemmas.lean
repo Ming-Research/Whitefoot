@@ -362,8 +362,10 @@ def sparesB (y x : StepLabel) : Bool :=
       | some r => !ended.contains r
       | none => true
 
-/-- `StepLabel.Independent` decided. -/
-def independentB (x y : StepLabel) : Bool :=
+/-- `StepLabel.Independent` without its last clause, on the accesses of one
+word, decided: two parts of a word are then two places (`wordParts`,
+`Fixtures/ExchangeUnsafe.lean`). -/
+def placesIndependentB (x y : StepLabel) : Bool :=
   x.source.concerns != y.source.concerns &&
   x.events.all (fun e => y.events.all fun e' =>
     match e.kind, e'.kind with
@@ -374,6 +376,16 @@ def independentB (x y : StepLabel) : Bool :=
     | some (o, b), some (o', b') => o != o' || (b && b')
     | _, _ => true) &&
   sparesB y x && sparesB x y
+
+/-- `StepLabel.Independent` decided. -/
+def independentB (x y : StepLabel) : Bool :=
+  placesIndependentB x y && x.events.all fun e => y.events.all fun e' =>
+    match e.kind, e'.kind with
+    | .access a, .access b =>
+      match a.place.root with
+      | .word w => b.place.root != .word w || (!a.claim && !b.claim)
+      | _ => true
+    | _, _ => true
 
 /-- `StepLabel.Alike` decided. -/
 def labelAlikeB (x y : StepLabel) : Bool :=
@@ -740,17 +752,22 @@ def serialsMatched (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
   let serials := (pathsBy c env serialOk fuel (Machine.start c)).map (·.2)
   serials.any (fun m => noSerialStepB c env m m) && serials.all (serialMatchB c env ins)
 
-/-- Piece 2 (`TakenReordersToSerial`) at `m`, with pieces 1 (b) and 3 for
-the rearrangement it gives: some rearrangement whose environment reorders
-only taken members' places, whose serial schedule runs under that environment
-to the machine found, after whose serial part no strand that is not late has a
-step where `m` is final, and of which pieces 1 (b) and 3 hold. -/
-def piecesAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
-  (rearrangements c env m fuel).any fun (env', w₁, m₁, _, m₂) =>
+/-- The rearrangements that piece 2 (`TakenReordersToSerial`) admits at `m`:
+those whose environment reorders only taken members' places, whose serial
+schedule runs under that environment to the machine found, and after whose
+serial part no strand that is not late has a step where `m` is final and ended
+or owes nothing. -/
+def reorderingsAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) :
+    List (Env × List StepSource × Machine P × List Event × Machine P) :=
+  (rearrangements c env m fuel).filter fun (env', w₁, m₁, _, _) =>
     reorderingB m env env' &&
       (afterSources c env' w₁).map (Probe.Determinism.same · m₁) == some true &&
-      (!Probe.Determinism.isFinal c env m || noSerialStepB c env' m₁ m₁) &&
-      lateLeaveB m m₁ m₂ && serialMatchB c env' (inOrderMachines c env' fuel) m₁
+      (!Probe.Determinism.isFinal c env m || !endsComparedB m || noSerialStepB c env' m₁ m₁)
+
+/-- Piece 2 at `m`, with pieces 1 (b) and 3 for the rearrangement it gives. -/
+def piecesAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
+  (reorderingsAt c env m fuel).any fun (env', _, m₁, _, m₂) =>
+    lateLeaveB m m₁ m₂ && serialMatchB c env' (inOrderMachines c env' fuel) m₁
 
 /-- The conclusions of the three simulation statements at a final `m` of
 the permitted choice under `env`: an environment that reorders only taken
@@ -783,29 +800,44 @@ def factsHoldB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) : Bool :=
 def choiceHoldsB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) : Bool :=
   factsHoldB J S c env && neverStuck c env && neverStuck c env.inOrder
 
-/-- What the pieces take of a final `m` besides `ChoiceFaithful`: the orders
-covering `m`, no termination by the host (`HostTerminated`), and no race. -/
+/-- The premises of `HandlesFaithful` a machine or a step decides, at every
+state of every execution under `env` and of every one that overlaps
+nothing; `false` when one takes more than 60 steps. -/
+def handlesHoldB (c : C) (env : Env) : Bool :=
+  [env, env.inOrder].all fun e =>
+    let levels := Probe.Determinism.levels c e 61 [Machine.start c]
+    (levels.getLast?.getD []).isEmpty && levels.all fun ms => ms.all fun m =>
+      frozenHoldsNoSharedAt m && cleanupOwnedAt m &&
+        (stepsFrom c e m).all fun (s, m') => membersEndNoOutsideSharedAt m m' s
+
+/-- What the pieces take of a final `m` besides `ChoiceFaithful` and
+`HandlesFaithful`: the orders covering `m`, no termination by the host
+(`HostTerminated`), and no race. -/
 def finalFaithfulB (env : Env) (m : Machine P) : Bool :=
   Probe.Determinism.covers env m && !(m.trace.toList.any fun e => e.kind matches .hostTermination _) &&
     !races m.trace
 
 /-- The premises the pieces take (`TakenFaithful`) at a final `m`. -/
 def takenFaithfulB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (m : Machine P) : Bool :=
-  finalFaithfulB env m && choiceHoldsB J S c env
+  finalFaithfulB env m && choiceHoldsB J S c env && handlesHoldB c env
 
-/-- The pieces and the three statements at every final of `c` under `env` that
-`finalFaithfulB` admits, of which there is one at least. -/
-def piecesAtFinals (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
+/-- The pieces and the three statements at every final of `c` under `env`
+that `finalFaithfulB` admits, of which there is one at least. -/
+def piecesConclude (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
   match explore c env 80 (Machine.start c) with
   | some ms =>
     let fs := ms.filter (finalFaithfulB env)
     !fs.isEmpty && fs.all fun m => piecesAt c env m fuel && simulationAt c env m fuel
   | none => false
 
-/-- `piecesAtFinals` of a script for which the premises of `ChoiceFaithful`
-hold. -/
+/-- `piecesConclude` where the premises the pieces take hold. -/
 def piecesHold (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
-  choiceHoldsB J S c env && piecesAtFinals c env fuel
+  choiceHoldsB J S c env && handlesHoldB c env && piecesConclude c env fuel
+
+/-- `piecesConclude` where a member has no defined step, which
+`ChoiceFaithful` excludes, and the other premises the pieces take hold. -/
+def piecesHoldStuck (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
+  factsHoldB J S c env && !neverStuck c env && handlesHoldB c env && piecesConclude c env fuel
 
 /-- Piece 1 (a) over the finals of `c` that overlap nothing under `env`: each
 whose members all returned is matched by a serial final of `env`'s choice
@@ -854,10 +886,14 @@ def releaseSites : Sites :=
 #guard piecesHold pathJudges (oneSite hostBetweenViews) hostBetween betweenCovered
 -- A member with no defined step, which `ChoiceFaithful` excludes and the
 -- members' facts do not: the pieces hold there as well.
-#guard !neverStuck stuckMember takeAll && !neverStuck lateRelease releaseCovered
-#guard factsHoldB pathJudges (oneSite [{ accesses := [] }, { accesses := [wr ["A", "1"]] }]) stuckMember takeAll &&
-  piecesAtFinals stuckMember takeAll
-#guard factsHoldB pathJudges releaseSites lateRelease releaseCovered && piecesAtFinals lateRelease releaseCovered
+#guard piecesHoldStuck pathJudges (oneSite [{ accesses := [] }, { accesses := [wr ["A", "1"]] }]) stuckMember takeAll
+-- `lateRelease` has such a member too, and hands its second member the one
+-- handle of a shared object, an overlap the permission is to refuse
+-- (`MembersEndNoOutsideShared`). The pieces speak of neither. Their
+-- conclusions hold of it all the same.
+#guard factsHoldB pathJudges releaseSites lateRelease releaseCovered && !neverStuck lateRelease releaseCovered
+#guard piecesConclude lateRelease releaseCovered
+#guard !handlesHoldB lateRelease releaseCovered
 
 -- `memberEnds` meets no premise the pieces take: its second member's end of
 -- the execution is a waiting step its view does not allow.

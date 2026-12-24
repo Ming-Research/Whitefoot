@@ -163,6 +163,7 @@ import Whitefoot.StateProof.Bounds.Contents
 import Whitefoot.StateProof.Bounds.Fold
 import Whitefoot.StateProof.Bounds.Join
 import Whitefoot.StateProof.Bounds
+import Whitefoot.StateProof.JoinParts
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Invariants
@@ -174,6 +175,7 @@ import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
 import Whitefoot.StateProof.CallWrites.Observed
 import Whitefoot.StateProof.CallWrites.Mixed
+import Whitefoot.StateProof.Header.Places
 import Whitefoot.StateProof.CallWrites.Places
 import Whitefoot.StateProof.CallWrites.Fold
 import Whitefoot.StateProof.CallWrites.Roots
@@ -262,6 +264,7 @@ import Whitefoot.FirstCaseProof.Joins
 import Whitefoot.FirstCaseProof.Mutant
 import Whitefoot.FirstCaseProof.Division
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.CleanupTransfers
 import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.ConcurrencyProof.FrameReads
 import Whitefoot.ConcurrencyProof.FrameRows
@@ -272,6 +275,9 @@ import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.Guards
 import Whitefoot.ConcurrencyProof.Holding
 import Whitefoot.ConcurrencyProof.Separation
+import Whitefoot.ConcurrencyProof.StrandOrder
+import Whitefoot.ConcurrencyProof.StateOrder
+import Whitefoot.ConcurrencyProof.HandleOrder
 import Whitefoot.ConcurrencyProof.RaceFree
 import Whitefoot.ConcurrencyProof.Exchange
 import Whitefoot.ConcurrencyProof.SerialLevels
@@ -295,6 +301,7 @@ import Whitefoot.ConcurrencyProof.SerialJoin
 import Whitefoot.ConcurrencyProof.SerialOthers
 import Whitefoot.ConcurrencyProof.SerialBack
 import Whitefoot.ConcurrencyProof.Serial
+import Whitefoot.ConcurrencyProof.CleanupSteps
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberHandles
@@ -397,7 +404,12 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.ConcurrencyProof.StepCounts
+import Whitefoot.ConcurrencyProof.StrandSteps
+import Whitefoot.ConcurrencyProof.StepOrders
+import Whitefoot.ConcurrencyProof.StepKeeps
 import Whitefoot.ConcurrencyProof.StepSquare
+import Whitefoot.ConcurrencyProof.WordAccess
+import Whitefoot.ConcurrencyProof.IndependentReads
 import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.FactsStep
@@ -655,6 +667,7 @@ import Whitefoot.OwnProofs.WaitingValid
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
 import Whitefoot.OwnProofs.StepSharesCalls
@@ -975,9 +988,13 @@ import Whitefoot.Attempts
 import Whitefoot.StopStatements
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.TransferArguments
+import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.FirstAccess
+import Whitefoot.OwnProofs.PartRows
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
+import Whitefoot.OwnProofs.RowStops
+import Whitefoot.OwnProofs.HandleStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
@@ -1032,8 +1049,9 @@ what the state, the derivation and the types give them collected in
 L7's `Carried` and `carries`, with its proofs in `CarriedNames.lean` and
 `CarriedProofs.lean`; part L12 the judgments and statements of chapter 12,
 concurrency and overlap permission, with the statements its proofs share in
-`ConcurrencyLemmas.lean` and one file for each block of those proofs under
-`ConcurrencyProof/`. Part L13 covers chapter 5's module graph, packages,
+`ConcurrencyLemmas.lean`, those about object cleanup that moves between
+strands in `CleanupTransfers.lean`, and one file for each block of those
+proofs under `ConcurrencyProof/`. Part L13 covers chapter 5's module graph, packages,
 module verdicts and composition in `Modules/`. Appendix A's declarations
 come from `Prelude.decls` in `Types.lean` and the function records in
 `Prelude/Records.lean`. `Prelude/Boundary.lean` instantiates them and

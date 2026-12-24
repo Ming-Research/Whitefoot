@@ -1,7 +1,7 @@
 import Whitefoot.StopStatements
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.WalkOrder
-import Whitefoot.OwnProofs.ExitHistory
+import Whitefoot.OwnProofs.CountedRuns
 
 /-!
 # The groups of chapter 7's stuck reasons, and their composition (part L4)
@@ -13,7 +13,8 @@ group's reasons never arise in an execution of any code: an owed end of life
 is of an object that is recorded, live and has a walk. The unadmitted ones
 never arise in a realized run: `controlMatches` admits no close, no tail
 control, no host call and no input, and no step owes an end of life to a
-receiver, reduces a cell or resumes a host call.
+receiver, reduces a cell or resumes a host call. `HandleStops.lean` proves the
+handles and takes the composition from the rows and the releases alone.
 -/
 
 namespace Kernel
@@ -313,20 +314,21 @@ theorem unadmittedStopsExcluded : UnadmittedStopsExcluded := by
       cases hsite
       cases hgroup
 
-/-- Chapter 7 excludes its reasons once its three open groups do. -/
+/-- Chapter 7 excludes its reasons once the rows, the handles and the releases
+exclude theirs. `ownershipStepsProgress_of_open` (`HandleStops.lean`) gives it
+the handles. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) (handles : HandleStopsExcluded)
     (releases : ReleaseStopsExcluded) : OwnershipStepsProgress := by
   intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep walks
     starts edges owners
     m s why path step owned
-  have reach : R.Reached m := ⟨real, holds, path, consts⟩
-  have premises : R.premises m := ⟨real, holds, path, ExitHistory.recording reach, free m path, consts⟩
+  have premises : R.premises m := premises_of_realizes real holds consts keep walks starts m path (free m path)
   obtain ⟨site, hsite⟩ := site_of_stop step owned
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g hg =>
     ⟨step, owned, site, hsite, hg⟩
   cases hg : siteGroup site why with
   | rows => exact rows C P Ty R m s why premises attempt headers transfers named states (stop _ hg)
-  | handles => exact handles C P Ty R m s why premises attempt keep walks starts (stop _ hg)
+  | handles => exact handles C P Ty R m s why premises keep walks starts (stop _ hg)
   | releases =>
     exact releases C P Ty R m s why premises attempt headers states results keep walks starts edges owners (stop _ hg)
   | machine => exact machineStopsExcluded C P R.code R.env m s why path (stop _ hg)

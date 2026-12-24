@@ -125,12 +125,16 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     apply := rowApply
     measureFacts := srcMeasureFacts
     constBounds := fun _ => none
-    rowPaths := fun f x => if ((d.reads.lookup f).getD []).contains x then [{ path := [] }] else []
+    rowPaths := fun f x => (((d.reads.lookup f).getD []).filter (·.1 == x)).map fun (_, p, m) =>
+      { path := p.map SStep.field, selection := (m.map SRowSelection.measure).getD .whole }
     rowWrites := fun f => ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := IntervalTheory.contra (fragmentSettingOf d)
-    theorySup := IntervalTheory.sup (fragmentSettingOf d) }
+    theorySup := IntervalTheory.sup (fragmentSettingOf d)
+    partSteps := d.partSteps
+    -- The nesting `srcTyped` admits.
+    partDepth := 16 }
 
 /-- The setting of the fragment's cases. -/
 abbrev sourceStateSetting : StateSetting := sourceStateSettingOf {}
