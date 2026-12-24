@@ -45,6 +45,21 @@ theorem counts_only {k : EvKind} (h : k = .share o ∨ k = .atomicBegin o ∨ k 
 theorem statement_only {k : EvKind} (h : k = .atomicEffect o ∨ k = .atomicEnd o) : k.boundsLife = false := by
   rcases h with rfl | rfl <;> rfl
 
+/-- A shared object whose last handle a step ended has none after it. -/
+theorem last_zero (mem : o ∈ lastSharedEnds m m₁) : OtherStep.Zero m₁ o := by
+  obtain ⟨d, _, last⟩ := List.mem_filterMap.mp mem
+  split at last
+  · split at last
+    · rename_i i _ zero
+      cases last
+      cases found : m₁.obj? o with
+      | none => simp [found] at zero
+      | some ob =>
+        simp only [found, Option.any_some, Bool.and_eq_true, beq_iff_eq] at zero
+        exact ⟨ob, found, zero.2⟩
+    · cases last
+  · cases last
+
 namespace InTurn
 
 variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {R : Place → Owned → Prop}
@@ -238,19 +253,7 @@ theorem firstLast {e e' : Event} (he : e ∈ stepEvents m m₁) (he' : e' ∈ st
     (use : e.kind.objectUse = some (o, b)) (use' : e'.kind.objectUse = some (o, b')) :
     o ∉ lastSharedEnds m m₁ := by
   intro mem
-  obtain ⟨d, _, last⟩ := List.mem_filterMap.mp mem
-  have zero : OtherStep.Zero m₁ o := by
-    split at last
-    · split at last
-      · rename_i i _ zero
-        cases last
-        cases found : m₁.obj? o with
-        | none => simp [found] at zero
-        | some ob =>
-          simp only [found, Option.any_some, Bool.and_eq_true, beq_iff_eq] at zero
-          exact ⟨ob, found, zero.2⟩
-      · cases last
-    · cases last
+  have zero := last_zero mem
   exact not_zero (T.bothCounted U W he he' use use').2.1 (zeroAlong T.reach₁ T.path.reaches zero)
 
 end InTurn
