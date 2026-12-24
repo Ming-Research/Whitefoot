@@ -1,0 +1,47 @@
+name: tmp-1887-mutants
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  mutants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run each test on the runtime and on its mutants
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          tmp=$PWD/compiler/.scratch/completion-test
+          run() { # LABEL TARGET ARGUMENTS
+            local label=$1 target=$2 status=0; shift 2
+            make -s -C compiler "$tmp/$target" > "$RUNNER_TEMP/build.log" 2>&1 || { tail -30 "$RUNNER_TEMP/build.log"; echo "RESULT $label: did not build"; return; }
+            timeout 180 "$tmp/$target" "$@" > "$RUNNER_TEMP/run.log" 2>&1 || status=$?
+            tail -8 "$RUNNER_TEMP/run.log"
+            echo "RESULT $label: exit $status"
+          }
+          change() { # FILE FROM TO
+            [ "$(grep -cF -- "$2" "compiler/src/backend/$1")" = 1 ] || { echo "NO MATCH: $2"; exit 1; }
+            FROM=$2 TO=$3 perl -pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/' "compiler/src/backend/$1"
+          }
+          restore() { git checkout -q -- compiler/src; touch compiler/src/backend/concurrent_map.c compiler/src/backend/completion/bridge.c; }
+          run "unchanged: objects" shared-take-witness
+          run "unchanged: map" concurrent-map-test-copy-out
+          change completion/bridge.c '    wf_shared_set_claims(shared, claim);' '    if (tail == NULL) wf_shared_set_claims(shared, claim);'
+          run "newest claim first" shared-take-witness
+          restore
+          change completion/bridge.c 'if (wf_shared_claims(shared) != NULL && shared->take_turn != 0u) {' 'if (0) {'
+          run "claims have no turn after a hand-off, order" shared-take-witness order
+          run "claims have no turn after a hand-off, contended" shared-take-witness contended
+          restore
+          change concurrent_map.c 'if (__builtin_expect(atomic_load_explicit(&map->gate, memory_order_seq_cst) == 0, 1)) {' 'if (1) {'
+          run "newcomers pass a closed gate" concurrent-map-test-copy-out
+          restore
+          change concurrent_map.c 'if (move_block(map, t, nt, block, index))' 'if (1)'
+          run "a listed block is dropped" concurrent-map-test-copy-out
+          restore
+          change concurrent_map.c 'if (map->slot_size != 0 && waited > WF_CMAP_MOVE_PATIENCE) {' 'if (0) {'
+          run "a release waits for a held cell" concurrent-map-test-copy-out

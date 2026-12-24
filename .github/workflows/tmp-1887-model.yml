@@ -1,0 +1,9 @@
+name: tmp-1887-model
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  model:
+    uses: ./.github/workflows/runtime-model.yml

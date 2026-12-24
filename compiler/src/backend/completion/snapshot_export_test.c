@@ -7,6 +7,7 @@
 
 #if defined(__linux__) && defined(__x86_64__) && defined(__LP64__) && defined(__GLIBC__)
 #include <errno.h>
+#include <pthread.h>
 #include <stddef.h>
 #include <signal.h>
 #include <stdio.h>
@@ -191,15 +192,16 @@ static wf_cmap *map_new(void) {
     return map;
 }
 /* Nothing else is inside a map here, so no take of these tests suspends. */
+static int no_frame;
 static void *lock_key_entry(wf_cmap_user *user, unsigned char *key, wf_cmap_entry *entry) {
     entry->stage = 0;
-    void *slot = wf_cmap_lock_entry(user, key, 1, 0, entry, NULL);
+    void *slot = wf_cmap_lock_entry(user, key, 1, 0, entry, &no_frame);
     CHECK(slot != NULL);
     return slot;
 }
 static void hold_map(wf_cmap_user *user) {
     uint32_t stage = 0;
-    CHECK(wf_cmap_hold(user, &stage, NULL) == 0);
+    CHECK(wf_cmap_hold(user, &stage, &no_frame) == 0);
 }
 static void put(wf_cmap *map, unsigned char key, uint64_t value) {
     wf_cmap_user *user = wf_cmap_user_at(map, 0);
@@ -209,6 +211,30 @@ static void put(wf_cmap *map, unsigned char key, uint64_t value) {
     slot->value = value;
     wf_cmap_unlock_entry(user, &entry, 1);
 }
+/* The signals this thread blocks: a statement's exclusion blocks SIGTERM and
+ * the test's own mask does not. */
+static int excluded(void) {
+    sigset_t mask;
+    CHECK(pthread_sigmask(SIG_SETMASK, NULL, &mask) == 0);
+    return sigismember(&mask, SIGTERM);
+}
+/* The rest of a statement that suspended holding its map, on the thread that
+ * resumes it: it takes up the exclusion there, gives up the map, and starts
+ * the job the other thread queued. */
+typedef struct suspended_statement { void *pending; wf_cmap *map; } suspended_statement;
+static void *end_statement(void *opaque) {
+    suspended_statement *statement = opaque;
+    CHECK(!excluded());
+    wf_snapshot_atomic_resume(&statement->pending);
+    CHECK(excluded() && statement->pending == NULL);
+    /* A later try of the statement resumes once more and changes nothing. */
+    wf_snapshot_atomic_resume(&statement->pending);
+    wf_cmap_unhold(wf_cmap_user_at(statement->map, 1));
+    wf_snapshot_atomic_end();
+    CHECK(!excluded());
+    return NULL;
+}
+static int suspends;
 static wf_snapshot_owner *capture(wf_cmap *map, const wf_snapshot_type *type,
                                   uint64_t scratch, uint64_t quota) {
     uint32_t error;
@@ -222,8 +248,23 @@ static wf_snapshot_owner *capture(wf_cmap *map, const wf_snapshot_type *type,
     hold_map(user);
     wf_snapshot_owner *job = wf_snapshot_capture(reserve, map, &cut, type,
         offsetof(test_slot, tag), sizeof(uint32_t), 0, offsetof(test_slot, value));
-    wf_cmap_unhold(user);
-    wf_snapshot_atomic_end();
+    if (suspends) {
+        suspended_statement statement = {NULL, map};
+        CHECK(excluded());
+        wf_snapshot_atomic_pause(&statement.pending);
+        CHECK(!excluded() && statement.pending != NULL);
+        /* Another statement of this thread neither starts the job nor ends
+         * the suspended statement's part. */
+        wf_snapshot_atomic_begin();
+        wf_snapshot_atomic_end();
+        CHECK(statement.pending != NULL);
+        pthread_t thread;
+        CHECK(pthread_create(&thread, NULL, end_statement, &statement) == 0);
+        CHECK(pthread_join(thread, NULL) == 0);
+    } else {
+        wf_cmap_unhold(user);
+        wf_snapshot_atomic_end();
+    }
     CHECK(job != NULL);
     return job;
 }
@@ -411,9 +452,9 @@ static void read_interruptions_retain_job(void) {
     CHECK(!wf__shared_release(never));
     /* Real cancellation watches belong to an executing source context and
      * its one operation block, even when already fired before submission.
-     * This final probe has no coroutine or suspended wait: its root context
-     * owns the operation block until process exit, as in cancel_test.c. */
-    wf__context_root_begin();
+     * This final probe has no coroutine or suspended wait: the root context
+     * main began owns the operation block until process exit, as in
+     * cancel_test.c. */
     wf_completion_record *watched_record = wf__context_operation();
     void *cancel = wf__cancel_new();
     CHECK(wf__shared_try_take(cancel, 1));
@@ -617,7 +658,12 @@ static void malformed_fixed_length(void) {
 
 int main(void) {
     wf_test_guard_start(30);
+    /* Holding a map is a wait of a context, as in every compiled program. */
+    wf__context_root_begin();
     captured_image_and_control();
+    suspends = 1;
+    captured_image_and_control();
+    suspends = 0;
     preparation_refusals();
     exhaustion_and_discard();
     complete_owned_closure();

@@ -406,3 +406,26 @@ fn contexts_handed_over_at_every_wait_lose_no_statement() {
         }
     }
 }
+
+/// Statements whose targets cross suspend while they hold an earlier target.
+/// Every statement takes its targets in one order [SHARE-3], so none waits for
+/// one that waits for it: the program ends, and the totals show that each
+/// statement took effect once.
+#[test]
+fn statements_with_crossed_targets_suspend_and_complete() {
+    let program = build_program(&compile_program("crossed_statements.wf"));
+    for drivers in ["1", "2", "4"] {
+        for _ in 0..4 {
+            let output = program.run_with_settings(
+                None,
+                &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")],
+            );
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{drivers} driver(s): {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+}

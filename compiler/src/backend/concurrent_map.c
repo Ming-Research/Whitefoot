@@ -1558,13 +1558,15 @@ void wf_cmap_unread_entry(wf_cmap_user *u, wf_cmap_entry *entry) {
 }
 
 /* Rounds a hold waits for the statements inside the map before it parks. */
-#define DRAIN_ROUNDS 64u
+#ifndef WF_CMAP_DRAIN_ROUNDS
+#define WF_CMAP_DRAIN_ROUNDS 64u
+#endif
 
 /* Waits, with the gate closed, until no keyed statement is inside the map,
  * or answers 1 when the hold is to suspend. A statement that meets the
  * closed gate marks itself for a moment, which may only delay the answer. */
 static int drain(wf_cmap *map, void *frame) {
-    for (unsigned round = 0; round < DRAIN_ROUNDS;) {
+    for (unsigned round = 0; round < WF_CMAP_DRAIN_ROUNDS;) {
         if (drained(map))
             return 0;
         (void)back_off(&round);
