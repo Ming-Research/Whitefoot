@@ -141,9 +141,7 @@ fn a_function_owes_its_run_at_its_exit() {
         format!(
             "fn over(part: &[Index]) -> result: unit writes(part) {{
   let n = part^.len;
-  for (
-    i in 0_u64..n{header}
-  ) {{
+  for ({header}) {{
     {body}
   }}
   return unit;
@@ -165,7 +163,7 @@ fn a_function_owes_its_run_at_its_exit() {
             over_four(&format!("{before}  copy_first(from: &w^[0_u64..2_u64], to: &w^[2_u64..4_u64]);\n  set w^[0_u64].value = 1_u64;\n"))
         )
     };
-    let kept = ",\n    invariant forall kept(k in 0_u64..n): part^[k].value < 16_u64";
+    let kept = "\n    i in 0_u64..n,\n    invariant forall kept(k in 0_u64..n): part^[k].value < 16_u64\n  ";
     each(&[
         (
             "a function that calls itself on the rest",
@@ -183,8 +181,8 @@ fn a_function_owes_its_run_at_its_exit() {
         ),
         ("a copy between two runs", copied(""), None),
         ("a copy from a broken element", copied("  set w^[0_u64].value = 31_u64;\n"), Some("REL-6")),
-        ("a loop that writes a field no invariant reads", looped("", "set part^[i].spare = i;"), None),
-        ("a loop that breaks the elements", looped("", "set part^[i].value = i;"), Some("REL-6")),
+        ("a loop that writes a field no invariant reads", looped("i in 0_u64..n", "set part^[i].spare = i;"), None),
+        ("a loop that breaks the elements", looped("i in 0_u64..n", "set part^[i].value = i;"), Some("REL-6")),
         ("a loop that states the invariant", looped(kept, "set part^[i].value = 3_u64;"), None),
         (
             "a generic exchange in a run",
@@ -229,15 +227,16 @@ fn over(w: &{ty}) -> result: unit writes(w) {{
 "
         )
     };
-    let page = |call: &str, row: &str, guard: &str| {
+    let paged = |element: &str, parameter: &str, argument: &str, row: &str| {
         format!(
-            "fn over(p: &Paged<Index>, k: u64) -> result: unit {row} contract {{
+            "fn need(part: {parameter}) -> result: unit pure {{
+  return unit;
+}}
+
+fn over(p: &Paged<{element}>, k: u64) -> result: unit {row} contract {{
   requires k < p^.pages.len;
 }} {{
-  let page = &p^.pages[k];
-  if {guard} page^.len {{
-    {call}(part: page);
-  }}
+  need(part: {argument});
   return unit;
 }}
 "
@@ -253,7 +252,8 @@ fn over(w: &{ty}) -> result: unit writes(w) {{
   let n = s^.inner[1_u64].len;
   if 2_u64 < n {{
     set s^.inner[1_u64][{spoil}].value = 31_u64;
-    look(part: &s^.inner[1_u64][1_u64..n]);
+    let segment = &s^.inner[1_u64];
+    look(part: &segment^[1_u64..n]);
     set s^.inner[1_u64][{spoil}].value = 1_u64;
   }}
   return unit;
@@ -306,8 +306,12 @@ fn over(w: &Array<Array<Index, 2>, 2>) -> result: unit writes(w) {
             zeroes("Array<Array<Zeroes, 2>, 2>", "Array<Zeroes, 2>", "[1_u64][1_u64]"),
             None,
         ),
-        ("a page handed on", page("look", "reads(p.len)", "0_u64 <="), None),
-        ("a page written by a call", page("edit", "reads(p.len), writes(p.pages[k])", "0_u64 <"), None),
+        ("a run of paged storage", paged("Index", "&Run<Index>", "&p^[0_u64..k]", "pure"), None),
+        // [OWN-7] No fact relates an element's offset to a page index, so
+        // what the parameter carries of its elements says nothing of a
+        // page's, and the call's obligation is open.
+        ("a page of paged storage", paged("Index", "&[Index]", "&p^.pages[k]", "reads(p.len)"), Some("REL-6")),
+        ("a page whose elements carry nothing", paged("Mark", "&[Mark]", "&p^.pages[k]", "reads(p.len)"), None),
         segment("0_u64", None, "an element of a segment before the range is broken"),
         segment("2_u64", Some("REL-6"), "an element of a segment in the range is broken"),
         (
@@ -346,6 +350,7 @@ fn a_runs_invariants_are_contract_reads_of_a_call() {
         ("the other argument is in the run", program("[Index]", run, "value", 1), Some("EFF-5")),
         ("the other argument is outside the run", program("[Index]", run, "value", 2), None),
         ("the field written is read by no invariant", program("[Index]", run, "spare", 1), None),
+        ("one element twice", program("Index", "&w^[1_u64]", "value", 1), Some("EFF-5")),
         ("a whole window beside its element", program("Slots<Index, 4>", "w", "value", 1), Some("EFF-5")),
     ]);
 }
@@ -376,9 +381,9 @@ fn a_construction_holds_the_value_of_its_call() {
         ("another element of a filled array is written", over_mark(&format!("{array}  set a[1_u64].value = 99_u64;\n{}", read("a[0_u64]"))), None),
         ("the element of a filled array is written", over_mark(&format!("{array}  set a[1_u64].value = 99_u64;\n{}", read("a[1_u64]"))), Some("OP-4")),
         ("an element that may be the one written", over_mark(&format!("{array}  set a[i].value = 99_u64;\n{}", read("a[j]"))), Some("OP-4")),
-        ("an element that is not the one written", over_mark(&format!("{array}  set a[i].value = 99_u64;\n  if i != j {{\n  {}  }}\n  return 0_u64;\n", read("a[j]"))), None),
-        ("a field the construct writes", over_mark(&format!("  let x = Mark(value: 3_u64, spare: 99_u64, weight: 9_f64);\n  let b = box_new::<Mark>(value: x);\n{}", read("b.inner"))), None),
-        ("another field the construct writes", over_mark("  let x = Mark(value: 3_u64, spare: 99_u64, weight: 9_f64);\n  let b = box_new::<Mark>(value: x);\n  let at = b.inner.spare;\n  return table^[at];\n"), Some("OP-4")),
+        ("an element that is not the one written", over_mark(&format!("{array}  set a[i].value = 99_u64;\n  if i != j {{\n    let at = a[j].value;\n    return table^[at];\n  }}\n  return 0_u64;\n")), None),
+        ("a field the construct writes", over_mark(&format!("  let x = Mark(value: 3_u64, spare: 99_u64, weight: 1.0e2_f64);\n  let b = box_new::<Mark>(value: x);\n{}", read("b.inner"))), None),
+        ("another field the construct writes", over_mark("  let x = Mark(value: 3_u64, spare: 99_u64, weight: 1.0e2_f64);\n  let b = box_new::<Mark>(value: x);\n  let at = b.inner.spare;\n  return table^[at];\n"), Some("OP-4")),
     ]);
 }
 
@@ -399,7 +404,7 @@ fn a_constructions_content_is_known_through_other_steps() {
   let sum = 0_u64;
   for (
     k in 0_u64..4_u64,
-    invariant b.inner.value < 16_u64
+    invariant low: b.inner.value < 16_u64
   ) {{
     let at = b.inner.value;
     set sum = table^[at];
@@ -411,9 +416,10 @@ fn a_constructions_content_is_known_through_other_steps() {
     };
     let window = |place: &str| {
         format!(
-            "fn over(values: Array<Mark, 2>, table: &Array<u64, 16>) -> result: u64 reads(table) contract {{
-  requires values[1_u64].value < 16_u64;
-}} {{
+            "fn over(values: Array<Mark, 2>, table: &Array<u64, 16>) -> result: u64 reads(table) {{
+  if values[1_u64].value >= 16_u64 {{
+    return 0_u64;
+  }}
   let w = slots_from_array::<Mark, 2>(values: values);
   set w[0_u64].value = 99_u64;
   let a = slots_into_array::<Mark, 2>(values: move w);
@@ -425,9 +431,11 @@ fn a_constructions_content_is_known_through_other_steps() {
     let nested = |inner: u64| {
         format!(
             "fn over(values: Array<Mark, 2>, count: u64, i: u64, table: &Array<u64, 16>) -> result: u64 reads(table) contract {{
-  requires values[1_u64].value < 16_u64;
   requires i < count;
 }} {{
+  if values[1_u64].value >= 16_u64 {{
+    return 0_u64;
+  }}
   let b = box_array_filled::<Array<Mark, 2>>(count: count, value: values);
 {}}}
 ",
@@ -467,9 +475,10 @@ fn a_constructions_content_is_known_through_other_steps() {
         (
             "the last element of a window made from an array",
             format!(
-                "fn over(values: Array<Mark, 2>, table: &Array<u64, 16>) -> result: u64 reads(table) contract {{
-  requires values[1_u64].value < 16_u64;
-}} {{
+                "fn over(values: Array<Mark, 2>, table: &Array<u64, 16>) -> result: u64 reads(table) {{
+  if values[1_u64].value >= 16_u64 {{
+    return 0_u64;
+  }}
   let w = slots_from_array::<Mark, 2>(values: values);
   let last = take_back(window: &w);
 {}}}
@@ -483,8 +492,8 @@ fn a_constructions_content_is_known_through_other_steps() {
             over_mark(
                 "  let some = Some<Mark>(value: m);
   let b = box_new::<Option<Mark>>(value: some);
-  let held = b.inner;
-  match held {
+  let content = b.inner;
+  match content {
     Some(value: it) => {
       let at = it.value;
       return table^[at];
@@ -499,13 +508,13 @@ fn a_constructions_content_is_known_through_other_steps() {
         ),
         (
             "a generic function's box",
-            "fn wrap<T>(value: T) -> result: Box<T> pure {
+            "fn hold<T>(value: T) -> result: Box<T> pure {
   let made = box_new::<T>(value: move value);
   return made;
 }
 
 fn over(it: Index, table: &Array<u64, 16>) -> result: u64 reads(table) {
-  let b = wrap::<Index>(value: it);
+  let b = hold::<Index>(value: it);
   let at = b.inner.value;
   return table^[at];
 }
@@ -547,7 +556,7 @@ fn a_closed_state_carries_what_its_type_carries() {
             "a close in a generic function",
             "fn finish<T>(cell: Shared<T>) -> result: Option<T> pure waits {
   let ended = shared_close::<T>(shared: move cell);
-  return ended;
+  return move ended;
 }
 
 fn over(cell: Shared<Index>, table: &Array<u64, 16>) -> result: u64 reads(table) waits {
@@ -577,7 +586,7 @@ fn a_caller_reads_below_an_unchanged_element() {
         format!(
             "struct Cell {{
   slot: u64;
-  held: Option<u64>;
+  some: Option<u64>;
   cells: Array<u64, 2>;
 }}
 
@@ -614,12 +623,12 @@ fn over(w: &Array<{element}, 4>, with: &{element}) -> result: unit reads(with), 
         ("one written index below the element", kept("Cell", whole, "forall low(k in 1_u64..4_u64): w^[k].cells[1_u64] < w^[k].slot"), None),
         (
             "a payload under its variant",
-            kept("Cell", whole, "forall low(k in 1_u64..4_u64) when w^[k].held is Some: w^[k].held.Some.value < 16_u64"),
+            kept("Cell", whole, "forall low(k in 1_u64..4_u64) when w^[k].some is Some: w^[k].some.Some.value < 16_u64"),
             None,
         ),
         (
             "a payload of the one written",
-            kept("Cell", whole, "forall low(k in 0_u64..4_u64) when w^[k].held is Some: w^[k].held.Some.value < 16_u64"),
+            kept("Cell", whole, "forall low(k in 0_u64..4_u64) when w^[k].some is Some: w^[k].some.Some.value < 16_u64"),
             Some("REL-6"),
         ),
     ]);
