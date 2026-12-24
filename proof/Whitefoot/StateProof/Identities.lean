@@ -259,6 +259,7 @@ theorem take_snoc_last : RPlace.take ⟨root, pre ++ [x]⟩ pre.length = ⟨root
   dsimp only
   rw [List.take_left]
 
+omit [DecidableEq T] in
 theorem bounded_snoc (hc : concretize tc val s act ⟨root, pre⟩ = some (.one q))
     (h : boundedIn (fun k => k.holds tc val s act) ⟨root, pre⟩ = true)
     (hx : (Sel.one q).stepBound tc val s x = true) :
@@ -298,6 +299,7 @@ theorem bounded_snoc (hc : concretize tc val s act ⟨root, pre⟩ = some (.one 
       simp only [List.getElem?_cons_zero, Query.holds, hc, Option.any_some, hx]
     | _ => rfl
 
+omit [DecidableEq T] in
 theorem shaped_snoc (hc : concretize tc val s act ⟨root, pre⟩ = some (.one q))
     (h : shapedAlong tc val s act ⟨root, pre⟩ = true) (hx : (Sel.one q).stepShaped tc val s x = true) :
     shapedAlong tc val s act ⟨root, pre ++ [x]⟩ = true := by
