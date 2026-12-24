@@ -12,14 +12,18 @@ use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof};
 use crate::semantic::kernel::certificate::{Outcome as Certificate, Stage};
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::redundancy::{
     self, Decided, Deletion, Instance, NotPosed, Posed, Redundant, entry_deletion,
 };
 use crate::semantic::kernel::relation::recording::Recording as Relations;
+use crate::semantic::kernel::relation::{Sum, Written, compare};
+use crate::semantic::kernel::sources::derivation::{Derivation, One, Tested};
 use crate::semantic::kernel::sources::obligations::{self, RecordKind};
 use crate::semantic::kernel::sources::{self, Context, Slot, Vacuity};
-use crate::semantic::kernel::state::StateFailure;
+use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
+use crate::semantic::kernel::state::{StateFailure, truth_tag};
 use crate::semantic::model::CheckedType;
 
 use super::{MAIN, block_id, with_semantics};
@@ -304,17 +308,41 @@ fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// [DER-3, STATE-2] a fact that a computed flag is true states the relation
-/// the flag states. A callee's postcondition names the flag alone, and its
-/// recursive call gives the caller a fact it did not have.
+/// [DER-3, STATE-2] a fact about a computed flag alone states the relation the
+/// flag states, or its negation. The active front end forms no such fact: an
+/// invariant compares, and FN-9 refuses a postcondition over a `Bool`. So the
+/// fact is added by hand at the second condition, over the flag the first
+/// tests.
 #[test]
-fn a_postcondition_of_a_computed_flag_decides_its_condition() {
-    for (computed, test) in [("bor(p, q)", "known"), ("bor(p, q)", "bor(p, q)"), ("x < 4_u64", "x < 4_u64")] {
-        let found = judged(&format!(
-            "fn insist(flag: Bool) -> done: unit pure contract {{\n  ensures flag;\n}} {{\n  if flag {{\n    return unit;\n  }}\n  let done = insist(flag: flag);\n  return done;\n}}\n\nfn probe(p: Bool, q: Bool, x: u64) -> r: u64 pure {{\n  let known = {computed};\n  let done = insist(flag: known);\n  let y = x;\n  if {test} {{\n    set y = 1_u64;\n  }}\n  return y;\n}}\n"
-        ));
-        assert_eq!(found.redundant.len(), 1, "{computed}, {test}: {found:?}");
-        assert_eq!(only(&found).decided, Decided::Truth(true), "{computed}, {test}");
+fn a_fact_about_a_computed_flag_decides_its_condition() {
+    for (computed, test) in [("bor(q, p)", "known"), ("bor(p, q)", "bor(p, q)"), ("band(p, q)", "known"), ("x < 4_u64", "x < 4_u64")] {
+        let (kept, _) = super::checked(
+            &format!(
+                "fn probe(p: Bool, q: Bool, x: u64) -> r: u64 pure {{\n  let known = {computed};\n  let y = x;\n  if known {{\n    set y = 1_u64;\n  }}\n  if {test} {{\n    set y = 2_u64;\n  }}\n  return y;\n}}\n"
+            ),
+            "probe",
+        );
+        let conditions = redundancy::conditions(&kept.form, &kept.function);
+        let [first, second] = conditions.as_slice() else {
+            panic!("two conditions: {conditions:?}");
+        };
+        for (stated, expected) in [
+            (None, Tested::Admitted),
+            (Some(true), Tested::Decided(true)),
+            (Some(false), Tested::Decided(false)),
+        ] {
+            let mut state = kept.state().expect("the state forms");
+            let known = state.class(first.scrutinee).expect("the flag's value");
+            let tag = state.tag(known).expect("the flag's variant");
+            let point = state.end(second.block);
+            if let Some(truth) = stated {
+                let number = Sum::constant(Num::from(i128::from(truth_tag(truth))));
+                state.add(point, Fact::Relation(compare(&Sum::term(tag), Written::Equal, &number)));
+            }
+            let tested = state.class(second.scrutinee).expect("the tested value");
+            let found = One::new(Shortcuts::On).condition(&mut state, point, tested).expect("the condition is judged");
+            assert_eq!(found, expected, "{computed}, {test}, stated {stated:?}");
+        }
     }
 }
 

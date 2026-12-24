@@ -258,7 +258,7 @@ fn over_values(state: &State<'_>, terms: &[(ValueId, Num)], constant: &Num) -> S
 fn lone_tag(state: &State<'_>, atom: &CompareAtom<ValueId>) -> Option<(ValueId, u32, CompareOp)> {
     let sum = over_values(state, atom.terms(), atom.constant());
     let (terms, constant) = sum.parts();
-    let mut terms = terms.into_iter();
+    let mut terms = terms.iter();
     let (Some((tag, coefficient)), None) = (terms.next(), terms.next()) else {
         return None;
     };
