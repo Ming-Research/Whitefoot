@@ -14,7 +14,7 @@ use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::recording::{FormationRecord, OldOutcome, Recording, Site};
 use crate::semantic::kernel::relation::{
     Application, Atom, CompareAtom, CompareOp, DomainSide, FormationFailure, Formed, Limit, Linear,
-    Read, Refusal, Relation, Root, Step, Version,
+    Read, Refusal, Relation, Root, Shared, Step, Version,
 };
 use crate::semantic::model::{CheckedType, IntegerType};
 
@@ -117,7 +117,7 @@ fn unversioned(read: &Read) -> Read {
     };
     Read {
         root: match &read.root {
-            Root::Apply(application) => Root::Apply(Box::new(Application {
+            Root::Apply(application) => Root::Apply(Shared::new(Application {
                 row: application.row.clone(),
                 operands: application.operands.iter().map(linear).collect(),
             })),
@@ -127,7 +127,7 @@ fn unversioned(read: &Read) -> Read {
             .steps
             .iter()
             .map(|step| match step {
-                Step::Index(offset) => Step::Index(linear(offset)),
+                Step::Index(offset) => Step::Index(Shared::new(linear(offset))),
                 other => other.clone(),
             })
             .collect(),
@@ -151,14 +151,14 @@ fn unversioning_a_read_keeps_every_domain_side_and_clears_every_version() {
         constant: Num::from(3_i128),
     };
     let applied = Read {
-        root: Root::Apply(Box::new(Application {
+        root: Root::Apply(Shared::new(Application {
             row: SelectedRow {
                 family: "example",
                 types: Vec::new(),
             },
             operands: vec![linear(nested.clone())],
         })),
-        steps: vec![Step::Index(linear(nested))],
+        steps: vec![Step::Index(Shared::new(linear(nested)))],
         version: Version::Entry,
         domain: DomainSide::HoldsWhereDefined,
     };
@@ -171,7 +171,7 @@ fn unversioning_a_read_keeps_every_domain_side_and_clears_every_version() {
     let Step::Index(offset) = &result.steps[0] else {
         panic!("the index step is kept");
     };
-    for sum in [&application.operands[0], offset] {
+    for sum in [&application.operands[0], &**offset] {
         assert_eq!((&sum.constant, &sum.terms[0].1), (&Num::from(3_i128), &Num::from(2_i128)));
         let read = &sum.terms[0].0;
         assert_eq!(read.version, Version::AtPoint, "nested version cleared");
@@ -217,19 +217,19 @@ fn site_comparison_normalizes_the_original_only_when_needed() {
         let linear = Linear::term;
         let read = Read {
             root: Root::Parameter(0),
-            steps: vec![Step::Index(linear(Read {
+            steps: vec![Step::Index(Shared::new(linear(Read {
                 root: Root::Parameter(1),
                 steps: Vec::new(),
                 version,
                 domain: index_domain,
-            }))],
+            })))],
             version,
             domain: DomainSide::ProvedBefore,
         };
         Formed::Plain(Relation::Atom(Atom::Domain(DomainAtom {
             row: row.clone(),
             operands: vec![linear(Read {
-                root: Root::Apply(Box::new(Application {
+                root: Root::Apply(Shared::new(Application {
                     row,
                     operands: vec![linear(read)],
                 })),

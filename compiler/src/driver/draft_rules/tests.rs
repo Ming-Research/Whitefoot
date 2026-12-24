@@ -11,6 +11,9 @@ mod changed_places;
 mod constants;
 mod contract_subscript_corners;
 mod corners;
+mod expansion;
+mod join_part_places;
+mod join_parts;
 mod joined_references;
 mod lock_units;
 mod map_overlap;
@@ -24,6 +27,7 @@ mod relation_subscripts;
 mod requirement_subscripts;
 mod sources;
 mod variants;
+mod window_measures;
 
 use super::{check_under, compile_under};
 use crate::{

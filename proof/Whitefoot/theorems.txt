@@ -304,6 +304,12 @@ ExpansionInterfacesAgree L3 proved expansionInterfacesAgree
 # types, which WrittenUsesFinite makes finite.
 ExpansionCoversInstances L3 proved expansionCoversInstances
 ExpansionBoundsPrelude L3 proved expansionBoundsPrelude
+# TypeProof/ExpansionPasses.lean. The limit is a judgment of each module's
+# check, so ModulesPass gives both premises above. PassingModulesBounded
+# still takes argumentsFit, which waits for ArgumentKindsAndScope (open), and
+# bounds one module's input, not an entry's closure.
+ExpansionLimitPasses L3 proved expansionLimitPasses
+PassingModulesBounded L3 proved passingModulesBounded
 ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 # #1063 TypeProof/ModuleInputCompose.lean.
@@ -1033,6 +1039,19 @@ ReleasedExactlyOnce L4 open
 # (framesAgree_of_agreeing, OwnProofs/SharesReached.lean)
 FramesAgree L4 open
 
+# #1878 OwnProofs/Stops.lean: the groups of chapter 7's stuck reasons.
+# ownershipStepsProgress_of_open (OwnProofs/HandleStops.lean) gives
+# OwnershipStepsProgress from the two open groups, the rows (#1893) and the
+# releases (#1895).
+RowStopsExcluded L4 open
+HandleStopsExcluded L4 proved handleStopsExcluded
+ReleaseStopsExcluded L4 open
+MachineStopsExcluded L4 proved machineStopsExcluded
+UnadmittedStopsExcluded L4 proved unadmittedStopsExcluded
+OwnershipStepsProgress L4 open
+# OwnProofs/FirstAccess.lean: firstAccessesDefined takes FramesAgree.
+FirstAccessesDefined L4 open
+
 # #798 DerivationProof/Solve.lean
 DerSolveEqsExact L9 proved derSolveEqsExact
 DerSolveExact L9 proved derSolveExact
@@ -1078,7 +1097,7 @@ FrameRepeatsRows L12 open
 FrameRepeatsObjects L12 open
 
 # #826 ConcurrencyProof/FrameSites.lean
-FrameRepeatsSites L12 open
+FrameRepeatsSites L12 proved frameRepeatsSites
 
 # #825 ConcurrencyProof/FrameReads.lean, the part of a step's machine its events say
 FrameFromEvents L12 proved frameFromEvents
@@ -1105,8 +1124,8 @@ HeldObjectsLive L12 proved heldObjectsLive
 SoloHeldObjectsLive L12 proved soloHeldObjectsLive
 
 # #828 ConcurrencyProof/Guards.lean
-GuardHoldsAtEffect L12 open
-GuardChangesOnlyByWrites L12 open
+GuardHoldsAtEffect L12 proved guardHoldsAtEffect
+GuardChangesOnlyByWrites L12 proved guardChangesOnlyByWrites
 
 # #829 ConcurrencyProof/Holding.lean
 ReadOnlyNeverWrites L12 open
@@ -1116,19 +1135,49 @@ AtomicExclusive L12 open
 StartedStrandIsolated L12 open
 PermissionSeparates L12 open
 
-# #831 ConcurrencyProof/RaceFree.lean
+# #831 ConcurrencyProof/RaceFree.lean, from the four statements of a step
+# below by `chapterTwelveRaceFree_of`
 ChapterTwelveRaceFree L12 open
+
+# #1930 ConcurrencyProof/StrandOrder.lean
+StrandsOrdered L12 open
+ActivationsOrdered L12 open
+BindingsOrdered L12 open
+
+# #1931 ConcurrencyProof/HandleOrder.lean
+HandlesOrdered L12 open
+FrozenWordsOrdered L12 open
+
+# #1932 ConcurrencyProof/StateOrder.lean
+StatesOrdered L12 open
 
 # #832 ConcurrencyProof/Exchange.lean
 StepsExchange L12 open
 StepsExchangeDiamond L12 open
-OrdersReadBack L12 open
+OrdersReadBack L12 proved ordersReadBack
 
 # #778, with part L1's SameRespectsSteps
 AlikeRespectsSteps L12 open
 
 # #833 ConcurrencyProof/Serial.lean
 SerialMatchesInOrder L12 open
+
+# The seven parts of `SerialMatchesInOrder` between two adjacent levels of
+# nesting (`ConcurrencyProof/SerialLevels.lean`), one in each file
+# ConcurrencyProof/SerialRows.lean
+SerialRows L12 open
+# ConcurrencyProof/SerialCalls.lean
+SerialCalls L12 open
+# ConcurrencyProof/SerialPending.lean
+SerialPending L12 open
+# ConcurrencyProof/SerialLaunch.lean
+SerialLaunch L12 open
+# ConcurrencyProof/SerialJoin.lean
+SerialJoin L12 open
+# ConcurrencyProof/SerialOthers.lean
+SerialOthers L12 open
+# ConcurrencyProof/SerialBack.lean
+SerialBack L12 open
 
 # #834 ConcurrencyProof/Reorder.lean
 TakenReordersToSerial L12 open
@@ -1430,6 +1479,8 @@ OverlapCaseInOrderFinals L14 proved overlapCaseInOrderFinals
 OverlapCaseTakenFinals L14 proved overlapCaseTakenFinals
 OverlapCaseOrdersCover L14 proved overlapCaseOrdersCover
 OverlapCaseMemberFacts L14 proved overlapCaseMemberFacts
+OverlapCaseChoiceFaithful L14 proved overlapCaseChoiceFaithful
+OverlapCaseSettled L14 proved overlapCaseSettled
 OverlapCaseTakenFaithful L14 proved overlapCaseTakenFaithful
 
 # #1229 OverlapStall.lean, the first member loops.
