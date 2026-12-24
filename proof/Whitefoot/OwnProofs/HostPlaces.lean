@@ -473,11 +473,11 @@ end Below
 
 /-- What holds of each row that ends in a host call holds of the row of a
 running frame that ends in one. -/
-theorem with_call {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+theorem with_control {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned}
     {waits : Bool} {dest : Place} {writes : List Place} {n : P}
     {Q : Realized C P Ty → Machine P → Frame P → Strand P → Store → Prop}
-    (use : ∀ d : RowContext C P Ty, d.st.frames = d.f :: callers → HostCall d dest writes →
+    (use : ∀ d : RowContext C P Ty, d.st.frames = d.f :: callers → d.ctl = .host name args waits dest writes n →
       Q d.R d.m d.f d.st d.store)
     (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers)
@@ -491,8 +491,20 @@ theorem with_call {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Str
       ctl := .host name args waits dest writes n, reached := reach, running, point, body, atNode, ordinary, state
       out, result := res, agrees, shared := Realized.shares_of_running run.share running point body state
       history := run }
-  obtain ⟨h⟩ := host_call d (name := name) (args := args) (waits := waits) (n := n) rfl
-  exact use d stack h
+  exact use d stack rfl
+
+/-- `with_control`, with what the relation says of the call (`HostCall`). -/
+theorem with_call {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {n : P}
+    {Q : Realized C P Ty → Machine P → Frame P → Strand P → Store → Prop}
+    (use : ∀ d : RowContext C P Ty, d.st.frames = d.f :: callers → HostCall d dest writes →
+      Q d.R d.m d.f d.st d.store)
+    (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers)
+    (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) :
+    Q R m f st store :=
+  with_control (fun d stack ctl => (host_call d ctl).elim fun h => use d stack h) reach run running stack res
 
 /-! ## The store after a step that writes for a host call -/
 

@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.HostNow
+import Whitefoot.OwnProofs.HostWaits
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.OwnProofs.ShareStep
@@ -262,22 +262,27 @@ theorem hostCallStepShares : HostCallStepShares := by
       fun d h frames below ctl => HostSites.now_shares h frames below ctl
 
 theorem hostResumeAgrees : HostResumeAgrees := by
-  sorry
+  intro C P Ty _ _ R m m' s st from_ owes waits
+  exact HostSites.resume_agrees from_ owes waits
 
 theorem hostResumeShares : HostResumeShares := by
-  sorry
+  intro C P Ty _ _ R m m' s st from_ owes waits
+  exact HostSites.resume_shares from_ owes waits
 
 theorem stepsKeepStates : StepsKeepStates := by
   intro C P Ty _ _ R m m' src reach history step
   exact OpenStates.steps_fit reach history step
     (fun s st f callers store evs name args waits d ws n from_ run stack res =>
-      HostSites.call_fits from_ run stack res) sorry sorry
+      HostSites.call_fits from_ run stack res)
+    (fun s st from_ owes waits => HostSites.resume_fits from_ owes waits) fun s eq => by
+      subst eq
+      exact HostSites.production_fits reach history step
 
 theorem hostStepsAgree : HostStepsAgree := by
   intro C P Ty _ _ R m m' src reach history hsrc hstep
   cases src with
   | strand s => exact absurd rfl (hsrc s)
-  | host s => sorry
+  | host s => exact HostSites.production_agrees reach history hstep
   | terminate =>
     obtain ⟨_, hend, hrec, _, _, _⟩ := stepAt_terminate hstep
     exact ⟨hrec.trans history.agree.1, fun h => by simp [hend] at h⟩
@@ -286,7 +291,7 @@ theorem hostStepsShare : HostStepsShare := by
   intro C P Ty _ _ R m m' src reach history hsrc hstep
   cases src with
   | strand s => exact absurd rfl (hsrc s)
-  | host s => sorry
+  | host s => exact HostSites.production_shares reach history hstep
   | terminate =>
     obtain ⟨_, hend, _, _, _, _⟩ := stepAt_terminate hstep
     exact fun h => by simp [hend] at h

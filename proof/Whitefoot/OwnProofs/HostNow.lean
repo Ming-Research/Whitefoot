@@ -98,7 +98,9 @@ theorem now_level : ∃ (N : Machine P) (e : List Effect), Level d.R (rowFrames 
   cases control
   obtain ⟨td, v, out, fit, level, lands⟩ := ready.produced d.reached (static_row stack) wrote
     ((Machine.emit_store _ _ _).trans (Machine.afterRow_store _ _ _ _))
-    (Level.emit (Level.still level rfl level.record (fun _ => rfl) fun _ ok => ok) _ trivial)
+    (by
+      refine Level.emit ?_ _ trivial
+      exact Level.still level rfl level.record (fun _ => rfl) fun _ ok => ok)
   rw [out] at last
   refine ⟨N₂, _, write_outcome d.reached (static_row stack) level lands fit last, ?_, eq⟩
   exact (lifecycleWrite_strands last).trans ((writePairs_strands wrote).trans
@@ -121,7 +123,7 @@ theorem now_agrees : d.R.AllAgree m' := by
     exact level.top
   · rw [stack]
     have low : (d.R.valuedAt d.m).SuspendedAgree N (d.f :: callers) [] d.f callers := level.low
-    refine ConsumeKeeps.suspendedAgree_valid (m := N) stored (fun r ok => ?_) callers [] d.f low
+    refine ConsumeKeeps.suspendedAgree_valid (m := d.m) (x := N) stored (fun r ok => ?_) callers [] d.f low
     rw [traced]
     exact ok
 
@@ -174,20 +176,25 @@ theorem moved_fit (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .host na
       (Hold.lab_edge (Hold.hold_inv d.reached) (strand d) stack facts plain edge)) fits
 
 /-- The states the other strands hold are as they were. -/
-theorem others_fit (from_ : d.R.StepFrom d.m d.strand d.st m') : ∀ y ∈ d.m.strands, y.id ≠ d.st.id →
-    ∀ o ∈ y.holding, RootKept.Same (.state o) d.m.store m'.store := by
+theorem others_hold {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} (from_ : R.StepFrom m s st m')
+    (owes : st.pending = []) : ∀ y ∈ m.strands, y.id ≠ st.id →
+      ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m'.store := by
   intro y hy ne o ho
-  have id : d.st.id = d.strand := ExitOthers.strand_id d.running.2.2.1
+  have id : st.id = s := ExitOthers.strand_id from_.2.2.1
   rw [id] at ne
   have busy : y.frames ≠ [] := by
     intro none_
-    have holds := (Hold.hold_inv d.reached).sh y hy
+    have holds := (Hold.hold_inv from_.1).sh y hy
     rw [none_] at holds
     have empty : y.holding = [] := holds
     rw [empty] at ho
     cases ho
-  exact (OtherStrands.same_of_quiet (src := .strand d.strand) d.reached.2.2.1 from_.2.2.2.1
-    (OtherStrands.step_quiet from_ d.running.2.2.2.1 ne (OtherRoots.strand_of d.reached hy) busy)).root (.state o) ho
+  exact (OtherStrands.same_of_quiet (src := .strand s) from_.1.2.2.1 from_.2.2.2.1
+    (OtherStrands.step_quiet from_ owes ne (OtherRoots.strand_of from_.1 hy) busy)).root (.state o) ho
+
+theorem others_fit (from_ : d.R.StepFrom d.m d.strand d.st m') : ∀ y ∈ d.m.strands, y.id ≠ d.st.id →
+    ∀ o ∈ y.holding, RootKept.Same (.state o) d.m.store m'.store :=
+  others_hold from_ d.running.2.2.2.1
 
 theorem now_fits (from_ : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
     (below : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (ctl : d.ctl = .host name args false dest writes n) :

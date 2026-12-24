@@ -493,7 +493,7 @@ include stack h in
 /-- The place of the outcome covers no key set still held. -/
 theorem dest_keys {o : Place} (live : EntryKeys.Backed d.store o) : dest.covers o = false := by
   have mem : dest ∈ d.ctl.pendingDest := by rw [pending h]; exact List.mem_singleton_self _
-  rcases EntryKeys.dest_quiet mem with ⟨y, eq⟩ | off
+  rcases EntryKeys.dest_quiet d mem with ⟨y, eq⟩ | off
   · refine Bool.eq_false_iff.mpr fun cover => ?_
     obtain ⟨w, value, work⟩ := UpdateReturn.selector_work live cover
     have no := UpdateReturn.hole_owned (top_row stack h) (List.mem_singleton_self dest)
@@ -728,7 +728,7 @@ theorem dest_ready : ∃ td, h.cb.result = some td ∧
         hy.1.2.2.1).1
       obtain ⟨u, shape⟩ := out
       rw [shape] at hz
-      exact surviving_clear (c := d.context) decl hz valid hy resolved held.2 receives.stack held.1
+      exact SharesKept.surviving_clear (c := d.context) decl hz valid hy resolved held.2 receives.stack held.1
   · rw [ev] at typed last
     obtain ⟨td, type, layout, result, param⟩ : ∃ td, d.b.placeTy d.R.tc p = some td ∧
         argumentLayoutTyped d.R.tc d.b p = true ∧ h.cb.result = some td ∧ u = td := by

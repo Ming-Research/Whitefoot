@@ -75,13 +75,15 @@ theorem made_store {m₁ : Machine P} {store : Store} {evs : List RowEvent} {nam
     unfold commit
     simp only [setStrand_store, Machine.emit_store, setCounts_store, Machine.noteClaims_store]
 
-/-- The host's production for a strand that waits writes the values the host
-gives to the places of the call, in order. -/
-theorem produced_writes {m' : Machine P} (reach : R.Reached m) (hy : y ∈ m.strands) {k : Nat} {dest : Place}
+/-- The host's production for a strand that waits records its event, writes the
+values the host gives to the places of the call, in order, and marks the
+events as the host's. -/
+theorem produced_event {m' : Machine P} (reach : R.Reached m) (hy : y ∈ m.strands) {k : Nat} {dest : Place}
     {writes : List Place} {next : P} (mode : y.mode = .host k dest writes next none)
     (step : stepAt R.code R.env m (.host y.id) = some m') :
-    ∃ (ks : List EvKind) (u : Machine P), writePairs (m.emit y.id ks) y.id y.writes
-      (writes.zip (R.env.inputs.hostWrites y.origin k)) = .ok u ∧
+    ∃ (vs : List Held) (u : Machine P),
+      writePairs (m.emit y.id [.hostProduce k (R.env.inputs.hostOutcome y.origin k) vs]) y.id y.writes
+        (writes.zip (R.env.inputs.hostWrites y.origin k)) = .ok u ∧
       m' = commit ((u.markHost m.trace.size).setStrand
         { y with mode := .host k dest writes next (some (R.env.inputs.hostOutcome y.origin k)) }) [.host] := by
   obtain ⟨x, k', dest', writes', next', n, _, found, _, mode', made, rfl⟩ := stepAt_host step
@@ -94,6 +96,17 @@ theorem produced_writes {m' : Machine P} (reach : R.Reached m) (hy : y ∈ m.str
     rw [here, List.map_id]
   rw [same] at wrote
   exact ⟨_, u, wrote, rfl⟩
+
+/-- `produced_event`, for whoever reads the writes alone. -/
+theorem produced_writes {m' : Machine P} (reach : R.Reached m) (hy : y ∈ m.strands) {k : Nat} {dest : Place}
+    {writes : List Place} {next : P} (mode : y.mode = .host k dest writes next none)
+    (step : stepAt R.code R.env m (.host y.id) = some m') :
+    ∃ (ks : List EvKind) (u : Machine P), writePairs (m.emit y.id ks) y.id y.writes
+      (writes.zip (R.env.inputs.hostWrites y.origin k)) = .ok u ∧
+      m' = commit ((u.markHost m.trace.size).setStrand
+        { y with mode := .host k dest writes next (some (R.env.inputs.hostOutcome y.origin k)) }) [.host] := by
+  obtain ⟨_, u, wrote, eq⟩ := produced_event reach hy mode step
+  exact ⟨_, u, wrote, eq⟩
 
 /-- The frames of two strands can both read only constants. -/
 theorem both_read (reach : R.Reached m) (hy : y ∈ m.strands) (hz : z ∈ m.strands) (ne : y.id ≠ z.id) {r : Root}
