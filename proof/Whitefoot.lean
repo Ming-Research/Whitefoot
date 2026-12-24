@@ -1068,7 +1068,8 @@ L7's `Carried` and `carries`, with its proofs in `CarriedNames.lean` and
 `CarriedProofs.lean`; part L12 the judgments and statements of chapter 12,
 concurrency and overlap permission, with the statements its proofs share in
 `ConcurrencyLemmas.lean`, those about object cleanup that moves between
-strands in `CleanupTransfers.lean`, and one file for each block of those
+strands in `CleanupTransfers.lean`, those about the handles of shared
+objects in `HandlePremises.lean`, and one file for each block of those
 proofs under `ConcurrencyProof/`. Part L13 covers chapter 5's module graph, packages,
 module verdicts and composition in `Modules/`. Appendix A's declarations
 come from `Prelude.decls` in `Types.lean` and the function records in

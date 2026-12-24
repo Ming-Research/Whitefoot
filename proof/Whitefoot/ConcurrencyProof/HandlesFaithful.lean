@@ -28,7 +28,7 @@ theorem memberHandlesFollow : MemberHandlesFollow :=
 
 theorem handlesFaithfulFollows : HandlesFaithfulFollows := by
   intro C P Q _ c env J T views made lists env' m within reach
-  obtain ⟨V, den, facts, tells, launch⟩ := views env' m within reach
+  obtain ⟨⟨V, den, facts, tells, launch⟩, _⟩ := views env' m within reach
   have made := made env' m within reach
   have lists := lists env' m within reach
   exact ⟨membersEndNoOutsideShared_of facts tells launch made lists,

@@ -2411,15 +2411,46 @@ effects. Each premise is to come from:
 | No race in any order of effects | `ChoiceFaithful` | `ChapterTwelveRaceFree`: #831 fixes the statements its proof shares, #1930, #1931 and #1932 (delivery #1929) prove them, and #822 joins them |
 | Handles counted | `ChoiceFaithful` | `countHandles` of part L4 (#1798), proved |
 | Steps name places of their frame | `ChoiceFaithful` | `RowsStayLocalIn` from part L4 (#1882) |
-| No shared handle in a frozen or one-word object | `HandleFacts.frozen` | [SHARE-1, TYPE-12]; no statement gives it yet (the item named below) |
-| Each cleanup of a frozen or one-word object ends the handles its value holds (`CleanupOwned`); with the counts, an owed cleanup step is defined (`CleanupPremises.defined`) | `HandleFacts.owed` | the release walk of the object's type [STOR-3], for every such object and every strand; no statement gives it yet (the same item) |
+| No shared handle in a frozen or one-word object | `HandleFacts.frozen` | [SHARE-1, TYPE-12]: `frozenHandlesFollow` (#1933), proved from the premises below |
+| Each cleanup of a frozen or one-word object ends the handles its value holds (`CleanupOwned`); with the counts, an owed cleanup step is defined (`CleanupPremises.defined`) | `HandleFacts.owed` | the release walk of the object's type [STOR-3], for every such object and every strand: `cleanupHandlesFollow` (#1933), proved from the premises below |
 
 `MembersEndNoOutsideShared` is no part of `CleanupPremises`: the exchange holds
-without it, and it is what makes the exchanges reach the serial order. It is to
-come from [PAR-1] once that rule refuses such a member. The proofs of this
-premise and of the two that no statement gives yet are one item under #918, on
-the three premises of the rearrangement that have no source yet. It waits for
-#834 and #1868.
+without it, and it is what makes the exchanges reach the serial order. It comes
+from [PAR-1], whose permission refuses a member that writes a place where a
+handle of a shared object is stored (`Judges.writesHandle`):
+`memberHandlesFollow` (#1933) proves it.
+
+**What gives the premises on handles.** `handlesFaithfulFollows`
+(`ConcurrencyProof/HandlesFaithful.lean`) gives `HandlesFaithful` from three
+premises of `HandlePremises.lean`, each a fact of single steps:
+
+- `HandlesNotMade`: no row, input, host value or accumulation makes a handle;
+- `CreationsListHandles`: a creation's walk lists the handles of its value, and
+  a frozen value holds none of a shared object;
+- `HandleViewsFaithful`: `ChoiceFaithful` whose views, at the same places, also
+  satisfy `ViewsTellHandles` (where a view answers that a place holds no such
+  handle, resolved or not, the store holds none there) and
+  `LaunchValuesCovered` (a value handed to a member holds such a handle only
+  where the member's view has its consumption).
+
+They speak of any code, and not of a realized program, because the realization
+admits neither `.overlap` nor `.create .frozen`, `.create .word` and `.close`
+yet (`S5-PREMISES.md`): a theorem from `RealizesProgram` would say nothing of
+the executions these facts are for.
+
+The first two facts follow by induction along the execution. A handle in the
+store, or in a result still to be joined, names a live object, since the counts
+leave no handle of an object that dies. The third needs that a member's end of
+a handle is never the last. When a member starts it holds no handle of a shared
+object, and the frames of the strands that wait for it keep every place that
+stores one, since each member under them is refused such a write. The first
+handle the member takes of an object it did not create is a share of one in
+those places, which still holds it when the member ends its own (`ConcurrencyProof/OutsideHandles.lean`).
+
+`Fixtures/HandlePremises.lean` decides the premises and the three facts on
+scripts: `sharesInside`, `besideFlat`, `besideNested`, a script with nested
+sites and one that joins a context whose result is a handle meet all of them,
+and for each premise a script fails it with the fact it is for.
 
 **Why the pairs the serial order exchanges may be exchanged.** Such a pair is
 a step of a taken member, or of a strand under it, and an adjacent step of a
@@ -2578,6 +2609,7 @@ names and leaves `X` open (section 8).
 | Y | 778 | set by item #778 | `AlikeRespectsSteps`, `EventsStayWithTheirStrand` | nothing | yes (inferred) |
 | M1 | 833 | `ConcurrencyProof/SerialLevels.lean`, `ConcurrencyProof/Serial.lean` | the relation between adjacent levels, the seven statements [below](#the-seven-parts-of-piece-1), and `SerialMatchesInOrder` (piece 1) from them (`serialMatchesInOrder_of`) | the seven statements | only where a step reads the choice |
 | M2 | 834 | `CleanupTransfers.lean`, `ConcurrencyProof/CleanupSteps.lean`, `ConcurrencyProof/Reorder.lean` | the statements of the three blocks below, each decided on the fixtures; `drainedExchanges_of`; `CleanupPremises.defined`; and `cleanupPremises_of` | the statements of `CleanupTransfers`, for `drainedExchanges_of`; `ChapterTwelveRaceFree`, for `cleanupPremises_of` | no |
+| H | 1933 | `HandlePremises.lean`, `ConcurrencyProof/HandlesFaithful.lean`, `CleanupOwned.lean`, `OutsideHandles.lean`, `HandleBridges.lean` and the files on handles they use | `FrozenHandlesFollow`, `CleanupHandlesFollow`, `MemberHandlesFollow`, `HandlesFaithfulFollows`, and what part L4's facts give of their premises, all proved | nothing; the premises of `HandlePremises.lean` are hypotheses of the statements | no; it goes through `StepWalk.lean` |
 | M2a | 1869 | `CleanupTransfers.lean`, `ConcurrencyProof/CleanupMachines.lean`, `ConcurrencyProof/MemberSteps.lean` | the corrected statements of `CleanupTransfers`, those of its parts and those of a member's step, each decided on the fixtures; `distinct_of_reaches`, `drain_distinct`; `cleanupTransfers_of`, which gives `CleanupTransfers` (#1960); `MemberPair.mayPass` | the statements of M2a1 to M2a4, for `cleanupTransfers_of`; those of M2b1 and M2b2, for `MemberPair.mayPass` | no |
 | M2a1 | 1961 | a file of its own; states in `CleanupMachines.lean` | `CleanupsSettle` | the invariants, `ReachableWellFormed` | no (inferred) |
 | M2a2 | 1962 | a file of its own; states in `CleanupMachines.lean` | `StepBesideCleanup`, `StepsIgnoreSpareHandles` | `CleanupsSettle`, the frame statements, the invariants, `ReachableWellFormed` | yes (inferred) |

@@ -155,17 +155,20 @@ def LaunchValuesCovered (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : 
 /-- The members' premises (`ChoiceFaithful`) with views that tell the handles
 of shared objects, one pair of views and places for both, at every machine of
 every execution that takes no more sites than `env` does. `HandlesFaithful`
-speaks of the store alone, and the views reach it only through this pair. -/
+speaks of the store alone, and the views reach it only through this pair. It
+stands where `ChoiceFaithful` does, so it says too that no strand is stuck,
+which the facts on handles do not use. -/
 def HandleViewsFaithful (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) : Prop :=
   ∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m →
-    ∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m ∧
-      ViewsTellHandles c env' J V den m ∧ LaunchValuesCovered c env' J V den m
+    (∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m ∧
+      ViewsTellHandles c env' J V den m ∧ LaunchValuesCovered c env' J V den m) ∧
+      ∀ s why, stepStrand c env' m s ≠ .stop (.stuck why)
 
 theorem HandleViewsFaithful.choice {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
     (h : HandleViewsFaithful (P := P) c env J T) : ChoiceFaithful (P := P) c env J T := by
   intro env' m within reach
-  obtain ⟨V, den, facts, _, _⟩ := h env' m within reach
-  exact ⟨V, den, facts⟩
+  obtain ⟨⟨V, den, facts, _, _⟩, runs⟩ := h env' m within reach
+  exact ⟨⟨V, den, facts⟩, runs⟩
 
 end
 
