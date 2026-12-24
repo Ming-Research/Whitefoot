@@ -189,9 +189,7 @@ theorem direct_into (plain : b.shared = false) (nojoin : ∀ y, b.kind ≠ .join
   rcases h with (((h | h) | h) | h) | h
   · exact .inl (.inl (.inl (.inl (by rw [← same]; exact h))))
   · exact .inl (.inl (.inl (.inr (by rw [← same]; exact h))))
-  · cases k : b.kind with
-    | join y => exact absurd k (nojoin y)
-    | _ => rw [k] at h; cases h
+  · cases h
   · rw [plain, Bool.and_false] at h
     cases h
   · split at h
