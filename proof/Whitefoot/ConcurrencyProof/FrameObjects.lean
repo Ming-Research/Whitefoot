@@ -744,13 +744,13 @@ section Step
 variable [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
   {e : List Effect}
 
-theorem hostEvents (t : StepCounts.Tally m m₁ e) :
+theorem hostEvents (t : StepCounts.Tally y m m₁ e) :
     ((stepEvents m (commit m₁ e)).filter Event.host).length = e.count .host := by
-  obtain ⟨more, tr, _, host, _⟩ := t.events
-  have ev : stepEvents m (commit m₁ e) = more := by
-    show m₁.trace.toList.drop m.trace.size = more
-    rw [tr, ← Array.length_toList, List.drop_left]
-  rw [ev, ← List.countP_eq_length_filter, host]
+  have counted : m₁.hostDone + e.count .host =
+      m.hostDone + (stepEvents m (commit m₁ e)).countP Event.host := t.committed.2.1
+  have host := t.host
+  rw [← List.countP_eq_length_filter]
+  omega
 
 /-- A step built of operations that go the same way from every machine that
 agrees at what their events name is taken alike, with the whole conclusion of
