@@ -203,7 +203,7 @@ theorem begin_unheld (reach : R.Reached m) (run : RunningFrame R.code R.env m s 
     exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? atNode,
       List.mem_filterMap.mpr ⟨.atomicBegin n p guard, by rw [only]; simp, rfl⟩⟩
   have tracked : ExitFacts.trackedFrame R m.store m.trace st.holding f := ready.1.2.2
-  obtain ⟨label, _⟩ := (tracked fn j b a point body state).2.2 n binder h mem named valid
+  obtain ⟨label, _⟩ := (tracked fn j b a point body state).2.2.1 n binder h mem named valid
   obtain ⟨o, after⟩ := StateLanding.closed_out (StateLanding.closed_of_formed reach.1.2.1 body) atNode label
   unfold Node.openAfter at after
   rw [only] at after
