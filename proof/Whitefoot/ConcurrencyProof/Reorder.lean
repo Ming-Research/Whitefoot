@@ -5,8 +5,8 @@ import Whitefoot.ConcurrencyProof.CleanupSteps
 
 Proves `TakenReordersToSerial`, piece 2, by `Confluence.Exchanges.rearrange`
 through `drainedExchanges_of`, as `x_of (h₁ : S₁) … : X` with `X` left open in
-`theorems.txt`. May take as premises: `CleanupTransfers`, `OrdersReadBack`, the
-frame statements, `PermissionSeparates`, `ChapterTwelveRaceFree`, the
+`theorems.txt`. May take as premises: `CleanupTransfers`, `MemberStepsApart`,
+`MemberStepsSpare`, `OrdersReadBack`, the frame statements, `PermissionSeparates`, `ChapterTwelveRaceFree`, the
 invariants (`research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section
 7). Its proof takes the shared statements of `ConcurrencyLemmas.lean` and
 `CleanupTransfers.lean` as premises and splits no step function by cases; the
