@@ -114,8 +114,6 @@ end
 
 /-! ## Handles a step ends -/
 
-theorem outstanding_is (m : Machine P) (o : ObjId) : m.outstanding o = m.handlesOf o := rfl
-
 /-- The handles held under gone roots are among those stored. -/
 theorem gone_le (G : Root → Bool) (o : ObjId) : ∀ l : List (Root × Held),
     ((l.filter fun x => G x.1).flatMap fun x => x.2.handleList).count o ≤
