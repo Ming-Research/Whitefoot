@@ -57,10 +57,6 @@ theorem use_of_access (h : e.kind = .access a) : e.kind.isUse = true := by rw [h
 
 /-! ## Places -/
 
-theorem roots_eq (h : p.overlaps q = true) : p.root = q.root := by
-  simp only [Place.overlaps, Place.covers, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-  exact h.elim (fun h => h.1.symm) (fun h => h.1)
-
 /-- A place that covers one overlaps what that one overlaps. -/
 theorem overlaps_of_covers {w : Place} (h : w.covers p = true) (g : p.overlaps q = true) :
     w.overlaps q = true := by
@@ -172,7 +168,7 @@ theorem binding_use (sound : SeparationSound J V den) (permitted : PermittedChoi
   have hi' := at_longer (StepOn.pre on) hi
   have hk' := at_longer (StepOn.pre on) hk
   obtain ⟨e', a', hj, kj, other, over⟩ := conflict_elim clash hi' ki
-  have root' : a'.place.root = .binding act name := (roots_eq over).symm.trans root
+  have root' : a'.place.root = .binding act name := (StorePut.overlaps_root over).symm.trans root
   obtain ⟨si, oi⟩ := own_use on.step li hi (use_of_access ki)
   obtain ⟨sk, ok⟩ := own_use on.step lk hk use
   have later : m₁.trace.size ≤ j := Nat.le_of_not_lt fun less =>
@@ -313,7 +309,7 @@ theorem guard_then (t : Turn c env J V den m m' src) {act : ActId}
     apply apart
     have reader : e.strand = s := sk
     have later := startedStrandIsolated C P c env m' t.values t.next t.faithful.stayLocal x e' a' act.1
-      act.2 name ne context (mem_trace hj) kj ((roots_eq over).symm.trans root)
+      act.2 name ne context (mem_trace hj) kj ((StorePut.overlaps_root over).symm.trans root)
     rw [reader, later]
     obtain ⟨z, hz, no⟩ := context
     -- A context that is there later was there already if its id is reserved.
@@ -415,7 +411,7 @@ theorem settled_then (uses : StatementUsesOrdered) (t : Turn c env J V den m m' 
   · simp only [SettledFor, eq] at w
     rcases w with w | w
     · exact direct w
-    · exact activation_then t w new hj kj ((roots_eq over).symm.trans eq)
+    · exact activation_then t w new hj kj ((StorePut.overlaps_root over).symm.trans eq)
   · simp only [SettledFor, eq] at w
     exact direct w
 
@@ -432,7 +428,7 @@ theorem seen_then (uses : StatementUsesOrdered) (t : Turn c env J V den m m' src
   · simp only [SeenAt, eq] at w
     rcases w with w | w | w
     · exact direct w
-    · exact activation_then t w new hj kj ((roots_eq over).symm.trans eq)
+    · exact activation_then t w new hj kj ((StorePut.overlaps_root over).symm.trans eq)
     · exact guard_then t eq w new hj kj over
   · simp only [SeenAt, eq] at w
     exact direct w

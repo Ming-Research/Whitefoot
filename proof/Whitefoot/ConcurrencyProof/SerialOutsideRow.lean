@@ -166,7 +166,7 @@ theorem outsideRow : OutsideRow := by
       (FrameStep.inv_reaches reach (FrameStep.inv_start c)).bound
     obtain ⟨a, v, he, _, over⟩ := changed ⟨x, []⟩ ne
     refine away a (List.mem_filterMap.mpr ⟨_, he, rfl⟩) o ho ?_
-    rw [JoinFrozen.overlaps_root over]
+    rw [StorePut.overlaps_root over]
     exact hx
   refine ⟨st', below, look', bare, ?_, fun x off => ?_, fun o ho x hx => ⟨?_, ?_⟩, actsA, actsB⟩
   · rw [(Agree.ofBare bare).reach]

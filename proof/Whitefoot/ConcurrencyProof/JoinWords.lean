@@ -348,7 +348,7 @@ theorem wordChild (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
               rw [rootEq, ← stable, rS]
             have nf : ¬ InFootprint b.start v p := by
               rintro (⟨e, he, acc, hk, hw, hov⟩ | ⟨act, name, hr, _⟩)
-              · refine quiet e ?_ acc hk hw ((overlaps_root hov).trans hp)
+              · refine quiet e ?_ acc hk hw ((StorePut.overlaps_root hov).trans hp)
                 unfold stepEvents at he ⊢
                 rw [htrace] at he
                 exact he

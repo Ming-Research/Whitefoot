@@ -390,17 +390,6 @@ theorem bind_plain {act : ActId} {args : List (String × Held)} {k : EvKind} (h 
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
   exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
 
-theorem access_kind {evs : List RowEvent} {x : Access} (h : x ∈ RowEvent.accesses evs) :
-    EvKind.access x ∈ evs.map RowEvent.toEvKind := by
-  unfold RowEvent.accesses at h
-  obtain ⟨r, hr, h⟩ := List.mem_filterMap.mp h
-  refine List.mem_map.mpr ⟨r, hr, ?_⟩
-  cases r with
-  | access y v =>
-    cases h
-    rfl
-  | refBind => cases h
-
 /-- An activation the step begins is one it compares. -/
 theorem born {act : ActId} (no : act ∉ m.store.acts) (yes : act ∈ m'.store.acts) : act ∈ m.stepActs m' s := by
   unfold Machine.stepActs
@@ -481,7 +470,7 @@ theorem repeats_call [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowE
   have p := Pair.start im inn ag
   rw [ho] at p
   obtain ⟨u, run', p⟩ := p.row (y := st.id) rfl row fun x hx =>
-    named_of kinds (List.mem_append_left _ (access_kind hx))
+    named_of kinds (List.mem_append_left _ (FrameReads.access_kind hx))
   have same := p.agree.counts
   have q := p.called (st := { st with steps := st.steps + 1 }) (callers := callers)
     (k := (afterRow m st.id t evs).counts f.origin) (entry := entry) (args := args) (dests := dests)
@@ -596,7 +585,7 @@ theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame 
     have p := Pair.start im inn ag
     rw [ho] at p
     obtain ⟨u, run', p⟩ := p.row (y := st.id) rfl row fun z hz =>
-      named_of kinds (List.mem_append_left _ (List.mem_append_left _ (access_kind hz)))
+      named_of kinds (List.mem_append_left _ (List.mem_append_left _ (FrameReads.access_kind hz)))
     have shares : EvKind.share x ∈ (stepEvents m m₂).map (·.kind) := by
       rw [kinds]
       exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)
@@ -752,7 +741,7 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
   have p := Pair.start im inn ag
   rw [ho] at p
   obtain ⟨u, run', p⟩ := p.row (y := st.id) rfl row fun x hx =>
-    named_of kinds (List.mem_append_left _ (access_kind hx))
+    named_of kinds (List.mem_append_left _ (FrameReads.access_kind hx))
   have same := p.agree.counts
   have q := p.launched (st := { st with steps := st.steps + 1 }) (callers := callers)
     (k := (afterRow m st.id t evs).counts f.origin)

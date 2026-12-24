@@ -578,17 +578,6 @@ theorem row_clean (evs : List RowEvent) : Clean (evs.map RowEvent.toEvKind) := b
   obtain ⟨ev, _, eq⟩ := List.mem_map.mp mem
   cases ev <;> cases eq
 
-theorem row_seen {evs : List RowEvent} {a : Access} (mem : a ∈ RowEvent.accesses evs) :
-    EvKind.access a ∈ evs.map RowEvent.toEvKind := by
-  unfold RowEvent.accesses at mem
-  obtain ⟨ev, hev, eq⟩ := List.mem_filterMap.mp mem
-  cases ev with
-  | access b v =>
-    simp only [Option.some.injEq] at eq
-    subst eq
-    exact List.mem_map.mpr ⟨_, hev, rfl⟩
-  | refBind => cases eq
-
 /-- The events of a row, by its accesses. -/
 theorem row_events {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
     {ctl : Control P} (ran : Ran c m x f callers store evs ctl) {pre post : List EvKind} {k : EvKind}
@@ -599,7 +588,7 @@ theorem row_events {f : Frame P} {callers : List (Frame P)} {store : Store} {evs
   cases ev with
   | access a v =>
     refine ⟨.row ran (prior := RowEvent.accesses l₁) (a := a) (rest := RowEvent.accesses l₃) ?_
-      (fun b hb => row_seen hb), .inr (.inl clean)⟩
+      (fun b hb => FrameReads.access_kind hb), .inr (.inl clean)⟩
     rw [parts]
     simp [RowEvent.accesses]
   | refBind r ts sup => exact .idle fun _ => rfl
@@ -713,7 +702,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
       · exact row_clean evs o mem
       · exact (all _ mem).not_create o rfl
     have seen : ∀ a ∈ RowEvent.accesses evs, EvKind.access a ∈ evs.map RowEvent.toEvKind ++ before :=
-      fun a ha => List.mem_append_left _ (row_seen ha)
+      fun a ha => List.mem_append_left _ (FrameReads.access_kind ha)
     refine ⟨?_, .inr (.inl clean)⟩
     rcases hk with hk | ⟨o, dest, next, rfl, rfl⟩ | ⟨o, h, next, rfl, rfl⟩ | ⟨o, held, rfl⟩ | ⟨o, rfl | rfl⟩
     · exact .idle hk

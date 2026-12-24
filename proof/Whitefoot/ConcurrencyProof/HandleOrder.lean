@@ -384,7 +384,7 @@ theorem row_in {s : StrandId} {x : Strand P} {f : Frame P} {callers : List (Fram
   obtain ⟨es₀, tr₀, kinds⟩ := row_lists recs x.id store evs (RowEvent.accesses evs)
   obtain ⟨es₁, tr₁, _⟩ := controls made raw
   intro a mem
-  obtain ⟨d, hd, kind⟩ := List.mem_map.mp (kinds ▸ row_seen mem : EvKind.access a ∈ es₀.map (·.kind))
+  obtain ⟨d, hd, kind⟩ := List.mem_map.mp (kinds ▸ FrameReads.access_kind mem : EvKind.access a ∈ es₀.map (·.kind))
   obtain ⟨q, hq⟩ := List.getElem?_of_mem hd
   refine ⟨m.trace.size + q, d, Nat.le_add_right _ _, ?_, kind⟩
   show b.trace[m.trace.size + q]? = some d
@@ -876,7 +876,7 @@ theorem frozenWordsOrdered_of (handles : HandlesOrdered) : FrozenWordsOrdered :=
     | binding _ _ => rw [r] at root; exact root.elim
     | state _ => rw [r] at root; exact root.elim
     | constant _ => rw [r] at root; exact root.elim
-  have same := roots_eq over
+  have same := StorePut.overlaps_root over
   exact classes_ordered next order' lt hi hj ki kj rooti same other writes
     (classify next faithful.stayLocal hi ki rooti)
     (classify next faithful.stayLocal hj kj (same ▸ rooti))

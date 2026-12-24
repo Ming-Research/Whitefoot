@@ -34,6 +34,16 @@ machinery over part L1's store.
 namespace Kernel
 namespace StorePut
 
+/-! ## The root of an overlap -/
+
+/-- Places that overlap have one root. -/
+theorem overlaps_root {p q : Place} (h : p.overlaps q = true) : p.root = q.root := by
+  unfold Place.overlaps Place.covers at h
+  simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+  rcases h with ⟨h, _⟩ | ⟨h, _⟩
+  · exact h.symm
+  · exact h
+
 /-! ## A subtree read through its top -/
 
 /-- What a store holds at path `d` below a place, from what it holds at the

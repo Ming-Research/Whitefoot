@@ -62,13 +62,6 @@ theorem retained_obj {m n : Machine P} {t : Strand P} {p : Place} {o : ObjId}
 
 /-! ## Places -/
 
-theorem overlaps_root {p q : Place} (h : p.overlaps q = true) : p.root = q.root := by
-  unfold Place.overlaps Place.covers at h
-  simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-  rcases h with ⟨h, _⟩ | ⟨h, _⟩
-  · exact h.symm
-  · exact h
-
 theorem apart_of {p q : Place} {r : Root} (hp : p.root = r) (hq : q.root ≠ r) :
     p.overlaps q = false :=
   ov_overlaps_of_root (fun h => hq (by rw [← h]; exact hp))
@@ -188,7 +181,7 @@ theorem rootStable {r : Root} {env' : Env} {a y : Machine P} (inv : FrameStep.In
         rw [Store.get?_root, Store.get?_root]
         exact fun h => diff h.symm
       rcases rel.store _ diff' with ⟨e, he, acc, hk, hw, hov⟩ | ⟨act, name, hr', _⟩
-      · refine quiet e ?_ acc hk hw (overlaps_root hov)
+      · refine quiet e ?_ acc hk hw (StorePut.overlaps_root hov)
         rw [split]
         exact List.mem_append_left _ he
       · exact (hr act name hr').elim
@@ -397,7 +390,7 @@ theorem childBorn (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
               rw [rootEq, ← stable, rS]
             have nf : ¬ InFootprint b.start v p := by
               rintro (⟨e, he, acc, hk, hw, hov⟩ | ⟨act, name, hr, _⟩)
-              · refine W ⟨e, ?_, acc, hk, hw, (overlaps_root hov).trans hp⟩
+              · refine W ⟨e, ?_, acc, hk, hw, (StorePut.overlaps_root hov).trans hp⟩
                 unfold stepEvents at he ⊢
                 rw [htrace] at he
                 exact he

@@ -38,6 +38,20 @@ open StorePut FrameStep
 
 variable {C P : Type}
 
+/-! ## The events of a row -/
+
+/-- An access of a row is among the events the row emits. -/
+theorem access_kind {evs : List RowEvent} {x : Access} (h : x ∈ RowEvent.accesses evs) :
+    EvKind.access x ∈ evs.map RowEvent.toEvKind := by
+  unfold RowEvent.accesses at h
+  obtain ⟨r, hr, h⟩ := List.mem_filterMap.mp h
+  refine List.mem_map.mpr ⟨r, hr, ?_⟩
+  cases r with
+  | access y v =>
+    cases h
+    rfl
+  | refBind => cases h
+
 /-! ## Two stores at one place -/
 
 /-- Two stores agree at a place as `ReadsAgree` compares them. -/

@@ -503,7 +503,7 @@ theorem repeats_control
   have p := Pair.start im inn ag
   rw [ho] at p
   obtain ⟨u, run', p⟩ := p.row (y := st.id) rfl row fun x hx =>
-    named_mono left.preL (grow m₁ e hn) (named_of left.kinds (access_kind hx))
+    named_mono left.preL (grow m₁ e hn) (named_of left.kinds (FrameReads.access_kind hx))
   obtain ⟨n₁, ks, T, added, right, q, own, quiet, ml, mr, made, begun⟩ := go u m₁ e hn p
     fun act no yes => born no yes
   exact q.repeats own ho

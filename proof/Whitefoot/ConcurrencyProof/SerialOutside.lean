@@ -197,7 +197,7 @@ theorem Covers.kept (all : Everywhere (P := P) c env J T) (reach : Reaches c env
       have ok := (log.events he).2.2
       rw [kind] at ok
       refine free _ (ok.2 writes) ?_
-      rw [JoinFrozen.overlaps_root over]
+      rw [StorePut.overlaps_root over]
       exact hr
     · have root : r = .binding a name := root
       rw [root] at hr
@@ -226,7 +226,7 @@ theorem Covers.kept (all : Everywhere (P := P) c env J T) (reach : Reaches c env
       have ok : Ordinary.Local u y.id a.place ∧ (a.writes = true → Ordinary.Writable u u y a.place) :=
         checks _ (List.mem_map.mpr ⟨_, he, rfl⟩)
       refine free a.place (.inl (ok.2 writes)) ?_
-      rw [JoinFrozen.overlaps_root over]
+      rw [StorePut.overlaps_root over]
       exact hr
 
 /-- The step keeps each open site it is outside of, as `OutsideKeepsOpen`
