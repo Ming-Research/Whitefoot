@@ -46,6 +46,7 @@ pub(super) fn contradictory_successes_under(
         None,
         CompilerLimits::default(),
         FrontEnd::under(rule_set),
+        crate::VerdictScope::BUNDLE,
         |program, _| Ok(program.contradictory_successes(&functions)),
     )
     .map_err(|failure| failure.to_string())
@@ -360,8 +361,9 @@ pub(super) fn run() -> &'static Run {
 }
 
 /// Every pair only the draft's rules carry out: those of its shared-state
-/// rules, of its relation formation, of the new checker's answers and of its
-/// limit on carried invariants.
+/// rules, of its relation formation, of the new checker's answers, of its
+/// limits on carried invariants and on generic expansion, and of the carried
+/// invariants themselves.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
@@ -369,22 +371,25 @@ fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::draft_sources::DRAFT_SOURCES)
         .chain(super::place_separations::DRAFT_SEPARATIONS)
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
+        .chain(super::draft_type_invariants::DRAFT_TYPE_INVARIANTS)
         .chain(super::draft_loop_headers::DRAFT_LOOP_HEADERS)
-        .chain(std::iter::once(super::draft_sources::over_ceiling()))
+        .chain([super::draft_sources::over_ceiling(), super::draft_sources::past_the_bounded_parts()])
+        .chain(super::draft_expansion::draft_expansion())
 }
 
-/// Checks the draft's pairs [`draft_pairs`], and those of two places that
-/// both rule sets give, under the draft's rules once for the whole test
-/// binary.
+/// Checks the draft's pairs [`draft_pairs`], one pair of the grammar both rule
+/// sets share and those of two places that both give, under the draft's rules
+/// once for the whole test binary.
 pub(super) fn draft_run() -> &'static Run {
     static RUN: OnceLock<Run> = OnceLock::new();
     RUN.get_or_init(|| {
         let mut printed = Vec::new();
-        let results = checked(
-            draft_pairs().chain(super::place_separations::SEPARATIONS),
-            RuleSet::Draft,
-            &mut printed,
-        );
+        let pairs = draft_pairs()
+            .chain(std::iter::once(
+                &super::common_syntax::SUFFIXED_CONST_ARGUMENT,
+            ))
+            .chain(super::place_separations::SEPARATIONS);
+        let results = checked(pairs, RuleSet::Draft, &mut printed);
         Run {
             printed,
             ..collected(results)

@@ -36,7 +36,7 @@ pub(crate) struct Audit {
     pub(crate) invariants: usize,
     /// How many of them were questions about places [EFF-5, REF-2, OP-11].
     pub(crate) separations: usize,
-    /// How many draft-only goals were carried invariants no record owes.
+    /// How many draft-only goals were carried invariants'.
     pub(crate) carried: usize,
     /// How many draft-only goals the walk formed.
     pub(crate) draft_only: usize,
@@ -79,8 +79,10 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             ) => !inputs.is_empty() && !listed.contains_key(&number),
             // [PRF-1] a certificate's verdict answers its steps' bounds.
             (RecordKind::CertificateBounds, Some(Slot::Certified)) => true,
+            // [REL-3, OP-11] the draft's rules do not owe it.
+            (RecordKind::CarriedRequirement, Some(Slot::Unowed)) => continue,
             (RecordKind::Condition | RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
-            | (_, Some(Slot::Other | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified) | None) => {
+            | (_, Some(Slot::Other | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified | Slot::Unowed) | None) => {
                 audit
                     .defects
                     .push(format!("record {index} of kind {kind:?} has a slot of another kind"));
@@ -163,7 +165,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                     check_claim(state, &answer.goal.claim, &mut audit.defects);
                 }
             }
-            Slot::Unanswered | Slot::Other | Slot::Certified => {}
+            Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => {}
         }
     }
     if sources.keys.len() != function.obligations.len() {
@@ -174,6 +176,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         ));
     }
     audit.defects.extend(shared_keys(state, function, sources));
+    audit.defects.extend(carried_records(function, sources));
     for block in state.order().to_vec() {
         let length = form.blocks.get(block).map_or(0, |block| block.instructions.len());
         for fact in state.facts(Point::at(block, length)?)? {
@@ -183,13 +186,49 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
     Ok(audit)
 }
 
-/// Each key two obligations share [DIAG-2]: two records, two goals the walk
-/// formed with no record, or one of each. An obligation owed at several edges
+/// Each record of a type's invariant that no goal of the carried set answers
+/// [REL-3, INV-2]: one no member of its identity is owed at its site for, and
+/// one with an answer that is not the answer of a goal under its key.
+fn carried_records(function: &CheckedFunction, sources: &Sources) -> Vec<String> {
+    let mut defects = sources
+        .unmatched
+        .iter()
+        .map(|record| format!("the type invariant of record {record} is not owed at its site"))
+        .collect::<Vec<_>>();
+    let members = sources
+        .draft_only
+        .iter()
+        .filter_map(|goal| Some((&goal.carried.as_ref()?.key, goal.answer.order)))
+        .collect::<HashSet<_>>();
+    for ((record, key), slot) in function.obligations.iter().zip(&sources.keys).zip(&sources.answers) {
+        if !obligations::kind(function, record).carried() {
+            continue;
+        }
+        let orders = match slot {
+            Slot::One(answer) => vec![answer.order],
+            Slot::Exits(exits) => exits
+                .iter()
+                .filter_map(|exit| match exit {
+                    ExitAnswer::Judged { answer, .. } => Some(answer.order),
+                    ExitAnswer::NotSelected { .. } => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        if orders.iter().any(|order| !members.contains(&(key, *order))) {
+            defects.push(format!("the record of {key:?} has an answer no goal of its identity gives"));
+        }
+    }
+    defects
+}
+
+/// Each key two obligations share [DIAG-2]: two records, or two goals the walk
+/// formed. A carried record and the goal that answers it are one obligation,
+/// so a goal shares a key with such a record alone. An obligation owed at several edges
 /// has one key and one answer for each edge, so there the key and the edge
 /// together are met once: the edges that leave an atomic block and the returns
 /// that select a postcondition's reads, each of which has its record, and the
-/// function's exits, at each of which a carried invariant no record owes has
-/// its goal.
+/// function's exits, at each of which a carried invariant has its goal.
 fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources) -> Vec<String> {
     let mut defects = Vec::new();
     let mut recorded: HashSet<(&ObligationKey, Option<NodePath>)> = HashSet::new();
@@ -202,7 +241,9 @@ fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources)
         if !recorded.insert((key, edge)) {
             defects.push(format!("two records share the key {key:?}"));
         }
-        keys.insert(key);
+        if !obligations::kind(function, record).carried() {
+            keys.insert(key);
+        }
     }
     for (key, slot) in sources.keys.iter().zip(&sources.answers) {
         if let Slot::Exits(exits) = slot {
@@ -218,8 +259,8 @@ fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources)
     for goal in &sources.draft_only {
         match &goal.carried {
             Some(carried) => {
-                if keys.contains(&carried.key) || !drafted.insert(carried) {
-                    defects.push(format!("a goal with no record shares the key {carried:?}"));
+                if keys.contains(&carried.key) || !drafted.insert((&carried.key, &carried.exit)) {
+                    defects.push(format!("two goals or a goal and another record share the key {carried:?}"));
                 }
             }
             None if goal.kind == DraftKind::CarriedInvariant => {

@@ -5,7 +5,7 @@
 //! [EFF-5, OWN-7] which reads a call's writes meet. Each accepted program
 //! stands beside one that breaks the one fact it rests on.
 
-use super::{MAIN, judge, span};
+use super::{APART, MAIN, judge, span};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
@@ -457,23 +457,23 @@ fn a_type_invariant_s_nested_subscript_is_not_accepted_unjudged() {
 /// [REL-4, INV-1] a page's length below a nested selector is read in a local
 /// invariant with the value its selector has there: unbounded it is refused,
 /// and what held of the page selected before a write of the selector's row
-/// says nothing of the one selected after. `Span` leaves the function to the
-/// active verdict.
+/// says nothing of the one selected after, also where a loop leaves the
+/// function to the active verdict.
 #[test]
 fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
-    let span = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n\n";
     let page = "p^.pages[b^[0_u64].len].len";
     let source = |kept: bool, bound: &str, body: &str| {
-        let (types, head) = if kept { (span, "span: Span, ") } else { ("", "") };
-        types.to_owned()
-            + &function(
-                "probe",
-                &format!("{head}p: &Paged<u64>, b: &[Slots<u8, 8>]"),
-                "u64",
-                if body.contains("place_back") { "reads(p), writes(b)" } else { "pure" },
-                &format!("  requires 0_u64 < b^.len;\n{bound}"),
-                &format!("{body}  return 0_u64;\n"),
-            )
+        let (head, writes, apart) = if kept { ("out: &[u64], ", "writes(out)", APART) } else { ("", "", "") };
+        let read = if body.contains("place_back") { "reads(p), writes(b)" } else { "" };
+        let row = [read, writes].into_iter().filter(|row| !row.is_empty()).collect::<Vec<_>>().join(", ");
+        function(
+            "probe",
+            &format!("{head}p: &Paged<u64>, b: &[Slots<u8, 8>]"),
+            "u64",
+            if row.is_empty() { "pure" } else { &row },
+            &format!("  requires 0_u64 < b^.len;\n{bound}"),
+            &format!("{apart}{body}  return 0_u64;\n"),
+        )
     };
     let bound = "  requires b^[0_u64].len < p^.pages.len;\n";
     let low = format!("  invariant low: 0_u64 <= {page};\n");

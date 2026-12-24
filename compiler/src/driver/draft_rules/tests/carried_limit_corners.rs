@@ -67,6 +67,15 @@ fn a_generic_function_never_called_is_judged() {
 #[test]
 fn a_generic_function_is_refused_at_the_instance_over_the_limit() {
     let written = pairs("T", 5);
+    // A reference to the whole tree gives its invariants. A slice gives none
+    // of its elements' [TYPE-12], so it is no position of its own over the
+    // limit, and the limit is judged before what the call owes.
+    let within = |levels: usize| {
+        let (part, whole) = (pairs("Leaf", levels), pairs("Leaf", levels + 5));
+        format!(
+            "{LEAF}{PAIR}fn keep<T>(tree: &{written}) -> r: unit pure {{\n  return unit;\n}}\n\nfn hand(tree: &{whole}) -> r: unit pure {{\n  keep::<{part}>(tree: tree);\n  return unit;\n}}\n{MAIN}"
+        )
+    };
     let program = |levels: usize| {
         let part = pairs("Leaf", levels);
         format!(
@@ -74,7 +83,7 @@ fn a_generic_function_is_refused_at_the_instance_over_the_limit() {
             pairs("Leaf", levels + 5)
         )
     };
-    assert_accepted(&program(3), RuleSet::Draft);
+    assert_accepted(&within(3), RuleSet::Draft);
     let source = program(4);
     let failure = refused(&source, &written, "fn keep<T>");
     let text = format!("{failure}\n");

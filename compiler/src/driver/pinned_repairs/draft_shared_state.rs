@@ -236,37 +236,36 @@ fn main() -> status: std::process::ExitStatus pure waits {
         ],
     },
     RepairPair {
-        name: "draft-atomic-block-rebinds-its-binding.wf",
+        name: "draft-atomic-block-breaks-its-state-and-rebinds.wf",
         rejected: br#"struct Ordered {
   low: u64;
   high: u64;
   invariant ordered(pair): pair.low < pair.high;
 }
 
-fn update(state: Shared<Ordered>) -> result: u64 pure waits {
+fn update(state: Shared<Ordered>) -> result: unit pure waits {
   let fresh = Ordered(low: 0_u64, high: 1_u64);
-  let top = 0_u64;
   atomic a = &state {
-    set top = a^.high;
+    let top = a^.high;
+    set a^.low = top;
     set a = &fresh;
-    set a^.high = top;
+    set a^.low = 0_u64;
   }
-  return top;
+  return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
   let initial = Ordered(low: 0_u64, high: 1_u64);
   let state = shared_new::<Ordered>(value: initial);
-  let top = update(state: move state);
-  let code = cvt.wrap::<u64, u8>(top);
-  return std::process::exit_status(code: code);
+  update(state: move state);
+  return std::process::exit_status(code: 0_u8);
 }
 "#,
         rule: "REL-6",
         sentences: &[
             "]: UndischargedRelation\n",
             "\n  place: TypeInvariant\n",
-            "\n  mechanical_fix: `a^.low < a^.high` is not proved where the block leaves the object's state, because the `set` on line 12 rebinds `a` and no place names the state after it: keep `a` bound to the state, and name the other value through a reference variable of its own\n",
+            "\n  mechanical_fix: change what the block writes to the state it holds, so that `a^.low < a^.high` holds again before the block ends, and before the block rebinds that name, since a later write through it does not reach the state, or change the invariant\n",
         ],
         repaired: &[br#"struct Ordered {
   low: u64;
@@ -274,23 +273,24 @@ fn main() -> status: std::process::ExitStatus pure waits {
   invariant ordered(pair): pair.low < pair.high;
 }
 
-fn update(state: Shared<Ordered>) -> result: u64 pure waits {
+fn update(state: Shared<Ordered>) -> result: unit pure waits {
   let fresh = Ordered(low: 0_u64, high: 1_u64);
-  let top = 0_u64;
   atomic a = &state {
-    set top = a^.high;
-    let other = &fresh;
-    set other^.high = top;
+    let top = a^.high;
+    set a^.low = top;
+    set a^.low = 0_u64;
+    set a^.high = 1_u64;
+    set a = &fresh;
+    set a^.low = 0_u64;
   }
-  return top;
+  return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
   let initial = Ordered(low: 0_u64, high: 1_u64);
   let state = shared_new::<Ordered>(value: initial);
-  let top = update(state: move state);
-  let code = cvt.wrap::<u64, u8>(top);
-  return std::process::exit_status(code: code);
+  update(state: move state);
+  return std::process::exit_status(code: 0_u8);
 }
 "#],
     },

@@ -28,7 +28,7 @@ use crate::semantic::kernel::state::sides::Side;
 use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{
-    CheckedCallAccess, CheckedCallOffset, CheckedCallStep, CheckedFunction, CheckedIntegerOperation, CheckedPreservation,
+    CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation, CheckedCallStep, CheckedFunction, CheckedIntegerOperation, CheckedPreservation,
     CheckedReferenceEvent, CheckedSeparationJudgment, CheckedValue, IntegerType,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
@@ -99,10 +99,6 @@ pub(crate) fn judge(
     point: Point,
     number: u32,
 ) -> Result<(), StateFailure> {
-    // An iteration judged alone adds facts, which no answer here is.
-    if walk.context.alone.is_some() {
-        return Ok(());
-    }
     let Some(separation) = walk.context.function.separations.get(number as usize) else {
         return Err(StateFailure(format!("separation {number} is not the function's")));
     };
@@ -143,13 +139,11 @@ fn decide(
     let mut open = None;
     for pair in &posed.pairs {
         let mut ask = |state: &mut State<'_>, condition| {
-            answers.get((condition, (0, 0)), &[], |((condition, _), _)| {
-                let outcome = derivation.meeting(state, point, condition)?;
-                if let Outcome::OverCeiling(over) = &outcome {
-                    ceiling.get_or_insert(*over);
-                }
-                Ok(Some(outcome))
-            })
+            let (answer, over) = answers.get((condition, (0, 0)), &[], |((condition, _), _)| {
+                derivation.meeting(state, point, condition).map(Some)
+            })?;
+            ceiling = ceiling.or(over);
+            Ok(answer)
         };
         let (stands, failing) = meeting::found(state, pair.question, (&pair.left, &pair.right), posed.at, &mut ask)?;
         found = found.or(stands);
@@ -608,6 +602,11 @@ fn returned_call<'f>(state: &State<'f>, point: Point) -> Result<Made<'f>, StateF
 /// The judgments that stand behind the record; `None` where the record is no
 /// question about places.
 pub(crate) fn judgments<'c>(function: &'c CheckedFunction, record: &ObligationRecord) -> Option<&'c [u32]> {
+    question(function, record).map(|question| question.judgments.as_slice())
+}
+
+/// The question about places the record asks, if it is one.
+pub(crate) fn question<'c>(function: &'c CheckedFunction, record: &ObligationRecord) -> Option<&'c CheckedCallSeparation> {
     let ObligationSubject::Source { family, .. } = record.subject else {
         return None;
     };
@@ -618,10 +617,7 @@ pub(crate) fn judgments<'c>(function: &'c CheckedFunction, record: &ObligationRe
     else {
         return None;
     };
-    function
-        .call_separations
-        .get(query as usize)
-        .map(|question| question.judgments.as_slice())
+    function.call_separations.get(query as usize)
 }
 
 /// Each judgment of `function` no record of it stands behind, which would

@@ -33,6 +33,9 @@ use crate::semantic::places::{
     SeparationOracle, WindowPart, places_overlap,
 };
 
+mod moved_elements;
+mod row_sequences;
+
 use super::with_semantics;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -2063,8 +2066,9 @@ fn entry_slot(state: &State<'_>, value: ValueId, root: IrRootId, prefix: &[Step]
 /// destination: its source keeps each element below `p`, though its row
 /// writes every filled slot, and a slot at or past `p` holds a value of its
 /// own, since the row moved the old one away. The length is renewed and the
-/// capacity kept. A destination in the same root is as its declared row
-/// leaves it: the filled slots keep their elements and the free ones are new.
+/// capacity kept. A destination in the same root keeps the elements it held,
+/// and each slot from its old length on takes the source's element that many
+/// slots past `p`.
 #[test]
 fn split_off_keeps_only_the_elements_below_its_index() {
     let items = "struct Halves {\n  low: Slots<u64, 8>;\n  high: Slots<u64, 8>;\n}\n\nfn cut(pair: &Halves, p: u64, k: u64) -> result: u64 writes(pair) contract {\n  requires p <= pair^.low.len;\n  requires pair^.high.len == 0_u64;\n} {\n  split_off(source: &pair^.low, index: p, destination: &pair^.high);\n  return k;\n}\n";
@@ -2098,7 +2102,7 @@ fn split_off_keeps_only_the_elements_below_its_index() {
         }
         for index in 0..4_i128 {
             for position in 0..4_i128 {
-                let env = [(p, index), (k, position), (filled, index)];
+                let env = [(p, index), (k, position)];
                 let value = under(state, slot, &env);
                 assert_eq!(
                     entry_slot(state, value, pair, &[low], &env),
@@ -2107,14 +2111,18 @@ fn split_off_keeps_only_the_elements_below_its_index() {
                     state.node(value),
                     state.node(slot)
                 );
-                let value = under(state, received, &env);
-                assert_eq!(
-                    entry_slot(state, value, pair, &[high], &env),
-                    (position < index).then_some(position),
-                    "{index} filled, k = {position}: high[k] is {:?}, from {:?}",
-                    state.node(value),
-                    state.node(received)
-                );
+                for length in 0..3_i128 {
+                    let env = [(p, index), (k, position), (filled, length)];
+                    let value = under(state, received, &env);
+                    let (window, slot) = if position < length { (high, position) } else { (low, position - length + index) };
+                    assert_eq!(
+                        entry_slot(state, value, pair, &[window], &env),
+                        Some(slot),
+                        "{length} filled, p = {index}, k = {position}: high[k] is {:?}, from {:?}",
+                        state.node(value),
+                        state.node(received)
+                    );
+                }
             }
             let env = [(p, index)];
             let value = under(state, split, &env);
@@ -2258,7 +2266,7 @@ fn split_off_of_one_row_leaves_every_other_row() {
 /// of its destination: the row writes of the destination its free slots and
 /// length alone. A filled element `j` of the destination keeps its own window,
 /// element `i`'s keeps what is below `p`, and an element the call placed at or
-/// past the old length holds nothing of what stood there.
+/// past the old length is the one the source held that many slots past `p`.
 #[test]
 fn split_off_into_the_window_that_holds_its_source_keeps_each_filled_element() {
     let items = "struct Tree {\n  kids: Slots<Box<Tree>, 4>;\n}\n\nfn lift(top: &Tree, i: u64, j: u64, p: u64, k: u64) -> result: u64 writes(top) contract {\n  requires i < top^.kids.len;\n  requires p <= top^.kids[i].inner.kids.len;\n  requires top^.kids[i].inner.kids.len - p <= top^.kids.cap - top^.kids.len;\n} {\n  split_off(source: &top^.kids[i].inner.kids, index: p, destination: &top^.kids);\n  return k;\n}\n";
@@ -2285,7 +2293,11 @@ fn split_off_into_the_window_that_holds_its_source_keeps_each_filled_element() {
                             let env = [(i, source), (j, other), (p, index), (k, position), (filled, length)];
                             assert_eq!(
                                 entry_subscripts(state, under(state, slot, &env), top, &env),
-                                (other < length && (other != source || position < index)).then(|| vec![other, position]),
+                                if other >= length {
+                                    Some(vec![source, index + other - length, position])
+                                } else {
+                                    (other != source || position < index).then(|| vec![other, position])
+                                },
                                 "{length} filled, i = {source}, j = {other}, p = {index}, k = {position}, from {:?}",
                                 state.node(slot)
                             );
@@ -2800,22 +2812,43 @@ fn a_fixed_measure_below_a_value_is_its_constant() {
     });
 }
 
-/// [STATE-2] a window's length, wherever it is read, has the window's
-/// capacity at the same version beside it, which bounds it; a runtime
-/// array's length has none.
+/// [STATE-2, TYPE-12] a measure wherever it is read has beside it, at the same
+/// version, the measure of the same value that bounds it: a window's length
+/// and head the capacity, a page count the length. A runtime array's length
+/// has none.
 #[test]
-fn a_length_has_a_capacity_beside_it_only_in_a_window() {
+fn a_measure_has_the_measure_that_bounds_it_beside_it() {
     let items = "fn filled(row: &Slots<u64, 4>, cells: &Box<Array<u64>>) -> r: u64 reads(row), reads(cells) {\n  let n = row^.len;\n  let m = cells^.inner.len;\n  return n;\n}\n";
     with_state_of(items, "filled", |kept, state| {
         let n = bound(kept, state, 0);
         let m = bound(kept, state, 1);
-        let capacity = state.capacity_beside(n).expect("a value");
+        let capacity = state.bound_beside(n).expect("a value");
         assert_eq!(
-            capacity.map(|capacity| state.node(capacity).clone()),
-            Some(Node::Constant(4)),
+            capacity.map(|(measure, capacity)| (measure, state.node(capacity).clone())),
+            Some((CheckedMeasure::Length, Node::Constant(4))),
             "row^.cap beside row^.len"
         );
-        assert_eq!(state.capacity_beside(m).expect("a value"), None, "cells^.inner.len");
+        assert_eq!(state.bound_beside(m).expect("a value"), None, "cells^.inner.len");
+    });
+    let items = "fn counted(ring: &Ring<u64>, paged: &Paged<u64>) -> r: u64 reads(ring), reads(paged) {\n  let head = ring^.head;\n  let cap = ring^.cap;\n  let pages = paged^.pages.len;\n  let len = paged^.len;\n  return head;\n}\n";
+    with_state_of(items, "counted", |kept, state| {
+        let [head, cap, pages, len] = [0, 1, 2, 3].map(|at| bound(kept, state, at));
+        assert_eq!(
+            state.bound_beside(head).expect("a value"),
+            Some((CheckedMeasure::Head, cap)),
+            "ring^.cap beside ring^.head"
+        );
+        assert_eq!(state.bound_beside(cap).expect("a value"), None, "ring^.cap");
+        assert_eq!(
+            state.bound_beside(pages).expect("a value"),
+            Some((CheckedMeasure::Pages, len)),
+            "paged^.len beside paged^.pages.len"
+        );
+        let capacity = state.bound_beside(len).expect("a value");
+        assert!(
+            matches!(capacity, Some((CheckedMeasure::Length, _))),
+            "paged^.cap beside paged^.len: {capacity:?}"
+        );
     });
 }
 

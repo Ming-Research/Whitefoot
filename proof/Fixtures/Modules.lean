@@ -1,6 +1,6 @@
 import Fixtures.Select
 import Fixtures.GraphReader
-import Whitefoot.ModuleInputs
+import Whitefoot.ExpansionLimit
 
 /-!
 # Probes of chapter 5's judgments on conformance cases

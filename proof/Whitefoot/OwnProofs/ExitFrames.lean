@@ -48,7 +48,7 @@ def rootTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
   At u _ _ g _ := RootAligned R u g
   Wait _ _ _ _ _ := True
   Closed _ := True
-  keep hk k := fun fn j b a pt hb ha => (k fn j b a pt hb ha).keep (hk _ List.mem_cons_self).1
+  keep hk _ k := fun fn j b a pt hb ha => (k fn j b a pt hb ha).keep (hk _ List.mem_cons_self).1
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial

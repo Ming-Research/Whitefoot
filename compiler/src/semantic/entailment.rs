@@ -537,6 +537,10 @@ pub(crate) struct PermissionEvidence {
     /// For each planned separation query, in plan order, the latest statement
     /// before its first whose fact its proof rests on.
     pub(crate) separation_reliance: Vec<Option<Reliance>>,
+    /// For each planned separation query, in plan order, what its proof rests
+    /// on in each block around its pair's whose statement holding the pair
+    /// can overlap others: the latest statement before that one.
+    pub(crate) separation_enclosing: Vec<Vec<Reliance>>,
     /// For each counted loop, by its `for_stmt` node, the first body
     /// obligation or certificate inside that rests on a fact another
     /// iteration establishes.
@@ -556,6 +560,7 @@ impl PermissionEvidence {
         let mut evidence = Self {
             separations: separations.iter().map(|proof| proof.discharged).collect(),
             separation_reliance: vec![None; separations.len()],
+            separation_enclosing: vec![Vec::new(); separations.len()],
             separation_iterations: vec![BTreeMap::new(); separations.len()],
             ..Self::default()
         };

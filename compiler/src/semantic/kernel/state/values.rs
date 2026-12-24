@@ -31,7 +31,7 @@ pub(crate) enum Step {
     Deref,
     /// An element at an integer offset.
     Index(ValueId),
-    /// The entry a shared map's key selects [SHARE-1]: a subscript that is no
+    /// The entry a shared map's key selects [TYPE-12]: a subscript that is no
     /// integer.
     Key(ValueId),
     /// The run of a shared map's entries one formation of `&m^[ks]` selects

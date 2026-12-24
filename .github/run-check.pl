@@ -265,7 +265,10 @@ sub check_budget {
         printf "== BUDGET %s: %.1f s of %d s (%s) ==\n", $label, $elapsed, $budget, $host;
         return;
     }
-    warn "== OVER BUDGET: " . lc($kind) . ": $verdict ==\n";
+    # No overrun fails a job, so the line says `report-only` of every one; the
+    # record keeps the entry's type, which the verdict reads.
+    my $word = $kind eq 'ENFORCED' ? 'report-only' : lc($kind);
+    warn "== OVER BUDGET: $word: $verdict ==\n";
     record_budget($kind, $verdict);
 }
 
@@ -423,6 +426,14 @@ sub budget_verdict {
             push @record_faults, $@;
         }
         push @record_faults, pending_budget_records($record);
+    }
+    # A verdict over records that name no stage has held nothing to a budget,
+    # and saying that every stage was within it would pass a job that timed
+    # none.
+    if (!@entries && !@record_faults && !grep { -s "$_.stages" } @_) {
+        print "== STAGE TIMING COLLECTION FAILED ==\n";
+        print "@_: no stage was recorded\n";
+        exit 1;
     }
     if (!@entries && !@record_faults) {
         print "time budgets: every recorded stage finished within its budget\n";

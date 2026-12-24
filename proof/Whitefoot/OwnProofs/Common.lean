@@ -74,6 +74,16 @@ theorem reaches_invariant [Code C P] {c : C} {env : Env} (Q : Machine P → Prop
     | step m m' m'' s hs _ ih => exact fun hr0 hq => ih (hr0.tail hs) (hstep m m' s hr0 hq hs)
   exact key h (Reaches.refl m₀) h0
 
+/-- A run ends where it starts or in a last step. -/
+theorem Reaches.last [Code C P] {c : C} {env : Env} {a m : Machine P} (path : Reaches c env a m) :
+    m = a ∨ ∃ (u : Machine P) (src : StepSource), Reaches c env a u ∧ stepAt c env u src = some m := by
+  induction path with
+  | refl => exact .inl rfl
+  | step a b d src first _ ih =>
+    rcases ih with rfl | ⟨u, src', reach, last⟩
+    · exact .inr ⟨a, src, .refl _, first⟩
+    · exact .inr ⟨u, src', .step _ _ _ _ first reach, last⟩
+
 /-- A value whose release does no work holds no handle. -/
 theorem Owned.handles_nil_of_releaseWork {v : Owned} (h : v.releaseWork = false) : v.handles = [] := by
   unfold Owned.releaseWork at h
@@ -329,21 +339,6 @@ theorem OwnProgram.sequential_node {prog : OwnProgram Ty} {fn j : Nat} {b : Body
   have h1 := List.all_eq_true.mp hseq b (List.mem_of_getElem? hb)
   have h2 := List.all_eq_true.mp h1 node (List.mem_of_getElem? hn)
   intro e he
-  cases hc : e.concurrent with
-  | false => rfl
-  | true =>
-    have hany : node.evs.any Ev.concurrent = true := List.any_eq_true.mpr ⟨e, he, hc⟩
-    rw [hany] at h2
-    cases h2
-
-omit [DecidableEq Ty] in
-/-- No event of a program that runs no concurrent event is one. -/
-theorem OwnProgram.sequential_mem {prog : OwnProgram Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
-    (hseq : prog.sequential = true) (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs) :
-    e.concurrent = false := by
-  unfold OwnProgram.sequential at hseq
-  have h1 := List.all_eq_true.mp hseq b hb
-  have h2 := List.all_eq_true.mp h1 node hn
   cases hc : e.concurrent with
   | false => rfl
   | true =>
@@ -834,18 +829,7 @@ theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc
     CapturesKept c env tc pr prog nodeOf val := by
   unfold RealizesProgram at h
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
-  exact hk.1
-
-/-- The conjunct of `RealizesProgram` that keeps live, at every machine an
-execution reaches, the objects its strands' atomic statements hold or have
-begun on (`StatementObjectsLive`). -/
-theorem statementObjectsLive_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
-    {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
-    StatementObjectsLive c env := by
-  unfold RealizesProgram at h
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
-  exact hk.2
+  exact hk
 
 /-! ## Valuations that agree on the symbols read -/
 

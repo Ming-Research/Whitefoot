@@ -928,7 +928,7 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
           obtain ⟨ob, found, dead⟩ := ExitHistory.pendingObjectsEnded reach st mem
             (⟨ObjKind.root .shared o, []⟩ : Place) walk .shared o (by rw [hp]; exact List.mem_cons_self) rfl
           obtain ⟨ob', found', alive⟩ :=
-            statementObjectsLive_of_realizes reach.1 m reach.2.2.1 y hy o (.inl read)
+            reach.statementsLive y hy o (.inl read)
           rw [found] at found'
           obtain rfl := Option.some.inj found'
           rw [dead] at alive
@@ -1099,7 +1099,7 @@ theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R 
 /-- At every machine of an agreed run the key sets each frame's arguments
 depend on are live, and no place a frame writes on its return covers one of a
 frame below it. -/
-theorem keysHeld {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) :
+theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
     KeysHeld R m := by
   induction run with
   | start _ _ =>
@@ -1111,7 +1111,7 @@ theorem keysHeld {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun 
     obtain ⟨_, _, _, root, _⟩ := Machine.start_root?_some saved
     cases root
   | @step m m' src run step _ _ old =>
-    have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
+    have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → KeysHeld R x → KeysHeld R y := by
       intro x y hs ht held z hz
       rw [hs] at hz
@@ -1129,11 +1129,11 @@ theorem keysHeld {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun 
         · exact (Option.some.inj next).symm
         · cases next
       rw [eq]
-      exact carry (x := u) rfl rfl (step_keys here run old hu)
+      exact carry (x := u) rfl rfl (step_keys here run (old here) hu)
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
-      exact carry hs ht old
+      exact carry hs ht (old here)
 
 /-- On entry to a row the key sets each reference parameter was passed with are
 held [PRE-1]. The row keeps them (`RowShape.entry_keys_kept`), so they are held

@@ -136,7 +136,8 @@ def edgesAt (s : Site) (roots : List Argument) (sources : List (Argument × Site
   let (nodes, rows) := ShareCommon.shareCommon' (ArgumentTable.order roots, sources)
   nodes.flatMap fun a => (origins rows s a).filterMap fun o => application s o a
 
--- spec FN-6 fa5e69e93f85fae1
+-- spec FN-6 e18573e4a8c7c598
+-- spec FN-6 a9f8b326674d95fb
 /-- Keep each semantic application once per supplying occurrence.
 Equal arguments at different positions share their computation. -/
 def edgesOf (sc : NameScope) : List Edge :=

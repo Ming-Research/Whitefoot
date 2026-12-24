@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 
 use super::derive::Outcome;
+use super::derive::instances::Ceiling;
 use super::state::compare::{Answer, position, stored};
 use super::state::sides::{Shared, Side};
 use super::state::values::{Condition, Step, ValueId};
@@ -25,9 +26,10 @@ use crate::semantic::places::WindowPart;
 /// no point, in one state.
 pub(crate) type Posed = ((Condition, (u8, u8)), Vec<(u8, Point)>);
 
-/// What each condition posed so far comes to.
+/// What each condition posed so far comes to, with the ceiling a problem
+/// over one exceeds [DER-2].
 #[derive(Default)]
-pub(crate) struct Answers(HashMap<Posed, Answer>);
+pub(crate) struct Answers(HashMap<Posed, (Answer, Option<Ceiling>)>);
 
 impl Answers {
     /// What `condition`, its operand groups of the iterations `copies`, comes
@@ -38,7 +40,7 @@ impl Answers {
         (condition, copies): (Condition, (u8, u8)),
         reached: &[(u8, Point)],
         judge: impl FnOnce(&Posed) -> Result<Option<Outcome>, StateFailure>,
-    ) -> Result<Answer, StateFailure> {
+    ) -> Result<(Answer, Option<Ceiling>), StateFailure> {
         // The groups of these two relations trade places, so each is one
         // problem in both orders.
         let posed = match (condition, copies) {
@@ -57,10 +59,10 @@ impl Answers {
         #[cfg(test)]
         place_graph::counted::add(0, 1);
         let answer = match judge(&key)? {
-            Some(Outcome::Proved) => Answer::Fails,
-            Some(Outcome::Refuted) => Answer::Holds,
-            Some(Outcome::OverCeiling(_)) => Answer::OverCeiling,
-            Some(Outcome::Open { .. }) | None => Answer::Open,
+            Some(Outcome::Proved) => (Answer::Fails, None),
+            Some(Outcome::Refuted) => (Answer::Holds, None),
+            Some(Outcome::OverCeiling(ceiling)) => (Answer::OverCeiling, Some(ceiling)),
+            Some(Outcome::Open { .. }) | None => (Answer::Open, None),
         };
         self.0.insert(key, answer);
         Ok(answer)

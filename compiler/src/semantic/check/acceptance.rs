@@ -1018,29 +1018,6 @@ impl<'unit> TypeContext<'unit> {
             } else {
                 repairs::atomic_exit_invariant(&case)
             };
-            // [REL-6] under the draft's rules, the state's invariant a block
-            // that rebinds its binding leaves unproved is an instance of the
-            // type invariant's relation owed at the edge leaving the block
-            // and not derived; the relation is one comparison, so its first
-            // atom not derived is the instance.
-            if rebound.is_some() && self.declarations.rule_set() == crate::RuleSet::Draft {
-                return Ok(SemanticIssue {
-                    rule: SemanticRule::Rel6,
-                    location,
-                    kind: SemanticIssueKind::UndischargedRelation {
-                        place: crate::RelationPlace::TypeInvariant,
-                        clause: requires_clause,
-                        instance: outcome.rendered_goal.clone(),
-                        atom: outcome.rendered_goal.clone(),
-                        disposition: match disposition {
-                            crate::CallRequirementDisposition::Refuted => crate::DerivedDisposition::Refuted,
-                            crate::CallRequirementDisposition::Unproved => crate::DerivedDisposition::Unproved,
-                        },
-                        mechanical_fix,
-                    },
-                    request: None,
-                });
-            }
             return Ok(SemanticIssue {
                 rule,
                 location,
