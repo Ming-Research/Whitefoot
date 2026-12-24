@@ -275,8 +275,7 @@ theorem child {q d : Place} {a : StepR Ty} {z : Sel}
   | measure i =>
     right; left
     obtain rfl := Option.some.inj sel
-    simp only [RowEdit.parentFits, Bool.and_eq_true] at parent
-    obtain ⟨t, base⟩ := Option.isSome_iff_exists.mp parent.1
+    obtain ⟨t, base, _⟩ := any_witness parent
     exact ⟨i, t, rfl, List.mem_singleton.mp member, base⟩
   | index t j | range t lo hi | page t j | segAll t =>
     right; right

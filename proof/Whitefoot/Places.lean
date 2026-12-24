@@ -349,8 +349,9 @@ below a step that selected elements over such a type (`elemsDistinct`): their
 offsets do not tell their slots apart, and every row that admits a range, a
 page, a segment, `all` or a window's parts has an injective cell [TYPE-12,
 REF-4]. A measure overlaps the slots
-unless it names a word before them (`Layout.slots`), as a descriptor word
-does. -/
+only if it names the part that holds them (`Layout.slots`): a descriptor word
+and the boundaries of a run of segments (`Layout.bounds`) are other parts of
+the storage. -/
 def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a b : StepR Ty) :
     PosV :=
   if a == b then .identical else
@@ -373,8 +374,8 @@ def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a
   | .range _ lo hi, .part _ w => partRange pr base w lo hi
   | .part _ w, .page .. => partPage w
   | .page .., .part _ w => partPage w
-  | .measure m, b => if b.isSlot && decide (m < Layout.slots) then .separates else .overlaps
-  | a, .measure m => if a.isSlot && decide (m < Layout.slots) then .separates else .overlaps
+  | .measure m, b => if b.isSlot && decide (m ≠ Layout.slots) then .separates else .overlaps
+  | a, .measure m => if a.isSlot && decide (m ≠ Layout.slots) then .separates else .overlaps
   | _, _ => .overlaps
 
 -- spec OWN-7 f2510f5e31821558

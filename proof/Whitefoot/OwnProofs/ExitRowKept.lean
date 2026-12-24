@@ -58,8 +58,7 @@ theorem root_class {d : RowRun C P Ty} (x : RowAccess d) (nr : x.access.kind ≠
         dsimp only at hys
         subst hys
         obtain ⟨q, fits, rfl⟩ := RowKept.fresh_measure hsel
-        simp only [RowEdit.parentFits, Bool.and_eq_true] at fits
-        obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp fits.1
+        obtain ⟨t, ht, _⟩ := any_witness fits
         have place : x.access.place = q.below [i] := by
           simpa [Sel.places] using List.contains_iff_mem.mp mem
         have hrt : d.R.rootTy d.st.frames x.before q.root ≠ none := by

@@ -328,8 +328,19 @@ theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses kw c a p).head? = 
           · exact word rfl _ _
           · exact words rfl _ _ _ _ h
         | segment t i =>
+          simp only [hs, List.mem_append] at inside
+          rcases inside with h | h
+          · exact sym i (by simp [StepR.syms]) h
+          · split at h
+            · rw [List.mem_singleton.mp h]
+              exact word rfl _ _
+            · cases h
+        | segAll t =>
           simp only [hs] at inside
-          exact sym i (by simp [StepR.syms]) inside
+          split at inside
+          · rw [List.mem_singleton.mp inside]
+            exact word rfl _ _
+          · cases inside
         | key i =>
           simp only [hs, keyAccesses, Body.keyVar?] at here
           cases found : c.body.syms.find? (·.1 == i) with
@@ -817,9 +828,10 @@ section Store
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {val : Valuation}
 
 omit [DecidableEq Ty] in
-/-- Each descriptor word of a storage that is there exists and holds a value. -/
+/-- Each descriptor word of a storage that is there, and the boundaries of a
+run of segments, exist and hold a value. -/
 theorem word_there {q : Place} {S : Ty} {i : Nat} (good : FormedFit.Good tc s rt [] q)
-    (base : RowEdit.storageAt tc s rt q = some S) (lt : i < Layout.slots) :
+    (base : RowEdit.storageAt tc s rt q = some S) (beside : tc.partBeside S i = true) :
     s.placeExists (q.below [i]) = true ∧ s.holds (q.below [i]) = true := by
   obtain ⟨ty, plain, e, he⟩ := RowEdit.storage_facts base
   obtain ⟨pq, fit⟩ := good S ty
@@ -827,30 +839,45 @@ theorem word_there {q : Place} {S : Ty} {i : Nat} (good : FormedFit.Good tc s rt
   simp only [exemptUnder, List.filterMap_nil] at hf
   simp only [Bool.or_eq_false_iff] at plain
   obtain ⟨hp, tag, ps, rfl⟩ := FitEdit.agg_of_fit plain.1 plain.2 hf
-  have words : ∃ w0 w1 w2 rest, ps = .full w0 (.full w1 (.full w2 rest)) := by
+  have early : ∀ {w0 w1 w2 : Owned} {rest : Parts}, i < Layout.slots →
+      ∃ w, (Parts.full w0 (.full w1 (.full w2 rest))).get? i = some (some w) := by
+    intro w0 w1 w2 rest lt
+    have bound : i < 3 := lt
+    rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl
+    · exact ⟨w0, rfl⟩
+    · exact ⟨w1, rfl⟩
+    · exact ⟨w2, rfl⟩
+  simp only [TypeCells.partBeside, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+    Bool.not_eq_true', beq_iff_eq] at beside
+  have part : ∃ w, ps.get? i = some (some w) := by
     simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
       Bool.and_eq_true, he] at hf
     have body := hf.2
     cases hk : tc.keyed S with
     | true =>
+      have lt : i < Layout.slots := by
+        rcases beside with lt | ⟨⟨_, no⟩, _⟩
+        · exact lt
+        · rw [hk] at no
+          cases no
       simp only [hk, ↓reduceIte] at body
       split at body
-      · exact ⟨_, _, _, _, rfl⟩
+      · exact early lt
       · cases body
     | false =>
       simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, eq⟩ := window_form body.1
+      have shape := body.1
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rest, eq⟩ := window_form shape
       cases eq
-      exact ⟨_, _, _, _, rfl⟩
-  obtain ⟨w0, w1, w2, rest, rfl⟩ := words
-  have bound : i < 3 := lt
-  have part : ∃ w, (Parts.full w0 (.full w1 (.full w2 rest))).get? i = some (some w) := by
-    rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl
-    · exact ⟨w0, rfl⟩
-    · exact ⟨w1, rfl⟩
-    · exact ⟨w2, rfl⟩
+      rcases beside with lt | ⟨⟨seg, _⟩, rfl⟩
+      · exact early lt
+      · obtain ⟨⟨_, _, after⟩, _⟩ := window_iff.mp shape
+        cases rest with
+        | nil => simp [afterSlots, seg] at after
+        | vacant r => simp [afterSlots] at after
+        | full b r => exact ⟨b, rfl⟩
   obtain ⟨w, hw⟩ := part
-  refine ⟨FormedFit.child_exists pq hg (by simp only [Parts.length]; omega), ?_⟩
+  refine ⟨FormedFit.child_exists pq hg (StateProof.get?_lt _ _ _ hw), ?_⟩
   simp [Store.holds, RowHeldFit.get_part hg hw]
 
 /-- A place resolved from a root that is there, at the type written, exists
@@ -902,12 +929,11 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
       split at one
       · cases z with
         | one q =>
-          simp only [RowEdit.parentFits, Bool.and_eq_true, decide_eq_true_eq] at parent
-          obtain ⟨S, hS⟩ := Option.isSome_iff_exists.mp parent.1
+          obtain ⟨S, hS, beside⟩ := any_witness parent
           simp only [selStep, Option.some.injEq] at one
           subst one
           rw [List.mem_singleton.mp mem]
-          exact word_there (goods q (List.mem_singleton_self q)) hS parent.2
+          exact word_there (goods q (List.mem_singleton_self q)) hS beside
         | elems b es => simp [selStep] at one
       · cases one
     · cases one
