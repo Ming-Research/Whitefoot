@@ -324,8 +324,11 @@ impl<'t> Substitution<'t> {
         for name in names(text) {
             let rest = &text[name.end..];
             let mut end = name.end;
-            // A value that is a whole subscript needs no parentheses there.
-            let alone = text[..name.start].ends_with('[') && rest.starts_with(']');
+            // A value that is a whole subscript or a whole argument needs no
+            // parentheses there.
+            let before = &text[..name.start];
+            let alone = before.ends_with('[') && rest.starts_with(']')
+                || before.ends_with(['(', ' ']) && before.trim_end().ends_with(['(', ',']) && rest.starts_with([',', ')']);
             let factor = |value: String| {
                 if alone { value } else { super::payloads::grouped(value) }
             };

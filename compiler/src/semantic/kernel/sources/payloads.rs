@@ -955,12 +955,36 @@ pub(crate) fn name_reads(
         let entry = entry.map(|at| (at, &mut at_entry));
         for (at, evaluated) in std::iter::once((point, &mut at_point)).chain(entry) {
             let binder = Binder::Body { at, results: None };
+            if matches!(read.root, Root::Apply(_)) && !written_in_present(state, binder, &read, text)? {
+                continue;
+            }
             if let Some(value) = binder.resolve_in(state, &read, evaluated)? {
                 walk.named.entry((value, at)).or_insert_with(|| text.clone());
             }
         }
     }
     Ok(())
+}
+
+/// Whether `text`, which writes the operation `read` applies, names it by the
+/// state at `binder`'s point: each value it is over holds there what it held
+/// at the version the relation reads.
+fn written_in_present(state: &mut State<'_>, binder: Binder<'_>, read: &Read, text: &str) -> Result<bool, StateFailure> {
+    if text.contains("entry(") {
+        return Ok(false);
+    }
+    let mut reads = Vec::new();
+    read_reads(read, &mut reads);
+    for below in reads.iter().filter(|below| below.version == Version::Entry) {
+        let present = Read {
+            version: Version::AtPoint,
+            ..below.clone()
+        };
+        if binder.resolve(state, below)? != binder.resolve(state, &present)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Keeps, for a goal of the call `formed` guards, the text of each value the

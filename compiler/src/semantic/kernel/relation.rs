@@ -48,7 +48,7 @@ use super::number::Num;
 pub(crate) use equality::{NoParts, Part, Parts, equality_parts};
 pub(crate) use form::{
     Arguments, CallForm, Connective, Env, Literal, Name, Operand, Selected, StepForm, Subscript,
-    Unanswered, WrittenText, form_atoms, form_with_text, forms_value, written_comparison,
+    Unanswered, Untyped, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };
 pub(crate) use shared::Shared;
 
@@ -666,6 +666,13 @@ pub(crate) enum FormationFailure {
     /// by an element or a measure, which TYPE-7 rejects at the complete
     /// place.
     Preceded { node: NodePath, rule: &'static str },
+    /// An operation's operands or written type arguments meet no row of its
+    /// family [OP-7]: at the operation, or at the operand whose type is not
+    /// the row's, with the type the row takes there and the operand's.
+    Untyped {
+        node: NodePath,
+        operand: Option<(CheckedType, CheckedType)>,
+    },
     /// A compiler limit, never a source verdict.
     Unsupported { node: NodePath, limit: Limit },
     /// The canonical tree or the environment broke an invariant: a compiler

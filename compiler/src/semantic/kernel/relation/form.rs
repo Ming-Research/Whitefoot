@@ -88,9 +88,28 @@ pub(crate) enum Unanswered {
     /// A rule the draft defines before REL-5 rejects the form at this node
     /// [DIAG-4].
     Preceded(&'static str),
+    /// An operation's operands or written type arguments meet no row of its
+    /// family [OP-7].
+    Untyped(Untyped),
     /// The environment's own state broke an invariant: a compiler failure,
     /// never a source verdict.
     Malformed,
+}
+
+/// How an operation as written meets no row of its family [OP-7].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Untyped {
+    /// Too few operands, or types no row takes.
+    Row,
+    /// An operand beyond the row's, at this position.
+    Extra(usize),
+    /// The operand at `position` has the type `found` where the row takes
+    /// `expected`.
+    Operand {
+        position: usize,
+        expected: CheckedType,
+        found: CheckedType,
+    },
 }
 
 impl From<Refusal> for Unanswered {
@@ -222,6 +241,9 @@ pub(crate) fn form_with_text(
     if former.binder.is_some() && !former.binder_read {
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
+    if let Formed::Plain(relation) = &formed {
+        former.note_applications(relation).map_err(|failure| failure.at(env.tree(), node))?;
+    }
     *text = WrittenText {
         type_bound: former.written_bound.map(Box::new),
         reads: former.reads,
@@ -279,9 +301,10 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, F
     })
 }
 
-/// Whether the `define` expression at `node` has a value a relation can name.
-pub(crate) fn forms_value(node: NodeId, env: &dyn Env) -> bool {
-    Former::new(env).define(node, &[]).is_ok()
+/// Why the `define` expression at `node` has no value a relation can name;
+/// `None` where it has one.
+pub(crate) fn value_failure(node: NodeId, env: &dyn Env) -> Option<FormationFailure> {
+    Former::new(env).define(node, &[]).err().map(|failure| failure.at(env.tree(), node))
 }
 
 /// The comparison a step writes at `node`, `affine_expr compare_op
@@ -304,6 +327,7 @@ enum FailureKind {
     Pending(Box<super::PendingRead>),
     Refused(Refusal),
     Preceded(&'static str),
+    Untyped(Option<(CheckedType, CheckedType)>),
     Unsupported(Limit),
     Malformed,
 }
@@ -340,9 +364,23 @@ impl Failure {
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
                 Unanswered::Preceded(rule) => FailureKind::Preceded(rule),
+                Unanswered::Untyped(Untyped::Operand { expected, found, .. }) => {
+                    FailureKind::Untyped(Some((expected, found)))
+                }
+                Unanswered::Untyped(Untyped::Row | Untyped::Extra(_)) => FailureKind::Untyped(None),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
         }
+    }
+    /// The environment's answer for the operation at `node` over the
+    /// operands `written`, at the operand it is about where it is about one.
+    fn unselected(node: NodeId, written: &[NodeId], answer: Unanswered) -> Self {
+        let position = match answer {
+            Unanswered::Untyped(Untyped::Extra(position) | Untyped::Operand { position, .. }) => Some(position),
+            _ => None,
+        };
+        let at = position.and_then(|position| written.get(position)).copied().unwrap_or(node);
+        Self::unanswered(at, answer)
     }
     fn at(self, tree: &SyntaxView<'_>, fallback: NodeId) -> FormationFailure {
         let node = tree
@@ -356,6 +394,7 @@ impl Failure {
             FailureKind::Pending(read) => FormationFailure::Pending(read),
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
             FailureKind::Preceded(rule) => FormationFailure::Preceded { node, rule },
+            FailureKind::Untyped(operand) => FormationFailure::Untyped { node, operand },
             FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
             FailureKind::Malformed => FormationFailure::Malformed { node },
         }
@@ -436,6 +475,9 @@ impl Variants {
 
 struct Former<'env> {
     env: &'env dyn Env,
+    /// Each operation applied so far, by [`Shared::address`], with the call or
+    /// infix expression that writes it.
+    applications: HashMap<usize, (Shared<Application>, NodeId)>,
     /// Each range binder's position, and the integer type its range gives it.
     binders: HashMap<DeclarationId, (u32, CheckedType)>,
     domain: DomainSide,
@@ -482,6 +524,7 @@ impl<'env> Former<'env> {
     fn new(env: &'env dyn Env) -> Self {
         Self {
             env,
+            applications: HashMap::new(),
             binders: HashMap::new(),
             domain: env.domain_side(),
             defines: Vec::new(),
@@ -1170,7 +1213,7 @@ impl Former<'_> {
         let form = self
             .env
             .call(node, &types)
-            .map_err(|answer| Failure::unanswered(node, answer))?;
+            .map_err(|answer| Failure::unselected(node, &atoms, answer))?;
         let operands = self.row_operands(&form, &atoms, operands)?;
         self.applied(node, form, &atoms, operands)
     }
@@ -1188,7 +1231,7 @@ impl Former<'_> {
         let form = self
             .env
             .infix(operator, &types)
-            .map_err(|answer| Failure::unanswered(node, answer))?;
+            .map_err(|answer| Failure::unselected(node, written, answer))?;
         let operands = self.row_operands(&form, written, operands)?;
         self.applied(node, form, written, operands)
     }
@@ -1240,10 +1283,12 @@ impl Former<'_> {
             CallForm::Apply { row, result } => {
                 #[cfg(test)]
                 tallies::add(Tally::Application);
-                let read = computed(Root::Apply(Shared::new(Application {
+                let application = Shared::new(Application {
                     row,
                     operands: self.operands(node, operands)?,
-                })));
+                });
+                self.applications.insert(application.address(), (application.clone(), node));
+                let read = computed(Root::Apply(application));
                 Ok(match self.env.parts(result) {
                     Parts::Integer => Value::Integer(Sum::term(read), result),
                     _ => Value::Place(read, result),
@@ -1419,6 +1464,24 @@ impl Former<'_> {
         {
             let text = self.tree().source_spelling(place)?;
             self.reads.push((read, text));
+        }
+        Ok(())
+    }
+
+    /// Keeps the text of each operation whose result a term of `relation` is,
+    /// as the clause or its `define` applies it.
+    fn note_applications(&mut self, relation: &Relation<Read>) -> Formation<()> {
+        let mut terms = Vec::new();
+        relation_terms(relation, &mut terms);
+        for read in terms {
+            if let Root::Apply(application) = &read.root
+                && read.steps.is_empty()
+                && let Some((_, node)) = self.applications.get(&application.address())
+                && !self.reads.iter().any(|(noted, _)| noted == read)
+            {
+                let text = self.env.tree().source_spelling(*node)?;
+                self.reads.push((read.clone(), text));
+            }
         }
         Ok(())
     }
@@ -1716,6 +1779,24 @@ impl Former<'_> {
             && !self.range_reads.contains(read)
         {
             self.range_reads.push(read.clone());
+        }
+    }
+}
+
+/// The reads the atoms of `relation` are over, those below a read's
+/// subscripts and operands left out.
+fn relation_terms<'r>(relation: &'r Relation<Read>, terms: &mut Vec<&'r Read>) {
+    match relation {
+        Relation::True | Relation::False => {}
+        Relation::Atom(Atom::Compare(compare)) => terms.extend(compare.terms().iter().map(|(read, _)| read)),
+        Relation::Atom(Atom::Domain(domain)) => {
+            terms.extend(domain.operands.iter().flat_map(|operand| &operand.terms).map(|(read, _)| read));
+        }
+        Relation::Not(inner) => relation_terms(inner, terms),
+        Relation::And(parts) | Relation::Or(parts) => {
+            for part in parts {
+                relation_terms(part, terms);
+            }
         }
     }
 }

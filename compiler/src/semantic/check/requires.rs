@@ -21,6 +21,7 @@ use super::super::model::{
 use super::super::{RelationPlace, SemanticUnsupported};
 use super::super::places::{CapturedTerm, CapturedValue};
 use super::super::postcondition::{ParameterDenotation, PostconditionConstantOrigin};
+use super::super::kernel::relation::FormationFailure;
 use super::super::kernel::relation::recording::Site;
 use super::relation_shadow::{RelationSite, recorded, recorded_optional};
 use super::{CheckStop, Checker, ControlCounters, ControlScope, LocalBinding};
@@ -815,7 +816,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// The stop of the first definition of `stopped`, none of which the
     /// active formation formed; it stands as an error where the new formation
     /// does not form the definition either, whose clauses, if any, might not
-    /// say so.
+    /// say so. A definition whose operands no row takes is rejected.
     fn judge_stopped_definitions(
         &self,
         context: FunctionContext<'_, '_>,
@@ -833,11 +834,15 @@ impl<'unit> Checker<'_, 'unit> {
         let mut first = None;
         for (_, expression, stop) in stopped.definitions {
             // A definition that reads an entry state is a postcondition's.
-            if ![Site::Requires, Site::Ensures]
-                .into_iter()
-                .any(|at| self.forms_value_in(site(at), expression))
-            {
-                return Err(CheckStop::Unsupported(stop));
+            let failures = [Site::Requires, Site::Ensures].map(|at| self.value_failure_in(site(at), expression));
+            if failures.iter().all(Option::is_some) {
+                // An operation no row of which takes its operands is a
+                // rejection of the definition itself, named or not [OP-7].
+                let untyped = failures.into_iter().flatten().find_map(|failure| match failure {
+                    FormationFailure::Untyped { node, operand } => Some(self.untyped(&node, operand)),
+                    _ => None,
+                });
+                return Err(untyped.unwrap_or(CheckStop::Unsupported(stop)));
             }
             first = first.or(Some(stop));
         }

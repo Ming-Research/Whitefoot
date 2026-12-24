@@ -502,6 +502,21 @@ pub(crate) enum CheckedConversionMode {
     Nearest,
 }
 
+impl CheckedConversionMode {
+    /// [OP-6] the endpoint domains: wrapping admits integer endpoints only,
+    /// and rounding admits any numeric source with a float destination.
+    pub(crate) const fn takes(self, source: CheckedNumericType, destination: CheckedNumericType) -> bool {
+        const fn integer(endpoint: CheckedNumericType) -> bool {
+            matches!(endpoint, CheckedNumericType::Integer(_) | CheckedNumericType::GenericInteger(_))
+        }
+        match self {
+            Self::Wrap => integer(source) && integer(destination),
+            Self::Nearest => !integer(destination),
+            Self::Exact | Self::Checked | Self::Defined => true,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum CheckedNumericType {
     Integer(IntegerType),
