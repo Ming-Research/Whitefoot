@@ -572,7 +572,7 @@ private theorem EarlierRefs.writeValid {n : Nat} {u : Store} {tr : History} {d :
   obtain ⟨i, last⟩ := recorded r w ts ((view.root r below).trans hw) targets
   rw [ht] at last ⊢
   simp only [Creation.last_push, Creation.written] at last
-  have bound := (selection_targets targets).mp (hr _ (ov_root?_mem hw) below)
+  have bound := (selection_targets targets).mp (hr _ (mem_roots_of_root? hw) below)
   have other (q : Place) (hq : RootBelow n q.root) : q.root ≠ d.root := by
     intro eq
     exact hd (eq ▸ hq)

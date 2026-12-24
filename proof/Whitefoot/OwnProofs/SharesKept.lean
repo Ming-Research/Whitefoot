@@ -526,7 +526,7 @@ def Idle (u : Store) (act : ActId) : Prop :=
 
 theorem Idle.of_empty {act : ActId} (empty : noPreparedRefs u act = true) : Idle u act := by
   intro i held root
-  have ok := List.all_eq_true.mp empty _ (ov_root?_mem root)
+  have ok := List.all_eq_true.mp empty _ (mem_roots_of_root? root)
   cases held with
   | owned v => rfl
   | ref q _ => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok

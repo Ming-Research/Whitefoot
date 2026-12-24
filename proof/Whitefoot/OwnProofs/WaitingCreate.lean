@@ -40,20 +40,6 @@ theorem append_one (t : History) (s a : StrandId) (k : EvKind) :
     Creation.appendEvents t s a [k] = t.push ⟨s, k, a, false⟩ := by
   rw [Creation.append_cons, Creation.append_nil]
 
-theorem lifecycleWrite_ended {P : Type} {m m' : Machine P} {s : StrandId} {holding : List ObjId}
-    {d : Place} {v : Held} (h : lifecycleWrite m s holding d v = .ok m') : m'.ended = m.ended := by
-  simp only [lifecycleWrite] at h
-  split at h
-  · cases h
-    rw [Machine.emit_ended]
-  · cases h
-
-theorem create_ended {P : Type} {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId}
-    {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {d : Place}
-    (h : create m s holding o kind walk value d = .ok m') : m'.ended = m.ended := by
-  simp only [create] at h
-  rw [lifecycleWrite_ended h, Machine.emit_ended]
-
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
   {evs : List RowEvent} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
@@ -187,7 +173,7 @@ theorem state_write {o : ObjId} {ctl : Control P} (reach : R.Reached m)
     · rfl
     · exact List.all_eq_true.mp ranges z (List.mem_filter.mp hz).1
   · intro r x ts hr ht
-    exact StackOrder.refsAfterRow reach run hres (ov_root?_mem hr) ht
+    exact StackOrder.refsAfterRow reach run hres (mem_roots_of_root? hr) ht
 
 theorem below_of_accessible {a : ActId} {k : Nat} {r : Root} (h : ExitFacts.accessible a r)
     (lt : a.2 < k) : RootBelow k r := by

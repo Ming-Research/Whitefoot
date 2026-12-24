@@ -234,7 +234,7 @@ private theorem Closed.get (h : Closed a s) {p : Place} {v : Held} (hp : Before 
     (hg : s.get? p = some v) : Selected a v.sel? := by
   by_cases hq : p.path = []
   · have hr : s.root? p.root = some v := by simpa [Store.get?, hq] using hg
-    exact h _ _ (ov_root?_mem hr) hp
+    exact h _ _ (mem_roots_of_root? hr) hp
   · obtain ⟨_, rfl⟩ := ov_get_deep hq hg
     trivial
 
@@ -248,9 +248,9 @@ private theorem Closed.root (h : Closed a s) {act : ActId} (ha : Le act a) (r : 
     simp only [rootSel]
     split
     · rename_i q he
-      exact h _ _ (ov_root?_mem he) ha
+      exact h _ _ (mem_roots_of_root? he) ha
     · rename_i b es he
-      exact h _ _ (ov_root?_mem he) ha
+      exact h _ _ (mem_roots_of_root? he) ha
     · trivial
 
 /-- A reference parameter's root at a formation reads the store on entry. -/
@@ -264,9 +264,9 @@ private theorem formation_root {entry : Store} (h : Closed a entry) {act : ActId
     simp only [formationStore, rootSel, Store.root?_setRoot_self]
     split
     · rename_i q he
-      exact h _ _ (ov_root?_mem he) ha
+      exact h _ _ (mem_roots_of_root? he) ha
     · rename_i b es he
-      exact h _ _ (ov_root?_mem he) ha
+      exact h _ _ (mem_roots_of_root? he) ha
     · trivial
 
 /-- A step other than a referent step reads no reference. -/
@@ -411,7 +411,7 @@ private theorem inherited_keys {entry : Store} (hk : KeysClosed a entry) {act : 
     | none => simp [inheritedSelector, hs] at h
     | some v =>
       have hq : q ∈ v.selectors := by simpa [inheritedSelector, hs] using h
-      exact hk _ _ (ov_root?_mem hs) ha q hq
+      exact hk _ _ (mem_roots_of_root? hs) ha q hq
   | _ => simp [inheritedSelector] at h
 
 /-- Each key set an argument depends on is inherited from an entry copy or
@@ -439,7 +439,7 @@ private theorem pathSelectors_keys {st : Store} {act : ActId} {prior : String �
     intro y
     cases hg : st.root? (.binding act y) with
     | none => intro q hq; simp at hq
-    | some v => exact hk _ _ (ov_root?_mem hg) ha
+    | some v => exact hk _ _ (mem_roots_of_root? hg) ha
   unfold pathSelectors
   split
   · split
@@ -492,7 +492,7 @@ private theorem resolve_selected {c : Ctx Ty} {now : Store} {act : ActId}
     intro q
     cases hg : now.root? (.binding act q) with
     | none => trivial
-    | some v => exact h _ _ (ov_root?_mem hg) ha
+    | some v => exact h _ _ (mem_roots_of_root? hg) ha
   unfold resolveFormation resolvePlaceWith
   try dsimp only
   split
@@ -938,7 +938,7 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
         obtain ⟨i, hi⟩ := transfer_source hsa hmt read
         rw [hi] at hg
         have lookup : m.store.root? (.binding f.act (tempName "arg" i)) = some v := hg
-        obtain ⟨a, x, eq, tg, keys, strict⟩ := refs _ _ (ov_root?_mem lookup) ts hv
+        obtain ⟨a, x, eq, tg, keys, strict⟩ := refs _ _ (mem_roots_of_root? lookup) ts hv
         obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
         rw [← hbase]
         exact ⟨f.act, y, hr, tg, keys, fun _ => strict (by simp [SelfTransfer.TransferRow.arg_name])⟩
@@ -1476,7 +1476,7 @@ private theorem Refs.object {s : Store} (h : Refs s) {k : ObjKind} {o : ObjId} {
   cases ht : v.targets with
   | none => rfl
   | some ts =>
-    obtain ⟨_, _, eq, _⟩ := h _ _ (ov_root?_mem (r := k.root o) hg) ts ht
+    obtain ⟨_, _, eq, _⟩ := h _ _ (mem_roots_of_root? (r := k.root o) hg) ts ht
     cases k <;> cases eq
 
 private theorem Refs.life {m u : Machine P} {pend : List Pending} {o : ObjId} {recv : Option Place}
@@ -1946,7 +1946,7 @@ theorem destsBelow {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st �
 private theorem Refs.accessible {s : Store} (refs : Refs s) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : s.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) := by
-  obtain ⟨b, y, eq, lim⟩ := refs _ _ (ov_root?_mem hv) ts ht
+  obtain ⟨b, y, eq, lim⟩ := refs _ _ (mem_roots_of_root? hv) ts ht
   obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
   exact lim.roots
 
@@ -1968,7 +1968,7 @@ theorem refsIn {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : Lis
 /-- Only bindings hold references. -/
 theorem refsAt {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : List Place}
     (hv : m.store.root? r = some v) (ht : v.targets = some ts) : ∃ b x, r = .binding b x := by
-  obtain ⟨b, x, e, _⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
+  obtain ⟨b, x, e, _⟩ := (reached h).1 _ _ (mem_roots_of_root? hv) ts ht
   exact ⟨b, x, e⟩
 
 /-- Even a location referring to an entry copy by name, without the
@@ -1982,7 +1982,7 @@ rows and while another strand is running. -/
 theorem parameterRoots {m : Machine P} (h : R.Reached m) (act : ActId) (b : Body Ty) :
     ExitFacts.parameterRoots m.store act b := by
   intro i x t _ name hn v ts hv ht
-  obtain ⟨a, y, eq, lim⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
+  obtain ⟨a, y, eq, lim⟩ := (reached h).1 _ _ (mem_roots_of_root? hv) ts ht
   obtain ⟨ea, ey⟩ := Root.binding.inj eq
   subst a y
   have special : (isEntryName name || isArgName name) = true := by

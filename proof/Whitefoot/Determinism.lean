@@ -340,6 +340,70 @@ theorem Machine.emit_counts (m : Machine P) (y : StrandId) (ks : List EvKind) (o
   unfold Machine.emit
   split <;> rfl
 
+/-- Emitting events does not end an execution. -/
+theorem Machine.emit_ended (n : Machine P) (x : StrandId) (ks : List EvKind) :
+    (n.emit x ks).ended = n.ended := by
+  unfold Machine.emit
+  split <;> rfl
+
+theorem Machine.setCounts_ended (n : Machine P) (o : StrandId) (k : Counts) :
+    (n.setCounts o k).ended = n.ended := rfl
+
+theorem noteClaims_ended : ∀ (accs : List Access) (n : Machine P), (n.noteClaims accs).ended = n.ended
+  | [], _ => rfl
+  | a :: as, n => by
+    have ih := noteClaims_ended as
+    unfold Machine.noteClaims at ih ⊢
+    rw [List.foldl_cons, ih]
+    split <;> (try split) <;> rfl
+
+theorem lifecycleWrite_ended {m m' : Machine P} {s : StrandId} {holding : List ObjId}
+    {d : Place} {v : Held} (h : lifecycleWrite m s holding d v = .ok m') : m'.ended = m.ended := by
+  simp only [lifecycleWrite] at h
+  split at h
+  · cases h
+    rw [Machine.emit_ended]
+  · cases h
+
+theorem create_ended {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId}
+    {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {d : Place}
+    (h : create m s holding o kind walk value d = .ok m') : m'.ended = m.ended := by
+  simp only [create] at h
+  rw [lifecycleWrite_ended h, Machine.emit_ended]
+
+theorem Strand.reach_redirect (st : Strand P) : st.reach.redirect = st.redirect := by
+  unfold Strand.reach
+  split <;> rfl
+
+theorem places_of_accesses {evs : List RowEvent} {a : Access} (h : a ∈ RowEvent.accesses evs) :
+    a.place ∈ RowEvent.places evs := by
+  unfold RowEvent.accesses at h
+  obtain ⟨e, he, hea⟩ := List.mem_filterMap.mp h
+  unfold RowEvent.places
+  apply List.mem_flatMap.mpr
+  refine ⟨e, he, ?_⟩
+  cases e with
+  | access a' v =>
+    simp only [Option.some.injEq] at hea
+    subst hea
+    simp
+  | refBind _ _ _ => simp at hea
+
+/-- What a root of a store holds is an entry of its list of roots. -/
+theorem mem_roots_of_root? {s : Store} {r : Root} {v : Held} (h : s.root? r = some v) :
+    (r, v) ∈ s.roots := by
+  unfold Store.root? at h
+  cases hf : s.roots.find? (·.1 == r) with
+  | none =>
+    rw [hf] at h
+    cases h
+  | some p =>
+    rw [hf] at h
+    have e : p.1 = r := by simpa using List.find?_some hf
+    have ev : p.2 = v := by simpa using h
+    rw [← e, ← ev]
+    exact List.mem_of_find?_eq_some hf
+
 theorem lifecycleWrite_counts {m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) (o : StrandId) : n.counts o = m.counts o := by
   simp only [lifecycleWrite] at ok

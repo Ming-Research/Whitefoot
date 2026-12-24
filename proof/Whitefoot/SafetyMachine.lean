@@ -75,21 +75,7 @@ def EndsOnlyByItsSource : Prop :=
 
 namespace EndOf
 
-theorem emit_ended (n : Machine P) (x : StrandId) (ks : List EvKind) : (n.emit x ks).ended = n.ended := by
-  unfold Machine.emit
-  split <;> rfl
-
-theorem noteClaims_ended : ∀ (accs : List Access) (n : Machine P), (n.noteClaims accs).ended = n.ended
-  | [], _ => rfl
-  | a :: as, n => by
-    have ih := noteClaims_ended as
-    unfold Machine.noteClaims at ih ⊢
-    rw [List.foldl_cons, ih]
-    split <;> (try split) <;> rfl
-
 theorem setStrand_ended (n : Machine P) (st : Strand P) : (n.setStrand st).ended = n.ended := rfl
-
-theorem setCounts_ended (n : Machine P) (o : StrandId) (k : Counts) : (n.setCounts o k).ended = n.ended := rfl
 
 theorem setObj_ended (n : Machine P) (o : ObjId) (ob : Obj) : (n.setObj o ob).ended = n.ended := rfl
 
@@ -103,15 +89,7 @@ theorem lastReturn_ended (n : Machine P) (s : StrandId) (act : ActId) : (n.lastR
   unfold Machine.lastReturn
   split
   · rfl
-  · rw [dropActivation_ended, emit_ended]
-
-theorem lifecycleWrite_ended {m m' : Machine P} {s : StrandId} {holding : List ObjId}
-    {d : Place} {v : Held} (h : lifecycleWrite m s holding d v = .ok m') : m'.ended = m.ended := by
-  simp only [lifecycleWrite] at h
-  split at h
-  · cases h
-    rw [emit_ended]
-  · cases h
+  · rw [dropActivation_ended, Machine.emit_ended]
 
 theorem writePairs_ended {s : StrandId} {holding : List ObjId} :
     ∀ {ws : List (Place × Held)} {m m' : Machine P}, writePairs m s holding ws = .ok m' → m'.ended = m.ended
@@ -123,18 +101,12 @@ theorem writePairs_ended {s : StrandId} {holding : List ObjId} :
       rw [writePairs_ended h, lifecycleWrite_ended hn]
     · cases h
 
-theorem create_ended {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId}
-    {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {d : Place}
-    (h : create m s holding o kind walk value d = .ok m') : m'.ended = m.ended := by
-  simp only [create] at h
-  rw [lifecycleWrite_ended h, emit_ended]
-
 theorem share_ended {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId} {d : Place}
     (h : share m s holding o d = .ok m') : m'.ended = m.ended := by
   simp only [share] at h
   split at h
   · split at h
-    · rw [lifecycleWrite_ended h, emit_ended, setObj_ended]
+    · rw [lifecycleWrite_ended h, Machine.emit_ended, setObj_ended]
     · cases h
   · cases h
 
@@ -147,9 +119,9 @@ theorem endHandle_ended {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Optio
     · cases h
     · split at h
       · cases h
-        rw [emit_ended, setObj_ended]
+        rw [Machine.emit_ended, setObj_ended]
       · cases h
-        rw [emit_ended, setObj_ended]
+        rw [Machine.emit_ended, setObj_ended]
 
 theorem endHandles_ended {s : StrandId} :
     ∀ {os : List ObjId} {m m' : Machine P} {ps : List Pending},
@@ -176,7 +148,7 @@ theorem endOfLife_ended {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Optio
     · split at h
       · split at h
         · cases h
-          rw [emit_ended, setObj_ended]
+          rw [Machine.emit_ended, setObj_ended]
         · cases h
       · split at h
         · cases h
@@ -185,7 +157,7 @@ theorem endOfLife_ended {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Optio
           · split at h
             · cases h
             · cases h
-              simp only [emit_ended, setObj_ended]
+              simp only [Machine.emit_ended, setObj_ended]
 
 theorem release_ended {walk : Owned → List ObjId} {m m' : Machine P} {s : StrandId} {p : Place}
     {ps : List Pending} (h : release walk m s p = .ok (m', ps)) : m'.ended = m.ended := by
@@ -193,20 +165,20 @@ theorem release_ended {walk : Owned → List ObjId} {m m' : Machine P} {s : Stra
   split at h
   · split at h
     · cases h
-      rw [emit_ended]
+      rw [Machine.emit_ended]
     · cases h
-      rw [emit_ended]
+      rw [Machine.emit_ended]
     · rw [endHandles_ended h]
       split
-      · rw [emit_ended]
-      · rw [emit_ended, emit_ended]
+      · rw [Machine.emit_ended]
+      · rw [Machine.emit_ended, Machine.emit_ended]
   · cases h
 
 theorem close_ended {m m' : Machine P} {s : StrandId} {holding : List ObjId} {p d : Place}
     {ps : List Pending} (h : close m s holding p d = .ok (m', ps)) : m'.ended = m.ended := by
   simp only [close] at h
   split at h
-  · rw [endHandle_ended h, emit_ended]
+  · rw [endHandle_ended h, Machine.emit_ended]
   · cases h
   · cases h
 
@@ -216,7 +188,7 @@ theorem beginStatement_ended {m m' : Machine P} {s : StrandId} {o : ObjId}
   split at h
   · split at h
     · cases h
-      rw [emit_ended, setObj_ended]
+      rw [Machine.emit_ended, setObj_ended]
     · cases h
   · cases h
 
@@ -233,7 +205,7 @@ theorem completeStatement_ended {s : StrandId} :
       · cases h
       · rename_i n' q hn'
         cases h
-        rw [completeStatement_ended hn', endHandle_ended hn, emit_ended]
+        rw [completeStatement_ended hn', endHandle_ended hn, Machine.emit_ended]
 
 theorem startMembers_ended {s origin : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach} :
     ∀ (ms : List (P × List (String × Held))) (m : Machine P) (k : Nat),
@@ -241,7 +213,7 @@ theorem startMembers_ended {s origin : StrandId} {site : Nat} {cells : List Cell
   | [], _, _ => rfl
   | (e, args) :: rest, m, k => by
     simp only [startMembers]
-    rw [startMembers_ended rest, emit_ended, setCounts_ended]
+    rw [startMembers_ended rest, Machine.emit_ended, Machine.setCounts_ended]
 
 theorem inOrderMembers_ended {origin : StrandId} {site : Nat} :
     ∀ (ms : List (P × List (String × Held))) (m : Machine P) (k : Nat),
@@ -249,7 +221,7 @@ theorem inOrderMembers_ended {origin : StrandId} {site : Nat} :
   | [], _, _ => rfl
   | (e, args) :: rest, m, k => by
     simp only [inOrderMembers]
-    rw [inOrderMembers_ended rest, setCounts_ended]
+    rw [inOrderMembers_ended rest, Machine.setCounts_ended]
 
 theorem reduceCell_ended {m m' : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
     {cl : Cell} (h : reduceCell m s r acts i cl = .ok m') : m'.ended = m.ended := by
@@ -258,12 +230,12 @@ theorem reduceCell_ended {m m' : Machine P} {s : StrandId} {r : StrandReach} {ac
   · split at h
     · split at h
       · cases h
-      · rw [lifecycleWrite_ended h, emit_ended]
+      · rw [lifecycleWrite_ended h, Machine.emit_ended]
     · cases h
   · split at h
-    · rw [lifecycleWrite_ended h, emit_ended]
+    · rw [lifecycleWrite_ended h, Machine.emit_ended]
     · cases h
-      rw [emit_ended]
+      rw [Machine.emit_ended]
 
 theorem reduceCells_ended {s : StrandId} {r : StrandReach} {acts : List ActId} :
     ∀ {cs : List Cell} {m m' : Machine P} {i : Nat},
@@ -316,7 +288,7 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
            cases h
            first
              | rw [setStrand_ended, lifecycleWrite_ended hw, hm]
-             | rw [setStrand_ended, writePairs_ended hw, dropActivation_ended, emit_ended, hm])
+             | rw [setStrand_ended, writePairs_ended hw, dropActivation_ended, Machine.emit_ended, hm])
         | (cases h
            rw [setStrand_ended, lastReturn_ended, hm])
   | endExecution fn args status => exact .inr ⟨fn, args, status, rfl⟩
@@ -327,7 +299,7 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
   | call entry args dests resume =>
     exfalso; apply hn
     cases h
-    rw [setStrand_ended, setCounts_ended, emit_ended]
+    rw [setStrand_ended, Machine.setCounts_ended, Machine.emit_ended]
     exact hm
   | tail entry args rel =>
     exfalso; apply hn
@@ -337,12 +309,12 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
     · split at h
       · cases h
       · cases h
-        rw [setStrand_ended, setCounts_ended, emit_ended]
+        rw [setStrand_ended, Machine.setCounts_ended, Machine.emit_ended]
         exact hm
   | start entry args dest next walk =>
     exfalso; apply hn
     cases h
-    rw [setStrand_ended, emit_ended, setCounts_ended]
+    rw [setStrand_ended, Machine.emit_ended, Machine.setCounts_ended]
     exact hm
   | join next =>
     exfalso; apply hn
@@ -360,16 +332,16 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
     simp only [applyControl] at h
     split at h
     · cases h
-      rw [setStrand_ended, startMembers_ended, setCounts_ended, hm]
+      rw [setStrand_ended, startMembers_ended, Machine.setCounts_ended, hm]
     · cases h
-      rw [setStrand_ended, emit_ended, inOrderMembers_ended, setCounts_ended, hm]
+      rw [setStrand_ended, Machine.emit_ended, inOrderMembers_ended, Machine.setCounts_ended, hm]
   | create kind walk value dest next =>
     exfalso; apply hn
     simp only [applyControl] at h
     split at h
     · rename_i n' hc
       cases h
-      rw [setStrand_ended, setCounts_ended, create_ended hc, hm]
+      rw [setStrand_ended, Machine.setCounts_ended, create_ended hc, hm]
     · cases h
   | share obj dest next =>
     exfalso; apply hn
@@ -395,7 +367,7 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
       rw [setStrand_ended]
       split
       · exact hm
-      · rw [emit_ended, hm]
+      · rw [Machine.emit_ended, hm]
     · cases h
   | atomicBegin target header next =>
     exfalso; apply hn
@@ -422,14 +394,14 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
     · split at h
       · cases h
       · cases h
-        rw [setStrand_ended, emit_ended, setCounts_ended, hm]
+        rw [setStrand_ended, Machine.emit_ended, Machine.setCounts_ended, hm]
     · split at h
       · cases h
       · rename_i n' hw
         split at h
         · rename_i n'' hd
           cases h
-          rw [setStrand_ended, lifecycleWrite_ended hd, writePairs_ended hw, emit_ended, setCounts_ended, hm]
+          rw [setStrand_ended, lifecycleWrite_ended hd, writePairs_ended hw, Machine.emit_ended, Machine.setCounts_ended, hm]
         · cases h
   | input dest next =>
     exfalso; apply hn
@@ -437,7 +409,7 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
     split at h
     · rename_i n' hc
       cases h
-      rw [setStrand_ended, setCounts_ended, lifecycleWrite_ended hc, hm]
+      rw [setStrand_ended, Machine.setCounts_ended, lifecycleWrite_ended hc, hm]
     · cases h
 
 theorem pendingStep_ended {m n : Machine P} {st : Strand P} {p : Pending} {e : List Effect}
@@ -462,7 +434,7 @@ theorem pendingStep_ended {m n : Machine P} {st : Strand P} {p : Pending} {e : L
     split at h
     · cases h
     · cases h
-      rw [setStrand_ended, dropActivation_ended, emit_ended]
+      rw [setStrand_ended, dropActivation_ended, Machine.emit_ended]
 
 theorem atomicStep_ended {m n : Machine P} {st : Strand P} {o : ObjId} {a : Atomic} {seen : List (Held × Nat)}
     {next : P} {e : List Effect} (h : atomicStep m st o a seen next = .next n e) : n.ended = m.ended := by
@@ -471,7 +443,7 @@ theorem atomicStep_ended {m n : Machine P} {st : Strand P} {o : ObjId} {a : Atom
   all_goals first
     | (cases h; done)
     | (cases h; first
-        | rw [setStrand_ended, emit_ended]
+        | rw [setStrand_ended, Machine.emit_ended]
         | rw [setStrand_ended])
 
 theorem produce_ended {m n : Machine P} {s : StrandId} (h : produceStep env m s = some n) :
@@ -492,7 +464,7 @@ theorem produce_ended {m n : Machine P} {s : StrandId} (h : produceStep env m s 
             rw [hw] at hp
             cases hp
             show k.ended = m.ended
-            rw [writePairs_ended hw, emit_ended]
+            rw [writePairs_ended hw, Machine.emit_ended]
         · cases h
       · cases h
     · cases h
@@ -542,7 +514,7 @@ theorem endsOnlyByItsSource : EndsOnlyByItsSource := by
                     · rename_i store evs ctl hx
                       have start : ((({ m with store } : Machine P).emit st.id
                           (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).ended = none := by
-                        rw [noteClaims_ended, emit_ended]
+                        rw [noteClaims_ended, Machine.emit_ended]
                         exact hm
                       have id : st.id = s := by
                         have := List.find?_some hst
@@ -560,8 +532,8 @@ theorem endsOnlyByItsSource : EndsOnlyByItsSource := by
                       · rename_i n₂ h₂
                         cases hs
                         apply hn
-                        rw [commit_ended, setStrand_ended, dropActivations_ended, emit_ended, joinResults_ended h₂,
-                          reduceCells_ended h₁, emit_ended, hm]
+                        rw [commit_ended, setStrand_ended, dropActivations_ended, Machine.emit_ended, joinResults_ended h₂,
+                          reduceCells_ended h₁, Machine.emit_ended, hm]
                       · cases hs
                     · cases hs
                 · exfalso
@@ -571,7 +543,7 @@ theorem endsOnlyByItsSource : EndsOnlyByItsSource := by
                     · rename_i n₁ h₁
                       cases hs
                       apply hn
-                      rw [commit_ended, setStrand_ended, lifecycleWrite_ended h₁, emit_ended, hm]
+                      rw [commit_ended, setStrand_ended, lifecycleWrite_ended h₁, Machine.emit_ended, hm]
                     · cases hs
                 · exact absurd ((atomicStep_ended hs).trans hm) hn
       · cases h

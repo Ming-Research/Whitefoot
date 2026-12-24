@@ -145,7 +145,7 @@ private theorem selected_root {r : SRoot} {q : Place} (outside : passedRefsOutsi
       | owned | ref => simp [get] at elems
       | range b ps ks =>
         have h : passedOutside act (.binding act (entryName name), .range b ps ks) = true :=
-          List.all_eq_true.mp outside _ (ov_root?_mem get)
+          List.all_eq_true.mp outside _ (mem_roots_of_root? get)
         have hne : (act != act) = false := by simp
         simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
           Bool.false_or, Bool.and_eq_true] at h
@@ -168,7 +168,7 @@ private theorem inherited_apart {q : Place} {r : SRoot} {x : String}
       simp only [inheritedSelector, get, Option.any] at inh
       have hq : q ∈ held.selectors := List.contains_iff_mem.mp inh
       have h : passedOutside act (.binding act (entryName y), held) = true :=
-        List.all_eq_true.mp outside _ (ov_root?_mem get)
+        List.all_eq_true.mp outside _ (mem_roots_of_root? get)
       have hne : (act != act) = false := by simp
       simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
         Bool.false_or, Bool.and_eq_true] at h

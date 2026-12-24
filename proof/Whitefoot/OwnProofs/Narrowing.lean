@@ -338,7 +338,7 @@ private theorem transfer {R : Realized C P Ty} {fn : Nat} {t : Store} {c : Ctx T
         rw [← Held.sel?_of_sameRef ent, Held.sel?_of_sameRef copy] at hq
         exact old e he hw _ (.inr ⟨i, ty, by rw [of.params]; exact hi, rfl⟩) arg ha q hq
   · obtain ⟨ts, ht⟩ := has_targets hq
-    have none := List.all_eq_true.mp empty _ (ov_root?_mem hr)
+    have none := List.all_eq_true.mp empty _ (mem_roots_of_root? hr)
     simp [SelfTransfer.TransferRow.arg_name, ht] at none
 
 variable {R : Realized C P Ty} {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}

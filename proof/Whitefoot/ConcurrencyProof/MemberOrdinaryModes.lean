@@ -52,7 +52,7 @@ theorem Current.reached (cur : Current m u a) {p : Place} (localRoot : Local m a
 theorem copyTransfer (ok : Copies m a.id a.reach) (id : b.id = a.id)
     (redirect : b.redirect = a.redirect) : Copies m b.id b.reach := by
   intro e he
-  rw [Lineage.reachRedirect, redirect, ← Lineage.reachRedirect a] at he
+  rw [Strand.reach_redirect, redirect, ← Strand.reach_redirect a] at he
   rw [id]
   exact ok e he
 

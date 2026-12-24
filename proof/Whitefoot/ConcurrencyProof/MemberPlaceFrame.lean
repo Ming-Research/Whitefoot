@@ -1291,7 +1291,7 @@ theorem Progress.releasePlace (h : Progress b m) (ok : release walk m id p = .ok
   · rename_i v t hg hp
     have hr : m.store.rootExists p.root = true := by
       cases he : m.store.root? p.root with
-      | some x => exact h.roots _ _ (ov_root?_mem he)
+      | some x => exact h.roots _ _ (mem_roots_of_root? he)
       | none => cases ht : p.path <;> simp [Store.get?, ht, he] at hg
     let a : Access := { kind := .consume, place := p }
     have ht := h.put id [.access a] (a := a) hp (h.roots.put hr hp) List.mem_cons_self rfl

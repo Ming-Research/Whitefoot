@@ -289,7 +289,7 @@ theorem Sides.writes (S : Sides a b u v y s t f) : s.writes = t.writes := by
   rw [S.reach]
 
 theorem Sides.redirect (S : Sides a b u v y s t f) : s.redirect = t.redirect := by
-  rw [← Lineage.reachRedirect, ← Lineage.reachRedirect, S.reach]
+  rw [← Strand.reach_redirect, ← Strand.reach_redirect, S.reach]
 
 /-- A new activation of the running origin, begun in both machines. -/
 theorem Sides.begun (S : Sides a b u v y s t f) (args : List (String × Held)) :

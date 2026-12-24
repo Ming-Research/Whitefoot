@@ -688,15 +688,6 @@ theorem Realized.StepFrom.liveBeforeLast (h : R.StepFrom m s st m') {fn j : Nat}
         name ∈ (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs).live :=
   fun g hg hv r hr name hroot => h.1.targetsBeforeLast hb hn ha g hg hv r hr name hroot
 
-theorem noteClaims_ended : ∀ (accs : List Access) (n : Machine P),
-    (n.noteClaims accs).ended = n.ended
-  | [], _ => rfl
-  | a :: as, n => by
-    have ih := noteClaims_ended as
-    unfold Machine.noteClaims at ih ⊢
-    rw [List.foldl_cons, ih]
-    split <;> (try split) <;> rfl
-
 /-- A call's step leaves the machine running. -/
 theorem Realized.StepFrom.callEnded (h : R.StepFrom m s st m') (hp : st.pending = [])
     (hm : st.mode = .run) (hs : st.frames = f :: fs)
@@ -2875,7 +2866,7 @@ theorem RowContext.calleeKeysApart (d : RowContext C P Ty) {entry resume : P} {b
     (d.toRowRun.capturePositions _).2.2.1
   rintro q ⟨x, _, held, root, hq⟩
   have mem : (entryName x.1, held) ∈ bindings := by
-    rcases bindArgs_roots d.store act bindings _ (ov_root?_mem root) with old | ⟨_, _, hz, eq⟩
+    rcases bindArgs_roots d.store act bindings _ (mem_roots_of_root? root) with old | ⟨_, _, hz, eq⟩
     · exact (fresh _ _ old).elim
     · cases eq
       exact hz

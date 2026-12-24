@@ -46,7 +46,7 @@ theorem release_parts {walk : Owned → List ObjId} {q : Place} {pend : List Pen
 theorem clean_activation {t : Store} {a : ActId} (h : (t.activation a).any Held.releaseWork = false) : Clean t a := by
   intro x v root
   have mem : v ∈ t.activation a :=
-    List.mem_filterMap.mpr ⟨(.binding a x, v), ov_root?_mem root, by simp⟩
+    List.mem_filterMap.mpr ⟨(.binding a x, v), mem_roots_of_root? root, by simp⟩
   simpa using List.any_eq_false.mp h v mem
 
 theorem claims_objects : ∀ (as : List Access) (m : Machine P) {o : ObjId} {ob : Obj},

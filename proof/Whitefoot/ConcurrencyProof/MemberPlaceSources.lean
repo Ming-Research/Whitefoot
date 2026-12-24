@@ -2211,12 +2211,6 @@ private theorem accessMember {es : List RowEvent} {a : Access} :
     cases e <;> cases eq
     exact List.mem_map.mpr ⟨_, he, rfl⟩
 
-private theorem operandPlace {es : List RowEvent} {a : Access}
-    (h : a ∈ RowEvent.accesses es) : a.place ∈ RowEvent.places es := by
-  obtain ⟨e, he, eq⟩ := List.mem_filterMap.mp h
-  cases e <;> cases eq
-  exact List.mem_flatMap.mpr ⟨_, he, by simp⟩
-
 private def RowRun (c : C) (env : Env) (m n : Machine P) (t : Strand P) : Prop :=
   ∃ f fs store evs ctl ks, t.frames = f :: fs ∧
     execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl ∧
@@ -2628,7 +2622,7 @@ private theorem sourceRow {start next : Machine P} {k : MemberKey} {st t : Stran
     obtain ⟨p, hp⟩ := ops a mem
     obtain ⟨prior, rest, split⟩ := List.append_of_mem mem
     refine Or.inl ⟨f, fs, store, evs, control, stack, empty, exec, Or.inl
-      ⟨p, prior, rest, hp, loc _ (List.mem_append_left _ (operandPlace mem)), split,
+      ⟨p, prior, rest, hp, loc _ (List.mem_append_left _ (places_of_accesses mem)), split,
         src.2.2.1.1 prior a rest split, ?_⟩⟩
     intro r hr
     apply inTrace

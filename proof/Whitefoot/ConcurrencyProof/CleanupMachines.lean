@@ -482,20 +482,12 @@ theorem alike_setStrand (m : Machine P) {v w : Strand P} (h : v.untimed = w.unti
 
 /-! ## A cleanup step of an execution -/
 
-theorem live_of_step [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : StepSource}
-    (step : stepAt c env m s = some m') : m.ended = none := by
-  cases e : m.ended with
-  | none => rfl
-  | some v =>
-    rw [endedTakesNoStep C P c env m s (by simp [e])] at step
-    cases step
-
 /-- A cleanup step a strand takes is the one `Machine.cleanAt` does, but that
 it counts as a step of the strand. -/
 theorem cleanupStep_cleanAt [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
     (cleans : m.cleansNext s = true) (step : stepAt c env.unordered m (.strand s) = some m') :
     m'.ended = m.ended ∧ m.QuietTo m' ∧ ∃ n, m.cleanAt s = some n ∧ Machine.AlikeButCleanup n m' := by
-  have live := live_of_step step
+  have live := running_of_stepAt step
   unfold Machine.cleansNext at cleans
   cases look : m.strand? s with
   | none => simp [look] at cleans
@@ -596,7 +588,7 @@ theorem heads_along (settle : MachinesSettle P) {n k : Machine P} (path : n.Clea
 theorem cleanupStep_drain (settle : CleanupsSettle) (premises : CleanupPremises c env) {m m' : Machine P}
     (reached : Reaches c env.unordered (Machine.start c) m) {s : StrandId} (cleans : m.cleansNext s = true)
     (step : stepAt c env.unordered m (.strand s) = some m') : Machine.AlikeButCleanup m.drain m'.drain := by
-  have live := live_of_step step
+  have live := running_of_stepAt step
   obtain ⟨ended, _, n, clean, alike⟩ := cleanupStep_cleanAt cleans step
   have ok := (settle.2 C P c env m premises reached live).1
   have ok' := (settle.2 C P c env m' premises (reached.tail step) (ended.trans live)).1
@@ -646,7 +638,7 @@ theorem beside_along (settle : CleanupsSettle) (beside : StepBesideCleanup) (pre
 
 theorem projects (settle : CleanupsSettle) (beside : StepBesideCleanup) : CleanupProjects := by
   intro C P _ c env m m' s premises reached step
-  have live := live_of_step step
+  have live := running_of_stepAt step
   constructor
   · intro cleans
     cases s with
@@ -668,7 +660,7 @@ theorem expands (settle : CleanupsSettle) (beside : StepBesideCleanup) (respect 
   obtain rfl : d' = e := Option.some.inj (step.symm.trans again)
   have live : m.ended = none := by
     obtain ⟨_, _, taken, _⟩ := drainedStep_some.mp step
-    exact ((drain_distinct base).2.symm.trans alike.ended).trans (live_of_step taken)
+    exact ((drain_distinct base).2.symm.trans alike.ended).trans (running_of_stepAt taken)
   obtain ⟨m₁, path, own⟩ := (settle.2 C P c env m premises reached live).2 (· = l.source.concerns)
   obtain ⟨live₁, quiet, same⟩ := cleanupReaches_drain settle premises path reached live
   have reached₁ := Reaches.append reached path.reaches

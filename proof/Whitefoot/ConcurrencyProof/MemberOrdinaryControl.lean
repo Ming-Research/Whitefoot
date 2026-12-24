@@ -65,9 +65,6 @@ theorem counts (r : RowStart m u a f fs) (data : Built m u a v)
       { a with steps := a.steps + 1, frames := { f with point := k } :: fs }) a.id :=
   r.go ((data.stage r.cur.state.index).counts f.origin c started created) data.strands k
 
-theorem setCountsEnded (m : Machine P) (o : StrandId) (c : Counts) :
-    (m.setCounts o c).ended = m.ended := rfl
-
 theorem bind (r : RowStart m u a f fs) (data : Built m u a v)
     (entry : P) (args : List (String × Held)) (dests : List Place) (k : P)
     (loc : RowLocal m a f es (.call entry args dests k)) :
@@ -671,7 +668,7 @@ theorem control {ctl : Control P} {accs : List Access} {out : List Effect}
     split at step
     · cases step
     · cases step
-      rw [setCountsEnded, Machine.emit_ended] at running
+      rw [Machine.setCounts_ended, Machine.emit_ended] at running
       cases running
 
 end RowStart

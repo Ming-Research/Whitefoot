@@ -147,9 +147,9 @@ theorem tracked_unused
   refine ⟨o, ?_, fun r x ts hr ht => ⟨⟨fun q hq => ?_, fun q hq => ?_⟩, logged r x ts hr ht⟩⟩
   · cases hr : u.root? (.state o) with
     | none => rfl
-    | some x => exact (away _ (ov_root?_mem hr) _ (.inl rfl) rfl).elim
-  · exact away (r, x) (ov_root?_mem hr) _ (.inr ⟨q, List.mem_append_left _ (by simpa [ht] using hq), rfl⟩)
-  · exact away (r, x) (ov_root?_mem hr) _ (.inr ⟨q, List.mem_append_right _ (by simp [hq]), rfl⟩)
+    | some x => exact (away _ (mem_roots_of_root? hr) _ (.inl rfl) rfl).elim
+  · exact away (r, x) (mem_roots_of_root? hr) _ (.inr ⟨q, List.mem_append_left _ (by simpa [ht] using hq), rfl⟩)
+  · exact away (r, x) (mem_roots_of_root? hr) _ (.inr ⟨q, List.mem_append_right _ (by simp [hq]), rfl⟩)
 
 theorem Tracked.push (h : Tracked o u t) (e : Event)
     (quiet : ∀ r ts b, e.kind ≠ .refBind r ts b) : Tracked o u (t.push e) := by
@@ -562,7 +562,7 @@ theorem passed {n : String} {x : Held} (hn : (isEntryName n || isArgName n) = tr
     Apart o act name ts x.base := by
   have ha := (h.tracked.refs _ _ ts hx ht).1
   have hp : passedOutside act (.binding act n, x) = true :=
-    List.all_eq_true.mp h.outside _ (ov_root?_mem hx)
+    List.all_eq_true.mp h.outside _ (mem_roots_of_root? hx)
   have self : (act != act) = false := by simp
   simp only [passedOutside, self, hn, Bool.not_true, Bool.false_or, ht,
     Option.getD_some, Bool.and_eq_true, List.all_eq_true] at hp

@@ -232,7 +232,7 @@ private theorem entry_outside {s : Store} {act : ActId} {name : String}
     | none =>
       rcases under with ⟨p, mem, _⟩ | ⟨es, eq⟩ <;> simp [rootSel, hs, ovPlaces] at *
     | some h =>
-      have ok := List.all_eq_true.mp outside _ (ov_root?_mem hs)
+      have ok := List.all_eq_true.mp outside _ (mem_roots_of_root? hs)
       have same : (act != act) = false := by simp
       simp only [passedOutside, same, Bool.not_true, Bool.false_or, ov_isEntryName,
         Bool.true_or, Bool.and_eq_true] at ok
@@ -672,7 +672,7 @@ private theorem inherited_outside {s : Store} {act : ActId} {q : Place} {root : 
     | none => simp [inheritedSelector, hs] at mem
     | some h =>
       have hq : q ∈ h.selectors := by simpa [inheritedSelector, hs] using mem
-      have ok := List.all_eq_true.mp outside _ (ov_root?_mem hs)
+      have ok := List.all_eq_true.mp outside _ (mem_roots_of_root? hs)
       have same : (act != act) = false := by simp
       simp only [passedOutside, same, Bool.not_true, Bool.false_or, ov_isEntryName,
         Bool.true_or, Bool.and_eq_true] at ok

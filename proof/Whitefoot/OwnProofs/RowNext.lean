@@ -1085,7 +1085,7 @@ theorem ranges (old : rangesWellFormed d.m.store = true) : rangesWellFormed d.st
   · exact List.all_eq_true.mp old _ was
   rcases d.at_destination hy hh with ⟨_, _, v, rfl⟩ | ⟨j, _, _, _, hj, _⟩
   · rfl
-  have ok := List.all_eq_true.mp old _ (ov_root?_mem hj)
+  have ok := List.all_eq_true.mp old _ (mem_roots_of_root? hj)
   cases h <;> exact ok
 
 end TransferRow
@@ -1137,7 +1137,7 @@ private theorem rows_apart : rowsApartHeld d.store d.c.body d.act = true := by
 
 private theorem root_mem {s : Store} {a : ActId} {y : String} {h : Held}
     (hh : s.root? (.binding a y) = some h) : Root.binding a y ∈ s.activationRoots a :=
-  List.mem_filterMap.mpr ⟨_, ov_root?_mem hh, by simp⟩
+  List.mem_filterMap.mpr ⟨_, mem_roots_of_root? hh, by simp⟩
 
 private theorem input_root {r : Root} {h : Held} (hm : (r, h) ∈ d.m.store.roots) :
     passedOutside d.act (r, h) = true ∧ rangeHeldOk (r, h) = true := by
@@ -1150,7 +1150,7 @@ private theorem argument_outside {h : Held}
     (hh : d.m.store.root? (.binding d.act (tempName "arg" i)) = some h) :
     (h.targets.getD []).all (outsideAct d.act) = true ∧
       h.support.places.all (outsideAct d.act) = true := by
-  have ho := (d.input_root (ov_root?_mem hh)).1
+  have ho := (d.input_root (mem_roots_of_root? hh)).1
   have ne : (d.act != d.act) = false := by simp
   simp only [passedOutside, TransferRow.arg_name, Bool.or_true, Bool.not_true, ne,
     Bool.false_or, Bool.and_eq_true] at ho
@@ -1166,7 +1166,7 @@ private theorem well_formed : heldWellFormed d.store d.act = true := by
   rcases d.toTransferRow.at_destination hy hh with ⟨_, _, v, rfl⟩ | ⟨j, _, _, _, hj, _⟩
   · simp [passedOutside, Held.targets, Held.support, Held.base, Held.selectors, RefSupport.places, rangeHeldOk]
   have ho := d.argument_outside hj
-  have hr := (d.input_root (ov_root?_mem hj)).2
+  have hr := (d.input_root (mem_roots_of_root? hj)).2
   refine ⟨?_, ?_⟩
   · exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ho))
   · cases h <;> exact hr
@@ -1317,7 +1317,7 @@ private theorem target_fit {q : Place} (ho : outsideAct d.act q = true)
   have root : ∀ r, (d.store.root? r).isSome = true → d.store.rootExists r = true := by
     intro r hr
     obtain ⟨h, hh⟩ := Option.isSome_iff_exists.mp hr
-    exact d.roots r h (ov_root?_mem hh)
+    exact d.roots r h (mem_roots_of_root? hh)
   cases hg : d.store.get? q with
   | none => simp [holdsFitExcept, exemptUnder, hg] at fit
   | some v =>
@@ -1349,7 +1349,7 @@ theorem argument_keys (r : TransferRow P Ty) {rt : Root → Option Ty}
     | ref | range => exact (pair rfl).2
   have hw := before
   simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hw
-  have ho := List.all_eq_true.mp hw.1.2.2.1 _ (ov_root?_mem hh)
+  have ho := List.all_eq_true.mp hw.1.2.2.1 _ (mem_roots_of_root? hh)
   have ne : (r.act != r.act) = false := by simp
   simp only [passedOutside, TransferRow.arg_name, Bool.or_true, Bool.not_true, ne,
     Bool.false_or, Bool.and_eq_true] at ho
@@ -1577,11 +1577,6 @@ theorem agrees : frameAgrees d.c.tc d.val d.store (d.m.afterRow d.s d.store d.es
 end Handoff
 
 end SelfTransfer
-
-theorem Machine.emit_ended {P : Type} (n : Machine P) (x : StrandId) (ks : List EvKind) :
-    (n.emit x ks).ended = n.ended := by
-  unfold Machine.emit
-  split <;> rfl
 
 theorem Machine.emit_walks {P : Type} (m : Machine P) (s : StrandId) (ks : List EvKind) :
     (m.emit s ks).walks = m.walks := by

@@ -634,7 +634,7 @@ omit [Code C P] [DecidableEq Ty] in
 private theorem bound_value {A : ActId} {args : List (String × Held)} {n : String} {v : Held}
     (fresh : u.root? (.binding A n) = none) (h : (bindArgs u A args).root? (.binding A n) = some v) :
     (n, v) ∈ args := by
-  rcases bindArgs_roots u A args _ (ov_root?_mem h) with old | ⟨x, w, mem, eq⟩
+  rcases bindArgs_roots u A args _ (mem_roots_of_root? h) with old | ⟨x, w, mem, eq⟩
   · unfold Store.root? at fresh
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp fresh) _ old
     simp at no

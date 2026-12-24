@@ -69,7 +69,7 @@ theorem written_entry {q : Place} (empty : noPreparedRefs s act = true) (hq : q 
       cases hr : s.root? (.binding act (tempName "arg" i)) with
       | none => simp [hr] at hp
       | some v =>
-        have ok := List.all_eq_true.mp empty _ (ov_root?_mem hr)
+        have ok := List.all_eq_true.mp empty _ (mem_roots_of_root? hr)
         rw [hr] at hp
         obtain ⟨z, hz, _⟩ := heldRowPlaces_target hp
         cases v with

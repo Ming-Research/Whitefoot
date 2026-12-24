@@ -379,20 +379,6 @@ theorem receivesValue_env {env env' : Env} {m : Machine P} {o : StrandId} {ctl :
   | create kind _ _ _ _ => cases kind <;> rfl
   | _ => rfl
 
-theorem places_of_accesses {evs : List RowEvent} {a : Access} (h : a ∈ RowEvent.accesses evs) :
-    a.place ∈ RowEvent.places evs := by
-  unfold RowEvent.accesses at h
-  obtain ⟨e, he, hea⟩ := List.mem_filterMap.mp h
-  unfold RowEvent.places
-  apply List.mem_flatMap.mpr
-  refine ⟨e, he, ?_⟩
-  cases e with
-  | access a' v =>
-    simp only [Option.some.injEq] at hea
-    subst hea
-    simp
-  | refBind _ _ _ => simp at hea
-
 theorem rowSources_of_rowSourcesB {env env' : Env} {m : Machine P} {st : Strand P} {f : Frame P}
     {evs : List RowEvent} {ctl : Control P} (h : rowSourcesB env' m st f evs ctl = true)
     (hin : ctl.readsInputs = false) : RowSources env m st f evs ctl := by
@@ -425,10 +411,6 @@ theorem rowSources_of_rowSourcesB {env env' : Env} {m : Machine P} {st : Strand 
         simp only [Bool.and_eq_true, List.contains_iff_mem] at hsel
         exact And.intro (hout o hsel.1) hsel.2
       | _ => trivial
-
-theorem Strand.reach_redirect (st : Strand P) : st.reach.redirect = st.redirect := by
-  unfold Strand.reach
-  split <;> rfl
 
 theorem Strand.reach_holding_one (st : Strand P) (o : ObjId) :
     ({ st with holding := [o] } : Strand P).reach.holding = [o] := by

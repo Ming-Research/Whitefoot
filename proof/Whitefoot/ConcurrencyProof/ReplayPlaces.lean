@@ -107,10 +107,10 @@ theorem onStack_reached (b : MemberSite P) (z : StrandId) {L : List (Place × Pl
     b.onStack z (t.reached p) = s.reached p := by
   have rt : t.reached p = p.redirectBy (L ++ b.starter.reach.redirect) := by
     show p.redirectBy t.reach.redirect = _
-    rw [Lineage.reachRedirect, child]
+    rw [Strand.reach_redirect, child]
   have rs : s.reached p = p.redirectBy b.starter.reach.redirect := by
     show p.redirectBy s.reach.redirect = _
-    rw [Lineage.reachRedirect, starter]
+    rw [Strand.reach_redirect, starter]
   rw [rt, rs]
   cases hA : L.find? (fun (x, _) => x.covers p) with
   | some x =>

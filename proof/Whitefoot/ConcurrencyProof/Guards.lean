@@ -1050,7 +1050,7 @@ theorem guardChangesOnlyByWrites : GuardChangesOnlyByWrites := by
   have local' : ∀ r ∈ reads, LocalTo [m.store] f.act st.redirect r.place := by
     intro r hr
     have := (stay.2.2.2 m st f fs o h seen next false reads ⟨reach, .refl _⟩ mem mode frames len test).2 r hr
-    rwa [Lineage.reachRedirect] at this
+    rwa [Strand.reach_redirect] at this
   have same : ∀ r ∈ reads, ∀ v, m.store.get? r.place = some v → m'.store.get? r.place = some v := by
     intro r hr v got
     by_cases e : m'.store.get? r.place = m.store.get? r.place

@@ -59,7 +59,7 @@ theorem target_length {s : Store} {act : ActId} {x : String} {v : Held}
     rfl
   | range b es =>
     simp only [heldWellFormed, rangesWellFormed, Bool.and_eq_true] at wf
-    obtain ⟨slots, _⟩ := ov_range_ok (List.all_eq_true.mp wf.2 _ (ov_root?_mem saved))
+    obtain ⟨slots, _⟩ := ov_range_ok (List.all_eq_true.mp wf.2 _ (mem_roots_of_root? saved))
     simp only [Held.targets, Option.getD_some] at hq hz
     obtain ⟨k, rfl⟩ := slots q hq
     obtain ⟨k', rfl⟩ := slots z hz
@@ -194,7 +194,7 @@ theorem temp_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b 
     bindingTyped tc s rt act t (tempName "arg" k) = true := by
   have idx : k < b.params.length := (List.getElem?_eq_some_iff.mp param).1
   have mem : Root.binding act (tempName "arg" k) ∈ s.activationRoots act :=
-    List.mem_filterMap.mpr ⟨_, ov_root?_mem stored, by simp⟩
+    List.mem_filterMap.mpr ⟨_, mem_roots_of_root? stored, by simp⟩
   have ok := List.all_eq_true.mp fit _ mem
   simp only [SelfTransfer.TransferRow.arg_name, Bool.not_true, Bool.false_or, SelfTransfer.Handoff.arg_index idx, stored] at ok
   unfold bindingTyped
@@ -224,7 +224,7 @@ theorem temp_unprepared {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
   cases hr : s.root? (.binding act (tempName "arg" k)) with
   | none => rfl
   | some h =>
-    have ok := List.all_eq_true.mp empty _ (ov_root?_mem hr)
+    have ok := List.all_eq_true.mp empty _ (mem_roots_of_root? hr)
     cases h with
     | owned o => rfl
     | ref q => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok

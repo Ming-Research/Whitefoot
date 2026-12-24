@@ -86,7 +86,7 @@ theorem far {t : Strand P} {p : Place} (plain : ∀ cl ∈ b.cells, cl.cell.outs
   rcases h with ⟨q, _, rfl⟩ | own | no
   · refine .inr fun cl hc => ?_
     obtain ⟨copy, mem⟩ := maps cl hc
-    exact Ordinary.redirectedAway (by rw [Lineage.reachRedirect]; exact mem) (plain cl hc) copies
+    exact Ordinary.redirectedAway (by rw [Strand.reach_redirect]; exact mem) (plain cl hc) copies
   · exact .inl own
   · exact no.elim
 
@@ -109,7 +109,7 @@ theorem copied {u : Machine P} (reach : Reaches c env (Machine.start c) u) :
       · exact ih t was e he
       · exact old e he
       · rcases born.copies e he with inner | ⟨i, eq⟩
-        · rw [Lineage.reachRedirect] at inner
+        · rw [Strand.reach_redirect] at inner
           exact old e inner
         · rw [eq]
           exact ReplaySteps.copyOutside _ _
@@ -174,7 +174,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
     simp [Machine.originOf, get]
   have copies : Ordinary.CopyNames t.reach := by
     intro e he
-    rw [Lineage.reachRedirect] at he
+    rw [Strand.reach_redirect] at he
     exact copied reach t mem e he
   obtain ⟨w, ef, raw⟩ := stepBy_next step
   obtain ⟨live, ⟨t', get', active⟩, room⟩ := stepStrand_next_shape raw
@@ -313,7 +313,7 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
   have good := record.idle empty
   have copies : Ordinary.CopyNames t.reach := by
     intro e he
-    rw [Lineage.reachRedirect] at he
+    rw [Strand.reach_redirect] at he
     exact copied reach t mem e he
   obtain ⟨w, ef, raw⟩ := stepBy_next step
   obtain ⟨live, ⟨t', get', active⟩, room⟩ := stepStrand_next_shape raw
@@ -369,7 +369,7 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
           obtain ⟨copy, mapped⟩ := record.maps cl hc
           obtain ⟨_, _, _, _, _, _, inner⟩ := born.starter now.member
           refine ⟨copy, inner.subset ?_⟩
-          rw [Lineage.reachRedirect, fol.same.redirect]
+          rw [Strand.reach_redirect, fol.same.redirect]
           exact mapped
       · rw [same] at mem'
         exact absurd mem' old

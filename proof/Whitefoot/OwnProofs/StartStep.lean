@@ -435,7 +435,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       exact (clean.bind unborn args).1
     · refine walkFacts_of_closed ?_ ?_ ranges
       · intro r v ts hr ht
-        exact StackOrder.refsAfterRow d.reached d.running d.result (ov_root?_mem hr) ht
+        exact StackOrder.refsAfterRow d.reached d.running d.result (mem_roots_of_root? hr) ht
       · intro a x q hz hq
         exact .inl (elsewhere_of_accessible hz q hq)
     · intro g hg x held hr

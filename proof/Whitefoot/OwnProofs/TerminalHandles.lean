@@ -136,14 +136,6 @@ private structure Roots (live : ObjId → Prop) (fs : List (Frame P)) (s : Store
 
 variable {fs : List (Frame P)} {s s' : Store} {live live' : ObjId → Prop} {n : Nat}
 
-private theorem root_mem {r : Root} {v : Held} (h : s.root? r = some v) : (r, v) ∈ s.roots := by
-  unfold Store.root? at h
-  obtain ⟨⟨r', v'⟩, he, hv⟩ := Option.map_eq_some_iff.mp h
-  have hr : r' = r := by simpa using List.find?_some he
-  subst r'
-  cases hv
-  exact List.mem_of_find?_eq_some he
-
 private theorem Roots.mono {gs : List (Frame P)} (hs : Roots live fs s)
     (hl : ∀ q, live q → live' q) (ha : ∀ a ∈ fs.map Frame.act, a ∈ gs.map Frame.act) :
     Roots live' gs s := by
@@ -191,7 +183,7 @@ private theorem below_put {d : Place} {w : Option Held} (hb : Below n (storeHand
     cases hv : s.root? d.root with
     | none => simp [Store.put, path, hv] at h
     | some v =>
-      have hb' := below_entry hb (root_mem hv)
+      have hb' := below_entry hb (mem_roots_of_root? hv)
       cases v <;> try solve | simp [Store.put, path, hv] at h
       cases w with
       | none =>
@@ -241,7 +233,7 @@ private theorem binding_of_access {a : Access} (hs : Roots live fs s)
     have hm : s.root? (.word o) = none := by
       cases hq : s.root? (.word o) with
       | none => rfl
-      | some z => exact False.elim (hs.entries _ _ (root_mem hq))
+      | some z => exact False.elim (hs.entries _ _ (mem_roots_of_root? hq))
     cases hp : a.place.path <;> simp [Store.get?, hp, h, hm] at hv
   | _ => simp [Access.admitted, h, hk] at ha
 
@@ -587,7 +579,7 @@ private theorem Safe.consume {p : Place} {walk : Owned → List ObjId}
       cases v <;> try solve | simp [Store.put, hv] at hp
       simp only [Store.put, hv] at hp
       obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp hp
-      have old := hr.entries _ _ (root_mem hv)
+      have old := hr.entries _ _ (mem_roots_of_root? hv)
       refine hr.set (r := r) (w := some (.owned u)) ?_
       intro x hx
       cases hx

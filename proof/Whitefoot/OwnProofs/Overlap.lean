@@ -468,20 +468,6 @@ theorem ov_desc_words {st : Store} {q : Place} {n hh c : Nat} (hd : descriptor s
   cases wordAt st q Layout.len <;> cases wordAt st q Layout.head <;> cases wordAt st q Layout.cap <;>
     intro hd <;> simp_all
 
-theorem ov_root?_mem {st : Store} {r : Root} {h : Held} (hr : st.root? r = some h) : (r, h) ∈ st.roots := by
-  unfold Store.root? at hr
-  cases hf : st.roots.find? (·.1 == r) with
-  | none => rw [hf] at hr; cases hr
-  | some e =>
-    rw [hf] at hr
-    have hm := List.mem_of_find?_eq_some hf
-    have hp : e.1 = r := by simpa using List.find?_some hf
-    obtain ⟨e₁, e₂⟩ := e
-    have h₁ : e₁ = r := hp
-    have h₂ : e₂ = h := Option.some.inj hr
-    rw [← h₁, ← h₂]
-    exact hm
-
 /-- Each place of `es` is a slot of the storage at `b`. -/
 def SlotsOf (b : Place) (es : List Place) : Prop := ∀ e ∈ es, ∃ k, e = b.below [Layout.slots, k]
 
@@ -494,7 +480,7 @@ theorem ov_range_ok {r : Root} {b : Place} {es keys : List Place}
 (`rangesWellFormed`). -/
 theorem ov_root_range {st : Store} (hwf : rangesWellFormed st = true) {r : Root} {b : Place}
     {es keys : List Place} (hr : st.root? r = some (.range b es keys)) : SlotsOf b es ∧ es.Nodup := by
-  exact ov_range_ok (r := r) (b := b) (es := es) (keys := keys) (List.all_eq_true.mp hwf _ (ov_root?_mem hr))
+  exact ov_range_ok (r := r) (b := b) (es := es) (keys := keys) (List.all_eq_true.mp hwf _ (mem_roots_of_root? hr))
 
 theorem ov_get_range {st : Store} (hwf : rangesWellFormed st = true) {q b : Place} {es : List Place}
     {keys : List Place} (hg : st.get? q = some (.range b es keys)) : SlotsOf b es ∧ es.Nodup := by
@@ -541,7 +527,7 @@ theorem ov_entry_outside {st : Store} {act : ActId} (hent : passedRefsOutside st
     ∀ q ∈ h.targets.getD [], ∀ m, q.root ≠ .binding act m := by
   intro q hq m hqm
   have h₁ : passedOutside act (.binding act (entryName n), h) = true :=
-    List.all_eq_true.mp hent _ (ov_root?_mem hr)
+    List.all_eq_true.mp hent _ (mem_roots_of_root? hr)
   have h₂ := ov_passedOutside_entry (ov_isEntryName n) h₁
   have h₃ := List.all_eq_true.mp h₂ q hq
   simp [outsideAct, hqm] at h₃

@@ -520,7 +520,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
         exact StatementBindings.fresh_root reach hres
           (fun inside => Nat.lt_irrefl _ ((PlaceFrame.reached reach.2.2.1).2.2.child _ _ inside)) _
       rw [stored] at root
-      rcases bindArgs_roots store _ args _ (ov_root?_mem root) with old | ⟨y, w, mem, eq⟩
+      rcases bindArgs_roots store _ args _ (mem_roots_of_root? root) with old | ⟨y, w, mem, eq⟩
       · unfold Store.root? at none
         have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
         simp at no

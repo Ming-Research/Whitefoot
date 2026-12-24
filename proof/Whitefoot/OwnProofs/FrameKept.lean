@@ -81,7 +81,7 @@ theorem unprepared_same (h : SameMachine s t act) (nd : (t.roots.map (·.1)).Nod
       | true =>
         have root := h n (Creation.arg_reserved arg)
         rw [Store.root?_of_mem nd mem] at root
-        have old := List.all_eq_true.mp empty _ (ov_root?_mem root.symm)
+        have old := List.all_eq_true.mp empty _ (mem_roots_of_root? root.symm)
         simpa [arg] using old
     · simp [ha]
   | _ => rfl
@@ -103,7 +103,7 @@ theorem passed_same (h : SameMachine s t act) (nd : (t.roots.map (·.1)).Nodup)
       | true =>
         have root := h n special
         rw [Store.root?_of_mem nd mem] at root
-        exact List.all_eq_true.mp outside _ (ov_root?_mem root.symm)
+        exact List.all_eq_true.mp outside _ (mem_roots_of_root? root.symm)
     · simp [passedOutside, ha]
   | _ => rfl
 
@@ -350,10 +350,10 @@ private theorem fits (entries : entriesTyped tc s rt b act = true) (old : fitsIn
                 exact now
               simpa [arg, found, same, root, param] using value'
         | ref q =>
-          have ok := List.all_eq_true.mp h.unprepared _ (ov_root?_mem root)
+          have ok := List.all_eq_true.mp h.unprepared _ (mem_roots_of_root? root)
           simp [Held.targets, arg] at ok
         | range o es =>
-          have ok := List.all_eq_true.mp h.unprepared _ (ov_root?_mem root)
+          have ok := List.all_eq_true.mp h.unprepared _ (mem_roots_of_root? root)
           simp [Held.targets, arg] at ok
 
 /-- Only live bindings and argument temporaries hold release work, and no

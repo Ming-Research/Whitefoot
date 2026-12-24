@@ -1059,7 +1059,7 @@ theorem start_rooted {s : Store} {act : ActId} {root : SRoot} {z : Sel} (wf : ra
         | range b' es' =>
           simp only [rootSel, get, Option.some.injEq, Sel.elems.injEq] at hz
           obtain ⟨rfl, rfl⟩ := hz
-          exact rooted_slots rfl (ov_range_ok (List.all_eq_true.mp wf _ (ov_root?_mem get))).1
+          exact rooted_slots rfl (ov_range_ok (List.all_eq_true.mp wf _ (mem_roots_of_root? get))).1
 
 omit [DecidableEq Ty] in
 /-- A target or base a walk's result captures lies under the walk's root. -/

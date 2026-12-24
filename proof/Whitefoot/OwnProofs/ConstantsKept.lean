@@ -265,9 +265,6 @@ theorem Spares.of_trace {m n : Machine P} (eq : n.trace = m.trace) (h : Spares m
   rw [eq] at he
   exact h e he
 
-private theorem trace_append (b : Array Event) (l : List Event) : (b ++ l.toArray).toList = b.toList ++ l := by
-  simp
-
 theorem Spares.emit {m : Machine P} {y : StrandId} {ks : List EvKind} (hs : ∀ k ∈ ks, k.spares)
     (h : Spares m) : Spares (m.emit y ks) := by
   have eq : (m.emit y ks).trace = m.trace ∨ (m.emit y ks).trace =
@@ -279,7 +276,7 @@ theorem Spares.emit {m : Machine P} {y : StrandId} {ks : List EvKind} (hs : ∀ 
   rcases eq with eq | eq
   · exact h.of_trace eq
   · intro e he
-    rw [eq, trace_append] at he
+    rw [eq, Array.toList_append] at he
     rcases List.mem_append.mp he with old | new
     · exact h e old
     · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp new

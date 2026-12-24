@@ -61,7 +61,7 @@ theorem Preserves.history (steps : Preserves c env last)
     obtain ⟨w', hw', kept⟩ := span.strand _ _ ht
     cases Option.some.inj (hw.symm.trans hw')
     apply stable.joining hu hw current
-    rw [← reachRedirect w, kept.inheritReach marked, reachRedirect, same, reachRedirect]
+    rw [← Strand.reach_redirect w, kept.inheritReach marked, Strand.reach_redirect, same, Strand.reach_redirect]
     exact suffix
   · intro u path rest
     obtain ⟨hu, span, active⟩ := middle u path rest

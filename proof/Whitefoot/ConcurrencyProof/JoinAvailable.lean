@@ -978,12 +978,12 @@ private theorem shaped (state : Lineage.State c env m n) {t : Strand P}
   refine state.climb (fun v => Redirects v.reach.redirect ∧ CopyRoots v.id v.reach.redirect)
     ?_ ?_ t get live
   · intro v hv _ ctx
-    rw [Lineage.reachRedirect v, ((state.get hv).within ctx).2]
+    rw [Strand.reach_redirect v, ((state.get hv).within ctx).2]
     exact ⟨⟨by simp, by simp⟩, by simp [CopyRoots]⟩
   · intro v _ _ _ site parent js _ _ wait ih
     have ok := state.get wait.lookup
     obtain ⟨below, longer⟩ := wait.above ok
-    rw [Lineage.reachRedirect v, wait.exact]
+    rw [Strand.reach_redirect v, wait.exact]
     exact extendCopies ih.1 ih.2 below
       (fun pre => by have := Lineage.lengthLe pre; omega) site.cells
 
@@ -1016,12 +1016,12 @@ private theorem under (state : Lineage.State c env m n) (ystill : n.strand? y = 
         refine ⟨v.id, ?_, Lineage.self _, vmember, ?_⟩
         · rw [← same.1]
           exact wait'.listed
-        · rw [Lineage.reachRedirect v, wait'.exact, same.2.1, yreach]
+        · rw [Strand.reach_redirect v, wait'.exact, same.2.1, yreach]
           exact Inherits.first _ _ _
       · obtain ⟨z, hz, zpre, _, inh⟩ := ih above py
         have zv := List.IsPrefix.trans zpre (wait'.above ok).1
         refine ⟨z, hz, zv, vmember, ?_⟩
-        rw [Lineage.reachRedirect v, wait'.exact]
+        rw [Strand.reach_redirect v, wait'.exact]
         exact inh.extend zv site.cells
     · exact (ne eq.symm).elim
 

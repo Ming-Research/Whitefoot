@@ -405,7 +405,7 @@ theorem held_clean {t : Store} (unique : Unique t) {a : ActId}
 theorem clean_held {t : Store} {a : ActId} (h : (t.held a []).any Held.releaseWork = false) {x : String} {v : Held}
     (root : t.root? (.binding a x) = some v) : v.releaseWork = false := by
   have mem : v ∈ t.held a [] :=
-    List.mem_filterMap.mpr ⟨(.binding a x, v), ov_root?_mem root, by simp⟩
+    List.mem_filterMap.mpr ⟨(.binding a x, v), mem_roots_of_root? root, by simp⟩
   simpa using List.any_eq_false.mp h v mem
 
 private theorem drops_store : ∀ (as : List ActId) (t : Store), Unique t →

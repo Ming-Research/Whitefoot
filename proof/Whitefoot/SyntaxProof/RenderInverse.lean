@@ -101,12 +101,6 @@ theorem modeStepFree_cons3 (x y z : Tok) (r : List Tok) :
       (!(x.shape == .lower && y.text == "." && modeWords.contains z.text) && modeStepFree (y :: z :: r)) := by
   first | rfl | simp [modeStepFree]
 
-theorem and_left {a b : Bool} (h : (a && b) = true) : a = true := by
-  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
-
-theorem and_right {a b : Bool} (h : (a && b) = true) : b = true := by
-  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
-
 theorem and_both {a b : Bool} (ha : a = true) (hb : b = true) : (a && b) = true := by
   rw [ha, hb]
   rfl
@@ -123,7 +117,7 @@ theorem modeStepFree_take : ∀ (l post : List Tok), modeStepFree (l ++ post) = 
     have h' : modeStepFree (x :: y :: z :: (r ++ post)) = true := h
     rw [modeStepFree_cons3] at h'
     rw [modeStepFree_cons3]
-    exact and_both (and_left h') (modeStepFree_take (y :: z :: r) post (and_right h'))
+    exact and_both (Bool.and_eq_true_iff.mp h').1 (modeStepFree_take (y :: z :: r) post (Bool.and_eq_true_iff.mp h').2)
 
 theorem modeStepFree_mid {pre mid post : List Tok} (h : modeStepFree (pre ++ mid ++ post) = true) :
     modeStepFree mid = true :=

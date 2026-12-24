@@ -1303,7 +1303,7 @@ theorem entry_outside (d : RowContext C P Ty) {z : Place}
       cases hr : d.m.store.root? (.binding d.f.act (entryName x)) with
       | none => simp [hr] at hin
       | some v =>
-        have h := List.all_eq_true.mp pass _ (ov_root?_mem hr)
+        have h := List.all_eq_true.mp pass _ (mem_roots_of_root? hr)
         have hne : (d.f.act != d.f.act) = false := by simp
         simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
           Bool.false_or, Bool.and_eq_true] at h

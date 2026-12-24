@@ -109,7 +109,7 @@ theorem mem_activationRoots (s : Store) (act : ActId) (r : Root) :
     | word o => simp at hr
   · rintro ⟨n, rfl, hs⟩
     obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hs
-    refine ⟨(.binding act n, v), ov_root?_mem hv, ?_⟩
+    refine ⟨(.binding act n, v), mem_roots_of_root? hv, ?_⟩
     simp
 
 theorem activationRoots (h : SameOn Z s s') (act : ActId) (hact : ∀ n, Z (.binding act n)) (r : Root) :
@@ -137,13 +137,13 @@ theorem all_roots (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup) (nd' : (
     by_cases hz : Z x.1
     · have hr : s.root? x.1 = some x.2 := Store.root?_of_mem nd hx
       have hr' : s'.root? x.1 = some x.2 := by rw [h.root _ hz]; exact hr
-      exact H x (ov_root?_mem hr')
+      exact H x (mem_roots_of_root? hr')
     · exact hf x hz
   · intro H x hx
     by_cases hz : Z x.1
     · have hr' : s'.root? x.1 = some x.2 := Store.root?_of_mem nd' hx
       have hr : s.root? x.1 = some x.2 := by rw [← h.root _ hz]; exact hr'
-      exact H x (ov_root?_mem hr)
+      exact H x (mem_roots_of_root? hr)
     · exact hf x hz
 
 theorem refl (s : Store) : SameOn Z s s := ⟨fun _ _ => rfl, fun _ _ _ => Iff.rfl⟩

@@ -1061,7 +1061,7 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
     have born' : ∀ z ∈ B, Born m x.redirect z := by
       intro z hz
       have b := born z hz
-      rw [Lineage.reachRedirect] at b
+      rw [Strand.reach_redirect] at b
       exact { b with fresh := fun r => b.fresh (back _ r) }
     refine ⟨_, [], [], B, Moved.set w.inv w.mem
       (X := { x with
@@ -1791,7 +1791,7 @@ theorem steps (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
           obtain ⟨X, new, gone, B, moved, host, refs⟩ := ready.control raw
           refine ⟨X, new, gone, B, moved, fun src => ⟨fun r h found ne => ?_, host⟩⟩
           obtain ⟨value, valid, _, _, localAt⟩ := src.row f fs t evs ctl frames' hm hp run
-          rw [Lineage.reachRedirect] at localAt
+          rw [Strand.reach_redirect] at localAt
           have value' : ctl.receivesValue env (ReplaySteps.rowMachine m x.id t evs) f.origin = true := by
             cases ctl <;> simp only [Control.receivesValue, ReplaySteps.rowMachine_counts] at value ⊢ <;>
               exact value

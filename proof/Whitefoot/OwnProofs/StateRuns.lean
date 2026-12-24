@@ -232,7 +232,7 @@ theorem fresh_call (reach : R.Reached m) (o : StrandId) (name : String) :
   cases h : m.store.root? (.binding (o, (m.counts o).acts) name) with
   | none => rfl
   | some w =>
-    have ex := roots _ _ (ov_root?_mem h)
+    have ex := roots _ _ (mem_roots_of_root? h)
     simp [Store.rootExists] at ex
     exact absurd (bounds.number _ ex) (Nat.lt_irrefl _)
 
@@ -242,7 +242,7 @@ theorem fresh_child (reach : R.Reached m) (o : StrandId) (name : String) :
   cases h : m.store.root? (.binding (o ++ [(m.counts o).started], 0) name) with
   | none => rfl
   | some w =>
-    have ex := roots _ _ (ov_root?_mem h)
+    have ex := roots _ _ (mem_roots_of_root? h)
     simp [Store.rootExists] at ex
     exact absurd (bounds.child o _ ex) (Nat.lt_irrefl _)
 

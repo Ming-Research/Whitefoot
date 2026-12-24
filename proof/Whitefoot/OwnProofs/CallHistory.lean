@@ -67,7 +67,7 @@ private theorem EarlierRefs.get (h : EarlierRefs n st) {p : Place} {w : Held}
     (hp : RootBelow n p.root) (hw : st.get? p = some w) : SelectionBelow n w.sel? := by
   by_cases he : p.path = []
   · have hr : st.root? p.root = some w := by simpa [Store.get?, he] using hw
-    exact h _ (ov_root?_mem hr) hp
+    exact h _ (mem_roots_of_root? hr) hp
   · obtain ⟨v, rfl⟩ := ov_get_deep he hw
     trivial
 
@@ -81,9 +81,9 @@ private theorem EarlierRefs.root (h : EarlierRefs n st) (ha : act.2 < n) (r : SR
     simp only [rootSel]
     split
     · rename_i q hq
-      exact h _ (ov_root?_mem hq) ha
+      exact h _ (mem_roots_of_root? hq) ha
     · rename_i b es he
-      exact h _ (ov_root?_mem he) ha
+      exact h _ (mem_roots_of_root? he) ha
     · trivial
 
 variable [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
@@ -203,7 +203,7 @@ theorem KeysBelow.of_accessible {t : Store} (refs : ∀ r v ts, (r, v) ∈ t.roo
   cases ht : v.targets with
   | none => cases v <;> simp [Held.targets, Held.selectors] at ht hq
   | some ts =>
-    obtain ⟨a, x, rfl, roots⟩ := refs r v ts (ov_root?_mem hv) ht
+    obtain ⟨a, x, rfl, roots⟩ := refs r v ts (mem_roots_of_root? hv) ht
     have near := roots.2 q (List.mem_append_right _ hq)
     cases hr : q.root with
     | binding b y =>
@@ -228,7 +228,7 @@ theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
     KeepsHeldValid act.2 m.store m.trace (m.emit s (activationEnd m act)).trace := by
   intro r hr w ts hw ht hv
   obtain ⟨i, last⟩ := logged r w ts hw ht
-  have below := (selection_targets ht).mp (h _ (ov_root?_mem hw) hr)
+  have below := (selection_targets ht).mp (h _ (mem_roots_of_root? hw) hr)
   have sub : ∀ x ∈ (m.store.activationRoots act).filter (fun r => !m.endedBindings.contains r),
       x ∈ m.store.activationRoots act := fun x hx => (List.mem_filter.mp hx).1
   unfold activationEnd
@@ -602,7 +602,7 @@ private theorem bindingType (tc : TypeCells Ty) (t : Ty) (x : String) :
   cases hw : u.root? (.binding act x) with
   | none => rfl
   | some w =>
-    have hs : SelectionBelow n w.sel? := hr _ (ov_root?_mem hw) ha
+    have hs : SelectionBelow n w.sel? := hr _ (mem_roots_of_root? hw) ha
     cases w with
     | owned => rfl
     | ref q => exact h.typedAt_eq ht (d := q) hs tc t
@@ -638,7 +638,7 @@ private theorem fits (hk : KeysBelow n u) {extra : List Place} (outside : Outsid
     cases hw : u.root? (.binding act x) with
     | none => simpa only [hw] using before
     | some w =>
-      have hs : SelectionBelow n w.sel? := hr _ (ov_root?_mem hw) ha
+      have hs : SelectionBelow n w.sel? := hr _ (mem_roots_of_root? hw) ha
       have he := h.selected outside hs tc holes
       have hl := h.keysLive hk (r := .binding act x) ha hw
       rw [hw] at before
@@ -690,7 +690,7 @@ theorem frame (hk : KeysBelow n u) {extra : List Place} (outside : Outside n ext
     | some => rfl
     | none =>
       obtain ⟨w, ts, hx, hts, hl, he, ht0, hfit⟩ := holder_of_frameAgrees hag hg hi
-      have hs : SelectionBelow n w.sel? := hr _ (ov_root?_mem hx) ha
+      have hs : SelectionBelow n w.sel? := hr _ (mem_roots_of_root? hx) ha
       have targets := (selection_targets hts).mp hs
       have he' : ts.all v.placeExists = true := by
         apply List.all_eq_true.mpr

@@ -121,7 +121,7 @@ theorem starterRedirect
   have same : s.redirect = current.redirect := by
     have h := congrArg Strand.redirect hs
     exact h
-  rw [same, ← Lineage.reachRedirect current, given.input.running.2.2.2.2]
+  rw [same, ← Strand.reach_redirect current, given.input.running.2.2.2.2]
 
 /-! ## A step the child owes -/
 

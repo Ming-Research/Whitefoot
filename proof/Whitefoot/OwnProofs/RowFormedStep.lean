@@ -94,7 +94,7 @@ theorem value_exists (roots : RootsExist s) {q : Place} {v : Owned} (hg : s.get?
     s.placeExists q = true :=
   (rel_placeExists_of_get (fun r hr => by
     obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hr
-    exact roots r w (ov_root?_mem hw)) hg).1
+    exact roots r w (mem_roots_of_root? hw)) hg).1
 
 /-- Stores with the same activations that agree under a place's root agree on
 its existence. -/

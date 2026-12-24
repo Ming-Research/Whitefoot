@@ -606,7 +606,7 @@ theorem reads_renewed {name : String} {rb : List String} {l : Loc Ty} {ts : List
     by_cases he : t.1 = k
     · obtain ⟨hn, hs⟩ := own.2.1 he
       subst suf
-      have ok := List.all_eq_true.mp hwf _ (ov_root?_mem hr)
+      have ok := List.all_eq_true.mp hwf _ (mem_roots_of_root? hr)
       cases held <;>
         simp [Loc.typedBelow, basesTyped, Loc.readsBelow, renew, he, hn, hr, Held.sel?, Sel.wellFormed, stepsFrom,
           Sel.matchesCapture, Held.base, Held.targets] at ht ⊢

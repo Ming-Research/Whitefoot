@@ -748,14 +748,6 @@ theorem seat_of_arg {xs : List TyW} {q : Modules.Path} {dom : Modules.Domain} {t
 
 /-! ## The roots and shapes of written items -/
 
-theorem band_left {a b : Bool} (h : (a && b) = true) : a = true := by
-  revert h
-  cases a <;> cases b <;> decide
-
-theorem band_right {a b : Bool} (h : (a && b) = true) : b = true := by
-  revert h
-  cases a <;> cases b <;> decide
-
 theorem header_mem {d : DeclView} {x : ConstRoot} (h : x ∈ d.constHeader) : x ∈ d.constRoots := by
   simp only [Modules.DeclView.constRoots, List.mem_append, h, true_or]
 
@@ -829,16 +821,16 @@ theorem initializer_root {d : DeclView} {c : Modules.CallW} (h : c ∈ d.initial
 theorem parameter_shape {x : Modules.Param} (h : SourceRecord.parameter x = true) : RootShape x.ty := by
   unfold SourceRecord.parameter at h
   split at h
-  · next ts e => exact .inr (.inl ⟨ts, e, band_right h⟩)
-  · exact .inl (band_right h)
+  · next ts e => exact .inr (.inl ⟨ts, e, (Bool.and_eq_true_iff.mp h).2⟩)
+  · exact .inl (Bool.and_eq_true_iff.mp h).2
 
 theorem signature_shape {ps rs : List Modules.Param} (h : SourceRecord.signature ps rs = true)
     {x : Modules.Param} (hx : x ∈ ps ++ rs) : RootShape x.ty := by
   unfold SourceRecord.signature at h
-  replace h := band_right h
+  replace h := (Bool.and_eq_true_iff.mp h).2
   rcases List.mem_append.mp hx with p | r
-  · exact parameter_shape (List.all_eq_true.mp (band_left h) x p)
-  · exact .inl (band_right (List.all_eq_true.mp (band_right h) x r))
+  · exact parameter_shape (List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 x p)
+  · exact .inl (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 x r)).2
 
 theorem literal_shape {text : String} {w : TyW} (h : SourceRecord.literal text w = true) : RootShape w := by
   unfold SourceRecord.literal at h
@@ -858,7 +850,7 @@ theorem values_tail {n : Nat} {t : Modules.CVTok} {ts : List Modules.CVTok}
     · cases h
   | _ =>
     simp only [SourceRecord.values] at h
-    first | exact ⟨_, h⟩ | exact ⟨_, band_right h⟩
+    first | exact ⟨_, h⟩ | exact ⟨_, (Bool.and_eq_true_iff.mp h).2⟩
 
 theorem values_items : ∀ (ts : List Modules.CVTok) (n : Nat), SourceRecord.values n ts = true →
     ∀ q xs v fs, Modules.CVTok.construct q xs v fs ∈ ts → SourceRecord.items xs = true := by
@@ -872,7 +864,7 @@ theorem values_items : ∀ (ts : List Modules.CVTok) (n : Nat), SourceRecord.val
     | succ n =>
       rcases List.mem_cons.mp mem with rfl | mem
       · simp only [SourceRecord.values] at hv
-        exact band_right (band_left hv)
+        exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hv).1).2
       · obtain ⟨m, hm⟩ := values_tail hv
         exact ih m hm q xs v fs mem
 
@@ -906,22 +898,22 @@ theorem shaped {d : DeclView} (h : SourceRecord.shape d = true) : Shaped d := by
   refine ⟨gen, sig, fun m hm => List.all_eq_true.mp mems m hm, fun f hf => List.all_eq_true.mp fields f hf,
     ?_, ?_, ?_, ?_, ?_, ?_⟩
   · split at cnst
-    · exact .inl ⟨band_right (band_left cnst), band_right cnst⟩
-    · exact .inr ⟨List.isEmpty_iff.mp (band_left cnst), List.isEmpty_iff.mp (band_right cnst)⟩
+    · exact .inl ⟨(Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp cnst).1).2, (Bool.and_eq_true_iff.mp cnst).2⟩
+    · exact .inr ⟨List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp cnst).1, List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp cnst).2⟩
   · intro q xs hb
     rw [hb] at binds
-    exact band_right binds
+    exact (Bool.and_eq_true_iff.mp binds).2
   · intro e he
-    exact band_right (List.all_eq_true.mp entries e he)
+    exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp entries e he)).2
   · intro i c hc
     have all := List.all_eq_true.mp calls (i, c) hc
-    exact ⟨band_right (band_left all), band_right all⟩
+    exact ⟨(Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp all).1).2, (Bool.and_eq_true_iff.mp all).2⟩
   · intro st hst text sfx site hatom
-    exact List.all_eq_true.mp (band_left (List.all_eq_true.mp stmts st hst)) _ hatom
+    exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp stmts st hst)).1 _ hatom
   · intro st hst q xs a b c e hk
-    have all := band_right (List.all_eq_true.mp stmts st hst)
+    have all := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp stmts st hst)).2
     rw [hk] at all
-    exact List.isEmpty_iff.mp (band_right all)
+    exact List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp all).2
 
 /-- A written type of a record sits where its root does. -/
 theorem type_seat (d : Shaped sc.d) {w : TyW} (h : (pt, w, s) ∈ sc.d.writtenTypes) :

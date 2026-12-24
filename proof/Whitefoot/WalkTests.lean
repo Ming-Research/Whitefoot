@@ -43,21 +43,6 @@ def sameStoreTest (s t : Store) : Bool :=
   (s.roots.all fun x => decide (t.root? x.1 = some x.2)) &&
     (t.roots.all fun x => decide (s.root? x.1 = some x.2))
 
-/-- What a root of a store holds is an entry of its list of roots. -/
-theorem mem_roots_of_root? {s : Store} {r : Root} {v : Held} (h : s.root? r = some v) :
-    (r, v) ∈ s.roots := by
-  unfold Store.root? at h
-  cases hf : s.roots.find? (·.1 == r) with
-  | none =>
-    rw [hf] at h
-    cases h
-  | some p =>
-    rw [hf] at h
-    have e : p.1 = r := by simpa using List.find?_some hf
-    have ev : p.2 = v := by simpa using h
-    rw [← e, ← ev]
-    exact List.mem_of_find?_eq_some hf
-
 theorem sameStore_of_test {s t : Store} (h : sameStoreTest s t = true) : SameStore s t := by
   simp only [sameStoreTest, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
   obtain ⟨hst, hts⟩ := h

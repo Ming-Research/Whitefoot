@@ -145,7 +145,7 @@ private theorem temps_unprepared (d : RowContext C P Ty)
     cases hr : d.store.root? (.binding d.f.act (tempName "arg" i)) with
     | none => rfl
     | some h =>
-      have kept := List.all_eq_true.mp empty _ (ov_root?_mem hr)
+      have kept := List.all_eq_true.mp empty _ (mem_roots_of_root? hr)
       simp [SelfTransfer.TransferRow.arg_name] at kept
       cases h with
       | owned => rfl

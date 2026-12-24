@@ -827,7 +827,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
         h.good.member, rfl⟩⟩
       intro q hq
       simp only [List.nil_append] at hq
-      exact (h.good.queue q hq).move (by simp only [Lineage.reachRedirect])
+      exact (h.good.queue q hq).move (by simp only [Strand.reach_redirect])
     · cases step
   case host fn args waits dest writes next =>
     have nw : waits = false := h.now

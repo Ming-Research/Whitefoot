@@ -334,7 +334,7 @@ private theorem owner_cases {b : Body Ty} {a : AState Ty} {holes releasing : Lis
     (b.decl? x = none ∧ ∃ i < b.params.length, tempName "arg" i = x) ∨
     ∃ q ∈ releasing, q.root = .binding act x := by
   have hm : Root.binding act x ∈ store.activationRoots act :=
-    List.mem_filterMap.mpr ⟨(_, _), ov_root?_mem hx, by simp⟩
+    List.mem_filterMap.mpr ⟨(_, _), mem_roots_of_root? hx, by simp⟩
   have hr := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 _ hm
   simp only [hx, Held.releaseWork, hw, Bool.not_true, Bool.false_or, Bool.or_eq_true,
     Bool.and_eq_true, List.any_eq_true, List.mem_range, beq_iff_eq] at hr

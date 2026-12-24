@@ -361,7 +361,7 @@ private theorem temporary (h : EntryBindings b store act args) (i : Nat) :
   | some v =>
     have hn := h.noArgs (tempName "arg" i) (by
       rw [← h.names]
-      exact List.mem_map_of_mem (h.member (ov_root?_mem he)))
+      exact List.mem_map_of_mem (h.member (mem_roots_of_root? he)))
     have ht : tempName "arg" i = "$arg" ++ toString i := by first | rfl | simp [tempName]
     rw [String.startsWith_string_eq_false_iff, ht, String.toList_append] at hn
     exact absurd ⟨_, rfl⟩ hn
@@ -410,7 +410,7 @@ private theorem held_outside {store : Store} {act : ActId} {q : Place} {v : Held
     | none => cases hp : q.path <;> simp [Store.get?, hp, hr] at hq
   obtain ⟨w, hw⟩ := hr
   rw [he] at hw
-  exact ha x w (ov_root?_mem hw)
+  exact ha x w (mem_roots_of_root? hw)
 
 /-- Each key set a reference depends on holds a value where they are live. -/
 private theorem key_held {store : Store} {v : Held} (live : selectorRootsLive store v = true)

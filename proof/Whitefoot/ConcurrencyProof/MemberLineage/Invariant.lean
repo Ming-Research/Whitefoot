@@ -63,12 +63,8 @@ theorem Sound.pendingTail (h : Sound m st) {p : Pending} {ps : List Pending}
   | nil => exact .inr ⟨act, List.cons.inj eq⟩
   | cons q qs => exact .inl ⟨qs, act, (List.cons.inj eq).2⟩
 
-theorem reachRedirect (st : Strand P) : st.reach.redirect = st.redirect := by
-  unfold Strand.reach
-  split <;> rfl
-
 theorem Sound.safe (h : Sound m st) : Redirects st.origin st.reach.redirect := by
-  rw [reachRedirect]
+  rw [Strand.reach_redirect]
   exact h.redirects.extend h.owner.under
 
 /-- The parent is exactly the suspended strand, up to its step count.
@@ -184,7 +180,7 @@ theorem Waiting.move (h : Waiting b m st parent ids) (g : Progress m n)
   have holds := g.blocked _ h.atParent h.pending _ _ _ h.mode _ h.listed ⟨_, get, live⟩
   rw [Machine.strand?_id h.lookup] at holds
   have reach := same.inheritReach mem
-  have redirect : t.redirect = st.redirect := by rw [← reachRedirect t, reach, reachRedirect]
+  have redirect : t.redirect = st.redirect := by rw [← Strand.reach_redirect t, reach, Strand.reach_redirect]
   refine ⟨same.starter.trans h.starter, holds, h.active, h.pending, h.mode, ?_, h.siblings,
     h.frames, h.reach, ?_, ?_, ?_, ?_, ?_⟩
   · rw [same.id]; exact h.listed

@@ -348,7 +348,7 @@ theorem root_base (h : passedRefsOutside now act = true) (r : SRoot)
       | range a xs keys =>
         simp [rootSel, hr] at he
         obtain ⟨rfl, rfl⟩ := he
-        have hp := List.all_eq_true.mp h _ (ov_root?_mem hr)
+        have hp := List.all_eq_true.mp h _ (mem_roots_of_root? hr)
         simp [passedOutside, ov_isEntryName, Held.support, RefSupport.places, Held.base] at hp
         intro m eq
         simp [outsideAct, eq] at hp

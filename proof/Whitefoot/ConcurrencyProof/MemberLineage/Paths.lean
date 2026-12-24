@@ -148,7 +148,7 @@ theorem State.ancestor (h : State c env last m) (get : m.strand? st.id = some st
     rcases (wait.edge ok).parent ok.owner ⟨_, hc⟩ sub with above | eq
     · obtain ⟨t, launch, p, keys, ht, active, occ, starts, reached, suspended, suffix⟩ := ih above
       have inherited := wait.inherited
-      rw [reachRedirect] at inherited
+      rw [Strand.reach_redirect] at inherited
       exact ⟨t, launch, p, keys, ht, active, occ, starts, reached, suspended,
         suffixTrans suffix inherited⟩
     · subst x

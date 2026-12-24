@@ -744,7 +744,7 @@ private theorem released (h : Keeps m n) {p : Place} {walk : Owned → List ObjI
   rename_i v store hg hp
   have existsRoot : n.store.rootExists p.root = true := by
     cases he : n.store.root? p.root with
-    | some x => exact h.valid.roots _ _ (ov_root?_mem he)
+    | some x => exact h.valid.roots _ _ (mem_roots_of_root? he)
     | none => cases path : p.path <;> simp [Store.get?, path, he] at hg
   have changed := (h.put hp (h.valid.roots.put existsRoot hp)).emit s
     [.access {kind := .consume, place := p}]
@@ -1726,7 +1726,7 @@ private theorem finish {store : Store} {evs : List RowEvent} {row : Row P} {r : 
     cases h : store.root? (.binding (z, 0) name) with
     | none => rfl
     | some v =>
-      have live := ok.roots.row run _ _ (ov_root?_mem h)
+      have live := ok.roots.row run _ _ (mem_roots_of_root? h)
       simp only [Store.rootExists, (rowFacts run).1, List.contains_iff_mem] at live
       exact (notYet live).elim
   refine ⟨?_, ?_, ?_, ?_⟩

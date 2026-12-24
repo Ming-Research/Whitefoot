@@ -491,7 +491,7 @@ theorem entry_logged_start (d : RowRun C P Ty) {x : String} {o : ObjId}
 theorem temp_empty {s : Store} {act : ActId} (empty : noPreparedRefs s act = true) (i : Nat) (o : ObjId) :
     ¬ selectsState s act (tempName "arg" i) o := by
   rintro ⟨held, ts, get, ht, _⟩
-  have ok := List.all_eq_true.mp empty _ (ov_root?_mem get)
+  have ok := List.all_eq_true.mp empty _ (mem_roots_of_root? get)
   cases held with
   | owned v => simp [Held.targets] at ht
   | ref q _ => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok
