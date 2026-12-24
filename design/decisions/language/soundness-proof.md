@@ -530,7 +530,7 @@ Part L4's frame invariant says a frame holds a value whose release does work onl
 - rejected: an agent proposed an invariant of the release block's own, proved for each kind of step, leaving the shared invariant unchanged; the owner rejected it, because that block would redo the three frame blocks' case proofs for one fact, a second similar structure to maintain.
 
 ### decision l4-invariant-types-what-references-select
-L4's frame invariant holds, beside `heldFits`, that a place a reference selects has the type its root's binding or statement gives, read through no primitive or handle, or is rooted at a constant.
+L4's frame invariant holds, beside `heldFits`, that a reference selects a place of its root's typing, through no primitive or handle, a descriptor word its location may name, or a constant's place.
 - rejected: an agent proposed that conjunct in place of `heldFits` and of the fit of reached parameters' entry targets, which follow from it; the owner rejected it, because `heldFits`'s merged definition and proofs would be redone, and the derivation is unverified once part of the root is moved out.
 - rejected: an agent proposed a frame invariant conjunct typing each reached entry target by its physical address; the architect rejected it for the owner, because every block keeping the invariant, merged ones too, would prove a second typing kept.
 - rejected: an agent proposed recording each update destination's physical address in the waiting frame; the architect rejected it for the owner, because the waiting proofs would keep one more fact and a destination under another pending copy target stays unproved.
@@ -660,7 +660,7 @@ L4's row statements take holders valid up to a later event boundary; one boundar
 - rejected: an agent proposed keeping the row statements and having the boundary witnesses also give existence, slot range and value fit; the architect rejected it for the owner, because that repeats the merged proof that facts hold after an access and mixes target identity with value fit.
 
 ### decision l4-call-measures-use-the-storage-layout
-L4's call typing checks measure arguments against the storage layout independently of `measuresKept` and leaves declarations of individual fields to source typing.
+L4's call typing checks measure arguments against the storage layout, apart from the judgment of writes, and leaves declarations of individual fields to source typing.
 - rejected: an agent proposed adding each type's declared measure fields to the shared type cells; the architect rejected it for the owner, because the layout suffices for the call proof and a larger interface would change the parallel proofs and their fixtures.
 
 ### decision l4-exchange-keeps-its-second-operand-by-a-premise
@@ -723,9 +723,10 @@ Part L4's second invariant, with step obligations of its own, maps each frame's 
 L4 keeps the machine's values and checks the same witness from declared roots at the selected place or range base and the storage bases along both the known path and the mapped suffix.
 - rejected: an agent proposed tagging storage in the machine's values; the architect rejected it for the owner, because construction, reads, writes, equality, release and their proofs would all change, and a new payload selection would still need its variant checked.
 
-### decision lean-model-leaves-references-to-descriptor-words-out
-Part L4's model gives a storage's descriptor words no typed position, and its premise `measuresKept` takes no reference bound or passed at a measure.
-- rejected: an agent proposed a frame invariant conjunct that a reference a frame may write through selects no descriptor word; the architect rejected it for the owner, because every block keeping the invariant, merged ones too, would prove it kept, some hundreds to a thousand lines more.
+### decision l4-references-to-measures-are-only-read
+Part L4 judges by TYPE-2 that no write may reach a measure, and its invariants let a reference select a descriptor word where its location may name one.
+- replaced: leaving every reference to a measure out of the model by the premise `measuresKept` was on main; the architect changed it for the owner, because the specification accepts such references where they are only read, so the safety proof must cover them.
+- rejected: an agent proposed refusing only the writes and naming read-only references to measures as a limit; the architect rejected it for the owner, because it leaves the gap for later.
 - rejected: an agent proposed a statement of its own, with an induction over every step, that no write lands on a descriptor word; the architect rejected it for the owner, because it repeats each block's proofs by kind of step, a form the owner refused for the release block.
 
 ### decision lean-arrivals-list-the-values-their-edges-make

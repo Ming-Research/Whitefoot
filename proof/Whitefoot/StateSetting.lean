@@ -572,13 +572,15 @@ structure StateSetting extends RelSetting where
   /-- The entries a function's effect row writes, including their
   selectors and terminal operations [EFF-1] (L6). -/
   rowWrites : String → List (String × RowRegion)
-  /-- The operation table row a function is the record of, where it is one
-  [OP-17] (L5). -/
+  /-- The operation table row a function is the record of, where it is one, or
+  the construction it is, with its type arguments, where that gives what its
+  result holds [OP-17, OP-13] (L5). -/
   rowOp : String → Option String := fun _ => none
   /-- What an operation table row gives at its operands, a reference operand
   being the window it names: each such window's content after the row, in
   operand order, and the row's result; none where the cells give none
-  [OP-17] (L5). -/
+  [OP-17] (L5). A construction gives no window, and its result as
+  `Prelude.constructionResult` has it [OP-13]. -/
   rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
@@ -655,6 +657,25 @@ below it. -/
 def StateSetting.boundsPart (σ : StateSetting) (ty : σ.Ty) (p : SPath) (m : Option String) : Bool :=
   p.any (fun s => match s with | .index _ => true | _ => false) ||
     (σ.partPlace false ty p m).any fun place => decide (place < σ.partCeiling)
+
+/-- The name `fixedLen` reads a type's `len` under, which no source name
+spells. -/
+def lenProbe : String := "%len"
+
+/-- The `len` every value of a type has, where the type's Measures cell
+states that `len` equals one literal [TYPE-12]. The cell's facts hold of
+every value of the type (`StateLaws.measures`), and this one names no value,
+so the length it fixes does not depend on the value; no value is passed to
+read it. -/
+def fixedLen (σ : StateSetting) (ty : σ.Ty) (base : Term) : Option Term :=
+  (σ.measureFacts ty "len" base (.name lenProbe)).findSome? fun
+    | .cmp .eq (.name y) (.lit bits signed z) => if y == lenProbe then some (.lit bits signed z) else none
+    | _ => none
+
+/-- The `len` of a base of a type [WIN-1]: the literal its type fixes
+(`fixedLen`), and otherwise the base's measure. -/
+def lenTerm (σ : StateSetting) (ty : σ.Ty) (base : Term) : Term :=
+  (fixedLen σ ty base).getD (.measure base "len")
 
 -- spec STATE-3 0aa549764f4f36aa
 /-- The places a call of an operation table row changes, of those its effect

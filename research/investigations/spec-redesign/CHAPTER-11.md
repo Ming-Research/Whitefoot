@@ -32,6 +32,8 @@ first option of each, and item 787 wrote them into STATE-4.
 | 787 `equal-bound` | a state form's bound at its constant plus its margin is recorded as a fact and not carried | STATE-4's paragraph on margins |
 | 787 `kept-own-values` | a state form whose margin is at most 0 and whose values are all the join's joined values is also recorded at its constant plus its margin, with no theory call | STATE-4's paragraph on margins |
 | 787 `far-kept-form` | a kept form naming a value no join joins stays unrecorded, though after three keeping joins a later join then loses it (`q_reread_far_k3`) | STATE-4's paragraph on margins |
+| 1845 `join-relations-for-equal-variables` | each place that held a value at the fork gets the value's relations, the other old values replaced by the first place that held them or kept | STATE-4's state forms |
+| 1845 `checked-product-in-two-arms` | no bound of what a checked result's `Ok` holds is recorded at a join; the program matches in each arm | no sentence: STATE-4 is unchanged |
 | 464 `write-versions` | a write gives its root a new version read by cases, and removes nothing | STATE-3, second to fourth bullets; OWN-7's last paragraph; WIN-2; REF-2's paragraph on summarized paths |
 | 464 `fold-by-value` | a product folds to a multiplication on the same two values | PRF-1, the multiplied step, by STATE-3's first bullet |
 | 464 `type-invariant-use` | `use NAME(value, bound values...)`, NAME looked up among the first value's type's invariants | PRF-2, second bullet |
