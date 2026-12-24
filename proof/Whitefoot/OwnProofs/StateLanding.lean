@@ -2101,14 +2101,16 @@ theorem arg_valid (d : RowRun C P Ty) {pre : List (Ev Ty)} {args : List (Arg Ty)
     exact RowTail.steps_valid steps r valid
 
 /-- A valid holder of the state before `e`, which neither `e` nor a later
-event binds, uses in the store the row leaves only states with an origin. -/
-theorem named_origin (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+event binds, uses in the store the row leaves only states with an origin
+through its own targets and key sets (`store_src`). -/
+theorem named_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) (quiet : ∀ y ∈ e :: post, refWrites y = [])
     {p : RPlace Ty} {r : String} (hh : holderOf d.context p = some r)
     (valid : (holderOf d.context p).all (fun r =>
-      ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
-    {o : ObjId} (sst : selectsState d.store d.f.act r o) :
-    stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
+      ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true) (o : ObjId) :
+    ∃ g, (d.captures pre).input.holders.find? (·.name == r) = some g ∧
+      (selectsState d.store d.f.act r o → Src d g.targets g.dependencies o) ∧
+      (holdsState d.store d.f.act r o → Src d g.targets [] o) := by
   have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
   rw [hh] at valid
   obtain ⟨g, hf, gvalid⟩ := found_valid valid
@@ -2125,8 +2127,20 @@ theorem named_origin (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (E
     have none := quiet e List.mem_cons_self
     rw [List.mem_singleton.mp emem] at none
     simp [refWrites, Ev.boundRefs] at none
-  rcases (store_src d tin he quiet (List.mem_of_find?_eq_some hf) gvalid user notBinder).1
-      (by rw [gname]; exact sst) with en | ⟨x, hl, ho, _⟩
+  have src := store_src d tin he quiet (List.mem_of_find?_eq_some hf) gvalid user notBinder (o := o)
+  rw [gname] at src
+  exact ⟨g, hf, src⟩
+
+/-- The same, as an origin at the node. -/
+theorem named_origin (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+    (he : d.node.evs = pre ++ e :: post) (quiet : ∀ y ∈ e :: post, refWrites y = [])
+    {p : RPlace Ty} {r : String} (hh : holderOf d.context p = some r)
+    (valid : (holderOf d.context p).all (fun r =>
+      ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
+    {o : ObjId} (sst : selectsState d.store d.f.act r o) :
+    stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
+  obtain ⟨_, _, src, _⟩ := named_src d tin he quiet hh valid o
+  rcases src sst with en | ⟨x, hl, ho, _⟩
   · exact Or.inr (entry_kept d en)
   · exact Or.inl ⟨x, hl, ho⟩
 
@@ -2148,6 +2162,31 @@ theorem place_origin (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (E
   · simp [List.lookup] at look
   · exact named_origin d tin he quiet hh valid sst.uses
   · exact Or.inr (entry_logged d sst.uses)
+  · exact absurd root (RowTail.place_not_state d emem hp z)
+
+/-- A state such a place selects is an entry target's, or one of the place's
+locations is rooted at the binding of the statement open at the node. -/
+theorem place_targets (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+    (he : d.node.evs = pre ++ e :: post) (quiet : ∀ y ∈ e :: post, refWrites y = [])
+    {step : Sel → StepR Ty → Option Sel}
+    (as : ∀ z a y, step z a = some y → selStep d.R.tc (d.R.val d.m d.f) d.store z a = some y)
+    {p : RPlace Ty} (nd : .deref ∉ (writtenSteps d.context p).2) (hp : p ∈ e.places)
+    (valid : (holderOf d.context p).all (fun r =>
+      ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
+    {sel : Sel} (res : resolvePlaceWith step d.b d.store d.f.act [] p = some sel)
+    {o : ObjId} (u : SelUses sel o) :
+    entryRecords (after d) d.f.act d.b o ∨ ∃ x, labelAt d.b d.j = some (some x) ∧
+      Joins.Has (fun l => l.root = .state x) (resolve (d.captures pre).input p) := by
+  have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
+  rcases RowTail.resolved_with (c := d.context) as nd res u with ⟨r, s', hh, look, _⟩ | ⟨r, hh, _, sst⟩ |
+      ⟨z, _, _, sst⟩ | ⟨z, _, root, _⟩
+  · simp [List.lookup] at look
+  · obtain ⟨g, hf, _, src⟩ := named_src d tin he quiet hh valid o
+    rcases src_through d hh hf (src sst) with en | ⟨x, hl, _, has | ⟨_, hd, _⟩⟩
+    · exact Or.inl (entry_kept d en)
+    · exact Or.inr ⟨x, hl, has⟩
+    · cases hd
+  · exact Or.inl (entry_logged d sst.uses)
   · exact absurd root (RowTail.place_not_state d emem hp z)
 
 /-- A key set a reference argument's place inherits in the store the row
