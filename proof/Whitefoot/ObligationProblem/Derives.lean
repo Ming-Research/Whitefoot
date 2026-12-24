@@ -82,12 +82,25 @@ def derivesStated (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
     | some ps', some g' => derivesValues t (mappedTyped st t m us) ps' g'
     | _, _ => false
 
+/-- Whether a read is the whole of a range the state resolves a reference to.
+A range is no value, so no comparison states that one is defined: the
+reference is valid wherever the obligation is asked (`frameReads`). -/
+def rangeReferent (st : State σ) (t : Term) : Bool :=
+  let made (x : String) (pick : ReadMap → String → Option String) : Bool :=
+    let (_, m) := st.valuesFor [x] (entryVersion st) (some (t.readUses []))
+    (m.length x).isSome && (pick m x).isSome
+  match t with
+  | .deref (.name x) => made x ReadMap.deref
+  | .deref (.entry (.name x)) => made x ReadMap.entryDeref
+  | _ => false
+
 /-- The one derivation of an obligation in a state. A read is defined where it
-has a value, which the comparison of it with itself asks. -/
+has a value, which the comparison of it with itself asks, and a range where
+its reference is one (`rangeReferent`). -/
 def derives (st : State σ) : Obligation → Bool
   | .holds _ _ s _ | .routed _ _ s => derivesStated st [] s
   | .entails ps g => derivesStated st ps g
-  | .defined _ _ t => !t.hasStep || derivesStated st [] (.rel (.paired t t))
+  | .defined _ _ t => !t.hasStep || rangeReferent st t || derivesStated st [] (.rel (.paired t t))
   | .scopedDefined _ _ bs t =>
     derivesStated st [] (.range { name := "", binders := bs, guards := [], concl := [.paired t t] })
 

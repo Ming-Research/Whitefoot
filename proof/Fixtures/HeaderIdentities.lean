@@ -129,32 +129,10 @@ def tested : Cx :=
 #guard !ObligationProblem.derives tested (.holds .localInvariant 0 (.rel (.cmp .le (len (deref "r")) (lit 4))) none)
 #guard answer tested (.leLen 5 range)
 
--- TEMPORARY
-def showA (a : Der.Affine) : String := s!"{a.const}+{a.coeffs}"
-def showL : Der.Lit → String
-  | .le e => s!"{showA e}<=0"
-  | .eq e => s!"{showA e}=0"
-  | .ne e => s!"{showA e}!=0"
-  | .band a b => s!"({showL a} & {showL b})"
-  | .bor a b => s!"({showL a} | {showL b})"
-  | .bnot a => s!"not {showL a}"
-  | _ => "?"
-def showG : Der.Goal → String
-  | .rel l => showL l
-  | _ => "clause"
-def showP (st : Cx) (g : Stated) : String :=
-  let us := g.readUses
-  let (t, m) := st.valuesFor (us.map (·.root)) (ObligationProblem.entryVersion st) (some us)
-  match g.checkedValues cx m [] with
-  | none => "no values"
-  | some g' =>
-    match ObligationProblem.problemOf t (ObligationProblem.mappedTyped st t m us) [] g' with
-    | none => "no problem"
-    | some p => s!"wf {decide p.WellFormed} goal {showG p.goal} facts {p.facts.map fun f => (f.1.map showL, showL f.2)} proved {decide (Der.deriveCanon p = .proved)} names {t.nodes.map (·.name)}"
-#eval showP entering (.rel (.cmp .le (n "hi") (len (deref "r"))))
-#eval showP entering (.rel (.cmp .le (lit 1) (len (deref "r"))))
-#eval showP entering (.rel (.cmp .le (n "hi") (lit 1)))
-#eval (head true).nodes.map (·.name)
-#eval (head true).facts.map (·.id)
+-- The invariant's range read is defined by the reference, and a read of a
+-- name that holds no range is not.
+#guard ObligationProblem.derives entering (.defined .headerInvariant 0 (deref "r"))
+#guard !ObligationProblem.derives entering (.defined .headerInvariant 0 (deref "hi"))
+#guard !ObligationProblem.derives entering (.defined .headerInvariant 0 (deref "absent"))
 
 end HeaderIdentity

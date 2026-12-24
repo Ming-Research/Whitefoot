@@ -419,9 +419,40 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {ps : List Sta
   have hpm : p ∈ ps ++ [g] := List.mem_append_left _ hp
   exact (means_shaped laws (hform p hpm) hpp (hagree p p' [] (hsub p hpm) hpp)).1 (hps p hp)
 
+/-- A referent a frame holds is defined there. -/
+theorem definedIn_held {τ : RelSetting} {f : RelFrame τ} {t : Term} (hs : t.hasStep = true) (hm : t.endsInMeasure = false)
+    (h : readHolds τ f t = true) : t.definedIn τ f = true := by
+  have hr : (readAt τ f false t).isSome = true := by
+    cases hra : readAt τ f false t with
+    | some _ => rfl
+    | none =>
+      unfold readHolds at h
+      rw [hra] at h
+      obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 h
+      have h1 := read_of_val t x hx hs hm
+      rw [hra] at h1
+      exact h1
+  unfold Term.definedIn
+  rw [hs, hm]
+  exact hr
+
+/-- A range's referent is one of the reads of roots its definedness makes. -/
+theorem rangeReferent_held {st : State σ} {t : Term} (h : rangeReferent st t = true) :
+    t.hasStep = true ∧ t.endsInMeasure = false ∧ t ∈ rootReadsOf [] t.reads := by
+  unfold rangeReferent at h
+  dsimp only at h
+  split at h
+  · next x =>
+    refine ⟨rfl, rfl, List.mem_filter.2 ⟨?_, rfl⟩⟩
+    exact List.mem_append_right (Term.formedReads (.name x)) (List.mem_singleton.2 rfl)
+  · next x =>
+    refine ⟨rfl, rfl, List.mem_filter.2 ⟨?_, rfl⟩⟩
+    exact List.mem_append_right (Term.formedReads (.entry (.name x))) (List.mem_singleton.2 rfl)
+  · cases h
+
 /-- **The one derivation of an obligation in a state is sound.** -/
 theorem derives_sound (laws : StateLaws σ) : DerivesSound σ derives := by
-  intro st o f v h hm _ hsrc hfold
+  intro st o f v h hm hheld hsrc hfold
   have sources : ∀ {us : List ReadUse}, (∀ u ∈ us, u ∈ o.readUses) → FrameSources σ st v f us :=
     fun hsub => ⟨hsrc.1, fun u hu => hsrc.2 u (hsub u hu)⟩
   cases o with
@@ -443,10 +474,12 @@ theorem derives_sound (laws : StateLaws σ) : DerivesSound σ derives := by
     simpa using hu
   | defined p i t =>
     show t.definedIn σ.toRelSetting f = true
-    have h1 : (!t.hasStep || derivesStated st [] (.rel (.paired t t))) = true := h
-    rw [Bool.or_eq_true] at h1
-    rcases h1 with h1 | h1
+    have h1 : (!t.hasStep || rangeReferent st t || derivesStated st [] (.rel (.paired t t))) = true := h
+    rw [Bool.or_eq_true, Bool.or_eq_true] at h1
+    rcases h1 with (h1 | h1) | h1
     · exact RelSubst.definedIn_noStep f t (by simpa using h1)
+    · obtain ⟨h2, h3, h4⟩ := rangeReferent_held h1
+      exact definedIn_held h2 h3 (List.all_eq_true.1 hheld t h4)
     · refine defined_of_paired
         (derivesStated_sound laws h1 hm (sources fun u hu => ?_) hfold fun _ h => by cases h).holds
       obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
