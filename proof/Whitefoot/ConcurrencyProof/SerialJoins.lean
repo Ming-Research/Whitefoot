@@ -35,9 +35,47 @@ section own
 variable {C P : Type} [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
   {x X : Strand P}
 
+/-- One origin started the strands, each before those after it. -/
+def Ascending (ids : List StrandId) : Prop :=
+  ids.Pairwise fun a b => ∃ o i j, i < j ∧ a = o ++ [i] ∧ b = o ++ [j]
+
+theorem started_ids {o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach} :
+    ∀ {es : List (P × List (String × Held))} {m n : Machine P} {k : Nat} {ids : List StrandId},
+      startMembers m s o site cells r k es = (n, ids) →
+      (∀ z ∈ ids, ∃ i, (m.counts o).started ≤ i ∧ z = o ++ [i]) ∧ Ascending ids
+  | [], m, n, k, ids, run => by
+    simp only [startMembers, Prod.mk.injEq] at run
+    obtain ⟨_, rfl⟩ := run
+    exact ⟨fun _ h => (by cases h), List.Pairwise.nil⟩
+  | (entry, args) :: rest, m, n, k, ids, run => by
+    simp only [startMembers] at run
+    generalize hx : startMembers _ s o site cells r (k + 1) rest = made at run
+    obtain ⟨v, js⟩ := made
+    simp only [Prod.mk.injEq] at run
+    obtain ⟨_, rfl⟩ := run
+    obtain ⟨low, up⟩ := started_ids hx
+    have low : ∀ z ∈ js, ∃ i, (m.counts o).started + 1 ≤ i ∧ z = o ++ [i] := by
+      intro z hz
+      obtain ⟨i, le, eq⟩ := low z hz
+      rw [StepWalk.counts_emit, Lineage.countsSet, ite_eq_left rfl] at le
+      exact ⟨i, le, eq⟩
+    refine ⟨fun z hz => ?_, List.pairwise_cons.mpr ⟨fun z hz => ?_, up⟩⟩
+    · rcases List.mem_cons.mp hz with rfl | hz
+      · exact ⟨_, Nat.le_refl _, rfl⟩
+      · obtain ⟨i, le, eq⟩ := low z hz
+        exact ⟨i, Nat.le_of_succ_le le, eq⟩
+    · obtain ⟨i, le, eq⟩ := low z hz
+      exact ⟨o, _, i, le, rfl, eq⟩
+
+theorem started_ascend (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
+    (k : Nat) (es : List (P × List (String × Held))) :
+    Ascending (startMembers m s o site cells r k es).2 :=
+  (started_ids (n := (startMembers m s o site cells r k es).1) rfl).2
+
 /-- What a step of a strand with record `x` at `u` was, where it leaves the
 strand the record `X`, waiting at a join: a step it owed, or a join row,
-which reduces no cell, or a site whose permission is taken. -/
+which reduces no cell, or a site whose permission is taken, whose members it
+waits for in the order it started them. -/
 def Entered (c : C) (env : Env) (u : Machine P) (x X : Strand P) : Prop :=
   ∀ ids cells next, X.mode = .joining ids cells next →
     (x.pending ≠ [] ∧ X.mode = x.mode) ∨
@@ -47,7 +85,7 @@ def Entered (c : C) (env : Env) (u : Machine P) (x X : Strand P) : Prop :=
         ((cells = [] ∧ ctl.waits = true) ∨
           ∃ entries, ctl = .overlap entries cells next ∧
             env.overlap f.origin (u.counts f.origin).sites = true ∧ X.frames = x.frames ∧
-            X.reach = x.reach))
+            X.reach = x.reach ∧ Ascending ids))
 
 /-- A strand's own step keeps the binding its result goes to, and leaves it
 at a join only as `Entered` says. -/
@@ -190,11 +228,12 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x)
                     exact here)) hid
                 refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_⟩
                 rw [h] at mode
-                obtain ⟨_, sameCells, sameNext⟩ := Mode.joining.inj mode
+                obtain ⟨sameIds, sameCells, sameNext⟩ := Mode.joining.inj mode
                 subst sameCells sameNext
                 exact ⟨hm, hp, (congrArg Strand.pending h).trans hp, (congrArg Strand.origin h :), f, fs,
                   store, evs, _, frames, row, .inr ⟨entries, rfl, by rw [← hMc]; exact chosen,
-                    (congrArg Strand.frames h :), (congrArg Strand.reach h :)⟩⟩
+                    (congrArg Strand.frames h :), (congrArg Strand.reach h :),
+                    by rw [← sameIds]; exact started_ascend _ _ _ _ _ _ _ _⟩⟩
               · contradiction
             · exact quiet _ _ (ReplaySteps.inOrder_strands (Bool.eq_false_iff.mpr chosen) raw) here hid rfl still
           | create kind walk value dest p =>
@@ -363,7 +402,7 @@ theorem source (facts : MemberFacts c env J V den T n) (unended : n.ended = none
         obtain ⟨v, hv, keep⟩ := advance.strand s x here
         have eq : v = st := Option.some.inj (hv.symm.trans look)
         subst eq
-        rcases how with ⟨none, waits⟩ | ⟨entries, over, chosen, sameFrames, sameReach⟩
+        rcases how with ⟨none, waits⟩ | ⟨entries, over, chosen, sameFrames, sameReach, _⟩
         · obtain ⟨z, hz, live, _⟩ := advance.stepping
           have eq : z = x := Option.some.inj (hz.symm.trans here)
           subst eq

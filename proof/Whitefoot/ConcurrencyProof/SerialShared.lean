@@ -210,11 +210,14 @@ def Machine.Moves (n : Machine P) (s : StrandId) : Prop :=
 
 /-- A source of `n` that is not late has its turn below exactly where it has it
 above, and is not late there: the source below runs the same origin, and the
-two machines have taken the same ordered effects. Neither is exhausted. -/
+two machines have taken the same ordered effects. Neither is exhausted. A
+source that is the host's production is of a context, never of a member of a
+site put back, which has no strand below. -/
 def SerialTurnKept : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
     (m n : Machine P) (s : StepSource),
-    ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n → n.Moves s.concerns →
+    ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →
+    (∀ z, s = .host z → n.levelMember L z = false) → n.Moves s.concerns →
     ¬ AfterIncomplete n (n.originOf s.concerns) →
       m.originOf (s.under L n).concerns = n.originOf s.concerns ∧
       ¬ AfterIncomplete m (m.originOf (s.under L n).concerns) ∧
