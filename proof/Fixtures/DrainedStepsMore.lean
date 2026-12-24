@@ -1,0 +1,120 @@
+import Fixtures.DrainedSteps
+
+/-!
+# The moved cleanup, decided on further kinds of owed cleanup
+
+The scripts of `DrainedSteps.lean` release handles from bindings at a scope's
+exit. Here a cleanup comes from every other step that may owe one: the release
+of a context's result no binding receives [WAIT-3], a tail transfer's releases
+[FN-10], and the end of a shared object whose state holds a frozen handle, at
+an atomic statement's completion [EXEC-2, EXEC-6]. Further objects are a
+one-word cell inside a frozen object, claimed through it, and an allocated
+value that holds two handles of one object [STOR-3].
+-/
+
+namespace Probe.DrainedStepsMore
+
+open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
+  Probe.ConcurrencyLemmas Probe.CleanupTransfer Probe.DrainedSteps
+
+/-- The root creates a frozen object, gives context `[0]`, function 1, one
+handle and releases its own. -/
+def besideRoot (result : Option (Owned → List ObjId)) : List (ActId → Row Pt) :=
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "o") (0, 1)),
+    fun a => .read (v a "o") (handleOf fun o => .finish (.share o (v a "o2") (0, 2))),
+    fun a => .consume (v a "o2") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3) result),
+    fun a => .finish (.scopeExit [] [(v a "o", Owned.handles)] (0, 4)),
+    fun _ => .finish (.join (0, 5)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ]
+
+/-- The context returns its handle, which no binding receives. -/
+def discardsResult : Script := ⟨[
+  besideRoot (some Owned.handles),
+  [ fun a => .consume (v a "h") fun h =>
+      match h with
+      | .owned x => .finish (.ret [x])
+      | _ => .outside "not a value" ] ]⟩
+
+/-- The context's tail transfer releases its handle. -/
+def tailReleases : Script := ⟨[
+  besideRoot none,
+  [ fun a => .finish (.tail (1, 1) [] [(v a "h", Owned.handles)]),
+    fun _ => .finish (.ret []) ] ]⟩
+
+/-- A shared object's state holds a handle of a frozen one. The root releases
+its handle of the shared object inside a statement on it, whose completion is
+the last end, while context `[0]` releases the other frozen handle. -/
+def statementEndsState : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "o") (0, 1)),
+    fun a => .read (v a "o") (handleOf fun o => .finish (.share o (v a "o2") (0, 2))),
+    fun a => .consume (v a "o") fun h =>
+      match h with
+      | .owned x => .finish (.create .shared Owned.handles x (v a "s") (0, 3))
+      | _ => .outside "not a value",
+    fun a => .consume (v a "o2") fun h => .finish (.start (1, 0) [("h", h)] none (0, 4)),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (0, 5))),
+    fun a => .finish (.scopeExit [] [(v a "s", Owned.handles)] (0, 6)),
+    fun _ => .finish (.atomicEnd (0, 7)),
+    fun _ => .finish (.join (0, 8)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  releases 1 ]⟩
+
+/-- A frozen object holds a handle of a one-word cell. The root claims the word
+through the frozen value and context `[0]` through a handle of its own; each
+then releases what it holds. -/
+def wordInFrozen : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 2))),
+    fun a => .consume (v a "w") fun h =>
+      match h with
+      | .owned x => .finish (.create .frozen Owned.handles x (v a "o") (0, 3))
+      | _ => .outside "not a value",
+    fun a => .read (v a "o") (handleOf fun o => .finish (.share o (v a "o2") (0, 4))),
+    fun a => .consume (v a "o2") fun h => .consume (v a "w2") fun k =>
+      .finish (.start (1, 0) [("h", h), ("w", k)] none (0, 5)),
+    fun a => .read (v a "o") (handleOf fun o => .read ⟨.frozen o, []⟩ (handleOf fun w =>
+      .claim ⟨.word w, []⟩ (claimWith 1) fun _ => .finish (.goto (0, 6)))),
+    fun a => .finish (.scopeExit [] [(v a "o", Owned.handles)] (0, 7)),
+    fun _ => .finish (.join (0, 8)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .read (v a "w") (handleOf fun w =>
+      .claim ⟨.word w, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles), (v a "h", Owned.handles)] (1, 2)),
+    fun _ => .finish (.ret []) ] ]⟩
+
+/-- An allocated value in the outer frozen object holds two handles of the
+inner one; the members release the outer object's handles. -/
+def twiceInside : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "p") (0, 1)),
+    fun a => .read (v a "p") (handleOf fun o => .finish (.share o (v a "p2") (0, 2))),
+    fun a => .consume (v a "p") fun h => .consume (v a "p2") fun k =>
+      match h, k with
+      | .owned x, .owned y =>
+        .finish (.create .frozen Owned.handles (Owned.agg true 0 (.full x (.full y .nil))) (v a "o") (0, 3))
+      | _, _ => .outside "not values",
+    fun a => .read (v a "o") (handleOf fun o => .finish (.share o (v a "o2") (0, 4))),
+    fun a => .consume (v a "o") fun h => .consume (v a "o2") fun k =>
+      .finish (.overlap [((1, 0), [("h", h)]), ((2, 0), [("h", k)])] [] (0, 5)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  releases 1, releases 2 ]⟩
+
+#guard cleanupTransfersHold discardsResult {}
+#guard cleanupTransfersHold tailReleases {}
+#guard cleanupTransfersHold statementEndsState {}
+#guard cleanupTransfersHold wordInFrozen {}
+#guard cleanupTransfersHold twiceInside takeAll
+
+-- In each, two strands' ends of one frozen object's handles exchange.
+#guard [discardsResult, tailReleases, statementEndsState, wordInFrozen, twiceInside].all fun c =>
+  exchangesBeyondIndependent bothEnd c takeAll
+-- The comparison is not of a cleanup that always stays: under `Machine.Alike`
+-- each fails.
+#guard [discardsResult, tailReleases, statementEndsState, wordInFrozen, twiceInside].all fun c =>
+  !exchangeOver (mayExchangeB true) alikeB c
+
+-- The members' order is reached and the pieces hold where the first member ends
+-- both inner handles in one step.
+#guard serialByExchanges (mayExchangeB true) twiceInside
+#guard piecesHoldOnce (oneSite noAccess) twiceInside (endsBy [[1], [0]] [[0], [0]])
+
+end Probe.DrainedStepsMore
