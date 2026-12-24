@@ -42,7 +42,7 @@ theorem atomicEnd_out {n : P}
   split at h
   · rename_i m' pend hc
     cases h
-    exact ⟨pend, completeStatement_pend _ _ _ _ hc,
+    exact ⟨pend, OwnStep.complete_ends hc,
       by rw [setStrand_strands, OwnStep.complete_strands _ hc]⟩
   · cases h
 

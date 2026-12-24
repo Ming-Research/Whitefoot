@@ -79,51 +79,6 @@ theorem admitted_rootless {st : Strand P} (h : ReleasesAdmitted st) : Rootless s
   have adm := (h p w mem).2
   rcases root with root | root <;> simp [Access.admitted, root] at adm
 
-/-- The ends of handles leave only ends of life to do. -/
-theorem endHandle_ends {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
-    (h : endHandle m s o r = .ok (n, ps)) : ∀ q ∈ ps, ∃ o r, q = .endOfLife o r := by
-  unfold endHandle at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    · dsimp only at h
-      split at h
-      · cases h
-        intro q hq
-        exact ⟨_, _, List.mem_singleton.mp hq⟩
-      · cases h
-        intro q hq
-        cases hq
-
-theorem complete_ends {s : StrandId} : ∀ {os : List ObjId} {m n : Machine P} {ps : List Pending},
-    completeStatement m s os = .ok (n, ps) → ∀ q ∈ ps, ∃ o r, q = .endOfLife o r
-  | [], m, n, ps, h => by
-    simp only [completeStatement, Except.ok.injEq, Prod.mk.injEq] at h
-    obtain ⟨_, rfl⟩ := h
-    intro q hq
-    cases hq
-  | o :: os, m, n, ps, h => by
-    rw [completeStatement] at h
-    split at h
-    · cases h
-    · rename_i first
-      split at h
-      · cases h
-      · rename_i rest
-        cases h
-        intro q hq
-        rcases List.mem_append.mp hq with hq | hq
-        · exact endHandle_ends first q hq
-        · exact complete_ends rest q hq
-
-theorem close_ends {m n : Machine P} {s : StrandId} {hs : List ObjId} {p d : Place} {ps : List Pending}
-    (h : Kernel.close m s hs p d = .ok (n, ps)) : ∀ q ∈ ps, ∃ o r, q = .endOfLife o r := by
-  simp only [Kernel.close] at h
-  split at h
-  · exact endHandle_ends h
-  all_goals cases h
-
 /-! ## A step that owes nothing first -/
 
 /-- What a step of strand `s`, that owes nothing at `a`, has made of the
@@ -132,13 +87,6 @@ strands: the others as they were, new ones that owe nothing, and a record of
 def Kept (s : StrandId) (a m : Machine P) : Prop :=
   (∀ t ∈ a.strands, t.id = s → t.pending = []) →
     ∀ t ∈ m.strands, (t ∈ a.strands ∧ t.id ≠ s) ∨ (t.id = s ∧ Rootless t.pending) ∨ t.pending = []
-
-theorem mem_set {m : Machine P} {X t : Strand P} (h : t ∈ (m.setStrand X).strands) :
-    t = X ∨ (t ∈ m.strands ∧ t.id ≠ X.id) := by
-  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp h
-  by_cases e : y.id = X.id
-  · exact .inl (by simp [e])
-  · exact .inr (by simp [e, hy])
 
 namespace Kept
 
@@ -166,7 +114,7 @@ theorem more (h : Kept s a m) {B : List (Strand P)} (strands : n.strands = m.str
 theorem set (h : Kept s a m) {X : Strand P} (id : X.id = s) (free : Rootless X.pending) :
     Kept s a (m.setStrand X) := by
   intro empty t ht
-  rcases mem_set ht with rfl | ⟨ht, _⟩
+  rcases Ordinary.replacement ht with rfl | ⟨ht, _⟩
   · exact .inr (.inl ⟨id, free⟩)
   · exact h empty t ht
 
@@ -208,11 +156,11 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
   share := fun h ok => h.same (OwnStep.share_strands ok)
   close := by
     intro a m n y hs p d pend x st h ok _ id owes _ _ _ _
-    exact (h.same (OwnStep.close_strands ok)).set id (by rw [owes]; exact ends_rootless (close_ends ok))
+    exact (h.same (OwnStep.close_strands ok)).set id (by rw [owes]; exact ends_rootless (OwnStep.close_ends ok))
   begin := fun h ok => h.same (OwnStep.begin_strands ok)
   complete := by
     intro a m n y os pend x st h ok _ id owes _ _ _ _
-    exact (h.same (OwnStep.complete_strands os ok)).set id (by rw [owes]; exact ends_rootless (complete_ends ok))
+    exact (h.same (OwnStep.complete_strands os ok)).set id (by rw [owes]; exact ends_rootless (OwnStep.complete_ends ok))
   reduce := fun h ok => h.same (OwnStep.reduceCells_strands _ ok)
   results := fun h ok => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
@@ -226,7 +174,7 @@ def Fine (s : StrandId) (m : Machine P) : Prop :=
 theorem fine_set (m : Machine P) {X : Strand P} {s : StrandId} (id : X.id = s)
     (h : X.completed = true → X.pending = []) : Fine s (m.setStrand X) := by
   intro t ht e
-  rcases mem_set ht with rfl | ⟨_, ne⟩
+  rcases Ordinary.replacement ht with rfl | ⟨_, ne⟩
   · exact h
   · exact absurd (e.trans id.symm) ne
 
@@ -424,7 +372,7 @@ theorem owed_step {a u : Machine P} {x st : Strand P} {p : Pending} {rest : List
         intro q' hq
         obtain ⟨y, _, eq⟩ := E.queued q' hq
         exact ⟨_, _, eq⟩
-      · rcases mem_set ht with e | ⟨ht, ne⟩
+      · rcases Ordinary.replacement ht with e | ⟨ht, ne⟩
         · exact .inl e
         · exact .inr ⟨by rw [← release_strands made]; exact ht, ne⟩
     · cases ok
@@ -452,7 +400,7 @@ theorem owed_step {a u : Machine P} {x st : Strand P} {p : Pending} {rest : List
           | cons b before =>
             injection eq' with _ tail
             exact absurd root (free p' w' o' (by rw [tail]; exact List.mem_append_right _ List.mem_cons_self))
-      · rcases mem_set ht with e | ⟨ht, ne⟩
+      · rcases Ordinary.replacement ht with e | ⟨ht, ne⟩
         · exact .inl e
         · exact .inr ⟨by rw [← endOfLife_strands made]; exact ht, ne⟩
     · cases ok
@@ -463,7 +411,7 @@ theorem owed_step {a u : Machine P} {x st : Strand P} {p : Pending} {rest : List
     · cases ok
       refine ⟨{ st with completed := st.completed || (st.frames.isEmpty && st.pending.isEmpty) }, rfl,
         Rootless.rooted (by rw [← queue] at free; exact free), fun t ht => ?_⟩
-      rcases mem_set ht with e | ⟨ht, ne⟩
+      rcases Ordinary.replacement ht with e | ⟨ht, ne⟩
       · exact .inl e
       · refine .inr ⟨?_, ne⟩
         rw [Machine.dropActivation_strands, Machine.emit_strands] at ht
@@ -553,7 +501,7 @@ theorem Inv.host [Code C P] {c : C} {env : Env} {a n : Machine P} {s : StrandId}
     have all : ∀ (md : Mode P), ∀ t ∈ ((u.markHost a.trace.size).setStrand { x with mode := md }).strands,
         Rooted (u.markHost a.trace.size).trace t ∧ (t.completed = true → t.pending = []) := by
       intro md t ht
-      rcases mem_set ht with rfl | ⟨ht, _⟩
+      rcases Ordinary.replacement ht with rfl | ⟨ht, _⟩
       · exact old x mem
       · refine old t ?_
         rw [← strands]

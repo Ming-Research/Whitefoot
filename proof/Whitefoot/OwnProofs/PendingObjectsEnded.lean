@@ -34,10 +34,6 @@ def QueueEnded (D : ObjId → Prop) (ps : List Pending) : Prop :=
 def Dead (D : ObjId → Prop) (xs : List (Strand P)) : Prop :=
   ∀ x ∈ xs, QueueEnded D x.pending
 
-/-- The roots of two objects are equal only for the same object. -/
-theorem root_obj_eq {k k' : ObjKind} {o o' : ObjId} (h : k.root o = k'.root o') : o = o' := by
-  cases k <;> cases k' <;> simp [ObjKind.root] at h <;> exact h
-
 variable {D : ObjId → Prop} {xs : List (Strand P)} {x : Strand P} {ps qs : List Pending}
 
 theorem QueueEnded.nil : QueueEnded D [] := by
@@ -93,7 +89,7 @@ theorem QueueEnded.of_entries {u : Machine P} (hD : ∀ o, EndedAt u o → D o)
   intro p w k o hm hp
   obtain ⟨o', b, hb, d, e⟩ := h _ hm
   have h1 : b.kind.root o' = k.root o := congrArg Place.root (e.symm.trans hp)
-  have h2 := root_obj_eq h1
+  have h2 := OwnStep.root_identity h1
   subst h2
   exact hD _ ⟨b, hb, d⟩
 

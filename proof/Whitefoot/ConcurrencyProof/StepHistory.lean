@@ -72,41 +72,6 @@ theorem QueuedAll.launch (h : QueuedAll s a m) (y o : StrandId) (site : Nat) (ce
     refine QueuedAll.keep (m := startBase m y o site cells r i pt args) ?_ (Machine.emit_strands _ _ _)
     exact h.more rfl rfl
 
-/-- The end of a handle queues only an end of life. -/
-theorem end_queue {o : ObjId} {r : Option Place} {ps : List Pending}
-    (ok : endHandle m y o r = .ok (n, ps)) : ∀ q ∈ ps, ∃ o r, q = Pending.endOfLife o r := by
-  simp only [endHandle] at ok
-  repeat' split at ok
-  all_goals first
-    | contradiction
-    | (cases ok; intro q hq; exact ⟨_, _, List.mem_singleton.mp hq⟩)
-    | (cases ok; intro q hq; cases hq)
-
-theorem complete_queue {os : List ObjId} {ps : List Pending}
-    (ok : completeStatement m y os = .ok (n, ps)) : ∀ q ∈ ps, ∃ o r, q = Pending.endOfLife o r := by
-  induction os generalizing m ps with
-  | nil =>
-    cases ok
-    intro q hq
-    cases hq
-  | cons o os ih =>
-    rw [completeStatement] at ok
-    split at ok <;> try contradiction
-    rename_i first
-    split at ok <;> try contradiction
-    rename_i rest
-    cases ok
-    intro q hq
-    rcases List.mem_append.mp hq with hq | hq
-    · exact end_queue first q hq
-    · exact ih rest q hq
-
-theorem close_queue {hs : List ObjId} {p d : Place} {ps : List Pending}
-    (ok : Kernel.close m y hs p d = .ok (n, ps)) : ∀ q ∈ ps, ∃ o r, q = Pending.endOfLife o r := by
-  simp only [Kernel.close] at ok
-  split at ok <;> try contradiction
-  exact end_queue ok
-
 /-- An end of life queues the release of the object's root, unless a close
 receives its state. -/
 theorem life_queue {o : ObjId} {r : Option Place} {ps : List Pending}
@@ -196,11 +161,11 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   share := fun h ok => h.keep (OwnStep.share_strands ok)
   close := by
     intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _
-    exact (hm.keep (OwnStep.close_strands ok)).put (.lives fun q hq => close_queue ok q (hp ▸ hq))
+    exact (hm.keep (OwnStep.close_strands ok)).put (.lives fun q hq => OwnStep.close_ends ok q (hp ▸ hq))
   begin := fun h ok => h.keep (OwnStep.begin_strands ok)
   complete := by
     intro a m n y os pend x st hm ok _ _ hp _ _ _ _
-    exact (hm.keep (OwnStep.complete_strands _ ok)).put (.lives fun q hq => complete_queue ok q (hp ▸ hq))
+    exact (hm.keep (OwnStep.complete_strands _ ok)).put (.lives fun q hq => OwnStep.complete_ends ok q (hp ▸ hq))
   reduce := fun h ok => h.keep (OwnStep.reduceCells_strands _ ok)
   results := fun h ok => h.keep (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.keep rfl
@@ -216,9 +181,6 @@ end
 
 section
 variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId}
-
-theorem root_identity {k k' : ObjKind} {o o' : ObjId} (h : k.root o = k'.root o') : o = o' := by
-  cases k <;> cases k' <;> simp [ObjKind.root] at h <;> exact h
 
 /-- A strand that owes the release of an object's value or word ended the
 object's life. -/
@@ -242,8 +204,8 @@ theorem lifeEnded (reach : Reaches c env (Machine.start c) m) :
       exact ⟨e, pre.subset he, strand.trans id, life⟩
     · obtain rfl : o = o' := by
         rcases root with r | r
-        · exact root_identity (k := .frozen) (r.symm.trans same)
-        · exact root_identity (k := .word) (r.symm.trans same)
+        · exact OwnStep.root_identity (k := .frozen) (r.symm.trans same)
+        · exact OwnStep.root_identity (k := .word) (r.symm.trans same)
       have runs : z.mode = .run := StepKeeps.owesRuns before look (by rw [owes]; simp)
       cases src with
       | strand s =>

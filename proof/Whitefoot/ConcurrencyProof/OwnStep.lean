@@ -13,6 +13,10 @@ relation `Kept` also carries the frame relation of `FrameStep.lean`, from
 which a started strand's id is fresh: the ids a machine's strands have are
 reserved by its counts, and a start's is not.
 
+It also holds what the operations of a step do for every walk: the work the end of
+a handle, a completed statement and a close queue, and the strands each
+operation leaves.
+
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
@@ -23,6 +27,57 @@ namespace OwnStep
 open FrameStep
 
 variable {P : Type}
+
+/-! ## The work an operation of a step queues -/
+
+/-- The ends of handles leave only ends of life to do. -/
+theorem endHandle_ends {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
+    (h : endHandle m s o r = .ok (n, ps)) : ∀ q ∈ ps, ∃ o r, q = .endOfLife o r := by
+  unfold endHandle at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · dsimp only at h
+      split at h
+      · cases h
+        intro q hq
+        exact ⟨_, _, List.mem_singleton.mp hq⟩
+      · cases h
+        intro q hq
+        cases hq
+
+theorem complete_ends {s : StrandId} : ∀ {os : List ObjId} {m n : Machine P} {ps : List Pending},
+    completeStatement m s os = .ok (n, ps) → ∀ q ∈ ps, ∃ o r, q = .endOfLife o r
+  | [], m, n, ps, h => by
+    simp only [completeStatement, Except.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨_, rfl⟩ := h
+    intro q hq
+    cases hq
+  | o :: os, m, n, ps, h => by
+    rw [completeStatement] at h
+    split at h
+    · cases h
+    · rename_i first
+      split at h
+      · cases h
+      · rename_i rest
+        cases h
+        intro q hq
+        rcases List.mem_append.mp hq with hq | hq
+        · exact endHandle_ends first q hq
+        · exact complete_ends rest q hq
+
+theorem close_ends {m n : Machine P} {s : StrandId} {hs : List ObjId} {p d : Place} {ps : List Pending}
+    (h : Kernel.close m s hs p d = .ok (n, ps)) : ∀ q ∈ ps, ∃ o r, q = .endOfLife o r := by
+  simp only [Kernel.close] at h
+  split at h
+  · exact endHandle_ends h
+  all_goals cases h
+
+/-- An object's root names the object. -/
+theorem root_identity {k k' : ObjKind} {o o' : ObjId} (h : k.root o = k'.root o') : o = o' := by
+  cases k <;> cases k' <;> simp [ObjKind.root] at h <;> exact h
 
 /-! ## The strands each operation of a step leaves -/
 
