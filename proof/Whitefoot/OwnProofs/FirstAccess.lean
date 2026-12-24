@@ -1295,7 +1295,7 @@ theorem argument_there (d : RowPart C P Ty) (transfers : transfersFollowTailCall
       ⟨d.node, d.atNode, moves⟩ i lt
   | @step row s acc a added next t path move ih =>
     intro i lt n le take
-    rw [AttemptsRealized.count_step acc move] at le
+    rw [advance_count acc move] at le
     have before := ih i lt n (by omega) take
     refine Occupancy.advance_present d.f.act move (live := fun x => x = tempName "arg" i)
       (fun x hx => by rw [hx]; exact before) _ (Or.inr ⟨rfl, fun kind place => ?_⟩)

@@ -420,7 +420,7 @@ theorem field_consts_from (traced : ConstsTraced) {sel u} (passed : ModulesPass 
     (hc : Subterm a (.constant c)) : ConstFrom sc c :=
   (traced_at traced passed scope).1 a (.inl ⟨w.site, field_use hw hi⟩) c hc
 
-theorem takeItems_zero (f : Nat) (ts : TyW) : takeItems f 0 ts = some ([], ts) := by
+theorem takeItems_zero (f : Nat) (ts : Modules.TyW) : takeItems f 0 ts = some ([], ts) := by
   cases f <;> simp only [takeItems]
 
 end RootArguments

@@ -605,11 +605,11 @@ private theorem bindingType (tc : TypeCells Ty) (t : Ty) (x : String) :
     have hs : SelectionBelow n w.sel? := hr _ (ov_root?_mem hw) ha
     cases w with
     | owned => rfl
-    | ref q => exact h.typedAt_eq ht (q := q) hs tc t
+    | ref q => exact h.typedAt_eq ht (d := q) hs tc t
     | range b es =>
       cases tc.elem t with
       | none => rfl
-      | some e => exact own_all_congr (fun q hq => h.typedAt_eq ht (q := q) (hs.2 q hq) tc e)
+      | some e => exact own_all_congr (fun q hq => h.typedAt_eq ht (d := q) (hs.2 q hq) tc e)
 
 omit [DecidableEq Ty] in
 private theorem keysLive (hk : KeysBelow n u) {r : Root} (below : RootBelow n r) {w : Held}
@@ -1617,7 +1617,7 @@ theorem Realized.StepFrom.rowBound {ctl : Control P}
   have top : f ∈ st.frames := by
     rw [hs]
     exact List.mem_cons_self
-  have ids := ExitHistory.frame_ids h.1 h.Realized.StepFrom.live mem
+  have ids := ExitHistory.frame_ids h.1 h.live mem
   rw [Machine.afterRow_counts, StackOrder.frameOrigin h.1 mem f top, ids f top, ← ids g hg]
   exact StackOrder.counted h.1 mem hg
 
@@ -1672,7 +1672,7 @@ theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames 
       CallScope.EntriesFrom prev.store m.store g.act := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some h.2.2.1
   have straight := ((reached_strands h.1.1 h.1.2.2.1).2.2 st mem).redirect
-  have hf := h.1.stack h.Realized.StepFrom.live h.2.2.1
+  have hf := h.1.stack h.live h.2.2.1
   rw [hs, StackBelow] at hf
   refine ⟨?_, ?_, hf.2.2.1⟩
   · intro p

@@ -880,7 +880,7 @@ theorem initializers (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
 
 /-- The one interface record of a module other than the bundle's. -/
 theorem interface_file {q : Modules.Program} {n : ModId} {f : FileId} (hb : q.isBundleModule n = false)
-    (hf : f ∈ q.recordsOf n) (hi : isInterface f = true) : f = n.interfaceFile := by
+    (hf : f ∈ q.recordsOf n) (hi : Modules.isInterface f = true) : f = n.interfaceFile := by
   unfold Modules.Program.recordsOf at hf
   simp only [hb, Bool.false_eq_true, ↓reduceIte] at hf
   rcases List.mem_append.mp hf with hf | hf
