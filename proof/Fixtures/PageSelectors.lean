@@ -93,11 +93,11 @@ def cells : TypeCells MT where
 def relWith (field : MT → String → Option (Nat × MT)) : RelSetting :=
   { secondCaseRelSetting with
     field := field
-    referent := fun t => if t = pagedRef then some paged else if t = pageRef then some page else none
+    referent := fun (t : MT) => if t = pagedRef then some paged else if t = pageRef then some page else none
     element := cells.elem
     slot := fun _ _ _ => none
-    hasMeasure := fun t m => decide (t = paged) && ["len", "cap", "head", "pages.len"].contains m
-    measure := fun t m w =>
+    hasMeasure := fun (t : MT) m => decide (t = paged) && ["len", "cap", "head", "pages.len"].contains m
+    measure := fun (t : MT) m w =>
       if t = paged then
         if m == "len" then (stored w Layout.len).map Int.ofNat
         else if m == "cap" then (stored w Layout.cap).map Int.ofNat
@@ -201,7 +201,7 @@ def readingWith (field : MT → String → Option (Nat × MT)) (place borrow : O
     | .int 64 false _ => some word
     | _ => none
   exprTy := fun _ _ e => exprTyWith place borrow e
-  refOf := fun t => if t = page then some pageRef else none
+  refOf := fun (t : MT) => if t = page then some pageRef else none
   stateOf := fun _ => none
   headerInvariants := fun _ _ => []
   localInvariant := fun _ _ => none
@@ -217,7 +217,7 @@ def pageTy (t : MT) : Option MT := if t = paged then some page else none
 def typeAt (n : Tree) : Option MT := if n.tokens.map (·.text) == ["u64"] then some word else some paged
 
 theorem pageTypes : PageTypes (σ := setting) pageTy := by
-  intro t u h
+  intro (t : MT) (u : MT) h
   unfold pageTy at h
   by_cases ht : t = paged
   · rw [ite_eq_left ht] at h
@@ -550,6 +550,14 @@ def isPage (f : SourceFn) (x : SPos × Tree) : Bool :=
 theorem borrows_page : (src.fns.any fun f => f.name == "page_count" && (typedExprs f).any (isPage f)) = true := by
   decide +kernel
 
+/-- The type of a page's place is the one the map gives. -/
+private theorem reached_page {σ : StateSetting} (pageTy : σ.Ty → Option σ.Ty) {t : σ.Ty}
+    (select : selectsPage σ t (.field "pages") = true) (i : String) :
+    reachedPath pageTy t [.field "pages", .index i] = (pageTy t).bind some := by
+  rw [reachedPath.eq_def]
+  dsimp only
+  exact ite_eq_left select
+
 /-- A true reading gives a page's place a type, and one of the container's
 elements. -/
 theorem page_typed {field : MT → String → Option (Nat × MT)} {place borrow : Option MT}
@@ -581,11 +589,7 @@ theorem page_typed {field : MT → String → Option (Nat × MT)} {place borrow 
       have select : selectsPage (settingWith field) paged (.field "pages") = true := by
         show (("pages" == "pages") && decide (0 < cells.pageSize paged)) = true
         decide +kernel
-      show reachedPath pageTy paged [.field "pages", .index "*"] = _
-      rw [reachedPath.eq_def]
-      dsimp only
-      rw [ite_eq_left select]
-      rfl
+      exact reached_page pageTy select "*"
     rw [through] at reached
     have ht : pageTy paged = some t := by
       cases hu : pageTy paged with

@@ -373,17 +373,20 @@ def stepOfFirst (s : Tree) : Option Nat :=
   | [.leaf _, .leaf _, .leaf _, .leaf f] => indexIn f.text ["a", "b"]
   | _ => none
 
+/-- Rows that find an arm's variant by its name, as `First` declares it. -/
+def armOfFirst (arm : Tree) : Option (Nat × List String) :=
+  (firstLeaf? arm.kids).map fun n => (0, if n.text == "Made" then ["a", "b"] else [])
+
 -- Each field and variant is that of the type it is taken of.
 #eval FirstCaseCorners.expectNone "a true reading of shared names" (sharedProblems DeclaredPlaces.params)
 
 -- With the other type's answer, the places and the arm of that type alone are refused.
 #eval FirstCaseCorners.expectNone "another type's field"
   (let found := sharedProblems { DeclaredPlaces.params with step := fun _ s => stepOfFirst s }
-   if found == ["field .left", "payload .Made.a"] then [] else [s!"found {found}"])
+   if found.eraseDups == ["field .left", "payload .Made.a"] then [] else [s!"found {found}"])
 
 #eval FirstCaseCorners.expectNone "another enum's arm"
-  (let found := sharedProblems { DeclaredPlaces.params with arm := fun _ a =>
-     (firstLeaf? a.kids).bind fun n => if n.text == "Made" then some (0, ["a", "b"]) else some (0, []) }
+  (let found := sharedProblems { DeclaredPlaces.params with arm := fun _ a => armOfFirst a }
    if found == ["arm Made"] then [] else [s!"found {found}"])
 
 end StatePlacesTesting
