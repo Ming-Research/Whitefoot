@@ -219,10 +219,10 @@ theorem _root_.Kernel.drainedStepsExchange_of (frame : FrameRepeatsRecounted) (s
     (beside : StepBesideCleanup) (respect : DrainedStepsRespect) : DrainedStepsExchange := by
   intro C P _ c env d d₁ d₂ a b premises good may s₁ s₂
   obtain ⟨liveA, m, x, reach, same, ownA, ownB, ha, labelA, sameX, good₁, ownX⟩ :=
-    first beside respect premises good s₁ may.1.1 fun e he => (may.2.2.2 e he).1
+    first (b := b) beside respect premises good s₁ may.1.1 fun e he => (may.2.2.2 e he).1
   have reachX := reach.tail ha
   obtain ⟨_, liveB, y, hb, labelB, sameY⟩ := real beside respect premises good₁ reachX sameX (source_own ownX) s₂
-  obtain ⟨w, y', hb', ha', lb, la, _, owners⟩ := exchange frame stay premises reach ha hb liveA liveB
+  obtain ⟨w, y', hb', ha', lb, la, _, owners⟩ := DrainedSquare.exchange frame stay premises reach ha hb liveA liveB
     (may.congr labelA.symm labelB.symm)
   have reachW := reach.tail hb'
   obtain ⟨e₁, t₁, distinct₁, sameW⟩ := back beside respect premises good reach same (source_own ownB) liveB hb'
@@ -240,12 +240,12 @@ theorem _root_.Kernel.drainedStepsPass_of (frame : FrameRepeatsRecounted) (stay 
     (beside : StepBesideCleanup) (respect : DrainedStepsRespect) : DrainedStepsPass := by
   intro C P _ c env d d₁ a b premises good s₁ may
   obtain ⟨liveA, m, x, reach, same, _, ownB, ha, labelA, sameX, good₁, ownX⟩ :=
-    first beside respect premises good s₁ may.1.1 fun e he => (may.2.2.2 e he).1
+    first (b := b) beside respect premises good s₁ may.1.1 fun e he => (may.2.2.2 e he).1
   have reachX := reach.tail ha
   constructor
   · intro d₂ s₂
     obtain ⟨_, liveB, y, hb, labelB, sameY⟩ := real beside respect premises good₁ reachX sameX (source_own ownX) s₂
-    obtain ⟨w, hb', lb, ended⟩ := before frame stay premises reach ha hb liveA liveB
+    obtain ⟨w, hb', lb, ended⟩ := DrainedSquare.before frame stay premises reach ha hb liveA liveB
       (may.congr labelA.symm labelB.symm)
     obtain ⟨e, t, _, sameW⟩ := back beside respect premises good reach same (source_own ownB) liveB hb'
       (lb.trans labelB)
@@ -258,7 +258,7 @@ theorem _root_.Kernel.drainedStepsPass_of (frame : FrameRepeatsRecounted) (stay 
     have eventsB : EventsAlike (stepEvents m w) b.events := labelB.1.2.1
     have hosts : d.hostDone = m.hostDone :=
       ((CleanupOrder.drain_drains g).same.hostDone.trans same.hostDone).symm
-    obtain ⟨y, hb', lb, ended⟩ := after frame stay premises reach ha hb liveA liveB
+    obtain ⟨y, hb', lb, ended⟩ := DrainedSquare.after frame stay premises reach ha hb liveA liveB
       (may.congr labelA.symm labelB.symm)
       (fun i hi => by
         rw [hosts_alike eventsA, hosts_alike eventsB] at hi
