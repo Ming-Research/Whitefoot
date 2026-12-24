@@ -1,0 +1,221 @@
+alias Clock = std::time::Clock;
+alias ExitStatus = std::process::ExitStatus;
+alias Inputs = std::process::Inputs;
+alias exit_status = std::process::exit_status;
+alias instant_after = std::time::instant_after;
+alias instant_reached = std::time::instant_reached;
+alias now = std::time::now;
+
+const names: Array<u8, 4> =[97_u8, 98_u8, 99_u8, 100_u8];
+
+fn compute(clock: &Clock) -> result: unit writes(clock) {
+  doc "Computes for 1 ms without waiting, longer than a statement that finds its target held spins.";
+  let begun = now(clock: clock);
+  let limit = instant_after(instant: begun, nanoseconds: 1000000_u64);
+  loop @run {
+    let at = now(clock: clock);
+    if instant_reached(deadline: limit, instant: at) {
+      break @run;
+    }
+  }
+  return unit;
+}
+
+fn empty(observed: &Option<u64>) -> result: Bool reads(observed) {
+  match observed^ {
+    Some(value: unused) => {
+      return False();
+    }
+    None() => {
+      return True();
+    }
+  }
+}
+
+fn full(observed: &Option<u64>) -> result: Bool reads(observed) {
+  match observed^ {
+    Some(value: unused) => {
+      return True();
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn ready(closed: &u64, observed: &Option<u64>) -> result: Bool reads(closed), reads(observed) {
+  if closed^ == 1_u64 {
+    return full(observed: observed);
+  }
+  return False();
+}
+
+fn post(boxes: Shared<ConcurrentHashMap<u64>>, at: u64) -> result: unit pure waits contract {
+  requires at < 4_u64;
+} {
+  doc "Puts the values 1 to 40 into one box, each once the box is empty.";
+  let names_end = at + 1_u64;
+  let key = &names[at..names_end];
+  for @send (value in 1_u64..41_u64) {
+    atomic slot = &boxes[key] when empty(observed: slot) {
+      set slot^ = Some<u64>(value: value);
+    }
+  }
+  return unit;
+}
+
+fn fetch(received: Shared<u64>, boxes: Shared<ConcurrentHashMap<u64>>, at: u64) -> result: unit pure waits contract {
+  requires at < 4_u64;
+} {
+  doc "Takes 40 values out of one box, each once the box holds one, and adds them to the total, which others hold for a millisecond at a time.";
+  let names_end = at + 1_u64;
+  let key = &names[at..names_end];
+  for @take (count in 0_u64..40_u64) {
+    atomic slot = &boxes[key], r = &received when full(observed: slot) {
+      match slot^ {
+        Some(value: seen) => {
+          set r^ = r^ +wrap seen^;
+        }
+        None() => {
+        }
+      }
+      set slot^ = None<u64>();
+    }
+  }
+  return unit;
+}
+
+fn rewrite(clock: Clock, target: Shared<u64>) -> result: unit pure waits {
+  doc "Reads the object, computes and writes back what it read, ten times: a statement that took effect meanwhile would be lost.";
+  for @again (turn in 0_u64..10_u64) {
+    atomic held = &target {
+      let before = held^;
+      compute(clock: &clock);
+      set held^ = before;
+    }
+  }
+  return unit;
+}
+
+fn count_boxes(clock: Clock, boxes: Shared<ConcurrentHashMap<u64>>, received: Shared<u64>, faults: Shared<u64>) -> result: unit pure waits {
+  doc "Counts the boxes that hold a value before and after a computation, holding the whole map and the total: nothing changes in between.";
+  for @again (turn in 0_u64..10_u64) {
+    let first = 0_u64;
+    let second = 0_u64;
+    atomic all = &boxes, r = &received {
+      set first = map_count::<u64>(map: all);
+      let before = r^;
+      compute(clock: &clock);
+      set r^ = before;
+      set second = map_count::<u64>(map: all);
+    }
+    if first != second {
+      atomic fault = &faults {
+        set fault^ = fault^ +wrap 1_u64;
+      }
+    }
+  }
+  return unit;
+}
+
+fn wait_ready(closed: Shared<u64>, boxes: Shared<ConcurrentHashMap<u64>>, waited: Shared<u64>) -> result: unit pure waits {
+  doc "Waits until the mail is closed and the last box holds a value, then counts its wake.";
+  let key = &names[3_u64..4_u64];
+  atomic slot = &boxes[key], c = &closed when ready(closed: c, observed: slot) {
+    let unused = full(observed: slot);
+  }
+  atomic count = &waited {
+    set count^ = count^ +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn close(clock: Clock, closed: Shared<u64>, boxes: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  doc "Holds the closed flag for a millisecond at a time, then fills the last box and closes, in two statements.";
+  for @again (turn in 0_u64..10_u64) {
+    atomic held = &closed {
+      let before = held^;
+      compute(clock: &clock);
+      set held^ = before;
+    }
+  }
+  let key = &names[3_u64..4_u64];
+  atomic slot = &boxes[key] {
+    set slot^ = Some<u64>(value: 7_u64);
+  }
+  atomic c = &closed {
+    compute(clock: &clock);
+    set c^ = 1_u64;
+  }
+  return unit;
+}
+
+fn exchange(clock: &Clock, boxes: &Shared<ConcurrentHashMap<u64>>, closed: &Shared<u64>, received: &Shared<u64>, waited: &Shared<u64>, faults: &Shared<u64>) -> result: unit reads(clock), reads(boxes), reads(closed), reads(received), reads(waited), reads(faults) waits {
+  for @pair (at in 0_u64..3_u64) {
+    let sender = shared_share::<ConcurrentHashMap<u64>>(shared: boxes);
+    let taker = shared_share::<ConcurrentHashMap<u64>>(shared: boxes);
+    let total = shared_share::<u64>(shared: received);
+    spawn post(boxes: move sender, at: at);
+    spawn fetch(received: move total, boxes: move taker, at: at);
+  }
+  for @beside (index in 0_u64..2_u64) {
+    let rewrite_clock = std::time::clock_share(clock: clock);
+    let rewritten = shared_share::<u64>(shared: received);
+    spawn rewrite(clock: move rewrite_clock, target: move rewritten);
+    let count_clock = std::time::clock_share(clock: clock);
+    let counted = shared_share::<ConcurrentHashMap<u64>>(shared: boxes);
+    let held = shared_share::<u64>(shared: received);
+    let fault = shared_share::<u64>(shared: faults);
+    spawn count_boxes(clock: move count_clock, boxes: move counted, received: move held, faults: move fault);
+    let watching = shared_share::<ConcurrentHashMap<u64>>(shared: boxes);
+    let stopping = shared_share::<u64>(shared: closed);
+    let counting = shared_share::<u64>(shared: waited);
+    spawn wait_ready(closed: move stopping, boxes: move watching, waited: move counting);
+  }
+  let close_clock = std::time::clock_share(clock: clock);
+  let closer = shared_share::<u64>(shared: closed);
+  let last = shared_share::<ConcurrentHashMap<u64>>(shared: boxes);
+  spawn close(clock: move close_clock, closed: move closer, boxes: move last);
+  return unit;
+}
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  doc "Guards beside statements that wait with a target in hand. Three pairs pass 40 values each through one map entry, and the taker needs the total as well, which others hold for a millisecond at a time, some with the whole map; two contexts wait on a guard over an entry and a flag that is held as long. The total is three times the sum of 1 to 40, only the last box is left full, no counting statement saw the map change and both waiters wake, on any number of drivers; the status names the first wrong count.";
+  let Inputs(cwd: cwd_directory, handles: handles, clock: clock, ..) = move inputs;
+  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
+  std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
+  std::fs::close_directory(factory: &handles, directory: move cwd);
+  let boxes = shared_map_new::<u64>(capacity: 0_u64);
+  let closed = shared_new::<u64>(value: 0_u64);
+  let received = shared_new::<u64>(value: 0_u64);
+  let waited = shared_new::<u64>(value: 0_u64);
+  let faults = shared_new::<u64>(value: 0_u64);
+  exchange(clock: &clock, boxes: &boxes, closed: &closed, received: &received, waited: &waited, faults: &faults);
+  let total = 0_u64;
+  let left = 0_u64;
+  atomic t = &boxes, r = &received {
+    set total = r^;
+    set left = map_count::<u64>(map: t);
+  }
+  if total != 2460_u64 {
+    return exit_status(code: 1_u8);
+  }
+  if left != 1_u64 {
+    return exit_status(code: 2_u8);
+  }
+  let woken = 0_u64;
+  atomic count = &waited {
+    set woken = count^;
+  }
+  if woken != 2_u64 {
+    return exit_status(code: 3_u8);
+  }
+  let seen = 0_u64;
+  atomic fault = &faults {
+    set seen = fault^;
+  }
+  if seen != 0_u64 {
+    return exit_status(code: 4_u8);
+  }
+  return exit_status(code: 0_u8);
+}

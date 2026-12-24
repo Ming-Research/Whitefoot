@@ -27,6 +27,9 @@
  *   race; and statements over the whole map that hold it in the order they
  *   asked, each after the keyed statements that waited at the map's lock
  *   before it;
+ * - many statements in turn on few threads, each suspended wherever it waits
+ *   and between its steps, and each step on any thread, against a plain
+ *   reference of who holds what;
  * - moves that a statement holding a cell or reading an entry keeps from
  *   ending: the release that starts one ends without waiting, and holds,
  *   scans, exclusive writes, swaps and the drop that come after find every
@@ -112,6 +115,10 @@ struct wf_cmap_user;
 static uint64_t patience_of(struct wf_cmap_user *u);
 static void hold_closed(struct wf_cmap_user *u);
 #define WF_CMAP_PATIENCE(u) patience_of(u)
+/* A mover's patience with a held cell, the map's own but in the test that
+ * leaves many moves unfinished. */
+static uint64_t move_patience = 1ull << 16;
+#define WF_CMAP_MOVE_PATIENCE move_patience
 #define WF_CMAP_HOLD_CLOSED(u) hold_closed(u)
 /* What the running statement really waited, counted apart from the map's own
  * count, so that a statement that gives up sooner fails on any host. */
@@ -228,10 +235,15 @@ typedef struct {
     int parked;         /* between wf__hold_park and the call it resumes */
     void *queued_in;    /* the lock a ticket was taken in, or NULL */
     uint32_t ticket;
+    uint32_t queued_write; /* the ticket is a writer's */
     uint64_t queued_at; /* the hold clock when the last ticket was taken */
     int pass;           /* the next first take is to let other contexts run */
 } test_context;
-static _Thread_local test_context self;
+static _Thread_local test_context own_context;
+/* The context a thread runs when it runs several in turn, else NULL. */
+static _Thread_local test_context *running_context;
+static test_context *this_context(void) { return running_context != NULL ? running_context : &own_context; }
+#define self (*this_context())
 static _Atomic uint64_t *hold_clock;
 static void fail(const char *what, unsigned long long a, unsigned long long b);
 
@@ -287,6 +299,7 @@ int wf__lock_take(void *lock, uint32_t write, void *frame) {
     if (self.queued_in == NULL) {
         self.ticket = atomic_fetch_add(&l->next, 1);
         self.queued_in = lock;
+        self.queued_write = write;
         self.queued_at = hold_clock != NULL ? atomic_load(hold_clock) : 0;
     } else if (self.queued_in != lock) {
         fail("a statement that waits for one lock asked for another", 0, 0);
@@ -5798,6 +5811,360 @@ static void first_takes_pass(void) {
     wf_cmap_destroy(map);
 }
 
+/* Statements that change threads. MOVERS contexts share the worker threads,
+ * and a worker takes any context that can go on for one step: a statement's
+ * next call of its take, a step inside its block, or its release. So a
+ * statement enters the map as one thread's user, stays suspended with what it
+ * holds while that thread runs other statements on the same map, and ends on
+ * another thread, beside moves, whole holds, clears and reserve releases.
+ *
+ * The reference is [SHARE-2]: a statement has the parts it names to itself,
+ * or beside others that only read them, and finds in them what the last one
+ * left. [WAIT-2] adds that while blocks end, every statement takes effect: if
+ * no context can go on and some are not done, a wake was lost or statements
+ * wait for each other. One worker makes the run the same on every host, and a
+ * call that waits on its thread for a suspended statement never returns. */
+enum { MOVERS = 12, MOVING_KEYS = 40, MOVING_SET = 4, MOVING_USERS = 4 };
+enum { WRITE_ENTRY, READ_ENTRY, UPDATE_ENTRY, WRITE_SET, READ_SET, WRITE_WHOLE, READ_WHOLE, MOVING_KINDS };
+enum { MOVER_IDLE, MOVER_TAKING, MOVER_INSIDE };
+
+typedef struct {
+    test_context context;
+    int busy, phase, kind;
+    unsigned left, steps, began_on;
+    uint64_t random;
+    uint64_t keys[MOVING_SET];
+    unsigned count;
+    unsigned char bytes[MOVING_SET][16];
+    uint64_t *slots[MOVING_SET];
+    int stays, holds_part;
+    wf_table_entry entry;
+    wf_cmap_holding hold;
+    wf_key_set set;
+} mover;
+
+static mover movers[MOVERS];
+static wf_cmap *moving_map;
+static unsigned moving_workers;
+/* Guards the movers' phases, the reference and the counts below it. */
+static pthread_mutex_t moving_lock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned movers_running;
+static int key_present[MOVING_KEYS], key_writer[MOVING_KEYS], key_readers[MOVING_KEYS];
+static uint64_t key_value[MOVING_KEYS];
+/* How often each case the test is for came up. */
+static uint64_t seen_suspended, seen_moved_threads, seen_listed, seen_beside;
+
+static void free_moving_clear(void *table) {
+    while (wf__keyed_table_drain(table) != NULL) {
+    }
+    wf__keyed_table_free(table);
+}
+
+static void slot_agrees(const uint64_t *slot, uint64_t k, const char *what) {
+    if (slot[0] != (uint64_t)key_present[k] || (key_present[k] && slot[1] != key_value[k]))
+        fail(what, k, slot[1]);
+}
+
+/* The reference's hold of key k by a statement that writes it or not. */
+static void refer_take(uint64_t k, int writes) {
+    if (key_writer[k] || (writes && key_readers[k] != 0))
+        fail("two statements held one key at once (key, readers)", k, (uint64_t)key_readers[k]);
+    if (writes)
+        key_writer[k] = 1;
+    else
+        key_readers[k]++;
+}
+
+static void refer_give(uint64_t k, int writes) {
+    if (writes)
+        key_writer[k] = 0;
+    else
+        key_readers[k]--;
+}
+
+static int whole_kind(const mover *m) { return m->kind == WRITE_WHOLE || m->kind == READ_WHOLE; }
+static int entry_kind(const mover *m) { return m->kind <= UPDATE_ENTRY; }
+static int writing_kind(const mover *m) {
+    return m->kind == WRITE_ENTRY || m->kind == UPDATE_ENTRY || m->kind == WRITE_SET || m->kind == WRITE_WHOLE;
+}
+
+static void mover_begin(mover *m) {
+    uint64_t choice = next(&m->random) % 16;
+    m->kind = choice < 5 ? WRITE_ENTRY : choice < 7 ? READ_ENTRY : choice < 9 ? UPDATE_ENTRY
+            : choice < 12 ? WRITE_SET : choice < 14 ? READ_SET : choice < 15 ? WRITE_WHOLE : READ_WHOLE;
+    m->stays = (int)(next(&m->random) & 1);
+    m->steps = (unsigned)(next(&m->random) % 12);
+    m->count = 0;
+    unsigned want = entry_kind(m) ? 1 : whole_kind(m) ? 0 : 1 + (unsigned)(next(&m->random) % MOVING_SET);
+    while (m->count < want) {
+        uint64_t k = next(&m->random) % MOVING_KEYS;
+        unsigned at = 0;
+        while (at < m->count && m->keys[at] != k)
+            at++;
+        if (at == m->count)
+            m->keys[m->count++] = k;
+    }
+    for (unsigned i = 0; i < m->count; i++)
+        (void)counted_key(m->keys[i], m->bytes[i]);
+    m->entry.inner.stage = 0;
+    if (!entry_kind(m)) {
+        wf__table_hold_begin(&m->hold, moving_map);
+        if (!writing_kind(m))
+            wf__table_hold_read(&m->hold);
+        if (whole_kind(m)) {
+            wf__table_hold_whole(&m->hold);
+        } else {
+            wf__key_set_new(&m->set, m->count);
+            for (unsigned i = 0; i < m->count; i++)
+                (void)wf__key_set_insert(&m->set, m->bytes[i], 12);
+            (void)wf__table_hold_keys(&m->hold, &m->set);
+        }
+    }
+}
+
+/* Asks for the statement's part once; 1 when it has it. */
+static int mover_take(mover *m) {
+    if (!entry_kind(m)) {
+        if (wf__table_hold_take(&m->hold, 0, NULL))
+            return 0;
+        for (unsigned i = 0; i < m->count; i++)
+            m->slots[i] = wf__table_hold_slot(&m->hold, i);
+        return 1;
+    }
+    uint32_t flags = m->kind == WRITE_ENTRY ? 0 : m->kind == READ_ENTRY ? WF_TABLE_READS : WF_TABLE_PRESENT_ONLY;
+    if (m->kind != WRITE_ENTRY && m->stays)
+        flags |= WF_TABLE_STAYS_ABSENT;
+    m->slots[0] = wf__table_lock_entry(moving_map, m->bytes[0], 12, flags, &m->entry, NULL);
+    return m->slots[0] != NULL;
+}
+
+static void whole_agrees(void) {
+    uint64_t present = 0;
+    for (uint64_t k = 0; k < MOVING_KEYS; k++) {
+        static const uint64_t none[2];
+        const uint64_t *slot = own_read(moving_map, k);
+        slot_agrees(slot != NULL ? slot : none, k, "a whole hold did not find what the last statement left (key, value)");
+        present += (uint64_t)key_present[k];
+    }
+    if (own_count(moving_map) != present)
+        fail("a whole hold miscounted the map (count, keys)", own_count(moving_map), present);
+}
+
+static void mover_taken(mover *m) {
+    if (whole_kind(m)) {
+        for (uint64_t k = 0; k < MOVING_KEYS; k++)
+            refer_take(k, writing_kind(m));
+        whole_agrees();
+        return;
+    }
+    /* A key an entry statement did not find is held only where the statement
+     * asked that it stay absent. */
+    m->holds_part = !entry_kind(m) || m->entry.inner.cell != NULL || m->stays;
+    if (!m->holds_part) {
+        if (m->slots[0][0] != 0 || (moving_workers == 1 && key_present[m->keys[0]]))
+            fail("a statement did not find a present key (key, tag)", m->keys[0], m->slots[0][0]);
+        return;
+    }
+    int writes = writing_kind(m) && !(m->kind == UPDATE_ENTRY && m->entry.inner.cell == NULL);
+    for (unsigned i = 0; i < m->count; i++) {
+        refer_take(m->keys[i], writes);
+        slot_agrees(m->slots[i], m->keys[i], "a statement did not find what the last one left (key, value)");
+    }
+}
+
+static void write_slot(mover *m, uint64_t *slot, uint64_t k, int present) {
+    slot[0] = (uint64_t)present;
+    slot[1] = present ? next(&m->random) : 0;
+    key_present[k] = present;
+    key_value[k] = slot[1];
+}
+
+/* Ends the statement's block, under the lock of the reference: what it holds
+ * is as it found it, and a writer leaves something new. */
+static void mover_block_ends(mover *m) {
+    if (whole_kind(m)) {
+        whole_agrees();
+        if (m->kind == WRITE_WHOLE) {
+            if (next(&m->random) % 4 == 0) {
+                wf__keyed_table_clear(moving_map, 0, 4, 0, free_moving_clear);
+                memset(key_present, 0, sizeof key_present);
+            }
+            for (int i = 0; i < 6; i++) {
+                unsigned char bytes[16];
+                uint64_t k = next(&m->random) % MOVING_KEYS;
+                uint64_t length = counted_key(k, bytes);
+                write_slot(m, wf__table_held_entry(moving_map, bytes, length, 1), k, (next(&m->random) & 3) != 0);
+            }
+            whole_agrees();
+        }
+        for (uint64_t k = 0; k < MOVING_KEYS; k++)
+            refer_give(k, writing_kind(m));
+        return;
+    }
+    if (!m->holds_part)
+        return;
+    int writes = writing_kind(m) && !(m->kind == UPDATE_ENTRY && m->entry.inner.cell == NULL);
+    for (unsigned i = 0; i < m->count; i++) {
+        slot_agrees(m->slots[i], m->keys[i], "a held entry changed under its statement (key, value)");
+        if (writes)
+            write_slot(m, m->slots[i], m->keys[i], m->kind == UPDATE_ENTRY || next(&m->random) % 5 < 3);
+        refer_give(m->keys[i], writes);
+    }
+}
+
+static void mover_release(mover *m) {
+    if (entry_kind(m)) {
+        wf__table_unlock_entry(&m->entry, m->kind != READ_ENTRY && m->entry.inner.cell != NULL && m->slots[0][0] != 0);
+        return;
+    }
+    if (writing_kind(m))
+        wf__table_hold_release_written(&m->hold, 0, 4, 0);
+    else
+        wf__table_hold_release(&m->hold, 0, 4, 0);
+    if (!whole_kind(m))
+        wf__key_set_free(m->set.store);
+}
+
+/* One step of a context, on the running thread. */
+static void mover_step(mover *m) {
+    if (moving_workers == 1)
+        test_driver = (unsigned)(next(&m->random) % MOVING_USERS);
+    if (next(&m->random) % 16 == 0)
+        (void)wf_cmap_release_reserve(moving_map);
+    if (m->phase == MOVER_IDLE) {
+        mover_begin(m);
+        m->phase = MOVER_TAKING;
+    }
+    if (m->phase == MOVER_TAKING) {
+        int taken = mover_take(m);
+        pthread_mutex_lock(&moving_lock);
+        seen_listed += atomic_load(&moving_map->listed) != NULL;
+        if (taken) {
+            mover_taken(m);
+            m->began_on = test_driver;
+            m->phase = MOVER_INSIDE;
+        } else {
+            seen_suspended++;
+        }
+        pthread_mutex_unlock(&moving_lock);
+        return;
+    }
+    if (m->steps != 0) {
+        m->steps--;
+        return;
+    }
+    pthread_mutex_lock(&moving_lock);
+    mover_block_ends(m);
+    if (m->began_on != test_driver) {
+        seen_moved_threads++;
+        /* The thread it began on has let another statement in since. */
+        seen_beside += atomic_load(&moving_map->users[m->began_on].active) > 1;
+    }
+    pthread_mutex_unlock(&moving_lock);
+    mover_release(m);
+    m->phase = MOVER_IDLE;
+    m->left--;
+}
+
+/* Whether the context has a next step to take now. */
+static int mover_can_go(mover *m) {
+    const test_context *c = &m->context;
+    if (m->phase == MOVER_IDLE)
+        return m->left != 0;
+    if (c->parked)
+        return atomic_load(&c->woken);
+    if (c->queued_in != NULL) {
+        test_lock *l = c->queued_in;
+        return atomic_load(&l->serving) == c->ticket && (!c->queued_write || atomic_load(&l->readers) == 0);
+    }
+    return 1;
+}
+
+static void *run_movers(void *arg) {
+    unsigned worker = (unsigned)(uintptr_t)arg;
+    uint64_t random = 77 + worker;
+    test_driver = worker;
+    for (;;) {
+        pthread_mutex_lock(&moving_lock);
+        mover *m = NULL;
+        unsigned undone = 0;
+        uint64_t from = next(&random);
+        for (unsigned i = 0; i < MOVERS; i++) {
+            mover *candidate = &movers[(from + i) % MOVERS];
+            undone += candidate->busy || candidate->phase != MOVER_IDLE || candidate->left != 0;
+            if (m == NULL && !candidate->busy && mover_can_go(candidate))
+                m = candidate;
+        }
+        if (m == NULL && undone != 0 && movers_running == 0)
+            fail("no statement can go on, and some have not taken effect (statements)", undone, 0);
+        if (m != NULL) {
+            m->busy = 1;
+            movers_running++;
+        }
+        pthread_mutex_unlock(&moving_lock);
+        if (undone == 0)
+            break;
+        if (m == NULL) {
+            sched_yield();
+            continue;
+        }
+        running_context = &m->context;
+        mover_step(m);
+        running_context = NULL;
+        pthread_mutex_lock(&moving_lock);
+        m->busy = 0;
+        movers_running--;
+        pthread_mutex_unlock(&moving_lock);
+    }
+    wf_cmap_key_set_drop_spare();
+    return NULL;
+}
+
+static void move_statements(unsigned workers, uint64_t patient, uint64_t seed) {
+    wf_cmap_key_set_drop_spare();
+    int64_t blocks = atomic_load(&blocks_out), mapped = atomic_load(&mapped_bytes_out);
+    moving_map = wf__map_new(16, 8, 1, 0, 4, 0);
+    moving_workers = workers;
+    memset(key_present, 0, sizeof key_present);
+    memset(movers, 0, sizeof movers);
+    set_patience(patient, patient);
+    move_patience = patient;
+    for (unsigned i = 0; i < MOVERS; i++) {
+        movers[i].left = 250;
+        movers[i].random = mix64(seed * 1000 + i + 1);
+    }
+    pthread_t threads[MOVING_USERS];
+    for (unsigned i = 0; i < workers; i++)
+        pthread_create(&threads[i], NULL, run_movers, (void *)(uintptr_t)i);
+    for (unsigned i = 0; i < workers; i++)
+        pthread_join(threads[i], NULL);
+    set_patience(PATIENCE, PATIENCE);
+    move_patience = PATIENCE;
+    test_driver = 0;
+    if (atomic_load(&moving_map->gate) != 0 || lock_queue(moving_map) != 0)
+        fail("statements that ended left the map held (gate, queue)", (uint64_t)atomic_load(&moving_map->gate),
+             lock_queue(moving_map));
+    for (unsigned i = 0; i < WF_CMAP_MAX_USERS; i++)
+        if (atomic_load(&moving_map->users[i].active) != 0)
+            fail("a statement that ended is still counted inside the map (user, count)", i,
+                 (uint64_t)atomic_load(&moving_map->users[i].active));
+    whole_agrees();
+    wf__keyed_table_free(moving_map);
+    if (atomic_load(&blocks_out) != blocks || atomic_load(&mapped_bytes_out) != mapped)
+        fail("statements that changed threads leaked memory (blocks, bytes)",
+             (uint64_t)(atomic_load(&blocks_out) - blocks), (uint64_t)(atomic_load(&mapped_bytes_out) - mapped));
+}
+
+static void statements_change_threads(void) {
+    seen_suspended = seen_moved_threads = seen_listed = seen_beside = 0;
+    for (uint64_t seed = 1; seed <= 6; seed++)
+        move_statements(1, seed % 2 == 0 ? 0 : 300, seed);
+    if (seen_suspended == 0 || seen_moved_threads == 0 || seen_listed == 0 || seen_beside == 0)
+        fail("no statement met what this test is for (suspended, unfinished moves)", seen_suspended, seen_listed);
+    for (uint64_t seed = 1; seed <= 4; seed++)
+        move_statements(MOVING_USERS, seed % 2 == 0 ? 0 : 300, seed);
+}
+
 int main(int argc, char **argv) {
     /* Writers that wait on each other in a cycle fail the test here rather
      * than at the gate's limit. */
@@ -5894,6 +6261,14 @@ int main(int argc, char **argv) {
         puts("concurrent-map-test: unfinished move checks passed");
         return 0;
     }
+    if (argc == 2 && strcmp(argv[1], "changing-threads") == 0) {
+        statements_change_threads();
+        printf("concurrent-map-test: statements that change threads passed (%llu suspensions, %llu ended elsewhere, "
+               "%llu beside others of their user, %llu looks at an unfinished move)\n",
+               (unsigned long long)seen_suspended, (unsigned long long)seen_moved_threads,
+               (unsigned long long)seen_beside, (unsigned long long)seen_listed);
+        return 0;
+    }
     if (argc != 1) return 2;
     entries_noninserting();
     if (ENTRY_TESTS) {
@@ -5940,6 +6315,7 @@ int main(int argc, char **argv) {
         maps_clear();
         exclusive_writes();
         moves_left_unfinished();
+        statements_change_threads();
         first_takes_pass();
         scan_within_one_long_key();
         scan_within_spare_arena_growth();

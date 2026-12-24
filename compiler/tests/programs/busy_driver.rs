@@ -429,3 +429,25 @@ fn statements_with_crossed_targets_suspend_and_complete() {
         }
     }
 }
+
+/// Guards beside statements that wait with a target in hand: a taker whose
+/// guard holds waits for the total with its map entry held, a guard over two
+/// targets waits for the second and then reads false, and whole-map holds wait
+/// for both. A statement has its targets to itself and a guard that stays true
+/// lets its statement take effect [SHARE-2, WAIT-2], so the program ends and
+/// its totals are exact at every driver count.
+#[test]
+fn guards_beside_statements_that_wait_with_a_target_lose_no_wake() {
+    let program = build_program(&compile_program("guards_beside_held_targets.wf"));
+    for drivers in ["1", "2", "4"] {
+        for _ in 0..3 {
+            let output = program.run_with_settings(None, &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")]);
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{drivers} driver(s): {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+}
