@@ -133,16 +133,6 @@ impl State<'_> {
         Ok(names)
     }
 
-    /// `value` as iteration `copy` computes it.
-    pub(crate) fn in_iteration(&mut self, copy: u8, value: ValueId) -> Result<ValueId, StateFailure> {
-        let ty = self.values.ty(value);
-        let copied = self.values.intern(Node::InIteration { copy, value });
-        if let Some(ty) = ty {
-            self.values.note_type(copied, ty)?;
-        }
-        Ok(copied)
-    }
-
     /// The blocks whose edge begins another iteration at `header`.
     pub(crate) fn latches(&self, header: IrBlockId) -> Vec<IrBlockId> {
         (0..self.form.blocks.len())
