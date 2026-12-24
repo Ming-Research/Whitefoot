@@ -77,7 +77,8 @@ structure Machine.Cleanable (n : Machine P) : Prop where
   /-- A release of a frozen or one-word object's root is owed only after the
   object's end of life, as the first cleanup of its queue, and the end of life
   is its strand's last event. -/
-  follows : ∀ st ∈ n.strands, ∀ (before after : List Pending) (p : Place) (walk : Owned → List ObjId) (o : ObjId),
+  follows : ∀ st ∈ n.strands, ∀ (before after : List Pending) (p : Place) (walk : Owned → List ObjId)
+      (o : ObjId),
     st.pending = before ++ .release p walk :: after → p.root = .frozen o ∨ p.root = .word o →
     n.cleanupObject? p = some o ∧ (∀ x ∈ before, n.cleanupEntry x = false) ∧
       (strandEvents n.trace st.id).getLast?.map (·.kind) = some (.endOfLife o false)
@@ -333,7 +334,8 @@ theorem pendingStep_distinct {m n : Machine P} {u : Strand P} {x : Pending} {e :
       have clean : Reachability.Clean ((m.emit u.id (activationEnd m a)).store.dropActivation a) := by
         rw [Machine.emit_store]
         exact Reachability.Clean.drop ⟨d.roots, d.acts⟩ a
-      refine ⟨Machine.Distinct.setStrand ⟨clean.1, clean.2, ?_, ?_⟩ _, (emitted _).2⟩
+      refine ⟨Machine.Distinct.setStrand (m := (m.emit u.id (activationEnd m a)).dropActivation a)
+        ⟨clean.1, clean.2, ?_, ?_⟩ _, (emitted _).2⟩
       · show ((m.emit u.id (activationEnd m a)).objects.map (·.1)).Nodup
         rw [(emitted _).1]
         exact d.objects
@@ -347,7 +349,7 @@ theorem pendingStep_distinct {m n : Machine P} {u : Strand P} {x : Pending} {e :
 theorem distinct_of_reaches [Code C P] {c : C} {env : Env} {m : Machine P}
     (path : Reaches c env (Machine.start c) m) : m.Distinct :=
   have wf := reachableWellFormed C P c env m path
-  ⟨wf.2.1, Reachability.activationIds_nodup path, Reachability.creationFresh C P c env m path, wf.1⟩
+  ⟨wf.2.1, activationIds_nodup path, creationFresh C P c env m path, wf.1⟩
 
 theorem cleanFirst_distinct {m n : Machine P} {st : Strand P} (h : m.cleanFirst st = some n) (d : m.Distinct) :
     n.Distinct ∧ n.ended = m.ended := by
@@ -451,9 +453,9 @@ theorem setStrand_twice (m : Machine P) {v w : Strand P} (h : v.id = w.id) :
 equivalent machines. -/
 theorem alike_setStrand (m : Machine P) {v w : Strand P} (h : v.untimed = w.untimed) :
     Machine.AlikeButCleanup (m.setStrand v) (m.setStrand w) := by
-  have id : v.id = w.id := congrArg (fun x : Strand P => x.id) h
+  have id : v.id = w.id := congrArg Strand.id (a₁ := v.untimed) (a₂ := w.untimed) h
   have split : ∀ es, (m.setStrand v).splitCleanup none es = (m.setStrand w).splitCleanup none es :=
-    fun es => splitCleanup_congr (fun _ => rfl) es none
+    fun es => splitCleanup_congr (m := m.setStrand v) (n := m.setStrand w) (fun _ => rfl) es none
   refine ⟨fun _ => rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => rfl, fun _ => rfl, fun s => ?_, fun _ => rfl,
     fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, fun s => ?_, fun k => ?_⟩
   · rw [look_setStrand, look_setStrand, ← id]
@@ -531,8 +533,8 @@ theorem cleanupStep_cleanAt [Code C P] {c : C} {env : Env} {m m' : Machine P} {s
               split <;> rfl
             · have ne : t ≠ st.id := fun h => ht (h.trans id)
               cases m.strand? t <;> simp [ne]
-          · have none : st.pending.takeWhile (fun p => !m.cleanupEntry p) = [] := by
-              rw [owes, List.takeWhile_cons]
+          · have none : (x :: rest).takeWhile (fun p => !m.cleanupEntry p) = [] := by
+              rw [List.takeWhile_cons]
               simp [entry]
             have found : (m₁.setStrand { st with pending := pend ++ rest }).strand? st.id =
                 some { st with pending := pend ++ rest } :=
@@ -541,7 +543,7 @@ theorem cleanupStep_cleanAt [Code C P] {c : C} {env : Env} {m m' : Machine P} {s
             rw [look]
             show m.cleanFirst st = _
             unfold Machine.cleanFirst
-            simp only [none, List.length_nil, List.drop_zero, owes, form { st with pending := rest } rfl, found,
+            simp only [owes, none, List.length_nil, List.drop_zero, form { st with pending := rest } rfl, found,
               Option.map_some, List.nil_append]
             exact congrArg some (setStrand_twice m₁ rfl)
         · cases step
@@ -702,7 +704,7 @@ theorem finishes (settle : CleanupsSettle) : CleanupFinishes := by
         rw [there] at record
         have empty : z.pending = [] := nothing z (List.mem_of_find?_eq_some there)
         have queues : z.pending = y.pending :=
-          congrArg (fun x : Strand P => x.pending) (Option.some.inj record)
+          congrArg Strand.pending (a₁ := z.untimed) (a₂ := y.untimed) (Option.some.inj record)
         have heads : y.pending.head? = st.pending.head? := Option.some.inj head
         rw [← queues, empty] at heads
         exact List.head?_eq_none_iff.mp heads.symm
