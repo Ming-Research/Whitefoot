@@ -56,9 +56,9 @@ def accessPieces (L : Lowered) (j : Nat)
     (stores : Lowered → Machine Pt → Nat → Option Store := stepStoreBefore) : Option (Bool × Bool) := do
   let (m, f, .ok _ rows ctl) ← stepAt L (0, j) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
-  let ss := nodeAccesses c a node.evs
   let before := stores L m
   let val := ownAt L (0, j)
+  let ss := nodeAccesses (keyWidths val) c a node.evs
   let (st, _) ← rootFrame m
   return (accessesHeld c val m.store before (frameTypes L st.frames) f.act rows ss,
     accessesMatch c.tc val m.store before f.act ctl.pendingDest (RowEvent.accesses rows) ss)
@@ -85,7 +85,7 @@ def ringAccess (i slot : Nat) : Bool × Bool :=
   let now := (entryRingStore.setRoot (.binding oneAct (entryName "r")) none).setRoot
     (.constant "W") (some (.owned (full [u 1, u 2])))
   let p := entryIndex "Ring<u64>"
-  let s : SAccess T := ⟨.read, [.path p], false, some p⟩
+  let s : SAccess T := ⟨.read, [.path p], false, some p, none⟩
   let a : Access := { kind := .read, place := ⟨.constant "W", [Layout.slots, slot]⟩ }
   let val : Valuation := fun _ => i
   (accessHeld c val entryRingStore now (fun _ => some "Ring<u64>") oneAct [] a s,

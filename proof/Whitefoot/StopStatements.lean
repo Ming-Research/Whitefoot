@@ -230,10 +230,9 @@ rows and guards attempt what their nodes and statements do, each access of a
 row and each read of a guard is of a place that exists, holds a value where
 it is read or consumed, and admits it, and no row gives a reason of chapter
 7's itself. The analysis judges a transfer where a self-tail call leaves its
-arguments (`transfersFollowTailCalls`), a place, a guard's included, by its
-root and not its captured subscripts (`programPlacesNamed`), and no write
-under a read-only handle (`readOnlyStatesKept`), which the machine does not
-admit. -/
+arguments (`transfersFollowTailCalls`), a place by its root and not its
+captured subscripts (`programPlacesNamed`), and no write under a read-only
+handle (`readOnlyStatesKept`), which the machine does not admit. -/
 def RowStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String),

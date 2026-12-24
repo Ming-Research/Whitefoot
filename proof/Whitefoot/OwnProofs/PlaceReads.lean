@@ -5,8 +5,9 @@ import Whitefoot.OwnProofs.RowReads
 # Each read of a written place's resolution is defined (part L4)
 
 A written place is resolved by reads: of the reference variable it goes
-through, of the binding each captured subscript is of, and of the descriptor
-words a slot step reads; the access of the place itself comes after them
+through, of the binding each captured subscript is of, of the bytes of a map's
+key, and of the descriptor words a slot step reads; the access of the place
+itself comes after them
 (`resolveAccesses`). Where the store holds what the place itself uses (`Ground`),
 each of them is at a place that exists and holds a value (`resolved_there`,
 `place_itself`). Nothing is asked of other bindings and references, so the
@@ -99,6 +100,15 @@ its root. -/
 theorem start_root (through : holderOf c p = none) {st : Store} {act : ActId} {refs : List (String × Option Sel)}
     {z : Sel} (start : RowTail.startSel c st act refs p = some z) : rootSel st act p.root = some z := by
   simpa only [RowTail.startSel, through] using start
+
+omit [DecidableEq Ty] in
+/-- The place of a map's key has no step below the reference it is read
+through. -/
+theorem key_below {k : String} (through : holderOf c (keyPlace k) = some k) :
+    (writtenSteps c (keyPlace k)).2 = [] := by
+  unfold writtenSteps
+  rw [through]
+  rfl
 
 /-- A slot path has a referent step only at its start, through a reference
 variable. -/
@@ -303,11 +313,21 @@ def heldSel (s : Store) (act : ActId) (refs : List (String × Option Sel)) (x : 
   | some sel => sel
   | none => (s.root? (.binding act x)).bind Held.sel?
 
+/-- `x` is a reference variable a map's key in `p` is read through. -/
+def KeyRef {Ty : Type} (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
+  ∃ i, .key i ∈ (writtenSteps c p).2 ∧ c.body.keyVar? i = some x ∧ holderOf c (keyPlace x) = some x
+
+/-- `x` is a reference variable the reads of `p` go through: the one `p` goes
+through itself, or one a map's key in it is read through. -/
+def Through {Ty : Type} (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
+  holderOf c p = some x ∨ KeyRef c p x
+
 /-- What the store `s` holds of what the reads of the place `p` use, and of
 nothing else, so it can hold where an earlier access emptied another place: an
 own-mode binding `p` is rooted at fits, where it has a type; a constant fits;
 the reference variable `p` goes through holds a value, whose selection's places
-exist and fit; and each binding a subscript of `p` is of holds a value. -/
+exist and fit; the places a reference selects that a map's key is read through
+exist; and each binding a subscript of `p` is of holds a value. -/
 structure Ground {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (s : Store) (rt : Root → Option Ty) (act : ActId)
     (refs : List (String × Option Sel)) (p : RPlace Ty) : Prop where
   own : ∀ x t, p.root = .binding x → rt (.binding act x) = some t → c.body.isOwn x = true
@@ -317,16 +337,17 @@ structure Ground {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (s : Store) (rt : Roo
     s.placeExists (Place.binding act x) = true ∧ s.holds (Place.binding act x) = true
   selected : ∀ x, holderOf c p = some x → ∀ z, heldSel s act refs x = some z →
     ∀ d ∈ z.places, FormedFit.Good c.tc s rt [] d
+  keys : ∀ x, KeyRef c p x → ∀ z, heldSel s act refs x = some z → ∀ d ∈ z.places, s.placeExists d = true
   syms : ∀ e ∈ p.steps, ∀ i ∈ e.syms, ∀ y, c.body.syms.find? (·.1 == i) = some y →
     s.placeExists (Place.binding act y.2) = true ∧ s.holds (Place.binding act y.2) = true
 
 /-- The roots the reads of the place `p` are under: a binding of the
-activation, the constant `p` names, or the root of a place the reference
-variable of `p` selects. -/
+activation, the constant `p` names, or the root of a place a reference
+variable they go through selects. -/
 def Origin {Ty : Type} (c : Ctx Ty) (s : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty)
     (r : Root) : Prop :=
   (∃ x, r = .binding act x) ∨ (∃ x, p.root = .constant x ∧ r = .constant x) ∨
-    ∃ x z, holderOf c p = some x ∧ heldSel s act refs x = some z ∧ ∃ d ∈ z.places, r = d.root
+    ∃ x z, Through c p x ∧ heldSel s act refs x = some z ∧ ∃ d ∈ z.places, r = d.root
 
 /-- The place `q` of a read of `p` exists, holds a value and has a root
 `Origin` names. -/
@@ -352,7 +373,7 @@ theorem start_good {refs : List (String × Option Sel)} (ground : Ground c s rt 
       rw [hroot] at start
       simp only [RowTail.startSel, through] at start
       exact start
-    exact ⟨.inr (.inr ⟨x, z, through, held, d, hd, rfl⟩), ground.selected x through z held d hd⟩
+    exact ⟨.inr (.inr ⟨x, z, .inl through, held, d, hd, rfl⟩), ground.selected x through z held d hd⟩
   | none =>
     have start := start_root through start
     rcases root with ⟨x, hx⟩ | ⟨x, hx⟩
@@ -369,12 +390,60 @@ theorem start_good {refs : List (String × Option Sel)} (ground : Ground c s rt 
       rw [List.mem_singleton.mp hd]
       exact ⟨.inr (.inl ⟨x, hx, rfl⟩), ground.constant x hx⟩
 
+/-- The read of a byte of a map's key is at a place the key's reference
+selects, and finds the byte there. -/
+theorem key_there {val : Valuation} {entry : Store} {acc : Access} {prior : List RowEvent}
+    (ground : Ground c s rt act (boundSoFar act prior) p) {i : Sym} {k : String} {n : Nat}
+    (step : .key i ∈ (writtenSteps c p).2) (var : c.body.keyVar? i = some k)
+    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool}
+    (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, none, some ⟨k, i, some n⟩⟩ = true) :
+    There c s act (boundSoFar act prior) p acc.place := by
+  simp only [accessHeld, Option.all_some] at held
+  unfold keyHeld at held
+  dsimp only at held
+  cases fresh : RowEdit.fresh c val entry s rt act (boundSoFar act prior) (keyPlace k) with
+  | none => simp [fresh] at held
+  | some z =>
+    cases z with
+    | one q => simp [fresh] at held
+    | elems b es =>
+      simp only [fresh] at held
+      cases get : s.get? acc.place with
+      | none => simp [get] at held
+      | some h =>
+        cases h with
+        | owned v =>
+          cases byte : (Sparse.bytes (val i))[n]? with
+          | none => simp [get, byte] at held
+          | some w =>
+            simp only [get, byte, Bool.and_eq_true, beq_iff_eq] at held
+            have mem : acc.place ∈ es := List.mem_of_getElem? held.1
+            have plain := RowTail.fresh_noDeref fresh
+            have through : holderOf c (keyPlace k) = some k := by
+              cases h : holderOf c (keyPlace k) with
+              | none =>
+                rw [written_none h] at plain
+                exact absurd (List.mem_singleton_self _) plain
+              | some r =>
+                have root : SRoot.binding k = SRoot.binding r := (RowTail.holder_some h).2.1
+                cases root
+                rfl
+            unfold RowEdit.fresh at fresh
+            rw [RowTail.resolve_split, key_below through, List.foldl_nil] at fresh
+            simp only [RowTail.startSel, through] at fresh
+            have chosen : heldSel s act (boundSoFar act prior) k = some (.elems b es) := fresh
+            have key : KeyRef c p k := ⟨i, step, var, through⟩
+            exact ⟨.inr (.inr ⟨k, _, .inr key, chosen, _, mem, rfl⟩), ground.keys k key _ chosen _ mem,
+              by simp [Store.holds, get]⟩
+        | ref => simp [get] at held
+        | range => simp [get] at held
+
 /-- Each read of a place's resolution is at a place that exists and holds a
 value. -/
-theorem resolved_there (law : LawfulCells c.tc) {val : Valuation} {entry : Store} {dests : List Place} {acc : Access}
+theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuation} {entry : Store} {dests : List Place} {acc : Access}
     {prior : List RowEvent} (ground : Ground c s rt act (boundSoFar act prior) p) (parts : namesPart p = false)
     (typed : stepsTyped c.tc c.body p = true) (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
-    (mem : sa ∈ resolveAccesses c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
+    (mem : sa ∈ resolveAccesses kw c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
     (held : accessHeld c val entry s rt act prior acc sa = true) :
     There c s act (boundSoFar act prior) p acc.place := by
   have bound : ∀ {x : String}, sa.locs = [bindingLoc x] →
@@ -445,6 +514,21 @@ theorem resolved_there (law : LawfulCells c.tc) {val : Valuation} {entry : Store
         · exact sym i (by simp [StepR.syms]) h
         · exact word rfl _ _ h
         · exact words rfl _ _ _ _ h
+      | segment t i =>
+        simp only [hs] at inside
+        exact sym i (by simp [StepR.syms]) inside
+      | key i =>
+        simp only [hs, keyAccesses, Body.keyVar?] at inside
+        cases found : c.body.syms.find? (·.1 == i) with
+        | none => simp [found] at inside
+        | some y =>
+          simp only [found, Option.map_some, List.mem_cons] at inside
+          rcases inside with h | h
+          · exact bound (congrArg SAccess.locs h) (ground.syms _ ms i (by simp [StepR.syms]) y found)
+          · obtain ⟨_, _, eq⟩ := List.mem_map.mp h
+            rw [← eq] at held
+            exact key_there ground (by rw [written]; exact List.mem_of_getElem? hs)
+              (by simp [Body.keyVar?, found]) held
       | part t w =>
         simp only [hs, List.mem_cons, List.not_mem_nil, or_false] at inside
         rcases inside with h | h | h <;> exact word rfl _ _ h
@@ -455,8 +539,8 @@ value. -/
 theorem place_itself (law : LawfulCells c.tc) {val : Valuation} {entry : Store} {acc : Access} {prior : List RowEvent}
     (ground : Ground c s rt act (boundSoFar act prior) p)
     (parts : namesPart p = false) (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
-    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool}
-    (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, some p⟩ = true) :
+    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
+    (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, some p, key⟩ = true) :
     There c s act (boundSoFar act prior) p acc.place := by
   simp only [accessHeld] at held
   split at held

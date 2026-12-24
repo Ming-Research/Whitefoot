@@ -16030,10 +16030,11 @@ an attempt is defined.
   call. `tailCallsTransfer` says the converse.
 - `programPlacesNamed`: a place an event names or its guard reads is rooted at
   a binding or a constant, and the binding a captured subscript is read from is
-  live, before the event and after the event's earlier accesses. The analysis
-  judges a place's own root, a guard's place included, and not a subscript's
-  binding, so without this the first access of a place, or a guard's read of a
-  subscript, can be of a dead binding (`guardSubscript` in
+  live, or is the valid reference a map's key is read through, before the event
+  and after the event's earlier accesses. The analysis
+  judges a place's own root and the reference a key is read through, a guard's
+  places included, and not a subscript's binding. Without this the first access
+  of a place, or a guard's read, can be of a dead binding (`guardSubscript` in
   `proof/Fixtures/OwnershipStuckRows.lean`). That no write is of a constant
   follows from `rowsCover` and is not asked again.
 
@@ -16194,8 +16195,8 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
 - Each read a written place's resolution makes, and the access of the place
   itself, is at a place that exists and holds a value (`resolved_there` and
   `place_itself`, `PlaceReads.lean`). They assume only what the store holds of
-  the place's own root, its reference variable and its subscripts' bindings
-  (`Ground`), so they serve an operand and the target of a write too, also where
+  the place's own root, its reference variable, its subscripts' bindings and the
+  references its map keys are read through (`Ground`), so they serve an operand and the target of a write too, also where
   an earlier access of the event has emptied something else.
 - Every access of a transfer is defined (`transferAccessesDefined`,
   `FirstAccess.lean`, #1937). It writes a whole binding, or takes an argument
@@ -16234,3 +16235,59 @@ A whole statement or a result list that makes a handle holds it in a slot of
 the activation until it is released or returned. Those slots are `%result` and
 `%list` with the expression's number, and the statement's end releases the
 first [STOR-3].
+
+## The reads of a map's key (#1828)
+
+A map's subscript `table[k]` reads the reference `k` and each byte it names,
+in order [OP-4], and `Row.mapEntry` makes these reads. The static list
+`resolveAccesses` left them out, and left out the index a segment step
+reads, so no step that made them realized its node. The key set of an entries
+selection was already listed, by `evAccesses`.
+
+**Two lists from one function.** The number of a key's bytes is known only
+when the program runs, while an effect row is judged from the source. The
+functions that list accesses therefore take the number of reads of each key
+(`KeyWidths`).
+
+| Number of reads | Where | What it is for |
+| --- | --- | --- |
+| `oneRead`: one, also for a key that turns out empty | `rowsCover`, `structuralWritesCovered`, `noLocalState` | judging a row, which must declare the read of `k` |
+| `keyWidths val`: the bytes of the key whose code the valuation gives the symbol | the realization of a step, and every position counted in a step's accesses | comparing a step's accesses with the list, one to one |
+
+`nodeAccesses_listed` (`StaticAccesses.lean`) carries a judgment of kinds,
+locations and written places from the first list to the second.
+
+**The key read is the key selected.** The valuation gives a key's symbol the
+code of the entry selected, and nothing else ties it to the bytes read.
+`keyHeld` does. At the read of `k`, the range `k` names has as many places as
+that key has bytes. This read is made for an empty key too, so a step that
+reads no byte of a key that has some, and selects the empty key's entry, is
+refused. The read of byte `n` is at place `n` of the range and finds byte `n`
+of the key.
+
+**Two further conditions.** `keysTyped`, in the premise `callsTyped`, asks
+that a key step's symbol comes from a declared reference to a range of
+primitive elements, the operand OP-4 takes, in the places a guard reads too;
+without it a body could name no binding for the symbol and list no read. `keyRejection` refuses a key read
+through an invalid reference [REF-2]. An assignment applies it to every
+target, also one that starts at an own binding, whose other judgments of an
+access a reinitialization of a dead binding does not owe.
+
+**A guard's reads.** They are accesses of the atomic statement and not of the
+row that begins it, so `evAccesses` does not list them. `rowsCover` judges
+them apart (`Ev.guardAccesses`): a key's bytes, or another parameter's target,
+that a guard reads need a `reads` entry, and what it reads of its object's
+state needs none [SHARE-2].
+
+**Cases.** `proof/Fixtures/KeyReads.lean` runs a formation and an assignment
+under a key of two bytes and under an empty key, and an entry of a map and
+key passed as parameters. It refuses a byte left out, a byte too many, the
+bytes in another order, another key's entry, the empty key's entry with no
+byte read, a row that leaves `reads(k)` out, and a key whose reference a write
+ended. A key's symbol captured from no binding, or from a reference to
+anything but a range of primitive elements, misses `callsTyped` and no other
+premise; one captured from an own binding misses `rowsCover` as well. A
+formation of `&run[i]` that reads `i` once realizes its node; one that does
+not read `i`, reads it twice or takes another segment does not. No row of the
+construct table forms an entry or a segment yet, so these rows are the
+fixtures' own.
