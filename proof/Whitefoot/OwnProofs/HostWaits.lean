@@ -82,6 +82,7 @@ theorem _root_.Kernel.HostWrites.Lands.move {T T' : Frames P Ty} {u u' : Store} 
     obtain ⟨above, g, rest, before, eq⟩ := dests above' g' rest' suf
     exact old.aside above g rest before p (by rw [eq]; exact hp)
 
+omit [Code C P] in
 /-- The valuations and the objects of the frames say nothing of the places. -/
 theorem _root_.Kernel.HostWrites.Lands.valued {u : Store} {q : Place} {ty : Ty} {v v' : Frame P → Valuation} {o o' : List ObjId}
     (old : Lands R { f, callers, b, a, v := v, objects := o } u q ty) :

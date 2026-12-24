@@ -179,6 +179,7 @@ theorem Level.still (old : Level R T N L) (store : N'.store = N.store) (record :
     rw [store]
     exact old.fits
 
+omit [Code C P] in
 theorem Level.inert (old : Level R T N L) (store : N'.store = N.store) (record : N'.record = true)
     (events : ∃ evs : List Event, N'.trace = N.trace ++ evs.toArray ∧ ∀ e ∈ evs, ConsumeKeeps.InertKind e.kind) :
     Level R T N' L := by
@@ -187,6 +188,7 @@ theorem Level.inert (old : Level R T N L) (store : N'.store = N.store) (record :
   rw [trace]
   exact lastBind_inert r evs _ inert
 
+omit [Code C P] in
 theorem Level.emit (old : Level R T N L) (s : StrandId) {k : EvKind} (inert : ConsumeKeeps.InertKind k) :
     Level R T (N.emit s [k]) L := by
   obtain ⟨evs, trace, kinds⟩ := OtherSteps.emit_appends N s [k]
@@ -195,6 +197,7 @@ theorem Level.emit (old : Level R T N L) (s : StrandId) {k : EvKind} (inert : Co
   rw [List.mem_singleton.mp (kinds x hx)]
   exact inert
 
+omit [Code C P] in
 theorem Level.mark (old : Level R T N L) (n : Nat) : Level R T (N.markHost n) L :=
   old.still rfl old.record (HostCalls.lastBind_kinds (HostCalls.mark_kinds N n)) fun r ref => by
     rw [refValid_kinds (HostCalls.mark_kinds N n) r]
@@ -334,7 +337,7 @@ theorem lands_after (old : Rests R T N.store) (place : Lands R T N.store q ty) (
       ⟨(w.chain.filled safe).trans filled, (w.chain.last safe).trans last⟩⟩
   · exact w.site (old.facts g b a here) (place.site g b a here) (other.site g b a here)
 
-omit [Code C P] in
+omit reach S [Code C P] in
 /-- The states of the objects the strand holds keep the shape of their
 statements' types, and a write at a hole closes it. -/
 theorem fits_after (old : Rests R T N.store) (sub : ∀ p ∈ L₀, p ∈ q :: L)
@@ -364,7 +367,7 @@ theorem write_one (reach : R.Reached m₀) (S : T.Static R) (at' : Level R T N L
   have site := place.site _ _ _ here
   have facts := rests.facts _ _ _ here
   refine ⟨{ record := ?_, recorded := fun r x ts root targets => ?_, rests := rests_after reach S w rests place
-            top := ?_, low := ?_, fits := fits_after reach S w rests sub at'.fits },
+            top := ?_, low := ?_, fits := fits_after w rests sub at'.fits },
     fun q' ty' other apart => lands_after reach S w rests place other apart⟩
   · simp only [lifecycleWrite] at ok
     split at ok

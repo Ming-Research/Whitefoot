@@ -85,6 +85,7 @@ theorem live_fits {tc : TypeCells Ty} {val : Valuation} {u : Store} {tr : Histor
   rw [decl] at fits
   exact fits
 
+omit [Code C P] in
 /-- The root of a place that takes a value fits its type but at places the
 write leaves alone, and exists. -/
 theorem root_fits (at' : Level R T N L) (place : Lands R T N.store q ty)
@@ -179,6 +180,7 @@ theorem write_binding {act : ActId} {x : String} (alive : act ∈ N.store.acts) 
     (by simp [Access.admitted, Place.binding]) fun entry => by simp [Store.selectsEntry, Place.binding] at entry
   exact ⟨N', ok⟩
 
+omit [Code C P] in
 theorem write_lands (at' : Level R T N L) (place : Lands R T N.store q ty) (fit : fitsTy R.tc ty v = true)
     (off : ∀ p ∈ L, p = q ∨ UpdateReturn.Aside R.tc ty q p) (acts : ∀ g ∈ T.all, g.act ∈ N.store.acts)
     (enters : Enters R T hs q) :
