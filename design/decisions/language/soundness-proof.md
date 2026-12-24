@@ -791,7 +791,7 @@ Part L4 records a field move's remaining owner last with its original type, and 
 - rejected: an agent proposed recording the end of the remaining owner separately from releases; the architect rejected it for the owner, because keeping one record preserves release order and the proof interfaces while still excluding every declared `nodrop` type.
 
 ### decision l4-release-premises-belong-to-the-release-statement
-Outside `RealizesProgram`, release, counts, `HandleStopsExcluded`, `ReleaseStopsExcluded` and `OwnershipStepsProgress` take L2's row and walk facts and handle-free host values; counts read no graph.
+Release, counts, handle and release stops and `OwnershipStepsProgress` alone take L2's row and walk facts and handle-free host values; counts and handles take no `programReleasesOwners`.
 - rejected: an agent proposed putting them in the realization relation every block shares, with the graph facts as rejections of the checker; the owner rejected it, because the blocks proving in parallel would have to change, and changing the checker changes the specification.
 - rejected: an agent proposed dropping the clauses that every handle has ended at the end and no owner is left at a return, keeping "at most once"; the owner rejected it, because the statement would no longer promise that nothing leaks.
 - rejected: an agent proposed putting the fixes for a walk missing a handle, a tail call without its transfer and a scope exit listing a temporary in the shared program form; the owner rejected it, because only this statement uses them and the blocks in progress would take a premise for nothing.
@@ -810,7 +810,7 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
 ### decision l4-ownership-stops-are-proved-by-group
-Five statements that compose exclude chapter 7's stuck reasons; the rows' one follows from four statements proved in parallel after its premise, partial row and composition.
+Six statements that compose exclude chapter 7's stuck reasons; the rows' one follows from four statements proved in parallel after its premise, partial row and composition.
 - rejected: an agent proposed proving every group in one item; the architect rejected it for the owner, because the three groups could only be proved one after another, and the new premises would reach main last, so that other work built on the old ones would be redone.
 - replaced: the rows group as one item was on main; the architect changed it for the owner, because the corrected premise reaches main first and four proofs proceed and are reviewed at once, though the theorem waits for all four and four more items need planning and review.
 
