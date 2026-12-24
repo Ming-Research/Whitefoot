@@ -1720,10 +1720,9 @@ def rebindingProbe (to : String) : String :=
     "    set k = 1_u64;", "  }"]
 
 /-- The case of `rebindingProbe`, in the first case's setting under the one
-derivation. The loop's header records that `r` refers to `t`, whatever the
-body binds it to, which the symbolic code of a source does not give yet, and
-both the header and the invariant statement after it state that what `r`
-refers to is at least 5. -/
+derivation. The loop's header is made to record that `r` refers to `t` alone,
+whatever the body binds it to, and both the header and the invariant statement
+after it state that what `r` refers to is at least 5. -/
 def rebindingCase (to : String) : Except String (Case firstCaseStateSetting) := do
   let .derived tree _ := judgeRecord .source ((rebindingProbe to).toUTF8.toList.map (·.toNat))
     | throw "part L2's syntactic stages reject its source"
@@ -1742,15 +1741,9 @@ def rebindingCase (to : String) : Except String (Case firstCaseStateSetting) := 
       | .header p acts h => some (q, p, acts, h)
       | _ => none
     | throw "its code has no loop header"
-  let some entering := (stateAt sym derives p).map (·.applyAll acts) | throw "no state enters its loop"
-  let some ver := entering.rootVer t | throw "t has no version where the loop is entered"
-  let ts : List RefTarget := [{ cond := [], root := t, ver, path := [] }]
-  let h := { h with summaries := [(r, ts)] }
-  let owns := (h.summaryName r :: h.choiceNames entering r ts).map (·, r)
-  let sym := { sym with
-    table := sym.table.map fun (q, i) => if q == H then (q, .header p acts h) else (q, i)
-    arrivals := sym.arrivals.map fun (e, xs) =>
-      (e, xs.map fun x => if x.headerStart.isSome then { x with owns := x.owns ++ owns } else x) }
+  if !h.summaries.any (·.1 == r) then throw "its loop header has no summary of r"
+  let h := { h with summaries := h.summaries.map fun (x, ls) => (x, ls.filter (·.root == t)) }
+  let sym := { sym with table := sym.table.map fun (q, i) => if q == H then (q, .header p acts h) else (q, i) }
   return Case.ofSym { source := src, params := firstCaseParams } sym derives referentBinding () [] [] 0
 
 /-- A read through a reference a loop binds again has the source its header
