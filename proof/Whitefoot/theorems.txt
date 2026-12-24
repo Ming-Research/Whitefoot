@@ -1136,6 +1136,23 @@ AlikeRespectsSteps L12 open
 # #833 ConcurrencyProof/Serial.lean
 SerialMatchesInOrder L12 open
 
+# The seven parts of `SerialMatchesInOrder` between two adjacent levels of
+# nesting (`ConcurrencyProof/SerialLevels.lean`), one in each file
+# ConcurrencyProof/SerialRows.lean
+SerialRows L12 open
+# ConcurrencyProof/SerialCalls.lean
+SerialCalls L12 open
+# ConcurrencyProof/SerialPending.lean
+SerialPending L12 open
+# ConcurrencyProof/SerialLaunch.lean
+SerialLaunch L12 open
+# ConcurrencyProof/SerialJoin.lean
+SerialJoin L12 open
+# ConcurrencyProof/SerialOthers.lean
+SerialOthers L12 open
+# ConcurrencyProof/SerialBack.lean
+SerialBack L12 open
+
 # #834 ConcurrencyProof/Reorder.lean
 TakenReordersToSerial L12 open
 LateStepsLeave L12 open
@@ -1436,6 +1453,8 @@ OverlapCaseInOrderFinals L14 proved overlapCaseInOrderFinals
 OverlapCaseTakenFinals L14 proved overlapCaseTakenFinals
 OverlapCaseOrdersCover L14 proved overlapCaseOrdersCover
 OverlapCaseMemberFacts L14 proved overlapCaseMemberFacts
+OverlapCaseChoiceFaithful L14 proved overlapCaseChoiceFaithful
+OverlapCaseSettled L14 proved overlapCaseSettled
 OverlapCaseTakenFaithful L14 proved overlapCaseTakenFaithful
 
 # #1229 OverlapStall.lean, the first member loops.

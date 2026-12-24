@@ -133,7 +133,23 @@ def OverlapCaseMemberFacts : Prop :=
     Reaches overlapCaseCode env (Machine.start overlapCaseCode) m →
     MemberFacts overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T m
 
-/-- The premises of the three pieces of the simulation hold at every machine
+/-- The premises of the members hold at every machine of every execution of
+the case's code that takes no more sites than one under `env` does, where
+`env`'s trusted base reports no exhaustion (`ChoiceFaithful`). -/
+def OverlapCaseChoiceFaithful : Prop :=
+  ∀ (T : Place → Owned → Prop) (env : Env), NoExhaustion env →
+    ChoiceFaithful (P := SourcePt) overlapCaseCode env overlapCaseCode.judges T
+
+/-- Every machine at which an execution of the case's code stops, under an
+environment whose trusted base reports no exhaustion, is past the join of
+every taken site and leaves no strand owing a step (`Machine.Settled`), unless
+the host terminated the execution, as `OverlapCaseTakenFinals`. -/
+def OverlapCaseSettled : Prop :=
+  ∀ (env : Env) (m : Machine SourcePt), NoExhaustion env →
+    Reaches overlapCaseCode env (Machine.start overlapCaseCode) m → ¬ HostTerminated m →
+    Final overlapCaseCode env m → m.Settled
+
+/-- The premises of the pieces that rearrange an execution hold at every machine
 an execution of the case's code reaches whose orders cover it and that the
 host did not terminate, under any environment whose trusted base reports no
 exhaustion (`TakenFaithful`). The pieces take an execution the host did not
@@ -141,7 +157,7 @@ terminate (`HostTerminated`), so this says nothing of one it did. -/
 def OverlapCaseTakenFaithful : Prop :=
   ∀ (T : Place → Owned → Prop) (env : Env) (m : Machine SourcePt), NoExhaustion env →
     Reaches overlapCaseCode env (Machine.start overlapCaseCode) m → OrdersCover env m → ¬ HostTerminated m →
-    TakenFaithful overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T m
+    TakenFaithful overlapCaseCode env overlapCaseCode.judges T m
 
 /-! ## Their proofs -/
 
@@ -165,7 +181,8 @@ theorem overlapCaseObligationsSound : OverlapCaseObligationsSound := by
 theorem overlapCaseTakenFinals : OverlapCaseTakenFinals := by
   intro env m hno hr hnt hf
   obtain ⟨_, hw, _⟩ := overlapCase_walked env
-  exact hw.finals hno hr hnt hf
+  have h := hw.finals hno hr hnt hf
+  exact ⟨h.1, h.2.1⟩
 
 theorem overlapCaseInOrderFinals : OverlapCaseInOrderFinals := by
   intro env m hno hr hnt hf
@@ -196,17 +213,23 @@ theorem overlapCaseMemberFacts : OverlapCaseMemberFacts := by
     resources := hw.resources m
     soloHandles := hw.soloHandles m }
 
+theorem overlapCaseChoiceFaithful : OverlapCaseChoiceFaithful := by
+  intro T env hno env' m hw hr
+  refine ⟨overlapCaseCode.views, siteDenotes, overlapCaseMemberFacts T env' m (fun s n => ?_) hr⟩
+  rw [hw.exhaust]
+  exact hno s n
+
+theorem overlapCaseSettled : OverlapCaseSettled := by
+  intro env m hno hr hnt hf
+  obtain ⟨_, hw, _⟩ := overlapCase_walked env
+  have h := hw.finals hno hr hnt hf
+  exact ⟨h.1, h.2.2, hw.owesNothing hr⟩
+
 theorem overlapCaseTakenFaithful : OverlapCaseTakenFaithful := by
   intro T env m hno hr hc hnt
   exact {
-    sound := overlapCaseSeparationSound
-    permitted := overlapCasePermittedChoice env
-    startValues := siteCode_startArgsAreValues overlapCaseCode
-    accumulate := siteCode_cellsAccumulate overlapCaseCode T
-    noExhaustion := hno
+    facts := overlapCaseChoiceFaithful T env hno
     reached := hr
-    faithful := overlapCaseStepsFaithful env m hr
-    lawful := overlapCaseCellsLawful T env m
     covered := hc
     notTerminated := hnt
     raceFree := ((overlapCaseSafe env).1 m (reaches_unordered hr)).2 }
