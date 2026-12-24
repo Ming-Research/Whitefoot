@@ -1596,7 +1596,19 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         for (function, judged) in functions.iter_mut().zip(ranges) {
             function.range_facts.certified = judged.certified;
         }
-        let mut permission = analyze_permission(&functions, &permission_signatures, &ordinary);
+        let certificates = super::range_judgment::Certificates::new(
+            &functions,
+            &self.types.nominals,
+            &self.types.elements,
+            &self.types.checked_constants,
+            self.types.declarations.resolved,
+        );
+        let mut permission = analyze_permission(
+            &functions,
+            &permission_signatures,
+            &ordinary,
+            &|function, questions| certificates.ask(function, questions),
+        );
         #[cfg(test)]
         self.record_permission_verdicts(&functions, &permission_signatures, &permission);
         prepare_storage_ledger(
