@@ -23,6 +23,7 @@ mod redundancy_corpus;
 mod redundant_deletion;
 mod rejection_texts;
 mod relation_formation;
+mod restated_requirement;
 mod shortcut_study;
 mod split_advice;
 mod split_advice_corners;
@@ -3198,6 +3199,7 @@ fn main() -> status: std::process::ExitStatus pure {
         &[SourceInput::new("frame.wf", source)],
         None,
         CompilerLimits::default(),
+        crate::VerdictScope::BUNDLE,
         |checked, _| {
             crate::lower_checked_with_layout(checked, crate::OverlapLowering::On, target)
                 .map(|_| ())

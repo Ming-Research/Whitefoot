@@ -280,7 +280,7 @@ fn an_edit_of_a_callee_s_nested_clause_judges_its_caller_again() {
             &[SourceInput::new("draft.wf", source.as_bytes())],
             None,
             CompilerLimits::default(),
-            RuleSet::Draft,
+            (RuleSet::Draft, crate::VerdictScope::BUNDLE),
             Some(&receipts),
             |_, _| Ok(()),
         );

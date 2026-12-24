@@ -868,6 +868,8 @@ impl<'unit> Checker<'_, 'unit> {
             _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
         }
         self.types.nominal_states[id.0 as usize] = 1;
+        #[cfg(test)]
+        super::generics::count_instance();
         let (template_index, substitution) = self
             .types
             .source_nominal_instances
