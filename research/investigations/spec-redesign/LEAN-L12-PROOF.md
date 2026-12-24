@@ -2526,7 +2526,9 @@ first and is defined above because no strand is stuck.
 `Fixtures/NestingLevels.lean` decides each of the seven at every pair of
 machines the two sides reach together from the start, over every serial
 interleaving of the scripts it names, nested sites and contexts among them,
-and each guard names the kinds of step it met. `copyWrite` and
+and each guard names the kinds of step it met. In `twoContexts` two contexts
+each hold a differing site of one level open at once, and each join is taken
+beside the other's open site. `copyWrite` and
 `divergentCell`, which the premises exclude, fail there. The scripts are
 small, so this is a check of the statements and no proof of them. The first
 form of the relation passed in the `proof` check of 41facf976 (run 51393880811),
