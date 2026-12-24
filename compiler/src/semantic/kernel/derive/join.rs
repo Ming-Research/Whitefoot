@@ -522,10 +522,13 @@ pub(super) struct AtFork {
     /// The values its facts name and its bindings and their measures hold.
     /// A value that only a fact under a condition names is one of them,
     /// though an arrival at the fork may not have computed it. This set
-    /// chooses the forms a join tries, not what it records of them: a
-    /// supremum reads only what its input states under no condition, so the
-    /// bound follows from the facts of whichever input an arrival took,
-    /// whatever such a value is taken to be there [STATE-1].
+    /// chooses the forms a join tries, not what it records of them. A
+    /// supremum reads what its input states under no condition, so the bound
+    /// follows from the facts of whichever input an arrival took, whatever
+    /// such a value is taken to be there [STATE-1]. For a part of a payload
+    /// it also reads what the input states where the value it passes is of
+    /// the holder's variant; that bound is recorded under the joined value
+    /// being of that variant, where the input taken passed such a value.
     named: HashSet<ValueId>,
 }
 
