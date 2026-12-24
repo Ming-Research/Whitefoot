@@ -71,7 +71,7 @@ theorem found_live {ob : Obj} (found : m.obj? o = some ob) (live : ob.live = tru
 ends handles. -/
 theorem ending_of (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) {e : Event}
     (mem : e ∈ stepEvents m n) (ends : ¬ Placid e.kind) :
-    ∃ s x, src = .strand s ∧ m.strand? s = some x ∧ Ending c m x := by
+    ∃ s x, src = .strand s ∧ m.strand? s = some x ∧ StepUses.Ending c m x := by
   obtain ⟨s, x, before, eq, look, from'⟩ := src_of reach step mem fun idle => ends (placid_of_idle idle)
   refine ⟨s, x, eq, look, ?_⟩
   generalize e.kind = k at from' ends
@@ -84,7 +84,7 @@ theorem ending_of (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
 
 /-- A step that ends handles joins no strand and ends no object's life. -/
 theorem ending_apart (reach : Reaches c env (Machine.start c) m) {s : StrandId} {x : Strand P}
-    (step : stepAt c env m (.strand s) = some n) (look : m.strand? s = some x) (ends : Ending c m x)
+    (step : stepAt c env m (.strand s) = some n) (look : m.strand? s = some x) (ends : StepUses.Ending c m x)
     {e : Event} (mem : e ∈ stepEvents m n) :
     (∀ i, e.kind ≠ .join i) ∧ ∀ o r, e.kind ≠ .endOfLife o r := by
   constructor

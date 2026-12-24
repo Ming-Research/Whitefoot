@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.HandleOrder
 import Whitefoot.OwnProofs.HandleCount
 
@@ -174,7 +175,7 @@ theorem in_root {p : Place} (h : In t p o) : (t.root? p.root).isSome = true := b
     cases h
 
 /-- An activation the store did not have begins. -/
-theorem bind {act : ActId} (args : List (String × Held)) (bound : Bound t) (new : act ∉ t.acts)
+theorem bind {act : ActId} (args : List (String × Held)) (bound : FrameStep.Bound t) (new : act ∉ t.acts)
     (fresh : ∀ p n, p.root = .binding act n → F p) (h : ∀ k ∈ ks, k.writes = false) :
     Edit o F G t (bindArgs t act args) ks := by
   have other : ∀ p : Place, (∀ n, p.root ≠ .binding act n) →
@@ -393,7 +394,7 @@ theorem create {k : ObjKind} {walk : Owned → List ObjId} {v : Owned} {x : ObjI
       store := m.store.setRoot (k.root x) (some (.owned v))
       objects := m.objects ++ [(x, { kind := k, handles := 1 })]
       walks := m.walks ++ [(x, walk)] })
-    (Edit.wrote (q := ⟨k.root x, []⟩) (Store.put_root _ _ _)
+    (Edit.wrote (q := ⟨k.root x, []⟩) (w := some (.owned v)) rfl
       ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, rfl, rfl⟩ fun _ mem _ => ?_) rfl rfl) (write ok)
   simp only [List.mem_cons, reduceCtorEq, List.not_mem_nil, or_false, false_or, EvKind.access.injEq] at mem
   rw [mem]
@@ -576,12 +577,12 @@ def Gone (a : Machine P) (s : StrandId) (o : ObjId) (p : Place) : Prop :=
 
 /-- The machine `m` a step of strand `s` at `a` has built so far. -/
 structure Moves (o : ObjId) (s : StrandId) (a m : Machine P) : Prop where
-  rel : Rel s a m
+  rel : FrameStep.Rel s a m
   went : Went o (Begun a) (Gone a s o) a m
 
 variable {s : StrandId} {a : Machine P}
 
-theorem Moves.next (h : Moves o s a m) (rel : Rel s a n) (g : Went o (Begun a) (Gone a s o) m n) :
+theorem Moves.next (h : Moves o s a m) (rel : FrameStep.Rel s a n) (g : Went o (Begun a) (Gone a s o) m n) :
     Moves o s a n := ⟨rel, h.went.trans g⟩
 
 theorem Moves.callFresh (h : Moves o s a m) (x : StrandId) :

@@ -147,8 +147,8 @@ theorem put_unique {w : Option Held} (unique : Unique t) (put : t.put q w = some
 
 /-- A store that holds a handle at each place another does counts as many, and
 more where it holds one at a further place. -/
-theorem stores : ∀ (k : Nat) (a b : Store), (storeHandles a).count o = k → Unique a → Unique b → Bound a →
-    Bound b → (∀ p, In a p o → In b p o) →
+theorem stores : ∀ (k : Nat) (a b : Store), (storeHandles a).count o = k → Unique a → Unique b →
+    FrameStep.Bound a → FrameStep.Bound b → (∀ p, In a p o → In b p o) →
       k ≤ (storeHandles b).count o ∧ ((∃ p, In b p o ∧ ¬ In a p o) → k < (storeHandles b).count o)
   | 0, _, _, _, _, _, _, _, _ => ⟨Nat.zero_le _, fun ⟨_, h, _⟩ => in_pos h⟩
   | k + 1, a, b, count, ua, ub, ba, bb, sub => by
@@ -217,7 +217,7 @@ theorem mark_le : mark y o ≤ 1 := by
 /-- What the counts of a machine rest on. -/
 structure Countable (m : Machine P) : Prop where
   unique : Unique m.store
-  bound : Bound m.store
+  bound : FrameStep.Bound m.store
   ids : (m.strands.map (·.id)).Nodup
 
 /-- Each holder of a handle to `o` in `a`, none being the status `a` ended

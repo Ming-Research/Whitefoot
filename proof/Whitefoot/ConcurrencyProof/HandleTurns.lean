@@ -27,7 +27,8 @@ variable {C P : Type}
 
 /-! ## Records -/
 
-theorem dropLast_split {α : Type} {e : α} : ∀ {N L : List α}, e ∈ (N ++ L).dropLast → e ∈ N ∨ e ∈ L.dropLast
+theorem dropLast_split {α : Type} {e : α} :
+    ∀ {N L : List α}, e ∈ (N ++ L).dropLast → e ∈ N ∨ e ∈ L.dropLast
   | [], _, h => .inr h
   | a :: N, L, h => by
     cases c : N ++ L with
@@ -50,14 +51,15 @@ theorem dropLast_cons {α : Type} {e a : α} {L : List α} (h : e ∈ L.dropLast
 /-- What the records of a machine keep. -/
 structure Neat (m : Machine P) : Prop where
   /-- Two frames of a strand started no strand in common. -/
-  apart : ∀ y ∈ m.strands, (keys y).Pairwise fun e e' => ∀ i ∈ e.2, i ∉ e'.2
+  apart : ∀ y ∈ m.strands, (FrameReach.keys y).Pairwise fun e e' => ∀ i ∈ e.2, i ∉ e'.2
   /-- A strand that another joins is no longer one its frames have to join. -/
-  joins : ∀ y ∈ m.strands, ∀ i, y.mode.joins i = true → ∀ e ∈ keys y, i ∉ e.2
+  joins : ∀ y ∈ m.strands, ∀ i, y.mode.joins i = true → ∀ e ∈ FrameReach.keys y, i ∉ e.2
   /-- Only a strand's last frame runs the activation it began with. -/
-  last : ∀ y ∈ m.strands, ∀ e ∈ (keys y).dropLast, e.1 ≠ (y.id, 0)
+  last : ∀ y ∈ m.strands, ∀ e ∈ (FrameReach.keys y).dropLast, e.1 ≠ (y.id, 0)
   /-- A strand accumulates into a binding of the first activation of one that
   has a record. -/
-  copies : ∀ y ∈ m.strands, ∀ d ∈ y.redirect, ∃ w n, d.2.root = .binding (w, 0) n ∧ ∃ z ∈ m.strands, z.id = w
+  copies : ∀ y ∈ m.strands, ∀ d ∈ y.redirect, ∃ w n, d.2.root = .binding (w, 0) n ∧
+    ∃ z ∈ m.strands, z.id = w
   /-- Only a strand that has completed has a result. -/
   result : ∀ y ∈ m.strands, y.completed = false → y.result = none
 
@@ -94,7 +96,8 @@ theorem born_new (w : Struct m) (hB : ∀ z ∈ B, Born m x.redirect z) {i : Str
 theorem first_allocated (w : Struct m) (hx : x ∈ m.strands) : Allocated m (x.id, 0) :=
   ⟨w.inv.first _, w.inv.ids x hx⟩
 
-theorem bare_apart : ∀ {N : List Key}, (∀ e ∈ N, e.2 = []) → N.Pairwise fun e e' => ∀ i ∈ e.2, i ∉ e'.2
+theorem bare_apart : ∀ {N : List FrameReach.Key}, (∀ e ∈ N, e.2 = []) →
+    N.Pairwise fun e e' => ∀ i ∈ e.2, i ∉ e'.2
   | [], _ => .nil
   | a :: _, bare => List.pairwise_cons.mpr ⟨fun _ _ i hi => by
       rw [bare a List.mem_cons_self] at hi
@@ -102,15 +105,17 @@ theorem bare_apart : ∀ {N : List Key}, (∀ e ∈ N, e.2 = []) → N.Pairwise 
 
 theorem neat_turn (w : Struct m) (k : Neat m) (hx : x ∈ m.strands) (turn : Turn m x X new gone B)
     (id : X.id = x.id) :
-    ((keys X).Pairwise fun e e' => ∀ i ∈ e.2, i ∉ e'.2) ∧
-      (∀ i, X.mode.joins i = true → ∀ e ∈ keys X, i ∉ e.2) ∧ ∀ e ∈ (keys X).dropLast, e.1 ≠ (X.id, 0) := by
+    ((FrameReach.keys X).Pairwise fun e e' => ∀ i ∈ e.2, i ∉ e'.2) ∧
+      (∀ i, X.mode.joins i = true → ∀ e ∈ FrameReach.keys X, i ∉ e.2) ∧
+      ∀ e ∈ (FrameReach.keys X).dropLast, e.1 ≠ (X.id, 0) := by
   have p1 := k.apart x hx
   have p2 := k.joins x hx
   have p3 := k.last x hx
-  have old : ∀ {i : StrandId} {e : Key}, e ∈ keys x → i ∈ e.2 → ∃ y ∈ m.strands, y.id = i :=
+  have old : ∀ {i : StrandId} {e : FrameReach.Key}, e ∈ FrameReach.keys x → i ∈ e.2 →
+      ∃ y ∈ m.strands, y.id = i :=
     fun he hi => w.kids x hx _ (.inr ⟨_, he, hi⟩)
   have still : ∀ {md : Mode P}, md = .run → ∀ i, md.joins i = true →
-      ∀ e ∈ keys X, i ∉ e.2 := by
+      ∀ e ∈ FrameReach.keys X, i ∉ e.2 := by
     rintro _ rfl i h
     cases h
   rw [id]
@@ -164,8 +169,8 @@ theorem neat_turn (w : Struct m) (k : Neat m) (hx : x ∈ m.strands) (turn : Tur
       · rw [hk] at p3
         exact p3 e (dropLast_cons h)
   | @link a ks ks' A _ _ _ hk hK _ _ from' _ born apart =>
-    have top : (a, ks) ∈ keys x := by rw [hk]; exact List.mem_cons_self
-    have low : ∀ e ∈ A, e ∈ keys x := fun e he => by rw [hk]; exact List.mem_cons_of_mem _ he
+    have top : (a, ks) ∈ FrameReach.keys x := by rw [hk]; exact List.mem_cons_self
+    have low : ∀ e ∈ A, e ∈ FrameReach.keys x := fun e he => by rw [hk]; exact List.mem_cons_of_mem _ he
     rw [hk] at p1
     have clear : ∀ {i : StrandId}, (i ∈ ks' ∨ X.mode.joins i = true) → ∀ e ∈ A, i ∉ e.2 := by
       intro i hi e he mem
@@ -285,7 +290,8 @@ theorem terminated (step : stepAt c env m .terminate = some n) :
 /-- Where an event of a step that is not idle comes from. -/
 theorem src_of (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) {e : Event}
     (mem : e ∈ stepEvents m n) (busy : ¬ Idle e.kind) :
-    ∃ s x before, src = .strand s ∧ m.strand? s = some x ∧ Src c m x (fun o => n.obj? o ≠ none) before e.kind := by
+    ∃ s x before, src = .strand s ∧ m.strand? s = some x ∧
+      StepUses.Src c m x (fun o => n.obj? o ≠ none) before e.kind := by
   rcases sources reach step with ⟨s, x, eq, look, es, tr, each⟩ | ⟨es, tr, each⟩
   · rw [StepCounts.stepEvents_append tr] at mem
     obtain ⟨pre, post, split⟩ := List.append_of_mem mem
@@ -353,14 +359,14 @@ theorem Gone.joined (reach : Reaches c env (Machine.start c) m) (step : stepAt c
     have hx := List.mem_of_find?_eq_some look
     obtain ⟨v, n', e, z, hz, ez⟩ := k'.copies x hx d hd
     have act : f.act = (v, 0) := (Root.binding.inj ((beq_iff_eq.mp eq).symm.trans e)).1
-    have own : f.act ∈ owned x := by simp [owned, keys, key, frames]
+    have own : f.act ∈ owned x := by simp [owned, FrameReach.keys, FrameReach.key, frames]
     have same : x.id = z.id := (s.apart x hx z hz f.act own).2 (by rw [act, ez])
     have act : f.act = (x.id, 0) := by rw [act, same, ez]
     cases rest with
     | nil => exact last f frames (by rw [act, StepWalk.found_id look])
     | cons g rest =>
-      refine k'.last x hx (key f) ?_ act
-      simp only [keys, frames, List.map_cons]
+      refine k'.last x hx (FrameReach.key f) ?_ act
+      simp only [FrameReach.keys, frames, List.map_cons]
       exact List.mem_cons_self
 
 /-- The activation whose binding holds a handle has not ended. -/
@@ -419,7 +425,7 @@ theorem places_lose (reach : Reaches c env (Machine.start c) m) (step : stepAt c
 /-! ## Results -/
 
 theorem kid_iff {i : StrandId} : m.joinsLater i = true ↔
-    ∃ p ∈ m.strands, p.mode.joins i = true ∨ ∃ e ∈ keys p, i ∈ e.2 := by
+    ∃ p ∈ m.strands, p.mode.joins i = true ∨ ∃ e ∈ FrameReach.keys p, i ∈ e.2 := by
   unfold Machine.joinsLater
   rw [List.any_eq_true]
   refine exists_congr fun p => and_congr_right fun _ => ?_
@@ -427,12 +433,12 @@ theorem kid_iff {i : StrandId} : m.joinsLater i = true ↔
   refine or_congr Iff.rfl ?_
   constructor
   · rintro ⟨f, hf, h⟩
-    exact ⟨key f, List.mem_map_of_mem hf, List.contains_iff_mem.mp h⟩
+    exact ⟨FrameReach.key f, List.mem_map_of_mem hf, List.contains_iff_mem.mp h⟩
   · rintro ⟨_, he, h⟩
     obtain ⟨f, hf, rfl⟩ := List.mem_map.mp he
     exact ⟨f, hf, List.contains_iff_mem.mpr h⟩
 
-theorem kids_of {y : Strand P} {i : StrandId} (h : y.mode.joins i = true ∨ ∃ e ∈ keys y, i ∈ e.2) :
+theorem kids_of {y : Strand P} {i : StrandId} (h : y.mode.joins i = true ∨ ∃ e ∈ FrameReach.keys y, i ∈ e.2) :
     i ∈ StrandOrigins.kidsOf y.frames y.mode := by
   unfold StrandOrigins.kidsOf
   rcases h with j | ⟨_, he, hi⟩
@@ -495,8 +501,8 @@ theorem results_gain (reach : Reaches c env (Machine.start c) m) (step : stepAt 
 
 /-- A strand has still to join each one it had to, or was joining it. -/
 theorem kept_kids {X : Strand P} {new gone : List ActId} {B : List (Strand P)} (turn : Turn m x X new gone B)
-    {i : StrandId} (h : x.mode.joins i = true ∨ ∃ e ∈ keys x, i ∈ e.2) :
-    (X.mode.joins i = true ∨ ∃ e ∈ keys X, i ∈ e.2) ∨ x.mode.joins i = true := by
+    {i : StrandId} (h : x.mode.joins i = true ∨ ∃ e ∈ FrameReach.keys x, i ∈ e.2) :
+    (X.mode.joins i = true ∨ ∃ e ∈ FrameReach.keys X, i ∈ e.2) ∨ x.mode.joins i = true := by
   rcases h with j | ⟨e, he, hi⟩
   · exact .inr j
   refine .inl ?_
@@ -552,7 +558,7 @@ theorem results_lose (reach : Reaches c env (Machine.start c) m) (step : stepAt 
   have found' : n.strand? s = some y :=
     idy ▸ strand?_of_nodup (strandIds_nodup (reach.tail step)) (moved.rest y hy ne)
   obtain ⟨p, hp, kid⟩ := kid_iff.mp joins
-  have still : (∃ q ∈ n.strands, q.mode.joins s = true ∨ ∃ e ∈ keys q, s ∈ e.2) →
+  have still : (∃ q ∈ n.strands, q.mode.joins s = true ∨ ∃ e ∈ FrameReach.keys q, s ∈ e.2) →
       n.heldAt o (.result s) = true ∧ n.strand? s = m.strand? s := fun k =>
     ⟨result_iff.mpr ⟨kid_iff.mpr k, y, v, found', result, has⟩, found'.trans found.symm⟩
   by_cases e : p.id = x.id
@@ -573,8 +579,8 @@ joins, and leaves its own record's frames. -/
 theorem join_turn (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
     {s : StrandId} (h : ∃ e ∈ stepEvents m n, e.kind = .join s) :
     ∃ x X ids, m.strand? src.concerns = some x ∧
-      Moved m n.strands n.store x X [] (ids.map fun i => ((i, 0) : ActId)) [] ∧ keys X = keys x ∧
-        X.mode = .run ∧ x.mode.joins s = true ∧ s ∈ ids := by
+      Moved m n.strands n.store x X [] (ids.map fun i => ((i, 0) : ActId)) [] ∧
+        FrameReach.keys X = FrameReach.keys x ∧ X.mode = .run ∧ x.mode.joins s = true ∧ s ∈ ids := by
   obtain ⟨e, he, kind⟩ := h
   obtain ⟨t, x, js, cells, next, rfl, look, owes, mode, mem⟩ := join_source reach step he kind
   obtain ⟨X', look', run⟩ := joined_runs step look owes mode

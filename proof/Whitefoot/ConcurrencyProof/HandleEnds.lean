@@ -134,10 +134,9 @@ theorem ended_one {ks : List EvKind} {r : Option Place} {ps : List Pending}
     intro _
     have lists := ChildEvents.emit_trace (u.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 })
       y [.handleEnd o] rec'
-    refine ⟨by rw [Machine.emit_record]; exact rec', _, [o], ?_, fun e he => ?_, fun q => ?_⟩
-    · refine lists.trans ?_
-      show u.trace.toList ++ _ = _
-      rw [tr, List.append_assoc]
+    rw [show (u.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).trace = u.trace from rfl,
+      tr, List.append_assoc] at lists
+    refine ⟨by rw [Machine.emit_record]; exact rec', _, [o], lists, fun e he => ?_, fun q => ?_⟩
     · rcases List.mem_append.mp he with he | he
       · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
         exact named k hk
@@ -157,7 +156,9 @@ theorem ended_one {ks : List EvKind} {r : Option Place} {ps : List Pending}
 
 theorem emit_none (m : Machine P) (y : StrandId) : m.emit y [] = m := by
   unfold Machine.emit
-  split <;> simp
+  split
+  · simp [Machine.noteBindings]
+  · rfl
 
 theorem ended_all : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
     endHandles m y os = .ok (n, ps) → Drained m n
@@ -171,7 +172,8 @@ theorem ended_all : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
     split at ok <;> try contradiction
     rename_i rest
     cases ok
-    refine (ended_one (m := m) (y := y) (ks := []) (fun _ h => (by cases h)) ?_).trans (ended_all rest)
+    refine (ended_one (m := m) (y := y) (o := o) (r := none) (ks := [])
+      (fun _ h => (by cases h)) ?_).trans (ended_all rest)
     rw [emit_none]
     exact first
 
@@ -195,11 +197,12 @@ theorem closed_split {hs : List ObjId} {q d : Place} {ps : List Pending}
   simp only [Kernel.close] at ok
   split at ok <;> try contradiction
   rename_i x t _ _ _ _
-  have parts : ∀ z : Machine P, z.record = true → (z.emit y [.access { kind := .consume, place := q }, .close x]) =
+  have parts : ∀ z : Machine P, z.record = true →
+      (z.emit y [.access { kind := .consume, place := q }, .close x]) =
       (z.emit y [.access { kind := .consume, place := q }]).emit y [.close x] := by
     intro z r
     unfold Machine.emit
-    simp [r, Machine.originOf, Machine.strand?]
+    simp [r, Machine.originOf, Machine.strand?, Machine.noteBindings]
   intro rec
   rw [parts { m with store := t } rec] at ok
   refine (((Calm.same (n := { m with store := t }) rfl rfl fun _ => rfl).trans
@@ -242,7 +245,7 @@ variable {C : Type} [Code C P] {c : C} {env : Env} {s : StrandId} {x : Strand P}
 /-- A step that ends handles makes its accesses before the ends, and each end
 takes one from the count of its object. -/
 theorem ending_split (step : stepAt c env m (.strand s) = some n) (look : m.strand? s = some x)
-    (ends : Ending c m x) : Split m n := by
+    (ends : StepUses.Ending c m x) : Split m n := by
   obtain ⟨b, es, raw⟩ := stepBy_next (step : stepBy c env m s = some n)
   obtain ⟨hend, ⟨x', look', active⟩, room⟩ := stepStrand_next_shape raw
   obtain rfl : x = x' := Option.some.inj (look.symm.trans look')
