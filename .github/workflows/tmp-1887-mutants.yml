@@ -47,7 +47,7 @@ jobs:
           change concurrent_map.c '    if (a->waited <= a->patience)' '    if (1)'
           run "a keyed statement never queues, hot key" concurrent-map-test-copy-out hot-key
           restore
-          change concurrent_map.c 'if (__builtin_expect(atomic_load_explicit(&map->gate, memory_order_seq_cst) == 0, 1)) {' 'if (1) {'
+          change concurrent_map.c 'if (__builtin_expect(atomic_load_explicit(&u->map->gate, memory_order_seq_cst) == 0, 1))' 'if (1)'
           run "newcomers pass a closed gate, hot key" concurrent-map-test-copy-out hot-key
           restore
           change concurrent_map.c 'if (move_block(map, t, nt, block, index))' 'if ((void)block, (void)index, 1)'
