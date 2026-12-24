@@ -210,6 +210,8 @@ import Fixtures.PartialWrites
 import Fixtures.PartialWritesTesting
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
+import Fixtures.ReboundReferences
+import Fixtures.ReboundReferencesTesting
 import Fixtures.RunReferencesTesting
 import Fixtures.StuckOwners
 import Fixtures.OwnershipStuckRows
