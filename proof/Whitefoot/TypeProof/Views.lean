@@ -463,9 +463,6 @@ private theorem const_scope {n : Nat} {c : CArg} :
     constInScope n c = true ↔ ConstScoped n c := by
   induction c <;> simp [constInScope, ConstScoped, *]
 
-mutual
-end
-
 theorem full_subterm (full : fullArgument sc ks a = true) (part : Subterm a b) :
     fullArgument sc ks b = true := by
   induction part with
