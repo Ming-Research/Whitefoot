@@ -5,7 +5,8 @@ use std::process::{Command, Output};
 
 use super::support::{
     build_program, build_program_from_fragments, build_program_with_guard_counters, compile_program,
-    compile_program_with_overlap, compile_program_without_overlap, fixture_directory, program_permission_ledger,
+    compile_program_with_overlap, compile_program_without_overlap, fixture_directory,
+    program_permission_ledger, read_program,
 };
 use crate::support::run_command;
 use whitefoot::{FragmentGranularity, module_requires_parallel_runtime, split_module};
@@ -1200,27 +1201,49 @@ fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
 /// handle, and running them overlapped would give that status. Status 0 says
 /// that both handles ended after the context closed its own, and 3, which a
 /// loaded machine can give, that both ended before.
-fn handles_end_in_order(name: &str) {
-    let program = build_program(&compile_program_with_overlap(name));
-    let output = program.run_with_settings(Some("4"), &[("WF_DRIVERS", "2")]);
-    assert!(matches!(output.status.code(), Some(0 | 3)), "{output:?}");
+///
+/// `statement` is the text that begins the one line where those members
+/// stand, and `denied` how the ledger names them there: the program holds
+/// other members denied for a handle.
+fn handles_end_in_order(name: &str, statement: &str, denied: &str) {
+    let source = String::from_utf8(read_program(name)).expect("the program is text");
+    let lines = (1..)
+        .zip(source.lines())
+        .filter(|(_, text)| text.trim_start().starts_with(statement))
+        .map(|(line, _)| line)
+        .collect::<Vec<u32>>();
+    let [line] = lines[..] else {
+        panic!("{statement} begins {lines:?}");
+    };
+    let site = format!("{name}:{line}  {denied}");
     let ledger = program_permission_ledger(name);
     assert!(
         ledger
             .iter()
-            .any(|line| line.contains("whose type holds a shared handle")),
-        "{ledger:#?}"
+            .any(|entry| entry.contains(&site) && entry.contains("whose type holds a shared handle")),
+        "{site}: {ledger:#?}"
     );
+    let program = build_program(&compile_program_with_overlap(name));
+    let output = program.run_with_settings(Some("4"), &[("WF_DRIVERS", "2")]);
+    assert!(matches!(output.status.code(), Some(0 | 3)), "{output:?}");
 }
 
 /// [PAR-1, SHARE-1]
 #[test]
 fn statements_that_end_shared_handles_end_them_in_order() {
-    handles_end_in_order("parallel/handle_ends_in_two_calls.wf");
+    handles_end_in_order(
+        "parallel/handle_ends_in_two_calls.wf",
+        "let long = end_after(",
+        "pair(end_after, end_after)",
+    );
 }
 
 /// [PAR-2, SHARE-1]
 #[test]
 fn iterations_that_end_shared_handles_end_them_in_order() {
-    handles_end_in_order("parallel/handle_ends_in_iterations.wf");
+    handles_end_in_order(
+        "parallel/handle_ends_in_iterations.wf",
+        "for (i in 0_u64..1024_u64) {",
+        "loop  denied",
+    );
 }
