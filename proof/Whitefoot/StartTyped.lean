@@ -56,7 +56,7 @@ variable [DecidableEq Ty]
 (`TypeCells.scalar`), and a handle names an object of the start of the kind
 and the type its own type names [SHARE-1], where object `i` holds a value of
 type `objectTy i`. -/
-def leafTyped (tc : TypeCells Ty) (objects : List StartObject) (objectTy : Nat → Ty) (t : Ty) (v : Owned) : Bool :=
+def startLeaf (tc : TypeCells Ty) (objects : List StartObject) (objectTy : Nat → Ty) (t : Ty) (v : Owned) : Bool :=
   match v with
   | .handle o =>
     match objects[o.2]? with
@@ -71,9 +71,9 @@ def leafTyped (tc : TypeCells Ty) (objects : List StartObject) (objectTy : Nat �
 
 /-- Whether a value the entry receives is a value of type `t`: it has the
 type's shape (`fitsTy`), which tells no scalar from another, and each of its
-scalars and handles is of its own type (`leafTyped`). -/
+scalars and handles is of its own type (`startLeaf`). -/
 def startValue (tc : TypeCells Ty) (objects : List StartObject) (objectTy : Nat → Ty) (t : Ty) (v : Owned) : Bool :=
-  fitsTy tc t v && (leavesF tc (v.size + 1) t v).all fun x => leafTyped tc objects objectTy x.1 x.2
+  fitsTy tc t v && (leavesF tc (v.size + 1) t v).all fun x => startLeaf tc objects objectTy x.1 x.2
 
 /-- What the implementation passes the entry, whose body is `entry`, is of
 its types [PROG-3], where the caller's binding `x` is of type `callerTy x`
@@ -96,8 +96,8 @@ variable {tc : TypeCells Ty} {objects : List StartObject} {objectTy : Nat → Ty
 theorem startValue_fits (h : startValue tc objects objectTy t v = true) : fitsTy tc t v = true :=
   (Bool.and_eq_true_iff.mp h).1
 
-theorem startValue_leaf (h : startValue tc objects objectTy t v = true) {x : Ty × Owned}
-    (mem : x ∈ leavesF tc (v.size + 1) t v) : leafTyped tc objects objectTy x.1 x.2 = true :=
+theorem startValue_part (h : startValue tc objects objectTy t v = true) {x : Ty × Owned}
+    (mem : x ∈ leavesF tc (v.size + 1) t v) : startLeaf tc objects objectTy x.1 x.2 = true :=
   List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 x mem
 
 /-- A handle of a shared object is of a type whose state type is the
@@ -105,8 +105,8 @@ object's. -/
 theorem startValue_shared {i : Nat} {x : StartObject}
     (h : startValue tc objects objectTy t (.handle ([], i)) = true) (get : objects[i]? = some x)
     (kind : x.kind = .shared) : tc.state t = some (objectTy i) := by
-  have here := startValue_leaf h (x := (t, .handle ([], i))) (by simp [leavesF])
-  simpa [leafTyped, get, kind] using here
+  have here := startValue_part h (x := (t, .handle ([], i))) (by simp [leavesF])
+  simpa [startLeaf, get, kind] using here
 
 end
 

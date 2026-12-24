@@ -300,7 +300,7 @@ example : ¬ StartFormed cells releasesHandle.prog[0]? (oneState "u64" .unit) :=
   have value : startValue cells (oneState "u64" .unit).objects objectTy (objectTy 0) .unit = true :=
     (typed.objects 0 _ rfl).1
   have scalar : cells.scalar (objectTy 0) .unit = true :=
-    startValue_leaf value (x := (objectTy 0, .unit)) (by simp [leavesF])
+    startValue_part value (x := (objectTy 0, .unit)) (by simp [leavesF])
   rw [eq] at scalar
   exact absurd scalar (by decide +kernel)
 
@@ -321,7 +321,7 @@ example : ¬ StartFormed cells readsNumber.prog[0]? wideNumber := by
   have mem : ("x", Held.owned v) ∈ [("x", Held.owned (u 7))] := mem
   obtain rfl : v = u 7 := by simpa using mem
   have scalar : cells.scalar "u8" (u 7) = true :=
-    startValue_leaf arg (x := ("u8", u 7)) (by simp [leavesF, u])
+    startValue_part arg (x := ("u8", u 7)) (by simp [leavesF, u])
   exact absurd scalar (by decide +kernel)
 
 -- A handle is judged wherever a value holds it: in a field, in a window's
