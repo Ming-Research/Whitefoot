@@ -1,6 +1,8 @@
 import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.MemberLineage
+import Whitefoot.ConcurrencyProof.Separation
+import Whitefoot.ConcurrencyProof.StepEvents
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.RaceByEvents
 
@@ -120,24 +122,17 @@ theorem conflict_elim {t : Array Event} (h : conflict t i j = true) (hi : t[i]? 
 
 /-! ## The events of one step -/
 
-/-- Every event of a step is made by the strand the step concerns at the
-origin it runs in, or is the host's termination. #830 proves it
-(`StepEvents.source`). -/
-def EventsOwn {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
-  ∀ (m n : Machine P) (src : StepSource), stepAt c env m src = some n → ∀ e ∈ stepEvents m n,
-    (e.strand = src.concerns ∧ e.origin = m.originOf src.concerns) ∨ ∃ v, e.kind = .hostTermination v
-
 theorem mem_events (low : m.trace.size ≤ i) (h : n.trace[i]? = some e) : e ∈ stepEvents m n := by
   unfold stepEvents
   apply List.mem_of_getElem? (i := i - m.trace.size)
   rw [List.getElem?_drop, Nat.add_sub_cancel' low, Array.getElem?_toList]
   exact h
 
-theorem own_use (own : EventsOwn c env) (step : stepAt c env m₀ src = some m₁) (low : m₀.trace.size ≤ i)
+theorem own_use (step : stepAt c env m₀ src = some m₁) (low : m₀.trace.size ≤ i)
     (hi : m₁.trace[i]? = some e) (use : e.kind.isUse = true) :
     e.strand = src.concerns ∧ e.origin = m₀.originOf src.concerns := by
-  rcases own m₀ m₁ src step e (mem_events low hi) with h | ⟨v, h⟩
-  · exact h
+  rcases StepEvents.source step (mem_events low hi) with ⟨s, x, _⟩ | ⟨_, v, h⟩
+  · exact ⟨s, x⟩
   · rw [h] at use
     cases use
 
@@ -188,9 +183,8 @@ the earlier happens before the later. `StepConflictsOrdered` states this for
 the leading uses; for a binding it holds of every use, since the uses of one
 step have one strand and one origin, and the later access is ordered after the
 earlier one for those two. -/
-theorem binding_use (own : EventsOwn c env) (strands : StrandsOrdered) (isolated : StartedStrandIsolated)
-    (separates : PermissionSeparates) (sound : SeparationSound J V den) (permitted : PermittedChoice J V env)
-    (values : StartArgsAreValues c) (reach : Reaches c env (Machine.start c) m)
+theorem binding_use (strands : StrandsOrdered) (sound : SeparationSound J V den)
+    (permitted : PermittedChoice J V env) (values : StartArgsAreValues c) (reach : Reaches c env (Machine.start c) m)
     (faithful : StepsFaithful c env J V den m) {s : StepSource} (on : StepOn c env m m₀ m₁ s)
     {act : ActId} {name : String} (li : m₀.trace.size ≤ i) (hi : m₁.trace[i]? = some e)
     (ki : e.kind = .access a) (root : a.place.root = .binding act name) (lt : i < j)
@@ -200,10 +194,10 @@ theorem binding_use (own : EventsOwn c env) (strands : StrandsOrdered) (isolated
   have hk' := at_longer (StepOn.pre on) hk
   obtain ⟨e', a', hj, kj, other, over⟩ := conflict_elim clash hi' ki
   have root' : a'.place.root = .binding act name := (roots_eq over).symm.trans root
-  obtain ⟨si, oi⟩ := own_use own on.step li hi (use_of_access ki)
-  obtain ⟨sk, ok⟩ := own_use own on.step lk hk use
+  obtain ⟨si, oi⟩ := own_use on.step li hi (use_of_access ki)
+  obtain ⟨sk, ok⟩ := own_use on.step lk hk use
   have later : m₁.trace.size ≤ j := Nat.le_of_not_lt fun less =>
-    other (si.trans (own_use own on.step (by omega)
+    other (si.trans (own_use on.step (by omega)
       ((getElem?_of_prefix (StepOn.pre on) less).symm.trans hj) (use_of_access kj)).1.symm)
   have less : k < j := Nat.lt_of_lt_of_le (inside hk) later
   -- An access to a binding is no release of an object.
@@ -223,15 +217,15 @@ theorem binding_use (own : EventsOwn c env) (strands : StrandsOrdered) (isolated
   rcases strands C P c env m reach k j d e' less hk' hj use (use_of_access kj) with
     before | ⟨x, ne, context, apart⟩ | apart
   · exact before
-  · have one := isolated C P c env m values reach faithful.stayLocal x e a act.1 act.2 name ne context
+  · have one := startedStrandIsolated C P c env m values reach faithful.stayLocal x e a act.1 act.2 name ne context
       (mem_trace hi') ki root
-    have two := isolated C P c env m values reach faithful.stayLocal x e' a' act.1 act.2 name ne context
+    have two := startedStrandIsolated C P c env m values reach faithful.stayLocal x e' a' act.1 act.2 name ne context
       (mem_trace hj) kj root'
     rw [sk, ← si] at apart
     exact absurd (one.trans two.symm) apart
   · rw [ok, ← oi] at apart
-    have none := separates C P Q c env J V den m sound permitted reach faithful.covered faithful.sites i j e e'
-      hi' hj apart (program i e a hi' ki root) (program j e' a' hj kj root')
+    have none := permissionSeparates C P Q c env J V den m sound permitted reach faithful.covered
+      faithful.sites faithful.names i j e e' hi' hj apart (program i e a hi' ki root) (program j e' a' hj kj root')
     rw [clash] at none
     cases none
 
@@ -336,16 +330,15 @@ theorem statement_alone (t : Turn c env J V den m m' src) (reach : Reaches c env
 
 /-- The read of a guard's word happens before a later access to a binding the
 guard's frame selected then. -/
-theorem guard_then (own : EventsOwn c env) (strands : StrandsOrdered) (isolated : StartedStrandIsolated)
-    (t : Turn c env J V den m m' src) {act : ActId} {name : String} (root : p.root = .binding act name)
-    (w : BeforeGuardRead c env m o p i) (new : m.trace.size ≤ j) (hj : m'.trace[j]? = some e')
+theorem guard_then (strands : StrandsOrdered) (t : Turn c env J V den m m' src) {act : ActId}
+    {name : String} (root : p.root = .binding act name) (w : BeforeGuardRead c env m o p i) (new : m.trace.size ≤ j) (hj : m'.trace[j]? = some e')
     (kj : e'.kind = .access a') (over : p.overlaps a'.place = true) : HappensBefore m'.trace i j := by
   obtain ⟨m₀, m₁, s, st, f, callers, target, h, seen, next, q, k, e, on, look, mode, _, frames, _, _,
     held, selects, low, hk, use, before⟩ := w
   have hk' := at_longer t.pre (at_longer (StepOn.pre on) hk)
   have less : k < j := Nat.lt_of_lt_of_le (inside (at_longer (StepOn.pre on) hk)) new
   refine (before.longer t.pre).to ?_
-  obtain ⟨sk, ok⟩ := own_use own on.step low hk use
+  obtain ⟨sk, ok⟩ := own_use on.step low hk use
   have path : Reaches c env m₀ m := .step _ _ _ _ on.step on.after
   have grown := kept on.before (path.tail t.step)
   have inv := FrameStep.inv_reaches on.before (FrameStep.inv_start c)
@@ -360,8 +353,8 @@ theorem guard_then (own : EventsOwn c env) (strands : StrandsOrdered) (isolated 
   · exfalso
     apply apart
     have reader : e.strand = s := sk
-    have later := isolated C P c env m' t.values t.next t.faithful.stayLocal x e' a' act.1 act.2 name ne context
-      (mem_trace hj) kj ((roots_eq over).symm.trans root)
+    have later := startedStrandIsolated C P c env m' t.values t.next t.faithful.stayLocal x e' a' act.1
+      act.2 name ne context (mem_trace hj) kj ((roots_eq over).symm.trans root)
     rw [reader, later]
     obtain ⟨z, hz, no⟩ := context
     -- A context that is there later was there already if its id is reserved.
@@ -408,9 +401,8 @@ def Changeable (p : Place) : Prop := (∃ act name, p.root = .binding act name) 
 /-- An event before a leading use of a step that accessed a place happens
 before a later access that conflicts with the first, or that the same strand
 makes. -/
-theorem access_then (own : EventsOwn c env) (strands : StrandsOrdered) (isolated : StartedStrandIsolated)
-    (separates : PermissionSeparates) (uses : StatementUsesOrdered) (t : Turn c env J V den m m' src)
-    {by' : Access → Prop} (changeable : Changeable p) (w : BeforeAccessOf c env m by' p i)
+theorem access_then (strands : StrandsOrdered) (uses : StatementUsesOrdered)
+    (t : Turn c env J V den m m' src) {by' : Access → Prop} (changeable : Changeable p) (w : BeforeAccessOf c env m by' p i)
     (new : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') (kj : e'.kind = .access a')
     (over : p.overlaps a'.place = true) (writes : ∀ a, by' a → (a.writes || a'.writes) = true) :
     HappensBefore m'.trace i j := by
@@ -424,14 +416,14 @@ theorem access_then (own : EventsOwn c env) (strands : StrandsOrdered) (isolated
   have kj' : k < j := Nat.lt_of_lt_of_le (inside (at_longer (StepOn.pre on) hk)) new
   refine (before.longer t.pre).to ?_
   have one : d.strand = e.strand :=
-    (own_use own on.step lowk hk use).1.trans (own_use own on.step low hl (use_of_access kl)).1.symm
+    (own_use on.step lowk hk use).1.trans (own_use on.step low hl (use_of_access kl)).1.symm
   by_cases same : e.strand = e'.strand
   · exact before_strand hk' hj kj' (one.trans same)
   · have clash : conflict m'.trace l j = true :=
       conflict_of hl' hj kl kj same (overlaps_of_covers covers over) (writes a is)
     have root := covers_root covers
     rcases changeable with ⟨act, name, eq⟩ | ⟨o, eq⟩
-    · exact binding_use own strands isolated separates t.sound t.permitted t.values t.next t.faithful on' low hl kl
+    · exact binding_use strands t.sound t.permitted t.values t.next t.faithful on' low hl kl
         (root.symm.trans eq) lj clash lowk hk use
     · refine (uses C P Q c env J V den m m' src t.sound t.permitted t.values t.reach t.step t.faithful t.free
         t.order).2 m₀ m₁ s l j k e a on' low hl kl ?_ lj new clash lead
@@ -453,13 +445,13 @@ theorem activation_then (activations : ActivationsOrdered) (t : Turn c env J V d
 
 /-- What is settled for a place under a binding or a state happens before each
 access a later step makes over the place, a read included. -/
-theorem settled_then (own : EventsOwn c env) (strands : StrandsOrdered) (activations : ActivationsOrdered)
-    (isolated : StartedStrandIsolated) (separates : PermissionSeparates) (uses : StatementUsesOrdered)
-    (t : Turn c env J V den m m' src) (changeable : Changeable p) (w : SettledFor c env m i (.place p))
+theorem settled_then (strands : StrandsOrdered) (activations : ActivationsOrdered)
+    (uses : StatementUsesOrdered) (t : Turn c env J V den m m' src) (changeable : Changeable p)
+    (w : SettledFor c env m i (.place p))
     (new : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') (kj : e'.kind = .access a')
     (over : p.overlaps a'.place = true) : HappensBefore m'.trace i j := by
   have direct (w : BeforeAccessOf c env m (·.writes = true) p i) : HappensBefore m'.trace i j :=
-    access_then own strands isolated separates uses t changeable w new hj kj over fun a h => by rw [h]; rfl
+    access_then strands uses t changeable w new hj kj over fun a h => by rw [h]; rfl
   rcases changeable with ⟨act, name, eq⟩ | ⟨o, eq⟩
   · simp only [SettledFor, eq] at w
     rcases w with w | w
@@ -470,20 +462,20 @@ theorem settled_then (own : EventsOwn c env) (strands : StrandsOrdered) (activat
 
 /-- What is seen at a place under a binding or a state happens before each
 write or consumption a later step makes over the place. -/
-theorem seen_then (own : EventsOwn c env) (strands : StrandsOrdered) (activations : ActivationsOrdered)
-    (isolated : StartedStrandIsolated) (separates : PermissionSeparates) (uses : StatementUsesOrdered)
-    (t : Turn c env J V den m m' src) (changeable : Changeable p) (w : SeenAt c env m o i (.place p))
+theorem seen_then (strands : StrandsOrdered) (activations : ActivationsOrdered)
+    (uses : StatementUsesOrdered) (t : Turn c env J V den m m' src) (changeable : Changeable p)
+    (w : SeenAt c env m o i (.place p))
     (new : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') (kj : e'.kind = .access a')
     (over : p.overlaps a'.place = true) (writes : a'.writes = true) : HappensBefore m'.trace i j := by
   have direct (w : BeforeAccessOf c env m (fun _ => True) p i) : HappensBefore m'.trace i j :=
-    access_then own strands isolated separates uses t changeable w new hj kj over fun a _ => by
+    access_then strands uses t changeable w new hj kj over fun a _ => by
       rw [writes, Bool.or_true]
   rcases changeable with ⟨act, name, eq⟩ | ⟨o', eq⟩
   · simp only [SeenAt, eq] at w
     rcases w with w | w | w
     · exact direct w
     · exact activation_then activations t w new hj kj ((roots_eq over).symm.trans eq)
-    · exact guard_then own strands isolated t eq w new hj kj over
+    · exact guard_then strands t eq w new hj kj over
   · simp only [SeenAt, eq] at w
     exact direct w
 

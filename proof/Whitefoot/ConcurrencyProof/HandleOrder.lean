@@ -35,12 +35,9 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views
   {p : Place} {o : ObjId}
 
 /-- The statements the two orders rest on. -/
-structure Premises (c : C) (env : Env) : Prop where
-  own : EventsOwn c env
+structure Premises : Prop where
   strands : StrandsOrdered
   activations : ActivationsOrdered
-  isolated : StartedStrandIsolated
-  separates : PermissionSeparates
   uses : StatementUsesOrdered
   moves : HandlesMove
   keeps : HoldersKeepOrder
@@ -61,7 +58,7 @@ theorem root_of_use (h : (EvKind.access a).usesObject o = true) :
 
 theorem object_root {x : ObjId} {kind : ObjKind} (h : kind.root x = .frozen o ∨ kind.root x = .word o) :
     x = o := by
-  cases kind <;> simpa [ObjKind.root] using h
+  cases kind <;> simp [ObjKind.root] at h <;> exact h
 
 theorem live_of_root {r : Root} (h : m.liveRoot o r = true) : m.liveAt o = true := by
   unfold Machine.liveRoot at h
@@ -88,7 +85,8 @@ theorem origin (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
     (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e) (uses : e.kind.usesObject o = true) :
     ∃ s x before, src = .strand s ∧ m.strand? s = some x ∧
       At c m x (fun o => m'.obj? o ≠ none) before e.kind ∧
-      (∀ k ∈ before, ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ l < j ∧ m'.trace[l]? = some d ∧ d.kind = k) ∧
+      (∀ k ∈ before, ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ l < j ∧ m'.trace[l]? = some d ∧
+        d.kind = k) ∧
       (∀ (l : Nat) (d : Event), m.trace.size ≤ l → l < j → m'.trace[l]? = some d → d.kind ∈ before) ∧
       ∀ pre k, before = pre ++ [k] → ∃ (l : Nat) (d : Event), j = l + 1 ∧ m.trace.size ≤ l ∧
         m'.trace[l]? = some d ∧ d.kind = k := by
@@ -235,18 +233,18 @@ theorem create_first (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i
 /-! ## From a handle a step reads to the step's later uses -/
 
 /-- What `HoldersKeepOrder` says of the creation. -/
-theorem settled (g : Premises c env) (t : Turn c env J V den m m' src) (live : m.liveAt o = true)
+theorem settled (g : Premises) (t : Turn c env J V den m m' src) (live : m.liveAt o = true)
     (hi : m.trace[i]? = some e) (made : e.kind = .create o) {h : HandleHolder} (held : m.heldAt o h = true) :
     SettledFor c env m i h :=
   (g.keeps C P Q c env J V den m t.sound t.permitted t.values t.reach t.before t.free t.order t.running o
     live).1 i e hi made h held
 
 /-- Two uses of one step are in order. -/
-theorem own_before (g : Premises c env) (t : Turn c env J V den m m' src) (low : m.trace.size ≤ l)
+theorem own_before (g : Premises) (t : Turn c env J V den m m' src) (low : m.trace.size ≤ l)
     (hl : m'.trace[l]? = some d) (ul : d.kind.isUse = true) (hj : m'.trace[j]? = some e')
     (uj : e'.kind.isUse = true) (lt : l < j) : HappensBefore m'.trace l j :=
-  before_strand hl hj lt ((own_use g.own t.step low hl ul).1.trans
-    (own_use g.own t.step (Nat.le_trans low (Nat.le_of_lt lt)) hj uj).1.symm)
+  before_strand hl hj lt ((own_use t.step low hl ul).1.trans
+    (own_use t.step (Nat.le_trans low (Nat.le_of_lt lt)) hj uj).1.symm)
 
 /-- The frozen objects a row or a test reads under are live. -/
 theorem links_of {st : Strand P} {f : Frame P} {accs : List Access} {words : List Place}
@@ -260,7 +258,7 @@ theorem links_of {st : Strand P} {f : Frame P} {accs : List Access} {words : Lis
 
 /-- Where the reads of `source` select a handle of `o`, the creation of `o`
 happens before one of them. -/
-theorem select_then (g : Premises c env) (t : Turn c env J V den m m' src) {st : Strand P} {f : Frame P}
+theorem select_then (g : Premises) (t : Turn c env J V den m m' src) {st : Strand P} {f : Frame P}
     {source : Place → Prop} (sel : SelectsHandle m.store st f source o)
     (seen : ∀ p, source p → ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ l < N ∧ m'.trace[l]? = some d ∧
       d.kind = .access { kind := .read, place := p })
@@ -279,7 +277,7 @@ theorem select_then (g : Premises c env) (t : Turn c env J V den m m' src) {st :
       · exact .inl ⟨act, name, eq.trans r⟩
       · exact .inr ⟨s, eq.trans r⟩
     exact ⟨l, d, low, less, hl, use_of_access kl,
-      settled_then g.own g.strands g.activations g.isolated g.separates g.uses t changeable
+      settled_then g.strands g.activations g.uses t changeable
         (settled g t live hi made held) low hl kl (by simp [Place.overlaps, cov])⟩
   | @frozen t' p h o _ from' root get has ih =>
     intro live i e hi made
@@ -291,7 +289,7 @@ theorem select_then (g : Premises c env) (t : Turn c env J V den m m' src) {st :
     obtain ⟨l, d, low, less, hl, use, order⟩ := ih (links p t' from' root) k e' hk made'
     exact ⟨l, d, low, less, hl, use, (before.longer t.pre).to order⟩
 
-theorem select_before (g : Premises c env) (t : Turn c env J V den m m' src) {st : Strand P} {f : Frame P}
+theorem select_before (g : Premises) (t : Turn c env J V den m m' src) {st : Strand P} {f : Frame P}
     {source : Place → Prop} (sel : SelectsHandle m.store st f source o)
     (seen : ∀ p, source p → ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ l < j ∧ m'.trace[l]? = some d ∧
       d.kind = .access { kind := .read, place := p })
@@ -316,7 +314,7 @@ theorem none_at_life (t : Turn c env J V den m m' src) {s : StrandId} {x : Stran
 
 /-- A leading use of a step that used an object happens before the later end
 of the object's life. -/
-theorem leading_life (g : Premises c env) (t : Turn c env J V den m m' src) {s : StepSource}
+theorem leading_life (g : Premises) (t : Turn c env J V den m m' src) {s : StepSource}
     (on : StepOn c env m m₀ m₁ s) (lead : LeadingUse m₀ m₁ i)
     (uses : ∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) (low : m.trace.size ≤ j)
     (hj : m'.trace[j]? = some e') {b : Bool} (ends : e'.kind = .endOfLife o b) :
@@ -330,7 +328,7 @@ theorem leading_life (g : Premises c env) (t : Turn c env J V den m m' src) {s :
       (end_before_life (at_longer t.pre hk) hj (Nat.lt_of_lt_of_le (inside hk) low) kind ends)
 
 /-- The creation of an object happens before the end of its life. -/
-theorem create_life (g : Premises c env) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
+theorem create_life (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
     (made : e.kind = .create o) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') {b : Bool}
     (ends : e'.kind = .endOfLife o b) : HappensBefore m'.trace i j := by
   obtain ⟨m₀, m₁, s, on, low₀, there⟩ := locate t.reach i e hi
@@ -338,7 +336,7 @@ theorem create_life (g : Premises c env) (t : Turn c env J V den m m' src) (hi :
     ⟨e, mem_events low₀ there, by rw [made]; exact create_uses o⟩ low hj ends
 
 /-- Each use of an object happens before the end of its life. -/
-theorem use_life (g : Premises c env) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
+theorem use_life (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
     (uses : e.kind.usesObject o = true) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') {b : Bool}
     (ends : e'.kind = .endOfLife o b) : HappensBefore m'.trace i j := by
   obtain ⟨m₀, m₁, s, on, low₀, there⟩ := locate t.reach i e hi
@@ -350,8 +348,8 @@ theorem use_life (g : Premises c env) (t : Turn c env J V den m m' src) (hi : m.
   · subst eq
     have hl' := at_longer (StepOn.pre on) hl
     have same : d.strand = e.strand :=
-      (own_use g.own on.step low₁ hl (by rw [made]; rfl)).1.trans
-        (own_use g.own on.step low₀ there (use_of_object uses)).1.symm
+      (own_use on.step low₁ hl (by rw [made]; rfl)).1.trans
+        (own_use on.step low₀ there (use_of_object uses)).1.symm
     rcases before_from_creation (at_longer t.pre hl') hi' made same (create_life g t hl' made low hj ends) with
       eq | order
     · omega
@@ -398,7 +396,7 @@ theorem row_in {s : StrandId} {x : Strand P} {f : Frame P} {callers : List (Fram
 
 /-- The creation of a word happens before each read of it by a guard. The row
 that began the statement read its handle. -/
-theorem create_word (g : Premises c env) {s : StrandId} (t : Turn c env J V den m m' (.strand s)) {x : Strand P}
+theorem create_word (g : Premises) {s : StrandId} (t : Turn c env J V den m m' (.strand s)) {x : Strand P}
     (look : m.strand? s = some x) {o' : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
     (mode : x.mode = .atomic o' h seen next) (here : h.words[seen.length]? = some p) (root : p.root = .word o)
     (hi : m.trace[i]? = some e) (made : e.kind = .create o) (low : m.trace.size ≤ j)
@@ -424,13 +422,13 @@ theorem create_word (g : Premises c env) {s : StrandId} (t : Turn c env J V den 
   have hl' := at_longer (StepOn.pre on) hl
   refine before_trans (before_longer t.pre (before_longer (StepOn.pre on) order)) ?_
   exact before_strand (at_longer t.pre hl') hj (Nat.lt_of_lt_of_le (inside hl') low)
-    ((own_use g.own on.step low' hl ul).1.trans (own_use g.own t.step low hj use).1.symm)
+    ((own_use on.step low' hl ul).1.trans (own_use t.step low hj use).1.symm)
 
 /-! ## The creation before each use -/
 
 /-- The creation of an object happens before each later access to its frozen
 value or word. -/
-theorem create_access (g : Premises c env) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
+theorem create_access (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
     (made : e.kind = .create o) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e')
     (kind : e'.kind = .access a) (root : a.place.root = .frozen o ∨ a.place.root = .word o) :
     HappensBefore m'.trace i j := by
@@ -492,7 +490,7 @@ theorem create_access (g : Premises c env) (t : Turn c env J V den m m' src) (hi
     refine before_trans (before_longer t.pre ((t.order o i k e e₂ lt hi hk).1 made
       (by rw [ends]; exact life_uses o b))) ?_
     exact before_strand (at_longer t.pre hk) hj (Nat.lt_of_lt_of_le (inside hk) low)
-      ((strand.trans id).trans (own_use g.own t.step low hj use).1.symm)
+      ((strand.trans id).trans (own_use t.step low hj use).1.symm)
   | @emptied o' b kind' after =>
     obtain ⟨l, d, low', less, hd, dk⟩ := seen _ after
     obtain rfl := object_root root
@@ -501,7 +499,7 @@ theorem create_access (g : Premises c env) (t : Turn c env J V den m m' src) (hi
 
 /-- The creation of an object happens before a later end or close of one of
 its handles. -/
-theorem create_end (g : Premises c env) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
+theorem create_end (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
     (made : e.kind = .create o) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e')
     (kind : e'.kind = .handleEnd o ∨ e'.kind = .close o) : HappensBefore m'.trace i j := by
   have use : e'.kind.isUse = true := by rcases kind with k | k <;> (rw [k]; rfl)
@@ -510,7 +508,7 @@ theorem create_end (g : Premises c env) (t : Turn c env J V den m m' src) (hi : 
   rcases held with held | ⟨p, l, d, a, held, low', less, hl, dk, _, cov⟩
   · obtain ⟨k, d, hk, strand, _, before⟩ := settled g t live hi made held
     exact (before.longer t.pre).to (before_strand (at_longer t.pre hk) hj (Nat.lt_of_lt_of_le (inside hk) low)
-      (strand.trans (own_use g.own t.step low hj use).1.symm))
+      (strand.trans (own_use t.step low hj use).1.symm))
   · have w := settled g t live hi made held
     refine before_trans ?_ (own_before g t low' hl (use_of_access dk) hj use less)
     have eq := covers_root cov
@@ -520,7 +518,7 @@ theorem create_end (g : Premises c env) (t : Turn c env J V den m m' src) (hi : 
         HappensBefore m'.trace i l :=
       (before.longer t.pre).to (create_access g t hk made' low' hl dk r)
     have direct (changeable : Changeable p) : HappensBefore m'.trace i l :=
-      settled_then g.own g.strands g.activations g.isolated g.separates g.uses t changeable w low' hl dk over
+      settled_then g.strands g.activations g.uses t changeable w low' hl dk over
     cases r : p.root with
     | binding act name => exact direct (.inl ⟨act, name, r⟩)
     | state s => exact direct (.inr ⟨s, r⟩)
@@ -536,7 +534,7 @@ theorem create_end (g : Premises c env) (t : Turn c env J V den m m' src) (hi : 
 
 /-- The creation of an object happens before a later use through the strand's
 atomic statement on it. -/
-theorem create_statement (g : Premises c env) {s : StrandId} (t : Turn c env J V den m m' (.strand s)) {x : Strand P}
+theorem create_statement (g : Premises) {s : StrandId} (t : Turn c env J V den m m' (.strand s)) {x : Strand P}
     (look : m.strand? s = some x) (holds : HeldLive.Holds x o) (hi : m.trace[i]? = some e)
     (made : e.kind = .create o) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e')
     (use : e'.kind.isUse = true) : HappensBefore m'.trace i j := by
@@ -547,10 +545,10 @@ theorem create_statement (g : Premises c env) {s : StrandId} (t : Turn c env J V
     simpa using holds
   obtain ⟨k, d, hk, strand, _, before⟩ := settled g t (live_of_there found live) hi made held
   exact (before.longer t.pre).to (before_strand (at_longer t.pre hk) hj (Nat.lt_of_lt_of_le (inside hk) low)
-    (strand.trans (own_use g.own t.step low hj use).1.symm))
+    (strand.trans (own_use t.step low hj use).1.symm))
 
 /-- The creation of an object happens before each later use of it. -/
-theorem create_use (g : Premises c env) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
+theorem create_use (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
     (made : e.kind = .create o) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e')
     (uses : e'.kind.usesObject o = true) : HappensBefore m'.trace i j := by
   have use := use_of_object uses
@@ -613,7 +611,7 @@ theorem create_use (g : Premises c env) (t : Turn c env J V den m m' src) (hi : 
     exact create_life g t hi made low hj kind
 
 /-- Every object's uses are in order after a step. -/
-theorem order_next (g : Premises c env) (t : Turn c env J V den m m' src) : HandlesInOrder m' := by
+theorem order_next (g : Premises) (t : Turn c env J V den m m' src) : HandlesInOrder m' := by
   intro o i j e e' lt hi hj
   by_cases old : j < m.trace.size
   · have hi' := (getElem?_of_prefix t.pre (Nat.lt_trans lt old)).symm.trans hi
@@ -680,7 +678,7 @@ theorem no_end (reach : Reaches c env (Machine.start c) m) (live : m.liveAt o = 
   omega
 
 /-- Every access to a frozen value or a word is of one of the three kinds. -/
-theorem classify (own : EventsOwn c env) (reach : Reaches c env (Machine.start c) m)
+theorem classify (reach : Reaches c env (Machine.start c) m)
     (faith : RowsStayLocalIn c env m) {p : Nat} (hp : m.trace[p]? = some e) (kind : e.kind = .access a)
     (root : a.place.root = .frozen o ∨ a.place.root = .word o) : Class m o p e a := by
   obtain ⟨m₀, m₁, src, on, low, there⟩ := locate reach p e hp
@@ -741,7 +739,7 @@ theorem classify (own : EventsOwn c env) (reach : Reaches c env (Machine.start c
     · rw [kind] at ends
       cases ends
     · exact .made next (at_longer pre₁ hq) born
-        ((own_use own on.step low'' hq (by rw [born]; rfl)).1.trans (own_use own on.step low there use).1.symm)
+        ((own_use on.step low'' hq (by rw [born]; rfl)).1.trans (own_use on.step low there use).1.symm)
   | @word o' h seen' next p w owes mode at_ root' =>
     obtain rfl : w = o := by
       rcases root with r | r
@@ -770,12 +768,12 @@ theorem classify (own : EventsOwn c env) (reach : Reaches c env (Machine.start c
     obtain ⟨q, hq⟩ := List.getElem?_of_mem mem'
     rw [Array.getElem?_toList] at hq
     exact .clean (Nat.lt_of_lt_of_le (inside hq) low) (at_longer pre₀ hq) ends
-      ((strand.trans id).trans (own_use own on.step low there use).1.symm)
+      ((strand.trans id).trans (own_use on.step low there use).1.symm)
   | @emptied o' b kind' after =>
     obtain ⟨l, d, low', less, hd, dk⟩ := seen _ after
     obtain rfl := object_root root
     exact .clean less (at_longer pre₁ hd) dk
-      ((own_use own on.step low' hd (by rw [dk]; rfl)).1.trans (own_use own on.step low there use).1.symm)
+      ((own_use on.step low' hd (by rw [dk]; rfl)).1.trans (own_use on.step low there use).1.symm)
 
 theorem life_once (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i]? = some e)
     (hj : m.trace[j]? = some e') {b b' : Bool} (ends : e.kind = .endOfLife o b)
@@ -788,7 +786,7 @@ theorem life_once (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i]? 
     · obtain ⟨_, _, _, _, _, _, _, _, found, live⟩ := life_new on.before on.step low there again
       exact no_end on.before (live_of_there found live) (at_earlier on hi old) ends
     · have next := on.before.tail on.step
-      have once := Reachability.endOfLifeOnce C P c env m₁ next o
+      have once := endOfLifeOnce C P c env m₁ next o
       have hi' := at_made on hi (Nat.lt_trans lt (inside there))
       rw [← Array.getElem?_toList] at hi' there
       obtain ⟨li, eqi⟩ := List.getElem?_eq_some_iff.mp hi'
@@ -873,21 +871,16 @@ end HandleOrder
 open HandleOrder in
 /-- An object is created before it is used and used before its life ends,
 however its handles move. -/
-theorem handlesOrdered_of
-    (own : ∀ {C P : Type} [Code C P] (c : C) (env : Env), EventsOwn (P := P) c env)
-    (strands : StrandsOrdered) (activations : ActivationsOrdered)
-    (isolated : StartedStrandIsolated) (separates : PermissionSeparates) (uses : StatementUsesOrdered)
-    (moves : HandlesMove) (keeps : HoldersKeepOrder) : HandlesOrdered := by
+theorem handlesOrdered_of (strands : StrandsOrdered) (activations : ActivationsOrdered)
+    (uses : StatementUsesOrdered) (moves : HandlesMove) (keeps : HoldersKeepOrder) : HandlesOrdered := by
   intro C P Q _ c env J V den m m' src sound permitted values reach step faithful free order
-  exact order_next ⟨own c env, strands, activations, isolated, separates, uses, moves, keeps⟩
+  exact order_next ⟨strands, activations, uses, moves, keeps⟩
     ⟨sound, permitted, values, reach, step, faithful, free, order⟩
 
 open HandleOrder in
 /-- Two conflicting accesses to a frozen value or a one-word cell are in
 order. -/
-theorem frozenWordsOrdered_of
-    (own : ∀ {C P : Type} [Code C P] (c : C) (env : Env), EventsOwn (P := P) c env)
-    (handles : HandlesOrdered) : FrozenWordsOrdered := by
+theorem frozenWordsOrdered_of (handles : HandlesOrdered) : FrozenWordsOrdered := by
   intro C P Q _ c env J V den m m' src sound permitted values reach step faithful free order
   intro i j e a lt _ hi ki root clash
   have next := reach.tail step
@@ -908,7 +901,7 @@ theorem frozenWordsOrdered_of
     | constant _ => rw [r] at root; exact root.elim
   have same := roots_eq over
   exact classes_ordered next order' lt hi hj ki kj rooti same other writes
-    (classify (own c env) next faithful.stayLocal hi ki rooti)
-    (classify (own c env) next faithful.stayLocal hj kj (same ▸ rooti))
+    (classify next faithful.stayLocal hi ki rooti)
+    (classify next faithful.stayLocal hj kj (same ▸ rooti))
 
 end Kernel
