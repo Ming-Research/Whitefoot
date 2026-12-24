@@ -194,7 +194,11 @@ private theorem compared : rowCompared d.context d.R.prog d.R.nodeOf d.st.frames
     rw [store]
     have mark := h.unmarked static
     simp only [Option.any_some]
-    simpa only [accessMatches, mark, Bool.false_eq_true, ↓reduceIte] using matched
+    have parts := matched
+    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at parts
+    have unmarked := parts.1.1.2.trans mark
+    simp only [accessMatches, unmarked, Bool.not_false, Bool.true_or] at matched ⊢
+    exact matched
   · unfold writesMatchSources
     refine matches_of same (by rw [h.count]; exact h.low) pre 0 0 d.input h.loc
       (by rw [h.count, Nat.zero_add]; exact Nat.le_refl _) (fun m sa static kind => ?_)
@@ -301,7 +305,7 @@ include h in
 theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = false := by
   refine List.any_eq_false.mpr fun x mem begins => ?_
   have goes := h.goes mem
-  cases x <;> first | simp [Ev.endsStep] at goes | simp at begins
+  cases x <;> first | (simp at begins; done) | simp [Ev.endsStep] at goes
 
 /-- The row that makes the accesses made at the boundary and ends there. -/
 @[reducible] def row : RowContext C P Ty where
@@ -564,13 +568,13 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
       | owned v => rfl
       | ref q ks =>
         rw [held] at typed places
-        obtain rfl := Option.some.inj places
+        have places := Option.some.inj places
         dsimp only at typed ⊢
         rw [← typed]
-        exact (CallFill.typed_root (roots q (List.mem_singleton.mpr rfl))).symm
+        exact (CallFill.typed_root (roots q (by rw [← places]; exact List.mem_singleton.mpr rfl))).symm
       | range base es ks =>
         rw [held] at typed places
-        obtain rfl := Option.some.inj places
+        have places := Option.some.inj places
         dsimp only at typed ⊢
         cases el : d.R.tc.elem t with
         | none => rw [el] at typed; exact typed
@@ -578,7 +582,7 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
           rw [el] at typed
           refine List.all_eq_true.mpr fun q hq => ?_
           rw [← List.all_eq_true.mp typed q hq]
-          exact (CallFill.typed_root (roots q hq)).symm
+          exact (CallFill.typed_root (roots q (by rw [← places]; exact hq))).symm
     · intro out
       rw [← fit h.begins_nothing out]
       refine (heldFits_same (fun sel some_ q hq => ?_) (h.keys keysLive)).symm
@@ -588,12 +592,12 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
       | owned v => rw [held] at some_; cases some_
       | ref p ks =>
         rw [held] at some_ places
-        obtain rfl := Option.some.inj places
+        rw [← Option.some.inj places]
         obtain rfl := Option.some.inj some_
         exact hq
       | range base es ks =>
         rw [held] at some_ places
-        obtain rfl := Option.some.inj places
+        rw [← Option.some.inj places]
         obtain rfl := Option.some.inj some_
         exact hq
     · rw [← qualified]
@@ -693,6 +697,7 @@ theorem outside_lasting {act : ActId} {q : Place} (out : outsideAct act q = true
   intro j eq
   simp [outsideAct, eq] at out
 
+include h in
 /-- A reached entry target has at the cut the type its fit there is of. -/
 theorem entry_at {l : Place}
     (mem : l ∈ rowHoles d.m.store d.b d.f.act []) :
@@ -706,6 +711,7 @@ theorem entry_at {l : Place}
   exact ⟨t, (holdsFitExcept_congr h.kept.stores lasting).symm.trans fit,
     (CallFill.typed_root (h.kept.stores.root _ lasting)).symm.trans typed⟩
 
+include h in
 /-- The state of the statement open on entry has at the cut the type its fit
 there is of. -/
 theorem open_at {l : Place} (mem : l ∈ (d.b.openState d.j d.m.store d.f.act).toList) :

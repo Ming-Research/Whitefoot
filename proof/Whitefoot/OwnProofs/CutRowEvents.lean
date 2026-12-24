@@ -66,6 +66,7 @@ private theorem unmarked_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
 
 attribute [local simp] unmarked_resolve
 
+omit [DecidableEq Ty] in
 private theorem unmarked_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) : Unmarked (leafAccesses c st l) := by
   cases l with
   | lit => simp [leafAccesses]
@@ -154,6 +155,7 @@ theorem leaf_owned {n : Nat} {l : Leaf Ty} (h : Found before accs n (leafAccesse
     simp only [leafValue, size] at hv
     rwa [show n + ((resolveAccesses c st p).length + 1) - 1 = n + (resolveAccesses c st p).length by omega] at hv
 
+omit [DecidableEq Ty] in
 theorem leaves_owned : ∀ (ls : List (Leaf Ty)) (n : Nat), Found before accs n (ls.flatMap (leafAccesses c st)) →
     ∀ v, some v ∈ leafValues c st before accs n ls → v.targets = none
   | [], _, _, _, h => by simp [leafValues] at h
@@ -204,6 +206,7 @@ theorem pred_owned {h : Option Held} {v : Held} (eq : heldPred h = some v) : v.t
     rfl
   · cases eq
 
+omit [DecidableEq Ty] in
 theorem args_owned {w : Written Ty} : ∀ (as : List (Arg Ty)) (n : Nat),
     Found before accs n (as.flatMap (argAccesses c st)) → w ∈ argWrites c st before accs n as →
       (∃ chk, w = .reference chk) ∨ ∀ v, w.leaves c.tc (some v) = true → v.targets = none

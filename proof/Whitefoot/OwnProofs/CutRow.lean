@@ -513,7 +513,7 @@ theorem access_case (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.co
       have jth : (nodeAccesses d.context d.input (p1 ++ x :: p2))[
           0 + (nodeAccessesFrom d.context 0 d.input p1).length + j]? = some sa' := by
         have small' := (List.getElem?_eq_some_iff.mp hj).1
-        rw [nodeAccesses, nodeAccessesFrom_append, Nat.zero_add,
+        rw [nodeAccesses, nodeAccessesFrom_append, Nat.zero_add (nodeAccessesFrom d.context 0 d.input p1).length,
           List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left, nodeAccessesFrom,
           List.getElem?_append_left small']
         exact hj
@@ -522,7 +522,7 @@ theorem access_case (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.co
       exact found_clean (clean path₁ (by omega)) matched held ty get
     have entry' := entry
     rw [split, List.append_assoc, List.cons_append, count,
-      nodeWriteAt_at (post := p2 ++ e :: post) p1 0 0 d.input left.length small, ← count] at entry'
+      nodeWriteAt_at (post := p2 ++ e :: post) p1 0 0 d.input left.length small] at entry'
     have here := event_write local_.1 typedx found at_ entry' stores
     rw [← binds] at here
     cases here with
@@ -572,7 +572,7 @@ theorem clean_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.conte
           · exact targets.symm.trans (before_ r own u old)
           · cases eq
             exfalso
-            cases case_ v w kind entry stores with
+            cases case_ _ w kind entry stores with
             | value owned _ => rw [owned] at targets; cases targets
             | bind y ts t decl user locs _ _ _ _ =>
               have at_ := binding_place (y := y) (by rw [locs]) matched
@@ -619,7 +619,7 @@ theorem roots_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.conte
     rw [boundary_accesses split lt] at index
     obtain ⟨quiet, case_⟩ := access_case split loc path move lt
       (fun path₁ lt₁ => clean_at split loc _ path₁ rfl (by omega)) index
-    rw [boundRoots_append, ih (by omega), List.take_succ, List.filterMap_append, List.map_append]
+    rw [boundRoots_append, ih (by omega), List.take_add_one, List.filterMap_append, List.map_append]
     congr 1
     by_cases kind : a.kind = .write
     · obtain ⟨p, v, w, _, _, _, put, records, entry, stores⟩ := writes kind
@@ -808,7 +808,7 @@ theorem kept_before (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.co
     have there : leftAt (start'.storeBefore d.st.reach d.f.point d.m.store) (RowEvent.accesses acc)
         (RowEvent.accesses acc₁).length = some v := by
       simp only [leftAt, made, after, Option.bind_eq_bind, Option.bind_some]
-      exact get?_put_self put
+      exact StateProof.get?_put_self put
     rw [there]
     exact stores_leaves stores
 
@@ -894,7 +894,7 @@ theorem kept_step (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.cont
       refine ⟨s', path'.storeBefore, ?_, by rw [static]; rfl⟩
       rw [static]
       exact binding_matches kind mark place
-    · rw [← List.cons_append, ← List.append_assoc] at eq
+    · rw [List.concat_eq_append, ← List.cons_append, ← List.append_assoc] at eq
       obtain ⟨rfl, _⟩ := List.append_inj' eq rfl
       exact K.held q a₁ v₁ rest rfl sa₁ at_
   · intro k sa₁ small at_ kind₁
