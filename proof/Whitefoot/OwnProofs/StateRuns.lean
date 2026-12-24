@@ -343,7 +343,7 @@ theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Pl
     exact Nat.lt_irrefl _ lt
   have origin : ∀ h ∈ a.holders, h.invalid = none → ∀ o,
       selectsState N.store (f.origin, (m.counts f.origin).acts) h.name o →
-        entryRecords N.trace (f.origin, (m.counts f.origin).acts) b o := by
+        entryRecords N.trace (f.origin, (m.counts f.origin).acts) cb o := by
     intro h hh valid o sel
     obtain ⟨t, par⟩ := entry_params reach hb ha h hh valid
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp par
