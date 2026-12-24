@@ -336,7 +336,7 @@ fn a_queue_obligation_reaches_the_join_inside_the_starting_loop() {
 }
 
 #[test]
-fn a_scalar_field_supplies_the_initial_fact_missing_through_a_frozen_value() {
+fn a_frozen_value_supplies_the_initial_fact_as_a_scalar_field_does() {
     let source = include_str!("../../../../../tests/conformance/cases/share1-pos-frozen-read-in-guard.wf");
     let scalar = source.replace("root: Frozen<u8>;", "root: u8;")
         .replace("  let root = frozen_new::<u8>(value: 7_u8);\n", "")
@@ -346,7 +346,8 @@ fn a_scalar_field_supplies_the_initial_fact_missing_through_a_frozen_value() {
     let rewritten = crate::SourceInput::new("frozen_guard_rewrite.wf", scalar.as_bytes());
     crate::check_under(&[rewritten], crate::CompilerLimits::default(), crate::RuleSet::Draft)
         .expect("the scalar rewrite also passes the draft front end");
-    for (source, rejects) in [(source, true), (scalar.as_str(), false)] {
+    let other = source.replace("value: 7_u8", "value: 8_u8");
+    for (source, rejects) in [(source, false), (scalar.as_str(), false), (other.as_str(), true)] {
         let forms = forms(source, &[]);
         let assessment = assess_forms(forms);
         assert_eq!(assessment.annotations.len(), 1);
