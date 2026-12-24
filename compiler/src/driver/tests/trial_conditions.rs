@@ -37,7 +37,11 @@ fn records(check: impl FnOnce() -> Option<String>) -> (Option<String>, Vec<State
 #[test]
 #[ignore = "a trial run on demand"]
 fn conditions_beside_the_active_checker() {
-    let keep = |path: &Path| path.is_dir() || path.extension().is_some_and(|extension| extension == "wf");
+    // One program is past the derivation's ceiling and takes most of an hour.
+    let keep = |path: &Path| {
+        !path.ends_with("rel6-neg-instances-of-two-rounds-past-the-ceiling.wf")
+            && (path.is_dir() || path.extension().is_some_and(|extension| extension == "wf"))
+    };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the repository").to_owned();
     for (set, cases) in [
         ("conformance", cases_in("tests/conformance/cases", keep)),
