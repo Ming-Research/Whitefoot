@@ -187,7 +187,6 @@ With the 37 above, these are all the lines of T3 and T4 about a type invariant:
 - `type11-neg-range-parameter-element-broken`: a range reference carries nothing [INV-2, TYPE-12]; item 1825;
 - `type11-pos-loop-reference-restored` and `type11-pos-shared-close-state-own-invariant`: the result of `box_new` or of
   closing a shared object gives no fact of its content; item 1825;
-- `type11-neg-payload-field-check-redundant`: no check outside a certificate is judged redundant yet [OP-5]; C8;
 - the three arena lines of stage III's table: the active front end refuses the form; the switch.
 
 ### A constant that waits

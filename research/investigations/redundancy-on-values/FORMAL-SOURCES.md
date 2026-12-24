@@ -1,99 +1,137 @@
 # Branch conditions judged on the formal fact sources
 
-Item #1956. The rerun [RESULTS.md](RESULTS.md) asks for: every branch
-condition [OP-5] judged by the basis [DER-3] on the facts of
-`kernel/sources`, at the end of the condition's block and before its edges'
-facts, beside the active checker's answer. The trial judged after the walk,
-in the compiler's tests, and changed no verdict. Its code is in commit
-0b521ff3a and was then removed.
+Item #1956. Under the draft's rules the new checker judges every branch
+condition [OP-5] by the basis [DER-3] on the facts of `kernel/sources`, at the
+end of the condition's block and before its edges' facts. This record compares
+its answers with the active checker's, one condition at a time, and lists what
+waits for the switch (#480).
 
-Method: the condition's value gives the relation of its true edge [STATE-2];
-the condition is decided true where the basis finds that relation's negation
-contradictory with the facts, else false where it finds the relation itself
-contradictory, and admitted where the basis finds the facts contradictory.
-A concrete instance of a generic body is not judged [FN-2].
+Method: the condition is decided true where the basis finds the facts with the
+literals of its false edge [STATE-2] contradictory, where a fact states it
+under no condition, or where its parts settle it, and false the other way
+round. It is admitted where the facts alone are contradictory. A generic body
+is judged at its template only [FN-2].
 
 ## Counts
 
-Run 51518430451, commit 0b521ff3a. "Unanswered" is a condition for which the
-recording paired no answer of the active checker with the function; the
-recording pairs them by function name alone, which is a guess at the cause.
-
-| Set | Both admit | Both decide | Only the new decides | Only the active decides | Active unanswered: new admits / decides |
+| Set | Both admit | Both decide | Only the new decides | Only the active decides | At a template |
 | --- | --- | --- | --- | --- | --- |
-| `tests/conformance/cases` | 3645 | 17 | 140 | 1 | 61 / 0 |
-| `tests/conformance/next/cases` | 1413 | 1 | 9 | 0 | 11 / 0 |
-| `tests/programs` | 2929 | 0 | 8 | 0 | 88 / 0 |
-| Firn | 8108 | 0 | 2 | 0 | 1214 / 0 |
-| Halo | 4746 | 0 | 0 | 0 | 489 / 0 |
-| Snowghost | 9399 | 0 | 4 | 0 | 457 / 5 |
+| `tests/conformance/cases` | 3674 | 17 | 162 | 1 | 133 |
+| `tests/conformance/next/cases` | 1518 | 1 | 6 | 0 | 2 |
+| `tests/programs` | 3017 | 0 | 8 | 0 | 1229 |
+| `lib/std`, every module | 197 | 0 | 0 | 0 | 40 |
 
-The downstream programs are at the commits `.github/measure-programs.pin`
-names. [FORMAL-SOURCES.tsv](FORMAL-SOURCES.tsv) lists each condition on
-which the two differ, and those of a contradictory state.
+Run 51555301729, commit 1fc9b0e73. "At a template" is a condition of a
+concrete instance, which the new checker judges once, at the template.
+
+One case is left out, `rel6-neg-instances-of-two-rounds-past-the-ceiling`. The
+new checker does not finish it within 3000 s
+([checker-case-counts](../checker-case-counts/)).
+
+Downstream, at the commits `.github/measure-programs.pin` names (run
+51552435448, commit f43dbe522):
+
+| Program | Records both answered | Only the new decides | Only the active decides | Redundant certificates | Literals of the condition judgments, of all |
+| --- | --- | --- | --- | --- | --- |
+| Firn | 19,019 | 2 | 0 | 0 | 1,093,283 of 4,171,696 |
+| Halo | 11,168 | 0 | 0 | 0 | 529,009 of 1,613,881 |
+| Snowghost | 25,638 | 9 | 0 | 1 | 848,835 of 4,173,634 |
+
+No function of the three went unjudged. The literals count the theory
+work [DER-3] of the new derivation; the conditions, their deciding facts
+included, take less than all its other questions in each program.
+Snowghost has 11 records with no answer, all local invariants whose
+certificate has a step the draft's grammar does not admit: ten decimal
+multiplicities and one bare name.
 
 ## Why they differ
 
-- Only the new checker decides: the state keeps the value a write, a copy, a
+[FORMAL-SOURCES.tsv](FORMAL-SOURCES.tsv) lists each condition on which the two
+differ, with the condition, the facts that decide it as the rejection names
+them (cut where the run's log cut them), and one of three reasons:
+
+- `values`: no fact is needed. The state keeps the value a write, a copy, a
   constant's element, a window operation or an arithmetic row gives, and the
-  basis reads it. The active checker keeps no such fact.
-- Only the active one decides, `op10-neg-place-back-full-window`: the test
-  follows a call whose requirement is refuted. The state is contradictory
-  there, and OP-5 admits the test. The case rejects at the call either way.
+  tested values settle the condition. The active checker keeps no such value.
+- `facts`: the facts listed settle it, over those values. The active checker
+  either lacks one of them or does not relate it to the tested value.
+- `contradictory state`: only the active checker decides
+  `op10-neg-place-back-full-window`. Its test follows a call whose requirement
+  is refuted, so the state is contradictory and OP-5 admits the test. The case
+  rejects at the call either way.
 
-## Three faults the trial showed
+## Faults the comparison found
 
-1. **The page count was taken for the length.** After a `place_back` on a
-   `Paged` window the state gave `pages.len` the value `len + 1`. The draft's
-   check accepted a false requirement `2 <= p^.pages.len` (run 51516755448,
-   commit f685b1a72) and rejected it once the count got a value of its own
-   (run 51516761001, commit 1b03a6a88). It also decided the test of
-   `pages.len` in `op4-pos-paged-page-place` wrongly and made the rest of
-   that function contradictory. It is another wrong decision than the one
-   RESULTS.md records of that case, on `pages[0_u64].len`, which the trial
-   no longer showed. Item #1800 corrects this fault, with the facts the draft
-   gives of a page count; the trial's own change is not kept.
-2. **A domain query over constants had no value in the basis.** OP-17 gives
-   it one; `op5-neg-redundant-refuted-domain-guard` was admitted and is now
-   decided false.
+1. **The page count was taken for the length** after a `place_back` on a
+   `Paged` window. The draft's check accepted a false requirement
+   `2 <= p^.pages.len` (run 51516755448). Item #1800 corrected it.
+2. **A domain query over constants had no value in the basis.** OP-17 gives it
+   one. `op5-neg-redundant-refuted-domain-guard` was admitted (run 51515338919)
+   and is decided false (run 51516761001).
 3. **The basis split cases.** It wrote a relation's negation as every way it
-   can hold and asked each. DER-3 allows no case split. Two runs on Firn
-   ended when the runner's memory was exhausted (51515338919 and
-   51516758077, 15.9 of 16 GB used in the second); with one set of literals
-   and no split Firn finished (51518430451). 23 conditions of the corpus were
-   decided only by such a split; the active checker admits all 23.
-   They are in four cases: `op16-pos-struct-enum-array-run`,
-   `const2-pos-whole-value-operands`, `x-nominal-bool-ops-run` and
-   `ent3-neg-bool-origin-band-member-written`. Halo and Snowghost have none
-   (runs 51515338919 and 51516758077, which split); Firn did not finish with
-   the split, so it has no count.
+   can hold and asked each, which DER-3 does not allow. Two runs on Firn
+   exhausted the runner's memory (51515338919 and 51516758077); with one set of
+   literals Firn finished (51518430451).
 
-With the three changes, the trial's own for the first, the 1114 tests of the new checker and the draft's
-rules pass, and all 3017 entries of the verdict ledger reach their targets
-(run 51518430451).
+## A combination whose parts are known
 
-## What this changes in the ledger
+Without the split, the basis admitted a combination that the active checker
+rejects as decided (run 51523717048, commit 5de823bc0). DER-3 now decides a
+combination by its parts, and a relation that a fact states under no
+condition:
 
-The ledger's conditions are still answered by the active checker. Once the
-new judgment answers them, 44 entries whose target is accept or run hold a
-condition the basis decides; 11 of these have a ready line in
-[READY-LINES.jsonl](READY-LINES.jsonl).
+| Condition | What is known | Active checker | Theory step alone | Basis now |
+| --- | --- | --- | --- | --- |
+| `band(p, q)` | `p` and `q` true | decided true | admits | decided true |
+| `band(a, b)`, two comparisons | requirements that give both | decided true | admits | decided true |
+| `bor(p, q)` | `p` and `q` false | decided false | admits | decided false |
+| `band(p, q)` | inside `if band(p, q)` | decided true | admits | decided true |
+| `both`, bound to `band(p, q)` | inside `if both` | decided true | admits | decided true |
+| `band(p, q)` | `p` false | decided false | decided false | decided false |
 
-## A combination whose parts are all known
+`bxor` is not decided by its parts: it is no conjunction or disjunction of
+them in the draft, and `x-nominal-bool-ops-run` keeps its tests.
 
-With no split, the basis admits a combination that the active checker
-rejects as decided. Run 51523717048, commit 5de823bc0, judged six programs
-under both:
+The parts decide no further condition and no certificate in Firn, Halo or
+Snowghost (run 51552435448).
 
-| Condition | What is known | Active checker | New basis |
-| --- | --- | --- | --- |
-| `band(p, q)` | `p` and `q` true | decided true | admits |
-| `band(a, b)`, `a` and `b` comparisons | requirements that give both | decided true | admits |
-| `bor(p, q)` | `p` and `q` false | decided false | admits |
-| `band(p, q)` | inside `if band(p, q)` | decided true | admits |
-| `both`, bound to `band(p, q)` | inside `if both` | decided true | admits |
-| `band(p, q)` | `p` false | decided false | decided false |
+## The ledger
 
-None of the first five forms showed among the conditions the comparison
-above paired, where the active checker decides one condition the new one
-admits, and that one for a contradictory state.
+A case whose draft verdict changes is an OP-5 rejection in
+`tests/conformance/next/ledger/`, with a pair that keeps the old verdict: the
+program without the test, or, where the test observes the run, the program
+with the tested value passed through a function that promises nothing of it.
+Every entry with a target, 3201 of them, reaches it (run 51555301729).
+
+- A case that also rejects under another rule keeps its target. DIAG-4 leaves
+  the order of one function's rejections open, and the checker reports a goal
+  it cannot prove before a condition it decides, since that goal may be the
+  fact that decides the condition. A goal inside the branch the condition
+  never takes is not reported, since the repair deletes it.
+- `op5-pos-redundant-comparison-not-l0` has no entry: the draft's grammar
+  refuses its decimal multiplicities, and `share-pos-map-scan-within-long-keys`
+  is a removed case. Both hold a condition the basis decides.
+
+## What waits for the switch (#480)
+
+- The conditions of a function the front end keeps for the active checker
+  (`Kept` in `check/draft_acceptance.rs`) are still the active checker's.
+- `semantic/entailment/flow/conditions.rs` goes with the active checker.
+- The deletion request [DIAG-3] has no command-line option yet.
+- No accepted source reaches a decided condition that calls a function: a
+  postcondition over a `Bool` result is refused at FN-9 today. The words and
+  the judgment are tested in `driver/tests/redundant_deletion/calls.rs`; add a
+  program rejected end to end.
+- A certificate whose target is a combination cannot be written under the
+  active grammar. `semantic/tests/kernel_certificate.rs` judges one built by
+  hand; add a program.
+- Tests to change, since the draft rejects them:
+  - Firn: `commands::list_room` and `server::config_dir_walk`.
+  - Snowghost: five in `css/selectors::sibling_positions`, and one each in
+    `style::word_index`, `layout::atom_is`, `oracle/layout::mode_of` and
+    `tools/html_entities::entity_before`; and the certificate `winners_within`
+    of `match_all`.
+  - `tests/programs`: the eight conditions the table lists, in
+    `arena_workspace`, `memory_statistics` (two), `option_slots`, `run_queue`,
+    `run_views` (two) and `short_lived_windows`; and the certificate `room` in
+    three functions of `byte_string`.
