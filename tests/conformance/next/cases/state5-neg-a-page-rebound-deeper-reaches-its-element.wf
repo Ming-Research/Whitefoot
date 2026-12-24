@@ -1,30 +1,30 @@
 struct Under {
-  far: Paged<u64>;
+  far: Box<Paged<u64>>;
 }
 
 struct Shelf {
-  near: Paged<u64>;
+  near: Box<Paged<u64>>;
   under: Under;
 }
 
 fn probe(root: &Shelf, n: u64) -> result: u64 writes(root) contract {
-  requires 0_u64 < root^.near.len;
-  requires 0_u64 < root^.near.pages.len;
+  requires 0_u64 < root^.near.inner.len;
+  requires 0_u64 < root^.near.inner.pages.len;
 } {
-  if root^.near[0_u64] != 2_u64 {
+  if root^.near.inner[0_u64] != 2_u64 {
     return 0_u64;
   }
-  let x = &root^.near.pages[0_u64];
+  let x = &root^.near.inner.pages[0_u64];
   for (i in 0_u64..n) {
     if 0_u64 < x^.len {
       set x^[0_u64] = 0_u64;
     }
-    if 0_u64 < root^.under.far.pages.len {
-      set x = &root^.under.far.pages[0_u64];
+    if 0_u64 < root^.under.far.inner.pages.len {
+      set x = &root^.under.far.inner.pages[0_u64];
     }
   }
-  if 0_u64 < root^.near.len {
-    return 10_u64 / root^.near[0_u64];
+  if 0_u64 < root^.near.inner.len {
+    return 10_u64 / root^.near.inner[0_u64];
   }
   return 0_u64;
 }

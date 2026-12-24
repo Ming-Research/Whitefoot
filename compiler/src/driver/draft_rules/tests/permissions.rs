@@ -94,7 +94,7 @@ fn entries_a_loop_selects_below_a_cursor_depend_on_their_own_key_set() {
 /// place of the write in the body.
 #[test]
 fn a_certificate_judges_each_pair_with_either_access_in_the_lower_iteration() {
-    let (write, read) = ("    set v^[i] = i;\n", "    let next = v^[i + 1_u64];\n");
+    let (write, read) = ("    set v^[i] = i;\n", "    let next = i + 1_u64;\n    let seen = v^[next];\n");
     for body in [[write, read].concat(), [read, write].concat()] {
         let source = format!(
             "fn probe(v: &[u64], count: u64) -> r: unit writes(v) contract {{\n  requires count < v^.len;\n}} {{\n  for (\n    i in 0_u64..count,\n    apart(a, b) {{\n    }}\n  ) {{\n{body}  }}\n  return unit;\n}}\n"
