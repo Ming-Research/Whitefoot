@@ -1323,6 +1323,16 @@ MemberJoinTransfers L12 open
 MemberFactsRestrict L12 proved memberFactsRestrict
 MemberBirths L12 proved memberBirths
 MemberOtherSteps L12 proved memberOtherSteps
+# #1933 The premise `HandlesFaithful` from what the rows, the creations and the
+# views say of handles (HandlePremises.lean), in ConcurrencyProof/CleanupOwned.lean,
+# OutsideHandles.lean and HandlesFaithful.lean, and in HandleBridges.lean what
+# part L4's facts give of those.
+FrozenHandlesFollow L12 proved frozenHandlesFollow
+CleanupHandlesFollow L12 proved cleanupHandlesFollow
+MemberHandlesFollow L12 proved memberHandlesFollow
+HandlesFaithfulFollows L12 proved handlesFaithfulFollows
+KeptRowsMakeNoHandle L12 proved keptRowsMakeNoHandle
+DerivedWalksListHandles L12 proved derivedWalksListHandles
 # #1132 proves the family in ConcurrencyProof/MemberPrefixInduction.lean from
 # MemberStepTransfers and the open MemberJoinTransfers, which the statement
 # takes as premises. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.

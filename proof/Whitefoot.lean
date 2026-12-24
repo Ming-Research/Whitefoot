@@ -458,6 +458,8 @@ import Whitefoot.ConcurrencyProof.CleanupOwned
 import Whitefoot.ConcurrencyProof.StepHandles
 import Whitefoot.ConcurrencyProof.MemberObjects
 import Whitefoot.ConcurrencyProof.OutsideHandles
+import Whitefoot.ConcurrencyProof.HandlesFaithful
+import Whitefoot.ConcurrencyProof.HandleBridges
 import Whitefoot.ConcurrencyProof.StarterPlaces
 import Whitefoot.Types
 import Whitefoot.TypeArguments

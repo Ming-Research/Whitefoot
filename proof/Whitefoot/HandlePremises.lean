@@ -169,4 +169,68 @@ theorem HandleViewsFaithful.choice {c : C} {env : Env} {J : Judges Q} {T : Place
 
 end
 
+/-! ## What the premises give -/
+
+/-- No frozen object and no word of a reached machine holds a handle of a
+shared object, where no step made a handle and each creation gave its value's
+list [SHARE-1, TYPE-12]. -/
+def FrozenHandlesFollow : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P), Reaches c env (Machine.start c) m →
+    HandlesNotMade c env m → CreationsListHandles c env m → RowsStayLocalIn c env m → FrozenHoldsNoShared m
+
+/-- Each cleanup a strand owes, at its queue's head or after it, ends the
+handles its object's value holds, where also each machine passed counts its
+handles [EXEC-2, STOR-3]. -/
+def CleanupHandlesFollow : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P), Reaches c env (Machine.start c) m →
+    HandlesNotMade c env m → CreationsListHandles c env m → RowsStayLocalIn c env m →
+    (∀ w, PassesThrough c env m w → HandlesCountedIn w) → CleanupOwned m
+
+/-- No member of a taken site ends a handle of a shared object it was not
+given a further one of, where its view tells which of the places it reaches
+hold such handles [PAR-1]. -/
+def MemberHandlesFollow : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ViewsTellHandles c env J V den m → LaunchValuesCovered c env J V den m →
+    HandlesNotMade c env m → CreationsListHandles c env m → MembersEndNoOutsideShared c env m
+
+/-- `HandlesFaithful` from the views, the handles and the creations of every
+execution that takes no more sites. -/
+def HandlesFaithfulFollows : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop),
+    HandleViewsFaithful (P := P) c env J T →
+    (∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m →
+      HandlesNotMade c env' m) →
+    (∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m →
+      CreationsListHandles c env' m) →
+    HandlesFaithful (P := P) c env
+
+/-! ## What part L4's premises give of these -/
+
+/-- Whether `Control.carriedHandles` lists the handles a control carries out
+of its row. It lists none of a site's members' arguments and none of a tail
+transfer's, though both carry them. -/
+def Control.countsCarried {P : Type} : Control P → Bool
+  | .overlap _ _ _ | .tail _ _ _ => false
+  | _ => true
+
+/-- `RowsKeepHandles` gives the first part of `HandlesNotMade.rows` at every
+control whose handles it counts. -/
+def KeptRowsMakeNoHandle : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m₀ : Machine P) (st : Strand P)
+    (f : Frame P) (callers : List (Frame P)) (fn j : Nat) (s' : Store) (evs : List RowEvent) (ctl : Control P),
+    RowsKeepHandles R → StepTaken R.code R.env m m₀ st.id → st ∈ m₀.strands → st.mode = .run →
+    st.pending = [] → st.frames = f :: callers → R.nodeOf f.point = some (fn, j) →
+    R.result m₀ st f = .ok s' evs ctl → ctl.countsCarried = true →
+    ∀ o, (storeHandles s' ++ ctl.handles).count o ≤ (storeHandles m₀.store).count o
+
+/-- The derived release's walk lists what `CreationsListHandles` asks of a
+walk: the handles of a value that fits the walk's type, for a frozen object,
+and none of a value that holds none, for a word [STOR-3]. -/
+def DerivedWalksListHandles : Prop :=
+  ∀ (Ty : Type) (tc : TypeCells Ty) (t : Ty),
+    (LawfulCells tc → ∀ v : Owned, fitsTy tc t v = true → (releaseWalk tc t v).Perm v.handles) ∧
+    ∀ v : Owned, v.handles = [] → releaseWalk tc t v = []
+
 end Kernel
