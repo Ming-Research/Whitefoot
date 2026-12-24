@@ -938,17 +938,6 @@ theorem joinOne_strands {dest : Place} {n : P}
 
 end
 
-theorem reduceCells_strands {s : StrandId} {r : StrandReach} {acts : List ActId} :
-    ∀ (cs : List Cell) (i : Nat) (m₁ m₂ : Machine P),
-      reduceCells m₁ s r acts i cs = .ok m₂ → m₂.strands = m₁.strands
-  | [], _, _, _, h => by simp only [reduceCells] at h; cases h; rfl
-  | c :: cs, i, m₁, m₂, h => by
-    simp only [reduceCells] at h
-    split at h
-    · rename_i m₃ h₃
-      exact (reduceCells_strands cs (i + 1) _ _ h).trans (OwnStep.reduceCell_strands h₃)
-    · cases h
-
 /-- The joining step of a strand waiting at a join replaces it by one that
 runs rows at the join's next point. -/
 theorem joining_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
@@ -970,7 +959,7 @@ theorem joining_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Mach
     · rename_i m₄ h₄
       cases h
       exact pick (by simp only [Machine.dropActivations, Machine.emit_strands, OwnStep.joinResults_strands _ h₄,
-        reduceCells_strands _ _ _ _ h₃]) (by unfold Strand.goto; simp [hfr])
+        OwnStep.reduceCells_strands _ h₃]) (by unfold Strand.goto; simp [hfr])
     · cases h
   · cases h
 

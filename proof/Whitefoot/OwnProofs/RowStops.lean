@@ -54,7 +54,7 @@ theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefine
           omega
         · rw [count]
           unfold nodeAccesses
-          rw [nodeAccessesFrom_append, List.length_append, Nat.zero_add]
+          rw [RowOwners.nodeAccessesFrom_append, List.length_append, Nat.zero_add]
           simp only [nodeAccessesFrom, List.append_nil]
           rw [inside]
           simp only [List.length_append, List.length_cons]

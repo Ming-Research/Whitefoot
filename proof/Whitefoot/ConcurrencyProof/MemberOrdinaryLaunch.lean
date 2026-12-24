@@ -86,7 +86,7 @@ private theorem extendIndex (idx : Index v) (origin : Known v o)
       exact known
   · rintro y k mem ⟨x, look, plain⟩
     have found := List.mem_of_find?_eq_some look
-    have id := idOf look
+    have id := Machine.strand?_id look
     rcases (splitStrands x).mp found with old | born
     · rcases (splitKeys y k).mp mem with prior | ⟨eq, _⟩
       · exact idx.apart _ _ prior ⟨x, by rw [← id]; exact idx.lookup x old, plain⟩
@@ -145,7 +145,7 @@ theorem Stage.birth (stage : Stage m u a v) (origin : u.originOf a.id = o) (know
       refine .inr ⟨⟨_, rfl⟩, ?_⟩
       rintro ⟨x, found, _⟩
       have used := stage.index.ids x (stage.keep x (List.mem_of_find?_eq_some found))
-      rw [idOf found] at used
+      rw [Machine.strand?_id found] at used
       exact Known.fresh v o used
     · exact stage.acts act (by simpa [eq] using changed)
 

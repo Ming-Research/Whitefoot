@@ -541,7 +541,8 @@ private def Ordinary (r : Root) : Prop :=
   ∀ a x, r = .binding a x → machineName x = false
 
 omit [DecidableEq Ty] in
-private theorem ordinary_decl {prog : OwnProgram Ty} (hn : namesFormed prog = true)
+/-- A declared name of an accepted program is no machine name. -/
+theorem declared_user {prog : OwnProgram Ty} (hn : namesFormed prog = true)
     (hb : b ∈ prog) {x : String} (hd : (b.decl? x).isSome = true) : machineName x = false := by
   unfold Body.decl? at hd
   cases h : (b.params ++ b.locals).find? (·.1 == x) with
@@ -570,7 +571,7 @@ private theorem typed_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Na
       cases hb : prog[idx.1]? with
       | none => simp [hf, hp, hb] at ht
       | some body =>
-        apply ordinary_decl hn (List.mem_of_getElem? hb)
+        apply declared_user hn (List.mem_of_getElem? hb)
         cases hd : body.decl? x with
         | some => rfl
         | none => simp [hf, hp, hb, hd] at ht
@@ -2257,7 +2258,7 @@ private theorem share_preserves {hs : List ObjId} {o : ObjId} {d : Place} (hd : 
        rw [Machine.emit_store] at hw
        exact hw)
 
-private theorem begin_store {o : ObjId} (h : beginStatement m s o = .ok m') : m'.store = m.store := by
+theorem begin_store {o : ObjId} (h : beginStatement m s o = .ok m') : m'.store = m.store := by
   simp only [beginStatement] at h
   repeat' split at h
   all_goals first

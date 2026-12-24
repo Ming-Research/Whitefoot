@@ -2583,6 +2583,38 @@ theorem Transfer.agrees [DecidableEq Ty] {val val' : Valuation} {trace : History
             exact (hkeep hm).1 u hu i (Loc.mem_syms_of_known hi')
           exact List.any_eq_true.mpr ⟨u, hu, by simp only [heq]; exact hu'⟩
 
+/-- A valid holder carried through invalidation passed the test at
+every one of its possible locations. -/
+theorem mem_invalidate [DecidableEq Ty] {a : AState Ty} {c : Ctx Ty} {e : InvEv (Loc Ty) String} {why : String}
+    {h : Holder Ty} (hm : h ∈ (a.invalidate c e why).holders) (hv : h.invalid = none) :
+    h ∈ a.holders ∧ ∀ t ∈ h.targets, invalidates (staticRel c) e t = false := by
+  simp only [AState.invalidate, List.mem_map] at hm
+  obtain ⟨g, hg, he⟩ := hm
+  split at he
+  · subst he
+    simp at hv
+  · rename_i hc
+    subst he
+    refine ⟨hg, fun t ht => ?_⟩
+    have hn : g.invalid.isNone = true := by simp [hv]
+    rw [hn, Bool.true_and] at hc
+    cases hb : invalidates (staticRel c) e t
+    · rfl
+    · have hit : g.endedBy c e = true := by
+        simp only [Holder.endedBy, Bool.or_eq_true]
+        exact .inl (List.any_eq_true.mpr ⟨t, ht, hb⟩)
+      exact absurd hit hc
+
+/-- A name live after a binding was live before or is the one bound. -/
+theorem sub_bind {s : AState Ty} {x y : String} (h : y ∈ (s.bind x).live) :
+    y ∈ s.live ∨ y = x := by
+  simp only [AState.bind] at h
+  split at h
+  · exact .inl h
+  · rcases List.mem_append.mp h with h | h
+    · exact .inl h
+    · exact .inr (List.mem_singleton.mp h)
+
 end Joins
 
 /-- For any incoming edge, each concrete key set selected on that edge

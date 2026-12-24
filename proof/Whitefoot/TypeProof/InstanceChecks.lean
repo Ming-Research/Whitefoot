@@ -355,6 +355,12 @@ theorem visitsAt_of_parts (consts : EntryConstChecks) (functions : EntryFunction
     (recover vs complete) unique sources closed
   exact ⟨stable, nominals, reports visit e fuel ended complete done checked nominals (covered e).1⟩
 
+/-- A demand read in another program and back in its own is the demand. -/
+theorem demand_roundTrip {d : NominalDemand} {p : Modules.Program} (q : Modules.Program)
+    (home : d.scope.p = p) : (d.inProgram q).inProgram p = d := by
+  rw [← home]
+  rfl
+
 end L3
 
 /-- Choose the executable operations once. The view producer is applied

@@ -201,7 +201,7 @@ theorem tail_keys_apart (d : RowContext C P Ty) (tail : d.node.evs.any Ev.isTail
   obtain ⟨⟨st0, args⟩, ta⟩ := StateLanding.tail_some d.context d.node.evs d.input tail
   have prepared := StateLanding.tail_held d.toRowRun
   simp only [tailArgsHeld, ta] at prepared
-  obtain ⟨pre, fn, writes, dest, post, events, _⟩ := StateLanding.tail_at d.context d.node.evs d.input ta
+  obtain ⟨pre, fn, writes, dest, post, events, _⟩ := RowPrefixReferencesProof.first_tail ta
   have mem : Ev.call fn args writes dest true ∈ d.node.evs := by rw [events]; simp
   obtain ⟨self, typed⟩ := StateLanding.call_typed d.toRowRun mem
   subst self

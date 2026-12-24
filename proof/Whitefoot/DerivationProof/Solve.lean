@@ -119,13 +119,6 @@ theorem mem_of_mem_take' {α : Type} : ∀ (n : Nat) (l : List α) (a : α), a �
     · rw [h]; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_of_mem_take' n l a h)
 
-theorem mem_of_mem_drop' {α : Type} : ∀ (n : Nat) (l : List α) (a : α), a ∈ l.drop n → a ∈ l
-  | 0, _, _, h => by simpa using h
-  | _ + 1, [], _, h => by simp at h
-  | n + 1, b :: l, a, h => by
-    rw [List.drop_succ_cons] at h
-    exact List.mem_cons_of_mem _ (mem_of_mem_drop' n l a h)
-
 /-- An element of a fold that appends a list for each element came from the
 start or from one of those lists. -/
 theorem mem_foldl_append {α β : Type} (F : α → List β) :
@@ -2005,8 +1998,8 @@ theorem links_in {ls : List Lit} {reads : List Read} {k : Link} (h : k ∈ links
         exact stepDiffs_in (fun e he => path_in_reads hs (mem_of_mem_take' _ _ _ he))
           (fun e he => path_in_lit hlit (Or.inr he)) dd hdd
     · rw [hq, hq'] at hdd
-      exact stepDiffs_in (fun e he => path_in_reads hr (mem_of_mem_drop' _ _ _ he))
-        (fun e he => path_in_reads hs (mem_of_mem_drop' _ _ _ he)) dd hdd
+      exact stepDiffs_in (fun e he => path_in_reads hr (List.mem_of_mem_drop he))
+        (fun e he => path_in_reads hs (List.mem_of_mem_drop he)) dd hdd
 
 /-- Two paths of one shape whose subscripts differ by zero are one concrete
 path. -/

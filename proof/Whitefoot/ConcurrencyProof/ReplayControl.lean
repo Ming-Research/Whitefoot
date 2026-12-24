@@ -57,11 +57,6 @@ theorem remaining_next [Code C P] {c : C} {env : Env} {s : StrandId} {u u' v : M
     obtain rfl : m' = u' := Option.some.inj (first.symm.trans step)
     exact rest
 
-theorem snoc [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machine P → Prop}
-    {a m n : Machine P} (path : StepsAlone c env s inside a m) (here : inside m)
-    (step : stepBy c env m s = some n) : StepsAlone c env s inside a n :=
-  path.trans (.step _ _ _ here step (.refl _))
-
 /-! ## The two records along their runs -/
 
 /-- The record a start's step sets is found by its identity. -/
@@ -433,7 +428,7 @@ theorem starterKeeps
     intro pre keeps
     have rows := (starterRows given pre).2.1
     rw [← given.paused.id] at rows
-    exact ih (snoc pre here move) (keepsStep keeps rows move)
+    exact ih (StepsAlone.snoc pre here move) (keepsStep keeps rows move)
 
 theorem keepsAt
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)

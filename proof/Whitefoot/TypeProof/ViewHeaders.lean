@@ -84,20 +84,6 @@ private theorem constant_none (c : CArg) : ¬ Subterm (.constant c) (.function r
     | right _ _ _ _ h => exact second h
   | _ => intro h; cases h
 
-/-- An introduction forwards parameters only. -/
-private theorem forwarded_none {gi : Nat} {g : Modules.Generic} (ha : a ∈ forwards sc gi g) :
-    ¬ Subterm a (.function r xs) := by
-  unfold forwards at ha
-  rcases List.mem_append.mp ha with h | h
-  · obtain ⟨b, _, rfl⟩ := List.mem_map.mp h
-    split
-    · intro h; cases h
-    · exact constant_none _
-  · obtain ⟨⟨j, n⟩, _, eq⟩ := List.mem_filterMap.mp h
-    dsimp only at eq
-    split at eq <;> cases eq
-    intro h; cases h
-
 theorem expansion_headers (h : Expands sc pt s ws xs) :
     InUnit u sc → Selection.Written sc.d ws.flatten → ListHeaders sc xs := by
   induction h with
@@ -164,7 +150,7 @@ theorem expansion_headers (h : Expands sc pt s ws xs) :
     · exact ie vb (Selection.written_entries _) a h r' xs sub
   | group =>
     intro _ _ a ha r xs sub
-    exact (forwarded_none ha sub).elim
+    exact (ApplicationReports.forwards_free _ ha _ _ sub).elim
 
 private theorem prelude_header {cx : TCtx} {c : CallW} {n : String}
     (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.prelude n)) :
@@ -226,7 +212,7 @@ theorem use_headers (v : InUnit u sc) (use : Use sc s a) : FunctionHeaders sc a 
     intro r ys sub
     rcases GeneratedProof.origin (d := .function r) (ys := ys) sub rfl he with
       ⟨x, hx, old⟩ | ⟨zs, part, _⟩
-    · exact (forwarded_none hx old).elim
+    · exact (ApplicationReports.forwards_free _ hx _ _ old).elim
     · rw [← header_same (group_fields hs)]
       exact inside r zs part
   · refine expansion_headers he v (Selection.Written.referent ?_ sc pt s) a ha

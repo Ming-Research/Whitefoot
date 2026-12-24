@@ -28,10 +28,6 @@ namespace ObjectPlaces
 
 variable {C P Q : Type} [Code C P] {c : C}
 
-theorem life_ne (m : Machine P) (o : ObjId) : life m o ≠ none ↔ m.obj? o ≠ none := by
-  unfold life
-  rcases m.obj? o with _ | ob <;> simp
-
 theorem life_none (m : Machine P) (o : ObjId) : life m o = none ↔ m.obj? o = none := by
   unfold life
   rcases m.obj? o with _ | ob <;> simp

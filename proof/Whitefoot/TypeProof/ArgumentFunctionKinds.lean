@@ -79,18 +79,6 @@ theorem atom_free {a : Argument} {t : Ty} (part : typePart a = some t)
     cases e
   | _ => cases sub
 
-theorem forwards_free {sc : NameScope} {gi : Nat} {g : Modules.Generic} :
-    ∀ x ∈ forwards sc gi g, ∀ r ys, ¬ Subterm x (.function r ys) := by
-  intro x hx r ys sub
-  unfold forwards at hx
-  rcases List.mem_append.mp hx with hb | hf
-  · obtain ⟨n, _, rfl⟩ := List.mem_map.mp hb
-    split at sub <;> cases sub
-  · obtain ⟨⟨j, n⟩, _, e⟩ := List.mem_filterMap.mp hf
-    try dsimp only at e
-    split at e <;> cases e
-    cases sub
-
 /-! ## Sources of the items read below a source -/
 
 theorem name_children {sc : NameScope} {pt : Point} {q : Modules.Path} {n : Nat} {rest : TyW}
@@ -429,21 +417,6 @@ theorem written_sources {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
 
 /-! ## Members renamed into the receiver -/
 
-theorem substList_kinds {xs : List Argument} :
-    ∀ {zs zs' : List Argument}, substituteList xs zs = some zs' →
-      zs'.map Argument.kind = zs.map Argument.kind
-  | [], zs', h => by cases h; rfl
-  | w :: ws, zs', h => by
-    cases hw : substitute xs w with
-    | none => simp [substituteList, hw] at h
-    | some b =>
-      cases hws : substituteList xs ws with
-      | none => simp [substituteList, hw, hws] at h
-      | some rest =>
-        simp [substituteList, hw, hws] at h
-        subst h
-        simp only [List.map_cons, (argumentSubstitution xs w b hw).1, substList_kinds hws]
-
 mutual
 theorem subst_function {xs : List Argument}
     (free : ∀ x ∈ xs, ∀ r ys, ¬ Subterm x (.function r ys)) :
@@ -468,7 +441,7 @@ theorem subst_function {xs : List Argument}
   | .function f zs, a, h, r, ys, sub => by
     obtain ⟨zs', hz, rfl⟩ := Option.map_eq_some_iff.mp h
     cases sub with
-    | self => exact ⟨zs, .self _, (substList_kinds hz).symm⟩
+    | self => exact ⟨zs, .self _, (substituteList_kinds hz).symm⟩
     | function _ _ y _ hy inner =>
       obtain ⟨ys', w, hw, sw, kinds⟩ := substList_function free zs zs' hz y hy r ys inner
       exact ⟨ys', .function _ _ _ _ hw sw, kinds⟩

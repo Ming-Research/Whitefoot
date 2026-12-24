@@ -610,6 +610,13 @@ theorem absent : read sc pt s ws = none ↔ ¬ ∃ zs, Expands sc pt s ws zs := 
   simp only [← reads.exactly]
   cases read sc pt s ws <;> simp
 
+/-- The scope `scopeOf` gives reads the declaration it was asked for. -/
+theorem scopeOf_decl {sc src : NameScope} {r : DeclRef} {b : DeclView} (h : scopeOf sc r b = some src) :
+    src.d = b := by
+  obtain ⟨⟨k0, g0⟩, _, e⟩ := Option.map_eq_some_iff.mp h
+  subst e
+  rfl
+
 end Kernel.L3.FullArguments
 
 namespace Kernel

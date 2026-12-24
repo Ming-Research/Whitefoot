@@ -7,28 +7,6 @@ namespace Kernel.RowEditAccess
 
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- A valid holder carried through invalidation passed the test at
-every one of its possible locations. -/
-theorem invalidate_survives (c : Ctx Ty) (a : AState Ty)
-    (e : InvEv (Loc Ty) String) (why : String) (h : Holder Ty)
-    (valid : h.invalid = none) (kept : h ∈ (a.invalidate c e why).holders) :
-    h ∈ a.holders ∧ ∀ l ∈ h.targets, invalidates (staticRel c) e l = false := by
-  change h ∈ a.holders.map (fun old =>
-    if old.invalid.isNone && old.endedBy c e then
-      { old with invalid := some why } else old) at kept
-  obtain ⟨old, mem, eq⟩ := List.mem_map.mp kept
-  split at eq
-  · have changed := congrArg Holder.invalid eq
-    simp [valid] at changed
-  · rename_i untouched
-    subst old
-    refine ⟨mem, fun l hl => ?_⟩
-    cases hit : invalidates (staticRel c) e l with
-    | false => rfl
-    | true =>
-      have any := List.any_eq_true.mpr ⟨l, hl, hit⟩
-      simp [valid, Holder.endedBy, any] at untouched
-
 /-- REF-2's relations with the test of a key set in place of a proper
 prefix's: a write of the set itself ends a reference that depends on it, as
 one above it does [PRE-1]. -/
@@ -70,7 +48,7 @@ private theorem invalidations_survive {α : Type} (c : Ctx Ty) (a : AState Ty)
   | nil => exact ⟨kept, by simp⟩
   | cons x xs ih =>
     obtain ⟨before, later⟩ := ih (a := a.invalidate c (event x) why) kept
-    obtain ⟨mem, first⟩ := invalidate_survives c a (event x) why h valid before
+    obtain ⟨mem, first⟩ := Joins.mem_invalidate before valid
     refine ⟨mem, ?_⟩
     intro y hy
     rcases List.mem_cons.mp hy with eq | tail
@@ -98,7 +76,7 @@ theorem consume_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
   cases eq : ownRoot c p with
   | some x =>
     simp only [consumeEffect, eq] at kept
-    exact invalidate_survives c a (.consume (.path (wholeOf x))) _ h valid kept
+    exact Joins.mem_invalidate kept valid
   | none =>
     simp only [consumeEffect, eq] at kept
     exact invalidations_survive c a (resolve a p) InvEv.consume _ h valid kept
@@ -183,14 +161,6 @@ theorem keeps_read {a : Access} (kind : a.kind = .read) (w : RowSelection Ty)
     (strand origin : StrandId) : keepsPathTests strand origin a w = true := by
   simp [keepsPathTests, invEvOf, kind]
 
-private theorem any_false {α : Type} {f : α → Bool} {l : List α} (h : ∀ x ∈ l, f x = false) :
-    l.any f = false := by
-  cases hl : l.any f with
-  | false => rfl
-  | true =>
-    obtain ⟨x, hx, hfx⟩ := List.any_eq_true.mp hl
-    exact absurd ((h x hx).symm.trans hfx) (by decide)
-
 private theorem option_any_false {α : Type} {f : α → Bool} {o : Option α}
     (h : ∀ x ∈ o, f x = false) : o.any f = false := by
   cases o with
@@ -220,7 +190,7 @@ theorem keeps_write {a : Access} (kind : a.kind = .write ∨ a.kind = .consume �
     rcases kind with write | ⟨take, marked⟩
     · simp [invEvOf, write]
     · simp [invEvOf, take, marked]
-  exact keepsPathTests_of ev (any_false fun q hq => targets q hq) (option_any_false fun b hb => base b hb)
+  exact keepsPathTests_of ev (any_eq_false_of fun q hq => targets q hq) (option_any_false fun b hb => base b hb)
 
 omit [DecidableEq Ty] in
 /-- An unmarked consumption passes the test of every selected place and of
@@ -232,7 +202,7 @@ theorem keeps_consume {a : Access} (kind : a.kind = .consume) (mark : a.updateTa
     keepsPathTests strand origin a w = true := by
   have ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some (.consume a.place) := by
     simp [invEvOf, kind, mark]
-  exact keepsPathTests_of ev (any_false fun q hq => targets q hq) (option_any_false fun b hb => base b hb)
+  exact keepsPathTests_of ev (any_eq_false_of fun q hq => targets q hq) (option_any_false fun b hb => base b hb)
 
 /-! ## The comparison at the access, read as the tests of the selected places -/
 

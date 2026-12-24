@@ -262,7 +262,7 @@ private theorem misses_scope (c : Ctx Ty) (a : AState Ty) (scopes : List (List S
     g.name ≠ x ∧ (∀ l ∈ g.targets, l.root ≠ .binding x) ∧
       ∀ d ∈ g.dependencies, d.selector.root ≠ .binding x := by
   simp only [evStep, AState.exit, List.mem_filter] at hg
-  obtain ⟨_, no⟩ := LiveTargets.mem_invalidate hg.1 valid
+  obtain ⟨_, no⟩ := Joins.mem_invalidate hg.1 valid
   obtain ⟨_, keys⟩ := LiveSelectors.mem_invalidate_selectors hg.1 valid
   refine ⟨?_, ?_, ?_⟩
   · intro eq

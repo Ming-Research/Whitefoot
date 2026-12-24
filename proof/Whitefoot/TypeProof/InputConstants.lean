@@ -114,7 +114,7 @@ theorem pickFault_congr {f g : ConstEnv → ConstItem → Option (ConstItem × C
     {missing : List ConstItem} (h : ∀ e, ∀ c ∈ missing, f e c = g e c) :
     pickFault f env typed missing = pickFault g env typed missing := by
   unfold pickFault
-  rw [filterMap_congr_mem (fun c hc => h typed c hc)]
+  rw [EntryChange.filterMap_agree (fun c hc => h typed c hc)]
   cases hh : (missing.filterMap (g typed)).head? with
   | some x => simp only
   | none =>

@@ -283,7 +283,7 @@ theorem binding_hold {G : NameScope → Prop} {Cov : NameScope → WTok → Prop
       have got := step_hold (P := Q) (read := bindingShapes depth)
         (fun src loc q args bt memo0 hm0 xs0 tail0 memo1 run => by
           have G := good src loc
-          have hsd : src.d = b := BindingProjection.scopeOf_decl loc
+          have hsd : src.d = b := FullArguments.scopeOf_decl loc
           have lv := leaves src G
           rw [hsd] at lv
           refine (items_hold (P := Q) (Q := Q) (sc := src) (pt := none) (site := b.site) (Cov := Cov src)

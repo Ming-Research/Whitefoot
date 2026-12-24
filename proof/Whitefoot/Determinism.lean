@@ -340,6 +340,14 @@ theorem Machine.emit_counts (m : Machine P) (y : StrandId) (ks : List EvKind) (o
   unfold Machine.emit
   split <;> rfl
 
+theorem lifecycleWrite_counts {m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
+    (ok : lifecycleWrite m y hs p v = .ok n) (o : StrandId) : n.counts o = m.counts o := by
+  simp only [lifecycleWrite] at ok
+  split at ok
+  · cases ok
+    exact Machine.emit_counts _ _ _ _
+  · cases ok
+
 /-- A step of a strand is one of a strand that is there and has not
 completed, of a machine whose execution has not ended and has met no
 exhaustion. -/

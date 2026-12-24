@@ -997,7 +997,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
         cases hc
         have closed := T.closed after live (installed_at (OwnStep.begin_strands hy) found (by exact yid))
           (by exact Or.inr ⟨_, _, _, _, rfl⟩)
-        have k := kept_same (StackOrder.begin_store hy) (begin_silent hy)
+        have k := kept_same (ReleaseOwners.begin_store hy) (begin_silent hy)
         rw [Machine.setStrand_store, installed_trace, setStrand_strands, OwnStep.begin_strands hy]
         refine (old.keep fun _ _ _ a _ _ => k a).set rfl ?_
         simp only [Ready, stack, resume, WaitTop]

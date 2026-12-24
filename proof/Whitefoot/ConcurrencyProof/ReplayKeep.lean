@@ -112,13 +112,6 @@ theorem overlaps_of_covers {x y : Place} (h : x.covers y = true) : x.overlaps y 
   show (x.covers y || y.covers x) = true
   rw [h, Bool.true_or]
 
-/-- A write changes only the root it is under. -/
-theorem put_root_other {s s' : Store} {x : Place} {h : Option Held} (put : s.put x h = some s')
-    {r : Root} (ne : r ≠ x.root) : s'.root? r = s.root? r := by
-  obtain ⟨w, eq, _⟩ := FrameStep.put_root put
-  rw [eq]
-  exact Store.root?_setRoot_other s w ne
-
 theorem put_rootExists {s s' : Store} {x : Place} {h : Option Held} (put : s.put x h = some s')
     (r : Root) : s'.rootExists r = s.rootExists r :=
   rootExists_acts (Store.put_acts put) r
@@ -212,14 +205,14 @@ theorem Paired.put (lay : Layout b G.holding) (sites : ∀ x, G.ahead x → OnSi
     have mi : ci ∈ b.cells := List.mem_of_getElem? hi
     have keepS : ∀ {r : Root}, (∀ name, r ≠ .binding (z, 0) name) →
         s'.root? r = s.root? r ∧ s'.rootExists r = s.rootExists r := fun ne =>
-      ⟨put_root_other ps (by rw [rootX]; exact ne _), put_rootExists ps _⟩
+      ⟨Store.put_root_other ps (by rw [rootX]; exact ne _), put_rootExists ps _⟩
     have keepT : ∀ {p : Place}, p.overlaps (b.starter.reached ci.cell) = false → PlaceAgrees t t' p :=
       fun apart => apartAgrees pt (ov_apart_of_covers (RowComparison.flip apart) (StateProof.covers_append _ _)
         (ov_covers_refl _))
     have targetRoot : ∀ {r : Root} {o : ObjId}, o ∉ G.holding ∨ (∀ k, r ≠ .state k) →
         (r = .state o ∨ r = .frozen o ∨ r = .word o) → t'.root? r = t.root? r := by
       intro r o out root
-      refine put_root_other pt fun e => ?_
+      refine Store.put_root_other pt fun e => ?_
       have e : r = (b.starter.reached ci.cell).root := e
       rcases lay.roots ci mi with ⟨a, name, hr⟩ | ⟨o', ho', hr⟩
       · rw [hr] at e
@@ -243,13 +236,13 @@ theorem Paired.put (lay : Layout b G.holding) (sites : ∀ x, G.ahead x → OnSi
           exact fun e => ij (ReplaySteps.copyRootEq e).2.symm
         obtain ⟨ex, get⟩ := apartTop (p := b.starter.reached cj.cell) pt
           (ov_apart_of_covers (targetsApart lay.apart hi hj ij) (StateProof.covers_append _ _) (ov_covers_refl _))
-        exact projectKeep (projects_right (put_root_other ps ne) (put_rootExists ps _) (S.copies j cj hj))
+        exact projectKeep (projects_right (Store.put_root_other ps ne) (put_rootExists ps _) (S.copies j cj hj))
           rfl rfl ex get
     · intro y hy away cmp
       have ne : y.place.root ≠ x.place.root := by
         rw [at']
         exact away i (List.getElem?_eq_some_iff.mp hi).1
-      exact agrees_right (put_root_other ps ne) (put_rootExists ps _)
+      exact agrees_right (Store.put_root_other ps ne) (put_rootExists ps _)
         (PlaceFrame.chain (agrees_symm (keepT ((sites y hy).apart mi))) (S.ahead y hy away cmp))
     · intro p names apart cmp over live
       exact PlaceFrame.chain (S.untouched p names apart cmp (fun y hy => over y (grown hy))
@@ -304,7 +297,7 @@ theorem Paired.put (lay : Layout b G.holding) (sites : ∀ x, G.ahead x → OnSi
         fun e => off j (List.getElem?_eq_some_iff.mp hj).1 e.symm
       obtain ⟨ex, get⟩ := apartTop (p := b.starter.reached cj.cell) pt
         (site.apart (List.mem_of_getElem? hj))
-      exact projectKeep (projects_right (put_root_other ps ne) (put_rootExists ps _) (S.copies j cj hj))
+      exact projectKeep (projects_right (Store.put_root_other ps ne) (put_rootExists ps _) (S.copies j cj hj))
         rfl rfl ex get
     · intro y hy away cmp
       exact agreesPut (S.ahead y hy away cmp) pt ps et es
@@ -322,13 +315,13 @@ theorem Paired.put (lay : Layout b G.holding) (sites : ∀ x, G.ahead x → OnSi
         · obtain rfl := List.mem_singleton.mp new
           exact agreesWritten ps pt es et cov
     · intro o k r w old out root stored
-      rw [put_root_other ps (away old (.inl out) root)] at stored
+      rw [Store.put_root_other ps (away old (.inl out) root)] at stored
       exact S.older.1 o k r w old out root stored
     · intro o k r w old out root stored
-      rw [put_root_other pt (away old (.inl out) root)] at stored
+      rw [Store.put_root_other pt (away old (.inl out) root)] at stored
       exact S.older.2 o k r w old out root stored
     · intro o old own
-      rw [put_root_other pt (away old (.inr fun k e => by cases e) (.inr (.inr rfl)))]
+      rw [Store.put_root_other pt (away old (.inr fun k e => by cases e) (.inr (.inr rfl)))]
       exact S.words o old own
     · intro p ord names apart cmp over live
       exact (S.observed p ord names apart cmp (fun y hy => over y (grown hy))
@@ -393,7 +386,7 @@ theorem Paired.fresh (S : Paired G b z L s t) {X : Root → Prop} {D : List Acce
   · intro y hy away cmp
     by_cases hx : X y.place.root
     · obtain ⟨r, e⟩ := same _ hx
-      exact agrees_of_root r.symm e.symm
+      exact PlaceFrame.by_root e.symm r.symm
     · have ks := keepS _ hx
       have kt := keepT _ hx
       exact agrees_right ks.1 ks.2 (agrees_left kt.1 kt.2 (S.ahead y hy away cmp))
@@ -409,7 +402,7 @@ theorem Paired.fresh (S : Paired G b z L s t) {X : Root → Prop} {D : List Acce
   · intro p names apart cmp y hy cov
     by_cases hx : X p.root
     · obtain ⟨r, e⟩ := same _ hx
-      exact agrees_of_root r e
+      exact PlaceFrame.by_root e r
     · have ks := keepS _ hx
       have kt := keepT _ hx
       refine agrees_left ks.1 ks.2 (agrees_right kt.1 kt.2 (S.written p names apart cmp y ?_ cov))
@@ -771,7 +764,7 @@ theorem Stage.write (S : Stage b z v q current u w m n) (V : View b z v current 
   · intro L' R
     rw [Machine.emit_store, Machine.emit_store]
     exact R.put V.layout V.ahead site (free_of_write (ChildWrites.defined_admitted dm) sub)
-      (defined_exists dm) (defined_exists dn) rfl pm pn
+      (Access.defined_exists dm) (Access.defined_exists dn) rfl pm pn
   · intro o pre
     rw [HeldLive.obj?_emit, HeldLive.obj?_emit, ReplayOwed.emit_walk, ReplayOwed.emit_walk]
     exact S.fresh o pre

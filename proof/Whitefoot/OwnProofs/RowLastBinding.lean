@@ -45,7 +45,7 @@ theorem RowRun.prefix_user (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+
   have ref := d.prefix_ref hp mem
   have decl : (d.b.decl? g.name).isSome = true := by
     cases he : d.b.decl? g.name <;> simp [Body.isRef, he] at ref ⊢
-  exact declared_user names (List.mem_of_getElem? d.body) decl
+  exact ReleaseOwners.declared_user names (List.mem_of_getElem? d.body) decl
 
 /-- A holder of the state a node leaves is a reference variable the program
 declares, so its name is no machine name and no argument temporary. -/

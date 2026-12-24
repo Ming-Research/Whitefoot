@@ -185,44 +185,6 @@ private theorem choose (unit : Modules.boundUnit p = .ok u) (home : m ∈ u.modu
     rw [ite_eq_right (fun e => same (eq_of_beq e))] at lookup
     exact from_interface (first_record unit mem hb) lookup
 
-/-- The lexical domain also contains named constants. The callable
-role filters those out, including for qualified paths. -/
-theorem function_kind {sc : NameScope} {u : NameUse} {r d cls}
-    (dom : u.domain = .lexical) (admits : u.admits = [.function, .fnParam])
-    (get : lookup sc u = .ok (.target (.decl r d) cls)) : d.kind = .func := by
-  have facts : cls ∈ kindClasses d.kind ∧ u.admits.contains cls = true := by
-    cases single : u.path.single? with
-    | none =>
-      unfold lookup at get
-      simp only [single] at get
-      split at get <;> cases get
-      rename_i eq
-      have mem : Found.target (.decl r d) cls ∈ [Found.target (.decl r d) cls] := List.mem_cons_self
-      rw [← eq] at mem
-      obtain ⟨_, _, hm⟩ := List.mem_flatMap.mp mem
-      obtain ⟨_, hc, he⟩ := List.mem_map.mp hm
-      cases he
-      exact List.mem_filter.mp hc
-    | some name =>
-      have alone := lookupUnique sc u _ (by simp [dom]) (by rw [single]; rfl) get
-      have hm : Found.target (.decl r d) cls ∈ sc.candidates u := by rw [alone]; simp
-      simp only [NameScope.candidates, single] at hm
-      obtain ⟨mem, ok⟩ := List.mem_filter.mp hm
-      rcases List.mem_append.mp mem with localName | target
-      · obtain ⟨_, _, he⟩ := List.mem_map.mp localName
-        cases he
-      rw [dom] at target
-      simp only [moduleCandidates, List.append_nil] at target
-      have orig := (PartTypes.candidate_mem _ _ [] target).resolve_left (by simp)
-      obtain ⟨_, _, hm⟩ := List.mem_flatMap.mp orig
-      obtain ⟨_, hc, he⟩ := List.mem_map.mp hm
-      cases he
-      exact ⟨(List.mem_filter.mp hc).1, ok⟩
-  obtain ⟨hc, yes⟩ := facts
-  rw [admits] at yes
-  cases hk : d.kind <;> simp [hk, kindClasses] at hc
-  all_goals first | rfl | (subst cls; cases yes) | (rcases hc with rfl | rfl <;> cases yes)
-
 /-- The header of the function selected by a lexical lookup, in its
 own file. The direct call also uses this file for its signature. -/
 theorem sourceHeader {q : Modules.Path} {pt s r cls}
@@ -230,7 +192,7 @@ theorem sourceHeader {q : Modules.Path} {pt s r cls}
     (get : lookup sc (fnArgUse q pt s) = .ok (.target (.decl r d) cls)) :
     ∃ n f, r = .decl n d.name ∧ declSource sc.p r d = some (n, f) ∧
       functionHeader sc r = some (header (NameScope.of sc.pr sc.l3 sc.p n f d)) := by
-  have kind := function_kind (u := fnArgUse q pt s) rfl rfl get
+  have kind := Scope.function_kind (u := fnArgUse q pt s) rfl rfl get
   have origin : Scope.DeclLookup sc.p sc.m sc.f d r := by
     have res := lookupExtendsResolve _ _ _ _ get
     split at res
@@ -333,5 +295,18 @@ theorem prelude_callee {cx : TCtx} {pt : Point} {k : Modules.CallW} {n : String}
     · split at h
       · simp only [Selection.pure_result] at h; cases h
       · split at h <;> change none = some (CalleeIs.prelude n) at h <;> cases h
+
+/-- An introduction forwards parameters only. -/
+theorem forwards_free {sc : NameScope} {gi : Nat} {g : Modules.Generic} :
+    ∀ x ∈ forwards sc gi g, ∀ r ys, ¬ Subterm x (.function r ys) := by
+  intro x hx r ys sub
+  unfold forwards at hx
+  rcases List.mem_append.mp hx with hb | hf
+  · obtain ⟨n, _, rfl⟩ := List.mem_map.mp hb
+    split at sub <;> cases sub
+  · obtain ⟨⟨j, n⟩, _, e⟩ := List.mem_filterMap.mp hf
+    try dsimp only at e
+    split at e <;> cases e
+    cases sub
 
 end Kernel.L3.ApplicationReports

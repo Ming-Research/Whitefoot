@@ -660,9 +660,9 @@ theorem bind_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) {d : Nat}
           cases hy
           have G : Good pr l3 p m bsc := good bsc ((scope_eq hb r b).symm.trans hs)
           have shape : EntryShape bsc.d xs := by
-            rw [BindingProjection.scopeOf_decl hs]
+            rw [FullArguments.scopeOf_decl hs]
             exact hout xs (by first | rfl | assumption)
-          exact F.append (F.applied bsc app G (by rw [BindingProjection.scopeOf_decl hs]; assumption))
+          exact F.append (F.applied bsc app G (by rw [FullArguments.scopeOf_decl hs]; assumption))
             (F.marked r _ (hres G (entries_cov C G shape) (entries_hold F shape) _
               (by first | rfl | assumption)))
         · exact keeps_pure fun _ ys hy => by cases hy

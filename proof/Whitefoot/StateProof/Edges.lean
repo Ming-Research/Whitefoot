@@ -1213,7 +1213,7 @@ theorem leave_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {roo
     refine ⟨p, hpl, ?_⟩
     have hform : (st.leave root).formal? r.1 = st.formal? r.1 := by
       rw [formal?_eq, formal?_eq]
-      have hk : (st.leave root).known.lookup r.1 = st.known.lookup r.1 := lookup_filter_ne root r.1 hne' st.known
+      have hk : (st.leave root).known.lookup r.1 = st.known.lookup r.1 := RelSubst.lookup_filter_ne hne' st.known
       have hn : (st.leave root).names.any (·.2 == r.1) = st.names.any (·.2 == r.1) := by
         show (st.names.filter (·.2 != root)).any (·.2 == r.1) = _
         rw [List.any_filter]
@@ -2074,7 +2074,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
     hroots hjoins
     (by
       intro r hr
-      rw [formal?_eq, formal?_eq, hknown, hnames, lookup_filter_ne root r hr])
+      rw [formal?_eq, formal?_eq, hknown, hnames, RelSubst.lookup_filter_ne hr])
     (by
       have hs0 : s0.formal? root = none := by
         rw [formal?_eq, show s0.known = s1.known from addNode_known s1 _ _ ty,

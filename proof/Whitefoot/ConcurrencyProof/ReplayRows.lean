@@ -161,10 +161,6 @@ theorem mem_of_run {r : StrandReach} {row : Row P} {s s' : Store} {acc added evs
   rw [eq, RowEvent.accesses_append, RowEvent.accesses_append]
   exact List.mem_append_left _ (List.mem_append_right _ here)
 
-theorem defined_exists {x : Access} {s : Store} {hs : List ObjId} (h : x.defined s hs = true) :
-    s.placeExists x.place = true :=
-  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
-
 /-- Two executions of one row: the child's (checked for the reserved copy
 names, as `CopyNamesApart` gives it) and the starter's, whose reach takes each
 place the code names to the place `σ` takes the child's to. `log` holds the
@@ -251,8 +247,8 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log log' : Lis
     · rw [RowEvent.accesses_append, RowEvent.accesses_append, evq, accesses_single, accesses_single, List.map_append]
       simp only [onto, map p plain, List.map_cons, List.map_nil]
     · rw [RowEvent.accesses_append, accesses_single]
-      exact puts _ mem beside _ _ _ _ _ _ rel (defined_exists d₁)
-        (by rw [← map p plain]; exact defined_exists d₂) rfl put₁
+      exact puts _ mem beside _ _ _ _ _ _ rel (Access.defined_exists d₁)
+        (by rw [← map p plain]; exact Access.defined_exists d₂) rfl put₁
         (by rw [← map p plain]; exact put₂)
   | write p h next ih =>
     intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right within within' evq rel
@@ -273,8 +269,8 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log log' : Lis
     · rw [RowEvent.accesses_append, RowEvent.accesses_append, evq, ObjectPlaces.accesses_ofWrite, ObjectPlaces.accesses_ofWrite, List.map_append]
       simp only [onto, map p plain, List.map_cons, List.map_nil]
     · rw [RowEvent.accesses_append, ObjectPlaces.accesses_ofWrite]
-      exact puts _ mem beside _ _ _ _ _ _ rel (defined_exists d₁)
-        (by rw [← map p plain]; exact defined_exists d₂) rfl put₁
+      exact puts _ mem beside _ _ _ _ _ _ rel (Access.defined_exists d₁)
+        (by rw [← map p plain]; exact Access.defined_exists d₂) rfl put₁
         (by rw [← map p plain]; exact put₂)
   | claim p update k ih =>
     intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right within within' evq rel
@@ -287,9 +283,9 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log log' : Lis
     rename_i v d₁ hv
     split at right <;> try contradiction
     rename_i w d₂ hw
-    have exists₁ := defined_exists d₁
+    have exists₁ := Access.defined_exists d₁
     have exists₂ : b.placeExists (σ (p.redirectBy r₁.redirect)) = true := by
-      rw [← map p plain]; exact defined_exists d₂
+      rw [← map p plain]; exact Access.defined_exists d₂
     have same : ∀ x : Access, x ∈ log → onto σ x ∈ log' → x.place = p.redirectBy r₁.redirect → v = w := by
       intro x hx hx' hp
       have e := reads _ hx hx' _ _ _ rel

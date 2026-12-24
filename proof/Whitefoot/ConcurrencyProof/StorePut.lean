@@ -8,7 +8,7 @@ import Whitefoot.StateProof.Basics
 
 What a store holds below a place is a function of what it holds at the place
 (`get?_append`), so two places that hold the same hold the same down their
-subtrees (`below_of`), and agreement at a place is symmetric (`agrees_symm`).
+subtrees (`below_of`).
 
 Two stores that agree at a place still agree there after both put the same
 value at one and the same place (`pairedPut`), and a place that exists after
@@ -83,9 +83,6 @@ theorem below_of {s t : Store} {p p' : Place} (same : s.get? p = t.get? p') (d :
   exact congrArg (descend · d) same
 
 /-! ## Agreement at a place -/
-
-theorem agrees_symm {s t : Store} {p : Place} (h : PlaceAgrees s t p) : PlaceAgrees t s p :=
-  ⟨h.1.symm, fun q hq => (h.2 q hq).symm⟩
 
 /-! ## The same write in both stores -/
 
@@ -439,15 +436,10 @@ theorem Agrees.put {a b a' b' : Store} {x p : Place} {h : Option Held} (same : A
     rw [root, ← hd, parent]
 
 end StorePut
-theorem readEq {s t : Store} {p : Place} (h : PlaceAgrees s t p) :
-    s.get? p = t.get? p := h.2 p (ov_covers_refl p)
 
-/-- A strand's steps alone under a filter are steps alone under a weaker one. -/
-theorem stepsAlone_mono {C P : Type} [Code C P] {c : C} {env : Env} {s : StrandId} {inside inside' : Machine P → Prop}
-    {a b : Machine P} (h : ∀ x, inside x → inside' x) (path : StepsAlone c env s inside a b) :
-    StepsAlone c env s inside' a b := by
-  induction path with
-  | refl => exact .refl _
-  | step _ _ _ here move _ ih => exact .step _ _ _ (h _ here) move ih
+/-- An access defined in a store is at a place that exists there. -/
+theorem Access.defined_exists {x : Access} {s : Store} {hs : List ObjId} (h : x.defined s hs = true) :
+    s.placeExists x.place = true :=
+  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
 
 end Kernel

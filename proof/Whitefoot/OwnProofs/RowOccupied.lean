@@ -323,7 +323,7 @@ theorem occupied_of_boundary (d : RowContext C P Ty) (x : RowAccess d.toRowRun) 
       | none => simp [Held.qualified, hd] at qualified
       | some _ => rfl
     obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
-    exact declared_user names (List.mem_of_getElem? d.body) decl
+    exact ReleaseOwners.declared_user names (List.mem_of_getElem? d.body) decl
   rcases (rowPrefixBindings C P Ty d).1.2 x _ ts base record with
     transfer | atomic | ⟨pre, e, post, i, name, split, slot, hroot, source⟩
   · simp [d.source_not_transfer user ts base] at transfer

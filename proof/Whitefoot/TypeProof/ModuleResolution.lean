@@ -690,7 +690,7 @@ private theorem local_class {u : NameUse} {l : LocalDecl}
       cases he
       exact (List.mem_filter.mp hb).1
     · unfold moduleCandidates at mod
-      have orig := (PartTypes.candidate_mem _ _ [] mod).resolve_left (by simp)
+      have orig := (from_candidates (acc := []) mod).resolve_left (by simp)
       simp [dom] at orig
 
 private theorem local_classes {l : LocalDecl} (h : l ∈ localsOf d) :

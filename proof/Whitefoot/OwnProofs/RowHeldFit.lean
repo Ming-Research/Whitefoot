@@ -277,23 +277,6 @@ theorem slot_of_holds {j : Nat}
 
 end Storage
 
-theorem size_get : ∀ (ps : Parts) (i : Nat) (w : Owned), ps.get? i = some (some w) → w.size < ps.size
-  | .nil, _, _, h => by simp [Parts.get?] at h
-  | .vacant _, 0, _, h => by simp [Parts.get?] at h
-  | .full v r, 0, w, h => by
-    simp only [Parts.get?, Option.some.injEq] at h
-    subst h
-    simp only [Parts.size]
-    omega
-  | .vacant r, i + 1, w, h => by
-    have := size_get r i w (by simpa [Parts.get?] using h)
-    simp only [Parts.size]
-    omega
-  | .full v r, i + 1, w, h => by
-    have := size_get r i w (by simpa [Parts.get?] using h)
-    simp only [Parts.size]
-    omega
-
 /-! ## Fits -/
 
 /-- A fit holds with any fuel above the value's size. -/
@@ -920,7 +903,7 @@ theorem restore_core (law : LawfulCells tc)
               · exact ⟨m, fitsF_mono m ft w _ _ (fun _ hy => under_sub hy) f⟩
             obtain ⟨m', old'⟩ := old'
             have hsz : w.size < n := by
-              have := size_get parts i w hw
+              have := Parts.size_get parts i w hw
               simp only [Owned.size] at hn
               omega
             have new := restore_core law each slotsX slotsH n (c.below [i]) ft w m' hsz
@@ -1114,7 +1097,7 @@ theorem restore_core (law : LawfulCells tc)
               · exact ⟨m, fitsF_mono m e w _ _ (fun _ hy => under_sub2 hy) o⟩
             obtain ⟨m', old'⟩ := old'
             have hsz : w.size < n := by
-              have := size_get xs j w hxw
+              have := Parts.size_get xs j w hxw
               simp only [Owned.size, Parts.size] at hn
               omega
             have new := restore_core law each slotsX slotsH n (c.below [Layout.slots, j]) e w m' hsz

@@ -860,15 +860,6 @@ private theorem keep {q r : Root} {s s' : Store} {es extra : List RowEvent}
   · exact .inr (.inl clear)
   · exact .inr (.inr ⟨y, hy, eq, fun ty p h hh ts ht => (log ty p h hh ts ht).append hn⟩)
 
-private theorem set_pair {s : Store} {q : Root} {v : Option Held} {h : Held}
-    (hm : (q, h) ∈ (s.setRoot q v).roots) : v = some h := by
-  cases v with
-  | none => simpa using (List.mem_filter.mp hm).2
-  | some w =>
-    rcases List.mem_cons.mp hm with eq | hm
-    · cases eq; rfl
-    · simpa using (List.mem_filter.mp hm).2
-
 private theorem effects (q : Root) : d.Effect q d.store d.es := by
   refine execRow_induction _ _ _ _ _ _ d.run (d.Effect q)
     ⟨fun _ hm => .inl hm, .inl ⟨rfl, by simp [RowEvent.accesses]⟩⟩ ?_
@@ -894,7 +885,7 @@ private theorem effects (q : Root) : d.Effect q d.store d.es := by
         cases hp
         refine ⟨?_, .inr (.inl ⟨Store.root?_setRoot_self .., j, eq.symm.trans (congrArg Place.root hj)⟩)⟩
         intro h hm
-        cases set_pair hm
+        cases Store.setRoot_entry hm
       · simp [ha] at hk
     | @write _ v _ _ _ _ ha _ hp =>
       rcases shape with ⟨hk, _⟩ | ⟨_, y, hy, hplace⟩
@@ -902,7 +893,7 @@ private theorem effects (q : Root) : d.Effect q d.store d.es := by
       have hq : q = .binding d.act y := eq.symm.trans (congrArg Place.root hplace)
       rw [place, Store.put_root] at hp
       cases hp
-      refine ⟨fun h hm => .inr ⟨(Store.root?_setRoot_self ..).trans (set_pair hm), y, hy, hq⟩,
+      refine ⟨fun h hm => .inr ⟨(Store.root?_setRoot_self ..).trans (Store.setRoot_entry hm), y, hy, hq⟩,
         .inr (.inr ⟨y, hy, hq, ?_⟩)⟩
       intro ty _ h hh ts ht
       rw [Store.root?_setRoot_self] at hh
@@ -925,7 +916,7 @@ private theorem effects (q : Root) : d.Effect q d.store d.es := by
         change s.put u.place (some v) = some s' at hp
         rw [place, Store.put_root] at hp
         cases hp
-        exact fun h hm => .inr ⟨(Store.root?_setRoot_self ..).trans (set_pair hm), y, hy, hq⟩
+        exact fun h hm => .inr ⟨(Store.root?_setRoot_self ..).trans (Store.setRoot_entry hm), y, hy, hq⟩
   · apply d.keep ih eq
     · cases move with
       | read => exact .inl rfl

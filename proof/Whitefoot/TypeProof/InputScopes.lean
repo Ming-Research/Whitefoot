@@ -303,4 +303,20 @@ theorem written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Loo
     Known (key p m) t :=
   covered_written_known C L h (raw_covered C.source (mem_moduleDecls (retained_decl h)).2 hw) ok
 
+/-- A declaration of a restricted record is one of the original record. -/
+theorem view_sub (S : SourceFormat p) {f : FileId} {d : DeclView}
+    (h : d ∈ ((read p m).program.view f).decls) : d ∈ (p.view f).decls := by
+  unfold Modules.Program.view at h
+  cases hl : (read p m).program.records.lookup f with
+  | none =>
+    rw [hl] at h
+    cases h
+  | some r =>
+    rw [hl] at h
+    have e : hit p f = some r := entries_hit p m (f, r) (Modules.Selection.lookup_mem hl)
+    rw [hit_eq S] at e
+    unfold Modules.Program.view
+    rw [e]
+    exact h
+
 end Kernel.L3.ModuleInput

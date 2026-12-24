@@ -212,7 +212,7 @@ theorem transfer_whole {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
   have hm := acts.1.2
   constructor
   · intro a ha nr
-    obtain ⟨sa, hsa, now, hmatch⟩ := StackOrder.matched_static hm a ha
+    obtain ⟨sa, hsa, now, hmatch⟩ := matched_static hm a ha
     obtain ⟨e, he, k', st', hse⟩ := mem_nodeAccessesFrom c node.evs 0 a0 sa hsa
     rw [one] at he
     have e_eq : e = Ev.transfer fn b.params.length := List.mem_singleton.mp he

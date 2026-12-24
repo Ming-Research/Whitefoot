@@ -28,28 +28,6 @@ open RowShares SharesKept
 
 /-! ## The stores a return leaves -/
 
-/-- Putting an owned value keeps the range references well formed. -/
-theorem put_ranges {s t : Store} {p : Place} {v : Owned} (wf : rangesWellFormed s = true)
-    (put : s.put p (some (.owned v)) = some t) : rangesWellFormed t = true := by
-  obtain ⟨w, set, below⟩ := put_shape put
-  obtain ⟨u, owned⟩ : ∃ u, w = some (.owned u) := by
-    obtain ⟨root, path⟩ := p
-    cases path with
-    | nil =>
-      refine ⟨v, ?_⟩
-      have there : t.root? root = some (.owned v) := by
-        rw [Store.put_root] at put
-        rw [← Option.some.inj put]
-        exact Store.root?_setRoot_self _ _ _
-      rw [set] at there
-      exact (Store.root?_setRoot_self s root w).symm.trans there
-    | cons i path => exact (below (by simp)).2
-  rw [set, owned]
-  refine List.all_eq_true.mpr fun z hz => ?_
-  rcases List.mem_cons.mp hz with rfl | hz
-  · rfl
-  · exact List.all_eq_true.mp wf z (List.mem_filter.mp hz).1
-
 /-- The change of a store is one of an activation's own bindings, and keeps
 its range references well formed. -/
 structure Local (act : ActId) (s u : Store) : Prop where

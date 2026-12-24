@@ -179,7 +179,7 @@ private theorem received (src : Writer pr l3 p sc) (path : q ∈ sc.d.paths) {d 
       ReceivesConst sc .callable q j ty := by
   obtain ⟨_, v⟩ := src.selected
   obtain ⟨n, f, rfl, source, hdr⟩ := ApplicationReports.sourceHeader v path looked
-  have kind : d.kind = .func := ApplicationReports.function_kind (u := fnArgUse q pt s) rfl rfl looked
+  have kind : d.kind = .func := Scope.function_kind (u := fnArgUse q pt s) rfl rfl looked
   have lex := ViewProof.lexical (u := fnArgUse q pt s) rfl rfl looked
   have resolved : Modules.resolvePath sc.pr sc.p sc.m sc.f .callable q =
       some (.decl (.decl n d.name) d) := by

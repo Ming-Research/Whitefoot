@@ -477,7 +477,7 @@ theorem withBinder_names (st : State σ) {h : HeaderInfo} (root : Option String)
     | some r =>
       show List.lookup y ((b.name, r) :: st.names.filter (·.1 != b.name)) = st.names.lookup y
       rw [List.lookup_cons, beq_eq_false_iff_ne.2 (hy b hc)]
-      exact lookup_filter_ne b.name y (hy b hc) st.names
+      exact RelSubst.lookup_filter_ne (hy b hc) st.names
 
 /-- The binder's name reading a root that is no formal's leaves an arrival
 covered. -/
@@ -719,11 +719,11 @@ theorem headerValues_roots {derives : State σ → Obligation → Bool} (hd : De
   refine ⟨fun y hy => ?_, fun r hr => ?_, ?_, ?_, ?_, p, hp⟩
   · rw [hB.names, List.lookup_cons, beq_eq_false_iff_ne.2 hy]
     show List.lookup y (s.names.filter (·.1 != b.name)) = _
-    rw [lookup_filter_ne b.name y hy, hk.names, hm.rooted.names]
+    rw [RelSubst.lookup_filter_ne hy, hk.names, hm.rooted.names]
   · unfold State.rootVer
     rw [hB.roots, List.lookup_cons, beq_eq_false_iff_ne.2 hr]
     show List.lookup r (s.roots.filter (·.1 != b.root)) = _
-    rw [lookup_filter_ne b.root r hr, hk.roots]
+    rw [RelSubst.lookup_filter_ne hr, hk.roots]
   · rw [hB.names, List.lookup_cons, beq_self_eq_true]
   · unfold State.rootVer
     rw [hB.roots, List.lookup_cons, beq_self_eq_true]

@@ -342,11 +342,6 @@ private def Origin (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (v : Vi
   v.1 < vs.length ∧ v.2.scope.p = cleared e ∧
     ∃ i, recovered rows e vs v.1 = some i ∧ e.reaches i ∧ e.requests i (v.2.inProgram e.p)
 
-private theorem roundTrip {d : NominalDemand} {p : Modules.Program} (q : Modules.Program)
-    (eq : d.scope.p = p) : (d.inProgram q).inProgram p = d := by
-  rw [← eq]
-  rfl
-
 private theorem mem_initial {k : Nat} {d : NominalDemand} :
     (k, d) ∈ initial ops rows e vs ↔
     k < vs.length ∧ ∃ i, recovered rows e vs k = some i ∧ d ∈ direct ops e i := by
@@ -374,7 +369,7 @@ private theorem Inputs.step (a : Inputs ops rows e vs) :
   rintro ⟨k, parent⟩ ⟨lt, home, i, read, reach, req⟩ w mem
   obtain ⟨d, listed, rfl⟩ := List.mem_map.mp mem
   have law := (a.enum (cleared e) (.inr rfl) i reach).2.2.1 _ req d
-  rw [roundTrip e.p (show parent.scope.p = cleared e from home)] at law
+  rw [demand_roundTrip e.p (show parent.scope.p = cleared e from home)] at law
   obtain ⟨scope, field⟩ := law.2.mp (law.1.mp listed)
   exact ⟨lt, scope, i, read, reach, requested_iff.mpr (.inr ⟨_, req, field⟩)⟩
 
@@ -390,7 +385,7 @@ private theorem Inputs.seed (a : Inputs ops rows e vs) {k : Nat} (lt : k < vs.le
   have home := a.home reach (requested_iff.mpr (.inl req))
   have law := (a.enum (cleared e) (.inr rfl) i reach).2.1 (d.inProgram (cleared e))
   refine mem_initial.mpr ⟨lt, i, read, law.1.mpr (law.2.mpr ⟨rfl, ?_⟩)⟩
-  rw [roundTrip _ home]
+  rw [demand_roundTrip _ home]
   exact req
 
 private theorem Inputs.field (a : Inputs ops rows e vs) (origin : Origin rows e vs v)
@@ -399,9 +394,9 @@ private theorem Inputs.field (a : Inputs ops rows e vs) (origin : Origin rows e 
   obtain ⟨_, scope, i, _, reach, parent⟩ := origin
   have home := a.home reach (requested_iff.mpr (.inr ⟨_, parent, req⟩))
   have law := (a.enum (cleared e) (.inr rfl) i reach).2.2.1 _ parent (d.inProgram (cleared e))
-  rw [roundTrip e.p scope] at law
+  rw [demand_roundTrip e.p scope] at law
   refine List.mem_map.mpr ⟨_, law.1.mpr (law.2.mpr ⟨rfl, ?_⟩), rfl⟩
-  rw [roundTrip _ home]
+  rw [demand_roundTrip _ home]
   exact req
 
 private abbrev Inv (ops : RequestOps) (rows : RowReader) (e : EntryCase) (vs : ClosureRows) :=

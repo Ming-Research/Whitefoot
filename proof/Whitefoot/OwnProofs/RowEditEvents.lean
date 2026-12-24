@@ -51,7 +51,7 @@ theorem survive (s : Steps c a b evs) {h : Holder Ty} (valid : h.invalid = none)
   induction s with
   | refl => exact ⟨kept, by simp⟩
   | invalidate s e why ih =>
-    obtain ⟨mem, tests⟩ := RowEditAccess.invalidate_survives c _ e why h valid kept
+    obtain ⟨mem, tests⟩ := Joins.mem_invalidate kept valid
     obtain ⟨m0, t0⟩ := ih mem
     refine ⟨m0, fun x hx l hl => ?_⟩
     rcases List.mem_append.mp hx with hx | hx
@@ -70,7 +70,7 @@ theorem survive_keys (s : Steps c a b evs) {h : Holder Ty} (valid : h.invalid = 
   induction s with
   | refl => simp
   | invalidate s e why ih =>
-    have t0 := ih (RowEditAccess.invalidate_survives c _ e why h valid kept).1
+    have t0 := ih (Joins.mem_invalidate kept valid).1
     intro x hx k hk
     rcases List.mem_append.mp hx with hx | hx
     · exact t0 x hx k hk

@@ -1028,4 +1028,39 @@ theorem locHolds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act :
 
 end
 
+/-- A test that fails at each member of a list fails on the list. -/
+theorem any_eq_false_of {α : Type} {l : List α} {p : α → Bool} (h : ∀ x ∈ l, p x = false) :
+    l.any p = false := by
+  cases hc : l.any p with
+  | false => rfl
+  | true =>
+    obtain ⟨x, hx, hpx⟩ := List.any_eq_true.mp hc
+    rw [h x hx] at hpx
+    cases hpx
+
+/-- A member of a list is its last or is before it. -/
+theorem end_or_earlier {α : Type} {xs : List α} {x : α} (h : x ∈ xs) :
+    x ∈ xs.dropLast ∨ xs.getLast? = some x := by
+  induction xs with
+  | nil => contradiction
+  | cons y ys ih =>
+    cases ys with
+    | nil => exact .inr (by rw [List.mem_singleton.mp h]; rfl)
+    | cons z zs =>
+      rcases List.mem_cons.mp h with rfl | h
+      · exact .inl (.head _)
+      exact (ih h).imp (fun hm => List.mem_cons_of_mem y hm) id
+
+/-- A list with a last element ends with it. -/
+theorem StructuralRow.split_last {α : Type} {es : List α} {e : α} (he : es.getLast? = some e) :
+    es = es.dropLast ++ [e] := by
+  induction es with
+  | nil => cases he
+  | cons x xs ih =>
+    cases xs with
+    | nil => simp at he; subst e; rfl
+    | cons y ys =>
+      rw [List.getLast?_cons_cons] at he
+      exact congrArg (List.cons x) (ih he)
+
 end Kernel

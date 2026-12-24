@@ -61,7 +61,7 @@ private theorem positions_map {xs : List α} {f : Nat → α → List β} {g : �
     (Discovery.positions xs f).map g = Discovery.positions xs fun i a => (f i a).map g := by
   unfold Discovery.positions
   rw [List.map_flatMap]
-  apply ModuleInput.flatMap_congr_mem
+  apply EntryChange.flatMap_agree
   intro i _
   cases hx : xs[i]? <;> rfl
 
@@ -144,7 +144,7 @@ theorem supplies_onto (ws : List WrittenUse) (qs : List Slot) :
   unfold supplies
   dsimp only
   rw [slots_onto, seeds_onto, forwardsTo_onto, List.map_flatMap]
-  apply ModuleInput.flatMap_congr_mem
+  apply EntryChange.flatMap_agree
   intro row _
   obtain ⟨⟨s, x⟩, path⟩ := row
   dsimp only
@@ -158,7 +158,7 @@ theorem requests_onto {ts : List Template} (h : Same q ts) :
     List.map_flatMap]
   -- `congr` closes the written requests by `rfl`; the supplied ones remain.
   congr 1
-  apply ModuleInput.flatMap_congr_mem
+  apply EntryChange.flatMap_agree
   intro c _
   obtain ⟨⟨r, j⟩, s⟩ := c
   dsimp only

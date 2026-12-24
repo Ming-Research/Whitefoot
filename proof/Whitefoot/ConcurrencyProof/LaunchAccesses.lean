@@ -194,7 +194,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
         (u.strand? y = some t' ∧ y ≠ s) ∨ Record b z (commit w ef) t' := by
     intro X id strands now y t' found _
     have found' : (u.setStrand X).strand? y = some t' :=
-      (ChildWrites.strand?_of (m := commit w ef) (n := u.setStrand X) strands y).symm.trans found
+      (strand?_congr (n := commit w ef) (m := u.setStrand X) strands y).symm.trans found
     by_cases eq : y = s
     · refine .inr ?_
       rw [ChildEvents.strand?_setStrand (id.trans eq.symm) found']
@@ -405,7 +405,7 @@ theorem outsideNews {u v : Machine P} {src : StepSource}
     rcases HeldLive.stepRecords step with ⟨x, _, get, _⟩ | eq
     · have going : src ≠ .terminate := by
         rintro rfl
-        exact same (ChildWrites.strand?_of (HeldLive.terminateStrands step) y)
+        exact same (strand?_congr (HeldLive.terminateStrands step) y)
       obtain ⟨j, child⟩ := StrandOrigins.started reach step going ne absent found
       rw [child] at below
       rcases Lineage.lastChild below with sub | self
@@ -413,7 +413,7 @@ theorem outsideNews {u v : Machine P} {src : StepSource}
       · obtain ⟨x', here⟩ := present
         rw [child, ← self, here] at absent
         cases absent
-    · exact same (ChildWrites.strand?_of eq y)
+    · exact same (strand?_congr eq y)
   · intro i e a ge found kind below
     exfalso
     obtain ⟨es, tr⟩ := rel.trace
@@ -558,7 +558,7 @@ private theorem siteCounted {n : Machine P} (launch : b.Occurs c env n) :
     (b.before.counts b.frame.origin).sites < (b.start.counts b.frame.origin).sites := by
   obtain ⟨base, _, _, _, strands, sites, data⟩ := JoinProtection.launchStep launch
   have here : base.strand? b.starter.id = some b.starter :=
-    (ChildWrites.strand?_of strands b.starter.id).trans launch.2.1
+    (strand?_congr strands b.starter.id).trans launch.2.1
   have more := (StepEvents.Before.launch b.frame.origin (b.before.counts b.frame.origin).sites
     b.cells b.starter.reach b.entries base 0 (StepEvents.Before.start here)).sites b.frame.origin
   have same : b.start.counts b.frame.origin = (startMembers base b.starter.id b.frame.origin

@@ -583,7 +583,7 @@ theorem boundFaultsEq (A : Agree key ia cx.inv) {xs : List XArg}
     (h : ∀ t ∈ XArg.types xs, Known key t) (site : Site) (ps : List XParam) :
     boundFaults (lift a ia cx) site ps xs = boundFaults cx site ps xs := by
   unfold boundFaults
-  apply LayoutReports.filterMap_agree
+  apply EntryChange.filterMap_agree
   rintro ⟨p, x⟩ hx
   rcases p with ⟨n, b⟩ | ⟨n, u⟩ | ⟨n, sig⟩ <;> rcases x with t | ca | ⟨q, items⟩ | k | ⟨r, args, o⟩
   all_goals try rfl
@@ -1781,7 +1781,7 @@ theorem headerType8Eq (R : Reads key a cx.sc ia cx.inv) {w : TyW} {s : Site} {t 
       headerType8Faults cx.sc cx.inv position root s w t := by
   have shapes : argumentShapes a s w = argumentShapes cx.sc s w := by
     unfold argumentShapes
-    exact LayoutReports.filterMap_agree fun j _ => by rw [R.suffixes _ _ _ mem j]
+    exact EntryChange.filterMap_agree fun j _ => by rw [R.suffixes _ _ _ mem j]
   simp only [headerType8Faults, R.d, InputInventory.type8Fault_eq R.inv kt,
     InputInventory.argumentForms_eq R.inv kt, shapes]
 

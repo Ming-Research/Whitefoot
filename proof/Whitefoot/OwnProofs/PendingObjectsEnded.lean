@@ -299,7 +299,7 @@ private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m
         · rename_i m₄ h₄
           cases step
           simp only [setStrand_strands, Machine.dropActivations, Machine.emit_strands,
-            OwnStep.joinResults_strands _ h₄, reduceCells_strands _ _ _ _ h₃]
+            OwnStep.joinResults_strands _ h₄, OwnStep.reduceCells_strands _ h₃]
           apply h.empty
           simp [Strand.goto, hfr]
         · cases step

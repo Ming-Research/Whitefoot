@@ -13,40 +13,6 @@ open Modules (ModId FileId DeclView DeclRef CallW)
 
 variable {sc : NameScope} {p : Modules.Program} {m : ModId} {f : FileId} {d : DeclView}
 
-theorem lexicalClass {u : NameUse} {r : DeclRef} {cls : DeclClass}
-    (lex : u.domain = .lexical) (admits : u.admits = [.function, .fnParam])
-    (get : lookup sc u = .ok (.target (.decl r d) cls)) : d.kind = .func := by
-  suffices cls ∈ kindClasses d.kind ∧ cls ∈ u.admits by
-    rw [admits] at this
-    cases k : d.kind <;> simp [k, kindClasses] at this <;> grind
-  cases single : u.path.single? with
-  | none =>
-    unfold lookup at get
-    simp only [single] at get
-    split at get <;> cases get
-    rename_i eq
-    have mem : Found.target (.decl r d) cls ∈ [Found.target (.decl r d) cls] := List.mem_cons_self
-    rw [← eq] at mem
-    obtain ⟨_, _, hc⟩ := List.mem_flatMap.mp mem
-    obtain ⟨c, inside, e⟩ := List.mem_map.mp hc
-    cases e
-    obtain ⟨a, b⟩ := List.mem_filter.mp inside
-    exact ⟨a, by simpa using b⟩
-  | some n =>
-    have alone := PartTypes.single_nonlabel (by rw [lex]; rfl) single get
-    have mem : Found.target (.decl r d) cls ∈ sc.candidates u := by rw [alone]; simp
-    simp only [NameScope.candidates, single, lex] at mem
-    obtain ⟨cand, adm⟩ := List.mem_filter.mp mem
-    rcases List.mem_append.mp cand with loc | mod
-    · obtain ⟨_, _, e⟩ := List.mem_map.mp loc
-      cases e
-    simp only [moduleCandidates, List.append_nil] at mod
-    have orig := (PartTypes.candidate_mem _ _ [] mod).resolve_left (by simp)
-    obtain ⟨_, _, hc⟩ := List.mem_flatMap.mp orig
-    obtain ⟨c, inside, e⟩ := List.mem_map.mp hc
-    cases e
-    exact ⟨(List.mem_filter.mp inside).1, by simpa [Found.cls] using adm⟩
-
 private theorem visible {name : String} {dom} (file : sc.f ∈ sc.p.recordsOf sc.m)
     (graph : sc.p.isBundleModule m = false)
     (get : Modules.lookupIn sc.p sc.m sc.f m name dom = some d) :
@@ -143,7 +109,7 @@ theorem lookupBoundary {u : NameUse} {r : DeclRef} {cls : DeclClass}
     (lex : u.domain = .lexical) (admits : u.admits = [.function, .fnParam])
     (lookupOk : lookup sc u = .ok (.target (.decl r d) cls)) (src : declSource sc.p r d = some (m, f)) :
     boundaryScope sc.pr sc.l3 sc.p (.decl m d.name) = some (NameScope.of sc.pr sc.l3 sc.p m f d) := by
-  have kind := lexicalClass lex admits lookupOk
+  have kind := Scope.function_kind lex admits lookupOk
   have mem := sourceMember file kind lookupOk src
   rw [boundaryScope]
   cases found : (Modules.inventory sc.p m).find? (fun x => x.2.name == d.name && x.2.kind == .func) with

@@ -915,7 +915,7 @@ theorem lookup_local {sc : NameScope} {u : NameUse} {l : LocalDecl} (dom : (u.do
       simp only [Bool.and_eq_true, beq_iff_eq] at cond
       exact ⟨n, rfl, src, cond.1.1, cond.1.2, by simpa [Found.cls] using adm⟩
     · unfold moduleCandidates at mod
-      have orig := (PartTypes.candidate_mem _ _ [] mod).resolve_left (by simp)
+      have orig := (from_candidates (acc := []) mod).resolve_left (by simp)
       rcases List.mem_append.mp orig with a | b
       · obtain ⟨_, _, h⟩ := List.mem_flatMap.mp a
         obtain ⟨_, _, e⟩ := List.mem_map.mp h
@@ -957,7 +957,7 @@ theorem lexical_source {sc : NameScope} {u : NameUse} {t : Target} {c : DeclClas
     · obtain ⟨_, _, e⟩ := List.mem_map.mp loc
       cases e
     · simp only [moduleCandidates, NameDomain.moduleDomains, List.append_nil] at mod
-      have orig := (PartTypes.candidate_mem _ _ [] mod).resolve_left (by simp)
+      have orig := (from_candidates (acc := []) mod).resolve_left (by simp)
       obtain ⟨t', ht, h⟩ := List.mem_flatMap.mp orig
       obtain ⟨c', hc, e⟩ := List.mem_map.mp h
       cases e
@@ -1907,7 +1907,7 @@ theorem Side.nominalParams_prelude (S : Side pr l3 p m f d) {n : String} {pt : P
   have cls : ∀ x ∈ moduleCandidates (NameScope.of pr l3 p m f d) .nominal n, x.cls = .nominalType := by
     intro x hx
     simp only [moduleCandidates, NameDomain.moduleDomains, List.append_nil] at hx
-    have orig := (PartTypes.candidate_mem _ _ [] hx).resolve_left (by simp)
+    have orig := (from_candidates (acc := []) hx).resolve_left (by simp)
     obtain ⟨t, ht, hc⟩ := List.mem_flatMap.mp orig
     obtain ⟨c, inner, rfl⟩ := List.mem_map.mp hc
     obtain ⟨md, hmd, found⟩ := List.mem_filterMap.mp ht

@@ -79,9 +79,6 @@ theorem opens_length (b : Body Ty) : b.opensOnEntry.length = b.nodes.length := b
   rw [opens_fold]
   exact (snoc_fold (into b) b.nodes.length).1
 
-theorem preds_lt {b : Body Ty} {k i : Nat} (h : i ∈ preds b k) : i < k :=
-  List.mem_range.mp (List.mem_filter.mp h).1
-
 /-- The label of a node is what the pass computes from the labels of the
 nodes before it. -/
 theorem opens_get (b : Body Ty) {k : Nat} (hk : k < b.nodes.length) :
@@ -97,7 +94,7 @@ theorem opens_get (b : Body Ty) {k : Nat} (hk : k < b.nodes.length) :
     congr 1
     apply WinFacts.filterMap_congr_mem
     intro i hi
-    simp [preds_lt hi]
+    simp [Joins.earlier hi]
 
 theorem label_get {b : Body Ty} {k : Nat} (hk : k < b.nodes.length) :
     labelAt b k = into b b.opensOnEntry k := by
@@ -213,7 +210,7 @@ theorem label_binder (b : Body Ty) : ∀ n k, k < n → ∀ {x : String},
             simp only [hli, hni, Option.bind_some] at hv
             rcases openAfter_from ni.evs oi hv with same | ⟨p, g, mem⟩
             · subst same
-              exact label_binder b n i (by have := preds_lt hi; omega) hli
+              exact label_binder b n i (by have := Joins.earlier hi; omega) hli
             · exact List.mem_flatMap.mpr ⟨ni, List.mem_of_getElem? hni, List.mem_filterMap.mpr ⟨_, mem, rfl⟩⟩
     · have none : b.opensOnEntry[k]? = none :=
         List.getElem?_eq_none_iff.mpr (by rw [opens_length]; exact hk)
@@ -1056,15 +1053,6 @@ theorem lookup_of_find {f : RefCapture Ty → Option Sel} :
       simp only [List.map_cons, List.lookup, ne']
       exact lookup_of_find cs r b rest
 
-private theorem fold_names (c : Ctx Ty) (val : Valuation) (act : ActId)
-    (before : Nat → Option Store) : ∀ (evs : List (Ev Ty)) (s : CaptureState Ty),
-    ((evs.foldl (captureEvent c val act before) s).rev.map RefCapture.name).reverse =
-      (s.rev.map RefCapture.name).reverse ++ evs.flatMap Ev.boundRefs
-  | [], s => by simp
-  | e :: evs, s => by
-    rw [List.foldl_cons, fold_names c val act before evs, captureEvent_names]
-    simp [List.reverse_append, List.append_assoc]
-
 theorem fold_quiet (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat → Option Store) :
     ∀ (es : List (Ev Ty)) (s : CaptureState Ty), (∀ e ∈ es, e.boundRefs = []) →
       (es.foldl (captureEvent c val act before) s).rev = s.rev
@@ -1176,7 +1164,7 @@ theorem kept_nil (d : RowRun C P Ty) : CapturesKept d (d.captures []) := by
 theorem bound_found (d : RowRun C P Ty) {pre : List (Ev Ty)} {name : String}
     (h : name ∈ pre.flatMap Ev.boundRefs) :
     ∃ b, (d.captures pre).rev.find? (·.name == name) = some b := by
-  have names := fold_names d.context (d.R.val d.m d.f) d.f.act d.snapshot pre ⟨d.input, 0, 0, []⟩
+  have names := captureFold_names d.context (d.R.val d.m d.f) d.f.act d.snapshot ⟨d.input, 0, 0, []⟩ pre
   have mem : name ∈ (d.captures pre).rev.map RefCapture.name := by
     have rev : name ∈ ((d.captures pre).rev.map RefCapture.name).reverse := by
       simp only [RowRun.captures, capturesThrough]
@@ -1771,27 +1759,6 @@ theorem tail_some (c : Ctx Ty) : ∀ (evs : List (Ev Ty)) (s : AState Ty), evs.a
       obtain ⟨r, hr⟩ := tail_some c es _ h'
       exact ⟨r, by simpa [tailCallArgs] using hr⟩
 
-theorem tail_at (c : Ctx Ty) : ∀ (evs : List (Ev Ty)) (s : AState Ty) {st : AState Ty} {args : List (Arg Ty)},
-    tailCallArgs c s evs = some (st, args) →
-      ∃ pre f ws dst post, evs = pre ++ Ev.call f args ws dst true :: post ∧
-        st = pre.foldl (fun s e => (evStep c s e).1) s
-  | [], _, _, _, h => by simp [tailCallArgs] at h
-  | e :: es, s, st, args, h => by
-    have step : tailCallArgs c (evStep c s e).1 es = some (st, args) →
-        ∃ pre f ws dst post, e :: es = pre ++ Ev.call f args ws dst true :: post ∧
-          st = pre.foldl (fun s e => (evStep c s e).1) s := by
-      intro h'
-      obtain ⟨pre, f, ws, dst, post, eq, rfl⟩ := tail_at c es _ h'
-      exact ⟨e :: pre, f, ws, dst, post, by rw [eq]; rfl, rfl⟩
-    cases e
-    case call f as ws dd tl =>
-      cases tl
-      · exact step (by simpa [tailCallArgs] using h)
-      · simp only [tailCallArgs, Option.some.injEq, Prod.mk.injEq] at h
-        obtain ⟨rfl, rfl⟩ := h
-        exact ⟨[], f, ws, dd, es, rfl, rfl⟩
-    all_goals exact step (by simpa [tailCallArgs] using h)
-
 end Edges
 
 /-! ## What the row leaves at the node's successors -/
@@ -2172,7 +2139,7 @@ theorem temps_kept (d : RowRun C P Ty) (tin : TrackedIn d) {i : Nat} {x : String
     obtain ⟨⟨st0, args⟩, ta⟩ := tail_some d.context d.node.evs d.input tc
     have held := tail_held d
     simp only [tailArgsHeld, ta] at held
-    obtain ⟨pre, f, ws, dst, post, he, _⟩ := tail_at d.context d.node.evs d.input ta
+    obtain ⟨pre, f, ws, dst, post, he, _⟩ := RowPrefixReferencesProof.first_tail ta
     have emem : Ev.call f args ws dst true ∈ d.node.evs := by
       rw [he]
       exact List.mem_append_right _ List.mem_cons_self
@@ -2444,7 +2411,7 @@ theorem end_landing (d : RowRun C P Ty) (hasl : AtomicStackHolds) {callers : Lis
         ¬ Joins.HasSet (fun l => l.root = .state x) g.dependencies := by
     intro g hm valid
     rw [outEq] at hm
-    obtain ⟨hin, no⟩ := LiveTargets.mem_invalidate hm valid
+    obtain ⟨hin, no⟩ := Joins.mem_invalidate hm valid
     have nod := invalidate_deps hm valid
     refine ⟨hin, ?_, ?_⟩
     · rintro ⟨l, hl', root⟩

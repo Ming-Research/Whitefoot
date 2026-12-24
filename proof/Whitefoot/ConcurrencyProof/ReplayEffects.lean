@@ -61,7 +61,7 @@ theorem writePairs_moves {s : StrandId} {hs : List ObjId} {pairs : List (Place �
       simp only [writePairs, h1] at h
       obtain ⟨a, c⟩ := ih h
       exact ⟨a.trans (lifecycleWrite_acts h1),
-        fun o => (c o).trans (StepWalk.lifecycleWrite_counts h1 o)⟩
+        fun o => (c o).trans (lifecycleWrite_counts h1 o)⟩
 
 theorem create_acts {m n : Machine P} {s : StrandId} {hs : List ObjId} {o : ObjId} {kind : ObjKind}
     {walk : Owned → List ObjId} {value : Owned} {dest : Place}
@@ -75,7 +75,7 @@ theorem share_moves {m n : Machine P} {s : StrandId} {hs : List ObjId} {o : ObjI
   simp only [share] at h
   split at h
   · split at h
-    · refine ⟨(lifecycleWrite_acts h).trans ?_, fun x => (StepWalk.lifecycleWrite_counts h x).trans ?_⟩
+    · refine ⟨(lifecycleWrite_acts h).trans ?_, fun x => (lifecycleWrite_counts h x).trans ?_⟩
       · simp only [Machine.emit_store, Machine.setObj]
       · exact (Machine.emit_counts _ _ _ _).trans rfl
     · cases h
@@ -311,7 +311,7 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
           · (simp only [Strands.setStrand_strands, lifecycleWrite_strands write, writePairs_strands pairs,
               Machine.emit_strands, OwnStep.setCounts_strands, List.map_nil, List.append_nil]) <;> rfl
           · intro o
-            (rw [Machine.setStrand_counts, StepWalk.lifecycleWrite_counts write, pc, Machine.emit_counts,
+            (rw [Machine.setStrand_counts, lifecycleWrite_counts write, pc, Machine.emit_counts,
               Lineage.countsSet]) <;> rfl
           · intro a
             rw [Machine.setStrand_store, lifecycleWrite_acts write, pa, Machine.emit_store]
@@ -456,7 +456,7 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
       · (simp only [Strands.setStrand_strands, OwnStep.setCounts_strands, lifecycleWrite_strands write,
           List.map_nil, List.append_nil]) <;> rfl
       · intro o
-        (rw [Machine.setStrand_counts, Lineage.countsSet, StepWalk.lifecycleWrite_counts write]) <;> rfl
+        (rw [Machine.setStrand_counts, Lineage.countsSet, lifecycleWrite_counts write]) <;> rfl
       · intro a
         rw [Machine.setStrand_store, Machine.setCounts_store, lifecycleWrite_acts write]
         exact none a

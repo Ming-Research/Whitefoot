@@ -267,9 +267,6 @@ theorem raw_token_covered (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l
   obtain ⟨⟨pt0, w, s0⟩, hw, hin⟩ := List.mem_flatMap.mp (List.of_mem_zip hi).2
   exact fnArg_tok (kept_items fmt h pt0 w s0 hw _ (rawIn_mem hin))
 
-theorem append_eq {α : Type} {a b c d : List α} (h1 : a = c) (h2 : b = d) : a ++ b = c ++ d := by
-  rw [h1, h2]
-
 theorem namedTy_onto {sc : NameScope} (hp : sc.p = p) (found : Found) (xs : List TArg) :
     namedTy found xs (onto (read p m).program sc) = namedTy found xs sc := by
   simp only [namedTy, onto_d, onto_p, PartTypes.stdRoot_read, hp]
@@ -630,8 +627,8 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
   have entries := hp.1.1.1.1.1.1.2
   have items := kept_items fmt h
   unfold bindingDeps
-  refine append_eq (append_eq ?_ ?_) ?_
-  · apply flatMap_congr_mem
+  refine EntryChange.append_agree (EntryChange.append_agree ?_ ?_) ?_
+  · apply EntryChange.flatMap_agree
     intro w hw
     have wc : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t := by
       cases hb : sc.d.bindsTo with
@@ -640,7 +637,7 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
         obtain ⟨target, args⟩ := x
         rw [hb] at hw
         exact tokCov_of ((kept_args fmt h hb).1 w hw)
-    apply filterMap_congr_mem
+    apply EntryChange.filterMap_agree
     intro t ht
     cases t with
     | name q k =>
@@ -651,19 +648,19 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
             | _ => none) (lookup_onto look h (group_tok (wc _ ht) none sc.d.site))
       | succ => rfl
     | _ => rfl
-  · apply flatMap_congr_mem
+  · apply EntryChange.flatMap_agree
     intro e he
     have ecov := List.all_eq_true.mp entries e he
     dsimp only
-    refine append_eq ?_ ?_
+    refine EntryChange.append_agree ?_ ?_
     · rw [memberDep_onto look fmt h ecov none e.site]
-    · apply flatMap_congr_mem
+    · apply EntryChange.flatMap_agree
       intro w hw
       have mem : ((none : Point), w, e.site) ∈ rawItems sc.d :=
         List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
           (List.mem_flatMap.mpr ⟨e, he, List.mem_map.mpr ⟨w, hw, rfl⟩⟩)))
       have wc := items _ _ _ mem
-      apply filterMap_congr_mem
+      apply EntryChange.filterMap_agree
       intro t ht
       cases t with
       | name q k =>
@@ -674,7 +671,7 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
               | _ => none) (lookup_onto look h (group_tok (wc _ ht) none e.site))
         | succ => rfl
       | _ => rfl
-  · apply filterMap_congr_mem
+  · apply EntryChange.filterMap_agree
     rintro ⟨pt, s, q, k, a, rest⟩ hx
     dsimp only
     rw [memberDep_onto look fmt h (raw_token_covered fmt h hx) pt s]

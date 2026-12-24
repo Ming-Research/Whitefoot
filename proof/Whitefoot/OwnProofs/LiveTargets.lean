@@ -81,26 +81,6 @@ theorem live_of_names {live : List String} {ls : List (Loc Ty)} (h : namesDeadLo
 
 /-! ## Invalidations -/
 
-theorem mem_invalidate {a : AState Ty} {c : Ctx Ty} {e : InvEv (Loc Ty) String} {why : String}
-    {h : Holder Ty} (hm : h ∈ (a.invalidate c e why).holders) (hv : h.invalid = none) :
-    h ∈ a.holders ∧ ∀ t ∈ h.targets, invalidates (staticRel c) e t = false := by
-  simp only [AState.invalidate, List.mem_map] at hm
-  obtain ⟨g, hg, he⟩ := hm
-  split at he
-  · subst he
-    simp at hv
-  · rename_i hc
-    subst he
-    refine ⟨hg, fun t ht => ?_⟩
-    have hn : g.invalid.isNone = true := by simp [hv]
-    rw [hn, Bool.true_and] at hc
-    cases hb : invalidates (staticRel c) e t
-    · rfl
-    · have hit : g.endedBy c e = true := by
-        simp only [Holder.endedBy, Bool.or_eq_true]
-        exact .inl (List.any_eq_true.mpr ⟨t, ht, hb⟩)
-      exact absurd hit hc
-
 theorem TrackedLive.invalidate {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty)
     (e : InvEv (Loc Ty) String) (why : String) : TrackedLive track (a.invalidate c e why) := by
   intro h hm hv l hl

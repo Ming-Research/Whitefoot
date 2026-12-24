@@ -3186,29 +3186,12 @@ theorem setRoot_rootVer_self (st : State σ) (r ver : String) : (st.setRoot r ve
   show (((r, ver) :: st.roots.filter (·.1 != r)).lookup r) = some ver
   simp
 
-/-- A lookup at a key a filter keeps is the lookup in the whole list. -/
-theorem lookup_filter_ne {β : Type} (r x : String) (hx : x ≠ r) :
-    ∀ (l : List (String × β)), (l.filter (·.1 != r)).lookup x = l.lookup x
-  | [] => rfl
-  | (k, b) :: l => by
-    have ih := lookup_filter_ne r x hx l
-    by_cases hk : k = r
-    · have e : ((k, b) :: l).filter (·.1 != r) = l.filter (·.1 != r) := by
-        simp [hk]
-      rw [e, ih, List.lookup_cons]
-      cases hb : x == k
-      · rfl
-      · exact absurd ((beq_iff_eq.1 hb).trans hk) hx
-    · have e : ((k, b) :: l).filter (·.1 != r) = (k, b) :: l.filter (·.1 != r) := by
-        simp [hk]
-      rw [e, List.lookup_cons, List.lookup_cons, ih]
-
 theorem setRoot_rootVer_ne (st : State σ) {r r' : String} (ver : String) (h : r' ≠ r) :
     (st.setRoot r ver).rootVer r' = st.rootVer r' := by
   have hb : (r' == r) = false := by simpa using h
   show (((r, ver) :: st.roots.filter (·.1 != r)).lookup r') = st.roots.lookup r'
   rw [List.lookup_cons, hb]
-  exact lookup_filter_ne r r' h st.roots
+  exact RelSubst.lookup_filter_ne h st.roots
 
 theorem addFact_nodes_eq (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
     (route : Option (String × String)) : (st.addFact id c s src route).nodes = st.nodes := by

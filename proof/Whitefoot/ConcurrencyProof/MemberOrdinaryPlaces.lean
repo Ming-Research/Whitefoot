@@ -280,11 +280,11 @@ theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
     · obtain ⟨t, lookup, active, same, _⟩ := hist.live u before rest
       have localD : Local m t.id d.place := by
         intro act name root
-        rw [idOf lookup]
+        rw [Machine.strand?_id lookup]
         exact sel.localRoot act name (eq.symm.trans root)
       have together := move.writes e he d hd write t (List.mem_of_find?_eq_some lookup)
         active ord localD (fun o h => by rw [same]; exact sel.held o (eq.symm.trans h))
-      rw [idOf lookup] at together
+      rw [Machine.strand?_id lookup] at together
       exact cut (together x (atU.contexts x context))
     · obtain ⟨origin, i, record⟩ := move.recorded e he
       have program := notCleanup record hd ord (fun o h =>
@@ -302,8 +302,8 @@ theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
       ⟨b, z, w, k, l, _, _, left, right, ne, hz, hw, above, other⟩
     · obtain ⟨t, lookup, active, _⟩ := hist.live u before rest
       have together := changes.2 t (List.mem_of_find?_eq_some lookup) active
-        (by rw [idOf lookup]; exact sel.localRoot act name root)
-      rw [idOf lookup] at together
+        (by rw [Machine.strand?_id lookup]; exact sel.localRoot act name root)
+      rw [Machine.strand?_id lookup] at together
       exact cut (together x (atU.contexts x context))
     · have cov := sel.cover z k (sel.listed _ hz) left.2.2.1 above
       apply notOtherRoot left right ne cov (sel.listed _ hw)
@@ -329,17 +329,17 @@ theorem selectedSource {start m n next : Machine P} {y : StrandId}
       unfold Strand.reached
       rw [control.2.2.1]
     have localAt := last.selected st here f member
-    rw [idOf hist.current, control.2.2.1] at localAt
+    rw [Machine.strand?_id hist.current, control.2.2.1] at localAt
     rcases place with ⟨p, _, _, eq, loc, _⟩ | ⟨p, _, eq, loc, _⟩ |
       ⟨kind, _, _, _, _, _, root, _⟩
     · exact ⟨.inl ⟨p, eq.trans (reached p)⟩, localAt _ loc⟩
     · rw [eq, reached]
       refine ⟨.inl ⟨p, rfl⟩, ?_⟩
       have redir := last.redirect st here
-      rw [idOf hist.current] at redir
+      rw [Machine.strand?_id hist.current] at redir
       exact redir p (localAt p loc)
     · obtain ⟨act, pre⟩ := last.frames st here f member
-      rw [idOf hist.current] at pre
+      rw [Machine.strand?_id hist.current] at pre
       rw [root]
       constructor
       · right
@@ -356,7 +356,7 @@ theorem selectedSource {start m n next : Machine P} {y : StrandId}
     have mem := List.mem_of_find?_eq_some lookup
     have localAt := prior.selected r mem f (by rw [frames]; exact List.mem_cons_self) p loc
     have dest := prior.redirect r mem p localAt
-    rw [idOf lookup] at dest
+    rw [Machine.strand?_id lookup] at dest
     rw [eq]
     exact ⟨.inl ⟨p, by unfold Strand.reached; rw [same]⟩, dest⟩
 

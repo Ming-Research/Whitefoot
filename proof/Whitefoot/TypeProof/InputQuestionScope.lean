@@ -72,7 +72,7 @@ theorem rawExchanges_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm 
   have lq : (NameScope.of pr l3 (read p m).program n f d).l3 = l3 := rfl
   have lp : (NameScope.of pr l3 p n f d).l3 = l3 := rfl
   simp only [rawExchanges, dq, dp, lq, lp]
-  refine LayoutReports.filterMap_agree fun x hx => ?_
+  refine EntryChange.filterMap_agree fun x hx => ?_
   obtain ⟨j, pt, site, q, k, a, rest⟩ := x
   have hr : (pt, site, q, k, a, rest) ∈ rawTokens d := (List.of_mem_zip hx).2
   have lk : Kernel.lookup (NameScope.of pr l3 (read p m).program n f d) (fnArgUse q pt site) =

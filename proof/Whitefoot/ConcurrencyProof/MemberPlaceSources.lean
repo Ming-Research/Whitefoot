@@ -119,9 +119,6 @@ private structure Inv (d : Keep P) (m : Machine P) : Prop where
 
 variable {d : Keep P} {s : StrandId} {m n u : Machine P}
 
-private theorem lookupId {t : Strand P} (e : m.strand? s = some t) : t.id = s := by
-  simpa using List.find?_some e
-
 private theorem Inv.absent (h : Inv d m) (o : StrandId) :
     m.obj? (o, (m.counts o).creations) = none := by
   unfold Machine.obj?
@@ -855,14 +852,6 @@ private theorem pendingInv {st : Strand P} {p : Pending} {eff : List Effect}
       (emit _ _).trans (dropOne _ _)
     exact h.finish b l a _ rfl fl fs (fun q hq => a.zeros.queue (ps q hq))
 
-private theorem writtenCounts {hs : List ObjId} {p : Place} {v : Held}
-    (h : lifecycleWrite m s hs p v = .ok n) (o : StrandId) : n.counts o = m.counts o := by
-  unfold lifecycleWrite at h
-  dsimp only at h
-  split at h <;> cases h
-  rw [Machine.emit_counts]
-  rfl
-
 /-- A discarded result is released by its own strand, which is no member. -/
 private theorem retDiscard {st : Strand P} {f : Frame P} {walk : Walk} {v : Machine P}
     {x : Held} {eff out : List Effect}
@@ -1043,7 +1032,7 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     next v e =>
       cases step
       refine cont _ _ ((writeAdvance e).trans ?_)
-      apply grow <;> rw [writtenCounts e] <;> exact Nat.le_refl _
+      apply grow <;> rw [lifecycleWrite_counts e] <;> exact Nat.le_refl _
   case endExecution =>
     split at step
     · contradiction
@@ -1123,7 +1112,7 @@ private theorem stepInv (h : Inv d m) (allow : RowPermits d c m s)
     split at act <;> try contradiction
     split at act <;> try contradiction
     next st found =>
-      have id := lookupId found
+      have id := Machine.strand?_id found
       subst s
       have ht : st ∈ m.strands := List.mem_of_find?_eq_some found
       have b := h.bounds st ht
@@ -1181,7 +1170,7 @@ private theorem produceInv (h : Inv d m) (l : d.allow s)
   rename_i u made
   cases step
   apply Inv.commit
-  have id := lookupId found
+  have id := Machine.strand?_id found
   subst s
   have ht : st ∈ m.strands := List.mem_of_find?_eq_some found
   unfold produce at made
@@ -1384,7 +1373,7 @@ private theorem savedInv {start : Machine P} {y : StrandId} {k : MemberKey} {st 
   | strand i =>
     refine ⟨trivial, ?_⟩
     intro r f fs store evs ctl found run empty stack row
-    have id := lookupId found
+    have id := Machine.strand?_id found
     have stepTaken : StepTaken c env m u i := ⟨Reaches.append toStart past, future⟩
     have src := rows.1 u r f fs store evs ctl (id.symm ▸ stepTaken)
       (List.mem_of_find?_eq_some found) run empty stack row
@@ -1447,7 +1436,7 @@ private theorem savedRelease {start : Machine P} {y : StrandId} {k : MemberKey} 
   rcases h.pending st (List.mem_of_find?_eq_some found) _ inQueue with clean | source
   · rw [clean.notProgram] at live
     contradiction
-  · exact source (lookupId found) t a rest head place kind
+  · exact source (Machine.strand?_id found) t a rest head place kind
 
 private theorem savedDrop {start : Machine P} {y : StrandId} {k : MemberKey} {st t : Strand P}
     (h : Inv (saved c env start m y k st.reach) m) (found : m.strand? y = some st)
@@ -1457,7 +1446,7 @@ private theorem savedDrop {start : Machine P} {y : StrandId} {k : MemberKey} {st
     rw [ctl.2.2.2.1]
     exact List.mem_filter.mpr ⟨by simp [head], rfl⟩
   obtain ⟨inQueue, _⟩ := List.mem_filter.mp mem
-  exact h.pending st (List.mem_of_find?_eq_some found) _ inQueue (lookupId found)
+  exact h.pending st (List.mem_of_find?_eq_some found) _ inQueue (Machine.strand?_id found)
 
 /-! Trace segments of an isolated step. Until the final strand replacement,
 the running origin is unchanged. A program access cannot immediately follow
@@ -1670,9 +1659,9 @@ private theorem releasePart {p : Place} {w : Walk} {qs : List Pending}
         have quiet : Quiet [EvKind.free x.allocations] := by simp [Quiet, Clean]
         exact ⟨_, quiet.append (tail (w x)), a.trans freed⟩
 
-private theorem installed (t : Strand P) {x : Strand P}
+theorem installed (t : Strand P) {x : Strand P}
     (found : (m.setStrand t).strand? t.id = some x) : x = t := by
-  have id := lookupId found
+  have id := Machine.strand?_id found
   obtain ⟨a, _, eq⟩ := List.mem_map.mp (List.mem_of_find?_eq_some found)
   split at eq
   · exact eq.symm
@@ -2299,7 +2288,7 @@ private theorem soloReadyStep {y : StrandId} {k : MemberKey} {keys : List (Stran
   cases found : m.strand? y with
   | none => cases ended : m.ended <;> simp [stepBy, stepStrand, ended, found] at step
   | some t =>
-    have id := lookupId found
+    have id := Machine.strand?_id found
     subst y
     have ht : t ∈ m.strands := List.mem_of_find?_eq_some found
     have member : t.member = true := inv.flags t ht k (inv.members _ key) tk
@@ -2323,20 +2312,13 @@ private theorem soloReadyStep {y : StrandId} {k : MemberKey} {keys : List (Stran
       rw [trace]
       exact clearAppend clean (fun _ => clear (by simp [hp]))
 
-private theorem snoc {start : Machine P} {y : StrandId}
-    (path : StepsAlone c env y (fun _ => True) start m) (step : stepBy c env m y = some n) :
-    StepsAlone c env y (fun _ => True) start n := by
-  induction path with
-  | refl => exact .step _ _ _ trivial step (.refl _)
-  | step _ _ _ _ e _ ih => exact .step _ _ _ trivial e (ih step)
-
 private theorem soloReady {start : Machine P} {y : StrandId} {k : MemberKey}
     (init : Inv (waiting y) start) (key : (y, k) ∈ start.members) (tk : k.taken = true)
     (rows : ∀ u, StepsAlone c env.solo y (fun _ => True) start u → SoloRow c env u y)
     (path : StepsAlone c env.solo y (fun _ => True) start n) : Ready n y := by
   have first : Ready start y := by
     intro t found
-    refine ⟨init.idle t (List.mem_of_find?_eq_some found) (fun no => no (lookupId found)), ?_⟩
+    refine ⟨init.idle t (List.mem_of_find?_eq_some found) (fun no => no (Machine.strand?_id found)), ?_⟩
     intro _ o z eq
     have mem := List.mem_reverse.mp (List.mem_of_find?_eq_some eq)
     exact (init.seen _ mem).2 rfl
@@ -2347,7 +2329,7 @@ private theorem soloReady {start : Machine P} {y : StrandId} {k : MemberKey}
   induction rest with
   | refl => exact ready
   | step _ _ _ _ e _ ih =>
-    exact ih (snoc past e) (soloReadyStep (soloInv init past) key tk ready (rows _ past) e)
+    exact ih (StepsAlone.snoc past trivial e) (soloReadyStep (soloInv init past) key tk ready (rows _ past) e)
 
 /-- A solo member can queue only the drop of an activation below it.
 Keep this fact across intervening releases, including object cleanup. -/
@@ -2376,13 +2358,13 @@ private theorem dropsAlong {b : MemberSite P} {y : StrandId} {k : MemberKey}
   induction rest with
   | refl => exact inv
   | step a d v _ step _ ih =>
-    refine ih (snoc pre step) (stepInv inv ⟨trivial, ?_⟩ step)
+    refine ih (StepsAlone.snoc pre trivial step) (stepInv inv ⟨trivial, ?_⟩ step)
     intro t f fs store evs ctl get run empty stack row
     have ht := List.mem_of_find?_eq_some get
     have prior := soloInv init pre
     have member : t.member = true := by
       refine prior.flags _ ht k ?_ starts.2.2.1
-      rw [lookupId get]
+      rw [Machine.strand?_id get]
       exact prior.members _ starts.2.2.2.2.2.2
     cases ctl <;> try trivial
     case call => exact fun _ _ => trivial
@@ -2475,7 +2457,7 @@ theorem soloActivations {b : MemberSite P} {y : StrandId} {k : MemberKey} {v : M
   cases found : n.strand? y with
   | none => cases ended : n.ended <;> simp [stepBy, stepStrand, ended, found] at step
   | some t =>
-    have id := lookupId found
+    have id := Machine.strand?_id found
     subst y
     have ht := List.mem_of_find?_eq_some found
     have prior := soloInv init path
@@ -2539,7 +2521,7 @@ theorem soloStepEvents {b : MemberSite P} {y : StrandId} {k : MemberKey} {v : Ma
   cases found : n.strand? y with
   | none => cases ended : n.ended <;> simp [stepBy, stepStrand, ended, found] at step
   | some t =>
-    have id := lookupId found
+    have id := Machine.strand?_id found
     subst y
     have ht := List.mem_of_find?_eq_some found
     have member := inv.flags _ ht k (inv.members _ key) tk
@@ -2596,7 +2578,7 @@ theorem soloEvents {b : MemberSite P} {y : StrandId} {k : MemberKey}
   induction rest with
   | refl => exact ih
   | step m1 m2 m3 _ e _ ihr =>
-    refine ihr (snoc past e) ?_
+    refine ihr (StepsAlone.snoc past trivial e) ?_
     obtain ⟨es, tr, ok⟩ := ih
     obtain ⟨ks, step⟩ := soloStepEvents occ starts rows past e
     refine ⟨es ++ stamped y (m1.originOf y) ks, ?_, ?_⟩
@@ -2663,7 +2645,7 @@ private theorem sourceRow {start next : Machine P} {k : MemberKey} {st t : Stran
     · have ok := savedAt.frames st (List.mem_of_find?_eq_some found)
       rw [ctl.1, stack] at ok
       obtain ⟨_, saved, _⟩ := ok.head
-      exact Or.inr (saved p dest (lookupId found) t a f ctl.2.2.1.symm stack rfl rfl hp write)
+      exact Or.inr (saved p dest (Machine.strand?_id found) t a f ctl.2.2.1.symm stack rfl rfl hp write)
 
 private def Next (c : C) (env : Env) (start m n next : Machine P) (t : Strand P) : Prop :=
   OutsideActs t.id n.store next.store ∧
@@ -2774,7 +2756,7 @@ private theorem sources {start : Machine P} {y : StrandId} {k : MemberKey} {st :
   obtain ⟨r, hr, ctl, _⟩ := pos.control
   rw [lookup] at hr
   cases hr
-  have id := lookupId lookup
+  have id := Machine.strand?_id lookup
   subst y
   obtain ⟨b, occ, launched, starts⟩ := hist.launch
   have init : Inv (waiting t.id) start := launched ▸ launchInv occ starts
@@ -2797,7 +2779,7 @@ private theorem sources {start : Machine P} {y : StrandId} {k : MemberKey} {st :
     (fun f hf => (live f hf).1) inv ready (sound n pos.alone).2.1 step
   rcases access with ⟨e, he, a, kind, place⟩ | ⟨act, name, place, diff⟩
   · obtain ⟨⟨i, hi, origin, program⟩, source⟩ := event e he a kind
-    have more := snoc pos.alone step
+    have more := StepsAlone.snoc pos.alone trivial step
     exact Or.inr ⟨e, he, a, kind, place, (soloInv init more).members,
       (sound next more).2.2.2 i e a hi origin kind program, source⟩
   · refine Or.inl ⟨act, name, place, ?_, diff⟩

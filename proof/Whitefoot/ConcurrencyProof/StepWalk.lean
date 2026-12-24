@@ -447,14 +447,6 @@ theorem counts_setCounts_other (m : Machine P) {o y : StrandId} (k : Counts) (ne
     ((m.origins.find? (·.1 == y)).map (·.2)).getD {}
   simp only [List.find?, hc, hk]
 
-theorem lifecycleWrite_counts {m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
-    (ok : lifecycleWrite m y hs p v = .ok n) (o : StrandId) : n.counts o = m.counts o := by
-  simp only [lifecycleWrite] at ok
-  split at ok
-  · cases ok
-    exact Machine.emit_counts _ _ _ _
-  · cases ok
-
 theorem create_counts {m n : Machine P} {y : StrandId} {hs : List ObjId} {x : ObjId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
     (ok : Kernel.create m y hs x k w v p = .ok n) (o : StrandId) : n.counts o = m.counts o := by

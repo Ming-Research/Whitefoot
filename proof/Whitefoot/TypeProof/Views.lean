@@ -743,13 +743,6 @@ theorem functionView_of {k : Nat} {c : Modules.CallW}
   simp only [Option.bind_eq_bind, Option.bind_some, refs.projection, callRefs, types, consts]
   <;> rfl
 
-private theorem split_substitution (h : substituteList xs (a :: ys) = some zs) :
-    ∃ b bs, substitute xs a = some b ∧ substituteList xs ys = some bs ∧ zs = b :: bs := by
-  rw [substituteList] at h
-  obtain ⟨b, hb, rest⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨bs, hs, eq⟩ := Option.bind_eq_some_iff.mp rest
-  exact ⟨b, bs, hb, hs, (Option.some.inj eq).symm⟩
-
 private theorem constant_substitution (h : substitute xs a = some b) :
     constants [b] = (constants [a]).map (CArg.subst (constants xs)) := by
   have kind := (argumentSubstitution xs a b h).1
@@ -766,7 +759,7 @@ private theorem parts_substitution (h : substituteList xs ys = some zs) :
   induction ys generalizing zs with
   | nil => rw [substituteList] at h; cases h; exact ⟨rfl, rfl⟩
   | cons a ys ih =>
-    obtain ⟨b, bs, hb, hs, rfl⟩ := split_substitution h
+    obtain ⟨b, bs, hb, hs, rfl⟩ := subst_cons h
     obtain ⟨types, values⟩ := ih hs
     constructor
     · rw [typeParts, typeParts, (argumentSubstitution xs a b hb).2, types, List.map_append]
@@ -843,7 +836,7 @@ private theorem function_slots
     rw [functionRefs, encodeFns]
     exact .nil
   | cons a xs =>
-    obtain ⟨b, bs, hb, hs, rfl⟩ := split_substitution sub
+    obtain ⟨b, bs, hb, hs, rfl⟩ := subst_cons sub
     rw [fullList, Bool.and_eq_true] at full
     have rest := function_slots closed count xs bs
       (fun x hx => checked x (List.mem_cons_of_mem _ hx)) full.2 hs
@@ -1373,7 +1366,7 @@ private theorem applied_arguments {inv : Inventory} (actuals : ∀ t ∈ keyType
     intro t ht
     cases ht
   | cons a ys =>
-    obtain ⟨b, bs, hb, hs, rfl⟩ := split_substitution sub
+    obtain ⟨b, bs, hb, hs, rfl⟩ := subst_cons sub
     rw [keyTypes] at before
     intro t ht
     rw [keyTypes, List.mem_append] at ht

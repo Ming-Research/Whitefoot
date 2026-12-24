@@ -125,11 +125,6 @@ theorem exists_mem_zip {α β : Type} {a : α} :
       obtain ⟨b, hb⟩ := exists_mem_zip l₁ l₂ hl' h
       exact ⟨b, List.mem_cons_of_mem _ hb⟩
 
-theorem mem_of_mem_drop {α : Type} {a : α} : ∀ (k : Nat) (l : List α), a ∈ l.drop k → a ∈ l
-  | 0, _, h => h
-  | _ + 1, [], h => h
-  | k + 1, _ :: l, h => List.mem_cons_of_mem _ (mem_of_mem_drop k l h)
-
 /-- The entry of a list at an index, zero past its end. -/
 def nth : List Int → Nat → Int
   | [], _ => 0
@@ -247,7 +242,7 @@ theorem pathAtoms_drop {P : Atom → Prop} {path : List Step} (k : Nat)
   intro a ha
   rw [pathAtoms_eq] at ha
   obtain ⟨s, hs, has⟩ := List.mem_flatMap.mp ha
-  exact h a (mem_pathAtoms (mem_of_mem_drop k path hs) has)
+  exact h a (mem_pathAtoms (List.mem_of_mem_drop hs) has)
 
 theorem step_congr {v w : Atom → Int} {s : Step} (h : ∀ a ∈ stepAtoms s, v a = w a) :
     Step.val v s = Step.val w s := by

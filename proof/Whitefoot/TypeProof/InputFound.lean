@@ -218,24 +218,6 @@ found through an alias or a bare name, and its enum's module is placed the
 same way: the scope's module may name it, and in a bundle's own records the
 bound unit holds it. -/
 
-private theorem variant_name {n : ModId} {f : FileId} {dom : Domain} {x : String} {k : ModId}
-    {name v : String} {d : DeclView}
-    (h : Modules.resolveName pr p n f dom x = some (.variant (.decl k name) d v)) :
-    p.mayName n k = true := by
-  unfold Modules.resolveName at h
-  split at h
-  · split at h
-    · rename_i t ht
-      split at h <;> cases h
-      simp only [Modules.aliasTarget] at ht
-      repeat' split at ht
-      all_goals cases ht
-      all_goals grind only
-    · contradiction
-  · split at h
-    · cases h
-    · split at h <;> cases h
-
 /-- A lookup finds a variant only of an enum in a module its scope may
 name, as `WrittenCycles.lookup_decl` shows for a declaration. -/
 theorem variant_may {sc : NameScope} {u : NameUse} {k : ModId} {name v : String} {d : DeclView}
@@ -247,7 +229,7 @@ theorem variant_may {sc : NameScope} {u : NameUse} {k : ModId} {name v : String}
     unfold Modules.resolvePath at hp
     split at hp
     · obtain ⟨_, _, hp⟩ := Option.bind_eq_some_iff.mp hp
-      exact variant_name hp
+      exact WrittenCycles.variant_name hp
     · split at hp
       · split at hp
         · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hp
@@ -255,7 +237,7 @@ theorem variant_may {sc : NameScope} {u : NameUse} {k : ModId} {name v : String}
         · contradiction
       · contradiction
   · rcases hr with ⟨_, _, hn⟩ | extra
-    · exact variant_name hn
+    · exact WrittenCycles.variant_name hn
     · grind only
 
 /-- In a record of a unit module, a covered lookup finds a target of the

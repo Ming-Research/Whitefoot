@@ -297,7 +297,7 @@ theorem expands_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Sup
     have reach := groupTarget_binding look ko gc go
     obtain ⟨bo, hbo, kbo, nb⟩ := nx.scope ko reach hs
     obtain ⟨by', hby, nb'⟩ := ny.scopeTo ko reach hbo
-    have bd : bo.d = b := BindingProjection.scopeOf_decl hbo
+    have bd : bo.d = b := FullArguments.scopeOf_decl hbo
     have hb' : bo.d.bindsTo = some (target, items) := by rw [bd]; exact hb
     have tb : ReadPair pr l3 p m bsc by' := ⟨bo, kbo, nb, nb'⟩
     obtain ⟨dst', ht', dd⟩ := target_twin look fmt kbo hb' nb nb' ht

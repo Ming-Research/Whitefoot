@@ -177,16 +177,6 @@ end
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- The accesses of a run of events are those of its first events, then those
-of the rest in the state the first leave. -/
-theorem nodeAccessesFrom_append (kw : KeyWidths) (c : Ctx Ty) : ∀ (xs ys : List (Ev Ty)) (k : Nat) (st : AState Ty),
-    nodeAccessesFrom kw c k st (xs ++ ys) = nodeAccessesFrom kw c k st xs ++
-      nodeAccessesFrom kw c (k + xs.length) (xs.foldl (fun s e => (evStep c s e).1) st) ys
-  | [], _, _, _ => rfl
-  | x :: xs, ys, k, st => by
-    rw [List.cons_append, nodeAccessesFrom, nodeAccessesFrom, nodeAccessesFrom_append kw c xs ys, List.append_assoc,
-      List.length_cons, List.foldl_cons, show k + 1 + xs.length = k + (xs.length + 1) by omega]
-
 end
 
 /-! ## A row cut after some of its accesses -/

@@ -41,6 +41,17 @@ theorem flatMap_agree {α β : Type} {xs : List α} {f g : α → List β}
     rw [List.flatMap_cons, List.flatMap_cons, agree x List.mem_cons_self,
       ih (fun a ha => agree a (List.mem_cons_of_mem _ ha))]
 
+theorem filterMap_agree {α β : Type} {xs : List α} {f g : α → Option β}
+    (agree : ∀ a ∈ xs, f a = g a) : xs.filterMap f = xs.filterMap g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.filterMap_cons, List.filterMap_cons, agree x List.mem_cons_self,
+      ih (fun a ha => agree a (List.mem_cons_of_mem _ ha))]
+
+theorem append_agree {α : Type} {a b c d : List α} (h1 : a = c) (h2 : b = d) : a ++ b = c ++ d := by
+  rw [h1, h2]
+
 theorem find?_agree {α : Type} {xs : List α} {f g : α → Bool}
     (agree : ∀ a ∈ xs, f a = g a) : xs.find? f = xs.find? g := by
   induction xs with

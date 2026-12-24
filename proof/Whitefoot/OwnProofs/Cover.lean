@@ -149,7 +149,7 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st 
 omit [DecidableEq Ty] in
 /-- For a cover, the selected place is at the anchor. For an exact path
 it is the accessed place itself. -/
-private theorem knownCovers {l : Loc Ty} {p : Place} (h : concretizesB tc val st act l p = true) :
+theorem knownCovers {l : Loc Ty} {p : Place} (h : concretizesB tc val st act l p = true) :
     ∃ q ∈ selPlaces tc val st act l.known, q.covers p = true := by
   cases l with
   | path path => exact ⟨p, List.contains_iff_mem.mp h, ov_covers_refl p⟩
@@ -545,5 +545,33 @@ theorem outsideWriteSource {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Real
 
 theorem Held.sel?_of_selects {h : Held} {sel : Sel} (ok : h.selects sel = true) : h.sel? = some sel := by
   cases h <;> cases sel <;> simp_all [Held.selects, Held.sel?]
+
+/-- An access of a step is at a place one of its node's locations selects. -/
+theorem matched_static {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
+    {dests : List Place} :
+    ∀ {accs : List Access} {statics : List (SAccess Ty)} {before : Nat → Option Store},
+      accessesMatch tc val entry before act dests accs statics = true → ∀ acc ∈ accs,
+        ∃ sa ∈ statics, ∃ now, accessMatches tc val entry now act dests acc sa = true := by
+  intro accs
+  induction accs with
+  | nil => intro _ _ _ acc hm; cases hm
+  | cons x xs ih =>
+    intro statics before h acc hm
+    cases statics with
+    | nil => simp [accessesMatch] at h
+    | cons y ys =>
+      simp only [accessesMatch, Bool.and_eq_true] at h
+      rcases List.mem_cons.mp hm with rfl | hm
+      · obtain ⟨now, _, hn⟩ := any_witness h.1
+        exact ⟨y, List.mem_cons_self, now, hn⟩
+      · obtain ⟨sa, hs, now, hn⟩ := ih h.2 acc hm
+        exact ⟨sa, List.mem_cons_of_mem _ hs, now, hn⟩
+
+/-- The location of a binding selects its place alone. -/
+theorem bindingLoc_place {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {y : String}
+    {q : Place} (h : concretizesB tc val st act (bindingLoc y : Loc Ty) q = true) :
+    q = Place.binding act y := by
+  simp [concretizesB, bindingLoc, concretize, rootSel, Sel.places] at h
+  first | exact h | exact h.symm
 
 end Kernel

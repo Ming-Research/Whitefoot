@@ -35,30 +35,6 @@ variable {C P : Type} [Code C P] {c : C}
 
 /-! ## An object's record along a path -/
 
-/-- A dead object stays dead. -/
-theorem deadFwd (roots : ObjectRootSteps) {env env' : Env} {a m n : Machine P} {o : ObjId}
-    (reach : Reaches c env (Machine.start c) a) (past : Reaches c env' a m)
-    (path : Reaches c env' m n) (dead : (m.obj? o).all Obj.live = false) :
-    (n.obj? o).all Obj.live = false := by
-  revert past dead
-  induction path with
-  | refl => exact fun _ h => h
-  | step u v w src step rest ih =>
-    intro past dead
-    exact ih (Reaches.append past (.step _ _ _ src step (.refl _)))
-      ((roots C P c env env' a u v src o reach past step).2.1 dead)
-
-/-- An object that is not dead later was not dead before. -/
-theorem liveBack (roots : ObjectRootSteps) {env env' : Env} {a m n : Machine P} {o : ObjId}
-    (reach : Reaches c env (Machine.start c) a) (past : Reaches c env' a m)
-    (path : Reaches c env' m n) (later : (n.obj? o).all Obj.live = true) :
-    (m.obj? o).all Obj.live = true := by
-  refine Classical.byContradiction fun h => ?_
-  have dead : (m.obj? o).all Obj.live = false := by simpa using h
-  have := deadFwd roots reach past path dead
-  rw [this] at later
-  exact absurd later (by decide)
-
 /-- An object with no record at one machine of a strand's run alone and a
 record at a later one is born at a step of the run, by the strand's origin. -/
 theorem bornAlong (roots : ObjectRootSteps) {env env' : Env} {a : Machine P}
@@ -208,9 +184,9 @@ theorem joinObjectInputsHold : JoinObjectInputsHold := by
         rw [ho]
         exact hin
       have liveQ : (q.obj? o).all Obj.live = true :=
-        liveBack roots toStart toCut.reaches pw.reaches (by rw [hob2]; simp [hlive2])
+        ObjectPlaces.liveBack roots toStart toCut.reaches pw.reaches (by rw [hob2]; simp [hlive2])
       have liveStart : (b.start.obj? o).all Obj.live = true :=
-        liveBack roots reachStart (.refl _) pxi.reaches (by rw [hob]; simp [hlive])
+        ObjectPlaces.liveBack roots reachStart (.refl _) pxi.reaches (by rw [hob]; simp [hlive])
       have hq : q.store.root? (.frozen o) = b.start.store.root? (.frozen o) := by
         by_cases hs : start.obj? o = none
         · -- the starter's own run made it: compare its actual and isolated runs at the pause
@@ -221,14 +197,14 @@ theorem joinObjectInputsHold : JoinObjectInputsHold := by
           have presBefore : b.before.obj? o ≠ none := fun h =>
             presStart (((ObjectPlaces.launchKeeps occ).1 o).mpr h)
           have liveBefore : (b.before.obj? o).all Obj.live = true :=
-            liveBack roots reachB (.refl _) launchReach liveStart
+            ObjectPlaces.liveBack roots reachB (.refl _) launchReach liveStart
           have presN : n.obj? o ≠ none := by
             have lb := (lifeIndex (env' := env) reachB (.refl _) o).mp presBefore
             have eqc := ctx.paused.counts o.1 own
             exact (lifeIndex (env' := env.solo) toStart ctx.paused.alone.reaches o).mpr
               (by rw [← eqc]; exact lb)
           have liveN : (n.obj? o).all Obj.live = true :=
-            liveBack roots toStart ctx.paused.alone.reaches nToQ liveQ
+            ObjectPlaces.liveBack roots toStart ctx.paused.alone.reaches nToQ liveQ
           have outside : OutsidePreserves c env start b.before y ⟨.frozen o, []⟩ := by
             intro u' v' src hu step' hv out
             refine agreesRoot (o := o) (Or.inl rfl) ?_
@@ -239,7 +215,7 @@ theorem joinObjectInputsHold : JoinObjectInputsHold := by
               exact out (by rw [← bornAt.1]; exact own)
             · have past : Reaches c env start v' :=
                 Reaches.append hu (.step _ _ _ src step' (.refl _))
-              have gone := deadFwd roots toStart past hv dead
+              have gone := ObjectPlaces.deadAlong roots toStart past hv dead
               rw [gone] at liveBefore
               exact absurd liveBefore (by decide)
           obtain ⟨t', ht', _, agree⟩ := ctx.paused.control

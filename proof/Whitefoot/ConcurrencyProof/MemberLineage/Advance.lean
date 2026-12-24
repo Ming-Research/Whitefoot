@@ -80,14 +80,6 @@ theorem Sound.move (h : Sound m st) (g : Growth m n)
     rw [h.finished done]
     exact ⟨by simp, by simp⟩
 
-theorem openOfReaches (path : Reaches c env n last) (openEnd : last.ended = none) :
-    n.ended = none := by
-  cases h : n.ended with
-  | none => rfl
-  | some _ =>
-    rw [reaches_from_ended path (by simp [h]), h] at openEnd
-    contradiction
-
 theorem Progress.context (g : Progress m n) (ctx : IsContext m x) : IsContext n x := by
   obtain ⟨a, ha, member⟩ := ctx
   obtain ⟨b, hb, same⟩ := g.strand _ _ ha

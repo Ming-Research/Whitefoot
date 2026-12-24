@@ -606,7 +606,7 @@ theorem binding_place {tc : TypeCells Ty} {val : Valuation} {entry now : Store} 
     {u : Access} {sa : SAccess Ty} {y : String} (locs : sa.locs = [bindingLoc y])
     (h : accessMatches tc val entry now act dests u sa = true) : u.place = Place.binding act y := by
   simp only [accessMatches, Bool.and_eq_true, locs, List.any_cons, List.any_nil, Bool.or_false] at h
-  exact RowTail.bindingLoc_place h.2.1
+  exact bindingLoc_place h.2.1
 
 /-- A write's entry comes after the accesses that do not write. -/
 theorem entry_after {w : Written Ty} {rest : List (SAccess Ty)} :

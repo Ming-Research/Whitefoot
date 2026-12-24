@@ -64,30 +64,6 @@ private theorem keyed {k : FileId} {o : Option RecordView} {e : FileId × Record
     cases h
     exact ⟨rfl, rfl⟩
 
-theorem mem_insertBy {α : Type} {lt : α → α → Bool} {x y : α} :
-    ∀ {ys : List α}, x ∈ Modules.insertBy lt y ys → x = y ∨ x ∈ ys
-  | [], h => by simpa [Modules.insertBy] using h
-  | z :: zs, h => by
-    simp only [Modules.insertBy] at h
-    split at h
-    · rcases List.mem_cons.mp h with h | h
-      · exact .inr (h ▸ List.mem_cons_self)
-      · rcases mem_insertBy h with h | h
-        · exact .inl h
-        · exact .inr (List.mem_cons_of_mem _ h)
-    · rcases List.mem_cons.mp h with h | h
-      · exact .inl h
-      · exact .inr h
-
-theorem mem_sortBy {α : Type} {lt : α → α → Bool} {x : α} :
-    ∀ {l : List α}, x ∈ Modules.sortBy lt l → x ∈ l
-  | [], h => by simp [Modules.sortBy] at h
-  | y :: ys, h => by
-    simp only [Modules.sortBy, List.foldr_cons] at h
-    rcases mem_insertBy h with h | h
-    · exact h ▸ List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (mem_sortBy (l := ys) h)
-
 theorem flatMap_nil {α β : Type} {l : List α} {f : α → List β} (h : ∀ a ∈ l, f a = []) :
     l.flatMap f = [] := by
   induction l with
@@ -706,7 +682,7 @@ theorem recordsOf_head {q : Modules.Program} {n : ModId} (hb : q.isBundleModule 
     obtain ⟨s, hs, he⟩ := List.mem_map.mp hf
     have e : s = "module.wfm" := by simpa [Modules.ModId.interfaceFile] using he
     subst e
-    exact hc (List.contains_iff_mem.mpr (List.mem_filter.mp (mem_sortBy hs)).1)
+    exact hc (List.contains_iff_mem.mpr (List.mem_filter.mp (Resolution.sortBy_mem hs)).1)
 
 theorem iface_decls {q : Modules.Program} {n : ModId} (hb : q.isBundleModule n = false) :
     interfaceDecls q n = (moduleDecls q n).filter fun x => isInterface x.1 := by
@@ -1318,20 +1294,6 @@ theorem lookups_of {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
 theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u : BoundUnit}
     (hc : Checked pr l3 p u) {m : ModId} (hm : m ∈ p.unitModules) : Lookups pr l3 p m :=
   lookups_of hc.source hm
-
-theorem filterMap_congr_mem {α β : Type} {F G : α → Option β} :
-    ∀ {l : List α}, (∀ x ∈ l, F x = G x) → l.filterMap F = l.filterMap G
-  | [], _ => rfl
-  | x :: xs, h => by
-    rw [List.filterMap_cons, List.filterMap_cons, h x List.mem_cons_self,
-      filterMap_congr_mem fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
-theorem flatMap_congr_mem {α β : Type} {F G : α → List β} :
-    ∀ {l : List α}, (∀ x ∈ l, F x = G x) → l.flatMap F = l.flatMap G
-  | [], _ => rfl
-  | x :: xs, h => by
-    rw [List.flatMap_cons, List.flatMap_cons, h x List.mem_cons_self,
-      flatMap_congr_mem fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
 /-- A record of a module other than the bundle's lies in the module's directory. -/
 theorem recordsOf_dir {p : Modules.Program} {m : ModId} (lib : p.isBundleModule m = false) {f : FileId}

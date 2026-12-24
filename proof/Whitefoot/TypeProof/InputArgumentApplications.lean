@@ -202,7 +202,7 @@ theorem applicationFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kep
   have hrow : (pt, t, site) ∈ sc.d.constRoots := (List.of_mem_zip hx).2
   have cov := rc _ hrow
   dsimp only
-  refine LayoutReports.filterMap_agree fun j _ => ?_
+  refine EntryChange.filterMap_agree fun j _ => ?_
   cases hdj : t.drop j with
   | nil => rfl
   | cons tok rest =>

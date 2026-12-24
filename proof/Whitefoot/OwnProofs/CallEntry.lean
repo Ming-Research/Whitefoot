@@ -3523,13 +3523,6 @@ private theorem argumentsKeepLive {name : String} (hl : name ∈ sa.live)
             cases countedRejection c c.counted ((resolve s q).map Loc.root) <;>
             first | exact live | exact consumeKeepsLive live (hn q mem)
 
-private theorem writeKeepsLive {name : String} (hl : name ∈ sa.live) (c : Ctx Ty) (p : RPlace Ty) :
-    name ∈ (writeEffect c sa p).live := by
-  unfold writeEffect
-  split
-  · exact hl
-  · exact Joins.fold_inv (fun s : AState Ty => name ∈ s.live) hl (fun _ h _ _ => h)
-
 /-- An accepted update leaves live the binding its target is in: the target is
 accessed again after the arguments are used and the callee's writes are done. -/
 theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
@@ -3553,7 +3546,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
     · cases ok
     · simp only [again]
   rw [step]
-  refine writeKeepsLive ?_ c p
+  refine RowOwners.mem_write ?_
   generalize (callStep c sa written ws none).1 = a at earlier targets again
   rw [← earlier.resolve_eq p] at loc
   have parts : namesPart p = false := by
@@ -3610,7 +3603,7 @@ private theorem callKeepsLive {name : String} (hl : name ∈ sa.live)
   let output := ws.foldl (writeEffect c) input
   have writtenLive : name ∈ output.live :=
     Joins.fold_inv (fun s : AState Ty => name ∈ s.live) (argumentsKeepLive hl hn)
-      (fun _ h p _ => writeKeepsLive h c p)
+      (fun _ h _ _ => RowOwners.mem_write h)
   have windowLive : name ∈ ((windowChanges c ws).foldl (callWindow c) output).live := by
     refine Joins.fold_inv (fun s : AState Ty => name ∈ s.live) writtenLive ?_
     rintro s h ⟨x, w, k⟩ _
@@ -3619,7 +3612,7 @@ private theorem callKeepsLive {name : String} (hl : name ∈ sa.live)
   cases dest with
   | none => exact windowLive
   | some x =>
-    have after := writeKeepsLive windowLive c (wholeOf x)
+    have after := RowOwners.mem_write (c := c) (p := wholeOf x) windowLive
     change name ∈ ((writeEffect c ((windowChanges c ws).foldl (callWindow c) output) (wholeOf x)).bind x).live
     simp only [AState.bind]
     split
@@ -3651,7 +3644,7 @@ theorem localArgumentLive {e : Ev Ty} {fn : Nat} {ws : List (RPlace Ty)}
         rw [eq] at h
         split
         · exact h
-        · exact writeKeepsLive (sa := a) h c target
+        · exact RowOwners.mem_write (a := a) h
   | _ => cases call
 
 /-- Both controls bind the same signature, including its entry copies.
@@ -3783,23 +3776,6 @@ theorem writeSelection {act : ActId} {l : Loc Ty} {v : Held} {q : Place} {d : Ro
         have hx : q ∈ es := by simpa [hd] using hq
         simpa [Loc.extend, RPlace.extend, hd] using locHolds_concretizesB hit q hx
 
-theorem localSelectionRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
-    {x : Place} {name : String} (hd : Joins.Resolved l)
-    (hit : locHolds tc val st act l ts base = true) (hx : x ∈ ts)
-    (passed : passedRefsOutside st act = true) (root : x.root = .binding act name) :
-    l.root = .binding name := by
-  have ok := selectedRoot passed hd (locHolds_concretizesB hit x hx)
-  rw [root] at ok
-  cases eq : l.root with
-  | binding n =>
-    rw [eq] at ok
-    change Root.binding act name = .binding act n at ok
-    cases ok
-    rfl
-  | refParam n => rw [eq] at ok; exact (ok name rfl).elim
-  | constant n => rw [eq] at ok; cases ok
-  | state n => rw [eq] at ok; obtain ⟨o, he⟩ := ok; cases he
-
 /-- An entry reference points outside this activation. A local
 write therefore comes from a location with that same binding root. -/
 theorem localWriteRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
@@ -3809,7 +3785,7 @@ theorem localWriteRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : Opti
     (passed : passedRefsOutside st act = true) (root : (x.below d.below).root = .binding act name) :
     l.root = .binding name := by
   have hd := resolvedBeforeRow (l := l) (d := d) (Bool.and_eq_true_iff.mp under).1
-  exact localSelectionRoot hd hit hx passed root
+  exact RowHeldFit.local_root passed hd hit hx root
 
 end
 
@@ -3822,14 +3798,6 @@ theorem rowParameter {prog : OwnProgram Ty} {b : Body Ty} {e : RowEntry}
   obtain ⟨⟨x, t, mode⟩, hp, hx⟩ := List.any_eq_true.mp (List.all_eq_true.mp hr e he)
   simp only [Bool.and_eq_true, beq_iff_eq] at hx
   exact ⟨t, by rw [← hx.1, ← hx.2]; exact hp⟩
-
-theorem entryWrite {b : Body Ty} {e : RowEntry} {store : Store} {act : ActId}
-    {z : Place} (he : e ∈ b.row) (hw : e.cat = .writes)
-    (hz : z ∈ heldRowPlaces e.path (store.root? (.binding act (entryName e.path.param)))) :
-    z ∈ writeEntryPlaces store b act := by
-  refine List.mem_flatMap.mpr ⟨e, he, ?_⟩
-  simp only [hw, beq_self_eq_true, ↓reduceIte]
-  exact List.mem_flatMap.mpr ⟨entryName e.path.param, List.mem_cons_self, hz⟩
 
 /-! ## The row and its control -/
 

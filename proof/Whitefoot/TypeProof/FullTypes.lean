@@ -248,27 +248,12 @@ theorem shape_head {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
 
 /-! ## Group names and type names -/
 
-theorem candidate_mem (x : Found) (xs acc : List Found)
-    (mem : x ∈ xs.foldl (fun a y => if a.any (·.key == y.key) then a else a ++ [y]) acc) :
-    x ∈ acc ∨ x ∈ xs := by
-  induction xs generalizing acc with
-  | nil => exact .inl mem
-  | cons y ys ih =>
-    rw [List.foldl_cons] at mem
-    rcases ih _ mem with here | rest
-    · split at here
-      · exact .inl here
-      · rcases List.mem_append.mp here with old | last
-        · exact .inl old
-        · exact .inr (List.mem_cons.mpr (.inl (List.mem_singleton.mp last)))
-    · exact .inr (List.mem_cons_of_mem _ rest)
-
 private theorem nominal_candidate {sc : NameScope} {n : String} {dst : Modules.Target} {c : DeclClass}
     (mem : Found.target dst c ∈ moduleCandidates sc .nominal n) :
     Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n = some dst ∧
       c ∈ targetClasses sc.pr sc.l3 dst := by
   simp only [moduleCandidates, NameDomain.moduleDomains, List.append_nil] at mem
-  have orig := (candidate_mem _ _ [] mem).resolve_left (by simp)
+  have orig := (from_candidates (acc := []) mem).resolve_left (by simp)
   obtain ⟨t, ht, hc⟩ := List.mem_flatMap.mp orig
   obtain ⟨cl, hcl, he⟩ := List.mem_map.mp hc
   cases he

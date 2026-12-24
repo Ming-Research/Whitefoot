@@ -98,6 +98,28 @@ theorem put_shape {s t : Store} {p : Place} {v : Option Held} (hp : s.put p v = 
           | _ => simp [Store.put, hs] at hp
       | _ => simp [Store.put, hs] at hp
 
+/-- Putting an owned value keeps the range references well formed. -/
+theorem put_ranges {s t : Store} {p : Place} {v : Owned} (wf : rangesWellFormed s = true)
+    (put : s.put p (some (.owned v)) = some t) : rangesWellFormed t = true := by
+  obtain ⟨w, set, below⟩ := put_shape put
+  obtain ⟨u, owned⟩ : ∃ u, w = some (.owned u) := by
+    obtain ⟨root, path⟩ := p
+    cases path with
+    | nil =>
+      refine ⟨v, ?_⟩
+      have there : t.root? root = some (.owned v) := by
+        rw [Store.put_root] at put
+        rw [← Option.some.inj put]
+        exact Store.root?_setRoot_self _ _ _
+      rw [set] at there
+      exact (Store.root?_setRoot_self s root w).symm.trans there
+    | cons i path => exact (below (by simp)).2
+  rw [set, owned]
+  refine List.all_eq_true.mpr fun z hz => ?_
+  rcases List.mem_cons.mp hz with rfl | hz
+  · rfl
+  · exact List.all_eq_true.mp wf z (List.mem_filter.mp hz).1
+
 private theorem ref_test {s t : Store} {p : Place} {v : Option Held} (hp : s.put p v = some t)
     (r : Root) (q : Place) (apart : p.path = [] → p.root ≠ r) :
     (t.root? r == some (.ref q)) = (s.root? r == some (.ref q)) := by
@@ -826,12 +848,6 @@ theorem answers_read {c : Ctx Ty} {h : Holder Ty} {sa : SAccess Ty} (read : sa.k
     ∀ l' ∈ sa.locs, ∀ reach, RowEditAccess.Answers c h sa l' reach :=
   fun _ _ _ => RowEditAccess.Answers.of_passed (evs := []) (by simp)
     (RowEditEvents.AnswersIn.of_read (e := .join) read)
-
-omit [DecidableEq Ty] in
-/-- A read passes every REF-2 test. -/
-theorem tests_of_read {a : Access} (read : a.kind = .read) (strand origin : StrandId)
-    (w : RowSelection Ty) : keepsPathTests strand origin a w = true := by
-  simp [keepsPathTests, invEvOf, read]
 
 /-- An event with a non-read access at a cover location writes no reference:
 the events that do are reads of their operands followed by writes of whole
@@ -2197,7 +2213,7 @@ theorem coversApart_of (ob : Obligations d G)
     (selected : RowSelected d.toRowRun h x.before x.prior w) (cover : x.SharesCover h) :
     keepsPathTests d.strand (d.m.originOf d.strand) x.access w = true := by
   by_cases read : x.access.kind = .read
-  · exact tests_of_read read _ _ w
+  · exact RowEditAccess.keeps_read read w _ _
   obtain ⟨pre, e, sa, atEvent⟩ := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).1
   obtain ⟨a, t, suf, hcover⟩ := cover_static atEvent cover
   have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent

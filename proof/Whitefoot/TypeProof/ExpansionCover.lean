@@ -24,17 +24,6 @@ section Composition
 
 variable {start zs xs ys : List Argument} {a b : Argument}
 
-theorem substituteList_kinds (h : substituteList xs ys = some zs) :
-    zs.map Argument.kind = ys.map Argument.kind := by
-  induction ys generalizing zs with
-  | nil =>
-    rw [substituteList] at h
-    cases h
-    rfl
-  | cons a ys ih =>
-    obtain ⟨b, bs, hb, hbs, rfl⟩ := subst_cons h
-    rw [List.map_cons, List.map_cons, Selection.substitute_kind hb, ih hbs]
-
 theorem substituteList_cons (ha : substitute xs a = some b) (h : substituteList xs ys = some zs) :
     substituteList xs (a :: ys) = some (b :: zs) := by
   rw [substituteList, ha, h]

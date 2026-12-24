@@ -633,7 +633,7 @@ theorem expansion (good : Good base) (fmt : SourceFormat base.p)
     obtain ⟨u, v⟩ := adm.record.selected
     have vb := v.scope (v.binding hq hg) hb
     have rb : Scope.RecordAt base bsc := Scope.RecordAt.follow adm.record hb vb
-    have hd : bsc.d = b := scope_decl hb
+    have hd : bsc.d = b := FullArguments.scopeOf_decl hb
     have closed : Admits base bsc (ClosedConst base.pr base.l3 base.p) :=
       closedAdmits fmt rb (.inr (by simp [hd, ht]))
     rcases List.mem_append.mp hx with ha | he
@@ -847,12 +847,6 @@ theorem literal_shape {text : String} {w : TyW} (h : SourceRecord.literal text w
   · exact .inr (.inr (.inl ⟨_, rfl⟩))
   · exact .inr (.inr (.inr (.inl ⟨_, rfl⟩)))
   · cases h
-
-theorem fn_generic {g : Modules.Generic} (valid : SourceRecord.genericParam g = true)
-    {sig : Modules.FnSigW} (h : g.fnSig = some sig) :
-    SourceRecord.signature sig.params sig.results = true := by
-  unfold SourceRecord.genericParam at valid
-  split at valid <;> simp_all
 
 theorem values_tail {n : Nat} {t : Modules.CVTok} {ts : List Modules.CVTok}
     (h : SourceRecord.values (n + 1) (t :: ts) = true) : ∃ m, SourceRecord.values m ts = true := by
@@ -1157,7 +1151,7 @@ theorem expansion_seat (d : Shaped sc.d) (plain : EntriesSeated sc) {w : TyW}
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp mem
     obtain ⟨g, hg, hsig⟩ := List.mem_filterMap.mp hs
     exact seat_of_root (fun _ => formal_root hs hp)
-      (signature_shape (fn_generic (SourceRecord.generic_ok d.generics hg) hsig) hp) _
+      (signature_shape (Resolution.formal_ok (SourceRecord.generic_ok d.generics hg) hsig) hp) _
   · obtain ⟨m, hm, item⟩ := List.mem_flatMap.mp member
     obtain ⟨w', hw, eq⟩ := List.mem_map.mp item
     cases eq
@@ -1353,7 +1347,7 @@ theorem use_traced (good : Good base) (fmt : SourceFormat base.p) (rd : Scope.Re
         obtain ⟨p, hp, rfl⟩ := List.mem_map.mp mem
         obtain ⟨g, hg, hsig⟩ := List.mem_filterMap.mp hs
         refine item_traced good fmt adm (seat_of_root (fun _ => formal_root hs hp)
-          (signature_shape (fn_generic (SourceRecord.generic_ok d.generics hg) hsig) hp) _) ?_ item top
+          (signature_shape (Resolution.formal_ok (SourceRecord.generic_ok d.generics hg) hsig) hp) _) ?_ item top
         apply Selection.written_raw (pt := none) (s := sc.d.site)
         simp only [rawItems, nonInitializerItems, List.mem_append]
         exact .inl (.inl (.inl (.inl (.inr (List.mem_map.mpr ⟨_, formal, rfl⟩)))))

@@ -219,16 +219,11 @@ private theorem Full.insertAt {xs ys : List (Loc Ty × Ty)} {i : Nat}
   intro l t hm
   exact h l t (List.mem_append.mpr (mem_sibling_walk.mp hm))
 
-private theorem binding_eq {x : String} {q : Place} {tc : TypeCells Ty}
-    (h : concretizesB tc val store act (bindingLoc x) q = true) :
-    q = Place.binding act x := by
-  simpa [concretizesB, bindingLoc, concretize, rootSel, Sel.places] using h
-
 private theorem whole {x : String} {t : Ty} (h : present act store x) :
     Full c val store act [(bindingLoc x, t)] := by
   intro l u hm q hq
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp hm)
-  rw [binding_eq hq]
+  rw [bindingLoc_place hq]
   exact h
 
 private def othersAt (x : String) (pre : List (StepR Ty)) (fields : List Ty)
@@ -1151,7 +1146,7 @@ private theorem Matched.writes {x : String} {pl : Option (RPlace Ty)} (h : Match
         obtain ⟨l, hl, hc⟩ := List.any_eq_true.mp hm1.2
         have eq : l = bindingLoc x := List.mem_singleton.mp hl
         subst l
-        exact ⟨a, .head _, beq_iff_eq.mp hm1.1.1.1, binding_eq (Bool.and_eq_true_iff.mp hc).1⟩
+        exact ⟨a, .head _, beq_iff_eq.mp hm1.1.1.1, bindingLoc_place (Bool.and_eq_true_iff.mp hc).1⟩
       obtain ⟨z, hz, h⟩ := ih ht hm.2
       exact ⟨z, List.mem_cons_of_mem _ hz, h⟩
 
@@ -1252,7 +1247,7 @@ private theorem covered_full {k : Nat} {pre : List (SAccess Ty)}
   obtain ⟨i, hi, he⟩ := List.mem_filterMap.mp hm
   obtain ⟨ty, _, eq⟩ := Option.map_eq_some_iff.mp he
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-  rw [binding_eq hq]
+  rw [bindingLoc_place hq]
   exact h _ (machineName_tempName _ _) ⟨pre, _, rfl, ⟨_, List.mem_map_of_mem hi⟩, covered_writes k cov true⟩
 
 private theorem temp_full {a : AState Ty} {k : Nat} {e : Ev Ty}
@@ -1312,7 +1307,7 @@ private theorem scope_full {a : AState Ty} {scopes : List (List String)}
   intro l t hm q hq
   obtain ⟨⟨x, u⟩, hx, he⟩ := List.mem_map.mp hm
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-  rw [binding_eq hq]
+  rw [bindingLoc_place hq]
   obtain ⟨sc, _, hsc⟩ := List.mem_flatMap.mp hx
   obtain ⟨y, _, hy⟩ := List.mem_filterMap.mp hsc
   split at hy <;> try contradiction
@@ -1614,19 +1609,6 @@ private theorem node_full (c : Ctx Ty) (val : Valuation) (initial store : Store)
       have isOwn := (killed ho hx htx movesOk hz eq).1
       exact Bool.noConfusion (machine.symm.trans (names x isOwn))
 
-
-omit [DecidableEq Ty] in
-private theorem end_or_earlier {α : Type} {xs : List α} {x : α} (h : x ∈ xs) :
-    x ∈ xs.dropLast ∨ xs.getLast? = some x := by
-  induction xs with
-  | nil => contradiction
-  | cons y ys ih =>
-    cases ys with
-    | nil => exact .inr (by rw [List.mem_singleton.mp h]; rfl)
-    | cons z zs =>
-      rcases List.mem_cons.mp h with rfl | h
-      · exact .inl (.head _)
-      exact (ih h).imp (fun hm => List.mem_cons_of_mem y hm) id
 
 private theorem ordinary_of_release {a : AState Ty} {es : List (Ev Ty)}
     (hf : nodeFormed c a es = true) {pair : Loc Ty × Ty}

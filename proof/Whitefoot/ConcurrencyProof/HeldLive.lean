@@ -205,32 +205,12 @@ theorem begun_atomic {o o' : ObjId} {h : Atomic} {seen : List (Held × Nat)} {ne
 
 /-! ## Handles before a row's control -/
 
-private theorem lookupSet {m : Machine P} {o q : ObjId} {ob : Obj} (ho : m.obj? o = some ob) (v : Obj) :
-    (m.setObj q v).obj? o = some (if o = q then v else ob) := by
-  let update := fun (p : ObjId × Obj) => if p.1 == q then (p.1, v) else p
-  have key : ((fun p : ObjId × Obj => p.1 == o) ∘ update) = (fun p => p.1 == o) := by
-    funext p
-    simp only [Function.comp_apply, update]
-    split <;> rfl
-  change ((m.objects.map update).find? (·.1 == o)).map (·.2) = _
-  rw [List.find?_map, key]
-  unfold Machine.obj? at ho
-  cases hf : m.objects.find? (·.1 == o) with
-  | none => simp [hf] at ho
-  | some p =>
-    obtain ⟨i, x⟩ := p
-    have hi : i = o := by simpa using List.find?_some hf
-    subst i
-    simp [hf] at ho
-    subst x
-    by_cases h : o = q <;> simp [update, h]
-
 theorem handles_setObj {m : Machine P} {w : ObjId} {ob : Obj} (found : m.obj? w = some ob) (v : Obj)
     (same : v.handles = ob.handles) (o : ObjId) :
     ((m.setObj w v).obj? o).map Obj.handles = (m.obj? o).map Obj.handles := by
   by_cases e : o = w
   · subst e
-    rw [lookupSet found v, found]
+    rw [Machine.obj?_setObj found v, found]
     simp [same]
   · rw [FrameStep.obj?_setObj_other m v e]
 

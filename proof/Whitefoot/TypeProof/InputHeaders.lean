@@ -46,7 +46,7 @@ theorem lookup_class {sc : NameScope} {u : NameUse} {r : DeclRef} {d : DeclView}
       · obtain ⟨_, _, e⟩ := List.mem_map.mp loc
         cases e
       · simp only [moduleCandidates] at mod
-        have orig := (PartTypes.candidate_mem _ _ [] mod).resolve_left (by simp)
+        have orig := (from_candidates (acc := []) mod).resolve_left (by simp)
         rcases List.mem_append.mp orig with ts | ex
         · obtain ⟨_, _, hc⟩ := List.mem_flatMap.mp ts
           obtain ⟨c', inside, e⟩ := List.mem_map.mp hc
@@ -68,36 +68,7 @@ theorem const_kind {k : Modules.DeclKind} (h : DeclClass.namedConst ∈ kindClas
 
 /-! ## The restricted inventory's declarations -/
 
-theorem lookup_some_mem {α β : Type} [BEq α] [LawfulBEq α] {k : α} {v : β} :
-    ∀ {l : List (α × β)}, l.lookup k = some v → (k, v) ∈ l
-  | [], h => by cases h
-  | (a, w) :: l, h => by
-    simp only [List.lookup] at h
-    split at h
-    · rename_i e
-      cases h
-      have same : k = a := by simpa using e
-      subst same
-      exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (lookup_some_mem h)
-
 variable {u0 : Modules.BoundUnit}
-
-/-- A declaration of a restricted record is one of the original record. -/
-theorem view_sub (S : SourceFormat p) {f : FileId} {d : DeclView}
-    (h : d ∈ ((read p m).program.view f).decls) : d ∈ (p.view f).decls := by
-  unfold Modules.Program.view at h
-  cases hl : (read p m).program.records.lookup f with
-  | none =>
-    rw [hl] at h
-    cases h
-  | some r =>
-    rw [hl] at h
-    have e : hit p f = some r := entries_hit p m (f, r) (lookup_some_mem hl)
-    rw [hit_eq S] at e
-    unfold Modules.Program.view
-    rw [e]
-    exact h
 
 theorem decls_sub (S : SourceFormat p) {k : ModId} {x : FileId × DeclView}
     (h : x ∈ moduleDecls (read p m).program k) : x ∈ moduleDecls p k := by

@@ -411,13 +411,6 @@ theorem binding_ok {xs : List TArg} (hit : stable sc ⟨u, v⟩ = some xs) :
   obtain ⟨m, done, _⟩ := complete (FullArguments.bound sc.p) sc u v (empty sc) ok
   exact ⟨m, done⟩
 
-/-- The scope `scopeOf` gives reads the declaration it was asked for. -/
-theorem scopeOf_decl {sc src : NameScope} {r : DeclRef} {b : DeclView} (h : scopeOf sc r b = some src) :
-    src.d = b := by
-  obtain ⟨⟨k0, g0⟩, _, e⟩ := Option.map_eq_some_iff.mp h
-  subst e
-  rfl
-
 /-- An indexed entry's value is one of the list's. -/
 theorem mem_of_indexed {α : Type} {xs : List α} {k : Nat} {a : α} (h : (k, a) ∈ Modules.indexed xs) :
     a ∈ xs :=

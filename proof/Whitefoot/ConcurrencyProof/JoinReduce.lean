@@ -345,14 +345,6 @@ private theorem noResults (y : StrandId) (reach : StrandReach) (done : Complete 
     simp only [dest]
     exact ih (fun x hx => done x (List.mem_cons_of_mem _ hx))
 
-private theorem dropActs (s : Store) (acts : List ActId) (a : ActId) :
-    a ∈ (acts.foldl Store.dropActivation s).acts ↔ a ∈ s.acts ∧ a ∉ acts := by
-  induction acts generalizing s with
-  | nil => simp
-  | cons b bs ih =>
-    rw [List.foldl_cons, ih]
-    simp [Store.dropActivation, and_assoc]
-
 private def keep (a : ActId) : Root → Bool
   | .binding b _ => b != a
   | _ => true
@@ -399,7 +391,7 @@ private theorem dropApart (s : Store) (ids : List StrandId) (p : Place)
         intro hb
         obtain ⟨z, hz, he⟩ := List.mem_map.mp hb
         exact sep z hz name (by rw [← he])
-      simp [Store.rootExists, dropActs, ne]
+      simp [Store.rootExists, drops_acts, ne]
     | _ => rfl
   · rw [dropRoots, ite_eq_left kept]
 
@@ -409,20 +401,6 @@ private theorem dropChild (s : Store) {z : StrandId} (hz : z ∈ ids) (name : St
   intro h
   have kept := List.all_eq_true.mp h (z, 0) (List.mem_map_of_mem hz)
   simp [keep] at kept
-
-private theorem lookupSet {y : StrandId} {t : Strand P} (found : m.strand? y = some st)
-    (id : t.id = y) : (m.setStrand t).strand? y = some t := by
-  unfold Machine.strand? at found ⊢
-  simp only [Machine.setStrand, id]
-  generalize m.strands = xs at found ⊢
-  induction xs with
-  | nil => simp at found
-  | cons a rest ih =>
-    by_cases he : a.id = y
-    · simp [he, id]
-    · have no : (a.id == y) = false := by simp [he]
-      simp only [List.map_cons, List.find?, no, Bool.false_eq_true, ite_false] at found ⊢
-      exact ih found
 
 variable {C : Type} [Code C P] {c : C} {env : Env} {y : StrandId} {b : MemberSite P}
 
@@ -490,7 +468,7 @@ private theorem join (avail : JoinAvailable c env T m y st b ids) :
       change ((n.emit y events).strands.find? (·.id == y)) = some st
       rw [finalFields.strands]
       exact avail.current
-    refine ⟨lookupSet current resumed.1, rfl, resumed.1, resumed.2.1, resumed.2.2,
+    refine ⟨FrameStep.strand?_setStrand_self _ resumed.1 current, rfl, resumed.1, resumed.2.1, resumed.2.2,
       finalFields.ended.trans avail.live, finalFields.members, ?_, ?_, ?_, ?_, ?_⟩
     · intro o
       change (n.emit y events).counts o = m.counts o
@@ -498,7 +476,7 @@ private theorem join (avail : JoinAvailable c env T m y st b ids) :
       rfl
     · intro a
       change a ∈ (acts.foldl Store.dropActivation (n.emit y events).store).acts ↔ _
-      rw [afterEvents, dropActs, kept.acts]
+      rw [afterEvents, drops_acts, kept.acts]
       rfl
     · intro z hz name
       change (acts.foldl Store.dropActivation (n.emit y events).store).root? (.binding (z, 0) name) = none

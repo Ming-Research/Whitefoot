@@ -347,12 +347,6 @@ theorem leaves (names : SourceNames c.body) (ha : Good a) (ls : List (Leaf Ty))
   obtain ⟨he, hl'⟩ := List.append_eq_nil_iff.mp he
   exact ⟨he, leaf hg names l (List.all_eq_true.mp hw l hl) hl'⟩
 
-omit [DecidableEq Ty] in
-theorem bound_live {x y : String} (h : x ∈ (a.bind y).live) : x ∈ a.live ∨ x = y := by
-  by_cases hy : y ∈ a.live
-  · exact .inl (by simpa [AState.bind, hy] using h)
-  · simpa [AState.bind, hy] using h
-
 /-- The only new live names are those the event writes whole. -/
 def Adds (a b : AState Ty) (xs : List String) := ∀ x ∈ b.live, x ∈ a.live ∨ x ∈ xs
 
@@ -362,7 +356,7 @@ theorem binders {bs : List (String × Nat)} (c : Ctx Ty) (a : AState Ty) :
   apply Joins.fold_inv (fun s : AState Ty => ∀ x ∈ s.live, x ∈ a.live ∨ x ∈ bs.map Prod.fst)
     (fun _ h => .inl h)
   rintro s ih ⟨y, i⟩ hy x hx
-  rcases bound_live hx with h | rfl
+  rcases Joins.sub_bind hx with h | rfl
   · rw [writeEffect_live] at h
     exact ih x h
   · exact .inr (List.mem_map.mpr ⟨_, hy, rfl⟩)
@@ -411,7 +405,7 @@ theorem call (names : SourceNames c.body) (ha : Good a)
     | none => exact .inl (hout ▸ (show x ∈ out.live from hx))
     | some y =>
       change x ∈ ((writeEffect c out (wholeOf y)).bind y).live at hx
-      rcases bound_live hx with hm | rfl
+      rcases Joins.sub_bind hx with hm | rfl
       · rw [writeEffect_live, hout] at hm
         exact .inl hm
       · exact .inr (by simp)
@@ -552,7 +546,7 @@ variable [DecidableEq Ty] {c : Ctx Ty}
 theorem Adds.bind (c : Ctx Ty) (a : AState Ty) (x : String) :
     Adds a ((writeEffect c a (wholeOf x)).bind x) [x] := by
   intro y hy
-  simpa only [writeEffect_live, List.mem_singleton] using bound_live hy
+  simpa only [writeEffect_live, List.mem_singleton] using Joins.sub_bind hy
 
 theorem reinit_whole {p : RPlace Ty} {x : String} (h : targetJudgment c a p = .reinit x) :
     p.wholeBinding = some x := by
@@ -577,7 +571,7 @@ theorem assignment (p : RPlace Ty) (src : Src Ty)
       intro y hy
       rw [reinit_whole ht]
       simp only [writeEffect_live] at hy
-      simpa only [Option.toList_some, List.mem_singleton] using bound_live hy
+      simpa only [Option.toList_some, List.mem_singleton] using Joins.sub_bind hy
     · exact Adds.of_live (writeEffect_live c st p)
   simp only [evTempReleases]
   split
@@ -671,7 +665,7 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
     simp only [evStep, popStep]
     split
     · exact Adds.same _ _
-    split <;> intro x hx <;> rcases bound_live hx with hm | rfl
+    split <;> intro x hx <;> rcases Joins.sub_bind hx with hm | rfl
     · rw [writeEffect_live, endWindowRefs_live] at hm
       exact .inl hm
     · exact .inr List.mem_cons_self

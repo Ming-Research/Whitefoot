@@ -599,9 +599,9 @@ theorem bind_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
     have pQ := hQ.enter locQ fresh
     have pP := hP.enter loc fresh
     have cov := entry_cov fmt kb
-    rw [BindingProjection.scopeOf_decl loc] at cov
+    rw [FullArguments.scopeOf_decl loc] at cov
     have appEq := application_onto look fmt sp kb
-    rw [BindingProjection.scopeOf_decl loc] at appEq
+    rw [FullArguments.scopeOf_decl loc] at appEq
     cases ((bindingShapes (FullArguments.bound sc.p) sc r b).run []).toOption with
     | none => exact Twin.ret _ fun _ e => by cases e
     | some x =>

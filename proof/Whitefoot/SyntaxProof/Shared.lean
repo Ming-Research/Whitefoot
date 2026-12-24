@@ -297,4 +297,94 @@ theorem formTokens_cons (F pos b : Nat) (rest : Bytes) : formTokens (F + 1) pos 
       | .ok ts => .ok ({ shape, text := asciiText ((b :: rest).take n), start := pos, stop := pos + n } :: ts)
       | .error e => .error e := rfl
 
+/-- In a list without duplicates made by `eraseDups`, the index of the
+element at a position is that position. -/
+theorem listIndex_eraseDups {α : Type} [BEq α] [LawfulBEq α] :
+    ∀ (n : Nat) (l : List α), l.length ≤ n → ∀ (i : Nat) (x : α), l.eraseDups[i]? = some x →
+      listIndex x l.eraseDups = i := by
+  intro n
+  induction n with
+  | zero =>
+    intro l hl i x h
+    rw [List.eq_nil_of_length_eq_zero (Nat.le_zero.mp hl)] at h
+    simp at h
+  | succ n ih =>
+    intro l hl i x h
+    cases l with
+    | nil => simp at h
+    | cons a as =>
+      rw [List.eraseDups_cons] at h ⊢
+      cases i with
+      | zero =>
+        have hax : a = x := by simpa using h
+        rw [← hax]
+        simp only [listIndex]
+        rw [ite_eq_left (beq_self_eq_true a)]
+      | succ i =>
+        rw [List.getElem?_cons_succ] at h
+        have hmem := List.mem_of_getElem? h
+        simp only [List.mem_eraseDups, List.mem_filter] at hmem
+        have hxa : (x == a) = false := by
+          cases hb : (x == a)
+          · rfl
+          · have h2 := hmem.2
+            rw [hb] at h2
+            exact absurd h2 (by decide)
+        have hne : ¬ ((x == a) = true) := by
+          rw [hxa]
+          decide
+        simp only [listIndex]
+        rw [ite_eq_right hne]
+        have hlen : (as.filter fun b => !b == a).length ≤ n := by
+          have := List.length_filter_le (fun b => !b == a) as
+          simp only [List.length_cons] at hl
+          omega
+        rw [ih _ hlen i x h]
+
+/-- The terminal at a position of the grammar's terminals has that position
+as its index. -/
+theorem termIndex_of_getElem? {i : Nat} {x : Terminal} (h : grammarTerms[i]? = some x) : termIndex x = i := by
+  first
+  | exact listIndex_eraseDups _ _ (Nat.le_refl _) i x h
+  | (unfold termIndex grammarTerms at *; exact listIndex_eraseDups _ _ (Nat.le_refl _) i x h)
+
+/-- An external predicate of the grammar is in `externalIndices` with its
+index. -/
+theorem mem_externalIndices {x : Terminal} (hm : x ∈ grammarTerms)
+    (hx : x ∈ [Terminal.digits, .ident, .typeid, .label, .opname, .literal, .string]) :
+    (x, termIndex x) ∈ externalIndices := by
+  unfold externalIndices
+  rw [List.mem_filterMap]
+  refine ⟨x, hx, ?_⟩
+  have hc : grammarTerms.contains x = true := List.contains_iff_mem.mpr hm
+  show (if grammarTerms.contains x = true then some (x, termIndex x) else none) = some (x, termIndex x)
+  rw [ite_eq_left hc]
+
+/-- An external predicate a token satisfies is among its lookahead symbols. -/
+theorem ext_mem {t : Tok} {x : Terminal} {i : Nat} (hm : x ∈ grammarTerms)
+    (hx : x ∈ [Terminal.digits, .ident, .typeid, .label, .opname, .literal, .string])
+    (hs : satisfies t x = true) (hidx : termIndex x = i) :
+    i ∈ externalIndices.filterMap (fun (x, j) => if satisfies t x then some j else none) := by
+  rw [List.mem_filterMap]
+  refine ⟨(x, i), by rw [← hidx]; exact mem_externalIndices hm hx, ?_⟩
+  show (if satisfies t x = true then some i else none) = some i
+  rw [ite_eq_left hs]
+
+/-- Each terminal of the grammar a token satisfies is among its lookahead
+symbols. -/
+theorem tokSats_complete {t : Tok} {i : Nat} (hi : i < eofIndex)
+    (hs : satisfies t (termsArray.getD i default) = true) : i ∈ tokSats t := by
+  have hl : i < grammarTerms.length := hi
+  obtain ⟨x, hx⟩ : ∃ x, grammarTerms[i]? = some x := ⟨_, List.getElem?_eq_getElem hl⟩
+  rw [termsArray_getD hx] at hs
+  have hidx : termIndex x = i := termIndex_of_getElem? hx
+  have hm : x ∈ grammarTerms := List.mem_of_getElem? hx
+  simp only [tokSats, List.mem_append]
+  rcases x with s | _ | _ | _ | _ | _ | _ | _
+  · left
+    have hts : t.text = s := by simpa [satisfies] using hs
+    rw [hts, hidx, ite_eq_left hi]
+    exact List.mem_singleton_self i
+  all_goals exact Or.inr (ext_mem hm (by simp) hs hidx)
+
 end Kernel

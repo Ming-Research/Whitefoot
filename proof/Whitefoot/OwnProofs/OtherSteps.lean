@@ -686,7 +686,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
       refine opened agree (fun held root => result_quiet law agree decl lands root) (fun z hz => ?_) (fun z hz => ?_)
         keptIn
       · exact RowOwners.mem_bind _ (by rw [writeEffect_live]; exact hz)
-      · have more := RowOwners.sub_bind hz
+      · have more := Joins.sub_bind hz
         rw [writeEffect_live] at more
         exact more
     -- the result is installed at the place

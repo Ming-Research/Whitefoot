@@ -89,21 +89,6 @@ private theorem slots {start : Nat} {xs : Parts}
       · rw [other hi] at h
         exact h.1
 
-private theorem child_size {xs : Parts} {v : Owned} (get : xs.get? i = some (some v)) :
-    v.size < xs.size := by
-  induction i generalizing xs with
-  | zero =>
-    cases xs <;> simp [Parts.get?] at get
-    subst v
-    simp only [Parts.size]
-    omega
-  | succ i ih =>
-    cases xs <;> simp [Parts.get?] at get
-    all_goals
-      have := ih get
-      simp only [Parts.size]
-      omega
-
 /-- If the result is a slot itself its occupancy follows from the saved
 position. For a deeper result the exemption never hid occupancy. -/
 private theorem window {hp tag a b c sh st xs rest}
@@ -380,7 +365,7 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
             simp [RowEdit.route, outer, el, get, part]
           have child : s.get? (q.below [i]) = some (.owned v) := by
             simp [ov_get_below get, Owned.at?, value]
-          have limit := Nat.lt_of_lt_of_le (child_size value) size
+          have limit := Nat.lt_of_lt_of_le (Parts.size_get _ _ _ value) size
           have restore (fs : List Ty) (atField : fs[i]? = some a)
               (old : partsFitF (fitsF tc n) ((i :: rest) :: ps) 0 fs xs = true) :
               partsFitF (fitsF tc n) ps 0 fs xs = true := by
@@ -477,7 +462,7 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                 rw [value]
                 intro prior
                 have limit : v.size < n := by
-                  have := child_size value
+                  have := Parts.size_get _ _ _ value
                   simp only [Parts.size, Owned.size] at size
                   omega
                 apply Bool.or_eq_true_iff.mpr

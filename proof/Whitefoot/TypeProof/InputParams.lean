@@ -278,21 +278,6 @@ theorem nominalsFrom_mem {ms : List ModId} {decls : ModId → List (FileId × De
 
 variable {p : Modules.Program}
 
-/-- A declaration of a record of a module's input is one of the program's. -/
-theorem read_view_decls (hs : SourceFormat p) (m : ModId) (x : FileId) {d : DeclView}
-    (h : d ∈ ((read p m).program.view x).decls) : d ∈ (p.view x).decls := by
-  unfold Modules.Program.view at h ⊢
-  cases e : (read p m).program.records.lookup x with
-  | none =>
-    rw [e] at h
-    first | cases h | simp at h
-  | some r =>
-    rw [e] at h
-    have hit : hit p x = some r := entries_hit p m (x, r) (FullArguments.stored e)
-    rw [hit_eq hs] at hit
-    rw [hit]
-    exact h
-
 theorem whole_params {pr : Modules.Params} {l3 : L3Params} (hs : SourceFormat p) :
     FieldParams (Inventory.ofProgram pr l3 p) :=
   fieldParams_ofNominals hs.shape fun x hx => by
@@ -301,7 +286,7 @@ theorem whole_params {pr : Modules.Params} {l3 : L3Params} (hs : SourceFormat p)
 
 theorem input_params {pr : Modules.Params} {l3 : L3Params} (hs : SourceFormat p) (m : ModId) :
     FieldParams ((read p m).inventory pr l3) :=
-  fieldParams_ofNominals (fun f d h => hs.shape f d (read_view_decls hs m f h)) <| by
+  fieldParams_ofNominals (fun f d h => hs.shape f d (view_sub hs h)) <| by
     rintro ⟨n, f, d⟩ hx
     unfold ModuleInput.nominals at hx
     have hd := (nominalsFrom_mem hx).2

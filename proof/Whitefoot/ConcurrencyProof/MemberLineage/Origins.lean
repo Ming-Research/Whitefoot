@@ -263,4 +263,14 @@ theorem mapped (t : Strand P) (x : StrandId) (xs : List (Strand P)) :
       · have miss : (a.id == x) = false := by simp [hit]
         simp [same, miss]
 
+/-- No step leaves an ended machine, so every machine on a path to an
+unended endpoint is unended. This excludes the host's termination. -/
+theorem openOfReaches {C : Type} [Code C P] {c : C} {env : Env} {u v : Machine P} (path : Reaches c env u v) (running : v.ended = none) :
+    u.ended = none := by
+  cases h : u.ended with
+  | none => rfl
+  | some _ =>
+    rw [reaches_from_ended path (by simp [h]), h] at running
+    cases running
+
 end Kernel.Lineage

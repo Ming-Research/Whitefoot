@@ -467,13 +467,6 @@ theorem positionWords_below (projected : Bool) (base : Path) (ty : σ.Ty) (w : O
   | interval => exact fun _ h => nomatch h
   | _ => exact layoutWords_below projected base ty w _
 
-/-- `words_split`, with the words themselves. -/
-theorem words_divide {D D' R R' : List ObservedPart} {m m' : ObservedPart} (hD : ∀ p ∈ D, p.descriptor = true)
-    (hD' : ∀ p ∈ D', p.descriptor = true) (hm : m.descriptor = false) (hm' : m'.descriptor = false)
-    (h : D ++ m :: R = D' ++ m' :: R') : D = D' ∧ m = m' ∧ R = R' := by
-  obtain ⟨rfl, rfl⟩ := words_split D D' hD hD' hm hm' h
-  exact ⟨List.append_cancel_right h, rfl, rfl⟩
-
 theorem slotTail_divide {base : Path} {D D' R R' : List ObservedPart} {s s' : Option Nat}
     {c c' : Nat → List ObservedPart} (hD : ∀ p ∈ D, p.descriptor = true) (hD' : ∀ p ∈ D', p.descriptor = true)
     (h : D ++ slotTail base s c ++ R = D' ++ slotTail base s' c' ++ R') :
@@ -483,18 +476,18 @@ theorem slotTail_divide {base : Path} {D D' R R' : List ObservedPart} {s s' : Op
   | none =>
     cases s' with
     | none =>
-      obtain ⟨h1, _, _⟩ := words_divide hD hD' rfl rfl h
+      obtain ⟨h1, _, _⟩ := split_desc _ _ _ _ _ _ hD hD' rfl rfl h
       exact ⟨h1, rfl, fun _ h => nomatch h⟩
     | some k' =>
-      obtain ⟨_, h2, _⟩ := words_divide hD hD' rfl rfl h
+      obtain ⟨_, h2, _⟩ := split_desc _ _ _ _ _ _ hD hD' rfl rfl h
       exact nomatch congrArg ObservedPart.number h2
   | some k =>
     cases s' with
     | none =>
-      obtain ⟨_, h2, _⟩ := words_divide hD hD' rfl rfl h
+      obtain ⟨_, h2, _⟩ := split_desc _ _ _ _ _ _ hD hD' rfl rfl h
       exact nomatch congrArg ObservedPart.number h2
     | some k' =>
-      obtain ⟨h1, h2, h3⟩ := words_divide hD hD' rfl rfl h
+      obtain ⟨h1, h2, h3⟩ := split_desc _ _ _ _ _ _ hD hD' rfl rfl h
       have hk : k = k' := Int.ofNat.inj (Option.some.inj (congrArg ObservedPart.number h2))
       subst hk
       refine ⟨h1, rfl, fun j hj => ?_⟩
@@ -778,7 +771,7 @@ theorem observe_divides : ∀ o : ObservationPath, NoGroup o →
     | every =>
       rw [step_every, step_every] at h ⊢
       rw [List.append_assoc, List.append_assoc] at h
-      obtain ⟨h1, h2, h3⟩ := words_divide (layoutWords_descriptor false base ty a _)
+      obtain ⟨h1, h2, h3⟩ := split_desc _ _ _ _ _ _ (layoutWords_descriptor false base ty a _)
         (layoutWords_descriptor false base ty b _) rfl rfl h
       have hc : countOf σ false ty a = countOf σ false ty b := congrArg ObservedPart.number h2
       rw [hc] at h3
@@ -790,7 +783,7 @@ theorem observe_divides : ∀ o : ObservationPath, NoGroup o →
     | measure m =>
       rw [step_measure, step_measure] at h ⊢
       rw [List.append_assoc, List.append_assoc] at h
-      obtain ⟨h1, h2, _⟩ := words_divide (layoutWords_descriptor false base ty a _)
+      obtain ⟨h1, h2, _⟩ := split_desc _ _ _ _ _ _ (layoutWords_descriptor false base ty a _)
         (layoutWords_descriptor false base ty b _) rfl rfl h
       rw [h1, h2]
     | missing => rw [observe_missing, observe_missing]
@@ -995,7 +988,7 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
       have hdiv := observe_divides (σ := σ) idx o hd
       have hk := below (noGroup_divides hd)
       rw [step_every, step_every] at h ⊢
-      obtain ⟨h1, h2, h3⟩ := words_divide (layoutWords_descriptor projected base ty _ _)
+      obtain ⟨h1, h2, h3⟩ := split_desc _ _ _ _ _ _ (layoutWords_descriptor projected base ty _ _)
         (layoutWords_descriptor projected base ty _ _) rfl rfl h
       have hn : countOf σ projected ty (some a) = countOf σ projected ty (some b) := congrArg ObservedPart.number h2
       have hw : layoutWords σ projected base ty (some c) (.measure "len") =
@@ -1044,22 +1037,22 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
         cases hkb : positionsOf σ idx projected ty (some b) sel with
         | none =>
           rw [hkb] at h
-          obtain ⟨h1, _, _⟩ := words_divide ha hb rfl rfl h
+          obtain ⟨h1, _, _⟩ := split_desc _ _ _ _ _ _ ha hb rfl rfl h
           rw [(hw h1).1, (hw h1).2]
         | some l' =>
           rw [hkb] at h
-          obtain ⟨_, h2, _⟩ := words_divide ha hb rfl rfl h
+          obtain ⟨_, h2, _⟩ := split_desc _ _ _ _ _ _ ha hb rfl rfl h
           exact nomatch congrArg ObservedPart.typed h2
       | some l =>
         rw [hka] at h hw
         cases hkb : positionsOf σ idx projected ty (some b) sel with
         | none =>
           rw [hkb] at h
-          obtain ⟨_, h2, _⟩ := words_divide ha hb rfl rfl h
+          obtain ⟨_, h2, _⟩ := split_desc _ _ _ _ _ _ ha hb rfl rfl h
           exact nomatch congrArg ObservedPart.typed h2
         | some l' =>
           rw [hkb] at h
-          obtain ⟨h1, _, h3⟩ := words_divide ha hb rfl rfl h
+          obtain ⟨h1, _, h3⟩ := split_desc _ _ _ _ _ _ ha hb rfl rfl h
           rw [(hw h1).1, (hw h1).2]
           dsimp only
           have he := group_divides
@@ -1077,7 +1070,7 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
         rw [hh.2]
       | false =>
         rw [step_measure, step_measure] at h ⊢
-        obtain ⟨h1, _, _⟩ := words_divide (layoutWords_descriptor false base ty _ _)
+        obtain ⟨h1, _, _⟩ := split_desc _ _ _ _ _ _ (layoutWords_descriptor false base ty _ _)
           (layoutWords_descriptor false base ty _ _) rfl rfl h
         obtain ⟨hs, hw⟩ := layout_mix laws hm hh base ty _ _ h1
         rw [hw]

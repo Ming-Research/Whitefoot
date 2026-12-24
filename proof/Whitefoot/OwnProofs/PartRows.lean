@@ -273,7 +273,7 @@ theorem literal_init_goes {x : String} {src : Src Ty} {e : Ev Ty}
     have all : (nodeAccesses d.widths d.context d.input d.node.evs).length = 1 + 1 := by
       rw [form, show [Ev.init x src, e] = [.init x src] ++ [e] from rfl]
       unfold nodeAccesses at first ⊢
-      rw [nodeAccessesFrom_append, first, List.length_append]
+      rw [RowOwners.nodeAccessesFrom_append, first, List.length_append]
       simp only [nodeAccessesFrom, List.append_nil, List.length_singleton]
       exact congrArg (1 + ·) single
     omega
@@ -405,7 +405,7 @@ theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
     rw [form, show [Ev.select (.use (wholeOf y) .move) v [(x, i)] [], e] =
       [.select (.use (wholeOf y) .move) v [(x, i)] []] ++ [e] from rfl]
     unfold nodeAccesses
-    rw [nodeAccessesFrom_append]
+    rw [RowOwners.nodeAccessesFrom_append]
     simp only [nodeAccessesFrom, List.append_nil]
     rfl
   rcases (by omega : d.made = 0 ∨ d.made = 1 ∨ d.made = 2 ∨ 3 ≤ d.made) with none_ | one | two | more

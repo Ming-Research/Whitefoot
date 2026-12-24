@@ -190,5 +190,28 @@ theorem frozenEvents (reach : Reaches c env (Machine.start c) a) (path : Reaches
   rw [this] at live
   cases live
 
+/-- A dead object stays dead along every path. -/
+theorem deadAlong (roots : ObjectRootSteps) {env' : Env} {a x y : Machine P} {o : ObjId}
+    (reach : Reaches c env (Machine.start c) a) (pa : Reaches c env' a x)
+    (q : Reaches c env' x y) (dead : (x.obj? o).all Obj.live = false) :
+    (y.obj? o).all Obj.live = false := by
+  induction q with
+  | refl => exact dead
+  | step u u' w src step rest ih =>
+    have d := (roots C P c env env' a u u' src o reach pa step).2.1 dead
+    exact ih (Reaches.append pa (.step u u' u' src step (.refl u'))) d
+
+/-- An object that is not dead at the end of a path is not dead on it. -/
+theorem liveBack (roots : ObjectRootSteps) {env' : Env} {a x y : Machine P} {o : ObjId}
+    (reach : Reaches c env (Machine.start c) a) (pa : Reaches c env' a x)
+    (q : Reaches c env' x y) (live : (y.obj? o).all Obj.live = true) :
+    (x.obj? o).all Obj.live = true := by
+  have dead : (x.obj? o).all Obj.live = true := by
+    cases hb : (x.obj? o).all Obj.live
+    · have := deadAlong roots reach pa q hb
+      exact absurd (this.symm.trans live) (by decide)
+    · rfl
+  exact dead
+
 end ObjectPlaces
 end Kernel

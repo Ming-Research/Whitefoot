@@ -102,7 +102,7 @@ theorem lexical (dom : u.domain = .lexical) (adm : u.admits = [.function, .fnPar
     · obtain ⟨_, _, he⟩ := List.mem_map.mp loc
       cases he
     simp only [moduleCandidates, NameDomain.moduleDomains, List.append_nil] at moduleCand
-    have orig := (PartTypes.candidate_mem _ _ [] moduleCand).resolve_left (by simp)
+    have orig := (from_candidates (acc := []) moduleCand).resolve_left (by simp)
     obtain ⟨dst, ht, hc⟩ := List.mem_flatMap.mp orig
     obtain ⟨cl, hcl, he⟩ := List.mem_map.mp hc
     obtain ⟨same, cls⟩ := Found.target.inj he

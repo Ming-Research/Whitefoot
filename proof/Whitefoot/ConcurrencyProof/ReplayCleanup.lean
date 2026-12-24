@@ -300,7 +300,7 @@ theorem quietRun [Code C P] {c : C} {env : Env} {y : StrandId} {inside : Machine
   | refl => exact fun _ quiet => quiet
   | step x₁ _ _ here move _ ih =>
     intro pre quiet
-    exact ih (ReplayControl.snoc pre here move) (quietStep quiet (rowsAt x₁ pre) move)
+    exact ih (StepsAlone.snoc pre here move) (quietStep quiet (rowsAt x₁ pre) move)
 
 /-! ## One step of the starter's cleanup of an older object -/
 
@@ -534,16 +534,6 @@ theorem cleanup_some {m : Machine P} {p : Place} {o : ObjId} (h : m.cleanupObjec
       exact key _ hc
     · cases h
 
-/-- What a machine owes as cleanup stays owed across a step that keeps
-every object's progress. -/
-theorem cleanup_kept {m n : Machine P} (life : OtherStep.Life m n) {p : Place} {o : ObjId}
-    (h : m.cleanupObject? p = some o) : n.cleanupObject? p = some o := by
-  obtain ⟨ob, hob, dead, zero, rfl⟩ := cleanup_some h
-  obtain ⟨ob', hob', dead', zero', kind⟩ := clean_kept life hob dead zero
-  have eqp : (⟨ob.kind.root o, []⟩ : Place) = ⟨ob'.kind.root o, []⟩ := by rw [kind]
-  rw [eqp]
-  exact cleanup_clean hob' dead' zero'
-
 /-- An event that released an object's root stays one as the trace grows
 and every object keeps its progress. -/
 theorem releaseAt_kept {m n : Machine P} (life : OtherStep.Life m n) {es : List Event}
@@ -566,7 +556,7 @@ theorem releaseAt_kept {m n : Machine P} (life : OtherStep.Life m n) {es : List 
       cases h
     | some o =>
       rw [hc] at h
-      rw [cleanup_kept life hc]
+      rw [ChildEvents.cleanup_life life hc]
       exact h
   · cases h
 
@@ -851,7 +841,7 @@ theorem agrees (C : Cleaned w w₁ x pend) {p : Place}
       have alive := kept o (by rw [eq]; cases ob.kind <;> simp [ObjKind.root]) ob found
       rw [dead] at alive
       cases alive
-    exact ReplayEdits.agrees_of_root (Store.root?_setRoot_other _ _ ne) (ReplayEdits.rootExists_acts rfl _)
+    exact PlaceFrame.by_root (ReplayEdits.rootExists_acts rfl _) (Store.root?_setRoot_other _ _ ne)
 
 end Cleaned
 
@@ -1029,7 +1019,7 @@ theorem leadStep (held : SoloHeldObjectsLive)
   have memX : x ∈ s.pending := by rw [owes]; exact List.mem_cons_self
   obtain ⟨nn, e, pend, hstep, stepW, lookS₁, counts₁, acts₁, cleaned⟩ :=
     cleanupStep F lookS sActive owes (quietAt given path s lookS x memX) (program_replayed skip)
-  have path₁ := ReplayControl.snoc path inside stepW
+  have path₁ := StepsAlone.snoc path inside stepW
   have F₁ := ReplaySides.soloFacts given.facts birth given.ready.live (ReplayControl.starterPath given path₁)
   obtain ⟨sK, lookK, _, holdK, roK⟩ := ReplayControl.keepsAt given path
   obtain rfl : s = sK := Option.some.inj (lookS.symm.trans lookK)
@@ -1143,7 +1133,7 @@ theorem leadingAux (held : SoloHeldObjectsLive)
       | false =>
         obtain ⟨w₁, s₁, inside, stepW, pos₁, lookS₁, cover₁, less⟩ :=
           leadStep held given path pos look active lookS hp rep cover
-        obtain ⟨w₂, path₂, pos₂, rest₂⟩ := ih w₁ s₁ (ReplayControl.snoc path inside stepW) pos₁ lookS₁
+        obtain ⟨w₂, path₂, pos₂, rest₂⟩ := ih w₁ s₁ (StepsAlone.snoc path inside stepW) pos₁ lookS₁
           (fun k hk => cover k (cover₁ k hk)) (by omega)
         exact ⟨w₂, .step _ _ _ inside stepW path₂, pos₂, rest₂⟩
 
@@ -1221,7 +1211,7 @@ theorem alone (held : SoloHeldObjectsLive)
   have objEq : ∀ k, u₀.obj? k = u.obj? k := fun k => by unfold Machine.obj?; rw [objects₀]
   have owesT : OtherStep.Owes u t := owesSame objEq (F₀.inv.owes t (List.mem_of_find?_eq_some look₀'))
   have liveU := ReplaySides.childHeld held given pos.begun look active
-  have begun₁ := ReplayControl.snoc pos.begun trivial step
+  have begun₁ := StepsAlone.snoc pos.begun trivial step
   obtain ⟨nn, e, hstep, rfl⟩ := ReplaySteps.pendingNext step look hp
   have memX : x ∈ t.pending := by rw [hp]; exact List.mem_cons_self
   have keptOf : ∀ t₁ : Strand P, (commit nn e).strand? z = some t₁ → t₁.reach = t.reach →
@@ -1319,7 +1309,7 @@ theorem alone (held : SoloHeldObjectsLive)
       rcases rootKind with h' | h' | h' <;> rw [h'] at h <;> cases h
     have hg₀ : u₀.store.root? (ob.kind.root o) = some held' := (agree₀ ⟨ob.kind.root o, []⟩ notBinding).trans hg
     obtain ⟨n₀, e₀, hstep₀, stepW₀⟩ := owedExists F₀.live look₀' active hp F₀.defined
-    have F₀' := ReplaySides.soloFacts given.facts birth given.ready.live (ReplayControl.snoc path₀ trivial stepW₀)
+    have F₀' := ReplaySides.soloFacts given.facts birth given.ready.live (StepsAlone.snoc path₀ trivial stepW₀)
     obtain ⟨safe₀, _⟩ := safeAlong path₀ (birthSafe birth).1 (birthSafe birth).2
     have apart : ∀ x, z <+: x.1 → x ∉ ReplayOwed.walked walk held' := fun x hx =>
       ReplayOwed.walkApart look₀' hstep₀ safe₀.ids safe₀.1.1 F₀.counted F₀'.counted F₀.inv.dead hg₀
@@ -1565,7 +1555,7 @@ theorem matched (held : SoloHeldObjectsLive) (release : MemberReplayRelease)
     have copiesKept : b.cells ≠ [] → a ≠ (z, 0) := by
       intro ne eq
       subst eq
-      refine ne (keepsFirst given (ReplayControl.snoc pos.begun trivial step)
+      refine ne (keepsFirst given (StepsAlone.snoc pos.begun trivial step)
         (ReplayControl.remaining_next pos.remaining step given.input.complete) fun mem => ?_)
       have h' : (commit nn₁ e₁).store.acts = u.store.acts.filter (· != (z, 0)) := by
         have h := ReplaySteps.dropStepActs hstep

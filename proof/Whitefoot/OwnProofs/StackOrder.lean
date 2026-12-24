@@ -794,28 +794,6 @@ private theorem copied {c : Ctx Ty} {val : Valuation} {entry store : Store} {act
       simp only [hg, Bool.and_eq_true, beq_iff_eq] at hv
       exact ⟨x, rfl, acc, hacc, ne, v, hg, hv.1, hv.2⟩
 
-omit [DecidableEq Ty] in
-/-- An access of a step is at a place one of its node's locations selects. -/
-theorem matched_static {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
-    {dests : List Place} :
-    ∀ {accs : List Access} {statics : List (SAccess Ty)} {before : Nat → Option Store},
-      accessesMatch tc val entry before act dests accs statics = true → ∀ acc ∈ accs,
-        ∃ sa ∈ statics, ∃ now, accessMatches tc val entry now act dests acc sa = true := by
-  intro accs
-  induction accs with
-  | nil => intro _ _ _ acc hm; cases hm
-  | cons x xs ih =>
-    intro statics before h acc hm
-    cases statics with
-    | nil => simp [accessesMatch] at h
-    | cons y ys =>
-      simp only [accessesMatch, Bool.and_eq_true] at h
-      rcases List.mem_cons.mp hm with rfl | hm
-      · obtain ⟨now, _, hn⟩ := any_witness h.1
-        exact ⟨y, List.mem_cons_self, now, hn⟩
-      · obtain ⟨sa, hs, now, hn⟩ := ih h.2 acc hm
-        exact ⟨sa, List.mem_cons_of_mem _ hs, now, hn⟩
-
 /-- Only consumption of a prepared argument can supply a copy. -/
 private theorem transfer_source {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {dests : List Place} {c : Ctx Ty} {st0 : AState Ty} {f n : Nat} {sa : SAccess Ty} {acc : Access}
@@ -1473,14 +1451,6 @@ theorem complete_store {sid : StrandId} (os : List ObjId) :
         simp only [completeStatement, h1, h2, Except.ok.injEq, Prod.mk.injEq] at ok
         rw [← ok.1, ih h2, endHandle_store h1, Machine.emit_store]
 
-theorem begin_store {m u : Machine P} {sid : StrandId} {o : ObjId}
-    (ok : beginStatement m sid o = .ok u) : u.store = m.store := by
-  simp only [beginStatement] at ok
-  repeat' split at ok
-  all_goals first
-    | (cases ok; done)
-    | (cases ok; rw [Machine.emit_store] <;> rfl)
-
 /-- A release empties the place it takes and writes nothing else. -/
 theorem release_put {m u : Machine P} {pend : List Pending} {p : Place} {walk : Owned → List ObjId}
     {sid : StrandId} (hr : Kernel.release walk m sid p = .ok (u, pend)) :
@@ -1813,7 +1783,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     · split at hc
       · rename_i m₃ he
         cases hc
-        refine ⟨by simp only [Machine.setStrand_store]; rw [begin_store he]; exact refs, ?_⟩
+        refine ⟨by simp only [Machine.setStrand_store]; rw [ReleaseOwners.begin_store he]; exact refs, ?_⟩
         rw [Strands.setStrand_strands, OwnStep.begin_strands he]
         exact stacks_set hM1s old (sx'.congr rfl rfl)
       · cases hc

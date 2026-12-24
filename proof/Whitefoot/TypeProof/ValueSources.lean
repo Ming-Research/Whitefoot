@@ -99,7 +99,7 @@ theorem Supply.argument (facts : Supply pr l3 p start Q C) (reach : Reachable pr
     (defined : Defined pr l3 p i.fn sc) (items : Scope.Items sc (Inventory.ofProgram pr l3 p))
     (used : ArgumentUse sc s a) (proj : typePart a = some t) : InstanceType pr l3 p Q sc i t := by
   have kinds := facts.kinds reach (.inl defined)
-  obtain ⟨b, sub⟩ := substitute_exists kinds (items.full s a used)
+  obtain ⟨b, sub⟩ := RootArguments.substitute_exists kinds (items.full s a used)
   exact facts.supplied reach kinds (items.valid s a used t proj)
     (.written sc s a defined (.inr used) sub) proj sub
 
@@ -385,7 +385,7 @@ theorem Reading.headerType (reading : Reading pr l3 p sc) (facts : Supply pr l3 
   · have sig : SignatureItem sc a :=
       .inr ⟨x.ty, List.mem_append_left _ (List.mem_map.mpr ⟨x, mem, rfl⟩), item⟩
     have dom := reading.items.valid _ _ used u part
-    obtain ⟨arg, sub⟩ := substitute_exists kinds (reading.items.full _ _ used)
+    obtain ⟨arg, sub⟩ := RootArguments.substitute_exists kinds (reading.items.full _ _ used)
     exact facts.supplied reach kinds dom (.inferred _ (.signature sc a arg hb sig sub)) part sub
 
 theorem Reading.written (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
@@ -472,7 +472,7 @@ theorem Reading.constant (reading : Reading pr l3 p sc) (facts : Supply pr l3 p 
       unfold header
       rw [noParams]
       rfl
-    obtain ⟨b, sub⟩ := substitute_exists kinds (others.items.full _ _ used)
+    obtain ⟨b, sub⟩ := RootArguments.substitute_exists kinds (others.items.full _ _ used)
     have part := (argumentSubstitution _ _ _ sub).2
     rw [proj] at part
     have openScope : Scoped ([] : List Ty).length ([] : List CArg).length u :=
@@ -749,7 +749,7 @@ theorem Reading.sourceCall (reading : Reading pr l3 p sc) (facts : Supply pr l3 
     | self => trivial
     | function _ _ x _ hx hb => exact reading.items.full _ _ (uses x hx) _ hb
   have kinds := facts.kinds reach (.inl defined)
-  obtain ⟨b, sub⟩ := substitute_exists kinds full
+  obtain ⟨b, sub⟩ := RootArguments.substitute_exists kinds full
   have sub' := sub
   rw [substitute] at sub'
   obtain ⟨ys, sublist, rfl⟩ := Option.map_eq_some_iff.mp sub'

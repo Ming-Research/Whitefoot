@@ -561,7 +561,7 @@ theorem applicationSlots_ok (L : Lookups pr l3 p m) (fmt : SourceFormat p) {sc :
   · unfold applicationSlots
     rw [constSteps_onto L fmt h pt items (head + 1) cov, EntryChange.indexedMap, List.filterMap_map,
       List.map_filterMap]
-    refine filterMap_congr_mem fun x hx => ?_
+    refine EntryChange.filterMap_agree fun x hx => ?_
     obtain ⟨j, step⟩ := x
     exact stepSlot_onto L fmt h pt parent root head ps j (kept j step hx)
   · intro s hs

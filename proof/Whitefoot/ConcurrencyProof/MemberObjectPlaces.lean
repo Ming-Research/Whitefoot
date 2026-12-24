@@ -231,17 +231,6 @@ private theorem Away.write {reach : StrandReach} (h : Away r reach.holding) :
   · simp at mem
   · exact h x hx mem
 
-private theorem putOther {p : Place} {w : Option Held} {a b : Store}
-    (put : a.put p w = some b) (ne : r ≠ p.root) : b.root? r = a.root? r := by
-  unfold Store.put at put
-  split at put
-  · cases put
-    exact Store.root?_setRoot_other _ _ ne
-  · split at put <;> try contradiction
-    all_goals
-      obtain ⟨_, _, rfl⟩ := rel_map_some put
-      exact Store.root?_setRoot_other _ _ ne
-
 private theorem dropRoot (h : RootTarget o r) (a : Store) (act : ActId) :
     (a.dropActivation act).root? r = a.root? r := by
   unfold Store.dropActivation Store.root?
@@ -483,7 +472,7 @@ private theorem Quiet.write {hs : List ObjId} {p : Place} {w : Held}
   cases h
   have ne : r ≠ p.root := target.other away (Bool.and_eq_true_iff.mp ok).2
     (by simp) rfl
-  apply (Quiet.store store (putOther put ne)).trans
+  apply (Quiet.store store (Store.put_root_other put ne)).trans
   apply Quiet.emit
   unfold EvKind.ofWrite RowEvent.ofWrite
   split <;> simp [NoWrite, RowEvent.toEvKind, Ne.symm ne]
@@ -599,7 +588,7 @@ private theorem closed {handle dest : Place} {hs : List ObjId} {ps : List Pendin
     target.other away (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl
   have destNe : r ≠ dest.root := target.other away adm (by simp) rfl
   obtain ⟨keep, owed⟩ := endOne (o := o) (r := r) (by simpa using destNe) h
-  exact ⟨(Quiet.store store (putOther put handleNe)).trans
+  exact ⟨(Quiet.store store (Store.put_root_other put handleNe)).trans
     ((Quiet.emit s (by simp [NoWrite, Ne.symm handleNe])).trans keep), owed⟩
 
 private theorem Quiet.reduce {reach : StrandReach} {acts : List ActId} {i : Nat}
@@ -735,13 +724,13 @@ private theorem rowChanges (target : RootTarget o r) (reach : StrandReach)
     rw [execRow] at run
     split at run <;> try contradiction
     rename_i h store ok _ put
-    have eq := putOther put (target.other away (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl)
+    have eq := Store.put_root_other put (target.other away (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl)
     exact ih _ run (fun same => diff (eq.symm.trans same))
   | write p w next ih =>
     rw [execRow] at run
     split at run <;> try contradiction
     rename_i store ok put
-    have eq := putOther put (target.other away (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl)
+    have eq := Store.put_root_other put (target.other away (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl)
     exact ih run (fun same => diff (eq.symm.trans same))
   | claim p update k ih =>
     rw [execRow] at run
@@ -762,7 +751,7 @@ private theorem rowChanges (target : RootTarget o r) (reach : StrandReach)
         refine ⟨word, ⟨.write, p.redirectBy reach.redirect, true, false⟩, ?_, atRoot.symm, rfl⟩
         rw [eq]
         simp [RowEvent.accesses]
-      · exact ih _ run (fun eq => diff ((putOther put atRoot).symm.trans eq))
+      · exact ih _ run (fun eq => diff ((Store.put_root_other put atRoot).symm.trans eq))
 
 /-- A row whose store holds nothing at an object's root leaves it holding nothing: no
 row writes or consumes a frozen root or a word without a claim, and a claim
@@ -786,13 +775,13 @@ private theorem rowEmpty (target : RootTarget o r) (reach : StrandReach)
     rw [execRow] at run
     split at run <;> try contradiction
     rename_i h store ok _ put
-    have eq := putOther put (target.other away (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl)
+    have eq := Store.put_root_other put (target.other away (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl)
     exact ih _ run (eq.trans empty)
   | write p w next ih =>
     rw [execRow] at run
     split at run <;> try contradiction
     rename_i store ok put
-    have eq := putOther put (target.other away (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl)
+    have eq := Store.put_root_other put (target.other away (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl)
     exact ih run (eq.trans empty)
   | claim p update k ih =>
     rw [execRow] at run
@@ -809,7 +798,7 @@ private theorem rowEmpty (target : RootTarget o r) (reach : StrandReach)
           FrameStep.get?_of_root?_none (by rw [← same]; exact empty)
         rw [hn] at held
         cases held
-      exact ih _ run ((putOther put atRoot).trans empty)
+      exact ih _ run ((Store.put_root_other put atRoot).trans empty)
 
 theorem accesses_ofWrite (a : Access) (p : Place) (v : Held) :
     RowEvent.accesses (RowEvent.ofWrite a p v) = [a] := by
@@ -918,13 +907,13 @@ theorem rowNone (target : RootTarget o r) (reach : StrandReach)
     split at run <;> try contradiction
     rename_i h store ok _ put
     have ne := target.other away (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl
-    exact ih _ run ((putOther put ne).trans empty) (rowAccNone prior rfl (fun hr => ne hr.symm))
+    exact ih _ run ((Store.put_root_other put ne).trans empty) (rowAccNone prior rfl (fun hr => ne hr.symm))
   | write p w next ih =>
     rw [execRow] at run
     split at run <;> try contradiction
     rename_i store ok put
     have ne := target.other away (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl
-    exact ih run ((putOther put ne).trans empty)
+    exact ih run ((Store.put_root_other put ne).trans empty)
       (rowAccNone prior (accesses_ofWrite _ _ _) (fun hr => ne hr.symm))
   | claim p update k ih =>
     rw [execRow] at run
@@ -942,7 +931,7 @@ theorem rowNone (target : RootTarget o r) (reach : StrandReach)
     · exact ih _ run empty (rowAccNone prior rfl no)
     · split at run <;> try contradiction
       rename_i store put
-      exact ih _ run ((putOther put atRoot).trans empty) (rowAccNone prior rfl no)
+      exact ih _ run ((Store.put_root_other put atRoot).trans empty) (rowAccNone prior rfl no)
 
 /-- The accesses a row records so far, at a word, are shared effects, as is the next
 record `new`'s single access `a` where it names the word. -/
@@ -1242,7 +1231,7 @@ private theorem cleanup (ok : ValidAny o r m) {i : ObjId} {dest : Option Place} 
     have allowed : store.root? r = u.store.root? r ∨ life u o = some false := by
       by_cases root : r = ob.kind.root i
       · exact .inr (death root)
-      · exact .inl ((putOther put ne).trans (Store.root?_setRoot_other _ _ root))
+      · exact .inl ((Store.put_root_other put ne).trans (Store.root?_setRoot_other _ _ root))
     refine ⟨(first.store store allowed).post (Quiet.emit s ?_), by simp [Queue]⟩
     simp [NoWrite, Ne.symm ne]
     exact fun h => death h.symm
@@ -1256,7 +1245,7 @@ private theorem released (ok : ValidAny o r m) {p : Place} {walk : Owned → Lis
   have allowed : store.root? r = m.store.root? r ∨ life m o = some false := by
     by_cases root : r = p.root
     · exact .inr (owed root)
-    · exact .inl (putOther put root)
+    · exact .inl (Store.put_root_other put root)
   let u := ({m with store} : Machine P).emit s [.access {kind := .consume, place := p}]
   have first : Action o r x m u :=
     (((Quiet.refl m).action ok).store store allowed).post (Quiet.emit s (by
@@ -2415,9 +2404,9 @@ private theorem bornSteps (law : StepLaw c) {env' : Env} {inside : Machine P →
       · exact .inl absent
     · exact .inr born
 
-private theorem life_ne_none {m : Machine P} : life m o ≠ none ↔ m.obj? o ≠ none := by
+theorem life_ne (m : Machine P) (o : ObjId) : life m o ≠ none ↔ m.obj? o ≠ none := by
   unfold life
-  cases m.obj? o <;> simp
+  rcases m.obj? o with _ | ob <;> simp
 
 /-- An object present at the end of a strand's run alone was present at its
 start, or a step of the run created it, at a machine the run's condition
@@ -2430,8 +2419,8 @@ theorem bornAlong {env' : Env} {inside : Machine P → Prop} {a d₀ d : Machine
   have law : StepLaw (P := P) c := stepLaw c
   have first := initial (P := P) c (o := o) (r := .frozen o) (Or.inl rfl)
   have ok := (along law (along law first reach).1 pre).1
-  rcases bornSteps law ok path (life_ne_none.mpr present) with earlier | born
-  · exact .inl (life_ne_none.mp earlier)
+  rcases bornSteps law ok path ((life_ne _ _).mpr present) with earlier | born
+  · exact .inl ((life_ne _ _).mp earlier)
   · exact .inr born
 
 private theorem launchValid (law : StepLaw c) (hist : MemberHistory c env start m y k st)

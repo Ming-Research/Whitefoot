@@ -454,18 +454,6 @@ theorem bind_acts (args : List (String × Held)) (t : Store) (act a : ActId) :
     a ∈ (bindArgs t act args).acts ↔ a = act ∨ a ∈ t.acts := by
   rw [(FrameStep.bindArgs_roots t act args).1, List.mem_cons]
 
-theorem drops_acts : ∀ (acts : List ActId) (t : Store) (a : ActId),
-    a ∈ (acts.foldl Store.dropActivation t).acts ↔ a ∈ t.acts ∧ a ∉ acts
-  | [], _, _ => by simp
-  | b :: bs, t, a => by
-    rw [List.foldl_cons, drops_acts bs, FrameStep.mem_drop]
-    simp only [List.mem_cons, not_or]
-    constructor
-    · rintro ⟨⟨h, ne⟩, no⟩
-      exact ⟨h, ne, no⟩
-    · rintro ⟨h, ne, no⟩
-      exact ⟨⟨h, ne⟩, no⟩
-
 theorem drops_root : ∀ (acts : List ActId) (t : Store) {r : Root} {h : Held},
     (acts.foldl Store.dropActivation t).root? r = some h → t.root? r = some h
   | [], _, _, _, e => e
@@ -1671,7 +1659,7 @@ theorem joining_steps (inv : FrameStep.Inv m) (mem : x ∈ m.strands) (hend : m.
           · exact no.elim
         · have same : m₃.strand? i = m.strand? i := by
             unfold Machine.strand?
-            rw [Strands.reduceCells_strands _ _ _ _ h₃, Machine.emit_strands]
+            rw [OwnStep.reduceCells_strands _ h₃, Machine.emit_strands]
           rw [same] at hy
           exact absurd (value_places (src.result y (List.mem_of_find?_eq_some hy) v hr)) ne
       · intro k d w nx v h

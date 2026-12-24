@@ -30,14 +30,6 @@ private theorem find_map {α β : Type} (f : α → β) (q : β → Bool) :
   | [] => rfl
   | a :: l => by cases h : q (f a) <;> simp [h, find_map f q l]
 
-private theorem find_congr {α : Type} {p q : α → Bool} :
-    ∀ {l : List α}, (∀ a ∈ l, p a = q a) → l.find? p = l.find? q
-  | [], _ => rfl
-  | a :: l, h => by
-    have ha := h a List.mem_cons_self
-    have rest := find_congr (l := l) fun b hb => h b (List.mem_cons_of_mem _ hb)
-    simp only [List.find?_cons, ha, rest]
-
 private theorem flat_none {α β : Type} (F : α → List β) (key : β → α) (q : β → Bool) (m : α)
     (hF : ∀ a, ∀ b ∈ F a, key b = a) (hq : ∀ b, q b = true → key b = m)
     (miss : (F m).find? q = none) (l : List α) : (l.flatMap F).find? q = none := by
@@ -117,7 +109,7 @@ private theorem program_row {pr : Modules.Params} {l3 : L3Params} {p : Modules.P
     dsimp only at get
     rw [find_filter] at get
     rw [← get]
-    apply find_congr
+    apply EntryChange.find?_agree
     intro a _
     cases hn : (a.2.kind == .struct || a.2.kind == .enum)
     · simp
@@ -145,10 +137,10 @@ private theorem program_row {pr : Modules.Params} {l3 : L3Params} {p : Modules.P
         exact hb.1)
       _ (List.mem_eraseDups.mpr hm)]
     rw [find_map, find_filter]
-    have same := find_congr (l := moduleDecls p m)
-      (p := fun a => (a.snd.kind == .struct || a.snd.kind == .enum) &&
+    have same := EntryChange.find?_agree (xs := moduleDecls p m)
+      (f := fun a => (a.snd.kind == .struct || a.snd.kind == .enum) &&
         (decide ((m, a).fst = m) && (m, a).snd.snd.name == n))
-      (q := fun x => x.2.name == n && (x.2.kind == .struct || x.2.kind == .enum))
+      (g := fun x => x.2.name == n && (x.2.kind == .struct || x.2.kind == .enum))
       (by
         intro a _
         cases (a.2.name == n) <;>

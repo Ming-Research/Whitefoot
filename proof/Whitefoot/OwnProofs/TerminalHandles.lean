@@ -155,11 +155,6 @@ private theorem Roots.mono {gs : List (Frame P)} (hs : Roots live fs s)
   · exact ⟨hl _ hr.1, hr.2⟩
   all_goals exact hr
 
-private theorem keep_root {r : Root} {v : Held} {w : Option Held}
-    (h : (r, v) ∈ (s.setRoot r w).roots) : w = some v := by
-  cases w <;> simp [Store.setRoot] at h
-  simp [h]
-
 private theorem old_root {p r : Root} {v : Held} {w : Option Held}
     (hne : r ≠ p) (h : (r, v) ∈ (s.setRoot p w).roots) : (r, v) ∈ s.roots := by
   cases w <;> simp [Store.setRoot, hne] at h <;> exact h
@@ -170,7 +165,7 @@ private theorem Roots.set {r : Root} {w : Option Held} (hs : Roots live fs s)
   · cases w <;> exact hs.acts
   · intro p v h
     by_cases he : p = r
-    · subst p; exact hw v (keep_root h)
+    · subst p; exact hw v (Store.setRoot_entry h)
     · exact hs.entries p v (old_root he h)
 
 private theorem below_entry (hb : Below n (storeHandles s)) {r : Root} {v : Held}
@@ -182,7 +177,7 @@ private theorem below_set (hb : Below n (storeHandles s)) (r : Root) (w : Option
   intro o ho
   obtain ⟨⟨p,v⟩, hp, hv⟩ := List.mem_flatMap.mp ho
   by_cases he : p = r
-  · subst p; exact hw v (keep_root hp) o hv
+  · subst p; exact hw v (Store.setRoot_entry hp) o hv
   · exact below_entry hb (old_root he hp) o hv
 
 private theorem below_put {d : Place} {w : Option Held} (hb : Below n (storeHandles s))
@@ -581,7 +576,7 @@ private theorem Safe.consume {p : Place} {walk : Owned → List ObjId}
     intro q v hv
     have ne : q ≠ r := by
       intro eq; subst q
-      cases keep_root (s := m.store) (w := none) hv
+      cases Store.setRoot_entry (s := m.store) (w := none) hv
     exact keep q v (by simp [Ne.symm ne]) (old_root ne hv)
   | cons i path =>
     have hr : Roots (Retained m ps) fs m.store :=

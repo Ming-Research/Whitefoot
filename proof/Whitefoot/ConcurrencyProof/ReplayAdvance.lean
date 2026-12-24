@@ -30,10 +30,6 @@ theorem notDone {x : Bool} (h : x = false) (d : x = true) : False := by
   rw [h] at d
   cases d
 
-theorem notRunning {x : Bool} (h : x = true) (d : x = false) : False := by
-  rw [h] at d
-  cases d
-
 /-- Only a drop stands for a drop on the starter's stack. -/
 theorem onStackDrop_inv {b : MemberSite P} {z : StrandId} {x : Pending} {a : ActId}
     (h : Pending.onStack b z x = .drop a) : x = .drop a := by
@@ -58,18 +54,12 @@ theorem owedStrands {m n : Machine P} {st : Strand P} {p : Pending} {e : List Ef
   · exact ⟨pend, eq⟩
   · exact absurd eqp (notDrop a)
 
-/-- The record a step sets, found after its commit. -/
-theorem foundAt {m n : Machine P} {s : StrandId} {old new : Strand P} (e : List Effect)
-    (h : n.strands = setL m.strands new) (look : m.strand? s = some old) (same : new.id = old.id) :
-    (commit n e).strand? s = some new :=
-  ReplaySteps.found look (same.trans (Machine.strand?_id look)) h
-
 /-- The record a row's control sets, found after its commit. -/
 theorem foundRow {x n : Machine P} {s id : StrandId} {old new : Strand P} {store : Store}
     {evs : List RowEvent} (e : List Effect)
     (h : n.strands = setL (ReplaySteps.rowMachine x id store evs).strands new)
     (look : x.strand? s = some old) (same : new.id = old.id) : (commit n e).strand? s = some new :=
-  foundAt e h ((strand?_congr (ReplaySteps.rowMachine_strands x id store evs) s).trans look)
+  ReplaySteps.foundAt e h ((strand?_congr (ReplaySteps.rowMachine_strands x id store evs) s).trans look)
     same
 
 /-- A row keeps the activations. -/
@@ -98,7 +88,7 @@ theorem advanceAt
     (counts : ∀ o, w'.counts o = if z.isPrefixOf o then u'.counts o else q.counts o)
     (storage : ReplayStorage b z v q current u' w') :
     ReplayAt c env b z varied v q current rest u' w' :=
-  ⟨ReplayControl.snoc pos.begun trivial step,
+  ⟨StepsAlone.snoc pos.begun trivial step,
     ReplayControl.remaining_next pos.remaining step given.input.complete, child, counts, pos.entry,
     storage⟩
 
@@ -156,7 +146,7 @@ theorem advanceSkip (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
     simp [Pending.replayed] at skip
   obtain ⟨n₁, e₁, pstep, rfl⟩ := ReplaySteps.pendingNext step look hp
   obtain ⟨pend, strandsU⟩ := owedStrands pstep notDrop
-  have lookX := foundAt e₁ strandsU look rfl
+  have lookX := ReplaySteps.foundAt e₁ strandsU look rfl
   have sameT : t' = _ := Option.some.inj (look'.symm.trans lookX)
   rw [sameT] at queue'
   have acts : (commit n₁ e₁).store.acts = u.store.acts := by
@@ -245,8 +235,8 @@ theorem advanceOwed (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
   · obtain ⟨a, rfl⟩ := isDrop
     have strandsU := dropStrands pstep (by show t.frames.isEmpty = false; simp [hfr])
     have strandsW := dropStrands (a := a) pstepS (by show s₁.frames.isEmpty = false; simp [framesEq, hfr])
-    have lookX := foundAt e₁ strandsU look rfl
-    have lookY := foundAt e₂ strandsW look₁ rfl
+    have lookX := ReplaySteps.foundAt e₁ strandsU look rfl
+    have lookY := ReplaySteps.foundAt e₂ strandsW look₁ rfl
     have sameT : t' = _ := Option.some.inj (look'.symm.trans lookX)
     have sameS' : s' = _ := Option.some.inj (lookS'.symm.trans lookY)
     rw [sameT, sameS'] at queue'
@@ -286,8 +276,8 @@ theorem advanceOwed (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
     have notDropS : ∀ a, Pending.onStack b z x ≠ .drop a := fun a eq => notDrop a (onStackDrop_inv eq)
     obtain ⟨pend, strandsU⟩ := owedStrands pstep notDrop
     obtain ⟨pend', strandsW⟩ := owedStrands pstepS notDropS
-    have lookX := foundAt e₁ strandsU look rfl
-    have lookY := foundAt e₂ strandsW look₁ rfl
+    have lookX := ReplaySteps.foundAt e₁ strandsU look rfl
+    have lookY := ReplaySteps.foundAt e₂ strandsW look₁ rfl
     have sameT : t' = _ := Option.some.inj (look'.symm.trans lookX)
     have sameS' : s' = _ := Option.some.inj (lookS'.symm.trans lookY)
     rw [sameT, sameS'] at queue'
@@ -518,7 +508,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
           rw [hf₀, childless] at hx
           cases hx
       refine advanceAt given pos step
-        ⟨_, lookX, fun d => (notRunning rfl d).elim, fun _ => ⟨returned, firstOnly⟩⟩ ?_ storage'
+        ⟨_, lookX, fun d => (notDone d rfl).elim, fun _ => ⟨returned, firstOnly⟩⟩ ?_ storage'
       intro o
       show m₂'.counts o = if z.isPrefixOf o then m₂.counts o else q.counts o
       rw [countsW o, countsU o, ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
@@ -545,7 +535,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       by
         have h := congrArg Strand.completed hs₀
         exact h.trans given.input.running.2.2.2.1
-    have liveU := ReplaySides.childHeld held given (ReplayControl.snoc pos.begun trivial step) lookX active
+    have liveU := ReplaySides.childHeld held given (StepsAlone.snoc pos.begun trivial step) lookX active
     have liveW := ReplayControl.starterHeld held given pathQ' lookS' activeS
     obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
     have apart := JoinProtection.starterRedirectsApart given.facts given.ready.live

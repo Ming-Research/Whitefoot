@@ -46,15 +46,6 @@ theorem storage_of {n : Machine P} {t : Strand P} {p : Place} (ord : OrdinaryRoo
   | binding _ _ => trivial
   | constant _ => trivial
 
-/-- A step of the isolated run keeps whatever `inside` a larger test admits. -/
-theorem mono {C : Type} [Code C P] {c : C} {env : Env} {s : StrandId}
-    {inside inside' : Machine P → Prop}
-    {a b : Machine P} (h : ∀ x, inside x → inside' x) (path : StepsAlone c env s inside a b) :
-    StepsAlone c env s inside' a b := by
-  induction path with
-  | refl => exact .refl _
-  | step _ _ _ here move _ ih => exact .step _ _ _ (h _ here) move ih
-
 /-- A root that no store entry holds agrees at every place under it, for a
 shared object's state, whose root exists in every store. -/
 theorem agreesState {p : Place} {a b : Store} {o : ObjId} (target : p.root = .state o)
@@ -70,13 +61,6 @@ theorem agreesState {p : Place} {a b : Store} {o : ObjId} (target : p.root = .st
     have he : root = p.root := beq_iff_eq.mp (Bool.and_eq_true_iff.mp cover).1
     subst root
     exact get path
-
-/-- Reaching is transitive. -/
-theorem reachesAppend {C : Type} [Code C P] {c : C} {env : Env} {m n u : Machine P}
-    (h : Reaches c env m n) (j : Reaches c env n u) : Reaches c env m u := by
-  induction h with
-  | refl => exact j
-  | step _ _ _ _ first _ ih => exact .step _ _ _ _ first (ih j)
 
 /-- A strand owns the bindings of its own activations. -/
 theorem ownBinding (x : StrandId) (j : Nat) (name : String) :
@@ -101,7 +85,7 @@ theorem alone (ctx : JoinOrderInputs c env J V den T m y k st b ids n start afte
   | extend _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ replayed _ ih =>
     have path := replayed.path
     rw [hid] at path
-    exact ih.trans (mono (fun _ _ => trivial) path)
+    exact ih.trans (stepsAlone_mono (fun _ _ => trivial) path)
 
 /-- A child created the state of an object `o` that neither the actual launch
 nor the cut `q` before its turn has: no store holds a root for it, so they
@@ -116,10 +100,10 @@ theorem createdAgrees (ctx : JoinOrderInputs c env J V den T m y k st b ids n st
   have qNone := cutNone _ _ _ pre hz
   obtain ⟨reach0, _, _, _, _, _, _, stepL, restL⟩ := ctx.ready.wait.launch
   have launchReach : Reaches c env (Machine.start c) b.start :=
-    reachesAppend reach0 (.step _ _ _ (.strand b.starter.id) stepL (.refl _))
+    Reaches.append reach0 (.step _ _ _ (.strand b.starter.id) stepL (.refl _))
   have birth : MemberStart c env m y k start := by
     obtain ⟨b0, s0, h1, h2, h3, h4, h5, h6⟩ := ctx.paused.birth
-    exact ⟨b0, s0, h1, h2, reachesAppend h3 (.step _ _ _ (.strand b.starter.id) stepL restL),
+    exact ⟨b0, s0, h1, h2, Reaches.append h3 (.step _ _ _ (.strand b.starter.id) stepL restL),
       h4, h5, h6⟩
   have toAfter : StepsAlone c env.solo y (fun _ => True) start after :=
     ctx.paused.alone.trans (.step n after after trivial ctx.launch (.refl _))

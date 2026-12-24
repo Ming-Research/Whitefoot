@@ -437,7 +437,7 @@ theorem joinWordsAgree : JoinWordsAgree := by
   have reachM : Reaches c env (Machine.start c) m :=
     Reaches.append reachB (.step _ _ _ (.strand _) step rest)
   have liveM : (m.obj? o).all Obj.live = true :=
-    JoinFrozen.liveBack roots reachM (.refl m)
+    liveBack roots reachM (.refl m)
       (.step m next next (.strand y) inputs.step (.refl next)) liveN
   have unchanged : PlaceAgrees m.store next.store p :=
     inputs.reduced.unchanged p (fun z _ name => by rw [hp]; exact fun h => by cases h)

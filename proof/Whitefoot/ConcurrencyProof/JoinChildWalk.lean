@@ -428,7 +428,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
           x.originOf t.id := by
         rw [ChildWrites.commit_originOf, ChildWrites.originOf_setStrand]
         · exact (ChildWrites.found_origin found).symm
-        · exact ⟨t, by rw [ChildWrites.strand?_of strands]; exact found⟩
+        · exact ⟨t, by rw [strand?_congr strands]; exact found⟩
       have last : ChildWrites.LastEnd (commit (w'.setStrand { t with
             steps := t.steps + 1
             pending := .release ⟨ob.kind.root o, []⟩ walkFn :: rest }) eff) t.id o := by
@@ -482,7 +482,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
       exact h
     have idle : ∀ t', (x.afterRow t.id store evs).strand? t.id = some t' → Kept r t' := by
       intro t' found'
-      rw [ChildWrites.strand?_of (Machine.afterRow_strands _ _ _ _), found] at found'
+      rw [strand?_congr (Machine.afterRow_strands _ _ _ _), found] at found'
       cases found'
       exact ⟨record.reach, record.member, fun q hq => by rw [hp] at hq; cases hq⟩
     have freshRow : ∀ s, b0.obj? (s, ((x.afterRow t.id store evs).counts s).creations) = none := by

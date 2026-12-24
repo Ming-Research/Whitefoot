@@ -86,7 +86,7 @@ private theorem ends_nothing {r : Root} {o : ObjId} {e : Event} (keeps : Keeps r
         cases hev
         refine ⟨?_, base, rfl⟩
         have away := keeps.2.1 a kind takes (by simpa using mark)
-        apply StrandLocal.any_eq_false_of
+        apply any_eq_false_of
         intro q hq
         rw [List.mem_singleton.mp hq]
         show a.place.covers ⟨.state o, []⟩ = false
@@ -106,11 +106,11 @@ private theorem ends_nothing {r : Root} {o : ObjId} {e : Event} (keeps : Keeps r
   · rename_i rs kind
     cases hev
     refine ⟨?_, base, ?_⟩
-    · apply StrandLocal.any_eq_false_of
+    · apply any_eq_false_of
       intro q hq
       rw [List.mem_singleton.mp hq]
       show rs.any (fun x => Root.state o == x) = false
-      exact StrandLocal.any_eq_false_of fun x hx => beq_false_of_ne fun same =>
+      exact any_eq_false_of fun x hx => beq_false_of_ne fun same =>
         keeps.2.2 rs kind (by rw [same]; exact hx)
     · show rs.contains r = false
       cases has : rs.contains r with

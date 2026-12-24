@@ -152,30 +152,6 @@ theorem take_access (c : Ctx Ty) (a0 : AState Ty) {evs : List (Ev Ty)} {p : RPla
   refine ⟨⟨.consume, resolve st' p, true, some p, none⟩, hk _ ?_, rfl, rfl⟩
   simp [evAccesses, htc]
 
-omit [DecidableEq Ty] in
-theorem accessesMatch_partner {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
-    {dests : List Place} {as : List Access} :
-    ∀ {ss : List (SAccess Ty)} {before : Nat → Option Store},
-      accessesMatch tc val entry before act dests as ss = true →
-      ∀ sa ∈ ss, ∃ a ∈ as, ∃ now, accessMatches tc val entry now act dests a sa = true := by
-  induction as with
-  | nil =>
-    intro ss before h sa hsa
-    cases ss with
-    | nil => cases hsa
-    | cons s ss => simp [accessesMatch] at h
-  | cons x xs ih =>
-    intro ss before h sa hsa
-    cases ss with
-    | nil => simp [accessesMatch] at h
-    | cons s ss =>
-      simp only [accessesMatch, Bool.and_eq_true] at h
-      rcases List.mem_cons.mp hsa with rfl | hsa
-      · obtain ⟨now, _, hm⟩ := any_witness h.1
-        exact ⟨x, List.mem_cons_self, now, hm⟩
-      · obtain ⟨a', ha', now, hm⟩ := ih h.2 sa hsa
-        exact ⟨a', List.mem_cons_of_mem _ ha', now, hm⟩
-
 /-- No place a control writes after its row is at the root of an atomic statement's
 binding that holds a reference, which the row keeps. -/
 theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
@@ -228,7 +204,7 @@ theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : N
     have hacc := accesses_avoid reach run res point body hn tr hnone hbin nb
     by_cases htc : targetConsumed c p = true
     · obtain ⟨sa, hsa, hup, hk⟩ := take_access c a0 hl htc
-      obtain ⟨a, ha, now, hm⟩ := accessesMatch_partner acts.1.2 sa hsa
+      obtain ⟨a, ha, now, hm⟩ := RowOwners.matched_mem acts.1.2 sa hsa
       simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at hm
       obtain ⟨⟨⟨hkind, hupd⟩, hdest⟩, _⟩ := hm
       have hau : a.updateTarget = true := hupd.trans hup

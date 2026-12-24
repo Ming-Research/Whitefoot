@@ -92,11 +92,6 @@ theorem traceAt₁ {m n : Machine P} {d : Event} {es : List Event}
 theorem commit_originOf (m : Machine P) (e : List Effect) (s : StrandId) :
     (commit m e).originOf s = m.originOf s := rfl
 
-theorem strand?_of {m n : Machine P} (h : m.strands = n.strands) (s : StrandId) :
-    m.strand? s = n.strand? s := by
-  unfold Machine.strand?
-  rw [h]
-
 theorem originOf_setStrand {m : Machine P} {st : Strand P} (hw : ∃ y, m.strand? st.id = some y) :
     (m.setStrand st).originOf st.id = st.origin := by
   obtain ⟨y, hy⟩ := hw

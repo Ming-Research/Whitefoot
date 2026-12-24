@@ -118,7 +118,7 @@ theorem local_param {sc : NameScope} {q : Modules.Path} {s : Site} {l : LocalDec
         exact cond.1.1
       exact ⟨n, rfl, x, hx, rfl, named.symm.trans (nm.trans hn), sort⟩
     · simp only [typeNameUse, moduleCandidates, List.append_nil] at mod
-      have orig := (candidate_mem _ _ [] mod).resolve_left (by simp)
+      have orig := (from_candidates (acc := []) mod).resolve_left (by simp)
       obtain ⟨_, _, h⟩ := List.mem_flatMap.mp orig
       obtain ⟨_, _, e⟩ := List.mem_map.mp h
       cases e
@@ -548,46 +548,6 @@ theorem field_arg {enc : Encoding} (_lr : LookupByRoleOnly) (faithful : Encoding
 
 /-! ## Substitution at the declaration's header -/
 
-theorem formal_exists {ks : List Kind} {xs : List Argument}
-    (kinds : xs.map Argument.kind = ks) (k : Kind) (j : Nat) (pos : (ordinal? ks k j).isSome = true) :
-    ∃ b, substitute xs (.formal k j) = some b := by
-  obtain ⟨i, hi⟩ := Option.isSome_iff_exists.mp pos
-  have num := argumentNumbering ks
-  have index := (num.2.2.1 i k j).mp hi
-  have bound := (List.getElem?_eq_some_iff.mp index).1
-  rw [num.1, ← kinds, List.length_map] at bound
-  exact ⟨xs[i], (num.2.2.2 xs kinds _ (List.mem_of_getElem? index)).trans (List.getElem?_eq_getElem bound)⟩
-
-/-- An argument projectable at a declaration has a substitution at every
-argument list of that declaration's header. -/
-theorem substitute_exists {sc : NameScope} {xs : List Argument}
-    (kinds : xs.map Argument.kind = header sc) (a : Argument) (proj : Projectable sc a) :
-    ∃ b, substitute xs a = some b := by
-  refine @Argument.rec
-    (fun x => Projectable sc x → ∃ b, substitute xs x = some b)
-    (fun ys => (∀ x ∈ ys, Projectable sc x) → ∃ zs, substituteList xs ys = some zs)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ a proj
-  · intro j h
-    exact formal_exists kinds .ty j (h _ (.self _))
-  · intro j h
-    exact formal_exists kinds .fn j (h _ (.self _))
-  · exact fun _ _ => ⟨_, rfl⟩
-  · exact fun _ _ _ => ⟨_, rfl⟩
-  · exact fun _ _ => ⟨_, rfl⟩
-  · exact fun _ => ⟨_, rfl⟩
-  · intro i ys ih full
-    obtain ⟨zs, eq⟩ := ih fun x hx b hb => full b (.nominal _ _ _ _ hx hb)
-    exact ⟨.nominal i zs, by simp [substitute, eq]⟩
-  · intro r ys ih full
-    obtain ⟨zs, eq⟩ := ih fun x hx b hb => full b (.function _ _ _ _ hx hb)
-    exact ⟨.function r zs, by simp [substitute, eq]⟩
-  · exact fun _ => ⟨[], rfl⟩
-  · intro x ys head tail full
-    rw [List.forall_mem_cons] at full
-    obtain ⟨b, hb⟩ := head full.1
-    obtain ⟨zs, hz⟩ := tail full.2
-    exact ⟨b :: zs, by simp [substituteList, hb, hz]⟩
-
 /-! ## Nodes of an argument's type part -/
 
 mutual
@@ -943,7 +903,7 @@ theorem L3.RootFields.projection {pr : Modules.Params} {l3 : L3Params} {p : Modu
   have valid := pass.source.genericParams (sc := NameScope.of pr l3 p m file d) hd
   have projected := (checks.kinds args).uses.projection _ _ use
     (pass.source.useBindings (sc := NameScope.of pr l3 p m file d) valid x.site a)
-  obtain ⟨b, hb⟩ := RootFields.substitute_exists kinds a projected
+  obtain ⟨b, hb⟩ := RootArguments.substitute_exists kinds projected
   refine ⟨x, hx, a, b, eq, ⟨ys, hy, ha⟩, .inr use, ?_, hb, ?_⟩
   · rw [eq]
     exact part

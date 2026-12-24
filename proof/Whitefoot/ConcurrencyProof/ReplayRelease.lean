@@ -480,8 +480,8 @@ theorem released (held : SoloHeldObjectsLive)
   have objEq : ∀ k, u₀.obj? k = u.obj? k := fun k => by unfold Machine.obj?; rw [objects₀]
   have owesT : OtherStep.Owes u t := owesSame objEq (F₀.inv.owes t (List.mem_of_find?_eq_some look₀'))
   have owesW : OtherStep.Owes w s := F.inv.owes s (List.mem_of_find?_eq_some lookS)
-  have begun₁ := ReplayControl.snoc pos.begun trivial step
-  have path₁ := ReplayControl.snoc path inside stepW
+  have begun₁ := StepsAlone.snoc pos.begun trivial step
+  have path₁ := StepsAlone.snoc path inside stepW
   have invU : FrameStep.Inv u := FrameStep.inv_reaches pos.begun.reaches (variedInv given)
   have invU' : FrameStep.Inv (commit nn₁ e₁) := FrameStep.inv_reaches begun₁.reaches (variedInv given)
   have liveU := ReplaySides.childHeld held given pos.begun look active

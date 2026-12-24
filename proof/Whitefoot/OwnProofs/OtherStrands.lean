@@ -109,22 +109,6 @@ private theorem ranges_set {s : Store} {r : Root} {v : Option Held} (old : range
     · exact new x rfl
     · exact List.all_eq_true.mp old z (List.mem_filter.mp hz).1
 
-private theorem ranges_put {s t : Store} {p : Place} {v : Owned} (put : s.put p (some (.owned v)) = some t)
-    (old : rangesWellFormed s = true) : rangesWellFormed t = true := by
-  obtain ⟨r, path⟩ := p
-  cases path with
-  | nil =>
-    rw [Store.put_root] at put
-    cases put
-    exact ranges_set old fun x hx => by cases hx; rfl
-  | cons i rest =>
-    simp only [Store.put] at put
-    split at put <;> try contradiction
-    all_goals
-      obtain ⟨w, _, hw⟩ := Option.map_eq_some_iff.mp put
-      subst t
-      exact ranges_set old fun x hx => by cases hx; rfl
-
 private theorem ranges_bind {s : Store} {act : ActId} {args : List (String × Held)}
     (old : rangesWellFormed s = true) (new : ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true) :
     rangesWellFormed (bindArgs s act args) = true := by
@@ -200,7 +184,7 @@ theorem write (h : Quiet Z a m) {p : Place} {v : Owned} (ok : lifecycleWrite m y
       cases path : p.path <;>
         simp [EvKind.ofWrite, RowEvent.ofWrite, path, Held.targets, RowEvent.toEvKind]
     rw [kinds]
-    refine (h.stored ?_ (ranges_put put)).emit y _ ?_
+    refine (h.stored ?_ (fun old => RowShares.put_ranges old put)).emit y _ ?_
     · intro b x _
       rw [Store.put_acts put]
     · intro k hk

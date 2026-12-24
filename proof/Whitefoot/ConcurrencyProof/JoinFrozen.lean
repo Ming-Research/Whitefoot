@@ -77,29 +77,6 @@ theorem apart_of {p q : Place} {r : Root} (hp : p.root = r) (hq : q.root ≠ r) 
 
 variable {env : Env}
 
-/-- A dead object stays dead along every path. -/
-theorem deadAlong (roots : ObjectRootSteps) {env' : Env} {a x y : Machine P} {o : ObjId}
-    (reach : Reaches c env (Machine.start c) a) (pa : Reaches c env' a x)
-    (q : Reaches c env' x y) (dead : (x.obj? o).all Obj.live = false) :
-    (y.obj? o).all Obj.live = false := by
-  induction q with
-  | refl => exact dead
-  | step u u' w src step rest ih =>
-    have d := (roots C P c env env' a u u' src o reach pa step).2.1 dead
-    exact ih (Reaches.append pa (.step u u' u' src step (.refl u'))) d
-
-/-- An object that is not dead at the end of a path is not dead on it. -/
-theorem liveBack (roots : ObjectRootSteps) {env' : Env} {a x y : Machine P} {o : ObjId}
-    (reach : Reaches c env (Machine.start c) a) (pa : Reaches c env' a x)
-    (q : Reaches c env' x y) (live : (y.obj? o).all Obj.live = true) :
-    (x.obj? o).all Obj.live = true := by
-  have dead : (x.obj? o).all Obj.live = true := by
-    cases hb : (x.obj? o).all Obj.live
-    · have := deadAlong roots reach pa q hb
-      exact absurd (this.symm.trans live) (by decide)
-    · rfl
-  exact dead
-
 /-- A step whose origin is not the object's creator, to a machine at which the object is not
 dead, keeps the frozen root. -/
 theorem keepStep (roots : ObjectRootSteps) {env' : Env} {a u v : Machine P} {src : StepSource}
@@ -566,7 +543,7 @@ theorem joinFrozenAgree : JoinFrozenAgree := by
   have reachM : Reaches c env (Machine.start c) m :=
     Reaches.append reachB (.step _ _ _ (.strand _) step rest)
   have liveM : (m.obj? o).all Obj.live = true :=
-    JoinFrozen.liveBack roots reachM (.refl m)
+    liveBack roots reachM (.refl m)
       (.step m next next (.strand y) inputs.step (.refl next)) liveN
   have unchanged : PlaceAgrees m.store next.store p :=
     inputs.reduced.unchanged p (fun z _ name => by rw [hp]; exact fun h => by cases h)

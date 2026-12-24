@@ -116,18 +116,6 @@ private theorem ids_set (m : Machine P) (st : Strand P) : ids (m.setStrand st) =
   · exact (beq_iff_eq.mp (by assumption : (x.id == st.id) = true)).symm
   · rfl
 
-private theorem set_other (m : Machine P) (st : Strand P) (ne : y ≠ st.id) :
-    (m.setStrand st).strand? y = m.strand? y := by
-  simp only [Machine.strand?, Machine.setStrand]
-  induction m.strands with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.map_cons, List.find?, ih]
-    by_cases e : x.id = st.id
-    · have diff : (st.id == y) = false := by simp [Ne.symm ne]
-      simp [e, diff]
-    · simp [e]
-
 /-- The record of a strand that was at `a` replaced. -/
 private theorem Kept.set (h : Kept a m) {st : Strand P} (present : st.id ∈ ids a) :
     Kept a (m.setStrand st) := by
@@ -140,7 +128,7 @@ private theorem Kept.set (h : Kept a m) {st : Strand P} (present : st.id ∈ ids
     exact h.grow y hy
   · intro y k mem new tk
     obtain ⟨miss, st', found, rest⟩ := h.added y k mem new tk
-    exact ⟨miss, st', (set_other _ _ (fun eq => miss (by rw [eq]; exact present))).trans found, rest⟩
+    exact ⟨miss, st', (FrameStep.strand?_setStrand_other _ (fun eq => miss (by rw [eq]; exact present))).trans found, rest⟩
 
 private theorem starts_set (m : Machine P) (o : StrandId) (c : Counts) (b : StrandId) :
     starts (m.setCounts o c) b = if o = b then c.started else starts m b := by

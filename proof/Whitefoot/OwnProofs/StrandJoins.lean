@@ -314,7 +314,7 @@ theorem joining_full {c : C} {m m₂ : Machine P} {s : StrandId} {ids : List Str
       cases h
       rw [setStrand_strands]
       simp only [Machine.dropActivations, Machine.emit_strands, OwnStep.joinResults_strands _ h₄,
-        reduceCells_strands _ _ _ _ h₃, Strand.goto, hfr, hc, hp]
+        OwnStep.reduceCells_strands _ h₃, Strand.goto, hfr, hc, hp]
     · cases h
   · cases h
 

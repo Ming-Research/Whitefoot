@@ -365,7 +365,7 @@ theorem Near.cleanup {u : Machine P} (facts : MemberFacts c env J V den T m) (li
   have kept := filterTail F.inv cleaned.progress (List.mem_of_find?_eq_some near.look) owes counted
   refine ⟨commit nn e, { t with steps := t.steps + 1, pending := pend ++ ys }, ?_, active,
     cleaned.recorded, ?_⟩
-  · refine ⟨ReplayControl.snoc near.alone trivial step, look₁,
+  · refine ⟨StepsAlone.snoc near.alone trivial step, look₁,
       fun o pre => (near.counts o pre).trans (counts o).symm, near.frames, near.completed, near.reach, ?_,
       near.run, near.member, near.result, ?_⟩
     · have old : t.pending.filter (Pending.programPlace n) = ys.filter (Pending.programPlace n) := by
@@ -463,7 +463,7 @@ theorem Near.both {m₁ n₁ : Machine P} (near : Near c env m y st start n t)
       L.filter (Pending.programPlace z) = [] := fun z L h => ReplayCleanup.filterNone fun q hq => by
     obtain ⟨o, rfl⟩ := h q hq
     rfl
-  refine ⟨ReplayControl.snoc near.alone trivial stepN, lookN,
+  refine ⟨StepsAlone.snoc near.alone trivial stepN, lookN,
     fun o pre => (countsM o).trans ((near.counts o pre).trans (countsN o).symm), near.frames, near.completed,
     near.reach, ?_, near.run, near.member, near.result, ?_⟩
   · show (pm ++ rest).filter (Pending.programPlace m₁) = (pn ++ ts).filter (Pending.programPlace n₁)
@@ -547,11 +547,6 @@ def Goes (c : C) (env : Env) (m : Machine P) (y : StrandId) (st : Strand P) (sta
       Near c env (commit n' e) y { st with steps := st.steps + 1, pending := pend } start n₁ t₁ ∧
       t₁.completed = false)
 
-/-- The next record of a member whose step sets it. -/
-theorem nextLook {n' : Machine P} {e : List Effect} {x : Strand P} (look : m.strand? y = some st)
-    (id : x.id = st.id) (h : n'.strands = Strands.setL m.strands x) : (commit n' e).strand? y = some x :=
-  ReplaySteps.found look (id.trans (Machine.strand?_id look)) h
-
 /-- The actual member's object cleanup. -/
 theorem cleanupGoes (facts : MemberFacts c env J V den T m) (live : m.ended = none)
     (birth : MemberStart c env m y k start)
@@ -565,7 +560,7 @@ theorem cleanupGoes (facts : MemberFacts c env J V den T m) (live : m.ended = no
     { st with steps := st.steps + 1, pending := rest }
   obtain ⟨pend, strands, cleaned⟩ := ReplayCleanup.cleanedStep (inv.owes st mem)
     (by rw [owes]; exact List.mem_cons_self) calm skip hstep
-  refine ⟨n', e, hstep, fun step => ⟨pend ++ rest, n, t, nextLook look rfl strands, ?_, ?_⟩⟩
+  refine ⟨n', e, hstep, fun step => ⟨pend ++ rest, n, t, ReplaySteps.foundAt _ strands look rfl, ?_, ?_⟩⟩
   · have counts : ∀ o, (commit n' e).counts o = m.counts o :=
       fun o => ReplaySteps.pendingCounts (n := n') hstep o
     exact near.actual step inv (ReplaySides.soloFacts facts birth live near.alone).inv look heldM counted owes skip counts cleaned
@@ -622,14 +617,14 @@ theorem releaseGoes (facts : MemberFacts c env J V den T m) (live : m.ended = no
     { st with steps := st.steps + 1, pending := rest }
   obtain ⟨_, pm, _, putM', strandsM, endsM, _⟩ := releasedStep hstepM
   refine ⟨n', e, hstepM, fun stepM => ⟨pm ++ rest, commit nn eN,
-    { t with steps := t.steps + 1, pending := pn ++ ts }, nextLook look rfl strandsM, ?_, activeN⟩⟩
+    { t with steps := t.steps + 1, pending := pn ++ ts }, ReplaySteps.foundAt _ strandsM look rfl, ?_, activeN⟩⟩
   have countsM : ∀ o, (commit n' e).counts o = m.counts o :=
     fun o => ReplaySteps.pendingCounts (n := n') hstepM o
   have countsN : ∀ o, (commit nn eN).counts o = n.counts o :=
     fun o => ReplaySteps.pendingCounts (n := nn) hstepN o
   exact near.both stepM stepN inv F.inv look (actualHeld facts live mem active).2
     (soloHeld facts live birth near.alone near.look activeN).2 owesM owesN tails
-    (nextLook near.look rfl strandsN) endsM endsN countsM countsN
+    (ReplaySteps.foundAt _ strandsN near.look rfl) endsM endsN countsM countsN
     (.put putM' putN existsM existsN)
 
 /-- The drop at the head of both queues. -/
@@ -656,7 +651,7 @@ theorem dropGoes (facts : MemberFacts c env J V den T m) (live : m.ended = none)
     (fun name => (bindingAgrees hist near own name).2 _ (ov_covers_refl _)) (dropClean hstepN)
   obtain ⟨n', e, hstepM⟩ := dropRuns (st := { st with steps := st.steps + 1, pending := rest }) clean
   refine ⟨n', e, hstepM, fun stepM => ⟨[] ++ rest, commit nn eN,
-    { t with steps := t.steps + 1, pending := [] ++ ts }, nextLook look rfl (dropStrands hstepM framesM), ?_,
+    { t with steps := t.steps + 1, pending := [] ++ ts }, ReplaySteps.foundAt _ (dropStrands hstepM framesM) look rfl, ?_,
     activeN⟩⟩
   have countsM : ∀ o, (commit n' e).counts o = m.counts o :=
     fun o => ReplaySteps.pendingCounts (n := n') hstepM o
@@ -664,7 +659,7 @@ theorem dropGoes (facts : MemberFacts c env J V den T m) (live : m.ended = none)
     fun o => ReplaySteps.pendingCounts (n := nn) hstepN o
   refine near.both stepM stepN inv F.inv look (actualHeld facts live mem active).2
     (soloHeld facts live birth near.alone near.look activeN).2 owesM owesN tails
-    (nextLook near.look rfl (dropStrands hstepN framesN)) (fun q hq => by cases hq) (fun q hq => by cases hq)
+    (ReplaySteps.foundAt _ (dropStrands hstepN framesN) near.look rfl) (fun q hq => by cases hq) (fun q hq => by cases hq)
     countsM countsN ?_
   show MemberEdits.Edited m.store n.store n'.store nn.store
   rw [(ReplayCleanup.dropFacts hstepM).1, (ReplayCleanup.dropFacts hstepN).1]

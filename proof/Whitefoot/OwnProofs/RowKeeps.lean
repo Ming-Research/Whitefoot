@@ -186,7 +186,7 @@ theorem bind_place {x : RowAccess d.toRowRun} {sa : SAccess Ty} {n : String} (ev
   obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
   rw [locs] at hl
   obtain rfl : l = bindingLoc n := List.mem_singleton.mp hl
-  exact RowTail.bindingLoc_place conc
+  exact bindingLoc_place conc
 
 /-- A run of writes of whole bindings leaves every other root, and in each
 binding, where they are distinct, what its entry says. -/
@@ -519,7 +519,7 @@ theorem Here.init {x : String} {src : Src Ty} (H : Here d pre (.init x src) post
   refine H.shaped_binds next cut' M1 [x] roots (fun n hn => ?_) (fun n hn t hd => ?_)
   · have h : n ∈ ((writeEffect d.context (useLeaves d.context (d.captures pre).input src.leaves).1
         (wholeOf x)).bind x).live := hn
-    rcases RowOwners.sub_bind h with h | rfl
+    rcases Joins.sub_bind h with h | rfl
     · exact .inr (RowOwners.sub_write h)
     · exact .inl (List.mem_singleton.mpr rfl)
   · obtain rfl := List.mem_singleton.mp hn

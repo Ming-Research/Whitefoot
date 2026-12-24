@@ -56,22 +56,6 @@ private theorem put_held {s t : Store} {act : ActId} {p : Place} {value : Option
       cases r <;> simp [passedOutside, rangeHeldOk, Held.targets, Held.support, Held.base,
         Held.selectors, RefSupport.places]
 
-private theorem put_other {s t : Store} {p : Place} {value : Option Held} {r : Root}
-    (write : s.put p value = some t) (other : r ≠ p.root) : t.root? r = s.root? r := by
-  obtain ⟨q, path⟩ := p
-  cases path with
-  | nil =>
-    rw [Store.put_root] at write
-    cases write
-    exact Store.root?_setRoot_other _ _ other
-  | cons i rest =>
-    simp only [Store.put] at write
-    split at write <;> try contradiction
-    all_goals
-      obtain ⟨v, _, hv⟩ := Option.map_eq_some_iff.mp write
-      subst t
-      exact Store.root?_setRoot_other _ _ other
-
 theorem distinct_of_nodup {es : List Place} (h : es.Nodup) : distinctPlaces es = true := by
   induction es with
   | nil => rfl
@@ -370,11 +354,11 @@ theorem advance_other {r : StrandReach} {row next : Row P} {s t : Store}
     t.root? root = s.root? root := by
   cases advance with
   | read => rfl
-  | consume _ _ _ write | write _ _ write => exact put_other write other
+  | consume _ _ _ write | write _ _ write => exact Store.put_root_other write other
   | claim _ _ _ _ write =>
     split at write
     · cases write; rfl
-    · exact put_other write other
+    · exact Store.put_root_other write other
 
 /-- An access leaves the binding that holds what a parameter was passed. -/
 theorem entry_binding (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (name : String) :

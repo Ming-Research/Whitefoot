@@ -358,7 +358,7 @@ theorem Current.join (cur : Current m u a) {cells : List Cell}
     intro i hi x lookup p val dest result
     obtain ⟨j, eq⟩ := children i hi
     have ok := cur.state.strands _ (List.mem_of_find?_eq_some lookup)
-    have loc := ok.resultTo a.origin j ((idOf lookup).trans eq) p dest
+    have loc := ok.resultTo a.origin j ((Machine.strand?_id lookup).trans eq) p dest
     exact ⟨cur.reached (loc.change cur.ok.sameOrigin), ok.result val result⟩
   let acts : List ActId := ids.map (fun i => (i, 0))
   have endLog := third.emit (acts.flatMap (activationEnd t)) (by

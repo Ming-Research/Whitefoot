@@ -140,19 +140,6 @@ theorem RowContext.tailComparisonInput (tails : RowTailSelections) (boundaries :
   exact RowComparison.operand (c := d.context) (p := p) good shared nd valid formed
 
 end
-/-- A declared name of an accepted program is no machine name. -/
-theorem declared_user {Ty : Type} {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
-    (hb : b ∈ prog) {x : String} (hd : (b.decl? x).isSome = true) : machineName x = false := by
-  unfold Body.decl? at hd
-  cases h : (b.params ++ b.locals).find? (·.1 == x) with
-  | none => simp [h] at hd
-  | some p =>
-    have he : p.1 = x := by simpa using List.find?_some h
-    have hm : x ∈ (b.params ++ b.locals).map Prod.fst :=
-      List.mem_map.mpr ⟨p, List.mem_of_find?_eq_some h, he⟩
-    have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b hb)).2
-    have hx := List.all_eq_true.mp hall x (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hm))))
-    simpa using hx
 
 /-- The accesses before an event's end are those before it and its own. -/
 theorem RowRun.accesses_event {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowRun C P Ty)

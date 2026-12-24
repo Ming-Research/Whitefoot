@@ -120,6 +120,32 @@ theorem root?_setRoot_other (s : Store) {r r' : Root} (h : Option Held) (hne : r
       (s.roots.find? (·.1 == r')).map (·.2)
     simp only [List.find?, hc, hk]
 
+/-- A write changes only the root it is under. -/
+theorem put_root_other {s t : Store} {p : Place} {w : Option Held} {r : Root}
+    (put : s.put p w = some t) (ne : r ≠ p.root) : t.root? r = s.root? r := by
+  obtain ⟨root, path⟩ := p
+  cases path with
+  | nil =>
+    rw [Store.put_root] at put
+    cases put
+    exact Store.root?_setRoot_other _ _ ne
+  | cons i path =>
+    simp only [Store.put] at put
+    split at put <;> try contradiction
+    all_goals
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp put
+      exact Store.root?_setRoot_other _ _ ne
+
+/-- An entry at a root just set is the value it was set to. -/
+theorem setRoot_entry {s : Store} {q : Root} {v : Option Held} {h : Held}
+    (hm : (q, h) ∈ (s.setRoot q v).roots) : v = some h := by
+  cases v with
+  | none => simpa using (List.mem_filter.mp hm).2
+  | some w =>
+    rcases List.mem_cons.mp hm with eq | hm
+    · cases eq; rfl
+    · simpa using (List.mem_filter.mp hm).2
+
 /-- Setting one root changes what no place under another root holds. -/
 theorem get?_setRoot_other (s : Store) {r : Root} (h : Option Held) {p : Place} (hne : p.root ≠ r) :
     (s.setRoot r h).get? p = s.get? p := by

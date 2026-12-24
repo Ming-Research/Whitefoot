@@ -202,23 +202,6 @@ theorem mem_of_getElem? {α : Type} {x : α} : ∀ (l : List α) (i : Nat), l[i]
     have h' : ys[i]? = some x := by simpa using h
     exact List.mem_cons_of_mem _ (mem_of_getElem? ys i h')
 
-theorem listIndex_of_getElem? {α : Type} [BEq α] [LawfulBEq α] :
-    ∀ (l : List α), l.Nodup → ∀ (i : Nat) (x : α), l[i]? = some x → listIndex x l = i
-  | [], _, _, _, h => by simp at h
-  | y :: ys, hnd, i, x, h => by
-    rw [List.nodup_cons] at hnd
-    rw [listIndex_cons]
-    cases i with
-    | zero =>
-      have : y = x := by simpa using h
-      rw [this]; simp
-    | succ i =>
-      have h' : ys[i]? = some x := by simpa using h
-      have hx : x ∈ ys := mem_of_getElem? ys i h'
-      have hxy : ¬ (x == y) = true := by
-        rw [beq_iff_eq]; intro e; rw [e] at hx; exact hnd.1 hx
-      rw [ite_eq_right hxy, listIndex_of_getElem? ys hnd.2 i x h']
-
 theorem nodup_eraseDups {α : Type} [BEq α] [LawfulBEq α] :
     ∀ (n : Nat) (l : List α), l.length ≤ n → l.eraseDups.Nodup
   | _, [], _ => by
@@ -942,10 +925,6 @@ theorem start_index {s : String} (hs : s ∈ startNames) : ntIndex s < ntNames.l
   rw [← hqs]
   exact ntIndex_lt (prod_name_mem hq)
 
-theorem grammarTerms_nodup : grammarTerms.Nodup := by
-  unfold grammarTerms
-  exact nodup_eraseDups _ _ (Nat.le_refl _)
-
 theorem termsArray_getD_index {x : Terminal} (h : x ∈ grammarTerms) : termsArray.getD (termIndex x) default = x :=
   termsArray_getD (by rw [termIndex_eq]; exact getElem?_listIndex h)
 
@@ -1465,43 +1444,6 @@ theorem tokSats_overlap {t : Tok} (ht : t.shaped = true) {i j : Nat}
 theorem tokSats_pw {t : Tok} (ht : t.shaped = true) : PW (tokSats t) :=
   fun _ hi _ hj => tokSats_overlap ht hi hj
 
-theorem ext_in_filterMap {tok : Tok} {x : Terminal} (hx : x ∈ extList) (hm : x ∈ grammarTerms)
-    (hs : satisfies tok x = true) :
-    termIndex x ∈ externalIndices.filterMap (fun (y, j) => if satisfies tok y then some j else none) := by
-  refine List.mem_filterMap.mpr ⟨(x, termIndex x), ?_, ?_⟩
-  · unfold externalIndices
-    exact List.mem_filterMap.mpr ⟨x, hx,
-      show (if grammarTerms.contains x = true then some (x, termIndex x) else none) = some (x, termIndex x) by
-        rw [ite_eq_left (List.contains_iff_mem.mpr hm)]⟩
-  · show (if satisfies tok x = true then some (termIndex x) else none) = some (termIndex x)
-    rw [ite_eq_left hs]
-
-theorem leaf_in_tokSats {i : Nat} {tok : Tok} (hi : i < eofIndex)
-    (hs : satisfies tok (termsArray.getD i default) = true) : i ∈ tokSats tok := by
-  have hil : i < grammarTerms.length := by rw [← eofIndex_eq]; exact hi
-  have hx : grammarTerms[i]? = some grammarTerms[i] := List.getElem?_eq_getElem hil
-  have hxa : termsArray.getD i default = grammarTerms[i] := termsArray_getD hx
-  have hxi : termIndex grammarTerms[i] = i := by
-    rw [termIndex_eq]
-    exact listIndex_of_getElem? grammarTerms grammarTerms_nodup i _ hx
-  have hxm : grammarTerms[i] ∈ grammarTerms := by
-    first
-    | exact List.getElem_mem hil
-    | exact List.getElem_mem _ _ hil
-    | simp
-  rw [hxa] at hs
-  generalize grammarTerms[i] = x at hs hxi hxm
-  simp only [tokSats, List.mem_append]
-  rcases x with s | _ | _ | _ | _ | _ | _ | _
-  · left
-    have hst : tok.text = s := by simpa [satisfies] using hs
-    rw [hst, hxi, ite_eq_left hi]
-    exact List.mem_singleton.mpr rfl
-  all_goals
-    right
-    rw [← hxi]
-    exact ext_in_filterMap (by simp [extList]) hxm hs
-
 /-! ## The lookahead sets around a node -/
 
 /-- The terminals of a list of leaves lie, one by one, in the sets of their
@@ -1524,7 +1466,7 @@ mutual
 theorem terms_in : ∀ lt : LTree, lt.wf = true → termsIn lt.terms (lt.yield.map tokSats)
   | .leaf i tok, h => by
     simp only [LTree.wf, Bool.and_eq_true, decide_eq_true_eq] at h
-    exact ⟨leaf_in_tokSats h.1 h.2, trivial⟩
+    exact ⟨tokSats_complete h.1 h.2, trivial⟩
   | .node _ kids, h => by
     simp only [LTree.wf, Bool.and_eq_true] at h
     exact terms_inList kids h.2

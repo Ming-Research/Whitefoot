@@ -162,7 +162,7 @@ theorem joining_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : 
     · rename_i m₄ h₄
       cases h
       exact Strands.pick (by simp only [Machine.dropActivations, Machine.emit_strands, OwnStep.joinResults_strands _ h₄,
-        reduceCells_strands _ _ _ _ h₃]) (by simp [Strand.goto, hfr])
+        OwnStep.reduceCells_strands _ h₃]) (by simp [Strand.goto, hfr])
     · cases h
   · cases h
 

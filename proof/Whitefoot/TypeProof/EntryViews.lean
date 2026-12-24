@@ -15,28 +15,6 @@ namespace EntryChange
 open Modules (Program EntryDecl withEntries DirId Walk walkLoop walk graphFormation
   registeredIn entriesFailure stdFormation boundUnit FileId RecordView)
 
-private theorem keepsRoot (p : Program) (d : DirId) (fuel : Nat) (fs : List Modules.Frame)
-    (w : Walk) {out : Walk} (hd : d ∈ w.order) (hw : walkLoop p fuel fs w = .ok out) :
-    d ∈ out.order := by
-  induction fuel generalizing fs w with
-  | zero =>
-    cases fs <;> cases hw
-    exact hd
-  | succ n ih =>
-    cases fs with
-    | nil => cases hw; exact hd
-    | cons f fs =>
-      rw [walkLoop] at hw
-      split at hw
-      · exact ih _ _ (by exact hd) hw
-      split at hw <;> try contradiction
-      split at hw <;> try contradiction
-      split at hw <;> try contradiction
-      split at hw
-      · exact ih _ _ (by exact hd) hw
-      split at hw <;> try contradiction
-      exact ih _ _ (by exact List.mem_append_left _ hd) hw
-
 private def entryFailure (p : Program) (d : DirId) :=
   entriesFailure (registeredIn (p.graphAt d)) (p.graphAt d).entries []
 
@@ -49,7 +27,7 @@ private theorem rootClear (p : Program) {r : DirId} (hm : p.main = .graph r)
   have mem : r ∈ w.order := by
     unfold walk at walked
     obtain ⟨_, _, loop⟩ := Modules.Selection.bind_ok walked
-    exact keepsRoot p r _ _ _ List.mem_cons_self loop
+    exact walk_preserves p r _ _ _ List.mem_cons_self loop
   dsimp only at checked
   split at checked
   · contradiction

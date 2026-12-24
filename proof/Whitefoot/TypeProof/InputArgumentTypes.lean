@@ -211,7 +211,7 @@ theorem signatureType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
     exact P.reads ret
   have shapes : argumentShapes (onto (read p m).program sc) parent w = argumentShapes sc parent w := by
     unfold argumentShapes
-    exact LayoutReports.filterMap_agree fun j _ => by
+    exact EntryChange.filterMap_agree fun j _ => by
       rw [args_onto P.L P.C.source h none parent false 1 fun t ht => cov t (List.mem_of_mem_drop ht)]
   generalize (read p m).inventory pr l3 = ia at R ⊢
   generalize Inventory.ofProgram pr l3 p = ib at R ⊢
@@ -459,7 +459,7 @@ theorem writtenType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Ke
   rw [writtenType8_shape, writtenType8_shape]
   dsimp only [onto_d]
   simp only [checked8_onto P h _ _ fcov]
-  refine append_eq (append_eq (append_eq (append_eq (append_eq (append_eq ?_ ?_) rfl) ?_) ?_) rfl) ?_
+  refine EntryChange.append_agree (EntryChange.append_agree (EntryChange.append_agree (EntryChange.append_agree (EntryChange.append_agree (EntryChange.append_agree ?_ ?_) rfl) ?_) ?_) rfl) ?_
   · exact judges_onto P h _ _ wcov
   · exact rawJudge_onto P h _ (fun x hx => List.mem_of_mem_take hx)
   · exact rawJudge_onto P h _ (fun x hx => List.mem_of_mem_drop hx)

@@ -89,12 +89,12 @@ theorem writeRuns {h : Held} (same : Agrees u.store v.store p)
     ∃ u', lifecycleWrite u y hs p h = .ok u' ∧ Edited u.store v.store u'.store v'.store := by
   obtain ⟨d, store, put, rfl⟩ := ReplayKeep.lifecycle_parts ok
   have d' := (definedSame (x := { kind := .write, place := p }) (hs := hs) same.1).trans d
-  obtain ⟨store', put'⟩ := same.putDefined (ReplayRows.defined_exists d) put
+  obtain ⟨store', put'⟩ := same.putDefined (Access.defined_exists d) put
   refine ⟨({ u with store := store' } : Machine P).emit y
     (EvKind.ofWrite { kind := .write, place := p } p h), ?_, ?_⟩
   · simp only [lifecycleWrite, d', put']
   · rw [Machine.emit_store, Machine.emit_store]
-    exact Edited.put put' put (ReplayRows.defined_exists d') (ReplayRows.defined_exists d)
+    exact Edited.put put' put (Access.defined_exists d') (Access.defined_exists d)
 
 theorem pairsShown : ∀ (pairs : List (Place × Held)) {v v' : Machine P}, v.record = true →
     writePairs v y hs pairs = .ok v' → Logs v v' ∧ ∀ pr ∈ pairs, Shown v v' hs pr.1

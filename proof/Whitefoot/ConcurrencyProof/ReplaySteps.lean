@@ -33,6 +33,12 @@ theorem found {m n : Machine P} {s : StrandId} {old new : Strand P}
   rw [h]
   exact Strands.strandAt_setL_self look (hold.trans id.symm)
 
+/-- The record a step sets, found after its commit. -/
+theorem foundAt {m n : Machine P} {s : StrandId} {old new : Strand P} (e : List Effect)
+    (h : n.strands = setL m.strands new) (look : m.strand? s = some old) (same : new.id = old.id) :
+    (commit n e).strand? s = some new :=
+  found look (same.trans (Machine.strand?_id look)) h
+
 /-! ## The controls -/
 
 section
@@ -328,7 +334,7 @@ theorem joining_strands [Code C P] {c : C} {env : Env} {s : StrandId} {st : Stra
     · rename_i m₄ h₄
       cases h
       (simp only [Strands.setStrand_strands, Machine.dropActivations, Machine.emit_strands,
-        OwnStep.joinResults_strands _ h₄, Strands.reduceCells_strands _ _ _ _ h₃, hp, hc]) <;> rfl
+        OwnStep.joinResults_strands _ h₄, OwnStep.reduceCells_strands _ h₃, hp, hc]) <;> rfl
     · cases h
   · cases h
 

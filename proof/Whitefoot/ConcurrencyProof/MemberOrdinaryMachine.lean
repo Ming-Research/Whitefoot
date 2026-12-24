@@ -13,16 +13,6 @@ namespace Kernel.Ordinary
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
   {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
 
-/-- No step leaves an ended machine, so every machine on a path to an
-unended endpoint is unended. This excludes the host's termination. -/
-theorem openBefore {u v : Machine P} (path : Reaches c env u v) (running : v.ended = none) :
-    u.ended = none := by
-  cases h : u.ended with
-  | none => rfl
-  | some _ =>
-    rw [reaches_from_ended path (by simp [h]), h] at running
-    cases running
-
 def Same (m : Machine P) (y z : StrandId) : Prop :=
   ∀ x, IsContext m x → (x <+: y ↔ x <+: z)
 

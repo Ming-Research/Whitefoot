@@ -93,7 +93,7 @@ private theorem constructor_source {u : NameUse} {t : Modules.Target} {c : DeclC
     · obtain ⟨_, _, e⟩ := List.mem_map.mp loc
       cases e
     · simp only [moduleCandidates, NameDomain.moduleDomains] at mod
-      have orig := (PartTypes.candidate_mem _ _ [] mod).resolve_left (by simp)
+      have orig := (from_candidates (acc := []) mod).resolve_left (by simp)
       rcases List.mem_append.mp orig with direct | extra
       · obtain ⟨t', _, h⟩ := List.mem_flatMap.mp direct
         obtain ⟨c', hc, e⟩ := List.mem_map.mp h

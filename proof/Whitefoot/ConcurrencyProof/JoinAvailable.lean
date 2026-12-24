@@ -27,15 +27,9 @@ variable {C P Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   {env : Env} {y : StrandId} {st : Strand P} {ids : List StrandId} {k : MemberKey}
   {p : Place}
 
-private theorem reverse {s t : Store} (h : PlaceAgrees s t p) : PlaceAgrees t s p :=
-  ⟨h.1.symm, fun q hq => (h.2 q hq).symm⟩
-
-private theorem atPlace {s t : Store} (a : PlaceAgrees s t p) : s.get? p = t.get? p :=
-  a.2 _ (ov_covers_refl _)
-
 private theorem defined {s t : Store} {a : Access} {hs : List ObjId}
     (h : PlaceAgrees s t a.place) (d : a.defined t hs = true) : a.defined s hs = true := by
-  simpa only [Access.defined, Store.holds, h.1, atPlace h] using d
+  simpa only [Access.defined, Store.holds, h.1, readEq h] using d
 
 private theorem bindApart {act : ActId} (s : Store) (args : List (String × Held))
     (apart : ∀ name, p.root ≠ .binding act name) : PlaceAgrees (bindArgs s act args) s p := by
@@ -378,17 +372,6 @@ private theorem ownApart {z w : StrandId} {l : MemberKey} {a d : Access}
 section
 variable [Code C P] {c : C}
 
-private theorem replaced {t : Strand P} (h : (m.setStrand t).strand? t.id = some st) :
-    st = t := by
-  have found : st ∈ (m.setStrand t).strands := List.mem_of_find?_eq_some h
-  have id := Machine.strand?_id h
-  obtain ⟨x, _, eq⟩ := List.mem_map.mp found
-  split at eq
-  · exact eq.symm
-  · rename_i ne
-    subst st
-    exact (ne (beq_iff_eq.mpr id)).elim
-
 /-- What the step at a taken launch does to the machine its row leaves:
 the origin's next site is counted, the members start, and the starter waits
 for them. -/
@@ -456,7 +439,7 @@ private theorem installedAt (wait : MemberWaiting c env m y k st b ids n) :
     unfold Machine.strand? at fromStart
     rw [data.2.2.1] at fromStart
     exact fromStart
-  have eq := replaced updated
+  have eq := PlaceSource.installed _ updated
   have mode := wait.waiting
   rw [eq] at mode
   have order : pair.2 = ids := (Mode.joining.inj mode).1
@@ -493,7 +476,7 @@ theorem waitingRecord (wait : MemberWaiting c env m y k st b ids n) :
     unfold Machine.strand? at fromStart
     rw [data.2.2.1] at fromStart
     exact fromStart
-  have eq := replaced updated
+  have eq := PlaceSource.installed _ updated
   rw [eq]
   exact ⟨rfl, rfl⟩
 
@@ -734,7 +717,7 @@ private theorem protectedTarget (facts : MemberFacts c env J V den T m)
   apply Classical.byContradiction
   intro bad
   obtain ⟨u, v, s, pre, step, post, diff⟩ :=
-    changed launch.2.2.2.2.2.2.2.2 (fun h => bad (reverse h))
+    changed launch.2.2.2.2.2.2.2.2 (fun h => bad (StorePut.agrees_symm h))
   have inside : y <+: u.originOf s.concerns := by
     apply Classical.byContradiction
     intro h
@@ -945,7 +928,7 @@ private theorem joinMoves {u w : Machine P} {t : Strand P} {e : List Effect} {js
     · rename_i m₄ h₄
       cases h
       exact Strands.pick (by simp only [Machine.dropActivations, Machine.emit_strands,
-        OwnStep.joinResults_strands _ h₄, Strands.reduceCells_strands _ _ _ _ h₃])
+        OwnStep.joinResults_strands _ h₄, OwnStep.reduceCells_strands _ h₃])
         (by unfold Strand.goto; split <;> exact ⟨rfl, rfl⟩)
     · cases h
   · cases h
@@ -1578,7 +1561,7 @@ private theorem soloFrame {z : StrandId} {start u : Machine P}
   obtain ⟨es, trace, kept⟩ := frame _ _ path (.refl _) valid
   unfold stepEvents at clear
   rw [trace, show start.trace.size = start.trace.toList.length by simp, List.drop_left] at clear
-  exact reverse (kept clear)
+  exact StorePut.agrees_symm (kept clear)
 
 /-- The key of a child's position is the one its launch gives it: no
 membership of the child's strand predates the launch, which reserves the
@@ -1694,7 +1677,7 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
     obtain ⟨law, contents, _⟩ := lawful facts wait.launch cl hc
     simp only [Strand.reached, Strand.writes, yreach]
     refine ⟨law, ?_, agree, childFree facts wait hc, ?_⟩
-    · rw [← atPlace agree] at contents
+    · rw [← readEq agree] at contents
       exact contents
     · intro a ha
       apply defined _ ((targets.2 cl hc).2 a ha).2.1
@@ -1717,7 +1700,7 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
     intro i cl hi
     have hc := List.mem_of_getElem? hi
     obtain ⟨t, _, _, compare⟩ := h.position.control
-    have eq := atPlace (compare _ (by trivial) (copiesKept facts ready z hz i))
+    have eq := readEq (compare _ (by trivial) (copiesKept facts ready z hz i))
     refine ⟨eq, ?_⟩
     rw [eq]
     apply typedCopy (lawful facts wait.launch cl hc).1 _ (h.leaves i cl hi)

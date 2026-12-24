@@ -223,7 +223,7 @@ theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : LocalDec
     rw [name, ← header_types, type_count sc valid]
     simpa [typeParamIndex] using local_binder valid hx sort
   · simp only [typeNameUse, moduleCandidates, List.append_nil] at mod
-    have orig := (candidate_mem _ _ [] mod).resolve_left (by simp)
+    have orig := (from_candidates (acc := []) mod).resolve_left (by simp)
     obtain ⟨_, _, h⟩ := List.mem_flatMap.mp orig
     obtain ⟨_, _, e⟩ := List.mem_map.mp h
     cases e

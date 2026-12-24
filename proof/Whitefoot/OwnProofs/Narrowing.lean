@@ -804,7 +804,7 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
       · split at hc
         · rename_i _ he
           cases hc
-          simp only [Machine.setStrand, StackOrder.begin_store he]
+          simp only [Machine.setStrand, ReleaseOwners.begin_store he]
           exact old
         · cases hc
     · change Move w nodes (f :: fs) x.frames

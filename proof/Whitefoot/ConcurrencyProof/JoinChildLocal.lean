@@ -609,7 +609,7 @@ theorem traceLocal {r u v : Machine P} {s z : StrandId} (mv : Move r u v s) (hs 
     rw [hk] at ok
     have iss : Issued r u a' x.place := ok.2 w
     have loc := Issued.local' iss
-    have hid : a'.id = s := idOf look
+    have hid : a'.id = s := Machine.strand?_id look
     rw [hid, hs] at loc
     exact loc
 
@@ -646,7 +646,7 @@ theorem rowCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand 
     (pending : a.pending = []) (mode : a.mode = .run)
     (step : rowStep c env.solo u { a with steps := a.steps + 1 } = .next v eff)
     (running : v.ended = none) : Inv r z b0 v := by
-  have id : a.id = z := idOf found
+  have id : a.id = z := Machine.strand?_id found
   simp only [rowStep] at step
   split at step
   · cases step
@@ -724,7 +724,7 @@ theorem pendingCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Str
     (mode : a.mode = .run)
     (step : pendingStep u { a with steps := a.steps + 1, pending := rest } p = .next v eff) :
     Inv r z b0 v := by
-  have id : a.id = z := idOf found
+  have id : a.id = z := Machine.strand?_id found
   have mv := cur.pendingStep pending step
   have plain : Plain u v { a with steps := a.steps + 1, pending := rest } z := pendingQuiet step
   obtain ⟨ctlMore, ceq, cno⟩ := plain.trace
@@ -763,7 +763,7 @@ theorem soloStep (values : StartArgsAreValues c) {r : Machine P} {z : StrandId} 
     · cases step
   subst eq
   obtain ⟨running, ⟨a, found, active⟩, fuel⟩ := stepStrand_next_shape raw
-  have id : a.id = z := idOf found
+  have id : a.id = z := Machine.strand?_id found
   have mode : a.mode = .run := inv.mode a (List.mem_of_find?_eq_some found) id
   have found' : w.strand? a.id = some a := by rw [id]; exact found
   have raw' : stepStrand c env.solo w a.id = .next v' eff := by rw [id]; exact raw
@@ -787,13 +787,6 @@ theorem ended_none {z : StrandId} {inside : Machine P → Prop} {w n : Machine P
     obtain ⟨_, _, raw⟩ := stepBy_next step
     exact (stepStrand_next_shape raw).1
 
-theorem snoc {y : StrandId} {start u n : Machine P}
-    (prior : StepsAlone c env y (fun _ => True) start u)
-    (step : stepBy c env u y = some n) : StepsAlone c env y (fun _ => True) start n := by
-  induction prior with
-  | refl => exact .step _ _ _ trivial step (.refl _)
-  | step _ _ _ inside first _ ih => exact .step _ _ _ inside first (ih step)
-
 /-- The invariants hold along the member's whole isolated run. -/
 theorem walk {m : Machine P} (facts : MemberFacts c env J V den T m) {z : StrandId} {key : MemberKey}
     {b0 : Machine P} (birth : MemberStart c env m z key b0)
@@ -805,7 +798,7 @@ theorem walk {m : Machine P} (facts : MemberFacts c env J V den T m) {z : Strand
   induction rest with
   | refl => exact inv
   | step a b _ _ step tail ih =>
-    have after := snoc prior step
+    have after := StepsAlone.snoc prior trivial step
     have lv : b.ended = none := ended_none tail live
     have sound := facts.obligations z key b0 birth proved a prior
     exact ih after live (soloStep facts.values su inv sound.2.1 step lv)
@@ -842,7 +835,7 @@ theorem memberChildLocal : MemberChildLocal := by
     refine ⟨st0, fun x hx => Or.inl hx, ?_, ⟨[], by simp, by simp⟩⟩
     intro x hx hid
     have same : x = ch := st0.index.unique hx (List.mem_of_find?_eq_some hch)
-      (hid.trans (idOf hch).symm)
+      (hid.trans (Machine.strand?_id hch).symm)
     rw [same]
     exact chMode
   have inv := ChildLocal.walk ctx.facts pos.birth proved ⟨nz, c0⟩ (StepsAlone.refl _) pos.alone

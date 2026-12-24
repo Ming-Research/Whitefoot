@@ -195,7 +195,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
     | cons g gs =>
       have copiesKept : b.cells ≠ [] → f.act ≠ (z, 0) := by
         intro ne eq
-        refine ne (ReplayCleanup.keepsFirst given (ReplayControl.snoc pos.begun trivial step) remaining'
+        refine ne (ReplayCleanup.keepsFirst given (StepsAlone.snoc pos.begun trivial step) remaining'
           fun mem => ?_)
         exact (((ReplayEffects.ret_cons ctlT rfl).2.2.2 (z, 0)).mp mem).2 eq.symm
       exact returned (t := { t with steps := t.steps + 1 }) (s := { s with steps := s.steps + 1 }) (f := f)

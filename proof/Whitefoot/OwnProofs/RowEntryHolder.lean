@@ -46,7 +46,7 @@ variable [DecidableEq Ty]
 
 private theorem Earlier.invalidate (ha : Earlier h input a) (c : Ctx Ty)
     (e : InvEv (Loc Ty) String) (why : String) : Earlier h input (a.invalidate c e why) :=
-  fun valid mem => ha valid (LiveTargets.mem_invalidate mem valid).1
+  fun valid mem => ha valid (Joins.mem_invalidate mem valid).1
 
 private theorem Earlier.write (ha : Earlier h input a) (c : Ctx Ty) (p : RPlace Ty) :
     Earlier h input (writeEffect c a p) := by

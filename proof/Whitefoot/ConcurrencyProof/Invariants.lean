@@ -153,7 +153,7 @@ theorem Tree.step {src : StepSource} (tree : Tree u) (reach : Reaches c env (Mac
         · exact Lineage.self _
       have here : st.starter = x.id := starter.trans follows.same.id
       refine ⟨X, ?_, unfinished, pending, joins, within, readOnly, redirect, ?_, ?_⟩
-      · rw [here, Ordinary.idOf look]
+      · rw [here, Machine.strand?_id look]
         exact next
       · rw [here, id]
         exact List.IsPrefix.trans above ⟨_, rfl⟩
@@ -181,7 +181,7 @@ theorem Tree.holder (tree : Tree u) : ∀ (n : Nat) (st : Strand P), st.id.lengt
         cases held
       | true =>
         obtain ⟨p, link⟩ := (tree st mem).2 member unfinished
-        have id : p.id = st.starter := Ordinary.idOf link.look
+        have id : p.id = st.starter := Machine.strand?_id link.look
         have shorter := link.shorter
         have through : o ∈ p.reach.holding := link.within ▸ held
         obtain ⟨z, hz, own, pre⟩ := Tree.holder tree n p (by rw [id]; omega)
@@ -213,7 +213,7 @@ theorem endKeeps {src : StepSource} (step : stepAt c env u src = some m) (runnin
     split at step <;> try contradiction
     cases step
     rfl
-  · have id := Ordinary.idOf look
+  · have id := Machine.strand?_id look
     obtain ⟨store', evs', ctl', m₂, e, exec', control, eq⟩ :=
       ReplaySteps.rowNext (show stepBy c env u s = some m from step) look pending mode frames
     rw [exec] at exec'
@@ -280,7 +280,7 @@ theorem endEvents {src : StepSource} {r : Machine P} (before : Reaches c env (Ma
       · cases List.mem_singleton.mp new
         exact .inr (fun a kind => by cases kind)
     · exact .inl he
-  · have id := Ordinary.idOf look
+  · have id := Machine.strand?_id look
     have tail (n : Machine P) (y : StrandId) (ks : List EvKind)
         (quiet : ∀ k ∈ ks, Ordinary.Checks (fun _ => False) k) :
         ∀ d ∈ (n.emit y ks).trace.toList, d ∈ n.trace.toList ∨

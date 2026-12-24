@@ -314,7 +314,7 @@ theorem reports_law : ∀ (a b : Source) (inv inv' : Inventory) (roots roots' : 
   intro a b inv inv' roots roots' hr hs hc
   subst hr
   unfold faults
-  rw [filterMap_agree]
+  rw [EntryChange.filterMap_agree]
   intro t ht
   rw [← hs t ht]
   cases h : LayoutSearch.search inv .belowRoot t with
@@ -383,7 +383,7 @@ theorem records_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.Pro
         else none := by
   intro pr l3 p ds m name i
   unfold fields writtenFields
-  apply filterMap_agree
+  apply EntryChange.filterMap_agree
   rintro ⟨n, file, d⟩ _
   have e : (DeclId.program m name == DeclId.program n d.name) = (m == n && name == d.name) :=
     Bool.eq_iff_iff.mpr (by simp only [beq_iff_eq, DeclId.program.injEq, Bool.and_eq_true])

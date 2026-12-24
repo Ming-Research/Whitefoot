@@ -121,9 +121,9 @@ theorem groupFaults_eq (P : Prem pr l3 p m u0) {n : ModId} {f : FileId} {d : Dec
     groupFaults (NameScope.of pr l3 p n f d) d
   unfold groupFaults
   dsimp only
-  refine append_eq (append_eq ?_ rfl) rfl
+  refine EntryChange.append_agree (EntryChange.append_agree ?_ rfl) rfl
   refine EntryChange.flatMap_agree fun g hg => ?_
-  refine append_eq ?_ ?_
+  refine EntryChange.append_agree ?_ ?_
   · cases hb : g.bound with
     | none => rfl
     | some b =>

@@ -201,5 +201,22 @@ theorem typedUnitOk {pr : Params} {l3 : L3Params} {p : Modules.Program} {u : Mod
     rw [typed_of_unit_empty pr l3 p hu, hb] at h
     cases h
 
+
+namespace GeneratedProof
+
+theorem scope_name {pr : Params} {l3 : L3Params} {p : Modules.Program} {r : DeclRef}
+    {sc : NameScope} (h : ScopeOf pr l3 p r sc) :
+    sc.m ∈ p.unitModules ∧ r = .decl sc.m sc.d.name := by
+  obtain ⟨m, hm, f, decl, _, _, rfl, rfl⟩ := h
+  exact ⟨hm, rfl⟩
+
+theorem same_module {pr : Params} {l3 : L3Params} {p : Modules.Program} {r : DeclRef}
+    {sc dst : NameScope} (h : ScopeOf pr l3 p r sc) (g : ScopeOf pr l3 p r dst) :
+    sc.m = dst.m := by
+  have e := (scope_name h).2.symm.trans (scope_name g).2
+  exact (Modules.DeclRef.decl.inj e).1
+
+end GeneratedProof
+
 end L3
 end Kernel

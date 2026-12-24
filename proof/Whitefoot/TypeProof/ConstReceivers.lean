@@ -1478,7 +1478,7 @@ theorem constructor_source {sc : NameScope} {use : NameUse} {t : Target} {cl : D
     · obtain ⟨_, _, e⟩ := List.mem_map.mp loc
       cases e
     · simp only [moduleCandidates, NameDomain.moduleDomains] at mod
-      have orig := (PartTypes.candidate_mem _ _ [] mod).resolve_left (by simp)
+      have orig := (from_candidates (acc := []) mod).resolve_left (by simp)
       rcases List.mem_append.mp orig with own | extra
       · obtain ⟨t', ht, h⟩ := List.mem_flatMap.mp own
         obtain ⟨cl', hcl, e⟩ := List.mem_map.mp h

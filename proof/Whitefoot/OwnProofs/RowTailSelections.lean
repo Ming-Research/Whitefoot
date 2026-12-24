@@ -444,13 +444,6 @@ theorem typed_congr {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} 
   | elems q es =>
     simp only [RowEdit.selectionTyped, storageAt_congr (rt := rt) (rt' := rt) (q := q) h rfl]
 
-omit [DecidableEq Ty] in
-theorem bindingLoc_place {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {y : String}
-    {q : Place} (h : concretizesB tc val st act (bindingLoc y : Loc Ty) q = true) :
-    q = Place.binding act y := by
-  simp [concretizesB, bindingLoc, concretize, rootSel, Sel.places] at h
-  first | exact h | exact h.symm
-
 /-- The temporary's reference, which `passedRefsOutside` puts outside the
 activation, anchors its selection outside it. -/
 theorem anchor_outside {st : Store} {act : ActId} {i : Nat} {v : Held} {x : Sel}

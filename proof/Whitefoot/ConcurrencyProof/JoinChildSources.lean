@@ -245,7 +245,7 @@ theorem walkOf (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
   have inv0 : ChildLocal.Inv (ChildLocal.below z m) z b.start b.start := by
     refine ⟨st0, fun x hx => Or.inl hx, ?_, ⟨[], by simp, by simp⟩⟩
     intro x hx hid
-    have same : x = ch := st0.index.unique hx chMem (hid.trans (Ordinary.idOf hch).symm)
+    have same : x = ch := st0.index.unique hx chMem (hid.trans (Machine.strand?_id hch).symm)
     rw [same]
     exact chMode
   have states : ∀ x, StepsAlone c env.solo z (fun _ => True) b.start x →

@@ -21,7 +21,7 @@ namespace MemberRowRun
 
 open StorePut (Agrees)
 open MemberEdits (Edited)
-open ReplayRows (mem_of_run defined_exists)
+open ReplayRows (mem_of_run)
 open ChildWrites (accesses_single)
 
 variable {P : Type}
@@ -67,8 +67,8 @@ theorem rowRuns {r : StrandReach} (row : Row P) :
     have here := same _ (mem_of_run run (by rw [accesses_single]; exact List.mem_singleton_self _))
     have d' := (definedSame (hs := r.writeHolding) here.1).trans d
     have get' := (readEq here.1).trans get
-    obtain ⟨a₀, put'⟩ := here.putDefined (defined_exists d) put
-    have first := Edited.put put' put (defined_exists d') (defined_exists d)
+    obtain ⟨a₀, put'⟩ := here.putDefined (Access.defined_exists d) put
+    have first := Edited.put put' put (Access.defined_exists d') (Access.defined_exists d)
     obtain ⟨a', ok, edited⟩ := ih v run (fun x hx => first.entry _ (same x hx))
     refine ⟨a', ?_, first.trans edited⟩
     simp only [execRow, d', get', put']
@@ -80,8 +80,8 @@ theorem rowRuns {r : StrandReach} (row : Row P) :
     rename_i b₀ d put
     have here := same _ (mem_of_run run (by rw [ObjectPlaces.accesses_ofWrite]; exact List.mem_singleton_self _))
     have d' := (definedSame (hs := r.writeHolding) here.1).trans d
-    obtain ⟨a₀, put'⟩ := here.putDefined (defined_exists d) put
-    have first := Edited.put put' put (defined_exists d') (defined_exists d)
+    obtain ⟨a₀, put'⟩ := here.putDefined (Access.defined_exists d) put
+    have first := Edited.put put' put (Access.defined_exists d') (Access.defined_exists d)
     obtain ⟨a', ok, edited⟩ := ih run (fun x hx => first.entry _ (same x hx))
     refine ⟨a', ?_, first.trans edited⟩
     simp only [execRow, d', put']
@@ -106,8 +106,8 @@ theorem rowRuns {r : StrandReach} (row : Row P) :
       have here := same _ (mem_of_run run (by rw [accesses_single]; exact List.mem_singleton_self _))
       have d' := (definedSame (hs := r.writeHolding) here.1).trans d
       have get' := (readEq here.1).trans get
-      obtain ⟨a₀, put'⟩ := here.putDefined (defined_exists d) put
-      have first := Edited.put put' put (defined_exists d') (defined_exists d)
+      obtain ⟨a₀, put'⟩ := here.putDefined (Access.defined_exists d) put
+      have first := Edited.put put' put (Access.defined_exists d') (Access.defined_exists d)
       obtain ⟨a', ok, edited⟩ := ih v run (fun x hx => first.entry _ (same x hx))
       refine ⟨a', ?_, first.trans edited⟩
       simp only [execRow, d', get', some', put']

@@ -257,16 +257,6 @@ theorem origin {t : Argument} (hp : Subterm b t) {d : Head} {ys : List Argument}
 variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {r x y : DeclRef}
   {sc dst : NameScope} {s : Modules.Site} {d : Head} {ys : List Argument}
 
-theorem scope_name (h : ScopeOf pr l3 p r sc) :
-    sc.m ∈ p.unitModules ∧ r = .decl sc.m sc.d.name := by
-  obtain ⟨m, hm, f, decl, _, _, rfl, rfl⟩ := h
-  exact ⟨hm, rfl⟩
-
-theorem same_module (h : ScopeOf pr l3 p r sc) (g : ScopeOf pr l3 p r dst) :
-    sc.m = dst.m := by
-  have e := (scope_name h).2.symm.trans (scope_name g).2
-  exact (Modules.DeclRef.decl.inj e).1
-
 theorem bound_of_scope (h : ScopeOf pr l3 p r sc) : ∃ u, Modules.boundUnit p = .ok u := by
   apply Classical.byContradiction
   intro hn

@@ -132,10 +132,6 @@ theorem put_reads (h : Reads a b p) (put : a.put p x = some a') (live : b.placeE
     refine ⟨b.setRoot r (some (.owned w')), ?_⟩
     cases y <;> simp only [Option.map_none, Option.map_some, Store.put, hw, hw']
 
-theorem defined_exists {acc : Access} {hs : List ObjId} (h : acc.defined a hs = true) :
-    a.placeExists acc.place = true :=
-  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
-
 /-- An access defined at one store is defined at another that agrees at its
 place. -/
 theorem Reads.defined {acc : Access} {hs : List ObjId} (h : Reads a b acc.place)
@@ -179,8 +175,8 @@ theorem rowAlike {r : StrandReach} (row : Row P) {a b a' : Store} {acc evs : Lis
       rw [hm]; exact List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton.mpr rfl))))
     have d' := at_.defined d
     have g' := at_.get.symm.trans g
-    obtain ⟨u, put'⟩ := put_reads at_ put (defined_exists d')
-    have carry : ∀ q, Reads a b q → Reads t u q := fun q hq => hq.put put put' (defined_exists d) (defined_exists d')
+    obtain ⟨u, put'⟩ := put_reads at_ put (Access.defined_exists d')
+    have carry : ∀ q, Reads a b q → Reads t u q := fun q hq => hq.put put put' (Access.defined_exists d) (Access.defined_exists d')
     obtain ⟨b', run, al, ar, keep⟩ := ih h ok (fun z hz => carry _ (same z hz))
     exact ⟨b', by simp only [execRow, d', g', put']; exact run, al.trans (Store.put_acts put), ar.trans (Store.put_acts put'),
       fun q hq => keep q (carry q hq)⟩
@@ -192,8 +188,8 @@ theorem rowAlike {r : StrandReach} (row : Row P) {a b a' : Store} {acc evs : Lis
     have at_ := same _ (accessed (by
       rw [hm]; exact List.mem_append_left _ (List.mem_append_right _ (rowAccess_mem_ofWrite _ _ _))))
     have d' := at_.defined d
-    obtain ⟨u, put'⟩ := put_reads at_ put (defined_exists d')
-    have carry : ∀ q, Reads a b q → Reads t u q := fun q hq => hq.put put put' (defined_exists d) (defined_exists d')
+    obtain ⟨u, put'⟩ := put_reads at_ put (Access.defined_exists d')
+    have carry : ∀ q, Reads a b q → Reads t u q := fun q hq => hq.put put put' (Access.defined_exists d) (Access.defined_exists d')
     obtain ⟨b', run, al, ar, keep⟩ := ih ok (fun z hz => carry _ (same z hz))
     exact ⟨b', by simp only [execRow, d', put']; exact run, al.trans (Store.put_acts put), ar.trans (Store.put_acts put'),
       fun q hq => keep q (carry q hq)⟩
@@ -218,9 +214,9 @@ theorem rowAlike {r : StrandReach} (row : Row P) {a b a' : Store} {acc evs : Lis
         rw [hm]; exact List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton.mpr rfl))))
       have d' := at_.defined d
       have g' := at_.get.symm.trans g
-      obtain ⟨u, put'⟩ := put_reads at_ put (defined_exists d')
+      obtain ⟨u, put'⟩ := put_reads at_ put (Access.defined_exists d')
       have carry : ∀ q, Reads a b q → Reads t u q :=
-        fun q hq => hq.put put put' (defined_exists d) (defined_exists d')
+        fun q hq => hq.put put put' (Access.defined_exists d) (Access.defined_exists d')
       obtain ⟨b', run, al, ar, keep⟩ := ih old ok (fun z hz => carry _ (same z hz))
       exact ⟨b', by simp only [execRow, d', g', changed, put']; exact run, al.trans (Store.put_acts put),
         ar.trans (Store.put_acts put'), fun q hq => keep q (carry q hq)⟩
@@ -249,9 +245,9 @@ theorem writeAlike {m n m' : Machine P} {s : StrandId} {hs : List ObjId} {p : Pl
   rename_i t d put
   cases ok
   have d' := same.defined (acc := { kind := .write, place := p }) d
-  obtain ⟨u, put'⟩ := put_reads same put (defined_exists d')
+  obtain ⟨u, put'⟩ := put_reads same put (Access.defined_exists d')
   exact ⟨t, u, rfl, by simp only [lifecycleWrite, d', put']; rfl, Store.put_acts put, Store.put_acts put',
-    fun q hq => hq.put put put' (defined_exists d) (defined_exists d')⟩
+    fun q hq => hq.put put put' (Access.defined_exists d) (Access.defined_exists d')⟩
 
 theorem emit_nil (m : Machine P) (s : StrandId) : m.emit s [] = m := by
   unfold Machine.emit Machine.noteBindings

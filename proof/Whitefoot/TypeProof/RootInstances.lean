@@ -422,7 +422,7 @@ theorem candidateLocal {sc : NameScope} {u : NameUse} {l : LocalDecl}
       simp only [Bool.and_eq_true] at ok
       exact ⟨hl, ok.2⟩
     · unfold moduleCandidates at global
-      have mem := (PartTypes.candidate_mem _ _ [] global).resolve_left (by simp)
+      have mem := (from_candidates (acc := []) global).resolve_left (by simp)
       split at mem <;> simp at mem
 
 /-- A lookup outside the label domain that finds a local finds one of the

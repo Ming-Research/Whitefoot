@@ -1413,27 +1413,6 @@ theorem progressAt {src : StepSource} (ok : Valid m) (step : stepAt c env m src 
     cases step
     exact ⟨⟨ok.record, ok.roots, ok.acts, ok.strands⟩, fun _ h => h⟩
 
-private theorem stepAt_live {src : StepSource} (step : stepAt c env m src = some n) :
-    m.ended = none := by
-  cases src with
-  | strand s =>
-    obtain ⟨_, _, raw⟩ := stepBy_next step
-    exact (stepStrand_next_shape raw).1
-  | host s =>
-    simp only [stepAt] at step
-    split at step
-    · rename_i may
-      simp only [Machine.hostMay, Bool.and_eq_true] at may
-      exact Option.isNone_iff_eq_none.mp may.1
-    · contradiction
-  | terminate =>
-    simp only [stepAt] at step
-    split at step
-    · rename_i may
-      simp only [Machine.hostMay, Bool.and_eq_true] at may
-      exact Option.isNone_iff_eq_none.mp may.1
-    · contradiction
-
 private theorem path (ok : Valid m) (steps : Reaches c env m n) :
     Valid n ∧ ∀ p ∈ m.members, p ∈ n.members := by
   induction steps with
@@ -1446,12 +1425,6 @@ private theorem path (ok : Valid m) (steps : Reaches c env m n) :
 /-- Every machine an execution reaches is valid. -/
 theorem reachedValid (reached : Reaches c env (Machine.start c) m) : Valid m :=
   (path (initial c) reached).1
-
-private theorem snoc (prior : StepsAlone c env y (fun _ => True) start u)
-    (step : stepBy c env u y = some n) : StepsAlone c env y (fun _ => True) start n := by
-  induction prior with
-  | refl => exact .step _ _ _ trivial step (.refl _)
-  | step _ _ _ inside first _ ih => exact .step _ _ _ inside first (ih step)
 
 /-- Along a member's run alone from its actual launch, the machine stays
 valid and the execution unended: every step is a row of the member's that
@@ -1467,7 +1440,7 @@ theorem alone (facts : MemberFacts c env J V den T m)
   | step a b d _ step _ ih =>
     have now := progress ok step
     have rows := (facts.obligations y key start birth proved a prior).2.1
-    exact ih now.valid ((now.live nonroot env rows).trans live) (snoc prior step)
+    exact ih now.valid ((now.live nonroot env rows).trans live) (StepsAlone.snoc prior trivial step)
 
 /-- From a member's actual launch: the member is no root, the derivation
 proved its obligations (the site's step started it under a view that is not
@@ -1488,7 +1461,7 @@ theorem fromBirth (facts : MemberFacts c env J V den T m)
   have began : start.ended = none := by
     cases suffix with
     | refl => exact live
-    | step _ _ _ _ first _ => exact stepAt_live first
+    | step _ _ _ _ first _ => exact running_of_stepAt first
   obtain ⟨valid, unended⟩ := alone facts birth ne proved born.valid began (.refl _) solo
   exact ⟨ne, proved, valid, unended⟩
 

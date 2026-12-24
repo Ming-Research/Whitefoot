@@ -316,7 +316,7 @@ theorem targetsOff
       b.store b.starter.writes = true := by
     simpa [Access.writes] using
       (((given.facts.sites b given.ready.wait.launch).1.2 cl mem).2 _ hw).2.1
-  have place : b.store.placeExists (b.starter.reached cl.cell) = true := defined_exists d
+  have place : b.store.placeExists (b.starter.reached cl.cell) = true := Access.defined_exists d
   have root := FrameStep.placeExists_root place
   rw [hr, first] at root
   have began : (z, 0) ∈ b.store.acts := List.contains_iff_mem.mp root
@@ -470,7 +470,7 @@ theorem olderFrozen (frk : FrozenRootKept)
     ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal begun
   obtain ⟨u₁, path₁, _, trace₁, _⟩ :=
     ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal
-      (ReplayControl.snoc begun trivial step)
+      (StepsAlone.snoc begun trivial step)
   obtain ⟨_, reads⟩ := ReplaySides.actualEvents given.facts given.ready.wait.launch starts given.ready.live
     path₁ i e base (by rw [trace₁]; exact foundU)
   obtain ⟨xi, _, toXi, _, _, _, _, ob₁, hob₁, _⟩ := reads x kind o read root
@@ -538,7 +538,7 @@ theorem rowMatched (frk : FrozenRootKept)
       ∀ x ∈ RowEvent.accesses evs, ∀ o, (b.onStack z x.place).root = .word o ↔ x.place.root = .word o := by
   have view := ReplayRelease.viewOf given pos.begun
   obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
-  have begun' := ReplayControl.snoc pos.begun trivial step
+  have begun' := StepsAlone.snoc pos.begun trivial step
   have inv' : FrameStep.Inv u' := FrameStep.inv_reaches begun'.reaches (ReplayCleanup.variedInv given)
   have later : u'.trace.toList <+: v.trace.toList :=
     ReplaySides.grows (ReplayControl.remaining_next pos.remaining step given.input.complete) inv'
@@ -661,7 +661,7 @@ theorem rowMatched (frk : FrozenRootKept)
         exact fun e => (targetRoot i cl hi o).1 e.symm
       · rw [stands]
         exact own
-    exact ⟨(put_root_other ps own).trans (hR.2 o pre).1, (put_root_other pt other).trans (hR.2 o pre).2⟩
+    exact ⟨(Store.put_root_other ps own).trans (hR.2 o pre).1, (Store.put_root_other pt other).trans (hR.2 o pre).2⟩
   obtain ⟨same, R', eq⟩ := rowPair (r₁ := t.reach) (r₂ := s.reach) (σ := b.onStack z)
     (log := RowEvent.accesses evs) (log' := RowEvent.accesses evs₂) (R := R)
     (fun p plain => (map p plain).symm) reads keep puts row u.store w.store store store₂ [] [] evs evs₂

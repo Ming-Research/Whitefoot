@@ -79,14 +79,6 @@ theorem rootExists_acts {s t : Store} (h : s.acts = t.acts) (r : Root) :
     s.rootExists r = t.rootExists r := by
   cases r <;> simp [Store.rootExists, h]
 
-theorem agrees_of_root {s t : Store} {p : Place} (h : s.root? p.root = t.root? p.root)
-    (e : s.rootExists p.root = t.rootExists p.root) : PlaceAgrees s t p := by
-  refine ⟨placeExists_of_root h e, ?_⟩
-  rintro ⟨root, path⟩ cover
-  have he : root = p.root := beq_iff_eq.mp (Bool.and_eq_true_iff.mp cover).1
-  subst he
-  exact StateProof.get?_of_same_root ⟨p.root, path⟩ h
-
 /-! ## The roots a drop ends -/
 
 theorem rootExists_drop (s : Store) (act : ActId) {r : Root} (h : ∀ n, r ≠ .binding act n) :
@@ -404,7 +396,7 @@ theorem bothDrop {u u' w w' : Machine P} {es : List Event} {act : ActId}
   · intro i e x le found kind rel copies cmp
     by_cases hb : ∃ n, x.place.root = .binding act n
     · obtain ⟨n, hr⟩ := hb
-      exact agrees_of_root (by rw [hr, (goneW n).1, (goneU n).1]) (by rw [hr, (goneW n).2, (goneU n).2])
+      exact PlaceFrame.by_root (by rw [hr, (goneW n).2, (goneU n).2]) (by rw [hr, (goneW n).1, (goneU n).1])
     · have away : ∀ n, x.place.root ≠ .binding act n := fun n h => hb ⟨n, h⟩
       exact agrees_right (both away).1.1 (both away).1.2 (agrees_left (both away).2.1 (both away).2.2
         (S.ahead i e x (Nat.le_trans size le) found kind rel copies
@@ -414,7 +406,7 @@ theorem bothDrop {u u' w w' : Machine P} {es : List Event} {act : ActId}
     · obtain ⟨n, hr⟩ := hb
       have ne : act ≠ (z, 0) := fun e => names n (by rw [hr, e])
       obtain ⟨notIn, none⟩ := entry ne
-      exact agrees_of_root (by rw [hr, none, (goneW n).1]) (by rw [hr, (goneW n).2, absentExists notIn])
+      exact PlaceFrame.by_root (by rw [hr, (goneW n).2, absentExists notIn]) (by rw [hr, none, (goneW n).1])
     · have away : ∀ n, p.root ≠ .binding act n := fun n h => hb ⟨n, h⟩
       refine agrees_right (both away).2.1 (both away).2.2
         (S.untouched p names apart (compared_mono cmp fun o h => liveW o h) fun h => foot ?_)
@@ -422,7 +414,7 @@ theorem bothDrop {u u' w w' : Machine P} {es : List Event} {act : ActId}
   · intro p names apart cmp i e x le found kind rel writes covers
     by_cases hb : ∃ n, p.root = .binding act n
     · obtain ⟨n, hr⟩ := hb
-      exact agrees_of_root (by rw [hr, (goneU n).1, (goneW n).1]) (by rw [hr, (goneU n).2, (goneW n).2])
+      exact PlaceFrame.by_root (by rw [hr, (goneU n).2, (goneW n).2]) (by rw [hr, (goneU n).1, (goneW n).1])
     · have away : ∀ n, p.root ≠ .binding act n := fun n h => hb ⟨n, h⟩
       rcases ReplaySides.traceAt trace found with ⟨_, old⟩ | ⟨_, new⟩
       · have before : u.objectReleaseAt i = false := by

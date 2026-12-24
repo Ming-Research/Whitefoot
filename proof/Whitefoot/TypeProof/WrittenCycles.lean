@@ -116,7 +116,7 @@ private theorem path_ref (h : Modules.resolvePath pr p m f dom q = some (.decl r
 /-- An alias of a variant reaches the enum through the same graph row
 as an alias of a declaration. A qualified path never selects a variant
 directly in the module domain. -/
-private theorem variant_name {x v : String}
+theorem variant_name {x v : String}
     (h : Modules.resolveName pr p m f dom x = some (.variant (.decl n name) d v)) :
     p.mayName m n = true := by
   unfold Modules.resolveName at h
@@ -492,11 +492,6 @@ private theorem scope_data (h : ScopeOf pr l3 p x sc) :
   obtain ⟨m, hm, f, d, _, _, rfl, rfl⟩ := h
   exact ⟨rfl, hm, rfl⟩
 
-private theorem scope_module (hx : ScopeOf pr l3 p x src) (hy : ScopeOf pr l3 p x dst) :
-    src.m = dst.m := by
-  have he := (scope_data hx).2.2.symm.trans (scope_data hy).2.2
-  exact (Modules.DeclRef.decl.inj he).1
-
 /-- An edge follows the rows. When its ends agree on a module, the
 written use itself witnesses a dependency in that module. -/
 private theorem arc_data (res : LookupExtendsResolve) (h : WrittenArc pr l3 p x y) :
@@ -518,11 +513,11 @@ private theorem walk_from (res : LookupExtendsResolve) (w : Walk (WrittenArc pr 
   induction w with
   | refl =>
     intro _ _ hx hy
-    exact .inl (scope_module hx hy)
+    exact .inl (GeneratedProof.same_module hx hy)
   | next _ _ _ e _ ih =>
     intro _ _ hx hy
     obtain ⟨_, _, hs, ht, row, _⟩ := arc_data res e
-    rw [scope_module hx hs]
+    rw [GeneratedProof.same_module hx hs]
     exact row.trans (ih ht hy)
 
 /-- If the endpoints agree, each intermediate module has a path back
@@ -538,11 +533,11 @@ private theorem walk_in (res : LookupExtendsResolve) (acyclic : Modules.Accepted
   | next x z y e tail ih =>
     intro src dst hx hy eq
     obtain ⟨s, t, hs, ht, row, arc⟩ := arc_data res e
-    have ends := (scope_module hs hx).trans eq
+    have ends := (GeneratedProof.same_module hs hx).trans eq
     have back := walk_from res tail ht hy
     rw [← ends] at back
     have same := same_module acyclic hu (scope_data hs).2.1 (scope_data ht).2.1 row back
-    rw [scope_module hx hs]
+    rw [GeneratedProof.same_module hx hs]
     refine .next x z y (arc same) ?_
     rw [same]
     exact ih ht hy (same.symm.trans ends)

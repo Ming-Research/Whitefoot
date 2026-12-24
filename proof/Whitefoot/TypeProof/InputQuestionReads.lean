@@ -38,9 +38,6 @@ structure PlaceReads (key : DeclId → Prop) (a b : NameScope) : Prop where
 
 /-! ## Known types of the values read -/
 
-theorem append_congr {α : Type} {l l' r r' : List α} (hl : l = l') (hr : r = r') :
-    l ++ r = l' ++ r' := by rw [hl, hr]
-
 theorem ownedTy_known {m : MT} {t : Ty} (h : KnownMT key m) (e : m.ownedTy? = some t) :
     Known key t := by
   cases m with
@@ -100,7 +97,7 @@ theorem ownInstance_known {id : DeclId} (h : key id) (decl : Decl) :
 theorem results_eq {sa sb : NameScope} {xs : List Modules.Param}
     (h : ∀ x ∈ xs, paramMT sa x = paramMT sb x) :
     (xs.filterMap fun x => (paramMT sa x).ownedTy?) = xs.filterMap fun x => (paramMT sb x).ownedTy? :=
-  LayoutReports.filterMap_agree fun x hx => by rw [h x hx]
+  EntryChange.filterMap_agree fun x hx => by rw [h x hx]
 
 theorem results_known {sb : NameScope} {xs : List Modules.Param}
     (h : ∀ x ∈ xs, KnownMT key (paramMT sb x)) :
@@ -382,7 +379,7 @@ theorem callPlaces_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.
   generalize (Id.run ((resolveCallee cx (some i) c).run {})).1 = callee at ok ⊢
   have tk := resultTemplates_known R ok
   simp only [resultTemplates_eq R ok]
-  refine append_congr rfl (EntryChange.flatMap_agree fun x hx => ?_)
+  refine EntryChange.append_agree rfl (EntryChange.flatMap_agree fun x hx => ?_)
   obtain ⟨k, t⟩ := x
   have kt : Known key t := ownedResults_known rk t (BindingProjection.mem_of_indexed hx)
   dsimp only
@@ -528,7 +525,7 @@ def headerPlaces (y : TCtx) : List LocatedQuestion :=
 theorem headerPlaces_eq (d : a.d = cx.sc.d) (Q : PlaceReads key a cx.sc) :
     headerPlaces (lift a ia cx) = headerPlaces cx := by
   simp only [headerPlaces, lift_sc, d]
-  refine append_congr (EntryChange.flatMap_agree fun f hf => ?_) (EntryChange.flatMap_agree fun x hx => ?_)
+  refine EntryChange.append_agree (EntryChange.flatMap_agree fun f hf => ?_) (EntryChange.flatMap_agree fun x hx => ?_)
   · rw [Q.fields f hf]
   · obtain ⟨j, x⟩ := x
     dsimp only
@@ -553,7 +550,7 @@ theorem questions_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.l
   rw [lift_sc] at form
   rw [form, questions_form cx, headerPlaces_eq R.d Q, R.d]
   simp only [rawPlaces, Q.raw]
-  refine append_congr rfl (EntryChange.flatMap_agree fun x hx => ?_)
+  refine EntryChange.append_agree rfl (EntryChange.flatMap_agree fun x hx => ?_)
   obtain ⟨i, s⟩ := x
   have gives : ∀ e, s.kind = .give e → e ∈ s.exprs := fun e k => by simp [Modules.StmtW.exprs, k]
   have known := boundPlaces_known L (i := i) (kind := s.kind) fun e k =>

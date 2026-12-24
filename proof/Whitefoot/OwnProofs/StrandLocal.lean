@@ -600,15 +600,6 @@ def EvApart (Z : Root → Prop) (e : Event) : Prop :=
   (∀ a, e.kind = .access a → a.kind ≠ .read → ¬ Z a.place.root) ∧
   (∀ rs, e.kind = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x)
 
-theorem any_eq_false_of {α : Type} {l : List α} {p : α → Bool} (h : ∀ x ∈ l, p x = false) :
-    l.any p = false := by
-  cases hc : l.any p with
-  | false => rfl
-  | true =>
-    obtain ⟨x, hx, hpx⟩ := List.any_eq_true.mp hc
-    rw [h x hx] at hpx
-    cases hpx
-
 theorem covers_false {p q : Place} (h : q.root ≠ p.root) : p.covers q = false := by
   unfold Place.covers
   rw [beq_false_of_ne h]

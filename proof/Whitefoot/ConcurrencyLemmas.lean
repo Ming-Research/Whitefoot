@@ -1994,6 +1994,20 @@ theorem StepsAlone.trans [Code C P] {c : C} {env : Env} {s : StrandId} {inside :
   | refl => exact second
   | step _ _ _ here move _ ih => exact .step _ _ _ here move (ih second)
 
+/-- A run of a strand alone, then one more of its steps. -/
+theorem StepsAlone.snoc [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machine P → Prop}
+    {a m n : Machine P} (path : StepsAlone c env s inside a m) (here : inside m)
+    (step : stepBy c env m s = some n) : StepsAlone c env s inside a n :=
+  path.trans (.step _ _ _ here step (.refl _))
+
+/-- A strand's steps alone under a filter are steps alone under a weaker one. -/
+theorem stepsAlone_mono {C P : Type} [Code C P] {c : C} {env : Env} {s : StrandId} {inside inside' : Machine P → Prop}
+    {a b : Machine P} (h : ∀ x, inside x → inside' x) (path : StepsAlone c env s inside a b) :
+    StepsAlone c env s inside' a b := by
+  induction path with
+  | refl => exact .refl _
+  | step _ _ _ here move _ ih => exact .step _ _ _ (h _ here) move ih
+
 /-- A frozen value or a word is a whole root, which exists in every store:
 equal contents at the root give agreement on every place under it. -/
 theorem agreesRoot {p : Place} {a b : Store} {o : ObjId} (target : p.root = .frozen o ∨ p.root = .word o)
@@ -2881,5 +2895,26 @@ theorem bindArgs_acts (s : Store) (a : ActId) (args : List (String × Held)) :
   induction args with
   | nil => exact fun _ => rfl
   | cons _ _ ih => intro t; exact ih _
+
+/-- The record a machine has for an object once one object is set. -/
+theorem Machine.obj?_setObj {P : Type} {m : Machine P} {o q : ObjId} {ob : Obj} (ho : m.obj? o = some ob) (v : Obj) :
+    (m.setObj q v).obj? o = some (if o = q then v else ob) := by
+  let update := fun (p : ObjId × Obj) => if p.1 == q then (p.1, v) else p
+  have key : ((fun p : ObjId × Obj => p.1 == o) ∘ update) = (fun p => p.1 == o) := by
+    funext p
+    simp only [Function.comp_apply, update]
+    split <;> rfl
+  change ((m.objects.map update).find? (·.1 == o)).map (·.2) = _
+  rw [List.find?_map, key]
+  unfold Machine.obj? at ho
+  cases hf : m.objects.find? (·.1 == o) with
+  | none => simp [hf] at ho
+  | some p =>
+    obtain ⟨i, x⟩ := p
+    have hi : i = o := by simpa using List.find?_some hf
+    subst i
+    simp [hf] at ho
+    subst x
+    by_cases h : o = q <;> simp [update, h]
 
 end Kernel

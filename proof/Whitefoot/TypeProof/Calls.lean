@@ -182,33 +182,6 @@ private theorem scope_selected {r : DeclRef} {sc : NameScope} (h : ScopeOf pr l3
   obtain ⟨_, hm, _, _, _, _, _, rfl⟩ := h
   exact hm
 
-private theorem walk_preserves {d : DirId} {out : Modules.Walk} (fuel : Nat) :
-    ∀ stack w, Modules.walkLoop p fuel stack w = .ok out → d ∈ w.order → d ∈ out.order := by
-  induction fuel with
-  | zero =>
-    intro stack w h mem
-    cases stack <;> rw [Modules.walkLoop] at h
-    · cases h; exact mem
-    · contradiction
-  | succ fuel ih =>
-    intro stack w h mem
-    cases stack with
-    | nil =>
-      rw [Modules.walkLoop] at h
-      cases h
-      exact mem
-    | cons f stack =>
-      rw [Modules.walkLoop] at h
-      split at h
-      · exact ih _ _ h mem
-      split at h <;> try contradiction
-      split at h <;> try contradiction
-      split at h <;> try contradiction
-      split at h
-      · exact ih _ _ h mem
-      split at h <;> try contradiction
-      exact ih _ _ h (List.mem_append_left _ mem)
-
 private theorem entry_registered {registered : List (List String)}
     {es : List Modules.EntryDecl} {names : List String}
     (h : Modules.entriesFailure registered es names = none) :
@@ -239,7 +212,7 @@ private theorem graph_entry {d : DirId} {w : Modules.Walk} {e : Modules.EntryDec
   have hd : d ∈ walk.order := by
     unfold Modules.walk at hw
     obtain ⟨_, _, loop⟩ := Modules.Selection.bind_ok hw
-    exact walk_preserves _ _ _ loop List.mem_cons_self
+    exact EntryChange.walk_preserves _ _ _ _ _ List.mem_cons_self loop
   dsimp only at ok
   split at ok
   · contradiction

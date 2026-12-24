@@ -2178,7 +2178,7 @@ theorem localName {u : NameUse} {l : LocalDecl}
       cases p : x.pos <;> cases s : x.sort <;>
         simp [Modules.LocalName.decl, p, s, localClass, FromHeader] at source ⊢ <;> exact source
     · unfold moduleCandidates at global
-      have mem := (PartTypes.candidate_mem _ _ [] global).resolve_left (by simp)
+      have mem := (from_candidates (acc := []) global).resolve_left (by simp)
       split at mem <;> simp at mem
 
 /-! ## Const arguments, including arguments written by a binding -/
@@ -3690,6 +3690,45 @@ theorem constParamDomain (encoding : ArgumentEncoding) (unique : LookupUnique) (
     exact readings encoding (applications n hn file decl mem) unique lr checked pass passed.source decls
   have reads := known sc current
   exact constParameter reads (introductions current passed.source reads known) name
+
+/-- The lexical domain also contains named constants. The callable
+role filters those out, including for qualified paths. -/
+theorem function_kind {sc : NameScope} {u : NameUse} {r : Modules.DeclRef}
+    {d : Modules.DeclView} {cls : DeclClass}
+    (dom : u.domain = .lexical) (admits : u.admits = [.function, .fnParam])
+    (get : lookup sc u = .ok (.target (.decl r d) cls)) : d.kind = .func := by
+  have facts : cls ∈ kindClasses d.kind ∧ u.admits.contains cls = true := by
+    cases single : u.path.single? with
+    | none =>
+      unfold lookup at get
+      simp only [single] at get
+      split at get <;> cases get
+      rename_i eq
+      have mem : Found.target (.decl r d) cls ∈ [Found.target (.decl r d) cls] := List.mem_cons_self
+      rw [← eq] at mem
+      obtain ⟨_, _, hm⟩ := List.mem_flatMap.mp mem
+      obtain ⟨_, hc, he⟩ := List.mem_map.mp hm
+      cases he
+      exact List.mem_filter.mp hc
+    | some name =>
+      have alone := lookupUnique sc u _ (by simp [dom]) (by rw [single]; rfl) get
+      have hm : Found.target (.decl r d) cls ∈ sc.candidates u := by rw [alone]; simp
+      simp only [NameScope.candidates, single] at hm
+      obtain ⟨mem, ok⟩ := List.mem_filter.mp hm
+      rcases List.mem_append.mp mem with localName | target
+      · obtain ⟨_, _, he⟩ := List.mem_map.mp localName
+        cases he
+      rw [dom] at target
+      simp only [moduleCandidates, List.append_nil] at target
+      have orig := (from_candidates (acc := []) target).resolve_left (by simp)
+      obtain ⟨_, _, hm⟩ := List.mem_flatMap.mp orig
+      obtain ⟨_, hc, he⟩ := List.mem_map.mp hm
+      cases he
+      exact ⟨(List.mem_filter.mp hc).1, ok⟩
+  obtain ⟨hc, yes⟩ := facts
+  rw [admits] at yes
+  cases hk : d.kind <;> simp [hk, kindClasses] at hc
+  all_goals first | rfl | (subst cls; cases yes) | (rcases hc with rfl | rfl <;> cases yes)
 
 end Scope
 end Kernel.L3

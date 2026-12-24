@@ -1609,4 +1609,21 @@ theorem overlaps_of_covers {p q x : Place} (hp : p.covers x = true) (hq : q.cove
   · exact Bool.or_eq_true_iff.mpr (.inl (ov_covers_iff.mpr ⟨rq.symm.trans rp, h⟩))
   · exact Bool.or_eq_true_iff.mpr (.inr (ov_covers_iff.mpr ⟨rp.symm.trans rq, h⟩))
 
+/-- Agreement at a place is symmetric. -/
+theorem StorePut.agrees_symm {s t : Store} {p : Place} (h : PlaceAgrees s t p) : PlaceAgrees t s p :=
+  ⟨h.1.symm, fun q hq => (h.2 q hq).symm⟩
+
+/-- Stores that agree at a place hold the same there. -/
+theorem readEq {s t : Store} {p : Place} (h : PlaceAgrees s t p) :
+    s.get? p = t.get? p := h.2 p (ov_covers_refl p)
+
+/-- The activations left after a list of them is dropped. -/
+theorem drops_acts (s : Store) (acts : List ActId) (a : ActId) :
+    a ∈ (acts.foldl Store.dropActivation s).acts ↔ a ∈ s.acts ∧ a ∉ acts := by
+  induction acts generalizing s with
+  | nil => simp
+  | cons b bs ih =>
+    rw [List.foldl_cons, ih]
+    simp [Store.dropActivation, and_assoc]
+
 end Kernel

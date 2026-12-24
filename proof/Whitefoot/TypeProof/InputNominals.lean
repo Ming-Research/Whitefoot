@@ -404,7 +404,7 @@ theorem rows_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
   cases i with
   | program n k =>
     rw [rows_at, rows_at, triples_agree C L hm hi]
-    apply filterMap_congr_mem
+    apply EntryChange.filterMap_agree
     intro x hx
     obtain ⟨e1, e2, hret⟩ := key_retained L hi hx
     obtain ⟨n', f, d⟩ := x
@@ -531,7 +531,7 @@ theorem starts_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansio
     fun k => find_eq (rows_agree C L E hm _ (Or.inl rfl))
   rw [starts_filter _ _ (read p m).nominals, starts_filter _ _ p.nominals, rs, ws]
   unfold LayoutReports.starts
-  apply filterMap_congr_mem
+  apply EntryChange.filterMap_agree
   rintro ⟨n, f, d⟩ _
   try dsimp only
   by_cases h : (m == n) = true

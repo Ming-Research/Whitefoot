@@ -16,9 +16,6 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
   {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
   {m u v t : Machine P} {s x y z : StrandId} {st : Strand P} {o : ObjId}
 
-theorem idOf {s : StrandId} (look : u.strand? s = some st) : st.id = s := by
-  simpa using List.find?_some look
-
 theorem Same.child {i : Nat} (notContext : ¬ IsContext m (y ++ [i])) :
     Same m y (y ++ [i]) := by
   intro x ctx
@@ -296,12 +293,12 @@ theorem Move.during (h : Move m u v s) (prior : State m u) (alive : HeldLive.All
     have context := prior.changed (h.keeps.trans rest).contexts change hb unfinished same
     have origin := (prior.strands _ (List.mem_of_find?_eq_some look)).sameOrigin
     rw [Machine.originOf, look] at context
-    rw [← idOf look]
+    rw [← Machine.strand?_id look]
     exact context.trans origin.symm
   · intro e he d kind write b hb unfinished ord loc held
     have ok := (log.events he).2.2
     rw [kind] at ok
-    rw [← idOf look]
+    rw [← Machine.strand?_id look]
     exact prior.write alive counted (List.mem_of_find?_eq_some look) active (ok.2 write)
       hb unfinished ord loc held
 
@@ -373,7 +370,7 @@ theorem loggedAlong (adv : Advances c env m) (pre : Reaches c env (Machine.start
     · exact start e old x kind
     · obtain ⟨strand, _, ok⟩ := events e new
       rw [kind] at ok
-      rw [strand, ← idOf look]
+      rw [strand, ← Machine.strand?_id look]
       exact ok.1
 
 /-- Every access an execution made on the way to the endpoint. -/

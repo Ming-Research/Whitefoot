@@ -298,7 +298,7 @@ theorem fn_ref (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) 
   subst e
   have sp : Supply p m := supply P.C.source P.hm
   obtain ⟨cls, hl⟩ := source_lookup ht
-  have kind : d.kind = .func := RootValues.lexicalClass (u := fnArgUse q pt s) rfl rfl hl
+  have kind : d.kind = .func := Scope.function_kind (u := fnArgUse q pt s) rfl rfl hl
   obtain ⟨n0, f0, d0, ret, rfl⟩ := h
   have reach : k = m ∨ k ∈ (read p m).interfaces := by
     cases hq : q.memberQualifier? with
@@ -684,7 +684,7 @@ theorem refineArguments_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : K
         run'_congr (F [] sc h hQ hP pt site (w.length + 1) [t] raws memo facts.1).1
       simp only [resolvedArgument, same]
     rw [full]
-    refine LayoutReports.filterMap_agree fun x hx => ?_
+    refine EntryChange.filterMap_agree fun x hx => ?_
     obtain ⟨⟨ps1, actual⟩, hz, hf⟩ := List.mem_filterMap.mp (List.of_mem_zip hx).2
     have hm : actual ∈ expanded := (List.of_mem_zip hz).2
     have ey : actual = x.2 := by cases ps1 <;> simp at hf <;> exact hf
@@ -810,11 +810,11 @@ theorem rawArgsOf_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 
     rawArgsOf (onto (read p m).program sc) ((read p m).inventory pr l3) sc.d =
       rawArgsOf sc (Inventory.ofProgram pr l3 p) sc.d := by
   unfold rawArgsOf
-  refine append_eq (EntryChange.flatMap_agree fun x hx => ?_) (EntryChange.flatMap_agree fun y hy => ?_)
+  refine EntryChange.append_agree (EntryChange.flatMap_agree fun x hx => ?_) (EntryChange.flatMap_agree fun y hy => ?_)
   · obtain ⟨ordinal, pt, site, q, k, a, rest⟩ := x
     have hx' := (List.of_mem_zip hx).2
     dsimp only
-    exact append_eq (rawArgFaults_onto P h hx' _) (nestedArgRefinement_onto P h ordinal hx')
+    exact EntryChange.append_agree (rawArgFaults_onto P h hx' _) (nestedArgRefinement_onto P h ordinal hx')
   · obtain ⟨i, c⟩ := y
     exact rawArgRefinement_onto P h hy
 
@@ -922,13 +922,13 @@ theorem entryFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
           | none => simp only [Option.map_none]
           | some isc =>
             have kb := Reached.kept h.prog reach hs
-            have bsd : isc.d = i := BindingProjection.scopeOf_decl hs
+            have bsd : isc.d = i := FullArguments.scopeOf_decl hs
             simp only [Option.map_some]
             cases happ : (expandArgs sc none sc.d.site args).1 with
             | none => simp only
             | some app =>
               dsimp only
-              refine LayoutReports.filterMap_agree fun e he => ?_
+              refine EntryChange.filterMap_agree fun e he => ?_
               exact entryOne_onto P h kb bsd app he
         | _ => simp only
 

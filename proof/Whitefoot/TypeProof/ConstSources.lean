@@ -924,16 +924,6 @@ section Expansion
 variable {sc : NameScope} {pt : Point} {s : Site} {items : List TyW}
   {it : TyW} {xs : List Argument}
 
-private theorem split_expansion (e : Expands sc pt s (it :: items) xs) :
-    ∃ ys zs, Expands sc pt s [it] ys ∧ Expands sc pt s items zs ∧ xs = ys ++ zs := by
-  cases items with
-  | nil => exact ⟨xs, [], e, .nil _ _ _, (List.append_nil _).symm⟩
-  | cons x rest =>
-    cases e with
-    | append =>
-      rename_i first more
-      exact ⟨_, _, first, more, rfl⟩
-
 private def Ordinary (sc : NameScope) (pt : Point) (it : TyW) : Prop :=
   ∀ q k ts, it = WTok.name q k :: ts → groupTarget sc pt default q = none
 
@@ -1024,7 +1014,7 @@ theorem entryCorrespondence {es : List Modules.BindEntry}
   induction es generalizing xs with
   | nil => cases e; simp
   | cons entry es ih =>
-    obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
+    obtain ⟨ys, zs, first, more, rfl⟩ := splitExpansion e
     obtain ⟨width, tail, indexed⟩ := ih more
     have ok := first.entryIntact
     have raw := first
@@ -1044,11 +1034,6 @@ private theorem entry_positions {es : List Modules.BindEntry}
   ⟨(entryCorrespondence e).1, (entryCorrespondence e).2.1⟩
 
 /-! ## Widths of interface applications and binding entries -/
-
-theorem scope_decl {r : Modules.DeclRef} {d : DeclView} {src : NameScope}
-    (read : scopeOf sc r d = some src) : src.d = d := by
-  obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp read
-  rfl
 
 private theorem flat_width {α β : Type} {f : α → List β} {ys : List α}
     (one : ∀ y ∈ ys, (f y).length = 1) : (ys.flatMap f).length = ys.length := by
@@ -1087,7 +1072,7 @@ private theorem binding_width {src dst : NameScope} {target : Modules.Path}
   obtain ⟨r, d, chosen, scope⟩ := selected
   rw [group_site, group] at chosen
   cases chosen
-  rw [scope_decl scope] at kinds
+  rw [FullArguments.scopeOf_decl scope] at kinds
   unfold constNominalUse at found
   simp only [nominalParams, found, scope]
   exact interface_width _ _ kinds
@@ -1647,7 +1632,7 @@ private theorem binding_positions {q target : Modules.Path} {r : Modules.DeclRef
     Positions sc pt s root tok (n + 1, seen) [[.name q 0]] xs (constItemSteps sc pt tok [.name q 0]) := by
   obtain ⟨ys, zs, rfl, nested, width, len, members⟩ := binding_list group scope written agree e
   have body := inside ys nested
-  have written' : src.d.bindsTo = some (target, args) := by rw [scope_decl scope, written]
+  have written' : src.d.bindsTo = some (target, args) := by rw [FullArguments.scopeOf_decl scope, written]
   have follow : FollowBinding sc pt root tok (n + 1, seen) [.name q 0] := by
     intro q' r' b' src' target' args' a j inner eq chosen read supplied supply
     cases eq
@@ -1733,17 +1718,17 @@ private theorem position_sources {ds : List FullArguments.Key} (inputs : ConstSo
       cases trace
   | ordinary plain tail ih =>
     intro s xs root tok n seen le apart e
-    obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
+    obtain ⟨ys, zs, first, more, rfl⟩ := splitExpansion e
     exact positions_cons (head_headers (.ordinary plain tail)) first
       (ordinary_positions plain first) (ih le apart more)
   | forward group found written names tail ih =>
     intro s xs root tok n seen le apart e
-    obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
+    obtain ⟨ys, zs, first, more, rfl⟩ := splitExpansion e
     exact positions_cons (head_headers (.forward group found written names tail)) first
       (forward_positions group found written names first) (ih le apart more)
   | @binding _ _ ds _ _ _ src _ _ _ group scope written agree present nested tail deep ih =>
     intro s xs root tok n seen le apart e
-    obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
+    obtain ⟨ys, zs, first, more, rfl⟩ := splitExpansion e
     refine positions_cons (head_headers (.binding group scope written agree present nested tail))
       first ?_ (ih le apart more)
     have shorter := filter_shorter present

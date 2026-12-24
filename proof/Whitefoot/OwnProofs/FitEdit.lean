@@ -756,7 +756,7 @@ theorem source_fit {b : Body Ty} {t : Ty} {src : Src Ty} {vs : List (Option Held
           have hl := List.getElem?_eq_getElem hi
           have mem : (parts[i], f) ∈ parts.zip fs :=
             List.mem_of_getElem? (i := i) (by simp [List.getElem?_zip_eq_some, hl, hf])
-          refine fits_fuel (uses' i _ o f hl ho (h.2 _ mem)) (size_get _ i o ?_)
+          refine fits_fuel (uses' i _ o f hl ho (h.2 _ mem)) (Parts.size_get _ i o ?_)
           rw [StateProof.get?_ofList]
           simp [ho]
         refine ⟨(Parts.ofList (os.map some)).size + 1, gives, ?_⟩

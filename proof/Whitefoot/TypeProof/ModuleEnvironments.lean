@@ -459,7 +459,7 @@ theorem found_agree (look : Lookups pr l3 p m) {n : ModId} {decls : List (FileId
     identsFound pr l3 (read p m).program n (constsOf decls) = identsFound pr l3 p n (constsOf decls) := by
   have kept : ∀ x ∈ constsOf decls, retained p m n x.1 x.2 := fun x hx => ret x (List.mem_filter.mp hx).1
   unfold identsFound
-  apply flatMap_congr_mem
+  apply EntryChange.flatMap_agree
   intro x hx
   obtain ⟨f, d⟩ := x
   have hr := kept _ hx
@@ -482,7 +482,7 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
   have kept : ∀ x ∈ constsOf decls, retained p m n x.1 x.2 := fun x hx => ret x (List.mem_filter.mp hx).1
   have hI : rawConsts pr l3 (read p m).program n (constsOf decls) = rawConsts pr l3 p n (constsOf decls) := by
     unfold rawConsts
-    apply filterMap_congr_mem
+    apply EntryChange.filterMap_agree
     intro x hx
     obtain ⟨f, d⟩ := x
     have kb : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, kept _ hx, rfl⟩
@@ -494,7 +494,7 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
   refine ⟨?_, ?_⟩
   · rw [program_items, program_items, hI, hF]
   · rw [program_visible, program_visible, hF]
-    apply filterMap_congr_mem
+    apply EntryChange.filterMap_agree
     intro e he
     apply seen_eq
     intro k name d' cls hl _

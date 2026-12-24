@@ -39,18 +39,6 @@ theorem param_decl {b : Body Ty} {x : String} {t : Ty} {mode : BindMode}
         exact List.mem_map_of_mem hm
       simpa [List.find?, hne] using ih hn.2 hm
 
-/-- A list with a last element ends with it. -/
-theorem split_last {α : Type} {es : List α} {e : α} (he : es.getLast? = some e) :
-    es = es.dropLast ++ [e] := by
-  induction es with
-  | nil => cases he
-  | cons x xs ih =>
-    cases xs with
-    | nil => simp at he; subst e; rfl
-    | cons y ys =>
-      rw [List.getLast?_cons_cons] at he
-      exact congrArg (List.cons x) (ih he)
-
 /-- A one-place selection cannot be the result of a range-forming step.
 This applies to both a written prefix and the argument passed. -/
 theorem single_not_range [DecidableEq Ty] {p : RPlace Ty} {q : Place} {tc : TypeCells Ty}

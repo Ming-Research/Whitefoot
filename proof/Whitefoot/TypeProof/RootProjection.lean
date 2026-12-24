@@ -167,11 +167,6 @@ theorem substitute_prefix {xs ys : List Argument}
     obtain ⟨zs, hz⟩ := tail h.2
     exact ⟨b :: zs, by simp [substituteList, hb, hz]⟩
 
-theorem substitute_exists {xs : List Argument}
-    (kinds : xs.map Argument.kind = header sc) (full : Projectable sc a) :
-    ∃ b, substitute xs a = some b := by
-  simpa only [List.append_nil] using substitute_prefix (ys := []) kinds full
-
 /-- ArgumentSubstitution holds for every term. Applying it below
 a nominal head gives both list projections at once, independently
 of the head and without forming a request for it. -/

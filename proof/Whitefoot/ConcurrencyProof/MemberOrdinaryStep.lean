@@ -22,7 +22,7 @@ theorem lookupOfUnique
     (ha : a ∈ u.strands) : u.strand? a.id = some a := by
   cases found : u.strand? a.id with
   | none => simpa using List.find?_eq_none.mp found a ha
-  | some b => rw [one b (List.mem_of_find?_eq_some found) a ha (idOf found)]
+  | some b => rw [one b (List.mem_of_find?_eq_some found) a ha (Machine.strand?_id found)]
 
 theorem inserted (ha : a ∈ v.strands) (id : b.id = a.id) : b ∈ (v.setStrand b).strands := by
   exact List.mem_map.mpr ⟨a, ha, by simp [id]⟩
@@ -69,7 +69,7 @@ theorem Index.replace (idx : Index v) (ha : a ∈ v.strands) (id : b.id = a.id)
   · rintro s k listed ⟨d, look, plain⟩
     obtain ⟨e, he, eq, key⟩ := unchanged d (List.mem_of_find?_eq_some look)
     apply idx.apart s k listed
-    exact ⟨e, by rw [← idOf look, eq]; exact idx.lookup _ he, key.symm.trans plain⟩
+    exact ⟨e, by rw [← Machine.strand?_id look, eq]; exact idx.lookup _ he, key.symm.trans plain⟩
 
 structure Current (m u : Machine P) (a : Strand P) : Prop where
   state : State m u
@@ -190,7 +190,7 @@ theorem Current.finish (cur : Current m u a) (stage : Stage m u a v)
     · exact fresh.within plain
   · rintro x ⟨d, found, plain⟩
     have mem := List.mem_of_find?_eq_some found
-    rw [← idOf found]
+    rw [← Machine.strand?_id found]
     by_cases eq : d.id = b.id
     · have same := cur.state.index.unique mem cur.mem (eq.trans resume.id)
       subst d

@@ -773,15 +773,6 @@ omit [DecidableEq Ty] in
 theorem ends_rest {e : Ev Ty} {es : List (Ev Ty)} (h : tailCallEnds (e :: es) = true) (no : e.isTailCall = false) :
     tailCallEnds es = true := (RowTail.tailCallEnds_cons no es).symm.trans h
 
-theorem exits_quiet : ∀ (es : List (Ev Ty)) (a : AState Ty) (k : Nat), (∀ e ∈ es, e.isScopeExit = true) →
-    nodeAccessesFrom kw c k a es = []
-  | [], _, _, _ => rfl
-  | e :: es, a, k, h => by
-    have one := h e List.mem_cons_self
-    cases e <;> try contradiction
-    rw [nodeAccessesFrom, exits_quiet es _ _ fun e he => h e (List.mem_cons_of_mem _ he)]
-    rfl
-
 /-- The first access of a node is an event's, judged in the state on entry to
 the node, and no event before it makes one. -/
 theorem first_event : ∀ (es : List (Ev Ty)) (k : Nat), (nodeAccessesFrom kw c k a es).head? = some sa →
@@ -799,7 +790,7 @@ theorem first_event : ∀ (es : List (Ev Ty)) (k : Nat), (nodeAccessesFrom kw c 
       simp only [List.dropLast_cons_cons, List.all_cons, Bool.and_eq_true, Bool.not_eq_true'] at goes
       cases tail : e.isTailCall with
       | true =>
-        rw [exits_quiet (x :: es) _ _ (RowTail.tail_split tail [] ends).2] at h
+        rw [RowTail.exits_none _ (x :: es) _ _ (RowTail.tail_split tail [] ends).2] at h
         cases h
       | false =>
         have same := quiet_step quiet goes.1 tail
@@ -1015,7 +1006,7 @@ theorem at_binding {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
   have located := matched.2
   rw [locs] at located
   simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at located
-  exact RowTail.bindingLoc_place located.1
+  exact bindingLoc_place located.1
 
 section Frame
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
@@ -1187,7 +1178,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     have head : (evAccesses d.widths d.context (d.after pre) pre.length e).head? = some sa := by
       rw [split, at_.2] at index
       unfold nodeAccesses at index
-      rw [nodeAccessesFrom_append, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, nodeAccessesFrom,
+      rw [RowOwners.nodeAccessesFrom_append, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, nodeAccessesFrom,
         Nat.zero_add] at index
       cases inside : evAccesses d.widths d.context (d.after pre) pre.length e with
       | nil => exact absurd inside some_

@@ -1101,4 +1101,55 @@ theorem childHeld {y : StrandId} {k : MemberKey} {st : Strand P}
   exact hob
 
 end ReplaySides
+
+namespace ChildEvents
+
+variable {P : Type}
+
+/-- A clean root is the root an object's cleanup is owed. -/
+theorem clean_cleanup {m : Machine P} {p : Place} (h : OtherStep.Clean m p) :
+    ∃ o, m.cleanupObject? p = some o ∧
+      (p.root = Root.state o ∨ p.root = Root.frozen o ∨ p.root = Root.word o) := by
+  obtain ⟨i, a, ha, da, za, rfl⟩ := h
+  refine ⟨i, ?_, ?_⟩
+  · cases hk : a.kind <;> simp [Machine.cleanupObject?, ObjKind.root, ha, da, za, hk]
+  · cases hk : a.kind <;> simp [ObjKind.root]
+
+theorem cleanup_clean {m : Machine P} {p : Place} {o : ObjId} (h : m.cleanupObject? p = some o) :
+    OtherStep.Clean m p := by
+  have h' : (m.cleanupObject? p).isNone = false := by rw [h]; rfl
+  unfold Machine.cleanupObject? at h'
+  split at h' <;> try contradiction
+  all_goals
+    rename_i i _
+    split at h' <;> try contradiction
+    rename_i ok
+    cases e : m.obj? i with
+    | none => simp [e] at ok
+    | some a =>
+      simp [e] at ok
+      exact ⟨i, a, e, ok.1.1, ok.1.2, ok.2⟩
+
+theorem root_obj_eq {r : Root} {a b : ObjId}
+    (h : r = Root.state a ∨ r = Root.frozen a ∨ r = Root.word a)
+    (h' : r = Root.state b ∨ r = Root.frozen b ∨ r = Root.word b) : a = b := by
+  rcases h with e | e | e <;> rcases h' with e' | e' | e' <;> rw [e] at e' <;>
+    first | exact Root.state.inj e' | exact Root.frozen.inj e' | exact Root.word.inj e' | cases e'
+
+/-- What a machine owes as cleanup stays owed across a step that keeps
+every object's progress. -/
+theorem cleanup_life {m n : Machine P} {p : Place} {o : ObjId} (rel : OtherStep.Life m n)
+    (hc : m.cleanupObject? p = some o) : n.cleanupObject? p = some o := by
+  have clean := cleanup_clean hc
+  obtain ⟨o', hc', hr'⟩ := clean_cleanup (OtherStep.Life.clean rel clean)
+  obtain ⟨o2, hc2, hr2⟩ := clean_cleanup clean
+  rw [hc] at hc2
+  have e2 : o2 = o := (Option.some.inj hc2).symm
+  subst e2
+  have e3 := root_obj_eq hr' hr2
+  subst e3
+  exact hc'
+
+end ChildEvents
+
 end Kernel

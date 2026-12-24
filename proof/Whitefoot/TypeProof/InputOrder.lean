@@ -203,7 +203,7 @@ theorem ordinal_of {u : Modules.BoundUnit} {R : ModId → List FileId}
   unfold Modules.BoundUnit.ordinal Modules.BoundUnit.recordOrder
   rw [hr]
   congr 1
-  apply flatMap_congr_mem
+  apply EntryChange.flatMap_agree
   intro n hn
   rw [lookup_map R hn]
   rfl
@@ -409,7 +409,7 @@ theorem resolved_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
     LayoutReports.resolved (NameScope.of pr l3 (read p m).program n f d) fv =
       LayoutReports.resolved (NameScope.of pr l3 p n f d) fv := by
   unfold LayoutReports.resolved
-  apply filterMap_congr_mem
+  apply EntryChange.filterMap_agree
   intro tok htok
   cases tok with
   | name q k =>
@@ -447,7 +447,7 @@ theorem records_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m ∈ 
       LayoutReports.fields pr l3 p p.nominals (.program n k, i) := by
   rw [fields_filter (read p m).program n k i, fields_filter p n k i, triples_agree C L hm hk]
   unfold LayoutReports.fields
-  apply filterMap_congr_mem
+  apply EntryChange.filterMap_agree
   intro x hx
   obtain ⟨e1, _, hret⟩ := key_retained L hk hx
   obtain ⟨n', f, d⟩ := x

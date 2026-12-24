@@ -1755,4 +1755,22 @@ theorem RowEdit.addressTy_below {Ty : Type} {tc : TypeCells Ty} {s : Store} {rt 
   rw [ha, Option.bind_some, RowEdit.route_append route, root]
   exact step
 
+/-- A slot's value is smaller than the parts that hold it. -/
+theorem Parts.size_get : ∀ (ps : Parts) (i : Nat) (w : Owned), ps.get? i = some (some w) → w.size < ps.size
+  | .nil, _, _, h => by simp [Parts.get?] at h
+  | .vacant _, 0, _, h => by simp [Parts.get?] at h
+  | .full v r, 0, w, h => by
+    simp only [Parts.get?, Option.some.injEq] at h
+    subst h
+    simp only [Parts.size]
+    omega
+  | .vacant r, i + 1, w, h => by
+    have := Parts.size_get r i w (by simpa [Parts.get?] using h)
+    simp only [Parts.size]
+    omega
+  | .full v r, i + 1, w, h => by
+    have := Parts.size_get r i w (by simpa [Parts.get?] using h)
+    simp only [Parts.size]
+    omega
+
 end Kernel

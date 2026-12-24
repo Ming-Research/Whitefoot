@@ -362,7 +362,7 @@ private theorem positions_eq {α β : Type} {xs : List α} {f g : Nat → α →
     (h : ∀ i a, xs[i]? = some a → f i a = g i a) :
     Discovery.positions xs f = Discovery.positions xs g := by
   unfold Discovery.positions
-  apply flatMap_congr_mem
+  apply EntryChange.flatMap_agree
   intro i _
   cases hx : xs[i]? with
   | none => rfl
@@ -427,7 +427,7 @@ theorem calls_onto :
       Discovery.calls FullArguments.read o := by
   unfold Discovery.calls
   rw [onto_d]
-  apply flatMap_congr_mem
+  apply EntryChange.flatMap_agree
   intro ic hic
   obtain ⟨i, c⟩ := ic
   dsimp only
@@ -438,7 +438,7 @@ theorem written_onto :
       Discovery.written FullArguments.read o := by
   unfold Discovery.written
   simp only [onto_d]
-  apply flatMap_congr_mem
+  apply EntryChange.flatMap_agree
   intro x hx
   have cov : ∀ t ∈ x.2.1, TokCov o.f (p.view o.f) t := by
     rcases List.mem_append.mp hx with hx | hx
@@ -463,9 +463,9 @@ theorem memberInputs_onto :
       Discovery.memberInputs FullArguments.read o := by
   unfold Discovery.memberInputs
   simp only [onto_d]
-  apply flatMap_congr_mem
+  apply EntryChange.flatMap_agree
   intro mem hmem
-  apply flatMap_congr_mem
+  apply EntryChange.flatMap_agree
   intro w hw
   exact written_items_onto look fmt sp ko (RawW.cov fmt ko (raw_member hmem hw))
 
@@ -511,7 +511,7 @@ theorem constructions_onto :
       Discovery.constructions FullArguments.read o := by
   unfold Discovery.constructions Discovery.constructionSites
   simp only [onto_d]
-  apply flatMap_congr_mem
+  apply EntryChange.flatMap_agree
   intro x hx
   rcases List.mem_append.mp hx with hx | hx
   · obtain ⟨⟨j, c⟩, hic, rfl⟩ := List.mem_map.mp hx
@@ -595,7 +595,7 @@ theorem rootPlaces_onto :
   | some x =>
     obtain ⟨pt, ts, s⟩ := x
     simp only [Discovery.through]
-    apply flatMap_congr_mem
+    apply EntryChange.flatMap_agree
     intro tok _
     exact tokenPlaces_onto look fmt sp ko (root_cov fmt ko hr)
 

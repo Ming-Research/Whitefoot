@@ -134,7 +134,7 @@ theorem advanced (facts : MemberFacts c env J V den T m)
   obtain ⟨t₀, look₀, _, agree⟩ := pos.control
   obtain rfl := Option.some.inj (look₀.symm.trans look)
   exact ⟨⟨before, s, reached, step, path.tail (s := .strand y) stepM, new, mem, taken⟩,
-    ReplayControl.snoc pos.alone trivial stepN, lookS, Machine.strand?_id lookS, counts, t', lookT,
+    StepsAlone.snoc pos.alone trivial stepN, lookS, Machine.strand?_id lookS, counts, t', lookT,
     control, MemberEdits.agreesAfter (OtherStep.Inv.path facts.reached (OtherStep.Inv.start c)) inv
       (.step _ _ _ (.strand y) stepM (.refl _)) (.step _ _ _ (.strand y) stepN (.refl _)) holding
       edited agree⟩
@@ -230,7 +230,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
         ∃ ob, (commit v₂ e₂).obj? o = some ob ∧ ob.live = true := by
       intro o held
       exact soloHeldObjectsLive C P Q c env J V den T m facts live y k start pos.birth _
-        (ReplayControl.snoc pos.alone trivial stepN) _ lookT (doneS.symm.trans both.active) o
+        (StepsAlone.snoc pos.alone trivial stepN) _ lookT (doneS.symm.trans both.active) o
         (ReplayPlaces.writesHeld held)
     refine ⟨_, _, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
     · refine controlAfter both.control rfl doneS rfl rfl ?_ ?_ ?_ rfl rfl rfl rfl rfl rfl rfl rfl

@@ -241,9 +241,6 @@ private theorem home (h : d.scope.p = p) : d.inProgram p = d := by
   rw [← h]
   rfl
 
-private theorem roundTrip (q : Modules.Program) (h : d.scope.p = p) :
-    (d.inProgram q).inProgram p = d := home h
-
 private theorem requestedScope (h : Requested pr l3 p i d) :
     d.scope = NameScope.of pr l3 p d.scope.m d.scope.f d.scope.d := by
   cases h with
@@ -259,9 +256,9 @@ private theorem mapped {xs ys : List NominalDemand}
   rw [eq, List.mem_map]
   constructor
   · rintro ⟨x, hx, rfl⟩
-    exact ⟨rfl, by rw [roundTrip q (src x hx)]; exact hx⟩
+    exact ⟨rfl, by rw [demand_roundTrip q (src x hx)]; exact hx⟩
   · rintro ⟨h, hx⟩
-    exact ⟨_, hx, roundTrip p h⟩
+    exact ⟨_, hx, demand_roundTrip p h⟩
 
 private theorem transfer
     (dir : ∀ d, DirectRequest pr l3 q i d ↔
@@ -279,7 +276,7 @@ private theorem transfer
     apply Or.inl
     apply (dir _).mpr
     refine ⟨rfl, ?_⟩
-    rw [roundTrip q (requestedProgram (requested_iff.mpr (.inl hx)))]
+    rw [demand_roundTrip q (requestedProgram (requested_iff.mpr (.inl hx)))]
     exact hx
   constructor
   · intro h
@@ -291,11 +288,11 @@ private theorem transfer
       exact first x (.inr (.inr ⟨sc, a, b, hf, eq.symm ▸ hu, hs, hd⟩))
     | nested parent s a b x hp hu hs hd eq ih =>
       have fromParent := step _ ih x
-      rw [roundTrip p (requestedProgram hp)] at fromParent
+      rw [demand_roundTrip p (requestedProgram hp)] at fromParent
       exact requested_iff.mpr (.inr ⟨_, ih, (fromParent.mp ⟨s, a, b, hu, hs, hd, eq⟩).2⟩)
   · rintro ⟨hq, hp⟩
     suffices ∀ x, Requested pr l3 p i x → Requested pr l3 q i (x.inProgram q) by
-      simpa only [roundTrip p hq] using this _ hp
+      simpa only [demand_roundTrip p hq] using this _ hp
     intro x h
     induction h with
     | argument sc x hb hd eq => exact back x (.inl ⟨sc, hb, hd, eq⟩)
@@ -304,7 +301,7 @@ private theorem transfer
       exact back x (.inr (.inr ⟨sc, a, b, hf, eq.symm ▸ hu, hs, hd⟩))
     | nested parent s a b x hp hu hs hd eq ih =>
       refine requested_iff.mpr (.inr ⟨_, ih, (step parent hp _).mpr ⟨rfl, ?_⟩⟩)
-      rw [roundTrip q (show x.scope.p = p from congrArg NameScope.p hd.2.1)]
+      rw [demand_roundTrip q (show x.scope.p = p from congrArg NameScope.p hd.2.1)]
       exact ⟨s, a, b, hu, hs, hd, eq⟩
 
 include hr in

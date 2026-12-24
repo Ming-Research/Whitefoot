@@ -147,26 +147,6 @@ private theorem quiet {ks : List EvKind} (h : ∀ k ∈ ks, k.endsLife = false) 
 
 /-! ## Object lookups -/
 
-private theorem lookupSet {q : ObjId} (ho : m.obj? o = some ob) (v : Obj) :
-    (m.setObj q v).obj? o = some (if o = q then v else ob) := by
-  let update := fun (p : ObjId × Obj) => if p.1 == q then (p.1, v) else p
-  have key : ((fun p : ObjId × Obj => p.1 == o) ∘ update) = (fun p => p.1 == o) := by
-    funext p
-    simp only [Function.comp_apply, update]
-    split <;> rfl
-  change ((m.objects.map update).find? (·.1 == o)).map (·.2) = _
-  rw [List.find?_map, key]
-  unfold Machine.obj? at ho
-  cases hf : m.objects.find? (·.1 == o) with
-  | none => simp [hf] at ho
-  | some p =>
-    obtain ⟨i, x⟩ := p
-    have hi : i = o := by simpa using List.find?_some hf
-    subst i
-    simp [hf] at ho
-    subst x
-    by_cases h : o = q <;> simp [update, h]
-
 private theorem Progress.objects (h : Progress a m) (k : Keeps m n)
     (trace : n.trace = m.trace) (strands : n.strands = m.strands)
     (members : n.members = m.members) : Progress a n := by
@@ -186,7 +166,7 @@ private theorem Progress.update (h : Progress a m) (ho : m.obj? o = some ob) (v 
     Progress a (m.setObj o v) := by
   refine h.objects ?_ rfl rfl rfl
   intro q x hx hz
-  refine ⟨_, lookupSet hx v, ?_⟩
+  refine ⟨_, Machine.obj?_setObj hx v, ?_⟩
   by_cases same : q = o
   · subst q
     have eq := Option.some.inj (hx.symm.trans ho)
@@ -305,7 +285,7 @@ private theorem Progress.endOne (h : Progress a m) (ok : endHandle m s o r = .ok
         have eq := List.mem_singleton.mp hp
         cases eq
         apply zeroAfterEmit
-        exact ⟨v, by simpa using lookupSet (q := o) ho v, by simpa [v] using z⟩
+        exact ⟨v, by simpa using Machine.obj?_setObj (q := o) ho v, by simpa [v] using z⟩
       · cases ok
         exact ⟨next, by simp [Queued]⟩
 
@@ -377,7 +357,7 @@ private theorem Progress.life (h : Progress a m) (hz : ZeroHandles m o)
   obtain ⟨x, ho, z⟩ := hz
   let v := { x with live := false }
   have dead : Ended (m.setObj o v) o :=
-    ⟨v, by simpa using lookupSet (q := o) ho v, z, rfl⟩
+    ⟨v, by simpa using Machine.obj?_setObj (q := o) ho v, z, rfl⟩
   have next := h.update ho v (fun _ => ⟨z, fun _ => ⟨rfl, rfl⟩⟩)
   have event := next.emitOf s [.endOfLife o r.isSome] (by
     intro k hk q b eq
@@ -689,20 +669,14 @@ private theorem covered (path : PassesThrough c env m u) (cover : CoveredIn V de
 
 /-! ## Premises quantified over paths -/
 
-private theorem appendPath (left : Reaches c env a u) (right : Reaches c env u m) :
-    Reaches c env a m := by
-  induction left with
-  | refl => exact right
-  | step _ _ _ _ first _ ih => exact .step _ _ _ _ first (ih right)
-
 private theorem through (suffix : Reaches c env u m) (h : PassesThrough c env u n) :
     PassesThrough c env m n :=
-  ⟨h.1, appendPath h.2 suffix⟩
+  ⟨h.1, Reaches.append h.2 suffix⟩
 
 private theorem taken (suffix : Reaches c env u m) (h : StepTaken c env u n s) :
     StepTaken c env m n s := by
   obtain ⟨start, next, step, rest⟩ := h
-  exact ⟨start, next, step, appendPath rest suffix⟩
+  exact ⟨start, next, step, Reaches.append rest suffix⟩
 
 /-- The steps on the way to an earlier machine are among those on the way to a
 later one, so where the later ones name only their frames' places, so do the
@@ -711,7 +685,7 @@ theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
     RowsStayLocalIn c env u := by
   refine ⟨fun n x f fs t evs ctl step => h.1 n x f fs t evs ctl (taken suffix step),
     fun n v x k dest writes pt start step rest =>
-      h.2.1 n v x k dest writes pt start step (appendPath rest suffix),
+      h.2.1 n v x k dest writes pt start step (Reaches.append rest suffix),
     fun n x f fs o header seen pt p step =>
       h.2.2.1 n x f fs o header seen pt p (taken suffix step), ?_⟩
   intro n x f fs o header seen pt b reads path hx mode frames len eval
@@ -770,11 +744,11 @@ theorem memberFactsRestrict : MemberFactsRestrict := by
     sites := ?_
     resources := fun n hp => facts.resources n (through path.2 hp)
     soloHandles := fun y k start ⟨before, s, reached, step, rest, born⟩ =>
-      facts.soloHandles y k start ⟨before, s, reached, step, appendPath rest path.2, born⟩ }
+      facts.soloHandles y k start ⟨before, s, reached, step, Reaches.append rest path.2, born⟩ }
   · rintro y k start ⟨before, s, reached, step, rest, born⟩
-    exact facts.obligations y k start ⟨before, s, reached, step, appendPath rest path.2, born⟩
+    exact facts.obligations y k start ⟨before, s, reached, step, Reaches.append rest path.2, born⟩
   · rintro b ⟨reached, lookup, mode, pending, frames, row, choice, step, rest⟩
     exact facts.sites b ⟨reached, lookup, mode, pending, frames, row, choice, step,
-      appendPath rest path.2⟩
+      Reaches.append rest path.2⟩
 
 end Kernel

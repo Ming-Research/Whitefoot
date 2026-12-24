@@ -782,7 +782,7 @@ private theorem produceMove (rows : RowsStayLocalIn c env last) {s : StrandId}
   have active : a.completed = false := by
     simp only [Bool.and_eq_true] at allowed
     simpa using allowed.1
-  have id := idOf found
+  have id := Machine.strand?_id found
   subst id
   have values := rows.2.1 u v a k dest writes pt before step after found mode
   obtain ⟨outcome, argVals⟩ := hostValue values
@@ -827,7 +827,7 @@ invariants. -/
 theorem advancesLocal (values : StartArgsAreValues c) (rows : RowsStayLocalIn c env last)
     (running : last.ended = none) : Advances c env last := by
   intro r u v src before step after state compat
-  have unended : v.ended = none := openBefore after running
+  have unended : v.ended = none := Lineage.openOfReaches after running
   cases src with
   | strand s =>
     change stepBy c env u s = some v at step
@@ -839,7 +839,7 @@ theorem advancesLocal (values : StartArgsAreValues c) (rows : RowsStayLocalIn c 
       split at step
       · cases step
         obtain ⟨_, ⟨a, found, active⟩, _⟩ := stepStrand_next_shape inner
-        have id := idOf found
+        have id := Machine.strand?_id found
         subst s
         exact (strandMove values rows taken state found active inner compat unended).commit eff
       · cases step

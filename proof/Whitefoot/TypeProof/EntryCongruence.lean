@@ -999,4 +999,27 @@ theorem typedDeclEq (pr : Modules.Params) (l3 : L3Params) (inv : Inventory)
     typedDecl pr l3 inv (withEntries p es) m f d = typedDecl pr l3 inv p m f d := by
   simp only [typedDecl, ofEq, writtenPartsEq, typeDeclEq, calleeEq, valuesEq]
 
+/-- A directory of a walk's order stays in it to the end. -/
+theorem walk_preserves (p : Program) (d : DirId) (fuel : Nat) (fs : List Modules.Frame)
+    (w : Modules.Walk) {out : Modules.Walk} (hd : d ∈ w.order) (hw : Modules.walkLoop p fuel fs w = .ok out) :
+    d ∈ out.order := by
+  induction fuel generalizing fs w with
+  | zero =>
+    cases fs <;> cases hw
+    exact hd
+  | succ n ih =>
+    cases fs with
+    | nil => cases hw; exact hd
+    | cons f fs =>
+      rw [Modules.walkLoop] at hw
+      split at hw
+      · exact ih _ _ (by exact hd) hw
+      split at hw <;> try contradiction
+      split at hw <;> try contradiction
+      split at hw <;> try contradiction
+      split at hw
+      · exact ih _ _ (by exact hd) hw
+      split at hw <;> try contradiction
+      exact ih _ _ (by exact List.mem_append_left _ hd) hw
+
 end Kernel.EntryChange

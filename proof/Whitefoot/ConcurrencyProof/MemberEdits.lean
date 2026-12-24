@@ -27,7 +27,7 @@ namespace Kernel
 namespace MemberEdits
 
 open StorePut (Agrees)
-open ReplayEdits (agrees_left agrees_right agrees_of_root)
+open ReplayEdits (agrees_left agrees_right)
 
 /-! ## Two stores under the same edit -/
 
@@ -62,7 +62,7 @@ theorem Edited.roots {a b a' b' : Store}
     intro p same
     rcases each p.root with ⟨ra, ea, rb, eb⟩ | ⟨r, e⟩
     · exact agrees_left ra ea (agrees_right rb eb same)
-    · exact agrees_of_root r e
+    · exact PlaceFrame.by_root e r
   refine ⟨place, fun p same => ⟨place p same.1, ?_⟩⟩
   rcases each p.root with ⟨ra, _, rb, _⟩ | ⟨r, _⟩
   · exact (entry_of_root ra).trans (same.2.trans (entry_of_root rb).symm)

@@ -817,8 +817,8 @@ private theorem CheckedCall.updateRoot {p : RPlace Ty} {actuals : List (Arg Ty)}
   have pairs := (lastCallChecks formed apart last callee).1
   refine CheckedCall.writtenRoot (d := d) (e := .update p fa actuals ws) h last callee snapshot dest.root ?_
   intro name move _ localRoot
-  have root := localSelectionRoot chosen.resolved chosen.holds target
-    (Bool.and_eq_true_iff.mp held).1 localRoot
+  have root := RowHeldFit.local_root (Bool.and_eq_true_iff.mp held).1 chosen.resolved chosen.holds
+    target localRoot
   have disjoint := updateMoveApart (c := d.context) pairs (q := wholeOf name) move
     _ List.mem_cons_self l member
   exact wholeOverlaps (c := d.context) root disjoint
@@ -1555,7 +1555,7 @@ theorem RowContext.updateNotConstant (d : RowContext C P Ty)
   have roots := ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).1 e.path.param
   rw [same] at roots
   rw [heldRowPlaces_same e.path roots] at hr
-  have write := entryWrite he hw hr
+  have write := WriteSource.entry_place he hw hr
   obtain ⟨_, ended, found, _, _, callers, frames⟩ := d.running
   have stack := d.reached.stack ended found
   have agree := all.2 ended d.strand d.st found
@@ -1628,7 +1628,7 @@ theorem RowContext.entryUpdateSlot (d : RowContext C P Ty)
   have target : dest ∈ heldTargets d.m.store (.binding d.f.act (entryName e.path.param)) := by
     rw [heldTargets_of_rootSel roots.symm]
     exact mem
-  exact d.entryWindow all selectedAt cut decl inRow target (ExitHistory.outside notHere) (entryWrite he hw hz) cover
+  exact d.entryWindow all selectedAt cut decl inRow target (ExitHistory.outside notHere) (WriteSource.entry_place he hw hz) cover
 
 /-- Slot membership of an update destination that a valid holder's
 selection reaches at the boundary before the event. Inside the activation,
@@ -1700,7 +1700,7 @@ theorem RowContext.holderUpdateSlot (d : RowContext C P Ty)
       by_cases eq : E = dest
       · subst eq
         exact d.entryWindow all selectedAt cut decl inRow target hout
-          (entryWrite he hw (by rw [hr]; exact hz)) cover
+          (WriteSource.entry_place he hw (by rw [hr]; exact hz)) cover
       · have hole : E ∈ rowEntryTargets d.m.store d.b d.f.act d.j := by
           unfold rowEntryTargets rowHoles
           apply List.mem_append_left
@@ -2004,8 +2004,8 @@ private theorem CheckedCall.localHolder {G : TargetMap}
       have same : act = d.f.act := by simpa [outsideAct, eq] using inside
       exact ⟨name, by rw [same]⟩
     | _ => simp [outsideAct, eq] at inside
-  have root := localSelectionRoot chosen.resolved chosen.holds target
-    (Bool.and_eq_true_iff.mp facts.held).1 hr
+  have root := RowHeldFit.local_root (Bool.and_eq_true_iff.mp facts.held).1 chosen.resolved chosen.holds
+    target hr
   have loc : l.extend xs ∈ resolve (stateBeforeLast d.context d.input d.node.evs)
       ⟨.binding g.name, .deref :: xs⟩ := by
     simp only [resolve, good.holders.lookup mem]
@@ -3708,7 +3708,7 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
     intro part q from'
     apply coverHeld_source
     rcases from' with ⟨w, hw, cat, z, hz, covers⟩ | own | ⟨o, root, opened, _⟩
-    · exact .inl ⟨z, entryWrite hw cat hz, covers⟩
+    · exact .inl ⟨z, WriteSource.entry_place hw cat hz, covers⟩
     · exact .inr (.inl own)
     · exact .inr (.inr ⟨⟨o, root⟩, opened_binder (g := { f with point := resume }) hk hb opened⟩)
   have cover : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
