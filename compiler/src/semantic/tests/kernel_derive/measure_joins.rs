@@ -206,3 +206,50 @@ fn a_page_count_after_a_take_in_one_branch_gives_no_bound_past_the_join() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// [TYPE-12, STATE-3] a storage row gives the length it leaves and no page
+/// count: the count after it is a value of its own, known by its bounds, and
+/// is not the length, whether the window is named or reached by a reference
+/// two arms bound.
+#[test]
+fn a_page_count_after_a_storage_row_is_not_the_length_it_leaves() {
+    let mut wrong = Vec::new();
+    for items in [
+        turn(
+            "(p: &Paged<u64>) -> result: unit writes(p)",
+            "  requires p^.len == 2_u64;\n  requires 2_u64 < p^.cap;\n",
+            "  place_back(window: p, value: 1_u64);\n  let pages = p^.pages.len;\n",
+            "pages <= 3_u64",
+            "pages >= 2_u64",
+        ),
+        turn(
+            "(p: &Paged<u64>) -> result: unit writes(p)",
+            "  requires p^.len == 3_u64;\n",
+            "  let gone = take_back(window: p);\n  let pages = p^.pages.len;\n",
+            "pages >= 1_u64",
+            "pages >= 2_u64",
+        ),
+        turn(
+            "(p: &Paged<u64>) -> result: unit writes(p)",
+            "  requires p^.len == 3_u64;\n",
+            "  clear(window: p);\n  let pages = p^.pages.len;\n",
+            "pages == 0_u64",
+            "pages >= 1_u64",
+        ),
+        turn(
+            "(rows: &Array<Box<Paged<u64>>, 4>, flag: Bool) -> result: unit writes(rows)",
+            "  requires rows^[0_u64].inner.len == 3_u64;\n  requires rows^[1_u64].inner.len == 3_u64;\n",
+            "  let picked = if flag {\n    give &rows^[0_u64].inner;\n  } else {\n    give &rows^[1_u64].inner;\n  }\n  let gone = take_back(window: picked);\n  let pages = picked^.pages.len;\n",
+            "pages >= 1_u64",
+            "pages >= 2_u64",
+        ),
+    ] {
+        if outcome(&items, "kept") != Outcome::Proved {
+            wrong.push(format!("not proved though it holds:\n{items}"));
+        }
+        if outcome(&items, "leak") == Outcome::Proved {
+            wrong.push(format!("proved though it does not hold:\n{items}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
