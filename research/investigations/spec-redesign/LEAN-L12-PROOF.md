@@ -430,7 +430,8 @@ follows from what the step function reads:
 - `StepLabel.Independent` also asks (#832) that where one step claims a word,
   the other accesses no part of that word. The clause compares the cell and not
   the places, as `GuardReads.Keeps` does for the words of a guard, because the
-  count of claims is the cell's [SHARE-3]. Without it both exchange statements
+  count of claims is the cell's in the model's step rule; a source's guard reads
+  no word [SHARE-2]. Without it both exchange statements
   are false (`wordParts`). It asks nothing more of code whose accesses are of
   whole words, since two of those at one word overlap.
 

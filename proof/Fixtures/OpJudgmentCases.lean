@@ -218,7 +218,48 @@ def keySite (offset : Ty) : SubscriptSite :=
   | .reject "OP-4" .semantic "offset" (.subscript (.offset _)) _ => true
   | _ => false
 -- A key-set place written as the complete place of a borrow is admitted and
--- owes nothing [SHARE-2].
+-- owes nothing.
 #guard (judgeOp4 inv0 deriveNone { keySite (Ty.prelude "KeySet") with offsetBorrowed := true }).accepts
+
+/-! ## What a decided condition's disposition is (OP-5) -/
+
+/-- A condition the basis decides true, whose deletion leaves `kept` of the
+branch it selects. -/
+def decidedCondition (kept : KeptBranch) : Condition :=
+  { ty := Ty.bool, decides := fun | .cmp .eq _ _ => true | _ => false,
+    trueEdge := .cmp .eq (.lit 8 false 0) (.lit 8 false 0),
+    falseEdge := .cmp .ne (.lit 8 false 0) (.lit 8 false 0), kept := fun _ => kept }
+
+def redundantAt (kept : KeptBranch) : Bool :=
+  match judgeOp5 (decidedCondition kept) with
+  | .reject "OP-5" .semantic "expression" (.condition (.redundant true)) (some (.removeTest true)) => true
+  | _ => false
+
+def decidedAt (kept : KeptBranch) : Bool :=
+  match judgeOp5 (decidedCondition kept) with
+  | .reject "OP-5" .semantic "expression" (.condition (.decided true)) (some (.removeTest true)) => true
+  | _ => false
+
+-- The deletion leaves a block of its own, whatever the block ends.
+#guard redundantAt { workingRelease := true, competes := true, binds := true, delivers := true }
+-- The statements move out: nothing bound, or one last delivery.
+#guard redundantAt { inEnclosing := true }
+#guard redundantAt { inEnclosing := true, binds := true }
+#guard redundantAt { inEnclosing := true, binds := true, delivers := true, lastAlone := true }
+-- A delivery before the last statement, and a release or a join that would
+-- run later.
+#guard decidedAt { inEnclosing := true, binds := true, delivers := true }
+#guard decidedAt { inEnclosing := true, workingRelease := true }
+-- A name of the branch that a later statement of the enclosing block declares.
+#guard decidedAt { inEnclosing := true, competes := true }
+#guard decidedAt { inEnclosing := true, delaysJoin := true }
+-- A call the condition makes would go with the test, whatever the branch is.
+#guard match judgeOp5 { decidedCondition {} with callsFunction := true } with
+  | .reject "OP-5" .semantic "expression" (.condition (.decided true)) (some (.removeTest true)) => true
+  | _ => false
+-- A join moves whatever the deletion leaves the branch, as where a dead later
+-- link of a chain is all that joins a strand started before the chain.
+#guard decidedAt { delaysJoin := true }
+#guard decidedAt { inEnclosing := true, binds := true, delivers := true, lastAlone := true, workingRelease := true }
 
 end OpJudgmentCases
