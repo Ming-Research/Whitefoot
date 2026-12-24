@@ -13,17 +13,15 @@ machinery over part L1's machine for part L12's simulation.
 
 namespace Kernel
 
-open MemberObjects MemberTogether
+open MemberTogether
 
 /-- The step of a taken member and the step outside it use storage and objects
 apart, and where both are from one machine they leave a handle of each shared
 object whose handles both end. -/
 theorem memberStepsApart_of (atomic : AtomicExclusive) (moves : HandlesMove) (defined : TakenMemberStepsDefined)
-    (match' : MemberPrefixesMatch)
-    (receives : ∀ (C P : Type) [Code C P] (c : C) (env : Env) (u : Machine P),
-      Reaches c env (Machine.start c) u → Receives u) : MemberStepsApart := by
+    (match' : MemberPrefixesMatch) : MemberStepsApart := by
   intro C P Q _ c env J R m a b facts handles pair
-  obtain ⟨L, H⟩ := MemberLastEnds.law atomic moves facts handles (receives C P c env.unordered)
+  obtain ⟨L, H⟩ := MemberLastEnds.law atomic moves facts handles
   obtain ⟨_, z, k, B⟩ := MemberLastEnds.beside L pair
   have together {m₁ m₂ : Machine P} (first : TakesStep c env m m₁ a) (second : TakesStep c env m m₂ b) :
       Together c env J R m z k a.source b.source m₁ m₂ :=

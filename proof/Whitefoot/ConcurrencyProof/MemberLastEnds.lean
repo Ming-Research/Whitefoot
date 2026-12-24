@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.MemberSharedHandles
 import Whitefoot.ConcurrencyProof.MemberSteps
+import Whitefoot.ConcurrencyProof.OwedReceivers
 
 /-!
 # A member's step and a step outside it in turn (#1958)
@@ -300,13 +301,12 @@ end
 /-- What the premises of `MemberStepsApart` say of the execution with every
 order open. -/
 theorem law (atomic : AtomicExclusive) (moves : HandlesMove) (facts : ChoiceFaithful (P := P) c env J R)
-    (handles : HandlesFaithful (P := P) c env)
-    (receives : ∀ u : Machine P, Reaches c env.unordered (Machine.start c) u → Receives u) :
+    (handles : HandlesFaithful (P := P) c env) :
     Law (P := P) c env.unordered J R ∧ HandlesFaithful (P := P) c env.unordered := by
   obtain ⟨⟨_, _, start⟩, _⟩ := facts env (Machine.start c) (.refl env) (.refl _)
   have within := Env.Within.unordered start.inexhaustible
   exact ⟨⟨atomic, moves, fun u reach => (facts _ u within reach).1, fun u reach => handles _ u within reach,
-    receives⟩, fun env' u w reach => handles env' u (w.trans within) reach⟩
+    fun _ => OwedReceivers.receives_reached⟩, fun env' u w reach => handles env' u (w.trans within) reach⟩
 
 variable {a b : DrainedLabel}
 

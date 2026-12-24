@@ -323,6 +323,7 @@ import Whitefoot.ConcurrencyProof.MemberRepeat
 import Whitefoot.ConcurrencyProof.HandleEnds
 import Whitefoot.ConcurrencyProof.MemberTogether
 import Whitefoot.ConcurrencyProof.MemberStepsApart
+import Whitefoot.ConcurrencyProof.OwedReceivers
 import Whitefoot.ConcurrencyProof.MemberWords
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
