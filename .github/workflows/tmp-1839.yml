@@ -1,0 +1,43 @@
+# Temporary (#1839): the whole ledger, the conformance walk and the library's
+# tests over the trial of the changes. Removed before the full check.
+name: tmp-1839
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast
+  WHITEFOOT_CHECK_TIMEOUT: 2700
+
+jobs:
+  walk:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: ledger, what: '--test corpus conformance::adapter::ledger::'}
+          - {name: corpus, what: '--lib driver::tests::kernel_corpus::'}
+          - {name: semantic, what: '--lib semantic::'}
+          - {name: draft, what: '--lib driver::draft_rules::'}
+          - {name: repairs, what: '--lib driver::pinned_repairs::'}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: sh .github/host-toolchain.sh start && sh .github/host-toolchain.sh wait
+      - name: Test
+        run: |
+          perl .github/run-check.pl tmp-1839-${{ matrix.name }} $CARGO ${{ matrix.what }} > "$RUNNER_TEMP/out.txt" 2>&1 && echo passed || echo failed
+          grep -v ' ok$\|Compiling\|RUNNING\|Updating' "$RUNNER_TEMP/out.txt" | grep -v '^===\|^  Active\|^  Draft\|^    ' | tail -150 | cut -c1-500
+          grep -q 'test result: ok' "$RUNNER_TEMP/out.txt"
