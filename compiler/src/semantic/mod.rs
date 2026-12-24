@@ -1010,6 +1010,17 @@ pub enum SemanticIssueKind {
         /// Exact restructuring required by TYPE-9.
         mechanical_fix: String,
     },
+    /// [TYPE-2] a nominal type is among its own owned parts other than
+    /// through a `Box`, so its layout would be read from itself. Printed only
+    /// under the draft's rules [`crate::RuleSet::Draft`]; the active rules
+    /// stop as unsupported there.
+    NominalContainsItself {
+        /// The nominal types on the cycle in order, beginning at the one that
+        /// declares the reported field.
+        cycle: Vec<String>,
+        /// Exact restructuring required by TYPE-2.
+        mechanical_fix: String,
+    },
     /// [OP-11] `swap` was written over a copy place. `swap` exists because no
     /// source body can write it without a hole [WIN-3]; a copy place has no
     /// hole to avoid.

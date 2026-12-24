@@ -200,18 +200,29 @@ def RowRegion.positions (r : RowRegion) : List String :=
 /-- A place a step may change, below a root: the places at or below a path,
 or the one word that stores a measure of the window at the path [WIN-1]. The
 capacity, the length and a ring's start are such words, and a step may change
-one and keep the others and the elements [STATE-3]. -/
+one and keep the others and the elements [STATE-3]. The path starts at the
+root, or, with `above`, at any value at or below that place: the place is then
+known only as a known prefix, an unknown tail and the path [REF-1, STATE-5]. -/
 structure ChangedPlace where
   path : SPath
   word : Option String := none
+  above : Option SPath := none
   deriving DecidableEq, Repr
 
 /-- Whether the place is the whole of its root. -/
-def ChangedPlace.whole (c : ChangedPlace) : Bool := c.path.isEmpty && c.word.isNone
+def ChangedPlace.whole (c : ChangedPlace) : Bool := c.path.isEmpty && c.word.isNone && c.above.isNone
 
 theorem ChangedPlace.eq_of_whole {c : ChangedPlace} (h : c.whole = true) : c = { path := [] } := by
-  obtain ⟨p, w⟩ := c
-  cases p <;> cases w <;> simp_all [ChangedPlace.whole]
+  obtain ⟨p, w, a⟩ := c
+  cases p <;> cases w <;> cases a <;> simp_all [ChangedPlace.whole]
+
+/-- The place `c`, described from a value, below every value at or below `R`.
+All of each such value is all of the place `R`. -/
+def ChangedPlace.belowAny (R : SPath) (c : ChangedPlace) : ChangedPlace :=
+  if c.whole then { path := R } else { c with above := some R }
+
+/-- The path from the root that the place gives: its own, or the known prefix. -/
+def ChangedPlace.known (c : ChangedPlace) : SPath := c.above.getD c.path
 
 /-- The changed place a row's entry names below the place `base` its reference
 names. An entry that selects elements changes every element: a subscript
@@ -261,12 +272,15 @@ inductive ShapeStep where
 
 /-- What a loop's header says of where its holder may refer below one root
 [REF-1]: one static shape, or every place at or below a known prefix
-(`cover`). `mode` is the kind of run the holder refers to, where it refers to
-one. -/
+(`cover`). `suffix` is the steps after a cover's unknown tail: a reference
+formed below a holder keeps them, and a header's description of a holder has
+none [REF-1]. `mode` is the kind of run the holder refers to, where it refers
+to one. -/
 structure HeaderLoc where
   root : String
   steps : List ShapeStep
   cover : Bool := false
+  suffix : List ShapeStep := []
   mode : Option RangeMode := none
   deriving DecidableEq, Repr
 
@@ -562,13 +576,15 @@ structure StateSetting extends RelSetting where
   /-- The entries a function's effect row writes, including their
   selectors and terminal operations [EFF-1] (L6). -/
   rowWrites : String → List (String × RowRegion)
-  /-- The operation table row a function is the record of, where it is one
-  [OP-17] (L5). -/
+  /-- The operation table row a function is the record of, where it is one, or
+  the construction it is, with its type arguments, where that gives what its
+  result holds [OP-17, OP-13] (L5). -/
   rowOp : String → Option String := fun _ => none
   /-- What an operation table row gives at its operands, a reference operand
   being the window it names: each such window's content after the row, in
   operand order, and the row's result; none where the cells give none
-  [OP-17] (L5). -/
+  [OP-17] (L5). A construction gives no window, and its result as
+  `Prelude.constructionResult` has it [OP-13]. -/
   rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
@@ -586,7 +602,10 @@ structure StateSetting extends RelSetting where
   theorySup : List Rel → Term → Option Int
   /-- The steps to the parts one step below a value of a type, each with the
   type it leads to, in STATE-4's order: a struct's fields or the fields of an
-  enum's variants, as declared, then a `Box`'s content [TYPE-12] (L3). -/
+  enum's variants, as declared, then a `Box`'s content [TYPE-12] (L3). Every
+  field and payload field of the type is among them (`StateLaws.steps_fields`,
+  `StateLaws.steps_payloads`): a header finds by them the parts a write below
+  an unknown tail may change [STATE-5]. -/
   partSteps : Ty → List (SStep × Ty)
   /-- The most such steps below one another in a value of a type of the
   program, with at most one of them into a payload (L3). -/
@@ -595,7 +614,7 @@ structure StateSetting extends RelSetting where
   bounds [STATE-4]. A fixture lowers it. -/
   partCeiling : Nat := 512
 
--- spec STATE-3 0bfd5bfa3e891ed4
+-- spec STATE-3 488362a04e61e213
 /-- Whether the results of row `r` at two lists of operands are one value:
 the operands are one in order, or in the other order where the row's two
 operands may stand in either [STATE-3]. `same` says which two operands are

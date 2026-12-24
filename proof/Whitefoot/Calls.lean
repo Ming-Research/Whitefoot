@@ -336,10 +336,11 @@ structure Wait1Fail where
   callee : String
   deriving DecidableEq, Repr
 
--- spec WAIT-1 8bb9c265b87833f7
+-- spec WAIT-1 19f0573947cc2621
 -- spec WAIT-1 8dbb3a4be1eb1ba0
--- spec WAIT-1 41d78378e1aaf263
-/-- WAIT-1's judgment of a call: a waiting call, one whose callee resolves to
+-- spec WAIT-1 9f07d76a24ec2362
+/-- WAIT-1's judgment of a call (`atomicInWaitingFunction` is its judgment of
+an atomic statement): a waiting call, one whose callee resolves to
 a waiting function directly, through a named interface member or through a
 function parameter whose signature waits, is admitted only in the body of a
 waiting function. -/
