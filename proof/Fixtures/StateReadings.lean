@@ -265,6 +265,14 @@ abbrev reversed : StateSetting := changed secondCaseRelSetting.element endSlot
 /-- The type of the array `values` refers to. -/
 def valuesTy : MT := .owned (arrayTy (.int 64 false) 4)
 
+/-- The type of `values`, a reference to it. -/
+def valuesRef : MT := .ref (.one (arrayTy (.int 64 false) 4))
+
+/-- Whether a type is that one. -/
+def isValuesRef (t : MT) : Bool := decide (t = valuesRef)
+
+theorem isValuesRef_eq {t : MT} (h : isValuesRef t = true) : t = valuesRef := of_decide_eq_true h
+
 /-- The one step below its base of a place that selects an element of the
 parameter `values`, if an expression is one. -/
 def elementStep? (f : SourceFn) (x : SPos × Tree) : Option Tree :=
@@ -292,7 +300,7 @@ theorem reversed_not_reading (bound : List (String × Owned)) :
   intro reading
   have found : (secondCaseSource.fns.any fun f =>
       ((changedReading secondCaseRelSetting.element endSlot).entry f).any (fun sig => sig.params.any fun p =>
-        p.1 == "values" && decide (@Eq MT p.2.1 (.ref (.one (arrayTy (.int 64 false) 4))))) &&
+        p.1 == "values" && isValuesRef p.2.1) &&
       (typedExprs f).any fun x => (elementStep? f x).any oneSubscript) = true := by
     decide +kernel
   obtain ⟨f, hf, h⟩ := List.any_eq_true.mp found
@@ -304,7 +312,7 @@ theorem reversed_not_reading (bound : List (String × Owned)) :
     obtain ⟨⟨b, ty, byRef⟩, hb, hn⟩ := List.any_eq_true.mp h₁
     obtain ⟨hn, ht⟩ := Bool.and_eq_true_iff.mp hn
     have hn' : b = "values" := eq_of_beq hn
-    have ht' : @Eq MT ty (.ref (.one (arrayTy (.int 64 false) 4))) := of_decide_eq_true ht
+    have ht' : @Eq MT ty valuesRef := isValuesRef_eq ht
     subst hn'
     subst ht'
     obtain ⟨⟨pos, e⟩, hx, hr⟩ := List.any_eq_true.mp h₂
