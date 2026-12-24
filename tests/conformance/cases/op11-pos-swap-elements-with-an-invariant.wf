@@ -6,10 +6,12 @@ nocopy struct Sealed {
 fn turn(part: &Slots<Sealed, 4>, left: u64, right: u64) -> result: unit writes(part) contract {
   requires left < part^.len;
   requires right < part^.len;
-  requires part^[left].value <= 30_u64;
-  requires part^[right].value <= 30_u64;
 } {
-  swap(first: &part^[left], second: &part^[right]);
+  if part^[left].value <= 30_u64 {
+    if part^[right].value <= 30_u64 {
+      swap(first: &part^[left], second: &part^[right]);
+    }
+  }
   return unit;
 }
 
