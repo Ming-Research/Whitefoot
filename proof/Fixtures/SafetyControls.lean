@@ -18,9 +18,10 @@ the answer is known.
 - `firstCase_meets`: for the first concurrent case, whose safety and facts
   the kernel proves, the conclusions of the three theorems hold under every
   environment, exhaustion included.
-- `misreading_not_neverStuck`: a reader whose views leave the bodies out, so
-  that it accepts a division by a binding that holds 0, makes `NeverStuck`
-  false.
+- `zeroDivision_refused`: a division by a binding that holds 0 is refused, by
+  OP-17's judgment of the division alone.
+- `misreading_not_neverStuck`: a reader that reads the division as a row
+  whose Domain is always accepts that program, and makes `NeverStuck` false.
 - `lending_trusted`: the trusted base holds of a program whose entry writes
   through a reference parameter, under chapter 7's history, so the theorems
   speak of such an entry.
@@ -97,10 +98,11 @@ def program : SourceProgram where
   records := [(([], "main.wf"), .source, zeroDivisionBytes)]
 
 /-- The reader that reads every program as the code `c`, over the first
-case's parameters and part L8's symbolic code of it, in the setting `σ`. It gives chapters 5, 7
-and 9 no function, and no rejection of an operation's domain, so their
-judgments accept whatever the code does. -/
-def readerOver (σ : StateSetting) (states : RowParams → Source → SourceStateParams σ)
+case's parameters and part L8's symbolic code of it, in the setting `σ`. It
+gives chapters 5, 7 and 9 no function, so their judgments accept whatever the
+code does. What the states refuse of the code's operations is judged under
+`sp`. -/
+def readerOver (σ : StateSetting) (sp : SourceStateParams σ)
     (derives : State σ → Obligation → Bool) (history : Array Event → σ.History) (c : SourceCodeK) : Reader where
   source _ := c.source
   params _ := c.params
@@ -119,10 +121,9 @@ def readerOver (σ : StateSetting) (states : RowParams → Source → SourceStat
   views _ := SiteCode.views ⟨c, []⟩
   certified _ := []
   setting _ := σ
-  stateParams _ := states c.params c.source
+  stateParams _ := sp
   derives _ := derives
   history _ := history
-  stateRejections _ _ := []
   OwnTy := String
   ownTyEq := inferInstance
   cells _ := secondCaseCells
@@ -142,8 +143,9 @@ def readerOver (σ : StateSetting) (states : RowParams → Source → SourceStat
   inputTy _ _ := none
 
 /-- That reader in the first case's setting. -/
-def reader (c : SourceCodeK) : Reader :=
-  readerOver firstCaseStateSetting stateParamsOf firstCaseDerives (fun _ => ()) c
+def reader (c : SourceCodeK)
+    (sp : SourceStateParams firstCaseStateSetting := stateParamsOf c.params c.source) : Reader :=
+  readerOver firstCaseStateSetting sp firstCaseDerives (fun _ => ()) c
 
 /-! ## A code with no site and its source's code -/
 
@@ -359,12 +361,12 @@ theorem empty_startFormed : StartFormed secondCaseCells none {} where
 calls no host function and links no definition, from a start that passes the
 check and is typed. The reader gives no body, so no parameter of one, and maps
 no type of its setting to one of the cells, so no object owes an invariant. -/
-theorem trusted {σ : StateSetting} {states : RowParams → Source → SourceStateParams σ}
+theorem trusted {σ : StateSetting} {sp : SourceStateParams σ}
     {derives : State σ → Obligation → Bool} {history : Array Event → σ.History} {c : SourceCodeK}
     {src : SourceProgram} {start : EntryStart}
-    (checked : entryChecked (readerOver σ states derives history c) src start = true)
+    (checked : entryChecked (readerOver σ sp derives history c) src start = true)
     (formed : StartFormed secondCaseCells none start) :
-    (readerOver σ states derives history c).TrustedBase (fun _ => True) src firstCaseEnv start where
+    (readerOver σ sp derives history c).TrustedBase (fun _ => True) src firstCaseEnv start where
   entry := ⟨entry_of_checked checked, formed.formed, formed.kept, by
     obtain ⟨callerTy, objectTy, typed, _⟩ := formed.typed
     refine ⟨callerTy, objectTy, typed, fun i x _ _ ty same => ?_⟩
@@ -440,27 +442,59 @@ theorem zeroDivision_record : (canonical zeroDivisionTree zeroDivisionBytes &&
     (giveFailures zeroDivisionTree).isEmpty) = true := by
   decide +kernel
 
-/-- Chapter 8's checks of the zero division's symbolic code pass: the
-division's domain is the one obligation that is not derived, and this reader
-leaves it out. -/
+/-- What a reader takes from an operation table whose `/` has a Domain of
+always, everything else as `stateParamsOf` reads it. -/
+def undomained : SourceStateParams firstCaseStateSetting :=
+  let sp := stateParamsOf firstCaseParams zeroDivisionCode.source
+  { sp with rowReading := fun st r args => if (rowKeyParts r).1 == "/" then some .always else sp.rowReading st r args }
+
+/-- The zero division's symbolic code under that reading. -/
+def undomainedSym : SrcCode firstCaseStateSetting :=
+  srcCode firstCaseParams undomained zeroDivisionCode.source
+
+/-- A reader that takes the zero division's `/` for a row that owes nothing. -/
+def misreader : Reader := reader zeroDivisionCode undomained
+
+/-- Whether a list of refusals is one of OP-17's judgment, of an obligation
+refuted. -/
+def onlyRefutedOperation : List SiteRejection → Bool
+  | [⟨p, .operation (.reject "OP-17" _ _ (.obligation _ .refuted) _)⟩] => p == { fn := "main", pos := [1] }
+  | _ => false
+
+/-- The states refuse the zero division, and nothing else of its program. -/
+theorem zeroDivision_judged : onlyRefutedOperation (stateRejections
+    (stateParamsOf firstCaseParams zeroDivisionCode.source) zeroDivisionCode.source (codeSym zeroDivisionCode)
+    firstCaseDerives) = true := by
+  decide +kernel
+
+/-- The program that divides by 0 is refused. -/
+theorem zeroDivision_refused : ¬ (reader zeroDivisionCode).Accepts program := by
+  intro accepts
+  have judged := zeroDivision_judged
+  have none_ : stateRejections (stateParamsOf firstCaseParams zeroDivisionCode.source) zeroDivisionCode.source
+      (codeSym zeroDivisionCode) firstCaseDerives = [] := accepts.states
+  rw [none_] at judged
+  cases judged
+
+/-- The checks of the zero division's symbolic code pass once its `/` is
+read as a row that owes nothing. -/
 theorem zeroDivision_states :
-    ((incompleteFlow firstCaseParams zeroDivisionCode.source (codeSym zeroDivisionCode)
-        (statesOf (codeSym zeroDivisionCode) firstCaseDerives)).isEmpty &&
-      (missingCalls firstCaseParams (stateParamsOf firstCaseParams zeroDivisionCode.source)
-        zeroDivisionCode.source (codeSym zeroDivisionCode)).isEmpty &&
-      (unformedCalls (codeSym zeroDivisionCode)
-        (statesOf (codeSym zeroDivisionCode) firstCaseDerives)).isEmpty &&
-      (unformedSteps (codeSym zeroDivisionCode) firstCaseDerives
-        (statesOf (codeSym zeroDivisionCode) firstCaseDerives)).isEmpty &&
-      headersPass (codeSym zeroDivisionCode) firstCaseDerives &&
-      (callRejections (codeSym zeroDivisionCode) firstCaseDerives).isEmpty &&
+    ((incompleteFlow firstCaseParams zeroDivisionCode.source undomainedSym
+        (statesOf undomainedSym firstCaseDerives)).isEmpty &&
+      (missingCalls firstCaseParams undomained zeroDivisionCode.source undomainedSym).isEmpty &&
+      (unformedCalls undomainedSym (statesOf undomainedSym firstCaseDerives)).isEmpty &&
+      (unformedSteps undomainedSym firstCaseDerives (statesOf undomainedSym firstCaseDerives)).isEmpty &&
+      (sharedInputs undomainedSym).isEmpty &&
+      headersPass undomainedSym firstCaseDerives &&
+      (callRejections undomainedSym firstCaseDerives).isEmpty &&
+      (stateRejections undomained zeroDivisionCode.source undomainedSym firstCaseDerives).isEmpty &&
       (sourceRejections firstCaseParams zeroDivisionCode.source firstCaseTyping).isEmpty) = true := by
   decide +kernel
 
-theorem zeroDivision_accepted : (reader zeroDivisionCode).Accepts program := by
+theorem zeroDivision_accepted : misreader.Accepts program := by
   have states := zeroDivision_states
   simp only [Bool.and_eq_true, List.isEmpty_iff] at states
-  obtain ⟨⟨⟨⟨⟨⟨flow, missing⟩, unformed⟩, steps⟩, headers⟩, requirements⟩, contexts⟩ := states
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨flow, missing⟩, unformed⟩, steps⟩, shared⟩, headers⟩, requirements⟩, refusals⟩, contexts⟩ := states
   have record := zeroDivision_record
   simp only [Bool.and_eq_true, List.isEmpty_iff] at record
   exact {
@@ -476,16 +510,16 @@ theorem zeroDivision_accepted : (reader zeroDivisionCode).Accepts program := by
     calls := by
       intro f mem
       exact absurd mem List.not_mem_nil
-    complete := ⟨flow, missing, unformed, steps⟩
+    complete := ⟨flow, missing, unformed, steps, shared⟩
     headers := headersAccepted headers
     requirements := requirements
-    states := rfl
+    states := refusals
     contexts := contexts
     certificates := by
       intro l mem
       exact absurd mem List.not_mem_nil }
 
-theorem zeroDivision_checked : entryChecked (reader zeroDivisionCode) program {} = true := by
+theorem zeroDivision_checked : entryChecked misreader program {} = true := by
   decide +kernel
 
 /-- Whether the root context's step after `n` of its steps is stuck at the
@@ -500,7 +534,7 @@ theorem zeroDivision_stuck : (List.range 8).any zeroDivisionStuckAfter = true :=
 
 /-- `NeverStuck` is false of a reader that accepts the zero division: an
 execution of it stops at the division. -/
-theorem misreading_not_neverStuck : ¬ (reader zeroDivisionCode).NeverStuck := by
+theorem misreading_not_neverStuck : ¬ misreader.NeverStuck := by
   intro safe
   obtain ⟨n, _, stuck⟩ := List.any_eq_true.mp zeroDivision_stuck
   unfold zeroDivisionStuckAfter at stuck
@@ -549,7 +583,7 @@ def lendingSetting : StateSetting :=
     rowWrites := fun fn => if fn == "main" then [("r", { path := [] })] else [] }
 
 /-- What its entry's condition reads of the source. -/
-def lendingStates (_ : RowParams) (src : Source) : SourceStateParams lendingSetting where
+def lendingStates (src : Source) : SourceStateParams lendingSetting where
   entry f := some { fn := f.name, params := firstCaseParamTys src f.name,
                     contract := { params := f.params, result := "status", requires := [], ensures := [] },
                     ctx := {} }
@@ -560,8 +594,10 @@ def lendingStates (_ : RowParams) (src : Source) : SourceStateParams lendingSett
   stateOf := firstCaseStateOf
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  rowReading _ _ _ := none
 
-def lendingReader : Reader := readerOver lendingSetting lendingStates (fun _ _ => false) (fun t => t) lendingCode
+def lendingReader : Reader :=
+  readerOver lendingSetting (lendingStates lendingCode.source) (fun _ _ => false) (fun t => t) lendingCode
 
 /-- The entry's caller lends its binding `k`. -/
 def lendingStart (held : Held) : EntryStart :=
@@ -912,7 +948,7 @@ theorem bodyLocal_unformed : (stepsUnformed bodyLocalCode).isEmpty = false := by
 accepted. -/
 theorem bodyLocal_not_accepted : ¬ (reader bodyLocalCode).Accepts program := by
   intro accepts
-  have none_ : stepsUnformed bodyLocalCode = [] := accepts.complete.2.2.2
+  have none_ : stepsUnformed bodyLocalCode = [] := accepts.complete.2.2.2.1
   have some_ := bodyLocal_unformed
   rw [none_] at some_
   cases some_

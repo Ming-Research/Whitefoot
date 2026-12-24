@@ -219,6 +219,7 @@ def coveredTypes (c : Ctx Ty) (l : Leaf Ty) (variant : Option Nat) : List Ty :=
   | some v => ((leafTy c l).bind fun t => (c.tc.variants t)[v]?).getD []
   | none => ((leafTy c l).map c.tc.fields).getD []
 
+-- spec WIN-4 56f19b02bc1b8760
 /-- The releases a node's step owes besides an edge's: the parts a
 consumption out of a field leaves, wherever the consumed operand is written,
 an initializer, an assignment's right-hand side, an argument, a returned or
@@ -267,10 +268,14 @@ def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
   !((c.body.placeTy c.tc p).map c.tc.copy).getD false
 
 -- spec OP-4 793310626ac4556f
+-- spec WIN-4 56f19b02bc1b8760
 /-- The accesses of one event, in the order its step makes them. An
 assignment over a live owned place reads the old value into a temporary and
 writes the new one over it, so the place never holds no value and a reference
-to it stays valid [REF-2]; the node's control releases the temporary. An
+to it stays valid [REF-2]; the node's control releases the temporary, not the
+place. The read and the temporary are how the machine makes the one write of
+the target that GRAM-13 lists [WIN-4], as an exchange's two reads are for its
+two writes. An
 atomic update's first argument consumes or reads its target, as its spelling
 does, then the other arguments are evaluated; the callee's return writes its
 result to the target [OP-12]. A self transfer moves each argument temporary
