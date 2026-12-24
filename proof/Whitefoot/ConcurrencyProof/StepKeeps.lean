@@ -305,7 +305,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
               pending := pend ++ x.pending }) = old ++ new :=
             StepCounts.stepEvents_append (by rw [← List.append_assoc, ← tr']; exact tr)
           exact .inr ⟨e, by rw [ev]; exact List.mem_append_right _ he, .inr kind⟩
-        · exact .inl ⟨fun h => by cases h, fun h => absurd h hk⟩
+        · exact .inl ⟨fun h => (by cases h), fun h => absurd h hk⟩
       · exact .inl h
     · cases ok
   | host fn args waits dest writes next =>
