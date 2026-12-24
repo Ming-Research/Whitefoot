@@ -833,6 +833,19 @@ impl<V: Types> Resolver<'_, V> {
         Some(None)
     }
 
+    /// The first type of a path below a place of the type, the type itself
+    /// among them, whose Shared access cell is `shared handle`: a write or a
+    /// consumption of the place may end that handle [PAR-1].
+    pub(crate) fn first_shared_handle(&self, ty: V::Ty) -> Option<Option<V::Ty>> {
+        for part in self.paths_below(ty)? {
+            let (_, row) = self.described(part)?;
+            if row.cells.shared_access.contains(&SharedAccess::SharedHandle) {
+                return Some(Some(part));
+            }
+        }
+        Some(None)
+    }
+
     /// The types of the paths below a place of the type, the type itself
     /// among them: its owned parts, and the entries or elements a referent's
     /// index step selects, which are paths of the same root. A shared
