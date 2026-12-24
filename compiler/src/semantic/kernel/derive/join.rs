@@ -96,6 +96,9 @@ struct Place {
     at: Option<(IrRootId, Path)>,
 }
 
+/// A binding's root, then a rank for each step below it ([`Place::rank`]).
+type PlaceRank = (u32, Vec<(u8, u32, u32)>);
+
 impl Place {
     /// The place's rank among those with one `x0` [STATE-4]: the bindings as
     /// declared, which is the order of their roots, a binding's own value
@@ -103,7 +106,7 @@ impl Place {
     /// a variant's fields as declared, then a `Box`'s content or an element,
     /// then the measures. Paths that differ in their subscripts alone have
     /// one rank.
-    fn rank(&self) -> Option<(u32, Vec<(u8, u32, u32)>)> {
+    fn rank(&self) -> Option<PlaceRank> {
         let (root, path) = self.at.as_ref()?;
         let steps = path
             .iter()

@@ -18,7 +18,8 @@ set answers.
 ## What is left
 
 Everything only the active checker proves or permits, or the new one does not answer, over
-the three programs with the present rules (@@RUN@@). No obligation
+the three programs with the present rules (2026-12-24, run
+51557240617). No obligation
 the active checker refutes is proved by the new one. "Rewrite" is a change of the program;
 "Forms to rewrite at the switch" gives each, and says which can be made now.
 
@@ -59,6 +60,11 @@ the places above: SHARE-2 in five modules of Firn (first at
 `server/promoted.wf:33`), and OP-1 at `store/store.wf:54`, where the program calls
 `shared_map_new`, an operation the draft does not have. Each is a form the draft drops, so the
 program changes, at the switch.
+
+Of the obligations both checkers answered, the new one leaves 25 of 8,320 not proved in
+Firn, 2 of 5,060 in Halo and 2 of 13,968 in Snowghost, with 11 unanswered there. The
+compiler is main at `3570f06cea` with the join rule below. With main's own join rule the
+same obligations are left (run 51557241682).
 
 ## Obligations as #1704 found them
 
@@ -219,7 +225,8 @@ rejected by the draft's (REL-6, run 51538659372):
   value only. With one for each such binding the program is accepted, as the draft now has
   it: see the next section.
 - `16-checked-two-arms`: two arms compute one checked product under different
-  bounds. Matching it in each arm is accepted by both.
+  bounds. Matching it in each arm is accepted by both. The owner kept the draft as it is
+  (decision `a-checked-result-gets-no-bound-at-a-join`).
 
 ## Which relations a join keeps for equal bindings
 
@@ -264,10 +271,19 @@ Literals of the derivation when a program doubles (run 51550831634):
 | three old values, all moved: 8, 16, 32 | 16,305; 60,121; 230,697 | 16,305; 60,121; 230,697 | 18,073; 65,761; 250,225 | 38,409; 196,041; 1,163,721 |
 
 The worst step is 3.84 times for "first", 3.81 for "one each, or kept" and 6.17 for
-"pairs". Over the programs "one each, or kept" raises the literals from 701,856 to
-702,558 in Firn (0.10%) and from 697,822 to 700,753 in Snowghost (0.42%); Halo has no
-count for "first". No obligation of the three programs changes under any reading
-(run 51548605555).
+"pairs". The two generators kept as tests (`q-holders` and `q-held-terms` in `kernel_derive/probes.rs`) fail under "pairs"
+(run 51554749757).
+
+The joins' work over the programs, "first" (run 51557241682) and "one each, or kept" (run
+51557240617):
+
+| Program | Joins | Theory calls | Literals |
+|---|---:|---|---|
+| Firn | 5,364 | 63,107 to 63,161 (0.09%) | 701,856 to 702,558 (0.10%) |
+| Halo | 2,771 | 35,787 to 35,829 (0.12%) | 380,369 to 381,006 (0.17%) |
+| Snowghost | 4,758 | 60,758 to 60,889 (0.22%) | 697,822 to 700,753 (0.42%) |
+
+No obligation of the three programs changes under any reading (run 51548605555).
 
 ## A loop with `apart`
 
