@@ -228,6 +228,10 @@ def atomicInWaitingFunction (a : AtomicStmt) : Option PermissionRejection :=
   else some { rule := "WAIT-1", location := a.location,
               payload := "an atomic statement in a function that does not wait; declare the function waits" }
 
+/-- The judgment of an atomic statement: WAIT-1's, then SHARE-2's. -/
+def atomicRejection (T : TypeTable) (a : AtomicStmt) : Option PermissionRejection :=
+  (atomicInWaitingFunction a).orElse fun _ => atomicStatement T a
+
 -- spec SHARE-2 8272667501cb06ac
 /-- The accesses of an atomic statement as a member's: its handle, read, and
 the accesses of its guard and block from which every path that starts at its
