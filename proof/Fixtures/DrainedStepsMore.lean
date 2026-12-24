@@ -174,110 +174,52 @@ def besideCleanup (c : Script) (env : Env) (s : StepSource) : Bool :=
 #guard exchangesBeyondIndependent bothEnd waitsForHost {}
 #guard besideCleanup waitsForHost {} (.host [0])
 
--- The termination may come at every step of a cleanup, which the drained
--- machine has behind it: the ends and their events agree (`CleanupProjects`).
+-- The termination may come at every step of a cleanup. It is no drained step,
+-- and the other steps of the same machines meet the clauses.
 #guard [flatRelease, nestedRelease].all fun c =>
   besideCleanup c (terminatedAfter 0) .terminate && cleanupTransfersHold c (terminatedAfter 0)
 #guard besideCleanup waitsForHost (terminatedAfter 1) .terminate &&
   cleanupTransfersHold waitsForHost (terminatedAfter 1)
 
-/-! ## Steps that end the execution, and steps that stay available
-
-The clauses of `CleanupTransfers` are read here of every step but the host's
-termination, one that ends the execution among them, and with them whether a
-step stays available before and after another that it does not depend on. -/
-
-/-- The step of source `s` from `d`, ending or not, followed by `dr`, with its
-label. The host's termination is one only where `host`. -/
-def anyStepFrom (host : Bool) (dr : Machine Pt → Machine Pt) (c : Script) (u : Env) (d : Machine Pt) (s : StepSource) :
-    Option (DrainedLabel × Machine Pt) :=
-  if s == .terminate && !host then none
-  else (stepAt c u d s).map fun d' => (drainedLabelOf d d' s, dr d')
-
-/-- Expansion at `m`, of every step. -/
-def expandsAnyAt (host : Bool) (dr : Machine Pt → Machine Pt) (c : Script) (u : Env) (m : Machine Pt) : Bool :=
-  ((Probe.Determinism.sources m).filterMap (anyStepFrom host dr c u (dr m))).all fun (l, d') =>
-    let m₁ := cleanedBy c u l.source.concerns 60 m
-    quietB m m₁ &&
-      match anyStepFrom host dr c u m₁ l.source with
-      | some (l', d'') => drainedLabelAlikeB l' l && alikeButCleanupB d'' d'
-      | none => false
-
-/-- Projection at `m`, of every step. -/
-def projectsAnyAt (host : Bool) (dr : Machine Pt → Machine Pt) (c : Script) (u : Env) (m : Machine Pt) : Bool :=
-  (stepsFrom c u m).all fun (s, m') =>
-    if s == .terminate && !host then true
-    else if m.sourceCleans s then alikeButCleanupB (dr m) (dr m')
-    else
-      match anyStepFrom host dr c u (dr m) s with
-      | some (l, d') => drainedLabelAlikeB l (drainedLabelOf m m' s) && alikeButCleanupB (dr m') d'
-      | none => false
-
-/-- `DrainedLabel.MayExchange` but that `y` may end the execution, decided. -/
-def mayPassB (x y : DrainedLabel) : Bool :=
-  mayExchangeB true x { y with events := y.events.filter fun e => !e.ending }
-
-/-- How many handles of object `o` a step ends. -/
-def endsOf (x : DrainedLabel) (o : ObjId) : Nat := x.events.countP (·.kind == .handleEnd o)
-
-/-- Of each shared object whose handles both steps end, the two leave one. -/
-def leavesShared (d : Machine Pt) (x y : DrainedLabel) : Bool :=
-  d.objects.all fun (o, ob) =>
-    ob.kind != .shared || endsOf x o == 0 || endsOf y o == 0 || endsOf x o + endsOf y o < ob.handles
-
-/-- The host's termination has come at none of the places of the order of
-host effects the two steps take. -/
-def noTermination (u : Env) (d : Machine Pt) (x y : DrainedLabel) : Bool :=
-  (List.range ((x.events ++ y.events).countP Event.host)).all fun i => !terminatesBy u (d.hostDone + i)
-
-/-- At the drained form of `m`: a step that may follow another without
-depending on it is taken before it with the same label and end, and one taken
-before it is taken after it. The host's termination is a step where `host`; the
-second takes `leavesShared` where `shared`. -/
-def passesAt (host shared : Bool) (c : Script) (u : Env) (m : Machine Pt) : Bool :=
-  let d := m.drain
-  let steps := fun x => (Probe.Determinism.sources x).filterMap (anyStepFrom host Machine.drain c u x)
-  let answers := fun (x : Machine Pt) (b : DrainedLabel) (e : Machine Pt) =>
-    match anyStepFrom host Machine.drain c u x b.source with
-    | some (b', e') => drainedLabelAlikeB b' b && heldSame e'.ended e.ended
-    | none => false
-  (steps d).all fun (a, d₁) =>
-    (steps d₁).all (fun (b, e) => !mayPassB a b || answers d b e) &&
-    (steps d).all (fun (b, e) => !mayPassB a b || !noTermination u d a b ||
-      (shared && !leavesShared d a b) || answers d₁ b e)
+/-! ## Steps that end the execution, and steps that stay available -/
 
 /-- `ok` at every state of `c` that has not ended. -/
 def everyOpen (ok : Env → Machine Pt → Bool) (c : Script) (env : Env) : Bool :=
   (openStates c env).all fun m => m.ended.isSome || ok env.unordered m
 
-def anyStepHolds (c : Script) (env : Env) : Bool :=
-  everyOpen (fun u m => expandsAnyAt false Machine.drain c u m && projectsAnyAt false Machine.drain c u m &&
-    passesAt false true c u m) c env
+/-- At some state of `c` a strand's step ends the execution where a strand
+owes the cleanup of a frozen object. -/
+def endsOwing (c : Script) (env : Env) : Bool :=
+  (openStates c env).any fun m => m.strands.any (fun st => st.pending.any m.cleanupEntry) &&
+    (stepsFrom c env.unordered m).any fun (s, m') => s != .terminate && m'.ended.isSome
 
-#guard [flatRelease, nestedRelease, hostAfter, besideFlat, besideNested, cutBeforeFirst, cutBeforeJoin].all
-  (anyStepHolds · takeAll)
-#guard [cutInCleanup, cutBeside, sharesInside, sharesInsideStuck, sharesBesideStatement, sharedFirst].all
-  (anyStepHolds · takeAll)
-#guard [closesSee, nestedStuck, lateRelease, lateBesideState, stuckMember, nestedSiteReleases, twiceInside].all
-  (anyStepHolds · takeAll)
-#guard [frozenLastHandle, closeDuringStatement, twoHandlesInOne, twoClaims, guardOnWord true, waitsForHost,
-  discardsResult, tailReleases, statementEndsState, wordInFrozen, claimsOtherPart].all (anyStepHolds · {})
-#guard anyStepHolds waitsForHost (terminatedAfter 1)
-#guard [flatRelease, nestedRelease].all (anyStepHolds · (terminatedAfter 0))
-
--- A strand ends the execution where another owes a cleanup.
+-- `cleanupTransfersHold` reads these steps, and finds the expansion wrong
+-- where the cleanup is dropped and not done.
+#guard endsOwing cutInCleanup takeAll
 #guard (openStates cutInCleanup takeAll).any fun m =>
-  m.strands.any (fun st => st.pending.any m.cleanupEntry) &&
-    (stepsFrom cutInCleanup takeAll.unordered m).any fun (s, m') => s != .terminate && m'.ended.isSome
+  m.ended.isNone && (stepsFrom cutInCleanup takeAll.unordered m).any (fun (s, m') => s != .terminate && m'.ended.isSome) &&
+    !expandsAt forgets cutInCleanup takeAll.unordered m
+
+/-- `DrainedStepsRespect` between the drained forms of any two states of `c`
+that are equivalent and are not equivalent before the drain, where one such
+pair has a step that ends the execution. -/
+def respectsAcross (c : Script) (env : Env) : Bool :=
+  let ms := (openStates c env).filter (·.ended.isNone)
+  let pairs := ms.flatMap fun m => (ms.filter fun n =>
+    !alikeButCleanupB m n && alikeButCleanupB m.drain n.drain).map fun n => (m.drain, n.drain)
+  pairs.all (fun (d, e) => drainedRespectsAt c env.unordered d e) &&
+    pairs.any fun (d, _) => (drainedSteps c env.unordered d).any (·.2.ended.isSome)
+
+#guard respectsAcross cutInCleanup takeAll
 
 -- Two steps of one machine that each end a handle of a shared object which has
 -- two: neither is the last there, and the one taken second is.
-#guard !everyOpen (passesAt false false closesSee) closesSee takeAll
+#guard !everyOpen (fun u m => passesAt closesSee u m (shared := false)) closesSee takeAll
 -- The host may terminate after a host effect and not before it.
-#guard !everyOpen (passesAt true true waitsForHost) waitsForHost (terminatedAfter 1)
+#guard !everyOpen (fun u m => passesAt waitsForHost u m (host := true)) waitsForHost (terminatedAfter 1)
 -- The label of a termination names the root's running activation where the
 -- root owes nothing, so it differs at a machine that owes a cleanup.
-#guard !everyOpen (projectsAnyAt true Machine.drain waitsForHost) waitsForHost (terminatedAfter 1)
-#guard !everyOpen (expandsAnyAt false forgets flatRelease) flatRelease takeAll
+#guard !everyOpen (fun u m => projectsAt Machine.drain waitsForHost u m (host := true)) waitsForHost
+  (terminatedAfter 1)
 
 end Probe.DrainedStepsMore
