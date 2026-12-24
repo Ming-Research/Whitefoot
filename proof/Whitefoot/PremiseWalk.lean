@@ -215,7 +215,7 @@ theorem wordCallsIn_of (h : TerminatedFrom x m) {V : Views Q} {J : Judges Q} (hx
 
 theorem coveredIn_of (h : TerminatedFrom x m) {V : Views Q} {den : Denotes Q} (hx : CoveredIn V den x) :
     CoveredIn V den m := by
-  intro i e a y k hi hkind hrel hmem hpre
+  intro i e a y k hi hkind hrel hmem htaken hpre
   have hcov : AccessCovered V den m y k a ↔ AccessCovered V den x y k a := by
     unfold AccessCovered
     rw [h.members]
@@ -249,7 +249,7 @@ theorem coveredIn_of (h : TerminatedFrom x m) {V : Views Q} {den : Denotes Q} (h
       rw [hget] at hi
       rw [objectReleaseAt_eq h.objects hget htake] at hrel
       exact ⟨hi, hrel⟩
-  exact hcov.mpr (hx i e a y k old.1 hkind old.2 (by rw [← h.members]; exact hmem) hpre)
+  exact hcov.mpr (hx i e a y k old.1 hkind old.2 (by rw [← h.members]; exact hmem) htaken hpre)
 
 end TerminatedFrom
 
@@ -521,23 +521,36 @@ theorem obligationsSound (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine 
           (rootChoosesAt_key hroot (mem_of_strand? hst) hk')) hy)
     rw [e]
     exact stepStrand_not_stuck hstuck y why
-  · intro i e a hi hpre hkind hrel z k' hmem' _ hz
-    exact coveredIn_of_coveredInB hcov i e a z k' hi hkind hrel hmem' (prefix_trans hz hpre)
+  · intro i e a hi hpre hkind hrel z k' hmem' htaken hz
+    exact coveredIn_of_coveredInB hcov i e a z k' hi hkind hrel hmem' htaken (prefix_trans hz hpre)
 
 /-- Where the trusted base reports no exhaustion, every final machine an
 execution under `env` reaches that the host did not terminate has every
-taken member completed and every member returned. The host's termination of
+taken member completed and joined and every member returned. The host's termination of
 a machine keeps its trace's event (`TerminatedFrom.hostTerminated`): the
 walk's machines keep their trace. -/
 theorem finals (hw : PremisesWalked c J S e₀ k₀ env) (hno : NoExhaustion env) {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) (hnt : ¬ HostTerminated m) (hf : Final c env m) :
-    MembersComplete m ∧ MembersReturned m := by
+    MembersComplete m ∧ MembersReturned m ∧
+      ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
+        ∀ st ∈ m.strands, st.mode.joins y = false := by
   rcases hw.reach m (reaches_unordered hr) with hm | ⟨x, hx, ht⟩
   · have hm' := hw.passes m hm
     obtain ⟨_, _, _, _, _, _, _, _, _, _, hdone, _⟩ := premisesAt_parts hm'
     exact finals_of_doneOrInnerStepB hdone hno (hw.stepStrand_eq hm') hf
   · exact absurd ((terminate_from ht).hostTerminated
       (FrameStep.inv_reaches hx (FrameStep.inv_start c)).record) hnt
+
+/-- No strand owes a step at any machine an execution under `env` reaches. -/
+theorem owesNothing (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
+    (hr : Reaches c env (Machine.start c) m) : m.OwesNothing := by
+  obtain ⟨x, hx, es, _⟩ := hw.passed hr
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hres⟩ := premisesAt_parts hx
+  unfold resourcesB at hres
+  simp only [Bool.and_eq_true, List.all_eq_true] at hres
+  intro st hst
+  rw [es] at hst
+  exact List.isEmpty_iff.mp (hres.2 st hst)
 
 theorem names (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
     ∀ n y, StepTaken c env m n y → CopyNamesApart c n y := by
