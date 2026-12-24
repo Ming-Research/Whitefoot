@@ -161,12 +161,14 @@ theorem brought {p : Pending} (h : p ∈ pend) : p ∈ owedAll r :=
   mem_owedAll.mpr ⟨_, k.here, List.mem_append_right _ (List.mem_append_left _ h)⟩
 
 theorem counts (y : StrandId) : r.counts y = q.counts y := by
+  have e := congrArg (fun u : Machine P => u.counts y) k.core
   rw [k.eq]
-  exact congrArg (fun u : Machine P => u.counts y) k.core
+  exact e
 
 theorem walks (y : ObjId) : r.walk? y = q.walk? y := by
+  have e := congrArg (fun u : Machine P => u.walk? y) k.core
   rw [k.eq]
-  exact congrArg (fun u : Machine P => u.walk? y) k.core
+  exact e
 
 theorem root {ρ : Root} {v : Held} (h : r.store.root? ρ = some v) : q.store.root? ρ = some v := by
   have h : (CleanupOrder.view r).root ρ = some v := h
