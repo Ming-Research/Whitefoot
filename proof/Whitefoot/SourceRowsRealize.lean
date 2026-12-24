@@ -98,19 +98,29 @@ private theorem runEnds {sub? : Option Subscript} {base lo hi : Held} {k : Held 
     | refine RowEnds.read _ _ fun _ => ?_
     | split
 
+private theorem countEnds {k : Held → Row P} (hk : ∀ h, Fine ctl (k h)) (h : Held) : Fine ctl (withCount k h) := by
+  simp only [withCount]
+  split <;> first | exact hk _ | exact .outside _ (by unfold L6Stuck; decide)
+
 private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h, Fine ctl (k h)) → Fine ctl (withAtom prm src act scope fuel n k)) ∧
     (∀ n (k : Place → Row P), (∀ q, Fine ctl (k q)) → Fine ctl (withPlace prm src act scope fuel n k)) ∧
     (∀ p ss (k : Place → Row P), (∀ q, Fine ctl (k q)) →
-      Fine ctl (withSteps prm src act scope fuel p ss k)) := by
+      Fine ctl (withSteps prm src act scope fuel p ss k)) ∧
+    (∀ r (k : Held → Row P), (∀ h, Fine ctl (k h)) → Fine ctl (withRunOf prm src act scope fuel r k)) ∧
+    (∀ h s ss (k : Place → Row P), (∀ q, Fine ctl (k q)) →
+      Fine ctl (withRangeStep prm src act scope fuel h s ss k)) ∧
+    (∀ h ss (k : Place → Row P), (∀ q, Fine ctl (k q)) →
+      Fine ctl (withElement prm src act scope fuel h ss k)) := by
   induction fuel with
   | zero =>
-    refine ⟨?_, ?_, ?_⟩ <;> intros <;> simp only [withAtom, withPlace, withSteps] <;>
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
+      simp only [withAtom, withPlace, withSteps, withRunOf, withRangeStep, withElement] <;>
       exact .outside _ (by unfold L6Stuck; decide)
   | succ fuel ih =>
-    obtain ⟨atom, place, steps⟩ := ih
-    refine ⟨?_, ?_, ?_⟩
+    obtain ⟨atom, place, steps, runOf, range, element⟩ := ih
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro n k hk
       rw [withAtom]
       split
@@ -121,10 +131,14 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
       · rename_i p _
         cases runBorrow? p with
         | none => exact place _ _ fun q => hk (.ref q)
-        | some r =>
-          exact place _ _ fun q => runBaseEnds fun base =>
-            atom _ _ fun lo => atom _ _ fun hi => runEnds hk
-      · exact place _ _ fun q => .read q _ hk
+        | some r => exact runOf _ _ hk
+      · repeat' first
+          | exact .outside _ (by unfold L6Stuck; decide)
+          | exact place _ _ fun q => .read _ _ hk
+          | exact place _ _ fun q => .read _ _ (countEnds hk)
+          | exact place _ _ fun _ => hk _
+          | exact runOf _ _ (countEnds hk)
+          | split
       · exact .outside _ (by unfold L6Stuck; decide)
     · intro n k hk
       rw [withPlace]
@@ -140,8 +154,30 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
         simp only [withSteps, withSlot]
         repeat' first
           | exact steps _ _ _ hk
+          | exact range _ _ _ _ hk
+          | exact element _ _ _ hk
           | exact .outside _ (by unfold L6Stuck; decide)
           | refine RowEnds.read _ _ fun _ => ?_
+          | refine atom _ _ fun _ => ?_
+          | split
+    · intro r k hk
+      rw [withRunOf]
+      exact place _ _ fun q => runBaseEnds fun base => atom _ _ fun lo => atom _ _ fun hi => runEnds hk
+    · intro h s ss k hk
+      rw [withRangeStep]
+      split
+      · exact atom _ _ fun lo => atom _ _ fun hi => runEnds fun run => element _ _ _ hk
+      · exact .outside _ (by unfold L6Stuck; decide)
+    · intro h ss k hk
+      cases ss with
+      | nil =>
+        rw [withElement]
+        exact .outside _ (by unfold L6Stuck; decide)
+      | cons s rest =>
+        rw [withElement]
+        repeat' first
+          | exact .outside _ (by unfold L6Stuck; decide)
+          | exact steps _ _ _ hk
           | refine atom _ _ fun _ => ?_
           | split
 
@@ -938,7 +974,7 @@ theorem listRow_target {es : List Tree} {i : Nat} {second : Bool} {scope : List 
     (plain : callOf prm src value = none) (names : instanceOf? prm src pt.fn none value = some (t, as)) :
     ∃ next, listRow mk prm src pt act pi es i second =
       targetRow mk prm src act scope pi.fuel t as (listSlot act i) (some next) := by
-  refine ⟨mk { pt with phase := if i + 1 < es.length then 20 + 2 * (i + 1) else 17 } [], ?_⟩
+  refine ⟨mk { pt with phase := afterListed es.length i } [], ?_⟩
   rcases stage with ⟨whole, rfl, rfl⟩ | ⟨m, moves, rfl, rfl, rfl⟩
   · simp only [listRow, at_, whole, plain, names]
   · simp only [listRow, at_, moves, plain, names, ↓reduceIte]
@@ -950,7 +986,7 @@ theorem listRow_call {es : List Tree} {i : Nat} {second : Bool} {scope : List (S
     (stage : StageExpr pt pi e second scope value) (calls : callOf prm src value = some (g, named)) :
     ∃ next, listRow mk prm src pt act pi es i second =
       callRow mk prm src act scope pi.fuel g named (some (listSlot act i)) (some next) := by
-  refine ⟨mk { pt with phase := if i + 1 < es.length then 20 + 2 * (i + 1) else 17 } [], ?_⟩
+  refine ⟨mk { pt with phase := afterListed es.length i } [], ?_⟩
   rcases stage with ⟨whole, rfl, rfl⟩ | ⟨m, moves, rfl, rfl, rfl⟩
   · simp only [listRow, at_, whole, calls]
   · simp only [listRow, at_, moves, calls, ↓reduceIte]
