@@ -28,7 +28,8 @@
 //! judged without it, so what its second statement owes is judged again with
 //! the members of all of them alone, the invariants of its loops included.
 //! Those inside one permission are judged together, and each half of them apart
-//! where that fails.
+//! where that fails. One inside no permission is judged before the crossing
+//! pairs inside its own statements, which then are inside a permission too.
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -433,17 +434,12 @@ impl<'a, 'f> Layers<'a, 'f> {
         self.crossings(&inside, start, Some(&inner), summaries)
     }
 
-    /// Judges the crossing pairs inside no layer beside those inside them.
+    /// Judges the crossing pairs inside no permitted run or loop, each before
+    /// those inside its own statements.
     fn outermost_crossing(&mut self, summaries: &mut Summaries<'_, '_>) -> Result<(), StateFailure> {
         let alone = self.alone;
         let mut items = std::mem::take(&mut self.crossing);
-        items.retain(|item| {
-            let Kind::Pair(first, second) = item.kind else {
-                return false;
-            };
-            let pair = Layer::Run(vec![first, second]);
-            self.granted.iter().any(|cut| self.cut_inside(&pair, cut))
-        });
+        items.sort_by_key(|item| item.region().0);
         let pauses = items
             .iter()
             .enumerate()
@@ -455,9 +451,40 @@ impl<'a, 'f> Layers<'a, 'f> {
         let function = alone.fresh()?;
         let whole = Walked { start: &function, around: &[], cuts: &[], withheld: &[] };
         alone.sweep(whole, None, &pauses, &mut |state, unformed, item| {
-            let start = Start { state: copied(state), unformed: unformed.to_vec() };
-            self.crossings(&items[item..=item], &start, None, summaries)
+            self.outer_crossing(&items, &items[item], (state, unformed), summaries)
         })
+    }
+
+    /// Judges `item` of the crossing pairs `items`, with the state before it,
+    /// where no other one permitted is around it, and beside it those of them
+    /// inside its statements. No two of them share a statement: the second of
+    /// one begins the next run, which the first of another ends.
+    fn outer_crossing(
+        &mut self,
+        items: &[Item],
+        item: &Item,
+        (state, unformed): (&State<'f>, &[Unsupported]),
+        summaries: &mut Summaries<'_, '_>,
+    ) -> Result<(), StateFailure> {
+        let Some(pair) = item.overlapped() else {
+            return Ok(());
+        };
+        if *self.verdict(item) != Some(Verdict::Granted) || self.crossed.iter().any(|cut| self.item_inside(&cut.layer, item)) {
+            return Ok(());
+        }
+        let start = Start { state: copied(state), unformed: unformed.to_vec() };
+        let inside = items.iter().filter(|other| self.item_inside(&pair.layer, other)).copied().collect::<Vec<_>>();
+        // With no layer inside, it was judged beside all there are.
+        if self.granted.iter().any(|cut| self.cut_inside(&pair.layer, cut))
+            && let Some(rests) = self.cross(std::slice::from_ref(item), &start, None, summaries)?
+        {
+            *self.verdict(item) = Some(Verdict::Rests(rests));
+            return Ok(());
+        }
+        self.crossed.push(pair.clone());
+        // Its second statement derives the invariants of the loops inside it.
+        let frame = Frame { start: &start, cut: &pair, withheld: &[], up: None };
+        self.crossings(&inside, &start, Some(&frame), summaries)
     }
 
     /// Judges the crossing pairs `items` in order, those of each half together
@@ -486,9 +513,9 @@ impl<'a, 'f> Layers<'a, 'f> {
     }
 
     /// Why the crossing pairs `items`, each found permitted by itself, are not
-    /// permitted together beside the layers permitted in `outermost`, whose
-    /// state before it is `start`, or one of them inside its two statements
-    /// with none.
+    /// permitted together beside the layers permitted in `outermost`, a run, a
+    /// loop or a crossing pair, whose state before it is `start`, or one of them
+    /// beside those inside its two statements with none.
     ///
     /// The runs the statements of a pair are in are not overlapped where it is.
     /// Beside several pairs they are judged as if they were, which takes more
@@ -526,7 +553,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             if let Layer::Loop(counted) = &cut.layer
                 && inside_later(cut)
             {
-                *cut = self.loop_cut((counted.region, counted.id), counted.certified, Some(known));
+                *cut = self.loop_cut((counted.region, counted.id), counted.certified, known);
             }
         }
         cuts.extend(own.iter().cloned());
@@ -701,8 +728,8 @@ impl<'a, 'f> Layers<'a, 'f> {
     }
 
     /// `cut`, or its longest part, beside which every permission around it
-    /// stays. The verdict of the pair or loop that is left out says what one
-    /// of them rests on.
+    /// stays. Where there is none, the item's verdict says what one of them
+    /// rests on; the pair at the end of a part is still to be judged, by itself.
     fn beside(
         &mut self,
         item: &Item,
@@ -718,7 +745,6 @@ impl<'a, 'f> Layers<'a, 'f> {
             return Ok(Some(cut));
         };
         let mut kept = None;
-        let mut left = *item;
         if let Layer::Run(members) = &cut.layer {
             let mut length = 2;
             while length < members.len() {
@@ -730,11 +756,10 @@ impl<'a, 'f> Layers<'a, 'f> {
                 kept = Some(part);
                 length += 1;
             }
-            let pair = [members[length - 2], members[length - 1]];
-            let named = self.items.iter().find(|item| matches!(item.kind, Kind::Pair(first, second) if [first, second] == pair));
-            left = named.copied().unwrap_or(left);
         }
-        *self.verdict(&left) = Some(Verdict::Rests(resting));
+        if kept.is_none() {
+            *self.verdict(item) = Some(Verdict::Rests(resting));
+        }
         Ok(kept)
     }
 
@@ -838,7 +863,7 @@ impl<'a, 'f> Layers<'a, 'f> {
                         .iter()
                         .any(|statement| region == statement || alone.tree.within(*region, *statement))
             })
-            .map(|counted| (counted, self.loop_cut(counted, true, Some(withheld))))
+            .map(|counted| (counted, self.loop_cut(counted, true, withheld)))
             .collect::<Vec<_>>();
         let judge = |certificates: &[(CountedLoop, Cut)]| {
             let cuts = std::iter::once(cut).chain(certificates.iter().map(|(_, own)| own)).collect::<Vec<_>>();
@@ -865,13 +890,10 @@ impl<'a, 'f> Layers<'a, 'f> {
     }
 
     /// The cut of a loop, where the members around it do not derive
-    /// `withheld`; none where there are none around it.
-    fn loop_cut(&self, (region, id): CountedLoop, certified: bool, withheld: Option<&[NodePath]>) -> Cut {
-        let kept_after = withheld.map_or_else(Vec::new, |withheld| {
-            let mut own = self.alone.invariants(region, id);
-            own.retain(|site| !withheld.contains(site));
-            own
-        });
+    /// `withheld`.
+    fn loop_cut(&self, (region, id): CountedLoop, certified: bool, withheld: &[NodePath]) -> Cut {
+        let mut kept_after = self.alone.invariants(region, id);
+        kept_after.retain(|site| !withheld.contains(site));
         Cut { layer: Layer::Loop(Loop { id, region, certified }), kept_after }
     }
 
@@ -887,7 +909,7 @@ impl<'a, 'f> Layers<'a, 'f> {
     ) -> Result<(Option<Cut>, Vec<NodePath>), StateFailure> {
         let alone = self.alone;
         let tree = alone.tree;
-        let mut cut = self.loop_cut((region, id), true, frame.map(|frame| frame.withheld));
+        let mut cut = self.loop_cut((region, id), true, frame.map_or(&[], |frame| frame.withheld));
         // The obligations of a loop with no invariant of its own were judged
         // with those of the members around it.
         let owes = !alone.invariants(region, id).is_empty();

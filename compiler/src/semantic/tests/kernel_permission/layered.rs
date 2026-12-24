@@ -113,6 +113,35 @@ fn a_pair_inside_another_does_not_take_the_other_s_separation() {
     assert!(wrong.is_empty(), "both are granted:\n{}", wrong.join("\n\n"));
 }
 
+/// [PAR-1] as above, with a third pair inside the second one: any one of the
+/// three calls bounds the subscript, so the innermost pair is not overlapped
+/// beside both the others.
+#[test]
+fn three_pairs_one_inside_another_do_not_all_rest_on_one_another_s_call() {
+    let body = "  set cells^[0_u64] = 1_u64;\n  let one = below(value: x);\n  if g {\n    set d^ = 2_u64;\n    let two = below(value: x);\n    if h {\n      set d^ = 3_u64;\n      let three = below(value: x);\n      set d^ = cells^[x];\n    }\n  }\n";
+    let pairs = [("let one", "if g"), ("let two", "if h"), ("let three", "set d^ = cells")];
+    for (required, expected) in [("", false), ("  requires x < 10_u64;\n", true)] {
+        let (found, shown) = granted(&alone(required, body), pairs);
+        assert_eq!(found, [true, true, expected], "{shown}");
+    }
+}
+
+/// [PAR-1] as above, where a loop that is not overlapped is between the two
+/// pairs.
+#[test]
+fn a_pair_in_a_loop_inside_another_pair_does_not_rest_on_the_other_s_call() {
+    let body = "  set cells^[0_u64] = 1_u64;\n  let one = below(value: x);\n  if g {\n    for (k in 0_u64..4_u64) {\n      set d^ = 2_u64;\n      let two = below(value: x);\n      set d^ = cells^[x];\n    }\n  }\n";
+    let pairs = [("let one", "if g"), ("let two", "set d^ = cells")];
+    for (required, expected) in [("", false), ("  requires x < 10_u64;\n", true)] {
+        let source = alone(required, body);
+        let (found, shown) = granted(&source, pairs);
+        assert_eq!(found, [true, expected], "{shown}");
+        let functions = concrete(&source);
+        let (_, permissions) = function(&functions, "alone");
+        assert_ne!(kind(&permissions.loops[0].verdict), "granted", "{shown}");
+    }
+}
+
 /// [PAR-1] the call outside is all that separates two statements inside the
 /// one after it.
 #[test]

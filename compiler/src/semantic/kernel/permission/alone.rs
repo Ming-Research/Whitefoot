@@ -89,8 +89,7 @@ impl Layer {
 pub(super) struct Cut {
     pub(super) layer: Layer,
     /// The header invariants of its loop that hold once the loop has ended:
-    /// those the members around it derive themselves. What holds after a loop
-    /// with none around it is no matter of a member judged alone.
+    /// those the members around it derive themselves.
     pub(super) kept_after: Vec<NodePath>,
 }
 

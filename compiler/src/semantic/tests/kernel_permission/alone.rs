@@ -990,3 +990,25 @@ fn nested_crossing_pairs_judged_by_halves_grow_at_most_five_fold_when_the_nestin
     let sized = |depth| nested_crossing(depth, head, body);
     grows_at_most_five_fold("nested crossing pairs by halves", [1, 2, 4], sized, |depth| [3 * depth + 4, depth + 3, depth + 3]);
 }
+
+/// [PAR-1] crossing pairs one inside the other with no loop between them. Where
+/// only their calls bound the innermost subscript, the innermost pair is
+/// refused beside the others, and each half is judged.
+#[test]
+fn crossing_pairs_one_inside_another_grow_at_most_five_fold_when_the_nesting_doubles() {
+    for (required, refused) in [("  requires x < 4_u64;\n", 0), ("", 1)] {
+        let sized = |depth| {
+            let opened = each(depth, |at| {
+                let within = "  ".repeat(at);
+                format!("{within}set cells^[0_u64] = {at}_u64;\n{within}let a{at} = settled(value: x);\n{within}if y{at} {{\n")
+            });
+            format!(
+                "{SETTLED}fn alone(cells: &[u64], x: u64{}) -> result: unit writes(cells) contract {{\n  requires 4_u64 <= cells^.len;\n{required}}} {{\n{opened}{}set cells^[x] = 1_u64;\n{}  return unit;\n}}\n",
+                each(depth, |at| format!(", y{at}: Bool")),
+                "  ".repeat(depth + 1),
+                closed(depth),
+            )
+        };
+        grows_at_most_five_fold("crossing pairs with no loop", [4, 8, 16], sized, |depth| [2 * depth - refused, depth, 0]);
+    }
+}
