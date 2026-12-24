@@ -165,6 +165,65 @@ fn a_converted_sum_reads_the_element_the_body_computes() {
     assert_verdicts(&programs);
 }
 
+/// [STATE-3] two applications of a row are one value where their operands
+/// are one, so a contract's operand is the value the body has where it
+/// computes what the contract writes: an element read at a computed
+/// subscript, a conversion of a sum, and a sum of a sum.
+#[test]
+fn a_row_s_operand_is_the_value_the_body_computes() {
+    let need = "fn need(length: u64) -> r: u64 pure contract {\n  requires length == 1_u64;\n} {\n  return length;\n}\n\n";
+    // Each definition of a contract is a `let` of the same name in the body.
+    let probe = |ty: &str, defines: &[(&str, &str)], bounds: &str, computed: &[(&str, &str)], result: &str| {
+        let write = |word: &str, lines: &[(&str, &str)]| {
+            lines.iter().map(|(name, value)| format!("  {word} {name} = {value};\n")).collect::<String>()
+        };
+        format!(
+            "{need}fn probe(rows: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: {ty}) -> r: u64 reads(rows, b) contract {{\n{}  requires i <= 10_{ty};\n  requires 21_u64 <= rows^.len;\n  requires 21_u64 <= b^.len;\n{bounds}}} {{\n  let first = b^[0_u64].len;\n  let second = rows^[0_u64].len;\n{}  return need(length: {result});\n}}\n",
+            write("define", defines),
+            write("let", computed)
+        )
+    };
+    let mut programs = Vec::new();
+    for (name, ty, sum, other) in [
+        ("i + 1", "u64", vec![("at", "i + 1_u64")], "i + 2_u64"),
+        ("i * 2", "u64", vec![("at", "i * 2_u64")], "i * 1_u64"),
+        ("wide * 2", "u8", vec![("wide", "cvt::<u8, u64>(i)"), ("at", "wide * 2_u64")], "wide * 1_u64"),
+        ("a sum converted", "u8", vec![("sum", "i * 2_u8"), ("at", "cvt::<u8, u64>(sum)")], "cvt::<u8, u64>(i)"),
+    ] {
+        let with = |more: (&'static str, &'static str)| sum.iter().copied().chain([more]).collect::<Vec<_>>();
+        let moved = |more: (&'static str, &'static str)| {
+            let mut lines = with(more);
+            lines[sum.len() - 1].1 = other;
+            lines
+        };
+        // The same subscript is read in an operand and outside every one.
+        let low = ("low", "iand(rows^[at].len, 7_u64)");
+        let bounds = "  requires rows^[at].len <= 8_u64;\n  requires low == 1_u64;\n";
+        let read = |computed: Vec<(&str, &str)>| probe(ty, &with(low), bounds, &computed, "low");
+        programs.push((format!("{name}, read in an operand"), read(with(low)), Accepted));
+        programs.push((format!("{name}, another element"), read(moved(low)), Rejected("REL-6", "")));
+        programs.push((format!("{name}, another mask"), read(with(("low", "iand(rows^[at].len, 3_u64)"))), Rejected("REL-6", "")));
+        let inner = ("low", "iand(b^[at].len, 7_u64)");
+        let bounds = "  requires low < rows^.len;\n  requires rows^[low].len == 1_u64;\n";
+        let below = |computed: Vec<(&str, &str)>| probe(ty, &with(inner), bounds, &computed, "rows^[low].len");
+        programs.push((format!("{name}, below a subscript"), below(with(inner)), Accepted));
+        programs.push((format!("{name}, below a subscript, another mask"), below(with(("low", "iand(b^[at].len, 3_u64)"))), Rejected("REL-6", "")));
+    }
+    for (name, ty, sum) in [
+        ("a sum converted", "u8", [("sum", "i * 2_u8"), ("whole", "cvt::<u8, u64>(sum)")]),
+        ("a sum of a sum", "u64", [("sum", "i + 1_u64"), ("whole", "sum + 1_u64")]),
+        ("a difference of a multiple", "u64", [("sum", "i * 2_u64"), ("whole", "30_u64 - sum")]),
+    ] {
+        let with = |mask: &'static str| sum.iter().copied().chain([("at", mask)]).collect::<Vec<_>>();
+        let bounds = "  requires at < rows^.len;\n  requires rows^[at].len == 1_u64;\n";
+        let masked = |mask: &'static str| probe(ty, &with("iand(whole, 7_u64)"), bounds, &with(mask), "rows^[at].len");
+        programs.push((format!("{name}, masked"), masked("iand(whole, 7_u64)"), Accepted));
+        programs.push((format!("{name}, masked otherwise"), masked("iand(whole, 3_u64)"), Rejected("REL-6", "")));
+    }
+    let programs = programs.iter().map(|(name, items, expected)| (name.as_str(), items.clone(), *expected)).collect::<Vec<_>>();
+    assert_verdicts(&programs);
+}
+
 /// [OP-17] a contract that reads the element at a sum of converted values
 /// says nothing of the domain the body computes it in.
 #[test]
