@@ -85,7 +85,7 @@ theorem ranControl (look : m.strand? s = some x) (ran : Ran c m x f callers stor
   have same := ran'.row.symm.trans ran.row
   injection same with h1 h2 h3
   subst h1 h2 h3
-  refine controlEnds (fun y hy => ?_) ok ends
+  refine controlEnds (st := { x with steps := x.steps + 1 }) (fun y hy => ?_) ok ends
   obtain ⟨_, _, eq⟩ := List.mem_map.mp hy
   exact eq.symm
 
@@ -244,7 +244,7 @@ theorem countLeft (reach : Reaches c env (Machine.start c) m) (counted : Handles
 theorem countMap : ∀ os : List ObjId, (os.map Effect.handleEnd).count (.handleEnd o) = os.count o
   | [] => rfl
   | a :: os => by
-    by_cases eq : a = o <;> simp [List.count_cons, countMap os, eq]
+    by_cases eq : a = o <;> simp [countMap os, eq]
 
 /-- An owed step that ends a handle releases a value, and ends those its walk
 visits. -/
