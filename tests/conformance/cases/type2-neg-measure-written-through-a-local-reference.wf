@@ -1,0 +1,7 @@
+fn main() -> status: std::process::ExitStatus pure {
+  doc "A local reference formed at a measure may only be read: the write through it reaches the storage's length.";
+  let slots = slots_new::<u8, 4>();
+  let word = &slots.len;
+  set word^ = 2_u64;
+  return std::process::exit_status(code: 0_u8);
+}

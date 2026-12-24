@@ -97,9 +97,7 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   `reached_of_realizes` proves it with the count of handles, from `realizes`,
   `holds`, `constants`, `handles`, `walks` and `starts`. #1877 owes the
   conjuncts from the other judgments and the map between the two views' nodes; #1891 owes the calls
-  that this chapter's rows are too coarse to separate. `measuresKept` follows
-  from no judgment: it refuses a reference to a measure, which TYPE-2 allows
-  (#1897). In `apartGround`, #814 owes that the compared paths' places do not
+  that this chapter's rows are too coarse to separate. In `apartGround`, #814 owes that the compared paths' places do not
   overlap, and #1891 that both select and neither covers the other's range
   base. The relation admits no
   overlapped run, self-tail transfer, host call, host input or end of the
