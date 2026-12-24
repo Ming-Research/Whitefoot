@@ -140,6 +140,10 @@ theorem Kept.set {L : List (Strand P)} (look : u.strand? s = some x) (hL : stran
   rw [hs]
   exact Strands.strandAt_setL_self hL id.symm
 
+theorem Kept.commits (h : Kept u n s) (es : List Effect) : Kept u (commit n es) s := by
+  obtain ⟨x, X, look, here, k⟩ := h
+  exact ⟨x, X, look, here, k.result, k.fit, k.kids, k.held, k.read⟩
+
 theorem launch_ids (z o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (k : Nat),
       ∀ i ∈ (startMembers m z o site cells r k entries).2, ∃ j, i = o ++ [j]
@@ -193,7 +197,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
     exact look
   have own : ∀ i ∈ f.children ++ joined x.mode, i ∈ f.children ∨ ∃ j, i = x.origin ++ [j] :=
     fun i hi => .inl (idle (by rw [hm]; rfl) hi)
-  have none : ∀ i ∈ ([] : List StrandId) ++ joined x.mode, i ∈ f.children ∨ ∃ j, i = x.origin ++ [j] := by
+  have bare : ∀ i ∈ ([] : List StrandId) ++ joined x.mode, i ∈ f.children ∨ ∃ j, i = x.origin ++ [j] := by
     intro i hi
     have hi := idle (by rw [hm]; rfl) hi
     cases hi
@@ -202,7 +206,8 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
   | call entry args dests resume =>
     refine .set look hL (Strands.call_strands ok) rfl (.runs hm rfl rfl fun i hi => ?_)
     rcases kids_cons hi with hi | hi
-    · exact none i hi
+    · have hi : i ∈ ([] : List StrandId) := idle (by show joined x.mode = []; rw [hm]; rfl) hi
+      cases hi
     · obtain ⟨g, hg, hi⟩ := List.mem_flatMap.mp hi
       refine .inl (List.mem_append_left _ (List.mem_flatMap.mpr ?_))
       rcases List.mem_cons.mp hg with rfl | hg
@@ -220,7 +225,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
       rw [frames, e]
       exact List.mem_cons_of_mem _ h
   | tail entry args rel =>
-    exact .set look hL (ReplaySteps.tail_strands ok) rfl (.runs hm rfl rfl (headKids frames rfl none))
+    exact .set look hL (ReplaySteps.tail_strands ok) rfl (.runs hm rfl rfl (headKids frames rfl bare))
   | start entry args dest next walk =>
     obtain ⟨S, hs, id, _⟩ := Strands.start_strands ok
     refine .set look (Strands.strandAt_append_some hL) hs rfl (.runs hm rfl rfl (headKids frames rfl ?_))
@@ -288,8 +293,10 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
       cases ok
       obtain ⟨new, tr, each⟩ := completes record done
       obtain ⟨old, tr'⟩ := trace
-      refine .set look hL (by
-        rw [Strands.setStrand_strands, OwnStep.complete_strands _ done]) rfl ⟨rfl,
+      refine .set look hL (X := { x with
+          steps := x.steps + 1, holding := [], readOnly := false,
+          frames := { f with point := next } :: callers, pending := pend ++ x.pending })
+        (by (rw [Strands.setStrand_strands, OwnStep.complete_strands _ done]) <;> rfl) rfl ⟨rfl,
           ⟨fun _ => hm, fun _ h => rfl⟩, headKids frames rfl own, fun k => ?_, fun p h => ?_⟩
       · by_cases hk : k ∈ x.holding
         · obtain ⟨e, he, kind⟩ := each k hk
@@ -309,7 +316,9 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
       split at ok
       · cases ok
       · cases ok
-        exact .set look hL (by rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) rfl
+        exact .set look hL (X := { x with
+            steps := x.steps + 1, mode := .host (M.counts f.origin).hostCalls dest writes next none })
+          (by (rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) <;> rfl) rfl
           (.waits hp (fun _ => rfl) rfl rfl fun i hi => .inl
             (less_kids (md := .host _ dest writes next none) rfl i hi))
   | input dest next =>
@@ -339,7 +348,9 @@ theorem statements {env : Env} {k : ObjId} {hd : Atomic} {seen : List (Held × N
     split at ok
     · rename_i w v _ _ get
       cases ok
-      refine .set look (L := u.strands) look (by rw [Strands.setStrand_strands, emits]) rfl
+      refine .set look (L := u.strands) look (X := { x with
+          steps := x.steps + 1, mode := .atomic k hd (seen ++ [(v, ((u.obj? w).map (·.claims)).getD 0)]) next })
+        (by (rw [Strands.setStrand_strands, emits]) <;> rfl) rfl
         ⟨rfl, ⟨fun h => absurd hp h, fun _ _ => empty⟩, fun i hi => .inl ?_, fun _ => .inl Iff.rfl, ?_⟩
       · exact less_kids (md := .atomic k hd (seen ++ [(v, _)]) next) rfl i hi
       · rintro p' ⟨_, _, _, _, i, e, lt, at'⟩
@@ -361,7 +372,9 @@ theorem statements {env : Env} {k : ObjId} {hd : Atomic} {seen : List (Held × N
       · cases ok
       · rename_i reads _
         cases ok
-        refine .set look (L := u.strands) look (by rw [Strands.setStrand_strands, emits]) (StepWalk.goto_id _ _) ?_
+        refine .set look (L := u.strands) look (X := Strand.goto { x with
+            steps := x.steps + 1, mode := .run, holding := [k], readOnly := hd.readOnly } next)
+          (by (rw [Strands.setStrand_strands, emits]) <;> rfl) (StepWalk.goto_id _ _) ?_
         refine ⟨goto_result _ _, ⟨fun _ => HeldLive.goto_mode _ _, fun j h => ?_⟩, fun i hi => .inl ?_,
           fun j => ?_, fun p h => ?_⟩
         · rw [HeldLive.goto_mode] at h
@@ -371,18 +384,18 @@ theorem statements {env : Env} {k : ObjId} {hd : Atomic} {seen : List (Held × N
         · rw [HeldLive.goto_holding]
           by_cases e : j = k
           · subst e
-            refine .inr ⟨_, ?_, .inl rfl⟩
-            · exact { strand := x.id, kind := .atomicEffect j, origin := u.originOf x.id }
-            · unfold stepEvents
-              show _ ∈ (u.emit x.id _).trace.toList.drop _
-              rw [PlaceFrame.emit_trace u x.id _ record, ← Array.length_toList, List.drop_left]
-              exact List.mem_cons_self
+            refine .inr ⟨{ strand := x.id, kind := .atomicEffect j, origin := u.originOf x.id }, ?_, .inl rfl⟩
+            unfold stepEvents
+            show _ ∈ (u.emit x.id (.atomicEffect j :: reads.map EvKind.access)).trace.toList.drop _
+            rw [PlaceFrame.emit_trace u x.id _ record, ← Array.length_toList, List.drop_left]
+            exact List.mem_cons_self
           · exact .inl ⟨fun h => absurd (List.mem_singleton.mp h) e, fun h => by rw [empty] at h; cases h⟩
         · rw [HeldLive.goto_mode] at h
           exact h.not_run.elim
       · split at ok
         · cases ok
-          refine .set look (L := u.strands) look rfl rfl
+          refine .set look (L := u.strands) look
+            (X := { x with steps := x.steps + 1, mode := .atomic k hd [] next }) rfl rfl
             ⟨rfl, ⟨fun h => absurd hp h, fun _ _ => empty⟩, fun i hi => .inl ?_, fun _ => .inl Iff.rfl, ?_⟩
           · exact less_kids (md := .atomic k hd [] next) rfl i hi
           · rintro p ⟨_, _, _, _, i, e, lt, _⟩
@@ -467,7 +480,7 @@ theorem kept [Code C P] {c : C} {env : Env} {src : StepSource} (record : u.recor
   | strand s =>
     obtain ⟨b, es, raw⟩ := stepBy_next (step : stepBy c env u s = some n)
     rw [ReplaySteps.commitOf step raw]
-    exact own record fit raw
+    exact (own record fit raw).commits es
   | host s =>
     simp only [stepAt] at step
     split at step
@@ -496,7 +509,7 @@ theorem sound (reach : Reaches c env (Machine.start c) m) : ∀ t y, m.strand? t
     have eq : y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } :=
       List.mem_singleton.mp mem
     subst eq
-    exact ⟨⟨fun h => absurd rfl h, fun _ h => by simp [Mode.begun] at h⟩, fun i hi => by cases hi,
+    exact ⟨⟨fun h => absurd rfl h, fun _ h => by simp [Mode.begun] at h⟩, fun i hi => (by cases hi),
       fun _ h => h.not_run.elim⟩
   · intro m n src reach ih step t y hy
     have inv := inv_reaches reach (inv_start c)
