@@ -5,7 +5,7 @@ fn twice(value: u64) -> result: u64 pure contract {
   return doubled;
 }
 
-fn cells_small(cells: &[u64]) -> result: unit reads(cells) contract {
+fn cells_small(cells: &[u64]) -> result: unit pure contract {
   requires forall small(k in 0_u64..cells^.len): cells^[k] < twice(value: k);
 } {
   doc "A range term calls no function.";

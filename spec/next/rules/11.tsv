@@ -17,7 +17,10 @@ ENT-4	all	merge	DER-1	S8	the three conclusions stay, given by the one derivation
 ENT-4.OT	all	merge	DER-1	S8	origin transport: two expressions with one origin are one value, which the one derivation reads
 CALL-6	all	keep	CALL-6	S8	
 PRF-1	all	keep	PRF-1	S8	three step forms, each derived in the entering state and then added to the target's problem; products fold by value (STATE-3); the sum S, DIRECT, a named earlier invariant and a decimal multiplicity leave; redundancy by the basis (DER-3), disposition redundant (DIAG-1), whose repair deletes the steps (DIAG-3); its text states the multiplicity lookup as its own condition: stage resolution, at the step
-RANGE-3	all	renumber	DER-1	S8	the one derivation, renamed from the range derivation
+RANGE-3	1-1	merge	REL-3	S8	the points where a relation's instance is owed
+RANGE-3	2-10	renumber	DER-1	S8	the one derivation, renamed from the range derivation
+RANGE-3	11-11	merge	DER-2	S8	its bounds, among the ceilings
+RANGE-3	12-12	merge	REL-6	S8	the rejection of an owed instance not derived
 RANGE-4	all	renumber	PRF-2	S8	range fact instances in a certificate
 -	-	new	STATE-1	S8	the state definition
 -	-	new	STATE-2	S8	the sources of facts: each publishes facts about values at one instruction or edge

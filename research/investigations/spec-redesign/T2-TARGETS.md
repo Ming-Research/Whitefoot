@@ -36,7 +36,8 @@ the case's reject rule is not among its mapped rules. The other 24 map
 without ambiguity and keep their verdict, so `spec/next/README.md` gives them
 no entry (section 1.1).
 
-The 228 cases divide into four sets, which total 231: three ids are in two. The ledger
+Of the 236 cases whose first rule is a RANGE rule today, three have both an entry
+and a ready line. The ledger
 entry of `range5-pos-children-fresh-values` holds the rejection the draft
 compiler reaches, [REL-6], and its ready line (section 5, group G) the case's
 own target, a run, which needs a derivation DER-1 does not give yet. The ledger
@@ -47,23 +48,21 @@ rejection the draft compiler reaches, since the draft front end still judges
 acceptance the redesigned rules give; the ledger holds only targets the draft
 compiler reaches (decision the-ledger-holds-only-targets-the-draft-reaches), so
 each line waits until the new checker's permission is wired into the front end
-and then replaces the entry. Every other id is in exactly one set:
+and then replaces the entry. The sets:
 
 | Set | Cases | Where |
 | --- | --- | --- |
-| entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 188 | the ledger |
-| ready line in section 5, a target the draft compiler does not reach | 17 | this record |
-| pending line in section 6, no target yet | 1 | this record |
-| not owed, unchanged | 25 | neither |
+| entry, reached by the draft compiler | 221, the three among them | `tests/conformance/next/ledger/t2.jsonl`, two of them in `t3.jsonl` |
+| ready line, a target the draft compiler does not reach | 17, the three among them | `tests/conformance/next/ready/t2.jsonl` |
+| not owed, unchanged | 1 | neither |
 
-`t2.jsonl` also holds 65 new cases whose verdict the draft compiler
-reaches, and section 5 holds 3 new cases whose verdict it does not:
-253 entries in the file and 20 ready lines in all. Item 1664, which let the new
+`t2.jsonl` holds 65 new cases besides, and `ready/t2.jsonl` 3 new cases whose
+verdict the draft compiler does not reach: 284 entries and 20 ready lines in all.
+Item 1664, which let the new
 checker decide a function with range clauses, moved 66 ready lines into the
 file, and `range2-neg-free-empty-requirement` rejects at [REL-6], the rule item
-1682 decided for the `requires` of a prelude declaration. A one-off script over the manifest, `t2.jsonl` and this record (not kept) checked
-the partition before group F was added: an id was in at most one of the three
-places, and the 227 family ids were all in exactly one set.
+1682 decided for the `requires` of a prelude declaration. `check-spec-next.py` holds each case that owes a line
+to have one.
 
 Every entry's target is reached by the draft compiler: the test
 `the_ledger_reaches_its_target_under_the_draft_rules` runs each entry's source
@@ -279,10 +278,10 @@ observation of this item).
 
 ## 5. Ledger lines the draft compiler does not reach
 
-A ready line is written as the ledger would hold it. It moves into
-`tests/conformance/next/ledger/t2.jsonl` when the block named in its last
-column of the table below merges, and the case moves with it: the new cases'
-sources are already in `tests/conformance/next/cases/`. The ledger test is not
+The ready lines are in `tests/conformance/next/ready/t2.jsonl`
+(`spec/next/README.md`), each with what it waits for. A line moves into
+`tests/conformance/next/ledger/t2.jsonl` when the ledger test lists it as
+reached; the new cases' sources are already in `tests/conformance/next/cases/`. The ledger test is not
 changed. Ground of every line: the line's `why`.
 
 The new checker judges range clauses since item 1664. What is left waits as
@@ -297,52 +296,11 @@ follows; each line's verdict and cause are those of run 51188427275.
 | F, certificates the new rules hold | 2 | the active front end judges `apart` | the wiring of C9 (the overlap permission) into the draft front end; the ledger entry of each is replaced, not added |
 | G, a derivation DER-1 does not give | 2 | an instance of a range fact whose guard no literal settles asserts nothing, and DER-1 step 4 does not try its cases | item 1749, which replaces the full case split of that step by bounded probing; its ledger entry is replaced, not added |
 
-### Group A: reject at [REL-6] (3)
-
-```jsonl
-{"id": "range2-neg-call-formal-row-not-narrowed", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "DER-1", "EFF-2", "EFF-5", "FN-4", "FN-5", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-6. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv); RANGE-2 retires: no function takes part or not; RANGE-3 -> DER-1; EFF-2 splits among EFF-2, GRAM-13 and SCOPE-3."}
-{"id": "range3-neg-unrelated-formal-index-write", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "DER-1", "EFF-2", "FN-4", "FN-5", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-6. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv); RANGE-2 retires: no function takes part or not; RANGE-3 -> DER-1; EFF-2 splits among EFF-2, GRAM-13 and SCOPE-3."}
-{"id": "range3-neg-unrelated-formal-range-write", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-2", "DER-1", "EFF-2", "FN-4", "FN-5", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-6. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv); RANGE-2 retires: no function takes part or not; RANGE-3 -> DER-1; EFF-2 splits among EFF-2, GRAM-13 and SCOPE-3."}
-```
-
-### Group B: reject at [REL-5] (5)
-
-```jsonl
-{"id": "range1-neg-entry-loop-invariant", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-1", "REL-3", "REL-4", "MSR-3", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-5. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv)."}
-{"id": "range1-neg-entry-own-postcondition", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-1", "REL-3", "MSR-3", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-5. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv)."}
-{"id": "range1-neg-entry-own-requirement", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-1", "REL-3", "MSR-3", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-5. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv)."}
-{"id": "range1-neg-entry-readonly-parameter", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-1", "REL-3", "MSR-3", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-5. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv)."}
-{"id": "range1-neg-entry-requirement-written-parameter", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-1", "REL-3", "MSR-3", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-5. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv)."}
-```
-
-### Group C: verdict changes (6)
-
-```jsonl
-{"id": "range1-neg-equality-bool-disequality", "target": {"kind": "accept"}, "rules": ["REL-1", "REL-3"], "class": "relation-shape-widened", "why": "`!=` between two values of an equality type that are not integers is the negation of REL-1's value equality, so it is admitted in every place; the old range relation admitted noninteger equality types only with `==`. Conclusion section 6: a reject-to-accept change, a relation shape the old rules refused."}
-{"id": "range1-neg-function-signature", "target": {"kind": "accept"}, "rules": ["REL-1", "REL-3"], "class": "relation-shape-widened", "why": "A range clause is admitted in every place of the place table, a function formal's contract included (RANGE-1 lines 2-4 merge into REL-3, and contract_block's requires_clause takes a range_clause in every function signature [REL-1]); the old refusal in an interface member's signature has no row. Conclusion section 6: a reject-to-accept change, a contract shape the old rules refused."}
-{"id": "range1-neg-payload-binder-written-clause", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-4", "STATE-3", "REL-6"], "class": "relation-shape-widened", "why": "A payload binder's referent is a read like another: the referent of a payload binder that a selection binds through a reference is the scrutinee's read followed by the arm's payload step [STATE-3], and a read may begin at a binding live before the loop [REL-2, REL-3]. The old refusal of the referent in a written range clause (RANGE-1) has no row, so the clause is formed [REL-5]. The invariant `jump_to^ < n` is then owed at the loop's base input [REL-3], where no fact bounds the payload, so the derivation does not derive it and REL-6 rejects. The verdict stays a rejection; the cited rule and the reason change. Conclusion section 6: a relation shape the old rules refused is admitted."}
-{"id": "range1-neg-postcondition-consumed-parameter", "target": {"kind": "accept"}, "rules": ["REL-1", "REL-3", "MSR-3"], "class": "relation-shape-widened", "why": "A parameter passed by value is read as the value its caller passed, the places below it included [MSR-3], so `cells.inner[k]` in a postcondition names the value the caller passed; the returned `move cells` is that value [STATE-3], and the clause is derived at the exit [REL-6]. The old refusal of a written place through a consumed parameter has no row. Conclusion section 6: a reject-to-accept change, a contract shape the old rules refused."}
-{"id": "range1-neg-signature-postcondition", "target": {"kind": "accept"}, "rules": ["REL-1", "REL-3"], "class": "relation-shape-widened", "why": "As range1-neg-function-signature: ensures_clause takes a range_clause in every function signature [REL-1], and the postcondition row of REL-3 has no exception for an interface member. Conclusion section 6: a reject-to-accept change, a contract shape the old rules refused."}
-{"id": "range2-neg-ordinary-variable-product", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-3", "DER-1"], "class": "derivation-stronger", "why": "The fact xs^[k] == 2 is instanced at the read xs^[0] (DER-1 step 1), so x == 2 and y == 2, and the `*` row's domain is derived when the four products of the operands' intervals [OP-18] lie in the type's range [OP-17], with no 'range term' shape to meet. Conclusion section 6: a reject-to-accept change, the one derivation proves what the old steps did not."}
-```
-
-### Group E: new cases (2)
-
-```jsonl
-{"id": "rel6-neg-guard-reads-a-struct-field-digit-zero", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-6"], "class": "new-case", "why": "The control of rel6-pos-guard-reads-a-struct-field: the same postcondition, the body stores the digit 0, so the conclusion fails wherever the guard holds, the instance is not derived at the exit and REL-6 rejects."}
-{"id": "rel6-pos-guard-reads-a-struct-field", "target": {"kind": "accept"}, "rules": ["REL-1", "REL-3", "REL-6"], "class": "new-case", "why": "Item 148: a guard reads the struct's integer field count through the written reference, a read like any other [REL-2], so the postcondition `forall leading(k in 0..1) when 0 < decimal^.count: 1 <= decimal^.digits[k]` is formed and derived at the exit, where the body stores the digit 1 [REL-6]. The active rule refuses the guard at decimal^.count."}
-```
-
 ### Group F: certificates the new rules hold (2)
 
 Each case's ledger entry stays until the wiring, with the reached rejection and a
-[PAR-3] obligation pair that records the two checkers' verdicts; this line then
-replaces it.
-
-```jsonl
-{"id": "range5-neg-nested-access-outer-element", "target": {"kind": "accept"}, "rules": ["PAR-3", "OWN-7", "REL-1", "REL-3", "REL-2"], "class": "derivation-stronger", "why": "Two iterations write rows^[0].entries[i] and rows^[0].entries[j]: complete paths that differ in their last subscript [OWN-7], so the places are disjoint wherever i != j, and the one derivation proves PAR-3's obligation with no step, so the certificate holds. The active rule records only the outermost element, rows^[0], which both iterations reach, and rejects. Conclusion section 6: a reject-to-accept change, the one derivation proves what the old steps did not."}
-{"id": "range5-neg-order-changed-old-inverse", "target": {"kind": "accept"}, "rules": ["PAR-3", "PAR-4"], "class": "derivation-stronger", "why": "Every iteration writes the one constant 0 to `normal_y`, a mark [PAR-4], so two iterations that name one target are a pair of accumulating accesses of one cell, which PAR-3 admits beside disjoint ones; the inverse the changed `order` no longer has is not needed. par3-neg-order-changed-distinct-values, whose iterations write their own numbers, keeps the case's point. Conclusion section 6: a reject-to-accept change; accumulation by values is the redesign's own rule."}
-```
+[PAR-3] obligation pair that records the two checkers' verdicts; its ready line
+then replaces it.
 
 ### Group G: a derivation DER-1 does not give (2)
 
@@ -357,19 +315,15 @@ of such instances. The case's ledger entry holds the reached [REL-6] until item
 `der1-pos-a-guarded-range-fact-after-one-arm-writes`
 is the same gap in one call, a new case; its control is in the ledger.
 
-```jsonl
-{"id": "range5-pos-children-fresh-values", "target": {"kind": "run", "exit": 0}, "rules": ["REL-1", "REL-3", "DER-1", "PAR-3", "PAR-2"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict is the manifest's and the draft rules reach it. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv); RANGE-3 -> DER-1; RANGE-5 -> PAR-3; PAR-2 keeps its line (the iterations as PAR-1 members); the operation list is OP-17's."}
-{"id": "der1-pos-a-guarded-range-fact-after-one-arm-writes", "target": {"kind": "accept"}, "rules": ["REL-1", "REL-3", "REL-6", "DER-1", "STATE-3", "STATE-4"], "class": "new-case", "why": "Item 1664: a range fact guarded by `v^[k] != 9` holds before an `if` one arm of which writes 1. On the arm that writes, the written element is 1 and each other one is as before; on the other nothing changed, so the callee's requirement holds after the join [STATE-3, STATE-4]. The derivation needs the case where the fact's guard is settled within an arm [DER-1]."}
-```
+## 6. `range4-neg-own-loop-invariant`
 
-## 6. Pending lines (no target yet)
-
-This case is not in the ledger and is owed. A target is written when the named
-text exists; both candidates are given.
-
-| Case | Today | Candidate targets | Waits for |
-| --- | --- | --- | --- |
-| `range4-neg-own-loop-invariant` | reject RANGE-4 | reject PRF-2 as today (the name is found by neither lookup, because [PRF-2]'s lexical lookup finds the invariants of the loops that enclose the step, and the certified loop's own invariant is not one); or the lexical lookup finds the loop's own invariant, `done(i)` then reads the loop's own binder `k` before the loop and the relation is not derived (reject [PRF-1] or [REL-6]) | chapter 11 states whether 'each loop whose header encloses the step' includes the loop whose header holds the step; the sentence can be read both ways (observation of this item) |
+The case names, in a loop's `apart` certificate, that loop's own range
+invariant, which the active RANGE-4 excludes: it admits "a range invariant of a
+loop enclosing the certificate's loop". [PRF-2]'s lexical lookup reads "the
+range invariants of each loop whose header encloses the step", which can also be
+read to include the loop whose header holds the certificate. No decision of the
+redesign changes what a certificate may name, so the entry in `t2.jsonl` keeps
+the rejection, at PRF-2 as the name neither lookup finds.
 
 ## 7. The #211 red line
 

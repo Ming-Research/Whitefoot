@@ -27,8 +27,7 @@ fn of<'d>(decisions: &'d [(String, Decision)], name: &str) -> Vec<&'d Decision> 
         .collect()
 }
 
-/// The ready lines of the T5 and T1 records: the active checker rejects
-/// each, and under the draft's rules the new checker decides the function
+/// Cases the draft's rules accept: the active checker rejects each, and under the draft's rules the new checker decides the function
 /// that owes the obligation and accepts it. Every function that keeps the
 /// active verdict is printed with the record that kept it.
 #[test]

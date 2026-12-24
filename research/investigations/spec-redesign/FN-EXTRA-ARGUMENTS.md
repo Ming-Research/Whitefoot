@@ -152,7 +152,7 @@ intended spans. Those eleven entries are in
 The other twelve probes reached these verdicts. The source for the
 qualified formal is in the active corpus. The other source records are
 under `tests/conformance/next/cases/`. The intended diagnostics are the
-ready lines below. FN-2 condition 4 and FN-3 condition 9 are semantic.
+ready lines in `tests/conformance/next/ready/t3-extra-arguments.jsonl`. FN-2 condition 4 and FN-3 condition 9 are semantic.
 FN-3 condition 6 is the incomplete generic actual. FN-3 condition 1 is
 resolution in the two missing-target cases.
 
@@ -170,18 +170,3 @@ resolution in the two missing-target cases.
 | `fn3-neg-suffixed-formal-actual` | FN-2 at 260–270 |
 | `fn3-neg-suffixed-ordinary-actual` | FN-2 at 279–289 |
 | `fn3-neg-unresolved-actual-with-suffix` | FN-3 at 234–241 (target name) |
-
-```jsonl
-{"id": "fn2-neg-nongeneric-call-with-empty-binding", "target": {"kind": "reject", "rule": "FN-2", "span": {"start": 240, "end": 241}}, "rules": ["FN-2"], "class": "new-case", "why": "Owner decision for item 1404. Written generic arguments on a nongeneric ordinary call reject at the callee, even where the argument list expands to zero."}
-{"id": "fn2-neg-nongeneric-call-with-ordered-types", "target": {"kind": "reject", "rule": "FN-2", "span": {"start": 185, "end": 186}}, "rules": ["FN-2"], "class": "new-case", "why": "Owner decision for item 1404. Written generic arguments on a nongeneric ordinary call reject at the callee, even where the argument list expands to zero."}
-{"id": "fn2-neg-nongeneric-call-with-type", "target": {"kind": "reject", "rule": "FN-2", "span": {"start": 185, "end": 186}}, "rules": ["FN-2"], "class": "new-case", "why": "Owner decision for item 1404. Written generic arguments on a nongeneric ordinary call reject at the callee, even where the argument list expands to zero."}
-{"id": "fn2-neg-qualified-member-specialization-1", "target": {"kind": "reject", "rule": "FN-3", "span": {"start": 217, "end": 236}}, "rules": ["FN-3"], "class": "renumbered", "why": "Owner decision for item 1404. An interface-introduced formal can be forwarded with no further arguments."}
-{"id": "fn3-neg-binding-entry-with-out-of-scope-formal", "target": {"kind": "reject", "rule": "FN-3", "span": {"start": 236, "end": 248}}, "rules": ["FN-3"], "class": "new-case", "why": "Owner decision for item 1404. A top-level binding does not see a function formal local to another declaration."}
-{"id": "fn3-neg-incomplete-generic-actual", "target": {"kind": "reject", "rule": "FN-3", "span": {"start": 290, "end": 299}}, "rules": ["FN-3"], "class": "new-case", "why": "Owner decision for item 1404. An ordinary generic function must receive its complete argument list."}
-{"id": "fn3-neg-suffixed-binding-entry", "target": {"kind": "reject", "rule": "FN-3", "span": {"start": 207, "end": 219}}, "rules": ["FN-3"], "class": "new-case", "why": "Owner decision for item 1404. Further generic arguments are rejected at the binding entry."}
-{"id": "fn3-neg-suffixed-bound-actual", "target": {"kind": "reject", "rule": "FN-3", "span": {"start": 480, "end": 494}}, "rules": ["FN-3"], "class": "new-case", "why": "Owner decision for item 1404. A bound member cannot take a second argument list."}
-{"id": "fn3-neg-suffixed-bound-binding-entry", "target": {"kind": "reject", "rule": "FN-3", "span": {"start": 408, "end": 424}}, "rules": ["FN-3"], "class": "new-case", "why": "Owner decision for item 1404. A binding entry cannot supply further arguments to an already bound member."}
-{"id": "fn3-neg-suffixed-formal-actual", "target": {"kind": "reject", "rule": "FN-3", "span": {"start": 260, "end": 270}}, "rules": ["FN-3"], "class": "new-case", "why": "Owner decision for item 1404. The selected function has no parameters for the additional written arguments."}
-{"id": "fn3-neg-suffixed-ordinary-actual", "target": {"kind": "reject", "rule": "FN-3", "span": {"start": 279, "end": 289}}, "rules": ["FN-3"], "class": "new-case", "why": "Owner decision for item 1404. The selected function has no parameters for the additional written arguments."}
-{"id": "fn3-neg-unresolved-actual-with-suffix", "target": {"kind": "reject", "rule": "FN-3", "span": {"start": 231, "end": 247}}, "rules": ["FN-3"], "class": "new-case", "why": "Owner decision for item 1404. A failed lookup precedes the check of the additional written arguments."}
-```
