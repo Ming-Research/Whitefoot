@@ -216,14 +216,14 @@ private theorem filterMap_without {α : Type} (f : Root × Held → Option α)
 
 theorem activationRoots_without (s : Store) (act : ActId) :
     (s.without G).activationRoots act = s.activationRoots act := by
-  refine filterMap_without bind _ (fun x g => ?_) s.roots
+  refine filterMap_without _ (fun x g => ?_) s.roots
   obtain ⟨r, v⟩ := x
   cases r with
   | binding a n => rw [bind a n] at g; cases g
   | _ => rfl
 
 theorem activation_without (s : Store) (act : ActId) : (s.without G).activation act = s.activation act := by
-  refine filterMap_without bind _ (fun x g => ?_) s.roots
+  refine filterMap_without _ (fun x g => ?_) s.roots
   obtain ⟨r, v⟩ := x
   cases r with
   | binding a n => rw [bind a n] at g; cases g
@@ -231,7 +231,7 @@ theorem activation_without (s : Store) (act : ActId) : (s.without G).activation 
 
 theorem held_without (s : Store) (act : ActId) (copies : List Place) :
     (s.without G).held act copies = s.held act copies := by
-  refine filterMap_without bind _ (fun x g => ?_) s.roots
+  refine filterMap_without _ (fun x g => ?_) s.roots
   obtain ⟨r, v⟩ := x
   cases r with
   | binding a n => rw [bind a n] at g; cases g
@@ -730,7 +730,8 @@ theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Plac
           ((a.setObj o { kind := y.kind, handles := xh - 1, ended := xe + 1, live := xl, claims := xc }).emit s
             [.handleEnd o])
           ((b.setObj o { y with handles := y.handles - 1, ended := y.ended + 1 }).emit s [.handleEnd o]) := by
-        refine (h.setObj ⟨rfl, l₂, ?_, ?_, l₅, l₆⟩ hb rfl).emit _ _
+        refine (h.setObj (x := { kind := y.kind, handles := xh - 1, ended := xe + 1, live := xl, claims := xc })
+          (y := { y with handles := y.handles - 1, ended := y.ended + 1 }) ⟨rfl, l₂, ?_, ?_, l₅, l₆⟩ hb rfl).emit _ _
         · show y.handles - 1 = xh - 1 + g.less o
           omega
         · show xe + 1 = y.ended + 1 + g.less o
@@ -740,7 +741,7 @@ theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Plac
         have same := (l₆ (eq_of_beq kind)).1
         have hz : y.handles = xh := by rw [l₃, same]; rfl
         simp only [hz] at next
-        simp only [kind, hz]
+        simp only [hz]
         split <;> exact .ok ⟨next, rfl⟩
       | false =>
         have none : g.entry (.endOfLife o none) = true := h.kinds o (fun ob hob => by
@@ -749,7 +750,7 @@ theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Plac
           intro e
           rw [e] at kind
           cases kind) none
-        simp only [kind, Bool.false_eq_true, ↓reduceIte]
+        simp only [Bool.false_eq_true, ↓reduceIte]
         split <;> split <;> exact .ok ⟨next, by simp [none]⟩
 
 theorem handles_after {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
@@ -1326,8 +1327,8 @@ theorem reach_steps (st : Strand P) (k : Nat) : ({ st with steps := k } : Strand
 
 theorem writes_steps (st : Strand P) (k : Nat) : ({ st with steps := k } : Strand P).writes = st.writes := rfl
 
-theorem reached_steps (st : Strand P) (k : Nat) (p : Place) :
-    ({ st with steps := k } : Strand P).reached p = st.reached p := rfl
+theorem reached_steps (st : Strand P) (k : Nat) :
+    ({ st with steps := k } : Strand P).reached = st.reached := rfl
 
 private theorem claims_rest (m : Machine P) (xs : List Access) :
     (m.noteClaims xs).origins = m.origins ∧ (m.noteClaims xs).store = m.store := by
@@ -1844,7 +1845,7 @@ def _root_.Kernel.MoreHandles.StrandClear [Code C P] (c : C) (g : Gone) (a b : M
     | .atomic o hd seen _ => AtomicClear g b o hd seen
     | _ => True
 
-theorem joining [Code C P] (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k : Nat) (ids : List StrandId)
+theorem joining (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k : Nat) (ids : List StrandId)
     (cells : List Cell) (next : P) :
     Ans g T V clear
       (match waitingAtJoin a ids with
@@ -2077,7 +2078,7 @@ theorem step [Code C P] (h : Fewer g T V a b)
           exact ⟨_, rfl, he.commit es⟩
         · cases hn
           exact ⟨_, rfl, he.commit es⟩
-      · exact ⟨fun _ hm => nomatch hm, fun _ hn => nomatch hn⟩
+      · exact ⟨fun _ hm => (nomatch hm), fun _ hn => (nomatch hn)⟩
     | halt hx hy =>
       refine ⟨fun m hm => ?_, fun n hn _ => ?_⟩
       · cases x with
@@ -2098,13 +2099,13 @@ theorem step [Code C P] (h : Fewer g T V a b)
     simp only [stepAt, may]
     split
     · rcases h.hostStep env s with ⟨ha, hb⟩ | ⟨m, n, ha, hb, he⟩ <;> rw [ha, hb]
-      · exact ⟨fun _ hm => nomatch hm, fun _ hn => nomatch hn⟩
+      · exact ⟨fun _ hm => (nomatch hm), fun _ hn => (nomatch hn)⟩
       · refine ⟨fun m hm => ?_, fun n hn _ => ?_⟩
         · cases hm
           exact ⟨_, rfl, he⟩
         · cases hn
           exact ⟨_, rfl, he⟩
-    · exact ⟨fun _ hm => nomatch hm, fun _ hn => nomatch hn⟩
+    · exact ⟨fun _ hm => (nomatch hm), fun _ hn => (nomatch hn)⟩
 
 end Fewer
 end MoreHandles
