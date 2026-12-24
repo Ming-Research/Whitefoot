@@ -196,8 +196,8 @@ theorem positionsIn_nodup : ∀ (fuel : Nat) (ss : List Tree) (b : SPos), (posit
         rw [eq] at eq'
         simp only [List.append_assoc, List.cons_append, List.nil_append] at eq'
         have tails := List.append_cancel_left eq'
-      simp only [List.cons.injEq] at tails
-      exact tails.2.1
+        simp only [List.cons.injEq] at tails
+        exact tails.2.1
     · have starts : ∀ (i : Nat) (s : Tree), x ∈ ((b ++ [i]) ::
           ((List.range (blocksOf s).length).zip (blocksOf s)).flatMap
             fun (k, blk) => positionsIn fuel blk (b ++ [i] ++ [k])) → ∃ t, x = b ++ i :: t := by
