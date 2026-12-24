@@ -1,0 +1,28 @@
+struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn exchange_at<T>(part: &[T], left: u64, right: u64) -> result: unit writes(part) contract {
+  requires left < part^.len;
+  requires right < part^.len;
+  ensures part^.len == entry(part)^.len;
+} {
+  swap(first: &part^[left], second: &part^[right]);
+  return unit;
+}
+
+fn mix<T>(part: &[T]) -> result: unit writes(part) {
+  let n = part^.len;
+  for (i in 0_u64..n, invariant kept: part^.len == n) {
+    exchange_at::<T>(part: part, left: 0_u64, right: i);
+  }
+  return unit;
+}
+
+fn use_it() -> result: unit pure {
+  let seed = Sealed(value: 3_u64);
+  let a = array_filled::<Sealed, 2>(value: seed);
+  mix::<Sealed>(part: &a[0_u64..2_u64]);
+  return unit;
+}
