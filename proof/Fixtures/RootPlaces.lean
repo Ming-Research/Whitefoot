@@ -7,7 +7,7 @@ import Whitefoot.RootPlaces
 `entryBaseOf` reads a parameter's version at the function's entry. These
 guards give them stores where the binding `x` of an activation holds a
 reference to a place `cell`: the root `x^` that stands for the referent is
-read at `cell`, a plain binding at itself, and a referent root whose binding
+read at `cell`, also after the body binds the parameter again, a plain binding at itself, and a referent root whose binding
 holds no reference, or no binding, has no content; and the entry version of a
 reference parameter's referent is the content of the place the entry store's
 reference pointed to, where a value parameter's version is its binding's. A
@@ -53,6 +53,24 @@ def noReference : Store :=
 #guard rootHeld live act "y^" == none
 #guard rootHeld live act "z^" == none
 #guard rootHeld noReference act "x^" == none
+
+/-! ## A reference bound again -/
+
+/-- `live` after the body binds the parameter `x` to `y`, and with the binding
+`b@[0]` an atomic statement declares, which points to `cell`. -/
+def boundAgain : Store :=
+  { roots := [(Root.binding act "x", Held.ref (Place.binding act "y")), (cell.root, five),
+      (Root.binding act "y", zero), (Root.binding act (binderName "b" [0]), Held.ref cell)] }
+
+-- A parameter's referent stays the place the call passed; what it holds is
+-- read in the store at the point [REF-1, STATE-6].
+#guard placesAt atEntry boundAgain act referentBinding "x^" == some cell
+#guard rootHeldBy referentBinding atEntry boundAgain act "x^" == some five
+-- One store alone gives the place the binding points to there.
+#guard rootHeld boundAgain act "x^" == some zero
+-- The binding of an atomic statement has no value at entry and is read at the
+-- point.
+#guard placesAt atEntry boundAgain act referentBinding (referentName (binderName "b" [0])) == some cell
 
 -- The entry version of a value parameter is its binding's value at entry, the
 -- entry version of a reference parameter's referent the referent's.

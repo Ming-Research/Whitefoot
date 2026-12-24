@@ -843,7 +843,7 @@ theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEvent
   have frame := frameAgrees_running frames hr hb ha
   have place := ready C P Ty R m st f fn j hr b node a hb hn ha ev hev p hp
   obtain ⟨prem, ⟨s, run⟩, point⟩ := hr
-  obtain ⟨real, proves, reached, _, _, constants⟩ := prem
+  obtain ⟨real, proves, reached, _, _, constants, _⟩ := prem
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
   obtain ⟨k, le, fit, nderef⟩ := start frame (constantsHeld_reached constants reached)
     (List.mem_of_getElem? hb) place root nonempty typed

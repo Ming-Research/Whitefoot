@@ -1318,7 +1318,7 @@ theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm
     (edge : k ∈ node.succ ∨ node.back = some k) (other : ∀ o hd n, ctl ≠ .atomicBegin o hd n) : R.AllShare m' := by
   have reach := hfrom.1
   have run := running_of hfrom hp hm hfr
-  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary (at'.unbegun other)
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary (at'.unbegun other)
   have wf : rangesWellFormed m'.store = true := by rw [stored]; exact after.ranges
   have own : m'.strand? s = some X := own_strand hfrom strands id
   have types : R.rootTy X.frames = R.rootTy st.frames := by
