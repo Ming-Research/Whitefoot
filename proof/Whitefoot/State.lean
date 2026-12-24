@@ -360,84 +360,97 @@ def walkPath (σ : StateSetting) (idx : String → Option Int) : Owned → σ.Ty
       | none => none
     | _, _ => none
 
-/-- The parts of two aggregates, each pair combined by `k`; a part that holds
-no value on either side is the second's. -/
-def Parts.overlayWith (k : Owned → Owned → Owned) : Parts → Parts → Parts
-  | .full a r, .full b r' => .full (k a b) (Parts.overlayWith k r r')
-  | .vacant r, .full b r' => .full b (Parts.overlayWith k r r')
-  | .full _ r, .vacant r' => .vacant (Parts.overlayWith k r r')
-  | .vacant r, .vacant r' => .vacant (Parts.overlayWith k r r')
-  | _, q => q
+/-- The parts with `n` further parts behind them, none of which holds a value. -/
+def Parts.withRoom (n : Nat) : Parts → Parts
+  | .nil => .ofList (List.replicate n none)
+  | .vacant r => .vacant (r.withRoom n)
+  | .full a r => .full a (r.withRoom n)
 
-/-- The value `o` with each part `i` of it combined with part `i` of `h` by
-`k`, or replaced by it where either holds none. -/
-def overlayPart (o h : Owned) (i : Nat) (k : Owned → Owned → Owned) : Owned :=
-  match o.at? [i], h.at? [i] with
-  | some a, some b => (o.setAt [i] (some (k a b))).getD o
-  | _, b => (o.setAt [i] b).getD o
+/-- The value `w` with its part at `q` taken from `post`, all of it where `q`
+is the root's own path. -/
+def Owned.takePart (post : Owned) (q : Path) (w : Owned) : Option Owned :=
+  if q.isEmpty then some post else w.setAt q (post.at? q)
 
-/-- The window `o` with the slot aggregate at `pre` laid out as `h`'s. With
-as many slots as `h` has, `o` stays as it is. With another number, as after a
-growth, it has `h`'s slots, each holding what `o` holds there where both hold
-a value and what `h` holds otherwise. -/
-def withSlotsOf (o h : Owned) (pre : Path) : Owned :=
-  match o.at? pre, h.at? pre with
-  | some (.agg _ _ ps), some (.agg hp t qs) =>
-    if ps.length = qs.length then o
-    else (o.setAt pre (some (.agg hp t (Parts.overlayWith (fun a _ => a) ps qs)))).getD h
-  | _, _ => h
+/-- The keys of a map's stored entries. -/
+def Sparse.keys : Sparse → List Nat
+  | .nil => []
+  | .cell gap _ tail => gap :: tail.keys.map (· + gap + 1)
 
-/-- The value `o` with `h`'s part at `q`. -/
-def withPartOf (o h : Owned) (q : Path) : Owned :=
-  match h.at? q with
-  | some w => (o.setAt q (some w)).getD h
-  | none => h
+/-- The numbers of an aggregate's parts, or the keys of a map's stored entries. -/
+def Owned.partNumbers : Owned → List Nat
+  | .agg _ _ ps => List.range ps.length
+  | .keyed s => s.keys
+  | _ => []
 
-/-- The window `o` with the word that stores the measure `m` taken from `h`,
-its slots laid out as `h`'s. The number of slots is no value a program reads:
-the capacity is the word [WIN-1], so taking the layout from `h` gives no
-slot's value to the changed place. A type with no such word below the value
-gives `h`. -/
-def overlayWord (σ : StateSetting) (o h : Owned) (ty : σ.Ty) (m : String) : Owned :=
-  match σ.slotsPath ty, σ.measurePath ty h m with
-  | s :: ss, some (i :: q) => withPartOf (withSlotsOf o h (s :: ss)) h (i :: q)
-  | _, _ => h
+/-- The path to the slot sequence of a value of a type. A captured range is its
+own sequence. -/
+def slotsBelow (σ : StateSetting) (projected : Bool) (ty : σ.Ty) : Path :=
+  if projected then [] else σ.slotsPath ty
+
+/-- The parts of a content that a path names, with their types. A subscript, a
+constant one included, stands for any offset, so it names every slot, and no
+fact is used to tell two of them apart [STATE-5]. -/
+def wildParts (σ : StateSetting) : Bool → Option Owned → σ.Ty → SPath → List (Path × σ.Ty)
+  | _, _, ty, [] => [([], ty)]
+  | _, o, ty, .field f :: rest =>
+    match σ.field ty f with
+    | some (i, el) => (wildParts σ false (o.bind (·.at? [i])) el rest).map fun x => (i :: x.1, x.2)
+    | none => []
+  | _, o, ty, .payload vn f :: rest =>
+    match σ.payloadField ty vn f with
+    | some (i, el) => (wildParts σ false (o.bind (·.at? [i])) el rest).map fun x => (i :: x.1, x.2)
+    | none => []
+  | projected, o, ty, .index _ :: rest =>
+    match σ.element ty, o.bind (·.at? (slotsBelow σ projected ty)) with
+    | some el, some slots => slots.partNumbers.flatMap fun k =>
+        (wildParts σ false (slots.at? [k]) el rest).map fun x => (slotsBelow σ projected ty ++ k :: x.1, x.2)
+    | _, _ => []
+
+/-- The parts of `o` a changed place names: the whole slot sequence where the
+place ends at a subscript, the word where it is a measure, and else the parts
+its path names. -/
+def ChangedPlace.partsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
+  match c.word, c.path.getLast? with
+  | some m, _ => (wildParts σ projected (some o) ty c.path).flatMap fun x =>
+      (((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map (x.1 ++ ·)).toList
+  | none, some (.index _) => (wildParts σ projected (some o) ty c.path.dropLast).filterMap fun x =>
+      (σ.element x.2).map fun _ => x.1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) x.2
+  | none, _ => (wildParts σ projected (some o) ty c.path).map (·.1)
+
+/-- The slot sequences of the windows whose measure a changed place is. -/
+def ChangedPlace.roomsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
+  if c.word.isSome then (wildParts σ projected (some o) ty c.path).map fun x => x.1 ++ σ.slotsPath x.2 else []
+
+/-- The content `w` with its slot sequence at `q` as long as `h`'s there, the
+slots behind its own holding no value, as a growth leaves them. The number of
+slots is no value a program reads: the capacity is a word [WIN-1]. A sequence
+with no fewer slots than `h`'s stays as it is. -/
+def roomFrom (h w : Owned) (q : Path) : Owned :=
+  match w.at? q, h.at? q with
+  | some (.agg hp t ps), some (.agg hp' t' qs) =>
+    if hp = hp' ∧ t = t' ∧ ps.length < qs.length then
+      (w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length))))).getD w
+    else w
+  | _, _ => w
+
+/-- The content `w` with its part at `q` taken from `h`, where `h` holds the
+value the part is directly in. The part comes with `h`'s presence. A content
+without the part stays as it is. -/
+def takeFrom (h w : Owned) (q : Path) : Owned :=
+  if (h.at? q.dropLast).isSome then (h.takePart q w).getD w else w
 
 -- spec STATE-5 3d121cdac1098a25
-/-- The content `o` with the parts at or below the place a pattern names
-taken from `h`: along a path at or below the pattern's place, `h`'s; along a
-path above it, the value whose parts these cases give; along every other
-path, `o`'s. The place is the path's end, or the word of the measure `word`
-there. A subscript of the pattern, a constant one included, stands for
-any offset, so it names every element in the slot aggregate, whose tag and
-number of parts are `h`'s, and the comparison uses no fact [STATE-5]. -/
-def overlayAt (σ : StateSetting) (word : Option String) (projected : Bool) :
-    Owned → Owned → σ.Ty → SPath → Owned
-  | o, h, ty, [] =>
-    match word with
-    | none => h
-    | some m => overlayWord σ o h ty m
-  | o, h, ty, .field f :: rest =>
-    match σ.field ty f with
-    | some (i, ty') => overlayPart o h i fun a b => overlayAt σ word false a b ty' rest
-    | none => o
-  | o, h, ty, .payload vn f :: rest =>
-    match σ.payloadField ty vn f with
-    | some (i, ty') => overlayPart o h i fun a b => overlayAt σ word false a b ty' rest
-    | none => o
-  | o, h, ty, .index _ :: rest =>
-    let pre := if projected then [] else σ.slotsPath ty
-    match σ.element ty, o.at? pre, h.at? pre with
-    | some ty', some (.agg _ _ ps), some (.agg hp t qs) =>
-      let merged := Owned.agg hp t (Parts.overlayWith (fun a b => overlayAt σ word false a b ty' rest) ps qs)
-      if pre.isEmpty then merged else (o.setAt pre (some merged)).getD o
-    | _, _, _ => h
+/-- The content `o` with the parts of it that a changed place names taken from
+`h`, and nothing else [STATE-5]. -/
+def overlayPlace (σ : StateSetting) (projected : Bool) (o h : Owned) (ty : σ.Ty) (c : ChangedPlace) : Owned :=
+  (c.partsIn σ projected o ty).foldl (takeFrom h) ((c.roomsIn σ projected o ty).foldl (roomFrom h) o)
 
-/-- Only the outermost selection of a range formal uses its captured order.
+/-- The content `o` with each changed place taken from `h`, one after another.
+Only the outermost selection of a range formal uses its captured order.
 The entering root determines this for both the node and the loop premise. -/
 def headerOverlay (σ : StateSetting) (projected : Bool) (o h : Owned) (ty : σ.Ty)
     (pats : List ChangedPlace) : Owned :=
-  pats.foldl (fun acc pat => overlayAt σ pat.word projected acc h ty pat.path) o
+  pats.foldl (fun acc c => overlayPlace σ projected acc h ty c) o
 
 /-- Each captured physical place has one path in the backing
 version. A formal's projected slots use logical offsets even when
@@ -778,11 +791,6 @@ def RangeSource.selected (src : RangeSource) (base : Option Place) (parent : Opt
   | .range .. => src.contents base parent (some h) (some w)
   | _ => none
 
-/-- The value `w` with its part at `q` taken from `post`, all of it where `q`
-is the root's own path. -/
-def Owned.takePart (post : Owned) (q : Path) (w : Owned) : Option Owned :=
-  if q.isEmpty then some post else w.setAt q (post.at? q)
-
 /-- One input supplies the returned root in version coordinates. The row
 selects its places in the version `before`, and only the parts of `old` there
 take the input's. An input that is no owned value, which has no parts, is the
@@ -899,7 +907,8 @@ that is no owned value, as `projectSlots` holds none for it; a table row's
 version the old one with a window holding what the row gives there; a conditional version the new or the old by its condition; a
 joined version the version the input taken passes; a header version the
 entering content with each place the body may change holding the header's
-own content, or that own content itself where either is no owned value, a
+own content, the own content whole where the body may change the whole root,
+and the entering content where either is no owned value, which has no parts, a
 reference having no part a write below it could replace. -/
 def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (n : SNode σ) : Option Held :=
@@ -1012,7 +1021,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       match contentValue memo entering, tyOf entering, v.own n.name with
       | some o, some ty, some (.owned h) =>
         some (.owned (headerOverlay σ projected o h ty pats))
-      | _, _, own => own
+      | _, _, _ => contentIn memo entering
 
 -- spec STATE-2 6cf37f4ca4a68aec
 /-- A node's content under a valuation: a version's is what its definition
