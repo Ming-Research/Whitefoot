@@ -78,8 +78,8 @@ def PlacementReportsAgree (pr : Modules.Params) (l3 : L3Params) (p : Modules.Pro
 /-- The reports `moduleChecks` gives one declaration of its module. -/
 def declReports (a : NameScope) (d : DeclView) (inv : Inventory) : List Staged :=
   argumentReports a inv (typeDeclState a inv).1.staged ++ (d.constSlots a).flatMap ConstSlot.faults ++
-    (placementReports inv (type9Questions a (typeDeclState a inv).2)).map
-      fun r => (Modules.Stage.semantic, r)
+    ((placementReports inv (type9Questions a (typeDeclState a inv).2)).map
+      fun r => (Modules.Stage.semantic, r)) ++ constParamFaults a
 
 theorem perDecl_eq (pr : Modules.Params) (l3 : L3Params) (q : Modules.Program) (m : ModId)
     (inv : Inventory) (nominals : List (ModId × FileId × DeclView)) (order : FileId → Nat) :
@@ -96,9 +96,25 @@ theorem perDecl_eq (pr : Modules.Params) (l3 : L3Params) (q : Modules.Program) (
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
+/-- The restricted input reads each const parameter's type as the original
+program does. -/
+private theorem paramFaults_eq (E : Expansions pr l3 p m) {f : FileId} {d : DeclView}
+    (hd : (f, d) ∈ moduleDecls p m) :
+    constParamFaults (NameScope.of pr l3 (read p m).program m f d) =
+      constParamFaults (NameScope.of pr l3 p m f d) := by
+  unfold constParamFaults
+  rw [List.flatMap_def, List.flatMap_def]
+  refine congrArg List.flatten (List.map_congr_left fun g mem => ?_)
+  obtain ⟨hg, hk⟩ := List.mem_filter.mp mem
+  have same : elabTy (NameScope.of pr l3 (read p m).program m f d) none d.site g.ty =
+      elabTy (NameScope.of pr l3 p m f d) none d.site g.ty :=
+    (E.scopes m f d (own_retained hd)).2.2.1 none g.ty d.site (InputTyping.constGenericMem hg hk)
+  dsimp only [NameScope.of] at same ⊢
+  rw [same]
+
 /-- A module input with no per-declaration report leaves none in the
 original program. -/
-theorem perDecl_of (L : Lookups pr l3 p m) (R : TypingReports pr l3 p m) :
+theorem perDecl_of (L : Lookups pr l3 p m) (E : Expansions pr l3 p m) (R : TypingReports pr l3 p m) :
     ((read p m).checks pr l3).perDecl = [] → (original pr l3 p m).perDecl = [] := by
   intro h
   have hr : ((read p m).checks pr l3).perDecl =
@@ -111,8 +127,8 @@ theorem perDecl_of (L : Lookups pr l3 p m) (R : TypingReports pr l3 p m) :
   obtain ⟨f, d⟩ := x
   obtain ⟨e1, e2, -, e4⟩ := R.declarations f d hx
   simp only [declReports, List.append_eq_nil_iff, List.map_eq_nil_iff] at hx' ⊢
-  obtain ⟨⟨h1, h2⟩, h3⟩ := hx'
-  exact ⟨⟨e1.symm.trans h1, e2.symm.trans h2⟩, e4 h3⟩
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := hx'
+  exact ⟨⟨⟨e1.symm.trans h1, e2.symm.trans h2⟩, e4 h3⟩, (paramFaults_eq E hx).symm.trans h4⟩
 
 end Kernel.L3.ModuleInput
 
@@ -172,7 +188,7 @@ theorem moduleDeclarationReports_of (args : ModuleArgumentReports) (consts : Mod
 theorem moduleTypingSources_of (reports : ModuleDeclarationReports) : ModuleTypingSources := by
   intro pr l3 p u C m hm L E T V O
   have R := reports pr l3 p u C m hm L E T V O
-  refine ⟨?_, ?_, L3.ModuleInput.perDecl_of L R, R.constants⟩
+  refine ⟨?_, ?_, L3.ModuleInput.perDecl_of L E R, R.constants⟩
   · intro n f d h _
     dsimp only
     intro σ ρ φ

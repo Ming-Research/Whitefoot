@@ -613,4 +613,20 @@ private def otherConstant (ty : String) : String :=
   | _ => "no verdict"
 #eval agree [("u8", otherConstant "u8", "accept"), ("u64", otherConstant "u64", "CONST-1")]
 
+/-! ## The type of a const parameter [CONST-1] -/
+
+private def constParameter (t : TyW) (header : Bool) : String :=
+  let g : Generic := { name := "n", kind := "const", ty := t, site := some (cat 212 224) }
+  " ".intercalate (((reports (constructed [
+    if header then .decl (ifaceView "I" [] (cat 200 230) [g])
+    else .decl { kind := .struct, name := "S", site := cat 200 230, header := { generics := [g] },
+                 fields := [{ name := "size", ty := tyP "u8", site := cat 231 238 }] },
+    mainWith []])).map placed).eraseDups)
+#eval agree ([false, true].flatMap fun header => [
+  (s!"Bool, {header}", constParameter (tyN "Bool") header, "CONST-1 212..224"),
+  (s!"an application, {header}", constParameter (tyN "Option" [tyP "u8"]) header, "CONST-1 212..224"),
+  (s!"an undeclared type, {header}", constParameter (tyN "Missing") header, "TYPE-5 200..230"),
+  (s!"u8, {header}", constParameter (tyP "u8") header, ""),
+  (s!"i64, {header}", constParameter (tyP "i64") header, "")])
+
 end Kernel.Modules.Fixtures.DraftAgreement
