@@ -32,6 +32,25 @@ theorem symValue_isVal {heads : Nat → Option String} {b : Body T} {j : Nat} {s
       | (cases h'; done)
       | (cases h'; assumption)
 
+theorem extentOf_isVal {st : State σ} (hw : st.WellFormed = true) {x y : String} (h : st.extentOf x = some y) :
+    st.isVal y = true := by
+  unfold State.extentOf at h
+  dsimp only at h
+  split at h
+  · next n hf =>
+    cases h
+    have hm := List.mem_of_find?_eq_some hf
+    have hk := List.find?_some hf
+    cases hkind : n.kind with
+    | ver _ => simp [hkind] at hk
+    | val sv => exact isVal_of_node (wf_parts hw).1 hm hkind
+  · obtain ⟨n, hf, rfl⟩ := Option.map_eq_some_iff.1 h
+    have hm := List.mem_of_find?_eq_some hf
+    have hk := List.find?_some hf
+    cases hkind : n.kind with
+    | ver _ => simp [hkind] at hk
+    | val sv => exact isVal_of_node (wf_parts hw).1 hm hkind
+
 theorem rangeLength_isVal {heads : Nat → Option String} {st : State σ} (hw : st.WellFormed = true) {p : RPlace T}
     {x : String} (h : rangeLength heads st p = some x) : st.isVal x = true := by
   unfold rangeLength at h
@@ -40,12 +59,7 @@ theorem rangeLength_isVal {heads : Nat → Option String} {st : State σ} (hw : 
     · split at h
       · cases h
       · split at h
-        · obtain ⟨n, hn, rfl⟩ := Option.map_eq_some_iff.1 h
-          have hm := List.mem_of_find?_eq_some hn
-          have hk := List.find?_some hn
-          cases hkind : n.kind with
-          | ver _ => simp [hkind] at hk
-          | val sv => exact isVal_of_node (wf_parts hw).1 hm hkind
+        · exact extentOf_isVal hw h
         · cases h
     · cases h
   · cases h

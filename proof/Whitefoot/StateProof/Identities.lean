@@ -201,7 +201,7 @@ theorem headIdentitiesReadAlike : HeadIdentitiesReadAlike := by
     · cases hx
     · have hroot : ∀ y, root.isRootOf st' y = root.isRootOf st y := by
         intro y
-        cases root <;> simp only [SRoot.isRootOf, State.formal?, hknown]
+        cases root <;> simp only [SRoot.isRootOf, hknown]
       simp only [identityIn] at hx ⊢
       split at hx
       · cases hx
@@ -349,9 +349,11 @@ section Selector
 
 variable {U : Type} {tc : TypeCells U} {s : Store} {b : Place} {ty : U} {get : String → Option Held} {held : Held}
 
-theorem sym_one : ((1 : Sym) == 0) = false := by decide
+theorem sym_one : ((1 : Sym) = 0) = False := eq_false (by decide)
 
-theorem sym_zero : ((0 : Sym) == 0) = true := by decide
+theorem guard_true [Decidable True] : (guard True : Option Unit) = some () := if_pos trivial
+
+theorem guard_false [Decidable False] : (guard False : Option Unit) = none := if_neg id
 
 theorem selectionAt_interval {mode : RangeMode} {lo hi : String}
     (h : selectionAt tc s b ty get (.interval mode lo hi none) = some held) :
@@ -360,22 +362,22 @@ theorem selectionAt_interval {mode : RangeMode} {lo hi : String}
       held = .range b (slotPlaces (tc.subscript ty) b hd c (offsets z1.toNat z2.toNat)) [] := by
   unfold selectionAt at h
   dsimp only at h
-  rcases hlo : get lo with _ | (⟨b1, s1, z1⟩ | _) | _ | _ <;> try (simp [hlo] at h; done)
-  rcases hhi : get hi with _ | (⟨b2, s2, z2⟩ | _) | _ | _ <;> try (simp [hlo, hhi] at h; done)
+  rcases hlo : get lo with _ | (⟨b1, s1, z1⟩ | _) | _ | _ <;> try (simp [guard_true, guard_false, hlo] at h; done)
+  rcases hhi : get hi with _ | (⟨b2, s2, z2⟩ | _) | _ | _ <;> try (simp [guard_true, guard_false, hlo, hhi] at h; done)
   rcases hd : descriptor s b with _ | ⟨n, hd', c⟩
-  · simp [hlo, hhi, hd] at h
+  · simp [guard_true, guard_false, hlo, hhi, hd] at h
   · by_cases h0 : 0 ≤ z1
     · by_cases h1 : 0 ≤ z2
       · by_cases hr : tc.rangeKind ty = some mode
         · by_cases h2 : z1.toNat ≤ z2.toNat
           · by_cases h3 : z2.toNat ≤ n
-            · simp [hlo, hhi, hd, h0, h1, hr, h2, h3, selStep, sym_one] at h
+            · simp [guard_true, guard_false, hlo, hhi, hd, h0, h1, hr, h2, h3, selStep, sym_one] at h
               exact ⟨b1, s1, z1, b2, s2, z2, n, hd', c, rfl, rfl, rfl, h2, h3, h.symm⟩
-            · simp [hlo, hhi, hd, h0, h1, hr, h2, h3] at h
-          · simp [hlo, hhi, hd, h0, h1, hr, h2] at h
-        · simp [hlo, hhi, hd, h0, h1, hr] at h
-      · simp [hlo, hhi, h0, h1] at h
-    · simp [hlo, h0] at h
+            · simp [guard_true, guard_false, hlo, hhi, hd, h0, h1, hr, h2, h3] at h
+          · simp [guard_true, guard_false, hlo, hhi, hd, h0, h1, hr, h2] at h
+        · simp [guard_true, guard_false, hlo, hhi, hd, h0, h1, hr] at h
+      · simp [guard_true, guard_false, hlo, hhi, h0, h1] at h
+    · simp [guard_true, guard_false, hlo, h0] at h
 
 theorem selectionAt_segment {k : String} (h : selectionAt tc s b ty get (.segment k) = some held) :
     ∃ b1 s1 z es, get k = some (.owned (.int b1 s1 z)) ∧
@@ -383,7 +385,7 @@ theorem selectionAt_segment {k : String} (h : selectionAt tc s b ty get (.segmen
   unfold selectionAt at h
   dsimp only at h
   by_cases hg : tc.segmented ty = true
-  · rcases hk : get k with _ | (⟨b1, s1, z⟩ | _) | _ | _ <;> try (simp [hg, hk] at h; done)
+  · rcases hk : get k with _ | (⟨b1, s1, z⟩ | _) | _ | _ <;> try (simp [guard_true, guard_false, hg, hk] at h; done)
     by_cases h0 : 0 ≤ z
     · have hsel : ∀ sel, selStep tc (fun _ => z.toNat) s (.one b) (.segment ty 0) = some sel →
           ∃ es, sel = .elems b es := by
@@ -394,13 +396,13 @@ theorem selectionAt_segment {k : String} (h : selectionAt tc s b ty get (.segmen
           exact ⟨_, rfl⟩
         · cases hs
       cases hs : selStep tc (fun _ => z.toNat) s (.one b) (.segment ty 0) with
-      | none => simp [hg, hk, h0, hs] at h
+      | none => simp [guard_true, guard_false, hg, hk, h0, hs] at h
       | some sel =>
         obtain ⟨es, rfl⟩ := hsel sel hs
-        simp [hg, hk, h0, hs] at h
+        simp [guard_true, guard_false, hg, hk, h0, hs] at h
         exact ⟨b1, s1, z, es, rfl, rfl, h.symm⟩
-    · simp [hg, hk, h0] at h
-  · simp [hg] at h
+    · simp [guard_true, guard_false, hg, hk, h0] at h
+  · simp [guard_true, guard_false, hg] at h
 
 theorem selectionAt_all (h : selectionAt tc s b ty get .all = some held) :
     ∃ n hd c, descriptor s b = some (n, hd, c) ∧
@@ -409,10 +411,10 @@ theorem selectionAt_all (h : selectionAt tc s b ty get .all = some held) :
   dsimp only at h
   by_cases hg : tc.segmented ty = true
   · rcases hd : descriptor s b with _ | ⟨n, hd', c⟩
-    · simp [hg, hd, selStep] at h
-    · simp [hg, hd, selStep] at h
+    · simp [guard_true, guard_false, hg, hd, selStep] at h
+    · simp [guard_true, guard_false, hg, hd, selStep] at h
       exact ⟨n, hd', c, rfl, h.symm⟩
-  · simp [hg] at h
+  · simp [guard_true, guard_false, hg] at h
 
 theorem savedPage_parts {index : Option Int} (h : savedPage tc ty s b index held = true) :
     ∃ z es ks n hd c, index = some z ∧ held = .range b es ks ∧ descriptor s b = some (n, hd, c) ∧
@@ -541,10 +543,10 @@ theorem target_held [DecidableEq T] {tc' : TypeCells σ.Ty} {tc : TypeCells T} {
     (hd : DescribesTarget tc' tc heads st v a.store act t l) (hat : targetAt σ st v a.store t x ty = true)
     (hr : t.capture ≠ .plain → summaryRange σ st v a t x = true) :
     ∃ ts, x.targets = some ts ∧ locHolds tc (identityVal heads st v rest) a.store act l ts x.base = true := by
-  obtain ⟨p, ver, baseTy, hp, hver, _, hty, hsrc⟩ :=
+  obtain ⟨p, ver, baseTy, hp, hver, hv, hty, hsrc⟩ :=
     sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st) hat (fun _ _ => rfl) (fun _ _ => rfl) rfl
   obtain ⟨root, pre, last, rfl, hform, hpre, hbase, hlast⟩ := hd
-  have hfollow : Follows (evalAll σ v st) (identityVal heads st v rest)
+  have hfollow : Kernel.Follows (evalAll σ v st) (identityVal heads st v rest)
       ((pre.flatMap StepR.syms).zip t.path.subscripts) := fun e he z hz => identityVal_of (hpre e he) v rest hz
   have parentEq : ∀ {parent}, parentIn (evalAll σ v st) (st.projectionOf t.root) p = some parent →
       (match st.projectionOf t.root with
@@ -567,7 +569,19 @@ theorem target_held [DecidableEq T] {tc' : TypeCells σ.Ty} {tc : TypeCells T} {
     obtain ⟨hc, hb⟩ := hbase _ hfollow q hs
     have hvt : st.versionType t.root t.path = some ty' := by
       unfold State.versionType
-      rw [hver, Option.bind_some, hty, Option.bind_some, hpt]
+      rw [hver, Option.bind_some]
+      unfold State.isVer at hv
+      unfold State.tyOf at hty
+      cases hnode : st.node? ver with
+      | none => simp [hnode] at hty
+      | some n =>
+        obtain ⟨name, kind, nty⟩ := n
+        cases kind with
+        | val _ => simp [hnode] at hv
+        | ver _ =>
+          have he : nty = baseTy := by simpa [hnode] using hty
+          rw [he]
+          exact hpt
     have hl := hlast q ty' hs hvt
     rw [hcap] at hl
     have hl' : last = [] := hl
@@ -598,7 +612,6 @@ theorem target_held [DecidableEq T] {tc' : TypeCells σ.Ty} {tc : TypeCells T} {
       intro k bits sg z h
       unfold contentIndex contentValue
       rw [h]
-      rfl
     rcases hkind with ⟨k, hk, hpage⟩ | ⟨hnp, hsel⟩
     · rw [hk] at hl
       obtain ⟨b', i, rfl, hi, hsub, hsize, hshape⟩ := hl
@@ -662,7 +675,7 @@ theorem target_held [DecidableEq T] {tc' : TypeCells σ.Ty} {tc : TypeCells T} {
         obtain ⟨_, _, z, es', hg, hstep, he⟩ := selectionAt_segment hsel
         cases he
         have hv := hid hi1 (hint hg)
-        have hf : Follows (evalAll σ v st) (identityVal heads st v rest) [(i, k)] := by
+        have hf : Kernel.Follows (evalAll σ v st) (identityVal heads st v rest) [(i, k)] := by
           intro e he z hz
           rw [List.mem_singleton] at he
           subst he

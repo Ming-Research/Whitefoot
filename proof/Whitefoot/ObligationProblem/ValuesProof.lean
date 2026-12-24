@@ -7,7 +7,7 @@ import Whitefoot.DerivationProof.Compose
 The values of a state at an arrival are a model of the problem of a clause
 over them (`Base.model`), and where the problem's goal holds in that model the
 clause does (`Base.goal_holds`). So the soundness of the one derivation
-(`Der.derOutcomesHold`) gives that of `derivesValues`
+(`derOutcomesHold`) gives that of `derivesValues`
 (`derivesValues_sound`).
 -/
 
@@ -305,7 +305,7 @@ theorem derivesValues_sound (laws : StateLaws σ) {st : State σ} {typed : List 
           · obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hm
             exact hps q hq
         have M := B.model hJ hfacts (B.goal_more hJ hgoal) hwf
-        refine B.goal_holds hJ hgoal (fun s hs' => ?_) ((Der.derOutcomesHold Der.Strategy.canon _ hwf).1 hd _ M)
+        refine B.goal_holds hJ hgoal (fun s hs' => ?_) ((derOutcomesHold Der.Strategy.canon _ hwf).1 hd _ M)
         subst hs'
         exact hwf.2.1 s (List.mem_append_right _ (List.mem_singleton.2 rfl))
       · cases hp

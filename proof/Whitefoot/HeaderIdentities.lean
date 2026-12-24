@@ -103,6 +103,20 @@ def identityVal (heads : Nat → Option String) (st : State σ) (v : SValuation)
     | some z => z.toNat
     | none => rest i
 
+/-- The value of a state that is the element count of the range a value holds.
+Where the range is read through a head's choice, the relations of the state
+read the count under that choice, so that value comes first. -/
+def State.extentOf (st : State σ) (x : String) : Option String :=
+  let counts : SNode σ → Bool := fun n => match n.kind with
+    | .val (.extent y) => y == x
+    | _ => false
+  let read : SNode σ → Bool := fun n => match n.kind with
+    | .val (.guarded _ (some y)) => (st.node? y).any counts
+    | _ => false
+  match st.nodes.find? read with
+  | some n => some n.name
+  | none => (st.nodes.find? counts).map (·.name)
+
 /-- The value of a state that is the length of a range a head describes: the
 element count of what the holder's summary holds. The path ends in the two
 identities of its last step and the summary has one target, so the path
@@ -117,9 +131,7 @@ def rangeLength (heads : Nat → Option String) (st : State σ) (p : RPlace T) :
       | none => none
       | some h =>
         if (st.summaryOf (headSummary h g)).length == 1 then
-          (st.nodes.find? fun n => match n.kind with
-            | .val (.extent x) => x == headSummary h g
-            | _ => false).map (·.name)
+          st.extentOf (headSummary h g)
         else none
     else none
   | _ => none
@@ -256,13 +268,13 @@ def HeadIdentitiesKept : Prop :=
         KeepsInputs s v w ∧
         ∀ heads rest, identityVal heads s w rest = identityVal heads s v rest
 
-/-- A larger state reads the identities a smaller one names as the same
-values, so the state at a head, and at each point after it, gives them the
+/-- A larger state with the same formal roots reads the identities a smaller
+one names as the same values, so the state at a head, and at each point after it, gives them the
 integers the head's summaries have. -/
 def HeadIdentitiesReadAlike : Prop :=
   ∀ (σ : StateSetting) (st st' : State σ) (v : SValuation) (heads : Nat → Option String) (rest : Valuation)
     (i : Sym), st.WellFormed = true → st'.WellFormed = true → (∀ n ∈ st.nodes, n ∈ st'.nodes) →
-    st'.known = st.known → (identityIn heads st i).isSome = true →
+    (∀ r, st'.formal? r = st.formal? r) → (identityIn heads st i).isSome = true →
     identityIn heads st' i = identityIn heads st i ∧
       identityVal heads st' v rest i = identityVal heads st v rest i
 
