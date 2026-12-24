@@ -807,11 +807,11 @@ theorem Front.pop {h : Frame P} {rest : List (Frame P)} (g : Front a s x f (h ::
     exact (List.mem_cons.mp hx).resolve_left ne
 
 /-- A strand's last return, whose result nothing is owed for. -/
-theorem Front.last (g : Front a s x f []) (k : Calm a m) (hid : st.id = s)
-    (frames : st.frames = []) (dr : dropsOf st.pending = []) (md : joined st.mode = [])
-    (over : st.completed = true) : Moved a ((m.lastReturn st.id f.act).setStrand st) s x st := by
-  have strands : (m.lastReturn st.id f.act).strands = a.strands :=
-    (Machine.lastReturn_strands m st.id f.act).trans k.1
+theorem Front.last (g : Front a s x f []) (k : Calm a m) {y : StrandId} (same : y = s)
+    (hid : st.id = s) (frames : st.frames = []) (dr : dropsOf st.pending = [])
+    (md : joined st.mode = []) (over : st.completed = true) : Moved a ((m.lastReturn y f.act).setStrand st) s x st := by
+  have strands : (m.lastReturn y f.act).strands = a.strands :=
+    (Machine.lastReturn_strands m y f.act).trans k.1
   refine settle g.found g.origin (carriesSame strands) hid (L := []) (by rw [heldOf_nil dr, frames]; rfl)
     (fun _ h => by cases h) List.nodup_nil (by rw [frames]; intro _ h; cases h) (fun _ => rfl) ?_
     (fun _ h => by cases h) ?_ ?_
@@ -820,21 +820,21 @@ theorem Front.last (g : Front a s x f []) (k : Calm a m) (hid : st.id = s)
     have hi : i ∈ ([] : List StrandId) := idle md hi
     cases hi
   · intro act ha
-    rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+    rcases Machine.lastReturn_cases m y f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
     · exact .inl (k.keep ha)
-    · rcases g.leaves (k.trans (calm_emit m st.id (activationEnd m f.act))) act ha with h | h
+    · rcases g.leaves (k.trans (calm_emit m y (activationEnd m f.act))) act ha with h | h
       · exact .inl h
       · exact .inr (.inl h)
   · intro act ha
     have only : act ∈ heldOf x.frames x.pending → act = f.act := fun hx => by
       rw [g.held] at hx
       exact List.mem_singleton.mp hx
-    rcases Machine.lastReturn_cases m st.id f.act with ⟨first, eq⟩ | ⟨_, eq⟩ <;> rw [eq] at ha
+    rcases Machine.lastReturn_cases m y f.act with ⟨first, eq⟩ | ⟨_, eq⟩ <;> rw [eq] at ha
     · by_cases mine : act = f.act
-      · exact .inr (.inr (.inl ⟨by rw [mine, first, hid], over⟩))
+      · exact .inr (.inr (.inl ⟨by rw [mine, first, same], over⟩))
       · exact .inr (.inl ⟨by rw [← k.2]; exact ha, fun hx => mine (only hx)⟩)
     · obtain ⟨there, ne⟩ := mem_drop.mp ha
-      rw [(k.trans (calm_emit m st.id (activationEnd m f.act))).2] at there
+      rw [(k.trans (calm_emit m y (activationEnd m f.act))).2] at there
       exact .inr (.inl ⟨there, fun hx => ne (only hx)⟩)
 
 /-- A strand's last return, whose result it owes to release and whose
@@ -1019,7 +1019,7 @@ theorem controls {env : Env} (w : StrandAt a s x) (g : Front a s x f callers) (r
          cases ok
          exact ⟨_, g.discard (k.trans (calm_write hw)) hid rfl rfl md active⟩)
       | (cases ok
-         exact ⟨_, g.last k hid rfl nd md rfl⟩)
+         exact ⟨_, g.last k (y := st.id) hid hid rfl nd md rfl⟩)
       | (rename_i hw
          cases ok
          exact ⟨_, g.pop exit (calm_writes hw) hid rfl nd md active⟩)

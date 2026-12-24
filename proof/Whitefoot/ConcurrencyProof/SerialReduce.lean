@@ -1,0 +1,224 @@
+import Whitefoot.ConcurrencyProof.SerialApart
+import Whitefoot.ConcurrencyProof.StorePut
+
+/-!
+# A join's reductions in two stores that agree at the cells
+
+`SerialJoins.same_cells` compares the reductions in two stores that hold the
+same roots. A member that runs may write beside a cell in the cell's own root,
+so its machines before and after a step agree at the cells and at the copies
+alone. The reductions read no more (`like_cells`), so what a site put back
+starts from is the same after such a step (`Known.reduced_like`), and they
+leave what no cell covers (`kept_cells`).
+-/
+
+namespace Kernel.SerialJoins
+
+variable {P : Type} {m m' n : Machine P} {y y' : StrandId} {r : StrandReach} {acts : List ActId}
+
+/-- The two stores hold the same at the cells, down their subtrees, and at the
+copies of the members `acts`. -/
+structure Alike (r : StrandReach) (acts : List ActId) (cells : List Cell) (s t : Store) : Prop where
+  cell : ∀ cl ∈ cells, StorePut.Agrees s t (cl.cell.redirectBy r.redirect)
+  copy : ∀ a ∈ acts, ∀ j, t.get? (copyPlace a j) = s.get? (copyPlace a j)
+
+/-- No cell is in a root of a member's copy. -/
+def CopiesApart (r : StrandReach) (acts : List ActId) (cells : List Cell) : Prop :=
+  ∀ cl ∈ cells, ∀ a ∈ acts, ∀ j, (cl.cell.redirectBy r.redirect).root ≠ (copyPlace a j).root
+
+theorem Alike.emit {cells : List Cell} (same : Alike r acts cells m.store m'.store) (ks ks' : List EvKind) :
+    Alike r acts cells (m.emit y ks).store (m'.emit y' ks').store := by
+  rw [FrameStep.emit_store, FrameStep.emit_store]
+  exact same
+
+/-- A write that succeeds in one of two stores that agree at its place
+succeeds in the other, and every agreement stays. -/
+theorem like_write {hs : List ObjId} {p : Place} {v : Held} (same : StorePut.Agrees m.store m'.store p)
+    (ok : lifecycleWrite m y hs p v = .ok n) :
+    ∃ n', lifecycleWrite m' y' hs p v = .ok n' ∧
+      (∀ q, StorePut.Agrees m.store m'.store q → StorePut.Agrees n.store n'.store q) ∧
+      ∀ q : Place, q.root ≠ p.root → n.store.get? q = m.store.get? q ∧ n'.store.get? q = m'.store.get? q := by
+  simp only [lifecycleWrite] at ok
+  split at ok
+  · rename_i t defined put
+    cases ok
+    have parts := defined
+    simp only [Access.defined, Bool.and_eq_true] at parts
+    have live : m.store.placeExists p = true := parts.1.1
+    have live' : m'.store.placeExists p = true := same.1.1.symm.trans live
+    obtain ⟨t', put'⟩ := StorePut.Agrees.putDefined (s := m'.store) (t := m.store)
+      ⟨StorePut.agrees_symm same.1, same.2.symm⟩ live put
+    have defined' : ({ kind := .write, place := p } : Access).defined m'.store hs = true := by
+      unfold Access.defined at defined ⊢
+      dsimp only at defined ⊢
+      rw [live']
+      rw [live] at defined
+      exact defined
+    refine ⟨({ m' with store := t' } : Machine P).emit y'
+      (EvKind.ofWrite { kind := .write, place := p } p v), ?_, ?_, ?_⟩
+    · simp only [lifecycleWrite, defined', put']
+    · intro q hq
+      rw [FrameStep.emit_store, FrameStep.emit_store]
+      exact hq.put put put' live live'
+    · intro q ne
+      rw [FrameStep.emit_store, FrameStep.emit_store]
+      exact ⟨StorePut.putOther put ne, StorePut.putOther put' ne⟩
+  · cases ok
+
+theorem like_wrote {cells : List Cell} (apart : CopiesApart r acts cells)
+    (same : Alike r acts cells m.store m'.store) {cl : Cell} (mem : cl ∈ cells) {hs : List ObjId} {v : Held}
+    (ok : lifecycleWrite m y hs (cl.cell.redirectBy r.redirect) v = .ok n) :
+    ∃ n', lifecycleWrite m' y' hs (cl.cell.redirectBy r.redirect) v = .ok n' ∧
+      Alike r acts cells n.store n'.store := by
+  obtain ⟨n', wrote, keep, other⟩ := like_write (y' := y') (same.cell cl mem) ok
+  refine ⟨n', wrote, fun c hc => keep _ (same.cell c hc), fun a ha j => ?_⟩
+  have ne := Ne.symm (apart cl mem a ha j)
+  rw [(other _ ne).1, (other _ ne).2]
+  exact same.copy a ha j
+
+/-- `same_cell`, where the stores agree at the cells alone. -/
+theorem like_cell {cells : List Cell} (apart : CopiesApart r acts cells)
+    (same : Alike r acts cells m.store m'.store) {i : Nat} {cl : Cell} (mem : cl ∈ cells)
+    (ok : reduceCell m y r acts i cl = .ok n) :
+    ∃ n', reduceCell m' y' r acts i cl = .ok n' ∧ Alike r acts cells n.store n'.store := by
+  have cell : m'.store.get? (cl.cell.redirectBy r.redirect) = m.store.get? (cl.cell.redirectBy r.redirect) :=
+    ((same.cell cl mem).1.2 _ (ov_covers_refl _)).symm
+  have copy := fun a ha => same.copy a ha i
+  obtain ⟨p, family⟩ := cl
+  cases family with
+  | op e op =>
+    have values : (acts.filterMap fun a => match m'.store.get? (copyPlace a i) with
+        | some (.owned w) => some w
+        | _ => none) = acts.filterMap fun a => match m.store.get? (copyPlace a i) with
+        | some (.owned w) => some w
+        | _ => none :=
+      WinFacts.filterMap_congr_mem _ fun a ha => by rw [copy a ha]
+    simp only [reduceCell] at ok cell ⊢
+    split at ok
+    · rename_i held
+      split at ok
+      · cases ok
+      · rename_i count
+        obtain ⟨n', wrote, done⟩ := like_wrote (y' := y') apart (same.emit (y := y) (y' := y') _
+          (EvKind.access { kind := .read, place := p.redirectBy r.redirect } ::
+            acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i })) mem ok
+        rw [cell, held]
+        erw [values]
+        exact ⟨n', (ite_eq_right count).trans wrote, done⟩
+    · cases ok
+  | mark x =>
+    have marks : (acts.any fun a => (m'.store.get? (copyPlace a i)).isSome) =
+        acts.any fun a => (m.store.get? (copyPlace a i)).isSome :=
+      any_like _ fun a ha => by rw [copy a ha]
+    simp only [reduceCell] at ok ⊢
+    rw [marks]
+    split at ok
+    · rename_i test
+      simp only [test, ↓reduceIte]
+      exact like_wrote apart (same.emit _ _) mem ok
+    · rename_i test
+      cases ok
+      simp only [test]
+      exact ⟨_, rfl, same.emit _ _⟩
+
+theorem like_cells {cells : List Cell} (apart : CopiesApart r acts cells) :
+    ∀ {cs : List Cell} {m m' n : Machine P} {i : Nat}, (∀ cl ∈ cs, cl ∈ cells) →
+      Alike r acts cells m.store m'.store → reduceCells m y r acts i cs = .ok n →
+        ∃ n', reduceCells m' y' r acts i cs = .ok n' ∧ Alike r acts cells n.store n'.store
+  | [], m, m', n, i, _, same, ok => by
+    simp only [reduceCells, Except.ok.injEq] at ok
+    subst ok
+    exact ⟨m', rfl, same⟩
+  | cl :: cs, m, m', n, i, sub, same, ok => by
+    cases h : reduceCell m y r acts i cl with
+    | error e => simp [reduceCells, h] at ok
+    | ok u =>
+      simp only [reduceCells, h] at ok
+      obtain ⟨u', h', same'⟩ := like_cell (y' := y') apart same (sub cl List.mem_cons_self) h
+      obtain ⟨n', ok', done⟩ := like_cells apart (fun c hc => sub c (List.mem_cons_of_mem _ hc)) same' ok
+      exact ⟨n', by simp only [reduceCells, h', ok'], done⟩
+
+/-! ## What the reductions leave -/
+
+theorem kept_write {hs : List ObjId} {p q : Place} {v : Held} (ok : lifecycleWrite m y hs p v = .ok n)
+    (away : p.covers q = false) : n.store.observe q = m.store.observe q := by
+  simp only [lifecycleWrite] at ok
+  split at ok
+  · rename_i t _ put
+    cases ok
+    rw [FrameStep.emit_store]
+    exact (PlaceFrame.put_observe put away).symm
+  · cases ok
+
+theorem kept_cell {i : Nat} {cl : Cell} {q : Place} (ok : reduceCell m y r acts i cl = .ok n)
+    (away : (cl.cell.redirectBy r.redirect).covers q = false) : n.store.observe q = m.store.observe q := by
+  obtain ⟨p, family⟩ := cl
+  cases family with
+  | op e op =>
+    simp only [reduceCell] at ok
+    split at ok
+    · split at ok
+      · cases ok
+      · have kept := kept_write ok away
+        rwa [FrameStep.emit_store] at kept
+    · cases ok
+  | mark x =>
+    simp only [reduceCell] at ok
+    split at ok
+    · have kept := kept_write ok away
+      rwa [FrameStep.emit_store] at kept
+    · cases ok
+      rw [FrameStep.emit_store]
+
+/-- A join's reductions leave each place no cell covers as it was. -/
+theorem kept_cells {q : Place} : ∀ {cells : List Cell} {m n : Machine P} {i : Nat},
+    reduceCells m y r acts i cells = .ok n →
+    (∀ cl ∈ cells, (cl.cell.redirectBy r.redirect).covers q = false) → n.store.observe q = m.store.observe q
+  | [], m, n, i, ok, _ => by
+    simp only [reduceCells, Except.ok.injEq] at ok
+    rw [ok]
+  | cl :: cs, m, n, i, ok, away => by
+    cases h : reduceCell m y r acts i cl with
+    | error e => simp [reduceCells, h] at ok
+    | ok u =>
+      simp only [reduceCells, h] at ok
+      exact (kept_cells ok fun c hc => away c (List.mem_cons_of_mem _ hc)).trans
+        (kept_cell h (away cl List.mem_cons_self))
+
+end Kernel.SerialJoins
+
+namespace Kernel.SerialSites
+
+open SerialJoins
+
+variable {P : Type} {n n' r : Machine P} {o : LevelSite P} {st : Strand P}
+
+/-- The reductions of a site read its cells and the copies of the members that
+completed: where another machine agrees there, they are defined there and
+leave the cells the same. -/
+theorem Known.reduced_like (k : Known o n st) (starter : n'.strand? o.site.starter.id = some st)
+    (ends : ended o n' = ended o n) (apart : CopiesApart st.reach (ended o n) o.site.cells)
+    (same : Alike st.reach (ended o n) o.site.cells n.store n'.store) (red : o.reduced n = some r) :
+    ∃ r', o.reduced n' = some r' ∧ ∀ cl ∈ o.site.cells,
+      r'.store.get? (o.site.starter.reached cl.cell) = r.store.get? (o.site.starter.reached cl.cell) := by
+  obtain ⟨st', q, look, cells, rfl⟩ := reduced_some.mp red
+  cases Option.some.inj (k.look.symm.trans look)
+  obtain ⟨q', cells', done⟩ := like_cells (y' := st.id) apart (fun _ h => h) same cells
+  refine ⟨q'.dropActivations (ended o n), reduced_some.mpr
+    ⟨st, q', starter, by rw [ends]; exact cells', by rw [ends]⟩, fun cl hc => ?_⟩
+  have to : cl.cell.redirectBy st.reach.redirect = o.site.starter.reached cl.cell := by
+    rw [k.redirect]
+    rfl
+  rw [← to]
+  have agree := (done.cell cl hc).1.2 _ (ov_covers_refl _)
+  by_cases gone : ∃ a ∈ ended o n, ∃ name, (cl.cell.redirectBy st.reach.redirect).root = .binding a name
+  · obtain ⟨a, ha, name, eq⟩ := gone
+    refine FrameStep.get?_of_root ?_
+    rw [eq, dropped_gone ha, dropped_gone ha]
+  · have other : ∀ M : Machine P, (M.dropActivations (ended o n)).store.get?
+        (cl.cell.redirectBy st.reach.redirect) = M.store.get? (cl.cell.redirectBy st.reach.redirect) :=
+      fun M => FrameStep.get?_of_root (dropped_other fun a ha name e => gone ⟨a, ha, name, e⟩)
+    rw [other q', other q]
+    exact agree.symm
+
+end Kernel.SerialSites

@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.SerialBelow
+import Whitefoot.ConcurrencyProof.SerialReduce
 import Whitefoot.ConcurrencyProof.MemberTransfer
 
 /-!
@@ -153,25 +154,32 @@ structure Twin (z : StrandId) (a v : Machine P) : Prop where
   reads : ∀ p : Place, (∀ act name, p.root = .binding act name → ¬ z <+: act.1) →
     v.store.get? p = a.store.get? p
 
+/-- Each access of a member's run alone keeps off the cells, and stands for one
+place under a cell where it is under a copy. -/
+def CopyAccesses (b : MemberSite P) (z : StrandId) (a : Machine P) : Prop :=
+  ∀ e ∈ a.trace.toList.drop b.start.trace.size, ∀ x, e.kind = .access x →
+    ∀ i (cl : Cell), b.cells[i]? = some cl → cl.copyAccess b.starter.reach z i x.place = true
+
 theorem partner (sound : b.Contributions c env T) (starts : b.Starts z k) (legal : b.CopyStarts T z s)
     (path : StepsAlone c env.solo z (fun _ => True) b.start a) :
-    ∃ v, StepsAlone c env.solo z (fun _ => True) { b.start with store := s } v ∧ Twin z a v := by
+    ∃ v, StepsAlone c env.solo z (fun _ => True) { b.start with store := s } v ∧ Twin z a v ∧
+      CopyAccesses b z a := by
   obtain ⟨_, own, pairs⟩ := sound z k starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
-  obtain ⟨_, v, path', strand, trace, origins, objects, acts, reads, _⟩ := pairs b.start.store s own legal a path
-  exact ⟨v, path', strand, trace, origins, objects, acts, reads⟩
+  obtain ⟨_, v, path', strand, trace, origins, objects, acts, reads, access, _⟩ := pairs b.start.store s own legal a path
+  exact ⟨v, path', ⟨strand, trace, origins, objects, acts, reads⟩, access⟩
 
 /-- The run from other copies that reached the record of `a` is the one
 compared with it. -/
 theorem twin (sound : b.Contributions c env T) (occ : b.Occurs c env n) (starts : b.Starts z k)
     (legal : b.CopyStarts T z s) (path : StepsAlone c env.solo z (fun _ => True) b.start a)
     (alone : StepsAlone c env.solo z (fun _ => True) { b.start with store := s } v)
-    (same : v.strand? z = a.strand? z) : Twin z a v := by
-  obtain ⟨v', path', twin⟩ := partner sound starts legal path
+    (same : v.strand? z = a.strand? z) : Twin z a v ∧ CopyAccesses b z a := by
+  obtain ⟨v', path', twin, access⟩ := partner sound starts legal path
   obtain ⟨⟨t, look, ok⟩, _⟩ := born occ starts
   have eq : v' = v := solo_one (member_nonroot starts) (copies_inv occ starts legal) look ok path' alone
     (twin.strand.trans same.symm)
   rw [← eq]
-  exact twin
+  exact ⟨twin, access⟩
 
 /-- What a step a strand owes is, a program's or an object's cleanup, depends
 on the objects alone. -/
@@ -237,6 +245,7 @@ structure Runner (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Pro
   level : k.origin.length = L
   position : MemberPosition c (env.below (L + 1)) n x.id k x o.site.start o.actual
   twin : Twin x.id o.actual o.varied
+  access : CopyAccesses o.site x.id o.actual
 
 theorem runner (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y) :
     ∃ st k, Runner c env J T L m n os o x later y st k := by
@@ -255,9 +264,9 @@ theorem runner (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
   have taken : Lineage.Taken n x.id k :=
     ⟨(b.all.preserves b.reach b.live).recorded occ occ.2.2.2.2.2.2.2.2 (.refl _) starts, starts.2.2.1⟩
   obtain ⟨_, _, facts⟩ := b.all n b.reach
-  have twin := twin (facts.sites o.site occ).2 occ starts legal pos.alone alone record
+  obtain ⟨twin, access⟩ := twin (facts.sites o.site occ).2 occ starts legal pos.alone alone record
   exact ⟨st, k, b, w, known, at'.isOpen, mem, look, live, starts, taken, by rw [starts.1]; exact at'.level, pos,
-    twin⟩
+    twin, access⟩
 
 end running
 

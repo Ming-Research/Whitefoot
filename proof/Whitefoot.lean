@@ -293,7 +293,9 @@ import Whitefoot.ConcurrencyProof.SerialLike
 import Whitefoot.ConcurrencyProof.SerialStep
 import Whitefoot.ConcurrencyProof.SerialChildren
 import Whitefoot.ConcurrencyProof.SerialLower
+import Whitefoot.ConcurrencyProof.SerialReduce
 import Whitefoot.ConcurrencyProof.SerialBeside
+import Whitefoot.ConcurrencyProof.SerialMemberRow
 import Whitefoot.ConcurrencyProof.SerialMember
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
