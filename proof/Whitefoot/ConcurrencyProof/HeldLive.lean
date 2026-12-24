@@ -251,10 +251,10 @@ theorem start_log {u b n : Machine P} {s : StrandId} {y : Strand P} {ks : List E
   intro _
   refine ⟨before, FrameStep.emitted b s ks, { strand := s, kind := .start y.id, origin := b.originOf s },
     ?_, rfl, fun d hd => ⟨?_, fun h => by rw [outer] at h; cases h⟩⟩
+  · rw [trace, (emit_log rec _ _).2, prior, List.append_assoc]
+    rfl
   · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hd
     exact quiet k hk
-  rw [trace, (emit_log rec _ _).2, prior, List.append_assoc]
-  rfl
 
 /-- What starting the members `ids` of site `site` of origin `o`, numbered from
 `i`, leaves of `m`: a key for each, two of which are siblings, and the start of
