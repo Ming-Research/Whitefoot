@@ -364,6 +364,10 @@ theorem emits {ks : List EvKind} (e : Edit o F G m.store u.store ks) (trace : u.
 theorem emit (m : Machine P) (y : StrandId) {ks : List EvKind} (h : ∀ k ∈ ks, k.writes = false) :
     Went o F G m (m.emit y ks) := emits (Edit.quiet h) rfl rfl
 
+/-- The event of a release that frees storage takes no value. -/
+theorem freed (m : Machine P) (y : StrandId) (k : Nat) : Went o F G m (m.emit y [.free k]) :=
+  emits (u := m) (Edit.still fun _ mem => by simp at mem) rfl rfl
+
 theorem setObj (m : Machine P) (x : ObjId) (ob : Obj) : Went o F G m (m.setObj x ob) := same rfl rfl rfl
 
 theorem write {v : Held} (ok : lifecycleWrite m y hs p v = .ok n) : Went o F G m n := by
@@ -473,7 +477,7 @@ theorem release {walk : Owned → List ObjId} {ps : List Pending}
   all_goals first
     | (cases ok; exact changed)
     | exact changed.trans (endHandles ok)
-    | exact (changed.trans (emits (Edit.still fun _ mem => by simp at mem) rfl rfl)).trans (endHandles ok)
+    | exact (changed.trans (freed _ _ _)).trans (endHandles ok)
 
 theorem life {x : ObjId} {r : Option Place} {ps : List Pending}
     (ok : endOfLife m y x r = .ok (n, ps)) : Went o F G m n := by
