@@ -769,6 +769,8 @@ fn over(w: &Array<{element}, 4>, with: &{element}) -> result: unit reads(with), 
 "
         )
     };
+    // The test of the element is for the active rules, which judge what a call
+    // through a function parameter owes.
     let formal = |at: u64| {
         let signature = "(part: &[Index], other: &Index) -> result: unit writes(other.value)";
         format!(
@@ -778,7 +780,9 @@ fn over(w: &Array<{element}, 4>, with: &{element}) -> result: unit reads(with), 
 }}
 
 fn drive<fn act{signature}>(w: &Array<Index, 4>) -> result: unit writes(w) {{
-  act(part: &w^[0_u64..2_u64], other: &w^[{at}_u64]);
+  if w^[{at}_u64].value < 16_u64 {{
+    act(part: &w^[0_u64..2_u64], other: &w^[{at}_u64]);
+  }}
   return unit;
 }}
 
