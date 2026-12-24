@@ -48,7 +48,7 @@ waits for a target or for the checker.
 
 | Conclusion section 6 kind | Class used here | Cases |
 | --- | --- | --- |
-| reject to accept: facts of a table row that the old table did not publish, or a stronger derivation | `new-case` for the cases new to this family; `derivation-stronger` for `op2-neg-runtime-division-product-domain` and `op2-neg-branch-runtime-quotient-images` if chapter 11 accepts them | section 4's ready and pending lines |
+| reject to accept: facts of a table row that the old table did not publish, or a stronger derivation | `new-case` for the cases new to this family | section 4's ready and pending lines |
 | accept to reject: a test that is now provable (kind 1, the redundancy rule) | `now-redundant` | `op5-pos-redundant-explicit-use-needed` |
 | accept to reject: over the ceiling N (kind 2) | none | there is no N (`research/investigations/derivation-ceiling/DESIGN.md`, "What the owner chose") |
 | accept to reject: the eight items left behind (kind 3, which must be zero) | none | no case of this family needs it; the five items that belong to the table (1, 2, 3, 4, 6) are accepted by the new rows (section 2) |
@@ -188,7 +188,7 @@ rule's accept coverage.
 
 | Case | Target | Ground |
 | --- | --- | --- |
-| `op2-neg-runtime-division-product-domain`, `op2-neg-branch-runtime-quotient-images` | accept, `derivation-stronger` | the `/` row (unsigned) publishes that the value of `*` at (r, b) is at most a, which bounds `quotient * divisor` above [OP-17] |
+| `op2-neg-runtime-division-product-domain`, `op2-neg-branch-runtime-quotient-images` | reject OP-17, `renumbered` | the Domain of `*` at two runtime operands is derived only from the four products of their intervals' endpoints [OP-17, OP-18], which exceed the type's range here; the `/` row's bound on the value of `*` at (r, b) is no interval of an operand |
 | `op5-pos-redundant-comparison-transport` | reject OP-5, `now-redundant` | the draft's [OP-5] asks the basis, and one row at equal operands gives one value [OP-17], so `m <= n` is decided true; the pair is `op5-pos-redundant-same-value-test-deleted` |
 | `op5-pos-redundant-comparison-not-l0` | removed, replaced by `prf1-neg-certificate-redundant-by-weighted-bounds` | it writes a retired step; the basis decides the invariant `total`, and the redundant certificate [PRF-1] is before the test |
 

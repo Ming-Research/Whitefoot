@@ -21,21 +21,6 @@ jobs:
       - name: Ledger
         run: |
           perl .github/run-check.pl conformance-run $CARGO --test corpus conformance::adapter::ledger:: -- --nocapture --test-threads 1 > "$RUNNER_TEMP/out.txt" 2>&1 && echo passed || echo failed
-          grep -v 'destinations: ' "$RUNNER_TEMP/out.txt" | tail -120 | cut -c1-300
+          grep -v 'destinations: \| ok$' "$RUNNER_TEMP/out.txt" | tail -60 | cut -c1-300
           grep 'destinations: ' "$RUNNER_TEMP/out.txt" | grep -v 'destinations: 1)' | cut -c1-200 || true
-      - name: Corpus
-        run: |
-          perl .github/run-check.pl conformance-run $CARGO --test corpus -- --skip conformance::adapter::ledger:: > "$RUNNER_TEMP/out.txt" 2>&1 && echo passed || echo failed
-          tail -60 "$RUNNER_TEMP/out.txt" | cut -c1-400
-  library:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo sysctl -w kernel.core_pattern=core
-      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - name: The walks over the corpus
-        run: |
-          perl .github/run-check.pl conformance-run $CARGO --lib -- corpus draft_rules redundant_deletion > "$RUNNER_TEMP/out.txt" 2>&1 && echo passed || echo failed
-          grep -E 'FAILED|panicked|^error' -A6 "$RUNNER_TEMP/out.txt" | head -120 | cut -c1-400
-          tail -30 "$RUNNER_TEMP/out.txt" | cut -c1-400
+          exit $status
