@@ -94,11 +94,13 @@ def failsAlong (p : Step Pt → Bool) (c : Script) (env : Env) (sched : List Str
 #guard failsAlong handlesOrdered uncountedStart {} readBeforeEnd
 #guard failsAlong frozenWordsOrdered uncountedStart {} readBeforeEnd
 
--- A guard reads a word whose last handle another strand has ended.
+-- A guard reads a word between the end of its life and its release. The read
+-- is after the end of life, so `HandlesInOrder` says nothing of it; that no
+-- use follows an end of life is what the premise on handle sources gives.
 #guard [false, true].all fun retry =>
   let sched := atGuardRead retry ++ [[], [0]]
-  failsAlong handlesOrdered (guardTransfer retry) {} sched &&
-    failsAlong frozenWordsOrdered (guardTransfer retry) {} sched
+  failsAlong frozenWordsOrdered (guardTransfer retry) {} sched &&
+    (stepsAlong (guardTransfer retry) {} sched).any (·.all handlesOrdered)
 
 -- Without the statements' ends, nothing orders the creation of the frozen
 -- object or the root's write of the state before what the context does.
