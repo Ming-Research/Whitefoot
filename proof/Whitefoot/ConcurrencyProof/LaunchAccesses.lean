@@ -269,7 +269,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
     refine ⟨own X tid ?_
       ⟨⟨record.good.dests, record.good.mode, fun q' hq => dues q' hq, record.good.result,
         record.good.member, record.good.holding⟩, ?_, record.maps⟩, ?_⟩
-    · rw [Strands.setStrand_strands, same]
+    · exact congrArg (fun L => Strands.setL L X) same
     · intro q' hq
       have eq : q' = .release ⟨ob.kind.root o, []⟩ walk := (Option.some.inj hq).symm
       refine .inr ⟨_, walk, o, eq,
@@ -285,8 +285,9 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
   | drop act =>
     rcases ReplaySteps.pending_strands raw with ⟨_, _, no, _⟩ | ⟨_, _, strands⟩
     · exact absurd rfl (no act)
-    refine ⟨own _ tid strands (Record.ofGood ⟨record.good.dests, record.good.mode, dues,
-      record.good.result, record.good.member, record.good.holding⟩ record.maps), ?_⟩
+    refine ⟨own _ tid strands ?_, ?_⟩
+    · exact Record.ofGood ⟨record.good.dests, record.good.mode, dues, record.good.result,
+        record.good.member, record.good.holding⟩ record.maps
     simp only [pendingStep] at raw
     split at raw
     · contradiction
