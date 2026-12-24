@@ -186,12 +186,6 @@ theorem Total.start (good : m.Cleanable) (sound : Sound m) :
 
 /-! ## One more step of a cleanup -/
 
-theorem path_snoc {M' L : Type} {step : M' → L → Option M'} {u v w : M'} {ls : List L} {l : L}
-    (path : Confluence.Path step u ls v) : step v l = some w → Confluence.Path step u (ls ++ [l]) w := by
-  induction path with
-  | nil u => exact fun one => .cons _ _ _ _ _ one (.nil w)
-  | cons _ _ _ _ _ first _ ih => exact fun one => .cons _ _ _ _ _ first (ih one)
-
 /-- One more gone root adds the handles its value held. -/
 theorem gone_more {R : Root → Bool} {ρ : Root} {v : Held} (out : R ρ = false) (y : ObjId) :
     ∀ {L : List (Root × Held)}, (L.map (·.1)).Nodup → (ρ, v) ∈ L →
@@ -310,7 +304,7 @@ theorem Total.clean (h : Total E m q g) (good : m.Cleanable) (names : Names E m)
   have objs : ∀ y, r.obj? y = (view r).obj y := fun _ => rfl
   have path : ∃ os, Confluence.Path View.step (view m) os (view r) := by
     obtain ⟨os, p⟩ := h.path
-    exact ⟨os ++ [o], path_snoc p k.view⟩
+    exact ⟨os ++ [o], p.append (.cons _ _ _ _ _ k.view (.nil _))⟩
   have unM : ∀ {y ob}, q.obj? y = some ob → ob.kind ≠ .shared → m.unshared y = true := by
     intro y ob found kind
     rw [← fewer_unshared h.fewer y]

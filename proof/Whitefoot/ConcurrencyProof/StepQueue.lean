@@ -48,12 +48,6 @@ def Plain (a n : Machine P) : Prop :=
     (∀ e ∈ es, ∀ o b, e.kind = .endOfLife o b → ∃ ob, a.obj? o = some ob ∧ ob.kind = .shared) ∧
     ∃ b, ∀ e ∈ es, e.byHost = b
 
-theorem emit_trace {m : Machine P} (rec : m.record = true) (y : StrandId) (ks : List EvKind) :
-    (m.emit y ks).trace.toList = m.trace.toList ++ ks.map (event y (m.originOf y)) := by
-  unfold Machine.emit
-  rw [ite_eq_left rec]
-  exact FrameStep.trace_toList_append _ _
-
 theorem refused {x : Access} {o : ObjId} (root : IsRoot x.place.root o) (kind : x.kind = .consume)
     (hs : List ObjId) : x.admitted hs = false := by
   rcases root with r | r <;> simp [Access.admitted, r, kind]
@@ -161,7 +155,7 @@ theorem claims (h : Since b l m) (xs : List Access) : Since b l (m.noteClaims xs
 theorem emit (h : Since b l m) (y : StrandId) (fine : ∀ k ∈ ks, Fine k) : Since b l (m.emit y ks) := by
   obtain ⟨es, tr, some_, head, quiet⟩ := h.events
   refine ⟨(Guards.Log.emit_record _ _ _).trans h.record, es ++ ks.map (event y (m.originOf y)), ?_, ?_, ?_, ?_⟩
-  · rw [emit_trace h.record, tr, List.append_assoc]
+  · exact (ChildEvents.emit_trace _ _ _ h.record).trans ((congrArg (· ++ _) tr).trans (List.append_assoc _ _ _))
   · exact fun hb none => some_ hb (List.append_eq_nil_iff.mp none).1
   · intro e he
     cases es with
@@ -184,7 +178,7 @@ theorem later (h : Since True l m) (y : StrandId) (quiet : ∀ k ∈ ks, k.endsL
     Since True l (m.emit y ks) := by
   obtain ⟨es, tr, some_, head, old⟩ := h.events
   refine ⟨(Guards.Log.emit_record _ _ _).trans h.record, es ++ ks.map (event y (m.originOf y)), ?_, ?_, ?_, ?_⟩
-  · rw [emit_trace h.record, tr, List.append_assoc]
+  · exact (ChildEvents.emit_trace _ _ _ h.record).trans ((congrArg (· ++ _) tr).trans (List.append_assoc _ _ _))
   · exact fun hb none => some_ hb (List.append_eq_nil_iff.mp none).1
   · intro e he
     cases es with
@@ -201,7 +195,7 @@ theorem first (h : Since b l m) (y : StrandId) (nonempty : ks ≠ []) (fine : �
   obtain ⟨es, tr, _, head, quiet⟩ := (h.emit y fine).events
   refine ⟨(Guards.Log.emit_record _ _ _).trans h.record, es, tr, fun _ none => ?_, head, quiet⟩
   obtain ⟨es', tr', _⟩ := h.events
-  rw [emit_trace h.record, tr', none, List.append_assoc] at tr
+  rw [ChildEvents.emit_trace _ _ _ h.record, tr', none, List.append_assoc] at tr
   have empty := List.append_cancel_left tr
   exact nonempty (List.map_eq_nil_iff.mp (List.append_eq_nil_iff.mp empty).2)
 
@@ -450,7 +444,7 @@ theorem life_plain {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pend
     intro i root
     have k := (isRoot_kind root).2
     simp [Machine.unshared, look, k] at shared
-  have one := emit_trace (m := m.setObj o { ob with live := false }) rec y [.endOfLife o r.isSome]
+  have one := ChildEvents.emit_trace (m.setObj o { ob with live := false }) y [.endOfLife o r.isSome] rec
   have recM := (Guards.Log.emit_record (m.setObj o { ob with live := false }) y [.endOfLife o r.isSome]).trans
     (show (m.setObj o { ob with live := false }).record = true from rec)
   generalize (m.setObj o { ob with live := false }).emit y [.endOfLife o r.isSome] = M at ok one recM
@@ -481,8 +475,8 @@ theorem life_plain {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pend
     split at ok <;> try contradiction
     rename_i t _
     cases ok
-    have two := emit_trace (m := { M with store := t }) recM y
-      [.access { kind := .consume, place := ⟨ob.kind.root o, []⟩ }, .access { kind := .write, place := d }]
+    have two := ChildEvents.emit_trace { M with store := t } y
+      [.access { kind := .consume, place := ⟨ob.kind.root o, []⟩ }, .access { kind := .write, place := d }] recM
     generalize ({ M with store := t } : Machine P).originOf y = g' at two
     refine ⟨_, two.trans ((congrArg (· ++ _) one).trans (List.append_assoc _ _ _)), fun e he => ?_,
       fun e he i b kind => ?_, false, fun e he => ?_⟩

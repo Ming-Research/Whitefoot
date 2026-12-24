@@ -479,10 +479,6 @@ theorem Old.set (h : Old a m) (e : n.strands = m.strands) {X : Strand P}
   · rw [e] at ht
     exact .inl (h t ht o d mem)
 
-theorem emit_obj (m : Machine P) (y : StrandId) (ks : List EvKind) (i : ObjId) : (m.emit y ks).obj? i = m.obj? i := by
-  unfold Machine.obj?
-  rw [ReplayOwed.emit_objects]
-
 /-- Only the end of a shared object's last handle queues an end of life that
 gives the object's value to a place. -/
 theorem endHandle_sole {y : StrandId} {i : ObjId} {to : Option Place} {ps : List Pending}
@@ -502,7 +498,7 @@ theorem endHandle_sole {y : StrandId} {i : ObjId} {to : Option Place} {ps : List
         by_cases kind : ob.kind = .shared
         · refine .inr ?_
           unfold Machine.unshared
-          rw [emit_obj, MoreHandles.obj_set, look]
+          rw [ReplayOwed.emit_obj, ReplayOwed.obj_set, look]
           simp [kind]
         · exact .inl (by simp [kind])
       · cases ok
