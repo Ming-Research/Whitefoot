@@ -395,6 +395,77 @@ fn a_loop_whose_bound_the_statement_before_proves_is_not_overlapped() {
     assert_pair(&required, ("let one", "for ("), true);
 }
 
+/// `alone` appends to `row`, which is empty or holds an element already, and
+/// then `later`.
+fn appended(before: bool, later: &str) -> String {
+    let filled = if before { "  place_back(window: &row, value: 1_u8);\n" } else { "" };
+    format!(
+        "fn alone(flag: Bool, count: &u64) -> result: unit writes(count) {{\n  let row = slots_new::<u8, 4>();\n{filled}  place_back(window: &row, value: 2_u8);\n{later}  return unit;\n}}\n"
+    )
+}
+
+/// [PAR-1, STATE-3] a length the first statement writes is no value of the
+/// second, which forms its reference with the length from before the first.
+#[test]
+fn a_bound_that_needs_the_length_the_statement_before_gives_is_not_overlapped() {
+    for (begins, later) in [
+        ("let part", "  let part = &row[0_u64..1_u64];\n"),
+        ("let cell", "  let cell = &row[0_u64];\n"),
+        ("if flag", "  if flag {\n    let part = &row[0_u64..1_u64];\n  }\n"),
+        ("for (", "  for (i in 0_u64..2_u64) {\n    if flag {\n      set count^ = 1_u64;\n    }\n    let part = &row[0_u64..1_u64];\n  }\n"),
+    ] {
+        for before in [false, true] {
+            assert_pair(&appended(before, later), ("place_back(window: &row, value: 2", begins), before);
+        }
+    }
+    let later = "  set count^ = 1_u64;\n  let part = &row[0_u64..1_u64];\n";
+    for (before, expected) in [(false, 2), (true, 3)] {
+        let functions = concrete(&appended(before, later));
+        assert_eq!(runs(&functions, "alone"), [expected], "{}", report(&functions, "alone"));
+    }
+}
+
+/// [PAR-1, STATE-3] a requirement of a call reads a place with no access, so
+/// only the value before the first statement is one the second has there.
+#[test]
+fn a_requirement_of_a_value_the_statement_before_writes_is_not_overlapped() {
+    let field = "struct Parts {
+  a: u64,
+  b: u64,
+}
+
+fn second(p: &Parts) -> result: u64 reads(p.b) contract {
+  requires p^.a < 5_u64;
+} {
+  return p^.b;
+}
+
+fn alone(p: &Parts) -> result: u64 reads(p.b), writes(p.a) contract {
+  requires p^.b < 9_u64;
+} {
+  set p^.a = 3_u64;
+  let got = second(p: p);
+  return got;
+}
+";
+    assert_pair(field, ("set p^.a", "let got"), false);
+    let required = replaced(field, "  requires p^.b < 9_u64;\n", "  requires p^.b < 9_u64;\n  requires p^.a < 5_u64;\n");
+    assert_pair(&required, ("set p^.a", "let got"), true);
+    let declared = "fn small(p: &u64) -> result: u64 pure contract {
+  requires p^ < 5_u64;
+} {
+  return 1_u64;
+}
+
+fn alone() -> result: u64 pure {
+  let value = 3_u64;
+  let got = small(p: &value);
+  return got;
+}
+";
+    assert_pair(declared, ("let value", "let got"), false);
+}
+
 /// [PAR-1] a run holds the statements that are apart from all before them in
 /// it, and a pair that is apart by itself is granted where it joins no run.
 #[test]
