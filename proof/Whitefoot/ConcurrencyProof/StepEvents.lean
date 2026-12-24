@@ -304,7 +304,9 @@ theorem inOrder (o : StrandId) (site : Nat) :
     rw [inOrderMembers_cons]
     refine inOrder o site rest _ (k + 1) ?_
     unfold inOrderNext
-    exact Before.setCounts (h.same rfl rfl rfl) _ _ (by exact h.sites _)
+    refine Before.setCounts ?_ o _ ?_
+    · exact h.same rfl rfl rfl
+    · exact h.sites o
 
 end Before
 

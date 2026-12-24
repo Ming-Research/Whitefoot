@@ -1608,17 +1608,17 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   intro x hx eq
   exact mine ((eq.trans same.symm) ▸ own x hx)
 
-/-- A program write of a step below the waiting starter between the launch
+/-- A program access of a step below the waiting starter between the launch
 and the join belongs to one child's branch, is covered by that child's view,
 and is at a root the child owns or away from every cell. A release at an
-object's whole root is no ordinary write the statement around the site
+object's whole root is no ordinary access the statement around the site
 holds. -/
-theorem actualWrite (facts : MemberFacts c env J V den T m)
+theorem actualAccess (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource}
     (path : Reaches c env b.start u) (step : stepAt c env u src = some v)
     (rest : Reaches c env v m) (inside : y <+: u.originOf src.concerns)
     {e : Event} (he : e ∈ stepEvents u v) {d : Access} (kind : e.kind = .access d)
-    (write : d.writes = true) (ord : OrdinaryRoot d.place.root)
+    (ord : OrdinaryRoot d.place.root)
     (held : ∀ o, d.place.root = .state o → o ∈ b.starter.reach.holding) :
     ∃ z ∈ ids, ∃ key, b.Starts z key ∧ z <+: u.originOf src.concerns ∧
       AccessCovered V den m z key d ∧
@@ -1949,8 +1949,8 @@ theorem outsideChild (facts : MemberFacts c env J V den T m)
   · apply memberPlaceFrame _ _ c env u v src _ reached step
     rintro (⟨e, he, d, kind, dw, over⟩ | ⟨act, name, root, changed⟩)
     · by_cases same : d.place.root = x.root
-      · obtain ⟨z', _, key', xz', under, dc, reach⟩ := actualWrite facts ready path step rest
-          inside he kind dw (same ▸ ord) (fun o r => held o (same ▸ r))
+      · obtain ⟨z', _, key', xz', under, dc, reach⟩ := actualAccess facts ready path step rest
+          inside he kind (same ▸ ord) (fun o r => held o (same ▸ r))
         have different : z ≠ z' := fun eq => notZ (eq ▸ under)
         have apart := writesApart facts launch atOne
           (membersKept (fromStart launch) launch.2.2.2.2.2.2.2.2) xz xz' different ac dc aw dw reach
