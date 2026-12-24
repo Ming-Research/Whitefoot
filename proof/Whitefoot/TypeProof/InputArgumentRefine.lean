@@ -130,7 +130,7 @@ theorem instantiate_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
     instantiateSignature (onto (read p m).program sc) ps rs row waits clauses ts cs fs =
       instantiateSignature sc ps rs row waits clauses ts cs fs := by
   unfold instantiateSignature
-  rw [sigMTs_onto P h ps rs ts cs fs mem, onto_d]
+  rw [sigMTs_onto P h ps rs ts cs fs mem, onto_d, onto_f]
 
 /-! ## A forwarded function parameter's signature -/
 

@@ -8540,7 +8540,8 @@ draft in these cases and admits nothing the draft refuses:
   `p.f.len`: only the types tell a `Paged` from a struct with a field `pages`.
   Of a parameter whose own type is `Paged` the length covers it;
 - a page's elements against a formal that names the filled part;
-- a position written in two ways for one value.
+- a position written in two ways for one value, a named constant read in two
+  files among them.
 
 ## Cost of visiting instances
 

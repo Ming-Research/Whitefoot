@@ -91,6 +91,17 @@ private def length : Clause := .requires [.binder "p", .lit "^", .lit ".len", .l
 #guard acceptedBoth (paged [.lit "pure"] [pages]) (paged [.lit "pure"] [length])
 #guard refusedBoth "parameter 0.len" (paged [.lit "reads", .binder "p", .lit ".cap"] []) (paged [.lit "pure"] [pages])
 
+-- A generic binder is the argument it stands for, and a constant's name is one
+-- constant in one file.
+private def atIndex (t : STok) : Clause :=
+  .requires [.binder "p", .lit "^", .lit ".items", .lit "[", t, .lit "]", .lit "==", .lit "0_u64"]
+private def placesAt (arg file : String) (t : STok) : List NamedPlace :=
+  contractPlaces [refTo "p" (tyN "Pair")] [("n", arg)] file [atIndex t]
+#guard placesAt "4" "a" (.binder "n") == placesAt "4" "b" (.binder "n")
+#guard placesAt "4" "a" (.binder "n") != placesAt "3" "a" (.binder "n")
+#guard placesAt "4" "a" (.path (here "C")) == placesAt "3" "a" (.path (here "C"))
+#guard placesAt "4" "a" (.path (here "C")) != placesAt "4" "b" (.path (here "C"))
+
 /-! ## The places of a clause, as written and as part L7 reads them -/
 
 section
@@ -102,7 +113,7 @@ private def written : List Param := [refTo "a" (tyP "u8"), refTo "b" (tyP "u8"),
 /-- A step of a footprint path in the written form, a position by its parameter. -/
 private def writtenStep : RStep → List STok
   | .field f | .measure f => [.lit ("." ++ f)]
-  | .index i => .lit "[" :: byPosition written [.binder i] ++ [.lit "]"]
+  | .index i => .lit "[" :: byPosition written [] "" [.binder i] ++ [.lit "]"]
   | _ => []
 
 private def footPlaces (reqs ens : List RelClause) : List NamedPlace :=
@@ -118,23 +129,23 @@ private def items : List STok := [.lit ".items"]
 private def atI : List STok := [.lit "[", .binder "#2", .lit "]"]
 
 -- A by-value parameter's position is kept; a clause-bound one and the result's end the path above.
-#guard contractPlaces written [] [.requires (isZero "i")] == [⟨1, [items, atI]⟩]
-#guard contractPlaces written [] [.requires every] == [⟨1, [items]⟩]
-#guard contractPlaces written [] [.ensures (isZero "r")] == [⟨1, [items]⟩]
-#guard footPlaces [relReq] [] == contractPlaces written [] [.requires (isZero "i")]
-#guard footPlaces [relAll] [] == contractPlaces written [] [.requires every]
-#guard footPlaces [] [relEns] == contractPlaces written [] [.ensures (isZero "r")]
+#guard contractPlaces written [] "" [.requires (isZero "i")] == [⟨1, [items, atI]⟩]
+#guard contractPlaces written [] "" [.requires every] == [⟨1, [items]⟩]
+#guard contractPlaces written [] "" [.ensures (isZero "r")] == [⟨1, [items]⟩]
+#guard footPlaces [relReq] [] == contractPlaces written [] "" [.requires (isZero "i")]
+#guard footPlaces [relAll] [] == contractPlaces written [] "" [.requires every]
+#guard footPlaces [] [relEns] == contractPlaces written [] "" [.ensures (isZero "r")]
 
 -- A position read from storage is kept in a requirement and ends the path in a
 -- postcondition, and its own read is a place of the clause in both.
 private def through : List STok :=
   [.binder "b", .lit "^", .lit ".items", .lit "[", .binder "a", .lit "^", .lit ".at", .lit "]", .lit "==", .lit "0_u64"]
-#guard contractPlaces written [] [.requires through] ==
+#guard contractPlaces written [] "" [.requires through] ==
   [⟨1, [items, [.lit "[", .binder "#0", .lit "^", .lit ".at", .lit "]"]]⟩, ⟨0, [[.lit ".at"]]⟩]
-#guard contractPlaces written [] [.ensures through] == [⟨1, [items]⟩, ⟨0, [[.lit ".at"]]⟩]
+#guard contractPlaces written [] "" [.ensures through] == [⟨1, [items]⟩, ⟨0, [[.lit ".at"]]⟩]
 private def next : List STok :=
   [.binder "b", .lit "^", .lit ".items", .lit "[", .binder "i", .lit "+", .lit "1_u64", .lit "]", .lit "==", .lit "0_u64"]
-#guard contractPlaces written [] [.ensures next] == contractPlaces written [] [.requires next]
+#guard contractPlaces written [] "" [.ensures next] == contractPlaces written [] "" [.requires next]
 
 end
 

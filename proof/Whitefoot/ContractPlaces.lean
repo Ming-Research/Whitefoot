@@ -16,8 +16,10 @@ namespace Kernel.Modules
 /-- One place a signature names below a reference parameter: the parameter's
 position, and the steps below its referent as written. A field, payload,
 measure or window part is one step, a subscript is one step that holds its
-tokens and brackets, and a referent step is none [EFF-1]. Each parameter a step
-names is spelled by its position, so two signatures' places compare. -/
+tokens and brackets, and a referent step is none [EFF-1]. A step spells each
+parameter by its position, each generic binder by the argument it stands for
+and each path with the file that writes it, so equal steps of two signatures
+select one place. -/
 structure NamedPlace where
   param : Nat
   steps : List (List STok)
@@ -114,18 +116,24 @@ def placesIn (ps : List Param) (kept : List STok → Bool) (before prev : Option
           | none => [])
       | _ => []) ++ placesIn ps kept prev (some t) rest
 
-/-- Each parameter named in tokens spelled by its position. -/
-def byPosition (ps : List Param) (ts : List STok) : List STok :=
+/-- Each parameter named in tokens spelled by its position, each generic
+binder by its argument in `gens`, and each path under the key `file` of the
+file that writes it, in which alone its spelling names one constant. -/
+def byPosition (ps : List Param) (gens : List (String × String)) (file : String) (ts : List STok) : List STok :=
   ts.map fun
-    | .binder n => .binder (((ps.findIdx? (·.name == n)).map fun k => s!"#{k}").getD n)
-    | t => t
+    | .binder n => (match ps.findIdx? (·.name == n) with
+      | some k => .binder s!"#{k}"
+      | none => ((gens.lookup n).map fun a => STok.lit ("argument " ++ a)).getD (.binder n))
+    | .path q => .lit (file ++ " " ++ q.text)
+    | .lit s => .lit s
 
-def NamedPlace.positioned (ps : List Param) (p : NamedPlace) : NamedPlace :=
-  { p with steps := p.steps.map (byPosition ps) }
+def NamedPlace.positioned (ps : List Param) (gens : List (String × String)) (file : String) (p : NamedPlace) :
+    NamedPlace :=
+  { p with steps := p.steps.map (byPosition ps gens file) }
 
 /-- The paths a declared row names [EFF-1]. -/
 def rowPlaces (ps : List Param) (row : List STok) : List NamedPlace :=
-  (placesIn ps (fun _ => true) none none row).map (·.positioned ps)
+  (placesIn ps (fun _ => true) none none row).map (·.positioned ps [] "")
 
 /-- A contract's requirements and postconditions, each with whether it is a
 requirement, and with the definitions before it put for their names [REL-1]. -/
@@ -136,12 +144,14 @@ def expandedClauses (defs : List (String × List STok)) : List Clause → List (
   | .ensures e :: cs => (false, expandAtoms defs e) :: expandedClauses defs cs
 
 /-- The places a contract reads through the reference parameters among `ps`
-[EFF-5], `gens` being the generic binders its clauses may name. The type
+[EFF-5], `gens` being the generic binders its clauses may name, each with its
+argument's spelling, and `file` a key of the file that writes them. The type
 invariants the parameters carry are left out: an actual's parameter types are
 its formal's, so the formal names the same ones. -/
-def contractPlaces (ps : List Param) (gens : List String) (cs : List Clause) : List NamedPlace :=
+def contractPlaces (ps : List Param) (gens : List (String × String)) (file : String) (cs : List Clause) : List NamedPlace :=
   let refs := (ps.filter (·.kind == "&")).map (·.name)
   (expandedClauses [] cs).flatMap fun (requirement, e) =>
-    (placesIn ps (keptSubscript (gens ++ ps.map (·.name)) refs requirement) none none e).map (·.positioned ps)
+    (placesIn ps (keptSubscript (gens.map (·.1) ++ ps.map (·.name)) refs requirement) none none e).map
+      (·.positioned ps gens file)
 
 end Kernel.Modules

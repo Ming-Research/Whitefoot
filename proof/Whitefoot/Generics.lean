@@ -778,7 +778,9 @@ structure InstantiatedSignature where
 def instantiateSignature (sc : NameScope) (ps rs : List Param) (row : List STok)
     (waits : Bool) (clauses : List Modules.Clause) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : InstantiatedSignature :=
   ⟨sigMTs sc ps rs ts cs fs, rowByPosition ps row, waits, Modules.rowPlaces ps row,
-    Modules.contractPlaces ps (Modules.genericBinders sc.d.header.generics) clauses⟩
+    Modules.contractPlaces ps
+      ((Modules.genericBinders sc.d.header.generics).map fun b =>
+        (b, ((CArg.param (constParamIndex sc.d b)).subst cs).text)) (reprStr sc.f) clauses⟩
 
 /-- A generated formal's types are written in its interface. Substitute
 the introduction's binders, then the enclosing declaration's arguments. An
