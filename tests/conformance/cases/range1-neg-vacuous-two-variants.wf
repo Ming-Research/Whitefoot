@@ -4,7 +4,7 @@ enum Instr {
   Halt();
 }
 
-fn follow(code: &Box<Slots<Instr>>, pc: u64) -> r: u64 reads(code) contract {
+fn follow(code: &Box<Slots<Instr>>, pc: u64) -> r: u64 pure contract {
   requires pc < code^.inner.len;
   requires forall order(j in 0_u64..code^.inner.len): code^.inner[j].Jump.t < code^.inner[j].Branch.t;
 } {
