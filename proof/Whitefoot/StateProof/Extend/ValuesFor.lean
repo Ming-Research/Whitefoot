@@ -196,7 +196,7 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
     | false =>
       refine absurd ?_ h3
       rw [ha, hrun, hplain]
-      rfl
+      exact Bool.or_true _
   obtain ⟨sel, hsel, hsame⟩ : ∃ sel, (st.tyOf ver).bind (fun base => pathTy σ base t.path) = some sel ∧
       σ.sameTy target sel = true := by
     cases hs : (st.tyOf ver).bind (fun base => pathTy σ base t.path) with

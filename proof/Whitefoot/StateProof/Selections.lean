@@ -4015,7 +4015,7 @@ theorem runAt_of {memo : List (String × Option Held)} {idx : String → Option 
       es.all fun q => b.covers q && (tg.path.isEmpty || proj.isNone) &&
         ((⟨tg.root, r0, proj⟩ : RangeSource).relative (some p) (some parent) q).isSome) = true) :
     RunAt memo S proj p baseTy target tg b es := by
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
   obtain ⟨⟨⟨⟨h2, h3⟩, h4⟩, h5⟩, h6⟩ := h
   have hheld : proj = none → ∃ u, ownedAt S b = some u := by
     intro hn
