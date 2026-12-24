@@ -161,11 +161,19 @@ private def fillFacts (contents : List Int) : Option (List Bool) := do
 -- A close gives what the state's type carries, where the result holds Some
 -- and nowhere else, and another supplied function's result gives nothing. `insn`
 -- stands for the option of a `Pair`, whose invariant is `lo <= hi`.
+private def closedVariants : RelProbe.T → Option (List String)
+  | .insn => some ["None", "Some"]
+  | t => RelProbe.tVariants t
+
+private def closedField : RelProbe.T → String → String → Option (Nat × RelProbe.T)
+  | .insn, "Some", "value" => some (0, .pair)
+  | _, _, _ => none
+
 private def closing : StateSetting :=
   { StateProbe.stSetting with
     toRelSetting := { RelProbe.setting with
-      variants := fun t => if t == .insn then some ["None", "Some"] else RelProbe.tVariants t
-      payloadField := fun t v f => if t == .insn && v == "Some" && f == "value" then some (0, .pair) else none }
+      variants := closedVariants
+      payloadField := closedField }
     carriedClause := fun _ => ("it", .rel (.cmp .le (.field (.name "it") "lo") (.field (.name "it") "hi"))) }
 
 private def closedType : MT → Option RelProbe.T

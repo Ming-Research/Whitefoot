@@ -96,6 +96,19 @@ struct WrittenArgument {
     entries: Vec<RawPath>,
 }
 
+impl<'f> State<'f> {
+    /// The call the context `start` names makes.
+    fn started(&self, start: IrValueId) -> Option<&'f IrAnalysisCall> {
+        let Some(Def::Instruction { block, index }) = self.graph.defs.get(start.index()).copied().flatten() else {
+            return None;
+        };
+        match self.form.blocks.get(block)?.instructions.get(index)? {
+            IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { call, .. }) => Some(call),
+            _ => None,
+        }
+    }
+}
+
 impl State<'_> {
     /// The value class of `value`.
     pub(crate) fn class(&mut self, value: IrValueId) -> Result<ValueId, StateFailure> {
@@ -284,17 +297,6 @@ impl State<'_> {
                 "value {} is defined by an instruction of a later phase",
                 value.0
             ))),
-        }
-    }
-
-    /// The call the context `start` names makes.
-    fn started(&self, start: IrValueId) -> Option<&'f IrAnalysisCall> {
-        let Some(Def::Instruction { block, index }) = self.graph.defs.get(start.index()).copied().flatten() else {
-            return None;
-        };
-        match self.form.blocks.get(block)?.instructions.get(index)? {
-            IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { call, .. }) => Some(call),
-            _ => None,
         }
     }
 
