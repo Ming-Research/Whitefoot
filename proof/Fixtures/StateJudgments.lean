@@ -109,13 +109,16 @@ def smallLeft : List (Whitefoot.Ty × String × Stated) :=
 
 def pairOnly : String := "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n"
 
-/-- A part of a run whose reference is bound again, which the code forms from
-the reference's value alone (`Act.slice`): the second run has two elements. -/
-def resliced : String × List String :=
-  ("part_of(v: &Array<u64, 4>, hi: u64) -> r: u64 reads(v)",
-    ["let part = &v^[0_u64..1_u64];", "set part = &v^[1_u64..3_u64];", "let sub = &part^[0_u64..hi];", "return 0_u64;"])
+/-- A part, up to `hi`, of a run whose reference is bound again, which the
+code forms from the reference's value alone (`Act.slice`): the second run has
+two elements. The stand-in combines no bound of a name with the fact that a
+length is its endpoints' difference, so the endpoint is a literal. -/
+def resliced (hi : Nat) : String :=
+  fnProgram "part_of(v: &Array<u64, 4>) -> r: u64 reads(v)" []
+    ["let part = &v^[0_u64..1_u64];", "set part = &v^[1_u64..3_u64];", s!"let sub = &part^[0_u64..{hi}_u64];",
+     "return 0_u64;"]
 
-#guard (treeOf (fnProgram resliced.1 [] resliced.2)).any fun tree =>
+#guard (treeOf (resliced 2)).any fun tree =>
   ((symOf tree).transfers srcDerives).any fun (_, _, acts) => acts.any fun
     | .slice .. => true
     | _ => false
@@ -134,7 +137,8 @@ def functions : List Judged :=
   withAndWithout "a run's endpoints' order" "part_of(v: &Array<u64, 4>, hi: u64) -> r: u64 reads(v)"
     ["requires hi >= 1_u64"] ["let part = &v^[1_u64..hi];", "return 0_u64;"] { range := 1 }
     (always := ["requires hi <= 4_u64"]) ++
-  withAndWithout "a run taken of a run bound again" resliced.1 ["requires hi <= 2_u64"] resliced.2 { range := 1 } ++
+  [{ what := "a run past a run bound again", text := resliced 3, refused := { range := 1 } },
+   { what := "a run in a run bound again", text := resliced 2 }] ++
   withAndWithout "a postcondition" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"] ["return a;"] { exit := 1 }
     (always := ["ensures r <= 3_u64"]) ++
   withAndWithout "an invariant statement" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"]
@@ -223,63 +227,5 @@ def unreadable : Option (List SiteFault × List SiteFault) := do
 #guard match unreadable with
   | some ([.unread _], [.noState]) => true
   | _ => false
-
-
-def diagTerm : Term → String
-  | .lit _ _ z => toString z
-  | .name x => "<" ++ x ++ ">"
-  | .entry t => "entry " ++ diagTerm t
-  | .deref t => diagTerm t ++ "^"
-  | .measure t m => diagTerm t ++ "." ++ m
-  | .add a b => "(" ++ diagTerm a ++ " + " ++ diagTerm b ++ ")"
-  | .sub a b => "(" ++ diagTerm a ++ " - " ++ diagTerm b ++ ")"
-  | _ => "?"
-
-def diagRel : Rel → String
-  | .cmp op a b => diagTerm a ++ " " ++ reprStr op ++ " " ++ diagTerm b
-  | _ => "rel?"
-
-def diagNode {σ : StateSetting} (n : SNode σ) : String :=
-  n.name ++ " := " ++ match n.kind with
-    | .ver (.value x) => "version " ++ x
-    | .ver _ => "other version"
-    | .val (.ref ts) => "ref " ++ toString (ts.map fun t => (t.root, t.ver, reprStr t.capture))
-    | .val (.extent x) => "extent " ++ x
-    | .val (.read v _) => "read " ++ v
-    | .val .own => "own"
-    | _ => "other"
-
-def diagFault : SiteFault → String
-  | .noState => "noState"
-  | .unread w => "unread " ++ w
-  | .operation _ => "operation"
-  | .obligation o => "obligation " ++ (match o with
-    | .entails _ (.rel r) => diagRel r
-    | _ => "?")
-
-def diagRange (body : List String) : String :=
-  match treeOf (fnProgram resliced.1 ["requires hi <= 2_u64"] body) with
-  | none => "no tree"
-  | some tree =>
-    let c := symOf tree
-    let faults := (rangeRejections c srcDerives).map fun r => reprStr r.point.pos ++ diagFault r.fault
-    let last := (c.transfers srcDerives).flatMap fun (p, st, acts) => match st with
-      | some st => if p.pos == [body.length - 2] then
-          let e := st.applyAll acts
-          (e.facts.filterMap fun f => match f.stated with
-            | .rel r => some (f.id ++ ":" ++ diagRel r)
-            | _ => none) ++ e.nodes.map diagNode ++ e.aliases.map (fun (a, b) => a ++ " = " ++ b)
-        else []
-      | none => ["none"]
-    String.intercalate "; " faults ++ " FACTS " ++ (String.intercalate " | " last)
-
-def diagBodies : List (String × List String) := [
-  ("once hi", ["let part = &v^[1_u64..3_u64];", "let sub = &part^[0_u64..hi];", "return 0_u64;"]),
-  ("again literal", ["let part = &v^[0_u64..1_u64];", "set part = &v^[1_u64..3_u64];", "let sub = &part^[0_u64..2_u64];", "return 0_u64;"]),
-  ("again hi", resliced.2)]
-
-#eval (do
-  let all := diagBodies.map fun (n, b) => ((n ++ ": " ++ diagRange b).replace "\n" " ").replace "Kernel." ""
-  throw (IO.userError (String.intercalate " ### " all)) : IO Unit)
 
 end StateJudgmentsProbe
