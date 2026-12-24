@@ -209,7 +209,7 @@ theorem topo_spec (table : List (SPt × Into σ SPt)) (nodup : (table.map (·.1)
         obtain ⟨a, b⟩ := e'
         obtain ⟨x, y⟩ := e
         simp only [Prod.mk.injEq] at h same ⊢
-        exact ⟨same, h.2⟩
+        exact ⟨same, h.2.symm⟩
       refine absurd (fun d hd => ?_) (blocked e' he')
       rw [entry] at hd
       have := deps d hd
