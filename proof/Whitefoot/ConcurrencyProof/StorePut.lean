@@ -279,11 +279,10 @@ theorem Compared.observe {a b : Store} {q : Place} (h : Compared a b q) :
 
 /-! ## Where a write succeeds -/
 
-/-- A write succeeds at a place that exists. Where the place is a map's
-entry, a value written to it must be one of an entry; leaving the place with
-no value asks nothing more. -/
+/-- A write succeeds at a place that exists and takes the value; leaving the
+place with no value asks nothing more. -/
 theorem putDefined {s : Store} {p : Place} {x : Option Owned} (live : s.placeExists p = true)
-    (fits : ∀ v, x = some v → s.selectsEntry p = true → ∃ e, Sparse.pack (some v) = some e) :
+    (fits : ∀ v, x = some v → s.takesAt p v = true) :
     ∃ t, s.put p (x.map Held.owned) = some t := by
   obtain ⟨r, path⟩ := p
   rcases rel_nil_or_snoc path with h | ⟨q, i, h⟩
@@ -300,13 +299,12 @@ theorem putDefined {s : Store} {p : Place} {x : Option Owned} (live : s.placeExi
         exact ⟨_, eq, StateProof.setAt_lt (c := .agg h tag ps) (of_decide_eq_true slot) x⟩
       · rename_i entries eq
         refine ⟨_, eq, ?_⟩
-        have packs : (Sparse.pack x).isSome = true := by
+        have packs : (Sparse.pack entries.numbers i x).isSome = true := by
           cases x with
           | none => rfl
           | some v =>
-            obtain ⟨e, he⟩ := fits v rfl (by simp [Store.selectsEntry, keyedRead, eq])
-            rw [he]
-            rfl
+            have h := fits v rfl
+            simpa [Store.takesAt, Store.selectsEntry, keyedRead, eq] using h
         simpa [Owned.setAt, Sparse.set?] using packs
       · contradiction
     obtain ⟨v, old, hv⟩ := rel_get?_owned parent
@@ -316,21 +314,23 @@ theorem putDefined {s : Store} {p : Place} {x : Option Owned} (live : s.placeExi
     cases x <;> cases q <;> simp only [List.cons_append, List.nil_append] at set ⊢ <;>
       simp [Store.put, old, set]
 
-/-- A map's entry took the value a write left there. -/
-theorem putPacks {s t : Store} {p : Place} {v : Owned} (put : s.put p (some (.owned v)) = some t)
-    (entry : s.selectsEntry p = true) : ∃ e, Sparse.pack (some v) = some e := by
+/-- A place takes the value a write left there. -/
+theorem putPacks {s t : Store} {p : Place} {v : Owned} (put : s.put p (some (.owned v)) = some t) :
+    s.takesAt p v = true := by
   obtain ⟨r, path⟩ := p
   rcases rel_nil_or_snoc path with h | ⟨q, i, h⟩
   · subst path
-    simp [Store.selectsEntry] at entry
+    simp [Store.takesAt, Store.selectsEntry]
   · subst path
-    simp only [Store.selectsEntry, (rel_snoc_last q i).2, Bool.and_eq_true] at entry
-    have keyed := entry.2
-    obtain ⟨entries, parent⟩ : ∃ e, s.get? ⟨r, q⟩ = some (.owned (.keyed e)) := by
-      unfold keyedRead at keyed
-      split at keyed
-      · exact ⟨_, by assumption⟩
-      · contradiction
+    by_cases keyed : ∃ e, s.get? ⟨r, q⟩ = some (.owned (.keyed e))
+    case neg =>
+      have none : keyedRead (s.get? ⟨r, q⟩) = none := by
+        unfold keyedRead
+        split
+        · exact (keyed ⟨_, by assumption⟩).elim
+        · rfl
+      simp [Store.takesAt, Store.selectsEntry, none]
+    obtain ⟨entries, parent⟩ := keyed
     obtain ⟨w, old, hw⟩ := rel_get?_owned parent
     obtain ⟨j, l, hj⟩ : ∃ j l, q ++ [i] = j :: l := by cases q <;> exact ⟨_, _, rfl⟩
     rw [hj] at put
@@ -342,9 +342,9 @@ theorem putPacks {s t : Store} {p : Place} {v : Owned} (put : s.put p (some (.ow
     rw [← hj] at set
     obtain ⟨c, hc, takes⟩ := (StateProof.setAt_isSome q w' i (some v)).1 (by rw [set]; rfl)
     obtain rfl : Owned.keyed entries = c := Option.some.inj (hw.symm.trans hc)
-    have packs : (Sparse.pack (some v)).isSome = true := by
+    have packs : (Sparse.pack entries.numbers i (some v)).isSome = true := by
       simpa [Owned.setAt, Sparse.set?] using takes
-    exact Option.isSome_iff_exists.mp packs
+    simp [Store.takesAt, Store.selectsEntry, parent, keyedRead, packs]
 
 /-! ## Agreement that carries a write over -/
 
@@ -369,13 +369,14 @@ theorem Agrees.putDefined {s t t' : Store} {p : Place} {h : Option Held} (same :
   | cons i l =>
     obtain ⟨_, _, y, _, rfl, _, _⟩ := putPart put
     refine StorePut.putDefined (same.1.1.trans live) ?_
-    rintro v rfl entry
-    exact putPacks put (same.2.symm.trans entry)
+    rintro v rfl
+    simp only [Store.takesAt, same.2]
+    exact putPacks put
 
 theorem keyedRead_of_shape {a b : Option Held} (h : a.map Held.shape = b.map Held.shape) :
     keyedRead a = keyedRead b := by
   have read : ∀ x : Option Held, keyedRead x =
-      (match x.map Held.shape with | some .map => true | _ => false) := by
+      (match x.map Held.shape with | some (.map k) => some k | _ => none) := by
     intro x
     cases x with
     | none => rfl

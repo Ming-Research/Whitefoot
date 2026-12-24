@@ -55,7 +55,7 @@ private theorem empty_skip {n : Nat} {s : Sparse} (he : EmptySparse s) : EmptySp
 
 private theorem empty_put {w : Option Parts} (hw : ∀ ps, w = some ps → EmptyParts ps) :
     ∀ {s : Sparse} {i : Nat}, EmptySparse s → EmptySparse (s.put i w)
-  | .nil, i, he => by
+  | .nil _, i, he => by
     simp only [Sparse.put]
     cases w with
     | none => exact he

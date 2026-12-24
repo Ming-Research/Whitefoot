@@ -51,10 +51,10 @@ theorem set_of_get : ∀ {ps : Parts} {i : Nat} {o : Option Owned}, ps.get? i = 
 
 /-- What an entry of a map becomes with a part of it changed is still an
 entry. -/
-theorem pack_part {ps : Option Parts} {c c' : Owned} {j : Nat} {rest : Path} {w : Option Owned}
-    (entry : Sparse.unpack ps = some c) (set : c.setAt (j :: rest) w = some c') :
-    ∃ qs, Sparse.pack (some c') = some qs := by
-  have shape : ∀ {qs : Parts}, qs ≠ .nil → ∃ xs, Sparse.pack (some (.agg false 1 qs)) = some xs := by
+theorem pack_part {k : Bool} {i : Nat} {ps : Option Parts} {c c' : Owned} {j : Nat} {rest : Path}
+    {w : Option Owned} (entry : Sparse.unpack k i ps = some c) (set : c.setAt (j :: rest) w = some c') :
+    ∃ qs, Sparse.pack k i (some c') = some qs := by
+  have shape : ∀ {qs : Parts}, qs ≠ .nil → ∃ xs, Sparse.pack k i (some (.agg false 1 qs)) = some xs := by
     intro qs ne
     cases qs with
     | nil => exact absurd rfl ne
@@ -71,7 +71,7 @@ theorem pack_part {ps : Option Parts} {c c' : Owned} {j : Nat} {rest : Path} {w 
   cases ps with
   | none =>
     obtain rfl := Option.some.inj entry
-    cases rest <;> simp [Owned.setAt, Parts.set?, Parts.get?] at set
+    cases k <;> cases rest <;> simp [Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at set
   | some ps =>
     cases ps with
     | nil => simp [Sparse.unpack] at entry

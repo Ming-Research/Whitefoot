@@ -441,7 +441,7 @@ theorem sparse_mono {fit : Owned → List Path → Bool} {ps ps' : List Path}
     (mono : ∀ v qs qs', (∀ y ∈ qs, y ∈ qs') → fit v qs = true → fit v qs' = true)
     (hps : ∀ y ∈ ps, y ∈ ps') : ∀ (s : Sparse) (start : Nat),
     Sparse.fits fit ps s start = true → Sparse.fits fit ps' s start = true
-  | .nil, _, _ => rfl
+  | .nil _, _, h => h
   | .cell k parts tail, start, h => by
     simp only [Sparse.fits, Bool.and_eq_true] at h ⊢
     refine ⟨?_, sparse_mono mono hps tail (start + k + 1) h.2⟩

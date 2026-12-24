@@ -48,7 +48,7 @@ private theorem restoreValue {v t old : Owned} {path : Path}
       have back (a : Owned) (part : e.get i = some a) :
           (e.put i pw).set? i (some a) = some (.keyed e) := by
         have undone : (e.put i pw).set? i (e.get i) = some (.keyed e) := by
-          simp [Sparse.set?, Sparse.get, Sparse.pack_unpack, Sparse.put_put]
+          simp [Sparse.set?, Sparse.get, Sparse.numbers_put, Sparse.pack_unpack, Sparse.put_put]
         rwa [part] at undone
       rcases edit with ⟨rfl, _⟩ | ⟨a, b, part, rfl, changed⟩
       · have part : e.get i = some old := by
@@ -63,7 +63,7 @@ private theorem restoreValue {v t old : Owned} {path : Path}
       · have sub : a.at? rest = some old := by simpa only [Owned.at?, part] using get
         have undo := ih sub changed
         have next : (e.put i pw).get i = some b := by
-          simp only [Sparse.get, Sparse.find_put, ↓reduceIte]
+          simp only [Sparse.get, Sparse.find_put, Sparse.numbers_put, ↓reduceIte]
           exact Sparse.unpack_pack hpw
         cases rest with
         | nil => simp [Owned.setAt] at changed

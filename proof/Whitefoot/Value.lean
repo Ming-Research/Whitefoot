@@ -59,7 +59,8 @@ inductive Owned where
   | unit
   | handle (o : ObjId)
   | agg (heap : Bool) (tag : Nat) (parts : Parts)
-  /-- The slots of a map. Every key names a child, including at capacity zero. -/
+  /-- A part with a child at every index: the slots of a map, one for each
+  key, including at capacity zero, or its lengths (`Layout.lengths`). -/
   | keyed (entries : Sparse)
 
 /-- The parts of an aggregate in order, each holding a value (`full`) or no
@@ -72,9 +73,11 @@ inductive Parts where
 /-- Finite support in increasing logical key order. A cell skips `gap` default
 entries, stores one entry and leaves the following indices to its tail. This
 makes keys distinct by construction. The stored parts are the payload of
-Some, or the empty sequence for a consumed entry. None needs no cell. -/
+Some, or the empty sequence for a consumed entry. The default needs no cell:
+it is None, or each index's own number where `numbers` holds at the end
+(`Sparse.absent`). -/
 inductive Sparse where
-  | nil
+  | nil (numbers : Bool)
   | cell (gap : Nat) (payload : Parts) (tail : Sparse)
 end
 
@@ -131,7 +134,8 @@ def Parts.decEq : (a b : Parts) → Decidable (a = b)
     isFalse (by intro e; cases e)
 
 def Sparse.decEq : (a b : Sparse) → Decidable (a = b)
-  | .nil, .nil => isTrue rfl
+  | .nil a, .nil b =>
+    if h : a = b then isTrue (by rw [h]) else isFalse (by intro e; cases e; exact h rfl)
   | .cell i ps r, .cell j qs s =>
     match Parts.decEq ps qs, Sparse.decEq r s with
     | isTrue hp, isTrue hr =>
@@ -139,7 +143,7 @@ def Sparse.decEq : (a b : Sparse) → Decidable (a = b)
       else isFalse (by intro e; cases e; exact h rfl)
     | isFalse hp, _ => isFalse (by intro e; cases e; exact hp rfl)
     | _, isFalse hr => isFalse (by intro e; cases e; exact hr rfl)
-  | .nil, .cell .. | .cell .., .nil => isFalse (by intro e; cases e)
+  | .nil _, .cell .. | .cell .., .nil _ => isFalse (by intro e; cases e)
 end
 
 instance : DecidableEq Sparse := Sparse.decEq
@@ -203,36 +207,46 @@ termination_by n => n
 decreasing_by omega
 
 def find? : Sparse → Nat → Option Parts
-  | .nil, _ => none
+  | .nil _, _ => none
   | .cell k ps tail, i =>
     if i < k then none else if i = k then some ps else tail.find? (i - (k + 1))
 
+/-- Whether an index with no cell holds its own number. -/
+def numbers : Sparse → Bool
+  | .nil b => b
+  | .cell _ _ tail => tail.numbers
+
+/-- The value at an index with no cell: the index as a `u64`, or None. -/
+def absent (numbers : Bool) (i : Nat) : Owned :=
+  if numbers then .int 64 false i else .agg false 0 .nil
+
 /-- Absence, a genuine hole, or Some with its payload (possibly itself
-partly moved). The first case is the value the program can match. -/
-def unpack : Option Parts → Option Owned
-  | none => some (.agg false 0 .nil)
+partly moved). In a map's slots the first case is the value the program can
+match. -/
+def unpack (numbers : Bool) (i : Nat) : Option Parts → Option Owned
+  | none => some (absent numbers i)
   | some .nil => none
   | some ps => some (.agg false 1 ps)
 
-def get (s : Sparse) (i : Nat) := unpack (s.find? i)
+def get (s : Sparse) (i : Nat) := unpack s.numbers i (s.find? i)
 
-/-- Refuse attempts to put a non-entry at the root of an entry. -/
-def pack : Option Owned → Option (Option Parts)
+/-- Refuse attempts to put a value at an index that is neither its default
+nor a payload of Some. -/
+def pack (numbers : Bool) (i : Nat) : Option Owned → Option (Option Parts)
   | none => some (some .nil)
-  | some (.agg false 0 .nil) => some none
   | some (.agg false 1 (.full v rest)) => some (some (.full v rest))
   | some (.agg false 1 (.vacant rest)) => some (some (.vacant rest))
-  | _ => none
+  | some v => if v = absent numbers i then some none else none
 
 /-- Removing a cell returns the entire distance to its successor. -/
 def skip (n : Nat) : Sparse → Sparse
-  | .nil => .nil
+  | .nil b => .nil b
   | .cell k ps tail => .cell (n + k) ps tail
 
 def put : Sparse → Nat → Option Parts → Sparse
-  | .nil, i, w => match w with
-    | none => .nil
-    | some ps => .cell i ps .nil
+  | .nil b, i, w => match w with
+    | none => .nil b
+    | some ps => .cell i ps (.nil b)
   | .cell k ps tail, i, w =>
     if i < k then
       match w with
@@ -245,11 +259,11 @@ def put : Sparse → Nat → Option Parts → Sparse
     else .cell k ps (tail.put (i - (k + 1)) w)
 
 def set? (s : Sparse) (i : Nat) (w : Option Owned) : Option Owned :=
-  (pack w).map fun ps => .keyed (s.put i ps)
+  (pack s.numbers i w).map fun ps => .keyed (s.put i ps)
 
 /-- Traverse the finite cells once, restoring absolute indices. -/
 def cells : Sparse → Nat → List (Nat × Parts)
-  | .nil, _ => []
+  | .nil _, _ => []
   | .cell gap ps rest, start =>
     (start + gap, ps) :: rest.cells (start + gap + 1)
 
@@ -277,6 +291,11 @@ def Layout.head : Nat := 2
 /-- The part that holds the slots, one part per slot. -/
 def Layout.slots : Nat := 3
 
+/-- The part of a map that holds every number at its own index, so that the
+length of any selection of its entries lies at a place, where a read and a
+reference find it [MSR-1]. No program writes it. -/
+def Layout.lengths : Nat := 4
+
 /-- Path of a physical slot in machine storage. -/
 def Layout.slotPath (i : Nat) : Path := [Layout.slots, i]
 
@@ -301,8 +320,8 @@ namespace Owned
 
 /-- Capacity is a sizing request. A map has no length or head word. -/
 def emptyMap (capacity : Nat) : Owned :=
-  .agg true 0 (.full .unit (.full (.int 64 false capacity) (.full .unit (.full (.keyed .nil) .nil))))
-
+  .agg true 0 (.full .unit (.full (.int 64 false capacity) (.full .unit
+    (.full (.keyed (.nil false)) (.full (.keyed (.nil true)) .nil)))))
 
 /-- The value `false` or `true` of the prelude's `Bool`, a variant with no
 part. -/
@@ -369,7 +388,7 @@ def Parts.handles : Parts → List ObjId
   | .full v r => Owned.handles v ++ Parts.handles r
 
 def Sparse.handles : Sparse → List ObjId
-  | .nil => []
+  | .nil _ => []
   | .cell _ ps r => Parts.handles ps ++ Sparse.handles r
 end
 
@@ -387,7 +406,7 @@ def Parts.allocations : Parts → Nat
   | .full v r => Owned.allocations v + Parts.allocations r
 
 def Sparse.allocations : Sparse → Nat
-  | .nil => 0
+  | .nil _ => 0
   | .cell _ ps r => Parts.allocations ps + Sparse.allocations r
 end
 

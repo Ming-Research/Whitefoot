@@ -468,34 +468,22 @@ theorem sparse_at {fit : Owned → List Path → Bool} {holes : List Path}
     ∀ (s : Sparse) (start j : Nat), s.fits fit holes start = true →
       (pathsUnder holes (start + j)).contains [] = true ∨
         ∃ w, s.get j = some w ∧ fit w (pathsUnder holes (start + j)) = true
-  | .nil, _, _, _ => .inr ⟨_, rfl, d _⟩
-  | .cell gap ps tail, start, j, h => by
-    simp only [Sparse.fits, Bool.and_eq_true] at h
+  | s, start, j, h => by
     unfold Sparse.get
-    rw [Sparse.find?]
-    split
-    · exact .inr ⟨_, rfl, d _⟩
-    split
-    · rename_i lt eq
-      subst eq
-      have here := h.1
-      simp only [Bool.or_eq_true] at here
-      rcases here with hc | hf
-      · exact .inl hc
-      · right
-        cases ps with
-        | nil => cases hf
-        | full a b => exact ⟨_, rfl, hf⟩
-        | vacant b => exact ⟨_, rfl, hf⟩
-    · rename_i lt ne
-      have r := sparse_at d tail (start + gap + 1) (j - (gap + 1)) h.2
-      have e : start + gap + 1 + (j - (gap + 1)) = start + j := by omega
-      rw [e] at r
-      exact r
+    rw [Sparse.fits_numbers s start h]
+    cases found : s.find? j with
+    | none => exact .inr ⟨_, rfl, d _⟩
+    | some ps =>
+      rcases RowKept.find_of_fits s start h j ps found with free | ⟨ne, fits⟩
+      · exact .inl free
+      · cases ps with
+        | nil => exact absurd rfl ne
+        | vacant _ => exact .inr ⟨_, rfl, fits⟩
+        | full _ _ => exact .inr ⟨_, rfl, fits⟩
 
 /-- A stored entry is smaller than the map's storage. -/
 theorem find_size : ∀ (s : Sparse) (j : Nat) (qs : Parts), s.find? j = some qs → qs.size < s.size
-  | .nil, _, _, h => by simp [Sparse.find?] at h
+  | .nil _, _, _, h => by simp [Sparse.find?] at h
   | .cell gap ps tail, j, qs, h => by
     rw [Sparse.find?] at h
     split at h
@@ -525,7 +513,7 @@ theorem sparse_point {F G : Owned → List Path → Bool} {ps ps' : List Path} :
       ((pathsUnder ps (start + j)).contains [] || F (.agg false 1 qs) (pathsUnder ps (start + j))) = true →
       ((pathsUnder ps' (start + j)).contains [] || G (.agg false 1 qs) (pathsUnder ps' (start + j))) = true) →
     Sparse.fits F ps s start = true → Sparse.fits G ps' s start = true
-  | .nil, _, _, _, _ => rfl
+  | .nil _, _, _, _, h => h
   | .cell gap qs tail, start, vac, ful, h => by
     simp only [Sparse.fits, Bool.and_eq_true] at h ⊢
     refine ⟨?_, sparse_point tail (start + gap + 1) (fun j hj hc => ?_) (fun j q hj hne hc => ?_) h.2⟩
@@ -544,7 +532,7 @@ theorem sparse_point {F G : Owned → List Path → Bool} {ps ps' : List Path} :
 
 theorem get_entry {s : Store} {c : Place} {hp tag cap} {s0 : Sparse} {j : Nat} {w : Owned}
     (hg : s.get? c = some (.owned (.agg hp tag (.full .unit (.full (.int 64 false cap)
-      (.full .unit (.full (.keyed s0) .nil)))))))
+      (.full .unit (.full (.keyed s0) (.full (.keyed (.nil true)) .nil))))))))
     (hw : s0.get j = some w) : s.get? (c.below [Layout.slots, j]) = some (.owned w) := by
   rw [ov_get_path hg]
   simp [Owned.at?, Parts.get?, Layout.slots, hw]

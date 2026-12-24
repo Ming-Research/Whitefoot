@@ -770,13 +770,13 @@ theorem under_fieldless {hp tag} {ps ps' : Parts} {holes : List Path}
     | nil => simp [typeAtPath, elem, partTy, hv, nil] at ht
     | cons j l => simp [typeAtPath, elem, partTy, hv, nil] at ht
 
-/-- The parts of a map: no length word, its capacity, no head word and its
-entries [PRE-1]. -/
+/-- The parts of a map: no length word, its capacity, no head word, its
+entries [PRE-1] and the numbers its selections' lengths read. -/
 def mapParts (cap : Int) (s : Sparse) : Parts :=
-  .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) .nil)))
+  .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) (.full (.keyed (.nil true)) .nil))))
 
 theorem find_size : ∀ (s : Sparse) (j : Nat) (ps : Parts), s.find? j = some ps → ps.size + 1 ≤ s.size
-  | .nil, _, _, h => by simp [Sparse.find?] at h
+  | .nil _, _, _, h => by simp [Sparse.find?] at h
   | .cell gap qs tail, j, ps, h => by
     simp only [Sparse.find?] at h
     simp only [Sparse.size]
@@ -794,7 +794,7 @@ theorem find_of_fits {fit : Owned → List Path → Bool} {holes : List Path} :
     ∀ (s : Sparse) (start : Nat), s.fits fit holes start = true → ∀ j ps, s.find? j = some ps →
       (pathsUnder holes (start + j)).contains [] = true ∨
         (ps ≠ .nil ∧ fit (.agg false 1 ps) (pathsUnder holes (start + j)) = true)
-  | .nil, _, _, j, ps, hj => by simp [Sparse.find?] at hj
+  | .nil _, _, _, j, ps, hj => by simp [Sparse.find?] at hj
   | .cell gap qs tail, start, h, j, ps, hj => by
     simp only [Sparse.fits, Bool.and_eq_true] at h
     simp only [Sparse.find?] at hj
@@ -817,14 +817,14 @@ theorem find_of_fits {fit : Owned → List Path → Bool} {holes : List Path} :
       rwa [show start + gap + 1 + (j - (gap + 1)) = start + j by omega] at this
 
 theorem fits_of_find {fit : Owned → List Path → Bool} {holes : List Path} :
-    ∀ (s : Sparse) (start : Nat), (∀ j ps, s.find? j = some ps →
+    ∀ (s : Sparse) (start : Nat), s.numbers = false → (∀ j ps, s.find? j = some ps →
       (pathsUnder holes (start + j)).contains [] = true ∨
         (ps ≠ .nil ∧ fit (.agg false 1 ps) (pathsUnder holes (start + j)) = true)) →
       s.fits fit holes start = true
-  | .nil, _, _ => rfl
-  | .cell gap qs tail, start, h => by
+  | .nil _, _, entries, _ => Bool.not_eq_true'.mpr entries
+  | .cell gap qs tail, start, entries, h => by
     simp only [Sparse.fits, Bool.and_eq_true]
-    refine ⟨?_, fits_of_find tail _ fun j ps hj => ?_⟩
+    refine ⟨?_, fits_of_find tail _ entries fun j ps hj => ?_⟩
     · have head := h gap qs (by simp [Sparse.find?])
       rcases head with free | ⟨ne, fits⟩
       · exact Bool.or_eq_true_iff.mpr (.inl free)
@@ -851,10 +851,10 @@ def EntryChange (tc : TypeCells Ty) (e : Ty) (below : List Path) (old new : Opti
 theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} {y : Owned}
     (rel : Under tc ty holes (.agg hp tag (mapParts cap s)) y)
     (no : holes.contains [] = false) (elem : tc.elem ty = some e) :
-    ∃ s', y = .agg hp tag (mapParts cap s') ∧
+    ∃ s', y = .agg hp tag (mapParts cap s') ∧ s'.numbers = s.numbers ∧
       ∀ j, EntryChange tc e (pathsUnder (pathsUnder holes Layout.slots) j) (s.find? j) (s'.find? j) := by
   rcases rel with rfl | ⟨l, mem, rest, w, u, ht, edit⟩
-  · exact ⟨s, rfl, fun _ => .inr (.inl rfl)⟩
+  · exact ⟨s, rfl, rfl, fun _ => .inr (.inl rfl)⟩
   rcases l with _ | ⟨i, _ | ⟨j, l⟩⟩
   · rw [List.contains_iff_mem.mpr mem] at no; contradiction
   · simp [typeAtPath, elem] at ht
@@ -872,7 +872,7 @@ theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} 
   obtain ⟨x', set', hx'⟩ := edit_keyed inner
   unfold Sparse.set? at set'
   obtain ⟨pw, hpw, rfl⟩ := Option.map_eq_some_iff.mp set'
-  refine ⟨s.put j pw, ?_, fun k => ?_⟩
+  refine ⟨s.put j pw, ?_, Sparse.numbers_put s j pw, fun k => ?_⟩
   · rw [hy]
     simp [Layout.slots, Parts.set?, mapParts] at set
     subst_vars
@@ -906,9 +906,8 @@ theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} 
         | nil => exact empty (List.append_eq_nil_iff.mp hl).1
         | cons k ks =>
           rw [hl] at edit'
-          obtain ⟨_, _, _, _, _, h1, _, set0, _⟩ := edit_part edit' (fun _ h => by cases h)
-          cases h1
-          simp [Parts.set?] at set0
+          cases s.numbers <;> cases ks <;>
+            simp [Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at edit'
       | some ps =>
         rw [hf] at get
         cases ps with
@@ -931,7 +930,7 @@ theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} 
     obtain ⟨qs, rfl⟩ := shape
     have packed : pw = some qs ∧ qs ≠ .nil := by
       cases qs with
-      | nil => simp [Sparse.pack] at hpw
+      | nil => cases kind : s.numbers <;> simp [Sparse.pack, Sparse.absent, kind] at hpw
       | vacant r =>
         simp only [Sparse.pack, Option.some.injEq] at hpw
         exact ⟨hpw.symm, by simp⟩
@@ -1009,7 +1008,7 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
               split at body
               · first | exact ⟨_, _, rfl⟩ | (refine ⟨_, _, ?_⟩; assumption)
               · contradiction
-            obtain ⟨s', hy, children⟩ := map_edit (hp := hp) (tag := tag) (cap := cap) (s := s) rel no he
+            obtain ⟨s', hy, kind, children⟩ := map_edit (hp := hp) (tag := tag) (cap := cap) (s := s) rel no he
             cases hy
             simp only [mapParts, Bool.and_eq_true, decide_eq_true_eq] at body ⊢
             simp [Owned.size, Parts.size, mapParts] at fuel
@@ -1020,7 +1019,7 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
               intro j ps hj
               have := find_of_fits s 0 body.2 j ps hj
               rwa [Nat.zero_add] at this
-            refine fits_of_find s' 0 fun j qs hq => ?_
+            refine fits_of_find s' 0 (kind.trans (Sparse.fits_numbers s 0 body.2)) fun j qs hq => ?_
             rw [Nat.zero_add]
             have small : (Owned.agg false 1 qs).size < k := by
               have := find_size s' j qs hq

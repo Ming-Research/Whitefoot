@@ -990,15 +990,21 @@ def Family.Holds (T : Owned → Prop) : Family → Option Held → Prop
   | .op _ _, _ => False
   | .mark _, _ => True
 
-/-- Whether a read gives a keyed component. -/
-def keyedRead : Option Held → Bool
-  | some (.owned (.keyed _)) => true
-  | _ => false
+/-- The default of the keyed component a read gives (`Sparse.numbers`). -/
+def keyedRead : Option Held → Option Bool
+  | some (.owned (.keyed s)) => some s.numbers
+  | _ => none
 
-/-- Whether the last step of a place selects into a keyed component. Such
-an entry holds only `Option` values [PRE-1]. -/
-def Store.selectsEntry (s : Store) (p : Place) : Bool :=
-  !p.path.isEmpty && keyedRead (s.get? ⟨p.root, p.path.dropLast⟩)
+/-- The default of the keyed component the last step of a place selects into,
+where it selects into one. -/
+def Store.selectsEntry (s : Store) (p : Place) : Option Bool :=
+  if p.path.isEmpty then none else keyedRead (s.get? ⟨p.root, p.path.dropLast⟩)
+
+/-- Whether the component a place selects into takes a value there: a map's
+entry holds only `Option` values [PRE-1]. -/
+def Store.takesAt (s : Store) (p : Place) (v : Owned) : Bool :=
+  (s.selectsEntry p).all fun numbers =>
+    (Sparse.pack numbers (p.path.getLast?.getD 0) (some v)).isSome
 
 /-- The type of a pending reduction target at its reached address.
 A map entry has type Option<V> [PRE-1, OP-4]. This constrains the values
@@ -1009,7 +1015,7 @@ def Cell.EntryTypeAtJoin {C P : Type} [Code C P] (c : C) (env : Env) (m : Machin
   ∀ (u : Machine P) (st : Strand P) (ids : List StrandId),
     PassesThrough c env m u → u.strand? starter.id = some st →
     st.frames = starter.frames → st.reach = starter.reach → st.mode = .joining ids cells next →
-    u.store.selectsEntry (st.reached cl.cell) = true → ∀ v, T v → ∃ e, Sparse.pack (some v) = some e
+    ∀ v, T v → u.store.takesAt (st.reached cl.cell) v = true
 
 /-- Every cell a site lists, at each site the execution reaching `m` passes,
 is of a lawful family at its type's values `T cl.cell` and holds, as the

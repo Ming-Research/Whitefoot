@@ -10343,7 +10343,7 @@ refuse a content the store's part took, so no place a path names lies directly
 in a map (`Owned.partAt`). -/
 namespace Entry
 
-def map : Owned := .keyed .nil
+def map : Owned := .keyed (.nil false)
 
 #guard (map.setAt [0] none).isSome && (map.setAt [0] (some (.agg false 1 (Parts.ofList [some (u 1)])))).isSome
 #guard (map.setAt [0] (some (u 1))).isNone && !map.partAt [0]

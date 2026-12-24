@@ -1212,7 +1212,7 @@ def Parts.size : Parts → Nat
   | .full v r => Owned.size v + Parts.size r + 1
 
 def Sparse.size : Sparse → Nat
-  | .nil => 0
+  | .nil _ => 0
   | .cell _ ps r => Parts.size ps + Sparse.size r + 1
 end
 
@@ -1234,41 +1234,62 @@ def slotsFitF (fit : Owned → List Path → Bool) (ps : List Path) : Nat → Pa
   | j, .full w rest =>
     ((pathsUnder ps j).contains [] || fit w (pathsUnder ps j)) && slotsFitF fit ps (j + 1) rest
 
-/-- The implicit default is checked once by the map case of fitsF.
+/-- The implicit default is None, which the map case of fitsF checks once.
 Only a pending destination can exempt a stored entry or its payload. -/
 def Sparse.fits (fit : Owned → List Path → Bool) (holes : List Path) : Sparse → Nat → Bool
-  | .nil, _ => true
+  | .nil numbers, _ => !numbers
   | .cell gap ps tail, start =>
     let below := pathsUnder holes (start + gap)
     (below.contains [] || (match ps with
       | .nil => false
       | _ => fit (.agg false 1 ps) below)) && fits fit holes tail (start + gap + 1)
 
+theorem Sparse.fits_numbers {fit : Owned → List Path → Bool} {holes : List Path} :
+    ∀ (s : Sparse) (start : Nat), s.fits fit holes start = true → s.numbers = false
+  | .nil _, _, h => Bool.not_eq_true'.mp h
+  | .cell _ _ tail, _, h => fits_numbers tail _ (Bool.and_eq_true_iff.mp h).2
+
+/-- What an entry that is stored fits. -/
+theorem Sparse.fits_find {fit : Owned → List Path → Bool} :
+    ∀ (s : Sparse) (start i : Nat) (ps : Parts), s.fits fit [] start = true → s.find? i = some ps →
+      ps ≠ .nil ∧ fit (.agg false 1 ps) [] = true
+  | .nil _, _, _, _, _, found => by cases found
+  | .cell gap qs tail, start, i, ps, h, found => by
+    simp only [Sparse.fits, pathsUnder, List.filterMap_nil,
+      show ([] : List Path).contains [] = false from rfl, Bool.false_or, Bool.and_eq_true] at h
+    rw [Sparse.find?] at found
+    split at found
+    · cases found
+    split at found
+    · cases found
+      cases ps with
+      | nil => cases h.1
+      | vacant | full => exact ⟨by simp, h.1⟩
+    · exact Sparse.fits_find tail (start + gap + 1) _ ps h.2 found
+
 /-- A complete map checks every logical entry, including each key outside
 the finite support. A vacant cell cannot be hidden by the default. -/
 theorem Sparse.fits_get {fit : Owned → List Path → Bool}
     (d : fit (.agg false 0 .nil) [] = true) :
     ∀ (s : Sparse) (start i : Nat), s.fits fit [] start = true →
-      ∃ v, s.get i = some v ∧ fit v [] = true
-  | .nil, _, _, _ => ⟨_, rfl, d⟩
-  | .cell gap ps tail, start, i, h => by
-    simp only [Sparse.fits, pathsUnder, List.filterMap_nil,
-      show ([] : List Path).contains [] = false from rfl, Bool.false_or, Bool.and_eq_true] at h
-    unfold Sparse.get
-    rw [Sparse.find?]
-    split
-    · exact ⟨_, rfl, d⟩
-    split
-    · cases ps with
-      | nil => cases h.1
-      | vacant | full => exact ⟨_, rfl, h.1⟩
-    · exact Sparse.fits_get d tail (start + gap + 1) _ h.2
+      ∃ v, s.get i = some v ∧ fit v [] = true := by
+  intro s start i h
+  unfold Sparse.get
+  rw [Sparse.fits_numbers s start h]
+  cases found : s.find? i with
+  | none => exact ⟨_, rfl, d⟩
+  | some ps =>
+    obtain ⟨ne, fits⟩ := Sparse.fits_find s start i ps h found
+    cases ps with
+    | nil => exact absurd rfl ne
+    | vacant | full => exact ⟨_, rfl, fits⟩
 
 /-- Whether a value has the shape of type `t`, over the parts the derived
 walk visits, but at the machine paths `ps` under it, which may hold anything
 or nothing: a primitive holds a scalar, a type that names an object a handle,
 a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose
-initialized slots fit its element type, an enum the payload fields of the
+initialized slots fit its element type, or a map whose entries do and whose
+lengths are as it was made with (`Layout.lengths`), an enum the payload fields of the
 variant its discriminant selects, and a struct its fields, each part present
 and fitting its type. Within a storage only a slot's path, or a path under
 a slot, exempts: a path at the slots component or at a descriptor word
@@ -1292,7 +1313,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
          let sl := pathsUnder ps Layout.slots
          if tc.keyed t then
            match parts with
-           | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) .nil))) =>
+           | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) (.full (.keyed (.nil true)) .nil)))) =>
              decide (0 ≤ cap) && fitsF tc n e (.agg false 0 .nil) [] &&
                Sparse.fits (fitsF tc n e) sl s 0
            | _ => false

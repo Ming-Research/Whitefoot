@@ -84,7 +84,7 @@ def walkF (tc : TypeCells Ty) : Nat → Ty → Owned → List ObjId
       match tc.elem t with
       | some e =>
         match ps with
-        | .full .unit (.full (.int 64 false _) (.full .unit (.full (.keyed s) .nil))) =>
+        | .full .unit (.full (.int 64 false _) (.full .unit (.full (.keyed s) (.full (.keyed _) .nil)))) =>
           Sparse.walk tc.entryOrder (walkF tc n e) s
         | .full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head) (.full (.agg _ _ slots) _))) =>
           let sub := tc.subscript t

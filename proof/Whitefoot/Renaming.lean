@@ -50,7 +50,7 @@ def Parts.renameStrands (f : StrandId → StrandId) : Parts → Parts
   | .full v r => .full (Owned.renameStrands f v) (Parts.renameStrands f r)
 
 def Sparse.renameStrands (f : StrandId → StrandId) : Sparse → Sparse
-  | .nil => .nil
+  | .nil b => .nil b
   | .cell g ps r => .cell g (Parts.renameStrands f ps) (Sparse.renameStrands f r)
 end
 
@@ -75,7 +75,7 @@ theorem Parts.renameStrands_cancel {f g : StrandId → StrandId} (h : ∀ s, g (
 
 theorem Sparse.renameStrands_cancel {f g : StrandId → StrandId} (h : ∀ s, g (f s) = s) :
     ∀ s : Sparse, Sparse.renameStrands g (Sparse.renameStrands f s) = s
-  | .nil => by simp only [Sparse.renameStrands]
+  | .nil _ => by simp only [Sparse.renameStrands]
   | .cell _ ps r => by
     simp only [Sparse.renameStrands, Parts.renameStrands_cancel h ps, Sparse.renameStrands_cancel h r]
 end
