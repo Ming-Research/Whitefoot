@@ -60,6 +60,14 @@ fn a_contract_reads_the_element_at_a_multiple_and_at_a_difference() {
             Rejected("REL-6", "[at]"),
         ));
     }
+    // A sum of a narrower type, converted to the subscript's.
+    let wide = "  define at = cvt::<u8, u64>(sum);\n";
+    for (name, sum) in [("twice", "i * 2_u8"), ("a difference", "10_u8 - i")] {
+        for (bound, expected) in [("at", Accepted), ("8_u64", Rejected("REL-6", "[at]"))] {
+            let contract = format!("  define sum = {sum};\n{wide}  requires {bound} < rows^.len;\n{read}");
+            programs.push((format!("{name} converted, {bound} bounded"), probe(&contract, "").replace("i: u64", "i: u8"), expected));
+        }
+    }
     let programs = programs.iter().map(|(name, items, expected)| (name.as_str(), items.clone(), *expected)).collect::<Vec<_>>();
     assert_verdicts(&programs);
 }
@@ -131,7 +139,7 @@ const NODES: &str = "public struct Node {\n  public readonly count: u64;\n  publ
 /// A loop to `end` whose body is `body`, in a function of the row `row`.
 fn looped(row: &str, bounds: &str, end: &str, body: &str) -> String {
     format!(
-        "fn probe(nodes: &[Node], b: &[u8], a: &[Slots<u8, 8>], c: &[Slots<u8, 8>], i: u64) -> r: u64 {row} contract {{\n{bounds}}} {{\n  let n = 0_u64;\n  for (k in 0_u64..{end}) {{\n{body}    set n = n +wrap 1_u64;\n  }}\n  return n;\n}}\n"
+        "fn probe(nodes: &[Node], b: &[u8], a: &[Slots<u8, 8>], c: &[Slots<u8, 8>], d: &[u64], i: u64) -> r: u64 {row} contract {{\n{bounds}}} {{\n  let n = 0_u64;\n  for (k in 0_u64..{end}) {{\n{body}    set n = n +wrap 1_u64;\n  }}\n  return n;\n}}\n"
     )
 }
 
@@ -149,7 +157,11 @@ fn a_counted_endpoint_is_any_value_under_the_draft_rules() {
         ("reads(nodes[i].tag)", bounds, "nodes^[i].tag", "", true),
         ("reads(b.len), reads(a)", bounds, "a^[b^.len].len", below, true),
         ("reads(a), reads(c[i].len)", bounds, "a^[c^[i].len].len", "", true),
+        ("reads(d[i])", "  requires i < d^.len;\n", "d^[i]", "", true),
+        ("reads(d), reads(b.len)", "  requires b^.len < d^.len;\n", "d^[b^.len]", "", true),
         ("reads(nodes), reads(b.len)", "  requires i < c^.len;\n", "nodes^[b^.len].count", "", false),
+        ("reads(d[i])", "  requires i < c^.len;\n", "d^[i]", "", false),
+        ("reads(d), reads(b.len)", "  requires i < d^.len;\n", "d^[b^.len]", "", false),
         ("reads(a), reads(c[i].len)", "  requires i < c^.len;\n", "a^[c^[i].len].len", "", false),
         ("reads(b.len), reads(a), reads(c[i].len)", bounds, "a^[c^[i].len].len", below, false),
     ] {
