@@ -454,6 +454,11 @@ open Classical in
 /-- Whether both lists of events use an object. -/
 noncomputable def shares (l l' : List Event) (o : ObjId) : Bool := decide (Both l l' o)
 
+open Classical in
+theorem shares_iff {l l' : List Event} {o : ObjId} : shares l l' o = true ↔ Both l l' o := by
+  unfold shares
+  exact decide_eq_true_iff
+
 /-- Two steps of one machine whose labels let them be exchanged are taken in
 either order, to machines alike but for the ends of life owed of the objects
 both use. -/
@@ -473,11 +478,11 @@ theorem square (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStrand
   obtain ⟨besideB, useB⟩ := beside_of (n := x) reach ha (.inl ⟨rfl, rfl⟩) hb liveB
     (DrainedLabel.mayExchange_iff.mp may).1
   obtain ⟨y', A⟩ := carry frame premises besideA useA (O := shares (stepEvents m x) (stepEvents m w))
-    (fun o h => decide_eq_true h) fun i hi => by
+    (fun _ h => shares_iff.mpr h) fun i hi => by
       rw [turn i (by omega), hostDone_step reach hb, Nat.add_assoc,
         turn (((stepEvents m w).filter Event.host).length + i) (by omega)]
   obtain ⟨y, B⟩ := carry frame premises besideB useB (O := shares (stepEvents m x) (stepEvents m w))
-    (fun o h => decide_eq_true h.symm) fun i hi => by
+    (fun _ h => shares_iff.mpr h.symm) fun i hi => by
       rw [turn i (by omega), hostDone_step reach ha, Nat.add_assoc,
         turn (((stepEvents m x).filter Event.host).length + i) (by omega)]
   exact ⟨useA, y, y', A, B, closes stay A B (fun _ => Eq.refl _) (fun _ _ h => Eq.symm h) besideA.ne besideA.apart
@@ -540,7 +545,8 @@ theorem exchange (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStra
   have reachX := reach.tail ha
   obtain ⟨w, S⟩ := taken_before frame premises reach ha hb liveB (DrainedLabel.mayExchange_iff.mp may).1
   have may' : (⟨stepLabelOf m x a, lastSharedEnds m x⟩ : DrainedLabel).MayExchange
-      ⟨stepLabelOf m w b, lastSharedEnds x y⟩ := may.congr (.refl _) ⟨S.label.symm, rfl⟩
+      ⟨stepLabelOf m w b, lastSharedEnds x y⟩ := DrainedLabel.MayExchange.congr
+    (x := drainedLabelOf m x a) (y := drainedLabelOf x y b) (.refl _) ⟨S.label.symm, rfl⟩ may
   have hosts := hosts_alike S.events
   obtain ⟨use, y₂, y', A, B, al⟩ := square frame stay premises reach ha S.stepN liveA liveB may' fun i hi => by
     by_cases first : i < ((stepEvents m x).filter Event.host).length
@@ -565,7 +571,7 @@ theorem exchange (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStra
     fun o both ob look => pos o both.symm ob ((al.objects o).trans look)
   exact ⟨w, y', S.stepN, A.stepN, ⟨S.label, lastB.symm⟩, ⟨A.label, lastA⟩, S.ended,
     sameOwners premises (reachX.tail hb) (A.reachN.tail A.stepN) al
-      fun o ob hO look shared => pos o (of_decide_eq_true hO) ob look shared⟩
+      fun o ob hO look shared => pos o (shares_iff.mp hO) ob look shared⟩
 
 /-- The first half of `DrainedStepsPass`, of steps of machines an execution
 reaches. -/
