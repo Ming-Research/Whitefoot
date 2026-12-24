@@ -1,0 +1,116 @@
+name: tmp-1940-probe2
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe the self-test's release wait against real delays and a poll count
+        env:
+          PROBE_DIR: ${{ runner.temp }}/probe2
+        run: |
+          set +e
+          set -u
+          P=$PROBE_DIR
+          rm -rf "$P"
+          mkdir -p "$P"
+          # Two copies of the script under test, built from one text. unmod is
+          # the script as it is, plus a hook that delays the release by
+          # PROBE_DELAY real seconds and can withhold it. cand also lifts the
+          # poll limit of the release wait only (status waits keep 500 polls).
+          python3 -I - "$P" <<'PY'
+          import os, re, sys
+          root = sys.argv[1]
+          base = open('.github/host-toolchain.sh').read().split('\n')
+          assert base[237] == 'attempts=0', base[237]
+          assert base[240] == '    if [ "$attempts" -ge 500 ] || [ ! -d "${1%/*}" ]; then', base[240]
+          assert base[266] == '    : > "$HOST_TOOLCHAIN_DIR/release" || exit 1', base[266]
+          for name, candidate in (('unmod', False), ('cand', True)):
+              lines = list(base)
+              lines[266] = ('    "$TOOLCHAIN_TEST_NATIVE_SLEEP" "$PROBE_DELAY" || exit 1; '
+                            '/usr/bin/date +%s%N >> "$PROBE_OUT"; '
+                            'if [ -z "${PROBE_WITHHOLD:-}" ]; then : > "$HOST_TOOLCHAIN_DIR/release" || exit 1; fi')
+              if candidate:
+                  lines[240] = '    if [ "$attempts" -ge "$limit" ] || [ ! -d "${1%/*}" ]; then'
+              lines.insert(238, 'case "$1" in */release) /usr/bin/date +%s%N >> "$PROBE_OUT" ;; esac')
+              if candidate:
+                  lines.insert(238, 'limit=500; case "$1" in */release) limit=500000 ;; esac')
+              text = '\n'.join(lines)
+              d = os.path.join(root, name)
+              os.makedirs(d, exist_ok=True)
+              path = os.path.join(d, 'host-toolchain.sh')
+              with open(path, 'w') as f:
+                  f.write(text)
+              os.chmod(path, 0o755)
+              with open(os.path.join(d, 'llvm-major'), 'w') as f:
+                  f.write(open('.github/llvm-major').read())
+              m = re.search(r"cat > \"\$work/timing/await-file\" <<'EOF' \|\| return 1\n(.*?)\nEOF\n", text, re.S)
+              assert m, name
+              with open(os.path.join(d, 'await-file'), 'w') as f:
+                  f.write(m.group(1) + '\n')
+          PY
+          cat > "$P/count-sleep" <<'SH'
+          #!/bin/sh
+          n=$(cat "$PROBE_COUNT" 2>/dev/null || echo 0)
+          n=$((n + 1))
+          echo "$n" > "$PROBE_COUNT"
+          if [ "$n" -ge 600 ]; then : > "$PROBE_TARGET"; fi
+          exit 0
+          SH
+          chmod +x "$P/count-sleep"
+          run_case() {
+            name=$1; dir=$2; delay=$3; withheld=${4:-}
+            out=$P/$name.out; times=$P/$name.times
+            rm -f "$times"
+            if [ -n "$withheld" ]; then PROBE_WITHHOLD=1; else PROBE_WITHHOLD=; fi
+            export PROBE_WITHHOLD
+            s=$(date +%s)
+            PROBE_DELAY=$delay PROBE_OUT=$times sh "$P/$dir/host-toolchain.sh" --self-test > "$out" 2>&1
+            code=$?
+            e=$(date +%s)
+            gap=$(awk 'NR==1{a=$1} NR==2{b=$1} END{ if (NR>=2) printf "%.0f", (b-a)/1000000; else printf "none" }' "$times" 2>/dev/null)
+            echo "== $name copy=$dir delay=${delay}s withheld=${withheld:-no}: exit=$code seconds=$((e - s)) installer-to-release-ms=$gap"
+            head -c 3000 "$out"
+            echo
+          }
+          echo "== A: unmodified script, release delayed by real seconds"
+          run_case A-unmod-0 unmod 0
+          run_case A-unmod-4 unmod 4
+          run_case A-unmod-6 unmod 6
+          run_case A-unmod-8 unmod 8
+          echo "== B: release wait not bounded by polls, release delayed"
+          run_case B-cand-0 cand 0
+          run_case B-cand-8 cand 8
+          run_case B-cand-12 cand 12
+          echo "== C: release never given"
+          run_case C-unmod-withheld unmod 0 withheld
+          run_case C-cand-withheld cand 0 withheld
+          echo "== D: release made at poll 600 with no real sleep"
+          for dir in unmod cand; do
+            rm -rf "$P/d-$dir"; mkdir -p "$P/d-$dir/rel"
+            PROBE_COUNT=$P/d-$dir/count PROBE_TARGET=$P/d-$dir/rel/release PROBE_OUT=$P/d-$dir/times PROBE_DELAY=0 \
+              TOOLCHAIN_TEST_NATIVE_SLEEP=$P/count-sleep \
+              sh "$P/$dir/await-file" "$P/d-$dir/rel/release" > "$P/d-$dir/out" 2>&1
+            code=$?
+            echo "== D $dir exit=$code polls=$(cat "$P/d-$dir/count")"
+            cat "$P/d-$dir/out"
+          done
+          echo "== E: plain self-test wall time, three runs each"
+          for dir in unmod cand; do
+            for i in 1 2 3; do
+              s=$(date +%s%N)
+              PROBE_DELAY=0 PROBE_OUT=$P/plain-$dir-$i.times sh "$P/$dir/host-toolchain.sh" --self-test > "$P/plain-$dir-$i.out" 2>&1
+              c=$?
+              e=$(date +%s%N)
+              echo "plain $dir run $i exit=$c ms=$(( (e - s) / 1000000 ))"
+            done
+          done
+          exit 0
