@@ -60,8 +60,9 @@ end DroppedWrite
 `grow` reads an element through `a` and adds one through `b`: its row is
 `reads(a[i]), writes(b.next), writes(b.len)`. A call passes one window for
 both, and the state proves `i < w.len`. A measure overlaps no slot [WIN-2], and
-the new element's slot is no other's, so chapter 9 accepts. In the store the
-lookup of element `i` reads the word the length is in.
+the new element's slot is no other's, so both accept. In the store the
+lookup of element `i` reads the word the length is in, which takes no part in
+the comparison (`ComparedPart.compatible`).
 
 The two agree to refuse once the row also reads `a.len`, as the row of a
 function does that proves the bound from the length. -/
@@ -127,8 +128,7 @@ def judged (below : Bool) : OverlapAt FTy :=
 #guard (eff5Check (judged false) (grow false) call).isSome
 #guard (eff5Check (judged true) (grow true) call).isSome
 #guard !apart true
--- The two views differ.
-#guard !apart false
+#guard apart false
 
 /-! In `grow`, `place_back(window: &b, ..)` writes both places in one row. The
 write of the length is not apart from what `a` protects. -/
