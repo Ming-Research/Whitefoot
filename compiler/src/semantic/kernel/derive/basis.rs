@@ -262,8 +262,8 @@ impl Basis {
             ids.push(id);
         }
         let mut holding = HashMap::new();
-        for id in 0..terms.terms.len() {
-            if let Some(rests) = constant(state, constants, &Tags::default(), &terms.terms[id])? {
+        for (id, term) in terms.terms.iter().enumerate() {
+            if let Some(rests) = constant(state, constants, &Tags::default(), term)? {
                 holding.insert(id, rests);
             }
         }
