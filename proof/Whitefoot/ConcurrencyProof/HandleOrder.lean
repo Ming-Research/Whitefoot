@@ -84,7 +84,7 @@ theorem live_of_there {ob : Obj} (found : m.obj? o = some ob) (live : ob.live = 
 theorem origin (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
     (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e) (uses : e.kind.usesObject o = true) :
     ∃ s x before, src = .strand s ∧ m.strand? s = some x ∧
-      At c m x (fun o => m'.obj? o ≠ none) before e.kind ∧
+      At c m x (fun o => FirstHandle m' o) before e.kind ∧
       (∀ k ∈ before, ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ l < j ∧ m'.trace[l]? = some d ∧
         d.kind = k) ∧
       (∀ (l : Nat) (d : Event), m.trace.size ≤ l → l < j → m'.trace[l]? = some d → d.kind ∈ before) ∧
@@ -105,16 +105,23 @@ theorem create_uses (o : ObjId) : (EvKind.create o).usesObject o = true := by
 theorem life_uses (o : ObjId) (b : Bool) : (EvKind.endOfLife o b).usesObject o = true := by
   simp [EvKind.usesObject, EvKind.objectUse]
 
-/-- A step creates an object that has no record, and leaves it one. -/
-theorem create_new (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
+/-- A step creates an object that has no record, and leaves it one handle, at a
+place. -/
+theorem create_born (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
     (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e) (made : e.kind = .create o) :
-    m.obj? o = none ∧ m'.obj? o ≠ none := by
+    m.obj? o = none ∧ FirstHandle m' o := by
   obtain ⟨_, _, _, _, _, here, _⟩ := origin (o := o) reach step low hj (by rw [made]; exact create_uses o)
   have from' := here.src
   rw [made] at from'
   cases from' with
   | idle h => exact absurd rfl (idle_not_create h o)
   | create fresh there => exact ⟨fresh, there⟩
+
+/-- A step creates an object that has no record, and leaves it one. -/
+theorem create_new (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
+    (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e) (made : e.kind = .create o) :
+    m.obj? o = none ∧ m'.obj? o ≠ none :=
+  (create_born reach step low hj made).imp id FirstHandle.there
 
 /-- No event of its step creates an object before a creation, and a creation
 is a leading use. -/

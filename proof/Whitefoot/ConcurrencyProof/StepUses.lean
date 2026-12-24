@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.ChildQueue
+import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.ConcurrencyProof.WordAccess
 
 /-! # What each use of an object in a step comes from (#1931)
@@ -486,7 +487,7 @@ inductive Src (c : C) (m : Machine P) (x : Strand P) (known : ObjId → Prop) (b
     EvKind → Prop
   | idle {k : EvKind} (h : Idle k) (state : ∀ a, k = .access a → ∀ o, a.place.root = .state o →
       o ∈ x.reach.writeHolding ∨ ∃ i rest, x.pending = .endOfLife i (some a.place) :: rest)
-      (join : ∀ i, k = .join i → x.mode.joins i = true) : Src c m x known before k
+      (join : ∀ i, k = .join i → x.pending = [] ∧ x.mode.joins i = true) : Src c m x known before k
   | row {f callers store evs ctl prior a rest} (ran : Ran c m x f callers store evs ctl)
       (split : RowEvent.accesses evs = prior ++ a :: rest) (seen : ∀ b ∈ prior, .access b ∈ before) :
       Src c m x known before (.access a)
@@ -674,30 +675,48 @@ theorem obj?_write {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWrite
   rw [HeldLive.obj?_emit]
   rfl
 
+/-- Object `o` has its one first handle, at a place. -/
+def FirstHandle (m : Machine P) (o : ObjId) : Prop :=
+  ∃ (ob : Obj) (p : Place), m.obj? o = some ob ∧ ob.handles = 1 ∧ ob.live = true ∧
+    m.store.get? p = some (.owned (.handle o))
+
+theorem FirstHandle.there {o : ObjId} (h : FirstHandle m o) : m.obj? o ≠ none := by
+  obtain ⟨_, _, found, _⟩ := h
+  rw [found]
+  simp
+
 /-- The events of a creation. -/
 theorem creation {hs : List ObjId} {o : ObjId} {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned}
-    {dest : Place} (recs : m.record = true) (ok : Kernel.create m s hs o kind walk value dest = .ok n) :
+    {dest : Place} (recs : m.record = true) (absent : m.obj? o = none)
+    (ok : Kernel.create m s hs o kind walk value dest = .ok n) :
     (∃ u : Machine P, Lists m u [.create o, .access { kind := .write, place := ⟨kind.root o, []⟩ }] ∧
-      Adds (Kept hs) u n) ∧ n.obj? o ≠ none := by
+      Adds (Kept hs) u n) ∧ FirstHandle n o := by
   unfold Kernel.create at ok
   dsimp only at ok
   refine ⟨⟨_, Lists.same (m := m) (Lists.emit
     ({ m with
         store := m.store.setRoot (kind.root o) (some (.owned value))
         objects := m.objects ++ [(o, { kind, handles := 1 })]
-        walks := m.walks ++ [(o, walk)] } : Machine P) s _ recs) rfl, write (.refl _) (fun _ g => g) ok⟩, ?_⟩
-  rw [obj?_write ok, HeldLive.obj?_emit]
-  unfold Machine.obj?
-  intro none
-  have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) (o, { kind, handles := 1 })
-    (List.mem_append_right _ (List.mem_singleton.mpr rfl))
-  simp at no
+        walks := m.walks ++ [(o, walk)] } : Machine P) s _ recs) rfl, write (.refl _) (fun _ g => g) ok⟩,
+    { kind, handles := 1 }, dest, ?_, rfl, rfl, ?_⟩
+  · rw [obj?_write ok, HeldLive.obj?_emit]
+    unfold Machine.obj? at absent ⊢
+    have no := Option.map_eq_none_iff.mp absent
+    show Option.map _ (List.find? _ (m.objects ++ [(o, _)])) = _
+    rw [List.find?_append, no]
+    simp
+  · simp only [lifecycleWrite] at ok
+    split at ok <;> try contradiction
+    rename_i put
+    cases ok
+    rw [Machine.emit_store]
+    exact StateProof.get?_put_self put
 
 /-- A row and its control. -/
 theorem rowPath {es : List Effect} (recs : m.record = true)
     (fresh : ∀ o, m.obj? (o, (m.counts o).creations) = none) (owes : x.pending = []) (mode : x.mode = .run)
     (raw : rowStep c env m { x with steps := x.steps + 1 } = .next n es) :
-    Path (At c m x fun o => n.obj? o ≠ none) m n := by
+    Path (At c m x fun o => FirstHandle n o) m n := by
   unfold rowStep at raw
   split at raw
   · cases raw
@@ -730,11 +749,15 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
     split at raw <;> try contradiction
     rename_i made
     cases raw
-    obtain ⟨⟨v, first, more⟩, there⟩ := creation rec' made
-    refine (lists.trans first).after ((more.counts _ _).set _) ?_ fun _ _ _ hk => At.idle (c := c) hk
     have absent : m.obj? (f.origin, (u.counts f.origin).creations) = none := by
       rw [counts]
       exact fresh _
+    have absent' : u.obj? (f.origin, (u.counts f.origin).creations) = none := by
+      have same := handles (f.origin, (u.counts f.origin).creations)
+      rw [absent] at same
+      exact Option.map_eq_none_iff.mp same
+    obtain ⟨⟨v, first, more⟩, there⟩ := creation rec' absent' made
+    refine (lists.trans first).after ((more.counts _ _).set _) ?_ fun _ _ _ hk => At.idle (c := c) hk
     intro pre k post split
     rcases List.append_eq_append_iff.mp split with ⟨mid, left, right⟩ | ⟨mid, left, right⟩
     · subst left
@@ -947,7 +970,7 @@ theorem atomicPath {es : List Effect} {st : Strand P} {o : ObjId} {h : Atomic} {
 theorem strandPath {es : List Effect} (recs : m.record = true) (hs : m.strand? s = some x)
     (fresh : ∀ o, m.obj? (o, (m.counts o).creations) = none)
     (queue : ∀ o r, .endOfLife o (some r) ∈ x.pending → (∀ t, r.root ≠ .frozen t) ∧ ∀ t, r.root ≠ .word t)
-    (raw : stepStrand c env m s = .next n es) : Path (At c m x fun o => n.obj? o ≠ none) m n := by
+    (raw : stepStrand c env m s = .next n es) : Path (At c m x fun o => FirstHandle n o) m n := by
   obtain ⟨hend, ⟨y, look, active⟩, room⟩ := stepStrand_next_shape raw
   obtain rfl : x = y := Option.some.inj (hs.symm.trans look)
   cases hp : x.pending with
@@ -998,7 +1021,7 @@ theorem strandPath {es : List Effect} (recs : m.record = true) (hs : m.strand? s
         · refine ⟨.idle (fun _ => rfl) (fun _ e => nomatch e) ?_, .inl fun _ => rfl⟩
           rintro _ ⟨⟩
           rw [hm]
-          exact List.contains_iff_mem.mpr hi
+          exact ⟨hp, List.contains_iff_mem.mpr hi⟩
 
 /-- The host's production. -/
 theorem produced (ok : produceStep env m s = some n) :
@@ -1031,7 +1054,7 @@ strand's, or its events use no object, and access the state only of an object
 that the strand it concerns has a statement on. -/
 theorem sources {src : StepSource} (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m src = some n) :
-    (∃ s x, src = .strand s ∧ m.strand? s = some x ∧ Path (At c m x fun o => n.obj? o ≠ none) m n) ∨
+    (∃ s x, src = .strand s ∧ m.strand? s = some x ∧ Path (At c m x fun o => FirstHandle n o) m n) ∨
       ∃ hs : List ObjId, (∀ o ∈ hs, ∃ x, m.strand? src.concerns = some x ∧ o ∈ x.reach.writeHolding) ∧
         Adds (Kept hs) m n := by
   have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record

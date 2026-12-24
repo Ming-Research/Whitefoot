@@ -120,7 +120,7 @@ inductive StateUse (u n : Machine P) (src : StepSource) (o : ObjId) (a : Access)
   | test {x : Strand P} {h : Atomic} {seen : List (Held × Nat)} {next : P}
       (look : u.strand? src.concerns = some x) (mode : x.mode = .atomic o h seen next) (reads : a.kind = .read)
       (alone : ∀ z ∈ u.strands, z.id ≠ src.concerns → o ∉ z.holding)
-  | over (owes : Owing u src o)
+  | over (owes : Owing u src o) (shared : ∃ ob, u.obj? o = some ob ∧ ob.kind = .shared)
 
 theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n)
     (receives : Receives u) (he : e ∈ stepEvents u n) (kind : e.kind = .access a) (root : a.place.root = .state o) :
@@ -159,14 +159,14 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
       · subst eq
         obtain ⟨k, rfl⟩ := named root
         rw [k] at owes
-        exact .over ⟨_, x, rfl, look, .release owes found dead⟩
+        exact .over ⟨_, x, rfl, look, .release owes found dead⟩ ⟨b, found, k⟩
       · exact .held look (ChildWrites.writeHolding_sub (admitted_state adm root))
     | emptied kind' after =>
       obtain ⟨l, d, low', _, hd, dk⟩ := seen _ after
-      obtain ⟨_, rfl⟩ := named root
+      obtain ⟨k, rfl⟩ := named root
       obtain ⟨s', x', r, rest, ob, eq, look', owes, found, live⟩ := life_new reach step low' hd dk
       cases eq
-      exact .over ⟨_, x', rfl, look', .life owes found live⟩
+      exact .over ⟨_, x', rfl, look', .life owes found live⟩ ⟨_, kind', k⟩
   · rw [StepCounts.stepEvents_append tr] at he
     obtain ⟨x, look, mem⟩ := owner o ((each e he).2.1 a kind o root)
     exact .held look (ChildWrites.writeHolding_sub mem)
@@ -251,7 +251,7 @@ theorem objectUse (moves : HandlesMove) (reach : Reaches c env (Machine.start c)
     exact .counts (.inr (.inl rfl)) (root_counted rows.2.2.2.1.2)
   | create fresh there =>
     obtain rfl := named rfl
-    exact .made rfl fresh there
+    exact .made rfl fresh there.there
   | effect mode =>
     have eq := named rfl
     have holds : HeldLive.Holds x o := .inr (by rw [mode, eq]; simp [Mode.begun])

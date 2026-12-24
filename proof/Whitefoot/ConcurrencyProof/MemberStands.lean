@@ -320,7 +320,7 @@ theorem earlier (reach : Reaches c env (Machine.start c) m) (step : stepAt c env
     obtain ⟨_, _, mv⟩ := moves reach step live
     exact .held look (mv.adds.active _ _ rfl look) holds
   | test look mode _ alone => exact .test look mode fun z hz ne _ => alone z hz ne
-  | over owes =>
+  | over owes _ =>
     have zero : OtherStep.Zero m o := by
       obtain ⟨s, x, _, look, over⟩ := owes
       exact over.zero reach (List.mem_of_find?_eq_some look)
@@ -483,7 +483,7 @@ theorem later {a : Access} (use : StateUse n m₂ src' o a) :
     refine .test look' (by rw [← after.mode]; exact mode) fun z hz ne ne' => ?_
     have found := (T.others ne' ne (strand?_of_nodup (strandIds_nodup T.start) hz)).1
     exact alone z (List.mem_of_find?_eq_some found) ne
-  | over owes => exact .owed (T.owing_zero owes) owes
+  | over owes _ => exact .owed (T.owing_zero owes) owes
 
 /-- An object that a strand above both holds lives after the two steps. -/
 theorem lives {h : Strand P} (mem : h ∈ m.strands) (holds : o ∈ h.holding)

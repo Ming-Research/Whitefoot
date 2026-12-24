@@ -906,10 +906,10 @@ theorem endOfLife_ended (path : Reaches c env (Machine.start c) m) {x : Strand P
 /-- What an entry that strand `t` owes comes from, where `t` did not owe it at
 the machine `a` the step is taken from: an end of life, of an object that had
 a handle at `a` or no record; a release, of a place the strand's own writes
-admit, or of the root of an object whose end of life the strand owed. -/
+admit while it runs, or of the root of an object whose end of life the strand owed. -/
 def NewEntry (a : Machine P) (t : Strand P) : Pending → Prop
   | .endOfLife i _ => ¬ Zero a i
-  | .release p _ => ({ kind := .consume, place := p } : Access).admitted t.writes = true ∨
+  | .release p _ => (t.completed = false ∧ ({ kind := .consume, place := p } : Access).admitted t.writes = true) ∨
       ∃ x ∈ a.strands, x.id = t.id ∧ ∃ i r, Pending.endOfLife i r ∈ x.pending ∧
         ∃ kind : ObjKind, p.root = kind.root i
   | .drop _ => True
@@ -1142,7 +1142,7 @@ private theorem entriesWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     intro a m x st h hs hid life frames admitted advances fns
     refine Entries.put h.queue ((relWalk c env s).set h.rel hs hid life frames admitted advances fns) fun q hq => ?_
     cases q with
-    | release p w => exact .inr (.inl (admitted p w hq).2)
+    | release p w => exact .inr (.inl (admitted p w hq))
     | endOfLife o r => exact absurd hq (life o r)
     | drop act => exact .inr trivial
   emit := fun h a b => h.keep ((relWalk c env s).emit h.rel a b) (Machine.emit_strands _ _ _)
