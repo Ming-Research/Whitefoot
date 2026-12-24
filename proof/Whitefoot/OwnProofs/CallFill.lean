@@ -129,58 +129,6 @@ private theorem window {hp tag a b c sh st xs rest}
   · rw [other eq] at test
     exact test
 
-/-- A physical route to a descendant also checks each parent that a
-value-based walk reaches. The walk rules out stopping halfway through
-the two components of a slot. -/
-private theorem route_prefix {tail : Path} : ∀ (p : Path) {q : Place} {a : Ty},
-    walk tc s q a p = some t → RowEdit.route tc s q a (p ++ tail) = some e →
-    RowEdit.route tc s q a p = some t
-  | [], _, _, short, _ => short
-  | i :: is, q, a, short, long => by
-    classical
-    rw [List.cons_append, RowEdit.route] at long
-    rw [RowEdit.route]
-    split at long
-    · contradiction
-    rename_i data
-    rw [ite_eq_right data]
-    have steps : (tc.primitive a || tc.handle a) = false := Bool.eq_false_iff.mpr data
-    cases elem : tc.elem a with
-    | none =>
-      rw [walk_field elem] at short
-      obtain ⟨b, hb, rest⟩ := Option.bind_eq_some_iff.mp short
-      cases hg : s.get? q with
-      | none => simp [fieldType, hg] at hb
-      | some val =>
-        cases val with
-        | owned v =>
-          simp only [fieldType, steps, Bool.false_eq_true, ↓reduceIte, hg] at hb
-          simp only [elem, hg, hb, Option.bind_some] at long ⊢
-          exact route_prefix is rest long
-        | _ => simp [fieldType, hg] at hb
-    | some b =>
-      cases is with
-      | nil => rw [walk_short elem] at short; contradiction
-      | cons j rest =>
-        rw [walk_slot elem] at short
-        split at short
-        · rename_i found
-          have eq := found.1
-          subst i
-          simp only [elem, List.cons_append, beq_self_eq_true, ↓reduceIte] at long ⊢
-          exact route_prefix rest short long
-        · contradiction
-
-theorem address_prefix [DecidableEq Ty] (root : ∀ k, q.root ≠ .constant k) (here : typedAt tc s rt t q = true)
-    (under : q.covers d = true) (there : RowEdit.addressTy tc s rt d = some e) :
-    RowEdit.addressTy tc s rt q = some t := by
-  obtain ⟨same, tail, path⟩ := ov_covers_iff.mp under
-  obtain ⟨a, decl, short⟩ := typed_walk here root
-  unfold RowEdit.addressTy at there ⊢
-  rw [same, ← path, decl, Option.bind_some] at there
-  rw [decl, Option.bind_some]
-  exact route_prefix (tail := tail) q.path short there
-
 /-- An address that goes on through a component of a place whose type is no
 storage goes through a part of the value there. A map's entries have none. -/
 theorem address_part {i : Nat} (addr : RowEdit.addressTy tc s rt q = some t) (el : tc.elem t = none)

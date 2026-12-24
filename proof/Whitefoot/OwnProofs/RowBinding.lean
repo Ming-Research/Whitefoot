@@ -604,7 +604,8 @@ theorem walk_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
       · simp only [List.foldl_cons, Option.bind_some, formationStep, step, bound, shape]
         split
         · exact formed
-        · exact (ov_formation_none tc val u steps).trans (ov_formation_none tc val s steps).symm
+        · exact (foldl_bind_none (formationStep tc val u) steps).trans
+            (foldl_bind_none (formationStep tc val s) steps).symm
 
 private theorem typed_step_at (steps : List (StepR Ty)) (start : Option Sel)
     (typed : basesTyped tc val s rt start steps = true) {i : Nat} {step : StepR Ty}
@@ -853,11 +854,11 @@ theorem formation_raw (steps : List (StepR Ty)) (z : Option Sel) {sel : Sel}
   | nil => exact formed
   | cons a steps ih =>
     cases z with
-    | none => rw [ov_formation_none] at formed; contradiction
+    | none => rw [foldl_bind_none] at formed; contradiction
     | some z =>
       simp only [List.foldl_cons, Option.bind_some] at formed ⊢
       cases h : formationStep tc val s z a with
-      | none => rw [h, ov_formation_none] at formed; contradiction
+      | none => rw [h, foldl_bind_none] at formed; contradiction
       | some w =>
         have raw := (formation_ok h).1
         rw [ov_step_some] at raw

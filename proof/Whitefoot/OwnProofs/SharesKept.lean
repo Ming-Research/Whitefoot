@@ -767,7 +767,7 @@ theorem edge_lands (reach : R.Reached m) (step : stepBy R.code R.env m s = some 
       HolderShared R.tc (R.val m f) m'.store (R.rootTy o'.frames m'.store) b f.act G y)
     (apart : entryKeysApart m'.store b f.act) : R.SharesAt m' o'.frames f' := by
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
-  have inside := ExitHistory.edge_lt (R := R) reach.1.2.1 body atNode edge
+  have inside := ExitHistory.edge_lt reach.1.2.1 body atNode edge
   obtain ⟨a, state⟩ : ∃ a, R.stateAt fn k = some a :=
     ⟨_, Realized.stateAt_of (R := R) body (pass.atNode inside).before⟩
   have mem : f ∈ o.frames := by rw [before]; exact List.mem_cons_self

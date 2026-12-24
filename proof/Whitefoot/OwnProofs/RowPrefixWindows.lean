@@ -408,7 +408,7 @@ private theorem resolved_before {tc : TypeCells Ty} {val : Valuation} {rt : Root
     cases o with
     | none =>
       have absent := RowEdit.fresh_fold ss none h
-      rw [ov_formation_none] at absent
+      rw [foldl_bind_none] at absent
       contradiction
     | some y =>
       rw [start y rfl]

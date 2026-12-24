@@ -46,17 +46,13 @@ theorem filled_same {s u : Store} {q : Place} (r : u.root? q.root = s.root? q.ro
     unfold descriptor
     simp only [word]
 
-theorem fit_value {u : Store} {T : Ty} {q : Place} (h : holdsFitExcept d.R.tc u T q [] = true) :
-    ∃ w, u.get? q = some (.owned w) := by
-  obtain ⟨v, hv, _⟩ := holdsFit_get h (by simp [exemptUnder])
-  exact ⟨v, hv⟩
-
 /-- A typed place under a whole one holds a value where it is no vacant
 slot. -/
 theorem Whole.occupied {u : Store} {T t : Ty} {Z q : Place} (h : Whole d u T Z) (cov : Z.covers q = true)
     (tq : RowEdit.addressTy d.R.tc u (RowKept.startTy d) q = some t) (ex : u.placeExists q = true)
     (filled : slotFilled d.R.tc u (RowKept.startTy d) q = true) : ∃ w, u.get? q = some (.owned w) :=
-  fit_value (project (RowEditAccess.lawful d.toRowRun) h.1 (h.address cov tq) tq cov (ancestors ex) (.inr filled))
+  FirstEvent.owned_fit (project (RowEditAccess.lawful d.toRowRun) h.1 (h.address cov tq) tq cov (ancestors ex)
+    (.inr filled))
 
 /-- A place a valid reference selects at the boundary holds a value or is a
 filled slot. -/
@@ -92,9 +88,9 @@ theorem Here.target_occupied (H : Here d pre e post s prior) {g : Holder Ty}
       have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hl
       rcases List.mem_append.mp hl' with hE | hO
       · obtain ⟨_, fit, _⟩ := RowFormedStep.entry_at H.before hE
-        exact fit_value fit
+        exact FirstEvent.owned_fit fit
       · obtain ⟨_, _, _, _, fit⟩ := RowFormedStep.open_at H.before hO
-        exact fit_value fit
+        exact FirstEvent.owned_fit fit
 
 /-- The parameter a written place of an access is rooted at is one the row
 reaches. -/
@@ -159,7 +155,7 @@ theorem Here.occupied_at (H : Here d pre e post s prior) {a : AState Ty} {u : St
         have hole := EntryOccupancy.target_hole d (param_row ev root direct)
           (EntryOccupancy.rootSel_targets hx _ m)
         obtain ⟨_, fit, _⟩ := RowFormedStep.entry_at H.before hole
-        obtain ⟨w, hw⟩ := fit_value fit
+        obtain ⟨w, hw⟩ := FirstEvent.owned_fit fit
         exact .inl ⟨w, (StateProof.get?_of_same_root _ sameW).trans hw⟩
       · right
         rw [List.mem_singleton.mp m]
@@ -578,7 +574,7 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
         rw [types_at H.before.noBegin x2, bef2] at edit
         rw [← placeQ]
         exact edit_address edit (RowEditEvents.nonmeasure_of_kept facts.2 hl) tyQ
-      exact fit_value (wholeQ.put put3 addrP ⟨o1, hv1⟩ fit2 fun c =>
+      exact FirstEvent.owned_fit (wholeQ.put put3 addrP ⟨o1, hv1⟩ fit2 fun c =>
         Nat.le_of_not_lt fun lt => strict ⟨c, lt⟩).1
   have second := put_keeps x4 (d.captures pre).input.live k4 addrQ (by rw [bef4]; exact occ) left4 fit1
   rw [bef4] at second

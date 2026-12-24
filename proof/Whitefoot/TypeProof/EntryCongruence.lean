@@ -357,7 +357,7 @@ private theorem typedHeadEq (pt : Point) (s : Site) (w : TyW) :
     L3.FullArguments.typed (inScope es sc) pt s w = L3.FullArguments.typed sc pt s w := by
   simp only [L3.FullArguments.typed, shapeTyEq]
 
-private theorem forwardsEq (gi : Nat) (g : Generic) :
+theorem forwardsEq (gi : Nat) (g : Generic) :
     L3.forwards (inScope es sc) gi g = L3.forwards sc gi g := by
   simp only [L3.forwards, scDecl, bindersEq]
 
@@ -453,7 +453,7 @@ theorem readFullEq (pt : Point) (s : Site) (ws : List TyW) :
   simp only [L3.FullArguments.read, L3.FullArguments.run, scProgram, bindingBoundEq, readListEq,
     advanceEq, settleEq]
 
-private theorem referentItemsEq (pt : Point) (s : Site) (w : TyW) :
+theorem referentItemsEq (pt : Point) (s : Site) (w : TyW) :
     L3.referentItems (inScope es sc) pt s w = L3.referentItems sc pt s w := by
   unfold L3.referentItems
   simp only [lookupEq]

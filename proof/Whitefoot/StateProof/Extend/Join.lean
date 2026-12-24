@@ -515,7 +515,7 @@ theorem whole_adds (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : 
     intro x hx
     have hxr := hRsub x hx
     obtain ⟨t, h1, _⟩ := F.types first hf first hf x hxr x.2
-      (Bounds.lookup_mem_nodup first.roots (F.roots first hf) hxr)
+      (CallReads.lookup_of_mem (F.roots first hf) hxr)
     refine ⟨t, h1, fun s hs u hu => ?_⟩
     obtain ⟨t', h2, h3⟩ := F.types first hf s hs x hxr u hu
     rw [h1] at h2

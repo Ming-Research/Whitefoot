@@ -236,7 +236,7 @@ theorem steps_before_move (law : LawfulCells tc) (put : s.put d none = some u) (
     unfold stepsFrom at ok ⊢
     simp only [List.foldl_cons, Option.bind_some] at ok ⊢
     cases first : formationStep tc val u x a with
-    | none => rw [first, ov_formation_none] at ok; contradiction
+    | none => rw [first, foldl_bind_none] at ok; contradiction
     | some z =>
       have before := RowEdit.replay_step (u := s) law first (by rintro rfl; simp at nd)
         (fun q eq slot => by
@@ -350,7 +350,7 @@ theorem Walk.of_fresh [DecidableEq Ty] (h : ss.foldl
     | none =>
       rw [he] at h
       have absent := RowEdit.fresh_fold ss none h
-      rw [ov_formation_none] at absent
+      rw [foldl_bind_none] at absent
       contradiction
     | some z =>
       rw [he] at h
@@ -604,7 +604,7 @@ theorem Evaluation.through (e : Evaluation r rt i j k s now u) (law : LawfulCell
   simp only [resolveFormation, resolvePlaceWith, hr, ↓reduceIte, List.lookup] at finalSel
   cases he : (u.root? (.binding r.f.act name)).bind Held.sel? with
   | none =>
-    rw [he, ov_formation_none] at finalSel
+    rw [he, foldl_bind_none] at finalSel
     contradiction
   | some start =>
     rw [he] at finalSel

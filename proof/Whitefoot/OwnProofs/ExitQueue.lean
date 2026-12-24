@@ -145,8 +145,9 @@ private theorem queued_places (rs : Releases) : pendingPlaces (queued rs) = rs.m
 variable [Code C P] {R : Realized C P Ty} {m : Machine P}
 
 omit [Code C P] in
-theorem edge_lt {fn j k : Nat} {node : Node Ty} (form : programFormed R.tc R.pr R.prog = true)
-    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+theorem edge_lt {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j k : Nat}
+    {node : Node Ty} (form : programFormed tc pr prog = true) (hb : prog[fn]? = some b)
+    (hn : b.nodes[j]? = some node)
     (edge : k ∈ node.succ ∨ node.back = some k) : k < b.nodes.length := by
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hn
   simp only [programFormed, Bool.and_eq_true] at form
@@ -170,7 +171,7 @@ private theorem disjoint {fn j k : Nat} {node : Node Ty} {o : AState Ty} {x : St
   obtain ⟨acc, form, _, typed, _, _, _, _, names, _⟩ := reach.1
   have source := ExitPlaces.sourceNames names (List.mem_of_getElem? hb)
   have ins := Realized.ins_of_stateAt hb ha
-  have lt := edge_lt (R := R) form hb hn edge
+  have lt := edge_lt form hb hn edge
   obtain ⟨_, pass⟩ := Joins.final_pass acc form hb
   have transfer := Joins.edge_transfer pass form hb hn edge (Option.bind_eq_some_iff.mpr ⟨_, ho, rfl⟩) ins
   obtain ⟨nd, atK⟩ : ∃ nd, b.nodes[k]? = some nd := ⟨_, List.getElem?_eq_getElem lt⟩

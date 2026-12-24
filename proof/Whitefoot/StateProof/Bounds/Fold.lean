@@ -58,20 +58,6 @@ theorem joinBounds_aliases (j : String) (fork : State σ) (inputs : List (Nat ×
 
 /-! ## The joined versions -/
 
-theorem lookup_mem_nodup {r ver : String} : ∀ (l : List (String × String)), (l.map (·.1)).Nodup →
-    (r, ver) ∈ l → l.lookup r = some ver
-  | [], _, h => by cases h
-  | (a, b) :: l, hn, h => by
-    rw [List.map_cons, List.nodup_cons] at hn
-    rcases List.mem_cons.1 h with e | h
-    · cases e
-      simp
-    · have hne : (r == a) = false := by
-        have : r ≠ a := fun e => hn.1 (e ▸ List.mem_map.2 ⟨(r, ver), h, rfl⟩)
-        simpa using this
-      rw [List.lookup_cons, hne]
-      exact lookup_mem_nodup l hn.2 h
-
 /-- What the first fold leaves: the base state with the joined versions. -/
 structure Versions (j : String) (inputs : List (State σ)) (B T : State σ) (done : List (String × String)) :
     Prop where

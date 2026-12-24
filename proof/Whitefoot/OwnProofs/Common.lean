@@ -53,6 +53,12 @@ theorem find?_congr_mem {α : Type} {l : List α} {p q : α → Bool} (h : ∀ x
   | cons x xs ih =>
     simp only [List.find?_cons, h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
+/-- A fold that stops at the first absent result stays absent. -/
+theorem foldl_bind_none {α β : Type} (f : α → β → Option α) :
+    ∀ xs : List β, xs.foldl (fun acc x => acc.bind fun a => f a x) none = none
+  | [] => rfl
+  | _ :: rest => foldl_bind_none f rest
+
 /-- A reference parameter's root selects what its entry binding holds. -/
 theorem rootSel_ref_held {st : Store} {act : ActId} {x : String} {z : Sel}
     (h : rootSel st act (.refParam x) = some z) :

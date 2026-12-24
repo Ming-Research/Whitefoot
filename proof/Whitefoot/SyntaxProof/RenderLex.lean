@@ -530,20 +530,6 @@ private theorem mode_bytes : ∀ w ∈ modeWords,
     isLowerByte ((bytesOf w).headD 0) = true := by
   decide +kernel
 
-private theorem mem_take_cross (xs : Bytes) (y : Nat) (ys : Bytes) (n : Nat)
-    (h : xs.length < n) : y ∈ (xs ++ y :: ys).take n := by
-  induction xs generalizing n with
-  | nil =>
-    cases n with
-    | zero => omega
-    | succ n => simp
-  | cons x xs ih =>
-    cases n with
-    | zero => omega
-    | succ n =>
-      rw [List.cons_append, List.take_succ_cons]
-      exact List.mem_cons_of_mem x (ih n (Nat.lt_of_succ_lt_succ h))
-
 /-- Appending a non-word byte cannot complete an incomplete match of a
 mode word, since every byte of a mode word is a word byte. -/
 private theorem match_append (xs ys : Bytes) (hy : wordHead ys = false)
@@ -568,7 +554,7 @@ private theorem match_append (xs ys : Bytes) (hy : wordHead ys = false)
       cases ys with
       | nil => exact h1 (by simpa using e)
       | cons y ys =>
-        have ymem := mem_take_cross xs y ys (bytesOf w).length (by omega)
+        have ymem := mem_take_append xs y ys (bytesOf w).length (by omega)
         have yes := List.all_eq_true.mp m y ymem
         change isWordByte y = false at hy
         rw [hy] at yes

@@ -77,18 +77,10 @@ theorem decls_sub (S : SourceFormat p) {k : ModId} {x : FileId × DeclView}
   rw [(readData p m).recordsOfEq k] at hg
   exact List.mem_flatMap.mpr ⟨g, hg, List.mem_map.mpr ⟨d, view_sub S hd, rfl⟩⟩
 
-theorem inventory_of_decl {k : ModId} {x : FileId × DeclView} (h : x ∈ moduleDecls p k)
-    (kind : x.2.kind ≠ .func) : x ∈ Modules.inventory p k := by
-  have notFn : (x.2.kind != .func) = true := by
-    cases hk : x.2.kind <;> first | exact absurd hk kind | decide
-  simp only [Modules.inventory]
-  refine List.mem_filter.mpr ⟨h, ?_⟩
-  simp [notFn]
-
 theorem inventory_sub (S : SourceFormat p) {k : ModId} {x : FileId × DeclView}
     (h : x ∈ Modules.inventory (read p m).program k) (kind : x.2.kind ≠ .func) :
     x ∈ Modules.inventory p k :=
-  inventory_of_decl (decls_sub S (inventory_decls h)) kind
+  Resolution.inventory_mem (f := x.1) (d := x.2) (decls_sub S (inventory_decls h)) kind
 
 /-- A search of a checked module's inventory for declarations of one
 name key and no function finds the same declaration in the restricted

@@ -37,7 +37,7 @@ private theorem parts_walk {g : Owned → List ObjId} : ∀ ps : Parts,
     rw [Parts.length, List.range_succ_eq_map, List.flatMap_cons, List.flatMap_map]
     exact (h 0 w rfl).append tail
 
-private theorem flatMap_filter {α β : Type} (p : α → Bool) (f : α → List β) : ∀ xs : List α,
+theorem flatMap_filter {α β : Type} (p : α → Bool) (f : α → List β) : ∀ xs : List α,
     (∀ x ∈ xs, p x = false → f x = []) → (xs.filter p).flatMap f = xs.flatMap f
   | [], _ => rfl
   | x :: xs, h => by

@@ -192,6 +192,21 @@ theorem lhs_mem_ntNames {r : Rule} (hr : r ∈ bnf) : r.lhs ∈ ntNames := by
   unfold ntNames
   exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨r, hr, rfl⟩)
 
+/-- A prefix longer than the bytes before one reaches it. -/
+theorem mem_take_append (xs : Bytes) (y : Nat) (ys : Bytes) (n : Nat)
+    (h : xs.length < n) : y ∈ (xs ++ y :: ys).take n := by
+  induction xs generalizing n with
+  | nil =>
+    cases n with
+    | zero => omega
+    | succ n => simp
+  | cons x xs ih =>
+    cases n with
+    | zero => omega
+    | succ n =>
+      rw [List.cons_append, List.take_succ_cons]
+      exact List.mem_cons_of_mem x (ih n (Nat.lt_of_succ_lt_succ h))
+
 /-- A value whose index lies inside the list is a member. -/
 theorem mem_of_listIndex_lt {α : Type} [BEq α] [LawfulBEq α] {x : α} :
     ∀ {l : List α}, listIndex x l < l.length → x ∈ l

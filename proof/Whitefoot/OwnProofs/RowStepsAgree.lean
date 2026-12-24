@@ -120,7 +120,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
   obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 hb
   have reaches : k < b.nodes.length := by
     rcases kind with ⟨_, edge⟩ | ⟨_, rfl⟩
-    · exact ExitHistory.edge_lt (R := R) real.2.1 hb hn edge
+    · exact ExitHistory.edge_lt real.2.1 hb hn edge
     · exact Nat.lt_of_le_of_lt (Nat.zero_le j) lt
   obtain ⟨a', ha'⟩ : ∃ a', R.stateAt fn k = some a' :=
     ⟨_, Realized.stateAt_of (R := R) hb (pass.atNode reaches).before⟩

@@ -103,14 +103,6 @@ theorem pop_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String
 
 /-! ## Read the comparisons as access protections -/
 
-private theorem selection_of_targets {held : Held} {ts : List Place}
-    (ht : held.targets = some ts) :
-    ∃ sel, held.sel? = some sel ∧ sel.places = ts ∧ sel.base? = held.base := by
-  cases held with
-  | owned => cases ht
-  | ref p => exact ⟨.one p, rfl, Option.some.inj ht, rfl⟩
-  | range b es => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl⟩
-
 /-- A location that selects what `held` holds and reads below its target
 under the map selects it in the sense of the comparisons, from the very same
 mapped start for a cover. -/
@@ -120,7 +112,7 @@ theorem selected_reads {tc : TypeCells Ty} {val : Valuation} {act : ActId}
     (below : l.readsBelow tc val s G held = true)
     (known : .deref ∉ l.known.steps) (suffix : l.suffixResolved) :
     ∃ y, held.sel? = some y ∧ y.places = ts ∧ y.base? = held.base ∧ l.selectsUnder tc val s act G y := by
-  obtain ⟨y, hy, places, base⟩ := selection_of_targets targets
+  obtain ⟨y, hy, places, base⟩ := RowEdit.held_selection targets
   have fits : locHolds tc val s act l y.places y.base? = true := by
     rw [places, base]
     exact holds
@@ -241,7 +233,7 @@ theorem targets_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} 
     (hq : w.held.qualified tc s rt b h.name = true) :
     (∀ q ∈ w.targets, ∃ t, RowEdit.addressTy tc s rt q = some t) ∧
     (∀ c ∈ w.held.base, ∃ t, RowEdit.storageAt tc s rt c = some t) := by
-  obtain ⟨sel, hsel, places, base⟩ := selection_of_targets ht
+  obtain ⟨sel, hsel, places, base⟩ := RowEdit.held_selection ht
   unfold Held.qualified at hq
   rw [hsel] at hq
   cases hd : b.decl? h.name with

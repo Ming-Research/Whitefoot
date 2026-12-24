@@ -84,13 +84,6 @@ theorem size_set!' {α : Type} (xs : Array α) (i : Nat) (v : α) : (xs.set! i v
   | exact Array.size_set! ..
   | simp
 
-theorem getD_ofFn {α : Type} {n : Nat} (f : Fin n → α) (i : Nat) (d : α) :
-    (Array.ofFn f).getD i d = if h : i < n then f ⟨i, h⟩ else d := by
-  by_cases h : i < n
-  · rw [TablesProof.getD_of_lt (i := i) (Array.ofFn f) (by rw [Array.size_ofFn]; exact h) d, dite_eq_left h]
-    simp
-  · rw [TablesProof.getD_of_ge (i := i) (Array.ofFn f) (by rw [Array.size_ofFn]; omega) d, dite_eq_right h]
-
 theorem getD_replicate {α : Type} (n i : Nat) (v : α) : (Array.replicate n v).getD i v = v := by
   by_cases h : i < n
   · rw [TablesProof.getD_of_lt (i := i) (Array.replicate n v) (by simpa using h) v]
@@ -235,24 +228,6 @@ theorem exists_testBit_of_ne_zero {n : Nat} (h : n ≠ 0) : ∃ j, Nat.testBit n
   · rfl
   · exact absurd ⟨j, hj⟩ hn
 
-theorem testBit_foldl_or (g : Nat → Nat) : ∀ (L : List Nat) (m j : Nat),
-    Nat.testBit (L.foldl (fun acc i => acc ||| g i) m) j = true ↔
-      Nat.testBit m j = true ∨ ∃ i ∈ L, Nat.testBit (g i) j = true
-  | [], m, j => by simp
-  | i :: L, m, j => by
-    simp only [List.foldl_cons]
-    rw [testBit_foldl_or g L, Nat.testBit_or, Bool.or_eq_true]
-    constructor
-    · rintro ((h | h) | ⟨k, hk, h⟩)
-      · exact Or.inl h
-      · exact Or.inr ⟨i, List.mem_cons_self .., h⟩
-      · exact Or.inr ⟨k, List.mem_cons_of_mem _ hk, h⟩
-    · rintro (h | ⟨k, hk, h⟩)
-      · exact Or.inl (Or.inl h)
-      · rcases List.mem_cons.mp hk with rfl | hk
-        · exact Or.inl (Or.inr h)
-        · exact Or.inr ⟨k, hk, h⟩
-
 theorem testBit_foldl_cond (p : Nat → Bool) (L : List Nat) (m j : Nat) :
     Nat.testBit (L.foldl (fun m i => if p i = true then m ||| bit i else m) m) j = true ↔
       Nat.testBit m j = true ∨ (j ∈ L ∧ p j = true) := by
@@ -262,7 +237,7 @@ theorem testBit_foldl_cond (p : Nat → Bool) (L : List Nat) (m j : Nat) :
     by_cases h : p i = true
     · simp [h]
     · simp [h]
-  rw [hf, testBit_foldl_or]
+  rw [hf, TablesProof.testBit_foldl_or]
   constructor
   · rintro (h | ⟨k, hk, h⟩)
     · exact Or.inl h
@@ -281,7 +256,7 @@ theorem testBit_foldl_cond (p : Nat → Bool) (L : List Nat) (m j : Nat) :
 
 theorem testBit_maskOf (xs : List Nat) (j : Nat) : Nat.testBit (maskOf xs) j = true ↔ j ∈ xs := by
   unfold maskOf
-  rw [testBit_foldl_or bit]
+  rw [TablesProof.testBit_foldl_or _ bit]
   simp only [Nat.zero_testBit, Bool.false_eq_true, false_or, testBit_bit, decide_eq_true_eq]
   constructor
   · rintro ⟨i, hi, rfl⟩; exact hi
@@ -338,7 +313,7 @@ theorem orArrays_size (a b : Array Nat) : (orArrays a b).size = nLa := by
 theorem orArrays_getD (a b : Array Nat) (i : Nat) :
     (orArrays a b).getD i 0 = if i < nLa then a.getD i 0 ||| b.getD i 0 else 0 := by
   unfold orArrays
-  rw [getD_ofFn]
+  rw [TablesProof.getD_ofFn]
   by_cases h : i < nLa
   · rw [dite_eq_left h, ite_eq_left h]
   · rw [dite_eq_right h, ite_eq_right h]
@@ -1636,7 +1611,7 @@ theorem mem_maskIndices {m b : Nat} : b ∈ maskIndices m ↔ b < nLa ∧ Nat.te
 theorem testBit_overlapMasks {a b : Nat} (ha : a < nLa) (hb : b < nLa) :
     Nat.testBit (overlapMasks.getD a 0) b = true ↔ laOverlap a b = true := by
   unfold overlapMasks
-  rw [getD_ofFn, dite_eq_left ha]
+  rw [TablesProof.getD_ofFn, dite_eq_left ha]
   have h := testBit_foldl_cond (fun j => laOverlap a j) (List.range nLa) 0 b
   simp only [Nat.zero_testBit, Bool.false_eq_true, false_or, List.mem_range] at h
   rw [h]
@@ -1645,7 +1620,7 @@ theorem testBit_overlapMasks {a b : Nat} (ha : a < nLa) (hb : b < nLa) :
 theorem testBit_widen (m y : Nat) :
     Nat.testBit (widen m) y = true ↔ ∃ i ∈ maskIndices m, Nat.testBit (overlapMasks.getD i 0) y = true := by
   unfold widen
-  rw [testBit_foldl_or (fun i => overlapMasks.getD i 0)]
+  rw [TablesProof.testBit_foldl_or _ (fun i => overlapMasks.getD i 0)]
   simp only [Nat.zero_testBit, Bool.false_eq_true, false_or]
 
 theorem rowsMeet_of {xr yr : Array Nat} {i' x j' y : Nat}

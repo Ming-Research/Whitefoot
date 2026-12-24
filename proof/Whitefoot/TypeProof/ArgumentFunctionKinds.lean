@@ -546,31 +546,6 @@ theorem items_split {sc : NameScope} {pt : Point} {s : Site} :
     · obtain ⟨w, hw, rest⟩ := items_split more x hz
       exact ⟨w, List.mem_cons_of_mem _ hw, rest⟩
 
-/-- A complete item that expands is its own referent: a contiguous run
-cannot be complete, and a paged run cannot expand as a whole. -/
-theorem referent_self {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {ys : List Argument}
-    (ex : Expands sc pt s [w] ys) (full : SourceRecord.arguments 1 w = true) :
-    referentItems sc pt s w = [w] := by
-  cases w with
-  | nil => simp [SourceRecord.arguments] at full
-  | cons tok rest =>
-    cases tok with
-    | run => simp [SourceRecord.arguments] at full
-    | name q k =>
-      have absent {dom cls}
-          (hit : lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" dom) cls)) :
-          False := by
-        obtain ⟨t, ok, other⟩ := ex.name_type (PartTypes.ordinary_target hit)
-        obtain ⟨f, args, eq, rfl⟩ := shapeTy_name ok
-        rw [hit] at eq
-        cases eq
-        exact other true _ rfl
-      rw [referentItems]
-      split
-      · exact (absent (by assumption)).elim
-      · rfl
-    | _ => rfl
-
 theorem bindingItems_of {sc : NameScope} (v : InRecord sc) (nominals : UseNominals sc)
     (functions : UseFunctions sc) : BindingItemsOk sc := by
   intro interfaces records q items binds dst xs read x hx
@@ -579,7 +554,7 @@ theorem bindingItems_of {sc : NameScope} (v : InRecord sc) (nominals : UseNomina
   obtain ⟨w, hw, ys, ex, hy⟩ := items_split read.2 x hx
   have here := expansion_at ex sc.d.site
   have item : ItemAt sc none sc.d.site w x :=
-    ⟨ys, by rw [referent_self here (role.complete shape w hw)]; exact here, hy⟩
+    ⟨ys, by rw [Scope.expandedReferent here]; exact here, hy⟩
   have written : WrittenItem sc none sc.d.site w := .inl (role.written hw)
   exact argOk_of nominals functions interfaces records (.inr (.inl ⟨none, w, written, item⟩))
 

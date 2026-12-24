@@ -125,21 +125,6 @@ theorem function_origin {xs zs : List Argument} {a b : Argument} {f : DeclRef}
 
 variable {pr : Params} {l3 : L3Params} {p : Program}
 
-private theorem finds_record {α β : Type} {xs : List α} {g : α → Option β} {b : β}
-    (h : xs.findSome? g = some b) : ∃ x ∈ xs, g x = some b := by
-  induction xs with
-  | nil => contradiction
-  | cons a xs ih =>
-    rw [List.findSome?_cons] at h
-    cases ha : g a with
-    | none =>
-      rw [ha] at h
-      obtain ⟨x, hx, he⟩ := ih h
-      exact ⟨x, List.mem_cons_of_mem _ hx, he⟩
-    | some v =>
-      rw [ha] at h
-      exact ⟨a, List.mem_cons_self, ha.trans h⟩
-
 /-- The very body selected by definitionOf belongs to the implementation
 records MOD-15 compares with the interface. -/
 theorem definitionRecord {n m : ModId} {name : String} {f : FileId} {d : DeclView}
@@ -147,7 +132,7 @@ theorem definitionRecord {n m : ModId} {name : String} {f : FileId} {d : DeclVie
     n = m ∧ f ∈ p.implRecords n ∧ d ∈ (p.view f).decls ∧
       d.name = name ∧ d.kind = .func ∧ d.body = true := by
   rw [Modules.definitionOf] at h
-  obtain ⟨file, hf, found⟩ := finds_record h
+  obtain ⟨file, hf, found⟩ := List.exists_of_findSome?_eq_some h
   obtain ⟨body, hd, eq⟩ := Option.map_eq_some_iff.mp found
   simp only [Prod.mk.injEq] at eq
   obtain ⟨em, ef, ed⟩ := eq

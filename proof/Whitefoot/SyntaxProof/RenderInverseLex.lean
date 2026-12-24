@@ -103,18 +103,6 @@ theorem findSome?_congr {α β : Type} {f g : α → Option β} :
     have hl : l.findSome? f = l.findSome? g := findSome?_congr (fun y hy => h y (by simp [hy]))
     simp only [List.findSome?_cons, hx, hl]
 
-theorem take_append_lf (y v : Bytes) : ∀ (L : Nat), y.length < L → 10 ∈ (y ++ 10 :: v).take L := by
-  induction y with
-  | nil =>
-    intro L hL
-    obtain ⟨k, rfl⟩ : ∃ k, L = k + 1 := ⟨L - 1, by simp at hL; omega⟩
-    simp
-  | cons c y ih =>
-    intro L hL
-    obtain ⟨k, rfl⟩ : ∃ k, L = k + 1 := ⟨L - 1, by simp at hL; omega⟩
-    simp only [List.cons_append, List.take_succ_cons, List.mem_cons]
-    exact .inr (ih k (by simp at hL; omega))
-
 theorem modeCond_lf (ws y v : Bytes) (h : 10 ∉ ws) :
     ((y ++ 10 :: v).take ws.length == ws &&
         !(((y ++ 10 :: v).drop ws.length).head?.map isWordByte |>.getD false)) =
@@ -128,11 +116,11 @@ theorem modeCond_lf (ws y v : Bytes) (h : 10 ∉ ws) :
     have e1 : ((y ++ 10 :: v).take ws.length == ws) = false := by
       rw [beq_eq_false_iff_ne]
       intro he
-      exact h (he ▸ take_append_lf y v _ hlt)
+      exact h (he ▸ mem_take_append y 10 v _ hlt)
     have e2 : ((y ++ [10]).take ws.length == ws) = false := by
       rw [beq_eq_false_iff_ne]
       intro he
-      exact h (he ▸ take_append_lf y [] _ hlt)
+      exact h (he ▸ mem_take_append y 10 [] _ hlt)
     rw [e1, e2]
     rfl
 
@@ -186,7 +174,7 @@ theorem modeSuffix_le_lf (y : Bytes) (k : Nat) (h : modeSuffix (y ++ [10]) = som
         · simp only [List.length_cons]
           omega
         · exfalso
-          exact modeWords_noLF w hw0 (hcond.1 ▸ take_append_lf tail [] _ (by omega))
+          exact modeWords_noLF w hw0 (hcond.1 ▸ mem_take_append tail 10 [] _ (by omega))
       · cases hw
     · simp [modeSuffix, hc] at h
 

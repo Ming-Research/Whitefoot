@@ -120,7 +120,7 @@ theorem along (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
   have real := h.1.1
   obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 body
   have state := Realized.stateAt_of (R := R) body
-    (pass.atNode (ExitHistory.edge_lt (R := R) real.2.1 body atNode edge)).before
+    (pass.atNode (ExitHistory.edge_lt real.2.1 body atNode edge)).before
   exact moved h frames found now here body there state (fun carried =>
     edgeKeepsAgreement C P Ty R fn j k b node o _ (R.val m f) (R.val m' { f with point := n, children := cs })
       m'.store m'.trace (R.rootTy st.frames m'.store) f.act [] releasing real.1 real.2.1 body atNode edge left state

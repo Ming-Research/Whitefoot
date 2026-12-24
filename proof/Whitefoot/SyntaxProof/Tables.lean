@@ -222,16 +222,6 @@ theorem Certificate.symbol (c : Certificate rs fs ls extra) :
   · rw [ite_eq_right (fun he => h0 (beq_iff_eq.mp he))]
     exact h.2 h0
 
-theorem mem_of_listIndex_lt (m : String) : ∀ names : List String,
-    listIndex m names < names.length → m ∈ names
-  | [], h => by simp [listIndex] at h
-  | x :: xs, h => by
-    rw [listIndex, List.length_cons] at h
-    split at h
-    · rename_i he
-      exact List.mem_cons.mpr (.inl (beq_iff_eq.mp he))
-    · exact List.mem_cons.mpr (.inr (mem_of_listIndex_lt m xs (Nat.lt_of_succ_lt_succ h)))
-
 theorem Certificate.refs (c : Certificate rs fs ls extra) :
     (bnf.all fun r => r.rhs.all fun
       | .n m => ntNames.contains m
@@ -244,7 +234,7 @@ theorem Certificate.refs (c : Certificate rs fs ls extra) :
       rw [iRules, List.toList_toArray]
       exact List.mem_map_of_mem hr
     have hx' : ISym.n (ntIndex m) ∈ (indexRule r).2 := List.mem_map.mpr ⟨_, hx, rfl⟩
-    exact List.contains_iff_mem.mpr (mem_of_listIndex_lt m ntNames (c.symbol _ hir _ hx'))
+    exact List.contains_iff_mem.mpr (mem_of_listIndex_lt (c.symbol _ hir _ hx'))
 
 /-! ## Closure and convergence -/
 

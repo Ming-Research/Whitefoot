@@ -167,7 +167,7 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     intro x hx
     have hxr := hRsub x hx
     obtain ⟨ty, h1, _⟩ := F.types first hff first hff x hxr x.2
-      (lookup_mem_nodup first.roots (F.roots first hff) hxr)
+      (CallReads.lookup_of_mem (F.roots first hff) hxr)
     have h1' := h1
     unfold State.tyOf at h1
     rw [Option.map_eq_some_iff] at h1

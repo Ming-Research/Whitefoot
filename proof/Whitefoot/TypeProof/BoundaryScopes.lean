@@ -411,7 +411,7 @@ variable {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f₁ f₂ : Fi
 
 theorem interface_binder (S : Side pr l3 p m f₁ d₁) {g : Generic} (mem : g ∈ d₁.header.generics)
     (k : g.kind = "interface") : ∀ b ∈ g.binders, Unmarked b := by
-  rcases generic_token (generic_shape S.shape S.func mem) with ⟨k', _⟩ | ⟨k', _⟩ | ⟨k', _⟩ | ⟨_, h⟩
+  rcases generic_token (ModuleInput.generics_valid S.shape _ mem) with ⟨k', _⟩ | ⟨k', _⟩ | ⟨k', _⟩ | ⟨_, h⟩
   · rw [k] at k'; exact absurd k' (by decide)
   · rw [k] at k'; exact absurd k' (by decide)
   · rw [k] at k'; exact absurd k' (by decide)
@@ -622,7 +622,7 @@ theorem generated_agree (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m
     by_cases hf : g₁.kind = "fn"
     · have own {f : FileId} {d : DeclView} {g : Generic} (S : Side pr l3 p m f d) (mem : g ∈ d.header.generics)
           (k : g.kind = "fn") : [g.name].filter (·.startsWith s!"#{gi}.") = [] := by
-        rcases generic_token (generic_shape S.shape S.func mem) with ⟨k', _⟩ | ⟨k', _⟩ | ⟨_, t⟩ | ⟨k', _⟩
+        rcases generic_token (ModuleInput.generics_valid S.shape _ mem) with ⟨k', _⟩ | ⟨k', _⟩ | ⟨_, t⟩ | ⟨k', _⟩
         · rw [k] at k'; exact absurd k' (by decide)
         · rw [k] at k'; exact absurd k' (by decide)
         · simp only [List.filter_cons, not_generated t gi, List.filter_nil, Bool.false_eq_true, ↓reduceIte]

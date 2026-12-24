@@ -158,7 +158,7 @@ theorem waits_of (reach : R.Reached m) (h : R.WaitsHeldAt m g above) : ∃ fn r 
         | none => simp [hn] at call
         | some node =>
           simp only [hn, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at call
-          exact ExitHistory.edge_lt (R := R) reach.1.2.1 hb hn (call.1.imp List.contains_iff_mem.mp id)
+          exact ExitHistory.edge_lt reach.1.2.1 hb hn (call.1.imp List.contains_iff_mem.mp id)
       cases ha : ((analyzeBody R.tc (R.pr fn) b).pass.ins[r]?).bind id with
       | none => simp [ha] at view
       | some a =>

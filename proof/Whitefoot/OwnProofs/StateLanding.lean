@@ -142,32 +142,6 @@ theorem openAfter_from : ∀ (evs : List (Ev Ty)) (o : Option String) {x : Strin
         exact .inl h1
     · exact .inr ⟨p, g, List.mem_cons_of_mem _ mem⟩
 
-/-- Events that neither begin nor end a statement keep an open statement
-open, and a return or a transfer cannot stand where one is open. -/
-theorem openAfter_stays : ∀ (evs : List (Ev Ty)) {x : String} {out : Option String},
-    (∀ e ∈ evs, (∀ y p g, e ≠ .atomicBegin y p g) ∧ (∀ y, e ≠ .atomicEnd y)) →
-    evs.foldlM (fun o e => Ev.openAfter o e) (some x) = some out → out = some x
-  | [], x, out, _, h => by
-    rw [List.foldlM_nil] at h
-    simp only [Option.pure_def, Option.some.injEq] at h
-    exact h.symm
-  | e :: es, x, out, ok, h => by
-    rw [List.foldlM_cons] at h
-    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-    obtain ⟨o', h1, h2⟩ := h
-    have keep : o' = some x := by
-      obtain ⟨nb, ne⟩ := ok e List.mem_cons_self
-      cases e
-      case atomicBegin y p g => exact absurd rfl (nb y p g)
-      case atomicEnd y => exact absurd rfl (ne y)
-      case ret s r => simp [Ev.openAfter] at h1
-      case transfer f k => simp [Ev.openAfter] at h1
-      all_goals
-        simp only [Ev.openAfter, Option.some.injEq] at h1
-        exact h1.symm
-    subst keep
-    exact openAfter_stays es (fun y hy => ok y (List.mem_cons_of_mem _ hy)) h2
-
 theorem begin_open {o out : Option String} {x : String} {p : RPlace Ty} {g : List (RPlace Ty)}
     (h : [Ev.atomicBegin x p g].foldlM (fun o e => Ev.openAfter o e) o = some out) :
     o = none ∧ out = some x := by
@@ -384,7 +358,7 @@ theorem label_step (d : RowRun C P Ty) {k : Nat} (edge : k ∈ d.node.succ ∨ d
   have edges := edges_of_formed d.reached.1.2.1 d.body
   have atomic := atomic_of_binder (label_binder d.b (d.j + 1) d.j (Nat.lt_succ_self _) hl)
   obtain ⟨out, ho⟩ := closed_out closed d.atNode hl
-  have stays := openAfter_stays d.node.evs
+  have stays := foldlM_openAfter_plain d.node.evs _ _
     (fun e he => ⟨fun y p gs eq => nb y p gs (eq ▸ he), fun y eq => ne y (eq ▸ he)⟩) ho
   subst stays
   exact label_next closed edges atomic d.atNode edge hl ho

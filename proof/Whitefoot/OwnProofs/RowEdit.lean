@@ -839,7 +839,7 @@ private theorem checks_from_steps {ss : List (StepR Ty)} {x y : Sel}
   | cons a ss ih =>
     simp only [stepsFrom, List.foldl_cons, Option.bind_some] at h
     cases old : formationStep tc val s x a with
-    | none => rw [old, ov_formation_none] at h; contradiction
+    | none => rw [old, foldl_bind_none] at h; contradiction
     | some next =>
       rw [old] at h
       have step := (formation_ok old).1
@@ -1402,15 +1402,13 @@ private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : R
           | index | range | page | segAll | part =>
             exact word rfl (by simpa [eq, hk] using hp)
 
-omit [DecidableEq Ty] in
-theorem held_selection {w : RowSelection Ty} (held : w.held.targets = some w.targets) :
-    ∃ x, w.held.sel? = some x ∧ x.places = w.targets ∧ x.base? = w.held.base := by
-  cases h : w.held with
-  | owned => simp [h, Held.targets] at held
-  | ref p =>
-    exact ⟨.one p, rfl, by simpa [h, Held.targets, Sel.places] using held, rfl⟩
-  | range b es =>
-    exact ⟨.elems b es, rfl, by simpa [h, Held.targets, Sel.places] using held, rfl⟩
+theorem held_selection {held : Held} {ts : List Place}
+    (ht : held.targets = some ts) :
+    ∃ sel, held.sel? = some sel ∧ sel.places = ts ∧ sel.base? = held.base := by
+  cases held with
+  | owned => cases ht
+  | ref p => exact ⟨.one p, rfl, Option.some.inj ht, rfl⟩
+  | range b es => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl⟩
 
 private theorem selects_iff {h : Held} {x : Sel} : h.selects x = true ↔ h.sel? = some x := by
   cases h <;> cases x <;> simp [Held.selects, Held.sel?, beq_iff_eq]

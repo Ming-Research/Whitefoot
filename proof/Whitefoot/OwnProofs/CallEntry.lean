@@ -792,12 +792,6 @@ structure TypedArgument (c : Ctx Ty) (t : Ty) (p : RPlace Ty) : Prop where
   layout : argumentLayoutTyped c.tc c.body p = true
   result : ∃ u, c.body.placeTy c.tc p = some u ∧ tyAgrees c.tc p u t = true
 
-private theorem fold_absent {α β : Type} (step : α → β → Option α) (xs : List β) :
-    xs.foldl (fun (o : Option α) x => o.bind fun a => step a x) none = none := by
-  induction xs with
-  | nil => rfl
-  | cons _ _ ih => exact ih
-
 omit [DecidableEq Ty] in
 /-- Checking the upper bound of each re-slice can reject a path. A
 successful formation keeps the entire selection, including its order. -/
@@ -812,13 +806,13 @@ private theorem resolvePlace_of_formation {p : RPlace Ty} {sel : Sel}
     | nil => exact ok
     | cons s rest ih =>
       cases start with
-      | none => cases (fold_absent (formationStep c.tc val store) rest).symm.trans ok
+      | none => cases (foldl_bind_none (formationStep c.tc val store) rest).symm.trans ok
       | some a =>
         simp only [List.foldl_cons, Option.bind_some] at ok
         cases hs : formationStep c.tc val store a s with
         | none =>
           rw [hs] at ok
-          cases (fold_absent (formationStep c.tc val store) rest).symm.trans ok
+          cases (foldl_bind_none (formationStep c.tc val store) rest).symm.trans ok
         | some b =>
           have same : selStep c.tc val store a s = some b := by
             simp only [formationStep] at hs
@@ -871,7 +865,7 @@ theorem fold_prefix {α β : Type} (step : α → β → Option α)
     ∃ v, (xs.take n).foldl (fun (o : Option α) x => o.bind fun u => step u x) root = some v := by
   rw [← List.take_append_drop n xs, List.foldl_append] at hs
   cases he : (xs.take n).foldl (fun (o : Option α) x => o.bind fun v => step v x) root with
-  | none => rw [he, fold_absent] at hs; cases hs
+  | none => rw [he, foldl_bind_none] at hs; cases hs
   | some v => exact ⟨v, rfl⟩
 
 omit [DecidableEq Ty] in
@@ -884,7 +878,7 @@ private theorem placeTy_fold (tc : TypeCells Ty) (body : Body Ty) (p : RPlace Ty
         p.steps.foldl (fun (o : Option Ty) s => o.bind fun u => stepTy tc u s)
           (root.bind fun t => stepsTy tc t []) := by
     cases root with
-    | none => exact (fold_absent (stepTy tc) p.steps).symm
+    | none => exact (foldl_bind_none (stepTy tc) p.steps).symm
     | some _ => rfl
   unfold Body.placeTy
   exact aux _
@@ -2009,7 +2003,7 @@ private theorem CopyAt.advance {s : StepR Ty}
           exact constant_typed eq
         have named : ∀ k, q.root ≠ .constant k := fun k eq => const ⟨k, eq⟩
         obtain ⟨e, addr⟩ := there fun k eq => named k (root.symm.trans eq)
-        have above := CallFill.address_prefix named (h cover) cover addr
+        have above := CallFill.address_of_typed named (h cover)
         obtain ⟨v, get', part'⟩ := CallFill.address_part above he under addr
         obtain rfl := Held.owned.inj (Option.some.inj (get.symm.trans get'))
         simp [partTy] at part'

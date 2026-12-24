@@ -66,16 +66,6 @@ theorem generics_align {res₁ res₂ : Modules.Path → String} {s₁ s₂ : Si
 
 /-! ## What the source format gives a generic -/
 
-/-- A function's generic list is read from its GRAM-2 parts. -/
-theorem generic_shape {d : DeclView} (h : SourceRecord.shape d = true) (func : d.kind = .func)
-    {g : Generic} (hg : g ∈ d.header.generics) : SourceRecord.genericParam g = true := by
-  have gh : SourceRecord.genericHeader d = true := by
-    cases e : SourceRecord.genericHeader d
-    · simp [SourceRecord.shape, e] at h
-    · rfl
-  simp only [SourceRecord.genericHeader, func] at gh
-  exact List.all_eq_true.mp gh g hg
-
 /-- A group introduction writes the path of its interface and nothing else
 before its binders. -/
 theorem interface_param {g : Generic} (h : SourceRecord.genericParam g = true)
@@ -535,8 +525,8 @@ theorem position_full {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f
   have md : gd ∈ dd.header.generics := List.mem_of_getElem? hd
   by_cases hk : gb.kind = "interface"
   · have hk' : gd.kind = "interface" := kind ▸ hk
-    obtain ⟨bb, tb, qb, hqb⟩ := interface_param (generic_shape shb kb mb) hk
-    obtain ⟨bd, td, qd, hqd⟩ := interface_param (generic_shape shd kd md) hk'
+    obtain ⟨bb, tb, qb, hqb⟩ := interface_param (ModuleInput.generics_valid shb _ mb) hk
+    obtain ⟨bd, td, qd, hqd⟩ := interface_param (ModuleInput.generics_valid shd _ md) hk'
     obtain ⟨Nb, hNb', _, headb⟩ := normalize_interface (res := Modules.identity pr p m fb) hb bb tb hqb
     obtain ⟨Nd, hNd', _, headd⟩ := normalize_interface (res := Modules.identity pr p m fd) hd bd td hqd
     have eb : Nb = N := Option.some.inj (hNb'.symm.trans hNb)

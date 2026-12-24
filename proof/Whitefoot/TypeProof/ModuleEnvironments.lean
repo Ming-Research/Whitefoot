@@ -522,11 +522,6 @@ theorem iface_decls_eq {q : Modules.Program} {n : ModId} (own : moduleDecls q n 
   unfold interfaceDecls Modules.inventory
   rw [own, bundle]
 
-theorem iface_decls_own {n : ModId} {x : FileId × DeclView} (hx : x ∈ interfaceDecls p n) :
-    x ∈ moduleDecls p n := by
-  unfold interfaceDecls Modules.inventory at hx
-  exact (List.mem_filter.mp (List.mem_filter.mp hx).1).1
-
 /-- Every module a requested interface's const chain reaches gives the
 same consts at each depth. -/
 theorem env_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m)
@@ -545,7 +540,7 @@ theorem env_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
       intro x hx
       rcases hn with e | hi
       · rw [e] at hx
-        exact .inl ⟨e, iface_decls_own hx⟩
+        exact .inl ⟨e, interface_decl (f := x.1) (d := x.2) hx⟩
       · exact .inr ⟨hi, hx⟩
     rw [env_succ, env_succ, decls]
     obtain ⟨hi, hv⟩ := program_agree look fmt sp ret

@@ -21,14 +21,6 @@ private theorem singleton_walk {w : Sel} (h : (Sel.one q).IsPrefix w) : w = .one
   | one p => exact congrArg Sel.one (show q = p from h).symm
   | elems b es => contradiction
 
-private theorem singleton_encloses (p : Place) :
-    Encloses (some (.one p)) (Sel.one p).places (Sel.one p).base? := by
-  refine ⟨?_, by simp [Sel.base?]⟩
-  intro w hw
-  have eq : w = p := by simpa [Sel.places] using hw
-  subst w
-  exact ⟨p, ov_mem_one.mpr rfl, ov_covers_refl _⟩
-
 private theorem measure_separates {pr : Query Ty → Bool} {tc : TypeCells Ty}
     {p : RPlace Ty} {ss : List (StepR Ty)} {same : Bool}
     (parts : PartFree ss) (sep : judgeSteps tc pr p ss [.part t .filled] same = .disjoint) :
@@ -70,7 +62,7 @@ private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)
   · obtain ⟨u, hu⟩ := present holds
     rw [hu] at holds
     rw [hu, atWindow] at beside
-    exact noProper (beside_under (swap (beside_of_walk beside)) (singleton_encloses q) holds)
+    exact noProper (beside_under (swap (beside_of_walk beside)) (RowComparison.encloses_self (.one q)) holds)
   · have sub : as.drop bs.length ⊆ as := by
       intro a ha
       simpa only [List.take_append_drop] using List.mem_append_right (as.take bs.length) ha

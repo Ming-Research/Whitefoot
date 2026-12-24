@@ -620,17 +620,6 @@ theorem fresh_absent (h : Inv m) {t : StrandId} (ht : Fresh o (m.counts o).start
   intro mem
   exact absurd ((h.acts _ mem).2 o _ (List.prefix_refl _)) (Nat.not_lt.mpr hj)
 
-/-- New strands and members beside those the two compare. -/
-theorem members_agree (h : Agree Z A T o m n) (new : List (Strand P)) (xs ys : List (StrandId × MemberKey)) :
-    Agree Z A T o { m with strands := m.strands ++ new, members := xs }
-      { n with strands := n.strands ++ new, members := ys } := by
-  refine ⟨h.recordL, h.recordR, h.ended, h.counts, fun t ht => ?_, h.places, fun act ha =>
-    ⟨(h.acts act ha).live, (h.acts act ha).roots, (h.acts act ha).ended⟩⟩
-  have e := h.strands t ht
-  unfold Machine.strand? at e ⊢
-  show (m.strands ++ new).find? _ = (n.strands ++ new).find? _
-  rw [List.find?_append, List.find?_append, e]
-
 /-- Members leave the activations and the strands there were. -/
 theorem starts_keep {site : Nat} {cells : List Cell} {r : StrandReach} :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (k : Nat),

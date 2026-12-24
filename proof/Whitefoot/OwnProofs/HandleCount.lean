@@ -603,21 +603,9 @@ theorem no_held_handles {h : Held} (hn : h.releaseWork = false) : h.handleList =
   | owned v => exact Owned.handles_nil_of_releaseWork hn
   | ref | range => rfl
 
-private theorem filter_handles (a : ActId) (xs : List (Root × Held))
-    (h : ∀ x ∈ xs, keep a x.1 = false → x.2.handleList = []) :
-    ((xs.filter fun x => keep a x.1).flatMap fun x => x.2.handleList) =
-      xs.flatMap fun x => x.2.handleList := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    have ht := ih (fun y hy => h y (List.mem_cons_of_mem x hy))
-    cases hx : keep a x.1 with
-    | true => simp only [List.filter_cons, hx, ↓reduceIte, List.flatMap_cons, ht]
-    | false => simp [hx, ht, h x (by simp) hx]
-
 theorem drop_handles {s : Store} {a : ActId} (h : (s.held a []).any Held.releaseWork = false) :
     storeHandles (s.dropActivation a) = storeHandles s := by
-  apply filter_handles a s.roots
+  refine ReleaseWalks.flatMap_filter (fun x => keep a x.1) (fun x => x.2.handleList) s.roots ?_
   rintro ⟨r, v⟩ hv hk
   apply no_held_handles
   have hm : v ∈ s.held a [] := by

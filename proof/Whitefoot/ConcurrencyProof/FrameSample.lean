@@ -226,15 +226,18 @@ theorem bind_agree {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → P
     show act' ∈ (bindArgs m.store act args).acts ↔ act' ∈ (bindArgs n.store act args).acts
     rw [(bindArgs_roots _ _ _).1, (bindArgs_roots _ _ _).1, List.mem_cons, List.mem_cons, g.live]
 
-/-- New strands beside those the two compare. -/
-theorem append_agree {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → Prop} {o : StrandId}
-    (h : Agree Z A T o m n) (here : ∀ t, T t → (m.strand? t).isSome = true) (new : List (Strand P)) :
-    Agree Z A T o { m with strands := m.strands ++ new } { n with strands := n.strands ++ new } := by
+/-- New strands and members beside those the two compare. -/
+theorem members_agree {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → Prop} {o : StrandId}
+    (h : Agree Z A T o m n) (new : List (Strand P))
+    (xs ys : List (StrandId × MemberKey)) :
+    Agree Z A T o { m with strands := m.strands ++ new, members := xs }
+      { n with strands := n.strands ++ new, members := ys } := by
   refine ⟨h.recordL, h.recordR, h.ended, h.counts, fun t ht => ?_, h.places, fun act ha =>
     ⟨(h.acts act ha).live, (h.acts act ha).roots, (h.acts act ha).ended⟩⟩
-  obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp (here t ht)
-  have hy : n.strand? t = some x := (h.strands t ht).symm.trans hx
-  exact (find?_append_some hx).trans (find?_append_some hy).symm
+  have e := h.strands t ht
+  unfold Machine.strand? at e ⊢
+  show (m.strands ++ new).find? _ = (n.strands ++ new).find? _
+  rw [List.find?_append, List.find?_append, e]
 
 namespace Pair
 
@@ -663,10 +666,8 @@ theorem Pair.launched {Z : Place → Prop} {A : ActId → Prop} {ks : List EvKin
     Pair Z A (· = st.id) f.origin a b (ks ++ .start child :: bindEvents (child, 0) args)
       (launched m st f callers k child entry args dest next walk)
       (launched n st f callers k child entry args dest next walk) := by
-  have p := h.silent (append_agree (bind_agree h.agree ha args) (fun t ht => by
-    have ht : t = st.id := ht
-    rw [ht]
-    exact here) [begunStrand child entry dest walk]) rfl rfl
+  have p := h.silent (members_agree (bind_agree h.agree ha args) [begunStrand child entry dest walk]
+    m.members n.members) rfl rfl
   have q := (p.silent (p.agree.setCounts { k with started := k.started + 1 }) rfl rfl).emit (y := st.id) rfl
     (.start child :: bindEvents (child, 0) args)
   refine q.setStrand _ rfl ?_

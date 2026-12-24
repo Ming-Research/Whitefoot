@@ -502,12 +502,6 @@ theorem SlotsOf.flatMap {ι : Type} (l : List ι) (F G : ι → List ConstSlot)
     simp only [List.flatMap_cons]
     exact SlotsOf.append (h x List.mem_cons_self) (ih fun y hy => h y (List.mem_cons_of_mem _ hy))
 
-theorem zip_map_right' {α β : Type} (g : α → β) :
-    ∀ (ns : List Nat) (l : List α), ns.zip (l.map g) = (ns.zip l).map fun x => (x.1, g x.2)
-  | [], _ => by simp
-  | _ :: _, [] => by simp
-  | n :: ns, a :: l => by simp [zip_map_right' g ns l]
-
 theorem stepSlot_onto (L : Lookups pr l3 p m) (fmt : SourceFormat p) {sc : NameScope}
     (h : Kept pr l3 p m sc) (pt : Point) (parent : Modules.Site) (root head : Nat) (ps : List XParam)
     (j : Nat) {step : ConstStep} (hk : ∀ t src k, step = .binding t src k → Kept pr l3 p m src) :

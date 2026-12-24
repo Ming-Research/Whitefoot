@@ -694,7 +694,7 @@ theorem Realized.Reached.receiver {fi j k fn : Nat} {node : Node Ty} {b : Body T
         Joins.Resolved l → l.known.root = .binding name → l = .path (wholeOf name)) := by
   have real := h.1
   have hj := (List.getElem?_eq_some_iff.mp hn).1
-  have hk := edge_lt real.2.1 hb hn hed
+  have hk := ExitHistory.edge_lt real.2.1 hb hn hed
   have input := Realized.ins_of_stateAt hb ha
   obtain ⟨extra, pass⟩ := Joins.final_pass_for (allow := (· ≠ SRoot.state name)) real.1 real.2.1 hb
     (fun _ e => by cases e) (Creation.formation_roots_own real.2.2.2.1 hb hd)

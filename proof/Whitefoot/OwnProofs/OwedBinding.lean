@@ -40,21 +40,6 @@ namespace OwedBinding
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- A part of a root can be put only where the root holds an owned value. -/
-theorem root_owned_of_put {s t : Store} {p : Place} (h : s.put p none = some t) (hne : p.path ≠ []) :
-    ∃ o, s.root? p.root = some (.owned o) := by
-  obtain ⟨r, path⟩ := p
-  cases path with
-  | nil => exact absurd rfl hne
-  | cons i rest =>
-    cases hroot : s.root? r with
-    | none => simp [Store.put, hroot] at h
-    | some held =>
-      cases held with
-      | owned v => exact ⟨v, rfl⟩
-      | ref q => simp [Store.put, hroot] at h
-      | range b es => simp [Store.put, hroot] at h
-
 /-- The release of a part of a binding, which the machine does, finds an owned
 value at the root: it holds no reference. -/
 theorem noRef_of_part {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
@@ -64,7 +49,7 @@ theorem noRef_of_part {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {s
   obtain ⟨_, _, hst, hstep, _⟩ := hfrom
   obtain ⟨_, _, _, hrelease, _⟩ := ConsumeKeeps.release_step_shape hstep hst hp
   obtain ⟨_, hput, _, _⟩ := ConsumeKeeps.release_shape hrelease
-  obtain ⟨o, ho⟩ := root_owned_of_put hput hne
+  obtain ⟨o, ho⟩ := RowKept.put_owned hput hne
   intro v hv
   rw [ho] at hv
   cases hv

@@ -673,13 +673,6 @@ theorem selected_nonempty (sel : SRowSelection) (k : Nat) (o : ObservationPath) 
   | interval => exact index_nonempty idx _ o base ty w projected
   | _ => exact stored
 
-theorem flatMap_eq {f g : Nat → List ObservedPart} : ∀ {l : List Nat}, (∀ k ∈ l, f k = g k) →
-    l.flatMap f = l.flatMap g
-  | [], _ => rfl
-  | k :: l, h => by
-    rw [List.flatMap_cons, List.flatMap_cons, h k List.mem_cons_self,
-      flatMap_eq fun j hj => h j (List.mem_cons_of_mem _ hj)]
-
 /-- Lists of one element after another over one range agree element by element. -/
 theorem range_divides {f g : Nat → List ObservedPart} (hd : ∀ k R R', f k ++ R = g k ++ R' → f k = g k) :
     ∀ (l : List Nat) (R R' : List ObservedPart), l.flatMap f ++ R = l.flatMap g ++ R' → ∀ k ∈ l, f k = g k
@@ -778,7 +771,7 @@ theorem observe_divides : ∀ o : ObservationPath, NoGroup o →
       rw [h1, hc]
       have he := range_divides (fun k => index_divides idx ih false base ty a b (Int.ofNat k) (Int.ofNat k))
         _ R R' h3
-      rw [flatMap_eq he]
+      rw [flatMap_same _ he]
     | group sel => exact absurd List.mem_cons_self (hg sel)
     | measure m =>
       rw [step_measure, step_measure] at h ⊢
@@ -1007,7 +1000,7 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
       have he := range_divides
         (fun k => index_divides idx hdiv projected base ty (some a) (some b) (Int.ofNat k) (Int.ofNat k))
         _ [] [] (by rw [h3])
-      rw [flatMap_eq fun k hr => index_mix idx laws hk projected base ty hm hh _ _ (he k hr)]
+      rw [flatMap_same _ fun k hr => index_mix idx laws hk projected base ty hm hh _ _ (he k hr)]
     | group sel =>
       have hdiv := observe_divides (σ := σ) idx o hd
       have hk := below (noGroup_divides hd)
@@ -1058,7 +1051,7 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
           have he := group_divides
             (fun i j => selected_divides idx hdiv projected base ty (some a) (some b) sel i j)
             (fun i => selected_nonempty idx sel i o base ty (some a) projected) l l' h3
-          rw [flatMap_eq fun i hi => by
+          rw [flatMap_same _ fun i hi => by
             obtain ⟨j, hj⟩ := he i hi
             exact selected_mix idx laws hk projected base ty hm hh sel _ _ hj]
     | measure m =>

@@ -369,12 +369,12 @@ theorem tag_kind {g : Generic} (h : SourceRecord.genericParam g = true) :
     obtain ⟨b, _, rfl⟩ := List.mem_map.mp he
     exact ⟨fun x => (by cases x), fun v x => Option.some.inj x⟩
 
-theorem tags_kind {d : DeclView} (shape : SourceRecord.shape d = true) (func : d.kind = .func) :
+theorem tags_kind {d : DeclView} (shape : SourceRecord.shape d = true) :
     ∀ e ∈ headerTags d.header.generics,
       (e.2 = none → e.1.toList.head? = some '#') ∧ ∀ v, e.2 = some v → Modules.isTypeId e.1 = v := by
   intro e he
   obtain ⟨g, hg, h⟩ := List.mem_flatMap.mp he
-  exact tag_kind (generic_shape shape func hg) e h
+  exact tag_kind (ModuleInput.generics_valid shape _ hg) e h
 
 private theorem filter_binders (v : Bool) : ∀ bs : List String,
     ((bs.map fun b => (b, some (Modules.isTypeId b))).filter (·.2 == some v)).map Prod.fst =
@@ -409,13 +409,13 @@ theorem constBinders_tags (gs : List Generic) :
         · simp [constBinders, hi', hf', hc]
 
 /-- The type binders are the names of one tag. -/
-theorem typeBinders_tag {d : DeclView} (shape : SourceRecord.shape d = true) (func : d.kind = .func)
+theorem typeBinders_tag {d : DeclView} (shape : SourceRecord.shape d = true)
     {n : String} : n ∈ typeBinders d.header.generics ↔ (n, some true) ∈ headerTags d.header.generics := by
   unfold typeBinders headerTags
   simp only [List.mem_flatMap]
   refine exists_congr fun g => and_congr_right fun hg => ?_
   unfold headerTag
-  rcases generic_token (generic_shape shape func hg) with ⟨k, _⟩ | ⟨k, _⟩ | ⟨k, _⟩ | ⟨k, _⟩
+  rcases generic_token (ModuleInput.generics_valid shape _ hg) with ⟨k, _⟩ | ⟨k, _⟩ | ⟨k, _⟩ | ⟨k, _⟩
   · simp [k]
   · simp [k]
   · simp [k]
@@ -628,7 +628,7 @@ theorem Side.once (S : Side pr l3 p m f d) : Modules.InventoryOnce p m :=
 
 theorem Side.tags (S : Side pr l3 p m f d) : ∀ e ∈ headerTags d.header.generics,
     (e.2 = none → e.1.toList.head? = some '#') ∧ ∀ v, e.2 = some v → Modules.isTypeId e.1 = v :=
-  tags_kind S.shape S.func
+  tags_kind S.shape
 
 /-- Conditions 3 and 5 of TYPE-6 on a declaration's local name: no prelude
 name and no declaration of the module competes with it. -/
@@ -686,7 +686,7 @@ of a header's type binder: TYPE-6 condition 5. -/
 theorem Side.binder_inventory (S : Side pr l3 p m f d) {n : String} (hn : n ∈ typeBinders d.header.generics)
     {e : DeclView} (vis : e ∈ Modules.visibleDecls p m f) (name : e.name = n) : e.kind.domain ≠ .typeName := by
   intro dom
-  obtain ⟨l, hl, b⟩ := local_of_tag ((typeBinders_tag S.shape S.func).mp hn)
+  obtain ⟨l, hl, b⟩ := local_of_tag ((typeBinders_tag S.shape).mp hn)
   obtain ⟨g, inv⟩ := Modules.visible_inventory S.record vis
   have none := (local_free S.inventory S.listed hl b.sort).2 e (List.mem_map.mpr ⟨_, inv, rfl⟩)
     (name.trans b.name.symm)
@@ -698,7 +698,7 @@ theorem Side.binder_inventory (S : Side pr l3 p m f d) {n : String} (hn : n ∈ 
 theorem Side.binder_prelude (S : Side pr l3 p m f d) {n : String} (hn : n ∈ typeBinders d.header.generics) :
     DeclClass.nominalType ∉ prelClasses pr l3 n := by
   intro mem
-  obtain ⟨l, hl, b⟩ := local_of_tag ((typeBinders_tag S.shape S.func).mp hn)
+  obtain ⟨l, hl, b⟩ := local_of_tag ((typeBinders_tag S.shape).mp hn)
   have none := preludeConflicts_nil (local_free S.inventory S.listed hl b.sort).1 l.cls List.mem_cons_self .nominalType
     (by rw [b.name]; exact mem)
   rw [b.cls] at none
@@ -759,7 +759,7 @@ theorem Side.binder_alias (S : Side pr l3 p m f d) {n : String} (hn : n ∈ type
     {a : Modules.AliasView} (mem : a ∈ (p.view f).aliases) (name : a.name = n) (t : Target) :
     Modules.aliasTarget p m f a ≠ .target t := by
   intro h
-  have tag := (typeBinders_tag S.shape S.func).mp hn
+  have tag := (typeBinders_tag S.shape).mp hn
   have up : a.upper = true := by
     have cls := S.source.aliases f a mem
     have ty : Modules.isTypeId n = true := (S.tags _ tag).2 true rfl
@@ -1010,7 +1010,7 @@ theorem prelClasses_lexical {n : String} {c : DeclClass} (h : c ∈ prelClasses 
 theorem Side.binder_resolve (S : Side pr l3 p m f d) {n : String} (hn : n ∈ typeBinders d.header.generics)
     (dom : Modules.Domain) :
     Modules.resolveName pr p m f dom n = none ∨ Modules.resolveName pr p m f dom n = some (.prelude n dom) := by
-  have up : Modules.isTypeId n = true := (S.tags _ ((typeBinders_tag S.shape S.func).mp hn)).2 true rfl
+  have up : Modules.isTypeId n = true := (S.tags _ ((typeBinders_tag S.shape).mp hn)).2 true rfl
   unfold Modules.resolveName
   cases ha : (p.view f).aliases.find? (·.name == n) with
   | some a =>
@@ -1242,7 +1242,7 @@ theorem Side.tag_ne (S : Side pr l3 p m f d) {n : String} {v : Bool}
     (h : (n, some v) ∈ headerTags d.header.generics) : Unmarked n := by
   obtain ⟨g, hg, h⟩ := List.mem_flatMap.mp h
   unfold headerTag at h
-  rcases generic_token (generic_shape S.shape S.func hg) with ⟨k, t⟩ | ⟨k, t⟩ | ⟨k, t⟩ | ⟨k, t⟩
+  rcases generic_token (ModuleInput.generics_valid S.shape _ hg) with ⟨k, t⟩ | ⟨k, t⟩ | ⟨k, t⟩ | ⟨k, t⟩
   · simp [k] at h
     rw [h.1]
     exact upper_unmarked (typeid_kind t)
@@ -1317,7 +1317,7 @@ theorem Side.typeRead (S : Side pr l3 p m f d) {pt : Point} {q : Modules.Path}
       · rfl
     subst hv
     rw [name] at tag
-    exact free n (by rw [← path]; exact single_eq single) ((typeBinders_tag S.shape S.func).mpr tag)
+    exact free n (by rw [← path]; exact single_eq single) ((typeBinders_tag S.shape).mpr tag)
   | target t c =>
     obtain ⟨res, cls, adm⟩ := PartTypes.target_source dom get
     rw [resolved_path, path] at res
@@ -1346,7 +1346,7 @@ theorem Side.typeImage (S : Side pr l3 p m f d) {pt : Point}
     TypeImage pr l3 p m f d q k
       (Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (Modules.nameTok (typeGens d.header) q k)) := by
   rcases S.typeRead h with ⟨n, rfl, hn⟩ | ⟨free, found⟩
-  · have mem : n ∈ typeGens d.header := tag_name ((typeBinders_tag S.shape S.func).mp hn)
+  · have mem : n ∈ typeGens d.header := tag_name ((typeBinders_tag S.shape).mp hn)
     cases k with
     | zero =>
       have tok : Modules.nameTok (typeGens d.header) ⟨.here, [n]⟩ 0 = .binder n := by
@@ -1375,7 +1375,7 @@ theorem Side.typeImage (S : Side pr l3 p m f d) {pt : Point}
           intro mem
           have tag := S.name_tag mem (upper_unmarked up)
           rw [up] at tag
-          exact free n hq ((typeBinders_tag S.shape S.func).mpr tag)
+          exact free n hq ((typeBinders_tag S.shape).mpr tag)
         simp [out]
     rw [tok, ntok_path]
     rcases found with ⟨n, nm, e, res, hit⟩ | ⟨nm, hq, res, cls⟩
@@ -1515,7 +1515,7 @@ theorem terms_apart (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m f�
     · cases (lookupIn_kind S₂.source hit).mp x
   cases a with
   | binder x hq hx _ =>
-    have tag := (typeBinders_tag S₁.shape S₁.func).mp hx
+    have tag := (typeBinders_tag S₁.shape).mp hx
     have up : Modules.isTypeId x = true := (S₁.tags _ tag).2 true rfl
     generalize idx : Modules.indexOf x (typeGens d₁.header) = i at b
     cases b with
@@ -1526,7 +1526,7 @@ theorem terms_apart (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m f�
       cases this
   | applied x s hq hx _ hs =>
     have up : Modules.isTypeId x = true :=
-      (S₁.tags _ ((typeBinders_tag S₁.shape S₁.func).mp hx)).2 true rfl
+      (S₁.tags _ ((typeBinders_tag S₁.shape).mp hx)).2 true rfl
     cases b with
     | decl k nm id e _ hit hid =>
       have lower := constLower hit
@@ -1627,7 +1627,7 @@ theorem HeadersAgree.tags (S₁ : Side pr l3 p m f₁ d₁)
   apply pointwise_flatMap_eq
   refine H.generics.imp_mem fun g₁ m₁ g₂ _ h => ?_
   obtain ⟨kind, group⟩ := h
-  rcases generic_token (generic_shape S₁.shape S₁.func m₁) with ⟨k, _⟩ | ⟨k, _⟩ | ⟨k, _⟩ | ⟨k, _⟩
+  rcases generic_token (ModuleInput.generics_valid S₁.shape _ m₁) with ⟨k, _⟩ | ⟨k, _⟩ | ⟨k, _⟩ | ⟨k, _⟩
   · simp [headerTag, ← kind, k]
   · simp [headerTag, ← kind, k]
   · simp [headerTag, ← kind, k]
@@ -1744,7 +1744,7 @@ theorem Side.free_candidates (S : Side pr l3 p m f d) {u : NameUse} {n : String}
       · rfl
     subst hv
     rw [bad.1.1] at tag
-    exact free ((typeBinders_tag S.shape S.func).mpr tag)
+    exact free ((typeBinders_tag S.shape).mpr tag)
   unfold NameScope.candidates
   simp only [hs]
   rw [none, dom]
@@ -2041,7 +2041,7 @@ theorem TypeImage.of_decl (S : Side pr l3 p m f d) {q : Modules.Path} {k : Nat} 
   | applied x s hq hn _ hs =>
     exfalso
     have e := NTok.ident.inj e
-    have up := (S.tags _ ((typeBinders_tag S.shape S.func).mp hn)).2 true rfl
+    have up := (S.tags _ ((typeBinders_tag S.shape).mp hn)).2 true rfl
     rcases hs with rfl | rfl
     · exact decl_ne_upper up e
     · exact decl_ne_prelude _ _ _ e
@@ -2060,7 +2060,7 @@ theorem TypeImage.of_prelude (S : Side pr l3 p m f d) {q : Modules.Path} {k : Na
   | applied x s hq hn _ hs =>
     exfalso
     have e := NTok.ident.inj e
-    have up := (S.tags _ ((typeBinders_tag S.shape S.func).mp hn)).2 true rfl
+    have up := (S.tags _ ((typeBinders_tag S.shape).mp hn)).2 true rfl
     rcases hs with rfl | rfl
     · exact prelude_ne_upper up e
     · rw [prelude_inj e] at cls
@@ -2106,7 +2106,7 @@ theorem types_same (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m f₂
     obtain ⟨y, hq', hy⟩ := b.of_bound
     exact .binder x y hq hx hq' hy
   | applied x s hq hx _ hs =>
-    have up := (S₁.tags _ ((typeBinders_tag S₁.shape S₁.func).mp hx)).2 true rfl
+    have up := (S₁.tags _ ((typeBinders_tag S₁.shape).mp hx)).2 true rfl
     obtain ⟨y, hq', hy⟩ := b.of_binder up hs (S₁.binder_prelude hx)
     exact .binder x y hq hx hq' hy
   | decl n nm e free res hit =>

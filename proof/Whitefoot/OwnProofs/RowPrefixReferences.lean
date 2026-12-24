@@ -82,11 +82,11 @@ private theorem walk_shape {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val
   | cons step steps ih =>
     simp only [List.foldl_cons] at walk
     cases start with
-    | none => rw [Option.bind_none, ov_formation_none] at walk; contradiction
+    | none => rw [Option.bind_none, foldl_bind_none] at walk; contradiction
     | some first =>
       simp only [Option.bind_some] at walk
       cases he : formationStep tc val s first step with
-      | none => rw [he, ov_formation_none] at walk; contradiction
+      | none => rw [he, foldl_bind_none] at walk; contradiction
       | some next =>
         rw [he] at walk
         obtain ⟨eq, ok⟩ := formation_ok he
@@ -211,7 +211,7 @@ private theorem formation_shape {val : Valuation} {s : Store} {act : ActId}
       | none =>
         rw [lookup] at formed
         cases hs' : (s.root? (.binding act name)).bind Held.sel? with
-        | none => rw [hs', ov_formation_none] at formed; contradiction
+        | none => rw [hs', foldl_bind_none] at formed; contradiction
         | some init =>
           rw [hs'] at formed
           obtain ⟨sib, distinct⟩ := held_selection_shape held hs'

@@ -187,8 +187,8 @@ theorem InterfacePair.params {pr : Params} {l3 : L3Params} {sel : Modules.Select
   dsimp only at e h₁ h₂ ⊢
   subst e
   obtain ⟨kind, group⟩ := pair.agree.position k g₁ g₂ h₁ h₂
-  have form₁ := generic_shape pair.declaredSide.shape pair.declaredFunc (List.mem_of_getElem? h₁)
-  have form₂ := generic_shape pair.definedSide.shape pair.func (List.mem_of_getElem? h₂)
+  have form₁ := ModuleInput.generics_valid pair.declaredSide.shape _ (List.mem_of_getElem? h₁)
+  have form₂ := ModuleInput.generics_valid pair.definedSide.shape _ (List.mem_of_getElem? h₂)
   rcases generic_token form₁ with ⟨k₁, _⟩ | ⟨k₁, _⟩ | ⟨k₁, _⟩ | ⟨k₁, _⟩
   · have k₂ : g₂.kind = "" := kind.symm.trans k₁
     simp only [k₁, k₂, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]

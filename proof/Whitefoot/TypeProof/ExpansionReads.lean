@@ -239,23 +239,6 @@ theorem kept_items (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m s
   intro pt w s hx
   exact tokCov_of (List.all_eq_true.mp hp.1.1.1.1.1.1.1.1 _ hx)
 
-private theorem rawIn_mem {pt0 : Point} {s0 : Modules.Site} {pt : Point} {s : Modules.Site}
-    {q : Modules.Path} {k a : Nat} {rest : Modules.TyW} : ∀ {w : Modules.TyW},
-    (pt, s, q, k, a, rest) ∈ rawIn pt0 s0 w → Modules.WTok.fnArg q k a ∈ w
-  | [], h => by simp [rawIn] at h
-  | t :: ws, h => by
-    cases t with
-    | fnArg q' k' a' =>
-      have h' : (pt, s, q, k, a, rest) ∈ (pt0, s0, q', k', a', ws) :: rawIn pt0 s0 ws := h
-      rcases List.mem_cons.mp h' with e | h'
-      · simp only [Prod.mk.injEq] at e
-        obtain ⟨_, _, rfl, rfl, rfl, _⟩ := e
-        exact List.mem_cons_self
-      · exact List.mem_cons_of_mem _ (rawIn_mem h')
-    | _ =>
-      have h' : (pt, s, q, k, a, rest) ∈ rawIn pt0 s0 ws := h
-      exact List.mem_cons_of_mem _ (rawIn_mem h')
-
 /-- A raw function argument of a kept declaration names a covered path. -/
 theorem raw_token_covered (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
     {s : Modules.Site} {q : Modules.Path} {k a : Nat} {rest : Modules.TyW}
@@ -266,7 +249,7 @@ theorem raw_token_covered (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l
   simp only [Prod.mk.injEq] at e
   obtain ⟨_, _, rfl, rfl, rfl, _⟩ := e
   obtain ⟨⟨pt0, w, s0⟩, hw, hin⟩ := List.mem_flatMap.mp (List.of_mem_zip hi).2
-  exact fnArg_tok (kept_items fmt h pt0 w s0 hw _ (rawIn_mem hin))
+  exact fnArg_tok (kept_items fmt h pt0 w s0 hw _ (Resolution.raw_token hin))
 
 theorem namedTy_onto {sc : NameScope} (hp : sc.p = p) (found : Found) (xs : List TArg) :
     namedTy found xs (reading (read p m).program sc) = namedTy found xs sc := by

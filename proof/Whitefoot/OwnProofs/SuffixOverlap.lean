@@ -76,13 +76,6 @@ theorem page_formation_nonempty {a : StepR Ty} (hp : a.isPage = true)
           simp [Sel.places, slotPlaces, offsets, ← List.length_eq_zero_iff, Nat.ne_of_gt diff]
     · contradiction
 
-omit [DecidableEq Ty] in
-theorem ov_formation_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
-    ss.foldl (fun o a => o.bind fun z => formationStep tc val st z a) (none : Option Sel) = none := by
-  induction ss with
-  | nil => rfl
-  | cons _ _ ih => exact ih
-
 /-- The walk uses the lengths of the actual selections. In particular it
 does not use a length answer about an anchor to bound a suffix index. -/
 theorem ov_stepsFrom (h : stepsFrom tc val st sel s = some x) (hs : shapedFrom tc val st sel s = true) :
@@ -95,7 +88,7 @@ theorem ov_stepsFrom (h : stepsFrom tc val st sel s = some x) (hs : shapedFrom t
     simp only [List.foldl_cons, Option.bind_some] at h
     cases he : formationStep tc val st sel a with
     | none =>
-      rw [he, ov_formation_none] at h
+      rw [he, foldl_bind_none] at h
       cases h
     | some z =>
       rw [he] at h hs

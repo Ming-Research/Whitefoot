@@ -167,36 +167,6 @@ theorem Body.label_forward {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Optio
 /-! ## What the events of a node do to the label -/
 
 omit [DecidableEq Ty] in
-theorem Ev.openAfter_plain {e : Ev Ty} {o o' : Option String}
-    (hb : ∀ x h g, e ≠ Ev.atomicBegin x h g) (he : ∀ x, e ≠ Ev.atomicEnd x)
-    (h : Ev.openAfter o e = some o') : o' = o := by
-  cases e <;> (try simp only [Ev.openAfter] at h) <;> first
-    | exact absurd rfl (hb _ _ _)
-    | exact absurd rfl (he _)
-    | exact (Option.some.inj h).symm
-    | (split at h
-       · cases o <;> simp_all
-       · cases h)
-
-omit [DecidableEq Ty] in
-theorem foldlM_openAfter_plain : ∀ (es : List (Ev Ty)) (o out : Option String),
-    (∀ e ∈ es, (∀ x h g, e ≠ Ev.atomicBegin x h g) ∧ ∀ x, e ≠ Ev.atomicEnd x) →
-    es.foldlM (fun o e => Ev.openAfter o e) o = some out → out = o
-  | [], o, out, _, h => by
-    simp only [List.foldlM] at h
-    exact (Option.some.inj h).symm
-  | e :: es, o, out, hp, h => by
-    simp only [List.foldlM] at h
-    cases he : Ev.openAfter o e with
-    | none => simp [he] at h
-    | some o' =>
-      rw [he] at h
-      have h' : es.foldlM (fun o e => Ev.openAfter o e) o' = some out := by simpa using h
-      have h1 := Ev.openAfter_plain (hp e List.mem_cons_self).1 (hp e List.mem_cons_self).2 he
-      have h2 := foldlM_openAfter_plain es o' out (fun e' he' => hp e' (List.mem_cons_of_mem _ he')) h'
-      rw [h2, h1]
-
-omit [DecidableEq Ty] in
 /-- A node with no event that begins or ends a statement leaves the open
 statement as it was. -/
 theorem Node.openAfter_plain {node : Node Ty} {o out : Option String}

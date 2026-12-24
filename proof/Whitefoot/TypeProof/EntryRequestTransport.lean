@@ -121,12 +121,6 @@ private theorem definitionEq (r : DeclRef) :
     definition pr l3 (withEntries p []) r = (definition pr l3 p r).map (inScope []) := by
   simp only [definition, definitionOfEq, ofEq, Option.map_map, Function.comp_def]
 
-private theorem boundaryEq (r : DeclRef) :
-    boundaryScope pr l3 (withEntries p []) r = (boundaryScope pr l3 p r).map (inScope []) := by
-  cases r with
-  | prel => rfl
-  | decl => simp only [boundaryScope, inventoryScopeEq]
-
 private theorem calleeEq (sc : NameScope) (pt : Point) (c : CallW) :
     callee (inScope [] sc) pt c = callee sc pt c := by
   -- Resolution consults the scope alone. The inventory enters later in typing.
@@ -136,19 +130,6 @@ private theorem calleeEq (sc : NameScope) (pt : Point) (c : CallW) :
   unfold callee
   dsimp only
   rw [resolveAtEq, independent _ (Inventory.ofProgram sc.pr sc.l3 sc.p)]
-
-private theorem forwardsEq (sc : NameScope) (i : Nat) (g : Modules.Generic) :
-    forwards (inScope [] sc) i g = forwards sc i g := by
-  simp only [forwards, scDecl, bindersEq]
-
-private theorem bodyEq (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
-    referentItems (inScope [] sc) pt s w = referentItems sc pt s w := by
-  unfold referentItems
-  cases w with
-  | nil => rfl
-  | cons t rest =>
-    cases t <;> try rfl
-    simp only [lookupEq]
 
 private theorem constantsEq (sc : NameScope) :
     constantSources (inScope [] sc) =
@@ -172,7 +153,7 @@ private theorem callsEq (sc : NameScope) : calls read (inScope [] sc) = calls re
 
 private theorem itemsEq (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
     items read (inScope [] sc) pt s w = items read sc pt s w := by
-  simp only [items, bodyEq, readerEq _ _ _ _ hr]
+  simp only [items, referentItemsEq, readerEq _ _ _ _ hr]
 
 private theorem membersEq (sc : NameScope) : members read (inScope [] sc) = members read sc := by
   simp only [members, memberInputs, scDecl, groupScopeEq, through_map, itemsEq hr, forwardsEq]
@@ -197,7 +178,7 @@ private theorem signatureEq (sc : NameScope) : signature read (inScope [] sc) = 
 
 private theorem sourcesEq (i : Instance) :
     sources read pr l3 (withEntries p []) i = sources read pr l3 p i := by
-  simp only [sources, inferred, boundaryEq, definitionEq, through_map, scDecl,
+  simp only [sources, inferred, boundaryScopeEq, definitionEq, through_map, scDecl,
     constantsReadEq hr, signatureEq hr, usesEq hr]
 
 omit hr in

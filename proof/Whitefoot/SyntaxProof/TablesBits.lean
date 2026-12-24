@@ -105,11 +105,12 @@ theorem getD_of_ge {α : Type} (xs : Array α) {i : Nat} (h : xs.size ≤ i) (d 
   rfl
 
 /-- `getD` of `Array.ofFn`. -/
-theorem getD_ofFn {n : Nat} (f : Fin n → Nat) (i : Nat) :
-    (Array.ofFn f).getD i 0 = if h : i < n then f ⟨i, h⟩ else 0 := by
+theorem getD_ofFn {α : Type} {n : Nat} (f : Fin n → α) (i : Nat) (d : α) :
+    (Array.ofFn f).getD i d = if h : i < n then f ⟨i, h⟩ else d := by
   by_cases h : i < n
-  · rw [getD_of_lt (i := i) (Array.ofFn f) (by simp [h]) 0, dite_eq_left h, Array.getElem_ofFn]
-  · rw [getD_of_ge (i := i) (Array.ofFn f) (by simp; omega) 0, dite_eq_right h]
+  · rw [getD_of_lt (i := i) (Array.ofFn f) (by rw [Array.size_ofFn]; exact h) d, dite_eq_left h]
+    simp
+  · rw [getD_of_ge (i := i) (Array.ofFn f) (by rw [Array.size_ofFn]; omega) d, dite_eq_right h]
 
 /-- `getD` of `Array.replicate`. -/
 theorem getD_replicate {α : Type} (n i : Nat) (v d : α) :

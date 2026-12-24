@@ -277,7 +277,7 @@ private theorem raw_sound {w : TyW} (hd : shape d = true) (hw : (pt, w, s) ∈ r
     have ok := call_shape ds hc
     exact List.forall_mem_cons.mpr ⟨proper (Bool.and_eq_true_iff.mp ok.1).1, items_sound ok.2⟩
 
-private theorem raw_token {x : Point} {y : Site} {k a : Nat} {rest : TyW} {w : TyW}
+theorem raw_token {x : Point} {y : Site} {k a : Nat} {rest : TyW} {w : TyW}
     (h : (pt,s,q,k,a,rest) ∈ rawIn x y w) : WTok.fnArg q k a ∈ w := by
   induction w with
   | nil => contradiction

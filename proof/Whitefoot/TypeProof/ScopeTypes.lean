@@ -2597,7 +2597,7 @@ private theorem noRunItem {rest : TyW} {xs : List Argument}
 
 /-- An item a list gives arguments for is not a run, so its own expansion is
 the one its written item has. -/
-private theorem expandedReferent {w : TyW} {xs : List Argument} (ex : Expands sc pt s [w] xs) :
+theorem expandedReferent {w : TyW} {xs : List Argument} (ex : Expands sc pt s [w] xs) :
     referentItems sc pt s w = [w] := by
   unfold referentItems
   split

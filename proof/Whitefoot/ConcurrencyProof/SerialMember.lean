@@ -22,13 +22,6 @@ section solo
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {T : Place → Owned → Prop} {a v w n : Machine P}
   {b : MemberSite P} {z : StrandId} {t : Strand P} {k : MemberKey} {s : Store}
 
-theorem stepped_live (step : stepAt c env v (.strand z) = some w) : v.ended = none := by
-  cases was : v.ended with
-  | none => rfl
-  | some e =>
-    rw [endedTakesNoStep C P c env v (.strand z) (by rw [was]; rfl)] at step
-    cases step
-
 /-- A member's step ends no execution: a member makes no host call, and only
 the entry's last return ends one. -/
 theorem member_unended (step : stepAt c env v (.strand z) = some w) (look : v.strand? z = some t)
@@ -37,7 +30,7 @@ theorem member_unended (step : stepAt c env v (.strand z) = some w) (look : v.st
   | none => rfl
   | some e =>
     exfalso
-    rcases endsOnlyByItsSource C P c env v w (.strand z) step (stepped_live step)
+    rcases endsOnlyByItsSource C P c env v w (.strand z) step (running_of_stepAt step)
       (by rw [ended]; exact Option.some_ne_none e) with eq | ⟨s, fs, ctl, eq, last, how⟩
     · cases eq
     · obtain rfl : z = s := StepSource.strand.inj eq

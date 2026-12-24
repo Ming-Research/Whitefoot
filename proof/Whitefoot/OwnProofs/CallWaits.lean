@@ -114,25 +114,6 @@ private theorem call_no_tail [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
     | scopeExit _ => simp [Ev.callee] at hcall
     | _ => rfl
 
-theorem edge_lt [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {fn j k : Nat} {b : Body Ty} {node : Node Ty}
-    (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node) (hedge : k ∈ node.succ ∨ node.back = some k) :
-    k < b.nodes.length := by
-  simp only [programFormed, Bool.and_eq_true] at hf
-  have he := List.all_eq_true.mp hf.1.1.1.2 b (List.mem_of_getElem? hb)
-  have hj := (List.getElem?_eq_some_iff.mp hn).1
-  unfold Body.edgesFormed at he
-  have h := List.all_eq_true.mp he j (List.mem_range.mpr hj)
-  simp only [hn, Bool.and_eq_true] at h
-  rcases hedge with hs | hs
-  · have hh := List.all_eq_true.mp h.1 k hs
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hh
-    exact hh.2
-  · have hh := h.2
-    rw [hs] at hh
-    exact Nat.lt_of_le_of_lt (of_decide_eq_true hh) hj
-
 section
 variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
@@ -158,7 +139,7 @@ theorem Realized.Reached.edgeStates {fn j k : Nat} {b : Body Ty} {node : Node Ty
       Joins.Transfer k (o.atHeader k (reboundAt b k)) u := by
   obtain ⟨_, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hb
   have hj := (List.getElem?_eq_some_iff.mp hn).1
-  have hk := edge_lt h.1.2.1 hb hn hed
+  have hk := ExitHistory.edge_lt h.1.2.1 hb hn hed
   have eq := Option.some.inj (Option.some.inj
     ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt hb ha)))
   have ho := (pass.atNode hj).after
@@ -3294,8 +3275,8 @@ theorem RowContext.passedReady (d : RowContext C P Ty)
             exact ⟨present, last⟩
           | _ =>
             rw [ite_eq_left (by simp [Root.isConstant])]
-            have addrE := CallFill.address_prefix
-              (fun _ eq => nomatch (rootE.symm.trans hr).symm.trans eq) typedE cover addr
+            have addrE := CallFill.address_of_typed
+              (fun _ eq => nomatch (rootE.symm.trans hr).symm.trans eq) typedE
             have full := TargetAt.of_fit bound addrE fitE
             exact (full.follow law addrE cover addr (slotsReady_of_exists present last)).1.fits
         · have apartAll (H : Place) (hH : H ∈ selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl g.name) :

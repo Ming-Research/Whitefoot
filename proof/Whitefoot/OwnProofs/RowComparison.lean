@@ -455,7 +455,7 @@ theorem shaped (h : stepsFrom tc val now x s = some y) : shapedFrom tc val now x
     unfold stepsFrom at h
     simp only [List.foldl_cons, Option.bind_some] at h
     cases he : formationStep tc val now x a with
-    | none => rw [he, ov_formation_none] at h; contradiction
+    | none => rw [he, foldl_bind_none] at h; contradiction
     | some z =>
       rw [he] at h
       rw [shapedFrom, he, Bool.and_eq_true]
@@ -573,7 +573,7 @@ theorem Selected.extend (h : Selected tc val now act G l x)
     unfold stepsFrom at he
     simp only [List.foldl_cons, Option.bind_some] at he
     cases ha : formationStep tc val now x a with
-    | none => rw [ha, ov_formation_none] at he; contradiction
+    | none => rw [ha, foldl_bind_none] at he; contradiction
     | some z =>
       rw [ha] at he
       have eq : l.extend (a :: ss) = (l.extend [a]).extend ss := by
@@ -593,7 +593,7 @@ theorem encloses_steps (hd : .deref ∉ s) (he : stepsFrom tc val now x s = some
     unfold stepsFrom at he
     simp only [List.foldl_cons, Option.bind_some] at he
     cases ha : formationStep tc val now x a with
-    | none => rw [ha, ov_formation_none] at he; contradiction
+    | none => rw [ha, foldl_bind_none] at he; contradiction
     | some z =>
       rw [ha] at he
       exact ih (fun hh => hd (List.mem_cons_of_mem _ hh)) he
@@ -1221,7 +1221,7 @@ theorem direct (hd : .deref ∉ p.steps)
     (he : p.steps.foldl (fun o s => o.bind fun z => formationStep tc val now z s)
       (rootSel now act p.root) = some x) : Selected tc val now act G (.path p) x := by
   cases hr : rootSel now act p.root with
-  | none => rw [hr, ov_formation_none] at he; contradiction
+  | none => rw [hr, foldl_bind_none] at he; contradiction
   | some z =>
     rw [hr] at he
     have start : Selected tc val now act G (.path ⟨p.root, []⟩) z := by

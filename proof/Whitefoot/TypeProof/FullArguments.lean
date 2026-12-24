@@ -322,19 +322,6 @@ private theorem attempt_progress (h : Inv sc t) (seen : k ∈ t.known)
       exact discover_progress h hv step
     | bad => rw [hb] at step; contradiction
 
-private theorem found_attempt {ks : List Key} (step : ks.findSome? (attempt sc t) = some u) :
-    ∃ j ∈ ks, attempt sc t j = some u := by
-  induction ks with
-  | nil => contradiction
-  | cons j ks ih =>
-    cases he : attempt sc t j with
-    | some v =>
-      simp [he] at step
-      exact ⟨j, by simp, step ▸ he⟩
-    | none =>
-      obtain ⟨i, hi, e⟩ := ih (by simpa [he] using step)
-      exact ⟨i, List.mem_cons_of_mem _ hi, e⟩
-
 private theorem advance_progress {a : Answer} {P : List Argument → Prop}
     (h : Inv sc t) (hv : Valid sc P a) (step : advance sc t a = some u) :
     Inv sc u ∧ score t < score u := by
@@ -346,7 +333,7 @@ private theorem advance_progress {a : Answer} {P : List Argument → Prop}
       have eq : v = u := by simpa [advance, hd] using step
       exact discover_progress h hv (eq ▸ hd)
     | none =>
-      obtain ⟨i, hi, e⟩ := found_attempt (ks := t.known) (sc := sc) (t := t) (u := u)
+      obtain ⟨i, hi, e⟩ := List.exists_of_findSome?_eq_some (l := t.known) (f := attempt sc t) (b := u)
         (by simpa [advance, hd] using step)
       exact attempt_progress h hi e
 

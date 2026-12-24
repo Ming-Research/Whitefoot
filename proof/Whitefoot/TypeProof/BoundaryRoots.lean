@@ -844,7 +844,7 @@ theorem rootsCorrespond {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p 
       normalGeneric (Modules.identity pr p m m.interfaceFile) dI.header g₁ =
         normalGeneric (Modules.identity pr p m f) d.header g₂)
     fun g₁ m₁ g₂ m₂ e =>
-      ⟨generic_shape shapeI pair.declaredFunc m₁, generic_shape shapeD pair.func m₂, e⟩
+      ⟨ModuleInput.generics_valid shapeI _ m₁, ModuleInput.generics_valid shapeD _ m₂, e⟩
   have params := paramRoots_rel (res₁ := Modules.identity pr p m m.interfaceFile) (s₁ := dI.header)
     (res₂ := Modules.identity pr p m f) (s₂ := d.header) (fun _ => rfl) (fun _ => rfl)
     (fun x hx => signature_tokens sigI (List.mem_append_left _ hx))
