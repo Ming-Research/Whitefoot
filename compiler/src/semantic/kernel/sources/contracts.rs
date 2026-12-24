@@ -1274,7 +1274,7 @@ pub(crate) fn deliver(
     let binder_at = |results| Binder::Call { call, before, after, results };
     let contracts = walk.context.contracts;
     let value = state.class(result)?;
-    let mut facts = Vec::new();
+    let mut facts = super::measures::stored(state, call, (before, after))?;
     for contract in contracts.postconditions(call.callee) {
         let results = Results::of(contract, value);
         let binder = binder_at(Some(results));
