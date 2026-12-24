@@ -88,6 +88,7 @@ section Written
 
 variable {Ty : Type} [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 /-- A place whose last step names a stored word has the word's type. -/
 theorem measure_ty {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : Nat} {T : Ty}
     (last : p.steps.getLast? = some (.measure i)) (h : b.placeTy tc p = some T) : T = tc.word := by
@@ -155,6 +156,7 @@ theorem edit_address {c : Ctx Ty} {now : Store} {rt : Root → Option Ty} {a : A
   rw [ty] at h
   simpa using h
 
+omit [DecidableEq Ty] in
 /-- Where a written place resolves: through a valid reference, at a path with
 a live root, and otherwise at itself. -/
 theorem resolve_cases {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (hd : FirstEvent.Declared c.body a)
@@ -195,6 +197,7 @@ section Words
 
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
 
+omit [DecidableEq Ty] in
 /-- A word a fitting storage holds before its slots fits the word's type. -/
 theorem word_fits (law : LawfulCells tc) {q : Place} {S : Ty} {i m : Nat} {v w : Owned}
     (st : RowEdit.storageAt tc s rt q = some S) (hi : i < Layout.slots) (hv : s.get? q = some (.owned v))
@@ -271,7 +274,9 @@ theorem Whole.same {s u : Store} {T : Ty} {Z : Place} (r : u.root? Z.root = s.ro
       rw [g []]
     unfold typedAt at ty ⊢
     generalize Z.root = R at ty under ⊢
-    cases R <;> simpa only [under] using ty
+    cases R with
+    | constant => rfl
+    | _ => simpa only [under] using ty
 
 /-- A whole place above a typed one has an address type. -/
 theorem Whole.address {u : Store} {T t : Ty} {Z q : Place} (h : Whole d u T Z) (cov : Z.covers q = true)
@@ -711,6 +716,7 @@ theorem Here.locs_at (_ : Here d pre e post s prior) {a : AState Ty} {u : Store}
   rw [← M.res p] at hl
   exact resolve_cases M.inv.declared M.inv.targets ready.1 hl
 
+omit [DecidableEq Ty] in
 theorem leaf_snoc (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (m : Spell) :
     ∃ sa : SAccess Ty, leafAccesses c a (.use p m) = resolveAccesses c a p ++ [sa] ∧ sa.place = some p ∧
       sa.locs = resolve a p ∧ sa.kind = (match m with | .bare => .read | .move => .consume) := by

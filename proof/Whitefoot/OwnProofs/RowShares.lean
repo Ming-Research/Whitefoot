@@ -638,20 +638,24 @@ omit [DecidableEq Ty] in
 theorem moved_none {ls : List (Leaf Ty)} {k : AccessKind} {locs : List (Loc Ty)} {u : Bool} :
     MovedFrom ls ⟨k, locs, u, none⟩ := fun _ _ h => by cases h
 
+omit [DecidableEq Ty] in
 theorem placed_resolve (c : Ctx Ty) (a st : AState Ty) (p : RPlace Ty) :
     AllOf (Placed a) (resolveAccesses c st p) :=
   AllOf.reads (fun _ h => placed_read h) (RowEditEvents.allRead_resolveAccesses c st p)
 
+omit [DecidableEq Ty] in
 theorem moved_resolve (c : Ctx Ty) (ls : List (Leaf Ty)) (st : AState Ty) (p : RPlace Ty) :
     AllOf (MovedFrom ls) (resolveAccesses c st p) :=
   AllOf.reads (fun _ h => moved_read h) (RowEditEvents.allRead_resolveAccesses c st p)
 
+omit [DecidableEq Ty] in
 theorem placed_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) : AllOf (Placed a) (leafAccesses c a l) := by
   cases l with
   | lit => exact .nil
   | use p mode =>
     cases mode <;> simp only [leafAccesses] <;> exact .append (placed_resolve c a a p) (.cons placed_at .nil)
 
+omit [DecidableEq Ty] in
 theorem moved_leaf (c : Ctx Ty) (a : AState Ty) {ls : List (Leaf Ty)} {l : Leaf Ty} (mem : l ∈ ls) :
     AllOf (MovedFrom ls) (leafAccesses c a l) := by
   cases l with
@@ -665,6 +669,7 @@ theorem moved_leaf (c : Ctx Ty) (a : AState Ty) {ls : List (Leaf Ty)} {l : Leaf 
       simp only [leafAccesses]
       exact .append (moved_resolve c ls a p) (.cons (fun _ q h => by cases h; exact mem) .nil)
 
+omit [DecidableEq Ty] in
 theorem moved_leaves (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) :
     AllOf (MovedFrom ls) (ls.flatMap (leafAccesses c a)) :=
   .flatMap fun _ hl => moved_leaf c a hl
@@ -1173,6 +1178,7 @@ theorem address_rt {q : Place} (agree : rt' q.root = rt q.root) :
     RowEdit.addressTy tc s rt' q = RowEdit.addressTy tc s rt q := by
   simp only [RowEdit.addressTy, agree]
 
+omit [DecidableEq Ty] in
 theorem storage_rt {q : Place} (agree : rt' q.root = rt q.root) :
     RowEdit.storageAt tc s rt' q = RowEdit.storageAt tc s rt q := by
   simp only [RowEdit.storageAt, address_rt (tc := tc) (s := s) agree]
@@ -1423,7 +1429,7 @@ theorem witness_on {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty} {
   let near : Root → Prop := fun r => ∃ q, (q ∈ w.targets ∨ w.held.base = some q) ∧ q.root = r
   let rt0 : Root → Option Ty := fun r => if near r then rt r else none
   have inside : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → rt0 q.root = rt q.root :=
-    fun q hq => if_pos ⟨q, hq, rfl⟩
+    fun q hq => ite_eq_left ⟨q, hq, rfl⟩
   have rooted : ∀ z, rootSel s act w.loc.known.root = some z → Rooted (selRoot z) z :=
     fun _ hz => start_rooted wf hz
   have before := witness_root (rt' := rt0) hw resolved suffix rooted inside
@@ -1431,7 +1437,7 @@ theorem witness_on {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty} {
     by_cases here : near r
     · obtain ⟨q, hq, rfl⟩ := here
       exact same q hq
-    · rw [show rt0 r = none from if_neg here] at some
+    · rw [show rt0 r = none from ite_eq_right here] at some
       cases some) stored root
   exact witness_root after resolved suffix (fun z hz => rooted z (root.symm.trans hz))
     fun q hq => (types q hq).trans (inside q hq).symm
@@ -1997,10 +2003,10 @@ theorem access_edit {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)}
   have select := select_at events inside count read popOnly carried
   have roots : x.access.kind ≠ .read → d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before :=
     edit_roots (d := d) ⟨pre, e, s, prior, G, x, sa, h, w, boundary, prefixFacts, atEvent, facts, popOnly,
-      compare, select, beginReads, shared, member, answers popOnly, popKept, valid, named, hw⟩
+      compare, select, beginReads, shared, member, answers popOnly, valid, named, hw⟩
   have k := RowEditAccess.sharesOfAnswers d pre e s prior G x sa h w boundary prefixFacts atEvent facts
-    popOnly compare select roots beginReads shared member (answers popOnly) popKept valid named hw
-  exact ⟨k.1, k.2.2.2⟩
+    popOnly compare select roots beginReads shared member (answers popOnly) valid named hw
+  exact ⟨k.1, k.2.2⟩
 
 /-- One access carries a witness of a holder carried to it: a read leaves
 the store, an atomic begin's binder write is an obligation, and every other

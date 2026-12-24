@@ -9,28 +9,36 @@ differ. All reads except exhaustion agree, including a lookup of a strand
 up to its step count. An operation returning an error gives the same error
 on both sides. An operation returning a machine gives machines that still
 agree, with the same pending work, member identities, frames or effects.
+
+The machines also keep the traces they began with, each followed by the same
+new events, since every operation appends to both what it appends to one. So
+a step from a projected machine records the events of the step itself
+(`stepBy_forget_events`).
 -/
 
 namespace Kernel
 namespace ForgetProof
 
-variable {C P : Type} {a b : Machine P}
+variable {C P : Type} {a b : Machine P} {T U : Array Event}
 
-private def Agree (a b : Machine P) : Prop := a.forget = b.forget
+/-- The machines agree up to forgetting, and each trace is its base trace,
+`T` or `U`, with the same events after it. -/
+private def Agree (T U : Array Event) (a b : Machine P) : Prop :=
+  a.forget = b.forget ∧ ∃ es : Array Event, a.trace = T ++ es ∧ b.trace = U ++ es
 
-private theorem Agree.view {α : Type} (h : Agree a b) (f : Machine P → α) :
-    f a.forget = f b.forget := congrArg f h
+private theorem Agree.view {α : Type} (h : Agree T U a b) (f : Machine P → α) :
+    f a.forget = f b.forget := congrArg f h.1
 
-private theorem Agree.store (h : Agree a b) : a.store = b.store :=
+private theorem Agree.store (h : Agree T U a b) : a.store = b.store :=
   h.view Machine.store
 
-private theorem Agree.obj (h : Agree a b) (o : ObjId) : a.obj? o = b.obj? o :=
+private theorem Agree.obj (h : Agree T U a b) (o : ObjId) : a.obj? o = b.obj? o :=
   h.view (fun m : Machine P => m.obj? o)
 
-private theorem Agree.walk (h : Agree a b) (o : ObjId) : a.walk? o = b.walk? o :=
+private theorem Agree.walk (h : Agree T U a b) (o : ObjId) : a.walk? o = b.walk? o :=
   h.view (fun m : Machine P => m.walk? o)
 
-private theorem Agree.counts (h : Agree a b) (s : StrandId) : a.counts s = b.counts s :=
+private theorem Agree.counts (h : Agree T U a b) (s : StrandId) : a.counts s = b.counts s :=
   h.view (fun m : Machine P => m.counts s)
 
 private inductive Lookup : Option (Strand P) → Option (Strand P) → Prop
@@ -43,7 +51,7 @@ private theorem Lookup.out {x y : Option (Strand P)} (p : Lookup x y) :
   | absent => exact .inl ⟨rfl, rfl⟩
   | found st k => exact .inr ⟨st, k, rfl, rfl⟩
 
-private theorem Agree.lookup (h : Agree a b) (s : StrandId) :
+private theorem Agree.lookup (h : Agree T U a b) (s : StrandId) :
     Lookup (a.strand? s) (b.strand? s) := by
   have he := h.view (fun m : Machine P => m.strand? s)
   rw [Machine.forget_strand?, Machine.forget_strand?] at he
@@ -62,34 +70,34 @@ private theorem Agree.lookup (h : Agree a b) (s : StrandId) :
       rw [hx]
       exact .found y x.steps
 
-private theorem Agree.origin (h : Agree a b) (s : StrandId) : a.originOf s = b.originOf s := by
+private theorem Agree.origin (h : Agree T U a b) (s : StrandId) : a.originOf s = b.originOf s := by
   unfold Machine.originOf
   rcases (h.lookup s).out with ⟨ha, hb⟩ | ⟨_, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
 
-private theorem Agree.withStore (h : Agree a b) (t : Store) :
-    Agree { a with store := t } { b with store := t } :=
-  h.view (fun m => ({ m with store := t } : Machine P))
+private theorem Agree.withStore (h : Agree T U a b) (t : Store) :
+    Agree T U { a with store := t } { b with store := t } :=
+  ⟨h.view (fun m => ({ m with store := t } : Machine P)), h.2⟩
 
-private theorem Agree.finish (h : Agree a b) (v : Held) :
-    Agree { a with ended := some v } { b with ended := some v } :=
-  h.view (fun m => ({ m with ended := some v } : Machine P))
+private theorem Agree.finish (h : Agree T U a b) (v : Held) :
+    Agree T U { a with ended := some v } { b with ended := some v } :=
+  ⟨h.view (fun m => ({ m with ended := some v } : Machine P)), h.2⟩
 
-private theorem Agree.setObj (h : Agree a b) (o : ObjId) (v : Obj) :
-    Agree (a.setObj o v) (b.setObj o v) :=
-  h.view (fun m : Machine P => m.setObj o v)
+private theorem Agree.setObj (h : Agree T U a b) (o : ObjId) (v : Obj) :
+    Agree T U (a.setObj o v) (b.setObj o v) :=
+  ⟨h.view (fun m : Machine P => m.setObj o v), h.2⟩
 
-private theorem Agree.setCounts (h : Agree a b) (s : StrandId) (c : Counts) :
-    Agree (a.setCounts s c) (b.setCounts s c) :=
-  h.view (fun m : Machine P => m.setCounts s c)
+private theorem Agree.setCounts (h : Agree T U a b) (s : StrandId) (c : Counts) :
+    Agree T U (a.setCounts s c) (b.setCounts s c) :=
+  ⟨h.view (fun m : Machine P => m.setCounts s c), h.2⟩
 
-private theorem Agree.push (h : Agree a b) (st : Strand P) :
-    Agree { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] } := by
+private theorem Agree.push (h : Agree T U a b) (st : Strand P) :
+    Agree T U { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] } := by
   have he := h.view (fun m => ({ m with strands := m.strands ++ [st.unstep] } : Machine P))
-  simpa only [Agree, Machine.forget, List.map_append, List.map_cons, List.map_nil] using he
+  exact ⟨by simpa only [Machine.forget, List.map_append, List.map_cons, List.map_nil] using he, h.2⟩
 
-private theorem Agree.key (h : Agree a b) (x : StrandId × MemberKey) :
-    Agree { a with members := a.members ++ [x] } { b with members := b.members ++ [x] } :=
-  h.view (fun m => ({ m with members := m.members ++ [x] } : Machine P))
+private theorem Agree.key (h : Agree T U a b) (x : StrandId × MemberKey) :
+    Agree T U { a with members := a.members ++ [x] } { b with members := b.members ++ [x] } :=
+  ⟨h.view (fun m => ({ m with members := m.members ++ [x] } : Machine P)), h.2⟩
 
 private theorem forget_set (m : Machine P) (st : Strand P) :
     (m.setStrand st).forget = m.forget.setStrand st.unstep := by
@@ -100,21 +108,26 @@ private theorem forget_set (m : Machine P) (st : Strand P) :
     by_cases h : (x.id == st.id) = true <;> simp [h]
   simp only [Machine.setStrand, Machine.forget, List.map_map, he]
 
-private theorem Agree.set (h : Agree a b) {x y : Strand P} (hs : x.unstep = y.unstep) :
-    Agree (a.setStrand x) (b.setStrand y) := by
-  unfold Agree at *
-  rw [forget_set, forget_set, h, hs]
+private theorem Agree.set (h : Agree T U a b) {x y : Strand P} (hs : x.unstep = y.unstep) :
+    Agree T U (a.setStrand x) (b.setStrand y) := by
+  refine ⟨?_, h.2⟩
+  rw [forget_set, forget_set, h.1, hs]
 
-private theorem Agree.append (h : Agree a b) (es : Array Event) :
-    Agree { a with trace := a.trace ++ es } { b with trace := b.trace ++ es } := by
+private theorem Agree.append (h : Agree T U a b) (es : Array Event) :
+    Agree T U { a with trace := a.trace ++ es } { b with trace := b.trace ++ es } := by
   have ht := h.view (fun m : Machine P => m.trace.toList)
   simp only [Machine.forget, history, List.toList_toArray] at ht
   have he := h.view (fun m => ({ m with trace := (history (b.trace ++ es)).toArray } : Machine P))
-  simpa only [Agree, Machine.forget, history, Array.toList_append, List.filter_append, ht] using he
+  obtain ⟨xs, hx, hy⟩ := h.2
+  refine ⟨?_, xs ++ es, ?_, ?_⟩
+  · simpa only [Machine.forget, history, Array.toList_append, List.filter_append, ht] using he
+  · simp only [hx, Array.append_assoc]
+  · simp only [hy, Array.append_assoc]
 
-private theorem Agree.emit (h : Agree a b) (s : StrandId) (ks : List EvKind) :
-    Agree (a.emit s ks) (b.emit s ks) := by
-  have hn : Agree (a.noteBindings ks) (b.noteBindings ks) := h.view (·.noteBindings ks)
+private theorem Agree.emit (h : Agree T U a b) (s : StrandId) (ks : List EvKind) :
+    Agree T U (a.emit s ks) (b.emit s ks) := by
+  have hn : Agree T U (a.noteBindings ks) (b.noteBindings ks) :=
+    ⟨h.view (·.noteBindings ks), h.2⟩
   have hr : a.record = b.record := h.view Machine.record
   simp only [Machine.emit, h.origin]
   by_cases ha : a.record = true
@@ -123,8 +136,8 @@ private theorem Agree.emit (h : Agree a b) (s : StrandId) (ks : List EvKind) :
   · rw [ite_eq_right ha, ite_eq_right (fun hb : b.record = true => ha (hr.trans hb))]
     exact hn
 
-private theorem Agree.emitActivationEnds (h : Agree a b) (s : StrandId) (acts : List ActId) :
-    Agree (a.emit s (acts.flatMap (activationEnd a))) (b.emit s (acts.flatMap (activationEnd b))) := by
+private theorem Agree.emitActivationEnds (h : Agree T U a b) (s : StrandId) (acts : List ActId) :
+    Agree T U (a.emit s (acts.flatMap (activationEnd a))) (b.emit s (acts.flatMap (activationEnd b))) := by
   have hs : a.endedBindings = b.endedBindings := h.view Machine.endedBindings
   have same : activationEnd a = activationEnd b := by
     funext act
@@ -132,24 +145,24 @@ private theorem Agree.emitActivationEnds (h : Agree a b) (s : StrandId) (acts : 
   rw [same]
   exact h.emit s _
 
-private theorem Agree.emitActivationEnd (h : Agree a b) (s : StrandId) (act : ActId) :
-    Agree (a.emit s (activationEnd a act)) (b.emit s (activationEnd b act)) := by
+private theorem Agree.emitActivationEnd (h : Agree T U a b) (s : StrandId) (act : ActId) :
+    Agree T U (a.emit s (activationEnd a act)) (b.emit s (activationEnd b act)) := by
   simpa using h.emitActivationEnds s [act]
 
-private theorem Agree.dropActivations (h : Agree a b) (acts : List ActId) :
-    Agree (a.dropActivations acts) (b.dropActivations acts) :=
-  h.view (·.dropActivations acts)
+private theorem Agree.dropActivations (h : Agree T U a b) (acts : List ActId) :
+    Agree T U (a.dropActivations acts) (b.dropActivations acts) :=
+  ⟨h.view (·.dropActivations acts), h.2⟩
 
-private theorem Agree.lastReturn (h : Agree a b) (s : StrandId) (act : ActId) :
-    Agree (a.lastReturn s act) (b.lastReturn s act) := by
+private theorem Agree.lastReturn (h : Agree T U a b) (s : StrandId) (act : ActId) :
+    Agree T U (a.lastReturn s act) (b.lastReturn s act) := by
   by_cases hc : act = (s, 0)
   · rw [Machine.lastReturn_first hc, Machine.lastReturn_first hc]
     exact h
   · rw [Machine.lastReturn_replaced hc, Machine.lastReturn_replaced hc]
     exact (h.emitActivationEnd s act).dropActivations [act]
 
-private theorem Agree.claims (h : Agree a b) (xs : List Access) :
-    Agree (a.noteClaims xs) (b.noteClaims xs) := by
+private theorem Agree.claims (h : Agree T U a b) (xs : List Access) :
+    Agree T U (a.noteClaims xs) (b.noteClaims xs) := by
   unfold Machine.noteClaims
   induction xs generalizing a b with
   | nil => exact h
@@ -165,64 +178,64 @@ private theorem Agree.claims (h : Agree a b) (xs : List Access) :
 
 /-! ## Lifecycle operations -/
 
-private inductive Write : Except String (Machine P) → Except String (Machine P) → Prop
-  | error (e : String) : Write (.error e) (.error e)
-  | ok {m n : Machine P} (h : Agree m n) : Write (.ok m) (.ok n)
+private inductive Write (T U : Array Event) : Except String (Machine P) → Except String (Machine P) → Prop
+  | error (e : String) : Write T U (.error e) (.error e)
+  | ok {m n : Machine P} (h : Agree T U m n) : Write T U (.ok m) (.ok n)
 
-private inductive Work : Except String (Machine P × List Pending) →
+private inductive Work (T U : Array Event) : Except String (Machine P × List Pending) →
     Except String (Machine P × List Pending) → Prop
-  | error (e : String) : Work (.error e) (.error e)
-  | ok {m n : Machine P} (h : Agree m n) (ps : List Pending) : Work (.ok (m, ps)) (.ok (n, ps))
+  | error (e : String) : Work T U (.error e) (.error e)
+  | ok {m n : Machine P} (h : Agree T U m n) (ps : List Pending) : Work T U (.ok (m, ps)) (.ok (n, ps))
 
 -- The operands at a use are expressions, such as the two calls of
 -- endHandle. Give equations that rewrite both matches in their callers.
-private theorem Write.out {x y : Except String (Machine P)} (p : Write x y) :
+private theorem Write.out {x y : Except String (Machine P)} (p : Write T U x y) :
     (∃ e, x = .error e ∧ y = .error e) ∨
-    ∃ m n, Agree m n ∧ x = .ok m ∧ y = .ok n := by
+    ∃ m n, Agree T U m n ∧ x = .ok m ∧ y = .ok n := by
   cases p with
   | error e => exact .inl ⟨e, rfl, rfl⟩
   | ok h => exact .inr ⟨_, _, h, rfl, rfl⟩
 
-private theorem Work.out {x y : Except String (Machine P × List Pending)} (p : Work x y) :
+private theorem Work.out {x y : Except String (Machine P × List Pending)} (p : Work T U x y) :
     (∃ e, x = .error e ∧ y = .error e) ∨
-    ∃ m n ps, Agree m n ∧ x = .ok (m, ps) ∧ y = .ok (n, ps) := by
+    ∃ m n ps, Agree T U m n ∧ x = .ok (m, ps) ∧ y = .ok (n, ps) := by
   cases p with
   | error e => exact .inl ⟨e, rfl, rfl⟩
   | ok h ps => exact .inr ⟨_, _, ps, h, rfl, rfl⟩
 
 -- Where a step goes on from a write's result, the two results are split
 -- one after the other. These close each of the four pairs.
-private theorem Write.ok_ok {x y : Except String (Machine P)} (p : Write x y) {m n : Machine P}
-    (hx : x = .ok m) (hy : y = .ok n) : Agree m n := by
+private theorem Write.ok_ok {x y : Except String (Machine P)} (p : Write T U x y) {m n : Machine P}
+    (hx : x = .ok m) (hy : y = .ok n) : Agree T U m n := by
   subst hx hy
   cases p with
   | ok h => exact h
 
-private theorem Write.ok_error {x y : Except String (Machine P)} (p : Write x y) {m : Machine P}
+private theorem Write.ok_error {x y : Except String (Machine P)} (p : Write T U x y) {m : Machine P}
     {e : String} (hx : x = .ok m) (hy : y = .error e) : False := by
   subst hx hy
   cases p
 
-private theorem Write.error_ok {x y : Except String (Machine P)} (p : Write x y) {n : Machine P}
+private theorem Write.error_ok {x y : Except String (Machine P)} (p : Write T U x y) {n : Machine P}
     {e : String} (hx : x = .error e) (hy : y = .ok n) : False := by
   subst hx hy
   cases p
 
-private theorem Write.error_error {x y : Except String (Machine P)} (p : Write x y) {e e' : String}
+private theorem Write.error_error {x y : Except String (Machine P)} (p : Write T U x y) {e e' : String}
     (hx : x = .error e) (hy : y = .error e') : e = e' := by
   subst hx hy
   cases p
   rfl
 
-private theorem Agree.write (h : Agree a b) (s : StrandId) (hs : List ObjId) (d : Place) (v : Held) :
-    Write (lifecycleWrite a s hs d v) (lifecycleWrite b s hs d v) := by
+private theorem Agree.write (h : Agree T U a b) (s : StrandId) (hs : List ObjId) (d : Place) (v : Held) :
+    Write T U (lifecycleWrite a s hs d v) (lifecycleWrite b s hs d v) := by
   simp only [lifecycleWrite, h.store]
   split
   · exact .ok ((h.withStore _).emit _ _)
   · exact .error _
 
-private theorem Agree.writePairs (h : Agree a b) (s : StrandId) (hs : List ObjId)
-    (ps : List (Place × Held)) : Write (writePairs a s hs ps) (writePairs b s hs ps) := by
+private theorem Agree.writePairs (h : Agree T U a b) (s : StrandId) (hs : List ObjId)
+    (ps : List (Place × Held)) : Write T U (writePairs a s hs ps) (writePairs b s hs ps) := by
   induction ps generalizing a b with
   | nil => exact .ok h
   | cons p ps ih =>
@@ -232,18 +245,18 @@ private theorem Agree.writePairs (h : Agree a b) (s : StrandId) (hs : List ObjId
     · exact .error _
     · exact ih he
 
-private theorem Agree.create (h : Agree a b) (s : StrandId) (hs : List ObjId) (o : ObjId)
+private theorem Agree.create (h : Agree T U a b) (s : StrandId) (hs : List ObjId) (o : ObjId)
     (kind : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) :
-    Write (Kernel.create a s hs o kind w v d) (Kernel.create b s hs o kind w v d) := by
+    Write T U (Kernel.create a s hs o kind w v d) (Kernel.create b s hs o kind w v d) := by
   let add : Machine P → Machine P := fun m =>
     { m with store := m.store.setRoot (kind.root o) (some (.owned v)),
              objects := m.objects ++ [(o, { kind, handles := 1 })], walks := m.walks ++ [(o, w)] }
-  have ha : Agree (add a) (add b) := h.view add
+  have ha : Agree T U (add a) (add b) := ⟨h.view add, h.2⟩
   exact (ha.emit s [.create o, .access { kind := .write, place := ⟨kind.root o, []⟩ }]).write
     s hs d (.owned (.handle o))
 
-private theorem Agree.share (h : Agree a b) (s : StrandId) (hs : List ObjId) (o : ObjId) (d : Place) :
-    Write (Kernel.share a s hs o d) (Kernel.share b s hs o d) := by
+private theorem Agree.share (h : Agree T U a b) (s : StrandId) (hs : List ObjId) (o : ObjId) (d : Place) :
+    Write T U (Kernel.share a s hs o d) (Kernel.share b s hs o d) := by
   simp only [Kernel.share, h.obj]
   split
   · split
@@ -251,8 +264,8 @@ private theorem Agree.share (h : Agree a b) (s : StrandId) (hs : List ObjId) (o 
     · exact .error _
   · exact .error _
 
-private theorem Agree.beginAtomic (h : Agree a b) (s : StrandId) (o : ObjId) :
-    Write (beginStatement a s o) (beginStatement b s o) := by
+private theorem Agree.beginAtomic (h : Agree T U a b) (s : StrandId) (o : ObjId) :
+    Write T U (beginStatement a s o) (beginStatement b s o) := by
   simp only [beginStatement, h.obj]
   split
   · split
@@ -260,8 +273,8 @@ private theorem Agree.beginAtomic (h : Agree a b) (s : StrandId) (o : ObjId) :
     · exact .error _
   · exact .error _
 
-private theorem Agree.endOne (h : Agree a b) (s : StrandId) (o : ObjId) (r : Option Place) :
-    Work (endHandle a s o r) (endHandle b s o r) := by
+private theorem Agree.endOne (h : Agree T U a b) (s : StrandId) (o : ObjId) (r : Option Place) :
+    Work T U (endHandle a s o r) (endHandle b s o r) := by
   simp only [endHandle, h.obj]
   split
   · exact .error _
@@ -269,8 +282,8 @@ private theorem Agree.endOne (h : Agree a b) (s : StrandId) (o : ObjId) (r : Opt
     · exact .error _
     · split <;> exact .ok ((h.setObj _ _).emit _ _) _
 
-private theorem Agree.endMany (h : Agree a b) (s : StrandId) (os : List ObjId) :
-    Work (endHandles a s os) (endHandles b s os) := by
+private theorem Agree.endMany (h : Agree T U a b) (s : StrandId) (os : List ObjId) :
+    Work T U (endHandles a s os) (endHandles b s os) := by
   induction os generalizing a b with
   | nil => exact .ok h []
   | cons o os ih =>
@@ -283,8 +296,8 @@ private theorem Agree.endMany (h : Agree a b) (s : StrandId) (os : List ObjId) :
       · exact .error _
       · exact .ok hg _
 
-private theorem Agree.complete (h : Agree a b) (s : StrandId) (os : List ObjId) :
-    Work (completeStatement a s os) (completeStatement b s os) := by
+private theorem Agree.complete (h : Agree T U a b) (s : StrandId) (os : List ObjId) :
+    Work T U (completeStatement a s os) (completeStatement b s os) := by
   induction os generalizing a b with
   | nil => exact .ok h []
   | cons o os ih =>
@@ -297,8 +310,8 @@ private theorem Agree.complete (h : Agree a b) (s : StrandId) (os : List ObjId) 
       · exact .error _
       · exact .ok hg _
 
-private theorem Agree.life (h : Agree a b) (s : StrandId) (o : ObjId) (r : Option Place) :
-    Work (endOfLife a s o r) (endOfLife b s o r) := by
+private theorem Agree.life (h : Agree T U a b) (s : StrandId) (o : ObjId) (r : Option Place) :
+    Work T U (endOfLife a s o r) (endOfLife b s o r) := by
   cases ho : b.obj? o with
   | none => simp only [endOfLife, h.obj, ho]; exact .error _
   | some ob =>
@@ -318,8 +331,8 @@ private theorem Agree.life (h : Agree a b) (s : StrandId) (o : ObjId) (r : Optio
             · exact .error _
             · exact .ok ((he.withStore _).emit _ _) _
 
-private theorem Agree.release (h : Agree a b) (w : Owned → List ObjId) (s : StrandId) (p : Place) :
-    Work (Kernel.release w a s p) (Kernel.release w b s p) := by
+private theorem Agree.release (h : Agree T U a b) (w : Owned → List ObjId) (s : StrandId) (p : Place) :
+    Work T U (Kernel.release w a s p) (Kernel.release w b s p) := by
   simp only [Kernel.release, h.store]
   split
   · split
@@ -331,8 +344,8 @@ private theorem Agree.release (h : Agree a b) (w : Owned → List ObjId) (s : St
       · exact ((h.withStore _).emit _ _).emit _ _
   · exact .error _
 
-private theorem Agree.close (h : Agree a b) (s : StrandId) (hs : List ObjId) (p d : Place) :
-    Work (Kernel.close a s hs p d) (Kernel.close b s hs p d) := by
+private theorem Agree.close (h : Agree T U a b) (s : StrandId) (hs : List ObjId) (p d : Place) :
+    Work T U (Kernel.close a s hs p d) (Kernel.close b s hs p d) := by
   simp only [Kernel.close, h.store]
   split
   · exact ((h.withStore _).emit _ _).endOne _ _ _
@@ -341,16 +354,16 @@ private theorem Agree.close (h : Agree a b) (s : StrandId) (hs : List ObjId) (p 
 
 /-! ## Starting and joining members -/
 
-private def Together {α : Type} (x y : Machine P × List α) : Prop :=
-  Agree x.1 y.1 ∧ x.2 = y.2
+private def Together (T U : Array Event) {α : Type} (x y : Machine P × List α) : Prop :=
+  Agree T U x.1 y.1 ∧ x.2 = y.2
 
-private theorem Together.cons {α : Type} {x y : Machine P × List α} {v : α} (h : Together x y) :
-    Together (x.1, v :: x.2) (y.1, v :: y.2) :=
+private theorem Together.cons {α : Type} {x y : Machine P × List α} {v : α} (h : Together T U x y) :
+    Together T U (x.1, v :: x.2) (y.1, v :: y.2) :=
   ⟨h.1, congrArg (List.cons v) h.2⟩
 
-private theorem Agree.start (h : Agree a b) (s o : StrandId) (site : Nat) (cs : List Cell)
+private theorem Agree.start (h : Agree T U a b) (s o : StrandId) (site : Nat) (cs : List Cell)
     (r : StrandReach) (i : Nat) (ms : List (P × List (String × Held))) :
-    Together (startMembers a s o site cs r i ms) (startMembers b s o site cs r i ms) := by
+    Together T U (startMembers a s o site cs r i ms) (startMembers b s o site cs r i ms) := by
   induction ms generalizing a b i with
   | nil => exact ⟨h, rfl⟩
   | cons m ms ih =>
@@ -360,9 +373,9 @@ private theorem Agree.start (h : Agree a b) (s o : StrandId) (site : Nat) (cs : 
     apply ih
     exact ((((h.withStore _).push _).key _).setCounts _ _).emit _ _
 
-private theorem Agree.inOrder (h : Agree a b) (o : StrandId) (site i : Nat)
+private theorem Agree.inOrder (h : Agree T U a b) (o : StrandId) (site i : Nat)
     (ms : List (P × List (String × Held))) :
-    Together (inOrderMembers a o site i ms) (inOrderMembers b o site i ms) := by
+    Together T U (inOrderMembers a o site i ms) (inOrderMembers b o site i ms) := by
   induction ms generalizing a b i with
   | nil => exact ⟨h, rfl⟩
   | cons m ms ih =>
@@ -372,9 +385,9 @@ private theorem Agree.inOrder (h : Agree a b) (o : StrandId) (site i : Nat)
     apply ih
     exact ((h.withStore _).key _).setCounts _ _
 
-private theorem Agree.reduce (h : Agree a b) (s : StrandId) (r : StrandReach)
+private theorem Agree.reduce (h : Agree T U a b) (s : StrandId) (r : StrandReach)
     (acts : List ActId) (i : Nat) (c : Cell) :
-    Write (reduceCell a s r acts i c) (reduceCell b s r acts i c) := by
+    Write T U (reduceCell a s r acts i c) (reduceCell b s r acts i c) := by
   simp only [reduceCell, h.store]
   split
   · split
@@ -386,9 +399,9 @@ private theorem Agree.reduce (h : Agree a b) (s : StrandId) (r : StrandReach)
     · exact (h.emit _ _).write _ _ _ _
     · exact .ok (h.emit _ _)
 
-private theorem Agree.reduceAll (h : Agree a b) (s : StrandId) (r : StrandReach)
+private theorem Agree.reduceAll (h : Agree T U a b) (s : StrandId) (r : StrandReach)
     (acts : List ActId) (i : Nat) (cs : List Cell) :
-    Write (reduceCells a s r acts i cs) (reduceCells b s r acts i cs) := by
+    Write T U (reduceCells a s r acts i cs) (reduceCells b s r acts i cs) := by
   induction cs generalizing a b i with
   | nil => exact .ok h
   | cons c cs ih =>
@@ -398,8 +411,8 @@ private theorem Agree.reduceAll (h : Agree a b) (s : StrandId) (r : StrandReach)
     · exact .error _
     · apply ih; exact he
 
-private theorem Agree.results (h : Agree a b) (s : StrandId) (r : StrandReach) (ids : List StrandId) :
-    Write (joinResults a s r ids) (joinResults b s r ids) := by
+private theorem Agree.results (h : Agree T U a b) (s : StrandId) (r : StrandReach) (ids : List StrandId) :
+    Write T U (joinResults a s r ids) (joinResults b s r ids) := by
   induction ids generalizing a b with
   | nil => exact .ok h
   | cons i ids ih =>
@@ -417,14 +430,14 @@ private theorem Agree.results (h : Agree a b) (s : StrandId) (r : StrandReach) (
           · exact .error _
           · exact ih he
 
-private theorem Agree.waiting (h : Agree a b) (ids : List StrandId) :
+private theorem Agree.waiting (h : Agree T U a b) (ids : List StrandId) :
     waitingAtJoin a ids = waitingAtJoin b ids := by
   unfold waitingAtJoin
   congr 1
   funext i
   rcases (h.lookup i).out with ⟨ha, hb⟩ | ⟨_, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
 
-private theorem Agree.child (h : Agree a b) (ids : List StrandId) (d : Place) :
+private theorem Agree.child (h : Agree T U a b) (ids : List StrandId) (d : Place) :
     (ids.find? fun i => match a.strand? i with
       | some x => x.resultTo == some d
       | none => false) =
@@ -441,16 +454,23 @@ The stepping strand may have any count on the left. In particular this
 allows the increment from zero as well as the increment from the original
 count in `stepStrand`. -/
 
-private def Alike (x y : StrandStep P) : Prop :=
-  x.map Machine.forget = y.map Machine.forget
+private def Alike (T U : Array Event) : StrandStep P → StrandStep P → Prop
+  | .next m es, .next n es' => Agree T U m n ∧ es = es'
+  | x, y => x.map Machine.forget = y.map Machine.forget
 
-private theorem Agree.next (h : Agree a b) (es : List Effect) :
-    Alike (.next a es) (.next b es) :=
-  h.view (fun m => StrandStep.next m es)
+private theorem Alike.forget {x y : StrandStep P} (h : Alike T U x y) :
+    x.map Machine.forget = y.map Machine.forget := by
+  cases x <;> cases y <;> first | exact h | skip
+  obtain ⟨hm, rfl⟩ := h
+  exact congrArg (StrandStep.next · _) hm.1
 
-private theorem Agree.install (h : Agree a b) {x y : Strand P} {es : List Effect}
+private theorem Agree.next (h : Agree T U a b) (es : List Effect) :
+    Alike T U (.next a es) (.next b es) :=
+  ⟨h, rfl⟩
+
+private theorem Agree.install (h : Agree T U a b) {x y : Strand P} {es : List Effect}
     (hs : x.unstep = y.unstep) :
-    Alike (.next (a.setStrand x) es) (.next (b.setStrand y) es) :=
+    Alike T U (.next (a.setStrand x) es) (.next (b.setStrand y) es) :=
   (h.set hs).next es
 
 private theorem goto_unstep {x y : Strand P} {p : P} (h : x.unstep = y.unstep) :
@@ -474,9 +494,9 @@ private theorem changeSteps_reached (st : Strand P) (k : Nat) (p : Place) :
     ({ st with steps := k } : Strand P).reached p = st.reached p := rfl
 
 set_option maxHeartbeats 2000000 in
-private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : Nat) (f : Frame P)
+private theorem Agree.control (h : Agree T U a b) (env : Env) (st : Strand P) (k : Nat) (f : Frame P)
     (fs : List (Frame P)) (ctl : Control P) (xs : List Access) (es : List Effect) :
-    Alike (applyControl env a { st with steps := k } f fs ctl xs es)
+    Alike T U (applyControl env a { st with steps := k } f fs ctl xs es)
       (applyControl env b st f fs ctl xs es) := by
   cases ctl with
   | goto => exact h.install rfl
@@ -618,8 +638,8 @@ private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : N
     · rfl
     · exact (((h.finish _).emit _ _).setCounts _ _).next _
 
-private theorem Agree.row [Code C P] (h : Agree a b) (c : C) (env : Env) (st : Strand P) (k : Nat) :
-    Alike (rowStep c env a { st with steps := k }) (rowStep c env b st) := by
+private theorem Agree.row [Code C P] (h : Agree T U a b) (c : C) (env : Env) (st : Strand P) (k : Nat) :
+    Alike T U (rowStep c env a { st with steps := k }) (rowStep c env b st) := by
   simp only [rowStep, h.store, changeSteps_reach]
   split
   · rfl
@@ -627,8 +647,8 @@ private theorem Agree.row [Code C P] (h : Agree a b) (c : C) (env : Env) (st : S
     · rfl
     · exact (((h.withStore _).emit _ _).claims _).control env st k _ _ _ _ _
 
-private theorem Agree.pending (h : Agree a b) (st : Strand P) (k : Nat) (p : Pending) :
-    Alike (pendingStep a { st with steps := k } p) (pendingStep b st p) := by
+private theorem Agree.pending (h : Agree T U a b) (st : Strand P) (k : Nat) (p : Pending) :
+    Alike T U (pendingStep a { st with steps := k } p) (pendingStep b st p) := by
   cases p with
   | release p w =>
     simp only [pendingStep, h.store]
@@ -649,16 +669,16 @@ private theorem Agree.pending (h : Agree a b) (st : Strand P) (k : Nat) (p : Pen
     · rfl
     · exact (he.dropActivations [act]).install rfl
 
-private theorem Agree.busy (h : Agree a b) (s : StrandId) (o : ObjId) :
+private theorem Agree.busy (h : Agree T U a b) (s : StrandId) (o : ObjId) :
     (a.strands.any fun x => x.id != s && x.holding.contains o) =
       (b.strands.any fun x => x.id != s && x.holding.contains o) := by
   have he := h.view (fun m : Machine P => m.strands.any fun x => x.id != s && x.holding.contains o)
   simp only [Machine.forget, List.any_map] at he
   exact he
 
-private theorem Agree.atomic (h : Agree a b) (st : Strand P) (k : Nat) (o : ObjId)
+private theorem Agree.atomic (h : Agree T U a b) (st : Strand P) (k : Nat) (o : ObjId)
     (hd : Atomic) (seen : List (Held × Nat)) (p : P) :
-    Alike (atomicStep a { st with steps := k } o hd seen p) (atomicStep b st o hd seen p) := by
+    Alike T U (atomicStep a { st with steps := k } o hd seen p) (atomicStep b st o hd seen p) := by
   simp only [atomicStep, h.store, h.obj, h.busy]
   split
   · split
@@ -680,9 +700,9 @@ private theorem noExhaustion {env : Env} (hx : ∀ s n, env.exhaust s n = false)
   simp [Machine.exhausted, hx]
 
 set_option maxHeartbeats 1000000 in
-private theorem Agree.step [Code C P] (h : Agree a b) (c : C) (env : Env) (s : StrandId)
+private theorem Agree.step [Code C P] (h : Agree T U a b) (c : C) (env : Env) (s : StrandId)
     (hx : ∀ s n, env.exhaust s n = false) :
-    Alike (stepStrand c env a s) (stepStrand c env b s) := by
+    Alike T U (stepStrand c env a s) (stepStrand c env b s) := by
   have hend : a.ended = b.ended := h.view Machine.ended
   simp only [stepStrand, hend, noExhaustion hx, Bool.false_eq_true, ite_false]
   split
@@ -720,16 +740,20 @@ private theorem Agree.step [Code C P] (h : Agree a b) (c : C) (env : Env) (s : S
               · exact he.install (goto_unstep rfl)
           · exact h.atomic { st with steps := st.steps + 1 } (k + 1) _ _ _ _
 
-private theorem Agree.turn (h : Agree a b) (env : Env) (s : StrandId) (k : Nat) (e : Effect) :
+private theorem Agree.turn (h : Agree T U a b) (env : Env) (s : StrandId) (k : Nat) (e : Effect) :
     inTurn env a s k e = inTurn env b s k e := by
   have hs : a.shared = b.shared := h.view Machine.shared
   have hh : a.hostDone = b.hostDone := h.view Machine.hostDone
   have he : a.ends = b.ends := h.view Machine.ends
   cases e <;> simp only [inTurn, h.origin, h.obj, hs, hh, he]
 
-private theorem Agree.inTurn (h : Agree a b) (env : Env) (s : StrandId) (es : List Effect) :
+private theorem Agree.inTurn (h : Agree T U a b) (env : Env) (s : StrandId) (es : List Effect) :
     stepInTurn env a s es = stepInTurn env b s es := by
   simp only [stepInTurn, h.turn]
+
+/-- A machine and its projection agree, each trace its own base. -/
+private theorem agree_forget (m : Machine P) : Agree m.forget.trace m.trace m.forget m :=
+  ⟨m.forget_forget, #[], by simp, by simp⟩
 
 end ForgetProof
 
@@ -737,15 +761,15 @@ open ForgetProof
 
 theorem stepsIgnoreTraceAndCounts : StepsIgnoreTraceAndCounts := by
   intro C P inst c env m s hx
-  have h : Agree m.forget m := m.forget_forget
-  exact h.step c env s hx
+  have h := agree_forget m
+  exact (h.step c env s hx).forget
 
 /-- The inputs also allow the same step. The effect counters used to
 commit it are separate from each strand's count of steps. -/
 theorem stepBy_forget {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId)
     (hx : ∀ x n, env.exhaust x n = false) :
     (stepBy c env m.forget s).map Machine.forget = (stepBy c env m s).map Machine.forget := by
-  have h : Agree m.forget m := m.forget_forget
+  have h := agree_forget m
   let take := fun step : StrandStep P =>
     match step with
     | .next n es => if stepInTurn env m s es then some (commit n es) else none
@@ -762,5 +786,38 @@ theorem stepBy_forget {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P
   exact (ht (stepStrand c env m.forget s)).trans
     ((congrArg take (stepsIgnoreTraceAndCounts C P c env m s hx)).trans
       (ht (stepStrand c env m s)).symm)
+
+/-- The step from the projection also adds the events the step itself adds:
+both traces are the ones the steps began with, followed by the same
+events. -/
+theorem stepBy_forget_events {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId}
+    (hx : ∀ x k, env.exhaust x k = false) (hs : stepBy c env m s = some n) :
+    ∃ x, stepBy c env m.forget s = some x ∧ x.forget = n.forget ∧
+      ∃ es : Array Event, x.trace = m.forget.trace ++ es ∧ n.trace = m.trace ++ es := by
+  have h := agree_forget m
+  have hstep := h.step c env s hx
+  unfold stepBy at hs ⊢
+  cases hm : stepStrand c env m s with
+  | next n₀ es =>
+    rw [hm] at hs hstep
+    dsimp only at hs
+    split at hs
+    · rename_i ht
+      cases hs
+      cases hf : stepStrand c env m.forget s with
+      | next x₀ es' =>
+        rw [hf] at hstep
+        obtain ⟨hag, rfl⟩ := hstep
+        refine ⟨commit x₀ es', ?_, congrArg (commit · es') hag.1, hag.2⟩
+        dsimp only
+        rw [h.inTurn, ite_eq_left ht]
+      | _ =>
+        rw [hf] at hstep
+        have := hstep.forget
+        simp [StrandStep.map] at this
+    · cases hs
+  | _ =>
+    rw [hm] at hs
+    cases hs
 
 end Kernel

@@ -9,11 +9,6 @@ namespace Kernel.L3
 
 variable {inv : Inventory} {t : Ty}
 
-def strip : Ty → Ty
-  | .named d ts cs _ => .named d (ts.map strip) cs []
-  | .run b t => .run b (strip t)
-  | t => t
-
 theorem strip_named (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
     strip (.named d ts cs fs) = .named d (ts.map strip) cs [] := by
   rw [strip]

@@ -74,6 +74,7 @@ A module's top-level declarations are visible in its records whatever the file a
 A function's definition repeats its interface declaration's signature, bounds, effects and contracts exactly, without `public`, and the interface's types and constants are used as written there.
 - rejected: an agent proposed definitions that refine their declarations under FN-4; the owner rejected it, because callers read only the declaration and gain nothing from a weaker requirement, a stronger guarantee or a narrower row.
 - rejected: an agent proposed unchecked header drift, or a body-only form that binds to the declaration; the owner rejected it, because the implementation must acknowledge an interface edit in the same written form, and repeating a checked header costs little.
+- rejected: an agent proposed letting a definition rename a range clause as it may rename the clause's variables; the owner rejected it, because one requirement could then have two names, which readers would have to match.
 - rejected: an agent proposed treating interface declarations as trusted theorem imports; the owner rejected it, because declaration correspondence, the body's proof and current recursive summaries are still needed.
 
 ### decision public-structs-are-defined-whole-in-the-interface

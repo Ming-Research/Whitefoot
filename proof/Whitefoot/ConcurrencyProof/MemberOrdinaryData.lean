@@ -144,9 +144,6 @@ a state that no active statement holds. -/
 def Zero (u : Machine P) (o : ObjId) : Prop :=
   ∃ ob, u.obj? o = some ob ∧ ob.handles = 0
 
-def Live (u : Machine P) (o : ObjId) : Prop :=
-  ∃ ob, u.obj? o = some ob ∧ ob.live = true
-
 structure Writable (m u : Machine P) (st : Strand P) (p : Place) : Prop where
   loc : Local m st.id p
   mutableRoot : ∀ n, p.root ≠ .constant n
@@ -363,16 +360,15 @@ structure Built (m u : Machine P) (st : Strand P) (v : Machine P)
   log : Emits (u.originOf st.id) (Issued m u st) u.trace v.trace
   absent : ∀ o, new ≠ some o → u.obj? o = none → v.obj? o = none
   zero : ∀ o, Zero u o → Zero v o
-  live : ∀ o, Live u o → ¬ Zero u o → Live v o
 
 namespace Built
 
 theorem initial (h : Refs m u.store) : Built m u st u :=
-  ⟨rfl, rfl, rfl, h, rfl, .refl, fun _ _ x => x, fun _ x => x, fun _ x _ => x⟩
+  ⟨rfl, rfl, rfl, h, rfl, .refl, fun _ _ x => x, fun _ x => x⟩
 
 theorem store (h : Built m u st v new) {s : Store} (refs : Refs m s)
     (acts : s.acts = v.store.acts) : Built m u st { v with store := s } new :=
-  ⟨h.strands, h.members, h.origins, refs, acts.trans h.acts, h.log, h.absent, h.zero, h.live⟩
+  ⟨h.strands, h.members, h.origins, refs, acts.trans h.acts, h.log, h.absent, h.zero⟩
 
 theorem origin (h : Built m u st v new) : v.originOf st.id = u.originOf st.id := by
   simp only [Machine.originOf, Machine.strand?, h.strands]
@@ -384,16 +380,15 @@ theorem emit (h : Built m u st v new) (ks : List EvKind)
   have log := h.log.trans tail
   unfold Machine.emit at log ⊢
   by_cases recd : v.record = true <;> simp only [recd, ↓reduceIte] at log ⊢ <;>
-    exact ⟨h.strands, h.members, h.origins, h.refs, h.acts, log, h.absent, h.zero, h.live⟩
+    exact ⟨h.strands, h.members, h.origins, h.refs, h.acts, log, h.absent, h.zero⟩
 
 theorem set (h : Built m u st v new) {ob : Obj} (look : v.obj? o = some ob) (ob' : Obj)
-    (zero : ob.handles = 0 → ob'.handles = 0)
-    (keep : Live u o → ¬ Zero u o → ob.live = true → ob'.live = true) :
+    (zero : ob.handles = 0 → ob'.handles = 0) :
     Built m u st (v.setObj o ob') new := by
   have key (q : ObjId) : (v.setObj o ob').obj? q =
       (v.obj? q).map (fun x => if q = o then ob' else x) :=
     ReleaseTrace.lookup_set _ _ _ _
-  refine ⟨h.strands, h.members, h.origins, h.refs, h.acts, h.log, ?_, ?_, ?_⟩
+  refine ⟨h.strands, h.members, h.origins, h.refs, h.acts, h.log, ?_, ?_⟩
   · intro q ne miss
     rw [key, h.absent q ne miss]
     rfl
@@ -407,16 +402,6 @@ theorem set (h : Built m u st v new) {ob : Obj} (look : v.obj? o = some ob) (ob'
       cases Option.some.inj (found.symm.trans look)
       simpa using zero empty
     · simpa [eq] using empty
-  · intro q alive nz
-    obtain ⟨b, found, live⟩ := h.live q alive nz
-    unfold Live
-    rw [key, found]
-    refine ⟨_, rfl, ?_⟩
-    by_cases eq : q = o
-    · subst q
-      cases Option.some.inj (found.symm.trans look)
-      simpa using keep alive nz live
-    · simpa [eq] using live
 
 theorem claims (h : Built m u st v) (as : List Access) : Built m u st (v.noteClaims as) := by
   induction as generalizing v with
@@ -427,7 +412,7 @@ theorem claims (h : Built m u st v) (as : List Access) : Built m u st (v.noteCla
     apply ih
     split <;> (try split) <;> try exact h
     rename_i ob found
-    exact h.set found _ (fun z => z) (fun _ _ l => l)
+    exact h.set found _ (fun z => z)
 
 theorem row {f : Frame P} {s : Store} {es : List RowEvent} {ctl : Control P} {r : Row P}
     (refs : Refs m u.store) (loc : RowLocal m st f es ctl)
@@ -473,7 +458,7 @@ theorem share (h : Built m u st v) {p : Place}
     · rename_i positive
       have ne : ob.handles ≠ 0 := by simpa using positive
       have next := h.set found { ob with handles := ob.handles + 1 }
-        (fun empty => (ne empty).elim) (fun _ _ l => l)
+        (fun empty => (ne empty).elim)
       exact (next.emit [.share o] (by simp [Checks])).write loc rfl run
     · cases run
   · cases run
@@ -488,7 +473,7 @@ theorem beginStatement (h : Built m u st v)
       cases run
       have ne : ob.handles ≠ 0 := by simpa using positive
       have next := h.set found { ob with handles := ob.handles + 1 }
-        (fun empty => (ne empty).elim) (fun _ _ l => l)
+        (fun empty => (ne empty).elim)
       exact next.emit _ (by simp [Checks])
     · cases run
   · cases run
@@ -505,7 +490,7 @@ theorem create (h : Built m u st v) {k : ObjKind} {w : Owned → List ObjId}
     have neq : o ≠ q := fun e => ne (congrArg some e)
     simp [next, Machine.obj?, List.find?_append, neq]
   have extra : Built m u st next (some o) := by
-    refine ⟨h.strands, h.members, h.origins, h.refs.set ?_, h.acts, h.log, ?_, ?_, ?_⟩
+    refine ⟨h.strands, h.members, h.origins, h.refs.set ?_, h.acts, h.log, ?_, ?_⟩
     · rintro _ eq
       cases eq
       exact .owned _ _ _
@@ -521,15 +506,6 @@ theorem create (h : Built m u st v) {k : ObjKind} {w : Owned → List ObjId}
       unfold Zero
       rw [old q ne]
       exact h.zero q z
-    · intro q l nz
-      have ne : some o ≠ some q := by
-        intro eq
-        cases eq
-        obtain ⟨_, found, _⟩ := l
-        simp [fresh] at found
-      unfold Live
-      rw [old q ne]
-      exact h.live q l nz
   have logged := extra.emit [.create o, .access { kind := .write, place := ⟨k.root o, []⟩ }]
     (by simp only [List.mem_cons, List.not_mem_nil, or_false]
         rintro _ (rfl | rfl)
@@ -583,7 +559,7 @@ theorem endHandle (h : Built m u st v) {r : Option Place}
   split at run
   · cases run
   let b := { ob with handles := ob.handles - 1, ended := ob.ended + 1 }
-  have next := (h.set found b (by simp [b]; omega) (fun _ _ l => l)).emit [.handleEnd o]
+  have next := (h.set found b (by simp [b]; omega)).emit [.handleEnd o]
     (by simp [Checks])
   split at run
   · rename_i empty
@@ -702,8 +678,7 @@ theorem endOfLife (h : Built m u st v) {r : Option Place} (z : Zero u o)
   rename_i ob found
   split at run
   · cases run
-  have next := (h.set found { ob with live := false } (fun x => x)
-    (fun _ nz => (nz z).elim)).emit [.endOfLife o r.isSome] (by simp [Checks])
+  have next := (h.set found { ob with live := false } (fun x => x)).emit [.endOfLife o r.isSome] (by simp [Checks])
   cases r with
   | none =>
     dsimp only at run
@@ -835,7 +810,7 @@ theorem pairs (h : Built m u st v new) {ws : List (Place × Held)}
     · cases run
 
 theorem mark (h : Built m u st v new) : Built m u st (v.markHost u.trace.size) new :=
-  ⟨h.strands, h.members, h.origins, h.refs, h.acts, h.log.mark, h.absent, h.zero, h.live⟩
+  ⟨h.strands, h.members, h.origins, h.refs, h.acts, h.log.mark, h.absent, h.zero⟩
 
 end Built
 
