@@ -954,19 +954,33 @@ class Tests(unittest.TestCase):
             self.assertTrue(recurs(lines_of([self.log(text)], False)), text)
 
     def test_a_failure_a_second_run_may_pass_is_not_marked(self):
-        rust = ("error: could not compile `whitefoot` (lib)\n")
-        located = ("error: aborting\n  --> src/lib.rs:3:5\n" + rust)
+        # A log that is marked alone, so that each line added to it is what
+        # keeps the mark off.
+        rejected = ("error: aborting\n  --> src/lib.rs:3:5\n"
+                    "error: could not compile `whitefoot` (lib)\n")
         lean = "error: Whitefoot/Value.lean:3:2: unknown identifier 'x'\n"
+        for text in (rejected, lean):
+            suites = job_results("job", [self.log(text)], False, [("failure", "Build")], None)
+            self.assertIn('<error type="recurs" ', suites[0], text)
+        for passing in (
+                "error: linking with `cc` failed: exit status: 1\n",
+                "error: failed to download from `https://index.crates.io/x`\n",
+                "warning: spurious network error: failed to fetch `x`\n",
+                "curl: (6) Could not resolve host: github.com\n",
+                "  process didn't exit successfully: `rustc` (signal: 9, SIGKILL: kill)\n",
+                "No space left on device\n",
+                "== STOP proof-build: deadline exceeded ==\n",
+                "== END proof-build: 900.00 s, exit 124 ==\n",
+                "== END proof-build: 900.00 s, exit 137 ==\n",
+                "proof-check: proof-build reached its memory limit of 13935 MiB: x\n",
+                "error: Lean exited with code 137\n",
+        ):
+            for text in (rejected + passing, lean + passing):
+                suites = job_results("job", [self.log(text)], False, [("failure", "Build")], None)
+                self.assertNotIn("recurs", suites[0], text)
         for text in (
                 "",
-                "error: linking with `cc` failed: exit status: 1\n" + rust,
-                "error: failed to download from `https://index.crates.io/x`\n",
-                rust + "  process didn't exit successfully: `rustc` (signal: 9, SIGKILL: kill)\n",
-                located + "No space left on device\n",
-                lean + "== STOP proof-build: deadline exceeded ==\n",
-                lean + "== END proof-build: 900.00 s, exit 137 ==\n",
-                lean + "proof-check: proof-build reached its memory limit of 13935 MiB: x\n",
-                lean + "error: Lean exited with code 137\n",
+                "error: could not compile `whitefoot` (lib)\n",
                 "warning: Whitefoot/Value.lean:3:2: unused\n",
                 "test a::b ... FAILED\n",
         ):

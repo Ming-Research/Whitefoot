@@ -1,0 +1,99 @@
+name: tmp-w1673
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  rules:
+    name: each passing-failure rule removed, and each action's runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Remove each rule that keeps the mark off
+        run: |
+          cat > "$RUNNER_TEMP/mutants.py" <<'PY'
+          import io, re, sys, unittest
+          sys.path.insert(0, '.github')
+          import junit
+          whole = junit.PASSING_FAILURE.pattern
+          rules = [('^== STOP ', None), ('exit (?:124|137)', 'exit (?:137)'),
+                   ('exit (?:124|137)', 'exit (?:124)'), ('reached its memory limit', None),
+                   ('Lean exited with code 137', None), (r'\(signal: \d+', None),
+                   ('No space left on device', None), ('^error: linking with ', None),
+                   ('(?:download|fetch)', '(?:fetch)'), ('(?:download|fetch)', '(?:download)'),
+                   ('[Cc]ould not resolve host', None)]
+          wrong = 0
+          for rule, instead in rules:
+              assert rule in whole, rule
+              junit.PASSING_FAILURE = re.compile(whole.replace(rule, instead or r'(?!x)x', 1))
+              test = junit.Tests('test_a_failure_a_second_run_may_pass_is_not_marked')
+              result = unittest.TextTestRunner(stream=io.StringIO()).run(test)
+              red = bool(result.failures) and not result.errors
+              wrong += not red
+              print(f"without {rule!r} -> {instead!r}: {'red' if red else 'NOT RED'}")
+          junit.PASSING_FAILURE = re.compile(whole)
+          result = unittest.TextTestRunner(stream=io.StringIO()).run(
+              junit.Tests('test_a_failure_a_second_run_may_pass_is_not_marked'))
+          print('unchanged:', 'green' if result.wasSuccessful() else 'RED')
+          sys.exit(1 if wrong or not result.wasSuccessful() else 0)
+          PY
+          python3 -B "$RUNNER_TEMP/mutants.py"
+      - name: Name the runtime of every action the workflows use
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -rhoE "uses: *[^ #\`]+" .github/workflows .github/actions | awk '{print $2}' |
+            grep -v '^\./' | sort -u | while read -r use; do
+              repo=${use%@*}; ref=${use#*@}
+              owner=${repo%%/*}; rest=${repo#*/}; name=${rest%%/*}
+              sub=${rest#"$name"}; sub=${sub#/}
+              printf '%s: ' "$use"
+              gh api "repos/$owner/$name/contents/${sub:+$sub/}action.yml?ref=$ref" \
+                -H 'Accept: application/vnd.github.raw' | grep -E '^ +using:' | tr -d ' '
+            done
+  windows:
+    name: the Windows test build's warnings
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_GATE_LTO: 'off'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Build the corpus tests
+        run: |
+          rustup show active-toolchain
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus --no-run 2>&1 |
+            tee "$RUNNER_TEMP/now.log"
+          echo "warnings: $(grep -c '^warning' "$RUNNER_TEMP/now.log" || true)"
+      - name: Build them with main's support.rs
+        run: |
+          git show c6e9b69cd2cc2fbba9feff835376a6b51d21f071:compiler/tests/programs/support.rs > compiler/tests/programs/support.rs
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus --no-run 2>&1 |
+            tee "$RUNNER_TEMP/main.log"
+          grep -A6 '^warning' "$RUNNER_TEMP/main.log" | head -40
+          echo "warnings: $(grep -c '^warning' "$RUNNER_TEMP/main.log" || true)"
+  annotations:
+    name: the annotations of this run's jobs
+    needs: [rules, windows]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | "\(.id) \(.name)"' |
+            while read -r id name; do
+              echo "== $name"
+              gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[] | "\(.annotation_level): \(.message)"'
+            done
