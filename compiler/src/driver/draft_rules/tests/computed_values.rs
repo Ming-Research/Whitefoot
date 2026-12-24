@@ -221,3 +221,43 @@ fn an_endpoint_below_a_nested_subscript_is_cited_whole() {
     let verdict = judge(&source, RuleSet::Draft);
     assert!(verdict.is_ok(), "{verdict:?}");
 }
+
+/// What each program of the probe gives, printed.
+#[test]
+fn trial_converted_sums() {
+    let need = "fn need(length: u64) -> r: u64 pure contract {\n  requires length == 1_u64;\n} {\n  return length;\n}\n\n";
+    let rows = "rows: &[Slots<u8, 8>], n: u8";
+    let mut out = Vec::new();
+    let mut say = |name: String, items: String| {
+        let text = match judge(&format!("{items}{MAIN}"), RuleSet::Draft) {
+            Ok(_) => "accepted".to_owned(),
+            Err(failure) => failure.to_string().replace('\n', " | "),
+        };
+        out.push(format!("PROBE {name}: {}", text.chars().take(300).collect::<String>()));
+    };
+    let long = "  requires 80000_u64 <= rows^.len;\n";
+    // name, contract lines giving `at`, a bound, body lines giving `spot`
+    let forms = [
+        ("mul300", "  define at = cvt::<u8, u64>(n) * 300_u64;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = wide * 300_u64;\n"),
+        ("sub1000", "  define at = 1000_u64 - cvt::<u8, u64>(n);\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = 1000_u64 - wide;\n"),
+        ("add1000", "  define at = cvt::<u8, u64>(n) + 1000_u64;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = wide + 1000_u64;\n"),
+        ("mul2", "  define at = cvt::<u8, u64>(n) * 2_u64;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = wide * 2_u64;\n"),
+        ("sub10", "  define at = 10_u64 - cvt::<u8, u64>(n);\n", "  requires n <= 10_u8;\n", "  let wide = cvt::<u8, u64>(n);\n  let spot = 10_u64 - wide;\n"),
+        ("narrow mul2", "  define sum = n * 2_u8;\n  define at = cvt::<u8, u64>(sum);\n", "  requires n <= 10_u8;\n", "  let sum = n * 2_u8;\n  let spot = cvt::<u8, u64>(sum);\n"),
+        ("narrow sub10", "  define sum = 10_u8 - n;\n  define at = cvt::<u8, u64>(sum);\n", "  requires n <= 10_u8;\n", "  let sum = 10_u8 - n;\n  let spot = cvt::<u8, u64>(sum);\n"),
+        ("plain", "  define at = cvt::<u8, u64>(n);\n", "", "  let spot = cvt::<u8, u64>(n);\n"),
+    ];
+    for (name, define, bound, body) in forms {
+        let read = "  requires rows^[at].len == 1_u64;\n";
+        say(format!("{name} bounded"), format!("fn probe({rows}) -> r: u64 pure contract {{\n{define}{bound}{long}{read}}} {{\n  return 0_u64;\n}}\n"));
+        say(format!("{name} unbounded"), format!("fn probe({rows}) -> r: u64 pure contract {{\n{define}{read}}} {{\n  return 0_u64;\n}}\n"));
+        say(format!("{name} body"), format!("{need}fn probe({rows}) -> r: u64 reads(rows) contract {{\n{define}{bound}{long}{read}}} {{\n{body}  return need(length: rows^[spot].len);\n}}\n"));
+        say(format!("{name} body, other"), format!("{need}fn probe({rows}) -> r: u64 reads(rows) contract {{\n{define}{bound}{long}{read}}} {{\n{body}  let more = spot + 1_u64;\n  return need(length: rows^[more].len);\n}}\n"));
+        let masked = define.replace("define at", "define whole") + "  define at = iand(whole, 7_u64);\n";
+        let bounds = format!("{bound}{long}  requires at < rows^.len;\n");
+        say(format!("{name} masked"), format!("fn probe({rows}) -> r: u64 pure contract {{\n{masked}{bounds}{read}}} {{\n  return 0_u64;\n}}\n"));
+        let mbody = body.replace("let spot", "let whole") + "  let spot = iand(whole, 7_u64);\n";
+        say(format!("{name} masked body"), format!("{need}fn probe({rows}) -> r: u64 reads(rows) contract {{\n{masked}{bounds}{read}}} {{\n{mbody}  return need(length: rows^[spot].len);\n}}\n"));
+    }
+    panic!("\n{}", out.join("\n"));
+}
