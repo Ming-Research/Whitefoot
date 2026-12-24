@@ -116,7 +116,7 @@ theorem trace_eq (c : C) :
   have record : (prepared c : Machine P).record = true := rfl
   rw [Machine.emit, ite_eq_left record]
   show ((startEvents (Code.entryStart c)).map _).toArray = _
-  simp only [origin, startEvents, List.map_append, prepared]
+  simp only [startEvents, List.map_append, prepared]
   simp
   intro _ _
   exact origin

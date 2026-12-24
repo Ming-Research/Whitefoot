@@ -3683,6 +3683,7 @@ def CreatedAs {C P : Type} [Code C P] (c : C) (env : Env) (prog : OwnProgram Ty)
     o = (f.origin, (before.counts f.origin).creations) ∧ stepBy c env before s = some next ∧
     Reaches c env next m
 
+omit [DecidableEq Ty] in
 /-- A further step of the execution keeps what an object was created as. -/
 theorem CreatedAs.later {C P : Type} [Code C P] {c : C} {env : Env} {prog : OwnProgram Ty}
     {nodeOf : NodeMap P Ty} {m m' : Machine P} {o : ObjId} {t : Ty} {src : StepSource}

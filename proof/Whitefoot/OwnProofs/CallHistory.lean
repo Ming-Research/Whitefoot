@@ -887,16 +887,19 @@ private def WritesRecorded (R : Realized C P Ty) (u : Store) (t : History) (a : 
   ∀ i b, fn = some i → R.prog[i]? = some b → ∀ e ∈ b.row, e.cat = .writes → ∀ n ∈ writeNames b e,
     ∀ w, LastRef u t a n w → ∀ q ∈ heldRowPlaces e.path (some w), Lent R a q
 
+omit [DecidableEq Ty] in
 private theorem WritesRecorded.keep {a : ActId} {fn : Option Nat} (h : WritesRecorded R u t a fn)
     (hk : FrameSteps.Holds u t v t' a) : WritesRecorded R v t' a fn :=
   fun i b eq body e he hw n hn w bound => h i b eq body e he hw n hn w (bound.back hk)
 
+omit [DecidableEq Ty] in
 private theorem WritesRecorded.lent (logged : ExitHistory.Logged u t) {a : ActId} {fn : Option Nat}
     (h : WritesRecorded R u t a fn) : WritesLent R u a fn := by
   intro i b eq body q hq
   obtain ⟨e, he, hw, n, hn, w, get, places⟩ := writeEntry_held hq
   exact h i b eq body e he hw n hn w (lastRef_of logged get places) q places
 
+omit [DecidableEq Ty] in
 private theorem WritesLent.recorded (logged : ExitHistory.Logged u t) {a : ActId} {fn : Option Nat}
     (h : WritesLent R u a fn) : WritesRecorded R u t a fn := by
   intro i b eq body e he hw n hn w bound q hq
@@ -1258,6 +1261,7 @@ private theorem StackBelow.order : ∀ {now : Store} {n : Nat} {frames : List (F
     rw [StackBelow] at stack
     exact List.pairwise_cons.mpr ⟨StackBelow.lt stack.2.2.2, StackBelow.order stack.2.2.2⟩
 
+omit [DecidableEq Ty] in
 /-- A strand's first frame returns to no place, and each place its row may
 write lies in the storage of the entry's caller. -/
 private theorem StackBelow.first {n : Nat} {above : Frame P} (stack : StackBelow R m.store n [above])

@@ -49,6 +49,7 @@ theorem quiet_same {s s' : Store} {q : Place} (same : RootKept.Same q.root s s')
   rw [StateProof.get?_of_same_root q same] at value
   exact h v value
 
+omit [DecidableEq Ty] in
 theorem vacant_same {s s' : Store} {frames : List (Frame P)}
     (same : ∀ k ∈ frames, ∀ q ∈ k.dests, Outer R q.root → RootKept.Same q.root s s')
     (h : Vacant R s frames) : Vacant R s' frames where
@@ -56,11 +57,13 @@ theorem vacant_same {s s' : Store} {frames : List (Frame P)}
   apart := h.apart
   bottom := h.bottom
 
+omit [DecidableEq Ty] in
 theorem vacant_nil (s : Store) : Vacant R s [] where
   quiet _ hk := by cases hk
   apart := .nil
   bottom _ h := by cases h
 
+omit [DecidableEq Ty] in
 /-- Another frame for the head, of the same saved places. -/
 theorem vacant_head {s : Store} {f f' : Frame P} {callers : List (Frame P)} (dests : f'.dests = f.dests)
     (h : Vacant R s (f :: callers)) : Vacant R s (f' :: callers) where
@@ -81,6 +84,7 @@ theorem vacant_head {s : Store} {f f' : Frame P} {callers : List (Frame P)} (des
       rw [List.getLast?_cons_cons] at last
       exact h.bottom k (by rw [List.getLast?_cons_cons]; exact last)
 
+omit [DecidableEq Ty] in
 /-- A frame that returns to a place has a caller. -/
 theorem caller_of {s : Store} {frames : List (Frame P)} (h : Vacant R s frames) {k : Frame P} (hk : k ∈ frames)
     {q : Place} (hq : q ∈ k.dests) : ∃ younger g rest, frames = younger ++ k :: g :: rest := by
@@ -334,7 +338,7 @@ theorem set_vacant_one {st' : Strand P} (reach : R.Reached m) (live : m.ended = 
     (own : Vacant R m₂.store st'.frames) : AllVacant R m₂ :=
   set_vacant (extra := []) reach live old (by rw [List.append_nil]; exact hs) id (fun _ h => by cases h) others own
 
-omit [Code C P] [DecidableEq Ty] in
+omit [DecidableEq Ty] in
 /-- A return leaves the places older frames wait for quiet: it writes apart
 from them. -/
 theorem return_vacant (reach : R.Reached m) {g : Frame P} {rest : List (Frame P)} {r : List Owned}

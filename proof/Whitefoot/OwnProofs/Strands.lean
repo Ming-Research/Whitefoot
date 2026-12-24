@@ -347,6 +347,7 @@ theorem ChildOf.repoint {xs : List (Strand P)} {g : Frame P} {i : StrandId}
   obtain ⟨k', h1'⟩ := hpt fn k h1
   exact ⟨fn, k', b, t, h1', h2, h3, h4⟩
 
+omit [DecidableEq Ty] in
 theorem same_fn {p n : P} {fn j k : Nat} (hp : nodeOf p = some (fn, j)) (hn : nodeOf n = some (fn, k)) :
     ∀ fn' k', nodeOf p = some (fn', k') → ∃ k'', nodeOf n = some (fn', k'') := by
   intro fn' k' h
@@ -355,6 +356,7 @@ theorem same_fn {p n : P} {fn j k : Nat} (hp : nodeOf p = some (fn, j)) (hn : no
   obtain ⟨rfl, rfl⟩ := h
   exact ⟨k, hn⟩
 
+omit [DecidableEq Ty] in
 theorem fst_eq {n p : P} {fn j k : Nat} (hn : nodeOf n = some (fn, k)) (hp : nodeOf p = some (fn, j)) :
     (nodeOf n).map Prod.fst = (nodeOf p).map Prod.fst := by
   rw [hn, hp]
@@ -364,6 +366,7 @@ theorem lastFn_cons_cons (nodeOf : P → Option (Nat × Nat)) (a b : Frame P) (r
     lastFn nodeOf (a :: b :: rest) = lastFn nodeOf (b :: rest) := by
   first | rfl | simp [lastFn]
 
+omit [DecidableEq Ty] in
 theorem lastFn_head {g g' : Frame P} {rest : List (Frame P)}
     (h : (nodeOf g'.point).map Prod.fst = (nodeOf g.point).map Prod.fst) :
     lastFn nodeOf (g' :: rest) = lastFn nodeOf (g :: rest) := by
@@ -756,6 +759,7 @@ theorem start_typed {fn f : Nat} {b : Body Ty} {eargs : List (Leaf Ty)} {name : 
           exact ⟨cb, r, rfl, hr, by rw [h3]⟩
         · simp [hd] at h3
 
+omit [DecidableEq Ty] in
 theorem lastFn_single {f : Frame P} {fn j : Nat} (h : nodeOf f.point = some (fn, j)) :
     lastFn nodeOf [f] = some fn := by
   simp [lastFn, h]

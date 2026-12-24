@@ -204,12 +204,12 @@ private theorem older_put {d : Place} {w : Option Held} (hs : StatesOlder s)
   · obtain ⟨z, rfl, _⟩ := HandleCount.put_root_value hp
     exact older_set hs fun q _ root _ => (away q root).elim
 
-private theorem no_state {a : Access} (hd : a.defined s [] = true) (hk : a.kind ≠ .read) (q : ObjId) :
+private theorem no_state {a : Access} (hd : a.defined s [] = true) (q : ObjId) :
     a.place.root ≠ .state q := by
   intro h
   simp only [Access.defined, Bool.and_eq_true] at hd
   have ha := hd.2
-  simp [Access.admitted, h, hk] at ha
+  simp [Access.admitted, h] at ha
 
 private theorem older_row (r : StrandReach) (hr : r.writeHolding = []) (row : Row P)
     {acc evs : List RowEvent} {ctl : Control P} (hs : StatesOlder s)
@@ -230,7 +230,7 @@ private theorem older_row (r : StrandReach) (hr : r.writeHolding = []) (row : Ro
     simp only [execRow, hr] at h
     split at h
     · rename_i _ hd hp
-      exact ih (older_put hs (.inr (no_state hd (by simp))) hp) h
+      exact ih (older_put hs (.inr (no_state hd)) hp) h
     · cases h
   | claim p u k ih =>
     simp only [execRow, hr] at h
@@ -240,7 +240,7 @@ private theorem older_row (r : StrandReach) (hr : r.writeHolding = []) (row : Ro
       · exact ih _ hs h
       · split at h
         · rename_i _ hp
-          exact ih _ (older_put hs (.inr (no_state hd (by simp))) hp) h
+          exact ih _ (older_put hs (.inr (no_state hd)) hp) h
         · cases h
     · cases h
   | outside => cases h
@@ -289,7 +289,7 @@ private theorem Safe.write (h : Safe m fs extra) {d : Place} {v : Held}
   · rename_i store hd hp
     cases hw
     apply Safe.emit
-    exact ⟨h.one, h.origins, older_put h.older (.inr (no_state hd (by simp))) hp,
+    exact ⟨h.one, h.origins, older_put h.older (.inr (no_state hd)) hp,
       below_put h.below (fun _ he => by cases he; exact hv) hp⟩
   · cases hw
 
