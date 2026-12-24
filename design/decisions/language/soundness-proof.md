@@ -1047,6 +1047,10 @@ One Lean item lists what gives each premise of the safety composition and correc
 The Lean statement that the derivation is sound in a state takes that each reference an obligation reads points where the state records it, and that the stores hold named constants as folded.
 - rejected: an agent proposed a derivation that refuses every obligation reading through a reference rebound in a loop; the architect rejected it for the owner, because the model would reject programs the specification accepts, and supporting them later would redo the proofs built on it.
 
+### decision l12-race-statements-take-that-no-step-names-a-copy
+An execution's faithfulness in the Lean model includes that no step names a member's copy of a cell, and the race statements of part L12 rest on it.
+- rejected: an agent proposed asking only that a site's listed cells are no copies; the architect rejected it for the owner, because it saves almost nothing of what is proved in the end.
+
 ### decision lean-warnings-fail-the-proof-check
 The Lean build of the proof check fails on any warning, a module not rebuilt included, with no linter turned off.
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.

@@ -239,8 +239,9 @@ structure StatePremises : Prop where
   derivation, part L10 for a certificate's steps, #508).
 - `faithful`: a step from a machine whose trace has no race reaches one
   whose execution is faithful to the sites and views: the effect cover of
-  its trace (parts L4 and L6), the sites and the places its frames name
-  (parts L2 and L4, #1882), and the count of handles on the store
+  its trace (parts L4 and L6), the sites and the places its frames name,
+  none of them a member's copy of a cell (parts L2 and L4, #1882), and the
+  count of handles on the store
   (`HandlesCountedIn`), which part L4 gives (#1798, `countHandles`) where
   the frames agree (#814) and the rows keep handles (#1225); #827 proves the
   liveness of held objects from that count.
