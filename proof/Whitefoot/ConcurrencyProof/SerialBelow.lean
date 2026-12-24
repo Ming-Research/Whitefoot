@@ -34,8 +34,8 @@ structure Agree (y x : Strand P) : Prop where
   reach : y.reach = x.reach
 
 theorem Agree.ofBare (h : y.bare = x.bare) : Agree y x :=
-  ⟨congrArg Strand.completed h, congrArg Strand.member h, congrArg Strand.redirect h,
-    congrArg Strand.reach h⟩
+  ⟨(congrArg Strand.completed h :), (congrArg Strand.member h :), (congrArg Strand.redirect h :),
+    (congrArg Strand.reach h :)⟩
 
 theorem Agree.trans (h : Agree z y) (g : Agree y x) : Agree z x :=
   ⟨h.completed.trans g.completed, h.member.trans g.member, h.redirect.trans g.redirect,
@@ -63,10 +63,10 @@ theorem stacked_agree (o : LevelSite P) (st : Strand P) (hold : ∀ z ∈ l, z.h
     have only : (Strand.goto { st with mode := .run } o.site.next).readOnly = st.readOnly := by
       unfold Strand.goto
       split <;> rfl
-    unfold Strand.reach stacked
+    unfold stacked
     dsimp only
-    rw [none, held, only]
-    rfl
+    generalize Strand.goto { st with mode := .run } o.site.next = w at held only ⊢
+    by_cases h : st.holding = [] <;> simp [Strand.reach, none, held, only, h]
 
 theorem kept_drop {α : Type} {p : α → Bool} {a : α} : ∀ {l : List α}, a ∈ l → p a = false → a ∈ l.dropWhile p
   | [], h, _ => by cases h
@@ -446,7 +446,8 @@ theorem first (ho : o ∈ os) (listed : x.id ∈ o.ids) (gx : u.strand? x.id = s
         obtain ⟨o, i, j, lt, ea, eb⟩ := r
         exact ⟨o, i, j, lt, (Lineage.foundId hv).trans ea, (Lineage.foundId hw).trans eb⟩
       have dropped := ordered.sublist (List.dropWhile_sublist (·.completed))
-      rw [eqs] at dropped
+      have cut : (o.ids.filterMap n.strand?).dropWhile (·.completed) = y :: later := eqs
+      rw [cut] at dropped
       obtain ⟨b, i, j, lt, ey, ex⟩ := (List.pairwise_cons.mp dropped).1 x after
       have ey' := Lineage.sameEdge (ey.symm.trans sy.2.2.2.2.1)
       have ex' := Lineage.sameEdge (ex.symm.trans sx.2.2.2.2.1)
@@ -552,7 +553,7 @@ theorem outsideKeepsBelow : OutsideKeepsBelow := by
     (by rw [idx]; exact (out o ho).2) early'
   obtain ⟨y₀, look₀, _, agree⟩ := b.starter ho w k
   have id₀ : y₀.id = st.id := Lineage.foundId look₀
-  have covers : Covers o m y₀ := by
+  have covers : SerialSites.Covers o m y₀ := by
     refine ⟨by rw [id₀]; exact look₀, agree.completed.trans w.live, fun a ha z ctx => ?_, fun r hr => ?_⟩
     · rw [id₀]
       exact w.side b.state b.ordinary (b.context.mp ctx) ha
