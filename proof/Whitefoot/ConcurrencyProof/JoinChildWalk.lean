@@ -63,10 +63,6 @@ def Src (z : StrandId) (r : StrandReach) (b0 : Machine P) (k : EvKind) : Prop :=
 theorem src_silent {k : EvKind} (h : ChildEvents.NonAcc k) : Src z r b0 k :=
   fun a eq => absurd eq (h a)
 
-theorem src_all {ks : List EvKind} (h : ∀ k ∈ ks, ChildEvents.NonAcc k) :
-    ∀ k ∈ ks, Src z r b0 k :=
-  fun k hk => src_silent (h k hk)
-
 theorem src_good {a : Access} (g : Good r a) : Src z r b0 (.access a) := by
   intro a' eq
   injection eq with eq
