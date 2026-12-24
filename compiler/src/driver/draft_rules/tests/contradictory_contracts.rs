@@ -6,6 +6,7 @@
 use super::refusals::module_judge;
 use super::{MAIN, judge};
 use crate::semantic::contract_questions::asked;
+use crate::semantic::kernel::relation::recording::Recording;
 use crate::{CompilationFailure, CompilationFailureKind, RuleSet};
 
 /// What the draft's judgment of one declaration gives.
@@ -226,6 +227,18 @@ fn the_active_rules_judge_the_postconditions_alone() {
     let refused = member("x: u64", "r: u64", "pure", &[LEAST, "requires x <= 3_u64;", MOST, "ensures 5_u64 <= r;"]);
     let failure = judge(&refused, RuleSet::Active).expect_err("contradictory postconditions");
     assert_eq!(failure.rule_id(), Some("CALL-6"), "{failure}");
+}
+
+/// A test's recording fills the table of contracts under the active rules
+/// too, and changes no verdict of theirs.
+#[test]
+fn a_recording_changes_no_active_verdict_of_a_member() {
+    for clauses in [&[LEAST, MOST, ABOVE][..], &[UNFORMED, LEAST, MOST, ABOVE]] {
+        let recording = Recording::start();
+        let verdict = judge(&member(PAIR, "r: u64", "pure", clauses), RuleSet::Active);
+        assert!(!recording.finish().is_empty(), "the recording saw no relation");
+        assert!(verdict.is_ok(), "{verdict:?}");
+    }
 }
 
 /// A contract asks one question for each route it writes, or for the one set
