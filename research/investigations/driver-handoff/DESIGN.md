@@ -1084,7 +1084,7 @@ file, against the same base (`firn-repeats.csv`):
 | `get-d16-c1` | 51288155256, 51289424260, 51290703728 | 24 | -1.68 to +0.94 % | -1.08 to +1.97 % | within 2 % |
 
 None of the three reads lower, so the slowdown of `mset-d1-c1` is not confirmed,
-and `get-d16-c1` passes. With these, each of the nine pieces the NUC can
+and `get-d16-c1` passes. With these, each of the nine pieces the NUC could
 measure at that time is within 2 percent.
 
 ### GET, SET and MSET at depth 1 on two server CPUs (2026-12-23)
