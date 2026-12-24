@@ -15,7 +15,7 @@ use super::types::Named;
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
-    IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrOperation, IrPlaceId, IrRootId, IrRootKey,
+    IrAnalysisCall, IrAnalysisInstruction, IrConversionMode, IrInstruction, IrIntegerOperation, IrOperation, IrPlaceId, IrRootId, IrRootKey,
     IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
@@ -33,6 +33,16 @@ pub(crate) enum Below {
     Bound,
     State,
     Binder,
+}
+
+/// What a relation's affine sum is the value of.
+#[derive(Clone, Copy)]
+pub(crate) enum SumOf {
+    /// A subscript, which is the integer the sum is [REL-2].
+    Subscript,
+    /// An operation row's operand of this type, or of no integer type: the
+    /// result of the rows the program computes the sum with.
+    Operand(Option<IntegerType>),
 }
 
 /// Where a read's steps begin.
@@ -262,7 +272,7 @@ impl State<'_> {
             return Ok(*value);
         }
         let value =
-            self.clause_linear(at, roots, bound, offset, Some(IntegerType::U64), evaluated)?;
+            self.clause_sum(at, roots, bound, offset, SumOf::Subscript, evaluated)?;
         evaluated.insert((offset.address(), below), value);
         Ok(value)
     }
@@ -617,7 +627,7 @@ impl State<'_> {
                         for (position, operand) in application.operands.iter().enumerate() {
                             let ty = operations::operand_type(&application.row, position);
                             let Some(value) =
-                                self.clause_linear(at, roots, &[], operand, ty, evaluated)?
+                                self.clause_sum(at, roots, &[], operand, SumOf::Operand(ty), evaluated)?
                             else {
                                 return Ok(None);
                             };
@@ -682,6 +692,7 @@ impl State<'_> {
     /// `bound` of its bound variables, where the sum is of type `ty`, as
     /// [`Self::typed_sum`] gives one. Each shared value below it is evaluated once within
     /// `evaluated`.
+    #[cfg(test)]
     pub(crate) fn clause_linear(
         &mut self,
         at: Point,
@@ -689,6 +700,18 @@ impl State<'_> {
         bound: &[ValueId],
         linear: &Linear<Read>,
         ty: Option<IntegerType>,
+        evaluated: &mut Evaluated,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        self.clause_sum(at, roots, bound, linear, SumOf::Operand(ty), evaluated)
+    }
+
+    fn clause_sum(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        bound: &[ValueId],
+        linear: &Linear<Read>,
+        of: SumOf,
         evaluated: &mut Evaluated,
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
@@ -700,7 +723,7 @@ impl State<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        self.typed_sum(&terms, &linear.constant, ty)
+        self.sum_of(&terms, &linear.constant, of)
     }
 
     /// The value of an affine sum of reads at `point`, where the sum is of
@@ -731,24 +754,60 @@ impl State<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        self.typed_sum(&terms, &linear.constant, ty)
+        self.sum_of(&terms, &linear.constant, SumOf::Operand(ty))
     }
 
     /// The value of `terms + constant`, a sum of type `ty` or of no integer
     /// type: with no term the program's constant of that type, and any
     /// other sum as [`Self::affine`] gives one.
-    pub(crate) fn typed_sum(
+    pub(crate) fn sum_of(
         &mut self,
         terms: &[(ValueId, Num)],
         constant: &Num,
-        ty: Option<IntegerType>,
+        of: SumOf,
     ) -> Result<Option<ValueId>, StateFailure> {
+        let ty = match of {
+            SumOf::Subscript if !terms.is_empty() => return self.sum(terms, constant).map(Some),
+            SumOf::Subscript => Some(IntegerType::U64),
+            SumOf::Operand(ty) => ty,
+        };
         match (terms, ty, constant.small()) {
             ([], Some(ty), Some(constant)) => self.constant(ty, constant),
             ([], ..) => Ok(None),
-            (_, Some(_), _) => self.affine_as(terms, constant, ty),
+            (_, Some(ty), _) => {
+                let mut converted = Vec::with_capacity(terms.len());
+                for (value, coefficient) in terms {
+                    let value = self.converted(*value, ty)?;
+                    converted.push((value, coefficient.clone()));
+                }
+                self.affine_as(&converted, constant, Some(ty))
+            }
             _ => self.affine(terms, constant),
         }
+    }
+
+    /// `value` at the type `ty`: the result of the conversion to it where
+    /// the value is of another integer type.
+    fn converted(&mut self, value: ValueId, ty: IntegerType) -> Result<ValueId, StateFailure> {
+        let (from, to) = (self.values.ty(value), CheckedType::Integer(ty));
+        let Some(from @ CheckedType::Integer(_)) = from else {
+            return Ok(value);
+        };
+        let (Some(source_type), Some(destination_type)) = (self.ir_type(from), self.ir_type(to)) else {
+            return Ok(value);
+        };
+        if from == to {
+            return Ok(value);
+        }
+        let row = IrOperation::NumericConversion {
+            mode: IrConversionMode::Exact,
+            source_type,
+            destination_type,
+            value: IrValueId(0),
+        };
+        let value = self.apply_row(&row, vec![value])?;
+        self.values.note_type(value, to)?;
+        Ok(value)
     }
 
     /// The value of `terms + constant`: the term itself where it is the whole

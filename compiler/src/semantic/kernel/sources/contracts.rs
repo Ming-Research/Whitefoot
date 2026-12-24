@@ -34,12 +34,12 @@ use crate::semantic::kernel::state::facts::{
 };
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{
-    Below, Evaluated, Point, ReadBase, State, StateFailure, Types,
+    Below, Evaluated, Point, ReadBase, State, StateFailure, SumOf, Types,
 };
 #[cfg(test)]
 use crate::semantic::kernel::tallies::{self, Tally};
 use crate::semantic::model::{
-    BindingId, CheckedFunction, CheckedMeasure, CheckedType, FunctionId, IntegerType, MeasureCell,
+    BindingId, CheckedFunction, CheckedMeasure, CheckedType, FunctionId, MeasureCell,
     NominalId,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
@@ -554,7 +554,7 @@ impl Binder<'_> {
                         let mut operands = Vec::with_capacity(application.operands.len());
                         for (position, operand) in application.operands.iter().enumerate() {
                             let ty = super::operations::operand_type(&application.row, position);
-                            let Some(value) = self.linear(state, operand, ty, evaluated)? else {
+                            let Some(value) = self.linear(state, operand, SumOf::Operand(ty), evaluated)? else {
                                 return Ok(None);
                             };
                             operands.push(value);
@@ -601,7 +601,7 @@ impl Binder<'_> {
                     Some(value) => *value,
                     None => {
                         let value =
-                            self.linear(state, offset, Some(IntegerType::U64), evaluated)?;
+                            self.linear(state, offset, SumOf::Subscript, evaluated)?;
                         evaluated.insert(key, value);
                         value
                     }
@@ -620,7 +620,7 @@ impl Binder<'_> {
         &self,
         state: &mut State<'_>,
         linear: &Linear<Read>,
-        ty: Option<IntegerType>,
+        of: SumOf,
         evaluated: &mut Evaluated,
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
@@ -632,7 +632,7 @@ impl Binder<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        state.typed_sum(&terms, &linear.constant, ty)
+        state.sum_of(&terms, &linear.constant, of)
     }
 
     /// The relation over the values its reads name under the binder.
