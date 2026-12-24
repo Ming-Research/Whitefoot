@@ -19,6 +19,7 @@ import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.MemberStops
 import Fixtures.CallPlaces
+import Fixtures.CallViews
 import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.HostSteps
