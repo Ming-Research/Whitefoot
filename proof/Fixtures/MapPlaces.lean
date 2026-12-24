@@ -338,7 +338,8 @@ private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
 /-! ### The two measures the statements of part L4 leave out
 
 A reference to a storage's `len`, `cap` or `head` is covered
-(`Fixtures/MeasureReferences.lean`). Two measures are not.
+(`Fixtures/MeasureReferences.lean`). Two measures are
+not; #1916 owns both.
 
 `keySetMeasuresOutside`: a key set's `len` and `bytes`, borrowed or read by
 value. The program premise on typed places admits a measure only at a type with

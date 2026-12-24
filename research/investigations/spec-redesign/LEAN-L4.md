@@ -342,7 +342,7 @@ corrections and merges first, and items 1136 (`RowSelectionKept`) and 1137
 `who-proves-words`, option 1, part 5 (item 922, since split: part 5b, item
 1139) proves the new clause of
 `RowAccess.Keeps`; `descriptor-words`, option 1, a reference to a
-descriptor word is outside the model.
+descriptor word was outside the model until "References to a measure (#1897)" below.
 
 1. Every step of a place an event names is of the layout its base's type
    has (`layoutTyped`, a conjunct of `callsTyped`): a field step at a
@@ -383,7 +383,8 @@ descriptor word is outside the model.
    a statement of its own, `RowHeldFit`, the twelfth premise of
    `rowEventsAgree_of_obligations`, and the skeleton reads conjunct 8 from
    `RowSelected`'s typed position.
-5. A reference to a descriptor word is outside the model: `typeAtPath`
+5. (Replaced by "References to a measure (#1897)" below.) A reference to a
+   descriptor word is outside the model: `typeAtPath`
    gives no type at a storage's descriptor words, so a typed position is a
    part, and `measuresKept` takes no reference argument through a measure,
    whatever the callee's row says of its parameter, as it takes no
@@ -6336,7 +6337,7 @@ above an index of depth two. The latter names the measure that [WIN-2]
 separates from the slot. `headSelection` now checks the two static
 verdicts independently. Both runs must keep the captured target and
 its trace validity while the location starts selecting another slot.
-The original rejections by `callsTyped` and `measuresKept` still apply.
+The original rejections by `callsTyped` and, until #1897, `measuresKept` still apply.
 
 **Two consumers on other branches.** At `07257298e` (#1136),
 `ReadsSame.step` in `OwnProofs/RowKept.lean` eliminates a segment by
@@ -9730,6 +9731,9 @@ of 235 s. `SyntaxProof.Select` took 109 s, `OwnershipCounterexamples`
 CPU model but different rebuild selections and budget rows.
 
 #### Descriptor references after the access corrections
+
+This is the record of that revision. "References to a measure (#1897)" below replaced
+`measuresKept`, and `ringLenArg` now meets every premise and agrees.
 
 Merge `4147406ab` brought in `4cd1c7b8f`. The event check
 `layoutTyped` and the specific argument and update checks both apply.
@@ -13237,10 +13241,10 @@ strand's own types.
 | `contentWrite` (removed) under a valuation that gives every symbol 0 at one machine | `FramesAgree` at node 4; `SuspendedFramesAgree` reads a waiting frame's valuation at two machines | `Realized.val` is any function of the machine and the frame, and the premises read it only at the node a running frame is at | corrected by item 817: `CapturesKept`, which keeps every symbol of a frame that waits, as block F needs; `heldIndex` is its section |
 | `shadowedEntry`: `f(p)` declares a reference variable named `entryName "p"` and binds it to its local | `FramesAgree`: `f`'s frame at node 2 and, by `argsHeld`, `main`'s | a body's names are any strings, and `rootSel` reads `.refParam p` from the binding of that name | corrected by item 819: `RealizesProgram`'s premise `namesFormed`, that no name a body declares or an event names begins with `$` or `%`, the machine's names; no premise that names are distinct and declared, since two probes showed no instance (below) |
 | `wrongRefVar` (removed): `r: &Box<u64>` bound to `&x` with `x: u64`, then `f(r^)`, which writes a box through `p^` | `FramesAgree`: `f`'s frame at its entry, then `main`'s | no premise typed a formation | corrected by item 820: `callsTyped` types a formation (`evTyped`), and `mistypedFormation` is its section |
-| `lenRef`: `f(&w.len)`, and `f` writes 1 through it | `FramesAgree`: `main`'s frame after the call | [TYPE-2]'s third condition, no place through a measure written as a target or passed where the callee's row writes it, is no premise | corrected by item 819: `RealizesProgram`'s premise `measuresKept`, over the resolved places of an assignment's target, an update's target, both operands of an exchange and a reference argument at a parameter the callee's row writes; a row's own path may name a descriptor word (`RowStep.measure`), which a window operation below it writes; item 923 takes every reference argument through a measure, whatever the callee's row says, since a descriptor word has no typed position (`lenRead`) |
+| `lenRef`: `f(&w.len)`, and `f` writes 1 through it | `FramesAgree`: `main`'s frame after the call | [TYPE-2]'s third condition, no place through a measure written as a target or passed where the callee's row writes it, is no premise | corrected by item 819: `RealizesProgram`'s premise `measuresKept`, over the resolved places of an assignment's target, an update's target, both operands of an exchange and a reference argument at a parameter the callee's row writes; a row's own path may name a descriptor word (`RowStep.measure`), which a window operation below it writes; item 923 takes every reference argument through a measure, whatever the callee's row says, since a descriptor word has no typed position (`lenRead`); since #1897 the judgment of chapter 7 refuses the write itself and `measuresKept` is gone |
 | `headWrite`: `r = &w[0]` on a full ring, then `w.head = 1` | `FramesAgree` at node 3, by block D's `RowEventsAgree` | as above | as above |
 | `headSwap`: as `headWrite`, with `swap(w.head, x)` [OP-11] | as `headWrite` | as above | as above |
-| `summarizedMeasure`: `s = &w[0]`, `r = &w.len`, a loop that binds `r = &w.head`, then `r^ = 1` | `FramesAgree` at node 8, by block D's `RowEventsAgree` | the loop head's description of `r` is a cover anchored at `w`, so the write through `r` resolves to no place through a measure; a summarized description keeps each readonly restriction crossed at formation [REF-1], and the analysis's cover does not | corrected by item 819, stricter than TYPE-2: `measuresKept` also takes no reference variable formed or selected at a place through a measure, which leaves out a program that forms a reference to a measure only to read through it; the correction that is not stricter keeps the restriction in the analysis's summary |
+| `summarizedMeasure`: `s = &w[0]`, `r = &w.len`, a loop that binds `r = &w.head`, then `r^ = 1` | `FramesAgree` at node 8, by block D's `RowEventsAgree` | the loop head's description of `r` is a cover anchored at `w`, so the write through `r` resolves to no place through a measure; a summarized description keeps each readonly restriction crossed at formation [REF-1], and the analysis's cover does not | corrected by item 819, stricter than TYPE-2: `measuresKept` also takes no reference variable formed or selected at a place through a measure, which leaves out a program that forms a reference to a measure only to read through it; the correction that is not stricter keeps the restriction in the analysis's summary, and #1897 made it: a cover says whether it crossed a measure, and the program is refused by TYPE-2 |
 | `vacantArg`: `f(&w[1])` on a window of length 1 and capacity 2 | `FramesAgree` at `f`'s entry, by `CallEntryAgrees` | [OP-4]'s bound of a subscript is no premise where a reference is formed, as an argument included | corrected by item 817: `locHolds` reads each subscript below its base's `len` (`Loc.boundedAt`), and `callArgsMatch` reads the call's arguments by it, so the call's step is the first not to realize its node; `pastLen` is the same bound at a formation |
 | `unreachedBelow`: `f(&e, &e.0[1])`, `f`'s row writes `p^` only, and `f` assigns `e`'s other variant | `FramesAgree`, by `argsHeld`, at `main`'s frame while `f` runs | `argsHeld` speaks of every reference parameter, and `fitsIn` of those the row reaches | corrected by item 819: the clause for waiting frames reads only the references the frames hold (`waitsHeld`, below), and no frame of the run fails to agree |
 | `updateUnderRef`: `s = &x`, then `set x = f(move x)` | `FramesAgree` and `StaticValidityIsRefValid`, by block D's `RowEventsAgree` at the update's node | the analysis keeps a reference at an update's target [OP-12], and the machine's step consumes the target, which ends the reference by the trace [REF-2] | OP-12 says the update's effect is a write of its target, with no program point between the old value's entry and the commit, and `programArgsApart` keeps every other argument apart from the target; so the reference is kept, and what departs is the record of a consumption of the target, or `refValid`'s reading of it |
@@ -14505,8 +14509,8 @@ parameters, the bounds of each path in the store the row leaves, and a
 second argument for measure entries from the accesses of `pop`. None of
 this was proved here. It would be a statement that no write of a live
 call lands on a descriptor word, kept by an induction over every kind of
-step. Decision `lean-model-leaves-references-to-descriptor-words-out`
-records that form as refused for the frame invariant.
+step. Decision `l4-references-to-measures-are-only-read` records that
+form as refused for the frame invariant.
 
 The alternative is to state the cover against the store the calling row
 left. EFF-5 of the draft gives each index of a substituted path its value
@@ -16129,3 +16133,43 @@ the two groups still open is `ownershipStepsProgress_of_open`.
   `Realized.OwnersReleasedAtRows`, `resultsLandDead` and `FramesAgree`. After a
   discarded result, the return's own check leaves no release work in the
   activation and the release before the drop empties the result's place.
+
+## References to a measure (#1897)
+
+A program may form, select and pass a reference to a storage's `len`, `cap`
+or `head` and read through it; TYPE-2 refuses only the write. The premise
+`measuresKept` left every such reference out. It is gone:
+
+- **The judgment.** `checkOwnership` refuses by TYPE-2 an assignment, an
+  update or an exchange whose place may cross a measure, and an argument that
+  may cross one at a parameter the callee's row writes (`writesMeasure`). A
+  path shows the step it crossed. A loop head's cover drops its members'
+  suffixes, so it records whether a member crossed one (`Loc.cover`'s
+  `measured`), as REF-1 asks of a summarized description. The mark only turns
+  on, which `summaryFuel` counts. `measuresUnwritten_of_accepted` states what
+  acceptance gives.
+- **The positions.** `typeAtPath` still gives a descriptor word no type, so no
+  word is mistaken for a part. A word position is stated apart from it
+  (`RowEdit.wordPos` by address, `wordTyped` by value), and a reference may
+  select one only where its location may name one (`Loc.mayWord`): it crossed a
+  measure, or it starts at a reference parameter the row does not write.
+- **The proofs.** What keeps a storage keeps its words: an access that ends a
+  reference to a storage ends the references to its words, and no other access
+  replaces a word but the window operations, which change its value and not its
+  type. So the word cases follow from the lemmas at the storage.
+
+`proof/Fixtures/MeasureReferences.lean` holds the programs that only read such
+a reference, those that write through one, and the controls.
+
+**Named limits**, both owned by #1916 and checked in
+`proof/Fixtures/MapPlaces.lean`:
+
+- `keySetMeasuresOutside`: `callsTyped` refuses a program that names a key
+  set's `len` or `bytes`, read by value as well as by reference, because
+  `measureStepTyped` admits a measure only at a type with elements.
+- `entriesLengthOutside`: `&entries^.len` of a captured selection meets the
+  typing premises, but the machine forms no reference there
+  (`resolveFormation`), since the selection has no word that stores its length.
+
+A declared field's `readonly` has no mark in chapter 7's view. Chapter 6 judges
+it (#1043).
