@@ -4,7 +4,7 @@
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 use super::super::loop_permission::{LoopDenial, LoopVerdict};
-use super::super::permission::FunctionPermissions;
+use super::super::permission::{Denial, FunctionPermissions, PermissionVerdict};
 use super::with_semantics;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -398,10 +398,27 @@ BODY    }
 }
 ";
 
+/// The runs of `permissions` that hold two calls of `stamp` or more, by how
+/// many each holds.
+fn stamped_together(permissions: &FunctionPermissions) -> Vec<usize> {
+    permissions
+        .runs
+        .iter()
+        .map(|run| {
+            run.sites
+                .iter()
+                .filter(|site| site.callee_name == "stamp")
+                .count()
+        })
+        .filter(|stamps| *stamps >= 2)
+        .collect()
+}
+
 /// [PAR-1] a run overlaps every two of its members, so the separation of the
-/// first and the third counts although they are not adjacent.
+/// first and the third counts although they are not adjacent. The invariant of
+/// the permitted loop proves it, so the third joins no run with the first.
 #[test]
-fn a_separation_of_two_members_that_are_not_adjacent_refuses_the_loop() {
+fn two_members_that_are_not_adjacent_do_not_overlap_by_the_loops_invariant() {
     let source = STAMPS.replace(
         "BODY",
         "      let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
@@ -412,22 +429,28 @@ fn a_separation_of_two_members_that_are_not_adjacent_refuses_the_loop() {
 ",
     );
     let judged = permissions(&source, "nested");
-    assert!(
-        judged.runs.iter().any(|run| run
-            .sites
-            .iter()
-            .filter(|site| site.callee_name == "stamp")
-            .count()
-            == 3),
-        "{judged:?}"
+    permitted(&judged, 0);
+    assert_eq!(stamped_together(&judged), [2], "{judged:?}");
+    let same = permissions(
+        &STAMPS.replace(
+            "BODY",
+            "      let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+      let other = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+      stamp(part: &own.inner[0_u64..4_u64], value: 1_u64);
+      stamp(part: &other.inner[0_u64..16_u64], value: 2_u64);
+      stamp(part: &own.inner[4_u64..16_u64], value: 3_u64);
+",
+        ),
+        "nested",
     );
-    rests_on_another(&judged, 0);
+    assert_eq!(stamped_together(&same), [3], "{same:?}");
 }
 
-/// The pair stands in a loop inside, which has no invariant of its own: that
-/// loop is permitted, and the one whose invariant separates the pair is not.
+/// The pair stands in a loop inside, which has no invariant of its own. Both
+/// loops are permitted, and the outer one's invariant separates the pair, so
+/// the pair does not overlap.
 #[test]
-fn a_separation_in_a_loop_inside_refuses_only_the_loop_whose_invariant_proves_it() {
+fn a_pair_in_a_loop_inside_does_not_overlap_by_the_outer_loops_invariant() {
     let source = STAMPS.replace(
         "BODY",
         "      for (q in 0_u64..2_u64) {
@@ -438,15 +461,19 @@ fn a_separation_in_a_loop_inside_refuses_only_the_loop_whose_invariant_proves_it
 ",
     );
     let judged = permissions(&source, "nested");
+    permitted(&judged, 0);
+    permitted(&judged, 1);
+    let pair = judged
+        .pairs
+        .iter()
+        .find(|pair| pair.first.callee_name == "stamp" && pair.second.callee_name == "stamp")
+        .expect("the two calls are a pair");
     assert!(
-        judged
-            .pairs
-            .iter()
-            .any(|pair| pair.first.callee_name == "stamp"
-                && pair.second.callee_name == "stamp"
-                && pair.verdict.is_eligible()),
+        matches!(
+            pair.verdict,
+            PermissionVerdict::Denied(Denial::SeparationRestsOnIteration { .. })
+        ),
         "{judged:?}"
     );
-    rests_on_another(&judged, 0);
-    permitted(&judged, 1);
+    assert_eq!(stamped_together(&judged), [0; 0], "{judged:?}");
 }
