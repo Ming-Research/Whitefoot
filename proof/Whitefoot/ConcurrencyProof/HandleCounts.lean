@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.CleanupMachines
 import Whitefoot.ConcurrencyProof.ReplayOwed
 import Whitefoot.ConcurrencyProof.StepCounts
+import Whitefoot.OwnProofs.Strands
 
 /-!
 # A step where objects have other handle counts (`StepsIgnoreHandleCounts`)
@@ -221,6 +222,54 @@ theorem Re.create (h : Re u d a b) (s : StrandId) (hs : List ObjId) {o : ObjId} 
   exact (ha.emit s [.create o, .access { kind := .write, place := ⟨kind.root o, []⟩ }]).write
     s hs p (.owned (.handle o))
 
+/-- What an end of life does once the object is marked dead in `m`. -/
+def lifeRest (m : Machine P) (s : StrandId) (o : ObjId) (root : Place) :
+    Option Place → Except String (Machine P × List Pending)
+  | none =>
+    match m.walk? o with
+    | some walk => .ok (m, [.release root walk])
+    | none => .error "the end of life of an object whose creation gave no walk"
+  | some r =>
+    if !m.store.placeExists r then .error "a close whose place does not exist" else
+    match m.store.get? root with
+    | none => .error "the end of life of an object whose root holds no value"
+    | some state =>
+      match (m.store.setRoot root.root none).put r (some state) with
+      | none => .error "a close whose place names no part"
+      | some store =>
+        .ok (({ m with store } : Machine P).emit s
+          [.access { kind := .consume, place := root }, .access { kind := .write, place := r }], [])
+
+theorem endOfLife_shape {o : ObjId} {ob : Obj} (ho : a.obj? o = some ob) (alive : ob.live = true)
+    (r : Option Place) : endOfLife a s o r =
+      lifeRest ((a.setObj o { ob with live := false }).emit s [.endOfLife o r.isSome]) s o
+        ⟨ob.kind.root o, []⟩ r := by
+  simp only [endOfLife, ho, alive, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  cases r <;> rfl
+
+theorem Re.lifeRest (h : Re u d a b) (s : StrandId) (o : ObjId) (root : Place) (r : Option Place)
+    {ps : List Pending} (ok : HandleCounts.lifeRest a s o root r = .ok (m, ps)) :
+    ∃ n, HandleCounts.lifeRest b s o root r = .ok (n, ps) ∧ Re u d m n := by
+  cases r with
+  | none =>
+    simp only [HandleCounts.lifeRest, h.walk] at ok ⊢
+    split at ok
+    · cases ok
+      exact ⟨_, rfl, h⟩
+    · cases ok
+  | some r =>
+    simp only [HandleCounts.lifeRest, h.store] at ok ⊢
+    split at ok
+    · cases ok
+    · rename_i there
+      rw [ite_eq_right there]
+      split at ok
+      · cases ok
+      · split at ok
+        · cases ok
+        · cases ok
+          exact ⟨_, rfl, (h.withStore _).emit _ _⟩
+
 /-- An end of life reads no count, and queues the same release. -/
 theorem Re.life (h : Re u d a b) (s : StrandId) (o : ObjId) (r : Option Place) {ps : List Pending}
     (ok : endOfLife a s o r = .ok (m, ps)) : ∃ n, endOfLife b s o r = .ok (n, ps) ∧ Re u d m n := by
@@ -228,42 +277,12 @@ theorem Re.life (h : Re u d a b) (s : StrandId) (o : ObjId) (r : Option Place) {
   | none => simp [endOfLife, ho] at ok
   | some ob =>
     have hb : b.obj? o = some (ob.recount (u o) (d o)) := by rw [h.obj, ho]; rfl
-    have he := (h.setObj o { ob with live := false }).emit s [.endOfLife o r.isSome]
-    have same : { ob.recount (u o) (d o) with live := false } =
-      ({ ob with live := false } : Obj).recount (u o) (d o) := rfl
-    have kind : (ob.recount (u o) (d o)).kind = ob.kind := rfl
-    have live : (ob.recount (u o) (d o)).live = ob.live := rfl
-    simp only [endOfLife, ho] at ok
-    simp only [endOfLife, hb, same, kind, live, he.store, he.walk]
-    split at ok
-    · cases ok
-    · rename_i alive
-      rw [ite_eq_right alive]
-      cases r with
-      | none =>
-        dsimp only at ok ⊢
-        split at ok
-        · rename_i w hw
-          cases ok
-          simp only [hw]
-          exact ⟨_, rfl, he⟩
-        · cases ok
-      | some r =>
-        dsimp only at ok ⊢
-        split at ok
-        · cases ok
-        · rename_i there
-          rw [ite_eq_right there]
-          split at ok
-          · cases ok
-          · rename_i state hs
-            simp only [hs]
-            split at ok
-            · cases ok
-            · rename_i t put
-              cases ok
-              simp only [put]
-              exact ⟨_, rfl, (he.withStore t).emit _ _⟩
+    cases alive : ob.live with
+    | false => simp [endOfLife, ho, alive] at ok
+    | true =>
+      rw [endOfLife_shape ho alive] at ok
+      rw [endOfLife_shape hb alive]
+      exact ((h.setObj o { ob with live := false }).emit s [.endOfLife o r.isSome]).lifeRest s o _ r ok
 
 /-! ## Members, joins and cells -/
 
@@ -712,7 +731,7 @@ theorem works_release (h : Re u d a b) (w : Owned → List ObjId) (p : Place) :
         | some (.owned v) => w v
         | _ => [] := by rw [releasedAt, there]
     have he := (h.withStore t).emit s [.access { kind := .consume, place := p }]
-    simp only [there, put]
+    try simp only [there, put]
     cases v with
     | ref => cases ok; rw [out]; exact ⟨zero a, fun _ _ => ⟨_, _, rfl, he, rfl, zero b⟩⟩
     | range => cases ok; rw [out]; exact ⟨zero a, fun _ _ => ⟨_, _, rfl, he, rfl, zero b⟩⟩
@@ -1005,7 +1024,7 @@ theorem Re.row [Code C P] (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.
         exact countOf_same rfl z
       refine (((h.withStore t).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)).control
         (fine.same count) (fun z => (count z).trans (same z)) (fun o => ?_) env st _ _ ctl _ (noAccesses _)
-      rw [noteClaims_counts, emit_counts]
+      rw [Strands.noteClaims_counts, emit_counts]
       exact fresh o
 
 theorem Re.pending (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.countOf z = cnt z)
@@ -1020,9 +1039,9 @@ theorem Re.pending (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.countOf
       refine goes_intro fun cover => ?_
       obtain ⟨n, qs, hr, hn, apart⟩ := (works_release h w p).goes h fine same (fun z => by
         unfold releasedAt
-        split
-        · exact count_ends _ z
-        · rfl) hl cover
+        cases a.store.get? p with
+        | none => rfl
+        | some v => cases v <;> first | exact count_ends _ z | rfl) hl cover
       simp only [hr]
       refine ⟨_, rfl, .queued m st ps qs st.pending rfl rfl ?_ apart⟩
       obtain rfl := hn
@@ -1107,7 +1126,7 @@ theorem Re.step [Code C P] (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a
             · rename_i call dest _ p produced _
               split
               · exact goes_stop
-              · rename_i v
+              · rename_i v _
                 rcases ((h.emit st.id [.hostResume call]).write st.id st.writes (st.reached dest) v).out with
                   ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩
                 · erw [hl]
@@ -1223,7 +1242,8 @@ theorem stepsIgnoreHandleCounts : StepsIgnoreHandleCounts := by
       · rename_i turn
         cases step
         have t := StepCounts.strandTally hr raw
-        have ends : ∀ x, stepEnds n (commit k₀ es) x = es.count (.handleEnd x) := stepEnds_of t
+        have ends : ∀ x, stepEnds n (commit k₀ es) x = es.count (.handleEnd x) :=
+          fun x => (show stepEnds n (commit k₀ es) x = stepEnds n k₀ x from rfl).trans (stepEnds_of t x)
         have go := h.step (cnt := n.countOf) fine (fun _ => rfl) fresh c env s
         rw [raw] at go
         obtain ⟨k', hk, rec⟩ := go fun x e => by

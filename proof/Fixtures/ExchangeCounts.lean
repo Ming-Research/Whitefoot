@@ -52,6 +52,13 @@ def recounts (ok : Obj → Bool) (c : Script) (u : Env) (n : Machine Pt) : List 
     fun (o, ob) => (List.range (ob.handles + 2)).map fun h =>
       ⟨s, k, o, (stepEvents n k).countP (·.kind == .handleEnd o), h + 1⟩
 
+/-- `n` without the ends of object `o`'s life owed. -/
+def withoutEnds (n : Machine Pt) (o : ObjId) : Machine Pt :=
+  { n with strands := n.strands.map fun st =>
+      { st with pending := st.pending.filter fun
+          | .endOfLife o' _ => o' != o
+          | _ => true } }
+
 /-- With the count `r` gives, the step is taken exactly where the count covers
 the ends, and is then the same but for the count and the end of life owed. -/
 def sameStepAt (c : Script) (u : Env) (n : Machine Pt) (r : Recount) : Bool :=
@@ -60,7 +67,8 @@ def sameStepAt (c : Script) (u : Env) (n : Machine Pt) (r : Recount) : Bool :=
   | some k =>
     r.ends ≤ r.count && handlesOf k o + handlesOf n o == handlesOf r.after o + r.count &&
       endsOwed k o == (if handlesOf k o == 0 then 1 else 0) &&
-      alikeB ((withHandles k o (handlesOf r.after o)).withoutEnds (· == o)) (r.after.withoutEnds (· == o))
+      (withHandles k o (handlesOf r.after o)).objects == r.after.objects &&
+      alikeB (withoutEnds (withHandles k o (handlesOf r.after o)) o) (withoutEnds r.after o)
   | none => r.count < r.ends
 
 /-- The machines cleaned from the states of `c` that have not ended. -/
