@@ -110,6 +110,10 @@ theorem emit_end (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y k
   unfold Machine.emit
   split <;> rfl
 
+theorem set_onto {m m' : Machine P} (Y : Strand P) (same : m'.strands = m.strands) :
+    (m'.setStrand Y).strands = setL m.strands Y :=
+  congrArg (setL · Y) same
+
 /-- A last return either ends the execution or leaves its strand a record that
 counts the step. -/
 theorem ret_counted {m₁ m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {r : List Owned}
@@ -131,9 +135,9 @@ theorem ret_counted {m₁ m₂ : Machine P} {st : Strand P} {f : Frame P} {calle
       | (rename_i hw
          have same := lifecycleWrite_strands hw
          cases h
-         exact .inr ⟨_, by rw [Strands.setStrand_strands, same], rfl, rfl, rfl, rfl⟩)
+         exact .inr ⟨_, set_onto _ same, rfl, rfl, rfl, rfl⟩)
       | (cases h
-         exact .inr ⟨_, by rw [Strands.setStrand_strands, Machine.lastReturn_strands], rfl, rfl, rfl, rfl⟩)
+         exact .inr ⟨_, set_onto _ (Machine.lastReturn_strands _ _ _), rfl, rfl, rfl, rfl⟩)
   | cons g rest =>
     exact .inr ⟨_, (ReplayEffects.ret_cons h rfl).2.1, rfl, rfl, rfl, rfl⟩
 
@@ -343,8 +347,7 @@ theorem own_counted (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') 
             · cases raw
             · cases raw
               refine stay (by simp only [Strands.setCounts_strands, Machine.emit_strands]) ?_
-              rw [show (Machine.setCounts _ _ _).ended = _ from rfl, emit_end]
-              simp
+              simp [Machine.setCounts, emit_end]
 
 /-- A strand's own step keeps the binding its result goes to, and leaves it
 at a join only as `Entered` says. -/
