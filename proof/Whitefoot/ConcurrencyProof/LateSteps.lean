@@ -332,7 +332,7 @@ theorem grow (reach : Reaches c E (Machine.start c) u) (path : Reaches c E u v) 
 
 theorem preserves (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (Machine.start c) w)
     (live : w.ended = none) : Lineage.Preserves c E w := by
-  obtain ⟨V, den, facts⟩ := all E w (.refl E) reach
+  obtain ⟨⟨V, den, facts⟩, _⟩ := all E w (.refl E) reach
   apply Lineage.preservesOfRows facts.faithful.stayLocal live
   intro u v t turn mode pending run
   exact turn.row facts.faithful.stayLocal facts.faithful.sites facts.permitted
@@ -344,7 +344,7 @@ theorem memberState (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E
 
 theorem neverWaits (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (Machine.start c) w)
     (s : StrandId) : ¬ MemberWaits c w s := by
-  obtain ⟨V, den, facts⟩ := all E w (.refl E) reach
+  obtain ⟨⟨V, den, facts⟩, _⟩ := all E w (.refl E) reach
   exact membersNeverWait C P Q c E J V den w facts.permitted reach facts.faithful.sites
     facts.faithful.stayLocal s
 
@@ -883,7 +883,7 @@ theorem endState (reach : Reaches c E (Machine.start c) u) (step : stepAt c E u 
     (ended : v.ended ≠ none) (free : ∀ st ∈ u.strands, o ∉ st.holding) :
     v.store.root? (.state o) = u.store.root? (.state o) := by
   rcases (Invariants.endKeeps step (goingBefore step) ended).2 with
-    same | ⟨st, f, fs, evs, ctl, run, look, _, _, _, row⟩
+    same | ⟨st, f, fs, evs, ctl, _, run, look, _, _, _, row⟩
   · rw [same]
   · obtain ⟨b, es, raw⟩ := stepBy_next run
     obtain ⟨_, ⟨st', look', active⟩, _⟩ := stepStrand_next_shape raw
@@ -915,7 +915,7 @@ theorem lateStepsLeave : LateStepsLeave := by
   intro C P Q _ c env J T m env' m₁ m₂ faithful re
   have within := re.reordering.within re.choice
   have quiet : NoExhaustion env := by
-    obtain ⟨_, _, h⟩ := faithful.facts env (Machine.start c) (.refl env) (.refl _)
+    obtain ⟨⟨_, _, h⟩, _⟩ := faithful.facts env (Machine.start c) (.refl env) (.refl _)
     exact h.inexhaustible
   have quiet' : NoExhaustion env' := by
     intro s n
