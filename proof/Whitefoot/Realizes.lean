@@ -76,7 +76,7 @@ def Loc.elems (l : Loc Ty) : Bool :=
   let last :=
     match l with
     | .path p => p.steps.getLast?
-    | .cover a _ suf => (a.steps ++ suf).getLast?
+    | .cover a _ suf _ => (a.steps ++ suf).getLast?
   match last with
   | some (.keys _) | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
   | _ => false
@@ -92,7 +92,18 @@ names the state it is rooted at [SHARE-2], then, step by step, the binding each
 captured symbol is read from, and the descriptor words a subscript, range,
 page or part step reads from the storage before it. A key step reads the
 binding of its reference and the bytes it names, `kw` of them
-(`keyAccesses`); a segment step reads its index. -/
+(`keyAccesses`); a segment step reads its index.
+
+A segment index or `all` as the last written step is the formation of the
+reference, for OP-4 admits a run selector only there, below its length and
+below a further subscript, and it then reads what determines the length the
+reference captures [REF-4]. `all` reads the element total, and a segment index
+the run's boundaries (`Layout.bounds`), which are one part of the storage: the
+model has no separate word for `s[i].len`, so this part stands for it. Only a
+write of the whole run changes either, as in the draft. A row entry
+`s[i]` or `s[i].len`, which covers the read of `s[i].len` [EFF-2], does not
+cover the boundaries here, just as an entry at a ring's element does not cover
+the ring's `head`: #762 must relate the two views (`rowsCover`). -/
 def resolveAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
   let head : List (SAccess Ty) :=
     match holderOf c p, p.root with
@@ -104,12 +115,14 @@ def resolveAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace T
     let base := p.take (d + n)
     let pre := resolve st base
     let one := !pre.any Loc.elems
+    let last := n + 1 == written.length
     let reads := fun (t : Ty) =>
       if one && (c.tc.subscript t).reads then [wordRead pre base Layout.head, wordRead pre base Layout.cap] else []
     match written[n]? with
     | some (.index t i) => symRead c.body i ++ reads t
     | some (.key i) => keyAccesses kw c.body st i
-    | some (.segment _ i) => symRead c.body i
+    | some (.segment _ i) => symRead c.body i ++ (if last then [wordRead pre base Layout.bounds] else [])
+    | some (.segAll _) => if last then [wordRead pre base Layout.cap] else []
     | some (.range t lo hi) => symRead c.body lo ++ symRead c.body hi ++ reads t
     | some (.page t k) => symRead c.body k ++ [wordRead pre base Layout.len] ++ reads t
     | some (.part _ _) =>
@@ -149,6 +162,7 @@ theorem resolveAccesses_read {kw : KeyWidths} {c : Ctx Ty} {st : AState Ty} {p :
       | exact key _
       | exact sym _
       | rfl
+      | (split <;> rfl)
       | (simp only [List.all_append, sym, Bool.true_and] <;> first | rfl | split <;> rfl)
 
 /-- The accesses of an operand: its resolution, then a read of a bare place
@@ -218,6 +232,7 @@ def coveredTypes (c : Ctx Ty) (l : Leaf Ty) (variant : Option Nat) : List Ty :=
   | some v => ((leafTy c l).bind fun t => (c.tc.variants t)[v]?).getD []
   | none => ((leafTy c l).map c.tc.fields).getD []
 
+-- spec WIN-4 56f19b02bc1b8760
 /-- The releases a node's step owes besides an edge's: the parts a
 consumption out of a field leaves, wherever the consumed operand is written,
 an initializer, an assignment's right-hand side, an argument, a returned or
@@ -266,10 +281,14 @@ def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
   !((c.body.placeTy c.tc p).map c.tc.copy).getD false
 
 -- spec OP-4 793310626ac4556f
+-- spec WIN-4 56f19b02bc1b8760
 /-- The accesses of one event, in the order its step makes them. An
 assignment over a live owned place reads the old value into a temporary and
 writes the new one over it, so the place never holds no value and a reference
-to it stays valid [REF-2]; the node's control releases the temporary. An
+to it stays valid [REF-2]; the node's control releases the temporary, not the
+place. The read and the temporary are how the machine makes the one write of
+the target that GRAM-13 lists [WIN-4], as an exchange's two reads are for its
+two writes. An
 atomic update's first argument consumes or reads its target, as its spelling
 does, then the other arguments are evaluated; the callee's return writes its
 result to the target [OP-12]. A self transfer moves each argument temporary
@@ -896,8 +915,8 @@ def stepsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
 /-- A measure named by a call names a word of a storage descriptor
 [MSR-1]. Its base must have the aggregate storage shape of `fitsF`, and
 the integer in the descriptor must fit the word type. Which measures a
-source type declares as fields is checked by source typing. This
-typing check is separate from the scope restriction in `measuresKept`. -/
+source type declares as fields is checked by source typing. That nothing
+writes the word through the argument is the judgment's (`writesMeasure`). -/
 def argumentMeasuresTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
@@ -1271,7 +1290,7 @@ theorem callsTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
 /-- Whether a location names a place under a reference parameter's target. -/
 def Loc.fromRefParam : Loc Ty → Bool
   | .path ⟨.refParam _, _⟩ => true
-  | .cover ⟨.refParam _, _⟩ _ _ => true
+  | .cover ⟨.refParam _, _⟩ _ _ _ => true
   | _ => false
 
 /-- Whether `ok` holds of every event of every reached node of every function
@@ -1752,66 +1771,6 @@ def refArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
           (resolve st p).all fun l => (resolve st q).all fun m => !overlapsLoc c.tc c.proves l m
     | none => true
 
-/-- Whether a step selects a descriptor word. -/
-def StepR.isMeasure : StepR Ty → Bool
-  | .measure _ => true
-  | _ => false
-
-/-- Whether a location names a place through a descriptor word: a path, or a
-cover's anchor or suffix, with a `measure` step. -/
-def Loc.throughMeasure : Loc Ty → Bool
-  | .path p => p.steps.any StepR.isMeasure
-  | .cover a _ suf => (a.steps ++ suf).any StepR.isMeasure
-
-/-- The reference arguments of an ordinary call or an update avoid
-descriptor words, including steps in the suffix of a cover. -/
-def argsKeepMeasures (st : AState Ty) (args : List (Arg Ty)) : Bool :=
-  args.all fun
-    | .ref p => (resolve st p).all fun l => !l.throughMeasure
-    | .own _ => true
-
-/-- Whether every event of every reached node of a program leaves the
-descriptor words of a storage unwritten [TYPE-2, condition on measures]: no
-place an assignment's target, an atomic update's target or either operand of
-an exchange resolves to, in the state before the event, ends at or passes
-through a measure. An update's commit writes its target [OP-12] and an
-exchange writes both its operands [OP-11], as an assignment writes its
-target. A window operation writes its measures itself (`pop`), and a row may
-name a measure among its writes [EFF-2], which a caller's argument is
-substituted below, so neither is judged here. A named constant admits no
-write at all (`Access.admitted`), so no premise is needed for one. Part L6
-judges TYPE-2; here it is a premise of `RealizesProgram`.
-
-It also takes no reference at such a place, which is stricter than TYPE-2:
-none bound to a reference variable, by a formation or a selection through a
-reference, and none passed as a call's or an update's reference argument,
-whatever the callee's row says of its parameter. A reference to a descriptor
-word is outside the model: no place of a storage's descriptor has a typed
-position (`typeAtPath`), so the frame invariant does not tell a word from a
-part of the storage's element type, and a write through a reference the
-invariant does not follow, a waiting frame's or one a summarized description
-covers, would not be seen to reach the word. A summarized description keeps
-every readonly restriction crossed at formation [REF-1], and the analysis's
-cover does not: where a write through a reference variable is judged, a
-cover's tail is not known, so the write is not seen to pass through the
-measure a formation in the loop bound it to (`summarizedMeasure` in the
-fixtures). A program may form a reference to a measure and read through it,
-or pass one to a parameter its callee only reads (`lenRead` in the
-fixtures); no statement speaks of such a program. -/
-def measuresKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
-  programEvsAll tc pr prog fun _ _ _ st e =>
-    let kept := fun (p : RPlace Ty) => (resolve st p).all fun l => !l.throughMeasure
-    match e with
-    | .assign p _ => kept p
-    | .update p _ args _ => kept p && argsKeepMeasures st args
-    | .swap p q => kept p && kept q
-    | .call _ args _ _ _ => argsKeepMeasures st args
-    | .formRef _ p => kept p
-    | .formRange _ base _ _ => kept base
-    | .formEntries _ m ks _ => kept m && kept ks
-    | .selectRef p _ _ => kept p
-    | _ => true
-
 /-- The state before a node's last event. -/
 def stateBeforeLast (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : AState Ty :=
   evs.dropLast.foldl (fun s e => (evStep c s e).1) st
@@ -2000,7 +1959,7 @@ def locSelects (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) 
     match concretize tc val st act p with
     | some walk => walk.matchesCapture p.steps ts base
     | none => false
-  | .cover a _ _ =>
+  | .cover a _ _ _ =>
     ts.all (concretizesB tc val st act l) &&
       (match base with
        | some b =>
@@ -2045,7 +2004,7 @@ def argLocHolds (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : Act
   !l.known.hasDeref &&
     (match l with
      | .path _ => true
-     | .cover _ _ suf => !suf.contains .deref) &&
+     | .cover _ _ suf _ => !suf.contains .deref) &&
     locHolds tc val store act l ts base
 
 -- A new capture through a holder inherits its already resolved keys.
@@ -2243,6 +2202,22 @@ def selectionTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (wa
       tc.elem t == tc.rangeElem? want && tc.keyed t == (tc.entryView want).isSome) &&
       rangeHeldOk (q.root, .range q es)
 
+/-- Whether a place is a descriptor word of a storage: its last step is
+`len`, `cap` or `head`, and what it steps from is a storage. No part of a
+type is a word (`addressTy`), so only a read reaches one, directly or through
+a reference to it [TYPE-2]. -/
+def wordPos (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Bool :=
+  q.path.getLast?.any (fun i => decide (i < Layout.slots)) &&
+    (storageAt tc s rt ⟨q.root, q.path.dropLast⟩).isSome
+
+/-- What a reference to `want` may select: a part of that type, or a
+descriptor word where `want` is the type of a word [REF-1, WIN-1]. -/
+def selectionPlaced (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (want : Ty) (sel : Sel) : Bool :=
+  selectionTyped tc s rt want sel ||
+    match sel with
+    | .one q => want == tc.word && wordPos tc s rt q
+    | .elems .. => false
+
 /-- The actual base at a slot step. Offsets within an already selected
 range read no descriptor. A byte key or key set addresses a map directly. -/
 def slotBase (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Sel) (a : StepR Ty) : Bool :=
@@ -2274,7 +2249,7 @@ def parentFits (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Se
         | .field _, .agg .. => true
         | _, _ => false
     | _, _ => false
-  | .one q, .measure i => (storageAt tc s rt q).isSome && decide (i < Layout.slots)
+  | .one q, .measure i => (storageAt tc s rt q).any fun t => tc.partBeside t i
   | _, .deref => false
   | _, _ => slotBase tc s rt z a
 
@@ -2293,13 +2268,13 @@ place's type: an edit has the type used by writeEffect, and a read finds a
 value of the type its node is judged at (`leafTyped`), so a place that names
 a range reads none of its elements as a value of the storage's type. A read
 of a descriptor word is at a word of the storage it steps from
-(`parentFits`). A pop edits a length word directly after consuming the last
+(`parentFits`), and a read through a reference may find one (`wordPos`). A pop edits a length word directly after consuming the last
 slot. -/
 def editTyped (c : Ctx Ty) (now : Store) (rt : Root → Option Ty) (a : Access) (p : RPlace Ty) : Bool :=
   if a.kind == .read then
     match p.steps.getLast? with
     | some (.measure _) => true
-    | _ => (c.body.placeTy c.tc p).any fun t => addressTy c.tc now rt a.place == some t
+    | _ => (c.body.placeTy c.tc p).any fun t => selectionPlaced c.tc now rt t (.one a.place)
   else
   match p.steps.getLast? with
   | some (.measure i) => a.kind == .write && i == Layout.len
@@ -2322,11 +2297,15 @@ def Loc.knownTyped (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root 
   basesTyped tc val s rt (rootSel s act l.known.root) l.known.steps
 
 /-- A holder's physical destination has the type of its declaration,
-including the base and element type of a range of length zero. -/
+including the base and element type of a range of length zero. It may be a
+descriptor word, where the declaration refers to a word's type and one of the
+holder's locations may name one (`Loc.mayWord`). -/
 def Held.qualified (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
-    (b : Body Ty) (name : String) (held : Held) : Bool :=
-  match b.decl? name, held.sel? with
-  | some (t, .ref), some sel => RowEdit.selectionTyped tc s rt t sel
+    (b : Body Ty) (h : Holder Ty) (held : Held) : Bool :=
+  match b.decl? h.name, held.sel? with
+  | some (t, .ref), some sel =>
+    RowEdit.selectionTyped tc s rt t sel ||
+      (h.targets.any (Loc.mayWord b) && RowEdit.selectionPlaced tc s rt t sel)
   | _, _ => false
 
 /-- Whether access `a`, a read of the key `r` names [OP-4], is of the key
@@ -2437,59 +2416,69 @@ def rowStoreBefore {C P : Type} [Code C P] (code : C) (m : Machine P) (st : Stra
     | .ok s _ _ => some s
     | .stuck _ => none
 
-/-- A written page step reads the selected owner's length after evaluating
-its index [REF-4]. Count from the event's first access, including the
-reads to resolve its base. A page already held by a reference has no
-written page step and makes no new length read. -/
-def pageLenReads (c : Ctx Ty) (val : Valuation) (s : Store) (act : ActId)
+/-- The reads that determine the length a selected run captures [REF-4]: a
+written page step reads the selected owner's length after evaluating its
+index; a segment index that is the last step, and so forms the reference,
+reads the run's boundaries after evaluating its index; and `all` as the last
+step reads the element total. Count from the event's first access, including
+the reads to resolve the step's base. A run already held by a reference has no
+such written step and makes no new read. -/
+def runLenReads (c : Ctx Ty) (val : Valuation) (s : Store) (act : ActId)
     (a : AState Ty) (n : Nat) (p : RPlace Ty) : Option (List (Nat × Place)) := do
   let (d, written) := writtenSteps c p
   let mut reads : List (Nat × Place) := []
   for i in [:written.length] do
-    if let some (.page _ k) := written[i]? then
+    let last := i + 1 == written.length
+    let word : Option (Nat × Nat) :=
+      match written[i]? with
+      | some (.page _ k) => some ((symRead c.body k).length, Layout.len)
+      | some (.segment _ k) => if last then some ((symRead c.body k).length, Layout.bounds) else none
+      | some (.segAll _) => if last then some (0, Layout.cap) else none
+      | _ => none
+    if let some (index, w) := word then
       let base := p.take (d + i)
       let some (.one q) := resolvePlace c.tc c.body val s act base | none
-      let j := n + (resolveAccesses (keyWidths val) c a base).length + (symRead c.body k).length
-      reads := (j, q.below [Layout.len]) :: reads
+      let j := n + (resolveAccesses (keyWidths val) c a base).length + index
+      reads := (j, q.below [w]) :: reads
   return reads.reverse
 
-/-- Each written page step reads its own descriptor, even if another
-operand or an earlier event reads a length with the same value. -/
-def pageReadsMatch (accs : List Access) (reads : List (Nat × Place)) : Bool :=
+/-- Each selected run reads its own storage's length, even if another
+operand or an earlier event reads one with the same value. -/
+def runReadsMatch (accs : List Access) (reads : List (Nat × Place)) : Bool :=
   reads.all fun (i, q) => accs[i]?.any fun a => a.kind == .read && a.place == q
 
 /-- Arguments are evaluated in order [GRAM-13, FN-10]. An owned place
 has one access after resolution, a reference only its resolution accesses.
-A bare reference has no written page step [REF-1, REF-4]. -/
-def argPageReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
+A bare reference has no written step and forms no run [REF-1, REF-4]. -/
+def argRunReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
     (accs : List Access) (a : AState Ty) (start : Nat) (args : List (Arg Ty)) : Bool := Id.run do
   let mut n := start
   for arg in args do
     match arg with
     | .own (.lit _) => pure ()
     | .own (.use p _) | .ref p =>
-      if !(pageLenReads c val store act a n p).any (pageReadsMatch accs) then return false
+      if !(runLenReads c val store act a n p).any (runReadsMatch accs) then return false
       n := n + (resolveAccesses (keyWidths val) c a p).length + (match arg with | .own _ => 1 | .ref _ => 0)
   return true
 
 /-- Use the call store for argument resolution as in `argsMatch` and
 `tailArgsHeld`. An update evaluates its target as its first argument
 [OP-12]. A self-tail call can precede the scope exit of its node. -/
-def callPageReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
+def callRunReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
     (accs : List Access) : AState Ty → Nat → Nat → List (Ev Ty) → Bool
   | _, _, _, [] => true
   | a, k, n, e :: es =>
-    let check := argPageReadsMatch c val store act accs a n
+    let check := argRunReadsMatch c val store act accs a n
     let ok := match e with
       | .call _ args .. => check args
       | .update p _ args _ =>
         check (.own (.use p (if targetConsumed c p then .move else .bare)) :: args)
       | _ => true
-    ok && (es.isEmpty || callPageReadsMatch c val store act accs
+    ok && (es.isEmpty || callRunReadsMatch c val store act accs
       (evStep c a e).1 (k + 1) (n + (evAccesses (keyWidths val) c a k e).length) es)
 
 /-- One source binding, with the static targets just after its event,
-the formation store, the selection, the required page reads and the
+the formation store, the selection, the required length reads and the
 resolved key sets the selection depends on. -/
 structure RefCapture (Ty : Type) where
   name : String
@@ -2528,14 +2517,14 @@ def captureSelectors (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureSt
 capture symbol must encode exactly the keys at the recorded read. -/
 def formationReads (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
     (now : Store) (e : Ev Ty) (p : RPlace Ty) : Option (List (Nat × Place)) := do
-  let reads ← pageLenReads c val now act s.input s.accesses p
+  let reads ← runLenReads c val now act s.input s.accesses p
   let .formEntries _ m keys i := e | return reads
   let .one q ← resolveFormation c val now act s.refs keys | none
   let .owned v ← now.get? q | none
   let set ← Prelude.KeySet.ofOwned v
   guard (val i == set.capture)
   let n := s.accesses + (resolveAccesses (keyWidths val) c s.input m).length
-  let extra ← pageLenReads c val now act s.input n keys
+  let extra ← runLenReads c val now act s.input n keys
   return reads ++ extra ++ [(n + (resolveAccesses (keyWidths val) c s.input keys).length, q)]
 
 def captureSelection (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
@@ -2623,9 +2612,9 @@ def refBindsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId
     (evs : List (Ev Ty)) (rows : List RowEvent) (captures : List (RefCapture Ty)) : Bool :=
   let accs := RowEvent.accesses rows
   atomicBindingRecorded act evs rows &&
-  (captures.all fun b => b.formed.any fun (_, _, reads) => pageReadsMatch accs reads) &&
+  (captures.all fun b => b.formed.any fun (_, _, reads) => runReadsMatch accs reads) &&
   (!evs.any (fun e => match e with | .call .. | .update .. => true | _ => false) ||
-    callPageReadsMatch c val store act accs st0 0 0 evs) &&
+    callRunReadsMatch c val store act accs st0 0 0 evs) &&
   matchRefRecords c.tc val st act
     (fun r ts base => transferBindMatches c val st store act st0 evs accs r ts base || atomicBindMatches act evs r ts base)
     captures rows
@@ -3354,11 +3343,22 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) 
     pendingFit c store st0 node.evs ctl.pendingDest &&
     writesMatchSources (keyWidths val) c before (RowEvent.accesses evs) st0 node.evs ctl
 
+/-- What a reference to `want` formed at the written place `p` may select. A
+place written at the saved target of a parameter, which passes the parameter's
+binding, selects a descriptor word only where it may name one
+(`Loc.mayWord`). -/
+def sourcePlaced (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (p : RPlace Ty)
+    (want : Ty) (sel : Sel) : Bool :=
+  RowEdit.selectionTyped tc s rt want sel ||
+    ((match p.root with
+      | .refParam _ => (Loc.path p).mayWord b
+      | _ => true) && RowEdit.selectionPlaced tc s rt want sel)
+
 /-- At the boundary where a source is evaluated, check its actual route
 and final selection. All the binders of a selection share these inputs. -/
 def sourceTyped (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty)
     (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty) (t : Ty) : Bool :=
-  (RowEdit.fresh c val entry now rt act refs p).any (RowEdit.selectionTyped c.tc now rt t)
+  (RowEdit.fresh c val entry now rt act refs p).any (sourcePlaced c.tc now rt c.body p t)
 
 /-- Each argument is formed after the accesses of the preceding arguments.
 For an update the target has already been read or taken [OP-12]. -/
@@ -3940,8 +3940,8 @@ their callees' substituted `writes` entries as their written paths
 (`refArgsApart`). Once #762 reads chapter 7's and chapter 9's views from
 one program, these six premises follow from the judgments of parts L2, L3,
 L5 and L6 named in their doc comments. Calls bind distinct names and source
-names avoid the machine's bindings (`namesFormed`). The program neither writes a
-measure nor takes a reference to one (`measuresKept`). Its entry is node 0 of
+names avoid the machine's bindings (`namesFormed`). That the program writes no
+measure is the judgment's [TYPE-2] (`writesMeasure`). Its entry is node 0 of
 the entry function, which takes no parameter (`entryTakesNothing`).
 Every step of a running frame, of whichever strand, realizes the frame's node
 under the valuation `val` gives the run's captured symbols there and, where it
@@ -3967,8 +3967,7 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
   accepted tc pr prog = true ∧ programFormed tc pr prog = true ∧ programArgsApart tc pr prog = true ∧
   callsTyped tc prog = true ∧ tailArgsFromParams tc pr prog = true ∧
   rowsCover tc pr prog = true ∧ writesFromRows prog = true ∧ refArgsApart tc pr prog = true ∧
-  namesFormed prog = true ∧ measuresKept tc pr prog = true ∧
-  nodeOf (Code.entry c) = some (0, 0) ∧ entryTakesNothing prog = true ∧
+  namesFormed prog = true ∧ nodeOf (Code.entry c) = some (0, 0) ∧ entryTakesNothing prog = true ∧
   (∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames

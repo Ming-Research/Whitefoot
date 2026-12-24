@@ -286,8 +286,19 @@ theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses kw c a p).head? = 
           · exact word rfl _ _
           · exact words rfl _ _ _ _ h
         | segment t i =>
+          simp only [hs, List.mem_append] at inside
+          rcases inside with h | h
+          · exact sym i (by simp [StepR.syms]) h
+          · split at h
+            · rw [List.mem_singleton.mp h]
+              exact word rfl _ _
+            · cases h
+        | segAll t =>
           simp only [hs] at inside
-          exact sym i (by simp [StepR.syms]) inside
+          split at inside
+          · rw [List.mem_singleton.mp inside]
+            exact word rfl _ _
+          · cases inside
         | key i =>
           simp only [hs, keyAccesses, Body.keyVar?] at here
           cases found : c.body.syms.find? (·.1 == i) with
@@ -974,7 +985,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre) (move : e.isTransfer = false)
     (some_ : evAccesses d.widths d.context (d.after pre) pre.length e ≠ []) (ready : d.Ready (d.after pre)) :
     d.row.StartsDefined d.st.reach d.store := by
-  have law : LawfulCells d.R.tc := d.reached.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have law : LawfulCells d.R.tc := d.reached.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have live := ready.live
   unfold Row.StartsDefined
   cases starts : d.row.attempt d.st.reach with
@@ -1058,9 +1069,8 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
             obtain rfl : Sel.one (Place.binding d.f.act x) = z := Option.some.inj start
             intro q hq
             rw [List.mem_singleton.mp hq]
-            refine ⟨rfl, fun u hu => ?_⟩
-            have ty : d.R.rootTy d.st.frames d.store (.binding d.f.act x) = some u := by
-              simpa [Realized.rootTy, RowEdit.addressTy, RowEdit.route, Place.binding] using hu
+            refine ⟨rfl, root_good rfl fun u ty => ?_⟩
+            have ty : d.R.rootTy d.st.frames d.store (.binding d.f.act x) = some u := ty
             obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
             rw [stack] at ty
             have decl := decl_of_type d.point d.body ty
@@ -1076,9 +1086,8 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
             obtain rfl : Sel.one ⟨.constant x, []⟩ = z := Option.some.inj start
             intro q hq
             rw [List.mem_singleton.mp hq]
-            refine ⟨rfl, fun u hu => ?_⟩
-            have ty : d.R.rootTy d.st.frames d.store (.constant x) = some u := by
-              simpa [Realized.rootTy, RowEdit.addressTy, RowEdit.route] using hu
+            refine ⟨rfl, root_good rfl fun u ty => ?_⟩
+            have ty : d.R.rootTy d.st.frames d.store (.constant x) = some u := ty
             exact ⟨rfl, d.constant_fit ty⟩
       · cases held
 

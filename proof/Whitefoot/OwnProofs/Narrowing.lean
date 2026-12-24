@@ -135,7 +135,7 @@ private theorem extend_selection {tc : TypeCells Ty} {v : Valuation} {l : Loc Ty
       unfold RPlace.extend
       rw [ov_conc_append, hc, hz]
       exact pre.places_subset hq
-  | cover anchor tag suf =>
+  | cover anchor tag suf _ =>
     have nd : ∀ k ∈ steps.map (RowStep.toStepR (Ty := Ty)), k ≠ .deref := by
       intro k hk
       obtain ⟨r, _, rfl⟩ := List.mem_map.mp hk
@@ -227,7 +227,7 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
       have fromEntry := List.all_eq_true.mp (Bool.and_eq_true_iff.mp app).1 l member
       have fromParam : ∃ y, l.known.root = .refParam y := by
         cases l with
-        | path path | cover path _ _ => cases path with
+        | path path | cover path _ _ _ => cases path with
           | mk r steps => cases r <;> simp [Loc.fromRefParam, Loc.known] at fromEntry ⊢
       have subst := substRow_mem (cb := d.b) (off := 0) arg param (of.rows he) rfl
       rw [hw] at subst

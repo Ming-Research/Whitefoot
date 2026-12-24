@@ -38,7 +38,7 @@ theorem start_body (h : R.Reached m) : ∃ b, R.prog[0]? = some b := by
     ⟨Reaches.refl _, rfl, by first | rfl | simp [Machine.strand?, Machine.start], rfl, rfl,
       [], rfl⟩
   obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 hrun
-  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.2.1
+  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.1
   have e3 : (fn, j) = (0, 0) := Option.some.inj (hn.symm.trans hentry)
   have efn : fn = 0 := (Prod.mk.inj e3).1
   have ej : j = 0 := (Prod.mk.inj e3).2
@@ -55,7 +55,7 @@ theorem start_body (h : R.Reached m) : ∃ b, R.prog[0]? = some b := by
 first function, closed on entry, and no statement is open or awaited. -/
 theorem hold_start (h : R.Reached m) : HoldInv R (Machine.start R.code : Machine P) := by
   obtain ⟨b, hb⟩ := start_body h
-  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.2.1
+  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.1
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro y hy
     simp only [Machine.start, List.mem_singleton] at hy

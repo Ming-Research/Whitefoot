@@ -141,8 +141,8 @@ theorem realizes (env : Env) :
   have h := static_ok
   unfold staticPremises at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := h
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, rfl, h11, ?_,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl, h10, ?_,
     ⟨no_create env, no_statements env⟩, kept env, lawful⟩
   intro m s st f run
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := frameRealizedB_spec (fun _ _ _ => rfl) (row_ok run).1

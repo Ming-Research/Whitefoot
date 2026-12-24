@@ -27,7 +27,7 @@ A window's four named parts, the append slot, the last filled slot, all filled s
 - rejected: an agent proposed counting an append as a write of the whole storage; the owner rejected it, because a row that names only the append slot and the length lets an appending call be proved not to disturb a live reference to a filled slot.
 
 ### decision no-window-slot-is-ever-empty
-A value leaves a window slot only by an operation that moves a boundary or exchanges the value; a move out of a slot is refused, and no slot carries an occupancy tag.
+A value leaves a window slot only by an operation that moves a boundary or exchanges it, or by an assignment over it; a move out of a slot is refused, and no slot carries an occupancy tag.
 - rejected: an agent proposed a take that leaves a hole in the slot; the owner rejected it, because no slot may ever be observable as empty, and none carries a tag that could report it as empty.
 - rejected: an agent proposed per-slot occupancy tags kept by the compiler, or a vacancy type state; the owner rejected it, because a program that needs occupancy stores it as data it can read, and every other program would pay for the tag's storage and test.
 

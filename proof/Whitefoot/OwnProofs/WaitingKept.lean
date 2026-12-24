@@ -502,7 +502,7 @@ structure Here (d : RowContext C P Ty) (callers : List (Frame P)) (above g : Fra
 /-- A place shorter than a key set's slots that covers them covers the set. -/
 private theorem above_slots {x y : Place} (cover : x.covers (y.below [Layout.slots]) = true)
     (lt : x.path.length < (y.below [Layout.slots]).path.length) : x.covers y = true := by
-  rcases EntryOccupancy.cover_one cover with over | eq
+  rcases cover_one cover with over | eq
   · exact over
   · rw [eq] at lt
     exact (Nat.lt_irrefl _ lt).elim
@@ -612,7 +612,12 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
   constructor
   · intro q hq
     have named := foot q.root (.inl ⟨q, hq, rfl⟩)
-    refine ⟨h.outside named, .inr ⟨.inl (types q hq), fun p entry _ x cover lt hit => ?_⟩⟩
+    have shape : Shaped d q := by
+      rcases types q hq with address | word
+      · exact .inl address
+      · obtain ⟨c, i, t, eq, _, storage⟩ := wordPos_iff.mp word
+        exact .inr (.inl ⟨c, i, t, eq, storage⟩)
+    refine ⟨h.outside named, .inr ⟨shape, fun p entry _ x cover lt hit => ?_⟩⟩
     rcases h.structural p entry with ⟨o, ho, top⟩ | off
     · have no := (h.protects mem valid root ho).1 q (by rw [targets]; exact hq)
       have high := ov_covers_trans top hit
@@ -624,9 +629,9 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
   · intro q hq
     have named := foot q.root (.inr ⟨q, hq, rfl⟩)
     obtain ⟨t, storage⟩ := base q hq
-    refine ⟨h.outside named, .inr ⟨.inr (.inl ⟨q, t, rfl, storage⟩), fun p entry _ x cover lt hit => ?_⟩⟩
+    refine ⟨h.outside named, .inr ⟨.inr (.inl ⟨q, _, t, rfl, storage⟩), fun p entry _ x cover lt hit => ?_⟩⟩
     have over : x.covers q = true := by
-      rcases EntryOccupancy.cover_one cover with over | eq
+      rcases cover_one cover with over | eq
       · exact over
       · rw [eq] at lt
         exact (Nat.lt_irrefl _ lt).elim
@@ -714,10 +719,12 @@ theorem own_typed {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) (s :
 strictly inside it. -/
 theorem primitive_whole {x : String} {u t : Ty} (decl : b.decl? x = some (u, .own))
     (prim : d.R.tc.primitive u = true) (root : q.root = .binding g.act x) {s : Store}
-    (typed : typedAt d.R.tc s (startTy d) t q = true) : q = Place.binding g.act x := by
-  have address := CallFill.address_of_typed (fun c eq => by rw [root] at eq; cases eq) typed
+    (typed : placeTyped d.R.tc s (startTy d) t q = true) : q = Place.binding g.act x := by
+  have nc : ∀ c, q.root ≠ .constant c := fun c eq => by rw [root] at eq; cases eq
+  have address : RowEdit.Placed d.R.tc s (startTy d) q :=
+    (Bool.or_eq_true_iff.mp typed).imp (fun typed => ⟨t, CallFill.address_of_typed nc typed⟩) (wordPos_of_typed nc)
   have whole := CallFill.address_of_typed (fun c eq => by cases eq) (h.own_typed decl s)
-  have no := RowEditAccess.primitive_no_proper prim whole address
+  have no := RowEditAccess.primitive_no_placed prim whole address
   obtain ⟨r, path⟩ := q
   have root : r = .binding g.act x := root
   subst root
@@ -751,20 +758,23 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
   refine ⟨kept, ⟨t, typed'⟩, ?_⟩
   by_cases hit : ∃ p, RowEdits.Entry d p ∧ (∀ c, p.root ≠ .constant c) ∧ p.overlaps (Place.binding g.act x) = true
   · right
-    obtain ⟨p, ⟨e, he, _, z, selected, cover⟩, nc, over⟩ := hit
+    obtain ⟨p, ⟨e, he, writes, z, selected, cover⟩, nc, over⟩ := hit
     have proot : p.root = (Place.binding g.act x).root := by
       by_cases same : p.root = (Place.binding g.act x).root
       · exact same
       · rw [ov_overlaps_of_root same] at over
         cases over
-    obtain ⟨o, mem, rfl, _⟩ := entry_hole d he selected []
+    obtain ⟨o, mem, rfl, _⟩ := entry_hole d he writes selected []
     have oroot : o.root = .binding g.act x :=
       (ov_covers_iff.mp (ov_covers_trans (ov_covers_below o _) cover)).1.symm.trans proot
     obtain ⟨t', fit, typedO⟩ := entry_end d mem
-    have addressO := CallFill.address_of_typed (fun c eq => by rw [oroot] at eq; cases eq) typedO
     have addressQ := CallFill.address_of_typed (fun c eq => by cases eq) (h.own_typed decl d.store)
     have same : o = Place.binding g.act x := h.primitive_whole decl prim oroot typedO
-    rw [same] at addressO fit
+    rw [same] at typedO fit
+    have addressO := CallFill.address_of_typed (fun c eq => by cases eq)
+      ((Bool.or_eq_true_iff.mp typedO).resolve_right (by
+        rw [show wordTyped d.R.tc d.store (startTy d) t' (Place.binding g.act x) = false from wordTyped_root]
+        simp))
     obtain rfl := Option.some.inj (addressO.symm.trans addressQ)
     have law := lawful d.toRowRun
     intro v value
@@ -928,6 +938,7 @@ theorem carries (left : ∀ q ∈ L, Left d q)
       exact row_valid (respects d) (h.still (h.ref_dead (.inl ⟨t, decl⟩))) keptTargets keptBase
         (fun _ hy => h.key_kept mem valid known.1 known.2.1 full hy) last ref
     fit := fun z u kept typed fits => kept_fit (respects d) (fun _ mem => mem) kept typed fits holes
+    word := fun z u kept word fits => kept_word (respects d) (fun _ mem => mem) kept word fits
     temps := fun n u _ fits => holdsFit_mono (fun _ mem => List.mem_append_right _ mem) fits
     quiet := by
       intro q hq x root v value
@@ -994,7 +1005,13 @@ theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.inval
       obtain ⟨qr, qp⟩ := q
       simp only at same path
       rw [same, path]
-    obtain ⟨T, address⟩ := types x hx
+    rcases types x hx with address | word
+    case inr =>
+      obtain ⟨c, i, T, rfl, _, storage⟩ := wordPos_iff.mp word
+      obtain ⟨address, plain, _⟩ := RowEdit.storage_facts storage
+      exact dest_above (respects d) hq (outside _ cover (.inl ⟨_, hx, rfl⟩)) (keptTargets _ hx) cover lt address
+        ((cover_one cover).resolve_right (fun eq => ne eq.symm)) (.inl plain)
+    obtain ⟨T, address⟩ := address
     exact dest_above (respects d) hq (outside x cover (.inl ⟨x, hx, rfl⟩)) (keptTargets x hx) cover lt address cover
       (.inr lt)
   | range o es =>
