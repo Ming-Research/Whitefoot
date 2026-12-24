@@ -270,7 +270,7 @@ first [REF-4]; a constant or a stored measure, of the place [OP-15], or of
 what the reference value it is reached through gives. -/
 def measureActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Tree → MeasureRead → Option (List (Act σ))
   | 0, _, _, _ => none
-  | fuel + 1, p, b, .elements =>
+  | fuel + 1, _, b, .elements =>
     match runBorrow? b with
     | some run => (runActs rd (name ++ " run") fuel run (borrowOf b)).map fun (as, _) => as ++ [.lengthOf name (name ++ " run")]
     | none => do

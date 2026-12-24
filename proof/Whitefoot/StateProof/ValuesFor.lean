@@ -883,7 +883,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
     rw [hv, hmode] at hsame
     have hW0 : W = projectRange a.store es := (Option.some.inj hW).symm
     subst hW0
-    refine ⟨.agg false 0 (shell V es.length), fun u hu W1 hW1 => ?_, fun hp => by rw [hnotplain] at hp; cases hp, fun _ => ?_⟩
+    refine ⟨.agg false 0 (shell V es.length), fun u hu W1 hW1 => ?_, fun hp => (by rw [hnotplain] at hp; cases hp), fun _ => ?_⟩
     · have hW1' : W1 = projectRange a.store es := (Option.some.inj hW1).symm
       subst hW1'
       refine ⟨observe htb (fun u hu l hlk => ?_) u hu, fun b' es' ks' he => ?_⟩

@@ -76,9 +76,13 @@ theorem Grows.fold {α : Type} {y : String} {g : State σ → α → State σ} :
     rw [List.foldl_cons]
     exact (hg st a List.mem_cons_self).trans (Grows.fold l (fun s b hb => hg s b (List.mem_cons_of_mem _ hb)) _)
 
+theorem Grows.ownsEach {y : String} (ty : String → σ.Ty) (l : List String) (hl : ∀ k ∈ l, k ≠ y) (st : State σ) :
+    Grows y st (l.foldl (fun s k => s.addNode k (.val .own) (ty k)) st) :=
+  Grows.fold l (fun s k hk => Grows.addNode s _ (ty k) (hl k hk)) st
+
 theorem Grows.owns {y : String} {ty : σ.Ty} (l : List String) (hl : ∀ k ∈ l, k ≠ y) (st : State σ) :
     Grows y st (l.foldl (fun s k => s.addNode k (.val .own) ty) st) :=
-  Grows.fold l (fun s k hk => Grows.addNode s _ ty (hl k hk)) st
+  Grows.ownsEach (fun _ => ty) l hl st
 
 theorem Grows.version {y : String} (entering : State σ) (h : HeaderInfo) (st : State σ) {r : String}
     (hn : versionName h r ≠ y) : Grows y st (versionStep entering h st r) := by
@@ -114,7 +118,7 @@ theorem headerBases_grows {entering : State σ} {h : HeaderInfo} {y : String} (a
     (fun k hk => hin k (List.mem_append_left _ (List.mem_append_left _ hk))) st
   split
   · exact h1
-  · exact h1.trans (Grows.owns parents
+  · exact h1.trans (Grows.ownsEach _ parents
       (fun k hk => hin k (List.mem_append_left _ (List.mem_append_right _ hk))) _)
 
 theorem headerSummaries_grows {entering : State σ} {h : HeaderInfo} {y : String} (av : Avoids entering h y) :
@@ -248,12 +252,12 @@ theorem versions_roots (entering : State σ) (h : HeaderInfo) : ∀ (l : List St
 
 theorem headerBases_roots (entering : State σ) (h : HeaderInfo) :
     (headerBases entering h).roots = (h.overlayRoots.foldl (versionStep entering h) entering).roots := by
-  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : σ.Ty) (st : State σ),
-      (l.foldl (fun s key => s.addNode key k ty) st).roots = st.roots :=
-    fun l k ty st => foldl_preserves State.roots (fun s key => addNode_roots s key k ty) l st
+  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : String → σ.Ty) (st : State σ),
+      (l.foldl (fun s key => s.addNode key k (ty key)) st).roots = st.roots :=
+    fun l k ty st => foldl_preserves State.roots (fun s key => addNode_roots s key k (ty key)) l st
   unfold headerBases
   dsimp only
-  refine (foldl_preserves State.roots ?_ _ _).trans (hnodes _ _ _ _)
+  refine (foldl_preserves State.roots ?_ _ _).trans (hnodes h.indices _ (fun _ => σ.int 64 false) _)
   intro st x
   obtain ⟨r, ts⟩ := x
   dsimp only
@@ -261,8 +265,8 @@ theorem headerBases_roots (entering : State σ) (h : HeaderInfo) :
   obtain ⟨positions, parents⟩ := q
   dsimp only
   split
-  · exact hnodes _ _ _ _
-  · exact (hnodes _ _ _ _).trans (hnodes _ _ _ _)
+  · exact hnodes positions _ (fun _ => σ.int 64 false) _
+  · exact (hnodes parents _ (h.parentTy entering r ts _) _).trans (hnodes positions _ (fun _ => σ.int 64 false) _)
 
 theorem foldl_roots {α : Type} {g : State σ → String × α → State σ}
     (hg : ∀ st x, ∀ rv ∈ (g st x).roots, x.1 = rv.1 ∨ rv ∈ st.roots) :
