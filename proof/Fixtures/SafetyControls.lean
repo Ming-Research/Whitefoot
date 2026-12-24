@@ -23,6 +23,9 @@ known.
 - `lending_trusted`: the trusted base holds of a program whose entry writes
   through a reference parameter, under chapter 7's history, so the theorems
   speak of such an entry.
+- `frozen_not_trusted` and `constant_refused`: a reference to a frozen object
+  or a constant that the entry writes meets every condition of the trusted
+  base on the entry but the one on what it writes.
 - `wrongOutcome_not_hostMeets`: a host that answers a call with a value of
   another type than its declaration's fails the trusted base's condition.
 -/
@@ -192,85 +195,151 @@ theorem firstCase_meets (env : Env) :
 /-! ## The trusted base -/
 
 /-- Whether an entry whose signature has no requirement and no type invariant
-meets the trusted base's condition on what it receives, decided: the
-conjuncts of `Receives`, `EntryMeets` and `WritesNoFrozen`. -/
+receives `args` and meets its conditions at the arrival `a`, decided: the
+conjuncts of `Receives` and `EntryMeets`. -/
+def meetsChecked {σ : StateSetting} (sig : EntrySig σ) (args : List (String × Held)) (a : ArrivalAt σ) : Bool :=
+  decide ((args.take sig.params.length).map (·.1) = sig.params.map (·.1)) &&
+  decide (args.drop sig.params.length =
+    (sig.params.zip args).filterMap fun x => if x.1.2.2 then some (entryName x.1.1, x.2.2) else none) &&
+  sig.params.all (fun (x, ty, isRef) =>
+    (a.place x).any fun p => (a.store.get? p).any fun h =>
+      typedHeld σ h ty &&
+      (isRef || match h with
+        | .owned _ => true
+        | _ => false) &&
+      (!isRef || σ.refValid a.history p.root &&
+        (a.place (referentName x)).any fun q => (σ.referent ty).any fun rty =>
+          captureTyped σ rty (sig.ranges.lookup x) a.entry q h)) &&
+  comparedApart σ sig a.entry (entryFrame σ sig a).roots &&
+  sig.contract.requires.isEmpty && (invariantPositions σ.toRelSetting sig.ctx).isEmpty
+
+/-- Whether the entry's row writes no constant and no frozen object at the
+arrival `a`: `WritesNoFrozen`, decided. -/
+def writesChecked {σ : StateSetting} (sig : EntrySig σ) (a : ArrivalAt σ) : Bool :=
+  (comparisonParts σ sig a.entry (entryFrame σ sig a).roots).all fun parts =>
+    parts.all fun p => !p.writes || match p.place.root with
+      | .constant _ | .frozen _ => false
+      | _ => true
+
+theorem meets_of_checked {σ : StateSetting} {sig : EntrySig σ} {args : List (String × Held)} {a : ArrivalAt σ}
+    (checked : meetsChecked sig args a = true) : Receives sig.params args ∧ EntryMeets σ sig a := by
+  unfold meetsChecked at checked
+  simp only [Bool.and_eq_true] at checked
+  obtain ⟨⟨⟨⟨⟨names, copies⟩, params⟩, apart⟩, requires⟩, invariants⟩ := checked
+  refine ⟨⟨of_decide_eq_true names, of_decide_eq_true copies⟩, ⟨?_, apart, ?_, ?_⟩⟩
+  · intro x ty isRef mem
+    obtain ⟨p, place, held⟩ := (Option.any_eq_true _ _).mp (List.all_eq_true.mp params _ mem)
+    obtain ⟨h, get, held⟩ := (Option.any_eq_true _ _).mp held
+    simp only [Bool.and_eq_true] at held
+    obtain ⟨⟨typed, owned⟩, ref⟩ := held
+    refine ⟨p, h, place, get, typed, ?_, ?_⟩
+    · intro value
+      subst value
+      cases h with
+      | owned w => exact ⟨w, rfl⟩
+      | ref => cases owned
+      | range => cases owned
+    · intro isTrue
+      subst isTrue
+      simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at ref
+      obtain ⟨valid, ref⟩ := ref
+      obtain ⟨q, at_, ref⟩ := (Option.any_eq_true _ _).mp ref
+      obtain ⟨rty, referent, capture⟩ := (Option.any_eq_true _ _).mp ref
+      exact ⟨valid, q, rty, at_, referent, capture⟩
+  · intro s mem
+    rw [List.isEmpty_iff.mp requires] at mem
+    cases mem
+  · intro x c mem
+    rw [List.isEmpty_iff.mp invariants] at mem
+    cases mem
+
+theorem writesChecked_iff {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ} :
+    writesChecked sig a = true ↔ WritesNoFrozen σ sig a := by
+  unfold writesChecked
+  constructor
+  · intro writes parts eq p mem written
+    rw [eq] at writes
+    have here := List.all_eq_true.mp writes p mem
+    simp only [written, Bool.not_true, Bool.false_or] at here
+    constructor
+    · intro x root
+      rw [root] at here
+      cases here
+    · intro o root
+      rw [root] at here
+      cases here
+  · intro free
+    cases eq : comparisonParts σ sig a.entry (entryFrame σ sig a).roots with
+    | none => rfl
+    | some parts =>
+      simp only [Option.all_some]
+      refine List.all_eq_true.mpr fun p mem => ?_
+      cases written : p.writes with
+      | false => rfl
+      | true =>
+        obtain ⟨noConstant, noFrozen⟩ := free parts eq p mem written
+        simp only [Bool.not_true, Bool.false_or]
+        split
+        · rename_i root
+          exact absurd root (noConstant _)
+        · rename_i root
+          exact absurd root (noFrozen _)
+        · rfl
+
+/-- What the trusted base reads of an entry's call at the start. -/
+def arrivalOf (R : Reader) (src : SourceProgram) (start : EntryStart) : ArrivalAt (R.setting src) :=
+  arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start) (R.startOf src start)
+
+/-- Whether an entry whose signature has no requirement and no type invariant
+meets the trusted base's condition on what it receives, but for the types of
+its start. -/
 def entryChecked (R : Reader) (src : SourceProgram) (start : EntryStart) : Bool :=
   match R.entrySig src with
   | none => false
-  | some sig =>
-    let a := arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
-      (R.startOf src start)
-    decide ((start.args.take sig.params.length).map (·.1) = sig.params.map (·.1)) &&
-    decide (start.args.drop sig.params.length =
-      (sig.params.zip start.args).filterMap fun x => if x.1.2.2 then some (entryName x.1.1, x.2.2) else none) &&
-    sig.params.all (fun (x, ty, isRef) =>
-      (a.place x).any fun p => (a.store.get? p).any fun h =>
-        typedHeld (R.setting src) h ty &&
-        (isRef || match h with
-          | .owned _ => true
-          | _ => false) &&
-        (!isRef || (R.setting src).refValid a.history p.root &&
-          (a.place (referentName x)).any fun q => ((R.setting src).referent ty).any fun rty =>
-            captureTyped (R.setting src) rty (sig.ranges.lookup x) a.entry q h)) &&
-    comparedApart (R.setting src) sig a.entry (entryFrame (R.setting src) sig a).roots &&
-    sig.contract.requires.isEmpty && (invariantPositions (R.setting src).toRelSetting sig.ctx).isEmpty &&
-    (comparisonParts (R.setting src) sig a.entry (entryFrame (R.setting src) sig a).roots).all fun parts =>
-      parts.all fun p => !p.writes || match p.place.root with
-        | .constant _ | .frozen _ => false
-        | _ => true
+  | some sig => meetsChecked sig start.args (arrivalOf R src start) && writesChecked sig (arrivalOf R src start)
 
 theorem entry_of_checked {R : Reader} {src : SourceProgram} {start : EntryStart}
     (checked : entryChecked R src start = true) :
     ∃ sig, R.entrySig src = some sig ∧ Receives sig.params start.args ∧
-      EntryMeets (R.setting src) sig
-        (arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
-          (R.startOf src start)) ∧
-      WritesNoFrozen (R.setting src) sig
-        (arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
-          (R.startOf src start)) := by
+      EntryMeets (R.setting src) sig (arrivalOf R src start) ∧
+      WritesNoFrozen (R.setting src) sig (arrivalOf R src start) := by
   unfold entryChecked at checked
   split at checked
   · cases checked
   · rename_i sig found
-    simp only [Bool.and_eq_true] at checked
-    obtain ⟨⟨⟨⟨⟨⟨names, copies⟩, params⟩, apart⟩, requires⟩, invariants⟩, writes⟩ := checked
-    refine ⟨sig, found, ⟨of_decide_eq_true names, of_decide_eq_true copies⟩, ⟨?_, apart, ?_, ?_⟩, ?_⟩
-    · intro x ty isRef mem
-      obtain ⟨p, place, held⟩ := (Option.any_eq_true _ _).mp (List.all_eq_true.mp params _ mem)
-      obtain ⟨h, get, held⟩ := (Option.any_eq_true _ _).mp held
-      simp only [Bool.and_eq_true] at held
-      obtain ⟨⟨typed, owned⟩, ref⟩ := held
-      refine ⟨p, h, place, get, typed, ?_, ?_⟩
-      · intro value
-        subst value
-        cases h with
-        | owned w => exact ⟨w, rfl⟩
-        | ref => cases owned
-        | range => cases owned
-      · intro isTrue
-        subst isTrue
-        simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at ref
-        obtain ⟨valid, ref⟩ := ref
-        obtain ⟨q, at_, ref⟩ := (Option.any_eq_true _ _).mp ref
-        obtain ⟨rty, referent, capture⟩ := (Option.any_eq_true _ _).mp ref
-        exact ⟨valid, q, rty, at_, referent, capture⟩
-    · intro s mem
-      rw [List.isEmpty_iff.mp requires] at mem
-      cases mem
-    · intro x c mem
-      rw [List.isEmpty_iff.mp invariants] at mem
-      cases mem
-    · intro parts eq p mem written
-      rw [eq] at writes
-      have here := List.all_eq_true.mp writes p mem
-      simp only [written, Bool.not_true, Bool.false_or] at here
-      constructor
-      · intro x root
-        rw [root] at here
-        cases here
-      · intro o root
-        rw [root] at here
-        cases here
+    obtain ⟨meets, writes⟩ := Bool.and_eq_true_iff.mp checked
+    obtain ⟨receives, meets⟩ := meets_of_checked meets
+    exact ⟨sig, found, receives, meets, writesChecked_iff.mp writes⟩
+
+/-- Whether an entry of the given signature meets every condition on what it
+receives but `WritesNoFrozen`, which it fails. -/
+def refusedForWrites {σ : StateSetting} (sig : Option (EntrySig σ)) (args : List (String × Held)) (a : ArrivalAt σ) :
+    Bool :=
+  sig.any fun sig => meetsChecked sig args a && !writesChecked sig a
+
+theorem writes_refused {σ : StateSetting} {sig : Option (EntrySig σ)} {args : List (String × Held)} {a : ArrivalAt σ}
+    (h : refusedForWrites sig args a = true) :
+    ∃ s, sig = some s ∧ Receives s.params args ∧ EntryMeets σ s a ∧ ¬ WritesNoFrozen σ s a := by
+  obtain ⟨s, found, here⟩ := (Option.any_eq_true _ _).mp h
+  obtain ⟨meets, writes⟩ := Bool.and_eq_true_iff.mp here
+  obtain ⟨receives, meets⟩ := meets_of_checked meets
+  refine ⟨s, found, receives, meets, fun free => ?_⟩
+  rw [writesChecked_iff.mpr free] at writes
+  cases writes
+
+/-- A reference parameter that is passed a value does not meet the entry's
+condition. -/
+theorem value_refused {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ} {x : String} {ty : σ.Ty} {v : Owned}
+    (mem : (x, ty, true) ∈ sig.params) (held : ((a.place x).bind fun p => a.store.get? p) = some (.owned v)) :
+    ¬ EntryMeets σ sig a := by
+  intro meets
+  obtain ⟨p, h, place, get, _, _, ref⟩ := meets.1 x ty true mem
+  obtain ⟨_, q, rty, _, _, capture⟩ := ref rfl
+  rw [place] at held
+  have held : a.store.get? p = some (.owned v) := held
+  rw [get] at held
+  cases held
+  simp [captureTyped] at capture
 
 /-- An entry that receives nothing is typed. -/
 theorem empty_startFormed : StartFormed secondCaseCells none {} where
@@ -488,20 +557,22 @@ def lendingStart (held : Held) : EntryStart :=
 /-- The place of the caller's binding. -/
 def lentPlace : Place := ⟨.binding ([], 0) "k", []⟩
 
-theorem lendingStart_formed : (lendingStart (.ref lentPlace)).Formed where
+/-- A reference to a place it may reach. -/
+theorem lendingStart_formed {q : Place} (reached : (lendingStart (.ref q)).admits q.root) :
+    (lendingStart (.ref q)).Formed where
   args := by decide +kernel
   caller := by decide +kernel
   refs := by
     intro a mem p hp
-    have held : a.2 = .ref lentPlace := by
+    have held : a.2 = .ref q := by
       rcases List.mem_cons.mp mem with rfl | mem
       · rfl
       · rw [List.mem_singleton.mp mem]
     rw [held] at hp
-    have eq : p = lentPlace := by
+    have eq : p = q := by
       simpa [Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors] using hp
     subst eq
-    exact ⟨rfl, by decide⟩
+    exact reached
   known := by
     intro o mem
     simp [lendingStart, EntryStart.handles, Held.handleList, Owned.handles] at mem
@@ -510,8 +581,9 @@ theorem lendingStart_formed : (lendingStart (.ref lentPlace)).Formed where
     simp [lendingStart] at get
 
 /-- The caller's binding is a `u8`. -/
-theorem lending_startFormed : StartFormed secondCaseCells none (lendingStart (.ref lentPlace)) where
-  formed := lendingStart_formed
+theorem lending_startFormed {q : Place} (reached : (lendingStart (.ref q)).admits q.root) :
+    StartFormed secondCaseCells none (lendingStart (.ref q)) where
+  formed := lendingStart_formed reached
   typed := ⟨fun _ => "u8", fun _ => "u8",
     { objects := fun _ _ h => by simp [lendingStart] at h
       caller := fun x v mem => by
@@ -522,13 +594,129 @@ theorem lending_startFormed : StartFormed secondCaseCells none (lendingStart (.r
 /-- The trusted base holds of a program with a reference parameter. -/
 theorem lending_trusted :
     lendingReader.TrustedBase (fun _ => True) lendingProgram firstCaseEnv (lendingStart (.ref lentPlace)) :=
-  trusted (by decide +kernel) lending_startFormed
+  trusted (by decide +kernel) (lending_startFormed ⟨rfl, by decide⟩)
 
--- The condition refuses a reference to a constant the entry would write, and
--- a value in the place of the reference.
-#guard entryChecked lendingReader lendingProgram (lendingStart (.ref lentPlace))
-#guard !entryChecked lendingReader lendingProgram (lendingStart (.ref ⟨.constant "k", []⟩))
-#guard !entryChecked lendingReader lendingProgram (lendingStart (.owned (.int 8 false 4)))
+/-- The trusted base refuses a value in the place of the reference. -/
+theorem value_not_trusted (permits : HostPermits) (env : Env) :
+    ¬ lendingReader.TrustedBase permits lendingProgram env (lendingStart (.owned (.int 8 false 4))) := by
+  intro base
+  obtain ⟨⟨sig, found, _, meets, _⟩, _⟩ := base.entry
+  have named : (lendingReader.entrySig lendingProgram).all
+      (fun s => s.params.any fun x => x.1 == "r" && x.2.2) = true := by decide +kernel
+  rw [found] at named
+  simp only [Option.all_some] at named
+  obtain ⟨⟨x, ty, isRef⟩, mem, here⟩ := List.any_eq_true.mp named
+  simp only [Bool.and_eq_true, beq_iff_eq] at here
+  obtain ⟨rfl, rfl⟩ := here
+  exact value_refused (v := .int 8 false 4) mem (by decide +kernel) meets
+
+/-- The type cells with a handle of a frozen `u8`. -/
+def frozenCells : TypeCells String :=
+  { secondCaseCells with
+    handle := fun t => t == "Frozen"
+    content := fun t => if t == "Frozen" then some (.frozen, "u8") else none }
+
+/-- The reader of the same program over those cells. -/
+def frozenReader : Reader := { lendingReader with cells := fun _ => frozenCells }
+
+/-- The entry's caller holds the handle of a frozen object and passes a
+reference to the object's value. -/
+def frozenStart : EntryStart :=
+  { args := [("r", .ref ⟨.frozen ([], 0), []⟩), (entryName "r", .ref ⟨.frozen ([], 0), []⟩)],
+    caller := [("k", .handle ([], 0))],
+    objects := [⟨.frozen, 1, .int 8 false 4, releaseWalk frozenCells "u8"⟩] }
+
+theorem frozenStart_formed : frozenStart.Formed where
+  args := by decide +kernel
+  caller := by decide +kernel
+  refs := by
+    intro a mem p hp
+    have held : a.2 = .ref ⟨.frozen ([], 0), []⟩ := by
+      rcases List.mem_cons.mp mem with rfl | mem
+      · rfl
+      · rw [List.mem_singleton.mp mem]
+    rw [held] at hp
+    have eq : p = ⟨.frozen ([], 0), []⟩ := by
+      simpa [Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors] using hp
+    subst eq
+    exact ⟨0, _, rfl, rfl, rfl⟩
+  known := by
+    intro o mem
+    have mem : o ∈ [(([], 0) : ObjId)] := mem
+    exact ⟨0, List.mem_singleton.mp mem, Nat.zero_lt_one⟩
+  counted := by
+    intro i x get
+    match i, get with
+    | 0, get =>
+      obtain rfl := Option.some.inj get
+      decide +kernel
+    | i + 1, get => simp [frozenStart] at get
+
+theorem frozen_startFormed : StartFormed frozenCells none frozenStart where
+  formed := frozenStart_formed
+  typed := ⟨fun _ => "Frozen", fun _ => "u8",
+    { objects := by
+        intro i x get
+        match i, get with
+        | 0, get =>
+          obtain rfl := Option.some.inj get
+          exact ⟨by decide +kernel, rfl⟩
+        | i + 1, get => simp [frozenStart] at get
+      caller := fun x v mem => by
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+        exact ⟨by decide +kernel, by decide +kernel⟩
+      args := fun _ h => by cases h }⟩
+
+/-- A reference to a frozen object the entry writes meets every condition on
+what the entry receives but `WritesNoFrozen`. -/
+theorem frozen_refused : ∃ sig, frozenReader.entrySig lendingProgram = some sig ∧
+    Receives sig.params frozenStart.args ∧
+    EntryMeets (frozenReader.setting lendingProgram) sig (arrivalOf frozenReader lendingProgram frozenStart) ∧
+    ¬ WritesNoFrozen (frozenReader.setting lendingProgram) sig
+      (arrivalOf frozenReader lendingProgram frozenStart) :=
+  writes_refused (by decide +kernel)
+
+/-- So the trusted base, whose condition on types it meets
+(`frozen_startFormed`), refuses it for that write. -/
+theorem frozen_not_trusted (permits : HostPermits) (env : Env) :
+    ¬ frozenReader.TrustedBase permits lendingProgram env frozenStart := by
+  intro base
+  obtain ⟨⟨sig, found, _, _, free⟩, _⟩ := base.entry
+  obtain ⟨sig', found', _, _, written⟩ := frozen_refused
+  obtain rfl := Option.some.inj (found.symm.trans found')
+  exact written free
+
+/-- The program's code with a named constant `k`. A reader's code names none,
+so the constant's case is stated of the store this code starts with. -/
+structure ConstantCode where
+  base : SiteCode
+
+instance : Code ConstantCode SourcePt where
+  entry c := Code.entry c.base
+  rowAt c := Code.rowAt c.base
+  consts _ := [("k", .int 8 false 4)]
+  consts_static := fun _ => by decide +kernel
+  consts_names := fun _ => by decide +kernel
+
+/-- The place of the constant. -/
+def constantPlace : Place := ⟨.constant "k", []⟩
+
+/-- What the trusted base reads where the entry is passed a reference to the
+constant. -/
+def constantArrival : ArrivalAt lendingSetting :=
+  let c : ConstantCode := ⟨lendingReader.code lendingProgram⟩
+  let start := lendingStart (.ref constantPlace)
+  arrivalRead lendingSetting (fun t => t) referentBinding none []
+    { point := Code.entry c, act := start.act, origin := [] } (startWith c start)
+
+/-- A reference to a constant the entry writes meets every condition on what
+the entry receives but `WritesNoFrozen`, its types included. -/
+theorem constant_refused : StartFormed secondCaseCells none (lendingStart (.ref constantPlace)) ∧
+    ∃ sig : EntrySig lendingSetting, lendingReader.entrySig lendingProgram = some sig ∧
+      Receives sig.params (lendingStart (.ref constantPlace)).args ∧
+      EntryMeets lendingSetting sig constantArrival ∧ ¬ WritesNoFrozen lendingSetting sig constantArrival :=
+  ⟨lending_startFormed True.intro, writes_refused (by decide +kernel)⟩
+
 -- The second binding of the reference is named as every call names it.
 example : Receives [("r", "u8", true)] [("r", .ref lentPlace), (entryName "r", .ref lentPlace)] := by
   unfold Receives
