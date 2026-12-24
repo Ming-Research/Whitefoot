@@ -82,4 +82,25 @@ PLACE_SYSFS_DEVICES=$FAKE
 expect "a host with room is placed as before" "2,4|6,7,8,9|4" placed 2 4
 unset PLACE_CLIENT_CPU0
 
+# The pieces measure/compare-firn chooses on the four-core host.
+PLACE_SYSFS_DEVICES=$SMALL
+ROOT=$HERE/../../..
+pieces() {
+    : > "$WORK/rows"
+    status=0
+    MEASURE_PHASE=pieces MEASURE_CANDIDATE=$ROOT MEASURE_ROWS=$WORK/rows MEASURE_ARGUMENTS=$1 \
+        bash "$ROOT/measure/compare-firn" 2> "$WORK/why" || status=$?
+    echo "$status:$(tr '\n' ' ' < "$WORK/rows")"
+}
+expect "depth 1 on two server CPUs is measured for get, set and mset" \
+    "0:mset-d1-c2 set-d1-c2 get-d1-c2 " pieces "depths=1 cpus=2"
+expect "another test there is refused" "1:" pieces "tests=incr depths=1 cpus=2"
+if ! grep -q "only get, set and mset can be measured, not incr" "$WORK/why"; then
+    echo "FAIL the refusal does not name the tests that fit:" >&2
+    cat "$WORK/why" >&2
+    exit 1
+fi
+expect "a request naming nothing gets nine pieces" \
+    "0:mset-d16-c1 set-d16-c1 get-d16-c1 mset-d1-c1 set-d1-c1 get-d1-c1 mset-d16-c2 set-d16-c2 get-d16-c2 " pieces ""
+
 echo "placement-check: every case behaved"

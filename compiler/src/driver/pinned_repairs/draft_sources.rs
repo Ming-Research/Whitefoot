@@ -1,6 +1,6 @@
 //! The repairs the new checker's answers print under the draft's rules
 //! [`crate::RuleSet::Draft`]: an operation's domain [OP-17], a subscript's
-//! bounds [OP-4], a requirement's own subscript and a contract's instance
+//! bounds [OP-4], a requirement's or a postcondition's own subscript and a contract's instance
 //! [REL-6] not derived, refuted, unproved or over a ceiling of the derivation [DER-2], each route of its
 //! repair (decisions `repair-routes-follow-the-goal` and
 //! `over-ceiling-goal-moves-its-computation-out`) carried out as written and
@@ -468,6 +468,232 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
+    // [REL-6] a definition too long to write out is named in the payload,
+    // and the requirement is restated by its declarations.
+    RepairPair {
+        name: "draft-source-long-definition-requirement-unproved.wf",
+        rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure {
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  instance: forall small(k in 0_u64..v^.len): v^[k] < \u{2039}the value d7 that the callee's contract defines\u{203a}\n",
+            "\n  mechanical_fix: restate the requirement of `need` in the function's `contract`, so that each caller establishes it: add `define d0 = n + n;`, `define d1 = d0 + d0;`, `define d2 = d1 + d1;`, `define d3 = d2 + d2;`, `define d4 = d3 + d3;`, `define d5 = d4 + d4;`, `define d6 = d5 + d5;`, `define d7 = d6 + d6;`, `requires forall small(k in 0_u64..v^.len): v^[k] < d7;`\n",
+        ],
+        repaired: &[br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // The same call after the function has changed what it passes: no
+    // requirement of its own states the callee's clause.
+    RepairPair {
+        name: "draft-source-long-definition-requirement-of-a-changed-argument.wf",
+        rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure {
+  set n = n +wrap 1_u64;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  mechanical_fix: change what reaches `need(v: v, n: n)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that forall small(k in 0_u64..v^.len): v^[k] < \u{2039}the value d7 that the callee's contract defines\u{203a} holds there, or change the operation or clause that poses it\n",
+        ],
+        repaired: &[br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  define d0 = n + n;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  requires forall small(k in 0_u64..v^.len): v^[k] < d7;
+} {
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [REL-6, DIAG-5] a requirement states what a parameter held at entry, so
+    // the requirement offered after the function has assigned one states the
+    // value it assigned and does not name it.
+    RepairPair {
+        name: "draft-source-range-requirement-of-an-assigned-argument.wf",
+        rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure {
+  set n = 4_u64;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  mechanical_fix: add `requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;` to the function, so that each caller establishes it; or establish `forall small(k in 0_u64..v^.len): v^[k] < n` before `need(v: v, n: n)` in a counted loop over its range: write it as an invariant in the loop's header with the loop's binder as the end of the range, and let the body write each element so that it holds, or leave where a test of the element fails; a clause over several ranges takes one loop inside another\n",
+        ],
+        repaired: &[br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;
+} {
+  set n = 4_u64;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [REL-6, SET-1] a requirement names what a reference parameter named at
+    // entry, so none is offered once the function has set it to another path.
+    RepairPair {
+        name: "draft-source-range-requirement-of-a-reassigned-reference.wf",
+        rejected: br#"fn need(v: &Array<u64, 4>, n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..4_u64): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &Array<u64, 4>, w: &Array<u64, 4>, n: u64) -> result: unit pure {
+  set v = &w^;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  mechanical_fix: establish `forall small(k in 0_u64..4_u64): v^[k] < n` before `need(v: v, n: n)` in a counted loop over its range: write it as an invariant in the loop's header with the loop's binder as the end of the range, and let the body write each element so that it holds, or leave where a test of the element fails; a clause over several ranges takes one loop inside another\n",
+        ],
+        repaired: &[br#"fn need(v: &Array<u64, 4>, n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..4_u64): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &Array<u64, 4>, w: &Array<u64, 4>, n: u64) -> result: unit reads(w) {
+  set v = &w^;
+  for (
+    i in 0_u64..4_u64,
+    invariant forall small(k in 0_u64..i): v^[k] < n
+  ) {
+    let got = v^[i];
+    if got >= n {
+      return unit;
+    }
+  }
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     // [REL-6] a callee's range requirement, spelled over the caller's
     // argument, with its first conclusion not derived.
     RepairPair {
@@ -800,6 +1026,317 @@ fn probe(x: Color) -> result: unit pure {
     }
   }
   return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // A postcondition's subscript is owed at each exit that selects the clause:
+        // a requirement bounds it at all of them, and a test bounds it at the
+        // returns it encloses, which here are all the clause selects.
+        name: "draft-postcondition-subscript-unproved.wf",
+        rejected: br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> reads(rows) contract {
+  ensures when Some(value: v): v <= rows^[i].len;
+} {
+  if rows^[0_u64].len > 0_u64 {
+    return None<u64>();
+  }
+  return Some<u64>(value: 0_u64);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Postcondition\n",
+            "\n  instance: i < rows^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires i < rows^.len;` to the function, so that each caller establishes it; or establish `i < rows^.len` before `return Some<u64>(value: 0_u64);` and before every other exit that this postcondition covers\n",
+        ],
+        repaired: &[
+            br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> reads(rows) contract {
+  requires i < rows^.len;
+  ensures when Some(value: v): v <= rows^[i].len;
+} {
+  if rows^[0_u64].len > 0_u64 {
+    return None<u64>();
+  }
+  return Some<u64>(value: 0_u64);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> reads(rows) contract {
+  ensures when Some(value: v): v <= rows^[i].len;
+} {
+  if rows^[0_u64].len > 0_u64 {
+    return None<u64>();
+  }
+  if i < rows^.len {
+    return Some<u64>(value: 0_u64);
+  }
+  return None<u64>();
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // A test of the length after the append is no evidence for the length at
+        // entry, which the clause reads: a requirement bounds that one, or a test
+        // made before the append.
+        name: "draft-postcondition-entry-subscript-unproved.wf",
+        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+  requires rows^.len < rows^.cap;
+  ensures r <= entry(rows)^[i].len;
+} {
+  let fresh = slots_new::<u8, 8>();
+  place_back(window: rows, value: move fresh);
+  if i < rows^.len {
+    return 0_u64;
+  }
+  loop {
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Postcondition\n",
+            "\n  instance: i < entry(rows)^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires i < rows^.len;` to the function, so that each caller establishes it; or establish `i < rows^.len` before the body changes a value it reads, on the way to `return 0_u64;` and to every other exit that this postcondition covers: the postcondition reads the values at function entry, and a test after the change reads the later ones\n",
+        ],
+        repaired: &[
+            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+  requires i < rows^.len;
+  requires rows^.len < rows^.cap;
+  ensures r <= entry(rows)^[i].len;
+} {
+  let fresh = slots_new::<u8, 8>();
+  place_back(window: rows, value: move fresh);
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+  requires rows^.len < rows^.cap;
+  ensures r <= entry(rows)^[i].len;
+} {
+  if i < rows^.len {
+    let fresh = slots_new::<u8, 8>();
+    place_back(window: rows, value: move fresh);
+    return 0_u64;
+  }
+  loop {
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // The clause reads `i` at its value at entry [MSR-3], so what the body binds
+        // `i` to later neither bounds the subscript nor breaks its bound.
+        name: "draft-postcondition-rebound-offset-unproved.wf",
+        rejected: br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64, j: u64) -> r: Option<u64> pure contract {
+  ensures when Some(value: v): v <= rows^[i].len;
+} {
+  set i = j;
+  if i < 4_u64 {
+    return Some<u64>(value: 0_u64);
+  }
+  return None<u64>();
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Postcondition\n",
+            "\n  instance: i < rows^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires i < rows^.len;` to the function, so that each caller establishes it; or establish `i < rows^.len` before the body changes a value it reads, on the way to `return Some<u64>(value: 0_u64);` and to every other exit that this postcondition covers: the postcondition reads the values at function entry, and a test after the change reads the later ones\n",
+        ],
+        repaired: &[
+            br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64, j: u64) -> r: Option<u64> pure contract {
+  requires i < rows^.len;
+  ensures when Some(value: v): v <= rows^[i].len;
+} {
+  set i = j;
+  if i < 4_u64 {
+    return Some<u64>(value: 0_u64);
+  }
+  return None<u64>();
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64, j: u64) -> r: Option<u64> reads(rows.len) contract {
+  ensures when Some(value: v): v <= rows^[i].len;
+} {
+  if i < rows^.len {
+    set i = j;
+    if i < 4_u64 {
+      return Some<u64>(value: 0_u64);
+    }
+  }
+  return None<u64>();
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // No test makes a refuted bound true: what fixes the subscript changes.
+        name: "draft-postcondition-entry-subscript-refuted.wf",
+        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+  requires i == rows^.len;
+  requires rows^.len < rows^.cap;
+  ensures r <= entry(rows)^[i].len;
+} {
+  let fresh = slots_new::<u8, 8>();
+  place_back(window: rows, value: move fresh);
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Postcondition\n",
+            "\n  instance: i < entry(rows)^.len\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `entry(rows)^[i]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `i < entry(rows)^.len` holds there, or change the operation or clause that poses it\n",
+        ],
+        repaired: &[
+            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+  requires i < rows^.len;
+  requires rows^.len < rows^.cap;
+  ensures r <= entry(rows)^[i].len;
+} {
+  let fresh = slots_new::<u8, 8>();
+  place_back(window: rows, value: move fresh);
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [REL-4, REL-6] a read whose subscript is itself a read, in a function's
+    // own requirement.
+    RepairPair {
+        name: "draft-source-nested-subscript-in-a-requirement.wf",
+        rejected: br#"fn narrow(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  requires i < b^.len;
+  requires a^[b^[i].len].len <= 3_u64;
+} {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  place: Requirement\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires b^[i].len < a^.len;` to the contract ahead of the requirement that reads `a^[b^[i].len]`, so that each caller establishes it\n",
+        ],
+        repaired: &[
+            br#"fn narrow(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  requires i < b^.len;
+  requires b^[i].len < a^.len;
+  requires a^[b^[i].len].len <= 3_u64;
+} {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [REL-4, REL-6] the same read in a postcondition, owed at the exit.
+    RepairPair {
+        name: "draft-source-nested-subscript-in-a-postcondition.wf",
+        rejected: br#"fn width(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  requires i < b^.len;
+  ensures r <= a^[b^[i].len].len;
+} {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  place: Postcondition\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires b^[i].len < a^.len;` to the function, so that each caller establishes it; or establish `b^[i].len < a^.len` before `return 0_u64;` and before every other exit that this postcondition covers\n",
+        ],
+        repaired: &[
+            br#"fn width(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  requires i < b^.len;
+  requires b^[i].len < a^.len;
+  ensures r <= a^[b^[i].len].len;
+} {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn width(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 reads(a.len), reads(b) contract {
+  requires i < b^.len;
+  ensures r <= a^[b^[i].len].len;
+} {
+  if b^[i].len < a^.len {
+    return 0_u64;
+  }
+  loop {
+  }
 }
 
 fn main() -> status: std::process::ExitStatus pure {

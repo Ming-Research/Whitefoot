@@ -116,9 +116,9 @@ theorem pickFault_congr {f g : ConstEnv → ConstItem → Option (ConstItem × C
   unfold pickFault
   rw [filterMap_congr' (fun c hc => h typed c hc)]
   cases hh : (missing.filterMap (g typed)).head? with
-  | some x => simp only [hh]
+  | some x => simp only
   | none =>
-    simp only [hh]
+    simp only
     cases hm : missing.head? with
     | none => rfl
     | some c =>

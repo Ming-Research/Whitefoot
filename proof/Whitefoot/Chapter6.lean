@@ -7,7 +7,7 @@ import Whitefoot.LayoutReports
 Every judgment of chapter 6, those of `Names.lean`, `Declarations.lean`,
 `Typing.lean` and `Generics.lean` and TYPE-9's, MSR-1's and CONST-2's of
 `Judgments.lean`, is a module judgment of part L13 at its stage of DIAG-4
-(`chapter6Judgments` in `ModuleInputs.lean`, which gives each only the
+(`chapter6Judgments` in `ExpansionLimit.lean`, which gives each only the
 module's own records and the interfaces it reaches), and the conditions judged at a concrete instance are
 the instance check of an entry's composition (`chapter6InstanceCheck`). A
 program's verdict is part L13's `check` with them, on the program whose
@@ -719,35 +719,13 @@ def rawArgsOf (sc : NameScope) (inv : Inventory) (d : DeclView) : List Staged :=
     nestedArgRefinement sc pt ordinal site q k a rest) ++
   d.writtenCalls.flatMap fun (i, c) => rawArgRefinement sc i c
 
-/-- A signature locates each rejected form in the written token
-stream. Raw function arguments have their own pass, so skip their items. -/
+/-- TYPE-8 at a nested signature's type, as at a header's
+(`headerType8Faults`). -/
 def signatureType8Faults (sc : NameScope) (inv : Inventory) (root : Nat) (parent : Site)
     (position : Option String) (w : TyW) : List Rejection :=
   match formTy sc none parent w with
   | .error _ => []
-  | .ok t =>
-    let site := (sc.d.sitesAt root 0 parent).argument
-    let outer := (position.bind fun pos => type8Fault inv pos site t).toList
-    if (argumentForms inv t).isEmpty then outer
-    else outer ++ nested 1 w.tail w.tail.length
-where
-  nested (tok : Nat) (w : TyW) : Nat → List Rejection
-    | 0 => []
-    | n + 1 =>
-      match w with
-      | [] => []
-      | .fnArg _ k a :: rest =>
-        match takeItems (rest.length + 1) (a + k) rest with
-        | some (_, tail) => nested (tok + w.length - tail.length) tail n
-        | none => []
-      | _ :: rest =>
-        let fault := do
-          let (items, _) ← takeItems (w.length + 1) 1 w
-          let item ← items.head?
-          let site := (sc.d.sitesAt root tok parent).argument
-          let .ok t := formTy sc none site item | none
-          type8Fault inv "type argument" site t
-        fault.toList ++ nested (tok + 1) rest n
+  | .ok t => headerType8Faults sc inv position root parent w t
 
 /-- Each raw function has a list in rawTokens order, even when nested.
 Accumulate each list and the other const type reports in reverse. -/
@@ -955,7 +933,8 @@ def applicationBoundFaults (sc : NameScope) (inv : Inventory) (d : DeclView) : L
 
 /-- A constructor in a cvalue has the same receiving declaration as
 a construction in a statement. Check the complete ordered argument
-kinds before projecting to the types and constants used by CONST-2. -/
+kinds before projecting to the types and constants used by CONST-2, and
+the variant it writes with those of its enum (`variantFault`). -/
 def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :=
   let cx := TCtx.of sc inv
   sc.d.initializerCalls.flatMap fun c =>
@@ -963,7 +942,7 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
     match found with
     | some (.construct id _) =>
       -- applicationFaults and constResolution report the written uses.
-      match argumentKinds sc none c.site c.bare with
+      (match argumentKinds sc none c.site c.bare with
       | none => []
       | some actual =>
         match L3.constructionHeader sc id with
@@ -971,7 +950,7 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
           match constructionFault c id header actual with
           | some r => [(Modules.Stage.semantic, r)]
           | none => []
-        | none => []
+        | none => []) ++ (variantFault inv c id).toList.map fun r => (Modules.Stage.semantic, r)
     | _ => st.staged
 
 /-- Elaboration also encounters const names, with the entire enclosing
@@ -1113,7 +1092,7 @@ is fixed at instantiation, so the instance reads a mathematical constant.
 And TYPE-9 at the instance: a type argument takes every place its parameter
 takes in the instantiated function's signature and typed body. -/
 def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (typed : Program) (i : Inst) : List Rejection :=
-  -- As in chapter6Judgments (ModuleInputs.lean), look up and type the written declaration.
+  -- As in chapter6Judgments (ExpansionLimit.lean), look up and type the written declaration.
   -- Derived calls belong to the walk that selected this instance.
   let p := typed.untyped
   match L3.instanceScope pr l3 p i.fn with
@@ -1207,20 +1186,26 @@ def isWrittenType (t : TyW) : Bool :=
   | some (.prim _) | some (.name _ _) | some .run => true
   | _ => false
 
-/-- Every type a written item writes, at each of its tokens: the item's own,
-its type arguments and those of a function argument, at every depth, and
-those a group's expansion gives. One that does not read in full is given by
-its shape (`formTy`). -/
-def writtenParts (sc : NameScope) (nt : Nat) (item : Point × TyW × Site) : List (TyRef × Site) :=
+/-- Every type one root of a declaration writes (`constRoots`), each at the
+site of the token that heads it: type arguments and those of a function
+argument at every depth. A part of a written type that no token inside it
+writes, which an alias or a group's expansion supplies, is given at that
+type's own site. One that does not read in full is given by its shape
+(`formTy`). `typed` says whether the root's first token heads a type. -/
+def writtenParts (sc : NameScope) (nt root : Nat) (typed : Bool) (item : ConstRoot) : List (TyRef × Site) :=
   let (pt, w, site) := item
-  (List.range w.length).flatMap fun j =>
+  let typeAt (w : TyW) (j : Nat) : Option (Ty × TyW) :=
     match takeItems (w.length + 1) 1 (w.drop j) with
-    | some ([t], _) =>
-      if !isWrittenType t then []
-      else match formTy sc pt site t with
-        | .ok ty => ty.withArgs.map fun x => (x.toTyRef nt, site)
-        | .error _ => []
-    | _ => []
+    | some ([t], _) => if isWrittenType t then (formTy sc pt site t).toOption.map (·, t) else none
+    | _ => none
+  (List.range w.length).flatMap fun j =>
+    if j == 0 && !typed then [] else
+    match typeAt w j with
+    | none => []
+    | some (ty, t) =>
+      let refs (ty : Ty) : List TyRef := ty.withArgs.map (·.toTyRef nt)
+      let inner := (List.range (t.length - 1)).flatMap fun k => (((typeAt t (k + 1)).map fun x => refs x.1).getD [])
+      ((refs ty).filter fun x => x == ty.toTyRef nt || !inner.contains x).map (·, (sc.d.sitesAt root j site).argument)
 
 -- spec TYPE-5 60482e857a13aa07
 /-- The view fields typing gives a declaration in this module, and the uses
@@ -1234,7 +1219,10 @@ def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Progr
     (d : DeclView) : Modules.DeclTyping :=
   let sc := NameScope.of pr l3 p m f d
   let nt := (typeBinders d.header.generics).length
-  let written := Modules.dedup (d.writtenTypes.flatMap (writtenParts sc nt))
+  let isTypeRoot := d.isTypeRoot
+  -- The binding's own head names an interface.
+  let written := Modules.dedup ((Modules.indexed d.constRoots).flatMap fun (root, item) =>
+    writtenParts sc nt root (isTypeRoot root && !(root == 0 && d.bindsTo.isSome)) item)
   if d.kind = .func then
     let typing := typeDeclState sc inv
     let calls := d.writtenCalls.filterMap fun (i, c) =>
