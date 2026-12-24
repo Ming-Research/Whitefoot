@@ -186,6 +186,7 @@ def secondCaseReading {P : Type} : ArrivalReading secondCaseStateSetting P where
   joinOf _ := none
   preds _ := []
   referent := referentBinding
+  binding := id
 
 /-- The state on entry to the node. Every return follows a separate
 scope exit in this transcription. Remove its ended source roots while
