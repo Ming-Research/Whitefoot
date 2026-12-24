@@ -583,7 +583,7 @@ theorem page_typed {field : MT → String → Option (Nat × MT)} {place borrow 
         (pageTy paged).bind some := by
       show ((settingWith field).referent pagedRef).bind _ = _
       have base : (settingWith field).referent pagedRef = some paged := by
-        show (if pagedRef = pagedRef then some paged else _) = some paged
+        show (if pagedRef = pagedRef then some paged else if pagedRef = pageRef then some page else none) = some paged
         rw [ite_eq_left rfl]
       rw [base]
       have select : selectsPage (settingWith field) paged (.field "pages") = true := by
@@ -658,5 +658,7 @@ theorem field_misplaced : ¬ StepsSelect (placing 0) src bookSetting book [pages
   have e := step 0 rfl
   revert e
   decide +kernel
+
+#print axioms selector_read
 
 end PageSelectors
