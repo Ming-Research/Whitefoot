@@ -402,7 +402,7 @@ private theorem secondCase_total (path : List String) (row : String)
   rcases hr with rfl | rfl
   · unfold secondCaseParams at h
     dsimp only at h
-    split at h <;> first | exact exitStatus_total h | cases h | (rename_i e _; exact absurd e (by decide))
+    split at h <;> first | exact exitStatus_total h | exact arrayFilled_total h | cases h
   · exact arrayFilled_total h
 
 theorem secondCaseReadingFacts :
