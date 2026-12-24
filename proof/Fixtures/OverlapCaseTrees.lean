@@ -116,8 +116,8 @@ having completed) and `SerialMatchesInOrder` (b), with the conclusions of
 `PermissionKeepsInOrder` (b) and `HostEffectsFollowSharedState`, at every
 final of the taken choice; `SerialMatchesInOrder` (a), with
 `PermissionKeepsInOrder` (a), at every final that overlaps nothing.
-`NonCompletingIteration` has no instance: every final has every member
-completed. -/
+`NonCompletingIteration` has no instance: every final that the host did not
+terminate is settled (`overlapCaseSettled`). -/
 
 #guard piecesHold overlapCaseCode.judges caseSites overlapCaseCode (endsIn true)
 #guard inOrderMatched overlapCaseCode (endsIn true)
