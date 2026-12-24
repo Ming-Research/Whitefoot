@@ -87,6 +87,7 @@ eff5-pos-index-endpoint-substitution.wf		main	run of 2: new, from inside one of 
 eff5-pos-index-endpoint-substitution.wf		main	run of 2: new, in none of the other's	16	active: RestsOnFirst
 eff5-pos-one-argument-bystander-values.wf		inspect_join	pair: active refused, new granted	64-67	active: UnclassifiedForm a match statement
 eff5-pos-one-argument-bystander-values.wf		inspect_join	run of 2: new, in none of the other's	64	active: UnclassifiedForm a match statement
+eff5-pos-one-argument-bystander-values.wf		inspect_loop	loop: active refused, new granted	77	active: SharedWrite
 eff5-pos-one-argument-bystander-values.wf		inspect_loop	pair: active refused, new granted	78-79	active: Footprint
 eff5-pos-one-argument-bystander-values.wf		inspect_loop	run of 2: new, in none of the other's	78	active: Footprint
 eff5-pos-one-selection-of-entries-passed-twice.wf		both	pair: active refused, new granted	2-5	active: UnclassifiedForm a match statement
@@ -186,6 +187,7 @@ fn8-pos-captured-alias-guard-survives-holder-rebinding.wf		pick	pair: active ref
 fn8-pos-captured-alias-guard-survives-holder-rebinding.wf		pick	run of 2: new, in none of the other's	12	active: Footprint
 fn8-pos-direct-guard-survives-holder-rebinding.wf		pick	pair: active refused, new granted	11-12	active: Footprint
 fn8-pos-direct-guard-survives-holder-rebinding.wf		pick	run of 2: new, in none of the other's	11	active: Footprint
+fn8-pos-element-bound-proved-at-a-call.wf		run	loop: active refused, new granted	16	active: RestsOnAnotherIteration
 fn8-pos-guard-through-alias-of-rebound-atomic-binder.wf		probe	pair: active refused, new granted	14-17	active: UnclassifiedForm a match statement
 fn8-pos-guard-through-alias-of-rebound-atomic-binder.wf		probe	run of 2: new, in none of the other's	14	active: UnclassifiedForm a match statement
 fn8-pos-guard-through-holder-of-rebound-parameter.wf		probe	pair: active refused, new granted	12-13	active: Footprint
@@ -435,6 +437,7 @@ par2-neg-indexed-copied-cell-root-read.wf		reduce	loop: active refused, new gran
 par2-neg-indexed-copied-cell-twice.wf		reduce	loop: active refused, new granted	4	active: IndexedReduction
 par2-neg-indexed-field-sibling-read.wf		reduce	loop: active refused, new granted	12	active: IndexedReduction
 par2-neg-indexed-field-whole-write.wf		reduce	loop: active refused, new granted	12	active: IndexedReduction
+par2-neg-indexed-helper-argument-read.wf		reduce	loop: active refused, new granted	22	active: IndexedReduction
 par2-neg-indexed-mark-constants.wf		reduce	loop: active refused, new granted	4	active: IndexedReduction
 par2-neg-indexed-mark-operation.wf		reduce	loop: active refused, new granted	4	active: IndexedReduction
 par2-neg-indexed-prefix-read.wf		reduce	loop: active refused, new granted	4	active: IndexedReduction
@@ -458,21 +461,13 @@ par2-pos-element-subtree-writes.wf		main	pair: active refused, new granted	77-83
 par2-pos-element-subtree-writes.wf		main	pair: active refused, new granted	83-84	active: Footprint
 par2-pos-element-subtree-writes.wf		main	pair: active refused, new granted	84-85	active: Footprint
 par2-pos-element-subtree-writes.wf		main	run of 3: new, in none of the other's	77	active: UnclassifiedForm a value match or value if
-par2-pos-indexed-aliased-updates.wf		calls	pair: active refused, new granted	13-14	active: Footprint
-par2-pos-indexed-aliased-updates.wf		calls	run of 2: new, in none of the other's	13	active: Footprint
 par2-pos-indexed-aliased-updates.wf		direct	pair: active refused, new granted	25-26	active: Footprint
 par2-pos-indexed-aliased-updates.wf		direct	run of 2: new, in none of the other's	25	active: Footprint
 par2-pos-indexed-aliased-updates.wf		fields	loop: active granted, new refused	53	two-operations
 par2-pos-indexed-aliased-updates.wf		fields_reversed	loop: active granted, new refused	67	two-operations
-par2-pos-indexed-aliased-updates.wf		mixed	pair: active refused, new granted	82-83	active: Footprint
-par2-pos-indexed-aliased-updates.wf		mixed	run of 2: new, in none of the other's	82	active: Footprint
 par2-pos-indexed-fields.wf		different_maps	pair: active refused, new granted	47-48	active: RestsOnFirst
 par2-pos-indexed-fields.wf		different_maps	run of 2: active, from inside one of the other's that begins earlier	48	other-run-begins-earlier
 par2-pos-indexed-fields.wf		different_maps	run of 2: new, in none of the other's	47	active: RestsOnFirst
-par2-pos-indexed-helper-call.wf		composed	loop: active granted, new refused	37	accumulated-through-a-call-that-reads
-par2-pos-indexed-helper-call.wf		nested_owner	loop: active granted, new refused	57	accumulated-through-a-call-that-reads
-par2-pos-indexed-helper-call.wf		reduce	loop: active granted, new refused	22	accumulated-through-a-call-that-reads
-par2-pos-indexed-helper-call.wf		two_roots	loop: active granted, new refused	80	accumulated-through-a-call-that-reads
 par2-pos-indexed-marks.wf		reduce	pair: active refused, new granted	11-18	active: UnclassifiedForm a match statement
 par2-pos-indexed-marks.wf		reduce	run of 2: new, in none of the other's	11	active: UnclassifiedForm a match statement
 par2-pos-indexed-shapes.wf		overlapping_maps	loop: active granted, new refused	48	two-accumulating-paths
@@ -483,7 +478,6 @@ par2-pos-indexed-temporary.wf		boolean_temporary	pair: active refused, new grant
 par2-pos-indexed-temporary.wf		boolean_temporary	run of 2: new, in none of the other's	30	active: UnclassifiedForm a for loop
 par2-pos-range-header-invariant-unused.wf		kept	pair: active refused, new granted	10-15	active: UnclassifiedForm a match statement
 par2-pos-range-header-invariant-unused.wf		kept	run of 2: new, in none of the other's	10	active: UnclassifiedForm a match statement
-par2-pos-runtime-stride-range-helper.wf		rows	loop: active granted, new refused	19	runtime-multiples
 par2-pos-runtime-stride-range-helper.wf		rows	pair: active granted, new refused	21-22	later-local-invariant
 par2-pos-runtime-stride-range-helper.wf		rows	pair: active granted, new refused	22-25	needs-the-local-invariant-before
 par2-pos-runtime-stride-range-helper.wf		rows	run of 2: active, with a pair the other refuses	21	later-local-invariant
@@ -654,6 +648,7 @@ ref2-neg-loop-rebound-alias-read-after-write.wf		stale_alias	loop: active no ver
 ref2-neg-loop-rebound-index-alias-read-after-write.wf		stale_alias	loop: active no verdict, new refused	9	active-rejects-the-program
 ref2-pos-bystander-preservation.wf		inspect_join	pair: active refused, new granted	76-79	active: UnclassifiedForm a match statement
 ref2-pos-bystander-preservation.wf		inspect_join	run of 2: new, in none of the other's	76	active: UnclassifiedForm a match statement
+ref2-pos-bystander-preservation.wf		inspect_loop	loop: active refused, new granted	90	active: SharedWrite
 ref2-pos-bystander-preservation.wf		inspect_loop	pair: active refused, new granted	91-92	active: Footprint
 ref2-pos-bystander-preservation.wf		inspect_loop	run of 2: new, in none of the other's	91	active: Footprint
 ref2-pos-entries-after-another-key-set-in-the-range-is-written.wf		call	pair: active refused, new granted	10-11	active: Footprint
@@ -3142,7 +3137,6 @@ snowghost	cascade.wf	build_rule_index	pair: active refused, new granted	125-129	
 snowghost	cascade.wf	build_rule_index	run of 2: new, in none of the other's	125	active: UnclassifiedForm a for loop
 snowghost	cascade.wf	cascade_element	pair: active refused, new granted	113-118	active: UnclassifiedForm a match statement
 snowghost	cascade.wf	cascade_element	run of 2: new, in none of the other's	113	active: UnclassifiedForm a match statement
-snowghost	cascade.wf	match_all	loop: active granted, new refused	605	accumulated-through-a-length-read
 snowghost	cascade.wf	match_all	pair: active granted, new refused	609-610	later-local-invariant
 snowghost	cascade.wf	match_all	pair: active granted, new refused	614-615	later-local-invariant
 snowghost	cascade.wf	match_all	run of 3: active, with a pair the other refuses	609	later-local-invariant
@@ -4064,12 +4058,14 @@ snowghost	incremental.wf	root_font_readers	pair: active refused, new granted	992
 snowghost	incremental.wf	root_font_readers	run of 2: new, in none of the other's	992	active: UnclassifiedForm a for loop
 snowghost	index.wf	build_rule_index	pair: active refused, new granted	98-102	active: UnclassifiedForm a for loop
 snowghost	index.wf	build_rule_index	run of 2: new, in none of the other's	98	active: UnclassifiedForm a for loop
+snowghost	index.wf	match_indexed	loop: active refused, new granted	270	active: SharedWrite
 snowghost	index.wf	match_indexed	pair: active refused, new granted	270-275	active: UnclassifiedForm a for loop
 snowghost	index.wf	match_indexed	pair: active refused, new granted	288-304	active: UnclassifiedForm a match statement
 snowghost	index.wf	match_indexed	pair: active refused, new granted	327-334	active: UnclassifiedForm a match statement
 snowghost	index.wf	match_indexed	run of 3: new, in none of the other's	270	active: UnclassifiedForm a for loop
 snowghost	index.wf	match_indexed	run of 3: new, in none of the other's	327	active: UnclassifiedForm a match statement
 snowghost	index.wf	match_indexed	run of 4: new, in none of the other's	288	active: UnclassifiedForm a match statement
+snowghost	index.wf	test_bucket	loop: active refused, new granted	184	active: SharedWrite
 snowghost	index.wf	test_classes	pair: active refused, new granted	239-246	active: UnclassifiedForm a match statement
 snowghost	index.wf	test_classes	run of 2: new, in none of the other's	239	active: UnclassifiedForm a match statement
 snowghost	inflate.wf	copy_stored	loop: active refused, new granted	62	active: SharedWrite
@@ -4444,8 +4440,6 @@ snowghost	lists.wf	word_intern	run of 4: active, from inside one of the other's 
 snowghost	lists.wf	word_table_new	pair: active refused, new granted	46-51	active: UnclassifiedForm a value match or value if
 snowghost	lists.wf	word_table_new	run of 3: new, in none of the other's	46	active: UnclassifiedForm a value match or value if
 snowghost	lists.wf	word_table_new	run of 4: active, from inside one of the other's that begins earlier	51	other-run-begins-earlier
-snowghost	lookup_filters.wf	build_filters	loop: active granted, new refused	134	accumulated-through-a-length-read
-snowghost	lookup_filters.wf	build_filters	loop: active granted, new refused	138	accumulated-through-a-length-read
 snowghost	match.wf	instr_matches	pair: active refused, new granted	542-543	active: UnclassifiedForm a statement that binds an ordered result list
 snowghost	match.wf	instr_matches	pair: active refused, new granted	544-545	active: UnclassifiedForm a statement that binds an ordered result list
 snowghost	match.wf	instr_matches	pair: active refused, new granted	561-562	active: UnclassifiedForm a statement that binds an ordered result list
@@ -4923,7 +4917,6 @@ snowghost	shape_normalize.wf	fraction_masks	pair: active refused, new granted	62
 snowghost	shape_normalize.wf	fraction_masks	run of 2: active, from inside one of the other's that begins earlier	639	other-run-begins-earlier
 snowghost	shape_normalize.wf	fraction_masks	run of 2: new, in none of the other's	615	active: UnclassifiedForm a loop
 snowghost	shape_normalize.wf	fraction_masks	run of 2: new, in none of the other's	628	active: UnclassifiedForm a loop
-snowghost	shape_plan.wf	collect_stage	loop: active granted, new refused	267	accumulated-through-a-length-read
 snowghost	shape_plan.wf	make_plan	pair: active refused, new granted	368-369	active: UnclassifiedForm a value match or value if
 snowghost	shape_plan.wf	make_plan	pair: active refused, new granted	369-374	active: UnclassifiedForm a value match or value if
 snowghost	shape_plan.wf	make_plan	pair: active refused, new granted	374-379	active: UnclassifiedForm a value match or value if
@@ -4954,7 +4947,6 @@ snowghost	shapes.wf	cascade_elements	run of 2: new, in none of the other's	258	a
 snowghost	shapes.wf	cascade_elements	run of 3: active, with a pair the other refuses	251	later-local-invariant
 snowghost	shapes.wf	cascade_level	pair: active granted, new refused	304-305	later-local-invariant
 snowghost	shapes.wf	cascade_level	run of 3: active, with a pair the other refuses	304	later-local-invariant
-snowghost	shapes.wf	match_elements	loop: active granted, new refused	216	accumulated-through-a-length-read
 snowghost	shapes.wf	match_elements	pair: active granted, new refused	219-220	later-local-invariant
 snowghost	shapes.wf	match_elements	pair: active granted, new refused	220-223	needs-the-local-invariant-before
 snowghost	shapes.wf	match_elements	run of 2: active, with a pair the other refuses	219	later-local-invariant

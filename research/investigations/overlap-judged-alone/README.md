@@ -15,26 +15,26 @@ program (a corpus case, or `firn`, `halo`, `snowghost` at the commits
 `.github/measure-programs.pin` names), its file where it has several, the
 function, the difference, the line of each statement (of a run, its first) and
 the cause. Rows equal in all of these are other instances or other places on one
-line. The counts below are of CI runs 51530611400 (corpus) and 51530611394 (the
-three programs) with main at `7070feb7b`; the rows leave out a corpus judgment
+line. The counts below are of CI runs 51541062849 (corpus) and 51541062948 (the
+three programs) with main at `25d9302b1`; the rows leave out a corpus judgment
 repeated for another instance, so the corpus counts are a little larger.
 
 | | Both grant | Only the active | Only the new |
 |---|---:|---:|---:|
-| Corpus, pairs | 3,617 | 45 | 385 |
-| Corpus, loops | 187 | 8 | 34 |
+| Corpus, pairs | 3,617 | 45 | 383 |
+| Corpus, loops | 192 | 3 | 38 |
 | Firn, pairs | 6,399 | 11 | 711 |
 | Firn, loops | 43 | 0 | 24 |
 | Halo, pairs | 3,077 | 0 | 296 |
 | Halo, loops | 19 | 0 | 10 |
 | Snowghost, pairs | 12,036 | 87 | 1,210 |
-| Snowghost, loops | 218 | 5 | 30 |
+| Snowghost, loops | 223 | 0 | 32 |
 
 A run is counted where it is not inside one run of the other checker:
 
 | | Active's runs inside | Active's not inside | New's inside | New's not inside |
 |---|---:|---:|---:|---:|
-| Corpus | 2,500 | 73 | 2,472 | 348 |
+| Corpus | 2,500 | 73 | 2,472 | 346 |
 | Firn | 3,924 | 44 | 3,827 | 592 |
 | Halo | 1,805 | 10 | 1,752 | 262 |
 | Snowghost | 6,879 | 133 | 6,686 | 1,020 |
@@ -47,15 +47,13 @@ verdict ledger; the corpus test
 
 | Cause | Pairs and loops | Belongs to |
 |---|---:|---|
-| `later-local-invariant`: the second statement is a local `invariant` whose proof needs what the first gives | 133 pairs | the draft's [PAR-1], see below |
+| `later-local-invariant`: the second statement is a local `invariant` whose proof needs what the first gives | 133 pairs | #1972, see below |
 | `needs-the-local-invariant-before`: the second needs the relation the first, a local `invariant`, states | 4 pairs | right to refuse: it is the second's obligation |
 | `outer-certificate`: the outer loop's separation rests on the first statement, so the outer loop is overlapped and the pair is not | 1 pair | right to refuse (`nested-layers-share-no-earlier-fact`) |
 | `key-set`: references into a map's entries across rounds, and Firn's `run_rename` and `run_copy` | 4 pairs | #1839 |
 | `formal-contract`: the fact is a formal contract's, which the new checker's sources do not form | 1 pair | #480 |
-| `accumulated-through-a-length-read`: the called function also reads the length of what it accumulates into | 5 loops, Snowghost | #1800, checked in #1845 |
-| `accumulated-through-a-call-that-reads`, `two-operations`: [PAR-4] of the draft refuses it | 6 loops, corpus | paired in the ledger |
-| `two-accumulating-paths`: `overlapping_maps` adds to `cells[i]` and to `cells[i + 1]`; the new checker takes each path as a cell of its own | 1 loop, corpus | no item yet |
-| `runtime-multiples`: rows `i * width` apart, `width` a parameter; no step of the derivation multiplies two unknowns, and `apart` takes no multiplied step yet | 1 loop, corpus | #1839 |
+| `two-operations`: [PAR-4] of the draft refuses it | 2 loops, corpus | paired in the ledger |
+| `two-accumulating-paths`: `overlapping_maps` adds to `cells[i]` and to `cells[i + 1]`; the new checker takes each path as a cell of its own | 1 loop, corpus | #1972 |
 
 The active checker judges a pair with the proofs erased, so a local `invariant`
 has nothing to refuse. The draft's [PAR-1] counts what each member owes, and an
@@ -71,7 +69,7 @@ let row = &values.inner[start..end];
 
 both pairs are refused, and the run is cut in two. The new checker follows the
 draft; whether the draft should pass over a statement that has no execution is
-for #480, before the switch.
+for #1972, before the switch.
 
 Causes of runs only the active checker gives: `later-local-invariant`,
 `key-set` and `formal-contract` as above for a pair inside the run;
@@ -109,7 +107,7 @@ judgment of the whole corpus:
 Both were counted before a statement or iteration that holds an unguarded `atomic`
 was excluded, as [SHARE-2] asks; that only takes work away.
 
-What doubling a program's size does (run 51530611400). Each test of
+What doubling a program's size does (run 51541062849). Each test of
 `kernel_permission/alone.rs` that ends in `_double` or `_doubles` allows
 five-fold for every column:
 
@@ -146,5 +144,4 @@ The corpus rows are printed by
 `driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new`
 with `--nocapture`, the others by the job `loops` of
 `.github/workflows/downstream-compare.yml`. A row's cause is what the printed line
-says, except the loops', which were read from the programs, and #1800's, which
-`../downstream-gaps/README.md` measured.
+says, except the loops', which were read from the programs.

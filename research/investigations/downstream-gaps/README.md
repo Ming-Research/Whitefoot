@@ -89,7 +89,7 @@ over the program itself shows the record gone with that item's change, and
 | Firn, two objects in one `atomic` | 21 not proved | #480, the switch: rewrite the program | inferred: SHARE-2 |
 | Firn and Halo, `move_results` | 2 each | the follow-up: hand the rewrite to the programs | inferred: the `09-*` programs, not run over either |
 | Firn, `answer_call` and `answer_call_entries` | 2 not proved | the follow-up: trace them | no cause known |
-| Five loops of four Snowghost functions | 5 loops | #1800; `match_all`'s loop: the follow-up | measured with #1800's own change: four are permitted, `match_all`'s is not (run 51312682534) |
+| Five loops of four Snowghost functions | 5 loops | #1800, and #1945 for `match_all`'s | measured: #1800's change permits four (run 51312682534), and with #1945's all five are permitted (run 51541062948) |
 | `log_accept_error` and `sha1hex` (Firn), `store_transparency` (Snowghost) | 3 loops | #480 | measured with those facts given (run 51292611463) |
 | `sha1hex` (Halo) | 1 loop | #480 | inferred: the same loop as Firn's |
 
@@ -124,7 +124,9 @@ The owner decided that such a read keeps the permission, and #1800 changed PAR-4
 the new checker and the cases. With its change four of the five loops are permitted;
 `match_all`'s is still refused, because its places are not proved disjoint (run
 51312682534, `../draft-gaps/README.md`). The trial permitted that one too; why the
-two differ is not traced. The two minimal programs are
+two differ is not traced. With #1945, which judges each iteration with the facts it
+establishes itself, all five are permitted (run 51541062948,
+`../overlap-judged-alone/README.md`). The two minimal programs are
 [`07-marks-through-slice.wf`](probes/07-marks-through-slice.wf) and
 [`07-marks-through-call.wf`](probes/07-marks-through-call.wf) (`&Box<Array<T>>`),
 `probe`'s loop in each. The active checker permits it in the second only. The
