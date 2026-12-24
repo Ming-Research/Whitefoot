@@ -4,6 +4,8 @@ import Fixtures.PreludeCalls
 import Fixtures.PreludeCallsTesting
 import Fixtures.PreludeRealization
 import Fixtures.MapPlaces
+import Fixtures.KeyReads
+import Fixtures.KeyReadsTesting
 import Fixtures.MapReferences
 import Fixtures.MapReferencesTesting
 import Fixtures.MapScans
@@ -213,6 +215,8 @@ import Fixtures.PartialWrites
 import Fixtures.PartialWritesTesting
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
+import Fixtures.ReboundReferences
+import Fixtures.ReboundReferencesTesting
 import Fixtures.RunReferencesTesting
 import Fixtures.ReferenceInvariants
 import Fixtures.StuckOwners

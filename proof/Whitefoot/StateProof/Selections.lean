@@ -1346,6 +1346,163 @@ theorem selected_range {S : Store} {idx : String → Option Int} {ty : σ.Ty} {b
                     exact ⟨x, t :: rest, z, el, q0, c, r, ty', rfl, hz, h0, rfl, hq, hc, hw, hu, rfl⟩
         · simp [selectedPlace, hz, h0, guard, option_failure] at h
 
+theorem relative_spec {src : RangeSource} {base : Option Place} {parent : Option Held} {p : Place} {q : Path}
+    (h : src.relative base parent p = some q) :
+    match src.projection with
+    | none => ∃ b, base = some b ∧ p = ⟨b.root, b.path ++ q⟩
+    | some _ => ∃ b es ks i, parent = some (.range b es ks) ∧ es[i]? = some p ∧ q = [i] := by
+  cases hs : src.projection with
+  | none =>
+    dsimp only
+    cases base with
+    | none => simp [RangeSource.relative, hs] at h
+    | some b =>
+      cases hc : b.covers p with
+      | false => simp [RangeSource.relative, hs, hc, guard, option_failure] at h
+      | true =>
+        obtain ⟨r, rfl⟩ := covers_split hc
+        rw [relative_plain hs] at h
+        cases h
+        exact ⟨b, rfl, rfl⟩
+  | some c =>
+    dsimp only
+    cases parent with
+    | none => simp [RangeSource.relative, hs] at h
+    | some x =>
+      cases x with
+      | owned _ => simp [RangeSource.relative, hs] at h
+      | ref _ _ => simp [RangeSource.relative, hs] at h
+      | range b es ks =>
+        by_cases hi : es.idxOf p < es.length
+        · have hm : p ∈ es := List.idxOf_lt_length_iff.1 hi
+          have h' : some [es.idxOf p] = some q := by
+            simpa [RangeSource.relative, hs, hi, hm, guard] using h
+          refine ⟨b, es, ks, es.idxOf p, rfl, ?_, (Option.some.inj h').symm⟩
+          rw [List.getElem?_eq_getElem hi, List.getElem_idxOf hi]
+        · simp [RangeSource.relative, hs, hi, guard, option_failure] at h
+
+/-- The path `q` of a version leads to `p` from the root's place `base`, or
+from the element of the capture `parent` that it starts with. -/
+def LandsFrom (projection : Option String) (base : Option Place) (parent : Option Held) (p : Place) (q : Path) :
+    Prop :=
+  match projection with
+  | none => ∃ b, base = some b ∧ p = ⟨b.root, b.path ++ q⟩
+  | some _ => ∃ b es ks i e tail, parent = some (.range b es ks) ∧ es[i]? = some e ∧ q = i :: tail ∧
+      p = ⟨e.root, e.path ++ tail⟩
+
+theorem LandsFrom.append {projection : Option String} {base : Option Place} {parent : Option Held} {p : Place}
+    {q : Path} (h : LandsFrom projection base parent p q) (t : Path) :
+    LandsFrom projection base parent ⟨p.root, p.path ++ t⟩ (q ++ t) := by
+  cases projection with
+  | none =>
+    obtain ⟨b, hb, rfl⟩ := h
+    exact ⟨b, hb, by rw [List.append_assoc]⟩
+  | some _ =>
+    obtain ⟨b, es, ks, i, e, tail, hp, he, rfl, rfl⟩ := h
+    exact ⟨b, es, ks, i, e, tail ++ t, hp, he, rfl, by rw [List.append_assoc]⟩
+
+theorem relative_lands {src : RangeSource} {base : Option Place} {parent : Option Held} {p : Place} {q : Path}
+    (h : src.relative base parent p = some q) : LandsFrom src.projection base parent p q := by
+  have hs := relative_spec h
+  unfold LandsFrom
+  cases hp : src.projection with
+  | none =>
+    rw [hp] at hs
+    exact hs
+  | some c =>
+    rw [hp] at hs
+    obtain ⟨b, es, ks, i, h1, h2, h3⟩ := hs
+    exact ⟨b, es, ks, i, p, [], h1, h2, h3, by rw [List.append_nil]⟩
+
+theorem versionPath_lands {src : RangeSource} {base : Option Place} {parent : Option Held} {p : Place} {q : Path}
+    (h : src.versionPath base parent p = some q) : LandsFrom src.projection base parent p q := by
+  cases hp : src.projection with
+  | none =>
+    have h1 : src.relative base parent p = some q := by
+      simpa only [RangeSource.versionPath, hp] using h
+    have h2 := relative_lands h1
+    rw [hp] at h2
+    exact h2
+  | some c =>
+    cases parent with
+    | none => simp [RangeSource.versionPath, hp] at h
+    | some x =>
+      cases x with
+      | owned _ => simp [RangeSource.versionPath, hp] at h
+      | ref _ _ => simp [RangeSource.versionPath, hp] at h
+      | range b es ks =>
+        cases hf : es.find? (fun q => q.covers p) with
+        | none => simp [RangeSource.versionPath, hp, hf] at h
+        | some e =>
+          have h1 : some (es.idxOf e :: p.path.drop e.path.length) = some q := by
+            simpa [RangeSource.versionPath, hp, hf] using h
+          have hm : e ∈ es := List.mem_of_find?_eq_some hf
+          have hi : es.idxOf e < es.length := List.idxOf_lt_length_iff.2 hm
+          have hc : e.covers p = true := by simpa using List.find?_some hf
+          obtain ⟨r, rfl⟩ := covers_split hc
+          refine ⟨b, es, ks, es.idxOf e, e, r, rfl, ?_, ?_, rfl⟩
+          · rw [List.getElem?_eq_getElem hi, List.getElem_idxOf hi]
+          · rw [← Option.some.inj h1, List.drop_left]
+
+/-- Two places that cover one place overlap. -/
+theorem overlaps_of_common {e f q : Place} (h : e.covers q = true) (h' : f.covers q = true) :
+    e.overlaps f = true := by
+  obtain ⟨er, ep⟩ := e
+  obtain ⟨fr, fp⟩ := f
+  obtain ⟨qr, qp⟩ := q
+  simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at h h'
+  obtain ⟨h1, h2⟩ := h
+  obtain ⟨h3, h4⟩ := h'
+  subst h1
+  subst h3
+  simp only [Place.overlaps, Place.covers, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
+    List.isPrefixOf_iff_prefix]
+  rcases List.prefix_or_prefix_of_prefix h2 h4 with h | h
+  · exact Or.inl ⟨by first | trivial | rfl, h⟩
+  · exact Or.inr ⟨by first | trivial | rfl, h⟩
+
+/-- At most one element of a run covers a place. -/
+theorem placesApart_index : ∀ {es : List Place} {i j : Nat} {e f q : Place}, placesApart es = true →
+    es[i]? = some e → es[j]? = some f → e.covers q = true → f.covers q = true → i = j
+  | [], _, _, _, _, _, _, hi, _, _, _ => by simp at hi
+  | p :: ps, i, j, e, f, q, h, hi, hj, he, hf => by
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 (show (ps.all (fun q => !p.overlaps q) && placesApart ps) = true from h)
+    have apart : ∀ {g : Place} {k : Nat}, ps[k]? = some g → p.covers q = true → g.covers q = true → False := by
+      intro g k hk hp hg
+      have h3 := List.all_eq_true.1 h1 g (List.mem_of_getElem? hk)
+      rw [overlaps_of_common hp hg] at h3
+      cases h3
+    cases i with
+    | zero =>
+      have hpe : p = e := by simpa using hi
+      subst hpe
+      cases j with
+      | zero => rfl
+      | succ j => exact (apart (k := j) (by simpa using hj) he hf).elim
+    | succ i =>
+      cases j with
+      | zero =>
+        have hpf : p = f := by simpa using hj
+        subst hpf
+        exact (apart (k := i) (by simpa using hi) hf he).elim
+      | succ j => exact congrArg (· + 1) (placesApart_index h2 (by simpa using hi) (by simpa using hj) he hf)
+
+/-- The address of a reference's own place, where the version has a part. -/
+theorem placeAddress_whole {src : RangeSource} {idx : String → Option Int} {base : Option Place}
+    {parent : Option Held} {q : Place} {ty : Option σ.Ty} {el : σ.Ty} {V u : Owned} {k : Path}
+    (hk : src.versionPath base parent q = some k) (ht : ty.bind σ.referent = some el) (hu : V.at? k = some u) :
+    src.placeAddress σ idx base parent q ty (some V) [] = some (q, k) := by
+  have hg : (k.isEmpty || (V.setAt k none).isSome) = true := by
+    cases k with
+    | nil => rfl
+    | cons i r => exact setAt_of_at (List.cons_ne_nil i r) hu
+  unfold RangeSource.placeAddress
+  rw [hk, ht]
+  show ((guard ((k.isEmpty || (V.setAt k none).isSome) = true) : Option Unit).bind fun _ => some (q, k)) = _
+  unfold guard
+  rw [ite_eq_left hg]
+  rfl
+
 /-- The address a range's source gives a path, where the version holds the
 element the path begins from. -/
 theorem address_of {src : RangeSource} {idx : String → Option Int} {base : Option Place} {parent : Option Held}
@@ -1363,9 +1520,9 @@ theorem address_of {src : RangeSource} {idx : String → Option Int} {base : Opt
       exact hw.1.symm
     subst hr0
     rw [List.append_nil, List.append_nil]
-    simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, setAt_of_at (hk rfl) hc]
+    simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, setAt_of_at (hk rfl) hc]
   | cons t rest =>
-    simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw]
+    simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw]
 
 /-- The version of a projected root: its capture is a range, whose elements
 the version lists in the capture's order. -/
@@ -1413,6 +1570,20 @@ theorem versionOf_projected {s : State σ} {memo : List (String × Option Held)}
         rw [hm, hV] at h1
         rw [hm] at h2
         exact ⟨h1, h2⟩
+
+/-- The elements of a projected root's capture lie apart. -/
+theorem versionOf_apart {s : State σ} {memo : List (String × Option Held)} {entry S : Store}
+    {root ver : String} {p b : Place} {es ks : List Place} {whole : Bool} {d : FormalReads}
+    (hver : VersionOf s memo entry S root ver p whole) (hf : s.formal? root = some d)
+    (hh : contentIn memo d.capture = some (.range b es ks)) : placesApart es = true := by
+  unfold VersionOf at hver
+  rw [hf] at hver
+  obtain ⟨h, ty0, hh0, _, hcap, _⟩ := hver
+  rw [hh] at hh0
+  cases hh0
+  unfold captureTyped at hcap
+  simp only [Bool.and_eq_true] at hcap
+  exact hcap.1.2
 
 theorem projectRange_get (S : Store) (es : List Place) (i : Nat) :
     (projectRange S es).at? [i] = es[i]?.bind (ownedAt S) := by
@@ -1495,44 +1666,44 @@ theorem address_slot {src : RangeSource} {c : String} (hs : src.projection = som
       V.at? [z.toNat] = some c' ∧ walkPath σ idx c' el rest = some (r, ty') ∧ c'.at? r = some u ∧
       q = ⟨q0.root, q0.path ++ r⟩ := by
   cases path with
-  | nil => simp [RangeSource.address] at h
+  | nil => simp [RangeSource.address, RangeSource.elementAddress] at h
   | cons step rest =>
     cases step with
-    | field _ => simp [RangeSource.address] at h
-    | payload _ _ => simp [RangeSource.address] at h
+    | field _ => simp [RangeSource.address, RangeSource.elementAddress] at h
+    | payload _ _ => simp [RangeSource.address, RangeSource.elementAddress] at h
     | index x =>
       cases hz : idx x with
-      | none => simp [RangeSource.address, hz] at h
+      | none => simp [RangeSource.address, RangeSource.elementAddress, hz] at h
       | some z =>
         by_cases h0 : 0 ≤ z
         · cases hq : es[z.toNat]? with
-          | none => simp [RangeSource.address, hz, h0, guard, derefStep, hq] at h
+          | none => simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq] at h
           | some q0 =>
             have hrel := relative_projected hs base (b := b) (ks := ks) hn hq
             cases rest with
             | nil =>
               have h1 : q0 = q ∧ [z.toNat] = k := by
                 cases hg : (V.setAt [z.toNat] none).isSome with
-                | true => simpa [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hg] using h
+                | true => simpa [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hg] using h
                 | false =>
-                  simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hg, option_failure] at h
+                  simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hg, option_failure] at h
               obtain ⟨rfl, rfl⟩ := h1
               exact ⟨x, [], z, q0, u, [], el, rfl, hz, h0, hq, hu, rfl, by simp [Owned.at?],
                 by rw [List.append_nil]⟩
             | cons t rest =>
               cases hc : V.at? [z.toNat] with
-              | none => simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc] at h
+              | none => simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc] at h
               | some c' =>
                 cases hw : walkPath σ idx c' el (t :: rest) with
-                | none => simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw] at h
+                | none => simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw] at h
                 | some r =>
                   obtain ⟨r, ty'⟩ := r
                   have h1 : (⟨q0.root, q0.path ++ r⟩ : Place) = q ∧ [z.toNat] ++ r = k := by
-                    simpa [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw] using h
+                    simpa [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw] using h
                   obtain ⟨rfl, rfl⟩ := h1
                   rw [List.singleton_append, at_cons, hc] at hu
                   exact ⟨x, t :: rest, z, q0, c', r, ty', rfl, hz, h0, hq, hc, hw, hu, rfl⟩
-        · simp [RangeSource.address, hz, h0, guard, option_failure] at h
+        · simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, option_failure] at h
 
 /-- Two typed versions that one observation cannot tell apart both hold the
 slot its path selects. -/
@@ -1667,6 +1838,46 @@ theorem follows_nil {idx : String → Option Int} {o : ObservationPath} (h : Fol
   cases h
   rfl
 
+/-- A projected root's version, read whole, holds the captured elements in
+order. -/
+theorem whole_slots {t s : State σ} {v : SValuation} {entry S : Store} {root ver : String} {p b : Place}
+    {whole : Bool} {baseTy : σ.Ty} {d : FormalReads} {fs ls : List Place} {U : Owned}
+    (hver : VersionOf s (evalAll σ v s) entry S root ver p whole) (hty : s.tyOf ver = some baseTy)
+    (hf : s.formal? root = some d) (hm : d.mode.isSome = true) (hformal : t.formal? root = s.formal? root)
+    (hread : whole = true ∨ t.versionRead root [] = true)
+    (hcap : contentIn (evalAll σ v s) d.capture = some (.range b fs ls))
+    (hU : contentValue (evalAll σ v s) ver = some U) :
+    ∀ (i : Nat) (q : Place), fs[i]? = some q → U.at? [i] = ownedAt S q := by
+  obtain ⟨es, ks, el, V, hh, hn, hel, hV, hag⟩ := versionOf_projected hver hf hm hty
+  rw [hh] at hcap
+  cases hcap
+  rw [hV] at hU
+  cases hU
+  intro i q hq
+  have hP : (projectRange S fs).at? [i] = ownedAt S q := by rw [projectRange_get, hq]; rfl
+  rcases hag with rfl | ⟨hwf, hag⟩
+  · exact hP
+  · rcases hread with hwh | hread
+    · rw [hwf] at hwh; cases hwh
+    · obtain ⟨o, ho, hfollow⟩ := versionRead_follows
+        (matchIndex_agrees t s entry (evalAll σ v s) d) (hformal.trans hf) hread
+      cases follows_nil hfollow
+      obtain ⟨h1, _⟩ := hag [] ho
+      rw [observe_elements _ [] baseTy el _ hel, observe_elements _ [] baseTy el _ hel] at h1
+      have hlen := congrArg List.length h1
+      simp only [List.length_map, List.length_range] at hlen
+      have hlt : i < (projectRange S fs).partCount := by
+        rw [projectRange_count]
+        rcases Nat.lt_or_ge i fs.length with h | h
+        · exact h
+        · rw [List.getElem?_eq_none h] at hq
+          cases hq
+      have hlt' : i < U.partCount := by omega
+      have hg := congrArg (fun l => (l[i]?).map ObservedPart.value) h1
+      simp only [List.getElem?_map, List.getElem?_range hlt, List.getElem?_range hlt', Option.map_some,
+        Option.some.injEq] at hg
+      rw [← hg, hP]
+
 theorem projection_formal {s : State σ} {root c : String} (h : s.projectionOf root = some c) :
     ∃ d, s.formal? root = some d ∧ d.mode.isSome = true ∧ c = d.capture := by
   cases hf : s.formal? root with
@@ -1680,15 +1891,35 @@ theorem projection_formal {s : State σ} {root c : String} (h : s.projectionOf r
     · next hm => exact ⟨d, rfl, hm, (Option.some.inj h).symm⟩
     · cases h
 
-/-- What a run of a place's elements is in a store: the array its path selects
-and its elements in it, no element twice. A run of a projected root is one of
-the elements that root's own reference captured. -/
+/-- The place a target's path names: the root's own for no path. -/
+def KnownAt (σ : StateSetting) (memo : List (String × Option Held)) (S : Store) (p : Place) (baseTy : σ.Ty)
+    (parent : Held) (path : SPath) (q0 : Place) : Prop :=
+  path = [] ∧ q0 = p ∨ path ≠ [] ∧ selectedPlace σ S (contentIndex memo) baseTy parent path = some q0
+
+theorem KnownAt.selected {memo : List (String × Option Held)} {S : Store} {p q0 : Place} {baseTy : σ.Ty}
+    {path : SPath} (h : KnownAt σ memo S p baseTy (.ref p) path q0) :
+    selectedPlace σ S (contentIndex memo) baseTy (.ref p) path = some q0 := by
+  rcases h with ⟨h1, h2⟩ | ⟨_, h2⟩
+  · rw [h1]
+    exact congrArg some h2.symm
+  · exact h2
+
+/-- What a place at or below the one a target's path names is in a store: one
+the root's version has at a path of its own. -/
+def PlaceBelow (memo : List (String × Option Held)) (S : Store) (proj : Option String) (p : Place)
+    (baseTy : σ.Ty) (t : RefTarget) (q : Place) : Prop :=
+  ∃ parent, parentIn memo proj p = some parent ∧
+    (∃ q0, KnownAt σ memo S p baseTy parent t.path q0 ∧ q0.covers q = true) ∧
+    ∀ r, ((⟨t.root, r, proj⟩ : RangeSource).versionPath (some p) (some parent) q).isSome = true
+
+/-- What a run of a place's elements is in a store: an array at or below the
+place its path names and its elements in it, no element twice. A run of a
+projected root is one of the elements that root's own reference captured. -/
 def RunAt (memo : List (String × Option Held)) (S : Store) (proj : Option String) (p : Place)
     (baseTy target : σ.Ty) (t : RefTarget) (b : Place) (es : List Place) : Prop :=
   es.Nodup ∧ (σ.element target).isSome = true ∧
     ∃ parent, parentIn memo proj p = some parent ∧
-      (t.path = [] ∧ b = p ∨ t.path ≠ [] ∧
-        selectedPlace σ S (contentIndex memo) baseTy parent t.path = some b) ∧
+      (∃ q0, KnownAt σ memo S p baseTy parent t.path q0 ∧ q0.covers b = true) ∧
       (proj = none → ∃ u, ownedAt S b = some u) ∧
       ∀ q ∈ es, b.covers q = true ∧ (t.path = [] ∨ proj = none) ∧
         ∀ r, ((⟨t.root, r, proj⟩ : RangeSource).relative (some p) (some parent) q).isSome = true
@@ -1713,18 +1944,20 @@ theorem run_held {t s : State σ} {v : SValuation} {entry S : Store} {tg : RefTa
     rw [hproj] at hpar
     have hpe : parent = .ref p := (Option.some.inj hpar).symm
     subst hpe
-    have hsel : selectedPlace σ S (contentIndex (evalAll σ v s)) baseTy (.ref p) tg.path = some b := by
-      rcases harr with ⟨hp0, hb⟩ | ⟨_, hb⟩
-      · rw [hp0]; exact congrArg some hb.symm
-      · exact hb
-    obtain ⟨V, r, ty', hV, hb, _, hat⟩ := version_at hw hver hty hproj hformal hread hcanon hsel hu
+    obtain ⟨q0, hk0, hcov⟩ := harr
+    obtain ⟨m, rfl⟩ := covers_split hcov
+    obtain ⟨u0, hu0, hat0⟩ := Option.bind_eq_some_iff.1 ((ownedAt_suffix S q0 m).symm.trans hu)
+    obtain ⟨V, r0, ty', hV, rfl, _, hr0⟩ := version_at hw hver hty hproj hformal hread hcanon hk0.selected hu0
+    have hat : V.at? (r0 ++ m) = some u := by
+      rw [rel_at?_append, hr0]
+      exact hat0
     refine ⟨V, hV, fun q hq => ?_⟩
     obtain ⟨k, hk⟩ := covers_split (hin q hq).1
-    refine ⟨r ++ k, ?_, ?_, fun hne h0 => hne ?_⟩
-    · rw [hk, hb]
+    refine ⟨r0 ++ m ++ k, ?_, ?_, fun hne h0 => hne ?_⟩
+    · rw [hk]
       dsimp only
-      rw [List.append_assoc]
-      exact relative_plain rfl p _ (r ++ k)
+      rw [List.append_assoc p.path, List.append_assoc p.path]
+      exact relative_plain rfl p _ (r0 ++ m ++ k)
     · rw [hk, ownedAt_suffix, hu, rel_at?_append, hat]
     · obtain ⟨_, h2⟩ := List.append_eq_nil_iff.1 h0
       rw [hk, h2, List.append_nil]
@@ -1739,31 +1972,7 @@ theorem run_held {t s : State σ} {v : SValuation} {entry S : Store} {tg : RefTa
     obtain ⟨_, h2, h3⟩ := hin q hq
     have hp0 : tg.path = [] := h2.resolve_right fun h => nomatch h
     rw [hp0] at hread
-    have hslots : ∀ (i : Nat) (q : Place), es0[i]? = some q → V.at? [i] = ownedAt S q := by
-      intro i q hq
-      have hP : (projectRange S es0).at? [i] = ownedAt S q := by rw [projectRange_get, hq]; rfl
-      rcases hag with rfl | ⟨hwf, hag⟩
-      · exact hP
-      · rcases hread with hwh | hread
-        · rw [hwf] at hwh; cases hwh
-        · obtain ⟨o, ho, hfollow⟩ := versionRead_follows
-            (matchIndex_agrees t s entry (evalAll σ v s) d) (hformal.trans hf) hread
-          cases follows_nil hfollow
-          obtain ⟨h1, _⟩ := hag [] ho
-          rw [observe_elements _ [] baseTy el _ hel, observe_elements _ [] baseTy el _ hel] at h1
-          have hlen := congrArg List.length h1
-          simp only [List.length_map, List.length_range] at hlen
-          have hlt : i < (projectRange S es0).partCount := by
-            rw [projectRange_count]
-            rcases Nat.lt_or_ge i es0.length with h | h
-            · exact h
-            · rw [List.getElem?_eq_none h] at hq
-              cases hq
-          have hlt' : i < V.partCount := by omega
-          have hg := congrArg (fun l => (l[i]?).map ObservedPart.value) h1
-          simp only [List.getElem?_map, List.getElem?_range hlt, List.getElem?_range hlt', Option.map_some,
-            Option.some.injEq] at hg
-          rw [← hg, hP]
+    have hslots := whole_slots hver hty hf hm hformal hread hh hV
     have hrel := h3 ref
     have hmem : ∃ j : Nat, es0[j]? = some q := by
       unfold RangeSource.relative at hrel
@@ -1799,6 +2008,25 @@ theorem element_slot {src : RangeSource} {S : Store} {idx : String → Option In
     exact he.symm
   · rw [rel_at?_append, hk, hc]
     exact hat
+
+/-- A path below a reference to one place, whose own place the version has at
+`k`. -/
+theorem placeAddress_of {src : RangeSource} {idx : String → Option Int} {base : Option Place}
+    {parent : Option Held} {q : Place} {ty : Option σ.Ty} {el ty' : σ.Ty} {V c : Owned} {k r : Path} {path : SPath}
+    (hk : src.versionPath base parent q = some k) (ht : ty.bind σ.referent = some el) (hc : V.at? k = some c)
+    (hw : walkPath σ idx c el path = some (r, ty')) :
+    src.placeAddress σ idx base parent q ty (some V) path = some (⟨q.root, q.path ++ r⟩, k ++ r) := by
+  cases path with
+  | nil =>
+    have hr0 : r = [] := by
+      simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at hw
+      exact hw.1.symm
+    subst hr0
+    rw [List.append_nil, List.append_nil]
+    exact placeAddress_whole hk ht hc
+  | cons t rest =>
+    simp [RangeSource.placeAddress, hk, ht, hc, hw]
+
 
 /-! ### States that only grow
 
@@ -2153,29 +2381,43 @@ theorem readVer_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = 
 
 /-! ### One leg of a selection
 
-`State.mapLeg` gives a referent read its value in one of six ways: the
+`State.mapLeg` gives a referent read its value in one of seven ways: the
 range's capture, for a read of its length alone; an input of its own; the
-range's projection of the root's version; a slot of a projected root's
-version; a read under a name of its own; and the version's shared read. The
+range's projection of the root's version; the place a saved reference has in
+the root's version; a slot of a projected root's version; a read under a name of its own; and the version's shared read. The
 lemmas below take the content of each from the store the read asks for, by
 the place the reference's one path names (`SourceAt`). -/
 
 /-- What a reference's one path names in a store: for a reference to one place
-the place its path selects, of the read's type, below its root or below an
-element of the run its parent refers to, and for a range the run. The check
-`targetAt` in the terms of one version's type. -/
+the place its path selects, of the read's type, below its root, a place a
+header saved, or one below what its parent refers to, an element of a run or
+one place; and for a range the run. The check `targetAt` in the terms of one
+version's type. -/
 def SourceAt (memo : List (String × Option Held)) (tyOf : String → Option σ.Ty) (S : Store) (proj : Option String)
     (p : Place) (baseTy target : σ.Ty) (t : RefTarget) : Held → Prop
   | .ref q _ =>
     (t.capture = .plain ∧ (∃ ty', pathTy σ baseTy t.path = some ty' ∧ σ.sameTy target ty' = true) ∧
       ∃ parent, parentIn memo proj p = some parent ∧
         selectedPlace σ S (contentIndex memo) baseTy parent t.path = some q) ∨
-    ∃ par below b es ks runTy, t.capture = .element par below ∧ contentIn memo par = some (.range b es ks) ∧
-      (tyOf par).bind σ.referent = some runTy ∧ RunAt memo S proj p baseTy runTy t b es ∧ b ≠ q ∧
-      (∃ ty', pathTy σ runTy below = some ty' ∧ σ.sameTy target ty' = true) ∧
-      selectedPlace σ S (contentIndex memo) runTy (.range b es ks) below = some q
+    (t.capture.isSaved = true ∧ t.capture.isRun = false ∧ PlaceBelow memo S proj p baseTy t q) ∨
+    ∃ par below held ty, t.capture = .element par below ∧ contentIn memo par = some held ∧
+      (tyOf par).bind σ.referent = some ty ∧
+      (∃ ty', pathTy σ ty below = some ty' ∧ σ.sameTy target ty' = true) ∧
+      selectedPlace σ S (contentIndex memo) ty held below = some q ∧
+      ((∃ b es ks, held = .range b es ks ∧ RunAt memo S proj p baseTy ty t b es ∧ b ≠ q) ∨
+        ∃ q' ks, held = .ref q' ks ∧ PlaceBelow memo S proj p baseTy t q')
   | .range b es _ => t.capture.isRun = true ∧ RunAt memo S proj p baseTy target t b es
   | .owned _ => False
+
+theorem SourceAt.ref_kind {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} {S : Store}
+    {proj : Option String} {p q : Place} {ks : List Place} {baseTy target : σ.Ty} {t : RefTarget}
+    (h : SourceAt memo tyOf S proj p baseTy target t (.ref q ks)) : t.capture.isRun = false := by
+  rcases h with ⟨h, _⟩ | ⟨_, h, _⟩ | ⟨_, _, _, _, h, _⟩
+  · rw [h]
+    rfl
+  · exact h
+  · rw [h]
+    rfl
 
 /-- The name a leg gives a read of a version. -/
 def legKey (t : State σ) (activation : Bool) (name ver : String) (path : SPath) : String :=
@@ -2308,11 +2550,12 @@ theorem versionRead_congr {t s : State σ} {f : String → String} {root : Strin
 
 /-- Why a leg may read a version: the version is the activation's entry
 version, a row or a clause covers the path, or the selection is a formal's
-own, whole. -/
+own, whole, and not a saved place. -/
 theorem known_cases {t : State σ} {m : ReadMap} {x ref : String} {tg : RefTarget} {atEntry activation : Bool}
     {ver : String} (h : t.knownSelection m x ref tg atEntry activation ver = true) :
     (activation = true ∧ atEntry = true ∧ ver = entryVerName tg.root ∧ (t.formal? tg.root).isSome = true) ∨
-      t.versionRead tg.root tg.path = true ∨ activation = true ∧ tg.path = [] ∧ tg.capture.below = [] := by
+      t.versionRead tg.root tg.path = true ∨
+      activation = true ∧ tg.path = [] ∧ (tg.capture == .plain || tg.capture.isRun) = true := by
   unfold State.knownSelection at h
   split at h
   · next hf => exact Or.inr (Or.inl (versionRead_none _ hf))
@@ -2324,7 +2567,7 @@ theorem known_cases {t : State σ} {m : ReadMap} {x ref : String} {tg : RefTarge
     · split at h
       · next hr => exact Or.inr (Or.inl hr)
       · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-        exact Or.inr (Or.inr ⟨h.1.1.1.1.1, h.1.1.2, h.1.2⟩)
+        exact Or.inr (Or.inr ⟨h.1.1.1.1.2, h.1.2, h.1.1.1.1.1⟩)
 
 theorem inRange_projection (hl : StateLaws σ) {ty : σ.Ty} (h : (σ.element ty).isSome = true) (w : Held) :
     inTypeRange σ w (σ.projectionTy ty) = true := by
@@ -2346,6 +2589,7 @@ structure LegSource (t s : State σ) (v : SValuation) (entry S : Store) (m : Rea
   version : VersionOf s (evalAll σ v s) entry S tg.root ver p whole
   type : s.tyOf ver = some baseTy
   capture : contentIn (evalAll σ v s) (t.canon ref) = some h
+  refTy : (s.tyOf (t.canon ref)).bind σ.referent = some target
   content : captureContents S h = some W
   source : SourceAt (evalAll σ v s) s.tyOf S (s.projectionOf tg.root) p baseTy target tg h
   typed : ∀ q ks, h = .ref q ks → typedHeld σ (.owned W) target = true
@@ -2361,6 +2605,83 @@ structure LegSource (t s : State σ) (v : SValuation) (entry S : Store) (m : Rea
       (tg.capture.isRun = true → (⟨tg.root, t.canon ref, s.projectionOf tg.root⟩ : RangeSource).contents (v.place tg.root)
         ((s.projectionOf tg.root).bind (contentIn (evalAll σ v s))) (some h)
         (contentValue (evalAll σ v s) ver) = some W')
+
+/-- What a version holds at a place below the one its target's path names,
+where the read of that path is known. -/
+theorem saved_place {t s : State σ} {v : SValuation} {entry S : Store} {root ver ref : String} {p q q0 : Place}
+    {parent : Held} {path : SPath} {whole : Bool} {baseTy : σ.Ty} {u : Owned} (hw : s.WellFormed = true)
+    (hver : VersionOf s (evalAll σ v s) entry S root ver p whole) (hty : s.tyOf ver = some baseTy)
+    (hformal : t.formal? root = s.formal? root) (hread : whole = true ∨ t.versionRead root path = true)
+    (hcanon : ∀ y ∈ path.subscripts, t.canon y = y ∧ t.node? y = s.node? y)
+    (hbase : ∀ c, s.projectionOf root = some c → (s.tyOf c).bind σ.referent = some baseTy)
+    (hpar : parentIn (evalAll σ v s) (s.projectionOf root) p = some parent)
+    (hk0 : KnownAt σ (evalAll σ v s) S p baseTy parent path q0) (hcov : q0.covers q = true)
+    (hin : ((⟨root, ref, s.projectionOf root⟩ : RangeSource).versionPath (some p) (some parent) q).isSome = true)
+    (hu : ownedAt S q = some u) :
+    ∃ V k, contentValue (evalAll σ v s) ver = some V ∧
+      (⟨root, ref, s.projectionOf root⟩ : RangeSource).versionPath (some p)
+        ((s.projectionOf root).bind (contentIn (evalAll σ v s))) q = some k ∧ V.at? k = some u := by
+  obtain ⟨m, rfl⟩ := covers_split hcov
+  obtain ⟨u0, hu0, hat0⟩ := Option.bind_eq_some_iff.1 ((ownedAt_suffix S q0 m).symm.trans hu)
+  cases hproj : s.projectionOf root with
+  | none =>
+    rw [hproj] at hpar
+    have hpe : parent = .ref p := (Option.some.inj hpar).symm
+    subst hpe
+    obtain ⟨V, r, _, hV, hq0, _, hat⟩ := version_at hw hver hty hproj hformal hread hcanon hk0.selected hu0
+    subst hq0
+    refine ⟨V, r ++ m, hV, ?_, ?_⟩
+    · have h1 := relative_plain (src := ⟨root, ref, none⟩) rfl p none (r ++ m)
+      rw [← List.append_assoc] at h1
+      exact h1
+    · rw [rel_at?_append, hat]
+      exact hat0
+  | some c =>
+    obtain ⟨d, hf, hm, rfl⟩ := projection_formal hproj
+    have hr := hbase _ hproj
+    rw [hproj] at hpar hin
+    obtain ⟨es, ks, el, V, hh, hn, hel, hV, _⟩ := versionOf_projected hver hf hm hty
+    have hap := versionOf_apart hver hf hh
+    change contentIn (evalAll σ v s) d.capture = some parent at hpar
+    rw [hh] at hpar
+    cases hpar
+    obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 hin
+    have hk' : (⟨root, ref, some d.capture⟩ : RangeSource).versionPath (some p)
+        ((some d.capture).bind (contentIn (evalAll σ v s))) ⟨q0.root, q0.path ++ m⟩ = some k := by
+      show RangeSource.versionPath _ _ (contentIn (evalAll σ v s) d.capture) _ = _
+      rw [hh]
+      exact hk
+    refine ⟨V, k, hV, hk', ?_⟩
+    obtain ⟨b', es', ks', i, e, tail, he1, hei, rfl, hq⟩ := versionPath_lands hk
+    cases he1
+    rcases hk0 with ⟨hp0, rfl⟩ | ⟨_, hsel⟩
+    · rw [hp0] at hread
+      rw [at_cons, whole_slots hver hty hf hm hformal hread hh hV i e hei]
+      rw [hq, ownedAt_suffix] at hu
+      exact hu
+    · obtain ⟨V', r, hV', haddr, hat⟩ := version_slot (ref := d.capture) (base := some p) hw hver hty hf hm hformal
+        hread hcanon hh hr hsel hu0
+      rw [hV] at hV'
+      cases hV'
+      obtain ⟨x, rest, z, e', c, r', ty', _, _, _, he', hc, _, hat', hq0⟩ := address_slot rfl hn hr hel haddr hat
+      subst hq0
+      have hlt : z.toNat = i := by
+        refine placesApart_index hap he' hei (q := ⟨e'.root, e'.path ++ r' ++ m⟩) ?_ ?_
+        · rw [List.append_assoc]
+          exact covers_append e' (r' ++ m)
+        · have hq' : (⟨e'.root, e'.path ++ r' ++ m⟩ : Place) = ⟨e.root, e.path ++ tail⟩ := hq
+          rw [hq']
+          exact covers_append e tail
+      subst hlt
+      rw [he'] at hei
+      cases hei
+      have hpath : e.path ++ r' ++ m = e.path ++ tail := congrArg Place.path hq
+      rw [List.append_assoc] at hpath
+      have htail := List.append_cancel_left hpath
+      rw [at_cons, hc, ← htail]
+      show c.at? (r' ++ m) = some u
+      rw [rel_at?_append, hat']
+      exact hat0
 
 /-- What a version holds at the place a plain path names. -/
 theorem LegSource.at_place {t s : State σ} {v : SValuation} {entry S : Store} {m : ReadMap} {x ref : String}
@@ -2406,8 +2727,7 @@ theorem LegSource.projected {t s : State σ} {v : SValuation} {entry S : Store} 
   have hcont := hs.content
   cases h with
   | owned _ => exact hsrc.elim
-  | ref _ =>
-    rcases hsrc with ⟨h, _⟩ | ⟨_, _, _, _, _, _, h, _⟩ <;> (rw [h] at hcap; exact absurd hcap Bool.false_ne_true)
+  | ref _ => rw [hsrc.ref_kind] at hcap; cases hcap
   | range b es =>
     have hW : W = projectRange S es := (Option.some.inj hcont).symm
     obtain ⟨V, hV, hq⟩ := run_held hw hs.version hs.type (h0.kept.formal? _).symm hread
@@ -2444,9 +2764,7 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
   unfold State.mapLeg at hg hown ⊢
   dsimp only at hg hown ⊢
   generalize (if activation = true then t.readKey ver tg.path else t.unused name) = key at hk hg hown ⊢
-  have single : ∀ q ks, h = .ref q ks → tg.capture.isRun = false := by
-    rintro q ks rfl
-    rcases hs.source with ⟨h, _⟩ | ⟨_, _, _, _, _, _, h, _⟩ <;> (rw [h]; rfl)
+
   split at hg
   · next c1 =>
     rw [ite_eq_left c1]
@@ -2489,7 +2807,7 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
         have hsrc := hs.source
         cases h with
         | owned _ => exact hsrc.elim
-        | ref q ks => rw [single q ks rfl] at hc; cases hc
+        | ref q => rw [hsrc.ref_kind] at hc; cases hc
         | range _ _ => exact hsrc.2.2.1
       exact inRange_projection hl hel _
     · next hc =>
@@ -2515,7 +2833,7 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
       have hsrc := hs.source
       cases h with
       | owned _ => exact hsrc.elim
-      | ref q ks => rw [single q ks rfl] at c4; cases c4
+      | ref q => rw [hsrc.ref_kind] at c4; cases c4
       | range _ _ => exact hsrc.2.2.1
     rw [ite_eq_left c4]
     have hr : inTypeRange σ (.owned W') (σ.projectionTy target) = true := inRange_projection hl hel _
@@ -2530,6 +2848,70 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
   have hrunf : tg.capture.isRun = false := by simpa using c4
   have hty : (if tg.capture.isRun = true then σ.projectionTy target else target) = target := ite_eq_right c4
   rw [hty]
+  split at hg
+  · next c5 =>
+    rw [ite_eq_left c5]
+    have hnp : tg.capture ≠ .plain := by simpa using c5
+    have hsrc := hs.source
+    cases h with
+    | owned _ => exact hsrc.elim
+    | range _ _ => exact absurd hsrc.1 c4
+    | ref q ks =>
+    have hread : hs.whole = true ∨ t.versionRead tg.root tg.path = true := by
+      rcases known_cases hknown with ⟨h1, h2, h3, h4⟩ | h1 | ⟨_, _, h1⟩
+      · exact Or.inl (hs.entered h1 h2 h3 h4)
+      · exact Or.inr h1
+      · rcases Bool.or_eq_true_iff.1 h1 with h1 | h1
+        · exact absurd (beq_iff_eq.1 h1) hnp
+        · exact absurd h1 c4
+    have hcan : ∀ y ∈ tg.path.subscripts, t.canon y = y ∧ t.node? y = s.node? y :=
+      fun y hy => ⟨h0.canon_self hw (hs.reads y hy), (h0.node? hw (hs.reads y hy)).symm⟩
+    refine ⟨fun _ hf => Or.inl (by rwa [addNode_facts] at hf), fun y hy => Or.inr ⟨W, Or.inl rfl, ?_⟩⟩
+    cases hy
+    have hu : ownedAt S q = some W := hs.content
+    have hmem := addNode_mem (unused_apart t _ []).2.1 hg
+    refine holds1_of_node hw hmem rfl ?_ (inTypeRange_of_typedHeld (hs.typed q ks rfl))
+    rcases hsrc with ⟨hp, _⟩ | ⟨hsv, _, parent, hpar, ⟨q0, hk0, hcov⟩, hin⟩ |
+        ⟨par, below, held, srcTy, hcap, hheld, hsrcTy, _, hsel, hdisj⟩
+    · exact absurd hp hnp
+    · obtain ⟨V, k, hV, hk, hat⟩ := saved_place (ref := t.canon ref) hw hs.version hs.type hformt hread hcan
+        (fun c hc => (hs.base c hc).2) hpar hk0 hcov (hin _) hu
+      have hsb : tg.capture.source ref = ref ∧ tg.capture.below = [] := by
+        cases hc : tg.capture with
+        | saved _ => exact ⟨rfl, rfl⟩
+        | _ => rw [hc] at hsv; cases hsv
+      have hsrc : t.rangeSource tg.root ref = ⟨tg.root, t.canon ref, s.projectionOf tg.root⟩ := by
+        unfold State.rangeSource
+        rw [hprojt]
+      rw [hsb.1, hsb.2, hsrc]
+      simp only [nodeContent, RangeSource.read, hV, hs.place, Option.bind_eq_bind, Option.bind_some, hs.capture,
+        RangeSource.address, placeAddress_whole hk hs.refTy hat, hat, Option.map_some]
+    · have hself : t.canon par = par := h0.canon_self hw (hs.taken par (by
+        rw [hcap]
+        exact List.mem_append_right _ List.mem_cons_self))
+      have hsrc : t.rangeSource tg.root (tg.capture.source ref) = ⟨tg.root, par, s.projectionOf tg.root⟩ := by
+        rw [hcap]
+        show (⟨tg.root, t.canon par, t.projectionOf tg.root⟩ : RangeSource) = _
+        rw [hself, hprojt]
+      have hbelow : tg.capture.below = below := by rw [hcap]; rfl
+      rw [hsrc, hbelow]
+      rcases hdisj with ⟨b, es, ks', rfl, hrun, hne⟩ | ⟨q', ks', rfl, parent, hpar, ⟨q0, hk0, hcov⟩, hin⟩
+      · obtain ⟨V, hV, hq⟩ := run_held hw hs.version hs.type hformt hread hcan hrun par
+        obtain ⟨k, haddr, hat⟩ := element_slot (src := ⟨tg.root, par, s.projectionOf tg.root⟩)
+          (refTy := s.tyOf par) hsrcTy hsel hne hu hq
+        simp only [nodeContent, RangeSource.read, hV, hs.place, Option.bind_eq_bind, Option.bind_some, hheld, haddr,
+          hat, Option.map_some]
+      · obtain ⟨c, r, ty', hc, rfl, hwalk, hcr⟩ := selected_ref hsel hu
+        obtain ⟨V, k, hV, hk, hat⟩ := saved_place (ref := par) hw hs.version hs.type hformt hread hcan
+          (fun c hc => (hs.base c hc).2) hpar hk0 hcov (hin _) hc
+        have hkr : V.at? (k ++ r) = some W := by
+          rw [rel_at?_append, hat]
+          exact hcr
+        simp only [nodeContent, RangeSource.read, hV, hs.place, Option.bind_eq_bind, Option.bind_some, hheld,
+          RangeSource.address, placeAddress_of hk hsrcTy hat hwalk, hkr, Option.map_some]
+  next c5 =>
+  rw [ite_eq_right c5]
+  have hcap : tg.capture = .plain := by simpa using c5
   have hsrc := hs.source
   cases h with
   | owned _ => exact hsrc.elim
@@ -2540,64 +2922,27 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
   have hcan : ∀ y ∈ tg.path.subscripts, t.canon y = y ∧ t.node? y = s.node? y :=
     fun y hy => ⟨h0.canon_self hw (hs.reads y hy), (h0.node? hw (hs.reads y hy)).symm⟩
   have hread : (hs.whole = true ∨ t.versionRead tg.root tg.path = true) ∨
-      activation = true ∧ tg.path = [] ∧ tg.capture.below = [] ∧ hs.whole = false ∧
-        t.versionRead tg.root tg.path = false := by
+      activation = true ∧ tg.path = [] ∧ hs.whole = false ∧ t.versionRead tg.root tg.path = false := by
     cases hwh : hs.whole with
     | true => exact Or.inl (Or.inl rfl)
     | false =>
       cases hr : t.versionRead tg.root tg.path with
       | true => exact Or.inl (Or.inr rfl)
       | false =>
-        rcases known_cases hknown with ⟨h1, h2, h3, h4⟩ | h1 | ⟨h1, h2, h3⟩
+        rcases known_cases hknown with ⟨h1, h2, h3, h4⟩ | h1 | ⟨h1, h2, _⟩
         · rw [hs.entered h1 h2 h3 h4] at hwh; cases hwh
         · rw [hr] at h1; cases h1
-        · exact Or.inr ⟨h1, h2, h3, rfl, rfl⟩
-  split at hg
-  · next c6 =>
-    rw [ite_eq_left c6]
-    refine ⟨fun _ hf => Or.inl (by rwa [addNode_facts] at hf), fun y hy => Or.inr ⟨W, Or.inl rfl, ?_⟩⟩
-    cases hy
-    have hmem := addNode_mem (unused_apart t _ []).2.1 hg
-    rcases hsrc with ⟨h, _⟩ | ⟨par, below, b, es, ks, runTy, hcap, hheld, hrunTy, hrun, hne, _, hsel⟩
-    · rw [h] at c6
-      exact absurd c6 (by simp)
-    have hread' : hs.whole = true ∨ t.versionRead tg.root tg.path = true := by
-      rcases hread with h | ⟨_, _, h, _⟩
-      · exact h
-      · rw [hcap] at h
-        have h' : below = [] := h
-        rw [h'] at hsel
-        simp [selectedPlace] at hsel
-    obtain ⟨V, hV, hq⟩ := run_held hw hs.version hs.type hformt hread' hcan hrun par
-    obtain ⟨k, haddr, hat⟩ := element_slot (src := ⟨tg.root, par, s.projectionOf tg.root⟩)
-      (refTy := s.tyOf par) hrunTy hsel hne hu hq
-    refine holds1_of_node hw hmem rfl ?_ hrange
-    have hself : t.canon par = par := h0.canon_self hw (hs.taken par (by
-      rw [hcap]
-      exact List.mem_append_right _ List.mem_cons_self))
-    have hsrc : t.rangeSource tg.root (tg.capture.source ref) = ⟨tg.root, par, s.projectionOf tg.root⟩ := by
-      rw [hcap]
-      show (⟨tg.root, t.canon par, t.projectionOf tg.root⟩ : RangeSource) = _
-      rw [hself, hprojt]
-    have hbelow : tg.capture.below = below := by rw [hcap]; rfl
-    rw [hsrc, hbelow]
-    simp only [nodeContent, RangeSource.read, hV, hs.place, Option.bind_eq_bind, Option.bind_some, hheld, haddr, hat,
-      Option.map_some]
-  next c6 =>
-  rw [ite_eq_right c6]
-  have hcap : tg.capture = .plain := by simpa using c6
+        · exact Or.inr ⟨h1, h2, rfl, rfl⟩
   have hsrc : (∃ ty', pathTy σ hs.baseTy tg.path = some ty' ∧ σ.sameTy target ty' = true) ∧
       ∃ parent, parentIn (evalAll σ v s) (s.projectionOf tg.root) hs.p = some parent ∧
         selectedPlace σ S (contentIndex (evalAll σ v s)) hs.baseTy parent tg.path = some q := by
-    rcases hsrc with ⟨_, h⟩ | ⟨_, _, _, _, _, _, h, _⟩
+    rcases hsrc with ⟨_, h⟩ | ⟨h, _⟩ | ⟨_, _, _, _, h, _⟩
     · exact h
+    · rw [hcap] at h; cases h
     · rw [hcap] at h; cases h
   obtain ⟨⟨ty', hpt, hsame⟩, parent, hpar, hsel⟩ := hsrc
   have ht' : ty' = target := (hl.same_ty _ _ hsame).symm
   subst ht'
-  replace hread : (hs.whole = true ∨ t.versionRead tg.root tg.path = true) ∨
-      activation = true ∧ tg.path = [] ∧ hs.whole = false ∧ t.versionRead tg.root tg.path = false :=
-    hread.imp id fun h => ⟨h.1, h.2.1, h.2.2.2⟩
   split at hg
   · next base hbase =>
     simp only
@@ -2637,8 +2982,8 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
   have hpe : parent = .ref hs.p := (Option.some.inj hpar).symm
   subst hpe
   split at hg
-  · next c5 =>
-    rw [ite_eq_left c5]
+  · next c6 =>
+    rw [ite_eq_left c6]
     refine ⟨fun _ hf => Or.inl (by rwa [addNode_facts] at hf), fun y hy => Or.inr ?_⟩
     cases hy
     have hmem := addNode_mem (unused_apart t _ []).2.1 hg
@@ -2647,13 +2992,13 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
       exact ⟨W, Or.inl rfl, holds1_of_node hw hmem rfl (readContent_of hV hs.type hwalk hat) hrange⟩
     · obtain ⟨W', hP, hc, _⟩ := hs.own h1 h2 h3 h4 hknown
       exact ⟨W', Or.inr hP, holds1_of_node hw hmem rfl (hc hrunf).1 (hc hrunf).2⟩
-  next c5 =>
-  rw [ite_eq_right c5]
+  next c6 =>
+  rw [ite_eq_right c6]
   have hread' : hs.whole = true ∨ t.versionRead tg.root tg.path = true := by
-    simp only [Bool.and_eq_true, not_and, Bool.not_eq_true', Bool.not_eq_false] at c5
+    simp only [Bool.and_eq_true, not_and, Bool.not_eq_true', Bool.not_eq_false] at c6
     cases hf : t.formal? tg.root with
     | none => exact Or.inr (versionRead_none _ hf)
-    | some d => exact Or.inr (c5 (by rw [hf]; rfl))
+    | some d => exact Or.inr (c6 (by rw [hf]; rfl))
   obtain ⟨V, r, ty1, hV, _, hwalk, hat⟩ := hs.at_place hw h0 hread' hbase' hsel hu
   obtain ⟨h1, h2⟩ := readVer_value hl hw hg hk hver hs.reads (ty := ty') (by
     rw [hs.type]
@@ -2834,7 +3179,7 @@ theorem leg_holds (hl : StateLaws σ) {t t1 s : State σ} (hw : s.WellFormed = t
     obtain ⟨h3, h4⟩ := mapLeg_value hl hw h1 hg hown hin h2
     refine ⟨h3, fun y hy => ?_⟩
     rcases h4 y hy with ⟨h5, h6⟩ | h5
-    · exact Or.inl ⟨by simpa using h5, h6⟩
+    · exact Or.inl ⟨h5, h6⟩
     · exact Or.inr h5
 
 /-! ### The length of a run
@@ -3630,36 +3975,59 @@ theorem selectedPlace_congr {S : Store} {idx idx' : String → Option Int} {ty :
         dsimp only
         simp only [hx, hr]
 
+theorem leadsTo_covers {c : Capture} {q0 b : Place} (h : c.leadsTo q0 b = true) : q0.covers b = true := by
+  unfold Capture.leadsTo at h
+  split at h <;> first
+    | exact h
+    | (have he : q0 = b := by simpa using h
+       subst he
+       have h1 := covers_append q0 []
+       rw [List.append_nil] at h1
+       exact h1)
+
+theorem option_any_mono {α : Type} {f g : α → Bool} (h : ∀ x, f x = true → g x = true) :
+    ∀ {o : Option α}, o.any f = true → o.any g = true
+  | none, ho => ho
+  | some x, ho => h x ho
+
+theorem knownAt_of {idx : String → Option Int} {memo' : List (String × Option Held)} {S : Store} {p b : Place} {baseTy : σ.Ty}
+    {parent : Held} {path : SPath} (hmemo : ∀ y ∈ path.subscripts, idx y = contentIndex memo' y)
+    (h : (if path.isEmpty then some p else selectedPlace σ S idx baseTy parent path).any (·.covers b) =
+      true) : ∃ q0, KnownAt σ memo' S p baseTy parent path q0 ∧ q0.covers b = true := by
+  by_cases he : path = []
+  · subst he
+    exact ⟨p, Or.inl ⟨rfl, rfl⟩, h⟩
+  · have he' : ¬ path.isEmpty = true := fun h => he (List.isEmpty_iff.1 h)
+    rw [ite_eq_right he'] at h
+    cases hs : selectedPlace σ S idx baseTy parent path with
+    | none => rw [hs] at h; cases h
+    | some q0 =>
+      rw [hs] at h
+      exact ⟨q0, Or.inr ⟨he, (selectedPlace_congr hmemo).symm.trans hs⟩, h⟩
+
 /-- `RunAt` from the check `targetAt` makes of a run. -/
 theorem runAt_of {memo : List (String × Option Held)} {idx : String → Option Int} {S : Store} {proj : Option String}
     {p b : Place} {parent : Held} {baseTy target : σ.Ty} {tg : RefTarget} {es : List Place} {r0 : String}
     (hmemo : ∀ y ∈ tg.path.subscripts, idx y = contentIndex memo y) (hpar : parentIn memo proj p = some parent)
     (h : (decide es.Nodup && (σ.element target).isSome &&
-      (if tg.path.isEmpty then some p else selectedPlace σ S idx baseTy parent tg.path) == some b &&
+      (if tg.path.isEmpty then some p else selectedPlace σ S idx baseTy parent tg.path).any (tg.capture.leadsTo · b) &&
       (proj.isSome || (ownedAt S b).isSome) &&
       es.all fun q => b.covers q && (tg.path.isEmpty || proj.isNone) &&
         ((⟨tg.root, r0, proj⟩ : RangeSource).relative (some p) (some parent) q).isSome) = true) :
     RunAt memo S proj p baseTy target tg b es := by
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
   obtain ⟨⟨⟨⟨h2, h3⟩, h4⟩, h5⟩, h6⟩ := h
   have hheld : proj = none → ∃ u, ownedAt S b = some u := by
     intro hn
     rw [hn] at h5
     exact Option.isSome_iff_exists.1 (show (ownedAt S b).isSome = true from h5)
-  refine ⟨h2, h3, parent, hpar, ?_, hheld, fun q hq => ?_⟩
-  · by_cases he : tg.path = []
-    · have h4' : some p = some b := by
-        rw [← h4, he]
-        rfl
-      exact Or.inl ⟨he, (Option.some.inj h4').symm⟩
-    · have he' : ¬ tg.path.isEmpty = true := fun h => he (List.isEmpty_iff.1 h)
-      rw [ite_eq_right he'] at h4
-      exact Or.inr ⟨he, (selectedPlace_congr hmemo).symm.trans h4⟩
-  · obtain ⟨⟨h7, h8⟩, h9⟩ := h6 q hq
-    refine ⟨h7, ?_, fun r => h9⟩
-    rcases Bool.or_eq_true_iff.1 h8 with h | h
-    · exact Or.inl (List.isEmpty_iff.1 h)
-    · exact Or.inr (Option.isNone_iff_eq_none.1 h)
+  refine ⟨h2, h3, parent, hpar, knownAt_of hmemo (option_any_mono (fun _ => leadsTo_covers) h4), hheld,
+    fun q hq => ?_⟩
+  obtain ⟨⟨h7, h8⟩, h9⟩ := h6 q hq
+  refine ⟨h7, ?_, fun r => h9⟩
+  rcases Bool.or_eq_true_iff.1 h8 with h | h
+  · exact Or.inl (List.isEmpty_iff.1 h)
+  · exact Or.inr (Option.isNone_iff_eq_none.1 h)
 
 /-- `targetAt` in the terms `SourceAt` uses, in the contents of any state that
 agrees on what the path reads. -/
@@ -3709,50 +4077,73 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
       cases hpt : pathTy σ baseTy tg.path with
       | none => rw [hpt] at h2; cases h2
       | some ty' => rw [hpt] at h2; exact ⟨ty', rfl, h2⟩
-    · cases hrun : contentIn (evalAll σ v t) (tg.capture.source "") with
-      | none => simp [hp, hr, hv, hty, hb, hpl, hrun] at ha
-      | some g =>
-      cases g with
-      | owned _ => simp [hp, hr, hv, hty, hb, hpl, hrun] at ha
-      | ref _ => simp [hp, hr, hv, hty, hb, hpl, hrun] at ha
-      | range b es ks =>
-      cases hrt : (t.tyOf (tg.capture.source "")).bind σ.referent with
-      | none => simp [hp, hr, hv, hty, hb, hpl, hrun, hrt] at ha
-      | some runTy =>
-      have ha' : ((decide es.Nodup && (σ.element runTy).isSome &&
+    cases hsv : tg.capture.isSaved with
+    | true =>
+      have ha' : (!tg.capture.isRun &&
           (if tg.path.isEmpty then some p
-            else selectedPlace σ S (contentIndex (evalAll σ v t)) baseTy parent tg.path) == some b &&
-          (proj.isSome || (ownedAt S b).isSome) &&
-          es.all fun q => b.covers q && (tg.path.isEmpty || proj.isNone) &&
-            ((⟨tg.root, t.canon "", proj⟩ : RangeSource).relative (some p) (some parent) q).isSome) &&
-          b != q && (pathTy σ runTy tg.capture.below).any (σ.sameTy target) &&
-          selectedPlace σ S (contentIndex (evalAll σ v t)) runTy (.range b es ks) tg.capture.below == some q) =
-          true := by
-        simpa [hp, hr, hv, hty, hb, hpl, hrun, hrt] using ha
-      rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at ha'
-      obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := ha'
+            else selectedPlace σ S (contentIndex (evalAll σ v t)) baseTy parent tg.path).any (·.covers q) &&
+          ((⟨tg.root, t.canon "", proj⟩ : RangeSource).versionPath (some p) (some parent) q).isSome) = true := by
+        simpa [hp, hr, hv, hty, hb, hpl, hsv] using ha
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha'
+      obtain ⟨⟨h1, h2⟩, h3⟩ := ha'
+      exact Or.inr (Or.inl ⟨hsv, h1, parent, hpar, knownAt_of hmemo h2, fun r => h3⟩)
+    | false =>
       cases hc : tg.capture with
       | plain => exact absurd hc hpl
+      | saved _ => rw [hc] at hsv; cases hsv
       | element par below =>
-        rw [hc] at hrun hrt h3 h4 htaken
+        cases hrt : (t.tyOf par).bind σ.referent with
+        | none => simp [hp, hr, hv, hty, hb, hc, hrt, Capture.isSaved] at ha
+        | some srcTy =>
+        cases hrun : contentIn (evalAll σ v t) par with
+        | none => simp [hp, hr, hv, hty, hb, hc, hrun, hrt, Capture.isSaved] at ha
+        | some g =>
+        have ha' : ((pathTy σ srcTy below).any (σ.sameTy target) &&
+            selectedPlace σ S (contentIndex (evalAll σ v t)) srcTy g below == some q &&
+            (match (generalizing := false) g with
+              | .range b es _ => (decide es.Nodup && (σ.element srcTy).isSome &&
+                  (if tg.path.isEmpty then some p
+                    else selectedPlace σ S (contentIndex (evalAll σ v t)) baseTy parent tg.path).any
+                      ((Capture.element par below).leadsTo · b) &&
+                  (proj.isSome || (ownedAt S b).isSome) &&
+                  es.all fun q => b.covers q && (tg.path.isEmpty || proj.isNone) &&
+                    ((⟨tg.root, t.canon "", proj⟩ : RangeSource).relative (some p) (some parent) q).isSome) && b != q
+              | .ref q' _ => (if tg.path.isEmpty then some p
+                    else selectedPlace σ S (contentIndex (evalAll σ v t)) baseTy parent tg.path).any (·.covers q') &&
+                  ((⟨tg.root, t.canon "", proj⟩ : RangeSource).versionPath (some p) (some parent) q').isSome
+              | _ => false)) = true := by
+          cases g <;> simp [hp, hr, hv, hty, hb, hc, hrun, hrt, Capture.isSaved] at ha ⊢ <;> exact ha
+        rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at ha'
+        obtain ⟨⟨h1, h2⟩, h3⟩ := ha'
+        have hdisj : (∃ b es ks, g = .range b es ks ∧ RunAt memo S proj p baseTy srcTy tg b es ∧ b ≠ q) ∨
+            ∃ q' ks, g = .ref q' ks ∧ PlaceBelow memo S proj p baseTy tg q' := by
+          cases g with
+          | owned _ => cases h3
+          | ref q' ks =>
+            obtain ⟨h4, h5⟩ := Bool.and_eq_true_iff.1 h3
+            exact Or.inr ⟨q', ks, rfl, parent, hpar, knownAt_of hmemo h4, fun r => h5⟩
+          | range b es ks =>
+            obtain ⟨h4, h5⟩ := Bool.and_eq_true_iff.1 h3
+            rw [← hc] at h4
+            exact Or.inl ⟨b, es, ks, rfl, runAt_of hmemo hpar h4, bne_iff_ne.1 h5⟩
+        rw [hc] at htaken
         have hself := htaken par (List.mem_append_right _ List.mem_cons_self)
         have hbelow : ∀ y ∈ SPath.subscripts below,
             contentIndex (evalAll σ v t) y = contentIndex memo y := fun y hy => by
           unfold contentIndex contentValue
           rw [(htaken y (List.mem_append_left _ hy)).1]
-        refine Or.inr ⟨par, below, b, es, ks, runTy, hc, hself.1.symm.trans hrun, ?_, runAt_of hmemo hpar h1, h2, ?_,
-          (selectedPlace_congr hbelow).symm.trans h4⟩
+        refine Or.inr (Or.inr ⟨par, below, g, srcTy, hc, hself.1.symm.trans hrun, ?_, ?_,
+          (selectedPlace_congr hbelow).symm.trans h2, hdisj⟩)
         · rw [← hself.2]
           exact hrt
-        · have h3' : (pathTy σ runTy below).any (σ.sameTy target) = true := h3
-          cases hpt : pathTy σ runTy below with
-          | none => rw [hpt] at h3'; cases h3'
-          | some ty' => rw [hpt] at h3'; exact ⟨ty', rfl, h3'⟩
-      | _ => simp [hc, Capture.below, selectedPlace] at h4
+        · cases hpt : pathTy σ srcTy below with
+          | none => rw [hpt] at h1; cases h1
+          | some ty' => rw [hpt] at h1; exact ⟨ty', rfl, h1⟩
+      | _ => simp [hp, hr, hv, hty, hb, hc, Capture.isSaved] at ha
   | range b es =>
     have ha' : (tg.capture.isRun && (decide es.Nodup && (σ.element target).isSome &&
         (if tg.path.isEmpty then some p
-          else selectedPlace σ S (contentIndex (evalAll σ v t)) baseTy parent tg.path) == some b &&
+          else selectedPlace σ S (contentIndex (evalAll σ v t)) baseTy parent tg.path).any (tg.capture.leadsTo · b) &&
         (proj.isSome || (ownedAt S b).isSome) &&
         es.all fun q => b.covers q && (tg.path.isEmpty || proj.isNone) &&
           ((⟨tg.root, t.canon "", proj⟩ : RangeSource).relative (some p) (some parent) q).isSome)) = true := by
@@ -4041,7 +4432,8 @@ theorem kind_of_source {memo : List (String × Option Held)} {tyOf : String → 
   | owned _ => cases hs
   | ref q =>
     refine ⟨fun hc => ?_, ?_⟩
-    · rcases hs with ⟨h, _⟩ | ⟨_, _, _, _, _, _, h, _⟩ <;> (rw [h] at hc; exact absurd hc Bool.false_ne_true)
+    · rw [hs.ref_kind] at hc
+      cases hc
     · rintro ⟨_, _, _, he⟩
       cases he
   | range b es ks => exact ⟨fun _ => ⟨b, es, ks, rfl⟩, fun _ => hs.1⟩

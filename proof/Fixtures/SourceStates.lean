@@ -225,6 +225,26 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
 def srcCode (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) : SrcCode (sourceStateSettingOf d) :=
   Kernel.srcCode params (sourceParams src fis d) src
 
+/-- What fails of the headers' summaries in the final states [REF-1]: each
+holder of a header whose reference, in the entering input or a next-header
+input that is not contradictory, has no location, or one that would change
+the header's. The locations below a header's own reference are those the
+headers of its function give. A function whose headers' summaries did not
+settle is reported too. -/
+def summaryGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (State σ)) : List String :=
+  let headers := c.table.filterMap fun (q, i) => match i with
+    | .header e acts h => some (q, (e, acts), h)
+    | _ => none
+  c.unsettled.map (s!"{·}: its headers' summaries do not settle") ++ headers.flatMap fun (q, entering, h) =>
+    let known := fun choice => headers.findSome? fun (p, _, g) => if p.fn == q.fn then g.locOf choice else none
+    let inputs := (entering :: (c.nexts.lookup q).getD []).filterMap fun (p, acts) =>
+      (states p).map (·.applyAll acts)
+    (inputs.filter fun st => !basisContradictory σ st).flatMap fun st =>
+      h.summaries.filterMap fun (r, ls) =>
+        let given := (st.rootVer r).toList.flatMap (st.locations known)
+        if !given.isEmpty && given.foldl joinLoc ls == ls then none
+        else some s!"{q.fn} at {q.pos}: the header does not describe an input's {r}"
+
 instance : Hashable SourcePt := ⟨fun p => hash (SPt.of p)⟩
 
 /-- Every point's state, by part L8's rules with the one derivation. -/

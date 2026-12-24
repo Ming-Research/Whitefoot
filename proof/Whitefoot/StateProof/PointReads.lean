@@ -308,6 +308,7 @@ theorem point_leg (C : AroundPoint st s v a)
         version := hversion.1
         type := hversion.2
         capture := by rw [hself]; exact hcn
+        refTy := by rw [hself]; exact hrt
         content := hW
         source := hSA
         typed := htyped
