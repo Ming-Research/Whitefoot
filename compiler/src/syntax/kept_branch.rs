@@ -94,6 +94,16 @@ pub(crate) fn left(view: &SyntaxView<'_>, link: NodeId, keep: bool, unreachable:
     Ok(left)
 }
 
+/// The link of the conditional at `node`: `node`, or the value `if` that is
+/// the initializer of the `let` there.
+pub(crate) fn link_of(view: &SyntaxView<'_>, node: NodeId) -> Answer<NodeId> {
+    if view.production(node)? != Production::LetStmt {
+        return Ok(node);
+    }
+    view.first_child_with(node, Production::ValueIf)?
+        .ok_or(SyntaxViewFailure::InvalidCanonicalTree)
+}
+
 /// Whether `link` follows another link in its chain.
 pub(crate) fn is_later(view: &SyntaxView<'_>, link: NodeId) -> Answer<bool> {
     Ok(matches!(

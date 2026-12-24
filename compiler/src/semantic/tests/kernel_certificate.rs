@@ -500,6 +500,35 @@ fn a_redundant_certificate_rejects_before_a_repeated_step() {
     assert!(!contradictory(&mut state, point).expect("decided").0);
 }
 
+/// [PRF-1, DER-3] a certificate for a conjunction is redundant where the
+/// basis decides each part, and needed where one part is not known: `b` is
+/// bounded inside the branch and not before it.
+#[test]
+fn a_certificate_for_known_parts_is_redundant() {
+    let fixture = fixture(
+        "fn inner(a: u64, b: u64) -> r: u64 pure contract {\n  requires a <= 4_u64;\n} {\n  invariant first: a <= 4_u64 {\n    use (a <= 4_u64);\n  }\n  if b <= 6_u64 {\n    invariant second: b <= 6_u64;\n  }\n  return a;\n}\n",
+        "inner",
+    );
+    let (mut state, _) = fixture.sources();
+    let (outside, first) = invariant_point(&fixture.kept, "first");
+    let (inside, second) = invariant_point(&fixture.kept, "second");
+    let steps = fixture.steps(&first).expect("the steps are posed");
+    let mut goals = vec![fixture.target(&mut state, outside, &first).goal];
+    goals.push(fixture.target(&mut state, inside, &second).goal);
+    let target = Target {
+        node: first,
+        spelling: "band(a <= 4_u64, b <= 6_u64)".to_owned(),
+        parts: vec!["a <= 4_u64".to_owned(), "b <= 6_u64".to_owned()],
+        goal: Relation::And(goals),
+    };
+    let mut judged = |point| {
+        certificate::judge(&mut state, &mut One::new(Shortcuts::On), point, &target, &steps, false).expect("judged")
+    };
+    assert_eq!(prf1(&judged(inside)).condition, Condition::Redundant);
+    let before = judged(outside);
+    assert!(matches!(before, Outcome::TargetNotDerived(_)), "{before:?}");
+}
+
 /// The certificate of `fits` with one step whose target the basis decides
 /// from the requirement, so that it is redundant [DER-3].
 const REDUNDANT: &str = "fn inner(j: u64, n: u64) -> r: u64 pure contract {\n  requires j < n;\n} {\n  invariant fits: j < n {\n    use (j < n);\n  }\n  return j;\n}\n";

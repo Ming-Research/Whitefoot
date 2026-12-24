@@ -26,8 +26,9 @@ jobs:
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Pairs
         run: |
-          perl .github/run-check.pl trial-pairs cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::draft_rules::tests::trial_pairs::trial_pairs -- --exact --nocapture > "$RUNNER_TEMP/log" 2>&1 || failed=1
+          perl .github/run-check.pl trial-pairs cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::draft_rules::tests::trial_pairs::trial_pairs -- --exact --ignored --nocapture > "$RUNNER_TEMP/log" 2>&1 || failed=1
           grep -E 'PAIR|== END|panicked|^error' "$RUNNER_TEMP/log" | cut -c1-900
+          grep -A150 STUCK "$RUNNER_TEMP/log" || true
           exit "${failed:-0}"
   compare:
     name: Conditions over ${{ matrix.program }}

@@ -182,24 +182,35 @@ fn a_combination_known_on_one_path_is_admitted() {
     assert_accepted(&format!("{}{MAIN}", joined("x < y", "bor(p, q)")), RuleSet::Draft);
 }
 
-/// [OP-5, DIAG-1, DIAG-5] a decided condition that calls a function is not
-/// redundant, since deleting it would lose the call: its repair binds the
-/// call's result first. The words of the other repairs are pinned with the
-/// deletion request's (`driver::tests::redundant_deletion`).
+/// [OP-5, DIAG-4] a condition is reported after the goals of its function: a
+/// loop header invariant the body does not keep decides the condition, and
+/// the invariant is what is wrong.
 #[test]
-fn a_decided_condition_that_calls_a_function_keeps_the_call() {
-    let body = |test: &str| {
-        format!("fn is_low(value: u64) -> low: Bool pure contract {{\n  requires value < 8_u64;\n  ensures low;\n}} {{\n  let low = value < 9_u64;\n  return low;\n}}\n\nfn probe(x: u64) -> result: u64 pure contract {{\n  requires x < 8_u64;\n}} {{\n  let kept = x;\n{test}  return kept;\n}}\n")
+fn a_goal_not_proved_is_reported_before_a_condition_it_decides() {
+    let body = |last: &str| {
+        format!("fn probe(n: u64) -> result: u64 pure {{\n  let kept = 0_u64;\n  for (\n    i in 0_u64..n,\n    invariant small: kept <= 4_u64\n  ) {{\n    if kept <= 4_u64 {{\n      set kept = {last};\n    }}\n  }}\n  return kept;\n}}\n")
     };
-    let (cited, rendered) = decided(&body("  if is_low(value: x) {\n    set kept = 1_u64;\n  }\n"));
-    assert_eq!(cited, "is_low(value: x)");
-    assert_line(&rendered, "disposition: decided");
-    assert_line(
-        &rendered,
-        "mechanical_fix: `is_low(value: x)` always holds here, and deleting the test alone would lose the call the condition makes: directly in front of the `if`, bind the result of the condition's call, as `let answer = is_low(value: x);`; then delete the test and its else branch",
-    );
-    assert_accepted(
-        &format!("{}{MAIN}", body("  let answer = is_low(value: x);\n  set kept = 1_u64;\n")),
-        RuleSet::Draft,
-    );
+    let source = format!("{}{MAIN}", body("5_u64"));
+    let (failure, _) = rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+    let (cited, _) = decided(&body("4_u64"));
+    assert_eq!(cited, "kept <= 4_u64");
+}
+
+/// [OP-5, GRAM-7] the condition of a value `if`, and of a later link of a
+/// chain, is judged as a statement's is.
+#[test]
+fn the_condition_of_each_kind_of_link_is_decided() {
+    let body = |tests: &str| {
+        format!("fn probe(x: u64) -> result: u64 pure contract {{\n  requires x < 8_u64;\n}} {{\n{tests}}}\n")
+    };
+    for tests in [
+        "  let got = if x < 9_u64 {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  return got;\n",
+        "  let got = if x < 3_u64 {\n    give 1_u64;\n  } else if x < 9_u64 {\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return got;\n",
+        "  if x < 3_u64 {\n    return 1_u64;\n  } else if x < 9_u64 {\n    return 2_u64;\n  }\n  return 3_u64;\n",
+    ] {
+        let (cited, rendered) = decided(&body(tests));
+        assert_eq!(cited, "x < 9_u64", "{tests}");
+        assert_line(&rendered, "disposition: redundant");
+    }
 }

@@ -40,6 +40,7 @@ fn verdict(source: &str) -> (String, Option<(usize, usize)>) {
 }
 
 #[test]
+#[ignore = "a walk of its own job"]
 fn trial_pairs() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance");
     let mut paths = Vec::new();
@@ -53,7 +54,23 @@ fn trial_pairs() {
     }
     paths.sort();
     let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
+    let current_of: Vec<std::sync::Mutex<(String, std::time::Instant)>> =
+        (0..threads).map(|_| std::sync::Mutex::new((String::new(), std::time::Instant::now()))).collect();
+    let left = std::sync::atomic::AtomicUsize::new(threads);
     std::thread::scope(|scope| {
+        let (current_of, left) = (&current_of, &left);
+        scope.spawn(move || {
+            while left.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                for slot in current_of {
+                    let held = slot.lock().expect("a slot");
+                    if held.1.elapsed().as_secs() > 240 {
+                        println!("STUCK {}", held.0);
+                        std::process::exit(3);
+                    }
+                }
+            }
+        });
         for worker in 0..threads {
             let paths = &paths;
             std::thread::Builder::new()
@@ -62,6 +79,11 @@ fn trial_pairs() {
                     for path in paths.iter().skip(worker).step_by(threads) {
                         let Ok(source) = std::fs::read_to_string(path) else { continue };
                         let name = path.file_stem().expect("a name").to_string_lossy();
+                        let mark = |step: usize, text: &str| {
+                            *current_of[worker].lock().expect("a slot") =
+                                (format!("{name} step {step}\n{text}"), std::time::Instant::now());
+                        };
+                        mark(0, &source);
                         let (_, mut at) = verdict(&source);
                         if at.is_none() {
                             continue;
@@ -72,6 +94,7 @@ fn trial_pairs() {
                         let mut steps = Vec::new();
                         let mut last = String::new();
                         for index in 1..80 {
+                            mark(index, &current);
                             let (found, next) = verdict(&current);
                             last = found;
                             at = next;
@@ -85,6 +108,9 @@ fn trial_pairs() {
                         }
                         println!("PAIR {name} head {head} steps {} then {last}", steps.join(","));
                     }
+                    *current_of[worker].lock().expect("a slot") =
+                        ("none".to_owned(), std::time::Instant::now() + std::time::Duration::from_secs(86400));
+                    left.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
                 })
                 .expect("a thread");
         }

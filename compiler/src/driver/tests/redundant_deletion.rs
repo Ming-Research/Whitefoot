@@ -25,6 +25,7 @@ use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::Alternative;
 use crate::semantic::kernel::derive::Shortcuts;
 use crate::semantic::kernel::redundancy::{self, Change, Deletion, Repair, entry_deletion};
+use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::state::recording::Recording;
 use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
 use crate::syntax::NodeId;
@@ -1304,7 +1305,9 @@ fn a_certificate_s_stop_names_its_stage() {
     ] {
         let bytes = case(id);
         let states = Recording::keeping_all();
+        let relations = Relations::start();
         let _ = program(&[SourceInput::new("case.wf", &bytes)]);
+        relations.finish();
         let (_, kept) = states.finish();
         let mut found = Vec::<String>::new();
         for form in &kept {

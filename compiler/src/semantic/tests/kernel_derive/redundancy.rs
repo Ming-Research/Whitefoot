@@ -15,6 +15,7 @@ use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::redundancy::{
     self, Decided, Deletion, Instance, NotPosed, Posed, Redundant, entry_deletion,
 };
+use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::sources::obligations::{self, RecordKind};
 use crate::semantic::kernel::sources::{self, Context, Slot, Vacuity};
 use crate::semantic::kernel::state::StateFailure;
@@ -48,14 +49,16 @@ pub(crate) struct Judged {
 /// Runs `check` with the recordings on and judges every function it built.
 pub(crate) fn judge_unit(check: impl FnOnce()) -> Result<Judged, StateFailure> {
     let states = Recording::keeping_all();
+    let relations = Relations::start();
     check();
+    relations.finish();
     let (_, kept) = states.finish();
     judge_forms(&kept, 1)
 }
 
 /// Judges each function of the forms one check `kept` `times` times, each on
-/// a state formed again: a judgment that differs is a failure. A function a check built more than once is judged
-/// once.
+/// a state formed again: a judgment that differs is a failure. A function a
+/// check built more than once is judged once.
 pub(crate) fn judge_forms(kept: &[KeptForm], times: usize) -> Result<Judged, StateFailure> {
     let mut forms: Vec<&KeptForm> = Vec::new();
     for form in kept {
@@ -248,7 +251,7 @@ fn a_condition_only_a_join_probe_decides_is_admitted() {
     let found = judged(&pick("  if x != 2_u64 {\n    set y = 0_u64;\n  }\n"));
     assert!(found.redundant.is_empty(), "{found:?}");
     assert_eq!(found.admitted, 2, "{found:?}");
-    let derived = judged(&pick("  invariant apart: x != 2_u64;\n"));
+    let derived = judged(&pick("  invariant between: x != 2_u64;\n"));
     assert!(derived.unproved.is_empty(), "{derived:?}");
 }
 
@@ -304,21 +307,6 @@ fn a_certificate_is_redundant_where_its_basis_decides_the_target() {
     );
     assert!(kept.redundant.is_empty(), "{kept:?}");
     assert_eq!(kept.admitted, 1, "{kept:?}");
-}
-
-/// [PRF-1, DER-3] a certificate whose target is a conjunction is redundant
-/// where the basis decides each part, and needed where one part is not known.
-#[test]
-fn a_certificate_for_known_parts_is_redundant() {
-    let both = |bound: &str| {
-        judged(&format!(
-            "fn retain(a: u64, b: u64) -> result: unit pure contract {{\n  requires a <= 4_u64;\n  requires b <= {bound};\n}} {{\n  invariant both: band(a <= 4_u64, b <= 6_u64) {{\n    use (b <= {bound});\n  }}\n  return unit;\n}}\n"
-        ))
-    };
-    assert_eq!(only(&both("6_u64")).rule, "PRF-1");
-    let unknown = both("9_u64");
-    assert!(unknown.redundant.is_empty(), "{unknown:?}");
-    assert_eq!(unknown.admitted, 1, "{unknown:?}");
 }
 
 /// [PRF-1] a certificate's redundancy is read from the certificate check in

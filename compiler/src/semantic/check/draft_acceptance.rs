@@ -456,6 +456,7 @@ impl TypeContext<'_> {
             return Err(SemanticCompilerFailure::ObligationContract.into());
         };
         let link = tree.node_with_path(link).ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let link = kept_branch::link_of(tree, link)?;
         let mut unreachable = Vec::new();
         let mut gone = Vec::new();
         for statement in &repair.then_unreachable {
@@ -792,13 +793,14 @@ const fn derived(payload: &Payload) -> DerivedDisposition {
 /// [DIAG-4]: the first in the order the walk judged the body's goals in, a
 /// loop header invariant's inputs, a local invariant's certificate and the
 /// invariants a call, a formation or an edge that leaves an atomic block owes
-/// included, and a condition the basis decides [OP-5] standing at the end of
-/// its block, of the requirements one call owes the first in written order
+/// included, of the requirements one call owes the first in written order
 /// [REL-6]; else that of the first written postcondition in source order: the
 /// first subscript it reads whose bound fails at an exit, in the order of the
 /// exits, and else its instance [REL-4]; and else the first carried one at
 /// the first exit in source order, as the active checker reports a body's
-/// obligation before its postconditions;
+/// obligation before its postconditions; and else the first condition the
+/// basis decides [OP-5], since a goal that is not proved may be the fact that
+/// decides it;
 /// `Some(None)` where every goal is proved, and `None` where a record of
 /// these kinds has no answer.
 fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Option<Option<Rejected<'s>>> {
@@ -908,17 +910,13 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
             .cmp(right.components())
             .then(first.answer.order.cmp(&second.answer.order))
     });
-    if let Some((record, decided)) = condition
-        && body.first().is_none_or(|failure| decided.order < failure.answer.order)
-    {
-        return Some(Some(Rejected::Condition(record, decided)));
-    }
     Some(
         body.into_iter()
             .next()
             .or_else(|| exits.into_iter().map(|(_, failure)| failure).next())
             .or_else(|| carried_exits.into_iter().map(|(_, failure)| failure).next())
-            .map(Rejected::Goal),
+            .map(Rejected::Goal)
+            .or_else(|| condition.map(|(record, decided)| Rejected::Condition(record, decided))),
     )
 }
 
