@@ -216,7 +216,7 @@ def keptCheck (b : Body T) (s : EntryStart) : Bool :=
 theorem kept_of_check {b : Body T} {s : EntryStart} (check : keptCheck b s = true) : FrozenKept b s := by
   intro x t h param arg p reached o root
   rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp check (x, t, .ref) param) with own | here
-  · exact absurd (of_decide_eq_true own) (by decide)
+  · exact nomatch (of_decide_eq_true own : BindMode.ref = BindMode.own)
   rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp here (x, h) arg) with other | here
   · simp at other
   have here : argKept b s x h = true := here
@@ -272,7 +272,7 @@ theorem startFormed_of_check {tc : TypeCells T} {b : Body T} {s : EntryStart} {c
   · intro b' eq x t param h arg
     obtain rfl := Option.some.inj eq
     rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp refs (x, t, .ref) param) with own | here
-    · exact absurd (of_decide_eq_true own) (by decide)
+    · exact nomatch (of_decide_eq_true own : BindMode.ref = BindMode.own)
     rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp here (x, h) arg) with other | here
     · simp at other
     · exact here

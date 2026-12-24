@@ -756,8 +756,24 @@ def carryingSetting : StateSetting :=
 
 /-- The cells' type for the setting's `u8`. -/
 def carriedType : MT → Option String
-  | .owned (.int 8 false) => some "u8"
+  | .owned (.int w signed) => if w == 8 && !signed then some "u8" else none
   | _ => none
+
+theorem carriedType_byte {ty : MT} {s : String} (h : carriedType ty = some s) : ty = .owned (.int 8 false) := by
+  cases ty with
+  | ref => cases h
+  | unread => cases h
+  | owned t =>
+    cases t with
+    | int w signed =>
+      have h : (if w == 8 && !signed then some "u8" else none) = some s := h
+      by_cases byte : (w == 8 && !signed) = true
+      · simp at byte
+        obtain ⟨rfl, rfl⟩ := byte
+        rfl
+      · rw [if_neg byte] at h
+        cases h
+    | _ => cases h
 
 /-- The type cells with a handle of a shared `u8`. -/
 def sharedCells : TypeCells String :=
@@ -817,10 +833,8 @@ theorem shared_startFormed : StartFormed sharedCells none (sharedStart 4) (share
       match i, get with
       | 0, get =>
         obtain rfl := Option.some.inj get
-        unfold carriedType at same
-        split at same
-        · exact decideStated_holds (by decide +kernel)
-        · cases same
+        obtain rfl := carriedType_byte same
+        exact decideStated_holds (by decide +kernel)
       | i + 1, get => simp [sharedStart] at get
 
 /-- A comparison that holds is decided true. -/
