@@ -10,8 +10,9 @@ A row is stuck at an access, or for a reason it gives itself. The access is
 its node's next (`RowPart.next`), so it is the first access of an event, a
 later one of an ordinary event, or a transfer's. The first is defined given
 what the store holds before the event (`RowPart.first_at_boundary`). The four
-statements at the end of `OwnProofs/RowPart.lean` give the rest, and a guard's
-reads, so together they give `RowStopsExcluded` (`rowStopsExcluded_of`).
+statements of `OwnProofs/RowPart.lean` give the rest, and a guard's reads, so
+together they give `RowStopsExcluded` (`rowStopsExcluded_of`). The transfer's
+(`transferAccessesDefined`) and the guard's (`guardReadsDefined`) are proved.
 -/
 
 namespace Kernel

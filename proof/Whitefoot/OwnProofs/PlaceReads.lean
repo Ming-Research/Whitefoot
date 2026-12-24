@@ -7,11 +7,11 @@ import Whitefoot.OwnProofs.RowReads
 A written place is resolved by reads: of the reference variable it goes
 through, of the binding each captured subscript is of, and of the descriptor
 words a slot step reads; the access of the place itself comes after them
-(`resolveAccesses`). Where one store holds what the analysis says of the place,
+(`resolveAccesses`). Where the store holds what the place itself uses (`Ground`),
 each of them is at a place that exists and holds a value (`resolved_there`,
-`place_itself`). What the store holds is plain data (`Ground`), so the lemmas
-serve an operand, the target of a write and a place an atomic statement's
-guard reads alike. An access is admitted by the root of its place, and
+`place_itself`). Nothing is asked of other bindings and references, so the
+lemmas serve an operand, the target of a write and a place an atomic
+statement's guard reads alike. An access is admitted by the root of its place, and
 `Origin` says which roots there are.
 
 `place_there` is the step they share: a place resolved from a selection whose
@@ -24,15 +24,7 @@ namespace PlaceReads
 /-! ## Places cut from a written place -/
 
 section Static
-variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
-
-/-- What the first access of a place's resolution needs of the place. -/
-structure Fit (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop where
-  ready : placeReady c a p
-  parts : namesPart p = false
-  typed : stepsTyped c.tc c.body p = true
-  root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x
-  syms : ∀ s ∈ p.steps, ∀ i ∈ s.syms, ∀ x, c.body.syms.find? (·.1 == i) = some x → x.2 ∈ a.live
+variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {p : RPlace Ty}
 
 omit [DecidableEq Ty] in
 /-- A place cut from one that goes through no reference variable, with a word
@@ -311,20 +303,22 @@ def heldSel (s : Store) (act : ActId) (refs : List (String × Option Sel)) (x : 
   | some sel => sel
   | none => (s.root? (.binding act x)).bind Held.sel?
 
-/-- What the store `s` holds of the activation `act` where the analysis's state
-is `a`: each live binding exists, holds a value and fits its type; each binding
-with a type is own; each constant fits; and each reference variable `a` holds
-valid holds a value, whose selection's places exist and fit. -/
-structure Ground {Ty : Type} (c : Ctx Ty) (a : AState Ty) (s : Store) (rt : Root → Option Ty) (act : ActId)
-    (refs : List (String × Option Sel)) : Prop where
-  live : ∀ x ∈ a.live, s.placeExists (Place.binding act x) = true ∧ s.holds (Place.binding act x) = true
-  fits : ∀ x ∈ a.live, FormedFit.Good c.tc s rt [] (Place.binding act x)
-  own : ∀ x t, rt (.binding act x) = some t → c.body.isOwn x = true
-  constants : ∀ x, FormedFit.Good c.tc s rt [] ⟨.constant x, []⟩
-  held : ∀ x, FirstEvent.Valid a.holders x →
+/-- What the store `s` holds of what the reads of the place `p` use, and of
+nothing else, so it can hold where an earlier access emptied another place: an
+own-mode binding `p` is rooted at fits, where it has a type; a constant fits;
+the reference variable `p` goes through holds a value, whose selection's places
+exist and fit; and each binding a subscript of `p` is of holds a value. -/
+structure Ground {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (s : Store) (rt : Root → Option Ty) (act : ActId)
+    (refs : List (String × Option Sel)) (p : RPlace Ty) : Prop where
+  own : ∀ x t, p.root = .binding x → rt (.binding act x) = some t → c.body.isOwn x = true
+  root : ∀ x, ownRoot c p = some x → FormedFit.Good c.tc s rt [] (Place.binding act x)
+  constant : ∀ x, p.root = .constant x → FormedFit.Good c.tc s rt [] ⟨.constant x, []⟩
+  held : ∀ x, holderOf c p = some x →
     s.placeExists (Place.binding act x) = true ∧ s.holds (Place.binding act x) = true
-  selected : ∀ x, FirstEvent.Valid a.holders x → ∀ z, heldSel s act refs x = some z →
+  selected : ∀ x, holderOf c p = some x → ∀ z, heldSel s act refs x = some z →
     ∀ d ∈ z.places, FormedFit.Good c.tc s rt [] d
+  syms : ∀ e ∈ p.steps, ∀ i ∈ e.syms, ∀ y, c.body.syms.find? (·.1 == i) = some y →
+    s.placeExists (Place.binding act y.2) = true ∧ s.holds (Place.binding act y.2) = true
 
 /-- The roots the reads of the place `p` are under: a binding of the
 activation, the constant `p` names, or the root of a place the reference
@@ -345,9 +339,7 @@ variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace T
   {rt : Root → Option Ty} {act : ActId}
 
 /-- The places the resolution of `p` starts from exist and fit. -/
-theorem start_good {refs : List (String × Option Sel)} (ground : Ground c a s rt act refs)
-    (holder : ∀ x, holderOf c p = some x → FirstEvent.Valid a.holders x)
-    (owner : holderOf c p = none → ∀ x, ownRoot c p = some x → x ∈ a.live)
+theorem start_good {refs : List (String × Option Sel)} (ground : Ground c s rt act refs p)
     (plain : holderOf c p = none → .deref ∉ p.steps)
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x) {entry : Store} {z : Sel}
     (start : RowTail.startSel c (formationStore entry s act p.root) act refs p = some z) :
@@ -360,7 +352,7 @@ theorem start_good {refs : List (String × Option Sel)} (ground : Ground c a s r
       rw [hroot] at start
       simp only [RowTail.startSel, through] at start
       exact start
-    exact ⟨.inr (.inr ⟨x, z, through, held, d, hd, rfl⟩), ground.selected x (holder x through) z held d hd⟩
+    exact ⟨.inr (.inr ⟨x, z, through, held, d, hd, rfl⟩), ground.selected x through z held d hd⟩
   | none =>
     have start := start_root through start
     rcases root with ⟨x, hx⟩ | ⟨x, hx⟩
@@ -370,17 +362,18 @@ theorem start_good {refs : List (String × Option Sel)} (ground : Ground c a s r
       refine ⟨.inl ⟨x, rfl⟩, fun u hu => ?_⟩
       have ty : rt (.binding act x) = some u := by
         simpa [RowEdit.addressTy, RowEdit.route, Place.binding] using hu
-      have own : ownRoot c p = some x := by simp [ownRoot, hx, ground.own x u ty, plain through]
-      exact ground.fits x (owner through x own) u hu
+      have own : ownRoot c p = some x := by simp [ownRoot, hx, ground.own x u hx ty, plain through]
+      exact ground.root x own u hu
     · rw [hx] at start
       obtain rfl : Sel.one ⟨.constant x, []⟩ = z := Option.some.inj start
       rw [List.mem_singleton.mp hd]
-      exact ⟨.inr (.inl ⟨x, hx, rfl⟩), ground.constants x⟩
+      exact ⟨.inr (.inl ⟨x, hx, rfl⟩), ground.constant x hx⟩
 
 /-- Each read of a place's resolution is at a place that exists and holds a
 value. -/
 theorem resolved_there (law : LawfulCells c.tc) {val : Valuation} {entry : Store} {dests : List Place} {acc : Access}
-    {prior : List RowEvent} (ground : Ground c a s rt act (boundSoFar act prior)) (fit : Fit c a p)
+    {prior : List RowEvent} (ground : Ground c s rt act (boundSoFar act prior) p) (parts : namesPart p = false)
+    (typed : stepsTyped c.tc c.body p = true) (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (mem : sa ∈ resolveAccesses c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
     (held : accessHeld c val entry s rt act prior acc sa = true) :
     There c s act (boundSoFar act prior) p acc.place := by
@@ -398,8 +391,8 @@ theorem resolved_there (law : LawfulCells c.tc) {val : Valuation} {entry : Store
   · cases through : holderOf c p with
     | some r =>
       simp only [through, List.mem_singleton] at head
-      exact bound (congrArg SAccess.locs head) (ground.held r (fit.ready.1 r through))
-    | none => rcases fit.root with ⟨y, hy⟩ | ⟨y, hy⟩ <;> simp [through, hy] at head
+      exact bound (congrArg SAccess.locs head) (ground.held r through)
+    | none => rcases root with ⟨y, hy⟩ | ⟨y, hy⟩ <;> simp [through, hy] at head
   · obtain ⟨n, _, inside⟩ := List.mem_flatMap.mp later
     cases hs : below[n]? with
     | none => simp [hs] at inside
@@ -411,7 +404,7 @@ theorem resolved_there (law : LawfulCells c.tc) {val : Valuation} {entry : Store
         unfold symRead at h
         split at h
         · rename_i y x found
-          exact bound (congrArg SAccess.locs (List.mem_singleton.mp h)) (ground.live x (fit.syms e ms i hi _ found))
+          exact bound (congrArg SAccess.locs (List.mem_singleton.mp h)) (ground.syms e ms i hi _ found)
         · cases h
       have word : e.isSlot = true → ∀ ls w, sa = wordRead ls (p.take (d + n)) w →
           There c s act (boundSoFar act prior) p acc.place := by
@@ -420,13 +413,11 @@ theorem resolved_there (law : LawfulCells c.tc) {val : Valuation} {entry : Store
         simp only [accessHeld, wordRead] at held
         split at held
         · rename_i sel fresh
-          obtain ⟨within, typed⟩ := Bool.and_eq_true_iff.mp held
-          refine place_there law rfl (K := Origin c s act (boundSoFar act prior) p) rfl (cut_parts fit.parts _ w)
-            (fun z start _ => ?_) fresh (List.contains_iff_mem.mp within) typed
+          obtain ⟨within, edit⟩ := Bool.and_eq_true_iff.mp held
+          refine place_there law rfl (K := Origin c s act (boundSoFar act prior) p) rfl (cut_parts parts _ w)
+            (fun z start _ => ?_) fresh (List.contains_iff_mem.mp within) edit
           rw [cut_start cut] at start
-          exact start_good ground fit.ready.1
-            (fun _ x hx => fit.ready.2 x hx (by intro none_; rw [none_] at ms; cases ms))
-            (no_deref fit.typed ⟨e, ms, slot⟩) fit.root start
+          exact start_good ground (no_deref typed ⟨e, ms, slot⟩) root start
         · cases held
       have words : e.isSlot = true → ∀ (q : Prop) [Decidable q] (ls : List (Loc Ty)) (u v : Nat),
           sa ∈ (if q then [wordRead ls (p.take (d + n)) u, wordRead ls (p.take (d + n)) v] else []) →
@@ -462,7 +453,7 @@ theorem resolved_there (law : LawfulCells c.tc) {val : Valuation} {entry : Store
 /-- The access of a written place itself is at a place that exists and holds a
 value. -/
 theorem place_itself (law : LawfulCells c.tc) {val : Valuation} {entry : Store} {acc : Access} {prior : List RowEvent}
-    (ground : Ground c a s rt act (boundSoFar act prior)) (ready : FirstEvent.Ready c a p)
+    (ground : Ground c s rt act (boundSoFar act prior) p)
     (parts : namesPart p = false) (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool}
     (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, some p⟩ = true) :
@@ -473,8 +464,7 @@ theorem place_itself (law : LawfulCells c.tc) {val : Valuation} {entry : Store} 
     obtain ⟨within, typed⟩ := Bool.and_eq_true_iff.mp held
     refine place_there law rfl (K := Origin c s act (boundSoFar act prior) p) rfl parts
       (fun z start plain => ?_) fresh (List.contains_iff_mem.mp within) typed
-    exact start_good ground ready.1 (fun _ => ready.2) (fun through => by rwa [written_none through] at plain) root
-      start
+    exact start_good ground (fun through => by rwa [written_none through] at plain) root start
   · cases held
 
 end Reads
