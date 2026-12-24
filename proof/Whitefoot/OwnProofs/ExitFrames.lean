@@ -95,13 +95,13 @@ private theorem ready_of {t : History} (k : FrameSteps.Ready (rootTracking R) u 
     exact ⟨k.1, frames_of k.2.1⟩
   | host => simp only [mode] at k
 
-private theorem ready_at (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
+private theorem ready_at {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
     FrameSteps.Ready (rootTracking R) m.store m.trace st :=
   FrameSteps.ready (rootTracking R) reach live mem
 
 /-- At every machine that has run, a strand that goes on is tracked at the
 point where it goes on, for every root its valid references select. -/
-theorem rootAligned_ready (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
+theorem rootAligned_ready {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
     Ready R m.store st :=
   ready_of (ready_at reach live mem)
 
@@ -128,7 +128,7 @@ theorem aligned_pending (reach : R.Reached m) (live : m.ended = none)
 
 /-- Every frame of a strand of a machine a realized run reaches is an
 activation of that strand. -/
-theorem frame_ids (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
+theorem frame_ids {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
     ∀ g ∈ st.frames, g.act.1 = st.id :=
   (ready_at reach live mem).ids
 

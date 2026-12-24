@@ -116,28 +116,30 @@ theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = fal
 
 /-- The states' bindings of the store `now` name a state only where the store
 on entry does, or the step begins a statement. -/
-private theorem opened_of (d : RowRun C P Ty) {now : Store}
+private theorem opened_of (d : RowRun C P Ty) (reach : d.R.Reached d.m) {now : Store}
     (kept : d.node.beginsAtomic = false → ∀ y ∈ d.b.atomicBinders, ∀ q ks,
       now.root? (.binding d.f.act y) = some (.ref q ks) → d.m.store.root? (.binding d.f.act y) = some (.ref q ks)) :
     StatesOpened d.context.body d.m.store now d.f.act := by
   intro name t binder o ks v z param hb here saved target root
   cases begins : d.node.beginsAtomic with
-  | true => exact atomicSources_param d.atomic_sources begins param saved target o root
+  | true => exact atomicSources_param (d.outside_state reach).1 begins param saved target o root
   | false =>
     have before := kept begins binder hb _ _ here
-    have apart := (atomicSources_entry d.atomic_sources param saved target root).1
+    have apart := (atomicSources_entry (d.outside_state reach).1 param saved target root).1
     unfold Body.stateApart at apart
     have no := List.all_eq_true.mp apart binder hb
     simp [before] at no
 
 /-- In the store a step starts from. -/
-theorem at_start (d : RowRun C P Ty) : StatesOpened d.context.body d.m.store d.m.store d.f.act :=
-  opened_of d fun _ _ _ _ _ h => h
+theorem at_start (d : RowRun C P Ty) (reach : d.R.Reached d.m) :
+    StatesOpened d.context.body d.m.store d.m.store d.f.act :=
+  opened_of d reach fun _ _ _ _ _ h => h
 
 /-- In the store a step leaves. -/
-theorem at_end (d : RowRun C P Ty) : StatesOpened d.context.body d.m.store d.store d.f.act := by
+theorem at_end (d : RowRun C P Ty) (reach : d.R.Reached d.m) :
+    StatesOpened d.context.body d.m.store d.store d.f.act := by
   intro name t binder o ks v z param hb here saved target root
-  have apart := (atomicSources_entry d.atomic_sources param saved target root).2
+  have apart := (atomicSources_entry (d.outside_state reach).1 param saved target root).2
   unfold Body.stateApart at apart
   have no := List.all_eq_true.mp apart binder hb
   simp [here] at no
@@ -145,7 +147,7 @@ theorem at_end (d : RowRun C P Ty) : StatesOpened d.context.body d.m.store d.sto
 /-- In the store before each access of a step. -/
 theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
     StatesOpened d.context.body d.m.store x.before d.f.act := by
-  apply opened_of
+  apply opened_of _ d.reached
   intro noBegin
   have count : (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
     obtain ⟨pre, e, sa, position⟩ := x.positions.1
@@ -161,7 +163,7 @@ theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
 /-- At each event boundary of a step. -/
 theorem at_boundary (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) : StatesOpened d.context.body d.m.store s d.f.act := by
-  apply opened_of
+  apply opened_of _ d.reached
   intro noBegin
   exact d.toRowRun.boundary_invariant
     (Q := fun s => ∀ y ∈ d.b.atomicBinders, ∀ q ks, s.root? (.binding d.f.act y) = some (.ref q ks) →
@@ -256,12 +258,12 @@ end StatesApart
 
 open StatesApart RowComparison in
 theorem parameterStateApart : ParameterStateApart := by
-  intro C P Ty _ _ d name t binder p q param bound hp hq np nq
+  intro C P Ty _ _ d reach name t binder p q param bound hp hq np nq
   have isParam : d.b.isRefParam name = true := by
     unfold Body.isRefParam
     exact List.any_eq_true.mpr ⟨_, param, by simp⟩
   have isBinder : d.b.atomicBinders.contains binder = true := by simpa using bound
-  have roots := StatesApart.rootsBeside (at_start d) isParam isBinder
+  have roots := StatesApart.rootsBeside (at_start d reach) isParam isBinder
   have restored : ∀ r : SRoot, rootSel (formationStore d.m.store d.m.store d.f.act r) d.f.act r =
       rootSel d.m.store d.f.act r := by
     intro r

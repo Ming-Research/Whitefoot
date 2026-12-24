@@ -80,7 +80,7 @@ variable [Code C P] {R : Realized C P Ty} {m N : Machine P} {s : StrandId} {st :
 /-- Of the values a realized call binds, only those of reference parameters
 and their entry copies are references. -/
 theorem call_refs {entry resume : P} {args : List (String × Held)} {dests : List Place}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es (.call entry args dests resume)) :
     ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ (args.map Prod.fst).Nodup ∧
       cb.boundNames.Nodup ∧

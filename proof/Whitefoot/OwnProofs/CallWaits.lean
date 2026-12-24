@@ -654,7 +654,7 @@ private theorem Realized.StepFrom.callDestination {fn j fa : Nat} {b cb : Body T
 holder rooted at a local binding names a binding the state holds live: the
 settled pass gives it on entry to the node (`LiveTargets.pass_live`, #1013),
 and every event before the last keeps it (`LiveTargets.TargetsLive.events`). -/
-theorem Realized.Reached.targetsBeforeLast (h : R.Reached m) {fn j : Nat} {b : Body Ty}
+theorem Realized.Reached.targetsBeforeLast {K : Machine P → Prop} (h : R.ReachedWith K m) {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) :
     LiveTargets.TargetsLive (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) := by
@@ -3102,10 +3102,7 @@ private theorem RowContext.entryTargetAt (d : RowContext C P Ty) (row : RowEvent
     have binder := BinderSet.label_binder d.j (Pr.label_lt label) x label
     obtain ⟨t, decl⟩ := Guards.binder_ref d.reached.1.2.2.2.1 d.body binder
     have typed := openStateRootTyped C P Ty d x t E opens decl bound
-    have fit : openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
-      have h := d.stepChecks.2
-      simp only [stepLeaves, Bool.and_eq_true] at h
-      exact h.1.1.1.1.1.1.1.1.1.1.1.1.1
+    have fit := d.open_state d.reached
     unfold openStateFit at fit
     simp only [RowRun.context, ctxAt, opens, decl, bound] at fit
     refine ⟨t, ?_, holdsFit_mono (fun z hz => ?_) fit⟩

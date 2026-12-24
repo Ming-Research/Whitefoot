@@ -432,7 +432,7 @@ theorem entry_apart (d : RowContext C P Ty) (apart : entryKeysApart d.m.store d.
       simp only [Option.some.injEq, Prod.mk.injEq] at hat
       obtain ⟨rfl, rfl, rfl⟩ := hat
       obtain ⟨param, hparam, held, get, mem⟩ := entry
-      have sources := stepRealizes_atomicSelectors d.toRowRun.stepRealized d.toRowRun.nodeAtRow
+      have sources := (d.outside_state d.reached).2
       simp only [atomicSelectors, Bool.and_eq_true] at sources
       have ok := List.all_eq_true.mp sources.2 param hparam
       rw [get] at ok

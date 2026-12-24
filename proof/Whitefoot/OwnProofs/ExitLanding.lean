@@ -82,7 +82,7 @@ def Entry (R : Realized C P Ty) (entry : P) (args : List (String × Held)) : Pro
 
 variable [Code C P] {m : Machine P} {s : StrandId} {st : Strand P}
 
-private theorem aligned_entry {fn : Nat} (reach : R.Reached m) (point : R.nodeOf f.point = some (fn, 0))
+private theorem aligned_entry {fn : Nat} {K : Machine P → Prop} (reach : R.ReachedWith K m) (point : R.nodeOf f.point = some (fn, 0))
     (outside : ∀ b, R.prog[fn]? = some b → ∀ x t, (x, t, BindMode.ref) ∈ b.params →
       ∀ y, ¬ Points u f.act x y) : RootAligned R u f := by
   intro g j b a pt body state
@@ -104,7 +104,7 @@ private theorem aligned_entry {fn : Nat} (reach : R.Reached m) (point : R.nodeOf
   subst eq
   exact outside b body h.name t ref y p
 
-theorem Entry.aligned (d : Entry R f.point args) (reach : R.Reached m)
+theorem Entry.aligned (d : Entry R f.point args) {K : Machine P → Prop} (reach : R.ReachedWith K m)
     (outside : StackOrder.ArgumentsOutside f.act args) : RootAligned R (bindArgs u f.act args) f := by
   obtain ⟨fn, pt, names⟩ := d
   apply aligned_entry reach pt
@@ -199,7 +199,7 @@ private theorem ordinary (d : RowRun C P Ty) (input : RootAligned d.R d.m.store 
 /-- A binding event belongs to the row's activation. Claims cannot
 install references even at places the row does not otherwise access. -/
 theorem other_row {es : List RowEvent} {ctl : Control P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) {a : ActId} (ne : a ≠ f.act) :
     ∀ name r, RootPoints u a name r → RootPoints m.store a name r := by
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
@@ -231,7 +231,7 @@ theorem other_row {es : List RowEvent} {ctl : Control P}
     exact (ne (Root.binding.inj eq).1).elim
 
 theorem row_landing {es : List RowEvent} {ctl : Control P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) (input : RootAligned R m.store f) :
     Landing R u f ctl ∧ StackOrder.Passed m.counts f.origin ctl := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run

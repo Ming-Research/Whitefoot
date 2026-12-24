@@ -290,7 +290,7 @@ theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : Stri
   cases hr : z.root with
   | state o =>
     obtain ⟨t, param⟩ := row_param d row
-    have noBegin := (atomicSources_noLocalState d.toRowRun.atomic_sources param saved (.inl hz) hr).1
+    have noBegin := (atomicSources_noLocalState (d.outside_state d.reached).1 param saved (.inl hz) hr).1
     exact congrFun (RowShares.access_types d noBegin a) _
   | binding a n => rfl
   | constant c => rfl
@@ -377,7 +377,7 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
         simp only [Option.some.injEq, Prod.mk.injEq] at hat
         obtain ⟨rfl, rfl, rfl⟩ := hat
         obtain ⟨t, param⟩ := row_param d row
-        exact absurd hy ((atomicSources_noLocalState d.toRowRun.atomic_sources param saved
+        exact absurd hy ((atomicSources_noLocalState (d.outside_state d.reached).1 param saved
           (.inl hz) hr).2 sa hsa l hl y)
     | constant c => exact absurd (same.trans hr) (nc c)
     | frozen o => simp [typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed

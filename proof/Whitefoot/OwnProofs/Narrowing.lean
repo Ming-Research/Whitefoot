@@ -351,7 +351,7 @@ variable {R : Realized C P Ty} {m : Machine P} {sid : StrandId} {st : Strand P} 
 
 /-- A reference the store holds after a row was there before it, or the row
 installed it in a binding of its own activation. -/
-theorem row_reference (reach : R.Reached m) (run : RunningFrame R.code R.env m sid st f)
+theorem row_reference {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
     (res : R.result m st f = .ok t evs ctl) {r : Root} {held : Held} {ts : List Place}
     (hr : t.root? r = some held) (ht : held.targets = some ts) :
     m.store.root? r = some held ∨
@@ -390,7 +390,7 @@ theorem row_reference (reach : R.Reached m) (run : RunningFrame R.code R.env m s
 installed by this row. At this activation a transfer changes the whole
 entry set together, and an ordinary node can only prepare arguments. -/
 theorem Within.row {part : Body Ty} (of : Part R.tc b part) (old : Within chosen part act m.store) (hb : R.prog[fn]? = some b)
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m sid st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
     (here : f.act = act → ∃ j, R.nodeOf f.point = some (fn, j))
     (res : R.result m st f = .ok t evs ctl) : Within chosen part act t := by
   obtain ⟨g, j, hn, hz⟩ := realizes_at reach.1 run
@@ -486,7 +486,7 @@ theorem EntriesFrom.bind {s : Store} {a fresh : ActId} (ne : a ≠ fresh) (args 
   rwa [(FrameStep.bindArgs_roots s fresh args).2 _ (fun _ he => ne (Root.binding.inj he).1)] at hr
 
 /-- A row installs no reference in a binding of another activation. -/
-theorem EntriesFrom.row (reach : R.Reached m) (run : RunningFrame R.code R.env m sid st f)
+theorem EntriesFrom.row {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
     (res : R.result m st f = .ok t evs ctl) {a : ActId} (ne : a ≠ f.act) : EntriesFrom m.store t a := by
   intro x w ts hr ht
   rcases row_reference reach run res hr ht with prior | ⟨⟨_, eq⟩, _⟩
@@ -495,7 +495,7 @@ theorem EntriesFrom.row (reach : R.Reached m) (run : RunningFrame R.code R.env m
 
 /-- A row that calls installs no reference in an entry binding: only a
 transfer writes those. -/
-theorem EntriesFrom.calls (reach : R.Reached m) (run : RunningFrame R.code R.env m sid st f)
+theorem EntriesFrom.calls {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (res : R.result m st f = .ok t evs (.call entry args dests resume)) : EntriesFrom m.store t f.act := by
   intro x w ts hr ht
@@ -581,7 +581,7 @@ private theorem Located.top (loc : Located w nodes xs) (hs : strandAt xs sid = s
     cases shape
     exact (away _ List.mem_cons_self eq).elim
 
-theorem Located.counted (loc : Located w R.nodeOf m.strands) (reach : R.Reached m) :
+theorem Located.counted (loc : Located w R.nodeOf m.strands) {K : Machine P → Prop} (reach : R.ReachedWith K m) :
     w.act.2 < (m.counts w.act.1).acts := by
   obtain ⟨x, hx, above, g, below, shape, _, _, _, eq, _⟩ := loc.1
   have mem : g ∈ x.frames := by simp [shape]

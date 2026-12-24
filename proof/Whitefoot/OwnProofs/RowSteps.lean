@@ -737,16 +737,33 @@ theorem RowRun.stepRealized (d : RowRun C P Ty) :
   rw [ok] at real
   exact real
 
-/-- The state-source check uses the input and output stores of the same row. -/
-theorem RowRun.atomic_sources (d : RowRun C P Ty) :
+/-- Where the frames of the strand may name state, at a machine whose facts
+are known (`MachineFacts.outsideState`). The state-source check uses the input
+and output stores of the same row. -/
+theorem RowRun.outside_state (d : RowRun C P Ty) (reach : d.R.Reached d.m) :
     atomicSources d.context d.m.store d.store d.f.act d.input d.node
-      (callersOutsideState (nodeAt? d.R.tc d.R.prog d.R.pr) d.R.nodeOf (d.st.frames.drop 1) d.m.store) = true :=
-  stepRealizes_atomicSources d.stepRealized d.nodeAtRow
+      (callersOutsideState (nodeAt? d.R.tc d.R.prog d.R.pr) d.R.nodeOf (d.st.frames.drop 1) d.m.store) = true ∧
+    atomicSelectors d.context d.m.store d.f.act d.input d.node = true := by
+  have ok := d.result
+  unfold Realized.result at ok
+  have h := reach.known.outsideState _ _ _ _ _ d.running d.point
+  rw [d.nodeAtRow, ok] at h
+  simpa only [rowOutsideState, Bool.and_eq_true] using h
+
+/-- The state the frame's statement has open after the row, at a machine whose
+facts are known (`ContentsFit.openFit`). -/
+theorem RowRun.open_state (d : RowRun C P Ty) (reach : d.R.Reached d.m) :
+    openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
+  have ok := d.result
+  unfold Realized.result at ok
+  have h := reach.known.contents.openFit _ _ _ _ _ d.running d.point
+  rw [d.nodeAtRow, ok] at h
+  simpa only [rowStateFit] using h
 
 /-- The holes used for projection are selected by reached parameters.
 At a state target this gives both endpoint lookups and rules out a
 write through a statement of the running frame. -/
-theorem RowRun.entry_state (d : RowRun C P Ty) {q : Place} {o : ObjId}
+theorem RowContext.entry_state (d : RowContext C P Ty) {q : Place} {o : ObjId}
     (mem : q ∈ rowHoles d.m.store d.b d.f.act []) (root : q.root = .state o) :
     (d.b.stateApart d.f.act d.m.store o = true ∧ d.b.stateApart d.f.act d.store o = true) ∧
     d.node.beginsAtomic = false ∧
@@ -762,8 +779,8 @@ theorem RowRun.entry_state (d : RowRun C P Ty) {q : Place} {o : ObjId}
     | none => simp [heldTargets, saved] at target
     | some v =>
       have atTarget : q ∈ v.targets.getD [] := by simpa [heldTargets, saved] using target
-      exact ⟨atomicSources_entry d.atomic_sources param saved (.inl atTarget) root,
-        atomicSources_noLocalState d.atomic_sources param saved (.inl atTarget) root⟩
+      exact ⟨atomicSources_entry (d.outside_state d.reached).1 param saved (.inl atTarget) root,
+        atomicSources_noLocalState (d.outside_state d.reached).1 param saved (.inl atTarget) root⟩
   · simp at target
 
 /-- The action and result checks with the context and input of this row. -/

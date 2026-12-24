@@ -1041,10 +1041,7 @@ theorem shaped_end (split : d.node.evs = pre) (cut : d.boundary pre s prior) : B
   · have fit := rowLiveFit C P Ty d
     rw [d.output_after, ← (d.capturePositions d.node.evs).2.2.1] at fit
     exact fit
-  · have ofit : openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
-      have h := d.stepChecks.2
-      simp only [stepLeaves, Bool.and_eq_true] at h
-      exact h.1.1.1.1.1.1.1.1.1.1.1.1.1
+  · have ofit := d.open_state d.reached
     have hs : boundState d.m.store d.f.act x = some q := by
       unfold Body.openState at ho
       rw [hb] at ho

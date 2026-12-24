@@ -34,7 +34,7 @@ variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f
 /-- What a row leaves in the bindings of its function's statements: a
 reference it held before, or that of a statement it begins, where the strand
 holds nothing. -/
-private theorem row_below (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u es ctl)
     (idle : ∀ o hd n, ctl = .atomicBegin o hd n → st.holding = []) (input : Below R m.store f callers)
     {fn j : Nat} {b : Body Ty} {node : Node Ty} (rf : Hold.RowFacts R f u ctl fn j b node) :
@@ -146,7 +146,7 @@ def belowTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
 
 /-- While a running frame holds a reference in the binding of an atomic
 statement of its function, no caller has a statement open. -/
-theorem callers_closed (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem callers_closed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) {y : String} (hy : y ∈ b.atomicBinders) {r : Root}
     (sel : RootPoints m.store f.act y r) : ∀ x ∈ callers, ¬ StateHeld.Opened R x := by
@@ -161,7 +161,7 @@ theorem callers_closed (reach : R.Reached m) (run : RunningFrame R.code R.env m 
 /-- No state a statement binding of the running frame selects is one the
 frame names: a frame below one that names a state has a statement open
 (`StateHeld.NamesHeld`). -/
-theorem binder_unnamed (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) {fn j : Nat} {b : Body Ty}
+theorem binder_unnamed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f) {fn j : Nat} {b : Body Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) {y : String} (hy : y ∈ b.atomicBinders)
     {o : ObjId} (sel : RootPoints m.store f.act y (.state o)) : ¬ StateHeld.Names m.trace f o := by
   intro named

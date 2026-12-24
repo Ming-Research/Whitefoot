@@ -111,7 +111,7 @@ theorem pr_ref (hinv : HoldInv R m) {a : ActId} {x : String} (h : Pr R m a x) :
   · exact ⟨o, hinv.wr y hy o hd seen next g rest hm hfr x hb⟩
 
 /-- The frame of an open or awaited binding is the frame of its activation. -/
-theorem pr_frame (reach : R.Reached m) {a : ActId} {x : String} (h : Pr R m a x) {y : Strand P}
+theorem pr_frame {K : Machine P → Prop} (reach : R.ReachedWith K m) {a : ActId} {x : String} (h : Pr R m a x) {y : Strand P}
     (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) (hact : g.act = a) :
     OpenAt R g x ∨ Wt R y g x := by
   obtain ⟨y0, hy0, g0, hg0, rfl, hp⟩ := h
@@ -255,7 +255,7 @@ theorem mem_strands_set {m' : Machine P} {st' : Strand P} {extra : List (Strand 
     · exact .inr (.inl h)
     · exact .inr (.inr h)
 
-theorem strand_eq_of_id (reach : R.Reached m) {y z : Strand P} (hy : y ∈ m.strands)
+theorem strand_eq_of_id {K : Machine P → Prop} (reach : R.ReachedWith K m) {y z : Strand P} (hy : y ∈ m.strands)
     (hz : z ∈ m.strands) (e : y.id = z.id) : y = z := by
   have ids := (reached_inv1 reach.1 reach.2.2.1).1.1
   have h1 := strand?_of_nodup ids hy

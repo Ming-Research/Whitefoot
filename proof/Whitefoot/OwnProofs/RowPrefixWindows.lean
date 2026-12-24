@@ -742,7 +742,7 @@ theorem rowPrefixWindows : RowPrefixWindows := by
     · intro name write e v cover _
       simpa [RPlace.extend] using cover
   exact ⟨fun pre s prior boundary p dest post events => take_agrees d.toRowRun pre p dest post events s prior boundary,
-    fun x => current x.before (StatesApart.at_access d x), current d.store (StatesApart.at_end d.toRowRun)⟩
+    fun x => current x.before (StatesApart.at_access d x), current d.store (StatesApart.at_end d.toRowRun d.reached)⟩
 
 end
 

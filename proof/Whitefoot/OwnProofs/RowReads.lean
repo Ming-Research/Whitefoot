@@ -644,7 +644,7 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
         rw [yroot] at eq
         have hz' : z ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hz
         rcases List.mem_append.mp hz' with hz' | hz'
-        · exact (d.toRowRun.entry_state hz' eq).2.2 sa mem l hl y (by rw [rootLoc, kroot])
+        · exact (d.entry_state hz' eq).2.2 sa mem l hl y (by rw [rootLoc, kroot])
         · obtain ⟨_, o', rfl, _⟩ := RowFormedStep.open_at H.before hz'
           obtain rfl : o' = o := Root.state.inj eq
           exact opened hz'

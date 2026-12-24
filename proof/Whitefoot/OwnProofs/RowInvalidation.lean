@@ -130,7 +130,7 @@ theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
     exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n q g]
       (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
   intro z hz o
-  exact atomicSources_holder d.toRowRun.atomic_sources (by simp [Node.beginsAtomic, only]) memberIn
+  exact atomicSources_holder (d.outside_state d.reached).1 (by simp [Node.beginsAtomic, only]) memberIn
     valid (((begin_write d only x read).2 _).symm.trans root) (by rw [places]; exact hz) o
 
 /-! ## The accesses of an event that binds references -/
