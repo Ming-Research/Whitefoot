@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.HandleWitness
 import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.ConcurrencyProof.ObjectRoots
+import Whitefoot.ConcurrencyProof.RaceFree
 import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # The places that hold a handle, and the creation of an object (#1931)
@@ -225,32 +226,6 @@ theorem locate (reach : Reaches c env (Machine.start c) m) :
       exact ⟨m₀, m₁, s, HandleOrder.StepOn.next on step, low, there⟩
     · exact ⟨a, b, src, ⟨before, step, .refl _⟩, Nat.le_of_not_lt old, h⟩
 
-/-- No race of a machine is none of an earlier one. -/
-theorem free_before (start : Reaches c env (Machine.start c) u) (path : Reaches c env u m)
-    (free : ¬ Race m.trace) : ¬ Race u.trace := by
-  intro race
-  have pre := prefix_of_reaches start path
-  obtain ⟨i, j, lt, inside, clash, apart⟩ := races_elim race
-  have same : conflict m.trace i j = conflict u.trace i j :=
-    conflict_congr (getElem?_of_prefix pre (Nat.lt_trans lt inside)) (getElem?_of_prefix pre inside)
-  exact free (races_intro lt (Nat.lt_of_lt_of_le inside (HandleOrder.size_le pre)) (same.trans clash)
-    fun w => apart (transGen_of_prefix pre w inside))
-
-/-- An order between two events of an earlier machine holds there. -/
-theorem before_shorter (start : Reaches c env (Machine.start c) u) (path : Reaches c env u m)
-    (inside : j < u.trace.size) (h : HappensBefore m.trace i j) : HappensBefore u.trace i j :=
-  (hb_iff_transGen _ i j).mpr
-    (transGen_of_prefix (prefix_of_reaches start path) ((hb_iff_transGen _ i j).mp h) inside)
-
-/-- Each object's uses are in order at every earlier machine. -/
-theorem order_before (start : Reaches c env (Machine.start c) u) (path : Reaches c env u m)
-    (h : HandlesInOrder m) : HandlesInOrder u := by
-  intro o i j e e' lt hi hj
-  have pre := prefix_of_reaches start path
-  have w := h o i j e e' lt (HandleOrder.at_longer pre hi) (HandleOrder.at_longer pre hj)
-  exact ⟨fun a b => before_shorter start path (HandleOrder.inside hj) (w.1 a b),
-    fun a b => before_shorter start path (HandleOrder.inside hj) (w.2 a b)⟩
-
 /-- The premises of a step hold of each earlier step of the execution. -/
 theorem _root_.Kernel.HandleOrder.Turn.earlier (t : HandleOrder.Turn c env J V den m m' src)
     {s : StepSource} (on : StepOn c env m m₀ m₁ s) : HandleOrder.Turn c env J V den m₀ m₁ s where
@@ -260,8 +235,8 @@ theorem _root_.Kernel.HandleOrder.Turn.earlier (t : HandleOrder.Turn c env J V d
   reach := on.before
   step := on.step
   faithful := MemberRestriction.faithful ⟨on.before.tail on.step, on.after⟩ t.before
-  free := free_before on.before (.step _ _ _ _ on.step on.after) t.free
-  order := order_before on.before (.step _ _ _ _ on.step on.after) t.order
+  free := fun race => t.free (race_of_prefix race (prefix_of_reaches on.before (.step _ _ _ _ on.step on.after)))
+  order := handlesInOrder_of_reaches on.before (.step _ _ _ _ on.step on.after) t.order
 
 /-- An object with a record keeps one. -/
 theorem stays (start : Reaches c env (Machine.start c) u) (path : Reaches c env u m)
