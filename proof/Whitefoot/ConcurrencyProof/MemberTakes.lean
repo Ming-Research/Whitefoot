@@ -306,7 +306,7 @@ theorem control_shown (record : v.record = true) (now : ctl.waits = false)
     split at made
     case isFalse => cases made
     have shown := (MemberRowControl.writeShown (by rw [Machine.emit_record]; exact record) made).2
-    have here : Shown v _ t.writes (t.reached dest) := by refine Shown.after ?_ ?_ shown <;> rfl
+    have here := Shown.after (m := v) (by rfl) (by rfl) shown
     exact .inl here
   case host fn args waits dest writes next =>
     cases waits
@@ -326,11 +326,11 @@ theorem control_shown (record : v.record = true) (now : ctl.waits = false)
     rcases List.mem_append.mp mem with first | after
     · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp first
       have inner := Shown.within (.refl _) (shown pr hpr) logs'
-      have here : Shown v _ t.writes pr.1 := by refine Shown.after ?_ ?_ inner <;> rfl
+      have here := Shown.after (m := v) (by rfl) (by rfl) inner
       exact .inl here
     · rw [List.mem_singleton.mp after]
       have inner := Shown.within logs shown' (.refl _)
-      have here : Shown v _ t.writes (t.reached dest) := by refine Shown.after ?_ ?_ inner <;> rfl
+      have here := Shown.after (m := v) (by rfl) (by rfl) inner
       exact .inl here
   case input dest next =>
     simp only [applyControl] at step
