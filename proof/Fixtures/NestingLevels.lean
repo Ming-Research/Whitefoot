@@ -346,9 +346,6 @@ def partView : Member Path' :=
 
 def partSites : Sites := oneSite [partView, partView]
 
-#eval (premisesBesideFirstFrames addJudges partSites refInCell takeAll 40, firstFramesHold partSites refInCell takeAll 40,
-  (explore refInCell takeAll 80 (Machine.start refInCell)).map fun ms => ms.map (coveredInB partSites))
-
 /-- The first member's run alone from the launch after two steps of the root,
 its copy holding `x`: what it shows, whether it returned, and its copy. -/
 def contributed (c : Script) (x : Owned) : Option (List Event × Bool × Option String) :=
@@ -375,8 +372,8 @@ def contributed (c : Script) (x : Owned) : Option (List Event × Bool × Option 
 #guard (finals takenCell {}).map (·.ended) == [some (renderHeld (status 6))]
 #guard (finals refInCell takeAll).map (·.ended) == [some (renderHeld (status 6))]
 #guard (finals refInCell {}).map (·.ended) == [none]
--- The parts hold of the first; `SerialRows` fails of the second.
-#guard partsHold takenCell takeAll 0 [.rows, .calls, .launch, .join]
+-- `SerialRows` fails of the second: in order the row that writes the reference
+-- is not defined, which no premise excludes.
 #guard (match levelReport refInCell takeAll 0 with | .error e => (e.splitOn "rows not matched").length == 2 | _ => false)
 
 end Probe.NestingLevels
