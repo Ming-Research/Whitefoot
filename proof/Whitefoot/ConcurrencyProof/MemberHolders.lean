@@ -139,7 +139,8 @@ theorem heldShared (rows : ∀ v : Machine P, Reaches c env (Machine.start c) v 
     | atomic i h' seen next =>
       have eq : i = o := by simpa [mode, Mode.begun] using h
       subst eq
-      obtain ⟨_, m₀, m₁, x₀, f, callers, store, evs, on, look, ran, _⟩ := StepHistory.beganAt reach _ _ _ _ _ _
+      obtain ⟨_, m₀, m₁, x₀, f, callers, store, evs, on, look, ran, _⟩ :=
+        StepHistory.beganAt reach _ _ _ _ _ _
         (strand?_of_nodup (strandIds_nodup reach) mem) mode
       have id : x₀.id = x.id := StepWalk.found_id look
       have row := (rows v reach).1 m₀ x₀ _ _ _ _ _ (by rw [id]; exact ⟨on.before, m₁, on.step, on.after⟩)

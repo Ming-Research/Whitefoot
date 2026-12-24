@@ -336,7 +336,8 @@ theorem noJoin (he : e ∈ stepEvents u n) (kind : e.kind = .join w) : ¬ z <+: 
     obtain ⟨q, j', edge, own⟩ := (logged O.reach).parent look' (keep.member.trans is)
     obtain ⟨rfl, _⟩ := Lineage.sameEdge (edge.symm.trans same)
     have starter : st'.starter = src.concerns := by
-      obtain ⟨_, _, b⟩ := (logged O.reach).begun z st' look' ((logged O.reach).apart look' (keep.member.trans is)).2.1
+      obtain ⟨_, _, b⟩ := (logged O.reach).begun z st' look'
+        ((logged O.reach).apart look' (keep.member.trans is)).2.1
       obtain ⟨_, _, mv⟩ := moves O.reach O.step O.live
       exact own.unique O.owner (b.starter (keep.member.trans is) ▸ (logged O.reach).known _ _ b.here)
         ⟨_, mv.before⟩
