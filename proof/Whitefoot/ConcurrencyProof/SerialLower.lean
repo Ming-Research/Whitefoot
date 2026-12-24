@@ -574,8 +574,9 @@ theorem hostStep (ok : produceStep (env.below (L + 1)) n x.id = some n')
   rw [modeSame bare, mode]
   dsimp only
   rw [ite_eq_left allowed', writesSame bare, reachedSame bare, originSame bare]
-  rw [show produce m x.id x.writes k _ _ = .ok m₁ from run]
-  rfl
+  have run' : produce m x.id x.writes k ((env.below L).inputs.hostOutcome x.origin k)
+      ((ws.map x.reached).zip ((env.below L).inputs.hostWrites x.origin k)) = .ok m₁ := run
+  rw [run'] <;> rfl
 
 end Mover
 

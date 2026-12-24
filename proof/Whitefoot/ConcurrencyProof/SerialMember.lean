@@ -184,9 +184,13 @@ theorem twin (sound : b.Contributions c env T) (occ : b.Occurs c env n) (starts 
 /-- What a step a strand owes is, a program's or an object's cleanup, depends
 on the objects alone. -/
 theorem program_same (h : v.objects = a.objects) : Pending.programPlace v = Pending.programPlace a := by
+  have same : ∀ p, v.cleanupObject? p = a.cleanupObject? p := by
+    intro p
+    unfold Machine.cleanupObject? Machine.obj?
+    rw [h]
   funext p
   cases p with
-  | release p walk => simp only [Pending.programPlace, Machine.cleanupObject?, Machine.obj?, h]
+  | release p walk => exact congrArg Option.isNone (same p)
   | _ => rfl
 
 end solo
