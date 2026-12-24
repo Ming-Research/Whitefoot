@@ -305,7 +305,7 @@ def rebuiltB (c : C) (env : Env) (L : Nat) (bend : Bend P) (m n : Machine P) (os
     | .release p _ :: _ => (n.cleanupObject? p).map fun _ => p.root
     | _ => none
   let stacked := { y with
-    frames := x'.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
+    frames := x'.frames ++ later.flatMap Strand.frames ++ (Strand.goto o.site.starter o.site.next).frames
     pending := x'.pending.map (Pending.onStack o.site x.id) }
   let members := n'.members.map fun (w, k) => (w, { k with taken := k.taken && k.origin.length != L })
   let premises := varied.trace.toList == actual.trace.toList &&
@@ -565,7 +565,9 @@ def readAndClose : Script := ownObject .frozen
 #guard [ObjKind.frozen, .word, .shared].all fun kind =>
   choiceHoldsB pathJudges (oneSite CleanupTransfer.noAccess) (releaseOwn kind) takeAll &&
     sharedHolds (releaseOwn kind) takeAll 0 [.afterRelease, .ahead, .cleanup, .afterCleanup]
-#guard choiceHoldsB pathJudges (oneSite CleanupTransfer.noAccess) readAndClose takeAll
+-- The view reads a place it does not name: the object is the member's own.
+#guard choiceHoldsB pathJudges (oneSite [{ accesses := [{ use := .read, place := none }] }, { accesses := [] }])
+  readAndClose takeAll
 #guard sharedHolds readAndClose takeAll 0 [.row, .afterRow, .ahead, .afterCleanup]
 -- The run is compared where the member's row left it. After its cleanup the
 -- object's root is empty, and below it is not.
