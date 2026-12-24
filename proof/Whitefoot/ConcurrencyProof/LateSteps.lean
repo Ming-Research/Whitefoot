@@ -198,7 +198,7 @@ theorem reducesAdds {i : Nat} {cells : List Cell} (h : reduceCells m s r acts i 
   | nil =>
     rw [reduceCells] at h
     cases h
-    exact .refl m
+    exact .refl _
   | cons cl cells ih =>
     rw [reduceCells] at h
     split at h
@@ -212,7 +212,7 @@ theorem resultsAdds {ids : List StrandId} (h : joinResults m s r ids = .ok n) :
   | nil =>
     rw [joinResults] at h
     cases h
-    exact .refl m
+    exact .refl _
   | cons i ids ih =>
     rw [joinResults] at h
     split at h
@@ -338,7 +338,7 @@ theorem preserves (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (
   exact turn.row facts.faithful.stayLocal facts.faithful.sites facts.permitted
     (Lineage.controls c E live) mode pending run
 
-theorem stateAt (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (Machine.start c) w)
+theorem memberState (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (Machine.start c) w)
     (live : w.ended = none) : Lineage.State c E w w :=
   (preserves all reach live).state ⟨reach, .refl w⟩
 
@@ -386,7 +386,7 @@ theorem rootPlain (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (
 /-- The host produces for no member. -/
 theorem hostPlain (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (Machine.start c) u)
     (step : stepAt c E u (.host s) = some v) (look : u.strand? s = some x) : x.member = false := by
-  have sound := (stateAt all reach (goingBefore step)).get look
+  have sound := (memberState all reach (goingBefore step)).get look
   simp only [stepAt] at step
   split at step
   · unfold produceStep at step
@@ -452,11 +452,13 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
   obtain rfl : x' = x := Option.some.inj (look'.symm.trans look)
   have id : x'.id = s := Lineage.foundId look
   subst id
-  have sound := (stateAt all reach going).get look
+  have sound := (memberState all reach going).get look
   have empty : x'.holding = [] := sound.empty mem
   have record := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   have inside : x' ∈ u.strands := List.mem_of_find?_eq_some look
-  have pre : u.trace.toList <+: b.trace.toList := prefixStep (src := .strand x'.id) reach step
+  have pre : u.trace.toList <+: b.trace.toList :=
+    show u.trace.toList <+: (commit b es).trace.toList from
+      prefixStep (src := .strand x'.id) reach step
   have silent : ∀ k, (∀ a, k = .access a → a.writes = false) → Writes u x' x'.id k := by
     intro k h a o e writes
     rw [h a e] at writes
@@ -561,7 +563,7 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
           · cases run
         · cases run
       · have set := ReplaySteps.joining_strands going look active room hp hm raw
-        have here := ReplaySteps.found look (StepWalk.goto_id _ _) set
+        have here := ReplaySteps.found look (by rw [StepWalk.goto_id]) set
         obtain rfl := Option.some.inj (here.symm.trans found)
         rw [StepWalk.goto_pending] at hq
         have hq' : q ∈ x'.pending := hq
@@ -633,7 +635,8 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
               have alone' : x'.member = false := alone
               rw [mem] at alone'
               cases alone'
-        · rcases ChildEvents.controlOwes calm notEnd hp control y found with old | new
+        · rcases ChildEvents.controlOwes (st := { x' with steps := x'.steps + 1 }) calm notEnd hp
+              control y found with old | new
           · have old' : u.strand? x'.id = some y :=
               (ChildWrites.strand?_of (Machine.afterRow_strands _ _ _ _) _).symm.trans old
             obtain rfl := Option.some.inj (old'.symm.trans look)
@@ -723,9 +726,9 @@ theorem holdingKept (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E
     (∃ st ∈ v.strands, o ∈ st.holding) ↔ ∃ st ∈ u.strands, o ∈ st.holding := by
   rcases HeldLive.stepRecords step with ⟨x', X, look', _, here, follows, each⟩ | same
   · obtain rfl : x' = x := Option.some.inj (look'.symm.trans look)
-    have was : x'.holding = [] := ((stateAt all reach (goingBefore step)).get look).empty mem
+    have was : x'.holding = [] := ((memberState all reach (goingBefore step)).get look).empty mem
     have now : X.holding = [] :=
-      ((stateAt all (reach.tail step) live).get here).empty (follows.same.member.trans mem)
+      ((memberState all (reach.tail step) live).get here).empty (follows.same.member.trans mem)
     constructor
     · rintro ⟨st, hs, ho⟩
       rcases each st hs with old | rfl | born
@@ -901,7 +904,7 @@ theorem endTaken (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (M
     ∃ t, u.strand? z = some t ∧ t.member = true := by
   have going := goingBefore step
   by_cases old : (z, k) ∈ u.members
-  · exact (stateAt all reach going).taken z k ⟨old, taken.2⟩
+  · exact (memberState all reach going).taken z k ⟨old, taken.2⟩
   · obtain ⟨t, found, member, _⟩ := Birth.bornFrame reach step taken.1 old taken.2
     exact ⟨t, (StrandOrigins.strand?_same (Invariants.endKeeps step going ended).1 z).symm.trans found, member⟩
 
@@ -944,7 +947,7 @@ theorem lateStepsLeave : LateStepsLeave := by
     | none =>
       have known : Known c env'.unordered m m₂ :=
         ⟨reached, going, fun z k taken =>
-          (stateAt all reached going).taken z k ⟨re.members _ taken.1, taken.2⟩⟩
+          (memberState all reached going).taken z k ⟨re.members _ taken.1, taken.2⟩⟩
       have left := lateLeaves all late serial known
       obtain ⟨new, tr, each⟩ := left.events
       refine ⟨(Lineage.openOfReaches path going).symm,
