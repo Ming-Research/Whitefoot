@@ -47,10 +47,11 @@ private def casesAtBegin : List Lowered :=
     (staticPremises cells L.pr L.prog, premisesMissed L, noReboundHolders cells L.pr L.prog,
       L.insAgree, rootFaults cells L))
   (List.replicate 3 (true, [], true, true, []))
--- The creation type check at a begin also refuses the two window views.
--- The source check alone refuses the view at the created type.
+-- The run's report also names the creation type at the two window views. The
+-- walk judges that at its ends, and stops before them at the source check,
+-- which alone refuses the view at the created type.
 #eval expectEq "state over field, realization excludes only the second begin" (casesAtBegin.map fun L =>
-    (walk L ({} : Env).unordered (realizedTest L) (fun _ _ => ()) (fun _ _ => true) 8 () (Machine.start L),
+    (walk L ({} : Env).unordered (realizedTest L) (createdAlong L) typedEnd 8 (createdStart L) (Machine.start L),
       (checkRun L).of "realizes"))
   (let found := "function 1 node 0: atomic sources"
    let typed := "function 1 node 0: creation type"

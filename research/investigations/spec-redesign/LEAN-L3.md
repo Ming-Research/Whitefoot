@@ -364,7 +364,7 @@ supply, so its row names piece 11 as a whole.
 | 18 #1066 | `Release.lean` | `releasePartsDecides_of` proves `ReleasePartsDecides` with substituted zero conditions | 13f (`PartTypesFinite`) |
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
 | 20 #1068 | `Segments.lean` | `SegmentReadback` for construction, measures, extents and the places selected | 19 |
-| 21 #1069 | `Cells.lean` | `RowCellsLawful` for the slot, range, page, segment, primitive and handle projections, any length reader and arbitrary unrelated cells | 19 |
+| 21 #1069 | `Cells.lean` | `RowCellsLawful` for the slot, range, page, segment, primitive and handle projections, any length reader and arbitrary unrelated cells; closed by `rowCellsLawful`, and `actualCells_lawful` gives the laws for every inventory (#1943) | 19 |
 | 22 #1043 | `Join.lean` | All closed L3 results, including `ActualCellsLawful` for L4 and `ActualEntryChecks` for L13 | 2–21 |
 
 The common interface reads the one L13 view. For operations supplied later

@@ -68,7 +68,8 @@ def realized (tc : TypeCells T) (L : Lowered) : Bool :=
   let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody tc (L.pr i) b).pass.ins
   walk L env (fun m => envFree L m && m.record &&
     realizedAt L tc L.prog L.pr (fun p => some p) Sym.own (fun fn _ => ins.getD fn []) m)
-    (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start L)
+    (Created.next L tc L.prog fun p => some p) (fun a _ => a.ok) 40
+    (Created.start L tc L.prog fun p => some p) (Machine.start L)
 
 /-- Whether the row the root strand's first frame is about to run fails
 realization's check of the open state at the row's exit (`openStateFit`). -/

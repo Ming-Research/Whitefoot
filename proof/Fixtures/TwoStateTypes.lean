@@ -8,8 +8,9 @@ import Fixtures.OwnershipCounterexamples
 statement on each. In `branchTypes` the root context reads a flag that a
 started context may have set, and creates an object of the one type or of the
 other: the object has the same identity, origin and count, on both branches,
-and which type it has depends on the path. A walk that checks each begin
-against a list of types fixed for its object accepts neither.
+and which type it has depends on the path. No list of types fixed for each object
+fits either program: the walk judges each begin against the creations on its
+own path (`Created`, `WalkRealizes.lean`), and accepts both.
 -/
 
 namespace OwnFixture
@@ -19,9 +20,9 @@ open Kernel
 /-- An `Outer`. -/
 def outerValue : Owned := strct [strct [u 1], u 2]
 
-def bothTypes : Lowered :=
-  let main : Body T := {
-    locals := [("h", "Shared", .own), ("k", "Shared<Outer>", .own), ("v", "u64", .ref), ("w", "Outer", .ref)]
+/-- The body that creates both. -/
+def bothMain : Body T :=
+  { locals := [("h", "Shared", .own), ("k", "Shared<Outer>", .own), ("v", "u64", .ref), ("w", "Outer", .ref)]
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.share "k" (.leaf (lit outerValue)) "Outer"] [2],
@@ -33,7 +34,9 @@ def bothTypes : Lowered :=
       nd [.scopeExit [["w"]]] [8],
       nd [.scopeExit [["h", "k"]]] [9],
       nd [retStatus 0] []] }
-  { prog := [main], ins := [(0, (analyzeBody cells (noFacts 0) main).pass.ins)] }
+
+def bothTypes : Lowered :=
+  { prog := [bothMain], ins := [(0, lit% (analyzeBody cells (noFacts 0) bothMain).pass.ins)] }
 
 /-- The root context's body. Nodes 9 to 13 are the branch of the `u64`
 object, nodes 14 to 18 the branch of the `Outer` object. -/
@@ -77,8 +80,8 @@ def branchSet : Body T :=
 
 def branchTypes : Lowered :=
   { prog := [branchMain, branchSet],
-    ins := [(0, (analyzeBody cells (noFacts 0) branchMain).pass.ins),
-      (1, (analyzeBody cells (noFacts 1) branchSet).pass.ins)] }
+    ins := [(0, lit% (analyzeBody cells (noFacts 0) branchMain).pass.ins),
+      (1, lit% (analyzeBody cells (noFacts 1) branchSet).pass.ins)] }
 
 /-- The object the branch creates. -/
 def branchObject : ObjId := ([], 1)
@@ -89,30 +92,60 @@ def branchObject : ObjId := ([], 1)
 #guard [bothTypes, branchTypes].all fun L =>
   staticPremises cells L.pr L.prog && noReboundHolders cells L.pr L.prog
 
-/-- The walk with the types of each object fixed. -/
-private def fixedWalk (L : Lowered) (types : ObjId → List T) : Bool :=
-  walk L ({} : Env).unordered (fun m =>
-      envFree L m && m.record && statementObjectsLiveB m &&
-        realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m types)
-    (fun _ _ => ()) (fun _ _ => true) 60 () (Machine.start L)
+/-- The walk that carries the creations of its path. -/
+private def typedWalk (L : Lowered) (n : Nat) (a : Created T) (m : Machine Pt) : Bool :=
+  walk L ({} : Env).unordered (realizedTest L) (createdAlong L) typedEnd n a m
 
--- Before the walk carried the creations: the program's creation types refuse
--- the first program, and the exact types of each object the second.
-#guard !fixedWalk bothTypes fun _ => bothTypes.prog.creationTypes
-#guard !fixedWalk branchTypes fun o => if o == branchObject then ["u64", "Outer"] else ["bool"]
--- Neither is refused for anything else: with no type to check, both pass.
-#guard fixedWalk bothTypes fun _ => []
-#guard fixedWalk branchTypes fun _ => []
+#guard typedWalk bothTypes 16 (createdStart bothTypes) (Machine.start bothTypes)
+#guard typedWalk branchTypes 60 (createdStart branchTypes) (Machine.start branchTypes)
 
-/-- The machines a walk visits, and the least number of steps it needs. -/
-private partial def size (L : Lowered) (m : Machine Pt) : Nat × Nat :=
-  (nextMachines L ({} : Env).unordered m).foldl (fun (n, d) m' =>
-    let (k, e) := size L m'
-    (n + k, max d (e + 1))) (1, 1)
+/-- The machines, along every path from `m`, where a next step first begins on
+the object the branch creates, each with the value carried to it. -/
+private partial def atBranchBegin (a : Created T) (m : Machine Pt) : List (Created T × Machine Pt) :=
+  if m.strands.any fun st => (beginCapture branchTypes m st).any (·.2.2 == branchObject) then [(a, m)]
+  else (nextMachines branchTypes ({} : Env).unordered m).flatMap fun m' =>
+    atBranchBegin (createdAlong branchTypes a m') m'
 
-#eval size firstAtomic (Machine.start firstAtomic)
-#eval size bothTypes (Machine.start bothTypes)
-#eval size branchTypes (Machine.start branchTypes)
-#eval (List.range 24).map fun d => (pathsAt branchTypes ({} : Env).unordered d (Machine.start branchTypes)).length
+private def branchBegins : List (Created T × Machine Pt) :=
+  atBranchBegin (createdStart branchTypes) (Machine.start branchTypes)
+
+-- Both types reach a begin on the one object, each on paths of its own.
+#guard ["u64", "Outer"].all fun t => branchBegins.any fun (a, _) =>
+  (a.made.filter (·.1 == branchObject)).map (·.2) == [t]
+-- From each such begin the walk is true with the creations of its path, and
+-- false with none, or with the other branch's.
+#guard branchBegins.all fun (a, m) => typedWalk branchTypes 60 a m
+#guard branchBegins.all fun (_, m) => !typedWalk branchTypes 60 (createdAlong branchTypes {} m) m
+#guard branchBegins.all fun (a, m) =>
+  let other := a.made.map fun (o, t) => (o, if o != branchObject then t else if t == "u64" then "Outer" else "u64")
+  !typedWalk branchTypes 60 (createdAlong branchTypes { made := other } m) m
+
+/-! ## The first program realizes -/
+
+theorem bothTypes_walk :
+    walk bothTypes ({} : Env).unordered (realizedTest bothTypes) (createdAlong bothTypes) typedEnd 16
+      (createdStart bothTypes) (Machine.start bothTypes) = true := by
+  decide +kernel
+
+/-- The program that creates objects of two types realizes its program under
+every environment. -/
+theorem bothTypes_realizes (env : Env) :
+    RealizesProgram bothTypes env cells bothTypes.pr bothTypes.prog (fun p => some p)
+      (fun _ _ => Sym.own) := by
+  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType bothTypes rfl) cells_lawful
+    (by decide +kernel) (insOf_eq bothTypes (by decide +kernel)) bothTypes_walk
+    (realizedTest_parts bothTypes) typedEnd_ok (realizedTest_live bothTypes) ?_ env
+  intro m _ _ _ _ _ _ fn j _ p q h
+  change false = true at h
+  contradiction
+
+/-- Every machine it reaches meets the premises of the statements about
+runs. -/
+theorem bothTypes_premises (env : Env) (m : Machine Pt)
+    (hr : Reaches bothTypes env (Machine.start bothTypes) m) :
+    RunPremises bothTypes env cells bothTypes.pr bothTypes.prog (fun p => some p)
+      (fun _ _ => Sym.own) m :=
+  runPremises_of_walk bothTypes_realizes bothTypes_walk (realizedTest_parts bothTypes)
+    typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel) env m hr
 
 end OwnFixture

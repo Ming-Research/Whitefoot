@@ -168,16 +168,16 @@ theorem firstAtomic_subtrees : SubtreesFrom 0 :=
 each machine, each machine where no strand has a step above it passes the
 test at each end, and every machine at depth 16 is reached by a listed path. -/
 theorem firstAtomic_top :
-    walkTop firstAtomic ({} : Env).unordered (realizedTest firstAtomic) raceFreeEnd firstAtomicFrontier 16 []
-      (Machine.start firstAtomic) = true := by
+    walkTop firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (createdAlong firstAtomic) typedEnd
+      firstAtomicFrontier 16 [] (createdStart firstAtomic) (Machine.start firstAtomic) = true := by
   decide +kernel
 
 /-- The kernel's walk of every interleaving of `firstAtomic`: no execution
 takes 34 steps, every machine passes `realizedTest` and every end
-`raceFreeEnd`. -/
+`typedEnd`. -/
 theorem firstAtomic_walk :
-    walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd 34 ()
-      (Machine.start firstAtomic) = true :=
+    walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (createdAlong firstAtomic) typedEnd 34
+      (createdStart firstAtomic) (Machine.start firstAtomic) = true :=
   walk_of_split_at (n := 18) (d := 16) firstAtomic_top fun p hp => by
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
     have h := firstAtomic_subtrees k (Nat.zero_le k)
@@ -216,25 +216,24 @@ theorem realizedTest_live (L : Lowered) (m : Machine Pt) (h : realizedTest L m =
   simp only [realizedTest, Bool.and_eq_true] at h
   exact h.2
 
-/-- The only creating node of the two bodies shares a word. This bound
-comes from the program, independently of the realization proof. -/
-theorem firstAtomic_creationTypes : firstAtomic.prog.creationTypes = ["u64"] := by
-  decide +kernel
+/-- The test at each end gives that the begins were typed. -/
+theorem typedEnd_ok (a : Created T) (m : Machine Pt) (h : typedEnd a m = true) : a.ok = true :=
+  (Bool.and_eq_true_iff.mp h).1
+
+/-- The test at each end gives that the trace has no race. -/
+theorem typedEnd_raceFree (a : Created T) (m : Machine Pt) (h : typedEnd a m = true) :
+    racesE m.trace.toList = false := by
+  simpa [raceFreeEnd] using (Bool.and_eq_true_iff.mp h).2
 
 /-- The first case's transcription, lowered, realizes its program under
 every environment. -/
 theorem firstAtomic_realizes (env : Env) :
     RealizesProgram firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
       (fun _ _ => Sym.own) := by
-  have checked := realizedTest_parts firstAtomic
-  simp only [firstAtomic_creationTypes] at checked
-  refine realizes_of_walk (types := fun _ => ["u64"]) firstAtomic_static rfl
-    (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful ?_
-    firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk checked
-    (realizedTest_live firstAtomic) ?_ env
-  · intro _ _ _ _ created
-    rw [← firstAtomic_creationTypes]
-    exact created.declared
+  refine realizes_of_walk firstAtomic_static rfl
+    (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful
+    firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk
+    (realizedTest_parts firstAtomic) typedEnd_ok (realizedTest_live firstAtomic) ?_ env
   -- This program supplies no positive answers, at any node.
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
@@ -247,7 +246,7 @@ theorem firstAtomic_premises (env : Env) (m : Machine Pt)
     RunPremises firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
       (fun _ _ => Sym.own) m :=
   runPremises_of_walk firstAtomic_realizes firstAtomic_walk (realizedTest_parts firstAtomic)
-    (fun _ x h => by simpa [raceFreeEnd] using h) (fun _ _ _ => rfl) firstAtomic_consts env m hr
+    typedEnd_raceFree (fun _ _ _ => rfl) firstAtomic_consts env m hr
 
 /-- The first case's run, as the statements of part L4 take it. -/
 def firstRealized (env : Env) : Realized Lowered Pt T :=
@@ -314,11 +313,11 @@ def handleElsewhere : Lowered := patched firstAtomic (0, 3) fun
   (Machine.start handleElsewhere)
 
 -- The bound is exact: with one step fewer, the walk of `firstAtomic` is false.
-#guard !walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd 33 ()
-  (Machine.start firstAtomic)
+#guard !walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (createdAlong firstAtomic) typedEnd 33
+  (createdStart firstAtomic) (Machine.start firstAtomic)
 
 -- The top's check reads the list of paths: without its last path, it is false.
-#guard !walkTop firstAtomic ({} : Env).unordered (realizedTest firstAtomic) raceFreeEnd
-  firstAtomicFrontier.dropLast 16 [] (Machine.start firstAtomic)
+#guard !walkTop firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (createdAlong firstAtomic)
+  typedEnd firstAtomicFrontier.dropLast 16 [] (createdStart firstAtomic) (Machine.start firstAtomic)
 
 end OwnFixture
