@@ -49,8 +49,9 @@ which the two differ, and those of a contradictory state.
    (`a_placement_does_not_add_a_page`: accepted in run 51516755448, rejected
    after the change in run 51516761001). It also decided the test of
    `pages.len` in `op4-pos-paged-page-place` wrongly and made the rest of
-   that function contradictory. This, and not the length of a reference as
-   RESULTS.md guessed, was the wrong decision there.
+   that function contradictory. It is another wrong decision than the one
+   RESULTS.md records of that case, on `pages[0_u64].len`, which the trial
+   no longer showed.
 2. **A domain query over constants had no value in the basis.** OP-17 gives
    it one; `op5-neg-redundant-refuted-domain-guard` was admitted and is now
    decided false.
