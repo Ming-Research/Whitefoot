@@ -2021,13 +2021,13 @@ theorem RowRun.keys_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
   | elems b es => rwa [selectionPlaced_elems] at typed
   | one q =>
     rcases selectionPlaced_one.mp typed with address | ⟨rfl, _⟩
-    · simp [RowEdit.selectionTyped, address]
+    · exact beq_iff_eq.mpr address
     · have law : LawfulCells d.R.tc := by
         have all := d.reached.1
         unfold RealizesProgram at all
         exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-      rw [law.primitive_not_keySet _ law.2.2.2.2.2.2.1] at isSet
-      cases isSet
+      have no : d.R.tc.keySet d.R.tc.word = false := law.primitive_not_keySet _ law.2.2.2.2.2.2.1
+      exact absurd (no.symm.trans isSet) Bool.false_ne_true
 
 end FormationSources
 
