@@ -83,31 +83,9 @@ def callee (src : Source) (path : List String) : Callee :=
 def outcome (_ : Source) (v : Owned) : Except String (Bool × Owned) :=
   forwardOutcome Prelude.okTag Prelude.errTag v
 
-/-- The answer every declaration of a name gives, or none where two differ. -/
-def agreed {α : Type} [BEq α] (l : List α) : Option α :=
-  match l.eraseDups with
-  | [x] => some x
-  | _ => none
-
-/-- The path step of a field or a payload field that the source step names: its
-index among the declared fields, where every declaration of the name has the
-same. Where two differ the type decides (`stepIn`, `FragmentRelations.lean`). -/
-def agreedStep (src : Source) (s : Tree) : Option Nat :=
-  match s.kids with
-  | [.leaf _, .leaf f] => agreed (src.structs.filterMap fun (_, fs) => fs.findIdx? (· == f.text))
-  | [.leaf _, .leaf v, .leaf _, .leaf f] => agreed (src.enums.flatMap fun (_, vs) =>
-      vs.filterMap fun (w, fs) => if w == v.text then fs.findIdx? (· == f.text) else none)
-  | _ => none
-
-/-- The tag and the fields of a variant of an enum of the source or of the
-prelude, where every enum that has a variant of the name gives the same. Where
-two differ the scrutinee's type decides (`armIn`, `FragmentRelations.lean`). -/
-def agreedArm (src : Source) (arm : Tree) : Option (Nat × List String) := do
-  let v ← firstLeaf? arm.kids
-  let written := src.enums.filterMap fun (_, vs) => vs.zipIdx.findSome? fun ((w, fs), i) =>
-    if w == v.text then some (i, fs) else none
-  let given := (Prelude.constructor? v.text).toList.map fun c => (c.tag, c.variant.fields.map (·.name))
-  agreed (written ++ given)
+/-- The tag and the fields of the prelude's variant of a name. -/
+def preludeVariant (v : String) : Option (Nat × List String) :=
+  (Prelude.constructor? v).map fun c => (c.tag, c.variant.fields.map (·.name))
 
 /-- The const items a source declares of an integer type, each written as a
 literal or as the name of another const [CONST-2]. -/

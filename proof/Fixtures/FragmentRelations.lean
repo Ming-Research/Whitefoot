@@ -530,26 +530,37 @@ def stepIn (src : Source) (step : Tree) : Option Nat := do
   | _ => none
 
 /-- The tag and the fields of the variant an arm names, in the enum its
-scrutinee has. A source's arms are told apart by the byte each begins at. -/
+scrutinee has: one the source declares, or else the prelude's. Where the
+scrutinee has no type here, a variant some enum of the source has too gets no
+answer. A source's arms are told apart by the byte each begins at. -/
 def armIn (src : Source) (arm : Tree) : Option (Nat × List String) := do
   let v ← firstLeaf? arm.kids
+  let among := fun (vs : List (String × List (String × Whitefoot.Ty))) =>
+    vs.zipIdx.findSome? fun ((w, fs), i) => if w == v.text then some (i, fs.map (·.1)) else none
   amongStatements src fun d fis fi pos s => do
     guard ((armsOf s).any (startOf · == startOf arm))
     let e ← ((valueForm? s.stmt).getD s.stmt).kids.find? (·.prod == "expr")
     let results := fis.filterMap fun g => (callTy g.fn.name g.results).map (g.fn.name, ·)
-    let .named [n] ← exprTy src results (fi.scopeTys pos) (dispatchedExpr e) d | none
-    (← d.enums.lookup n).zipIdx.findSome? fun ((w, fs), i) => if w == v.text then some (i, fs.map (·.1)) else none
+    let ty := exprTy src results (fi.scopeTys pos) (dispatchedExpr e) d
+    let declared := ty.bind fun
+      | .named [n] => d.enums.lookup n
+      | _ => none
+    match declared with
+    | some vs => among vs
+    | none =>
+      guard (ty.isSome || !d.enums.any fun (_, vs) => (among vs).isSome)
+      preludeVariant v.text
 
-/-- The provisional parameters. A name that every declaration gives one place
-needs no type; any other is found by the type of what it selects from. -/
+/-- The provisional parameters. A field, a payload field and an arm's variant
+are found by the type of what they are taken of. -/
 def params : RowParams where
   operation := operation
   callee := callee
   release := fun _ _ _ => []
   -- No type of these cases holds a handle, so nothing in what is left ends one.
   remaining := fun _ act ended => some (ended.map fun r => (Place.binding act r, fun _ => []))
-  step := fun src s => (agreedStep src s).or (stepIn src s)
-  arm := fun src a => (agreedArm src a).or (armIn src a)
+  step := stepIn
+  arm := armIn
   -- The fragment uses only direct offsets into array storage.
   subscript := fun _ _ => some directSubscript
   outcome := outcome
