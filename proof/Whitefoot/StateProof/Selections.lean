@@ -4112,7 +4112,7 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
                     else selectedPlace σ S (contentIndex (evalAll σ v t)) baseTy parent tg.path).any (·.covers q') &&
                   ((⟨tg.root, t.canon "", proj⟩ : RangeSource).versionPath (some p) (some parent) q').isSome
               | _ => false)) = true := by
-          cases g <;> simpa [hp, hr, hv, hty, hb, hc, hrun, hrt, Capture.isSaved] using ha
+          cases g <;> simp [hp, hr, hv, hty, hb, hc, hrun, hrt, Capture.isSaved] at ha ⊢ <;> exact ha
         rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at ha'
         obtain ⟨⟨h1, h2⟩, h3⟩ := ha'
         have hdisj : (∃ b es ks, g = .range b es ks ∧ RunAt memo S proj p baseTy srcTy tg b es ∧ b ≠ q) ∨

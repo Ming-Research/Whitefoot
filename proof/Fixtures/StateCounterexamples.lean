@@ -8197,6 +8197,7 @@ of `look` has its value on either arm, so the call's clause is a fact after
 it. -/
 namespace KeptOrFormed
 
+open ReturnReads (look)
 open JoinedHolders (hdr bind choice visit store)
 
 def bothArms := [hdr.perform (bind "p"), hdr.perform (.write "r" [] (.value "ry") "formed")]
