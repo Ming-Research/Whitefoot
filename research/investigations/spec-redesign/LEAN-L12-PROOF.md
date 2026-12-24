@@ -2355,8 +2355,8 @@ machine and its drained form. The other two first run the cleanups owed next,
 and go by induction over those (`cleanupReaches_drain`).
 `CleanupsSettle` is proved, and `CleanupFinishes`, which needs no other part,
 with it (`ConcurrencyProof/CleanupSettle.lean`). `StepBesideCleanup` is proved
-too (`ConcurrencyProof/CleanupThenStep.lean`, described in
-`LEAN-L12/1962.md`).
+too, and with it `CleanupProjects` (`ConcurrencyProof/CleanupThenStep.lean`,
+described in `LEAN-L12/1962.md`).
 
 The machines in between need not be reached (`sharedFirst`), nor need those a
 step makes of them. So `StepBesideCleanup` speaks of a reached machine and of
@@ -2483,7 +2483,7 @@ The scripts `closesSee` and `nestedStuck` show the premise on shared handles in
 the third row needed. For the second row there is no such script.
 
 **How the three proofs may go** (inferred; of these only `CleanupsSettle`,
-`CleanupFinishes` and `StepBesideCleanup` are proved).
+`CleanupFinishes`, `StepBesideCleanup` and `CleanupProjects` are proved).
 
 - `CleanupTransfers`, by the parts above. That a drain gives one form in every
   order, and that a step passes the cleanups beside it, also where it ends

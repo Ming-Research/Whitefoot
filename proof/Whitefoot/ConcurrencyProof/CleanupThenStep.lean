@@ -17,7 +17,7 @@ view of `m` to that of `n` lead from the view of `m'` to one that differs from
 it in the same way (`CleanupsAfterStep.follow`), which is the view of `n'`
 (`Both.viewed`). So the drains of `m'` and `n'` end two paths of cleanups from
 one view, in one view (`CleanupOrder.View.commuting`), whichever strand owes
-each cleanup.
+each cleanup. `cleanupProjects` follows, by `CleanupParts.projects`.
 -/
 
 namespace Kernel
@@ -801,5 +801,7 @@ theorem stepBesideCleanup : StepBesideCleanup := by
     obtain ⟨⟨g, h⟩, _⟩ := total_of sound good names inv.roots chain
     obtain ⟨m', stepM, _⟩ := (h.fewer.step (unborn_new sound h) c env src open_ (line names h)).1 n' step
     exact ⟨m', stepM⟩
+
+theorem cleanupProjects : CleanupProjects := CleanupParts.projects cleanupsSettle stepBesideCleanup
 
 end Kernel
