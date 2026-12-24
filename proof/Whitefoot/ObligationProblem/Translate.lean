@@ -41,12 +41,13 @@ inductive VerKey where
   | part (x : String) (k : Nat)
   deriving DecidableEq, Repr
 
-/-- An atom: a read of a version, a term read as the integer it is, the
-selector of a join, the selector of a conditional version, whether a node
+/-- An atom: a read of a version, a term read as the integer it is, whether a
+term is an integer, as 1 or 0, the selector of a join, the selector of a conditional version, whether a node
 holds an owned value, as 1 or 0, and the tag of a computed truth value. -/
 inductive Key where
   | read (ver : Nat) (path : List Der.Step)
   | term (t : Term)
+  | made (t : Term)
   | join (j : String)
   | select (x : String)
   | ex (x : String)
@@ -55,6 +56,7 @@ inductive Key where
 def Key.same : Key → Key → Bool
   | .read v p, .read v' p' => v == v' && p == p'
   | .term t, .term t' => t.beq t'
+  | .made t, .made t' => t.beq t'
   | .join j, .join j' => j == j'
   | .select x, .select x' => x == x'
   | .ex x, .ex x' => x == x'
@@ -316,6 +318,10 @@ def opaqueTerm (E : Env σ) (C : Ctx) (t : Term) : Tr σ Affine :=
   if t.names.any fun x => (C.bound.lookup x).isSome then .error .none
   else (E.key (.term t)).map Affine.var
 
+/-- What such a term needs to be an integer: that it is one, by its atom. -/
+def opaqueNeed (E : Env σ) (C : Ctx) (t : Term) : Tr σ (Option (List Lit)) :=
+  if C.needs then (E.key (.made t)).map fun a => some [isOne a] else .ok none
+
 /-- A product: affine where a factor is a constant. -/
 def mulTr (E : Env σ) (C : Ctx) (a b : Term) (e e' : Affine) : Tr σ Affine :=
   if e.isConst then .ok (Affine.scale e.const e')
@@ -336,7 +342,7 @@ def tagConds (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (n : Nat) : Tr
 reads a value in its type's range. -/
 def Res.ints (r : Res σ) : Bool :=
   r.sure || match r.shape with
-    | .num _ => false
+    | .num _ => true
     | .at _ _ ty => (σ.range ty).isSome
 
 /-- What two operands need, where each is an integer then. -/
@@ -387,7 +393,8 @@ def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
       match σ.element ty with
       | some ty' => do
         let e ← ri.num E C
-        r.step E C v (p ++ [.sub e]) ty' (slotConds E C v p e) (if ri.ints then ri.need else none)
+        let x ← r.step E C v (p ++ [.sub e]) ty' (slotConds E C v p e) (if ri.ints then ri.need else none)
+        return { x with facts := ri.facts ++ x.facts }
       | none => .error .none
     | _ => .error .none
   | .measure t m => do
@@ -419,7 +426,8 @@ def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
     return ⟨.num r, true, true, x.needs y, x.facts ++ y.facts⟩
   | .row r tys args => do
     let e ← opaqueTerm E C (.row r tys args)
-    return ⟨.num e, false, true, none, []⟩
+    let need ← opaqueNeed E C (.row r tys args)
+    return ⟨.num e, false, true, need, []⟩
   | .entry _ | .deref _ => .error .none
 
 /-- A relation's translation: its literal, the literals under which it has a
@@ -458,6 +466,13 @@ def rowLit : TruthRow → Lit → Lit → Tr σ Lit
   | .bxor, a, b => .ok (.bxor a b)
   | .bnot, _, _ => .error .none
 
+/-- That the rows a term is made of are integers, for those some read of the
+problem asks it of. It holds wherever the term is one. -/
+def madeOf (E : Env σ) : Term → List Lit
+  | .row r tys args => ((findAt Key.same E.keys (.made (.row r tys args))).map isOne).toList
+  | .add a b | .sub a b | .mul a b => madeOf E a ++ madeOf E b
+  | _ => []
+
 /-- The translation of a relation over the state's values. -/
 def relTr (E : Env σ) (C : Ctx) : Rel → Tr σ RelRes
   | .truth1 .bnot a => do
@@ -475,7 +490,8 @@ def relTr (E : Env σ) (C : Ctx) : Rel → Tr σ RelRes
     else do
       let e ← x.num E C
       let e' ← y.num E C
-      return ⟨cmpLit op e e', x.needs y, x.facts ++ y.facts, []⟩
+      return ⟨cmpLit op e e', x.needs y, x.facts ++ y.facts,
+        if C.bound.isEmpty then madeOf E a ++ madeOf E b else []⟩
   | .paired a b => do
     let x ← termTr E C a
     if a.beq b then return ⟨Lit.top, x.need, x.facts, []⟩
@@ -582,12 +598,66 @@ def routeTr (E : Env σ) (c : Cond) : Option (String × String) → Tr σ (Optio
       return some r.lit
     | _ => .error .none
 
-/-- The facts a relation gives with no clause: its literal, those of its
-domain atoms, and what the Measures cells state of the measures it reads. -/
+/-- Whether a step of a path selects a field, a payload field or the tag, or
+asks whether a part is present: what two values that compare equal share,
+their integers equal by value alone. -/
+def plainStep (L : Labels) : Der.Step → Bool
+  | .sel n => match L[n]? with
+    | some (.field _) | some (.payload ..) | some .tag | some .present => true
+    | _ => false
+  | .sub _ => false
+
+/-- The paths of fields, payload fields and tags along which the problem reads
+a version below `p`. -/
+def readsBelow (E : Env σ) (v : Nat) (p : List Der.Step) : List (List Der.Step) :=
+  E.keys.filterMap fun k => match k with
+    | .read u r =>
+      if u == v && r.take p.length == p && (r.drop p.length).all (plainStep E.labels) then some (r.drop p.length)
+      else none
+    | _ => none
+
+/-- An equality of two values neither of which is known to be an integer, as
+the equalities of the integers the problem reads of either at the same place
+in the other [REL-1, MSR-3]. -/
+def equalTr (E : Env σ) (C : Ctx) (a b : Term) : Tr σ (List Lit) := do
+  let x ← termTr E C a
+  let y ← termTr E C b
+  match x.shape, y.shape with
+  | .at v p ty, .at v' p' ty' =>
+    if σ.sameTy ty ty' then
+      ((readsBelow E v p ++ readsBelow E v' p').filter (·.all (plainStep E.labels))).mapM fun q => do
+        let i ← E.readAt C v (p ++ q)
+        let j ← E.readAt C v' (p' ++ q)
+        return .eq (Affine.var i - Affine.var j)
+    else .error .none
+  | _, _ => .error .none
+
+/-- What holds where a relation is true, as far as it is one: its literal and
+those of its domain atoms, and of an equality of two values its parts'
+equalities. -/
+def wholeTr (E : Env σ) (C : Ctx) (r : Rel) : Tr σ (List Lit) := do
+  match ← skip (relTr E C r) with
+  | some x => return x.lit :: x.made
+  | none =>
+    match r with
+    | .cmp .eq a b | .paired a b => equalTr E C a b
+    | _ => .error .none
+
+/-- What holds where a relation is true: of a conjunction what each part that
+has a translation says. -/
+def trueTr (E : Env σ) (C : Ctx) : Rel → Tr σ (List Lit)
+  | .truth2 .band a b => do
+    let x ← skip (trueTr E C a)
+    let y ← skip (trueTr E C b)
+    return x.getD [] ++ y.getD []
+  | r => wholeTr E C r
+
+/-- The facts a relation gives with no clause: what holds where it is true, and
+what the Measures cells state of the measures it reads. -/
 def relFacts (E : Env σ) (C : Ctx) (r : Rel) : Tr σ (List Lit) := do
-  let x ← relTr E C r
+  let ls ← trueTr E C r
   let ms ← skipAll (relTr E C) ((measuresOf σ (E.typeName C) [r]).flatMap (measureRels σ (E.typeName C)))
-  return x.lit :: x.made ++ ms.map (·.lit)
+  return ls ++ ms.map (·.lit)
 
 /-- A fact's condition and what it states under it, a relation alone. -/
 def factTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=

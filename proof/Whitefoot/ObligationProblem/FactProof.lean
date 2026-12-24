@@ -1,5 +1,6 @@
 import Whitefoot.ObligationProblem.ModelProof
 import Whitefoot.ObligationProblem.MeasureProof
+import Whitefoot.ObligationProblem.SameProof
 import Whitefoot.StateProof.Values
 
 /-!
@@ -53,12 +54,9 @@ theorem relFacts_hold (laws : StateLaws σ) (R : RelReading E C f I) {r : Rel} {
   obtain ⟨x, hx, h⟩ := bind_ok h
   obtain ⟨ms, hms, h⟩ := bind_ok h
   cases pure_ok h
-  obtain ⟨h1, h2⟩ := (relTr_den laws R r x hx).truth true ht
   intro l hl
   rcases List.mem_append.1 hl with hl | hl
-  · rcases List.mem_cons.1 hl with rfl | hl
-    · exact h1.2 rfl
-    · exact h2 l hl
+  · exact trueTr_hold laws R r x hx ht l hl
   · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl
     obtain ⟨r', hr', hy'⟩ := skipAll_mem hms y hy
     exact ((relTr_den laws R r' y hy').truth true (closure_holds laws R.agree ht r' hr')).1.2 rfl

@@ -343,6 +343,8 @@ structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Int
   bound : ∀ x, f.bound.lookup x = (C.bound.lookup x).map I.val
   term : ∀ {t a}, E.key (.term t) = .ok a → (t.names.any fun x => (C.bound.lookup x).isSome) = false →
     ∀ z, evalInt σ.toRelSetting f t = some z → I.val a = z
+  made : ∀ {t a}, E.key (.made t) = .ok a → (t.names.any fun x => (C.bound.lookup x).isSome) = false →
+    (I.val a = 1 ↔ (evalInt σ.toRelSetting f t).isSome = true)
   name : ∀ {x k ty typed}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) →
     σ.constant x = none ∧ ∀ e, f.lookup x = some e → e.ty = ty ∧ ∀ w, e.held = .owned w →
       inTypeRange σ (.owned w) ty = true ∧ (typed = true → σ.typed w ty = true) ∧
@@ -426,7 +428,7 @@ theorem Res.ints_of_sure {r : Res σ} (h : r.sure = true) : r.ints = true := by
 /-- What a term's translation says of it. -/
 def Den (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) (r : Res σ) (t : Term) : Prop :=
   (match r.shape with
-    | .num e => NumDen C f I r e t ∧ (r.need.isSome = true → r.sure = true)
+    | .num e => NumDen C f I r e t
     | .at v p ty => AtDen E C f I r v p ty t) ∧
   ∀ l ∈ r.facts, l.holds I
 
@@ -435,6 +437,19 @@ theorem Den.part {r : Res σ} {t : Term} {v : Nat} {p : List Der.Step} {ty : σ.
   have h1 := D.1
   rw [h] at h1
   exact h1
+
+/-- More literals that hold. -/
+theorem Den.more {r : Res σ} {t : Term} (D : Den E C f I r t) {fs : List Lit} (h : ∀ l ∈ fs, l.holds I) :
+    Den E C f I { r with facts := fs ++ r.facts } t := by
+  obtain ⟨shape, sure, typed, need, facts⟩ := r
+  refine ⟨?_, fun l hl => (List.mem_append.1 hl).elim (h l) (D.2 l)⟩
+  cases shape with
+  | num e =>
+    have N : NumDen C f I ⟨.num e, sure, typed, need, facts⟩ e t := D.1
+    exact (⟨N.val, N.need⟩ : NumDen C f I ⟨.num e, sure, typed, need, fs ++ facts⟩ e t)
+  | «at» v p ty =>
+    have A : AtDen E C f I ⟨.at v p ty, sure, typed, need, facts⟩ v p ty t := D.1
+    exact (⟨A.val, A.read, A.need⟩ : AtDen E C f I ⟨.at v p ty, sure, typed, need, fs ++ facts⟩ v p ty t)
 
 theorem valueOf_some {x : Option (ReadSoFar σ.toRelSetting)} {v : Val} (h : relValueOf x = some v) :
     ∃ c ty e w, x = some (c, ty, e) ∧ c.value? = some w ∧ v = Val.ofOwned w := by
@@ -459,7 +474,7 @@ theorem Den.num (R : Reading E C f I) {r : Res σ} {t : Term} {e : Affine} (D : 
     have h1 := D.1
     rw [hs] at h h1
     cases h
-    exact h1.1
+    exact h1
   | «at» v p ty =>
     rw [hs] at h
     have A := D.part hs
@@ -716,7 +731,7 @@ theorem add_den {a b : Term} {x y : Res σ} {e e' : Affine} (X : NumDen C f I x 
     (he : ∀ m n, evalInt σ.toRelSetting f a = some m → evalInt σ.toRelSetting f b = some n →
       e.eval I.val = m → e'.eval I.val = n → e''.eval I.val = g m n) (hf : ∀ l ∈ fs, l.holds I) :
     Den E C f I ⟨.num e'', true, true, x.needs y, fs⟩ t := by
-  refine ⟨⟨⟨fun v hv => ?_, fun hn _ ds hds hh => ?_⟩, fun _ => rfl⟩, hf⟩
+  refine ⟨⟨fun v hv => ?_, fun hn _ ds hds hh => ?_⟩, hf⟩
   · rw [ht] at hv
     split at hv
     · next m n hm hn =>
@@ -765,7 +780,7 @@ theorem name_den (R : Reading E C f I) {x : String} {r : Res σ}
     cases h
     have hf : f.bound.lookup x = some (I.val a) := by rw [R.bound, hb]; rfl
     have hv : evalVal σ.toRelSetting f (.name x) = some (.int (I.val a)) := by simp only [evalVal, hf]
-    refine ⟨⟨⟨fun v h => ?_, fun _ _ _ _ _ => ⟨_, hv⟩⟩, fun _ => rfl⟩, fun l hl => by cases hl⟩
+    refine ⟨⟨fun v h => ?_, fun _ _ _ _ _ => ⟨_, hv⟩⟩, fun l hl => by cases hl⟩
     rw [hv] at h
     cases h
     exact ⟨fun _ => ⟨_, rfl⟩, fun z hz => by cases hz; exact Der.Affine.eval_var _ _⟩
@@ -781,7 +796,7 @@ theorem name_den (R : Reading E C f I) {x : String} {r : Res σ}
       · next ty z hc =>
         cases h
         have hv := R.const hb hn hc
-        refine ⟨⟨⟨fun v h => ?_, fun _ _ _ _ _ => ⟨_, hv⟩⟩, fun _ => rfl⟩, fun l hl => by cases hl⟩
+        refine ⟨⟨fun v h => ?_, fun _ _ _ _ _ => ⟨_, hv⟩⟩, fun l hl => by cases hl⟩
         rw [hv] at h
         cases h
         exact ⟨fun _ => ⟨_, rfl⟩, fun z hz => by cases hz; exact Der.Affine.eval_ofConst _ _⟩
@@ -909,7 +924,7 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
       rcases hpl with ⟨rt, hd, rfl⟩ | ⟨u, rfl⟩
       · simp only [Cursor.measure, h2, Option.bind_some]
       · simp only [Cursor.measure, h2, Option.bind_some]
-    refine ⟨⟨⟨fun x hx => ?_, fun hn _ ds hds hh => ?_⟩, fun _ => rfl⟩, D.2⟩
+    refine ⟨⟨fun x hx => ?_, fun hn _ ds hds hh => ?_⟩, D.2⟩
     · cases h1 : readAt σ.toRelSetting f false t with
       | none => simp [evalVal, h1] at hx
       | some q =>
@@ -957,7 +972,7 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
   | .lit b s z, r, h => by
     unfold termTr at h
     cases h
-    refine ⟨⟨⟨fun v h => ?_, fun _ _ _ _ _ => ⟨z, rfl⟩⟩, fun _ => rfl⟩, fun l hl => by cases hl⟩
+    refine ⟨⟨fun v h => ?_, fun _ _ _ _ _ => ⟨z, rfl⟩⟩, fun l hl => by cases hl⟩
     cases h
     exact ⟨fun _ => ⟨_, rfl⟩, fun z hz => by cases hz; exact Der.Affine.eval_ofConst _ _⟩
   | .name x, r, h => name_den R h
@@ -1024,6 +1039,8 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
       split at h
       · next ty' he =>
         obtain ⟨e, hne, h⟩ := bind_ok h
+        obtain ⟨r1, hstep, h⟩ := bind_ok h
+        cases pure_ok h
         have N := Di.num R hne
         have hval : ∀ z, (evalVal σ.toRelSetting f i).bind Val.asInt = some z → e.eval I.val = z := by
           intro z hz
@@ -1033,10 +1050,11 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
             cases (show some k = some z from hu')
             exact (N.val _ hu).2 _ rfl
           | other _ => cases hu'
+        refine Den.more ?_ Di.2
         refine step_den (o := .index (e.eval I.val))
           (inn := (evalVal σ.toRelSetting f i).bind Val.asInt = some (e.eval I.val)) laws R D hs
           (rel_evalVal_index _ f t i) (fun x hx => ?_) (fun hin => ?_) (fun _ => rfl) (fun w pt el hp => ?_)
-          (fun hn ds hds hh => ?_) (fun cs hcs hh _ w hw hsub => slot_conds laws R hcs hh he hw hsub) h
+          (fun hn ds hds hh => ?_) (fun cs hcs hh _ w hw hsub => slot_conds laws R hcs hh he hw hsub) hstep
         · cases hz : (evalVal σ.toRelSetting f i).bind Val.asInt with
           | none => simp [readAt, hz] at hx
           | some z =>
@@ -1128,14 +1146,32 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
   | .row q tys args, r, h => by
     unfold termTr at h
     obtain ⟨e, he, h⟩ := bind_ok h
+    obtain ⟨need, hneed, h⟩ := bind_ok h
     cases pure_ok h
-    have N : NumDen C f I ⟨.num e, false, true, none, []⟩ e (.row q tys args) := by
-      refine ⟨fun v hv => ⟨fun h => (by cases h), fun z hz => ?_⟩, fun _ h => (by cases h)⟩
-      refine opaque_den R he z ?_
-      rw [hz] at hv
-      simp only [evalInt, hv]
-      rfl
-    exact ⟨⟨N, fun h => by cases h⟩, fun l hl => by cases hl⟩
+    have N : NumDen C f I ⟨.num e, false, true, need, []⟩ e (.row q tys args) := by
+      refine ⟨fun v hv => ⟨fun h => (by cases h), fun z hz => ?_⟩, fun hn _ ds hds hh => ?_⟩
+      · refine opaque_den R he z ?_
+        rw [hz] at hv
+        simp only [evalInt, hv]
+        rfl
+      · unfold opaqueNeed at hneed
+        rw [hn] at hneed
+        obtain ⟨a, ha, rfl⟩ := map_ok (show (E.key (.made (.row q tys args))).map (fun a => some [isOne a]) = .ok need
+          from hneed)
+        cases hds
+        have hb : ((Term.row q tys args).names.any fun x => (C.bound.lookup x).isSome) = false := by
+          unfold opaqueTerm at he
+          split at he
+          · cases he
+          · next hb => simpa using hb
+        obtain ⟨z, hz⟩ := Option.isSome_iff_exists.1
+          ((R.made ha hb).1 (holds_isOne.1 (hh _ (List.mem_singleton.2 rfl))))
+        obtain ⟨u, hu, hu'⟩ := rel_bind_some (show (evalVal σ.toRelSetting f (.row q tys args)).bind Val.asInt = some z
+          from hz)
+        cases u with
+        | int k => exact ⟨k, hu⟩
+        | other _ => cases hu'
+    exact ⟨N, fun l hl => by cases hl⟩
   | .entry _, _, h => by unfold termTr at h; cases h
   | .deref _, _, h => by unfold termTr at h; cases h
 

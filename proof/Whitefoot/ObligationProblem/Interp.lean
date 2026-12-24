@@ -245,6 +245,7 @@ def keyVal (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : Lis
     (val : Der.Atom → Int) : Key → Int
   | .read k p => E.versMem v M k (p.map (Der.Step.val val))
   | .term t => (evalInt σ.toRelSetting f t).getD 0
+  | .made t => if (evalInt σ.toRelSetting f t).isSome then 1 else 0
   | .join j => E.joinVal v j
   | .select x => E.selectVal v M x
   | .ex x => if (contentValue M x).isSome then 1 else 0
@@ -318,6 +319,7 @@ theorem valList_key (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation)
 theorem Key.same_eq {a b : Key} (h : a.same b = true) : a = b := by
   cases a <;> cases b <;> simp only [Key.same, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq] at h
   · obtain ⟨rfl, rfl⟩ := h; rfl
+  · rw [rel_term_beq_eq _ _ h]
   · rw [rel_term_beq_eq _ _ h]
   all_goals rw [h]
 

@@ -730,6 +730,7 @@ import Whitefoot.ObligationProblem.RelProof
 import Whitefoot.ObligationProblem.MeasureProof
 import Whitefoot.ObligationProblem.Interp
 import Whitefoot.ObligationProblem.ModelProof
+import Whitefoot.ObligationProblem.SameProof
 import Whitefoot.ObligationProblem.FactProof
 import Whitefoot.ObligationProblem.ClauseProof
 import Whitefoot.ObligationProblem.ValuesProof

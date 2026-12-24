@@ -506,6 +506,27 @@ theorem lookup_bound {f g : RelFrame σ.toRelSetting} (h : g = { f with bound :=
   rw [h]
   rfl
 
+/-- A term that names no bound variable is the integer it is outside the
+clause. -/
+theorem Under.unbound_int {f g : RelFrame σ.toRelSetting} {M : List (String × Option Held)} {C : Ctx} {J : Interp}
+    (U : Under E f v M C g J) (hf : f.bound = []) {t : Term}
+    (hb : (t.names.any fun x => (C.bound.lookup x).isSome) = false) :
+    evalInt σ.toRelSetting g t = evalInt σ.toRelSetting f t := by
+  have h2 := Frames.evalVal_agree g [] t fun y hy => by
+    have h3 : (C.bound.lookup y).isSome = false := by
+      rw [List.any_eq_false] at hb
+      cases hq : (C.bound.lookup y).isSome with
+      | false => rfl
+      | true => exact absurd hq (hb y (Frames.occ_names hy))
+    rw [U.bound y]
+    cases h4 : C.bound.lookup y with
+    | none => rfl
+    | some a => rw [h4] at h3; cases h3
+  have h5 : ({ g with bound := [] } : RelFrame σ.toRelSetting) = f := by
+    rw [U.frame, ← hf]
+  unfold evalInt
+  rw [h2, h5]
+
 /-- The interpretation reads terms and relations at their values. -/
 theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRelSetting} {J : Interp}
     (U : Under E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) C g J) :
@@ -527,25 +548,13 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
   term := by
     intro t a h hb z hz
     rw [B.key_val U.toBelow h]
-    have h1 : evalVal σ.toRelSetting g t =
-        evalVal σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) t := by
-      have h2 := Frames.evalVal_agree g [] t fun y hy => by
-        have h3 : (C.bound.lookup y).isSome = false := by
-          rw [List.any_eq_false] at hb
-          cases hq : (C.bound.lookup y).isSome with
-          | false => rfl
-          | true => exact absurd hq (hb y (Frames.occ_names hy))
-        rw [U.bound y]
-        cases h4 : C.bound.lookup y with
-        | none => rfl
-        | some a => rw [h4] at h3; cases h3
-      rw [h2, U.frame]
-      rfl
-    have h2 : evalInt σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) t = some z := by
-      unfold evalInt at hz ⊢
-      rw [← h1]
-      exact hz
-    simp only [keyVal, h2, Option.getD_some]
+    rw [U.unbound_int rfl hb] at hz
+    simp only [keyVal, hz, Option.getD_some]
+  made := by
+    intro t a h hb
+    rw [B.key_val U.toBelow h, U.unbound_int rfl hb]
+    simp only [keyVal]
+    cases (evalInt σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) t).isSome <;> simp
   name := by
     intro x k ty typed hx h
     obtain ⟨n, sv, hn, rfl, hk, rfl, ht, hver⟩ := nameAt_ok h

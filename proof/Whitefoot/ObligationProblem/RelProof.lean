@@ -412,6 +412,66 @@ theorem needs_some {x y : Res σ} {ds : List Lit} (h : x.needs y = some ds) :
     exact ⟨hs.1, hs.2, both_some h⟩
   · cases h
 
+/-- The rows of a term that is an integer are integers. -/
+theorem madeOf_hold (R : Reading E C f I) (hb : C.bound = []) : ∀ (t : Term) (z : Int),
+    evalVal σ.toRelSetting f t = some (.int z) → ∀ l ∈ madeOf E t, l.holds I := by
+  have two : ∀ {a b : Term} {g : Int → Int → Int} {z : Int},
+      (match (evalVal σ.toRelSetting f a).bind Val.asInt, (evalVal σ.toRelSetting f b).bind Val.asInt with
+        | some m, some n => some (Val.int (g m n))
+        | _, _ => none) = some (.int z) →
+      (∃ m, evalVal σ.toRelSetting f a = some (.int m)) ∧ ∃ n, evalVal σ.toRelSetting f b = some (.int n) := by
+    intro a b g z h
+    split at h
+    · next m n hm hn =>
+      obtain ⟨u, hu, hu'⟩ := rel_bind_some hm
+      obtain ⟨u2, hu2, hu2'⟩ := rel_bind_some hn
+      constructor
+      · cases u with
+        | int k => exact ⟨k, hu⟩
+        | other _ => cases hu'
+      · cases u2 with
+        | int k => exact ⟨k, hu2⟩
+        | other _ => cases hu2'
+    · cases h
+  intro t
+  induction t using Term.rec (motive_2 := fun _ => True) with
+  | row q tys args _ =>
+    intro z hz l hl
+    unfold madeOf at hl
+    cases ha : findAt Key.same E.keys (.made (.row q tys args)) with
+    | none => rw [ha] at hl; cases hl
+    | some a =>
+      rw [ha] at hl
+      rw [List.mem_singleton.1 hl, holds_isOne]
+      refine (R.made (a := a) (by unfold Env.key; rw [ha]) (by rw [hb, List.any_eq_false]; intro x _ h; cases h)).2 ?_
+      unfold evalInt
+      rw [hz]
+      rfl
+  | add a b iha ihb =>
+    intro z hz l hl
+    unfold madeOf at hl
+    simp only [evalVal] at hz
+    obtain ⟨⟨m, hm⟩, n, hn⟩ := two hz
+    exact (List.mem_append.1 hl).elim (iha m hm l) (ihb n hn l)
+  | sub a b iha ihb =>
+    intro z hz l hl
+    unfold madeOf at hl
+    simp only [evalVal] at hz
+    obtain ⟨⟨m, hm⟩, n, hn⟩ := two hz
+    exact (List.mem_append.1 hl).elim (iha m hm l) (ihb n hn l)
+  | mul a b iha ihb =>
+    intro z hz l hl
+    unfold madeOf at hl
+    simp only [evalVal] at hz
+    obtain ⟨⟨m, hm⟩, n, hn⟩ := two hz
+    exact (List.mem_append.1 hl).elim (iha m hm l) (ihb n hn l)
+  | nil => trivial
+  | cons _ _ _ _ => trivial
+  | _ =>
+    intro z _ l hl
+    unfold madeOf at hl
+    cases hl
+
 theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Term} {x : RelRes}
     (h : relTr E C (.cmp op a b) = .ok x) : RelDen C f I x (.cmp op a b) := by
   unfold relTr at h
@@ -427,7 +487,7 @@ theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Te
     have Dz := termTr_den laws R b z hz
     have Ny := Dy.num R he
     have Nz := Dz.num R he'
-    refine ⟨fun t ht => ⟨?_, fun l hl => by cases hl⟩, fun hn ds hds hh => ?_,
+    refine ⟨fun t ht => ?_, fun hn ds hds hh => ?_,
       fun l hl => (List.mem_append.1 hl).elim (Dy.2 l) (Dz.2 l)⟩
     · simp only [evalRel] at ht
       cases h1 : evalVal σ.toRelSetting f a with
@@ -444,7 +504,14 @@ theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Te
             | int n =>
               simp only [h1, h2] at ht
               cases ht
-              rw [cmpLit_iff, p2 m rfl, p4 n rfl]
+              refine ⟨by rw [cmpLit_iff, p2 m rfl, p4 n rfl], fun l hl => ?_⟩
+              dsimp only at hl
+              split at hl
+              · next hb =>
+                rcases List.mem_append.1 hl with hl | hl
+                · exact madeOf_hold R (List.isEmpty_iff.1 hb) a m h1 l hl
+                · exact madeOf_hold R (List.isEmpty_iff.1 hb) b n h2 l hl
+              · cases hl
             | other _ => simp [h1, h2] at ht
           | other o =>
             cases w with
@@ -471,7 +538,11 @@ theorem Den.valued {t : Term} {r : Res σ} (D : Den E C f I r t) (hn : C.needs =
   | num e =>
     have h1 := D.1
     rw [hs] at h1
-    obtain ⟨z, hz⟩ := h1.1.need hn (Res.ints_of_sure (h1.2 (by rw [hd]; rfl))) ds hd hh
+    have hi : r.ints = true := by
+      unfold Res.ints
+      rw [hs]
+      exact Bool.or_true _
+    obtain ⟨z, hz⟩ := h1.need hn hi ds hd hh
     exact ⟨_, hz⟩
   | «at» v p ty =>
     have A := D.part hs
