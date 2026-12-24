@@ -73,16 +73,10 @@ cleanup is an end of life, and then, as the strand's next events, the release
 of the object's root: its consumption, the allocations freed and the ends of
 the handles it held. `owed` is the object whose end of life came last, with
 whether its root was consumed. No other step of a strand begins with a free or
-the end of a handle. An event of a step of the host stands between two steps of
-the strand and leaves `owed` as it is: the host may terminate the execution
-after an object's end of life and before the release of its root. -/
+the end of a handle. -/
 def Machine.splitCleanup (m : Machine P) : Option (ObjId × Bool) → List Event → List Event × List EvKind
   | _, [] => ([], [])
   | owed, e :: es =>
-    if e.byHost then
-      let r := m.splitCleanup owed es
-      (e :: r.1, r.2)
-    else
     let next : Option (Option (ObjId × Bool)) :=
       match owed, e.kind with
       | _, .endOfLife o _ => if m.unshared o then some (some (o, false)) else none
