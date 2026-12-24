@@ -1,0 +1,41 @@
+fn make(value: u8) -> result: Slots<u8, 16> pure contract {
+  ensures result.len <= 1_u64;
+} {
+  let built = slots_new::<u8, 16>();
+  place_back(window: &built, value: value);
+  return move built;
+}
+
+fn make_two() -> result: Slots<u8, 16> pure contract {
+  ensures result.len <= 2_u64;
+} {
+  let built = slots_new::<u8, 16>();
+  place_back(window: &built, value: 1_u8);
+  place_back(window: &built, value: 2_u8);
+  return move built;
+}
+
+fn probe(flag: Bool, other: Bool) -> result: Slots<u8, 16> pure contract {
+  ensures result.len <= 1_u64;
+} {
+  let selected = if other {
+    let inner = if flag {
+      give make(value: 1_u8);
+    } else {
+      give make(value: 2_u8);
+    }
+    give move inner;
+  } else {
+    let inner = if flag {
+      give make(value: 3_u8);
+    } else {
+      give make_two();
+    }
+    give move inner;
+  }
+  return move selected;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

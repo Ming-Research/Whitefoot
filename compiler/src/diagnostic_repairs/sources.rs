@@ -104,3 +104,12 @@ pub(crate) fn move_computation_out(construct: &str, goal: &str) -> String {
         "move the computation whose values reach `{construct}` into a function of its own whose `ensures` gives only what `{goal}` reads of its result, and call that function in its place, so that fewer facts reach the goal"
     )
 }
+
+/// An unproved goal that names an integer or a length a join gives no bound
+/// because it comes after the `parts` of the joined value's type that a join
+/// bounds [STATE-4]: a binding of its own, whose integer every join bounds.
+pub(crate) fn bind_before_join(part: &str, construct: &str, parts: usize) -> String {
+    format!(
+        "bind `{part}` on its own before the branches join, give that binding its value in each branch and use it in place of `{part}` in `{construct}`, since `{part}` comes after the first {parts} integers and lengths of the value the branches join and the join gives it no bound"
+    )
+}
