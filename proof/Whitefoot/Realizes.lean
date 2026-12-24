@@ -1105,7 +1105,7 @@ has the window's element type. A starting
 call passes one argument for each parameter of its callee, every one a value
 parameter; its binding, for a binding statement, is an own-mode binding of
 its callee's result type; and, as a whole statement, its callee's result type
-has the drop property [WAIT-3]. Whether the callee may wait [WAIT-1] is
+has the drop property [WAIT-3]. Whether it is a waiting call [WAIT-1] is
 part L6's. What an initialization, an assignment or a creation writes is a
 value of its destination's declared type (`srcTyped`) [TYPE-5, SET-1,
 EXEC-2], where the destination has one: a declared binding, or a place whose
@@ -2523,7 +2523,7 @@ def captureSelectors (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureSt
     | _ => inherited p
   | _, _ => []
 
--- spec PRE-1 9bbe4bdafe57ebd3
+-- spec PRE-1 55d6688b3ba9e87f
 /-- Resolve the selecting set in the same snapshot as the map. The
 capture symbol must encode exactly the keys at the recorded read. -/
 def formationReads (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
@@ -3742,7 +3742,8 @@ selects a slot below it, and two such offsets select one slot only when they
 are equal, so a release walks each element once [STOR-3]. This is said of the
 slot map itself, whatever the row's `injective` promises a judgment
 (`LawfulSubscripts`). A view of a map's entries has no slots of its own: its
-offsets reach the map's keyed slots, which the walk takes in key order.
+offsets reach the map's keyed slots, which the walk takes in an order
+that is an input of the execution [PRE-1].
 A type whose row gives a range kind, is paged or is a run of segments
 has an injective slot map, so that the elements a range, a page, a
 segment or `all` selects are distinct slots. A segment's extent in a
