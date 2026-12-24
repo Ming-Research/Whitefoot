@@ -197,7 +197,8 @@ def endsOwing (c : Script) (env : Env) : Bool :=
 -- where the cleanup is dropped and not done.
 #guard endsOwing cutInCleanup takeAll
 #guard (openStates cutInCleanup takeAll).any fun m =>
-  m.ended.isNone && (stepsFrom cutInCleanup takeAll.unordered m).any (fun (s, m') => s != .terminate && m'.ended.isSome) &&
+  let ends := (stepsFrom cutInCleanup takeAll.unordered m).any fun (s, m') => s != .terminate && m'.ended.isSome
+  m.ended.isNone && ends &&
     !expandsAt forgets cutInCleanup takeAll.unordered m
 
 /-- `DrainedStepsRespect` between the drained forms of any two states of `c`
