@@ -930,7 +930,7 @@ theorem Base.fields_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSet
     have hnode : E.st.node? x = some ⟨x, .val (.construct tag fields), ty⟩ := node?_of_mem B.names hn
     have hlt : k < fields.length := (List.getElem?_eq_some_iff.1 hk).1
     have htake : fields.take (k + 1) = fields.take k ++ [(s, y)] := by
-      rw [List.take_succ, hk]
+      rw [List.take_add_one, hk]
       rfl
     intro d hdm
     rcases List.mem_cons.1 hdm with rfl | hdm

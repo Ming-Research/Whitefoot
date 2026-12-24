@@ -175,7 +175,7 @@ theorem headIdentitiesKept : HeadIdentitiesKept := by
 
 /-! ## A larger state -/
 
-theorem summaryOf_sub {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'.WellFormed = true)
+theorem summaryOf_sub {st st' : State σ} (hw' : st'.WellFormed = true)
     (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) {name : String} (h : st.summaryOf name ≠ []) :
     st'.summaryOf name = st.summaryOf name := by
   unfold State.summaryOf at h ⊢
@@ -206,7 +206,7 @@ theorem headIdentitiesReadAlike : HeadIdentitiesReadAlike := by
       split at hx
       · cases hx
       · next hkey =>
-        rw [if_neg hkey]
+        rw [ite_eq_right hkey]
         split at hx
         · cases hx
         · next h hh =>
@@ -214,13 +214,13 @@ theorem headIdentitiesReadAlike : HeadIdentitiesReadAlike := by
             intro he
             rw [he] at hx
             simp at hx
-          rw [summaryOf_sub hw hw' hsub hne]
+          rw [summaryOf_sub hw' hsub hne]
           simp only [hroot]
           split at hx
           · next y hy =>
             split at hx
             · cases hx
-              simp only [hy, hval', if_true]
+              simp only [hval', ite_true]
             · cases hx
           · cases hx
   refine ⟨hsame.trans hx.symm, ?_⟩
@@ -238,6 +238,7 @@ section Walk
 variable [DecidableEq T] {tc : TypeCells T} {val : Valuation} {s : Store} {act : ActId} {root : SRoot}
   {pre : List (StepR T)} {x : StepR T} {q : Place}
 
+omit [DecidableEq T] in
 theorem concretize_snoc : concretize tc val s act ⟨root, pre ++ [x]⟩ =
     (concretize tc val s act ⟨root, pre⟩).bind fun sel => selStep tc val s sel x := by
   unfold concretize
@@ -245,12 +246,14 @@ theorem concretize_snoc : concretize tc val s act ⟨root, pre ++ [x]⟩ =
   rw [List.foldl_append]
   rfl
 
+omit [DecidableEq T] in
 theorem take_snoc_lt {n : Nat} (h : n < pre.length) :
     RPlace.take ⟨root, pre ++ [x]⟩ n = RPlace.take ⟨root, pre⟩ n := by
   unfold RPlace.take
   dsimp only
   rw [List.take_append_of_le_length (Nat.le_of_lt h)]
 
+omit [DecidableEq T] in
 theorem take_snoc_last : RPlace.take ⟨root, pre ++ [x]⟩ pre.length = ⟨root, pre⟩ := by
   unfold RPlace.take
   dsimp only
@@ -351,9 +354,9 @@ variable {U : Type} {tc : TypeCells U} {s : Store} {b : Place} {ty : U} {get : S
 
 theorem sym_one : ((1 : Sym) = 0) = False := eq_false (by decide)
 
-theorem guard_true [Decidable True] : (guard True : Option Unit) = some () := if_pos trivial
+theorem guard_true [Decidable True] : (guard True : Option Unit) = some () := ite_eq_left trivial
 
-theorem guard_false [Decidable False] : (guard False : Option Unit) = none := if_neg id
+theorem guard_false [Decidable False] : (guard False : Option Unit) = none := ite_eq_right id
 
 /-- What an operand of a selector gives, as `selectionAt` reads it. -/
 theorem offset_some {x : String} {k : Nat} (h : (match get x with
@@ -421,10 +424,10 @@ theorem selectionAt_all (h : selectionAt tc s b ty get .all = some held) :
   dsimp only at h
   by_cases hg : tc.segmented ty = true
   · rcases hd : descriptor s b with _ | ⟨n, hd', c⟩
-    · simp [guard_true, guard_false, hg, hd, selStep] at h
-    · simp [guard_true, guard_false, hg, hd, selStep] at h
+    · simp [guard_true, hg, hd, selStep] at h
+    · simp [guard_true, hg, hd, selStep] at h
       exact ⟨n, hd', c, rfl, h.symm⟩
-  · simp [guard_true, guard_false, hg] at h
+  · simp [guard_false, hg] at h
 
 theorem savedPage_parts {index : Option Int} (h : savedPage tc ty s b index held = true) :
     ∃ z es ks n hd c, index = some z ∧ held = .range b es ks ∧ descriptor s b = some (n, hd, c) ∧
@@ -498,18 +501,18 @@ theorem summary_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : Ar
       | true => rfl
       | false =>
         simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hen, hsx, hat, Bool.not_true, Bool.not_false,
-          Bool.or_false, Bool.false_eq_true, if_false, if_true] at h1
+          Bool.or_false, Bool.false_eq_true, ite_false, ite_true] at h1
         split at h1 <;> cases h1
     · intro hcap
       cases hat : targetAt σ (headerSummaries st h) w a.store t saved ty with
       | false =>
         simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hen, hsx, hat, Bool.not_true, Bool.not_false,
-          Bool.or_false, Bool.false_eq_true, if_false, if_true] at h1
+          Bool.or_false, Bool.false_eq_true, ite_false, ite_true] at h1
         split at h1 <;> cases h1
       | true =>
         have hb : (t.capture != .plain) = true := bne_iff_ne.2 hcap
-        simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hen, hsx, hat, hb, Bool.not_true, Bool.not_false,
-          Bool.or_false, Bool.false_eq_true, if_false, if_true] at h1
+        simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hen, hsx, hat, hb, Bool.not_true,
+          Bool.or_false, Bool.false_eq_true, ite_false, ite_true] at h1
         split at h1
         · cases h1
         · exact h1
@@ -654,7 +657,7 @@ theorem target_held [DecidableEq T] {tc' : TypeCells σ.Ty} {tc : TypeCells T} {
         have hpre' : es.isPrefixOf (slotPlaces (tc'.subscript ty') b hd c (offsets (z.toNat * tc'.pageSize ty')
             (min ((z.toNat + 1) * tc'.pageSize ty') n))) = true := List.isPrefixOf_iff_prefix.2 hpre
         simp only [Sel.matchesCapture, List.getLast?_append, List.getLast?_singleton, Option.some_or,
-          Option.any_some, StepR.isPage, if_true, Held.base, hsub, hsize, hpre', hne, Bool.not_false,
+          Option.any_some, StepR.isPage, ite_true, Held.base, hsub, hsize, hpre', hne, Bool.not_false,
           Bool.true_and, beq_self_eq_true]
     · cases hcap' : t.capture with
       | plain => exact absurd hcap' hcap
@@ -677,7 +680,7 @@ theorem target_held [DecidableEq T] {tc' : TypeCells σ.Ty} {tc : TypeCells T} {
         · simp only [Sel.stepBound, Sel.len?, hlen, hv2, Option.any_some, h2, decide_true]
         · simp only [Sel.stepShaped, hshape, hv1, hv2, h1, decide_true, Bool.and_self]
         · simp only [Sel.matchesCapture, List.getLast?_append, List.getLast?_singleton, Option.some_or,
-            Option.any_some, StepR.isPage, Bool.false_eq_true, if_false, Held.base, hsub, beq_self_eq_true,
+            Option.any_some, StepR.isPage, Bool.false_eq_true, ite_false, Held.base, hsub, beq_self_eq_true,
             Bool.and_self]
       | segment k =>
         rw [hcap'] at hl hsel
@@ -695,7 +698,7 @@ theorem target_held [DecidableEq T] {tc' : TypeCells σ.Ty} {tc : TypeCells T} {
         · rw [← hstep]
           simp only [selStep, hv, hsub, hext]
         · simp only [Sel.matchesCapture, List.getLast?_append, List.getLast?_singleton, Option.some_or,
-            Option.any_some, StepR.isPage, Bool.false_eq_true, if_false, Held.base, beq_self_eq_true,
+            Option.any_some, StepR.isPage, Bool.false_eq_true, ite_false, Held.base, beq_self_eq_true,
             Bool.and_self]
       | all =>
         rw [hcap'] at hl hsel
@@ -706,7 +709,7 @@ theorem target_held [DecidableEq T] {tc' : TypeCells σ.Ty} {tc : TypeCells T} {
         · simp only [selStep, hdesc, Option.map_some]
         · simp only [Sel.stepShaped, hseg]
         · simp only [Sel.matchesCapture, List.getLast?_append, List.getLast?_singleton, Option.some_or,
-            Option.any_some, StepR.isPage, Bool.false_eq_true, if_false, Held.base, hsub, beq_self_eq_true,
+            Option.any_some, StepR.isPage, Bool.false_eq_true, ite_false, Held.base, hsub, beq_self_eq_true,
             Bool.and_self]
 
 /-- What a valid variable holds is described by a location of the variable

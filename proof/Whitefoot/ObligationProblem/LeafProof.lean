@@ -39,7 +39,7 @@ theorem partStep_inj (hL : L.Nodup) {s t : PathVal} {o : ObservationStep} (hs : 
     intro n m l h1 h2
     obtain ⟨hn, e1⟩ := List.getElem?_eq_some_iff.1 h1
     obtain ⟨hm, e2⟩ := List.getElem?_eq_some_iff.1 h2
-    exact (List.getElem_inj hL).1 (e1.trans e2.symm)
+    exact (List.Nodup.getElem_inj hL).1 (e1.trans e2.symm)
   cases s with
   | sub z =>
     cases t with

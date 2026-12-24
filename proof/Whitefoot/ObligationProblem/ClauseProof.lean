@@ -69,7 +69,7 @@ theorem below_tuple {E : Env σ} {f : RelFrame σ.toRelSetting} {v : SValuation}
   ⟨hI.mem, hI.dom, fun a ha => (atTuple_low hv hr ha).trans (hI.val a ha)⟩
 
 /-- Each of a clause's own reads is its version's content at the tuple. -/
-theorem atTuple_read (hv : ∀ w ∈ s.vars, localBase ≤ w.atom) (hr : ∀ r ∈ s.reads, localBase ≤ r.atom)
+theorem atTuple_read (hr : ∀ r ∈ s.reads, localBase ≤ r.atom)
     (hnd : (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) (ho : readsOrdered s = true) :
     ∀ r ∈ s.reads, (s.atTuple I xs).val r.atom =
       (s.atTuple I xs).mem r.ver (r.path.map (Der.Step.val (s.atTuple I xs).val)) := by
@@ -604,7 +604,7 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
             cond := rfl
             frame := rfl
             bound := fun _ => rfl
-            locals := atTuple_read hvars hbase hnd hord
+            locals := atTuple_read hbase hnd hord
             read := fun x hx hx0 => by
               have hx' : x ∈ (match c.binders with
                   | b :: _ => evaluated b.lo ++ evaluated b.hi
@@ -680,7 +680,7 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
       cond := rfl
       frame := rfl
       bound := fun _ => rfl
-      locals := atTuple_read hvars hbase hnd hord
+      locals := atTuple_read hbase hnd hord
       read := fun _ h _ => by cases h }
   · have R0 := reading_of B (U'.asks false)
     have R := reading_of B (U'.asks true)

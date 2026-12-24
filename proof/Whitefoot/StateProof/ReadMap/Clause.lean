@@ -463,7 +463,7 @@ def eachTuple (τ : RelSetting) (P : RelFrame τ → Prop) : RelFrame τ → Lis
 theorem eachTuple_mono {τ : RelSetting} {P Q : RelFrame τ → Prop} (h : ∀ f, P f → Q f) :
     ∀ (bs : List Binder) (f : RelFrame τ), eachTuple τ P f bs → eachTuple τ Q f bs
   | [], f, hp => h f hp
-  | b :: bs, _, ⟨lo, hi, h1, h2, h3⟩ =>
+  | _ :: bs, _, ⟨lo, hi, h1, h2, h3⟩ =>
     ⟨lo, hi, h1, h2, fun z h4 h5 => eachTuple_mono h bs _ (h3 z h4 h5)⟩
 
 theorem holdsFrom_each {τ : RelSetting} {c : RangeClause} : ∀ (bs : List Binder) (f : RelFrame τ),

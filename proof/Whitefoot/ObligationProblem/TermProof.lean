@@ -333,8 +333,7 @@ theorem part_typed (laws : StateLaws σ) {o : ObservationStep} {w w' : Owned} {t
 def Sub (σ : StateSetting) (L : Labels) (I : Interp) (v : Nat) (p : List PathVal) (w : Owned) (ty : σ.Ty) : Prop :=
   ∀ q, I.mem v (p ++ q) = leaf σ L q w ty
 
-theorem leaf_end {L : Labels} {n : Nat} {l : Label} (hn : labelAt L l = some n)
-    (hl : partStep L (.sel n) = none) (w : Owned) (ty : σ.Ty) :
+theorem leaf_end {L : Labels} (n : Nat) (hl : partStep L (.sel n) = none) (w : Owned) (ty : σ.Ty) :
     leaf σ L [.sel n] w ty = endLeaf σ L w ty (.sel n) := by
   simp only [leaf, hl, List.isEmpty_nil, ↓reduceIte]
 
@@ -370,7 +369,7 @@ theorem Reading.tag (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der
     (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) : I.val a = ((w.tag?.getD 0 : Nat) : Int) := by
   obtain ⟨n, hn, ha⟩ := R.endAt h hs
   have hl := labelAt_spec hn
-  rw [ha, leaf_end hn (by simp only [partStep, hl])]
+  rw [ha, leaf_end n (by simp only [partStep, hl])]
   simp only [endLeaf, hl]
 
 theorem Reading.measure (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der.Atom} {m : String}
@@ -378,7 +377,7 @@ theorem Reading.measure (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a :
     (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) : I.val a = (σ.measure ty m w).getD 0 := by
   obtain ⟨n, hn, ha⟩ := R.endAt h hs
   have hl := labelAt_spec hn
-  rw [ha, leaf_end hn (by simp only [partStep, hl])]
+  rw [ha, leaf_end n (by simp only [partStep, hl])]
   simp only [endLeaf, hl]
 
 theorem Reading.measured (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der.Atom} {m : String}
@@ -387,7 +386,7 @@ theorem Reading.measured (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a 
     I.val a = if (σ.measure ty m w).isSome then 1 else 0 := by
   obtain ⟨n, hn, ha⟩ := R.endAt h hs
   have hl := labelAt_spec hn
-  rw [ha, leaf_end hn (by simp only [partStep, hl])]
+  rw [ha, leaf_end n (by simp only [partStep, hl])]
   simp only [endLeaf, hl]
 
 theorem Reading.present (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der.Atom}
@@ -396,7 +395,7 @@ theorem Reading.present (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a :
     I.val a = if inTypeRange σ (.owned w) ty then 1 else 0 := by
   obtain ⟨n, hn, ha⟩ := R.endAt h hs
   have hl := labelAt_spec hn
-  rw [ha, leaf_end hn (by simp only [partStep, hl])]
+  rw [ha, leaf_end n (by simp only [partStep, hl])]
   simp only [endLeaf, hl]
 
 /-! ## What a translation says of a term -/
@@ -757,7 +756,7 @@ theorem opaque_den (R : Reading E C f I) {t : Term} {e : Affine} (h : opaqueTerm
     rw [Der.Affine.eval_var]
     exact R.term ha (by simpa using hb) z hz
 
-theorem name_den (laws : StateLaws σ) (R : Reading E C f I) {x : String} {r : Res σ}
+theorem name_den (R : Reading E C f I) {x : String} {r : Res σ}
     (h : termTr E C (.name x) = .ok r) : Den E C f I r (.name x) := by
   unfold termTr at h
   cases hb : C.bound.lookup x with
@@ -961,7 +960,7 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
     refine ⟨⟨⟨fun v h => ?_, fun _ _ _ _ _ => ⟨z, rfl⟩⟩, fun _ => rfl⟩, fun l hl => by cases hl⟩
     cases h
     exact ⟨fun _ => ⟨_, rfl⟩, fun z hz => by cases hz; exact Der.Affine.eval_ofConst _ _⟩
-  | .name x, r, h => name_den laws R h
+  | .name x, r, h => name_den R h
   | .field t fl, r', h => by
     unfold termTr at h
     obtain ⟨r, hr, h⟩ := bind_ok h

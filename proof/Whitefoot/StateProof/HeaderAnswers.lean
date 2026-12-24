@@ -123,7 +123,7 @@ theorem headAnswersAgree : HeadAnswersAgree := by
   cases q with
   | ne x y =>
     obtain ⟨m, n, h1, h2, h3⟩ := two _ x y rfl hq
-    simp only [Cmp.eval, bne_iff_ne, ne_eq, decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not] at h3
+    simp only [Cmp.eval, ne_eq, decide_eq_true_eq] at h3
     simp only [Query.holds, h1, h2, bne_iff_ne, ne_eq]
     intro h
     exact h3 (by rw [h])

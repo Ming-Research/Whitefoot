@@ -488,7 +488,7 @@ theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
         cases he
         refine (B.mem_content hn hv []).trans ?_
         have hl := labelAt_spec hk
-        rw [B.mem_named hx ht, leaf_end hk (by simp only [partStep, hl])]
+        rw [B.mem_named hx ht, leaf_end k (by simp only [partStep, hl])]
         simp only [endLeaf, hl, hz, Option.getD_some, leaf, intLeaf]
       · cases h1
   · next tag fields =>
@@ -512,7 +512,7 @@ theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
         cases he
         refine (B.mem_content hn hv [.sel k]).trans ?_
         have hl := labelAt_spec hk
-        rw [leaf_end hk (by simp only [partStep, hl])]
+        rw [leaf_end k (by simp only [partStep, hl])]
         simp only [endLeaf, hl, Owned.tag?, Option.getD_some]
     · cases h
       intro l hl
@@ -533,7 +533,7 @@ theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
       rw [Der.Affine.eval_var, Der.Affine.eval_var, hav, hbv, hw]
       refine (B.mem_content hn hw [.sel k]).trans ?_
       have hl := labelAt_spec hk
-      rw [leaf_end hk (by simp only [partStep, hl])]
+      rw [leaf_end k (by simp only [partStep, hl])]
       simp only [endLeaf, hl, Option.bind_some]
     · cases h
       intro l hl
@@ -869,7 +869,7 @@ theorem Base.copied_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below
             bound := fun _ => rfl
             locals := fun _ h => by cases h
             read := fun _ h => by cases h }).toReading
-        rw [R.present ha hsub, if_pos hrange]
+        rw [R.present ha hsub, ite_eq_left hrange]
     · cases pure_ok h1
       cases hl
   · cases pure_ok h
