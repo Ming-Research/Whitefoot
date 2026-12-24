@@ -1534,7 +1534,7 @@ rooted at a constant. A formation adds no referent step after the first
 binding. The proof of preservation above then applies unchanged. A
 write to a state root comes through a reached parameter: when the entry
 target names state, `Body.stateApart` excludes a place found through a
-statement of this activation (`StateWrites.state_write_covered`). The record of a caller's
+statement of this activation (`WriteSource.state_write_covered`). The record of a caller's
 statement binding stays as it was, since `callsTyped` declares every
 atomic binder in reference mode, so no typed entry target is rooted
 there (`RowKept.Covered`). These steps are inferred from the
@@ -1745,10 +1745,9 @@ frame agreement as input.
 
 * `firstAtomic_realizes` uses the subtree walk to check the object key
   and declarations at begin, the state at guard attempts, the open
-  state at row exit and full fit at handback. The kernel checks that
-  the list of creation types in `firstMain` and `firstWait` is exactly
-  `["u64"]`. Every creation witness names a node in that list's
-  construction (`CreatedAs.declared`).
+  state at row exit and full fit at handback. Since #1943 the walk judges a
+  begin against the creations of its own path
+  ([types from the creation history](LEAN-L4/1943.md#types-from-the-creation-history)).
 * `SecondCaseRuns.LoweredWalk.realizes` uses its walk to rule out
   creation controls, begins and waiting statements. Its running rows
   pass the strengthened exit check. Neither instance takes a new
@@ -4129,7 +4128,7 @@ fits its type with no exempt place when the row starts (`fitsIn`), so the
 window at `p` below it has the shape of [WIN-1] and counts each slot that
 holds a value (`filled_of_fit`), which `t` does. Under a named constant the fit
 is the constant's own (`constantsHeld_fit`). A state open in this activation
-is above no entry target (`RowRun.entry_state`).
+is above no entry target (`RowContext.entry_state`).
 
 **Controls** (`Fixtures/OwnershipHeldFit.lean`). `boundaryFindings` reports
 `EntryOccupancyKept` at each boundary where a reached entry target lost its
@@ -4674,7 +4673,8 @@ in Lean, not results of the runs.
    incoming comparison excludes a strict ancestor, including when the
    other projection has no place. Use `RowKept.Edit.typed` for each
    edit. `OutsideActivation` covers other bindings only. For a state
-   root, exclude a statement's own access by `atomicSources` and trace
+   root, exclude a statement's own access by the place it found
+   (`WriteSource.write_traced`, since #1943) and trace
    the resolved location back to a parameter by the same prefix proof.
    For a state type lookup use stack order at every frame cut and the
    separation of atomic binders from ordinary writes. A begin stands
@@ -5136,7 +5136,7 @@ premise. It follows obligation 2 above as follows:
   depth. On another parameter `rowApartFrom_protected` excludes a strict
   ancestor.
 - A write in this activation has another root (`ov_entry_outside`).
-- For a write rooted at a state, `StateWrites.write_traced` (#1943, in place of
+- For a write rooted at a state, `WriteSource.write_traced` (#1943, in place of
   this work's `stateWriteSource`) is the state counterpart of `stepWriteCover`
   and keeps the place a parameter's `writes` entry selects. When no such entry
   covers the write, it was found through the binding of a statement of this
@@ -10445,7 +10445,7 @@ The first case of "state over field, selection and fit" in
 at function 1 node 0 on ad6818683
 ([run 50636357849](https://github.com/Ming-Research/Whitefoot/actions/runs/50636357849)).
 Its window of length zero leaves the selected slot outside the window, as
-`finalFit` reports, and the realization check excludes that begin. The ring
+`finalFit` reports, and `atomicSources` excludes that begin. The ring
 case of "closed binding at a later begin, with or without a type change" in
 the same file gained the finding for `v` at function 0 node 6 on 13635e743
 ([run 50638321388](https://github.com/Ming-Research/Whitefoot/actions/runs/50638321388)),
@@ -10455,7 +10455,7 @@ entry-window clause's finding for the parameter's entry target, the field at
 slot zero's offsets of the record at the row's start, which the begin's
 window view of length zero leaves outside its window
 ([run 50703634133](https://github.com/Ming-Research/Whitefoot/actions/runs/50703634133)).
-The same realization check excludes that begin, and
+`atomicSources` excludes that begin too, and
 `EntryOccupancyKept`'s own finding (#1636) reports the same target there.
 The first case of "a place written again under a binding", `fieldRewritten`
 of the same file, gained `RowLastBinding` for `y` at function 0 node 1
@@ -11589,7 +11589,8 @@ statement that the statement's whole state is present. Since that check, the
 step after the state release does not realize its node in either faulty run:
 `checkRun` reports only `function 0 node 4: open state` for `earlyEnd` and
 `function 0 node 5: open state` for `twice`. So neither run meets every
-premise of `RealizesProgram` any longer, and the refutation at `5c8566c74`
+premise any longer (the check was part of `RealizesProgram` then, and is
+`ContentsFit.openFit` since #1943), and the refutation at `5c8566c74`
 does not carry over. The liveness premise refuses both one machine
 earlier, at the end of life.
 
@@ -11606,7 +11607,7 @@ third end meets an object that has no handle, and the run is stuck there,
 so no row runs once the state is gone. The fixture checks that:
 
 * `thrice` meets `premisesHold`, its run ends stuck, and every step of the
-  run realizes its node, `openStateFit` included (no `realizes` finding);
+  run realizes its node and meets `openStateFit` (no `realizes` finding);
 * its `RowsKeepHandles` findings are the two moves, and that statement is
   an input of the release and counting statements, not of `StepFrom`;
 * at the machine whose next step releases the state, `machineChecks`
@@ -11954,7 +11955,8 @@ keeps the parent holding and the child's guard cannot take effect then.
 **Since #1516 merged.** Its `openStateFit` in `Realizes.lean` checks the
 state an end hands back at the statement the forward pass finds open,
 and has no case for an end at a node where it finds none. So on main the
-callee's end row no longer realizes its node, and the two `interference`
+callee's end row no longer passed the realization, of which the check was
+part until #1943, and the two `interference`
 walks and the two `outsideBlock` walks with `skippedEnd` fail realization
 before this work's graph check applies. `ScopeExitResearch.lean` now
 checks that failure at that row (`endRefused`), while the `ordinary`
@@ -16081,7 +16083,10 @@ to be read.
 `stepRealizes` that `attemptRealizes` does not repeat was read for a stuck row
 that meets every premise. None was found, for the reason given. A reason that
 names a refused program or a theorem is checked by it, the others are from
-reading:
+reading. Three of the checks, `atomicSources`, `atomicSelectors` and
+`openStateFit`, were comparisons of `stepRealizes` when this was written. Since
+#1943 they are facts of the machines passed (`MachineFacts`), which make no claim
+of a row without a result either, for the reasons the table keeps:
 
 | comparison | why a stuck row needs no clause for it |
 |---|---|
@@ -16089,11 +16094,11 @@ reading:
 | `eventSelectionsMatch`, a self-tail call's preparation | only scope exits follow the call in its node (`tailCallsTransfer`), and they make no access, so no later access of the same row reads an argument temporary. The row that reads them is the transfer's, reached only once this row completed and was compared |
 | `pageReadsMatch` | a page step's length read is an access of its own with a written place (`resolveAccesses`), so `accessHeld` asks for the descriptor of the window the step selects. `formsPage` reads another place: refused |
 | `matchRefRecords`, a source binding's record | the write that binds is of a reference (`Written.stores`) and of the whole binding, so it leaves a record (`RowEvent.ofWrite`), which `recordsFollow` compares before the next access. `storesOwned` with a reference to another place, read in the same node: refused |
-| `atomicSources`, `atomicSelectors` | they read which state the activation's entry targets, references and key sets name, not what an access finds. A statement of the activation was begun by a row that completed and was compared, and each completed row is also judged on the statements open after it. What a stuck begin attempts is the read of its handle and the write of its binding, which these do not speak of |
+| `atomicSources`, `atomicSelectors` (`MachineFacts.outsideState`) | they read which state the activation's entry targets, references and key sets name, not what an access finds. A statement of the activation was begun by a row that completed and was compared, and each completed row is also judged on the statements open after it. What a stuck begin attempts is the read of its handle and the write of its binding, which these do not speak of |
 | `boundSelectorsCovered` | it follows from what a partial row is compared on. `recordsFollow` asks that a formed reference records exactly the key sets its formation captured, and `RowKeySets.bound_depends` shows that each of those is an argument's or selected by a dependency the analysis holds. `RowKeySets.boundaries_keyed` carries this over a row's boundaries from what the frame shares on entry (`keysShared`), without `boundSelectorsCovered`. That comparison is read in one place, `ExitHistory.run_tracks`, which follows the roots of references to the end of a completed row. `boundary_sound` reaches it only through the history of the rows before the one it speaks of, which completed for a stuck row too |
 | `boundRefsHeld` | it reads in the final store the references whose records `recordsFollow` compares as they are made |
 | `controlMatches`, `callArgsMatch`, `retFits`, `pendingFit`, the object `writesMatchSources` compares with a creation | they judge the row's control, which a stuck row has not given |
-| `openStateFit`, `fitsAfter`, `entryHeld`, `transferLeaves`, `tailArgsHeld`, `noPreparedRefs` | they judge the store the row leaves to the next one. What a stuck row wrote before its stop was compared write by write (`nodeWriteAt`), and what it found on entry was left by completed rows |
+| `openStateFit` (`ContentsFit.openFit`), `fitsAfter`, `entryHeld`, `transferLeaves`, `tailArgsHeld`, `noPreparedRefs` | they judge the store the row leaves to the next one. What a stuck row wrote before its stop was compared write by write (`nodeWriteAt`), and what it found on entry was left by completed rows |
 
 **What the comparison leaves out.** Two parts of a completed row's realization
 read what a stuck row has not given. A recorded reference that is no source

@@ -1281,7 +1281,9 @@ def rowPassesAt (at? : Option (Ctx T × AState T × Node T)) (nodes : Nat → Na
 
 /-- The checks at a frame about to take a step: that it realizes its node
 (report the first failing clause among its actions, what it writes, what it leaves and
-the sources of its formations and state accesses), that it meets the step premises of
+the sources of its formations; a fact of the machine that fails, on the states
+its strand names, the open state or a begin's type, is reported under the same
+name, `realizes`), that it meets the step premises of
 `ReleasedExactlyOnce` (`premiseFindings`), that the strand's frames agree with the
 analysis (`FramesAgree`, `stackChecks`), that after its row's events the
 frame agrees with the state after its node, but at the place its control

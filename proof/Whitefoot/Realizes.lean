@@ -1591,8 +1591,9 @@ def coveringPathsApart (tc : TypeCells Ty) (val : Valuation) (st : Store) (act :
 the written entry must be separate from the constant [CONST-2]. A reference
 parameter of the body beside the state one of its atomic statements opens
 needs no comparison and no row entry: no reference parameter names a state a
-statement of the function opens [OWN-7, WAIT-1], which `atomicSources` checks
-of a realized step (`parameterStateApart`). L4's
+statement of the function opens [OWN-7, WAIT-1]. That is a fact of each machine
+passed and no part of a realized step (`atomicSources` in
+`MachineFacts.outsideState`, read by `parameterStateApart`). L4's
 `RowStep` stops before positions and window parts. L6's `comparedCovers`
 also includes requirement reads and finer paths. Those must retain their
 actual comparison when the two views of a function are connected. -/

@@ -82,7 +82,7 @@ selection lies outside the window, as `finalFit` does, and the parameter's
 entry target, the field at slot zero's offsets of the record at the row's
 start, which the begin's window view of length zero leaves outside its window:
 `EntryOccupancyKept` and the entry clause of `RowBoundarySelected` both report
-it. The realization check excludes this begin, so the step meets no
+it. `atomicSources` excludes this begin, so the step meets no
 statement's premises. -/
 #eval expectEq "state over field, selection and fit" (casesAtBegin.map atSecondBegin)
   [some (some "Slots<u64>", true, true,
@@ -229,7 +229,7 @@ private def beginChecks (l : Lowered) : Option (Bool × Bool × Bool × List Boo
    ["function 1 node 0: atomic sources", "function 1 node 0: creation type"],
    ["function 1 node 0: atomic sources"]]
 
-/-- Unit inputs to the whole realization check. Replace the begin with
+/-- Unit inputs to the whole check of a row passed (`rowPassesAt`). Replace the begin with
 a parameter read, varying only which store contains the local binding.
 The read makes no edits, so each access sees its input store. -/
 private def readAtBoundary : Option (List Bool) := do
@@ -473,7 +473,7 @@ private def waitingAtBegin (l : Lowered) (k : Nat) (x : String) :
   (List.replicate 4 ([], [], true, [], true))
 
 -- The waiting frame's entry type, or that of its statement binding,
--- changes only with the different declaration. Realization must exclude
+-- changes only with the different declaration. `atomicSources` must exclude
 -- the nested begin in all four, as it does one call higher (`shadowStateType`).
 #eval expectEq "second begin below a held state, waiting type and realization"
   ([false, true].flatMap fun mismatch =>

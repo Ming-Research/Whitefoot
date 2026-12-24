@@ -2279,8 +2279,8 @@ The binding `v` still names the state at the entry to node 4 [SHARE-2].
 The object a strand's atomic statement holds or has begun on lives at every
 machine of a realized run whose rows keep the handles (`StatementObjectsLive`,
 `reached_of_realizes`), which this lowering and `twice` below break at the end of life, before the
-statement completes. The step after the state release does not realize its
-node either, as the statement's state is gone at its row's end
+statement completes. The step after the state release fails its check of the
+open state too, as the statement's state is gone at its row's end
 (`openStateFit`). -/
 
 private def atomicShell : Lowered := { prog := [{
@@ -2328,8 +2328,8 @@ private def stateRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool 
 #guard premisesHold atomicShell && stepPremisesHold atomicShell
 #guard (checkRun atomicShell).exit == some 0 && (checkRun atomicShell).findings.isEmpty
 #guard premisesHold earlyEnd
--- The step after the state release is the only one that does not realize
--- its node: the open statement's state is gone at the end of its row
+-- The step after the state release is the only one the run's checks refuse
+-- under `realizes`: the open statement's state is gone at the end of its row
 -- (`openStateFit`).
 #eval expectEq "earlyEnd's unrealized step" ((checkRun earlyEnd).of "realizes")
   ["function 0 node 4: open state"]
@@ -2374,8 +2374,8 @@ private def twice : Lowered := { two with
 
 /-! ### A state release after which no row runs
 
-`earlyEnd` and `twice` fail realization at the row after the state release,
-which checks the open statement's state at its end (`openStateFit`). In
+`earlyEnd` and `twice` fail at the row after the state release, where the
+open statement's state is checked at the row's end (`openStateFit`). In
 `thrice` two moves write the handle of `h`'s object, so the exit ends that
 object's handles three times. The second end is the last. The object's end of
 life and its state's release come before the third end [EXEC-2], whose release
