@@ -767,15 +767,23 @@ def StepLabel.Spares (y x : StepLabel) : Prop :=
 sources that concern different strands (`StepSource.concerns`), so a host
 call's production and its strand's steps depend on each other; no two of
 their accesses overlap with a write or a consumption; they name no object
-both, unless each only adds a handle to it; and each spares what the other
-read or changed that its events alone do not show (`StepLabel.Spares`). -/
+both, unless each only adds a handle to it; each spares what the other
+read or changed that its events alone do not show (`StepLabel.Spares`); and
+where one claims a word, the other accesses no part of that word. The last
+compares the cell and not the places: a claim raises the count of claims of
+the whole cell, which a guard's read of any part of its word records
+[SHARE-3], as `GuardReads.Keeps` takes it. Code whose accesses are of whole
+words has it from the overlap. -/
 def StepLabel.Independent (x y : StepLabel) : Prop :=
   x.source.concerns ≠ y.source.concerns ∧
   (∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (a b : Access),
     e.kind = .access a → e'.kind = .access b → a.overlaps b = true → a.writes = false ∧ b.writes = false) ∧
   (∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (o : ObjId) (b b' : Bool),
     e.kind.objectUse = some (o, b) → e'.kind.objectUse = some (o, b') → b = true ∧ b' = true) ∧
-  y.Spares x ∧ x.Spares y
+  y.Spares x ∧ x.Spares y ∧
+  ∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (a b : Access) (w : ObjId),
+    e.kind = .access a → e'.kind = .access b → a.place.root = .word w → b.place.root = .word w →
+      a.claim = false ∧ b.claim = false
 
 /-- An event and one alike it are one event, or two scope ends of the same
 bindings. -/
@@ -887,8 +895,8 @@ theorem StepLabel.Spares.congr {x x' y y' : StepLabel} (hx : x.Alike x') (hy : y
 
 theorem StepLabel.Independent.congr {x x' y y' : StepLabel} (hx : x.Alike x') (hy : y.Alike y')
     (h : x.Independent y) : x'.Independent y' := by
-  obtain ⟨hs, ha, ho, hyx, hxy⟩ := h
-  refine ⟨by rw [← hx.1, ← hy.1]; exact hs, ?_, ?_, hyx.congr hx hy, hxy.congr hy hx⟩
+  obtain ⟨hs, ha, ho, hyx, hxy, hw⟩ := h
+  refine ⟨by rw [← hx.1, ← hy.1]; exact hs, ?_, ?_, hyx.congr hx hy, hxy.congr hy hx, ?_⟩
   · intro e' he' f' hf' a b ka kb
     obtain ⟨e, he, ale⟩ := hx.2.1.mem he'
     obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf'
@@ -903,6 +911,10 @@ theorem StepLabel.Independent.congr {x x' y y' : StepLabel} (hx : x.Alike x') (h
       · exact hu
       · simp [t', EvKind.objectUse] at hu
     exact ho e he f hf o b b' (use ale ub) (use alf ub')
+  · intro e' he' f' hf' a b w ka kb
+    obtain ⟨e, he, ale⟩ := hx.2.1.mem he'
+    obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf'
+    exact hw e he f hf a b w (ale.kind ka (by simp)) (alf.kind kb (by simp))
 
 /-- Under the environment with every order open, from a machine an execution
 reaches: the second of two steps that do not depend on each other, taken one

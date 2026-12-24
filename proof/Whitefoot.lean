@@ -389,7 +389,11 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.ConcurrencyProof.StepCounts
+import Whitefoot.ConcurrencyProof.StepOrders
+import Whitefoot.ConcurrencyProof.StepKeeps
 import Whitefoot.ConcurrencyProof.StepSquare
+import Whitefoot.ConcurrencyProof.WordAccess
+import Whitefoot.ConcurrencyProof.IndependentReads
 import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.FactsStep
