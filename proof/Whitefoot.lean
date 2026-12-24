@@ -239,7 +239,6 @@ import Whitefoot.StateWitness
 import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
-import Whitefoot.IntervalTheory
 import Whitefoot.ObligationProblem.Theory
 import Whitefoot.ObligationProblem.Leaf
 import Whitefoot.ObligationProblem.Translate
@@ -1101,7 +1100,7 @@ them applied to the case in `OverlapCaseTrees.lean`. The second whole
 program, `tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf`,
 whose subscript through a reference only its callee's requirement bounds,
 is read by the rows in `SecondCase.lean`, by part L8's symbolic code in
-`SecondCaseState.lean`, with the stand-in derivation of `IntervalTheory.lean`,
+`SecondCaseState.lean`, with the derivation of `ObligationProblem/Derives.lean`,
 and as chapter 7's bodies in `SecondCaseBodies.lean`. The bodies give the
 indexed accesses for chapter 8's OP-4 judgment. Part L8's states answer
 the questions at each node (`StateAnswers.lean`). `StateAcceptance.lean`

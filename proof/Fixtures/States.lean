@@ -26,8 +26,8 @@ a routed postcondition's state at an exit (REL-6, CALL-6), and the entry of
 an atomic statement's block (STATE-2, STATE-3).
 The setting is `Relations.lean`'s, with the fields chapter 11 reads
 beside it: `+` with its exact result fact, `<` as a comparison row, `bump`,
-whose effect row writes `p^.lo`, and the stand-in theory step of
-`Whitefoot/IntervalTheory.lean`.
+whose effect row writes `p^.lo`, and the theory step of
+`Whitefoot/ObligationProblem/Theory.lean`.
 -/
 
 namespace StateProbe
@@ -691,7 +691,7 @@ body sets `x = 10` and returns 5, at its exit from an entry where `x` was 3.
 The exit's state covers the arrival, `x`'s root holding 10. The
 postcondition reads `x` at entry and the result binder as the returned value
 (`exitView`): the exit's view describes the frame of the return, where `x`
-is 3 and the result 5, and the stand-in derivation derives the
+is 3 and the result 5, and the one derivation derives the
 postcondition in it. The exit's state itself names no result binder, so it
 derives nothing over one; and a view that reads `x` at its current version
 does not describe the frame and does not derive the postcondition. -/

@@ -7,7 +7,7 @@ import Whitefoot.StateProof.Described
 
 The facts the first case's states owe, stated with no free parameter: the
 symbolic code is the one part L8 gives the first case's source
-(`firstCaseSym`), the derivation the first case's stand-in
+(`firstCaseSym`), the derivation the one derivation
 (`firstCaseDerives`), the history read nothing, and the join points, their
 predecessors, the referent bindings and the points those the code and its
 rows give.

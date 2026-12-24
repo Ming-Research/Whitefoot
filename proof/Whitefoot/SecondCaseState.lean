@@ -30,7 +30,7 @@ with its rule, owner and the points it is used at:
   parameter's whole referent [EFF-1];
 * the operation table's rows (L5): `secondCaseParams.operation`'s values,
   the comparison and truth rows by their names, and the exact `+`;
-* the one derivation (L9, #1205): `ObligationProblem.derives`, whose
+* the one derivation (L9): `ObligationProblem.derives`, whose
   theory step and least bound the setting takes.
 -/
 

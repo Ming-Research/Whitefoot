@@ -5,3 +5,4 @@ states: Fixtures.States Fixtures.SourceStates Fixtures.StateCounterexamples Fixt
 second: Whitefoot.SecondCaseWalk Whitefoot.SecondCaseOwnership Fixtures.SecondCase Fixtures.SecondCaseOwnership
 division: Whitefoot.FirstCaseDivisionFacts Fixtures.FirstCaseStates
 first: Whitefoot.FirstCaseProof.FactsClosure Whitefoot.FirstCaseProof.DivisionClosure
+runs: runs coverage
