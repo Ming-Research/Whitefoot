@@ -17,9 +17,9 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::number::Num;
-use super::super::relation::{Atom, CompareOp, DomainAtom, Relation, Sum, Written, compare};
+use super::super::relation::{Atom, CompareAtom, CompareOp, DomainAtom, Relation, Sum, Written, compare};
 use super::super::state::facts::{Fact, Selected};
-use super::super::state::values::{Node, ValueId};
+use super::super::state::values::{Node, Step, ValueId};
 use super::super::state::{Point, State, StateFailure, truth_tag};
 use super::super::truth::{self, Stated};
 use super::literal::Literal;
@@ -27,6 +27,7 @@ use super::problem::{AtomKey, Former, constant_of};
 use super::search::Problem;
 use super::theory::{Tags, Theory, TheoryWork, Unit};
 use crate::ir::IrBooleanOperation;
+use crate::semantic::model::CheckedType;
 
 /// What the basis is asked to decide.
 #[derive(Clone, Copy)]
@@ -93,22 +94,30 @@ impl Terms {
     }
 
     /// `relation`, or its negation where not `positive`.
-    fn relation(&mut self, state: &State<'_>, relation: &Relation<ValueId>, positive: bool) -> TermId {
-        match relation {
+    fn relation(
+        &mut self,
+        state: &mut State<'_>,
+        relation: &Relation<ValueId>,
+        positive: bool,
+    ) -> Result<TermId, StateFailure> {
+        Ok(match relation {
             Relation::True | Relation::False => self.constant(matches!(relation, Relation::True) == positive),
-            Relation::Not(inner) => self.relation(state, inner, !positive),
+            Relation::Not(inner) => self.relation(state, inner, !positive)?,
             Relation::And(parts) | Relation::Or(parts) => {
                 let every = matches!(relation, Relation::And(_)) == positive;
-                let members = parts.iter().map(|part| self.relation(state, part, positive)).collect();
+                let members = parts.iter().map(|part| self.relation(state, part, positive)).collect::<Result<_, _>>()?;
                 self.combination(every, members)
             }
             Relation::Differ(both) => {
                 let [left, right] = both.as_ref();
-                let left = self.relation(state, left, positive);
-                let right = self.relation(state, right, true);
+                let left = self.relation(state, left, positive)?;
+                let right = self.relation(state, right, true)?;
                 self.id(Term::Differ([left, right]))
             }
             Relation::Atom(Atom::Compare(atom)) => {
+                if let Some((tag, number, op)) = lone_tag(state, atom) {
+                    return self.tag(state, tag, number, (op == CompareOp::Eq) == positive);
+                }
                 let (holds, fails) = match atom.op() {
                     CompareOp::Le => (Written::LessEqual, Written::Greater),
                     CompareOp::Eq => (Written::Equal, Written::NotEqual),
@@ -127,7 +136,22 @@ impl Terms {
                 let of = |positive| Relation::Atom(Atom::Domain(DomainAtom { positive, operands: operands.clone(), ..atom.clone() }));
                 self.atom(of(atom.positive == positive), of(atom.positive != positive))
             }
+        })
+    }
+
+    /// That `tag`, the variant number of a value of a type with two variants,
+    /// is `number`, or where not `holds` the other one. A computed `Bool` is
+    /// named by what it states.
+    fn tag(&mut self, state: &mut State<'_>, tag: ValueId, number: u32, holds: bool) -> Result<TermId, StateFailure> {
+        let number = if holds { number } else { 1 - number };
+        if let Some(value) = computed(state, tag)?
+            && let Some(id) = self.truth(state, value, number == truth_tag(true))?
+        {
+            return Ok(id);
         }
+        let tag = Sum::term(tag);
+        let is = |number: u32| compare(&tag, Written::Equal, &Sum::constant(Num::from(i128::from(number))));
+        Ok(self.atom(is(number), is(1 - number)))
     }
 
     fn constant(&mut self, holds: bool) -> TermId {
@@ -169,34 +193,34 @@ impl Terms {
                 for part in parts {
                     let mut ways = Vec::with_capacity(part.guards.len() + 1);
                     for guard in &part.guards {
-                        ways.push(self.relation(state, guard, !agree));
+                        ways.push(self.relation(state, guard, !agree)?);
                     }
-                    ways.push(self.relation(state, &part.relation, agree));
+                    ways.push(self.relation(state, &part.relation, agree)?);
                     members.push(self.combination(!agree, ways));
                 }
                 Some(self.combination(agree, members))
             }
             Stated::Nothing => {
-                let tag = Sum::term(state.tag(value)?);
-                let is = |truth| compare(&tag, Written::Equal, &Sum::constant(Num::from(i128::from(truth_tag(truth)))));
-                let id = self.atom(is(holds), is(!holds));
-                // A `Bool` that is not one truth is the other, whichever
-                // relation named the atom first.
-                self.denials.insert(id, is(!holds));
-                Some(id)
+                let tag = state.tag(value)?;
+                Some(self.tag(state, tag, truth_tag(holds), true)?)
             }
         };
         self.truths.insert((value, holds), id);
         Ok(id)
     }
 
-    /// The combination `fact` states under no condition; `None` where it
-    /// states an atom, which the theory step reads, or holds under one.
+    /// The relation `fact` states under no condition; `None` where it states
+    /// an atom of no computed value, which the theory step reads, or holds
+    /// under one.
     fn stated(&mut self, state: &mut State<'_>, fact: &Fact) -> Result<Option<TermId>, StateFailure> {
         match fact {
             Fact::Relation(relation @ (Relation::Not(_) | Relation::And(_) | Relation::Or(_) | Relation::Differ(_))) => {
-                Ok(Some(self.relation(state, relation, true)))
+                self.relation(state, relation, true).map(Some)
             }
+            Fact::Relation(relation @ Relation::Atom(Atom::Compare(atom))) => match lone_tag(state, atom) {
+                Some((tag, ..)) if computed(state, tag)?.is_some() => self.relation(state, relation, true).map(Some),
+                _ => Ok(None),
+            },
             Fact::Selection { value, selected: Selected::Tag(tag) } => {
                 let Some(holds) = [true, false].into_iter().find(|holds| truth_tag(*holds) == *tag) else {
                     return Ok(None);
@@ -227,6 +251,37 @@ fn over_values(state: &State<'_>, terms: &[(ValueId, Num)], constant: &Num) -> S
         }
     }
     sum
+}
+
+/// The variant number `atom` compares alone with one of the two of its type,
+/// with that number, and whether it equals it or differs.
+fn lone_tag(state: &State<'_>, atom: &CompareAtom<ValueId>) -> Option<(ValueId, u32, CompareOp)> {
+    let sum = over_values(state, atom.terms(), atom.constant());
+    let (terms, constant) = sum.parts();
+    let mut terms = terms.into_iter();
+    let (Some((tag, coefficient)), None) = (terms.next(), terms.next()) else {
+        return None;
+    };
+    let number = if *coefficient == Num::ONE { constant.neg() } else { constant.clone() };
+    let number = u32::try_from(number.small()?).ok().filter(|number| *number < 2)?;
+    let unit = *coefficient == Num::ONE || *coefficient == Num::from(-1);
+    (unit && atom.op() != CompareOp::Le && state.tags_two(*tag)).then_some((*tag, number, atom.op()))
+}
+
+/// The `Bool` whose variant number is `tag`, where rows compute it from what
+/// it states [STATE-2].
+fn computed(state: &mut State<'_>, tag: ValueId) -> Result<Option<ValueId>, StateFailure> {
+    let Node::Sub { value, path } = state.node(tag) else {
+        return Ok(None);
+    };
+    let value = *value;
+    if path.as_slice() != [Step::Tag] || state.type_of(value) != Some(CheckedType::Bool) {
+        return Ok(None);
+    }
+    Ok(match truth::stated(state, value)?.as_ref() {
+        Stated::Row { .. } | Stated::Parts { .. } => Some(value),
+        Stated::Unlisted | Stated::Nothing => None,
+    })
 }
 
 /// The basis at a point, over what it is asked there. Each decision carries
@@ -270,7 +325,7 @@ impl Basis {
         let mut ids = Vec::with_capacity(asked.len());
         for asked in asked {
             let id = match asked {
-                Asked::Relation(relation) => Some(terms.relation(state, relation, true)),
+                Asked::Relation(relation) => Some(terms.relation(state, relation, true)?),
                 Asked::Truth(value, holds) => terms.truth(state, *value, *holds)?,
             };
             let Some(id) = id else {
@@ -307,21 +362,17 @@ impl Basis {
                 (owner, Unit { literal: given.literal.clone(), tags })
             })
             .collect();
-        // Atoms are the theory step's to read, so the facts matter by what
-        // they state only where a combination is asked of.
         let mut stated: HashMap<TermId, Vec<usize>> = HashMap::new();
-        if terms.terms.iter().any(|term| !matches!(term, Term::Atom(_))) {
-            for (number, fact) in facts.iter().enumerate() {
-                let mut pending = Vec::from_iter(terms.stated(state, fact)?);
-                while let Some(id) = pending.pop() {
-                    let by = stated.entry(id).or_default();
-                    if by.last() == Some(&number) {
-                        continue;
-                    }
-                    by.push(number);
-                    if let Term::Every(members) = &terms.terms[id] {
-                        pending.extend(members);
-                    }
+        for (number, fact) in facts.iter().enumerate() {
+            let mut pending = Vec::from_iter(terms.stated(state, fact)?);
+            while let Some(id) = pending.pop() {
+                let by = stated.entry(id).or_default();
+                if by.last() == Some(&number) {
+                    continue;
+                }
+                by.push(number);
+                if let Term::Every(members) = &terms.terms[id] {
+                    pending.extend(members);
                 }
             }
         }

@@ -530,9 +530,11 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     /// A relation's disjunctive normal form, or its negation's: the
-    /// alternatives, one of which holds, each a conjunction.
+    /// alternatives, one of which holds, each a conjunction. An equality that
+    /// `relation` states not to hold is one disequality [DER-1]; one that the
+    /// negation of `relation` denies is either strict side, a case each.
     pub(crate) fn alternatives(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
-        let out = self.alternatives_of(relation, positive)?;
+        let out = self.alternatives_of(relation, positive, positive)?;
         #[cfg(test)]
         super::census::expansion(relation, out.len(), out.iter().map(Vec::len).sum());
         Ok(out)
@@ -541,7 +543,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// The literals an atom states, or a relation that always or never holds:
     /// the basis [DER-3] asks for nothing that holds in several ways.
     pub(crate) fn stated_by(&mut self, atom: &Relation<ValueId>) -> Result<Vec<Literal>, StateFailure> {
-        let mut alternatives = self.alternatives_of(atom, true)?;
+        let mut alternatives = self.alternatives_of(atom, true, true)?;
         Ok(match alternatives.len() {
             0 => vec![Literal::at_most(&Lin::constant(Num::ONE), &Lin::default())],
             1 => alternatives.remove(0),
@@ -549,7 +551,12 @@ impl<'s, 'f> Former<'s, 'f> {
         })
     }
 
-    fn alternatives_of(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
+    fn alternatives_of(
+        &mut self,
+        relation: &Relation<ValueId>,
+        positive: bool,
+        stated: bool,
+    ) -> Result<Vec<Vec<Literal>>, StateFailure> {
         Ok(match relation {
             Relation::True => {
                 if positive {
@@ -565,7 +572,7 @@ impl<'s, 'f> Former<'s, 'f> {
                     vec![Vec::new()]
                 }
             }
-            Relation::Not(inner) => self.alternatives_of(inner, !positive)?,
+            Relation::Not(inner) => self.alternatives_of(inner, !positive, stated)?,
             Relation::Atom(Atom::Domain(atom)) => vec![vec![self.domain(atom, positive)?]],
             Relation::Atom(Atom::Compare(atom)) => {
                 let lin = self.sum(atom.terms(), atom.constant())?;
@@ -576,6 +583,8 @@ impl<'s, 'f> Former<'s, 'f> {
                 };
                 if positive {
                     vec![vec![literal]]
+                } else if stated && atom.op() == CompareOp::Eq {
+                    vec![vec![Literal::unequal(&lin, &Lin::default())]]
                 } else {
                     literal.negation().into_iter().map(|negated| vec![negated]).collect()
                 }
@@ -587,7 +596,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 let product = matches!(relation, Relation::And(_)) == positive;
                 let mut out = if product { vec![Vec::new()] } else { Vec::new() };
                 for part in parts {
-                    let part = self.alternatives_of(part, positive)?;
+                    let part = self.alternatives_of(part, positive, stated)?;
                     if product {
                         out = product_of(&out, &part);
                     } else {
@@ -600,8 +609,8 @@ impl<'s, 'f> Former<'s, 'f> {
                 let [left, right] = both.as_ref();
                 let mut out = Vec::new();
                 for holds in [true, false] {
-                    let left = self.alternatives_of(left, holds)?;
-                    let right = self.alternatives_of(right, holds != positive)?;
+                    let left = self.alternatives_of(left, holds, stated)?;
+                    let right = self.alternatives_of(right, holds != positive, stated)?;
                     out.extend(product_of(&left, &right));
                 }
                 out
