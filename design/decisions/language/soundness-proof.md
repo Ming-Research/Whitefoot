@@ -269,13 +269,6 @@ For a reachable layout cycle L3 requires a report or, only outside `Regular`, an
 L3 checks the draft's full ordered layout cycle even when its length grows exponentially, leaving structural limits on expansion and the cost proof to the work on generics.
 - rejected: an agent proposed waiting for structural limits before correcting the layout model; the architect rejected it for the owner, because that would delay the fixes for missed cycles and wrong sites and the proofs will still apply to programs within those limits.
 
-### decision lean-expansion-limit-grows-with-written-code
-The Lean model has each module's verdict alone judge, apart from FN-6, a limit of 16 argument vectors at a target for each open application written on the way there.
-- rejected: an agent proposed 4 vectors for each open application; the overseer rejected it for the owner, because containers of containers and libraries built in several layers would reach the limit more easily.
-- rejected: an agent proposed at most 16 vectors at each target; the overseer rejected it for the owner, because a large generic module in which nothing multiplies would be refused, and its writer would have to keep a copy of the code for concrete types.
-- rejected: an agent proposed counting again at composition over every module's body; the owner rejected it, because a change to a library's body could then make a user who changed nothing stop compiling.
-- rejected: an agent proposed writing the expansions a public generic function causes in its interface; the owner rejected it, because it adds syntax and a list to maintain for each such function, and the interface would expose what a body uses.
-
 ### decision l3-piece-14-is-proved-in-five-parts
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks in nine parts and MOD-9.
 - rejected: an agent proposed proving piece 14 in one item; the architect rejected it for the owner, because the correction would reach main only with all its proofs, written one after another, while other pieces used the incorrect statements.
@@ -651,6 +644,11 @@ The ordinary and join statements keep the member's launch through steps and nest
 ### decision the-isolated-member-run-ignores-host-termination
 The Lean model's isolated run of a member (`Env.solo`) does not stop at the host's termination, whose count of host effects includes those of strands that take no step in it.
 - rejected: an agent proposed keeping the termination there and also protecting the places of an isolated step that is defined but not in turn; the architect rejected it for the owner, because that shared statement would change and the merged proofs of access sources and object places be redone.
+
+### decision a-guard-waits-while-its-whole-cells-are-unwritten
+The Lean statement that a waiting guard changes only by writes assumes that the step writes no part of a one-word cell the guard has read.
+- replaced: assuming only that the step's writes overlap no place the guard read was on main; the architect changed it for the owner, because the draft's text is right, a real one-word cell has one word, and the counterexample arises only in the model.
+- rejected: an agent proposed counting claims for each part of a cell in the Lean machine; the architect rejected it for the owner, because the model would grow for a case the language does not have and finished proofs would change.
 
 ### decision member-prefix-proof-has-five-parts
 The finite-prefix proof has five parts, the interfaces and projections, restriction to earlier machines, member births, preservation by other strands and the induction.
