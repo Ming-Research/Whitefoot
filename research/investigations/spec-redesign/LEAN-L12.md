@@ -53,7 +53,8 @@ a join; part L1's machine did each of these in a narrower form.
   (`Machine.members`), which the statements read.
 - **Atomic statements.** A statement names one object (SHARE-2 line 1); L1's
   took a list. Its header (`Atomic`) gives whether its handle is read-only,
-  the one-word cells its guard reads and the guard's test. Each word read is
+  the one-word cells its guard reads (none in a source's statement [SHARE-2])
+  and the guard's test. Each word read is
   a step of its own and a shared effect before the point; the point is a step
   at which no other strand holds the object and the test, on the state then
   and on the values read, is true (`atomicStep`). A test that is false reads
@@ -171,7 +172,7 @@ the item that owes each part.
 | `ChoiceFaithful` (`MemberFacts` at every machine of every execution under an `Env.Within` environment) | every execution that takes no more sites than the choice at hand, whatever its orders, with the views of each machine reached; only the statements that compare results take it | part L14, once its induction has excluded races for every permitted choice (`LEAN-L12-PROOF.md`, section 3) | none; the first overlap case has it (`overlapCaseChoiceFaithful`) |
 | `HandlesFaithful` (`HandleFacts`: `MembersEndNoOutsideShared`, `FrozenHoldsNoShared`, `owed`) | the same executions; the three simulation statements take it, and pieces 2 and 3 | `MembersEndNoOutsideShared`: PAR-1, once it refuses a member that ends a handle of a shared object it was given. `FrozenHoldsNoShared`: SHARE-1 and TYPE-12. `owed`: `CleanupOwned`, the release walk of each frozen or one-word object's type (STOR-3), whichever strand cleans it up and wherever that stands in its queue. One item under #918 proves the three (`LEAN-L12-PROOF.md`, section 6) | none; the first overlap case has it (`overlapCaseHandlesFaithful`) |
 | `¬ Race m.trace` (`TakenFaithful.raceFree`), for pieces 2 and 3 of the simulation | the trace of the execution at hand | this part, `ChapterTwelveRaceFree` | open |
-| a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | SHARE-3, a guard reads a word again after a later claim | a premise of the statement; its companion, that the step writes no part of such a cell, names the cell since a claim is counted for the whole of it |
+| a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | the model's step rule: a guard reads a word again after a later claim; a source's guard reads none (SHARE-2) | a premise of the statement; its companion, that the step writes no part of such a cell, names the cell since a claim is counted for the whole of it |
 | the object lives after the step, in `ReadOnlyNeverWrites` | the step at hand | EXEC-2, a statement counts as a handle until it completes | a premise of the statement |
 | `CellsAccumulate` | the code | L2, the construct table's dataflow (PAR-4) | none; it cannot be of the execution at hand: it compares two runs of one member from different starting values of the cell, which no one execution takes |
 | `StartArgsAreValues` | the code | L2 and L6, the starting calls (WAIT-3) | none; unchanged |

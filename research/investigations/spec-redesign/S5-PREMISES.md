@@ -76,7 +76,7 @@ controls the relation does not admit are proved excluded.
 | `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `same_ty`, `same_ty_refl` | L3's types and constants | #1880 |
 | `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slot_outside`, `projection_slots` | L3's layouts | #1880 |
 | `sound` | `DerivesSound`: L9's composition | #1205 |
-| `formed` | `CodeFormed`: no statement says the symbolic code of an accepted source is formed | #1881 |
+| `ordered` | `SymCode.Ordered`: no statement says the symbolic code of a source lists its points in an order. That each step is formed is a condition of acceptance (`unformedSteps`), and the two give `CodeFormed` (`codeFormed_of`) | #1881 |
 | `describes` | `Describes`: no statement. It needs `ReadUse.available`, `ReturnSelectionSource`, `writesAlike`, `shownAlike` and `PlaceApart` at each step | #1881, for executions that take no overlap permission; #893 for the others, once the owner has chosen what SAFE-2 says of them |
 | `stops` | the obligation of each applied row and subscript, derived in a covering state | #1881 |
 
@@ -185,13 +185,13 @@ owners read their conclusions, and they take these.
 | #1895 | `ReleaseStopsExcluded`, which `OwnershipStepsProgress` follows from | #814: the statements of L4 it uses; #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
-| #1881 | `Describes`, `CodeFormed` and `StopsExcluded .operations`, for executions that take no overlap permission | #893: overlapped programs |
+| #1881 | `Describes`, `SymCode.Ordered` and `StopsExcluded .operations`, for executions that take no overlap permission | #893: overlapped programs |
 | #1920 | `MemberAccessesCovered` | #1877: the map between the views; #508: the reads |
 | #1921 | `RowsNameTheirPlaces` | #1225: that the rows meet chapter 7's realization |
 | #1922 | `WaitsAreInTheView` | #762: the views themselves |
 | #1923 | `JoinsAreDefined`, `StatementsAreDefined` and `GuardsAreDefined` | #827: live objects |
 
-No premise has two of these items as its owner. `CodeFormed`,
+No premise has two of these items as its owner. `SymCode.Ordered`,
 `ValuesWellTyped` and `TypeValuesExact` were
 named by the background of none of them on 2026-12-23; the table gives each
 to the item whose other work it needs.

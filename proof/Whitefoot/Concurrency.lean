@@ -1609,7 +1609,7 @@ def StartedStrandIsolated : Prop :=
       x ≠ [] → IsContext m x → e ∈ m.trace.toList → e.kind = .access a →
       a.place.root = .binding (y, n) name → (x <+: e.strand ↔ x <+: y)
 
--- spec SHARE-3 479219d99562fc1d
+-- spec SHARE-3 277f656123a3f1c4
 -- spec SHARE-3 c8584a74286c051b
 /-- [SHARE-3]: no two strands hold one object at once, so a statement's guard
 and block execute with exclusive access to its object's state; and two
@@ -1628,10 +1628,11 @@ def AtomicExclusive : Prop :=
 def stepEvents {P : Type} (m m' : Machine P) : List Event :=
   m'.trace.toList.drop m.trace.size
 
--- spec SHARE-3 479219d99562fc1d
+-- spec SHARE-3 277f656123a3f1c4
 /-- [SHARE-3]: a statement takes effect at a step at which its guard is true,
 on its object's state then and on the value each of its reads of a one-word
-cell observed, every read made before. -/
+cell observed, every read made before; a source's guard reads no such cell
+[SHARE-2], so its test depends on the state alone. -/
 def GuardHoldsAtEffect : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (o : ObjId),
     Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
@@ -1640,7 +1641,7 @@ def GuardHoldsAtEffect : Prop :=
       m.strand? s = some st ∧ st.mode = .atomic o h seen next ∧ seen.length = h.words.length ∧
       evalTest [o] (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)
 
--- spec SHARE-3 5c4440f7a1faebb5
+-- spec SHARE-3 59f67006ee97ef9e
 /-- [SHARE-3]: a strand that waits at a false guard, every word its guard
 read having the claims it had when read, keeps waiting across a step of
 another source, another strand or the host, that writes no place its guard's
@@ -1651,7 +1652,8 @@ the whole cell, so a claim of a part the guard did not read has it read again
 too (`guardPart`), and the premise on the words names the cell and not the
 place. A test that reads a binding of another strand's activation is not
 defined once that activation returns, with no write (`guardForeign`), which
-`RowsStayLocalIn` leaves out. -/
+`RowsStayLocalIn` leaves out. A source's guard reads no one-word cell
+[SHARE-2], so the premise on the words asks nothing of it. -/
 def GuardChangesOnlyByWrites : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (t : StepSource)
     (o : ObjId) (st : Strand P) (h : Atomic) (seen : List (Held × Nat)) (next : P) (reads : List Access),

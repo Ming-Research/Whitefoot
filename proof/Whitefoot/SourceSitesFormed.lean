@@ -88,9 +88,9 @@ private theorem all_proved {ms : List (Member SitePlace × Bool)} (two : 2 ≤ m
     exfalso
     have listed : ((ms.filter fun x => !x.2).map (·.1)).contains x.1 = true :=
       List.contains_iff_mem.mpr (List.mem_map.mpr ⟨x, List.mem_filter.mpr ⟨hx, by simp [proved]⟩, rfl⟩)
-    have refused : (judgesOf ms).obligations x.1 = .notProved := ite_eq_left listed
+    have refused : (judgesOf ms).obligations x.1 = .unproved := ite_eq_left listed
     unfold Member.barred at free
-    rw [refused, show (Derived.notProved != Derived.proved) = true by decide, Bool.or_true] at free
+    rw [refused, show (Derived.unproved != Derived.proved) = true by decide, Bool.or_true] at free
     cases free
 
 private theorem mapM_some_each {A B : Type} {f : A → Option B} :
