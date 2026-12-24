@@ -1,15 +1,18 @@
 import Whitefoot.OpenOrders
 import Whitefoot.Statements
+import Whitefoot.ConcurrencyProof.StepWalk
 
 /-!
 # What the machine gives the safety statement (part L14)
 
-Two facts of the machine alone. An execution under any environment is one
+Facts of the machine alone. An execution under any environment is one
 under the same environment with every order open, so code safe with every
 order open is safe under the environment itself, exhaustion and all
 (`SafeRunsUnderEnv`); `SafeRuns` is of the first kind. And an execution ends
 by its own source only at the return of its entry's activation or at a
-context's end event [EFF-4] (`EndsOnlyByItsSource`).
+context's end event [EFF-4] (`EndsOnlyByItsSource`). Each operation of a step keeps the
+execution's end, the record of launches and each origin's count of sites
+(`Machine.kept`), which only an overlap site changes otherwise.
 -/
 
 namespace Kernel
@@ -73,76 +76,104 @@ def EndsOnlyByItsSource : Prop :=
       ((s = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results) ∨
         ∃ fn args status, ctl = .endExecution fn args status)
 
+/-- What only the end of an execution and the launch of an overlap site
+change: the end's status, the record of launches and how many sites each
+origin reached. -/
+def Machine.kept (m : Machine P) : Option Held × List ((StrandId × Nat) × P) × (StrandId → Nat) :=
+  (m.ended, m.launches, fun o => (m.counts o).sites)
+
+theorem Machine.ended_of_kept {m n : Machine P} (h : n.kept = m.kept) : n.ended = m.ended := congrArg Prod.fst h
+
+theorem Machine.launches_of_kept {m n : Machine P} (h : n.kept = m.kept) : n.launches = m.launches :=
+  congrArg (·.2.1) h
+
+theorem Machine.sites_of_kept {m n : Machine P} (h : n.kept = m.kept) (o : StrandId) :
+    (n.counts o).sites = (m.counts o).sites := congrFun (congrArg (·.2.2) h) o
+
 namespace EndOf
 
-theorem emit_ended (n : Machine P) (x : StrandId) (ks : List EvKind) : (n.emit x ks).ended = n.ended := by
+/-- Closes an equality of kept parts once the operations are rewritten, and
+the side goal of `setCounts_kept`: the new counts keep the count of sites. -/
+macro "kept_close" : tactic => `(tactic| first
+  | rfl
+  | (rw [StepWalk.counts_emit] <;> rfl)
+  | (rw [StepWalk.create_counts (by assumption)] <;> rfl)
+  | (rw [StepWalk.lifecycleWrite_counts (by assumption)] <;> rfl))
+
+theorem emit_kept (n : Machine P) (x : StrandId) (ks : List EvKind) : (n.emit x ks).kept = n.kept := by
   unfold Machine.emit
   split <;> rfl
 
-theorem noteClaims_ended : ∀ (accs : List Access) (n : Machine P), (n.noteClaims accs).ended = n.ended
+theorem noteClaims_kept : ∀ (accs : List Access) (n : Machine P), (n.noteClaims accs).kept = n.kept
   | [], _ => rfl
   | a :: as, n => by
-    have ih := noteClaims_ended as
+    have ih := noteClaims_kept as
     unfold Machine.noteClaims at ih ⊢
     rw [List.foldl_cons, ih]
     split <;> (try split) <;> rfl
 
-theorem setStrand_ended (n : Machine P) (st : Strand P) : (n.setStrand st).ended = n.ended := rfl
+theorem setStrand_kept (n : Machine P) (st : Strand P) : (n.setStrand st).kept = n.kept := rfl
 
-theorem setCounts_ended (n : Machine P) (o : StrandId) (k : Counts) : (n.setCounts o k).ended = n.ended := rfl
+theorem setCounts_kept (n : Machine P) (o : StrandId) (k : Counts) (same : k.sites = (n.counts o).sites) :
+    (n.setCounts o k).kept = n.kept := by
+  have sites : (fun y => ((n.setCounts o k).counts y).sites) = fun y => (n.counts y).sites := by
+    funext y
+    by_cases e : y = o
+    · rw [e, StepWalk.counts_setCounts, same]
+    · rw [StepWalk.counts_setCounts_other _ _ e]
+  show (n.ended, n.launches, fun y => ((n.setCounts o k).counts y).sites) = _
+  rw [sites]
+  rfl
 
-theorem noteLaunch_ended (n : Machine P) (o : StrandId) (site : Nat) (pt : P) :
-    (n.noteLaunch o site pt).ended = n.ended := rfl
+theorem setObj_kept (n : Machine P) (o : ObjId) (ob : Obj) : (n.setObj o ob).kept = n.kept := rfl
 
-theorem setObj_ended (n : Machine P) (o : ObjId) (ob : Obj) : (n.setObj o ob).ended = n.ended := rfl
+theorem dropActivations_kept (n : Machine P) (acts : List ActId) : (n.dropActivations acts).kept = n.kept := rfl
 
-theorem dropActivations_ended (n : Machine P) (acts : List ActId) : (n.dropActivations acts).ended = n.ended := rfl
+theorem dropActivation_kept (n : Machine P) (act : ActId) : (n.dropActivation act).kept = n.kept := rfl
 
-theorem dropActivation_ended (n : Machine P) (act : ActId) : (n.dropActivation act).ended = n.ended := rfl
+theorem commit_kept (n : Machine P) (e : List Effect) : (commit n e).kept = n.kept := rfl
 
-theorem commit_ended (n : Machine P) (e : List Effect) : (commit n e).ended = n.ended := rfl
-
-theorem lastReturn_ended (n : Machine P) (s : StrandId) (act : ActId) : (n.lastReturn s act).ended = n.ended := by
+theorem lastReturn_kept (n : Machine P) (s : StrandId) (act : ActId) : (n.lastReturn s act).kept = n.kept := by
   unfold Machine.lastReturn
   split
   · rfl
-  · rw [dropActivation_ended, emit_ended]
+  · (rw [dropActivation_kept, emit_kept]) <;> kept_close
 
-theorem lifecycleWrite_ended {m m' : Machine P} {s : StrandId} {holding : List ObjId}
-    {d : Place} {v : Held} (h : lifecycleWrite m s holding d v = .ok m') : m'.ended = m.ended := by
+theorem lifecycleWrite_kept {m m' : Machine P} {s : StrandId} {holding : List ObjId}
+    {d : Place} {v : Held} (h : lifecycleWrite m s holding d v = .ok m') : m'.kept = m.kept := by
   simp only [lifecycleWrite] at h
   split at h
   · cases h
-    rw [emit_ended]
+    (rw [emit_kept]) <;> kept_close
   · cases h
 
-theorem writePairs_ended {s : StrandId} {holding : List ObjId} :
-    ∀ {ws : List (Place × Held)} {m m' : Machine P}, writePairs m s holding ws = .ok m' → m'.ended = m.ended
+theorem writePairs_kept {s : StrandId} {holding : List ObjId} :
+    ∀ {ws : List (Place × Held)} {m m' : Machine P}, writePairs m s holding ws = .ok m' → m'.kept = m.kept
   | [], m, m', h => by cases h; rfl
   | (p, v) :: rest, m, m', h => by
     simp only [writePairs] at h
     split at h
     · rename_i n hn
-      rw [writePairs_ended h, lifecycleWrite_ended hn]
+      (rw [writePairs_kept h, lifecycleWrite_kept hn]) <;> kept_close
     · cases h
 
-theorem create_ended {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId}
+theorem create_kept {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId}
     {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {d : Place}
-    (h : create m s holding o kind walk value d = .ok m') : m'.ended = m.ended := by
+    (h : create m s holding o kind walk value d = .ok m') : m'.kept = m.kept := by
   simp only [create] at h
-  rw [lifecycleWrite_ended h, emit_ended]
+  (rw [lifecycleWrite_kept h, emit_kept]) <;> kept_close
 
-theorem share_ended {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId} {d : Place}
-    (h : share m s holding o d = .ok m') : m'.ended = m.ended := by
+theorem share_kept {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId} {d : Place}
+    (h : share m s holding o d = .ok m') : m'.kept = m.kept := by
   simp only [share] at h
   split at h
   · split at h
-    · rw [lifecycleWrite_ended h, emit_ended, setObj_ended]
+    · (rw [lifecycleWrite_kept h, emit_kept, setObj_kept]) <;> kept_close
     · cases h
   · cases h
 
-theorem endHandle_ended {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
-    (h : endHandle m s o r = .ok (m', ps)) : m'.ended = m.ended := by
+theorem endHandle_kept {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
+    (h : endHandle m s o r = .ok (m', ps)) : m'.kept = m.kept := by
   simp only [endHandle] at h
   split at h
   · cases h
@@ -150,13 +181,13 @@ theorem endHandle_ended {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Optio
     · cases h
     · split at h
       · cases h
-        rw [emit_ended, setObj_ended]
+        (rw [emit_kept, setObj_kept]) <;> kept_close
       · cases h
-        rw [emit_ended, setObj_ended]
+        (rw [emit_kept, setObj_kept]) <;> kept_close
 
-theorem endHandles_ended {s : StrandId} :
+theorem endHandles_kept {s : StrandId} :
     ∀ {os : List ObjId} {m m' : Machine P} {ps : List Pending},
-      endHandles m s os = .ok (m', ps) → m'.ended = m.ended
+      endHandles m s os = .ok (m', ps) → m'.kept = m.kept
   | [], m, m', ps, h => by cases h; rfl
   | o :: os, m, m', ps, h => by
     simp only [endHandles] at h
@@ -167,10 +198,10 @@ theorem endHandles_ended {s : StrandId} :
       · cases h
       · rename_i n' q hn'
         cases h
-        rw [endHandles_ended hn', endHandle_ended hn]
+        (rw [endHandles_kept hn', endHandle_kept hn]) <;> kept_close
 
-theorem endOfLife_ended {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
-    (h : endOfLife m s o r = .ok (m', ps)) : m'.ended = m.ended := by
+theorem endOfLife_kept {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
+    (h : endOfLife m s o r = .ok (m', ps)) : m'.kept = m.kept := by
   simp only [endOfLife] at h
   split at h
   · cases h
@@ -179,7 +210,7 @@ theorem endOfLife_ended {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Optio
     · split at h
       · split at h
         · cases h
-          rw [emit_ended, setObj_ended]
+          (rw [emit_kept, setObj_kept]) <;> kept_close
         · cases h
       · split at h
         · cases h
@@ -188,44 +219,46 @@ theorem endOfLife_ended {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Optio
           · split at h
             · cases h
             · cases h
-              simp only [emit_ended, setObj_ended]
+              first
+                | (simp only [emit_kept, setObj_kept]; done)
+                | (simp only [emit_kept, setObj_kept]; rfl)
 
-theorem release_ended {walk : Owned → List ObjId} {m m' : Machine P} {s : StrandId} {p : Place}
-    {ps : List Pending} (h : release walk m s p = .ok (m', ps)) : m'.ended = m.ended := by
+theorem release_kept {walk : Owned → List ObjId} {m m' : Machine P} {s : StrandId} {p : Place}
+    {ps : List Pending} (h : release walk m s p = .ok (m', ps)) : m'.kept = m.kept := by
   simp only [release] at h
   split at h
   · split at h
     · cases h
-      rw [emit_ended]
+      (rw [emit_kept]) <;> kept_close
     · cases h
-      rw [emit_ended]
-    · rw [endHandles_ended h]
+      (rw [emit_kept]) <;> kept_close
+    · rw [endHandles_kept h]
       split
-      · rw [emit_ended]
-      · rw [emit_ended, emit_ended]
+      · (rw [emit_kept]) <;> kept_close
+      · (rw [emit_kept, emit_kept]) <;> kept_close
   · cases h
 
-theorem close_ended {m m' : Machine P} {s : StrandId} {holding : List ObjId} {p d : Place}
-    {ps : List Pending} (h : close m s holding p d = .ok (m', ps)) : m'.ended = m.ended := by
+theorem close_kept {m m' : Machine P} {s : StrandId} {holding : List ObjId} {p d : Place}
+    {ps : List Pending} (h : close m s holding p d = .ok (m', ps)) : m'.kept = m.kept := by
   simp only [close] at h
   split at h
-  · rw [endHandle_ended h, emit_ended]
+  · (rw [endHandle_kept h, emit_kept]) <;> kept_close
   · cases h
   · cases h
 
-theorem beginStatement_ended {m m' : Machine P} {s : StrandId} {o : ObjId}
-    (h : beginStatement m s o = .ok m') : m'.ended = m.ended := by
+theorem beginStatement_kept {m m' : Machine P} {s : StrandId} {o : ObjId}
+    (h : beginStatement m s o = .ok m') : m'.kept = m.kept := by
   simp only [beginStatement] at h
   split at h
   · split at h
     · cases h
-      rw [emit_ended, setObj_ended]
+      (rw [emit_kept, setObj_kept]) <;> kept_close
     · cases h
   · cases h
 
-theorem completeStatement_ended {s : StrandId} :
+theorem completeStatement_kept {s : StrandId} :
     ∀ {os : List ObjId} {m m' : Machine P} {ps : List Pending},
-      completeStatement m s os = .ok (m', ps) → m'.ended = m.ended
+      completeStatement m s os = .ok (m', ps) → m'.kept = m.kept
   | [], m, m', ps, h => by cases h; rfl
   | o :: os, m, m', ps, h => by
     simp only [completeStatement] at h
@@ -236,51 +269,51 @@ theorem completeStatement_ended {s : StrandId} :
       · cases h
       · rename_i n' q hn'
         cases h
-        rw [completeStatement_ended hn', endHandle_ended hn, emit_ended]
+        (rw [completeStatement_kept hn', endHandle_kept hn, emit_kept]) <;> kept_close
 
-theorem startMembers_ended {s origin : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach} :
+theorem startMembers_kept {s origin : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach} :
     ∀ (ms : List (P × List (String × Held))) (m : Machine P) (k : Nat),
-      (startMembers m s origin site cells r k ms).1.ended = m.ended
+      (startMembers m s origin site cells r k ms).1.kept = m.kept
   | [], _, _ => rfl
   | (e, args) :: rest, m, k => by
     simp only [startMembers]
-    rw [startMembers_ended rest, emit_ended, setCounts_ended]
+    (rw [startMembers_kept rest, emit_kept, setCounts_kept]) <;> kept_close
 
-theorem inOrderMembers_ended {origin : StrandId} {site : Nat} :
+theorem inOrderMembers_kept {origin : StrandId} {site : Nat} :
     ∀ (ms : List (P × List (String × Held))) (m : Machine P) (k : Nat),
-      (inOrderMembers m origin site k ms).1.ended = m.ended
+      (inOrderMembers m origin site k ms).1.kept = m.kept
   | [], _, _ => rfl
   | (e, args) :: rest, m, k => by
     simp only [inOrderMembers]
-    rw [inOrderMembers_ended rest, setCounts_ended]
+    (rw [inOrderMembers_kept rest, setCounts_kept]) <;> kept_close
 
-theorem reduceCell_ended {m m' : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
-    {cl : Cell} (h : reduceCell m s r acts i cl = .ok m') : m'.ended = m.ended := by
+theorem reduceCell_kept {m m' : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
+    {cl : Cell} (h : reduceCell m s r acts i cl = .ok m') : m'.kept = m.kept := by
   simp only [reduceCell] at h
   split at h
   · split at h
     · split at h
       · cases h
-      · rw [lifecycleWrite_ended h, emit_ended]
+      · (rw [lifecycleWrite_kept h, emit_kept]) <;> kept_close
     · cases h
   · split at h
-    · rw [lifecycleWrite_ended h, emit_ended]
+    · (rw [lifecycleWrite_kept h, emit_kept]) <;> kept_close
     · cases h
-      rw [emit_ended]
+      (rw [emit_kept]) <;> kept_close
 
-theorem reduceCells_ended {s : StrandId} {r : StrandReach} {acts : List ActId} :
+theorem reduceCells_kept {s : StrandId} {r : StrandReach} {acts : List ActId} :
     ∀ {cs : List Cell} {m m' : Machine P} {i : Nat},
-      reduceCells m s r acts i cs = .ok m' → m'.ended = m.ended
+      reduceCells m s r acts i cs = .ok m' → m'.kept = m.kept
   | [], m, m', i, h => by cases h; rfl
   | cl :: cs, m, m', i, h => by
     simp only [reduceCells] at h
     split at h
     · rename_i n hn
-      rw [reduceCells_ended h, reduceCell_ended hn]
+      (rw [reduceCells_kept h, reduceCell_kept hn]) <;> kept_close
     · cases h
 
-theorem joinResults_ended {s : StrandId} {r : StrandReach} :
-    ∀ {is : List StrandId} {m m' : Machine P}, joinResults m s r is = .ok m' → m'.ended = m.ended
+theorem joinResults_kept {s : StrandId} {r : StrandReach} :
+    ∀ {is : List StrandId} {m m' : Machine P}, joinResults m s r is = .ok m' → m'.kept = m.kept
   | [], m, m', h => by cases h; rfl
   | i :: is, m, m', h => by
     simp only [joinResults] at h
@@ -288,11 +321,164 @@ theorem joinResults_ended {s : StrandId} {r : StrandReach} :
     · split at h
       · split at h
         · rename_i n hn
-          rw [joinResults_ended h, lifecycleWrite_ended hn]
+          (rw [joinResults_kept h, lifecycleWrite_kept hn]) <;> kept_close
         · cases h
       · cases h
-      · exact joinResults_ended h
-    · exact joinResults_ended h
+      · exact joinResults_kept h
+    · exact joinResults_kept h
+
+/-- Every control but the three that end the execution or launch a site keeps
+all three: the return of the root context's last activation, a context's end
+event and an overlap site. -/
+theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+    {ctl : Control P} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m st f callers ctl accs eff = .next n e)
+    (root : ¬(st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results))
+    (stop : ¬∃ fn args status, ctl = .endExecution fn args status)
+    (site : ¬∃ members cells next, ctl = .overlap members cells next) : n.kept = m.kept := by
+  cases ctl with
+  | ret results =>
+    have other : (st.id.isEmpty && callers.isEmpty) = false := by
+      refine Bool.eq_false_iff.mpr fun both => root ?_
+      simp only [Bool.and_eq_true, List.isEmpty_iff] at both
+      exact ⟨both.1, both.2, results, rfl⟩
+    simp only [applyControl, other, Bool.false_eq_true, ↓reduceIte] at h
+    generalize (if callers.isEmpty = true then st.resultTo.toList else f.dests) = dests at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (rename_i hw
+         cases h
+         first
+           | (rw [setStrand_kept, lifecycleWrite_kept hw]) <;> kept_close
+           | (rw [setStrand_kept, writePairs_kept hw, dropActivation_kept, emit_kept]) <;> kept_close)
+      | (cases h
+         (rw [setStrand_kept, lastReturn_kept]) <;> kept_close)
+  | endExecution fn args status => exact (stop ⟨fn, args, status, rfl⟩).elim
+  | goto next =>
+    cases h
+    (rw [setStrand_kept]) <;> kept_close
+  | call entry args dests resume =>
+    cases h
+    (rw [setStrand_kept, setCounts_kept, emit_kept]) <;> kept_close
+  | tail entry args rel =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · cases h
+        (rw [setStrand_kept, setCounts_kept, emit_kept]) <;> kept_close
+  | start entry args dest next walk =>
+    cases h
+    (rw [setStrand_kept, emit_kept, setCounts_kept]) <;> kept_close
+  | join next =>
+    cases h
+    (rw [setStrand_kept]) <;> kept_close
+  | joinOne dest next =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+      (rw [setStrand_kept]) <;> kept_close
+    · cases h
+  | overlap members cells next => exact (site ⟨members, cells, next, rfl⟩).elim
+  | create kind walk value dest next =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i n' hc
+      cases h
+      (rw [setStrand_kept, setCounts_kept, create_kept hc]) <;> kept_close
+    · cases h
+  | share obj dest next =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i n' hc
+      cases h
+      (rw [setStrand_kept, share_kept hc]) <;> kept_close
+    · cases h
+  | close handle dest next =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i n' p hc
+      cases h
+      (rw [setStrand_kept, close_kept hc]) <;> kept_close
+    · cases h
+  | scopeExit ends rel next =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+      rw [setStrand_kept]
+      split
+      · rfl
+      · (rw [emit_kept]) <;> kept_close
+    · cases h
+  | atomicBegin target header next =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · split at h
+      · rename_i n' hc
+        cases h
+        (rw [setStrand_kept, beginStatement_kept hc]) <;> kept_close
+      · cases h
+  | atomicEnd next =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i n' p hc
+      cases h
+      (rw [setStrand_kept, completeStatement_kept hc]) <;> kept_close
+    · cases h
+  | host fn args waits dest writes next =>
+    simp only [applyControl] at h
+    split at h
+    · split at h
+      · cases h
+      · cases h
+        (rw [setStrand_kept, emit_kept, setCounts_kept]) <;> kept_close
+    · split at h
+      · cases h
+      · rename_i n' hw
+        split at h
+        · rename_i n'' hd
+          cases h
+          (rw [setStrand_kept, lifecycleWrite_kept hd, writePairs_kept hw, emit_kept, setCounts_kept]) <;> kept_close
+        · cases h
+  | input dest next =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i n' hc
+      cases h
+      (rw [setStrand_kept, setCounts_kept, lifecycleWrite_kept hc]) <;> kept_close
+    · cases h
+
+/-- An overlap site ends no execution, records its launch, the running frame's
+point by the frame's origin and the sites that origin reached before, and
+counts one more site of that origin. -/
+theorem overlap_kept {m n : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+    {members : List (P × List (String × Held))} {cells : List Cell} {next : P} {accs : List Access}
+    {eff e : List Effect}
+    (h : applyControl env m st f callers (.overlap members cells next) accs eff = .next n e) :
+    n.ended = m.ended ∧ n.launches = ((f.origin, (m.counts f.origin).sites), f.point) :: m.launches ∧
+      ∀ y, (n.counts y).sites = if y = f.origin then (m.counts f.origin).sites + 1 else (m.counts y).sites := by
+  have noted : ∀ u : Machine P,
+      u.kept = (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }).kept →
+      u.ended = m.ended ∧ ((f.origin, (m.counts f.origin).sites), f.point) :: u.launches =
+        ((f.origin, (m.counts f.origin).sites), f.point) :: m.launches ∧
+      ∀ y, (u.counts y).sites = if y = f.origin then (m.counts f.origin).sites + 1 else (m.counts y).sites := by
+    intro u same
+    refine ⟨Machine.ended_of_kept same, congrArg _ (Machine.launches_of_kept same), fun y => ?_⟩
+    rw [Machine.sites_of_kept same y]
+    split
+    · rename_i eq
+      rw [eq, StepWalk.counts_setCounts]
+    · rename_i ne
+      rw [StepWalk.counts_setCounts_other _ _ ne]
+  simp only [applyControl] at h
+  split at h
+  · cases h
+    exact noted _ (startMembers_kept _ _ _)
+  · cases h
+    exact noted _ ((emit_kept _ _ _).trans (inOrderMembers_kept _ _ _))
 
 /-- A control ends an execution only as the return of the root context's
 last activation or as a context's end event. -/
@@ -301,184 +487,75 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
     (h : applyControl env m st f callers ctl accs eff = .next n e) (hm : m.ended = none) (hn : n.ended ≠ none) :
     (st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results) ∨
       ∃ fn args status, ctl = .endExecution fn args status := by
-  cases ctl with
-  | ret results =>
-    left
-    by_cases root : (st.id.isEmpty && callers.isEmpty) = true
-    · simp only [Bool.and_eq_true, List.isEmpty_iff] at root
-      exact ⟨root.1, root.2, results, rfl⟩
-    · exfalso
-      apply hn
-      have other : (st.id.isEmpty && callers.isEmpty) = false := Bool.eq_false_iff.mpr root
-      simp only [applyControl, other, Bool.false_eq_true, ↓reduceIte] at h
-      generalize (if callers.isEmpty = true then st.resultTo.toList else f.dests) = dests at h
-      repeat' split at h
-      all_goals first
-        | (cases h; done)
-        | (rename_i hw
-           cases h
-           first
-             | rw [setStrand_ended, lifecycleWrite_ended hw, hm]
-             | rw [setStrand_ended, writePairs_ended hw, dropActivation_ended, emit_ended, hm])
-        | (cases h
-           rw [setStrand_ended, lastReturn_ended, hm])
-  | endExecution fn args status => exact .inr ⟨fn, args, status, rfl⟩
-  | goto next =>
-    exfalso; apply hn
-    cases h
-    rw [setStrand_ended, hm]
-  | call entry args dests resume =>
-    exfalso; apply hn
-    cases h
-    rw [setStrand_ended, setCounts_ended, emit_ended]
-    exact hm
-  | tail entry args rel =>
-    exfalso; apply hn
-    simp only [applyControl] at h
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      · cases h
-        rw [setStrand_ended, setCounts_ended, emit_ended]
-        exact hm
-  | start entry args dest next walk =>
-    exfalso; apply hn
-    cases h
-    rw [setStrand_ended, emit_ended, setCounts_ended]
-    exact hm
-  | join next =>
-    exfalso; apply hn
-    cases h
-    rw [setStrand_ended, hm]
-  | joinOne dest next =>
-    exfalso; apply hn
-    simp only [applyControl] at h
-    split at h
-    · cases h
-      rw [setStrand_ended, hm]
-    · cases h
-  | overlap members cells next =>
-    exfalso; apply hn
-    simp only [applyControl] at h
-    split at h
-    · cases h
-      rw [setStrand_ended, noteLaunch_ended, startMembers_ended, setCounts_ended, hm]
-    · cases h
-      rw [setStrand_ended, noteLaunch_ended, emit_ended, inOrderMembers_ended, setCounts_ended, hm]
-  | create kind walk value dest next =>
-    exfalso; apply hn
-    simp only [applyControl] at h
-    split at h
-    · rename_i n' hc
-      cases h
-      rw [setStrand_ended, setCounts_ended, create_ended hc, hm]
-    · cases h
-  | share obj dest next =>
-    exfalso; apply hn
-    simp only [applyControl] at h
-    split at h
-    · rename_i n' hc
-      cases h
-      rw [setStrand_ended, share_ended hc, hm]
-    · cases h
-  | close handle dest next =>
-    exfalso; apply hn
-    simp only [applyControl] at h
-    split at h
-    · rename_i n' p hc
-      cases h
-      rw [setStrand_ended, close_ended hc, hm]
-    · cases h
-  | scopeExit ends rel next =>
-    exfalso; apply hn
-    simp only [applyControl] at h
-    split at h
-    · cases h
-      rw [setStrand_ended]
-      split
-      · exact hm
-      · rw [emit_ended, hm]
-    · cases h
-  | atomicBegin target header next =>
-    exfalso; apply hn
-    simp only [applyControl] at h
-    split at h
-    · cases h
-    · split at h
-      · rename_i n' hc
-        cases h
-        rw [setStrand_ended, beginStatement_ended hc, hm]
-      · cases h
-  | atomicEnd next =>
-    exfalso; apply hn
-    simp only [applyControl] at h
-    split at h
-    · rename_i n' p hc
-      cases h
-      rw [setStrand_ended, completeStatement_ended hc, hm]
-    · cases h
-  | host fn args waits dest writes next =>
-    exfalso; apply hn
-    simp only [applyControl] at h
-    split at h
-    · split at h
-      · cases h
-      · cases h
-        rw [setStrand_ended, emit_ended, setCounts_ended, hm]
-    · split at h
-      · cases h
-      · rename_i n' hw
-        split at h
-        · rename_i n'' hd
-          cases h
-          rw [setStrand_ended, lifecycleWrite_ended hd, writePairs_ended hw, emit_ended, setCounts_ended, hm]
-        · cases h
-  | input dest next =>
-    exfalso; apply hn
-    simp only [applyControl] at h
-    split at h
-    · rename_i n' hc
-      cases h
-      rw [setStrand_ended, setCounts_ended, lifecycleWrite_ended hc, hm]
-    · cases h
+  by_cases root : st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results
+  · exact .inl root
+  by_cases stop : ∃ fn args status, ctl = .endExecution fn args status
+  · exact .inr stop
+  exfalso
+  apply hn
+  by_cases site : ∃ members cells next, ctl = .overlap members cells next
+  · obtain ⟨_, _, _, rfl⟩ := site
+    exact (overlap_kept h).1.trans hm
+  · exact (Machine.ended_of_kept (applyControl_kept h root stop site)).trans hm
 
-theorem pendingStep_ended {m n : Machine P} {st : Strand P} {p : Pending} {e : List Effect}
-    (h : pendingStep m st p = .next n e) : n.ended = m.ended := by
+/-- Only an overlap site changes the record of launches or a count of sites. -/
+theorem applyControl_sites {m n : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+    {ctl : Control P} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m st f callers ctl accs eff = .next n e)
+    (site : ¬∃ members cells next, ctl = .overlap members cells next) : n.kept.2 = m.kept.2 := by
+  by_cases root : st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results
+  · obtain ⟨id, rfl, results, rfl⟩ := root
+    simp only [applyControl, id, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at h
+    split at h
+    · cases h
+    · cases h
+      exact congrArg Prod.snd (emit_kept _ _ _)
+  by_cases stop : ∃ fn args status, ctl = .endExecution fn args status
+  · obtain ⟨fn, args, status, rfl⟩ := stop
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · cases h
+      refine congrArg Prod.snd ((setCounts_kept _ _ _ ?_).trans (emit_kept _ _ _))
+      rw [StepWalk.counts_emit] <;> rfl
+  exact congrArg Prod.snd (applyControl_kept h root stop site)
+
+theorem pendingStep_kept {m n : Machine P} {st : Strand P} {p : Pending} {e : List Effect}
+    (h : pendingStep m st p = .next n e) : n.kept = m.kept := by
   cases p with
   | release p walk =>
     simp only [pendingStep] at h
     split at h
     · rename_i n' q hc
       cases h
-      rw [setStrand_ended, release_ended hc]
+      (rw [setStrand_kept, release_kept hc]) <;> kept_close
     · cases h
   | endOfLife o r =>
     simp only [pendingStep] at h
     split at h
     · rename_i n' q hc
       cases h
-      rw [setStrand_ended, endOfLife_ended hc]
+      (rw [setStrand_kept, endOfLife_kept hc]) <;> kept_close
     · cases h
   | drop act =>
     simp only [pendingStep] at h
     split at h
     · cases h
     · cases h
-      rw [setStrand_ended, dropActivation_ended, emit_ended]
+      (rw [setStrand_kept, dropActivation_kept, emit_kept]) <;> kept_close
 
-theorem atomicStep_ended {m n : Machine P} {st : Strand P} {o : ObjId} {a : Atomic} {seen : List (Held × Nat)}
-    {next : P} {e : List Effect} (h : atomicStep m st o a seen next = .next n e) : n.ended = m.ended := by
+theorem atomicStep_kept {m n : Machine P} {st : Strand P} {o : ObjId} {a : Atomic} {seen : List (Held × Nat)}
+    {next : P} {e : List Effect} (h : atomicStep m st o a seen next = .next n e) : n.kept = m.kept := by
   simp only [atomicStep] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
     | (cases h; first
-        | rw [setStrand_ended, emit_ended]
-        | rw [setStrand_ended])
+        | (rw [setStrand_kept, emit_kept]) <;> kept_close
+        | (rw [setStrand_kept]) <;> kept_close)
 
-theorem produce_ended {m n : Machine P} {s : StrandId} (h : produceStep env m s = some n) :
-    n.ended = m.ended := by
+theorem produce_kept {m n : Machine P} {s : StrandId} (h : produceStep env m s = some n) :
+    n.kept = m.kept := by
   simp only [produceStep] at h
   split at h
   · cases h
@@ -488,14 +565,14 @@ theorem produce_ended {m n : Machine P} {s : StrandId} (h : produceStep env m s 
         · rename_i n' hp
           cases h
           simp only [produce] at hp
-          rw [commit_ended, setStrand_ended]
+          (rw [commit_kept, setStrand_kept]) <;> kept_close
           cases hw : writePairs (m.emit s [.hostProduce _ _ _]) s _ _ with
           | error _ => rw [hw] at hp; cases hp
           | ok k =>
             rw [hw] at hp
             cases hp
-            show k.ended = m.ended
-            rw [writePairs_ended hw, emit_ended]
+            show k.kept = m.kept
+            (rw [writePairs_kept hw, emit_kept]) <;> kept_close
         · cases h
       · cases h
     · cases h
@@ -512,7 +589,7 @@ theorem endsOnlyByItsSource : EndsOnlyByItsSource := by
     exfalso
     simp only [stepAt] at h
     split at h
-    · exact hn ((produce_ended h).trans hm)
+    · exact hn ((Machine.ended_of_kept (produce_kept h)).trans hm)
     · cases h
   | strand s =>
     right
@@ -532,7 +609,7 @@ theorem endsOnlyByItsSource : EndsOnlyByItsSource := by
           · split at hs
             · cases hs
             · split at hs
-              · exact absurd ((pendingStep_ended hs).trans hm) hn
+              · exact absurd ((Machine.ended_of_kept (pendingStep_kept hs)).trans hm) hn
               · rename_i hp
                 split at hs
                 · rename_i hmode
@@ -545,8 +622,7 @@ theorem endsOnlyByItsSource : EndsOnlyByItsSource := by
                     · rename_i store evs ctl hx
                       have start : ((({ m with store } : Machine P).emit st.id
                           (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).ended = none := by
-                        rw [noteClaims_ended, emit_ended]
-                        exact hm
+                        exact (Machine.ended_of_kept ((noteClaims_kept _ _).trans (emit_kept _ _ _))).trans hm
                       have id : st.id = s := by
                         have := List.find?_some hst
                         simpa using this
@@ -563,8 +639,9 @@ theorem endsOnlyByItsSource : EndsOnlyByItsSource := by
                       · rename_i n₂ h₂
                         cases hs
                         apply hn
-                        rw [commit_ended, setStrand_ended, dropActivations_ended, emit_ended, joinResults_ended h₂,
-                          reduceCells_ended h₁, emit_ended, hm]
+                        refine (Machine.ended_of_kept ?_).trans hm
+                        (rw [commit_kept, setStrand_kept, dropActivations_kept, emit_kept, joinResults_kept h₂,
+                          reduceCells_kept h₁, emit_kept]) <;> kept_close
                       · cases hs
                     · cases hs
                 · exfalso
@@ -574,9 +651,10 @@ theorem endsOnlyByItsSource : EndsOnlyByItsSource := by
                     · rename_i n₁ h₁
                       cases hs
                       apply hn
-                      rw [commit_ended, setStrand_ended, lifecycleWrite_ended h₁, emit_ended, hm]
+                      refine (Machine.ended_of_kept ?_).trans hm
+                      (rw [commit_kept, setStrand_kept, lifecycleWrite_kept h₁, emit_kept]) <;> kept_close
                     · cases hs
-                · exact absurd ((atomicStep_ended hs).trans hm) hn
+                · exact absurd ((Machine.ended_of_kept (atomicStep_kept hs)).trans hm) hn
       · cases h
     · cases h
 

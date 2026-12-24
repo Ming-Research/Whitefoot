@@ -66,7 +66,9 @@ same activations, binding ends, objects and strands, the same counts of each ori
 same members of overlap sites, whatever the order of their lists; the same
 counts of ordered effects and the same end; and the same external history and
 the same events of each strand. No step reads the order of those lists, and
-none reads the trace to end an activation. -/
+none reads the trace to end an activation. The record of launches
+(`Machine.launches`) is left out: its order is the order of the launches,
+which this relation sets aside. -/
 structure Machine.Same (m n : Machine P) : Prop where
   roots : ∀ x, x ∈ m.store.roots ↔ x ∈ n.store.roots
   acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
