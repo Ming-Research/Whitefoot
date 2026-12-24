@@ -910,7 +910,7 @@ private theorem tracedWalk (c : C) (env : Env) (s : StrandId) :
     | release p w => exact .inr (.inl (admitted p w hq).2)
     | endOfLife o r => exact absurd hq (owes o r)
     | drop act => exact .inr trivial
-  emit := fun h _ => h.calm (calm_emit _ _ _)
+  emit := fun h _ _ => h.calm (calm_emit _ _ _)
   ended := fun h => h.of (h.rel.same rfl rfl) rfl
   drop := fun h _ => h.of (h.rel.same rfl rfl) rfl
   write := fun h ok => h.calm (calm_write ok)
