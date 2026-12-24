@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.Serial
 import Whitefoot.ConcurrencyProof.SerialAbove
+import Whitefoot.ConcurrencyProof.SerialOthers
 import Whitefoot.OpStatements
 
 /-!
@@ -91,14 +92,6 @@ section
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
   {m m' n n' u : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y : Strand P} {s : StepSource}
   {z : StrandId} {e : List Effect}
-
-/-- The sites of a pair, read site by site. -/
-theorem sites_of (faithful : ChoiceFaithful (P := P) c env J T) (pair : LevelPair c env T L m n) :
-    ∃ os, n.LevelSites c env T L os ∧ m.LevelAt L n os := by
-  obtain ⟨_, os, distinct, opens, cover, defined, together⟩ := pair.related
-  have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
-  exact ⟨os, sites, (relatedByRegion C P Q c env J T L m n os ⟨faithful, pair.outside⟩ sites).mp
-    ⟨defined, together⟩⟩
 
 theorem waits_none (rest : (o.split n).2 = []) : waitingAtJoin n o.ids = none := by
   refine waiting_of_clear ?_
@@ -195,7 +188,7 @@ theorem lower_one (d : Down) (faithful : ChoiceFaithful (P := P) c env J T) (pai
   | join =>
     obtain ⟨t, rfl, ready⟩ := Levels.join_ready kind step
     have waits := joined t ready
-    obtain ⟨_, _, holds⟩ := sites_of faithful pair
+    obtain ⟨_, _, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
     have none : n.levelMember L t = false := by
       cases l : n.levelMember L t with
       | false => rfl
@@ -316,38 +309,6 @@ theorem ready_left (b : Between c env J T L m n n os) (joined : ∀ t, n.JoinRea
 
 /-! ## A step below, above -/
 
-/-- The root context runs for no member. -/
-theorem root_early (b : Between c env J T L m n u os) : ¬ AfterIncomplete u (u.originOf []) := by
-  rintro ⟨k, ⟨p, pre, mem⟩, taken, _⟩
-  obtain ⟨i, eq⟩ := key_child b.all b.path.reaches b.live ⟨mem, taken⟩
-  obtain ⟨t, ht, _⟩ := b.state.taken p k ⟨mem, taken⟩
-  have none : p <+: [] := by
-    cases look : u.strand? [] with
-    | none =>
-      simpa [Machine.originOf, look] using pre
-    | some x =>
-      rw [Machine.originOf, look] at pre
-      have sub := (b.state.get look).owner.longest p ⟨t, ht⟩ pre
-      rw [Lineage.foundId look] at sub
-      exact sub
-  rw [List.prefix_nil.mp none] at eq
-  simp at eq
-
-omit [Code C P] in
-theorem terminate_above {env₁ env₂ : Env} (same : env₁.inputs.termination = env₂.inputs.termination)
-    (done : m.hostDone = n.hostDone) (ok : terminateStep env₁ m = some m') :
-    ∃ n', terminateStep env₂ n = some n' := by
-  unfold terminateStep at ok ⊢
-  rw [same] at ok
-  split at ok
-  · split at ok
-    · rename_i le
-      rw [done] at le
-      rw [ite_eq_left le]
-      exact ⟨_, rfl⟩
-    · cases ok
-  · cases ok
-
 theorem host_mode (step : stepAt c env m (.host z) = some m') (look : m.strand? z = some y) :
     ∃ k dest ws next, y.mode = .host k dest ws next none := by
   simp only [stepAt] at step
@@ -377,7 +338,7 @@ theorem stepAbove (d : Down) (faithful : ChoiceFaithful (P := P) c env J T) (pai
       rw [endedTakesNoStep C P c (env.below L) m s (by rw [was]; rfl)] at step
       cases step
   have live : n.ended = none := pair.related.1.ended.1.symm.trans liveM
-  obtain ⟨os, sites, holds⟩ := sites_of faithful pair
+  obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
   have b : Between c env J T L m n n os :=
     ⟨everywhere faithful _, pair.outside, live, .refl n, pair.outside.reaches, sites, holds⟩
   have done : ∀ s' n', s'.under L n = s → ¬ AfterIncomplete n (n.originOf s'.concerns) →
@@ -391,18 +352,10 @@ theorem stepAbove (d : Down) (faithful : ChoiceFaithful (P := P) c env J T) (pai
     exact ⟨s', n', early', step', related⟩
   by_cases host : s = .terminate
   · subst host
-    simp only [stepAt] at step
-    split at step
-    case isFalse => cases step
-    obtain ⟨n', step'⟩ := terminate_above (env₂ := env.below (L + 1)) rfl pair.related.1.taken.2.1 step
-    refine done .terminate n' rfl (root_early b) ?_
-    have may : n.hostMay (env.below (L + 1)) = true := by
-      unfold Machine.hostMay
-      rw [live, unexhausted faithful pair.outside.reaches]
-      rfl
-    simp only [stepAt]
-    rw [ite_eq_left may]
-    exact step'
+    obtain ⟨_, status, input, le, _⟩ := terminate_at step
+    exact done .terminate (terminated n status) rfl (root_early b.all b.path.reaches live)
+      (terminate_of live (unexhausted faithful pair.outside.reaches) input
+        (Nat.le_trans le (Nat.le_of_eq pair.related.1.taken.2.1)))
   obtain ⟨y, look, ly, idle⟩ := stepping allM reachM step host
   have early' : ¬ AfterIncomplete m y.origin := by
     rw [show m.originOf s.concerns = y.origin by rw [Machine.originOf, look]] at early
@@ -593,7 +546,7 @@ theorem final_above (d : Down) (faithful : ChoiceFaithful (P := P) c env J T) (p
     by_cases late : AfterIncomplete n (n.originOf s.concerns)
     · by_cases host : s = .terminate
       · subst host
-        exact root_early b late
+        exact root_early b.all b.path.reaches b.live late
       · obtain ⟨x, look, lx, _⟩ := stepping b.all b.reach step host
         rw [Machine.originOf, look] at late
         have late : AfterIncomplete n x.origin := late
@@ -705,7 +658,7 @@ theorem serialBack : SerialBack := by
     obtain ⟨s', n', early', step', related⟩ := stepAbove d faithful pair₁ joined early step
     refine ⟨n', Levels.trans path (Levels.single early' step'), related, fun ended t ready => ?_⟩
     obtain ⟨live, stands⟩ := last_stands pair₁.outside.reaches step' ended
-    obtain ⟨os, sites, holds⟩ := sites_of faithful pair₁
+    obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair₁.outside⟩ pair₁.related
     have b : Between c env J T L m n₁ n₁ os :=
       ⟨everywhere faithful _, pair₁.outside, live, .refl n₁, pair₁.outside.reaches, sites, holds⟩
     obtain ⟨st, ids, cells, next, look, lx, idle, mode, ⟨z, hz, member⟩, wait⟩ := ready
@@ -715,7 +668,7 @@ theorem serialBack : SerialBack := by
     exact Lineage.clear wait i hi ⟨w, (stands.look i).symm.trans hw, lw⟩
   · cases ended : n.ended with
     | some v =>
-      obtain ⟨os, sites, holds⟩ := sites_of faithful pair
+      obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
       obtain ⟨u, b⟩ := between faithful pair.outside sites holds
       have left := ready (by rw [ended]; exact Option.some_ne_none v)
       exact ⟨n, .refl n, pair.related, fun s => endedTakesNoStep C P c _ n s (by rw [ended]; rfl),
@@ -724,13 +677,13 @@ theorem serialBack : SerialBack := by
       obtain ⟨n₁, path, pair₁, joined⟩ := join_all d faithful pair
       have live : n₁.ended = none :=
         pair₁.related.1.ended.1.symm.trans (pair.related.1.ended.1.trans ended)
-      obtain ⟨os, sites, holds⟩ := sites_of faithful pair₁
+      obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair₁.outside⟩ pair₁.related
       have b : Between c env J T L m n₁ n₁ os :=
         ⟨everywhere faithful _, pair₁.outside, live, .refl n₁, pair₁.outside.reaches, sites, holds⟩
       have back := returned_above b returned
       exact ⟨n₁, path, pair₁.related, final_above d faithful pair₁ joined b final back, back,
         same_store b fun o ho => ids_none b ho (no_runner b returned ho) (ready_left b joined)⟩
-  · obtain ⟨os, sites, holds⟩ := sites_of faithful pair
+  · obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
     obtain ⟨u, b⟩ := between faithful pair.outside sites holds
     refine ⟨fun s early => ?_, fun o free => unheld faithful pair b free, fun settled =>
       ⟨settled_below faithful pair b settled, same_store b fun o ho => settled_none b settled ho⟩⟩
