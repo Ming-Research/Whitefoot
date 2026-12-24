@@ -70,7 +70,7 @@ private theorem statementCall {prm : RowParams} {src : Source} {fn : String} {po
 Its entry row selects the caller's bindings even though the machine
 executes it under the member's own activation. -/
 def MemberAgrees (c : SiteCode) (s : SourceSite) (caller : ActId) (p : SPos) : Prop :=
-  let ret : SourcePt := { fn := s.fn, pos := p, phase := memberReturnPhase }
+  let ret : SourcePt := { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some caller }
   ∀ act, Code.rowAt c ret act = .finish (.ret []) ∧
     SameOperands ret (Code.rowAt c.base { fn := s.fn, pos := p } caller)
       (Code.rowAt c (s.entry caller p) act)
@@ -80,7 +80,7 @@ namespace SiteCode
 variable {c : SiteCode} {s : SourceSite} {f : SourceFn} {caller : ActId} {p : SPos}
 
 private theorem dispatch (hs : s ∈ c.sites) (hp : p ∈ s.positions) (act : ActId) :
-    c.rowAt { fn := s.fn, pos := p, phase := memberReturnPhase } act = .finish (.ret []) ∧
+    c.rowAt { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some caller } act = .finish (.ret []) ∧
     c.rowAt (s.entry caller p) act =
       memberCallRow c.base.params c.base.source (s.entry caller p) caller := by
   constructor
@@ -97,7 +97,7 @@ private theorem dispatch (hs : s ∈ c.sites) (hp : p ∈ s.positions) (act : Ac
       unfold siteAt at miss
       have no := List.find?_eq_none.mp miss s hs
       simp [SourceSite.entry, hp] at no
-    · rfl
+    · simp [SourceSite.entry, memberReturnPhase]
 
 private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
     (hf : c.base.source.fn? s.fn = some f) {pi : PosInfo} (hi : posInfo f p = some pi)
@@ -108,7 +108,7 @@ private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
     MemberAgrees c s caller p := by
   have member : memberCallRow c.base.params c.base.source (s.entry caller p) caller =
       callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args none
-        (pi.next.map fun _ => { fn := s.fn, pos := p, phase := memberReturnPhase }) := by
+        (pi.next.map fun _ => { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some caller }) := by
     simp [memberCallRow, SourceSite.entry, hf, hi, kind, kids, hc]
   dsimp only [MemberAgrees]
   intro act
@@ -242,10 +242,10 @@ def SourceSiteArguments : Prop :=
           (s.positions.map (s.entry caller)).map (fun q => [q])
 
 theorem sourceSiteArguments : SourceSiteArguments := by
-  intro c pt s caller r before after acc events ms cells next atSite ordinary zero run
+  intro c pt s caller r before after acc events ms cells next atSite ordinary _ run
   have row : Code.rowAt c pt caller = siteRow c.base.params c.base.source s caller := by
     change c.rowAt pt caller = _
-    simp [SiteCode.rowAt, atSite, ordinary, zero, memberReturnPhase]
+    simp [SiteCode.rowAt, atSite, ordinary]
   have mem : s ∈ c.sites := by
     unfold SiteCode.siteAt at atSite
     exact List.mem_of_find?_eq_some atSite

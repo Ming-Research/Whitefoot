@@ -188,8 +188,9 @@ structure SourcePt where
   fn : String
   pos : SPos
   phase : Nat := 0
-  /-- At a member's entry, resolve operands in the activation that reached
-  the site. Ordinary source points have no saved caller. -/
+  /-- At a member's entry and return, the activation that reached the site,
+  whose statement the member is: its operands resolve there. Ordinary source
+  points have no saved caller. -/
   caller : Option ActId := none
   deriving DecidableEq, Repr, Inhabited
 
