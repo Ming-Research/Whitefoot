@@ -7,3 +7,5 @@ permissions:
 jobs:
   model:
     uses: ./.github/workflows/runtime-model.yml
+    with:
+      part: map-imm-move

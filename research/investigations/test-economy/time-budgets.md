@@ -4150,3 +4150,21 @@ records that passed, under the old labels: the build's 14, 11, 13, 3 and 13
 runs on EPYC 7763, 9V74, 9V45, Xeon 8573C and 6975P-C give 190, 155, 180, 190 and
 155 s. A run stage read 2.6 to 4.5 s on every model, so both runs take the 10 s
 floor.
+
+## The runtime model's stages, 2026-12-24
+
+The waits of a map statement now suspend it, so the map's clients have more
+executions and three new cases, and there are more planted faults. The rows of
+the four stages that changed are set again by the rule for a new row, from the
+runs in which every row of the stage passed with the clients as they now are
+(workflow runs 51519712147, 51562385767 and 51581017271):
+
+| stage | runs, s | old | new |
+|---|---|---:|---:|
+| `model-self-test` | 8.7, 7.4 | 10 | 15 |
+| `model-faults` | 9.5, 25.5 | 10 | 40 |
+| `model-map-rc11` | 359.4, 591.2, 934.4 | 405 | 1375 |
+| `model-map-imm` | 609.7, 893.5 | 460 | 1125 |
+
+The logs name no CPU model, and the spread is that of the hosted machines: the
+counts of executions are the same in every run.
