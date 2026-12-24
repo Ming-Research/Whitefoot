@@ -93,7 +93,6 @@ impl<'unit> Checker<'_, 'unit> {
         // Retain formal source identities for resolution, with the exact
         // implementation types.
         let mut normalized = formal.clone();
-        normalized.id = self.types.contracts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).fresh_boundary();
         for (left, right) in normalized.parameters.iter_mut().zip(&actual.parameters) {
             left.mode = right.mode;
             left.ty = right.ty;
@@ -246,7 +245,6 @@ impl<'unit> Checker<'_, 'unit> {
             )
             .collect();
         Ok(CheckedCallContract {
-            boundary: normalized.id,
             held_parameters: formal.checked_held_parameters()?,
             requirements: formal_contracts
                 .requires

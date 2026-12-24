@@ -384,13 +384,6 @@ pub struct IrAnalysisCall {
     pub(crate) returned_borrow_argument: Option<usize>,
 }
 
-impl IrAnalysisCall {
-    /// The key of the contract the call is judged by [FN-5].
-    pub(crate) fn boundary(&self) -> FunctionId {
-        self.formal_contract.as_ref().map_or(self.callee, |contract| contract.boundary)
-    }
-}
-
 /// The proof instructions: points where a proof is owed or a fact holds.
 /// They run nothing and are erased before the run phase.
 #[derive(Clone, Debug, Eq, PartialEq)]

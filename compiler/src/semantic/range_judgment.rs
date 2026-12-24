@@ -151,7 +151,7 @@ pub(crate) fn for_each_call(
         value: &super::model::CheckedExpression,
         visit: &mut dyn FnMut(super::model::FunctionId, &crate::NodePath),
     ) {
-        if let super::model::CheckedExpression::UserCall { function, call, formal_contract: None, .. } = value {
+        if let super::model::CheckedExpression::UserCall { function, call, .. } = value {
             visit(*function, call);
         }
         for child in expression_children(value) {

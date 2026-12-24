@@ -1,0 +1,73 @@
+# Can the new checker judge function parameters, and three rare forms (item 1955)
+
+The question: whether the new checker, reading the contract and row a function
+parameter states, decides every function that calls one, and what the three
+forms that stop at a compiler limit need. Main at c9f4f7f1c, judged under
+`RuleSet::Draft`. The trial code is not on main; its commits are named by run.
+
+## Calls through a function parameter
+
+Before (run 51514165313): 40 functions of the standard library, and
+`prepare_inner` in Halo and in Firn, kept the active verdict. 38 of the 40 did
+so for this reason alone. `grow_vector_truncate` and
+`priority_queue_sift_sink_indexed` also have a `use` step the draft's grammar
+drops: a decimal multiple, and in the first a bare name.
+
+The trial gave each bound call's instantiated formal contract a key of its own
+in the contract table, and had the walk and the state read that contract and
+the formal's row in place of the actual's (commit c07db5bdb, run 51516095747).
+
+| Program | Before | With the trial |
+| --- | --- | --- |
+| standard library | 96 decided, 40 kept | 134 decided and accepted, the two above kept |
+| Halo | 964 decided, 1 kept | 965 decided, none kept |
+| Firn | 959 decided, 1 kept | 960 decided, none kept |
+
+`hash_map_rebuild` and `priority_queue_heapify_indexed`, the copy and fill
+loops, are among the 134. In Halo and Firn one decided function,
+`move_results` (`package/halo/vm/calls.wf:55`), is rejected at OP-17 for
+`dest + i`, before the trial as with it; it calls no function parameter.
+
+The draft derives the two invariants of the kept pair without their steps.
+With the steps deleted from the two sources all 136 functions are decided and
+accepted (commit caaa75b82, run 51518898435). With a comparison written in
+place of the decimal multiple, the step in `sift_sink` is rejected as
+redundant (run 51517858320). The active rules need the steps, so the sources
+change only at the switch.
+
+Small programs of the same runs: an unproved requirement of the parameter is
+rejected at REL-6 at the call; a postcondition it does not state gives
+nothing; a place outside its row keeps its facts; a place its row writes loses
+them although the actual writes nothing; one actual bound under two values of
+a const generic keeps the two contracts apart; the actual's own body gets no
+fact from the parameter's requirement.
+
+## Long and symbolic value equalities
+
+`a == b` over `Array<u8, N>`, active rules against the draft's:
+
+| Program | Active | Draft on main | An atom over the two values |
+| --- | --- | --- | --- |
+| N = 3000, later `i + 2_u64` where the values differ | accepted | OP-17, over the atoms' ceiling | not changed by the trial |
+| N = 4097 or a const generic, the same program | accepted | kept | accepted |
+| N = 4097 or a const generic, `if a == b` then a call that requires `a == b` | accepted | kept | accepted |
+| a const generic, that call unguarded, or where `a != b` | rejected | kept | REL-6 |
+| a const generic, that call with one value twice | rejected | kept | REL-6, for want of reflexivity |
+| N = 4097, an element equality from `a == b` | rejected | kept | REL-6 |
+
+The last column is commit caaa75b82, run 51518898435: where the parts are not
+listed, the equality is a domain-like atom of the two whole values.
+
+## The other two forms
+
+`requires n * x <= 100_u64` with a const generic `n` is formed by the active
+rules but the exact product `n * x` in the body is then rejected at OP-2; the
+draft stops at the product's formation. `forall ...: a^[k] != b` over
+`Option<u32>` is refused by the active rules at RANGE-1, as is `a^ unchanged`
+in an interface member's postcondition.
+
+## Not tried
+
+The implication between a parameter's contract and the actual's [REL-6], range
+clauses in either contract, the product as a term, and a payload disequality
+in a range clause.

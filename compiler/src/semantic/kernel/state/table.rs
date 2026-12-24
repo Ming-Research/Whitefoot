@@ -991,7 +991,7 @@ impl State<'_> {
         let callee = callees
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
-        if call.arguments.len() != callee.parameter_declarations.len() {
+        if call.formal_effects.is_some() || call.arguments.len() != callee.parameter_declarations.len() {
             return Ok(None);
         }
         let mut written = Vec::new();
@@ -1029,9 +1029,9 @@ impl State<'_> {
         let callees = self.callees;
         let entries = callees
             .get(call.callee.0 as usize)
-            .and_then(|callee| call.row(callee, position, true))
-            .unwrap_or_default();
-        let Some(paths) = self.row_paths(call, &entries, target, previous)? else {
+            .and_then(|callee| callee.parameter_writes.get(position))
+            .map_or(&[][..], Vec::as_slice);
+        let Some(paths) = self.row_paths(call, entries, target, previous)? else {
             return Ok(None);
         };
         let row = self.storage_row(call)?;

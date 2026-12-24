@@ -688,7 +688,7 @@ fn called_clause<'c, 'f>(
         return None;
     }
     let (call, written) = guarded_call(walk, state, formed)?;
-    let contract = walk.context.contracts.requirement(call.boundary(), formed.relation.as_ref()?)?;
+    let contract = walk.context.contracts.requirement(call.callee, formed.relation.as_ref()?)?;
     let complete = range_text::arguments(&written)?.len() == call.arguments.len();
     complete.then_some((contract, call, written))
 }
@@ -975,7 +975,7 @@ fn name_called_reads(
     formed: &Formed,
 ) -> Result<(), StateFailure> {
     // A function-kind formal's requirements are not in the contract table.
-    let Some((call, written)) = guarded_call(walk, state, formed) else {
+    let Some((call, written)) = guarded_call(walk, state, formed).filter(|(call, _)| call.formal_effects.is_none()) else {
         return Ok(());
     };
     let Some(arguments) = range_text::arguments(&written).filter(|written| written.len() == call.arguments.len()) else {
@@ -993,7 +993,7 @@ fn name_called_reads(
     let contracts = walk.context.contracts;
     // A value shared by several reads is evaluated once.
     let mut evaluated = Evaluated::new();
-    for contract in contracts.requirements(call.boundary()) {
+    for contract in contracts.requirements(call.callee) {
         for (read, text) in &contract.reads {
             let text = range_text::at_call(text, &contract.names, &arguments).0;
             if text.contains(DESCRIBED_OPEN) {

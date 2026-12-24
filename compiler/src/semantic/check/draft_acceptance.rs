@@ -196,12 +196,7 @@ impl TypeContext<'_> {
         Some(match failure {
             None => Ok(()),
             Some(failure) => match self.draft_issue(function, &failure) {
-                Ok(issue) => {
-                    if std::env::var_os("TMP_GRAPH").is_some() {
-                        println!("PROBE refused {}: {}", function.name, format!("{issue:?}").chars().take(900).collect::<String>());
-                    }
-                    Err(CheckStop::source_issue(issue))
-                }
+                Ok(issue) => Err(CheckStop::source_issue(issue)),
                 Err(stop) => Err(stop),
             },
         })
@@ -314,9 +309,6 @@ impl TypeContext<'_> {
             return Err(Kept::Unanswered(*record));
         }
         if !sources.unformed.is_empty() {
-            if std::env::var_os("TMP_GRAPH").is_some() {
-                println!("PROBE unformed {}: {}", function.name, format!("{:?}", sources.unformed).chars().take(300).collect::<String>());
-            }
             return Err(Kept::Unformed);
         }
         if let Some(record) = sources.unselected.first() {
