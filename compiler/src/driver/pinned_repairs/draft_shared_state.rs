@@ -1,12 +1,12 @@
 //! The repairs the draft's shared-state rules print [`crate::RuleSet::Draft`],
 //! pinned with the programs they produce and judged under those rules by a
 //! run of their own: an atomic statement names one target beside any targets
-//! on cancellation states, each a handle place alone, and a map is an ordinary value. The first pairs pin the repairs
-//! those rules add or reword; the pairs whose comment names an active pair
-//! pin that pair's repair, which prints unchanged under the draft's rules,
-//! with its sources in the draft's forms: a map made by `map_new`, and
-//! entries borrowed in the block. The active pairs and their run stay as
-//! they are.
+//! on cancellation states, each a handle place alone, and a map is an
+//! ordinary value. The first pairs pin the repairs those rules add or
+//! reword; the pairs whose comment names an active pair pin that pair's
+//! repair, which prints unchanged under the draft's rules, with its sources
+//! in the draft's forms: a map made by `map_new`, and entries borrowed in the
+//! block. The active pairs and their run stay as they are.
 
 use super::RepairPair;
 
@@ -59,13 +59,40 @@ fn main() -> status: std::process::ExitStatus pure waits {
             include_bytes!("../../../../tests/conformance/cases/cancel-guard-run-readiness.wf"),
         ],
     },
-    // The repair of `atomic-guard-reads-wall-clock.wf`, whose second rewrite
-    // names a cancellation state beside the statement's one other object.
+    // The repair of `atomic-guard-reads-wall-clock.wf`, with a map in the
+    // state, whose second rewrite names a cancellation state beside the
+    // statement's one other object.
     RepairPair {
         name: "draft-atomic-guard-reads-wall-clock.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/share-neg-guard-reads-wall-clock.wf"
-        ),
+        rejected: br#"struct Progress {
+  n: u64;
+  seen: ConcurrentHashMap<u64>;
+}
+
+fn passed(clock: &std::time::WallClock, deadline: i64) -> result: Bool reads(clock) {
+  doc "Reports whether the calendar time has reached deadline.";
+  let reading = std::time::unix_nanoseconds(clock: clock);
+  let reached = reading >= deadline;
+  return reached;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  doc "A guard that waits for the calendar time reads a self-changing host handle, which no write to its target wakes.";
+  let std::process::Inputs(cwd: directory, handles: factory, wall_clock: wall, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let start = std::time::unix_nanoseconds(clock: &wall);
+  let deadline = start +sat 1000000_i64;
+  let seen = map_new::<u64>(capacity: 1_u64);
+  let initial = Progress(n: 0_u64, seen: move seen);
+  let state = shared_new::<Progress>(value: move initial);
+  atomic g = &state when passed(clock: &wall, deadline: deadline) {
+    set g^.n = 1_u64;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
         rule: "SHARE-2",
         sentences: &[
             "]: AtomicGuardReadsSelfChanging\n",

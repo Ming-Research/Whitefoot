@@ -314,10 +314,10 @@ def twoTargets : Case :=
     views := [.atomic guardTypes { location := "atomic a = &first, b = &second",
                                    handles := [{ kind := .shared }, { kind := .shared }] }] }
 
-/-- `atomic work = &ready, state = &stop when bor(work^, state^.fired)`: one
+/-- `atomic work = &ready, state = &stop when state^.fired`: one
 object beside a cancellation state, whose cell is `yes`. -/
 def besideCancellation : Case :=
-  { id := "cancel-guard-run-readiness", kind := .run,
+  { id := "share2-pos-cancellation-guard-gives-a-fact", kind := .accept,
     views := [.atomic guardTypes { location := "atomic work = &ready, state = &stop",
                                    handles := [{ kind := .shared }, { kind := .sharedRead, settles := true }] }] }
 
