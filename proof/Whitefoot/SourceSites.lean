@@ -284,10 +284,10 @@ def obligationsFree (src : Source) (name : String) (args : List (String × Tree)
 
 /-- The view of the statement at a position of a function, when it is a call
 of a function of the source as a whole statement: its accesses, whether it
-may wait [WAIT-1], its boundary nodes and whether it leaves other than by its
-normal continuation, with whether the stand-in proves its obligations: it
-proves none of a statement that moves a part out of a binding, of which the
-site makes no member (`siteMember`). -/
+contains a waiting step, a waiting call here [WAIT-1], its boundary nodes and
+whether it leaves other than by its normal continuation, with whether the
+stand-in proves its obligations: it proves none of a statement that moves a
+part out of a binding, of which the site makes no member (`siteMember`). -/
 def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : Option (Member SitePlace × Bool) :=
   match posInfo f pos with
   | none => none

@@ -97,7 +97,7 @@ launch of the site on a way to the machine at hand whose trace has no race
 | `separation` | `LaunchesSeparate`, that is `SeparationSound` at such a machine: L9 for the derivation, L10 for a certificate's steps. The guard is no loss: places are read only from stores with no race before them, and all members of a site from one store | #508 |
 | `covered` | `MemberAccessesCovered`: `EffectCover` (L4, proved) for the writes, the map between the views (#1877), the read half (#508), a part for the states of objects, which `EffectCover` leaves out, and the same up the call stack to the member's statement. The launch is one of any way to the machine, so the cover is to be proved of every way through it | #1920 |
 | `places` | `RowsNameTheirPlaces`: no row names a place its frame may not name | #1921 |
-| `waits` | `WaitsAreInTheView`: a member waits, and reaches a one-word cell of others, only where its view may wait | #1922 |
+| `waits` | `WaitsAreInTheView`: a member waits, and reaches a one-word cell of others, only where its view contains a waiting step | #1922 |
 | `counted` | `HandlesAreCounted`: `HandlesCountedIn` at each machine passed. `reached_of_realizes` (`OwnProofs/CountedRuns.lean`) proves it for every realized program, with the agreement of the machines its run reaches, from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType` | proved; #1225: the three premises on rows |
 | `sites` | `SitesFormed`: each site is of two or more call statements of a function of the source. Proved of the sites `sitesOf` derives (`sitesFormed_of_sitesOf`) | #762, for the sites its reader gives |
 | `views` | `ViewsHaveTheirMembers`: the view of a site's point has the site's members and accumulates no cell | #762 |

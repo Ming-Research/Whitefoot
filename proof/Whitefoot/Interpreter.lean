@@ -366,7 +366,7 @@ def joinResults (m : Machine P) (s : StrandId) (r : StrandReach) :
 -- spec WAIT-2 37c1d559b090ed8b
 -- spec WAIT-3 b831ecc6b88c2509
 -- spec WAIT-3 108e59243bc084eb
--- spec SHARE-2 2b6245bdd58350e8
+-- spec SHARE-2 35deaf7c891043ea
 -- spec HOST-2 bab4a054b1102861
 -- spec HOST-2 a8b40a50f3fad47d
 -- spec HOST-2 34839e3d310bb09d
@@ -646,8 +646,10 @@ def pendingStep (m : Machine P) (st : Strand P) : Pending → StrandStep P
       let st := { st with completed := st.completed || (st.frames.isEmpty && st.pending.isEmpty) }
       .next ((m.dropActivation act).setStrand st) []
 
+-- spec EXEC-8 9297a86b16c49d11
 /-- Whether the execution has met exhaustion: the trusted base says that the
-next step of some strand that has not completed meets it. -/
+next step of some strand that has not completed meets it, and with that step
+every strand that has not completed does. -/
 def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
   m.strands.any fun x => !x.completed && env.exhaust x.id x.steps
 
@@ -704,9 +706,11 @@ def waitingAtJoin (m : Machine P) (ids : List StrandId) : Option StrandId :=
     | none => false
 
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
--- spec EXEC-8 875e32cb0f8b6392
+-- spec EXEC-8 1df351a35bab7953
+-- spec EXEC-8 31ed5c849fc16372
 -- spec WAIT-3 2b1e5ce64c3d94a3
-/-- The next step of strand `s`. Once the execution has ended no strand takes
+/-- The next step of strand `s`. Once the execution has ended or met resource
+exhaustion no strand takes
 a step, so no join, release or other scope exit executes, and a join of a
 started strand that has not completed stays uncompleted, which is no abort
 [WAIT-3]; the end is the return of the entry, which the root context `[]`
@@ -772,7 +776,7 @@ def terminatesBy (env : Env) (n : Nat) : Bool :=
 /-- Whether the inputs say that the host terminates the execution now. -/
 def terminates (env : Env) (m : Machine P) : Bool := terminatesBy env m.hostDone
 
--- spec EXEC-7 2a11fc496c29c216
+-- spec EXEC-7 ac66785949ef8c9f
 /-- Whether the inputs give strand `s` its turn for an effect that comes `k`
 places after the effects of its kind already taken, the orders naming the
 origin of its running activation. Host effects, the steps
