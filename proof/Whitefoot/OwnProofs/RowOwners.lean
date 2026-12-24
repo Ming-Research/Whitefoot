@@ -847,7 +847,7 @@ private theorem known_covers {s : Store} {l : Loc Ty} {p : Place} (h : concretiz
     ∃ q ∈ selPlaces tc val s act l.known, q.covers p = true := by
   cases l with
   | path path => exact ⟨p, List.contains_iff_mem.mp h, ov_covers_refl p⟩
-  | cover anchor _ _ => exact List.any_eq_true.mp h
+  | cover anchor _ _ _ => exact List.any_eq_true.mp h
 
 /-- The root a location's root selects in its formation store: a reference
 parameter's root is its entry target, outside the activation. -/
@@ -2601,7 +2601,7 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
   have facts := stepLeaves_parts leaves
   have hbr := facts.boundRefsHeld
   have hfit := facts.pendingFit
-  obtain ⟨hacc, hform, _, _, _, hrows, _, _, hnames, _, _, _, _, _, _, law⟩ := d.reached.1
+  obtain ⟨hacc, hform, _, _, _, hrows, _, _, hnames, _, _, _, _, _, law⟩ := d.reached.1
   have hland : resultsLandDead d.R.tc d.R.pr d.R.prog = true := by
     have h := hform
     simp only [programFormed, Bool.and_eq_true] at h

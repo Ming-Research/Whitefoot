@@ -1,286 +1,291 @@
-import Whitefoot.ConcurrencyProof.HandleOrder
-import Whitefoot.OwnProofs.HandleCount
+import Whitefoot.ConcurrencyProof.MemberInTurn
+import Whitefoot.ConcurrencyProof.StepOrders
+import Whitefoot.OwnProofs.FirstAccess
+import Whitefoot.SafetyMachine
 
-/-! # The steps that end handles (#1949)
+/-!
+# The handles a step ends, counted (#1958)
 
-A strand ends handles in a step only by a release it owes or a row whose
-control closes a handle or completes a statement (`StepUses.Ending`). Such a
-step makes every access before the first end, and each end takes one handle
-from the count of its object (`ending_split`).
+Of the controls only a close and the end of an atomic statement end a handle
+(`controlEnds`). So a step that ends one shares none, begins no statement
+(`noShare`) and does not end the execution (`endsRunning`), and each object it
+ends handles of has exactly those fewer after it (`handlesAfter`). A handle that
+a place holds is not among those of a value under another root (`countLeft`).
 
 Nothing here formalizes a sentence of the specification: it is proof
-machinery over part L1's machine.
+machinery over part L1's machine for part L12's simulation.
 -/
 
 namespace Kernel
-namespace HandleSteps
+namespace HandleEnds
 
-open StepUses HandleCount
+open StepUses HeldLive
 
-variable {P : Type} {m u n : Machine P} {y : StrandId} {o : ObjId}
+variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : StepSource} {s : StrandId}
+  {st x : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {accs : List Access}
+  {store : Store} {evs : List RowEvent} {es eff : List Effect} {e : Event} {o i : ObjId} {p q : Place}
 
-/-- An event that ends no handle, closes none and completes no statement. -/
-def Placid (k : EvKind) : Prop := ∀ o, k ≠ .handleEnd o ∧ k ≠ .close o ∧ k ≠ .atomicEnd o
+/-- Of the controls only a close and the end of an atomic statement end a
+handle, the latter those of the statements the strand holds. -/
+theorem controlEnds (quiet : ∀ y ∈ eff, y = Effect.shared)
+    (ok : applyControl env m st f callers ctl accs eff = .next n es)
+    (ends : .handleEnd o ∈ es) :
+    (∃ h d next, ctl = .close h d next) ∨ ∃ next, ctl = .atomicEnd next ∧ o ∈ st.holding := by
+  cases ctl with
+  | close h d next => exact .inl ⟨h, d, next, rfl⟩
+  | atomicEnd next =>
+    refine .inr ⟨next, rfl, ?_⟩
+    simp only [applyControl] at ok
+    split at ok
+    · cases ok
+      rcases List.mem_append.mp ends with old | new
+      · cases quiet _ old
+      · obtain ⟨a, held, eq⟩ := List.mem_map.mp new
+        cases eq
+        exact held
+    · cases ok
+  | _ =>
+    exfalso
+    simp only [applyControl] at ok
+    repeat' split at ok
+    all_goals first
+      | contradiction
+      | (cases ok
+         first
+           | exact nomatch quiet _ ends
+           | (rcases List.mem_append.mp ends with old | new
+              · exact nomatch quiet _ old
+              · simp at new))
 
-/-- An event of the end of a handle to one of `os`. -/
-def Finishes (os : List ObjId) (k : EvKind) : Prop :=
-  ∃ o ∈ os, k = .handleEnd o ∨ k = .close o ∨ k = .atomicEnd o
+/-- A strand that owes nothing and runs rows runs one, then its control. -/
+theorem ranOf (look : m.strand? s = some x) (owes : x.pending = []) (mode : x.mode = .run)
+    (raw : stepStrand c env m s = .next n es) :
+    ∃ f callers store evs ctl, Ran c m x f callers store evs ctl ∧ ∃ u,
+      applyControl env u { x with steps := x.steps + 1 } f callers ctl (RowEvent.accesses evs)
+        (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next n es := by
+  obtain ⟨going, ⟨y, look', active⟩, room⟩ := stepStrand_next_shape raw
+  cases Option.some.inj (look.symm.trans look')
+  rw [stepStrand_row going look active room owes mode] at raw
+  unfold rowStep at raw
+  split at raw
+  · cases raw
+  · rename_i f callers frames
+    split at raw
+    · cases raw
+    · rename_i store evs ctl row
+      exact ⟨f, callers, store, evs, ctl, ⟨owes, mode, frames, row⟩, _, raw⟩
 
-/-- `n` appends placid events and leaves each object's count. -/
-def Calm (m n : Machine P) : Prop :=
-  m.record = true → n.record = true ∧ ∃ es : List Event, n.trace.toList = m.trace.toList ++ es ∧
-    (∀ e ∈ es, Placid e.kind) ∧ ∀ o, n.outstanding o = m.outstanding o
+/-- The control of the row that a strand ran is the one its step applied. -/
+theorem ranControl (look : m.strand? s = some x) (ran : Ran c m x f callers store evs ctl)
+    (raw : stepStrand c env m s = .next n es) (ends : .handleEnd o ∈ es) :
+    (∃ h d next, ctl = .close h d next) ∨ ∃ next, ctl = .atomicEnd next ∧ o ∈ x.holding := by
+  obtain ⟨f', callers', store', evs', ctl', ran', u, ok⟩ := ranOf look ran.owes ran.mode raw
+  obtain ⟨hf, hfs⟩ := List.cons.inj (ran'.frames.symm.trans ran.frames)
+  subst hf hfs
+  have same := ran'.row.symm.trans ran.row
+  injection same with h1 h2 h3
+  subst h1 h2 h3
+  refine controlEnds (st := { x with steps := x.steps + 1 }) (fun y hy => ?_) ok ends
+  obtain ⟨_, _, eq⟩ := List.mem_map.mp hy
+  exact eq.symm
 
-/-- `n` appends the ends of handles, one for each taken from a count. -/
-def Drained (m n : Machine P) : Prop :=
-  m.record = true → n.record = true ∧ ∃ (fs : List Event) (os : List ObjId),
-    n.trace.toList = m.trace.toList ++ fs ∧ (∀ e ∈ fs, Finishes os e.kind) ∧
-      ∀ o, n.outstanding o + os.count o = m.outstanding o
+/-! ## A step that ends a handle -/
 
-/-- `n` appends placid events and then ends of handles. -/
-def Split (m n : Machine P) : Prop :=
-  m.record = true → ∃ (es fs : List Event) (os : List ObjId),
-    n.trace.toList = m.trace.toList ++ (es ++ fs) ∧ (∀ e ∈ es, Placid e.kind) ∧
-      (∀ e ∈ fs, Finishes os e.kind) ∧ ∀ o, n.outstanding o + os.count o = m.outstanding o
-
-theorem placid_of_idle {k : EvKind} (h : Idle k) : Placid k := by
-  intro o
-  refine ⟨?_, ?_, ?_⟩
-  all_goals
-    rintro rfl
-    have := h.1 o
-    simp [EvKind.usesObject, EvKind.objectUse] at this
-
-theorem placid_access (a : Access) : Placid (.access a) := fun _ => ⟨nofun, nofun, nofun⟩
-
-theorem Calm.trans (h : Calm m u) (g : Calm u n) : Calm m n := by
-  intro r
-  obtain ⟨r', es, tr, calm, count⟩ := h r
-  obtain ⟨r'', fs, tr', calm', count'⟩ := g r'
-  refine ⟨r'', es ++ fs, by rw [tr', tr, List.append_assoc], fun e he => ?_, fun o => (count' o).trans (count o)⟩
-  exact (List.mem_append.mp he).elim (calm e) (calm' e)
-
-theorem Calm.emit (m : Machine P) (y : StrandId) (ks : List EvKind) (h : ∀ k ∈ ks, Placid k) :
-    Calm m (m.emit y ks) := by
-  intro r
-  refine ⟨by rw [Machine.emit_record]; exact r, _, ChildEvents.emit_trace m y ks r, fun e he => ?_,
-    outstanding_emit m y ks⟩
-  obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
-  exact h k hk
-
-/-- A change of the machine's store alone. -/
-theorem Calm.same (tr : n.trace = m.trace) (rc : n.record = m.record)
-    (count : ∀ o, n.outstanding o = m.outstanding o) : Calm m n :=
-  fun r => ⟨rc.trans r, [], by rw [tr, List.append_nil], fun _ h => (by cases h), count⟩
-
-theorem Drained.refl (m : Machine P) : Drained m m :=
-  fun r => ⟨r, [], [], by simp, fun _ h => (by cases h), fun _ => rfl⟩
-
-theorem Drained.trans (h : Drained m u) (g : Drained u n) : Drained m n := by
-  intro r
-  obtain ⟨r', es, os, tr, ends, count⟩ := h r
-  obtain ⟨r'', fs, qs, tr', ends', count'⟩ := g r'
-  refine ⟨r'', es ++ fs, os ++ qs, by rw [tr', tr, List.append_assoc], fun e he => ?_, fun o => ?_⟩
-  · rcases List.mem_append.mp he with he | he
-    · obtain ⟨o, ho, k⟩ := ends e he
-      exact ⟨o, List.mem_append_left _ ho, k⟩
-    · obtain ⟨o, ho, k⟩ := ends' e he
-      exact ⟨o, List.mem_append_right _ ho, k⟩
-  · have a := count o
-    have b := count' o
-    rw [List.count_append]
-    omega
-
-theorem Calm.then (h : Calm m u) (g : Drained u n) : Split m n := by
-  intro r
-  obtain ⟨r', es, tr, calm, count⟩ := h r
-  obtain ⟨_, fs, os, tr', ends, count'⟩ := g r'
-  exact ⟨es, fs, os, by rw [tr', tr, List.append_assoc], calm, ends, fun o => (count' o).trans (count o)⟩
-
-theorem Calm.before (h : Calm m u) (g : Split u n) : Split m n := by
-  intro r
-  obtain ⟨r', es, tr, calm, count⟩ := h r
-  obtain ⟨gs, fs, os, tr', calm', ends, count'⟩ := g r'
-  refine ⟨es ++ gs, fs, os, by rw [tr', tr]; simp only [List.append_assoc], fun e he => ?_, ends,
-    fun o => (count' o).trans (count o)⟩
-  exact (List.mem_append.mp he).elim (calm e) (calm' e)
-
-theorem Split.same (h : Split m u) (tr : n.trace = u.trace)
-    (count : ∀ o, n.outstanding o = u.outstanding o) : Split m n := by
-  intro r
-  obtain ⟨es, fs, os, tr', calm, ends, count'⟩ := h r
-  exact ⟨es, fs, os, by rw [tr, tr'], calm, ends, fun o => by rw [count o]; exact count' o⟩
-
-/-- The end of one handle, after the event `ks` names of it. -/
-theorem ended_one {ks : List EvKind} {r : Option Place} {ps : List Pending}
-    (named : ∀ k ∈ ks, Finishes [o] k) (ok : endHandle (m.emit y ks) y o r = .ok (n, ps)) : Drained m n := by
-  intro rec
-  have rec' : (m.emit y ks).record = true := by
-    rw [Machine.emit_record]
-    exact rec
-  have tr := ChildEvents.emit_trace m y ks rec
-  have before := outstanding_emit m y ks
-  generalize m.emit y ks = u at ok rec' tr before
-  simp only [endHandle] at ok
-  split at ok
-  · cases ok
-  rename_i ob found
-  split at ok
-  · cases ok
-  rename_i more
-  have pos : ob.handles ≠ 0 := by simpa using more
-  have done : Drained m ((u.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit y
-      [.handleEnd o]) := by
-    intro _
-    have lists := ChildEvents.emit_trace (u.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 })
-      y [.handleEnd o] rec'
-    rw [show (u.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).trace = u.trace from rfl,
-      tr, List.append_assoc] at lists
-    refine ⟨by rw [Machine.emit_record]; exact rec', _, [o], lists, fun e he => ?_, fun q => ?_⟩
-    · rcases List.mem_append.mp he with he | he
-      · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
-        exact named k hk
-      · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
-        exact ⟨o, List.mem_singleton.mpr rfl, .inl (List.mem_singleton.mp hk)⟩
-    · rw [← before q, outstanding_emit, ReleaseTrace.outstanding_set found]
-      by_cases e : q = o
-      · subst e
-        simp only [↓reduceIte, Machine.outstanding, found, Option.map_some, Option.getD_some,
-          List.count_cons_self, List.count_nil]
-        omega
-      · rw [ite_eq_right e, List.count_eq_zero.mpr (by simpa using e)]
-        rfl
-  split at ok <;>
-  · cases ok
-    exact done rec
-
-theorem ended_all : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
-    endHandles m y os = .ok (n, ps) → Drained m n
-  | [], _, _, ok => by
-    cases ok
-    exact .refl _
-  | o :: os, m, ps, ok => by
-    rw [endHandles] at ok
-    split at ok <;> try contradiction
-    rename_i first
-    split at ok <;> try contradiction
-    rename_i rest
-    cases ok
-    exact (ended_one (ks := []) (fun _ h => (by cases h))
-      ((congrArg (fun z => endHandle z y o none) (FrameReads.emit_nil m y)).trans first)).trans (ended_all rest)
-
-theorem ended_statement : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
-    completeStatement m y os = .ok (n, ps) → Drained m n
-  | [], _, _, ok => by
-    cases ok
-    exact .refl _
-  | o :: os, m, ps, ok => by
-    rw [completeStatement] at ok
-    split at ok <;> try contradiction
-    rename_i first
-    split at ok <;> try contradiction
-    rename_i rest
-    cases ok
-    refine (ended_one (fun k hk => ?_) first).trans (ended_statement rest)
-    exact ⟨o, List.mem_singleton.mpr rfl, .inr (.inr (List.mem_singleton.mp hk))⟩
-
-theorem closed_split {hs : List ObjId} {q d : Place} {ps : List Pending}
-    (ok : Kernel.close m y hs q d = .ok (n, ps)) : Split m n := by
-  simp only [Kernel.close] at ok
-  split at ok <;> try contradiction
-  rename_i x t _ _ _ _
-  have parts : ∀ z : Machine P, z.record = true →
-      (z.emit y [.access { kind := .consume, place := q }, .close x]) =
-      (z.emit y [.access { kind := .consume, place := q }]).emit y [.close x] := by
-    intro z r
-    unfold Machine.emit
-    simp [r, Machine.originOf, Machine.strand?, Machine.noteBindings]
-    exact Array.ext' (by simp)
-  intro rec
-  rw [parts { m with store := t } rec] at ok
-  refine (((Calm.same (n := { m with store := t }) rfl rfl fun _ => rfl).trans
-    (.emit _ y _ fun k hk => ?_)).then (ended_one (fun k hk => ?_) ok)) rec
-  · rw [List.mem_singleton.mp hk]
-    exact placid_access _
-  · exact ⟨x, List.mem_singleton.mpr rfl, .inr (.inl (List.mem_singleton.mp hk))⟩
-
-theorem released_split {walk : Owned → List ObjId} {p : Place} {ps : List Pending}
-    (ok : Kernel.release walk m y p = .ok (n, ps)) : Split m n := by
-  unfold Kernel.release at ok
-  split at ok <;> try contradiction
-  rename_i w t _ _
-  have changed : Calm m
-      (({ m with store := t } : Machine P).emit y [.access { kind := .consume, place := p }]) :=
-    (Calm.same (n := { m with store := t }) rfl rfl fun _ => rfl).trans (.emit _ y _ fun k hk => by
-      rw [List.mem_singleton.mp hk]
-      exact placid_access _)
-  repeat' split at ok
-  all_goals first
-    | (cases ok; exact changed.then (.refl _))
-    | exact changed.then (ended_all ok)
-    | exact (changed.trans (.emit _ y _ fun k hk => by
-        rw [List.mem_singleton.mp hk]
-        exact fun _ => ⟨nofun, nofun, nofun⟩)).then (ended_all ok)
-
-theorem row_calm (store : Store) (evs : List RowEvent) (accs : List Access) :
-    Calm m ((({ m with store } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims accs) := by
-  refine (Calm.same (n := { m with store := store }) rfl rfl fun _ => rfl).trans
-    ((Calm.emit _ y (evs.map RowEvent.toEvKind) fun k hk => ?_).trans
-      (.same (PlaceFrame.trace_note _ _) (Machine.noteClaims_record _ _) fun o => ?_))
-  · obtain ⟨ev, _, rfl⟩ := List.mem_map.mp hk
-    cases ev <;> exact fun _ => ⟨nofun, nofun, nofun⟩
-  · unfold Machine.outstanding
-    rw [HeldLive.handles_noteClaims]
+/-- How often the step from `m` to `n` ends a handle of `o`. -/
+abbrev ended (m n : Machine P) (o : ObjId) : Nat := (stepEvents m n).countP (·.kind == .handleEnd o)
 
 section
-variable {C : Type} [Code C P] {c : C} {env : Env} {s : StrandId} {x : Strand P}
+variable (reach : Reaches c env (Machine.start c) m)
+include reach
 
-/-- A step that ends handles makes its accesses before the ends, and each end
-takes one from the count of its object. -/
-theorem ending_split (step : stepAt c env m (.strand s) = some n) (look : m.strand? s = some x)
-    (ends : StepUses.Ending c m x) : Split m n := by
+theorem endsRaw (step : stepAt c env m (.strand s) = some n) (ends : 0 < ended m n o) :
+    ∃ b es, stepStrand c env m s = .next b es ∧ n = commit b es ∧ ended m n o = es.count (.handleEnd o) ∧
+      .handleEnd o ∈ es := by
   obtain ⟨b, es, raw⟩ := stepBy_next (step : stepBy c env m s = some n)
-  obtain ⟨hend, ⟨x', look', active⟩, room⟩ := stepStrand_next_shape raw
-  obtain rfl : x = x' := Option.some.inj (look.symm.trans look')
-  rw [ReplaySteps.commitOf step raw]
-  suffices Split m b from this.same rfl fun _ => rfl
-  rcases ends with ⟨p, walk, rest, owes⟩ | ⟨f, callers, store, evs, ctl, ran, ends⟩
-  · simp only [stepStrand, hend, look, active, room, owes, Bool.false_eq_true, ↓reduceIte, pendingStep] at raw
-    split at raw <;> try contradiction
-    rename_i done
-    cases raw
-    exact (released_split done).same rfl fun _ => rfl
-  · simp only [stepStrand, hend, look, active, room, ran.owes, ran.mode, Bool.false_eq_true,
-      ↓reduceIte] at raw
-    unfold rowStep at raw
-    split at raw
-    · cases raw
-    rename_i f' callers' frames
-    obtain ⟨rfl, rfl⟩ := List.cons.inj (ran.frames.symm.trans frames)
-    split at raw
-    · cases raw
-    rename_i store' evs' ctl' row
-    have same := ran.row.symm.trans row
-    injection same with _ _ same
-    subst same
-    dsimp only at raw
-    have base := row_calm (m := m) (y := x.id) store' evs' (RowEvent.accesses evs')
-    cases ctl with
-    | close h d next =>
-      simp only [applyControl] at raw
-      split at raw <;> try contradiction
-      rename_i done
-      cases raw
-      exact (base.before (closed_split done)).same rfl fun _ => rfl
-    | atomicEnd next =>
-      simp only [applyControl] at raw
-      split at raw <;> try contradiction
-      rename_i done
-      cases raw
-      exact (base.then (ended_statement done)).same rfl fun _ => rfl
-    | _ => cases ends
+  have eq : n = commit b es := ReplaySteps.commitOf step raw
+  have count : ended m n o = es.count (.handleEnd o) := by
+    rw [eq]
+    exact StepOrders.handleEnds reach raw o
+  exact ⟨b, es, raw, eq, count, List.count_pos_iff.mp (by rw [← count]; exact ends)⟩
+
+variable (step : stepAt c env m src = some n)
+include step
+
+/-- A step that ends a handle shares none and begins no statement. -/
+theorem noShare (ends : 0 < ended m n o) (he : e ∈ stepEvents m n) :
+    e.kind ≠ .share i ∧ e.kind ≠ .atomicBegin i := by
+  obtain ⟨j, low, hj⟩ := MemberObjects.index he
+  constructor
+  · intro kind
+    obtain ⟨s, x, prior, source, look, here, _⟩ := HandleOrder.origin reach step low hj
+      (show e.kind.usesObject i = true by rw [kind]; simp [EvKind.usesObject, EvKind.objectUse])
+    subst source
+    obtain ⟨b, es, raw, _, _, mem⟩ := endsRaw reach step ends
+    have from' := here.src
+    rw [kind] at from'
+    cases from' with
+    | idle h =>
+      have := h i
+      simp [EvKind.usesObject, EvKind.objectUse] at this
+    | share ran =>
+      rcases ranControl look ran raw mem with ⟨_, _, _, eq⟩ | ⟨_, eq, _⟩ <;> cases eq
+  · intro kind
+    obtain ⟨s, x, prior, source, look, here, _⟩ := HandleOrder.origin reach step low hj
+      (show e.kind.usesObject i = true by rw [kind]; simp [EvKind.usesObject, EvKind.objectUse])
+    subst source
+    obtain ⟨b, es, raw, _, _, mem⟩ := endsRaw reach step ends
+    have from' := here.src
+    rw [kind] at from'
+    cases from' with
+    | idle h =>
+      have := h i
+      simp [EvKind.usesObject, EvKind.objectUse] at this
+    | begin ran =>
+      rcases ranControl look ran raw mem with ⟨_, _, _, eq⟩ | ⟨_, eq, _⟩ <;> cases eq
+
+/-- A strand's step that ends a handle does not end the execution. -/
+theorem endsRunning (live : src ≠ .terminate) (ends : 0 < ended m n o) : n.ended = none := by
+  cases h : n.ended with
+  | none => rfl
+  | some v =>
+    exfalso
+    have running : m.ended = none := by
+      cases h : m.ended with
+      | none => rfl
+      | some v =>
+        have none := endedTakesNoStep C P c env m src (by rw [h]; rfl)
+        rw [step] at none
+        cases none
+    rcases endsOnlyByItsSource C P c env m n src step running (by rw [h]; exact Option.some_ne_none v) with
+      eq | ⟨s, fs, ctl, eq, ⟨x, f, store, evs, look, owes, mode, frames, row⟩, how⟩
+    · exact live eq
+    · subst eq
+      obtain ⟨b, es, raw, _, _, mem⟩ := endsRaw reach step ends
+      rcases ranControl look ⟨owes, mode, frames, row⟩ raw mem with ⟨_, _, _, is⟩ | ⟨_, is, _⟩ <;>
+        rcases how with ⟨_, _, _, is'⟩ | ⟨_, _, _, is'⟩ <;>
+        · rw [is] at is'
+          cases is'
 
 end
 
-end HandleSteps
+/-! ## The count of an object -/
+
+theorem afterOther (share : e.kind ≠ .share o) (starts : e.kind ≠ .atomicBegin o) (ends : e.kind ≠ .handleEnd o)
+    (ob : Obj) : (Obj.after o ob e).handles = ob.handles := by
+  unfold Obj.after
+  split
+  · rename_i x k
+    split
+    · rename_i eq
+      exact (share (by rw [k, eq])).elim
+    · rfl
+  · rename_i x k
+    split
+    · rename_i eq
+      exact (starts (by rw [k, eq])).elim
+    · rfl
+  · rename_i x k
+    split
+    · rename_i eq
+      exact (ends (by rw [k, eq])).elim
+    · rfl
+  · split <;> rfl
+  · split <;> rfl
+  · rfl
+
+theorem foldEnds : ∀ es : List Event, (∀ e ∈ es, e.kind ≠ .share o ∧ e.kind ≠ .atomicBegin o) →
+    ∀ ob : Obj, (es.foldl (Obj.after o) ob).handles = ob.handles - es.countP (·.kind == .handleEnd o)
+  | [], _, ob => rfl
+  | e :: es, h, ob => by
+    rw [List.foldl_cons, foldEnds es (fun e' he => h e' (List.mem_cons_of_mem _ he)), List.countP_cons]
+    by_cases is : e.kind = .handleEnd o
+    · have one : (Obj.after o ob e).handles = ob.handles - 1 := by simp [Obj.after, is]
+      have hit : (e.kind == .handleEnd o) = true := beq_iff_eq.mpr is
+      simp only [one, hit, ↓reduceIte]
+      omega
+    · have none := afterOther (h e List.mem_cons_self).1 (h e List.mem_cons_self).2 is ob
+      have miss : (e.kind == .handleEnd o) = false := beq_eq_false_iff_ne.mpr is
+      simp only [none, miss, Bool.false_eq_true, ↓reduceIte]
+      omega
+
+/-- An object that a step ends handles of has as many fewer after it. -/
+theorem handlesAfter (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) {ob : Obj}
+    (found : m.obj? o = some ob) (ends : 0 < ended m n o) :
+    ∃ ob', n.obj? o = some ob' ∧ ob'.handles = ob.handles - ended m n o :=
+  ⟨_, ((frameFromEvents C P c env m n src reach step).1 o ob found).1,
+    foldEnds _ (fun _ he => noShare reach step ends he) ob⟩
+
+/-- Where a place holds a handle of an object, a value under another root
+holds fewer of them than the object has. -/
+theorem countLeft (reach : Reaches c env (Machine.start c) m) (counted : HandlesCountedIn m) {ob : Obj}
+    (found : m.obj? o = some ob) (live : ob.live = true) {v : Owned} (get : m.store.get? p = some (.owned v))
+    (held : m.heldAt o (.place q) = true) (ne : q.root ≠ p.root) : v.handles.count o < ob.handles := by
+  have unique : HandleCount.Unique m.store := (reachableWellFormed C P c env m reach).2.1
+  obtain ⟨t, put⟩ := FirstAccess.put_none (s := m.store) (q := p) (by simp [Store.holds, get])
+  have sum := HandleCount.put_count unique put o
+  rw [get] at sum
+  have there : t.get? q = some (.owned (.handle o)) := by
+    obtain ⟨w, eq, _⟩ := HandleCount.put_root_value put
+    rw [eq, FrameStep.get?_of_root (Store.root?_setRoot_other _ w ne)]
+    exact of_decide_eq_true held
+  obtain ⟨w, stored, has⟩ := Store.handleAtRoot there
+    (show o ∈ Held.handleList (.owned (.handle o)) from List.mem_singleton.mpr rfl)
+  have pos : 0 < (storeHandles t).count o :=
+    List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨(q.root, w), stored, has⟩)
+  have count := counted o ob found live
+  have all : (storeHandles m.store).count o ≤ handlesHeld m o := by
+    unfold handlesHeld
+    exact Nat.le_trans (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)) (Nat.le_add_right _ _)
+  have sum : (storeHandles t).count o + v.handles.count o = (storeHandles m.store).count o + 0 := sum
+  omega
+
+/-! ## A release that is owed -/
+
+theorem countMap : ∀ os : List ObjId, (os.map Effect.handleEnd).count (.handleEnd o) = os.count o
+  | [] => rfl
+  | a :: os => by
+    by_cases eq : a = o <;> simp [countMap os, eq]
+
+/-- An owed step that ends a handle releases a value, and ends those its walk
+visits. -/
+theorem owedEnds {r : Pending} (h : pendingStep m st r = .next n es) (mem : .handleEnd o ∈ es) :
+    ∃ p walk v, r = .release p walk ∧ m.store.get? p = some (.owned v) ∧ es = (walk v).map Effect.handleEnd ∧
+      ∃ u pend, Kernel.release walk m st.id p = .ok (u, pend) ∧
+        n = u.setStrand { st with pending := pend ++ st.pending } := by
+  cases r with
+  | release p walk =>
+    cases rel : Kernel.release walk m st.id p with
+    | error why => simp [pendingStep, rel] at h
+    | ok r =>
+      obtain ⟨u, pend⟩ := r
+      cases get : m.store.get? p with
+      | none =>
+        simp only [pendingStep, rel, get] at h
+        cases h
+        exact absurd mem List.not_mem_nil
+      | some held =>
+        cases held with
+        | owned v =>
+          simp only [pendingStep, rel, get] at h
+          cases h
+          exact ⟨p, walk, v, rfl, get, rfl, u, pend, rel, rfl⟩
+        | _ =>
+          simp only [pendingStep, rel, get] at h
+          cases h
+          exact absurd mem List.not_mem_nil
+  | endOfLife i r =>
+    cases life : Kernel.endOfLife m st.id i r with
+    | error why => simp [pendingStep, life] at h
+    | ok r =>
+      simp only [pendingStep, life] at h
+      cases h
+      exact absurd mem List.not_mem_nil
+  | drop act =>
+    simp only [pendingStep] at h
+    split at h
+    · cases h
+    · cases h
+      exact absurd mem List.not_mem_nil
+
+end HandleEnds
 end Kernel

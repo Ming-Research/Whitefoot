@@ -84,13 +84,13 @@ theorem live_of_there {ob : Obj} (found : m.obj? o = some ob) (live : ob.live = 
 theorem origin (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
     (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e) (uses : e.kind.usesObject o = true) :
     ∃ s x before, src = .strand s ∧ m.strand? s = some x ∧
-      At c m x (fun o => m'.obj? o ≠ none) before e.kind ∧
+      At c m x (fun o => FirstHandle m' o) before e.kind ∧
       (∀ k ∈ before, ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ l < j ∧ m'.trace[l]? = some d ∧
         d.kind = k) ∧
       (∀ (l : Nat) (d : Event), m.trace.size ≤ l → l < j → m'.trace[l]? = some d → d.kind ∈ before) ∧
       ∀ pre k, before = pre ++ [k] → ∃ (l : Nat) (d : Event), j = l + 1 ∧ m.trace.size ≤ l ∧
         m'.trace[l]? = some d ∧ d.kind = k := by
-  rcases sources reach step with ⟨s, x, eq, look, path⟩ | ⟨es, tr, each⟩
+  rcases sources reach step with ⟨s, x, eq, look, path⟩ | ⟨_, _, es, tr, each⟩
   · obtain ⟨before, here, rest⟩ := eventAt path low hj
     exact ⟨s, x, before, eq, look, here, rest⟩
   · have mem := mem_events low hj
@@ -105,16 +105,23 @@ theorem create_uses (o : ObjId) : (EvKind.create o).usesObject o = true := by
 theorem life_uses (o : ObjId) (b : Bool) : (EvKind.endOfLife o b).usesObject o = true := by
   simp [EvKind.usesObject, EvKind.objectUse]
 
-/-- A step creates an object that has no record, and leaves it one. -/
-theorem create_new (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
+/-- A step creates an object that has no record, and leaves it one handle, at a
+place. -/
+theorem create_born (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
     (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e) (made : e.kind = .create o) :
-    m.obj? o = none ∧ m'.obj? o ≠ none := by
+    m.obj? o = none ∧ FirstHandle m' o := by
   obtain ⟨_, _, _, _, _, here, _⟩ := origin (o := o) reach step low hj (by rw [made]; exact create_uses o)
   have from' := here.src
   rw [made] at from'
   cases from' with
   | idle h => exact absurd rfl (idle_not_create h o)
   | create fresh there => exact ⟨fresh, there⟩
+
+/-- A step creates an object that has no record, and leaves it one. -/
+theorem create_new (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
+    (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e) (made : e.kind = .create o) :
+    m.obj? o = none ∧ m'.obj? o ≠ none :=
+  (create_born reach step low hj made).imp id FirstHandle.there
 
 /-- No event of its step creates an object before a creation, and a creation
 is a leading use. -/
@@ -147,7 +154,7 @@ theorem leading_cases (reach : Reaches c env (Machine.start c) m) (step : stepAt
     obtain rfl : o' = o := by simpa [EvKind.usesObject, EvKind.objectUse] using uses
     exact .inr (.inl eq)
   · rcases here.tidy with idle | clean | ⟨o', kind, pre, eq, _, eq'⟩
-    · rw [idle.1 o] at uses
+    · rw [idle o] at uses
       cases uses
     · exact .inl ⟨low, e, hj, use_of_object uses, fun o' eq => ends ⟨o', eq⟩,
         fun l d low' less hd o' kind => clean o' (kind ▸ all l d low' less hd)⟩
@@ -167,7 +174,7 @@ theorem life_new (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
   rw [ends] at from'
   cases from' with
   | idle h =>
-    have := h.1 o
+    have := h o
     rw [life_uses] at this
     cases this
   | life owes found live => exact ⟨s, x, _, _, _, eq, look, owes, found, live⟩
@@ -448,7 +455,7 @@ theorem create_access (g : Premises) (t : Turn c env J V den m m' src) (hi : m.t
   rw [kind] at from' uses
   cases from' with
   | idle h =>
-    rw [h.1 o] at uses
+    rw [h o] at uses
     cases uses
   | row ran split all =>
     have sources := (t.faithful.stayLocal.1 m x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.1
@@ -491,7 +498,7 @@ theorem create_access (g : Premises) (t : Turn c env J V den m m' src) (hi : m.t
       (by rw [ends]; exact life_uses o b))) ?_
     exact same_hb (Nat.lt_of_lt_of_le (inside hk) low) (at_longer t.pre hk) hj
       ((strand.trans id).trans (own_use t.step low hj use).1.symm)
-  | @emptied o' b kind' after =>
+  | @emptied o' b ob found after =>
     obtain ⟨l, d, low', less, hd, dk⟩ := seen _ after
     obtain rfl := object_root root
     exact hb_trans (create_life g t hi made low' hd dk)
@@ -571,9 +578,8 @@ theorem create_use (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trac
     · simpa [h] using uses
   cases from' with
   | idle h =>
-    rw [h.1 o] at uses
+    rw [h o] at uses
     cases uses
-  | join => exact absurd uses (by simp [EvKind.usesObject, EvKind.objectUse])
   | row | made | word | test | release | emptied => exact absurd ⟨_, rfl⟩ acc
   | share ran counted all =>
     obtain rfl := named rfl (fun _ eq => by cases eq)
@@ -717,7 +723,7 @@ theorem classify (reach : Reaches c env (Machine.start c) m)
   rw [kind] at from' uses
   cases from' with
   | idle h =>
-    rw [h.1 o] at uses
+    rw [h o] at uses
     cases uses
   | row ran split all =>
     have sources := (faith.1 m₀ x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.1
@@ -770,7 +776,7 @@ theorem classify (reach : Reaches c env (Machine.start c) m)
     rw [Array.getElem?_toList] at hq
     exact .clean (Nat.lt_of_lt_of_le (inside hq) low) (at_longer pre₀ hq) ends
       ((strand.trans id).trans (own_use on.step low there use).1.symm)
-  | @emptied o' b kind' after =>
+  | @emptied o' b ob found after =>
     obtain ⟨l, d, low', less, hd, dk⟩ := seen _ after
     obtain rfl := object_root root
     exact .clean less (at_longer pre₁ hd) dk

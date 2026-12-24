@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.HandleEnds
+import Whitefoot.ConcurrencyProof.EndingSteps
 import Whitefoot.ConcurrencyProof.HandleHolders
 import Whitefoot.ConcurrencyProof.HandleTurns
 import Whitefoot.ConcurrencyProof.IndependentReads
@@ -57,13 +57,13 @@ ends handles. -/
 theorem ending_of (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) {e : Event}
     (mem : e ∈ stepEvents m n) (ends : ¬ Placid e.kind) :
     ∃ s x, src = .strand s ∧ m.strand? s = some x ∧ StepUses.Ending c m x := by
-  obtain ⟨s, x, before, eq, look, from'⟩ := src_of reach step mem fun idle => ends (placid_of_idle idle)
+  obtain ⟨s, x, before, eq, look, from'⟩ := src_of reach step mem fun idle => absurd (placid_of_idle idle) ends
   refine ⟨s, x, eq, look, ?_⟩
   generalize e.kind = k at from' ends
   cases from' with
   | complete _ h => exact h
-  | close _ h => exact h
-  | handleEnd _ h => exact h
+  | close _ _ h => exact h
+  | handleEnd _ _ h => exact h
   | idle h => exact absurd (placid_of_idle h) ends
   | _ => exact absurd (fun _ => ⟨nofun, nofun, nofun⟩) ends
 
@@ -84,7 +84,7 @@ theorem ending_apart (reach : Reaches c env (Machine.start c) m) {s : StrandId} 
       cases mode
   · intro q r kind
     obtain ⟨t, x', before, eq, look', from'⟩ := src_of reach step mem fun idle => by
-      have := idle.1 q
+      have := idle q
       rw [kind, life_uses] at this
       cases this
     cases eq
@@ -93,7 +93,7 @@ theorem ending_apart (reach : Reaches c env (Machine.start c) m) {s : StrandId} 
     have owed : ∃ r' rest, x.pending = .endOfLife q r' :: rest := by
       cases from' with
       | idle h =>
-        have := h.1 q
+        have := h q
         rw [life_uses] at this
         cases this
       | life owes _ _ => exact ⟨_, _, owes⟩

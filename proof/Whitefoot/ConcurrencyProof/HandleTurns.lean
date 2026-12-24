@@ -289,28 +289,37 @@ theorem terminated (step : stepAt c env m .terminate = some n) :
     exact ⟨rfl, rfl⟩
   · cases step
 
-/-- Where an event of a step that is not idle comes from. -/
+/-- Where an event of a step comes from that uses an object or joins a strand. -/
 theorem src_of (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) {e : Event}
-    (mem : e ∈ stepEvents m n) (busy : ¬ Idle e.kind) :
+    (mem : e ∈ stepEvents m n) (busy : Idle e.kind → ∃ i, e.kind = .join i) :
     ∃ s x before, src = .strand s ∧ m.strand? s = some x ∧
-      StepUses.Src c m x (fun o => n.obj? o ≠ none) before e.kind := by
-  rcases sources reach step with ⟨s, x, eq, look, es, tr, each⟩ | ⟨es, tr, each⟩
+      StepUses.Src c m x (FirstHandle n) before e.kind := by
+  rcases sources reach step with ⟨s, x, eq, look, es, tr, each⟩ | ⟨_, _, es, tr, each⟩
   · rw [StepCounts.stepEvents_append tr] at mem
     obtain ⟨pre, post, split⟩ := List.append_of_mem mem
     exact ⟨s, x, _, eq, look, (each pre e post split).src⟩
   · rw [StepCounts.stepEvents_append tr] at mem
-    exact absurd (each e mem) busy
+    obtain ⟨idle, _, join⟩ := each e mem
+    obtain ⟨i, eq⟩ := busy idle
+    exact absurd eq (join i)
 
 /-- A step joins a strand only from a record that was joining it. -/
 theorem join_source (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
     {e : Event} (mem : e ∈ stepEvents m n) {i : StrandId} (kind : e.kind = .join i) :
     ∃ s x ids cells next, src = .strand s ∧ m.strand? s = some x ∧ x.pending = [] ∧
       x.mode = .joining ids cells next ∧ i ∈ ids := by
-  obtain ⟨s, x, before, eq, look, from'⟩ := src_of reach step mem fun idle => idle.2 i kind
+  obtain ⟨s, x, before, eq, look, from'⟩ := src_of reach step mem fun _ => ⟨i, kind⟩
   rw [kind] at from'
   cases from' with
-  | idle h => exact absurd rfl (h.2 i)
-  | join owes mode mem => exact ⟨s, x, _, _, _, eq, look, owes, mode, mem⟩
+  | idle _ _ join =>
+    obtain ⟨owes, joins⟩ := join i rfl
+    cases mode : x.mode with
+    | joining ids cells next =>
+      rw [mode] at joins
+      exact ⟨s, x, _, _, _, eq, look, owes, mode, List.contains_iff_mem.mp (show ids.contains i = true from joins)⟩
+    | _ =>
+      rw [mode] at joins
+      exact absurd joins (by simp [Mode.joins])
 
 /-- A strand that joins runs rows after its step. -/
 theorem joined_runs {s : StrandId} (step : stepAt c env m (.strand s) = some n) (look : m.strand? s = some x)
