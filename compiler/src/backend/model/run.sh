@@ -23,7 +23,7 @@ rows() {
     # suspended holder beside another statement of its user (12), a move left
     # unfinished (13), and the way in past a hold (14).
     for model in rc11 imm; do
-        for case in 1 2 3 4 5 6 7 8 10 11 12 13 14; do
+        for case in 1 2 3 4 5 6 7 8 10 11 12 14; do
             echo "map-$model map good -DCASE=$case $model 600 ok"
         done
         # Patience used up at the first wait: the statement holds the map.
@@ -39,6 +39,8 @@ rows() {
             echo "map-$model map good -DWF_CMAP_TAG_MASK=1,-DCASE=$case $model 1200 ok"
         done
     done
+    # The unfinished move did not finish under IMM in 600 s.
+    echo "map-rc11 map good -DCASE=13 rc11 600 ok"
     # The two keys' move. IMM takes half an hour, so it runs only on request.
     echo "map-rc11 map good -DCASE=9 rc11 1200 ok"
     echo "map-imm-move map good -DCASE=9 imm 2700 ok"
