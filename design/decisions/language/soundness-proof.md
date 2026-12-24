@@ -269,13 +269,6 @@ For a reachable layout cycle L3 requires a report or, only outside `Regular`, an
 L3 checks the draft's full ordered layout cycle even when its length grows exponentially, leaving structural limits on expansion and the cost proof to the work on generics.
 - rejected: an agent proposed waiting for structural limits before correcting the layout model; the architect rejected it for the owner, because that would delay the fixes for missed cycles and wrong sites and the proofs will still apply to programs within those limits.
 
-### decision lean-expansion-limit-grows-with-written-code
-The Lean model has each module's verdict alone judge, apart from FN-6, a limit of 16 argument vectors at a target for each open application written on the way there.
-- rejected: an agent proposed 4 vectors for each open application; the overseer rejected it for the owner, because containers of containers and libraries built in several layers would reach the limit more easily.
-- rejected: an agent proposed at most 16 vectors at each target; the overseer rejected it for the owner, because a large generic module in which nothing multiplies would be refused, and its writer would have to keep a copy of the code for concrete types.
-- rejected: an agent proposed counting again at composition over every module's body; the owner rejected it, because a change to a library's body could then make a user who changed nothing stop compiling.
-- rejected: an agent proposed writing the expansions a public generic function causes in its interface; the owner rejected it, because it adds syntax and a list to maintain for each such function, and the interface would expose what a body uses.
-
 ### decision l3-piece-14-is-proved-in-five-parts
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks in nine parts and MOD-9.
 - rejected: an agent proposed proving piece 14 in one item; the architect rejected it for the owner, because the correction would reach main only with all its proofs, written one after another, while other pieces used the incorrect statements.
@@ -550,6 +543,22 @@ Part L12's proofs are split into blocks, one file each under `proof/Whitefoot/Co
 Part L12 has one statement of what a step reads and one file of the lemmas its three classes of step share; the three class proofs are items of their own that rest on it.
 - rejected: an agent proposed proving the class of object steps in the same work as the shared part; the architect rejected it for the owner, because the two other class proofs would wait for one more long proof.
 - rejected: an agent proposed that the three works each write the correction and the shared lemmas on their own branches, the later merges matching the first; the architect rejected it for the owner, because the same part would be written three times.
+
+### decision lean-result-comparisons-take-facts-of-every-smaller-choice
+L12's statements that overlap keeps the in-order result take the members' facts of every execution taking no more sites, in any order; race freedom takes only the execution at hand.
+- rejected: an agent proposed asking the facts of the execution at hand alone and proving that they survive reordering; the architect rejected it for the owner, because moving a member's whole run alone to another start would take thousands more lines, by a guess, and delay the reordering proof.
+
+### decision lean-serial-comparison-removes-one-nesting-level-at-a-time
+L12 compares a serial overlapped execution with the in-order one through choices that each overlap one level of nesting less.
+- rejected: an agent proposed relating every overlapped site to none at once, the facts asked only of the same choice; the architect rejected it for the owner, because the relation would follow a chain of nested starters, five parts would handle nesting and an error would be likelier.
+
+### decision lean-serial-comparison-is-proved-in-seven-parts
+L12's `SerialMatchesInOrder` follows from seven statements: rows, calls and returns, owed releases, launches, joins, the host's and contexts' steps, and the way back with the ends.
+- rejected: an agent proposed the corrected statements and every proof in one item; the architect rejected it for the owner, because the corrections would wait for eight to fifteen thousand lines, by a guess, while the reordering proof was written against false statements.
+
+### decision simulation-frees-the-end-order-of-frozen-and-word-handles
+In L12's reordered inputs a frozen or word object's handles may end in any order, so another member may clean it up; a shared object's keep their order but for exchanges between members.
+- rejected: an agent proposed making an object's cleanup a machine step of its own instead of the last holder's; the architect rejected it for the owner, because the machine's match to the specification and the merged frame, counting and determinism proofs would be partly redone.
 
 ### decision taken-member-steps-defined-is-open-beside-the-amended-permission
 `TakenMemberStepsDefined` takes `ObligationsSound` in `MemberFacts` and its row is open, while the compiler already refuses the overlaps the amended PAR-1 and PAR-2 refuse.

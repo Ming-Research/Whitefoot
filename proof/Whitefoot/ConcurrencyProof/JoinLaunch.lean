@@ -551,7 +551,7 @@ structure Valid (m : Machine P) : Prop where
   acts : ∀ a ∈ m.store.acts, Used m a.1
   strands : ∀ t ∈ m.strands, Thread m t
 
-private theorem initial [Code C P] (c : C) : Valid (Machine.start c) := by
+theorem initial [Code C P] (c : C) : Valid (Machine.start c) := by
   refine ⟨rfl, ?_, ?_, ?_⟩
   · intro r h mem
     obtain ⟨x, _, eq⟩ := List.mem_map.mp mem
@@ -1266,7 +1266,7 @@ private theorem afterRow {row : Row P} {r : StrandReach} {store : Store} {evs : 
 variable [Code C P] {c : C} {y : StrandId} {key : MemberKey} {start : Machine P}
   {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
 
-private structure StepFacts (c : C) (env : Env) (m n : Machine P) (s : StrandId) : Prop where
+structure StepFacts (c : C) (env : Env) (m n : Machine P) (s : StrandId) : Prop where
   valid : Valid n
   keep : ∀ p ∈ m.members, p ∈ n.members
   birth : ∀ z key, (z, key) ∈ n.members → (z, key) ∉ m.members → key.taken = true →
@@ -1345,7 +1345,7 @@ private theorem fromRow (ok : Valid m) (lookup : m.strand? s = some t)
         have no := (rows _ _ _ _ _ _ lookup mode empty frames row).1
         exact (facts.live (show t.id ≠ [] by rw [id]; exact nonroot) no).trans before.live
 
-private theorem progress (ok : Valid m) (step : stepBy c env m s = some n) :
+theorem progress (ok : Valid m) (step : stepBy c env m s = some n) :
     StepFacts c env m n s := by
   obtain ⟨u, e, raw⟩ := stepBy_next step
   have eq : n = commit u e := by
@@ -1407,7 +1407,7 @@ private theorem produced {hs : List ObjId} {call : Nat} {v : Held} {ws : List (P
     have k := ((Keeps.refl ok).emit s _).writes w
     exact ⟨⟨k.valid.record, k.valid.roots, k.valid.acts, k.valid.strands⟩, k.up, k.members⟩
 
-private theorem progressAt {src : StepSource} (ok : Valid m) (step : stepAt c env m src = some n) :
+theorem progressAt {src : StepSource} (ok : Valid m) (step : stepAt c env m src = some n) :
     Valid n ∧ ∀ p ∈ m.members, p ∈ n.members := by
   cases src with
   | strand s =>
