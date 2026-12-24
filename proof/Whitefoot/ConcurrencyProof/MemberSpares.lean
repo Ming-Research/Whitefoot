@@ -232,9 +232,9 @@ open MemberSpares Lineage in
 theorem memberStepsSpare : MemberStepsSpare := by
   intro C P Q _ c env J T m a b faithful owned pair
   have within : env.unordered.Within env := by
-    obtain ⟨_, _, here⟩ := faithful env (Machine.start c) (.refl env) (.refl _)
+    obtain ⟨⟨_, _, here⟩, _⟩ := faithful env (Machine.start c) (.refl env) (.refl _)
     exact Env.Within.unordered here.inexhaustible
-  have facts : Facts (P := P) Q c env.unordered J T := fun u reach => faithful _ u within reach
+  have facts : Facts (P := P) Q c env.unordered J T := fun u reach => (faithful _ u within reach).1
   have handles : ∀ u : Machine P, Reaches c env.unordered (Machine.start c) u → StoredHandlesLive u :=
     fun u reach => (owned _ u within reach).owed.live
   obtain ⟨reach, live, ⟨z, k, t, recorded, chosen, look, active, below, outside, other⟩, placed'⟩ := pair
@@ -391,9 +391,9 @@ theorem memberStepsSpare : MemberStepsSpare := by
     obtain ⟨y, old, eq⟩ := List.mem_map.mp hr
     have eq : (if (y.id == X.id) = true then X else y) = r := eq
     by_cases same : (y.id == X.id) = true
-    · rw [if_pos same] at eq
+    · rw [ite_eq_left same] at eq
       exact eq ▸ id
-    · rw [if_neg same] at eq
+    · rw [ite_eq_right same] at eq
       subst eq
       exact test.alone y old owns
 
