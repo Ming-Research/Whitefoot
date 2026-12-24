@@ -254,7 +254,7 @@ structure Down : Prop where
 
 /-- A source whose step is a join is a strand at a ready join. -/
 theorem join_ready {s : StepSource} (kind : serialKind c n s = .join) (step : stepAt c env n s = some n') :
-    ∃ t, s = .strand t ∧ JoinReady n t := by
+    ∃ t, s = .strand t ∧ n.JoinReady t := by
   cases s with
   | host _ => cases kind
   | terminate => cases kind

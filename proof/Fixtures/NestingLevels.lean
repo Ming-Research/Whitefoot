@@ -154,7 +154,7 @@ def atJoinB (m : Machine P) (s : StrandId) : Bool :=
     | .joining _ _ _ => true
     | _ => false
 
-/-- `JoinReady` decided. -/
+/-- `Machine.JoinReady` decided. -/
 def joinReadyB (n : Machine P) (s : StrandId) : Bool :=
   n.ended.isNone && (n.strand? s).any fun st => !st.completed && st.pending.isEmpty &&
     match st.mode with

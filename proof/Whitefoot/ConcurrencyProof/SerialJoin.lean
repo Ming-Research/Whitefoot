@@ -26,7 +26,7 @@ def Machine.AtJoin (m : Machine P) (s : StrandId) : Prop :=
 
 /-- Strand `s` waits at a join whose joined strands all completed, of which
 there may be none, and the execution has not ended: nothing stops the join. -/
-def JoinReady (n : Machine P) (s : StrandId) : Prop :=
+def Machine.JoinReady (n : Machine P) (s : StrandId) : Prop :=
   n.ended = none ∧ ∃ st ids cells next, n.strand? s = some st ∧ st.completed = false ∧ st.pending = [] ∧
     st.mode = .joining ids cells next ∧ waitingAtJoin n ids = none
 
@@ -38,7 +38,7 @@ def SerialJoin : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (L : Nat) (m n : Machine P),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →
-    (∀ s, JoinReady n s → ¬ m.AtJoin s →
+    (∀ s, n.JoinReady s → ¬ m.AtJoin s →
       ¬ AfterIncomplete n (n.originOf s) ∧
         ∃ n', stepAt c (env.below (L + 1)) n (.strand s) = some n' ∧ LevelRelated c env T L m n') ∧
     ∀ (s : StrandId) (n' : Machine P), ¬ AfterIncomplete n (n.originOf s) →

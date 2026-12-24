@@ -8,8 +8,9 @@ release [EXEC-2, EXEC-6], and the release ends the handles the value holds.
 When two members of a taken site each end a handle of one object, the member
 that ends the last one in the taken execution need not be the one that does in
 order, so the owed cleanup moves to another strand and its nested handle ends
-to another origin. Each instance below meets the premises of the simulation's
-pieces (`takenFaithfulB`). Of the frozen objects (`flatRelease`,
+to another origin. Each instance below but `nestedStuck` meets the premises of
+the simulation's pieces (`takenFaithfulB`); `nestedStuck` has a member with no
+defined step, which `ChoiceFaithful` excludes, and meets the others. Of the frozen objects (`flatRelease`,
 `nestedRelease`, `hostAfter`) the pieces hold: `MemberReordering` leaves the
 order in which a frozen object's handles end free, `Rearranged` compares whole
 machines only where no strand owes a step, and `NonCompletingIteration`
@@ -127,8 +128,9 @@ def stuckEnv : Env := endsBy [[1], [0]] [[0]] [] []
 -- touched as `UntouchedLate` reads it; in order the outer object keeps a
 -- handle and the inner state stays.
 #guard everyFinal nestedStuck stuckEnv fun m =>
-  takenFaithfulB pathJudges (oneSite noAccess) nestedStuck stuckEnv m && untouchedLateB m inner &&
+  finalFaithfulB stuckEnv m && untouchedLateB m inner &&
     (m.store.root? (.state inner)).isNone
+#guard factsHoldB pathJudges (oneSite noAccess) nestedStuck stuckEnv && !neverStuck nestedStuck stuckEnv
 #guard [endsBy [[1], [0]] [[0]] [] [], endsBy [[0], [1]] [[0]] [] []].all fun env' =>
   everyFinal nestedStuck env'.inOrder fun m => (m.store.root? (.state inner)).isSome
 

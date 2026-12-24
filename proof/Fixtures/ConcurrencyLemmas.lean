@@ -774,10 +774,14 @@ def simulationAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
 def neverStuck (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
   (machinesOf c env fuel).all fun m => m.strands.all fun st => !stuckB c env m st.id
 
-/-- The premises of `ChoiceFaithful` a machine decides, at every machine of
-every execution under `env` and of every one that overlaps nothing. -/
+/-- The members' facts of `ChoiceFaithful` a machine decides, at every machine
+of every execution under `env` and of every one that overlaps nothing. -/
+def factsHoldB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) : Bool :=
+  premisesHold J S c env && premisesHold J S c env.inOrder
+
+/-- The premises of `ChoiceFaithful` a machine decides, at the same machines. -/
 def choiceHoldsB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) : Bool :=
-  premisesHold J S c env && premisesHold J S c env.inOrder && neverStuck c env && neverStuck c env.inOrder
+  factsHoldB J S c env && neverStuck c env && neverStuck c env.inOrder
 
 /-- What the pieces take of a final `m` besides `ChoiceFaithful`: the orders
 covering `m`, no termination by the host (`HostTerminated`), and no race. -/
@@ -789,15 +793,19 @@ def finalFaithfulB (env : Env) (m : Machine P) : Bool :=
 def takenFaithfulB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (m : Machine P) : Bool :=
   finalFaithfulB env m && choiceHoldsB J S c env
 
-/-- The pieces and the three statements at every final of `c` under `env`
-whose premises hold, of which there is one at least, where the members'
-premises hold. -/
-def piecesHold (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
-  choiceHoldsB J S c env && match explore c env 80 (Machine.start c) with
+/-- The pieces and the three statements at every final of `c` under `env` that
+`finalFaithfulB` admits, of which there is one at least. -/
+def piecesAtFinals (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
+  match explore c env 80 (Machine.start c) with
   | some ms =>
     let fs := ms.filter (finalFaithfulB env)
     !fs.isEmpty && fs.all fun m => piecesAt c env m fuel && simulationAt c env m fuel
   | none => false
+
+/-- `piecesAtFinals` of a script for which the premises of `ChoiceFaithful`
+hold. -/
+def piecesHold (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
+  choiceHoldsB J S c env && piecesAtFinals c env fuel
 
 /-- Piece 1 (a) over the finals of `c` that overlap nothing under `env`: each
 whose members all returned is matched by a serial final of `env`'s choice
@@ -844,8 +852,12 @@ def releaseSites : Sites :=
 #guard piecesHold (pathJudges (identities := ["add"])) (oneSite hostAccumulateViews) hostAccumulate
   accumulateCovered
 #guard piecesHold pathJudges (oneSite hostBetweenViews) hostBetween betweenCovered
-#guard piecesHold pathJudges (oneSite [{ accesses := [] }, { accesses := [wr ["A", "1"]] }]) stuckMember takeAll
-#guard piecesHold pathJudges releaseSites lateRelease releaseCovered
+-- A member with no defined step, which `ChoiceFaithful` excludes and the
+-- members' facts do not: the pieces hold there as well.
+#guard !neverStuck stuckMember takeAll && !neverStuck lateRelease releaseCovered
+#guard factsHoldB pathJudges (oneSite [{ accesses := [] }, { accesses := [wr ["A", "1"]] }]) stuckMember takeAll &&
+  piecesAtFinals stuckMember takeAll
+#guard factsHoldB pathJudges releaseSites lateRelease releaseCovered && piecesAtFinals lateRelease releaseCovered
 
 -- `memberEnds` meets no premise the pieces take: its second member's end of
 -- the execution is a waiting step its view does not allow.
