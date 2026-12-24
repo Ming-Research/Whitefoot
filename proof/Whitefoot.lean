@@ -459,6 +459,7 @@ import Whitefoot.References
 import Whitefoot.Release
 import Whitefoot.Realizes
 import Whitefoot.WalkRealizes
+import Whitefoot.WaitingForm
 import Whitefoot.Interface.Deref
 import Whitefoot.Interface.Relations
 import Whitefoot.Interface.Constructs

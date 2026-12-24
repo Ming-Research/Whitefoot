@@ -154,7 +154,7 @@ def stateBegin (ring : Bool) : Lowered :=
 
 /-- As in `stateBegin`, but first open the object at its original type
 and close that statement, including the scope of its binding. -/
-private def stateReopen (ring : Bool) : Lowered :=
+def stateReopen (ring : Bool) : Lowered :=
   let b := (stateBegin ring).prog.getD 0 {}
   { prog := [{ b with
       locals := ("earlier", "u64", .ref) :: b.locals
