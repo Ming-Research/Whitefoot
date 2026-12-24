@@ -363,7 +363,7 @@ theorem near_open (steps : Preserves c env n)
 /-- The step that ends an execution makes accesses only in its row. -/
 theorem near_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
     (step : stepAt c env u src = some n) (running : u.ended = none) (ended : n.ended ≠ none)
-    (state : State c env u u) (rows : RowsStayLocalIn c env n) : ∀ e ∈ stepEvents u n, Near e := by
+    (state : Lineage.State c env u u) (rows : RowsStayLocalIn c env n) : ∀ e ∈ stepEvents u n, Near e := by
   have made : Trace (u.originOf src.concerns) [] u n := by
     rcases endsOnlyByItsSource C P c env u n src step running ended with
       rfl | ⟨s, fs, ctl, rfl, ⟨st, f, store, evs, look, pending, mode, frames, exec⟩, how⟩
@@ -583,13 +583,13 @@ theorem activationsOrdered : ActivationsOrdered := by
       · rw [whole, eq]
         exact lengthLe mv.owner.under
       · have := lengthLe (chain inside mv.owner.under)
-        rw [whole, eq] at this
-        simp at this
+        rw [whole, eq, List.length_append, List.length_singleton] at this
+        omega
     have shorter' : ¬ z <+: e'.origin := by
       intro h
       have := lengthLe h
-      rw [edge] at this
-      simp at this
+      rw [edge, List.length_append, List.length_singleton] at this
+      omega
     cases is : y.member with
     | false =>
       have ne : z ≠ [] := by rw [edge]; simp
