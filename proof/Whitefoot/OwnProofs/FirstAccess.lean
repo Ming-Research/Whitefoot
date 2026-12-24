@@ -2,22 +2,27 @@ import Whitefoot.StopStatements
 import Whitefoot.OwnProofs.DistinctReleases
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.FormedFit
+import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.TransferArguments
 
 /-!
-# No row is stuck at its first access (part L4)
+# The first access of an event is defined (part L4)
 
-The frame invariant gives the store at the start of a row, so it decides the
-first access of any row, completed or not. The row attempts its node's first
-access (`RowsAttemptTheirNode`), and that access is one of five (`First`,
+The first access of an event that is no transfer is one of four (`First`,
 `first_of_event`): a write of a whole binding; a read of the reference variable
 a place goes through, which is valid; a read of the binding a subscript was
-captured from, which is live; an access of a place rooted at a live binding or
-a constant, or of a descriptor word on its path; or a transfer's take of its
-first argument, which the self-tail call before it left
-(`TransferArguments.prepared`). Each is defined in a store the frame agrees
-with (`firstAccessesDefined`).
+captured from, which is live; or an access of a place rooted at a live binding
+or a constant, or of a descriptor word on its path. Each is defined in a store
+that holds what the analysis says before the event (`RowPart.Ready`,
+`first_defined`), so wherever the accesses of the events before it are made,
+given what the store holds at an event boundary (`first_at_boundary`).
+
+The frame invariant says what the store holds at the start of a row, so it
+decides the first access of any row, completed or not
+(`firstAccessesDefined`), a transfer's included: a transfer's takes its first
+argument, which the self-tail call before it left
+(`TransferArguments.prepared`).
 -/
 
 namespace Kernel
@@ -751,16 +756,16 @@ theorem exits_quiet : ∀ (es : List (Ev Ty)) (a : AState Ty) (k : Nat), (∀ e 
     rfl
 
 /-- The first access of a node is an event's, judged in the state on entry to
-the node. -/
+the node, and no event before it makes one. -/
 theorem first_event : ∀ (es : List (Ev Ty)) (k : Nat), (nodeAccessesFrom c k a es).head? = some sa →
     (es.dropLast.all fun e => !e.endsStep) = true → tailCallEnds es = true →
     ∃ pre e post i, es = pre ++ e :: post ∧ pre.foldl (fun s e => (evStep c s e).1) a = a ∧
-      (evAccesses c a i e).head? = some sa
+      (evAccesses c a i e).head? = some sa ∧ nodeAccessesFrom c k a pre = [] ∧ i = k + pre.length
   | [], _, h, _, _ => by cases h
   | e :: es, k, h, goes, ends => by
     rw [nodeAccessesFrom] at h
     rcases head_append h with h | ⟨quiet, h⟩
-    · exact ⟨[], e, es, k, rfl, rfl, h⟩
+    · exact ⟨[], e, es, k, rfl, rfl, h, rfl, rfl⟩
     cases es with
     | nil => cases h
     | cons x es =>
@@ -772,8 +777,10 @@ theorem first_event : ∀ (es : List (Ev Ty)) (k : Nat), (nodeAccessesFrom c k a
       | false =>
         have same := quiet_step quiet goes.1 tail
         rw [same] at h
-        obtain ⟨pre, y, post, i, eq, fold, here⟩ := first_event (x :: es) (k + 1) h goes.2 (ends_rest ends tail)
-        exact ⟨e :: pre, y, post, i, by rw [eq]; rfl, by rw [List.foldl_cons, same]; exact fold, here⟩
+        obtain ⟨pre, y, post, i, eq, fold, here, none_, index⟩ :=
+          first_event (x :: es) (k + 1) h goes.2 (ends_rest ends tail)
+        exact ⟨e :: pre, y, post, i, by rw [eq]; rfl, by rw [List.foldl_cons, same]; exact fold, here,
+          by rw [nodeAccessesFrom, quiet, same, none_]; rfl, by rw [index, List.length_cons]; omega⟩
 
 end Static
 
@@ -822,18 +829,18 @@ theorem word_there {q : Place} {S : Ty} {i : Nat} (good : FormedFit.Good tc s rt
 /-- A place resolved from a root that is there, at the type written, exists
 under that root and holds a value. -/
 theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act : ActId} {p : RPlace Ty}
-    {q0 W : Place} {sel : Sel} {acc : Access} (at_ : acc.place = W)
-    (through : holderOf c p = none) (parts : namesPart p = false)
-    (start : rootSel (formationStore s s act p.root) act p.root = some (.one q0))
+    {q0 W : Place} {sel : Sel} {acc : Access} {entry : Store} {refs : List (String × Option Sel)}
+    (at_ : acc.place = W) (through : holderOf c p = none) (parts : namesPart p = false)
+    (start : rootSel (formationStore entry s act p.root) act p.root = some (.one q0))
     (good : .deref ∉ p.steps → FormedFit.Good tc s rt [] q0)
-    (fresh : RowEdit.fresh c val s s rt act [] p = some sel) (mem : W ∈ sel.places)
+    (fresh : RowEdit.fresh c val entry s rt act refs p = some sel) (mem : W ∈ sel.places)
     (typed : RowEdit.editTyped c s rt acc p = true) :
     W.root = q0.root ∧ s.placeExists W = true ∧ s.holds W = true := by
   subst cells
   unfold RowEdit.fresh at fresh
   rw [RowTail.resolve_split] at fresh
   have written : (writtenSteps c p).2 = p.steps := by simp [writtenSteps, through]
-  have begin_ : RowTail.startSel c (formationStore s s act p.root) act [] p = some (.one q0) := by
+  have begin_ : RowTail.startSel c (formationStore entry s act p.root) act refs p = some (.one q0) := by
     simp only [RowTail.startSel, through]
     exact start
   rw [written, begin_] at fresh
@@ -898,41 +905,20 @@ end FirstAccess
 
 /-! ## The theorem -/
 
-/-- Whether what row `row` does first is defined in store `s`: an access goes
-on, and a reason the row gives is none of chapter 7's. -/
-def Row.StartsDefined {P : Type} (r : StrandReach) (row : Row P) (s : Store) : Prop :=
-  match row.attempt r with
-  | .access a _ => ∃ added next t, RowAdvance r row s a added next t
-  | .outside why => stuckOwner why ≠ some .ownership
-  | .finish => True
-
-/-- OWN-1, OWN-17, REF-2 and FN-10: in a race-free execution of code that
-realizes an accepted program and attempts what its nodes do, no row of a
-running frame is stuck at its first access, a transfer's included, where the
-objects atomic statements hold have lived up to its machine
-(`reached_of_realizes`). It is the part of `RowStopsExcluded` that the frame
+/-- OWN-1, OWN-17, REF-2 and FN-10: in a realized run whose rows attempt what
+their nodes do, no row of a running frame is stuck at its first access, a
+transfer's included. It is the part of `RowStopsExcluded` that the frame
 invariant alone gives. -/
 def FirstAccessesDefined : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
-    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
-    ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val →
-    constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true →
-    RaceFreeRuns R.code R.env → RowsAttemptTheirNode R → transfersFollowTailCalls R.prog = true →
-    programPlacesNamed R.tc R.pr R.prog = true →
-    ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame R.code R.env m s st f →
-      StatementObjectsLiveTo R.code R.env m → (Code.rowAt R.code f.point f.act).StartsDefined st.reach m.store
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P), R.premises m → RowsAttemptTheirNode R →
+    transfersFollowTailCalls R.prog = true → programPlacesNamed R.tc R.pr R.prog = true →
+    RunningFrame R.code R.env m s st f → (Code.rowAt R.code f.point f.act).StartsDefined st.reach m.store
 
 namespace FirstAccess
 
 section Run
 variable {P : Type} {r : StrandReach} {row : Row P} {s : Store} {acc : Access} {v : Option Held}
-
-/-- A check of a whole row holds at its start. -/
-theorem attempts_start {check : Row P → Store → List RowEvent → Bool} (h : row.attemptsAll r check s [] = true) :
-    check row s [] = true := by
-  cases row <;> simp only [Row.attemptsAll] at h <;> first
-    | exact h
-    | exact (Bool.and_eq_true_iff.mp h).1
 
 /-- An access at a place that is there, and that its root admits, goes on. -/
 theorem goes_on (starts : row.attempt r = .access acc v) (plain : acc.claim = false)
@@ -985,22 +971,8 @@ theorem binding_there {act : ActId} (alive : act ∈ s.acts) (x : String) :
 
 end Run
 
-section Frame
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
-  {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
-
-omit [Code C P] in
-/-- A live binding of a running frame fits its declared type. -/
-theorem live_fit (agree : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true)
-    {x : String} (live : x ∈ a.live) {t : Ty} (decl : b.decl? x = some (t, .own)) :
-    holdsFitExcept R.tc m.store t (Place.binding f.act x) [] = true := by
-  unfold frameAgrees fitsIn liveFit at agree
-  simp only [Bool.and_eq_true, List.all_eq_true] at agree
-  have here := agree.1.1.1.1.1 x live
-  simpa only [decl] using here
-
-omit [DecidableEq Ty] in
-theorem own_decl {b : Body Ty} {x : String} (own : b.isOwn x = true) : ∃ t, b.decl? x = some (t, .own) := by
+theorem own_decl {Ty : Type} {b : Body Ty} {x : String} (own : b.isOwn x = true) :
+    ∃ t, b.decl? x = some (t, .own) := by
   unfold Body.isOwn at own
   cases hd : b.decl? x with
   | none => simp [hd] at own
@@ -1009,12 +981,35 @@ theorem own_decl {b : Body Ty} {x : String} (own : b.isOwn x = true) : ∃ t, b.
     simp [hd] at own
     exact ⟨t, by rw [own]⟩
 
+/-- A live own-mode binding fits its declared type. -/
+theorem live_fit {Ty : Type} {tc : TypeCells Ty} {s : Store} {b : Body Ty} {act : ActId} {a : AState Ty}
+    (fits : liveFit tc s b act [] a = true) {x : String} (live : x ∈ a.live) {t : Ty}
+    (decl : b.decl? x = some (t, .own)) : holdsFitExcept tc s t (Place.binding act x) [] = true := by
+  unfold liveFit at fits
+  have here := List.all_eq_true.mp fits x live
+  simpa only [decl] using here
+
+/-- The place of an access whose static access is of a whole binding. -/
+theorem at_binding {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
+    {dests : List Place} {acc : Access} {sa : SAccess Ty}
+    (matched : accessMatches tc val entry now act dests acc sa = true) {x : String}
+    (locs : sa.locs = [bindingLoc x]) : acc.place = Place.binding act x := by
+  simp only [accessMatches, Bool.and_eq_true] at matched
+  have located := matched.2
+  rw [locs] at located
+  simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at located
+  exact RowTail.bindingLoc_place located.1
+
+section Frame
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+  {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty}
+
 omit [DecidableEq Ty] in
 /-- A root of a running frame's own binding has a type only where the body
 declares it own. -/
 theorem decl_of_type (run : RunningFrame R.code R.env m s st f) (point : R.nodeOf f.point = some (fn, j))
-    (body : R.prog[fn]? = some b) {x : String} {t : Ty}
-    (ty : R.rootTy st.frames m.store (.binding f.act x) = some t) : b.decl? x = some (t, .own) := by
+    (body : R.prog[fn]? = some b) {u : Store} {x : String} {t : Ty}
+    (ty : R.rootTy st.frames u (.binding f.act x) = some t) : b.decl? x = some (t, .own) := by
   obtain ⟨rest, stack⟩ := run.2.2.2.2.2
   simp only [Realized.rootTy, stackRootTy, stack, List.find?_cons, beq_self_eq_true, point, body, Option.bind_some] at ty
   cases hd : b.decl? x with
@@ -1031,176 +1026,283 @@ end Frame
 
 end FirstAccess
 
-open FirstAccess in
-theorem firstAccessesDefined (frames : FramesAgree) : FirstAccessesDefined := by
-  intro C P Ty _ _ R real holds consts free attempt transfers named m s st f run live
-  have all : R.ReachableFrames := by
-    intro u reach
-    exact frames C P Ty R u ⟨real, holds, reach.2.2.1, ExitHistory.recording reach, free u reach.2.2.1, consts,
-      reach.2.2.2.2⟩
-  have reach : R.Reached m := ⟨real, holds, run.1, consts, live⟩
-  have premises : R.premises m := ⟨real, holds, run.1, ExitHistory.recording reach, free m run.1, consts, live⟩
-  obtain ⟨fn, j, point, _⟩ := realizes_at real run
-  have runs : R.runs m st f fn j := ⟨premises, ⟨s, run⟩, point⟩
-  obtain ⟨c, a, node, here⟩ := nodeAt_running runs
-  have check := attempts_start (attempt m s st f fn j c a node run point here)
-  have form := nodeFormed_of_programFormed real.2.1 here
-  have law : LawfulCells R.tc := real.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  obtain ⟨b, body, input, atNode, rfl⟩ := nodeAt?_some here
-  have state : R.stateAt fn j = some a := Realized.stateAt_of body input
-  have agree := frameAgrees_running frames runs body state
-  have prepared := TransferArguments.prepared all transfers reach run
+/-! ## The first access of an event -/
+
+namespace RowPart
+
+open FirstAccess
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPart C P Ty}
+
+/-- What an event's first access reads of the store at the cut, where the
+analysis's state before the event is `a`: the activation exists, each live
+binding holds a value of its type's shape, and each reference variable `a`
+holds valid holds a reference. -/
+structure Ready (d : RowPart C P Ty) (a : AState Ty) : Prop where
+  active : d.f.act ∈ d.store.acts
+  live : liveFit d.R.tc d.store d.b d.f.act [] a = true
+  own : ∀ x ∈ a.live, d.b.isOwn x = true
+  held : ∀ x, FirstEvent.Valid a.holders x → (d.store.root? (.binding d.f.act x)).isSome = true
+
+/-- A running frame's activation exists at every cut of its row. -/
+theorem active (d : RowPart C P Ty) (transfers : transfersFollowTailCalls d.R.prog = true) :
+    d.f.act ∈ d.store.acts := by
+  have all : d.R.ReachableFrames := fun u reach => (allAgree_of_agreeing returnAgrees d.R u reach).agree
+  rw [d.acts]
+  exact (TransferArguments.prepared all transfers d.reached d.running).1
+
+/-- What the store holds at a boundary readies the next event. -/
+theorem Boundary.ready {pre : List (Ev Ty)} (h : d.Boundary pre)
+    (transfers : transfersFollowTailCalls d.R.prog = true) (ordinary : d.node.transfers = false)
+    (inside : pre <+: d.node.evs) : d.Ready (d.after pre) where
+  active := d.active transfers
+  live := h.live
+  own := (d.inv ordinary inside).own
+  held := fun x ⟨g, found, valid⟩ => by
+    obtain ⟨w, selected, _⟩ := h.held g (List.mem_of_find?_eq_some found) valid
+    have name : g.name = x := by simpa using List.find?_some found
+    rw [← name, (selectedIn_iff.mp selected).1]
+    rfl
+
+/-- An access of a whole binding goes on where the activation exists and the
+binding holds what the access reads. -/
+theorem binding_defined (active : d.f.act ∈ d.store.acts) {acc : Access} {value : Option Held}
+    (starts : d.row.attempt d.st.reach = .access acc value) (plain : acc.claim = false) {x : String}
+    (there : acc.place = Place.binding d.f.act x)
+    (full : acc.kind ≠ .write → d.store.holds (Place.binding d.f.act x) = true) :
+    ∃ added next t, RowAdvance d.st.reach d.row d.store acc added next t := by
+  refine goes_on starts plain ?_ (fun nw => ?_) (fun _ => ?_) (.inl ⟨d.f.act, x, ?_⟩)
+  · rw [there]; exact binding_there active _
+  · rw [there]; exact full nw
+  · rw [there]; rfl
+  · rw [there]; rfl
+
+/-- What a program's form gives of the places and captured values an event of
+the node names. -/
+theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre post : List (Ev Ty)} {e : Ev Ty}
+    (split : d.node.evs = pre ++ e :: post) :
+    (∀ p ∈ e.places, Named d.context (d.after pre) p) ∧
+      ∀ i ∈ e.captures, ∀ x, d.b.syms.find? (·.1 == i) = some x → x.2 ∈ (d.after pre).live := by
+  have input := Realized.ins_of_stateAt d.body d.state
+  have mem : e ∈ d.node.evs := by rw [split]; simp
+  have typed := callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem
+  have names := RowOwners.evs_check _ named d.body d.atNode input split
+  simp only [Bool.and_eq_true, List.all_eq_true] at names
+  obtain ⟨⟨roots, captured⟩, _⟩ := names
+  have live : ∀ i ∈ e.captures, ∀ x, d.b.syms.find? (·.1 == i) = some x → x.2 ∈ (d.after pre).live := by
+    intro i hi x hx
+    have := captured i hi
+    rw [hx] at this
+    simp at this
+    exact this
+  refine ⟨fun p hp => ⟨typed.2.1 p hp, ?_, ?_⟩, live⟩
+  · have := roots p (List.mem_append_left _ hp)
+    split at this
+    · rename_i x hx
+      exact .inl ⟨x, hx⟩
+    · rename_i x hx
+      exact .inr ⟨x, hx⟩
+    · cases this
+  · intro q hq i hi
+    exact live i (List.mem_append_left _ (List.mem_flatMap.mpr
+      ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨q, hq, hi⟩⟩))
+
+/-- Where the row has made the accesses of the events `pre`, and the store
+readies the next event, that event's first access is defined. -/
+theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre post : List (Ev Ty)} {e : Ev Ty}
+    (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre) (move : e.isTransfer = false)
+    (some_ : evAccesses d.context (d.after pre) pre.length e ≠ []) (ready : d.Ready (d.after pre)) :
+    d.row.StartsDefined d.st.reach d.store := by
+  have law : LawfulCells d.R.tc := d.reached.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have live := ready.live
   unfold Row.StartsDefined
-  unfold attemptRealizes at check
-  simp only [Bool.and_eq_true] at check
-  have next := check.2
-  cases starts : (Code.rowAt R.code f.point f.act).attempt st.reach with
+  cases starts : d.row.attempt d.st.reach with
   | finish => trivial
-  | outside why =>
-    simp only [starts] at next
-    simpa using next
+  | outside why => exact d.outside starts
   | access acc value =>
-    simp only [starts, Bool.and_eq_true, Bool.not_eq_true'] at next ⊢
-    obtain ⟨plain, next⟩ := next
-    obtain ⟨sa, first, fits⟩ := any_witness next
-    simp only [Bool.and_eq_true] at fits
-    obtain ⟨⟨matched, held⟩, _⟩ := fits
-    have first : (nodeAccesses (ctxAt R.tc (R.pr fn) b j) a node.evs).head? = some sa := by
-      rw [List.head?_eq_getElem?]
-      exact first
-    unfold nodeFormed at form
-    simp only [Bool.and_eq_true] at form
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨goes, _⟩, ends⟩, _⟩, _⟩, _⟩, _⟩, _⟩, alone⟩, _⟩, owned⟩ := form
-    simp only [accessMatches, Bool.and_eq_true] at matched
-    obtain ⟨⟨⟨kind, _⟩, _⟩, located⟩ := matched
-    have kind : acc.kind = sa.kind := beq_iff_eq.mp kind
-    have atBinding : ∀ {x : String}, sa.locs = [bindingLoc x] → acc.place = Place.binding f.act x := by
+    obtain ⟨plain, sa, index, matched, held, _⟩ := d.next starts
+    have head : (evAccesses d.context (d.after pre) pre.length e).head? = some sa := by
+      rw [split, at_.2] at index
+      unfold nodeAccesses at index
+      rw [nodeAccessesFrom_append, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, nodeAccessesFrom,
+        Nat.zero_add] at index
+      cases inside : evAccesses d.context (d.after pre) pre.length e with
+      | nil => exact absurd inside some_
+      | cons x xs =>
+        unfold after at inside
+        rw [inside] at index
+        simpa using index
+    have kind : acc.kind = sa.kind := by
+      have h := matched
+      simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at h
+      exact h.1.1.1
+    have live_holds : ∀ {x : String}, x ∈ (d.after pre).live → d.store.holds (Place.binding d.f.act x) = true := by
       intro x hx
-      rw [hx] at located
-      simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at located
-      exact RowTail.bindingLoc_place located.1
-    have live_holds : ∀ {x : String}, x ∈ a.live → m.store.holds (Place.binding f.act x) = true := by
-      intro x hx
-      obtain ⟨t, decl⟩ := own_decl (List.all_eq_true.mp owned x hx)
-      exact holds_of_holdsFitExcept_nil (live_fit agree hx decl)
-    obtain ⟨pre, e, post, k, split, fold, head⟩ := first_event node.evs 0 first goes ends
-    have mem : e ∈ node.evs := by rw [split]; simp
-    have typed := callsTyped_at real.2.2.2.1 body (List.mem_of_getElem? atNode) mem
+      obtain ⟨t, decl⟩ := own_decl (ready.own x hx)
+      exact holds_of_holdsFitExcept_nil (live_fit live hx decl)
+    have mem : e ∈ d.node.evs := by rw [split]; simp
+    have typed := callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem
+    have cover := d.reached.1.2.2.2.2.2.1
+    unfold rowsCover at cover
+    have rows := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp cover).2 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) split
+    obtain ⟨places, syms⟩ := named_at named split
+    have shape : First d.context (d.after pre) sa := by
+      refine first_of_event (prog := d.R.prog) (fn := d.fn) move (d.clean split) typed.1 places
+        (fun p f args ws eq x hx => ?_) syms head
+      subst eq
+      obtain ⟨root, steps⟩ := p
+      subst hx
+      have under := (Bool.and_eq_true_iff.mp rows).2
+      have path : ∀ a : AState Ty, resolve a ⟨.constant x, steps⟩ = [.path ⟨.constant x, steps⟩] := by
+        intro a
+        cases steps <;> rfl
+      simp only [path] at under
+      simp [underRow, Loc.root] at under
+    have bound : ∀ {x : String}, acc.place = Place.binding d.f.act x →
+        (acc.kind ≠ .write → d.store.holds (Place.binding d.f.act x) = true) →
+        ∃ added next t, RowAdvance d.st.reach d.row d.store acc added next t :=
+      fun there full => binding_defined ready.active starts plain there full
+    cases shape with
+    | write x => exact bound (at_binding matched rfl) (fun nw => absurd kind nw)
+    | whole x locs =>
+      refine bound (x := x) ?_ (fun nw => absurd kind nw)
+      simp only [accessHeld] at held
+      split at held
+      · rename_i sel fresh
+        have eq : sel = .one (Place.binding d.f.act x) := by
+          simpa [RowEdit.fresh, resolvePlaceWith, wholeOf, rootSel, eq_comm] using fresh
+        subst eq
+        exact List.mem_singleton.mp (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp held).1)
+      · cases held
+    | @held x valid =>
+      refine bound (at_binding matched rfl) (fun _ => ?_)
+      obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (ready.held x valid)
+      simp [Store.holds, Store.get?, Place.binding, root]
+    | live alive => exact bound (at_binding matched rfl) (fun _ => live_holds alive)
+    | @at_ kind' locs mark p nw through parts owner root =>
+      have nw' : acc.kind ≠ .write := by rw [kind]; exact nw
+      simp only [accessHeld] at held
+      split at held
+      · rename_i sel fresh
+        simp only [Bool.and_eq_true] at held
+        have inside : acc.place ∈ sel.places := List.contains_iff_mem.mp held.1
+        rcases root with ⟨x, hx⟩ | ⟨x, hx, rd⟩
+        · have start : rootSel (formationStore d.m.store d.store d.f.act p.root) d.f.act p.root =
+              some (.one (Place.binding d.f.act x)) := by rw [hx]; rfl
+          have there := place_there law rfl rfl through parts start (fun plainSteps => ?_) fresh inside held.2
+          · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
+              (.inl ⟨d.f.act, x, there.1⟩)
+          · intro u hu
+            have ty : d.R.rootTy d.st.frames d.store (.binding d.f.act x) = some u := by
+              simpa [Realized.rootTy, RowEdit.addressTy, RowEdit.route, Place.binding] using hu
+            have decl := decl_of_type d.running d.point d.body ty
+            have own : ownRoot d.context p = some x := by
+              simp [ownRoot, hx, context, ctxAt, Body.isOwn, decl, plainSteps]
+            exact ⟨binding_there ready.active _, live_fit live (owner plainSteps x own) decl⟩
+        · have start : rootSel (formationStore d.m.store d.store d.f.act p.root) d.f.act p.root =
+              some (.one ⟨.constant x, []⟩) := by rw [hx]; rfl
+          have there := place_there law rfl rfl through parts start (fun _ => ?_) fresh inside held.2
+          · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
+              (.inr ⟨x, there.1, kind.trans rd⟩)
+          · intro u hu
+            have ty : d.R.rootTy d.st.frames d.store (.constant x) = some u := by
+              simpa [Realized.rootTy, RowEdit.addressTy, RowEdit.route] using hu
+            exact ⟨rfl, d.constant_fit ty⟩
+      · cases held
+
+/-- The same given what the store holds at the boundary. -/
+theorem first_at_boundary (transfers : transfersFollowTailCalls d.R.prog = true)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) (ordinary : d.node.transfers = false)
+    {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre)
+    (some_ : evAccesses d.context (d.after pre) pre.length e ≠ []) (boundary : d.Boundary pre) :
+    d.row.StartsDefined d.st.reach d.store := by
+  refine first_defined named split at_ ?_ some_ (boundary.ready transfers ordinary at_.1)
+  unfold Node.transfers at ordinary
+  simpa using List.any_eq_false.mp ordinary e (by rw [split]; simp)
+
+/-- A reference variable valid on entry to the node holds a reference in the
+store the row starts from. -/
+theorem holder_at_start (d : RowPart C P Ty) {x : String} (valid : FirstEvent.Valid d.input.holders x) :
+    ∃ v, d.m.store.root? (.binding d.f.act x) = some v := by
+  obtain ⟨g, found, ok⟩ := valid
+  obtain ⟨v, _, root, _⟩ := holder_of_frameAgrees d.agrees (List.mem_of_find?_eq_some found) ok
+  have name : g.name = x := by simpa using List.find?_some found
+  exact ⟨v, name ▸ root⟩
+
+/-- A row that has made no access goes on. -/
+theorem start_defined (d : RowPart C P Ty) (transfers : transfersFollowTailCalls d.R.prog = true)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) (none_ : d.made = 0) :
+    d.row.StartsDefined d.st.reach d.store := by
+  have start : d.m.store = d.store ∧ [] = d.events :=
+    RowPrefix.same_cut d.f.point .entry d.path (show 0 = d.made from none_.symm)
+  have all : d.R.ReachableFrames := fun u reach => (allAgree_of_agreeing returnAgrees d.R u reach).agree
+  have prepared := TransferArguments.prepared all transfers d.reached d.running
+  have formed := d.formed
+  unfold nodeFormed at formed
+  simp only [Bool.and_eq_true] at formed
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨goes, _⟩, ends⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, owned⟩ := formed
+  cases starts : d.row.attempt d.st.reach with
+  | finish => simp only [Row.StartsDefined, starts]
+  | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
+  | access acc value =>
+    obtain ⟨plain, sa, index, matched, _, _⟩ := d.next starts
+    rw [none_, ← List.head?_eq_getElem?] at index
+    obtain ⟨pre, e, post, k, split, fold, head, quiet, count⟩ := first_event d.node.evs 0 index goes ends
+    rw [Nat.zero_add] at count
+    subst count
+    have mem : e ∈ d.node.evs := by rw [split]; simp
     cases moves : e.isTransfer with
     | true =>
       cases e <;> try contradiction
       rename_i callee n
-      have count : n = b.params.length := by
+      have typed := callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem
+      have arity : n = d.b.params.length := by
         have := typed.1
         simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at this
         exact this.2
-      have trans : TransferArguments.Transfers b j :=
-        ⟨node, atNode, List.any_eq_true.mpr ⟨_, mem, rfl⟩⟩
+      have trans : TransferArguments.Transfers d.b d.j :=
+        ⟨d.node, d.atNode, List.any_eq_true.mpr ⟨_, mem, rfl⟩⟩
       cases n with
       | zero => cases head
       | succ n =>
         simp only [evAccesses, List.range_succ_eq_map, List.flatMap_cons, List.cons_append, List.head?_cons,
           Option.some.injEq] at head
         subst head
-        have there := atBinding rfl
-        have full := prepared.2 fn j b point body trans 0 (by omega)
-        refine goes_on starts plain ?_ (fun _ => ?_) (fun w => ?_) (.inl ⟨f.act, tempName "arg" 0, ?_⟩)
-        · rw [there]; exact binding_there prepared.1 _
-        · rw [there]; exact full
-        · rw [kind] at w; cases w
-        · rw [there]; rfl
+        have full := prepared.2 d.fn d.j d.b d.point d.body trans 0 (by omega)
+        rw [start.1] at full
+        simp only [Row.StartsDefined, starts]
+        exact binding_defined (start.1 ▸ prepared.1) starts plain (at_binding matched rfl) (fun _ => full)
     | false =>
-      have accept := running_event_not_rejected runs body atNode state pre e post split
-      have names := RowOwners.evs_check _ named body atNode input split
-      simp only [fold] at accept names
-      simp only [Bool.and_eq_true, List.all_eq_true] at names
-      obtain ⟨⟨roots, captured⟩, _⟩ := names
-      have cover := real.2.2.2.2.2.1
-      unfold rowsCover at cover
-      have rows := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp cover).2 body atNode input split
-      simp only [fold] at rows
-      have symsLive : ∀ i ∈ e.captures, ∀ x, b.syms.find? (·.1 == i) = some x → x.2 ∈ a.live := by
-        intro i hi x hx
-        have := captured i hi
-        rw [hx] at this
-        simpa using this
-      have shape : First (ctxAt R.tc (R.pr fn) b j) a sa := by
-        refine first_of_event (prog := R.prog) (fn := fn) moves accept typed.1 (fun p hp => ⟨typed.2.1 p hp, ?_, ?_⟩)
-          (fun p f args ws eq x hx => ?_) symsLive head
-        · have := roots p (List.mem_append_left _ hp)
-          split at this
-          · rename_i x hx
-            exact .inl ⟨x, hx⟩
-          · rename_i x hx
-            exact .inr ⟨x, hx⟩
-          · cases this
-        · intro q hq i hi
-          exact symsLive i (List.mem_append_left _ (List.mem_flatMap.mpr ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨q, hq, hi⟩⟩))
-        · subst eq
-          obtain ⟨root, steps⟩ := p
-          subst hx
-          have under := (Bool.and_eq_true_iff.mp rows).2
-          have path : resolve a ⟨.constant x, steps⟩ = [.path ⟨.constant x, steps⟩] := by cases steps <;> rfl
-          simp only [path] at under
-          simp [underRow, Loc.root] at under
-      have bound : ∀ {x : String}, acc.place = Place.binding f.act x →
-          (acc.kind ≠ .write → m.store.holds (Place.binding f.act x) = true) →
-          ∃ added next t, RowAdvance st.reach (Code.rowAt R.code f.point f.act) m.store acc added next t := by
-        intro x there full
-        refine goes_on starts plain ?_ (fun nw => ?_) (fun _ => ?_) (.inl ⟨f.act, x, ?_⟩)
-        · rw [there]; exact binding_there prepared.1 _
-        · rw [there]; exact full nw
-        · rw [there]; rfl
-        · rw [there]; rfl
-      cases shape with
-      | write x => exact bound (atBinding rfl) (fun nw => absurd kind nw)
-      | whole x locs =>
-        refine bound (x := x) ?_ (fun nw => absurd kind nw)
-        simp only [accessHeld] at held
-        split at held
-        · rename_i sel fresh
-          have eq : sel = .one (Place.binding f.act x) := by
-            simpa [RowEdit.fresh, resolvePlaceWith, wholeOf, rootSel, eq_comm] using fresh
-          subst eq
-          exact List.mem_singleton.mp (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp held).1)
-        · cases held
-      | @held x valid =>
-        refine bound (atBinding rfl) (fun _ => ?_)
-        obtain ⟨g, found, ok⟩ := valid
-        obtain ⟨v, _, root, _⟩ := holder_of_frameAgrees agree (List.mem_of_find?_eq_some found) ok
-        have name : g.name = x := by simpa using List.find?_some found
-        rw [name] at root
-        simp [Store.holds, Store.get?, Place.binding, root]
-      | live alive => exact bound (atBinding rfl) (fun _ => live_holds alive)
-      | @at_ kind' locs mark p nw through parts owner root =>
-        have nw' : acc.kind ≠ .write := by rw [kind]; exact nw
-        simp only [accessHeld] at held
-        split at held
-        · rename_i sel fresh
-          simp only [Bool.and_eq_true] at held
-          have inside : acc.place ∈ sel.places := List.contains_iff_mem.mp held.1
-          rcases root with ⟨x, hx⟩ | ⟨x, hx, rd⟩
-          · have start : rootSel (formationStore m.store m.store f.act p.root) f.act p.root =
-                some (.one (Place.binding f.act x)) := by rw [hx]; rfl
-            have there := place_there law rfl rfl through parts start (fun plainSteps => ?_) fresh inside held.2
-            · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
-                (.inl ⟨f.act, x, there.1⟩)
-            · intro u hu
-              have ty : R.rootTy st.frames m.store (.binding f.act x) = some u := by
-                simpa [Realized.rootTy, RowEdit.addressTy, RowEdit.route, Place.binding] using hu
-              have decl := decl_of_type run point body ty
-              have own : ownRoot (ctxAt R.tc (R.pr fn) b j) p = some x := by
-                simp [ownRoot, hx, ctxAt, Body.isOwn, decl, plainSteps]
-              exact ⟨binding_there prepared.1 _, live_fit agree (owner plainSteps x own) decl⟩
-          · have start : rootSel (formationStore m.store m.store f.act p.root) f.act p.root =
-                some (.one ⟨.constant x, []⟩) := by rw [hx]; rfl
-            have there := place_there law rfl rfl through parts start (fun _ => ?_) fresh inside held.2
-            · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
-                (.inr ⟨x, there.1, kind.trans rd⟩)
-            · intro u hu
-              have ty : R.rootTy st.frames m.store (.constant x) = some u := by
-                simpa [Realized.rootTy, RowEdit.addressTy, RowEdit.route] using hu
-              exact ⟨rfl, constantsHeld_fit (constantsHeld_reached consts run.1) ty⟩
-        · cases held
+      have same : d.after pre = d.input := fold
+      refine first_defined named split ⟨⟨_, split.symm⟩, ?_⟩ moves ?_ ?_
+      · rw [none_]
+        unfold nodeAccesses
+        rw [quiet]
+        rfl
+      · rw [same]
+        intro e
+        rw [e] at head
+        cases head
+      · rw [same]
+        have agree := d.agrees
+        have live := agree
+        unfold frameAgrees fitsIn at live
+        simp only [Bool.and_eq_true] at live
+        exact {
+          active := start.1 ▸ prepared.1
+          live := start.1 ▸ live.1.1.1.1.1
+          own := fun x hx => List.all_eq_true.mp owned x hx
+          held := fun x valid => by
+            obtain ⟨v, root⟩ := d.holder_at_start valid
+            rw [← start.1, root]
+            rfl }
+
+end RowPart
+
+theorem firstAccessesDefined : FirstAccessesDefined := by
+  intro C P Ty _ _ R m s st f premises attempt transfers named run
+  have reached := Realized.reached_of_premises premises
+  obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reached run
+  exact (RowPart.ofPrefix reached attempt run point body atNode state .entry).start_defined transfers named rfl
 
 end Kernel
