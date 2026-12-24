@@ -95,7 +95,7 @@ theorem walk_fields {idx : String → Option Int} : ∀ (path : SPath) (w : Owne
           rw [Bool.and_eq_true] at hr
           cases List.isEmpty_iff.1 hr.1
           cases h
-          refine ⟨[i], _, [], ?_, rfl, fun _ => rfl⟩
+          refine ⟨[i], el, [], ?_, rfl, fun _ => rfl⟩
           show fieldsAt σ ty [f] = _
           simp only [fieldsAt, hf, Option.map_some]
         · cases h
