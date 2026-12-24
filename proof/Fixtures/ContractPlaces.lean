@@ -91,6 +91,14 @@ private def length : Clause := .requires [.binder "p", .lit "^", .lit ".len", .l
 #guard acceptedBoth (paged [.lit "pure"] [pages]) (paged [.lit "pure"] [length])
 #guard refusedBoth "parameter 0.len" (paged [.lit "reads", .binder "p", .lit ".cap"] []) (paged [.lit "pure"] [pages])
 
+-- The length of a range reference is captured where the reference is formed, so
+-- no formal names it; the length of the storage itself is a place.
+private def lengthOf (ty : TyW) (cs : List Clause) : FnSigW :=
+  { params := [refTo "p" ty], results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"], clauses := cs }
+#guard acceptedBoth (lengthOf (.run :: tyP "u64") []) (lengthOf (.run :: tyP "u64") [length])
+#guard acceptedBoth (lengthOf (tyN "Run" [tyP "u64"]) []) (lengthOf (tyN "Run" [tyP "u64"]) [length])
+#guard refusedBoth "parameter 0.len" (lengthOf (tyN "Paged" [tyP "u64"]) []) (lengthOf (tyN "Paged" [tyP "u64"]) [length])
+
 -- A generic binder is the argument it stands for, and a constant's name is one
 -- constant in one file.
 private def atIndex (t : STok) : Clause :=

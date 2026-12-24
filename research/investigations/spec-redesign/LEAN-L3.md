@@ -8544,7 +8544,11 @@ draft in these cases and admits nothing the draft refuses:
   files among them;
 - a clause of the actual on a place that only a type invariant of the formal's
   parameter names, as `ensures p^.lo == entry(p)^.lo` where `p`'s type has the
-  invariant `p.lo <= p.hi`: `contractPlaces` reads the written clauses alone.
+  invariant `p.lo <= p.hi`: `contractPlaces` reads the written clauses alone;
+- a measure that its type gives as constant, as `p^.items[i].cap` of a
+  `Slots<T, 4>`: a written place carries no type, and part L6's `footprint`
+  keeps such a read for the same reason. Both leave out the captured length of
+  a range-reference parameter.
 
 ## Cost of visiting instances
 

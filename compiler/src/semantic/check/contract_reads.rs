@@ -3,6 +3,7 @@
 //! runtime effect, reference invalidation or caller fact depends on these.
 
 use super::requires::{ExpandedClauseDatum, ExpandedClauseExpression};
+use super::types::SelectedPlaceType;
 use super::*;
 use crate::semantic::{RelationPlace, SemanticUnsupported};
 use crate::semantic::kernel::number::Num;
@@ -234,7 +235,13 @@ impl Checker<'_, '_> {
                 &mut reads,
             );
         }
-        Ok(reads)
+        let mut stored = Vec::with_capacity(reads.len());
+        for read in reads {
+            if !self.types.reads_fixed_measure(signature, &read)? {
+                stored.push(read);
+            }
+        }
+        Ok(stored)
     }
 
     /// The reads of a clause only the new formation formed: each its relation
@@ -463,6 +470,52 @@ impl Checker<'_, '_> {
         } else {
             GoalProjection::FormalPlaceSubscript { ordinal, place, ty }
         })))
+    }
+}
+
+impl TypeContext<'_> {
+    /// [EFF-5] whether `read` is of a measure that no write changes: the length
+    /// of a range-reference parameter, which its formation captured [REF-4], or
+    /// one the measured type fixes as a constant [MSR-2]. Such a read observes
+    /// no place, so it is none of the footprint's.
+    fn reads_fixed_measure(
+        &self,
+        signature: &FunctionSignature,
+        read: &ContractReadPath,
+    ) -> Result<bool, CheckStop> {
+        let Some((ContractReadStep::Row(CheckedEffectStep::Measure(measure)), above)) = read.steps.split_last()
+        else {
+            return Ok(false);
+        };
+        let parameter = signature
+            .parameters
+            .iter()
+            .find(|parameter| parameter.declaration == read.root)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        if parameter.mode.is_range() && above.is_empty() {
+            return Ok(*measure == CheckedMeasure::Length);
+        }
+        let mut selected = SelectedPlaceType::referent(parameter);
+        for step in above {
+            selected = match step {
+                ContractReadStep::Row(step) => self.effect_step_selected(selected, *step)?,
+                ContractReadStep::Captured(PlaceStep::Index(_))
+                | ContractReadStep::Projected(GoalProjection::FormalPlaceSubscript { .. })
+                | ContractReadStep::Computed(..) => self.effect_selected_position(selected, false)?,
+                ContractReadStep::Captured(PlaceStep::Page(_) | PlaceStep::Range(_))
+                | ContractReadStep::Projected(GoalProjection::FormalPlacePage { .. }) => {
+                    self.effect_selected_position(selected, true)?
+                }
+                _ => return Ok(false),
+            };
+        }
+        Ok(match selected {
+            SelectedPlaceType::Value(CheckedType::Array { .. }) => *measure == CheckedMeasure::Length,
+            SelectedPlaceType::Value(CheckedType::Window {
+                capacity: Some(_), ..
+            }) => *measure == CheckedMeasure::Capacity,
+            _ => false,
+        })
     }
 }
 

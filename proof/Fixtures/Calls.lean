@@ -584,6 +584,19 @@ def relArgs (a b : String) : List CallArg := [.ref [loc a], .ref [loc b], .byVal
 #guard (footprint (relCallee [] [relEns]) (relArgs "x" "y")).map (·.access.path) ==
   [loc "y" [.field "items"]]
 
+/-- `requires b.len <= 4`. -/
+def relLen : RelClause :=
+  RelClause.ofRequires emptyBlock ["i"] (.rel (.cmp .le (.measure (.deref (.name "b")) "len") (.lit 64 false 4)))
+/-- `relCallee` with `b` of parameter mode `m`. -/
+def lengthCallee (m : PassMode) : Boundary FTy RelClause :=
+  { relCallee [relLen] [] with params := [refP "a" .u8, { refP "b" .u8 with mode := m }, valP "i"] }
+
+-- EFF-5: eff5-pos-captured-and-constant-measures-need-no-name. The length of a
+-- range reference was captured where the reference was formed, so its read
+-- joins no comparison; the length of the storage itself does.
+#guard (footprint (lengthCallee .rangeRef) (relArgs "x" "y")).isEmpty
+#guard (footprint (lengthCallee .ref) (relArgs "x" "y")).map (·.access.path) == [loc "y" [.measure "len"]]
+
 /-- The fixture types in part L7's probe setting. -/
 def relTy : FTy → RelProbe.setting.Ty
   | .u8 => RelProbe.T.int 8 false

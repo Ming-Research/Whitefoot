@@ -40,6 +40,16 @@ def keepOrWiden : List FootStep → List RStep
        | other => other) :: keepOrWiden rest
     else []
 
+-- spec EFF-5 559dec814f64a7dd
+/-- Whether a contract read is of the length of a parameter of either
+range-reference kind, which the reference's formation captured [REF-4], so
+that no write changes it and the read is of no place. A measure that the
+measured type gives as constant stays in the footprint, since a read carries
+no type here: a call is then refused where the draft admits it, and none is
+admitted that the draft refuses. -/
+def FootRead.isCapturedLength (params : List (BoundaryParam T)) (r : FootRead) : Bool :=
+  r.steps == [.plain (.measure "len")] && params.any fun p => p.name == r.param && p.mode == .rangeRef
+
 -- spec EFF-5 ab17dd8755b9880a
 -- spec EFF-5 50e0fbafbfe29966
 /-- The callee's contract-read footprint at a call: every place its
@@ -51,7 +61,7 @@ exactness, reference invalidation, the caller's facts and scheduling use the
 call's accesses (`callAccesses`). -/
 def footprint [ContractReads K] (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
   (callee.requires ++ callee.ensures).flatMap fun k =>
-    (ContractReads.reads k).flatMap fun r =>
+    ((ContractReads.reads k).filter fun r => !r.isCapturedLength callee.params).flatMap fun r =>
       match callee.params.findIdx? (·.name == r.param) with
       | none => []
       | some i =>

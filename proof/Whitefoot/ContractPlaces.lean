@@ -143,6 +143,15 @@ def expandedClauses (defs : List (String × List STok)) : List Clause → List (
   | .requires e :: cs => (true, expandAtoms defs e) :: expandedClauses defs cs
   | .ensures e :: cs => (false, expandAtoms defs e) :: expandedClauses defs cs
 
+/-- Whether a place is the length of a parameter of either range-reference kind,
+which the reference's formation captured [REF-4], so that a clause on it reads
+no place [EFF-5]. -/
+def NamedPlace.isCapturedLength (ps : List Param) (p : NamedPlace) : Bool :=
+  p.steps == [[.lit ".len"]] &&
+    match ps[p.param]? with
+    | some q => q.ty.head? == some .run || q.ty.head? == some (.name ⟨.here, ["Run"]⟩ 1)
+    | none => false
+
 /-- The places a contract reads through the reference parameters among `ps`
 [EFF-5], `gens` being the generic binders its clauses may name, each with its
 argument's spelling, and `file` a key of the file that writes them. The type
@@ -153,7 +162,7 @@ lets the formal's invariant name it. -/
 def contractPlaces (ps : List Param) (gens : List (String × String)) (file : String) (cs : List Clause) : List NamedPlace :=
   let refs := (ps.filter (·.kind == "&")).map (·.name)
   (expandedClauses [] cs).flatMap fun (requirement, e) =>
-    (placesIn ps (keptSubscript (gens.map (·.1) ++ ps.map (·.name)) refs requirement) none none e).map
-      (·.positioned ps gens file)
+    ((placesIn ps (keptSubscript (gens.map (·.1) ++ ps.map (·.name)) refs requirement) none none e).filter
+      fun p => !p.isCapturedLength ps).map (·.positioned ps gens file)
 
 end Kernel.Modules
