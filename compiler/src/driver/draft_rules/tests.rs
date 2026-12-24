@@ -10,6 +10,7 @@ mod carried_limit_corners;
 mod changed_places;
 mod computed_values;
 mod constants;
+mod contract_check_corners;
 mod contract_subscript_corners;
 mod contradictory_contracts;
 mod corners;
