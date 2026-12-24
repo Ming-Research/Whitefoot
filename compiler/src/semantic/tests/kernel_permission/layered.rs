@@ -230,7 +230,7 @@ fn a_run_holds_the_statements_that_accumulate_one_cell() {
 fn trial_local_invariant_controls() {
     let bounds = "  requires y <= 100_u64;\n  requires 200_u64 <= cells^.len;\n";
     let cases = [
-        ("invariant only", "", "  let one = below(value: x);\n  invariant small: x < 10_u64;\n", ("let one", "invariant small")),
+        ("invariant only", "", "  let one = below(value: x);\n  invariant small: x < 10_u64;\n  set d^ = 2_u64;\n", ("let one", "invariant small")),
         ("invariant in a branch", "", "  let one = below(value: x);\n  if g {\n    invariant small: x < 10_u64;\n    set d^ = 2_u64;\n  }\n", ("let one", "if g")),
         ("subscript by the invariant", "", "  let one = below(value: x);\n  if g {\n    invariant small: x < 10_u64;\n    set cells^[x] = 1_u64;\n  }\n", ("let one", "if g")),
         ("subscript derived alone", "  requires x < 10_u64;\n", "  let one = below(value: x);\n  if g {\n    invariant small: x < 10_u64;\n    set cells^[x] = 1_u64;\n  }\n", ("let one", "if g")),
