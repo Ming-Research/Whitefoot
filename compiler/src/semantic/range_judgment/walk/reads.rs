@@ -1,4 +1,5 @@
 //! Projected reads and their diagnostic call-path provenance.
+use super::super::super::model::CheckedSegmentSource;
 use super::*;
 
 impl Walker<'_> {
@@ -69,6 +70,115 @@ impl Walker<'_> {
                 Value::Owned(location)
             }
             (other, _) => self.opaque_of(other),
+        }
+    }
+
+    /// The run a segment, `all` or page selection names. `reads_length` says
+    /// whether evaluating it reads the length, which is recorded as an access
+    /// of the base it lies below [RANGE-5, REF-4].
+    pub(super) fn segment_view(
+        &mut self,
+        state: &mut State,
+        carrier: &NodePath,
+        root: &CheckedSegmentSource,
+        segment: &CheckedSegmentSelect,
+        reads_length: bool,
+    ) -> View {
+        let (target, barrier) = match root {
+            CheckedSegmentSource::Storage(root) => {
+                let barrier = Self::root_barrier(state, root.root);
+                let target = self.path_target(state, root.root, &root.path);
+                if reads_length {
+                    self.length_access(state, &target, root.root, carrier);
+                }
+                (target, barrier)
+            }
+            CheckedSegmentSource::Element(place) => {
+                let view = self.range_element_view(state, place);
+                if reads_length {
+                    self.unplaced_view(&view, false, carrier, state);
+                }
+                let target = match &view {
+                    View::Element { .. } => effects::effect_target(&view),
+                    _ => Target::Unknown,
+                };
+                let barrier = match view {
+                    View::Element { barrier, .. } => barrier,
+                    _ => None,
+                };
+                (target, barrier)
+            }
+        };
+        let (CheckedSegmentSelect::One(index) | CheckedSegmentSelect::Page(index)) = segment else {
+            return View::Unknown;
+        };
+        let row = self.int(state, &index.offset);
+        let page = matches!(segment, CheckedSegmentSelect::Page(_));
+        let length = self.target_measure(
+            state,
+            &target,
+            root.ty(),
+            if page {
+                CheckedMeasure::Pages
+            } else {
+                CheckedMeasure::Length
+            },
+        );
+        self.ordinary_bound(state, &index.obligation, &row, length);
+        if page {
+            // OWN-7 deliberately supplies no page/logical-index
+            // arithmetic. Retain the page's logical write footprint
+            // without pretending that page-local reads have an index.
+            return self.unindexed_view(state, target, barrier);
+        }
+        match target {
+            Target::Location(location) => {
+                let location = state.resolve(&location);
+                match state.container(&mut self.world, location, 2) {
+                    Some(container) => {
+                        let generation = state.generation(container);
+                        let length = self
+                            .world
+                            .segment_length(container, generation, row.clone());
+                        View::Run {
+                            container,
+                            prefix: vec![row],
+                            offset: Linear::constant(0),
+                            length,
+                            barrier: None,
+                            projection: Vec::new(),
+                        }
+                    }
+                    None => View::Unknown,
+                }
+            }
+            Target::Element {
+                container,
+                mut indices,
+                projection: Some(mut projection),
+            } => {
+                projection.push(CheckedRangeProjection::Index(indices.len() as u32));
+                indices.push(row);
+                let mut length_path = projection.clone();
+                length_path.push(CheckedRangeProjection::Measure(CheckedMeasure::Length));
+                let version = state.version(&mut self.world, container);
+                let length = self.world.read(
+                    version,
+                    indices.clone(),
+                    length_path,
+                    Some(IntegerType::U64),
+                );
+                projection.push(CheckedRangeProjection::Index(indices.len() as u32));
+                View::Run {
+                    container,
+                    prefix: indices,
+                    offset: Linear::constant(0),
+                    length,
+                    barrier,
+                    projection,
+                }
+            }
+            _ => View::Unknown,
         }
     }
 }

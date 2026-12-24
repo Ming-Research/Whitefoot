@@ -2455,6 +2455,16 @@ impl<'program> Walker<'program> {
             }
             CheckedExpression::RangeMeasure { measure, root } => {
                 let value = match root.formation.as_deref() {
+                    // [MSR-1] A length written of the selected run itself is
+                    // read here, where a reference captured it earlier.
+                    Some(CheckedExpression::BorrowSegment {
+                        carrier,
+                        root,
+                        segment,
+                        ..
+                    }) => Some(Value::Ref(
+                        self.segment_view(state, carrier, root, segment, true),
+                    )),
                     Some(formation) => Some(self.eval(state, formation)),
                     None => state.values.get(&root.binding).cloned(),
                 };
@@ -2536,104 +2546,7 @@ impl<'program> Walker<'program> {
                 ..
             } => {
                 let reads_length = segment.length_read(*forms_reference).is_some();
-                let (target, barrier) = match root {
-                    crate::semantic::CheckedSegmentSource::Storage(root) => {
-                        let barrier = Self::root_barrier(state, root.root);
-                        let target = self.path_target(state, root.root, &root.path);
-                        if reads_length {
-                            self.length_access(state, &target, root.root, carrier);
-                        }
-                        (target, barrier)
-                    }
-                    crate::semantic::CheckedSegmentSource::Element(place) => {
-                        let view = self.range_element_view(state, place);
-                        if reads_length {
-                            self.unplaced_view(&view, false, carrier, state);
-                        }
-                        let target = match &view {
-                            View::Element { .. } => effects::effect_target(&view),
-                            _ => Target::Unknown,
-                        };
-                        let barrier = match view {
-                            View::Element { barrier, .. } => barrier,
-                            _ => None,
-                        };
-                        (target, barrier)
-                    }
-                };
-                let (CheckedSegmentSelect::One(index) | CheckedSegmentSelect::Page(index)) =
-                    segment
-                else {
-                    return Value::Ref(View::Unknown);
-                };
-                let row = self.int(state, &index.offset);
-                let page = matches!(segment, CheckedSegmentSelect::Page(_));
-                let length = self.target_measure(
-                    state,
-                    &target,
-                    root.ty(),
-                    if page {
-                        CheckedMeasure::Pages
-                    } else {
-                        CheckedMeasure::Length
-                    },
-                );
-                self.ordinary_bound(state, &index.obligation, &row, length);
-                if page {
-                    // OWN-7 deliberately supplies no page/logical-index
-                    // arithmetic. Retain the page's logical write footprint
-                    // without pretending that page-local reads have an index.
-                    return Value::Ref(self.unindexed_view(state, target, barrier));
-                }
-                match target {
-                    Target::Location(location) => {
-                        let location = state.resolve(&location);
-                        match state.container(&mut self.world, location, 2) {
-                            Some(container) => {
-                                let generation = state.generation(container);
-                                let length =
-                                    self.world
-                                        .segment_length(container, generation, row.clone());
-                                Value::Ref(View::Run {
-                                    container,
-                                    prefix: vec![row],
-                                    offset: Linear::constant(0),
-                                    length,
-                                    barrier: None,
-                                    projection: Vec::new(),
-                                })
-                            }
-                            None => Value::Ref(View::Unknown),
-                        }
-                    }
-                    Target::Element {
-                        container,
-                        mut indices,
-                        projection: Some(mut projection),
-                    } => {
-                        projection.push(CheckedRangeProjection::Index(indices.len() as u32));
-                        indices.push(row);
-                        let mut length_path = projection.clone();
-                        length_path.push(CheckedRangeProjection::Measure(CheckedMeasure::Length));
-                        let version = state.version(&mut self.world, container);
-                        let length = self.world.read(
-                            version,
-                            indices.clone(),
-                            length_path,
-                            Some(IntegerType::U64),
-                        );
-                        projection.push(CheckedRangeProjection::Index(indices.len() as u32));
-                        Value::Ref(View::Run {
-                            container,
-                            prefix: indices,
-                            offset: Linear::constant(0),
-                            length,
-                            barrier,
-                            projection,
-                        })
-                    }
-                    _ => Value::Ref(View::Unknown),
-                }
+                Value::Ref(self.segment_view(state, carrier, root, segment, reads_length))
             }
             CheckedExpression::RangeOf {
                 carrier,

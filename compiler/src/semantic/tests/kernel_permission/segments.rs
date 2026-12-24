@@ -72,9 +72,10 @@ fn certified_rows(out: &str, requires: &str, body: &str) -> String {
 
 /// [RANGE-5, PAR-3, REF-4] a certificate compares the length that forming a
 /// segment, `all` or page reference below an element reads, as it compares a
-/// length written out. The active checker compares outermost elements, so a
-/// write of a sibling field of the element read overlaps there; under the
-/// draft's complete paths the two places are disjoint.
+/// length written out, that of one segment included. The active checker
+/// compares outermost elements, so a write of a sibling field of the element
+/// read overlaps there; under the draft's complete paths the two places are
+/// disjoint.
 #[test]
 fn a_certificate_compares_the_length_a_formation_reads() {
     let slots = "Slots<Row, 8>";
@@ -98,8 +99,9 @@ fn a_certificate_compares_the_length_a_formation_reads() {
         ("all below a page's element", certified_rows(paged, some_page, &paged_base("ignore(run: &page^[0_u64].cells.inner.all);")), false, false),
         ("a length below a page's element", certified_rows(paged, some_page, &paged_base("let seen = page^[0_u64].cells.inner.len;")), false, false),
         ("one segment beside a sibling field", certified_rows(slots, &one, &format!("    ignore(run: &out^[0_u64].cells.inner[0_u64]);\n{stamp}")), false, true),
+        ("one segment's written length beside a sibling field", certified_rows(slots, &one, &format!("    let seen = out^[0_u64].cells.inner[0_u64].len;\n{stamp}")), false, true),
         ("a page beside a sibling field", certified_rows(slots, &page, &format!("    ignore(run: &out^[0_u64].book.inner.pages[0_u64]);\n{stamp}")), false, true),
-        ("every form below its own element", certified_rows(slots, "", "    if e < out^.len {\n      set out^[e] = row();\n      ignore(run: &out^[e].cells.inner.all);\n      if 0_u64 < out^[e].cells.inner.len {\n        ignore(run: &out^[e].cells.inner[0_u64]);\n      }\n      if 0_u64 < out^[e].book.inner.pages.len {\n        ignore(run: &out^[e].book.inner.pages[0_u64]);\n      }\n    }\n"), true, true),
+        ("every form below its own element", certified_rows(slots, "", "    if e < out^.len {\n      set out^[e] = row();\n      ignore(run: &out^[e].cells.inner.all);\n      if 0_u64 < out^[e].cells.inner.len {\n        ignore(run: &out^[e].cells.inner[0_u64]);\n        let seen = out^[e].cells.inner[0_u64].len;\n      }\n      if 0_u64 < out^[e].book.inner.pages.len {\n        ignore(run: &out^[e].book.inner.pages[0_u64]);\n      }\n    }\n"), true, true),
     ];
     let mut wrong = Vec::new();
     for (name, source, active, new) in shapes {
