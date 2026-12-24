@@ -19,6 +19,8 @@ mod statements;
 
 use std::collections::HashMap;
 
+pub(crate) use joins::remove_parameters_of_one_definition;
+
 use super::SemanticCompilerFailure;
 use super::entailment::EntailmentCallee;
 use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType, DerivedConst};
@@ -54,6 +56,27 @@ pub(crate) struct AnalysisInputs<'a> {
     pub(crate) names: SourceNames<'a>,
 }
 
+/// The names a contract restated into a function may not take, by the
+/// resolver's records.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Taken {
+    /// The `define`s and `const` generics of its declarations: its definition
+    /// and, where an interface declares it too, that one.
+    pub(crate) values: Vec<String>,
+    /// Their range clauses' names and its body's invariant names [INV-1].
+    pub(crate) invariants: Vec<String>,
+    /// The values declared at the top of its module that it sees [TYPE-6]:
+    /// the module's named constants, and its files' aliases of constants and
+    /// modules.
+    pub(crate) module_values: Vec<String>,
+    /// The names its results and routes give a value, which no definition of
+    /// its contract may take [FN-9].
+    pub(crate) result_names: Vec<String>,
+    /// The variables its contract's range clauses bind, which no definition
+    /// restated before them may take [TYPE-6].
+    pub(crate) clause_variables: Vec<String>,
+}
+
 /// The source text the new checker's obligation keys and payloads name a
 /// node, a function or a module by [DIAG-1, DIAG-2], and which functions'
 /// definitions the build supplies [SCOPE-3] and which
@@ -64,6 +87,9 @@ pub(crate) struct SourceNames<'a> {
     pub(crate) node: &'a (dyn Fn(&NodePath) -> Option<String> + Sync),
     #[cfg(test)]
     pub(crate) location: &'a (dyn Fn(&NodePath) -> Option<(String, u64)> + Sync),
+    /// What a contract restated into a function instance may not take, asked
+    /// only where a repair offers one.
+    pub(crate) taken: &'a (dyn Fn(super::model::FunctionId) -> Taken + Sync),
     /// A function instance's name.
     pub(crate) function: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
     /// A module's source, as its package and path name it.
@@ -192,6 +218,7 @@ impl<'a> ProgramAnalysis<'a> {
                     node: &|_: &NodePath| -> Option<String> { None },
                     #[cfg(test)]
                     location: &|_: &NodePath| None,
+                    taken: &|_: super::model::FunctionId| Taken::default(),
                     function: &|_: super::model::FunctionId| -> Option<String> { None },
                     module: &|_: crate::ModuleId| -> Option<String> { None },
                     supplied: &|_: super::model::FunctionId| false,
@@ -495,6 +522,7 @@ impl<'a> Builder<'a> {
             whole_read_reference_parameters: Vec::new(),
             whole_write_reference_parameters: Vec::new(),
             box_keeping_reference_parameters: Vec::new(),
+            unnamed_reference_parameters: Vec::new(),
             source_signature: None,
             source_calls: Vec::new(),
             lock_ledger: Vec::new(),

@@ -219,6 +219,7 @@ outside PROG-3 53e87809fe712882 Rejection: none. states no behavior of the machi
 outside MOD-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside PROG-3 48c5d3950837d64d compiler: the call ABI, result transfer and an engine's internal waiting are the build's [BUILD-1]
 outside PROG-3 f26b7ce99796df4d what lies outside the source outcome guarantee is SCOPE-3's (part L14)
+outside MOD-8 51d8ee6cdccbd011 attribution only: changes no verdict and no run, whose rejection a limit judged on an interface record is
 outside PROG-5 db3f4a4a35fc5d87 attribution only: changes no verdict and no run, a rejection's repair [DIAG-5]
 outside MOD-13 7ab9d78becf7dede attribution only: changes no verdict and no run, a rejection's repair [DIAG-5]
 outside MOD-1 aed80c78e7b11cc7 a graph record's derivation and canonical stages are GRAM-2's and FORM-2's (part L2)
@@ -251,6 +252,7 @@ rule FN-3
 rule FN-4
 rule FN-5
 rule FN-6
+rule FN-12
 
 # Lines of chapter 6 that state nothing of the machine's behavior, or whose
 # whole content another rule owns.
@@ -502,7 +504,7 @@ outside DIAG-1 8f98fc243ad5c6fd attribution only: changes no verdict and no run,
 outside DIAG-1 337e212c5f6a9b7d attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 b83092e82ab0042d attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 dc6fbac7d5600201 attribution only: changes no verdict and no run, the fields of a rejection's payload
-outside DIAG-1 1f6042f2fbb7ef0c attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 23c91ef313fd7469 attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 e555cc218b7acf66 attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 e8ea320467459799 attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 c518bd48ac14e32f attribution only: changes no verdict and no run, the fields of a rejection's payload
@@ -543,8 +545,8 @@ outside DIAG-4 7a55047e8a443e40 attribution only: changes no verdict and no run,
 outside DIAG-4 65677f9de1467aa6 attribution only: changes no verdict and no run, which rejection is reported among several
 outside DIAG-4 6054330d261906e3 attribution only: changes no verdict and no run, which rejection is reported among several
 outside DIAG-4 e9900bf1bd563304 attribution only: changes no verdict and no run, which rejection is reported among several
-outside DIAG-4 fa24780e7db943b4 attribution only: changes no verdict and no run, which rejection is reported among several
-outside DIAG-4 d29e6094ab899d11 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 84c9d6d8e137f12e attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 4d22948a8242bc68 attribution only: changes no verdict and no run, which rejection is reported among several
 outside DIAG-4 d9d53e7d83f1166c compiler: the target stage follows acceptance and adds no rejection
 outside DIAG-4 53e87809fe712882 Rejection: none. states no behavior of the machine
 

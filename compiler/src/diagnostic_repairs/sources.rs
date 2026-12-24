@@ -19,6 +19,19 @@ pub(crate) fn add_requirement(goal: &str) -> String {
     format!("add `requires {goal};` to the function, so that each caller establishes it")
 }
 
+/// An unproved range clause of a callee whose text names a definition too
+/// long to write out: the callee's declarations, restated by the function.
+pub(crate) fn restate_requirement(callee: &str, declarations: &[String]) -> String {
+    let declarations = declarations
+        .iter()
+        .map(|declaration| format!("`{declaration}`"))
+        .collect::<Vec<_>>();
+    format!(
+        "restate the requirement of `{callee}` in the function's `contract`, so that each caller establishes it: add {}",
+        declarations.join(", ")
+    )
+}
+
 /// An unproved read of a requirement's own ranges: a requirement before it.
 pub(crate) fn add_requirement_before_range(goal: &str, clause: &str) -> String {
     format!("add `requires {goal};` before `{clause}`, so that each caller establishes it and the read in the clause's range is defined")
@@ -89,5 +102,14 @@ pub(crate) fn add_range_loop(construct: &str, clause: &str) -> String {
 pub(crate) fn move_computation_out(construct: &str, goal: &str) -> String {
     format!(
         "move the computation whose values reach `{construct}` into a function of its own whose `ensures` gives only what `{goal}` reads of its result, and call that function in its place, so that fewer facts reach the goal"
+    )
+}
+
+/// An unproved goal that names an integer or a length a join gives no bound
+/// because it comes after the `parts` of the joined value's type that a join
+/// bounds [STATE-4]: a binding of its own, whose integer every join bounds.
+pub(crate) fn bind_before_join(part: &str, construct: &str, parts: usize) -> String {
+    format!(
+        "bind `{part}` on its own before the branches join, give that binding its value in each branch and use it in place of `{part}` in `{construct}`, since `{part}` comes after the first {parts} integers and lengths of the value the branches join and the join gives it no bound"
     )
 }

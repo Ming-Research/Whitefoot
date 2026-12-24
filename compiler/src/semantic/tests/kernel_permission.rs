@@ -29,8 +29,11 @@ use crate::semantic::kernel::state::recording::Recording as States;
 
 use super::with_semantics;
 
+mod endless;
 mod enumerated;
 mod key_sets;
+mod rebound;
+mod resting;
 mod shared;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -96,6 +99,7 @@ fn kind(verdict: &Verdict) -> String {
         Verdict::Granted => "granted".to_owned(),
         Verdict::NotGranted(Overlapping { disposition, .. }) => format!("{disposition:?}"),
         Verdict::Excluded(exclusion) => format!("{exclusion:?}"),
+        Verdict::Rests(resting) => format!("{resting:?}"),
     }
 }
 
@@ -780,8 +784,8 @@ fn a_step_beside_branches_that_separate_makes_the_certificate_redundant() {
 fn a_failure_of_the_state_of_a_certificate_is_its_gap() {
     assert_eq!(contained(Ok(Apart::Holds)), Apart::Holds);
     assert_eq!(
-        contained(Err(StateFailure("the binder is freed in a state that has formed values".to_owned()))),
-        Apart::Gap("the binder is freed in a state that has formed values".to_owned())
+        contained(Err(StateFailure("a counted loop's header carries no binder".to_owned()))),
+        Apart::Gap("a counted loop's header carries no binder".to_owned())
     );
 }
 
@@ -1388,10 +1392,10 @@ fn a_read_of_an_accumulated_cell_reaching_another_write_keeps_a_certificate_with
     assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
 }
 
-/// [PAR-3] a loop whose body never completes has no backedge, so the permission
-/// frees its binder in a state of its own; the certificate with steps is judged
-/// in a state that frees it too, and holds where its steps separate the writes
-/// and rejects where one is missing.
+/// [PAR-3, STATE-5] a loop whose body never completes has no backedge, and its
+/// binder still holds a value of its own at the header, so the certificate with
+/// steps holds where its steps separate the writes and rejects where one is
+/// missing.
 #[test]
 fn a_certificate_with_steps_on_a_loop_whose_body_never_completes_is_judged_as_any_other() {
     let endless = |source: &str| {
@@ -2039,6 +2043,14 @@ fn assert_holds(items: &str, name: &str) {
     assert_eq!((permission.as_str(), apart), ("granted", Apart::Holds), "{shown}");
 }
 
+/// The certificate holds, and the loop has no permission for what the
+/// iteration owes and does not derive, `owed` [PAR-1].
+fn assert_rests_and_holds(items: &str, name: &str, owed: &str) {
+    let (permission, apart, shown) = certified_loop(items, name);
+    assert_eq!(apart, Apart::Holds, "{shown}");
+    assert!(permission.starts_with("Obligation") && permission.contains(owed), "{owed}: {permission}: {shown}");
+}
+
 /// The certificate rejects at a pair of accesses, and the loop has no
 /// permission.
 fn assert_overlaps(items: &str, name: &str) {
@@ -2206,13 +2218,14 @@ fn a_local_invariant_not_judged_leaves_the_certificate_unproved() {
 }
 
 /// [PAR-1, STATE-5] an inner loop's invariant that the iteration derives
-/// itself at every input stays a fact beside one it does not.
+/// itself at every input stays a fact beside one it does not. The one it does
+/// not is owed by the iteration too, so the loop has no permission.
 #[test]
 fn an_inner_invariant_an_iteration_derives_itself_separates_beside_one_it_does_not() {
     let source = |placed: &str| {
         format!("fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {{\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {{\n    }}\n  ) {{\n    let y = 0_u64;\n    let z = k;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: y <= done{placed}\n    ) {{\n      if z < out^.len {{\n        set out^[z] = k;\n      }}\n      set y = k;\n      set z = k;\n    }}\n    set done = done +wrap 1_u64;\n  }}\n  return done;\n}}\n")
     };
-    assert_holds(&source(",\n      invariant placed: z == k"), "trail");
+    assert_rests_and_holds(&source(",\n      invariant placed: z == k"), "trail", "an invariant of an inner loop");
     assert_overlaps(&source(""), "trail");
 }
 
@@ -2435,6 +2448,8 @@ fn a_local_step_naming_the_loops_own_range_invariant_leaves_only_its_fact_out() 
 /// invariant. `near` needs `k <= done` at the inner loop's next round, which
 /// only the judged loop's `counted` gives, so it is no fact of an iteration
 /// judged alone, and `low`, derived from it in order, is not derived there.
+/// `low` is an obligation of the iteration too, so the loop whose certificate
+/// needs no fact of it still has no permission.
 #[test]
 fn a_local_step_naming_a_withheld_inner_range_invariant_leaves_only_its_fact_out() {
     let source = |index: &str| {
@@ -2444,7 +2459,7 @@ fn a_local_step_naming_a_withheld_inner_range_invariant_leaves_only_its_fact_out
     assert_ne!(plain, source("k"));
     let (outcome, _) = judged(&format!("{plain}{MAIN}"));
     assert_eq!(outcome, "accepted", "the step is derived in order");
-    assert_holds(&source("k"), "trail");
+    assert_rests_and_holds(&source("k"), "trail", "a local invariant");
     assert_overlaps(&source("at"), "trail");
 }
 

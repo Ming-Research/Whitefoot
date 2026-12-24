@@ -90,6 +90,7 @@ mod system;
 mod tail_calls;
 mod target_frame;
 mod test_clock;
+mod unused_references;
 /// [TYPE-9]'s storage shapes and the cell as the backend emits them: their
 /// construction [OP-13], target qualification [STOR-6, OP-9] and
 /// compiler-derived release [STOR-3, WIN-3].

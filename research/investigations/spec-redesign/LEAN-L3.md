@@ -299,8 +299,8 @@ lemmas, and its row says so.
 Within L3, pieces 2–21 use the shared statements of #505. Pieces 2 and
 14 need the instance reader repair in 9a. A reference to piece 9 in the
 premises column covers its two parts. Piece 14 (#1062) also
-depends on the expansion cost study (#1088). Its chosen direction
-leaves the numerical boundary open. The shared statements and the
+depends on the expansion cost study (#1088). The limit chosen from it,
+FN-12, bounds one module's input and no entry's closure. The shared statements and the
 proofs of finiteness and coverage can proceed independently of that
 boundary. Only #1043 applies the proofs to one another
 ([Composition](#composition-1043)).
@@ -3159,8 +3159,9 @@ the obligations in `TypeProof/Interfaces.lean`. Six parts supply the
 proofs below, two more prove the module tables' source facts and
 typing's declaration reports and CONST-2, and the last (#1063) switched
 the judgments and discharged the premises. `chapter6Judgments` in
-`ModuleInputs.lean` is these checks at the three stages, so
-`ModuleReportSources` and `Chapter6ReadsOnlyInterfaces` concern them.
+`ExpansionLimit.lean` is these checks at the three stages and FN-12's
+limit on expansion, a judgment of its own on the same input
+([the limit](../generic-expansion/LIMIT.md)), so `ModuleReportSources` and `Chapter6ReadsOnlyInterfaces` concern them.
 `TypeProof/ModuleInputCompose.lean` proves both. `moduleStaged` stays as
 the whole program's reports, which `OriginalReports` states.
 
@@ -7925,8 +7926,8 @@ The other three pairs already passed. The misplaced FN-6 site passes since
 the written graph of #1060, the long layout cycle since the search of
 #1064 and the supplied private type since the operation reads of #1559.
 
-* `chapter6Judgments` is defined in `ModuleInputs.lean` from
-  `ModuleInput.judgment`. No statement changed its text, and the
+* `chapter6Judgments` was defined in `ModuleInputs.lean` from
+  `ModuleInput.judgment`, and is now in `ExpansionLimit.lean` with FN-12's. No statement changed its text, and the
   composition starts from `ModulesPass`.
 * `moduleReportSources` follows from the composition, no longer directly
   from the two filters. `inventorySources_of` in `Names.lean` and

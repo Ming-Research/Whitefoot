@@ -1,5 +1,5 @@
 import Fixtures.Modules
-import Whitefoot.ModuleInputs
+import Whitefoot.ExpansionLimit
 import Whitefoot.TypeProof.Sources
 
 /-!

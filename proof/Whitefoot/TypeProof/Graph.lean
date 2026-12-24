@@ -115,11 +115,11 @@ private theorem slotRule (slot : ConstSlot) {x : Staged} (hx : x ∈ slot.faults
     rfl
   · contradiction
 
-private theorem placementRule {inv : Inventory} {qs : List LocatedQuestion} {r : Modules.Rejection}
-    (h : r ∈ placementReports inv qs) : r.rule = "TYPE-9" := by
-  rw [placementReports, Option.mem_toList] at h
+private theorem placementRule {inv : Inventory} {S : PlaceTable} {qs : List LocatedQuestion} {r : Modules.Rejection}
+    (h : r ∈ placementReportsIn inv S qs) : r.rule = "TYPE-9" := by
+  rw [placementReportsIn, Option.mem_toList] at h
   obtain ⟨⟨q, site⟩, _, hx⟩ := List.exists_of_findSome?_eq_some h
-  simp only [judgeType9, List.map_cons, List.map_nil] at hx
+  simp only [judgeType9In, List.map_cons, List.map_nil] at hx
   repeat' first | contradiction | (cases hx; rfl) | split at hx
 
 private theorem from_dedup {α : Type} [BEq α] {xs : List α} {x : α}
