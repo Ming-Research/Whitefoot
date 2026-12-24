@@ -146,7 +146,7 @@ def matchStep (c : C) (env : Env) (L : Nat) (p : Pair P) (s : StepSource) (n' : 
     SerialKind × List (Pair P) :=
   let kind := serialKind c p.high s
   let launches := withLaunch c L p.launches p.high n' s
-  let ready := siteReadyB L p.high s.concerns
+  let ready := kind == .join && siteReadyB L p.high s.concerns
   let stay := if kind == .join && relatedB c env L launches p.low n' then [p.low] else []
   let moved := if ready then [] else
     ((serialFrom c (env.below L) p.low).map (·.2)).filter fun m' => relatedB c env L launches m' n'
@@ -335,6 +335,8 @@ each pair of every script. -/
 -- Starts, joins of one binding and the host's steps, its termination among
 -- them, at every machine of a site that accumulates.
 #guard partsHold contextBesideSite MemberOrigins.valueWrite 0 [.rows, .calls, .launch, .join, .others]
+#eval levelReport contextBesideSite (terminatedAfter 0) 0
+#eval levelReport contextBesideSite (terminatedAfter 2) 0
 #guard partsHold contextBesideSite (terminatedAfter 0) 0 [.rows, .calls, .launch, .join, .others]
 #guard partsHold contextBesideSite (terminatedAfter 2) 0 [.rows, .calls, .launch, .join, .others]
 -- The first member never returns, so no join is taken.
