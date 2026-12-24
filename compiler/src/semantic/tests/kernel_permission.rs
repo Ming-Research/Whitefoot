@@ -34,6 +34,7 @@ mod enumerated;
 mod key_sets;
 mod rebound;
 mod resting;
+mod segments;
 mod shared;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";

@@ -93,6 +93,7 @@ mod references;
 mod reinterpret;
 mod requires;
 mod returned_values;
+mod segment_references;
 mod shared_references;
 mod source_proofs;
 mod struct_equality;

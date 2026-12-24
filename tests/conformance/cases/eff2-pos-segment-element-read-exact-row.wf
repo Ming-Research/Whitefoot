@@ -1,0 +1,10 @@
+fn touch(s: &Segments<u64>, i: u64, j: u64) -> result: u64 reads(s[i][j]) contract {
+  requires i < s^.len;
+  requires j < s^[i].len;
+} {
+  return s^[i][j];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

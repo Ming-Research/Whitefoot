@@ -1,0 +1,26 @@
+enum Never {
+}
+
+fn never() -> r: Never pure {
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+fn pick(flag: Bool, i: u64, cells: &Array<u64, 4>) -> r: u64 reads(cells) {
+  if flag {
+    let x = never();
+    let y = never();
+    if x == y {
+      return cells^[i];
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let cells = array_filled::<u64, 4>(value: 1_u64);
+  let no = False();
+  let got = pick(flag: no, i: 90_u64, cells: &cells);
+  return std::process::exit_status(code: 0_u8);
+}
