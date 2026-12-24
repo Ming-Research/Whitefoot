@@ -74,7 +74,7 @@ theorem setObj (h : Before s x a m) (o : ObjId) (ob : Obj) : Before s x a (m.set
 theorem setCounts (h : Before s x a m) (o : StrandId) (k : Counts)
     (more : (a.counts o).sites ≤ k.sites) : Before s x a (m.setCounts o k) := by
   refine ⟨⟨h.log, fun y => ?_⟩, h.here⟩
-  rw [StepWalk.counts_setCounts]
+  rw [Lineage.countsSet]
   split
   · next eq => rw [eq]; exact more
   · exact h.sites y
