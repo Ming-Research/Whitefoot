@@ -139,18 +139,6 @@ theorem terminate_ended [Code C P] {c : C} {env : Env} {m m' : Machine P}
     · cases h
   · cases h
 
-/-- The record of a machine with one strand's record replaced, found by that
-strand's identity, is the record set. -/
-theorem setStrand_found {m : Machine P} {X y : Strand P} {t : StrandId}
-    (h : (m.setStrand X).strand? t = some y) (ht : X.id = t) : y = X := by
-  have hid : y.id = t := by simpa using List.find?_some h
-  obtain ⟨x, _, hx⟩ := List.mem_map.mp (List.mem_of_find?_eq_some h)
-  by_cases e : x.id = X.id
-  · simpa [e] using hx.symm
-  · have hx' : x = y := by simpa [e] using hx
-    subst hx'
-    exact absurd (hid.trans ht.symm) e
-
 /-- The host's production of strand `s`'s outcome leaves `s` waiting at its
 host call: its record does not execute a row. -/
 theorem produce_mode {env : Env} {m m' : Machine P} {s : StrandId}
@@ -173,7 +161,7 @@ theorem produce_mode {env : Env} {m m' : Machine P} {s : StrandId}
             change (m1.setStrand X).strand? s = some y at hy
             have sid : st.id = s := Machine.strand?_id hst
             have xid : X.id = s := sid
-            rw [setStrand_found hy xid]
+            rw [strand?_setStrand_found xid hy]
             simp
           · cases h
         · cases h

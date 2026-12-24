@@ -197,7 +197,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
       (strand?_congr (n := commit w ef) (m := u.setStrand X) strands y).symm.trans found
     by_cases eq : y = s
     · refine .inr ?_
-      rw [ChildEvents.strand?_setStrand (id.trans eq.symm) found']
+      rw [strand?_setStrand_found (id.trans eq.symm) found']
       exact now
     · rw [FrameStep.strand?_setStrand_other u (by rw [id]; exact eq)] at found'
       exact .inl ⟨found', eq⟩

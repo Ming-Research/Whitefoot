@@ -405,7 +405,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         · exact .inl (src_silent (each _ inEs))
       · intro t' found'
         rw [commit_strand?] at found'
-        rw [ChildEvents.strand?_setStrand rfl found']
+        rw [strand?_setStrand_found rfl found']
         refine ⟨record.reach, record.member, Queue.ofOwes fun q hq => ?_⟩
         rcases List.mem_append.mp hq with h | h
         · obtain ⟨o', rfl⟩ := ends q h
@@ -448,7 +448,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         cases h
       · intro t' found'
         rw [commit_strand?] at found'
-        rw [ChildEvents.strand?_setStrand rfl found']
+        rw [strand?_setStrand_found rfl found']
         refine ⟨record.reach, record.member, fun q hq => tail q (by simpa using hq), fun q hq => ?_⟩
         simp at hq
         subst hq
@@ -458,7 +458,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         alive⟩
       intro t' found'
       rw [commit_strand?] at found'
-      rw [ChildEvents.strand?_setStrand rfl found']
+      rw [strand?_setStrand_found rfl found']
       exact ⟨record.reach, record.member, Queue.ofOwes tail⟩
   · obtain ⟨f, fs, store, evs, ctl, frames, row, stepped⟩ := ChildEvents.rowSplit raw
     obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found (mode t found) hp frames row

@@ -391,6 +391,18 @@ theorem Machine.emit_members {P : Type} (m : Machine P) (y : StrandId) (ks : Lis
   unfold Machine.emit
   split <;> rfl
 
+/-- The record of a machine with one strand's record replaced, found by that
+strand's identity, is the record set. -/
+theorem strand?_setStrand_found {P : Type} {m : Machine P} {X y : Strand P} {t : StrandId}
+    (ht : X.id = t) (h : (m.setStrand X).strand? t = some y) : y = X := by
+  have hid : y.id = t := by simpa using List.find?_some h
+  obtain ⟨x, _, hx⟩ := List.mem_map.mp (List.mem_of_find?_eq_some h)
+  by_cases e : x.id = X.id
+  · simpa [e] using hx.symm
+  · have hx' : x = y := by simpa [e] using hx
+    subst hx'
+    exact absurd (hid.trans ht.symm) e
+
 theorem strand?_congr {P : Type} {m n : Machine P} (h : n.strands = m.strands) (s : StrandId) :
     n.strand? s = m.strand? s := by
   unfold Machine.strand?

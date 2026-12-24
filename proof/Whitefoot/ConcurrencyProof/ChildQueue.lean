@@ -57,21 +57,6 @@ theorem admitted_ordinary {p : Place} {hs : List ObjId}
   cases hr : p.root <;> simp [OrdinaryRoot]
   all_goals simp [hr] at h
 
-theorem strand?_setStrand {m : Machine P} {st t' : Strand P} {s : StrandId} (hid : st.id = s)
-    (h : (m.setStrand st).strand? s = some t') : t' = st := by
-  have h' : (m.strands.map fun y => if y.id == st.id then st else y).find?
-      (fun y => y.id == s) = some t' := h
-  have mem := List.mem_of_find?_eq_some h'
-  have pred : (t'.id == s) = true := by simpa using List.find?_some h'
-  obtain ⟨y, _, e⟩ := List.mem_map.mp mem
-  by_cases hid' : (y.id == st.id) = true
-  · rw [ite_eq_left hid'] at e
-    exact e.symm
-  · rw [ite_eq_right hid'] at e
-    subst e
-    rw [hid] at hid'
-    exact absurd pred hid'
-
 theorem afterRow_strand? (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
     (m.afterRow s store evs).strand? = m.strand? := by
   funext y
@@ -295,7 +280,7 @@ theorem controlOwes {env' : Env} {m u : Machine P} {st : Strand P} {f : Frame P}
   have viaSet : ∀ (M : Machine P) (st' : Strand P), st'.id = st.id → Owing st f st' →
       ∀ t, (M.setStrand st').strand? st.id = some t → m.strand? st.id = some t ∨ Owing st f t := by
     intro M st' hid owing t found
-    rw [strand?_setStrand hid found]
+    rw [strand?_setStrand_found hid found]
     exact .inr owing
   have same : ∀ (M : Machine P) (st' : Strand P), st'.id = st.id → st'.reach = st.reach →
       st'.member = st.member → st'.pending = st.pending →
@@ -480,12 +465,12 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
       ⟨q, w, n, qs, es, rfl, _, _, ends⟩ | ⟨o, n, ob, wk, rfl, htr, _, _, _⟩ |
       ⟨act, n, completed, rfl, _⟩
     · intro t' ht'
-      have eq := strand?_setStrand (by rw [← tid]) ht'
+      have eq := strand?_setStrand_found (by rw [← tid]) ht'
       subst eq
       obtain ⟨hT, hN⟩ := tail_append ends restTail restNo
       exact Shape.of_tail hT hN
     · intro t' ht'
-      have eq := strand?_setStrand (by rw [← tid]) ht'
+      have eq := strand?_setStrand_found (by rw [← tid]) ht'
       subst eq
       refine ⟨?_, ?_, ?_⟩
       · intro o' r' hm
@@ -515,7 +500,7 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
           refine ⟨o, Or.inr (by simp [ObjKind.root]), ?_⟩
           exact (lastOf_set _).trans lastE
     · intro t' ht'
-      have eq := strand?_setStrand (by rw [← tid]) ht'
+      have eq := strand?_setStrand_found (by rw [← tid]) ht'
       subst eq
       exact Shape.of_tail restTail restNo
   · obtain ⟨f, fs, store, evs, ctl, frames, row, control⟩ := rowSplit (c := c) raw
