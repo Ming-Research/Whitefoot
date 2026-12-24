@@ -243,14 +243,23 @@ private def thereAndBack := program pairDecl (lines ([pair, "let x = &p.left;"] 
   (symOf tree).unsettled.isEmpty && !(summaryGaps c fun q => (Kernel.statesOf c srcDerives).lookup q).isEmpty &&
     !c.unsettled.isEmpty
 
--- The reference of the previous iteration given to the header's choice: the
--- edge's acts, which bind the reference again, are left out of what the
--- arrival reads.
-#guard (treeOf fields).any fun tree =>
+/-- The problems of a run whose next arrivals at the loop at `[2]` give the
+header's choices the reference of the iteration that ends: the one the
+header's own state holds, read before the header's values change. -/
+private def withPrevious (tree : Tree) : List String :=
   let c := altered tree id
-  (runProblems tree c).isEmpty &&
-    !(runProblems tree { c with arrivals := c.arrivals.map fun (key, es) => (key, es.map fun e =>
-      { e with passes := e.passes.map fun (h, p, _) => (h, p, []) }) }).isEmpty
+  let H : SPt := { fn := "main", pos := [2], tag := "header" }
+  runProblems tree { c with arrivals := c.arrivals.map fun (key, es) =>
+    (key, if key.1.pos == [2] && key.1.phase == 0 then es
+      else es.map fun e => { e with passes := e.passes.map fun (h, _, _) => (h, H, []) }) }
+
+-- The previous iteration's reference supplied. A loop that never takes its
+-- rebinding has the same header and keeps its reference, so there it is the
+-- right one.
+#guard (treeOf fields).any fun tree => (runProblems tree (altered tree id)).isEmpty && !(withPrevious tree).isEmpty
+#guard (treeOf (program pairDecl (lines ([pair, "let x = &p.left;"] ++
+    twice ["set x^ = 9_u64;", "if i == 5_u64 {", "  set x = &p.right;", "}"] ++ reads)))).any fun tree =>
+  (withPrevious tree).isEmpty
 
 -- Another place below the same prefix, formed where the loop ends its body.
 #guard (treeOf fields).any fun tree =>
