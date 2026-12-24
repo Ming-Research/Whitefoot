@@ -5,10 +5,10 @@
 
 use super::super::super::model::CheckedType;
 use super::super::number::Num;
-use super::{Linear, Read, Relation, Step, Sum, Written, compare};
+use super::{Linear, Read, Relation, Shared, Step, Sum, Written, compare};
 
-/// The most parts one value equality expands into; a larger equality is a
-/// compiler limit.
+/// The most parts one value equality lists: an equality of more has more
+/// atoms than a problem holds [DER-2].
 const MAX_PARTS: usize = 4096;
 
 /// The parts of a value of one type.
@@ -51,10 +51,14 @@ impl Part {
 }
 
 /// Why a value equality has no list of parts.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum NoParts {
-    /// More than [`MAX_PARTS`], a type met again inside itself, or a type
-    /// with [`Parts::Unlisted`]: a compiler limit.
+    /// More than [`MAX_PARTS`]: the first of them, one more than a problem
+    /// holds atoms, so that a problem an instance of them enters is over the
+    /// atoms' ceiling [DER-2].
+    Past(Vec<Part>),
+    /// A type met again inside itself, or a type with [`Parts::Unlisted`]: a
+    /// compiler limit.
     Unlisted,
     /// A part of a type that is not an equality type [OP-16].
     Opaque,
@@ -74,8 +78,12 @@ pub(crate) fn equality_parts(
         parts: Vec::new(),
         within: Vec::new(),
     };
-    expansion.expand(left, right, ty, &[])?;
-    Ok(expansion.parts)
+    let expanded = expansion.expand(left, right, ty, &[]);
+    if expansion.parts.len() > MAX_PARTS {
+        expansion.parts.truncate(MAX_PARTS + 1);
+        return Err(NoParts::Past(expansion.parts));
+    }
+    expanded.map(|()| expansion.parts)
 }
 
 /// The parts a value equality has expanded into so far, and the types of the
@@ -89,7 +97,8 @@ struct Expansion<'p> {
 
 impl Expansion<'_> {
     fn expand(&mut self, left: &Read, right: &Read, ty: CheckedType, guards: &[Relation<Read>]) -> Result<(), NoParts> {
-        if self.parts.len() >= MAX_PARTS || self.within.contains(&ty) {
+        // Past the last part listed, what is left changes nothing.
+        if self.parts.len() > MAX_PARTS || self.within.contains(&ty) {
             return Err(NoParts::Unlisted);
         }
         let parts = (self.types)(ty);
@@ -109,7 +118,7 @@ impl Expansion<'_> {
             Parts::Array(length, element) => {
                 for index in 0..length {
                     let before = self.parts.len();
-                    let step = Step::Index(Linear::constant(i128::from(index)));
+                    let step = Step::Index(Shared::new(Linear::constant(i128::from(index))));
                     self.expand(&below(left, &step), &below(right, &step), element, guards)?;
                     // Every element has the parts of the first, so an
                     // element with none leaves the whole array with none.

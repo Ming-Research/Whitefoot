@@ -9,9 +9,12 @@ STATE-1 hold there (`Covers`, `State.lean`). This file gives the valuation
 the library's checks read, from a source's symbolic code (`SrcCode`): at each
 arrival over an edge of the code (`SrcCode.arrive`), each value of its own
 the edge makes, a version with no cases among them, holds what the store
-holds at the place of the root that holds it (`witnessOver`), and a
-parameter's version at entry holds what the activation's entry store holds
-(`entryBaseOf`). An activation's witness (`Wit`) keeps those contents from
+holds at the place of the root that holds it (`witnessOver`), the versions
+its call's writes make among them (`writtenRoots`), and a parameter's
+version at entry holds what the activation's entry store holds
+(`entryBaseOf`). A run of elements the edge forms holds what the state's own
+base and endpoints select in the store (`Wit.withRuns`), and not what the
+machine stored for it: a check then compares the two [REF-4]. An activation's witness (`Wit`) keeps those contents from
 one arrival to the next.
 
 The witness bears on whether a check finds cover, not on what a check that
@@ -20,7 +23,8 @@ valuation whose places and join choices are the arrival's, and
 `witnessValuation` takes both from the arrival.
 
 Nothing here formalizes a sentence of the specification: it is proof
-machinery over part L8's state, read by the facts check (`FactsStep.lean`)
+machinery over part L8's state, read by the facts check (`FactsStep.lean`),
+by the state monitor of `Runs.lean`
 and by the first case's fixture (`Fixtures/FirstCaseStates.lean`).
 -/
 
@@ -34,14 +38,31 @@ structure Wit where
   base : List (String × Owned) := []
   own : List (String × Held) := []
 
+/-- Each version an edge's call makes with an input of its own, one for each
+path of the reference value the call writes through, and the root it is a
+version of: the input is what the store holds of the whole root after the
+call (`CallInputs`) [STATE-3, CALL-6]. `state` gives the state of each point,
+and the paths are read in the one after the call (`Arrive.called`): the point
+the arrival reaches need not have the reference value, as where the edge
+passes a loop's header, whose state is built from the entering one. -/
+def writtenRoots {σ : StateSetting} (state : SPt → Option (State σ)) (x : Arrive σ) : List (String × String) :=
+  match x.writes with
+  | [] => []
+  | ws =>
+    match x.called.bind state with
+    | some st => ws.flatMap fun (ver, ref) =>
+        (st.targetsOf st.nodes.length (st.canon ref)).zipIdx.map fun (t, i) => (State.writtenVersion ver i, t.root)
+    | none => []
+
 /-- The witness after an edge: each value of its own and each version with
-no cases it makes, by the node's kind in the state it reaches, holds what
-the store holds at its root's place, none where it holds nothing. -/
-def witnessOver {σ : StateSetting} (st : State σ) (w : Wit) (x : Arrive σ) (place : String → Option Place)
-    (store : Store) : Wit :=
-  x.owns.foldl (fun (w : Wit) (nr : String × String) =>
+no cases it makes, by the node's kind in the state `st` it reaches, and each
+version its call's writes make (`writtenRoots`) holds what the store holds at
+its root's place (`held`), none where it holds nothing. -/
+def witnessOver {σ : StateSetting} (state : SPt → Option (State σ)) (st : State σ) (w : Wit) (x : Arrive σ)
+    (held : String → Option Held) : Wit :=
+  (x.owns ++ writtenRoots state x).foldl (fun (w : Wit) (nr : String × String) =>
     let (n, r) := nr
-    let held := (place r).bind store.get?
+    let held := held r
     let isBase := match st.node? n with
       | some ⟨_, .ver .base, _⟩ => true
       | _ => false
@@ -61,7 +82,8 @@ def witnessOver {σ : StateSetting} (st : State σ) (w : Wit) (x : Arrive σ) (p
 /-- The valuation an arrival of activation `act` at `pt` reads under the
 witness `w`: a parameter's version at entry from the activation's entry store
 (`entryBaseOf`, with the parameters of `pt`'s function in `src`), any other
-version with no cases and each value of its own from the witness, and the
+version with no cases and each value of its own from the witness, the run a
+reference parameter received from the entry store (`entryRunOf`), and the
 places and join choices of the arrival. -/
 def witnessValuation {σ : StateSetting} (src : Source) (a : ArrivalAt σ) (act : ActId) (pt : SourcePt)
     (w : Wit) : SValuation :=
@@ -72,8 +94,39 @@ def witnessValuation {σ : StateSetting} (src : Source) (a : ArrivalAt σ) (act 
       match entryBaseOf a.entry act params refParams x with
       | some o => some o
       | none => w.base.lookup x,
-    own := fun x => w.own.lookup x,
+    own := fun x =>
+      match w.own.lookup x with
+      | some h => some h
+      | none => entryRunOf a.entry act refParams x,
     took := a.took,
     place := a.place }
+
+/-- The reference to a run an edge forms, and its length, as the state the
+edge's acts make gives them under the valuation `v` [REF-4]: the elements
+its endpoints select of the place it is taken of, whose descriptor `store`
+holds, or of the run it is a part of. Nothing where they select none. -/
+def RunFormed.held {σ : StateSetting} (x : RunFormed σ) (state : SPt → Option (State σ)) (v : SValuation)
+    (store : Store) : Option (Held × Held) := do
+  let tc ← σ.rangeCells
+  let st := (← state x.input.1).applyAll x.input.2
+  let ⟨_, .val (.ref [t]), _⟩ ← st.node? x.name | none
+  let here := st.setRoot t.root t.ver
+  let base ← if t.path.isEmpty then v.place t.root else placeAtPath σ here v t.root t.path
+  let ty ← here.versionType t.root t.path
+  let run ← selectionAt tc store base ty (contentIn (evalAll σ v st)) t.capture
+  let .inr n ← derefStep run .len | none
+  return (run, .owned (.int 64 false (Int.ofNat n)))
+
+/-- The witness with each run an edge forms and its length, in the order
+they are formed, a later one perhaps a part of an earlier: neither has a
+content where the state's operands select no run. `value` is the valuation
+the arrival reads under a witness. -/
+def Wit.withRuns {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ)) (value : Wit → SValuation)
+    (store : Store) (x : Arrive σ) : Wit :=
+  x.formed.foldl (fun w run =>
+    let own := w.own.filter fun p => p.1 != run.name && p.1 != run.length
+    match run.held state (value w) store with
+    | some (h, n) => { w with own := (run.name, h) :: (run.length, n) :: own }
+    | none => { w with own }) w
 
 end Kernel

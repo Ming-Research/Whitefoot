@@ -115,7 +115,7 @@ active specification's meaning:
   probed under contexts written by hand; their 36 cases wait for parts L3
   and L13.
 - The construct rows run on L1's machine with the later parts' facts as
-  parameters (`Params`; the owner's answer executable-construct-rows,
+  parameters (`RowParams`; the owner's answer executable-construct-rows,
   option 1): an operation row's value (L5), a callee's resolution (L13), the
   places an edge releases with each one's walk and a field's path step (L4),
   and a propagated value's outcome (L6, ERR-3). The provisional parameters
@@ -141,9 +141,9 @@ active specification's meaning:
   `releaseParam` (`Interface/Constructs.lean`) builds the release parameter
   from its analysis; what reads a body, its analysis points and the scopes an
   edge leaves off L2's derivation tree is not written, so the cases still run
-  under the provisional parameters. No row forms a range reference yet: a
-  run of elements waits for L4's path step, so only `Fixtures/Rows.lean`'s
-  probe reads through one.
+  under the provisional parameters. A borrow whose place ends in a range
+  forms a range reference (`withRun`): of the elements L4's subscript cell
+  places in the storage, or of another run's own elements [REF-4].
 - An `invariant_stmt` and its proof uses are erased: control passes over
   them (`firstRunnable`).
 - A `set` is an in-place update when its right side calls with the target
@@ -252,7 +252,7 @@ and compares what `RelRead` gives with L7's tree written by hand.
 | `borrow_expr`, `psuffix` referent | the borrow probe |
 | `psuffix` field, `psuffix` payload | part L4, the path step of a field |
 | `psuffix` subscript | the array probe, `a[2_u64]` |
-| `psuffix` subscript with a range tail | part L4, a run of elements |
+| `psuffix` subscript with a range tail | `Fixtures/PartEdges.lean`, runs formed from an array and from another run |
 | `call` of a function | the propagation probe |
 | `call` of an operation row | the in-place update and array probes |
 | `truth_apply` | the in-place update probe, `band(negated, small)` |
@@ -349,6 +349,19 @@ What the times show of the kernel's evaluation:
   stopped (runs 48533114620 and 48539895636), and the same proof for a
   record kind that is a variable built (run 48541154230). Which step started
   the evaluation was not found. Item 878 keeps the line test a variable.
+- The same holds of the recognizer. A proof that rewrote `parseFence` of the
+  prelude's function fence in place exhausted a 16 GB runner, alone in its
+  module (run 51287245121). `Prelude/ReadProof.lean` states the steps of the
+  parse of variables instead.
+
+The prelude's function fence (item 515, 47 items, 2,167 tokens, 7,194 bytes)
+is read the same way, from literal items. Its bytes and their raw formation
+(`Prelude/ReadBytes`), the legality of its spellings (`Prelude/ReadTokens`)
+and its items' derivations (`Prelude/ReadItems`) are modules of their own, so
+that no process holds the memory of all three. Lake timed them at
+19 to 24 s, 16 to 20 s and 15 to 20 s, built side by side (run 51287245121,
+2026-12-23). Lexing nine of its lines with the model's own functions took
+8.75 s, and lexing the whole text did not finish (run 51271231971).
 
 Item 878's rows are of 2026-12-10, runs 48539895636 and 48537524558 of the
 check `proof` of the fast workflow, at commits whose checks are those

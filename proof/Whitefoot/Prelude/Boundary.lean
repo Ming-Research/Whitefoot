@@ -56,7 +56,7 @@ already the referent. A segment subscript selects a run [OP-4]. -/
 private def readMeasures (inv : Inventory) (ctx : List Bound) (roots : List (String × Ty))
     (s : Stated) : Stated :=
   let σ : RelSetting :=
-    { factSetting inv ctx .canonical Layouts.machine with
+    { factSetting inv ctx Layouts.machine with
       referent := some
       field := fun t x => if x == "inner" then (boxContent t).map (0, ·) else none
       element := fun t =>
@@ -76,7 +76,7 @@ def constTerm (a : CArg) : Term :=
 /-- OP-14 makes the length in the record a read of the box content
 when the window is boxed. The argument itself still passes by value. -/
 private def contractAt (f : Function) (inv : Inventory) (ctx : List Bound)
-    (params : List (Param Ty)) (result : String × Ty) (consts : List CArg) :
+    (params : List (BoundaryParam Ty)) (result : String × Ty) (consts : List CArg) :
     Option ContractBlock := do
   let b ← f.block
   let roots := result :: params.map fun p => (p.name, p.type)
@@ -114,7 +114,7 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
         | .run .. => PassMode.rangeRef
         | _ => .ref
       else .owned
-    return ({ name := p.name, mode, type := t } : Param Ty)
+    return ({ name := p.name, mode, type := t } : BoundaryParam Ty)
   let [result] := h.results | none
   let ty ← read result
   let row ← if h.row == [.lit "pure"] then some [] else entries h.row.length h.row

@@ -184,7 +184,7 @@ private theorem paired_refs (ps : List (String × Ty × BindMode)) (front back :
 
 /-- The second part of the argument list contains the very same
 references as the first, in reference-parameter order. -/
-private theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
+theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
     (hn : args.map Prod.fst = b.boundNames) (hm : entryArgsMatch b args = true)
     (hp : (x, t, BindMode.ref) ∈ b.params) :
     ∃ v : Held, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.targets.isSome = true := by
@@ -310,7 +310,7 @@ theorem entry_holder {b : Body Ty} {h : Holder Ty}
     · exact ha _ (List.mem_filter.mp hm).1
     · exact ⟨x, t, hp, List.mem_singleton.mp hm⟩
 
-private theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundNames) :
+theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundNames) :
     (∃ t, (x, t, BindMode.own) ∈ b.params) ∨
       ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) := by
   rcases List.mem_append.mp hx with hp | hs
@@ -2358,7 +2358,7 @@ private theorem earlier_writes (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace T
 /-- A structural write tests every resolution against every possible target
 and every key set a holder depends on. A holder that survives that fold passed
 each test. -/
-private theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
+theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
     (hg : g ∈ (writeEffect c sa p).holders) (hv : g.invalid = none)
     (structural : ((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false) :
     ∀ w ∈ resolve sa p, (∀ l ∈ g.targets, mayProperPrefix c.tc c.proves w l = false) ∧
@@ -2394,9 +2394,7 @@ private def PassedWrite (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (g : Holder
 
 private abbrev callWindow (c : Ctx Ty) : AState Ty → RPlace Ty × Ty × WindowChange → AState Ty :=
   fun s (x, w, k) => endWindowRefs c s x w fun xl t =>
-    match k with
-    | .removes => false
-    | .inserts => ((windowBound xl t).map c.after).getD false
+    callKeeps c s k xl t
 
 private theorem earlier_windows (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace Ty)) :
     EarlierSources a ((windowChanges c ws).foldl (callWindow c) a) := by
@@ -3808,7 +3806,7 @@ private theorem selectedRoot {act : ActId} {l : Loc Ty} {x : Place}
 An exact page capture may be shorter than the current page. In that
 case only the empty suffix projects storage and the captured elements
 are already selected by the path. A cover keeps its anchor. -/
-private theorem writeSelection {act : ActId} {l : Loc Ty} {v : Held} {q : Place} {d : RowPath}
+theorem writeSelection {act : ActId} {l : Loc Ty} {v : Held} {q : Place} {d : RowPath}
     (hit : locHolds tc val st act l (v.targets.getD []) v.base = true)
     (hq : q ∈ heldRowPlaces d (some v)) :
     concretizesB tc val st act (l.extend (d.steps.map RowStep.toStepR)) q = true := by
@@ -3871,22 +3869,6 @@ theorem localWriteRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : Opti
     l.root = .binding name := by
   have hd := resolvedBeforeRow (l := l) (d := d) (Bool.and_eq_true_iff.mp under).1
   exact localSelectionRoot hd hit hx passed root
-
-/-- Follow the successful substituted selection back to the prefix
-the caller's row covers, just as for a direct write. -/
-theorem attributedCover {act : ActId} {l : Loc Ty} {v : Held} {q : Place}
-    {pr : Query Ty → Bool} {row : List RowEntry} {d : RowPath}
-    (hit : locHolds tc val st act l (v.targets.getD []) v.base = true)
-    (hq : q ∈ heldRowPlaces d (some v))
-    (under : underRow tc pr row true (l.extend (d.steps.map RowStep.toStepR)) = true)
-    (outside : OutsideActivation act q ∨ ∃ c, q.root = .constant c) :
-    ∃ e ∈ row, e.cat = .writes ∧
-      ∃ z ∈ heldRowPlaces e.path (st.root? (.binding act (entryName e.path.param))), z.covers q = true := by
-  have conc := writeSelection hit hq
-  obtain ⟨e, he, hw, _, z, hz, covers⟩ := selectedEntry under conc
-    (outside.imp id fun ⟨_, root⟩ => constantSelected under conc root)
-  rw [selPlaces_entry] at hz
-  exact ⟨e, he, hw, z, hz, covers⟩
 
 end
 
@@ -4047,48 +4029,6 @@ theorem Realized.StepFrom.control {rest : List (Frame P)} {ctl : Control P}
     split at hstep
     · exact (Option.some.inj hstep).symm
     · cases hstep
-
-/-- A return from the last frame either ends execution or leaves the
-one strand with an empty stack. Neither case has a caller to restore. -/
-theorem returnAgrees_last {r : List Owned} (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
-    (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = [f])
-    (hr : R.result m st f = .ok store evs (.ret r)) : R.AllAgree m' := by
-  obtain ⟨x, hxs, _, _⟩ := reached_shape hseq h.1.1 h.1.2.2.1
-  have hsingle : m.strands = [st] := by rw [RunShape.strand_eq hxs h.2.2.1, hxs]
-  have hstr : (m.afterRow st.id store evs).strands = [st] := by
-    simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands, hsingle]
-  have hrec := afterRow_record h.2.1.1 st.id store evs
-  obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr
-  have empty {n : Machine P} (hn : n.record = true) (hns : n.strands = [st]) (w : Strand P)
-      (hid : w.id = st.id) (hw0 : w.frames = []) : R.AllAgree (commit (n.setStrand w) e) := by
-    refine ⟨hn, fun _ x u hu => ?_⟩
-    unfold Machine.strand? at hu
-    have hu' := List.mem_of_find?_eq_some hu
-    simp [commit, Machine.setStrand, hns, hid] at hu'
-    subst u
-    rw [hw0]
-    exact True.intro
-  have hlast : ((m.afterRow st.id store evs).lastReturn st.id f.act).record = true := by
-    rcases Machine.lastReturn_cases (m.afterRow st.id store evs) st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;>
-      rw [eq]
-    · exact hrec
-    · show (Machine.emit _ _ _).record = true
-      rw [Machine.emit_record]
-      exact hrec
-  simp only [applyControl] at hc
-  repeat' split at hc
-  all_goals cases hc
-  · simp [Realized.AllAgree, commit, Machine.emit, hrec]
-  all_goals first
-    | exact empty hlast ((Machine.lastReturn_strands _ _ _).trans hstr) _ rfl rfl
-    | rename_i n hw
-      have hnr : n.record = true := by
-        simp only [lifecycleWrite] at hw
-        split at hw
-        · cases hw
-          simpa [Machine.emit_record] using hrec
-        · cases hw
-      exact empty hnr ((lifecycleWrite_strands hw).trans hstr) _ rfl rfl
 
 end
 

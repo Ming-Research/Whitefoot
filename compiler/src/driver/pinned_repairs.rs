@@ -20,6 +20,7 @@
 use super::{CompilationFailureKind, CompilerLimits, compile};
 use crate::SourceInput;
 
+mod apart_facts;
 mod call_separations;
 mod captured_indices;
 mod cell_consumption;
@@ -29,6 +30,8 @@ mod common_syntax;
 mod content_moves;
 mod derived_measures;
 mod draft_carried_limit;
+mod draft_expansion;
+mod draft_loop_headers;
 mod draft_relations;
 mod draft_shared_state;
 mod draft_sources;

@@ -326,6 +326,7 @@ void wf__body_meter_share(wf_value *result, const wf_value *meter);
 void wf__body_exit_share(wf_value *result, const wf_value *capability);
 uint64_t wf__body_heap_in_use(wf_value *meter);
 uint64_t wf__body_release_map_reserve(void *const *map, wf_value *meter);
+uint64_t wf__body_release_reserve_of_map(void *const *map, wf_value *meter);
 void wf__body_resident_bytes(wf_optional_bytes *result, wf_value *meter);
 void wf__body_clock_share(wf_value *result, const wf_value *clock);
 void wf__body_wall_clock_share(wf_value *result, const wf_value *clock);

@@ -1,0 +1,20 @@
+fn push(cells: &Box<Slots<u64>>, value: u64) -> r: unit writes(cells) contract {
+  requires cells^.inner.len < 1000_u64;
+} {
+  let length = cells^.inner.len;
+  let capacity = cells^.inner.cap;
+  if length >= capacity {
+    if capacity >= 1_u64 {
+      let doubled = capacity + capacity;
+      grow(cell: cells, capacity: doubled);
+    } else {
+      grow(cell: cells, capacity: 1_u64);
+    }
+  }
+  place_back(window: &cells^.inner, value: value);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

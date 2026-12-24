@@ -1,9 +1,9 @@
 //! [OP-17, REL-6, PRF-1] The draft front end can use the new checker's
 //! answers for operation domains, subscript bounds, range formations,
 //! written call requirements and postconditions, loop header and local
-//! invariants and local certificates. Functions with a type invariant's
-//! requirement, a carried record or a range clause keep the active verdict
-//! even when the walk answers them, unless no exit selects a postcondition
+//! invariants, range clauses and local certificates. Functions with a type
+//! invariant's requirement or a carried record keep the active verdict even
+//! when the walk answers them, unless no exit selects a postcondition
 //! [REL-5], which `variants` judges.
 
 use super::{MAIN, assert_accepted, cited_span, judge, rejected, span};
@@ -491,10 +491,10 @@ fn a_refuted_certificate_step_rejects_as_refuted_under_the_draft_rules() {
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
 }
 
-/// A function with a local invariant still keeps the active verdict where
-/// it also has a range clause or a parameter's type invariant.
+/// A function with a range clause is decided by the new checker, and one with
+/// a parameter's type invariant keeps the active verdict.
 #[test]
-fn a_local_invariant_beside_a_range_clause_or_a_type_invariant_keeps_the_active_verdict() {
+fn a_range_clause_is_decided_and_a_type_invariant_keeps_the_active_verdict() {
     let ranged = format!(
         "fn probe(a: &Array<u64, 8>, i: u64) -> r: u64 reads(a) contract {{
   requires i < 8_u64;
@@ -520,12 +520,39 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
 {MAIN}"
     );
     let (_, decisions) = decided(&ranged);
-    assert!(matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::Range, .. }]), "{decisions:?}");
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
     let (_, decisions) = decided(&typed);
     assert!(
         matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::TypeInvariant(_), .. }]),
         "{decisions:?}"
     );
+}
+
+/// [REL-3, REL-6] A range clause of the function's own contract that the
+/// new formation cannot form, an equality of more parts than it lists,
+/// leaves the function the active verdict: a false postcondition is
+/// rejected, and a requirement is no fact the walk silently lacks.
+#[test]
+fn a_range_clause_of_the_contract_that_is_not_formed_keeps_the_active_verdict() {
+    let guarded = |clause: &str| {
+        format!(
+            "fn probe(rows: &[Array<u32, 5000>], marks: &[u64], row: Array<u32, 5000>) -> result: u64 pure contract {{
+  requires rows^.len == marks^.len;
+  {clause} forall wrong(k in 0_u64..marks^.len) when rows^[k] == row: marks^[k] == 0_u64;
+}} {{
+  return 0_u64;
+}}
+{MAIN}"
+        )
+    };
+    for (clause, accepted) in [("ensures", false), ("requires", true)] {
+        let (verdict, decisions) = decided(&guarded(clause));
+        assert!(
+            matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
+            "{clause}: {decisions:?}"
+        );
+        assert_eq!(verdict.is_ok(), accepted, "{clause}: {verdict:?}");
+    }
 }
 
 /// A generic function instantiated twice has one verdict under the draft's
@@ -881,6 +908,33 @@ fn a_value_only_the_judged_relation_reads_is_spelled_by_its_name() {
         if let Some(requirement) = requirement {
             assert!(text.contains(&format!("add `requires {requirement};`")), "{text}");
         }
+    }
+}
+
+/// [DIAG-1, DIAG-5, REL-3] a value only a callee's requirement reads is
+/// spelled at the call by the callee's text over the arguments, in a relation
+/// the active rules form and in one with a nested subscript, and the guard
+/// the repair writes with it admits the call.
+#[test]
+fn a_value_only_a_callee_s_requirement_reads_is_spelled_over_the_arguments() {
+    let row = "&Array<Slots<u8, 8>, 9>";
+    for (requirement, instance) in [
+        ("a^[0_u64].len <= 3_u64", "b^[0_u64].len <= 3_u64"),
+        ("a^[a^[0_u64].len].len <= 3_u64", "b^[b^[0_u64].len].len <= 3_u64"),
+    ] {
+        let source = |effects: &str, body: &str| {
+            format!(
+                "fn narrow(a: {row}) -> r: u64 pure contract {{\n  requires {requirement};\n}} {{\n  return 0_u64;\n}}\n\nfn probe(b: {row}) -> r: u64 {effects} {{\n{body}  return 0_u64;\n}}\n{MAIN}"
+            )
+        };
+        let (failure, _) = rejected(&source("pure", "  let w = narrow(a: b);\n"), RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains(&format!("\n  clause: draft.wf:2:3 \"requires {requirement};\"\n")), "{text}");
+        assert!(text.contains(&format!("\n  instance: {instance}\n")), "{text}");
+        assert!(text.contains(&format!("if {instance} {{")), "{text}");
+        let guarded = format!("  if {instance} {{\n    let w = narrow(a: b);\n  }}\n");
+        assert_accepted(&source("reads(b)", &guarded), RuleSet::Draft);
     }
 }
 

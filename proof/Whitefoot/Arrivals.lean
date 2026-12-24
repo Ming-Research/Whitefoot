@@ -103,13 +103,15 @@ def arrivalSteps {P : Type} (l : List (Machine P)) : List (StepArrival P × Mach
 for what a reference of the activation points to, a reference parameter's
 referent or the state an atomic statement's handle reaches, is named by
 `referent` with the binding that holds that reference, and is where that
-reference points; any other root is the activation's binding of its name. -/
+reference points, for a run of elements the place it was taken of [REF-4];
+any other root is the activation's binding of its name. -/
 def placesAt (store : Store) (act : ActId) (referent : String → Option String) (r : String) :
     Option Place :=
   match referent r with
   | some x =>
     match store.get? (Place.binding act x) with
     | some (.ref q _) => some q
+    | some (.range b _ _) => some b
     | _ => none
   | none => some (Place.binding act r)
 

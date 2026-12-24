@@ -305,7 +305,7 @@ fn storage_free(
         Node::Construct { fields, .. } => fields
             .iter()
             .all(|field| storage_free(state, *field, seen)),
-        Node::Offset { value, .. } => storage_free(state, *value, seen),
+        Node::Sum { terms, .. } => terms.iter().all(|(value, _)| storage_free(state, *value, seen)),
         Node::Opaque(defined) => literal(state, *defined).is_some(),
         _ => false,
     };
@@ -375,10 +375,10 @@ fn marked(state: &mut State<'_>, value: ValueId) -> Result<Marked, StateFailure>
     Ok(scalar.map_or(Marked::Value(value), |(ty, bits)| Marked::Scalar(ty, bits)))
 }
 
-/// The checked type an analysis-phase type names, where it names one.
+/// The checked type the type of a row names, where it names one.
 fn checked_type(state: &State<'_>, ty: IrType) -> Option<CheckedType> {
     match ty {
-        IrType::Checked(id) => state.form().analysis.types.get(id.index()).copied(),
+        IrType::Checked(_) => state.checked(ty),
         IrType::Unit => Some(CheckedType::Unit),
         IrType::Bool => Some(CheckedType::Bool),
         _ => None,
@@ -415,7 +415,14 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
             operands.extend(conditions.iter().flat_map(|condition| condition.operands()));
         }
         Node::Select { arms, .. } => operands.extend(arms.iter().copied()),
-        Node::Offset { value, .. } => operands.push(*value),
+        Node::Sum { terms, .. } => operands.extend(terms.iter().map(|(value, _)| *value)),
+        Node::InIteration { value, .. } => operands.push(*value),
+        Node::ReadBack { read, written } => {
+            operands.extend([*written, read.reference]);
+            operands.extend(read.path.iter().flat_map(|step| step.values()));
+        }
+        // Nothing says which values it may be.
+        Node::OverCeiling(_) => operands.push(target),
         Node::Opaque(_)
         | Node::Constant(_)
         | Node::ConstGeneric(_)
@@ -423,6 +430,7 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
         | Node::NamedConst(_)
         | Node::Unspecified
         | Node::Iteration(_)
+        | Node::Binder(_)
         | Node::Target { .. } => {}
         #[cfg(test)]
         Node::WaitParameter(_) => {}

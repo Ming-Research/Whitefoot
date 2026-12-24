@@ -1,6 +1,6 @@
 import Fixtures.Chapter6Testing
 import Whitefoot.TypeProof.ModuleFields
-import Whitefoot.ModuleInputs
+import Whitefoot.ExpansionLimit
 
 /-! # TYPE-2 condition 4 and the module verdict (MOD-8)
 
@@ -15,7 +15,7 @@ private def valueSite : Site := ⟨dataIface, 28, 45⟩
 
 private def wrap : DeclView :=
   { kind := .struct, name := "Wrap", isPublic := true, site := ⟨dataIface, 0, 23⟩,
-    generic := true, header := { generics := [{ name := "T" }] },
+    header := { generics := [{ name := "T" }] },
     fields := [{ name := "value", ty := tyN "Option" [tyN "T"], site := valueSite }] }
 
 private def client (cycle : Bool) : Program :=
@@ -81,7 +81,7 @@ The first field changes T to Grow<T>. Its recorded site can disagree
 with the module supplying the argument, even with complete types. -/
 
 private def completeGrowth (s : Site) : DeclView :=
-  { kind := .struct, name := "Grow", site := mainAt 0 12, generic := true,
+  { kind := .struct, name := "Grow", site := mainAt 0 12,
     header := { generics := [{ name := "T" }] },
     fields := [{ name := "more", ty := tyN "Grow" [tyN "Grow" [tyN "T"]], site := s },
                { name := "value", ty := tyN "T", site := mainAt 40 54 }] }
@@ -307,7 +307,7 @@ private def selecting (arg : TyW) : Program :=
   bundleProgram rootMain { items := [
     .decl (fnDef "one" rootMain 40 41 [retAtom (lit "1" "u8" (mainAt 43 46)) (mainAt 42 47)] u8Sig),
     .decl (Chapter6Testing.applyDef "via" 60),
-    .decl { kind := .struct, name := "S", site := mainAt 0 10, generic := true,
+    .decl { kind := .struct, name := "S", site := mainAt 0 10,
             header := { generics := [Chapter6Testing.u8Formal "w"] },
             fields := [{ name := "next", ty := tyN "S" [arg], site := mainAt 11 33 }] }] }
 

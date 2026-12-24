@@ -6,10 +6,13 @@ use crate::{OverlapLowering, RecursionBudget, SourceInput};
 
 mod call_result_repairs;
 mod call_spellings;
+mod census_study;
 mod conformance_walk;
 mod doc_edit_differential;
 mod doc_edits;
+mod joined_references;
 mod kernel_corpus;
+mod later_arms;
 mod lowering_corners;
 mod lowering_stops;
 mod overlap_first_case;
@@ -20,6 +23,7 @@ mod redundancy_corpus;
 mod redundant_deletion;
 mod rejection_texts;
 mod relation_formation;
+mod restated_requirement;
 mod shortcut_study;
 mod split_advice;
 mod split_advice_corners;
@@ -3195,6 +3199,7 @@ fn main() -> status: std::process::ExitStatus pure {
         &[SourceInput::new("frame.wf", source)],
         None,
         CompilerLimits::default(),
+        crate::VerdictScope::BUNDLE,
         |checked, _| {
             crate::lower_checked_with_layout(checked, crate::OverlapLowering::On, target)
                 .map(|_| ())

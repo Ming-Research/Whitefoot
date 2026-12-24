@@ -58,10 +58,10 @@ theorem sourceFactsHold_of_pieces (hv : ValueActsCovered) (he : EdgeActsCovered)
     exact hv σ st a a' v _ hl hwf hf hc
       (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
         (Or.inl ⟨_, _, _, _, _, _, _, rfl⟩))))))))) htk
-  | payloadRef n s vn f ty =>
+  | refPart n r p ty =>
     exact hv σ st a a' v _ hl hwf hf hc
       (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inl ⟨_, _, _, _, _, rfl⟩)))))))))) htk
+        (Or.inl ⟨_, _, _, _, rfl⟩)))))))))) htk
   | construct n tag fields ty =>
     exact hv σ st a a' v _ hl hwf hf hc
       (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
@@ -838,7 +838,7 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
   obtain ⟨nm, kind, nty⟩ := n
   dsimp only at hk
   subst hk
-  simp only [nodeContent, Option.bind_eq_bind, Option.bind_some, hh, hV, ha] at hnc
+  simp only [nodeContent, RangeSource.read, Option.bind_eq_bind, Option.bind_some, hh, hV, ha] at hnc
   obtain ⟨u', hat, he⟩ := Option.map_eq_some_iff.1 hnc
   cases he
   exact slot_held hw hof hty hf hm hread (fun y hy => canon_of_has hw (hsubs y hy)) hrt hh hV ha hat
@@ -1296,7 +1296,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
   have hfr : st.fresh name = true := hf'.1.1.1.1.1.1
   have hfl : st.fresh len = true := hf'.1.1.1.1.1.2
   have hne : name ≠ len := bne_iff_ne.1 hf'.1.1.1.1.2
-  have hev : st.termReadsValues e = true := hf'.1.2
+  have hev : st.termReadsValues (st.canonTerm e) = true := hf'.1.2
   have hwT := perform_wf hT hl hw hf
   have hw' := hwT.2
   have hsub := hwT.1.1.1
@@ -1305,7 +1305,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
   cases hv : st.rootVer root with
   | none =>
     have hp : st.perform (.formRange name len root path ty sel e) = st := by
-      show st.formRange name len root path ty sel e = st
+      show st.formRange name len root path ty sel (st.canonTerm e) = st
       unfold State.formRange
       rw [hv]
     rw [hp]
@@ -1313,8 +1313,8 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
   | some ver =>
     obtain ⟨svr, hp⟩ : ∃ svr, st.perform (.formRange name len root path ty sel e) =
         ((st.addValue name svr ty).addValue len .own (σ.int 64 false)).addFact s!"{name}:formation" []
-          (.rel (.cmp .eq (.name len) e)) .formation := by
-      show ∃ svr, st.formRange name len root path ty sel e = _
+          (.rel (.cmp .eq (.name len) (st.canonTerm e))) .formation := by
+      show ∃ svr, st.formRange name len root path ty sel (st.canonTerm e) = _
       unfold State.formRange
       rw [hv]
       exact ⟨_, rfl⟩
@@ -1359,19 +1359,19 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
         (evalVal_sub v hw hw' hsub hev a'.entry a'.store a'.history heval)))
       exact evalVal_node hw' hlT rfl hh0 a'.entry a'.store a'.history
 
-/-! ### A payload binder's referent -/
+/-! ### A reference to a place below another's -/
 
-theorem payloadRef_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
-    {v : SValuation} {name s vn f : String} {ty : σ.Ty} (hw : st.WellFormed = true)
-    (hf : (Act.payloadRef name s vn f ty).formedIn st = true) (hc : CoversUnder σ st a v)
-    (htk : ActTaken σ st v a a' (.payloadRef name s vn f ty)) :
-    ∃ u, CoversUnder σ (st.perform (.payloadRef name s vn f ty)) a' u ∧
-      ActOutput st (.payloadRef name s vn f ty) v u := by
+theorem refPart_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
+    {v : SValuation} {name ref : String} {path : SPath} {ty : σ.Ty} (hw : st.WellFormed = true)
+    (hf : (Act.refPart name ref path ty).formedIn st = true) (hc : CoversUnder σ st a v)
+    (htk : ActTaken σ st v a a' (.refPart name ref path ty)) :
+    ∃ u, CoversUnder σ (st.perform (.refPart name ref path ty)) a' u ∧
+      ActOutput st (.refPart name ref path ty) v u := by
   obtain ⟨rfl, hn, _⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
-  have hfr : st.fresh name = true := hf'.1.1.1
-  obtain ⟨sv, hp⟩ : ∃ sv, st.perform (.payloadRef name s vn f ty) = st.addValue name sv ty := ⟨_, rfl⟩
+  have hfr : st.fresh name = true := hf'.1.1.1.1
+  obtain ⟨sv, hp⟩ : ∃ sv, st.perform (.refPart name ref path ty) = st.addValue name sv ty := ⟨_, rfl⟩
   have hw' := (perform_wf hT hl hw hf).2
   refine ⟨v, ?_, ⟨fun _ _ => rfl, fun _ _ => rfl⟩⟩
   rw [hp] at hw' ⊢
@@ -1736,7 +1736,7 @@ theorem valueActsCovered (hT : TransfersExtend) : ValueActsCovered := by
   intro σ st a a' v act hl hw hf hc hact htk
   rcases hact with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ |
     ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, _, e, rfl⟩ | ⟨_, _, _, _, _, _, _, rfl⟩ |
-    ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩
+    ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩
   · exact lit_covered hT hl hw hf hc htk
   · exact read_covered hT hl hw hf hc htk
   · exact readThrough_covered hT hl hw hf hc htk
@@ -1748,7 +1748,7 @@ theorem valueActsCovered (hT : TransfersExtend) : ValueActsCovered := by
     | none => exact form_none_covered hT hl hw hf hc htk
     | some e => exact form_some_covered hT hl hw hf hc htk
   · exact formRange_covered hT hl hw hf hc htk
-  · exact payloadRef_covered hT hl hw hf hc htk
+  · exact refPart_covered hT hl hw hf hc htk
   · exact construct_covered hT hl hw hf hc htk
 
 end ValueActs

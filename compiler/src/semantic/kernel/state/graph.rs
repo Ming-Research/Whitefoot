@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use super::StateFailure;
 use super::facts::Selected;
-use crate::ir::{IrEnumType, IrFunction, IrInstruction, IrParameterOf, IrRootId, IrTerminator, IrValueId};
+use crate::ir::{IrAnalysisInstruction, IrEnumType, IrFunction, IrInstruction, IrParameterOf, IrRootId, IrTerminator, IrValueId};
 
 /// Where one value is defined, by block and position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -43,6 +43,9 @@ pub(super) struct Graph {
     pub(super) bodies: Vec<Vec<usize>>,
     /// The root each content value is a content of.
     pub(super) content_roots: HashMap<IrValueId, IrRootId>,
+    /// The key or the key set an atomic statement selected each root it
+    /// holds by, for a target with one [SHARE-2].
+    pub(super) held_keys: HashMap<IrRootId, IrValueId>,
     /// The content a root held just before a write, call, rebinding or hold
     /// gave it this one.
     pub(super) previous: HashMap<IrValueId, IrValueId>,
@@ -187,6 +190,7 @@ impl Graph {
             idom,
             bodies: vec![Vec::new(); count],
             content_roots: HashMap::new(),
+            held_keys: HashMap::new(),
             previous: HashMap::new(),
             entry: vec![Vec::new(); count],
         };
@@ -242,6 +246,13 @@ impl Graph {
     /// Whether `block` lies in the natural loop of some header.
     pub(super) fn in_loop(&self, block: usize) -> bool {
         self.bodies.iter().any(|body| body.contains(&block))
+    }
+
+    /// The blocks of the innermost loop `block` is in, none where it is in
+    /// no loop.
+    pub(super) fn innermost_loop(&self, block: usize) -> &[usize] {
+        let around = self.bodies.iter().filter(|body| body.contains(&block));
+        around.min_by_key(|body| body.len()).map_or(&[], Vec::as_slice)
     }
 
     /// The edges into `block` that are not backedges, from reachable blocks,
@@ -320,6 +331,9 @@ impl Graph {
                 let IrInstruction::Analysis(analysis) = instruction else {
                     continue;
                 };
+                if let IrAnalysisInstruction::Hold { root, key: Some(key), .. } = analysis {
+                    self.held_keys.insert(*root, *key);
+                }
                 for write in analysis.new_contents() {
                     let entry = running.get_mut(write.root.index()).ok_or_else(|| {
                         StateFailure(format!("root {} is outside the table", write.root.0))

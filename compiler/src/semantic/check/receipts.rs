@@ -44,6 +44,7 @@ use crate::semantic::model::{
     CheckedBodyDisposition, CheckedContractQuery, CheckedFunction, CheckedType, IntegerType,
     NominalId,
 };
+use crate::semantic::place_graph::PlaceId;
 use crate::semantic::places::{CaptureId, CapturedPlaceId, FormalOffsetId};
 use crate::semantic::postcondition::CheckedPostcondition;
 use crate::syntax::NodeId;
@@ -72,6 +73,8 @@ pub(super) enum IdKind {
     Offset,
     CapturedPlace,
     FormalOffset,
+    /// A node of the graph of places references name.
+    Place,
 }
 
 impl IdKind {
@@ -93,6 +96,7 @@ impl IdKind {
             "ByteOffset" => Self::Offset,
             "CapturedPlaceId" => Self::CapturedPlace,
             "FormalOffsetId" => Self::FormalOffset,
+            "PlaceId" => Self::Place,
             _ => return None,
         })
     }
@@ -492,9 +496,13 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
         requirement_places,
         routed_requirements,
         postconditions,
+        moved_clauses,
         range_facts,
         body,
         reference_origins,
+        // Empty under the active rules, the only ones a receipt is kept for.
+        entry_reference_statements: _,
+        reference_key_sets,
         body_disposition,
         allocates: _,
         call_separations,
@@ -508,7 +516,8 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
          {function_actuals:?}\n{region_parameters:?}\n{parameters:?}\n{result_mode:?}\n\
          {result:?}\n{declared_state_writes:?}\n{declared_state_reads:?}\n{requirements:?}\n\
          {requirement_places:?}\n{held_parameters:?}\n{held_calls:?}\n{routed_requirements:?}\n\
-         {postconditions:?}\n{range_facts:?}\n{body:?}\n{reference_origins:?}\n\
+         {postconditions:?}\n{moved_clauses:?}\n{range_facts:?}\n{body:?}\n{reference_origins:?}\n\
+         {reference_key_sets:?}\n\
          {body_disposition:?}\n{call_separations:?}\n{permission_separation_queries:?}\n\
          {waiting:?}"
     )
@@ -516,8 +525,9 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
 
 /// The rendering of what a caller's analysis reads of one callee's written
 /// boundary [FN-8, FN-9]: its signature, requirements and each
-/// postcondition's selector, substitutions and relation, and its range
-/// requirements and the range facts it gives callers [RANGE-2]. The occurrences a
+/// postcondition's selector, substitutions and relation, its range
+/// requirements and the range facts it gives callers [RANGE-2], and its
+/// clauses the active formation stops at, with each stop. The occurrences a
 /// postcondition selects in the callee's body are the callee's own proof and
 /// no caller reads them, so an edit to the callee's body that keeps its
 /// boundary leaves every caller's key unchanged.
@@ -535,7 +545,7 @@ fn claims_rendering(function: &CheckedFunction) -> String {
         })
         .collect::<Vec<_>>();
     format!(
-        "{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{postconditions:?}\n{:?}\n{:?}\n{:?}",
+        "{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{postconditions:?}\n{:?}\n{:?}\n{:?}\n{:?}",
         function.formal_hypothesis,
         function.symbol,
         function.module,
@@ -550,6 +560,7 @@ fn claims_rendering(function: &CheckedFunction) -> String {
         function.function_actuals,
         function.range_facts.requirements,
         function.range_facts.postconditions,
+        function.moved_clauses,
     )
 }
 
@@ -628,6 +639,13 @@ impl Checker<'_, '_> {
                 let (_, formal_offsets) = self.types.captured_places.counts();
                 (index < formal_offsets).then_some(Spelling::Numbered)
             }
+            // A set of places is the graph below its node, in whose order
+            // the compilation made the nodes nothing is read.
+            IdKind::Place => self
+                .types
+                .places
+                .node_text(PlaceId::from_index(index)?)
+                .map(|_| Spelling::Numbered),
             IdKind::Module => self
                 .types
                 .declarations
@@ -759,6 +777,12 @@ impl Checker<'_, '_> {
                     let id = CapturedPlaceId(u32::try_from(position).ok()?);
                     format!("place\n{:?}", self.types.captured_places.place(id)?)
                 }
+                IdKind::Place => format!(
+                    "place set\n{}",
+                    self.types
+                        .places
+                        .node_text(PlaceId::from_index(position)?)?
+                ),
                 IdKind::FormalOffset => {
                     let id = FormalOffsetId(u32::try_from(position).ok()?);
                     format!(
@@ -786,7 +810,9 @@ impl Checker<'_, '_> {
         parameters.sort_by_key(|(ordinal, _)| *ordinal);
         text.label("const parameters");
         text.push(&format!("{parameters:?}"), &mut spell, &mut item)?;
-        Some(text.into_text().into_bytes())
+        let key = text.into_text().into_bytes();
+        crate::semantic::places::sets::counted::keyed(key.len());
+        Some(key)
     }
 
     /// The analysis a recorded receipt stands for, when the store holds one
@@ -934,6 +960,7 @@ impl<'unit> DeclarationInventory<'unit> {
             members,
             separation_reliance,
             iterations,
+            separation_iterations,
         } = &entailment.permission_evidence;
         let reliance = |reliance: &Reliance| {
             Some(ReceiptReliance {
@@ -956,21 +983,28 @@ impl<'unit> DeclarationInventory<'unit> {
                 None => Some(None),
             })
             .collect::<Option<Vec<_>>>()?;
-        let iterations = iterations
-            .iter()
-            .map(|(node, rests)| {
-                Some((
-                    path(node)?,
-                    ReceiptIteration {
-                        obligation: path(&rests.obligation)?,
-                        fact: match &rests.fact {
-                            Some(fact) => Some(path(fact)?),
-                            None => None,
+        let iterations_of = |iterations: &BTreeMap<NodePath, IterationReliance>| {
+            iterations
+                .iter()
+                .map(|(node, rests)| {
+                    Some((
+                        path(node)?,
+                        ReceiptIteration {
+                            obligation: path(&rests.obligation)?,
+                            fact: match &rests.fact {
+                                Some(fact) => Some(path(fact)?),
+                                None => None,
+                            },
                         },
-                    },
-                ))
-            })
-            .collect::<Option<BTreeMap<_, _>>>()?;
+                    ))
+                })
+                .collect::<Option<BTreeMap<_, _>>>()
+        };
+        let iterations = iterations_of(iterations)?;
+        let separation_iterations = separation_iterations
+            .iter()
+            .map(iterations_of)
+            .collect::<Option<Vec<_>>>()?;
         let bounds = bounds
             .iter()
             .map(|(node, outcomes)| Some((path(node)?, outcomes.clone())))
@@ -1016,6 +1050,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 members,
                 separation_reliance,
                 iterations,
+                separation_iterations,
             },
         })
     }
@@ -1041,6 +1076,7 @@ impl<'unit> DeclarationInventory<'unit> {
                     members,
                     separation_reliance,
                     iterations,
+                    separation_iterations,
                 },
         } = receipt;
         let path = |node: &ReceiptNodePath| unit_path(node, items);
@@ -1059,7 +1095,9 @@ impl<'unit> DeclarationInventory<'unit> {
             .map(|(node, rests)| Some((path(node)?, reliance(rests)?)))
             .collect::<Option<BTreeMap<_, _>>>()?;
         // One entry per planned query, as for the proved bits [PAR-1].
-        if separation_reliance.len() != separations.len() {
+        if separation_reliance.len() != separations.len()
+            || separation_iterations.len() != separations.len()
+        {
             return None;
         }
         let separation_reliance = separation_reliance
@@ -1069,21 +1107,28 @@ impl<'unit> DeclarationInventory<'unit> {
                 None => Some(None),
             })
             .collect::<Option<Vec<_>>>()?;
-        let iterations = iterations
-            .iter()
-            .map(|(node, rests)| {
-                Some((
-                    path(node)?,
-                    IterationReliance {
-                        obligation: path(&rests.obligation)?,
-                        fact: match &rests.fact {
-                            Some(fact) => Some(path(fact)?),
-                            None => None,
+        let iterations_of = |iterations: &BTreeMap<ReceiptNodePath, ReceiptIteration>| {
+            iterations
+                .iter()
+                .map(|(node, rests)| {
+                    Some((
+                        path(node)?,
+                        IterationReliance {
+                            obligation: path(&rests.obligation)?,
+                            fact: match &rests.fact {
+                                Some(fact) => Some(path(fact)?),
+                                None => None,
+                            },
                         },
-                    },
-                ))
-            })
-            .collect::<Option<BTreeMap<_, _>>>()?;
+                    ))
+                })
+                .collect::<Option<BTreeMap<_, _>>>()
+        };
+        let iterations = iterations_of(iterations)?;
+        let separation_iterations = separation_iterations
+            .iter()
+            .map(iterations_of)
+            .collect::<Option<Vec<_>>>()?;
         let operation_intervals = operation_intervals
             .iter()
             .map(|(node, intervals)| Some((path(node)?, intervals.clone())))
@@ -1160,6 +1205,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 members,
                 separation_reliance,
                 iterations,
+                separation_iterations,
             },
             ..FunctionEntailment::default()
         })

@@ -37,7 +37,7 @@ The typed structural walk grows finite loop-header path summaries and restarts o
 - rejected: an agent proposed a pass budget on acceptance; the owner rejected it, because finite roots with shortening prefixes bound convergence.
 
 ### decision the-structural-checker-publishes-reference-origins
-The structural checker publishes the paths it resolved for each reference holder in its final traversal as a function-wide origin inventory, which place summaries read.
+The structural checker publishes the places it resolved for each reference holder in its final traversal, as nodes of the shared graph, as a function-wide origin inventory that place summaries read.
 - rejected: an agent proposed rebuilding origins from the spellings of checked expressions; the owner rejected it, because an incoming parameter root names entry storage even after the parameter is rebound.
 - rejected: an agent proposed a depth limit on reference expansion; the owner rejected it, because replaying assignments as path equations can invent unbounded recursive descent, while the walk's resolved paths are finite.
 

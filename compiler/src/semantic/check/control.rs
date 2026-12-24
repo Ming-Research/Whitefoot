@@ -5,7 +5,7 @@ use crate::semantic::check::TypeContext;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
-mod atomic;
+pub(super) mod atomic;
 mod commit;
 mod loops;
 mod matches;
@@ -183,6 +183,12 @@ impl<'unit> Checker<'_, 'unit> {
         counters: &mut ControlCounters<'_>,
         scope: ControlScope<'_>,
     ) -> Result<StatementResult, CheckStop> {
+        if self.types.declarations.rule_set() == crate::RuleSet::Draft
+            && self.types.names_map_entry(bindings)?
+        {
+            let path = self.types.declarations.tree.path(node)?.clone();
+            self.body.entry_reference_statements.insert(path);
+        }
         self.check_statement_body(context, node, bindings, counters, scope)
     }
 
@@ -604,8 +610,7 @@ impl<'unit> Checker<'_, 'unit> {
             if matched.can_continue
                 && let Some(reference) = &reference
             {
-                self.body
-                    .record_reference_origins(binding, &reference.paths);
+                self.body.record_reference(binding, reference);
             }
             if matched.can_continue
                 && bindings
@@ -708,8 +713,7 @@ impl<'unit> Checker<'_, 'unit> {
         // Contract definitions use temporary binding namespaces and are
         // erased, so they do not contribute to the executable body's map.
         if !contract_definition && let Some(reference) = &reference {
-            self.body
-                .record_reference_origins(binding, &reference.paths);
+            self.body.record_reference(binding, reference);
         }
         let local = LocalBinding {
             binding,

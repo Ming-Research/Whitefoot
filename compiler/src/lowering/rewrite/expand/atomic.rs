@@ -8,9 +8,10 @@
 //! each statement reads, which fix the groups, their order and the lock
 //! ledger.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::callback::{Callback, outline};
+use super::units::{Reaches, Unit, Units};
 use super::{HeldEntries, Placement, Regions, RewriteFailure, intern, whole_place};
 use crate::lowering::builder::{
     AtomicLedger, Condition, LoweringContext, Operand, Root, WakeScope, block_bindings,
@@ -19,11 +20,11 @@ use crate::lowering::builder::{
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
     BindingId, CheckedExpression, CheckedFunction, CheckedMode, CheckedPlaceRoot,
-    CheckedResolvedPlace, CheckedStatement, CheckedTarget, CheckedTargetKind, CheckedType,
-    CheckedValue,
+    CheckedPlaceListing, CheckedPlaces, CheckedResolvedStep, CheckedStateParts, CheckedStatement, CheckedTarget,
+    CheckedTargetKind, CheckedType, CheckedValue, FunctionId,
 };
 use crate::{
-    IrAnalysisInstruction, IrAtomicGroup, IrAtomicStep, IrBlock, IrBlockId, IrConstant,
+    IrAnalysisInstruction, IrAtomicGroup, IrAtomicStep, IrAtomicUnit, IrBlock, IrBlockId, IrConstant,
     IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrOperation, IrOrigin, IrPlace,
     IrPlaceId, IrRecord, IrRecordKind, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrStep,
     IrTableTake, IrTerminator, IrType, IrValueId,
@@ -62,6 +63,8 @@ pub(super) fn atomics(
             records,
             callbacks: &mut gathered.callbacks,
             held_entries: &mut gathered.held_entries,
+            entry_keys: &mut gathered.entry_keys,
+            read_borrows: &mut gathered.read_borrows,
             exits: &mut gathered.exits,
             split,
         };
@@ -69,7 +72,7 @@ pub(super) fn atomics(
         records = expansion.records;
         gathered.ledgers.push(ledger);
     }
-    gathered.held_entries.extend(key_set_borrows(function, |origin, _, writable| {
+    gathered.held_entries.extend(key_set_borrows(function, |_, origin, _, writable| {
         (!in_atomic(function, origin.statement)).then_some(writable == Some(true))
     })?);
     Ok(gathered)
@@ -77,12 +80,12 @@ pub(super) fn atomics(
 
 /// Every borrow of `function` whose last step selects a key set's entries
 /// in a map [SHARE-2] and that `keep` keeps, by the key set's value; `keep`
-/// gives whether the borrow may write, from its origin, the places a write
+/// gives whether the borrow may write, from its value, its origin, the places a write
 /// through it may reach and whether the checked tree permits writes through
 /// it.
 fn key_set_borrows(
     function: &IrFunction,
-    keep: impl Fn(&IrOrigin, &[CheckedResolvedPlace], Option<bool>) -> Option<bool>,
+    keep: impl Fn(IrValueId, &IrOrigin, &CheckedPlaces, Option<bool>) -> Option<bool>,
 ) -> Result<Vec<(IrValueId, HeldEntries)>, RewriteFailure> {
     let types = &function.analysis.types;
     let key_set = |value: IrValueId| {
@@ -115,7 +118,7 @@ fn key_set_borrows(
             if !key_set(*offset) {
                 continue;
             }
-            let Some(write) = keep(origin, write_places, *writable) else {
+            let Some(write) = keep(*result, origin, write_places, *writable) else {
                 continue;
             };
             let ty = *function.values.get(result.index()).ok_or(RewriteFailure::malformed())?;
@@ -147,15 +150,23 @@ pub(super) struct Atomics {
     pub(super) callbacks: Vec<Callback>,
     /// Each borrow of a key set's entries in a held map.
     pub(super) held_entries: HashMap<IrValueId, HeldEntries>,
+    /// Each subscript of an entry held alone ([`super::Layout::entry_keys`]).
+    pub(super) entry_keys: HashMap<IrValueId, IrAtomicUnit>,
+    /// Each borrow of an entry that is only read
+    /// ([`super::Layout::read_borrows`]).
+    pub(super) read_borrows: HashSet<IrValueId>,
     /// The block that ends each exit whose giving up of a lazily taken
     /// group split its block, by the block its releases are in.
     pub(super) exits: HashMap<IrBlockId, IrBlockId>,
 }
 
-/// One target, by the hold that gives its holder root the state.
+/// One lock of the statement: a target's, by the hold that gives its holder
+/// root the state, or, where a state's parts have locks of their own, one
+/// part's.
 struct Target<'a> {
     checked: &'a CheckedTarget,
-    root: IrRootId,
+    unit: IrAtomicUnit,
+    written: bool,
     /// The holder's content after the hold: the address of the state.
     state: IrValueId,
     /// How the statement takes a map target.
@@ -182,6 +193,11 @@ struct Statement<'a> {
     region: IrRegionId,
     origin: IrOrigin,
     targets: Vec<Target<'a>>,
+    /// The objects the statement counted a handle of.
+    owned: Vec<IrRootId>,
+    /// The locks of the one target's state, where its parts have their own;
+    /// `targets` and `groups` then hold one of each for each of them.
+    units: Option<Units>,
     groups: Vec<Group>,
     /// The group of each target binding.
     bindings: HashMap<BindingId, usize>,
@@ -196,7 +212,7 @@ impl Statement<'_> {
                 .iter()
                 .map(|target| {
                     let target = &self.targets[*target];
-                    (target.root, !target.checked.reads)
+                    (target.unit, target.written)
                 })
                 .collect(),
             record: self.groups[index].record,
@@ -204,6 +220,9 @@ impl Statement<'_> {
     }
 
     fn reached(&self, roots: &[Root]) -> BTreeSet<usize> {
+        if let Some(units) = &self.units {
+            return units.reached(roots).collect();
+        }
         roots
             .iter()
             .filter_map(|root| self.bindings.get(&root.binding).copied())
@@ -221,6 +240,8 @@ struct Expansion<'f, 'c, 'a> {
     records: u32,
     callbacks: &'f mut Vec<Callback>,
     held_entries: &'f mut HashMap<IrValueId, HeldEntries>,
+    entry_keys: &'f mut HashMap<IrValueId, IrAtomicUnit>,
+    read_borrows: &'f mut HashSet<IrValueId>,
     /// The block that ends each exit whose block a group's release split,
     /// by the block its releases are in.
     exits: &'f mut HashMap<IrBlockId, IrBlockId>,
@@ -401,7 +422,8 @@ impl<'a> Expansion<'_, '_, 'a> {
             })
             // A split loop's chunk is a function of its own, in no atomic
             // statement, so what the loop holds takes and enters nothing;
-            // the loop itself is a statement of the block.
+            // the loop itself is a statement of the block, which reaches
+            // what its rounds do (`reaches`).
             .filter(|inner| {
                 !self
                     .split
@@ -409,6 +431,22 @@ impl<'a> Expansion<'_, '_, 'a> {
                     .any(|split| split != inner && self.within(*inner, *split))
             })
             .collect()
+    }
+
+    /// The places the statement `region` reaches before a statement inside
+    /// it can take their locks: those of its own expressions and, where it
+    /// is a split loop, of its whole body [SHARE-3, PAR-2].
+    fn reaches(&self, region: IrRegionId) -> Result<Vec<Root>, RewriteFailure> {
+        let statement = self.statement(region)?;
+        let mut roots = Vec::new();
+        statement_bindings(statement, &mut roots);
+        if self.split.contains(&region) {
+            let CheckedStatement::CountedRange { body, .. } = statement else {
+                return Err(RewriteFailure::malformed());
+            };
+            block_bindings(body, &mut roots);
+        }
+        Ok(roots)
     }
 
     /// Expands the atomic statement `region` and gives its lock ledger.
@@ -472,28 +510,18 @@ impl<'a> Expansion<'_, '_, 'a> {
             region,
             origin,
             targets: Vec::new(),
+            owned: targets
+                .iter()
+                .zip(&holds)
+                .filter(|(target, _)| !target.kept_by_place)
+                .map(|(_, (_, root, ..))| *root)
+                .collect(),
+            units: None,
             groups: Vec::new(),
             bindings: HashMap::new(),
             ledger: AtomicLedger::new(ledger_site.clone()),
         };
-        for (target, (_, root, state, _)) in targets.iter().zip(&holds) {
-            statement.targets.push(Target {
-                checked: target,
-                root: *root,
-                state: *state,
-                table: None,
-            });
-        }
 
-        // Groups in lock order, and which of them are taken before the
-        // block runs.
-        let mut grouped = BTreeMap::new();
-        for (index, target) in targets.iter().enumerate() {
-            grouped
-                .entry(target.lock_order.clone())
-                .or_insert_with(Vec::new)
-                .push(index);
-        }
         let mut guard_roots = Vec::new();
         if let Some(guard) = guard {
             expression_bindings(guard, &mut guard_roots);
@@ -513,136 +541,22 @@ impl<'a> Expansion<'_, '_, 'a> {
                 .cloned()
                 .unwrap_or_else(|| SourceDescription::literal("<unknown site>"))
         };
-        let mut eager_direct = BTreeMap::new();
-        for (group, indexes) in grouped.values().enumerate() {
-            let source = indexes.iter().find_map(|index| {
-                let target = &targets[*index];
-                // A map entry or key set is taken before the guard.
-                if matches!(
-                    target.kind,
-                    CheckedTargetKind::MapEntry(_) | CheckedTargetKind::MapSet(_)
-                ) {
-                    Some(target_site(target))
-                } else if guard_roots.iter().any(|root| root.binding == target.binding) {
-                    Some(guard_site.clone())
-                } else if !body_roots.iter().any(|root| root.binding == target.binding) {
-                    Some(target_site(target))
-                } else {
-                    None
-                }
-            });
-            if let Some(source) = source {
-                eager_direct.insert(group, source);
-            }
-        }
-        let eager = eager_direct.keys().next_back().copied();
-
-        // The setup, in lock order: each group's targets, then its taken
-        // word when it is taken lazily.
-        let mut runs = Vec::with_capacity(holds.len());
-        let mut start = first;
-        for (position, ..) in &holds {
-            runs.push(start..position + 1);
-            start = position + 1;
-        }
-        let block = &self.function.blocks[entry.index()];
-        let taken = |range: &std::ops::Range<usize>| {
-            block.instructions[range.clone()]
-                .iter()
-                .cloned()
-                .zip(block.origins[range.clone()].iter().copied())
-                .collect::<Vec<_>>()
+        let sites = Sites {
+            guard: &guard_site,
+            target: &target_site,
         };
-        let runs = runs.iter().map(taken).collect::<Vec<_>>();
-        let mut setup = vec![(
-            IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Begin)),
-            origin,
-        )];
-        for (group, indexes) in grouped.into_values().enumerate() {
-            let names = indexes
-                .iter()
-                .map(|index| targets[*index].ledger_name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            statement
-                .ledger
-                .push_group(names, targets[indexes[0]].ledger_state.clone());
-            let grouped = indexes.len() > 1;
-            for index in &indexes {
-                setup.extend(runs[*index].iter().cloned());
-                statement.bindings.insert(targets[*index].binding, group);
-                // A map target reads its table from the state and numbers
-                // its records beside the hold.
-                let target = &targets[*index];
-                let key = holds[*index].3;
-                let in_guard = guard_roots.iter().any(|root| root.binding == target.binding);
-                let read = target.reads && !in_guard;
-                let take = match &target.kind {
-                    CheckedTargetKind::Object => None,
-                    CheckedTargetKind::MapEntry(_) if !grouped => Some(IrTableTake::Entry {
-                        record: self.record(IrRecordKind::TableEntry)?,
-                        key: key.ok_or(RewriteFailure::malformed())?,
-                        read,
-                        // A guard keeps the entry's reservation until its
-                        // watch is entered.
-                        inserts: target.inserts || in_guard,
-                        stable_absence: targets.len() > 1,
-                    }),
-                    kind => {
-                        let record = self.record(IrRecordKind::TableHold)?;
-                        let (whole, key, set) = match kind {
-                            CheckedTargetKind::MapWhole => (true, None, None),
-                            CheckedTargetKind::MapEntry(_) => (false, Some(key.ok_or(RewriteFailure::malformed())?), None),
-                            CheckedTargetKind::MapSet(_) => (false, None, Some(key.ok_or(RewriteFailure::malformed())?)),
-                            CheckedTargetKind::Object => return Err(RewriteFailure::malformed()),
-                        };
-                        Some(IrTableTake::Hold {
-                            record,
-                            whole,
-                            key,
-                            set,
-                            read,
-                        })
-                    }
-                };
-                if let Some(take) = take {
-                    let root = statement.targets[*index].root;
-                    setup.push((
-                        IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Table {
-                            root,
-                            take: take.clone(),
-                        })),
-                        origin,
-                    ));
-                    statement.targets[*index].table = Some(take);
-                }
+        let holds = holds.as_slice();
+        let apart = match targets.as_slice() {
+            [target] => target.parts.as_deref().map(|parts| (target, parts)),
+            _ => None,
+        };
+        let (setup, eager_direct) = match apart {
+            Some((target, parts)) => {
+                self.unit_setup(&mut statement, target, parts, first, holds, &guard_roots, &body_roots, &sites)?
             }
-            let flag = if eager.is_some_and(|last| group <= last) {
-                None
-            } else {
-                let flag = self.fresh(CheckedType::Integer(IntegerType::U64))?;
-                setup.push((
-                    IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Flag {
-                        result: flag,
-                    })),
-                    origin,
-                ));
-                Some(flag)
-            };
-            // A function numbers its records in statement order: a group's
-            // after its targets' and its taken word.
-            let record = if indexes.len() > 1 {
-                let count = u32::try_from(indexes.len()).map_err(|_| RewriteFailure::malformed())?;
-                Some(self.record(IrRecordKind::AtomicGroup { count })?)
-            } else {
-                None
-            };
-            statement.groups.push(Group {
-                targets: indexes,
-                flag,
-                record,
-            });
-        }
+            None => self.target_setup(&mut statement, targets, first, holds, &guard_roots, &body_roots, &sites)?,
+        };
+        let eager = eager_direct.keys().next_back().copied();
         let block = &mut self.function.blocks[entry.index()];
         let (instructions, origins) = setup.into_iter().unzip::<_, _, Vec<_>, Vec<_>>();
         let count = instructions.len();
@@ -762,8 +676,7 @@ impl<'a> Expansion<'_, '_, 'a> {
         // reaches, and each exit gives up every group.
         for inner in self.inner_statements(region) {
             let checked = self.statement(inner)?;
-            let mut roots = Vec::new();
-            statement_bindings(checked, &mut roots);
+            let roots = self.reaches(inner)?;
             let reached = statement.reached(&roots);
             let mut blocks = Vec::new();
             if let Some(last) = reached.last().copied() {
@@ -836,6 +749,473 @@ impl<'a> Expansion<'_, '_, 'a> {
         Ok(statement.ledger)
     }
 
+    /// The setup of a statement whose targets each have one lock, in lock
+    /// order: each group's targets, then its taken word when it is taken
+    /// lazily. Gives also the groups taken before the block runs, each with
+    /// the site that takes it.
+    #[allow(clippy::too_many_arguments)]
+    fn target_setup(
+        &mut self,
+        statement: &mut Statement<'a>,
+        targets: &'a [CheckedTarget],
+        first: usize,
+        holds: &[Hold],
+        guard_roots: &[Root],
+        body_roots: &[Root],
+        sites: &Sites<'_>,
+    ) -> Result<Setup, RewriteFailure> {
+        let origin = statement.origin;
+        let entry = self.function.analysis.regions[statement.region.index()].entry;
+        for (target, (_, root, state, _)) in targets.iter().zip(holds) {
+            statement.targets.push(Target {
+                checked: target,
+                unit: IrAtomicUnit {
+                    root: *root,
+                    map: None,
+                },
+                written: !target.reads,
+                state: *state,
+                table: None,
+            });
+        }
+        // Groups in lock order, and which of them are taken before the
+        // block runs.
+        let mut grouped = BTreeMap::new();
+        for (index, target) in targets.iter().enumerate() {
+            grouped
+                .entry(target.lock_order.clone())
+                .or_insert_with(Vec::new)
+                .push(index);
+        }
+        let mut eager_direct = BTreeMap::new();
+        for (group, indexes) in grouped.values().enumerate() {
+            let source = indexes.iter().find_map(|index| {
+                let target = &targets[*index];
+                // A map entry or key set is taken before the guard.
+                if matches!(
+                    target.kind,
+                    CheckedTargetKind::MapEntry(_) | CheckedTargetKind::MapSet(_)
+                ) {
+                    Some((sites.target)(target))
+                } else if guard_roots.iter().any(|root| root.binding == target.binding) {
+                    Some(sites.guard.clone())
+                } else if !body_roots.iter().any(|root| root.binding == target.binding) {
+                    Some((sites.target)(target))
+                } else {
+                    None
+                }
+            });
+            if let Some(source) = source {
+                eager_direct.insert(group, source);
+            }
+        }
+        let eager = eager_direct.keys().next_back().copied();
+
+        // The setup, in lock order: each group's targets, then its taken
+        // word when it is taken lazily.
+        let mut runs = Vec::with_capacity(holds.len());
+        let mut start = first;
+        for (position, ..) in holds {
+            runs.push(start..position + 1);
+            start = position + 1;
+        }
+        let block = &self.function.blocks[entry.index()];
+        let taken = |range: &std::ops::Range<usize>| {
+            block.instructions[range.clone()]
+                .iter()
+                .cloned()
+                .zip(block.origins[range.clone()].iter().copied())
+                .collect::<Vec<_>>()
+        };
+        let runs = runs.iter().map(taken).collect::<Vec<_>>();
+        let mut setup = vec![(
+            IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Begin)),
+            origin,
+        )];
+        for (group, indexes) in grouped.into_values().enumerate() {
+            let names = indexes
+                .iter()
+                .map(|index| targets[*index].ledger_name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            statement
+                .ledger
+                .push_group(names, targets[indexes[0]].ledger_state.clone());
+            let grouped = indexes.len() > 1;
+            for index in &indexes {
+                setup.extend(runs[*index].iter().cloned());
+                statement.bindings.insert(targets[*index].binding, group);
+                // A map target reads its table from the state and numbers
+                // its records beside the hold.
+                let target = &targets[*index];
+                let key = holds[*index].3;
+                let in_guard = guard_roots.iter().any(|root| root.binding == target.binding);
+                let read = target.reads && !in_guard;
+                let take = match &target.kind {
+                    CheckedTargetKind::Object => None,
+                    CheckedTargetKind::MapEntry(_) if !grouped => Some(IrTableTake::Entry {
+                        record: self.record(IrRecordKind::TableEntry)?,
+                        key: key.ok_or(RewriteFailure::malformed())?,
+                        read,
+                        // A guard keeps the entry's reservation until its
+                        // watch is entered.
+                        inserts: target.inserts || in_guard,
+                        stable_absence: targets.len() > 1,
+                    }),
+                    kind => {
+                        let record = self.record(IrRecordKind::TableHold)?;
+                        let (whole, key, set) = match kind {
+                            CheckedTargetKind::MapWhole => (true, None, None),
+                            CheckedTargetKind::MapEntry(_) => (false, Some(key.ok_or(RewriteFailure::malformed())?), None),
+                            CheckedTargetKind::MapSet(_) => (false, None, Some(key.ok_or(RewriteFailure::malformed())?)),
+                            CheckedTargetKind::Object => return Err(RewriteFailure::malformed()),
+                        };
+                        Some(IrTableTake::Hold {
+                            record,
+                            whole,
+                            key,
+                            set,
+                            read,
+                        })
+                    }
+                };
+                if let Some(take) = take {
+                    let unit = statement.targets[*index].unit;
+                    setup.push((
+                        IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Table {
+                            unit,
+                            take: take.clone(),
+                        })),
+                        origin,
+                    ));
+                    statement.targets[*index].table = Some(take);
+                }
+            }
+            let flag = if eager.is_some_and(|last| group <= last) {
+                None
+            } else {
+                let flag = self.fresh(CheckedType::Integer(IntegerType::U64))?;
+                setup.push((
+                    IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Flag {
+                        result: flag,
+                    })),
+                    origin,
+                ));
+                Some(flag)
+            };
+            // A function numbers its records in statement order: a group's
+            // after its targets' and its taken word.
+            let record = if indexes.len() > 1 {
+                let count = u32::try_from(indexes.len()).map_err(|_| RewriteFailure::malformed())?;
+                Some(self.record(IrRecordKind::AtomicGroup { count })?)
+            } else {
+                None
+            };
+            statement.groups.push(Group {
+                targets: indexes,
+                flag,
+                record,
+            });
+        }
+        Ok((setup, eager_direct))
+    }
+
+    /// The setup of a statement whose one target's state has a lock for each
+    /// of its parts [SHARE-3], in the order they are taken: each part's
+    /// table, where it is a map, then its taken word when it is taken lazily.
+    #[allow(clippy::too_many_arguments)]
+    fn unit_setup(
+        &mut self,
+        statement: &mut Statement<'a>,
+        target: &'a CheckedTarget,
+        parts: &CheckedStateParts,
+        first: usize,
+        holds: &[Hold],
+        guard_roots: &[Root],
+        body_roots: &[Root],
+        sites: &Sites<'_>,
+    ) -> Result<Setup, RewriteFailure> {
+        let region = statement.region;
+        let origin = statement.origin;
+        let [(position, root, state, None)] = *holds else {
+            return Err(RewriteFailure::malformed());
+        };
+        let state_type =
+            crate::lowering::lower_type(self.context.erasure, target.state).map_err(RewriteFailure::Lowering)?;
+        // A split loop runs in functions of its own, which find no entry
+        // through the statement's lock of it.
+        let mut split = false;
+        for inner in self.split.iter().filter(|inner| self.within(**inner, region)) {
+            split |= self.reaches(*inner)?.iter().any(|root| root.binding == target.binding);
+        }
+        let functions = self.context.checked_functions;
+        let reserve = |function: FunctionId| {
+            functions
+                .get(function.0 as usize)
+                .is_some_and(|function| function.body.is_none() && function.symbol == crate::library::MAP_RESERVE_RELEASE)
+        };
+        let mut written_with = Vec::new();
+        let units = loop {
+            let units = Units::of(
+                self.context.nominals,
+                state_type,
+                target,
+                parts,
+                &Reaches {
+                    guard: guard_roots,
+                    body: body_roots,
+                    whole: split,
+                    written_with: &written_with,
+                    reserve: &reserve,
+                },
+            );
+            let more = self.written_with(region, root, &units)?;
+            if more.is_empty() {
+                break units;
+            }
+            written_with.extend(more);
+        };
+
+        let block = &self.function.blocks[self.function.analysis.regions[region.index()].entry.index()];
+        let mut setup = vec![(
+            IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Begin)),
+            origin,
+        )];
+        setup.extend(
+            block.instructions[first..=position]
+                .iter()
+                .cloned()
+                .zip(block.origins[first..=position].iter().copied()),
+        );
+        let mut eager_direct = BTreeMap::new();
+        for (index, unit) in units.taken.iter().enumerate() {
+            if unit.guard {
+                eager_direct.insert(index, sites.guard.clone());
+            } else if !unit.body {
+                eager_direct.insert(index, (sites.target)(target));
+            }
+        }
+        let eager = eager_direct.keys().next_back().copied();
+        let several = units.taken.len() > 1;
+        for (index, unit) in units.taken.iter().enumerate() {
+            let named = IrAtomicUnit { root, map: unit.map };
+            statement
+                .ledger
+                .push_group(unit_name(target, parts, unit), unit_mode(target, parts, unit));
+            let mut table = None;
+            if unit.map.is_some() {
+                // A guard takes its locks to write: it keeps what it read
+                // until its watch is entered.
+                let read = !unit.written && !unit.guard;
+                let take = match unit.key {
+                    Some(key) => IrTableTake::Entry {
+                        record: self.record(IrRecordKind::TableEntry)?,
+                        key: self.held_key(key, &mut setup, origin)?,
+                        read,
+                        inserts: unit.inserts || unit.guard,
+                        stable_absence: several,
+                    },
+                    None => IrTableTake::Hold {
+                        record: self.record(IrRecordKind::TableHold)?,
+                        whole: true,
+                        key: None,
+                        set: None,
+                        read,
+                    },
+                };
+                setup.push((
+                    IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Table {
+                        unit: named,
+                        take: take.clone(),
+                    })),
+                    origin,
+                ));
+                table = Some(take);
+            }
+            let flag = if eager.is_some_and(|last| index <= last) {
+                None
+            } else {
+                let flag = self.fresh(CheckedType::Integer(IntegerType::U64))?;
+                setup.push((
+                    IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Flag { result: flag })),
+                    origin,
+                ));
+                Some(flag)
+            };
+            statement.targets.push(Target {
+                checked: target,
+                unit: named,
+                written: unit.written,
+                state,
+                table,
+            });
+            statement.groups.push(Group {
+                targets: vec![index],
+                flag,
+                record: None,
+            });
+        }
+        self.name_entries(root, &units);
+        self.note_read_borrows(region, root, &units)?;
+        statement.units = Some(units);
+        Ok((setup, eager_direct))
+    }
+
+    /// The bytes the reference `key` names, read in `setup`.
+    fn held_key(
+        &mut self,
+        key: BindingId,
+        setup: &mut Vec<(IrInstruction, IrOrigin)>,
+        origin: IrOrigin,
+    ) -> Result<IrValueId, RewriteFailure> {
+        let root = self
+            .function
+            .analysis
+            .roots
+            .iter()
+            .position(|root| root.key == IrRootKey::Holder(key))
+            .and_then(IrRootId::from_index)
+            .ok_or(RewriteFailure::malformed())?;
+        let place = whole_place(self.function, root)?;
+        let ty = self.function.analysis.roots[root.index()].ty;
+        let result = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::malformed())?;
+        self.function.values.push(IrType::Checked(ty));
+        setup.push((
+            IrInstruction::Analysis(IrAnalysisInstruction::Read {
+                result,
+                place,
+                in_place: false,
+            }),
+            origin,
+        ));
+        Ok(result)
+    }
+
+    /// Notes the subscripts, below the state `root` holds, of each map held
+    /// by one entry: every one of them names that entry.
+    fn name_entries(&mut self, root: IrRootId, units: &Units) {
+        for place in &self.function.analysis.places {
+            let Some((map, offset, _)) = selected_entry(place, root, units) else {
+                continue;
+            };
+            if units.of_map(map).is_some_and(|unit| unit.key.is_some()) {
+                self.entry_keys.insert(
+                    offset,
+                    IrAtomicUnit {
+                        root,
+                        map: Some(map),
+                    },
+                );
+            }
+        }
+    }
+
+    /// The writable borrows of map entries in the statement `region`, each
+    /// with the maps of the state at `root` it may name an entry of, and
+    /// whether it may name something else.
+    fn entry_borrows(
+        &self,
+        region: IrRegionId,
+        root: IrRootId,
+        units: &Units,
+    ) -> Result<Vec<(IrValueId, BTreeSet<u32>, bool)>, RewriteFailure> {
+        let types = &self.function.analysis.types;
+        let mut borrows = Vec::new();
+        for block in &self.function.blocks {
+            for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
+                let IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
+                    result,
+                    place,
+                    writable: Some(true),
+                    write_places,
+                    ..
+                }) = instruction
+                else {
+                    continue;
+                };
+                let place = self
+                    .function
+                    .analysis
+                    .places
+                    .get(place.index())
+                    .ok_or(RewriteFailure::malformed())?;
+                let Some(IrStep::Index { offset, .. }) = place.steps.last() else {
+                    continue;
+                };
+                // A map is subscripted by a key's bytes or a key set, and
+                // every other run by a position.
+                let keyed = matches!(
+                    self.function.values.get(offset.index()),
+                    Some(IrType::Checked(ty)) if matches!(
+                        types.get(ty.index()),
+                        Some(CheckedType::KeySet | CheckedType::Integer(IntegerType::U8))
+                    )
+                );
+                if !keyed || !self.within(origin.statement, region) {
+                    continue;
+                }
+                let mut maps = BTreeSet::new();
+                let mut other = false;
+                if let Some((map, _, true)) = selected_entry(place, root, units) {
+                    maps.insert(map);
+                } else if write_places.is_empty() {
+                    maps.extend(units.taken.iter().filter_map(|unit| unit.map));
+                    other = true;
+                } else {
+                    for place in write_places.list(CheckedPlaceListing::HandOver) {
+                        let fields = place
+                            .path
+                            .iter()
+                            .map_while(|step| match step {
+                                CheckedResolvedStep::Field(field) => Some(*field),
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>();
+                        match units.map(&fields) {
+                            // An entry of a map inside an entry is in a map
+                            // no other statement reaches at the same time.
+                            Some(map)
+                                if place.root == CheckedPlaceRoot::Binding(units.binding())
+                                    && place.path.len() == fields.len() + 1 =>
+                            {
+                                maps.insert(map);
+                            }
+                            _ => other = true,
+                        }
+                    }
+                }
+                borrows.push((*result, maps, other));
+            }
+        }
+        Ok(borrows)
+    }
+
+    /// The maps the statement only reads that some reference may name an
+    /// entry of where it may also name one it may create.
+    fn written_with(&self, region: IrRegionId, root: IrRootId, units: &Units) -> Result<Vec<u32>, RewriteFailure> {
+        let written = |map: &u32| units.of_map(*map).is_some_and(|unit| unit.written);
+        let mut found = BTreeSet::new();
+        for (_, maps, other) in self.entry_borrows(region, root, units)? {
+            if other || maps.iter().any(written) {
+                found.extend(maps.into_iter().filter(|map| units.of_map(*map).is_some() && !written(map)));
+            }
+        }
+        Ok(found.into_iter().collect())
+    }
+
+    /// Notes the borrows of entries of the maps the statement only reads.
+    fn note_read_borrows(&mut self, region: IrRegionId, root: IrRootId, units: &Units) -> Result<(), RewriteFailure> {
+        for (borrow, maps, _) in self.entry_borrows(region, root, units)? {
+            if maps
+                .iter()
+                .any(|map| units.of_map(*map).is_some_and(|unit| !unit.written))
+            {
+                self.read_borrows.insert(borrow);
+            }
+        }
+        Ok(())
+    }
+
     /// [SHARE-2] notes each borrow in `statement`'s block of the entries a
     /// key set names in a map the statement holds whole. The borrow reaches
     /// the map through a target's binding or an alias of it [REF-1]; it may
@@ -843,9 +1223,12 @@ impl<'a> Expansion<'_, '_, 'a> {
     /// is rooted at a target the statement only reads.
     fn held_entries(&mut self, statement: &Statement<'_>) -> Result<(), RewriteFailure> {
         let region = statement.region;
-        let formed = key_set_borrows(self.function, |origin, write_places, writable| {
+        let formed = key_set_borrows(self.function, |result, origin, write_places, writable| {
             if !self.within(origin.statement, region) {
                 return None;
+            }
+            if statement.units.is_some() {
+                return Some(writable == Some(true) && !self.read_borrows.contains(&result));
             }
             let read_only = |root: BindingId| {
                 statement
@@ -855,7 +1238,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             };
             Some(
                 writable == Some(true)
-                    && write_places.iter().all(|place| match place.root {
+                    && write_places.roots().into_iter().all(|root| match root {
                         CheckedPlaceRoot::Binding(root) => !read_only(root),
                         CheckedPlaceRoot::Constant(_) => true,
                     }),
@@ -927,14 +1310,14 @@ impl<'a> Expansion<'_, '_, 'a> {
     ) -> Result<(), RewriteFailure> {
         statement.ledger.exits.insert(at.block);
         self.release_groups(statement, at, watched, next, blocks)?;
-        let owned = statement
-            .targets
-            .iter()
-            .filter(|target| !target.checked.kept_by_place)
-            .map(|target| target.root)
-            .collect::<Vec<_>>();
-        if !owned.is_empty() {
-            self.step(at, IrAtomicStep::Drops { targets: owned }, statement.origin);
+        if !statement.owned.is_empty() {
+            self.step(
+                at,
+                IrAtomicStep::Drops {
+                    targets: statement.owned.clone(),
+                },
+                statement.origin,
+            );
         }
         Ok(())
     }
@@ -1104,15 +1487,13 @@ impl<'a> Expansion<'_, '_, 'a> {
             else {
                 continue;
             };
-            let ty = self.function.analysis.roots[target.root.index()].ty;
+            let root = target.unit.root;
+            let ty = self.function.analysis.roots[root.index()].ty;
             let result = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::malformed())?;
             self.function.values.push(IrType::Checked(ty));
             self.step(
                 at,
-                IrAtomicStep::Entry {
-                    root: target.root,
-                    result,
-                },
+                IrAtomicStep::Entry { root, result },
                 statement.origin,
             );
         }
@@ -1145,7 +1526,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             self.step(
                 at,
                 IrAtomicStep::Watch {
-                    target: target.root,
+                    target: target.unit,
                     test,
                     site,
                     record: None,
@@ -1159,15 +1540,17 @@ impl<'a> Expansion<'_, '_, 'a> {
         for index in read {
             for member in &statement.groups[*index].targets {
                 let target = &statement.targets[*member];
-                // A map's watch tests nothing of its own.
+                // A map's watch tests nothing of its own, and a test of the
+                // object's reads only what its own lock covers.
                 let test = match target.table {
                     Some(_) => None,
+                    None if statement.units.is_some() && read.len() > 1 => None,
                     None => self.wake_test(statement, target, at, guard)?,
                 };
                 self.step(
                     at,
                     IrAtomicStep::Watch {
-                        target: target.root,
+                        target: target.unit,
                         test,
                         site: site.clone(),
                         record: Some(record),
@@ -1217,7 +1600,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             program: Vec::new(),
             callback: None,
         };
-        self.wake_program(&condition, target.root, target.state, &mut test, at, statement.origin)?;
+        self.wake_program(&condition, target.unit.root, target.state, &mut test, at, statement.origin)?;
         Ok(Some(test))
     }
 
@@ -1262,7 +1645,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             self.function,
             &guard.instructions,
             guard.value,
-            target.root,
+            target.unit.root,
             locals,
             statement.origin,
         )?;
@@ -1385,7 +1768,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 in_place: false,
                 mode: CheckedMode::Reference,
                 writable: Some(false),
-                write_places: Vec::new(),
+                write_places: CheckedPlaces::default(),
             }),
             origin,
         );
@@ -1449,6 +1832,74 @@ impl<'a> Expansion<'_, '_, 'a> {
             _ => Err(RewriteFailure::unsupported("a wake test of a constructed value")),
         }
     }
+}
+
+/// The instructions a statement's expansion starts with, and the groups it
+/// takes before its block runs, each with the site that takes it.
+type Setup = (Vec<(IrInstruction, IrOrigin)>, BTreeMap<usize, SourceDescription>);
+
+/// A target's hold: its place in its block, the root it gives the state, the
+/// state and the target's key or key set.
+type Hold = (usize, IrRootId, IrValueId, Option<IrValueId>);
+
+/// The ledger's sites of a statement's guard and of each target.
+struct Sites<'s> {
+    guard: &'s SourceDescription,
+    target: &'s dyn Fn(&CheckedTarget) -> SourceDescription,
+}
+
+/// The map of the state at `root` that `place` selects an entry of, with the
+/// subscript's offset and whether the entry is all it selects.
+fn selected_entry(place: &IrPlace, root: IrRootId, units: &Units) -> Option<(u32, IrValueId, bool)> {
+    let (IrStep::Referent, steps) = place.steps.split_first()? else {
+        return None;
+    };
+    let fields = steps
+        .iter()
+        .map_while(|step| match step {
+            IrStep::Field(field) => Some(*field),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let Some(IrStep::Index { offset, .. }) = steps.get(fields.len()) else {
+        return None;
+    };
+    if place.base != root {
+        return None;
+    }
+    Some((units.map(&fields)?, *offset, steps.len() == fields.len() + 1))
+}
+
+/// The lock ledger's name of a part's lock: the target's own for the one lock
+/// of a state that holds no map.
+fn unit_name(target: &CheckedTarget, parts: &CheckedStateParts, unit: &Unit) -> String {
+    if parts.maps.is_empty() {
+        return target.ledger_name.clone();
+    }
+    let path = unit
+        .map
+        .and_then(|map| parts.maps.get(map as usize))
+        .map_or("", String::as_str);
+    format!("{}^{path}", target.ledger_name)
+}
+
+/// What the lock ledger says of a part's lock: what it covers and how it is
+/// taken.
+fn unit_mode(target: &CheckedTarget, parts: &CheckedStateParts, unit: &Unit) -> String {
+    if parts.maps.is_empty() {
+        return target.ledger_state.clone();
+    }
+    let covers = match (unit.map, unit.key) {
+        (None, _) => format!("{} but its maps", target.ledger_state),
+        (Some(_), None) => "whole map".to_owned(),
+        (Some(_), Some(_)) => "one entry".to_owned(),
+    };
+    let mode = match (unit.written, unit.inserts) {
+        (false, _) => "read",
+        (true, false) => "written in place",
+        (true, true) => "written",
+    };
+    format!("{covers}, {mode}")
 }
 
 /// A statement's guard: its expression, the instructions that evaluate it

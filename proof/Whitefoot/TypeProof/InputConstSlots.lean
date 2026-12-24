@@ -26,7 +26,7 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
 theorem lookup_reached_ref (hs : SourceFormat p) (hm : m ∈ p.unitModules) (sp : Supply p m)
     {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) {u : NameUse}
-    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references) {r : DeclRef} {d' : DeclView}
+    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references n) {r : DeclRef} {d' : DeclView}
     {cls : DeclClass} (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl r d') cls)) :
     Reached p m r d' :=
   located_kept hs sp hret (found_located hl) fun k name e => by
@@ -116,7 +116,7 @@ theorem fnHead_cov (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p m 
 
 theorem fnHead_ref (C : Checked pr l3 p u0) (hm : m ∈ p.unitModules) {sc : NameScope}
     (h : Kept pr l3 p m sc) {q : Modules.Path}
-    (hq : q.root = .here ∨ q ∈ (p.view sc.f).references)
+    (hq : q.root = .here ∨ q ∈ (p.view sc.f).references sc.m)
     (hr : EntryChange.PathReads (read p m).program p sc.m sc.f q) : FnHead p m sc q := by
   have sp := supply C.source hm
   intro pt s
@@ -133,7 +133,7 @@ theorem fnHead_group (C : Checked pr l3 p u0) (hm : m ∈ p.unitModules) {sc : N
     FnHead p m sc q := by
   have sp := supply C.source hm
   obtain ⟨n, f, d, ret, rfl⟩ := h
-  have hq : q.root = .here ∨ q ∈ (p.view f).references := by
+  have hq : q.root = .here ∨ q ∈ (p.view f).references n := by
     by_cases hr : q.root = .here
     · exact .inl hr
     · exact .inr (covered_ref cov hr (group_qualified q none default))
@@ -224,7 +224,7 @@ theorem bare_named {d : DeclView} (shape : SourceRecord.shape d = true) {j : Nat
   split at ha
   · rename_i he
     exfalso
-    simp only [Bool.and_eq_true, List.isEmpty_iff] at he
+    simp only [List.isEmpty_iff] at he
     exact hb he.1
   · have tp : (SourceRecord.pathShape c.callee && Modules.isTypeId (c.callee.comps.getLast?.getD "")) = true := ha
     have it := (Bool.and_eq_true_iff.mp tp).2
@@ -729,6 +729,17 @@ theorem const4Fault_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l
   unfold const4Fault
   rw [constNameInt_onto L h pt site]
 
+theorem constTermFault_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p m sc)
+    (pt : Point) (site : Modules.Site) (c : Modules.ConstW) :
+    constTermFault (onto (read p m).program sc) pt site c = constTermFault sc pt site c := by
+  have term : ctermFault (onto (read p m).program sc) pt site = ctermFault sc pt site := by
+    funext t
+    cases t with
+    | num _ => rfl
+    | name s => simp only [ctermFault, ctermInt, constNameInt_onto L h pt site]
+  unfold constTermFault
+  rw [term]
+
 theorem constParamTy_onto (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     {n : ModId} {f : FileId} {d : DeclView} (ret : retained p m n f d) (name : String) :
     constParamTy (NameScope.of pr l3 (read p m).program n f d) name =
@@ -778,7 +789,7 @@ theorem constSemantics_onto (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E 
     fun site ty' a => const4Fault_onto L h pt site ty' c a
   have symFn : ∀ site, ctermSymbolic (onto (read p m).program sc) pt site = ctermSymbolic sc pt site :=
     fun site => funext (symEq site)
-  simp only [constSemantics, tyEq, symFn, const_onto L h, faultEq]
+  simp only [constSemantics, tyEq, symFn, const_onto L h, faultEq, constTermFault_onto L h]
 
 theorem flatMap_map_ext {α β γ : Type} (f : α → β) (g : β → List γ) (g' : α → List γ) (l : List α)
     (h : ∀ x ∈ l, g (f x) = g' x) : (l.map f).flatMap g = l.flatMap g' := by
@@ -807,7 +818,7 @@ namespace Kernel
 /-- A module's restricted input has the original's const slot reports, and its
 CONST-2 passing carries to the original program. -/
 theorem moduleConstantReports : ModuleConstantReports :=
-  fun _ _ _ _ C m hm L E T _ O =>
+  fun _ _ _ _ C _ hm L E T _ O =>
     ⟨fun f d hd => L3.ModuleInput.slots_agree C L E hm f d hd,
       L3.ModuleInput.constants_transport C L E T O hm⟩
 

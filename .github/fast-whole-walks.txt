@@ -1,10 +1,12 @@
-# Decision fast-checks-never-run-a-whole-walk: the tests the fast check of this repository refuses
-# to run when an agent names them. Each walks the whole conformance corpus or the whole verdict
-# ledger, checks every conformance case, or takes more than 10 s on its own (the 25 s a light request
-# may take less the 15 s of its build), and the full check before a merge runs them whole. A line is
-# the test's full name, the part to name instead (- where it has no part), and what it walks or how
-# long it takes (on a hosted 4-core machine, 2026-12-07, where the line names no other machine),
-# apart by tabs. A name here must be a test of the sources, which .github/test-fast-state.sh checks.
+# Decision fast-checks-never-run-a-whole-walk: the tests the fast check of this repository does not run
+# when an agent names them; the results record each as skipped, with its reason. Each walks the whole
+# conformance corpus or the whole verdict ledger, checks every conformance case, or takes over 10 s
+# on its own (the 25 s a light request may take less the 15 s of its build), and the full check before a
+# merge runs them whole. The draft test is the one exception to the 10 s rule: it is listed on its
+# fast-request records, as the architect decided (2026-12-23). A line is the test's full name, the part
+# to name instead (- where it has no part), and what it walks or how long it takes (on a hosted 4-core
+# machine, 2026-12-07, where the line names no other machine; lines added 2026-12-23 give solo runs by
+# run id), apart by tabs. A name here must be a test of the sources, which .github/test-fast-state.sh checks.
 conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path	conformance/<id>	walks every conformance case
 conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules	ledger/<id>	walks every entry of the verdict ledger
 conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict	conformance/<id>	checks every conformance case twice
@@ -13,6 +15,7 @@ driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_cor
 driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::the_access_list_covers_the_old_checkers_footprints	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::apart_certificates_keep_their_verdict	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus	-	checks every conformance case with the new checker's recordings
@@ -36,3 +39,6 @@ backend::tests::cost_shape::the_output_batch_costs_one_host_write_per_full_batch
 backend::tests::ranges::irregular_compute_matches_independent_sort_and_graph_oracles	-	takes about 10 s on its own
 receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths	-	takes about 40 s on its own
 programs::containers::indexed_memberships_match_the_model_and_release_every_owner_in_both_lowering_modes	-	takes about 12 s on its own
+doc_examples::documentation_examples	-	walks every documented example in the guides, the manual and the READMEs; solo 12.409 s (run 51375685497), 2026-12-23
+programs::containers::hash_map_operations_preserve_owned_pairs_in_both_lowering_modes	-	solo 12.204 s (run 51375690951), 2026-12-23
+driver::pinned_repairs::each_draft_repair_is_carried_out_by_its_programs	-	solo 8.3 s and 9.2 s (runs 51375676275, 51375678808); fast-request records 7.2 to 18.2 s, 21 of 39 over 10 s, runs up to 51381653115 (query in fast-check.md, 2026-12-23)

@@ -19,11 +19,43 @@ pub(crate) fn add_requirement(goal: &str) -> String {
     format!("add `requires {goal};` to the function, so that each caller establishes it")
 }
 
+/// An unproved range clause of a callee whose text names a definition too
+/// long to write out: the callee's declarations, restated by the function.
+pub(crate) fn restate_requirement(callee: &str, declarations: &[String]) -> String {
+    let declarations = declarations
+        .iter()
+        .map(|declaration| format!("`{declaration}`"))
+        .collect::<Vec<_>>();
+    format!(
+        "restate the requirement of `{callee}` in the function's `contract`, so that each caller establishes it: add {}",
+        declarations.join(", ")
+    )
+}
+
+/// An unproved read of a requirement's own ranges: a requirement before it.
+pub(crate) fn add_requirement_before_range(goal: &str, clause: &str) -> String {
+    format!("add `requires {goal};` before `{clause}`, so that each caller establishes it and the read in the clause's range is defined")
+}
+
 /// An unproved bound of a subscript a requirement reads: a requirement
 /// before it, since each is judged after the earlier ones alone.
 pub(crate) fn add_earlier_requirement(construct: &str, goal: &str) -> String {
     format!(
         "add `requires {goal};` to the contract ahead of the requirement that reads `{construct}`, so that each caller establishes it"
+    )
+}
+
+/// An unproved bound of a subscript a postcondition reads at the exit `exit`:
+/// a test that reaches it, and each other exit that owes the clause.
+pub(crate) fn establish_before_exits(goal: &str, exit: &str) -> String {
+    format!("establish `{goal}` before `{exit}` and before every other exit that this postcondition covers")
+}
+
+/// The same bound where it reads a parameter's value at entry that the body
+/// has replaced by that exit, which a test after the change does not read.
+pub(crate) fn establish_before_change(goal: &str, exit: &str) -> String {
+    format!(
+        "establish `{goal}` before the body changes a value it reads, on the way to `{exit}` and to every other exit that this postcondition covers: the postcondition reads the values at function entry, and a test after the change reads the later ones"
     )
 }
 

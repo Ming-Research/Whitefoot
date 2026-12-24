@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use super::support::{build_program, compile_program};
+use whitefoot::OverlapLowering;
+
+use super::support::{CompiledProgram, build_program, compile_draft_program, compile_program};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Export {
@@ -105,7 +107,18 @@ fn replay(cut: u64) -> Export {
 
 #[test]
 fn capture_retains_the_cut_image_and_live_export_fails_the_replay_oracle() {
-    let program = build_program(&compile_program("snapshot_export.wf"));
+    assert_the_cut_image(&build_program(&compile_program("snapshot_export.wf")));
+}
+
+/// The same capture where the table and the sequence are fields of one state,
+/// under the draft's rules.
+#[test]
+fn capture_retains_the_cut_image_of_a_map_field() {
+    let module = compile_draft_program("snapshot_export.wf", OverlapLowering::Off);
+    assert_the_cut_image(&build_program(&module));
+}
+
+fn assert_the_cut_image(program: &CompiledProgram) {
     let captured = program.run_with_workers_and_arguments(Some("1"), &[]);
     assert_eq!(captured.status.code(), Some(0), "{captured:?}");
     assert!(captured.stderr.is_empty(), "{captured:?}");
@@ -126,9 +139,10 @@ fn capture_retains_the_cut_image_and_live_export_fails_the_replay_oracle() {
 }
 
 /// Decodes the one record of `snapshot_hash_map.wf`, whose value is a
-/// `HashMap<u64, u64, 8>`: the hash tag, the pair count and each pair's u64
-/// key and value, in any order, with no other bytes.
-fn decode_hash_map(bytes: &[u8]) -> (u64, BTreeMap<u64, u64>) {
+/// `HashMap<u64, Reading, 8>`: the hash tag, the pair count and each pair's u64
+/// key and struct of an `f32` and an `f64`, whose bits it gives, in any order,
+/// with no other bytes.
+fn decode_hash_map(bytes: &[u8]) -> (u64, BTreeMap<u64, (u32, u64)>) {
     let (cut, records) = records(bytes);
     assert_eq!(records.len(), 1, "{records:?}");
     let body = records.get(b"m".as_slice()).expect("the record of key m");
@@ -139,8 +153,12 @@ fn decode_hash_map(bytes: &[u8]) -> (u64, BTreeMap<u64, u64>) {
     for _ in 0..count {
         assert_eq!(body.byte(), 0x08, "u64 key tag");
         let key = body.u64();
-        assert_eq!(body.byte(), 0x08, "u64 value tag");
-        let value = body.u64();
+        assert_eq!(body.byte(), 0x10, "struct value tag");
+        assert_eq!(body.u64(), 2, "struct field count");
+        assert_eq!(body.byte(), 0x09, "f32 field tag");
+        let narrow = body.u32();
+        assert_eq!(body.byte(), 0x0a, "f64 field tag");
+        let value = (narrow, body.u64());
         assert!(pairs.insert(key, value).is_none(), "each key occurs once");
     }
     assert_eq!(body.offset, body.bytes.len(), "exact record body");
@@ -149,13 +167,30 @@ fn decode_hash_map(bytes: &[u8]) -> (u64, BTreeMap<u64, u64>) {
 
 #[test]
 fn capture_exports_the_pairs_of_a_hash_map_value() {
-    let program = build_program(&compile_program("snapshot_hash_map.wf"));
+    assert_the_hash_map_pairs(&build_program(&compile_program("snapshot_hash_map.wf")));
+}
+
+/// The same capture of a map field, under the draft's rules.
+#[test]
+fn capture_exports_the_pairs_of_a_hash_map_value_in_a_map_field() {
+    let module = compile_draft_program("snapshot_hash_map.wf", OverlapLowering::Off);
+    assert_the_hash_map_pairs(&build_program(&module));
+}
+
+fn assert_the_hash_map_pairs(program: &CompiledProgram) {
     let captured = program.run_with_workers_and_arguments(Some("1"), &[]);
     assert_eq!(captured.status.code(), Some(0), "{captured:?}");
     assert!(captured.stderr.is_empty(), "{captured:?}");
     // The program puts keys 1 to 5, each with its key plus 100, then removes
     // key 3, so its slot holds a deleted marker; the export skips it and
-    // holds exactly the other four.
-    let expected = BTreeMap::from([(1, 101), (2, 102), (4, 104), (5, 105)]);
+    // holds exactly the other four. Key 2's f64 is a NaN that arithmetic made
+    // at run time, and key 4's fields are that NaN after sign changes and a
+    // conversion: each is written as the one NaN of its type [SNAP-2].
+    let expected = BTreeMap::from([
+        (1, (101.0_f32.to_bits(), 101.0_f64.to_bits())),
+        (2, (102.0_f32.to_bits(), 0x7ff8_0000_0000_0000)),
+        (4, (0x7fc0_0000, 0x7ff8_0000_0000_0000)),
+        (5, (105.0_f32.to_bits(), 105.0_f64.to_bits())),
+    ]);
     assert_eq!(decode_hash_map(&captured.stdout), (7, expected));
 }

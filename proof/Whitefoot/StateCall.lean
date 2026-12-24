@@ -5,7 +5,8 @@ import Whitefoot.RelStatements
 # The facts a call gives (CALL-6)
 
 At delivery [CALL-6] the call's writes give each written root a
-new version, the call's result is a value of its own, and each postcondition
+new version, the call's result is a value of its own unless an operation
+table row gives it [STATE-3], and each postcondition
 the call's route selects holds as a fact, read over the arguments' values
 before the call, the results, and each written referent's new version. A
 contract whose postconditions of one route contradict its requirements while
@@ -26,7 +27,7 @@ structure ValueAccess where
 /-- What a call is given: its callee, the callee's contract with its block's
 definitions substituted, each parameter passed by value with the caller's
 value it receives, each reference parameter with the caller's reference
-value, the name of the call's result, a value of its own, with its type, the
+value, the name of the call's result with its type, the
 place context REL-3's rows read of the callee, from which the type invariants
 it gives as postconditions come, and the call's site, which names what the
 call makes. -/
@@ -68,6 +69,15 @@ which part L4 judges. -/
 def callWrites (σ : StateSetting) (info : CallInfo σ) (canon : String → String := id) :
     List (String × RowRegion) :=
   (σ.rowWrites info.callee).filterMap (info.actualWrite canon)
+
+/-- The places the call changes: those of its callee (`rowChanges`), with the
+actual paths substituted as for its writes [STATE-3, EFF-5]. A loop's header
+takes these. The state after the call gives every place the call writes a
+value of its own (`callWritten`), or what the operation table row gives there
+(`callValued`), a changed place or not. -/
+def callChanges (σ : StateSetting) (info : CallInfo σ) (canon : String → String := id) :
+    List (String × RowRegion) :=
+  (σ.rowChanges info.callee).filterMap (info.actualWrite canon)
 
 /-- The place context a callee's postconditions are formed in at the call:
 its parameters, and the result binder at the call's result type. -/
@@ -115,6 +125,59 @@ def callWritten (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
     st.writeThrough r (st.targetsOf st.nodes.length r) (row.path ++ row.suffix) .effect
       (info.writeName i) (some (row, roots))) st
 
+/-- The call as one of the operation table row `op`: its operands in the
+order of its parameters, each a value or a reference by its paths in the state
+before the call, with the versions their roots have there [EFF-5]. -/
+def tableCall {σ : StateSetting} (st : State σ) (info : CallInfo σ) (op : String) : TableCall :=
+  { op, operands := info.contract.params.filterMap fun x =>
+      match info.refs.lookup x with
+      | some r =>
+        let r := st.canon r
+        some (.ref ((st.targetsOf st.nodes.length r).filterMap fun t =>
+          (st.rootVer t.root).map fun before => { target := t, src := st.rangeSource t.root r, before }))
+      | none => (info.values.lookup x).map fun y => .value (st.canon y) }
+
+/-- Each path of each reference operand, with the operand's position among
+the reference operands. -/
+def TableCall.windows (c : TableCall) : List (Nat × TableTarget) :=
+  (c.operands.filterMap fun
+    | .ref ts => some ts
+    | .value _ => none).zipIdx.flatMap fun (ts, k) => ts.map fun t => (k, t)
+
+/-- The state with the window one path names holding what the row gives. -/
+def storedStep {σ : StateSetting} (site : String) (c : TableCall) (st : State σ) (x : Nat × TableTarget) : State σ :=
+  match st.rootVer x.2.src.root with
+  | some old =>
+    match st.tyOf old with
+    | some ty =>
+      let ver := st.unused s!"{site} row {x.1}"
+      (st.addNode ver (.ver (.stored old c x.1 x.2)) ty).setRoot x.2.src.root ver
+    | none => st
+  | none => st
+
+-- spec STATE-3 18d539ec46601c5f
+/-- The state after the call's writes, with the values an operation table row
+gives them. A call of a function that is no row's record leaves every written
+place a value of its own (`callWritten`). A row's call then gives each window
+it is passed what the row's Result value and Result facts cells give there
+after the call, read in the versions before the call [STATE-3, OP-17]. The
+row's own function gives them (`StateSetting.rowStored`), so nothing here says
+which places a row keeps, moves or fills. -/
+def callValued (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
+  match σ.rowOp info.callee with
+  | some op =>
+    let c := tableCall st info op
+    c.windows.foldl (storedStep info.site c) (callWritten σ st info)
+  | none => callWritten σ st info
+
+-- spec STATE-3 18d539ec46601c5f
+/-- The call's result: what an operation table row's Result value cell gives,
+and otherwise a value of its own [STATE-3, CALL-6, OP-17]. -/
+def callResult (σ : StateSetting) (st : State σ) (info : CallInfo σ) : SVal :=
+  match σ.rowOp info.callee with
+  | some op => .handed (tableCall st info op)
+  | none => .own
+
 /-- Collect the reads of the continuation after applying the row. The
 pre-call versions belong to this call, independently of the caller's
 activation-entry versions. Passing a reference alone requests no read. A
@@ -122,8 +185,8 @@ passed name may be an alias, which is no node: the reads use the value it
 stands for before the call. -/
 def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ × ReadMap :=
   let before := st
-  let st := callWritten σ st info
-  let st := st.addValue info.result .own info.resultTy
+  let st := callValued σ st info
+  let st := st.addValue info.result (callResult σ before info) info.resultTy
   let names := (info.contract.result, info.result) ::
     (info.values ++ info.refs).map fun (p, v) => (p, st.canon v)
   let m : ReadMap :=
@@ -147,9 +210,9 @@ def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
 /-- The state at delivery, an ordinary continuation or a completed join.
 The value names in `info` refer to the argument acts at launch even if
 the starter has since written the argument bindings. The call's writes, each
-giving its root a new version, a value of its own where the callee's row
-writes [STATE-3], before the postconditions are added; the result, a value
-of its own [STATE-3]; and each postcondition of the callee that the call's
+giving its root a new version, whose written places hold what an operation
+table row gives there and otherwise a value of their own [STATE-3], before the
+postconditions are added; the result, by the same rule (`callResult`); and each postcondition of the callee that the call's
 route selects, with the arguments' values before the call in place of the
 parameters read at entry, the result in place of the result binder, and the
 new version of each referent the call writes in place of a read at the exit

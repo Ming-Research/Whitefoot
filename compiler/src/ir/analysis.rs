@@ -25,7 +25,7 @@ use crate::semantic::model::{
     CheckedSourceProof, CheckedTargetDomainObligation, CheckedType, CheckedValue, FunctionId,
     NominalId,
 };
-use crate::semantic::{CheckedPlaceRoot, CheckedResolvedPlace};
+use crate::semantic::{CheckedPlaceRoot, CheckedPlaces};
 
 /// Which stage of the one IR a function is in [`super::IrFunction::phase`].
 ///
@@ -301,6 +301,8 @@ pub struct IrAnalysisTables {
     pub(crate) regions: Vec<IrRegion>,
     /// Indexed by the actual header block.
     pub(crate) loops: std::collections::BTreeMap<u32, LoopInputs>,
+    /// The return statement that ends each exit block.
+    pub(crate) returns: std::collections::BTreeMap<u32, IrNodeId>,
     /// Source nodes, interned per function.
     pub(crate) nodes: Vec<NodePath>,
 }
@@ -314,6 +316,7 @@ impl IrAnalysisTables {
             && self.places.is_empty()
             && self.regions.is_empty()
             && self.loops.is_empty()
+            && self.returns.is_empty()
     }
 }
 
@@ -446,7 +449,7 @@ pub enum IrAnalysisInstruction {
         writable: Option<bool>,
         /// The places a write through the path may reach, where the checked
         /// tree resolves them at the formation [OWN-7]; empty elsewhere.
-        write_places: Vec<CheckedResolvedPlace>,
+        write_places: CheckedPlaces,
     },
     /// A reference variable takes a new path [REF-1].
     Rebind {
@@ -482,7 +485,11 @@ pub enum IrAnalysisInstruction {
         value: IrValueId,
         step: IrStep,
     },
-    /// One atomic target's state held for the statement [SHARE-2].
+    /// One atomic target's state held for the statement [SHARE-2]. In the
+    /// analysis phase `root` is that state's storage, and the borrow and the
+    /// rebinding after the hold give the target's binding the path to it; from
+    /// the attached phase on `root` is the binding's, whose content is the
+    /// state's address.
     Hold {
         root: IrRootId,
         handle: IrValueId,
@@ -603,7 +610,7 @@ pub enum IrAtomicStep {
     /// state checks: a statement's only target, which parks at once, or one
     /// of several entered in the watch `record`.
     Watch {
-        target: IrRootId,
+        target: IrAtomicUnit,
         test: Option<super::IrWakeTest>,
         site: crate::SourceDescription,
         record: Option<crate::IrRecord>,
@@ -618,9 +625,9 @@ pub enum IrAtomicStep {
     },
     /// The release of each target object the statement counted a handle of.
     Drops { targets: Vec<IrRootId> },
-    /// A map target's table, read from the state its hold gave `root`, and
+    /// A map target's table, read from the state its hold gave its root, and
     /// how the statement takes it.
-    Table { root: IrRootId, take: IrTableTake },
+    Table { unit: IrAtomicUnit, take: IrTableTake },
     /// The address of the entry the map target `root` names, its binding's
     /// content from here on: given before each statement of the block, and
     /// the guard, that reaches the binding.
@@ -652,12 +659,24 @@ pub enum IrTableTake {
     },
 }
 
+/// What one lock of an atomic statement covers [SHARE-2, SHARE-3]: a
+/// target's object, or, for a map target, its map; or, where a state's maps
+/// have locks of their own, one of them.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct IrAtomicUnit {
+    /// The root whose hold gave the state.
+    pub(crate) root: IrRootId,
+    /// The map, by its place among the maps the state holds at paths of
+    /// struct fields, in declaration order.
+    pub(crate) map: Option<u32>,
+}
+
 /// The targets of one lock group, in order, each with whether the
 /// statement's block or guard may write its state, and the record a group
 /// of several targets is taken and given up through.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IrAtomicGroup {
-    pub(crate) targets: Vec<(IrRootId, bool)>,
+    pub(crate) targets: Vec<(IrAtomicUnit, bool)>,
     pub(crate) record: Option<crate::IrRecord>,
 }
 
