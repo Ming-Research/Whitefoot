@@ -129,10 +129,11 @@ reads them through `fromStart`, the one place the list is reversed. An
 arrival is a step that brings a strand's running frame to a point with no
 release left to run on the way. It reads the store there and the store at
 the activation's first arrival. The history comes from `hist`. Each root
-is placed by `placesAt`: a root that stands for what a reference of the
-activation refers to, a reference parameter's referent or the state an
-atomic statement's handle reaches, is where the binding `referent` names
-for it refers; any other root is the activation's binding of its name.
+is placed by `placesAt`, where `referent` names the binding of a root that
+stands for what a reference refers to: a reference parameter's referent is
+where that binding pointed at the activation's entry, and the state an
+atomic statement's handle reaches is where its binding points at the
+arrival. Any other root is the activation's binding of its name.
 Each join records the predecessor it was reached from. The library reads
 the entry stores and the join edges in one pass over the machines,
 `arrivalRecords`, keyed by strand and activation. The runner's state

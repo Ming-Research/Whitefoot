@@ -26,7 +26,7 @@ def at_ (x i : String) : Term := .index (n x) (n i)
 namespace Length
 
 def st : St := (stateAtEntry stSetting (sig [("xs", .arr u64, false)] [.rel (le (len (n "xs")) (lit 8))])).applyAll
-  [.read "vxs" "xs" [], .measure "k" "vxs" "len", .declare "m" "m" "k" "m0"]
+  [.measureAt "k" "xs" [] "len", .declare "m" "m" "k" "m0"]
 
 #guard derived st (le (n "m") (lit 8))
 #guard !derived st (le (n "m") (lit 7))

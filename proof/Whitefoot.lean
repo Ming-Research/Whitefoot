@@ -395,6 +395,7 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.ConcurrencyProof.StepCounts
+import Whitefoot.ConcurrencyProof.StrandSteps
 import Whitefoot.ConcurrencyProof.StepOrders
 import Whitefoot.ConcurrencyProof.StepKeeps
 import Whitefoot.ConcurrencyProof.StepSquare
@@ -657,6 +658,7 @@ import Whitefoot.OwnProofs.WaitingValid
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
 import Whitefoot.OwnProofs.StepSharesCalls

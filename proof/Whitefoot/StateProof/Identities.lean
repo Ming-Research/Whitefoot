@@ -456,7 +456,7 @@ theorem summary_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : Ar
     ∃ x t ty, a.store.get? p = some x ∧
       t ∈ (headerSummaries st h).targetsOf (headerSummaries st h).nodes.length (h.summaryName r) ∧
       targetAt σ (headerSummaries st h) w a.store t x ty = true ∧
-      (t.capture ≠ .plain → summaryRange σ (headerSummaries st h) w a t x = true) := by
+      (t.capture.isRun = true → summaryRange σ (headerSummaries st h) w a t x = true) := by
   unfold SummaryHolds summaryAgreement at hs
   have h1 := List.all_eq_true.1 hs (r, ts) hp
   dsimp only [Id.run, pure, bind] at h1
@@ -507,8 +507,7 @@ theorem summary_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : Ar
           Bool.or_false, Bool.false_eq_true, ite_false, ite_true] at h1
         split at h1 <;> cases h1
       | true =>
-        have hb : (t.capture != .plain) = true := bne_iff_ne.2 hcap
-        simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hen, hsx, hat, hb, Bool.not_true,
+        simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hen, hsx, hat, hcap, Bool.not_true,
           Bool.or_false, Bool.false_eq_true, ite_false, ite_true] at h1
         split at h1
         · cases h1
@@ -551,11 +550,12 @@ theorem target_held [DecidableEq T] {tc' : TypeCells σ.Ty} {tc : TypeCells T} {
     {st : State σ} {v : SValuation} {a : ArrivalAt σ} {act : ActId} {t : RefTarget} {l : Loc T} {x : Held}
     {ty : σ.Ty} (rest : Valuation) (htc : σ.rangeCells = some tc')
     (hd : DescribesTarget tc' tc heads st v a.store act t l) (hat : targetAt σ st v a.store t x ty = true)
-    (hr : t.capture ≠ .plain → summaryRange σ st v a t x = true) :
+    (hr : t.capture.isRun = true → summaryRange σ st v a t x = true) :
     ∃ ts, x.targets = some ts ∧ locHolds tc (identityVal heads st v rest) a.store act l ts x.base = true := by
   obtain ⟨p, ver, baseTy, hp, hver, hv, hty, hsrc⟩ :=
-    sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st) hat (fun _ _ => rfl) (fun _ _ => rfl) rfl
-  obtain ⟨root, pre, last, rfl, hform, hpre, hbase, hlast⟩ := hd
+    sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st) hat (fun _ _ => rfl)
+      (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+  obtain ⟨root, pre, last, rfl, hform, helem, hpre, hbase, hlast⟩ := hd
   have hfollow : Kernel.Follows (evalAll σ v st) (identityVal heads st v rest)
       ((pre.flatMap StepR.syms).zip t.path.subscripts) := fun e he z hz => identityVal_of (hpre e he) v rest hz
   have parentEq : ∀ {parent}, parentIn (evalAll σ v st) (st.projectionOf t.root) p = some parent →
@@ -574,7 +574,8 @@ theorem target_held [DecidableEq T] {tc' : TypeCells σ.Ty} {tc : TypeCells T} {
   cases x with
   | owned w => exact hsrc.elim
   | ref q ks =>
-    obtain ⟨hcap, ⟨ty', hpt, _⟩, parent, hpar, hsel⟩ := hsrc
+    rcases hsrc with ⟨hcap, ⟨ty', hpt, _⟩, parent, hpar, hsel⟩ | ⟨par, below, _, _, _, _, hcap, _⟩
+    case inr => exact absurd hcap (helem par below)
     have hs : t.StoredAt st v a.store q := ⟨p, ver, baseTy, parent, hp, hver, hty, parentEq hpar, Or.inr hsel⟩
     obtain ⟨hc, hb⟩ := hbase _ hfollow q hs
     have hvt : st.versionType t.root t.path = some ty' := by
@@ -657,7 +658,10 @@ theorem target_held [DecidableEq T] {tc' : TypeCells σ.Ty} {tc : TypeCells T} {
           Option.any_some, StepR.isPage, ite_true, Held.base, hsub, hsize, hpre', hne, Bool.not_false,
           Bool.true_and, beq_self_eq_true]
     · cases hcap' : t.capture with
-      | plain => exact absurd hcap' hcap
+      | plain =>
+        rw [hcap'] at hcap
+        cases hcap
+      | element par below => exact absurd hcap' (helem par below)
       | formal m => exact absurd hcap' (hform m)
       | page k => exact absurd hcap' (hnp k)
       | interval mode lo hi parent =>

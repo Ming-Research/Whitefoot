@@ -813,8 +813,8 @@ def Env.sameCount (E : Env σ) (a b : SNode σ) : Bool :=
 def Env.countKey (E : Env σ) (n : SNode σ) : VerKey :=
   if E.valued [] n.name then .node n.name else .raw n.name
 
-/-- Each selection of a reference adds an element count of its own. Each is
-the oldest that counts the same. -/
+/-- A selection through a choice of a loop head adds a guarded copy of the
+reference's element count. Each count is the oldest that counts the same. -/
 def countFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
   match E.st.nodes.reverse.find? (E.sameCount n) with
   | some m =>

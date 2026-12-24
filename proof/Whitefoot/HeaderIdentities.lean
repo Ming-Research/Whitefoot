@@ -177,11 +177,13 @@ def SelectorDescribed (tc' : TypeCells σ.Ty) (tc : TypeCells T) (heads : Nat �
 /-- Whether a location of chapter 7's view describes a target of a state's
 summary: a path whose first steps name the target's storage, their offsets
 the identities of the target's subscripts, and whose rest is the target's
-selector, which is no whole parameter's range. That steps with equal offsets name one place in both views is part
+selector, which is no whole parameter's range and no place below an element of a
+captured run. That steps with equal offsets name one place in both views is part
 L3's: the two views read one layout. -/
 def DescribesTarget (tc' : TypeCells σ.Ty) (tc : TypeCells T) (heads : Nat → Option String) (st : State σ)
     (v : SValuation) (s : Store) (act : ActId) (t : RefTarget) (l : Loc T) : Prop :=
   ∃ root pre last, l = .path ⟨root, pre ++ last⟩ ∧ (∀ m, t.capture ≠ .formal m) ∧
+    (∀ parent below, t.capture ≠ .element parent below) ∧
     (∀ e ∈ (pre.flatMap StepR.syms).zip t.path.subscripts, identityIn heads st e.1 = some e.2) ∧
     (∀ val, Follows (evalAll σ v st) val ((pre.flatMap StepR.syms).zip t.path.subscripts) →
       ∀ q, t.StoredAt st v s q →

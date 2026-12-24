@@ -223,9 +223,10 @@ What the translation does not say:
   disjunction. It does not say which goes with which input of the join. A
   selector may occur only in a fact's condition (`Problem.WellFormed`), so the
   disjunction cannot name it.
-- **Element counts.** Each selection of a range adds a count of its own to
-  the state. The problem states that the counts of one reference, or of one
-  reference through one choice of a loop head, are equal (`countFacts`).
+- **Element counts.** A state holds one count of each reference
+  (`State.lengthNode`), but each selection through a choice of a loop head
+  adds a guarded copy of it. The problem states that the copies of one count
+  through one choice are equal (`countFacts`).
 - **The definedness of a range inside later ranges.** `r^` alone, where `r` is
   a range, is no value, so its definedness is taken from the reference
   (`rangeReferent`), which the obligation's premise says is valid. Under the

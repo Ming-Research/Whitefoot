@@ -23,6 +23,10 @@ namespace DeclaredPlaces
 
 open Kernel Fixture
 
+/-- The parameters of these programs' rows, which read an array's or a run's
+length. -/
+def params : RowParams := measuring
+
 /-! ## Programs -/
 
 def choiceDecl := "enum Choice {\n  Missing();\n  Taken(amount: u64, spare: u64);\n}\n\n" ++
@@ -270,7 +274,7 @@ private def scopeEnds (text : String) : List (List String) :=
   match treeOf text with
   | none => []
   | some tree =>
-    match (machines (codeOf (readSource tree))).getLast? with
+    match (machines { source := readSource tree, params }).getLast? with
     | none => []
     | some m => m.trace.toList.filterMap fun e =>
         match e.kind with
@@ -295,7 +299,7 @@ private def delivers (x : String) := program choiceDecl ["  let m = choose(count
 
 def endHolds (text x : String) (pos : SPos) (n : Int) : Bool :=
   (treeOf text).any fun tree =>
-    (machines (codeOf (readSource tree))).any fun m =>
+    (machines { source := readSource tree, params }).any fun m =>
       match m.store.get? (Place.binding ([], 0) (binderName x pos)) with
       | some (.owned (.int 64 false z)) => z == n
       | _ => false
@@ -410,7 +414,7 @@ def headerWrites (text : String) (q : SPos) : Option (List (String × List Strin
 private def heldKinds (text x : String) (pos : SPos) : List String :=
   match treeOf text with
   | none => ["no tree"]
-  | some tree => ((machines (codeOf (readSource tree))).filterMap fun m =>
+  | some tree => ((machines { source := readSource tree, params }).filterMap fun m =>
       (m.store.get? (Place.binding ([], 0) (binderName x pos))).map fun
         | .owned _ => "an owned value"
         | .ref .. => "a reference"
@@ -419,7 +423,7 @@ private def heldKinds (text x : String) (pos : SPos) : List String :=
 /-- Whether a binding of `main`'s activation ever holds the reference to the
 place at `path` below another binding. -/
 private def refersTo (text x : String) (pos : SPos) (root : String) (at_ : SPos) (path : List Nat) : Bool :=
-  (treeOf text).any fun tree => (machines (codeOf (readSource tree))).any fun m =>
+  (treeOf text).any fun tree => (machines { source := readSource tree, params }).any fun m =>
     match m.store.get? (Place.binding ([], 0) (binderName x pos)) with
     | some (.ref p []) => p == { Place.binding ([], 0) (binderName root at_) with path }
     | _ => false
@@ -427,7 +431,7 @@ private def refersTo (text x : String) (pos : SPos) (root : String) (at_ : SPos)
 /-- The consumptions of the bindings `xs` in a run, in order, each with the
 length of the path below the binding: 0 for the whole binding. -/
 def consumed (text : String) (xs : List String) : List (String × Nat) :=
-  match (treeOf text).bind fun tree => (machines (codeOf (readSource tree))).getLast? with
+  match (treeOf text).bind fun tree => (machines { source := readSource tree, params }).getLast? with
   | none => []
   | some m => m.trace.toList.filterMap fun e =>
       match e.kind with

@@ -33,7 +33,7 @@ def true_ (f : RelFrame stSetting.toRelSetting) (s : Stated) : Bool := decideSta
 namespace Length
 
 def st : St := (stateAtEntry stSetting (sig [("xs", .arr u64, false)] [atMost (len (n "xs")) 8])).applyAll
-  [.read "vxs" "xs" [], .measure "k" "vxs" "len", .declare "m" "m" "k" "m0"]
+  [.measureAt "k" "xs" [] "len", .declare "m" "m" "k" "m0"]
 def a : ArrivalAt stSetting := arrive [("xs", .owned (arrV [1, 2])), ("m", o 2)]
 def v : SValuation := witness a [("entry xs", arrV [1, 2])]
 

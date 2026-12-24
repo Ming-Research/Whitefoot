@@ -98,7 +98,7 @@ private theorem selection_at {fn j : Nat} {b : Body String} {nd : Node String}
 answers. The selection checks hold for this program independently of the
 other conjuncts of its acceptance judgment. -/
 theorem secondCaseOwnership : SecondCaseOwnership := by
-  intro C P _ _ c env nodeOf val _accepted holes live refs bridge real covered sound agree
+  intro C P _ _ c env nodeOf val _accepted holes live refs bridge real objects covered sound agree
   intro m s st f fn j reach record clean running point
   have answers := bridge C P String secondCaseStateSetting secondCaseReading c env secondCaseCells
     secondCaseProg secondCaseDerives noHeads secondCaseStateAt nodeOf val secondCasePr
@@ -106,7 +106,7 @@ theorem secondCaseOwnership : SecondCaseOwnership := by
       (localValuesSound_noHeads _ _ _ _ _ _ _) (headersAgree_noHeads _ _ _ _ _ _ _ _ _)
   let R := secondCaseRealized c env nodeOf val
   have runs : R.runs m st f fn j :=
-    ⟨⟨real, answers, reach, record, clean, rfl⟩, ⟨s, running⟩, point⟩
+    ⟨⟨real, answers, reach, record, clean, rfl, objects.upTo m⟩, ⟨s, running⟩, point⟩
   refine ⟨?_, live C P String R m st f fn j runs, refs C P String R m st f fn j runs⟩
   intro b nd hb hn e he p hp base t i hi
   obtain ⟨bound, variants, typed, parts⟩ := selection_at hb hn he hp
