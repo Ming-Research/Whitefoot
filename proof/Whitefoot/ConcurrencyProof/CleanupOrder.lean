@@ -1435,9 +1435,6 @@ theorem owed_none {n : Machine P} {o : ObjId} (un : n.unshared o = true) (no : (
   rw [ite_eq_left un] at no'
   simpa using List.find?_eq_none.mp no' q mem
 
-theorem cleans_end {n : Machine P} {x y : ObjId} {r : Option Place} :
-    n.cleans y (.endOfLife x r) = (x == y) := rfl
-
 /-- The end of life of an object, as `Moved`. -/
 theorem moved_end {n : Machine P} (g : n.Cleanable) {st : Strand P} {o : ObjId} {ob : Obj}
     {walk : Owned → List ObjId} (mem : Pending.endOfLife o none ∈ owedAll n)

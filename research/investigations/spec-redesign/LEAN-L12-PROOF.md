@@ -2355,8 +2355,9 @@ is the last does not show there; so all orders end alike
 machines: two `Cleanable` ones that differ only in which strand owes each
 cleanup, and which did those that are done, have equivalent drained forms. It
 takes no unproved premise. That a reached machine is `Cleanable`
-(`ConcurrencyProof/CleanupReached.lean`) needs of a step only that a release of
-a frozen or one-word object's root comes from the end of life right before it.
+(`ConcurrencyProof/CleanupReached.lean`) takes two new facts of a step: it
+leaves a release of a frozen or one-word object's root owed only right after
+the object's end of life, and a strand it completes owes nothing.
 
 `StepBesideCleanup` says that a step is taken before a cleanup exactly when it
 is taken after it, to machines whose drained forms are equivalent. The machines
