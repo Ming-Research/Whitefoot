@@ -1,6 +1,6 @@
 import Fixtures.States
 import Whitefoot.Interface.Relations
-import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.Header.Places
 import Whitefoot.StateAcceptance
 
 /-!
@@ -1837,18 +1837,17 @@ end HeaderType
 
 /-! ## HeaderCoversEveryIteration: a slot vacated and refilled across two iterations
 
-The loop writes only `xs[i].hi`. `UnwrittenKept` compares each next-header
-arrival with the one before by `headerOverlay`, which takes a slot's
-presence from the later content where either side's slot holds no value.
-So the first iteration may leave slot 1 vacant and the second may refill it
-with a pair whose `lo` is 7, where it was 4 on entering the loop: each step
-passes, while the header version reads `xs[1].lo` at its entering value 4
-in every iteration [STATE-5]. At the third arrival the header version,
-`headerOverlay` of the entering content and the header's own value, holds
-the entering slot 1 with only its `hi` from the own value. No own value
-gives `o2`: a vacant own slot 1 leaves it vacant, a full one keeps `lo` 4,
-and an own value with no slot aggregate leaves no slot aggregate. The
-entering version's content is fixed by `KeepsInputs`. -/
+The loop writes only `xs[i].hi`. Its first iteration leaves slot 1 vacant and
+its second refills it with a pair whose `lo` is 7, where it was 4 on entering
+the loop. The header version reads `xs[1].lo` at its entering value in every
+iteration [STATE-5], so no own value gives the third arrival's content.
+`UnwrittenKept` refuses the first step: `headerOverlay` takes `hi` alone from
+the later content, and a slot that holds no value there leaves the slot as it
+was. It took a slot's presence from the later content before, so both steps
+passed the comparison with the content just before, and `UnwrittenKept` also
+asks every earlier content to agree with the later arrival's where it agrees
+with the arrival's before. The entering version's content is fixed by
+`KeepsInputs`. -/
 
 namespace VacatedSlot
 
@@ -1861,11 +1860,11 @@ def o2 : Owned := arr [some (pairV 1 9 3), some (pairV 7 9 7)]
 def ty : T := T.arr T.pair
 
 #guard [o0, o1, o2].all (cxTyped · ty)
--- Each step passes `UnwrittenKept`'s comparison of an ordinary root.
-#guard headerOverlay cx false o0 o1 ty pats == o1
-#guard headerOverlay cx false o1 o2 ty pats == o2
--- The entering content and the third arrival's do not compare so.
-#guard headerOverlay cx false o0 o2 ty pats != o2
+-- Neither step passes `UnwrittenKept`'s comparison of an ordinary root: a loop
+-- that writes `hi` alone neither vacates a slot nor fills one.
+#guard headerOverlay cx false o0 o1 ty pats == arr [some (pairV 1 8 3), some (pairV 4 5 6)]
+#guard headerOverlay cx false o1 o2 ty pats == arr [some (pairV 1 9 3), none]
+#guard headerOverlay cx false o0 o2 ty pats == arr [some (pairV 1 9 3), some (pairV 4 9 6)]
 
 def entering : Cx := stateAtEntry cx (sigOf [("xs", ty, false)])
 def hdr : Cx := header cx never entering h
@@ -1878,16 +1877,14 @@ def v (w : Owned) : SValuation := val (at_ w) [("entry xs", o0)] [("L xs", .owne
 #guard covers entering a0 (val a0 [("entry xs", o0)])
 #guard covers (input o1) (at_ o1) (val (at_ o1) [("entry xs", o0)])
 #guard covers (input o2) (at_ o2) (val (at_ o2) [("entry xs", o0)])
--- The header covers the second arrival but not the third.
-#guard covers hdr (at_ o1) (v o1)
+-- The header covers neither arrival after the first.
+#guard contentBad hdr (at_ o1) (v o1)
 #guard contentBad hdr (at_ o2) (v o2)
 #guard contentBad hdr (at_ o2) (v (arr [some (pairV 1 9 3), none]))
 
-/-! The corrected `UnwrittenKept` also asks every content the earlier
-arrival's agrees with by the overlay to agree so with the later one's. The
-entering content agrees so with the second arrival's and not with the third's,
-so the premise refuses the third arrival. An honest iteration, which keeps
-both slots and writes only their `hi`, passes it for every earlier content. -/
+/-! An honest iteration, which keeps both slots and writes only their `hi`,
+passes the premise for every earlier content (`honestRound`), and neither step
+above does. -/
 
 theorem roots_eq : entering.roots = [("xs", entryVerName "xs")] := by decide +kernel
 theorem formal_none : entering.formal? "xs" = none :=
@@ -1908,6 +1905,7 @@ theorem pats_eq : (h.writes.filter (·.1 == "xs")).map (·.2) = pats := by decid
 def p1 : Owned := arr [some (pairV 1 8 3), some (pairV 4 8 6)]
 def p2 : Owned := arr [some (pairV 1 9 3), some (pairV 4 9 6)]
 
+theorem stored_o0 : (at_ o0).store.get? (pl "xs") = some (.owned o0) := by decide +kernel
 theorem stored_o1 : (at_ o1).store.get? (pl "xs") = some (.owned o1) := by decide +kernel
 theorem stored_o2 : (at_ o2).store.get? (pl "xs") = some (.owned o2) := by decide +kernel
 theorem stored_p1 : (at_ p1).store.get? (pl "xs") = some (.owned p1) := by decide +kernel
@@ -1917,115 +1915,19 @@ theorem mem_roots : ("xs", entryVerName "xs") ∈ entering.roots := by
   rw [roots_eq]
   exact List.mem_singleton.mpr rfl
 
+example : ¬ UnwrittenKept cx entering h (at_ o0) (at_ o1) := by
+  intro hk
+  unfold UnwrittenKept at hk
+  have hr := hk.2.2.2 ("xs", entryVerName "xs") mem_roots (pl "xs") rfl
+  simp only [formal_none, stored_o0, stored_o1, ty_eq, projection_none, pats_eq] at hr
+  exact (by decide +kernel : headerOverlay cx false o0 o1 ty pats ≠ o1) hr.1
+
 example : ¬ UnwrittenKept cx entering h (at_ o1) (at_ o2) := by
   intro hk
   unfold UnwrittenKept at hk
   have hr := hk.2.2.2 ("xs", entryVerName "xs") mem_roots (pl "xs") rfl
   simp only [formal_none, stored_o1, stored_o2, ty_eq, projection_none, pats_eq] at hr
-  exact (by decide +kernel : headerOverlay cx false o0 o2 ty pats ≠ o2)
-    (hr.2 o0 (by decide +kernel))
-
-/-- Setting a part twice is setting it the second time. -/
-theorem set?_set? : ∀ (ps : Parts) (i : Nat) (x y : Option Owned) (ps1 : Parts),
-    ps.set? i x = some ps1 → ps1.set? i y = ps.set? i y
-  | .nil, _, _, _, _, h => by simp [Parts.set?] at h
-  | .vacant _, 0, x, y, _, h => by
-    cases x <;> cases y <;> (simp only [Parts.set?, Option.some.injEq] at h; subst h; rfl)
-  | .full _ _, 0, x, y, _, h => by
-    cases x <;> cases y <;> (simp only [Parts.set?, Option.some.injEq] at h; subst h; rfl)
-  | .vacant r, i + 1, x, y, ps1, h => by
-    cases hr : r.set? i x with
-    | none =>
-      have h' : (r.set? i x).map Parts.vacant = some ps1 := h
-      rw [hr] at h'
-      cases h'
-    | some r1 =>
-      have h' : (r.set? i x).map Parts.vacant = some ps1 := h
-      rw [hr] at h'
-      have he : Parts.vacant r1 = ps1 := Option.some.inj h'
-      subst he
-      show (r1.set? i y).map Parts.vacant = (r.set? i y).map Parts.vacant
-      rw [set?_set? r i x y r1 hr]
-  | .full v r, i + 1, x, y, ps1, h => by
-    cases hr : r.set? i x with
-    | none =>
-      have h' : (r.set? i x).map (Parts.full v) = some ps1 := h
-      rw [hr] at h'
-      cases h'
-    | some r1 =>
-      have h' : (r.set? i x).map (Parts.full v) = some ps1 := h
-      rw [hr] at h'
-      have he : Parts.full v r1 = ps1 := Option.some.inj h'
-      subst he
-      show (r1.set? i y).map (Parts.full v) = (r.set? i y).map (Parts.full v)
-      rw [set?_set? r i x y r1 hr]
-
-/-- A part that can be read can be set. -/
-theorem set?_isSome : ∀ (ps : Parts) (i : Nat) (c w : Option Owned),
-    ps.get? i = some c → (ps.set? i w).isSome = true
-  | .nil, _, _, _, h => by simp [Parts.get?] at h
-  | .vacant _, 0, _, w, _ => by cases w <;> rfl
-  | .full _ _, 0, _, w, _ => by cases w <;> rfl
-  | .vacant r, i + 1, c, w, h => by
-    have hs := set?_isSome r i c w (by simpa only [Parts.get?] using h)
-    show ((r.set? i w).map Parts.vacant).isSome = true
-    cases hr : r.set? i w with
-    | none => rw [hr] at hs; cases hs
-    | some _ => rfl
-  | .full v r, i + 1, c, w, h => by
-    have hs := set?_isSome r i c w (by simpa only [Parts.get?] using h)
-    show ((r.set? i w).map (Parts.full v)).isSome = true
-    cases hr : r.set? i w with
-    | none => rw [hr] at hs; cases hs
-    | some _ => rfl
-
-/-- A value that writing a part of `o` gives, and that holds that part,
-holds there what was written, and writing that part of `o` anew is writing
-it in that value. A map's entry takes only an entry's value, so the value
-written is an aggregate. -/
-theorem setAt_single (o p : Owned) (i : Nat) (m m' : Owned)
-    (h : (o.setAt [i] (some m)).getD o = p) (hi : (p.at? [i]).isSome = true)
-    (parts : ∃ hp tg ps, p = .agg hp tg ps) :
-    p.at? [i] = some m ∧ o.setAt [i] (some m') = p.setAt [i] (some m') := by
-  cases o
-  case agg hp tg ps =>
-    have h' : ((ps.set? i (some m)).map (Owned.agg hp tg)).getD (.agg hp tg ps) = p := h
-    cases hs : ps.set? i (some m) with
-    | none =>
-      rw [hs] at h'
-      have hp1 : p = .agg hp tg ps := h'.symm
-      subst hp1
-      cases hg : ps.get? i with
-      | none => simp [Owned.at?, hg] at hi
-      | some c =>
-        have hsome := set?_isSome ps i c (some m) hg
-        rw [hs] at hsome
-        cases hsome
-    | some ps1 =>
-      rw [hs] at h'
-      have hp1 : p = .agg hp tg ps1 := h'.symm
-      subst hp1
-      constructor
-      · simp only [Owned.at?, WinFacts.get?_set?_self ps i (some m) ps1 hs]
-      · show (ps.set? i (some m')).map (Owned.agg hp tg) = (ps1.set? i (some m')).map (Owned.agg hp tg)
-        rw [set?_set? ps i (some m) (some m') ps1 hs]
-  case keyed s =>
-    obtain ⟨hp, tg, ps, rfl⟩ := parts
-    have h' : (s.set? i (some m)).getD (.keyed s) = .agg hp tg ps := h
-    cases hs : s.set? i (some m) with
-    | none => rw [hs] at h'; cases h'
-    | some v =>
-      obtain ⟨_, rfl, _⟩ := Sparse.set_spec hs
-      rw [hs] at h'
-      cases h'
-  all_goals
-    subst h
-    first
-      | exact absurd hi Bool.false_ne_true
-      | simp [Owned.setAt, Owned.at?] at hi
-
-/-- The overlay of `hi`, the written field of a slot. -/
-def hiOver (a b : Owned) : Owned := overlayAt cx none false a b T.pair [.field "hi"]
+  exact (by decide +kernel : headerOverlay cx false o1 o2 ty pats ≠ o2) hr.1
 
 theorem field_hiT : (cx.field T.pair "hi").map (fun p => (p.1, asT p.2)) = some (1, u64) := by
   decide +kernel
@@ -2039,88 +1941,124 @@ theorem field_hi : cx.field T.pair "hi" = some (1, u64) := by
     have hy : (p.1, asT p.2) = (1, u64) := Option.some.inj hb
     exact congrArg some hy
 
-theorem hiOver_eq (a : Owned) (l hv s : Int) :
-    hiOver a (pairV l hv s) = (a.setAt [1] (some (u hv))).getD a := by
-  unfold hiOver
-  simp only [overlayAt, field_hi]
-  unfold overlayPart
-  cases a.at? [1] <;> rfl
+/-- The path to `hi` in slot `k`. -/
+def hiAt (k : Nat) : Path := [Layout.slots, k, 1]
 
-/-- A slot content that keeps its `lo` and `secret` and changes its `hi`
-agrees with whatever the earlier one agreed with. -/
-theorem pair_keeps (l s h1 h2 : Int) (a : Owned)
-    (h : hiOver a (pairV l h1 s) = pairV l h1 s) : hiOver a (pairV l h2 s) = pairV l h2 s := by
-  rw [hiOver_eq] at h ⊢
-  obtain ⟨_, hset⟩ := setAt_single a _ 1 _ (u h2) h rfl ⟨_, _, _, rfl⟩
-  rw [hset] <;> rfl
+/-- The numbers of the slots a content has. -/
+def slotNumbers (o : Owned) : List Nat := ((o.at? [Layout.slots]).map Owned.partNumbers).getD []
 
-/-- Slots that each agree so keep the agreement part by part. -/
-theorem overlayWith_keeps (k : Owned → Owned → Owned) :
-    ∀ (zs : List (Owned × Owned)), (∀ z ∈ zs, ∀ a, k a z.1 = z.1 → k a z.2 = z.2) → ∀ ps : Parts,
-      Parts.overlayWith k ps (Parts.ofList (zs.map fun z => some z.1)) =
-          Parts.ofList (zs.map fun z => some z.1) →
-        Parts.overlayWith k ps (Parts.ofList (zs.map fun z => some z.2)) =
-          Parts.ofList (zs.map fun z => some z.2)
-  | [], _, ps, _ => by cases ps <;> rfl
-  | (x, y) :: zs, hz, ps, h => by
-    have hxy := hz (x, y) (by simp)
-    have hrest : ∀ z ∈ zs, ∀ a, k a z.1 = z.1 → k a z.2 = z.2 := fun z hm => hz z (by simp [hm])
-    cases ps with
-    | nil => rfl
-    | vacant r =>
-      change Parts.full x (Parts.overlayWith k r (Parts.ofList (zs.map fun z => some z.1))) =
-        Parts.full x (Parts.ofList (zs.map fun z => some z.1)) at h
-      injection h with _ h2
-      change Parts.full y (Parts.overlayWith k r (Parts.ofList (zs.map fun z => some z.2))) =
-        Parts.full y (Parts.ofList (zs.map fun z => some z.2))
-      rw [overlayWith_keeps k zs hrest r h2]
-    | full a r =>
-      change Parts.full (k a x) (Parts.overlayWith k r (Parts.ofList (zs.map fun z => some z.1))) =
-        Parts.full x (Parts.ofList (zs.map fun z => some z.1)) at h
-      injection h with h1 h2
-      change Parts.full (k a y) (Parts.overlayWith k r (Parts.ofList (zs.map fun z => some z.2))) =
-        Parts.full y (Parts.ofList (zs.map fun z => some z.2))
-      rw [hxy a h1, overlayWith_keeps k zs hrest r h2]
-
-/-- Array contents whose slots keep the agreement keep it. -/
-theorem slots_keep (o0 : Owned) (qs1 qs2 : Parts)
-    (hk : ∀ ps, Parts.overlayWith hiOver ps qs1 = qs1 → Parts.overlayWith hiOver ps qs2 = qs2)
-    (h0 : headerOverlay cx false o0 (.arrayParts 2 qs1) ty pats = .arrayParts 2 qs1) :
-    headerOverlay cx false o0 (.arrayParts 2 qs2) ty pats = .arrayParts 2 qs2 := by
+/-- The overlay takes `hi` in each slot of the content it starts from. -/
+theorem over_eq (o w : Owned) :
+    headerOverlay cx false o w ty pats = ((slotNumbers o).map hiAt).foldl (takeFrom w) o := by
   have hsl : cx.slotsPath ty = [Layout.slots] := rfl
   have hel : cx.element ty = some T.pair := rfl
-  change overlayAt cx none false o0 (.arrayParts 2 qs1) ty [.index "i", .field "hi"] = _ at h0
-  change overlayAt cx none false o0 (.arrayParts 2 qs2) ty [.index "i", .field "hi"] = _
-  simp only [overlayAt, Bool.false_eq_true, ↓reduceIte, hsl, hel] at h0 ⊢
-  rw [show (Owned.arrayParts 2 qs1).at? [Layout.slots] = some (.agg false 0 qs1) from rfl] at h0
-  rw [show (Owned.arrayParts 2 qs2).at? [Layout.slots] = some (.agg false 0 qs2) from rfl]
-  revert h0
-  cases o0.at? [Layout.slots] with
-  | none => intro _; rfl
-  | some c =>
-    intro h0
-    cases c
-    case agg hp tg ps =>
-      change (o0.setAt [Layout.slots] (some (.agg false 0 (Parts.overlayWith hiOver ps qs1)))).getD o0 =
-        .arrayParts 2 qs1 at h0
-      change (o0.setAt [Layout.slots] (some (.agg false 0 (Parts.overlayWith hiOver ps qs2)))).getD o0 =
-        .arrayParts 2 qs2
-      obtain ⟨hat, hset⟩ := setAt_single o0 _ Layout.slots _
-        (.agg false 0 (Parts.overlayWith hiOver ps qs2)) h0 rfl ⟨_, _, _, rfl⟩
-      have hat' : some (Owned.agg false 0 qs1) = some (.agg false 0 (Parts.overlayWith hiOver ps qs1)) := hat
-      have hps : qs1 = Parts.overlayWith hiOver ps qs1 := (Owned.agg.inj (Option.some.inj hat')).2.2
-      rw [hset, hk ps hps.symm] <;> rfl
-    all_goals rfl
+  have hp : ChangedPlace.partsIn cx false o ty { path := [.index "i", .field "hi"] } = (slotNumbers o).map hiAt := by
+    rw [StateProof.HeaderPlaces.partsIn_path (c := { path := [.index "i", .field "hi"] }) rfl
+      fun x hx => SStep.noConfusion (Option.some.inj hx)]
+    unfold slotNumbers
+    simp only [wildParts, slotsBelow, hsl, hel, Bool.false_eq_true, if_false, Option.bind_some, field_hi]
+    cases o.at? [Layout.slots] with
+    | none => rfl
+    | some c =>
+      show List.map (·.1) (c.partNumbers.flatMap _) = List.map hiAt c.partNumbers
+      generalize c.partNumbers = L
+      induction L with
+      | nil => rfl
+      | cons k L ih =>
+        rw [List.flatMap_cons, List.map_append, ih]
+        rfl
+  show (ChangedPlace.partsIn cx false o ty { path := [.index "i", .field "hi"] }).foldl (takeFrom w) o = _
+  rw [hp]
 
+/-- What is above every `hi` keeps its shape. -/
+theorem fold_shape (w : Owned) (x : Path) (hx : x.length < 3) : ∀ (L : List Nat) (o : Owned),
+    shapeAt (some ((L.map hiAt).foldl (takeFrom w) o)) x = shapeAt (some o) x
+  | [], _ => rfl
+  | k :: L, o => by
+    rw [List.map_cons, List.foldl_cons, fold_shape w x hx L]
+    exact StateProof.HeaderPlaces.take_shape fun hp => by
+      have hl := hp.length_le
+      simp only [hiAt, List.length_cons, List.length_nil] at hl
+      omega
+
+/-- A part with the shape of a pair is one that can hold a new `hi`. -/
+theorem hi_settable {o : Owned} {k : Nat} (h : shapeAt (some o) [Layout.slots, k] = some (some (false, 0, 3)))
+    (y : Option Owned) : (o.setAt (hiAt k) y).isSome = true := by
+  rw [StateProof.CallWrites.shapeAt_some] at h
+  obtain ⟨c, hc, hs⟩ := Option.map_eq_some_iff.1 h
+  refine (StateProof.setAt_isSome [Layout.slots, k] o 1 y).2 ⟨c, hc, StateProof.setAt_lt ?_ y⟩
+  cases c
+  case agg hp t ps =>
+    simp only [Owned.shape, Option.some.injEq, Prod.mk.injEq] at hs
+    show 1 < ps.length
+    omega
+  all_goals cases hs
+
+/-- Above `hi` the later content holds aggregates. -/
+theorem above_hi (x : Path) (k : Nat) (hk : k = 0 ∨ k = 1) (hx : x <+: hiAt k) (hne : ¬ hiAt k <+: x) :
+    (shapeAt (some p2) x).join.isSome = true := by
+  have hl : x.length < 3 := by
+    refine Nat.lt_of_le_of_ne hx.length_le fun he => hne ?_
+    rw [hx.eq_of_length he]
+    exact List.prefix_refl _
+  have ht := List.prefix_iff_eq_take.1 hx
+  generalize x.length = n at hl ht
+  clear hx hne
+  subst ht
+  rcases hk with rfl | rfl <;> rcases n with _ | _ | _ | n <;> first | decide +kernel | omega
+
+open StateProof.HeaderPlaces in
 theorem keeps (o0 : Owned) (h0 : headerOverlay cx false o0 p1 ty pats = p1) :
-    headerOverlay cx false o0 p2 ty pats = p2 :=
-  slots_keep o0 _ _
-    (overlayWith_keeps hiOver [(pairV 1 8 3, pairV 1 9 3), (pairV 4 8 6, pairV 4 9 6)] (by
-      intro z hz a
-      simp at hz
-      rcases hz with rfl | rfl
-      · exact pair_keeps 1 3 8 9 a
-      · exact pair_keeps 4 6 8 9 a)) h0
+    headerOverlay cx false o0 p2 ty pats = p2 := by
+  rw [over_eq] at h0 ⊢
+  -- The parts taken are the `hi` of slots 0 and 1.
+  have shape : ∀ x : Path, x.length < 3 → shapeAt (some o0) x = shapeAt (some p1) x := fun x hx => by
+    rw [← fold_shape p1 x hx (slotNumbers o0) o0, h0]
+  have hn : slotNumbers o0 = [0, 1] := by
+    have h := shape [Layout.slots] (by decide)
+    rw [show shapeAt (some p1) [Layout.slots] = some (some (false, 0, 2)) by decide +kernel,
+      StateProof.CallWrites.shapeAt_some] at h
+    obtain ⟨c, hc, hs⟩ := Option.map_eq_some_iff.1 h
+    unfold slotNumbers
+    rw [hc]
+    cases c
+    case agg hp t ps =>
+      simp only [Owned.shape, Option.some.injEq, Prod.mk.injEq] at hs
+      exact congrArg List.range hs.2.2
+    all_goals cases hs
+  rw [hn] at h0 ⊢
+  change takeFrom p1 (takeFrom p1 o0 (hiAt 0)) (hiAt 1) = p1 at h0
+  change takeFrom p2 (takeFrom p2 o0 (hiAt 0)) (hiAt 1) = p2
+  have hs0 := hi_settable ((shape [Layout.slots, 0] (by decide)).trans (by decide +kernel)) (p2.at? (hiAt 0))
+  have hs1 := hi_settable ((shape [Layout.slots, 1] (by decide)).trans (by decide +kernel)) (p2.at? (hiAt 1))
+  have first : (takeFrom p2 o0 (hiAt 0)).at? (hiAt 0) = p2.at? (hiAt 0) := take_taken (by decide +kernel) hs0
+  have zero := take_own (q := hiAt 1) first
+  have one : (takeFrom p2 (takeFrom p2 o0 (hiAt 0)) (hiAt 1)).at? (hiAt 1) = p2.at? (hiAt 1) := by
+    rcases take_part (q := hiAt 0) hs1 with hs | hs
+    · exact take_taken (by decide +kernel) hs
+    · exact take_own hs
+  have hp : takeFrom p2 (takeFrom p2 p1 (hiAt 0)) (hiAt 1) = p2 := by decide +kernel
+  refine StateProof.CallWrites.value_ext _ _ p2 (Nat.le_refl _) fun x => ?_
+  by_cases a0 : hiAt 0 <+: x
+  · exact .inl (at_below zero a0)
+  by_cases a1 : hiAt 1 <+: x
+  · exact .inl (at_below one a1)
+  have hshape : shapeAt (some (takeFrom p2 (takeFrom p2 o0 (hiAt 0)) (hiAt 1))) x = shapeAt (some p2) x := by
+    have h1 : shapeAt (some p1) x = shapeAt (some o0) x := by rw [← h0, take_shape a1, take_shape a0]
+    have h2 : shapeAt (some p2) x = shapeAt (some p1) x := by rw [← hp, take_shape a1, take_shape a0]
+    rw [take_shape a1, take_shape a0, h2, h1]
+  by_cases b0 : x <+: hiAt 0
+  · refine .inr ⟨hshape, ?_⟩
+    rw [hshape]
+    exact above_hi x 0 (.inl rfl) b0 a0
+  by_cases b1 : x <+: hiAt 1
+  · refine .inr ⟨hshape, ?_⟩
+    rw [hshape]
+    exact above_hi x 1 (.inr rfl) b1 a1
+  left
+  have h1 : p1.at? x = o0.at? x := by rw [← h0, take_beside a1 b1, take_beside a0 b0]
+  have h2 : p2.at? x = p1.at? x := by rw [← hp, take_beside a1 b1, take_beside a0 b0]
+  rw [take_beside a1 b1, take_beside a0 b0, h2, h1]
 
 /-- An honest iteration passes the corrected premise. -/
 theorem honestRound : UnwrittenKept cx entering h (at_ p1) (at_ p2) := by
@@ -2143,9 +2081,8 @@ lists the root as written, whatever the place written. So the first
 iteration may consume `x` and the second may give it a pair whose `lo` is 7,
 where it was 1 on entering the loop: each step passes, while the header
 version reads `x.lo` at its entering value in every iteration [STATE-5]. The
-header covers the second arrival, whose own value holds nothing, and not the
-third: an own value that holds nothing leaves the version nothing, and an own
-pair keeps the entering `lo`. A program empties a root only by a write of
+header covers neither arrival: whatever its own value, it holds the entering
+content with at most `hi` changed. A program empties a root only by a write of
 the whole root, which the header does not list. The corrected premise lets a
 root's content change from or to no value only where the loop replaces its
 binding, so it refuses the first step, and a loop that writes the whole root
@@ -2169,8 +2106,8 @@ def back : Cx := entering.applyAll [.lit "next" o2 ty, .write "x" [] (.value "ne
 #guard covers entering a0 (val a0 [("entry x", o0)])
 #guard covers gone a1 (val a1 [("entry x", o0)])
 #guard covers back a2 (val a2 [("entry x", o0)])
--- The header covers the second arrival and not the third.
-#guard covers hdr a1 (val a1 [("entry x", o0)])
+-- The header covers neither arrival, whose `x` is empty and then another pair.
+#guard contentBad hdr a1 (val a1 [("entry x", o0)])
 #guard contentBad hdr a2 (val a2 [("entry x", o0)] [("L x", .owned o2)])
 #guard contentBad hdr a2 (val a2 [("entry x", o0)])
 #guard headerOverlay cx false o0 o2 ty [{ path := [.field "hi"] }] != o2
@@ -2231,10 +2168,9 @@ variants, so a state may cover an arrival at which a root of a struct type
 holds a reference. The loop writes `x.hi`. The entering state covers the
 arrival on entering the loop. A header version's content was an overlay of
 owned values only, so it was no content or an owned one whatever own value
-the valuation gave it, while the store holds the reference. Where the
-entering content or the header's own value is no owned value, the version
-now holds the own value, and the valuation that gives the reference covers
-the arrival. -/
+the valuation gave it, while the store holds the reference. A reference has
+no part for a changed place to name, so the version now holds the entering
+content, and every valuation covers the arrival. -/
 
 namespace StoredReference
 
@@ -2248,8 +2184,7 @@ def v (own : Option Held) : SValuation :=
 
 #guard entering.WellFormed && h.formedIn entering [entering]
 #guard covers entering a (v none)
-#guard covers hdr a (v (some held))
-#guard [none, some (.owned (pairV 1 2 3))].all fun own => contentBad hdr a (v own)
+#guard [some held, none, some (.owned (pairV 1 2 3))].all fun own => covers hdr a (v own)
 
 end StoredReference
 
@@ -2609,8 +2544,8 @@ At a type whose slots are its own parts, the overlay by an index took the
 parts, and so their number, from the later content and the tag from the
 earlier one. Where a layout query reads both, as `StateLaws.layout_stable`
 allows, two contents that agree on an observation gave an overlay that
-agreed with neither. The overlay now takes the tag from the later content
-too. -/
+agreed with neither. A place that ends at a subscript now stands for the whole
+sequence, which the overlay takes from the later content, its tag included. -/
 
 namespace OverlaidTag
 
@@ -2635,25 +2570,27 @@ so in one list of both groups' parts an element of the first can stand for
 one of the second. Here a range formal's group `a` of the later content
 `after` selects element 5, which the range does not have, and element 0, and
 its group `b` nothing; the earlier content's groups select nothing and the
-same two elements in the other order. Each content's element shows its part 2 at the subscript its own tag
-maps there, 0 or 1, so the joined lists are equal. The overlay keeps the
-earlier element's tag, and its group `a` asks that element subscript 0, which
-it does not have. `formalAgreement` and `UnwrittenKept` compare each region's
+same two elements in the other order. Each content's element shows the one
+part of its `hi` at the subscript the tag of that `hi` maps there, 0 or 1, so
+the joined lists are equal. The loop changes `hi`, so the overlay has the
+later one, whose tag maps subscript 0, and its group `b` asks for subscript 1,
+which it does not have. `formalAgreement` and `UnwrittenKept` compare each region's
 observations with their own (`observedEach`), by which the two contents
 differ. -/
 
 namespace UncountedGroup
 
-def gElement : T → Option T
-  | .pair => some u64
-  | t => tElement t
+/-- The field `hi` of an element is a sequence whose parts are its own. -/
+def gField : T → String → Option (Nat × T)
+  | .pair, "hi" => some (1, .arr u64)
+  | t, f => tField t f
 
 def gSlotsPath : T → Path
-  | .pair => []
+  | .arr _ => []
   | t => tSlotsPath t
 
 def gSlot : T → Owned → Int → Option Nat
-  | .pair, w, z => if (w.tag? == some 0 && z == 0) || (w.tag? == some 1 && z == 1) then some 2 else none
+  | .arr _, w, z => if (w.tag? == some 0 && z == 0) || (w.tag? == some 1 && z == 1) then some 0 else none
   | t, w, z => tSlot t w z
 
 def gOffsets : T → Owned → SRowSelection → (String → Option Int) → Option (List Nat)
@@ -2671,24 +2608,26 @@ def gConstant : String → Option (T × Option Int)
   | _ => none
 
 def cxGroup : StateSetting :=
-  { cx with element := gElement, slotsPath := gSlotsPath, slot := gSlot, rowSlots := gOffsets,
+  { cx with field := gField, slotsPath := gSlotsPath, slot := gSlot, rowSlots := gOffsets,
             constant := gConstant, measurePath := fun _ _ _ => none }
 
 def ty : cxGroup.Ty := T.projection T.pair
-def of (outer inner : Nat) (hi : Int) : Owned :=
-  .agg false outer (Parts.ofList [some (.agg false inner (Parts.ofList [some (u 1), some (u hi), some (u 3)]))])
+/-- One element, whose `lo` is `lo` and whose `hi` has the tag `inner` and holds 3. -/
+def of (outer inner : Nat) (lo : Int) : Owned :=
+  .agg false outer (Parts.ofList [some (.agg false 0 (Parts.ofList
+    [some (u lo), some (.agg false inner (Parts.ofList [some (u 3)]))]))])
 def before : Owned := of 1 1 2
 def after : Owned := of 0 0 8
 def d : FormalReads :=
   { parameter := "p", capture := "&p", mode := some .contiguous, params := ["p"], byValue := [], result := "result",
-    reads := [{ path := [], selection := .window "a", suffix := [.index "zero"] },
-              { path := [], selection := .window "b", suffix := [.index "one"] }],
+    reads := [{ path := [], selection := .window "a", suffix := [.field "hi", .index "zero"] },
+              { path := [], selection := .window "b", suffix := [.field "hi", .index "one"] }],
     writes := [], requirements := [], postconditions := [] }
 def seen (w : Owned) : List (List ObservedPart) :=
   observedEach ({} : State cxGroup) d [] (storeOf []) ty (some w)
 def over (e : Owned) : Owned := headerOverlay cxGroup true e after ty [{ path := [.index "i", .field "hi"] }]
 
-#guard over before == of 0 1 8
+#guard over before == of 1 0 2
 #guard (seen before).flatten == (seen after).flatten && (seen (over before)).flatten != (seen after).flatten
 #guard seen before != seen after
 -- Contents whose groups select the same slots agree, and so does the overlay.

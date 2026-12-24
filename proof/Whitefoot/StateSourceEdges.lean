@@ -96,23 +96,40 @@ def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (established : Lis
     | none => ({ src := pt, k, dst, passed, acts := acts ++ leaves, owns } : SymEdge σ)
 
 /-- The place of a reference formed or read by this edge [REF-1].
-For a bare reference, resolve the holder in the scope of the read. -/
-private def targetOfActs {σ : StateSetting} (referent : String → Option (String × SPath)) (acts : List (Act σ))
-    (ref : String) : Option (String × SPath) :=
+For a bare reference, resolve the holder in the scope of the read. A reference
+formed below another one names a part of what that one refers to, a subscript
+standing for any offset. -/
+private def targetOfActs {σ : StateSetting} (referent : String → Option ReferentPlace) (acts : List (Act σ))
+    (ref : String) : Option ReferentPlace :=
   acts.findSome? fun
-    | .form name root path _ _ | .formRange name _ root path _ _ _ => if name == ref then some (root, path) else none
+    | .form name root path _ _ => if name == ref then some { root, path } else none
+    | .formRange name _ root path _ _ _ => if name == ref then some { root, path, run := true, elements := true } else none
+    | .refPart name holder path _ =>
+      if name == ref then
+        (referent holder).map fun p =>
+          { p with
+            path := p.path ++ path.map (fun | SStep.index _ => SStep.index "*" | step => step),
+            elements := p.elements && path.isEmpty }
+      else none
     | .read name holder [] => if name == ref then referent holder else none
     | _ => none
 
+/-- The changed place of an entry of a call's row, for a reference to `p`. An
+entry that writes the whole of a run changes elements and nothing else of the
+value that has them: the range may start at any offset [STATE-5], and no
+measure's word overlaps a slot [WIN-2]. An entry that goes on below the run
+starts with a subscript, so its place is an element's already. -/
+def ReferentPlace.changed (p : ReferentPlace) (row : RowRegion) : Option ChangedPlace :=
+  if p.elements && row == ({ path := [] } : RowRegion) then some { path := p.path ++ [.index "*"] } else row.changed p.path
+
 /-- The places the call on an edge changes [STATE-3, STATE-5], its references
 resolved at the edge's source, or nothing for one whose place the code
-does not know. A write through a reference to a run is taken as one of the
-place the run lies in. -/
+does not know. -/
 def SymEdge.changes {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) : List (Option (String × ChangedPlace)) :=
   e.call.toList.flatMap fun c =>
     (callChanges σ c.info).map fun (r, row) => do
-      let (root, path) ← targetOfActs (fun r => (referentPlaceAt f e.src.pos r).map fun p => (p.root, p.path)) e.acts r
-      return (root, ← row.changed path)
+      let place ← targetOfActs (referentPlaceAt f e.src.pos) e.acts r
+      return (place.root, ← place.changed row)
 
 -- spec CALL-6 0e3e423fa1cd6bb3
 /-- What the call `e` that `spawn` starts is given, with the acts that evaluate
