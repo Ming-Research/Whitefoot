@@ -964,7 +964,7 @@ def EntrySig.formed {σ : StateSetting} (sig : EntrySig σ) : Bool :=
     decide (sig.ranges.map (·.1)).Nodup && sig.ranges.all fun (x, _) =>
       refs.any fun (y, ty, _) => y == x && ((σ.referent ty).bind σ.element).isSome
 
--- spec STATE-6 30cea2195227b9a9
+-- spec STATE-6 64c28dbf5a7c472a
 -- spec STATE-6 b0d407e45d9e845c
 /-- The roots at a function's entry: each parameter holds the value its
 argument gave, a version with no cases; the referent of each reference
@@ -1019,7 +1019,7 @@ def entryUses (σ : StateSetting) (sig : EntrySig σ) : List ReadUse :=
   (entryClauses σ sig).flatMap Stated.readUses
 
 -- spec STATE-2 2e69ebb8d6348bde
--- spec STATE-6 30cea2195227b9a9
+-- spec STATE-6 64c28dbf5a7c472a
 /-- The state at a function's entry: its roots, and, at the body's entry,
 each requirement of the function, then each type invariant its parameters
 carry, in the order REL-3's rows give, as facts over the parameters' values

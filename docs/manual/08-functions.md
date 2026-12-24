@@ -258,6 +258,94 @@ fn caller() -> result: unit pure {
 }
 ```
 
+## 把两个引用参数传下去时，对方契约读到的地方要写进自己的边界
+
+函数体把自己的两个引用参数当作不重叠，是因为调用者比过它们；调用者只比效果行和契约里写到的地方。所以被调函数的契约读了一个参数下面的某处、又要写另一个参数时，那一处要写进自己的效果行或契约。补上被调函数的那条契约就行。
+
+能过：
+
+```whitefoot
+fn note(p: &u64, q: &u64) -> result: unit writes(q) contract {
+  ensures p^ == entry(p)^;
+} {
+  set q^ = 1_u64;
+  return unit;
+}
+
+fn outer(p: &u64, q: &u64) -> result: unit writes(q) contract {
+  ensures p^ == entry(p)^;
+} {
+  note(p: p, q: q);
+  return unit;
+}
+```
+
+被拒：`outer` 没有提到 `p`，它的调用者可以把同一处传给 `p` 和 `q`，`note` 的后置条件就不成立了。
+
+```whitefoot reject EFF-5
+fn note(p: &u64, q: &u64) -> result: unit writes(q) contract {
+  ensures p^ == entry(p)^;
+} {
+  set q^ = 1_u64;
+  return unit;
+}
+
+fn outer(p: &u64, q: &u64) -> result: unit writes(q) {
+  note(p: p, q: q);
+  return unit;
+}
+```
+
+## 当作函数实参的函数，契约只能谈形式签名写到的地方
+
+经函数参数调用时，只按形式签名的效果行和契约比较实参。实际函数的契约可以更强，但它读到的每个地方，形式签名都要写到：在形式签名里补上那条契约，或从实际函数里去掉。
+
+能过：
+
+```whitefoot
+fn bump(p: &u64, r: &u64) -> result: unit writes(p) contract {
+  requires r^ <= 18446744073709551615_u64;
+} {
+  set p^ = 9_u64;
+  return unit;
+}
+
+fn apply<fn act(p: &u64, r: &u64) -> result: unit writes(p) contract {
+  requires r^ <= 18446744073709551615_u64;
+}>(x: &u64) -> result: unit writes(x) {
+  let bound = 2_u64;
+  act(p: x, r: &bound);
+  return unit;
+}
+
+fn use_it(x: &u64) -> result: unit writes(x) {
+  apply::<fn bump>(x: x);
+  return unit;
+}
+```
+
+被拒：形式签名没有提到 `r`，`bump` 的契约却读了它。
+
+```whitefoot reject FN-4
+fn bump(p: &u64, r: &u64) -> result: unit writes(p) contract {
+  requires r^ <= 18446744073709551615_u64;
+} {
+  set p^ = 9_u64;
+  return unit;
+}
+
+fn apply<fn act(p: &u64, r: &u64) -> result: unit writes(p)>(x: &u64) -> result: unit writes(x) {
+  let bound = 2_u64;
+  act(p: x, r: &bound);
+  return unit;
+}
+
+fn use_it(x: &u64) -> result: unit writes(x) {
+  apply::<fn bump>(x: x);
+  return unit;
+}
+```
+
 ## 移走的按值实参，也算对那个位置的一次访问
 
 `move` 一个按值实参，就是对它所在位置的消耗。要是同一个调用的引用实参读的是这个所有者里的另一块，也算重叠，被拒。

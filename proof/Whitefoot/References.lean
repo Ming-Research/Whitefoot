@@ -46,7 +46,7 @@ def invalidates {α ρ : Type} (rel : PlaceRel α ρ) : InvEv α ρ → α → B
 
 variable {Ty : Type} [DecidableEq Ty]
 
--- spec REF-2 cea591d5ef173726
+-- spec REF-2 0e55d6ddd158e1a6
 /-- REF-2's relations over static locations, judged by [OWN-7] in the state
 at the node: two index positions on one storage overlap unless proved
 distinct, and an unknown tail proves no absence of a destructive prefix. A

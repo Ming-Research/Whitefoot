@@ -735,8 +735,10 @@ def rowByPosition (ps : List Param) (row : List STok) : List STok :=
 -- spec FN-4 967533470823d0be
 -- spec FN-4 9c20f2bcadc8d83c
 -- spec FN-4 26bb17d38e573148
--- spec FN-4 90e03707dc816058
--- spec FN-4 d9e19a316e6de581
+-- spec FN-4 90e04c07dc818407
+-- spec FN-4 ea022a642d0b1896
+-- spec FN-4 2389ce372b6a0904
+-- spec FN-4 2f34d01b63cdf350
 /-- FN-4: an actual against its instantiated formal. Parameter and result
 counts, modes and exact types agree in order, binder spellings taking no
 part (condition 1); the actual's declared row is a subset of the formal's
@@ -810,7 +812,7 @@ def refineActual (sc : NameScope) (site : Site) (name : String)
   refines sc.l3 site name formal.types actual.types formal.row actual.row formal.waits actual.waits
 
 -- spec FN-4 3647217b8e342a30
--- spec FN-4 b2d5cf4c97f1b2bd
+-- spec FN-4 c8e3557cf70cc29b
 -- spec FN-4 95d13577b33fbdcd
 /-- Each entry of a binding against its member's formal, the binding's
 written application put for the interface's header parameters. The formal's
