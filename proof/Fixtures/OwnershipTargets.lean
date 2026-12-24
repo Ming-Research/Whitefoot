@@ -1935,6 +1935,38 @@ private def windowChecks (L : Lowered) : Option (List Bool) := do
 #eval expectEq "take, changing the window at the length write"
   (runVerdict (nestedTake (some 1))) ([], [], some "function 0 node 1", some 0)
 
+-- `held = &w[j]`, then `x = take_back(w[i])` and a read of `held`'s length.
+-- `i` and `j` are two bindings with no fact relating them, so the judgment
+-- does not know whether `held` names the window the take shortens. It names a
+-- window either way and stays valid [OP-10, OWN-7].
+private def takeBesideHeld (i j : Nat) : Lowered :=
+  let ring := "Ring<Slots<u64>>"
+  { prog := [{
+      locals := [("w", ring, .own), ("i", "u64", .own), ("j", "u64", .own), ("held", "Slots<u64>", .ref),
+        ("x", "u64", .own)],
+      syms := [(100, "i"), (101, "j")],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [full [u 1, u 2], full [u 3, u 4]]))),
+          .init "i" (.leaf (lit (u i))), .init "j" (.leaf (lit (u j)))] [1],
+        nd [.formRef "held" (at_ "w" [.index ring 101])] [2],
+        nd [.pop (at_ "w" [.index ring 100]) "x"] [3],
+        nd [.read (via "held" [.measure Layout.len])] [4],
+        nd [.scopeExit [["w", "i", "j", "held", "x"]]] [5],
+        nd [retStatus 0] []] }] }
+
+-- The length at the window `held` names, before and after the take.
+private def heldLengths (L : Lowered) : Option (Option Nat × Option Nat) := do
+  let (m, f, .ok after _ _) ← stepAt L (0, 2) | none
+  let [q] := (← m.store.root? (Place.binding f.act "held").root).targets.getD [] | none
+  return (wordAt m.store q Layout.len, wordAt after q Layout.len)
+
+#eval expectEq "take beside a reference to a window at another index: accepted and realized"
+  ([(0, 0), (1, 1), (0, 1), (1, 0)].map fun (i, j) => runVerdict (takeBesideHeld i j))
+  (List.replicate 4 ([], [], none, some 0))
+#eval expectEq "take beside a reference to a window at another index: the length it reads"
+  ([(0, 0), (1, 1), (0, 1), (1, 0)].map fun (i, j) => heldLengths (takeBesideHeld i j))
+  [some (some 2, some 1), some (some 2, some 1), some (some 2, some 2), some (some 2, some 2)]
+
 -- Read the other window's length first. That event itself reads the
 -- ring's head and capacity. Its length address must not be used for
 -- the take, even when it matches the final write [OP-10].

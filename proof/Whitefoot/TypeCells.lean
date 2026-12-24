@@ -88,6 +88,8 @@ structure TypeCells (Ty : Type) where
   keyed : Ty → Bool := fun _ => false
   keySet : Ty → Bool := fun _ => false
   entryView : Ty → Option Ty := fun _ => none
+  /-- A handle through which the object's state is only read [SHARE-1]. -/
+  readOnly : Ty → Bool := fun _ => false
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed

@@ -156,11 +156,11 @@ theorem above_parts (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : hol
     simp only [fitsF, noHole, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, el] at fits
     obtain ⟨_, slots⟩ := fits
     by_cases keyed : tc.keyed A = true
-    · rw [if_pos keyed] at slots
+    · rw [ite_eq_left keyed] at slots
       split at slots
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
       · contradiction
-    · rw [if_neg keyed] at slots
+    · rw [ite_eq_right keyed] at slots
       have slots := (Bool.and_eq_true_iff.mp slots).2
       split at slots
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
@@ -193,7 +193,7 @@ theorem dest_origin (d : RowContext C P Ty) {q : Place} (hq : q ∈ d.ctl.pendin
   · exact .entry e mem hw z hz cover
   · exact .own y root
   · have mem : Ev.update p f args ws ∈ d.node.evs := Ev.mem_of_getLast? last
-    have good := RowBinding.state_good (d := d) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
+    have good := RowBinding.state_good (d := d.toRowRun) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
     rw [(d.toRowRun.capturePositions d.node.evs.dropLast).2.2.1] at good
     have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
       (fun name eq => (RowTail.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl

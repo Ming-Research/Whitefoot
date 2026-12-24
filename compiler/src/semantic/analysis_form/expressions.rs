@@ -12,7 +12,7 @@ use super::Builder;
 use super::roots::Parts;
 use crate::ir::{
     IrAnalysisArgument, IrAnalysisCall, IrAnalysisInstruction, IrNewContent, IrNodeId,
-    IrReference, IrRootKey, IrStep, IrType, IrValueId,
+    IrReference, IrStep, IrType, IrValueId,
 };
 use crate::{IrConstant, IrOperation};
 
@@ -262,11 +262,24 @@ impl Builder<'_> {
                 self.owe_at_carrier(expression)?;
                 self.read(parts, ty, node, place.root.formation.is_some())
             }
-            CheckedExpression::BorrowRangeIndex { place, .. } => {
+            CheckedExpression::BorrowRangeIndex {
+                place,
+                writable,
+                write_places,
+                ..
+            } => {
                 let parts = self.referent_parts(expression, node)?.ok_or(self.failure)?;
                 self.owe_at_carrier(expression)?;
                 let in_place = place.root.formation.is_some();
-                self.borrow(parts, ty, node, in_place, CheckedMode::Reference, None, Places::default())
+                self.borrow(
+                    parts,
+                    ty,
+                    node,
+                    in_place,
+                    CheckedMode::Reference,
+                    Some(*writable),
+                    write_places.clone(),
+                )
             }
             CheckedExpression::ContainerMeasure { measure, root } => {
                 let parts = self
@@ -894,15 +907,6 @@ impl Builder<'_> {
             formal_contract: formal_contract.clone(),
             returned_borrow_argument: result_borrow.as_ref().map(|borrow| borrow.argument),
         }))
-    }
-
-    /// The root a binding's own storage is, for a holder its path.
-    pub(super) fn binding_root(&mut self, binding: super::super::model::BindingId) -> Built<crate::IrRootId> {
-        if self.is_holder(binding) {
-            self.root(IrRootKey::Holder(binding))
-        } else {
-            self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
-        }
     }
 }
 

@@ -201,7 +201,8 @@ end
 section
 variable {Ty : Type}
 
-private theorem access_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
+/-- A row's access and the static access at its index match. -/
+theorem accessesMatch_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
     {dest : List Place} (pre : List Access) (a : Access) (post : List Access) :
     ∀ (before : Nat → Option Store) (ss : List (SAccess Ty)),
       accessesMatch tc val entry before act dest (pre ++ a :: post) ss = true →
@@ -227,7 +228,7 @@ private theorem access_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} 
 /-- The access a step makes after the records `acc ++ pre` is at the written
 place of the static access at its index (`accessHeld`), in the store before
 it, given the walk of the held accesses from the records `acc` on. -/
-private theorem held_at [DecidableEq Ty] {rt : Store → Root → Option Ty} {c : Ctx Ty} {val : Valuation} {entry : Store}
+theorem accessesHeld_at [DecidableEq Ty] {rt : Store → Root → Option Ty} {c : Ctx Ty} {val : Valuation} {entry : Store}
     {before : Nat → Option Store} {act : ActId}
     {a : Access} {v : Option Held} {post : List RowEvent} {sa : SAccess Ty} (pre : List RowEvent) :
     ∀ (acc : List RowEvent) (ss : List (SAccess Ty)),
@@ -740,9 +741,9 @@ theorem RowContext.output_after (d : RowContext C P Ty) :
   d.toRowRun.output_after
 
 /-- The end of the row is the boundary after the node's last event. -/
-theorem RowContext.finalBoundary (d : RowContext C P Ty) :
+theorem RowRun.finalBoundary (d : RowRun C P Ty) :
     d.boundary d.node.evs d.store d.events := by
-  refine ⟨List.prefix_refl _, d.toRowRun.access_count, ?_⟩
+  refine ⟨List.prefix_refl _, d.access_count, ?_⟩
   refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
     d.store d.events d.ctl d.result
     (fun u prior => ∃ row,
@@ -751,6 +752,10 @@ theorem RowContext.finalBoundary (d : RowContext C P Ty) :
     ⟨_, .entry, d.result⟩ ?_
   intro row u prior a added next t path move rest _
   exact ⟨next, .step path move, rest⟩
+
+theorem RowContext.finalBoundary (d : RowContext C P Ty) :
+    d.boundary d.node.evs d.store d.events :=
+  d.toRowRun.finalBoundary
 
 /-- The static access at this point is determined by the row's complete
 realization and the number of preceding accesses. -/
@@ -774,9 +779,9 @@ theorem RowAccess.matched {d : RowRun C P Ty} (x : RowAccess d) : x.Matched := b
     rw [he, hadd]
     simp only [List.append_assoc, List.cons_append]
   rw [hacc] at hm
-  obtain ⟨sa, hi, hs⟩ := access_at _ _ _ _ _ hm
+  obtain ⟨sa, hi, hs⟩ := accessesMatch_at _ _ _ _ _ hm
   rw [hrecs] at hheld
-  have hh := held_at x.prior [] _ hheld hi
+  have hh := accessesHeld_at x.prior [] _ hheld hi
   rw [List.nil_append] at hh
   have hb := x.path.storeBefore
   rw [hb, Option.any_some] at hs hh
