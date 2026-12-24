@@ -425,10 +425,11 @@ fn the_decision_does_not_depend_on_the_order_of_the_problem() {
     assert!(contradictory > 200 && named > 100, "{contradictory} contradictory, {named} naming joins");
 }
 
-/// [DER-1] step 4: a value read from two versions gives each pair of reads of
-/// its own two subscripts, so the choice of the join stays undecided in every
-/// order: the pair of the version 20 names `i` and `j`, never the `t` that the
-/// read of the version 40 names. The Lean model's `dupRead` is this problem.
+/// [DER-1] step 4: a value read from two versions, as in the Lean model's
+/// `dupRead`, has one outcome in every order. The join's choice is refuted
+/// where a comparison names `t`, a value its inputs name, and stays undecided
+/// where none does: the pair of reads of the version 20 names `i` and `j`,
+/// never the `t` that the other read of that value is at.
 #[test]
 fn a_value_read_from_two_versions_gives_one_outcome_in_every_order() {
     let [chosen, i, j, m, g, y, first_passed, second_passed] = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -466,13 +467,16 @@ fn a_value_read_from_two_versions_gives_one_outcome_in_every_order() {
             reaches: true,
         }],
     };
-    let verdict = sorted(problem.decide().0);
+    let mut unnamed = problem.clone();
+    unnamed.choices.remove(0);
     let mut stream = Stream(0x0470_d0b1);
-    for _ in 0..200 {
-        let other = reordered(&mut stream, &problem);
-        assert_eq!(sorted(other.decide().0), verdict, "{problem:#?}\nreordered {other:#?}");
+    for (problem, expected) in [(problem, Verdict::Contradictory), (unnamed, Verdict::Open { undecided: vec![7] })] {
+        assert_eq!(sorted(problem.decide().0), expected);
+        for _ in 0..200 {
+            let other = reordered(&mut stream, &problem);
+            assert_eq!(sorted(other.decide().0), expected, "{problem:#?}\nreordered {other:#?}");
+        }
     }
-    assert_eq!(verdict, Verdict::Open { undecided: vec![7] });
 }
 
 /// [DER-1, STATE-1] the decision finds a problem contradictory only where
