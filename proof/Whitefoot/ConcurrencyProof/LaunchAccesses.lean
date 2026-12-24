@@ -274,7 +274,8 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
     · rw [Strands.setStrand_strands, same]
     · intro q' hq
       have eq : q' = .release ⟨ob.kind.root o, []⟩ walk := (Option.some.inj hq).symm
-      refine .inr ⟨_, walk, o, eq, ChildWalk.cleanupAt ⟨o, { ob with live := false }, after, rfl, zero, rfl⟩, ?_⟩
+      refine .inr ⟨_, walk, o, eq,
+        ChildWalk.cleanupAt ⟨o, { ob with live := false }, after, rfl, zero, rfl⟩, ?_⟩
       have last := ChildEvents.lastOf_endOfLife tr'
       rw [org] at last
       exact last

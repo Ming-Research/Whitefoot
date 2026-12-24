@@ -291,7 +291,7 @@ theorem launch (o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
     unfold startNext
     refine Before.emit ?_ _
     unfold startBase
-    refine Before.setCounts (append h ?_ ?_ ?_) _ _ (h.sites _)
+    refine Before.setCounts (append h ?_ ?_ ?_) _ _ (by exact h.sites _)
     · exact ⟨_, rfl⟩
     · rfl
     · rfl
@@ -304,7 +304,7 @@ theorem inOrder (o : StrandId) (site : Nat) :
     rw [inOrderMembers_cons]
     refine inOrder o site rest _ (k + 1) ?_
     unfold inOrderNext
-    exact Before.setCounts (h.same rfl rfl rfl) _ _ (h.sites _)
+    exact Before.setCounts (h.same rfl rfl rfl) _ _ (by exact h.sites _)
 
 end Before
 
@@ -315,7 +315,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     After st.id x a n := by
   cases ctl <;> simp only [applyControl] at ok
   case goto => cases ok; exact h.set _
-  case call => cases ok; exact (((h.store _).emit _).setCounts _ _ (h.sites _)).set _
+  case call => cases ok; exact (((h.store _).emit _).setCounts _ _ (by exact h.sites _)).set _
   case ret results =>
     repeat' split at ok
     all_goals first
@@ -330,10 +330,10 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     repeat' split at ok
     all_goals first
       | contradiction
-      | (cases ok; exact (((h.store _).emit _).setCounts _ _ (h.sites _)).set _)
+      | (cases ok; exact (((h.store _).emit _).setCounts _ _ (by exact h.sites _)).set _)
   case start entry args dest next walk =>
     cases ok
-    refine Before.set (Before.emit (Before.setCounts (h.append ?_ ?_ ?_) _ _ (h.sites _)) _) _
+    refine Before.set (Before.emit (Before.setCounts (h.append ?_ ?_ ?_) _ _ (by exact h.sites _)) _) _
     · exact ⟨_, rfl⟩
     · rfl
     · rfl
@@ -350,7 +350,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
       exact ((Before.inOrder _ _ _ _ _ (h.setCounts _ _ (Nat.le_succ_of_le (h.sites _)))).emit _).set _
   case create =>
     split at ok
-    · next made => cases ok; have out := h.create made; exact (out.setCounts _ _ (h.sites _)).set _
+    · next made => cases ok; have out := h.create made; exact (out.setCounts _ _ (by exact h.sites _)).set _
     · contradiction
   case share =>
     split at ok
@@ -382,21 +382,23 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     split at ok
     · split at ok
       · contradiction
-      · cases ok; exact ((h.setCounts _ _ (h.sites _)).emit _).set _
+      · cases ok; exact ((h.setCounts _ _ (by exact h.sites _)).emit _).set _
     · split at ok
       · contradiction
       · next first =>
         split at ok
-        · next last => cases ok; exact ((((h.setCounts _ _ (h.sites _)).emit _).writes first).write last).set _
+        · next last =>
+          cases ok
+          exact ((((h.setCounts _ _ (by exact h.sites _)).emit _).writes first).write last).set _
         · contradiction
   case input =>
     split at ok
-    · next made => cases ok; exact ((h.write made).setCounts _ _ (h.sites _)).set _
+    · next made => cases ok; exact ((h.write made).setCounts _ _ (by exact h.sites _)).set _
     · contradiction
   case endExecution =>
     split at ok
     · contradiction
-    · cases ok; exact (((h.ended _).emit _).setCounts _ _ (h.sites _)).toAfter
+    · cases ok; exact (((h.ended _).emit _).setCounts _ _ (by exact h.sites _)).toAfter
 
 /-- A strand's step makes its events as that strand. -/
 theorem strandStep [Code C P] {c : C} {env : Env} {es : List Effect}
