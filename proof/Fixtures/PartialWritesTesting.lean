@@ -231,6 +231,10 @@ private def altered {σ : StateSetting} (c : SrcCode σ) (change : List (String 
     changes.filterMap fun (what, change) =>
       if PartialWrites.unusable (altered c change) == [([1], "place_back")] then none
       else some s!"{what}: unusable {PartialWrites.unusable (altered c change)}"
+  -- An edge without the record beside one that has it.
+  let beside := { c with arrivals := c.arrivals.map fun (key, es) => (key, es ++ es.map fun e => { e with writes := [] }) }
+  let bad := bad ++ if PartialWrites.unusable beside == [([1], "place_back")] then [] else
+    [s!"one edge of two without a record: unusable {PartialWrites.unusable beside}"]
   unless bad.isEmpty do throw (IO.userError ("records of place_back:\n" ++ "\n".intercalate bad))
 
 /-! ## Forms the fixture's types cannot run
