@@ -21,6 +21,7 @@ mod map_key_sets;
 mod nested_map_key_sets;
 mod nested_subscripts;
 mod postcondition_subscripts;
+mod probe1955;
 mod range_clauses;
 mod refusals;
 mod relation_subscripts;
