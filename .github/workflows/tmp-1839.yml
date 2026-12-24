@@ -1,0 +1,156 @@
+# Temporary (#1839): the whole ledger, the conformance walk and the library's
+# tests over the trial of the changes. Removed before the full check.
+name: tmp-1839
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast
+  WHITEFOOT_CHECK_TIMEOUT: 2700
+
+jobs:
+  walk:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: ledger, what: '--test corpus conformance::adapter::ledger::'}
+          - {name: semantic, what: '--lib semantic::'}
+          - {name: corpus, what: '--lib driver::tests::kernel_corpus::'}
+          - {name: repairs, what: '--lib driver::pinned_repairs::'}
+          - {name: draft, what: '--lib driver::draft_rules::'}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: sh .github/host-toolchain.sh start && sh .github/host-toolchain.sh wait
+      - name: Test
+        run: |
+          perl .github/run-check.pl tmp-1839-${{ matrix.name }} $CARGO ${{ matrix.what }} > "$RUNNER_TEMP/out.txt" 2>&1 && echo passed || echo failed
+          grep -v ' ok$\|Compiling\|RUNNING\|Updating' "$RUNNER_TEMP/out.txt" | grep -v '^===\|^  Active\|^  Draft\|^    ' | tail -150 | cut -c1-500
+          grep -q 'test result: ok' "$RUNNER_TEMP/out.txt"
+
+  # Each downstream program under main's checker and this branch's: the lines
+  # of the two studies that differ.
+  downstream:
+    name: ${{ matrix.program }} ${{ matrix.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [firn, halo, snowghost]
+        mode: [compare, permission]
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: head}
+      - uses: actions/checkout@v7
+        with: {path: base, ref: ee604a4b5679112f14d0e3308c2b7a9bc6c53446}
+      - run: cargo fetch --locked --manifest-path head/compiler/Cargo.toml
+      - name: Prepare the pinned source
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}/head
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/shortcut-sources
+        run: |
+          case "${{ matrix.program }}" in
+            firn) pin=firn-test ;;
+            halo) pin=halo-e2e ;;
+            snowghost) pin=snowghost ;;
+          esac
+          cd head
+          echo "WHITEFOOT_SHORTCUT_SOURCE=$(python3 -B .github/measure-firn.py source "$pin")" >> "$GITHUB_ENV"
+      - name: Study
+        env:
+          WHITEFOOT_SHORTCUT_PROGRAM: ${{ matrix.program }}
+          WHITEFOOT_SHORTCUT_MODE: ${{ matrix.mode }}
+        run: |
+          cat > "$RUNNER_TEMP/pairs.py" <<'PY'
+          import sys
+          path = sys.argv[1]
+          text = open(path).read()
+          loops = "            for counted in &permissions.loops {\n                let key = function.key("
+          assert text.count(loops) == 1
+          text = text.replace(loops, '''            for pair in permissions.pairs.iter().filter(|pair| pair.verdict == Verdict::Granted) {
+                          let key = function.key(&pair.first, "PAR-1");
+                          let shown = |node| function.spell(node).chars().take(200).collect::<String>();
+                          named.lines.push(format!("pair\\t{}\\t{}\\t{key:?}\\t{}\\t{}", key.module, key.function, shown(&pair.first), shown(&pair.second)));
+                      }
+          ''' + loops)
+          open(path, "w").write(text)
+          PY
+          for side in base head; do
+            python3 "$RUNNER_TEMP/pairs.py" $side/compiler/src/driver/tests/shortcut_study.rs
+            export WHITEFOOT_SHORTCUT_REPORT="$RUNNER_TEMP/$side.tsv"
+            (cd $side && perl .github/run-check.pl tmp-1839-$side cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture) > "$RUNNER_TEMP/$side.txt" 2>&1 && echo "$side passed" || { echo "$side failed"; tail -20 "$RUNNER_TEMP/$side.txt" | cut -c1-400; }
+            grep 'SHORTCUT STUDY' "$RUNNER_TEMP/$side.txt" | grep -v '^SHORTCUT STUDY [a-z]* [^G].*seconds' | sort > "$RUNNER_TEMP/$side.lines" || true
+            wc -l "$RUNNER_TEMP/$side.lines"
+          done
+          grep -c 'GAP pair' "$RUNNER_TEMP/base.lines" "$RUNNER_TEMP/head.lines" || true
+          echo "== differences"
+          diff "$RUNNER_TEMP/base.lines" "$RUNNER_TEMP/head.lines" | cut -c1-700 | head -300 || true
+
+  # Every permission and every obligation's outcome over the corpus under
+  # main's checker and this branch's.
+  corpus-difference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: head}
+      - uses: actions/checkout@v7
+        with: {path: base, ref: ee604a4b5679112f14d0e3308c2b7a9bc6c53446}
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: cargo fetch --locked --manifest-path head/compiler/Cargo.toml
+      - run: sh head/.github/host-toolchain.sh start && sh head/.github/host-toolchain.sh wait
+      - name: Compare
+        run: |
+          cat > "$RUNNER_TEMP/print.py" <<'PY'
+          import sys
+          path = sys.argv[1]
+          text = open(path).read()
+          at = text.index("fn the_permission_judgment_runs_over_every_function_of_the_corpus()")
+          end = text.index("    failures.sort();", at)
+          text = text[:end] + '''    for case in corpus() {
+                  let name = case_name(case);
+                  for (index, record) in case.states.iter().enumerate() {
+                      if let Some(Ok(judged)) = &record.judged {
+                          for (at, slot) in judged.sources.answers.iter().enumerate() {
+                              eprintln!("CORPUS obligation {name} {index} {} {at} {:?}", record.function, proved_by_the_new(slot));
+                          }
+                      }
+                  }
+                  for (index, group) in case.permissions.iter().enumerate() {
+                      for function in &group.functions {
+                          let Ok(permissions) = &function.permissions else { continue };
+                          for pair in &permissions.pairs {
+                              eprintln!("CORPUS pair {name} {index} {} {:?} {:?} {}", function.function, pair.first, pair.second, verdict_name(&pair.verdict));
+                          }
+                          for counted in &permissions.loops {
+                              eprintln!("CORPUS loop {name} {index} {} {:?} {}", function.function, counted.node, verdict_name(&counted.verdict));
+                          }
+                      }
+                  }
+              }
+          ''' + text[end:]
+          open(path, "w").write(text)
+          PY
+          for side in base head; do
+            python3 "$RUNNER_TEMP/print.py" $side/compiler/src/driver/tests/kernel_corpus.rs
+            (cd $side && perl .github/run-check.pl tmp-1839-$side $CARGO --lib driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus -- --exact --nocapture) > "$RUNNER_TEMP/$side.txt" 2>&1 && echo "$side passed" || { echo "$side failed"; grep -v CORPUS "$RUNNER_TEMP/$side.txt" | tail -40 | cut -c1-400; }
+            grep '^CORPUS' "$RUNNER_TEMP/$side.txt" | sort > "$RUNNER_TEMP/$side.lines" || true
+            wc -l "$RUNNER_TEMP/$side.lines"
+          done
+          echo "== differences"
+          diff "$RUNNER_TEMP/base.lines" "$RUNNER_TEMP/head.lines" | grep '^[<>]' | cut -c1-300 | head -250 || true
