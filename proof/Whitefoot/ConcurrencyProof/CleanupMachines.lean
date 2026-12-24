@@ -182,7 +182,7 @@ inductive Recounted (up down count ends : ObjId → Nat) (s : StrandId) (k k' : 
       (apart : OwedApart up down count ends ps qs)
 
 /-- The handles of object `o` the step from `n` to `k` ended. -/
-def handlesEnded (n k : Machine P) (o : ObjId) : Nat := (stepEvents n k).countP (·.kind == .handleEnd o)
+def stepEnds (n k : Machine P) (o : ObjId) : Nat := (stepEvents n k).countP (·.kind == .handleEnd o)
 
 /-- *A step where objects have other handle counts.* The count of an object
 that has a handle may be any other that is not zero and covers the ends the
@@ -196,9 +196,9 @@ def StepsIgnoreHandleCounts : Prop :=
     n.record = true → (∀ x ∈ n.objects, x.1.2 < (n.counts x.1.1).creations) →
     stepAt c env n s = some k →
     (∀ o, up o ≠ down o → 0 < n.countOf o ∧ down o < n.countOf o + up o ∧
-      down o + handlesEnded n k o ≤ n.countOf o + up o) →
+      down o + stepEnds n k o ≤ n.countOf o + up o) →
     ∃ k', stepAt c env (n.recount up down) s = some k' ∧
-      Recounted up down n.countOf (handlesEnded n k) s.concerns k k'
+      Recounted up down n.countOf (stepEnds n k) s.concerns k k'
 
 /-! ## What a cleanup step keeps -/
 

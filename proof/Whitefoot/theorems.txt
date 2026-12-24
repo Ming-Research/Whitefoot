@@ -1211,7 +1211,7 @@ StepBesideCleanup L12 open
 # #1963 CleanupTransfers.lean: equivalent machines take the same steps
 DrainedStepsRespect L12 open
 # #1964 ConcurrencyProof/HandleCounts.lean: a step where objects have other handle counts
-StepsIgnoreHandleCounts L12 open
+StepsIgnoreHandleCounts L12 proved stepsIgnoreHandleCounts
 # #1964 CleanupTransfers.lean: two steps with their cleanup
 DrainedStepsExchange L12 open
 DrainedStepsPass L12 open

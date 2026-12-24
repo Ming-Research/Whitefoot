@@ -588,5 +588,676 @@ theorem Re.endMany {os : List ObjId} : ∀ {a b : Machine P} {ps : List Pending}
         rw [endHandles]
         simp only [first', rest']
 
+theorem complete_count {os : List ObjId} : ∀ {a : Machine P} {ps : List Pending},
+    completeStatement a s os = .ok (m, ps) → ∀ x, m.countOf x + os.count x = a.countOf x ∧
+      Reachability.due ps x = lifeOwed (os.count x) (a.countOf x) := by
+  induction os with
+  | nil =>
+    intro a ps ok x
+    cases ok
+    exact ⟨rfl, by simp [Reachability.due, lifeOwed]⟩
+  | cons o os ih =>
+    intro a ps ok x
+    rw [completeStatement] at ok
+    split at ok
+    · cases ok
+    · rename_i n p first
+      split at ok
+      · cases ok
+      · rename_i k q rest
+        cases ok
+        have one := endHandle_count first x
+        rw [countOf_emit] at one
+        have more := ih rest x
+        have split : (o :: os).count x = [o].count x + os.count x := by
+          rw [← List.count_append]; rfl
+        rw [Reachability.due_append, one.2, more.2, split]
+        refine ⟨by omega, ?_⟩
+        simp only [lifeOwed]
+        repeat' split
+        all_goals omega
+
+theorem Re.complete {os : List ObjId} : ∀ {a b : Machine P} {ps : List Pending}, Re u d a b →
+    (∀ x, u x ≠ d x → d x + os.count x ≤ a.countOf x + u x) →
+    completeStatement a s os = .ok (m, ps) →
+    ∃ n qs, completeStatement b s os = .ok (n, qs) ∧ Re u d m n ∧
+      ps.filter (keepsOwed u d) = qs.filter (keepsOwed u d) := by
+  induction os with
+  | nil =>
+    intro a b ps h _ ok
+    cases ok
+    exact ⟨b, [], rfl, h, rfl⟩
+  | cons o os ih =>
+    intro a b ps h enough ok
+    have split : ∀ x, (o :: os).count x = [o].count x + os.count x := fun x => by
+      rw [← List.count_append]; rfl
+    rw [completeStatement] at ok
+    split at ok
+    · cases ok
+    · rename_i n p first
+      split at ok
+      · cases ok
+      · rename_i k q rest
+        cases ok
+        obtain ⟨n', p', first', hn, fp⟩ := (h.emit s [.atomicEnd o]).endOne (fun e => by
+          have := enough o e
+          rw [List.count_cons_self] at this
+          rw [countOf_emit]
+          omega) first
+        obtain ⟨k', q', rest', hk, fq⟩ := ih hn (fun x e => by
+          have := enough x e
+          rw [split] at this
+          have := (endHandle_count first x).1
+          rw [countOf_emit] at this
+          omega) rest
+        refine ⟨k', p' ++ q', ?_, hk, by rw [List.filter_append, List.filter_append, fp, fq]⟩
+        rw [completeStatement]
+        simp only [first', rest']
+
+/-- An operation that ends the handles of `os`, from `a` to `x` and from the
+recounted `b` to `y`: what each queues, and that the second is defined where
+the new counts cover the ends. -/
+def Works (u d : ObjId → Nat) (a b : Machine P) (os : List ObjId)
+    (x y : Except String (Machine P × List Pending)) : Prop :=
+  ∀ m ps, x = .ok (m, ps) → (∀ z, Reachability.due ps z = lifeOwed (os.count z) (a.countOf z)) ∧
+    ((∀ z, u z ≠ d z → d z + os.count z ≤ a.countOf z + u z) → Fine u d a →
+      ∃ n qs, y = .ok (n, qs) ∧ Re u d m n ∧ ps.filter (keepsOwed u d) = qs.filter (keepsOwed u d) ∧
+        ∀ z, Reachability.due qs z = lifeOwed (os.count z) (b.countOf z))
+
+theorem works_complete (h : Re u d a b) (os : List ObjId) :
+    Works u d a b os (completeStatement a s os) (completeStatement b s os) := by
+  intro m ps ok
+  refine ⟨fun z => (complete_count ok z).2, fun enough _ => ?_⟩
+  obtain ⟨n, qs, ok', hn, f⟩ := h.complete enough ok
+  exact ⟨n, qs, ok', hn, f, fun z => (complete_count ok' z).2⟩
+
+theorem works_close (h : Re u d a b) {hs : List ObjId} {p q : Place} {ps : List Pending}
+    (ok : Kernel.close a s hs p q = .ok (m, ps)) : ∃ o, a.store.get? p = some (.owned (.handle o)) ∧
+      Works u d a b [o] (Kernel.close a s hs p q) (Kernel.close b s hs p q) := by
+  have copy := ok
+  simp only [Kernel.close] at copy
+  split at copy
+  · rename_i o t may room there put
+    refine ⟨o, there, ?_⟩
+    simp only [Kernel.close, h.store, may, room, there, put]
+    intro m ps ok
+    have old : ∀ (c : Machine P) z, (({ c with store := t } : Machine P).emit s
+        [.access { kind := .consume, place := p }, .close o]).countOf z = c.countOf z := fun c z => by
+      rw [countOf_emit]
+      exact countOf_same rfl z
+    refine ⟨fun z => by rw [(endHandle_count ok z).2, old], fun enough fine => ?_⟩
+    obtain ⟨n, qs, ok', hn, f⟩ := ((h.withStore t).emit s _).endOne (fun e => by
+      rw [old]
+      exact (fine o e).2) ok
+    exact ⟨n, qs, ok', hn, f, fun z => by rw [(endHandle_count ok' z).2, old]⟩
+  · cases copy
+  · cases copy
+
+/-- The handles a release of place `p` ends. -/
+def releasedAt (t : Store) (w : Owned → List ObjId) (p : Place) : List ObjId :=
+  match t.get? p with
+  | some (.owned v) => w v
+  | _ => []
+
+theorem works_release (h : Re u d a b) (w : Owned → List ObjId) (p : Place) :
+    Works u d a b (releasedAt a.store w p) (Kernel.release w a s p) (Kernel.release w b s p) := by
+  intro m ps ok
+  have zero : ∀ (c : Machine P) z, Reachability.due [] z = lifeOwed (([] : List ObjId).count z) (c.countOf z) :=
+    fun c z => by simp [Reachability.due, lifeOwed]
+  simp only [Kernel.release] at ok
+  simp only [Kernel.release, h.store]
+  split at ok
+  · rename_i v t there put
+    have out : releasedAt a.store w p = match (some v : Option Held) with
+        | some (.owned v) => w v
+        | _ => [] := by rw [releasedAt, there]
+    have he := (h.withStore t).emit s [.access { kind := .consume, place := p }]
+    simp only [there, put]
+    cases v with
+    | ref => cases ok; rw [out]; exact ⟨zero a, fun _ _ => ⟨_, _, rfl, he, rfl, zero b⟩⟩
+    | range => cases ok; rw [out]; exact ⟨zero a, fun _ _ => ⟨_, _, rfl, he, rfl, zero b⟩⟩
+    | owned v =>
+      rw [out]
+      dsimp only at ok ⊢
+      by_cases free : (v.allocations == 0) = true
+      · rw [ite_eq_left free] at ok ⊢
+        have old : ∀ (c : Machine P) z, (({ c with store := t } : Machine P).emit s
+            [.access { kind := .consume, place := p }]).countOf z = c.countOf z := fun c z => by
+          rw [countOf_emit]
+          exact countOf_same rfl z
+        refine ⟨fun z => by rw [(endHandles_count ok z).2, old], fun enough _ => ?_⟩
+        obtain ⟨n, qs, ok', hn, f⟩ := he.endMany (fun z e => by rw [old]; exact enough z e) ok
+        exact ⟨n, qs, ok', hn, f, fun z => by rw [(endHandles_count ok' z).2, old]⟩
+      · rw [ite_eq_right free] at ok ⊢
+        have old : ∀ (c : Machine P) z, ((({ c with store := t } : Machine P).emit s
+            [.access { kind := .consume, place := p }]).emit s [.free v.allocations]).countOf z =
+              c.countOf z := fun c z => by
+          rw [countOf_emit, countOf_emit]
+          exact countOf_same rfl z
+        refine ⟨fun z => by rw [(endHandles_count ok z).2, old], fun enough _ => ?_⟩
+        obtain ⟨n, qs, ok', hn, f⟩ := (he.emit s [.free v.allocations]).endMany
+          (fun z e => by rw [old]; exact enough z e) ok
+        exact ⟨n, qs, ok', hn, f, fun z => by rw [(endHandles_count ok' z).2, old]⟩
+  · cases ok
+
+/-! ## A step's result -/
+
+/-- No effect of the list is the end of a handle. -/
+def NoEnds (es : List Effect) : Prop := ∀ x, es.count (.handleEnd x) = 0
+
+theorem NoEnds.append {es fs : List Effect} (h : NoEnds es) (g : NoEnds fs) : NoEnds (es ++ fs) :=
+  fun x => by rw [List.count_append, h x, g x]
+
+theorem noHost : NoEnds [.host] := fun x => by simp [List.count_cons]
+theorem noShared : NoEnds [.shared] := fun x => by simp [List.count_cons]
+theorem noEnding : NoEnds [.host, .ending] := fun x => by simp [List.count_cons]
+theorem noExit : NoEnds [.host, .host, .ending] := fun x => by simp [List.count_cons]
+theorem noNone : NoEnds [] := fun _ => rfl
+
+variable {cnt : ObjId → Nat}
+
+/-- The new counts cover the ends of handles among the effects `es`. -/
+def Covers (u d cnt : ObjId → Nat) (es : List Effect) : Prop :=
+  ∀ x, u x ≠ d x → d x + es.count (.handleEnd x) ≤ cnt x + u x
+
+/-- Where the first is a step the new counts cover, the second is the same
+step recounted. -/
+def Goes (u d cnt : ObjId → Nat) (s : StrandId) : StrandStep P → StrandStep P → Prop
+  | .next k es, y => Covers u d cnt es →
+    ∃ k', y = .next k' es ∧ Recounted u d cnt (fun x => es.count (.handleEnd x)) s k k'
+  | _, _ => True
+
+theorem goes_intro {k : Machine P} {es : List Effect} {y : StrandStep P}
+    (h : Covers u d cnt es →
+      ∃ k', y = .next k' es ∧ Recounted u d cnt (fun x => es.count (.handleEnd x)) s k k') :
+    Goes u d cnt s (.next k es) y := h
+
+theorem goes_stop {x : Stop} {y : StrandStep P} : Goes u d cnt s (.stop x) y := True.intro
+
+theorem Re.next (h : Re u d a b) {es : List Effect} (no : NoEnds es) :
+    Goes u d cnt s (.next a es) (.next b es) := goes_intro fun _ => ⟨b, rfl, .same h no⟩
+
+theorem Re.install (h : Re u d a b) {x y : Strand P} {es : List Effect} (no : NoEnds es) (hs : y = x) :
+    Goes u d cnt s (.next (a.setStrand x) es) (.next (b.setStrand y) es) := by
+  rw [hs]
+  exact (h.set x).next no
+
+theorem Re.countOf (h : Re u d a b) {x : ObjId} (pos : 0 < a.countOf x) :
+    b.countOf x = a.countOf x + u x - d x := by
+  unfold Machine.countOf at pos ⊢
+  rw [h.obj]
+  cases ho : a.obj? x with
+  | none => simp [ho] at pos
+  | some ob => rfl
+
+/-- What an operation that ends handles queues, for the step it is in. -/
+theorem Works.goes {os : List ObjId} {x y : Except String (Machine P × List Pending)}
+    (w : Works u d a b os x y) (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.countOf z = cnt z)
+    {es : List Effect} (ends : ∀ z, es.count (.handleEnd z) = os.count z) {ps : List Pending}
+    (ok : x = .ok (m, ps)) (cover : Covers u d cnt es) :
+    ∃ n qs, y = .ok (n, qs) ∧ Re u d m n ∧
+      OwedApart u d cnt (fun z => es.count (.handleEnd z)) ps qs := by
+  obtain ⟨left, right⟩ := w m ps ok
+  obtain ⟨n, qs, ok', hn, f, due⟩ := right (fun z e => by
+    have := cover z e
+    rw [ends, ← same] at this
+    exact this) fine
+  refine ⟨n, qs, ok', hn, f, fun z e => ⟨?_, ?_⟩⟩
+  · show _ = lifeOwed (es.count (.handleEnd z)) (cnt z)
+    rw [left, ends, same]
+  · show _ = lifeOwed (es.count (.handleEnd z)) (cnt z + u z - d z)
+    rw [due, ends, h.countOf (fine z e).1, same]
+
+theorem count_ends (os : List ObjId) (z : ObjId) : (os.map Effect.handleEnd).count (.handleEnd z) = os.count z := by
+  induction os with
+  | nil => rfl
+  | cons o os ih =>
+    rw [List.map_cons, List.count_cons, List.count_cons, ih]
+    by_cases e : o = z <;> simp [e]
+
+/-! ## The control of a row -/
+
+theorem Re.waiting (h : Re u d a b) (ids : List StrandId) : waitingAtJoin b ids = waitingAtJoin a ids := by
+  simp only [waitingAtJoin, h.strand?]
+
+set_option maxHeartbeats 2000000 in
+theorem Re.control (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.countOf z = cnt z)
+    (fresh : ∀ o, u (o, (a.counts o).creations) = d (o, (a.counts o).creations))
+    (env : Env) (st : Strand P) (f : Frame P)
+    (fs : List (Frame P)) (ctl : Control P) (xs : List Access) {es : List Effect} (no : NoEnds es) :
+    Goes u d cnt st.id (applyControl env a st f fs ctl xs es) (applyControl env b st f fs ctl xs es) := by
+  cases ctl with
+  | goto => exact h.install no rfl
+  | call =>
+    simp only [applyControl, h.store, h.counts]
+    exact (((h.withStore _).emit _ _).setCounts _ _).install no rfl
+  | ret results =>
+    cases fs with
+    | nil =>
+      simp only [applyControl, h.store, List.isEmpty_nil, Bool.and_true, ↓reduceIte]
+      repeat' split
+      all_goals first
+        | exact goes_stop
+        | exact (((h.withStore a.store).finish _).emit _ _).next (no.append noEnding)
+        | exact (h.lastReturn _ _).install no rfl
+        | exact h.install no rfl
+        | (rename_i hx _ _ hy; exact ((h.write _ _ _ _).ok_ok hx hy).install no rfl)
+        | (rename_i hx _ _ hy; exact ((h.write _ _ _ _).ok_error hx hy).elim)
+    | cons g rest =>
+      have he := h.emitActivationEnd st.id f.act
+      have hd := he.dropActivations [f.act]
+      simp only [applyControl, h.store, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      repeat' split
+      all_goals first
+        | exact goes_stop
+        | (rename_i hx _ _ hy; exact ((hd.writePairs _ _ _).ok_ok hx hy).install no rfl)
+        | (rename_i hx _ _ hy; exact ((hd.writePairs _ _ _).ok_error hx hy).elim)
+  | tail entry args rel =>
+    simp only [applyControl, h.store, h.counts]
+    repeat' split
+    all_goals first
+      | exact goes_stop
+      | exact (((h.withStore _).emit _ _).setCounts _ _).install no rfl
+  | start =>
+    simp only [applyControl, h.store, h.counts]
+    exact ((((h.withStore _).push _).setCounts _ _).emit _ _).install no rfl
+  | join => exact h.install no rfl
+  | joinOne p =>
+    simp only [applyControl, h.strand?]
+    split
+    · exact h.install no rfl
+    · exact goes_stop
+  | overlap ms cs =>
+    let c := a.counts f.origin
+    have hc := h.setCounts f.origin { c with sites := c.sites + 1 }
+    simp only [applyControl, h.counts]
+    split
+    · obtain ⟨hp, hi⟩ := start hc st.id f.origin c.sites cs st.reach 0 ms
+      refine hp.install no ?_
+      rw [hi]
+    · obtain ⟨hp, hi⟩ := inOrder hc f.origin c.sites 0 ms
+      rw [hi]
+      exact (hp.emit _ _).install no rfl
+  | create kind w v p =>
+    simp only [applyControl, h.counts]
+    rcases (h.create st.id st.writes (fresh f.origin) kind w v (st.reached p)).out with
+      ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
+    · exact goes_stop
+    · exact (he.setCounts _ _).install no rfl
+  | share o p =>
+    simp only [applyControl]
+    cases hl : Kernel.share a st.id st.writes o (st.reached p) with
+    | error => exact goes_stop
+    | ok m =>
+      obtain ⟨n, hr, he⟩ := h.share fine hl
+      simp only [hr]
+      exact he.install no rfl
+  | close p q next =>
+    simp only [applyControl, h.store]
+    cases hl : Kernel.close a st.id st.writes (st.reached p) (st.reached q) with
+    | error => exact goes_stop
+    | ok r =>
+      obtain ⟨m, ps⟩ := r
+      obtain ⟨o, there, w⟩ := works_close h hl
+      simp only [there]
+      refine goes_intro fun cover => ?_
+      obtain ⟨n, qs, hr, hn, apart⟩ := w.goes h fine same (fun z => by
+        rw [List.count_append, no z, List.count_cons, List.count_cons, List.count_nil, List.count_cons,
+          List.count_nil]
+        by_cases e : o = z <;> simp [e]) hl cover
+      simp only [hr]
+      refine ⟨_, rfl, .queued m { st with frames := { f with point := next } :: fs } ps qs st.pending rfl rfl ?_
+        apart⟩
+      obtain rfl := hn
+      rfl
+  | scopeExit =>
+    simp only [applyControl]
+    split
+    · split
+      · exact h.install no rfl
+      · exact (h.emit _ _).install no rfl
+    · exact goes_stop
+  | atomicBegin o =>
+    simp only [applyControl]
+    split
+    · exact goes_stop
+    · cases hl : beginStatement a st.id o with
+      | error => exact goes_stop
+      | ok m =>
+        obtain ⟨n, hr, he⟩ := h.beginAtomic fine hl
+        simp only [hr]
+        exact he.install no rfl
+  | atomicEnd next =>
+    simp only [applyControl]
+    cases hl : completeStatement a st.id st.holding with
+    | error => exact goes_stop
+    | ok r =>
+      obtain ⟨m, ps⟩ := r
+      refine goes_intro fun cover => ?_
+      obtain ⟨n, qs, hr, hn, apart⟩ := (works_complete h st.holding).goes h fine same (fun z => by
+        rw [List.count_append, no z, count_ends, Nat.zero_add]) hl cover
+      simp only [hr]
+      refine ⟨_, rfl, .queued m
+        { st with holding := [], readOnly := false, frames := { f with point := next } :: fs }
+        ps qs st.pending rfl rfl ?_ apart⟩
+      obtain rfl := hn
+      rfl
+  | host fn args waits p ws next =>
+    have hc := h.setCounts f.origin
+      { a.counts f.origin with hostCalls := (a.counts f.origin).hostCalls + 1 }
+    simp only [applyControl, h.counts]
+    split
+    · split
+      · exact goes_stop
+      · exact (hc.emit _ _).install (no.append noHost) rfl
+    · rcases ((hc.emit st.id [.hostNow fn args (a.counts f.origin).hostCalls
+          (env.inputs.hostOutcome f.origin (a.counts f.origin).hostCalls)
+          (((ws.map st.reached).zip (env.inputs.hostWrites f.origin (a.counts f.origin).hostCalls)).map Prod.snd)
+          xs]).writePairs st.id st.writes
+          ((ws.map st.reached).zip (env.inputs.hostWrites f.origin (a.counts f.origin).hostCalls))).out with
+        ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
+      · exact goes_stop
+      · rcases (he.write st.id st.writes (st.reached p)
+          (env.inputs.hostOutcome f.origin (a.counts f.origin).hostCalls)).out with
+          ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
+        · exact goes_stop
+        · exact he.install (no.append noHost) rfl
+  | input p =>
+    simp only [applyControl, h.counts]
+    rcases (h.write st.id st.writes (st.reached p)
+      (env.inputs.inputValue f.origin (a.counts f.origin).inputs)).out with
+      ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
+    · exact goes_stop
+    · exact (he.setCounts _ _).install no rfl
+  | endExecution fn args status =>
+    simp only [applyControl, h.counts]
+    split
+    · exact goes_stop
+    · exact (((h.finish _).emit _ _).setCounts _ _).next (no.append noExit)
+
+theorem noAccesses (xs : List Access) : NoEnds (xs.map fun _ => Effect.shared) := by
+  induction xs with
+  | nil => exact noNone
+  | cons x xs ih => exact noShared.append ih
+
+theorem Fine.same (h : Fine u d a) (eq : ∀ z, b.countOf z = a.countOf z) : Fine u d b := by
+  intro o e
+  rw [eq]
+  exact h o e
+
+theorem emit_counts (a : Machine P) (s : StrandId) (ks : List EvKind) (o : StrandId) :
+    (a.emit s ks).counts o = a.counts o := by
+  unfold Machine.emit
+  split <;> rfl
+
+theorem Re.row [Code C P] (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.countOf z = cnt z)
+    (fresh : ∀ o, u (o, (a.counts o).creations) = d (o, (a.counts o).creations)) (c : C) (env : Env)
+    (st : Strand P) : Goes u d cnt st.id (rowStep c env a st) (rowStep c env b st) := by
+  simp only [rowStep, h.store]
+  split
+  · exact goes_stop
+  · split
+    · exact goes_stop
+    · rename_i t evs ctl _
+      have count : ∀ z, (((({ a with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
+          (RowEvent.accesses evs)).countOf z) = a.countOf z := fun z => by
+        rw [countOf_claims, countOf_emit]
+        exact countOf_same rfl z
+      refine (((h.withStore t).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)).control
+        (fine.same count) (fun z => (count z).trans (same z)) (fun o => ?_) env st _ _ ctl _ (noAccesses _)
+      rw [noteClaims_counts, emit_counts]
+      exact fresh o
+
+theorem Re.pending (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.countOf z = cnt z)
+    (st : Strand P) (p : Pending) : Goes u d cnt st.id (pendingStep a st p) (pendingStep b st p) := by
+  cases p with
+  | release p w =>
+    simp only [pendingStep, h.store]
+    cases hl : Kernel.release w a st.id p with
+    | error => exact goes_stop
+    | ok r =>
+      obtain ⟨m, ps⟩ := r
+      refine goes_intro fun cover => ?_
+      obtain ⟨n, qs, hr, hn, apart⟩ := (works_release h w p).goes h fine same (fun z => by
+        unfold releasedAt
+        split
+        · exact count_ends _ z
+        · rfl) hl cover
+      simp only [hr]
+      refine ⟨_, rfl, .queued m st ps qs st.pending rfl rfl ?_ apart⟩
+      obtain rfl := hn
+      rfl
+  | endOfLife o r =>
+    simp only [pendingStep]
+    cases hl : endOfLife a st.id o r with
+    | error => exact goes_stop
+    | ok r =>
+      obtain ⟨m, ps⟩ := r
+      obtain ⟨n, hr, he⟩ := h.life st.id o _ hl
+      simp only [hr]
+      exact he.install noNone rfl
+  | drop act =>
+    have he := h.emitActivationEnd st.id act
+    simp only [pendingStep, h.store]
+    split
+    · exact goes_stop
+    · exact (he.dropActivations [act]).install noNone rfl
+
+theorem Re.atomic (h : Re u d a b) (st : Strand P) (o : ObjId) (hd : Atomic)
+    (seen : List (Held × Nat)) (p : P) :
+    Goes u d cnt st.id (atomicStep a st o hd seen p) (atomicStep b st o hd seen p) := by
+  have claims : ∀ w, (b.obj? w).map (·.claims) = (a.obj? w).map (·.claims) :=
+    h.objView (·.claims) fun _ _ _ => rfl
+  have changed : ∀ n w, (b.obj? w).map (·.claims != n) = (a.obj? w).map (·.claims != n) :=
+    fun n => h.objView (·.claims != n) fun _ _ _ => rfl
+  simp only [atomicStep, h.store, h.strands, claims, changed]
+  split
+  · split
+    · exact (h.emit _ _).install noShared rfl
+    · exact goes_stop
+  · split
+    · exact goes_stop
+    · split
+      · exact goes_stop
+      · exact (h.emit _ _).install noShared rfl
+      · split
+        · exact h.install noNone rfl
+        · exact goes_stop
+
+/-! ## A strand and its turn -/
+
+set_option maxHeartbeats 1000000 in
+theorem Re.step [Code C P] (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.countOf z = cnt z)
+    (fresh : ∀ o, u (o, (a.counts o).creations) = d (o, (a.counts o).creations)) (c : C) (env : Env)
+    (s : StrandId) : Goes u d cnt s (stepStrand c env a s) (stepStrand c env b s) := by
+  have ex : b.exhausted env = a.exhausted env := by simp only [Machine.exhausted, h.strands]
+  simp only [stepStrand, h.ended, h.strand?, ex, h.waiting]
+  split
+  · exact goes_stop
+  · split
+    · exact True.intro
+    · rename_i st hs
+      have id : st.id = s := by simpa using List.find?_some hs
+      subst id
+      split
+      · exact True.intro
+      · split
+        · exact goes_stop
+        · split
+          · rename_i p rest _
+            exact h.pending fine same { st with steps := st.steps + 1, pending := rest } p
+          · split
+            · exact h.row fine same fresh c env { st with steps := st.steps + 1 }
+            · rename_i ids cs p _
+              split
+              · exact goes_stop
+              · rcases (reduceAll (h.emit st.id (ids.map EvKind.join)) st.id
+                    ({ st with steps := st.steps + 1 } : Strand P).reach (ids.map fun i => (i, 0)) 0 cs).out with
+                  ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩
+                · simp only [hl]
+                  exact goes_stop
+                · simp only [hl, hr]
+                  rcases (results he st.id ({ st with steps := st.steps + 1 } : Strand P).reach ids).out with
+                    ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩
+                  · simp only [hl]
+                    exact goes_stop
+                  · simp only [hl, hr]
+                    exact ((he.emitActivationEnds st.id (ids.map fun i => (i, 0))).dropActivations _).install
+                      noNone rfl
+            · rename_i call dest _ p produced _
+              split
+              · exact goes_stop
+              · rename_i v
+                rcases ((h.emit st.id [.hostResume call]).write st.id st.writes (st.reached dest) v).out with
+                  ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩
+                · erw [hl]
+                  exact goes_stop
+                · erw [hl, hr]
+                  exact he.install noHost rfl
+            · exact h.atomic { st with steps := st.steps + 1 } _ _ _ _
+
+theorem Re.turn (h : Re u d a b) (env : Env) (s : StrandId) (es : List Effect) :
+    stepInTurn env b s es = stepInTurn env a s es := by
+  have one : ∀ k e, inTurn env b s k e = inTurn env a s k e := by
+    intro k e
+    cases e with
+    | handleEnd o =>
+      simp only [inTurn, h.origin, h.obj]
+      cases a.obj? o <;> rfl
+    | _ => obtain rfl := h; rfl
+  simp only [stepInTurn, one]
+
+theorem Recounted.commit {ends : ObjId → Nat} {k k' : Machine P} (h : Recounted u d cnt ends s k k')
+    (es : List Effect) : Recounted u d cnt ends s (Kernel.commit k es) (Kernel.commit k' es) := by
+  cases h with
+  | same eq none =>
+    subst eq
+    exact .same rfl none
+  | queued m st ps qs rest id left right apart =>
+    subst left right
+    exact .queued (Kernel.commit m es) st ps qs rest id rfl rfl apart
+
+theorem Re.produce (h : Re u d a b) (s : StrandId) (hs : List ObjId) (k : Nat) (v : Held)
+    (ws : List (Place × Held)) : Write u d (Kernel.produce a s hs k v ws) (Kernel.produce b s hs k v ws) := by
+  simp only [Kernel.produce, h.size]
+  rcases ((h.emit s [.hostProduce k v (ws.map Prod.snd)]).writePairs s hs ws).out with
+    ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> rw [hl, hr]
+  · exact .error _ _
+  · exact .ok (he.mark _)
+
+theorem Re.produceStep (h : Re u d a b) {env : Env} (ok : Kernel.produceStep env a s = some m) :
+    ∃ n, Kernel.produceStep env b s = some n ∧ Re u d m n := by
+  simp only [Kernel.produceStep, h.strand?, h.turn] at ok ⊢
+  split at ok
+  · cases ok
+  · split at ok
+    · rename_i k p ws next _
+      split at ok
+      · rename_i go
+        rw [ite_eq_left go]
+        split at ok
+        · rename_i made
+          cases ok
+          rcases (h.produce s _ k (env.inputs.hostOutcome _ k)
+            ((ws.map _).zip (env.inputs.hostWrites _ k))).out with ⟨_, _, hl, _⟩ | ⟨_, _, he, hl, hr⟩
+          · rw [hl] at made
+            cases made
+          · rw [hl] at made
+            cases made
+            simp only [hr]
+            exact ⟨_, rfl, (he.set _).commit _⟩
+        · cases ok
+      · cases ok
+    · cases ok
+
+theorem terminateStep_recount {env : Env} (ok : terminateStep env a = some m) :
+    terminateStep env (a.recount u d) = some (m.recount u d) := by
+  unfold terminateStep at ok ⊢
+  split at ok
+  · split at ok
+    · rename_i le
+      have le' : _ ≤ (a.recount u d).hostDone := le
+      rw [ite_eq_left le']
+      cases ok
+      rfl
+    · cases ok
+  · cases ok
+
+/-- The ends of handles among a step's events are those among its effects. -/
+theorem stepEnds_of {k : Machine P} {es : List Effect} (t : StepCounts.Tally s a k es) (x : ObjId) :
+    stepEnds a k x = es.count (.handleEnd x) := by
+  obtain ⟨new, tr, f, _⟩ := t.events
+  have own : Effect.inner ∉ new.flatMap fun e => StepCounts.effectsOf e.kind := by
+    rw [f]
+    exact t.own
+  rw [stepEnds, StepCounts.stepEvents_append tr, ← f]
+  exact StepCounts.events_count own (x := .handleEnd x) (by simp)
+
 end HandleCounts
+
+open HandleCounts in
+theorem stepsIgnoreHandleCounts : StepsIgnoreHandleCounts := by
+  intro C P _ c env n k s u d hr numbered step cover
+  have h : Re u d n (n.recount u d) := rfl
+  have fine : Fine u d n := fun o e => ⟨(cover o e).1, (cover o e).2.1⟩
+  have fresh : ∀ o, u (o, (n.counts o).creations) = d (o, (n.counts o).creations) := by
+    intro o
+    refine Classical.byContradiction fun ne => ?_
+    have pos := (fine _ ne).1
+    unfold Machine.countOf Machine.obj? at pos
+    cases hf : n.objects.find? (·.1 == (o, (n.counts o).creations)) with
+    | none => simp [hf] at pos
+    | some x =>
+      have low := numbered x (List.mem_of_find?_eq_some hf)
+      have eq : x.1 = (o, (n.counts o).creations) := by simpa using List.find?_some hf
+      rw [eq] at low
+      exact Nat.lt_irrefl _ low
+  cases s with
+  | strand s =>
+    simp only [stepAt, stepBy] at step ⊢
+    cases raw : stepStrand c env n s with
+    | next k₀ es =>
+      rw [raw] at step
+      dsimp only at step
+      split at step
+      · rename_i turn
+        cases step
+        have t := StepCounts.strandTally hr raw
+        have ends : ∀ x, stepEnds n (commit k₀ es) x = es.count (.handleEnd x) := stepEnds_of t
+        have go := h.step (cnt := n.countOf) fine (fun _ => rfl) fresh c env s
+        rw [raw] at go
+        obtain ⟨k', hk, rec⟩ := go fun x e => by
+          have := (cover x e).2.2
+          rwa [ends] at this
+        rw [hk]
+        dsimp only
+        rw [h.turn, ite_eq_left turn]
+        refine ⟨_, rfl, ?_⟩
+        rw [show stepEnds n (commit k₀ es) = fun x => es.count (.handleEnd x) from funext ends]
+        exact Recounted.commit rec es
+      · cases step
+    | _ => rw [raw] at step; cases step
+  | host s =>
+    simp only [stepAt] at step ⊢
+    split at step
+    · rename_i may
+      rw [ite_eq_left (show (n.recount u d).hostMay env = true from may)]
+      obtain ⟨k', hk, re⟩ := h.produceStep step
+      obtain ⟨b, rfl, t⟩ := StepCounts.produceTally hr step
+      refine ⟨k', hk, .same re fun x => ?_⟩
+      have := stepEnds_of t x
+      rw [show stepEnds n (commit b [.host]) x = stepEnds n b x from rfl, this]
+      exact noHost x
+    · cases step
+  | terminate =>
+    simp only [stepAt] at step ⊢
+    split at step
+    · rename_i may
+      rw [ite_eq_left (show (n.recount u d).hostMay env = true from may)]
+      refine ⟨_, terminateStep_recount step, .same rfl fun x => ?_⟩
+      obtain ⟨status, tr, _⟩ := StepCounts.terminated hr step
+      rw [stepEnds, StepCounts.stepEvents_append tr]
+      rfl
+    · cases step
+
 end Kernel
