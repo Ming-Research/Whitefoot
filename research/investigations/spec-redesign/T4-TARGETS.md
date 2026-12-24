@@ -99,15 +99,12 @@ change a verdict.
 | `inv1-neg-expired-operation-proof-name` | reject PRF-2 | reject INV-1 at the name in `use 3 times cvt;`; INV-1's destinations do not include PRF-2 | C8 redundancy and certificate steps (the PRF-2 lookup), with T3's `inv1-neg-loop-range-invariant-name-after-loop` |
 | `share-pos-map-handle-in-an-entry` | run 18 | reject OP-1: the draft's prelude has no `shared_map_new` | C10 concurrency; the source is respelled with `map_new` and `shared_new` as PR 523's code does |
 | `shared-read-run-map-selections` | run 0 | reject OP-1, as above | C10 |
-| `type11-neg-enum-payload-struct-field` | accept | reject FN-8 | C7 invariants: INV-2 lifts a part's invariants through a payload, with C5 |
-| `type11-neg-generic-struct` | accept | reject TYPE-11 | C5 relation language (REL-5 refuses an opaque declaring type only) |
-| `type11-neg-not-a-comparison` | accept | reject TYPE-11 | C5 (REL-1's `defined` atom) |
-| `type11-neg-two-datums-on-a-side` | accept | reject TYPE-11 | C5 (REL-2's affine expression) |
-| `type11-neg-range-writer-exit` | reject REL-6 | reject RANGE-3; RANGE-3's only destination is DER-1 | C7 invariants (REL-6 at the exit of a range type invariant), with C3 |
 | `type7-neg-atomic-entries-implicit-header-measure` | reject TYPE-7 | reject OP-1 (`shared_map_new`) | C10 |
 | `type9-neg-map-entry-value` | accept | reject OP-1 (`shared_map_new`) | C10 |
 | `type9-neg-map-type-argument-in-a-result` | reject EFF-2 | reject OP-1 (`shared_map_new`) | C10 |
 | `win3-neg-arm-rest-covers-linear-payload` | reject PROV-7 | reject WIN-3 at the arm; WIN-3's destinations are WIN-3, WIN-4, STOR-3 and PROV-6 | C11 (the arm reads the drop cell of the covered part) and C12 diagnostics (the citation PROV-7 and its payload) |
+
+The five `type11-*` lines this table had are in `t4.jsonl` since item 1103 (`FAMILY-VERDICTS.md`, stage II).
 
 The five `shared_map_new` lines keep their case ids, and their sources are respelled when C10 moves them: PR 523
 modified 103 case sources in place (`ONE-OBJECT.md`), and C10 brings its respelled sources of the cases that call
