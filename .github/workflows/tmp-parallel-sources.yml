@@ -18,7 +18,7 @@ jobs:
           grep -A6 '^warning' "$RUNNER_TEMP/b" | head -60 || true
       - name: Tests
         run: |
-          perl .github/run-check.pl tmp-tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- kernel_permission kernel::permission draft_rules kernel_invariant kernel_sources apart_alone kernel_derive shortcut_study > "$RUNNER_TEMP/log" 2>&1 || true
+          perl .github/run-check.pl tmp-tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib > "$RUNNER_TEMP/log" 2>&1 || true
           grep -aE "FAILED|test result|^error" "$RUNNER_TEMP/log" | head -60
           sed -n '/^failures:/,$p' "$RUNNER_TEMP/log" | cut -c1-1500 | head -c 30000
       - name: Growth

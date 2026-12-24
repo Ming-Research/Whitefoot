@@ -4,7 +4,7 @@
 //! before gives is none.
 
 use super::super::apart_alone::{CONSTRUCTED_AFTER, NESTED_PAIR};
-use super::{FunctionRecord, MAIN, Permissions, Recording, Relations, Verdict, case_source, concrete, concrete_of, function, judged, kind, report, with_semantics};
+use super::{FunctionRecord, MAIN, Permissions, Recording, Relations, Verdict, case_source, concrete, concrete_of, function, judged, kind, only_loop, report, with_semantics};
 use crate::semantic::kernel::derive::theory;
 use crate::semantic::kernel::permission::alone::counted;
 use crate::{NodePath, SemanticOutcome};
@@ -467,14 +467,18 @@ fn alone() -> result: u64 pure {
     assert_pair(declared, ("let value", "let got"), false);
 }
 
-/// [PAR-1, SHARE-2] an atomic statement may wait, so no member judged alone
-/// holds one, whatever it owes where its block ends.
+/// [PAR-1, SHARE-2] an atomic statement is a waiting step, with a guard and
+/// without, so it is overlapped with no other statement and in no iteration.
 #[test]
 fn an_atomic_statement_is_no_member() {
-    let source = format!(
-        "struct Index {{\n  value: u64;\n  invariant bounded(index): index.value < 16_u64;\n}}\n\n{SETTLED}fn alone(state: Shared<Index>, value: u64) -> result: u64 pure waits contract {{\n  requires value < 9_u64;\n}} {{\n  let one = settled(value: value);\n  atomic s = &state {{\n    set s^.value = value;\n  }}\n  return one;\n}}\n"
-    );
-    assert_pair(&source, ("let one", "atomic s"), false);
+    for guard in ["", " when s^ < 9_u64"] {
+        let source = format!(
+            "fn alone(state: Shared<u64>, value: u64) -> result: u64 pure waits {{\n  let one = value +wrap 1_u64;\n  atomic s = &state{guard} {{\n    set s^ = value;\n  }}\n  for (i in 0_u64..4_u64) {{\n    atomic t = &state {{\n      set t^ = value;\n    }}\n  }}\n  return one;\n}}\n"
+        );
+        let functions = concrete(&source);
+        assert_eq!(pair(&functions, "alone", ("let one", "atomic s")), "MayWait", "{}", report(&functions, "alone"));
+        assert_eq!(kind(&only_loop(&functions, "alone").verdict), "MayWait", "{}", report(&functions, "alone"));
+    }
 }
 
 /// [PAR-1] a run holds the statements that are apart from all before them in

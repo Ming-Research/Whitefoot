@@ -248,8 +248,8 @@ impl<'f> Tree<'f> {
             .unwrap_or(NodePath { components: Vec::new() })
     }
 
-    /// What excludes a member, if anything [PAR-1]: a waiting step or call
-    /// in it, a call whose declared boundary reaches a one-word cell, or an
+    /// What excludes a member, if anything [PAR-1]: an atomic statement or a
+    /// waiting call in it, a call whose declared boundary reaches a one-word cell, or an
     /// edge that leaves it. `statements` are the checked statements the
     /// member is, and `own` the counted loop whose iteration it is, if it is
     /// one; a `continue` of that loop ends the iteration normally.
@@ -271,7 +271,9 @@ impl<'f> Tree<'f> {
                 .origins
                 .get(point.index)
                 .and_then(|origin| self.node(origin.statement));
-            let waits = matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }))
+            // Every atomic statement waits [SHARE-2], one without a guard too,
+            // and each holds a state.
+            let waits = matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Hold { .. }))
                 || waiting_calls.contains(&origin)
                 || statement.as_ref().is_some_and(|statement| starts.contains(statement));
             if waits {
