@@ -19,48 +19,48 @@ open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyC
 (`terminatedLocal`) check the premises of those not checked here. -/
 
 -- Sites of two members, taken or in order, and the host's termination.
-#guard everyStep allOrdered localWrite {}
-#guard everyStep allOrdered localWrite takeAll
-#guard everyStep allOrdered localWrite terminatedLocal
-#guard everyStep allOrdered reduction {}
-#guard everyStep allOrdered reduction takeAll
-#guard everyStep allOrdered twoHosts memberOrder
-#guard everyStep allOrdered twoHosts { memberOrder with overlap := fun _ _ => true }
-#guard everyStep allOrdered hostAccumulate hostsInOrder
-#guard everyStep allOrdered hostAccumulate { hostsInOrder with overlap := fun _ _ => true }
-#guard everyStep allOrdered nestedAccumulation {}
-#guard everyStep allOrdered nestedAccumulation takeAll
-#guard everyStep allOrdered siteInStatement {}
-#guard everyStep allOrdered siteInStatement takeAll
+#guard everyStep allHold localWrite {}
+#guard everyStep allHold localWrite takeAll
+#guard everyStep allHold localWrite terminatedLocal
+#guard everyStep allHold reduction {}
+#guard everyStep allHold reduction takeAll
+#guard everyStep allHold twoHosts memberOrder
+#guard everyStep allHold twoHosts { memberOrder with overlap := fun _ _ => true }
+#guard everyStep allHold hostAccumulate hostsInOrder
+#guard everyStep allHold hostAccumulate { hostsInOrder with overlap := fun _ _ => true }
+#guard everyStep allHold nestedAccumulation {}
+#guard everyStep allHold nestedAccumulation takeAll
+#guard everyStep allHold siteInStatement {}
+#guard everyStep allHold siteInStatement takeAll
 
 -- A member that is stuck, beside one that writes.
-#guard everyStep allOrdered stuckMember {}
-#guard everyStep allOrdered stuckMember takeAll
+#guard everyStep allHold stuckMember {}
+#guard everyStep allHold stuckMember takeAll
 
 -- Statements, guards, a start with a binding and a close that gives a state.
-#guard everyStep allOrdered consumer {}
-#guard everyStep allOrdered (guardOnWord true) {}
-#guard everyStep allOrdered closeInStatement {}
-#guard everyStep allOrdered bindingJoin {}
+#guard everyStep allHold consumer {}
+#guard everyStep allHold (guardOnWord true) {}
+#guard everyStep allHold closeInStatement {}
+#guard everyStep allHold bindingJoin {}
 
 -- Either of two members ends the last handle of a frozen object, and one
 -- ends a word's.
 #guard premisesHold pathJudges memberFrozenSites (frozenMembers true) takeAll
-#guard everyStep allOrdered (frozenMembers true) takeAll
+#guard everyStep allHold (frozenMembers true) takeAll
 #guard premisesHold wordJudges (oneSite two) wordCleanup takeAll
-#guard everyStep allOrdered wordCleanup takeAll
+#guard everyStep allHold wordCleanup takeAll
 
 -- The steps of `guardTransfer` before the one that keeps no handle of the
 -- word its guard reads.
 #guard (List.range 5).all fun i =>
   (afterSteps (guardTransfer false) {} (List.replicate i [])).any fun m =>
     rowsStayLocalAt (guardTransfer false) {} m && handlesCountedAt m
-#guard (stepsAlong (guardTransfer false) {} (List.replicate 5 [])).any (·.all allOrdered)
+#guard (stepsAlong (guardTransfer false) {} (List.replicate 5 [])).any (·.all allHold)
 
 /-! ## A handle taken out of a shared object's state -/
 
 #guard localPremisesHold frozenThroughState {}
-#guard everyStep allOrdered frozenThroughState {}
+#guard everyStep allHold frozenThroughState {}
 -- Every execution ends, with the frozen object's life ended by the context
 -- after two reads of its value there.
 #guard (explore frozenThroughState {} 80 (Machine.start frozenThroughState)).any fun ms =>
@@ -70,6 +70,39 @@ open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyC
         e.kind == .access { kind := .read, place := ⟨.frozen handedObject, []⟩ }).length == 2 &&
       m.trace.toList.any fun e => e.strand == [0] &&
         (match e.kind with | .endOfLife o _ => o == handedObject | _ => false)
+
+/-! ## Other ways a handle travels -/
+
+/-- Whether every execution of a script ends, in at least one end, with every
+object's life ended. -/
+def endsClean (c : Script) (env : Env) : Bool :=
+  (explore c env 80 (Machine.start c)).any fun ms =>
+    !ms.isEmpty && ms.all fun m => m.ended.isSome && m.objects.all fun (_, ob) => !ob.live
+
+#guard localPremisesHold frozenAfterClaim {}
+#guard everyStep allHold frozenAfterClaim {}
+#guard endsClean frozenAfterClaim {}
+
+#guard localPremisesHold nestedFrozen {}
+#guard everyStep allHold nestedFrozen {}
+#guard endsClean nestedFrozen {}
+
+#guard localPremisesHold handleReturned {}
+#guard everyStep allHold handleReturned {}
+#guard endsClean handleReturned {}
+
+#guard [{}, takeAll].all fun env => premisesHold pathJudges handleReaders handleReadByMembers env
+#guard [{}, takeAll].all (everyStep allHold handleReadByMembers)
+#guard endsClean handleReadByMembers takeAll
+
+#guard localPremisesHold handleReadInTurn {}
+#guard everyStep allHold handleReadInTurn {}
+#guard endsClean handleReadInTurn {}
+
+-- The sets of earlier events that the tests read agree with happens-before.
+#guard [handleReturned, nestedFrozen].all fun c => everyStep (fun s =>
+  let t := s.after.trace
+  (List.range t.size).all fun j => (List.range t.size).all fun i => s.ordered i j == hb t i j) c {}
 
 /-! ## Each test fails where a premise or an order is missing -/
 
@@ -108,5 +141,28 @@ def failsAlong (p : Step Pt → Bool) (c : Script) (env : Env) (sched : List Str
   frozenThroughState {}
 #guard !everyStep (statesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ => true | _ => false))
   frozenThroughState {}
+
+-- The same trace has lost the order of the handle's way through the state.
+#guard !everyStep (statementUsesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ => true | _ => false))
+  frozenThroughState {}
+#guard !everyStep (creationsSettled ∘ without (fun | .atomicEnd _ | .atomicEffect _ => true | _ => false))
+  frozenThroughState {}
+
+-- Without the ends alone, a claim still orders the two accesses to the state
+-- at some step where nothing orders the frozen read that follows it.
+#guard !everyStep (fun s =>
+    let s := without (fun | .atomicEnd _ => true | _ => false) s
+    !statesOrdered s || statementUsesOrdered s) frozenAfterClaim {}
+#guard !everyStep (usesSeen ∘ without (fun | .atomicEnd _ => true | _ => false)) frozenAfterClaim {}
+
+-- The end of a statement's own handle, which follows its completion, is not
+-- ordered before the next statement: the statement is about leading uses.
+#guard !everyStep everyStatementUseOrdered frozenThroughState {}
+
+-- A context reads a binding of its own that its starter writes by name.
+#guard !everyStep bindingUsesOrdered foreignBinding {}
+
+-- A start copies a handle: the step puts one and neither takes nor makes one.
+#guard !everyStep handlesMove uncountedStart {}
 
 end Probe.RacePartCases
