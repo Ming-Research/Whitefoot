@@ -398,7 +398,7 @@ theorem row_in {s : StrandId} {x : Strand P} {f : Frame P} {callers : List (Fram
 
 /-- The creation of a word happens before each read of it by a guard. The row
 that began the statement read its handle. -/
-theorem create_word (g : Premises c env) (t : Turn c env J V den m m' (.strand s)) {x : Strand P}
+theorem create_word (g : Premises c env) {s : StrandId} (t : Turn c env J V den m m' (.strand s)) {x : Strand P}
     (look : m.strand? s = some x) {o' : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
     (mode : x.mode = .atomic o' h seen next) (here : h.words[seen.length]? = some p) (root : p.root = .word o)
     (hi : m.trace[i]? = some e) (made : e.kind = .create o) (low : m.trace.size ≤ j)
@@ -465,8 +465,8 @@ theorem create_access (g : Premises c env) (t : Turn c env J V den m m' src) (hi
     obtain ⟨l, d, low', _, hd, dk⟩ := seen _ after
     obtain rfl := object_root root
     exact absurd (create_new t.reach t.step low' hd dk).1 there
-  | word owes mode at_ root' =>
-    obtain rfl := by
+  | @word o' h seen' next p w owes mode at_ root' =>
+    obtain rfl : w = o := by
       rcases root with r | r
       · cases root'.symm.trans r
       · exact Root.word.inj (root'.symm.trans r)
@@ -536,7 +536,7 @@ theorem create_end (g : Premises c env) (t : Turn c env J V den m m' src) (hi : 
 
 /-- The creation of an object happens before a later use through the strand's
 atomic statement on it. -/
-theorem create_statement (g : Premises c env) (t : Turn c env J V den m m' (.strand s)) {x : Strand P}
+theorem create_statement (g : Premises c env) {s : StrandId} (t : Turn c env J V den m m' (.strand s)) {x : Strand P}
     (look : m.strand? s = some x) (holds : HeldLive.Holds x o) (hi : m.trace[i]? = some e)
     (made : e.kind = .create o) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e')
     (use : e'.kind.isUse = true) : HappensBefore m'.trace i j := by
@@ -742,8 +742,8 @@ theorem classify (own : EventsOwn c env) (reach : Reaches c env (Machine.start c
       cases ends
     · exact .made next (at_longer pre₁ hq) born
         ((own_use own on.step low'' hq (by rw [born]; rfl)).1.trans (own_use own on.step low there use).1.symm)
-  | word owes mode at_ root' =>
-    obtain rfl := by
+  | @word o' h seen' next p w owes mode at_ root' =>
+    obtain rfl : w = o := by
       rcases root with r | r
       · cases root'.symm.trans r
       · exact Root.word.inj (root'.symm.trans r)
