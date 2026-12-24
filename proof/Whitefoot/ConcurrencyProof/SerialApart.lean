@@ -97,13 +97,13 @@ theorem root_filter (g : Root → Bool) (roots : List (Root × Held)) (x : Root)
     ((roots.filter fun e => g e.1).find? (·.1 == x)).map (·.2) =
       if g x = true then (roots.find? (·.1 == x)).map (·.2) else none := by
   by_cases h : g x = true
-  · rw [if_pos h, own_find?_filter_of_keeps (fun e : Root × Held => g e.1) (fun e => e.1 == x)
+  · rw [ite_eq_left h, own_find?_filter_of_keeps (fun e : Root × Held => g e.1) (fun e => e.1 == x)
       (fun e he => by
         have eq : e.1 = x := beq_iff_eq.mp he
         show g e.1 = true
         rw [eq]
         exact h) roots]
-  · rw [if_neg h, own_find?_filter_of_drops (fun e : Root × Held => g e.1) (fun e => e.1 == x)
+  · rw [ite_eq_right h, own_find?_filter_of_drops (fun e : Root × Held => g e.1) (fun e => e.1 == x)
       (fun e he => by
         have eq : e.1 = x := beq_iff_eq.mp he
         show g e.1 = false
@@ -341,8 +341,8 @@ theorem Known.placed_other (k : Known o n st) {s : Store} {x : Root} (h : ¬ o.r
   | nil => rfl
   | cons z later =>
     show (o.inPlace z s).root? x = _
-    rw [inPlace_root, if_neg fun c => h (region_copy c),
-      if_neg fun c => h (k.region_own (by rw [rest]; exact List.mem_cons_self) c)]
+    rw [inPlace_root, ite_eq_right fun c => h (region_copy c),
+      ite_eq_right fun c => h (k.region_own (by rw [rest]; exact List.mem_cons_self) c)]
     exact filled_other h
 
 theorem placed_same {s t : Store} (l : List (Strand P)) (same : SameOn o.region s t) :
@@ -367,7 +367,7 @@ theorem Known.reduced_other (k : Known o n st) (red : o.reduced n = some r) :
   obtain ⟨st', q, look, cells, rfl⟩ := reduced_some.mp red
   cases Option.some.inj (k.look.symm.trans look)
   have change := changed_cells cells
-  refine ⟨fun x hx => ?_, fun a ha => ?_, changed_fields change⟩
+  refine ⟨fun x hx => ?_, fun a ha => ?_, by have f := changed_fields change; exact f⟩
   · rw [dropped_other fun a ha name e => ?_, change.roots x ?_]
     · rintro ⟨cl, hc, e⟩
       rw [k.redirect] at e
@@ -638,7 +638,7 @@ theorem activations_under (sound : Lineage.Sound u x) : ∀ a ∈ x.activations,
     cases q with
     | drop act =>
       cases Option.some.inj eq
-      have owed : act.1 = x.origin ∧ _ := sound.pending _ hq
+      have owed : a.1 = x.origin ∧ _ := sound.pending _ hq
       rw [owed.1]
       exact sound.owner.under
     | release _ _ => cases eq
@@ -865,7 +865,7 @@ theorem Waiter.side (h : Lineage.State c env u u) (ord : Ordinary.State u u) {L 
     · intro pre
       refine Lineage.chain (Lineage.chain (Lineage.chain pre owner.under) ⟨[i], edge.symm⟩) sub
     · intro pre
-      obtain ⟨t, ht, free⟩ := id ctx
+      obtain ⟨t, ht, free⟩ := _root_.id ctx
       have low : z <+: y := by
         rcases Nat.le_total z.length y.length with le | le
         · exact Lineage.shorter pre sub le
@@ -962,11 +962,11 @@ theorem nodup_inj {β : Type} {f : α → β} : ∀ {l : List α}, (l.map f).Nod
   | [], _, _, h, _, _, _ => by cases h
   | c :: l, nodup, a, ha, b, hb, eq => by
     obtain ⟨new, rest⟩ := List.nodup_cons.mp nodup
-    rcases List.mem_cons.mp ha with rfl | ha <;> rcases List.mem_cons.mp hb with rfl | hb
-    · rfl
-    · exact absurd (List.mem_map.mpr ⟨b, hb, eq.symm⟩) new
-    · exact absurd (List.mem_map.mpr ⟨a, ha, eq⟩) new
-    · exact nodup_inj rest a ha b hb eq
+    rcases List.mem_cons.mp ha with here | here <;> rcases List.mem_cons.mp hb with there | there
+    · rw [here, there]
+    · exact absurd (List.mem_map.mpr ⟨b, there, by rw [← eq, here]⟩) new
+    · exact absurd (List.mem_map.mpr ⟨a, here, by rw [eq, there]⟩) new
+    · exact nodup_inj rest a here b there eq
 
 end merge
 
