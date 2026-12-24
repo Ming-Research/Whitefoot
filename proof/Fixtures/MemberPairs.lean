@@ -79,10 +79,14 @@ def isHostEvent (e : Event) : Bool :=
 def somePair (ok : DrainedLabel → DrainedLabel → Placed → Bool) (c : Script) (env : Env := takeAll) : Bool :=
   !everyOpen (fun u m => (memberPairs c u m).all fun (a, b, p) => !ok a b p) c env
 
-#guard [flatRelease, nestedRelease, hostAfter, besideFlat, besideNested, cutBeforeFirst, cutBeforeJoin,
-  cutInCleanup, cutBeside, sharesInside, sharesInsideStuck, sharesBesideStatement, sharedFirst, localWrite,
-  reduction, nestedAccumulation, siteInStatement, stuckMember, twiceInside,
-  nestedSiteReleases].all fun c => memberStepsHold c
+/-- The scripts read with every site taken and no other choice of the
+environment. -/
+def takenScripts : List Script :=
+  [flatRelease, nestedRelease, hostAfter, besideFlat, besideNested, cutBeforeFirst, cutBeforeJoin,
+    cutInCleanup, cutBeside, sharesInside, sharesInsideStuck, sharesBesideStatement, sharedFirst, localWrite,
+    reduction, nestedAccumulation, siteInStatement, stuckMember, twiceInside, nestedSiteReleases]
+
+#guard takenScripts.all fun c => memberStepsHold c
 #guard memberStepsHold twoHosts { secondFirstCovered with overlap := fun _ _ => true }
 -- The host terminates after the first host effect, so neither member's call can
 -- follow the other's and no execution holds both.
@@ -194,8 +198,11 @@ def writesEach : List (Member Path') := [{ accesses := [wr ["x"]] }, { accesses 
 #guard premisesHold pathJudges (oneSite writesEach) createsInside takeAll
 #guard premisesOf (oneSite writesEach) createsInside && membersEndNoShared createsInside takeAll
 #guard memberStepsHold createsInside
-#guard [flatRelease, nestedRelease, besideFlat, sharesInside, sharesInsideStuck, sharesBesideStatement, sharedFirst,
-  siteInStatement, nestedSiteReleases, createsInside].all fun c => everyOpen (fun _ m => sharedHandlesKept m) c takeAll
+#guard (createsInside :: takenScripts).all fun c => everyOpen (fun _ m => sharedHandlesKept m) c takeAll
+#guard everyOpen (fun _ m => sharedHandlesKept m) twoHosts { secondFirstCovered with overlap := fun _ _ => true }
+#guard everyOpen (fun _ m => sharedHandlesKept m) twoHosts hostAfterOne
+#guard everyOpen (fun _ m => sharedHandlesKept m) hostBetween betweenCovered
+#guard everyOpen (fun _ m => sharedHandlesKept m) hostAccumulate accumulateCovered
 -- Each case is reached, and neither serves for the other.
 #guard [sharesInside, sharesInsideStuck, sharesBesideStatement].all fun c =>
   !everyOpen (fun _ m => everyShared (fun m z o => knownInside m z o) m) c takeAll
