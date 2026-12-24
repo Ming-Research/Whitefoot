@@ -344,7 +344,7 @@ private theorem place_of {act : ActId} {l : Loc Ty} (hp : Selected a (concretize
     change Selected a (concretize tc val s act p) at hp
     change (selPlaces tc val s act p).contains q = true at hq
     exact places_of hp (by simpa using hq)
-  | cover p _ _ =>
+  | cover p _ _ _ =>
     change Selected a (concretize tc val s act p) at hp
     change (selPlaces tc val s act p).any (fun r => r.covers q) = true at hq
     obtain ⟨r, hr, hc⟩ := List.any_eq_true.mp hq
@@ -373,7 +373,7 @@ private theorem location_of {act : ActId} {l : Loc Ty} {ts : List Place} {base :
         rw [eq]
         exact hp.1
     · cases hs
-  | cover p _ _ =>
+  | cover p _ _ _ =>
     simp only [locSelects, Bool.and_eq_true] at hs
     rcases Bool.or_eq_true_iff.mp hs.2 with hc | hb
     · exact place_of hp hc
