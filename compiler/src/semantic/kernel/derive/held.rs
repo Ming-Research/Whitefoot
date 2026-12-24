@@ -205,13 +205,27 @@ impl<'a> Held<'a> {
         trail: Option<&mut Trail>,
         work: &mut TheoryWork,
     ) -> Option<Tags> {
-        work.calls += 1;
+        let mut read = 0;
+        let refuted = self.take(literals, consistent, trail, &mut read);
+        work.count(read);
+        refuted
+    }
+
+    /// [`Held::add`], each literal the theory step reads counted in `read`,
+    /// once however often it is read.
+    fn take<'l>(
+        &mut self,
+        literals: impl IntoIterator<Item = (&'l Literal, &'l Tags)>,
+        consistent: bool,
+        trail: Option<&mut Trail>,
+        read: &mut usize,
+    ) -> Option<Tags> {
         let mut equalities = Vec::new();
         let first_bound = self.bounds.len();
         let first_exclusion = self.exclusions.len();
         let first_included = self.included.len();
         for (literal, tags) in literals {
-            work.literals += 1;
+            *read += 1;
             match &literal.rel {
                 Rel::Eq => equalities.push((literal.lin.clone(), tags.clone())),
                 Rel::Le => self.bounds.push(Rc::new(Bound {
@@ -255,8 +269,7 @@ impl<'a> Held<'a> {
                 continue;
             }
             excluded = true;
-            // A literal counts once in a call, however often it is read.
-            work.literals += usize::from(index < first_exclusion);
+            *read += usize::from(index < first_exclusion);
             let (lin, used) = self.solved.substituted(&exclusion.literal.lin);
             let mut because = exclusion.tags.clone();
             because.union(&used);
@@ -285,7 +298,7 @@ impl<'a> Held<'a> {
         for (index, bound) in self.bounds.iter_mut().enumerate() {
             let new = index >= first_bound || (rewritten && self.solved.moves(&bound.tight.0));
             if new {
-                work.literals += usize::from(index < first_bound);
+                *read += usize::from(index < first_bound);
                 let (lin, used) = self.solved.substituted(&bound.written);
                 let bound = Rc::make_mut(bound);
                 let mut because = bound.tags.clone();
@@ -295,7 +308,7 @@ impl<'a> Held<'a> {
                 changed.push(index);
             }
         }
-        let read = changed.len();
+        let counted = changed.len();
         if excluded || (!changed.is_empty() && !self.exclusions.is_empty()) {
             let mut by_direction = Exclusions::default();
             for exclusion in &self.exclusions {
@@ -318,7 +331,7 @@ impl<'a> Held<'a> {
             return None;
         }
         let part = self.connected(&changed);
-        work.literals += part.len().saturating_sub(read);
+        *read += part.len().saturating_sub(counted);
         eliminate_along(part, None, trail).err()
     }
 

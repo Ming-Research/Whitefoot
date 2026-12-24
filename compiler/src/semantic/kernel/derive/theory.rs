@@ -103,7 +103,7 @@ pub(crate) struct TheoryWork {
 
 impl TheoryWork {
     /// One more call, handed `literals`.
-    fn count(&mut self, literals: usize) {
+    pub(super) fn count(&mut self, literals: usize) {
         self.calls += 1;
         self.literals += literals;
         #[cfg(test)]
