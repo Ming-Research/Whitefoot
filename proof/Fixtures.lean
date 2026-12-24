@@ -167,6 +167,8 @@ import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
+import Fixtures.RaceParts
+import Fixtures.RacePartCases
 import Fixtures.NestingLevels
 import Fixtures.MemberTransfer
 import Fixtures.MemberRows
