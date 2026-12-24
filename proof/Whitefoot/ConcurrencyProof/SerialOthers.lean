@@ -295,7 +295,8 @@ theorem terminate_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : 
   obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
   refine ⟨root_early allM pair.inside.reaches liveM, terminated m status,
     terminate_of liveM room input (by rw [shared.taken.2.1]; exact le),
-    related_of (os := os) ⟨faithful, serial_tail pair.outside (root_early all reach live) step⟩
+    related_of (os := os)
+      ⟨faithful, serial_tail (src := .terminate) pair.outside (root_early all reach live) step⟩
       (terminated_shared shared)
       ⟨sites.distinct, fun o ho => ⟨(sites.sites o ho).level,
         terminated_open all reach step (sites.sites o ho).isOpen⟩, sites.covers⟩
