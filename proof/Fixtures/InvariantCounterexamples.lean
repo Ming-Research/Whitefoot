@@ -9,10 +9,9 @@ tuple of its subscripts exactly when it holds at the tuples the walk
 only into a value, while part L4's range reference reads its referent's
 elements through a cursor that holds no value (`Cursor.through`), which a
 subscript selects in [REF-4]. The walk then visited no element of a range
-referent, so it held over `r^` whatever the elements were. No position of
-REL-3 has this instance: a range reference owns none of its elements, and
-`carriedAtPosition` gives its referent nothing. The statement covers every
-read all the same.
+referent, so it held over `r^` whatever the elements were. A parameter
+`&[T]` is this instance: the run it names carries each element's invariants
+[INV-2].
 
 The setting below is that instance: a type `arr` whose one owned step is a
 subscript to `elem`, `elem` declaring `never(e): 1 < 0`, which no value

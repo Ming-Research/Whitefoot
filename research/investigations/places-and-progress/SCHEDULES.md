@@ -125,12 +125,12 @@ draft or the expectations.
 | Orders | blockEnd: "parent, child" ends with status 0, and "child, parent" is barred, the parent's step defined but out of turn. readAfter with the join in place: only "write, child, read" ends (with 2), and the two other orders are barred. The barred stop and the early join's stop are told apart both ways | Run; the table covers every execution only through `InputsDetermineContexts`, which is open |
 | Contention | In both variants, over at least five whole rounds of A, B's statement can take effect at some machine and cannot at a later one in every round. B never takes effect, and from the second round on each round starts in the same machine apart from counters no step reads | Run over a finite prefix |
 | Full queue | Every interleaving stops with the root waiting at the loop's join, the producer at its guard with 8 items, the consumer never started, and every strand waiting legally. With room for 9 items the program ends with status 0 | Run, over all interleavings |
-| Axioms | `fair_of_final`, `stepBy_of_absent` and `final_of_isFinal` use no axiom beyond Lean's standard three. A `native_decide` control shows the check fails on a proof that does | Lean-checked |
+| Axioms | `fair_of_final`, `stepBy_of_absent` and `final_of_isFinal` use no axiom beyond Lean's standard three. `proof/StandardAxioms.lean` checks this for every declaration of the models and their fixtures | Lean-checked |
 
 The exhaustive results (`explore` over every interleaving) rest on no
 premise beyond the transcription. Only the order tables' claim to cover
 every execution rests on `InputsDetermineContexts`, which
-[`theorems.txt`](../../../proof/Whitefoot/theorems.txt) lists as open. The
+is open. The
 tables do not need that claim to show that some orders are barred.
 
 ## Findings

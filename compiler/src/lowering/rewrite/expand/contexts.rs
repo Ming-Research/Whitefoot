@@ -234,7 +234,6 @@ impl<'a> Sites<'a, '_> {
 
     /// The block control is in after the statement `region`, if it can
     /// reach the next statement.
-    #[cfg(test)]
     pub(super) fn end(&self, region: IrRegionId) -> Result<Option<IrBlockId>, RewriteFailure> {
         let own = &self.regions.own[region.index()];
         let entry = self.function.analysis.regions[region.index()].entry;

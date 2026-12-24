@@ -91,10 +91,10 @@ private theorem checkedControl {r : StrandReach} {s s' : Store} {row : Row P}
 /-- A cell of a site names a place outside the copies: the launch row's
 control passed the copy-name check. -/
 theorem originalCell {b : MemberSite P} {m : Machine P}
-    (facts : MemberFacts c env J V den T m) (site : b.Occurs c env m)
+    (names : CopiesUnnamedIn c env m) (site : b.Occurs c env m)
     (cl : Cell) (mem : cl ∈ b.cells) : cl.cell.outsideCopies = true := by
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, _, step, rest⟩ := site
-  have check := facts.names b.before b.starter.id ⟨path, b.start, step, rest⟩
+  have check := names b.before b.starter.id ⟨path, b.start, step, rest⟩
     b.starter b.frame fs b.store evs _ present mode pending frames row
   have names := checkedControl check
   simp only [Control.outsideCopies, Bool.and_eq_true] at names
@@ -135,7 +135,7 @@ private theorem awayFromCell {start m : Machine P} {y z : StrandId} {key k : Mem
     ∃ q, a.place = some q ∧ ∀ x, den k.origin k.site k.index q x →
       x.covers (st.reached p) ≠ true := by
   obtain ⟨b, site, birth, _, keep⟩ := hist.ancestors z k listed taken above
-  have originals := originalCell facts site
+  have originals := originalCell facts.faithful.names site
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, _, step, rest⟩ := site
   have valid := facts.faithful.sites.1 b.before b.starter b.frame fs b.store evs b.entries
     b.cells b.next ⟨path, .step _ _ _ (.strand _) step rest⟩ (List.mem_of_find?_eq_some present)
@@ -319,7 +319,7 @@ theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
         last.live st here hist.unfinished o (sel.held o (eq.symm.trans h)))
       have keep := path.members start m base tail (.refl _)
       have actual := facts.faithful.covered i e d w l record hd program (keep _ hw)
-        (by rw [origin]; exact other)
+        right.2.2.1 (by rw [origin]; exact other)
       have prospect := sel.cover z k (sel.listed _ hz) left.2.2.1 above
       have apart := differentRuns facts hist (last.names st here) site left right ne hz above
         (sel.listed _ hw) (keep _ hz) prospect sel.source actual write
