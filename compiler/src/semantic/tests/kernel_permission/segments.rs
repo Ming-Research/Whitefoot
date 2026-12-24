@@ -117,3 +117,61 @@ fn a_certificate_compares_the_length_a_formation_reads() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
+
+/// Whether each checker holds the certificate of `source`, and what each said.
+fn certificate_verdicts(source: &str) -> (Option<bool>, Option<bool>, String) {
+    let (outcome, _) = super::judged(source);
+    let certificates = super::source_certificates(source);
+    let active = if outcome == "accepted" {
+        Some(true)
+    } else {
+        outcome.contains("rule: Range5").then_some(false)
+    };
+    let new = if certificates.is_empty() {
+        None
+    } else if certificates.iter().all(|(_, apart)| *apart == Apart::Holds) {
+        Some(true)
+    } else {
+        certificates.iter().all(|(_, apart)| matches!(apart, Apart::Rejects { .. })).then_some(false)
+    };
+    (active, new, format!("active {outcome}\nnew {certificates:?}"))
+}
+
+/// [RANGE-5, REF-4, EFF-5] the length read reaches the certificate from a
+/// loop inside, through a reference formed before the loop or rebound in it,
+/// and through a helper's row; the lengths a callee's requirement names are
+/// proof alone and read nothing.
+#[test]
+fn a_certificate_finds_a_length_read_wherever_the_iteration_makes_it() {
+    let slots = "Slots<Row, 8>";
+    let replace = "    if e < out^.len {\n      set out^[e] = row();\n    }\n";
+    let stamp = "    if e < out^.len {\n      set out^[e].stamp = k;\n    }\n";
+    let first = "  requires 0_u64 < out^.len;\n";
+    let two = "  requires 1_u64 < out^.len;\n";
+    let one = format!("{first}  requires 0_u64 < out^[0_u64].cells.inner.len;\n  requires 0_u64 < out^[0_u64].cells.inner[0_u64].len;\n");
+    let helped = |source: String| {
+        source.replace(
+            "\nfn scatter(",
+            "\nfn touch(s: &Segments<u64>) -> result: unit reads(s.len) {\n  ignore(run: &s^.all);\n  return unit;\n}\n\nfn need(row: &Row) -> result: unit pure contract {\n  requires 0_u64 < row^.cells.inner.len;\n  requires 0_u64 < row^.cells.inner[0_u64].len;\n} {\n  return unit;\n}\n\nfn scatter(",
+        )
+    };
+    let before = |prelude: &str, source: String| {
+        source.replace("  let count = order^.len;\n", &format!("{prelude}  let count = order^.len;\n"))
+    };
+    let shapes = [
+        ("in a loop inside", certified_rows(slots, first, &format!("    for (m in 0_u64..2_u64) {{\n      ignore(run: &out^[0_u64].cells.inner.all);\n    }}\n{replace}")), false, false),
+        ("through a reference a loop inside rebinds", certified_rows(slots, two, &format!("    let r = &out^[0_u64];\n    for (m in 0_u64..2_u64) {{\n      ignore(run: &r^.cells.inner.all);\n      set r = &out^[1_u64];\n    }}\n{replace}")), false, false),
+        ("in a helper", helped(certified_rows(slots, first, &format!("    touch(s: &out^[0_u64].cells.inner);\n{replace}"))), false, false),
+        ("through an element named before the loop", before("  let r = &out^[0_u64];\n", certified_rows(slots, first, &format!("    ignore(run: &r^.cells.inner.all);\n{stamp}"))), false, true),
+        ("through a run named before the loop", before("  let c = &out^[0_u64].cells.inner;\n", certified_rows(slots, first, &format!("    ignore(run: &c^.all);\n{stamp}"))), false, true),
+        ("in a requirement alone", helped(certified_rows(slots, &one, &format!("    need(row: &out^[0_u64]);\n{stamp}"))), true, true),
+    ];
+    let wrong = shapes
+        .into_iter()
+        .filter_map(|(name, source, active, new)| {
+            let (found_active, found_new, said) = certificate_verdicts(&source);
+            ((found_active, found_new) != (Some(active), Some(new))).then(|| format!("{name}: {said}"))
+        })
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
