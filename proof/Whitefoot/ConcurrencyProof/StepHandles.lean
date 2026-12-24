@@ -21,7 +21,6 @@ machinery over part L1's machine for `OutsideHandles.lean`.
 namespace Kernel
 namespace StepHandles
 
-open HandleLeaves (Leaf)
 open HandleCount (Unique unique_set put_root_value)
 
 variable {C P : Type} {o : ObjId} {a m n u v : Machine P} {y : StrandId} {hs : List ObjId}
@@ -47,6 +46,9 @@ theorem Less.of (objects : n.objects = m.objects) : Less o m n := by
   unfold Machine.obj? at h ⊢
   rw [objects]
   exact h
+
+theorem Less.counts (h : Less o m n) {x : StrandId} {k : Counts} : Less o m (n.setCounts x k) :=
+  h.trans (.of rfl)
 
 theorem Less.emit (m : Machine P) (y : StrandId) (ks : List EvKind) : Less o m (m.emit y ks) :=
   .of (ReplayOwed.emit_objects _ _ _)
@@ -122,7 +124,8 @@ theorem Less.complete : ∀ {os : List ObjId} {m n : Machine P} {ps : List Pendi
 theorem Less.close {h d : Place} (ok : Kernel.close m y hs h d = .ok (n, ps)) : Less o m n := by
   simp only [Kernel.close] at ok
   split at ok <;> try contradiction
-  exact Less.trans (.of ((ReplayOwed.emit_objects _ _ _).trans rfl)) (Less.handle ok)
+  refine Less.trans ?_ (Less.handle ok)
+  exact .of ((ReplayOwed.emit_objects _ _ _).trans rfl)
 
 theorem Less.create {i : ObjId} {k : ObjKind} {w : Owned → List ObjId} {x : Owned} {p : Place}
     (ok : Kernel.create m y hs i k w x p = .ok n) : Less o m n := by
@@ -224,7 +227,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) (ctl : Control P)
   drop := fun h _ => h.keep (.of rfl)
   write := fun h ok => h.keep (.write ok)
   counts := fun h _ _ _ _ => h.keep (.of rfl)
-  call := fun h _ _ => h.keep (Less.trans (.of ((ReplayOwed.emit_objects _ _ _).trans rfl)) (.of rfl))
+  call := fun h _ _ => h.keep (Less.counts (.of ((ReplayOwed.emit_objects _ _ _).trans rfl)))
   start := fun h _ _ _ => h.keep (.of ((ReplayOwed.emit_objects _ _ _).trans rfl))
   launch := fun h _ _ => h.keep (.launch _ _ _ _ _ _ _ _)
   inOrder := fun h _ _ => h.keep (.inOrder _ _ _ _ _)
@@ -394,7 +397,7 @@ theorem rise [Code C P] {c : C} {env : Env} {src : StepSource} {b b' : Obj}
             rw [ReplaySteps.rowMachine_strands]
             exact look
           have up := control (o := o) rowLook frames hp hm active rfl ctlStep
-          refine ⟨x, f, fs, s, evs, ctl, by rw [id], by rw [id]; exact look, hm, hp, rfl, row,
+          refine ⟨x, f, fs, s, evs, ctl, by rw [id], by rw [id]; exact look, hm, hp, frames, row,
             by rw [id]; exact whole, ?_⟩
           refine up.resolve_left fun less => ?_
           have start : Less o u (ReplaySteps.rowMachine u x.id s evs) := by
@@ -419,7 +422,7 @@ theorem rise [Code C P] {c : C} {env : Env} {src : StepSource} {b b' : Obj}
 
 /-- A write leaves a handle where one was, or below the place it wrote. -/
 theorem put_leaf {s t : Store} {p q : Place} {w : Option Held} (put : s.put p w = some t)
-    (leaf : Leaf t o q) : Leaf s o q ∨ p.covers q = true := by
+    (leaf : HandleLeaves.Leaf t o q) : HandleLeaves.Leaf s o q ∨ p.covers q = true := by
   by_cases over : p.overlaps q = true
   · simp only [Place.overlaps, Bool.or_eq_true] at over
     rcases over with down | up
@@ -429,12 +432,12 @@ theorem put_leaf {s t : Store} {p q : Place} {w : Option Held} (put : s.put p w 
       exact ov_covers_refl _
   · have apart : p.overlaps q = false := by simpa using over
     refine .inl ?_
-    unfold Leaf at leaf ⊢
+    unfold HandleLeaves.Leaf at leaf ⊢
     rwa [StateProof.get?_put_apart put apart] at leaf
 
 /-- Nothing is below a place a write left empty. -/
-theorem put_none_leaf {s t : Store} {p q : Place} (put : s.put p none = some t) (leaf : Leaf t o q) :
-    Leaf s o q := by
+theorem put_none_leaf {s t : Store} {p q : Place} (put : s.put p none = some t) (leaf : HandleLeaves.Leaf t o q) :
+    HandleLeaves.Leaf s o q := by
   refine (put_leaf put leaf).resolve_right fun down => ?_
   obtain ⟨root, d, path⟩ := ov_covers_iff.mp down
   have gone := StorePut.get?_append t p d
@@ -443,12 +446,12 @@ theorem put_none_leaf {s t : Store} {p q : Place} (put : s.put p none = some t) 
     obtain ⟨rr, rp⟩ := q
     dsimp only at root path
     rw [root, path]
-  unfold Leaf at leaf
+  unfold HandleLeaves.Leaf at leaf
   rw [same, leaf] at gone
   cases d <;> cases gone
 
-theorem drop_leaf {s : Store} {act : ActId} {q : Place} (leaf : Leaf (s.dropActivation act) o q) :
-    Leaf s o q := by
+theorem drop_leaf {s : Store} {act : ActId} {q : Place} (leaf : HandleLeaves.Leaf (s.dropActivation act) o q) :
+    HandleLeaves.Leaf s o q := by
   obtain ⟨r, path⟩ := q
   by_cases mine : ∃ name, r = .binding act name
   · obtain ⟨name, rfl⟩ := mine
@@ -456,7 +459,7 @@ theorem drop_leaf {s : Store} {act : ActId} {q : Place} (leaf : Leaf (s.dropActi
     rw [FrameStep.root?_drop_self] at found
     cases found
   · have same := FrameStep.root?_drop_other s act (r := r) fun name e => mine ⟨name, e⟩
-    unfold Leaf at leaf ⊢
+    unfold HandleLeaves.Leaf at leaf ⊢
     cases path with
     | nil =>
       simp only [Store.get?] at leaf ⊢
@@ -469,8 +472,8 @@ theorem drop_leaf {s : Store} {act : ActId} {q : Place} (leaf : Leaf (s.dropActi
 /-- After a step a strand owes a handle lies where one lay, or under the root
 of the place a close gives an object's state to. -/
 theorem owedLeaf {st : Strand P} {p : Pending} {es : List Effect} {q : Place}
-    (ok : pendingStep a st p = .next n es) (leaf : Leaf n.store o q) :
-    Leaf a.store o q ∨ ∃ i d, p = .endOfLife i (some d) ∧ d.root = q.root := by
+    (ok : pendingStep a st p = .next n es) (leaf : HandleLeaves.Leaf n.store o q) :
+    HandleLeaves.Leaf a.store o q ∨ ∃ i d, p = .endOfLife i (some d) ∧ d.root = q.root := by
   cases p with
   | release r w =>
     refine .inl ?_
@@ -478,7 +481,7 @@ theorem owedLeaf {st : Strand P} {p : Pending} {es : List Effect} {q : Place}
     split at ok <;> try contradiction
     rename_i m' pend done
     cases ok
-    have leaf : Leaf m'.store o q := leaf
+    have leaf : HandleLeaves.Leaf m'.store o q := leaf
     unfold release at done
     split at done <;> try contradiction
     rename_i s _ put
@@ -498,7 +501,7 @@ theorem owedLeaf {st : Strand P} {p : Pending} {es : List Effect} {q : Place}
     split at ok <;> try contradiction
     rename_i m' pend done
     cases ok
-    have leaf : Leaf m'.store o q := leaf
+    have leaf : HandleLeaves.Leaf m'.store o q := leaf
     simp only [endOfLife] at done
     split at done <;> try contradiction
     rename_i ob found
@@ -530,7 +533,7 @@ theorem owedLeaf {st : Strand P} {p : Pending} {es : List Effect} {q : Place}
     simp only [pendingStep] at ok
     split at ok <;> try contradiction
     cases ok
-    have leaf : Leaf ((a.emit st.id (activationEnd a act)).store.dropActivation act) o q := leaf
+    have leaf : HandleLeaves.Leaf ((a.emit st.id (activationEnd a act)).store.dropActivation act) o q := leaf
     rw [Machine.emit_store] at leaf
     exact drop_leaf leaf
 
@@ -559,15 +562,19 @@ theorem sum_le {f g : Strand P → Nat} : ∀ {xs ys : List (Strand P)}, (xs.map
       omega
 
 /-- With distinct identities the record of an identity is the one listed. -/
-theorem listed : ∀ {xs : List (Strand P)} {z : Strand P}, (xs.map Strand.id).Nodup → z ∈ xs →
-    xs.find? (·.id == z.id) = some z
-  | x :: xs, z, nd, mem => by
-    have nd := List.nodup_cons.mp nd
-    rcases List.mem_cons.mp mem with rfl | old
-    · simp
-    · have ne : x.id ≠ z.id := fun e => nd.1 (e ▸ List.mem_map_of_mem old)
+theorem listed {xs : List (Strand P)} {z : Strand P} (nd : (xs.map Strand.id).Nodup) (mem : z ∈ xs) :
+    xs.find? (·.id == z.id) = some z := by
+  induction xs with
+  | nil => cases mem
+  | cons x xs ih =>
+    rw [List.map_cons, List.nodup_cons] at nd
+    rcases List.mem_cons.mp mem with same | old
+    · rw [same, List.find?_cons_of_pos (by simp)]
+    · have ne : x.id ≠ z.id := by
+        intro e
+        exact nd.1 (by rw [e]; exact List.mem_map_of_mem old)
       rw [List.find?_cons_of_neg (by simpa using ne)]
-      exact listed nd.2 old
+      exact ih nd.2 old
 
 theorem kids_mem {z : Strand P} {i : StrandId} :
     i ∈ StrandJoins.kids z ↔ i ∈ StrandOrigins.kidsOf z.frames z.mode := by
