@@ -9,9 +9,8 @@ of the library `Whitefoot`: `StateSetting.lean`, `State.lean`,
 `StateSource.lean`, `StateSourceEdges.lean` and `StateSourceCode.lean`.
 `StateAcceptance.lean` and `StateJudgments.lean` judge a program by these
 states, `StateReading.lean` and `StateTypes.lean` say when the source is read
-truly, and
-`DescribeStatements.lean` states that the symbolic code describes the
-machine. Its
+truly, and `DescribeStatements.lean` states that the symbolic code describes
+the machine. Its
 proofs are in `proof/Whitefoot/StateProof/`: `Basics.lean` holds the lemmas
 every piece reads and the two statements proved so far, `Growing.lean` the
 lemmas on a grown state that pieces 1 and 9b read, `Selections.lean` those on
@@ -2266,8 +2265,8 @@ row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` (#1912, open) states it of both kinds of call: one that
 runs a body, and one a row makes in place, of an operation table's row for
 one. Each has a `.continuation` point, and `RowTakesActs` (#1911) speaks
-only of the points that make no call. The composition (item 893) takes the `SymRun` as given. The arguments below are
-not proved.
+only of the points that make no call. The composition (item 893) takes the
+`SymRun` as given. The arguments below are not proved.
 
 For `writesAlike` and `shownAlike` the argument carries one invariant along the
 run: the version of a formal's referent and the store have the same shape, and

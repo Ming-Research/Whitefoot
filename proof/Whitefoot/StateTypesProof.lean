@@ -153,7 +153,8 @@ theorem TypesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePar
         cases kind with
         | shared =>
           have hop' : decide (sp.stateOf ty = operandTy sp f x.1 a) = true := hop
-          exact of_decide_eq_true hop'
+          have e : sp.stateOf ty = operandTy sp f x.1 a := of_decide_eq_true hop'
+          exact e
         | frozen => exact trivial
         | word => exact trivial
       | share =>
@@ -397,10 +398,10 @@ theorem firstCaseTypes_read :
   refine TypesRead.of_facts firstCaseTypingFacts firstRows_typed (fun _ _ h o => firstCaseStateOf_handles h o)
     (fun _ h => litTy_unit h) ?_ ?_
   · intro ty h
-    rw [litTy_word h]
+    rw [litTy_word (z := 1) h]
     exact word_one
   · intro ty w z h hw applied
-    rw [litTy_word h] at hw ⊢
+    rw [litTy_word (z := 1) h] at hw ⊢
     exact wordRow_typed rows_add Values.exact2_typed.1 (by decide +kernel) hw word_one
       (firstCase_applies (row := "+") (by decide +kernel) spelled_add applied)
 
@@ -506,16 +507,21 @@ theorem secondCaseTypingFacts :
   noOther := by decide +kernel
   single := by decide +kernel
 
+theorem secondCase_unit {ty : MT} (h : firstCaseLitTy .unit = some ty) : secondCaseTyped .unit ty = true := by
+  have e : some (MT.owned .unit) = some ty := h
+  cases e
+  rfl
+
 /-- The types the reading of the second case gives are its source's. -/
 theorem secondCaseTypes_read :
     TypesRead secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) := by
   refine TypesRead.of_facts secondCaseTypingFacts secondRows_typed
-    (fun _ _ h => absurd h (by simp [secondCaseStateParams])) (fun _ h => litTy_unit h) ?_ ?_
+    (fun _ _ h => absurd h (by simp [secondCaseStateParams])) (fun _ h => secondCase_unit h) ?_ ?_
   · intro ty h
-    rw [litTy_word h]
+    rw [litTy_word (z := 1) h]
     exact word_one
   · intro ty w z h hw applied
-    rw [litTy_word h] at hw ⊢
+    rw [litTy_word (z := 1) h] at hw ⊢
     exact wordRow_typed rows_add Values.exact2_typed.1 (by decide +kernel) hw word_one
       (secondCase_applies (row := "+") (by decide +kernel) spelled_add applied)
 
