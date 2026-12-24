@@ -177,9 +177,9 @@ private theorem entryPacks {s : Store} {p : Place} {v : Owned} (h : s.get? p = s
 /-- What a place that exists holds, a value or none, can be written back. -/
 private theorem putsBack {s : Store} {p : Place} (live : s.placeExists p = true)
     (held : s.get? p = none ∨ ∃ v, s.get? p = some (.owned v)) : (s.put p (s.get? p)).isSome = true := by
-  rcases held with none | ⟨v, hv⟩
+  rcases held with empty | ⟨v, hv⟩
   · obtain ⟨t, put⟩ := StorePut.putDefined (x := none) live fun w eq => by cases eq
-    rw [none]
+    rw [empty]
     exact Option.isSome_iff_exists.mpr ⟨t, put⟩
   · obtain ⟨t, put⟩ := StorePut.putDefined (x := some v) live fun w eq entry => by
       cases Option.some.inj eq
@@ -428,7 +428,7 @@ theorem began (faithful : ChoiceFaithful (P := P) c env J T) (occ : b.Occurs c e
     ∃ fs evs, Began c env b fs evs := by
   obtain ⟨fs, evs, _, row⟩ := launchRow occ
   obtain ⟨reach, a2, a3, a4, a5, a6, choice, step, _⟩ := occ
-  obtain ⟨V, den, facts⟩ := faithful env b.before (.refl env) reach
+  obtain ⟨⟨V, den, facts⟩, _⟩ := faithful env b.before (.refl env) reach
   have steps := ChildRun.preserves facts row.live
   have state := steps.state ⟨reach, .refl _⟩
   refine ⟨fs, evs, ⟨reach, a2, a3, a4, a5, a6, choice, step, .refl _⟩, row,
@@ -709,7 +709,7 @@ private theorem argNames (facts : MemberFacts c env J V den T b.start) (w : Bega
     {j : Nat} {a : P × List (String × Held)} (ha : b.entries[j]? = some a) :
     ∀ arg ∈ a.2, arg.1.startsWith copyPrefix = false := by
   obtain ⟨reach, _, _, _, _, _, _, step, _⟩ := w.occurs
-  have ok := facts.names b.before b.starter.id ⟨reach, b.start, step, .refl _⟩
+  have ok := facts.faithful.names b.before b.starter.id ⟨reach, b.start, step, .refl _⟩
     _ _ _ _ _ _ w.row.lookup w.row.mode w.row.empty w.row.frames w.row.row
   have names := own_execRow_finishes _ (JoinWrites.checkedControl _) ok
   have entries : (b.entries.all fun e => e.2.all fun a => !a.1.startsWith copyPrefix) = true :=
