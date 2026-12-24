@@ -1181,6 +1181,7 @@ private theorem entriesWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env 
   reduce := fun h ok => h.keep ((relWalk c env s).reduce h.rel ok) (calm_reduces ok).strands
   results := fun h ok => h.keep ((relWalk c env s).results h.rel ok) (calm_results ok).strands
   commit := fun h => h.keep ((relWalk c env s).commit h.rel) rfl
+  note := fun h => h.keep ((relWalk c env s).note h.rel) rfl
 
 private theorem entriesHost (s : StrandId) : HostWalk s (Entries (P := P)) where
   mark := fun h => h.keep ((relHost s).mark h.rel) rfl
