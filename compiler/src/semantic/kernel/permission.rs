@@ -52,7 +52,7 @@ use super::state::accesses::AccessKind;
 use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::{CheckedFunction, CheckedValue};
+use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue};
 
 /// What the permission reads of one analyzed inventory: its callee rows, its
 /// types and const items, every function's analysis phase where one was
