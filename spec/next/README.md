@@ -224,6 +224,19 @@ The check holds:
   `compiler/src/library.rs`, read the six markers and the per-module tables in
   place of the seven records and the table of self-changing host handles.
 
+## What the switch changes for FN-12
+
+FN-12 is new to the redesigned language: the compiler judges it under the
+draft's rules alone, and the active specification has no such limit. The switch
+
+- drops the compiler's condition on the draft's rules at that judgment;
+- adds an entry to `docs/manual/03-types.md` with one accepted and one rejected
+  example of at most 20 lines each, such as a function of six and of seven type
+  parameters that calls itself once for each parameter, with that parameter
+  replaced by `u8`;
+- names FN-12 in the switch's `spec/log.md` entry, as a program the active rules
+  accept can be rejected by it.
+
 ## The rule map
 
 Each `rules/*.tsv` file has the header `old	part	disposition	new	item	note`,
