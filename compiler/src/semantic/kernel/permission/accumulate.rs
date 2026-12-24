@@ -25,10 +25,14 @@
 //!
 //! Through a call, a reference argument's accesses accumulate where the
 //! callee's body accesses that parameter's referent only by accesses that
-//! accumulate with one row, the chain of such calls acyclic: a summary per
-//! callee and parameter, read from the callee's analysis phase in the same
-//! inventory. A callee with none, or a chain that returns to itself, gives no
-//! accumulation.
+//! accumulate with one row or one mark and by reads of measures no such write
+//! reaches, written there or in the row of a call, the chain of such calls acyclic: a summary per callee and
+//! parameter, read from the callee's analysis phase in the same inventory. A
+//! write reaches no measure where the type of the value it writes, and every
+//! part of it, has none: a row's value is a number or a truth value, and a
+//! mark's is read off the constant. A mark that is no constant has no value
+//! outside its function, so it gives no summary, nor does a callee with none,
+//! or a chain that returns to itself.
 
 use std::collections::{HashMap, HashSet};
 
@@ -38,8 +42,8 @@ use super::super::state::{Point, State, StateFailure};
 use super::judge::iteration_roots;
 use super::{Accumulation, Marked, Program};
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrBooleanOperation, IrInstruction, IrIntegerOperation, IrPlaceId, IrRootId,
-    IrRootKey, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrBooleanOperation, IrInstruction, IrIntegerOperation, IrPlaceId,
+    IrRootId, IrRootKey, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{CheckedType, CheckedValue};
@@ -67,10 +71,20 @@ struct Folding {
     row: &'static str,
 }
 
+/// How a callee's body accesses the referent of one of its parameters.
+#[derive(Clone, Debug)]
+struct Summary {
+    /// What every write of the referent accumulates by.
+    by: Accumulation,
+    /// Whether the body, or a call it passes the referent on to, reads a
+    /// measure of the referent or of a part of it.
+    reads_measure: bool,
+}
+
 /// The summaries of the calls of one inventory, kept across its functions.
 pub(crate) struct Summaries<'a, 'p> {
     program: &'a Program<'p>,
-    known: HashMap<(u32, usize), Option<&'static str>>,
+    known: HashMap<(u32, usize), Option<Summary>>,
     visiting: HashSet<(u32, usize)>,
 }
 
@@ -83,12 +97,12 @@ impl<'a, 'p> Summaries<'a, 'p> {
         }
     }
 
-    /// The row by which every access of `callee`'s body to the referent of
-    /// its parameter at `position` accumulates, if one does.
-    fn summary(&mut self, callee: u32, position: usize) -> Result<Option<&'static str>, StateFailure> {
+    /// How `callee`'s body accumulates the referent of its parameter at
+    /// `position`, if it does.
+    fn summary(&mut self, callee: u32, position: usize) -> Result<Option<Summary>, StateFailure> {
         let key = (callee, position);
         if let Some(known) = self.known.get(&key) {
-            return Ok(*known);
+            return Ok(known.clone());
         }
         if !self.visiting.insert(key) {
             return Ok(None);
@@ -96,11 +110,11 @@ impl<'a, 'p> Summaries<'a, 'p> {
         let summary = self.read(callee, position);
         self.visiting.remove(&key);
         let summary = summary?;
-        self.known.insert(key, summary);
+        self.known.insert(key, summary.clone());
         Ok(summary)
     }
 
-    fn read(&mut self, callee: u32, position: usize) -> Result<Option<&'static str>, StateFailure> {
+    fn read(&mut self, callee: u32, position: usize) -> Result<Option<Summary>, StateFailure> {
         let program = self.program;
         let Some(body) = program.bodies.get(&callee) else {
             return Ok(None);
@@ -139,22 +153,58 @@ impl<'a, 'p> Summaries<'a, 'p> {
             }
         }
         let tags = accumulating(&mut state, &[(points.as_slice(), member.as_slice())], Some(self))?;
-        let mut rows = HashSet::new();
+        let mut by = HashSet::new();
+        let mut reads_measure = false;
         for met in &member {
             if !met.access.place.may_reach(root) {
                 continue;
             }
-            match (tags.get(&(met.point, met.index)), &met.access.place) {
-                (Some(Accumulation::Row(row)), Accessed::Places { .. }) => {
-                    rows.insert(*row);
+            if !matches!(met.access.place, Accessed::Places { .. }) {
+                return Ok(None);
+            }
+            if let Some(accumulation) = tags.get(&(met.point, met.index)) {
+                by.insert(accumulation.clone());
+                let instruction = &form.blocks[met.point.block.index()].instructions[met.point.index];
+                if let (Some(callee), Some(argument)) = (called(instruction), met.access.argument) {
+                    let passed = self.summary(callee, argument as usize)?;
+                    reads_measure |= passed.is_some_and(|passed| passed.reads_measure);
                 }
-                _ => return Ok(None),
+            } else if met.access.kind == AccessKind::Read && state.in_measure(&met.access.place) {
+                reads_measure = true;
+            } else {
+                return Ok(None);
             }
         }
-        Ok(match rows.into_iter().collect::<Vec<_>>().as_slice() {
-            [row] => Some(*row),
-            _ => None,
-        })
+        let mut by = by.into_iter();
+        let (Some(by), None) = (by.next(), by.next()) else {
+            return Ok(None);
+        };
+        let portable = match &by {
+            Accumulation::Row(_) => true,
+            Accumulation::Mark(Marked::Constant(value)) => !(reads_measure && has_measure(value)),
+            Accumulation::Mark(Marked::Value(_)) => false,
+        };
+        Ok(portable.then_some(Summary { by, reads_measure }))
+    }
+}
+
+/// The function an instruction calls, where it calls one.
+fn called(instruction: &IrInstruction) -> Option<u32> {
+    match instruction {
+        IrInstruction::Analysis(
+            IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. },
+        ) => Some(call.callee.0),
+        _ => None,
+    }
+}
+
+/// Whether the type of a constant, or of a part of it, has a measure
+/// [TYPE-12]: an array's does.
+fn has_measure(value: &CheckedValue) -> bool {
+    match value {
+        CheckedValue::Array { .. } => true,
+        CheckedValue::Struct { fields, .. } => fields.iter().any(has_measure),
+        _ => value.ty().measured().is_some(),
     }
 }
 
@@ -186,14 +236,14 @@ pub(crate) fn accumulating(
                         tags.insert((met.point, met.index), Accumulation::Mark(marked));
                     }
                 }
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }) => {
-                    if let (Some(summaries), Some(argument)) = (summaries.as_deref_mut(), met.access.argument)
-                        && let Some(row) = summaries.summary(call.callee.0, argument as usize)?
+                _ => {
+                    if let (Some(callee), Some(summaries), Some(argument)) =
+                        (called(instruction), summaries.as_deref_mut(), met.access.argument)
+                        && let Some(summary) = summaries.summary(callee, argument as usize)?
                     {
-                        tags.insert((met.point, met.index), Accumulation::Row(row));
+                        tags.insert((met.point, met.index), summary.by);
                     }
                 }
-                _ => {}
             }
         }
         for met in member {
@@ -327,52 +377,68 @@ fn literal<'s>(state: &'s State<'_>, value: IrValueId) -> Option<&'s CheckedValu
 }
 
 /// What a mark of the storage-free `value` writes, by value equality
-/// [EXEC-1]: a scalar constant by its type and bits, whether a literal or a
-/// const item spells it; a literal of another kind by the first literal of
-/// the form with its value; any other value by itself.
+/// [EXEC-1]: a constant by its checked value, whether a literal, a const item
+/// or a struct of constants spells it; a literal that is no constant by the
+/// first literal of the form with its value; any other value by itself.
 fn marked(state: &mut State<'_>, value: ValueId) -> Result<Marked, StateFailure> {
-    let checked_scalar = |checked: &CheckedValue| match *checked {
-        CheckedValue::Unit => Some((CheckedType::Unit, 0)),
-        CheckedValue::Bool(value) => Some((CheckedType::Bool, u64::from(value))),
-        CheckedValue::Integer { ty, bits } => Some((CheckedType::Integer(ty), bits)),
-        CheckedValue::Float { ty, bits } => Some((CheckedType::Float(ty), bits)),
-        _ => None,
+    if let Some(constant) = constant(state, value) {
+        return Ok(Marked::Constant(constant));
+    }
+    let Node::Opaque(defined) = *state.node(value) else {
+        return Ok(Marked::Value(value));
     };
-    let scalar = match state.node(value).clone() {
-        Node::Operation { row, operands } if operands.is_empty() => match state.operation_row(row).cloned() {
-            Some(IrOperation::Constant(constant)) => match constant {
-                IrConstant::Unit => Some((CheckedType::Unit, 0)),
-                IrConstant::Bool(value) => Some((CheckedType::Bool, u64::from(value))),
-                IrConstant::Integer { ty, bits } | IrConstant::Float { ty, bits } => {
-                    checked_type(state, ty).map(|ty| (ty, bits))
-                }
-            },
+    let Some(checked) = literal(state, defined).cloned() else {
+        return Ok(Marked::Value(value));
+    };
+    let first = state.form().blocks.iter().find_map(|block| {
+        block.instructions.iter().find_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Literal { result, value }) if *value == checked => {
+                Some(*result)
+            }
             _ => None,
+        })
+    });
+    Ok(Marked::Value(state.class(first.unwrap_or(defined))?))
+}
+
+/// The constant `value` is, where every function of the inventory reads it as
+/// one value: a value that names a const generic or a type parameter's
+/// identity is its instance's.
+fn constant(state: &State<'_>, value: ValueId) -> Option<CheckedValue> {
+    fn fixed(value: &CheckedValue) -> bool {
+        match value {
+            CheckedValue::ConstGeneric { .. } | CheckedValue::NumericIdentity { .. } => false,
+            CheckedValue::Array { elements: values, .. } | CheckedValue::Struct { fields: values, .. } => {
+                values.iter().all(fixed)
+            }
+            CheckedValue::Unit | CheckedValue::Bool(_) | CheckedValue::Integer { .. } | CheckedValue::Float { .. } => true,
+        }
+    }
+    let checked = match state.node(value) {
+        Node::Operation { row, operands } if operands.is_empty() => match state.operation_row(*row)? {
+            IrOperation::Constant(constant) => match *constant {
+                IrConstant::Unit => CheckedValue::Unit,
+                IrConstant::Bool(value) => CheckedValue::Bool(value),
+                IrConstant::Integer { ty, bits } | IrConstant::Float { ty, bits } => match checked_type(state, ty)? {
+                    CheckedType::Integer(ty) => CheckedValue::Integer { ty, bits },
+                    CheckedType::Float(ty) => CheckedValue::Float { ty, bits },
+                    _ => return None,
+                },
+            },
+            _ => return None,
         },
         Node::NamedConst(_) => match state.declared_values(value).as_deref() {
-            Some([declared]) => checked_scalar(declared),
-            _ => None,
+            Some([declared]) => (*declared).clone(),
+            _ => return None,
         },
-        Node::Opaque(defined) => {
-            let Some(checked) = literal(state, defined).cloned() else {
-                return Ok(Marked::Value(value));
-            };
-            if let Some(scalar) = checked_scalar(&checked) {
-                return Ok(Marked::Scalar(scalar.0, scalar.1));
-            }
-            let first = state.form().blocks.iter().find_map(|block| {
-                block.instructions.iter().find_map(|instruction| match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Literal { result, value }) if *value == checked => {
-                        Some(*result)
-                    }
-                    _ => None,
-                })
-            });
-            return Ok(Marked::Value(state.class(first.unwrap_or(defined))?));
-        }
-        _ => None,
+        Node::Opaque(defined) => literal(state, *defined)?.clone(),
+        Node::Construct { variant: None, fields, .. } => CheckedValue::Struct {
+            ty: state.type_of(value)?,
+            fields: fields.iter().map(|field| constant(state, *field)).collect::<Option<Vec<_>>>()?,
+        },
+        _ => return None,
     };
-    Ok(scalar.map_or(Marked::Value(value), |(ty, bits)| Marked::Scalar(ty, bits)))
+    fixed(&checked).then_some(checked)
 }
 
 /// The checked type the type of a row names, where it names one.

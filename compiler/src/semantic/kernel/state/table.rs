@@ -728,6 +728,16 @@ impl State<'_> {
                 continue;
             }
             let below = match meet {
+                // A page count changes with the length's word and is not the
+                // length written there [TYPE-12]: the row gives it no value.
+                Meet::Equal
+                    if matches!(
+                        (read.last(), place.last()),
+                        (Some(Step::Measure(read)), Some(Step::Measure(written))) if read != written
+                    ) =>
+                {
+                    None
+                }
                 Meet::Equal => Some(read.len()),
                 Meet::Below(position) => Some(position),
                 Meet::Prefix | Meet::Stop => None,
