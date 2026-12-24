@@ -14,8 +14,8 @@ root that holds each, but for what the call writes. Production by production:
 * a `let` of a result list, which binds each result once the call has
   returned them;
 * a `let` that propagates an outcome [ERR-3]: an edge that binds a success's
-  payload, and one for a failure where the return it makes goes on to another
-  point (`leavesVia`), from the point that has the operand's value;
+  payload, and one for a failure, which makes the value the function returns,
+  from the point that has the operand's value;
 * a `let` that takes a value apart, each field read and bound [OWN-13];
 * a `let` whose initializer is a conditional or a `match`, with that form's
   edges, and each delivery to it from inside, which binds the initializer's
@@ -30,7 +30,8 @@ root that holds each, but for what the call writes. Production by production:
 * a `return` of one value or of a list, with the join of the calls the
   activation started as whole statements (phase 9, or phase 14 where the
   return is out of an atomic block) and the consumption of each value it
-  releases;
+  releases. Where the row ends the activation, its edge goes to no point of
+  the machine and says which value the activation returns (`SymEdge.exit`);
 * a conditional's two edges and a `match`'s one edge for each arm, only where
   every arm gives one, which establishes the payload binders of its arm. An
   arm labelled by a const gives one where the const's value is known;
@@ -62,6 +63,13 @@ structure SymCall (σ : StateSetting) where
   info : CallInfo σ
   after : List (Act σ)
 
+/-- What an edge that ends its activation returns: the name of the returned
+value, which the acts of the statement's edges made, and the variants it may
+hold [REL-6]. -/
+structure SymExit where
+  value : String
+  info : ExitInfo
+
 /-- An edge of a row: from a point to the point it goes to, with what the
 walk to it passes, its acts, the call it makes, and each value of its own it
 makes but a call's result, with the root whose place holds that value once
@@ -78,6 +86,9 @@ structure SymEdge (σ : StateSetting) where
   /-- The call the edge starts [WAIT-3]: the acts that evaluate its
   arguments, and what it is given. -/
   start : Option (List (Act σ) × CallInfo σ) := none
+  /-- Where the row ends the activation, what it returns. Such an edge goes to
+  no point of the machine, and `dst` is its source. -/
+  exit : Option SymExit := none
 
 -- spec STATE-3 c439e6559372cdb0
 /-- The edge from `pt` to where `q` goes, if anywhere: its acts or its call,
@@ -272,8 +283,61 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
         if p == 4 then (releasedRoots prm pt (pointScopeBy posInfo f pt.pos pt.phase)).map fun r =>
           .write r [] .consumed (nm s!"{r} released")
         else [])
+  -- What a propagation does with the outcome `v` [ERR-3]: a success's
+  -- payload, read while a root of its own holds the outcome, is bound; a
+  -- failure is known to be one, and its payload makes the value of the
+  -- function's own result type that the activation returns.
+  let outcome := binderName "%outcome" pt.pos
+  let outcomeArms := [ArmPattern.variant "Ok", ArmPattern.variant "Err"]
+  let succeeded := fun (v : String) =>
+    (bindsAfter s).flatMap fun x =>
+      [Act.arm (σ := σ) v outcomeArms 0 (nm "success"), .declare outcome outcome v (nm "outcome"),
+       .read (nm "payload") outcome [.payload "Ok" "value"], .declare x (binderName x pt.pos) (nm "payload") (nm "version"),
+       .leave outcome]
+  let resultTy : Option σ.Ty := (sp.declared f.name).map (·.resultTy)
+  let failure : Option (σ.Ty × Nat) := do
+    let ty ← resultTy
+    let k ← indexIn "Err" (← σ.variants ty)
+    return (ty, k)
+  let failed := fun (v : String) =>
+    Act.arm (σ := σ) v outcomeArms 1 (nm "failure") ::
+      match failure with
+      | some (ty, k) =>
+        [.declare outcome outcome v (nm "failed outcome"), .read (nm "error") outcome [.payload "Err" "error"], .leave outcome,
+          .construct (nm0 "failed") k [(.payload "Err" "error", nm "error")] ty]
+      | none => []
+  -- The value the statement's activation returns, by the name its first
+  -- edge gives it at phase 0: a call's result or an object, an expression's
+  -- value, a result list's values as one value, whose fields are the
+  -- function's results, or the failure a propagation passes on.
+  let exitValue : Option SymExit :=
+    if s.prod == "return_stmt" then
+      match s.kids.filter (·.prod == "expr") with
+      | [e] =>
+        let named := (declaredCall? prm sp src e).isSome || (objectOf prm src e).isSome
+        let variant := match e.kids with
+          | [.node "call" ck] =>
+            match resolveCall prm src (.node "call" ck) with
+            | .construction tag _ => some [tag]
+            | _ => none
+          | _ => none
+        some { value := nm0 (if named then "result" else "value"), info := { mayHold := variant } }
+      | _ => resultTy.map fun _ => { value := nm0 "values", info := { mayHold := none } }
+    else if (propagated? s).isSome then failure.map fun (_, k) => { value := nm0 "failed", info := .propagated k }
+    else none
+  -- The edge that ends the activation: no root leaves scope on it, since a
+  -- postcondition is read in the state it reaches [REL-3].
+  let ending := fun (k : Nat) (acts : List (Act σ)) (call : Option (SymCall σ)) =>
+    exitValue.toList.map fun x => ({ src := pt, k, dst := pt, passed := [], acts, call, exit := some x } : SymEdge σ)
   let returning := fun (k : Nat) (acts : List (Act σ)) =>
-    returned.flatMap fun (q, rest) => edge k (some q) (acts ++ rest) none []
+    if returned.isEmpty then ending k acts none
+    else returned.flatMap fun (q, rest) => edge k (some q) (acts ++ rest) none []
+  let returningCall := fun (k : Nat) (dc : DeclaredCall σ) (after : List (Act σ)) =>
+    if returned.isEmpty then
+      match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
+      | some (acts, info) => ending k acts (some { info, after })
+      | none => []
+    else returned.flatMap fun (q, rest) => callEdge k (some q) dc (after ++ rest) none
   -- An object's creation or a further handle, a value of its own named
   -- `name`, which the root `holder` holds once the edge is taken.
   let objectEdge := fun (q : Option Arrival) (e : Tree) (name holder : String) (after : List (Act σ)) =>
@@ -289,17 +353,6 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     match startCall prm sp src rd fuel e nm (nm "result") (nm "call") with
     | some (acts, info) => (edge 0 q acts none []).map ({ · with start := some (acts, info) })
     | none => []
-  -- What a propagation does with the outcome `v` [ERR-3]: a success's
-  -- payload, read while a root of its own holds the outcome, is bound; a
-  -- failure is known to be one.
-  let outcome := binderName "%outcome" pt.pos
-  let outcomeArms := [ArmPattern.variant "Ok", ArmPattern.variant "Err"]
-  let succeeded := fun (v : String) =>
-    (bindsAfter s).flatMap fun x =>
-      [Act.arm (σ := σ) v outcomeArms 0 (nm "success"), .declare outcome outcome v (nm "outcome"),
-       .read (nm "payload") outcome [.payload "Ok" "value"], .declare x (binderName x pt.pos) (nm "payload") (nm "version"),
-       .leave outcome]
-  let failed := fun (v : String) => [Act.arm (σ := σ) v outcomeArms 1 (nm "failure")]
   -- The bindings of a result list, each result read while a root of its own
   -- holds what the call returned, whose fields are the callee's results.
   let listed : Option (List (Act σ)) := do
@@ -323,6 +376,8 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | _, _ => none
   let form := (valueForm? s).getD s
   match (testKind? s).getD s.prod, pt.phase with
+  -- The release that ends the activation returns the value [STOR-3].
+  | _, 4 => ending 0 [] none
   | _, 5 =>
     -- The join point binds the starting call's result, a value of its own.
     match site with
@@ -396,8 +451,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       | some dc =>
         if dc.enters then callEdge 0 again dc [] none
         else
-          callEdge 0 next dc (succeeded (nm0 "result")) none ++
-            returned.flatMap fun (q, rest) => callEdge 1 (some q) dc (failed (nm0 "result") ++ rest) none
+          callEdge 0 next dc (succeeded (nm0 "result")) none ++ returningCall 1 dc (failed (nm0 "result"))
       | none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") e with
         | some (acts, v) => edge 0 next (acts ++ succeeded v) none [] ++ returning 1 (acts ++ failed v)
@@ -498,16 +552,20 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       match declaredCall? prm sp src e, objectOf prm src e with
       | some dc, _ =>
         if dc.enters then callEdge 0 again dc [] none
-        else returned.flatMap fun (q, rest) => callEdge 0 (some q) dc rest none
+        else returningCall 0 dc []
       | none, some _ => objectEdge again e (nm0 "result") "%result" []
       | none, none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") e with
         | some (acts, _) => returning 0 acts
         | none => []
     | es =>
-      -- A result list, its values in order.
+      -- A result list, its values in order, then the one value the row
+      -- returns, whose fields are the function's results (`packResults`).
       match es.zipIdx.mapM fun (e, i) => exprActs prm sp src rd σ.truth fuel (nm s!"value {i}") e with
-      | some parts => returning 0 (parts.flatMap (·.1))
+      | some parts =>
+        let packed : List (Act σ) := resultTy.toList.map fun ty =>
+          .construct (nm "values") 0 ((f.results.zip parts).map fun (r, _, v) => (.field r, v)) ty
+        returning 0 (parts.flatMap (·.1) ++ packed)
       | none => []
   | "return_stmt", 1 => returning 0 []
   | "if_stmt", 0 =>

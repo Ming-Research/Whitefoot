@@ -1,16 +1,16 @@
+import Fixtures.DeclaredPlaces
 import Whitefoot.FirstCaseDivisionFacts
 import Whitefoot.StateAcceptance
 
 /-!
-# An operation in the value of a return
+# What a return that ends its activation makes
 
-A return that releases nothing and joins nothing ends its activation at once,
-so `returning` gives it no edge, and the acts that evaluate its value stand
-nowhere in the symbolic code. The division of `return a / b;` is therefore in
-no edge, start or call, and no check of the code says so, while the division
-of a `let` before the return is on that statement's edge. A judgment that
-reads the obligations of a source off its symbolic code [OP-17] has to be
-given a return's acts as well.
+A return that releases nothing and joins nothing ends its activation at
+once, so its row goes to no point of the machine. Its value is still made of
+operations and calls, each of which owes what it owes anywhere else [OP-17,
+REL-6], and the function's postconditions are read of it [REL-3]. The
+symbolic code therefore gives the end a point of its own
+(`SrcCode.exits`), and `incompleteFlow` names a return whose end is missing.
 -/
 
 namespace ReturnedOperationsProbe
@@ -52,7 +52,64 @@ def stuck (src : Source) : Bool :=
 
 #guard stuck returned && stuck bound
 #guard divisions bound == 1
-#guard divisions returned == 0
+#guard divisions returned == 1
 #guard flow returned == [] && flow bound == []
+
+/-- The division's return, and the points `incompleteFlow` names once the end
+there has no point. -/
+def returnPoint : SourcePt := { fn := "half", pos := [0] }
+
+#guard
+  let c := sym returned
+  let gone := (c.exits.filter (·.arrive.src == returnPoint)).map (·.point)
+  gone.length == 1 &&
+    incompleteFlow firstCaseParams returned { c with table := c.table.filter fun (q, _) => !gone.contains q }
+      (statesOf c firstCaseDerives) == [returnPoint]
+
+/-! ## A returned operation whose declaration has a requirement -/
+
+/-- `exit_status` with the requirement `code <= most`, the rest of its
+declaration as it is. -/
+def statusUpTo (most : Int) (src : Source) : SourceStateParams firstCaseStateSetting :=
+  let sp := stateParamsOf firstCaseParams src
+  { sp with declared := fun name =>
+      if name == "std::process::exit_status" then
+        (sp.declared name).map fun d =>
+          { d with contract := { d.contract with requires := [.rel (.cmp .le (.name "code") (.lit 8 false most))] } }
+      else sp.declared name }
+
+/-- The call stands before the end, and its requirement is judged: derived
+where the argument 0 meets it, rejected where it does not. -/
+def returnedCall (most : Int) : Bool × Nat :=
+  let c := srcCode firstCaseParams (statusUpTo most bound) bound
+  let ends := (c.exits.filter (·.arrive.src.fn == "main")).map fun x => (c.table.lookup x.point, x.arrive.called)
+  (ends.length == 1 && (ends.all fun
+      | (some (.step p _), some q) => p == q && c.continuations.any fun (s, _, info) =>
+          s == { fn := "main", pos := [1] } && info.callee == "std::process::exit_status"
+      | _ => false) &&
+    missingCalls firstCaseParams (statusUpTo most bound) bound c == [] &&
+    unformedCalls c (statesOf c firstCaseDerives) == [],
+   (callRejections c firstCaseDerives).length)
+
+#guard returnedCall 3 == (true, 0)
+#guard returnedCall (-1) == (true, 1)
+
+/-! ## A returned result list -/
+
+open DeclaredPlaces Fixture in
+/-- The value the end of `halves` holds is the one its row returns. -/
+def listReturned : Bool :=
+  (treeOf (program "fn halves(n: u64) -> (a: u64, b: u64) pure {\n  return 5_u64, 4_u64;\n}\n\n"
+      ["  let (a, b) = halves(n: 6_u64);"])).any fun tree =>
+    let c := symOf tree
+    let v : SValuation := { base := fun _ => none, own := fun _ => none, took := fun _ => none, place := fun _ => none }
+    let int := fun (z : Int) => Owned.int 64 false z
+    match c.exits.filter (·.arrive.src.fn == "halves") with
+    | [x] => (Kernel.stateAt c srcDerives x.point).any fun st =>
+        sameHeld (contentIn (evalAll _ v st) (st.canon x.value)) (some (.owned (packResults [int 5, int 4]))) &&
+          !sameHeld (contentIn (evalAll _ v st) (st.canon x.value)) (some (.owned (packResults [int 4, int 5])))
+    | _ => false
+
+#guard listReturned
 
 end ReturnedOperationsProbe

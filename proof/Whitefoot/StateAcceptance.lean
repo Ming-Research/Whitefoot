@@ -33,9 +33,11 @@ value at `testPhase`. A propagation, from the point that has its operand's
 value, needs the edge of a success, and that of a failure where the return
 the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
 it goes on too, or where its expression enters a function or makes an object
-first, as does the join of the calls its activation started (phase 9). The
-release that ends an activation (phase 4) has none, and every other point
-must continue. -/
+first, as does the join of the calls its activation started (phase 9). Where
+one of these ends the activation, and at the release that ends one (phase 4),
+the end has to be listed among the code's (`SrcCode.exits`) with its point in
+the table, since the returned value and what it is made of are judged there.
+Every other point must continue. -/
 def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
     List SourcePt :=
   let entered := (src.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups
@@ -53,21 +55,25 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
         let own := if p.phase == afterPartMove then 0 else p.phase
         let ends := p.phase == 0 && (partMove? scope stmt).isSome
         let goesOn := (leavesVia prm f { p with phase := own }).isSome
-        let outcomes : Option (List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
-          | _, 4 => some []
-          | _, 9 => some (if goesOn then [0] else [])
-          | "for_stmt", 2 => some [0, 1]
-          | "if_stmt", _ => if tests then some [0, 1] else none
-          | "match_stmt", _ => if tests then some (List.range (armsOf stmt).length) else none
+        -- The edges a point needs, and the ends of its activation.
+        let outcomes : Option (List Nat × List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
+          | _, 4 => some ([], [0])
+          | _, 9 => some (if goesOn then ([0], []) else ([], [0]))
+          | "for_stmt", 2 => some ([0, 1], [])
+          | "if_stmt", _ => if tests then some ([0, 1], []) else none
+          | "match_stmt", _ => if tests then some (List.range (armsOf stmt).length, []) else none
           | "let_stmt", _ => (propagated? stmt).bind fun e =>
-              if p.phase != valuePhase prm src scope stmt (some e) then none else some (if goesOn then [0, 1] else [0])
+              if p.phase != valuePhase prm src scope stmt (some e) then none
+              else some (if goesOn then ([0, 1], []) else ([0], [1]))
           | "return_stmt", _ =>
               let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
                 (callOf prm src e).isSome || (objectOf prm src e).isSome
-              if ends then none else some (if goesOn || first then [0] else [])
+              if ends then none else some (if goesOn || first then ([0], []) else ([], [0]))
           | _, _ => none
         match outcomes with
-        | some ks => !(ks.all fun k => edges.any (·.choice == some k))
+        | some (ks, exits) => !(ks.all fun k => edges.any (·.choice == some k)) ||
+            !(exits.all fun k => c.exits.any fun x =>
+              x.arrive.src == p && x.arrive.choice == some k && c.table.any (·.1 == x.point))
         | none => edges.isEmpty
 
 /-- Every continuation of a symbolic code, in the code's order: its point, the
@@ -114,14 +120,16 @@ def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c
     pending.erase ({ p with phase := if p.phase == afterPartMove then 0 else p.phase }, info.callee)) written
 
 /-- Check the source projection against the targets that `callReadMap`
-actually writes [CALL-6, STATE-3]. Each outgoing edge must record the write,
+actually writes [CALL-6, STATE-3]. Each outgoing edge, one that ends the
+activation among them, must record the write,
 whose roots the arrival finds by the reference's value (`writtenRoots`), one
 root for each of its targets. A write of a selection is not recorded. -/
 private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : CallInfo σ) : Bool :=
   let writes := callWrites σ info st.canon
   if writes.isEmpty then true
   else
-    let edges := c.arrivals.flatMap fun (key, es) => if SPt.of key.1 == p then es else []
+    let edges := (c.arrivals.flatMap fun (key, es) => if SPt.of key.1 == p then es else []) ++
+      (c.exits.map (·.arrive)).filter fun e => SPt.of e.src == p
     !edges.isEmpty && writes.zipIdx.all fun ((ref, row), i) =>
       let targets := st.targetsOf st.nodes.length ref
       row.selection == .whole && !targets.isEmpty &&
