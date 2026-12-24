@@ -271,8 +271,8 @@ pub(crate) struct HostCells {
     /// The module below `std`.
     pub(crate) module: String,
     pub(crate) name: String,
-    pub(crate) changes: bool,
-    pub(crate) settles: bool,
+    pub(crate) changes: Changes,
+    pub(crate) settles: Settles,
 }
 
 /// The type property table, appendix B's row and the facts of the
@@ -913,7 +913,7 @@ impl<V: Types> Resolver<'_, V> {
         let (kind, row) = self.described(ty)?;
         Some(row.cells.changes.iter().any(|changes| match changes {
             Changes::Yes => true,
-            Changes::ByHostTable => self.host_cells_of(&kind).is_some_and(|cells| cells.changes),
+            Changes::ByHostTable => self.host_cells_of(&kind).is_some_and(|cells| cells.changes == Changes::Yes),
             _ => false,
         }))
     }
@@ -924,7 +924,7 @@ impl<V: Types> Resolver<'_, V> {
         let (kind, row) = self.described(ty)?;
         Some(row.cells.settles.iter().any(|settles| match settles {
             Settles::Yes => true,
-            Settles::ByHostTable => self.host_cells_of(&kind).is_some_and(|cells| cells.settles),
+            Settles::ByHostTable => self.host_cells_of(&kind).is_some_and(|cells| cells.settles == Settles::Yes),
             _ => false,
         }))
     }

@@ -298,6 +298,8 @@ pub(crate) fn generate(spec: &str, appendix: &str) -> Result<String, Vec<String>
     }
     out.push_str("        ],\n        host_cells: vec![\n");
     for (module, name, changes, settles) in host_cells {
+        let changes = if changes { "Changes::Yes" } else { "Changes::No" };
+        let settles = if settles { "Settles::Yes" } else { "Settles::No" };
         let _ = writeln!(
             out,
             "            HostCells {{ module: {module:?}.to_owned(), name: {name:?}.to_owned(), changes: {changes}, settles: {settles} }},"

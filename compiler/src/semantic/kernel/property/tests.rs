@@ -1,7 +1,7 @@
 use super::source::generate;
 use super::{
-    Capacity, Declared, Form, Kind, Layout, Measure, Modifiers, Place, PreludeStruct,
-    ReferenceOrigin, Resolver, Subscript, TABLE, Types,
+    Capacity, Changes, Declared, Form, Kind, Layout, Measure, Modifiers, Place, PreludeStruct,
+    ReferenceOrigin, Resolver, Settles, Subscript, TABLE, Types,
 };
 
 const CORE: &str = include_str!("../../../../../spec/next/kernel-spec.md");
@@ -85,13 +85,13 @@ fn the_built_table_is_the_drafts() {
     let changing = TABLE
         .host_cells
         .iter()
-        .filter(|cells| cells.changes)
+        .filter(|cells| cells.changes == Changes::Yes)
         .map(|cells| format!("{}::{}", cells.module, cells.name))
         .collect::<Vec<_>>();
     let settling = TABLE
         .host_cells
         .iter()
-        .filter(|cells| cells.settles)
+        .filter(|cells| cells.settles == Settles::Yes)
         .map(|cells| format!("{}::{}", cells.module, cells.name))
         .collect::<Vec<_>>();
     assert_eq!(settling, ["time::CancelState"]);

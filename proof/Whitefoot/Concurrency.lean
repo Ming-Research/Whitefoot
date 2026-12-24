@@ -1226,8 +1226,8 @@ structure Env.Within (env' env : Env) : Prop where
   maps : env'.inputs.maps = env.inputs.maps
 
 /-- The premises of the members hold at every machine of every execution that
-takes no more sites than `env` does, whatever its orders (`Env.Within`): of
-the execution at hand, of the one that overlaps nothing, and of those that
+takes no more sites than `env` does, whatever its orders (`Env.Within`), and
+no strand is stuck there: of the execution at hand, of the one that overlaps nothing, and of those that
 take only the sites up to one level of nesting, which the proof that a taken
 execution gives the in-order result passes through. The statements that say
 so take it: `PermissionKeepsInOrder`, `HostEffectsFollowSharedState`,
@@ -1235,6 +1235,12 @@ so take it: `PermissionKeepsInOrder`, `HostEffectsFollowSharedState`,
 races does not: `ChapterTwelveRaceFree` takes the facts of the execution at
 hand alone, so part L14's induction on an execution needs no fact of another
 one.
+
+That no strand is stuck is what the safety theorem concludes of each of these
+executions (`SafeRunsUnderEnv`), and no proof of safety takes these facts. A
+member can write a reference into its copy, a whole binding, where in order the
+cell is a part of a value and holds none, so only the execution in order is
+stuck (`Fixtures/NestingLevels.lean`, `refInCell`).
 
 The views and what their places stand for are those of the machine reached.
 `Views` names a site by the origin that reaches it and how many it reached
@@ -1244,7 +1250,8 @@ a key need not fit every execution (`Fixtures/ConcurrencyCounterexamples.lean`,
 `orderedSite`). -/
 def ChoiceFaithful (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) : Prop :=
   ∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m →
-    ∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m
+    (∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m) ∧
+      ∀ s why, stepStrand c env' m s ≠ .stop (.stuck why)
 
 /-- What the rearrangement of an execution takes of the handles at a machine
 it reaches, besides `MemberFacts`. The first field is the premise the overlap
@@ -1599,8 +1606,8 @@ def StartedStrandIsolated : Prop :=
       x ≠ [] → IsContext m x → e ∈ m.trace.toList → e.kind = .access a →
       a.place.root = .binding (y, n) name → (x <+: e.strand ↔ x <+: y)
 
--- spec SHARE-3 277f656123a3f1c4
--- spec SHARE-3 c8584a74286c051b
+-- spec SHARE-3 e21f139e01feccd2
+-- spec SHARE-3 58ab9b2c85edb0e3
 /-- [SHARE-3]: no two strands hold one object at once, so a statement's guard
 and block execute with exclusive access to its object's state; and two
 strands that have not completed reach that state only within one statement:
@@ -1618,7 +1625,7 @@ def AtomicExclusive : Prop :=
 def stepEvents {P : Type} (m m' : Machine P) : List Event :=
   m'.trace.toList.drop m.trace.size
 
--- spec SHARE-3 277f656123a3f1c4
+-- spec SHARE-3 e21f139e01feccd2
 /-- [SHARE-3]: a statement takes effect at a step at which its guard is true,
 on its object's state then and on the value each of its reads of a one-word
 cell observed, every read made before; a source's guard reads no such cell
@@ -1631,7 +1638,7 @@ def GuardHoldsAtEffect : Prop :=
       m.strand? s = some st ∧ st.mode = .atomic o h seen next ∧ seen.length = h.words.length ∧
       evalTest [o] (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)
 
--- spec SHARE-3 59f67006ee97ef9e
+-- spec SHARE-3 5a52cd7654cdbef6
 /-- [SHARE-3]: a strand that waits at a false guard, every word its guard
 read having the claims it had when read, keeps waiting across a step of
 another source, another strand or the host, that writes no place its guard's
@@ -1659,7 +1666,7 @@ def GuardChangesOnlyByWrites : Prop :=
     stepStrand c env m' s = .stop (.waits (.atomic o))
 
 -- spec SHARE-1 00eb04b496506146
--- spec SHARE-2 0949f363800acf0b
+-- spec SHARE-2 18ef00b7a68701b6
 /-- [SHARE-1, SHARE-2]: a strand executing a statement on a read-only handle,
 or a member of a site in such a statement's block, makes no step that writes,
 replaces, exchanges or consumes its object's state while the object lives: a

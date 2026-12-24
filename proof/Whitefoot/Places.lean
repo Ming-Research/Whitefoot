@@ -23,7 +23,7 @@ inductive WinPart where
   | free
   deriving DecidableEq, Repr
 
--- spec OWN-7 e489f4b2654d140f
+-- spec OWN-7 af188ed4b4698ee3
 /-- The root of a place: a binding of the body, a reference parameter's
 target as the callee sees it, a named constant, or the state of the object an
 atomic statement holds, named by the statement's binding, whose path is that

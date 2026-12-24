@@ -477,43 +477,7 @@ impl Judging<'_, '_, '_> {
             discharged,
             refuted: false,
             contradictory: proof.is_some_and(|proof| proof.route == Some(ProofRoute::Contradiction)),
-            residual: (!discharged).then(|| {
-                let form = match separation.positions.first() {
-                    Some(CheckedCallSeparationPositions::Live(_))
-                        if separation.occasion == CheckedSeparationOccasion::WindowBound =>
-                    {
-                        SeparationForm::INDEX_BELOW_LENGTH
-                    }
-                    Some(CheckedCallSeparationPositions::RangeWithinLength(_))
-                        if separation.occasion == CheckedSeparationOccasion::WindowBound =>
-                    {
-                        SeparationForm::END_AT_OR_BELOW_LENGTH
-                    }
-                    Some(CheckedCallSeparationPositions::PageWithinLength(_))
-                        if separation.occasion == CheckedSeparationOccasion::WindowBound =>
-                    {
-                        SeparationForm::FORMATION_LENGTH_AT_OR_BELOW_LENGTH
-                    }
-                    Some(CheckedCallSeparationPositions::Indices(..)) => {
-                        SeparationForm::DISTINCT_INDICES
-                    }
-                    Some(CheckedCallSeparationPositions::Ranges(..)) => SeparationForm::RANGES,
-                    Some(CheckedCallSeparationPositions::Live(..)) => {
-                        SeparationForm::INDEX_AND_WINDOW
-                    }
-                    Some(CheckedCallSeparationPositions::IndexOutsideRange(..)) => {
-                        SeparationForm::INDEX_OUTSIDE_RANGE
-                    }
-                    Some(CheckedCallSeparationPositions::RangeWithinLength(..)) => {
-                        SeparationForm::RANGE_WITHIN_LENGTH
-                    }
-                    Some(CheckedCallSeparationPositions::PageWithinLength(..)) => {
-                        SeparationForm::PAGE_WITHIN_LENGTH
-                    }
-                    None => unreachable!("checker hands off at least one position candidate"),
-                };
-                form.render(&separation.left_spelling, &separation.right_spelling)
-            }),
+            residual: (!discharged).then(|| separation_residual(separation)),
             overlap_targets: Some((
                 separation.left_spelling.clone(),
                 separation.right_spelling.clone(),
@@ -2306,4 +2270,53 @@ pub(super) struct IndexTerms {
     pub(super) offset: Option<TermId>,
     pub(super) length: Option<TermId>,
     pub(super) residual: Option<String>,
+}
+
+/// What is not proved of the two paths of `separation`, as its rejection
+/// says it.
+fn separation_residual(
+    separation: &super::super::super::model::CheckedCallSeparation,
+) -> String {
+    separation_form(separation).render(&separation.left_spelling, &separation.right_spelling)
+}
+
+/// The question the first position of `separation` poses.
+pub(crate) fn separation_form(
+    separation: &super::super::super::model::CheckedCallSeparation,
+) -> SeparationForm {
+    use super::super::super::model::CheckedCallSeparationPositions;
+    match separation.positions.first() {
+        Some(CheckedCallSeparationPositions::Live(_))
+            if separation.occasion == CheckedSeparationOccasion::WindowBound =>
+        {
+            SeparationForm::INDEX_BELOW_LENGTH
+        }
+        Some(CheckedCallSeparationPositions::RangeWithinLength(_))
+            if separation.occasion == CheckedSeparationOccasion::WindowBound =>
+        {
+            SeparationForm::END_AT_OR_BELOW_LENGTH
+        }
+        Some(CheckedCallSeparationPositions::PageWithinLength(_))
+            if separation.occasion == CheckedSeparationOccasion::WindowBound =>
+        {
+            SeparationForm::FORMATION_LENGTH_AT_OR_BELOW_LENGTH
+        }
+        Some(CheckedCallSeparationPositions::Indices(..)) => {
+            SeparationForm::DISTINCT_INDICES
+        }
+        Some(CheckedCallSeparationPositions::Ranges(..)) => SeparationForm::RANGES,
+        Some(CheckedCallSeparationPositions::Live(..)) => {
+            SeparationForm::INDEX_AND_WINDOW
+        }
+        Some(CheckedCallSeparationPositions::IndexOutsideRange(..)) => {
+            SeparationForm::INDEX_OUTSIDE_RANGE
+        }
+        Some(CheckedCallSeparationPositions::RangeWithinLength(..)) => {
+            SeparationForm::RANGE_WITHIN_LENGTH
+        }
+        Some(CheckedCallSeparationPositions::PageWithinLength(..)) => {
+            SeparationForm::PAGE_WITHIN_LENGTH
+        }
+        None => unreachable!("checker hands off at least one position candidate"),
+    }
 }

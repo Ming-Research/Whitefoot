@@ -1204,6 +1204,25 @@ def atomicNaming (rhs : String) : String := textOf [
   "  return std::process::exit_status(code: seen);",
   "}"]
 
+/-- A program whose atomic statement names `cells` handles of one made object,
+its block reading the first `read` of its bindings. -/
+def atomicNamingSeveral (cells read : Nat) : String := textOf ([
+  "fn main() -> status: std::process::ExitStatus pure waits {",
+  "  let cell = shared_new::<u8>(value: 0_u8);",
+  "  let seen = 0_u8;",
+  "  atomic " ++ ", ".intercalate ((List.range cells).map fun i => s!"v{i} = &cell") ++ " {"] ++
+  (List.range read).map (fun i => s!"    set seen = v{i}^;") ++ [
+  "  }",
+  "  return std::process::exit_status(code: seen);",
+  "}"])
+
+/-- Typing that takes every handle but a statement's first for a read-only
+handle of a state that settles once. -/
+def besideSettled : SourceTyping :=
+  { viewTyping with
+    handle := fun _ _ i => if i == 0 then .shared else .sharedRead
+    settles := fun _ _ i => i != 0 }
+
 /-- A program whose atomic statement's guard calls `is_set` on the state's
 value. -/
 def guardCalling : String := textOf [
@@ -1258,6 +1277,10 @@ def viewCases : List (String × String × SourceTyping × List String) := [
     { viewTyping with reachesCell := (· == ["is_set"]) }, ["SHARE-2"]),
   ("an atomic block that names its binding", atomicNaming "value^", viewTyping, []),
   ("an atomic block that names no binding of its statement", atomicNaming "1_u8", viewTyping, ["SHARE-2"]),
+  ("an atomic statement naming an object beside two settled states", atomicNamingSeveral 3 3, besideSettled, []),
+  ("an atomic statement leaving a settled state's binding unnamed", atomicNamingSeveral 3 2, besideSettled,
+    ["SHARE-2"]),
+  ("an atomic statement naming two ordinary objects", atomicNamingSeveral 2 2, viewTyping, ["SHARE-2"]),
   ("a starting call assigned by set", spawnInSet, viewTyping, ["WAIT-3"]),
   ("a starting call delivered by give", spawnInGive, viewTyping, ["WAIT-3"])]
 

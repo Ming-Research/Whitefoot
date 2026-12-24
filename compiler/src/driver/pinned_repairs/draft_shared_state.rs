@@ -234,7 +234,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
         rule: "SHARE-2",
         sentences: &[
             "]: AtomicBindingUnused\n",
-            "\n  mechanical_fix: name the binding in the guard or the block, or remove the statement: a statement holds its object's state, so one that names nothing of it holds the state for nothing\n",
+            "\n  mechanical_fix: name the binding in the guard or the block, or remove its target, and the statement with its only target: a statement holds the state of each object it names, so a binding that nothing names holds one for nothing\n",
         ],
         repaired: &[
             br#"fn main() -> status: std::process::ExitStatus pure waits {
@@ -563,7 +563,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#,
         rule: "EFF-5",
         sentences: &[
-            "\n  residual: t^[‹a computed value with no source spelling›][i].Some.value.a and t^[‹a computed value with no source spelling›][j].Some.value.a require their captured indices to be distinct\n",
+            "\n  residual: t^[‹a value the program computes›][i].Some.value.a and t^[‹a value the program computes›][j].Some.value.a require their captured indices to be distinct\n",
             "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
         ],
         repaired: &[
@@ -678,7 +678,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#,
         rule: "EFF-5",
         sentences: &[
-            "\n  residual: t^[‹a computed value with no source spelling›][i].Some.value.a and t^[‹a computed value with no source spelling›][j].Some.value.a require their captured indices to be distinct\n",
+            "\n  residual: t^[‹a value the program computes›][i].Some.value.a and t^[‹a value the program computes›][j].Some.value.a require their captured indices to be distinct\n",
             "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
         ],
         repaired: &[

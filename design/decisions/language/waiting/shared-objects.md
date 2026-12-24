@@ -46,6 +46,12 @@ An atomic statement names each object it holds as a target, `&h`, `&h[key]` or `
 - rejected: an agent proposed a run-time failure when two targets name one object; the owner rejected it, because the language has no run-time failure.
 - rejected: an agent proposed ordering every object by identity alone and taking every target when the statement begins; the owner rejected it, because a conditional logging tail would then hold its log object through a block that may never reach it.
 
+### decision draft-statement-names-one-unsettled-object
+Under the draft an atomic statement names at most one object whose state can change more than once, and any number whose state settles once, such as a cancellation.
+- replaced: One object for each draft statement was on main; the overseer changed it for the owner, because a wait for data or a cancellation then had no spelling with a watch, and existing programs, Firn's input wait among them, would have to be rewritten.
+- rejected: an agent proposed any number of read-only shares beside one written object; the overseer rejected it for the owner, because a statement would again read several ordinary objects at once, which the runtime must then always hold, and taking that back is hard.
+- rejected: an agent proposed a readable `fired` on the watch, each read at its own point; the overseer rejected it for the owner, because two reads in one statement may then differ, no fact from the guard holds in the block, and every existing program changes.
+
 ### decision shared-handle-ends-by-release-or-close
 A shared handle is `nocopy`, `shared_share` or `shared_read_share` makes another, and a handle ends by its release or by `shared_close`; the last to end gives the state to its close or releases it.
 - replaced: Releasing the state with the last handle, so that only a droppable state could be shared, was on main; the owner changed it, because a linear state cannot be released implicitly, so a handle also ends in `shared_close`, which gives the state to the last handle to end.

@@ -215,7 +215,7 @@ def bindPayloads {σ : StateSetting} (m : Matched σ) (nm : String → String) (
     return m.hold ++ takes.flatten ++ m.drop
   | _, _ => some []
 
--- spec SHARE-2 1e6eadba342a1a2b
+-- spec SHARE-2 68d11f1e3039559a
 /-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
 its steps, its operands read by `rd`. -/
 def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)

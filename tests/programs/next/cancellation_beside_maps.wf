@@ -84,11 +84,13 @@ fn look_inside(board: Shared<Board>, stop: SharedRead<std::time::CancelState>, i
     if before != after {
       set wrong = 2_u8;
     }
-    let missed = band(late, bnot(b^.begun));
+    let not_begun = bnot(b^.begun);
+    let missed = band(late, not_begun);
     if missed {
       set wrong = 3_u8;
     }
-    let overtaken = band(b^.ended, bnot(late));
+    let not_seen = bnot(late);
+    let overtaken = band(b^.ended, not_seen);
     if overtaken {
       set wrong = 4_u8;
     }
