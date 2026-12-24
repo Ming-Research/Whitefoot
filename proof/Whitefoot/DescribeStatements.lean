@@ -12,7 +12,7 @@ of its own; `research/investigations/spec-redesign/S5-PREMISES.md` lists
 what each takes and who proves it.
 
 1. `AcceptedCodeFormed` (#1910): the symbolic code of an accepted program is
-   formed.
+   formed. `DescribeProof/Formed.lean` proves it.
 2. `RowTakesActs`, `ClauseReadsAvailable` and `AcceptedOperationsDefined`
    (#1911): a row executed is a symbolic run over the acts of its edge, a stop
    for a reason of an operation's is a run up to a site that is undefined,
