@@ -1,0 +1,18 @@
+fn scatter(row: &[u64], col: &[u64], g: &[Array<u64, 8>]) -> result: unit reads(row), reads(col), writes(g) contract {
+  requires col^.len == row^.len;
+  requires forall rows(k in 0_u64..row^.len): row^[k] < g^.len;
+  requires forall cols(k in 0_u64..col^.len): col^[k] < 8_u64;
+  requires forall distinct(p in 0_u64..row^.len, q in 0_u64..row^.len) when row^[p] == row^[q], col^[p] == col^[q]: p == q;
+} {
+  let count = row^.len;
+  for (k in 0_u64..count) {
+    let r = row^[k];
+    let c = col^[k];
+    set g^[r][c] = k;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
