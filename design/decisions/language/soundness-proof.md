@@ -844,7 +844,7 @@ Part L4 checks that every atomic begin records the binding of its state referenc
 
 ### decision l4-shared-state-evidence-is-a-fact-of-machines-passed
 L4 takes a begin's agreement with the creation and the state's fit at guards and row ends as facts of the machines passed, but for a consumed update destination until its result arrives.
-- replaced: conditions of the realization, asked of every machine an execution reaches, were on main; the architect changed it for the owner, because proving them step by step would then assume later machines.
+- replaced: a premise of the realization over every machine an execution reaches was on main; the architect changed it for the owner, because proving it step by step would then assume later machines.
 - rejected: an agent proposed proving preservation through creation, calls, moves, edits and handback before the binding proofs; the architect rejected it for the owner, because those proofs can proceed with explicit premises that each instance checks while the general derivation remains separate.
 
 ### decision l4-shared-state-facts-are-proved-in-three-parts
