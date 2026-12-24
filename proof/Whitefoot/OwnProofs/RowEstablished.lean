@@ -6,7 +6,7 @@ import Whitefoot.OwnProofs.RowPrefixReferences
 
 A step that realizes its node leaves values of their types' shapes against
 the state the node's events leave (`fitsAfter`), and that state is the
-analysis's after the node (`RowContext.output_after`, in
+analysis's after the node (`RowRun.output_after`, in
 `RowSteps.lean`). The fit of the live
 own-mode bindings, of the entry targets the row reaches and of the argument
 temporaries after the row are its three parts. `RowHeldWellFormed` is

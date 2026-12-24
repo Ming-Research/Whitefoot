@@ -327,10 +327,10 @@ def shown (ps : List (String × Lowered)) (premise : Bool) (rows : Site → List
 
 /-- What `boundary` says after the first `n` events of each row taken at
 `point`, in the store the row has there and in that store changed by
-`change`, given the row's activation. -/
-def changedStore (L : Lowered) (point : Pt) (n : Nat) (change : ActId → Store → Option Store) :
-    List (Bool × Option Bool) :=
-  ((sitesOf L).filter (·.frame.point == point)).filterMap fun x =>
+`change`, given the row's activation; `state` gives the row its site. -/
+def changedStore (L : Lowered) (point : Pt) (n : Nat) (change : ActId → Store → Option Store)
+    (state : Site → Site := id) : List (Bool × Option Bool) :=
+  (((sitesOf L).filter (·.frame.point == point)).map state).filterMap fun x =>
     (x.cutsOf x.row)[(nodeAccesses x.ctx x.input (x.node.evs.take n)).length]?.map fun (_, s, acc) =>
       (x.boundary n s acc, (change x.frame.act s).map fun t => x.boundary n t acc)
 
@@ -343,9 +343,25 @@ def shortened (act : ActId) (s : Store) : Option Store := do
   guard (s.placeExists (a.below (Layout.slotPath 1)))
   s.put (a.below [Layout.len]) (some (.owned (u 1)))
 
--- The slot a valid reference selects still exists once it holds nothing, so
--- only its count among the filled ones tells the two stores apart [WIN-1].
+-- The slot a valid reference selects still exists once it holds nothing
+-- [WIN-1]. A location that names its index asks for the index below the
+-- window's length already [OP-4].
 #eval expectEq "a window's slot emptied under a reference" (changedStore readsSlot (0, 1) 1 shortened)
+  [(true, some false)]
+
+/-- The site with each reference's location summarized to the window `a` and
+an unknown part of it, as a loop's header has it [REF-1]. -/
+def summarized (x : Site) : Site :=
+  { x with input := { x.input with
+      holders := x.input.holders.map fun h => { h with targets := [.cover (B "a") (2, h.name) []] } } }
+
+-- A summarized location names no index, so only the count of the slot among
+-- the filled ones tells the two stores apart.
+#eval expectEq "a window's slot emptied under a summarized reference"
+  (changedStore
+    (oneNode [("a", "Slots<u64>", .own), ("r", "u64", .ref), ("x", "u64", .own)]
+      [window [u 1, u 2, u 3], .formRef "r" (at_ "a" [.index "Slots<u64>" 1])] [.init "x" (.leaf (bare (via "r")))])
+    (0, 2) 0 shortened summarized)
   [(true, some false)]
 
 -- After an exchange each of its places holds a value [OP-11].

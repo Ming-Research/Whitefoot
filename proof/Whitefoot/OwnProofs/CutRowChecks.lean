@@ -182,7 +182,8 @@ theorem AllLocal.at_ {N : Nat} : ∀ {pre : List (Ev Ty)} {k n : Nat} {st : ASta
       show k + (pre.length + 1) = k + 1 + pre.length by omega, ← Nat.add_assoc]
     exact this
 
-theorem call_accesses (st : AState Ty) (k f : Nat) (args : List (Arg Ty)) (ws : List (RPlace Ty)) (dest : Option String) :
+theorem call_accesses (st : AState Ty) (k f : Nat) (args : List (Arg Ty)) (ws : List (RPlace Ty))
+    (dest : Option String) :
     evAccesses c st k (.call f args ws dest true) = args.flatMap (argAccesses c st) ++
       (List.range args.length).map fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩ := by
   rw [← args_flat]

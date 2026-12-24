@@ -1050,9 +1050,10 @@ FramesAgree L4 open
 # releases (#1895).
 # OwnProofs/RowStops.lean: rowStopsExcluded_of gives RowStopsExcluded from the
 # four statements after it (OwnProofs/RowPart.lean): #1935, #1936, #1937, #1938.
-# OwnProofs/FirstAccess.lean proves the transfer's.
+# OwnProofs/PartBoundaries.lean proves the boundary facts and
+# OwnProofs/FirstAccess.lean the transfer's accesses.
 RowStopsExcluded L4 open
-PartBoundariesHold L4 open
+PartBoundariesHold L4 proved partBoundariesHold
 LaterAccessesDefined L4 open
 TransferAccessesDefined L4 proved transferAccessesDefined
 GuardReadsDefined L4 open

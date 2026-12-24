@@ -206,8 +206,12 @@ and takes a parallel part's statement as a premise.
 | every program (item 1514) | `OwnProofs/RowSelection.lean`, `OwnProofs/EntryKeySets.lean`, `OwnProofs/RowAgrees.lean`, `OwnProofs/OtherStrands.lean`, `OwnProofs/RowStepsAgree.lean` | `RowSelectionKept` and, through it, every statement 2 joins, `RowEventsAgreeShared`, `OtherStrandsAgree`, `GotoStepAgrees`, `CreateStepAgrees` and `ScopeExitStepAgrees`, with no premise ("The frame proofs for several strands (#1514)" below) | none |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
-`RowContext`. Each `RowAccess` carries a path from the actual start and the
-execution from the next instruction to the given finish. The access index
+`StepRowContext`, which gives the completed row the parts speak of
+(`RowDone`). A `RowContext` is a row up to a boundary between two events of
+its node, completed or not
+([#1935](#what-the-store-holds-between-a-rows-events-1935)). Each `RowAccess`
+carries a path from the start of the row up to that boundary and the execution
+from the next instruction to its finish. The access index
 counts the accesses in the prefix, so an accompanying reference binding
 does not shift the index. `RowAccess.matched` identifies the static event
 and offset, with the valuation and store on entry used for matching.
@@ -3754,7 +3758,7 @@ from the extended `RowPrefixReferences`. Then, beside each other, 4b proves
   cuts at the last one (`references_at_end`).
 - Proofs (`OwnProofs/RowEstablished.lean`): `rowLiveFit`,
   `rowEntryTargetsFit` and `rowTemporariesFit` project `fitsIn` after the
-  row, once `RowContext.output_after` shows that the analysis's state after
+  row, once `RowRun.output_after` shows that the analysis's state after
   the node is the fold of `evStep` over its events, and
   `rowHeldWellFormed` obtains `RowHeldWellFormed` by applying
   `rowHeldWellFormed_of_prefixReferences` to `rowPrefixReferences`. This
@@ -4489,7 +4493,7 @@ no place a frame writes on its return covers one of a frame below it
   its argument temporaries (`SelfTransfer.Handoff.argument_keys`).
 - The row keeps those of the frames that wait below it, which are apart from
   all it may write (`WaitingKept.Here.entry_key_kept`, from `entryKeysApart`).
-- A call passes only live key sets (`RowContext.argumentKeys`). The place it
+- A call passes only live key sets (`RowDone.argumentKeys`). The place it
   saves for its result is a binding of the calling activation, or holds no
   release work, which a live key set does (`dest_quiet`).
 - Releases, joins, guards and the effects of atomic statements write no root in
@@ -4628,7 +4632,7 @@ is meant to support. Test also that the frame selects exactly
 On `65c4af094`, [proof 50580610205](https://github.com/Ming-Research/Whitefoot/actions/runs/50580610205)
 passed. The cached build took 261.589 s against 75 s. In
 `OwnProofs/RowEntries.lean`, `framesDistinct` proves the specialization
-suggested by #1146's observation 5079 and `RowContext.sharedAtBoundary`
+suggested by #1146's observation 5079 and `RowDone.sharedAtBoundary`
 proves the map result with exactly the two premises above.
 `CallCover.lean` proves `rowPlacesHeld_entry` without hypotheses about
 the values or the program. The fixtures also check recording and absence
@@ -5079,7 +5083,7 @@ because the root types agree (`rootTy_agree`, by `framesDistinct` and
 call (`holder_valid`). The node's last event is the tail call or a scope
 exit, so `controlMatches` leaves no pending destination (`pending_of_step`).
 Without a self-tail call `stepLeaves` gives `noPreparedRefs`
-(`RowContext.noPreparedRefs_of_noTail`).
+(`RowDone.noPreparedRefs_of_noTail`).
 
 The proof uses five lemmas that were private:
 `RowRun.binding_formed`, `RowRun.source_checks` and
@@ -5127,10 +5131,10 @@ premise. It follows obligation 2 above as follows:
   depth. On another parameter `rowApartFrom_protected` excludes a strict
   ancestor.
 - A write in this activation has another root (`ov_entry_outside`).
-- For a write rooted at a state, `Cover.lean` adds `stateWriteSource`. It
-  is the state counterpart of `stepWriteCover` and keeps the place a
-  parameter's `writes` entry selects. When no such entry covers the write,
-  it comes from a statement of the node, and `atomicSources_noLocalState`
+- For a write rooted at a state, `WriteSource.location_source`
+  (`WrittenRoots.lean`) gives the place a parameter's `writes` entry
+  selects. When no such entry covers the write,
+  it comes from a statement of the node (`written_state`), and `atomicSources_noLocalState`
   excludes that.
 - A constant is never written (`RowKept.edit_of_advance`).
 - A state root keeps its declared type because a row that reaches the state
@@ -5139,7 +5143,7 @@ premise. It follows obligation 2 above as follows:
   #1636 `rootTy_kept` says so at every event boundary, not only at the row's
   end.
 - A prepared argument temporary takes `RowEdit.selectionTyped` and its fit
-  with no pending destination from `RowContext.tailTypingInput`. The fit
+  with no pending destination from `RowDone.tailTypingInput`. The fit
   gives the selected place a value, which makes every parent on its route
   occupied, and `RowKept.walk_field` and `walk_slot` give `typeUnder` layer
   by layer (`route_walk`). A range's elements take their type from
@@ -5149,7 +5153,7 @@ premise. It follows obligation 2 above as follows:
 On `7119f8f9b`, [proof run 50637683422](https://github.com/Ming-Research/Whitefoot/actions/runs/50637683422)
 passed all six stages. The build includes `StandardAxioms`, and the
 theorem stage checks the table. After main's merge at `b6d975ec2`, the proof
-uses main's `RowRun.atomic_sources` and `atomicSources_noLocalState` in place
+uses main's `RowWhole.atomic_sources` and `atomicSources_noLocalState` in place
 of its own copies. The new file then has 613 lines, and the additions to
 `Cover.lean` have 77. No fixture changed, and every fixture kept its
 result.
@@ -8085,7 +8089,7 @@ premise, a return's, which [#1797](#a-return-in-every-program-1797) proves.
   at a first node that is a loop head.
 - Key sets (#766). A reference also keeps what its key sets are known by
   (`SharesKept.HolderKeys`). A call passes them apart from what the callee
-  may write (`RowContext.calleeKeysApart`), and a begin of an atomic
+  may write (`RowDone.calleeKeysApart`), and a begin of an atomic
   statement finds none in state (`StepShares.begin_keys`). A return writes the
   place its call saved, which covers no key set of a waiting frame's valid
   reference. No step's own check says so at the return, so `SavedKeys.lean`
@@ -10147,7 +10151,7 @@ not isolate a slowdown in a proof.
 A boundary in `RowRun.boundary` identifies a prefix of the actual
 execution. `RowBoundaryWitnesses` names the first conclusion of
 `RowSharingInduction`. `RowEdit.boundaries` projects it conditionally.
-`RowContext.sharedBeforeLast` uses the same location in a witness for
+`RowDone.sharedBeforeLast` uses the same location in a witness for
 the known prefix and the mapped suffix to reconstruct `targetsShared`.
 `SelectedArgument.location` alone checks `argLocHolds`, which does
 not identify the mapped walk at a join.
@@ -10312,7 +10316,7 @@ now take survival up to a later event boundary (`RowAccess.SurvivesTo`),
 and `RowBoundarySelected` (`rowBoundarySelected`, #1575) gives each holder valid
 at an event boundary its selection and occupancy there.
 
-**The passed holders before the call.** `RowContext.passedReady`
+**The passed holders before the call.** `RowDone.passedReady`
 (`CallWaits.lean`) derives what `CheckedCall.argumentRoots` asks of each
 passed holder at the boundary before an ordinary call's event. It uses
 `RowBoundarySelected` there:
@@ -10355,7 +10359,7 @@ at the boundary. `RowBoundary.inner_entry` proves that clause (#1575).
 destination is a reached entry target E, outside the activation, needs E's
 slot among its storage's filled offsets at the boundary before the update's
 event (firstUpdate's `entry` and `holder` premises). `ownerSlot` and
-`RowContext.entrySlot` (`CallHistory.lean`) give it where the row starts: the
+`RowDone.entrySlot` (`CallHistory.lean`) give it where the row starts: the
 waiting frame whose live binding holds E's root agrees with holes that do not
 cover E, since `waitsHeld` keeps each place the frame above writes apart from
 its protected destinations, and its `liveFit` counts the slot filled through
@@ -10534,7 +10538,7 @@ constant-rooted write of the frame above outright: a write of the waiting
 frame must cover it (064577512). `waitsAtCall` proves the arm through
 `Cover.constantSelected`. `writesNotConstant` inducts down `SuspendedAgree`
 to the root frame, which writes nothing (`StackBelow.bottomWrites`), so no
-frame writes a constant. `RowContext.updateNotConstant` gives it for the
+frame writes a constant. `RowDone.updateNotConstant` gives it for the
 update's destination. This is `const-writes-carried`, option 1. The merged
 keepers of `waitsHeld` needed no change.
 
@@ -10558,7 +10562,7 @@ carry the fit of a reached entry target strictly inside an update's
 destination along the old value's walk. It is not needed: `rowsApartHeld` and
 the distinct slots of one range leave a written place covering no other
 reached entry target
-(`RowContext.writeCoversEntry`). So such a target is the destination itself.
+(`RowDone.writeCoversEntry`). So such a target is the destination itself.
 `copyNested` and `copyInside` (`OwnershipTesting.lean`) are the instances. In
 `copyNested`, `f(&r, &r.s, &r.s.n)` makes `set y^ = h(y^, &p^)`, passing a
 place around the destination. The plan's `copyInside` was
@@ -12790,7 +12794,7 @@ the open statement's binding holds. The place has no such step at each of the
 three uses, and each has its own source: a formation by the node's form
 (`Ev.referentFormed`); a call's or an update's reference argument by the
 node's check at the argument's operand, a fresh resolution that takes no
-referent step (`argumentSources_noDeref`, `RowRun.refArg_noDeref`); and a
+referent step (`argumentSources_noDeref`, `RowWhole.refArg_noDeref`); and a
 prepared argument by the proved `RowTailSelections`. The type check does not
 give it: a path's type can pass a referent step, and `stepsTyped` judges only
 the slot steps.
@@ -12798,7 +12802,7 @@ the slot steps.
 **Proved here.** `selStep_uses` and `fold_uses` (a step other than a referent
 step uses a state only where the selection it steps from does),
 `resolved_states` (the four sources above), `argumentSources_noDeref`,
-`RowRun.refArg_noDeref` and `originsAt_of_trackedAt`, with no `sorry` and the
+`RowWhole.refArg_noDeref` and `originsAt_of_trackedAt`, with no `sorry` and the
 three standard axioms. `FrameStateOrigins` and `StateOriginsLanding` stay
 open in the table of statements. The fixture's two readings, with their four
 controls and the `byStore` control, pass `proof` (run 50753345675 at
@@ -14215,7 +14219,7 @@ program, concurrent ones included, and take no open statement.
   open needs no cover for the frames below it, because a strand begins a
   statement only where it holds no object (`OwnProofs/OpenBelow.lean`). A
   call meets the condition because the caller then has a statement open where
-  it resumes, or its own row covers the write (`RowContext.callWrites`).
+  it resumes, or its own row covers the write (`RowDone.callWrites`).
 - `structuralWritesCovered` also reads the window of an end take. The take
   ends the references to the window's last slot, while its own accesses, the
   slot and the length, can both have primitive types. Without the clause such
@@ -15961,11 +15965,11 @@ state of an object. Two facts about states replace it.
 **The state a call can reach.** A call passes a reference into a state, or
 saves its destination there, only of the object that the statement open at the
 call holds, or of one the frame names (`StateHeld.Names`): an entry binding
-selects it or depends on a key set in it (`RowContext.callState`). No binding
+selects it or depends on a key set in it (`RowDone.callState`). No binding
 of a frame's statements selects a state the frame names
 (`OpenBelow.binder_unnamed`), so the two cases are apart.
 
-**What the caller owes its callee's writes.** `RowContext.callWrites` traces
+**What the caller owes its callee's writes.** `RowDone.callWrites` traces
 each of them to one of three origins: an entry of the caller's own row, a
 binding of the caller, or a statement binding. In the last case the statement
 is still open where the caller resumes, because a node that calls neither
@@ -15984,7 +15988,7 @@ frames until one has (`stateSlot` in `CallHistory.lean`).
 
 **What a root's type depends on.** `rootTy` reads the statement bindings, so
 it can change with the store. A node that calls begins no statement, so the
-types before its event are those at the call (`RowContext.callTypesKept`), and
+types before its event are those at the call (`RowDone.callTypesKept`), and
 binding the arguments writes only the fresh activation.
 
 `openedUpdate` in `proof/Fixtures/OwnershipPayloadWrites.lean` updates one part
@@ -16192,18 +16196,64 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
   temporary that held a value at the start of the row
   (`TransferArguments.prepared`). Only a consumption of the temporary removes
   the value, and the transfer consumes each once.
+- What the store holds at every event boundary a partial row reaches
+  (`partBoundariesHold`, `PartBoundaries.lean`, #1935;
+  [below](#what-the-store-holds-between-a-rows-events-1935)).
 
 **What is open.** None of the statements assumes that the row completed.
 
 | item | statement (`RowPart.lean`) | says | starts from |
 |---|---|---|---|
-| #1935 | `PartBoundariesHold` | the frame's facts hold at every event boundary a partial row reaches | the lemmas under `boundary_sound`, restated over `RowPart`; `ready_after_init` and `ready_after_select` in `PartRows.lean` are the first two events. For the live key sets, `boundaries_keyed` restated the same way: it needs no premise that a partial row's key sets are covered (`boundSelectorsCovered`) |
 | #1936 | `LaterAccessesDefined` | within an event of an ordinary node, each access past its first is defined, given #1935's facts | `RowPart.first_at_boundary`, and the event's own accesses before this one |
 | #1938 | `GuardReadsDefined` | each read of an atomic statement's guard is defined | `HeadersMatchTheirStatements` and `programPlacesNamed` |
 
 A fact these proofs may meet has its own owner: that a callee which can write a
 shared object's state has below it a call layer that opened the object with a
 writable handle is proved for #1895. A part that needs it takes it as a premise.
+
+### What the store holds between a row's events (#1935)
+
+`partBoundariesHold` says that at each event boundary a partial row reaches,
+each live binding, each reached entry target and the open state holds a value
+of its type's shape, and each valid reference selects places of its type that
+exist, with live key sets. `RowPart.Boundary` also says that a selected place
+which is a window's slot is filled. A place exists where its slot is empty
+[WIN-1], so existence alone does not make a read defined.
+`RowPart.Boundary.holds_value` derives that every place a valid reference
+selects holds a value.
+
+**One proof for both kinds of row.** `RowBoundary.boundary_sound` is the only
+induction over a node's events. It speaks of a `RowContext`, a row up to a cut
+between two events, and never asks that the frame's row completes:
+
+| row | how it is a `RowContext` | what it adds |
+|---|---|---|
+| completed | `RowDone`, from the step (`StepRow.whole`) | the node is whole, so the step's checks and its control are known |
+| cut before an event | `Standing.row`: the node with the events made alone, and a row that makes the same accesses and then ends | nothing |
+
+What a `RowContext` holds of the accesses made is one comparison of each with
+its node's (`rowCompared`), beside the records, the claims and the state
+separation. Both kinds of row prove each field:
+
+- **Records.** A completed row's are compared by its step. A partial row's
+  follow from `recordsFollow`, because a value an event writes is no reference:
+  it was found at a typed place, and no root with a type holds one
+  (`CutRow.Clean`).
+- **Claims.** A partial row under `RowsAttemptTheirNode` makes none.
+- **State separation.** That no statement binding names a state a parameter was
+  passed is `OpenBelow.binder_unnamed` at the machine before the row, not a
+  comparison of the row.
+
+**Argument temporaries.** What a self-tail call writes into the temporary of a
+reference argument is compared only when the row completes. The row that stands
+for a cut writes a unit value there instead (`CutRow.Kept`), so its store can
+differ from the cut's in those temporaries and nowhere else. No root with a
+type is one, so nothing `Boundary` asks reads them (`Standing.boundary`).
+
+**Not done, and why.** Restating each lemma under `boundary_sound` for
+`RowPart` would have kept two copies of the induction's lemmas in step. More
+clauses in `RowsAttemptTheirNode` would have been owed by every construct
+(#1225), though they follow from what it already compares.
 
 ## What the rows ask of part L4 for a measure (#1843)
 

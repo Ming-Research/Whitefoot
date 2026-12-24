@@ -452,7 +452,8 @@ theorem nodeBinds_at {e : Ev Ty} {post : List (Ev Ty)} : ∀ (pre : List (Ev Ty)
     exact nodeBinds_at pre (k + 1) _ i (fun y hy => all y (List.mem_cons_of_mem _ hy)) typed lt
 
 /-- What a write of the event after some others leaves is the event's entry. -/
-theorem nodeWriteAt_at {e : Ev Ty} {post : List (Ev Ty)} : ∀ (pre : List (Ev Ty)) (k n : Nat) (st : AState Ty) (i : Nat),
+theorem nodeWriteAt_at {e : Ev Ty} {post : List (Ev Ty)} :
+    ∀ (pre : List (Ev Ty)) (k n : Nat) (st : AState Ty) (i : Nat),
     i < (evAccesses c (pre.foldl (fun s x => (evStep c s x).1) st) (k + pre.length) e).length →
       nodeWriteAt c before accs k n st (pre ++ e :: post) ((nodeAccessesFrom c k st pre).length + i) =
         writeEntryAt i (evAccesses c (pre.foldl (fun s x => (evStep c s x).1) st) (k + pre.length) e)

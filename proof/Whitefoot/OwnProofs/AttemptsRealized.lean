@@ -819,7 +819,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A record of a row is of one of its accesses. -/
 theorem record_access (d : RowWhole C P Ty) {q : Root} {ts : List Place} {base : RefSupport}
-    (mem : RowEvent.refBind q ts base ∈ d.events) : ∃ x : RowAccess d.toRowRun, RowEvent.refBind q ts base ∈ x.added := by
+    (mem : RowEvent.refBind q ts base ∈ d.events) :
+    ∃ x : RowAccess d.toRowRun, RowEvent.refBind q ts base ∈ x.added := by
   refine execRow_induction d.st.reach d.start d.m.store d.store d.events d.ctl
     d.result
     (fun _ acc => RowEvent.refBind q ts base ∈ acc → ∃ x : RowAccess d.toRowRun, RowEvent.refBind q ts base ∈ x.added)
@@ -904,7 +905,8 @@ theorem reference_stored (d : RowWhole C P Ty) (x : RowAccess d.toRowRun) {w : H
       rw [eq] at last
       rw [List.length_append, List.length_singleton] at high last
       exact same (y := z) (by omega) record
-  · obtain ⟨finish, source, prepared, _, snap, holds⟩ := d.preparation_positions d.savedSelections pre f args ws dest post split
+  · obtain ⟨finish, source, prepared, _, snap, holds⟩ :=
+      d.preparation_positions d.savedSelections pre f args ws dest post split
     have refs := List.all_eq_true.mp holds j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp arg).1)
     simp only [arg] at refs
     have small := (List.getElem?_eq_some_iff.mp arg).1

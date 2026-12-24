@@ -9,8 +9,8 @@ import Whitefoot.OwnProofs.SharesReached
 /-!
 # A row executed partway (part L4)
 
-The proofs of the frame invariant speak of a row that completed (`RowRun`,
-`RowContext`). A row that is stuck completed only its first accesses, and
+The proofs of the frame invariant speak of a row whose node's events were all
+made (`RowRun`, and `RowWhole` where it completed). A row that is stuck completed only its first accesses, and
 what the machine left there decides whether the next one is defined.
 `RowPart` is a row cut after some of its accesses: the machine before it, the
 store and the records at the cut, what the row does from there, and what it
@@ -24,8 +24,9 @@ access of an event is known to be defined from what the store holds before the
 event: what it holds there (`PartBoundariesHold`), an
 event's accesses past its first (`LaterAccessesDefined`), a transfer's
 (`TransferAccessesDefined`) and a guard's reads (`GuardReadsDefined`).
-`OwnProofs/RowStops.lean` composes them, and `OwnProofs/FirstAccess.lean`
-proves the transfer's. None says that the row completes.
+`OwnProofs/RowStops.lean` composes them. `OwnProofs/PartBoundaries.lean` proves
+what the store holds, and `OwnProofs/FirstAccess.lean` a transfer's accesses.
+None says that the row completes.
 -/
 
 namespace Kernel
