@@ -52,14 +52,6 @@ theorem among (h : Swaps ok l l') {G : α → Prop} (all : ∀ a ∈ l, G a) :
     · exact .inr (.inl h)
     · exact .inr (.inr (.inr h))
 
-theorem symm (h : Swaps ok l l') (sub : ∀ a b, ok a b → ok' b a) : Swaps ok' l' l := by
-  induction h with
-  | refl l => exact .refl l
-  | swap pre post _ a b hab _ ih => exact ih.trans (.swap pre post _ b a (sub a b hab) (.refl _))
-
-theorem mem_iff (h : Swaps ok l l') (x : α) : x ∈ l ↔ x ∈ l' :=
-  ⟨(h.symm (ok' := fun a b => ok b a) fun _ _ k => k).mem x, h.mem x⟩
-
 theorem append (h : Swaps ok l l') (t : List α) : Swaps ok (l ++ t) (l' ++ t) := by
   induction h with
   | refl l => exact .refl _

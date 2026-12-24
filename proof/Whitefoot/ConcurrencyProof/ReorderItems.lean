@@ -51,9 +51,6 @@ structure Bare (m n : Machine P) : Prop where
   kinds : ∀ o, (m.obj? o).map Obj.kind = (n.obj? o).map Obj.kind
   objects : ∀ o ob, ob.kind = .shared → (m.obj? o = some ob ↔ n.obj? o = some ob)
 
-theorem Bare.refl (m : Machine P) : Bare m m :=
-  ⟨fun _ => rfl, fun _ => .rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ => .rfl⟩
-
 theorem Bare.symm (h : Bare m n) : Bare n m :=
   ⟨fun s => (h.strands s).symm, fun x => (h.members x).symm, h.ended.symm, h.shared.symm, h.hostDone.symm,
     h.ends.symm, fun i => (h.states i).symm, fun o => (h.kinds o).symm, fun o ob k => (h.objects o ob k).symm⟩
@@ -369,22 +366,6 @@ theorem Runs.reaches (h : Runs c env m w n) : Reaches c env.unordered m n := by
   | nil m => exact .refl m
   | item m m₁ m₂ n x l w path taken _ _ _ ih =>
     exact reaches_append path.reaches (.step m₁ m₂ n _ taken.step ih)
-
-theorem Runs.append {k : Machine P} {w' : List Item} (h : Runs c env m w n) :
-    Runs c env n w' k → Runs c env m (w ++ w') k := by
-  induction h with
-  | nil m => exact id
-  | item m m₁ m₂ n x l w path taken label origin _ ih =>
-    exact fun g => .item m m₁ m₂ k x l (w ++ w') path taken label origin (ih g)
-
-theorem Runs.split : ∀ (w : List Item) {w' : List Item} {m n : Machine P}, Runs c env m (w ++ w') n →
-    ∃ k, Runs c env m w k ∧ Runs c env k w' n
-  | [], _, m, _, h => ⟨m, .nil m, h⟩
-  | x :: w, w', m, n, h => by
-    cases h with
-    | item _ m₁ m₂ _ _ l _ path taken label origin rest =>
-      obtain ⟨k, first, second⟩ := Runs.split w rest
-      exact ⟨k, .item m m₁ m₂ k x l w path taken label origin first, second⟩
 
 theorem expandPath (hT : CleanupTransfers) (hp : CleanupPremises c env)
     (path : Confluence.Path (itemStep c env) d w d') :

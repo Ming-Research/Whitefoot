@@ -170,11 +170,6 @@ theorem late_kept (like : Bare b q) (h : LateReaches c env.unordered b u v) :
 
 /-! ## Serial and late executions -/
 
-theorem serial_append (h : SerialReaches c env u v) : SerialReaches c env v n → SerialReaches c env u n := by
-  induction h with
-  | refl => exact id
-  | step m m' m'' s early step _ ih => exact fun g => .step m m' n s early step (ih g)
-
 theorem late_append (h : LateReaches c env b u v) : LateReaches c env b v n → LateReaches c env b u n := by
   induction h with
   | refl => exact id
@@ -263,7 +258,7 @@ theorem Given.serialRuns (G : Given c env J T b) (like : Bare b q) (h : Runs c e
     obtain ⟨y, _, mv⟩ := moves reach₁ taken.step taken.strand
     have look := mv.before
     rw [source] at look
-    refine serial_append cleans (.step m₁ m₂ n l.source ?_ taken.step tail)
+    refine cleans.trans (.step m₁ m₂ n l.source ?_ taken.step tail)
     rw [source]
     refine serialAt like reach₁ path₁ look earlyX fun a z sib pre op done =>
       ahead a z sib ?_ (open_of_bare same.symm op) done
@@ -446,7 +441,7 @@ theorem Given.serialPart (G : Given c env J T b)
     obtain ⟨q', after', alikeQ', _⟩ := expandPath G.cleanup G.premises second reachV distinct alikeV
     have reachQ' := reaches_append reachV after'.reaches
     have like' : Bare b q' := G.bareEnd last reachQ' alikeQ'
-    refine ⟨v, reachV, serial_append serial (cleanSerial clean fun v' s p _ next r => ?_), alikeV, distinct,
+    refine ⟨v, reachV, serial.trans (cleanSerial clean fun v' s p _ next r => ?_), alikeV, distinct,
       fun _ => ?_, fun t owes => owed t (pendClean clean reach owes), fun f rel => ?_, fun a op done =>
         opens a (open_of_bare same.symm op) done⟩
     · obtain ⟨y, look, owes⟩ := pend_of_cleans next

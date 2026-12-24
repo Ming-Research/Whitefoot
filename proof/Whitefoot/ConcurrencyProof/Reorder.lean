@@ -484,8 +484,8 @@ theorem stopped (G : Given c env J T u) (reach : Reaches c env (Machine.start c)
     have like := (cleaned hp p S.reach live₀).2.2
     exact serialAt A.like (reaches_append S.reach p.reaches) (reaches_append path pathV) look earlyS
       (future v' like (by rw [← like.origin, ex.same.origin, originA]))
-  have serial : SerialReaches c env.unordered (Machine.start c) a := serial_append S.serial serialA
-  have serial₁ : SerialReaches c env.unordered (Machine.start c) m₁ := serial_append serial
+  have serial : SerialReaches c env.unordered (Machine.start c) a := S.serial.trans serialA
+  have serial₁ : SerialReaches c env.unordered (Machine.start c) m₁ := serial.trans
     (.step a m₁ m₁ src (serialAt A.like ex.reach₁ pathV lookA earlyS (future a ex.same originA)) step₁ (.refl _))
   -- It is taken after the late steps, from `v`.
   have owes : r.pending = [] := by
