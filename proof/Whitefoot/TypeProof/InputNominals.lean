@@ -104,7 +104,7 @@ theorem nominalsFrom_filter {ms : List ModId} {decls : ModId → List (FileId ×
     (nominalsFrom ms decls).filter (fun x => x.1 == n && R x.2) =
       (((decls n).filter nominal).filter R).map (n, ·) := by
   unfold nominalsFrom
-  rw [filter_flatMap]
+  rw [List.filter_flatMap]
   refine (flatMap_single (eraseDups_nodup _ _ (Nat.le_refl _)) (List.mem_eraseDups.mpr hn) ?_).trans ?_
   · intro a _ ne
     try dsimp only

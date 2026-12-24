@@ -104,12 +104,6 @@ private theorem filter_nil_mem {α : Type} {P : α → Bool} {l : List α} {x : 
     rw [h] at mem
     cases mem
 
-theorem filter_flatMap {α β : Type} (l : List α) (g : α → List β) (P : β → Bool) :
-    (l.flatMap g).filter P = l.flatMap fun a => (g a).filter P := by
-  induction l with
-  | nil => rfl
-  | cons a l ih => simp only [List.flatMap_cons, List.filter_append, ih]
-
 /-- The first element satisfying `Q` lies in a prefix that holds one. -/
 private theorem find_prefix {α : Type} {Q : α → Bool} :
     ∀ {A : List α} (C : List α), (∃ x ∈ A, Q x = true) → (A ++ C).find? Q = A.find? Q
@@ -734,7 +728,7 @@ theorem iface_declsEq {q p : Modules.Program} (g : SameGraphData q p) {n : ModId
     (hv : q.view n.interfaceFile = p.view n.interfaceFile) : interfaceDecls q n = interfaceDecls p n := by
   rw [iface_decls ((g.bundleModuleEq n).trans hb), iface_decls hb]
   unfold moduleDecls
-  rw [g.recordsOfEq, filter_flatMap, filter_flatMap]
+  rw [g.recordsOfEq, List.filter_flatMap, List.filter_flatMap]
   apply EntryChange.flatMap_agree
   intro f hf
   simp only [block]
