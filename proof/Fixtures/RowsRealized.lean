@@ -325,6 +325,7 @@ macro "row_close" : tactic =>
     | exact structural_next _ _ rfl rfl rfl (by decide)
     | exact Or.inl rfl
     | (unfold L6Stuck; decide)
+    | contradiction
     | exact literalValue_error ‹_›
     | exact operation_error ‹_›
     | exact Or.inr (by unfold L6Stuck; decide)

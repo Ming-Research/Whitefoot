@@ -13,5 +13,5 @@ def sayStall (what : String) (e : Env) : IO Unit := do
       let s : List StrandId := [[], [], []] ++ List.replicate a [0] ++ List.replicate b [1]
       let r := match stepsAlong overlapStallCode overlapTaken.unordered s (Machine.start overlapStallCode) with
         | none => "none"
-        | some m => s!"{(m.strand? [1]).map (·.completed)} {decide (m.store.get? overlapCaseRight = some (.owned (.int 64 false 5)))}"
+        | some m => s!"{(m.strand? [1]).map fun st : Strand SourcePt => st.completed} {decide (m.store.get? overlapCaseRight = some (Held.owned (.int 64 false 5)))}"
       IO.println s!"COUNT schedule {a} {b}: {r}"

@@ -606,11 +606,12 @@ checks. No host effect has occurred and the machine records the trace.
 The kernel checks both closures. The native guards in
 `proof/Fixtures/OverlapStall.lean` originally counted 6 machines in order
 and 14 taking the site. With the member call and return rows they check
-7 and 52 respectively. Fuel bounds the gathering alone. The witness for
+7 and 52, and with the release of the value an assignment displaces 9
+and 117. Fuel bounds the gathering alone. The witness for
 the later member uses the original machine. The root initializes the two
 bindings and starts the members. The first calls `spin`, enters the loop
-and writes once. The second calls `store`, writes and returns from both
-frames (`stallSchedule`, `stepsAlong_reaches`).
+and writes once. The second calls `store`, writes, releases the value it
+displaced and returns from both frames (`stallSchedule`, `stepsAlong_reaches`).
 
 The returning case supplies a control under both choices. The root reaches
 the sum before the execution ends. The closure with `starterHeld` fails

@@ -114,8 +114,10 @@ def stallFix : Machine SourcePt → Machine SourcePt :=
 private theorem stallFix_reached {env : Env} (x : Machine SourcePt)
     (hx : Reaches overlapStallCode env.unordered (Machine.start overlapStallCode) x) :
     stallFix x.forget = x.forget := by
+  have fixed : Machine.fixUp (atomicHeaderAt overlapCaseParams overlapStallSource) firstCaseWalk x = x :=
+    codeFixed_of_rows (siteRowsFixed overlapStallCode (overlapCase_walks _)) _ x hx
   unfold stallFix
-  rw [fixUp_forget, codeFixed_of_rows (siteRowsFixed overlapStallCode (overlapCase_walks _)) _ x hx]
+  rw [fixUp_forget, fixed]
 
 theorem overlapStallSites_derived : OverlapStallSites := by
   unfold OverlapStallSites
@@ -228,8 +230,9 @@ theorem overlapStallHostHistory : OverlapStallHostHistory := by
 
 /-- The root initializes both bindings and starts the members. The first
 member calls, enters the loop and writes once. The second calls, writes,
-returns from the call and finishes its member frame. -/
-private def stallSchedule : List StrandId := [[], [], [], [0], [0], [0], [1], [1], [1], [1]]
+releases the value it displaced, returns from the call and finishes its member
+frame. -/
+private def stallSchedule : List StrandId := [[], [], [], [0], [0], [0], [1], [1], [1], [1], [1]]
 
 private theorem stall_schedule_finishes_store :
     ((stepsAlong overlapStallCode overlapTaken.unordered stallSchedule (Machine.start overlapStallCode)).any

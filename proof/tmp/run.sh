@@ -21,12 +21,17 @@ stall() {
   { sed -e 's/decide +kernel/sorry/' -e '/^end Kernel$/d' Whitefoot/OverlapStall.lean; cat tmp/Stall.lean; echo 'end Kernel'; } > tmp/StallNow.lean
   timeout 600 lake env lean tmp/StallNow.lean 2>&1 | grep -v "declaration uses" | cut -c1-900 | head -c 8000
 }
+# How many machines of the overlap case fail each piece of the premises' test.
+premises() {
+  lake build Whitefoot.OverlapCaseProof.PremisesTest > "$RUNNER_TEMP/log" 2>&1 || { status=1; show < "$RUNNER_TEMP/log"; return; }
+  timeout 900 lake env lean tmp/Premises.lean 2>&1 | cut -c1-900 | head -c 8000
+}
 F=Whitefoot.FirstCaseProof
 O=Whitefoot.OverlapCaseProof
 case "$1" in
   facts) for m in $F.FactsPart0 $F.FactsPart1 $F.FactsPart2 $F.FactsPart3 $F.FactsPart4 $F.FactsPart5 $F.FactsClosure $F.DivisionPart0 $F.DivisionPart1 $F.DivisionPart2 $F.DivisionPart3 $F.DivisionPart4 $F.DivisionPart5 $F.DivisionClosure; do one $m; done ;;
   walk) for m in $F.WalkPart0 $F.WalkPart1 $F.WalkPart2 $F.WalkPart3 Whitefoot.FirstCaseWalk Whitefoot.FirstCaseRealizes Whitefoot.WaitingChildKept Whitefoot.FirstCaseSafety Whitefoot.FirstCaseProgress; do one $m; done ;;
-  overlap) for m in Whitefoot.OverlapCaseWalk $O.PremisesPart0 $O.PremisesPart1 Whitefoot.OverlapCasePremisesWalk Whitefoot.OverlapCaseTrees; do one $m; done ;;
-  rest) stall; for m in Fixtures.SecondCaseRows Fixtures.RowReleases Fixtures.FirstCaseCalls Whitefoot.SecondCaseWalk Whitefoot.FirstCaseDivisionWalk Fixtures.OwnershipAtomicRealizes; do one $m; done ;;
+  overlap) premises; for m in Whitefoot.OverlapCaseWalk $O.PremisesPart0 $O.PremisesPart1 Whitefoot.OverlapCasePremisesWalk Whitefoot.OverlapCaseTrees; do one $m; done ;;
+  rest) stall; for m in Whitefoot.OverlapStall Fixtures.OverlapStall Fixtures.FirstCaseCalls Fixtures.PremiseForms Fixtures.FirstCaseStates Fixtures.OverlapCaseTrees; do one $m; done ;;
 esac
 exit $status

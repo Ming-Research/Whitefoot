@@ -307,8 +307,8 @@ theorem quiet {places : CodePath → List Place} {act : ActId} {node : NodeView 
     (hn : node.callSite? = none) (ctl : Control SourcePt) :
     CallControlRealized prog places act node contrib ctl := by
   cases node <;> first
-    | cases hn
     | (cases ctl <;> exact True.intro)
+    | cases hn
 
 /-- The start hands its result to `pending`'s binding, and its argument is a
 value, so no reference argument is to agree with a path. -/
