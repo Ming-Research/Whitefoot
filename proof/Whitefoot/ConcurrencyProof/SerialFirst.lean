@@ -43,7 +43,7 @@ theorem bottom_goto (st : Strand P) (p : P) : bottom (st.goto p).frames = bottom
   | cons f fs =>
     have same : (st.goto p).frames = { f with point := p } :: fs := by simp only [Strand.goto, frames]
     rw [same]
-    exact bottom_top rfl fs
+    exact bottom_top (f := f) (f' := { f with point := p }) rfl fs
 
 theorem bottom_mem : ∀ {fs : List (Frame P)} {a : ActId}, bottom fs = some a → a ∈ fs.map Frame.act
   | [], _, h => by cases h
@@ -205,20 +205,10 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x) (m
             cases hw : waits
             · exact quiet _ _ (ReplaySteps.hostNow_strands hw raw) here hid (goto _ rfl)
             · subst hw
-              simp only [applyControl, ↓reduceIte] at raw
-              split at raw
-              · cases raw
-              · cases raw
-                exact quiet _ _ (Strands.setStrand_strands _ _)
-                  (by rw [Machine.emit_strands, Strands.setCounts_strands]; exact here) hid rfl
+              simp [applyControl, member] at raw
           | input dest p => exact quiet _ _ (ReplaySteps.input_strands raw) here hid (goto _ rfl)
           | endExecution fn args status =>
-            apply stay
-            simp only [applyControl] at raw
-            split at raw
-            · cases raw
-            · cases raw
-              simp only [Strands.setCounts_strands, Machine.emit_strands]
+            simp [applyControl, member] at raw
 
 end own
 
