@@ -206,6 +206,7 @@ import Fixtures.DeclaredPlacesTesting
 import Fixtures.DraftAgreement
 import Fixtures.DraftAgreementTesting
 import Fixtures.HeaderChanges
+import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.CallPremises
 import Fixtures.CallValuesTesting
