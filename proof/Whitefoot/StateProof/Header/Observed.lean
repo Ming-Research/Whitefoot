@@ -337,16 +337,6 @@ theorem Mix.setPath : ∀ (rest : Path) (i : Nat) {o x z a b m : Owned},
     obtain ⟨d, hd, hb⟩ := Option.bind_eq_some_iff.1 hb
     exact .setPart hz (.inr (.inr ⟨c, d, c', hc, hd, rfl, Mix.setPath ks k ha hb hm hset⟩))
 
-/-- Setting a part to the second content's part there mixes the two. -/
-theorem Mix.setFrom : ∀ (rest : Path) (i : Nat) {o x z w : Owned},
-    x.at? (i :: rest) = some w → o.setAt (i :: rest) (some w) = some z → Mix o x z
-  | [], _, _, _, _, _, hx, h => .setPart h (.inr (.inl hx.symm))
-  | k :: ks, i, o, x, z, w, hx, h => by
-    obtain ⟨c, c', hc, hset, hz⟩ := setAt_cons h
-    rw [at_cons] at hx
-    obtain ⟨d, hd, hx⟩ := Option.bind_eq_some_iff.1 hx
-    exact .setPart hz (.inr (.inr ⟨c, d, c', hc, hd, rfl, Mix.setFrom ks k hx hset⟩))
-
 /-- Setting a part to the second content's, whether or not it holds a value
 there, mixes the two where the second holds the value the part is directly
 in. -/
