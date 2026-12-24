@@ -12,6 +12,7 @@
 
 use super::table::Subscripts;
 use super::targets::{Offset, Placed, Raw, RawPath, Target};
+use super::types::Named;
 use super::values::{Path, Step};
 use super::{Point, State, StateFailure};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrStep, IrValueId};
@@ -202,7 +203,8 @@ impl State<'_> {
     /// reads: `s[i].len` for `&s[i]`, and `s.len`, which every write that can
     /// change the total covers, for `&s.all` [REF-4]. A direct access through
     /// the same selection captures no length and reads none [OP-4]. A base the
-    /// state does not type may be a run of segments, so its read is unresolved.
+    /// state does not know may be a `Segments`, so its read is unresolved; a
+    /// subscript of a known run selects an element.
     fn captured_length(
         &mut self,
         place: IrPlaceId,
@@ -214,14 +216,20 @@ impl State<'_> {
         let steps = &form.analysis.places[place.index()].steps;
         let measured = match steps.last() {
             Some(IrStep::All) => steps.len() - 1,
-            Some(IrStep::Index { .. }) => match self.place_type(point, place, steps.len() - 1)? {
-                Some(CheckedType::Segments { .. }) => steps.len(),
-                Some(_) => return Ok(()),
-                None => {
-                    accesses.push(self.unresolved_read(place));
-                    return Ok(());
+            Some(IrStep::Index { .. }) => {
+                let base = match self.place_naming(place, point, steps.len() - 1)? {
+                    Some(naming) => self.named_node(&naming, Subscripts::Unspecified)?.and_then(|base| base.node),
+                    None => None,
+                };
+                match base {
+                    Some((_, Named::Value(CheckedType::Segments { .. }))) => steps.len(),
+                    Some(_) => return Ok(()),
+                    None => {
+                        accesses.push(self.unresolved_read(place));
+                        return Ok(());
+                    }
                 }
-            },
+            }
             _ => return Ok(()),
         };
         self.length_read(place, point, measured, subscripts, accesses)
