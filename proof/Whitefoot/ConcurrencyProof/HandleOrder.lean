@@ -319,6 +319,20 @@ theorem none_at_life (t : Turn c env J V den m m' src) {s : StrandId} {x : Stran
   cases Option.some.inj (found.symm.trans hb)
   exact no_holder (t.before.counted m ⟨t.reach, .refl _⟩) t.running found live zero h
 
+/-- What is seen at the holders of an object, or comes before the end of a
+handle, happens before the end of the object's life, when no holder is left. -/
+theorem life_from (t : Turn c env J V den m m' src)
+    (keep : m.liveAt o = true → (∃ h, m.heldAt o h = true ∧ SeenAt c env m o i h) ∨
+      ∃ (k : Nat) (d : Event), m.trace[k]? = some d ∧ d.kind = .handleEnd o ∧ AtOrBefore m.trace i k)
+    (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') {b : Bool} (ends : e'.kind = .endOfLife o b) :
+    HappensBefore m'.trace i j := by
+  obtain ⟨s', x, r, rest, ob, _, look, owes, found, live⟩ := life_new t.reach t.step low hj ends
+  rcases keep (live_of_there found live) with ⟨h, held, _⟩ | ⟨k, d, hk, kind, before⟩
+  · rw [none_at_life t look owes found live h] at held
+    cases held
+  · exact (before.longer t.pre).to
+      (end_before_life (at_longer t.pre hk) hj (Nat.lt_of_lt_of_le (inside hk) low) kind ends)
+
 /-- A leading use of a step that used an object happens before the later end
 of the object's life. -/
 theorem leading_life (g : Premises) (t : Turn c env J V den m m' src) {s : StepSource}
@@ -326,13 +340,8 @@ theorem leading_life (g : Premises) (t : Turn c env J V den m m' src) {s : StepS
     (uses : ∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) (low : m.trace.size ≤ j)
     (hj : m'.trace[j]? = some e') {b : Bool} (ends : e'.kind = .endOfLife o b) :
     HappensBefore m'.trace i j := by
-  obtain ⟨s', x, r, rest, ob, _, look, owes, found, live⟩ := life_new t.reach t.step low hj ends
-  rcases (g.keeps C P Q c env J V den m t.sound t.permitted t.values t.reach t.before t.free t.order t.running o
-    (live_of_there found live)).2 m₀ m₁ s i on uses lead with ⟨h, held, _⟩ | ⟨k, d, hk, kind, before⟩
-  · rw [none_at_life t look owes found live h] at held
-    cases held
-  · exact (before.longer t.pre).to
-      (end_before_life (at_longer t.pre hk) hj (Nat.lt_of_lt_of_le (inside hk) low) kind ends)
+  exact life_from t (fun live => (g.keeps C P Q c env J V den m t.sound t.permitted t.values t.reach t.before t.free
+    t.order t.running o live).2 m₀ m₁ s i on uses lead) low hj ends
 
 /-- The creation of an object happens before the end of its life. -/
 theorem create_life (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
