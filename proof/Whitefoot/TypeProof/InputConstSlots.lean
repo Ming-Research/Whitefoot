@@ -794,7 +794,7 @@ theorem slots_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expans
   refine (congrArg (List.flatMap ConstSlot.faults) e1).trans ?_
   exact flatMap_map_ext _ _ _ _ fun s hs => constSemantics_onto C L E hm (e2 s hs) s.value s.receiver s.point s.sites
 
-theorem rawIn_rest {pt0 : Point} {s0 : Site} {pt : Point} {s : Site} {q : Modules.Path} {k a : Nat}
+theorem rawIn_rest {pt0 : Point} {s0 : Modules.Site} {pt : Point} {s : Modules.Site} {q : Modules.Path} {k a : Nat}
     {rest : Modules.TyW} : ∀ {w : Modules.TyW},
     (pt, s, q, k, a, rest) ∈ rawIn pt0 s0 w → ∀ t ∈ rest, t ∈ w
   | [], h => by simp [rawIn] at h
@@ -816,7 +816,7 @@ theorem rawIn_rest {pt0 : Point} {s0 : Site} {pt : Point} {s : Site} {q : Module
 
 /-- The tokens after a raw function argument are covered. -/
 theorem raw_rest_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
-    {s : Site} {q : Modules.Path} {k a : Nat} {rest : Modules.TyW}
+    {s : Modules.Site} {q : Modules.Path} {k a : Nat} {rest : Modules.TyW}
     (hx : (pt, s, q, k, a, rest) ∈ rawTokens sc.d) : ∀ t ∈ rest, TokCov sc.f (p.view sc.f) t := by
   unfold rawTokens at hx
   obtain ⟨⟨i, pt', s', q', k', a', rest'⟩, hi, e⟩ := List.mem_map.mp hx

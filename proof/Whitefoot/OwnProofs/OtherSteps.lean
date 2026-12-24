@@ -592,7 +592,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
   refine allAgree_replaced hfrom strands (xid.trans sid) fun _ => ?_
   rcases kind with ⟨last, noResult⟩ | ⟨name, i, y, last, rfl, hy, to⟩
   · -- a join of every strand writes nothing
-    have untouched := joinResults_none ids results (fun i hi => by rw [Machine.emit_strands]; exact noResult i hi)
+    have untouched := StepShares.joinResults_none ids results (fun i hi => by rw [Machine.emit_strands]; exact noResult i hi)
     have only := single_of formed last rfl
     have output : (passEvents (ctxAt R.tc (R.pr fn) b j) a node.evs).1 = a := by rw [only]; rfl
     rw [output] at left
