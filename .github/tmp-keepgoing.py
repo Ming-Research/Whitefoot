@@ -62,7 +62,12 @@ def main():
         for kind, f, ln, b in errs: print('\n'.join(b[:45])[:4500]); done.add((f, 'w'))
         todo = {}
         for kind, f, ln, b in errs:
-            if kind == 'error': todo.setdefault((f, ln), b)
+            if kind != 'error': continue
+            ls = open(f).read().split('\n')
+            # An error of a whole declaration is placed at its doc comment.
+            if ls[ln - 1].startswith(('/-', '@[', 'omit', 'set_option')):
+                while ln < len(ls) and not START.match(ls[ln - 1]): ln += 1
+            todo.setdefault((f, ln), b)
         did, old = 0, set(seen)
         starts = set()
         for f, ln in todo:
