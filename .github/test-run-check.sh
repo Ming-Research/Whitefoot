@@ -186,6 +186,39 @@ SCRIPT
     test ! -e "$dir/lock"
 }
 
+# An owner stopped from outside, where no stage recorded a deadline, prints its
+# own interrupt line and names no stage: the stage's name is printed only from
+# the record a stage's deadline leaves.
+group_owner_stop() {
+    status=0
+    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" owner sh -c ': > "$1"; exec sleep 120' sh "$dir/owner-started" \
+        > "$dir/owner-stop.log" 2>&1 &
+    owner=$!
+    trap 'kill -TERM "$owner" 2>/dev/null || :; wait "$owner" 2>/dev/null || :' EXIT
+    appears "$dir/owner-started"
+    kill -TERM "$owner"
+    wait "$owner" || status=$?
+    trap - EXIT
+    test "$status" -eq 143
+    test "$(grep -c 'deadline exceeded' "$dir/owner-stop.log")" -eq 0
+    test "$(grep -c '^== STOP owner: interrupted ==$' "$dir/owner-stop.log")" -eq 1
+    test ! -e "$dir/lock"
+}
+
+# Of two stages that reach their deadlines, the first to record its label
+# names the stop: the owner prints that label once, and the later stage finds
+# the record and leaves it. The owner's own limit only stops a hang.
+group_first_record() {
+    status=0
+    WHITEFOOT_CHECK_KILL_AFTER=0 WHITEFOOT_CHECK_TIMEOUT=60 perl "$runner" owner sh -c \
+        'printf "first\n" > "$WHITEFOOT_CHECK_LOCK_DIR/stop"; WHITEFOOT_CHECK_STAGE_GROUP=1 WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 perl "$1" stage sleep 30' sh "$runner" \
+        > "$dir/first-record.log" 2>&1 || status=$?
+    test "$status" -eq 143
+    test "$(grep -c '^== STOP first: deadline exceeded ==$' "$dir/first-record.log")" -eq 1
+    test "$(grep -c '^== STOP stage: deadline exceeded ==$' "$dir/first-record.log")" -eq 1
+    test ! -e "$dir/lock"
+}
+
 # Each wait gives up at its bound, with its message, and an event that comes
 # late still passes. A stand-in for sleep counts the polls, so each case takes
 # no time and its count is the bound itself.
@@ -1440,7 +1473,7 @@ group_scale() {
 # Each group runs in a subshell of its own in the background, with its trace
 # kept, so that a failure names the group and the commands it ran last.
 running=
-for group in timeout grace cancelled signal orphan stop_report waits status exclusion parallelism \
+for group in timeout grace cancelled signal orphan stop_report owner_stop first_record waits status exclusion parallelism \
     comparison_interpreter comparison_firn \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
     windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure scale \
