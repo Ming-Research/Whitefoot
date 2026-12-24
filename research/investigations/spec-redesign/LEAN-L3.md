@@ -8584,7 +8584,8 @@ these files and in the `View*` fixtures.
 
 #### Forms the type model accepted against the draft
 
-The type model accepted the forms below. Each is a control in
+The type model accepted the forms below, and refused the selector `all`.
+Each is a control in
 [`DraftAgreement.lean`](../../../proof/Fixtures/DraftAgreement.lean).
 
 - **Offsets.** `offsetTypes` states the types a subscript's offset may
@@ -8612,6 +8613,9 @@ The type model accepted the forms below. Each is a control in
   complete place, its length's base or a further subscript's base. A key-set
   offset's subscript is a borrow's complete place. Both failures stand at the
   offset's site in the model.
+- **The selector `all`** of segmented storage had no type, so `&s.all` was
+  refused as an unknown field. It now selects the run of every element where it
+  ends a borrow's complete place (REF-4), and stays TYPE-5's elsewhere.
 - **Range endpoints** take `u64`. The draft did not say so, and TYPE-5 now
   does.
 - **Undeclared offsets** are TYPE-5's at the offset's own site, also after a

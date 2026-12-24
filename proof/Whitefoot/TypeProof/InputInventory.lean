@@ -138,6 +138,9 @@ theorem subscriptFault_eq {t : Ty} (h : Known key t) (page : Bool) (use : Subscr
 theorem hasPages_eq {t : Ty} (h : Known key t) : hasPages ia t = hasPages ib t := by
   simp only [hasPages, A.row t h]
 
+theorem hasSegments_eq {t : Ty} (h : Known key t) : hasSegments ia t = hasSegments ib t := by
+  simp only [hasSegments, A.row t h]
+
 theorem subscriptType_eq {t : Ty} (h : Known key t) (page keySet : Bool) :
     subscriptType ia page keySet t = subscriptType ib page keySet t := by
   simp only [subscriptType, subscriptSelectsRun_eq A h, A.row t h, A.element t h]

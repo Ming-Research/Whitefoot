@@ -454,7 +454,7 @@ def MT.isKeySet : MT → Bool
   | _ => false
 
 /-- How a whole place is used: whether it is written, and the use that a
-subscript ending it has. -/
+subscript or the selector `all` ending it has. -/
 structure PlaceUse where
   writing : Bool := false
   subscript : SubscriptUse := .other
@@ -504,6 +504,10 @@ def endpointFaults (bounds : List IndexW) (types : List (Option MT)) : List Reje
 /-- Whether the page selector `pages` follows a place of the type [TYPE-10]. -/
 def hasPages (inv : Inventory) (t : Ty) : Bool := (rowOf inv t).subscript.contains .page
 
+/-- Whether the selector `all` follows a place of the type: segmented storage,
+whose elements it selects in segment order [REF-4]. -/
+def hasSegments (inv : Inventory) (t : Ty) : Bool := (rowOf inv t).subscript.contains .segmentOffset
+
 /-- Whether the steps end in the page selector, whose place alone of the
 places a field step selects is a run. -/
 def endsInPages (steps : List PStep) (t : Ty) : Bool :=
@@ -523,6 +527,7 @@ def endsInPages (steps : List PStep) (t : Ty) : Bool :=
 -- spec TYPE-10 4a57d95b5c3627ba
 -- spec TYPE-10 e707696b7b1dde42
 -- spec TYPE-10 15670a9b1fb204d2
+-- spec REF-4 2052a12aafd414e3
 /-- A place's mode and type, its steps applied from its base outward: a field
 suffix selects a field its base's type declares or a measure its Measures
 cell names, its place of the field's declared type after substitution; the
@@ -531,8 +536,10 @@ referent's type, and after a reference to a run the run, admitted only as
 the base of an element subscript, a range step or its length measure. A
 window part is a name rules read, never a place a program forms, and the
 page selector `pages` is admitted as the base of its length measure or of a
-page subscript. `how` says how the whole place is used: an assignment's
-target is written, and there a step through a readonly field not ordinary
+page subscript. The selector `all` of segmented storage selects the run of
+every element where it ends a borrow's complete place [REF-4]; it is no field,
+so elsewhere it is a name the type does not have. `how` says how the whole
+place is used: an assignment's target is written, and there a step through a readonly field not ordinary
 there, or through a measure, is TYPE-2's condition 3; the use of a subscript
 that ends the place is OP-4's. A step from a place whose declared type does not read
 selects a place with no type either, and so does an offset atom with no
@@ -578,6 +585,8 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option 
               | _ =>
                 emit .semantic (plainRej "TYPE-10" p.site [name, "a use other than its length or a page subscript"])
                 ok := false
+            else if name == "all" && hasSegments cx.inv t && rest.isEmpty && how.subscript == .borrowPlace then
+              cur := { cur with mt := .owned (.run false ((elementType cx.inv t).getD .unit)) }
             else
               match fieldOf cx.inv t name with
               | some (ft, ro, owner) =>
@@ -642,10 +651,11 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option 
 /-! ## Atoms and expressions -/
 
 /-- Whether a place of a run type is a run selector, whose borrow forms a run
-reference [REF-4]: a range, a segment or a page, the last two by an index. -/
+reference [REF-4]: a range, a segment or a page, the last two by an index, or
+every element of segmented storage. -/
 def Modules.PlaceW.selectsRun (p : PlaceW) : Bool :=
   match p.steps.getLast? with
-  | some (.range _ _) | some (.index _) => true
+  | some (.range _ _) | some (.index _) | some (.field "all") => true
   | _ => false
 
 -- spec FN-2 7a64fd0d3c0c2b6e

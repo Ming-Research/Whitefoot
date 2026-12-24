@@ -300,7 +300,8 @@ macro_rules
         | with_reducible rfl
         | simp only [isWindow_eq $A valid, measuresOf_eq $A valid, fieldOf_eq $A valid,
             fieldMode_eq $A valid, InputInventory.subscriptFault_eq $A valid,
-            InputInventory.hasPages_eq $A valid, InputInventory.subscriptType_eq $A valid,
+            InputInventory.hasPages_eq $A valid, InputInventory.hasSegments_eq $A valid,
+            InputInventory.subscriptType_eq $A valid,
             InputInventory.rangeReference_eq $A valid, ($A).element _ valid]
         | split
     · place_step_known $A valid))

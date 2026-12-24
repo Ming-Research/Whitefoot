@@ -919,7 +919,14 @@ private def range12 : PStep := .range (number 0 "u64" offsetAt) (number 1 "u64" 
   ("a map selected by a key set", subscripted [stmt (.matchS (.atom (rd "m" (cat 120 127)
     [.referent, .index (named "ks" offsetAt)])) []) (cat 118 129)], "OP-4 123..124"),
   ("a segment as an argument", selected (tyP "u8") (rd "g" (cat 120 127) [.referent, first64]), "OP-4 123..124")]
-#eval agree [("every element of segments", selected sliceU8 (borrowOf "g" [.field "all"]), "")]
+#eval agree [
+  ("every element of segments", selected sliceU8 (borrowOf "g" [.field "all"]), ""),
+  ("every element of segments as one element", selected (tyP "u8") (borrowOf "g" [.field "all"]), "TYPE-5 120..127"),
+  ("an element of every element", selectedAfter [bound "q" (borrowOf "g" [.field "all"])] (tyP "u8") (borrowOf "q" [first64]), ""),
+  ("every element read", subscripted [readOf "g" [.field "all"]], "TYPE-5 120..127"),
+  ("a step after every element", selected (tyP "u8") (borrowOf "g" [.field "all", first64]), "TYPE-5 120..127"),
+  ("every element of a plain struct", selected sliceU8 (borrowOf "x" [.field "all"]), "TYPE-5 120..127"),
+  ("every element of a ring", selected sliceU8 (borrowOf "w" [.field "all"]), "TYPE-5 120..127")]
 
 /-! ## More writes through references [TYPE-2, SET-1, OWN-13, REF-1]
 
