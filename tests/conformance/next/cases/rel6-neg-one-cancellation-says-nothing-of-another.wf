@@ -1,0 +1,22 @@
+fn require_same(left: Bool, right: Bool) -> result: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let near = std::time::cancel_source();
+  let near_watch = std::time::cancel_watch(source: &near);
+  let near_state = std::time::cancel_state(watch: &near_watch);
+  let far = std::time::cancel_source();
+  let far_watch = std::time::cancel_watch(source: &far);
+  let far_state = std::time::cancel_state(watch: &far_watch);
+  std::time::cancel_fire(source: &near);
+  let yes = True();
+  let ready = shared_new::<u8>(value: 0_u8);
+  atomic work = &ready, first = &near_state, second = &far_state when first^.fired {
+    require_same(left: second^.fired, right: yes);
+    set work^ = 1_u8;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
