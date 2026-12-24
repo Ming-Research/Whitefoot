@@ -1,7 +1,5 @@
 import Fixtures.DeclaredPlaces
 import Fixtures.FirstCaseCorners
-import Whitefoot.StateRows
-import Whitefoot.StatePlaces
 
 /-!
 # Fields that types declare under one name at different places (#1973)
@@ -52,17 +50,19 @@ private def enums := "enum First {\n  Made(a: u64, b: u64);\n}\n\nenum Second {\
   "  match y {", "    Empty() => {", "      set z = 9_u64;", "    }", "    Made(b: g, a: h) => {", "      set z = h;", "    }", "  }",
   "  let e = z;"]) [("e", [3], 4)]
 
-/-! ## A page -/
+private def turned := "enum First {\n  Made(a: u64, b: u64);\n}\n\nenum Second {\n  Made(b: u64, a: u64);\n}\n\n"
 
-private def pagesStep : Tree := .node "psuffix" [wordLeaf ".", wordLeaf "pages"]
-private def pageIndex : Tree := .node "psuffix" [wordLeaf "[", .node "atom" [wordLeaf "i"], wordLeaf "]"]
+-- Both enums give the variant the tag 0, so its fields alone tell them apart.
+#eval report "a variant's name in two enums at one tag" (program turned [
+  "  let x = First::Made(a: 1_u64, b: 2_u64);", "  let y = Second::Made(b: 3_u64, a: 4_u64);", "  let z = 0_u64;",
+  "  match x {", "    Made(a: g, b: h) => {", "      set z = g;", "    }", "  }", "  let e = z;",
+  "  match &y {", "    Made(b: g, a: h) => {", "      set z = h^;", "    }", "  }", "  let f = z;"]) [("e", [4], 1), ("f", [6], 4)]
 
-/-- What an entry `reads(p.pages[i])` asks refuses the place `p.pages[i]` at
-the same type. -/
-theorem page_conflict {σ : StateSetting} {prm : RowParams} {src : Source} {t : σ.Ty} {i : String}
-    (entry : (SRowSelection.page i).SelectsAt σ t) (place : StepsSelect prm src σ t [pagesStep, pageIndex]) : False := by
-  obtain ⟨_, _, _, none_, _⟩ := entry
-  obtain ⟨u, hu, _⟩ := place.2.2 (by decide +kernel) (by simp) (.field "pages") (by rfl)
-  simp [pathTy, none_] at hu
+private def book := "struct Book {\n  shelf: u64;\n  pages: u64;\n}\n\nstruct Folder {\n  pages: u64;\n}\n\n"
+
+-- A field of a struct may be named as the page selector is [TYPE-10].
+#eval report "a field named pages" (program book [
+  "  let b = Book(shelf: 1_u64, pages: 2_u64);", "  let f = Folder(pages: 3_u64);",
+  "  let c = b.pages;", "  let d = f.pages;"]) [("c", [2], 2), ("d", [3], 3)]
 
 end DeclaredPlaces.OwnedFieldsTesting

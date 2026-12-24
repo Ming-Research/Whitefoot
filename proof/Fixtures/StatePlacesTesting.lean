@@ -157,9 +157,9 @@ def stepProblems (t : σ.Ty) (last : Bool) (s : Tree) : List String :=
   | [.leaf _, .leaf f] =>
     match (if last then prm.measure src s else none) with
     | some how => bad (measureOk σ t f.text (values t) how) "measure"
-    | none => bad ((prm.step src (.field f.text)).all fun i => (σ.field t f.text).map (·.1) == some i) "field"
+    | none => bad ((prm.step src s).all fun i => (σ.field t f.text).map (·.1) == some i) "field"
   | [.leaf _, .leaf v, .leaf _, .leaf f] =>
-    bad ((prm.step src (.payload v.text f.text)).all fun i => (σ.payloadField t v.text f.text).map (·.1) == some i) "payload"
+    bad ((prm.step src s).all fun i => (σ.payloadField t v.text f.text).map (·.1) == some i) "payload"
   | .leaf _ :: _ :: _ =>
     if hasNode s.kids "range_tail" then []
     else bad ((prm.subscript src s).all fun sub => (List.range 4).all (slotOk σ t sub (values t))) "slot"
@@ -208,10 +208,10 @@ def readingProblems (exprTy : SourceFn → SPos → Tree → Option σ.Ty)
     let parts := (statementsOf f).flatMap fun (pos, s) =>
       let matched := (((valueForm? s.stmt).getD s.stmt).kids.find? (·.prod == "expr")).bind fun e => exprTy f pos (dispatchedExpr e)
       let arms := (armsOf s).flatMap fun arm => match firstLeaf? arm.kids with
-        | some n => match prm.callee src [n.text], matched with
-          | .construction tag fields, some t =>
+        | some n => match prm.arm src arm, matched with
+          | some (tag, fields), some t =>
             if n.shape != .upper || variantOk σ t n.text tag fields then [] else [s!"arm {n.text}"]
-          | .construction .., none => [s!"no type of the value matched with {n.text}"]
+          | some _, none => [s!"no type of the value matched with {n.text}"]
           | _, _ => []
         | none => []
       let apart := if hasNode s.stmt.kids "fieldbind_list" && s.stmt.prod == "let_stmt" then

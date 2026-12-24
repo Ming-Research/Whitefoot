@@ -8,8 +8,9 @@ import Whitefoot.Rows
 
 `Whitefoot/Rows.lean` runs the construct table's rows with what parts L4, L5,
 L6 and L13 give as parameters (`Kernel.RowParams`). Part L5 gives its operations
-(`tableOperation`); until parts L4, L6 and L13 give theirs, `params` here
-stands in for them, so that the machine runs the conformance cases of the older
+(`tableOperation`); until parts L4, L6 and L13 give theirs, `params`
+(`FragmentRelations.lean`, which types what a source selects) stands in for
+them, made of what is here, so that the machine runs the conformance cases of the older
 model's fragment through the front end and the rows of part L2 (`Runs.lean`).
 It computes every operation of the table by part L5's rows, resolves a callee
 by the aliases and functions of the source, the prelude's variants and the few
@@ -82,17 +83,31 @@ def callee (src : Source) (path : List String) : Callee :=
 def outcome (_ : Source) (v : Owned) : Except String (Bool × Owned) :=
   forwardOutcome Prelude.okTag Prelude.errTag v
 
-/-- The path step of a field or a payload field: its index among the declared
-fields. The rows give no type at a step, so a name declared at two indices
-has none. -/
-def declaredStep (src : Source) (s : FieldStep) : Option Nat :=
-  let found : List Nat := match s with
-    | .field f => src.structs.filterMap fun (_, fs) => fs.findIdx? (· == f)
-    | .payload v f => src.enums.flatMap fun (_, vs) =>
-        vs.filterMap fun (w, fs) => if w == v then fs.findIdx? (· == f) else none
-  match found.eraseDups with
-  | [i] => some i
+/-- The answer every declaration of a name gives, or none where two differ. -/
+def agreed {α : Type} [BEq α] (l : List α) : Option α :=
+  match l.eraseDups with
+  | [x] => some x
   | _ => none
+
+/-- The path step of a field or a payload field that the source step names: its
+index among the declared fields, where every declaration of the name has the
+same. Where two differ the type decides (`stepIn`, `FragmentRelations.lean`). -/
+def agreedStep (src : Source) (s : Tree) : Option Nat :=
+  match s.kids with
+  | [.leaf _, .leaf f] => agreed (src.structs.filterMap fun (_, fs) => fs.findIdx? (· == f.text))
+  | [.leaf _, .leaf v, .leaf _, .leaf f] => agreed (src.enums.flatMap fun (_, vs) =>
+      vs.filterMap fun (w, fs) => if w == v.text then fs.findIdx? (· == f.text) else none)
+  | _ => none
+
+/-- The tag and the fields of a variant of an enum of the source or of the
+prelude, where every enum that has a variant of the name gives the same. Where
+two differ the scrutinee's type decides (`armIn`, `FragmentRelations.lean`). -/
+def agreedArm (src : Source) (arm : Tree) : Option (Nat × List String) := do
+  let v ← firstLeaf? arm.kids
+  let written := src.enums.filterMap fun (_, vs) => vs.zipIdx.findSome? fun ((w, fs), i) =>
+    if w == v.text then some (i, fs) else none
+  let given := (Prelude.constructor? v.text).toList.map fun c => (c.tag, c.variant.fields.map (·.name))
+  agreed (written ++ given)
 
 /-- The const items a source declares of an integer type, each written as a
 literal or as the name of another const [CONST-2]. -/
@@ -111,21 +126,5 @@ def integerConsts (src : Source) : List ConstItem :=
 /-- The value of an integer const of the source, as part L3 evaluates it. -/
 def integerConst (src : Source) (x : String) : Option Owned :=
   ((evalConsts (Inventory.of []) [] (integerConsts src)).find? (·.1 == x)).map (·.2.2)
-
-/-- The provisional parameters. -/
-def params : RowParams where
-  operation := operation
-  callee := callee
-  release := fun _ _ _ => []
-  -- No type of these cases holds a handle, so nothing in what is left ends one.
-  remaining := fun _ act ended => some (ended.map fun r => (Place.binding act r, fun _ => []))
-  step := declaredStep
-  -- The fragment uses only direct offsets into array storage.
-  subscript := fun _ _ => some directSubscript
-  outcome := outcome
-  constant := integerConst
-
-/-- The code of a source under the provisional parameters. -/
-def codeOf (src : Source) : SourceCode := { source := src, params }
 
 end Fixture
