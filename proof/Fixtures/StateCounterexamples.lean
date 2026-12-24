@@ -7237,6 +7237,66 @@ def below : Act cx := .refPart "p" "whole" [.payload "Branch" "c"] (T.ref u64)
 
 end ElementPayload
 
+/-! ## An element of a run carried round a loop [REF-1, STATE-5]
+
+`x` enters with the run's first element and each iteration binds it to the
+second, after a write of the element's `lo`. The header holds `x` as the
+iteration's saved reference and takes only the elements' `lo` as changed, so
+their `hi` is the entering one. The provisional rows make arrays of integers
+alone, so the states are built here by their acts. -/
+namespace CarriedElement
+
+open EqualExtents
+
+def pairs (los his : List Int) : Owned := .agg false 0 (Parts.ofList [some (u 2), some (u 2), some (u 0),
+  some (.agg false 0 (Parts.ofList ((los.zip his).map fun (lo, hi) => some (pairV lo hi 0))))])
+def seed : Cx := ({} : Cx).applyAll
+  [.lit "data" (pairs [1, 1] [2, 4]) (T.arr T.pair), .declare "xs" "xs" "data" "xs0",
+   .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64, .lit "nine" (u 9) u64,
+   .formRange "part" "size" "xs" [] (T.ref (T.arr T.pair)) (slice "i0" "i2") (lit 2),
+   .refPart "first" "part" [.index "i0"] (T.ref T.pair), .refPart "second" "part" [.index "i1"] (T.ref T.pair),
+   .declare "x" "x" "first" "x0"]
+def loop (changed : SPath) : HeaderInfo :=
+  { name := "H", writes := [("xs", { path := changed }), ("x", { path := [] })], summaries := [("x", locationsOf seed "x")] }
+def h := loop [.index "*", .field "lo"]
+def hdr := header cx never seed h
+def body : List (Act cx) :=
+  [.through (h.summaryName "x") [.field "lo"] (.value "nine") "put", .write "x" [] (.value "second") "next"]
+def back := hdr.applyAll body
+
+/-- The header's arrival after `n` iterations. -/
+def visit (n : Nat) : ArrivalAt cx :=
+  { arriveCx [("xs", .owned (pairs [if n == 0 then 1 else 9, if n < 2 then 1 else 9] [2, 4])),
+              ("x", .ref (slot (if n == 0 then 0 else 1)))] with
+    history := ["part", "first", "second", "x"].map rootOf }
+def valued (h : HeaderInfo) (back : Cx) : Nat → SValuation
+  | 0 => h.atArrival seed seed (visit 0) (val (visit 0) [] [("part", .range (pl "xs") [slot 0, slot 1])]) (fun _ => none)
+  | n + 1 => h.atArrival seed back (visit (n + 1)) (valued h back n) (fun _ => none)
+
+#guard h.summaries == [("x", [{ root := "xs", steps := [.run .range, .place (.index "*")] }])] && settledAt h back
+#guard seed.WellFormed && h.formedIn seed [back] && hdr.WellFormed && hdr.actsFormed body && back.WellFormed
+#guard [0, 1, 2].all fun n => summaryHolds seed h (valued h back n) (visit n) && covers hdr (visit n) (valued h back n)
+#guard [0, 1].all fun n => covers back (visit (n + 1)) (valued h back n)
+
+/-- What the header's version of the array holds where the valuation gives it
+a value of its own with other fields throughout. -/
+def content (h : HeaderInfo) : Option Owned :=
+  let w := (valued h back 0).supply [("H xs", some (.owned (pairs [7, 8] [5, 6])))]
+  contentValue (evalAll cx w (header cx never seed h)) "H xs"
+def words (h : HeaderInfo) (field : Nat) : List (Option Owned) :=
+  [0, 1].map fun i => (content h).bind (·.at? [Layout.slots, i, field])
+
+#guard words h 0 == [some (u 7), some (u 8)] && words h 1 == [some (u 2), some (u 4)]
+-- With the whole elements taken as changed, `hi` is the header's own.
+#guard words (loop [.index "*"]) 1 == [some (u 5), some (u 6)]
+-- The write of `lo` left out: the arrival after an iteration is not covered.
+#guard
+  let other := loop [.index "*", .field "hi"]
+  covers (header cx never seed other) (visit 0) (valued other back 0) &&
+    !covers (header cx never seed other) (visit 1) (valued other back 1)
+
+end CarriedElement
+
 /-! ## The measures a window stores [WIN-1, OP-15]
 
 A version's read gives each measure the word that stores it, and two reads
