@@ -98,6 +98,9 @@ compiler/test-unit              220        235        140        205         235
 
 # gate.yml, corpus group: the ordinary library, the CLI and corpus harnesses,
 # then their cases
+# The compiler/test-build-corpus cells are of the build with local ThinLTO,
+# which the hosted Linux corpus parts no longer make; a class is recomputed
+# once it has 20 runs of the build without it.
 check/corpus                    460        515        315        480         515         360    -
 compiler/test-build-corpus      180        165        135        185         185         175    -
 compiler/test-corpus            315        360        215        305         360         205    -

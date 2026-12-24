@@ -4153,8 +4153,9 @@ floor.
 
 ## Recompute for item 1977, 2026-12-24
 
-`compiler/test-build-corpus` overran 14 times on 2026-12-23 and 12-24, and
-`check/runtime` three times; `proof-runs` came within 3.1 s of its cell.
+Item 1977. `compiler/test-build-corpus` overran 14 times on 2026-12-23 and
+12-24 and `check/runtime` three times. `proof-runs` read up to 42.3 s on Xeon
+8573C against a cell of 40, and 41.9 s against 45 in one reported run.
 
 ### Readings
 
@@ -4215,8 +4216,9 @@ are estimates; the class is recomputed once it has 20 runs of the new build.
   took 25.4 s on 11-25 (`a0a20243e`, one job) and 33.5 s on 11-27 (two jobs),
   and 32 to 33.6 s on every later day with a reading; 6975P-C medians stayed
   between 25.9 and 27.7 s, though one 11-25 job before the step read 19.3 s.
-  In the lines of one job a day, the gaps of at least 0.4 s grew from 10.1 to
-  13.4 s at compile commands and from 4.6 to 8.4 s at test runs. New at the
+  From the 11-25 EPYC 7763 job to the 11-27 one, the log's gaps of at least
+  0.4 s grew from 10.1 to 13.4 s after compile commands and from 4.6 to 8.4 s
+  after test runs' lines. New at the
   step are the build of the concurrent map test's
   `-DWF_CMAP_REFUSAL_CONTINUES` variant (3.5 s) and its runs that must fail,
   from `4db5e6c1f` (#566, 11-25). The cause is the added tests; how much of the
