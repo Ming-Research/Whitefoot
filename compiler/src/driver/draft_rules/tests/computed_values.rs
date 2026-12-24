@@ -60,13 +60,20 @@ fn a_contract_reads_the_element_at_a_multiple_and_at_a_difference() {
             Rejected("REL-6", "[at]"),
         ));
     }
-    // A sum of a narrower type, converted to the subscript's.
+    // A sum of a narrower type, converted to the subscript's: the conversion
+    // stands for the sum, so a difference still owes that it is no less than
+    // zero.
     let wide = "  define at = cvt::<u8, u64>(sum);\n";
-    for (name, sum) in [("twice", "i * 2_u8"), ("a difference", "10_u8 - i")] {
-        for (bound, expected) in [("at", Accepted), ("8_u64", Rejected("REL-6", "[at]"))] {
-            let contract = format!("  define sum = {sum};\n{wide}  requires {bound} < rows^.len;\n{read}");
-            programs.push((format!("{name} converted, {bound} bounded"), probe(&contract, "").replace("i: u64", "i: u8"), expected));
-        }
+    let within = "  requires i <= 10_u8;\n";
+    for (name, sum, bounds, expected) in [
+        ("twice", "i * 2_u8", "  requires at < rows^.len;\n".to_owned(), Accepted),
+        ("twice, unbounded", "i * 2_u8", "  requires 8_u64 < rows^.len;\n".to_owned(), Rejected("REL-6", "[at]")),
+        ("a difference", "10_u8 - i", format!("{within}  requires at < rows^.len;\n"), Accepted),
+        ("a difference, unbounded", "10_u8 - i", format!("{within}  requires 8_u64 < rows^.len;\n"), Rejected("REL-6", "[at]")),
+        ("a difference below zero", "10_u8 - i", "  requires at < rows^.len;\n".to_owned(), Rejected("REL-6", "[at]")),
+    ] {
+        let contract = format!("  define sum = {sum};\n{wide}{bounds}{read}");
+        programs.push((format!("{name}, converted"), probe(&contract, "").replace("i: u64", "i: u8"), expected));
     }
     let programs = programs.iter().map(|(name, items, expected)| (name.as_str(), items.clone(), *expected)).collect::<Vec<_>>();
     assert_verdicts(&programs);
