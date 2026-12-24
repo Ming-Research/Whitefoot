@@ -3,17 +3,64 @@
 Question: for each obligation and loop permission of Firn, Halo and Snowghost
 that only the active checker grants, is the cause a fault of the new checker, a
 form the draft (`spec/next/`) drops, or a rule of the draft to change?
-Asked by #1704. The programs are at the pins of `.github/measure-programs.pin`;
+Asked by #1704 and, with its changes and those of #1664, #1754 and #1800 merged, again by
+#1845. What is left now, and whose it is, stands in "What is left"; the sections after it
+say how each cause was found. The programs are at the pins of `.github/measure-programs.pin`;
 the instrument is
 `compiler/src/driver/tests/shortcut_study.rs`. A result below is of the commit
-and run named beside it, on 2026-12-22 or 23. "Inferred" marks a cause no run
+and run named beside it, on 2026-12-22 to 24. "Inferred" marks a cause no run
 has isolated.
 
 `probes/` holds the minimal programs, named by the group below they witness. A
 name ending in `-neg` must be refused; the others say in the text what each rule
 set answers.
 
-## Obligations
+## What is left
+
+Everything only the active checker proves or permits, or the new one does not answer, over
+the three programs with the present rules (@@RUN@@). No obligation
+the active checker refutes is proved by the new one. "Rewrite" is a change of the program;
+"Forms to rewrite at the switch" gives each, and says which can be made now.
+
+| Program | Function | Obligation | Belongs to |
+|---|---|---|---|
+| Firn, Halo | `move_results` | the domain of `dest + i`; the bound of the subscript `[d]` | rewrite, now |
+| Firn | `answer_call` | the postcondition: the log is no shorter than at entry | #1955: the contract of a function-kind parameter |
+| Firn | `answer_call_entries` | the postcondition: `slots` keeps its length | #1955 |
+| Firn | `run_del` | `&slots^[at]` | bind one object in the `atomic` |
+| Firn | `run_exists` | `invariant aligned`, `invariant group_offset`, `refresh_access_at`'s requirement, `log_group_commit`'s requirement | bind one object in the `atomic` |
+| Firn | `run_msetnx` | `invariant aligned`, `invariant group_offset`, `refresh_access_at`'s requirement (two), `&slots^[rank]`, `invariant stored_group_offset`, `log_group_commit`'s requirement | bind one object in the `atomic` |
+| Firn | `run_copy` | `copy_body`'s requirement | bind one object in the `atomic` |
+| Firn | `run_smove` | `smove_body`'s requirement | bind one object in the `atomic` |
+| Firn | `run_rename` | `rename_body`'s requirement | bind one object in the `atomic` |
+| Firn | `run_lmove` | `lmove_body`'s requirement | bind one object in the `atomic` |
+| Firn | `run_sintercard` | `sintercard_body`'s requirement | bind one object in the `atomic` |
+| Firn | `run_zmpop` | `zmpop_body`'s requirement | bind one object in the `atomic` |
+| Firn | `run_combine` | `set_combine_body`'s requirement | bind one object in the `atomic` |
+| Firn | `run_zalg` | `zalg_body`'s requirement | bind one object in the `atomic` |
+| Firn | `run_zrangestore` | `zrangestore_body`'s requirement | bind one object in the `atomic` |
+| Snowghost | `classify_n_text` | `digits_span_to_i32_negated`'s requirement `digits_start <= end` | rewrite, now |
+| Snowghost | `match_all` | the certificate of `winners_within`, whose step is redundant | rewrite, at the switch |
+| Snowghost | `expand_indexed8`, `expand_gray_alpha16`, `expand_rgb8_opaque`, `expand_rgba16`, `expand_indexed_packed`, `expand_rgb16`, `scatter_pixels`, `expand_rgb8`, `intern_one_group`, `verify_group` | unanswered, one each: a step with a decimal multiplicity | rewrite, at the switch |
+| Snowghost | `relocate` | unanswered: a step that is a bare name | rewrite, at the switch |
+
+An `atomic` over two objects is refused by SHARE-2 before any of its obligations matters.
+
+| Program | Loop only the active checker permits | Belongs to |
+|---|---|---|
+| Firn | `log_accept_error`, `sha1hex` | #1945: judge the permission with the fact sources |
+| Halo | `sha1hex` | #1945 |
+| Snowghost | `match_all`, `store_transparency` | #1945 |
+
+Where the draft's rules judge the modules themselves (run 51536526997) they refuse, beside
+the places above: SHARE-2 in five modules of Firn (first at
+`connection_events/owners.wf:188`, `scripting/entry.wf:511`,
+`commands/collection-scan.wf:484`, `persistence/rewrite-dataset.wf:43` and
+`server/promoted.wf:33`), and OP-1 at `store/store.wf:54`, where the program calls
+`shared_map_new`, an operation the draft does not have. Each is a form the draft drops, so the
+program changes, at the switch.
+
+## Obligations as #1704 found them
 
 "Unanswered" is a value the new checker's state does not have. The first count is
 of main at `e0f3b521f` (runs 51278640517, and 51286425475 for Firn); the second of
@@ -62,7 +109,8 @@ The obligations still not proved, by cause:
   `run_zmpop`, `run_combine`, `run_zalg` and `run_zrangestore`. The length of
   `slots` is compared with the keys', and a group's start with the log's length.
   A map's entries and its `meta` are two targets, which SHARE-2 does not admit.
-- Not traced: the postconditions of `answer_call` and `answer_call_entries` (Firn).
+- The postconditions of `answer_call` and `answer_call_entries` (Firn), traced since: see
+  "The comparison repeated".
 
 Snowghost's 14 unanswered were 11 `LocalInvariant` records, each a step the
 draft's grammar does not have: ten a decimal multiplicity (`relocate` has the
@@ -72,28 +120,7 @@ The three `Bounds` whose length had no value (`afe_attr_at`,
 `element_attr_value_is`, `snapshot_element_attributes`) are answered since main at
 `ca1877160` (run 51292611463).
 
-### Who has each remaining record
-
-"The follow-up" is the item that repeats this comparison once #1704, #1664, #1754
-and #1800 are merged. A row is *measured* where a run
-over the program itself shows the record gone with that item's change, and
-*inferred* where only a minimal program, or the likeness of the code, says so.
-
-| Records | Count | Item | Ground |
-|---|---:|---|---|
-| Snowghost, one value placed after a growth | 23 not proved | #1754 | measured (run 51278640089) |
-| Snowghost, `push` to `reconstruct_active_formatting_elements` above | 15 not proved | #1664 | inferred: the `12-*` programs, not run over Snowghost |
-| Snowghost, the certificate of `match_all` | 1 not proved | #480, the switch: delete the step | inferred: `12-const-no-step` |
-| Snowghost, steps the draft's grammar does not have | 11 unanswered | #480, the switch: rewrite | inferred: `12-decimal-no-step` for ten, the grammar for `relocate`'s |
-| Firn, the log no shorter than at entry | 8 not proved | #1754 | inferred: the names are of its own list |
-| Firn, two objects in one `atomic` | 21 not proved | #480, the switch: rewrite the program | inferred: SHARE-2 |
-| Firn and Halo, `move_results` | 2 each | the follow-up: hand the rewrite to the programs | inferred: the `09-*` programs, not run over either |
-| Firn, `answer_call` and `answer_call_entries` | 2 not proved | the follow-up: trace them | no cause known |
-| Five loops of four Snowghost functions | 5 loops | #1800; `match_all`'s loop: the follow-up | measured with #1800's own change: four are permitted, `match_all`'s is not (run 51312682534) |
-| `log_accept_error` and `sha1hex` (Firn), `store_transparency` (Snowghost) | 3 loops | #480 | measured with those facts given (run 51292611463) |
-| `sha1hex` (Halo) | 1 loop | #480 | inferred: the same loop as Firn's |
-
-## Loop permissions
+## Loop permissions as #1704 found them
 
 Counted loops the two checkers permit, on main at `e0f3b521f` (run 51278640517).
 On #1704's branch (run 51320958353) one of Firn's three, `run_config_set`, is
@@ -123,8 +150,8 @@ Only the active checker permits:
 The owner decided that such a read keeps the permission, and #1800 changed PAR-4,
 the new checker and the cases. With its change four of the five loops are permitted;
 `match_all`'s is still refused, because its places are not proved disjoint (run
-51312682534, `../draft-gaps/README.md`). The trial permitted that one too; why the
-two differ is not traced. The two minimal programs are
+51312682534, `../draft-gaps/README.md`). The trial permitted that one too, because it
+had also read the fact sources: see "The comparison repeated". The two minimal programs are
 [`07-marks-through-slice.wf`](probes/07-marks-through-slice.wf) and
 [`07-marks-through-call.wf`](probes/07-marks-through-call.wf) (`&Box<Array<T>>`),
 `probe`'s loop in each. The active checker permits it in the second only. The
@@ -188,8 +215,9 @@ of what was not traced:
 Two gaps no downstream program meets, both accepted by the active rules and
 rejected by the draft's (REL-6, run 51538659372):
 
-- `15-two-bindings`: a join forms a state form for the first binding with a fork
-  value only. With one for each such binding the program is accepted.
+- `15-two-bindings`: a join formed a state form for the first binding with a fork
+  value only. With one for each such binding the program is accepted, as the draft now has
+  it: see the next section.
 - `16-checked-two-arms`: two arms compute one checked product under different
   bounds. Matching it in each arm is accepted by both.
 
@@ -201,7 +229,7 @@ several bindings hold one value x0 at the fork, four readings were compared, on
 the measurement the criterion was: under five times the work when the program
 doubles, and at most 1% more work over the three programs.
 
-- first: x0 becomes the first binding that held it. Main does this.
+- first: x0 becomes the first binding that held it. Main did this.
 - one each: one relation for each binding, every other old value becoming the first
   binding that held it.
 - one each, or kept: as before, and for each binding one more relation in which
@@ -218,7 +246,8 @@ two bindings each has 2^t of them.
 | `21-later-with-later` | REL-6 | REL-6 | REL-6 | accepted |
 | `21-later-with-later-said` | accepted | accepted | accepted | accepted |
 
-The active rules accept all four (`15` run 51538659372, the others run 51550831634;
+This is why STATE-4 now has the third reading; decision
+`each-place-that-held-a-value-keeps-its-relations`. The active rules accept all four (`15` run 51538659372, the others run 51550831634;
 `15` under the last two columns is inferred, since each holds every relation of
 "one each"). The last program states the lost relation as an `invariant` between
 the joins. With only the first of their two joins, the `20` and `21` programs are
@@ -280,7 +309,14 @@ the theory rose from 172,370 to 173,296 (0.54%) and literals from 5,438,240 to
   or compute either clamp with `imin`. Both checkers accept these, so this can
   be done now (`09-move-invariant-after-first`, `09-move-imin-filled`,
   `09-move-imin-copied`).
-- An `atomic` over an object and the store's `meta`: bind one object.
+- `classify_n_text`: write one of the two `+wrap 1_u64` as `+`. It says that the sum does
+  not wrap, which is provable there, and both checkers accept it (run 51538659372), so
+  this can be done now.
+- An `atomic` over two objects, such as an entry of `keys` and the store's `meta`: bind
+  one object, whose state holds what changes together. These are the five modules of Firn
+  that SHARE-2 refuses.
+- `store/store.wf:54` in Firn: `shared_map_new` is not in the draft's prelude. The draft
+  creates the map as a value, `map_new`, inside the state of a shared object, `shared_new` (OP-1, SHARE-2).
 
 ## Running the comparisons again
 
@@ -300,14 +336,9 @@ way only once it is on main; a work of the engine, which cannot start a workflow
 hand, copies the two jobs into a `tmp-<name>.yml` that starts on `wf-try/**`.
 
 To judge a change not merged yet, merge its branch into a side commit and run
-there. #1754's conflicts with #1704 are in `derive/join.rs`, `sources/branches.rs` and
-`kernel_derive/probes.rs`. #1800 and #1664 are merged,
-so the follow-up can also run the minimal programs of the `08-*` group, which wait
-for #1664.
+there.
 
 ## Limits
 
 - The seconds DOWNSTREAM.md of `../derivation-shortcuts/` gives for derivation
   alone are an estimate, not a measurement; #480 should not cite them as one.
-- The counts are from before #1664 was merged and change with it and with #1754;
-  the follow-up makes the comparison again.
