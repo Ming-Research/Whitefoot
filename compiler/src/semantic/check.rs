@@ -38,6 +38,7 @@ pub(in crate::semantic) mod repairs;
 mod requires;
 mod schedule;
 mod separations;
+mod shared_handles;
 mod spawn;
 mod summary_repairs;
 mod support;
@@ -1620,6 +1621,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         let mut permission = analyze_permission(
             &functions,
             &permission_signatures,
+            &shared_handles::HandleTypes::new(self.types),
             &ordinary,
             &|function, questions| certificates.ask(function, questions),
         );
