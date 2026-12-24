@@ -193,9 +193,10 @@ def changed (x : Site) : List (Nat × Bool × Row Pt) :=
   let cs := x.cutsOf x.row
   (List.range cs.length).flatMap fun i =>
     let atPlace := fun (p : Place) => (otherPlaces act p).map fun q => (i, true, changes (fun _ => q) id i x.row)
-    match (cs[i]?).map (·.1) with
-    | some (.read p _) | some (.consume p _ _) => atPlace p
-    | some (.write p v _) =>
+    match cs[i]? with
+    | some (.read p _, _, _) => atPlace p
+    | some (.consume p _ _, _, _) => atPlace p
+    | some (.write p v _, _, _) =>
       atPlace p ++ (otherValues act v).map fun w => (i, false, changes id (fun _ => w) i x.row)
     | _ => []
 
@@ -249,6 +250,16 @@ def calleeEdits : Lowered :=
           nd [.scopeExit [["q"]]] [2],
           nd [retUnit] []] }] }
 
+/-- The row of a node that selects both payloads of `e` by reference into `r`
+and `s` and copies the second to `x`; the fixtures' lowering has no row for a
+selection by reference. -/
+def selectsByRef : Row Pt :=
+  let b := Place.binding ([], 0)
+  .write (b "r") (.ref ((b "e").below [0])) (.write (b "s") (.ref ((b "e").below [1]))
+    (.read (b "s") fun
+      | .ref q _ => .read q fun v => .write (b "x") v (.finish (.scopeExit [] [] (0, 2)))
+      | _ => .outside "a reference binding that holds no reference"))
+
 def severalEvents : List (String × Lowered) :=
   [("a range and its element",
       oneNode [("a", "Slots<u64>", .own), ("r", "Range<u64>", .ref), ("x", "u64", .own)] [window [u 1, u 2, u 3]]
@@ -263,7 +274,8 @@ def severalEvents : List (String × Lowered) :=
    ("a payload selected by reference",
       oneNode [("e", "E", .own), ("r", "u64", .ref), ("s", "u64", .ref), ("x", "u64", .own)]
         [.init "e" (.agg false 0 [lit (u 1), lit (u 2)])]
-        [.selectRef (B "e") 0 [("r", 0), ("s", 1)], .init "x" (.leaf (bare (via "s")))]),
+        [.selectRef (B "e") 0 [("r", 0), ("s", 1)], .init "x" (.leaf (bare (via "s")))]
+        (patch := fun _ => selectsByRef)),
    ("a displaced box",
       oneNode [("b", "Box<u64>", .own)] [.init "b" (.leaf (lit (boxed (u 1))))]
         [.assign (B "b") (.leaf (lit (boxed (u 2)))), .read (at_ "b" [.field 0])]),
@@ -322,7 +334,7 @@ def acceptedChanges (ps : List (String × Lowered)) : List (String × Pt × Bool
 
 /-- A callee that takes a reference to the open state of the statement on `h`
 and begins a statement of its own on a second handle to the same object, then
-writes through the reference. The inner statement's end gives up the state. -/
+writes through the reference. -/
 def beginsWithin (inner : Bool) : Lowered :=
   { prog := [
       { result := some "Status",
@@ -421,7 +433,6 @@ def moreSuspects : List (String × Lowered × String × List String) :=
       selectsTwice (.agg false 1 (Parts.ofList [some (u 7)])), noRead, ["RowsAttemptTheirNode"]),
    ("an end take of an empty window", takes (empty 2) ["x"], noConsumption, ["RowsAttemptTheirNode"]),
    ("a second end take of one element", takes (full [u 1]) ["x", "y"], noConsumption, ["RowsAttemptTheirNode"]),
-   ("a statement begun within another on the same object", beginsWithin true, whyWriteUndefined, ["realizes"]),
    ("a read-only state written two calls down", passesTwice true "SharedRead", whyWriteUndefined, ["readOnlyStatesKept"]),
    ("a callee that writes a constant", writesConstant, whyWriteUndefined, ["rowsCover"]),
    ("a guard that reads past the window", guardSlot 2, noGuardRead, ["HeadersMatchTheirStatements"]),
@@ -443,6 +454,23 @@ def moreSound : List (String × Lowered) :=
 
 #eval expectNone "further codes that meet every premise and are stuck"
   (stuckWithPremises (moreSuspects.map fun (n, L, _) => (n, L)))
+
+/-- The reason the first stuck strand of a run gives, whichever rule owns it. -/
+def anyStop (L : Lowered) : Nat → Machine Pt → Option String
+  | 0, _ => none
+  | n + 1, m =>
+    (m.strands.findSome? fun st => match stepStrand L ({} : Env) m st.id with
+      | .stop (.stuck why) => some why
+      | _ => none) <|> (pick L ({} : Env) m).bind (anyStop L n)
+
+-- SHARE-2 admits no atomic statement within another. The machine stops there,
+-- before the callee writes the state, for a reason that is not chapter 7's,
+-- and `atomicSources`, asked of the completed row, refuses the program.
+#eval expectEq "a statement begun within another on the same object"
+  ([true, false].map fun inner =>
+    let L := beginsWithin inner
+    (anyStop L 60 (Machine.start L), (OwnStops.stop L).map (·.1), missed L))
+  [(some "an atomic statement inside another", none, ["realizes"]), (none, none, [])]
 
 -- A self-tail call that passes another reference is not stuck itself: its row
 -- completes, `RowsAttemptTheirNode` accepts it, and `RealizesProgram` refuses
