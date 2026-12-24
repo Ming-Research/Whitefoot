@@ -741,17 +741,17 @@ theorem isNaNBits_false_iff (f : FloatFmt) (b : Nat) :
       · exact Or.inr h2
       · have hd : decode f b = .nan := by
           simp only [decode, beq_iff_eq]
-          rw [if_pos h1, if_neg h2]
+          rw [ite_eq_left h1, ite_eq_right h2]
         simp [isNaNBits, hd] at h
     · exact Or.inl h1
   · intro h
     have hd : decode f b ≠ .nan := by
       simp only [decode, beq_iff_eq]
       by_cases h1 : b / 2 ^ f.mbits % 2 ^ f.ebits = 2 ^ f.ebits - 1
-      · rw [if_pos h1, if_pos (h.resolve_left fun k => k h1)]
+      · rw [ite_eq_left h1, ite_eq_left (h.resolve_left fun k => k h1)]
         intro e
         cases e
-      · rw [if_neg h1]
+      · rw [ite_eq_right h1]
         split <;> (intro e; cases e)
     unfold isNaNBits
     split

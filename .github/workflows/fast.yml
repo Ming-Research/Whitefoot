@@ -154,7 +154,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ fromJSON(inputs.tests_job_minutes) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
@@ -412,7 +412,7 @@ jobs:
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the tests stages to their budgets' \
             "${more[@]}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: junit-tests
@@ -430,7 +430,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: 1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
@@ -472,7 +472,9 @@ jobs:
         id: stage
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
-        run: make check-group GROUP=static
+        run: |
+          set -o pipefail
+          make check-group GROUP=static 2>&1 | tee "$RUNNER_TEMP/stage.log"
 
       - name: Write the stage seconds
         id: timing
@@ -488,7 +490,7 @@ jobs:
           if [[ "$STAGE" == success ]]; then
             required=(--require-records)
           fi
-          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command static --job static --unit static \
+          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command static --job static --unit=static \
             --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
 
       - name: Hold the static stages to their budgets
@@ -505,10 +507,11 @@ jobs:
           BUDGET: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job static --out "$RUNNER_TEMP/junit/static.xml" \
+            --log "$RUNNER_TEMP/stage.log" \
             --tests-step static --step "$STAGE" static \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the static stages to their budgets'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: junit-static
@@ -521,7 +524,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
@@ -552,7 +555,9 @@ jobs:
         id: stage
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
-        run: make check-group GROUP=runtime
+        run: |
+          set -o pipefail
+          make check-group GROUP=runtime 2>&1 | tee "$RUNNER_TEMP/stage.log"
 
       - name: Write the stage seconds
         id: timing
@@ -568,7 +573,7 @@ jobs:
           if [[ "$STAGE" == success ]]; then
             required=(--require-records)
           fi
-          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command runtime --job runtime --unit runtime \
+          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command runtime --job runtime --unit=runtime \
             --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
 
       - name: Hold the runtime stages to their budgets
@@ -585,10 +590,11 @@ jobs:
           BUDGET: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job runtime --out "$RUNNER_TEMP/junit/runtime.xml" \
+            --log "$RUNNER_TEMP/stage.log" \
             --tests-step runtime --step "$STAGE" runtime \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the runtime stages to their budgets'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: junit-runtime
@@ -613,7 +619,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
@@ -656,7 +662,7 @@ jobs:
       # kilobytes that only proof.yml on main saves. The choice below, a build
       # from nothing and one from a failed build's directory estimate from it.
       - name: Restore the kept module timings
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: proof/whitefoot-times
           key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
@@ -676,7 +682,7 @@ jobs:
       - name: Restore the kept Lake build directory
         id: lake-cache
         if: ${{ steps.start.outputs.key != '' }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: proof/.lake
           key: ${{ steps.start.outputs.key }}
@@ -716,12 +722,31 @@ jobs:
           MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
         run: perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" fast "$KEPT" "$MATCHED"
 
+      # The steps of .github/actions/cache-save, written out: a local action is
+      # read from the checked commit, which may be older than the action.
       - name: Keep the Lake build directory
         if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: proof/.lake
           key: ${{ steps.keep.outputs.key }}
+
+      - name: Look for the kept build directory
+        id: kept
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.keep.outputs.key }}
+          lookup-only: true
+
+      - name: Say that the Lake build directory was not kept
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' && steps.kept.outputs.cache-hit != 'true' }}
+        env:
+          KEY: ${{ steps.keep.outputs.key }}
+        run: |
+          echo "::warning::The cache $KEY was not saved."
+          echo "**The cache \`$KEY\` was not saved:** a run that needs it builds its content again." >> "$GITHUB_STEP_SUMMARY"
 
       # The commit may be older than this workflow: `--when-supported` writes
       # nothing for one whose run-check.pl records no stages.
@@ -738,7 +763,7 @@ jobs:
           if [[ "$STAGE" == success ]]; then
             required=(--require-records)
           fi
-          python3 -B "$PROOF_CHECK/junit.py" stages --when-supported --command proof --job proof --unit proof \
+          python3 -B "$PROOF_CHECK/junit.py" stages --when-supported --command proof --job proof --unit=proof \
             --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
 
       - name: Hold the proof stages to their budgets
@@ -763,12 +788,16 @@ jobs:
             junit=$PROOF_CHECK/junit.py
             note=(--note "$RUNNER_TEMP/proof-logs/memory")
           fi
+          logs=()
+          for log in "$RUNNER_TEMP"/proof-logs/proof-build*.log; do
+            if [ -f "$log" ]; then logs+=(--log "$log"); fi
+          done
           python3 -B "$junit" job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
-            --tests-step proof --step "$STAGE" proof \
+            ${logs[@]+"${logs[@]}"} --tests-step proof --step "$STAGE" proof \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets' \
             ${note[@]+"${note[@]}"}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: junit-proof
@@ -857,7 +886,7 @@ jobs:
           [ -z "$missing" ] || echo "::error::No result made since the start of its job for: $(printf '%s\n' "$missing" | paste -sd, -)"
           [ -z "$unmatched" ] || echo "::error::These artifacts match no job of the run: $(printf '%s\n' "$unmatched" | paste -sd, -)"
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         continue-on-error: true
         with:

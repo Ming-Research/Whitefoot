@@ -16041,8 +16041,9 @@ accepted program and are stuck at their first step.
 an attempt is defined.
 
 - `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is
-  its node's next, in its place, its kind and the value a write stores, and no
-  reason the row gives itself is chapter 7's.
+  its node's next, in its place, its kind and the value a write stores, each
+  owned selection whose operand the row has read took a value of the variant
+  its event names, and no reason the row gives itself is chapter 7's.
 - `HeadersMatchTheirStatements`: an atomic statement's header is read-only
   exactly where its handle is (`TypeCells.readOnly`), and each read of its guard
   is the statement's next. `controlMatches` does not read the header of a begin,
@@ -16069,20 +16070,47 @@ an attempt is defined.
   follows from `rowsCover` and is not asked again.
 
 `proof/Fixtures/OwnershipStopsTesting.lean` has stuck codes that one of
-`HeadersMatchTheirStatements`, `readOnlyStatesKept`, `resultsReceived` and
-`programPlacesNamed` alone refuses, and the same programs without the fault,
-which meet every premise and stop nowhere.
+`RowsAttemptTheirNode`, `HeadersMatchTheirStatements`, `readOnlyStatesKept`,
+`resultsReceived` and `programPlacesNamed` alone refuses, and the same programs
+without the fault, which meet every premise and stop nowhere.
 
 **How far the first is checked.** It is not too strict: a completed row that
 makes no claim and realizes its node meets it (`attempts_of_realized`,
 transfers included), in an execution whose derived facts and constants hold
 (`Realized.Reached`), which chapter 7's premises give. It is
-strong enough for the first access of every row (`firstAccessesDefined`, given
-`FramesAgree`, which is open). For an ordinary node the frame invariant's
+strong enough for the first access of every row (`firstAccessesDefined`, from
+chapter 7's premises alone). For an ordinary node the frame invariant's
 store at the start of the row decides that access. For a transfer
 the argument temporaries have to be there: `TransferArguments.lean` proves it
 as an instance of the induction of `FrameSteps.lean`, whose keeping steps now
 also keep a frame's activation and its argument temporaries.
+
+**The variant a selection took (#1893).** An owned selection binds the fields of
+the variant its event names, and the branch that enters the arm tested that
+variant. `variantHeld` asks it of a completed row only, among the writes. A row
+that takes a value of another variant, binds its field and reads a part of it in
+the same node was therefore stuck with every premise met (`selectsThenReads`
+in `OwnershipStopsTesting.lean`). `variantsHeldTo` asks the same of each selection
+whose operand is among the accesses made so far, and says nothing of one still
+to be read.
+
+**What only completed rows are compared on.** Each other comparison of
+`stepRealizes` that `attemptRealizes` does not repeat was read for a stuck row
+that meets every premise. None was found, for the reason given. A reason that
+names a refused program or a theorem is checked by it, the others are from
+reading:
+
+| comparison | why a stuck row needs no clause for it |
+|---|---|
+| `eventSelectionsMatch`, an exchange | each of its four accesses has a written place, which `accessHeld` resolves in the store then. Its targets are equal or disjoint (`programArgsApart`), so the first write does not change what the second place resolves to. `exchanges` moves the first write: refused |
+| `eventSelectionsMatch`, a self-tail call's preparation | only scope exits follow the call in its node (`tailCallsTransfer`), and they make no access, so no later access of the same row reads an argument temporary. The row that reads them is the transfer's, reached only once this row completed and was compared |
+| `pageReadsMatch` | a page step's length read is an access of its own with a written place (`resolveAccesses`), so `accessHeld` asks for the descriptor of the window the step selects. `formsPage` reads another place: refused |
+| `matchRefRecords`, a source binding's record | the write that binds is of a reference (`Written.stores`) and of the whole binding, so it leaves a record (`RowEvent.ofWrite`), which `recordsFollow` compares before the next access. `storesOwned` with a reference to another place, read in the same node: refused |
+| `atomicSources`, `atomicSelectors` | they read which state the activation's entry targets, references and key sets name, not what an access finds. A statement of the activation was begun by a row that completed and was compared, and each completed row is also judged on the statements open after it. What a stuck begin attempts is the read of its handle and the write of its binding, which these do not speak of |
+| `boundSelectorsCovered` | it follows from what a partial row is compared on. `recordsFollow` asks that a formed reference records exactly the key sets its formation captured, and `RowKeySets.bound_depends` shows that each of those is an argument's or selected by a dependency the analysis holds. `RowKeySets.boundaries_keyed` carries this over a row's boundaries from what the frame shares on entry (`keysShared`), without `boundSelectorsCovered`. That comparison is read in one place, `ExitHistory.run_tracks`, which follows the roots of references to the end of a completed row. `boundary_sound` reaches it only through the history of the rows before the one it speaks of, which completed for a stuck row too |
+| `boundRefsHeld` | it reads in the final store the references whose records `recordsFollow` compares as they are made |
+| `controlMatches`, `callArgsMatch`, `retFits`, `pendingFit`, the object `writesMatchSources` compares with a creation | they judge the row's control, which a stuck row has not given |
+| `openStateFit`, `fitsAfter`, `entryHeld`, `transferLeaves`, `tailArgsHeld`, `noPreparedRefs` | they judge the store the row leaves to the next one. What a stuck row wrote before its stop was compared write by write (`nodeWriteAt`), and what it found on entry was left by completed rows |
 
 **What the comparison leaves out.** Two parts of a completed row's realization
 read what a stuck row has not given. A recorded reference that is no source
@@ -16110,7 +16138,7 @@ its site and its text. `stopSites` gives each with its rules, and
 
 | group | reasons and sites | state |
 |---|---|---|
-| rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, open, #1893 |
+| rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, open, #1934, from [four statements](#the-rows-stops-in-four-parts-1934) |
 | handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
 | releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, open, #1895 |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
@@ -16162,11 +16190,46 @@ the two groups still open is `ownershipStepsProgress_of_open`.
 
 **What the open groups start from** (routes read, not tried).
 
-- #1893: an induction over a row's accesses that restates the lemmas under
-  `boundary_sound` for a row not yet at its end. The first case to try is a row
-  of two events whose second access follows a write. Transfers have a case of
-  their own past the first access.
+- #1934: the four statements below.
 - #1895: `ReleaseFixedPerEdge`, `DistinctReleases`, `OccupiedReleases`,
   `Realized.OwnersReleasedAtRows`, `resultsLandDead` and `FramesAgree`. After a
   discarded result, the return's own check leaves no release work in the
   activation and the release before the drop empties the result's place.
+
+### The rows' stops in four parts (#1934)
+
+A stuck row is followed as a completed one is. `RowPart` (`RowPart.lean`) holds
+a row executed as far as some prefix of its accesses, and is built from
+a completed row (`RowPart.ofRun`, by `attempts_of_realized`) and from any prefix
+under `RowsAttemptTheirNode` (`RowPart.ofPrefix`). The facts about its node are
+those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
+
+**What is proved.**
+
+- The first access of every row is defined (`firstAccessesDefined`), with no
+  open hypothesis.
+- The first access of an event is defined at any event boundary where the
+  frame's facts hold (`RowPart.first_at_boundary`): the invariant of the state
+  after the events so far, and the store that fits it. At the start of a row
+  they hold already.
+- A row of two accesses, an initialization from a literal and then one access of
+  the next event (`literal_init_not_stuck`), and a row that selects by
+  consumption and then makes one access (`selection_not_stuck`), of any realized
+  program (`PartRows.lean`). The boundary facts after the write come from the
+  same store edits the completed rows use, so neither takes as a hypothesis that
+  a place exists, holds a value or fits after the write.
+- The four statements together give `RowStopsExcluded` (`rowStopsExcluded_of`,
+  `RowStops.lean`), with no other hypothesis.
+
+**What is open.** None of the statements assumes that the row completed.
+
+| item | statement (`RowPart.lean`) | says | starts from |
+|---|---|---|---|
+| #1935 | `PartBoundariesHold` | the frame's facts hold at every event boundary a partial row reaches | the lemmas under `boundary_sound`, restated over `RowPart`; `ready_after_init` and `ready_after_select` in `PartRows.lean` are the first two events. For the live key sets, `boundaries_keyed` restated the same way: it needs no premise that a partial row's key sets are covered (`boundSelectorsCovered`) |
+| #1936 | `LaterAccessesDefined` | within an event of an ordinary node, each access past its first is defined, given #1935's facts | `RowPart.first_at_boundary`, and the event's own accesses before this one |
+| #1937 | `TransferAccessesDefined` | each access of a transfer past its first is defined | the argument temporaries (`TransferArguments.lean`) |
+| #1938 | `GuardReadsDefined` | each read of an atomic statement's guard is defined | `HeadersMatchTheirStatements` and `programPlacesNamed` |
+
+A fact these proofs may meet has its own owner: that a callee which can write a
+shared object's state has below it a call layer that opened the object with a
+writable handle is proved for #1895. A part that needs it takes it as a premise.
