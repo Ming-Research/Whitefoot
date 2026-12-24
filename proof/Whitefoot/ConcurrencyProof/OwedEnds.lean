@@ -45,6 +45,10 @@ theorem Quiet.same (h : n.objects = m.objects) : Quiet m n := by
 theorem quiet_emit (m : Machine P) (y : StrandId) (ks : List EvKind) : Quiet m (m.emit y ks) :=
   .same (ReplayOwed.emit_objects m y ks)
 
+theorem quiet_stored (m : Machine P) (t : Store) (y : StrandId) (ks : List EvKind) :
+    Quiet m (({ m with store := t } : Machine P).emit y ks) :=
+  .same (ReplayOwed.emit_objects { m with store := t } y ks)
+
 /-- An object's new record makes an end of life due only where one was. -/
 theorem quiet_set {b v : Obj} (look : m.obj? o = some b)
     (keep : v.live = true → v.handles = 0 → b.live = true ∧ b.handles = 0) : Quiet m (m.setObj o v) := by
@@ -165,8 +169,8 @@ theorem start_objects (y z : StrandId) (site : Nat) (cs : List Cell) (r : Strand
       (startMembers m y z site cs r j es).1.objects = m.objects
   | [], _, _ => rfl
   | (entry, args) :: es, m, j => by
-    rw [StepWalk.startMembers_cons, start_objects y z site cs r es]
-    simp only [StepWalk.startNext, ReplayOwed.emit_objects]
+    rw [startMembers_cons, start_objects y z site cs r es]
+    simp only [startNext, ReplayOwed.emit_objects]
     rfl
 
 theorem inOrder_objects (z : StrandId) (site : Nat) :
@@ -174,7 +178,7 @@ theorem inOrder_objects (z : StrandId) (site : Nat) :
       (inOrderMembers m z site j es).1.objects = m.objects
   | [], _, _ => rfl
   | (entry, args) :: es, m, j => by
-    rw [StepWalk.inOrderMembers_cons]
+    rw [inOrderMembers_cons]
     exact inOrder_objects z site es _ (j + 1)
 
 /-! ## Operations that end handles -/
@@ -258,7 +262,7 @@ theorem ends_close {hs : List ObjId} {p d : Place} {ps : List Pending} (ok : clo
     Queued m n ps := by
   simp only [close] at ok
   split at ok <;> try contradiction
-  exact Quiet.then (.same (ReplayOwed.emit_objects _ _ _)) (ends_one ok)
+  exact Quiet.then (quiet_stored _ _ _ _) (ends_one ok)
 
 theorem ends_release {walk : Owned → List ObjId} {p : Place} {ps : List Pending}
     (ok : release walk m y p = .ok (n, ps)) : Queued m n ps := by
@@ -266,13 +270,13 @@ theorem ends_release {walk : Owned → List ObjId} {p : Place} {ps : List Pendin
   split at ok <;> try contradiction
   split at ok
   · cases ok
-    exact fun o d => .inl (Quiet.same (ReplayOwed.emit_objects _ _ _) o d)
+    exact fun o d => .inl (quiet_stored _ _ _ _ o d)
   · cases ok
-    exact fun o d => .inl (Quiet.same (ReplayOwed.emit_objects _ _ _) o d)
+    exact fun o d => .inl (quiet_stored _ _ _ _ o d)
   · refine Quiet.then ?_ (ends_many ok)
     split
-    · exact .same (ReplayOwed.emit_objects _ _ _)
-    · exact .same (by rw [ReplayOwed.emit_objects, ReplayOwed.emit_objects])
+    · exact quiet_stored _ _ _ _
+    · exact (quiet_stored _ _ _ _).trans (quiet_emit _ _ _)
 
 /-- After its end of life an object's is not due. -/
 theorem ends_life {r : Option Place} {ps : List Pending} (ok : endOfLife m y o r = .ok (n, ps)) :
@@ -412,7 +416,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
   row := by
     intro a r code t evs ctl y h _
     refine h.next ?_ (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-    exact Quiet.trans (.same (ReplayOwed.emit_objects _ _ _)) (quiet_claims _ _)
+    exact (quiet_stored _ _ _ _).trans (quiet_claims _ _)
   set := by
     intro a m x st h hs id _ _ _ _ _
     exact h.set (ps := []) (fun _ d => .inl d) rfl hs id (by simp)
@@ -432,7 +436,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
   inOrder := fun h _ _ => h.next (.same (inOrder_objects _ _ _ _ _)) (OwnStep.inOrderMembers_strands _ _ _ _ _)
   create := by
     intro a m n y hs z k w v p h _ ok _
-    exact h.next ((quiet_create ok).trans (.same rfl)) (create_strands ok)
+    exact h.next ((quiet_create ok).trans (.same rfl)) (show n.strands = _ from create_strands ok)
   share := fun h ok => h.next (quiet_share ok) (OwnStep.share_strands ok)
   close := by
     intro a m n y hs p d pend x st h ok here id owes _ _ _ _
@@ -471,7 +475,7 @@ theorem Owed.step [Code C P] {c : C} {env : Env} {src : StepSource} (h : Owed a)
         · cases step
       rw [stepStrand_pending going here live room owes] at raw
       rw [eqn]
-      exact owed_pending nd h mem rfl owes raw
+      exact owed_pending (n := u) (st := { x with steps := x.steps + 1, pending := rest }) nd h mem rfl owes raw
   | host s =>
     simp only [stepAt] at step
     split at step <;> try contradiction
