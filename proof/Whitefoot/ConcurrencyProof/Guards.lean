@@ -911,7 +911,8 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
   | cons p ps =>
     rw [hp] at h
     dsimp only at h
-    exact .inl (pendingLog ⟨fx.held, fx.waits⟩ h)
+    refine .inl (pendingLog ?_ h)
+    exact ⟨fx.held, fx.waits⟩
   | nil =>
     rw [hp] at h
     cases hm : x.mode with
