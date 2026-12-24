@@ -731,8 +731,8 @@ theorem atBirth (L : Law (P := P) c env J R) (reach : Reaches c env (Machine.sta
   have out : ¬ z <+: u.originOf src.concerns := before owner.used
   have strand {w : StrandId} {y : Strand P} (look : u.strand? w = some y) : ¬ z <+: w :=
     before ((ownerOf reach look).used.above (ownerOf reach look).under)
-  have past {d : Event} (hd : d ∈ u.trace.toList) (no : ∀ v, d.kind ≠ .hostTermination v) : ¬ z <+: d.origin :=
-    by
+  have past {d : Event} (hd : d ∈ u.trace.toList) (no : ∀ v, d.kind ≠ .hostTermination v) :
+      ¬ z <+: d.origin := by
     obtain ⟨i, hi⟩ := List.getElem?_of_mem hd
     exact before ((logged reach).homes i d (by rw [← Array.getElem?_toList]; exact hi) no).used
   have noObject {o : ObjId} (there : n.obj? o ≠ none) : ¬ z <+: o.1 := by
