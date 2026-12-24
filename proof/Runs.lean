@@ -876,9 +876,9 @@ call it made at `src`, whose callee returned `result`. The edge sets the
 witness: the join input it is, the header versions' contents in this
 iteration, and the call's result; each value it makes is set in the table
 its kind in the state it reaches names, a version with no cases in `base`,
-any other in `own`, from the root that holds it, placed where its reference
-points for a root reached through a reference. Where two edges from `src`
-reach the point, the edge the conditional or the `match` takes chooses between them. -/
+any other in `own`, from the root that holds it, which `placesAt` places with
+the stores `entry` and `store`. Where two edges from `src` reach the point,
+the edge the conditional or the `match` takes chooses between them. -/
 def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src : Option SourcePt) (dst : SourcePt)
     (selected : Unit → Option Nat) (result : Option Held) (store entry : Store) : Cover :=
   let (prior, others) := takeWitness act cv.acts
