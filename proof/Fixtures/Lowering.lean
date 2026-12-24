@@ -93,6 +93,8 @@ structure TRow where
   releaseAction : Bool := false
   state : Option String := none
   keyed : Bool := false
+  keySet : Bool := false
+  entryView : Option String := none
   readOnly : Bool := false
 
 /-- The types the fixtures name, each the type of a case it transcribes. -/
@@ -175,6 +177,9 @@ def rows : List TRow := [
   { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
   { name := "Option<u8>", copy := true, variants := [[], ["u8"]] },
   { name := "Map<u8>", elem := some "Option<u8>", keyed := true, releaseAction := true },
+  { name := "KeySet", keySet := true, releaseAction := true },
+  { name := "Entries<u8>", elem := some "Option<u8>", entryView := some "Option<u8>" },
+  { name := "MapPair", fields := ["Map<u8>", "Map<u8>"] },
   { name := "Shared<Map<u8>>", handle := true, releaseAction := true, state := some "Map<u8>" },
   { name := "Option<Box<u64>>", variants := [[], ["Box<u64>"]] },
   { name := "Map<Box<u64>>", elem := some "Option<Box<u64>>", keyed := true, releaseAction := true },
@@ -210,6 +215,8 @@ def cells : TypeCells T where
   word := "u64"
   state t := (row t).state
   keyed t := (row t).keyed
+  keySet t := (row t).keySet
+  entryView t := (row t).entryView
   readOnly t := (row t).readOnly
 
 /-! ## Values -/
@@ -358,7 +365,11 @@ def stepRow (b : Body T) (act : ActId) (sel : Sel) (s : StepR T) (k : Sel → Ro
     withSym b act lo fun l => withSym b act hi fun h' =>
       withShape t q fun h c => k (.elems q.run (slotsAt t q h c (offsets l h')))
   | .elems base es, .range _ lo hi =>
+    if base.keyed then .outside "a range of selected entries" else
     withSym b act lo fun l => withSym b act hi fun h' => k (.elems base ((es.drop l).take (h' - l)))
+  | .elems base es, .measure m =>
+    if m == Layout.len && base.keyed then k (.one (base.below [Layout.lengths, es.length]))
+    else .outside "a measure of a range that no place holds"
   | .one q, .page t p =>
     withSym b act p fun n => withWords q [Layout.len] fun lens =>
       let bsz := cells.pageSize t
@@ -527,6 +538,10 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
     match b.placeTy cells base with
     | some t => captureRow b act (base.extend [.range t lo hi]) fun ks sel => .write (Place.binding act r) (sel.capture ks) next
     | none => .outside "a range over a base of no known type"
+  | .formEntries r m keys _ =>
+    captureRow b act m fun ks sel => onePlace sel fun q =>
+      captureRow b act keys fun ks' sel' => onePlace sel' fun s =>
+        .mapEntries (.ref q ks) (.ref s ks') fun h => .write (Place.binding act r) h next
   | .destructure l bs cov =>
     leafRow b act l fun h =>
       let part := fun (i : Nat) => Held.owned (((ownedOf h).at? [i]).getD .unit)
@@ -697,17 +712,33 @@ literal, its own number. -/
 def valOf (vals : Vals) (act : ActId) (s : Sym) : Nat :=
   ((vals.find? (·.1 == (act, s))).map (·.2)).getD s.own
 
-/-- The symbols the written places of a node's events capture. -/
+/-- The symbols the written places of a node's events capture, and those its
+selections of map entries give their key sets. -/
 def nodeSyms (node : Node T) : List Sym :=
-  (node.evs.flatMap Ev.places).flatMap fun p =>
+  ((node.evs.flatMap Ev.places).flatMap fun p =>
     p.steps.flatMap fun
       | .index _ i | .key i | .segment _ i | .page _ i => [i]
       | .range _ lo hi => [lo, hi]
-      | _ => []
+      | _ => []) ++
+  node.evs.filterMap fun
+    | .formEntries _ _ _ i => some i
+    | _ => none
+
+/-- The code of the keys of a key set, or of the key set a reference is to
+[PRE-1]. -/
+def keySetValue (s : Store) : Held → Option Nat
+  | .owned v => (Prelude.KeySet.ofOwned v).map Prelude.KeySet.capture
+  | .ref q _ =>
+    match s.get? q with
+    | some (.owned v) => (Prelude.KeySet.ofOwned v).map Prelude.KeySet.capture
+    | _ => none
+  | .range .. => none
 
 /-- The value of a symbol captured from a binding that holds `h`: a number's
-own value, or the code of the bytes a key's reference names [OP-4]. -/
-def symValue (s : Store) : Held → Nat
+own value, the code of the bytes a key's reference names [OP-4], or that of
+a key set's keys. -/
+def symValue (s : Store) (h : Held) : Nat :=
+  (keySetValue s h).getD <| match h with
   | .range _ ps _ => Sparse.index (ps.filterMap fun p =>
       match s.get? p with
       | some (.owned v) => Prelude.KeySet.byte (some v)
@@ -1409,17 +1440,25 @@ def headerSyms (l : Loc T) : List Sym :=
     | .header .. => true
     | _ => false
 
-/-- Every assignment of a value below `bound` to each of the symbols. -/
-def assignments (bound : Nat) : List Sym → List (List (Sym × Nat))
+/-- Whether a header identity stands for a key or for the keys of a set. -/
+def namesKeys : Sym → Bool
+  | .header _ _ _ pre _ => pre.getLast? == some .key || pre.getLast? == some .keys
+  | .at _ => false
+
+/-- Every assignment to each of the symbols of a value below `bound` or, for a
+key or the keys of a set, of one of the codes `codes`. -/
+def assignments (bound : Nat) (codes : List Nat) : List Sym → List (List (Sym × Nat))
   | [] => [[]]
-  | s :: rest => (List.range bound).flatMap fun v => (assignments bound rest).map ((s, v) :: ·)
+  | s :: rest => (List.range bound ++ if namesKeys s then codes else []).flatMap fun v =>
+      (assignments bound codes rest).map ((s, v) :: ·)
 
 /-- The valuation `vals` gives a frame, with the symbols of `asg` given its
 values. -/
 def valWith (vals : Vals) (act : ActId) (asg : List (Sym × Nat)) (s : Sym) : Nat :=
   ((asg.find? (·.1 == s)).map (·.2)).getD (valOf vals act s)
 
-/-- The first values below 5 of the header identities of one of reference
+/-- The first values below 5, or for a key or a set's keys the codes the
+activation's symbols have, of the header identities of one of reference
 variable `g`'s locations under which it selects what the variable holds in
 the machine's store, if any: a search for a valuation that makes the
 variable's description select it (`holderSelected`). With declared root
@@ -1431,7 +1470,8 @@ def selectingAsg (cells : TypeCells T) (m : Machine Pt) (vals : Vals) (act : Act
   | some held =>
     match held.targets with
     | some ts =>
-      let tries := g.targets.flatMap fun l => (assignments 5 (headerSyms l).eraseDups).map fun asg => (l, asg)
+      let codes := ((vals.filter (·.1.1 == act)).map (·.2)).eraseDups
+      let tries := g.targets.flatMap fun l => (assignments 5 codes (headerSyms l).eraseDups).map fun asg => (l, asg)
       (tries.find? fun (l, asg) =>
         let v := valWith vals act asg
         locHolds cells v m.store act l ts held.base &&

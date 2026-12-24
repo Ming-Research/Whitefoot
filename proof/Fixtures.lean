@@ -127,6 +127,7 @@ import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.MeasureReferences
 import Fixtures.MeasureReferencesTesting
+import Fixtures.MapMeasures
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
 import Fixtures.WrittenValuesTesting

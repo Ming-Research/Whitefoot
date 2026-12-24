@@ -348,17 +348,15 @@ private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
 #guard invalidAfter (wholeOf "keys")
 #guard !invalidAfter (wholeOf "other")
 
-/-! ### A key set's measures, and the one the statements of part L4 leave out
+/-! ### A key set's measures and the length of selected entries
 
 `keys.len` and `keys.bytes`, borrowed or read by value, are descriptor words
 (`wordPath`), and every premise on the program holds of their uses. A key set's
 third word is its allocation and no measure.
 
-`entriesLengthOutside`: the length of a captured selection of entries,
-`&entries^.len`. The machine holds a selection as its base and its places, so
-its length has no place of its own: every program premise holds, and the
-step that forms the reference does not realize its node, for the resolution of
-the source selects nothing (`resolveFormation`). -/
+`&entries^.len` selects the place of the map that holds the number of the
+selected entries (`Layout.lengths`). An ordinary range's length has no place
+of its own, and a range step forms none among selected entries. -/
 
 /-- The conjuncts of `RealizesProgram` on the program alone that `prog`
 misses, by name. -/
@@ -390,8 +388,8 @@ private def usesOf (i : Nat) : List (List (Ev Ty)) := [borrowed i, [.read (measu
   missedBy (measureUse (Ty.prelude "Ring" [Ty.u8]) evs) == []
 #guard (usesOf 3).all fun evs => missedBy (measureUse (Ty.prelude "Ring" [Ty.u8]) evs) == ["callsTyped"]
 
-/-- `entriesLengthOutside`: whether the formation `&picked^.len` is typed, and
-what its source selects once the machine holds the selection of two keys. -/
+/-- `&picked^.len`, which is typed and selects the place that holds 2 once the
+machine holds the selection of two keys. -/
 private def entriesLength : RPlace Ty := ⟨.binding "picked", [.deref, .measure Layout.len]⟩
 private def entriesBody : Body Ty :=
   { selectionBody with locals := selectionBody.locals ++ [("n", Ty.u64, .ref)] }
@@ -400,7 +398,13 @@ private def entriesBody : Body Ty :=
 private def heldSelection : Store :=
   { acts := [act], roots := [(localMap.root, .owned (.emptyMap 0)),
       ((Place.binding act "picked").root, .range localMap.keyedBase [localMap.entry [], localMap.entry [0, 255]] [first])] }
-#guard (resolveFormation { ctx with body := entriesBody } (fun _ => 0) heldSelection act [] entriesLength).isNone
+#guard match resolveFormation { ctx with body := entriesBody } (fun _ => 0) heldSelection act [] entriesLength with
+  | some (.one q) => q == localMap.below [Layout.lengths, 2] &&
+      heldSelection.get? q == some (.owned (.int 64 false 2))
+  | _ => false
+-- An ordinary range of the same places has a length no place holds.
+#guard (selStep tc (fun _ => 0) heldSelection (.elems localMap.run [localMap.entry []]) (.measure Layout.len)).isNone
+#guard (selStep tc (fun _ => 0) heldSelection (.elems localMap.keyedBase [localMap.entry []]) (.range viewTy 0 0)).isNone
 -- The control: an entry of the same selection is selected.
 #guard (resolveFormation { ctx with body := entriesBody } (fun _ => 0) heldSelection act []
   ⟨.binding "picked", [.deref, .index viewTy 0]⟩).isSome
