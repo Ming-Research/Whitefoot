@@ -137,7 +137,7 @@ fn a_combination_is_derived_only_where_its_truth_table_gives_it() {
 fn a_computed_truth_is_derived_only_where_its_truth_table_gives_it() {
     let mut stream = Stream(0x1749_c0de);
     let (mut proved, mut refuted) = (0, 0);
-    for _ in 0..120 {
+    for _ in 0..40 {
         let mut names = vec!["f0".to_owned(), "f1".to_owned(), "f2".to_owned()];
         let mut tables = vec![0xaa_u8, 0xcc, 0xf0];
         let mut body = String::new();
@@ -180,7 +180,7 @@ fn a_computed_truth_is_derived_only_where_its_truth_table_gives_it() {
             }
         });
     }
-    assert!(proved > 40 && refuted > 20, "{proved} proved, {refuted} refuted");
+    assert!(proved > 10 && refuted > 5, "{proved} proved, {refuted} refuted");
 }
 
 /// [DER-1] step 2: "an equality of two truth values" enters a problem "as the

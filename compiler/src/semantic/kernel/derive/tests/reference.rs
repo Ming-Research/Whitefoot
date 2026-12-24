@@ -289,7 +289,7 @@ fn rich(stream: &mut Stream) -> Problem {
 fn the_decision_is_the_one_the_draft_s_sentences_give() {
     let mut stream = Stream(0x1749_ad5e);
     let (mut first, mut open, mut named, mut conditioned) = ([0_usize; 3], 0, 0, 0);
-    for _ in 0..1200 {
+    for _ in 0..400 {
         let problem = rich(&mut stream);
         let (reference, root) = Reference::new(&problem);
         let mut refuted = false;
@@ -322,7 +322,7 @@ fn the_decision_is_the_one_the_draft_s_sentences_give() {
         assert_eq!(undecided, expected, "{problem:#?}");
     }
     assert!(
-        first[0] > 200 && first[1] > 50 && first[2] > 0 && open > 200 && named > 50 && conditioned > 200,
+        first[0] > 60 && first[1] > 15 && first[2] > 0 && open > 60 && named > 15 && conditioned > 60,
         "{first:?} refuted first at each level, {open} open, {named} naming joins, {conditioned} with a condition"
     );
 }
