@@ -117,6 +117,41 @@ private def formedWith (upper : String → String) : List String :=
 -- A run formed with the lower endpoint as its upper one is not the machine's.
 #guard !(formedWith fun hi => (hi.dropEnd " upper".length).toString ++ " lower").isEmpty
 
+/-! ## A length read through a reference to a part
+
+The row names the length alone, so a read of the whole array is no version's
+read [EFF-1, STATE-6]. The length is known all the same, by its own path, and
+an array's is its `N` [STATE-2]. -/
+
+private def rowText := "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n"
+private def twoText := "struct Two {\n  a: Array<u64, 3>;\n  b: Array<u64, 3>;\n}\n\n"
+private def twoArrays := ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let w = array_filled::<u64, 3>(value: 2_u64);"]
+
+private def ofField := program (rowText ++ fnText "count(h: &Row) -> made: u64 reads(h.cells.len)"
+    ["let p = &h^.cells;", "let n = p^.len;", "let m = n;", "return m;"])
+  ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let r = Row(used: 5_u64, cells: v);", "  let x = count(h: &r);", "  let y = x;"]
+private def ofRebound := program (fnText "count(h: &Array<u64, 3>, g: &Array<u64, 3>) -> made: u64 reads(h.len), reads(g.len)"
+    ["set h = g;", "let n = h^.len;", "let m = n;", "return m;"])
+  (twoArrays ++ ["  let x = count(h: &v, g: &w);", "  let y = x;"])
+private def ofEither := program (twoText ++ fnText "count(h: &Two, k: u64) -> made: u64 reads(h.a.len), reads(h.b.len)"
+    ["let p = &h^.a;", "if k == 0_u64 {", "  set p = &h^.b;", "}", "let n = p^.len;", "let m = n;", "return m;"])
+  (twoArrays ++ ["  let t = Two(a: v, b: w);", "  let x = count(h: &t, k: 0_u64);", "  let y = count(h: &t, k: 1_u64);", "  let z = y;"])
+
+#eval report "lengths through a reference" [
+  { what := "a field's", text := ofField, holds := [("x", [2], 3)] },
+  { what := "a parameter's bound again", text := ofRebound, holds := [("x", [2], 3)] },
+  { what := "one of two fields'", text := ofEither, holds := [("x", [3], 3), ("y", [4], 3)] }]
+#guard derives ofField "count" [2] "n" 3
+#guard derives ofRebound "count" [2] "n" 3
+#guard derives ofEither "count" [3] "n" 3
+
+-- A read of an element of the array, and the length of a field the row does
+-- not name, are no reads the row gives.
+#guard !(unfinished "" (program (rowText ++ fnText "first(h: &Row) -> made: u64 reads(h.cells.len)"
+  ["let p = &h^.cells;", "let a = p^[0_u64];", "return a;"]) [])).isEmpty
+#guard !(unfinished "" (program (twoText ++ fnText "count(h: &Two) -> made: u64 reads(h.a.len)"
+  ["let p = &h^.b;", "let n = p^.len;", "return n;"]) [])).isEmpty
+
 /-! ## Measures a window stores
 
 A struct whose first three words stand for a window's length, capacity and
