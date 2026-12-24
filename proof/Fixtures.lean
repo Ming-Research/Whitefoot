@@ -30,6 +30,7 @@ import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
 import Fixtures.SecondCaseRebinding
 import Fixtures.SecondCaseWalk
+import Fixtures.StatementInstances
 import Fixtures.SecondCasePrefixes
 import Fixtures.SecondCaseRealizes
 import Fixtures.SecondCaseAnswers
