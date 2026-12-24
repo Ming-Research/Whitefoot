@@ -47,7 +47,7 @@ What other rules define comes through `CertSetting`, over part L7's
 | --- | --- | --- | --- |
 | `CertSetting.basis` | whether the basis decides a relation in a state | DER-3 | L9's `Der.basis`, at the problem L8 forms |
 | `outcome` | the disposition and residual of an obligation's outcome, which a rejection's payload carries | DIAG-1, DER-1 | L9's `Der.derive`, at the problem L8 forms, as DIAG-1 reads it |
-| `products` | the applications of the exact multiplication row on every path to the point with their domain derived: operands and result | STATE-3, OP-17 | L8, L5 |
+| `products` | the applications of the exact multiplication row on every path to the point with their domain derived: operands and result; at a separation certificate, also those of the loop's body with the binder whose domain is derived where the body begins, at each of the two iterations | STATE-3, OP-17 | L8, L5 |
 | `same` | whether two values are one value in the state | STATE-3 | L8 |
 | `declared` | the invariants a type declares, after substitution, in declaration order | REL-3 | L3 |
 | `Scope.ctx` | the local invariant's place: parameters, live bindings, consts in scope, with their types | REL-3, LIV-1 | L6, L4 |
@@ -130,7 +130,10 @@ REL-3's type sites; the lookup reads none of them.
   premises prove any obligation. A filling whose `steps l` is `StepJudge.at`
   the loop's state gives only relations that hold there under this part's
   hypotheses (`StepsHoldInEnteringState`), so a derivation sound with
-  premises that hold meets it. `SeparationSound` therefore takes the views,
+  premises that hold meets it. Such a proof holds where the first place is
+  the lower iteration's, as PAR-3's first name is, and
+  `Judges.certificate` judges both orders of each pair.
+  `SeparationSound` therefore takes the views,
   and `CertificateGivesDisjointness` gains the hypothesis `V o n =
   .certified l`, which ties the site its places are read at to the loop
   whose certificate holds. The L12 statements stay open.

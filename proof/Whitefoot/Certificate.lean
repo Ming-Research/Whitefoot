@@ -249,7 +249,7 @@ def firstOfEarliestStage {α : Type} (stage : α → Modules.Stage) : List α �
     | some b => if (stage b).index < (stage a).index then some b else some a
     | none => some a
 
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 dbd6cee8b0923dc8
 -- spec PRF-1 ae736e85554c87af
 /-- The type of a multiplicity's name, looked up in the resolution stage: a
 live binding at the invariant, a live parameter or another, or a named const
@@ -306,7 +306,7 @@ def boundValueFailure (sc : Scope σ) (name : String) (args : List Term) : Optio
 
 -- spec PRF-1 5dd46bff47c13006
 -- spec PRF-1 cdb18b89d119050d
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 dbd6cee8b0923dc8
 -- spec PRF-1 ae736e85554c87af
 /-- A step's formation, as a local invariant's relation forms [REL-5], and
 its multiplicity. A comparison forms as that comparison. A scaled step's
@@ -377,10 +377,11 @@ def repeatedStep (formed : List FormedStep) : Option (Nat × Nat) :=
       | none => go (seen.insert s.key s.index) rest
   go {} formed
 
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 dbd6cee8b0923dc8
 /-- The result an application of the exact multiplication row folds a product
 of `n` with a value `w` to: one the state holds on every path to the step,
-with its domain derived, whose operands are one with `n` and `w`, in either
+with its domain derived, or one of the loop's body at the iteration `w` names
+(`CertSetting.products`), whose operands are one with `n` and `w`, in either
 order. -/
 def foldValue (C : CertSetting σ D) (st : D.State) (m : String) (w : Term) : Option Term :=
   (C.products st).findSome? fun (x, y, r) =>
@@ -395,7 +396,7 @@ def foldOrFail (C : CertSetting σ D) (st : D.State) (m : String) (w : Term) : E
   | some r => .ok r
   | none => .error w
 
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 dbd6cee8b0923dc8
 /-- `n * e` with `n` distributed over `e`'s sums, differences and constant
 factors: a constant `c` of `e` gives `c * n`, and each value `w` of `e` the
 result its product with `n` folds to (`foldValue`). The error is the first
@@ -424,7 +425,7 @@ def scaleTerm (C : CertSetting σ D) (st : D.State) (m : String) : Term → Exce
     else foldOrFail C st m (.mul a b)
   | t => if (t.foldConst σ).isSome then .ok (.mul t (.name m)) else foldOrFail C st m t
 
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 dbd6cee8b0923dc8
 /-- What a scaled step states before its products fold: `n * e <= 0` or
 `n * e == 0`, for its comparison written as `e <= 0` or `e == 0`. A `!=`,
 which DER-1 writes as a disequality, states nothing scaled: formation
@@ -436,7 +437,7 @@ def scaledRel (m : String) (op : Cmp) (a b : Term) : Option Rel :=
   | (_, .ne) => none
 
 -- spec PRF-1 5dd46bff47c13006
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 dbd6cee8b0923dc8
 /-- What a comparison step or a scaled step states, with no product folded:
 a comparison is itself. A named step's relation is its instance, which
 PRF-2's lookups give (`lookupNamed`). -/
@@ -446,7 +447,7 @@ def ProofUse.unfolded : ProofUse → Option Stated
   | .scaled m op a b => (scaledRel m op a b).map Stated.rel
 
 -- spec PRF-1 8787fe5131e3d6b9
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 dbd6cee8b0923dc8
 /-- Each step derived in the entering state on its own, as an obligation with
 no certificate, and its products folded, in source order: a scaled step is
 derived as its comparison, and its relation is then `n * e` with each product

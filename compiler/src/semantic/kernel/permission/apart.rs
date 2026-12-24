@@ -1,8 +1,8 @@
 //! A counted loop's separation certificate [PAR-3]: the obligation that, for
-//! any two distinct values of the binder within its range, each pair of
-//! accesses of the two iterations of which one writes is disjoint or a pair
-//! of accumulating accesses of one cell whose reads and writes lie in the
-//! loop body. A call's accesses are its declared row, and no other
+//! any two values of the binder within its range, the certificate's first
+//! name the lower and its second the higher, each pair of accesses, one of
+//! each iteration, of which one writes is disjoint or a pair of accumulating
+//! accesses of one cell whose reads and writes lie in the loop body. A call's accesses are its declared row, and no other
 //! function's body bears on the verdict.
 //!
 //! A certificate is judged in a state of its own that the fact sources have

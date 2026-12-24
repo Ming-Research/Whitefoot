@@ -43,7 +43,7 @@ theorem siteCode_separationSound (c : SiteCode) : SeparationSound c.judges c.vie
   obtain ⟨_, r, rfl, rfl⟩ := hp
   obtain ⟨_, r', rfl, rfl⟩ := hq
   have hproved : siteSeparate ⟨.binding r, []⟩ ⟨.binding r', []⟩ = .proved := by
-    rcases hsep with h | ⟨l, _, _, hv, _, _⟩
+    rcases hsep with h | ⟨_, l, _, _, hv, _, _⟩
     · exact h
     · obtain ⟨ms, hms⟩ := SiteCode.views_run c o n
       rw [hms] at hv

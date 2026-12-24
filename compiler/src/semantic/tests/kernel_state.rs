@@ -1608,14 +1608,14 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                     "a key of another class, or a key beside another step, may overlap: {pair}"
                 );
             }
+            // A value read of one variant's payload finds what a write of
+            // another's left there [STATE-3]; the active judgment asks whether
+            // the storage is one [OWN-7].
+            let variants = read.iter().zip(written).find(|(left, right)| left != right).is_some_and(|steps| {
+                matches!(steps, (Step::Payload { variant: left, .. }, Step::Payload { variant: right, .. }) if left != right)
+            });
             match &mine {
-                // A value read of one variant's payload finds what a write of
-                // another's left there [STATE-3]; the active judgment asks
-                // whether the storage is one [OWN-7].
-                Overlap::Disjoint
-                    if read.iter().zip(written).find(|(left, right)| left != right).is_some_and(|steps| {
-                        matches!(steps, (Step::Payload { variant: left, .. }, Step::Payload { variant: right, .. }) if left != right)
-                    }) => {}
+                Overlap::Disjoint if variants => {}
                 Overlap::Disjoint => assert!(!overlaps, "disjoint only where the active judgment separates without a proof: {pair}"),
                 Overlap::Meet { conditions, .. } => {
                     for condition in conditions {
@@ -1633,9 +1633,6 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                 }
                 Overlap::Possible => {}
             }
-            let variants = read.iter().zip(written).find(|(left, right)| left != right).is_some_and(|steps| {
-                matches!(steps, (Step::Payload { variant: left, .. }, Step::Payload { variant: right, .. }) if left != right)
-            });
             if overlaps && asked.is_empty() && !variants {
                 assert!(
                     matches!(

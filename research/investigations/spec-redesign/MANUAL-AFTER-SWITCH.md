@@ -32,3 +32,4 @@ For the same reason, the repair of an unproved goal that tests a `Bool`, as
 `requires a == b;` does where the call passes `False()` for `b`, offers only
 the guard. The same change adds the routes that state the goal in a contract
 or an invariant, spelled with `is True` or `is False`.
+| A separation certificate may multiply a step by a value known only when the program runs. In `apart(a, b)` the first name is the lower iteration, and the product is one the body forms with the loop's binder, proved not to overflow where each iteration begins | PAR-3, PRF-1 | the parallelism chapter shows a loop that fills rows of `words` elements at `words * i` with `apart(a, b) { use words times (a + 1_u64 <= b); }`, accepted, and the same with `(a + 2_u64 <= b)`, rejected at PRF-1; a product that only a test inside the body bounds needs that test before the loop |

@@ -41,3 +41,47 @@ jobs:
           perl .github/run-check.pl tmp-1839-${{ matrix.name }} $CARGO ${{ matrix.what }} > "$RUNNER_TEMP/out.txt" 2>&1 && echo passed || echo failed
           grep -v ' ok$\|Compiling\|RUNNING\|Updating' "$RUNNER_TEMP/out.txt" | grep -v '^===\|^  Active\|^  Draft\|^    ' | tail -150 | cut -c1-500
           grep -q 'test result: ok' "$RUNNER_TEMP/out.txt"
+
+  # Each downstream program under main's checker and this branch's: the lines
+  # of the two studies that differ.
+  downstream:
+    name: ${{ matrix.program }} ${{ matrix.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [firn, halo, snowghost]
+        mode: [compare, permission]
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: head}
+      - uses: actions/checkout@v7
+        with: {path: base, ref: 0c6bbf9fd9ef6a021b572bfaf0ceb679920ca366}
+      - run: cargo fetch --locked --manifest-path head/compiler/Cargo.toml
+      - name: Prepare the pinned source
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}/head
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/shortcut-sources
+        run: |
+          case "${{ matrix.program }}" in
+            firn) pin=firn-test ;;
+            halo) pin=halo-e2e ;;
+            snowghost) pin=snowghost ;;
+          esac
+          cd head
+          echo "WHITEFOOT_SHORTCUT_SOURCE=$(python3 -B .github/measure-firn.py source "$pin")" >> "$GITHUB_ENV"
+      - name: Study
+        env:
+          WHITEFOOT_SHORTCUT_PROGRAM: ${{ matrix.program }}
+          WHITEFOOT_SHORTCUT_MODE: ${{ matrix.mode }}
+        run: |
+          for side in base head; do
+            export WHITEFOOT_SHORTCUT_REPORT="$RUNNER_TEMP/$side.tsv"
+            (cd $side && perl .github/run-check.pl tmp-1839-$side cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture) > "$RUNNER_TEMP/$side.txt" 2>&1 && echo "$side passed" || { echo "$side failed"; tail -20 "$RUNNER_TEMP/$side.txt" | cut -c1-400; }
+            grep 'SHORTCUT STUDY' "$RUNNER_TEMP/$side.txt" | grep -v seconds | sort > "$RUNNER_TEMP/$side.lines" || true
+            wc -l "$RUNNER_TEMP/$side.lines"
+          done
+          grep -i 'total\|both\|answered' "$RUNNER_TEMP/head.lines" | tail -20 | cut -c1-300
+          echo "== differences"
+          diff "$RUNNER_TEMP/base.lines" "$RUNNER_TEMP/head.lines" | cut -c1-600 | head -200 || true
