@@ -160,7 +160,10 @@ theorem Total.start (good : m.Cleanable) (sound : Sound m) :
                   entry := cleansUp E } where
   fewer :=
     { fits := fun _ h => by cases h
-      store := by simp [Store.without]
+      store := by
+        have all : (m.store.roots.filter fun x => !((fun _ : Root => false) x.1)) = m.store.roots :=
+          List.filter_eq_self.mpr fun _ _ => rfl
+        exact congrArg (fun l => ({ m.store with roots := l } : Store)) all.symm
       kept := by simp [MoreHandles.goneRoots]
       obj := fun o => by
         cases m.obj? o with
@@ -358,7 +361,7 @@ theorem Total.clean (h : Total E m q g) (good : m.Cleanable) (names : Names E m)
         obtain ⟨l₁, l₂, l₃, l₄, _, _⟩ := l
         exact ⟨l₁, l₂, l₃, l₄, by simp, fun shared => absurd (l₁.trans shared) at'.kind⟩
     · rw [ite_eq_right e]
-      exact objLess_congr rfl (by simp [e]) l
+      exact objLess_congr (g := g) rfl (by simp [e]) l
   · -- The root the step releases is one `m` has too.
     have held : q.store.root? (ob.kind.root o) = some v := at'.root
     have out : g.root (ob.kind.root o) = false := by
@@ -656,7 +659,7 @@ theorem Neat.rest {p : Pending} {ps : List Pending} (h : Neat (p :: ps)) : Neat 
   tail := fun b act a e => h.tail (p :: b) act a (by rw [e]; rfl)
   dest := fun o d mem => h.dest o d (List.mem_cons_of_mem _ mem)
 
-theorem Neat.after {ps qs : List Pending} (h : Neat qs) (drop : ∀ act, Pending.drop act ∉ ps)
+theorem Neat.behind {ps qs : List Pending} (h : Neat qs) (drop : ∀ act, Pending.drop act ∉ ps)
     (dest : ∀ o d, Pending.endOfLife o (some d) ∈ ps → ∀ i, ¬ IsRoot d.root i) : Neat (ps ++ qs) where
   tail := by
     intro b act a e
@@ -673,7 +676,7 @@ theorem Neat.after {ps qs : List Pending} (h : Neat qs) (drop : ∀ act, Pending
 
 theorem neat_ends {ps : List Pending} (ends : ∀ p ∈ ps, ∃ o r, p = .endOfLife o r)
     (dest : ∀ o d, Pending.endOfLife o (some d) ∈ ps → ∀ i, ¬ IsRoot d.root i) : Neat ps := by
-  have h := neat_nil.after (ps := ps) (fun act mem => by
+  have h := neat_nil.behind (ps := ps) (fun act mem => by
     obtain ⟨_, _, e⟩ := ends _ mem
     cases e) dest
   rwa [List.append_nil] at h
@@ -743,7 +746,7 @@ theorem tidyWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       rename_i u ps made
       cases ok
       obtain ⟨_, _, _, _, _, _, _, _, _, _, queued, _⟩ := ReplayOwed.released made
-      refine h.set (release_strands made) (rest.after (fun act mem => ?_) fun o d mem => ?_)
+      refine h.set (release_strands made) (rest.behind (fun act mem => ?_) fun o d mem => ?_)
       · obtain ⟨_, _, e⟩ := queued.queued _ mem
         cases e
       · obtain ⟨_, _, e⟩ := queued.queued _ mem
@@ -753,7 +756,7 @@ theorem tidyWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok <;> try contradiction
       rename_i u ps made
       cases ok
-      refine h.set (endOfLife_strands made) (rest.after (fun act mem => ?_) fun o d mem => ?_) <;>
+      refine h.set (endOfLife_strands made) (rest.behind (fun act mem => ?_) fun o d mem => ?_) <;>
         rcases life_shape made with none_ | ⟨_, _, e⟩
       · rw [none_] at mem
         cases mem
@@ -859,7 +862,7 @@ theorem Total.lined (h : Total E m n g) (tidy : Tidy m) (good : m.Cleanable) (so
       simpa [Machine.cleansNext, hy, active, owes] using idle
     obtain ⟨u, hu, id, qs, queue⟩ := h.heads y my p ps owes other
     obtain rfl := only u hu id
-    refine .inr ⟨p, qs, ps, queue, rfl, by rw [h.entry]; exact other, ?_, fun act e => ?_⟩
+    refine .inr ⟨p, qs, ps, queue, owes, by rw [h.entry]; exact other, ?_, fun act e => ?_⟩
     · cases p with
       | drop => trivial
       | release p w =>
@@ -895,11 +898,14 @@ theorem Total.idle_after (h : Total E m n g) (names : Names E m)
   · rw [none_]
   · rw [hx]
     rcases lined _ _ hx hy with ⟨none_, _⟩ | ⟨p, qs, _, queue, _, other, _⟩
-    · dsimp only
+    · have none_ : ps = [] := none_
+      dsimp only
       rw [none_]
       simp
-    · dsimp only
+    · have queue : ps = p :: qs := queue
+      dsimp only
       have mem : p ∈ owedAll n := mem_owedAll.mpr ⟨_, List.mem_of_find?_eq_some hx, by
+        show p ∈ ps
         rw [queue]
         exact List.mem_cons_self⟩
       have entry := entry_is h.sound.other (h.names names) mem

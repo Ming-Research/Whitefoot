@@ -586,14 +586,15 @@ theorem strand_shape [Code C P] {c : C} {env : Env} {s : StrandId} (step : stepA
 theorem host_shape [Code C P] {c : C} {env : Env} {s : StrandId} (step : stepAt c env a (.host s) = some n) :
     ∃ x md u k v ws hs qs, a.strand? s = some x ∧
       writePairs (a.emit s [.hostProduce k v ws]) s hs qs = .ok u ∧
-      n.strands = (a.setStrand { x with mode := md }).strands ∧ n.trace = (u.markHost a.trace.size).trace := by
+      n.strands = (a.setStrand { x with mode := md }).strands ∧ n.trace = (u.markHost a.trace.size).trace ∧
+      ∃ k d writes next v, x.mode = .host k d writes next v := by
   simp only [stepAt] at step
   split at step <;> try contradiction
   unfold produceStep at step
   split at step <;> try contradiction
   rename_i x here
   split at step <;> try contradiction
-  rename_i k dest writes next _
+  rename_i k dest writes next mode
   split at step <;> try contradiction
   dsimp only at step
   split at step <;> try contradiction
@@ -608,7 +609,7 @@ theorem host_shape [Code C P] {c : C} {env : Env} {s : StrandId} (step : stepAt 
     cases step
     have strands : u.strands = a.strands := by rw [writePairs_strands hpairs, Machine.emit_strands]
     refine ⟨x, .host k dest writes next (some (env.inputs.hostOutcome x.origin k)), u, _, _, _, _, _, here, hpairs,
-      ?_, rfl⟩
+      ?_, rfl, _, _, _, _, _, mode⟩
     show u.strands.map _ = a.strands.map _
     rw [strands]
 
@@ -629,7 +630,7 @@ theorem plain [Code C P] {c : C} {env : Env} {src : StepSource} (step : stepAt c
     obtain rfl := Option.some.inj (here.symm.trans here')
     exact next_other here live head owes
   | host s =>
-    obtain ⟨x, md, u, k, v, ws, hs, qs, _, writes, _, tr⟩ := host_shape step
+    obtain ⟨x, md, u, k, v, ws, hs, qs, _, writes, _, tr, _⟩ := host_shape step
     have made := ((Since.refl rec).emit s (fine_one (k := .hostProduce k v ws) ⟨True.intro, rfl⟩)).writes writes
     obtain ⟨es, tr', rest⟩ := made.mark
     exact ⟨es, by rw [tr]; exact tr', rest⟩

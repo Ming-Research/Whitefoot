@@ -39,7 +39,7 @@ theorem cut_less (l k : Nat) (d : Bool) (ob : Obj) : less (cut l d ob) k = cut (
 view after it: of an object there was, its kind and its walk, and its count of
 handles where the cleanups leave it none; and what the roots the cleanups
 release hold. -/
-structure Kept (V₀ W₀ V : View) : Prop where
+structure Kept (V₀ W₀ V : CleanupOrder.View) : Prop where
   some_ : ∀ x a, V₀.obj x = some a → ∃ b, W₀.obj x = some b ∧ b.kind = a.kind
   walk : ∀ x a, V₀.obj x = some a → W₀.walk x = V₀.walk x
   zero : ∀ x a b c, V₀.obj x = some a → W₀.obj x = some b → V.obj x = some c → c.handles = 0 →
@@ -48,7 +48,7 @@ structure Kept (V₀ W₀ V : View) : Prop where
 
 /-- View `w` differs from `W₀` as `v` does from `V₀`, and the cleanups owed at
 `v` are owed at `w`. -/
-structure Beside (V₀ W₀ v w : View) : Prop where
+structure Beside (V₀ W₀ v w : CleanupOrder.View) : Prop where
   good : w.Good
   owed : ∀ o p, v.owed o = some p → w.owed o = some p
   release : ∀ o p k, w.owed o = some (.release p k) → v.owed o = some (.release p k)
@@ -60,7 +60,7 @@ structure Beside (V₀ W₀ v w : View) : Prop where
   walks : ∀ o, v.walk o = V₀.walk o ∧ w.walk o = W₀.walk o
   seen : ∀ k, w.seen k + V₀.seen k = v.seen k + W₀.seen k
 
-variable {V₀ W₀ V v v' w : View} {o : ObjId} {os : List ObjId}
+variable {V₀ W₀ V v v' w : CleanupOrder.View} {o : ObjId} {os : List ObjId}
 
 theorem Beside.start (good : W₀.Good) (owed : ∀ o p, V₀.owed o = some p → W₀.owed o = some p)
     (release : ∀ o p k, W₀.owed o = some (.release p k) → V₀.owed o = some (.release p k))
