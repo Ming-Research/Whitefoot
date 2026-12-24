@@ -19,12 +19,13 @@ completed row that makes no claim gives one (`RowPart.ofRun`), and so does
 every cut of any row under `RowsAttemptTheirNode` (`RowPart.ofPrefix`), so
 what is proved of a `RowPart` holds of both.
 
-The four statements at the end are what is left of `RowStopsExcluded` once a
-row's first access of an event is known to be defined from what the store
-holds before the event: what it holds there (`PartBoundariesHold`), an
+The four statements at the end give `RowStopsExcluded` once a row's first
+access of an event is known to be defined from what the store holds before the
+event: what it holds there (`PartBoundariesHold`), an
 event's accesses past its first (`LaterAccessesDefined`), a transfer's
 (`TransferAccessesDefined`) and a guard's reads (`GuardReadsDefined`).
-`OwnProofs/RowStops.lean` composes them. None says that the row completes.
+`OwnProofs/RowStops.lean` composes them, and `OwnProofs/FirstAccess.lean`
+proves the transfer's. None says that the row completes.
 -/
 
 namespace Kernel
@@ -54,6 +55,25 @@ theorem RowAdvance.runs (h : RowAdvance r row s a added next t) (acc : List RowE
     · cases hp; rfl
     · dsimp only at hp ⊢
       rw [hp]
+
+/-- An access the row made is the one it attempted, and a write that is no
+claim leaves the value attempted. -/
+theorem RowAdvance.attempted (move : RowAdvance r row s a added next t) :
+    ∃ value, row.attempt r = .access a value ∧
+      (a.kind = .write → a.claim = false → ∃ v, value = some v ∧ s.put a.place (some v) = some t) := by
+  cases move with
+  | read ha hd hg =>
+    subst ha
+    exact ⟨none, rfl, fun k => by simp at k⟩
+  | consume ha hd hg hp =>
+    subst ha
+    exact ⟨none, rfl, fun k => by simp at k⟩
+  | write ha hd hp =>
+    subst ha
+    exact ⟨some _, rfl, fun _ _ => ⟨_, rfl, hp⟩⟩
+  | claim ha hd hg hu hp =>
+    subst ha
+    exact ⟨none, rfl, fun _ c => by simp at c⟩
 
 /-- What a store keeps through every access of a row it keeps to a cut. -/
 theorem RowPrefix.keeps {Q : Store → Prop} (path : RowPrefix r start initial row s acc) (entry : Q initial)
@@ -484,7 +504,7 @@ theorem Test.not_stuck {holding : List ObjId} {check : Test → List Access → 
     subst stuck
     exact own _ _ (by simpa [Test.attemptsAll] using all)
 
-/-! ## What is left of the rows' group -/
+/-! ## The parts of the rows' group -/
 
 /-- OWN-1, OWN-17, REF-1, REF-2 and WIN-1: wherever a row has made the
 accesses of the events before one of its node, whether or not it completes,
