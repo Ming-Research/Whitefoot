@@ -16,8 +16,10 @@ enum Expected {
     /// Rejected under the rule at the source text, wherever it is where the
     /// text is empty.
     Rejected(&'static str, &'static str),
+    /// Stopped as an unsupported capability.
+    Stops,
 }
-use Expected::{Accepted, Rejected};
+use Expected::{Accepted, Rejected, Stops};
 
 /// What is wrong with the draft's verdict on `items`, if anything.
 fn wrong(items: &str, expected: Expected) -> Option<String> {
@@ -31,6 +33,7 @@ fn wrong(items: &str, expected: Expected) -> Option<String> {
         (Rejected(rule, cited), Err(failure)) => {
             failure.rule_id() == Some(rule) && failure.source_coordinate().is_some() && (cited.is_empty() || &source[span(failure)] == cited)
         }
+        (Stops, Err(failure)) => failure.kind() == CompilationFailureKind::Unsupported,
         _ => false,
     };
     let text = verdict.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
