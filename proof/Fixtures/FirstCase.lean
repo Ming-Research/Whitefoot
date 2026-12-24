@@ -122,7 +122,7 @@ private def guardPair : Option (Machine SourcePt × Machine SourcePt) := do
     (stepBy firstCaseCode firstCaseEnv m [0]).isNone &&
     (stepBy firstCaseCode firstCaseEnv n [0]).isSome
 
-private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles
+private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk
 
 -- The key deliberately identifies the two records. Only the restored
 -- representatives can be used to decide which steps are possible.
@@ -136,7 +136,7 @@ private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSo
 -- Restoring from the wrong code changes the reachable machine itself.
 #guard guardPair.any fun (m, _) =>
   let wrong := m.fixUp (fun pt act => invertGuard (atomicHeaderAt firstCaseParams firstCaseSource pt act))
-    Owned.handles
+    firstCaseWalk
   guardValue m [0] == some false && guardValue wrong [0] == some true
 
 -- A release walk matters both on the object and in the queue. Distinguish
@@ -501,7 +501,7 @@ def joinBeforeUseParams : RowParams :=
     release := fun pt act gone =>
       (gone.filter fun b =>
         (pt.fn == "mark" && b == "flag") || (pt.fn == "observe" && b == binderName "flag" [0])).map
-        fun b => (Place.binding act b, Owned.handles) }
+        fun b => (Place.binding act b, firstCaseWalk) }
 
 -- The join comes before the conditional statement, not at the use inside
 -- it, so its atomic statement reads the 1 the started call wrote, and the

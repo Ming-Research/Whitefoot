@@ -112,11 +112,22 @@ def integerConsts (src : Source) : List ConstItem :=
 def integerConst (src : Source) (x : String) : Option Owned :=
   ((evalConsts (Inventory.of []) [] (integerConsts src)).find? (·.1 == x)).map (·.2.2)
 
+/-- Whether a declared result is taken back by a read: by the spelling of its
+type, for the primitive types. A value of any other type is consumed, which
+differs from a read only in what its hidden binding holds afterwards. -/
+def copyResult (g : SourceFn) (i : Nat) : Option Bool :=
+  (g.resultTypes[i]?).map fun t => t == "unit" || t == "Bool" || intSuffixes.any (·.1 == t)
+
 /-- The provisional parameters. -/
 def params : RowParams where
   operation := operation
   callee := callee
   release := fun _ _ _ => []
+  -- What an assignment's target holds waits for the reading of #762. No type
+  -- of these cases holds a handle, so the value an assignment displaces is
+  -- overwritten here.
+  displaced := fun _ _ _ => some .vacant
+  copyResult := copyResult
   -- No type of these cases holds a handle, so nothing in what is left ends one.
   remaining := fun _ act ended => some (ended.map fun r => (Place.binding act r, fun _ => []))
   step := declaredStep

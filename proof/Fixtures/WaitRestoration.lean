@@ -149,7 +149,7 @@ private def entersCountedBody (c : SourceCodeK) : Bool :=
   let before := machineAfter c 2
   let after := machineAfter c 3
   before.store.get? (.binding ([], 0) (binderName "index" [1, 0])) == some (.owned (.int 64 false 0)) &&
-    before.store.get? (.binding ([], 0) (binderName "%upper" [1])) == some (.owned (.int 64 false 1)) &&
+    before.store.get? (.binding ([], 0) (hiddenName "upper" [1])) == some (.owned (.int 64 false 1)) &&
     (after.strand? []).any fun st => st.frames.head?.any fun f => f.point.pos == [1, 0, 0]
 
 theorem firstCase_rows :

@@ -20,7 +20,7 @@ def guardedDivisionFactsSpec : FactsSpec firstCaseStateSetting where
 theorem guardedDivision_factsClosure :
     factsCloses guardedDivisionFactsSpec guardedDivisionCode ({} : Env).unordered
       (envFreeNoCopies guardedDivisionCode)
-      (Machine.fixUp (atomicHeaderAt firstCaseParams guardedDivisionCode.source) Owned.handles)
+      (Machine.fixUp (atomicHeaderAt firstCaseParams guardedDivisionCode.source) firstCaseWalk)
       Machine.sameKeyB 128 = true := by
   decide +kernel
 

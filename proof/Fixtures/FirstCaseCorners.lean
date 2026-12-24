@@ -78,11 +78,16 @@ def inOrder (xs want : List SourcePt) : Bool :=
 /-- The first case's parameters, with releases at the scope ends of the
 handle bindings `handles` names, each a function and a binding: the stand-in
 for part L4's releases [STOR-3] that `firstCaseParams` gives the first case,
-for another program's handles of a `Shared` object. -/
+for another program's handles of a `Shared` object. What else the first case's
+parameters say of its bindings, that each is live and holds a `u64`, they do
+not say here: an assignment overwrites, and a result of a type the first case
+has not is consumed. -/
 def releasing (handles : List (String × String)) : RowParams :=
   { firstCaseParams with
+    displaced := fun _ _ _ => some .vacant
+    copyResult := Fixture.copyResult
     release := fun pt act gone =>
-      (gone.filter fun b => handles.contains (pt.fn, b)).map fun b => (Place.binding act b, Owned.handles) }
+      (gone.filter fun b => handles.contains (pt.fn, b)).map fun b => (Place.binding act b, firstCaseWalk) }
 
 /-- The code of a program's text under parameters. -/
 def codeFor (text : String) (prm : RowParams) : Option SourceCodeK :=

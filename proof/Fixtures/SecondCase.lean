@@ -909,7 +909,7 @@ named frame, after applying the transcription's hidden-name mapping. -/
 def Visit.hasValue (v : Visit) (st : State secondCaseStateSetting) (x binding : String) (n : Nat) : Bool :=
   st.names.lookup x == some binding &&
   ((v.arrival.frameOf st).lookup x).map (·.held) == some (.owned (cU64 n)) &&
-  v.arrival.store.get? (Place.binding v.frame.act (localName binding)) == some (.owned (cU64 n))
+  v.arrival.store.get? (Place.binding v.frame.act binding) == some (.owned (cU64 n))
 
 /-- The phase and entry values at every visit to a counted-loop node.
 The two tests of the same header share each new iteration's binder and sum. -/
@@ -933,7 +933,7 @@ def returnAligned (pt : Pt) (ended : List String) (cleanup : Bool) : Bool :=
   match (secondCasePointOf pt).bind (fun p => secondCaseStates.lookup p), secondCaseStateAt pt.1 pt.2 with
   | some before, some after =>
     let st := if cleanup then after else before
-    let retained := fun r => !ended.contains (localName r)
+    let retained := fun r => !ended.contains r
     let vs := visitsTo pt
     st.roots == before.roots.filter (fun e => retained e.1) &&
     st.names == before.names.filter (fun e => retained e.2) &&

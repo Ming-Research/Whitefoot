@@ -29,7 +29,7 @@ def relayLevelCount : Nat := 46
 
 theorem relay_levels :
     levels relayCode ({} : Env).unordered relayNode
-      (Machine.fixUp (atomicHeaderAt relayParams relaySource) Owned.handles) Machine.sameKeyB
+      (Machine.fixUp (atomicHeaderAt relayParams relaySource) firstCaseWalk) Machine.sameKeyB
       relayLevelCount (startLevel relayCode) = true := by
   decide +kernel
 

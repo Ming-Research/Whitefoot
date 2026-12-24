@@ -241,7 +241,7 @@ theorem firstCaseWaitingChildMet : FirstCaseWaitingChildMet := by
 
 /-! ## The relay case -/
 
-private theorem relay_walks (src : Source) : relayParams.Walks src Owned.handles where
+private theorem relay_walks (src : Source) : relayParams.Walks src firstCaseWalk where
   create := (firstCase_walks src).create
   release := by
     intro pt act gone e he
@@ -249,9 +249,11 @@ private theorem relay_walks (src : Source) : relayParams.Walks src Owned.handles
     rfl
   remaining := (firstCase_walks src).remaining
   resultRelease := (firstCase_walks src).resultRelease
+  displaced := (firstCase_walks src).displaced
+  discarded := (firstCase_walks src).discarded
 
 theorem relay_codeFixed :
-    CodeFixed relayCode (atomicHeaderAt relayParams relaySource) Owned.handles :=
+    CodeFixed relayCode (atomicHeaderAt relayParams relaySource) firstCaseWalk :=
   codeFixed_of_rows (sourceRowsFixed relayCode (relay_walks _))
 
 /-- Every step of the relay case's root context keeps the context it started

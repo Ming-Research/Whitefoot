@@ -20,7 +20,7 @@ def firstCaseFactsSpec : FactsSpec firstCaseStateSetting where
 
 theorem firstCase_factsClosure :
     factsCloses firstCaseFactsSpec firstCaseCode ({} : Env).unordered (envFreeNoCopies firstCaseCode)
-      (Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles)
+      (Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk)
       Machine.sameKeyB 128 = true := by
   decide +kernel
 

@@ -90,7 +90,7 @@ def levelSizes (c : SourceCodeK) : Nat → List (LevelEntry SourcePt) → List N
   | 0, _ | _, [] => []
   | n + 1, ls =>
     ls.length :: levelSizes c n (levelAfter c ({} : Env).unordered
-      (Machine.fixUp (atomicHeaderAt c.params c.source) Owned.handles) Machine.sameKeyB ls)
+      (Machine.fixUp (atomicHeaderAt c.params c.source) firstCaseWalk) Machine.sameKeyB ls)
 
 -- Each of the 828 distinct machines is kept once, in 46 levels. A change of
 -- the machine that keeps some twice shows here before it costs the kernel.
@@ -99,7 +99,7 @@ def levelSizes (c : SourceCodeK) : Nat → List (LevelEntry SourcePt) → List N
 
 /-- The check of a code with the relay case's parameters, level by level. -/
 def relayLevelsB (c : SourceCodeK) (node : Machine SourcePt → Bool) (n : Nat) : Bool :=
-  levels c ({} : Env).unordered node (Machine.fixUp (atomicHeaderAt c.params c.source) Owned.handles)
+  levels c ({} : Env).unordered node (Machine.fixUp (atomicHeaderAt c.params c.source) firstCaseWalk)
     Machine.sameKeyB n (startLevel c)
 
 -- One level too few leaves machines untested, so the check is false.

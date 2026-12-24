@@ -55,7 +55,7 @@ private theorem statementCall {prm : RowParams} {src : Source} {fn : String} {po
     (moves : partMove? pi.scope pi.stmt = none)
     (hc : callOf prm src (.node "expr" [call]) = some (g, args)) :
     sourceRowOf prm src info { fn, pos } caller =
-      callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args none
+      callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args []
         (pi.next.map fun target =>
           let q := stmtContinuation info f pos target
           { fn, pos := q.1.1, phase := q.1.2 }) := by
@@ -103,7 +103,7 @@ private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
     (hc : callOf c.base.params c.base.source (.node "expr" [call]) = some (g, args)) :
     MemberAgrees c s caller p := by
   have member : memberCallRow c.base.params c.base.source (s.entry caller p) caller =
-      callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args none
+      callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args []
         (pi.next.map fun _ => { fn := s.fn, pos := p, phase := memberReturnPhase }) := by
     simp [memberCallRow, SourceSite.entry, hf, hi, kind, kids, hc]
   dsimp only [MemberAgrees]

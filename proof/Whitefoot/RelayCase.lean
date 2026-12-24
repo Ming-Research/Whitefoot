@@ -77,7 +77,7 @@ def relaySource : Source := readSource relayTree
 /-- The parameters the rows of the relay case run with: the first case's,
 with the releases of its edges [STOR-3]: the return of `consume` releases
 both its parameters, and the return of `main` its two handles, each a handle
-of `Shared<u8>`, whose walk is `Owned.handles`. `relay` moves its parameters
+of `Shared<u8>`, whose walk is `firstCaseWalk`. `relay` moves its parameters
 into its call, and `run` moves the handles it shares into its start. -/
 def relayParams : RowParams :=
   { firstCaseParams with
@@ -85,7 +85,7 @@ def relayParams : RowParams :=
       (gone.filter fun b =>
         (pt.fn == "consume" && (b == "cell" || b == "total")) ||
           (pt.fn == "main" && (b == binderName "cell" [0] || b == binderName "total" [1]))).map
-        fun b => (Place.binding act b, Owned.handles) }
+        fun b => (Place.binding act b, firstCaseWalk) }
 
 /-- The relay case's code. -/
 def relayCode : SourceCodeK := { source := relaySource, params := relayParams }

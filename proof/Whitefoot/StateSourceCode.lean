@@ -318,7 +318,7 @@ def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
       | [x] =>
         let root := binderName x (q ++ [0])
         some { base with counted := some { name := x, root, value := s!"L{q} {x} value", ver := s!"L{q} {x}",
-                                           lower := "%lower", upper := "%upper", next := root } }
+                                           lower := "#lower", upper := "#upper", next := root } }
       | _ => none
     else none
   | none => none
@@ -345,7 +345,12 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     let inv := sp.localInvariant f
     let (e0, passed0) := entryWith f
     let pts : List SourcePt := (fnPositions f).flatMap fun pos =>
-      (List.range 15).map fun phase => { fn := f.name, pos, phase }
+      -- A test has a point for each of its edges that leaves a scope.
+      let leaving : List Nat := match (stmtAt f.body pos).map (·.stmt) with
+        | some s => if s.prod == "for_stmt" || (testKind? s).isSome then
+            (List.range (max 2 (blocksOf s).length)).map leavePhase else []
+        | none => []
+      (List.range 15 ++ leaving).map fun phase => { fn := f.name, pos, phase }
     let all := pts.flatMap (symEdgesOf prm sp src f)
     let live := reachable e0 all
     let edges := all.filter fun e => live.contains e.src

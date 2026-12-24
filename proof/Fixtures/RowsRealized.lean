@@ -151,6 +151,8 @@ def prm : RowParams where
   release := fixtureRelease
   step := fun _ _ => none
   outcome := fun _ => forwardOutcome 0 1
+  -- `Res` has no copy here, and the exit status `main` returns has.
+  copyResult := fun g _ => some (g.name == "main")
 
 /-- The source's code, with no position data computed ahead, so that a proof looks each
 statement up by `posInfo`. -/
@@ -401,6 +403,19 @@ theorem bindings_apart {act : ActId} {x y : String} (h : x ≠ y) :
     | (unfold Place.overlaps Place.covers Place.binding
        simp only [beq_eq_false_iff_ne.mpr hxy, beq_eq_false_iff_ne.mpr hyx, Bool.false_and, Bool.or_self])
 
+/-- The construct table's return of one held value. -/
+def retList (h : Held) : Row SourcePt :=
+  match ownedAll [h] with
+  | some vs => .finish (.ret vs)
+  | none => .outside whyReturnRef
+
+theorem returnsHeld_list (h : Held) : ReturnsHeld [h] (retList h) := by
+  cases h with
+  | owned v => exact (rfl : retList (.owned v) = .finish (.ret [v]))
+  | ref p => exact (⟨whyReturnRef, rfl, notL6_returnRef⟩ : ∃ why, retList (.ref p) = .outside why ∧ ¬ L6Stuck why)
+  | range b es =>
+    exact (⟨whyReturnRef, rfl, notL6_returnRef⟩ : ∃ why, retList (.range b es) = .outside why ∧ ¬ L6Stuck why)
+
 /-! ## The node each row realizes -/
 
 theorem node_exit {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
@@ -412,12 +427,15 @@ theorem node_exit {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : 
 
 theorem node_sink {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
     {p : Place} (hi : i ≠ b.normalExit) (hs : i = b.returnSink)
-    (hrow : Code.rowAt code pt act = .consume p retOne)
+    (hrow : Code.rowAt code pt act = .consume p retList)
     (hone : f.boundary.results.length = 1) :
     NodeRealized code prog real f b pt act i := by
   have hx : ∃ qs : List Place, qs.length = f.boundary.results.length ∧
-      ConsumesToReturn qs [] (Code.rowAt code pt act) :=
-    ⟨[p], hone.symm, ⟨retOne, hrow, fun h => returnsHeld_one h⟩⟩
+      TakesToReturn (real.states f.name b.returnSink).tc.copy (qs.zip f.boundary.results) [] (Code.rowAt code pt act) := by
+    obtain ⟨t, only⟩ := List.length_eq_one_iff.mp hone
+    refine ⟨[p], hone.symm, ?_⟩
+    rw [only]
+    exact ⟨retList, Or.inl hrow, fun h => returnsHeld_list h⟩
   unfold NodeRealized
   simp only [ite_eq_right hi, ite_eq_left hs]
   exact hx
@@ -534,8 +552,8 @@ theorem run_0_1 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"ru
   · row_auto
   · first | intro rs hlen | (unfold ReturnsWith; intro rs hlen)
     obtain ⟨h, rfl⟩ := eq_single _ (hlen.trans rfl)
-    refine Or.inr ⟨[Place.binding act "%ret"], [], [(Place.binding act "buf", fun _ => [])],
-      ⟨"run", [0], 4, none⟩, ⟨_, rfl, rfl⟩, ?_, by simp, rfl, ⟨retOne, by unmemo; rfl, fun h => returnsHeld_one h⟩⟩
+    refine Or.inr ⟨[Place.binding act (hiddenName "ret0" [0])], [], [(Place.binding act "buf", fun _ => [])],
+      ⟨"run", [0], 4, none⟩, ⟨_, rfl, rfl⟩, ?_, by simp, rfl, ⟨retList, Or.inl (by unmemo; rfl), fun h => returnsHeld_list h⟩⟩
     intro x hx q hq
     simp only [List.mem_singleton] at hx hq
     subst hx hq
@@ -729,7 +747,7 @@ def afterRun : Option (Machine SourcePt) := firstAt ⟨"main", [1], 1, none⟩ 2
 
 -- `main` receives the failure `read` returned, unchanged.
 #guard match afterRun with
-  | some m => m.store.get? (Place.binding ([], 0) "%result") ==
+  | some m => m.store.get? (Place.binding ([], 0) (hiddenName "result" [1])) ==
       some (.owned (.agg false 1 (.full (.int 8 false 7) .nil)))
   | none => false
 
