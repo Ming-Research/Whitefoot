@@ -15,13 +15,13 @@ program (a corpus case, or `firn`, `halo`, `snowghost` at the commits
 `.github/measure-programs.pin` names), its file where it has several, the
 function, the difference, the line of each statement (of a run, its first) and
 the cause. Rows equal in all of these are other instances or other places on one
-line. The counts below are of CI runs 51541062849 (corpus) and 51541062948 (the
-three programs) with main at `25d9302b1`; the rows leave out a corpus judgment
+line. The counts below are of CI runs 51550840067 (corpus) and 51550840260 (the
+three programs) with main at `3570f06ce`; the rows leave out a corpus judgment
 repeated for another instance, so the corpus counts are a little larger.
 
 | | Both grant | Only the active | Only the new |
 |---|---:|---:|---:|
-| Corpus, pairs | 3,617 | 45 | 383 |
+| Corpus, pairs | 3,617 | 45 | 396 |
 | Corpus, loops | 192 | 3 | 38 |
 | Firn, pairs | 6,399 | 11 | 711 |
 | Firn, loops | 43 | 0 | 24 |
@@ -34,7 +34,7 @@ A run is counted where it is not inside one run of the other checker:
 
 | | Active's runs inside | Active's not inside | New's inside | New's not inside |
 |---|---:|---:|---:|---:|
-| Corpus | 2,500 | 73 | 2,472 | 346 |
+| Corpus | 2,495 | 78 | 2,468 | 359 |
 | Firn | 3,924 | 44 | 3,827 | 592 |
 | Halo | 1,805 | 10 | 1,752 | 262 |
 | Snowghost | 6,879 | 133 | 6,686 | 1,020 |

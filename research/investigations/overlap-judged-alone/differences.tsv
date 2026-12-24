@@ -22,6 +22,10 @@ call3-neg-inline-reslice-write-kills-element-measure.wf		refill	loop: active no 
 call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths.wf		main	pair: active refused, new granted	20-21	active: Footprint
 call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths.wf		main	run of 2: new, in none of the other's	20	active: Footprint
 call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths.wf		main	run of 3: active, from inside one of the other's that begins earlier	21	other-run-begins-earlier
+call3-pos-inline-range-write-keeps-origin-length.wf		main	pair: active refused, new granted	22-23	active: Footprint
+call3-pos-inline-range-write-keeps-origin-length.wf		main	run of 2: active, from inside one of the other's that begins earlier	23	other-run-begins-earlier
+call3-pos-inline-range-write-keeps-origin-length.wf		main	run of 2: new, from inside one of the other's that begins earlier	24	other-run-begins-earlier
+call3-pos-inline-range-write-keeps-origin-length.wf		main	run of 2: new, in none of the other's	22	active: Footprint
 call3-pos-range-write-beside-element-keeps-its-measure.wf		main	pair: active refused, new granted	32-33	active: UnclassifiedForm a for loop
 call3-pos-range-write-beside-element-keeps-its-measure.wf		main	run of 2: new, in none of the other's	32	active: UnclassifiedForm a for loop
 call5-pos-view-write-measure-transport-1.wf		fill	pair: active refused, new granted	8-11	active: UnclassifiedForm a match statement
@@ -78,8 +82,12 @@ eff1-pos-reference-index-read-before-write-on-one-edge.wf		main	run of 2: active
 eff1-pos-reference-index-read-before-write-on-one-edge.wf		main	run of 2: new, from inside one of the other's that begins earlier	26	other-run-begins-earlier
 eff1-pos-reference-index-read-before-write-on-one-edge.wf		main	run of 2: new, in none of the other's	24	active: RestsOnFirst
 eff5-neg-loop-rebound-index-may-overlap.wf		loop_rebound_index_may_overlap	loop: active no verdict, new refused	11	active-rejects-the-program
+eff5-pos-contract-nested-index-separate.wf		caller	pair: active refused, new granted	16-17	active: RestsOnFirst
+eff5-pos-contract-nested-index-separate.wf		caller	run of 2: new, in none of the other's	16	active: RestsOnFirst
 eff5-pos-contract-range-invariant-separate.wf		caller	pair: active refused, new granted	15-16	active: RestsOnFirst
 eff5-pos-contract-range-invariant-separate.wf		caller	run of 2: new, in none of the other's	15	active: RestsOnFirst
+eff5-pos-contract-row-index-length-one-argument.wf		touch	pair: active refused, new granted	9-10	active: Footprint
+eff5-pos-contract-row-index-length-one-argument.wf		touch	run of 2: new, in none of the other's	9	active: Footprint
 eff5-pos-index-endpoint-substitution.wf		main	pair: active refused, new granted	16-17	active: RestsOnFirst
 eff5-pos-index-endpoint-substitution.wf		main	pair: active refused, new granted	18-19	active: Footprint
 eff5-pos-index-endpoint-substitution.wf		main	run of 2: active, from inside one of the other's that begins earlier	17	other-run-begins-earlier
@@ -163,6 +171,8 @@ ent5-pos-indexed-measure-stable-controls.wf		unrelated_write	pair: active refuse
 ent5-pos-indexed-measure-stable-controls.wf		unrelated_write	run of 2: new, in none of the other's	39	active: UnclassifiedForm a match statement
 ent5-pos-indexed-sibling-write.wf		read_if_valid	pair: active refused, new granted	22-23	active: Footprint
 ent5-pos-indexed-sibling-write.wf		read_if_valid	run of 2: new, in none of the other's	22	active: Footprint
+ent5-pos-range-element-measure-survives-append.wf		main	pair: active refused, new granted	18-19	active: UnclassifiedForm a for loop
+ent5-pos-range-element-measure-survives-append.wf		main	run of 2: new, in none of the other's	18	active: UnclassifiedForm a for loop
 ent5-pos-readonly-field-sibling-and-distinct-writes	main.wf	main	pair: active refused, new granted	14-15	active: UnclassifiedForm a for loop
 ent5-pos-readonly-field-sibling-and-distinct-writes	main.wf	main	run of 3: new, in none of the other's	13	active: UnclassifiedForm a for loop
 ent6-neg-nested-join-does-not-invent-a-bound.wf		drift	loop: active no verdict, new refused	10	active-rejects-the-program
@@ -174,6 +184,9 @@ ent6-pos-field-image-local-join-bounded.wf		pick	pair: active refused, new grant
 ent6-pos-field-image-local-join-bounded.wf		pick	run of 2: new, in none of the other's	8	active: UnclassifiedForm a match statement
 fn10-neg-joined-reference.wf		walk	pair: active refused, new granted	2-3	active: UnclassifiedForm a value match or value if
 fn10-neg-joined-reference.wf		walk	run of 2: new, in none of the other's	2	active: UnclassifiedForm a value match or value if
+fn7-pos-the-entry-receives-the-general-store.wf		main	pair: active refused, new granted	8-9	active: Footprint
+fn7-pos-the-entry-receives-the-general-store.wf		main	run of 2: active, from inside one of the other's that begins earlier	9	other-run-begins-earlier
+fn7-pos-the-entry-receives-the-general-store.wf		main	run of 2: new, in none of the other's	8	active: Footprint
 fn8-neg-counted-call-past-end.wf		main	loop: active no verdict, new refused	14	active-rejects-the-program
 fn8-neg-counted-call-past-end.wf		main	loop: active no verdict, new refused	24	active-rejects-the-program
 fn8-neg-element-bound-too-weak-at-a-call.wf		run	loop: active no verdict, new refused	16	active-rejects-the-program
@@ -271,9 +284,18 @@ mod6-pos-grow-vector-boundary	wrap.wf	fill	run of 2: active, with a pair the oth
 msr1-pos-subscript-obligation-against-len.wf		read_halves	pair: active refused, new granted	24-25	active: UnclassifiedForm a for loop
 msr1-pos-subscript-obligation-against-len.wf		read_halves	pair: active refused, new granted	25-28	active: UnclassifiedForm a for loop
 msr1-pos-subscript-obligation-against-len.wf		read_halves	run of 3: new, in none of the other's	24	active: UnclassifiedForm a for loop
+msr2-pos-an-element-write-kills-no-measure-of-the-run.wf		main	pair: active refused, new granted	15-16	active: Footprint
+msr2-pos-an-element-write-kills-no-measure-of-the-run.wf		main	run of 2: new, in none of the other's	15	active: Footprint
+msr3-neg-a-two-payload-enum-has-no-payload-place.wf		main	pair: active refused, new granted	11-12	active: Footprint
+msr3-neg-a-two-payload-enum-has-no-payload-place.wf		main	run of 2: new, in none of the other's	11	active: Footprint
+msr3-pos-a-construct-field-and-its-destructuring-carry-the-measures.wf		main	pair: active refused, new granted	14-15	active: Footprint
+msr3-pos-a-construct-field-and-its-destructuring-carry-the-measures.wf		main	run of 2: active, from inside one of the other's that begins earlier	15	other-run-begins-earlier
+msr3-pos-a-construct-field-and-its-destructuring-carry-the-measures.wf		main	run of 2: new, in none of the other's	14	active: Footprint
 msr3-pos-a-parameter-written-back-keeps-its-entry-measure.wf		main	pair: active granted, new refused	20-21	later-local-invariant
 msr3-pos-a-parameter-written-back-keeps-its-entry-measure.wf		main	run of 2: active, with a pair the other refuses	20	later-local-invariant
 msr3-pos-a-parameter-written-back-keeps-its-entry-measure.wf		main	run of 2: new, from inside one of the other's that begins earlier	21	other-run-begins-earlier
+msr3-pos-a-payload-binder-carries-the-payload-s-measures.wf		main	pair: active refused, new granted	14-15	active: Footprint
+msr3-pos-a-payload-binder-carries-the-payload-s-measures.wf		main	run of 2: new, in none of the other's	14	active: Footprint
 msr4-neg-shift-quotient-amount-replaced.wf		shift_right_digits	loop: active no verdict, new refused	14	active-rejects-the-program
 msr4-neg-shift-quotient-multiplier-not-one.wf		shift_right_digits	loop: active no verdict, new refused	11	active-rejects-the-program
 msr4-neg-shift-quotient-other-amount.wf		shift_right_digits	loop: active no verdict, new refused	12	active-rejects-the-program
@@ -380,7 +402,10 @@ op8-pos-one-nan-carried.wf		carried64	run of 7: new, in none of the other's	169	
 own1-pos-match-copy-payload-reuse.wf		inspect	pair: active refused, new granted	16-20	active: UnclassifiedForm a match statement
 own1-pos-match-copy-payload-reuse.wf		inspect	run of 2: new, in none of the other's	16	active: UnclassifiedForm a match statement
 own1-pos-match-projected-copy.wf		main	pair: active refused, new granted	17-23	active: UnclassifiedForm a match statement
+own1-pos-match-projected-copy.wf		main	pair: active refused, new granted	32-33	active: Footprint
+own1-pos-match-projected-copy.wf		main	run of 2: active, from inside one of the other's that begins earlier	33	other-run-begins-earlier
 own1-pos-match-projected-copy.wf		main	run of 2: new, in none of the other's	17	active: UnclassifiedForm a match statement
+own1-pos-match-projected-copy.wf		main	run of 2: new, in none of the other's	32	active: Footprint
 own1-pos-propagate-copy-payload-reuse.wf		forward	pair: active refused, new granted	15-19	active: UnclassifiedForm a match statement
 own1-pos-propagate-copy-payload-reuse.wf		forward	run of 2: new, in none of the other's	15	active: UnclassifiedForm a match statement
 own1-pos-structural-copy-aggregates.wf		main	pair: active refused, new granted	45-50	active: UnclassifiedForm a match statement
@@ -643,6 +668,7 @@ ref1-pos-iterative-owned-link-descent.wf		main	run of 3: new, in none of the oth
 ref1-pos-join-path-set.wf		pick_cell	pair: active refused, new granted	8-9	active: UnclassifiedForm a value match or value if
 ref1-pos-join-path-set.wf		pick_cell	run of 3: new, in none of the other's	7	active: UnclassifiedForm a value match or value if
 ref2-neg-bystander-loop-backedge.wf		inspect_loop	loop: active no verdict, new refused	25	active-rejects-the-program
+ref2-neg-entries-formed-again-each-round-beside-an-unproved-key-set.wf		call	loop: active no verdict, new refused	10	active-rejects-the-program
 ref2-neg-entries-kept-from-the-round-before-while-this-rounds-index-differs.wf		call	loop: active no verdict, new refused	9	active-rejects-the-program
 ref2-neg-loop-rebound-alias-read-after-write.wf		stale_alias	loop: active no verdict, new refused	9	active-rejects-the-program
 ref2-neg-loop-rebound-index-alias-read-after-write.wf		stale_alias	loop: active no verdict, new refused	9	active-rejects-the-program
@@ -669,6 +695,7 @@ ref2-pos-loop-rebound-index-alias-read-before-write.wf		stale_alias	pair: active
 ref2-pos-loop-rebound-index-alias-read-before-write.wf		stale_alias	run of 2: new, in none of the other's	15	active: Footprint
 ref2-pos-one-entry-after-another-key-set-of-the-window-is-written.wf		call	pair: active refused, new granted	13-14	active: Footprint
 ref2-pos-one-entry-after-another-key-set-of-the-window-is-written.wf		call	run of 2: new, in none of the other's	13	active: Footprint
+ref2-pos-reference-survives-user-push.wf		main	pair: active refused, new granted	17-18	active: Footprint
 ref2-pos-slot-reference-after-result-list-length-ensures.wf		probe	pair: active refused, new granted	19-20	active: UnclassifiedForm a statement that binds an ordered result list
 ref2-pos-slot-reference-after-result-list-length-ensures.wf		probe	run of 2: new, in none of the other's	19	active: UnclassifiedForm a statement that binds an ordered result list
 ref4-neg-ranges-formed-at-a-call-with-different-ends-are-not-equal.wf		add_into	loop: active no verdict, new granted	10	active-rejects-the-program
@@ -723,6 +750,8 @@ s16-pos-result-list-reaches-both-set-targets.wf		main	pair: active refused, new 
 s16-pos-result-list-reaches-both-set-targets.wf		main	run of 3: new, in none of the other's	23	active: UnclassifiedForm a for loop
 s39-pos-a-cell-holds-one-value-at-the-general-store.wf		main	pair: active refused, new granted	12-13	active: UnresolvedFootprint
 s39-pos-a-cell-holds-one-value-at-the-general-store.wf		main	run of 2: new, in none of the other's	12	active: UnresolvedFootprint
+set1-pos-a-run-element-is-a-set-target.wf		main	pair: active refused, new granted	11-12	active: Footprint
+set1-pos-a-run-element-is-a-set-target.wf		main	run of 2: new, in none of the other's	11	active: Footprint
 set1-pos-index-is-read-after-the-rhs-writes-it.wf		main	pair: active refused, new granted	22-23	active: Footprint
 set1-pos-index-is-read-after-the-rhs-writes-it.wf		main	run of 2: new, in none of the other's	22	active: Footprint
 set1-pos-local-and-field-copy.wf		update	pair: active refused, new granted	33-34	active: UnclassifiedForm a value match or value if
@@ -965,6 +994,9 @@ wait3-pos-join-after-branch.wf		start	run of 2: active, from inside one of the o
 wait3-pos-join-after-branch.wf		start	run of 2: new, in none of the other's	18	active: UnclassifiedForm a match statement
 wait3-pos-range-launch-copy.wf		start	run of 3: active, in none of the other's	28	rests-on-a-statement-further-back
 wait3-pos-separate-launch-guarantees.wf		start	run of 5: active, in none of the other's	18	rests-on-a-statement-further-back
+win1-pos-window-is-len-slots.wf		main	pair: active refused, new granted	14-15	active: Footprint
+win1-pos-window-is-len-slots.wf		main	run of 2: new, in none of the other's	14	active: Footprint
+win1-pos-window-is-len-slots.wf		main	run of 3: active, from inside one of the other's that begins earlier	15	other-run-begins-earlier
 win3-pos-payload-move-as-an-argument.wf		remake	pair: active refused, new granted	52-53	active: UnresolvedFootprint
 win3-pos-payload-move-as-an-argument.wf		remake	run of 3: new, in none of the other's	52	active: UnresolvedFootprint
 win3-pos-payload-move-walks-a-list.wf		sum_loop	pair: active refused, new granted	28-29	active: UnresolvedFootprint

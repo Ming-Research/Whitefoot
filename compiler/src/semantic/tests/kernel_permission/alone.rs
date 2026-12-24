@@ -412,7 +412,8 @@ fn an_invariant_holds_after_its_loop_in_the_second_statement_of_a_crossing_pair(
 
 /// `proven` is proved by the invariant of the loop around it, with the loop
 /// before the statement overlapped, and by that one's, with the loop around it
-/// overlapped.
+/// overlapped. Its own loop conflicts with the statements beside it, so no run
+/// holds it.
 const PROVED_TWICE: &str = "fn alone(flag: Bool, count: u64, last: u64, order: &[u64], cells: &[u64]) -> result: unit reads(order), writes(cells) contract {
   requires cells^.len == 4_u64;
   requires count <= order^.len;
@@ -420,7 +421,7 @@ const PROVED_TWICE: &str = "fn alone(flag: Bool, count: u64, last: u64, order: &
   requires last < 100_u64;
   requires count <= last + 1_u64;
 } {
-  set cells^[0_u64] = 1_u64;
+  let taken = flag;
   for (
     m in 0_u64..last,
     invariant forall seen(x in 0_u64..m): order^[x] < 4_u64
@@ -432,21 +433,24 @@ const PROVED_TWICE: &str = "fn alone(flag: Bool, count: u64, last: u64, order: &
       }
     }
   }
-  if flag {
+  if taken {
     for (
       k in 0_u64..count,
       invariant forall small(x in 0_u64..k): order^[x] < 4_u64
     ) {
       if 0_u64 < k {
         let before = k - 1_u64;
+        let mark = before;
         for (
           j in 0_u64..4_u64,
           invariant forall proven(x in before..k): order^[x] < 4_u64
         ) {
-          let idle = 0_u64;
+          set mark = 0_u64;
         }
-        let at = order^[before];
-        set cells^[at] = 3_u64;
+        if mark < 4_u64 {
+          let at = order^[before];
+          set cells^[at] = 3_u64;
+        }
       }
       let here = order^[k];
       if 4_u64 <= here {
@@ -467,24 +471,36 @@ fn proved_before() -> String {
     replaced(PROVED_TWICE, last, &format!("{last}  requires forall given(x in 0_u64..last): order^[x] < 4_u64;\n"))
 }
 
+/// `source`, one of the two above, with the loop of `proven` in a run with the
+/// statement before it and in a pair with the one after.
+fn in_runs(source: &str) -> String {
+    let apart = replaced(source, "        let mark = before;\n", "");
+    let apart = replaced(&apart, "set mark = 0_u64;", "let idle = 0_u64;");
+    replaced(&apart, "if mark < 4_u64 {", "if flag {")
+}
+
 /// [PAR-1] an invariant of a loop inside the second statement holds after it
 /// only where it is derived with the pair and every layer around that loop
 /// overlapped together, not where each of them alone leaves it a proof.
 #[test]
 fn an_inner_invariant_is_derived_with_every_layer_around_it_overlapped() {
-    let crossing = ("for ( m", "if flag");
+    let crossing = ("for ( m", "if taken");
     let verdicts = |source: &str| {
         let functions = concrete(source);
         let (_, permissions) = function(&functions, "alone");
         let loops = permissions.loops.iter().map(|counted| kind(&counted.verdict)).collect::<Vec<_>>();
         assert_eq!(loops, ["granted"; 3], "{}", report(&functions, "alone"));
-        assert_eq!(pair(&functions, "alone", ("set cells^[0", "for ( m")), "granted");
+        assert_eq!(pair(&functions, "alone", ("let taken", "for ( m")), "granted");
         (pair(&functions, "alone", crossing), report(&functions, "alone"))
     };
-    let (verdict, shown) = verdicts(PROVED_TWICE);
-    assert!(verdict.contains("an invariant of an inner loop"), "{verdict}: {shown}");
-    let (verdict, shown) = verdicts(&proved_before());
-    assert_eq!(verdict, "granted", "{shown}");
+    for source in [PROVED_TWICE, &in_runs(PROVED_TWICE)] {
+        let (verdict, shown) = verdicts(source);
+        assert!(verdict.contains("an invariant of an inner loop"), "{verdict}: {shown}");
+    }
+    for source in [proved_before(), in_runs(&proved_before())] {
+        let (verdict, shown) = verdicts(&source);
+        assert_eq!(verdict, "granted", "{shown}");
+    }
 }
 
 /// [PAR-1] a loop is a second member as any other statement is.
@@ -877,34 +893,35 @@ fn a_crossing_pair_s_work_grows_at_most_five_fold_when_the_loops_inside_it_doubl
 }
 
 /// `depth` loops one inside the other, each in the second statement of a
-/// crossing pair, with the statements of `source`, the last such pair, in the
-/// innermost.
-fn nested_crossing(depth: usize, source: &str) -> String {
-    // The loops write one value to the cells, as a mark.
-    let source = replaced(source, "= 3_u64;", "= 1_u64;");
-    let (head, body) = source.split_once("} {\n").expect("a function has a body");
-    let head = replaced(head, "alone(", &format!("alone(limit: u64, {}", each(depth, |at| format!("y{at}: Bool, "))));
-    let body = body.strip_suffix("  return unit;\n}\n").expect("the function ends with its return");
+/// crossing pair, with `innermost` in the innermost. `head` is the function up
+/// to its body, with no `limit`.
+fn nested_crossing(depth: usize, head: &str, innermost: &str) -> String {
+    let head = replaced(head, "alone(", &format!("alone({}limit: u64, ", each(depth, |at| format!("y{at}: Bool, "))));
     let opened = each(depth, |at| {
         let within = "  ".repeat(2 * at - 1);
         format!("{within}let a{at} = limit;\n{within}let b{at} = limit;\n{within}if y{at} {{\n{within}  for (\n{within}    k{at} in 0_u64..16_u64,\n{within}    invariant bounded{at}: limit <= 9_u64\n{within}  ) {{\n{within}    let own{at} = a{at};\n")
     });
     let within = "  ".repeat(2 * depth);
-    let innermost = body.lines().map(|line| format!("{within}{line}\n")).collect::<String>();
+    let innermost = innermost.lines().map(|line| format!("{within}{line}\n")).collect::<String>();
     format!("{head}  requires limit <= 9_u64;\n}} {{\n{opened}{innermost}{}  return unit;\n}}\n", closed(2 * depth))
 }
 
 /// [PAR-1, PAR-2] as above, with such a pair in each loop.
 #[test]
 fn nested_crossing_pairs_work_grows_at_most_five_fold_when_the_nesting_doubles() {
-    let sized = |depth| nested_crossing(depth, &proved_before());
-    grows_at_most_five_fold("nested crossing pairs", [2, 4, 8], sized, |depth| [3 * depth + 5, depth + 3, depth + 3]);
+    let head = "fn alone(last: u64) -> result: unit pure contract {\n  requires last <= 9_u64;\n";
+    let sized = |depth| nested_crossing(depth, head, "  let inner = last;\n");
+    // Each loop's first statement is in the run of the two after it.
+    grows_at_most_five_fold("nested crossing pairs", [2, 4, 8], sized, |depth| [3 * depth, depth + 1, depth]);
 }
 
 /// [PAR-1, PAR-2] as above, where the innermost pair is refused, so that all of
-/// them are not permitted together.
+/// them are not permitted together and each half is judged.
 #[test]
 fn nested_crossing_pairs_judged_by_halves_grow_at_most_five_fold_when_the_nesting_doubles() {
-    let sized = |depth| nested_crossing(depth, PROVED_TWICE);
+    let source = in_runs(PROVED_TWICE);
+    let (head, body) = source.split_once("} {\n").expect("a function has a body");
+    let body = body.strip_suffix("  return unit;\n}\n").expect("the function ends with its return");
+    let sized = |depth| nested_crossing(depth, head, body);
     grows_at_most_five_fold("nested crossing pairs by halves", [2, 4, 8], sized, |depth| [3 * depth + 4, depth + 3, depth + 3]);
 }
