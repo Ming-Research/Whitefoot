@@ -309,4 +309,36 @@ def moreHandles : Bend P := fun _ o m =>
 -- holds of it.
 #guard [Asked.owed, .cleanup, .twoOpen, .outsideStep].all fun kind => !sharedHolds takenCell takeAll 0 [.row, kind]
 
+/-! ## The stores between a row and its control -/
+
+/-- Each member's row copies the cell's value to its own part of `A` and adds
+its `x` to the cell, and the row's control writes a host outcome over that part
+of `A`. The two runs alone agree at `A` after the step and not before the
+control. -/
+def carriedOver : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 7)) (.write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 1)))),
+    fun a => .finish (.overlap
+      [((1, 0), [("c", .ref (v a "C")), ("r", .ref (at' a "A" 0)), ("x", .owned (u8 3))]),
+       ((1, 0), [("c", .ref (v a "C")), ("r", .ref (at' a "A" 1)), ("x", .owned (u8 4))])]
+      [{ cell := v a "C", family := addFamily }] (0, 2)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "x") fun x => .read (v a "c") fun c => .read (v a "r") fun r =>
+      match x, c, r with
+      | .owned d, .ref cp _, .ref rp _ => .read cp fun w =>
+          .write rp w (writeCombined addCodes cp d (.host "write" [] false rp [] (1, 1)) w)
+      | _, _, _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ]
+]⟩
+
+-- The premises a machine decides hold of it, its member's runs alone from the
+-- identity and from the cell's value compare, and the parts' steps match.
+#guard choiceHoldsB addJudges (oneSite ConcurrencyPremises.hostAccumulateViews) carriedOver takeAll
+#guard (contributed carriedOver (u8 0)).map (·.2) == some (true, some (renderHeld (.owned (u8 3)))) &&
+  (contributed carriedOver (u8 7)).map (·.2) == some (true, some (renderHeld (.owned (u8 10)))) &&
+  (contributed carriedOver (u8 0)).map (·.1) == (contributed carriedOver (u8 7)).map (·.1)
+#guard partsHold carriedOver takeAll 0 [.rows, .calls, .launch, .join]
+-- The last clause of `MemberRowLowers`, which relates the whole stores between
+-- the row and its control by `Machine.Placed`, does not hold of it.
+#guard refusedAt (fun _ o m => (o, m)) carriedOver 0 .row
+
 end Probe.SerialShared
