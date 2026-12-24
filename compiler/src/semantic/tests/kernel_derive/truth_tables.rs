@@ -336,4 +336,17 @@ fn an_equality_of_enum_values_is_derived_only_where_the_values_give_it() {
             assert_eq!((judged.outcome, judged.work.trials), (Outcome::Proved, 0), "where the test is {arm}");
         }
     });
+
+    // In no arm does the variant of `v` say whether `w` has it: a third
+    // variant taken for no variant would leave its arm contradictory.
+    let arms = ["Low", "Middle", "High"].map(|name| format!("    {name}() => {{\n      mark(flag: same);\n    }}\n")).concat();
+    let items = format!("{ENUMS}fn probe(v: Wide, w: Wide) -> result: unit pure {{\n  let same = v == w;\n  match v {{\n{arms}  }}\n  return unit;\n}}\n");
+    at_marks(&items, |state, marks| {
+        assert_eq!(marks.len(), 3, "{items}");
+        for (at, (point, value)) in marks.iter().enumerate() {
+            let goal = is(state, *value, true);
+            let outcome = judge(state, *point, &goal).expect("judged").outcome;
+            assert!(matches!(outcome, Outcome::Open { .. }), "arm {at}: {outcome:?}");
+        }
+    });
 }
