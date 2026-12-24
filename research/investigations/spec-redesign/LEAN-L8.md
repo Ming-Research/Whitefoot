@@ -3628,9 +3628,10 @@ derived for that point covers each, a point with no state covering none.
 It and `arrivalsOf` read an execution's machines from its start through
 `fromStart`, `Execution` listing them newest first, take each activation's
 entry store and the edges its joins took from one pass over the machines,
-`arrivalRecords`, keyed by strand and activation, and place a root that
-stands for what a reference refers to where that reference points
-(`placesAt`). `ReadyArrivalsProof.lean` proves three closed statements,
+`arrivalRecords`, keyed by strand and activation, and place each root by
+`placesAt`: a reference parameter's referent where that reference pointed
+at the activation's entry, and what an atomic statement's binding refers to
+where the binding points at the arrival. `ReadyArrivalsProof.lean` proves three closed statements,
 listed with part L8: `ArrivalReady`, each arrival is a ready strand of its
 machine; `ReadySinceArrival`, each ready strand arrived at its frame at
 some step and its record has not changed since, a repeated arrival
