@@ -629,7 +629,7 @@ private theorem place {p : PlaceW} {how : PlaceUse} (rules : Rules cx.inv P)
   · exact returnsPure True.intro
   rename_i start initial
   have base : PlaceMode P start.mt := by
-    unfold baseTy at initial
+    unfold foundTy at initial
     split at initial
     · split at initial
       · cases initial

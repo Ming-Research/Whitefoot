@@ -360,7 +360,7 @@ def readonlyOrdinary (m : ModId) : DeclId → Bool
 
 /-- A place base's mode and type and its class, once its lookup finds it. A
 local that no statement has typed gives none. -/
-def baseTy (cx : TCtx) : Found → Option PlaceTy
+def foundTy (cx : TCtx) : Found → Option PlaceTy
   | .local l =>
     if l.cls == .constGeneric then
       some { mt := .owned ((constParamTy cx.sc l.name).getD Ty.u64), root := .constGeneric }
@@ -436,7 +436,7 @@ def indexMT (cx : TCtx) (pt : Point) (i : IndexW) : Option MT :=
   | .lit _ suffix _ => some (.owned ((primTy suffix).getD .unit))
   | .name x site =>
     match lookup cx.sc (placeBaseUse { base := x, site } pt) with
-    | .ok found => (baseTy cx found).map (·.mt)
+    | .ok found => (foundTy cx found).map (·.mt)
     | .error _ => none
 
 /-- A place's steps, each with the modes and types of its offset atoms. -/
@@ -557,7 +557,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option 
     | none => pure ()
     pure none
   | .ok found =>
-    match baseTy cx found with
+    match foundTy cx found with
     | none => pure none
     | some s0 =>
       let mut cur := s0

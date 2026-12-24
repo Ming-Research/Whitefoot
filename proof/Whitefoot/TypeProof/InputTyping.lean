@@ -308,8 +308,8 @@ macro_rules
 
 theorem baseKnown {p : PlaceW} {found : Found} {start : PlaceTy} (R : Reads key a cx.sc ia cx.inv)
     (L : KnownLocals key cx.locals) (get : lookup cx.sc (placeBaseUse p pt) = .ok found)
-    (initial : baseTy cx found = some start) : KnownMT key start.mt := by
-  unfold baseTy at initial
+    (initial : foundTy cx found = some start) : KnownMT key start.mt := by
+  unfold foundTy at initial
   split at initial
   · split at initial
     · cases initial
@@ -325,15 +325,15 @@ theorem baseKnown {p : PlaceW} {found : Found} {start : PlaceTy} (R : Reads key 
 
 theorem baseEq {p : PlaceW} {found : Found} (R : Reads key a cx.sc ia cx.inv)
     (get : lookup cx.sc (placeBaseUse p pt) = .ok found) :
-    baseTy (lift a ia cx) found = baseTy cx found := by
+    foundTy (lift a ia cx) found = foundTy cx found := by
   rcases found with l | ⟨t, cls⟩
-  · simp only [baseTy, lift_sc, lift_localTy, R.constParam]
+  · simp only [foundTy, lift_sc, lift_localTy, R.constParam]
   · rcases t with n | ⟨r, dv⟩ | ⟨r, dv, v⟩ | ⟨n, dom⟩
     · rfl
     · rcases r with ⟨mm, nn⟩ | n
       · cases cls
         case namedConst =>
-          simp only [baseTy, lift_sc, (R.namedConst (placeBaseUse p pt) rfl mm nn dv get).1]
+          simp only [foundTy, lift_sc, (R.namedConst (placeBaseUse p pt) rfl mm nn dv get).1]
         all_goals rfl
       · rfl
     · rfl

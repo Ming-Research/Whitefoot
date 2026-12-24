@@ -375,9 +375,9 @@ variable {cx : TCtx} {L L' : Locals} {pt : Point} (same : SameAt cx.sc L L' pt)
 include same
 
 theorem baseEq {p : PlaceW} {found : Found} (get : lookup cx.sc (placeBaseUse p pt) = .ok found) :
-    baseTy (withLocals cx L) found = baseTy (withLocals cx L') found := by
+    foundTy (withLocals cx L) found = foundTy (withLocals cx L') found := by
   cases found with
-  | «local» l => simp only [baseTy, wSc, wLocal, same p l get]
+  | «local» l => simp only [foundTy, wSc, wLocal, same p l get]
   | target t c =>
     cases t with
     | decl r d => cases r <;> cases c <;> rfl

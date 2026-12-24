@@ -41,8 +41,8 @@ private theorem lookup_append {ls more : Locals} {k v}
     · exact found
 
 private theorem base_append (more : Locals) {found : Found} {start : PlaceTy}
-    (get : baseTy cx found = some start) :
-    baseTy { cx with locals := cx.locals ++ more } found = some start := by
+    (get : foundTy cx found = some start) :
+    foundTy { cx with locals := cx.locals ++ more } found = some start := by
   cases found with
   | target t c =>
     cases t with
@@ -50,9 +50,9 @@ private theorem base_append (more : Locals) {found : Found} {start : PlaceTy}
     | _ => cases c <;> exact get
   | «local» l =>
     by_cases generic : (l.cls == .constGeneric) = true
-    · simp only [baseTy, generic, ↓reduceIte] at get ⊢
+    · simp only [foundTy, generic, ↓reduceIte] at get ⊢
       exact get
-    simp only [baseTy, generic, Bool.false_eq_true, ↓reduceIte, TCtx.localTy] at get ⊢
+    simp only [foundTy, generic, Bool.false_eq_true, ↓reduceIte, TCtx.localTy] at get ⊢
     cases typed : cx.locals.lookup (l.name, l.point, l.scope) with
     | none =>
       rw [typed] at get
@@ -75,7 +75,7 @@ private theorem index_append (more : Locals) {i : Modules.IndexW} {m : MT}
       cases get
     | ok found =>
       simp only [base] at get ⊢
-      cases typed : baseTy cx found with
+      cases typed : foundTy cx found with
       | none =>
         rw [typed] at get
         cases get
@@ -116,7 +116,7 @@ private theorem place_append (more : Locals) (p : PlaceW) (pt : Point) (w : Plac
     | error => exact .inl rfl
     | ok found =>
       dsimp only
-      cases typed : baseTy cx found with
+      cases typed : foundTy cx found with
       | none => exact .inr (returnsAfter fun _ => returnsPure rfl)
       | some start =>
         left

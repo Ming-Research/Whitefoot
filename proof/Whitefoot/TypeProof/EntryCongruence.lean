@@ -357,8 +357,8 @@ private theorem formEq (pt : Point) (site : Site) (t : TyW) :
     (inContext es cx).form pt site t = cx.form pt site t := by
   simp only [TCtx.form, cxScope, formTyEq]
 
-private theorem baseEq (found : Found) : baseTy (inContext es cx) found = baseTy cx found := by
-  unfold baseTy
+private theorem baseEq (found : Found) : foundTy (inContext es cx) found = foundTy cx found := by
+  unfold foundTy
   simp only [cxScope, constParamEq, localEq, namedConstEq]
 
 private theorem stepsEq (pt : Point) (pl : PlaceW) :
