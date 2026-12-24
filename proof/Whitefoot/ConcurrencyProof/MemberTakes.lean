@@ -41,10 +41,6 @@ def Follows (m m' n n' : Machine P) : Prop :=
 def Leaves (m' n n' : Machine P) : Prop :=
   ∀ e ∈ stepEvents n n', ∀ a, e.kind = .access a → PlaceAgrees m'.store n'.store a.place
 
-/-- Whether strand `y` owes a step of an object's cleanup next. -/
-def Owing (y : StrandId) (w : Machine P) : Prop :=
-  ∃ t x ys, w.strand? y = some t ∧ t.pending = x :: ys ∧ x.programPlace w = false
-
 variable {C : Type} [Code C P]
 
 /-- The step the run alone takes beside the actual one. -/
@@ -56,8 +52,8 @@ object's cleanup the run alone stays at `n`, and beside any other it takes one
 step. Then it does the cleanup it owes. -/
 def MemberTakes (c : C) (env : Env) (m : Machine P) (y : StrandId) (k : MemberKey) (start n next : Machine P)
     (t : Strand P) : Prop :=
-  ∃ n₁ n₂, MemberPosition c env next y k t start n₂ ∧ StepsAlone c env.solo y (Owing y) n₁ n₂ ∧
-    ((Owing y m ∧ n₁ = n) ∨ (¬ Owing y m ∧ Matches c env y m next n n₁))
+  ∃ n₁ n₂, MemberPosition c env next y k t start n₂ ∧ StepsAlone c env.solo y (·.OwesCleanup y) n₁ n₂ ∧
+    ((m.OwesCleanup y ∧ n₁ = n) ∨ (¬ m.OwesCleanup y ∧ Matches c env y m next n n₁))
 
 /-- `MemberAdvance` with the steps the run alone takes. -/
 def MemberTransfer (c : C) (env : Env) (m : Machine P) (y : StrandId) (k : MemberKey)

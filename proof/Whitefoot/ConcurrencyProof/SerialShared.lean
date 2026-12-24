@@ -284,10 +284,6 @@ structure MemberSite.Beside (b : MemberSite P) (z : StrandId) (base : Store) (ac
     below.observe p = base.observe p
   others : ∀ a, ¬ acts a → (a ∈ below.acts ↔ a ∈ base.acts)
 
-/-- Whether strand `z` owes a step of an object's cleanup next. -/
-def Machine.OwesCleanup (n : Machine P) (z : StrandId) : Prop :=
-  ∃ t owed rest, n.strand? z = some t ∧ t.pending = owed :: rest ∧ owed.programPlace n = false
-
 /-- The root a strand with record `x` empties next to clean up an object. -/
 def Machine.Frees (n : Machine P) (x : Strand P) (r : Root) : Prop :=
   ∃ p walk rest d, x.pending = .release p walk :: rest ∧ n.cleanupObject? p = some d ∧ r = p.root

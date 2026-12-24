@@ -6,7 +6,8 @@ import Whitefoot.ConcurrencyProof.SerialOutside
 
 `memberRunsExtend`: a step of the running member is one of the kinds
 `MemberTakes` tells, so the run from its launch goes on beside it, and with it
-the run `LevelSite.varied` (`runs`). What the runs compare with after the step
+the run `LevelSite.varied` (`runs`). The cleanup of objects that the runs then
+do empties no binding (`cleaned_along`). What the runs compare with after the step
 follows from where they go on alone (`Beside`, `beside_of`).
 
 The step writes only where the run from the launch does in its step, or the
@@ -19,6 +20,78 @@ that completed hold what they held (`alike`), and the site stays open
 namespace Kernel.SerialMemberRuns
 
 open SerialSites SerialMember SerialMemberStart SerialMemberPlaces SerialMemberTwin SerialMemberOwed
+
+/-! ## An object's cleanup empties no binding -/
+
+/-- The second store has the activations and the bindings of the first. -/
+structure Keeps (s t : Store) : Prop where
+  acts : t.acts = s.acts
+  roots : ∀ a name, t.root? (.binding a name) = s.root? (.binding a name)
+
+section cleanup
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+  {T : Place → Owned → Prop} {n u u' a a' v : Machine P} {b : MemberSite P} {z : StrandId} {k : MemberKey}
+  {copies : Store}
+
+theorem cleanup_keeps (step : stepBy c env u z = some u') (owes : u.OwesCleanup z)
+    (inv : OtherStep.Inv u) (quiet : ReplayCleanup.Quiet z u) : Keeps u.store u'.store := by
+  obtain ⟨t, owed, rest, look, pend, no⟩ := owes
+  obtain ⟨next, e, raw⟩ := stepBy_next step
+  have done := ReplaySteps.commitOf step raw
+  obtain ⟨live, ⟨t', look', active⟩, room⟩ := stepStrand_next_shape raw
+  obtain rfl : t = t' := Option.some.inj (look.symm.trans look')
+  rw [stepStrand_pending live look active room pend] at raw
+  have mem : owed ∈ t.pending := by
+    rw [pend]
+    exact List.mem_cons_self
+  obtain ⟨_, _, cleaned⟩ := ReplayCleanup.cleanedStep (inv.owes t (List.mem_of_find?_eq_some look)) mem
+    (quiet t look owed mem) no raw
+  rw [done]
+  cases cleaned with
+  | ended _ _ _ store _ _ _ =>
+    rw [store]
+    exact ⟨rfl, fun _ _ => rfl⟩
+  | @released _ ob _ _ _ _ _ _ _ _ _ midStore _ _ ends _ _ _ store =>
+    rw [store.trans (ends.store.trans midStore)]
+    refine ⟨rfl, fun act name => Store.root?_setRoot_other _ _ ?_⟩
+    intro eq
+    cases kind : ob.kind <;> rw [kind] at eq <;> cases eq
+
+theorem other_along (path : StepsAlone c env z (fun _ => True) u u') : OtherStep.Inv u → OtherStep.Inv u' := by
+  induction path with
+  | refl => exact id
+  | step _ _ _ _ move _ ih => exact fun inv => ih (OtherStep.Inv.step (src := .strand z) inv move).next
+
+/-- A run alone from other copies meets the invariant every step keeps. -/
+theorem copied_inv (occ : b.Occurs c env n)
+    (alone : StepsAlone c env.solo z (fun _ => True) { b.start with store := copies } v) : OtherStep.Inv v := by
+  have base : OtherStep.Inv b.start :=
+    OtherStep.Inv.path (occ.1.tail (s := .strand b.starter.id) occ.2.2.2.2.2.2.2.1) (OtherStep.Inv.start c)
+  exact other_along alone ⟨base.dead, fun t ht => ReplayCleanup.owesSame (fun _ => rfl) (base.owes t ht)⟩
+
+/-- The cleanup of objects the run from the launch does, the run compared with
+it does too, and keeps its bindings. -/
+theorem cleaned_along (mf : MemberFacts c env J V den T n) (live : n.ended = none)
+    (sound : b.Contributions c env T) (occ : b.Occurs c env n) (starts : b.Starts z k)
+    (legal : b.CopyStarts T z copies) (steps : StepsAlone c env.solo z (·.OwesCleanup z) a a') :
+    StepsAlone c env.solo z (fun _ => True) b.start a → ∀ v, Twin z a v →
+    StepsAlone c env.solo z (fun _ => True) { b.start with store := copies } v → OtherStep.Inv v →
+      ∃ v', StepsAlone c env.solo z (·.OwesCleanup z) v v' ∧ Twin z a' v' ∧ Keeps v.store v'.store := by
+  induction steps with
+  | refl => exact fun _ v tw _ _ => ⟨v, .refl _, tw, rfl, fun _ _ => rfl⟩
+  | step u u₁ _ owing move _ ih =>
+    intro path v tw alone inv
+    obtain ⟨v₁, moveV, tw₁, _⟩ := twin_next sound occ starts legal path alone tw.strand move
+    have quiet : ReplayCleanup.Quiet z v := fun s look =>
+      PendingStep.soloQuiet mf live (member_start occ starts) path s (tw.strand.symm.trans look)
+    have owes := owing_same tw owing
+    have first := cleanup_keeps moveV owes inv quiet
+    obtain ⟨v', rest, last, keep⟩ := ih (ChildLocal.snoc path move) v₁ tw₁ (ChildLocal.snoc alone moveV)
+      (OtherStep.Inv.step (src := .strand z) inv moveV).next
+    exact ⟨v', .step _ _ _ owes moveV rest, last, keep.acts.trans first.acts,
+      fun act name => (keep.roots act name).trans (first.roots act name)⟩
+
+end cleanup
 
 section
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
@@ -84,7 +157,8 @@ theorem runs (h : Runner c env J T L n os o x st k) (first : (o.split n).2 = x :
       exact ⟨v₁, .inr ⟨none_, matched.1, move⟩, tw, ChildLocal.snoc h.position.alone matched.1,
         ChildLocal.snoc alone move⟩
   obtain ⟨v₁, how', tw, pathA, pathV⟩ := next
-  obtain ⟨v, rest, last⟩ := twin_along (mf.sites o.site occ).2 occ h.starts legal path pathA v₁ tw pathV
+  obtain ⟨v, rest, last, _⟩ := cleaned_along mf h.stage.live (mf.sites o.site occ).2 occ h.starts legal path pathA v₁
+    tw pathV (copied_inv occ pathV)
   refine ⟨x', a₁, v₁, a, v, ⟨how', ⟨tw.strand, tw.trace⟩, ⟨path, rest⟩, ⟨last.strand, last.trace⟩, ?_⟩, pos, how⟩
   rintro ⟨t, owed, rest', look, pend, no⟩
   obtain ⟨t', look', control, _⟩ := pos.control
@@ -325,13 +399,6 @@ theorem alike (h : Runner c env J T L n os o x st k) (mem : o ∈ os) (first : (
 
 /-! ## The site stays open -/
 
-theorem filterMap_like {α β : Type} {f g : α → Option β} : ∀ {l : List α}, (∀ e ∈ l, g e = f e) →
-    l.filterMap g = l.filterMap f
-  | [], _ => rfl
-  | e :: l, same => by
-    have ih := filterMap_like (l := l) fun d hd => same d (List.mem_cons_of_mem _ hd)
-    rw [List.filterMap_cons, List.filterMap_cons, same e List.mem_cons_self, ih]
-
 /-- A new record of the first member that has not completed keeps the others in
 their places. -/
 theorem split_list {f g : StrandId → Option (Strand P)} {z : StrandId}
@@ -348,7 +415,7 @@ theorem split_list {f g : StrandId → Option (Strand P)} {z : StrandId}
     by_cases here : s = z
     · subst here
       have tail : ids.filterMap g = ids.filterMap f :=
-        filterMap_like fun t ht => onward t ht fun e => fresh (e ▸ ht)
+        WinFacts.filterMap_congr_mem _ fun t ht => onward t ht fun e => fresh (e ▸ ht)
       rw [List.filterMap_cons_some was] at h ⊢
       rw [List.filterMap_cons_some now, tail]
       simp only [List.dropWhile_cons, live, Bool.false_eq_true, ↓reduceIte, List.cons.injEq, true_and] at h

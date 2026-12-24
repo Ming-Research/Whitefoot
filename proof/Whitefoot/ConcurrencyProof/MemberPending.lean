@@ -354,7 +354,7 @@ theorem Near.cleanup {u : Machine P} (facts : MemberFacts c env J V den T m) (li
     (active : t.completed = false) {x : Pending} {ys : List Pending} (owes : t.pending = x :: ys)
     (skip : Pending.programPlace n x = false) {K : List ObjId}
     (cover : ∀ o, (n.obj? o).isSome = true → o ∈ K) :
-    ∃ n₁ t₁, Near c env u y st start n₁ t₁ ∧ StepsAlone c env.solo y (MemberTakes.Owing y) n n₁ ∧
+    ∃ n₁ t₁, Near c env u y st start n₁ t₁ ∧ StepsAlone c env.solo y (·.OwesCleanup y) n n₁ ∧
       t₁.completed = false ∧ (∀ o, (n₁.obj? o).isSome = true → (n.obj? o).isSome = true) ∧
       ReplayOwed.msum (fun o => ReplayOwed.weight (n₁.obj? o)) K + t₁.pending.length <
         ReplayOwed.msum (fun o => ReplayOwed.weight (n.obj? o)) K + t.pending.length := by
@@ -393,7 +393,7 @@ theorem settle {u : Machine P} (facts : MemberFacts c env J V den T m) (live : m
     ∀ (N : Nat) (n : Machine P) (t : Strand P), Near c env u y st start n t → t.completed = false →
       (∀ o, (n.obj? o).isSome = true → o ∈ K) →
       ReplayOwed.msum (fun o => ReplayOwed.weight (n.obj? o)) K + t.pending.length ≤ N →
-      ∃ n₁ t₁, Near c env u y st start n₁ t₁ ∧ StepsAlone c env.solo y (MemberTakes.Owing y) n n₁ ∧
+      ∃ n₁ t₁, Near c env u y st start n₁ t₁ ∧ StepsAlone c env.solo y (·.OwesCleanup y) n n₁ ∧
         ∀ p ∈ t₁.pending.head?, p.programPlace n₁ = true := by
   intro N
   induction N with

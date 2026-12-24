@@ -136,71 +136,6 @@ theorem fold_observe {α : Type} {to : α → Place} {v : α → Option Held} : 
 
 end store
 
-/-! ## An object's cleanup empties no binding -/
-
-/-- The second store has the activations and the bindings of the first. -/
-structure Keeps (s t : Store) : Prop where
-  acts : t.acts = s.acts
-  roots : ∀ a name, t.root? (.binding a name) = s.root? (.binding a name)
-
-section cleanup
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {n u u' a a' : Machine P} {b : MemberSite P} {z : StrandId} {k : MemberKey}
-  {copies : Store}
-
-theorem cleanup_keeps (step : stepBy c env u z = some u') (owes : MemberTakes.Owing z u)
-    (inv : OtherStep.Inv u) (quiet : ReplayCleanup.Quiet z u) : Keeps u.store u'.store := by
-  obtain ⟨t, owed, rest, look, pend, no⟩ := owes
-  obtain ⟨next, e, raw⟩ := stepBy_next step
-  have done := ReplaySteps.commitOf step raw
-  obtain ⟨live, ⟨t', look', active⟩, room⟩ := stepStrand_next_shape raw
-  obtain rfl : t = t' := Option.some.inj (look.symm.trans look')
-  rw [stepStrand_pending live look active room pend] at raw
-  have mem : owed ∈ t.pending := by
-    rw [pend]
-    exact List.mem_cons_self
-  obtain ⟨_, _, cleaned⟩ := ReplayCleanup.cleanedStep (inv.owes t (List.mem_of_find?_eq_some look)) mem
-    (quiet t look owed mem) no raw
-  rw [done]
-  cases cleaned with
-  | ended _ _ _ store _ _ _ =>
-    rw [store]
-    exact ⟨rfl, fun _ _ => rfl⟩
-  | @released _ ob _ _ _ _ _ _ _ _ _ midStore _ _ ends _ _ _ store =>
-    rw [store.trans (ends.store.trans midStore)]
-    refine ⟨rfl, fun act name => Store.root?_setRoot_other _ _ ?_⟩
-    intro eq
-    cases kind : ob.kind <;> rw [kind] at eq <;> cases eq
-
-theorem other_along (path : StepsAlone c env z (fun _ => True) u u') : OtherStep.Inv u → OtherStep.Inv u' := by
-  induction path with
-  | refl => exact id
-  | step _ _ _ _ move _ ih => exact fun inv => ih (OtherStep.Inv.step (src := .strand z) inv move).next
-
-/-- The run compared with the one from the launch keeps its bindings through
-the cleanup both do. -/
-theorem cleaned_along (mf : MemberFacts c env J V den T n) (live : n.ended = none)
-    (sound : b.Contributions c env T) (occ : b.Occurs c env n) (starts : b.Starts z k)
-    (legal : b.CopyStarts T z copies) (steps : StepsAlone c env.solo z (MemberTakes.Owing z) a a') :
-    StepsAlone c env.solo z (fun _ => True) b.start a → ∀ v, Twin z a v →
-    StepsAlone c env.solo z (fun _ => True) { b.start with store := copies } v → OtherStep.Inv v →
-      ∃ v', StepsAlone c env.solo z (MemberTakes.Owing z) v v' ∧ Twin z a' v' ∧ Keeps v.store v'.store := by
-  induction steps with
-  | refl => exact fun _ v tw _ _ => ⟨v, .refl _, tw, rfl, fun _ _ => rfl⟩
-  | step u u₁ _ owing move _ ih =>
-    intro path v tw alone inv
-    obtain ⟨v₁, moveV, tw₁, _⟩ := twin_next sound occ starts legal path alone tw.strand move
-    have quiet : ReplayCleanup.Quiet z v := fun s look =>
-      PendingStep.soloQuiet mf live (member_start occ starts) path s (tw.strand.symm.trans look)
-    have owes := owing_same tw owing
-    have first := cleanup_keeps moveV owes inv quiet
-    obtain ⟨v', rest, last, keep⟩ := ih (ChildLocal.snoc path move) v₁ tw₁ (ChildLocal.snoc alone moveV)
-      (OtherStep.Inv.step (src := .strand z) inv moveV).next
-    exact ⟨v', .step _ _ _ owes moveV rest, last, keep.acts.trans first.acts,
-      fun act name => (keep.roots act name).trans (first.roots act name)⟩
-
-end cleanup
-
 section
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
   {m n m' n' : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x x' st : Strand P}
@@ -210,17 +145,13 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
 member's step. -/
 theorem kept_bindings (h : Runner c env J T L n os o x st k) (first : (o.split n).2 = x :: later)
     (B : SerialMemberRuns.Beside c (env.below (L + 1)) o x x' k n n' a₁ v₁ a v) : Keeps v₁.store v.store := by
-  obtain ⟨_, _, copies, _, legal, _, _, alone, _⟩ := h.site.running x later first
+  obtain ⟨_, _, _, _, legal, _, _, alone, _⟩ := h.site.running x later first
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
   have occ := h.site.launch
   obtain ⟨moveA, moveV⟩ := one_on B.goes
-  have base : OtherStep.Inv o.site.start :=
-    OtherStep.Inv.path (occ.1.tail (s := .strand o.site.starter.id) occ.2.2.2.2.2.2.2.1) (OtherStep.Inv.start c)
-  have copied : OtherStep.Inv ({ o.site.start with store := copies } : Machine P) :=
-    ⟨base.dead, fun t ht => ReplayCleanup.owesSame (fun _ => rfl) (base.owes t ht)⟩
   obtain ⟨w, path, tw, keep⟩ := cleaned_along mf h.stage.live (mf.sites o.site occ).2 occ h.starts legal
     B.goes.cleaned.1 (h.position.alone.trans moveA) v₁ B.once (alone.trans moveV)
-    (other_along (alone.trans moveV) copied)
+    (copied_inv occ (alone.trans moveV))
   obtain rfl : v = w := rests_once B.goes.cleaned.2 (fun owes => B.goes.rested (owing_same B.twin.symm owes)) path
     fun owes => B.goes.rested (owing_same tw.symm owes)
   exact keep

@@ -290,25 +290,9 @@ theorem twin_next (sound : b.Contributions c env T) (occ : b.Occurs c env n) (st
     · omega
 
 /-- What the two runs owe next is of one kind. -/
-theorem owing_same (tw : Twin z a v) (h : MemberTakes.Owing z a) : MemberTakes.Owing z v := by
+theorem owing_same (tw : Twin z a v) (h : a.OwesCleanup z) : v.OwesCleanup z := by
   obtain ⟨t, x, ys, look, owes, no⟩ := h
   exact ⟨t, x, ys, tw.strand.trans look, owes, (congrFun (program_same tw.objects) x).trans no⟩
-
-/-- The cleanup of objects the run from the launch does, the run compared with
-it does too. -/
-theorem twin_along (sound : b.Contributions c env T) (occ : b.Occurs c env n) (starts : b.Starts z k)
-    (legal : b.CopyStarts T z copies) {a' : Machine P}
-    (steps : StepsAlone c env.solo z (MemberTakes.Owing z) a a') :
-    StepsAlone c env.solo z (fun _ => True) b.start a → ∀ v, Twin z a v →
-    StepsAlone c env.solo z (fun _ => True) { b.start with store := copies } v →
-      ∃ v', StepsAlone c env.solo z (MemberTakes.Owing z) v v' ∧ Twin z a' v' := by
-  induction steps with
-  | refl => exact fun _ v tw _ => ⟨v, .refl _, tw⟩
-  | step u u₁ _ owing move _ ih =>
-    intro path v tw alone
-    obtain ⟨v₁, moveV, tw₁, _⟩ := twin_next sound occ starts legal path alone tw.strand move
-    obtain ⟨v', rest, last⟩ := ih (ChildLocal.snoc path move) v₁ tw₁ (ChildLocal.snoc alone moveV)
-    exact ⟨v', .step _ _ _ (owing_same tw owing) moveV rest, last⟩
 
 end twins
 
