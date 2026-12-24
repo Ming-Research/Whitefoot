@@ -390,8 +390,9 @@ fn a_pair_across_two_runs_gives_way_to_the_permission_around_it() {
 #[test]
 fn an_invariant_holds_after_its_loop_in_the_second_statement_of_a_crossing_pair() {
     let source = |before: &str, first: &str, element: &str| {
+        let row = if first.contains("d^") { ", writes(d)" } else { "" };
         format!(
-            "{SETTLED}fn alone(flag: Bool, value: u64, cells: &[u64], order: &[u64], d: &u64) -> result: unit writes(cells), writes(order), writes(d) contract {{\n  requires cells^.len == 4_u64;\n  requires order^.len == 4_u64;\n}} {{\n{before}  {first}\n  if flag {{\n    for (\n      i in 0_u64..4_u64,\n      invariant forall small(x in 0_u64..i): order^[x] < 4_u64\n    ) {{\n      set order^[i] = {element};\n    }}\n    let at = order^[0_u64];\n    set cells^[at] = 3_u64;\n  }}\n  return unit;\n}}\n"
+            "{SETTLED}fn alone(flag: Bool, value: u64, cells: &[u64], order: &[u64], d: &u64) -> result: unit writes(cells), writes(order){row} contract {{\n  requires cells^.len == 4_u64;\n  requires order^.len == 4_u64;\n}} {{\n{before}  {first}\n  if flag {{\n    for (\n      i in 0_u64..4_u64,\n      invariant forall small(x in 0_u64..i): order^[x] < 4_u64\n    ) {{\n      set order^[i] = {element};\n    }}\n    let at = order^[0_u64];\n    set cells^[at] = 3_u64;\n  }}\n  return unit;\n}}\n"
         )
     };
     let conflicting = "  set cells^[0_u64] = 1_u64;\n";
@@ -525,12 +526,13 @@ fn a_run_holds_the_statements_apart_from_every_one_before() {
 }
 
 /// [PAR-2, OWN-7, REF-4] two pages are apart where their offsets are proved
-/// distinct, and one page is one place.
+/// distinct, and one page is one place, which two iterations write with two
+/// values.
 #[test]
 fn two_pages_are_apart_by_their_offsets() {
     let source = |offset: &str| {
         format!(
-            "fn fill(page: &[u64]) -> result: unit writes(page) {{\n  if 0_u64 < page^.len {{\n    set page^[0_u64] = 9_u64;\n  }}\n  return unit;\n}}\n\nfn alone(order: &[u64], p: &Paged<u64>) -> result: unit reads(order), writes(p) {{\n  let count = p^.pages.len;\n  for (k in 0_u64..count) {{\n    let other = if k < order^.len {{\n      give order^[k];\n    }} else {{\n      give 0_u64;\n    }}\n    if other < count {{\n      fill(page: &p^.pages[{offset}]);\n    }}\n  }}\n  return unit;\n}}\n"
+            "fn fill(page: &[u64], value: u64) -> result: unit writes(page) {{\n  if 0_u64 < page^.len {{\n    set page^[0_u64] = value;\n  }}\n  return unit;\n}}\n\nfn alone(order: &[u64], p: &Paged<u64>) -> result: unit reads(order), writes(p) {{\n  let count = p^.pages.len;\n  for (k in 0_u64..count) {{\n    let other = if k < order^.len {{\n      give order^[k];\n    }} else {{\n      give 0_u64;\n    }}\n    if other < count {{\n      fill(page: &p^.pages[{offset}], value: k);\n    }}\n  }}\n  return unit;\n}}\n"
         )
     };
     for (offset, expected) in [("k", true), ("0_u64", false), ("other", false)] {
