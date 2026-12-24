@@ -1046,21 +1046,43 @@ private theorem release_lasts {walk : Owned → List ObjId} {p : Place} {ps : Li
 private theorem life_strands {o : ObjId} {r : Option Place} {ps : List Pending}
     (h : Kernel.endOfLife m s o r = .ok (n, ps)) : n.strands = m.strands := by
   unfold Kernel.endOfLife at h
-  repeat' split at h
-  all_goals first
-    | contradiction
-    | (cases h; exact Machine.emit_strands _ _ _)
-    | (cases h; exact (Machine.emit_strands _ _ _).trans (Machine.emit_strands _ _ _))
+  split at h <;> try contradiction
+  simp only at h
+  split at h <;> try contradiction
+  cases r with
+  | none =>
+    simp only at h
+    split at h <;> try contradiction
+    cases h
+    exact Machine.emit_strands _ _ _
+  | some dest =>
+    simp only at h
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    cases h
+    exact (Machine.emit_strands _ _ _).trans (Machine.emit_strands _ _ _)
 
 private theorem life_queued {o : ObjId} {r : Option Place} {ps : List Pending}
     (h : Kernel.endOfLife m s o r = .ok (n, ps)) :
     ∀ q ∈ ps, ∃ (kind : ObjKind) (w : Owned → List ObjId), q = .release ⟨kind.root o, []⟩ w := by
   unfold Kernel.endOfLife at h
-  repeat' split at h
-  all_goals first
-    | contradiction
-    | (cases h; intro q hq; exact ⟨_, _, List.mem_singleton.mp hq⟩)
-    | (cases h; intro q hq; cases hq)
+  split at h <;> try contradiction
+  simp only at h
+  split at h <;> try contradiction
+  cases r with
+  | none =>
+    simp only at h
+    split at h <;> try contradiction
+    cases h
+    exact fun q hq => ⟨_, _, List.mem_singleton.mp hq⟩
+  | some dest =>
+    simp only at h
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    cases h
+    exact fun q hq => absurd hq List.not_mem_nil
 
 private theorem inOrder_strands (y : StrandId) (site : Nat) : ∀ (i : Nat) (entries : List (P × List (String × Held)))
     (m : Machine P), (inOrderMembers m y site i entries).1.strands = m.strands
