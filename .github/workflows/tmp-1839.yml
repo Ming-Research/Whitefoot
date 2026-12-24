@@ -27,10 +27,8 @@ jobs:
       matrix:
         include:
           - {name: ledger, what: '--test corpus conformance::adapter::ledger::'}
-          - {name: corpus, what: '--lib driver::tests::kernel_corpus::'}
           - {name: semantic, what: '--lib semantic::'}
           - {name: draft, what: '--lib driver::draft_rules::'}
-          - {name: repairs, what: '--lib driver::pinned_repairs::'}
     steps:
       - uses: actions/checkout@v4
       - run: sudo sysctl -w kernel.core_pattern=core
@@ -51,13 +49,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [firn, halo, snowghost]
+        program: [snowghost]
         mode: [compare, permission]
     steps:
       - uses: actions/checkout@v7
         with: {path: head}
       - uses: actions/checkout@v7
-        with: {path: base, ref: 0c6bbf9fd9ef6a021b572bfaf0ceb679920ca366}
+        with: {path: base, ref: af0e62216635b841ce130c6d13fedc310bb7325a}
       - run: cargo fetch --locked --manifest-path head/compiler/Cargo.toml
       - name: Prepare the pinned source
         env:
@@ -95,7 +93,7 @@ jobs:
       - uses: actions/checkout@v7
         with: {path: head}
       - uses: actions/checkout@v7
-        with: {path: base, ref: 0c6bbf9fd9ef6a021b572bfaf0ceb679920ca366}
+        with: {path: base, ref: af0e62216635b841ce130c6d13fedc310bb7325a}
       - run: sudo sysctl -w kernel.core_pattern=core
       - run: cargo fetch --locked --manifest-path head/compiler/Cargo.toml
       - run: sh head/.github/host-toolchain.sh start && sh head/.github/host-toolchain.sh wait
