@@ -89,9 +89,16 @@ places overlap?"
 ## 4. Two statements may overlap
 
 The rule for parallel statements, [PAR-1](../../spec/kernel-spec.md), says
-two adjacent statements may run with overlapping execution exactly when
-neither writes anything the other reads or writes. Reading the same memory
-from both sides is fine.
+two adjacent statements may run with overlapping execution when neither
+writes anything the other reads or writes. Reading the same memory from both
+sides is fine.
+
+Two kinds of statement never overlap, because another concurrent context
+could see their order: a statement that contains a waiting call, and a
+statement that writes or consumes a place holding a handle of a shared object
+it did not create itself. Ending the last handle of a shared object decides
+who receives its state, so handles end in the order the program is written.
+A `Frozen` handle is not one of these: nothing observes when it ends.
 
 `--par-ledger` prints every decision the compiler makes, with its reason.
 Among the decisions it prints for the quicksort program in the measurement
@@ -116,10 +123,12 @@ index instead of from the previous element's state.
 ## 5. Loops
 
 Loops follow the same idea, with a rule of their own,
-[PAR-2](../../spec/kernel-spec.md). Iterations may overlap when each
-iteration writes its own elements, or when the only value carried from one
-iteration to the next is combined with one associative operation, such as
-`+wrap`, `imin` or `ior`:
+[PAR-2](../../spec/kernel-spec.md). A loop stays in order when an iteration
+waits, or writes or consumes a place holding such a handle that it did not
+create, even where each iteration has a place of its own. Otherwise
+iterations may overlap when each iteration writes its own elements, or when
+the only value carried from one iteration to the next is combined with one
+associative operation, such as `+wrap`, `imin` or `ior`:
 
 ```
 fn total(src: &[u64]) -> sum: u64 reads(src) {

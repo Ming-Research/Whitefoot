@@ -20,6 +20,8 @@
 //!   certificate [PAR-3].
 //! - [`accumulate`] finds the accumulating accesses of a set of members.
 //! - [`apart`] judges a counted loop's separation certificate [PAR-3].
+//! - [`alone`] judges what an iteration establishes itself, and whether a
+//!   loop's permission rests on more [PAR-1].
 //! - `coverage` compares the access list with the active checker's
 //!   footprints, in the compiler's tests.
 //! - [`report`] writes the permissions a function was given.
@@ -29,6 +31,7 @@
 //! compiler's tests are its only consumer.
 
 pub(crate) mod accumulate;
+mod alone;
 pub(crate) mod apart;
 #[cfg(test)]
 pub(crate) mod coverage;
@@ -40,7 +43,8 @@ pub(crate) mod report;
 
 use std::collections::BTreeMap;
 
-use super::certificate::rejection::Rejection;
+use super::certificate::{self, rejection::Rejection};
+use super::derive::instances::Ceiling;
 use super::sources::Names;
 use super::sources::contracts::ContractTable;
 use super::state::Types;
@@ -48,7 +52,7 @@ use super::state::accesses::AccessKind;
 use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::{CheckedFunction, CheckedType};
+use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue};
 
 /// What the permission reads of one analyzed inventory: its callee rows, its
 /// types and const items, every function's analysis phase where one was
@@ -60,6 +64,28 @@ pub(crate) struct Program<'p> {
     pub(crate) bodies: &'p BTreeMap<u32, Body>,
     /// Each function's boundary, by function id.
     pub(crate) boundaries: &'p [Boundary],
+    /// Whether a value of each nominal type is or holds a handle of a shared
+    /// object, by nominal id, as the type property table answers it [TYPE-12]:
+    /// a type it cannot answer holds one.
+    pub(crate) handles: &'p [bool],
+}
+
+impl Program<'_> {
+    /// Whether a value of `ty` is or holds a handle of a shared object
+    /// [PAR-1]; a type parameter's may.
+    pub(crate) fn holds_handle(&self, mut ty: CheckedType) -> bool {
+        while let Some(element) = ty.storage_element() {
+            match self.types.element_type(element) {
+                Some(element) => ty = element,
+                None => return true,
+            }
+        }
+        match ty {
+            CheckedType::Nominal(id) => self.handles.get(id.0 as usize).copied().unwrap_or(true),
+            CheckedType::Generic(_) => true,
+            _ => false,
+        }
+    }
 }
 
 /// One function's checked form and analysis phase.
@@ -68,8 +94,9 @@ pub(crate) struct Body {
     pub(crate) function: CheckedFunction,
     pub(crate) form: IrFunction,
     /// What the fact sources of the function read, where it has a counted
-    /// loop with a separation certificate, which is judged in a state the
-    /// sources have been run over [PAR-3].
+    /// loop with a separation certificate or a header invariant, whose
+    /// permission is judged in a state the sources have been run over
+    /// [PAR-1, PAR-3].
     pub(crate) sourced: Option<Sourced>,
 }
 
@@ -128,6 +155,33 @@ pub(crate) enum Verdict {
     NotGranted(Overlapping),
     /// A member has no permission [PAR-1].
     Excluded(Exclusion),
+    /// The accesses are apart, and what the permission, or one kept around
+    /// it, rests on is derived only with a fact a member before may establish
+    /// [PAR-1].
+    Rests(Resting),
+}
+
+/// What a permission would rest on that the members alone do not derive
+/// [PAR-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Resting {
+    /// An obligation of a member: where it is owed or written, and what it is.
+    Obligation { at: NodePath, what: &'static str },
+    /// The separation of two paths an instruction of a member at `at` takes
+    /// [OWN-7], each as the active checker's refusal spells it.
+    Paths {
+        at: NodePath,
+        first: String,
+        second: String,
+    },
+    /// The separation certificate of the loop `of`, with the first pair of
+    /// accesses left overlapping where its target was judged [PAR-3].
+    Separation {
+        of: NodePath,
+        overlapping: Option<Overlapping>,
+    },
+    /// The members alone could not be judged, for the reason given.
+    Unjudged(String),
 }
 
 /// A pair of accesses of two members that is not disjoint, and why.
@@ -154,8 +208,21 @@ pub(crate) enum Disposition {
     /// Neither disjointness nor meeting is derived, or a place is not
     /// resolved.
     Open,
-    /// The problem is over a ceiling of the one derivation [DER-2].
-    OverCeiling,
+    /// The problem is over the named ceiling of the one derivation [DER-2].
+    OverCeiling(Ceiling),
+}
+
+impl Disposition {
+    /// The disposition as a rejection's payload states it [DIAG-1].
+    pub(crate) const fn describe(self) -> &'static str {
+        match self {
+            Self::Refuted => certificate::rejection::Disposition::Refuted.describe(),
+            Self::Open => certificate::rejection::Disposition::Unproved.describe(),
+            Self::OverCeiling(ceiling) => {
+                certificate::rejection::Disposition::OverCeiling(ceiling).describe()
+            }
+        }
+    }
 }
 
 /// Why a member has no permission [PAR-1].
@@ -165,6 +232,9 @@ pub(crate) enum Exclusion {
     MayWait,
     /// The declared boundary of a call in it reaches a one-word cell.
     OneWordCell,
+    /// It writes or consumes a place outside the storage it creates whose
+    /// type is or holds a handle of a shared object.
+    SharedHandle,
     /// A construct in it has an edge that leaves the member other than by
     /// its normal continuation.
     Leaves,
@@ -179,7 +249,7 @@ pub(crate) struct Cell {
 }
 
 /// How a cell is accumulated.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Accumulation {
     /// By one row of the operation table, by its spelling.
     Row(&'static str),
@@ -188,12 +258,12 @@ pub(crate) enum Accumulation {
 }
 
 /// The value a mark writes, compared by value equality [EXEC-1].
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Marked {
-    /// A scalar constant, written as a literal or as a const item: its type
-    /// and its bits.
-    Scalar(CheckedType, u64),
-    /// Any other value, by its value in the state.
+    /// A constant, whether a literal, a const item or a struct of constants
+    /// spells it. It is one value in every function of the inventory.
+    Constant(CheckedValue),
+    /// Any other value, by its value in the state of its function.
     Value(super::state::values::ValueId),
 }
 

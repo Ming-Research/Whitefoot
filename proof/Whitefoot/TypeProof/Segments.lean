@@ -166,7 +166,7 @@ theorem view_make (ns : List Nat) (fill : Owned) :
     segmentRun.view (segmentsMake ns fill) = some ⟨(segmentsOf ns fill).flatten, ns.sum, 0⟩ := by
   rw [flatten_segments, WinFacts.view_split]
   have hv := WinFacts.viewCore_slots (v := ⟨List.replicate ns.sum fill, ns.sum, 0⟩)
-    (by simp [View.len]) (by show ns.sum = 0 ∨ 0 < ns.sum; omega)
+    (by simp [View.len]) (Or.inl rfl)
   rw [slots_replicate] at hv
   simp only [View.len, List.length_replicate] at hv
   refine WinFacts.bind_of (a := ns.sum) ?_ (WinFacts.bind_of (a := ns.sum) ?_

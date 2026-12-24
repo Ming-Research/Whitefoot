@@ -198,8 +198,10 @@ structure Body (Ty : Type) where
   row : List RowEntry := []
   /-- The nodes whose call applies a window row itself [OP-17] and not a
   function, a row that has no event of its own as an end take has (`Ev.pop`):
-  a removal at an index or a clearing. The lowering lists them, since a row's
-  written paths are those of a function that declares the same row. -/
+  a removal at an index or a clearing. A split is not listed: it keeps a
+  reference on the terms a function's call does [OP-10]. The lowering lists
+  them, since a row's written paths are those of a function that declares the
+  same row. -/
   rowCalls : List Nat := []
 
 /-- A program: its functions, function 0 the entry. -/
@@ -430,7 +432,7 @@ def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnReje
 -- spec OWN-1 0d78b1052b89a31f
 -- spec OWN-1 882747cbf72dfb93
 -- spec WIN-3 54d83f6f4b021641
--- spec WIN-3 e70f3806e352ab7b
+-- spec WIN-3 5f82cccf7b68498f
 -- spec WIN-3 b05bb1afbf2a2c50
 -- spec PROV-7 428f0e36bc0cbfcd
 /-- The judgments of a consumption written on a place, in the order this
@@ -578,7 +580,7 @@ def coveredRejection (c : Ctx Ty) (fieldTys : List Ty) (covered : List Nat) : Op
   if covered.all fun i => ((fieldTys[i]?).map c.tc.drop).getD true then none
   else some (c.reject "PROV-7" "a field the final `..` covers lacks drop")
 
--- spec LIV-1 ddde3634ee7a8a02
+-- spec LIV-1 8dd3b60b30eab29b
 -- spec LIV-1 b5b793a4dc9c1699
 -- spec LIV-1 c43a1c895b4d86f0
 -- spec LIV-1 7add84ee2791dfd7
@@ -601,7 +603,7 @@ def joinLive (c : Ctx Ty) : List (AState Ty) → AState Ty × List OwnRejection
 -- spec OWN-11 a55154ef65bfe818
 -- spec OWN-11 19d688a22dae7886
 -- spec OWN-11 31919d2276e7753e
--- spec OWN-11 93a65f3c8382f605
+-- spec OWN-11 06abca845c9a5dec
 -- spec OWN-11 c824b74256fb2f27
 -- spec OWN-11 fbeef76b0cb21fc6
 -- spec LIV-1 7ee9441a7c7de27c

@@ -360,7 +360,7 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [Machine.emit_store]
     exact acts
   set := fun h _ _ _ _ _ _ _ => h.even ⟨rfl, rfl⟩
-  emit := fun h _ => h.even (even_emit _ _ _)
+  emit := fun h _ _ => h.even (even_emit _ _ _)
   ended := fun h => h.even ⟨rfl, rfl⟩
   drop := fun h d => h.drop d
   write := fun h ok => h.even (even_write ok)

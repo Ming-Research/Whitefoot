@@ -123,7 +123,7 @@ theorem whole_hits (c : Ctx Ty) (x : String) {t : Loc Ty} (ht : t.root = .bindin
     simp only [invalidates, staticRel, mayPrefixOrSelf, wholeOf, depthsUnknown_self, Bool.false_eq_true,
       ↓reduceIte, hz, Nat.zero_le, decide_true, Bool.true_or, Bool.true_and, bne_iff_ne, ne_eq]
     exact hj _
-  | cover a tgt s =>
+  | cover a tgt s _ =>
     change a.root = _ at ht
     simp [invalidates, staticRel, mayPrefixOrSelf, judgeLoc, separatedBefore, wholeOf, RPlace.take,
       judge, ht, judgeSteps]
@@ -236,7 +236,7 @@ theorem resolve_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p 
   have hnp : namesPart p = false := by
     cases h : namesPart p with
     | false => rfl
-    | true => simp [accessRejection, h] at hok
+    | true => simp [accessRejection, placeRejection, h] at hok
   unfold Kernel.resolve
   split
   · rename_i r rest hr he
@@ -247,13 +247,13 @@ theorem resolve_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p 
         have hv : g.invalid = none := by
           cases hgi : g.invalid with
           | none => rfl
-          | some w => simp [accessRejection, hnp, hh, hg, hgi] at hok
+          | some w => simp [accessRejection, placeRejection, hnp, hh, hg, hgi] at hok
         intro l hl
         obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hl
         rw [root_extend]
         exact ha g (List.mem_of_find?_eq_some hg) hv t ht
       · rename_i hg
-        simp [accessRejection, hnp, hh, hg] at hok
+        simp [accessRejection, placeRejection, hnp, hh, hg] at hok
     · have hh : holderOf c p = none := by simp [holderOf, hr, he, hrf]
       simp [writtenSteps, hh, he] at hd
   · rename_i other
@@ -272,7 +272,7 @@ theorem resolve_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p 
         rw [List.contains_iff_mem.mpr hm] at hnd
         cases hnd
       have ho : ownRoot c p = some y := by simp [ownRoot, hy, hown, hnm]
-      simpa [accessRejection, hnp, hh, deadUseRejection, ho] using hok
+      simpa [placeRejection, hnp, hh, deadUseRejection, ho] using access_placed hok
     · exfalso
       cases hs : p.steps with
       | nil => simp [hs] at hhead

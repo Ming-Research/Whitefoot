@@ -192,6 +192,11 @@ theorem selIn_sel? {held : Held} (h : HeldIn Z held) : SelIn Z held.sel? := by
   | ref p => exact h.1
   | range b es => exact h.1.2
 
+theorem selIn_places {sel : Sel} (h : SelIn Z (some sel)) : ∀ q ∈ sel.places, Z q.root := by
+  cases sel with
+  | one p => intro q hq; exact List.mem_singleton.mp hq ▸ h
+  | elems b es => exact h
+
 theorem heldIn_selectors {held : Held} (h : HeldIn Z held) : ∀ q ∈ held.selectors, Z q.root := by
   cases held with
   | owned v => intro q hq; simp [Held.selectors] at hq
@@ -199,12 +204,8 @@ theorem heldIn_selectors {held : Held} (h : HeldIn Z held) : ∀ q ∈ held.sele
   | range b es ks => exact h.2
 
 theorem selectorRootsLive_congr (h : SameOn Z s s') {held : Held} (hk : ∀ q ∈ held.selectors, Z q.root) :
-    selectorRootsLive s' held = selectorRootsLive s held := by
-  unfold selectorRootsLive
-  apply all_congr_of_mem (fun _ => Iff.rfl)
-  intro q hq
-  obtain ⟨r, path⟩ := q
-  rw [h.get? path (hk _ hq)]
+    selectorRootsLive s' held = selectorRootsLive s held :=
+  selectorRootsLive_same fun q hq => h.get? q.path (hk q hq)
 
 theorem rootSel_refParam (st : Store) (act : ActId) (x : String) :
     rootSel st act (.refParam x) =
@@ -291,10 +292,8 @@ variable {Ty : Type} [DecidableEq Ty]
 omit [DecidableEq Ty] in
 theorem holdsFitExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {q : Place}
     {holes : List Place} (hq : Z q.root) :
-    holdsFitExcept tc s' t q holes = holdsFitExcept tc s t q holes := by
-  obtain ⟨r, path⟩ := q
-  unfold holdsFitExcept
-  simp only [h.get? path hq]
+    holdsFitExcept tc s' t q holes = holdsFitExcept tc s t q holes :=
+  holdsFitExcept_same (h.get? q.path hq)
 
 omit [DecidableEq Ty] in
 theorem selFitsExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {holes : List Place}
@@ -302,19 +301,7 @@ theorem selFitsExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {ho
     selFitsExcept tc s' holes t o = selFitsExcept tc s holes t o := by
   cases o with
   | none => rfl
-  | some sel =>
-    cases sel with
-    | one q =>
-      unfold selFitsExcept
-      exact holdsFitExcept_congr h ho
-    | elems b es =>
-      unfold selFitsExcept
-      cases tc.rangeElem? t with
-      | none => rfl
-      | some e =>
-        apply all_congr_of_mem (fun _ => Iff.rfl)
-        intro q hq
-        exact holdsFitExcept_congr h (ho q hq)
+  | some sel => exact selFitsExcept_same fun q hq => h.get? q.path (selIn_places ho q hq)
 
 omit [DecidableEq Ty] in
 theorem liveFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
@@ -536,6 +523,26 @@ theorem bindingTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root �
           exact typedAt_congr h (hh.1.2 q hq)
   · rw [bindingTyped_noRef p', bindingTyped_noRef p]
 
+theorem bindingWord_same (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
+    {act : ActId} {t : Ty} {x : String} (hact : BindRead Z s s' act) (hn : NamedIn Z s act x) :
+    bindingWord tc s' rt act t x = bindingWord tc s rt act t x := by
+  rcases hact x with hz | ⟨p, p'⟩
+  · exact bindingWord_congr (h.root _ hz) fun q ks held => ⟨rfl, h.get? [] (hn _ held).1⟩
+  · have none {st : Store} (np : ∀ v, st.root? (.binding act x) = some v → v.targets = none) :
+        bindingWord tc st rt act t x = false := by
+      apply Bool.eq_false_iff.mpr
+      intro word
+      obtain ⟨q, ks, held, _⟩ := bindingWord_iff.mp word
+      have := np _ held
+      simp [Held.targets] at this
+    rw [none p', none p]
+
+theorem argTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty} {b : Body Ty}
+    {act : ActId} {y : String} {t : Ty} {x : String} (hact : BindRead Z s s' act) (hn : NamedIn Z s act x) :
+    argTyped tc s' rt b act y t x = argTyped tc s rt b act y t x := by
+  unfold argTyped
+  rw [bindingTyped_congr h hact hn, bindingWord_same h hact hn]
+
 theorem entriesTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} (hact : BindRead Z s s' act)
     (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x))
@@ -552,10 +559,11 @@ theorem entriesTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root �
     | own => rfl
     | ref =>
       have hmem : (x, t, BindMode.ref) ∈ b.params := List.mem_of_getElem? hp
-      have htk := bindingTyped_congr (tc := tc) (rt := rt) (t := t) h hact (htemp k x t hp)
+      have htk := argTyped_congr (tc := tc) (rt := rt) (b := b) (y := x) (t := t) h hact (htemp k x t hp)
       cases hin : b.inRow x with
       | false => simp [hin, htk]
-      | true => simp [hin, htk, bindingTyped_congr (tc := tc) (rt := rt) (t := t) h hact (hent x t hmem hin)]
+      | true =>
+        simp [hin, htk, argTyped_congr (tc := tc) (rt := rt) (b := b) (y := x) (t := t) h hact (hent x t hmem hin)]
 
 theorem holderTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {g : Holder Ty} (hact : BindRead Z s s' act)
@@ -568,7 +576,9 @@ theorem holderTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root →
     obtain ⟨t, m⟩ := d
     cases m with
     | own => rfl
-    | ref => exact bindingTyped_congr h hact hn
+    | ref =>
+      show (_ || (_ && _)) = (_ || (_ && _))
+      rw [bindingTyped_congr h hact hn, bindingWord_same h hact hn]
 
 theorem refsTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {a : AState Ty} (hact : BindRead Z s s' act)
@@ -768,18 +778,10 @@ theorem heldIn_base {held : Held} (hh : HeldIn Z held) : ∀ q, held.base = some
 omit [DecidableEq Ty] in
 theorem heldFits_congr (h : SameOn Z s s') {tc : TypeCells Ty} {holes : List Place} {b : Body Ty}
     {x : String} {held : Held} (hh : HeldIn Z held) :
-    heldFits tc s' holes b x held = heldFits tc s holes b x held := by
-  unfold heldFits
-  cases hd : b.decl? x with
-  | none => rfl
-  | some d =>
-    obtain ⟨t, m⟩ := d
-    cases m with
-    | own => rfl
-    | ref =>
-      show (selFitsExcept tc s' holes t held.sel? && selectorRootsLive s' held) =
-        (selFitsExcept tc s holes t held.sel? && selectorRootsLive s held)
-      rw [selFitsExcept_congr h (selIn_sel? hh), selectorRootsLive_congr h (heldIn_selectors hh)]
+    heldFits tc s' holes b x held = heldFits tc s holes b x held :=
+  heldFits_same
+    (fun _ hs q hq => h.get? q.path (selIn_places (hs ▸ selIn_sel? hh) q hq))
+    fun q hq => h.get? q.path (heldIn_selectors hh q hq)
 
 /-- The frame invariant of a frame whose reads lie under `Z` carries over to a
 store that agrees on `Z`, given the trace and the valuation answer the same.
@@ -1373,14 +1375,14 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
     | some walk =>
       rw [hc] at hl
       exact ⟨walk, hc, matchesCapture_z hl hts hb⟩
-  | cover a t suf =>
+  | cover a t suf crossed =>
     unfold locSelects at hl
     simp only [Bool.and_eq_true, List.all_eq_true] at hl
     obtain ⟨hall, hbase⟩ := hl
     cases hc : concretize tc val s act a with
     | none =>
       exfalso
-      have hnone : ∀ q, concretizesB tc val s act (.cover a t suf) q = false := by
+      have hnone : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = false := by
         intro q
         simp [concretizesB, hc]
       cases hbq : base with
@@ -1397,7 +1399,7 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
         · exact hne hbq
     | some fin =>
       have hok := concretize_ok hf hact a hc
-      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf) q = fin.places.any (·.covers q) := by
+      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = fin.places.any (·.covers q) := by
         intro q
         simp [concretizesB, hc]
       refine ⟨fin, hc, ?_⟩
@@ -1440,9 +1442,10 @@ theorem locHolds_local (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells 
     | path p =>
       have hcp : concretize tc val s' act p = concretize tc val s act p := hcc
       simp only [locSelects, hcp]
-    | cover a t suf =>
+    | cover a t suf crossed =>
       have hca : concretize tc val s' act a = concretize tc val s act a := hcc
-      have hfun : concretizesB tc val s' act (.cover a t suf) = concretizesB tc val s act (.cover a t suf) := by
+      have hfun : concretizesB tc val s' act (.cover a t suf crossed) =
+          concretizesB tc val s act (.cover a t suf crossed) := by
         funext q
         simp only [concretizesB, hca]
       simp only [locSelects, hfun, hca]

@@ -116,7 +116,7 @@ structure Case (d : RowContext C P Ty) where
 theorem lawful (d : RowContext C P Ty) : LawfulCells d.R.tc := by
   have all := d.reached.1
   unfold RealizesProgram at all
-  exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 namespace Case
 
@@ -223,7 +223,7 @@ that write a place of its window are left to `RowPopShares`. -/
 theorem event_answers {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty}
     (events : d.node.evs = pre ++ e :: post) :
     ∃ evs, RowEditEvents.Survives d.context (d.captures pre).input e evs ∧
-      ∀ sa ∈ evAccesses d.context (d.captures pre).input pre.length e,
+      ∀ sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e,
         (∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none) →
           ∀ l' ∈ sa.locs, RowEditEvents.AnswersIn d.context e sa l' evs := by
   have ev : e ∈ d.node.evs := by rw [events]; simp
@@ -257,8 +257,8 @@ theorem answered_place {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
   | none =>
     right
     obtain ⟨post, left, right, _, inside, _⟩ := atEvent
-    have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by simp [inside]
-    obtain ⟨y0, rfl⟩ := RowKept.bound_event d.context (d.captures pre).input pre.length e sa mem hp l' hl'
+    have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by simp [inside]
+    obtain ⟨y0, rfl⟩ := RowKept.bound_event d.context (d.captures pre).input pre.length e sa mem hp snr l' hl'
     refine ⟨y0, ?_, (cert _ hl').2.2.1 snr y0 hp rfl⟩
     have at' := (Bool.and_eq_true_iff.mp selects).1
     simpa [bindingLoc, concretizesB, concretize, rootSel, Sel.places] using at'
@@ -284,7 +284,7 @@ theorem access_place {d : RowContext C P Ty} (x : RowAccess d.toRowRun) (nr : x.
   · obtain ⟨⟨p, dest, rfl⟩, nonread, place⟩ := take
     exact .inr ⟨pre, p, dest, post, sa, events, atEvent, nonread, place⟩
   · obtain ⟨evs, _, ans⟩ := event_answers events
-    have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by simp [inside]
+    have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by simp [inside]
     refine .inl ⟨e, by rw [events]; simp, answered_place atEvent (ans sa mem fun p dest pop => ?_) nr⟩
     by_cases read : sa.kind = .read
     · exact .inl read
@@ -355,7 +355,7 @@ namespace Case
 variable {d : RowContext C P Ty}
 
 theorem sa_mem (k : Case d) :
-    k.sa ∈ evAccesses d.context (d.captures k.pre).input k.pre.length k.e := by
+    k.sa ∈ evAccesses d.widths d.context (d.captures k.pre).input k.pre.length k.e := by
   obtain ⟨post, left, right, _, access, _⟩ := k.atEvent
   simp [access]
 
@@ -373,8 +373,9 @@ theorem event_mem (k : Case d) : k.e ∈ d.node.evs := by
   rw [he]
   simp
 
-/-- A static access with no written place selects whole bindings. -/
-theorem bound (k : Case d) : k.sa.place = none → ∀ l ∈ k.sa.locs, ∃ y, l = bindingLoc y :=
+/-- A static access with no written place that is no read selects whole
+bindings. -/
+theorem bound (k : Case d) : k.sa.place = none → k.sa.kind ≠ .read → ∀ l ∈ k.sa.locs, ∃ y, l = bindingLoc y :=
   RowKept.bound_event d.context (d.captures k.pre).input k.pre.length k.e k.sa k.sa_mem
 
 theorem kind_eq (k : Case d) : k.x.access.kind = k.sa.kind := by
@@ -681,7 +682,7 @@ end Case
 each of its static accesses. -/
 theorem answers_of_survives {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty}
     {sa : SAccess Ty} {h : Holder Ty} (events : d.node.evs = pre ++ e :: post)
-    (mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e)
+    (mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e)
     (popOnly : ∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none)
     (survives : h ∈ (evStep d.context (d.captures pre).input e).1.holders) (valid : h.invalid = none)
     {reach : List (StepR Ty) → Prop} : ∀ l' ∈ sa.locs, Answers d.context h sa l' reach := by
@@ -723,7 +724,7 @@ theorem rowEditShares : RowEditShares := by
   intro boundary prefixFacts atEvent facts popOnly compare select roots beginReads shared member survives
     valid named witness
   obtain ⟨post, _, _, events, access, _⟩ := id atEvent
-  have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by simp [access]
+  have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by simp [access]
   exact sharesOfAnswers d pre e s prior G x sa h w boundary prefixFacts atEvent facts popOnly compare select
     roots beginReads shared member (answers_of_survives events mem popOnly survives valid)
     valid named witness

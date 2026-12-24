@@ -37,6 +37,7 @@ use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, IntegerType
 use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
+mod binders;
 mod clauses;
 mod constants;
 mod edges;
@@ -45,6 +46,8 @@ mod invariants;
 mod one;
 mod ranges;
 mod reads;
+mod separations;
+mod shared;
 mod soundness;
 mod spawn;
 mod truths;
@@ -862,7 +865,7 @@ fn a_constant_operand_is_one_valued_interval() {
 /// [MSR-1] a constant array's `len` is its length where it is read. A
 /// window's length at most its capacity is no fact of the read: the
 /// derivation gives it at every read of a length, a contract's included
-/// (`a_length_has_a_capacity_beside_it_only_in_a_window`), so the source
+/// (`a_measure_has_the_measure_that_bounds_it_beside_it`), so the source
 /// states it once.
 #[test]
 fn measure_reads_state_their_cells() {
@@ -1636,6 +1639,7 @@ fn payloads_spell_values_as_written() {
             function: &form.function,
             contracts: &form.contracts,
             names: &form.names,
+            taken: None,
             vacuity: super::Vacuity::Unasked,
             alone: None,
         };
@@ -1698,6 +1702,7 @@ fn payloads_spell_values_as_written() {
         function: &form.function,
         contracts: &form.contracts,
         names: &form.names,
+        taken: None,
         vacuity: super::Vacuity::Unasked,
         alone: None,
     };
@@ -1931,7 +1936,7 @@ fn a_record_that_reads_a_const_generic_is_answered() {
             Slot::Exits(exits) => exits
                 .iter()
                 .all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
-            Slot::Inputs(_) | Slot::Certified | Slot::Unanswered | Slot::Other => false,
+            Slot::Inputs(_) | Slot::Certified | Slot::Unowed | Slot::Unanswered | Slot::Other => false,
         };
         assert!(proved, "{name}: {:?}", sources.answers[record]);
     }

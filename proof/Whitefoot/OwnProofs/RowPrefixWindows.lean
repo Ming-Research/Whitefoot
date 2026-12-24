@@ -17,6 +17,8 @@ current selections, including the base of an empty range.
 
 namespace Kernel
 
+variable {kw : KeyWidths}
+
 section
 variable {Ty : Type} [DecidableEq Ty]
 
@@ -210,7 +212,7 @@ theorem RowAccess.traceAccess {d : RowRun C P Ty} (x : RowAccess d) :
   rfl
 
 theorem access_at_static (d : RowRun C P Ty) {i : Nat} {sa : SAccess Ty}
-    (static : (nodeAccesses d.context d.input d.node.evs)[i]? = some sa) :
+    (static : (nodeAccesses d.widths d.context d.input d.node.evs)[i]? = some sa) :
     ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i ∧
       (RowEvent.accesses d.events)[i]? = some x.access ∧ x.positionFacts sa := by
   have lt := (List.getElem?_eq_some_iff.mp static).1
@@ -245,7 +247,7 @@ theorem read_prefix (d : RowRun C P Ty) {row : Row P} {s : Store}
     {origin : List RowEvent} (start : RowPrefix d.st.reach
       (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s origin)
     (n : Nat) (reads : ∀ i < n, ∃ sa,
-      (nodeAccesses d.context d.input d.node.evs)[(RowEvent.accesses origin).length + i]? = some sa ∧
+      (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses origin).length + i]? = some sa ∧
       sa.kind = .read) :
     ∀ k ≤ n, ∃ row' records, RowPrefix d.st.reach
       (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row' s records ∧
@@ -270,31 +272,6 @@ theorem read_prefix (d : RowRun C P Ty) {row : Row P} {s : Store}
       rw [x.advance.one_access, List.length_append, count]
       rfl
     · simpa [added, prior, boundSoFar, List.foldl_append] using refs
-
-omit [DecidableEq Ty] in
-private theorem resolve_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
-    ∀ sa ∈ resolveAccesses c a p, sa.kind = .read := by
-  have sym (i : Sym) : (symRead c.body i).all (fun sa => sa.kind == .read) = true := by
-    unfold symRead
-    split <;> rfl
-  have flat (xs : List Nat) (f : Nat → List (SAccess Ty))
-      (h : ∀ i, (f i).all (fun sa => sa.kind == .read) = true) :
-      (xs.flatMap f).all (fun sa => sa.kind == .read) = true := by
-    induction xs with
-    | nil => rfl
-    | cons i xs ih => simp only [List.flatMap_cons, List.all_append, h, ih, Bool.and_self]
-  have checked : (resolveAccesses c a p).all (fun sa => sa.kind == .read) = true := by
-    unfold resolveAccesses
-    dsimp only
-    rw [List.all_append, Bool.and_eq_true]
-    constructor
-    · split <;> rfl
-    apply flat
-    intro i
-    split <;> try rfl
-    all_goals
-      simp only [List.all_append, sym, Bool.true_and] <;> first | rfl | split <;> rfl
-  exact fun sa mem => beq_iff_eq.mp (List.all_eq_true.mp checked sa mem)
 
 omit [DecidableEq Ty] in
 private theorem measure_selection {tc : TypeCells Ty} {val : Valuation} {entry s : Store}
@@ -519,7 +496,7 @@ structure RowRun.TakeAccesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPla
   agrees : d.endTake pre p dest s prior
   windowTy : Ty
   takeOperand : take.operandAt ⟨.consume, (resolve (d.captures pre).input p).map
-      (·.extend [.part windowTy .last]), false, some (p.extend [.part windowTy .last])⟩
+      (·.extend [.part windowTy .last]), false, some (p.extend [.part windowTy .last]), none⟩
   shortenOperand : shorten.operandAt { wordRead (resolve (d.captures pre).input p) p Layout.len with kind := .write }
   window : Place
   type : d.b.placeTy d.R.tc p = some windowTy
@@ -539,7 +516,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     Nonempty (d.TakeAccesses pre p dest s prior) := by
   obtain ⟨_, count, row, path, _⟩ := boundary
   let a := d.captures pre
-  let addr := resolveAccesses d.context a.input p
+  let addr := resolveAccesses d.widths d.context a.input p
   let ls := resolve a.input p
   let n := a.accesses + addr.length
   let resultType := d.b.placeTy d.R.tc p
@@ -556,51 +533,51 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   let headRead := wordRead ls p Layout.head
   let capRead := wordRead ls p Layout.cap
   let consume : SAccess Ty := ⟨.consume, ls.map (·.extend [.part t .last]), false,
-    some (p.extend [.part t .last])⟩
-  let put : SAccess Ty := ⟨.write, [bindingLoc dest], false, none⟩
+    some (p.extend [.part t .last]), none⟩
+  let put : SAccess Ty := ⟨.write, [bindingLoc dest], false, none, none⟩
   let shorten : SAccess Ty := { lenRead with kind := .write }
   let words := [lenRead, headRead, capRead, consume, shorten, put]
-  let rest := nodeAccessesFrom d.context (a.index + 1) ((evStep d.context a.input (.pop p dest)).1) post
-  have eventAccesses (i : Nat) : evAccesses d.context a.input i (.pop p dest) = addr ++ words := by
+  let rest := nodeAccessesFrom d.widths d.context (a.index + 1) ((evStep d.context a.input (.pop p dest)).1) post
+  have eventAccesses (i : Nat) : evAccesses d.widths d.context a.input i (.pop p dest) = addr ++ words := by
     have contextType : d.context.body.placeTy d.context.tc p = some t := type
     simp only [evAccesses, contextType]
     rfl
-  have sequence : nodeAccesses d.context d.input d.node.evs =
-      nodeAccesses d.context d.input pre ++ (addr ++ words) ++ rest := by
+  have sequence : nodeAccesses d.widths d.context d.input d.node.evs =
+      nodeAccesses d.widths d.context d.input pre ++ (addr ++ words) ++ rest := by
     have splitAt := (d.capturePositions pre).2.2.2 (.pop p dest :: post)
     rw [events, splitAt, nodeAccessesFrom]
-    change _ ++ (evAccesses d.context a.input a.index (.pop p dest) ++ rest) = _
+    change _ ++ (evAccesses d.widths d.context a.input a.index (.pop p dest) ++ rest) = _
     simp only [eventAccesses, List.append_assoc]
   have prefixCount : a.accesses = (RowEvent.accesses prior).length :=
     (d.capturePositions pre).2.1.trans count.symm
   have sequence_at (i : Nat) (hi : i < words.length) :
-      (nodeAccesses d.context d.input d.node.evs)[n + i]? = words[i]? := by
-    have append : nodeAccesses d.context d.input d.node.evs =
-        (nodeAccesses d.context d.input pre ++ addr) ++ (words ++ rest) := by
+      (nodeAccesses d.widths d.context d.input d.node.evs)[n + i]? = words[i]? := by
+    have append : nodeAccesses d.widths d.context d.input d.node.evs =
+        (nodeAccesses d.widths d.context d.input pre ++ addr) ++ (words ++ rest) := by
       simpa only [List.append_assoc] using sequence
     rw [append]
-    have length : (nodeAccesses d.context d.input pre ++ addr).length = n := by
+    have length : (nodeAccesses d.widths d.context d.input pre ++ addr).length = n := by
       simpa only [List.length_append] using congrArg (· + addr.length) (d.capturePositions pre).2.1.symm
     rw [List.getElem?_append_right (by omega), length, show n + i - n = i by omega,
       List.getElem?_append_left hi]
   have allReads : ∀ i < addr.length + 3, ∃ sa,
-      (nodeAccesses d.context d.input d.node.evs)[(RowEvent.accesses prior).length + i]? = some sa ∧
+      (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses prior).length + i]? = some sa ∧
       sa.kind = .read := by
     let reads := addr ++ [lenRead, headRead, capRead]
-    have seq : nodeAccesses d.context d.input d.node.evs =
-        nodeAccesses d.context d.input pre ++ (reads ++ ([consume, shorten, put] ++ rest)) := by
+    have seq : nodeAccesses d.widths d.context d.input d.node.evs =
+        nodeAccesses d.widths d.context d.input pre ++ (reads ++ ([consume, shorten, put] ++ rest)) := by
       simpa only [words, reads, List.append_assoc, List.cons_append, List.nil_append] using sequence
     intro i hi
     have lt : i < reads.length := by simpa [reads] using hi
     refine ⟨reads[i], ?_, ?_⟩
-    · have length : (nodeAccesses d.context d.input pre).length = (RowEvent.accesses prior).length :=
+    · have length : (nodeAccesses d.widths d.context d.input pre).length = (RowEvent.accesses prior).length :=
         count.symm
       rw [seq, List.getElem?_append_right (by omega), length,
         show (RowEvent.accesses prior).length + i - (RowEvent.accesses prior).length = i by omega,
         List.getElem?_append_left lt, List.getElem?_eq_getElem lt]
     · have member := List.getElem_mem lt
       rcases List.mem_append.mp member with ha | h
-      · exact resolve_reads d.context a.input p _ ha
+      · exact resolveAccesses_read ha
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
         rcases h with h | h | h <;> rw [h] <;> rfl
   have incoming (x : RowAccess d) (i : Nat) (le : i ≤ addr.length + 3)
@@ -664,7 +641,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
       rfl
     by_cases inAddress : left.length < addr.length
     · rw [List.getElem?_append_left inAddress] at onList
-      exact False.elim (kind (resolve_reads d.context a.input p sa (List.mem_of_getElem? onList)))
+      exact False.elim (kind (resolveAccesses_read (List.mem_of_getElem? onList)))
     rw [List.getElem?_append_right (by omega)] at onList
     have within := (List.getElem?_eq_some_iff.mp onList).1
     let i := left.length - addr.length
@@ -698,7 +675,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     obtain ⟨wStore, wPrior⟩ := w.path.same_cut d.f.point (k.path.step k.advance) count
     obtain ⟨sel, _, mem, fresh, _⟩ := wFacts.2.2.2 (p.extend [.measure Layout.len]) rfl
     rw [wStore, wPrior, refs, kRefs] at fresh
-    have law : LawfulCells d.R.tc := typed.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    have law : LawfulCells d.R.tc := typed.2.2.2.2.2.2.2.2.2.2.2.2.2.2
     unfold RowEdit.fresh at fresh
     have before := resolved_before (p := p.extend [.measure Layout.len]) law clear fresh
     rw [kStore] at before
@@ -723,7 +700,7 @@ theorem RowContext.grounded (d : RowContext C P Ty) (p q : RPlace Ty)
       d.m.store d.f.act p q = true := by
   have allSteps := d.reached.1
   unfold RealizesProgram at allSteps
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, step, _⟩ := allSteps
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, step, _⟩ := allSteps
   obtain ⟨fn, j, point, _, _, ground⟩ := step d.m d.strand d.st d.f d.running
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)

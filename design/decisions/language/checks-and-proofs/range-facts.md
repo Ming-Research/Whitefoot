@@ -84,13 +84,13 @@ A range postcondition may conclude `P unchanged` for an element projection roote
 - rejected: an agent proposed expanding executable equality into projections, or a two-sided element relocation relation; the owner rejected it, because a generic append helper must keep facts about elements that own boxes and have no value equality.
 
 ### decision unchanged-by-whole-selection-read
-`unchanged` is equality of whole-selection reads: the active judgment proves none after a write in the selection, the draft one assigned its entry value whole, but none after a write to a part of it.
+`unchanged` equates whole-selection reads: the active judgment proves none after a write there, the draft one assigned its entry value whole but not in part; a known one gives the reads below it.
 - rejected: an agent proposed comparing every field value; the owner rejected it, because the version derivation can then certify that no overlapping write happened without a new theory.
 - rejected: an agent proposed having the active judgment treat restored equal contents as untouched storage; the owner rejected it, because an element written and then restored must stay unproved.
 - replaced: counting any write as a change, for the draft too, an array copied and assigned back included, was on main; the owner changed it, because it needs a rule of its own to tell a write from a change and refuses safe programs whose contents are equal.
 
 ### decision caller-expands-unchanged-lazily
-At the caller, the active judgment's `unchanged` conclusion defines only the existing reads of its exit selection, within two instantiation rounds and shared ceilings; the new derivation defines none.
+At the caller, an `unchanged` conclusion gives only the reads the problem has of its selection, and in the new derivation of the paths below it, within two instantiation rounds and shared ceilings.
 - rejected: an agent proposed expanding every possible projection at once, or adding instantiation rounds; the owner rejected it, because a caller needs only the projections it reads, and a generic instance's projections follow its element type.
 
 ### decision range-type-invariants
@@ -160,7 +160,7 @@ In a goal the range judgment reads, the referent of a payload binder that a `mat
 - rejected: an agent proposed requiring the payload to be copied into an own-mode binding first; the owner rejected it, because it refuses the natural form, which branches on the variant and uses the field, for a value the walk already reads.
 
 ### decision certificate-proves-body-invariants-again
-In a certificate of a loop with a header invariant, a body invariant is a fact only where one execution proves it again, and what a step yields only where it proves what the step requires.
+Where a certificate withholds a header invariant or an earlier member's `ensures`, a body invariant is a fact only if proved again, and what a step yields only if what it requires is.
 - rejected: an agent proposed never using the body's invariants in such a certificate and taking operand ranges from the type; the owner rejected it, because it refuses more loops whose writes are apart, such as one whose inner `y <= r` one iteration proves alone.
 - rejected: an agent proposed never using what a call ensures in such a certificate; the owner rejected it, because it refuses loops with no fault, such as one whose call's requirements one iteration proves alone.
 - rejected: an agent proposed taking the result of every operation with a domain as unknown in such a certificate; the owner rejected it, because it refuses common correct loops, such as one that computes `k + 1_u64` and writes at that index.

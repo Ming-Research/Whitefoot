@@ -152,6 +152,7 @@ fn run(
         function,
         contracts: inputs.contracts,
         names,
+        taken: None,
         vacuity,
         alone: None,
     };
@@ -183,7 +184,7 @@ pub(super) fn answers_of(slot: &Slot) -> Vec<&Answer> {
             })
             .collect(),
         Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-        Slot::Unanswered | Slot::Other | Slot::Certified => Vec::new(),
+        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => Vec::new(),
     }
 }
 
@@ -767,11 +768,8 @@ fn judged_records(source: &str) -> Vec<StateRecord> {
         if function.name != "bump" {
             return;
         }
-        let judged = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked).map(|(sources, _)| JudgedSources {
-            kinds: function.obligations.iter().map(|record| obligations::kind(function, record)).collect(),
-            sources,
-            locals: Vec::new(),
-        });
+        let judged = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked)
+            .map(|(sources, _)| JudgedSources::of(function, sources, Vec::new()));
         visited.lock().unwrap_or_else(PoisonError::into_inner).push(StateRecord {
             function: function.name.clone(),
             outcome: Ok(()),

@@ -5,7 +5,7 @@
 
 use super::super::super::derive::instances::Ceiling;
 use super::super::super::derive::{self, Outcome, Shortcuts};
-use super::super::super::relation::{Formed as FormedRelation, RangeClause, Read, Relation, Written};
+use super::super::super::relation::{Formed as FormedRelation, RangeClause, Read, Relation, Version, Written};
 use super::super::derivation::{Derivation, One};
 use super::super::obligations::{self, RecordKind};
 use super::super::payloads::Disposition;
@@ -354,7 +354,14 @@ fn caller() -> result: u64 pure {
             .expect("read")
             .expect("the payload's first cell");
         let length = state
-            .clause_linear(at, roots, &[zero], &clause.binders[0].1, Some(IntegerType::U64))
+            .clause_linear(
+                at,
+                roots,
+                &[zero],
+                &clause.binders[0].1,
+                Some(IntegerType::U64),
+                &mut Default::default(),
+            )
             .expect("upper bound")
             .expect("the payload's length");
         let exists = holds(&[(length, 1)], Written::Greater, &[], 0);
@@ -398,6 +405,70 @@ fn a_state_clause_counts_selected_pairs_against_the_instances_ceiling() {
         let over = derive::judge_with(state, at, &extra, &goal, Shortcuts::On).expect("judged");
         assert_eq!(over.outcome, Outcome::OverCeiling(Ceiling::Instances));
     });
+}
+
+/// A callee keeps each element but one whole, and its caller knows the field
+/// `slot` of each. An element has `fields` more fields.
+fn kept_elements(fields: usize) -> String {
+    let more = (0..fields).map(|field| format!("  more{field}: u64;\n")).collect::<String>();
+    format!(
+        "struct Block {{
+  slot: u64;
+{more}}}
+
+fn keep(cell: &Array<Block, 4>, i: u64) -> r: unit writes(cell) contract {{
+  requires i < 4_u64;
+  ensures forall kept(k in 0_u64..4_u64) when k != i: cell^[k] unchanged;
+}} {{
+  set cell^[i].slot = 0_u64;
+  return unit;
+}}
+
+fn inner(cell: &Array<Block, 4>) -> r: unit writes(cell) contract {{
+  requires forall seven(k in 0_u64..4_u64): cell^[k].slot == 7_u64;
+}} {{
+  keep(cell: cell, i: 0_u64);
+  return unit;
+}}
+"
+    )
+}
+
+/// The outcome of "the element `index`'s `slot` is 7" after the call, and
+/// the size of the largest problem formed for it.
+fn slot_after_the_call(fields: usize, index: i128) -> (Outcome, usize) {
+    let mut answer = None;
+    with_sources_of(&kept_elements(fields), "inner", &mut one(), |kept, state, _| {
+        let mut reads = Vec::new();
+        relation_keys(&range_requirement(kept).conclusions[0], &mut reads);
+        reads[0].version = Version::AtPoint;
+        let slot = element(state, return_point(&kept.form), &reads[0], index);
+        let goal = atom(&[(slot, 1)], Written::Equal, &[], 7);
+        derive::census::start();
+        let judged = derive::judge(state, return_point(&kept.form), &goal).expect("judged");
+        let atoms = derive::census::take().problems.iter().map(|problem| problem.size).max();
+        answer = Some((judged.outcome, atoms.expect("a problem")));
+    });
+    answer.expect("judged")
+}
+
+/// [DER-1] An `unchanged` fact gives a field the problem reads below the
+/// element, in either version, and the caller's own fact of that field is
+/// then instantiated in the second round. The one element the callee does
+/// not keep has no such equality.
+#[test]
+fn an_unchanged_element_gives_the_field_a_goal_reads() {
+    assert_eq!(slot_after_the_call(0, 1).0, Outcome::Proved);
+    assert!(matches!(slot_after_the_call(0, 0).0, Outcome::Open { .. }));
+}
+
+/// [DER-1, DER-2] Only the fields the problem reads are read below an
+/// `unchanged` element, so the fields it does not read add no atom.
+#[test]
+fn an_unchanged_element_adds_no_field_the_problem_does_not_read() {
+    let (narrow, wide) = (slot_after_the_call(0, 1), slot_after_the_call(40, 1));
+    assert_eq!(wide.0, Outcome::Proved);
+    assert_eq!(narrow.1, wide.1);
 }
 
 /// The range requirement of `kept`'s function, as the relation formation
@@ -547,7 +618,7 @@ fn outcomes(sources: &super::super::Sources) -> Vec<Outcome> {
                 ExitAnswer::Judged { answer, .. } => Some(answer.outcome.clone()),
                 _ => None,
             })),
-            Slot::Other | Slot::Certified => {}
+            Slot::Other | Slot::Certified | Slot::Unowed => {}
             other => panic!("an unanswered record: {other:?}"),
         }
     }
