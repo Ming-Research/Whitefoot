@@ -237,17 +237,19 @@ def repeatPairs (c : C) (u : Env) (fuel : Nat) : Nat :=
     (steps.flatMap fun (s, m') => steps.filter fun (t, n) => s != t && readsAgreeB u m n m' s.concerns).length).foldl
     (· + ·) 0
 
-/-- `FrameRepeats` at every two states of `c`, for the steps of one class: the
-number of pairs of different states that agree on what such a step reads, or
-`none` where the step does not repeat at one of them. -/
-def repeatsAcross (cls : StepClass) (c : C) (u : Env) (fuel : Nat) : Option Nat :=
+/-- `FrameRepeats` at every two states of `c`, for the steps to which `kindOf`
+gives a kind: the kinds of the steps that agree at two different states on
+what they read, one for each such pair, or `none` where a step does not repeat
+at one of them. -/
+def repeatsAcross {κ : Type} (kindOf : Machine P → StepSource → Option κ) (c : C) (u : Env) (fuel : Nat) :
+    Option (List κ) :=
   let ms := (statesOf c u fuel).zipIdx
   (ms.flatMap fun (m, i) => (stepsFrom c u m).filterMap fun (s, m') =>
-      if sourceClass c m s == cls then some (m, i, s, m') else none).foldl
-    (fun acc (m, i, s, m') => ms.foldl (fun acc (n, j) => acc.bind fun k =>
+      (kindOf m s).map fun k => (m, i, s, m', k)).foldl
+    (fun acc (m, i, s, m', k) => ms.foldl (fun acc (n, j) => acc.bind fun ks =>
       if i != j && readsAgreeB u m n m' s.concerns then
-        if repeatsB c u m m' n s then some (k + 1) else none
-      else some k) acc) (some 0)
+        if repeatsB c u m m' n s then some (k :: ks) else none
+      else some ks) acc) (some [])
 
 /-! ## The invariants -/
 

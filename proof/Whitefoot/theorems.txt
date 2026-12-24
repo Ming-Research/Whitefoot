@@ -1078,7 +1078,7 @@ FrameRepeatsRows L12 open
 FrameRepeatsObjects L12 open
 
 # #826 ConcurrencyProof/FrameSites.lean
-FrameRepeatsSites L12 open
+FrameRepeatsSites L12 proved frameRepeatsSites
 
 # #825 ConcurrencyProof/FrameReads.lean, the part of a step's machine its events say
 FrameFromEvents L12 proved frameFromEvents
@@ -1105,8 +1105,8 @@ HeldObjectsLive L12 proved heldObjectsLive
 SoloHeldObjectsLive L12 proved soloHeldObjectsLive
 
 # #828 ConcurrencyProof/Guards.lean
-GuardHoldsAtEffect L12 open
-GuardChangesOnlyByWrites L12 open
+GuardHoldsAtEffect L12 proved guardHoldsAtEffect
+GuardChangesOnlyByWrites L12 proved guardChangesOnlyByWrites
 
 # #829 ConcurrencyProof/Holding.lean
 ReadOnlyNeverWrites L12 open
