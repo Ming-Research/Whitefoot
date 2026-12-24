@@ -115,7 +115,10 @@ def cleanupsRespect (c : Script) (env : Env := takeAll) : Bool :=
   respectsAmong (distinctAlike (ns ++ ns.flatMap fun n =>
     ((besideSteps c u n).map (·.2)).filter (·.ended.isNone)))
 
-/-- `StepBesideCleanup` at one machine. -/
+/-- A step that is no cleanup and one whole cleanup from `n`: the step is
+taken before the cleanup exactly when it is taken after it, with labels alike,
+to `Machine.Cleanable` machines with equivalent drained forms. The proof of
+`StepBesideCleanup` compares the drained forms one cleanup at a time. -/
 def besideAt (c : Script) (u : Env) (n : Machine Pt) : Bool :=
   n.strands.all fun t => (n.cleanObject t.id).all fun n₁ =>
     (Probe.Determinism.sources n).all fun s => s == .terminate || n.sourceCleans s ||
@@ -126,10 +129,22 @@ def besideAt (c : Script) (u : Env) (n : Machine Pt) : Bool :=
       | none, none => true
       | _, _ => false
 
-/-- `StepBesideCleanup` at the machines cleaned from the states of `c`. -/
+/-- `besideAt` at the machines cleaned from the states of `c`. -/
 def stepsBeside (c : Script) (env : Env := takeAll) : Bool :=
   let ms := liveStates c env
   !ms.isEmpty && ms.all fun m => (cleanedOf m).all (besideAt c env.unordered)
+
+/-- `StepBesideCleanup` at the states of `c`, for each number of cleanups. -/
+def stepsBesideAll (c : Script) (env : Env := takeAll) : Bool :=
+  let u := env.unordered
+  let ms := liveStates c env
+  !ms.isEmpty && ms.all fun m => (cleanedOf m).all fun n =>
+    (Probe.Determinism.sources m).all fun s => s == .terminate || m.sourceCleans s ||
+      match stepAt c u m s, stepAt c u n s with
+      | some m', some n' =>
+        drainedLabelAlikeB (drainedLabelOf n n' s) (drainedLabelOf m m' s) && alikeButCleanupB m'.drain n'.drain
+      | none, none => true
+      | _, _ => false
 
 /-- `StepsIgnoreSpareHandles` at one machine, for one or two more handles of
 the objects `inUse` admits. The two machines are compared as `alikeB` compares
@@ -173,6 +188,10 @@ def spareHandlesIgnored (c : Script) (env : Env := takeAll) : Bool :=
 #guard stepsBeside tailReleases {}
 #guard stepsBeside statementEndsState {}
 #guard stepsBeside waitsForHost {}
+
+#guard [flatRelease, nestedRelease, sharedFirst, besideNested, cutInCleanup, twiceInside].all fun c =>
+  stepsBesideAll c
+#guard [wordInFrozen, tailReleases, statementEndsState, waitsForHost].all fun c => stepsBesideAll c {}
 
 #guard spareHandlesIgnored flatRelease
 #guard spareHandlesIgnored nestedRelease
@@ -294,7 +313,8 @@ def cleanSame (n k : Machine Pt) (t : StrandId) : Option (Machine Pt) := do
     let e ← st.pending.find? mine
     (k.setStrand { st with pending := rest.take i ++ e :: rest.drop i }).cleanObject t
 
-/-- The two orders of `StepBesideCleanup` agree but for the owner. -/
+/-- The two orders of a whole cleanup and a step beside it agree but for the
+owner. -/
 def ordersAgree (c : Script) (env : Env := takeAll) : Bool :=
   let u := env.unordered
   (liveStates c env).all fun m => (cleanedOf m).all fun n => n.strands.all fun t =>
@@ -356,6 +376,7 @@ def leftUndone (n : Machine Pt) (s : StrandId) : Option (Machine Pt) :=
 
 -- A read of a frozen value that nothing orders before the release.
 #guard !stepsBeside racyRead {}
+#guard !stepsBesideAll racyRead {}
 
 -- Where a count may start from zero, the end of life owed has no step.
 #guard !(liveStates flatRelease takeAll).all
