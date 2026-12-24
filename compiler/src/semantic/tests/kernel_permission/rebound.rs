@@ -115,3 +115,13 @@ fn the_payloads_of_two_variants_are_not_apart_for_a_permission() {
         assert_eq!(grants(&functions, "both", first, second), granted, "{first} and {second}: {}", report(&functions, "both"));
     }
 }
+
+/// [PAR-1, SHARE-2] two targets of one atomic statement may select one entry
+/// of one map, so writes through them stay in order.
+#[test]
+fn writes_through_two_targets_on_one_object_are_not_apart() {
+    let functions = concrete(
+        "fn put(entries: &Entries<u8>, at: u64, value: u8) -> result: unit writes(entries) {\n  if at < entries^.len {\n    set entries^[at] = Some<u8>(value: value);\n  }\n  return unit;\n}\n\nfn both_sets(store: &Shared<ConcurrentHashMap<u8>>, keys: &KeySet, other: &KeySet) -> result: unit reads(keys), reads(other), reads(store) waits {\n  atomic both = &store^[keys^], one = &store^[other^] {\n    put(entries: both, at: 1_u64, value: 9_u8);\n    put(entries: one, at: 0_u64, value: 4_u8);\n  }\n  return unit;\n}\n",
+    );
+    assert!(!grants(&functions, "both_sets", "put(entries: both", "put(entries: one"), "{}", report(&functions, "both_sets"));
+}
