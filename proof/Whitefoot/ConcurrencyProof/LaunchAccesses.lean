@@ -305,13 +305,15 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
     · omega
     · exact absurd kind (each e inside a)
 
-/-- A step of a strand below the member that owes nothing. -/
+/-- A step of a strand below the member that owes nothing. Each access it makes
+is far: none is the release of an object. -/
 theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
     (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k)
     (reach : Reaches c env (Machine.start c) u) (step : stepBy c env u s = some v)
     (rest : Reaches c env v m) (kept : Kept b z k u) (get : u.strand? s = some t)
-    (below : z <+: s) (empty : t.pending = []) : News b z s u v := by
+    (below : z <+: s) (empty : t.pending = []) :
+    News b z s u v ∧ ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a → Far b z a.place := by
   have plain := Ordinary.originalCell names launch
   have mem : t ∈ u.strands := List.mem_of_find?_eq_some get
   have record := kept.records s t get below
@@ -351,7 +353,12 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
         cases mode'
         exact (kept.records i x found (inside i hi)).good.result
   obtain ⟨log, strands⟩ := JoinWrites.stepMoves get live active room facts step
-  refine ⟨?_, ?_⟩
+  have each : ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a → Far b z a.place := by
+    intro e he a kind
+    have fits := log.events he
+    rw [kind] at fits
+    exact far plain record.maps copies fits
+  refine ⟨⟨?_, ?_⟩, each⟩
   · intro y t' found _
     have mem' : t' ∈ v.strands := List.mem_of_find?_eq_some found
     by_cases old : t' ∈ u.strands
@@ -384,9 +391,7 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     obtain ⟨es, tr⟩ := rel.trace
     rcases traceAt tr.symm found with ⟨lt, _⟩ | ⟨_, inside⟩
     · omega
-    · have fits := log.events (by rw [eventsOf tr.symm]; exact inside)
-      rw [kind] at fits
-      exact .inl (far plain record.maps copies fits)
+    · exact .inl (each e (by rw [eventsOf tr.symm]; exact inside) a kind)
 
 /-- A step of a strand not below the member adds nothing below it: a strand
 it starts below the member would be the member itself or run in an origin of
@@ -471,7 +476,7 @@ theorem Kept.step {u v : Machine P} {src : StepSource}
           exact owedNews (Ordinary.originalCell names launch) reach step' get owed
             (kept.records s t get below)
         | nil =>
-          exact rowNews sites permitted names launch starts reach step' rest kept get below owed
+          exact (rowNews sites permitted names launch starts reach step' rest kept get below owed).1
     · exact outsideNews reach step (Birth.listed reach z k kept.member starts.2.2.1) below
   refine ⟨rel.members _ kept.member, ?_, ?_⟩
   · intro y t found below
@@ -528,20 +533,16 @@ theorem Kept.start (launch : b.Occurs c env m) (starts : b.Starts z k) : Kept b 
       · rw [term] at kind
         cases kind
 
-/-- An access made below a member of a taken launch, not an object's release,
-is at a root the member owns or under none of the launch's cells. -/
-theorem accessFar (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
-    (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k)
-    {i : Nat} {e : Event} {a : Access} (found : m.trace[i]? = some e) (kind : e.kind = .access a)
-    (below : z <+: e.origin) (rel : m.objectReleaseAt i = false) : Far b z a.place := by
+/-- What a taken launch keeps of a member it started holds at the machine it is
+on the path to. -/
+theorem keptAt (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k) :
+    Kept b z k m := by
   suffices along : ∀ u v, Reaches c env u v → Reaches c env (Machine.start c) u →
-      Reaches c env v m → Kept b z k u → Kept b z k v by
-    have first := launch.1.tail (s := .strand b.starter.id) launch.2.2.2.2.2.2.2.1
-    have kept := along b.start m launch.2.2.2.2.2.2.2.2 first (.refl _) (Kept.start launch starts)
-    rcases kept.events i e a found kind below with far | flagged
-    · exact far
-    · rw [rel] at flagged
-      cases flagged
+      Reaches c env v m → Kept b z k u → Kept b z k v from
+    along b.start m launch.2.2.2.2.2.2.2.2
+      (launch.1.tail (s := .strand b.starter.id) launch.2.2.2.2.2.2.2.1) (.refl _)
+      (Kept.start launch starts)
   intro u v run
   induction run with
   | refl => exact fun _ _ kept => kept
@@ -549,6 +550,17 @@ theorem accessFar (sites : SitesFaithfulIn c J V den env m) (permitted : Permitt
     intro pre post kept
     exact ih (pre.tail step) post
       (kept.step sites permitted names launch starts pre step (Lineage.append later post))
+
+/-- An access made below a member of a taken launch, not an object's release,
+is at a root the member owns or under none of the launch's cells. -/
+theorem accessFar (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k)
+    {i : Nat} {e : Event} {a : Access} (found : m.trace[i]? = some e) (kind : e.kind = .access a)
+    (below : z <+: e.origin) (rel : m.objectReleaseAt i = false) : Far b z a.place := by
+  rcases (keptAt sites permitted names launch starts).events i e a found kind below with far | flagged
+  · exact far
+  · rw [rel] at flagged
+    cases flagged
 
 /-- What `sharedLaunch` carries: a taken site is one its origin has counted,
 and two taken members of one site are of one launch. -/
@@ -575,24 +587,29 @@ private theorem siteCounted {n : Machine P} (launch : b.Occurs c env n) :
   rw [same]
   omega
 
+/-- A taken key that a step adds is of a launch the step makes. -/
+theorem bornAt {a n : Machine P} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) a) (step : stepAt c env a src = some n) :
+    ∀ y k, (y, k) ∈ n.members → (y, k) ∉ a.members → k.taken = true →
+      ∃ b : MemberSite P, b.Occurs c env n ∧ b.before = a ∧ b.start = n ∧ b.Starts y k := by
+  intro y k mem new taken
+  cases src with
+  | strand s =>
+    obtain ⟨_, b, occurs, _, _, _, before, start⟩ :=
+      (Launch.progress (Launch.reachedValid reach) step).birth y k mem new taken n reach (.refl _)
+    exact ⟨b, occurs, before, start, JoinProtection.startsOf occurs (by rw [start]; exact mem)
+      (by rw [before]; exact new)⟩
+  | host s =>
+    rw [Birth.host_members step] at mem
+    exact absurd mem new
+  | terminate =>
+    rw [Birth.terminate_members step] at mem
+    exact absurd mem new
+
 private theorem Shared.step {a n : Machine P} {src : StepSource}
     (reach : Reaches c env (Machine.start c) a) (h : Shared c env a)
     (step : stepAt c env a src = some n) : Shared c env n := by
-  have newborn : ∀ y k, (y, k) ∈ n.members → (y, k) ∉ a.members → k.taken = true →
-      ∃ b : MemberSite P, b.Occurs c env n ∧ b.before = a ∧ b.start = n ∧ b.Starts y k := by
-    intro y k mem new taken
-    cases src with
-    | strand s =>
-      obtain ⟨_, b, occurs, _, _, _, before, start⟩ :=
-        (Launch.progress (Launch.reachedValid reach) step).birth y k mem new taken n reach (.refl _)
-      exact ⟨b, occurs, before, start, JoinProtection.startsOf occurs (by rw [start]; exact mem)
-        (by rw [before]; exact new)⟩
-    | host s =>
-      rw [Birth.host_members step] at mem
-      exact absurd mem new
-    | terminate =>
-      rw [Birth.terminate_members step] at mem
-      exact absurd mem new
+  have newborn := bornAt reach step
   have number : ∀ y k, (y, k) ∈ n.members → (y, k) ∉ a.members → k.taken = true →
       k.site = (a.counts k.origin).sites ∧ k.site < (n.counts k.origin).sites := by
     intro y k mem new taken
@@ -624,19 +641,37 @@ private theorem Shared.step {a n : Machine P} {src : StepSource}
       exact ⟨b, occurs, starts, JoinProtection.startsOf occurs (by rw [start]; exact mem')
         (by rw [before]; exact old')⟩
 
+private theorem shared (reach : Reaches c env (Machine.start c) m) : Shared c env m := by
+  refine reaches_invariant (Shared c env) ⟨?_, ?_⟩ (fun _ _ _ before h step => h.step before step)
+    reach
+  · intro y k mem
+    simp [Machine.start] at mem
+  · intro y k y' k' mem
+    simp [Machine.start] at mem
+
 /-- Two taken members whose keys name one origin and one site number are
 direct children of one launch. -/
 theorem sharedLaunch (reach : Reaches c env (Machine.start c) m) {y y' : StrandId}
     {k k' : MemberKey} (mem : (y, k) ∈ m.members) (mem' : (y', k') ∈ m.members)
     (taken : k.taken = true) (taken' : k'.taken = true) (origin : k.origin = k'.origin)
     (site : k.site = k'.site) :
-    ∃ b : MemberSite P, b.Occurs c env m ∧ b.Starts y k ∧ b.Starts y' k' := by
-  refine (reaches_invariant (Shared c env) ⟨?_, ?_⟩ (fun _ _ _ before h step => h.step before step)
-    reach).2 y k y' k' mem mem' taken taken' origin site
-  · intro y k mem
-    simp [Machine.start] at mem
-  · intro y k y' k' mem
-    simp [Machine.start] at mem
+    ∃ b : MemberSite P, b.Occurs c env m ∧ b.Starts y k ∧ b.Starts y' k' :=
+  (shared reach).2 y k y' k' mem mem' taken taken' origin site
+
+/-- A step adds no member to a taken site some of whose members are there. -/
+theorem siblingListed {a n : Machine P} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) a) (step : stepAt c env a src = some n) {y y' : StrandId}
+    {k k' : MemberKey} (mem : (y, k) ∈ a.members) (mem' : (y', k') ∈ n.members)
+    (taken : k.taken = true) (taken' : k'.taken = true) (origin : k.origin = k'.origin)
+    (site : k.site = k'.site) : (y', k') ∈ a.members := by
+  by_cases old : (y', k') ∈ a.members
+  · exact old
+  · exfalso
+    have below := (shared reach).1 y k mem taken
+    obtain ⟨b, _, before, _, starts⟩ := bornAt reach step y' k' mem' old taken'
+    have here := starts.2.1
+    rw [before, ← origin, ← site] at here
+    omega
 
 end LaunchAccesses
 end Kernel

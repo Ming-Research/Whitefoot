@@ -153,7 +153,7 @@ private theorem knownCovers {l : Loc Ty} {p : Place} (h : concretizesB tc val st
     ∃ q ∈ selPlaces tc val st act l.known, q.covers p = true := by
   cases l with
   | path path => exact ⟨p, List.contains_iff_mem.mp h, ov_covers_refl p⟩
-  | cover anchor _ _ => exact List.any_eq_true.mp h
+  | cover anchor _ _ _ => exact List.any_eq_true.mp h
 
 /-- What a location with no referent step in its known path selects lies
 under a place its root selects. -/
@@ -333,7 +333,7 @@ theorem underRow_part {pr : Query Ty → Bool} {row : List RowEntry} {w : Bool} 
     {part : WinPart} (h : underRow tc pr row w (l.extend [.part t part]) = true) :
     underRow tc pr row w l = true := by
   cases l with
-  | cover a id ss => exact h
+  | cover a id ss _ => exact h
   | path p =>
     unfold underRow at h ⊢
     obtain ⟨nd, entry⟩ := Bool.and_eq_true_iff.mp h

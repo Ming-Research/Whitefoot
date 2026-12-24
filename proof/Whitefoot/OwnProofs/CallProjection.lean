@@ -217,7 +217,7 @@ theorem projected {b : Place} {es : List Place}
   | path q =>
     cases l with
     | path p => exact projectedPath (q := q) (extra := extra) f roots ground opened hx.cut hy hj w hw z hz
-    | cover p i s =>
+    | cover p i s _ =>
       have sep : separatedBefore c.tc c.proves p (q.extend extra) = true := by
         simp only [Loc.extend, judgeLoc] at hj
         split at hj
@@ -236,10 +236,10 @@ theorem projected {b : Place} {es : List Place}
         congrArg (RPlace.mk q.root) ht
       rw [eq] at judged
       exact projectedPath f roots ground opened (hx.shorten n) hy judged w hw z hz
-  | cover q j t =>
+  | cover q j t _ =>
     cases l with
     | path => exact doneIf hj
-    | cover p i s =>
+    | cover p i s _ =>
       by_cases same : i = j
       · subst j
         have sep : judgeSteps c.tc c.proves p s (t ++ extra) true = .disjoint := by
@@ -288,7 +288,7 @@ theorem extendSuffix (resolved : l.suffixResolved) (steps : List RowStep) :
     (l.extend (steps.map RowStep.toStepR)).suffixResolved := by
   cases l with
   | path => trivial
-  | cover _ _ ss =>
+  | cover _ _ ss _ =>
     change .deref ∉ ss ++ steps.map RowStep.toStepR
     intro h
     rcases List.mem_append.mp h with here | there

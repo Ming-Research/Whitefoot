@@ -1356,11 +1356,12 @@ Rejection: [PROV-7] at the complete consumed `place`, payload the first enclosin
 [WIN-3] There is no take operation and no hole: a consumption out of a field consumes the whole owner, and a consumption out of an element is refused.
 When a field or variant payload field is consumed under [PROV-7] the owner ceases to exist and each owned part left behind takes its derived release [STOR-3].
 A destructuring consume and an own-place arm bind the fields they name and cover the rest with `..` [OWN-13], a covered part that lacks drop refusing them by [PROV-7].
-A value leaves a window slot, or a slot of a type with no window, only by a window operation that moves a boundary or relocates slots [OP-10], by the atomic in-place update [OP-12], or by the exchange [OP-11]; a consumption out of such a slot is the rejection.
+A value leaves a window slot, or a slot of a type with no window, only by a window operation that moves a boundary or relocates slots [OP-10], by the atomic in-place update [OP-12], by the exchange [OP-11], or by an assignment over it [SET-1], whose old value [WIN-4] disposes of; a consumption out of such a slot is the rejection.
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [WIN-3] at that `place`, payload the slot's storage and its element type, with a repair.
 
 [WIN-4] An assignment over a live owned place releases the old value [STOR-3] exactly when the old value's type has drop, and is refused when it lacks drop.
+The write of the new value displaces the old value, and the release that follows is of the displaced value and not of the target: the target holds a value throughout, and the release adds no access of it to those [GRAM-13] lists.
 A dead binding holds no old value, and its reinitialization [SET-1] releases nothing.
 An assignment over a live owned place whose type lacks drop is the rejection.
 This rule is judged in the semantic stage [DIAG-4].
@@ -1378,7 +1379,7 @@ The walk never enters the object a handle names, since that object's value is no
 A release of a full storage needs no emptiness premise.
 A type that is one of its own proper owned parts [OWN-15] makes the walk's depth a runtime quantity and is admitted: its derived release is one release action per type, entering itself where its owned parts close, and every compile-time judgment of this rule reads each type once, so its traversal terminates on cyclic type descriptions.
 No source declaration, annotation, attribute, contract or binding attaches a finalizer or any other user-defined action to a value's release.
-A successful assignment [SET-1] derives no finalizer, no cleanup edge and no release beyond the old value's own: a copy target's previous value needs none, and the previous value of a target whose type has drop takes the release [WIN-4] states.
+A successful assignment [SET-1] derives no finalizer, no cleanup edge and no release but the old value's, which [WIN-4] states.
 Rejection: none.
 
 ### References
@@ -1661,7 +1662,7 @@ Clearing ends every reference into the window formed before it, whatever bound i
 A reference into a window is formed under a bound and is valid only while that bound holds: an element reference under its index being below the length, a range under its end being at most the length, and a page reference while its captured initialized extent stays filled [REF-4].
 An end placement keeps such a reference valid, and an end take or a removal at an index, each the window row itself, ends every such reference formed before it, including one whose bound still holds after it [REF-2].
 A split, the window row that hands a window's elements from an index on to another window, and a call of a user function, or through a function parameter, whose row writes the window's last or filled part [WIN-2] each end every such reference whose bound is not proved in the state after it, the row's result facts or the call's postconditions included [OP-17, CALL-6, DER-1], and end one whose bound is proved there only by REF-2's other invalidations.
-Writing one element is no window row: it is the ordinary assignment [SET-1], whose old value takes the disposition of [WIN-3].
+Writing one element is no window row: it is the ordinary assignment [SET-1], whose old value takes the disposition of [WIN-4].
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [OP-10] at the call, payload the argument's shape and the row's admitted shapes, with a repair [DIAG-5].
 

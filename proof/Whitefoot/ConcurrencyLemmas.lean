@@ -1302,14 +1302,19 @@ inductive LateReaches [Code C P] (c : C) (env : Env) (last : Machine P) : Machin
 those steps alone where the execution goes on, and where it ended the step
 that ended it after them, which `m₁` has without them. A strand may end the
 execution while a later member is ahead of an earlier one, and no step
-follows the end, so the late steps come before it. The orders place the
-effects of the serial part first, so the late steps are taken with every
-order open. -/
+follows the end, so the late steps come before it. That step gives the same
+end and like events with the late steps before it and without them, and the
+machine `m₁` takes it from is one the execution reaches, which `m₁` alone does
+not show: machines that differ in a value the step overwrites lead to the same
+one. The orders place the effects of the serial part first, so the late steps
+are taken with every order open. -/
 def LateAside [Code C P] (c : C) (env : Env) (last m₁ m₂ : Machine P) : Prop :=
   LateReaches c env.unordered last m₁ m₂ ∨
-    ∃ (u₁ u₂ : Machine P) (s : StepSource), LateReaches c env.unordered last u₁ u₂ ∧
+    ∃ (u₁ u₂ : Machine P) (s : StepSource), Reaches c env (Machine.start c) u₁ ∧
+      LateReaches c env.unordered last u₁ u₂ ∧
       stepAt c env u₁ s = some m₁ ∧ stepAt c env.unordered u₂ s = some m₂ ∧
-      m₁.ended.isSome = true ∧ m₂.ended.isSome = true
+      m₁.ended.isSome = true ∧ m₂.ended = m₁.ended ∧
+      EventsAlike (stepEvents u₂ m₂) (stepEvents u₁ m₁)
 
 /-- At `m₁`, no source that concerns a strand that is not late at `last`
 takes a step under `env`. -/
@@ -1333,11 +1338,14 @@ under `env'`, which keeps `env`'s choice at each site and reorders only taken
 members' places in the orders, a serial execution reaches `m₁` from the
 start, late steps give `m₂` (`LateAside`), and `m`'s history comes to `m₂`'s
 by exchanges [HOST-1] allows. `m₂` ends as `m` does, and has the same state of
-every shared object and the same objects held; it holds all `m` holds where
-no strand of `m` owes a step. In the middle of an object's cleanup, also of
-one the end of the execution cut short, no serial execution need do so: the
-member that ends the last handle in order may be another one, which completes
-only once the cleanup is done (`Fixtures/CleanupTransfer.lean`). -/
+every shared object and the same objects held; each member of `m` is one of
+`m₂`, and each end of a shared object's handle in `m₂` is one `m` has of the
+same origin, so no late origin of `m₂` ends one that it does not end in `m`.
+`m₂` holds all `m` holds where no strand of `m` owes a step. In the middle of
+an object's cleanup, also of one the end of the execution cut short, no serial
+execution need do so: the member that ends the last handle in order may be
+another one, which completes only once the cleanup is done
+(`Fixtures/CleanupTransfer.lean`). -/
 structure Rearranged [Code C P] (c : C) (env env' : Env) (m m₁ m₂ : Machine P) : Prop where
   choice : env'.overlap = env.overlap
   reordering : MemberReordering m env env'
@@ -1346,6 +1354,10 @@ structure Rearranged [Code C P] (c : C) (env env' : Env) (m m₁ m₂ : Machine 
   ended : m₂.ended = m.ended
   states : ∀ o, m₂.store.root? (.state o) = m.store.root? (.state o)
   holding : ∀ o, (∃ st ∈ m₂.strands, o ∈ st.holding) ↔ (∃ st ∈ m.strands, o ∈ st.holding)
+  members : ∀ x ∈ m.members, x ∈ m₂.members
+  handleEnds : ∀ e ∈ m₂.trace.toList, ∀ o, e.kind = .handleEnd o →
+    (∃ ob, m₂.obj? o = some ob ∧ ob.kind = .shared) →
+    ∃ e' ∈ m.trace.toList, e'.kind = e.kind ∧ e'.origin = e.origin
   matched : m.OwesNothing → Machine.Matches m₂ m
   hostOrder : HostOrderAdmits m (history m₂.trace) (history m.trace)
 

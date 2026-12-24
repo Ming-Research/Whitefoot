@@ -212,13 +212,13 @@ theorem selecting_key {pre post : List (Ev Ty)} {y : String} {m keys : RPlace Ty
   refine ⟨l, hl, resolved_state hp (RowTail.place_not_state d.toRowRun he hk) hl, d.R.val d.m d.f,
     fun _ _ => rfl, reads_iff.mpr ⟨?_, ?_, selected.holds, known, ?_, ?_⟩⟩
   · exact placed_of (fun mem => paths.known _ mem rfl) paths.knownParts
-  · rintro a id suf rfl
+  · rintro a id suf _ rfl
     exact placed_of paths.suffix paths.suffixParts
   · cases l with
     | path => rfl
-    | cover a id suf =>
+    | cover a id suf _ =>
       obtain ⟨start, map, wf, walked, run, capture⟩ := selected.mapped
-      have typedSuf := bases a id suf rfl
+      have typedSuf := bases a id suf _ rfl
       rw [map] at typedSuf
       have mapped : G.atKey q id = some start := (atKey_other plain.2.1).trans map
       have capture' : walked.matchesCapture suf [q] none = true := capture
