@@ -124,6 +124,7 @@ impl State<'_> {
                 match *step {
                     super::values::Step::Index(index)
                     | super::values::Step::Key(index)
+                    | super::values::Step::Entries(index)
                     | super::values::Step::Page(index)
                     | super::values::Step::Tail(index) => {
                         self.anchors(index, seen, anchors);

@@ -78,7 +78,7 @@ private theorem familyStep (births : MemberBirths) (other : MemberOtherSteps)
         · have result := ordinary C P Q c env J V den T a facts y k st (birth y k) n old taken live
             pos done (stable.1 (birth y k) n pos)
           obtain ⟨t, advance⟩ := result.preserved step'
-          rcases advance with ⟨u, pos'⟩ | ⟨b, ids, wait, incomplete, before, starter, start⟩
+          rcases advance with ⟨u, pos', _⟩ | ⟨b, ids, wait, incomplete, before, starter, start⟩
           · exact ⟨t, pos'.strand, .inl ⟨u, by rw [nextBirth_old old]; exact pos'⟩⟩
           · refine ⟨t, wait.current, .inr ⟨b, ids, n, incomplete, ?_, ?_, ?_, ?_⟩⟩
             · rw [start]; exact wait

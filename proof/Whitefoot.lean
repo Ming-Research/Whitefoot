@@ -284,6 +284,17 @@ import Whitefoot.ConcurrencyProof.HandleOrder
 import Whitefoot.ConcurrencyProof.RaceFree
 import Whitefoot.ConcurrencyProof.Exchange
 import Whitefoot.ConcurrencyProof.SerialLevels
+import Whitefoot.ConcurrencyProof.SerialShared
+import Whitefoot.ConcurrencyProof.SerialJoins
+import Whitefoot.ConcurrencyProof.SerialApart
+import Whitefoot.ConcurrencyProof.SerialOutside
+import Whitefoot.ConcurrencyProof.SerialBelow
+import Whitefoot.ConcurrencyProof.SerialOutsideRow
+import Whitefoot.ConcurrencyProof.SerialLike
+import Whitefoot.ConcurrencyProof.SerialStep
+import Whitefoot.ConcurrencyProof.SerialChildren
+import Whitefoot.ConcurrencyProof.SerialLower
+import Whitefoot.ConcurrencyProof.SerialMember
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
 import Whitefoot.ConcurrencyProof.SerialPending
