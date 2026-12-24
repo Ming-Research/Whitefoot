@@ -495,7 +495,6 @@ theorem acts (h : Beside c env a b p p' u u' n) (ha : act ∈ u.stepActs u' a.co
   have cx := compares h.step hu ha
   have origin := h.first (fun m => m.originOf a.concerns) h.origin
   have counts := h.first (fun m => m.counts (p.originOf a.concerns)) h.counts
-  dsimp only at origin counts
   unfold Compares at cx
   rw [origin, counts] at cx
   obtain ⟨js, jt⟩ := h.joinsApart hu hy
