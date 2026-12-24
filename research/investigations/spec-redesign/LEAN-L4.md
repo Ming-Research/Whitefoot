@@ -16023,8 +16023,9 @@ an attempt is defined.
   a binding or a constant, and the binding a captured subscript is read from is
   live, or is the valid reference a map's key is read through, before the event
   and after the event's earlier accesses. The analysis
-  judges a place's own root and not a subscript's binding, and no place of a
-  guard, so without this the first access of a place, or a guard's read, can be of a dead binding (`guardSubscript` in
+  judges a place's own root and the reference a key is read through, a guard's
+  places included, and not a subscript's binding. Without this the first access
+  of a place, or a guard's read, can be of a dead binding (`guardSubscript` in
   `proof/Fixtures/OwnershipStuckRows.lean`). That no write is of a constant
   follows from `rowsCover` and is not asked again.
 

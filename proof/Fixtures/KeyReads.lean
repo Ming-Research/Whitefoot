@@ -256,11 +256,13 @@ private def attempts (use : Use) (patch : Row Pt → Row Pt) : Option Bool := do
   ([Use.form, .assign].map fun use => attempts use (withReads fun p q k => .read q fun y => .read p fun x => k x y))
   [some false, some false]
 
--- A valid reference holds the key, though no reference is a live owner; the
--- checker does not judge the key of a guard, so this premise alone refuses it.
+-- A valid reference holds the key, though no reference is a live owner. The
+-- checker refuses a guard's key read through an invalid one, and so does the
+-- premise.
 #eval expectEq "a key's reference before and after a write that ends it"
   ([keyed .form 1 3, guarded [(5, "k")], guarded [(5, "k")] [.assign (B "bytes") (.leaf (lit source))]].map fun L =>
-    (rejectionsOf L, programPlacesNamed cells L.pr L.prog)) [([], true), ([], true), ([], false)]
+    (rejectionsOf L, programPlacesNamed cells L.pr L.prog))
+  [([], true), ([], true), (["REF-2 at node 5"], false)]
 
 /-! ## The read of a segment's index -/
 

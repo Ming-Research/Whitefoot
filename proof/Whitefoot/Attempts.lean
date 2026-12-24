@@ -318,8 +318,8 @@ resolved with is read from a binding that holds one then: a live binding or a
 valid reference variable before the event (`AState.readable`), consumed by no
 earlier access of it [OWN-17, REF-2]. Chapter 7's analysis judges a place's
 own root and the reference a map's key is read through, not the binding a
-subscript's value is read from, and no place of a guard. That no write is of
-a constant [CONST-2] is `rowsCover`'s. Part L2's construct table gives a program this form once #762
+subscript's value is read from. That no write is of a constant [CONST-2] is
+`rowsCover`'s. Part L2's construct table gives a program this form once #762
 reads both views of it from one source. -/
 def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   programEvsAll tc pr prog fun _ b c st e =>
