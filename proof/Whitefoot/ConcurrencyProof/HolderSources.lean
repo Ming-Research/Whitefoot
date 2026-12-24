@@ -348,18 +348,5 @@ theorem there_after (t : Turn c env J V den m m' src) (low : m.trace.size ≤ j)
   · exact (create_new t.reach t.step low' hq made).2
   · exact stays t.reach (.step _ _ _ _ t.step (.refl _)) there
 
-/-- An object that had a record before a step and lives after it lived before
-it. -/
-theorem was_live (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
-    (there : m.obj? o ≠ none) (live : m'.liveAt o = true) : m.liveAt o = true := by
-  obtain ⟨ob', found', now⟩ := there_of_live live
-  cases found : m.obj? o with
-  | none => exact absurd found there
-  | some ob =>
-    have after := HandleSteps.recorded reach step found
-    rw [found'] at after
-    obtain rfl := Option.some.inj after
-    exact live_of_there found (HandleSteps.fold_live now)
-
 end HolderOrder
 end Kernel

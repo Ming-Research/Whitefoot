@@ -46,13 +46,6 @@ theorem lists_get {t : EvKind} (h : Lists m n ks) (hk : ks[i]? = some t) :
   obtain ⟨e, he, eq⟩ := Option.map_eq_some_iff.mp hk
   exact ⟨e, (at_append tr i).trans he, eq⟩
 
-/-- An event of a step has an index. -/
-theorem index_of (mem : e ∈ stepEvents m n) : ∃ i, m.trace.size ≤ i ∧ n.trace[i]? = some e := by
-  obtain ⟨i, hi⟩ := List.getElem?_of_mem mem
-  unfold stepEvents at hi
-  rw [List.getElem?_drop, Array.getElem?_toList] at hi
-  exact ⟨m.trace.size + i, Nat.le_add_right _ _, hi⟩
-
 theorem recording (reach : Reaches c env (Machine.start c) m) : m.record = true :=
   (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
 
@@ -330,7 +323,7 @@ theorem sole_holder (reach : Reaches c env (Machine.start c) m) (step : stepAt c
     refine List.mem_map.mp ?_
     rw [kinds]
     exact List.mem_append_right _ (List.mem_append_right _ (HandleSteps.ofWrite_has _ _ _))
-  obtain ⟨l, lowl, hl⟩ := index_of (m := m) (n := n) (by rw [StepCounts.stepEvents_append tr]; exact hd)
+  obtain ⟨l, lowl, hl⟩ := step_index (m := m) (n := n) (by rw [StepCounts.stepEvents_append tr]; exact hd)
   exact ⟨p, l, d, eq, h'.admitted, lowl, hl, kind⟩
 
 end
@@ -698,7 +691,7 @@ theorem claimed_word (reach : Reaches c env (Machine.start c) m) (step : stepAt 
   have after := HandleSteps.recorded reach step found
   have now : ((stepEvents m n).foldl (Obj.after w) ob).live = true := by
     refine HandleSteps.fold_lives (fun e he r kind => ?_) was
-    obtain ⟨j, low, hj⟩ := index_of he
+    obtain ⟨j, low, hj⟩ := step_index he
     obtain ⟨s', x', r', rest, _, eq, look', owes, _⟩ := life_new reach step low hj kind
     cases eq
     obtain rfl : x = x' := Option.some.inj (look.symm.trans look')
@@ -722,7 +715,7 @@ theorem word_next (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
   rcases (HandleSteps.placed reach step o).gain p h with old | ⟨a, mem, writes, covers⟩ | ⟨act, _, eq, _⟩
   · exact old
   · obtain ⟨e, he, kind⟩ := List.mem_map.mp mem
-    obtain ⟨i, low, hi⟩ := index_of he
+    obtain ⟨i, low, hi⟩ := step_index he
     have root' : a.place.root = .word w := (covers_root covers).symm.trans root
     obtain ⟨s, x, earlier, rfl, look, here, seen, _⟩ := HandleOrder.origin (o := w) reach step low hi
       (by rw [kind]; exact access_uses (.inr root'))

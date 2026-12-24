@@ -65,12 +65,6 @@ reaches. -/
 def Receives (u : Machine P) : Prop :=
   ∀ x ∈ u.strands, ∀ i p, Pending.endOfLife i (some p) ∈ x.pending → ∀ o, p.root = .state o → o ∈ x.reach.holding
 
-theorem index (he : e ∈ stepEvents u n) : ∃ j, u.trace.size ≤ j ∧ n.trace[j]? = some e := by
-  obtain ⟨i, hi⟩ := List.getElem?_of_mem he
-  unfold stepEvents at hi
-  rw [List.getElem?_drop, Array.getElem?_toList] at hi
-  exact ⟨_, Nat.le_add_right _ _, hi⟩
-
 /-- Every read of a guard's test is one the statement's object admits. -/
 theorem test_admitted {hs : List ObjId} (T : Test) : ∀ {s : Store} {acc : List Access} {b : Bool}
     {reads : List Access}, evalTest hs T s acc = .ok (b, reads) → (∀ x ∈ acc, x.admitted hs = true) →

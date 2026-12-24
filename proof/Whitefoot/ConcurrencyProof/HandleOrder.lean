@@ -78,6 +78,29 @@ theorem there_of_live (h : m.liveAt o = true) : ∃ ob, m.obj? o = some ob ∧ o
 theorem live_of_there {ob : Obj} (found : m.obj? o = some ob) (live : ob.live = true) :
     m.liveAt o = true := by simp [Machine.liveAt, found, live]
 
+/-- An event of a step has an index, no older than the step. -/
+theorem step_index (mem : e ∈ stepEvents m m') : ∃ i, m.trace.size ≤ i ∧ m'.trace[i]? = some e := by
+  obtain ⟨i, hi⟩ := List.getElem?_of_mem mem
+  unfold stepEvents at hi
+  rw [List.getElem?_drop, Array.getElem?_toList] at hi
+  exact ⟨m.trace.size + i, Nat.le_add_right _ _, hi⟩
+
+/-- An object that had a record before a step and lives after it lived before
+it. -/
+theorem live_before (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
+    (live : m'.liveAt o = true) (there : m.obj? o ≠ none) : m.liveAt o = true := by
+  cases found : m.obj? o with
+  | none => exact absurd found there
+  | some ob =>
+    cases lives : ob.live with
+    | true => exact live_of_there found lives
+    | false =>
+      obtain ⟨ob', later, dead⟩ := OtherStep.deadStays_step reach step o ob found lives
+      obtain ⟨ob'', later', alive⟩ := there_of_live live
+      cases Option.some.inj (later.symm.trans later')
+      rw [dead] at alive
+      cases alive
+
 /-! ## Where a use comes from -/
 
 /-- The source of an event of a step that uses an object. -/

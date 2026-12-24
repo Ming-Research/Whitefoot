@@ -194,7 +194,7 @@ theorem put_settled (t : Turn c env J V den m m' src) (runs : m'.ended = none) (
       cases kl : e.kind with
       | access a =>
         simp only [kl, Bool.and_eq_true, beq_iff_eq] at ok
-        obtain ⟨l, low, hl⟩ := index_of he
+        obtain ⟨l, low, hl⟩ := step_index he
         exact written_settled t lead w low hl kl ok.1 ok.2 fun u => plain p u rfl
       | _ => simp [kl] at ok
     · cases r : p.root with
@@ -260,7 +260,7 @@ theorem taken_comes (uses : StatementUsesOrdered) (t : Turn c env J V den m m' s
       cases kl : e.kind with
       | access a =>
         simp only [kl, Bool.and_eq_true] at ok
-        obtain ⟨l, low, hl⟩ := index_of he
+        obtain ⟨l, low, hl⟩ := step_index he
         have over : p.overlaps a.place = true := by simp [Place.overlaps, ok.2]
         refine lead low hl (use_of_access kl) (fun _ eq => by rw [kl] at eq; cases eq) ?_
         cases r : p.root with
@@ -287,7 +287,7 @@ theorem taken_comes (uses : StatementUsesOrdered) (t : Turn c env J V den m m' s
     obtain ⟨eq, any⟩ := takes
     obtain ⟨e, he, kind⟩ := List.any_eq_true.mp any
     have kind := beq_iff_eq.mp kind
-    obtain ⟨l, low, hl⟩ := index_of he
+    obtain ⟨l, low, hl⟩ := step_index he
     have use : e.kind.isUse = true := by rw [kind]; rfl
     obtain ⟨k, b, hk, strand, _, before⟩ := w
     refine lead low hl use (fun _ eq => by rw [kind] at eq; cases eq) ((before.longer t.pre).to ?_)
@@ -313,7 +313,7 @@ theorem taken_settled (t : Turn c env J V den m m' src) (runs : m'.ended = none)
     simp only [Machine.puts, Bool.or_eq_true] at puts'
     rcases puts' with acc | root
     · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp acc
-      obtain ⟨l, low, hl⟩ := index_of he
+      obtain ⟨l, low, hl⟩ := step_index he
       cases kl : e.kind with
       | access a => exact ⟨l, e, low, hl, by rw [kl]; rfl, fun _ eq => by rw [kl] at eq; cases eq⟩
       | _ => simp [kl] at ok
@@ -340,7 +340,7 @@ theorem taken_settled (t : Turn c env J V den m m' src) (runs : m'.ended = none)
     simp only [Machine.puts, Bool.and_eq_true, beq_iff_eq] at puts
     obtain ⟨e, he, kind⟩ := List.any_eq_true.mp puts.2
     have kind := beq_iff_eq.mp kind
-    obtain ⟨l, low, hl⟩ := index_of he
+    obtain ⟨l, low, hl⟩ := step_index he
     exact ⟨l, e, low, hl, by rw [kind]; rfl, fun _ eq => by rw [kind] at eq; cases eq⟩
   | status => simp [Machine.heldAt, runs] at held
 
@@ -367,7 +367,7 @@ theorem taken_kept (t : Turn c env J V den m m' src) (runs : m'.ended = none) (w
     obtain ⟨d, hd, ends⟩ := HandleSteps.take_fewer t.reach t.step (t.before.counted m ⟨t.reach, .refl _⟩)
       (t.faithful.counted m' ⟨t.next, .refl _⟩) was live h held takes kept
       fun a => Bool.eq_false_iff.mpr fun b => put ⟨h, a, plain, b⟩
-    obtain ⟨q, low, hq⟩ := index_of hd
+    obtain ⟨q, low, hq⟩ := step_index hd
     refine .inr ?_
     rcases w with ⟨k, ⟨lowk, b, hk, use, other, _⟩, w⟩ | ⟨_, _, all⟩
     · obtain ⟨r, b', lt, hr, kind⟩ := ending_last t.reach t.step lowk hk other low hq ends
@@ -443,7 +443,7 @@ theorem creations_settled (uses : StatementUsesOrdered) (g : Good c env J V den 
       · have hi' := (getElem?_of_prefix t.pre old).symm.trans hi
         have there := create_old before hi' made
         have past := ih (g.back before (.step _ _ _ _ step (.refl _))) t.running o
-          (was_live before step there live) i e first hi' made
+          (live_before before step live there) i e first hi' made
         by_cases kept : x.heldAt o h = true
         · exact settled_next t (past h kept)
         have puts := (HandleSteps.holders_gain before step h held).resolve_left kept
@@ -463,7 +463,7 @@ theorem creations_settled (uses : StatementUsesOrdered) (g : Good c env J V den 
         · obtain ⟨d, hd, kind⟩ := HandleSteps.put_makes before step (t.before.counted x ⟨before, .refl _⟩)
             (t.faithful.counted y ⟨t.next, .refl _⟩) live h held puts
             fun h' a => Bool.eq_false_iff.mpr fun b => some' ⟨h', a, b⟩
-          obtain ⟨l, low, hl⟩ := index_of hd
+          obtain ⟨l, low, hl⟩ := step_index hd
           rcases kind with kd | kd
           · exact absurd (create_new before step low hl kd).1 there
           · have using' : d.kind.usesObject o = true := by
@@ -512,7 +512,7 @@ theorem released_after (g : Good c env J V den m') (t : Turn c env J V den m m' 
   have start := on.before.tail on.step
   have on' := StepOn.next on t.step
   have there : m.obj? u ≠ none := by
-    obtain ⟨j, lowj, hj⟩ := index_of mem
+    obtain ⟨j, lowj, hj⟩ := step_index mem
     exact stays start on.after (there_after T lowj hj using')
   obtain ⟨q, d, less, hq, strand, ⟨lowq, made⟩ | ⟨⟨b, ends⟩, _⟩⟩ := frozen_access t low hl kl writes root
   · exact absurd (create_new t.reach t.step lowq hq made).1 there
@@ -552,7 +552,7 @@ theorem first_kept (t : Turn c env J V den m m' src) (runs : m'.ended = none) (l
   · rcases holder live with ⟨h, held, plain, w⟩ | ⟨q, d, lowq, hq, ends⟩
     · rcases HandleSteps.holders_lose t.reach t.step h held with still | takes
       · exact .inl ⟨h, still, plain, w i lead⟩
-      · exact taken_kept t runs (was_live t.reach t.step there live) live held plain takes
+      · exact taken_kept t runs (live_before t.reach t.step live there) live held plain takes
           (.inl ⟨i, lead, .inl rfl⟩)
     · obtain ⟨lowi, b, hi, use, other, _⟩ := lead
       obtain ⟨r, d', lt, hr, kind⟩ := ending_last t.reach t.step lowi hi other lowq hq ends
@@ -567,7 +567,7 @@ theorem uses_kept (uses : StatementUsesOrdered) : ∀ (N : Nat) (m : Machine P),
     intro m g less runs o live m₀ m₁ s i on ⟨u, mem, using'⟩ lead
     have start := on.before.tail on.step
     have T := (g.back start on.after).turn on.before on.step
-    obtain ⟨j, lowj, hj⟩ := index_of mem
+    obtain ⟨j, lowj, hj⟩ := step_index mem
     have there := there_after T lowj hj using'
     refine reaches_invariant (fun x : Machine P => Reaches c env x m → x.ended = none → x.liveAt o = true →
       Kept c env x o i) ?_ ?_ on.after (.refl _) runs live
@@ -577,7 +577,7 @@ theorem uses_kept (uses : StatementUsesOrdered) : ∀ (N : Nat) (m : Machine P),
       have begin' := Lineage.append start path
       have gy := g.back (begin'.tail step) rest
       have t := gy.turn begin' step
-      have was := was_live begin' step (stays start path there) live
+      have was := live_before begin' step live (stays start path there)
       rcases ih' (.step _ _ _ _ step rest) t.running was with ⟨h, held, plain, w⟩ | ⟨k, e, hk, kind, before⟩
       · rcases HandleSteps.holders_lose begin' step h held with still | takes
         · exact .inl ⟨h, still, plain, seen_next t w⟩
