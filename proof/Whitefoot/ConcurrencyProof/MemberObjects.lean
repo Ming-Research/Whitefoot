@@ -254,9 +254,9 @@ theorem objectUse (moves : HandlesMove) (reach : Reaches c env (Machine.start c)
     obtain rfl := named rfl
     exact .made rfl fresh there
   | effect mode =>
-    obtain rfl := named rfl
-    have holds : HeldLive.Holds x _ := .inr (by rw [mode]; simp [Mode.begun])
-    exact .statement (.inl rfl) look holds (heldCounted counted (all x mem _ holds) mem holds)
+    have eq := named rfl
+    have holds : HeldLive.Holds x o := .inr (by rw [mode, eq]; simp [Mode.begun])
+    exact .statement (.inl (by rw [eq])) look holds (heldCounted counted (all x mem o holds) mem holds)
   | complete held =>
     obtain rfl := named rfl
     exact .statement (.inr rfl) look (.inl held) (heldCounted counted (all x mem _ (.inl held)) mem (.inl held))
