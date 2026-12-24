@@ -1,5 +1,6 @@
 mod acceptance;
 mod behavior;
+mod boundary_names;
 mod cleanup;
 mod contract_reads;
 mod control;
