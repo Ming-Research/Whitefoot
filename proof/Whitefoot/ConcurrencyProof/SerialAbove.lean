@@ -6,12 +6,11 @@ import Whitefoot.ConcurrencyProof.LaunchAccesses
 # A step below, from the level above
 
 A step of the level below is taken by a strand that has a strand above to take
-it. Outside every open site that is the same strand (`Mover.ofBelow`): what its
+it. Outside every open site that is the same strand (`ofBelow`): what its
 step uses is outside the sites' regions, so the store above holds the same
 there and the strand takes the same step above (`strandAbove`, `hostAbove`).
 The starter of an open site runs for the first member that has not completed,
-which is not late (`first_early`), waits for nothing and has its starter's
-ordered effects (`runner_moves`).
+which is not late (`first_early`) and waits for nothing (`member_runs`).
 
 No strand is stuck where the choice is faithful (`ChoiceFaithful`), so what is
 left to exclude is a strand that waits, is exhausted or has not its turn
@@ -204,7 +203,7 @@ theorem rowAbove (h : Mover c env J T L m n os x) (hy : m.strand? x.id = some y)
   obtain ⟨above, run, actsM, actsN, keep⟩ :=
     FrameReads.rowAlike _ low fun a ha => (outside_reads h.holds (away a ha)).symm
   exact ⟨above, by rw [← reachSame bare]; exact run, low,
-    fun r off => (keep ⟨r, []⟩ (outside_reads h.holds off).symm).get, ⟨actsN, actsM⟩, named⟩
+    fun r off => (keep ⟨r, []⟩ (outside_reads (p := ⟨r, []⟩) h.holds off).symm).get, ⟨actsN, actsM⟩, named⟩
 
 /-- An object held above is held below by the strand with the same id. -/
 theorem held_below (b : Between c env J T L m n u os) (mem : w ∈ u.strands) {i : ObjId} (held : i ∈ w.holding) :
@@ -389,9 +388,9 @@ theorem hostAbove (h : Mover c env J T L m n os x) (step : stepAt c (env.below L
 
 /-! ## A strand below and the one above -/
 
-/-- A strand that has not completed and is no member of a site of the level is
-under no member of an open one. -/
-theorem not_under (b : Between c env J T L m n u os) (look : u.strand? x.id = some x) (lx : x.completed = false)
+/-- A strand that is no member of a site of the level is under no member of an
+open one. -/
+theorem not_under (b : Between c env J T L m n u os) (look : u.strand? x.id = some x)
     (none : u.levelMember L x.id = false) (ho : o ∈ os) (hz : z ∈ o.ids) : ¬ z <+: x.id := by
   intro pre
   obtain ⟨st, w, _⟩ := b.waiter ho
@@ -437,7 +436,7 @@ theorem ofBelow (faithful : ChoiceFaithful (P := P) c env J T) (pair : LevelPair
   have lx : x.completed = false := (completedSame same).symm.trans ly
   have none' : n.levelMember L x.id = false := by rw [idx]; exact none
   refine ⟨x, idx, faithful, pair, sites, holds, live, gx, lx, fun o ho => ⟨fun e => free o ho (e.symm.trans idx),
-    fun z hz => not_under b gx lx none' ho hz⟩, ?_, ?_⟩
+    fun z hz => not_under b gx none' ho hz⟩, ?_, ?_⟩
   · rintro js cells next mode pending j hj ⟨t, ht, lt⟩
     have clear := idle js cells next ((modeSame same).trans mode) ((pendingSame same).trans pending) j hj
     cases l : n.levelMember L j with
@@ -454,7 +453,7 @@ theorem ofBelow (faithful : ChoiceFaithful (P := P) c env J T) (pair : LevelPair
     rw [originSame same]
     refine b.late_below late fun z k taken level pre => ?_
     obtain ⟨o', ho', listed, sub, _⟩ := b.under gx lx taken level pre
-    exact not_under b gx lx none' ho' listed sub
+    exact not_under b gx none' ho' listed sub
 
 /-! ## The member that runs -/
 
