@@ -53,10 +53,10 @@ theorem secondCase_calls :
 theorem secondCase_lengths : LookupLengthsRead secondCaseSource functions = true := by
   decide +kernel
 
-/-- So the two views of `fill` agree. -/
-theorem fill_agrees (bound : List (String × Owned)) : ∀ f ∈ secondCaseSource.fns, ∀ b,
-    boundaryOf functions f.name = some b → ∃ sig, (secondCaseStateParams secondCaseSource).entry f = some sig ∧
-      CallViewsAgree f.name sig tyOf b := fun f hf b hb =>
+/-- So the two views of each function agree. -/
+theorem functions_agree (bound : List (String × Owned)) {f : SourceFn} (hf : f ∈ secondCaseSource.fns)
+    {b : Boundary MT RelClause} (hb : boundaryOf functions f.name = some b) :
+    ∃ sig, (secondCaseStateParams secondCaseSource).entry f = some sig ∧ CallViewsAgree f.name sig tyOf b :=
   let ⟨sig, he, agrees, _⟩ := stateCallsAgree (secondCaseReadingTrue bound) secondCase_calls hf hb
   ⟨sig, he, agrees⟩
 
@@ -81,6 +81,9 @@ def unmet {σ : StateSetting} {T K : Type} [ContractReads K] [DecidableEq σ.Ty]
   (if ((readFn d).refParams.all fun x =>
       samePaths ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true then [] else ["contract"])
 
+local instance (d : TypeDecls) : DecidableEq (sourceStateSettingOf d).Ty :=
+  inferInstanceAs (DecidableEq Whitefoot.Ty)
+
 /-- What a boundary of the function `name` of a program does not meet, and
 whether `callReading` refuses the program with the boundary: none where the
 text does not read. `carried` gives the types' invariants, which the fixture's
@@ -89,15 +92,13 @@ def judged {T K : Type} [ContractReads K] (text name : String) (tyOf : T → Whi
     (carried : List (Whitefoot.Ty × String × Stated) := []) : Option (List String × Bool) :=
   (DeclaredPlaces.treeOf text).bind fun tree =>
     let decls := { typeDeclsOf tree with invariants := carried }
-    let σ := sourceStateSettingOf decls
     let src := readSource tree
-    let sp : SourceStateParams σ := sourceParams src (fnInfos tree src decls) decls
-    haveI : DecidableEq σ.Ty := inferInstanceAs (DecidableEq Whitefoot.Ty)
+    let sp := sourceParams src (fnInfos tree src decls) decls
+    let toSetting : T → (sourceStateSettingOf decls).Ty := tyOf
     (src.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == name).bind fun d =>
       (sp.entry (readFn d)).map fun sig =>
         let one : Source := { src with decls := [d], fns := [readFn d] }
-        (unmet d sig (fun t : T => (tyOf t : σ.Ty)) b,
-          callReading one sp (fun t : T => (tyOf t : σ.Ty)) [{ name, boundary := b, body := none }])
+        (unmet d sig toSetting b, callReading one sp toSetting [{ name, boundary := b, body := none }])
 
 /-! ### The view that leaves out a write
 
@@ -116,12 +117,12 @@ open CallViews.DroppedWrite in
 
 /-! ### A mode, a clause's read and an invariant's read
 
-`raise` requires a bound of its array's element `i`, and its other parameter
+`lower` requires a bound of its array's element `i`, and its other parameter
 is of a type that carries `g.level <= g.top`. -/
 
 def text : String := DeclaredPlaces.program
   ("struct Gauge {\n  level: u64;\n  top: u64;\n  invariant under(g): g.level <= g.top;\n}\n\n" ++
-    "fn raise(a: &Array<u64, 4>, g: &Gauge, i: u64) -> made: u64 reads(a), writes(g.level) contract {\n" ++
+    "fn lower(a: &Array<u64, 4>, g: &Gauge, i: u64) -> made: u64 reads(a), writes(g.level) contract {\n" ++
     "  requires i < 4_u64;\n  requires a^[i] <= 9_u64;\n} {\n  set g^.level = 0_u64;\n  return a^[i];\n}\n\n") []
 
 def gauge : Whitefoot.Ty := .named ["Gauge"]
@@ -137,24 +138,25 @@ def promise (s : Stated) : RelClause := { requirement := false, stated := s, res
 /-- The clause `a^[i] <= 9`, or one of another element. -/
 def below (i : Term) : Stated := .rel (.cmp .le (.index (.deref (.name "a")) i) (.lit 64 false 9))
 
-/-- `raise`'s boundary, with the clauses given and `a` passed as `mode`. -/
-def raise (requires ensures : List RelClause) (mode : PassMode := .ref) : Boundary Whitefoot.Ty RelClause :=
+/-- `lower`'s boundary, with the clauses given and `a` passed as `mode`. -/
+def lower (reqs posts : List RelClause) (mode : PassMode := .ref) : Boundary Whitefoot.Ty RelClause :=
   { params := [⟨"a", mode, .array .u64 4⟩, ⟨"g", .ref, gauge⟩, ⟨"i", .owned, .int .u64⟩], results := [.int .u64],
-    row := [⟨.reads, "a", []⟩, ⟨.writes, "g", [.field "level"]⟩], waits := false, requires, ensures, supplied := false }
+    row := [⟨.reads, "a", []⟩, ⟨.writes, "g", [.field "level"]⟩], waits := false,
+    requires := reqs, ensures := posts, supplied := false }
 
 /-- What the declaration writes, and what the type of `g` carries. -/
-def requires : List RelClause := [requirement (below (.name "i")), requirement (under (.deref (.name "g")))]
-def ensures : List RelClause := [promise (under (.deref (.name "g")))]
+def owed : List RelClause := [requirement (below (.name "i")), requirement (under (.deref (.name "g")))]
+def given : List RelClause := [promise (under (.deref (.name "g")))]
 
-#guard judged text "raise" id (raise requires ensures) carried == some ([], true)
-#guard judged text "raise" id (raise requires ensures .rangeRef) carried == some (["modes"], false)
-#guard judged text "raise" id (raise requires ensures .owned) carried == some (["modes"], false)
+#guard judged text "lower" id (lower owed given) carried == some ([], true)
+#guard judged text "lower" id (lower owed given .rangeRef) carried == some (["modes"], false)
+#guard judged text "lower" id (lower owed given .owned) carried == some (["modes"], false)
 -- The clause's read at another element.
-#guard judged text "raise" id
-  (raise [requirement (below (.lit 64 false 0)), requirement (under (.deref (.name "g")))] ensures) carried ==
+#guard judged text "lower" id
+  (lower [requirement (below (.lit 64 false 0)), requirement (under (.deref (.name "g")))] given) carried ==
     some (["contract"], false)
 -- The clauses the declaration writes alone: no invariant's read is there.
-#guard judged text "raise" id (raise [requirement (below (.name "i"))] []) carried == some (["contract"], false)
+#guard judged text "lower" id (lower [requirement (below (.name "i"))] []) carried == some (["contract"], false)
 
 end Altered
 
