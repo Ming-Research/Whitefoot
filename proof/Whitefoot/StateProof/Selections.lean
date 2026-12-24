@@ -1492,7 +1492,7 @@ theorem placesApart_index : ∀ {es : List Place} {i j : Nat} {e f q : Place}, p
         have hpf : p = f := by simpa using hj
         subst hpf
         exact (apart (k := i) (by simpa using hi) hf he).elim
-      | succ j => rw [placesApart_index h2 (by simpa using hi) (by simpa using hj) he hf]
+      | succ j => exact congrArg (· + 1) (placesApart_index h2 (by simpa using hi) (by simpa using hj) he hf)
 
 /-- The address of a reference's own place, where the version has a part. -/
 theorem placeAddress_whole {src : RangeSource} {idx : String → Option Int} {base : Option Place}
@@ -1876,7 +1876,7 @@ theorem whole_slots {t s : State σ} {v : SValuation} {entry S : Store} {root ve
   rw [hV] at hU
   cases hU
   intro i q hq
-  have hP : (projectRange S es).at? [i] = ownedAt S q := by rw [projectRange_get, hq]; rfl
+  have hP : (projectRange S fs).at? [i] = ownedAt S q := by rw [projectRange_get, hq]; rfl
   rcases hag with rfl | ⟨hwf, hag⟩
   · exact hP
   · rcases hread with hwh | hread
@@ -1888,13 +1888,13 @@ theorem whole_slots {t s : State σ} {v : SValuation} {entry S : Store} {root ve
       rw [observe_elements _ [] baseTy el _ hel, observe_elements _ [] baseTy el _ hel] at h1
       have hlen := congrArg List.length h1
       simp only [List.length_map, List.length_range] at hlen
-      have hlt : i < (projectRange S es).partCount := by
+      have hlt : i < (projectRange S fs).partCount := by
         rw [projectRange_count]
-        rcases Nat.lt_or_ge i es.length with h | h
+        rcases Nat.lt_or_ge i fs.length with h | h
         · exact h
         · rw [List.getElem?_eq_none h] at hq
           cases hq
-      have hlt' : i < V.partCount := by omega
+      have hlt' : i < U.partCount := by omega
       have hg := congrArg (fun l => (l[i]?).map ObservedPart.value) h1
       simp only [List.getElem?_map, List.getElem?_range hlt, List.getElem?_range hlt', Option.map_some,
         Option.some.injEq] at hg
@@ -2606,7 +2606,7 @@ theorem saved_place {t s : State σ} {v : SValuation} {entry S : Store} {root ve
       subst hlt
       rw [he'] at hei
       cases hei
-      have hpath : e'.path ++ r' ++ m = e'.path ++ tail := congrArg Place.path hq
+      have hpath : e.path ++ r' ++ m = e.path ++ tail := congrArg Place.path hq
       rw [List.append_assoc] at hpath
       have htail := List.append_cancel_left hpath
       rw [at_cons, hc, ← htail]
@@ -2674,9 +2674,10 @@ theorem LegSource.projected {t s : State σ} {v : SValuation} {entry S : Store} 
       obtain ⟨u0, hu0, hat0⟩ := Option.bind_eq_some_iff.1 ((ownedAt_suffix S q0 k).symm.trans hu)
       obtain ⟨V, r, ty', hV, hb, _, hat⟩ := hs.at_place hw h0 hread hproj hk0.selected hu0
       rw [hV]
-      subst hb
+      have hroot : q0.root = hs.p.root := congrArg Place.root hb
+      have hpath : q0.path = hs.p.path ++ r := congrArg Place.path hb
       refine range_below (r := r ++ k) rfl ?_ hu ?_ fun q hq => (hin q hq).1
-      · rw [List.append_assoc]
+      · rw [hroot, hpath, List.append_assoc]
       · rw [rel_at?_append, hat]
         exact hat0
     | some c =>
@@ -3313,7 +3314,7 @@ theorem mapSelections_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFor
       have hval : ∀ b es ks, h = .range b es ks → Holds1 s v (l2.1.unused ("length " ++ ref))
           (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) := fun b es ks he =>
         extent_value hw hh hgs (by rw [hcan, hcap, he]) (hlen b es ks he)
-      refine ⟨?_, fun hp => by rw [hnp] at hp; cases hp, fun b es ks he _ => ⟨_, rfl, ?_, hval b es ks he⟩⟩
+      refine ⟨?_, fun hp => (by rw [hnp] at hp; cases hp), fun b es ks he _ => ⟨_, rfl, ?_, hval b es ks he⟩⟩
       · obtain ⟨b, es, ks, he⟩ := hkind.1 hnp
         exact addValue_facts_typed (hval b es ks he)
       · apply has_of_mem (n := ⟨_, .val (.extent (l2.1.canon ref)), σ.int 64 false⟩)
