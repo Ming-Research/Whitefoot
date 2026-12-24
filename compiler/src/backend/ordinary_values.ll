@@ -1240,6 +1240,14 @@ entry:
   ret i64 %freed
 }
 
+declare i64 @wf__body_release_reserve_of_map(ptr, ptr)
+
+define i64 @wf_std.process.release_map_reserve.map(ptr %map, ptr %meter) align 64 {
+entry:
+  %freed = call i64 @wf__body_release_reserve_of_map(ptr %map, ptr %meter)
+  ret i64 %freed
+}
+
 declare void @wf__body_open_files_limit(ptr, ptr)
 
 define void @wf_std.process.open_files_limit(ptr %result, ptr %factory) align 64 {

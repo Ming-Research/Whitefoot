@@ -183,7 +183,7 @@ is passed to. -/
 def namedArgs (g : SourceFn) (kids : List Tree) : List (String × Tree) :=
   ((callArgs kids).zip g.params).map fun ((n, a), p) => (n.getD p, a)
 
--- spec PAR-1 30bd25c0c84f5be6
+-- spec PAR-1 6fac68b2e90805a0
 /-- The reads of the key sets on which the references passed to a call's
 reference parameters depend [PRE-1]: none for a borrow of a binding with no
 step, which selects no entry of a map, and for any other argument a read with
@@ -433,7 +433,7 @@ def sitesOf (prm : RowParams) (src : Source) : List SourceSite :=
 /-! ## The code with its sites -/
 
 /-- Phase after the call of an overlap member, which is no phase of the
-source's own rows: those are 0 to 9 and `afterPartMove`. The member returns
+source's own rows: those are 0 to 9 and `afterPartMove` to 14. The member returns
 to the machine, which resumes the site only after all the members have
 returned. -/
 def memberReturnPhase : Nat := 10

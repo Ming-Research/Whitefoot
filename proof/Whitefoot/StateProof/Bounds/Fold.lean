@@ -30,9 +30,9 @@ variable {σ : StateSetting}
 theorem join_eq {j : String} {fork : State σ} {inputs : List (State σ)} {i : Nat} {first : State σ}
     {rest : List (Nat × State σ)} (hl : liveInputs σ inputs = (i, first) :: rest)
     (hne : (joinRemaining σ inputs).isEmpty = false) :
-    join σ j fork inputs = joinBounds σ j fork (joinRemaining σ inputs) (placesOf j fork inputs first).2.1
+    joinWhole σ j fork inputs = joinBounds σ j fork (joinRemaining σ inputs) (placesOf j fork inputs first).2.1
       (placesOf j fork inputs first).2.2 (placesOf j fork inputs first).1 := by
-  simp only [Kernel.join, placesOf, versionsOf, hl, hne, Bool.false_eq_true, ↓reduceIte]
+  simp only [Kernel.joinWhole, placesOf, versionsOf, hl, hne, Bool.false_eq_true, ↓reduceIte]
 
 /-! ## The inputs the basis keeps -/
 
@@ -501,12 +501,12 @@ theorem nodup_erase {α : Type} [BEq α] [LawfulBEq α] : ∀ (n : Nat) (l : Lis
       simp only [List.length_cons] at h
       omega
 
-theorem measuredPlaces_mem {rem : List (Nat × State σ)} {r : String} {x : SPath × String}
-    (h : x ∈ measuredPlaces rem r) :
+theorem measuredPlaces_mem {rem : List (Nat × State σ)} {r : String} {ty : σ.Ty} {x : SPath × String}
+    (h : x ∈ measuredPlaces rem r ty) :
     ∃ i s u, (i, s) ∈ rem ∧ s.rootVer r = some u ∧ x ∈ s.measuresOfVer u := by
   unfold measuredPlaces at h
-  rw [List.mem_eraseDups, List.mem_flatMap] at h
-  obtain ⟨⟨i, s⟩, hs, hx⟩ := h
+  rw [List.mem_eraseDups, List.mem_filter, List.mem_flatMap] at h
+  obtain ⟨⟨⟨i, s⟩, hs, hx⟩, _⟩ := h
   dsimp only at hx
   cases hu : s.rootVer r with
   | none => rw [hu] at hx; cases hx
@@ -537,10 +537,10 @@ theorem places_fold {j : String} {fork : State σ} {rem : List (Nat × State σ)
       | some ty =>
         rw [ht] at hle1
         dsimp only at hle1 ⊢
-        have hle2 := (grown_placed (grown_measurePlace j fork rem r) (measuredPlaces rem r)
+        have hle2 := (grown_placed (grown_measurePlace j fork rem r) (measuredPlaces rem r ty)
           (bindingPlace j fork rem (st, bs, barred) r ty)).below hle1
         have h1 := bindingPlace_recorded h hg hr ty barred (hD (r, ver) List.mem_cons_self (r, none) rfl) hrec hle2
-        have h2 := measurePlaces_recorded h laws hr (measuredPlaces rem r)
+        have h2 := measurePlaces_recorded h laws hr (measuredPlaces rem r ty)
           (bindingPlace j fork rem (st, bs, barred) r ty) _
           (nodup_erase _ _ (Nat.le_refl _)) (fun x hx => measuredPlaces_mem hx) (by
             intro x _ hd

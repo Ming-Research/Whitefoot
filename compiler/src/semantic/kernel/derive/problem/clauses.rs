@@ -20,20 +20,25 @@
 //! unsupported. Leaving a clause out would also leave its instances out of
 //! the structural ceilings.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
+use super::super::super::number::Num;
 use super::super::super::relation::{
-    Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Relation, Root, Step as ReadStep,
+    Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
+    Relation, Root, Shared, Step as ReadStep,
 };
 use super::super::super::state::facts::{ClauseRoots, Instance};
+use super::super::super::state::fixed_measure;
 use super::super::super::state::values::{Node, Step, ValueId};
 use super::super::super::state::{Point, StateFailure};
-use super::super::instances::{Clause, Conclusion, Key, Reads, SelectionKey, Template, TemplateLiteral};
-use super::super::search::Problem;
+#[cfg(test)]
+use super::super::super::tallies::{self, Tally};
+use super::super::instances::{
+    Clause, Conclusion, Key, Reads, SelectionKey, Template, TemplateLiteral,
+};
 use super::super::literal::{Lin, Literal, Rel};
-use super::super::super::number::Num;
+use super::super::search::Problem;
 use super::{AtomKey, Former, Guards};
-use super::super::super::state::fixed_measure;
 use crate::semantic::model::{CheckedMeasure, MeasureCell};
 
 /// The clauses step 1 instantiates, and the instances the facts state at
@@ -195,6 +200,7 @@ impl Former<'_, '_> {
         roots: &ClauseRoots,
         check: &ReadCheck<Read>,
     ) -> Result<Option<Clause>, StateFailure> {
+        self.clause_offsets.clear();
         let mut goal = match prefix {
             Some((clause, scope)) => {
                 let Some(goal) = self.prefix(clause, at, roots, scope)? else { return Ok(None) };
@@ -224,6 +230,7 @@ impl Former<'_, '_> {
         roots: &ClauseRoots,
         for_repetition: bool,
     ) -> Result<Option<Clause>, StateFailure> {
+        self.clause_offsets.clear();
         let Some(mut formed) = self.prefix(clause, at, roots, clause.binders.len())? else {
             return Ok(None);
         };
@@ -408,17 +415,27 @@ impl Former<'_, '_> {
         position: usize,
         condition: ReadCondition,
     ) -> Result<Option<TemplateLiteral>, StateFailure> {
-        let prefix = || Read { steps: read.steps[..position].to_vec(), ..read.clone() };
+        let prefix = || Read {
+            steps: read.steps[..position].to_vec(),
+            ..read.clone()
+        };
         let literal = match (&read.steps[position], condition) {
             (ReadStep::Index(offset), ReadCondition::Nonnegative) => {
-                let Some(subscript) = self.linear(at, roots, offset)? else { return Ok(None) };
+                let Some(subscript) = self.subscript(at, roots, offset)? else {
+                    return Ok(None);
+                };
                 let mut lin = Template::constant(Num::ZERO);
                 add_scaled(&mut lin, &subscript, &Num::from(-1));
                 TemplateLiteral { lin, rel: Rel::Le }
             }
             (ReadStep::Index(offset), ReadCondition::BelowLength) => {
-                let Some(length) = self.length(at, roots, prefix())? else { return Ok(None) };
-                let Some(mut lin) = self.linear(at, roots, offset)? else { return Ok(None) };
+                let Some(length) = self.length(at, roots, prefix())? else {
+                    return Ok(None);
+                };
+                let Some(subscript) = self.subscript(at, roots, offset)? else {
+                    return Ok(None);
+                };
+                let mut lin = Template::clone(&subscript);
                 add_scaled(&mut lin, &length, &Num::from(-1));
                 lin.constant = lin.constant.plus(&Num::ONE);
                 TemplateLiteral { lin, rel: Rel::Le }
@@ -471,12 +488,30 @@ impl Former<'_, '_> {
     fn linear(&mut self, at: Point, roots: &ClauseRoots, linear: &Linear<Read>) -> Result<Option<Template>, StateFailure> {
         let mut template = Template::constant(linear.constant.clone());
         for (read, coefficient) in &linear.terms {
+            #[cfg(test)]
+            tallies::add(Tally::Term);
             let Some(term) = self.read(at, roots, read)? else {
                 return Ok(None);
             };
             add_scaled(&mut template, &term, coefficient);
         }
         Ok(Some(template))
+    }
+
+    /// [`Self::linear`] of a subscript, formed once in the clause however
+    /// many reads hold it.
+    fn subscript(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        offset: &Shared<Linear<Read>>,
+    ) -> Result<Option<Shared<Template>>, StateFailure> {
+        if let Some(formed) = self.clause_offsets.get(&offset.address()) {
+            return Ok(formed.clone());
+        }
+        let formed = self.linear(at, roots, offset)?.map(Shared::new);
+        self.clause_offsets.insert(offset.address(), formed.clone());
+        Ok(formed)
     }
 
     /// One read of a clause over the problem's atoms: a bound variable, a
@@ -504,7 +539,7 @@ impl Former<'_, '_> {
         let mut subscripts = Vec::new();
         for step in &read.steps {
             if let ReadStep::Index(offset) = step {
-                let Some(subscript) = self.linear(at, roots, offset)? else {
+                let Some(subscript) = self.subscript(at, roots, offset)? else {
                     return Ok(None);
                 };
                 subscripts.push(subscript);
@@ -577,11 +612,13 @@ impl Former<'_, '_> {
                     continue;
                 }
                 // It names no read, and a problem that opens it is over the
-                // atoms' ceiling [DER-2].
+                // atoms' ceiling [DER-2]. It varies where what it is formed
+                // of does.
                 Node::OverCeiling(unread) => {
                     for path in unread.paths() {
                         varies |= self.places_in(path, &places)?;
                     }
+                    pending.extend_from_slice(unread.values());
                     continue;
                 }
                 _ => {}
@@ -773,23 +810,39 @@ fn literal_template(literal: &Literal) -> TemplateLiteral {
 
 /// Whether `linear` reads a bound variable, in a term or below one.
 fn names_bound(linear: &Linear<Read>) -> bool {
-    linear.terms.iter().any(|(read, _)| read_names_bound(read))
+    linear_names_bound(linear, &mut HashSet::new())
 }
 
-fn read_names_bound(read: &Read) -> bool {
-    matches!(read.root, Root::Bound(_))
-        || matches!(&read.root, Root::Apply(application) if application.operands.iter().any(names_bound))
-        || read
-            .steps
+/// [`names_bound`], where `walked` holds the shared values already found to
+/// read none.
+fn linear_names_bound(linear: &Linear<Read>, walked: &mut HashSet<usize>) -> bool {
+    linear
+        .terms
+        .iter()
+        .any(|(read, _)| read_names_bound(read, walked))
+}
+
+fn read_names_bound(read: &Read, walked: &mut HashSet<usize>) -> bool {
+    if matches!(read.root, Root::Bound(_)) {
+        return true;
+    }
+    if let Root::Apply(application) = &read.root
+        && walked.insert(application.address())
+        && application
+            .operands
             .iter()
-            .any(|step| matches!(step, ReadStep::Index(offset) if names_bound(offset)))
+            .any(|operand| linear_names_bound(operand, walked))
+    {
+        return true;
+    }
+    read.steps.iter().any(|step| {
+        matches!(step, ReadStep::Index(offset) if walked.insert(offset.address()) && linear_names_bound(offset, walked))
+    })
 }
 
 /// Each read `linear` names, the reads of their subscripts after them.
 fn linear_reads(linear: &Linear<Read>, reads: &mut Vec<Read>) {
-    for (read, _) in &linear.terms {
-        read_reads(read, reads);
-    }
+    linear_reads_in(linear, reads, &mut HashSet::new());
 }
 
 /// Each read `relation` names, the reads of their subscripts after them.
@@ -820,18 +873,36 @@ fn relation_reads(relation: &Relation<Read>, reads: &mut Vec<Read>) {
     }
 }
 
+/// `read`, then each read one of its subscripts or its root's operands
+/// names, those below a shared value the first time it is met.
 fn read_reads(read: &Read, reads: &mut Vec<Read>) {
+    read_reads_in(read, reads, &mut HashSet::new());
+}
+
+fn linear_reads_in(linear: &Linear<Read>, reads: &mut Vec<Read>, walked: &mut HashSet<usize>) {
+    for (read, _) in &linear.terms {
+        #[cfg(test)]
+        tallies::add(Tally::Walk);
+        read_reads_in(read, reads, walked);
+    }
+}
+
+fn read_reads_in(read: &Read, reads: &mut Vec<Read>, walked: &mut HashSet<usize>) {
     if !reads.contains(read) {
         reads.push(read.clone());
     }
-    if let Root::Apply(application) = &read.root {
+    if let Root::Apply(application) = &read.root
+        && walked.insert(application.address())
+    {
         for operand in &application.operands {
-            linear_reads(operand, reads);
+            linear_reads_in(operand, reads, walked);
         }
     }
     for step in &read.steps {
-        if let ReadStep::Index(offset) = step {
-            linear_reads(offset, reads);
+        if let ReadStep::Index(offset) = step
+            && walked.insert(offset.address())
+        {
+            linear_reads_in(offset, reads, walked);
         }
     }
 }

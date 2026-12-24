@@ -28,6 +28,17 @@ The new derivation's join takes an arm form from each comparison over fork value
 A join takes state forms only from comparisons its fork's facts state under no condition on a join, route or "when G:", in the draft's STATE-4, its Lean model and the new derivation alike.
 - rejected: an agent proposed also using facts under such a condition, each bound recorded under it; the overseer rejected it for the owner, because rule and checker would need a bound with conditions, more of them at each join, and the checking cost would have to be measured again.
 
+### decision joins-bound-the-parts-of-a-value
+A join bounds the first 512 integers and lengths in a value, its fields, `Box` contents and a payload, by constants, values no join made and other parts of it; a plain integer gets no such relation.
+- replaced: bounding no integer in a payload or field was on main; the owner changed it, because a payload's bound was lost over two joins and a product of two fields after one, so programs accepted today would be refused after the switch.
+- rejected: an agent proposed bounding payload integers alone, by constants; the owner rejected it, because products of struct fields after one join and `at < count` after two would be refused after the switch.
+- rejected: an agent proposed bounding payload and field integers by constants alone; the owner rejected it, because `at < count` after two joins would be refused after the switch.
+- rejected: an agent proposed leaving out relations between two parts of one value; the overseer rejected it for the owner, because a type's invariant such as `low <= high` would be lost over two joins, for under 0.02% more work (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
+- rejected: an agent proposed bounding no payload length, `Box` integer or length by another value; the overseer rejected it for the owner, because programs accepted today would be refused, for at most 0.9% more time (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
+- rejected: an agent proposed bounds by values that earlier joins made; the owner rejected it, because work grew 6.04 times per doubling, past the 5 allowed (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
+- rejected: an agent proposed bounding, with no ceiling, only the integers and lengths the function reads later; the overseer rejected it for the owner, because what a join records would depend on the code after it, a computation that the rules, the checker and the Lean model would each need.
+- rejected: an agent proposed bounding every integer and length, with no ceiling; the overseer rejected it for the owner, because the bounds double with each level of nested structs, and past 4,096 every later proof is refused (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
+
 ### decision a-row-asks-the-theory-step-whether-its-point-is-contradictory
 Only an operation row asks whether its point is contradictory before it publishes, by the theory step with no split; no verdict asks whether a proved goal's state is.
 - replaced: asking the whole state for a contradiction before each source publishes and at each proved goal was on main; the owner changed it, because q-guarded-goals' and q-steps' literals grew 7.35 to 7.73 times per doubling (data: `research/investigations/one-derivation-on-values/RESULTS.md`).

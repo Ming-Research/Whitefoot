@@ -14,7 +14,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow};
+use super::super::number::Num;
+use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared};
 use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, Node, Step, ValueId};
@@ -22,7 +23,6 @@ use super::super::state::{Point, State, StateFailure};
 use super::super::truth::{self, Stated};
 use super::instances::INSTANCES;
 use super::literal::{AtomId, Lin, Literal, Rel};
-use super::super::number::Num;
 use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::ir::{IrBlockId, IrBooleanOperation, IrValueId};
@@ -37,6 +37,10 @@ use combine::{is, odd_cases};
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum AtomKey {
     Value(ValueId),
+    /// The integer a place that a storage row leaves this sum in holds: the
+    /// sum where its type has it, and any other of the type elsewhere
+    /// ([`Former::defining`]).
+    Stored(ValueId),
     /// The number of the arm the join at a block took; one past its last
     /// arm where it was bypassed.
     Selector(IrBlockId),
@@ -156,6 +160,9 @@ pub(crate) struct Forming<S> {
     clause_reads: Vec<clauses::ClauseRead>,
     /// The numbers of the clause reads written as one read at one point.
     clause_read_places: HashMap<(Point, Read), Vec<usize>>,
+    /// What each subscript of the clause being formed is over the problem's
+    /// atoms, by its address in that clause.
+    clause_offsets: HashMap<usize, Option<Shared<super::instances::Template>>>,
     domains: HashMap<(SelectedRow, Vec<Lin>), u32>,
     /// The atoms each join's guarded facts name, and the atom of each value
     /// it defines, by iteration.
@@ -218,6 +225,7 @@ impl<S> Forming<S> {
             named_reads: self.named_reads,
             clause_reads: self.clause_reads,
             clause_read_places: self.clause_read_places,
+            clause_offsets: self.clause_offsets,
             domains: self.domains,
             join_names: self.join_names,
             joins: self.joins,
@@ -257,6 +265,7 @@ impl<'s, 'f> Former<'s, 'f> {
             named_reads: Vec::new(),
             clause_reads: Vec::new(),
             clause_read_places: HashMap::new(),
+            clause_offsets: HashMap::new(),
             domains: HashMap::new(),
             join_names: HashMap::new(),
             joins: BTreeMap::new(),
@@ -341,7 +350,7 @@ impl<'s, 'f> Former<'s, 'f> {
             return 0;
         }
         let varies = match key {
-            AtomKey::Value(value) => self.varies(value),
+            AtomKey::Value(value) | AtomKey::Stored(value) => self.varies(value),
             AtomKey::Selector(join) => self.in_loop(join),
             // The literals a combination is over name their iterations.
             AtomKey::Combination(_) | AtomKey::Parity(_) => false,
@@ -692,7 +701,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// Step 1's instance of a clause "when G:" [DER-1]: `fact` asserted where
     /// `guard` holds, under the conditions of the joins in `guards`.
     fn when(&mut self, guards: &[(IrBlockId, Vec<usize>)], guard: &Fact, fact: &Fact) -> Result<(), StateFailure> {
-        let (Some((premises, _)), Some((conclusions, _))) = (self.stated(guard)?, self.stated(fact)?) else {
+        let (Some((premises, _)), Some((conclusions, reaching))) = (self.stated(guard)?, self.stated(fact)?) else {
             return Ok(());
         };
         let condition = self.join_premises(guards)?;
@@ -706,7 +715,7 @@ impl<'s, 'f> Former<'s, 'f> {
             condition,
             guards: premises,
             conclusions,
-            reaches: guards.is_empty(),
+            reaches: guards.is_empty() && reaching,
         });
         Ok(())
     }
@@ -858,6 +867,8 @@ impl<'s, 'f> Former<'s, 'f> {
         let (low, high) = match key {
             // An arbitrary integer, which only its clause's ranges bound.
             AtomKey::Value(value) if matches!(self.state.node(value), Node::Binder(_)) => return Ok(()),
+            // [`Self::defining`] gives it with the atom.
+            AtomKey::Stored(_) => return Ok(()),
             AtomKey::Value(value) => match range_of(self.state, value) {
                 Some(range) => range,
                 None => return Ok(()),
@@ -997,6 +1008,38 @@ impl<'s, 'f> Former<'s, 'f> {
         })
     }
 
+    /// What the definition of `of` equates it with where it is `value`. A sum
+    /// a storage row leaves lies in its type only where the call ran, and
+    /// `of` has the type's range on every path, so the two are one only where
+    /// the sum is within that range: elsewhere nothing would follow of the
+    /// call but that the range holds of the sum [STATE-2, STATE-4]. The facts
+    /// the call gives say that it is.
+    fn defining(&mut self, copy: u8, of: ValueId, value: ValueId) -> Result<Lin, StateFailure> {
+        let lin = self.lin_at(copy, AtomKey::Value(value))?;
+        if !matches!(self.state.node(value), Node::Sum { .. }) || lin.is_constant() {
+            return Ok(lin);
+        }
+        let Some((low, high)) = range_of(self.state, of) else {
+            return Ok(lin);
+        };
+        let key = AtomKey::Stored(value);
+        let keyed = (self.copy_of(copy, key), key);
+        let known = self.keys.contains_key(&keyed);
+        let stored = Lin::atom(self.atom_at(copy, key)?);
+        if !known {
+            let (low, high) = (Lin::constant(low), Lin::constant(high));
+            self.give(Literal::at_most(&low, &stored), false);
+            self.give(Literal::at_most(&stored, &high), false);
+            self.problem.rules.push(Rule {
+                condition: vec![Literal::at_most(&low, &lin), Literal::at_most(&lin, &high)],
+                guards: Vec::new(),
+                conclusions: vec![Literal::equal(&stored, &lin)],
+                reaches: false,
+            });
+        }
+        Ok(stored)
+    }
+
     /// Step 2 for one atom: the definition of the value it stands for; a
     /// definition by cases only where `cases`.
     fn define(&mut self, atom: AtomId, (copy, key): Key, cases: bool) -> Result<(), StateFailure> {
@@ -1010,8 +1053,8 @@ impl<'s, 'f> Former<'s, 'f> {
                 then,
                 otherwise,
             } if cases => {
-                let then = self.lin_at(copy, AtomKey::Value(then))?;
-                let otherwise = self.lin_at(copy, AtomKey::Value(otherwise))?;
+                let then = self.defining(copy, value, then)?;
+                let otherwise = self.defining(copy, value, otherwise)?;
                 let mut held = vec![vec![Literal::equal(&this, &then)]];
                 let mut alternatives = Vec::new();
                 for condition in &conditions {
@@ -1045,7 +1088,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.atom_at(copy, AtomKey::Selector(join))?;
                 let mut inputs = Vec::with_capacity(arms.len());
                 for input in &arms {
-                    inputs.push(self.lin_at(copy, AtomKey::Value(*input))?);
+                    inputs.push(self.defining(copy, value, *input)?);
                 }
                 let selected = self.copy_of(copy, AtomKey::Selector(join));
                 self.join_names.entry((selected, join)).or_default().push(atom);
@@ -1054,7 +1097,7 @@ impl<'s, 'f> Former<'s, 'f> {
             // One case, which holds: a definition the full derivation has at
             // once and a judgment that opens none leaves out.
             Node::ReadBack { written, .. } if cases => {
-                let written = self.lin_at(copy, AtomKey::Value(written))?;
+                let written = self.defining(copy, value, written)?;
                 self.problem.choices.push(Choice {
                     alternatives: vec![vec![Literal::equal(&this, &written)]],
                     join: None,
@@ -1218,7 +1261,8 @@ impl<'s, 'f> Former<'s, 'f> {
         })
     }
 
-    /// Each join's one choice [DER-1]: for each input, the selector at that
+    /// Each join's one choice [DER-1]: for each input the join does not leave
+    /// out [STATE-4], the selector at that
     /// input, each joined value the one that input passes, and the facts that
     /// input's conditions give; or the join bypassed. It names the values it
     /// defines and those its inputs' facts name. A join some of whose inputs
@@ -1231,7 +1275,8 @@ impl<'s, 'f> Former<'s, 'f> {
             let arms = self.state.arm_sources(join).len();
             let selector = Lin::atom(self.atom_at(copy, AtomKey::Selector(join))?);
             let mut alternatives = Vec::with_capacity(arms + 1);
-            for arm in 0..=arms {
+            let left_out = self.state.left_out(join).to_vec();
+            for arm in (0..=arms).filter(|arm| !left_out.contains(arm)) {
                 let mut case = vec![Literal::equal(&selector, &Lin::constant(Num::from(arm as i128)))];
                 if arm < arms {
                     for (value, inputs) in &cases.values {
@@ -1320,7 +1365,7 @@ impl<'s, 'f> Former<'s, 'f> {
 pub(crate) fn constant_of(state: &State<'_>, key: AtomKey) -> Option<Num> {
     match key {
         AtomKey::Value(value) => state.integer(value),
-        AtomKey::Selector(_) | AtomKey::Combination(_) | AtomKey::Parity(_) => None,
+        AtomKey::Stored(_) | AtomKey::Selector(_) | AtomKey::Combination(_) | AtomKey::Parity(_) => None,
     }
 }
 

@@ -97,28 +97,48 @@
 //! statement's proofs and each planned separation's proof rest on; this
 //! judgment reads only that record, through [`BlockReliance`].
 //!
+//! # Layers that lie in one another
+//!
+//! The same holds across layers: where a loop overlaps its iterations, or a
+//! run its members, what lies inside may run before an earlier iteration or
+//! member completes. So the loops are judged first, then the blocks from the
+//! outermost in. A pair inside a permitted loop or a member of a run is not
+//! separated by a proof that rests on another iteration of that loop or on an
+//! earlier member of that run. The other way round, a permitted loop's
+//! certificate may need what a layer inside it establishes: the certificate
+//! is judged again without those facts, and the layer inside that it needs
+//! keeps its source order ([`layers`]).
+//!
 //! **Invariant.** This judgment consults typing, declared effect rows,
-//! resolved places [REF-1, OWN-7], and statement-graph exit edges. It cannot
+//! resolved places [REF-1, OWN-7], statement-graph exit edges, and what the
+//! range judgment answers for a certificate. It cannot
 //! turn an accepted program into a rejected one or move a required check.
 
 use std::collections::{BTreeMap, HashMap};
 
 use super::entailment::Reliance;
-use super::loop_permission::LoopPermission;
+use super::loop_permission::{LoopPermission, encloses};
 use super::model::{
     BindingId, CheckedArrayRoot, CheckedEffects, CheckedExpression, CheckedFunction,
     CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedRangeSource, CheckedSegmentSource,
-    CheckedSetTarget, CheckedStatePath, CheckedStatement, FunctionId, expression_children,
+    CheckedSetTarget, CheckedStatePath, CheckedStatement, CheckedType, FunctionId,
+    expression_children,
 };
 use super::places::{
-    CaptureId, CapturedRange, CapturedValue, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
+    CaptureId, CapturedRange, CapturedValue, Listing, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
     ResolvedPlace, SeparationOracle, UnprovedSeparations, named_place, places_overlap,
     range_separation_candidate,
 };
 use crate::NodePath;
 
+mod layers;
 #[cfg(test)]
 pub(crate) mod own_footprints;
+
+pub(crate) use layers::AskCertificates;
+#[cfg(test)]
+pub(crate) use layers::JUDGMENTS;
+use layers::{Layers, OverlappedRun};
 
 /// The declared effect row of one concrete function, as P reads it. This is
 /// the callable boundary only: no body fact enters.
@@ -287,6 +307,33 @@ pub(crate) enum Denial {
         /// where the flow names one.
         fact: Option<NodePath>,
     },
+    /// The ranges the two statements access are separated only by a proof
+    /// that uses a fact another iteration of a permitted loop around them
+    /// establishes [PAR-1].
+    SeparationRestsOnIteration {
+        /// The second statement.
+        obligation: NodePath,
+        /// The node stating the fact, where the flow names one.
+        fact: Option<NodePath>,
+    },
+    /// The ranges are separated only by a proof that uses a fact of a
+    /// statement the one around the pair may overlap with [PAR-1].
+    SeparationRestsOnMember {
+        /// The second statement.
+        obligation: NodePath,
+        /// The statement whose fact it is, or the node inside it that
+        /// establishes the fact, where the flow names one.
+        fact: NodePath,
+    },
+    /// The certificate of a permitted loop around the pair uses, or may use,
+    /// what a call before the second statement ensures. Both cannot overlap,
+    /// and the loop does [PAR-1].
+    SeparatesOuterIterations {
+        /// The loop's `apart` clause.
+        certificate: NodePath,
+        /// Whether a judgment showed that it uses it.
+        judged: bool,
+    },
 }
 
 impl Denial {
@@ -299,7 +346,10 @@ impl Denial {
             | Self::UnclassifiedForm { .. } => 1,
             Self::SkippingExit { .. } => 2,
             Self::WaitingCall { .. } | Self::DecisionCell { .. } => 3,
-            Self::RestsOnFirst { .. } => 4,
+            Self::RestsOnFirst { .. }
+            | Self::SeparationRestsOnIteration { .. }
+            | Self::SeparationRestsOnMember { .. }
+            | Self::SeparatesOuterIterations { .. } => 4,
         }
     }
 }
@@ -480,11 +530,14 @@ impl PermissionMetadata {
     }
 }
 
-/// Runs P over every concrete function of one checked program.
+/// Runs P over every concrete function of one checked program. `ask` judges a
+/// function's certificates again with facts withheld; it can only take
+/// permission away.
 pub(crate) fn analyze_permission(
     functions: &[CheckedFunction],
     signatures: &[PermissionSignature],
     selected: &[bool],
+    ask: AskCertificates<'_>,
 ) -> PermissionMetadata {
     let program = Program::new(functions, signatures);
     PermissionMetadata {
@@ -493,7 +546,7 @@ pub(crate) fn analyze_permission(
             .enumerate()
             .map(|(index, function)| {
                 if selected[index] {
-                    program.analyze_function(function)
+                    program.analyze_function(function, ask)
                 } else {
                     FunctionPermissions::default()
                 }
@@ -516,6 +569,7 @@ pub(crate) fn plan_permission_separations(
 
 pub(super) struct Program<'check> {
     pub(super) indexed_summaries: super::loop_permission::IndexedSummaries<'check>,
+    functions: &'check [CheckedFunction],
     signatures: &'check [PermissionSignature],
 }
 
@@ -670,6 +724,7 @@ impl<'check> Program<'check> {
         signatures: &'check [PermissionSignature],
     ) -> Self {
         Self {
+            functions,
             signatures,
             indexed_summaries: super::loop_permission::IndexedSummaries::new(functions),
         }
@@ -765,8 +820,46 @@ impl<'check> Program<'check> {
         queries
     }
 
-    fn analyze_function(&self, function: &'check CheckedFunction) -> FunctionPermissions {
+    fn analyze_function(
+        &self,
+        function: &'check CheckedFunction,
+        ask: AskCertificates<'_>,
+    ) -> FunctionPermissions {
         let places = PlaceMap::for_function(function);
+        // The loops are settled first: what separates two statements of a
+        // body, and which of its layers a certificate holds beside, depend on
+        // which loops overlap.
+        let mut loops = super::loop_permission::judge_loops(self, &places, function);
+        let mut layers = Layers::settle_loops(function, ask, &mut loops);
+        let mut permissions = loop {
+            let (permissions, runs) = self.analyze_blocks(&places, function, &loops, &layers);
+            // A statement that begins a run of its own may take in later ones
+            // no run held before, so the runs are asked about until none is
+            // new to its certificates.
+            if !layers.settle_runs(&runs) {
+                break permissions;
+            }
+        };
+        let eligible = permissions
+            .pairs
+            .iter()
+            .filter(|pair| pair.verdict.is_eligible())
+            .map(|pair| pair.first.statement.clone())
+            .collect::<Vec<_>>();
+        super::loop_permission::withdraw_split_advice(&mut loops, &eligible);
+        permissions.loops = loops;
+        permissions
+    }
+
+    /// Judges the pairs and runs of every block, given the loops that overlap
+    /// and what their certificates hold beside.
+    fn analyze_blocks(
+        &self,
+        places: &PlaceMap,
+        function: &'check CheckedFunction,
+        loops: &[LoopPermission],
+        layers: &Layers<'_>,
+    ) -> (FunctionPermissions, Vec<OverlappedRun>) {
         let mut permissions = FunctionPermissions {
             function: function.name.clone(),
             pairs: Vec::new(),
@@ -777,31 +870,74 @@ impl<'check> Program<'check> {
         // [PAR-1] the planned pair range separations the analysis proved,
         // each with what its proof rests on.
         let evidence = &function.entailment.permission_evidence;
-        let proved = function
+        let mut proved = function
             .permission_separation_queries
             .iter()
             .zip(&evidence.separations)
             .enumerate()
             .filter(|(_, (_, proved))| **proved)
-            .map(|(index, (query, _))| ProvedSeparation {
-                query,
-                rests_on: match evidence.separation_reliance.get(index) {
-                    Some(Some(reliance)) => Rests::On(reliance),
-                    Some(None) => Rests::Nothing,
-                    None => Rests::Unknown,
-                },
+            .map(|(index, (query, _))| {
+                let iterations = evidence.separation_iterations.get(index);
+                let barred = iterations.into_iter().flatten().find_map(|(node, rests)| {
+                    loops
+                        .iter()
+                        .any(|judged| judged.verdict.is_permitted() && judged.statement == *node)
+                        .then(|| Denial::SeparationRestsOnIteration {
+                            obligation: rests.obligation.clone(),
+                            fact: rests.fact.clone(),
+                        })
+                });
+                ProvedSeparation {
+                    query,
+                    rests_on: match evidence.separation_reliance.get(index) {
+                        Some(Some(reliance)) => Rests::On(reliance),
+                        Some(None) => Rests::Nothing,
+                        None => Rests::Unknown,
+                    },
+                    around: evidence
+                        .separation_enclosing
+                        .get(index)
+                        .map_or(&[][..], Vec::as_slice),
+                    barred,
+                }
             })
             .collect::<Vec<_>>();
+        let mut runs = Vec::new();
         let mut blocks = vec![function.body.as_deref().unwrap_or_default()];
         while let Some(block) = blocks.pop() {
+            let before = runs.len();
             self.analyze_block(
-                &places,
+                places,
                 &function.waiting.calls,
                 block,
                 &evidence.members,
                 &proved,
+                layers,
                 &mut permissions,
+                &mut runs,
             );
+            // The blocks inside a member are judged after the run it is in.
+            for proof in proved.iter_mut().filter(|proof| proof.barred.is_none()) {
+                proof.barred = proof
+                    .around
+                    .iter()
+                    .find(|reliance| {
+                        runs[before..].iter().any(|run: &OverlappedRun| {
+                            run.members.contains(&reliance.statement)
+                                && run
+                                    .members
+                                    .iter()
+                                    .any(|member| encloses(member, &proof.query.first))
+                        })
+                    })
+                    .map(|reliance| Denial::SeparationRestsOnMember {
+                        obligation: reliance.obligation.clone(),
+                        fact: reliance
+                            .fact
+                            .clone()
+                            .unwrap_or_else(|| reliance.statement.clone()),
+                    });
+            }
             for statement in block {
                 push_nested_blocks(statement, &mut blocks);
             }
@@ -818,25 +954,14 @@ impl<'check> Program<'check> {
                 .components()
                 .cmp(right.sites[0].statement.components())
         });
-        // The loop judgment runs last and reads the finished verdicts, so a
-        // loop that already holds an eligible adjacency is never additionally
-        // told to become one. Its own verdict reads only which statements of
-        // its body overlap: [PAR-2] is a judgment of the loop, not of what a
-        // writer could put inside it.
-        let eligible = permissions
-            .pairs
-            .iter()
-            .filter(|pair| pair.verdict.is_eligible())
-            .map(|pair| pair.first.statement.clone())
-            .collect::<Vec<_>>();
-        permissions.loops = super::loop_permission::judge_loops(
-            self,
-            &places,
-            function,
-            &eligible,
-            &permissions.runs,
-        );
-        permissions
+        (permissions, runs)
+    }
+
+    /// Whether a call in `statement` tells what it ensures.
+    fn ensures(&self, statement: &CheckedStatement) -> bool {
+        super::range_judgment::ensures_something(statement, |callee| {
+            self.functions.get(callee.0 as usize)
+        })
     }
 
     /// Judges every adjacent pair of one block and collects its runs.
@@ -844,6 +969,7 @@ impl<'check> Program<'check> {
     /// Every statement is classified and every footprint projected a single
     /// time per block, because a block of n statements is read n-1 times as
     /// an adjacency and once more by the run walk.
+    #[allow(clippy::too_many_arguments)]
     fn analyze_block(
         &self,
         places: &PlaceMap,
@@ -851,7 +977,9 @@ impl<'check> Program<'check> {
         block: &'check [CheckedStatement],
         members: &BTreeMap<NodePath, Reliance>,
         proved: &[ProvedSeparation<'_>],
+        layers: &Layers<'_>,
         permissions: &mut FunctionPermissions,
+        overlapped: &mut Vec<OverlappedRun>,
     ) {
         if block.len() < 2 {
             return;
@@ -861,6 +989,7 @@ impl<'check> Program<'check> {
             .map(|statement| self.classify_waiting(places, waiting, statement))
             .collect::<Vec<_>>();
         let reliance = BlockReliance::of(block, &classified, members);
+        let mut paired = Vec::new();
         for (index, window) in classified.windows(2).enumerate() {
             let [first, second] = window else {
                 continue;
@@ -875,13 +1004,38 @@ impl<'check> Program<'check> {
             if first_site.call.is_none() && second_site.call.is_none() {
                 continue;
             }
+            let verdict = self.judge(&reliance, index, first, second, proved, layers);
+            if verdict.is_eligible() {
+                paired.push(index);
+            }
             permissions.pairs.push(PermissionPair {
                 first: first_site.clone(),
                 second: second_site.clone(),
-                verdict: self.judge(&reliance, index, first, second, proved),
+                verdict,
             });
         }
-        let starts = self.collect_runs(&reliance, &classified, proved, permissions);
+        let starts = self.collect_runs(
+            &reliance,
+            &classified,
+            proved,
+            layers,
+            permissions,
+            overlapped,
+        );
+        // Lowering also groups a permitted pair that lies across the boundary
+        // of two runs, so it is a layer as a run is.
+        for index in paired {
+            if starts[index] != starts[index + 1] {
+                overlapped.push(OverlappedRun {
+                    members: block[index..=index + 1]
+                        .iter()
+                        .map(|member| member.statement_path().clone())
+                        .collect(),
+                    ensures: self.ensures(&block[index]),
+                    pair: true,
+                });
+            }
+        }
         // Group calls need not be adjacent. Retain an answer for each call
         // and every later statement: non-call statements run on the owning
         // thread inside the window and can also form borrowed arguments.
@@ -916,6 +1070,7 @@ impl<'check> Program<'check> {
                         reliance: &reliance,
                         start,
                         before_second,
+                        barred: false,
                     };
                     first_site
                         .storage_effects
@@ -946,6 +1101,7 @@ impl<'check> Program<'check> {
         first: &Classified,
         second: &Classified,
         proved: &[ProvedSeparation<'_>],
+        layers: &Layers<'_>,
     ) -> PermissionVerdict {
         for (side, classified) in [(PairSide::First, first), (PairSide::Second, second)] {
             match &classified.footprint {
@@ -995,23 +1151,41 @@ impl<'check> Program<'check> {
                 form: "a statement form this judgment does not compute",
             });
         };
-        let oracle = PairSeparationOracle {
+        let mut oracle = PairSeparationOracle {
             first: &first_site.statement,
             second: &second_site.statement,
             proved,
             reliance,
             start: index,
             before_second: vec![left],
+            barred: false,
         };
         if let Some(denial) = footprint_conflict(&oracle, left, right) {
-            return PermissionVerdict::Denied(denial);
+            // Where a layer around the pair is all that keeps a proved
+            // separation from holding, the denial says so.
+            oracle.barred = true;
+            let barred = footprint_conflict(&oracle, left, right)
+                .is_none()
+                .then(|| oracle.barred_by())
+                .flatten();
+            return PermissionVerdict::Denied(barred.unwrap_or(denial));
         }
         match reliance.member(index + 1, index) {
             Some(rests) => PermissionVerdict::Denied(Denial::RestsOnFirst {
                 obligation: rests.obligation.clone(),
                 fact: rests.fact.clone(),
             }),
-            None => PermissionVerdict::PermittedEligible,
+            None => match reliance.block.get(index..=index + 1) {
+                Some(both @ [earlier, later]) => layers
+                    .begins(&both[..1], later.statement_path(), || self.ensures(earlier))
+                    .map_or(PermissionVerdict::PermittedEligible, |needed| {
+                        PermissionVerdict::Denied(Denial::SeparatesOuterIterations {
+                            certificate: needed.certificate,
+                            judged: needed.judged,
+                        })
+                    }),
+                _ => PermissionVerdict::PermittedEligible,
+            },
         }
     }
 
@@ -1026,12 +1200,17 @@ impl<'check> Program<'check> {
     /// establishes does not join it, and a separation joins a pair only when
     /// its proof rests on no member of the run [PAR-1]. The answer is, for
     /// each statement, the index of the first member of its run.
+    ///
+    /// Nor does one that a certificate around it needs the facts of an earlier
+    /// member for [`Layers::begins`].
     fn collect_runs(
         &self,
         reliance: &BlockReliance<'_>,
         classified: &[Classified],
         proved: &[ProvedSeparation<'_>],
+        layers: &Layers<'_>,
         permissions: &mut FunctionPermissions,
+        overlapped: &mut Vec<OverlappedRun>,
     ) -> Vec<usize> {
         let mut starts = (0..classified.len()).collect::<Vec<_>>();
         let mut run: Vec<usize> = Vec::new();
@@ -1045,6 +1224,17 @@ impl<'check> Program<'check> {
             // it so that a form which later loses its node cannot shorten a
             // run behind the judgment's back.
             if sites.len() >= 2 && sites.len() == run.len() {
+                let statements = &reliance.block[run[0]..=run[run.len() - 1]];
+                overlapped.push(OverlappedRun {
+                    members: statements
+                        .iter()
+                        .map(|member| member.statement_path().clone())
+                        .collect(),
+                    ensures: statements[..statements.len() - 1]
+                        .iter()
+                        .any(|member| self.ensures(member)),
+                    pair: false,
+                });
                 permissions.runs.push(PermissionRun { sites });
             }
             run.clear();
@@ -1066,7 +1256,14 @@ impl<'check> Program<'check> {
                 continue;
             }
             let start = run[0];
-            let conflicts = reliance.member(index, start).is_some()
+            let earlier = &reliance.block[start..index];
+            let node = reliance.block[index].statement_path();
+            let begins = layers.begins(earlier, node, || {
+                earlier.iter().any(|member| self.ensures(member))
+            });
+            let conflicts = begins.is_some()
+                || layers.keeps_run(earlier, node)
+                || reliance.member(index, start).is_some()
                 || run.iter().any(|earlier| {
                     let first = &classified[*earlier];
                     let (Some(first_site), Some(second_site), Ok(first_footprint)) =
@@ -1086,6 +1283,7 @@ impl<'check> Program<'check> {
                             .iter()
                             .filter_map(|member| member.footprint.as_ref().ok())
                             .collect(),
+                        barred: false,
                     };
                     footprint_conflict(&oracle, first_footprint, footprint).is_some()
                 });
@@ -1514,6 +1712,15 @@ impl<'check> Program<'check> {
                 | CheckedExpression::BorrowSegment { .. }
                 | CheckedExpression::RangeOf { .. } => {
                     extend_storage_places(&mut effects.borrowed, places, Some(expression), source);
+                    // Selecting an entry to write may free another, so it
+                    // stays apart from every use of the map [SHARE-2].
+                    effects
+                        .released
+                        .extend(entered_maps(expression).into_iter().map(|map| StoragePlace {
+                            place: Some(map),
+                            source: source.clone(),
+                            owner: false,
+                        }));
                     if let Some(named) = named_place(expression) {
                         let mut prefix = Vec::new();
                         for step in named.steps.iter().chain(&named.suffix) {
@@ -1977,10 +2184,15 @@ enum Rests<'proof> {
 }
 
 /// One planned pair range separation the flow proved [PAR-1].
-#[derive(Clone, Copy)]
 struct ProvedSeparation<'proof> {
     query: &'proof PermissionSeparationQuery,
     rests_on: Rests<'proof>,
+    /// What it rests on in the blocks around the pair's: the latest statement
+    /// before the one the pair lies in, for each.
+    around: &'proof [Reliance],
+    /// Why the pair may not use it: a layer around the pair that overlaps
+    /// may run it before what it rests on holds [PAR-1].
+    barred: Option<Denial>,
 }
 
 /// [PAR-1] where, in one block, the statements' proofs and the proved
@@ -2062,6 +2274,18 @@ struct PairSeparationOracle<'proof> {
     /// the two: what runs from the state both paths are interpreted in up to
     /// the second statement's own entry [PAR-1].
     before_second: Vec<&'proof Footprint>,
+    /// Whether a barred separation counts, to tell what barring it costs.
+    barred: bool,
+}
+
+impl PairSeparationOracle<'_> {
+    /// Why the first barred separation of the pair may not be used.
+    fn barred_by(&self) -> Option<Denial> {
+        self.proved
+            .iter()
+            .filter(|proof| proof.query.first == *self.first && proof.query.second == *self.second)
+            .find_map(|proof| proof.barred.clone())
+    }
 }
 
 impl SeparationOracle for PairSeparationOracle<'_> {
@@ -2098,6 +2322,7 @@ impl SeparationOracle for PairSeparationOracle<'_> {
                 && query.second == *self.second
                 && query.left == left
                 && query.right == right
+                && (self.barred || proof.barred.is_none())
                 && self.reliance.usable(proof, self.start)
         })
     }
@@ -2774,6 +2999,35 @@ fn resolve_storage_places(
     } else {
         into.push(None);
     }
+}
+
+/// The maps in which forming the reference `expression`, which may be written
+/// through, may add an entry and free an emptied one: no other access of such
+/// a map may run beside it. A path selects entries of a map only by its last
+/// subscript [OP-4].
+pub(super) fn entered_maps(expression: &CheckedExpression) -> Vec<ResolvedPlace> {
+    let (last, entries) = match expression {
+        CheckedExpression::BorrowAddressed {
+            root,
+            writable: true,
+            write_places,
+            ..
+        } => (root.path.last(), write_places),
+        CheckedExpression::BorrowRangeIndex {
+            place,
+            writable: true,
+            write_places,
+            ..
+        } => (place.path.last(), write_places),
+        _ => return Vec::new(),
+    };
+    // Of the bases a subscript has, only a map is a nominal type.
+    if !matches!(last, Some(CheckedPlaceStep::Subscript(index)) if matches!(index.base_type, CheckedType::Nominal(_))) {
+        return Vec::new();
+    }
+    entries
+        .above_last(|step| matches!(step, PlaceStep::Index(_) | PlaceStep::Entries(_)))
+        .list(Listing::HandOver)
 }
 
 /// The caller places one actual names [REF-1].

@@ -347,6 +347,9 @@ path of splits and jumped back. The literals of the three fall by a third to
 four fifths. Snowghost's `level_index`, two functions, has the same shape: about
 2030 calls each on main, 5262 and 5209 built.
 
+The owner accepted this growth on 2026-12-23: the calls come from the rule,
+which tries each open item, the literals read fall, and no suite takes longer.
+
 The targets take no longer. On one machine, alternating the two builds four
 times (run 51388474564, commit 1e0efca53, before the last change of the
 settling), the medians were 38.7 s on main and 38.6 s built for conformance,

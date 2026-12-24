@@ -8,7 +8,8 @@ import Whitefoot.OwnProofs.ReleaseWalks
 # Part L4, block H, part 3 (#1038) — the handles a store holds
 
 How a write, a dropped activation, the arguments of a new activation and the
-end of a handle change the number of handles a machine's store holds.
+end of a handle change the number of handles a machine's store holds, and
+where the end of a handle and a release are defined.
 `StrandCount.lean` joins these into the count of a run's machines.
 -/
 
@@ -412,6 +413,79 @@ theorem many_ends {s : StrandId} {os : List ObjId} {p : List Pending}
             rw [zero] at sum
             exact ⟨same.trans here, Nat.eq_zero_of_add_eq_zero_right sum⟩
           · exact b.done q r hq
+
+theorem outstanding_emit (m : Machine P) (y : StrandId) (ks : List EvKind) (o : ObjId) :
+    (m.emit y ks).outstanding o = m.outstanding o := by
+  unfold Machine.emit
+  split <;> rfl
+
+/-! ## Ends that are defined -/
+
+/-- An object with a handle that has not ended is one the machine made. -/
+theorem counted_object {o : ObjId} (h : m.outstanding o ≠ 0) :
+    ∃ ob, m.obj? o = some ob ∧ ob.handles ≠ 0 := by
+  unfold Machine.outstanding at h
+  cases ho : m.obj? o with
+  | none =>
+    rw [ho] at h
+    exact (h rfl).elim
+  | some ob =>
+    rw [ho] at h
+    exact ⟨ob, rfl, h⟩
+
+/-- A handle ends where its object has one. -/
+theorem endHandleOk (s : StrandId) {o : ObjId} (h : m.outstanding o ≠ 0) :
+    ∃ n pend, endHandle m s o none = .ok (n, pend) := by
+  obtain ⟨ob, ho, pos⟩ := counted_object h
+  have more : (ob.handles == 0) = false := beq_eq_false_iff_ne.mpr pos
+  simp only [endHandle, ho, more, Bool.false_eq_true, ↓reduceIte]
+  split <;> exact ⟨_, _, rfl⟩
+
+/-- Handles end one by one where each object counts as many as the list
+names. -/
+theorem endHandlesOk (s : StrandId) :
+    ∀ (os : List ObjId) (m : Machine P), (∀ o, os.count o ≤ m.outstanding o) →
+      ∃ n pend, endHandles m s os = .ok (n, pend)
+  | [], m, _ => ⟨m, [], rfl⟩
+  | o :: os, m, bound => by
+    have here := bound o
+    rw [List.count_cons_self] at here
+    obtain ⟨m₁, p₁, first⟩ := endHandleOk (m := m) (o := o) s (by omega)
+    have balance := (one_end first).balance
+    obtain ⟨n, p₂, rest⟩ := endHandlesOk s os m₁ fun x => by
+      have b := bound x
+      have e := balance x
+      rw [show o :: os = [o] ++ os from rfl, List.count_append] at b
+      omega
+    exact ⟨n, p₁ ++ p₂, by simp only [endHandles, first, rest]⟩
+
+/-- A walk that visits the handles of the value at a place names no object more
+often than the store does. -/
+theorem walk_count {s t : Store} {p : Place} {walk : Owned → List ObjId} {v : Owned} (unique : Unique s)
+    (get : s.get? p = some (.owned v)) (put : s.put p none = some t) (visits : Visits (walk v) v) (o : ObjId) :
+    (walk v).count o ≤ (storeHandles s).count o := by
+  rw [visits.count_eq]
+  have c := put_count unique put o
+  rw [get] at c
+  change (storeHandles t).count o + v.handles.count o = (storeHandles s).count o + 0 at c
+  omega
+
+/-- A release whose place holds a value and can be cleared is defined where
+its walk's handles are counted. -/
+theorem releaseRuns {st : Strand P} {p : Place} {walk : Owned → List ObjId} {held : Held}
+    {store : Store} (get : m.store.get? p = some held) (put : m.store.put p none = some store)
+    (count : ∀ v, held = .owned v → ∀ o, (walk v).count o ≤ m.outstanding o) :
+    ∃ n e, pendingStep m st (.release p walk) = .next n e := by
+  obtain ⟨m', pend, rel⟩ : ∃ m' pend, release walk m st.id p = .ok (m', pend) := by
+    simp only [release, get, put]
+    cases held with
+    | ref r => exact ⟨_, _, rfl⟩
+    | range r q => exact ⟨_, _, rfl⟩
+    | owned v =>
+      refine endHandlesOk st.id _ _ fun o => Nat.le_trans (count v rfl o) (Nat.le_of_eq ?_)
+      split <;> simp only [outstanding_emit] <;> rfl
+  simp only [pendingStep, rel]
+  exact ⟨_, _, rfl⟩
 
 /-! ## The activations a store holds bindings of -/
 

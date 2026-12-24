@@ -13,7 +13,7 @@ of an atom, a place or an expression in the state, in the order the rows make
 their steps (`withAtom`, `withPlace`, `withSteps`, `withExpr`): a literal, the
 read of a place, its subscript offsets first, field and payload steps being
 steps of its path, a consuming read, a reference's
-formation, an operation row named by its spelling with the type arguments its
+formation, to a place or to a run of elements after both its endpoints [REF-4], an operation row named by its spelling with the type arguments its
 call writes, and a construction from its fields' values. A place reached through a
 reference binding whose referent root the code knows reads that root. Through
 any other reference it is read, and referred to again, by the reference's
@@ -49,9 +49,6 @@ structure SourceStateParams (σ : StateSetting) where
   stateOf : σ.Ty → Option σ.Ty
   headerInvariants : SourceFn → SPos → List HeaderInvariant
   localInvariant : SourceFn → SPos → Option LocalInvariant
-  /-- The exchange's declaration at the type of the two places it exchanges
-  [OP-11], none where the setting gives none. -/
-  exchange : σ.Ty → Option (DeclaredFn σ) := fun _ => none
 
 /-! ## Rows by their names -/
 
@@ -102,22 +99,83 @@ def exactRowFacts : String → List Term → Term → List Rel
 
 /-! ## Acts -/
 
+/-- The place a reference refers to: a root and the static path below it, a
+subscript standing for any offset. A reference formed through a range is a
+`run` of the place's elements, whose own offsets start at the run's first
+element, so the place is more than it refers to [REF-4]. -/
+structure ReferentPlace where
+  root : String
+  path : SPath := []
+  run : Bool := false
+
 /-- Where a point's acts read: each name in scope with its root; each
-reference binding whose referent root the code knows, with that root; the
+reference binding whose referent root the code knows, with that root, and
+the place each refers to where the code knows it; the
 type of a literal's value; and the type of an expression there. -/
 structure ActReads (σ : StateSetting) where
   names : List (String × String)
   referent : String → Option String := fun _ => none
+  place : String → Option ReferentPlace := fun _ => none
   litTy : Owned → Option σ.Ty
   exprTy : Tree → Option σ.Ty
 
 /-- A place as acts reach it: its root, the path below the root, and the
 name of the reference value it is reached through, where its first step
-selects a reference binding's referent. -/
+selects a reference binding's referent, with the place that binding refers
+to where the code knows it. -/
 structure PlaceAt where
   root : Option String
   path : SPath
   through : Option String := none
+  referent : Option ReferentPlace := none
+
+/-- What a run of elements is formed from [REF-4]: the root and the path of
+the storage it lies in, the kind of reference its formation gives, and, for
+a part of another run, that run's reference value. -/
+structure RunSource where
+  root : String
+  path : SPath
+  mode : RangeMode
+  parent : Option String := none
+
+/-- What the run a borrow of type `ty` names is formed from, its base being
+at `q`. The root and the path of a run taken of another, or below a
+reference whose referent is no whole root, are those of the place the
+reference binding refers to. They must be known and name no wildcard, which
+is no value of the state. -/
+def runSource {σ : StateSetting} (rd : ActReads σ) (run : RunBorrow) (q : PlaceAt) (ty : σ.Ty) :
+    Option RunSource := do
+  let baseTy ← rd.exprTy (.node "expr" [.node "atom" [run.base]])
+  let mode ← (← σ.rangeCells).rangeKind baseTy
+  let known ← match q.referent with
+    | some r => if r.path.contains (.index "*") then none else some (some r)
+    | none => some none
+  if (σ.referent ty).any (σ.sameTy baseTy) then
+    guard q.path.isEmpty
+    let r ← known
+    return { root := r.root, path := r.path, mode, parent := some (← q.through) }
+  else
+    match q.root with
+    | some root => return { root, path := q.path, mode }
+    | none =>
+      let r ← known
+      guard !r.run
+      return { root := r.root, path := r.path ++ q.path, mode }
+
+/-- The act that reads the place, named `name`: a read of its root, or, where
+the code does not know that, a read through the reference. -/
+def PlaceAt.reading {σ : StateSetting} (q : PlaceAt) (name : String) : Option (Act σ) :=
+  match q.root with
+  | some root => some (.read name root q.path)
+  | none => q.through.map fun ref => .readThrough name ref q.path
+
+/-- The act that writes the value `v` to the place, its version named `ver`:
+through the reference it is reached through, whose value gives the root, or
+of its root [STATE-3]. -/
+def PlaceAt.writing {σ : StateSetting} (q : PlaceAt) (v ver : String) : Option (Act σ) :=
+  match q.through with
+  | some r => some (.through r q.path (.value v) ver)
+  | none => q.root.map fun root => .write root q.path (.value v) ver
 
 /-- A place step as a step of a symbolic path, a subscript or a range
 standing for any value [STATE-5]: a field step `. IDENT`, an enum payload
@@ -139,7 +197,8 @@ def wildPath (steps : List Tree) : Option SPath := steps.mapM wildStep
 mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
 value's name: a literal; a borrow, the formation of a reference to its place,
-below another reference where that is how it is reached;
+below another reference where that is how it is reached, or of a reference to
+a run of its elements, after both endpoints' values [REF-4];
 a `move`'s read, which then leaves its binding without a value; a place's
 read. A `move` out of a proper part of a binding has none here: a read and a
 consumption of the part leave the root, at the next arrival, a value with a
@@ -156,7 +215,16 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
       | .ok v => (rd.litTy v).map fun ty => ([.lit name v ty], name)
       | .error _ => none
     | [.node "borrow_expr" [_, p]] =>
-      do
+      match runBorrow? p with
+      | some run => do
+        let (as, q) ← placeActs rd name fuel run.base
+        let (ls, lo) ← atomActs rd (name ++ " lower") fuel run.lo
+        let (us, hi) ← atomActs rd (name ++ " upper") fuel run.hi
+        let ty ← rd.exprTy (.node "expr" [a])
+        let src ← runSource rd run q ty
+        return (as ++ ls ++ us ++ [.formRange name (name ++ " length") src.root src.path ty
+          (.interval src.mode lo hi src.parent) (.sub (.name hi) (.name lo))], name)
+      | none => do
         let (as, q) ← placeActs rd name fuel p
         let ty ← rd.exprTy (.node "expr" [a])
         let form ← match q.root with
@@ -173,10 +241,7 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
         | _, _ => none
     | [p] => do
       let (as, q) ← placeActs rd name fuel p
-      let read ← match q.root with
-        | some root => some (Act.read (σ := σ) name root q.path)
-        | none => q.through.map fun ref => Act.readThrough name ref q.path
-      return (as ++ [read], name)
+      return (as ++ [← q.reading name], name)
     | _ => none
 
 /-- The acts that evaluate a place's steps, with the place they reach: its
@@ -193,7 +258,8 @@ def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → T
           if isReferentStep s then
             let refName := name ++ " reference"
             (stepsActs rd name fuel 0 rest).map fun (as, path) =>
-              (Act.read refName r [] :: as, ({ root := rd.referent r, path, through := some refName } : PlaceAt))
+              (Act.read refName r [] :: as,
+                ({ root := rd.referent r, path, through := some refName, referent := rd.place r } : PlaceAt))
           else (stepsActs rd name fuel 0 steps).map fun (as, path) => (as, ({ root := some r, path } : PlaceAt))
         | [] => some ([], ({ root := some r, path := [] } : PlaceAt))
     | _ => none
@@ -252,15 +318,45 @@ def constructedStep {σ : StateSetting} (ty : σ.Ty) (variant f : String) : Opti
 def calleeVariant (ck : List Tree) : String :=
   (((ck.find? (·.prod == "callee")).map fun c => calleePath (c.tokens.length * 4 + 8) c).bind List.getLast?).getD ""
 
+/-- The place an atom that gives a reference refers to: the place it borrows,
+or the referent of the reference variable it names [REF-1]. -/
+def referredPlace? (a : Tree) : Option Tree :=
+  match a.kids with
+  | [.node "borrow_expr" [_, p]] => some p
+  | [.node "place" [base]] => some (.node "place" [base, .node "psuffix" [wordLeaf "^"]])
+  | _ => none
+
+/-- The two places an exchange's operands refer to, `ck` its call's trees
+[OP-11]. -/
+def exchangedPlaces (ck : List Tree) : Option (Tree × Tree) :=
+  match (callArgs ck).mapM fun (_, a) => referredPlace? a with
+  | some [p, q] => some (p, q)
+  | _ => none
+
+/-- The acts of the exchange of two places, with the name of its result, unit:
+both places' subscript offsets, the read of each place's value, and the write
+of each value to the other place [OP-11]. Both values are read before either
+place changes. -/
+def exchangeActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (name : String) (first second : Tree) :
+    Option (List (Act σ) × String) := do
+  let x := s!"{name} operand 0"
+  let y := s!"{name} operand 1"
+  let (as, p) ← placeActs rd x fuel first
+  let (bs, q) ← placeActs rd y fuel second
+  let ty ← rd.litTy .unit
+  return (as ++ bs ++ [← p.reading x, ← q.reading y, ← p.writing y s!"{name} first written",
+    ← q.writing x s!"{name} second written", .lit name .unit ty], name)
+
 /-- The acts that put the value of an expression that enters no function in
 the state, named `name`, with the value's name, in the order `withExpr` makes
 its steps: an atom; an infix operation over its two atoms; a truth
-application or an operation row's call over its atoms by position; a
-construction over its atoms as written, each field then read at its own step
-of the type [GRAM-8]. A truth application's result is a truth value
+application or an operation row's call over its atoms by position; an
+exchange (`exchangeActs`); a construction over its atoms as written, each
+field then read at its own step of the type [GRAM-8]. A truth application's result is a truth value
 of type `truth`. A call of a function a declaration names is a call, whose
-result is a value of its own [CALL-6], and has no acts here, even where the
-rows carry it out where it stands (`declaredCall?`). An object a prelude
+result `callResult` gives, a table row's value or one of its own [STATE-3],
+and has no acts here, even where the rows carry it out where it stands
+(`declaredCall?`). An object a prelude
 function makes is no row's value either and has none. -/
 def exprActs {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
     (truth : σ.Ty) (fuel : Nat) (name : String) (e : Tree) : Option (List (Act σ) × String) :=
@@ -285,6 +381,7 @@ def exprActs {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
         let parts ← operands ((callArgs ck).map (·.2))
         let ty ← rd.exprTy e
         pure (parts.flatMap (·.1) ++ [.row name (rowKeyOf row (callTargs ck)) (parts.map (·.2)) ty], name)
+    | .exchange => (exchangedPlaces ck).bind fun (p, q) => exchangeActs rd fuel name p q
     | .construction tag [] => do
       let ty ← rd.exprTy e
       pure ([.lit name (Owned.agg false tag (Parts.ofList [])) ty], name)
@@ -307,10 +404,7 @@ root [STATE-3]. -/
 def targetActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (name v : String) (p : Tree) : Option (List (Act σ)) :=
   do
     let (as, q) ← placeActs rd name fuel p
-    let act ← match q.through with
-      | some r => some (Act.through (σ := σ) r q.path (.value v) name)
-      | none => q.root.map fun root => Act.write root q.path (.value v) name
-    return as ++ [act]
+    return as ++ [← q.writing v name]
 
 /-! ## Calls -/
 
@@ -325,11 +419,9 @@ structure DeclaredCall (σ : StateSetting) where
 
 /-- The declared function an expression calls without a marker, with its
 named arguments: a function of the source, or a function a declaration names
-that the rows carry out where the call stands [CALL-6], an operation or the
-exchange, whose type argument is the referent of its first operand's type,
-which `exprTy` gives [OP-11]. -/
+that the rows carry out where the call stands [CALL-6]. -/
 def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
-    (exprTy : Tree → Option σ.Ty) (e : Tree) : Option (DeclaredCall σ) :=
+    (e : Tree) : Option (DeclaredCall σ) :=
   match callOf prm src e with
   | some (g, as) =>
     (sp.declared g.name).map fun d => ({ callee := g.name, decl := d, args := as, enters := true } : DeclaredCall σ)
@@ -341,11 +433,9 @@ def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams 
         let inPlace := fun (name : String) (d : DeclaredFn σ) =>
           ({ callee := name, decl := d, enters := false,
              args := ((callArgs ck).zip d.params).map fun ((n, a), p) => (n.getD p, a) } : DeclaredCall σ)
-        match resolveCall prm src (.node "call" ck), callArgs ck with
-        | .operation row, _ => (sp.declared row).map (inPlace row)
-        | .exchange, (_, a) :: _ =>
-          (((exprTy (.node "expr" [a])).bind σ.referent).bind sp.exchange).map (inPlace "swap")
-        | _, _ => none
+        match resolveCall prm src (.node "call" ck) with
+        | .operation row => (sp.declared row).map (inPlace row)
+        | _ => none
     | _ => none
 
 /-- What a declared call is given, each argument evaluated by `value` under
@@ -410,8 +500,7 @@ private def referenceSource (f : SourceFn) (positions : List SPos) (r : String) 
       let rhs ← s.kids.find? (·.prod == "ordinary_let_rhs")
       let e ← rhs.kids.find? (·.prod == "expr")
       match e.kids with
-      | [.node "atom" [.node "borrow_expr" [_, p]]] => some (pos, p, [])
-      | [.node "atom" [.node "place" [base]]] => some (pos, .node "place" [base, .node "psuffix" [wordLeaf "^"]], [])
+      | [.node "atom" ak] => (referredPlace? (.node "atom" ak)).map (pos, ·, [])
       | _ => none
     let ofArm : Option (SPos × Tree × SPath) := do
       let e ← ((valueForm? s).getD s).kids.find? (·.prod == "expr")
@@ -450,15 +539,6 @@ def staticRefs (f : SourceFn) (pos : SPos) : List (String × String) :=
             (b, referentName b)
         else []
       | none => []
-
-/-- The place a reference refers to: a root and the static path below it, a
-subscript standing for any offset. A reference formed through a range is a
-`run` of the place's elements, whose own offsets start at the run's first
-element, so the place is more than it refers to [REF-4]. -/
-structure ReferentPlace where
-  root : String
-  path : SPath := []
-  run : Bool := false
 
 /-- The place the reference binding `r` refers to at a position. Each
 reference is formed from a strictly earlier one, so there are at most as many
@@ -510,16 +590,24 @@ def releasedRoots (prm : RowParams) (pt : SourcePt) (gone : List String) : List 
     | _, _ => none
 
 /-- The phase at which an activation goes on once the row at `pt`, a
-return's, a failed propagation's or the join of the calls the activation
-started (phase 9), has the value it returns: to that join where the function
-starts a call as a whole statement [WAIT-3], then to phase 4 where the return
-releases a value [STOR-3]. It is none where the row returns at once, and
-inside an atomic block, which the rows do not leave by a return
-(`leavingAtomic`). -/
+return's or a failed propagation's, has the value it returns. Inside an atomic
+block it first completes the atomic statement (phases 12 and 13) [SHARE-2,
+SHARE-3], then joins the calls the activation started (phase 14) where the
+function starts a call as a whole statement [WAIT-3], and returns from phase 9.
+Elsewhere the row joins those calls itself, on its way to phase 9. The return
+goes to phase 4 where it releases a value [STOR-3]. It is none where the row
+returns at once. -/
 def leavesVia (prm : RowParams) (f : SourceFn) (pt : SourcePt) : Option Nat :=
-  if (atomicAround f.body pt.pos).isSome then none
-  else if startsWhole f.body && pt.phase != 9 then some 9
-  else if (releasedRoots prm pt (pointScopeBy posInfo f pt.pos pt.phase)).isEmpty then none
-  else some 4
+  let released : Option Nat :=
+    if (releasedRoots prm pt (pointScopeBy posInfo f pt.pos pt.phase)).isEmpty then none else some 4
+  match pt.phase with
+  | 12 => some 13
+  | 13 => some (if startsWhole f.body then 14 else 9)
+  | 14 => some 9
+  | 9 => released
+  | _ =>
+    if (atomicAround f.body pt.pos).isSome then some 12
+    else if startsWhole f.body then some 9
+    else released
 
 end Kernel

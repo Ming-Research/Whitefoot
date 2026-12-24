@@ -10,14 +10,14 @@
 use std::collections::BTreeMap;
 
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
-use crate::semantic::kernel::derive::join::{Joined, bounds};
+use crate::semantic::kernel::derive::join::Joined;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Atom, CompareOp, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Carried, Fact, Selected};
 use crate::semantic::kernel::state::values::{Node, ValueId};
 
 use super::invariants::walk;
-use super::{SPREAD, checked, each_invariant, formed, invariant_point, over_values, the_join, values_of};
+use super::{SPREAD, checked, each_invariant, formed, invariant_point, joined, over_values, the_join, values_of};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
 use crate::semantic::kernel::state::recording::KeptForm;
 
@@ -168,7 +168,7 @@ fn a_join_s_bounds_hold_wherever_an_input_s_facts_hold() {
                     }
                 }
             }
-            let joined = bounds(state, join, &inputs).expect("bounds");
+            let joined = joined(state, join, &inputs);
             let recorded = joined.facts;
             for (arm, facts) in inputs.iter().enumerate() {
                 for at_n in 0..=10 {
@@ -270,7 +270,7 @@ fn a_join_s_bounds_and_carried_forms_hold_where_its_place_moves() {
             }
             inputs.push(facts);
         }
-        let joined = bounds(&mut state, join, &inputs).expect("bounds");
+        let joined = joined(&mut state, join, &inputs);
         carried_seen += joined.carried.len();
         for (arm, facts) in inputs.iter().enumerate() {
             for at_a in 0..=10 {
@@ -532,7 +532,7 @@ fn joined_at_moved(
     for fact in at_fork(a, b) {
         state.add(fork_end, fact);
     }
-    (bounds(&mut state, join, &ends).expect("bounds"), [x, a, b])
+    (joined(&mut state, join, &ends), [x, a, b])
 }
 
 fn same_members<T: PartialEq>(left: &[T], right: &[T]) -> bool {

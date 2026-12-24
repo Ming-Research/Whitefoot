@@ -219,6 +219,7 @@ outside PROG-3 53e87809fe712882 Rejection: none. states no behavior of the machi
 outside MOD-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside PROG-3 48c5d3950837d64d compiler: the call ABI, result transfer and an engine's internal waiting are the build's [BUILD-1]
 outside PROG-3 f26b7ce99796df4d what lies outside the source outcome guarantee is SCOPE-3's (part L14)
+outside MOD-8 51d8ee6cdccbd011 attribution only: changes no verdict and no run, whose rejection a limit judged on an interface record is
 outside PROG-5 db3f4a4a35fc5d87 attribution only: changes no verdict and no run, a rejection's repair [DIAG-5]
 outside MOD-13 7ab9d78becf7dede attribution only: changes no verdict and no run, a rejection's repair [DIAG-5]
 outside MOD-1 aed80c78e7b11cc7 a graph record's derivation and canonical stages are GRAM-2's and FORM-2's (part L2)
@@ -251,6 +252,7 @@ rule FN-3
 rule FN-4
 rule FN-5
 rule FN-6
+rule FN-12
 
 # Lines of chapter 6 that state nothing of the machine's behavior, or whose
 # whole content another rule owns.
@@ -502,7 +504,7 @@ outside DIAG-1 8f98fc243ad5c6fd attribution only: changes no verdict and no run,
 outside DIAG-1 337e212c5f6a9b7d attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 b83092e82ab0042d attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 dc6fbac7d5600201 attribution only: changes no verdict and no run, the fields of a rejection's payload
-outside DIAG-1 1f6042f2fbb7ef0c attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 23c91ef313fd7469 attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 e555cc218b7acf66 attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 e8ea320467459799 attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 c518bd48ac14e32f attribution only: changes no verdict and no run, the fields of a rejection's payload
@@ -543,8 +545,8 @@ outside DIAG-4 7a55047e8a443e40 attribution only: changes no verdict and no run,
 outside DIAG-4 65677f9de1467aa6 attribution only: changes no verdict and no run, which rejection is reported among several
 outside DIAG-4 6054330d261906e3 attribution only: changes no verdict and no run, which rejection is reported among several
 outside DIAG-4 e9900bf1bd563304 attribution only: changes no verdict and no run, which rejection is reported among several
-outside DIAG-4 fa24780e7db943b4 attribution only: changes no verdict and no run, which rejection is reported among several
-outside DIAG-4 d29e6094ab899d11 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 84c9d6d8e137f12e attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 4d22948a8242bc68 attribution only: changes no verdict and no run, which rejection is reported among several
 outside DIAG-4 d9d53e7d83f1166c compiler: the target stage follows acceptance and adds no rejection
 outside DIAG-4 53e87809fe712882 Rejection: none. states no behavior of the machine
 
@@ -1040,7 +1042,7 @@ outside PRE-2 6f0d1862109ede6f declaration text of a host module's interface rec
 outside PRE-2 018f86e2aa48e366 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 948f7fc3ece411fe declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 6875c8bdb42dcda7 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 990391db285a9489 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 14fe3bbec9c208e4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 dd022e31c7110b24 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 b8662a60f52710dc declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 308c7ba9f9ae7615 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
@@ -1057,7 +1059,7 @@ outside PRE-2 45fc28dc761e4b8d what the host produces or the histories it permit
 outside PRE-2 3122140ead5a2672 what the host produces or the histories it permits, and the code the build reports for the status an execution ends with: inputs of the execution and a report outside the machine, which the trusted base constrains [HOST-3, SCOPE-3, EXEC-8]; owner's pre2-coverage, option 1
 outside PRE-2 5b8678297ade4a6e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 53b4614517870dd2 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 b60f617fceef5974 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 5c66437bae65423c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 c876f2542967dcf6 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 b0c45fe42626e082 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 31b225452ab47422 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1

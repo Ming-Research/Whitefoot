@@ -238,6 +238,12 @@ theorem fieldHas {P : Ty → Prop} {t ft : Ty} {name : String} {v : Option Strin
   · exact h
   · trivial
 
+theorem armHas {P : Ty → Prop} {m : MT} (h : Has P m) (through : Bool) : Has P (armMode through m) := by
+  cases m with
+  | owned t => cases through <;> exact h
+  | ref k => exact h
+  | unread r => trivial
+
 abbrev Mode (inv : Inventory) (ctx : List Bound) (nc : Nat) :=
   Has (ArgumentType inv ctx nc)
 
@@ -442,7 +448,7 @@ private theorem Items.body {P : Ty → Prop} (items : Items sc inv) (encoding : 
 
 /-! ## The state threaded through the place and statement walks -/
 
-open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield Next)
+open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield returnsLoop Next)
 open Modules (PlaceW AtomW ExprW CallW StmtW indexed)
 
 variable {α β : Type} {cx : TCtx}
@@ -450,18 +456,6 @@ variable {α β : Type} {cx : TCtx}
 def WhenSome (P : α → Prop) : Option α → Prop
   | none => True
   | some x => P x
-
-theorem loop {xs : List α} {start : β} {f : α → β → TM (ForInStep β)} {P : β → Prop}
-    (init : P start) (step : ∀ x ∈ xs, ∀ y, P y → Returns (f x y) (Next P)) :
-    Returns (forIn xs start f) P := by
-  induction xs generalizing start with
-  | nil => rw [List.forIn_nil]; exact returnsPure init
-  | cons x xs ih =>
-    rw [List.forIn_cons]
-    refine returnsBind (step x List.mem_cons_self start init) fun r hr => ?_
-    cases r with
-    | done => exact False.elim hr
-    | yield y => exact ih hr fun a ha => step a (List.mem_cons_of_mem _ ha)
 
 /-- Properties of values that survive place selection and binding. A
 run can occur at the head of a place, even when it cannot be a value. -/
@@ -591,8 +585,8 @@ private theorem place {p : PlaceW} {writing : Bool} (rules : Rules cx.inv P)
     · cases initial
       exact constPlace (roots.item _ _ _ get)
     · cases initial
-  refine returnsBind (loop (P := placeOK P) base ?_) ?_
-  · rintro step _ ⟨⟨mt, root, writable⟩, ok, k⟩ valid
+  refine returnsBind (returnsLoop (P := placeOK P) base ?_) ?_
+  · rintro step _ ⟨⟨mt, root⟩, ok, k⟩ valid
     change PlaceMode P mt at valid
     dsimp only
     split
@@ -637,13 +631,13 @@ private theorem placeValue {t : Ty} (h : Target P t)
   cases t <;> first | exact h | exact (no _ _ rfl).elim
 
 private theorem readValue {pl : PlaceTy} (h : PlaceMode P pl.mt)
-    (no : ∀ b u r w, pl = ⟨.owned (.run b u), r, w⟩ → False) : Has P pl.mt := by
-  obtain ⟨mt, r, w⟩ := pl
+    (no : ∀ b u r, pl = ⟨.owned (.run b u), r⟩ → False) : Has P pl.mt := by
+  obtain ⟨mt, r⟩ := pl
   cases mt with
   | ref => exact h
   | unread => trivial
   | owned t =>
-    exact placeValue h fun b u eq => by subst t; exact no b u r w rfl
+    exact placeValue h fun b u eq => by subst t; exact no b u r rfl
 
 set_option maxHeartbeats 1200000 in
 theorem atom {a : AtomW} (rules : Rules cx.inv P) (locals : Valid P cx.locals)
@@ -752,12 +746,20 @@ def Constructed (P : Ty → Prop) (sc : NameScope) (inv : Inventory) (pt : Point
 private theorem construction {id : DeclId} {v : Option String}
     (source : Constructed P cx.sc cx.inv pt c id) :
     Returns (constructionTy cx pt c id v) (WhenSome (Has P)) := by
-  unfold constructionTy
+  suffices typed : Returns (constructedTy cx pt c id v) (WhenSome (Has P)) by
+    unfold constructionTy
+    refine returnsBind typed fun result ok => ?_
+    repeat' first
+      | exact returnsPure ok
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | split
+      | dsimp only
+  unfold constructedTy
   split
-  · exact returnsPure True.intro
+  · exact returnsAfter fun _ => returnsPure True.intro
   rename_i d found
   split
-  · refine returnsAfter fun _ => ?_
+  · refine returnsAfter fun _ => returnsAfter fun _ => ?_
     dsimp only
     split
     · exact returnsAfter fun _ => returnsPure True.intro
@@ -1158,7 +1160,7 @@ private theorem inferred {n : String} (rules : Rules cx.inv P) (locals : Valid P
   split
   · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
   try dsimp only
-  refine returnsBind (loop (P := fun (st : List Ty × Bool) =>
+  refine returnsBind (returnsLoop (P := fun (st : List Ty × Bool) =>
     ∃ ms : List MT, (∀ m ∈ ms, Has P m) ∧ st.1 = ms.map Prelude.actualType) ?_ ?_) ?_
   · exact ⟨[], by simp, rfl⟩
   · rintro ⟨_, a⟩ ha ⟨ts, typed⟩ ⟨ms, has, eq⟩
@@ -1446,6 +1448,23 @@ private theorem returnsIf {p : Prop} [Decidable p] {yes no : TM α} {P : α → 
     (left : Returns yes P) (right : Returns no P) : Returns (if p then yes else no) P := by
   split <;> assumption
 
+/-- The type a match selects by is its scrutinee's or that one's referent. -/
+theorem selectionHas {P : Ty → Prop} {inv : Inventory} {e : Modules.ExprW} {m : Option MT} {t : Ty} {through : Bool}
+    (h : WhenSome (Has P) m) (eq : m.bind (selection inv e) = some (t, through)) : P t := by
+  rcases m with _ | (u | (u | ⟨p, u⟩) | r)
+  · cases eq
+  · simp only [Option.bind_some, selection, Option.some.injEq, Prod.mk.injEq] at eq
+    obtain ⟨rfl, _⟩ := eq
+    exact h
+  · simp only [Option.bind_some, selection] at eq
+    split at eq
+    · simp only [Option.some.injEq, Prod.mk.injEq] at eq
+      obtain ⟨rfl, _⟩ := eq
+      exact h
+    · cases eq
+  · cases eq
+  · cases eq
+
 set_option maxHeartbeats 1100000 in
 private theorem matchArms {i scope e arms}
     (rules : Rules cx.inv P) (ext : Extends cx last)
@@ -1455,30 +1474,27 @@ private theorem matchArms {i scope e arms}
   try simp only [bind_pure]
   refine returnsBind (expression rules ext locals source) fun out good => ?_
   split
-  · rename_i t
-    have ht : P t := good
+  · rename_i t through eq
+    have ht : P t := selectionHas good eq
     try dsimp only
     refine returnsIf (returnsAfter fun _ => ?_) ?_
     all_goals
-      refine loop (P := Valid P) noLocals ?_
+      refine returnsLoop (P := Valid P) noLocals ?_
       intro a _ prior ok
       try dsimp only
       cases a.head with
       | variant name binds site =>
         try dsimp only
-        generalize (match t with
-          | .named d _ _ _ => (cx.inv.find? d).bind fun (decl : Decl) =>
-              if decl.kind == DeclKind.enum then some (d, decl) else none
-          | _ => none) = enumDecl
+        generalize enumOf cx.inv t = enumDecl
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
-          · refine returnsYield (loop ok ?_)
+          · refine returnsYield (returnsLoop ok ?_)
             rintro ⟨fld, b⟩ _ acc valid
             try dsimp only
             split
             · rename_i ft ro owner get
-              exact returnsPure (valid.append (Valid.one (fieldHas (rules.field ht get))))
+              exact returnsPure (valid.append (Valid.one (armHas (fieldHas (rules.field ht get)) through)))
             · exact returnsAfter fun _ => returnsPure valid
         · exact returnsPure ok
       | _ =>
@@ -1489,7 +1505,6 @@ private theorem matchArms {i scope e arms}
           | dsimp only
           | split
   · exact returnsAfter fun _ => returnsPure noLocals
-  · exact returnsPure noLocals
 
 private theorem listed {xs : List String} {ms : List MT} {pt : Point} {scope}
     (ok : Results P ms) : Valid P ((xs.zip ms).map fun (x, mt) =>
@@ -1531,7 +1546,7 @@ private theorem bodyLoop {f : Nat × StmtW → TCtx × Pending → TM (ForInStep
       Returns (f (i, s) (cx, p)) (Next fun acc => Good P sc inv last acc.1)) :
     Returns (forIn (indexed sc.d.stmts) (TCtx.of sc inv, []) f)
       (fun acc => Good P sc inv last acc.1) := by
-  refine loop (initial h) ?_
+  refine returnsLoop (initial h) ?_
   rintro ⟨i, s⟩ hi ⟨⟨sc', inv', b, ls⟩, p⟩ good
   change sc' = sc ∧ inv' = inv ∧ b = boundsOf sc sc.d ∧ _ at good
   obtain ⟨rfl, rfl, rfl, valid⟩ := good
@@ -1559,6 +1574,7 @@ private theorem body (rules : Rules inv P) (h : Inputs P sc inv last) :
     have expressions := h.expr i s mem
     unfold Modules.StmtW.exprs at expressions
     try dsimp only
+    refine returnsAfter fun _ => ?_
     cases k : s.kind <;> rw [k] at expressions
     case letE x e =>
       refine returnsBind (ifExtended fun ext => expression (cx := cx) rules ext (ok ext)
@@ -1700,9 +1716,9 @@ private theorem PlacedIn.header {P : Ty → Prop} {qs : List LocatedQuestion}
       exact hr _ (List.mem_map.mpr ⟨_, hz, rfl⟩) u eq
 
 /-- A binding keeps each question and changes only its site and origin. -/
-private theorem PlacedIn.bindings {P : Ty → Prop} {cx : TCtx} {i : Nat} {kind : Modules.StmtKind}
+private theorem PlacedIn.bindings {P : Ty → Prop} {cx : TCtx} {S : PlaceTable} {i : Nat} {kind : Modules.StmtKind}
     {sub : Ty → Ty} {bindings : List LocatedQuestion} (h : PlacedIn P bindings) :
-    PlacedIn P (bindingSites cx i kind sub bindings) := by
+    PlacedIn P (bindingSites cx S i kind sub bindings) := by
   intro x hx u eq
   unfold bindingSites at hx
   repeat' split at hx
@@ -1798,7 +1814,7 @@ operands, their parts and the parts of call results. -/
 theorem questionsIn {P : Ty → Prop} {cx : TCtx} (R : QuestionReads P cx) :
     ∀ x ∈ type9Questions cx.sc cx, ∀ u, x.1.placed = .value u → P u := by
   change PlacedIn P (type9Questions cx.sc cx)
-  simp only [type9Questions, declarationQuestions]
+  simp only [type9Questions, type9QuestionsIn, declarationQuestions]
   refine PlacedIn.append (PlacedIn.header (PlacedIn.append ?_ ?_) ?_ ?_) (PlacedIn.flatMap ?_)
   · refine PlacedIn.flatMap fun f hf => ?_
     have hv := R.fields f hf
@@ -1978,11 +1994,11 @@ theorem placements (decides : PlacementDecides) (decls : Declarations inv) {sc :
   have ok := clear q s mem
   have v := valid q s mem u eq
   refine ⟨v, ((decides inv decls).2 u q.site v.1).mp ?_⟩
-  cases e : (placeSumAt inv u q.site).refused with
-  | none => simp [decidePlacement, e]
+  cases e : (placeSumIn inv (placeSummaries inv) u q.site).refused with
+  | none => simp [decidePlacement, placeSumAt, e]
   | some w =>
     obtain ⟨x, site⟩ := w
-    simp [judgeType9, firstReject, eq, e, Verdict.toRejection] at ok
+    simp [judgeType9, judgeType9In, firstReject, eq, e, Verdict.toRejection] at ok
 
 /-! ## The two parameter numberings -/
 

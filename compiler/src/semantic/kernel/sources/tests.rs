@@ -37,13 +37,16 @@ use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, IntegerType
 use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
+mod binders;
 mod clauses;
 mod constants;
 mod edges;
+mod exits;
 mod invariants;
 mod one;
 mod ranges;
 mod reads;
+mod shared;
 mod soundness;
 mod spawn;
 mod truths;
@@ -1635,6 +1638,7 @@ fn payloads_spell_values_as_written() {
             function: &form.function,
             contracts: &form.contracts,
             names: &form.names,
+            taken: None,
             vacuity: super::Vacuity::Unasked,
             alone: None,
         };
@@ -1697,6 +1701,7 @@ fn payloads_spell_values_as_written() {
         function: &form.function,
         contracts: &form.contracts,
         names: &form.names,
+        taken: None,
         vacuity: super::Vacuity::Unasked,
         alone: None,
     };
@@ -1908,21 +1913,10 @@ fn row_values_named_by_facts_are_the_programs_values() {
     });
 }
 
-/// [STATE-2] a record the walk forms no goal of, as a subscript a
-/// postcondition reads, is listed as an unsupported stop, never passed
-/// over; and a const generic is a value [MSR-6], so a postcondition owed at
-/// the exits and a call requirement owed once that read one are answered.
+/// [MSR-6] a const generic is a value, so a postcondition owed at the exits
+/// and a call requirement owed once that read one are answered.
 #[test]
-fn a_record_no_instruction_guards_is_listed_as_unsupported() {
-    let items = "fn probe(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {\n  requires index <= 3_u64;\n  ensures r <= rows^[index].len;\n} {\n  return 0_u64;\n}\n";
-    with_sources_of(items, "probe", &mut proved(), |_, _, sources| {
-        assert_eq!(
-            sources.unanswered.iter().map(|(_, why)| why).collect::<Vec<_>>(),
-            [&Unsupported::NoInstruction],
-            "the postcondition's subscript: {:?}",
-            sources.unanswered
-        );
-    });
+fn a_record_that_reads_a_const_generic_is_answered() {
     let items = "fn under<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  return n;\n}\n\nfn over<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  return i;\n}\n\nfn caller<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  let got = over::<n>(i: i);\n  return got;\n}\n";
     let forms = forms_of(items, &["under", "caller"]);
     for (name, kind) in [("under", RecordKind::Postcondition), ("caller", RecordKind::CallRequirement)] {

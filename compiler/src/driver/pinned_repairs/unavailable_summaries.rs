@@ -164,6 +164,7 @@ fn every_recorded_consumer_names_the_failed_callee_in_the_other_file() {
                 ],
                 None,
                 super::CompilerLimits::default(),
+                crate::VerdictScope::BUNDLE,
                 |program, _| Ok(program.contradictory_successes(&functions)),
             )
             .expect("adding the callee's header invariant repairs the whole two-source unit");
@@ -279,6 +280,7 @@ fn recursive_component_does_not_blame_its_induction_hypothesis() {
         &[super::SourceInput::new(name, accepted)],
         None,
         super::CompilerLimits::default(),
+        crate::VerdictScope::BUNDLE,
         |program, _| {
             let schedule = &program.data.postcondition_schedule;
             let components = program

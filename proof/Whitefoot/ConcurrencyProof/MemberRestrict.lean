@@ -564,9 +564,9 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
     intro a r code t evs ctl y h _
     exact ((h.store t).emit y _ (quiet (StepWalk.quietRows evs))).claims _
   set := fun h _ _ owes _ _ _ _ => h.set owes
-  emit := fun h q => h.emit _ _ (quiet q)
+  emit := fun h q => h.emit _ _ (quiet (EvKind.endsLife_of_touches q))
   ended := fun h => h.finish _
-  drop := fun h => h.dropActivation _
+  drop := fun h _ => h.dropActivation _
   write := fun h ok => h.write ok
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _
@@ -681,9 +681,9 @@ private theorem covered (path : PassesThrough c env m u) (cover : CoveredIn V de
     CoveredIn V den u := by
   have here := ((initial c).path path.1).current
   have later := here.path path.2
-  intro i e x y k idx kind ordinary member pre
+  intro i e x y k idx kind ordinary member chosen pre
   obtain ⟨idx', ordinary'⟩ := Progress.access here later idx kind ordinary
-  rcases cover i e x y k idx' kind ordinary' (later.members member) pre with own | ⟨apart, witness⟩
+  rcases cover i e x y k idx' kind ordinary' (later.members member) chosen pre with own | ⟨apart, witness⟩
   · exact .inl own
   · exact .inr ⟨fun z l hz => apart z l (later.members hz), witness⟩
 
@@ -704,7 +704,10 @@ private theorem taken (suffix : Reaches c env u m) (h : StepTaken c env u n s) :
   obtain ⟨start, next, step, rest⟩ := h
   exact ⟨start, next, step, appendPath rest suffix⟩
 
-private theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
+/-- The steps on the way to an earlier machine are among those on the way to a
+later one, so where the later ones name only their frames' places, so do the
+earlier. -/
+theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
     RowsStayLocalIn c env u := by
   refine ⟨fun n x f fs t evs ctl step => h.1 n x f fs t evs ctl (taken suffix step),
     fun n v x k dest writes pt start step rest =>
@@ -716,7 +719,9 @@ private theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c en
     h.2.2.2 n x f fs o header seen pt b reads (through suffix path) hx mode frames len eval
   exact ⟨fun step => sources (taken suffix step), localReads⟩
 
-private theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
+/-- The premises on an execution's own steps hold at every machine it passed
+through. -/
+theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
     StepsFaithful c env J V den u where
   covered := covered path h.covered
   sites := ⟨fun n x f fs t evs entries cells pt hp =>

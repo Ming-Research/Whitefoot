@@ -972,7 +972,11 @@ over. The amendment, the board items and the design card it names are the
 branch's: none of them reached main, and the design tree nodes it names have
 since moved under `design/decisions/`. Item 477 brought its rules to main's
 front end as the draft's shared-state rules, beside the active ones
-([what part 1 holds](../spec-redesign/ONE-OBJECT.md#part-1-on-main)).
+([what part 1 holds](../spec-redesign/ONE-OBJECT.md#part-1-on-main)), and item
+1778 the lock units and the map as a value to its lowering and runtime, where
+"A map as a value" below and the key condition of "Lock units" describe the
+branch and [part 2](../spec-redesign/ONE-OBJECT.md#part-2-on-main) what main
+does.
 
 The branch's specification amendment of 2026-10-23 (its `spec/log.md` entry
 "an atomic statement holds one shared object") replaces the independent
