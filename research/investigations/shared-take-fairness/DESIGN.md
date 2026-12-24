@@ -681,6 +681,13 @@ the program) or when the take program's emitted LLVM calls neither
 take). It records image hashes, the call-site counts of both compilers'
 LLVM, and whether the two compilers emit the same LLVM.
 
+Since 2026-12-24 the script counts calls alone. Before, it also counted the
+runtime's declarations, which every image has, so it could not refuse. Today's
+compilers take the object of `take.wf` before the entry, through
+`wf__shared_acquire`, and call neither `wf__shared_take` nor a group
+acquisition (workflow run 51618969452, on main at c5285e963 and on b0ddd5e02),
+so the build refuses `take` until the program is written anew.
+
 **Cells.** Six arms (two programs by three images) on CPU lists `0`,
 `0,2`, `0,2,4,6` and `0,2,4,6,8,10,12,14`, one hyperthread of each of 1, 2,
 4 and 8 P-cores, with `WF_DRIVERS` 1, 2, 4 and 8. Each cell lasts 3 s.
