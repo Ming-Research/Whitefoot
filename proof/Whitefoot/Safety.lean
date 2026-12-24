@@ -14,6 +14,7 @@ import Whitefoot.Render
 import Whitefoot.Delivery
 import Whitefoot.Front
 import Whitefoot.StartTyped
+import Whitefoot.OwnTypes
 
 /-!
 # The safety statement (chapter 1, part L14)
@@ -125,7 +126,9 @@ structure Reader where
   bodies : SourceProgram → OwnProgram OwnTy
   /-- Chapter 7's type for a type of the setting, both read from one program;
   `none` for one that is no type of a value. Of a state whose type no type of
-  the setting maps to, the trusted base states no invariant (`StatesMeet`). -/
+  the setting maps to, the trusted base states no invariant (`StatesMeet`);
+  that the map is right is a premise of its own (`TypesMatch`,
+  `BindingsMatch`). -/
   ownType : (p : SourceProgram) → (setting p).Ty → Option OwnTy
   answers : SourceProgram → Nat → Nat → Query OwnTy → Bool
   /-- Chapter 9: the functions with their boundaries and nodes, and what
@@ -439,11 +442,7 @@ value gives no such fact: a call that passes a place of it owes them. -/
 def StatesMeet {σ : StateSetting} {Ty : Type} (ownType : σ.Ty → Option Ty) (history : σ.History) (store : Store)
     (start : EntryStart) (objectTy : Nat → Ty) : Prop :=
   ∀ (i : Nat) (x : StartObject), start.objects[i]? = some x → x.kind = .shared →
-    ∀ ty : σ.Ty, ownType ty = some (objectTy i) → ∀ c ∈ σ.carries ty,
-      Holds σ.toRelSetting
-        { entry := store, now := store, history,
-          roots := [{ name := (σ.carriedClause c).1, root := .state ([], i), held := .owned x.value, ty }] }
-        (σ.carriedClause c).2
+    ∀ ty : σ.Ty, ownType ty = some (objectTy i) → InvariantsMet σ history store (.state ([], i)) x.value ty
 
 /-- The entry's call passes each parameter's argument under its name, in
 order, and after them, for each reference parameter, the reference it passes,

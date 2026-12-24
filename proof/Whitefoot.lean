@@ -1055,6 +1055,7 @@ import Whitefoot.OwnProofs.RowStops
 import Whitefoot.OwnProofs.HandleStops
 import Whitefoot.TargetLayout
 import Whitefoot.StartTyped
+import Whitefoot.OwnTypes
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.SafetyPremises

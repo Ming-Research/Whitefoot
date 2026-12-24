@@ -30,6 +30,12 @@ the answer is known.
   base on the entry but the one on what it writes.
 - `shared_startFormed`: a start whose shared object's state meets its type's
   invariant is typed, and one whose state breaks it is refused for that alone.
+- `rightTypes_match`, `rightBindings_match`: the premises on the map from the
+  setting's types to chapter 7's hold of a right map. A map that gives a type
+  with an invariant and one without it one type is refused
+  (`mergedTypes_refused`), as is one that gives the state of a handle's object
+  no type (`missingType_refused`) or a parameter a type its body does not
+  (`missingBinding_refused`, `otherBinding_refused`).
 - `bodyLocal_not_accepted`: a program that writes through a reference to a
   binding whose scope has ended has a step its states do not follow, and no
   judgment accepts it.
@@ -786,13 +792,16 @@ example : ¬ Receives [("r", "u8", true)] [("r", .ref lentPlace), ("q", .ref len
 
 /-! ## A shared object whose state breaks its type's invariant -/
 
+/-- Whether a type is `u8`. -/
+def carriesByte : MT → Bool
+  | .owned (.int w signed) => w == 8 && !signed
+  | _ => false
+
 /-- The lending setting where a `u8` carries an invariant: it is 4. -/
 def carryingSetting : StateSetting :=
   { lendingSetting with
     toRelSetting := { firstCaseRelSetting.withOwnership with
-      carries := fun t => match t with
-        | .owned (.int 8 false) => [()]
-        | _ => [] }
+      carries := fun t => if carriesByte t then [()] else [] }
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.name "w") (.lit 8 false 4))) }
 
 /-- The cells' type for the setting's `u8`. -/
@@ -913,6 +922,169 @@ example : StartFormed sharedCells none (sharedStart 5) where
     · intro x v mem
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
       exact ⟨by decide +kernel, by decide +kernel⟩
+
+/-! ## The map between the two views' types -/
+
+theorem carrying_byte {u : MT} {c : Unit} (h : c ∈ carryingSetting.carries u) : u = .owned (.int 8 false) := by
+  have h : c ∈ (if carriesByte u then [()] else []) := h
+  split at h
+  · rename_i byte
+    cases u with
+    | ref => cases byte
+    | unread => cases byte
+    | owned t =>
+      cases t with
+      | int w signed =>
+        have byte : (w == 8 && !signed) = true := byte
+        simp at byte
+        obtain ⟨rfl, rfl⟩ := byte
+        rfl
+      | _ => cases byte
+  · cases h
+
+/-- The type `Shared<u8>` of the setting. -/
+def sharedByte : MT := .owned (.named (.prelude "Shared") [.int 8 false] [] [])
+
+theorem sharedByte_state : firstCaseStateOf sharedByte = some (.owned (.int 8 false)) := by
+  simp [firstCaseStateOf, sharedByte]
+
+/-- What the carrying setting's code reads of a source: the entry of each
+function takes a handle `h` of a shared `u8`. -/
+def carryingStates : SourceStateParams carryingSetting where
+  entry f := some { fn := f.name, params := [("h", sharedByte, false)],
+                    contract := { params := ["h"], result := "status", requires := [], ensures := [] },
+                    ctx := {} }
+  declared _ := none
+  litTy := firstCaseLitTy
+  exprTy _ _ _ := none
+  refOf := firstCaseRefOf
+  stateOf := firstCaseStateOf
+  headerInvariants _ _ := []
+  localInvariant _ _ := none
+  rowReading _ _ _ := none
+
+/-- The map that gives `Shared<u8>` the cells' type for it and any type that
+is no handle's what `value` does. -/
+def sharedType (value : MT → Option String) (ty : MT) : Option String :=
+  match firstCaseStateOf ty with
+  | some u => if carriesByte u then some "Shared" else none
+  | none => value ty
+
+theorem sharedType_handle (value : MT → Option String) : sharedType value sharedByte = some "Shared" := by
+  unfold sharedType
+  rw [sharedByte_state]
+  rfl
+
+theorem sharedType_byte {ty : MT} (h : sharedType carriedType ty = some "u8") : ty = .owned (.int 8 false) := by
+  unfold sharedType at h
+  split at h
+  · split at h
+    · exact absurd (Option.some.inj h) (by decide +kernel)
+    · cases h
+  · exact carriedType_byte h
+
+/-- The premise holds of the right map. -/
+theorem rightTypes_match : TypesMatch carryingStates sharedCells (sharedType carriedType) where
+  invariants := by
+    intro t u s ht hu history store root w met c mem
+    have byte : u = .owned (.int 8 false) := carrying_byte mem
+    subst byte
+    have hu : some "u8" = some s := hu
+    obtain rfl := Option.some.inj hu
+    have byte : t = .owned (.int 8 false) := sharedType_byte ht
+    subst byte
+    exact met c mem
+  states := by
+    intro t u h ht state
+    have state : firstCaseStateOf t = some u := state
+    unfold sharedType at ht
+    rw [state] at ht
+    have ht : (if carriesByte u then some "Shared" else none) = some h := ht
+    split at ht
+    · rename_i byte
+      obtain rfl := Option.some.inj ht
+      have mem : () ∈ carryingSetting.carries u := by
+        show () ∈ (if carriesByte u then [()] else [])
+        rw [ite_eq_left byte]
+        exact List.mem_cons_self
+      have byte : u = .owned (.int 8 false) := carrying_byte mem
+      subst byte
+      exact ⟨"u8", rfl, by decide +kernel⟩
+    · cases ht
+  fields := fun _ _ _ _ _ _ h => by cases h
+  payloads := fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h
+  elements := fun _ _ _ _ h => by cases h
+
+/-- A map that gives `i8`, which carries no invariant, the type it gives `u8`
+is refused: the value 5 satisfies the invariants of the one alone. -/
+theorem mergedTypes_refused :
+    ¬ TypesMatch carryingStates sharedCells
+      (sharedType fun | .owned (.int w _) => if w == 8 then some "u8" else none | _ => none) := by
+  intro right
+  have met := right.invariants (MT.owned (.int 8 true)) (MT.owned (.int 8 false)) "u8" rfl rfl
+    #[] {} (.state ([], 0)) (.int 8 false 5) (fun c mem => by
+      have same : MT.owned (.int 8 true) = MT.owned (.int 8 false) := carrying_byte mem
+      simp at same)
+  exact absurd (holds_rel (met () List.mem_cons_self)) (by decide +kernel)
+
+/-- A map that gives the state of a handle's object no type is refused, though
+that state's type carries an invariant the trusted base then does not ask. -/
+theorem missingType_refused : ¬ TypesMatch carryingStates sharedCells (sharedType fun _ => none) := by
+  intro right
+  obtain ⟨s, found, _⟩ := right.states sharedByte (MT.owned (.int 8 false)) "Shared" (sharedType_handle _)
+    sharedByte_state
+  cases found
+
+/-- A function that takes `h` and does nothing. -/
+def takesHandle : SourceFn := { name := "main", params := ["h"], results := [], body := [] }
+
+/-- Its body in chapter 7's view, where `h` has the type `t`. -/
+def handleBody (t : String) : Body String := { params := [("h", t, .own)] }
+
+theorem handleBody_decl (t : String) : (handleBody t).decl? "h" = some (t, .own) := by
+  simp [Body.decl?, handleBody]
+
+/-- The premise on the bindings holds of the body with the parameter's type. -/
+theorem rightBindings_match :
+    BindingsMatch firstCaseParams carryingStates lendingCode.source (sharedType carriedType) takesHandle
+      (handleBody "Shared") := by
+  refine ⟨fun x => if x = "h" then some sharedByte else none, ?_, ?_⟩
+  · intro y mem
+    have mem : y ∈ [((some sharedByte : Option MT), if "h" = "h" then some sharedByte else none)] := mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact ⟨sharedByte, rfl, ite_eq_left rfl⟩
+  · intro x t s mode typed declared
+    have typed : (if x = "h" then some sharedByte else none) = some t := typed
+    split at typed
+    · rename_i named
+      subst named
+      obtain rfl := Option.some.inj typed
+      have declared := (handleBody_decl "Shared").symm.trans declared
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj declared)
+      exact sharedType_handle _
+    · cases typed
+
+/-- What the premise says of the parameter `h`: the map gives its type the one
+the body has. -/
+theorem parameterMatches {prm : RowParams} {src : Source} {f : SourceFn} {ownType : MT → Option String} {t : String}
+    (right : BindingsMatch prm carryingStates src ownType f (handleBody t)) : ownType sharedByte = some t := by
+  obtain ⟨rootTy, given, agree⟩ := right
+  have typed : rootTy "h" = some sharedByte := given.parameter rfl List.mem_cons_self
+  exact agree "h" sharedByte t .own typed (handleBody_decl t)
+
+/-- A map that gives a parameter's type none is refused, whatever the function
+and its body's type. -/
+theorem missingBinding_refused (prm : RowParams) (src : Source) (f : SourceFn) (t : String) :
+    ¬ BindingsMatch prm carryingStates src (fun _ => none) f (handleBody t) := by
+  intro right
+  cases parameterMatches right
+
+/-- So is a body that gives the parameter another type. -/
+theorem otherBinding_refused (prm : RowParams) (src : Source) (f : SourceFn) :
+    ¬ BindingsMatch prm carryingStates src (sharedType carriedType) f (handleBody "u8") := by
+  intro right
+  have same := (sharedType_handle carriedType).symm.trans (parameterMatches right)
+  exact absurd (Option.some.inj same) (by decide +kernel)
 
 /-! ## A program with a step its states do not follow -/
 

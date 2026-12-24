@@ -317,11 +317,7 @@ ends, which owes them. -/
 def StateMeets (src : SourceProgram) (m : Machine SourcePt) (o : ObjId) (ty : (R.setting src).Ty) : Prop :=
   ∀ w : Owned, (∀ y ∈ m.strands, o ∉ y.holding) →
     m.store.get? { root := .state o, path := [] } = some (.owned w) →
-    ∀ k ∈ (R.setting src).carries ty,
-      Holds (R.setting src).toRelSetting
-        { entry := m.store, now := m.store, history := R.history src m.trace,
-          roots := [{ name := ((R.setting src).carriedClause k).1, root := .state o, held := .owned w, ty }] }
-        ((R.setting src).carriedClause k).2
+    InvariantsMet (R.setting src) (R.history src m.trace) m.store (.state o) w ty
 
 /-- Each shared object no strand holds has a state that satisfies the
 invariants its type carries (`StateMeets`).
@@ -330,7 +326,10 @@ invariants its type carries (`StateMeets`).
   was made with, in the state of the row that made it.
 - `brought`: of an object the execution started with, it is the type a typing
   of the start gives it, under which each state met its invariants at the
-  start. The trusted base gives one (`StartFormed.typed`). -/
+  start. The trusted base gives one (`StartFormed.typed`). The typing is
+  chapter 7's, so this speaks of the type a symbolic state gives the object
+  only where the reader's map between the two is right
+  (`DescribePremises.types`, `.bindings`). -/
 structure ObjectStatesHold (src : SourceProgram) (env : Env) (start : EntryStart)
     (ms : List (Machine SourcePt)) : Prop where
   made : ∀ m ∈ ms.head?, ∀ (o : ObjId) (p : SourcePt) (acts : List (Act (R.setting src))) (x : String)
@@ -405,11 +404,21 @@ variable {R : Reader}
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
-derivation; and what the other chapters' statements take. -/
+derivation; and what the other chapters' statements take.
+
+`types` and `bindings` say that chapter 7's view of the program gives its
+types and bindings the types this part's view does (`Reader.ownType`). The
+body of a function is the one the witness maps the function's points to. An
+object the execution starts with has a type in chapter 7's view alone, and
+its handles reach the atomic statements through the bindings of both. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop where
   accepts : R.Accepts src
   reads : R.Reads src
+  types : TypesMatch (R.stateParams src) (R.cells src) (R.ownType src)
+  bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.OwnTy),
+    p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
+      BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
@@ -512,8 +521,11 @@ def RowTakesActs : Prop := OthersAndAtomic → EveryDescribed RowsTake
 
 /-- The states of the objects no strand holds satisfy their invariants still:
 each object is made with a value that does, and each atomic statement leaves
-one that does, since acceptance derived both (#1914); the objects an execution
-starts with have one there, by the trusted base. It takes from
+one that does, since acceptance derived both (#1914). An object an execution
+starts with has one there: the trusted base says so of the type chapter 7
+gives the object, and the two views' types match
+(`DescribePremises.types`, `.bindings`), so of the type an atomic statement
+on it reads. It takes from
 `RowTakesActs` that the value a row makes an object with, and the state an
 atomic statement leaves, are what the row's acts give. -/
 def ObjectStatesKept : Prop :=
