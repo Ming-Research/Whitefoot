@@ -32,6 +32,7 @@ pub(crate) mod range_text;
 mod tests;
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use super::certificate::{self, recording::NotPosed};
 use super::relation::{RangeClause, Read, ReadCheck, Relation};
@@ -550,9 +551,12 @@ pub(crate) struct Walk<'c> {
     /// judgment answers them.
     pub(crate) pending: HashMap<invariant::boundary::SiteKey, Vec<invariant::boundary::Pending>>,
     /// Each edge that leaves an atomic block of the function.
-    pub(crate) edges: Vec<invariant::boundary::Edge>,
+    pub(crate) edges: Rc<Vec<invariant::boundary::Edge>>,
     /// Each hold of a shared object's state the walk has met.
     pub(crate) holds: Vec<invariant::boundary::Hold>,
+    /// The edges among them already judged, each by its point and its
+    /// atomic statement.
+    pub(crate) left: HashSet<(Point, IrRegionId)>,
     /// The node of each postcondition without a record some exit selects.
     pub(crate) selected_clauses: HashSet<NodePath>,
     /// Whether the walk reached an exit of the function.
@@ -599,8 +603,9 @@ impl<'c> Walk<'c> {
             spelled: HashMap::new(),
             named: HashMap::new(),
             pending: HashMap::new(),
-            edges: invariant::boundary::edges(state, function)?,
+            edges: Rc::new(invariant::boundary::edges(state, function)?),
             holds: Vec::new(),
+            left: HashSet::new(),
             selected_clauses: HashSet::new(),
             exited: false,
             batches: HashMap::new(),
@@ -609,8 +614,13 @@ impl<'c> Walk<'c> {
 
     /// The walk of a part of the function, over a state the walk of what is
     /// before it went over: what it answers is read as it goes, so it has no
-    /// keys and awaits no exit.
-    pub(crate) fn partial(state: &mut State<'_>, context: &'c Context<'c>) -> Self {
+    /// keys and awaits no exit. `edges` are those that leave an atomic block of
+    /// the function.
+    pub(crate) fn partial(
+        state: &mut State<'_>,
+        context: &'c Context<'c>,
+        edges: Rc<Vec<invariant::boundary::Edge>>,
+    ) -> Self {
         state.note_sources();
         let answers = context
             .function
@@ -632,8 +642,12 @@ impl<'c> Walk<'c> {
             origins: HashMap::new(),
             spelled: HashMap::new(),
             named: HashMap::new(),
-            carried: HashSet::new(),
+            pending: HashMap::new(),
+            edges,
+            holds: Vec::new(),
+            left: HashSet::new(),
             selected_clauses: HashSet::new(),
+            exited: false,
             batches: HashMap::new(),
         }
     }
@@ -714,6 +728,12 @@ impl<'c> Walk<'c> {
             }
         }
         Ok(())
+    }
+
+    /// What an atomic statement that ends at `point`, where a part of the
+    /// function ends inside a block, owes there [SHARE-2].
+    pub(crate) fn close(&mut self, state: &mut State<'_>, derivation: &mut dyn Derivation, point: Point) -> Result<(), StateFailure> {
+        invariant::boundary::atomic_exits(self, state, derivation, point)
     }
 
     /// The facts on the edges out of `block`, and what is owed at its end.
@@ -973,6 +993,8 @@ impl<'c> Walk<'c> {
         };
         if let Some((_, stated)) = &carried
             && judged.outcome != Outcome::Proved
+            // No writer reads a rejection of members judged alone.
+            && self.context.alone.is_none()
         {
             drafted.stated = stated(self, state)?;
         }

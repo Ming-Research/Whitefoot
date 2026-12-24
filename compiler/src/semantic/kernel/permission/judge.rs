@@ -29,8 +29,10 @@
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use super::super::derive::{self, Outcome};
+use super::super::invariant::boundary;
 use super::super::state::compare::{Answer, position, stored};
 use super::super::state::loops::{CountedLoop, Iterations};
 use super::super::state::values::{Condition, Step, ValueId};
@@ -61,8 +63,8 @@ pub(crate) fn permissions(
     let mut state = State::new(form, body.function.id, program.callees, program.types)?;
     let tree = Tree::new(form, &body.function, &state);
     let mut permissions = Permissions::default();
-    let contradicted = OnceCell::new();
-    let mut layers = Layers::new(program, body, &tree, &contradicted);
+    let (contradicted, edges) = (OnceCell::new(), Rc::new(boundary::edges(&state, &body.function)?));
+    let mut layers = Layers::new(program, body, &tree, (&contradicted, &edges));
     for (first, second) in tree.adjacent() {
         let (Some(first_node), Some(second_node)) = (tree.node(first), tree.node(second)) else {
             return Err(StateFailure(format!(

@@ -467,6 +467,18 @@ fn alone() -> result: u64 pure {
     assert_pair(declared, ("let value", "let got"), false);
 }
 
+/// [PAR-1, SHARE-2] what an atomic statement owes where its block ends is an
+/// obligation of the statement.
+#[test]
+fn an_atomic_exit_the_statement_before_proves_is_not_overlapped() {
+    let source = format!(
+        "struct Index {{\n  value: u64;\n  invariant bounded(index): index.value < 16_u64;\n}}\n\n{SETTLED}fn alone(state: Shared<Index>, value: u64) -> result: u64 pure waits contract {{\n  requires value < 99_u64;\n}} {{\n  let one = settled(value: value);\n  atomic s = &state {{\n    set s^.value = value;\n  }}\n  return one;\n}}\n"
+    );
+    assert_pair(&source, ("let one", "atomic s"), false);
+    let required = replaced(&source, "  requires value < 99_u64;\n", "  requires value < 9_u64;\n");
+    assert_pair(&required, ("let one", "atomic s"), true);
+}
+
 /// [PAR-1] a run holds the statements that are apart from all before them in
 /// it, and a pair that is apart by itself is granted where it joins no run.
 #[test]

@@ -30,6 +30,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use super::super::invariant::boundary::Edge;
 use super::super::sources::Unsupported;
 use super::super::state::{Contradicted, State, StateFailure};
 use super::accumulate::Summaries;
@@ -123,10 +124,10 @@ impl<'a, 'f> Layers<'a, 'f> {
         program: &'a Program<'f>,
         body: &'f Body,
         tree: &'a Tree<'f>,
-        contradicted: &'a OnceCell<Rc<Contradicted>>,
+        (contradicted, edges): (&'a OnceCell<Rc<Contradicted>>, &'a Rc<Vec<Edge>>),
     ) -> Self {
         Self {
-            alone: Alone { program, body, tree, contradicted },
+            alone: Alone { program, body, tree, contradicted, edges },
             items: Vec::new(),
             pairs: Vec::new(),
             loops: Vec::new(),

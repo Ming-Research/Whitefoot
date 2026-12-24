@@ -44,6 +44,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use super::super::derive::{Outcome, Shortcuts};
+use super::super::invariant::boundary::Edge;
 use super::super::sources::derivation::One;
 use super::super::sources::obligations::{self, DraftKind, RecordKind};
 use super::super::sources::{self, Context, Slot, Unsupported, Vacuity, Walk};
@@ -144,6 +145,8 @@ pub(super) struct Alone<'a, 'f> {
     /// Where the walk of the whole function in order found the facts
     /// contradictory, where it was walked for that.
     pub(super) contradicted: &'a OnceCell<Rc<Contradicted>>,
+    /// Each edge that leaves an atomic block of the function.
+    pub(super) edges: &'a Rc<Vec<Edge>>,
 }
 
 impl<'f> Alone<'_, 'f> {
@@ -171,7 +174,7 @@ impl<'f> Alone<'_, 'f> {
         let mut state = self.unwalked()?;
         let context = self.context_of(sources::Alone::default());
         if let Some(extent) = self.tree.whole(&state) {
-            let mut walk = Walk::partial(&mut state, &context);
+            let mut walk = Walk::partial(&mut state, &context, Rc::clone(self.edges));
             go_over(&mut walk, &mut state, &mut One::new(Shortcuts::On), (&extent, &[]), &mut |_, _, _| Ok(()))?;
         }
         Ok(state.contradicted())
@@ -256,7 +259,7 @@ impl<'f> Alone<'_, 'f> {
             };
             state.form_within(extent.blocks());
             let context = self.context(&state, &walked, &withheld)?;
-            let mut walk = Walk::partial(&mut state, &context);
+            let mut walk = Walk::partial(&mut state, &context, Rc::clone(self.edges));
             let mut derivation = One::new(Shortcuts::On);
             go_over(&mut walk, &mut state, &mut derivation, (&extent, &[]), &mut |_, _, _| Ok(()))?;
             unformed.append(&mut walk.sources.unformed);
@@ -299,7 +302,7 @@ impl<'f> Alone<'_, 'f> {
             state.form_within(extent.blocks());
         }
         let context = self.context(&state, &walked, walked.withheld)?;
-        let mut walk = Walk::partial(&mut state, &context);
+        let mut walk = Walk::partial(&mut state, &context, Rc::clone(self.edges));
         let mut derivation = One::new(Shortcuts::On);
         let before = &walked.start.unformed;
         go_over(&mut walk, &mut state, &mut derivation, (&extent, pauses), &mut |state, unformed, item| {
@@ -329,7 +332,7 @@ impl<'f> Alone<'_, 'f> {
                 alone.later.extend(&statements[1..]);
             }
             let mut unformed = walked.start.unformed.clone();
-            let mut walk = Walk::partial(&mut state, &context);
+            let mut walk = Walk::partial(&mut state, &context, Rc::clone(self.edges));
             let mut derivation = One::new(Shortcuts::On);
             let mut blocks = HashSet::new();
             for (position, statement) in statements.iter().enumerate() {
@@ -602,6 +605,8 @@ fn go_over<'f>(
         walk.steps(state, derivation, part.block, from..part.indices.end)?;
         if part.closes {
             walk.leave(state, derivation, part.block)?;
+        } else {
+            walk.close(state, derivation, Point::at(part.block, part.indices.end)?)?;
         }
         #[cfg(test)]
         counted::add(part.indices.len(), 0);
