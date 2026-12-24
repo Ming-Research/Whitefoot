@@ -280,7 +280,7 @@ import Whitefoot.ConcurrencyProof.Separation
 import Whitefoot.ConcurrencyProof.StrandOrder
 import Whitefoot.ConcurrencyProof.StrandTrace
 import Whitefoot.ConcurrencyProof.StateOrder
-import Whitefoot.ConcurrencyProof.HandleOrder
+import Whitefoot.ConcurrencyProof.HandleWitness
 import Whitefoot.ConcurrencyProof.RaceFree
 import Whitefoot.ConcurrencyProof.Exchange
 import Whitefoot.ConcurrencyProof.SerialLevels
@@ -415,6 +415,10 @@ import Whitefoot.ConcurrencyProof.StepOrders
 import Whitefoot.ConcurrencyProof.StepKeeps
 import Whitefoot.ConcurrencyProof.StepSquare
 import Whitefoot.ConcurrencyProof.WordAccess
+import Whitefoot.ConcurrencyProof.StepUses
+import Whitefoot.ConcurrencyProof.StepHistory
+import Whitefoot.ConcurrencyProof.HandlePlaces
+import Whitefoot.ConcurrencyProof.HandleOrder
 import Whitefoot.ConcurrencyProof.IndependentReads
 import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ReadyArrivalsProof
@@ -996,7 +1000,9 @@ import Whitefoot.StopStatements
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.TransferArguments
 import Whitefoot.OwnProofs.RowPart
+import Whitefoot.OwnProofs.PlaceReads
 import Whitefoot.OwnProofs.FirstAccess
+import Whitefoot.OwnProofs.GuardReads
 import Whitefoot.OwnProofs.PartRows
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
