@@ -174,7 +174,7 @@ fn a_combination_of_known_parts_is_decided() {
 #[test]
 fn a_disjunction_a_requirement_states_decides_its_condition() {
     let probe = |parts: &str, test: &str| {
-        format!("fn probe(x: u64, y: u64) -> result: u64 pure contract {{\n  define below = x < 2_u64;\n  define above = y + 1_u64 > 5_u64;\n  requires y <= 100_u64;\n  requires bor(below, above);\n}} {{\n{parts}  if {test} {{\n    return 1_u64;\n  }}\n  return 2_u64;\n}}\n")
+        format!("fn probe(x: u64, y: u64) -> result: u64 pure contract {{\n  define below = x < 2_u64;\n  define after = y + 1_u64;\n  define above = after > 5_u64;\n  requires y <= 100_u64;\n  requires bor(below, above);\n}} {{\n{parts}  if {test} {{\n    return 1_u64;\n  }}\n  return 2_u64;\n}}\n")
     };
     let parts = |bound: &str| format!("  let next = y + 1_u64;\n  let low = x < {bound};\n  let high = next > 5_u64;\n");
     let source = probe(&parts("2_u64"), "bor(low, high)");
