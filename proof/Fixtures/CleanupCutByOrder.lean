@@ -44,7 +44,7 @@ def memberEndsBoth : Script := ⟨[
 
 /-- Context `[0]` has a value that holds the last handle of a shared object and
 one of the frozen object whose other handle the second member has. The first
-member has no defined step. -/
+member makes a host call, whose turn the orders below never give it. -/
 def contextEndsBoth : Script := ⟨[
   [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "p") (0, 1)),
     fun a => .consume (v a "p") fun h =>
@@ -58,14 +58,17 @@ def contextEndsBoth : Script := ⟨[
     fun a => .consume (v a "o2") fun k => .finish (.overlap [((1, 0), []), ((2, 0), [("h", k)])] [] (0, 7)),
     fun _ => .finish (.join (0, 8)),
     fun _ => .finish (.ret [(statusOwned 0)]) ],
-  [ fun a => .read (v a "missing") fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.host "write" [] false (v a "y") [] (1, 1)),
+    fun _ => .finish (.ret []) ],
   releases 2, endsBoth 3 0 ]⟩
 
 /-- The second member's end of the outer handle comes first and `last`'s
 second; no strand has its turn to end the inner one. `last` ends the one
-handle of `own`. -/
+handle of `own` and is given the first host call; no strand has the turn of
+the second. -/
 def stoppedInCleanup (own : ObjId) (last second : StrandId) : Env :=
   { inputs := {
+      hostOrder := [last, [9]],
       handleEndOrder := fun o =>
         if o == outer then [second, last] else if o == inner then [[9]] else if o == own then [last] else [] },
     overlap := fun _ _ => true }
@@ -87,8 +90,9 @@ def stopsAfter (c : Script) (env : Env) (own : ObjId) : Bool :=
 
 /-- At every serial machine past the release of `own`'s state and before a host
 call, strand `s` has a step that ends no handle, so that no order of handle ends
-stops it. The orders of the other effects are empty, and so is each that
-`MemberReordering` admits. -/
+stops it. Its host call has the turn in the order `stoppedInCleanup` gives, and
+in each that `MemberReordering` admits; the orders of the other effects are
+empty. -/
 def neverStops (c : Script) (own : ObjId) (s : StrandId) : Bool :=
   let ms := (pathsBy c takeAll serialOk 40 (Machine.start c)).map (·.2)
   let past := ms.filter fun m => (m.obj? own).any (!·.live) && (m.store.root? (.state own)).isNone && (hostArgs m).isEmpty
@@ -117,22 +121,24 @@ def neverStops (c : Script) (own : ObjId) (s : StrandId) : Bool :=
 
 /-! ## Finals that owe nothing after the cleanup moved -/
 
-/-- `memberEndsBoth`, the first member having no defined step after its host
-call. -/
-def memberThenStuck : Script := ⟨[
+/-- `memberEndsBoth`, the first member making a second host call, whose turn
+`goesThrough` gives to no strand. -/
+def memberThenWaits : Script := ⟨[
   nestedRoot .frozen,
   [ fun a => .finish (.create .shared Owned.handles (u8 8) (v a "s") (1, 1)),
     bundles "s" "h" (1, 2),
     fun a => .finish (.scopeExit [] [(v a "both", Owned.handles)] (1, 3)),
     fun a => .finish (.host "write" [] false (v a "y") [] (1, 4)),
-    fun a => .read (v a "missing") fun _ => .finish (.ret []) ],
+    fun a => .finish (.host "write" [] false (v a "y") [] (1, 5)),
+    fun _ => .finish (.ret []) ],
   releases 2 ]⟩
 
 /-- As `stoppedInCleanup`, the inner object's order naming `last`, so that its
-cleanup and its host call go through. -/
+cleanup and its host call go through. The order of host calls names no strand
+that runs after that call. -/
 def goesThrough (own : ObjId) (last second : StrandId) : Env :=
   { inputs := {
-      hostOrder := [last],
+      hostOrder := [last, [9]],
       handleEndOrder := fun o =>
         if o == outer then [second, last] else if o == inner || o == own then [last] else [] },
     overlap := fun _ _ => true }
@@ -145,14 +151,14 @@ def stopsOwingNothing (c : Script) (env : Env) (own : ObjId) (last : StrandId) :
     owesNothingB m && !settledB m && (m.store.root? (.state own)).isNone && (hostArgs m).length == 1 &&
     m.trace.toList.any fun e => e.strand == last && (e.kind matches .endOfLife ([], 1) _)
 
-#guard stopsOwingNothing memberThenStuck (goesThrough memberOwn [0] [1]) memberOwn [0]
+#guard stopsOwingNothing memberThenWaits (goesThrough memberOwn [0] [1]) memberOwn [0]
 #guard stopsOwingNothing contextEndsBoth (goesThrough contextOwn [0] [2]) contextOwn [0]
 
 -- The last clause of `TakenReordersToSerial` still asks that no serial step be
 -- left, since no strand owes one, though in order another strand cleans up.
-#guard everyFinal memberThenStuck (goesThrough memberOwn [0] [1]) fun m =>
-  piecesAt memberThenStuck (goesThrough memberOwn [0] [1]) m 40 &&
-    simulationAt memberThenStuck (goesThrough memberOwn [0] [1]) m 40
+#guard everyFinal memberThenWaits (goesThrough memberOwn [0] [1]) fun m =>
+  piecesAt memberThenWaits (goesThrough memberOwn [0] [1]) m 40 &&
+    simulationAt memberThenWaits (goesThrough memberOwn [0] [1]) m 40
 #guard everyFinal contextEndsBoth (goesThrough contextOwn [0] [2]) fun m =>
   piecesAt contextEndsBoth (goesThrough contextOwn [0] [2]) m 40 &&
     simulationAt contextEndsBoth (goesThrough contextOwn [0] [2]) m 40

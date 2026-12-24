@@ -39,7 +39,8 @@ use crate::{
 use super::super::model::{
     BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedLoopId,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep, CheckedRangeRoot,
-    CheckedRangeSource, CheckedShared, CheckedTargetDomainObligation, CheckedType, WindowShape,
+    CheckedRangeSource, CheckedShared, CheckedTargetDomainObligation, CheckedType, EventNames,
+    WindowShape,
 };
 use super::super::place_graph::Side;
 use super::super::places::compare::{BelowWindow, Comparison, Known, Meeting};
@@ -48,7 +49,7 @@ use super::super::places::{
     PlaceRoot, PlaceStep, Places, ResolvedPlace,
 };
 use super::effect_set::{EffectPaths, EffectRow, EffectStep, GrowingPaths, effect_path_covers};
-use super::separations::{EventNames, OpenPairs, OpenRule, Preservation, PreservationRule};
+use super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::{CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};
 
 /// The member of a `Segments<T>` place that names the run of every element
@@ -2859,7 +2860,7 @@ impl<'unit> TypeContext<'unit> {
     /// copies and loop joins carry it through the existing validity lattice.
     pub(super) fn preserve_window_references(
         &self,
-        site: &crate::NodePath,
+        asked: &EventSite<'_>,
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         window: &Places,
     ) -> Result<(), CheckStop> {
@@ -2882,12 +2883,14 @@ impl<'unit> TypeContext<'unit> {
             if selects(BelowWindow::Unbounded) {
                 reference.invalidate(InvalidationEvent::WindowBoundaryMoved);
             } else if selects(BelowWindow::Bounded) {
-                pending.push((*declaration, reference.paths.clone()));
+                pending.push((*declaration, local.binding, reference.paths.clone()));
             }
         }
-        for (declaration, paths) in pending {
+        for (declaration, holder, paths) in pending {
             let preservation = Rc::new(Preservation {
-                site: site.clone(),
+                site: asked.path.clone(),
+                happened: asked.event.clone(),
+                holder,
                 event: "a call left the reference's captured window bound unproved",
                 rule: PreservationRule::WindowBound,
                 written: window.clone(),
@@ -3135,7 +3138,7 @@ impl<'unit> TypeContext<'unit> {
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         written: &Places,
         event: &InvalidationEvent,
-        site: Option<&crate::NodePath>,
+        asked: Option<EventSite<'_>>,
     ) -> Result<(), CheckStop> {
         HandleWatch::observe(bindings, written);
         let before = bindings
@@ -3178,7 +3181,7 @@ impl<'unit> TypeContext<'unit> {
             // does, and is told apart from the write as a path is.
             let above = |meeting: Meeting| meeting.may_be_prefix(include_equal);
             let ending =
-                |meeting: Meeting| above(meeting) && (site.is_none() || !meeting.admitted());
+                |meeting: Meeting| above(meeting) && (asked.is_none() || !meeting.admitted());
             let sets = ending_places.ends(&reference.anchors, &comparison);
             let paths = ending_places.ends(&reference.paths, &comparison);
             let set_ends = sets.iter().any(|meeting| ending(*meeting));
@@ -3197,15 +3200,17 @@ impl<'unit> TypeContext<'unit> {
                     event.clone()
                 });
             } else if sets.into_iter().chain(paths).any(above) {
-                preserved.push(*declaration);
+                preserved.push((*declaration, local.binding));
             }
         }
-        for declaration in preserved {
-            let (Some(site), Some((reference, anchors))) = (site, before.get(&declaration)) else {
+        for (declaration, holder) in preserved {
+            let (Some(asked), Some((reference, anchors))) = (&asked, before.get(&declaration)) else {
                 continue;
             };
             let preservation = Rc::new(Preservation {
-                site: site.clone(),
+                site: asked.path.clone(),
+                happened: asked.event.clone(),
+                holder,
                 event: event.phrase(),
                 rule: PreservationRule::Prefix {
                     include_equal,
