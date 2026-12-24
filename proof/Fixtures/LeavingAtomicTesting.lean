@@ -25,8 +25,8 @@ namespace LeavingAtomicTesting
 open Kernel FirstCaseCorners
 
 /-- The first case's parameters with a release of each handle named, by
-function and binding, and the provisional operations, places, variants,
-outcomes and part moves. -/
+function and binding, and the provisional operations, places, measures,
+variants, outcomes and part moves. -/
 private def paramsOf (handles : List (String × String)) : RowParams :=
   { releasing handles with
     callee := fun src path =>
@@ -35,6 +35,7 @@ private def paramsOf (handles : List (String × String)) : RowParams :=
       | c => c
     operation := Fixture.params.operation
     subscript := Fixture.params.subscript
+    measure := Fixture.measuring.measure
     outcome := Fixture.outcome
     step := Fixture.params.step
     remaining := Fixture.params.remaining }
@@ -258,5 +259,61 @@ private def completes (e : Event) : Bool :=
       problem ((trace.filter (consumes "cell")).length == 1) s!"{what}: the parameter is not released once" ++
       problem (eventsInOrder trace [consumes inner, completes, consumes outer, consumes "cell"])
         s!"{what}: the releases and the completion are not in order"
+
+/-! ## Handles no binding takes, beside parts and in the caller (#1843)
+
+A handle a whole statement makes ends at the statement's end [STOR-3]; a
+result list's expressions are evaluated in written order [EXEC-2], and one
+that moves a part ends the part's whole owner [WIN-3]. The fragment's typing
+has the struct types and the result lists, so the states of the caller, which
+binds the list, are compared too. -/
+
+private def shareOf (place : String) := s!"shared_share::<u64>(shared: {place})"
+private def boxDecl := "nocopy struct Box {\n  hand: Shared<u64>;\n  tag: u64;\n}\n\n"
+private def measuredDecl := "nocopy struct Token {\n  number: u64;\n  mark: u64;\n}\n\n" ++
+  "nocopy struct Sack {\n  cells: Array<u64, 3>;\n  token: Token;\n}\n\n"
+private def purseInto (binds : String) := ["let p = make_purse(first: 6_u64);", s!"let ({binds}) = give_up(cell: &cell, p: move p);"]
+private def giveUp (binds list : String) := DeclaredPlaces.purseDecl ++
+  fnText s!"give_up(cell: &Shared<u64>, p: Purse) -> ({binds}) pure" [s!"return {list};"]
+private def boxed := ["let given = " ++ shareOf "&cell" ++ ";", "let b = Box(hand: move given, tag: 5_u64);"]
+
+private def unbound : List Trial := [
+  trial "a share, then a moved part" (purseInto "h, t" ++ ["let n = t.number;"]) 3 [("n", 6)]
+    (giveUp "h: Shared<u64>, t: Token" (shareOf "cell" ++ ", move p.token")) [("main", binderName "h" [2])],
+  trial "a moved part, then a share" (purseInto "t, h" ++ ["let n = t.number;"]) 3 [("n", 6)]
+    (giveUp "t: Token, h: Shared<u64>" ("move p.token, " ++ shareOf "cell")) [("main", binderName "h" [2])],
+  trial "a field read, its owner's part moved, then a share" (purseInto "c, t, h" ++ ["let n = t.number;"]) 3 [("n", 6), ("c", 8)]
+    (giveUp "c: u64, t: Token, h: Shared<u64>" ("p.count, move p.token, " ++ shareOf "cell")) [("main", binderName "h" [2])],
+  trial "parts of two owners about a share"
+    ["let p = make_purse(first: 6_u64);", "let q = make_purse(first: 7_u64);", "let (t, h, u) = give_up(cell: &cell, p: move p, q: move q);",
+     "let n = t.number;", "let m = u.number;"] 3 [("n", 6), ("m", 7)]
+    (DeclaredPlaces.purseDecl ++ fnText "give_up(cell: &Shared<u64>, p: Purse, q: Purse) -> (t: Token, h: Shared<u64>, u: Token) pure"
+      ["return move p.token, " ++ shareOf "cell" ++ ", move q.token;"]) [("main", binderName "h" [3])],
+  trial "a length read, its owner's part moved, then a share"
+    ["let v = array_filled::<u64, 3>(value: 1_u64);", "let k = Token(number: 6_u64, mark: 1_u64);", "let p = Sack(cells: v, token: move k);",
+     "let (c, t, h) = give_up(cell: &cell, p: move p);", "let n = t.number;"] 3 [("n", 6), ("c", 3)]
+    (measuredDecl ++ fnText "give_up(cell: &Shared<u64>, p: Sack) -> (c: u64, t: Token, h: Shared<u64>) pure"
+      ["return p.cells.len, move p.token, " ++ shareOf "cell" ++ ";"]) [("main", binderName "h" [4])],
+  trial "a share of a field, then the field moved" (boxed ++ ["let (h, k) = give_up(b: move b);", "let n = 1_u64;"]) 3 [("n", 1)]
+    (boxDecl ++ fnText "give_up(b: Box) -> (h: Shared<u64>, k: Shared<u64>) pure" ["return " ++ shareOf "&b.hand" ++ ", move b.hand;"])
+    [("main", binderName "h" [3]), ("main", binderName "k" [3])],
+  trial "a statement that shares a field" (boxed ++ [shareOf "&b.hand" ++ ";", "let n = b.tag;"]) 3 [("n", 5)] boxDecl
+    [("main", binderName "b" [2])],
+  trial "a statement that shares through a parameter" ["let n = poke(cell: &cell);"] 3 [("n", 1)]
+    (fnText "poke(cell: &Shared<u64>) -> made: u64 pure" [shareOf "cell" ++ ";", "return 1_u64;"]),
+  trial "a statement whose object takes a moved part" ["let p = make_purse(first: 6_u64);", "shared_new::<Token>(value: move p.token);", "let n = 1_u64;"]
+    3 [("n", 1)] DeclaredPlaces.purseDecl,
+  trial "a statement in an arm, last in a loop"
+    [taken, "let got = 0_u64;", "for (i in 0_u64..2_u64) {", "  match m {", "    Missing() => {", "    }", "    Taken(amount: a, spare: b) => {",
+     "      set got = b;", "      " ++ shareOf "&cell" ++ ";", "    }", "  }", "}"] 3 [("got", 2)] DeclaredPlaces.choiceDecl]
+
+#eval expectNone "handles no binding takes, beside parts and in the caller" <|
+  unbound.flatMap fun t =>
+    let left := match DeclaredPlaces.treeOf t.text with
+      | none => 0
+      | some tree =>
+        let ms := DeclaredPlaces.machines { source := readSource tree, params := paramsOf t.handles }
+        ((ms.getLast?.map (·.objects.filter (·.2.live))).getD []).length
+    t.failures ++ problem (left == 0) s!"{t.what}: {left} objects live at the end of the run"
 
 end LeavingAtomicTesting

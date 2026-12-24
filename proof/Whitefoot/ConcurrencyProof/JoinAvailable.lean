@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.FrameStep
+import Whitefoot.ConcurrencyProof.StrandSteps
 import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 import Whitefoot.ConcurrencyProof.MemberObjectPlaces
@@ -900,86 +901,6 @@ private theorem fromStart (launch : b.Occurs c env m) :
     Reaches c env (Machine.start c) b.start :=
   Lineage.append launch.1 (.step _ _ _ (.strand b.starter.id) launch.2.2.2.2.2.2.2.1 (.refl _))
 
-/-- A step of another source leaves a strand's record. -/
-private theorem otherKeeps {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
-    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
-    (get : u.strand? x = some t) (other : x ≠ src.concerns) : v.strand? x = some t := by
-  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step
-  have keep : v.strand? x = u.strand? x := by
-    apply Classical.byContradiction
-    intro ne
-    have gone := (rel.strands x other ne).1
-    rw [get] at gone
-    cases gone
-  exact keep.trans get
-
-/-- The commit of a step keeps the record a step set. -/
-private theorem setLookup (M : Machine P) {R x : Strand P} {s : StrandId} (e : List Effect)
-    (hid : R.id = s) (kept : M.strand? s = some x) :
-    (commit (M.setStrand R) e).strand? s = some R :=
-  FrameStep.strand?_setStrand_self M hid kept
-
-/-- The host's production changes only the mode of the strand it concerns. -/
-private theorem hostSteps {u v : Machine P} {s : StrandId} {t : Strand P}
-    (step : stepAt c env u (.host s) = some v) (get : u.strand? s = some t) :
-    ∃ t', v.strand? s = some t' ∧ t.steps ≤ t'.steps := by
-  simp only [stepAt] at step
-  split at step <;> try contradiction
-  unfold produceStep at step
-  split at step <;> try contradiction
-  rename_i x hx
-  have e : x = t := Option.some.inj (hx.symm.trans get)
-  subst e
-  split at step <;> try contradiction
-  split at step <;> try contradiction
-  dsimp only at step
-  split at step <;> try contradiction
-  rename_i w' made
-  unfold produce at made
-  generalize hpairs : writePairs _ _ _ _ = result at made
-  cases result with
-  | error => contradiction
-  | ok w =>
-    change (Except.ok (w.markHost u.trace.size) : Except String (Machine P)) = .ok w' at made
-    cases made
-    cases step
-    have kept : (w.markHost u.trace.size).strand? s = some x := by
-      change w.strands.find? (·.id == s) = some x
-      rw [writePairs_strands hpairs, Machine.emit_strands]
-      exact hx
-    have hid : x.id = s := strand?_id hx
-    exact ⟨_, setLookup _ _ hid kept, Nat.le_refl _⟩
-
-/-- No step lowers the count of steps of a strand that exists. -/
-private theorem stepCount {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
-    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
-    (get : u.strand? x = some t) : ∃ t', v.strand? x = some t' ∧ t.steps ≤ t'.steps := by
-  cases src with
-  | terminate =>
-    obtain ⟨_, _, _, strands, _⟩ := stepAt_terminate step
-    refine ⟨t, ?_, Nat.le_refl _⟩
-    change v.strands.find? (·.id == x) = some t
-    rw [strands]
-    exact get
-  | strand s =>
-    by_cases same : x = s
-    · subst same
-      have kept := (OwnStep.keptWalk c env x).step
-        ⟨FrameStep.Rel.refl (FrameStep.inv_reaches reach (FrameStep.inv_start c)),
-          strandIds_nodup reach, fun w hw => ⟨w, hw, .inl rfl⟩⟩ (show stepBy c env u x = some v from step)
-      obtain ⟨t', found, grows⟩ := kept.own t get
-      refine ⟨t', found, ?_⟩
-      rcases grows with rfl | adv
-      · exact Nat.le_refl _
-      · rw [adv.1]
-        exact Nat.le_succ _
-    · exact ⟨t, otherKeeps reach step get same, Nat.le_refl _⟩
-  | host s =>
-    by_cases same : x = s
-    · subst same
-      exact hostSteps step get
-    · exact ⟨t, otherKeeps reach step get same, Nat.le_refl _⟩
-
 private theorem stepsAlong {u w : Machine P} {x : StrandId} {count : Nat}
     (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u w)
     (get : ∃ t : Strand P, u.strand? x = some t ∧ count ≤ t.steps) :
@@ -988,7 +909,7 @@ private theorem stepsAlong {u w : Machine P} {x : StrandId} {count : Nat}
   | refl => exact get
   | step a d e src hstep tail ih =>
     obtain ⟨t, ht, le⟩ := get
-    obtain ⟨t₁, h₁, le₁⟩ := stepCount reach hstep ht
+    obtain ⟨t₁, h₁, le₁⟩ := StrandSteps.stepCount reach hstep ht
     exact ih (Lineage.append reach (.step _ _ _ src hstep (.refl _))) ⟨t₁, h₁, Nat.le_trans le le₁⟩
 
 /-- A step from the starter's record at the join would raise its count of
@@ -1018,7 +939,7 @@ private theorem stillStep (ready : JoinReady c env m y k st b ids n) {u v : Mach
         cases last
         rw [adv.1] at le
         omega
-    · exact otherKeeps reach step get same
+    · exact StrandSteps.otherKeeps reach step get same
   | host s =>
     by_cases same : y = s
     · subst same
@@ -1027,7 +948,7 @@ private theorem stillStep (ready : JoinReady c env m y k st b ids n) {u v : Mach
       unfold produceStep at step
       rw [get] at step
       simp [ready.wait.waiting] at step
-    · exact otherKeeps reach step get same
+    · exact StrandSteps.otherKeeps reach step get same
 
 private theorem starterStill (ready : JoinReady c env m y k st b ids n) {u w : Machine P}
     (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u w)
