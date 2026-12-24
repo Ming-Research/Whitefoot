@@ -8,17 +8,17 @@ release [EXEC-2, EXEC-6], and the release ends the handles the value holds.
 When two members of a taken site each end a handle of one object, the member
 that ends the last one in the taken execution need not be the one that does in
 order, so the owed cleanup moves to another strand and its nested handle ends
-to another origin. Each instance below but `nestedStuck` meets the premises of
-the simulation's pieces (`takenFaithfulB`); `nestedStuck` has a member with no
-defined step, which `ChoiceFaithful` excludes, and meets the others. Of the frozen objects (`flatRelease`,
-`nestedRelease`, `hostAfter`) the pieces hold: `MemberReordering` leaves the
-order in which a frozen object's handles end free, `Rearranged` compares whole
-machines only where no strand owes a step, and `NonCompletingIteration`
-speaks of no final execution an order stopped in a cleanup. Of the shared
-objects (`nestedStuck`, `closesSee`) a conclusion of
-`Whitefoot/Concurrency.lean` fails for every environment `MemberReordering`
-admits: two members each end a handle of one shared object, which the
-statements' premises do not exclude (#834).
+to another origin. Each instance below but `nestedStuck` meets the premises
+of the simulation's pieces (`takenFaithfulB`); `nestedStuck` has a member
+with no defined step, which `ChoiceFaithful` excludes, and meets the others.
+Of the frozen objects (`flatRelease`, `nestedRelease`, `hostAfter`) the
+pieces hold: `MemberReordering` leaves the order in which a frozen object's
+handles end free, `Rearranged` compares whole machines only where no strand
+owes a step, and `NonCompletingIteration` speaks of no final execution an
+order stopped in a cleanup. Of the shared objects (`nestedStuck`,
+`closesSee`) a conclusion of `Whitefoot/Concurrency.lean` fails for every
+environment `MemberReordering` admits: two members each end a handle of one
+shared object, which the statements' premises do not exclude (#834).
 -/
 
 namespace Probe.CleanupTransfer
