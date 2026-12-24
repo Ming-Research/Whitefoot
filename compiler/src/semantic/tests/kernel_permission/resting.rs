@@ -579,7 +579,7 @@ fn an_exchange_of_values_with_invariants_leaves_the_loop_granted() {
         "    set out^[k] = here;\n",
         "    let one = Sealed(value: 1_u64);\n    let two = Sealed(value: 2_u64);\n    swap(first: &one, second: &two);\n    set out^[k] = one.value;\n",
     );
-    let sealed = "struct Sealed {\n  value: u64;\n  invariant small(it): it.value <= 30_u64;\n}\n\n";
+    let sealed = "nocopy struct Sealed {\n  value: u64;\n  invariant small(it): it.value <= 30_u64;\n}\n\n";
     assert_granted(&format!("{sealed}{source}"), "kept", &[true]);
 }
 
