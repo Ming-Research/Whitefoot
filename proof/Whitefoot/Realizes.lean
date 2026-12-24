@@ -92,7 +92,18 @@ names the state it is rooted at [SHARE-2], then, step by step, the binding each
 captured symbol is read from, and the descriptor words a subscript, range,
 page or part step reads from the storage before it. A key step reads the
 binding of its reference and the bytes it names, `kw` of them
-(`keyAccesses`); a segment step reads its index. -/
+(`keyAccesses`); a segment step reads its index.
+
+A segment index or `all` as the last written step is the formation of the
+reference, for OP-4 admits a run selector only there, below its length and
+below a further subscript, and it then reads what determines the length the
+reference captures [REF-4]. `all` reads the element total, and a segment index
+the run's boundaries (`Layout.bounds`), which are one part of the storage: the
+model has no separate word for `s[i].len`, so this part stands for it. Only a
+write of the whole run changes either, as in the draft. A row entry
+`s[i]` or `s[i].len`, which covers the read of `s[i].len` [EFF-2], does not
+cover the boundaries here, just as an entry at a ring's element does not cover
+the ring's `head`: #762 must relate the two views (`rowsCover`). -/
 def resolveAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
   let head : List (SAccess Ty) :=
     match holderOf c p, p.root with
@@ -104,12 +115,14 @@ def resolveAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace T
     let base := p.take (d + n)
     let pre := resolve st base
     let one := !pre.any Loc.elems
+    let last := n + 1 == written.length
     let reads := fun (t : Ty) =>
       if one && (c.tc.subscript t).reads then [wordRead pre base Layout.head, wordRead pre base Layout.cap] else []
     match written[n]? with
     | some (.index t i) => symRead c.body i ++ reads t
     | some (.key i) => keyAccesses kw c.body st i
-    | some (.segment _ i) => symRead c.body i
+    | some (.segment _ i) => symRead c.body i ++ (if last then [wordRead pre base Layout.bounds] else [])
+    | some (.segAll _) => if last then [wordRead pre base Layout.cap] else []
     | some (.range t lo hi) => symRead c.body lo ++ symRead c.body hi ++ reads t
     | some (.page t k) => symRead c.body k ++ [wordRead pre base Layout.len] ++ reads t
     | some (.part _ _) =>
@@ -149,6 +162,7 @@ theorem resolveAccesses_read {kw : KeyWidths} {c : Ctx Ty} {st : AState Ty} {p :
       | exact key _
       | exact sym _
       | rfl
+      | (split <;> rfl)
       | (simp only [List.all_append, sym, Bool.true_and] <;> first | rfl | split <;> rfl)
 
 /-- The accesses of an operand: its resolution, then a read of a bare place
@@ -2235,7 +2249,7 @@ def parentFits (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Se
         | .field _, .agg .. => true
         | _, _ => false
     | _, _ => false
-  | .one q, .measure i => (storageAt tc s rt q).isSome && decide (i < Layout.slots)
+  | .one q, .measure i => (storageAt tc s rt q).any fun t => tc.partBeside t i
   | _, .deref => false
   | _, _ => slotBase tc s rt z a
 
@@ -2402,59 +2416,69 @@ def rowStoreBefore {C P : Type} [Code C P] (code : C) (m : Machine P) (st : Stra
     | .ok s _ _ => some s
     | .stuck _ => none
 
-/-- A written page step reads the selected owner's length after evaluating
-its index [REF-4]. Count from the event's first access, including the
-reads to resolve its base. A page already held by a reference has no
-written page step and makes no new length read. -/
-def pageLenReads (c : Ctx Ty) (val : Valuation) (s : Store) (act : ActId)
+/-- The reads that determine the length a selected run captures [REF-4]: a
+written page step reads the selected owner's length after evaluating its
+index; a segment index that is the last step, and so forms the reference,
+reads the run's boundaries after evaluating its index; and `all` as the last
+step reads the element total. Count from the event's first access, including
+the reads to resolve the step's base. A run already held by a reference has no
+such written step and makes no new read. -/
+def runLenReads (c : Ctx Ty) (val : Valuation) (s : Store) (act : ActId)
     (a : AState Ty) (n : Nat) (p : RPlace Ty) : Option (List (Nat × Place)) := do
   let (d, written) := writtenSteps c p
   let mut reads : List (Nat × Place) := []
   for i in [:written.length] do
-    if let some (.page _ k) := written[i]? then
+    let last := i + 1 == written.length
+    let word : Option (Nat × Nat) :=
+      match written[i]? with
+      | some (.page _ k) => some ((symRead c.body k).length, Layout.len)
+      | some (.segment _ k) => if last then some ((symRead c.body k).length, Layout.bounds) else none
+      | some (.segAll _) => if last then some (0, Layout.cap) else none
+      | _ => none
+    if let some (index, w) := word then
       let base := p.take (d + i)
       let some (.one q) := resolvePlace c.tc c.body val s act base | none
-      let j := n + (resolveAccesses (keyWidths val) c a base).length + (symRead c.body k).length
-      reads := (j, q.below [Layout.len]) :: reads
+      let j := n + (resolveAccesses (keyWidths val) c a base).length + index
+      reads := (j, q.below [w]) :: reads
   return reads.reverse
 
-/-- Each written page step reads its own descriptor, even if another
-operand or an earlier event reads a length with the same value. -/
-def pageReadsMatch (accs : List Access) (reads : List (Nat × Place)) : Bool :=
+/-- Each selected run reads its own storage's length, even if another
+operand or an earlier event reads one with the same value. -/
+def runReadsMatch (accs : List Access) (reads : List (Nat × Place)) : Bool :=
   reads.all fun (i, q) => accs[i]?.any fun a => a.kind == .read && a.place == q
 
 /-- Arguments are evaluated in order [GRAM-13, FN-10]. An owned place
 has one access after resolution, a reference only its resolution accesses.
-A bare reference has no written page step [REF-1, REF-4]. -/
-def argPageReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
+A bare reference has no written step and forms no run [REF-1, REF-4]. -/
+def argRunReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
     (accs : List Access) (a : AState Ty) (start : Nat) (args : List (Arg Ty)) : Bool := Id.run do
   let mut n := start
   for arg in args do
     match arg with
     | .own (.lit _) => pure ()
     | .own (.use p _) | .ref p =>
-      if !(pageLenReads c val store act a n p).any (pageReadsMatch accs) then return false
+      if !(runLenReads c val store act a n p).any (runReadsMatch accs) then return false
       n := n + (resolveAccesses (keyWidths val) c a p).length + (match arg with | .own _ => 1 | .ref _ => 0)
   return true
 
 /-- Use the call store for argument resolution as in `argsMatch` and
 `tailArgsHeld`. An update evaluates its target as its first argument
 [OP-12]. A self-tail call can precede the scope exit of its node. -/
-def callPageReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
+def callRunReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
     (accs : List Access) : AState Ty → Nat → Nat → List (Ev Ty) → Bool
   | _, _, _, [] => true
   | a, k, n, e :: es =>
-    let check := argPageReadsMatch c val store act accs a n
+    let check := argRunReadsMatch c val store act accs a n
     let ok := match e with
       | .call _ args .. => check args
       | .update p _ args _ =>
         check (.own (.use p (if targetConsumed c p then .move else .bare)) :: args)
       | _ => true
-    ok && (es.isEmpty || callPageReadsMatch c val store act accs
+    ok && (es.isEmpty || callRunReadsMatch c val store act accs
       (evStep c a e).1 (k + 1) (n + (evAccesses (keyWidths val) c a k e).length) es)
 
 /-- One source binding, with the static targets just after its event,
-the formation store, the selection, the required page reads and the
+the formation store, the selection, the required length reads and the
 resolved key sets the selection depends on. -/
 structure RefCapture (Ty : Type) where
   name : String
@@ -2493,14 +2517,14 @@ def captureSelectors (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureSt
 capture symbol must encode exactly the keys at the recorded read. -/
 def formationReads (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
     (now : Store) (e : Ev Ty) (p : RPlace Ty) : Option (List (Nat × Place)) := do
-  let reads ← pageLenReads c val now act s.input s.accesses p
+  let reads ← runLenReads c val now act s.input s.accesses p
   let .formEntries _ m keys i := e | return reads
   let .one q ← resolveFormation c val now act s.refs keys | none
   let .owned v ← now.get? q | none
   let set ← Prelude.KeySet.ofOwned v
   guard (val i == set.capture)
   let n := s.accesses + (resolveAccesses (keyWidths val) c s.input m).length
-  let extra ← pageLenReads c val now act s.input n keys
+  let extra ← runLenReads c val now act s.input n keys
   return reads ++ extra ++ [(n + (resolveAccesses (keyWidths val) c s.input keys).length, q)]
 
 def captureSelection (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
@@ -2588,9 +2612,9 @@ def refBindsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId
     (evs : List (Ev Ty)) (rows : List RowEvent) (captures : List (RefCapture Ty)) : Bool :=
   let accs := RowEvent.accesses rows
   atomicBindingRecorded act evs rows &&
-  (captures.all fun b => b.formed.any fun (_, _, reads) => pageReadsMatch accs reads) &&
+  (captures.all fun b => b.formed.any fun (_, _, reads) => runReadsMatch accs reads) &&
   (!evs.any (fun e => match e with | .call .. | .update .. => true | _ => false) ||
-    callPageReadsMatch c val store act accs st0 0 0 evs) &&
+    callRunReadsMatch c val store act accs st0 0 0 evs) &&
   matchRefRecords c.tc val st act
     (fun r ts base => transferBindMatches c val st store act st0 evs accs r ts base || atomicBindMatches act evs r ts base)
     captures rows

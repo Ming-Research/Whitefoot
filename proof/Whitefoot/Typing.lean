@@ -527,7 +527,7 @@ def endsInPages (steps : List PStep) (t : Ty) : Bool :=
 -- spec TYPE-10 4a57d95b5c3627ba
 -- spec TYPE-10 e707696b7b1dde42
 -- spec TYPE-10 15670a9b1fb204d2
--- spec REF-4 2052a12aafd414e3
+-- spec REF-4 5d122c11425c4d49
 /-- A place's mode and type, its steps applied from its base outward: a field
 suffix selects a field its base's type declares or a measure its Measures
 cell names, its place of the field's declared type after substitution; the
