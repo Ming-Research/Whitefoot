@@ -1,4 +1,5 @@
 import Whitefoot.ObligationProblem.KeptProof
+import Whitefoot.StateProof.CallWrites.Fold
 import Whitefoot.StateProof.Growing
 
 /-!
@@ -338,7 +339,8 @@ theorem Base.holds_val (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
   have h1 := B.key_val hJ h
   simp only [keyVal] at h1
   have h2 : l.holds { val := J.val, mem := E.versMem v M, dom := E.domHolds } ↔ l.holds J :=
-    Der.Elaborate.holds_congr hJ.dom.symm hJ.mem.symm l fun _ _ => rfl
+    Der.Elaborate.holds_congr (J := J) (J' := { val := J.val, mem := E.versMem v M, dom := E.domHolds })
+      hJ.dom.symm hJ.mem.symm l fun _ _ => rfl
   by_cases hl : l.holds J
   · rw [ite_eq_left (h2.2 hl)] at h1
     exact Or.inl ⟨hl, h1⟩
@@ -1489,20 +1491,19 @@ theorem Base.kept_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ 
         (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st)))
         (contentIn (evalAll σ v E.st) src.ref) (E.st.tyOf src.ref) (contentValue (evalAll σ v E.st) before)
         (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := hcont
-    unfold RangeSource.applyRegion at h3
-    obtain ⟨cap, hcap, h3⟩ := rel_bind_some h3
-    obtain ⟨rty, hrty, h3⟩ := rel_bind_some h3
-    obtain ⟨sel, _, h3⟩ := rel_bind_some h3
-    obtain ⟨ps, hps, h3⟩ := rel_bind_some h3
+    obtain ⟨cap, rty, u, sel, ps, hcap, hrty, hu, hsel, hps⟩ := CallWrites.applyRegion_some h3
+    rw [CallWrites.applyRegion_eq _ _ hcap hrty hu hsel hps] at h3
     obtain ⟨hproj, b, q, ks, hb, rfl, hbelow⟩ := B.held_fields hfs hf hcap
-    split at h3
-    · next hown =>
+    cases hown : ownedOf (v.own name) with
+    | none =>
+      rw [hown, Option.elim_none] at h3
       rw [h3] at hown
       cases hown
-    · next post _ =>
-      obtain ⟨o, ho, h3⟩ := rel_bind_some h3
-      obtain ⟨out, hout, he⟩ := rel_bind_some h3
-      cases (Option.some.inj he)
+    | some post =>
+      rw [hown, Option.elim_some] at h3
+      obtain ⟨out, hout, he⟩ := rel_map_some h3
+      cases he
+      obtain ⟨o, ho, hout⟩ := rel_bind_some hout
       refine ⟨o, ho, fold_apart B.laws B.labels hf hne' hc ps o _ (fun x hx => ?_) hout⟩
       unfold RowRegion.places at hps
       dsimp only at hps
