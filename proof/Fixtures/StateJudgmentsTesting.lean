@@ -10,7 +10,7 @@ requirements, MSR-3 for the version a postcondition reads, and INV-2 for the
 types that carry an invariant. Beside `StateJudgments.lean`: the other
 operation rows; an operation in a result list, a delivery, a loop, a branch,
 after a join and in an atomic block; a subscript of a run, whose length is not
-the array's; a run taken of a run; ends reached by a propagated failure, on
+the array's; a run taken of a run, and of a reference that names one of several; ends reached by a propagated failure, on
 one branch, or out of an atomic block; a routed postcondition; and the
 invariant of a returned value and of a written referent.
 
@@ -223,8 +223,40 @@ def leavings : List Asked := [
     ["atomic value = &cell {", "  set value^ = 2_u64;", "  return 1_u8;", "}", "return 0_u8;"]
     [] (invariants := smallWord) (handles := [("of", "cell")])]
 
+/-! ## A part of a run whose reference names one of several runs [REF-4]
+
+The reference was bound again, so the part is formed from its value alone, and
+its endpoints are judged against the length of whichever run it names. -/
+
+/-- A body that binds `part` to a run of two elements, again to the run `again`
+where `a` is positive, and goes on with `rest`. -/
+def eitherRun (again : String) (rest : List String) : List String :=
+  ["let part = &v^[1_u64..3_u64];", "if a >= 1_u64 {", s!"  set part = &v^[{again}];", "}"] ++ rest ++ ["return 0_u64;"]
+
+def arrayAnd : String := "of(v: &Array<u64, 4>, a: u64) -> r: u64 reads(v)"
+
+/-- A run of two elements the reference was bound to after one of four. -/
+def second (rest : List String) : List String :=
+  ["let part = &v^[0_u64..4_u64];", "set part = &v^[1_u64..3_u64];"] ++ rest
+
+def parts : List Asked := [
+  asked "a part past the shorter of two runs" arrayAnd [] (eitherRun "0_u64..1_u64" ["let sub = &part^[0_u64..2_u64];"]) ["range"],
+  asked "a part past the run bound first of two" arrayAnd [] (eitherRun "0_u64..3_u64" ["let sub = &part^[0_u64..3_u64];"]) ["range"],
+  asked "a part whose endpoints are in the wrong order" arrayOnly [] (second ["let sub = &part^[2_u64..1_u64];", "return 0_u64;"])
+    ["range"],
+  asked "a part past the second run and in the first" arrayOnly [] (second ["let sub = &part^[0_u64..3_u64];", "return 0_u64;"])
+    ["range"],
+  asked "an empty part at the end of a run" arrayOnly [] (second ["let sub = &part^[2_u64..2_u64];", "return 0_u64;"]) [],
+  -- Offset 1 is in the run the part is taken of and past the part.
+  asked "a subscript past a part" arrayOnly [] (second ["let sub = &part^[0_u64..1_u64];", "return sub^[1_u64];"]) ["subscript"],
+  asked "a subscript in a part" arrayOnly [] (second ["let sub = &part^[0_u64..1_u64];", "return sub^[0_u64];"]) [],
+  -- The second pass takes the part of a run of one element [STATE-5].
+  asked "a part of a run the loop makes shorter after it" arrayOnly []
+    ["let part = &v^[0_u64..3_u64];", "for (i in 0_u64..2_u64) {", "  let sub = &part^[0_u64..2_u64];",
+     "  set part = &v^[0_u64..1_u64];", "}", "return 0_u64;"] ["range"]]
+
 #eval FirstCaseCorners.expectNone "what a state refuses" <|
-  (rows ++ places ++ subscripts ++ invariants ++ ends ++ leavings).flatMap (·.problems)
+  (rows ++ places ++ subscripts ++ invariants ++ ends ++ leavings ++ parts).flatMap (·.problems)
 
 /-! ## The length of a formed run [REF-4]
 
