@@ -23,21 +23,6 @@ open AttemptsRealized RowOwners
 
 section Records
 
-/-- The access at an index of a row's records, with the records around it. -/
-theorem access_split : ∀ {es : List RowEvent} {i : Nat} {a : Access}, (RowEvent.accesses es)[i]? = some a →
-    ∃ pre v post, es = pre ++ .access a v :: post ∧ (RowEvent.accesses pre).length = i
-  | [], _, _, h => by simp [RowEvent.accesses] at h
-  | .refBind r ts base :: es, i, a, h => by
-    obtain ⟨pre, v, post, rfl, len⟩ := access_split (es := es) (i := i) h
-    exact ⟨.refBind r ts base :: pre, v, post, rfl, len⟩
-  | .access b w :: es, 0, a, h => by
-    have eq : b = a := by simpa [RowEvent.accesses] using h
-    subst eq
-    exact ⟨[], w, es, rfl, rfl⟩
-  | .access b w :: es, i + 1, a, h => by
-    obtain ⟨pre, v, post, rfl, len⟩ := access_split (es := es) (i := i) (by simpa [RowEvent.accesses] using h)
-    exact ⟨.access b w :: pre, v, post, rfl, by simp only [RowEvent.accesses] at len ⊢; simp [len]⟩
-
 /-- The roots a row's records bind, in order. -/
 def boundRoots (es : List RowEvent) : List Root :=
   es.filterMap fun
@@ -47,51 +32,20 @@ def boundRoots (es : List RowEvent) : List Root :=
 theorem boundRoots_append (xs ys : List RowEvent) : boundRoots (xs ++ ys) = boundRoots xs ++ boundRoots ys := by
   simp only [boundRoots, List.filterMap_append]
 
-/-- Whether a record binds no argument temporary of activation `act`. -/
-def notTemporary (act : ActId) : RowEvent → Bool
-  | .refBind (.binding a x) _ _ => !(a == act && isArgName x)
-  | _ => true
-
 variable {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
 
-/-- The records of argument temporaries say nothing of the references a node
-forms. -/
-theorem follow_filter : ∀ (es : List RowEvent) (bs : List (RefCapture Ty)),
-    (∀ b ∈ bs, isArgName b.name = false) → recordsFollow tc val st act bs es = true →
-      recordsFollow tc val st act bs (es.filter (notTemporary act)) = true
-  | [], _, _, _ => by simp [recordsFollow]
-  | .access a v :: es, bs, names, h => by
-    rw [List.filter_cons]
-    simp only [notTemporary, ↓reduceIte]
-    simp only [recordsFollow] at h ⊢
-    exact follow_filter es bs names h
-  | .refBind r ts base :: es, [], names, h => by
-    rw [List.filter_cons]
-    simp only [recordsFollow] at h
-    split
-    · simp only [recordsFollow]
-      exact follow_filter es [] names h
-    · exact follow_filter es [] names h
-  | .refBind r ts base :: es, b :: bs, names, h => by
-    rw [List.filter_cons]
-    simp only [recordsFollow] at h
-    by_cases here : (r == .binding act b.name) = true
-    · have eq := beq_iff_eq.mp here
-      subst eq
-      have kept : notTemporary act (.refBind (.binding act b.name) ts base) = true := by
-        simp [notTemporary, names b List.mem_cons_self]
-      rw [here] at h
-      simp only [↓reduceIte, Bool.and_eq_true] at h
-      rw [kept]
-      simp only [↓reduceIte, recordsFollow, here, Bool.and_eq_true]
-      exact ⟨h.1, follow_filter es bs (fun x hx => names x (List.mem_cons_of_mem _ hx)) h.2⟩
-    · rw [ite_eq_right here] at h
-      have rest := follow_filter es (b :: bs) names h
-      split
-      · simp only [recordsFollow]
-        rw [ite_eq_right here]
-        exact rest
-      · exact rest
+/-- An access after a row's records binds nothing. -/
+theorem follow_access {a : Access} {v : Option Held} : ∀ (es : List RowEvent) (bs : List (RefCapture Ty)),
+    recordsFollow tc val st act bs (es ++ [.access a v]) = recordsFollow tc val st act bs es
+  | [], bs => by cases bs <;> simp only [List.nil_append, recordsFollow]
+  | .access b w :: es, bs => by
+    simp only [List.cons_append, recordsFollow]
+    exact follow_access es bs
+  | .refBind r ts base :: es, [] => by
+    simp only [List.cons_append, recordsFollow]
+    exact follow_access es []
+  | .refBind r ts base :: es, b :: bs => by
+    simp only [List.cons_append, recordsFollow, follow_access es bs, follow_access es (b :: bs)]
 
 /-- Records that bind the node's references in order are all accounted for by
 them. -/
