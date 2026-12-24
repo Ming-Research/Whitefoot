@@ -493,9 +493,9 @@ theorem reach_sound (constants : ∀ x, σ.constant x = none) {c : SrcCode σ}
           split at h
           · rename_i cov'
             cases h
-            exact .call r q before after info st to_ y.1 z.1 _ w.1 y.2 z.2 _ w.2 args result
-              (reach_sound constants hy) into hst (takeActs_sound constants hz) rfl rfl rfl (keepsB_sound keeps) hargs
-              hres (sameHeld_eq res) (coversB_sound cov) (takeActs_sound constants hw) hto (coversB_sound cov')
+            exact .call r q before after info st to_ y.1 z.1 { z.1 with store := store.getD z.1.store }
+              w.1 y.2 z.2 _ w.2 args result (reach_sound constants hy) into hst (takeActs_sound constants hz) rfl rfl rfl
+              (keepsB_sound keeps) hargs hres (sameHeld_eq res) (coversB_sound cov) (takeActs_sound constants hw) hto (coversB_sound cov')
           · cases h
         · cases h
       · cases h
@@ -729,138 +729,6 @@ def statements : List (String × String × SPos) := [
   ("if sum == 18_u64", "main", [3]),
   ("return exit_status(code: 0_u8);", "main", [3, 0, 0])]
 
-/-! ## The control: another operation -/
-
-/-- The symbolic code of the program with `sum -wrap v` for `sum +wrap v`. -/
-def otherSym : Code2 :=
-  secondCaseSymOf (readSource (.node "program" (judgedItems (linesBytes
-    (secondCaseLines.map fun l => if l == "    set sum = sum +wrap v;" then "    set sum = sum -wrap v;" else l)))))
-
-/-- The statements some step of which is not its symbolic step. -/
-def failing (c : Code2) : List (String × SPos) :=
-  ((steps c 45 (start c) []).filterMap fun s => if s.2 then none else some (s.1.1.fn, s.1.1.pos)).eraseDups
-
-section Debug
-variable {σ : StateSetting} [DecidableEq σ.Ty]
-def actText : Act σ → String
-  | .write r _ _ v => s!"write {r} {v}" | .through r _ _ v => s!"through {r} {v}" | .declare y r x v => s!"declare {y} {r} {x} {v}"
-  | .branch c t _ => s!"branch {c} {t}" | .binder x u i _ => s!"binder {x} {u} {i}" | .read n r p => s!"read {n} {r} {reprStr p}"
-  | .readThrough n r p => s!"readThrough {n} {r} {reprStr p}" | .form n r p _ _ => s!"form {n} {r} {reprStr p}" | .refPart n r _ _ => s!"refPart {n} {r}"
-  | .constant n _ => s!"constant {n}" | .formRange n .. => s!"formRange {n}" | .arm n .. => s!"arm {n}" | .atomic n .. => s!"atomic {n}"
-  | .lit n _ _ => s!"lit {n}" | .row n r xs _ => s!"row {n} {r} {xs}" | .construct n .. => s!"construct {n}" | .measure n .. => s!"measure {n}"
-  | .own n _ => s!"own {n}" | .leave r => s!"leave {r}"
-def newWhy (st : State σ) (v : SValuation) (act : Act σ) : List String :=
-  let memo := evalAll σ v (st.perform act)
-  (st.perform act).nodes.filterMap fun n => if st.has n.name || (contentIn memo n.name).any fun h => typedHeld σ h n.ty then none
-    else some s!"{n.name}: content {(contentIn memo n.name).isSome}"
-def whyAct (st : State σ) (v : SValuation) (a : ArrivalAt σ) (act : Act σ) : List String :=
-  newWhy st v act ++ match act with
-  | .write root place w ver =>
-    let p := placeUnder σ st v root place
-    [s!"formalValid {formalValid st a root} place {p.isSome} content {(written st v w).isSome}"] ++ (p.toList.map fun p =>
-      s!"put {(a.store.put p (written st v w)).isSome} attributed {attributedWrite st a root p true} apart {placeApart st a root p} typed {(a.store.put p (written st v w)).any fun s => storeTyped σ (st.perform (.write root place w ver)) { a with store := s }}")
-  | .through ref place w ver =>
-    let ts := (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st))
-    [s!"targets {ts.length} valid {referenceValid st a v ref}"] ++ ts.map fun t =>
-      let p := throughPlace σ st v a.store ref t place
-      s!"place {p.isSome} content {(written st v w).isSome}" ++ (match p with | none => "" | some p => s!" put {(a.store.put p (written st v w)).isSome} attributed {attributedWrite st a t.root p true} apart {placeApart st a t.root p} typed {(a.store.put p (written st v w)).any fun s => storeTyped σ (st.perform (.through ref place w ver)) { a with store := s }}")
-  | .declare y root x ver =>
-    [s!"place {(a.place root).isSome} content {(contentIn (evalAll σ v st) (st.canon x)).isSome} fresh {(a.place root).any (freshB st a)} roots {st.roots.map (·.1)}"]
-  | .binder x u _ _ => [s!"held {heldAt σ st a [x, u]}"]
-  | .branch c _ _ => [s!"content {(contentIn (evalAll σ v st) (st.canon c)).isSome}"]
-  | .read _ root path => [s!"formalValid {formalValid st a root} version {st.versionRead root path}"]
-  | .form n root path ty extent => [s!"formalValid {formalValid st a root} extent {extentAt σ st v a root path ty extent}"]
-  | .refPart _ ref _ _ => [s!"valid {referenceValid st a v ref}"]
-  | .readThrough _ ref _ => [s!"valid {referenceValid st a v ref} targets {(st.selectedReadTargets ref v (evalAll σ v st)).length}"]
-  | _ => []
-def whyActs (later : SValuation) : State σ → List (Act σ) → ArrivalAt σ → SValuation → List String
-  | _, [], _, _ => []
-  | st, act :: acts, a, v =>
-    let u := v.supply (supplied st act later)
-    if !(st.nodes.all fun n => ((supplied st act later).lookup n.name).isNone) then ["not new"] else
-    match takeAct st u a act with
-    | none => [actText act] ++ whyAct st u a act ++ [s!"of acts {(act :: acts).map actText}"]
-    | some b => whyActs later (st.perform act) acts b (placed u b)
-def whyCovers (st : State σ) (a : ArrivalAt σ) (v : SValuation) : List String := (checkCovers σ st a (placed v a) fun _ => "").problems
-def whyReach (c : SrcCode σ) (derives : State σ → Obligation → Bool) (returned : String → List Owned → Option Owned)
-    (store : Option Store) (later : SValuation) (p : SPt) (a0 : ArrivalAt σ) (v0 : SValuation) : Nat → SPt → List String
-  | 0, q => [s!"no way to {reprStr q}"]
-  | n + 1, q =>
-    if q = p then [] else
-    let go := fun (r : SPt) => reach c derives returned store later p a0 v0 n r
-    match SymCode.into c q with
-    | .step r acts =>
-      match go r, stateAt c derives r with
-      | none, _ => whyReach c derives returned store later p a0 v0 n r
-      | some x, some st => match takeActs later st acts x.1 x.2 with
-        | none => s!"step to {reprStr q}" :: whyActs later st acts x.1 x.2
-        | some y => match stateAt c derives q with
-          | some t => s!"covers {reprStr q}" :: whyCovers t y.1 y.2
-          | none => ["no state after"]
-      | _, none => ["no state"]
-    | .header e eacts h =>
-      let i := headerInput c p q e eacts
-      match go i.1.1, stateAt c derives e, stateAt c derives i.1.1 with
-      | none, _, _ => whyReach c derives returned store later p a0 v0 n i.1.1
-      | some x, some en, some st => match takeActs later st i.1.2 x.1 x.2 with
-        | none => s!"header {i.2}" :: whyActs later st i.1.2 x.1 x.2
-        | some y =>
-          let est := en.applyAll eacts
-          let w := placed (renewed est y.2 later) y.1
-          [s!"header {i.2} keeps {keepsB est y.2 w} roots {(h.rootValues est y.1).map fun z => (z.1, sameHeld (w.own z.1) z.2)} binder {binderB h est y.1 i.2}"] ++
-            ((stateAt c derives q).toList.flatMap fun t => whyCovers t y.1 w)
-      | _, _, _ => ["no state"]
-    | .continuation r before info after =>
-      match go r, stateAt c derives r with
-      | none, _ => whyReach c derives returned store later p a0 v0 n r
-      | some x, some st => match takeActs later st before x.1 x.2 with
-        | none => "before" :: whyActs later st before x.1 x.2
-        | some y => match argsOf (st.applyAll before) y.2 info with
-          | none => ["no args"]
-          | some args => match returned info.callee args with
-            | none => [s!"no result of {info.callee}"]
-            | some result =>
-              let a2 : ArrivalAt σ := { y.1 with store := store.getD y.1.store }
-              let u := (renewed (st.applyAll before) y.2 later).supply [(info.result, some (.owned result))]
-              let t := callContinuation σ (st.applyAll before) info
-              [s!"call keeps {keepsB (st.applyAll before) y.2 (placed u a2)} result {sameHeld (contentIn (evalAll σ (placed u a2) t) info.result) (some (.owned result))}"] ++
-                whyCovers t a2 u ++ whyActs later t after a2 (placed u a2) ++
-                ((takeActs later t after a2 (placed u a2)).toList.flatMap fun z =>
-                  (stateAt c derives q).toList.flatMap fun t => whyCovers t z.1 z.2)
-      | _, none => ["no state"]
-    | _ => ["another edge"]
-end Debug
-
-def debugSteps (c : Code2) : Nat → FactsCarry → List (ActId × FactsCarry) → List String
-  | 0, _, _ => ["ran out"]
-  | n + 1, k, lasts =>
-    ((returnsAt c k).filter (!·.2)).flatMap (fun s => s!"RETURN {s.1.1.fn} {s.1.1.pos}.{s.1.1.phase}" ::
-      (atPoint k.prev).toList.flatMap fun f => c.exits.flatMap fun x =>
-        if { x.point with tag := "" } = SPt.of f.point then
-          reprStr x.point :: x.value :: whyReach c secondCaseDerives (returnedBy k f.act) none (valuation k f) (SPt.of f.point) (reading k f)
-            (valuation k f) 6 x.point else []) ++
-      match nextMachines secondCaseCode ({} : Env).unordered k.prev with
-      | [m] =>
-        let k' := SecondCaseWalk.advance c k m
-        ((goesOnAt c (lastsAt lasts k) k m).filter (!·.2)).flatMap (fun s =>
-          s!"STEP {s.1.1.fn} {s.1.1.pos}.{s.1.1.phase} to {s.1.2.map fun q => (q.pos, q.phase)}" ::
-          (atPoint m).toList.flatMap fun f' => ((lastsAt lasts k).lookup f'.act).toList.flatMap fun k0 => (atPoint k0.prev).toList.flatMap fun f =>
-            whyReach c secondCaseDerives (returnedBy k f.act) ((calleeOf k f.act).map fun _ => k.prev.store) (valuation k' f')
-              (SPt.of f.point) (reading k0 f) (valuation k0 f) 6 (SPt.of f'.point) ++
-            match reach c secondCaseDerives (returnedBy k f.act) ((calleeOf k f.act).map fun _ => k.prev.store) (valuation k' f')
-              (SPt.of f.point) (reading k0 f) (valuation k0 f) 6 (SPt.of f'.point), stateAt c secondCaseDerives (SPt.of f'.point) with
-            | some x, some st => ["differs at"] ++ (st.roots.filterMap fun r => if x.1.place r.1 = (reading k' f').place r.1 &&
-                (x.1.place r.1).all fun p => sameHeld (x.1.store.get? p) ((reading k' f').store.get? p) then none else some r.1) ++
-                whyCovers st (reading k' f') x.2
-            | _, _ => ["not reached"]) ++
-          debugSteps c n k' (lastsAt lasts k)
-      | [] => [s!"ended {k.prev.ended.isSome} with {n} left"]
-      | _ => ["several"]
-
-#eval FirstCaseCorners.expectNone "DEBUG" ((debugSteps secondCaseSym 60 (start secondCaseSym) []).map (· ++ "\n") |>.take 150)
-#eval FirstCaseCorners.expectNone "ROWS" (rows.eraseDups.map fun s => s!"{s.1.1.fn} {s.1.1.pos}.{s.1.1.phase} {s.1.2.map fun q => (q.pos, q.phase)} {s.2}\n")
-#eval FirstCaseCorners.expectNone "CONTROL" ((failing otherSym).map fun s => s!"{s.1} {s.2}")
-
 /-- The run ends within the steps taken, every step it passes is its symbolic
 step, and each statement is among them. -/
 theorem rows_pass :
@@ -878,7 +746,16 @@ theorem statements_taken : ∀ x ∈ statements, ∃ s : Step, s.1.fn = x.2.1 �
   obtain rfl : ok = true := List.all_eq_true.mp all _ hs
   exact ⟨s, at_.1, at_.2, steps_taken 45 _ [] (.refl _) (fun _ h => by cases h) s hs⟩
 
-/-! ## The checks -/
+/-! ## The control: another operation -/
+
+/-- The symbolic code of the program with `sum -wrap v` for `sum +wrap v`. -/
+def otherSym : Code2 :=
+  secondCaseSymOf (readSource (.node "program" (judgedItems (linesBytes
+    (secondCaseLines.map fun l => if l == "    set sum = sum +wrap v;" then "    set sum = sum -wrap v;" else l)))))
+
+/-- The statements some step of which is not its symbolic step. -/
+def failing (c : Code2) : List (String × SPos) :=
+  ((steps c 45 (start c) []).filterMap fun s => if s.2 then none else some (s.1.1.fn, s.1.1.pos)).eraseDups
 
 #guard (steps secondCaseSym 46 (start secondCaseSym) []).length == rows.length
 #guard failing secondCaseSym == []
