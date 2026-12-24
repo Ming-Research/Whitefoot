@@ -2262,15 +2262,18 @@ effects. Each premise is to come from:
 
 | Premise of `CleanupPremises` | Taken from | What is to give that |
 | --- | --- | --- |
-| No race in any order of effects | `ChoiceFaithful` | `ChapterTwelveRaceFree` (#831) |
+| No race in any order of effects | `ChoiceFaithful` | `ChapterTwelveRaceFree`: #831 fixes the statements its proof shares, #1930, #1931 and #1932 (delivery #1929) prove them, and #822 joins them |
 | Handles counted | `ChoiceFaithful` | `countHandles` of part L4 (#1798), proved |
 | Steps name places of their frame | `ChoiceFaithful` | `RowsStayLocalIn` from part L4 (#1882) |
-| No shared handle in a frozen or one-word object | `HandleFacts.frozen` | [SHARE-1, TYPE-12]; no statement gives it yet |
-| An owed cleanup step is defined | the counts and `HandleFacts.owed` | the release walk of the object's type [STOR-3], of every strand; no statement gives it yet |
+| No shared handle in a frozen or one-word object | `HandleFacts.frozen` | [SHARE-1, TYPE-12]; no statement gives it yet (the item named below) |
+| An owed cleanup step is defined | the counts and `HandleFacts.owed` | the release walk of the object's type [STOR-3], of every strand; no statement gives it yet (the same item) |
 
 `MembersEndNoOutsideShared` is no part of `CleanupPremises`: the exchange holds
 without it, and it is what makes the exchanges reach the serial order. It is to
-come from [PAR-1] once that rule refuses such a member.
+come from [PAR-1] once that rule refuses such a member. The proofs of this
+premise and of the two that no statement gives yet are one item under #918,
+「在Lean里证明换序证明还缺来源的三条前提」 (the three premises of the
+rearrangement that have no source yet). It waits for #834 and #1868.
 
 **Why the pairs the serial order exchanges may be exchanged.** Such a pair is
 a step of a taken member, or of a strand under it, and an adjacent step of a
@@ -2392,7 +2395,7 @@ names and leaves `X` open (section 8).
 | G1 | 828 | `ConcurrencyProof/Guards.lean`, `ConcurrencyProof/FrameReach.lean` | `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites`, both proved. `FrameReach.lean` says of no guard: a frame below another stays while that one does, a starter's frame stays while the strand it started has one, and so no step of another source ends an activation a waiting strand's frame may name (`FrameReach.kept`) | nothing; it uses `frameWrites` and `frameRecords` | yes |
 | G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `AtomicExclusive`; `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
-| R2 | 831 | `ConcurrencyProof/RaceFree.lean` | `ChapterTwelveRaceFree` | `StartedStrandIsolated`, `PermissionSeparates`, `AtomicExclusive`, the invariants, `ReachableWellFormed`; `HappensBeforeStrict` and `FrozenNeverChanges` are proved | no (inferred) |
+| R2 | 831, then 1930, 1931 and 1932 | `ConcurrencyProof/RaceFree.lean` | `ChapterTwelveRaceFree`: #831 the shared statements, the other three (delivery #1929) their proofs, which #822 joins | `StartedStrandIsolated`, `PermissionSeparates`, `AtomicExclusive`, the invariants, `ReachableWellFormed`; `HappensBeforeStrict` and `FrozenNeverChanges` are proved | no (inferred) |
 | E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, as a trial of `FrameRepeatsFor` before F1 to F3, its whole conclusion for a call, a share and a start (`FrameSample.lean`), of which F3 uses the start and the lemmas on two steps side by side, and the last of F1 to F3 deletes what none of them uses | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
 | X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `OrdersReadBack` | the frame statements, `FrameFromEvents` among them, `EventsStayWithTheirStrand`; the theorems of E | no (inferred) |
 | Y | 778 | set by item #778 | `AlikeRespectsSteps`, `EventsStayWithTheirStrand` | nothing | yes (inferred) |
