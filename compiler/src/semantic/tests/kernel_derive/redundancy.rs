@@ -298,7 +298,7 @@ fn deciding_facts_are_spelled_as_source() {
 fn deciding_facts_of_arms_and_combinations_are_spelled_as_source() {
     let probe = |requires: &str, tests: &str| {
         judged(&format!(
-            "enum Sign {{\n  Neg();\n  Pos(magnitude: u64);\n}}\n\nfn probe(p: Bool, q: Bool, sign: Sign, x: u64) -> r: u64 pure contract {{\n  requires {requires};\n}} {{\n  let y = 0_u64;\n{tests}  return y;\n}}\n"
+            "enum Sign {{\n  Neg();\n  Pos(magnitude: u64);\n}}\n\nfn probe(p: Bool, q: Bool, sign: Sign, x: u64) -> r: u64 pure contract {{\n{requires}}} {{\n  let y = 0_u64;\n{tests}  return y;\n}}\n"
         ))
     };
     let arms = |one: &str, rest: &str| {
@@ -308,8 +308,7 @@ fn deciding_facts_of_arms_and_combinations_are_spelled_as_source() {
         let indent = "  ".repeat(depth);
         format!("{indent}if {condition} {{\n{indent}  set y = 4_u64;\n{indent}}}\n")
     };
-    let small = "x <= 100_u64";
-    let either = "bor(x < 2_u64, x > 5_u64)";
+    let small = "  requires x <= 100_u64;\n";
     for (requires, tests, facts) in [
         (small, arms(&test(3, "x == 1_u64"), ""), vec!["x == 1_u64"]),
         (small, arms("", &test(3, "x == 2_u64")), vec!["band(x != 1_u64, x != 2_u64)"]),
@@ -324,9 +323,14 @@ fn deciding_facts_of_arms_and_combinations_are_spelled_as_source() {
             format!("  if band(p, q) {{\n    set y = 1_u64;\n  }} else {{\n{}  }}\n", test(2, "band(p, q)")),
             vec!["bnot(band(p, q))"],
         ),
-        (either, test(1, either), vec!["bor(x <= 1_u64, 6_u64 <= x)"]),
+        (
+            "  define below = x < 2_u64;\n  define above = x > 5_u64;\n  requires bor(below, above);\n",
+            format!("  let low = x < 2_u64;\n  let high = x > 5_u64;\n{}", test(1, "bor(low, high)")),
+            vec!["bor(x <= 1_u64, 6_u64 <= x)"],
+        ),
     ] {
         let found = probe(requires, &tests);
+        assert_eq!(found.redundant.len(), 1, "{tests}{found:?}");
         assert_eq!(only(&found).deciding_facts, facts, "{tests}");
     }
 }
