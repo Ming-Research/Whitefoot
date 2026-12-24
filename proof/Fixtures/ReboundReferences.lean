@@ -214,13 +214,20 @@ private def belowPrefix (write : String) (first second : String := "s.pair") : S
   program boxDecl (lines (box ++ [s!"let x = &{first};"] ++ twice [write, s!"set x = &{second};"] ++
     ["let e = s.pair.left;", "let o = s.pair.right;", "let g = o;"]))
 
+private def leaves (w : Option Owned) : List Int :=
+  [[0, 0], [0, 1], [1, 0, 0], [1, 0, 1]].map fun q => match w.bind (·.at? q) with
+    | some (.int _ _ z) => z
+    | _ => -1
+
+-- The write lies below the reference, or the reference is to the field.
 #eval show IO Unit from do
-  let kept := shelf fun k => [7, 2, 7, 6].getD k 0
-  let cover := belowPrefix "set x^.left = 9_u64;" "s.pair" "s.box.pair"
+  let direct := belowPrefix "set x^.left = 9_u64;" "s.pair" "s.box.pair"
+  let part := program boxDecl (lines (box ++ ["let x = &s.pair;"] ++
+    twice ["let q = &x^.left;", "set q^ = 9_u64;", "set x = &s.box.pair;"] ++ ["let o = s.pair.right;", "let g = o;"]))
   let plain := belowPrefix "set x^.left = 9_u64;" "s.pair" "s.pair"
-  let info := s!"derived o: cover {derivedValues cover [8] "o" [2]}, plain {derivedValues plain [8] "o" [2]}, plain header {repr (atPrefix plain [5])}"
-  unless atPrefix cover [5] == some kept do
-    throw (IO.userError s!"a field written below a prefix: the header holds {repr (atPrefix cover [5])}; {info}")
+  let seen := [direct, part, plain].map fun t => leaves (atPrefix t [5])
+  unless seen == [[7, 2, 7, 6], [7, 2, 7, 6], [7, 2, 5, 6]] do
+    throw (IO.userError s!"a field written below a prefix: the headers hold {seen}; the state after the loop derives o as {derivedValues direct [8] "o" [2]} below a prefix and {derivedValues plain [8] "o" [2]} below one place")
 
 /-! ## What the comparison refuses -/
 
