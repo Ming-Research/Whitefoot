@@ -248,17 +248,22 @@ theorem obj_kept (reach : Reaches c env (Machine.start c) u) (path : Reaches c e
   | step a b d src step _ ih => exact ih (reach.tail step) (OwnedCleanup.kept_some reach step here)
 
 /-- No frozen object or word holds a handle of a shared object, at any depth. -/
-theorem Beside.leaf_ordinary (b : Beside c env w start y hz) (path : PassesThrough c env w u)
-    (kind : KindIs u o .shared) {p : Place} (leaf : HandleLeaves.Leaf u.store o p) :
-    ¬ ∃ t, p.root = .frozen t ∨ p.root = .word t := by
+theorem leaf_ordinary (made : HandlesNotMade c env m) (lists : CreationsListHandles c env m)
+    (rows : RowsStayLocalIn c env m) (path : PassesThrough c env m u) (kind : KindIs u o .shared) {p : Place}
+    (leaf : HandleLeaves.Leaf u.store o p) : ¬ ∃ t, p.root = .frozen t ∨ p.root = .word t := by
   intro root
   obtain ⟨content, found, inside⟩ := Store.handleAtRoot leaf (List.mem_singleton.mpr rfl)
-  have look := HandleLeaves.root_of_mem (recorded_passed b.made u path).store.unique found
-  have none_ := frozen_passed b.made b.lists b.rows u path _ _ look root
+  have look := HandleLeaves.root_of_mem (recorded_passed made u path).store.unique found
+  have none_ := frozen_passed made lists rows u path _ _ look root
   obtain ⟨ob, has, shared⟩ := kind
   have yes : u.holdsShared content = true := List.any_eq_true.mpr ⟨o, inside, by rw [has]; simp [shared]⟩
   rw [yes] at none_
   cases none_
+
+theorem Beside.leaf_ordinary (b : Beside c env w start y hz) (path : PassesThrough c env w u)
+    (kind : KindIs u o .shared) {p : Place} (leaf : HandleLeaves.Leaf u.store o p) :
+    ¬ ∃ t, p.root = .frozen t ∨ p.root = .word t :=
+  MemberObjects.leaf_ordinary b.made b.lists b.rows path kind leaf
 
 /-- No context lies below a member, so what lies below it is on its side. -/
 theorem Beside.same_below (b : Beside c env w start y hz) {a : StrandId}
@@ -424,13 +429,14 @@ theorem changes {p : Place} (ne : v.store.get? p ≠ u.store.get? p) :
     cases over
   · exact .inr ⟨act, name, root, acts act changed⟩
 
-/-- A strand of another context changes no place on the member's side. -/
+/-- A strand of another context changes no place on the member's side, unless
+the place is in an object it creates. -/
 theorem outer_keeps (conf : AllConfined w start y hz u) (other : ¬ Same w y x.id) {p : Place}
-    (near : Near w start y hz p.root) (some_ : u.store.root? p.root ≠ none) :
+    (near : Near w start y hz p.root) (there : ∀ o, p.root = .state o → u.obj? o ≠ none) :
     v.store.get? p = u.store.get? p := by
   refine Classical.byContradiction fun ne => ?_
   rcases h.changes ne with ⟨q, root, issued⟩ | ⟨act, name, root, change⟩
-  · rw [← root] at near some_
+  · rw [← root] at near there
     rcases near with ⟨act, name, eq, side⟩ | ⟨o, eq, side⟩
     · rcases issued with ⟨write, _⟩ | ⟨k, o, eq', _⟩
       · exact other (side.trans (write.loc act name eq).symm)
@@ -463,9 +469,7 @@ theorem outer_keeps (conf : AllConfined w start y hz u) (other : ¬ Same w y x.i
       · rw [eq] at eq'
         have same : o' = o := by cases k <;> cases eq'; rfl
         subst same
-        have empty := ((ObjectPlaces.reachedState (o := o') (ObjectPlaces.stepLaw c) h.before.1).2
-          ((ObjectPlaces.life_none u o').mpr gone)).2
-        exact some_ (eq ▸ empty)
+        exact there o' eq gone
   · rcases near with ⟨act', name', eq, side⟩ | ⟨o, eq, _⟩
     · rw [root] at eq
       cases eq
@@ -634,7 +638,11 @@ theorem outer_same (conf : AllConfined w start y hz u) (other : ¬ Same w y x.id
   obtain ⟨b', look', _⟩ := kind
   have keep : ∀ p, HandleLeaves.Leaf u.store o p → HandleLeaves.Leaf v.store o p := fun p leaf => by
     obtain ⟨_, some_, _⟩ := rel_get?_owned leaf
-    exact (h.outer_keeps conf other (now.leaves p leaf) (by rw [some_]; simp)).trans leaf
+    refine (h.outer_keeps conf other (now.leaves p leaf) fun t eq gone => ?_).trans leaf
+    have empty := ((ObjectPlaces.reachedState (o := t) (ObjectPlaces.stepLaw c) h.before.1).2
+      ((ObjectPlaces.life_none u t).mpr gone)).2
+    rw [eq, empty] at some_
+    cases some_
   have unique := (recorded_passed h.beside.made u h.before).store.unique
   have unique' := (recorded_passed h.beside.made v h.after).store.unique
   have le := HandleLeaves.count_le unique unique' keep
