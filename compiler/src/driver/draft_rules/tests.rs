@@ -13,6 +13,7 @@ mod constants;
 mod contract_subscript_corners;
 mod contradictory_contracts;
 mod corners;
+mod expansion;
 mod joined_references;
 mod lock_units;
 mod map_overlap;

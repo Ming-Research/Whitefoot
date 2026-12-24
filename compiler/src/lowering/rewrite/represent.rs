@@ -247,6 +247,7 @@ pub(crate) fn represent<'c>(
             (facts.whole_read, &mut function.whole_read_reference_parameters),
             (facts.whole_write, &mut function.whole_write_reference_parameters),
             (facts.box_keeping, &mut function.box_keeping_reference_parameters),
+            (facts.unnamed, &mut function.unnamed_reference_parameters),
         ] {
             if holds {
                 list.push(value);
@@ -740,6 +741,35 @@ impl Representation<'_, '_> {
             .get(callee as usize)
             .copied()
             .ok_or(RewriteFailure::malformed())
+    }
+
+    /// `arguments` of a call of physical function `callee`, with a reference
+    /// that names no storage for each parameter `callee`'s declared effects
+    /// do not name: nothing is read to form an argument the callee never
+    /// reads or writes through [EFF-2].
+    fn used_arguments(
+        &mut self,
+        out: &mut Output,
+        callee: u32,
+        arguments: Vec<IrValueId>,
+    ) -> Result<Vec<IrValueId>, RewriteFailure> {
+        let unnamed = self
+            .context
+            .unnamed_parameters
+            .get(callee as usize)
+            .filter(|unnamed| unnamed.len() == arguments.len())
+            .ok_or(RewriteFailure::malformed())?;
+        arguments
+            .into_iter()
+            .zip(unnamed)
+            .map(|(argument, unnamed)| {
+                if !unnamed {
+                    return Ok(argument);
+                }
+                let ty = self.value_type(argument)?;
+                self.define(out, ty, IrOperation::UnusedReference)
+            })
+            .collect()
     }
 
     /// Notes the result type each bound context start's await defines,
@@ -1972,6 +2002,8 @@ impl Representation<'_, '_> {
                 // in becomes that jump.
                 IrAnalysisInstruction::Call { result, call } if call.tail_transfer => {
                     let arguments = call.arguments.iter().map(|argument| argument.value).collect();
+                    let callee = u32::try_from(self.index).map_err(|_| RewriteFailure::malformed())?;
+                    let arguments = self.used_arguments(&mut rewritten, callee, arguments)?;
                     self.tail_calls.insert(result, arguments);
                 }
                 IrAnalysisInstruction::Call { result, call } => {
@@ -1995,6 +2027,7 @@ impl Representation<'_, '_> {
                         .ok_or(RewriteFailure::malformed())? = ty;
                     let arguments = call.arguments.iter().map(|argument| argument.value).collect();
                     let arguments = self.block_arguments(&mut rewritten, &spans, &site, arguments)?;
+                    let arguments = self.used_arguments(&mut rewritten, callee, arguments)?;
                     rewritten.push(IrInstruction::Define {
                         result,
                         ty,
@@ -2031,6 +2064,7 @@ impl Representation<'_, '_> {
                     let callee = self.callee(call.site)?;
                     let given = call.arguments.iter().map(|argument| argument.value).collect();
                     let given = self.block_arguments(&mut rewritten, &spans, &site, given)?;
+                    let given = self.used_arguments(&mut rewritten, callee, given)?;
                     let arguments = std::iter::once(condition).chain(given).collect::<Vec<_>>();
                     let types = arguments
                         .iter()
@@ -2751,8 +2785,10 @@ impl Representation<'_, '_> {
         Ok(())
     }
 
-    /// The descriptor of the whole run at `address`, which holds `referent`,
-    /// and its type: a run of a paged window, a range of anything else.
+    /// The descriptor a subrange of the run at `address`, which holds
+    /// `referent`, is cut from, and its type: a run of a paged window, a range
+    /// of anything else. The subrange's own endpoints give its length, so a
+    /// window's is not read.
     fn run_slice(
         &mut self,
         out: &mut Output,
@@ -2773,7 +2809,10 @@ impl Representation<'_, '_> {
         let operation = if buffer {
             IrOperation::SliceFromBuffer { buffer: address }
         } else {
-            IrOperation::SliceFromRun { run: address }
+            IrOperation::SliceFromRun {
+                run: address,
+                measured: false,
+            }
         };
         Ok((self.define(out, ty, operation)?, ty))
     }

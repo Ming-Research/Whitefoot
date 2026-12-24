@@ -19,6 +19,19 @@ pub(crate) fn add_requirement(goal: &str) -> String {
     format!("add `requires {goal};` to the function, so that each caller establishes it")
 }
 
+/// An unproved range clause of a callee whose text names a definition too
+/// long to write out: the callee's declarations, restated by the function.
+pub(crate) fn restate_requirement(callee: &str, declarations: &[String]) -> String {
+    let declarations = declarations
+        .iter()
+        .map(|declaration| format!("`{declaration}`"))
+        .collect::<Vec<_>>();
+    format!(
+        "restate the requirement of `{callee}` in the function's `contract`, so that each caller establishes it: add {}",
+        declarations.join(", ")
+    )
+}
+
 /// An unproved read of a requirement's own ranges: a requirement before it.
 pub(crate) fn add_requirement_before_range(goal: &str, clause: &str) -> String {
     format!("add `requires {goal};` before `{clause}`, so that each caller establishes it and the read in the clause's range is defined")
