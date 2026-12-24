@@ -212,6 +212,7 @@ theorem Held.allStates_at {v : Held} {test : ObjId → Bool} {q : Place} {o : Ob
     simpa only [root] using checked
   · simpa only [hb, Option.all_some, root] using all.1
 
+omit [DecidableEq Ty] in
 /-- A valid holder at a begin cannot already name state, even when
 the effect row is empty. -/
 theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
@@ -231,6 +232,7 @@ theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
   have impossible : false = true := Held.allStates_at checked target root
   contradiction
 
+omit [DecidableEq Ty] in
 /-- A reference parameter passed to a function names no state at a begin of
 that function, whether or not its row reaches the parameter. -/
 theorem atomicSources_param {c : Ctx Ty} {entry after : Store} {act : ActId}
@@ -245,6 +247,7 @@ theorem atomicSources_param {c : Ctx Ty} {entry after : Store} {act : ActId}
   have checked := Held.allStates_at h target root
   simp [beginning] at checked
 
+omit [DecidableEq Ty] in
 private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
@@ -259,6 +262,7 @@ private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {a
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at checked
   exact ⟨checked.1.1, checked.1.2, checked.2⟩
 
+omit [DecidableEq Ty] in
 /-- Both lookups are about the object of the saved input reference.
 The output may already have replaced the entry binding. -/
 theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
@@ -269,6 +273,7 @@ theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
     c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true :=
   (atomicSources_entry_checks sources mem saved target root).2
 
+omit [DecidableEq Ty] in
 /-- A reference parameter naming state excludes a begin. -/
 theorem atomicSources_noBegin {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}

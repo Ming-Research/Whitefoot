@@ -202,7 +202,7 @@ theorem ordinary_names (d : RowRun C P Ty) (input : Names d.m.store d.f.act d.b)
 
 /-- A row keeps the names of its activation's references, and goes on in the
 same function. -/
-theorem row_names {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) (input : NamesAt R m.store f) :
     ∃ fn, ∃ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b ∧ Names u f.act b ∧ Strands.ControlStays R.nodeOf fn node ctl := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
@@ -285,7 +285,7 @@ private theorem lands_of {t : History} {h : List ObjId} {callers : List (Frame P
 /-! ## The frames a step begins -/
 
 theorem call_names {entry n : P} {args : List (String × Held)} {dests : List Place}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es (.call entry args dests n)) :
     NamesAt R (bindArgs u (f.origin, (m.counts f.origin).acts) args)
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } := by
@@ -319,7 +319,7 @@ theorem call_names {entry n : P} {args : List (String × Held)} {dests : List Pl
   · exact (StateRuns.unbound reach run res ne (StateRuns.fresh_call reach f.origin) hx point).elim
 
 theorem start_names {entry n : P} {args : List (String × Held)} {dest : Option Place}
-    {walk : Option (Owned → List ObjId)} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {walk : Option (Owned → List ObjId)} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es (.start entry args dest n walk)) :
     NamesAt R (bindArgs u (f.origin ++ [(m.counts f.origin).started], 0) args)
       { point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),

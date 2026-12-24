@@ -964,8 +964,8 @@ theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTar
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
     hr hrun hp hb hn ht ha ho hag hsh hist hok
   let d : RowContext C P Ty :=
-    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hag,
-      hsh, hist⟩
+    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr.bare, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hr,
+      hag, hsh, hist⟩
   have fit : fitsIn R.tc store b f.act ctl.pendingDest o = true := by
     simp only [fitsIn, Bool.and_eq_true]
     exact ⟨⟨live C P Ty d, entries C P Ty d⟩, temps C P Ty d⟩

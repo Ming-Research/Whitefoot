@@ -318,7 +318,7 @@ private theorem binders_closed {fn : Nat} {b : Body Ty} {a : AState Ty} {K : Mac
 reference parameter's entry copy records what the parameter selects. -/
 theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Place}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok u es (.call entry args dests n)) (reachN : R.Reached N)
+    (res : R.result m st f = .ok u es (.call entry args dests n)) (reachN : R.ReachedWith K N)
     (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) (held : List ObjId) :
     trackedFrame R N.store N.trace held
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } := by

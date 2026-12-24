@@ -359,7 +359,7 @@ variable {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty}
   {node : Node Ty} {a : AState Ty} {evs : List RowEvent} {ctl : Control P}
 
-private theorem running_agrees (frames : R.ReachableFrames) {K : Machine P → Prop} (hr : R.ReachedWith K m)
+private theorem running_agrees (frames : R.ReachableFrames) (hr : R.Reached m)
     (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
@@ -378,7 +378,7 @@ private theorem running_agrees (frames : R.ReachableFrames) {K : Machine P → P
   exact hag
 
 private theorem agree_after (row : RowEventsAgree) (frames : R.ReachableFrames)
-    {K : Machine P → Prop} (hr : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    (hr : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
     (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (hres : R.result m st f = .ok store evs ctl) (hnt : node.transfers = false) :
@@ -693,7 +693,7 @@ private theorem formation_names {prog : OwnProgram Ty} (hn : namesFormed prog = 
       | cases hx
       | exact h x (by simp [Ev.names, hx, SRoot.name?])
 
-private theorem good_in {K : Machine P → Prop} (hr : R.ReachedWith K m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
+private theorem good_in (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) : Joins.Good (Joins.Allowed Written) a := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := hr.1
   obtain ⟨_, pass⟩ := Joins.final_pass_for hr.1.1 hr.1.2.1 hb
@@ -703,7 +703,7 @@ private theorem good_in {K : Machine P → Prop} (hr : R.ReachedWith K m) (hb : 
   rw [(pass.atNode lt).before] at hi
   exact Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt lt).1
 
-private theorem good_before {K : Machine P → Prop} (hr : R.ReachedWith K m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
+private theorem good_before (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) {pre post : List (Ev Ty)} (he : node.evs = pre ++ post) :
     Joins.Good (Joins.Allowed Written) (afterEvents (ctxAt R.tc (R.pr fn) b j) a pre) := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := hr.1
@@ -718,7 +718,7 @@ private theorem good_before {K : Machine P → Prop} (hr : R.ReachedWith K m) (h
 /-- An update resolves its target in the analysis state before the last
 event. The control selects the concrete destination in the store left by
 the row, so the typing of entry targets must hold in that store. -/
-private theorem update_dest {K : Machine P → Prop} (hr : R.ReachedWith K m) (hb : R.prog[fn]? = some b)
+private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
     (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (entries : Entries b store f.act) {o : AState Ty}
     (ht : refsTyped R.tc store (R.rootTy st.frames store) b f.act o = true)
@@ -989,7 +989,7 @@ private theorem access_event (c : Ctx Ty) {k : Nat} {es : List (Ev Ty)} {z : SAc
     · obtain ⟨pre, d, post, i, eq, hd⟩ := ih h
       exact ⟨e :: pre, d, post, i, congrArg (List.cons e) eq, hd⟩
 
-private theorem recorded_write {dest : List Place} {before : Nat → Option Store} {K : Machine P → Prop} (hr : R.ReachedWith K m)
+private theorem recorded_write {dest : List Place} {before : Nat → Option Store} (hr : R.Reached m)
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (entries : Entries b m.store f.act)
     (ht : refsTyped R.tc m.store (R.rootTy st.frames m.store) b f.act a = true)
@@ -1484,7 +1484,7 @@ private structure RowBindings (before after : Store) (act : ActId) (b : Body Ty)
   arg : ∀ i, after.root? (.binding act (tempName "arg" i)) ≠ none → i < b.params.length ∧ HasTail node
   away : Away (· ≠ act) before after
 
-private theorem row_bindings (frames : R.ReachableFrames) {K : Machine P → Prop} (hr : R.ReachedWith K m)
+private theorem row_bindings (frames : R.ReachableFrames) (hr : R.Reached m)
     (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (entries : Entries b m.store f.act)
@@ -1998,7 +1998,7 @@ private theorem not_tail (tails : HasTail node → TailFacts b node) {e : Ev Ty}
   fun ht => Bool.false_ne_true (hn.symm.trans ((tails ht).last e he))
 
 private theorem route (hg : tailCallsTransfer R.prog = true)
-    {K : Machine P → Prop} (hr : R.ReachedWith K m)
+    (hr : R.Reached m)
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (hf : nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true)
     (entries : Entries b store f.act)
@@ -2152,7 +2152,7 @@ private structure RowFacts (R : Realized C P Ty) (m : Machine P) (f : Frame P)
 
 private theorem row_facts (row : RowEventsAgree)
     (frames : R.ReachableFrames) (hg : tailCallsTransfer R.prog = true)
-    {K : Machine P → Prop} (hr : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    (hr : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (hn : R.nodeOf f.point = some (fn, j)) (hs : Stack R m.store st.frames)
     (hres : R.result m st f = .ok store evs ctl) :
     ∃ b node a, RowFacts R m f fn j store ctl b node a := by
