@@ -1,0 +1,83 @@
+name: tmp-1971
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  slow-selftest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the run-check self-test with CPU load
+        run: |
+          set +e
+          keep="$RUNNER_TEMP/keep"
+          mkdir -p "$keep"
+          # A copy of the self-test that moves each run's work directory into
+          # $KEEP/$RUN_ID instead of deleting it, so a failing run can be read.
+          sed "s#trap 'rm -rf \"\$work\"' EXIT#trap 'mv \"\$work\" \"\$KEEP/\$RUN_ID\"' EXIT#" \
+            .github/test-run-check.sh > .github/tmp-1971-test.sh
+          echo "substituted trap lines: $(grep -c 'mv "\$work"' .github/tmp-1971-test.sh)"
+          echo "cores: $(nproc)"
+          load_pids=
+          start_load() {
+            load_pids=
+            for i in $(seq "$1"); do
+              yes > /dev/null &
+              load_pids="$load_pids $!"
+            done
+          }
+          stop_load() {
+            if [ -n "$load_pids" ]; then
+              kill $load_pids 2>/dev/null
+              wait $load_pids 2>/dev/null
+            fi
+            load_pids=
+          }
+          run_set() {
+            label=$1
+            count=$2
+            for i in $(seq "$count"); do
+              id=$label-$i
+              start=$(date +%s)
+              status=0
+              KEEP=$keep RUN_ID=$id sh .github/tmp-1971-test.sh > "$keep/$id.out" 2>&1 || status=$?
+              echo "$id: status $status, $(( $(date +%s) - start )) s, load $(cut -d' ' -f1 /proc/loadavg)"
+              if [ "$status" -ne 0 ]; then
+                grep 'the cases of group' "$keep/$id.out"
+                # The group that failed, with its own trace tail.
+                for g in $(grep -o 'the cases of group [a-z_]* failed' "$keep/$id.out" | awk '{print $5}'); do
+                  echo "--- $id $g trace tail"
+                  tail -n 6 "$keep/$id/$g/trace" 2>/dev/null
+                done
+              fi
+              if [ -f "$keep/$id/windows_join/join-timeout.log" ]; then
+                echo "$id join-timeout STOP lines: $(grep -c '^== STOP' "$keep/$id/windows_join/join-timeout.log")"
+                grep '^== STOP\|^== END windows-checks\|^== END windows-corpus-build' "$keep/$id/windows_join/join-timeout.log"
+                if [ "$status" -ne 0 ]; then cat "$keep/$id/windows_join/join-timeout.log" | head -60; fi
+              fi
+              if [ -f "$keep/$id/windows_join/join-timeout.programs.stages" ]; then
+                echo "$id stages: $(grep windows-corpus-build "$keep/$id/windows_join/join-timeout.programs.stages")"
+              fi
+            done
+          }
+          echo "== control, no load"
+          run_set control 3
+          echo "== 2 busy loops per core"
+          start_load $(( $(nproc) * 2 ))
+          run_set load2x 5
+          stop_load
+          echo "== 4 busy loops per core"
+          start_load $(( $(nproc) * 4 ))
+          run_set load4x 5
+          stop_load
+          echo "== summary of failing groups"
+          grep -ho 'the cases of group [a-z_]* failed' "$keep"/*.out | sort | uniq -c
+          echo "== runs that failed"
+          grep -l 'the cases of group' "$keep"/*.out | xargs -n1 basename 2>/dev/null
+          exit 0
