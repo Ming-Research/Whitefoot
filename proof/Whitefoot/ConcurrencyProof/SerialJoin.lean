@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyProof.SerialLevels
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
 import Whitefoot.ConcurrencyProof.StepCounts
+import Whitefoot.OwnProofs.StrandLocal
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.MemberRestrict
@@ -715,17 +716,27 @@ theorem quiet_reads (acts : List ActId) (i : Nat) :
 
 theorem changed_cell {i : Nat} {cl : Cell} (ok : reduceCell m y r acts i cl = .ok n) :
     Changed (· = (cl.cell.redirectBy r.redirect).root) m n := by
-  simp only [reduceCell] at ok
-  repeat' split at ok
-  all_goals first
-    | (cases ok; done)
-    | (cases ok; exact changed_emit _ _ _ (quiet_reads acts i))
-    | exact (changed_emit _ _ _ (quiet_reads acts i)).trans (changed_write ok)
-    | (refine (changed_emit _ _ _ ?_).trans (changed_write ok)
-       intro k hk
-       rcases List.mem_cons.mp hk with rfl | hk
-       · rfl
-       · exact quiet_reads acts i k hk)
+  obtain ⟨p, family⟩ := cl
+  cases family with
+  | op e op =>
+    simp only [reduceCell] at ok
+    split at ok
+    · split at ok
+      · cases ok
+      · have write := changed_write ok
+        refine (changed_emit _ _ _ ?_).trans write
+        intro k hk
+        rcases List.mem_cons.mp hk with rfl | hk
+        · rfl
+        · exact quiet_reads acts i k hk
+    · cases ok
+  | mark x =>
+    simp only [reduceCell] at ok
+    split at ok
+    · have write := changed_write ok
+      exact (changed_emit _ _ _ (quiet_reads acts i)).trans write
+    · cases ok
+      exact changed_emit _ _ _ (quiet_reads acts i)
 
 /-- A join's reductions change the roots of the cells alone. -/
 theorem changed_cells : ∀ {cells : List Cell} {m n : Machine P} {i : Nat},
@@ -762,6 +773,7 @@ theorem put_like {a b a' : Store} {p : Place} {w : Option Held} (same : b.root? 
       obtain ⟨x, hx, back⟩ := WinFacts.map_some put
       have eq' := congrArg (fun t : Store => t.root? p.root) (back.trans eq)
       simp only [Store.root?_setRoot_self, Option.some.injEq, Held.owned.injEq] at eq'
+      show (v.setAt (i :: rest) none).map (fun w => b.setRoot p.root (some (.owned w))) = _
       rw [hx, ← eq']
       rfl
     | some z =>
@@ -770,6 +782,7 @@ theorem put_like {a b a' : Store} {p : Place} {w : Option Held} (same : b.root? 
         obtain ⟨x, hx, back⟩ := WinFacts.map_some put
         have eq' := congrArg (fun t : Store => t.root? p.root) (back.trans eq)
         simp only [Store.root?_setRoot_self, Option.some.injEq, Held.owned.injEq] at eq'
+        show (v.setAt (i :: rest) (some z)).map (fun w => b.setRoot p.root (some (.owned w))) = _
         rw [hx, ← eq']
         rfl
       | ref _ => cases put
@@ -893,7 +906,7 @@ theorem dropped_gone {a : ActId} {name : String} : ∀ {acts : List ActId} {m : 
     · exact dropped_gone later
     · have eq : a = b := (List.mem_cons.mp h).resolve_right later
       subst eq
-      rw [dropped_other fun b hb name' e => later ((Root.binding.inj e).1 ▸ hb)]
+      rw [dropped_other fun b hb name' e => later (by rw [(Root.binding.inj e).1]; exact hb)]
       exact FrameStep.root?_drop_self _ _ _
 
 theorem same_dropped {Z : Root → Prop} (same : SameOn Z m.store m'.store) (acts : List ActId) :
