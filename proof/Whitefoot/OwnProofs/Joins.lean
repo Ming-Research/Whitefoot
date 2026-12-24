@@ -1870,7 +1870,7 @@ theorem stable_atHeader {P : Loc Ty → Prop} {h : Nat} {g : String} (hs : Stabl
     show headerSteps h g p.root [] p.steps <+: headerSteps h g l.known.root [] l.known.steps
     rw [hr]
     exact headerSteps_prefix hpre
-  exact hs hp hroot hsteps (fun m => hm (by rwa [measured_atHeader] at m))
+  exact hs hp hroot hsteps (fun m => Bool.or_eq_true_iff.mpr (.inl (hm (by rwa [measured_atHeader] at m))))
 
 theorem has_atHeader {P : Loc Ty → Prop} {h : Nat} {g : String} {ls : List (Loc Ty)} :
     Has P ((ls.map (Loc.atHeader h g)).eraseDups) ↔ Has (fun l => P (l.atHeader h g)) ls := by
