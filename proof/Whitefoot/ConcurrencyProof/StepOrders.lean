@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.StepCounts
 import Whitefoot.OpenOrders
 import Whitefoot.OwnProofs.Common
+import Whitefoot.WalkSafe
 
 /-!
 # The orders an execution took, read back from its trace (#832)
@@ -161,14 +162,6 @@ theorem named {xs ys zs : List StrandId} {o : StrandId} {n k : Nat} (hn : n = xs
       List.getElem?_append_left hk, List.getElem?_eq_getElem hk]
   rw [at', all _ (List.getElem_mem hk)]
   exact beq_self_eq_true o
-
-theorem count_take_lt {i : Nat} {x : Effect} (h : es[i]? = some x) : (es.take i).count x < es.count x := by
-  obtain ⟨hi, e⟩ := List.getElem?_eq_some_iff.mp h
-  have rest : es.drop i = x :: es.drop (i + 1) := by rw [List.drop_eq_getElem_cons hi, e]
-  have sum : es.count x = (es.take i).count x + (es.drop i).count x := by
-    rw [← List.count_append, List.take_append_drop]
-  rw [rest, List.count_cons_self] at sum
-  omega
 
 /-- A step in turn with every order open is in turn under the orders read back
 from the trace that holds its events. -/

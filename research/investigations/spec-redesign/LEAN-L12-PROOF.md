@@ -2118,8 +2118,12 @@ rests on four facts of the machine:
   conclusion.
 
 That each of two independent steps reads alike after the other is
-`IndependentReads.independentReads` (#832), with no premise but that the first
-machine is reached. It compares the machines before and after one step, and
+`IndependentReads.independentReads` (#832). It has two premises: the first
+machine is reached, and at each place in the order of host effects that the
+step takes, the host's termination has come at both machines or at neither.
+The first form has the second premise from its own on the host's termination,
+and the second form from both steps having been taken (`hostOpen`, below). The
+theorem compares the machines before and after one step, and
 the other may be taken from either. So it serves both forms: for the second,
 the later step is compared from the machine after the first step back to the
 machine before it, `FrameRepeats` then takes it there, and the first form
@@ -2141,8 +2145,8 @@ do not show the rest, which are facts of a reached machine:
   (`WordAccess.accesses`), so a step that creates a word is dependent on each
   step that accesses it.
 - The host's termination has not come at the place a step's host effect takes
-  (`IndependentReads.hostOpen`), which is why the second form needs no premise
-  on it.
+  (`IndependentReads.hostOpen`), which gives the second form that premise
+  without one of its own.
 
 `OrdersReadBack` is proved apart from these (`StepOrders.readsBack`), with no
 premise: a step takes its turn for exactly the ordered effects its events
