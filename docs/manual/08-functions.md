@@ -32,6 +32,36 @@ fn peek(counter: &u64) -> result: u64 pure {
 }
 ```
 
+## 取一段的引用，行里要写读了段的长度
+
+`&s^[i]` 要把这一段的长度记进引用，所以读了 `s[i].len`；`&s^.all` 读了 `s.len`。行里已经有 `writes(s[i])` 的，不用再写这个读。直接读写元素 `s^[i][j]` 不取引用，不读长度。
+
+能过：
+
+```whitefoot
+fn ignore(run: &[u64]) -> result: unit pure {
+  return unit;
+}
+
+fn touch(s: &Segments<u64>) -> result: unit reads(s.len) {
+  ignore(run: &s^.all);
+  return unit;
+}
+```
+
+被拒：取了引用，行里却写 `pure`。
+
+```whitefoot reject EFF-2
+fn ignore(run: &[u64]) -> result: unit pure {
+  return unit;
+}
+
+fn touch(s: &Segments<u64>) -> result: unit pure {
+  ignore(run: &s^.all);
+  return unit;
+}
+```
+
 ## 行里先写全部的读，再写全部的写，一条不能被另一条盖住
 
 `writes(p.x)` 已经包括对 `p.x` 的读，旁边再写 `reads(p.x)` 就是把一件事说两遍。同一件事只有一种写法，所以被盖住的条目要删掉。

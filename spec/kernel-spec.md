@@ -757,7 +757,7 @@ A violation is a hard error citing REF-3 at the offending `expr`, with a repair 
 
 These are the reference kinds of [TYPE-8]. A `&Run<T>` may cross page boundaries. Its element subscripts use [OP-4], as a `&[T]` does. Each formation captures its endpoints once, its one measure `len` equals their difference `hi - lo` [MSR-1], and its resolved place is x extended by that range step [OWN-7]. Re-slicing `&part^[a..b]` uses the same formation rule over `part^` and retains the origin's reference kind. Reference storage and escape are governed by [TYPE-8, REF-3].
 `&s[i]`, where `s` is a place of type `Segments<T>` [TYPE-9], forms a range reference over segment i, the run of T elements from boundary i to boundary i + 1 selected by [OP-4].
-`&s.all` forms a range reference over every element of `s` in segment order, and its `len` is their total; `all` is not a field and occupies no declaration domain. In both forms the segment subscript or `all` is the last suffix of the `borrow_expr`.
+`&s.all` forms a range reference over every element of `s` in segment order, and its `len` is their total; `all` is not a field and occupies no declaration domain. In both forms the segment subscript or `all` is the last suffix of the `borrow_expr`. After evaluating i, forming the reference `&s[i]` reads `s[i].len` [OP-15], and forming the reference `&s.all` reads `s.len` [OP-15], to determine the length it captures.
 As a resolved place [REF-1], `&s[i]` names `s` extended by an index step capturing i, so two segments of one `Segments` are separated exactly as two elements of one array are, and `&s.all` names `s` extended by a range step whose captured endpoints are values no relation names, so it overlaps every segment [OWN-7].
 A range reference over a `Ring` is a hard error citing REF-4 at the complete `psuffix`, carrying a repair [DIAG-1], because a wrapped window is two extents and `&[T]` has one `len`. A range reference over an `Entries` [SHARE-2] is a hard error citing REF-4 at the complete `psuffix`, carrying a repair, because its elements are entries of a map, each where its own key keeps it, and no run of storage [SHARE-1].
 
@@ -1119,7 +1119,8 @@ Conversion that ROUNDS into a float format is `cvt.nearest` [OP-6], whose suffix
 A `const` item whose type is `Array<T, N>` is indexable on the same terms [CONST-2].
 A segment subscript `s[i]` of a `Segments<T>` place and a page subscript `p.pages[k]` of a `Paged<T>` place select runs of T elements [REF-4], with bases `s` and `p.pages` respectively; the following bounds and offset judgments apply to each run selector as to an element subscript.
 A run-selecting place is admitted exactly as the complete place of its [REF-4] borrow, as the base of its `len` measure [MSR-1], or as the base of a further element subscript, whose element place is an ordinary element place [OP-4]; every other use of the run-selecting place is a hard error citing [OP-4] at the run selector's `psuffix`.
-A run-selecting place denotes exactly the [REF-1] place its borrow resolves to, with the same effect attribution [EFF-2], overlap judgment [OWN-7] and parallel permission [PAR-1, PAR-2].
+A run-selecting place denotes exactly the [REF-1] place its borrow resolves to, with the same overlap judgment [OWN-7] and parallel permission [PAR-1, PAR-2].
+Evaluating a run selector makes the reads [REF-4] states for its selection wherever it is written, and forming a reference to the run adds those [REF-4] states for the formation.
 A `ConcurrentHashMap<V>` subscript's offset atom has type `&[u8]` or is a place of type `KeySet`, admitted as the complete place of a `borrow_expr` alone; [SHARE-2] defines both selections. A `ConcurrentHashMap` subscript carries no obligation and reads or writes with no runtime check in every build mode, since a map holds an entry under every key [SHARE-1]. An offset of another type, and a `KeySet` offset outside a `borrow_expr`, are each a hard error citing OP-4 at the offset `atom`, with a repair [DIAG-1].
 A subscript of every base but a `ConcurrentHashMap` carries the bounds obligation `i < p.len` [ENT-6], and `i` is a logical offset whose storage slot [WIN-1] fixes, so the obligation is against `p.len` for every indexable base and never against `p.cap`.
 The injectivity sentence of [MSR-1] is what carries that logical conclusion to a storage conclusion, and its premise `p.len <= p.cap` is one of [MSR-2]'s standing facts, so no subscript occurrence submits a separate obligation for it.
@@ -1681,7 +1682,7 @@ Body operations contribute the following access categories; target, operand, off
 | Atomic in-place update [OP-12] | The effect [OP-12] states |
 | Handing over a value by `move`, `give`, `return`, or structural repacking [GIVE-1, FN-1, OWN-1] | Contributions of value evaluation; the transfer adds no read or write |
 | Forming a reference to a path or range [REF-1, REF-4] | Contributions of offset and endpoint evaluation; naming the referent adds no read or write of its contents |
-| Forming a page reference `&p.pages[k]` [REF-4] | The read specified by [REF-4] |
+| Selecting a page `p.pages[k]`, or forming a segment reference `&s[i]` or `&s.all` [REF-4] | The read specified by [REF-4] |
 | Calling a callable [EFF-1, EFF-5] | Read for each projected `reads` entry and write for each projected `writes` entry |
 | Allocation or release [STOR-8] | No access contribution |
 

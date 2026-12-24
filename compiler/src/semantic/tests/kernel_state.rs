@@ -35,6 +35,7 @@ use crate::semantic::places::{
 
 mod moved_elements;
 mod row_sequences;
+mod segments;
 
 use super::with_semantics;
 

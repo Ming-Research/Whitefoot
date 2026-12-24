@@ -15,10 +15,11 @@ The facts of a join, a loop header and a call are `StateJoin.lean`'s and
 
 namespace Kernel
 
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- STATE-2's type row: wherever a value is read, it lies in its type's
 range: an integer from the type's least to its greatest value, and a value
-whose type has variants holds one of them. -/
+whose type has one or more variants holds one of them; a type with none gives
+no fact. -/
 def typeFacts (σ : StateSetting) (x : String) (ty : σ.Ty) : List Stated :=
   match σ.range ty, σ.variants ty with
   | some (lo, hi), _ =>
@@ -31,7 +32,7 @@ namespace State
 
 variable {σ : StateSetting}
 
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- Publish the type facts at this read, which may name an older value. -/
 def addTypeFacts (st : State σ) (site value : String) (ty : σ.Ty) : State σ :=
   (typeFacts σ value ty).zipIdx.foldl (fun st (s, i) => st.addFact s!"{site}:type{i}" [] s .type) st

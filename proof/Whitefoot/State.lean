@@ -626,7 +626,7 @@ def contentIndex (memo : List (String × Option Held)) (x : String) : Option Int
   | some (.int _ _ z) => some z
   | _ => none
 
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- Whether a content lies in a type's range, as STATE-2's type row states
 it of a value wherever it is read: at a type with a range, exactly an owned
 integer from its least to its greatest value; at a type with one or more
@@ -1110,7 +1110,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
         some (.owned (headerOverlay σ projected o h ty pats))
       | _, _, _ => contentIn memo entering
 
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- A node's content under a valuation: a version's is what its definition
 gives it, and a value's is what its definition gives it where that lies in
 the range of the value's type. A value lies in its type's range wherever it
@@ -1174,7 +1174,7 @@ def Stated.names : Stated → List String
       c.concl.flatMap Rel.names).eraseDups.filter (!bound.contains ·)
 
 -- spec STATE-1 05d452202c647548
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- Each fact of a state whose condition holds is true under a valuation, in
 the frame of the state's values and these stores, and each value a fact of a
 value's type whose condition holds names has a content of its own. STATE-2's
