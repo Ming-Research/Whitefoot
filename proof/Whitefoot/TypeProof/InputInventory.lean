@@ -123,6 +123,22 @@ theorem fieldOf_known {t : Ty} (h : Known key t) {name : String} {v : Option Str
       exact A.fields d ts cs fs h decl hd f mem
   | _ => simp [fieldOf] at hf
 
+theorem offsetTypes_eq {t : Ty} (h : Known key t) : offsetTypes ia t = offsetTypes ib t := by
+  have base : subscriptBase ia t = subscriptBase ib t := by
+    simp only [subscriptBase, isCell, A.row t h]
+  have known : Known key (subscriptBase ib t) := by
+    unfold subscriptBase
+    split
+    · exact (known_named.mp h).2 _ List.mem_cons_self
+    · exact h
+  simp only [offsetTypes, base, A.row _ known]
+
+theorem subscriptFault_eq {t : Ty} (h : Known key t) (i : Modules.IndexW) (offset : Option MT) :
+    subscriptFault ia t i offset = subscriptFault ib t i offset := by
+  have base : subscriptBase ia t = subscriptBase ib t := by
+    simp only [subscriptBase, isCell, A.row t h]
+  simp only [subscriptFault, offsetTypes_eq A h, base]
+
 theorem judgeMsr1Borrow_eq {t : Ty} (h : Known key t) (name : String) :
     judgeMsr1Borrow ia t name = judgeMsr1Borrow ib t name := by
   simp only [judgeMsr1Borrow, measureNamed, measuresOf_eq A h]

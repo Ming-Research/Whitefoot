@@ -375,6 +375,23 @@ def subscriptBase (inv : Inventory) (t : Ty) : Ty :=
   | true, .named _ (c :: _) _ _ => c
   | _, _ => t
 
+/-- The run a byte-run reference `&[u8]` names. -/
+def byteRunTy : Ty := .run false Ty.u8
+
+-- spec OP-4 8a25a4d6f250f9db
+-- spec OP-4 8a72aca0541d9ae8
+-- spec OP-4 56c44935148e2c27
+/-- What a subscript's types require: the types its base's Subscript cell
+[TYPE-12] admits for the offset, or none where the cell admits no subscript.
+A key cell takes the byte-run reference `&[u8]`, here by the run it names, or
+a key-set place [SHARE-2]; every other cell takes `u64`. Typing judges the
+offset's mode and type by it (`subscriptFault`), and `judgeOp4` a site. -/
+def offsetTypes (inv : Inventory) (t : Ty) : Option (List Ty) :=
+  let cells := (rowOf inv (subscriptBase inv t)).subscript
+  if cells.all (· == .noSubscript) then none
+  else if cells.contains .key then some [byteRunTy, keySetTy]
+  else some [Ty.u64]
+
 -- spec OP-4 1c0cac0e07344a56
 -- spec OP-4 98885602a15b9de6
 -- spec OP-4 f370190adba446e8
@@ -389,21 +406,9 @@ def boundsObligation (cells : List SubscriptCell) (s : SubscriptSite) : Rel :=
   if s.run && cells.contains .page then rLt s.offsetTerm (.measure s.baseTerm MeasureCell.pageCount.name)
   else rLt s.offsetTerm (s.lenTerm.getD (.measure s.baseTerm "len"))
 
-/-- The run a byte-run reference `&[u8]` names. -/
-def byteRunTy : Ty := .run false Ty.u8
-
-/-- Whether a key subscript's offset is one its cell names [TYPE-12]: a
-byte-run reference, or a key-set place written as the complete place of a
-borrow [SHARE-2]. -/
-def keyOffsetAdmitted (s : SubscriptSite) : Bool :=
-  s.offset == byteRunTy || (s.offset == keySetTy && s.offsetBorrowed)
-
--- spec OP-4 8a25a4d6f250f9db
 -- spec OP-4 1dc188f6a7405639
--- spec OP-4 8a72aca0541d9ae8
 -- spec OP-4 7e48e39d79f30bd8
 -- spec OP-4 7edcf0623f014c2a
--- spec OP-4 56c44935148e2c27
 -- spec OP-4 072ad8df9353bf66
 -- spec OP-4 c8813c9266860483
 -- spec OP-4 21ab60044be41602
@@ -424,20 +429,21 @@ the same in an assignment target; one not derived is refused with its
 disposition. Every rejection carries a repair. The selected place has the
 cell's element type. -/
 def judgeOp4 (inv : Inventory) (derive : Rel → DerivedAs) (s : SubscriptSite) : Verdict :=
-  let base := subscriptBase inv s.base
-  let cells := (rowOf inv base).subscript
+  let cells := (rowOf inv (subscriptBase inv s.base)).subscript
   let reject (at_ : String) (f : SubscriptFailure) : Verdict :=
     .reject "OP-4" .semantic at_ (.subscript f) (some .given)
-  if cells.all (· == .noSubscript) || cells.isEmpty then reject "selector" (.noSubscript base)
-  else if s.run && s.use == .other then reject "selector" .runSelectorUse
-  else if cells.contains .key then
-    if keyOffsetAdmitted s then .accept else reject "offset" (.offset [byteRunTy, keySetTy])
-  else if !(s.offset == Ty.u64) || !s.exact then reject "offset" (.offset [Ty.u64])
-  else
-    match derive (boundsObligation cells s) with
-    | .derived => .accept
-    | .refuted => reject "offset" (.bounds .refuted)
-    | .unproved => reject "offset" (.bounds .unproved)
+  match offsetTypes inv s.base with
+  | none => reject "selector" (.noSubscript (subscriptBase inv s.base))
+  | some types =>
+    if s.run && s.use == .other then reject "selector" .runSelectorUse
+    else if !types.contains s.offset || (s.offset == keySetTy && !s.offsetBorrowed) then
+      reject "offset" (.offset types)
+    else if cells.contains .key then .accept
+    else if !s.exact then reject "offset" (.offset types)
+    else match derive (boundsObligation cells s) with
+      | .derived => .accept
+      | .refuted => reject "offset" (.bounds .refuted)
+      | .unproved => reject "offset" (.bounds .unproved)
 
 /-! ## OP-5: branch conditions -/
 

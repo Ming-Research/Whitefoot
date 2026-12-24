@@ -586,6 +586,7 @@ private theorem place {p : PlaceW} {writing : Bool} (rules : Rules cx.inv P)
     Returns (placeTy cx pt p writing) (WhenSome fun pl => PlaceMode P pl.mt) := by
   unfold placeTy
   dsimp only
+  refine returnsAfter fun _ => ?_
   split
   · repeat' first
       | with_reducible refine returnsAfter (fun _ => ?_)
@@ -597,6 +598,7 @@ private theorem place {p : PlaceW} {writing : Bool} (rules : Rules cx.inv P)
   · exact returnsPure True.intro
   rename_i start initial
   have base : PlaceMode P start.mt := by
+    unfold baseTy at initial
     split at initial
     · split at initial
       · cases initial

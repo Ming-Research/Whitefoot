@@ -121,6 +121,14 @@ def plainRej (rule : String) (site : Site) (payload : List String) : Rejection :
 /-- A rejection with the stage that judges it. -/
 abbrev Staged := Modules.Stage × Rejection
 
+/-- A place that an assignment's target writes, or that an argument names at a
+reference parameter whose row writes it, at the point of its statement, with
+the rejection that SET-1 gives the target. -/
+structure PlaceWrite where
+  pt : Point
+  place : PlaceW
+  set1 : Option Rejection := none
+
 /-- Typing's state: the rejections found so far, and the field selections,
 constructions and destructurings typed so far, each with the struct or enum
 it selects from, as part L13's view holds them. -/
@@ -131,10 +139,16 @@ structure TState where
   reference parameter whose row writes it, is rooted at, each with the
   site of that target or argument; CONST-2 refuses them. -/
   constWrites : List (String × Site) := []
+  /-- The places written, judged once the walk has typed every local
+  (`judgeWrites`). -/
+  writes : List PlaceWrite := []
 
 abbrev TM := StateM TState
 
 def emit (st : Modules.Stage) (r : Rejection) : TM Unit := modify fun s => { s with staged := s.staged ++ [(st, r)] }
+
+def emitAll (st : Modules.Stage) (rs : List Rejection) : TM Unit :=
+  modify fun s => { s with staged := s.staged ++ rs.map (st, ·) }
 
 /-- A verdict of `Judgments.lean` as a rejection at a site. -/
 def Verdict.toRejection (site : Site) : Verdict → Option Rejection
@@ -344,6 +358,122 @@ def readonlyOrdinary (m : ModId) : DeclId → Bool
   | .program n _ => n == m
   | _ => false
 
+/-- A place base's mode and type and its class, once its lookup finds it. A
+local that no statement has typed gives none. -/
+def baseTy (cx : TCtx) : Found → Option PlaceTy
+  | .local l =>
+    if l.cls == .constGeneric then
+      some { mt := .owned ((constParamTy cx.sc l.name).getD Ty.u64), root := .constGeneric }
+    else
+      match cx.localTy l with
+      | some lt =>
+        some { mt := lt.mt,
+               root := if l.sort == .loopBinder then .loopBinder
+                 else if lt.mt.isRef then (if l.sort == .param then .refParam else .localRef)
+                 else .ownedValue }
+      | none => none
+  | .target (.decl (.decl m n) _) .namedConst =>
+    some { mt := constMode (namedConstTy cx.sc m n), root := .constItem }
+  | .target _ _ => none
+
+def Modules.AtomW.site : AtomW → Site
+  | .lit _ _ s => s
+  | .read p | .move p | .borrow p => p.site
+
+def Modules.ExprW.site : ExprW → Site
+  | .atom a => a.site
+  | .infix _ _ _ s => s
+  | .call c => c.site
+
+def Modules.ExprW.isBorrow : ExprW → Bool
+  | .atom (.borrow _) => true
+  | _ => false
+
+-- spec TYPE-7 11bfaf244ba9d2f6
+-- spec TYPE-5 dc54966e6daff01b
+/-- A reference where a position requires an owned value. A reference binding
+whose referent the position admits is read without its referent step, TYPE-7's
+condition 1; a borrow, and a binding of any other referent, is TYPE-5's
+condition 4 with the `expected` text. Without that text the position's own
+rule reports the second case. -/
+def referenceFault (e : ExprW) (admits : Ty → Bool) (expected : Option String) : MT → Option Rejection
+  | .ref k =>
+    let admitted := !e.isBorrow && match k with
+      | .one t => admits t
+      | .run _ _ => false
+    if admitted then some (condRej "TYPE-7" 1 e.site [k.text])
+    else expected.map fun x => condRej "TYPE-5" 4 e.site [x, k.text]
+  | _ => none
+
+/-! ### The atoms a place's steps evaluate -/
+
+/-- A name written as an offset is a place base at its own site. -/
+def Modules.IndexW.use? (pt : Point) : IndexW → Option NameUse
+  | .lit _ _ _ => none
+  | .name x site => some (placeBaseUse { base := x, site } pt)
+
+/-- An offset atom as an expression, for the reports a value's position gives. -/
+def Modules.IndexW.expr : IndexW → ExprW
+  | .lit n suffix site => .atom (.lit (toString n) [.prim suffix] site)
+  | .name x site => .atom (.read { base := x, site })
+
+-- spec TYPE-5 6a25bcd48f61acd8
+/-- The failed lookups of the names a place writes in its offsets, each a
+place base's [TYPE-5]. The names resolve whatever the place's own base or an
+earlier step gives. -/
+def offsetMisses (sc : NameScope) (pt : Point) (p : PlaceW) : List Rejection :=
+  (p.steps.flatMap PStep.offsets).filterMap fun i =>
+    (i.use? pt).bind fun use =>
+      match lookup sc use with
+      | .error miss => missRejection use miss
+      | .ok _ => none
+
+/-- An offset atom's mode and type: a literal's suffix's, or its binding's. A
+suffix that is no primitive type is a type parameter's, and no position of an
+offset takes one; it stands here as `unit`. -/
+def indexMT (cx : TCtx) (pt : Point) (i : IndexW) : Option MT :=
+  match i with
+  | .lit _ suffix _ => some (.owned ((primTy suffix).getD .unit))
+  | .name x site =>
+    match lookup cx.sc (placeBaseUse { base := x, site } pt) with
+    | .ok found => (baseTy cx found).map (·.mt)
+    | .error _ => none
+
+/-- A place's steps, each with the modes and types of its offset atoms. -/
+def typedSteps (cx : TCtx) (pt : Point) (p : PlaceW) : List (PStep × List (Option MT)) :=
+  p.steps.map fun st => (st, st.offsets.map (indexMT cx pt))
+
+/-- The mode and type of an offset that has a type of `offsetTypes`. -/
+def offsetMT : Ty → MT
+  | .run p e => .ref (.run p e)
+  | t => .owned t
+
+-- spec OP-4 8a25a4d6f250f9db
+-- spec OP-4 21ab60044be41602
+-- spec OP-4 445ae202521628bf
+/-- OP-4's conditions on a subscript's types: a base whose cell admits no
+subscript, and an offset outside its cell's offset types, reported at the
+offset. A reference to a value the cell admits is TYPE-7's. The view gives a
+selector no site of its own, so the first of the two stands at the offset
+too. The bounds obligation, a run selector's use and the position of a
+key-set place are `judgeOp4`'s. An offset with no type has its own report. -/
+def subscriptFault (inv : Inventory) (t : Ty) (i : IndexW) (offset : Option MT) : Option Rejection :=
+  let op4 (at_ : String) (f : SubscriptFailure) : Option Rejection :=
+    (Verdict.reject "OP-4" .semantic at_ (.subscript f) (some .given)).toRejection i.site
+  match offsetTypes inv t with
+  | none => op4 "selector" (.noSubscript (subscriptBase inv t))
+  | some types =>
+    offset.bind fun mt =>
+      if types.any fun u => (offsetMT u).agrees mt then none
+      else (referenceFault i.expr types.contains none mt).or (op4 "offset" (.offset types))
+
+-- spec TYPE-7 11bfaf244ba9d2f6
+/-- A range step's endpoints: a reference to a `u64` where the value is read is
+TYPE-7's. -/
+def endpointFaults (bounds : List IndexW) (types : List (Option MT)) : List Rejection :=
+  (bounds.zip types).filterMap fun (i, m) =>
+    m.bind (referenceFault i.expr (· == Ty.u64) none)
+
 -- spec TYPE-2 b8996b0a79ecfaca
 -- spec TYPE-10 dc0d947c10de51f9
 -- spec TYPE-10 4ff617b6c942ff9d
@@ -367,9 +497,12 @@ page selector `pages` is admitted as the base of its length measure or of a
 page subscript. `writing` marks an assignment's target, where a step
 through a readonly field not ordinary there, or through a measure, is
 TYPE-2's condition 3. A step from a place whose declared type does not read
-selects a place with no type either. -/
+selects a place with no type either, and so does an offset atom with no
+type, whose name `offsetMisses` reports or whose binding no statement typed. -/
 def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option PlaceTy) := do
   let use := placeBaseUse p pt
+  emitAll .resolution (offsetMisses cx.sc pt p)
+  let steps := typedSteps cx pt p
   match lookup cx.sc use with
   | .error miss =>
     match missRejection use miss with
@@ -377,31 +510,16 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
     | none => pure ()
     pure none
   | .ok found =>
-    let start : Option PlaceTy := match found with
-      | .local l =>
-        if l.cls == .constGeneric then
-          some { mt := .owned ((constParamTy cx.sc l.name).getD Ty.u64), root := .constGeneric }
-        else
-          match cx.localTy l with
-          | some lt =>
-            some { mt := lt.mt,
-                   root := if l.sort == .loopBinder then .loopBinder
-                     else if lt.mt.isRef then (if l.sort == .param then .refParam else .localRef)
-                     else .ownedValue }
-          | none => none
-      | .target (.decl (.decl m n) _) .namedConst =>
-        some { mt := constMode (namedConstTy cx.sc m n), root := .constItem }
-      | .target _ _ => none
-    match start with
+    match baseTy cx found with
     | none => pure none
     | some s0 =>
       let mut cur := s0
       let mut ok := true
       let mut k := 0
-      for st in p.steps do
+      for x in steps do
         if ok then
           let rest := p.steps.drop (k + 1)
-          match st, cur.mt with
+          match x.1, cur.mt with
           | .referent, .ref (.one t) => cur := { cur with mt := .owned t }
           | .referent, .ref (.run pg e) => cur := { cur with mt := .owned (.run pg e) }
           | .referent, .owned t =>
@@ -431,7 +549,11 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
               | none =>
                 match t with
                 | .run _ _ =>
-                  if name == "len" then cur := { cur with mt := .owned Ty.u64 }
+                  if name == "len" then
+                    if writing then
+                      emit .semantic (condRej "TYPE-2" 3 p.site [t.text, name])
+                      ok := false
+                    else cur := { cur with mt := .owned Ty.u64 }
                   else
                     emit .semantic (condRej "TYPE-7" 2 p.site [t.text, name])
                     ok := false
@@ -452,22 +574,26 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
             | none =>
               emit .semantic (condRej "TYPE-5" 3 p.site [t.text, s!"{v}.{f}"])
               ok := false
-          | .index _, .owned (.run _ e) => cur := { cur with mt := .owned e }
-          | .index _, .owned t => cur := { cur with mt := .owned ((elementType cx.inv t).getD .unit) }
-          | .range _ _, .owned (.run _ e) => cur := { cur with mt := .owned (.run false e) }
-          | .range _ _, .owned t => cur := { cur with mt := .owned (.run false ((elementType cx.inv t).getD .unit)) }
+          | .index i, .owned t =>
+            match subscriptFault cx.inv t i (x.2.headD none) with
+            | some r =>
+              emit .semantic r
+              ok := false
+            | none => cur := { cur with mt := .owned ((elementType cx.inv t).getD .unit) }
+          | .range lo hi, .owned t =>
+            match endpointFaults [lo, hi] x.2 with
+            | [] => cur := { cur with mt := .owned (.run false ((elementType cx.inv t).getD .unit)) }
+            | faults =>
+              emitAll .semantic faults
+              ok := false
           | _, .ref k' =>
             emit .semantic (condRej "TYPE-7" 1 p.site [k'.text])
             ok := false
           | _, .unread _ => cur := { cur with mt := .unread false }
         k := k + 1
-      pure (if ok then some cur else none)
+      pure (if ok && steps.all (fun x => x.2.all (·.isSome)) then some cur else none)
 
 /-! ## Atoms and expressions -/
-
-def Modules.AtomW.site : AtomW → Site
-  | .lit _ _ s => s
-  | .read p | .move p | .borrow p => p.site
 
 /-- Whether a place ends in a range step: a run selector, whose borrow forms
 a run reference [REF-4]. -/
@@ -531,31 +657,6 @@ def atomTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
     | some { mt := .ref k, .. } => pure (some (.ref k))
     | some { mt := .unread _, .. } => pure (some (.unread true))
     | none => pure none
-
-def Modules.ExprW.site : ExprW → Site
-  | .atom a => a.site
-  | .infix _ _ _ s => s
-  | .call c => c.site
-
-def Modules.ExprW.isBorrow : ExprW → Bool
-  | .atom (.borrow _) => true
-  | _ => false
-
--- spec TYPE-7 11bfaf244ba9d2f6
--- spec TYPE-5 dc54966e6daff01b
-/-- A reference where a position requires an owned value. A reference binding
-whose referent the position admits is read without its referent step, TYPE-7's
-condition 1; a borrow, and a binding of any other referent, is TYPE-5's
-condition 4 with the `expected` text. Without that text the position's own
-rule reports the second case. -/
-def referenceFault (e : ExprW) (admits : Ty → Bool) (expected : Option String) : MT → Option Rejection
-  | .ref k =>
-    let admitted := !e.isBorrow && match k with
-      | .one t => admits t
-      | .run _ _ => false
-    if admitted then some (condRej "TYPE-7" 1 e.site [k.text])
-    else expected.map fun x => condRej "TYPE-5" 4 e.site [x, k.text]
-  | _ => none
 
 -- spec TYPE-5 d1703ff197075d0e
 /-- An expression in a position that fixes a mode and type: a mismatch is
@@ -742,7 +843,9 @@ def rowWrites (row : List STok) (name : String) : Bool :=
 /-- The arguments of a call or a construction, each against its parameter's
 or field's mode and type, by position, and each that names a place through
 a readonly field not ordinary here, or a measure, at a reference parameter
-whose row writes it [TYPE-2]. -/
+whose row writes it [TYPE-2]. A place named there is recorded, whether the
+argument borrows it or is a reference binding, since only the whole walk says
+what a binding names (`judgeWrites`). -/
 def checkArgs (cx : TCtx) (pt : Point) (formals : List (String × MT)) (row : List STok)
     (args : List (String × AtomW)) : TM Unit := do
   for (fp, (_, a)) in formals.zip args do
@@ -755,7 +858,11 @@ def checkArgs (cx : TCtx) (pt : Point) (formals : List (String × MT)) (row : Li
         match ← placeTy cx pt pl true with
         | some t =>
           if t.root == .constItem then modify fun s => { s with constWrites := s.constWrites ++ [(pl.base, pl.site)] }
+          modify fun s => { s with writes := s.writes ++ [{ pt, place := pl }] }
         | none => pure ()
+    | .read pl, .ref _ | .move pl, .ref _ | .read pl, .unread true | .move pl, .unread true =>
+      if rowWrites row fp.1 && pl.steps.isEmpty then
+        modify fun s => { s with writes := s.writes ++ [{ pt, place := pl }] }
     | _, _ => pure ()
 
 /-- When instantiation fails there are no expected operand types. Each
@@ -1228,32 +1335,58 @@ def binderListTy (cx : TCtx) (pt : Point) (xs : List String) (c : CallW) : TM (L
 declares it and the scope it is declared in. -/
 abbrev LocalKey := String × Point × ScopeKey
 
-/-- What an expression that may form a reference gives a binding: one through
-which a write is always or never admitted, or one admitted exactly where the
-local `key` admits it. -/
-inductive Given where
-  | writable
+/-- Why no write is admitted through a reference binding: its referent is not
+writable-rooted [SET-1], or the path it names passes through a readonly field
+that is not ordinary here, or a measure [TYPE-2], with the payload that names
+the field. -/
+inductive Barrier where
   | readOnly
-  | like (key : LocalKey)
+  | through (payload : List String)
+  deriving DecidableEq, Repr
 
-/-- What a reference to the place `p` gives. A place that no reference is
-`borrowed` from stands for its base alone; a borrowed one can also be rooted
-at a loop's binder, a const generic or a const item, which no write reaches. -/
+/-- What an expression that may form a reference gives a binding: barriers of
+its own, and every one that the local `like` has. -/
+structure Given where
+  barriers : List Barrier := []
+  like : Option LocalKey := none
+
+/-- What a reference to the place `p` takes from its base. A place that no
+reference is `borrowed` from stands for its base alone; a borrowed one can
+also be rooted at a loop's binder, a const generic or a const item, which no
+write reaches. -/
 def rootGiven (sc : NameScope) (pt : Point) (p : PlaceW) (borrowed : Bool) : Given :=
   match lookup sc (placeBaseUse p pt) with
   | .ok (.local l) =>
-    if borrowed && (l.sort == .loopBinder || l.cls == .constGeneric) then .readOnly
-    else .like (l.name, l.point, l.scope)
-  | _ => if borrowed then .readOnly else .writable
+    if borrowed && (l.sort == .loopBinder || l.cls == .constGeneric) then { barriers := [.readOnly] }
+    else { like := some (l.name, l.point, l.scope) }
+  | _ => if borrowed then { barriers := [.readOnly] } else {}
+
+/-- The barrier the steps of a place cross themselves: the rejection its
+typing gives when it is written. -/
+def crossed (cx : TCtx) (pt : Point) (p : PlaceW) : List Barrier :=
+  ((Id.run ((placeTy cx pt p true).run {})).2.staged.filter (·.2.rule == "TYPE-2")).map (.through ·.2.payload)
+
+/-- Whether an expression reads a place through a reference. -/
+def Modules.ExprW.throughReference : ExprW → Bool
+  | .atom (.read p) | .atom (.move p) => p.steps.any fun
+    | .referent => true
+    | _ => false
+  | _ => false
 
 /-- What an expression gives, or, for a match's scrutinee (`selected`), what
-the match gives its binders. No reference is stored, so a place with a step
-gives a value. -/
-def exprGiven (sc : NameScope) (pt : Point) (selected : Bool) : ExprW → Given
-  | .atom (.borrow p) => rootGiven sc pt p true
+the match gives its binders, which a selection through a reference binds to
+places below the scrutinee's [OWN-13]. No reference is stored, so a place
+with a step gives a value. -/
+def exprGiven (cx : TCtx) (pt : Point) (selected : Bool) (e : ExprW) : Given :=
+  match e with
+  | .atom (.borrow p) =>
+    let root := rootGiven cx.sc pt p true
+    { root with barriers := root.barriers ++ crossed cx pt p }
   | .atom (.read p) | .atom (.move p) =>
-    if selected || p.steps.isEmpty then rootGiven sc pt p false else .writable
-  | _ => .writable
+    let root := rootGiven cx.sc pt p false
+    if selected then { root with barriers := if e.throughReference then crossed cx pt p else [] }
+    else if p.steps.isEmpty then root else {}
+  | _ => {}
 
 /-- The value initializer that a delivery in the block `scope` delivers to,
 the innermost whose block holds it, and its binder. -/
@@ -1266,22 +1399,22 @@ def receiverOf (stmts : List StmtW) (scope : List Nat) : Option (Nat × StmtW ×
 
 /-- The bindings a statement names a reference by, and what it gives them. An
 assignment to a complete binding rebinds it [REF-1]; that of a value changes
-nothing here, since no value is read-only. -/
-def rebinds (sc : NameScope) (i : Nat) (s : StmtW) : List LocalKey × Given :=
+nothing here, since no value has a barrier. -/
+def rebinds (cx : TCtx) (i : Nat) (s : StmtW) : List LocalKey × Given :=
   match s.kind with
-  | .letE x e => ([(x, some i, .block s.scope)], exprGiven sc (some i) false e)
+  | .letE x e => ([(x, some i, .block s.scope)], exprGiven cx (some i) false e)
   | .assign target e _ =>
-    match target.steps, rootGiven sc (some i) target false with
-    | [], .like key => ([key], exprGiven sc (some i) false e)
-    | _, _ => ([], .writable)
-  | .give e => (((receiverOf sc.d.stmts s.scope).map fun r => r.2.2).toList, exprGiven sc (some i) false e)
+    if target.steps.isEmpty then
+      ((rootGiven cx.sc (some i) target false).like.toList, exprGiven cx (some i) false e)
+    else ([], {})
+  | .give e => (((receiverOf cx.sc.d.stmts s.scope).map fun r => r.2.2).toList, exprGiven cx (some i) false e)
   | .matchS e arms =>
     let binders : List LocalKey := arms.flatMap fun a =>
       match a.head with
       | .variant _ binds _ => binds.map fun b => (b.2, some i, .block (s.scope ++ [a.inner]))
       | _ => []
-    (binders, exprGiven sc (some i) true e)
-  | _ => ([], .writable)
+    (binders, exprGiven cx (some i) true e)
+  | _ => ([], {})
 
 /-- The statement that runs when the one at `i`, in the block `scope`,
 completes: the next one of its block, or, at the block's end, the loop the
@@ -1326,64 +1459,68 @@ def successors (stmts : List StmtW) (i : Nat) (s : StmtW) : List Nat :=
   | .letValue _ b => enter b
   | _ => past i s
 
-/-- The read-only references before each statement, `none` for one that no
-path has reached. -/
-abbrev ReadOnlyAt := List (Option (List LocalKey))
+/-- The barriers of the reference bindings before each statement, `none` for
+one that no path has reached. -/
+abbrev BarriersAt := List (Option (List (LocalKey × Barrier)))
 
 /-- One pass over the statements in written order: each reached one passes its
 own result to its successors, where the paths join by union [REF-1]. -/
-def passReadOnly (flow : List (Nat × List LocalKey × Given × List Nat)) (before : ReadOnlyAt) : ReadOnlyAt :=
+def passBarriers (flow : List (Nat × List LocalKey × Given × List Nat)) (before : BarriersAt) : BarriersAt :=
   flow.foldl (fun st (i, keys, given, next) =>
       match st[i]?.join with
       | none => st
       | some known =>
-        let readOnly := match given with
-          | .writable => false
-          | .readOnly => true
-          | .like key => known.contains key
-        let after := known.filter (!keys.contains ·) ++ (if readOnly then keys else [])
+        let taken := (known.filter fun x => given.like == some x.1).map (·.2)
+        let gives := (given.barriers ++ taken).eraseDups
+        let after := (known.filter fun x => !keys.contains x.1) ++ keys.flatMap fun key => gives.map (key, ·)
         next.foldl (fun st j =>
           let old := st[j]?.join.getD []
           st.set j (some (old ++ after.filter (!old.contains ·)))) st)
     before
 
 /-- Passes until one adds nothing. -/
-def settleReadOnly (flow : List (Nat × List LocalKey × Given × List Nat)) : Nat → ReadOnlyAt → ReadOnlyAt
+def settleBarriers (flow : List (Nat × List LocalKey × Given × List Nat)) : Nat → BarriersAt → BarriersAt
   | 0, st => st
   | fuel + 1, st =>
-    let size (st : ReadOnlyAt) : Nat := (st.map fun x => (x.map (·.length + 1)).getD 0).sum
-    let next := passReadOnly flow st
-    if size next == size st then st else settleReadOnly flow fuel next
+    let size (st : BarriersAt) : Nat := (st.map fun x => (x.map (·.length + 1)).getD 0).sum
+    let next := passBarriers flow st
+    if size next == size st then st else settleBarriers flow fuel next
 
-/-- The reference bindings through which no write is admitted at a point
-[SET-1]: at the start, the reference parameters that the row does not write;
-later, each binding that some path to the point last bound to one of these or
-to a place no write reaches. A check holds for each path [REF-1], so one such
-path is enough, and a rebinding on every path ends it. Each pass before the
-last adds a binding or a first path to some statement, which bounds them. A
-statement that no path reaches reads the start. -/
-def readOnlyReferences (sc : NameScope) (pt : Point) : List LocalKey :=
-  let start : List LocalKey := (sc.d.header.params.filter fun x => x.kind == "&" && !rowWrites sc.d.header.row x.name).map
-    fun x => (x.name, none, .header)
-  match pt with
-  | none => start
-  | some i =>
-    let flow := (indexed sc.d.stmts).map fun x =>
-      (x.1, (rebinds sc x.1 x.2).1, (rebinds sc x.1 x.2).2, successors sc.d.stmts x.1 x.2)
-    let first : ReadOnlyAt := (indexed sc.d.stmts).map fun x => if x.1 == 0 then some start else none
-    let settled := settleReadOnly flow (sc.d.stmts.length * (sc.d.localDecls.length + 1) + 1) first
-    settled[i]?.join.getD start
+/-- The barriers a body starts with: the reference parameters that the row
+does not write are read-only [SET-1]. -/
+def headerBarriers (d : DeclView) : List (LocalKey × Barrier) :=
+  (d.header.params.filter fun x => x.kind == "&" && !rowWrites d.header.row x.name).map
+    fun x => ((x.name, none, .header), .readOnly)
+
+/-- The barriers of the reference bindings before each statement: a binding
+has each barrier that some path to the statement last gave it. A check holds
+for each path [REF-1], so one such path is enough, and a rebinding on every
+path ends it. Each pass before the last adds a binding's barrier or a first
+path to some statement, and a statement forms at most one barrier of its own
+and the read-only one, which bounds them. The types of the places come from
+the locals in `cx`. -/
+def bodyBarriers (cx : TCtx) : BarriersAt :=
+  let d := cx.sc.d
+  let flow := (indexed d.stmts).map fun x =>
+    (x.1, (rebinds cx x.1 x.2).1, (rebinds cx x.1 x.2).2, successors d.stmts x.1 x.2)
+  let first : BarriersAt := (indexed d.stmts).map fun x =>
+    if x.1 == 0 then some (headerBarriers d) else none
+  settleBarriers flow (d.stmts.length * ((d.localDecls.length + 1) * (d.stmts.length + 2) + 1) + 1) first
+
+/-- The barriers at a point. A statement that no path reaches reads those the
+body starts with. -/
+def BarriersAt.read (settled : BarriersAt) (d : DeclView) : Point → List (LocalKey × Barrier)
+  | none => headerBarriers d
+  | some i => settled[i]?.join.getD (headerBarriers d)
 
 /-- A typed target's root is writable-rooted [SET-1]: an owned value binding,
-or the referent of a reference that is not read-only there. -/
-def writableRooted (sc : NameScope) (pt : Point) (target : PlaceW) (pl : PlaceTy) : Bool :=
+or the referent of a reference that is not read-only there. A read-only
+barrier rests on lookups alone, so the locals typed so far decide it. -/
+def writableRooted (cx : TCtx) (pt : Point) (target : PlaceW) (pl : PlaceTy) : Bool :=
   match pl.root with
   | .ownedValue => true
   | .refParam | .localRef =>
-    match rootGiven sc pt target false with
-    | .writable => true
-    | .readOnly => false
-    | .like key => !(readOnlyReferences sc pt).contains key
+    (rootGiven cx.sc pt target false).like.all fun key => !((bodyBarriers cx).read cx.sc.d pt).contains (key, .readOnly)
   | _ => false
 
 -- spec SET-1 08deb6c17b274fdb
@@ -1398,13 +1535,13 @@ loop's binder; a target that is not writable-rooted; a writable-rooted
 target whose root is dead and that is not the complete owned binding,
 which the store reinitializes. A place rooted at a const item is CONST-2's,
 which forms the rejection, so this rule forms none. -/
-def setConditions (sc : NameScope) (pt : Point) (target : PlaceW) (pl : PlaceTy) (rootLive : Bool) :
+def setConditions (cx : TCtx) (pt : Point) (target : PlaceW) (pl : PlaceTy) (rootLive : Bool) :
     Option Rejection :=
   let writable := ["owned value binding", "referent of a reference parameter whose row writes it",
     "referent of a local reference variable whose path is writable-rooted"]
   if pl.root == .loopBinder then some (condRej "SET-1" 1 target.site ([pl.root.text] ++ writable))
   else if pl.root == .constItem then none
-  else if !writableRooted sc pt target pl then some (condRej "SET-1" 2 target.site ([pl.root.text] ++ writable))
+  else if !writableRooted cx pt target pl then some (condRej "SET-1" 2 target.site ([pl.root.text] ++ writable))
   else if !rootLive && !target.steps.isEmpty then some (condRej "SET-1" 3 target.site ([pl.root.text] ++ writable))
   else none
 
@@ -1420,7 +1557,8 @@ by its base's lookup and declaring nothing, then the target's writability.
 An assignment to a reference variable rebinds it when its right side forms
 a reference and is TYPE-7's condition 4 otherwise; any other target takes
 a right side of the owned mode of its selected type, a mismatch reported at
-the right side. A reference variable
+the right side. SET-1's rejection is recorded with the write, since TYPE-2
+can reject the target instead (`judgeWrites`). A reference variable
 whose declared type does not read has no pair to state in a report. -/
 def assignTy (cx : TCtx) (pt : Point) (target : PlaceW) (e : ExprW) (rootLive : Bool) : TM Unit := do
   let rhs ← exprTy cx pt e
@@ -1436,12 +1574,11 @@ def assignTy (cx : TCtx) (pt : Point) (target : PlaceW) (e : ExprW) (rootLive : 
       | _ => emit .semantic (condRej "TYPE-7" 4 target.site [pl.mt.text])
     | .unread true, [] => pure ()
     | mt, _ =>
-      match setConditions cx.sc pt target pl rootLive with
-      | some r => emit .semantic r
-      | none =>
-        match rhs with
-        | some actual => expect e mt actual
-        | none => pure ()
+      let set1 := setConditions cx pt target pl rootLive
+      modify fun s => { s with writes := s.writes ++ [{ pt, place := target, set1 }] }
+      match set1, rhs with
+      | none, some actual => expect e mt actual
+      | _, _ => pure ()
 
 /-- The stage of each of TYPE-6's conditions [DIAG-4]. -/
 def type6Stage (k : Nat) : Modules.Stage :=
@@ -1496,13 +1633,6 @@ def enumOf (inv : Inventory) : Ty → Option (DeclId × Decl)
   | .named d _ _ _ =>
     (inv.find? d).bind fun (decl : Decl) => if decl.kind == DeclKind.enum then some (d, decl) else none
   | _ => none
-
-/-- Whether an expression reads a place through a reference. -/
-def Modules.ExprW.throughReference : ExprW → Bool
-  | .atom (.read p) | .atom (.move p) => p.steps.any fun
-    | .referent => true
-    | _ => false
-  | _ => false
 
 /-- The type a match selects by, and whether it selects through a reference:
 a place with a referent step, or a borrow of an enum [OWN-13]. A reference
@@ -1792,6 +1922,31 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
       cx := { cx with locals := cx.locals ++ ls }
   pure cx
 
+/-- The reference binding that a written place is reached through. -/
+def writtenThrough (cx : TCtx) (w : PlaceWrite) : Option LocalKey :=
+  (rootGiven cx.sc w.pt w.place false).like.filter fun key => (cx.locals.lookup key).any (·.mt.isRef)
+
+-- spec TYPE-2 b8996b0a79ecfaca
+-- spec TYPE-2 295ad915c2692abb
+/-- TYPE-2's condition 3 on a written place that a reference binding reaches,
+where some path to the point last bound it to a path through a readonly field
+that is not ordinary here, or through a measure [REF-1]. -/
+def barrierFault (cx : TCtx) (settled : BarriersAt) (w : PlaceWrite) : Option Rejection :=
+  (writtenThrough cx w).bind fun key =>
+    (settled.read cx.sc.d w.pt).findSome? fun
+      | (k, .through payload) => if k == key then some (plainRej "TYPE-2" w.place.site payload) else none
+      | _ => none
+
+/-- The rejections of the places a body writes, once every local has its type,
+since a loop can bring a later binding back to an earlier write. Where TYPE-2
+rejects a target, SET-1 forms no rejection. -/
+def writeFaults (cx : TCtx) (writes : List PlaceWrite) : List Rejection :=
+  let settled := if writes.any fun w => (writtenThrough cx w).isSome then bodyBarriers cx else []
+  writes.filterMap fun w => (barrierFault cx settled w).or w.set1
+
+def judgeWrites (cx : TCtx) : TM Unit :=
+  modify fun s => { s with staged := s.staged ++ (writeFaults cx s.writes).map (.semantic, ·) }
+
 /-- The locals of a declaration's header: each parameter's mode and type. -/
 def headerTy (sc : NameScope) : List ((String × Point × ScopeKey) × LocalTy) :=
   sc.d.header.params.map fun x => ((x.name, none, .header), { mt := paramMT sc x })
@@ -1908,16 +2063,20 @@ def headerFaults (cx : TCtx) : TM Unit := do
 def TCtx.of (sc : NameScope) (inv : Inventory) : TCtx :=
   { sc, inv, bounds := boundsOf sc sc.d, locals := headerTy sc }
 
+/-- A declaration's typing: its header, its body, and then what the body
+writes. -/
+def declTy (cx : TCtx) : TM TCtx := do
+  headerFaults cx
+  let last ← bodyTy cx
+  judgeWrites last
+  pure last
+
 -- spec FN-2 cf0eb184c18db9af
 /-- Typing's state at the end of a declaration: every rejection it gives,
 with its stage, and every use whose owner it gives; and the context its
 body's walk ends in. -/
 def typeDeclState (sc : NameScope) (inv : Inventory) : TState × TCtx :=
-  let run : TM TCtx := do
-    let cx := TCtx.of sc inv
-    headerFaults cx
-    bodyTy cx
-  let (cx, st) := Id.run (run.run {})
+  let (cx, st) := Id.run ((declTy (TCtx.of sc inv)).run {})
   (st, cx)
 
 /-- Every rejection typing gives in a declaration, with its stage, and the

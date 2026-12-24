@@ -627,9 +627,20 @@ private theorem formEq (pt : Point) (site : Site) (t : TyW) :
     (inContext es cx).form pt site t = cx.form pt site t := by
   simp only [TCtx.form, cxScope, formTyEq]
 
+private theorem baseEq (found : Found) : baseTy (inContext es cx) found = baseTy cx found := by
+  unfold baseTy
+  simp only [cxScope, constParamEq, localEq, namedConstEq]
+
+private theorem stepsEq (pt : Point) (pl : PlaceW) :
+    typedSteps (inContext es cx) pt pl = typedSteps cx pt pl := by
+  have each : indexMT (inContext es cx) pt = indexMT cx pt := by
+    funext i
+    cases i <;> simp only [indexMT, cxScope, lookupEq, baseEq]
+  simp only [typedSteps, each]
+
 private theorem placeEq (pt : Point) (pl : PlaceW) (writing : Bool) :
     placeTy (inContext es cx) pt pl writing = placeTy cx pt pl writing := by
-  simp only [placeTy, cxScope, lookupEq, constParamEq, localEq, namedConstEq, cxInv, noteEq,
+  simp only [placeTy, offsetMisses, cxScope, lookupEq, baseEq, stepsEq, cxInv, noteEq,
     scModule, ↓boolBranch]
 
 private theorem atomEq (pt : Point) (a : AtomW) :
@@ -750,26 +761,36 @@ private theorem rootGivenEq (pt : Point) (p : PlaceW) (borrowed : Bool) :
   simp only [rootGiven, lookupEq]
 
 private theorem exprGivenEq (pt : Point) (selected : Bool) (e : ExprW) :
-    exprGiven (inScope es sc) pt selected e = exprGiven sc pt selected e := by
-  rcases e with (_ | p | p | p) | _ | _ <;> simp only [exprGiven, rootGivenEq]
+    exprGiven (inContext es cx) pt selected e = exprGiven cx pt selected e := by
+  rcases e with (_ | p | p | p) | _ | _ <;> simp only [exprGiven, crossed, cxScope, rootGivenEq, placeEq]
 
-private theorem rebindsEq (i : Nat) (s : StmtW) : rebinds (inScope es sc) i s = rebinds sc i s := by
+private theorem rebindsEq (i : Nat) (s : StmtW) : rebinds (inContext es cx) i s = rebinds cx i s := by
   unfold rebinds
-  simp only [exprGivenEq, rootGivenEq, scDecl]
+  simp only [exprGivenEq, cxScope, rootGivenEq, scDecl]
+
+private theorem barriersEq : bodyBarriers (inContext es cx) = bodyBarriers cx := by
+  simp only [bodyBarriers, cxScope, scDecl, rebindsEq]
 
 private theorem setConditionsEq (pt : Point) (target : PlaceW) (pl : PlaceTy) (live : Bool) :
-    setConditions (inScope es sc) pt target pl live = setConditions sc pt target pl live := by
-  have refs : readOnlyReferences (inScope es sc) pt = readOnlyReferences sc pt := by
-    simp only [readOnlyReferences, scDecl, rebindsEq]
-  have root : writableRooted (inScope es sc) pt target pl = writableRooted sc pt target pl := by
+    setConditions (inContext es cx) pt target pl live = setConditions cx pt target pl live := by
+  have root : writableRooted (inContext es cx) pt target pl = writableRooted cx pt target pl := by
     obtain ⟨mt, root⟩ := pl
-    cases root <;> simp only [writableRooted, rootGivenEq, refs]
+    cases root <;> simp only [writableRooted, cxScope, scDecl, rootGivenEq, barriersEq]
   unfold setConditions
   rw [root]
 
+private theorem writesEq : judgeWrites (inContext es cx) = judgeWrites cx := by
+  have through : writtenThrough (inContext es cx) = writtenThrough cx := by
+    funext w
+    simp only [writtenThrough, cxScope, rootGivenEq, cxLocals]
+  have fault : barrierFault (inContext es cx) = barrierFault cx := by
+    funext settled w
+    simp only [barrierFault, through, cxScope, scDecl]
+  simp only [judgeWrites, writeFaults, through, fault, barriersEq]
+
 private theorem assignEq (pt : Point) (pl : PlaceW) (e : ExprW) (live : Bool) :
     assignTy (inContext es cx) pt pl e live = assignTy cx pt pl e live := by
-  simp only [assignTy, exprEq, placeEq, cxScope, setConditionsEq]
+  simp only [assignTy, exprEq, placeEq, setConditionsEq]
 
 private theorem jumpEq (i : Nat) (label : Option String) (site : Site) :
     jumpTy (inContext es cx) i label site = jumpTy cx i label site := by
@@ -901,7 +922,7 @@ private theorem bodyTyEq : bodyTy (inContext es cx) = post (inContext es) (bodyT
 theorem typeDeclEq (inv : Inventory) :
     typeDeclState (inScope es sc) inv =
       ((typeDeclState sc inv).1, inContext es (typeDeclState sc inv).2) := by
-  simp only [typeDeclState, ctxEq, headerFaultsEq, bodyTyEq]
+  simp only [typeDeclState, declTy, ctxEq, headerFaultsEq, bodyTyEq, bindPost, writesEq]
   rfl
 
 /-! ## Placement at an instance -/

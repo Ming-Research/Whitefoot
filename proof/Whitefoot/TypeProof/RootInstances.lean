@@ -200,6 +200,8 @@ theorem indepModify (f : TState → TState) : Indep (modify f : TM PUnit) := fun
 
 theorem indepEmit {st : Modules.Stage} {r} : Indep (emit st r) := fun _ _ => rfl
 
+theorem indepEmitAll {st : Modules.Stage} {rs} : Indep (emitAll st rs) := fun _ _ => rfl
+
 theorem indepNote {sc : NameScope} {owner : DeclId} {k : Modules.DeclRef → Modules.UseKind} {site} :
     Indep (note sc owner k site) := fun _ _ => rfl
 
@@ -215,6 +217,7 @@ local macro_rules
   | `(tactic| indep_step) => `(tactic| first
       | with_reducible exact indepPure _
       | with_reducible exact indepEmit
+      | with_reducible exact indepEmitAll
       | with_reducible exact indepNote
       | with_reducible exact indepModify _
       | with_reducible refine indepLoop _ _ (fun _ _ => ?_)
@@ -371,17 +374,33 @@ section
 variable {cx : TCtx} {L L' : Locals} {pt : Point} (same : SameAt cx.sc L L' pt)
 include same
 
+theorem baseEq {p : PlaceW} {found : Found} (get : lookup cx.sc (placeBaseUse p pt) = .ok found) :
+    baseTy (withLocals cx L) found = baseTy (withLocals cx L') found := by
+  cases found with
+  | «local» l => simp only [baseTy, wSc, wLocal, same p l get]
+  | target t c =>
+    cases t with
+    | decl r d => cases r <;> cases c <;> rfl
+    | _ => cases c <;> rfl
+
+theorem stepsEq (p : PlaceW) : typedSteps (withLocals cx L) pt p = typedSteps (withLocals cx L') pt p := by
+  have each : indexMT (withLocals cx L) pt = indexMT (withLocals cx L') pt := by
+    funext i
+    cases i with
+    | lit => rfl
+    | name x site =>
+      simp only [indexMT, wSc]
+      cases get : lookup cx.sc (placeBaseUse { base := x, site } pt) with
+      | error => rfl
+      | ok found => simp only [baseEq same get]
+  simp only [typedSteps, each]
+
 theorem placeEq (p : PlaceW) (w : Bool) :
     placeTy (withLocals cx L) pt p w = placeTy (withLocals cx L') pt p w := by
-  simp only [placeTy, wSc, wInv, ↓boolBranch]
+  simp only [placeTy, wSc, wInv, stepsEq same, ↓boolBranch]
   cases get : lookup cx.sc (placeBaseUse p pt) with
   | error => rfl
-  | ok found =>
-    cases found with
-    | «local» l => simp only [wLocal, same p l get]
-    | target t c =>
-      cases t <;> (try cases ‹Modules.DeclRef›) <;> cases c <;>
-        first | rfl | (dsimp only; done) | (simp only []; done)
+  | ok found => simp only [baseEq same get]
 
 theorem atomEq (a : AtomW) : atomTy (withLocals cx L) pt a = atomTy (withLocals cx L') pt a := by
   cases a <;> simp only [atomTy, elabEq, wBounds, placeEq same, wInv, ↓boolBranch]
