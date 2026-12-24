@@ -302,6 +302,7 @@ import Whitefoot.ConcurrencyProof.SerialMemberStart
 import Whitefoot.ConcurrencyProof.SerialControl
 import Whitefoot.ConcurrencyProof.SerialMemberPlaces
 import Whitefoot.ConcurrencyProof.SerialMemberTwin
+import Whitefoot.ConcurrencyProof.SerialMemberStep
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
 import Whitefoot.ConcurrencyProof.SerialPending
