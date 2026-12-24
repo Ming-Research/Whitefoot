@@ -613,9 +613,10 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         Holds σ.toRelSetting
           (frameOf σ (st.perform (.atomic root ver ty site))
             (evalAll σ v (st.perform (.atomic root ver ty site))) a'.entry a'.store a'.history) fact.stated
-  | .measure name x m =>
-    let next := st.perform (.measure name x m)
-    a' = a ∧ NewNodesTaken σ st v (.measure name x m) ∧
+  | .measureThrough name ref path m =>
+    let next := st.perform (.measureThrough name ref path m)
+    a' = a ∧ NewNodesTaken σ st v (.measureThrough name ref path m) ∧ referenceValid st a v ref = true ∧
+      (∃ t, st.selectedReadTargets ref v (evalAll σ v st) = [t]) ∧
       (contentIn (evalAll σ v next) (next.canon name)).isSome = true
   | act => a' = a ∧ NewNodesTaken σ st v act
 

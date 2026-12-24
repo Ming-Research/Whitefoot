@@ -274,8 +274,8 @@ structure RefReadOk (st : State σ) (ty : σ.Ty) (r : RefRead) : Prop where
   source : ∀ y ∈ r.source.toList.flatMap RangeSource.operands, st.has y = true
 
 theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty} {ref origin : String} {suffix : SPath}
-    {target : RefTarget} {r : RefRead} (hok : TargetOk st target) (href : st.has (st.canon ref) = true)
-    (he : st.refReadAt ty ref suffix origin target = some r) : RefReadOk st ty r := by
+    {target : RefTarget} {r : RefRead} {m : Option String} (hok : TargetOk st target) (href : st.has (st.canon ref) = true)
+    (he : st.refReadAt ty ref suffix origin target m = some r) : RefReadOk st ty r := by
   unfold State.refReadAt at he
   obtain ⟨version, _, e2⟩ := Option.bind_eq_some_iff.1 he
   split at e2
@@ -304,7 +304,7 @@ theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty
     exact rangeSource_has w target.root (hok.source w href) y (by simpa [RangeSource.operands] using hy)
 
 theorem refReads_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ref : String} {path : SPath} {ty : σ.Ty}
-    {sel : RefSelection} {reads : List RefRead} (h : st.refReads ref path = some (ty, sel, reads)) :
+    {sel : RefSelection} {reads : List RefRead} {m : Option String} (h : st.refReads ref path m = some (ty, sel, reads)) :
     ∀ r ∈ reads, RefReadOk st ty r := by
   unfold State.refReads at h
   obtain ⟨ty', hty, h1⟩ := Option.bind_eq_some_iff.1 h
@@ -425,6 +425,64 @@ theorem readMeasured_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name ro
                 · exact rangeSource_has w root href y (List.mem_cons_of_mem _ hy')
                 · exact hp y hy'
 
+theorem refRead_node {st : State σ} {name : String} {ty : σ.Ty} {reads : List RefRead} {sel : RefSelection}
+    (hn : VersionName st name) (hr : ∀ r ∈ reads, RefReadOk st ty r) :
+    NodeOk st ⟨name, .val (.refRead reads sel), ty⟩ := by
+  refine hn.node (fun y hy => ?_) ?_
+  · have hy' : y ∈ reads.flatMap RefRead.operands := hy
+    obtain ⟨r, hm, hy'⟩ := List.mem_flatMap.1 hy'
+    have ho := hr r hm
+    have hy2 : y ∈ r.version :: (r.path.subscripts ++ choiceReads r.target.choice ++
+      r.source.toList.flatMap RangeSource.operands) := hy'
+    rcases List.mem_cons.1 hy2 with hy2 | hy2
+    · rw [hy2]
+      exact has_of_isVer ho.ver
+    rcases List.mem_append.1 hy2 with hy2 | hy2
+    · rcases List.mem_append.1 hy2 with hy2 | hy2
+      · exact ho.path y hy2
+      · exact ho.choice y hy2
+    · exact ho.source y hy2
+  · show (reads.all fun r => st.isVer r.version && (r.source.isSome ||
+      ((st.tyOf r.version).bind fun t => pathTy σ t r.path).any (σ.sameTy ty))) = true
+    rw [List.all_eq_true]
+    intro r hm
+    rw [Bool.and_eq_true]
+    exact ⟨(hr r hm).ver, (hr r hm).typed⟩
+
+theorem refReadValue_node (hl : StateLaws σ) {st : State σ} {name : String} {ty : σ.Ty} {reads : List RefRead}
+    {sel : RefSelection} (hn : VersionName st name) (hr : ∀ r ∈ reads, RefReadOk st ty r) :
+    NodeOk st ⟨name, .val (State.refReadValue sel reads), ty⟩ := by
+  unfold State.refReadValue
+  split
+  · next r =>
+    split
+    · next hs =>
+      simp only [Bool.and_eq_true] at hs
+      have ho := hr r (List.mem_singleton_self r)
+      refine hn.node (fun y hy => ?_) ?_
+      · have hy' : y ∈ r.version :: r.path.subscripts := hy
+        rcases List.mem_cons.1 hy' with hy' | hy'
+        · rw [hy']
+          exact has_of_isVer ho.ver
+        · exact ho.path y hy'
+      · have ht := ho.typed
+        rw [Option.isNone_iff_eq_none.1 hs.2, Option.isSome_none, Bool.false_or] at ht
+        show (st.isVer r.version && ((st.tyOf r.version).bind fun t => pathTy σ t r.path).any
+          fun t => σ.sameTy t ty) = true
+        rw [ho.ver, Bool.true_and]
+        cases hb : (st.tyOf r.version).bind fun t => pathTy σ t r.path with
+        | none =>
+          rw [hb] at ht
+          cases ht
+        | some t =>
+          rw [hb] at ht
+          have h : σ.sameTy ty t = true := ht
+          show σ.sameTy t ty = true
+          rw [← hl.same_ty _ _ h]
+          exact hl.same_ty_refl ty
+    · exact refRead_node hn hr
+  · exact refRead_node hn hr
+
 theorem readThrough_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name ref : String} {path : SPath}
     (hn : VersionName st name) : QuietWF st (st.readThrough name ref path) := by
   unfold State.readThrough
@@ -436,27 +494,7 @@ theorem readThrough_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name ref
       have ho := hr r (by rw [he]; exact List.mem_singleton_self r)
       have hv := readVer_wf hl w (hn.read r.version r.path) ho.ver (canonical_has_of_has w ho.path)
       exact ⟨hv.quiet, hv.wf⟩
-    have many : QuietWF st (st.addValue name (.refRead reads sel) ty) := by
-      refine addValue_wf w fun _ => hn.node (fun y hy => ?_) ?_
-      · have hy' : y ∈ reads.flatMap RefRead.operands := hy
-        obtain ⟨r, hm, hy'⟩ := List.mem_flatMap.1 hy'
-        have ho := hr r hm
-        have hy2 : y ∈ r.version :: (r.path.subscripts ++ choiceReads r.target.choice ++
-          r.source.toList.flatMap RangeSource.operands) := hy'
-        rcases List.mem_cons.1 hy2 with hy2 | hy2
-        · rw [hy2]
-          exact has_of_isVer ho.ver
-        rcases List.mem_append.1 hy2 with hy2 | hy2
-        · rcases List.mem_append.1 hy2 with hy2 | hy2
-          · exact ho.path y hy2
-          · exact ho.choice y hy2
-        · exact ho.source y hy2
-      · show (reads.all fun r => st.isVer r.version && (r.source.isSome ||
-          ((st.tyOf r.version).bind fun t => pathTy σ t r.path).any (σ.sameTy ty))) = true
-        rw [List.all_eq_true]
-        intro r hm
-        rw [Bool.and_eq_true]
-        exact ⟨(hr r hm).ver, (hr r hm).typed⟩
+    have many : QuietWF st (st.addValue name (.refRead reads sel) ty) := addValue_wf w fun _ => refRead_node hn hr
     clear hr h
     dsimp only [Id.run, pure, bind]
     repeat' split
@@ -470,6 +508,18 @@ theorem readThrough_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name ref
          · next hk => exact ⟨_, hk⟩
          · cases hm)
   · exact ⟨Quiet.refl st, w⟩
+
+theorem readMeasuredThrough_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name ref : String} {path : SPath}
+    (hn : VersionName st name) (m : String) : QuietWF st (st.readMeasuredThrough name ref path m) := by
+  unfold State.readMeasuredThrough
+  split
+  · exact readThrough_wf hl w hn
+  · split
+    · exact ⟨Quiet.refl st, w⟩
+    · next h =>
+      split
+      · exact alias_wf w name _
+      · exact addNode_wf w fun _ => refReadValue_node hl hn (refReads_ok hl w h)
 
 /-! ## A row's application -/
 
@@ -1082,9 +1132,24 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
       intro g hg
       obtain ⟨f, hfm, rfl⟩ := List.mem_map.1 hg
       exact hv f hfm
-  | measure name x m =>
+  | measureThrough name ref path m =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    exact (measureOf_wf hl w m (fresh_name hf.1) fun _ => hf.2).addsWF
+    have hn := fresh_name hf.1
+    have hy : VersionName st (st.measuredName name) :=
+      versionName_unused hl st [name] (plain_pre (pre := "measured ") ⟨by decide, by decide⟩ name)
+    have hne : name ≠ st.measuredName name := fun he => (unused_apart st ("measured " ++ name) [name]).1 (by
+      rw [show st.unused ("measured " ++ name) [name] = name from he.symm]
+      exact List.mem_cons_self)
+    have h1 := readMeasuredThrough_wf hl w (ref := ref) (path := path) hy m
+    have N := readMeasuredThrough_named hl (readable_of_wf w.wellFormed) hy.new hy.free
+      (measuredName_ne_entry st name) ref path m
+    refine (h1.trans (measureOf_wf hl h1.2 m
+      ⟨N.has hne hn.new, (N.aliases name hne).trans hn.free, hn.noConst, hn.notRead⟩ fun hx => ?_)).addsWF
+    rcases N.value with h | ⟨n, hnm, he, sv, hk⟩
+    · obtain ⟨n, hnm, he⟩ := node_of_has hx
+      exact absurd he (h n hnm)
+    · rw [← he]
+      exact h1.2.isVal_of_kind hnm hk
   | measureAt name root path m =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     have hn := fresh_name hf.1.1

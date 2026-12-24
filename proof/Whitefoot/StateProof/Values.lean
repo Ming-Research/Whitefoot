@@ -41,9 +41,9 @@ theorem sourceFactsHold_of_pieces (hv : ValueActsCovered) (he : EdgeActsCovered)
     exact hv σ st a a' v _ hl hwf hf hc (Or.inr (Or.inr (Or.inl ⟨_, _, _, rfl⟩))) htk
   | row n r args ty =>
     exact hv σ st a a' v _ hl hwf hf hc (Or.inr (Or.inr (Or.inr (Or.inl ⟨_, _, _, _, rfl⟩)))) htk
-  | measure n x m =>
+  | measureThrough n r p m =>
     exact hv σ st a a' v _ hl hwf hf hc
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨_, _, _, rfl⟩))))) htk
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨_, _, _, _, rfl⟩))))) htk
   | constant n k =>
     exact hv σ st a a' v _ hl hwf hf hc
       (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨_, _, rfl⟩)))))) htk
@@ -695,8 +695,8 @@ theorem readThrough_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : Sta
 /-! ### A program's reads of a measure and of a run's length
 
 A value its operands determine is one with an older node of the same
-definition. The measure of a place is that of the value `State.readMeasured`
-gives the place, a node the program names nowhere. -/
+definition. The measure of a place is that of the value `State.readMeasured`,
+or through a reference `State.readMeasuredThrough`, gives the place, a node the program names nowhere. -/
 
 /-- What a step that names one value `name` makes: `ReadSpec`, with no node
 and no name beside `name`'s, and `name` standing for a value or for nothing. -/
@@ -863,6 +863,44 @@ theorem readMeasured_named (hl : StateLaws σ) {st : State σ} (hr : Readable st
           exact readNamed_alias hhas hr.canon (List.mem_of_find?_eq_some h) ⟨_, hp.1⟩
         · exact readNamed_addNode hhas hal hne _ _
 
+theorem readThrough_named (hl : StateLaws σ) {st : State σ} (hr : Readable st) {name : String}
+    (hhas : st.has name = false) (hal : st.aliases.lookup name = none) (hne : ∀ x, name ≠ entryVerName x)
+    (ref : String) (path : SPath) : ReadNamed st name (st.readThrough name ref path) := by
+  have older : ∀ {p : SNode σ → Bool} {m : SNode σ} {ty : σ.Ty}, st.nodes.find? p = some m →
+      (∀ n, p n = true → (∃ sv, n.kind = .val sv) ∧ σ.sameTy ty n.ty = true) →
+      ReadNamed st name ((st.alias name m.name).addTypeFacts name m.name ty) := fun h hp => by
+    obtain ⟨hk, hs⟩ := hp _ (List.find?_some h)
+    exact readNamed_aliasTyped hhas hr.canon (List.mem_of_find?_eq_some h) hk (hl.same_ty _ _ hs)
+  unfold State.readThrough
+  dsimp only [Id.run, pure, bind]
+  repeat' split
+  all_goals first
+    | exact readNamed_refl hhas hal
+    | exact readVer_named hl hr hhas hal hne _ _
+    | exact readNamed_addValue hhas hal hne _ _
+    | (refine older (by assumption) ?_
+       intro m hm
+       split at hm
+       · next rs sel hk =>
+         simp only [Bool.and_eq_true] at hm
+         exact ⟨⟨_, hk⟩, hm.2⟩
+       · cases hm)
+
+theorem readMeasuredThrough_named (hl : StateLaws σ) {st : State σ} (hr : Readable st) {name : String}
+    (hhas : st.has name = false) (hal : st.aliases.lookup name = none) (hne : ∀ x, name ≠ entryVerName x)
+    (ref : String) (path : SPath) (m : String) : ReadNamed st name (st.readMeasuredThrough name ref path m) := by
+  unfold State.readMeasuredThrough
+  split
+  · exact readThrough_named hl hr hhas hal hne ref path
+  · split
+    · exact readNamed_refl hhas hal
+    · split
+      · next n h =>
+        have hp := List.find?_some h
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hp
+        exact readNamed_alias hhas hr.canon (List.mem_of_find?_eq_some h) ⟨_, hp.1⟩
+      · exact readNamed_addNode hhas hal hne _ _
+
 theorem measuredName_ne_entry (st : State σ) (name y : String) : st.measuredName name ≠ entryVerName y := by
   have h : "measured ".toList = 'm' :: ['e', 'a', 's', 'u', 'r', 'e', 'd', ' '] := by decide
   exact unused_ne_entry st [name] (base := "measured " ++ name) (c := 'm')
@@ -973,22 +1011,6 @@ theorem measureOf_covers (hl : StateLaws σ) {st W : State σ} {a : ArrivalAt σ
         rw [← hcan, ← hname, ← termOf_of_nodes hR.nodes hR.aliases] at hrel
         exact Or.inr (measure_facts_true hl hw' a hnT hk htyT hm hcont (Or.inr ⟨rel, hrel, h2, h3⟩))
 
-theorem measure_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
-    {v : SValuation} {name x m : String} (hw : st.WellFormed = true)
-    (hf : (Act.measure name x m : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
-    (htk : ActTaken σ st v a a' (.measure name x m)) :
-    ∃ u, CoversUnder σ (st.perform (.measure name x m)) a' u ∧ ActOutput st (.measure name x m) v u := by
-  obtain ⟨rfl, _, hcont⟩ := htk
-  have hf' : (st.fresh name && st.readsVal x) = true := hf
-  rw [Bool.and_eq_true] at hf'
-  obtain ⟨hfr, hx⟩ := hf'
-  have hw' := (perform_wf hT hl hw hf).2
-  refine ⟨v, ?_, ⟨fun _ _ => rfl, fun _ _ => rfl⟩⟩
-  have hp : st.perform (.measure name x m) = st.measureOf name x m := rfl
-  rw [hp] at hw' ⊢
-  exact measureOf_covers hl hw hw' (wf_canon hw) (fresh_parts hfr).1 (fresh_alias hfr) (fresh_ne_entry hfr)
-    (readSpec_refl st x) (Or.inr (isVal_mem hx)) hcont hc
-
 theorem measureAt_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
     {v : SValuation} {name root : String} {path : SPath} {m : String} (hw : st.WellFormed = true)
     (hf : (Act.measureAt name root path m : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
@@ -1011,6 +1033,32 @@ theorem measureAt_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
       (st.readMeasured (st.measuredName name) root path m).measureOf name (st.measuredName name) m := rfl
   have hcont' : (contentIn (evalAll σ v (st.perform (.measureAt name root path m)))
       ((st.perform (.measureAt name root path m)).canon name)).isSome = true := hcont
+  rw [hp] at hw' hcont' ⊢
+  exact measureOf_covers hl hw hw' (N.canon hy2 (wf_canon hw)) (N.has hne (fresh_parts hfr).1)
+    ((N.aliases name hne).trans (fresh_alias hfr)) (fresh_ne_entry hfr) N.spec N.value hcont' hc
+
+theorem measureThrough_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
+    {v : SValuation} {name ref : String} {path : SPath} {m : String} (hw : st.WellFormed = true)
+    (hf : (Act.measureThrough name ref path m : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
+    (htk : ActTaken σ st v a a' (.measureThrough name ref path m)) :
+    ∃ u, CoversUnder σ (st.perform (.measureThrough name ref path m)) a' u ∧
+      ActOutput st (.measureThrough name ref path m) v u := by
+  obtain ⟨rfl, _, _, _, hcont⟩ := htk
+  have hf' := hf
+  simp only [Act.formedIn, Bool.and_eq_true] at hf'
+  have hfr : st.fresh name = true := hf'.1
+  have hw' := (perform_wf hT hl hw hf).2
+  refine ⟨v, ?_, ⟨fun _ _ => rfl, fun _ _ => rfl⟩⟩
+  obtain ⟨hy1, hy2, hy3⟩ := unused_apart st ("measured " ++ name) [name]
+  have hne : name ≠ st.measuredName name := fun he => hy1 (by
+    rw [show st.unused ("measured " ++ name) [name] = name from he.symm]
+    exact List.mem_cons_self)
+  have N := readMeasuredThrough_named hl (readable_of_wf hw) (name := st.measuredName name) hy2 hy3
+    (measuredName_ne_entry st name) ref path m
+  have hp : st.perform (.measureThrough name ref path m) =
+      (st.readMeasuredThrough (st.measuredName name) ref path m).measureOf name (st.measuredName name) m := rfl
+  have hcont' : (contentIn (evalAll σ v (st.perform (.measureThrough name ref path m)))
+      ((st.perform (.measureThrough name ref path m)).canon name)).isSome = true := hcont
   rw [hp] at hw' hcont' ⊢
   exact measureOf_covers hl hw hw' (N.canon hy2 (wf_canon hw)) (N.has hne (fresh_parts hfr).1)
     ((N.aliases name hne).trans (fresh_alias hfr)) (fresh_ne_entry hfr) N.spec N.value hcont' hc
@@ -2096,14 +2144,14 @@ theorem constant_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State 
 statement that every transfer extends the state it is applied to. -/
 theorem valueActsCovered (hT : TransfersExtend) : ValueActsCovered := by
   intro σ st a a' v act hl hw hf hc hact htk
-  rcases hact with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ |
+  rcases hact with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ |
     ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, _, e, rfl⟩ | ⟨_, _, _, _, _, _, _, rfl⟩ |
     ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl⟩
   · exact lit_covered hT hl hw hf hc htk
   · exact read_covered hT hl hw hf hc htk
   · exact readThrough_covered hT hl hw hf hc htk
   · exact row_covered hT hl hw hf hc htk
-  · exact measure_covered hT hl hw hf hc htk
+  · exact measureThrough_covered hT hl hw hf hc htk
   · exact constant_covered hT hl hw hf hc htk
   · exact own_covered hT hl hw hf hc htk
   · cases e with

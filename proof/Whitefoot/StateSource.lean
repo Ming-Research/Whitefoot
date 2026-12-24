@@ -282,7 +282,7 @@ def measureActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat →
     let (as, q) ← placeActs rd name fuel b
     match q.root with
     | some root => return as ++ [.measureAt name root q.path m.text]
-    | none => return as ++ [.readThrough (name ++ " measured") (← q.through) q.path, .measure name (name ++ " measured") m.text]
+    | none => return as ++ [.measureThrough name (← q.through) q.path m.text]
 
 /-- The acts that evaluate a place's steps, with the place they reach: its
 base binding's root, or the read of the reference binding and its root

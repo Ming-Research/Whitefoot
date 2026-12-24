@@ -4008,8 +4008,13 @@ the witness's: the state reads it off the reference (`extent`).
 read [MSR-1, OP-15]: a constant of its type, the number of elements of a run,
 or a word below the place. The row reads only that word, or the reference to
 the run, and never the whole value. `Act.measureAt` reads a constant or a
-word along a place, `Act.lengthOf` the length of the run a reference value
-names, and `Act.measure` a measure of a value already read. A formation
+word along a place, `Act.measureThrough` one along what a reference value
+names, and `Act.lengthOf` the length of the run it names. Where a function's
+row names only the measure, as `reads(h.cells.len)` does, no read of the whole
+value is the version's, so both ask whether the measure is
+(`State.measureKnown`) and take it of a private value that no name of the
+program has. Below a reference this is asked at each place the reference may
+name; an element of a run still needs the run's own place known. A formation
 publishes that the run's length is `hi - lo`, so a state derives the length
 from its facts of the endpoints. Two reads of one measure in one version are
 one value.
@@ -4056,9 +4061,6 @@ store, and a handle that is not released.
 - A reference to an element that a loop binds again has no path at the
   header, as any reference a loop binds again (below). The fixture gives the
   header's summary by hand and compares each arrival.
-- `h^.len` in a function whose row names only the length of what `h` was
-  first bound to is not formed once `h` is bound to another parameter: the
-  code then reads the whole value the reference names.
 
 ### Calls, references and scope ends
 

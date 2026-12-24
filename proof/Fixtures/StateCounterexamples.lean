@@ -1300,11 +1300,11 @@ def sigM : EntrySig cxI :=
 
 def base : CxI := stateAtEntry cxI sigM
 def two : CxI :=
-  (base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "xs" [] (.value "A") "xs1",
-    .measure "lenA" "A" "len"]).addFact "two" [] (.rel (.cmp .le (n "lenA") (lit 2))) .branch
+  ((base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "xs" [] (.value "A") "xs1"]).measureOf
+    "lenA" "A" "len").addFact "two" [] (.rel (.cmp .le (n "lenA") (lit 2))) .branch
 def three : CxI :=
-  (base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2",
-    .measure "lenB" "B" "len"]).addFact "three" [] (.rel (.cmp .le (n "lenB") (lit 3))) .branch
+  ((base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2"]).measureOf
+    "lenB" "B" "len").addFact "three" [] (.rel (.cmp .le (n "lenB") (lit 3))) .branch
 def joined : CxI := join cxI "J" base [two, three]
 
 /-- The names of a state's measure values. -/
@@ -7283,6 +7283,37 @@ def content (x : String) := contentIn (evalAll setting v st) (st.canon x)
 -- After a write of the window another read is another value.
 def later := st.applyAll [.lit "new" window T.wordStorage, .write "xs" [] (.value "new") "xs1", .measureAt "l" "xs" [] "len"]
 #guard later.WellFormed && later.canon "l" != later.canon "n"
+
+/-! Where a function's row names only one measure of what its parameter `p`
+refers to, that measure is read through a reference value, and neither the
+whole value nor another measure is [EFF-1, STATE-6]. -/
+
+def named (path : SPath) : StateSetting :=
+  { setting with
+    rowPaths := fun _ x => if x == "p" then [{ path, selection := .measure "len" }] else []
+    payloadField := fun t v f => if t == T.insn && v == "Branch" && f == "t" then some (0, T.wordStorage) else tPayloadField t v f }
+def entered (path : SPath) (ty : T) : State (named path) :=
+  stateAtEntry (named path) { fn := "f", params := [("p", T.ref ty, true)], ctx := {}
+                              contract := { params := ["p"], result := "result", requires := [], ensures := [] } }
+def ofLen {path : SPath} (ref m : String) : Act (named path) := .measureThrough "n" ref [] m
+def held {path : SPath} (st : State (named path)) (w : Owned) (x : String) : Option Held :=
+  contentIn (evalAll (named path) { v with base := fun y => if y == entryVerName "p^" then some w else none } st) (st.canon x)
+
+def whole := entered [] T.wordStorage
+#guard whole.WellFormed && (ofLen "&p" "len").formedIn whole && !(ofLen "&p" "cap").formedIn whole
+#guard !(Act.readThrough "w" "&p" []).formedIn whole
+#guard (whole.perform (ofLen "&p" "len")).WellFormed && sameHeld (held (whole.perform (ofLen "&p" "len")) window "n") (some (o 2))
+-- The same length read twice is one value, and one read after a write another.
+def twice := whole.applyAll [ofLen "&p" "len", .measureThrough "again" "&p" [] "len", .lit "new" window T.wordStorage,
+  .write "p^" [] (.value "new") "p1", .measureThrough "after" "&p" [] "len"]
+#guard twice.WellFormed && twice.canon "again" == twice.canon "n" && twice.canon "after" != twice.canon "n"
+
+-- A payload binder's reference to a stored part, of which only the length is known.
+def payloadPath : SPath := [.payload "Branch" "t"]
+def bound := (entered payloadPath T.insn).perform (.refPart "c" "&p" payloadPath (T.ref T.wordStorage))
+#guard bound.WellFormed && (ofLen "c" "len").formedIn bound && !(ofLen "c" "cap").formedIn bound
+#guard !(Act.readThrough "w" "c" []).formedIn bound && (bound.perform (ofLen "c" "len")).WellFormed
+#guard sameHeld (held (bound.perform (ofLen "c" "len")) (.agg true 1 (Parts.ofList [some window, some (u 6)])) "n") (some (o 2))
 
 end StoredMeasures
 
