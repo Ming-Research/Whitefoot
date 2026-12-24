@@ -160,7 +160,7 @@ theorem access_placed {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
     (h : accessRejection c st p = none) : placeRejection c st p = none :=
   (Option.or_eq_none_iff.mp h).1
 
--- spec PRE-1 9bbe4bdafe57ebd3
+-- spec PRE-1 55d6688b3ba9e87f
 /-- In addition to the ordinary prefix rule for targets, any write of
 the selecting set itself ends a borrow, even if the keys stay equal. -/
 def Holder.endedBy (h : Holder Ty) (c : Ctx Ty) (e : InvEv (Loc Ty) String) : Bool :=
@@ -534,7 +534,7 @@ private def formationSubjects (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Re
     | none => operand.capture.bind (capturedLength st)
   { places := operand.subjects, lengthOrigin }
 
--- spec PRE-1 9bbe4bdafe57ebd3
+-- spec PRE-1 55d6688b3ba9e87f
 /-- The selection path and selector are resolved in the same input state.
 The selector can itself be named through a reference. The entries step
 selects elements, so the formation captures their range and its length as
@@ -1217,7 +1217,7 @@ def namesDeadLocal (live : List String) (ls : List (Loc Ty)) : Bool :=
     | _ => false
 
 -- spec REF-1 4c5acd2ba36e1d9a
--- spec PRE-1 9bbe4bdafe57ebd3
+-- spec PRE-1 55d6688b3ba9e87f
 /-- The description on entry to loop head `h` of each reference variable in
 scope on its entering edges: what the entering edges deliver in this round,
 the seed, joined with what the header's backedges added in the rounds before,

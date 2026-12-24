@@ -1,5 +1,10 @@
 # Part L4 of the Lean model: the blocks of its proofs and the frame invariant
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L4/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 492 (L4) models chapter 7 of `spec/next/kernel-spec.md`, places,
 ownership, release and references, and states its 21 statements in
 `proof/Whitefoot/OwnStatements.lean`. Item 506 split their proofs into nine
@@ -23,9 +28,8 @@ record of the day it names; it is deleted with `spec/next/` at the switch
 ## The blocks
 
 Each block writes its proofs in its own file under `proof/Whitefoot/OwnProofs/`,
-each a theorem of namespace `Kernel` whose type is the statement, and changes
-only its own group of `proof/Whitefoot/theorems.txt`, whose comment names the
-item and the file. A block takes another block's statement as a premise by
+each a theorem of namespace `Kernel` whose type is the statement, and removes
+only its own statements' files under `proof/Whitefoot/open/`. A block takes another block's statement as a premise by
 taking it as a hypothesis of its theorem (`theorem rowEventsAgree (hB :
 OverlapSound) : RowEventsAgree`), so the blocks are proved at once, each
 without waiting for another's merge; item 814 applies the theorems to each
@@ -342,7 +346,7 @@ corrections and merges first, and items 1136 (`RowSelectionKept`) and 1137
 `who-proves-words`, option 1, part 5 (item 922, since split: part 5b, item
 1139) proves the new clause of
 `RowAccess.Keeps`; `descriptor-words`, option 1, a reference to a
-descriptor word was outside the model until "References to a measure (#1897)" below.
+descriptor word was outside the model until [LEAN-L4/1897.md](LEAN-L4/1897.md).
 
 1. Every step of a place an event names is of the layout its base's type
    has (`layoutTyped`, a conjunct of `callsTyped`): a field step at a
@@ -383,7 +387,7 @@ descriptor word was outside the model until "References to a measure (#1897)" be
    a statement of its own, `RowHeldFit`, the twelfth premise of
    `rowEventsAgree_of_obligations`, and the skeleton reads conjunct 8 from
    `RowSelected`'s typed position.
-5. (Replaced by "References to a measure (#1897)" below.) A reference to a
+5. (Replaced by [LEAN-L4/1897.md](LEAN-L4/1897.md).) A reference to a
    descriptor word is outside the model: `typeAtPath`
    gives no type at a storage's descriptor words, so a typed position is a
    part, and `measuresKept` takes no reference argument through a measure,
@@ -1977,8 +1981,7 @@ the strand's frames, `stackRootTy`):
    the reference's type in the root it lies under, read through the root's
    declared type (`typeUnder`, `typeAtPath`), or is rooted at a named
    constant (`refsTyped`, `typedAt`), or is a descriptor word that the
-   reference may name and only reads (`wordTyped`; "References to a measure
-   (#1897)" below gives the condition). Item 819 added it, the owner's answer
+   reference may name and only reads (`wordTyped`; [LEAN-L4/1897.md](LEAN-L4/1897.md) gives the condition). Item 819 added it, the owner's answer
    to its question `typed-positions-fact` (option 1): a value of one type's
    shape may be of another's too (a window with no element is of every window
    type's shape), so conjuncts 4 and 6 do not give that a value of the
@@ -9735,7 +9738,7 @@ CPU model but different rebuild selections and budget rows.
 
 #### Descriptor references after the access corrections
 
-This is the record of that revision. "References to a measure (#1897)" below replaced
+This is the record of that revision. [LEAN-L4/1897.md](LEAN-L4/1897.md) replaced
 `measuresKept`, and `ringLenArg` now meets every premise and agrees.
 
 Merge `4147406ab` brought in `4cd1c7b8f`. The event check
@@ -12535,8 +12538,8 @@ alternative where the strand holds nothing.
 strand's holding, and no two strands hold one object. It is stated in
 `OwnProofs/ExitStacks.lean` and proved by #1584.
 
-**The proof is four further items**, joined by their statements
-(decision l4-state-origins-are-proved-in-four-parts), because the whole is
+**The proof is four further items**, joined by their statements,
+because the whole is
 estimated at 2000 to 3500 lines: #1070's history for local roots took the
 eight `Exit*` files, 2592 lines, and `StackOrder.lean`, 1805 lines (`wc
 -l`).
@@ -12757,8 +12760,7 @@ at `eb010b748`).
 `ExitLanding.lean`, `ExitFrames.lean`, 1073 lines, `wc -l`) with labels, the
 statement's binding, entry records and the waiting readings added: an
 estimate of 1500 to 2000 lines, a guess from that comparison. The proof is
-three items, joined by their statements (decision
-l4-state-selection-origin-is-proved-in-three-parts); the next section holds
+three items, joined by their statements; the next section holds
 the statements and what this first item proves.
 
 ### Where a frame's state selections come from (#1628): the statements
@@ -13318,7 +13320,7 @@ the current store:
    `typeAtPath`), or is rooted at a named constant, which no step writes
    (`Access.admitted`) and whose fit the constants premise gives, or is a
    descriptor word that the reference may name and only reads (`wordTyped`,
-   "References to a measure (#1897)" below). What follows is of a part. `fitsIn` and block G's clause say the place holds a value of
+   [LEAN-L4/1897.md](LEAN-L4/1897.md)). What follows is of a part. `fitsIn` and block G's clause say the place holds a value of
    the reference's type, which a value of another type may also be (a window
    with no element is of every window type's shape), so they do not give that
    a value written there keeps the containing values of their types' shapes.
@@ -16174,50 +16176,6 @@ the two groups still open is `ownershipStepsProgress_of_open`.
   discarded result, the return's own check leaves no release work in the
   activation and the release before the drop empties the result's place.
 
-## References to a measure (#1897)
-
-A program may form, select and pass a reference to a storage's `len`, `cap`
-or `head` and read through it; TYPE-2 refuses only the write. The premise
-`measuresKept` left every such reference out. It is gone:
-
-- **The judgment.** `checkOwnership` refuses by TYPE-2 an assignment, an
-  update or an exchange whose place may cross a measure, and an argument that
-  may cross one at a parameter the callee's row writes (`writesMeasure`). A
-  path shows the step it crossed. A loop head's cover drops its members'
-  suffixes, so it records whether a member crossed one (`Loc.cover`'s
-  `measured`), as REF-1 asks of a summarized description. The mark only turns
-  on, which `summaryFuel` counts. `measuresUnwritten_of_accepted` states what
-  acceptance gives.
-- **The positions.** `typeAtPath` still gives a descriptor word no type, so no
-  word is mistaken for a part. A word position is stated apart from it
-  (`RowEdit.wordPos` by address, `wordTyped` by value), and a reference may
-  select one only where its location may name one (`Loc.mayWord`): it crossed a
-  measure, or it starts at a reference parameter the row does not write.
-- **The proofs.** What keeps a storage keeps its words: an access that ends a
-  reference to a storage ends the references to its words, and no other access
-  replaces a word but the window operations, which change its value and not its
-  type. So the word cases follow from the lemmas at the storage. A formation
-  at a word of a slot needs the slot filled, so the internal step
-  `RowFormedStep` also takes `RowOccupied.BoundaryOccupied`, which
-  `RowBoundary.boundary_sound` proves at every boundary;
-  `rowFormedPlacesPresent` takes no premise, as before.
-
-`proof/Fixtures/MeasureReferences.lean` holds the programs that only read such
-a reference, those that write through one, and the controls.
-
-**Named limits**, both owned by #1916 and checked in
-`proof/Fixtures/MapPlaces.lean`:
-
-- `keySetMeasuresOutside`: `callsTyped` refuses a program that names a key
-  set's `len` or `bytes`, read by value as well as by reference, because
-  `measureStepTyped` admits a measure only at a type with elements.
-- `entriesLengthOutside`: `&entries^.len` of a captured selection meets the
-  typing premises, but the machine forms no reference there
-  (`resolveFormation`), since the selection has no word that stores its length.
-
-A declared field's `readonly` has no mark in chapter 7's view. Chapter 6 judges
-it (#1043).
-
 ### The rows' stops in four parts (#1934)
 
 A stuck row is followed as a completed one is. `RowPart` (`RowPart.lean`) holds
@@ -16270,6 +16228,11 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
 A fact these proofs may meet has its own owner: that a callee which can write a
 shared object's state has below it a call layer that opened the object with a
 writable handle is proved for #1895. A part that needs it takes it as a premise.
+
+The rows' stops were one item before. They are four so that the corrected
+premise reaches main first and the four proofs proceed and are reviewed at
+once; the price is that `RowStopsExcluded` waits for all four and that four
+more items need planning and review.
 
 ## What the rows ask of part L4 for a measure (#1843)
 
