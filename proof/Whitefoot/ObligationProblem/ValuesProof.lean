@@ -61,6 +61,7 @@ theorem fill_same (facts : List Fact) (shown : Bool) (goal : Stated) (E : Env σ
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
+  refine Same.trans ?_ (settleEach_same _ _ _)
   exact (settle_same _ _ E).trans (settle_same _ _ _)
 
 theorem envOf_same (st : State σ) (typed : List String) (facts : List Fact) (shown : Bool) (goal : Stated) :
@@ -132,6 +133,10 @@ theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
     · obtain ⟨p, hp, h⟩ := List.mem_flatMap.1 h
       obtain ⟨l, hl, rfl⟩ := List.mem_map.1 h
       obtain ⟨c, ls⟩ := p
+      rcases List.mem_append.1 hp with hp | hp
+      case inr =>
+        obtain ⟨e, _, ho⟩ := List.mem_filterMap.1 hp
+        exact B.joined_holds hJ (ok_of_toOption ho) hc l hl
       rcases List.mem_append.1 hp with hp | hp
       · rcases List.mem_append.1 hp with hp | hp
         · rcases List.mem_append.1 hp with hp | hp

@@ -203,6 +203,12 @@ obligation to a `Problem`, and `ObligationProblem.derives`, which asks
   and a link from its atom to the tag (`tagTr`). A value that exists only on some branches
   has this under its own condition (`Env.openedAt`), and a join of such values
   has it in the case of the input that computed it (`joinTr`);
+- where a join was reached, by the condition the state records for it: each
+  case the join did not take under that condition, its bypass included, says
+  that the condition's atom is 0 (`leftOut`), and a fact under the condition's
+  selector equalities says that the atom is 1 (`joinedFact`). So once an outer
+  join's input is known, a join nested in that input is probed among its own
+  inputs alone;
 - a domain query and `Rel.defined` as domain atoms, and as their value where
   every operand is constant (`domLit`);
 - a range clause as a `Schema`, or as the goal `Goal.clause`;
@@ -212,7 +218,9 @@ obligation to a `Problem`, and `ObligationProblem.derives`, which asks
   its effect row, or its operation table row, writes below
   (`Env.keptFields`), so that the root's other fields keep what they held;
 - a read through a reference with several targets as one fact for each input of
-  the join, under the condition that it was taken, beside the disjunction of all;
+  a join, under the condition that it was taken, and one for the whole condition
+  of each target, which nested joins make of several inputs, beside the
+  disjunction of all;
 - `unchanged` of a reference's referent, or of a part of it, as the equalities
   of the integers both versions hold there;
 - a fact's condition as comparisons with the joins' selectors, and a fact

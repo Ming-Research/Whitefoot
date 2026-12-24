@@ -813,14 +813,25 @@ def schemaTr (E : Env σ) (f : Fact) : Tr σ Schema :=
       if readsOrdered s then return s else .error .none
   | .rel _ => .error .none
 
+/-- Under a condition's selector equalities its atom is 1. -/
+def condFact (E : Env σ) (c : Cond) : Tr σ (List Lit × List Lit) := do
+  let ls ← condTr E c
+  return (ls, ← givenTr E c)
+
 /-- The branches taken under which a range fact's guard holds. -/
 def givenFact (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
   match f.stated with
-  | .range _ => do
-    let c ← condTr E f.cond
-    let ls ← givenTr E f.cond
-    return (c, ls)
+  | .range _ => condFact E f.cond
   | .rel _ => .error .none
+
+/-- Under the selector equalities of the condition under which a join of the
+problem took an input, that condition's atom is 1. -/
+def joinedFact (E : Env σ) (e : Cond × String × List Nat) : Tr σ (List Lit × List Lit) :=
+  if (findAt Key.same E.keys (.join e.2.1)).isSome then condFact E e.1 else .ok ([], [])
+
+/-- That a condition under which a join took another input does not hold. -/
+def leftOut (E : Env σ) (c : Cond) : Tr σ Lit :=
+  if c.isEmpty then .ok Lit.bot else (E.key (.cond c)).map fun a => .eq (Affine.var a)
 
 /-! ## Versions -/
 
@@ -1091,19 +1102,22 @@ def tagTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
 /-- Whether a condition leaves a join's input open to be the one taken. -/
 def agrees (t : Took) (c : Cond) : Bool := c.all fun u => u.join != t.join || u.input == t.input
 
-/-- What a read through a reference holds where some branch was taken: what one
-of the alternatives gives that are open under an input of a join. A join's selector may occur only in a fact's
-condition [DER-1], so there is one fact for each input. -/
+/-- What a read through a reference holds where some branches were taken: what
+one of the alternatives gives that are open under them. A join's selector may
+occur only in a fact's condition [DER-1], so there is one fact for each input
+of a join, and one for the whole condition of each alternative, which nested
+joins make of several inputs. -/
 def caseFacts (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
   match n.kind with
   | .val (.refRead reads _) =>
     if E.wholeReads n reads then do
       let v ← E.ver (.node n.name)
       let a ← E.key (.read v [])
-      (reads.flatMap (·.target.cond)).eraseDups.mapM fun t => do
-        let c ← condTr E [t]
-        let ds ← (reads.filter fun r => agrees t r.target.cond).mapM (E.choiceTr (Affine.var a))
-        return (c, Der.borAll ds)
+      let conds := ((reads.flatMap (·.target.cond)).map fun t => [t]) ++ reads.map (·.target.cond)
+      (conds.eraseDups.filter fun c => !c.isEmpty).mapM fun c => do
+        let ls ← condTr E c
+        let ds ← (reads.filter fun r => c.all fun t => agrees t r.target.cond).mapM (E.choiceTr (Affine.var a))
+        return (ls, Der.borAll ds)
     else .ok []
   | _ => .ok []
 
@@ -1219,19 +1233,19 @@ def goalTr (E : Env σ) (shown : Bool) : Stated → Tr σ (Goal × List Lit)
 /-! ## The problem -/
 
 /-- The join an atom selects a case of. A join's case says of the truth values
-computed on its input alone what `tagTr` does (`links`), and holds no values
-where the join's condition asks nothing of the branches and leaves the input
-out; a conditional version's are its ways to be made. A choice is probed by its
-cases alone and never split [DER-1], so what a case says is written in it. -/
+computed on its input alone what `tagTr` does (`links`), and that no condition
+holds under which the join took another input. So the last case, the bypass, is
+contradictory wherever the join was reached. A conditional version's are its
+ways to be made. A choice is probed by its cases alone and never split [DER-1],
+so what a case says is written in it. -/
 def joinTr (E : Env σ) (facts links : List (List Lit × Lit)) (a : Nat) : Key → Tr σ (Option Der.Join)
-  | .join j =>
-    let live := (E.st.joins.filter fun e => e.1.isEmpty && e.2.1 == j).map (·.2.2)
-    .ok (some {
-      id := a, sel := a,
-      cases := (List.range (E.arity j + 1)).map fun (i : Nat) =>
-        (if live.all (·.contains i) then [] else [Lit.bot]) ++
-          (links.filter fun l => decide (l.1 = [.eq (Affine.var a - Affine.ofConst (i : Int))])).map (·.2),
-      names := facts.flatMap fun f => if (f.1.flatMap Lit.atoms).contains a then f.2.atoms else [] })
+  | .join j => do
+    let cases ← (List.range (E.arity j + 1)).mapM fun (i : Nat) => do
+      let out ← (E.st.joins.filter fun e => e.2.1 == j && !e.2.2.contains i).mapM fun e => leftOut E e.1
+      return out ++ (links.filter fun l => decide (l.1 = [.eq (Affine.var a - Affine.ofConst (i : Int))])).map (·.2)
+    return some {
+      id := a, sel := a, cases,
+      names := facts.flatMap fun f => if (f.1.flatMap Lit.atoms).contains a then f.2.atoms else [] }
   | .select x => do
     let cases ← (E.selectCases x).mapM fun c => c.mapM (tookTr E)
     return if cases.isEmpty then none else some { id := a, sel := a, cases }
@@ -1285,6 +1299,7 @@ def Env.fill (facts : List Fact) (shown : Bool) (goal : Stated) (E : Env σ) : E
   let E := settleEach exTr ns E
   let E := settleEach presentTr E.st.facts E
   let E := settleEach copiedTr E.st.facts E
+  let E := settleEach joinedFact E.st.joins E
   settleEach (fun E k => joinTr E [] [] 0 k) E.keys E
 
 /-- What a translation gives, an empty list where it gives nothing. -/
@@ -1310,7 +1325,8 @@ def Env.facts (E : Env σ) (facts : List Fact) (more : List Lit) : List (List Li
   Der.dedup (((facts.filterMap fun f => (factTr E f).toOption) ++
       (facts.filterMap fun f => (givenFact E f).toOption) ++
       (E.st.facts.filterMap fun f => (presentTr E f).toOption) ++
-      (E.st.facts.filterMap fun f => (copiedTr E f).toOption)).flatMap (fun f => f.2.map (f.1, ·)) ++
+      (E.st.facts.filterMap fun f => (copiedTr E f).toOption) ++
+      (E.st.joins.filterMap fun e => (joinedFact E e).toOption)).flatMap (fun f => f.2.map (f.1, ·)) ++
     (ns.flatMap fun n => orNone (exTr E n) ++ orNone (caseFacts E n)) ++ E.links ++
     (more ++ orNone (typedFacts E) ++ ns.flatMap fun n => orNone (nodeFacts E n)).map ([], ·))
 

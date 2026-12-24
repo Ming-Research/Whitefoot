@@ -719,14 +719,16 @@ theorem Base.case_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
       obtain ⟨x, hver, h⟩ := bind_ok h
       obtain ⟨a, ha, h⟩ := bind_ok h
       intro g hg hcs
-      obtain ⟨t, _, h1⟩ := tr_mapM_mem h hg
-      obtain ⟨c, hcnd, h1⟩ := bind_ok h1
+      obtain ⟨c, _, h1⟩ := tr_mapM_mem h hg
+      obtain ⟨ls, hcnd, h1⟩ := bind_ok h1
       obtain ⟨ds, hds, h1⟩ := bind_ok h1
       cases pure_ok h1
-      have ht : v.took t.join = some t.input :=
-        beq_iff_eq.1 (List.all_eq_true.1 ((B.cond_iff hJ hcnd).1 hcs) t (List.mem_singleton.2 rfl))
+      have hv := (B.cond_iff hJ hcnd).1 hcs
       obtain ⟨r, w, hr, hcond, hs, hw, hcon⟩ := B.read_taken hn hc
-      have hag : agrees t r.target.cond = true := by
+      have hag : (c.all fun t => agrees t r.target.cond) = true := by
+        rw [List.all_eq_true]
+        intro t htc
+        have ht : v.took t.join = some t.input := beq_iff_eq.1 (List.all_eq_true.1 hv t htc)
         unfold agrees
         rw [List.all_eq_true]
         intro u hu
@@ -760,25 +762,40 @@ theorem Base.given_true (B : Base E v entry now hist) {J : Interp} (hJ : Below E
       rw [hv, h1] at h2
       cases h2
 
+theorem Base.condFact_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {cond : Cond}
+    {c ls : List Lit} (h : condFact E cond = .ok (c, ls)) (hc : ∀ d ∈ c, d.holds J) : ∀ l ∈ ls, l.holds J := by
+  unfold condFact at h
+  obtain ⟨c', hcnd, h⟩ := bind_ok h
+  obtain ⟨ls', hls, h⟩ := bind_ok h
+  cases pure_ok h
+  have hv := (B.cond_iff hJ hcnd).1 hc
+  unfold givenTr at hls
+  split at hls
+  · cases hls
+    intro l hl
+    cases hl
+  · obtain ⟨a, ha, rfl⟩ := map_ok hls
+    intro l hl
+    have h2 : J.val a = if v.holds cond then 1 else 0 := B.key_val hJ ha
+    rw [hv] at h2
+    rw [List.mem_singleton.1 hl]
+    exact holds_isOne.2 h2
+
+theorem Base.joined_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
+    {e : Cond × String × List Nat} {c ls : List Lit} (h : joinedFact E e = .ok (c, ls))
+    (hc : ∀ d ∈ c, d.holds J) : ∀ l ∈ ls, l.holds J := by
+  unfold joinedFact at h
+  split at h
+  · exact B.condFact_holds hJ h hc
+  · cases h
+    intro l hl
+    cases hl
+
 theorem Base.given_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {fact : Fact}
     {c ls : List Lit} (h : givenFact E fact = .ok (c, ls)) (hc : ∀ d ∈ c, d.holds J) : ∀ l ∈ ls, l.holds J := by
   unfold givenFact at h
   split at h
-  · obtain ⟨c', hcnd, h⟩ := bind_ok h
-    obtain ⟨ls', hls, h⟩ := bind_ok h
-    cases pure_ok h
-    have hv := (B.cond_iff hJ hcnd).1 hc
-    unfold givenTr at hls
-    split at hls
-    · cases hls
-      intro l hl
-      cases hl
-    · obtain ⟨a, ha, rfl⟩ := map_ok hls
-      intro l hl
-      have h2 : J.val a = if v.holds fact.cond then 1 else 0 := B.key_val hJ ha
-      rw [hv] at h2
-      rw [List.mem_singleton.1 hl]
-      exact holds_isOne.2 h2
+  · exact B.condFact_holds hJ h hc
   · cases h
 
 /-! ## Which nodes hold a value -/

@@ -567,6 +567,16 @@ def seen : St := References.read (st.applyAll
 #guard derived seen (.rel (le (n "y") (lit 3)))
 #guard derived seen (.rel (le (n "c") (lit 3)))
 #guard !derived seen (.rel (le (n "c") (lit 2)))
+#guard !derived seen (.rel (le (n "y") (lit 2)))
+
+/-- The edge where `x == 3`: control did not reach the inner join, so the
+values of its inputs do not bound `y` and `c`. -/
+def past : St := References.read (st.applyAll
+  [.read "vx" "x" [], .row "is2" "<" ["vx", "three"] T.bool, .branch "is2" false "else",
+   .read "vz" "z" [], .declare "y" "y" "vz" "y0"])
+#guard derived past (.rel (le (n "c") (lit 4)))
+#guard !derived past (.rel (le (n "y") (lit 3)))
+#guard !derived past (.rel (le (n "c") (lit 3)))
 
 end JoinedTwice
 

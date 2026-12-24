@@ -1797,7 +1797,11 @@ theorem select_case {M : List (String × Option Held)} {x : String} (h : E.selec
 theorem joinTr_id {fs ls : List (List Lit × Lit)} {a : Nat} {k : Key} {jn : Der.Join}
     (h : joinTr E fs ls a k = .ok (some jn)) : jn.id = jn.sel := by
   cases k with
-  | join j => unfold joinTr at h; cases h; rfl
+  | join j =>
+    unfold joinTr at h
+    obtain ⟨cs, _, h⟩ := bind_ok h
+    cases pure_ok h
+    rfl
   | select x =>
     unfold joinTr at h
     obtain ⟨cs, _, h⟩ := bind_ok h
@@ -1808,6 +1812,19 @@ theorem joinTr_id {fs ls : List (List Lit × Lit)} {a : Nat} {k : Key} {jn : Der
       rfl
   | _ => cases h
 
+theorem Base.leftOut_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting}
+    {M : List (String × Option Held)} {J : Interp} (hJ : Below E f v M J) {c : Cond} {l : Lit}
+    (h : leftOut E c = .ok l) (hv : v.holds c = false) : Lit.holds J l := by
+  unfold leftOut at h
+  split at h
+  · next hc =>
+    rw [List.isEmpty_iff.1 hc] at hv
+    exact absurd (show true = false from hv) (by decide)
+  · obtain ⟨a, ha, rfl⟩ := map_ok h
+    have h2 : J.val a = if v.holds c then 1 else 0 := B.key_val hJ ha
+    rw [hv] at h2
+    simpa [Lit.holds, Der.Affine.eval_var] using h2
+
 /-- Each join took one of its cases. -/
 theorem Base.join_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting}
     {J : Interp} (hJ : Below E f v (evalAll σ v E.st) J) {fs ls : List (List Lit × Lit)}
@@ -1816,40 +1833,43 @@ theorem Base.join_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
   cases k with
   | join j =>
     unfold joinTr at h
-    cases h
+    obtain ⟨cs, hcs, h⟩ := bind_ok h
+    cases pure_ok h
     have hle := joinVal_le (E := E) (v := v) j
-    refine ⟨E.joinVal v j, ?_, B.key_at hJ hk, ?_, fun val hval => by cases hval⟩
-    · simp only [List.length_map, List.length_range]
+    have hlen := (tr_mapM_at hcs).1
+    have hlt : E.joinVal v j < cs.length := by
+      rw [hlen, List.length_range]
       omega
-    · intro l hl
-      rw [getD_of (by rw [List.getElem?_map, List.getElem?_range (by omega)]; rfl)] at hl
-      dsimp only at hl
-      rcases List.mem_append.1 hl with hl | hl
-      · rw [ite_eq_left] at hl
-        · cases hl
-        rw [List.all_eq_true]
-        intro is his
-        obtain ⟨e, hef, rfl⟩ := List.mem_map.1 his
-        obtain ⟨he, hf⟩ := List.mem_filter.1 hef
-        rw [Bool.and_eq_true] at hf
-        obtain ⟨c, j', is⟩ := e
-        have hj : j' = j := beq_iff_eq.1 hf.2
-        subst hj
-        have hc : c = [] := List.isEmpty_iff.1 hf.1
-        subst hc
-        have h0 : v.holds ([] : Cond) = true := rfl
-        obtain ⟨i, hi, htook⟩ := B.chooses ([], j', is) he h0
-        rw [(joinVal_iff (arity_recorded he hi)).2 htook]
-        simpa using hi
-      · obtain ⟨g, hg, rfl⟩ := List.mem_map.1 hl
-        obtain ⟨hg, he⟩ := List.mem_filter.1 hg
-        refine hls g hg fun c hc => ?_
-        rw [of_decide_eq_true he] at hc
-        rw [List.mem_singleton.1 hc]
-        have h1 : J.val a = (E.joinVal v j : Int) := B.key_at hJ hk
-        simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var,
-          Der.Affine.eval_ofConst, h1]
-        omega
+    refine ⟨E.joinVal v j, hlt, B.key_at hJ hk, ?_, fun val hval => by cases hval⟩
+    intro l hl
+    rw [getD_of (List.getElem?_eq_getElem hlt)] at hl
+    obtain ⟨i, h1, h2⟩ := (tr_mapM_at hcs).2 (List.getElem?_eq_getElem hlt)
+    rw [List.getElem?_range (by omega)] at h1
+    cases Option.some.inj h1
+    obtain ⟨out, hout, h2⟩ := bind_ok h2
+    rw [← pure_ok h2] at hl
+    rcases List.mem_append.1 hl with hl | hl
+    · obtain ⟨e, he, hl⟩ := tr_mapM_mem hout hl
+      obtain ⟨he, hf⟩ := List.mem_filter.1 he
+      rw [Bool.and_eq_true] at hf
+      refine B.leftOut_holds hJ hl ?_
+      cases hv : v.holds e.1 with
+      | false => rfl
+      | true =>
+        obtain ⟨n, hn, htook⟩ := B.chooses e he hv
+        have hj : e.2.1 = j := beq_iff_eq.1 hf.1
+        have h3 := hf.2
+        rw [← hj, (joinVal_iff (arity_recorded (c := e.1) (j := e.2.1) (is := e.2.2) he hn)).2 htook] at h3
+        simp [hn] at h3
+    · obtain ⟨g, hg, rfl⟩ := List.mem_map.1 hl
+      obtain ⟨hg, he⟩ := List.mem_filter.1 hg
+      refine hls g hg fun c hc => ?_
+      rw [of_decide_eq_true he] at hc
+      rw [List.mem_singleton.1 hc]
+      have h1 : J.val a = (E.joinVal v j : Int) := B.key_at hJ hk
+      simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var,
+        Der.Affine.eval_ofConst, h1]
+      omega
   | select x =>
     unfold joinTr at h
     obtain ⟨cs, hcs, h⟩ := bind_ok h
