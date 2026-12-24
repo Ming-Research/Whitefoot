@@ -127,10 +127,9 @@ theorem conflict_elim {t : Array Event} (h : conflict t i j = true) (hi : t[i]? 
 /-- Every event of a step is made by the strand the step concerns at the
 origin it runs in, or is the host's termination. #830 proves it
 (`StepEvents.source`). -/
-def EventsOwn : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n : Machine P) (src : StepSource),
-    stepAt c env m src = some n → ∀ e ∈ stepEvents m n,
-      (e.strand = src.concerns ∧ e.origin = m.originOf src.concerns) ∨ ∃ v, e.kind = .hostTermination v
+def EventsOwn {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
+  ∀ (m n : Machine P) (src : StepSource), stepAt c env m src = some n → ∀ e ∈ stepEvents m n,
+    (e.strand = src.concerns ∧ e.origin = m.originOf src.concerns) ∨ ∃ v, e.kind = .hostTermination v
 
 theorem mem_events (low : m.trace.size ≤ i) (h : n.trace[i]? = some e) : e ∈ stepEvents m n := by
   unfold stepEvents
@@ -138,10 +137,10 @@ theorem mem_events (low : m.trace.size ≤ i) (h : n.trace[i]? = some e) : e ∈
   rw [List.getElem?_drop, Nat.add_sub_cancel' low, Array.getElem?_toList]
   exact h
 
-theorem own_use (own : EventsOwn) (step : stepAt c env m₀ src = some m₁) (low : m₀.trace.size ≤ i)
+theorem own_use (own : EventsOwn c env) (step : stepAt c env m₀ src = some m₁) (low : m₀.trace.size ≤ i)
     (hi : m₁.trace[i]? = some e) (use : e.kind.isUse = true) :
     e.strand = src.concerns ∧ e.origin = m₀.originOf src.concerns := by
-  rcases own C P c env m₀ m₁ src step e (mem_events low hi) with h | ⟨v, h⟩
+  rcases own m₀ m₁ src step e (mem_events low hi) with h | ⟨v, h⟩
   · exact h
   · rw [h] at use
     cases use
@@ -193,7 +192,7 @@ the earlier happens before the later. `StepConflictsOrdered` states this for
 the leading uses; for a binding it holds of every use, since the uses of one
 step have one strand and one origin, and the later access is ordered after the
 earlier one for those two. -/
-theorem binding_use (own : EventsOwn) (strands : StrandsOrdered) (isolated : StartedStrandIsolated)
+theorem binding_use (own : EventsOwn c env) (strands : StrandsOrdered) (isolated : StartedStrandIsolated)
     (separates : PermissionSeparates) (sound : SeparationSound J V den) (permitted : PermittedChoice J V env)
     (values : StartArgsAreValues c) (reach : Reaches c env (Machine.start c) m)
     (faithful : StepsFaithful c env J V den m) {s : StepSource} (on : StepOn c env m m₀ m₁ s)
@@ -341,7 +340,7 @@ theorem statement_alone (t : Turn c env J V den m m' src) (reach : Reaches c env
 
 /-- The read of a guard's word happens before a later access to a binding the
 guard's frame selected then. -/
-theorem guard_then (own : EventsOwn) (strands : StrandsOrdered) (isolated : StartedStrandIsolated)
+theorem guard_then (own : EventsOwn c env) (strands : StrandsOrdered) (isolated : StartedStrandIsolated)
     (t : Turn c env J V den m m' src) {act : ActId} {name : String} (root : p.root = .binding act name)
     (w : BeforeGuardRead c env m o p i) (new : m.trace.size ≤ j) (hj : m'.trace[j]? = some e')
     (kj : e'.kind = .access a') (over : p.overlaps a'.place = true) : HappensBefore m'.trace i j := by
@@ -413,7 +412,7 @@ def Changeable (p : Place) : Prop := (∃ act name, p.root = .binding act name) 
 /-- An event before a leading use of a step that accessed a place happens
 before a later access that conflicts with the first, or that the same strand
 makes. -/
-theorem access_then (own : EventsOwn) (strands : StrandsOrdered) (isolated : StartedStrandIsolated)
+theorem access_then (own : EventsOwn c env) (strands : StrandsOrdered) (isolated : StartedStrandIsolated)
     (separates : PermissionSeparates) (uses : StatementUsesOrdered) (t : Turn c env J V den m m' src)
     {by' : Access → Prop} (changeable : Changeable p) (w : BeforeAccessOf c env m by' p i)
     (new : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') (kj : e'.kind = .access a')
@@ -458,7 +457,7 @@ theorem activation_then (activations : ActivationsOrdered) (t : Turn c env J V d
 
 /-- What is settled for a place under a binding or a state happens before each
 access a later step makes over the place, a read included. -/
-theorem settled_then (own : EventsOwn) (strands : StrandsOrdered) (activations : ActivationsOrdered)
+theorem settled_then (own : EventsOwn c env) (strands : StrandsOrdered) (activations : ActivationsOrdered)
     (isolated : StartedStrandIsolated) (separates : PermissionSeparates) (uses : StatementUsesOrdered)
     (t : Turn c env J V den m m' src) (changeable : Changeable p) (w : SettledFor c env m i (.place p))
     (new : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') (kj : e'.kind = .access a')
@@ -475,7 +474,7 @@ theorem settled_then (own : EventsOwn) (strands : StrandsOrdered) (activations :
 
 /-- What is seen at a place under a binding or a state happens before each
 write or consumption a later step makes over the place. -/
-theorem seen_then (own : EventsOwn) (strands : StrandsOrdered) (activations : ActivationsOrdered)
+theorem seen_then (own : EventsOwn c env) (strands : StrandsOrdered) (activations : ActivationsOrdered)
     (isolated : StartedStrandIsolated) (separates : PermissionSeparates) (uses : StatementUsesOrdered)
     (t : Turn c env J V den m m' src) (changeable : Changeable p) (w : SeenAt c env m o i (.place p))
     (new : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') (kj : e'.kind = .access a')
