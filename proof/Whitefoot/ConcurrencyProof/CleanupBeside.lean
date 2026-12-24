@@ -43,7 +43,7 @@ section
 variable (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesLive n) (counted : HandlesCountedIn n)
 include h acc live counted
 
-omit live counted in
+omit h live counted in
 theorem shown_of {p : Place} {o : ObjId} (root : p.root = .frozen o ∨ p.root = .word o)
     (some_ : 0 < n.handlesOf o) : g.root p.root = false := by
   cases gone : g.root p.root with
@@ -69,7 +69,7 @@ theorem selected_counts {st : Strand P} {f : Frame P} {src : Place → Prop} {o 
     · exact h.fits.binding a x
     · exact h.fits.state t
   | frozen _ _ root get mem ih =>
-    exact get_counts h live counted (shown_of h acc (.inl root) ih) get mem
+    exact get_counts h live counted (shown_of acc (.inl root) ih) get mem
 
 theorem source_shown {st : Strand P} {f : Frame P} {prior : List Access} {p : Place}
     (src : HandleSource m st f prior p) : g.root p.root = false := by
@@ -78,7 +78,7 @@ theorem source_shown {st : Strand P} {f : Frame P} {prior : List Access} {p : Pl
   | true =>
     obtain ⟨o, root⟩ := h.fits _ gone
     rw [← gone]
-    refine shown_of h acc root ?_
+    refine shown_of acc root ?_
     unfold HandleSource at src
     rcases root with root | root <;> simp only [root] at src <;>
       exact selected_counts h acc live counted src.1
@@ -88,7 +88,7 @@ theorem word_shown {act : ActId} {p : Place} (src : m.guardWordSource act p = tr
   unfold Machine.guardWordSource at src
   split at src
   · rename_i w root
-    refine shown_of h acc (.inr root) ?_
+    refine shown_of acc (.inr root) ?_
     simp only [Bool.and_eq_true, List.any_eq_true] at src
     obtain ⟨_, ⟨r, v⟩, stored, names⟩ := src
     cases r with
@@ -223,6 +223,23 @@ theorem rested {t : Store} {y : StrandId} {ks : List EvKind} {xs : List Access} 
       ∀ i, ((({ m with store := t } : Machine P).emit y ks).noteClaims xs).handlesOf i = m.handlesOf i :=
   ⟨store_after _ _ _ _ _, fun _ => (handlesOf_claims _ _ _).trans (handlesOf_emit _ _ _ _)⟩
 
+/-- The step of a row that is defined is that of its control. -/
+theorem row_control {st : Strand P} {i : Nat} {f : Frame P} {fs : List (Frame P)} {t : Store}
+    {evs : List RowEvent} {ctl : Control P} (frames : st.frames = f :: fs)
+    (exec : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl) :
+    rowStep c env m { st with steps := i } =
+      applyControl env ((({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
+        (RowEvent.accesses evs)) { st with steps := i } f fs ctl (RowEvent.accesses evs)
+        (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
+  unfold rowStep
+  split
+  · rename_i none
+    cases frames.symm.trans none
+  · rename_i f' fs' some_
+    cases frames.symm.trans some_
+    simp only [show execRow ({ st with steps := i } : Strand P).reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok t evs ctl from exec]
+
 /-- Where strand `s` takes a step at `m`, that step needs nothing `n` lacks. -/
 theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unordered (Machine.start c) m)
     (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesLive n) (counted : HandlesCountedIn n)
@@ -298,6 +315,7 @@ theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unorde
       have kept : goneRoots g.root t = g.kept := by
         have both := row h.fits x.reach (Code.rowAt c f.point f.act) m.store [] h.kept
         rw [exec] at both
+        generalize execRow x.reach (Code.rowAt c f.point f.act) (m.store.without g.root) [] = y at both
         cases both with
         | ok _ _ _ kept => exact kept
         | needs _ _ names =>
@@ -308,8 +326,7 @@ theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unorde
           (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs))
           { x with steps := x.steps + 1 } f callers ctl (RowEvent.accesses evs)
           (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next u eff := by
-        simp only [stepStrand, going, here, open_, room, owes, mode, Bool.false_eq_true, ↓reduceIte, rowStep,
-          reach_steps, frames, exec] at raw
+        rw [stepStrand_row going here open_ room owes mode, row_control frames exec] at raw
         exact raw
       obtain ⟨store, same⟩ := rested (m := m) (t := t) (y := x.id) (ks := evs.map RowEvent.toEvKind)
         (xs := RowEvent.accesses evs)
@@ -360,7 +377,7 @@ theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unorde
       · have all : seen.length = hd.words.length :=
           Nat.le_antisymm bound (List.getElem?_eq_none_iff.mp none)
         have sources := ((premises.sourced k after).2.2.2 m x f callers o hd seen next v reads
-          ⟨reached, .step m k k _ step (.refl k)⟩ mem mode frames all test).1 taken
+          ⟨reached, .step m k k (.strand s) step (.refl k)⟩ mem mode frames all test).1 taken
         obtain ⟨prior, rest, eq⟩ := List.append_of_mem ha
         exact source_shown h acc live counted (sources.1 prior a rest eq)
 
