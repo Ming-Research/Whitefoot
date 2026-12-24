@@ -37,17 +37,11 @@ pub(crate) mod apart;
 #[cfg(test)]
 pub(crate) mod coverage;
 pub(crate) mod judge;
-pub(crate) mod layers;
+mod layers;
 pub(crate) mod members;
 #[cfg(test)]
 pub(crate) mod recording;
 pub(crate) mod report;
-
-/// TRIAL (#1972): whether the environment turns the variant `letter` on.
-pub(crate) fn trial(letter: char) -> bool {
-    static ON: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    ON.get_or_init(|| std::env::var("WHITEFOOT_PAR_TRIAL").unwrap_or_default()).contains(letter)
-}
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

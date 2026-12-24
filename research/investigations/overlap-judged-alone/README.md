@@ -68,8 +68,8 @@ let row = &values.inner[start..end];
 ```
 
 both pairs are refused, and the run is cut in two. The new checker follows the
-draft; whether the draft should pass over a statement that has no execution is
-for #1972, before the switch.
+draft; what passing over a proof would give is under "Proofs that run nothing"
+below.
 
 Causes of runs only the active checker gives: `later-local-invariant`,
 `key-set` and `formal-contract` as above for a pair inside the run;
@@ -178,6 +178,85 @@ Of the three programs' functions the slowest in this step alone are Firn's and
 Halo's `next` (13 to 20 s) and Snowghost's `stack_flow` (6.3 s); Snowghost's
 `finish_lines` takes 3.6 s and `lay_out_table` 1.2 s (run 51550840260, a release
 build on a hosted machine).
+
+## Proofs that run nothing, two additions to one array, and certificates
+
+Question (#1972): what does each way of treating a proof in an overlapped
+member give and withhold; is `overlapping_maps` within [PAR-4]; and what do the
+draft's rules say of each `apart` certificate? A prototype on main at
+`5141c8370` answered, switched by an environment variable; it is not in the
+tree. Commits `f157b8fc1`, `d9181be3a` and `0e87c1a01` hold it.
+
+An adjacency is two neighbouring statements that both execute, taken in one run:
+what an overlap can use. The options:
+
+- **now**: every proof in a member is an obligation of the member.
+- **local**: a local `invariant`, at any depth of the member, is none. Its
+  relation is a fact of the member only where it is derived with no fact a member
+  before establishes.
+- **local, kept**: the same, and a later member may use a relation derived so.
+- **all**: also the header invariants and certificates of the loops inside.
+
+| | Corpus | Firn | Halo | Snowghost |
+|---|---:|---:|---:|---:|
+| Pairs only the active checker grants: now | 45 | 11 | 0 | 87 |
+| local | 5 | 2 | 0 | 3 |
+| local, kept | 5 | 2 | 0 | 1 |
+| all | 5 | 2 | 0 | 3 |
+| Adjacencies: the active checker | 3,312 | 6,092 | 2,936 | 10,845 |
+| now | 4,249 | 6,737 | 3,214 | 11,905 |
+| local | 4,255 | 6,739 | 3,214 | 11,913 |
+| local, kept | 4,255 | 6,739 | 3,214 | 11,913 |
+| all | 4,262 | 6,739 | 3,214 | 11,915 |
+| Loops granted, under every option | 291 | 67 | 29 | 255 |
+
+Runs 51650556899 (now, local, kept) and 51653637678 (now, all). Almost every pair
+"local" adds is a statement and the proof after it, which gives an
+implementation nothing to overlap.
+
+Small programs (run 51656391506; `below` ensures `x < 10_u64` and may never
+return) under "local":
+
+| After `let one = below(value: x);` | now | local |
+|---|---|---|
+| `invariant small: x < 10_u64;` | refused | granted |
+| a branch with that invariant and a write that does not need it | refused | granted |
+| a branch with that invariant and `set cells^[x]`, whose bound needs it | refused | refused, for the subscript |
+| the same, `x < 10_u64` also required by the function | granted | granted |
+| a loop whose `apart` certificate needs the invariant | refused | refused, for the certificate |
+| a loop without a certificate, apart only by the invariant | pair refused, loop granted | pair granted, loop not |
+
+In the last row the two permissions cannot be taken together, and the choice
+between them changes; no loop of the corpus or the three programs is affected.
+
+`overlapping_maps` is within [PAR-4]: a cell is a place, so where the two
+subscripts are equal the value of the first addition reaches the second only as
+its old value, by the same row, and where they differ it does not reach it. The
+checker took each path as a cell of its own and refused the read. Reading back
+through the other path's write where the row is one grants this loop and changes
+nothing else in the corpus or the programs (run 51650556899). `+wrap` at both
+subscripts is granted; another row at one, an addend that reads the other cell and
+a plain write at one stay refused (run 51656391506).
+
+The draft's verdict on certificates, where it is not the one the draft front end
+gives while a function with a certificate keeps the active verdict (run
+51653637678; no ordinary obligation of these functions fails):
+
+| Program | Now | Judged by the draft |
+|---|---|---|
+| `par3-pos-certificate-over-ordered-runs`, `par3-pos-an-inner-invariant-separates-outer-iterations`, `share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object`, `range5-neg-nested-access-outer-element`, `range5-neg-order-changed-old-inverse` | rejected | accepted |
+| `par3-neg-each-iteration-rebinds-an-outer-reference` | accepted | rejected, [PAR-3] |
+| `share2-pos-binding-named-only-in-inactive-apart-use-one-object` | accepted | rejected, [PRF-1], redundant |
+| `08-scatter-slices` of `downstream-gaps` | unsupported | rejected, [PAR-3] |
+
+Each is the target a ready line of `../spec-redesign/T2-TARGETS.md` or
+`T7-TARGETS.md` records, but the last. That program separates `g^[r][c]` by row
+and column together, which [OWN-7] does not do
+(`../shared-reference-targets/README.md`). The same loop holds its certificate
+with a condition on the row alone or on the column alone, and over one array at
+`8_u64 * r + c`. Snowghost has three functions with a certificate,
+`cascade_level`, `inherit_level` and `inherit_pseudos`, and all hold; Firn and
+Halo have none (run 51650556899).
 
 ## Reproduce
 

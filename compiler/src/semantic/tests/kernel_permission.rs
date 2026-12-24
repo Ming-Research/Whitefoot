@@ -102,25 +102,6 @@ fn only_loop<'r>(functions: &'r [FunctionRecord], name: &str) -> &'r LoopPermiss
     &permissions.loops[0]
 }
 
-/// TRIAL (#1972): cells read back where the subscripts may be equal.
-#[test]
-fn trial_two_accumulating_paths() {
-    let two = |name: &str, first: &str, second: &str| {
-        format!("fn {name}(a: &[u64], b: &[u64]) -> result: u64 reads(a), reads(b) contract {{\n  requires b^.len == a^.len;\n}} {{\n  let hist = array_filled::<u64, 8>(value: 0_u64);\n  let count = a^.len;\n  for (k in 0_u64..count) {{\n    let x = a^[k];\n    let y = b^[k];\n    if x < 8_u64 {{\n      if y < 8_u64 {{\n        set hist[x] = {first};\n        set hist[y] = {second};\n      }}\n    }}\n  }}\n  return hist[0_u64];\n}}\n\n")
-    };
-    let source = [
-        two("same_row", "hist[x] +wrap 1_u64", "hist[y] +wrap 2_u64"),
-        two("other_row", "hist[x] +wrap 1_u64", "hist[y] *wrap 2_u64"),
-        two("reads_the_other", "hist[x] +wrap 1_u64", "hist[y] +wrap hist[x]"),
-        two("written_plain", "hist[x] +wrap 1_u64", "k"),
-    ]
-    .concat();
-    let functions = concrete(&format!("{}\n", source.trim_end_matches('\n')));
-    for name in ["same_row", "other_row", "reads_the_other", "written_plain"] {
-        eprintln!("TRIAL {name}: {}\n{}", kind(&only_loop(&functions, name).verdict), report(&functions, name));
-    }
-}
-
 /// A verdict's kind: granted, the disposition of the pair left overlapping,
 /// or the exclusion.
 fn kind(verdict: &Verdict) -> String {

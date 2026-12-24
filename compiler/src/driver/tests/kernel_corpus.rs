@@ -1306,7 +1306,7 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
     let mut listed = Vec::new();
     for case in corpus() {
         let compared = compare_permissions(&case.permissions);
-        for (key, count) in compared.counts.into_iter().filter(|(key, _)| key.starts_with("runs") || key.starts_with("TRIAL")) {
+        for (key, count) in compared.counts.into_iter().filter(|(key, _)| key.starts_with("runs")) {
             *counts.entry(key).or_default() += count;
         }
         let differing = compared.lines.into_iter().filter(|line| !line.starts_with("loop: active refused, new refused"));

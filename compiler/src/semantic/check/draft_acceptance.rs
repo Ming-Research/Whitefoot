@@ -226,18 +226,7 @@ impl TypeContext<'_> {
             log::decided(self, function, failure.is_none());
             self.note_contradictions(function, sources);
         }
-        let certificates = run.map_or(&[][..], |run| run.apart.as_slice());
-        if !certificates.is_empty() {
-            eprintln!(
-                "TRIAL {} ordinary {} certificates {:?}",
-                function.name,
-                failure.as_ref().map_or_else(|| "proved".to_owned(), |failure| format!("fails {:?}", failure.kind)),
-                certificates.iter().map(|(_, verdict)| verdict).collect::<Vec<_>>()
-            );
-        }
-        let held = certificates.iter().all(|(_, verdict)| *verdict == crate::semantic::kernel::permission::Apart::Holds);
         Some(match failure {
-            None if !held => Err(SemanticCompilerFailure::ObligationContract.into()),
             None => Ok(()),
             Some(failure) => match self.draft_issue(function, sources, &failure) {
                 Ok(issue) => Err(CheckStop::source_issue(issue)),
@@ -399,9 +388,7 @@ impl TypeContext<'_> {
         if let Some(clause) = sources.unselected_clauses.first() {
             return Err(Kept::UnselectedClause(clause.clone()));
         }
-        if !crate::semantic::kernel::permission::trial('a')
-            && function.range_facts.loops.values().any(|entry| entry.apart.is_some())
-        {
+        if function.range_facts.loops.values().any(|entry| entry.apart.is_some()) {
             return Err(Kept::Apart);
         }
         if !self.holds_unrecorded_clauses(function) {

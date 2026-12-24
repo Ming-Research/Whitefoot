@@ -111,18 +111,6 @@ impl<'x, 'f> Frame<'x, 'f> {
     }
 }
 
-/// TRIAL (`a`): each separation certificate's verdict, by its loop's node.
-pub(crate) fn certificates(program: &Program<'_>, body: &Body) -> Result<Vec<(NodePath, Apart)>, StateFailure> {
-    let state = State::new(&body.form, body.function.id, program.callees, program.types)?;
-    let tree = Tree::new(&body.form, &body.function, &state);
-    let contradicted = OnceCell::new();
-    let mut layers = Layers::new(program, body, &tree, &contradicted);
-    layers.certified()?;
-    let mut found = layers.certificates.into_iter().filter_map(|(region, verdict)| Some((tree.node(region)?, verdict))).collect::<Vec<_>>();
-    found.sort_by(|left, right| left.0.components().cmp(right.0.components()));
-    Ok(found)
-}
-
 /// The permissions of one function being judged.
 pub(super) struct Layers<'a, 'f> {
     alone: Alone<'a, 'f>,
@@ -865,9 +853,6 @@ impl<'a, 'f> Layers<'a, 'f> {
         withheld: &[NodePath],
     ) -> Result<Option<Resting>, StateFailure> {
         let alone = self.alone;
-        if super::trial('e') {
-            return Ok(None);
-        }
         let own = alone
             .tree
             .counted_loops()

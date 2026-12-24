@@ -264,11 +264,7 @@ pub(crate) fn accumulating(
             let Some(row) = of_cell.iter().find(|folding| folding.old == read).map(|folding| folding.row) else {
                 continue;
             };
-            let others = foldings
-                .iter()
-                .filter(|folding| super::trial('p') && folding.row == row && folding.cell != met.access.place)
-                .collect::<Vec<_>>();
-            if reaches_only_foldings(state, points, &own, read, &of_cell, &others)? {
+            if reaches_only_foldings(state, points, &own, read, &of_cell)? {
                 tags.insert((met.point, met.index), Accumulation::Row(row));
             }
         }
@@ -510,23 +506,6 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
     named
 }
 
-/// Whether `old`, the value of a cell before a write, is one of `chain` only
-/// where the cell is the place that value was written to, and names `read` in
-/// no other way.
-fn read_back(state: &State<'_>, old: ValueId, read: ValueId, chain: &HashSet<ValueId>) -> bool {
-    let Node::Cond { conditions, then, otherwise } = state.node(old) else {
-        return false;
-    };
-    let mut seen = HashMap::new();
-    let free = conditions
-        .iter()
-        .all(|condition| condition.operands().into_iter().all(|operand| !names(state, operand, read, &mut seen)));
-    let arms = [*then, *otherwise];
-    let carried = |arm: ValueId| chain.contains(&arm) || read_back(state, arm, read, chain);
-    free && arms.iter().any(|arm| carried(*arm))
-        && arms.iter().all(|arm| carried(*arm) || !names(state, *arm, read, &mut seen))
-}
-
 /// Whether the value `read` reaches, in the member at `points`, only
 /// `foldings`, one cell's, that take it as their old value. The values it
 /// reaches are `read` and each folding's result whose old value is one of
@@ -539,19 +518,11 @@ fn reaches_only_foldings(
     own: &HashSet<IrRootId>,
     read: ValueId,
     foldings: &[&Folding],
-    others: &[&Folding],
 ) -> Result<bool, StateFailure> {
     let mut chain = HashSet::from([read]);
-    let mut foldings = foldings.to_vec();
     loop {
         let before = chain.len();
-        for other in others {
-            if !chain.contains(&other.written) && read_back(state, other.old, read, &chain) {
-                chain.extend([other.old, other.written]);
-                foldings.push(*other);
-            }
-        }
-        for folding in &foldings {
+        for folding in foldings {
             if chain.contains(&folding.old) {
                 chain.insert(folding.written);
             }

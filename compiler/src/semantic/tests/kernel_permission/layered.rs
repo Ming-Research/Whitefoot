@@ -223,24 +223,3 @@ fn a_run_holds_the_statements_that_accumulate_one_cell() {
         assert_eq!(runs, [expected], "{third}: {}", report(&functions, "alone"));
     }
 }
-
-/// TRIAL (#1972): what a local invariant that needs the call before gives and
-/// does not give.
-#[test]
-fn trial_local_invariant_controls() {
-    let bounds = "  requires y <= 100_u64;\n  requires 200_u64 <= cells^.len;\n";
-    let cases = [
-        ("invariant only", "", "  let one = below(value: x);\n  invariant small: x < 10_u64;\n  set d^ = 2_u64;\n", ("let one", "invariant small")),
-        ("invariant in a branch", "", "  let one = below(value: x);\n  if g {\n    invariant small: x < 10_u64;\n    set d^ = 2_u64;\n  }\n", ("let one", "if g")),
-        ("subscript by the invariant", "", "  let one = below(value: x);\n  if g {\n    invariant small: x < 10_u64;\n    set cells^[x] = 1_u64;\n  }\n", ("let one", "if g")),
-        ("subscript derived alone", "  requires x < 10_u64;\n", "  let one = below(value: x);\n  if g {\n    invariant small: x < 10_u64;\n    set cells^[x] = 1_u64;\n  }\n", ("let one", "if g")),
-        ("certificate by the invariant", bounds, "  let one = above(value: y);\n  if g {\n    invariant large: 4_u64 <= y;\n    for (\n      k in 0_u64..4_u64,\n      apart(i, j) {\n      }\n    ) {\n      set cells^[k] = k;\n      let far = y + k;\n      set cells^[far] = k;\n    }\n  }\n", ("let one", "if g")),
-        ("inner loop by the invariant", bounds, "  let one = above(value: y);\n  if g {\n    invariant large: 4_u64 <= y;\n    for (k in 0_u64..4_u64) {\n      set cells^[k] = k;\n      let far = y + k;\n      set cells^[far] = k;\n    }\n  }\n", ("let one", "if g")),
-    ];
-    for (name, required, body, statements) in cases {
-        let functions = concrete(&alone(required, body));
-        let (_, permissions) = function(&functions, "alone");
-        let loops = permissions.loops.iter().map(|counted| kind(&counted.verdict)).collect::<Vec<_>>();
-        eprintln!("TRIAL {name}: {} loops {loops:?}\n{}", pair(&functions, statements), report(&functions, "alone"));
-    }
-}
