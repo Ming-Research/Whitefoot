@@ -40,28 +40,6 @@ inductive RowReading where
   | occurrence (inv : Inventory) (bounds : List Bound) (occ : Occurrence)
   | always
 
-/-- The occurrence a row's name (`rowKeyOf`) and the operands `args` make in a
-state: the operands' types by `ownTy`, and each operand's value where the state
-holds it as one value. An operand's interval is that value or none, so a
-Domain judged by intervals is derived of constants only [OP-18]. -/
-def readOccurrence {σ : StateSetting} (ownTy : σ.Ty → Option Ty) (st : State σ) (r : String)
-    (args : List String) : Option Occurrence := do
-  let (row, written) := rowKeyParts r
-  let some (.op op) := OpFamily.ofSpelling? row | none
-  let targs ← written.mapM numTyNamed?
-  let tys ← args.mapM fun x => (st.tyOf (st.canon x)).bind ownTy
-  let consts := args.map fun x =>
-    match st.node? (st.canon x) with
-    | some ⟨_, .val (.lit w), _⟩ => some w
-    | _ => none
-  let itvs := consts.map fun
-    | some (.int _ _ z) => some ⟨z, z⟩
-    | _ => none
-  let floats := consts.map fun
-    | some (.float _ b) => some b
-    | _ => none
-  return { op, targs, tys, consts, ctx := { tys, targs, itvs, floats } }
-
 /-- What the symbolic code of a source reads from the parts that type its
 expressions, resolve its calls and read its relations: what each function's
 entry is given [STATE-6]; each function a call may name, by the name its
@@ -104,6 +82,28 @@ def rowKeyParts (r : String) : String × List String :=
   match (splitAtSpaces r.toList).map String.ofList with
   | row :: targs => (row, targs)
   | [] => (r, [])
+
+/-- The occurrence a row's name (`rowKeyOf`) and the operands `args` make in a
+state: the operands' types by `ownTy`, and each operand's value where the state
+holds it as one value. An operand's interval is that value or none, so a
+Domain judged by intervals is derived of constants only [OP-18]. -/
+def readOccurrence {σ : StateSetting} (ownTy : σ.Ty → Option Ty) (st : State σ) (r : String)
+    (args : List String) : Option Occurrence := do
+  let (row, written) := rowKeyParts r
+  let some (.op op) := OpFamily.ofSpelling? row | none
+  let targs ← written.mapM numTyNamed?
+  let tys ← args.mapM fun x => (st.tyOf (st.canon x)).bind ownTy
+  let consts := args.map fun x =>
+    match st.node? (st.canon x) with
+    | some ⟨_, .val (.lit w), _⟩ => some w
+    | _ => none
+  let itvs := consts.map fun
+    | some (.int _ _ z) => some ⟨z, z⟩
+    | _ => none
+  let floats := consts.map fun
+    | some (.float _ b) => some b
+    | _ => none
+  return { op, targs, tys, consts, ctx := { tys, targs, itvs, floats } }
 
 /-- The comparison a comparison row states of its two operands, by its
 spelling [OP-17]. -/
