@@ -176,6 +176,7 @@ theorem useOld {e : Event} (he : e ∈ stepEvents n m₂) {b : Bool} (use : e.ki
     rw [eq] at owes found
     exact zero_there (T.owing_zero ⟨s, x, source, look, .life owes found live⟩)
 
+omit W in
 /-- What the first step's use of an object says of it at `m`, and the second
 step's at `n`. -/
 theorem useFirst {e : Event} (he : e ∈ stepEvents m m₁) {b : Bool} (use : e.kind.objectUse = some (o, b)) :
@@ -183,6 +184,7 @@ theorem useFirst {e : Event} (he : e ∈ stepEvents m m₁) {b : Bool} (use : e.
   objectUse U.moves T.start T.first (T.faith₁ U) (T.good m T.start).counted (T.good m₁ T.reach₁).counted
     (T.good m T.start).all he use
 
+omit W in
 theorem useSecond {e : Event} (he : e ∈ stepEvents n m₂) {b : Bool} (use : e.kind.objectUse = some (o, b)) :
     ObjectUse n m₂ src' o e.kind :=
   objectUse U.moves T.reachN T.second U.facts.faithful.stayLocal (T.good n T.reachN).counted
