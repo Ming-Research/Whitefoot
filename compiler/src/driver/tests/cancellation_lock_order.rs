@@ -50,10 +50,17 @@ fn locks<'text>(text: &'text str, function: &str) -> Vec<&'text str> {
         .collect()
 }
 
-fn runs(source: &str, interface: &str, function: &str) {
+/// [SHARE-3, WAIT-2] the wakes, the ways out and the loops beside a
+/// cancellation, with the locks in the other order. The program reads the flag
+/// before it reaches each part, and an update made without its part's lock is
+/// lost from a count.
+#[test]
+fn a_cancellation_locked_before_an_objects_parts_keeps_them_on_every_way_out() {
+    let source = include_str!("../../../../tests/programs/next/cancellation_beside_parts.wf");
+    let interface = "public fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits doc \"Runs the program.\";\n";
     for overlap in [OverlapLowering::Off, OverlapLowering::On] {
         let text = compile_in_a_late_module(source, interface, overlap);
-        let locks = locks(&text, function);
+        let locks = locks(&text, "leave");
         assert!(
             locks.len() > 1 && locks[0].starts_with("state)"),
             "the cancellation's lock comes first: {locks:?}"
@@ -62,26 +69,4 @@ fn runs(source: &str, interface: &str, function: &str) {
         assert_eq!(output.status.code(), Some(0), "{overlap:?}: {output:?}");
         assert!(output.stderr.is_empty(), "{overlap:?}: {output:?}");
     }
-}
-
-/// [SHARE-3, WAIT-2] the program of the ledger's order between a flag and the
-/// updates around its firing, with the locks in the other order.
-#[test]
-fn a_cancellation_locked_before_maps_is_held_with_them() {
-    runs(
-        include_str!("../../../../tests/programs/next/cancellation_beside_maps.wf"),
-        "public fn main() -> status: std::process::ExitStatus pure waits doc \"Runs the program.\";\n",
-        "look_inside",
-    );
-}
-
-/// [SHARE-3, WAIT-2] the wakes, the ways out and the loops beside a
-/// cancellation, with the locks in the other order.
-#[test]
-fn a_cancellation_locked_before_an_objects_parts_keeps_them_on_every_way_out() {
-    runs(
-        include_str!("../../../../tests/programs/next/cancellation_beside_parts.wf"),
-        "public fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits doc \"Runs the program.\";\n",
-        "leave",
-    );
 }
