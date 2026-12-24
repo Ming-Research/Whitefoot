@@ -719,7 +719,9 @@ theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
     h.2.2.2 n x f fs o header seen pt b reads (through suffix path) hx mode frames len eval
   exact ⟨fun step => sources (taken suffix step), localReads⟩
 
-private theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
+/-- The premises on an execution's own steps hold at every machine it passed
+through. -/
+theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
     StepsFaithful c env J V den u where
   covered := covered path h.covered
   sites := ⟨fun n x f fs t evs entries cells pt hp =>
