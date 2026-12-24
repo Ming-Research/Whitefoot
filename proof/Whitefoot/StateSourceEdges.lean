@@ -366,12 +366,14 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   let returning := fun (k : Nat) (acts : List (Act σ)) =>
     if returned.isEmpty then ending k acts none
     else returned.flatMap fun (q, rest) => edge k (some q) (acts ++ rest) none []
-  let returningCall := fun (k : Nat) (dc : DeclaredCall σ) (after : List (Act σ)) =>
+  -- A call the rows carry out where it stands, before the activation ends:
+  -- `holder` is the root that holds its result on a way that goes on.
+  let returningCall := fun (k : Nat) (dc : DeclaredCall σ) (after : List (Act σ)) (holder : Option String) =>
     if returned.isEmpty then
       match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
       | some (acts, info) => ending k acts (some { info, after })
       | none => []
-    else returned.flatMap fun (q, rest) => callEdge k (some q) dc (after ++ rest) none
+    else returned.flatMap fun (q, rest) => callEdge k (some q) dc (after ++ rest) holder
   -- An object's creation or a further handle, a value of its own named
   -- `name`, which the root `holder` holds once the edge is taken.
   let objectEdge := fun (q : Option Arrival) (e : Tree) (name holder : String) (after : List (Act σ)) =>
@@ -489,7 +491,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       | some dc =>
         if dc.enters then callEdge 0 again dc [] none
         else
-          callEdge 0 next dc (succeeded (nm0 "result")) none ++ returningCall 1 dc (failed (nm0 "result"))
+          callEdge 0 next dc (succeeded (nm0 "result")) none ++ returningCall 1 dc (failed (nm0 "result")) none
       | none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") e with
         | some (acts, v) => edge 0 next (acts ++ succeeded v) none [] ++ returning 1 (acts ++ failed v)
@@ -594,7 +596,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       match declaredCall? prm sp src e, objectOf prm src e with
       | some dc, _ =>
         if dc.enters then callEdge 0 again dc [] none
-        else returningCall 0 dc []
+        else returningCall 0 dc [] (some (hiddenName "ret0" pt.pos))
       | none, some _ => objectEdge again e (nm0 "result") (hiddenName "result" pt.pos) []
       | none, none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") e with
