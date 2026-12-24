@@ -1,7 +1,0 @@
-fn exchange_at<T>(heap: &Slots<T, 16>, left: u64, right: u64) -> result: unit writes(heap) contract {
-  requires left < heap^.len;
-  requires right < heap^.len;
-} {
-  swap(first: &heap^[left], second: &heap^[right]);
-  return unit;
-}
