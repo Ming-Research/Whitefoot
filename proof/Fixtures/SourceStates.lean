@@ -128,7 +128,7 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     rowPaths := fun f x => if ((d.reads.lookup f).getD []).contains x then [{ path := [] }] else []
     rowWrites := fun f => ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
     component := fun f => [f]
-    carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
+    carriedClause := fun k => ((d.invariants[k]?).map (·.2)).getD ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := IntervalTheory.contra (fragmentSettingOf d)
     theorySup := IntervalTheory.sup (fragmentSettingOf d) }
 

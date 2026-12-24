@@ -21,11 +21,12 @@ bound of a form is the least `c` for which `F >= c + 1` is so contradictory,
 which `TheorySup` asks of it, found by halving between the form's least and
 greatest value over the box. Its derivation derives an obligation when the
 state's facts with no condition, bounds common to the versions a read can
-select, and its literal values' equalities with their constants,
-with the obligation's premises, are contradictory with the
-obligation's negation, or contradictory alone; it
-derives no `defined` obligation but that of a measure of a name whose type
-has that measure. It finds less than DER-1's derivation. For the limits
+select, its literal values' equalities with their constants and its
+constructions' fields' with what they were given, with the obligation's
+premises, are contradictory with the negation of each of the obligation's
+conjuncts, or contradictory alone; it derives no `defined` obligation but
+that of a measure of a name whose type has that measure and that of an
+element of an array whose type fixes its length. It finds less than DER-1's derivation. For the limits
 of the checks and the premises on reads of named goals, see
 `research/investigations/spec-redesign/LEAN-L8.md`.
 It is removed when the fixtures run part L9's derivation.
@@ -160,6 +161,21 @@ def litRels {σ : StateSetting} (st : State σ) : List Rel :=
     | .val (.lit (.int b s z)) => some (.cmp .eq (.name n.name) (.lit b s z))
     | _ => none
 
+/-- Each field of a value a construction made as an equality with the value it
+was given for the field [TYPE-5]. -/
+def fieldRels {σ : StateSetting} (st : State σ) : List Rel :=
+  st.nodes.flatMap fun n =>
+    match n.kind with
+    | .val (.construct _ fields) => fields.filterMap fun
+      | (.field f, x) => some (.cmp .eq (.field (.name n.name) f) (st.termOf x))
+      | _ => none
+    | _ => []
+
+/-- The relations whose conjunction a relation is. -/
+def conjuncts : Rel → List Rel
+  | .truth2 .band a b => conjuncts a ++ conjuncts b
+  | r => [r]
+
 /-- The value a path selects in a value: the value itself, or the one a
 construction was given for the path's first field, and on below it. -/
 def constructedAt {σ : StateSetting} (st : State σ) : SPath → String → Option String
@@ -250,12 +266,16 @@ def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : B
     -- Independent inputs have DER-1 type ranges, even when no
     -- unconditional fact about the whole referent is published.
     let ranges := rangeRels σ st' (m.inputs.map (·.name))
-    let facts := litRels st' ++ st'.plainRels ++ ranges ++ premises
+    let facts := litRels st' ++ fieldRels st' ++ st'.plainRels ++ ranges ++ premises
     let facts := facts ++ readRels σ st' facts
-    match negation r with
-    | some n => σ.theoryContra facts || σ.theoryContra (n :: facts)
-    | none => false
+    σ.theoryContra facts || (conjuncts r).all fun r => (negation r).any fun n => σ.theoryContra (n :: facts)
   | _, _ => false
+
+/-- The type of a name in scope or of the referent it selects. -/
+def baseTy (σ : StateSetting) (st : State σ) : Term → Option σ.Ty
+  | .name x => ((st.names.lookup x).bind st.rootVer).bind st.tyOf
+  | .deref (.name x) => (baseTy σ st (.name x)).bind σ.referent
+  | _ => none
 
 /-- The stand-in derivation. -/
 def derives (σ : StateSetting) (st : State σ) : Obligation → Bool
@@ -266,6 +286,15 @@ def derives (σ : StateSetting) (st : State σ) : Obligation → Bool
     let (st', rm) := st.valuesFor [x]
     match rm.name x with
     | some v => ((st'.tyOf v).map fun ty => σ.hasMeasure ty m).getD false || σ.theoryContra st'.plainRels
+    | none => false
+  | .defined _ _ (.index base i) =>
+    -- An element of a base whose type fixes its length, at an offset that is
+    -- a name in scope or a literal.
+    let plain := match i with
+      | .name _ | .lit .. => true
+      | _ => false
+    match (baseTy σ st base).bind fun ty => fixedLen σ ty base with
+    | some n => plain && goal σ st [] (.rel (.cmp .le (.lit 64 false 0) i)) && goal σ st [] (.rel (.cmp .lt i n))
     | none => false
   | .defined _ _ _ => false
   | .scopedDefined .. => false

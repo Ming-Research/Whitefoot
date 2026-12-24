@@ -1,6 +1,7 @@
 import Fixtures.DeclaredPlaces
 import Whitefoot.FirstCaseDivisionFacts
 import Whitefoot.StateAcceptance
+import Whitefoot.StateJudgments
 
 /-!
 # What a return that ends its activation makes
@@ -54,6 +55,12 @@ def stuck (src : Source) : Bool :=
 #guard divisions bound == 1
 #guard divisions returned == 1
 #guard flow returned == [] && flow bound == []
+
+/-- How many operation rows the states of a source refuse. -/
+def refused (src : Source) : Nat :=
+  (rowRejections (stateParamsOf firstCaseParams src) (sym src) firstCaseDerives).length
+
+#guard refused returned == 1 && refused bound == 1
 
 /-- The division's return, and the points `incompleteFlow` names once the end
 there has no point. -/
