@@ -39,8 +39,8 @@ theorem find_gone {G : Root → Bool} {r : Root} (h : G r = true) : ∀ l : List
         List.find?_cons_of_pos (by simp [e])]
     · rw [List.find?_cons_of_neg (l := l) (by simp [e]), ← find_gone h l]
       by_cases gone : G x.1 = true
-      · rw [List.filter_cons_of_pos gone, List.find?_cons_of_neg (by simp [e])]
-      · rw [List.filter_cons_of_neg gone]
+      · rw [List.filter_cons_of_pos (p := fun x : Root × Held => G x.1) gone, List.find?_cons_of_neg (by simp [e])]
+      · rw [List.filter_cons_of_neg (p := fun x : Root × Held => G x.1) gone]
 
 /-- Two stores that agree at the gone roots hold the same at each. -/
 theorem root?_kept {G : Root → Bool} {r : Root} (h : G r = true) {s t : Store}
@@ -58,11 +58,11 @@ theorem count_split (G : Root → Bool) (o : ObjId) : ∀ l : List (Root × Held
     have ih := count_split G o l
     rw [List.flatMap_cons, List.count_append]
     by_cases gone : G x.1 = true
-    · rw [List.filter_cons_of_neg (by simp [gone]), List.filter_cons_of_pos gone, List.flatMap_cons,
-        List.count_append]
+    · rw [List.filter_cons_of_neg (by simp [gone]), List.filter_cons_of_pos (p := fun x : Root × Held => G x.1) gone,
+        List.flatMap_cons, List.count_append]
       omega
-    · rw [List.filter_cons_of_pos (by simp [gone]), List.filter_cons_of_neg gone, List.flatMap_cons,
-        List.count_append]
+    · rw [List.filter_cons_of_pos (by simp [gone]), List.filter_cons_of_neg (p := fun x : Root × Held => G x.1) gone,
+        List.flatMap_cons, List.count_append]
       omega
 
 /-- The second machine holds the handles of the first and those that are
@@ -105,7 +105,8 @@ theorem fewer_last (h : MoreHandles.Fewer g T V a m) (o : ObjId) :
   by_cases s : y.kind = .shared
   · have zero := (shared s).1
     simp [kind, handles, zero]
-  · simp [kind, s]
+  · have no : (y.kind == ObjKind.shared) = false := beq_eq_false_iff_ne.mpr s
+    simp [kind, no]
 
 /-! ## What is owed before and after a step -/
 
@@ -323,7 +324,7 @@ theorem objs (y : ObjId) : n'.obj? y = w.obj y := by
     rw [hv] at one
     obtain ⟨_, _, _, ended, live, _⟩ := one
     have ended : a.ended + l = a.ended + g.less y := ended
-    have live : (a.live && !d) = (a.live && !g.dead y) := live
+    have lives : (a.live && !d) = (a.live && !g.dead y) := live
     obtain rfl : l = g.less y := by omega
     have p := (b.soundM.other.step b.stepM).life y
     rw [hm] at p
@@ -354,8 +355,8 @@ theorem objs (y : ObjId) : n'.obj? y = w.obj y := by
               have no := p.2.2.1 e
               rw [alive] at no
               cases no
-          rw [was] at live
-          exact live.symm
+          rw [was] at lives
+          exact lives.symm
 
 theorem roots (r : Root) : n'.store.root? r = w.root r := by
   rcases B.root r with ⟨hv, hw⟩ | ⟨hv, hw, was⟩
@@ -684,7 +685,7 @@ theorem guards {s : StrandId} (lined : ∀ x y, n.strand? s = some x → m.stran
         dsimp only
         by_cases le : h.words.length ≤ seen.length
         · rw [ite_eq_left le, ite_eq_left le]
-          have ans := MoreHandles.Fewer.test (g := g) [o] (h.test (seen.map (·.1))) m.store []
+          have ans := MoreHandles.test (g := g) [o] (h.test (seen.map (·.1))) m.store []
           rw [← b.total.fewer.store] at ans
           have same := reads_same ans (cl.2 (List.getElem?_eq_none le))
           exact congrArg (fun reads => some ({ object := o, words := h.words, reads } : GuardReads)) same
@@ -724,7 +725,7 @@ theorem unborn_new (sound : Sound m) (h : Total E m n g) (o : ObjId) (new : ¬ o
     MoreHandles.Unborn g o := by
   refine Classical.byContradiction fun no => new ?_
   obtain ⟨ob, found, _⟩ := unshared_iff.mp (h.born o no)
-  exact numbered sound found
+  exact StepReadings.numbered sound found
 
 end CleanupThenStep
 
