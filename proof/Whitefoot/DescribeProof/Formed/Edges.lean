@@ -158,11 +158,11 @@ theorem goes_resume {q : Option Arrival} (notLoop : prodAt f.body pt.pos ≠ som
     split
     · exact goes b rfl run
     · exact goes_lit (f := f) (pt := pt) (phase := 1) id (by decide) (fun _ => notLoop)
-        (fun e => by simp [emptyBodyPhase] at e) (by decide) _ rfl run
+        (fun e => by cases e) (by decide) _ rfl run
 
 theorem goes_again (notLoop : prodAt f.body pt.pos ≠ some "loop_stmt") :
     Goes f pt (some ((pt.pos, 1), [])) :=
-  goes_lit id (by decide) (fun _ => notLoop) (fun e => by simp [emptyBodyPhase] at e) (by decide)
+  goes_lit id (by decide) (fun _ => notLoop) (fun e => by cases e) (by decide)
 
 theorem goes_header (counted : prodAt f.body pt.pos = some "for_stmt") :
     Goes f pt (some ((pt.pos, 2), [.header pt.pos])) := by
@@ -212,7 +212,7 @@ theorem goes_into {q : SPos} {k : Nat} (runs : Runnable f.body q) : Goes f pt (e
 
 theorem goes_update {q : SPos} (runs : Runnable f.body q) : Goes f pt (some ((q, 3), [])) :=
   goes_lit (fun _ => runs) (by decide) (fun e => by simp [emptyBodyPhase] at e)
-    (fun e => by simp [emptyBodyPhase] at e) (by decide)
+    (fun e => by cases e) (by decide)
 
 theorem goes_delivered :
     Goes f pt ((enclosingInit f.body pt.pos).bind fun (q, _) => followingWith f.body q) := by
@@ -317,6 +317,7 @@ theorem leavesVia_cases {prm : RowParams} {p : Nat} (h : leavesVia prm f pt = so
     | (cases h; simp; done)
     | (simp at h; done)
 
+set_option maxHeartbeats 2000000 in
 theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree)
     (rd : ActReads σ) (fuel : Nat) (prod : prodAt f.body pt.pos = some s.prod) :
     Fine f pt (stmtEdges prm sp src f pt s rd fuel) := by
@@ -422,7 +423,7 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   split
   -- Each branch is a few matches around edges of the shapes above.
   all_goals
-    repeat' first
+    with_reducible repeat' first
       | exact fine_nil
       | exact one_nil
       | exact hBranches _ _ _
