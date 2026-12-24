@@ -5,7 +5,7 @@ import Whitefoot.FirstCaseProof.Fixed
 
 The kernel checks the ready strands of each normalized machine with its
 arrival records and witnesses, and all its outgoing edges. Gathering in
-128 steps allows for the 113 keys seen in the count. Exhaustion makes
+160 steps allows for the 153 keys seen in the count. Exhaustion makes
 `factsCloses` false.
 -/
 
@@ -21,7 +21,7 @@ def firstCaseFactsSpec : FactsSpec firstCaseStateSetting where
 theorem firstCase_factsClosure :
     factsCloses firstCaseFactsSpec firstCaseCode ({} : Env).unordered (envFreeNoCopies firstCaseCode)
       (Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk)
-      Machine.sameKeyB 128 = true := by
+      Machine.sameKeyB 160 = true := by
   decide +kernel
 
 /-- The closure checks the machine after restoring the source's functions.

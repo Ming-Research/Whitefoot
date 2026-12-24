@@ -13,21 +13,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [counts, steps, steps-base, modules, walk]
+        part: [counts, kernel, closures, overlap]
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Take the base's sources
-        if: ${{ matrix.part == 'steps-base' }}
-        run: |
-          cp -r proof/tmp proof/Fixtures/TmpKernelSteps.lean "$RUNNER_TEMP/"
-          git fetch --quiet --no-tags --depth=1 origin 13a4dfc173908cf1ba850f05a92954c4dd70ca58
-          git checkout --quiet 13a4dfc173908cf1ba850f05a92954c4dd70ca58
-          cp -r "$RUNNER_TEMP/tmp" proof/tmp
-          cp "$RUNNER_TEMP/TmpKernelSteps.lean" proof/Fixtures/
       - name: Install the pinned Lean toolchain
         working-directory: proof
         run: |

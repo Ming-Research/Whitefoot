@@ -134,17 +134,12 @@ def sameBindingSource : Source := readSource (.node "program" (CTree.toTreeList 
 /-- The second control as the judgment reads it. -/
 def operandReadSource : Source := readSource (.node "program" (CTree.toTreeList operandReadItems))
 
-/-- The own bindings of the case that are live on an edge that leaves their
-scope, each with its function and type; `slot` of `store` is a reference and
-has no release. -/
-def overlapCaseLive : List ((String × String) × String) :=
-  [(("store", "value"), "u64"), (("main", binderName "left" [0]), "u64"),
-   (("main", binderName "right" [1]), "u64"), (("main", binderName "sum" [4]), "u64")]
-
 /-- The parameters the rows and the judgment of the case read: the first
-concurrent case's, each standing in for the part that will give it, with the
-releases of the case's own bindings [STOR-3], none of which does work. -/
-def overlapCaseParams : RowParams := { firstCaseParams with release := releasesOf overlapCaseLive }
+concurrent case's, each standing in for the part that will give it. Every
+binding of the case holds a `u64` or `unit`, whose release has no other effect
+[EXEC-6], so an edge lists none: with them listed the walks of the choice that
+takes the site pass 40 328 machines. -/
+def overlapCaseParams : RowParams := { firstCaseParams with release := fun _ _ _ => [] }
 
 /-- The case's code with no site: the construct table's rows over its
 source, its statements executed in order. -/

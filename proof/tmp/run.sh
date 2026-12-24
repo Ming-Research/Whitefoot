@@ -13,12 +13,9 @@ one() {
   tail -n 2 "$RUNNER_TEMP/log" | cut -c1-200; cat "$RUNNER_TEMP/peak"
 }
 case "$1" in
-  counts) for f in TmpCounts TmpStall TmpSecond TmpKeys TmpRelay; do one Fixtures.$f; done ;;
-  steps|steps-base) one Fixtures.TmpKernelSteps ;;
-  modules)
-    for m in Whitefoot.SourceRowsProof Whitefoot.SourceArguments Whitefoot.SyntaxProof.ReferentOperand Whitefoot.FirstCaseProof.Fixed Fixtures.UnboundHandlesTesting Fixtures.MissingStepsTesting Fixtures.RowsRealized Fixtures.FirstCaseCorners \
-      Fixtures.FirstCase Fixtures.WaitingChild Fixtures.WaitRestoration Fixtures.OverlapArguments \
-      Whitefoot.OverlapCaseProof.Judged Fixtures.Rows Fixtures.RowsAgainstRealization; do one $m; done ;;
-  walk) one Whitefoot.FirstCaseWalk ;;
+  counts) for f in TmpFirst TmpCounts TmpStall TmpSecond; do one Fixtures.$f; done ;;
+  kernel) one Fixtures.TmpFirstKernel ;;
+  closures) for m in FirstCaseProof.FactsClosure FirstCaseProof.DivisionClosure RelayLevels; do one Whitefoot.$m; done ;;
+  overlap) for m in OverlapCaseWalk OverlapCasePremisesWalk OverlapStall FirstCaseDivisionWalk; do one Whitefoot.$m; done ;;
 esac
 exit $status

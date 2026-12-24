@@ -57,7 +57,8 @@ def firstAtomicFrontier : List (List Nat) :=
 `firstAtomicFrontier`; true past the list's end. -/
 def firstAtomicSubtree (k : Nat) : Bool :=
   (firstAtomicFrontier[k]?).all
-    (walkAt firstAtomic ({} : Env).unordered (realizedTest firstAtomic) raceFreeEnd 18 (Machine.start firstAtomic))
+    (walkAt firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ())
+      raceFreeEnd 18 () (Machine.start firstAtomic))
 
 /-- Every subtree from the `k`-th on is true. -/
 def SubtreesFrom (k : Nat) : Prop := ∀ i, k ≤ i → firstAtomicSubtree i = true

@@ -52,7 +52,7 @@ private def premisePaths : List (List Nat) :=
 
 private def premiseBranch : List Nat → Bool :=
   walkAt overlapCaseCode overlapTaken.unordered (overlapCasePremisesNode overlapTaken)
-    (fun _ _ => true) (overlapCaseWalkSteps - 4) (Machine.start overlapCaseCode)
+    (fun _ _ => ()) (fun _ _ => true) (overlapCaseWalkSteps - 4) () (Machine.start overlapCaseCode)
 
 private theorem firstBranch : (premisePaths.take 1).all premiseBranch = true := by
   decide +kernel

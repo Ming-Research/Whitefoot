@@ -5,7 +5,8 @@ import Whitefoot.FirstCaseProof.Fixed
 
 The guarded variant supplies both the symbolic code and the atomic headers.
 The node check also excludes redirected reads, as required to identify
-the divisor in the store. The kernel checks closure within 128 keys.
+the divisor in the store. The kernel checks closure within 160 steps, which
+allow for the 153 keys seen in the count.
 -/
 
 namespace Kernel
@@ -21,7 +22,7 @@ theorem guardedDivision_factsClosure :
     factsCloses guardedDivisionFactsSpec guardedDivisionCode ({} : Env).unordered
       (envFreeNoCopies guardedDivisionCode)
       (Machine.fixUp (atomicHeaderAt firstCaseParams guardedDivisionCode.source) firstCaseWalk)
-      Machine.sameKeyB 128 = true := by
+      Machine.sameKeyB 160 = true := by
   decide +kernel
 
 /-- The same checked keys give both the facts of the division's state and

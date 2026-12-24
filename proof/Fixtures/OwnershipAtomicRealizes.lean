@@ -167,8 +167,8 @@ theorem firstAtomic_subtrees : SubtreesFrom 0 :=
 each machine, each machine where no strand has a step above it passes the
 test at each end, and every machine at depth 16 is reached by a listed path. -/
 theorem firstAtomic_top :
-    walkTop firstAtomic ({} : Env).unordered (realizedTest firstAtomic) raceFreeEnd firstAtomicFrontier 16 []
-      (Machine.start firstAtomic) = true := by
+    walkTop firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd
+      firstAtomicFrontier 16 [] () (Machine.start firstAtomic) = true := by
   decide +kernel
 
 /-- The kernel's walk of every interleaving of `firstAtomic`: no execution
@@ -317,7 +317,7 @@ def handleElsewhere : Lowered := patched firstAtomic (0, 3) fun
   (Machine.start firstAtomic)
 
 -- The top's check reads the list of paths: without its last path, it is false.
-#guard !walkTop firstAtomic ({} : Env).unordered (realizedTest firstAtomic) raceFreeEnd
-  firstAtomicFrontier.dropLast 16 [] (Machine.start firstAtomic)
+#guard !walkTop firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd
+  firstAtomicFrontier.dropLast 16 [] () (Machine.start firstAtomic)
 
 end OwnFixture

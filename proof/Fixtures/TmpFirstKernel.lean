@@ -1,5 +1,5 @@
 import Lean
-import Whitefoot.OverlapCase
+import Whitefoot.FirstCaseProof.WalkTest
 open Lean Meta Elab in
 def hwm : IO String := do
   let s ← IO.FS.readFile "/proc/self/status"
@@ -28,11 +28,19 @@ elab "#ksteps " label:str f:ident a:num b:num : command => Command.liftTermElabM
   for i in [a.getNat : b.getNat + 1] do
     kernelTime s!"{label.getString} {i}" (mkApp e (mkRawNatLit i))
 open Kernel
-def tag : Outcome SourcePt → Nat
-  | .outOfFuel m => 1 + m.strands.length
-  | .ended _ _ => 1000
-  | .stopped _ _ => 2000
-def ov (n : Nat) : Nat := tag (runFrom overlapCaseCode ({} : Env) n (Machine.start overlapCaseCode))
-def fc (n : Nat) : Nat := tag (runFrom firstCaseCode ({} : Env) n (Machine.start firstCaseCode))
-#ksteps "overlap" ov 1 30
-#ksteps "first" fc 1 40
+def top : Bool := walkTop firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase firstCaseEndsWell
+  firstCaseFrontier firstCaseSplit [] 0 (Machine.start firstCaseCode)
+def realizedOnly (k : Nat) : Bool :=
+  walkSlice firstCaseCode ({} : Env).unordered firstCaseRealized (fun _ _ => ()) (fun _ _ => true) 22 ()
+    (Machine.start firstCaseCode) firstCaseFrontier (k * 16) 16
+def checkedOnly (k : Nat) : Bool :=
+  walkSlice firstCaseCode ({} : Env).unordered (checked firstCaseCode) (fun _ _ => ()) (fun _ _ => true) 22 ()
+    (Machine.start firstCaseCode) firstCaseFrontier (k * 16) 16
+def endsOnly (k : Nat) : Bool :=
+  walkSlice firstCaseCode ({} : Env).unordered (fun _ => true) firstCasePhase firstCaseEndsWell 22 0
+    (Machine.start firstCaseCode) firstCaseFrontier (k * 16) 16
+#ktime "top" top
+#ktime "checked only" checkedOnly 1
+#ktime "ends only" endsOnly 1
+#ktime "realized only" realizedOnly 1
+#ksteps "slice" firstCaseSlice 0 3

@@ -58,7 +58,7 @@ partial def go (d : Nat) (k : FactsCarry) (m : Machine SourcePt) : IO Unit := do
   let ms := nextMachines secondCaseCode ({} : Env).unordered m
   unless checked secondCaseCode m do IO.println s!"UNCHECKED second at {d}"
   if ms.isEmpty then
-    IO.println s!"COUNT second depth {d} finish={finish k m} ended={reprStr m.ended} stops={(stopsOf secondCaseCode ({} : Env) m).length}"
+    IO.println s!"COUNT second depth {d} finish={finish k m} ended={decide (m.ended = some (.owned (exitStatusValue 0)))} stops={(stopsOf secondCaseCode ({} : Env) m).length}"
   else for m' in ms do go (d + 1) { advance secondCaseSym { k with problems := [] } m' with prev := m' } m'
 #eval go 0 start (Machine.start secondCaseCode)
 end SecondCaseWalk

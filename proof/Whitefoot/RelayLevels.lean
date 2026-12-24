@@ -25,7 +25,7 @@ def relayNode (m : Machine SourcePt) : Bool :=
   envFree relayCode m && childKeptAt relayCode m
 
 /-- The number of levels of the relay case. -/
-def relayLevelCount : Nat := 46
+def relayLevelCount : Nat := 54
 
 theorem relay_levels :
     levels relayCode ({} : Env).unordered relayNode
