@@ -37,19 +37,28 @@ private theorem parts_within {g : Ty → Owned → List ObjId} (each : ∀ t v, 
     exact parts_get ps i w found o (each u w o here)
   · cases here
 
-private theorem keyed_within {g : Owned → List ObjId} (each : ∀ v, ∀ o ∈ g v, o ∈ v.handles) :
-    ∀ s : Sparse, ∀ o ∈ Sparse.walk g s, o ∈ s.handles
-  | .nil, _, mem => by simp [Sparse.walk] at mem
-  | .cell _ ps tail, o, mem => by
-    cases ps with
-    | nil =>
-      simp only [Sparse.walk, List.nil_append] at mem
-      simp only [Sparse.handles, List.mem_append]
-      exact .inr (keyed_within each tail o mem)
-    | full v r | vacant r =>
-      simp only [Sparse.walk, List.mem_append] at mem
-      simp only [Sparse.handles, List.mem_append]
-      exact mem.imp (each _ o) (keyed_within each tail o)
+private theorem cells_within {g : Owned → List ObjId} (each : ∀ v, ∀ o ∈ g v, o ∈ v.handles) :
+    ∀ (s : Sparse) (start : Nat), ∀ c ∈ s.cells start,
+      ∀ o ∈ (match c.2 with
+        | .nil => []
+        | _ => g (.agg false 1 c.2)), o ∈ s.handles
+  | .nil, _, _, mem => by simp [Sparse.cells] at mem
+  | .cell gap ps tail, start, c, mem => by
+    intro o here
+    simp only [Sparse.handles, List.mem_append]
+    simp only [Sparse.cells, List.mem_cons] at mem
+    rcases mem with rfl | mem
+    · cases ps with
+      | nil => cases here
+      | full v r | vacant r => exact .inl (each _ o here)
+    · exact .inr (cells_within each tail _ c mem o here)
+
+private theorem keyed_within {g : Owned → List ObjId} (order : EntryOrder)
+    (each : ∀ v, ∀ o ∈ g v, o ∈ v.handles) (s : Sparse) : ∀ o ∈ Sparse.walk order g s, o ∈ s.handles := by
+  intro o mem
+  unfold Sparse.walk at mem
+  obtain ⟨c, found, here⟩ := List.mem_flatMap.mp mem
+  exact cells_within each s 0 c ((order.perm _).mem_iff.mp found) o here
 
 /-- A walk lists only handles its value holds, whatever the value's shape. -/
 private theorem walk_within (n : Nat) : ∀ (t : Ty) (v : Owned), ∀ o ∈ walkF tc n t v, o ∈ v.handles := by
@@ -72,7 +81,7 @@ private theorem walk_within (n : Nat) : ∀ (t : Ty) (v : Owned), ∀ o ∈ walk
         simp only [elem] at mem
         split at mem
         · simpa only [Parts.handles, Owned.handles, List.nil_append, List.append_nil]
-            using keyed_within (ih e) _ o mem
+            using keyed_within tc.entryOrder (ih e) _ o mem
         · obtain ⟨i, _, here⟩ := List.mem_flatMap.mp mem
           split at here
           · rename_i w found
