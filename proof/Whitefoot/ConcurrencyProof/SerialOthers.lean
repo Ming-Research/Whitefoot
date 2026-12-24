@@ -139,7 +139,7 @@ theorem others_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : Lev
       ∃ m', stepAt c (env.below L) m (src.under L n) = some m' ∧ LevelRelated c env T L m' n' := by
   have all : Everywhere (P := P) c (env.below (L + 1)) J T := everywhere faithful _
   have reach := pair.outside.reaches
-  have live := running_of_stepAt step
+  have live := ReadyArrivalsProof.running_of_stepAt step
   obtain ⟨y, look, active, idle⟩ := stepping all reach step host
   obtain ⟨context, joins⟩ : y.member = false ∧ ∀ ids cells next, y.mode ≠ .joining ids cells next := by
     cases src with
@@ -283,7 +283,7 @@ theorem terminate_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : 
   have all : Everywhere (P := P) c (env.below (L + 1)) J T := everywhere faithful _
   have allM : Everywhere (P := P) c (env.below L) J T := everywhere faithful _
   have reach := pair.outside.reaches
-  have live := running_of_stepAt step
+  have live := ReadyArrivalsProof.running_of_stepAt step
   have shared := pair.related.1
   have liveM : m.ended = none := shared.ended.1.trans live
   have room : m.exhausted (env.below L) = false := by
