@@ -192,7 +192,7 @@ def Description.answers (d : Description) (q : Query Ty) : Bool :=
     pr := fun
       | .ltLen .. => true
       | _ => false
-    resolve := fun c => (c.steps.mapM step).map fun ss => ⟨c.root, ss⟩
+    resolve := fun c => (c.steps.mapM step).map fun ss => .path ⟨c.root, ss⟩
     opened := [] }
   (node.withRow boundary).pr q
 

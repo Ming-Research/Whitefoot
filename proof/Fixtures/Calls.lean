@@ -91,9 +91,9 @@ theorem returnsHeld_retAll {P : Type} (rs : List Held) : ReturnsHeld rs (retAll 
   · next vs heq => unfold retAll; rw [heq]
   · next heq => exact ⟨whyReturnRef, by unfold retAll; rw [heq], notL6_returnRef⟩
 
-/-- The fixture's types. `record` is a record every step of which is supplied
-and selects another such record, the type of the probes' reference
-parameters, whose rows name steps of every kind. -/
+/-- The fixture's types. `record` is a record that supplies every step but
+an unknown descendant, each of which selects another such record, the type of
+the probes' reference parameters, whose rows name steps of every kind. -/
 inductive FTy where
   | u8
   | u64
@@ -123,10 +123,11 @@ instance : TypeSys FTy where
     match t with
     | .result o e => some (o, e)
     | _ => none
-  step t _ :=
-    match t with
-    | .record => some .record
-    | _ => none
+  step t s :=
+    match t, s with
+    | _, .below _ _ => none
+    | .record, _ => some .record
+    | _, _ => none
 
 /-- A fixture contract clause: the places it reads through reference
 parameters. -/
@@ -171,7 +172,8 @@ def symIx (n : String) : Sym := .at (nameIx n)
 
 /-- A step as place resolution gives it [REF-1] over the fixture's types:
 names read by their place in `pathNames`, and every position stepping from a
-`u64` storage. -/
+`u64` storage. The unknown descendant of a summary is no step of a resolved
+place; `locOf` never asks for one. -/
 def stepOf : RStep → StepR FTy
   | .field f => .field (nameIx f)
   | .payload v f => .payload (nameIx v) (nameIx f)
@@ -180,6 +182,16 @@ def stepOf : RStep → StepR FTy
   | .page k => .page .u64 (symIx k)
   | .index i => .index .u64 (symIx i)
   | .range lo hi => .range .u64 (symIx lo) (symIx hi)
+  | .below _ _ => .deref
+
+/-- A path as place resolution gives it [REF-1]: a path whose steps hold no
+unknown descendant is the exact path, and one that holds one is the summary
+with the steps before it as its known prefix and those after it as its
+suffix. -/
+def locOf (p : CodePath) : Loc FTy :=
+  match p.steps.span (!·.isBelow) with
+  | (anchor, .below h x :: suffix) => .cover ⟨p.root, anchor.map stepOf⟩ (h, x) (suffix.map stepOf) false
+  | (steps, _) => .path ⟨p.root, steps.map stepOf⟩
 
 /-- What OWN-7's judgment reads at a call whose state proves the pairs of
 position values `facts` distinct, in a function whose atomic statements bind
@@ -190,7 +202,7 @@ def overlapAt (facts : List (String × String)) (opened : List String := []) : O
     match q with
     | .ne a b => facts.any fun (x, y) => symIx x == a && symIx y == b
     | _ => false
-  resolve p := some ⟨p.root, p.steps.map stepOf⟩
+  resolve p := some (locOf p)
   opened := opened
 
 /-- A row entry. -/

@@ -241,3 +241,8 @@ import Fixtures.StartedCalls
 import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
+import Fixtures.TwoViews
+import Fixtures.ViewsAgree
+import Fixtures.ViewsCases
+import Fixtures.ViewsRefused
+import Fixtures.ViewsGuards
