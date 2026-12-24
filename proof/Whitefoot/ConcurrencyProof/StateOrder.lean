@@ -52,6 +52,7 @@ theorem direct_from_creation (made : a.kind = .create o) (same : a.strand = e.st
   simp only at made same
   subst made same
   cases bk <;> simp_all [directE, Event.shared]
+  rcases h with h | h <;> simp [h]
 
 /-- What the creation of an object happens before, the next event of the trace
 is or happens before, where the creation's strand made it. -/
@@ -330,7 +331,13 @@ theorem InStatement.no_release (history : History m n o) (h : InStatement n o t 
     · rename_i s p origin eq
       cases Option.some.inj eq
       cases access
-      obtain ⟨o', clean, last⟩ := Option.any_eq_true.mp release
+      cases clean : n.cleanupObject? p with
+      | none =>
+        rw [clean] at release
+        cases release
+      | some o' => ?_
+      rw [clean] at release
+      have last := eq_of_beq (show (_ == _) = true from release)
       have here : o' = o := by
         unfold Machine.cleanupObject? at clean
         simp only at root
@@ -339,7 +346,7 @@ theorem InStatement.no_release (history : History m n o) (h : InStatement n o t 
         split at clean <;> cases clean
         rfl
       subst here
-      have found := List.mem_of_find?_eq_some (eq_of_beq last)
+      have found := List.mem_of_find?_eq_some last
       rw [List.mem_reverse] at found
       obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp found
       rw [List.getElem?_take] at hk
