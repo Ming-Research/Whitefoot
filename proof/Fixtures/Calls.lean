@@ -423,19 +423,6 @@ def calleesOf (fs : List (String × Boundary FTy Clause)) : Prog FTy Clause :=
 #guard (callCheck (calleesOf [("helper",
     bnd [refP "frame", refP "other"] [ent .writes "frame" [.field "items"], ent .writes "other" [.field "items"]])])
   measureCaller (overlapAt []) 0 { callee := "helper", args := [par "first", par "first"] }).isSome
--- Temporary (#1841): `act(p, q)` writes `p.left` and `q` and ensures a fact of `p^.right`.
-def actRight (param : String) : FootRead := ⟨param, [.plain (.field "right")]⟩
-def actB : Boundary FTy Clause :=
-  { bnd [refP "p", refP "q"] [ent .writes "p" [.field "left"], ent .writes "q" []] with ensures := [⟨[actRight "p"]⟩] }
-def outerB (r e : Bool) : Boundary FTy Clause :=
-  { bnd [refP "p", refP "q"] [ent .writes "p" [.field "left"], ent .writes "q" []]
-      (reqs := if r then [⟨[actRight "p"]⟩] else []) with
-    ensures := if e then [⟨[actRight "p"]⟩] else [] }
-def outerCall (r e : Bool) : Bool :=
-  (callCheck (calleesOf [("act", actB)]) (outerB r e) (overlapAt []) 0
-    { callee := "act", args := [par "p", par "q"] }).isNone
-#eval (outerCall false false, outerCall true false, outerCall false true)
-#guard !outerCall false false && outerCall true false && outerCall false true
 -- EFF-5 clause 1 and STATE-6, no conformance case: two reference parameters
 -- whose entries in the enclosing row are both reads may be one referent, so a
 -- helper that writes through one beside a read of the other is refused.
