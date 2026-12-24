@@ -627,8 +627,7 @@ private theorem siteRow_ends {c : SiteCode} (formed : SitesFormed c) {s : Source
     rw [(siteMember_call eq).1]
     exact entry_placed hs hp
 
-private theorem memberCallRow_ends {c : SiteCode} (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) {s : SourceSite} {pt : SourcePt} (hs : s ∈ c.sites)
+private theorem memberCallRow_ends {c : SiteCode} (formed : SitesFormed c) {s : SourceSite} {pt : SourcePt} (hs : s ∈ c.sites)
     (fnEq : s.fn = pt.fn) (hp : pt.pos ∈ s.positions) (caller : ActId) :
     RowEnds (Control.Settled c.Placed) Fine (memberCallRow c.base.params c.base.source pt caller) := by
   obtain ⟨_, f, fn, entries⟩ := formed s hs
@@ -666,7 +665,7 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
       have at_ := List.find?_some site
       simp only [called, Option.isSome_some, ↓reduceIte, Bool.and_eq_true, beq_iff_eq,
         List.contains_iff_mem] at at_
-      exact memberCallRow_ends formed texts hs at_.1 at_.2.2 caller
+      exact memberCallRow_ends formed hs at_.1 at_.2.2 caller
     | none =>
       by_cases phase : pt.phase = memberReturnPhase
       · simp only [SiteCode.rowAt, site, called, phase, beq_self_eq_true, ↓reduceIte]

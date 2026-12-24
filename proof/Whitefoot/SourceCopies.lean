@@ -573,7 +573,7 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
     | exact finishRet
     | exact finishBegin rfl
     | exact plain_edge hf rd noNames
-    | exact plain_edge hf rd (scoped (SourceNames.boundIn hc _ _))
+    | exact plain_edge hf rd (scopeNames (SourceNames.boundIn hc _ _))
     | exact finishExit noEnds (released hf rd (by assumption))
     | exact finishExit noEnds (rd.release _ _ _ (pointScope_plain hf _ _))
     | exact finishJoinOne (by place_plain)
