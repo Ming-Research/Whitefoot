@@ -195,6 +195,11 @@ fn holds_in_the_run(name: &str, source: &[u8]) -> Vec<Untaken> {
     edges
 }
 
+/// Whether `edges` has the edge of `condition` at `truth`.
+fn decides(edges: &[Untaken], condition: &str, truth: bool) -> bool {
+    edges.iter().any(|edge| edge.condition == condition && edge.truth == truth)
+}
+
 fn case(id: &str) -> Vec<u8> {
     std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/cases/{id}.wf")))
         .unwrap_or_else(|_| panic!("{id} reads"))
@@ -253,7 +258,7 @@ fn a_page_length_after_an_append_is_the_runs() {
 }
 "#;
     let edges = holds_in_the_run("a page after an append", source);
-    println!("{edges:#?}");
+    assert!(decides(&edges, "captured^.len != 1_u64", true), "{edges:#?}");
 }
 
 /// [REF-4, STATE-2] a segment's length and that of a reference to it after
@@ -264,7 +269,7 @@ fn a_segment_length_after_an_element_write_is_the_runs() {
         "op4-pos-segment-place-measure-and-element",
         &case("op4-pos-segment-place-measure-and-element"),
     );
-    println!("{edges:#?}");
+    assert!(decides(&edges, "slot < borrowed^.len", false), "{edges:#?}");
 }
 
 /// [STATE-1, STATE-4] a value only one earlier branch computed, or read
@@ -322,8 +327,8 @@ fn amounts(from: &Held, first: Bool, second: Bool) -> code: u8 reads(from) {
         set low = 1_u64;
       }
       Full(amount: n) => {
-        if n <= 5_u64 {
-          set low = n;
+        if n^ <= 5_u64 {
+          set low = n^;
         }
       }
     }
@@ -335,11 +340,11 @@ fn amounts(from: &Held, first: Bool, second: Bool) -> code: u8 reads(from) {
     }
     Full(amount: n) => {
       if second {
-        if n <= 7_u64 {
-          set high = n;
+        if n^ <= 7_u64 {
+          set high = n^;
         }
-      } else if n <= 9_u64 {
-        set high = n +wrap 1_u64;
+      } else if n^ <= 9_u64 {
+        set high = n^ +wrap 1_u64;
       }
     }
   }
@@ -389,6 +394,5 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let edges = holds_in_the_run("a value one branch computed", source);
-    println!("{edges:#?}");
+    holds_in_the_run("a value one branch computed", source);
 }
