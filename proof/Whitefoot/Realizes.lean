@@ -3809,7 +3809,7 @@ structure ContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCell
 
 /-- At machine `m` a row that begins a statement does so where no frame of its
 strand names state, and a row of a frame passed a state of its caller's
-reaches no state through a statement of its own (`rowOutsideState`)
+reaches that state through no statement of its own (`rowOutsideState`)
 [SHARE-2, WAIT-1]. -/
 def OutsideState {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))

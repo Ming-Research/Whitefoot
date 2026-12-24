@@ -10793,11 +10793,12 @@ whole run before the other.
   every machine the execution reaches, the later ones too, so a proof about
   `m` had to assume what was still to be proved.
 - **Where it is read.** Five proofs read it, each at its own machine, by
-  `Realized.Reached.statementsLive` (`ConsumeKeeps.lean`, `EntryKeySets.lean`,
+  `Realized.ReachedWith.statementsLive` (`ConsumeKeeps.lean`, `EntryKeySets.lean`,
   `OpenStateShaped.lean`, `ExitHolding.lean`, `WaitingValid.lean`).
-- **Earlier and later machines.** `Realized.Reached.earlier` gives `Reached`
-  of a machine passed, and `Realized.Reached.invariant` is the induction over
-  a run whose step has `Reached` of both its machines. A later machine needs
+- **Earlier and later machines.** `Realized.ReachedWith.earlier` gives
+  `Reached` of a machine passed, and `Realized.ReachedWith.invariant` is the
+  induction over a run whose step has `Reached` of both its machines. Since
+  #1943 both hold of `ReachedWith` for any facts `K` of the machines passed. A later machine needs
   the fact of itself, so `Realized.StepFrom` carries it of the machine the
   step leads to (`Realized.StepFrom.next_reached`), and
   `HoldingChangesAreLabelled` takes `Reached` of that machine. A call's
@@ -15780,11 +15781,12 @@ bridge takes the table with the premise that it is the analysis's (`hins`).
 ### The walk as it is checked
 
 - `WalkSplit.lean` (`Whitefoot`) holds the generic split. `walkTop` walks a
-  machine to a depth as `walk` does with nothing carried, and at that depth
-  asks only that the path of successor indices that reached the machine be
+  machine to a depth as `walk` does, with the value the walk carries along
+  each path, and at that depth asks only that the path of successor indices that reached the machine be
   in a list. `walk_of_split_at` gives the whole walk from a true top and a
-  true walk (`walkAt`) of the machine each listed path names (`machineAt`),
-  with the steps left. `pathsAt` computes the paths at a depth; nothing rests
+  true walk (`walkAt`) of the machine each listed path names, with the steps
+  left. That walk starts from the value carried along the path (`carriedAt`
+  gives both). `pathsAt` computes the paths at a depth; nothing rests
   on it, since the top asks every path it meets to be listed.
 - `Fixtures/OwnershipAtomicRealizesWalk.lean` lists the 102 paths at depth 16
   (`firstAtomicFrontier`, computed natively by `lit%`) and defines the
@@ -16317,9 +16319,10 @@ chain of waiting calls all fit and run with no finding.
 `realizes_of_walk` took one list of types for each object and asked each begin
 to agree with all of them, so a program that creates two content types, or one
 object at a type that depends on the branch, had no instance. The walk now
-carries `Created` (`WalkRealizes.lean`): the machine before, the creations its
-path ran, and whether each begin so far was at the types the path created its
-object with. `CreatedAs` names a creation on some path to a machine, every path
+carries `Created` (`WalkRealizes.lean`), of two fields: `made`, the objects its
+path created with their types, those the next steps of the machine it is at
+create among them, and `ok`, whether each begin so far was at the types `made`
+gives its object. `CreatedAs` names a creation on some path to a machine, every path
 is a path of the walk, and the walk tests that path, so `beginType` follows
 without a claim that a machine determines its history. A walk split into
 subtrees hands each subtree its path's history (`WalkSplit.lean`).
