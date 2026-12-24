@@ -558,7 +558,7 @@ L12's `SerialMatchesInOrder` follows from seven statements: rows, calls and retu
 - rejected: an agent proposed the corrected statements and every proof in one item; the architect rejected it for the owner, because the corrections would wait for eight to fifteen thousand lines, by a guess, while the reordering proof was written against false statements.
 
 ### decision simulation-frees-the-end-order-of-frozen-and-word-handles
-In L12's rearrangement a frozen or word object's handles may end in any order and machines are compared with its cleanup done, whoever did it; a shared object's order and cleaner stay.
+In L12's rearrangement a frozen or word object's handles end in any order and machines compare after its cleanup, whoever did it; a shared object's keep their order but for members' exchanges.
 - replaced: keeping the order in which each object's handles end was on main; the architect changed it for the owner, because the member that cleans an object up when overlapped need not be the one that does in order.
 - rejected: an agent proposed making an object's cleanup a machine step of its own instead of the last holder's; the architect rejected it for the owner, because the machine's match to the specification and the merged frame, counting and determinism proofs would be partly redone.
 
