@@ -196,6 +196,9 @@ structure SrcCode (σ : StateSetting) where
   evaluate its arguments and what it is given. A start changes nothing the
   caller knows, so no point's state arises from it. -/
   starts : List (SPt × List (Act σ) × CallInfo σ) := []
+  /-- Each object a reachable point makes: the point, the acts that evaluate
+  the argument and the argument's value. -/
+  objects : List (SPt × List (Act σ) × String) := []
   /-- The local invariants before each function's first point. -/
   entryReads : List (String × List (ReadSite σ)) := []
   /-- The ends of the activations. No machine arrives at one, so `arrivals`
@@ -372,6 +375,7 @@ structure FnCode (σ : StateSetting) where
   joins : List (SourcePt × String) := []
   preds : List (SourcePt × List SourcePt) := []
   starts : List (SPt × List (Act σ) × CallInfo σ) := []
+  objects : List (SPt × List (Act σ) × String) := []
   entryReads : List (String × List (ReadSite σ)) := []
   exits : List (ExitPoint σ) := []
 
@@ -465,6 +469,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
       joins := (joined.filterMap (·.2.2)).map fun (q, j, _) => (q, j),
       preds := headerParts.map (·.2.2.2) ++ joined.map (·.2.1),
       starts := edges.filterMap fun e => e.start.map (SPt.of e.src, ·),
+      objects := edges.filterMap fun e => e.object.map (SPt.of e.src, ·),
       entryReads := [(f.name, localReads entryVs)],
       exits := exits.map (·.2) }
 
@@ -493,7 +498,7 @@ def srcCode {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
   let table := parts.flatMap (·.table)
   { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),
     joins := parts.flatMap (·.joins), predecessors := parts.flatMap (·.preds),
-    starts := parts.flatMap (·.starts),
+    starts := parts.flatMap (·.starts), objects := parts.flatMap (·.objects),
     entryReads := parts.flatMap (·.entryReads), exits := parts.flatMap (·.exits) }
 
 instance {σ : StateSetting} : SymCode (SrcCode σ) SPt σ where

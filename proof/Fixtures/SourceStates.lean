@@ -215,7 +215,10 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     refOf := refTy,
     stateOf := sharedState,
     headerInvariants := fun f q => headerInvs (relsOf f) q,
-    localInvariant := fun f pos => localInv (relsOf f) pos }
+    localInvariant := fun f pos => localInv (relsOf f) pos,
+    rowReading := fun st r args =>
+      if (rowKeyParts r).1 == "array_filled" then some .always
+      else (readOccurrence kernelTy? st r args).map (.occurrence (Inventory.of []) []) }
 
 /-- The symbolic code of a source, its functions read by `fnInfos`. -/
 def srcCode (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) : SrcCode (sourceStateSettingOf d) :=

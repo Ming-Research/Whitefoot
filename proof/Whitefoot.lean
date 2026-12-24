@@ -244,6 +244,7 @@ import Whitefoot.SecondCase
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance
+import Whitefoot.StateJudgments
 import Whitefoot.SecondCaseBodies
 import Whitefoot.SecondCaseStatements
 import Whitefoot.SecondCaseProof.Parses
@@ -1085,7 +1086,8 @@ is read by the rows in `SecondCase.lean`, by part L8's symbolic code in
 and as chapter 7's bodies in `SecondCaseBodies.lean`. The bodies give the
 indexed accesses for chapter 8's OP-4 judgment. Part L8's states answer
 the questions at each node (`StateAnswers.lean`). `StateAcceptance.lean`
-checks requirements at chapter 9's calls. `SecondCaseStatements.lean`
+checks requirements at chapter 9's calls, and `StateJudgments.lean` every
+other obligation the states decide. `SecondCaseStatements.lean`
 combines the judgments and states what the three readings are to meet.
 `SecondCaseProof/Parses.lean` proves the parses with and without the
 requirement. `SecondCaseProof/Acceptance.lean` proves that the program

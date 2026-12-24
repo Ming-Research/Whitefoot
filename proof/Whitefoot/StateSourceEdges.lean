@@ -86,6 +86,9 @@ structure SymEdge (σ : StateSetting) where
   /-- The call the edge starts [WAIT-3]: the acts that evaluate its
   arguments, and what it is given. -/
   start : Option (List (Act σ) × CallInfo σ) := none
+  /-- The object the edge makes [SHARE-1]: the acts that evaluate the argument
+  of the prelude function that makes it, and the argument's value. -/
+  object : Option (List (Act σ) × String) := none
   /-- Where the row ends the activation, what it returns. Such an edge goes to
   no point of the machine, and `dst` is its source. -/
   exit : Option SymExit := none
@@ -344,7 +347,8 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     match objectOf prm src e with
     | some (_, [a]) =>
       match atomActs rd (nm "argument") fuel a, rd.exprTy e with
-      | some (acts, _), some ty => edge 0 q (acts ++ [.own name ty] ++ after) none [(name, holder)]
+      | some (acts, v), some ty =>
+        (edge 0 q (acts ++ [.own name ty] ++ after) none [(name, holder)]).map ({ · with object := some (acts, v) })
       | _, _ => []
     | _ => []
   -- The start of the call `e`, whose row evaluates its arguments. The

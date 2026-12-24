@@ -147,25 +147,32 @@ def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt
       st.actsFormed before && info.argumentsFormed here && writesRecorded c p here info
     if formed then none else some (p, info.callee)
 
+/-- The state with a binding of its own for the value `v`, and the term that
+reads it, the literal itself for a literal: a derivation reads a relation by
+the names in scope. The binding's root and version are named after `root` and
+`ver`, the root apart from every root the state's nodes read, so no node's
+content reads the place of a root that has none. Only a judgment sees it. -/
+def State.bindOperand (st : State σ) (root ver v : String) : State σ × Term :=
+  match st.termOf v with
+  | .name x =>
+    let r := st.unused root (st.names.map (·.1) ++ st.nodeRoots)
+    (st.declare r r x (st.unused ver [r]), .name r)
+  | literal => (st, literal)
+
 /-- The caller's view and the terms substituted at the call [REL-3, REL-6].
 `State.valuesFor` reads binding names. Give each nonliteral a fresh binding
 to its evaluated value, so a later argument can change the original root
 without changing that value. For a reference this preserves the captured
 path and reads its target at the version just before the call. Each
-binding's root is named apart from the roots the state's nodes read, as the
-exit's view names its roots (`exitView`), so no node's content reads the
-place of a root that has none. Only the requirement check sees these
-bindings. -/
+binding's root is named apart from the roots the state's nodes read
+(`State.bindOperand`), as the exit's view names its roots (`exitView`). -/
 def callArgView (st : State σ) (info : CallInfo σ) : State σ × List Term :=
   info.contract.params.foldr (fun x (acc : State σ × List Term) =>
     let (view, args) := acc
-    let actual := info.values.lookup x <|> info.refs.lookup x
-    match actual.map st.termOf with
-    | some (.name v) =>
-      let root := view.unused ("call argument " ++ x) (view.names.map (·.1) ++ view.nodeRoots)
-      let ver := view.unused ("call version " ++ x) [root]
-      (view.declare root root v ver, .name root :: args)
-    | some literal => (view, literal :: args)
+    match info.values.lookup x <|> info.refs.lookup x with
+    | some v =>
+      let (view, arg) := view.bindOperand ("call argument " ++ x) ("call version " ++ x) v
+      (view, arg :: args)
     | none => (view, .name ("%unpassed " ++ x) :: args)) (st, [])
 
 /-- The callee's signature as its caller reads it: a parameter is a reference

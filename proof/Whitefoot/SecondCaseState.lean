@@ -342,6 +342,9 @@ def secondCaseStateParams (src : Source) : SourceStateParams secondCaseStateSett
   stateOf := fun _ => none
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  rowReading st r args :=
+    if (rowKeyParts r).1 == "array_filled" then some .always
+    else (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
 /-- Part L8's symbolic code of a source under the rows' parameters: the
 program's, or a variant's the fixtures and statements compare it with. -/
