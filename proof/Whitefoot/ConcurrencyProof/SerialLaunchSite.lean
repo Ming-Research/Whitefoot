@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.SerialLevels
+import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ConcurrencyProof.JoinSegments
 import Whitefoot.ConcurrencyProof.JoinChildSources
 
@@ -762,8 +763,8 @@ private theorem inPlaceRoots (facts : MemberFacts c env J V den T b.start) (w : 
     subst eq
     obtain ⟨ok, _⟩ := cellHeld facts w (List.mem_of_getElem? hc)
     exact (variedCopy head hc).trans (keptGet w (FrameStep.defined_root ok)).symm
-  have form : (newSite b).inPlace z s = { back with roots :=
-      back.roots.filter (fun x => !isCopy b x.1 && !own x.1) ++
+  have form : (newSite b).inPlace z s = { back with
+    roots := back.roots.filter (fun x => !isCopy b x.1 && !own x.1) ++
         (variedStart b).store.roots.filter fun x => own x.1 && !isCopy b x.1 } := by
     unfold LevelSite.inPlace
     rfl
@@ -874,9 +875,8 @@ theorem newSite_lower (facts : MemberFacts c env J V den T b.start) (w : Began c
           parent := by
         rw [after, mode, pending, holding, stack]
         simp only [List.map_nil, List.isEmpty_nil, ↓reduceIte]
-        exact congr (congrArg (fun mode pending => ({ tick b.starter with
-          frames := column (childFrame b.frame.origin) (b.before.counts b.frame.origin).started
-            b.entries ++ { b.frame with point := b.next } :: fs, mode, pending } : Strand P)) run) owes
+        rw [run, owes]
+        rfl
       exact congrArg (fun p => some (({ r with store := (newSite b).inPlace z r.store } :
         Machine P).setStrand p)) record
   obtain ⟨v, lower, roots, acts⟩ := shape
