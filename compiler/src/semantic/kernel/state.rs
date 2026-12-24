@@ -74,6 +74,15 @@ use crate::semantic::place_graph::{PlaceGraph, PlaceId};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StateFailure(pub(crate) String);
 
+/// Where a walk of the fact sources found the facts contradictory: the joins
+/// that leave an arm out [STATE-4], and the points whose operation row is
+/// silent [OP-17].
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Contradicted {
+    joins: HashSet<usize>,
+    points: HashSet<Point>,
+}
+
 /// A point of a function: before instruction `index` of `block`, or before
 /// its terminator where `index` is the block's length.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -204,6 +213,12 @@ pub(crate) struct State<'f> {
     /// The joins a value that selects among their arms was formed for, which
     /// an arm left out afterwards does not change.
     selected: HashSet<usize>,
+    /// Where the walk under way found the facts contradictory with no branch
+    /// split [`State::note_contradictory`].
+    silent: HashSet<Point>,
+    /// Where a walk with every fact this state may hold found them
+    /// contradictory: fewer facts are contradictory nowhere else.
+    contradicted: Option<Rc<Contradicted>>,
     /// How many arms were left out after such a value was formed.
     #[cfg(test)]
     pub(crate) left_out_late: usize,
@@ -282,6 +297,8 @@ impl<'f> State<'f> {
             iteration_names: None,
             left_out: HashMap::new(),
             selected: HashSet::new(),
+            silent: HashSet::new(),
+            contradicted: None,
             #[cfg(test)]
             left_out_late: 0,
             truths: HashMap::new(),
@@ -692,6 +709,31 @@ impl<'f> State<'f> {
 
     pub(crate) fn keep_truth(&mut self, value: ValueId, stated: Rc<Stated>) {
         self.truths.insert(value, stated);
+    }
+
+    /// Notes that the facts at `point` are contradictory with no branch split.
+    pub(crate) fn note_contradictory(&mut self, point: Point) {
+        self.silent.insert(point);
+    }
+
+    /// Where the walk that went over this state found its facts contradictory.
+    pub(crate) fn contradicted(&self) -> Contradicted {
+        Contradicted {
+            joins: self.left_out.keys().copied().collect(),
+            points: self.silent.clone(),
+        }
+    }
+
+    /// Asks from here on only where `known` says whether the facts are
+    /// contradictory: this state holds no fact the walk that found `known`
+    /// did not.
+    pub(crate) fn contradictory_only_in(&mut self, known: Rc<Contradicted>) {
+        self.contradicted = Some(known);
+    }
+
+    /// Whether the facts at `point` may be contradictory with no branch split.
+    pub(crate) fn may_be_contradictory(&self, point: Point) -> bool {
+        self.contradicted.as_ref().is_none_or(|known| known.points.contains(&point))
     }
 
     /// Notes that the fact sources publish into this state, before any of

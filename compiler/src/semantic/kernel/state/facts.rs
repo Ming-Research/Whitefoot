@@ -561,7 +561,9 @@ impl State<'_> {
     /// Finds the arms the join at `block` leaves out, given the facts each
     /// ends with [STATE-4], asked again only where those changed.
     fn leave_out(&mut self, block: usize, arms: &[Vec<Fact>]) -> Result<(), StateFailure> {
-        if self.cache.bounds.get(&block).is_some_and(|computed| computed.inputs == arms) {
+        if self.cache.bounds.get(&block).is_some_and(|computed| computed.inputs == arms)
+            || self.contradicted.as_ref().is_some_and(|known| !known.joins.contains(&block))
+        {
             return Ok(());
         }
         let (contradictory, work) = derive::join::contradictory_inputs(self, block_id(block)?, arms)?;

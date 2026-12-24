@@ -27,6 +27,7 @@
 //! adjacent statements that both name: that statement's accesses are every
 //! iteration's, and the other statement reads the last one's.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use super::super::derive::{self, Outcome};
@@ -47,8 +48,8 @@ use crate::semantic::place_graph::{self, Judge, PlaceGraph, Position};
 
 /// The permissions of one function of `program`.
 ///
-/// What excludes a member and what no fact decides is found in a state no
-/// source has added to. What is left is judged over the state of the fact
+/// What excludes a member and which accesses surely meet is found first, in a
+/// state no source has added to. What is left is judged over the state of the fact
 /// sources, each member alone (`layers`); where that state fails, none of it
 /// is granted.
 pub(crate) fn permissions(
@@ -60,7 +61,8 @@ pub(crate) fn permissions(
     let mut state = State::new(form, body.function.id, program.callees, program.types)?;
     let tree = Tree::new(form, &body.function, &state);
     let mut permissions = Permissions::default();
-    let mut layers = Layers::new(program, body, &tree);
+    let contradicted = OnceCell::new();
+    let mut layers = Layers::new(program, body, &tree, &contradicted);
     for (first, second) in tree.adjacent() {
         let (Some(first_node), Some(second_node)) = (tree.node(first), tree.node(second)) else {
             return Err(StateFailure(format!(
@@ -93,7 +95,7 @@ pub(crate) fn permissions(
         let Some(node) = tree.node(region) else {
             return Err(StateFailure(format!("the counted loop of region {} has no node", region.0)));
         };
-        let Some((verdict, cells)) = iterations(&tree, &mut state, region, summaries)? else {
+        let Some((verdict, cells)) = iterations(&tree, &mut state, region, summaries, Decide::Surely)? else {
             continue;
         };
         let points = tree.iteration(region);
@@ -132,6 +134,7 @@ pub(super) fn iterations(
     state: &mut State<'_>,
     region: IrRegionId,
     summaries: &mut Summaries<'_, '_>,
+    decide: Decide<'_>,
 ) -> Result<Option<(Verdict, Vec<Cell>)>, StateFailure> {
     let Iterations::Counted(counted) = state.counted_loop(region)? else {
         return Ok(None);
@@ -142,12 +145,13 @@ pub(super) fn iterations(
     let tags = accumulating(state, &[(points.as_slice(), member.as_slice())], Some(summaries))?;
     let cells = cells(tree, &member, &own, &tags);
     let members = Members::Iterations(&counted);
-    let judged = pairs(state, tree, counted.entry, members, &own, (&member, &member), (&tags, Decide::Standard))?;
+    let judged = pairs(state, tree, counted.entry, members, &own, (&member, &member), (&tags, decide))?;
     Ok(Some((judged.verdict, cells)))
 }
 
 /// The accesses of two statements, the first before the second in a block,
-/// judged with the facts `facts` names [PAR-1].
+/// judged with the facts `facts` names [PAR-1]: with those before the first
+/// alone, whether they surely meet.
 pub(super) fn statements(
     tree: &Tree<'_>,
     state: &mut State<'_>,
@@ -176,7 +180,11 @@ pub(super) fn statements(
         .flat_map(|region| state.loop_headers(regions[region.index()].blocks.clone()))
         .collect::<Vec<_>>();
     let pair = Members::Statements { loops: &loops, facts };
-    Ok(pairs(state, tree, at, pair, &HashSet::new(), (&members[0], &members[1]), (&tags, Decide::Standard))?.verdict)
+    let decide = match facts {
+        Facts::BeforeFirst => Decide::Surely,
+        Facts::AtEach => Decide::Standard,
+    };
+    Ok(pairs(state, tree, at, pair, &HashSet::new(), (&members[0], &members[1]), (&tags, decide))?.verdict)
 }
 
 /// Each access of each instruction at `points`, in order.
@@ -316,6 +324,9 @@ pub(super) enum Decide<'a> {
     /// By the one derivation with the facts of the steps of a separation
     /// certificate holding as well [PRF-1].
     WithSteps(&'a [Fact]),
+    /// By the one derivation over the facts connected to the condition, which
+    /// says only whether it holds: a pair it does not refute is left open.
+    Surely,
     /// By the basis alone [DER-3]: a pair it does not decide is left open.
     Basis,
 }
@@ -513,6 +524,9 @@ impl Pairing<'_, '_, '_> {
         };
         let outcome = match self.decide {
             Decide::Standard => Some(derive::meeting(self.state, self.at, counted, reached, posed)?.0),
+            Decide::Surely => {
+                derive::surely_meeting(self.state, self.at, counted, reached, posed)?.then_some(Outcome::Refuted)
+            }
             Decide::WithSteps(steps) => Some(derive::meeting_with(self.state, self.at, counted, reached, steps, posed)?.0),
             Decide::Basis => derive::meeting_basis(self.state, self.at, counted, reached, posed)?.then_some(Outcome::Proved),
         };

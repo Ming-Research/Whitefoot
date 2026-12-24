@@ -26,13 +26,15 @@
 //! crossing pair is judged last, beside every layer permitted around it and
 //! inside its statements, and gives way to all of them.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use super::super::sources::Unsupported;
-use super::super::state::{State, StateFailure};
+use super::super::state::{Contradicted, State, StateFailure};
 use super::accumulate::Summaries;
 use super::alone::{Alone, Cut, Judged, Layer, Loop, Pause, Start, Walked, copied};
-use super::judge::{self, Facts};
+use super::judge::{self, Decide, Facts};
 use super::members::Tree;
 use super::{Apart, Body, Overlapping, Permissions, Program, Resting, Verdict, apart};
 use crate::NodePath;
@@ -117,9 +119,14 @@ pub(super) struct Layers<'a, 'f> {
 }
 
 impl<'a, 'f> Layers<'a, 'f> {
-    pub(super) fn new(program: &'a Program<'f>, body: &'f Body, tree: &'a Tree<'f>) -> Self {
+    pub(super) fn new(
+        program: &'a Program<'f>,
+        body: &'f Body,
+        tree: &'a Tree<'f>,
+        contradicted: &'a OnceCell<Rc<Contradicted>>,
+    ) -> Self {
         Self {
-            alone: Alone { program, body, tree },
+            alone: Alone { program, body, tree, contradicted },
             items: Vec::new(),
             pairs: Vec::new(),
             loops: Vec::new(),
@@ -598,7 +605,7 @@ impl<'a, 'f> Layers<'a, 'f> {
                 Ok(self.uncertified(counted.region, verdict))
             }
             Layer::Loop(counted) => {
-                let verdict = judge::iterations(tree, judged.state, counted.region, summaries)?;
+                let verdict = judge::iterations(tree, judged.state, counted.region, summaries, Decide::Standard)?;
                 Ok(match verdict {
                     Some((Verdict::NotGranted(overlapping), _)) => Some(self.overlaps(counted.region, Some(overlapping))),
                     _ => None,
@@ -723,7 +730,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             let verdict = if certified {
                 Verdict::Granted
             } else {
-                judge::iterations(tree, judged.state, region, summaries)?.map_or(Verdict::Granted, |(verdict, _)| verdict)
+                judge::iterations(tree, judged.state, region, summaries, Decide::Standard)?.map_or(Verdict::Granted, |(verdict, _)| verdict)
             };
             let verdict = match verdict {
                 Verdict::Granted if owes => match alone.obligation(judged, tree.body(region), &[])? {

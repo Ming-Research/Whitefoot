@@ -19,16 +19,22 @@
 //! of what is around it stands there, so nothing a member before establishes
 //! was ever a fact of the copy, nor chose a value in it.
 //!
+//! A copy holds no fact that the walk of the whole function in order does not,
+//! so where that walk found the facts not contradictory no walk of a member
+//! asks again, however many layers are around it.
+//!
 //! An obligation of a member that cannot be judged is not proved, so its
 //! layer has no permission.
 
+use std::cell::OnceCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use super::super::derive::{Outcome, Shortcuts};
 use super::super::sources::derivation::One;
 use super::super::sources::obligations::{self, DraftKind, RecordKind};
 use super::super::sources::{self, Context, Slot, Unsupported, Vacuity, Walk};
-use super::super::state::{Point, State, StateFailure};
+use super::super::state::{Contradicted, Point, State, StateFailure};
 use super::judge;
 use super::members::{Extent, Tree};
 use super::{Body, Program, Resting, Sourced};
@@ -122,6 +128,9 @@ pub(super) struct Alone<'a, 'f> {
     pub(super) program: &'a Program<'f>,
     pub(super) body: &'f Body,
     pub(super) tree: &'a Tree<'f>,
+    /// Where the walk of the whole function in order found the facts
+    /// contradictory, once a state is asked for.
+    pub(super) contradicted: &'a OnceCell<Rc<Contradicted>>,
 }
 
 impl<'f> Alone<'_, 'f> {
@@ -131,11 +140,33 @@ impl<'f> Alone<'_, 'f> {
 
     /// A state no walk went over.
     pub(super) fn fresh(&self) -> Result<Start<'f>, StateFailure> {
+        let mut state = self.unwalked()?;
+        let known = match self.contradicted.get() {
+            Some(known) => Rc::clone(known),
+            None => {
+                let found = self.in_order()?;
+                Rc::clone(self.contradicted.get_or_init(|| Rc::new(found)))
+            }
+        };
+        state.contradictory_only_in(known);
+        Ok(Start { state, unformed: Vec::new() })
+    }
+
+    fn unwalked(&self) -> Result<State<'f>, StateFailure> {
         let body = self.body;
-        Ok(Start {
-            state: State::new(&body.form, body.function.id, self.program.callees, self.program.types)?,
-            unformed: Vec::new(),
-        })
+        State::new(&body.form, body.function.id, self.program.callees, self.program.types)
+    }
+
+    /// Walks the whole function in order, for where its facts are
+    /// contradictory.
+    fn in_order(&self) -> Result<Contradicted, StateFailure> {
+        let mut state = self.unwalked()?;
+        let context = self.context_of(sources::Alone::default());
+        if let Some(extent) = self.tree.whole(&state) {
+            let mut walk = Walk::partial(&mut state, &context);
+            go_over(&mut walk, &mut state, &mut One::new(Shortcuts::On), (&extent, &[]), &mut |_, _, _| Ok(()))?;
+        }
+        Ok(state.contradicted())
     }
 
     /// What the walk of `walked` reads.
