@@ -157,7 +157,7 @@ theorem claims (h : Since b l m) (xs : List Access) : Since b l (m.noteClaims xs
 
 theorem emit (h : Since b l m) (y : StrandId) (fine : ∀ k ∈ ks, Fine k) : Since b l (m.emit y ks) := by
   obtain ⟨es, tr, some_, head, quiet⟩ := h.events
-  refine ⟨(Guards.emit_record _ _ _).trans h.record, es ++ ks.map (event y (m.originOf y)), ?_, ?_, ?_, ?_⟩
+  refine ⟨(Guards.Log.emit_record _ _ _).trans h.record, es ++ ks.map (event y (m.originOf y)), ?_, ?_, ?_, ?_⟩
   · rw [emit_trace h.record, tr, List.append_assoc]
   · exact fun hb none => some_ hb (List.append_eq_nil_iff.mp none).1
   · intro e he
@@ -180,7 +180,7 @@ theorem emit (h : Since b l m) (y : StrandId) (fine : ∀ k ∈ ks, Fine k) : Si
 theorem later (h : Since True l m) (y : StrandId) (quiet : ∀ k ∈ ks, k.endsLife = false) :
     Since True l (m.emit y ks) := by
   obtain ⟨es, tr, some_, head, old⟩ := h.events
-  refine ⟨(Guards.emit_record _ _ _).trans h.record, es ++ ks.map (event y (m.originOf y)), ?_, ?_, ?_, ?_⟩
+  refine ⟨(Guards.Log.emit_record _ _ _).trans h.record, es ++ ks.map (event y (m.originOf y)), ?_, ?_, ?_, ?_⟩
   · rw [emit_trace h.record, tr, List.append_assoc]
   · exact fun hb none => some_ hb (List.append_eq_nil_iff.mp none).1
   · intro e he
@@ -196,7 +196,7 @@ theorem later (h : Since True l m) (y : StrandId) (quiet : ∀ k ∈ ks, k.endsL
 theorem first (h : Since b l m) (y : StrandId) (nonempty : ks ≠ []) (fine : ∀ k ∈ ks, Fine k) :
     Since True l (m.emit y ks) := by
   obtain ⟨es, tr, _, head, quiet⟩ := (h.emit y fine).events
-  refine ⟨(Guards.emit_record _ _ _).trans h.record, es, tr, fun _ none => ?_, head, quiet⟩
+  refine ⟨(Guards.Log.emit_record _ _ _).trans h.record, es, tr, fun _ none => ?_, head, quiet⟩
   obtain ⟨es', tr', _⟩ := h.events
   rw [emit_trace h.record, tr', none, List.append_assoc] at tr
   have empty := List.append_cancel_left tr
@@ -441,7 +441,7 @@ theorem life_plain {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pend
     have k := (isRoot_kind root).2
     simp [Machine.unshared, look, k] at shared
   have one := emit_trace (m := m.setObj o { ob with live := false }) rec y [.endOfLife o r.isSome]
-  have recM := (Guards.emit_record (m.setObj o { ob with live := false }) y [.endOfLife o r.isSome]).trans
+  have recM := (Guards.Log.emit_record (m.setObj o { ob with live := false }) y [.endOfLife o r.isSome]).trans
     (show (m.setObj o { ob with live := false }).record = true from rec)
   generalize (m.setObj o { ob with live := false }).emit y [.endOfLife o r.isSome] = M at ok one recM
   generalize (m.setObj o { ob with live := false }).originOf y = g at one
@@ -691,7 +691,8 @@ theorem stepped_queue [Code C P] {c : C} {env : Env} {s : StrandId} (step : step
   have id : x.id = s := StepWalk.found_id here
   rw [stepStrand_pending going here live room owes] at raw
   obtain ⟨X, ps, idX, queue, free, mem, all⟩ :=
-    owed_queue (x := x) (next_other here live head owes) (List.mem_of_find?_eq_some here) rfl raw
+    owed_queue (x := x) (st := { x with pending := rest, steps := x.steps + 1 }) (next_other here live head owes)
+      (List.mem_of_find?_eq_some here) rfl raw
   subst id
   exact ⟨X, ps, idX, queue, free, mem, all⟩
 
