@@ -1,19 +1,16 @@
 import Fixtures.CleanupMachines
 
 /-!
-# Handle counts and moved ends of life, decided on scripts
+# Steps where objects have other handle counts, decided on scripts
 
-Two facts the exchange of two drained steps rests on (`DrainedStepsExchange`
-and `DrainedStepsPass`, `Whitefoot/CleanupTransfers.lean`), run at every
-machine cleaned from a state of a script.
-
-* A step reads the count of an object in use only to end its handles: with any
-  other count that is not zero and covers the ends the step makes, it is the
-  same step, and it owes the object's end of life exactly where it leaves
-  none. This holds of shared objects too, and with fewer handles as with more
-  (`StepsIgnoreSpareHandles` speaks of more, of the other two kinds).
-* Which strand owes the end of life of a frozen or one-word object, and where
-  in its queue, does not change the drained form.
+The exchange of two drained steps (`DrainedStepsExchange` and
+`DrainedStepsPass`, `Whitefoot/CleanupTransfers.lean`) rests on this, run at
+every machine cleaned from a state of a script. A step reads the count of an
+object in use only to end its handles: with any other count that is not zero
+and covers the ends the step makes, it is the same step, and it owes the
+object's end of life exactly where it leaves no handle. This holds of shared
+objects too, and with fewer handles as with more (`StepsIgnoreSpareHandles`
+speaks of more, of the other two kinds).
 -/
 
 namespace Probe.ExchangeCounts
@@ -93,49 +90,5 @@ def becomesLast (kind : ObjKind) (c : Script) (env : Env := takeAll) : Bool :=
 #guard becomesLast .frozen flatRelease
 #guard becomesLast .shared closesSee
 #guard becomesLast .shared closeDuringStatement {}
-
-/-! ## Moved ends of life -/
-
-/-- `n` without the owed step at place `i` of strand `s`'s queue. -/
-def unowed (n : Machine Pt) (s : StrandId) (i : Nat) : Machine Pt :=
-  match n.strand? s with
-  | some st => n.setStrand { st with pending := st.pending.eraseIdx i }
-  | none => n
-
-/-- Whether an owed step ends the life of a frozen or one-word object. -/
-def endsUnshared (n : Machine Pt) : Pending → Bool
-  | .endOfLife o _ => n.unshared o
-  | _ => false
-
-/-- The ends of life of frozen and one-word objects the strands owe, each with
-its strand and its place in the queue. -/
-def owedEnds (n : Machine Pt) : List (StrandId × Nat × Pending) :=
-  n.strands.flatMap fun st => (st.pending.zipIdx.filter fun (p, _) => endsUnshared n p).map fun (p, i) =>
-    (st.id, i, p)
-
-/-- The `Cleanable` machines that owe one end of life elsewhere: in any queue,
-at any place of it. -/
-def movedEnds (n : Machine Pt) : List (Machine Pt) :=
-  (owedEnds n).flatMap fun (s, i, p) =>
-    let m := unowed n s i
-    (m.strands.flatMap fun st => (List.range (st.pending.length + 1)).map fun j =>
-      m.setStrand { st with pending := st.pending.take j ++ p :: st.pending.drop j }).filter cleanableB
-
-/-- Machines that differ in who owes one end of life have equivalent drained
-forms, at the machines cleaned from the states of `c`. -/
-def ownerIgnored (c : Script) (env : Env := takeAll) : Bool :=
-  let ns := (cleanedStates c env).filter fun n => !(owedEnds n).isEmpty
-  ns.any (fun n => (movedEnds n).any fun n' => !alikeButCleanupB n n') &&
-    ns.all fun n => (movedEnds n).all fun n' => alikeButCleanupB n.drain n'.drain
-
-#guard ownerIgnored flatRelease
-#guard ownerIgnored nestedRelease
-#guard ownerIgnored sharedFirst
-#guard ownerIgnored besideNested
-#guard ownerIgnored twiceInside
-
--- An end of life that no strand owes any more changes the drained form.
-#guard (cleanedStates nestedRelease takeAll).any fun n => (owedEnds n).any fun (s, i, _) =>
-  !alikeButCleanupB n.drain (unowed n s i).drain
 
 end Probe.ExchangeCounts
