@@ -9,10 +9,10 @@ each other, and `Whitefoot/Concurrency.lean` the two premises on handles of
 shared objects. Each has a form here or in `Whitefoot/PremiseForms.lean`, and
 `#guard`s run it at every state that has not ended of every execution of a
 script with every order open, one state of each class of `Machine.Alike`. A
-script whose clauses are read meets `CleanupPremises`. The last section shows
-each condition of the exchange needed: a comparison that sees who cleaned up,
-an exchange with the last end of a shared object's handles, and a race each
-make the form false.
+script whose clauses are read meets `CleanupPremises`. The section on what the
+exchange needs shows the form false under a comparison that sees who cleaned up,
+where the last end of a shared object's handles exchanges, where a claim
+exchanges with a read of another part of its word, and of a script with a race.
 -/
 
 namespace Probe.DrainedSteps
@@ -239,6 +239,8 @@ Each script with members takes its site. -/
 #guard cleanupTransfersHold hostAfter takeAll
 #guard cleanupTransfersHold besideFlat takeAll
 #guard cleanupTransfersHold besideNested takeAll
+#guard cleanupTransfersHold cutBeforeFirst takeAll
+#guard cleanupTransfersHold cutBeforeJoin takeAll
 #guard cleanupTransfersHold cutInCleanup takeAll
 #guard cleanupTransfersHold cutBeside takeAll
 #guard cleanupTransfersHold sharesInside takeAll
@@ -255,6 +257,19 @@ Each script with members takes its site. -/
 #guard cleanupTransfersHold twoClaims {}
 #guard cleanupTransfersHold (guardOnWord true) {}
 #guard cleanupTransfersHold lateRelease takeAll
+#guard cleanupTransfersHold lateBesideState takeAll
+-- The other scripts of `ConcurrencyLemmas.lean`, most without an object.
+#guard cleanupTransfersHold localWrite takeAll
+#guard cleanupTransfersHold reduction takeAll
+#guard cleanupTransfersHold nestedAccumulation takeAll
+#guard cleanupTransfersHold siteInStatement takeAll
+#guard cleanupTransfersHold stuckMember takeAll
+#guard cleanupTransfersHold twoHosts { secondFirstCovered with overlap := fun _ _ => true }
+#guard cleanupTransfersHold hostAccumulate accumulateCovered
+#guard cleanupTransfersHold hostBetween betweenCovered
+#guard cleanupTransfersHold consumer {}
+#guard cleanupTransfersHold closeInStatement {}
+#guard cleanupTransfersHold bindingJoin {}
 
 /-- Two steps that both end a handle of one object. -/
 def bothEnd (a b : DrainedLabel) : Bool :=
@@ -353,8 +368,11 @@ def exchangeOver (ok : DrainedLabel → DrainedLabel → Bool) (alike : Machine 
 #guard !exchangeOver (mayExchangeB false) alikeButCleanupB closeDuringStatement {}
 -- A read of a frozen root that nothing orders before the release: the last
 -- end and the read are independent, and the read is not defined after the
--- drain. Of the premises the script fails that of races.
+-- drain. The script fails two premises, that of races and that a read of a
+-- frozen root follows one of a live handle (`RowsStayLocalIn`), so it does not
+-- show which of the two the exchange needs.
 #guard (openStates racyRead {}).any fun m => races m.trace
+#guard (openStates racyRead {}).any fun m => !rowsStayLocalAt racyRead (Env.unordered {}) m
 #guard !exchangeOver (mayExchangeB true) alikeButCleanupB racyRead {}
 
 /-- The root releases the last handle of a shared object, whose walk names no

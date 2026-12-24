@@ -191,6 +191,13 @@ def firstOnly : List (List String) := [[renderOwned (u8 7), renderOwned (u8 0)]]
     faithfulButHandlesB (oneSite noAccess) closesSee closesEnv m
 #guard everyFinal closesSee closesEnv.unordered.inOrder fun m => m.ended.isSome && hostArgs m != firstOnly
 #guard !handlesHoldB closesSee closesEnv
+-- Piece 2 by itself fails there: no serial execution comes to that history.
+-- Where the context closes both handles first, it holds of the same script.
+#guard everyFinal closesSee closesEnv fun m => (reorderingsAt closesSee closesEnv m 40).isEmpty
+#guard
+  let env := { closesEnv with inputs := { closesEnv.inputs with
+    handleEndOrder := fun o => if o == inner then [[0], [2]] else if o == outer then [[0], [1]] else [] } }
+  everyFinal closesSee env fun m => m.ended.isSome && !(reorderingsAt closesSee env m 40).isEmpty
 
 /-! ## A machine in the middle of a cleanup (`TakenReordersToSerial`) -/
 
@@ -240,6 +247,31 @@ def blockedEnv : Env := endsBy [[1], [0]] [[9]] [] []
 -- owes a step; the pieces and `HostEffectsFollowSharedState` hold of this one.
 #guard everyFinal hostAfter blockedEnv fun m => !endsComparedB m
 #guard piecesHold pathJudges (oneSite noAccess) hostAfter blockedEnv
+
+/-! ## Late steps that change what `LateStepsLeave` keeps -/
+
+/-- The first member has no defined step and the second makes a host call,
+which is late. The root holds a shared object that no step touches. -/
+def lateBesideState : Script := ⟨[
+  [ fun a => .finish (.create .shared Owned.handles (u8 7) (v a "s") (0, 1)),
+    fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 2)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .read (v a "missing") fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.host "write" [] false (v a "y") [] (2, 1)),
+    fun _ => .finish (.ret []) ] ]⟩
+
+def lateHost : Env := endsBy [] [] [[1]] []
+
+#guard piecesHold pathJudges (oneSite noAccess) lateBesideState lateHost
+-- Piece 3 holds of the late steps taken. It refuses late steps that change the
+-- state of the object, and a host event after the serial part that is of the
+-- root's origin.
+#guard everyFinal lateBesideState lateHost fun m =>
+  let rs := reorderingsAt lateBesideState lateHost m 40
+  !rs.isEmpty && rs.all fun (_, _, m₁, _, m₂) =>
+    lateLeaveB m m₁ m₂ && !(history m₂.trace).isEmpty &&
+      !lateLeaveB m m₁ { m₂ with store := m₂.store.setRoot (.state inner) (some (.owned (u8 9))) } &&
+      !lateLeaveB m m₁ { m₂ with trace := m₂.trace.map fun e => if e.host then { e with origin := [] } else e }
 
 /-! ## An end by another strand while a site's members run
 

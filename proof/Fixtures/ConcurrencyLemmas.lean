@@ -740,17 +740,21 @@ def serialsMatched (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
   let serials := (pathsBy c env serialOk fuel (Machine.start c)).map (·.2)
   serials.any (fun m => noSerialStepB c env m m) && serials.all (serialMatchB c env ins)
 
-/-- Piece 2 (`TakenReordersToSerial`) at `m`, with pieces 1 (b) and 3 for
-the rearrangement it gives: some rearrangement whose environment reorders
-only taken members' places, whose serial schedule runs under that environment
-to the machine found, after whose serial part no strand that is not late has a
-step where `m` is final, and of which pieces 1 (b) and 3 hold. -/
-def piecesAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
-  (rearrangements c env m fuel).any fun (env', w₁, m₁, _, m₂) =>
+/-- The rearrangements that piece 2 (`TakenReordersToSerial`) admits at `m`:
+those whose environment reorders only taken members' places, whose serial
+schedule runs under that environment to the machine found, and after whose
+serial part no strand that is not late has a step where `m` is final. -/
+def reorderingsAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) :
+    List (Env × List StepSource × Machine P × List Event × Machine P) :=
+  (rearrangements c env m fuel).filter fun (env', w₁, m₁, _, _) =>
     reorderingB m env env' &&
       (afterSources c env' w₁).map (Probe.Determinism.same · m₁) == some true &&
-      (!Probe.Determinism.isFinal c env m || noSerialStepB c env' m₁ m₁) &&
-      lateLeaveB m m₁ m₂ && serialMatchB c env' (inOrderMachines c env' fuel) m₁
+      (!Probe.Determinism.isFinal c env m || noSerialStepB c env' m₁ m₁)
+
+/-- Piece 2 at `m`, with pieces 1 (b) and 3 for the rearrangement it gives. -/
+def piecesAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
+  (reorderingsAt c env m fuel).any fun (env', _, m₁, _, m₂) =>
+    lateLeaveB m m₁ m₂ && serialMatchB c env' (inOrderMachines c env' fuel) m₁
 
 /-- The conclusions of the three simulation statements at a final `m` of
 the permitted choice under `env`: an environment that reorders only taken

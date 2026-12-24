@@ -2223,10 +2223,13 @@ conditions on guards, activations and scopes (`StepLabel.Spares`) included. It
 also refuses a claim of a word beside any access of a part of that word, whose
 count of claims a guard's read records (`claimsOtherPart`).
 `StepLabel.Independent` lacks that condition here; #832 found it needed there
-too and adds it. A drained label shows no cleanup, so the exchange needs the
-premise that no execution in any order of effects has a race: a read that
-nothing orders before the release of a frozen root is independent of the last
-end by its label (`racyRead`).
+too and adds it. A drained label shows no cleanup, so a
+read that nothing orders before the release of a frozen root is independent of
+the last end by its label, and the two do not exchange (`racyRead`). The
+premises exclude such a read twice: no execution in any order of effects has a
+race, and a read of a frozen root follows one of a live handle
+(`RowsStayLocalIn`). `racyRead` fails both. No script yet shows that the
+exchange needs the absence of races beside the other premises.
 
 `proof/Fixtures/DrainedSteps.lean` decides the five statements at every state
 that has not ended of every execution of the scripts that meet
@@ -2307,8 +2310,8 @@ decides the whole on the scripts):
 | Neither begins a new lifetime of a binding whose scope the other ends | The same |
 | No guard read a binding of an activation in the other's `acts` | The test's reads are of its own frame (`RowsStayLocalIn`), and no other strand's step begins, ends, leaves, drops or joins that frame's activation (`FrameReach.kept`) |
 
-The scripts `closesSee`, `nestedStuck` and `racyRead` show the third row's and
-the second row's premises needed.
+The scripts `closesSee` and `nestedStuck` show the premise on shared handles in
+the third row needed. For the second row there is no such script.
 
 **How the three proofs may go** (inferred, no proof written).
 
