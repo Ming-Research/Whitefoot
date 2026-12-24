@@ -121,15 +121,19 @@ whatever the judgment says. -/
 def PermittedChoice {Q : Type} (J : Judges Q) (V : Views Q) (env : Env) : Prop :=
   ∀ o n, env.overlap o n = true → (V o n).permits J = true
 
--- spec PAR-1 22bad289df1a8404
+-- spec PAR-1 740f48ce4e640be2
 /-- The one derivation is sound: an obligation it proves holds of the places
 its places stand for, at any two distinct members of a site. Those are the
 places each of the two reaches when run alone from the launch (`Denotes`), so
 the facts a member itself establishes on the way to its access, and the
-conditions of its branches, hold of them [PAR-1]. A site inside a member
-executed overlapped is one of these sites, launched where the members before
-the enclosing one may not have run, so what is proved there rests on no fact
-one of them establishes [PAR-1]. Proved with the
+conditions of its branches, hold of them [PAR-1]. Where one member executed
+overlapped lies inside another, both sites are taken: the inner one is
+launched where the members before the enclosing one may not have run, and the
+enclosing one's accesses include those its inner members make where the
+members before them may not have run. The places of both are reached so, so
+what is proved at either rests on no fact of a member before one the access
+lies in [PAR-1]; `ObligationsSound` covers an inner member's accesses by
+each enclosing view. Proved with the
 relations of a certificate's steps, it is taken only at the site of a loop
 that carries the certificate, and only for the relations that loop's own
 step judgment gives its steps [PRF-1]. A filling whose step judgment is part
@@ -877,6 +881,7 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     ∀ next, ctl ≠ .atomicEnd next
 
 -- spec PAR-1 7c89a09ef20c9fc2
+-- spec PAR-1 740f48ce4e640be2
 -- spec PAR-2 002efe7ba637d7e3
 /-- The one derivation is sound for a member's obligations, at each site the
 execution under `env` reaching `m` passed: where it derives each obligation
@@ -884,7 +889,8 @@ of a member with no fact a member before it establishes [PAR-1], or of an
 iteration with no fact another iteration establishes [PAR-2], that member,
 executed alone with all orders open and overlapping nothing from the machine the site's step
 started it in, takes no step that is not defined and makes only program
-accesses its view covers. The obligations are the domains of the member's partial
+accesses its view, and that of each taken site around it, covers, whichever
+members before one of those have run. The obligations are the domains of the member's partial
 operations and its calls' requirements, derived from the facts of the state
 before the first member, which is that machine's, and those the member itself
 establishes, so none rests on a step of another member. It is a fact of the
@@ -1448,9 +1454,8 @@ allows. So members and other strands produce host effects interleaved in any
 way with an independent member, also while an earlier one has not completed
 or never completes, and the overlapped execution has no other observable
 after a member that does not reach its continuation: its starter never
-passes the site's join. The model reads [PAR-2]'s "observables" there as
-the state's, which the join publishes, and host effects as [HOST-1] orders
-them. -/
+passes the site's join. [PAR-2]'s state-place observables are the state the
+join publishes. -/
 def HostEffectsFollowSharedState : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (m : Machine P),
@@ -1471,10 +1476,11 @@ def UntouchedLate {P : Type} (m : Machine P) (o : ObjId) : Prop :=
   (∀ st ∈ m.strands, o ∉ st.holding) ∧ ¬ AfterIncomplete m o.1 ∧
     ∀ e ∈ m.trace.toList, e.kind = .handleEnd o → ¬ AfterIncomplete m e.origin
 
--- spec PAR-2 990e7d6da77b309f
+-- spec PAR-2 320dc70688834397
 /-- [PAR-2]: when one member of a taken site does not reach its continuation,
-the overlapped execution has the observables the in-order execution has
-before that point and none after it. A final execution of the permitted
+the overlapped execution has the state-place observables the in-order
+execution has before that point and none after it, and the host effects of
+the other members follow [HOST-1]. A final execution of the permitted
 choice whose inputs' orders name every ordered effect it took [EXEC-7], which
 the host has not terminated (`HostTerminated`), which ended or left no strand
 owing a step (an order may stop a member in a cleanup that in order another
@@ -1488,9 +1494,8 @@ starter never passes the site's join, so no later statement observes what
 later members wrote. Its history is the in-order one's merged with host
 effects `late` of origins after a member that has not completed, which the
 in-order execution never reaches, rearranged only as `HostOrderAdmits`
-allows: the model reads "observables" here as the state's, and host effects
-as [HOST-1] orders them, which lets an independent member's host effects
-come while an earlier member never completes. -/
+allows, since [HOST-1] lets an independent member's host effects come while
+an earlier member never completes. -/
 def NonCompletingIteration : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (m : Machine P),

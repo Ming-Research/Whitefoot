@@ -53,7 +53,7 @@ theorem CleanupPremises.defined (premises : CleanupPremises c env)
             | none => exact absurd value (root o ob found dead rfl)
             | some held =>
               have get : m.store.get? ⟨ob.kind.root o, []⟩ = some held := (Store.get?_root _ _).trans value
-              refine PendingStep.releaseRuns get (Store.put_root _ _ _) fun v eq o' => ?_
+              refine HandleCount.releaseRuns get (Store.put_root _ _ _) fun v eq o' => ?_
               subst eq
               exact PendingStep.walkBound (Reachability.reached reached).1.1 handles (premises.counted m reached) get
                 (Store.put_root _ _ _) (perm v get) o'

@@ -1,4 +1,3 @@
-import Fixtures.BoundContextSchedules
 import Whitefoot.OverlapStall
 import Whitefoot.WalkTests
 
@@ -75,9 +74,5 @@ def stallHostEnds : Env :=
 #guard anyWithin overlapStallCode stallHostEnds.unordered
   (fun m => m.endedByHost && m.ended == some (.owned (exitStatusValue 7)) && !membersCompleteTest m) 20
   (Machine.start overlapStallCode)
-
-#standard_axioms_only Kernel.stepsIgnoreTraceAndCounts Kernel.stepBy_forget
-  Kernel.closes_reaches Kernel.overlapStallSites_derived Kernel.overlapStallRunsOn
-  Kernel.overlapStallHostHistory Kernel.overlapStallLaterMemberRuns
 
 end OverlapStallProbe

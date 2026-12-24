@@ -85,8 +85,8 @@ theorem perDecl_eq (pr : Modules.Params) (l3 : L3Params) (q : Modules.Program) (
     (inv : Inventory) (nominals : List (ModId × FileId × DeclView)) (order : FileId → Nat) :
     (moduleChecks pr l3 q m inv nominals order).perDecl =
       (moduleDecls q m).flatMap fun x => declReports (NameScope.of pr l3 q m x.1 x.2) x.2 inv := by
-  unfold moduleChecks
-  dsimp only
+  unfold moduleChecks declReports
+  simp only [← declarationPlacements]
   generalize moduleDecls q m = ds
   induction ds with
   | nil => rfl

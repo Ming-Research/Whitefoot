@@ -189,9 +189,7 @@ def EvKind.useApart (e e' : EvKind) : Bool :=
 `StepLabel.Independent`, but steps that use one object may be so related
 where one of any two of their events that use it only adds or ends a handle
 (`EvKind.useApart`) and neither step ended the last handle of a shared
-one. Where one step claims a word, the other accesses no part of that word: a
-claim raises the count of claims of the whole word, which a guard's read of
-any part of it records [SHARE-3]. -/
+one. -/
 def DrainedLabel.MayExchange (x y : DrainedLabel) : Prop :=
   x.source.concerns ≠ y.source.concerns ∧
   (∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (a b : Access),
