@@ -122,7 +122,7 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
   have named {k : ObjKind} {i : ObjId} (h : k.root i = .state o) : k = .shared ∧ i = o := by
     cases k <;> simp [ObjKind.root] at h
     exact ⟨rfl, h⟩
-  obtain ⟨j, low, hj⟩ := index he
+  obtain ⟨j, low, hj⟩ := HandleOrder.step_index he
   rcases sources reach step with ⟨s, x, rfl, look, path⟩ | ⟨hs, owner, es, tr, each⟩
   · obtain ⟨before, here, seen, _, _⟩ := eventAt path low hj
     have mem := List.mem_of_find?_eq_some look
@@ -194,7 +194,7 @@ theorem objectUse (moves : HandlesMove) (reach : Reaches c env (Machine.start c)
     (step : stepAt c env u src = some n) (local' : RowsStayLocalIn c env n) (counted : HandlesCountedIn u)
     (counted' : HandlesCountedIn n) (all : All u) (he : e ∈ stepEvents u n) {b : Bool}
     (use : e.kind.objectUse = some (o, b)) : ObjectUse u n src o e.kind := by
-  obtain ⟨j, low, hj⟩ := index he
+  obtain ⟨j, low, hj⟩ := HandleOrder.step_index he
   have runs : u.ended = none := by
     cases h : u.ended with
     | none => rfl

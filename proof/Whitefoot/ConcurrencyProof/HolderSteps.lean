@@ -323,7 +323,7 @@ theorem sole_holder (reach : Reaches c env (Machine.start c) m) (step : stepAt c
     refine List.mem_map.mp ?_
     rw [kinds]
     exact List.mem_append_right _ (List.mem_append_right _ (HandleSteps.ofWrite_has _ _ _))
-  obtain ⟨l, lowl, hl⟩ := step_index (m := m) (n := n) (by rw [StepCounts.stepEvents_append tr]; exact hd)
+  obtain ⟨l, lowl, hl⟩ := step_index (m := m) (m' := n) (by rw [StepCounts.stepEvents_append tr]; exact hd)
   exact ⟨p, l, d, eq, h'.admitted, lowl, hl, kind⟩
 
 end
