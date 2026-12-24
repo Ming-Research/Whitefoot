@@ -186,23 +186,23 @@ fn the_outer_of_two_decided_conditions_is_reported() {
 /// two left, until one of those is excluded too.
 #[test]
 fn a_value_that_is_not_one_variant_is_decided_by_those_left() {
-    let probe = |requires: &str, before: &str, test: &str| {
+    let probe = |same: &str, before: &str, test: &str| {
         format!(
-            "enum Side {{\n  Left();\n  Right();\n}}\n\nenum Color {{\n  Red();\n  Green();\n  Blue();\n}}\n\nfn probe(s: Side, t: Side, c: Color, p: Bool, q: Bool) -> result: u64 pure contract {{\n  define sides = s == t;\n  define flags = p == q;\n  requires bnot({requires});\n}} {{\n  let left = Left();\n  let right = Right();\n  let red = Red();\n  let green = Green();\n  let blue = Blue();\n{before}  if {test} {{\n    return 1_u64;\n  }}\n  return 2_u64;\n}}\n"
+            "enum Side {{\n  Left();\n  Right();\n}}\n\nenum Color {{\n  Red();\n  Green();\n  Blue();\n}}\n\nfn probe(s: Side, t: Side, c: Color, p: Bool, q: Bool) -> result: u64 pure contract {{\n  define same = {same};\n  requires bnot(same);\n}} {{\n{before}  if {test} {{\n    return 1_u64;\n  }}\n  return 2_u64;\n}}\n"
         )
     };
-    let not_left = "  if s == left {\n    return 0_u64;\n  }\n";
-    let not_red = "  if c == red {\n    return 0_u64;\n  }\n";
-    let not_red_nor_blue = "  if c == red {\n    return 0_u64;\n  }\n  if c == blue {\n    return 0_u64;\n  }\n";
+    let not_left = "  let left = Left();\n  let right = Right();\n  let is_right = s == right;\n  if s == left {\n    return 0_u64;\n  }\n";
+    let not_red = "  let red = Red();\n  let green = Green();\n  if c == red {\n    return 0_u64;\n  }\n";
+    let not_red_nor_blue = "  let red = Red();\n  let green = Green();\n  let blue = Blue();\n  if c == red {\n    return 0_u64;\n  }\n  if c == blue {\n    return 0_u64;\n  }\n";
     assert_verdicts(&[
-        ("the other of two", probe("flags", not_left, "s == right"), Some(true)),
-        ("the other of two, as a member", probe("flags", not_left, "bor(q, s == right)"), Some(true)),
-        ("one of two left", probe("flags", not_red, "c == green"), None),
-        ("the last of three", probe("flags", not_red_nor_blue, "c == green"), Some(true)),
-        ("two values a contract negates the equality of", probe("sides", "", "s == t"), Some(false)),
-        ("two flags a contract negates the equality of", probe("flags", "", "p == q"), Some(false)),
-        ("a value of its own", probe("sides", "", "s == right"), None),
-        ("a flag of its own", probe("flags", "", "p"), None),
+        ("the other of two", probe("p == q", not_left, "s == right"), Some(true)),
+        ("the other of two, as a member", probe("p == q", not_left, "bor(q, is_right)"), Some(true)),
+        ("one of two left", probe("p == q", not_red, "c == green"), None),
+        ("the last of three", probe("p == q", not_red_nor_blue, "c == green"), Some(true)),
+        ("two values a contract negates the equality of", probe("s == t", "", "s == t"), Some(false)),
+        ("two flags a contract negates the equality of", probe("p == q", "", "p == q"), Some(false)),
+        ("a value of its own", probe("s == t", "  let right = Right();\n", "s == right"), None),
+        ("a flag of its own", probe("p == q", "", "p"), None),
     ]);
 }
 
@@ -210,16 +210,16 @@ fn a_value_that_is_not_one_variant_is_decided_by_those_left() {
 /// the `==`: the divisor is 1 on each side of 4 and is 0 only at 4.
 #[test]
 fn a_negated_equality_is_split_for_a_goal() {
-    let source = |requires: &str| {
+    let source = |define: &str, requires: &str| {
         format!(
-            "fn probe(x: u64) -> result: u64 pure contract {{\n  define same = x == 4_u64;\n  requires {requires};\n}} {{\n  let divisor = 0_u64;\n  if x < 4_u64 {{\n    set divisor = 1_u64;\n  }}\n  if x > 4_u64 {{\n    set divisor = 1_u64;\n  }}\n  return 10_u64 / divisor;\n}}\n{MAIN}"
+            "fn probe(x: u64) -> result: u64 pure contract {{\n{define}  requires {requires};\n}} {{\n  let divisor = 0_u64;\n  if x < 4_u64 {{\n    set divisor = 1_u64;\n  }}\n  if x > 4_u64 {{\n    set divisor = 1_u64;\n  }}\n  return 10_u64 / divisor;\n}}\n{MAIN}"
         )
     };
-    for requires in ["x != 4_u64", "bnot(same)"] {
-        if let Err(failure) = judge(&source(requires), RuleSet::Draft) {
+    for (define, requires) in [("", "x != 4_u64"), ("  define same = x == 4_u64;\n", "bnot(same)")] {
+        if let Err(failure) = judge(&source(define, requires), RuleSet::Draft) {
             panic!("{requires}: {failure}");
         }
     }
-    let failure = judge(&source("x <= 9_u64"), RuleSet::Draft).expect_err("the divisor is 0 at 4");
+    let failure = judge(&source("", "x <= 9_u64"), RuleSet::Draft).expect_err("the divisor is 0 at 4");
     assert_ne!(failure.rule_id(), Some("OP-5"), "{failure}");
 }
