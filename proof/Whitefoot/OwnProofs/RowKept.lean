@@ -1738,8 +1738,7 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
         dsimp only at hys
         subst hys
         obtain ⟨q, fits, rfl⟩ := fresh_measure hsel
-        simp only [RowEdit.parentFits, Bool.and_eq_true] at fits
-        obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp fits.1
+        obtain ⟨t, ht, _⟩ := any_witness fits
         have il : i = Layout.len := by simpa using il
         subst il
         have place : x.access.place = q.below [Layout.len] := by

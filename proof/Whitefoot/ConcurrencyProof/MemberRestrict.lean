@@ -752,6 +752,12 @@ theorem prefix_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Mac
   (((initial c).path start).current.path path).trace
 
 open MemberRestriction in
+/-- A machine keeps the members its execution began. -/
+theorem members_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
+    (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) : m.members ⊆ n.members :=
+  (((initial c).path start).current.path path).members
+
+open MemberRestriction in
 theorem memberFactsRestrict : MemberFactsRestrict := by
   intro C P Q _ c env J V den T m facts u path
   refine {
