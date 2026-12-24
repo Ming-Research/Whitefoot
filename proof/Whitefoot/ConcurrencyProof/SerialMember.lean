@@ -216,8 +216,9 @@ theorem goto_frames {p q : Strand P} (h : p.frames = q.frames) (next : P) :
     cases eq : r.frames <;> simp [eq]
   rw [each, each, h]
 
-/-- The starter a member that has not completed waits under is the site's. -/
-theorem waits_under (h : Lineage.State c env u u) (w : Waiter L o u st) (listed : x.id ∈ o.ids)
+/-- The starter a member that has not completed waits under is the site's, at
+any machine whose lineage is recorded. -/
+theorem starter_at (h : Lineage.State c env u u) (w : Waiter L o u st) (listed : x.id ∈ o.ids)
     (gx : u.strand? x.id = some x) (lx : x.completed = false) (taken : Lineage.Taken u x.id k) :
     ∃ b ids, Lineage.Waiting b u x st ids ∧ b.cells = o.site.cells := by
   obtain ⟨b, _, _, _, parent, ids, wait⟩ := h.launch x gx lx k taken
@@ -231,6 +232,12 @@ theorem waits_under (h : Lineage.State c env u u) (w : Waiter L o u st) (listed 
   rw [same, w.look] at found
   obtain rfl := Option.some.inj found
   exact ⟨b, ids, wait, (Mode.joining.inj (wait.mode.symm.trans w.mode)).2.1⟩
+
+/-- `starter_at` between the two machines of the comparison. -/
+theorem waits_under (h : Between c env J T L m n u os) (w : Waiter L o u st) (listed : x.id ∈ o.ids)
+    (gx : u.strand? x.id = some x) (lx : x.completed = false) (taken : Lineage.Taken u x.id k) :
+    ∃ b ids, Lineage.Waiting b u x st ids ∧ b.cells = o.site.cells :=
+  starter_at h.state w listed gx lx taken
 
 /-- An execution at the level `L + 1` stands at `n`, which has not ended, and
 `os` are its open sites. -/
@@ -306,7 +313,7 @@ theorem memberStands : MemberStands := by
   intro C P Q _ c env J T L m n os o x later y faithful run
   obtain ⟨st, k, h⟩ := runner faithful run
   have between := running_between faithful run
-  obtain ⟨b, ids, wait, cells⟩ := waits_under between.state h.waiter h.listed h.look h.live h.taken
+  obtain ⟨b, ids, wait, cells⟩ := waits_under between h.waiter h.listed h.look h.live h.taken
   obtain ⟨y', look, bare, agree⟩ := between.starter run.listed h.waiter h.known
   rw [h.waiter.id, run.starter] at look
   obtain rfl : y = y' := Option.some.inj look

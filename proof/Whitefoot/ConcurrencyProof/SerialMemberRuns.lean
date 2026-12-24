@@ -443,7 +443,7 @@ theorem split_list {f g : StrandId → Option (Strand P)} {z : StrandId}
           exact here ((named s w found).symm.trans ((congrArg Strand.id h.1).trans (named z x was)))
 
 theorem ids_nodup (h : Runner c env J T L n os o x st k) : o.ids.Nodup := by
-  obtain ⟨b, ids, wait, _⟩ := waits_under (state h) h.waiter h.listed h.look h.live h.taken
+  obtain ⟨b, ids, wait, _⟩ := starter_at (state h) h.waiter h.listed h.look h.live h.taken
   have up := ids_ascend h.stage.all h.stage.reach h.stage.live h.look h.live h.taken
     (by rw [wait.starter]; exact wait.lookup) h.waiter.mode
   refine List.Pairwise.imp ?_ up
