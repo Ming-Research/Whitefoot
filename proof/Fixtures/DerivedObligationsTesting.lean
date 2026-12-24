@@ -472,6 +472,104 @@ def lost : St := callContinuation stSetting w (call "setSecond" "q" [])
 
 end Calls
 
+/-! ## Calls and truth values in combination
+
+What a call keeps is kept in one arm of a join, after a second call, and by an
+operation table row passed a field [STATE-3]; and a truth value computed in the
+arms is an operand of a later row [DER-1 step 2]. -/
+
+namespace CallForms
+
+open Calls (w call)
+
+/-- `if m < 10 { bump(p: &w); }`. -/
+def inArm : St :=
+  let fork := (stateAtEntry stSetting (sig [("m", u64, false)])).applyAll
+    ([.lit "six" (u 6) u64, .lit "seven" (u 7) u64, .lit "zero" (u 0) u64,
+      .construct "v" 0 [(.field "lo", "six"), (.field "hi", "seven"), (.field "secret", "zero")] .pair,
+      .declare "w" "w" "v" "w0", .form "rw" "w" [] (.ref .pair) none] ++ small)
+  join stSetting "J" fork
+    [callContinuation stSetting (fork.applyAll [.branch "small" true "then"]) (call "bump" "p" []),
+     fork.applyAll [.branch "small" false "else"]]
+#guard derived inArm (.rel (eq (hi (n "w")) (lit 7)))
+#guard !derived inArm (.rel (eq (lo (n "w")) (lit 6)))
+
+def twice : St := callContinuation stSetting (callContinuation stSetting w (call "bump" "p" []))
+  { call "bump" "p" [ge (lo (deref "p")) (lit 5)] with result := "got2", site := "call2" }
+#guard derived twice (.rel (eq (hi (n "w")) (lit 7)))
+#guard derived twice (.rel (ge (lo (n "w")) (lit 5)))
+#guard !derived twice (.rel (ge (lo (n "w")) (lit 6)))
+
+/-- A setting with an operation table row `tick`, which writes what its one
+reference refers to. -/
+def ticks : StateSetting :=
+  { stSetting with
+    rowOp := fun f => if f == "tick" then some "tick" else none
+    rowWrites := fun f => if f == "tick" then [("p", { path := [] })] else []
+    rowStored := fun _ os => some (os.map (·.2), u 0) }
+/-- `tick(p: &w.lo);`, a row's call. -/
+def ticked : State ticks :=
+  let st : State ticks := (stateAtEntry ticks
+      { fn := "f", params := [], ctx := {}, contract := { params := [], result := "result", requires := [], ensures := [] } }).applyAll
+    [.lit "six" (u 6) u64, .lit "seven" (u 7) u64, .lit "zero" (u 0) u64,
+     .construct "v" 0 [(.field "lo", "six"), (.field "hi", "seven"), (.field "secret", "zero")] .pair,
+     .declare "w" "w" "v" "w0", .form "rl" "w" [.field "lo"] (.ref u64) none]
+  callContinuation ticks st
+    { callee := "tick", values := [], refs := [("p", "rl")], ctx := { params := [("p", .ref u64)], written := ["p"] },
+      contract := { params := ["p"], result := "result", requires := [], ensures := [] },
+      result := "got", resultTy := u64, site := "call" }
+#guard ticked.nodes.any fun k => match k.kind with | .ver (.stored ..) => true | _ => false
+#guard derived ticked (.rel (eq (hi (n "w")) (lit 7)))
+#guard !derived ticked (.rel (eq (lo (n "w")) (lit 7)))
+
+/-- `let d = !b;`, where each arm computed `b`, a comparison that holds. -/
+def negated : State TruthValues.cfg :=
+  let fork := (TruthValues.base [.rel (le (n "x") (lit 3))]).applyAll
+    [.lit "ten" (u 10) u64, .row "small" "<" ["vy", "ten"] T.bool]
+  let st := join TruthValues.cfg "J" fork
+    [fork.applyAll [.branch "small" true "then", .row "c1" "<" ["vx", "five"] T.bool, .declare "b" "b" "c1" "b1"],
+     fork.applyAll [.branch "small" false "else", .row "c2" "<" ["vx", "ten"] T.bool, .declare "b" "b" "c2" "b2"]]
+  st.applyAll [.read "vb" "b" [], .row "vd" "bnot" ["vb"] T.bool, .declare "d" "d" "vd" "d0"]
+#guard derived negated (.rel (.isV (n "d") false "False"))
+#guard !derived negated (.rel (.isV (n "d") false "True"))
+
+end CallForms
+
+/-! ## A reference joined twice
+
+`let r = if m < 10 { if k < 10 { &a } else { &b } } else { &e };` with `a <= 4`,
+`b <= 3` and `e <= 4`, and `x` is 1, 2 or 3 as `r` refers to `a`, `b` or `e`. On
+the edge where `x == 2`, both joins' inputs are known and `r` refers to `b`
+[STATE-3, DER-1 steps 2 and 4]. `z` is what each arm copies from the same
+place, a control with no reference. -/
+
+namespace JoinedTwice
+
+def fork : St := (stateAtEntry stSetting (sig [("m", u64, false), ("k", u64, false), ("a", u64, false),
+      ("b", u64, false), ("e", u64, false)]
+    [.rel (le (n "a") (lit 4)), .rel (le (n "b") (lit 3)), .rel (le (n "e") (lit 4))])).applyAll
+  (small ++ [.read "vk" "k" [], .row "inner" "<" ["vk", "ten"] T.bool, .lit "one" (u 1) u64, .lit "two" (u 2) u64,
+    .lit "three" (u 3) u64])
+def arm (from_ num : String) : List (Act stSetting) :=
+  [.form s!"r{from_}" from_ [] (.ref u64) none, .declare "r" "r" s!"r{from_}" s!"r at {from_}",
+   .read s!"v{from_}" from_ [], .declare "z" "z" s!"v{from_}" s!"z at {from_}", .declare "x" "x" num s!"x at {from_}"]
+def st : St :=
+  let yes := fork.applyAll [.branch "small" true "then"]
+  let both := join stSetting "K" yes
+    [yes.applyAll (.branch "inner" true "then2" :: arm "a" "one"), yes.applyAll (.branch "inner" false "else2" :: arm "b" "two")]
+  join stSetting "J" fork [both, fork.applyAll (.branch "small" false "else" :: arm "e" "three")]
+def seen : St := References.read (st.applyAll
+  [.read "vx" "x" [], .row "is2" "<" ["vx", "three"] T.bool, .branch "is2" true "if",
+   .row "is1" "<" ["vx", "two"] T.bool, .branch "is1" false "if2", .read "vz" "z" [], .declare "y" "y" "vz" "y0"])
+#guard derived (References.read st) (.rel (le (n "c") (lit 4)))
+#guard !derived (References.read st) (.rel (le (n "c") (lit 3)))
+#guard derived seen (.rel (eq (n "x") (lit 2)))
+#guard derived seen (.rel (le (n "y") (lit 3)))
+#guard derived seen (.rel (le (n "c") (lit 3)))
+#guard !derived seen (.rel (le (n "c") (lit 2)))
+
+end JoinedTwice
+
 /-! ## Combinations, with a constant -/
 
 namespace Combined
