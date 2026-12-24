@@ -128,6 +128,18 @@ static _Noreturn void wf_cmap_refuse(const char *reason) {
 #ifndef WF_CMAP_HOLD_CLOSED
 #define WF_CMAP_HOLD_CLOSED(u) ((void)0)
 #endif
+/* A test's own count of what a statement really waited: STARTED where its
+ * patience begins, PAUSED for the pauses made and for each retry, GAVE_UP
+ * where it has waited past its patience. */
+#ifndef WF_CMAP_STARTED
+#define WF_CMAP_STARTED(u) ((void)0)
+#endif
+#ifndef WF_CMAP_PAUSED
+#define WF_CMAP_PAUSED(pauses) ((void)0)
+#endif
+#ifndef WF_CMAP_GAVE_UP
+#define WF_CMAP_GAVE_UP(u) ((void)0)
+#endif
 /* And a writer about to help a move out of one of map's tables to its end. */
 #ifndef WF_CMAP_FINISHING
 #define WF_CMAP_FINISHING(map) ((void)0)
@@ -196,6 +208,7 @@ static inline unsigned wait_for_cell(unsigned *round) {
         pause_once();
     if (*round < 6)
         ++*round;
+    WF_CMAP_PAUSED(1u << shift);
     return 1u << shift;
 }
 
@@ -807,7 +820,11 @@ typedef struct attempt {
  * patience: 1 once the statement has waited past it. */
 static inline int impatient(attempt *a, uint64_t pauses) {
     a->waited += pauses;
-    return a->waited > a->patience;
+    WF_CMAP_PAUSED(pauses != 0);
+    if (a->waited <= a->patience)
+        return 0;
+    WF_CMAP_GAVE_UP(a->u);
+    return 1;
 }
 
 /* Waits until no reader of a cell its caller has locked is under way: none
@@ -816,9 +833,12 @@ static inline int impatient(attempt *a, uint64_t pauses) {
  * patience. Answers 1 with no reader left, and 0 past the patience. */
 static int wait_for_readers(attempt *a, cell *c) {
     unsigned round = 0;
-    while (atomic_load_explicit(&c->value, memory_order_seq_cst) >> READER_SHIFT)
-        if (impatient(a, back_off(&round)))
+    while (atomic_load_explicit(&c->value, memory_order_seq_cst) >> READER_SHIFT) {
+        unsigned pauses = back_off(&round);
+        WF_CMAP_PAUSED(pauses);
+        if (impatient(a, pauses))
             return 0;
+    }
     return 1;
 }
 
@@ -949,6 +969,7 @@ static int try_entry(attempt *a, table *t, cell *c, uint64_t k, const unsigned c
     if (!atomic_compare_exchange_weak_explicit(&c->key, &k, k | LOCKED, memory_order_seq_cst,
                                                memory_order_relaxed)) {
         a->waited += 1;
+        WF_CMAP_PAUSED(1);
         return -1;
     }
     if (atomic_load_explicit(&t->next, memory_order_seq_cst) != NULL) {
@@ -1290,6 +1311,7 @@ void *wf_cmap_lock_entry(wf_cmap_user *u, const unsigned char *key, uint64_t len
         entry->marked = NULL;
         if (!held && enter_keyed(u, &entry->marked, &entry->stage, frame))
             return NULL;
+        WF_CMAP_STARTED(u);
         attempt a = {u, NULL, 0, held ? UINT64_MAX : WF_CMAP_PATIENCE(u)};
         r = lock_entry(&a, tag, key, length, &c, &t);
         if (r == IMPATIENT) {
@@ -1496,6 +1518,7 @@ static void *access_existing_entry(wf_cmap_user *u, const unsigned char *key, ui
         entry->marked = NULL;
         if (!held && enter_keyed(u, &entry->marked, &entry->stage, frame))
             return NULL;
+        WF_CMAP_STARTED(u);
         attempt a = {u, NULL, 0, held ? UINT64_MAX : WF_CMAP_PATIENCE(u)};
         r = read_entry(&a, tag, key, length, &c, &t, exclusive);
         whole = r == IMPATIENT || (r == ABSENT && stable_absence && !held);
@@ -2426,6 +2449,7 @@ int wf_cmap_hold_take(wf_cmap_user *u, wf_cmap_holding *hold, void *frame) {
         } else if (!whole && hold->count != 0) {
             if (enter_keyed(u, &hold->user, &hold->stage, frame))
                 return 1;
+            WF_CMAP_STARTED(u);
             attempt a = {u, hold, 0, WF_CMAP_PATIENCE(u)};
             if (hold->read ? read_set(&a, hold) : lock_set(&a, hold)) {
                 /* Read once the hold keeps every other statement from
