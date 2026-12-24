@@ -2,6 +2,7 @@ import Fixtures.DeclaredPlaces
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
 import Whitefoot.StateAcceptance
+import Whitefoot.StateJudgments
 
 /-!
 # The order of the symbolic code of a loop whose body runs no statement
