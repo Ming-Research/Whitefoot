@@ -236,6 +236,12 @@ private def thereAndBack := program pairDecl (lines ([pair, "let x = &p.left;"] 
 #guard refused thereAndBack fun h =>
   { h with writes := h.writes.map fun (r, c) => (r, if r == binderName "p" [0] then { path := [.field "left"] } else c) }
 
+-- Summaries that still grow in the last round allowed: with no written step
+-- the bound leaves one round, and the program needs two.
+#guard (treeOf fields).any fun tree =>
+  let left := unsettled params (declaredParams tree none) (readSource tree)
+  left.isEmpty && !(unsettled params (declaredParams tree none) (readSource tree) fun _ => 0).isEmpty
+
 -- Another place below the same prefix, formed where the loop ends its body.
 #guard (treeOf fields).any fun tree =>
   let c := altered tree id fun

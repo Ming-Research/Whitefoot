@@ -87,7 +87,7 @@ def releasing (names : List String) : RowParams :=
 /-- What the setting's code of a tree is made from. `checkedTy` types an infix
 expression of a checked row, whose result is an enum the fixture's typing has
 no name for. -/
-private def stateParamsOf (tree : Tree) (checkedTy : Option Whitefoot.Ty) :
+def declaredParams (tree : Tree) (checkedTy : Option Whitefoot.Ty) :
     SourceStateParams (sourceStateSettingOf (typeDeclsOf tree)) :=
   let src := readSource tree
   let d := typeDeclsOf tree
@@ -99,7 +99,7 @@ private def stateParamsOf (tree : Tree) (checkedTy : Option Whitefoot.Ty) :
 /-- The setting's code of a tree. -/
 def symOf (tree : Tree) (checkedTy : Option Whitefoot.Ty := none) (prm : RowParams := params) :
     SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
-  Kernel.srcCode prm (stateParamsOf tree checkedTy) (readSource tree)
+  Kernel.srcCode prm (declaredParams tree checkedTy) (readSource tree)
 
 /-- The run's machines, from its start. -/
 def machines (code : SourceCode) : List (Machine SourcePt) :=
@@ -166,7 +166,7 @@ def problems (what text : String) (checkedTy : Option Whitefoot.Ty := none) (prm
 /-- A program's `codeProblems`. -/
 def unfinished (what text : String) (prm : RowParams := params) : List String :=
   (treeOf text).toList.flatMap fun tree =>
-    (unsettled prm (stateParamsOf tree none) (readSource tree) ++ codeProblems prm (readSource tree) (symOf tree none prm) srcDerives).map
+    (unsettled prm (declaredParams tree none) (readSource tree) ++ codeProblems prm (readSource tree) (symOf tree none prm) srcDerives).map
       (s!"{what}: " ++ ·)
 
 /-! ## The runs -/

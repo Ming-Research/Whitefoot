@@ -242,11 +242,13 @@ def summaryGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (S
         else some s!"{q.fn} at {q.pos}: the header does not describe an input's {r}"
 
 /-- The functions whose headers' summaries are still growing in the last round
-of the bound `FnCode.settle` states. -/
-def unsettled {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) : List String :=
+of the bound `FnCode.settle` states, for the number of written steps
+`bound` gives. -/
+def unsettled {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
+    (bound : SourceFn → Nat := stepBound) : List String :=
   src.fns.filterMap fun f =>
     let c := buildFn prm sp src f
-    if c.headers.all (·.2.holders.isEmpty) || (c.settle (stepBound f)).isSome then none
+    if c.headers.all (·.2.holders.isEmpty) || (c.settle (bound f)).isSome then none
     else some s!"{f.name}: its headers' summaries do not settle"
 
 instance : Hashable SourcePt := ⟨fun p => hash (SPt.of p)⟩
