@@ -1284,14 +1284,16 @@ reference value `ref`, whose targets the node `origin` stores: of the
 version the target's root holds now, along the target's path and the suffix.
 Below a run the path begins with an element's offset among those the
 reference to it captured. The read of the version must then be known for the whole
-of the place the run lies in, since that offset is not one of the place. Where the
+of the place the run lies in, since that offset is not one of the place. The version
+of a run parameter's root holds the run's own elements, so a path of one place
+in it begins with an element's offset too. Where the
 read is only of the measure `m` of one place, it is enough that the version
 is known for that measure. -/
 def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (origin : String) (target : RefTarget)
     (m : Option String := none) : Option RefRead := do
   let version ← st.rootVer target.root
   if target.capture == .plain then
-    guard target.projection.isNone
+    guard (target.projection.isNone || startsAtOffset (target.path ++ suffix))
     let path := target.path ++ suffix
     guard (st.isVer version && path.subscripts.all st.isVal &&
       (st.versionRead target.root path || m.any (st.measureKnown target.root path)))

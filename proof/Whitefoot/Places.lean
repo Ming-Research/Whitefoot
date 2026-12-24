@@ -124,11 +124,15 @@ structure RPlace (Ty : Type) where
 
 /-- A location a reference may name: a path, or the description `R.**` of
 [REF-1]'s loop-header summary, a known prefix `anchor` followed by an unknown
-descendant cover, with the identity of its current selected target and the
-finite suffix a checked projection retains below that target. -/
+descendant cover, with the identity of its current selected target, the
+finite suffix a checked projection retains below that target, and whether a
+location the cover stands for crossed a measure (`Loc.throughMeasure`): a
+summarized description retains every readonly restriction crossed at
+formation [REF-1], and the steps below its prefix are gone. -/
 inductive Loc (Ty : Type) where
   | path (p : RPlace Ty)
   | cover (anchor : RPlace Ty) (target : Nat × String) (suffix : List (StepR Ty))
+    (measured : Bool)
   deriving DecidableEq, Repr
 
 /-- What of a page a reference selects, as far as the filled window must reach
@@ -207,19 +211,32 @@ namespace Loc
 /-- The location's root. -/
 def root : Loc Ty → SRoot
   | .path p => p.root
-  | .cover a _ _ => a.root
+  | .cover a _ _ _ => a.root
 
 /-- The location with steps appended. -/
 def extend : Loc Ty → List (StepR Ty) → Loc Ty
   | .path p, s => .path (p.extend s)
-  | .cover a t suf, s => .cover a t (suf ++ s)
+  | .cover a t suf measured, s => .cover a t (suf ++ s) measured
 
 /-- The known prefix of the location: its path, or its anchor. -/
 def known : Loc Ty → RPlace Ty
   | .path p => p
-  | .cover a _ _ => a
+  | .cover a _ _ _ => a
 
 end Loc
+
+/-- Whether a step names a measure: a storage's descriptor word. -/
+def StepR.isMeasure : StepR Ty → Bool
+  | .measure _ => true
+  | _ => false
+
+-- spec REF-1 21d4358c077a9688
+/-- Whether a location may name a place through a descriptor word: a path, or
+a cover's anchor or suffix, with a `measure` step, or a cover of a location
+that crossed one. -/
+def Loc.throughMeasure : Loc Ty → Bool
+  | .path p => p.steps.any StepR.isMeasure
+  | .cover a _ suf measured => measured || (a.steps ++ suf).any StepR.isMeasure
 
 /-- Whether a step selects slots of a storage: an index, segment, range,
 selector `all`, page or window part step. -/
@@ -497,18 +514,18 @@ the judgment above; different suffixes below unrelated targets in one cover
 separate nothing. -/
 def judgeLoc (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → PathVerdict
   | .path p, .path q => judge tc pr p q
-  | .cover a t s, .cover b u s' =>
+  | .cover a t s _, .cover b u s' _ =>
     if t == u then judgeSteps tc pr a s s' true
     else if separatedBefore tc pr a b then .disjoint else .overlap
-  | .cover a _ _, .path q => if separatedBefore tc pr a q then .disjoint else .overlap
-  | .path q, .cover a _ _ => if separatedBefore tc pr a q then .disjoint else .overlap
+  | .cover a _ _ _, .path q => if separatedBefore tc pr a q then .disjoint else .overlap
+  | .path q, .cover a _ _ _ => if separatedBefore tc pr a q then .disjoint else .overlap
 
 /-- `equalOrDisjoint` for two locations. Two covers of one captured current
 target compare their finite relative suffixes, as in `judgeLoc`; of any other
 pair with a cover, nothing shows the two equal or disjoint. -/
 def equalOrDisjointLoc : Loc Ty → Loc Ty → Bool
   | .path p, .path q => equalOrDisjoint p q
-  | .cover _ t s, .cover _ u s' => t == u && sameOrIndexSteps s s'
+  | .cover _ t s _, .cover _ u s' _ => t == u && sameOrIndexSteps s s'
   | _, _ => false
 
 /-- OWN-7's verdict on a possible pair of an exchange's targets [OP-11]: the
@@ -607,14 +624,14 @@ def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
       (decide (levelsOf w.steps < levelsOf t.steps) ||
         (!t.steps.isPrefixOf w.steps && pathDepthMayReach (fun m n => decide (m < n)) w.root w.steps t.steps)) &&
         judge tc pr w { t with steps := takeLevels t.steps (levelsOf w.steps) } != .disjoint
-  | .cover _ t s, .cover _ u s' =>
+  | .cover _ t s _, .cover _ u s' _ =>
     if t == u then
       suffixMayReach (fun m n => decide (m < n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
-  | .cover a u s, .path t =>
+  | .cover a u s m, .path t =>
     !(a.root == t.root && t.steps.isPrefixOf a.steps) &&
-      (judgeLoc tc pr (.cover a u s) (.path t) != .disjoint)
+      (judgeLoc tc pr (.cover a u s m) (.path t) != .disjoint)
   | w, t => judgeLoc tc pr w t != .disjoint
 
 /-- Whether `c` may be `t` or a prefix of it, a consumption's or a release's
@@ -630,16 +647,16 @@ def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
       (decide (levelsOf c.steps ≤ levelsOf t.steps) ||
         pathDepthMayReach (fun m n => decide (m ≤ n)) c.root c.steps t.steps) &&
         judge tc pr c { t with steps := takeLevels t.steps (levelsOf c.steps) } != .disjoint
-  | .cover _ t s, .cover _ u s' =>
+  | .cover _ t s _, .cover _ u s' _ =>
     if t == u then
       suffixMayReach (fun m n => decide (m ≤ n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
-  | .cover a u s, .path t =>
+  | .cover a u s m, .path t =>
     !(a.root == t.root && t.steps.isPrefixOf a.steps && !a.hasDeref &&
         decide (levelsOf t.steps < levelsOf a.steps) &&
         !pathDepthMayReach (fun m n => decide (m ≤ n)) a.root a.steps t.steps) &&
-      (judgeLoc tc pr (.cover a u s) (.path t) != .disjoint)
+      (judgeLoc tc pr (.cover a u s m) (.path t) != .disjoint)
   | c, t => judgeLoc tc pr c t != .disjoint
 
 /-! ## Concretization -/
@@ -942,7 +959,7 @@ def concretizesB (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId
     (q : Place) : Bool :=
   match l with
   | .path p => (((concretize tc val st act p).map Sel.places).getD []).contains q
-  | .cover a _ _ => (((concretize tc val st act a).map Sel.places).getD []).any (·.covers q)
+  | .cover a _ _ _ => (((concretize tc val st act a).map Sel.places).getD []).any (·.covers q)
 
 /-- A machine place is a concretization of a location. -/
 def Concretizes (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
@@ -1124,7 +1141,7 @@ def StepR.syms : StepR Ty → List Sym
 symbols and those of the projections from its selected target. -/
 def Loc.syms : Loc Ty → List Sym
   | .path p => p.steps.flatMap StepR.syms
-  | .cover a _ suf => a.steps.flatMap StepR.syms ++ suf.flatMap StepR.syms
+  | .cover a _ suf _ => a.steps.flatMap StepR.syms ++ suf.flatMap StepR.syms
 
 /-- Whether parts hold only integer words. -/
 def Parts.wordsOnly : Parts → Bool
@@ -1325,9 +1342,10 @@ def partTy (tc : TypeCells Ty) (t : Ty) (v : Owned) (i : Nat) : Option Ty :=
 /-- The type of the part at machine path `s` of a value `v` of type `t`: a
 field's type, a payload field's of the variant `v` holds (`partTy`), and a
 storage's element type through its slots; none where `v` has no such part.
-A storage's descriptor words have none: a reference to one is outside the
-model (`measuresKept`), and a typed position must tell a part of a value from
-a word of the same type. A primitive has no parts and a handle's are reached
+A storage's descriptor words have none, for a typed position must tell a part
+of a value, which a row may write, from a word of the same type, which it may
+only read [TYPE-2]: a reference to a word is typed as one (`wordTyped`). A
+primitive has no parts and a handle's are reached
 through its object, never by a place path [TYPE-12], so no step leaves a
 primitive or a handle type, as no physical route does (`RowEdit.route`). -/
 def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty

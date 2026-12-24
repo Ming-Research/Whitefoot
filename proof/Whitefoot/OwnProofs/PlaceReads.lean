@@ -149,7 +149,7 @@ theorem word_there {q : Place} {S : Ty} {i : Nat} (good : FormedFit.Good tc s rt
     (base : RowEdit.storageAt tc s rt q = some S) (lt : i < Layout.slots) :
     s.placeExists (q.below [i]) = true ∧ s.holds (q.below [i]) = true := by
   obtain ⟨ty, plain, e, he⟩ := RowEdit.storage_facts base
-  obtain ⟨pq, fit⟩ := good S ty
+  obtain ⟨pq, fit⟩ := good.part S ty
   obtain ⟨v, hg, hf⟩ := holdsFit_get fit (by simp [exemptUnder])
   simp only [exemptUnder, List.filterMap_nil] at hf
   simp only [Bool.or_eq_false_iff] at plain
@@ -180,14 +180,53 @@ theorem word_there {q : Place} {S : Ty} {i : Nat} (good : FormedFit.Good tc s rt
   refine ⟨FormedFit.child_exists pq hg (by simp only [Parts.length]; omega), ?_⟩
   simp [Store.holds, RowHeldFit.get_part hg hw]
 
-/-- A place resolved, at the type written, from a selection whose places exist
-and fit exists and holds a value, and it is under a root of theirs: what `K`
-says of their roots it says of its root. -/
+omit [DecidableEq Ty] in
+/-- A place whose root has a type is there: it exists, holds a value and fits
+the part of the type or the descriptor word it is. -/
+def Sound (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Prop :=
+  (∃ T, rt q.root = some T) → FormedFit.Good tc s rt [] q
+
+omit [DecidableEq Ty] in
+/-- A root whose value is there and fits its type is sound. A root is no
+descriptor word. -/
+theorem root_good {q : Place} (whole : q.path = [])
+    (h : ∀ u, rt q.root = some u → s.placeExists q = true ∧ holdsFitExcept tc s u q [] = true) :
+    Sound tc s rt q := by
+  rintro ⟨T, hT⟩
+  refine ⟨fun u hu => ?_, fun word => ?_, .inl (holds_of_holdsFitExcept_nil (h T hT).2)⟩
+  · exact h u (by simpa [RowEdit.addressTy, RowEdit.route, whole] using hu)
+  · obtain ⟨z, i, _, eq, _⟩ := wordPos_iff.mp word
+    rw [eq] at whole
+    simp [Place.below] at whole
+
+omit [DecidableEq Ty] in
+/-- A place that exists and fits what a reference selects it as is good: no
+place is both a part of a type and a descriptor word. -/
+theorem good_of_placed {q : Place} {v : Ty} (placed : RowFormedStep.PlaceAt tc s rt v q)
+    (there : s.placeExists q = true) (fit : holdsFitExcept tc s v q [] = true) : FormedFit.Good tc s rt [] q := by
+  have apart : ∀ u, RowEdit.addressTy tc s rt q = some u → RowEdit.wordPos tc s rt q = true → False := by
+    intro u ty word
+    have no := RowHeldFit.word_covers_none word ty
+    rw [ov_covers_refl] at no
+    cases no
+  refine ⟨fun u hu => ?_, fun word => ?_, .inl (holds_of_holdsFitExcept_nil fit)⟩
+  · rcases placed with ty | ⟨_, word⟩
+    · obtain rfl := Option.some.inj (ty.symm.trans hu)
+      exact ⟨there, fit⟩
+    · exact (apart u hu word).elim
+  · rcases placed with ty | ⟨eq, _⟩
+    · exact (apart v ty word).elim
+    · rw [← eq]
+      exact ⟨there, fit⟩
+
+/-- A place resolved, at the type written or at a descriptor word, from a
+selection whose places exist and fit exists and holds a value, and it is under
+a root of theirs: what `K` says of their roots it says of its root. -/
 theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act : ActId} {p : RPlace Ty}
     {W : Place} {sel : Sel} {acc : Access} {entry : Store} {refs : List (String × Option Sel)} {K : Root → Prop}
     (at_ : acc.place = W) (parts : namesPart p = false)
     (start : ∀ z, RowTail.startSel c (formationStore entry s act p.root) act refs p = some z →
-      .deref ∉ (writtenSteps c p).2 → ∀ d ∈ z.places, K d.root ∧ FormedFit.Good tc s rt [] d)
+      .deref ∉ (writtenSteps c p).2 → ∀ d ∈ z.places, K d.root ∧ Sound tc s rt d)
     (fresh : RowEdit.fresh c val entry s rt act refs p = some sel) (mem : W ∈ sel.places)
     (typed : RowEdit.editTyped c s rt acc p = true) :
     K W.root ∧ s.placeExists W = true ∧ s.holds W = true := by
@@ -209,11 +248,13 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
       cases this
     have walk : ∀ (ss : List (StepR Ty)) {z : Sel}, (∀ x ∈ ss, x ∈ (writtenSteps c p).2) →
         ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep c.tc val s rt x a) (some z0) = some z →
-        ∀ d ∈ z.places, K d.root ∧ FormedFit.Good c.tc s rt [] d := by
-      intro ss z sub h d hd
+        ∀ d ∈ z.places, (∃ T, rt d.root = some T) → K d.root ∧ FormedFit.Good c.tc s rt [] d := by
+      intro ss z sub h d hd rooted
       exact FormedFit.walk law (r0 := d.root) (R := K d.root) (K := [])
         (fun _ q u _ _ _ _ bad => by simp [exemptUnder] at bad) ss z0 h (fun t w m => no t w (sub _ m))
-        (fun d' hd' same => by rw [← same]; exact goods d' hd') d hd rfl
+        (fun d' hd' same => by
+          rw [← same] at rooted ⊢
+          exact ⟨(goods d' hd').1, (goods d' hd').2 rooted⟩) d hd rfl
     by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
     · obtain ⟨i, last⟩ := last
       obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp (RowShape.measure_written (c := c) last)
@@ -234,6 +275,7 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
             subst one
             rw [List.mem_singleton.mp mem]
             have good := goods q (List.mem_singleton_self q)
+              (RowFormedStep.PlaceAt.rooted (q := q) (Or.inl (RowEdit.storage_facts hS).1))
             exact ⟨good.1, word_there good.2 hS parent.2⟩
           | elems b es => simp [selStep] at one
         · cases one
@@ -248,10 +290,10 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
             | exact absurd ‹_› (nm _)
             | simp [ht] at typed
       obtain ⟨t, ht⟩ := some_
-      have ta := RowShape.edit_address typed nm ht
+      have ta := RowShape.edit_placed typed nm ht
       rw [at_] at ta
-      obtain ⟨under, good⟩ := walk _ (fun _ h => h) fresh W mem
-      obtain ⟨there, fit⟩ := good t ta
+      obtain ⟨under, good⟩ := walk _ (fun _ h => h) fresh W mem ta.rooted
+      obtain ⟨there, fit⟩ := FormedFit.good_at good ta
       exact ⟨under, there, holds_of_holdsFitExcept_nil fit⟩
 
 end Store
@@ -331,12 +373,12 @@ exist; and each binding a subscript of `p` is of holds a value. -/
 structure Ground {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (s : Store) (rt : Root → Option Ty) (act : ActId)
     (refs : List (String × Option Sel)) (p : RPlace Ty) : Prop where
   own : ∀ x t, p.root = .binding x → rt (.binding act x) = some t → c.body.isOwn x = true
-  root : ∀ x, ownRoot c p = some x → FormedFit.Good c.tc s rt [] (Place.binding act x)
-  constant : ∀ x, p.root = .constant x → FormedFit.Good c.tc s rt [] ⟨.constant x, []⟩
+  root : ∀ x, ownRoot c p = some x → Sound c.tc s rt (Place.binding act x)
+  constant : ∀ x, p.root = .constant x → Sound c.tc s rt ⟨.constant x, []⟩
   held : ∀ x, holderOf c p = some x →
     s.placeExists (Place.binding act x) = true ∧ s.holds (Place.binding act x) = true
   selected : ∀ x, holderOf c p = some x → ∀ z, heldSel s act refs x = some z →
-    ∀ d ∈ z.places, FormedFit.Good c.tc s rt [] d
+    ∀ d ∈ z.places, Sound c.tc s rt d
   keys : ∀ x, KeyRef c p x → ∀ z, heldSel s act refs x = some z → ∀ d ∈ z.places, s.placeExists d = true
   syms : ∀ e ∈ p.steps, ∀ i ∈ e.syms, ∀ y, c.body.syms.find? (·.1 == i) = some y →
     s.placeExists (Place.binding act y.2) = true ∧ s.holds (Place.binding act y.2) = true
@@ -364,7 +406,7 @@ theorem start_good {refs : List (String × Option Sel)} (ground : Ground c s rt 
     (plain : holderOf c p = none → .deref ∉ p.steps)
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x) {entry : Store} {z : Sel}
     (start : RowTail.startSel c (formationStore entry s act p.root) act refs p = some z) :
-    ∀ d ∈ z.places, Origin c s act refs p d.root ∧ FormedFit.Good c.tc s rt [] d := by
+    ∀ d ∈ z.places, Origin c s act refs p d.root ∧ Sound c.tc s rt d := by
   intro d hd
   cases through : holderOf c p with
   | some x =>
@@ -380,11 +422,11 @@ theorem start_good {refs : List (String × Option Sel)} (ground : Ground c s rt 
     · rw [hx] at start
       obtain rfl : Sel.one (Place.binding act x) = z := Option.some.inj start
       rw [List.mem_singleton.mp hd]
-      refine ⟨.inl ⟨x, rfl⟩, fun u hu => ?_⟩
-      have ty : rt (.binding act x) = some u := by
-        simpa [RowEdit.addressTy, RowEdit.route, Place.binding] using hu
+      refine ⟨.inl ⟨x, rfl⟩, fun typed => ?_⟩
+      obtain ⟨u, ty⟩ := typed
+      have ty : rt (.binding act x) = some u := ty
       have own : ownRoot c p = some x := by simp [ownRoot, hx, ground.own x u hx ty, plain through]
-      exact ground.root x own u hu
+      exact ground.root x own ⟨u, ty⟩
     · rw [hx] at start
       obtain rfl : Sel.one ⟨.constant x, []⟩ = z := Option.some.inj start
       rw [List.mem_singleton.mp hd]

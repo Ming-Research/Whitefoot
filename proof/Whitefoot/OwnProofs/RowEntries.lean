@@ -109,7 +109,7 @@ theorem RowContext.tailTypingInput (tails : RowTailSelections)
     ∀ (i : Nat) name t, d.b.params[i]? = some (name, t, .ref) →
       ∃ (v : Held) (x : Sel), d.store.root? (.binding d.f.act (tempName "arg" i)) = some v ∧
         v.sel? = some x ∧
-        RowEdit.selectionTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
+        RowEdit.selectionPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
   obtain ⟨empty, selected⟩ := tails C P Ty d pre fn args writes dest post s prior call cut
   refine ⟨by simpa only [empty] using rowTemporariesFit C P Ty d, ?_⟩
   intro i name t param
