@@ -213,10 +213,10 @@ theorem RowAccess.atomic_last {d : RowRun C P Ty} (x : RowAccess d) (matched : x
   have kind : sa.kind = .write := by
     simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matchedAcc
     exact matchedAcc.1.1.1.symm.trans (x.advance.binding_write record).1
-  have inside2 : evAccesses d.context d.input 0 (.atomicBegin z q g) = left ++ sa :: right := inside
-  have shape : evAccesses d.context d.input 0 (.atomicBegin z q g) =
-      resolveAccesses d.context d.input q ++
-        [⟨.read, resolve d.input q, false, some q⟩, ⟨.write, [bindingLoc z], false, none⟩] := rfl
+  have inside2 : evAccesses d.widths d.context d.input 0 (.atomicBegin z q g) = left ++ sa :: right := inside
+  have shape : evAccesses d.widths d.context d.input 0 (.atomicBegin z q g) =
+      resolveAccesses d.widths d.context d.input q ++
+        [⟨.read, resolve d.input q, false, some q, none⟩, ⟨.write, [bindingLoc z], false, none, none⟩] := rfl
   have hright : right = [] := by
     refine atomic_right_nil (shape.symm.trans inside2) ?_ rfl kind
     intro y hy
