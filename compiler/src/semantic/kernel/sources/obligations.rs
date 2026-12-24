@@ -105,9 +105,9 @@ pub(crate) enum DraftKind {
     ConversionDomain,
     CallRequirement,
     PostconditionReads,
-    /// [REL-3, INV-2] a type invariant a site owes where the checker forms
-    /// no record for it: a part's invariant lifted to its path, or one a
-    /// type carries at a site the active checker does not owe it at.
+    /// [REL-3, INV-2] a type invariant a site owes, its own or a part's
+    /// lifted to its path, whether or not the checker forms a record for it:
+    /// the goal answers the record where there is one.
     CarriedInvariant,
     /// [REL-4] the reads in the ranges of the function's own range
     /// requirement, owed at its entry after its earlier requirements, which
@@ -187,6 +187,21 @@ pub(crate) struct Formed {
     pub(crate) relation: Option<NodePath>,
     /// The draft-only goals forming this one reached.
     pub(crate) drafts: Vec<(DraftKind, Formed)>,
+    /// A carried invariant's instance over the value the site names, where it
+    /// names one.
+    pub(crate) stated: Option<Stated>,
+}
+
+/// A carried invariant's instance as the source writes it [DIAG-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Stated {
+    pub(crate) instance: String,
+    /// Whether the name the instance is written with, an atomic statement's
+    /// binding, names another object where the block is left.
+    pub(crate) rebound: bool,
+    /// Whether the relation spelled by its values is the instance where each
+    /// has a spelling: a formed value has no name yet.
+    pub(crate) by_values: bool,
 }
 
 /// The postcondition the record `record` of `function` owes, where it owes
@@ -412,14 +427,13 @@ pub(crate) fn record_goal(
         RecordKind::RelationBounds(RelationPlace::Requirement) => super::contracts::requirement_bounds(walk, state, point, entry),
         RecordKind::RangeFormation(conjunct) => range_goal(walk, state, point, site, conjunct),
         RecordKind::CallRequirement => super::contracts::requirement_goal(walk, state, point, entry),
-        RecordKind::CarriedRequirement => crate::semantic::kernel::invariant::boundary::requirement_goal(walk, state, point, entry),
-        RecordKind::Construction => crate::semantic::kernel::invariant::boundary::construction_goal(walk, state, point, entry),
-        // The state models no edge that leaves an atomic block yet (#477).
-        RecordKind::AtomicExit => Ok(Err(Unsupported::AtomicExit)),
         RecordKind::RelationBounds(_)
         | RecordKind::CertificateBounds
         | RecordKind::Postcondition
+        | RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
+        | RecordKind::Construction
+        | RecordKind::AtomicExit
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant
         | RecordKind::RangeEndpoints
@@ -524,6 +538,7 @@ fn domain_goal(
             clause: None,
             relation: None,
             drafts: Vec::new(),
+            stated: None,
         }));
     }
     Ok(Err(Unsupported::NoInstruction))
@@ -644,6 +659,7 @@ fn bounds_goal(
         clause: None,
         relation: None,
         drafts: Vec::new(),
+        stated: None,
     }))
 }
 
@@ -712,6 +728,7 @@ fn range_goal(
         clause: None,
         relation: None,
         drafts: Vec::new(),
+        stated: None,
     }))
 }
 

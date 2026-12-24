@@ -214,7 +214,6 @@ theorem overlapCaseMemberFacts : OverlapCaseMemberFacts := by
     reached := hr
     faithful := overlapCaseStepsFaithful env m hr
     lawful := overlapCaseCellsLawful T env m
-    names := hw.names m
     sites := hsites
     resources := hw.resources m
     soloHandles := hw.soloHandles m }
