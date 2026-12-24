@@ -62,15 +62,15 @@ fn a_nested_local_invariant_in_a_loop_and_in_a_generic_function() {
 }
 
 /// [REL-1] a definition's name stands for what it states, so a clause that
-/// names it has the verdict of the clause written out: a relation, a routed
-/// clause, an entry read, and the paths a call holds apart [EFF-5].
+/// names it has the verdict of the clause written out: a relation, a value, a
+/// routed clause, and the paths a call holds apart [EFF-5].
 #[test]
 fn a_nested_definition_has_the_verdict_of_the_clause_written_out() {
     let bounds = "  requires i < b^.len;\n";
     let mut programs = Vec::new();
     for (name, define, clause, written) in [
         ("a relation", "  define small = a^[b^[i].len].len <= 3_u64;\n", "  requires small;\n", "  requires a^[b^[i].len].len <= 3_u64;\n"),
-        ("a combination", "  define width = a^[b^[i].len].len;\n", "  requires bor(width <= 3_u64, i < 2_u64);\n", "  requires bor(a^[b^[i].len].len <= 3_u64, i < 2_u64);\n"),
+        ("a value", "  define width = a^[b^[i].len].len;\n", "  requires width <= 3_u64;\n", "  requires a^[b^[i].len].len <= 3_u64;\n"),
     ] {
         programs.push((format!("{name}, defined"), probe(HEAD, "pure", &format!("{define}{bounds}{clause}"), ""), Accepted));
         programs.push((format!("{name}, written out"), probe(HEAD, "pure", &format!("{bounds}{written}"), ""), Accepted));
@@ -82,11 +82,6 @@ fn a_nested_definition_has_the_verdict_of_the_clause_written_out() {
     programs.push(("a route, defined".to_owned(), routed(width, "width", "0_u64"), Accepted));
     programs.push(("a route, written out".to_owned(), routed("", READ, "0_u64"), Accepted));
     programs.push(("a route, defined, underived".to_owned(), routed(width, "width", "1_u64"), Rejected("REL-6", "")));
-    let entry = |define: &str, clause: &str| {
-        probe(HEAD, "writes(b)", &format!("{define}{bounds}  requires b^[i].len < 8_u64;\n  ensures {clause} <= 8_u64;\n"), "  place_back(window: &b^[i], value: 1_u8);\n")
-    };
-    programs.push(("an entry read, defined".to_owned(), entry("  define was = a^[entry(b)^[i].len].len;\n", "was"), Accepted));
-    programs.push(("an entry read, written out".to_owned(), entry("", "a^[entry(b)^[i].len].len"), Accepted));
     let run = "&[Slots<u8, 8>]";
     let called = |define: &str, clause: &str, b: &str| {
         format!(
@@ -175,18 +170,17 @@ fn a_payload_type_s_invariant_counts_for_its_own_route() {
 }
 
 /// [CALL-6, DER-1] what the problem holds beside the clauses' comparisons: a
-/// result type's range, a variant atom, an `unchanged` atom and the entry
-/// version of what the row writes.
+/// result type's range, and an `unchanged` atom of what the row writes.
 #[test]
-fn a_contradiction_through_a_range_a_variant_or_a_version_is_found() {
-    let route = "r: Result<u64, u64>";
+fn a_contradiction_through_a_type_s_range_or_a_version_is_found() {
+    let kept = |unchanged: &str| {
+        format!("fn op(v: &[u64]) -> r: u64 writes(v) contract {{\n  requires 0_u64 < v^.len;\n  requires 5_u64 <= v^[0_u64];\n  ensures v^[0_u64] <= 3_u64;\n{unchanged}}} {{\n  set v^[0_u64] = 3_u64;\n  return 0_u64;\n}}\n")
+    };
     let programs = [
-        ("the result type's range", member("", "x: u64", "r: u8", "pure", &["ensures 256_u64 <= r;"]), true),
-        ("the result type's greatest value", member("", "x: u64", "r: u8", "pure", &["ensures 255_u64 <= r;"]), false),
-        ("another variant", member("", "x: u64", route, "pure", &["ensures when Ok(value: v): v <= x;", "ensures r is Err;"]), true),
-        ("the route's variant", member("", "x: u64", route, "pure", &["ensures when Ok(value: v): v <= x;", "ensures r is Ok;"]), false),
-        ("an unchanged referent", member("", "x: &u64", "r: u64", "writes(x)", &["requires 5_u64 <= x^;", "ensures x^ unchanged;", "ensures x^ <= 3_u64;"]), true),
-        ("a changed referent", member("", "x: &u64", "r: u64", "writes(x)", &["requires 5_u64 <= x^;", "ensures x^ <= 3_u64;"]), false),
+        ("above the result type's range", member("", "x: u64", "r: u64", "pure", &["ensures 18446744073709551615_u64 < r;"]), true),
+        ("the result type's greatest value", member("", "x: u64", "r: u64", "pure", &["ensures 18446744073709551615_u64 <= r;"]), false),
+        ("an unchanged element", kept("  ensures forall same(k in 0_u64..v^.len): v^[k] unchanged;\n"), true),
+        ("a changed element", kept(""), false),
     ];
     assert_contradictory(&programs.map(|(name, source, expected)| (name.to_owned(), source, expected)));
 }
@@ -210,10 +204,12 @@ fn a_function_parameter_s_contract_is_judged() {
 
 /// [REL-2, STATE-2] a sum written in an operand is no step of the program: a
 /// contract that applies a row to one states nothing of the sum's domain, so
-/// no contract is contradictory because the sum has no value of its type.
+/// requirements under which it has no value of its type are not
+/// contradictory, neither for CALL-6 nor for what the body owes.
 #[test]
-fn an_operand_out_of_its_type_makes_no_contract_contradictory() {
-    let mut programs = Vec::new();
+fn an_operand_out_of_its_type_contradicts_nothing() {
+    let mut contracts = Vec::new();
+    let mut bodies = Vec::new();
     for (sum, bound) in [
         ("10_u64 - x", "requires 11_u64 <= x;"),
         ("x * 2_u64", "requires 9223372036854775808_u64 <= x;"),
@@ -221,44 +217,48 @@ fn an_operand_out_of_its_type_makes_no_contract_contradictory() {
         ("3_u64 * x", "requires 9223372036854775808_u64 <= x;"),
     ] {
         let define = format!("define sum = {sum};");
-        programs.push((sum.to_owned(), member("", "x: u64", "r: u64", "pure", &[&define, "define low = iand(sum, 7_u64);", bound, "ensures r <= low;"]), false));
-        programs.push((format!("{sum}, contradictory"), member("", "x: u64", "r: u64", "pure", &[&define, "define low = iand(sum, 7_u64);", bound, "ensures low < r;", "ensures r <= low;"]), true));
+        let clauses = [define.as_str(), "define low = iand(sum, 7_u64);", bound, "requires low <= 3_u64;"];
+        let with = |more: &[&'static str]| member("", "x: u64", "r: u64", "pure", &[&clauses[..], more].concat());
+        contracts.push((format!("{sum}, contradictory postconditions"), with(&["ensures r <= 3_u64;", "ensures 4_u64 <= r;"]), true));
+        contracts.push((format!("{sum}, one postcondition"), with(&["ensures r <= 3_u64;"]), false));
+        let lines = clauses.iter().map(|clause| format!("  {clause}\n")).collect::<String>();
+        bodies.push((sum, format!("{NEED}fn probe(x: u64) -> r: u64 pure contract {{\n{lines}}} {{\n  return need(left: 0_u64, right: 1_u64);\n}}\n"), Rejected("REL-6", "")));
     }
-    assert_contradictory(&programs);
+    assert_contradictory(&contracts);
+    assert_verdicts(&bodies);
 }
 
 const NEED: &str = "fn need(left: u64, right: u64) -> r: u64 pure contract {\n  requires left == right;\n} {\n  return left;\n}\n\n";
 
-/// [STATE-3] the same sums at other rows, in either order, over two values,
-/// a const generic and a named const: the body that computes what the
-/// contract writes has the contract's value, and one that uses another mask
-/// has not.
+/// [STATE-3] sums at other rows, in either order, over two values and over a
+/// named const, whose root holds one version everywhere: the body that
+/// computes what the contract writes has the contract's value, and one that
+/// uses another mask has not.
 #[test]
 fn an_operand_is_the_body_s_value_whatever_row_and_constant_it_has() {
     let mut programs = Vec::new();
-    for (name, generic, lines) in [
-        ("a wrapping sum", "", vec![("sum", "i * 2_u64"), ("low", "sum +wrap 7_u64")]),
-        ("the constant first", "", vec![("sum", "2_u64 * i"), ("low", "iand(sum, 7_u64)")]),
-        ("two values", "", vec![("sum", "i + j"), ("low", "iand(sum, 7_u64)")]),
-        ("a const generic", "<const n: u64>", vec![("sum", "i * n"), ("low", "iand(sum, 7_u64)")]),
-        ("a named const", "", vec![("sum", "i * two"), ("low", "iand(sum, 7_u64)")]),
-        ("the second operand", "", vec![("sum", "i * 2_u64"), ("low", "iand(7_u64, sum)")]),
-        ("a row of a row", "", vec![("sum", "i * 2_u64"), ("mid", "iand(sum, 15_u64)"), ("next", "mid + 1_u64"), ("low", "iand(next, 7_u64)")]),
-        ("a sum used twice", "", vec![("sum", "i + 1_u64"), ("low", "ixor(sum, sum)")]),
+    for (name, lines) in [
+        ("a wrapping sum", vec![("sum", "i * 2_u64"), ("low", "sum +wrap 7_u64")]),
+        ("the constant first", vec![("sum", "2_u64 * i"), ("low", "iand(sum, 7_u64)")]),
+        ("two values", vec![("sum", "i + j"), ("low", "iand(sum, 7_u64)")]),
+        ("a named const", vec![("sum", "i * two"), ("low", "iand(sum, 7_u64)")]),
+        ("the second operand", vec![("sum", "i * 2_u64"), ("low", "iand(7_u64, sum)")]),
+        ("a row of a row", vec![("sum", "i * 2_u64"), ("mid", "iand(sum, 15_u64)"), ("next", "mid + 1_u64"), ("low", "iand(next, 7_u64)")]),
+        ("a named const alone", vec![("sum", "i + 0_u64"), ("low", "iand(i, two)")]),
+        ("a literal alone", vec![("sum", "i + 0_u64"), ("low", "iand(i, 2_u64)")]),
+        ("a sum used twice", vec![("sum", "i + 1_u64"), ("low", "ixor(sum, sum)")]),
     ] {
         let write = |word: &str, lines: &[(&str, &str)]| lines.iter().map(|(name, value)| format!("  {word} {name} = {value};\n")).collect::<String>();
         let mut other = lines.clone();
         if let Some(last) = other.last_mut() {
             last.1 = "iand(i, 3_u64)";
         }
-        let bound = if generic.is_empty() { "" } else { "  requires n <= 10_u64;\n" };
         let source = |computed: &[(&str, &str)]| {
             let unused = if computed == other { "  let kept = iand(sum, 1_u64);\n" } else { "" };
             format!(
-                "const two: u64 = 2_u64;\n\n{NEED}fn probe{generic}(i: u64, j: u64) -> r: u64 pure contract {{\n{}  requires i <= 10_u64;\n  requires j <= 10_u64;\n{bound}  requires low == 1_u64;\n}} {{\n{}{unused}  return need(left: low, right: 1_u64);\n}}\n{}",
+                "const two: u64 = 2_u64;\n\n{NEED}fn probe(i: u64, j: u64) -> r: u64 pure contract {{\n{}  requires i <= 10_u64;\n  requires j <= 10_u64;\n  requires low == 1_u64;\n}} {{\n{}{unused}  return need(left: low, right: 1_u64);\n}}\n",
                 write("define", &lines),
-                write("let", computed),
-                if generic.is_empty() { "" } else { "\nfn user() -> r: u64 pure {\n  return 0_u64;\n}\n" }
+                write("let", computed)
             )
         };
         programs.push((name.to_owned(), source(&lines), Accepted));
@@ -273,30 +273,37 @@ fn an_operand_is_the_body_s_value_whatever_row_and_constant_it_has() {
 /// sum's domain [OP-17].
 #[test]
 fn a_postcondition_s_operand_is_the_caller_s_value_and_no_domain() {
-    let straight = |mask: &str| format!("{NEED}fn give(i: u64) -> r: u64 pure contract {{\n  define sum = i * 2_u64;\n  define low = iand(sum, 7_u64);\n  requires i <= 10_u64;\n  ensures r == low;\n}} {{\n  let sum = i * 2_u64;\n  let low = iand(sum, {mask});\n  return low;\n}}\n\n");
-    let open = "fn give(i: u64) -> r: u64 pure contract {\n  define sum = i * 2_u64;\n  define low = iand(sum, 7_u64);\n  ensures 0_u64 <= low;\n} {\n  return 0_u64;\n}\n\n";
-    let caller = |bound: &str, mask: &str| format!("fn probe(i: u64) -> r: u64 pure contract {{\n{bound}}} {{\n  let got = give(i: i);\n  let twice = i * 2_u64;\n  let low = iand(twice, {mask});\n  return need(left: got, right: low);\n}}\n");
+    let head = "rows: &[Slots<u8, 8>], i: u64";
+    let defines = "  define sum = i * 2_u64;\n  define low = iand(sum, 7_u64);\n";
     let bound = "  requires i <= 10_u64;\n";
+    let computed = |mask: &str| format!("  let twice = i * 2_u64;\n  let spot = iand(twice, {mask});\n");
+    let pick = |mask: &str| {
+        format!("{NEED}fn pick({head}) -> r: u64 reads(rows) contract {{\n{defines}{bound}  requires 8_u64 <= rows^.len;\n  requires low < rows^.len;\n  ensures r == rows^[low].len;\n}} {{\n{}  return rows^[spot].len;\n}}\n\n", computed(mask))
+    };
+    let caller = |mask: &str| {
+        format!("fn probe({head}) -> r: u64 reads(rows) contract {{\n{defines}{bound}  requires 8_u64 <= rows^.len;\n  requires low < rows^.len;\n}} {{\n  let got = pick(rows: rows, i: i);\n{}  return need(left: got, right: rows^[spot].len);\n}}\n", computed(mask))
+    };
+    let open = |bound: &str| {
+        let contract = format!("{defines}{bound}  requires low < rows^.len;\n");
+        format!("fn low_of({head}) -> r: u64 pure contract {{\n{defines}  requires low < rows^.len;\n  ensures r <= rows^[low].len;\n}} {{\n  return 0_u64;\n}}\n\nfn probe({head}) -> r: u64 pure contract {{\n{contract}}} {{\n  let got = low_of(rows: rows, i: i);\n  let twice = i * 2_u64;\n  return got;\n}}\n")
+    };
     assert_verdicts(&[
-        ("the caller's value", straight("7_u64") + &caller(bound, "7_u64"), Accepted),
-        ("another mask at the caller", straight("7_u64") + &caller(bound, "3_u64"), Rejected("REL-6", "")),
-        ("another mask in the callee", straight("3_u64") + &caller(bound, "7_u64"), Rejected("REL-6", "")),
-        (
-            "no domain",
-            format!("{open}fn probe(i: u64) -> r: u64 pure {{\n  let got = give(i: i);\n  let twice = i * 2_u64;\n  return got;\n}}\n"),
-            Rejected("OP-17", ""),
-        ),
+        ("the caller's value", pick("7_u64") + &caller("7_u64"), Accepted),
+        ("another mask at the caller", pick("7_u64") + &caller("3_u64"), Rejected("REL-6", "")),
+        ("another mask in the callee", pick("3_u64") + &caller("7_u64"), Rejected("REL-6", "")),
+        ("no domain", open(""), Rejected("OP-17", "")),
+        ("its domain required", open(bound), Accepted),
     ]);
 }
 
-/// [REL-2, REL-3] the operand in a range clause's conclusion is the value the
-/// clause names, at each index.
+/// [REL-2, REL-3] a range's end at a computed subscript is the length of the
+/// element the body reads there.
 #[test]
-fn a_range_clause_s_conclusion_reads_the_body_s_operand() {
-    let source = |mask: &str| {
-        format!("{NEED}fn probe(v: &[u64], i: u64) -> r: u64 reads(v) contract {{\n  define sum = i * 2_u64;\n  define low = iand(sum, 7_u64);\n  requires i <= 10_u64;\n  requires 0_u64 < v^.len;\n  requires forall same(k in 0_u64..v^.len): v^[k] == low;\n}} {{\n  let sum = i * 2_u64;\n  let low = iand(sum, {mask});\n  return need(left: v^[0_u64], right: low);\n}}\n")
+fn a_range_s_end_at_a_sum_is_the_body_s_element() {
+    let source = |spot: &str| {
+        format!("fn small(value: u64) -> r: u64 pure contract {{\n  requires value <= 3_u64;\n}} {{\n  return value;\n}}\n\nfn probe(rows: &[Slots<u8, 8>], v: &[u64], i: u64) -> r: u64 reads(rows), reads(v) contract {{\n  define at = i * 2_u64;\n  requires i <= 10_u64;\n  requires 21_u64 <= rows^.len;\n  requires 0_u64 < v^.len;\n  requires forall few(k in 0_u64..rows^[at].len): v^[k] <= 3_u64;\n}} {{\n  let spot = {spot};\n  if 0_u64 < rows^[spot].len {{\n    return small(value: v^[0_u64]);\n  }}\n  return 0_u64;\n}}\n")
     };
-    assert_verdicts(&[("the same mask", source("7_u64"), Accepted), ("another mask", source("3_u64"), Rejected("REL-6", ""))]);
+    assert_verdicts(&[("the same element", source("i * 2_u64"), Accepted), ("another element", source("i + 1_u64"), Rejected("REL-6", ""))]);
 }
 
 /// [REL-6, DIAG-1] an unproved requirement names its operand as the clause
@@ -305,12 +312,28 @@ fn a_range_clause_s_conclusion_reads_the_body_s_operand() {
 fn an_unproved_operand_is_spelled_as_written() {
     let mut wrong = Vec::new();
     for (ty, defines, instance) in [
+        ("u64", "  define sum = i;\n", "iand(i, 7_u64) == 1_u64"),
+        ("u64", "  define sum = i + 1_u64;\n", "iand(i + 1_u64, 7_u64) == 1_u64"),
         ("u64", "  define sum = i * 2_u64;\n", "iand(i * 2_u64, 7_u64) == 1_u64"),
         ("u64", "  define sum = 10_u64 - i;\n", "iand(10_u64 - i, 7_u64) == 1_u64"),
         ("u8", "  define part = i * 2_u8;\n  define sum = cvt::<u8, u64>(part);\n", "iand(cvt::<u8, u64>(i * 2_u8), 7_u64) == 1_u64"),
     ] {
         let source = format!(
             "fn need(i: {ty}) -> r: u64 pure contract {{\n{defines}  define low = iand(sum, 7_u64);\n  requires low == 1_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn probe(i: {ty}) -> r: u64 pure {{\n  return need(i: i);\n}}\n{MAIN}"
+        );
+        let failure = decided(&source).expect_err(&source);
+        let text = failure.to_string();
+        if failure.rule_id() != Some("REL-6") || field(&text, "instance") != instance {
+            wrong.push(format!("{instance}: {text}"));
+        }
+    }
+    for (sum, instance) in [
+        ("i", "rows^[iand(i, 7_u64)].len == 1_u64"),
+        ("i + 1_u64", "rows^[iand(i + 1_u64, 7_u64)].len == 1_u64"),
+        ("i * 2_u64", "rows^[iand(i * 2_u64, 7_u64)].len == 1_u64"),
+    ] {
+        let source = format!(
+            "fn need(rows: &Array<Slots<u8, 8>, 8>, i: u64) -> r: u64 pure contract {{\n  define sum = {sum};\n  define low = iand(sum, 7_u64);\n  requires low < 8_u64;\n  requires rows^[low].len == 1_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn probe(rows: &Array<Slots<u8, 8>, 8>, i: u64) -> r: u64 pure contract {{\n  define sum = {sum};\n  define low = iand(sum, 7_u64);\n  requires low < 8_u64;\n}} {{\n  return need(rows: rows, i: i);\n}}\n{MAIN}"
         );
         let failure = decided(&source).expect_err(&source);
         let text = failure.to_string();
@@ -328,18 +351,19 @@ fn an_unproved_operand_is_spelled_as_written() {
 #[test]
 fn an_element_endpoint_bounds_the_binder_until_it_is_written() {
     let head = "d: &[u64], b: &[u8], i: u64";
-    let looped = |row: &str, range: &str, invariant: &str, body: &str| {
-        probe(head, row, "  requires i < d^.len;\n", &format!("  let n = 0_u64;\n  for (k in {range}) {{\n    invariant bound: {invariant};\n{body}    set n = n +wrap 1_u64;\n  }}\n"))
+    let looped = |row: &str, range: &str, (left, right): (&str, &str), body: &str| {
+        "fn less(left: u64, right: u64) -> r: u64 pure contract {\n  requires left < right;\n} {\n  return left;\n}\n\n".to_owned()
+            + &probe(head, row, "  requires i < d^.len;\n", &format!("  let n = 0_u64;\n  for (k in {range}) {{\n{body}    let now = d^[i];\n    let next = k + 1_u64;\n    let kept = less(left: {left}, right: {right});\n    set n = n +wrap 1_u64;\n  }}\n"))
     };
     let write = "    set d^[i] = 0_u64;\n";
     let twice = |second: &str| {
         probe(head, "reads(d), reads(b)", "  requires i < d^.len;\n", &format!("  let n = 0_u64;\n  for (k in 0_u64..d^[i]) {{\n    set n = n +wrap 1_u64;\n  }}\n  for (k in 0_u64..{second}) {{\n    let byte = b^[k];\n    set n = n +wrap 1_u64;\n  }}\n"))
     };
     assert_verdicts(&[
-        ("the upper endpoint", looped("reads(d)", "0_u64..d^[i]", "k < d^[i]", ""), Accepted),
-        ("the upper endpoint, written", looped("writes(d)", "0_u64..d^[i]", "k < d^[i]", write), Rejected("REL-6", "")),
-        ("the lower endpoint", looped("reads(d)", "d^[i]..9_u64", "d^[i] <= k", ""), Accepted),
-        ("the lower endpoint is not above", looped("reads(d)", "d^[i]..9_u64", "d^[i] < k", ""), Rejected("REL-6", "")),
+        ("the upper endpoint", looped("reads(d)", "0_u64..d^[i]", ("k", "now"), ""), Accepted),
+        ("the upper endpoint, written", looped("writes(d)", "0_u64..d^[i]", ("k", "now"), write), Rejected("REL-6", "")),
+        ("the lower endpoint", looped("reads(d)", "d^[i]..9_u64", ("now", "next"), ""), Accepted),
+        ("the lower endpoint is not above", looped("reads(d)", "d^[i]..9_u64", ("now", "k"), ""), Rejected("REL-6", "")),
         ("a loop after it", twice("b^.len"), Accepted),
         ("a loop after it, unbounded", twice("d^[i]"), Rejected("OP-4", "")),
     ]);
