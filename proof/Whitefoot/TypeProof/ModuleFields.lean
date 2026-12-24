@@ -248,6 +248,7 @@ theorem lt_of_ordinal {ks : List Kind} {k : Kind} {j : Nat} (h : (ordinal? ks k 
     exact congrArg (· :: _) (at_i.trans same)
   have count := congrArg (List.count k) split
   rw [rest, List.count_append, List.count_cons_self] at count
+  subst same
   omega
 
 /-- A projected type names only function parameters of the header. -/
