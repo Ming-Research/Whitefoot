@@ -205,7 +205,7 @@ fn case(id: &str) -> Vec<u8> {
 /// `else` alike.
 #[test]
 fn a_run_that_takes_a_marked_edge_ends_there() {
-    let source = b"fn same(value: u64) -> result: u64 pure {\n  doc \"Return the value, promising nothing of it.\";\n  return value;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  doc \"Take the true edge of the first condition and the false edge of the second.\";\n  let held = same(value: 3_u64);\n  let code = 1_u8;\n  if held == 3_u64 {\n    set code = 0_u8;\n  }\n  let next = same(value: 4_u64);\n  if next == 3_u64 {\n    set code = 2_u8;\n  }\n  return std::process::exit_status(code: code);\n}\n";
+    let source = b"fn same(value: u64) -> result: u64 pure {\n  doc \"Return the value, promising nothing of it.\";\n  return value;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  doc \"Take the true edge of the first condition and the false edge of the second.\";\n  let first = same(value: 3_u64);\n  let code = 1_u8;\n  if first == 3_u64 {\n    set code = 0_u8;\n  }\n  let next = same(value: 4_u64);\n  if next == 3_u64 {\n    set code = 2_u8;\n  }\n  return std::process::exit_status(code: code);\n}\n";
     let ends_of = |condition: &str, truth: bool| {
         let text = std::str::from_utf8(source).expect("UTF-8");
         let edge = Untaken {
@@ -217,17 +217,36 @@ fn a_run_that_takes_a_marked_edge_ends_there() {
         ends(&marked(source, &[edge]).source)
     };
     assert_eq!(ends(source), Some(0));
-    assert_eq!(ends_of("held == 3_u64", true), None, "the first condition holds");
-    assert_eq!(ends_of("held == 3_u64", false), Some(0));
+    assert_eq!(ends_of("first == 3_u64", true), None, "the first condition holds");
+    assert_eq!(ends_of("first == 3_u64", false), Some(0));
     assert_eq!(ends_of("next == 3_u64", false), None, "the second does not");
     assert_eq!(ends_of("next == 3_u64", true), Some(0));
 }
 
 /// [REF-4, STATE-2] a page's length after an append through its window is
-/// the page's own, not the one a reference captured before it.
+/// the page's own, not the one a reference captured before it, and the
+/// reference keeps the one it captured.
 #[test]
 fn a_page_length_after_an_append_is_the_runs() {
-    let edges = holds_in_the_run("op4-pos-paged-page-place", &case("op4-pos-paged-page-place"));
+    let source = br#"fn main() -> status: std::process::ExitStatus pure {
+  doc "A reference keeps the length its page had, and the page has the length it has now.";
+  let storage = box_paged_new::<u64>(capacity: 3_u64);
+  place_back(window: &storage.inner, value: 7_u64);
+  let captured = &storage.inner.pages[0_u64];
+  if storage.inner.pages[0_u64].len != 1_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  place_back(window: &storage.inner, value: 11_u64);
+  if captured^.len != 1_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if storage.inner.pages[0_u64].len != 2_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    let edges = holds_in_the_run("a page after an append", source);
     println!("{edges:#?}");
 }
 
@@ -290,11 +309,11 @@ fn gaps(a: u64, b: u64, first: Bool, second: Bool) -> code: u8 pure {
   return 3_u8;
 }
 
-fn amounts(held: &Held, first: Bool, second: Bool) -> code: u8 reads(held) {
+fn amounts(from: &Held, first: Bool, second: Bool) -> code: u8 reads(from) {
   doc "Compare one payload in two branches, where the later run may hold no payload.";
   let low = 0_u64;
   if first {
-    match held^ {
+    match from^ {
       Empty() => {
         set low = 1_u64;
       }
@@ -306,7 +325,7 @@ fn amounts(held: &Held, first: Bool, second: Bool) -> code: u8 reads(held) {
     }
   }
   let high = 0_u64;
-  match held^ {
+  match from^ {
     Empty() => {
       set high = 20_u64;
     }
@@ -333,33 +352,35 @@ fn amounts(held: &Held, first: Bool, second: Bool) -> code: u8 reads(held) {
 
 fn main() -> status: std::process::ExitStatus pure {
   doc "Take each path, those that compute the shared value and those that do not.";
-  let result_1 = gaps(a: 1_u64, b: 3_u64, first: True(), second: True());
+  let yes = True();
+  let no = False();
+  let result_1 = gaps(a: 1_u64, b: 3_u64, first: yes, second: yes);
   if result_1 != 1_u8 {
     return std::process::exit_status(code: 1_u8);
   }
-  let result_2 = gaps(a: 1_u64, b: 3_u64, first: False(), second: False());
+  let result_2 = gaps(a: 1_u64, b: 3_u64, first: no, second: no);
   if result_2 != 1_u8 {
     return std::process::exit_status(code: 2_u8);
   }
-  let result_3 = gaps(a: 7_u64, b: 3_u64, first: True(), second: True());
+  let result_3 = gaps(a: 7_u64, b: 3_u64, first: yes, second: yes);
   if result_3 != 2_u8 {
     return std::process::exit_status(code: 3_u8);
   }
-  let result_4 = gaps(a: 7_u64, b: 3_u64, first: True(), second: False());
+  let result_4 = gaps(a: 7_u64, b: 3_u64, first: yes, second: no);
   if result_4 != 3_u8 {
     return std::process::exit_status(code: 4_u8);
   }
   let empty = Held::Empty();
   let full = Held::Full(amount: 4_u64);
-  let result_5 = amounts(held: &empty, first: True(), second: True());
+  let result_5 = amounts(from: &empty, first: yes, second: yes);
   if result_5 != 1_u8 {
     return std::process::exit_status(code: 5_u8);
   }
-  let result_6 = amounts(held: &full, first: True(), second: True());
+  let result_6 = amounts(from: &full, first: yes, second: yes);
   if result_6 != 2_u8 {
     return std::process::exit_status(code: 6_u8);
   }
-  let result_7 = amounts(held: &full, first: False(), second: False());
+  let result_7 = amounts(from: &full, first: no, second: no);
   if result_7 != 3_u8 {
     return std::process::exit_status(code: 7_u8);
   }
