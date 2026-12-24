@@ -98,7 +98,7 @@ theorem deadAlong (reach : Reaches c env (Machine.start c) u) (path : Reaches c 
 
 theorem zeroStep (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n)
     (zero : OtherStep.Zero u o) : OtherStep.Zero n o := by
-  obtain ⟨ob, found, none⟩ := zero
+  obtain ⟨ob, found, empty⟩ := zero
   have life := ((inv reach).step step).life o
   rw [found] at life
   cases later : n.obj? o with
@@ -107,7 +107,7 @@ theorem zeroStep (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     exact (show False from life).elim
   | some ob' =>
     rw [later] at life
-    exact ⟨ob', later, life.2.1 none⟩
+    exact ⟨ob', later, life.2.1 empty⟩
 
 theorem zeroAlong (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u n) :
     OtherStep.Zero u o → OtherStep.Zero n o := by
@@ -227,7 +227,7 @@ it has no record, and `F` holds; the strand reaches it; the strand waits for
 its guard on it while no third strand holds it; or it has no handle, and `O`
 holds. -/
 inductive Stands (m : Machine P) (s t : StrandId) (o : ObjId) (F O : Prop) : Prop
-  | fresh (none : m.obj? o = none) (f : F)
+  | fresh (absent : m.obj? o = none) (f : F)
   | held {x : Strand P} (look : m.strand? s = some x) (active : x.completed = false)
       (holds : o ∈ x.reach.holding)
   | test {x : Strand P} {h : Atomic} {seen : List (Held × Nat)} {next : P} (look : m.strand? s = some x)
@@ -236,8 +236,8 @@ inductive Stands (m : Machine P) (s t : StrandId) (o : ObjId) (F O : Prop) : Pro
 
 /-- How an object stands that two steps beside each other both touch. -/
 inductive Meet (m : Machine P) (s t : StrandId) (o : ObjId) (F O F' O' : Prop) : Prop
-  | fresh (none : m.obj? o = none) (f : F) (f' : F')
-  | held {x y : Strand P} (counted : Counted m o) (look : m.strand? s = some x)
+  | fresh (absent : m.obj? o = none) (f : F) (f' : F')
+  | held {x y : Strand P} (counted : HeldLive.Counted m o) (look : m.strand? s = some x)
       (look' : m.strand? t = some y) (active : x.completed = false) (active' : y.completed = false)
       (holds : o ∈ x.reach.holding) (holds' : o ∈ y.reach.holding)
   | owed (zero : OtherStep.Zero m o) (own : O) (own' : O')
@@ -246,7 +246,7 @@ variable {F O F' O' : Prop}
 
 theorem Meet.symm (h : Meet m s t o F O F' O') : Meet m t s o F' O' F O := by
   cases h with
-  | fresh none f f' => exact .fresh none f' f
+  | fresh absent f f' => exact .fresh absent f' f
   | held counted look look' active active' holds holds' =>
     exact .held counted look' look active' active holds' holds
   | owed zero own own' => exact .owed zero own' own
@@ -256,14 +256,14 @@ def Quiet (m : Machine P) (s : StrandId) : Prop :=
   ∀ x, m.strand? s = some x → x.holding = [] ∧ ∀ o h seen next, x.mode ≠ .atomic o h seen next
 
 theorem Good.reached (good : Good c env m) (look : m.strand? s = some x) (active : x.completed = false)
-    (holds : o ∈ x.reach.holding) : Counted m o :=
+    (holds : o ∈ x.reach.holding) : HeldLive.Counted m o :=
   reach_counted good.reach good.counted good.all (List.mem_of_find?_eq_some look) active holds
 
-theorem Good.holds (good : Good c env m) (look : m.strand? s = some x) (holds : Holds x o) : Counted m o :=
+theorem Good.holds (good : Good c env m) (look : m.strand? s = some x) (holds : Holds x o) : HeldLive.Counted m o :=
   have mem := List.mem_of_find?_eq_some look
   heldCounted good.counted (good.all x mem o holds) mem holds
 
-theorem counted_there (h : Counted m o) : m.obj? o ≠ none := by
+theorem counted_there (h : HeldLive.Counted m o) : m.obj? o ≠ none := by
   obtain ⟨ob, found, _⟩ := h
   rw [found]
   simp
@@ -282,22 +282,22 @@ theorem meet (good : Good c env m) (sides : Sides m s t) (quiet : Quiet m s)
     (h : Stands m s t o F O) (h' : Stands m t s o F' O') : Meet m s t o F O F' O' := by
   cases h with
   | test look mode => exact absurd mode ((quiet _ look).2 _ _ _ _)
-  | fresh none f =>
+  | fresh absent f =>
     cases h' with
-    | fresh _ f' => exact .fresh none f f'
-    | held look active holds => exact absurd none (counted_there (good.reached look active holds))
-    | test look mode => exact absurd none (counted_there (good.holds look (begun_holds mode)))
-    | owed zero => exact absurd none (zero_there zero)
+    | fresh _ f' => exact .fresh absent f f'
+    | held look active holds => exact absurd absent (counted_there (good.reached look active holds))
+    | test look mode => exact absurd absent (counted_there (good.holds look (begun_holds mode)))
+    | owed zero => exact absurd absent (zero_there zero)
   | owed zero own =>
     cases h' with
-    | fresh none => exact absurd none (zero_there zero)
+    | fresh absent => exact absurd absent (zero_there zero)
     | held look active holds => exact absurd zero (not_zero (good.reached look active holds))
     | test look mode => exact absurd zero (not_zero (good.holds look (begun_holds mode)))
     | owed _ own' => exact .owed zero own own'
   | held look active holds =>
     have counted := good.reached look active holds
     cases h' with
-    | fresh none => exact absurd none (counted_there counted)
+    | fresh absent => exact absurd absent (counted_there counted)
     | owed zero => exact absurd zero (not_zero counted)
     | held look' active' holds' => exact .held counted look look' active active' holds holds'
     | test _ _ alone =>
@@ -315,7 +315,7 @@ theorem earlier (reach : Reaches c env (Machine.start c) m) (step : stepAt c env
     (live : src ≠ .terminate) {a : Access} (use : StateUse m m₁ src o a) :
     Stands m src.concerns t o (m₁.obj? o ≠ none) (Owing m src o) := by
   cases use with
-  | made none there => exact .fresh none there
+  | made absent there => exact .fresh absent there
   | held look holds =>
     obtain ⟨_, _, mv⟩ := moves reach step live
     exact .held look (mv.adds.active _ _ rfl look) holds
@@ -471,9 +471,9 @@ theorem over_over (h : Owing m src o) (h' : Owing n src' o) : False := by
 theorem later {a : Access} (use : StateUse n m₂ src' o a) :
     Stands m src'.concerns src.concerns o (n.obj? o = none) (Owing n src' o) := by
   cases use with
-  | made none there =>
-    refine .fresh (Classical.byContradiction fun some => ?_) none
-    exact HandlePlaces.stays T.start T.between some none
+  | made absent there =>
+    refine .fresh (Classical.byContradiction fun found => ?_) absent
+    exact HandlePlaces.stays T.start T.between found absent
   | held look holds =>
     obtain ⟨_, y', look', after, active, _⟩ := T.record look
     exact .held look' active (by rw [← after.reach]; exact holds)

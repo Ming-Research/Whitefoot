@@ -47,7 +47,7 @@ theorem Over.zero (reach : Reaches c env (Machine.start c) u) (mem : x ∈ u.str
   | life owes => exact (inv reach).owes x mem _ (by rw [owes]; exact List.mem_cons_self)
   | release owes found dead => exact ⟨_, found, (inv reach).dead _ _ found dead⟩
 
-theorem not_zero (counted : Counted u o) : ¬ OtherStep.Zero u o := by
+theorem not_zero (counted : HeldLive.Counted u o) : ¬ OtherStep.Zero u o := by
   rintro ⟨ob, found, zero⟩
   obtain ⟨ob', found', nz⟩ := counted
   cases found.symm.trans found'
@@ -56,7 +56,7 @@ theorem not_zero (counted : Counted u o) : ¬ OtherStep.Zero u o := by
 /-- What a strand's atomic statement holds, or the one it is a member within,
 has a handle. -/
 theorem reach_counted (reach : Reaches c env (Machine.start c) u) (counted : HandlesCountedIn u) (all : All u)
-    (mem : x ∈ u.strands) (active : x.completed = false) (holds : o ∈ x.reach.holding) : Counted u o := by
+    (mem : x ∈ u.strands) (active : x.completed = false) (holds : o ∈ x.reach.holding) : HeldLive.Counted u o := by
   obtain ⟨z, hz, held, _⟩ := holderPrefixesMembers C P c env u reach x mem active o holds
   exact heldCounted counted (all z hz o (.inl held)) hz (.inl held)
 
@@ -82,7 +82,7 @@ theorem test_admitted {hs : List ObjId} (T : Test) : ∀ {s : Store} {acc : List
     simp only [evalTest] at ok
     split at ok
     · cases ok
-    · rename_i defined _
+    · have defined : ({ kind := .read, place := p } : Access).defined s hs = true := by assumption
       refine ih _ ok fun x hx => ?_
       rcases List.mem_append.mp hx with hx | hx
       · exact before x hx
@@ -116,7 +116,7 @@ theorem test_alone (step : stepAt c env u (.strand s) = some n) (look : u.strand
 
 /-- How a step comes to access the state of object `o`. -/
 inductive StateUse (u n : Machine P) (src : StepSource) (o : ObjId) (a : Access) : Prop
-  | made (none : u.obj? o = none) (there : n.obj? o ≠ none)
+  | made (absent : u.obj? o = none) (there : n.obj? o ≠ none)
   | held {x : Strand P} (look : u.strand? src.concerns = some x) (holds : o ∈ x.reach.holding)
   | test {x : Strand P} {h : Atomic} {seen : List (Held × Nat)} {next : P}
       (look : u.strand? src.concerns = some x) (mode : x.mode = .atomic o h seen next) (reads : a.kind = .read)
@@ -174,22 +174,22 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
 
 /-- How a step comes to use object `o` with an event of kind `k`. -/
 inductive ObjectUse (u n : Machine P) (src : StepSource) (o : ObjId) (k : EvKind) : Prop
-  | made (eq : k = .create o) (none : u.obj? o = none) (there : n.obj? o ≠ none)
-  | counts (eq : k = .share o ∨ k = .atomicBegin o ∨ k = .handleEnd o ∨ k = .close o) (counted : Counted u o)
+  | made (eq : k = .create o) (absent : u.obj? o = none) (there : n.obj? o ≠ none)
+  | counts (eq : k = .share o ∨ k = .atomicBegin o ∨ k = .handleEnd o ∨ k = .close o) (counted : HeldLive.Counted u o)
   | statement {x : Strand P} (eq : k = .atomicEffect o ∨ k = .atomicEnd o)
       (look : u.strand? src.concerns = some x)
-      (holds : Holds x o) (counted : Counted u o)
+      (holds : Holds x o) (counted : HeldLive.Counted u o)
   | over {b : Bool} (eq : k = .endOfLife o b) (owes : Owing u src o)
 
 theorem live_counted (h : u.liveAt o = true) {x : HandleHolder} (counted : HandlesCountedIn u)
-    (runs : u.ended = none) (held : u.heldAt o x = true) : Counted u o := by
+    (runs : u.ended = none) (held : u.heldAt o x = true) : HeldLive.Counted u o := by
   obtain ⟨ob, found, live⟩ := there_of_live h
   refine ⟨ob, found, ?_⟩
   have := held_pos runs held
   have := counted o ob found live
   omega
 
-theorem root_counted {r : Root} (h : u.liveRoot o r = true) : Counted u o := by
+theorem root_counted {r : Root} (h : u.liveRoot o r = true) : HeldLive.Counted u o := by
   unfold Machine.liveRoot at h
   cases found : u.obj? o with
   | none => simp [found] at h
@@ -219,7 +219,7 @@ theorem objectUse (moves : HandlesMove) (reach : Reaches c env (Machine.start c)
   obtain ⟨s, x, before, rfl, look, here, seen, _, _⟩ := origin reach step low hj uses
   have mem := List.mem_of_find?_eq_some look
   have ending (ends : e.kind = .handleEnd o ∨ e.kind = .close o) (there : u.obj? o ≠ none ∨ o ∈ x.holding) :
-      Counted u o := by
+      HeldLive.Counted u o := by
     have there : u.obj? o ≠ none := by
       rcases there with there | held
       · exact there
