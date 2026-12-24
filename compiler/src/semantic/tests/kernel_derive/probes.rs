@@ -1263,8 +1263,27 @@ fn parts(k: usize, known: usize) -> (String, usize) {
 /// A condition of `k` nested rows, `band` and `bor` by turns, over flags of
 /// which none is known.
 fn alternating_rows(k: usize) -> (String, usize) {
+    alternating(k, false)
+}
+
+/// The same rows, each flag of a `band` known true and each of a `bor`
+/// unknown, so that every row is decided through the one below it.
+fn decided_alternating_rows(k: usize) -> (String, usize) {
+    alternating(k, true)
+}
+
+/// A condition of `k` nested rows, `band` and `bor` by turns, the first flag
+/// and the flags of the `band`s known true where `known`.
+fn alternating(k: usize, known: bool) -> (String, usize) {
     let parameters = (0..=k).map(|j| format!("p{j}: Bool")).collect::<Vec<_>>().join(", ");
     let mut probe = Probe::new(&format!("{parameters}, x: u64"), &["x <= 7_u64".to_owned()]);
+    if known {
+        for j in (0..=k).step_by(2) {
+            probe.line(1, &format!("if bnot(p{j}) {{"));
+            probe.line(2, "return unit;");
+            probe.line(1, "}");
+        }
+    }
     probe.line(1, "let c1 = bor(p0, p1);");
     for j in 2..=k {
         let row = if j % 2 == 0 { "band" } else { "bor" };
@@ -1296,6 +1315,14 @@ fn a_decided_condition_of_known_parts_grows_at_most_five_fold_when_it_doubles() 
 #[test]
 fn a_condition_of_alternating_rows_grows_at_most_five_fold_when_it_doubles() {
     grows_at_most_five_fold("alternating-rows", alternating_rows);
+}
+
+/// [OP-5, DIAG-1] leaving a fact out asks a disjunction above it nothing it
+/// has already failed to give, so the facts named for nested rows cost no more
+/// than their judgment.
+#[test]
+fn a_decided_condition_of_alternating_rows_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("decided-alternating-rows", decided_alternating_rows);
 }
 
 /// [OP-5, DER-3] the judgment of each condition of a chain reads the facts
