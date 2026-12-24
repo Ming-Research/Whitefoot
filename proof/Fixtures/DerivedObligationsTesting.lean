@@ -210,7 +210,8 @@ def cfg : StateSetting :=
   { stSetting with
     rowTruth := fun r => if r == "band" then some .band else if r == "bnot" then some .bnot else none }
 def base (reqs : List Stated) : State cfg :=
-  (stateAtEntry cfg { fn := "f", params := [("x", u64, false), ("y", u64, false)], ctx := {},
+  (stateAtEntry cfg
+    { fn := "f", params := [("x", u64, false), ("y", u64, false)], ctx := {},
       contract := { params := ["x", "y"], result := "result", requires := reqs, ensures := [] } }).applyAll
     [.read "vx" "x" [], .read "vy" "y" [], .lit "five" (u 5) u64, .lit "nine" (u 9) u64,
      .row "x5" "<" ["vx", "five"] T.bool, .row "y9" "<" ["vy", "nine"] T.bool]
@@ -406,9 +407,9 @@ def w : St := (stateAtEntry stSetting (sig [])).applyAll
   [.lit "six" (u 6) u64, .lit "seven" (u 7) u64, .lit "zero" (u 0) u64,
    .construct "v" 0 [(.field "lo", "six"), (.field "hi", "seven"), (.field "secret", "zero")] .pair,
    .declare "w" "w" "v" "w0", .form "rw" "w" [] (.ref .pair) none]
-def call (callee p : String) (ensures : List Rel) : CallInfo stSetting :=
+def call (callee p : String) (posts : List Rel) : CallInfo stSetting :=
   { callee, values := [], refs := [(p, "rw")], ctx := { params := [(p, .ref .pair)], written := [p] },
-    contract := { params := [p], result := "result", requires := [], ensures := ensures.map (⟨none, .rel ·⟩) },
+    contract := { params := [p], result := "result", requires := [], ensures := posts.map (⟨none, .rel ·⟩) },
     result := "got", resultTy := u64, site := "call" }
 def bumped : St := callContinuation stSetting w (call "bump" "p" [])
 #guard derived bumped (.rel (eq (hi (n "w")) (lit 7)))
