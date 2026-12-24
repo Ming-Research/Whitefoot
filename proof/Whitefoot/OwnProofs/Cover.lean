@@ -100,7 +100,8 @@ theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
 
 /-- The accesses of the events made lie under the effect row
 (`nodeAccessesUnderRow`). -/
-theorem RowRun.accessesUnderRow {C P : Type} [Code C P] (d : RowRun C P Ty) (rows : rowsCover d.R.tc d.R.pr d.R.prog = true) :
+theorem RowRun.accessesUnderRow {C P : Type} [Code C P] (d : RowRun C P Ty)
+    (rows : rowsCover d.R.tc d.R.pr d.R.prog = true) :
     (nodeAccesses d.widths d.context d.input d.node.evs).all (fun a =>
       a.locs.all (underRow d.context.tc d.context.proves d.context.body.row (a.kind != .read))) = true :=
   List.all_eq_true.mpr fun a mem =>

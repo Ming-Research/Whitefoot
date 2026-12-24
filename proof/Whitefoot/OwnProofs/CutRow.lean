@@ -385,7 +385,8 @@ variable {d}
 variable {pre post : List (Ev Ty)} {e : Ev Ty}
 
 /-- The variable each access of the events `pre` binds. -/
-abbrev bindsOf (d : RowPart C P Ty) (pre : List (Ev Ty)) : List (Option String) := nodeBinds d.widths d.context 0 d.input pre
+abbrev bindsOf (d : RowPart C P Ty) (pre : List (Ev Ty)) : List (Option String) :=
+  nodeBinds d.widths d.context 0 d.input pre
 
 theorem ranges_typed (split : d.node.evs = pre ++ post) : ∀ x ∈ pre, RangesTyped d.context x := by
   rintro x mem base lo hi name rfl

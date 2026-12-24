@@ -122,7 +122,8 @@ end Marks
 /-! ## Values that are no references -/
 
 section Values
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {st : AState Ty} {before : Nat → Option Store} {accs : List Access}
+variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty}
+  {st : AState Ty} {before : Nat → Option Store} {accs : List Access}
 
 /-- Each access among `sas`, the first at index `n`, that is of a written
 place, or of none, found no reference. -/
@@ -341,7 +342,8 @@ end Values
 /-! ## The bindings an event forms, by its accesses -/
 
 section Binds
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {st : AState Ty} {before : Nat → Option Store} {accs : List Access}
+variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty}
+  {st : AState Ty} {before : Nat → Option Store} {accs : List Access}
 
 /-- An event forms ranges only of places that have a type. -/
 def RangesTyped (c : Ctx Ty) (e : Ev Ty) : Prop :=

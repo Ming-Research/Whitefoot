@@ -1374,8 +1374,10 @@ def rowCompared {P Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (prog : OwnProgram T
     (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P)) (val : Valuation) (entry : Store) (act : ActId)
     (before : Nat → Option Store) (st0 : AState Ty) (evs : List (Ev Ty)) (events : List RowEvent)
     (ctl : Control P) : Bool :=
-  accessesHeld c val entry before (stackRootTy prog nodeOf frames) act events (nodeAccesses (keyWidths val) c st0 evs) &&
-    accessesMatch c.tc val entry before act ctl.pendingDest (RowEvent.accesses events) (nodeAccesses (keyWidths val) c st0 evs) &&
+  accessesHeld c val entry before (stackRootTy prog nodeOf frames) act events
+      (nodeAccesses (keyWidths val) c st0 evs) &&
+    accessesMatch c.tc val entry before act ctl.pendingDest (RowEvent.accesses events)
+      (nodeAccesses (keyWidths val) c st0 evs) &&
     rowSources c prog val entry (stackRootTy prog nodeOf frames) act before ⟨st0, 0, 0, []⟩ evs &&
     writesMatchSources (keyWidths val) c before (RowEvent.accesses events) st0 evs ctl
 
