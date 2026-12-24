@@ -818,6 +818,7 @@ fn nonnegative(offset: i128, defined: Vec<TemplateLiteral>) -> Conclusion {
             rel: Rel::Le,
         },
         defined,
+        unchanged: false,
     }
 }
 
@@ -872,6 +873,7 @@ fn instances_are_formed_in_two_rounds_and_no_third() {
             rel: Rel::Le,
         },
         defined: Vec::new(),
+        unchanged: false,
     }]);
     let mut problem = reads(1, 0);
     assert_eq!(Versions(&mut problem).instantiate(&[ascending], ATOMS).expect("the instances form"), Ok(2));
@@ -982,6 +984,7 @@ fn a_range_fact_is_instanced_at_the_read_it_selects() {
                 rel: Rel::Eq,
             },
             defined: Vec::new(),
+            unchanged: false,
         }]);
         let mut problem = reads(1, 0);
         problem.given = given(vec![Literal::unequal(&x(0), &c(value))]);
@@ -1006,6 +1009,7 @@ fn a_range_fact_under_a_condition_makes_a_join_near_once_it_takes_part() {
             rel: Rel::Le,
         },
         defined: Vec::new(),
+        unchanged: false,
     }]);
     fact.condition = vec![Literal::equal(&x(t), &c(0))];
     for (holds, undecided) in [(false, vec![9]), (true, Vec::new())] {
@@ -1067,6 +1071,7 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
                     rel: Rel::Eq,
                 },
                 defined: Vec::new(),
+                unchanged: false,
             })
             .collect();
         let fill = Clause {
@@ -1124,6 +1129,7 @@ fn instances_of_two_rounds_count_together_against_the_ceiling() {
             rel: Rel::Le,
         },
         defined: Vec::new(),
+        unchanged: false,
     }]);
     let mut within = reads(INSTANCES / 2, 0);
     assert_eq!(ceiling(&mut within, std::slice::from_ref(&reaching)), None);
@@ -1155,6 +1161,7 @@ fn atoms_past_the_instances_ceiling_are_counted_before_it_is_named() {
             rel: Rel::Le,
         },
         defined: Vec::new(),
+        unchanged: false,
     }));
     let fact = clause(conclusions);
     let mut at = reads(INSTANCES, 0);

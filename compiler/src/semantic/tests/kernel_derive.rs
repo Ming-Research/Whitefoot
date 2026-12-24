@@ -10,6 +10,7 @@
 
 mod adversarial;
 mod combinations;
+mod held_values;
 mod invariants;
 mod joined_values;
 mod left_out;
