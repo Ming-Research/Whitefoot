@@ -22,11 +22,11 @@ theorem viewsRealize : ViewsRealize := by
   obtain ⟨_, copyAt, exchanges⟩ := h.exchanges
   have cl := clauses h.agree.program
   have typed := callsTyped_of_views h.agree calls h.read h.events
-  obtain ⟨formed, names, measures, entry, takes, steps, selects, others⟩ := rest
+  obtain ⟨formed, names, entry, takes, steps, selects, others⟩ := rest
   refine ⟨own, formed, programArgs_of_views h.agree h.calls typed exchanges, typed,
     tailArgs_of_views h.agree calls,
     rowsCover_of_views h.agree calls (constArgs_of_const2 const2 reads) typed h.parts h.constants,
-    cl.writes, refArgs_of_views h.agree h.calls, names, measures, entry, takes, ?_, others⟩
+    cl.writes, refArgs_of_views h.agree h.calls, names, entry, takes, ?_, others⟩
   intro m s st f run
   obtain ⟨fn, j, point, step, joins⟩ := steps m s st f run
   refine ⟨fn, j, point, step, joins, fun p q answer => ?_⟩

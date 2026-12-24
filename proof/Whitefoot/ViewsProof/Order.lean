@@ -254,11 +254,11 @@ theorem judgeLoc_comm (apart : ∀ p q, pr (.apart p q) = pr (.apart q p)) {l m 
   | path p =>
     cases m with
     | path q => exact judge_comm apart hl hm
-    | cover b u s' => rfl
-  | cover a t s =>
+    | cover b u s' _ => rfl
+  | cover a t s _ =>
     cases m with
     | path q => rfl
-    | cover b u s' =>
+    | cover b u s' _ =>
       unfold Loc.plain at hl hm
       rw [Bool.and_eq_true] at hl hm
       unfold judgeLoc

@@ -342,7 +342,7 @@ theorem from_refParam {l : Loc T} {r : String} (h : l.root = .refParam r) : l.fr
     have : root = .refParam r := h
     subst this
     rfl
-  | cover a t s =>
+  | cover a t s _ =>
     obtain ⟨root, steps⟩ := a
     have : root = .refParam r := h
     subst this

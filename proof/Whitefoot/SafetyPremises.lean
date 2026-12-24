@@ -99,10 +99,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   on the first case. That the objects atomic statements hold live is no
   field: `reached_of_realizes` proves it with the count of handles, from the
   rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `walks` and
-  `starts`. `measuresKept` follows from no judgment: it refuses a reference to
-  a measure, which TYPE-2 allows (#1897).
-  In `CutEntriesApart`, #814 owes that the compared paths' places do not
-  overlap, and #1891 that both select and neither covers the other's range
+  `starts`. In `CutEntriesApart`, #814 owes that the compared paths' places do
+  not overlap, and #1891 that both select and neither covers the other's range
   base. The relation admits no overlapped run, self-tail transfer, host call,
   host input or end of the execution (#1888), and no closing of a shared
   handle and no creation of a frozen object or a one-word cell (#1899), so it

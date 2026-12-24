@@ -69,7 +69,7 @@ theorem cut_of_held {l : Loc T} {x : Sel} (h : l.heldAt tc val st act targets = 
       have e : concretize tc val st act p = some x := hx
       rw [e]
       exact encloses_self x
-    | cover a t suffix =>
+    | cover a t suffix _ =>
       simp only [Loc.heldAt, Bool.and_eq_true, Bool.not_eq_true'] at h
       obtain ⟨⟨ha, nd⟩, steps⟩ := h
       refine ⟨a, rfl, ha, ?_⟩
@@ -86,7 +86,7 @@ theorem cut_of_held {l : Loc T} {x : Sel} (h : l.heldAt tc val st act targets = 
         exact encloses_steps nd' (stepsFrom_of_held steps hx) (cover_iff.mp ht.2)
   obtain ⟨a, rfl, held, enc⟩ := whole
   simp only [RPlace.heldAt, Bool.and_eq_true, Bool.not_eq_true'] at held
-  refine ⟨.cover l.known (0, "") [], noDeref held.1.1, ?_, rfl, List.take_prefix _ _⟩
+  refine ⟨.cover l.known (0, "") [] false, noDeref held.1.1, ?_, rfl, List.take_prefix _ _⟩
   exact Bool.and_eq_true_iff.mpr ⟨cover_iff.mpr enc, Bool.and_eq_true_iff.mpr ⟨held.1.2, held.2⟩⟩
 
 /-- OWN-7 for two locations that meet their conditions: where the judgment
@@ -116,13 +116,13 @@ theorem locationsApart (cells : LawfulCells tc)
       rw [show (Loc.path p).known.take p.steps.length = p from whole (.path p)] at a
       rw [show (Loc.path q).known.take q.steps.length = q from whole (.path q)] at b
       exact (facts.disjoint a b hj).1
-    | cover b u s' =>
+    | cover b u s' _ =>
       have sep : separatedBefore tc pr b p = true := by
         by_cases h : separatedBefore tc pr b p = true
         · exact h
         · simp [judgeLoc, h] at hj
       exact fun p hp q hq => flip ((before' sep).1 q hq p hp)
-  | cover a t s =>
+  | cover a t s _ =>
     cases r with
     | path q =>
       have sep : separatedBefore tc pr a q = true := by
@@ -130,7 +130,7 @@ theorem locationsApart (cells : LawfulCells tc)
         · exact h
         · simp [judgeLoc, h] at hj
       exact (before sep).1
-    | cover b u s' =>
+    | cover b u s' _ =>
       by_cases eq : t = u
       · subst u
         simp only [judgeLoc, beq_self_eq_true, ite_true] at hj

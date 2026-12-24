@@ -6,8 +6,9 @@ import Whitefoot.SecondCaseBodies
 
 Each program holds a form `Fixtures/ViewsAgree.lean` has none of: a whole
 program with counted loops, a copied element beside a written one, a
-reference a loop carries, a named constant passed to be read, and two fields
-of one binding written through two parameters.
+reference a loop carries, a reference to a measure passed and carried by a
+loop, a named constant passed to be read, and two fields of one binding
+written through two parameters.
 -/
 
 namespace ViewsFixture
@@ -98,6 +99,50 @@ def carried : Both where
     fn 2 (bnd [refP "r" "Inner"] [ent .writes "r" [.field "0"]]) [step 1 [wr (par "r" [.field "0"])], done]]
   nodes := [[0, 1, 2, 3], [0, 1, 2, 3, 4, 5, 6, 7, 8], [0, 1]]
 
+/-! ## References to a measure -/
+
+/-- `read(&w.len)` and `walk(&w)` on a ring, where `walk` reads through a
+reference its loop moves from `p^.len` to `p^.head`. The loop head knows it
+only to lie below `p^`; `crossed` is what chapter 9's state holds of the
+summaries of `walk` that crossed a measure. -/
+def measuresWith (crossed : List (Nat × String)) : Both where
+  low := { prog := [{
+      locals := [("w", "Ring<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 2 2 1 [some (u 1), some (u 2)])))] [1],
+        nd [.call 1 [.ref (B "w")] [] none false] [2],
+        nd [.call 2 [.ref (at_ "w" [.measure Layout.len])] [] none false] [3],
+        nd [.scopeExit [["w"]]] [4],
+        nd [retStatus 0] []] },
+      { params := [("p", "Ring<u64>", .ref)], row := [rowReads "p"],
+        locals := [("more", "bool", .own), ("r", "u64", .ref)],
+        nodes := [
+          nd [.init "more" (.leaf (lit (bool true)))] [1],
+          nd [.formRef "r" (via "p" [.measure Layout.len])] [2],
+          nd [.read (via "r"), .branch (B "more")] [3, 5],
+          nd [.formRef "r" (via "p" [.measure Layout.head])] [4],
+          nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+          nd [.read (via "r")] [6],
+          nd [.scopeExit [["more", "r"]]] [7],
+          nd [retUnit] []] },
+      { params := [("n", "u64", .ref)], row := [rowReads "n"],
+        nodes := [nd [.read (via "n"), .scopeExit []] [1], nd [retUnit] []] }] }
+  prog := [
+    fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "w"]], [2], []),
+      (callTo 2 [.ref [own "w" [.measure "len"]]], [3], []), step 4, done],
+    fn 1 (bnd [refP "p" "Ring<u64>"] [ent .reads "p" []]) [
+      step 1, step 2, (.other, [3, 5], [rd (par "p" [.below 2 "r"])]), step 4, step 2,
+      step 6 [rd (par "p" [.below 2 "r"])], step 7, done],
+    fn 2 (bnd [refP "n" "u64"] [ent .reads "n" []]) [step 1 [rd (par "n")], done]]
+  nodes := [[0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5, 6, 7], [0, 1]]
+  crossed := [[], crossed]
+
+def measures : Both := measuresWith [(2, "r")]
+
+#eval expectNone "the clause that refuses a summary with its measure left out"
+  (if (measuresWith []).refusedBy == ["accesses"] then []
+    else (measuresWith []).refusedBy ++ ["no refusal by it alone"])
+
 /-! ## A named constant -/
 
 /-- `first(&C)`, whose body returns `r^.0`. -/
@@ -141,8 +186,8 @@ def twoFields : Both where
   nodes := [[0, 1, 2, 3], [0, 1, 2]]
 
 def morePositives : List (String × Both) :=
-  [("secondCase", secondCase), ("copiedElement", copiedElement), ("carried", carried), ("constantRead", constantRead),
-    ("twoFields", twoFields)]
+  [("secondCase", secondCase), ("copiedElement", copiedElement), ("carried", carried), ("measures", measures),
+    ("constantRead", constantRead), ("twoFields", twoFields)]
 
 #eval expectNone "views that should agree" (morePositives.flatMap fun (n, x) => x.failures.map fun f => s!"{n}: {f}")
 
@@ -169,7 +214,7 @@ theorem positives_within : ∀ x ∈ positives ++ morePositives, RowAloneSeparat
 
 -- The loop's reference is known only below `t^` where the body writes it.
 #guard match (carried.low.prog[1]?).bind fun b => ((analyzeBody cells (carried.pr 1) b).pass.ins[5]?).bind id with
-  | some st => (resolve st (via "cur" [.field 1])) == [.cover ⟨.refParam "t", []⟩ (2, "cur") [.field 1]]
+  | some st => (resolve st (via "cur" [.field 1])) == [.cover ⟨.refParam "t", []⟩ (2, "cur") [.field 1] false]
   | none => false
 
 end ViewsFixture

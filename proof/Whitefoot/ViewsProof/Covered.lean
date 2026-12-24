@@ -302,7 +302,7 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
           | some w =>
             rw [hw] at below
             cases w with
-            | cover a t s => cases below
+            | cover a t s _ => cases below
             | path w =>
               dsimp only at below
               obtain ⟨_, pre⟩ := Bool.and_eq_true_iff.mp below

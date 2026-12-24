@@ -22,16 +22,33 @@ open RowLastBinding (below_below)
 
 variable {Ty : Type} {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {val : Valuation}
 
-/-- A place with an address type exists and fits it but under the holes `K`. -/
-def Good (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (K : List Place) (q : Place) : Prop :=
-  ∀ u, RowEdit.addressTy tc s rt q = some u →
+/-- A place with an address type exists and fits it but under the holes `K`,
+and a descriptor word exists and fits the word's type so. -/
+structure Good (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (K : List Place) (q : Place) : Prop where
+  part : ∀ u, RowEdit.addressTy tc s rt q = some u →
     s.placeExists q = true ∧ holdsFitExcept tc s u q K = true
+  word : RowEdit.wordPos tc s rt q = true →
+    s.placeExists q = true ∧ holdsFitExcept tc s tc.word q K = true
+  occ : s.holds q = true ∨ slotFilled tc s rt q = true
 
-/-- A place of root `r` at or under a hole of `K` that holds a value fits its
-address type with no hole. -/
+theorem Good.of_both {K : List Place} {q : Place} (occ : s.holds q = true ∨ slotFilled tc s rt q = true)
+    (h : ∀ u, s.placeExists q = true ∧ holdsFitExcept tc s u q K = true) : Good tc s rt K q :=
+  ⟨fun u _ => h u, fun _ => h _, occ⟩
+
+/-- What a good place satisfies at the type it is placed at. -/
+theorem good_at {K : List Place} {q : Place} {u : Ty} (h : Good tc s rt K q)
+    (here : RowEdit.addressTy tc s rt q = some u ∨ (u = tc.word ∧ RowEdit.wordPos tc s rt q = true)) :
+    s.placeExists q = true ∧ holdsFitExcept tc s u q K = true := by
+  rcases here with ty | ⟨rfl, word⟩
+  · exact h.part u ty
+  · exact h.word word
+
+
+/-- A place of root `r` at or under a hole of `K` that holds a value or is a
+filled slot fits its address type with no hole. -/
 def Restart (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (r : Root) (K : List Place) :
     Prop :=
-  ∀ q u, q.root = r → s.placeExists q = true → s.holds q = true →
+  ∀ q u, q.root = r → s.placeExists q = true → (s.holds q = true ∨ slotFilled tc s rt q = true) →
     RowEdit.addressTy tc s rt q = some u → (exemptUnder q K).contains [] = true →
     holdsFitExcept tc s u q [] = true
 
@@ -197,21 +214,6 @@ theorem desc_holds {q : Place} {x : Nat × Nat × Nat} (h : descriptor s q = som
   | none => simp [hg] at word
   | some _ => simp [Store.holds, hg]
 
-/-- One part of a storage, the slots component or a descriptor word, has no
-address type. -/
-theorem component_untyped {q : Place} {t : Ty} (i : Nat) (base : RowEdit.storageAt tc s rt q = some t) :
-    RowEdit.addressTy tc s rt (q.below [i]) = none := by
-  obtain ⟨ta, np, e, el⟩ := RowEdit.storage_facts base
-  unfold RowEdit.addressTy at ta ⊢
-  cases hT : rt q.root with
-  | none => simp [hT] at ta
-  | some T =>
-    simp only [hT, Option.bind_some] at ta
-    show (rt q.root).bind (fun T => RowEdit.route tc s ⟨q.root, []⟩ T (q.path ++ [i])) = none
-    simp only [hT, Option.bind_some]
-    rw [RowEdit.route_append ta, root_path]
-    simp [RowEdit.route, el]
-
 variable [DecidableEq Ty]
 
 /-- What a freshly written step selects from one place: a field of the value
@@ -318,7 +320,7 @@ omit [DecidableEq Ty] in
 /-- A place that fits but under the holes `K`, or restarts there, fits but
 under holes that leave it to be read. -/
 theorem clear {r0 : Root} {K : List Place} (again : Restart tc s rt r0 K) {q : Place} {t : Ty}
-    (r : q.root = r0) (pq : s.placeExists q = true) (held : s.holds q = true)
+    (r : q.root = r0) (pq : s.placeExists q = true) (held : s.holds q = true ∨ slotFilled tc s rt q = true)
     (ta : RowEdit.addressTy tc s rt q = some t) (fit : holdsFitExcept tc s t q K = true) :
     ∃ L, (∀ y ∈ L, y ∈ K) ∧ (exemptUnder q L).contains [] = false ∧ holdsFitExcept tc s t q L = true := by
   cases ex : (exemptUnder q K).contains [] with
@@ -337,22 +339,50 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
     ∀ d ∈ z.places, d.root = r0 → R ∧ Good tc s rt K d := by
   intro d hd hr
   have filled := SlotFilled.single parent bound shape sel hd part
-  rcases child parent shape sel hd part with ⟨i, t, v, rfl, ta, hg, el, pt, _⟩ | ⟨i, t, _, rfl, base⟩ |
+  rcases child parent shape sel hd part with ⟨i, t, v, rfl, ta, hg, el, pt, _⟩ | ⟨i, t, isMeasure, rfl, base⟩ |
     ⟨j, t, rfl, base, held⟩
   · have r : q.root = r0 := hr
     obtain ⟨known, good⟩ := start r
-    refine ⟨known, fun u tu => ?_⟩
-    obtain ⟨pq, fit⟩ := good t ta
-    obtain ⟨L, sub, no, fit'⟩ := clear (again known) r pq (by simp [Store.holds, hg]) ta fit
+    refine ⟨known, ⟨fun u tu => ?_, fun word => ?_, .inr filled⟩⟩
+    rotate_left
+    · obtain ⟨z', _, t', same, _, base⟩ := wordPos_iff.mp word
+      obtain ⟨rfl, _⟩ := below_one_inj same
+      obtain ⟨ta', _, e, el'⟩ := RowEdit.storage_facts base
+      rw [ta] at ta'
+      cases ta'
+      rw [el] at el'
+      cases el'
+    obtain ⟨pq, fit⟩ := good.part t ta
+    obtain ⟨L, sub, no, fit'⟩ := clear (again known) r pq (.inl (by simp [Store.holds, hg])) ta fit
     have pd := field_exists pq fit' no hg el pt
     exact ⟨pd, holdsFit_mono sub (project law fit' ta tu (ov_covers_below _ _) (ancestors pd) (.inr filled))⟩
-  · exact ⟨(start hr).1, fun u tu => by rw [component_untyped i base] at tu; cases tu⟩
   · have r : q.root = r0 := hr
     obtain ⟨known, good⟩ := start r
-    refine ⟨known, fun u tu => ?_⟩
+    refine ⟨known, ⟨fun u tu => ?_, fun _ => ?_, .inr filled⟩⟩
+    · rw [RowEdit.component_untyped i base] at tu
+      cases tu
+    · have lt : i < Layout.slots := by
+        subst isMeasure
+        simp only [RowEdit.parentFits, Bool.and_eq_true, decide_eq_true_eq] at parent
+        exact parent.2
+      have ta := (RowEdit.storage_facts base).1
+      obtain ⟨pq, fit⟩ := good.part t ta
+      obtain ⟨L, _, no, fit'⟩ := clear (again known) r pq good.occ ta fit
+      obtain ⟨_, _, _, _, hg, inside, _⟩ := word_value law base lt fit' no
+      exact ⟨child_exists pq hg inside, word_fit law base lt fit⟩
+  · have r : q.root = r0 := hr
+    obtain ⟨known, good⟩ := start r
+    refine ⟨known, ⟨fun u tu => ?_, fun word => ?_, .inr filled⟩⟩
+    rotate_left
+    · obtain ⟨z', _, t', same, _, inner⟩ := wordPos_iff.mp word
+      rw [below_two] at same
+      obtain ⟨rfl, _⟩ := below_one_inj same
+      have ta' := (RowEdit.storage_facts inner).1
+      rw [RowEdit.component_untyped Layout.slots base] at ta'
+      cases ta'
     have ta := (RowEdit.storage_facts base).1
-    obtain ⟨pq, fit⟩ := good t ta
-    obtain ⟨L, sub, no, fit'⟩ := clear (again known) r pq held ta fit
+    obtain ⟨pq, fit⟩ := good.part t ta
+    obtain ⟨L, sub, no, fit'⟩ := clear (again known) r pq (.inl held) ta fit
     have pd := slot_exists law pq fit' no base filled
     exact ⟨pd, holdsFit_mono sub (project law fit' ta tu (ov_covers_below _ _) (ancestors pd) (.inr filled))⟩
 

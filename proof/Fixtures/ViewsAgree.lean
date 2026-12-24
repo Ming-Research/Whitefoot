@@ -58,23 +58,26 @@ def stepsIn (tc : TypeCells T) : T → List RStep → Option (List (StepR T))
   | t, s :: rest =>
     (stepIn t s).bind fun x => (stepTy tc t x).bind fun u => (stepsIn tc u rest).map (x :: ·)
 
-/-- The location a path of a body names. -/
-def resolveIn (tc : TypeCells T) (b : Body T) (p : CodePath) : Option (Loc T) :=
+/-- The location a path of a body names. `crossed` lists the loop-header
+summaries that stand for a reference to a measure (`Loc.cover`). -/
+def resolveIn (tc : TypeCells T) (b : Body T) (crossed : List (Nat × String)) (p : CodePath) : Option (Loc T) :=
   (b.placeTy tc ⟨p.root, []⟩).bind fun t =>
     match p.steps.span (!·.isBelow) with
     | (anchor, .below h x :: suffix) =>
       (stepsIn tc t anchor).bind fun a => (b.decl? x).bind fun d => (stepsIn tc d.1 suffix).map fun s =>
-        .cover ⟨p.root, a⟩ (h, x) s
+        .cover ⟨p.root, a⟩ (h, x) s (crossed.contains (h, x))
     | (steps, _) => (stepsIn tc t steps).map fun s => .path ⟨p.root, s⟩
 
 /-- A program in both views. Function `k` of chapter 7's is named `f` and its
-number. `answers` gives what the state at a node of chapter 9's answers. -/
+number. `answers` gives what the state at a node of chapter 9's answers, and
+`crossed` the summaries of each function that crossed a measure. -/
 structure Both where
   low : Lowered
   prog : Prog T Clause
   nodes : List (List Nat)
   tc : TypeCells T := cells
   answers : Nat → Nat → Query T → Bool := fun k _ q => low.facts.contains (k, q)
+  crossed : List (List (Nat × String)) := []
 
 def fnName (k : Nat) : String := s!"f{k}"
 
@@ -91,7 +94,7 @@ def Both.states (x : Both) (name : String) (i : Nat) : OverlapAt T :=
       pr := fun q => match q with
         | .apart _ _ => false
         | q => x.answers k i q
-      resolve := resolveIn x.tc ((x.low.prog[k]?).getD {}),
+      resolve := resolveIn x.tc ((x.low.prog[k]?).getD {}) ((x.crossed[k]?).getD []),
       opened := ((x.low.prog[k]?).getD {}).atomicBinders }
   | none => { tc := x.tc, pr := fun _ => false, resolve := fun _ => none, opened := [] }
 

@@ -148,7 +148,7 @@ def StepR.plain (tc : TypeCells T) (s : StepR T) : Bool := !s.isPart && (!s.sele
 locations alike in either order. -/
 def Loc.plain (tc : TypeCells T) : Loc T → Bool
   | .path p => p.steps.all (StepR.plain tc)
-  | .cover a _ suffix => a.steps.all (StepR.plain tc) && suffix.all (StepR.plain tc)
+  | .cover a _ suffix _ => a.steps.all (StepR.plain tc) && suffix.all (StepR.plain tc)
 
 /-- What a node's step contributes to its function's row before it is
 projected (`exhibited`): its own accesses, and those of the call it makes. -/

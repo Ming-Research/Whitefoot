@@ -111,7 +111,8 @@ chapter 9 compares there names, which place resolution gives (parts L2 and
 L4 [REF-1]): its field, variant and measure names read by their types'
 declarations, and each position's value the symbol the state captured for
 it; a path with an unknown descendant (`RStep.below`) names that loop-header
-summary's location. A path with no resolution is compared as overlapping
+summary's location, with the mark whether it crossed a measure (`Loc.cover`),
+which the state holds and no written step shows. A path with no resolution is compared as overlapping
 every place.
 `opened` is the bindings of the atomic statements of the point's function,
 wherever in its body they stand (part L4's `Body.atomicBinders`): a root
@@ -139,7 +140,7 @@ selection the variable held as the activation last arrived at the loop head. -/
 def Loc.select {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
     (targets : Nat × String → Option Sel) : Loc T → Option Sel
   | .path p => concretize tc val st act p
-  | .cover _ t suffix => suffix.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) (targets t)
+  | .cover _ t suffix _ => suffix.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) (targets t)
 
 /-- Whether every step of a list, each taken in turn from what the steps
 before it select, starting at `sel`, meets the offset bound [OP-4, REF-4] and
@@ -165,7 +166,7 @@ summary, of its known prefix and of its suffix from the current target. -/
 def Loc.heldAt {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
     (targets : Nat × String → Option Sel) : Loc T → Bool
   | .path p => p.heldAt tc val st act
-  | .cover a t suffix =>
+  | .cover a t suffix _ =>
     a.heldAt tc val st act && !suffix.contains .deref && (targets t).all fun sel => stepsHeld tc val st sel suffix
 
 /-- Whether a loop-header summary has a current target: a well-formed
@@ -174,8 +175,8 @@ selection within what its known prefix selects, the meaning of `R.**`
 def Loc.targetHeld {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
     (targets : Nat × String → Option Sel) : Loc T → Bool
   | .path _ => true
-  | .cover a t _ =>
-    (targets t).any fun sel => sel.wellFormed && locSelects tc val st act (.cover a t []) sel.places sel.base?
+  | .cover a t _ measured =>
+    (targets t).any fun sel => sel.wellFormed && locSelects tc val st act (.cover a t [] measured) sel.places sel.base?
 
 /-- The machine places a path names at the point, in activation `act` of a
 store, under the valuation of its captured positions and the activation's
