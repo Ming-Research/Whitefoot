@@ -358,7 +358,7 @@ def hiddenName (x : String) (pos : SPos) : String := binderName ("#" ++ x) pos
 /-- The temporary that holds the value an assignment displaces until the
 assignment's edge releases it [WIN-4]: chapter 7's name for the one a node's
 first event makes (`tempName "old" 0`, `Realizes.lean`). -/
-def displacedName : String := "$old0"
+def displacedName := "$old0"
 
 /-- The names a statement binds for the statements after it in its block: a
 `let`'s one name, each name of a result list, or each binder of a struct
@@ -491,9 +491,10 @@ what the enclosing blocks bind before it. -/
 def scopeAt (f : SourceFn) (pos : SPos) : List (String × String) :=
   scopeIn f.body [] pos (f.params.reverse.map fun p => (p, p))
 
-/-- The hidden bindings written once by a counted loop's preheader. -/
+/-- The hidden bindings written once by a counted loop's preheader, newest
+first [GRAM-13]. -/
 def countedCaptures (pos : SPos) : List String :=
-  [hiddenName "lower" pos, hiddenName "upper" pos]
+  [hiddenName "upper" pos, hiddenName "lower" pos]
 
 /-- The roots in scope before a statement. Each enclosing counted loop
 keeps both captures through its body and back to its header [STATE-5].
@@ -1622,14 +1623,26 @@ def takenNames (prm : RowParams) (src : Source) (s : Tree) (pos : SPos) : List S
   if (rowExprs s).head?.any fun e => (callOf prm src e).isSome || (objectOf prm src e).isSome then [hiddenName "result" pos]
   else []
 
-/-- Take the values back out of bindings that hold them, in order: by a read
-where the value's type has copy and by consuming it where it has not
-[OWN-16]. -/
+/-- Take a value back out of the binding that holds it: by a read where the
+value's type has copy and by consuming it where it has not [OWN-16]. -/
+def takeOne {Q : Type} (p : Place) (copy : Option Bool) (k : Held → Row Q) : Row Q :=
+  match copy with
+  | some true => .read p k
+  | some false => .consume p k
+  | none => .outside "whether a held result's type has copy waits for part L3"
+
+/-- Take the values back out of bindings that hold them, in order. -/
 def takeHeld {Q : Type} : List (Place × Option Bool) → (List Held → Row Q) → Row Q
   | [], k => k []
-  | (p, some true) :: rest, k => .read p fun h => takeHeld rest fun hs => k (h :: hs)
-  | (p, some false) :: rest, k => .consume p fun h => takeHeld rest fun hs => k (h :: hs)
-  | (_, none) :: _, _ => .outside "whether a held result's type has copy waits for part L3"
+  | (p, copy) :: rest, k => takeOne p copy fun h => takeHeld rest fun hs => k (h :: hs)
+
+/-- The bindings that leave scope on a return from a point of the statement
+`s`, those its value came through, `taken`, first. What the statement has yet
+to bind is none of them: a propagation that fails binds nothing [ERR-3]. -/
+def returnScope (info : PosLookup) (f : SourceFn) (s : Tree) (pos : SPos) (phase : Nat) (taken : List String) :
+    List String :=
+  let unbound := (bindsAfter s).map (binderName · pos)
+  taken ++ (pointScopeBy info f pos phase).filter fun b => !unbound.contains b
 
 /-- The test an atomic statement's guard gives the machine, from the row
 that evaluates it: its reads, then the truth it ends with [SHARE-3]. A
@@ -1804,9 +1817,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     let copy : Option Bool := match evaluated.bind (callOf prm src) with
       | some (g, _) => prm.copyResult g 0
       | none => some false
-    takeHeld [(tmp, copy)] fun
-      | [h] => k h
-      | _ => .outside "a held result that is not one"
+    takeOne tmp copy k
   -- The binding `tmp` of a statement that took its value through phase 1.
   -- It leaves scope on the statement's own edge, so that a loop's next pass
   -- binds it anew.
@@ -1870,7 +1881,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     Place.binding act (hiddenName s!"ret{i}" pt.pos)
   let takeKept : (List Held → Row Q) → Row Q :=
     takeHeld ((kept.zip (List.range f.results.length)).map fun (p, i) => (p, prm.copyResult f i))
-  let ending : List String := (if pt.phase == 1 then taken else []) ++ pointScopeBy info f pt.pos pt.phase
+  let ending : List String := returnScope info f s pt.pos pt.phase (if pt.phase == 1 then taken else [])
   let owed := prm.release pt act ending
   let leave : Row Q := .finish (.scopeExit (ending.map (Root.binding act)) owed (mk { pt with phase := 4 } []))
   let giveBack : List Held → Row Q := fun hs =>

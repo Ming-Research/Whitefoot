@@ -211,18 +211,27 @@ theorem of_propagateCont {outcome : Owned → Except String (Bool × Owned)} {on
   | ref _ => exact .outside _
   | range _ _ => exact .outside _
 
+theorem of_ite {c : Prop} [Decidable c] {a b : Row P} (yes : c → RowFinishes Q a) (no : ¬c → RowFinishes Q b) :
+    RowFinishes Q (if c then a else b) := by
+  split
+  · exact yes (by assumption)
+  · exact no (by assumption)
+
+theorem of_takeOne {p : Place} {copy : Option Bool} {k : Held → Row P} (hk : ∀ h, RowFinishes Q (k h)) :
+    RowFinishes Q (takeOne p copy k) := by
+  cases copy with
+  | none => exact .outside _
+  | some copy =>
+    cases copy with
+    | false => exact .consume _ _ hk
+    | true => exact .read _ _ hk
+
 theorem of_takeHeld {ps : List (Place × Option Bool)} {k : List Held → Row P} (hk : ∀ hs, RowFinishes Q (k hs)) :
     RowFinishes Q (takeHeld ps k) := by
   induction ps generalizing k with
   | nil => exact hk []
   | cons e ps ih =>
-    obtain ⟨p, copy⟩ := e
-    cases copy with
-    | none => exact .outside _
-    | some copy =>
-      cases copy with
-      | false => exact .consume _ _ fun _ => ih fun _ => hk _
-      | true => exact .read _ _ fun _ => ih fun _ => hk _
+    exact of_takeOne fun _ => ih fun _ => hk _
 
 theorem of_edge {mk : SourcePt → List Passed → P} {info : PosLookup} {f : SourceFn}
     {pos : SPos} {ph : Nat} {established : List String} {target : Option Arrival}
@@ -385,6 +394,7 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     RowFinishes (fun c => Control.FromStmt mk prm src pt act pi c ∧ Control.StmtJoins mk prm src info pt f pi c)
       (stmtRow mk prm src info pt act f pi) := by
   simp only [stmtRow, callRow, updateRow, ObjectOp.apply]
+  refine RowFinishes.of_ite (fun _ => ?_) (fun _ => ?_)
   -- Follow the row constructors. At a start, splitting the ownedAll
   -- test gives its success equation. Reduce a value initializer's
   -- selected continuation at the value read before splitting its match.
@@ -414,6 +424,7 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
        · exact Or.inl gone)
     | (apply RowFinishes.of_propagateCont <;> intro)
     | (apply RowFinishes.of_takeHeld; intro)
+    | (apply RowFinishes.of_takeOne; intro)
     | apply RowFinishes.of_writeAll
     | apply RowFinishes.write
     | (apply RowFinishes.consume; intro)

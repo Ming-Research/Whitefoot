@@ -455,7 +455,7 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : RowParams) 
     (kids : e.kids = [a, .node "infix_tail" [op, b]]) (moves : partMove? pi.scope pi.stmt = none) :
     sourceRowWith mk prm src info pt act =
       withExpr prm src act pi.scope pi.fuel e
-        (assign prm src pt act pi (edge mk prm info fn act pt.pos 0 [] pi.next)) := by
+        (assign prm src pt act pi (fun rel => edge mk prm info fn act pt.pos 0 [] pi.next rel)) := by
   have call : callOf prm src e = none := by simp only [callOf, kids]
   have object : objectOf prm src e = none := by simp only [objectOf, kids]
   have update : updateOf prm src pi.stmt = none := by simp only [updateOf, he, Option.bind_some, call]
@@ -524,7 +524,7 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   obtain ⟨name, refSite, pair⟩ := Option.map_eq_some_iff.mp site
   injection pair with spelling binding
   subst name
-  let jump := edge (fun q _ => q) c.params posInfo fn f.act f.point.pos 0 [] pi.next
+  let jump := fun rel => edge (fun q _ => q) c.params posInfo fn f.act f.point.pos 0 [] pi.next rel
   let k := assign c.params c.source f.point f.act pi jump
   unfold sourceRowOf at report
   have ordinary : f.point.caller = none := by

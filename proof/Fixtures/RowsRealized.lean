@@ -79,7 +79,7 @@ def boolExpr (b : Bool) : Lean.Expr :=
 /-- The term of a function of a source. -/
 def fnExpr (f : SourceFn) : Lean.Expr :=
   Lean.mkAppN (Lean.mkConst ``SourceFn.mk) #[Lean.mkStrLit f.name, stringsExpr f.params, stringsExpr f.results,
-    listExpr (Lean.mkConst ``Tree) (f.body.map treeExpr), boolExpr f.waits, stringsExpr f.refParams]
+    listExpr (Lean.mkConst ``Tree) (f.body.map treeExpr), boolExpr f.waits, stringsExpr f.refParams, stringsExpr f.resultTypes]
 
 /-- The term of a source. -/
 def sourceExpr (s : Source) : Lean.Expr :=
@@ -552,12 +552,21 @@ theorem run_0_1 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"ru
   · row_auto
   · first | intro rs hlen | (unfold ReturnsWith; intro rs hlen)
     obtain ⟨h, rfl⟩ := eq_single _ (hlen.trans rfl)
-    refine Or.inr ⟨[Place.binding act (hiddenName "ret0" [0])], [], [(Place.binding act "buf", fun _ => [])],
-      ⟨"run", [0], 4, none⟩, ⟨_, rfl, rfl⟩, ?_, by simp, rfl, ⟨retList, Or.inl (by unmemo; rfl), fun h => returnsHeld_list h⟩⟩
-    intro x hx q hq
-    simp only [List.mem_singleton] at hx hq
-    subst hx hq
-    exact bindings_apart (by decide)
+    refine Or.inr ⟨[Place.binding act (hiddenName "ret0" [0])],
+      [hiddenName "result" [0], "buf", "flag"].map (Root.binding act), [(Place.binding act "buf", fun _ => [])],
+      ⟨"run", [0], 4, none⟩, ⟨_, rfl, rfl⟩, ?_, ?_, rfl,
+      ⟨retList, Or.inl (by unmemo; rfl), fun h => returnsHeld_list h⟩⟩
+    · intro x hx q hq
+      simp only [List.mem_singleton] at hx hq
+      subst hx hq
+      exact bindings_apart (by decide)
+    · intro q hq ends
+      simp only [List.mem_singleton] at hq
+      subst hq
+      obtain ⟨b, hb, eq⟩ := List.mem_map.mp ends
+      injection (show Root.binding act b = Root.binding act (hiddenName "ret0" [0]) from eq) with _ same
+      subst same
+      exact absurd hb (by decide)
 
 theorem run_0_4 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [0], 4, none⟩ act 3 :=
   node_sink (by decide) rfl (by unmemo; rfl) rfl

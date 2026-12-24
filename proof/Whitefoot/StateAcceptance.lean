@@ -52,7 +52,7 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
         -- The second row of a statement that moves a part is its phase-0 row.
         let own := if p.phase == afterPartMove then 0 else p.phase
         let ends := p.phase == 0 && (partMove? scope stmt).isSome
-        let goesOn := (leavesVia prm f { p with phase := own }
+        let goesOn := (leavesVia prm f stmt { p with phase := own }
           (if own == 1 then takenNames prm src stmt p.pos else [])).isSome
         let outcomes : Option (List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
           | _, 4 => some []

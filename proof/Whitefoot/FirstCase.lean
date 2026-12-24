@@ -154,8 +154,8 @@ theorem firstCaseWalk_of {t : String} (h : t ≠ "std::process::ExitStatus") :
   funext v
   cases v with
   | agg a tag ps =>
-    show walkParts (walkF firstCaseCells _) (firstCaseCells.fields t) ps =
-      walkParts (walkF firstCaseCells _) (firstCaseCells.fields "u64") ps
+    show walkParts (walkF firstCaseCells (Owned.agg a tag ps).size) (firstCaseCells.fields t) ps =
+      walkParts (walkF firstCaseCells (Owned.agg a tag ps).size) (firstCaseCells.fields "u64") ps
     rw [fields]
     rfl
   | _ => rfl

@@ -457,10 +457,12 @@ import Whitefoot.StatementsL3
 import Whitefoot.TypeCells
 import Whitefoot.Places
 import Whitefoot.Ownership
+import Whitefoot.OwnLiterals
 import Whitefoot.References
 import Whitefoot.Release
 import Whitefoot.Realizes
 import Whitefoot.WalkRealizes
+import Whitefoot.FirstCaseBodies
 import Whitefoot.Interface.Deref
 import Whitefoot.Interface.Relations
 import Whitefoot.Interface.Constructs
