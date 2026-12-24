@@ -335,6 +335,13 @@ fn a_sleeper_wakes_beside_statements_waiting_for_a_whole_map() {
     require_sleeper_beside_held_statements("whole map", &[b"a", b"b", b"c", b"d"]);
 }
 
+/// The statements beside the held entry add other keys to its map, whose table
+/// must move to hold them although the held entry's cell cannot be moved.
+#[test]
+fn a_sleeper_wakes_beside_statements_that_grow_a_map_with_a_held_entry() {
+    require_sleeper_beside_held_statements("growing map", &[b"a", b"b", b"c", b"d", b"e"]);
+}
+
 /// Statements on other keys of a map go on while one computes holding an
 /// entry, although the map's table must move to hold the keys they add.
 /// `arguments` picks whether another statement waits for the held entry.
