@@ -351,12 +351,9 @@ theorem terminate_above {env₁ env₂ : Env} (same : env₁.inputs.termination 
   unfold terminateStep at ok ⊢
   rw [same] at ok
   split at ok
-  · rename_i k status eq
-    split at ok
+  · split at ok
     · rename_i le
       rw [done] at le
-      rw [eq]
-      dsimp only
       rw [ite_eq_left le]
       exact ⟨_, rfl⟩
     · cases ok
