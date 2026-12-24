@@ -1954,12 +1954,27 @@ theorem hi_parts {σ : StateSetting} {arrTy el fieldTy : σ.Ty} (o : Owned) (hsl
     ChangedPlace.partsIn σ false o arrTy { path := [.index "i", .field "hi"] } = (slotNumbers o).map hiAt := by
   rw [StateProof.HeaderPlaces.partsIn_path (c := { path := [.index "i", .field "hi"] }) rfl
     fun x hx => SStep.noConfusion (Option.some.inj hx)]
+  have field : ∀ w : Option Owned, wildParts σ false w el [.field "hi"] = [([1], fieldTy)] := by
+    intro w
+    simp only [wildParts, hf, List.map_cons, List.map_nil]
+  have below : slotsBelow σ false arrTy = [Layout.slots] := hsl
+  have held : ((some o).bind fun a => a.at? (slotsBelow σ false arrTy)) = o.at? [Layout.slots] := by
+    rw [below]
+    exact Option.bind_some ..
+  show List.map Prod.fst (wildParts σ false (some o) arrTy [.index "i", .field "hi"]) = _
   unfold slotNumbers
-  simp only [wildParts, slotsBelow, hsl, hel, Bool.false_eq_true, if_false, Option.bind_some, hf]
+  rw [wildParts, hel, held]
   cases o.at? [Layout.slots] with
   | none => rfl
   | some c =>
-    show List.map (·.1) (c.partNumbers.flatMap _) = List.map hiAt c.partNumbers
+    show List.map Prod.fst (c.partNumbers.flatMap fun k => (wildParts σ false (c.at? [k]) el [.field "hi"]).map
+      fun x => (slotsBelow σ false arrTy ++ k :: x.1, x.2)) = List.map hiAt c.partNumbers
+    have named : (fun k => (wildParts σ false (c.at? [k]) el [.field "hi"]).map
+        fun x => (slotsBelow σ false arrTy ++ k :: x.1, x.2)) = fun k => [(hiAt k, fieldTy)] := by
+      funext k
+      rw [field, below]
+      first | done | rfl
+    rw [named]
     generalize c.partNumbers = L
     induction L with
     | nil => rfl
