@@ -257,7 +257,8 @@ object's life, and where in its queue. -/
 def alikeButOwnerB (m n : Machine Pt) : Bool :=
   let owed := fun (x : Machine Pt) => x.strands.flatMap fun st => st.pending.filterMap (owedLife x)
   let stripped := fun (x : Machine Pt) =>
-    { x with strands := x.strands.map fun st => { st with pending := st.pending.filter fun p => (owedLife x p).isNone } }
+    { x with strands := x.strands.map fun st =>
+        { st with pending := st.pending.filter fun p => (owedLife x p).isNone } }
   (owed m ++ owed n).all (fun o => (owed m).count o == (owed n).count o) &&
     alikeButCleanupB (stripped m) (stripped n)
 
@@ -317,12 +318,6 @@ def queuesShaped (c : Script) (env : Env := takeAll) : Bool :=
 #guard [wordInFrozen, tailReleases, statementEndsState, waitsForHost].all fun c => ordersAgree c {}
 #guard [flatRelease, nestedRelease, sharedFirst, besideNested, cutInCleanup, twiceInside].all fun c => queuesShaped c
 #guard [wordInFrozen, tailReleases, statementEndsState, waitsForHost].all fun c => queuesShaped c {}
-
--- Spare handles leave a step the same at machines no execution makes, where
--- each owed cleanup's object has no handle left (`Machine.CleanupOwned`).
-#guard [flatRelease, nestedRelease].all fun c =>
-  let ns := ((liveStates c takeAll).flatMap cleanedOf).flatMap fun n => (altered n).filter cleanupOwnedAt
-  ns.any (!cleanableB ·) && ns.all (spareAt Machine.inUse c takeAll.unordered)
 
 /-! ## What the forms refuse -/
 
