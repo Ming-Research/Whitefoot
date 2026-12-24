@@ -27,14 +27,6 @@ after the node, where its label is available. -/
 def Body.predOut (b : Body Ty) (i : Nat) : Option (Option String) :=
   ((b.opensOnEntry[i]?).bind id).bind fun o => (b.nodes[i]?).bind (·.openAfter o)
 
-/-- The label of node `j` the forward pass gives, from the labels `acc` of the
-nodes before it. -/
-def Body.labelInto (b : Body Ty) (acc : List (Option (Option String))) (j : Nat) :
-    Option (Option String) :=
-  if j == 0 then some none
-  else ((preds b j).filterMap fun i =>
-    ((acc[i]?).bind id).bind fun o => (b.nodes[i]?).bind (·.openAfter o)).head?
-
 /-- One step of the forward pass. -/
 def Body.labelStep (b : Body Ty) (acc : List (Option (Option String))) (j : Nat) :
     List (Option (Option String)) :=

@@ -114,7 +114,7 @@ include step
 /-- A step that ends a handle shares none and begins no statement. -/
 theorem noShare (ends : 0 < ended m n o) (he : e ∈ stepEvents m n) :
     e.kind ≠ .share i ∧ e.kind ≠ .atomicBegin i := by
-  obtain ⟨j, low, hj⟩ := MemberObjects.index he
+  obtain ⟨j, low, hj⟩ := ObjectPlaces.mem_stepEvents he
   constructor
   · intro kind
     obtain ⟨s, x, prior, source, look, here, _⟩ := HandleOrder.origin reach step low hj

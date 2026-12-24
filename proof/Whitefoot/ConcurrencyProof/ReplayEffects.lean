@@ -377,7 +377,7 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
         (m1.setCounts f.origin { m1.counts f.origin with sites := (m1.counts f.origin).sites + 1 }) 0
       rw [StepWalk.counts_setCounts] at frames
       refine ⟨?_, ?_, ?_, fun no => absurd rfl no, ?_⟩
-      · rw [Strands.setStrand_strands, Machine.emit_strands, OwnStep.inOrderMembers_strands, frames]
+      · rw [Strands.setStrand_strands, Machine.emit_strands, inOrderMembers_strands, frames]
         (simp only [OwnStep.setCounts_strands, List.map_nil, List.append_nil, List.append_assoc,
           List.singleton_append]) <;> rfl
       · intro o

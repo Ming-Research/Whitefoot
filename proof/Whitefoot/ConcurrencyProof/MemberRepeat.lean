@@ -314,10 +314,6 @@ theorem cellsAgain {r : StrandReach} : ∀ (cells : List Cell) {i : Nat} {u v : 
       · cases ok'
     · cases ok
 
-theorem strand_of (h : n.strands = m.strands) (t : StrandId) : n.strand? t = m.strand? t := by
-  unfold Machine.strand?
-  rw [h]
-
 theorem resultsAgain {r : StrandReach} : ∀ (ids : List StrandId) {u v : Machine P}, Filled acts u v →
     (∀ t ∈ ids, u.strand? t = v.strand? t) → joinResults u y r ids = .ok u' →
     joinResults v y r ids = .ok v' → Again acts u u' v v'
@@ -351,7 +347,7 @@ theorem resultsAgain {r : StrandReach} : ∀ (ids : List StrandId) {u v : Machin
             · rename_i first'
               have one := writeAgain fill first first'
               refine one.trans (resultsAgain is one.1 (fun t h => ?_) ok ok')
-              rw [strand_of (lifecycleWrite_strands first), strand_of (lifecycleWrite_strands first')]
+              rw [strand?_congr (lifecycleWrite_strands first), strand?_congr (lifecycleWrite_strands first')]
               exact rest t h
             · cases ok'
           · cases ok
@@ -375,8 +371,8 @@ theorem joinAgain (going : u.ended = none) (going' : v.ended = none) (look : u.s
   have two := cellsAgain cells one.1 red red'
   have same₂ : ∀ t ∈ ids, u₂.strand? t = v₂.strand? t := by
     intro t ht
-    rw [strand_of (OwnStep.reduceCells_strands cells red), strand_of (OwnStep.reduceCells_strands cells red'),
-      strand_of (Machine.emit_strands _ _ _), strand_of (Machine.emit_strands _ _ _)]
+    rw [strand?_congr (OwnStep.reduceCells_strands cells red), strand?_congr (OwnStep.reduceCells_strands cells red'),
+      strand?_congr (Machine.emit_strands _ _ _), strand?_congr (Machine.emit_strands _ _ _)]
     exact same t ht
   obtain ⟨_, ws, ws', f, f', sub⟩ := (one.trans two).trans (resultsAgain ids two.1 same₂ res res')
   have quiet (w : Machine P) : Makes w

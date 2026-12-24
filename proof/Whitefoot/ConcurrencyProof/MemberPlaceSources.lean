@@ -2199,7 +2199,7 @@ private theorem claimsPart (m : Machine P) (as : List Access) :
       · exact ih _
     · exact ih _
 
-private theorem accessMember {es : List RowEvent} {a : Access} :
+theorem accessMember {es : List RowEvent} {a : Access} :
     EvKind.access a ∈ es.map RowEvent.toEvKind ↔ a ∈ RowEvent.accesses es := by
   constructor
   · intro h

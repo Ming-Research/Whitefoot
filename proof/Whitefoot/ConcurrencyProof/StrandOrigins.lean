@@ -844,7 +844,7 @@ theorem Front.inOrder (g : Front a s x f callers) (k : Calm a m)
     Moved a (b.setStrand st) s x st := by
   obtain ⟨keep, nd, each⟩ := ordered f.origin site entries m 0
   have strands : b.strands = a.strands :=
-    w.1.trans ((OwnStep.inOrderMembers_strands f.origin site entries m 0).trans k.1)
+    w.1.trans ((inOrderMembers_strands f.origin site entries m 0).trans k.1)
   have kept : ∀ act ∈ a.store.acts, act ∈ b.store.acts := fun act ha => w.keep (keep act (k.keep ha))
   have numbered : ∀ act ∈ (inOrderMembers m f.origin site 0 entries).2.map Frame.act,
       act ∈ b.store.acts ∧ ∃ j, (a.counts f.origin).started ≤ j ∧ act = (f.origin ++ [j], 0) := by

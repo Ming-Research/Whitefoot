@@ -46,10 +46,6 @@ theorem Rest.emit (h : Rest u m) (ks : List EvKind) : Rest u (m.emit s ks) := by
   unfold Machine.emit
   split <;> rfl
 
-theorem unshared_iff : u.unshared o = true ↔ ∃ ob, u.obj? o = some ob ∧ ob.kind ≠ .shared := by
-  unfold Machine.unshared
-  cases u.obj? o <;> simp
-
 theorem Rest.unshared (h : Rest u m) (o : ObjId) : m.unshared o = u.unshared o := by
   have k := h.kinds o
   unfold Machine.unshared
@@ -96,7 +92,7 @@ theorem Rest.cleans (h : Rest u m) {q : Pending} (c : Cleans m q) : Cleans u q :
 
 theorem restEnd {ps : List Pending} (ok : endHandle u s o none = .ok (n, ps)) (other : u.unshared o = true) :
     Rest u n ∧ ∀ q ∈ ps, Cleans u q := by
-  obtain ⟨ob, found, kind⟩ := unshared_iff.mp other
+  obtain ⟨ob, found, kind⟩ := Machine.unshared_iff.mp other
   simp only [endHandle, found] at ok
   split at ok
   · cases ok
@@ -186,7 +182,7 @@ theorem cleanupRest (owned : CleanupOwned u) (frozen : FrozenHoldsNoShared u) (l
     | endOfLife o' r' =>
       obtain ⟨_, rfl, ob, walk, found, alive, _, walks, _⟩ := r
       have other : ob.kind ≠ .shared := by
-        obtain ⟨ob', found', kind⟩ := unshared_iff.mp (entry : u.unshared o' = true)
+        obtain ⟨ob', found', kind⟩ := Machine.unshared_iff.mp (entry : u.unshared o' = true)
         cases found.symm.trans found'
         exact kind
       simp only [pendingStep] at raw
@@ -213,7 +209,7 @@ theorem cleanupRest (owned : CleanupOwned u) (frozen : FrozenHoldsNoShared u) (l
       | some o' =>
         obtain ⟨ob, found, _, _, rfl⟩ := ReplayCleanup.cleanup_some clean
         have other : ob.kind ≠ .shared := by
-          obtain ⟨ob', found', kind⟩ := unshared_iff.mp (by simpa [Machine.cleanupEntry, clean] using entry)
+          obtain ⟨ob', found', kind⟩ := Machine.unshared_iff.mp (by simpa [Machine.cleanupEntry, clean] using entry)
           cases found.symm.trans found'
           exact kind
         have root : ∃ i, ob.kind.root o' = .frozen i ∨ ob.kind.root o' = .word i := by
@@ -264,7 +260,7 @@ theorem cleanupRest (owned : CleanupOwned u) (frozen : FrozenHoldsNoShared u) (l
               simp only [Machine.holdsShared, List.any_eq_false] at none
               have := none i mem
               rw [look'] at this
-              exact unshared_iff.mpr ⟨w, look', by simpa using this⟩
+              exact Machine.unshared_iff.mpr ⟨w, look', by simpa using this⟩
             have ends : ∀ {w : Machine P}, Rest u w → endHandles w x.id (walk v) = .ok (u₁, more) →
                 Rest u u₁ ∧ ∀ q ∈ more, Cleans u q := by
               intro w kept ok

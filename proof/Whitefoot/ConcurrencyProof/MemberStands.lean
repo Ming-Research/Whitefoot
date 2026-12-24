@@ -154,27 +154,6 @@ theorem lifeStep (step : stepAt c env u (.strand s) = some n) (look : u.strand? 
     rw [obj?_emit]
     exact dead
 
-theorem endHandles_store : ∀ {os : List ObjId} {u n : Machine P} {ps : List Pending},
-    endHandles u s os = .ok (n, ps) → n.store = u.store
-  | [], _, _, _, ok => by
-    cases ok
-    rfl
-  | i :: os, u, n, ps, ok => by
-    rw [endHandles] at ok
-    split at ok <;> try contradiction
-    rename_i u₁ p first
-    split at ok <;> try contradiction
-    rename_i u₂ q rest
-    cases ok
-    rw [endHandles_store rest]
-    simp only [endHandle] at first
-    split at first <;> try contradiction
-    split at first <;> try contradiction
-    split at first <;>
-      · cases first
-        rw [Machine.emit_store]
-        rfl
-
 /-- A strand that owes the release of a whole root finds a value there and
 leaves none. -/
 theorem releaseStep (step : stepAt c env u (.strand s) = some n) (look : u.strand? s = some x) {r : Root}
@@ -213,7 +192,7 @@ theorem releaseStep (step : stepAt c env u (.strand s) = some n) (look : u.stran
     exact gone
   | owned v =>
     try dsimp only at done
-    rw [endHandles_store done]
+    rw [RootsExist.handles done]
     split
     · rw [Machine.emit_store]
       exact gone
@@ -415,7 +394,7 @@ theorem owing_zero (owing : Owing n src' o) : OtherStep.Zero m o := by
           exact root
         exact ⟨b, by rw [same]; exact found', zero⟩
       · have held : o ∈ y'.reach.holding :=
-          ChildWrites.writeHolding_sub (StepUses.admitted_state adm (o := o) rfl)
+          ChildWrites.writeHolding_sub (ObjectPlaces.admittedState adm (x := o) rfl)
         rw [← after.reach] at held
         exact absurd zeroN (not_zero ((T.good n T.reachN).reached here active held))
     · cases clean
@@ -463,7 +442,7 @@ theorem over_over (h : Owing m src o) (h' : Owing n src' o) : False := by
           rw [live] at dead
           cases dead
         · have held : o ∈ y'.reach.holding :=
-            ChildWrites.writeHolding_sub (StepUses.admitted_state adm (o := o) rfl)
+            ChildWrites.writeHolding_sub (ObjectPlaces.admittedState adm (x := o) rfl)
           exact not_zero ((T.good m T.start).reached lookm active' held) zero
       · cases clean
       · cases clean

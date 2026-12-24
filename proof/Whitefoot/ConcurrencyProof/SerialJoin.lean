@@ -189,13 +189,6 @@ theorem ready_step (facts : MemberFacts c env J V den T n) (unended : n.ended = 
     exact same
   exact same_dropped same' _
 
-theorem serial_tail {src : StepSource} (path : SerialReaches c env a m)
-    (early : ¬ AfterIncomplete m (m.originOf src.concerns)) (step : stepAt c env m src = some n) :
-    SerialReaches c env a n := by
-  induction path with
-  | refl => exact .step _ _ _ src early step (.refl _)
-  | step _ _ _ src' serial first _ ih => exact .step _ _ _ src' serial first (ih early step)
-
 end taken
 
 /-! ## A site whose members all completed -/
@@ -254,11 +247,6 @@ section levels
 open SerialSites
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
   {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {st x : Strand P}
-
-theorem related_of (above : LevelAbove c env J T L n) (shared : m.LevelShared n)
-    (sites : n.LevelSites c env T L os) (holds : m.LevelAt L n os) : LevelRelated c env T L m n :=
-  ⟨shared, os, sites.distinct, fun o ho => ⟨(sites.sites o ho).level, (sites.sites o ho).isOpen⟩, sites.covers,
-    (relatedByRegion C P Q c env J T L m n os above sites).mpr holds⟩
 
 /-- A strand that waits at a join and has not completed is under no member of
 an open site: the member would be the strand itself or wait at a join for the

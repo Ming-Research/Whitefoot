@@ -63,14 +63,10 @@ theorem Kept.plain {hs : List ObjId} {k : EvKind} (idle : Idle k)
     (join : ∀ i, k ≠ .join i := by intro _ e; first | cases e | exact nomatch e) : Kept hs k :=
   ⟨idle, fun a e => absurd e (no a), join⟩
 
-theorem admitted_state {a : Access} {hs : List ObjId} (h : a.admitted hs = true) {o : ObjId}
-    (root : a.place.root = .state o) : o ∈ hs := by
-  simpa [Access.admitted, root] using h
-
 theorem kept_write {p : Place} {hs : List ObjId}
     (h : ({ kind := .write, place := p } : Access).admitted hs = true) :
     Kept hs (.access { kind := .write, place := p }) :=
-  ⟨idle_write h, by rintro _ ⟨⟩ o root; exact admitted_state h root, fun _ e => nomatch e⟩
+  ⟨idle_write h, by rintro _ ⟨⟩ o root; exact ObjectPlaces.admittedState h root, fun _ e => nomatch e⟩
 
 theorem idle_not_create {k : EvKind} (h : Idle k) (o : ObjId) : k ≠ .create o := by
   rintro rfl
@@ -224,7 +220,7 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} (h : 
           exact ⟨idle_access (fun _ => (ChildEvents.admitted_write_not_object rfl rfl adm).1)
             (fun _ => (ChildEvents.admitted_write_not_object rfl rfl adm).2), by
               rintro _ ⟨⟩ o root
-              exact admitted_state adm root, fun _ e => nomatch e⟩
+              exact ObjectPlaces.admittedState adm root, fun _ e => nomatch e⟩
         · exact reads k hk
     · cases ok
   · split at ok
@@ -379,7 +375,7 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
         (.inr (.inr (.inr (.inr ⟨_, .inl there, .inr rfl⟩)))) done) _
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
       rcases hk with rfl | rfl
-      · exact idle _ ⟨idle_consume hd.2, by rintro _ ⟨⟩ o root; exact admitted_state hd.2 root, fun _ e => nomatch e⟩
+      · exact idle _ ⟨idle_consume hd.2, by rintro _ ⟨⟩ o root; exact ObjectPlaces.admittedState hd.2 root, fun _ e => nomatch e⟩
       · exact .inr (.inr (.inr (.inr ⟨_, .inl there, .inl rfl⟩)))
     · cases ok
   | scopeExit ends rel next =>

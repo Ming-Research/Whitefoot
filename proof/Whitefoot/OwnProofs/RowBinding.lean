@@ -984,12 +984,6 @@ private theorem typed_holder {a : AState Ty} {b : Body Ty} {holder : Holder Ty}
         | path => trivial
         | cover => exact (Bool.and_eq_true_iff.mp below).2
 
-private theorem no_steps (steps : List (StepR Ty)) :
-    steps.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) none = none := by
-  induction steps with
-  | nil => rfl
-  | cons _ _ ih => exact ih
-
 /-- A walk of written steps that ends at a descriptor word has no step or
 takes a measure. -/
 theorem word_walk (steps : List (StepR Ty)) {start : Option Sel} {q : Place}
@@ -1002,13 +996,13 @@ theorem word_walk (steps : List (StepR Ty)) {start : Option Sel} {q : Place}
     right
     cases start with
     | none =>
-      rw [no_steps] at fresh
+      rw [foldl_bind_none (RowEdit.freshStep tc val s rt)] at fresh
       cases fresh
     | some z =>
       simp only [List.foldl_cons, Option.bind_some] at fresh
       cases next : RowEdit.freshStep tc val s rt z a with
       | none =>
-        rw [next, no_steps] at fresh
+        rw [next, foldl_bind_none (RowEdit.freshStep tc val s rt)] at fresh
         cases fresh
       | some y =>
         rw [next] at fresh

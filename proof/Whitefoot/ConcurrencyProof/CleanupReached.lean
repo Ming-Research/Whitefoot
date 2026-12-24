@@ -148,7 +148,7 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     intro a m y o site cells r i entries h _ _
     obtain ⟨B, strands, _, born, _⟩ := FrameReach.startMembers_strands y o site cells r entries m i
     exact h.more strands fun t ht => (born t ht).pending
-  inOrder := fun h _ _ => h.same (OwnStep.inOrderMembers_strands _ _ _ _ _)
+  inOrder := fun h _ _ => h.same (inOrderMembers_strands _ _ _ _ _)
   create := by
     intro a m n y hs o k w v p h _ ok _
     have strands := create_strands ok

@@ -121,7 +121,7 @@ theorem endOld (there : n.obj? o ≠ none) {j : Nat} {e : Event} (low : n.trace.
 creates it. -/
 theorem useOld {e : Event} (he : e ∈ stepEvents n m₂) {b : Bool} (use : e.kind.objectUse = some (o, b))
     (there : n.obj? o ≠ none) : m.obj? o ≠ none := by
-  obtain ⟨j, low, hj⟩ := MemberObjects.index he
+  obtain ⟨j, low, hj⟩ := ObjectPlaces.mem_stepEvents he
   have uses : e.kind.usesObject o = true := by
     unfold EvKind.usesObject
     split

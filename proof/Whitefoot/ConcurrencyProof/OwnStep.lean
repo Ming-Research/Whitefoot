@@ -168,14 +168,6 @@ theorem joinResults_strands {y : StrandId} {r : StrandReach} (ids : List StrandI
 theorem setCounts_strands (m : Machine P) (o : StrandId) (k : Counts) :
     (m.setCounts o k).strands = m.strands := rfl
 
-theorem inOrderMembers_strands (o : StrandId) (site : Nat) :
-    ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
-      (inOrderMembers m o site i entries).1.strands = m.strands
-  | [], _, _ => rfl
-  | (entry, args) :: rest, m, i => by
-    rw [inOrderMembers_cons]
-    exact (inOrderMembers_strands o site rest _ (i + 1)).trans rfl
-
 /-- The first member an overlap site starts is one more strand, whose id is
 its origin's next child. -/
 theorem startNext_strands (m : Machine P) (y o : StrandId) (site : Nat) (cells : List Cell)

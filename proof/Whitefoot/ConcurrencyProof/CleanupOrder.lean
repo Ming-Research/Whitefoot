@@ -1290,11 +1290,6 @@ def view (n : Machine P) : View where
   owed x := if n.unshared x = true then (owedAll n).find? (n.cleans x) else none
   seen k := n.cleanupEvents.count k
 
-theorem unshared_iff {n : Machine P} {x : ObjId} :
-    n.unshared x = true ↔ ∃ ob, n.obj? x = some ob ∧ ob.kind ≠ .shared := by
-  unfold Machine.unshared
-  cases n.obj? x <;> simp
-
 /-- An entry that is a cleanup is the cleanup of an object. -/
 theorem entry_cleans {n : Machine P} {q : Pending} (h : n.cleanupEntry q = true) :
     ∃ x, n.unshared x = true ∧ n.cleans x q = true := by
@@ -1354,13 +1349,13 @@ theorem goodView {n : Machine P} (g : n.Cleanable) : (view n).Good := by
         have e : x = o := by simpa [Machine.cleans] using cl
         subst e
         obtain ⟨rfl, ob, walk, ho, lv, zero, hw, _⟩ := res
-        obtain ⟨ob', ho', k⟩ := unshared_iff.mp un
+        obtain ⟨ob', ho', k⟩ := Machine.unshared_iff.mp un
         obtain rfl := Option.some.inj (ho.symm.trans ho')
         exact .inl ⟨ob, walk, owes, ho, zero, k, lv, hw⟩
       | release p walk =>
         have e : n.cleanupObject? p = some o := by simpa [Machine.cleans] using cl
         obtain ⟨ob, ho, dead, zero, rfl⟩ := ReplayCleanup.cleanup_some e
-        obtain ⟨ob', ho', k⟩ := unshared_iff.mp un
+        obtain ⟨ob', ho', k⟩ := Machine.unshared_iff.mp un
         obtain rfl := Option.some.inj (ho.symm.trans ho')
         obtain ⟨perm, root⟩ := res
         cases value : n.store.root? (ob.kind.root o) with
@@ -1442,7 +1437,7 @@ theorem moved_end {n : Machine P} (g : n.Cleanable) {st : Strand P} {o : ObjId} 
     ∃ n₀, Moved n st o (.endOfLife o none) [.endOfLife o false] [.release ⟨ob.kind.root o, []⟩ walk] n₀
       ((view n).afterEnd o ob walk) := by
   have ho : n.obj? o = some ob := at'.obj
-  have un : n.unshared o = true := unshared_iff.mpr ⟨ob, ho, at'.kind⟩
+  have un : n.unshared o = true := Machine.unshared_iff.mpr ⟨ob, ho, at'.kind⟩
   have made := lifeMakes g.recorded st.id ho at'.live at'.walks
   obtain ⟨n₀, hn⟩ : ∃ m : Machine P, m = { n with
       objects := (n.setObj o { ob with live := false }).objects
@@ -1459,7 +1454,7 @@ theorem moved_end {n : Machine P} (g : n.Cleanable) {st : Strand P} {o : ObjId} 
     · cases n.obj? y <;> simp [e]
   have store : n₀.store = n.store := by rw [hn]
   have here : n₀.obj? o = some { ob with live := false } := by rw [obj, ite_eq_left rfl]
-  have un₀ : n₀.unshared o = true := unshared_iff.mpr ⟨_, here, at'.kind⟩
+  have un₀ : n₀.unshared o = true := Machine.unshared_iff.mpr ⟨_, here, at'.kind⟩
   have clean : n₀.cleanupObject? ⟨ob.kind.root o, []⟩ = some o :=
     ReplayCleanup.cleanup_clean (ob := { ob with live := false }) here rfl at'.zero
   have released : ∀ y, n₀.cleans y (.release ⟨ob.kind.root o, []⟩ walk) = (o == y) := by
@@ -1535,7 +1530,7 @@ theorem moved_release {n : Machine P} (g : n.Cleanable) {st : Strand P} {o : Obj
       ((view n).afterRelease o ⟨ob.kind.root o, []⟩ walk h) := by
   have good := goodView g
   have ho : n.obj? o = some ob := at'.obj
-  have un : n.unshared o = true := unshared_iff.mpr ⟨ob, ho, at'.kind⟩
+  have un : n.unshared o = true := Machine.unshared_iff.mpr ⟨ob, ho, at'.kind⟩
   have value : n.store.root? (ob.kind.root o) = some h := at'.root
   have out := at'.out good at'.obj at'.zero
   have zero : ∀ y, y ∉ ReplayOwed.walked walk h → (ReplayOwed.walked walk h).count y = 0 :=
@@ -1560,7 +1555,7 @@ theorem moved_release {n : Machine P} (g : n.Cleanable) {st : Strand P} {o : Obj
     cases n.obj? y <;> simp [less_zero]
   have clean₀ : n₀.cleanupObject? ⟨ob.kind.root o, []⟩ = some o :=
     ReplayCleanup.cleanup_clean ((still o out).trans ho) at'.dead at'.zero
-  have un₀ : n₀.unshared o = true := unshared_iff.mpr ⟨ob, (still o out).trans ho, at'.kind⟩
+  have un₀ : n₀.unshared o = true := Machine.unshared_iff.mpr ⟨ob, (still o out).trans ho, at'.kind⟩
   have store : n₀.store = n.store.setRoot (ob.kind.root o) none := by rw [hn]
   have acts : (n.store.setRoot (ob.kind.root o) none).acts = n.store.acts := rfl
   have cleanEnd : ∀ y q, q ∈ pend → n₀.cleans y q = endsLife y q := by
@@ -1685,7 +1680,7 @@ theorem moved_release {n : Machine P} (g : n.Cleanable) {st : Strand P} {o : Obj
         omega
     obtain ⟨ob', found, lv, k, _⟩ := at'.handle good l.1
     have found' : n.obj? x = some ob' := found
-    exact unshared_iff.mpr ⟨less ob' ((ReplayOwed.walked walk h).count x), by rw [obj, found']; rfl, k⟩
+    exact Machine.unshared_iff.mpr ⟨less ob' ((ReplayOwed.walked walk h).count x), by rw [obj, found']; rfl, k⟩
   · obtain ⟨x, e⟩ := gone.only _ hq
     cases e
   · rw [obj] at hy
@@ -1987,8 +1982,8 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
           have good := (goodView g).step h.step
           exfalso
           rcases good.owed y z owes with ⟨ob, _, a⟩ | ⟨ob, _, _, a⟩
-          · exact un₀ (unshared_iff.mpr ⟨ob, (h.obj y).trans a.obj, a.kind⟩)
-          · exact un₀ (unshared_iff.mpr ⟨ob, (h.obj y).trans a.obj, a.kind⟩)
+          · exact un₀ (Machine.unshared_iff.mpr ⟨ob, (h.obj y).trans a.obj, a.kind⟩)
+          · exact un₀ (Machine.unshared_iff.mpr ⟨ob, (h.obj y).trans a.obj, a.kind⟩)
   have step : (view n).step o = some (view (n₀.setStrand new)) := by
     rw [viewed]
     exact h.step
@@ -2138,7 +2133,7 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
           have no := f.plain _ hq
           obtain ⟨ob, found, _, _, place⟩ := ReplayCleanup.cleanup_some clean
           have un : n.unshared y' = true := by
-            refine unshared_iff.mpr ⟨ob, found, fun k => ?_⟩
+            refine Machine.unshared_iff.mpr ⟨ob, found, fun k => ?_⟩
             rw [place, k] at root'
             rcases root' with root' | root' <;> cases root'
           simp [Machine.cleanupEntry, clean, un] at no

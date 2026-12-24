@@ -69,7 +69,7 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     (faith : RowsStayLocalIn c env n) (own : u.sourceCleans src = false) (he : e ∈ stepEvents u n)
     (kind : e.kind = .access a) (root : a.place.root = .frozen o ∨ a.place.root = .word o) :
     ValueUse u n src o a := by
-  obtain ⟨j, low, hj⟩ := MemberObjects.index he
+  obtain ⟨j, low, hj⟩ := ObjectPlaces.mem_stepEvents he
   have uses : e.kind.usesObject o = true := by rw [kind]; exact HandleOrder.access_uses root
   obtain ⟨s, x, before, rfl, look, here, seen, _, _⟩ := HandleOrder.origin reach step low hj uses
   have id : x.id = s := Machine.strand?_id look
@@ -201,11 +201,6 @@ theorem side {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Plac
 
 /-! ## A member beside a step outside it -/
 
-theorem membersAlong (path : Reaches c env u n) (reach : Reaches c env (Machine.start c) u) :
-    ∀ p ∈ u.members, p ∈ n.members :=
-  have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
-  (ObjectPlaces.along law ((ObjectPlaces.reachedFacts law reach).2 ([], 0) (.frozen ([], 0)) (Or.inl rfl)) path).2.1
-
 /-- Member `z` of a taken site has not completed, strand `s` runs under it and
 strand `t` outside it. -/
 structure Beside (c : C) (env : Env) (m : Machine P) (z : StrandId) (k : MemberKey) (s t : StrandId) : Prop where
@@ -311,7 +306,7 @@ theorem confined (facts : MemberFacts c env J V den T N) (path : Reaches c env m
   unfold wordCallsIn at calls
   have here := List.all_eq_true.mp calls e he
   have free := B.unbarred (MemberRestriction.faithful ⟨B.reach, path⟩ facts.faithful) facts.permitted
-  have mem : (z, k) ∈ N.members := membersAlong path B.reach _ B.mem
+  have mem : (z, k) ∈ N.members := JoinProtection.membersKept B.reach path _ B.mem
   have visible : (N.members.all fun (y, k) => !y.isPrefixOf e.origin || N.privateWord y (.word o) ||
       J.reachesWord ((V k.origin k.site).member k.index).calls) = true := by
     rcases use with ⟨made, word⟩ | ⟨a, kind, shared, root⟩
@@ -417,7 +412,7 @@ theorem Beside.wordOutside (B : Beside c env m z k s t) (facts : MemberFacts c e
     simp only [made, word, Bool.not_true, Bool.false_or] at here
     have free := B.unbarred (MemberRestriction.faithful ⟨B.reach, path⟩ faithful) facts.permitted
     have pref : z.isPrefixOf d.origin = true := List.isPrefixOf_iff_prefix.mpr (by rw [from']; exact inside)
-    simpa [pref, free] using List.all_eq_true.mp here (z, k) (membersAlong path B.reach _ B.mem)
+    simpa [pref, free] using List.all_eq_true.mp here (z, k) (JoinProtection.membersKept B.reach path _ B.mem)
   have under : ∀ {d : Event}, d ∈ stepEvents u n → (∀ v, d.kind ≠ .hostTermination v) →
       d ∈ n.trace.toList ∧ d.strand = t ∧ t <+: d.origin := by
     intro d hd no

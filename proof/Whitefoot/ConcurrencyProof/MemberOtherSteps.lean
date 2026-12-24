@@ -1043,26 +1043,6 @@ private theorem release_lasts {walk : Owned → List ObjId} {p : Place} {ps : Li
     · exact (base.before (calm_emit _ _ _).life).before (Calm.same rfl rfl).life
     · exact ((base.before (calm_emit _ _ _).life).before (calm_emit _ _ _).life).before (Calm.same rfl rfl).life
 
-private theorem life_strands {o : ObjId} {r : Option Place} {ps : List Pending}
-    (h : Kernel.endOfLife m s o r = .ok (n, ps)) : n.strands = m.strands := by
-  unfold Kernel.endOfLife at h
-  split at h <;> try contradiction
-  simp only at h
-  split at h <;> try contradiction
-  cases r with
-  | none =>
-    simp only at h
-    split at h <;> try contradiction
-    cases h
-    exact Machine.emit_strands _ _ _
-  | some dest =>
-    simp only at h
-    split at h <;> try contradiction
-    split at h <;> try contradiction
-    split at h <;> try contradiction
-    cases h
-    exact (Machine.emit_strands _ _ _).trans (Machine.emit_strands _ _ _)
-
 private theorem life_queued {o : ObjId} {r : Option Place} {ps : List Pending}
     (h : Kernel.endOfLife m s o r = .ok (n, ps)) :
     ∀ q ∈ ps, ∃ (kind : ObjKind) (w : Owned → List ObjId), q = .release ⟨kind.root o, []⟩ w := by
@@ -1083,13 +1063,6 @@ private theorem life_queued {o : ObjId} {r : Option Place} {ps : List Pending}
     split at h <;> try contradiction
     cases h
     exact fun q hq => absurd hq List.not_mem_nil
-
-private theorem inOrder_strands (y : StrandId) (site : Nat) : ∀ (i : Nat) (entries : List (P × List (String × Held)))
-    (m : Machine P), (inOrderMembers m y site i entries).1.strands = m.strands
-  | _, [], _ => rfl
-  | i, (entry, args) :: rest, m => by
-    rw [inOrderMembers]
-    exact inOrder_strands y site (i + 1) rest _
 
 private theorem Queue.lasts {a m : Machine P} {t : Strand P} (h : Lasts m t.pending) (l : Life a m) :
     Queue a t := by
@@ -1122,7 +1095,7 @@ private theorem entriesWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env 
       split at ok <;> try contradiction
       rename_i done
       cases ok
-      refine Entries.put (fun t ht => h.queue t (life_strands done ▸ ht)) rel fun q' hq => ?_
+      refine Entries.put (fun t ht => h.queue t (endOfLife_strands done ▸ ht)) rel fun q' hq => ?_
       rcases List.mem_append.mp hq with new | was
       · obtain ⟨kind, w, rfl⟩ := life_queued done _ new
         exact .inr (.inr ⟨x, mem, same, o, r, by rw [hp]; exact List.mem_cons_self, kind, rfl⟩)
@@ -1163,7 +1136,7 @@ private theorem entriesWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env 
       exact absurd hq List.not_mem_nil
   launch := fun h eq look => ⟨(relWalk c env s).launch h.rel eq look, queue_launch h.queue _ _ _ _ _ _ _⟩
   inOrder := fun h eq look => h.keep ((relWalk c env s).inOrder h.rel eq look)
-    (inOrder_strands _ _ _ _ _)
+    (inOrderMembers_strands _ _ _ _ _)
   create := fun h eq ok from' => h.keep ((relWalk c env s).create h.rel eq ok from') (calm_create ok).strands
   share := fun h ok => h.keep ((relWalk c env s).share h.rel ok) (calm_share ok).strands
   close := by

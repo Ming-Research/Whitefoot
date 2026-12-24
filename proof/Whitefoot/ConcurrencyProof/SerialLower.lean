@@ -583,6 +583,31 @@ end
 
 end Kernel.SerialLower
 
+namespace Kernel.SerialSites
+
+section
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+  {a m n u v : Machine P} {os : List (LevelSite P)} {src : StepSource}
+
+/-! ## The levels after a step -/
+
+theorem serial_tail (path : SerialReaches c env a u) (early : ¬ AfterIncomplete u (u.originOf src.concerns))
+    (step : stepAt c env u src = some v) : SerialReaches c env a v := by
+  induction path with
+  | refl m => exact .step _ _ _ src early step (.refl _)
+  | step m m' m'' s late first _ ih => exact .step _ _ _ s late first (ih early step)
+
+/-- The relation of two adjacent levels, from its reading site by site. -/
+theorem related_of (above : LevelAbove c env J T L n) (shared : m.LevelShared n)
+    (sites : n.LevelSites c env T L os) (holds : m.LevelAt L n os) : LevelRelated c env T L m n := by
+  obtain ⟨defined, together⟩ := (relatedByRegion C P Q c env J T L m n os above sites).mpr holds
+  exact ⟨shared, os, sites.distinct, fun o ho => ⟨(sites.sites o ho).level, (sites.sites o ho).isOpen⟩,
+    sites.covers, defined, together⟩
+
+end
+
+end Kernel.SerialSites
+
 namespace Kernel
 
 open SerialSites SerialLower in

@@ -107,7 +107,7 @@ theorem owingShared (good : MemberStands.Good c env m) (step : stepAt c env m sr
         exact ⟨rfl, root⟩
       exact ⟨d, by rw [both.2]; exact found', both.1⟩
     · have held : o ∈ x.reach.holding :=
-        ChildWrites.writeHolding_sub (StepUses.admitted_state adm (o := o) rfl)
+        ChildWrites.writeHolding_sub (ObjectPlaces.admittedState adm (x := o) rfl)
       exact absurd ⟨ob, found, (inv good.reach).dead _ _ found dead⟩ (not_zero (good.reached look active held))
 
 /-- An object that stands so for a step has a record. -/
@@ -158,7 +158,7 @@ theorem reach₂ : Reaches c env.unordered (Machine.start c) m₂ := T.reach.tai
 theorem good : MemberStands.Good c env.unordered m := T.law.good T.reach
 
 theorem kept : SharedHandlesKept m z :=
-  sharedHandlesKept T.law T.reach (runs T.first) z k T.beside.mem T.beside.taken T.beside.busy
+  sharedHandlesKept T.law T.reach (running_of_stepAt T.first) z k T.beside.mem T.beside.taken T.beside.busy
 
 theorem inner : Inner c env.unordered J R z k m m₁ src :=
   ⟨T.law, T.reach, T.beside.mem, T.beside.taken, T.beside.busy, T.first, T.live, T.beside.inside⟩
@@ -208,7 +208,7 @@ theorem siblings (match' : MemberPrefixesMatch) (defined : TakenMemberStepsDefin
   rw [strandSource state T.first T.live mv.before member] at first
   rw [strandSource state T.second T.live' mv'.before member'] at second
   have A : Pair c env J R m w v src.concerns src'.concerns x y kx ky m₁ m₂ :=
-    ⟨T.law, T.reach, runs T.first, two, pre, pre', mv.before, mv'.before, key, key', member, member', first, second⟩
+    ⟨T.law, T.reach, running_of_stepAt T.first, two, pre, pre', mv.before, mv'.before, key, key', member, member', first, second⟩
   exact A.apart match' defined he he' kind kind' over lives
 
 /-- No word is accessed by both steps. -/

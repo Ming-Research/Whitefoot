@@ -165,6 +165,14 @@ theorem inOrderMembers_cons (m : Machine P) (o : StrandId) (site i : Nat) (entry
            origin := o ++ [(m.counts o).started] } : Frame P) ::
           (inOrderMembers (inOrderNext m o site i args) o site (i + 1) rest).2) := rfl
 
+theorem inOrderMembers_strands (o : StrandId) (site : Nat) :
+    ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
+      (inOrderMembers m o site i entries).1.strands = m.strands
+  | [], _, _ => rfl
+  | (entry, args) :: rest, m, i => by
+    rw [inOrderMembers_cons]
+    exact (inOrderMembers_strands o site rest _ (i + 1)).trans rfl
+
 /-- The machine after the first member of an overlap site whose permission is
 taken is begun, before its events (`startMembers`). -/
 def startBase (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)

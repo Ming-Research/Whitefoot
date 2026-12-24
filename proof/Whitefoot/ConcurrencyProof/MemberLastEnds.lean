@@ -42,7 +42,7 @@ theorem runsBefore {who : StrandId → Prop} (path : CleanupReaches c env who u 
   | refl => exact running
   | step =>
     rename_i step _
-    exact runs step
+    exact running_of_stepAt step
 
 /-- The cleanup of a strand outside the member adds no access of the
 member's. -/
@@ -152,7 +152,7 @@ theorem innerFirst : Inner c env.unordered J R z k m m₁ src :=
 include K
 
 theorem keptFirst : SharedHandlesKept m₁ z :=
-  (innerFirst L T B).after K (runsBefore T.path (runs T.second))
+  (innerFirst L T B).after K (runsBefore T.path (running_of_stepAt T.second))
 
 /-- The step outside, taken after the member's and its own cleanup. -/
 theorem outerSecond : Outer c env.unordered J R m z k n m₂ src' := by
@@ -165,7 +165,7 @@ theorem outerSecond : Outer c env.unordered J R m z k n m₂ src' := by
   have look₁ := mv.adds.kept _ _ (Ne.symm T.ne) look'
   obtain ⟨st₁, lookz₁, _⟩ := (keepsStep T.start T.first T.live).records _ _ lookz
   refine {
-    law := L, base := T.start, running := runs T.first, mem := B.mem, taken := B.taken
+    law := L, base := T.start, running := running_of_stepAt T.first, mem := B.mem, taken := B.taken
     busy := ⟨st, lookz, busy⟩, path := T.between, keeps := keepsN T, step := T.second, live := T.live'
     sides := ?_, outside := B.notBelow, others := ?_, holds := fun _ _ look holds => T.holdsBefore look holds
     stand := ?_, known := K.known, places := ?_, owed := ?_
@@ -207,7 +207,7 @@ theorem outerSecond : Outer c env.unordered J R m z k n m₂ src' := by
       · rcases after.owes _ mem with old | clean
         · exact .inl ⟨r, old⟩
         · exfalso
-          obtain ⟨ob', found', other⟩ := unshared_iff.mp (show m₁.unshared i = true from clean)
+          obtain ⟨ob', found', other⟩ := Machine.unshared_iff.mp (show m₁.unshared i = true from clean)
           have same := Option.some.inj (found₁.symm.trans found')
           rw [← same] at other
           exact other kind
@@ -288,9 +288,9 @@ theorem apartSecond : (drainedLabelOf m m₁ src).Apart (drainedLabelOf n m₂ s
   have shared := last_shared mem
   have both := T.bothCounted U W he he' use use'
   have shared₁ := rest_shared T.rest (sharedBefore T.reachN T.second shared (counted_there both.2.1))
-  have K := sharedHandlesKept L T.start (runs T.first) z k B.mem B.taken B.busy
+  have K := sharedHandlesKept L T.start (running_of_stepAt T.first) z k B.mem B.taken B.busy
   have out := (outer L T.start B.mem B.taken B.busy T.first T.live B.outside K).uses shared₁ he use
-  have Kn := sharedHandlesKept L T.reachN (runs T.second) z k I.mem I.taken I.busy
+  have Kn := sharedHandlesKept L T.reachN (running_of_stepAt T.second) z k I.mem I.taken I.busy
   obtain ⟨q, held, _⟩ := I.uses Kn shared out he' use'
   exact not_zero (place_counted (L.counted T.reach₂) (L.owned T.reach₂) held) (last_zero mem)
 

@@ -82,12 +82,6 @@ theorem silent {ks : List EvKind} (h : ∀ a, EvKind.access a ∉ ks) :
     ∀ a, EvKind.access a ∈ ks ↔ a ∈ ([] : List Access) :=
   fun a => ⟨fun x => (h a x).elim, fun x => by cases x⟩
 
-theorem bindSilent (act : ActId) (args : List (String × Held)) :
-    ∀ a, EvKind.access a ∉ bindEvents act args := by
-  intro a h
-  obtain ⟨⟨name, value⟩, _, eq⟩ := List.mem_filterMap.mp h
-  cases t : value.targets <;> simp [t] at eq
-
 theorem makesWrite {p : Place} {h : Held} (ok : lifecycleWrite m y hs p h = .ok n) :
     Makes m n [wr p] := by
   obtain ⟨_, store, _, rfl⟩ := ReplayKeep.lifecycle_parts ok
@@ -119,7 +113,7 @@ theorem makesStarts (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
       (Makes.emit _ s (silent fun a h => ?_)) rfl rfl
     rcases List.mem_cons.mp h with h | h
     · cases h
-    · exact bindSilent _ _ a h
+    · exact JoinWrites.bindQuiet _ _ a h
 
 theorem makesInOrder (o : StrandId) (site : Nat) :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
@@ -211,7 +205,7 @@ theorem controlMakes (member : st.member = true) (named : st.id.isEmpty = false)
     simp only [applyControl] at ok
     cases ok
     refine Makes.set (ws := []) (Makes.count (Makes.before (Makes.emit _ _
-      (silent (bindSilent _ _))) ?_ ?_) _ _) _ <;> rfl
+      (silent (JoinWrites.bindQuiet _ _))) ?_ ?_) _ _) _ <;> rfl
   case tail entry args rel =>
     simp only [applyControl] at ok
     split at ok
@@ -220,7 +214,7 @@ theorem controlMakes (member : st.member = true) (named : st.id.isEmpty = false)
     · cases ok
     cases ok
     refine Makes.set (ws := []) (Makes.count (Makes.before (Makes.emit _ _
-      (silent (bindSilent _ _))) ?_ ?_) _ _) _ <;> rfl
+      (silent (JoinWrites.bindQuiet _ _))) ?_ ?_) _ _) _ <;> rfl
   case overlap members cells next =>
     simp only [applyControl] at ok
     split at ok
@@ -232,7 +226,7 @@ theorem controlMakes (member : st.member = true) (named : st.id.isEmpty = false)
       · rfl
       · rfl
       · obtain ⟨⟨g, p, args⟩, _, h⟩ := List.mem_flatMap.mp h
-        exact bindSilent _ _ a h
+        exact JoinWrites.bindQuiet _ _ a h
   case create kind walk value dest next =>
     simp only [applyControl] at ok
     split at ok
@@ -296,25 +290,6 @@ theorem controlMakes (member : st.member = true) (named : st.id.isEmpty = false)
     cases ok
     exact Makes.set (Makes.count (makesWrite made) _ _) _
 
-theorem accessMember {a : Access} : ∀ {evs : List RowEvent},
-    EvKind.access a ∈ evs.map RowEvent.toEvKind ↔ a ∈ RowEvent.accesses evs := by
-  intro evs
-  constructor
-  · intro h
-    obtain ⟨r, hr, eq⟩ := List.mem_map.mp h
-    cases r with
-    | access x to =>
-      have eq : x = a := by simpa [RowEvent.toEvKind] using eq
-      exact List.mem_filterMap.mpr ⟨_, hr, by rw [← eq]⟩
-    | refBind => simp [RowEvent.toEvKind] at eq
-  · intro h
-    obtain ⟨r, hr, eq⟩ := List.mem_filterMap.mp h
-    cases r with
-    | access x to =>
-      have eq : x = a := by simpa using eq
-      exact List.mem_map.mpr ⟨_, hr, by rw [← eq]; rfl⟩
-    | refBind => simp at eq
-
 variable {C Q : Type} [Code C P] {c : C}
 
 /-- The accesses of a member's step that runs a row: those of the row and the
@@ -331,7 +306,7 @@ theorem rowAccesses {store : Store} {evs : List RowEvent} (record : m.record = t
   obtain ⟨m₂, e, done, rfl⟩ := ReplaySteps.rowNextOf step look empty mode frames row
   have first : Makes m (m.afterRow st.id store evs) (RowEvent.accesses evs) := by
     have one : Makes m (({ m with store } : Machine P).emit st.id (evs.map RowEvent.toEvKind))
-        (RowEvent.accesses evs) := Makes.before (Makes.emit _ _ fun a => accessMember) rfl rfl
+        (RowEvent.accesses evs) := Makes.before (Makes.emit _ _ fun a => PlaceSource.accessMember) rfl rfl
     have two : Makes (({ m with store } : Machine P).emit st.id (evs.map RowEvent.toEvKind))
         (m.afterRow st.id store evs) [] :=
       .none (Machine.noteClaims_record _ _) (SelfTransfer.TransferRow.trace_note _ _)

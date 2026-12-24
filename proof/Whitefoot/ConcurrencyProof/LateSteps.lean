@@ -9,6 +9,7 @@ import Whitefoot.ConcurrencyProof.ReplayOwed
 import Whitefoot.ConcurrencyProof.StepOrders
 import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.ConcurrencyProof.StrandOrigins
+import Whitefoot.ConcurrencyProof.StrandTrace
 
 /-!
 # Block M2c of part L12's proofs (#1871)
@@ -111,7 +112,7 @@ theorem putKeeps {r : StrandReach} (free : o ∉ r.holding) {a : Access} {st st'
     (ok : a.defined st r.writeHolding = true) (put : st.put a.place h = some st') :
     st'.get? ⟨.state o, []⟩ = st.get? ⟨.state o, []⟩ := by
   refine StorePut.putOther put fun e => free (ChildWrites.writeHolding_sub ?_)
-  exact ObjectPlaces.admittedState (Eq.symm e) (ChildWrites.defined_admitted ok)
+  exact ObjectPlaces.admittedState (ChildWrites.defined_admitted ok) (Eq.symm e)
 
 /-- A row keeps the state of an object its strand's step does not hold. -/
 theorem rowKeeps {r : StrandReach} (free : o ∉ r.holding) (row : Row P) {st st' : Store}
@@ -280,13 +281,6 @@ theorem prefixStep (reach : Reaches c E (Machine.start c) u) (step : stepAt c E 
     u.trace.toList <+: v.trace.toList :=
   (FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step).trace
 
-theorem goingBefore (step : stepAt c E u src = some v) : u.ended = none := by
-  cases h : u.ended with
-  | none => rfl
-  | some _ =>
-    rw [endedTakesNoStep C P c E u src (by simp [h])] at step
-    cases step
-
 /-- An object keeps its kind. -/
 theorem kindKept (reach : Reaches c E (Machine.start c) u) (path : Reaches c E u v) {b : Obj}
     (hb : u.obj? o = some b) : ∃ b', v.obj? o = some b' ∧ b'.kind = b.kind := by
@@ -303,30 +297,6 @@ theorem kindKept (reach : Reaches c E (Machine.start c) u) (path : Reaches c E u
       rw [hd] at life
       obtain ⟨b', hb', same⟩ := ih (reach.tail run) hd
       exact ⟨b', hb', same.trans life.1⟩
-
-theorem growStep (reach : Reaches c E (Machine.start c) u) (step : stepAt c E u src = some v) :
-    Growth u v := by
-  have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
-  have rel := FrameStep.stepAt_rel inv step
-  by_cases live : src = .terminate
-  · subst live
-    have was := HeldLive.terminateStrands step
-    exact ⟨fun y => (rel.grow y).1, fun y => (rel.grow y).2,
-      fun t ⟨z, hz⟩ => ⟨z, (strand?_congr was t).trans hz⟩,
-      fun t _ ⟨z, hz⟩ => ⟨z, (strand?_congr was t).symm.trans hz⟩⟩
-  · obtain ⟨x, X, look, mv⟩ := (StrandOrigins.moved inv (StrandOrigins.everyone reach) step).resolve_left live
-    exact mv.growth rel look
-
-theorem grow (reach : Reaches c E (Machine.start c) u) (path : Reaches c E u v) : Growth u v := by
-  induction path with
-  | refl => exact ⟨fun _ => Nat.le_refl _, fun _ => Nat.le_refl _, fun _ h => h, fun _ _ h => h⟩
-  | step a d z src run _ ih =>
-    have g := growStep reach run
-    have h := ih (reach.tail run)
-    exact ⟨fun y => Nat.le_trans (g.numbers y) (h.numbers y),
-      fun y => Nat.le_trans (g.started y) (h.started y),
-      fun y p => h.present y (g.present y p),
-      fun y r p => g.old y r (h.old y (g.reserved r) p)⟩
 
 /-! ## The members of a machine that has not ended -/
 
@@ -360,7 +330,7 @@ theorem memberAbove (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E
   have owner := (before.get look).owner
   have id := Machine.strand?_id look
   rw [ChildWrites.found_origin look] at pre
-  have here : Present u z := (grow reach path).old z (owner.used.above pre) ⟨t, found⟩
+  have here : Present u z := (StrandTrace.growth reach path).old z (owner.used.above pre) ⟨t, found⟩
   obtain ⟨y, hy⟩ := here
   obtain ⟨t', ht', same⟩ := span.strand z y hy
   obtain rfl : t' = t := Option.some.inj (ht'.symm.trans found)
@@ -386,7 +356,7 @@ theorem rootPlain (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (
 /-- The host produces for no member. -/
 theorem hostPlain (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (Machine.start c) u)
     (step : stepAt c E u (.host s) = some v) (look : u.strand? s = some x) : x.member = false := by
-  have sound := (memberState all reach (goingBefore step)).get look
+  have sound := (memberState all reach (running_of_stepAt step)).get look
   simp only [stepAt] at step
   split at step
   · unfold produceStep at step
@@ -467,7 +437,7 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
   have good : ∀ {a : Access}, a.admitted x'.writes = true → Writes u x' x'.id (.access a) := by
     intro a adm a' o e _ root
     cases e
-    exact .inl (ChildWrites.writeHolding_sub (ObjectPlaces.admittedState root adm))
+    exact .inl (ChildWrites.writeHolding_sub (ObjectPlaces.admittedState adm root))
   suffices both : ReplaySides.Adds (Writes u x' x'.id) u b ∧
       ∀ y, b.strand? x'.id = some y → ∀ q ∈ y.pending, Owes b y q from
     ⟨both.1.same rfl, fun y found q hq => (both.2 y found q hq).move (List.prefix_refl _) rfl rfl⟩
@@ -493,7 +463,7 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
           · have root' : ob.kind.root i = .state o := by rw [← root, place]
             obtain ⟨kind, rfl⟩ := stateRoot root'
             exact (head i root).imp_right fun d => .inr ⟨d, ob, hob, kind⟩
-          · exact .inl (ChildWrites.writeHolding_sub (ObjectPlaces.admittedState root adm))
+          · exact .inl (ChildWrites.writeHolding_sub (ObjectPlaces.admittedState adm root))
         · exact silent _ fun a ke => absurd ke (each e he a)
       · have found' := found
         rw [out] at found'
@@ -641,7 +611,7 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
               intro o root
               left
               rw [new.reach]
-              exact ChildWrites.writeHolding_sub (ObjectPlaces.admittedState root adm)
+              exact ChildWrites.writeHolding_sub (ObjectPlaces.admittedState adm root)
             | drop _ => trivial
             | discarded alone =>
               have alone' : x'.member = false := alone
@@ -720,7 +690,7 @@ theorem holdingKept (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E
     (∃ st ∈ v.strands, o ∈ st.holding) ↔ ∃ st ∈ u.strands, o ∈ st.holding := by
   rcases HeldLive.stepRecords step with ⟨x', X, look', _, here, follows, each⟩ | same
   · obtain rfl : x' = x := Option.some.inj (look'.symm.trans look)
-    have was : x'.holding = [] := ((memberState all reach (goingBefore step)).get look).empty mem
+    have was : x'.holding = [] := ((memberState all reach (running_of_stepAt step)).get look).empty mem
     have now : X.holding = [] :=
       ((memberState all (reach.tail step) live).get here).empty (follows.same.member.trans mem)
     constructor
@@ -771,7 +741,7 @@ theorem lateStep (all : ChoiceFaithful (P := P) c E J T) (known : Known c E m w)
     (late : AfterIncomplete m (u.originOf src.concerns)) (step : stepAt c E u src = some v) :
     ∃ s x z, src = .strand s ∧ u.strand? s = some x ∧ x.member = true ∧ x.completed = false ∧
       z <+: s ∧ (∀ y, z <+: y → AfterIncomplete m y) ∧ v.ended = none := by
-  have going := goingBefore step
+  have going := running_of_stepAt step
   obtain ⟨z, k, pre, taken, spread⟩ := lateMember late
   obtain ⟨t, found, member⟩ := known.taken z k taken
   obtain ⟨r, atRoot, plain⟩ := rootPlain all reach going
@@ -882,7 +852,7 @@ holds. -/
 theorem endState (reach : Reaches c E (Machine.start c) u) (step : stepAt c E u src = some v)
     (ended : v.ended ≠ none) (free : ∀ st ∈ u.strands, o ∉ st.holding) :
     v.store.root? (.state o) = u.store.root? (.state o) := by
-  rcases (Invariants.endKeeps step (goingBefore step) ended).2 with
+  rcases (Invariants.endKeeps step (running_of_stepAt step) ended).2 with
     same | ⟨st, f, fs, evs, ctl, _, run, look, _, _, _, row⟩
   · rw [same]
   · obtain ⟨b, es, raw⟩ := stepBy_next run
@@ -897,7 +867,7 @@ theorem endState (reach : Reaches c E (Machine.start c) u) (step : stepAt c E u 
 theorem endTaken (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (Machine.start c) u)
     (step : stepAt c E u src = some v) (ended : v.ended ≠ none) {k : MemberKey} (taken : Taken v z k) :
     ∃ t, u.strand? z = some t ∧ t.member = true := by
-  have going := goingBefore step
+  have going := running_of_stepAt step
   by_cases old : (z, k) ∈ u.members
   · exact (memberState all reach going).taken z k ⟨old, taken.2⟩
   · obtain ⟨t, found, member, _⟩ := Birth.bornFrame reach step taken.1 old taken.2
@@ -960,7 +930,7 @@ theorem lateStepsLeave : LateStepsLeave := by
         have reach := Reaches.append serial before
         have ended : m₂.ended ≠ none := by rw [going]; simp
         have known : Known c env'.unordered m d :=
-          ⟨reach, goingBefore step, fun z k taken =>
+          ⟨reach, running_of_stepAt step, fun z k taken =>
             endTaken all reach step ended ⟨re.members _ taken.1, taken.2⟩⟩
         obtain ⟨_, _, _, _, _, _, _, _, _, live⟩ := lateStep all known reach (.refl d) after step
         exact ended live
@@ -973,11 +943,11 @@ theorem lateStepsLeave : LateStepsLeave := by
       cases ended₁
     have done₂ : m₂.ended ≠ none := by rw [same]; exact done₁
     have known : Known c env'.unordered m u₂ :=
-      ⟨reach₂, goingBefore step₂, fun z k taken =>
+      ⟨reach₂, running_of_stepAt step₂, fun z k taken =>
         endTaken all reach₂ step₂ done₂ ⟨re.members _ taken.1, taken.2⟩⟩
     have left := lateLeaves all late reach₁ known
-    have strands₁ := (Invariants.endKeeps open₁ (goingBefore open₁) done₁).1
-    have strands₂ := (Invariants.endKeeps step₂ (goingBefore step₂) done₂).1
+    have strands₁ := (Invariants.endKeeps open₁ (running_of_stepAt open₁) done₁).1
+    have strands₂ := (Invariants.endKeeps step₂ (running_of_stepAt step₂) done₂).1
     have pre₂ := prefixStep reach₂ step₂
     obtain ⟨new, tr, each⟩ := left.events
     refine ⟨same, fun o untouched => ?_, fun o => ?_, new.filter Event.host, fun e he => ?_, ?_⟩

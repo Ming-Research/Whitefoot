@@ -156,7 +156,7 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     intro a m y o entry args dest walk h _ _ _
     exact h.more (by rw [Machine.emit_strands, OwnStep.setCounts_strands] <;> rfl) rfl
   launch := fun h _ _ => h.launch _ _ _ _ _ _ _
-  inOrder := fun h _ _ => h.keep (OwnStep.inOrderMembers_strands _ _ _ _ _)
+  inOrder := fun h _ _ => h.keep (inOrderMembers_strands _ _ _ _ _)
   create := fun h _ ok _ => h.keep (by rw [OwnStep.setCounts_strands, create_strands ok])
   share := fun h ok => h.keep (OwnStep.share_strands ok)
   close := by

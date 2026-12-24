@@ -22,10 +22,7 @@ open Strands (setL)
 variable {C P : Type} [Code C P] {c : C} {env : Env} {u v n : Machine P} {s : StrandId} {x y st X : Strand P}
   {L : List (Strand P)} {ps : List Pending} {hs : List ObjId} {i o : ObjId} {p : Place} {r : Option Place}
 
-/-- No end of life among these gives a state to a place. -/
-def Unreceived (ps : List Pending) : Prop := ∀ i p, Pending.endOfLife i (some p) ∉ ps
-
-theorem nothing (owes : ps = []) : Unreceived ps := by
+theorem nothing (owes : ps = []) : ChildEvents.NoRecvQ ps := by
   intro _ _ mem
   rw [owes] at mem
   cases mem
@@ -74,7 +71,7 @@ theorem closeReceiver {handle dest : Place} (ok : Kernel.close v s hs handle des
   cases handleReceiver ok mem
   exact admitted
 
-theorem completeReceiver {os : List ObjId} (ok : completeStatement v s os = .ok (n, ps)) : Unreceived ps := by
+theorem completeReceiver {os : List ObjId} (ok : completeStatement v s os = .ok (n, ps)) : ChildEvents.NoRecvQ ps := by
   induction os generalizing v n ps with
   | nil =>
     simp only [completeStatement, Except.ok.injEq, Prod.mk.injEq] at ok
@@ -93,7 +90,7 @@ theorem completeReceiver {os : List ObjId} (ok : completeStatement v s os = .ok 
         · cases handleReceiver first new
         · exact ih rest i p new
 
-theorem lifeReceiver (ok : Kernel.endOfLife v s o r = .ok (n, ps)) : Unreceived ps := by
+theorem lifeReceiver (ok : Kernel.endOfLife v s o r = .ok (n, ps)) : ChildEvents.NoRecvQ ps := by
   intro i p mem
   simp only [Kernel.endOfLife] at ok
   repeat' split at ok
@@ -152,10 +149,10 @@ life, at a place its writes admit. -/
 theorem controlStep {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {accs : List Access}
     {eff es : List Effect} (ok : applyControl env v st f callers ctl accs eff = .next n es)
     (owes : st.pending = []) (mem : y ∈ n.strands) :
-    y ∈ v.strands ∨ Unreceived y.pending ∨ y.reach = st.reach ∧ Admitted st.writes y.pending := by
-  have idle : Unreceived st.pending := nothing owes
-  have set {X : Strand P} (hs : n.strands = setL v.strands X) (none : Unreceived X.pending) :
-      y ∈ v.strands ∨ Unreceived y.pending ∨ y.reach = st.reach ∧ Admitted st.writes y.pending := by
+    y ∈ v.strands ∨ ChildEvents.NoRecvQ y.pending ∨ y.reach = st.reach ∧ Admitted st.writes y.pending := by
+  have idle : ChildEvents.NoRecvQ st.pending := nothing owes
+  have set {X : Strand P} (hs : n.strands = setL v.strands X) (none : ChildEvents.NoRecvQ X.pending) :
+      y ∈ v.strands ∨ ChildEvents.NoRecvQ y.pending ∨ y.reach = st.reach ∧ Admitted st.writes y.pending := by
     rcases fromSet hs mem with eq | old
     · exact .inr (.inl (by rw [eq]; exact none))
     · exact .inl old
@@ -220,14 +217,14 @@ theorem controlStep {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {
     cases waits with
     | false => exact set (ReplaySteps.hostNow_strands rfl ok) idle
     | true =>
-      obtain ⟨X, hs, none⟩ : ∃ X : Strand P, n.strands = setL v.strands X ∧ Unreceived X.pending := by
+      obtain ⟨X, hs, none⟩ : ∃ X : Strand P, n.strands = setL v.strands X ∧ ChildEvents.NoRecvQ X.pending := by
         simp only [applyControl] at ok
         repeat' split at ok
         all_goals first
           | (cases ok; done)
           | contradiction
           | (cases ok
-             exact Strands.pick (Q := fun X => Unreceived X.pending)
+             exact Strands.pick (Q := fun X => ChildEvents.NoRecvQ X.pending)
                (by rw [Machine.emit_strands, OwnStep.setCounts_strands]) idle)
       exact set hs none
   | input dest next => exact set (ReplaySteps.input_strands ok) idle
@@ -245,14 +242,14 @@ theorem atomicStrands {es : List Effect} {hd : Atomic} {seen : List (Held × Nat
     (going : u.ended = none) (look : u.strand? s = some x) (active : x.completed = false)
     (room : u.exhausted env = false) (owes : x.pending = []) (mode : x.mode = .atomic o hd seen next)
     (raw : stepStrand c env u s = .next n es) :
-    ∃ X : Strand P, n.strands = setL u.strands X ∧ Unreceived X.pending := by
-  have idle : Unreceived x.pending := nothing owes
+    ∃ X : Strand P, n.strands = setL u.strands X ∧ ChildEvents.NoRecvQ X.pending := by
+  have idle : ChildEvents.NoRecvQ x.pending := nothing owes
   simp only [stepStrand, going, look, active, room, owes, mode, Bool.false_eq_true, ↓reduceIte] at raw
   simp only [atomicStep] at raw
   split at raw
   · split at raw
     · cases raw
-      exact Strands.pick (Q := fun X => Unreceived X.pending) (Machine.emit_strands _ _ _)
+      exact Strands.pick (Q := fun X => ChildEvents.NoRecvQ X.pending) (Machine.emit_strands _ _ _)
         (by first | exact nothing rfl | exact idle)
     · cases raw
   · split at raw
@@ -260,11 +257,11 @@ theorem atomicStrands {es : List Effect} {hd : Atomic} {seen : List (Held × Nat
     · split at raw
       · cases raw
       · cases raw
-        exact Strands.pick (Q := fun X => Unreceived X.pending) (Machine.emit_strands _ _ _)
+        exact Strands.pick (Q := fun X => ChildEvents.NoRecvQ X.pending) (Machine.emit_strands _ _ _)
           (nothing (by rw [StepWalk.goto_pending] <;> first | rfl | exact owes))
       · split at raw
         · cases raw
-          exact Strands.pick (Q := fun X => Unreceived X.pending) rfl
+          exact Strands.pick (Q := fun X => ChildEvents.NoRecvQ X.pending) rfl
             (by first | exact nothing rfl | exact idle)
         · cases raw
 
@@ -275,7 +272,7 @@ theorem ownStep (good : Receives u) (step : stepBy c env u s = some n) : Receive
   suffices after : Receives w from fun y mem => after y mem
   obtain ⟨going, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape raw
   have here := good x (List.mem_of_find?_eq_some look)
-  have set {X : Strand P} (hs : w.strands = setL u.strands X) (none : Unreceived X.pending) : Receives w := by
+  have set {X : Strand P} (hs : w.strands = setL u.strands X) (none : ChildEvents.NoRecvQ X.pending) : Receives w := by
     intro y mem i p owes
     rcases fromSet hs mem with rfl | old
     · exact (none i p owes).elim
@@ -312,7 +309,7 @@ theorem ownStep (good : Receives u) (step : stepBy c env u s = some n) : Receive
             exact good y old i p owed o root
           · exact (none i p owed).elim
           · rw [reach]
-            exact ChildWrites.writeHolding_sub (StepUses.admitted_state (admitted i p owed) root)
+            exact ChildWrites.writeHolding_sub (ObjectPlaces.admittedState (admitted i p owed) root)
 
 /-- The host's step keeps `Receives`. -/
 theorem hostStep (good : Receives u) (step : stepAt c env u (.host s) = some n) : Receives n := by

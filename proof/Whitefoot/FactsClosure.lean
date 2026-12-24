@@ -228,7 +228,7 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
               resultTo := dest, resultRelease := walk }) ?_ rfl
     rw [Machine.emit_strands, OwnStep.setCounts_strands] <;> rfl
   launch := fun h _ _ => FreshSteps.launch _ _ _ _ _ _ _ _ h
-  inOrder := fun h _ _ => h.keep (OwnStep.inOrderMembers_strands _ _ _ _ _)
+  inOrder := fun h _ _ => h.keep (inOrderMembers_strands _ _ _ _ _)
   create := fun h _ ok _ => h.keep (by rw [OwnStep.setCounts_strands, create_strands ok])
   share := fun h ok => h.keep (OwnStep.share_strands ok)
   close := fun h ok hs hid _ _ _ _ _ => (h.keep (OwnStep.close_strands ok)).set hs hid

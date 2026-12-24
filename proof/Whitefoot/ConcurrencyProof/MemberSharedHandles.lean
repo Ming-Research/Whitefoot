@@ -137,7 +137,7 @@ theorem fresh_holder (L : Law (P := P) c env J R) (running : n.ended = none) (ab
       obtain ⟨ob, found, _⟩ := HandleOrder.there_of_live live
       obtain ⟨_, e, he, made⟩ := (objectRootSteps C P c env env u u n src o reach (.refl _) step).2.2.1 absent
         (by rw [found]; simp)
-      obtain ⟨j, low, hj⟩ := MemberObjects.index he
+      obtain ⟨j, low, hj⟩ := ObjectPlaces.mem_stepEvents he
       obtain ⟨ob, p, found, one, alive, stored⟩ := (HandleOrder.create_born reach step low hj made).2
       have count := L.counted next o ob found alive
       obtain ⟨v, at_, has⟩ := Store.handleAtRoot stored
@@ -209,7 +209,7 @@ theorem owed_before (L : Law (P := P) c env J R) (live : src ≠ .terminate) (sh
           exact ⟨b, by rw [same]; exact found', dead'⟩
         · exfalso
           have held : o ∈ y.reach.holding :=
-            ChildWrites.writeHolding_sub (StepUses.admitted_state adm (o := o) rfl)
+            ChildWrites.writeHolding_sub (ObjectPlaces.admittedState adm (x := o) rfl)
           have counted := reach_counted reach (L.counted reach) (L.good reach).all hy active held
           exact not_zero counted (zero_before reach step (counted_there counted) found dead)
       obtain ⟨ob', there, dead'⟩ := gone
@@ -217,7 +217,7 @@ theorem owed_before (L : Law (P := P) c env J R) (live : src ≠ .terminate) (sh
         .inr ⟨⟨ob', there, dead'⟩, walk, was⟩⟩
     · exfalso
       have held : o ∈ x.reach.holding :=
-        ChildWrites.writeHolding_sub (StepUses.admitted_state adm (o := o) rfl)
+        ChildWrites.writeHolding_sub (ObjectPlaces.admittedState adm (x := o) rfl)
       exact not_zero (reach_counted next (L.counted next) (L.good next).all mem active held)
         ⟨ob, found, (inv next).dead _ _ found dead⟩
     · have same : i = o := by
@@ -241,7 +241,7 @@ theorem none_left (L : Law (P := P) c env J R) (running : n.ended = none) (zero 
       cases lives : ob.live with
       | true => exact HandleOrder.live_of_there found lives
       | false => exact absurd ⟨ob, found, (inv reach).dead _ _ found lives⟩ nonzero
-    refine ⟨live, holder reach (L.counted reach) (runs step) live counted, fun h => ?_⟩
+    refine ⟨live, holder reach (L.counted reach) (running_of_stepAt step) live counted, fun h => ?_⟩
     cases held : n.heldAt o h with
     | false => rfl
     | true =>
@@ -300,7 +300,7 @@ include I
 
 theorem next : Reaches c env (Machine.start c) n := I.reach.tail I.step
 
-theorem state : Lineage.State c env u u := I.law.state I.reach (runs I.step)
+theorem state : Lineage.State c env u u := I.law.state I.reach (running_of_stepAt I.step)
 
 theorem present : Present u z := by
   obtain ⟨st, look, _⟩ := I.busy
@@ -465,7 +465,7 @@ theorem usesPlace (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ ste
     OfShared u o ∧ ∃ q, u.heldAt o (.place q) = true ∧ ¬ OwnRoot z q.root ∧
       (Near u z (fun _ => True) q ∨
         ∃ d ∈ stepEvents u n, ∃ b, d.kind = .access b ∧ b.place.covers q = true) := by
-  obtain ⟨j, low, hj⟩ := MemberObjects.index he
+  obtain ⟨j, low, hj⟩ := ObjectPlaces.mem_stepEvents he
   have uses : e.kind.usesObject o = true := by
     unfold EvKind.usesObject
     split
@@ -662,7 +662,7 @@ theorem outer (L : Law (P := P) c env J R) (reach : Reaches c env (Machine.start
   obtain ⟨x, _, mv⟩ := moves reach step live
   have out : ¬ z <+: src.concerns := fun h => origin (List.IsPrefix.trans h (ownerOf reach mv.before).under)
   refine {
-    law := L, base := reach, running := runs step, mem := mem, taken := taken, busy := ⟨st, look, active⟩
+    law := L, base := reach, running := running_of_stepAt step, mem := mem, taken := taken, busy := ⟨st, look, active⟩
     path := .refl _, keeps := .refl u, step := step, live := live, sides := ?_, outside := out
     others := fun _ _ _ _ h => h, holds := fun y o look holds => ⟨y, look, holds⟩
     stand := fun i a use => standsHere reach step live use
@@ -907,7 +907,7 @@ theorem sharedHandlesKept (L : Law (P := P) c env J R) (reach : Reaches c env (M
       obtain ⟨st'', hz, active⟩ := busy
       cases Option.some.inj (look'.symm.trans hz)
       have busy : ∃ st, a.strand? z = some st ∧ st.completed = false := ⟨st, look, back active⟩
-      have K := ih (runs step) z k old taken busy
+      have K := ih (running_of_stepAt step) z k old taken busy
       by_cases origin : z <+: a.originOf src.concerns
       · exact Inner.after ⟨L, before, old, taken, busy, step, live, origin⟩ K running
       · exact outerAfter (outer L before old taken busy step live origin K) K running

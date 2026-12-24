@@ -9,6 +9,15 @@ and trace after a row belong to `afterRow`, before the control takes effect.
 -/
 
 namespace Kernel
+
+/-- The label of node `j` the forward pass gives, from the labels `acc` of the
+nodes before it. -/
+def Body.labelInto {Ty : Type} (b : Body Ty) (acc : List (Option (Option String))) (j : Nat) :
+    Option (Option String) :=
+  if j == 0 then some none
+  else ((preds b j).filterMap fun i =>
+    ((acc[i]?).bind id).bind fun o => (b.nodes[i]?).bind (·.openAfter o)).head?
+
 namespace ExitFacts
 
 /-- A reference selects its targets and, even for an empty range, its base.

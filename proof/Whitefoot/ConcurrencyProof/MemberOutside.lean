@@ -74,15 +74,6 @@ theorem statement (reach : Reaches c env (Machine.start c) u) (look : u.strand? 
 
 end Law
 
-/-- A machine that takes a step has not ended. -/
-theorem runs (step : stepAt c env u src = some n) : u.ended = none := by
-  cases h : u.ended with
-  | none => rfl
-  | some v =>
-    have none := endedTakesNoStep C P c env u src (by rw [h]; rfl)
-    rw [step] at none
-    cases none
-
 /-! ## What a member holds and what it accessed -/
 
 /-- A holder of member `z`: a place of its own, or the result or the
@@ -176,7 +167,7 @@ theorem next : Reaches c env (Machine.start c) n := O.reach.tail O.step
 
 theorem state : Lineage.State c env m m := O.law.state O.base O.running
 
-theorem stateU : Lineage.State c env u u := O.law.state O.reach (runs O.step)
+theorem stateU : Lineage.State c env u u := O.law.state O.reach (running_of_stepAt O.step)
 
 theorem present : Present u z := by
   obtain ⟨st, look, _⟩ := O.busy
@@ -561,7 +552,7 @@ theorem noSource (shared : OfShared u o) (own : z <+: o.1) {q : Place} (held : u
 theorem uses (shared : OfShared n o) (he : e ∈ stepEvents u n) {f : Bool}
     (use : e.kind.objectUse = some (o, f)) : ¬ z <+: o.1 := by
   intro own
-  obtain ⟨j, low, hj⟩ := MemberObjects.index he
+  obtain ⟨j, low, hj⟩ := ObjectPlaces.mem_stepEvents he
   have uses : e.kind.usesObject o = true := by
     unfold EvKind.usesObject
     split

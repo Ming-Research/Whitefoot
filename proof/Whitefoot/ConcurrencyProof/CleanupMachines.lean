@@ -25,6 +25,11 @@ namespace Kernel
 
 variable {C P : Type}
 
+theorem Machine.unshared_iff {n : Machine P} {x : ObjId} :
+    n.unshared x = true ↔ ∃ ob, n.obj? x = some ob ∧ ob.kind ≠ .shared := by
+  unfold Machine.unshared
+  cases n.obj? x <;> simp
+
 /-! ## Machines some of whose cleanups are done -/
 
 /-- `Machine.cleanFirst` of the strand named `s`. -/

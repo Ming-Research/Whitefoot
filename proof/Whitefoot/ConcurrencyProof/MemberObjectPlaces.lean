@@ -209,8 +209,8 @@ private theorem RootTarget.identity {k : ObjKind} {x : ObjId} (h : RootTarget o 
   cases k <;> simp [RootTarget, Target, ObjKind.root] at h <;> exact h.symm
 
 /-- A shared object's state admits an access only under an object held. -/
-theorem admittedState {a : Access} {hs : List ObjId} {x : ObjId}
-    (root : a.place.root = .state x) (ok : a.admitted hs = true) : x ∈ hs := by
+theorem admittedState {a : Access} {hs : List ObjId} (ok : a.admitted hs = true) {x : ObjId}
+    (root : a.place.root = .state x) : x ∈ hs := by
   simp [Access.admitted, root] at ok
   simpa using ok
 
@@ -220,7 +220,7 @@ private theorem RootTarget.other {a : Access} {hs : List ObjId} (h : RootTarget 
   rcases h with h | root
   · exact Target.other h ok write plain
   · rintro rfl
-    exact away o root (admittedState root ok)
+    exact away o root (admittedState ok root)
 
 /-- The strands' writes are admitted only under objects they hold. -/
 private theorem Away.write {reach : StrandReach} (h : Away r reach.holding) :
@@ -745,8 +745,8 @@ private theorem rowChanges (target : RootTarget o r) (reach : StrandReach)
           rcases target with (frozen | word) | state
           · simp [Access.defined, Access.admitted, ← atRoot, frozen] at ok
           · exact word
-          · exact (away o state (admittedState (x := o) (atRoot.symm.trans state)
-              (Bool.and_eq_true_iff.mp ok).2)).elim
+          · exact (away o state (admittedState (Bool.and_eq_true_iff.mp ok).2 (x := o)
+              (atRoot.symm.trans state))).elim
         obtain ⟨more, eq⟩ := own_execRow_extends reach (k old) _ _ _ _ _ run
         refine ⟨word, ⟨.write, p.redirectBy reach.redirect, true, false⟩, ?_, atRoot.symm, rfl⟩
         rw [eq]

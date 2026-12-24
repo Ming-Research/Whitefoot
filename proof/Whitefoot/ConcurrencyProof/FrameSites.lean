@@ -944,7 +944,7 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
       · rw [control, inOrder_shape (by rw [Machine.afterRow_counts, ← same]; exact taken), ← h.agree.counts,
           ← frames]
       · show ((Machine.emit _ st.id _).strands.find? (·.id == st.id)).isSome = true
-        rw [Machine.emit_strands, OwnStep.inOrderMembers_strands]
+        rw [Machine.emit_strands, inOrderMembers_strands]
         exact here
       · exact (Machine.emit_members _ _ _).trans (ml.trans (congrArg (· ++ added) (afterRow_members m st.id t evs)))
       · exact (Machine.emit_members _ _ _).trans (mr.trans (congrArg (· ++ added) (afterRow_members n st.id u evs)))

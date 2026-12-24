@@ -71,7 +71,7 @@ theorem src_good {a : Access} (g : Good r a) : Src z r b0 (.access a) := by
 
 theorem good_of {a : Access} {hs : List ObjId} {q : Place} (adm : a.admitted hs = true)
     (place : a.place = q.redirectBy r.redirect) (sub : ∀ o ∈ hs, o ∈ r.holding) : Good r a :=
-  ⟨⟨q, place⟩, fun o root => sub o (ObjectPlaces.admittedState root adm)⟩
+  ⟨⟨q, place⟩, fun o root => sub o (ObjectPlaces.admittedState adm root)⟩
 
 /-! ## The accesses of a row -/
 

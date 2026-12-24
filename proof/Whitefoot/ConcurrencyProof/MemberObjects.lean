@@ -65,12 +65,6 @@ reaches. -/
 def Receives (u : Machine P) : Prop :=
   ∀ x ∈ u.strands, ∀ i p, Pending.endOfLife i (some p) ∈ x.pending → ∀ o, p.root = .state o → o ∈ x.reach.holding
 
-theorem index (he : e ∈ stepEvents u n) : ∃ j, u.trace.size ≤ j ∧ n.trace[j]? = some e := by
-  obtain ⟨i, hi⟩ := List.getElem?_of_mem he
-  unfold stepEvents at hi
-  rw [List.getElem?_drop, Array.getElem?_toList] at hi
-  exact ⟨_, Nat.le_add_right _ _, hi⟩
-
 /-- Every read of a guard's test is one the statement's object admits. -/
 theorem test_admitted {hs : List ObjId} (T : Test) : ∀ {s : Store} {acc : List Access} {b : Bool}
     {reads : List Access}, evalTest hs T s acc = .ok (b, reads) → (∀ x ∈ acc, x.admitted hs = true) →
@@ -128,7 +122,7 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
   have named {k : ObjKind} {i : ObjId} (h : k.root i = .state o) : k = .shared ∧ i = o := by
     cases k <;> simp [ObjKind.root] at h
     exact ⟨rfl, h⟩
-  obtain ⟨j, low, hj⟩ := index he
+  obtain ⟨j, low, hj⟩ := ObjectPlaces.mem_stepEvents he
   rcases sources reach step with ⟨s, x, rfl, look, path⟩ | ⟨hs, owner, es, tr, each⟩
   · obtain ⟨before, here, seen, _, _⟩ := eventAt path low hj
     have mem := List.mem_of_find?_eq_some look
@@ -140,7 +134,7 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
       · exact .held look (ChildWrites.writeHolding_sub held)
       · exact .held look (receives x mem i a.place (by rw [owes]; exact List.mem_cons_self) o root)
     | row ran split _ =>
-      exact .held look (admitted_state (ReplayMatch.rowAdmittedFrom x.reach _ ran.row
+      exact .held look (ObjectPlaces.admittedState (ReplayMatch.rowAdmittedFrom x.reach _ ran.row
         (by simp [RowEvent.accesses]) a (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)) root)
     | made kind' after =>
       obtain ⟨l, d, low', _, hd, dk⟩ := seen _ after
@@ -149,7 +143,7 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     | word _ _ _ root' => cases root'.symm.trans root
     | @test o' h seen' next reads prior _ rest owes mode all tested split _ =>
       have at_ : a ∈ reads := by rw [split]; exact List.mem_append_right _ List.mem_cons_self
-      obtain rfl : o = o' := List.mem_singleton.mp (admitted_state
+      obtain rfl : o = o' := List.mem_singleton.mp (ObjectPlaces.admittedState
         (test_admitted _ tested (fun _ h => absurd h List.not_mem_nil) a at_) root)
       exact .test look mode (StepWalk.evalTest_reads tested (fun _ h => absurd h List.not_mem_nil) a at_)
         (test_alone step look owes mode all)
@@ -160,7 +154,7 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
         obtain ⟨k, rfl⟩ := named root
         rw [k] at owes
         exact .over ⟨_, x, rfl, look, .release owes found dead⟩ ⟨b, found, k⟩
-      · exact .held look (ChildWrites.writeHolding_sub (admitted_state adm root))
+      · exact .held look (ChildWrites.writeHolding_sub (ObjectPlaces.admittedState adm root))
     | emptied kind' after =>
       obtain ⟨l, d, low', _, hd, dk⟩ := seen _ after
       obtain ⟨k, rfl⟩ := named root
@@ -200,7 +194,7 @@ theorem objectUse (moves : HandlesMove) (reach : Reaches c env (Machine.start c)
     (step : stepAt c env u src = some n) (local' : RowsStayLocalIn c env n) (counted : HandlesCountedIn u)
     (counted' : HandlesCountedIn n) (all : All u) (he : e ∈ stepEvents u n) {b : Bool}
     (use : e.kind.objectUse = some (o, b)) : ObjectUse u n src o e.kind := by
-  obtain ⟨j, low, hj⟩ := index he
+  obtain ⟨j, low, hj⟩ := ObjectPlaces.mem_stepEvents he
   have runs : u.ended = none := by
     cases h : u.ended with
     | none => rfl

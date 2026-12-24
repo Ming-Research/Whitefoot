@@ -65,29 +65,22 @@ private theorem snoc_fold {α : Type} (g : List α → Nat → α) : ∀ n,
         rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
       rw [h1, h2]
 
-/-- The label of node `k` that the forward pass computes from the labels
-`acc` of the nodes before it (`Body.opensOnEntry`). -/
-def into (b : Body Ty) (acc : List (Option (Option String))) (k : Nat) : Option (Option String) :=
-  if k == 0 then some none
-  else ((preds b k).filterMap fun i =>
-    ((acc[i]?).bind id).bind fun o => (b.nodes[i]?).bind (·.openAfter o)).head?
-
 theorem opens_fold (b : Body Ty) :
-    b.opensOnEntry = (List.range b.nodes.length).foldl (fun acc j => acc ++ [into b acc j]) [] := rfl
+    b.opensOnEntry = (List.range b.nodes.length).foldl (fun acc j => acc ++ [b.labelInto acc j]) [] := rfl
 
 theorem opens_length (b : Body Ty) : b.opensOnEntry.length = b.nodes.length := by
   rw [opens_fold]
-  exact (snoc_fold (into b) b.nodes.length).1
+  exact (snoc_fold b.labelInto b.nodes.length).1
 
 /-- The label of a node is what the pass computes from the labels of the
 nodes before it. -/
 theorem opens_get (b : Body Ty) {k : Nat} (hk : k < b.nodes.length) :
-    b.opensOnEntry[k]? = some (into b b.opensOnEntry k) := by
-  have h := (snoc_fold (into b) b.nodes.length).2 k hk
+    b.opensOnEntry[k]? = some (b.labelInto b.opensOnEntry k) := by
+  have h := (snoc_fold b.labelInto b.nodes.length).2 k hk
   rw [← opens_fold] at h
   rw [h]
   congr 1
-  unfold into
+  unfold Body.labelInto
   by_cases h0 : k = 0
   · simp [h0]
   · rw [ite_eq_right (by simpa using h0), ite_eq_right (by simpa using h0)]
@@ -97,7 +90,7 @@ theorem opens_get (b : Body Ty) {k : Nat} (hk : k < b.nodes.length) :
     simp [Joins.earlier hi]
 
 theorem label_get {b : Body Ty} {k : Nat} (hk : k < b.nodes.length) :
-    labelAt b k = into b b.opensOnEntry k := by
+    labelAt b k = b.labelInto b.opensOnEntry k := by
   simp [labelAt, opens_get b hk]
 
 private theorem head_some {α : Type} {xs : List α} {y : α} (h : y ∈ xs) : ∃ z, xs.head? = some z := by
@@ -169,7 +162,7 @@ theorem label_binder (b : Body Ty) : ∀ n k, k < n → ∀ {x : String},
   | n + 1, k, hkn, x, h => by
     rcases Nat.lt_or_ge k b.nodes.length with hk | hk
     · rw [label_get hk] at h
-      unfold into at h
+      unfold Body.labelInto at h
       by_cases h0 : k = 0
       · rw [ite_eq_left (by simp [h0])] at h
         simp at h
@@ -226,7 +219,7 @@ theorem label_forward {b : Body Ty} (closed : b.atomicsClosed = true)
   have pj : j ∈ preds b k := by simp [preds, jk, hn, succ]
   obtain ⟨ok, hok⟩ : ∃ ok, labelAt b k = some ok := by
     rw [label_get hk]
-    unfold into
+    unfold Body.labelInto
     rw [ite_eq_right (by simp; omega)]
     refine head_some (y := out) (List.mem_filterMap.mpr ⟨j, pj, ?_⟩)
     simp only [labelAt] at hl

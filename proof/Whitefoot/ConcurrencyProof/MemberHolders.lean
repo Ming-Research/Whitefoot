@@ -210,7 +210,7 @@ theorem joined (state : Lineage.State c env u u) (reach : Reaches c env (Machine
     (step : stepAt c env u src = some n) (he : e ∈ stepEvents u n) (kind : e.kind = .join w) :
     ∃ x, u.strand? src.concerns = some x ∧ x.pending = [] ∧ x.mode.joins w = true ∧
       Child u (u.originOf src.concerns) w := by
-  obtain ⟨j, low, hj⟩ := index he
+  obtain ⟨j, low, hj⟩ := ObjectPlaces.mem_stepEvents he
   rcases StepUses.sources reach step with ⟨s, x, rfl, look, path⟩ | ⟨hs, _, es, tr, each⟩
   · obtain ⟨before, here, _⟩ := StepUses.eventAt path low hj
     have from' := here.src

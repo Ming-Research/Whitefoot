@@ -1143,7 +1143,7 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
                 resultTo := dest, resultRelease := walk }) ?_ ⟨(m.counts o).started, by rw [ho]⟩
     rw [Machine.emit_strands, OwnStep.setCounts_strands] <;> rfl
   launch := fun h ho _ => Origins.launch ho _ _ _ _ _ _ h
-  inOrder := fun h _ _ => h.same (OwnStep.inOrderMembers_strands _ _ _ _ _)
+  inOrder := fun h _ _ => h.same (inOrderMembers_strands _ _ _ _ _)
   create := fun h _ ok _ => h.same (by rw [OwnStep.setCounts_strands, create_strands ok])
   share := fun h ok => h.same (OwnStep.share_strands ok)
   close := fun h ok _ hid _ _ _ _ _ => (h.same (OwnStep.close_strands ok)).set hid
