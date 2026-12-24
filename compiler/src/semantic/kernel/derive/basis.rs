@@ -340,14 +340,6 @@ impl Basis {
         self.decided(id, false)
     }
 
-    /// TRIAL: whether the theory step on the whole negation decides it.
-    pub(crate) fn whole(&mut self, id: TermId) -> bool {
-        match self.terms.terms[id] {
-            Term::Every(_) | Term::Differ(_) => false,
-            Term::Any(_) | Term::Atom(_) => self.refuted(id),
-        }
-    }
-
     /// Where `covered`, the theory step found no contradiction with the
     /// negation of `id` and more, so it finds none with that negation alone.
     fn decided(&mut self, id: TermId, covered: bool) -> bool {

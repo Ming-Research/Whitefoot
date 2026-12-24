@@ -559,11 +559,6 @@ fn shortcut_study_over_downstream() {
         let gaps = gaps_of(&records);
         written.extend(gaps.counts.iter().map(|(key, count)| (key.clone(), count.to_string())));
         print_lines(&program, "GAP", &gaps.lines);
-        println!(
-            "TRIAL WORK {program}: conditions {:?} of {:?} literals",
-            sources::derivation::TRIAL_CONDITIONS,
-            sources::derivation::TRIAL_ALL
-        );
         for (kind, lines) in &compared.only_new {
             print_lines(&program, &format!("only the new checker proves {kind}"), lines);
         }
@@ -594,9 +589,9 @@ fn shortcut_study_over_downstream() {
 
 /// Lines a study names, and counts of what it found by key.
 #[derive(Default)]
-struct Named {
-    lines: Vec<String>,
-    counts: BTreeMap<String, usize>,
+pub(super) struct Named {
+    pub(super) lines: Vec<String>,
+    pub(super) counts: BTreeMap<String, usize>,
 }
 
 impl Named {
@@ -630,7 +625,7 @@ fn why_open(answer: &Answer) -> Option<String> {
 /// reason, and each condition the new one decides with what the active one
 /// says of it [OP-5]. A certificate's step bounds are answered by the
 /// certificate, and are counted apart.
-fn gaps_of(records: &[StateRecord]) -> Named {
+pub(super) fn gaps_of(records: &[StateRecord]) -> Named {
     let mut named = Named::default();
     for record in records {
         let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
@@ -671,6 +666,11 @@ fn gaps_of(records: &[StateRecord]) -> Named {
                     decided.condition.split_whitespace().collect::<Vec<_>>().join(" "),
                     decided.facts.join("; ")
                 ));
+                continue;
+            }
+            if matches!(slot, Slot::Condition(None)) && discharged == Some(false) {
+                named.count("conditions the new checker admits and the active checker rejects".to_owned());
+                named.lines.push(format!("admitted, the active checker rejects\t{}\t{:?}", record.function, judged.sources.keys[index]));
                 continue;
             }
             if discharged != Some(true) {

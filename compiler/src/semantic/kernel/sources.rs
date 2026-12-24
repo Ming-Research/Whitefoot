@@ -474,7 +474,6 @@ pub(crate) fn judge_state(
     let mut one = One::new(shortcuts);
     let sources = form(state, &mut one, context)?;
     let work = add(one.work, state.join_work());
-    derivation::TRIAL_ALL.fetch_add(work.theory.literals, std::sync::atomic::Ordering::Relaxed);
     Ok((sources, work))
 }
 
@@ -915,7 +914,6 @@ impl<'c> Walk<'c> {
                     Some(text) => text,
                     None => payloads::spell(self, state, point, value)?,
                 };
-                let condition = if derivation::TRIAL_BY_PARTS.take() { format!("[parts] {condition}") } else { condition };
                 Some(Box::new(DecidedCondition { condition, truth, facts, repair, order: self.next_order() }))
             }
         };

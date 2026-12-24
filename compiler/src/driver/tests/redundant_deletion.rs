@@ -1298,10 +1298,11 @@ fn a_let_left_unread_is_listed_when_the_round_deletes_an_unread_let_of_its_spell
 /// says whether its redundancy was judged.
 #[test]
 fn a_certificate_s_stop_names_its_stage() {
-    for (id, expected) in [
-        ("inv1-neg-false-target-with-range-fact", Vec::<&str>::new()),
-        ("range4-pos-use-in-local-invariant", vec![]),
-        ("share2-pos-binding-named-only-in-inactive-range-use", vec![]),
+    let mut found = Vec::<String>::new();
+    for id in [
+        "inv1-neg-false-target-with-range-fact",
+        "range4-pos-use-in-local-invariant",
+        "share2-pos-binding-named-only-in-inactive-range-use",
     ] {
         let bytes = case(id);
         let states = Recording::keeping_all();
@@ -1309,17 +1310,19 @@ fn a_certificate_s_stop_names_its_stage() {
         let _ = program(&[SourceInput::new("case.wf", &bytes)]);
         relations.finish();
         let (_, kept) = states.finish();
-        let mut found = Vec::<String>::new();
         for form in &kept {
             let mut state = form.state().expect("the state forms");
             let (walked, _) = form.judged(&mut state, Shortcuts::On).expect("the sources form");
             for certified in &walked.certificates {
                 found.push(match &certified.verdict {
-                    Ok(Certificate::Unsupported { stage, why }) => format!("{}: {stage:?}: {why}", certified.name),
-                    verdict => format!("{}: {verdict:?}", certified.name),
+                    Ok(Certificate::Unsupported { stage, why }) => format!("{id} {}: stops at {stage:?}: {why}", certified.name),
+                    Ok(Certificate::Rejected(rejection)) => format!("{id} {}: {}", certified.name, rejection.render()),
+                    Ok(Certificate::TargetNotDerived(_)) => format!("{id} {}: not derived", certified.name),
+                    Ok(Certificate::Holds) => format!("{id} {}: holds", certified.name),
+                    Err(why) => format!("{id} {}: not posed: {why:?}", certified.name),
                 });
             }
         }
-        assert_eq!(found, expected, "{id}");
     }
+    assert_eq!(found, Vec::<String>::new());
 }

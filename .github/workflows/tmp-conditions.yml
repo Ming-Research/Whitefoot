@@ -16,50 +16,18 @@ env:
   WHITEFOOT_CHECK_TIMEOUT: 2400
 
 jobs:
-  pairs:
-    name: The decided conditions and their pairs
+  conditions:
+    name: The conditions of the cases, the programs and the library
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Fetch the compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - name: Pairs
+      - name: Compare
         run: |
-          perl .github/run-check.pl trial-pairs cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::draft_rules::tests::trial_pairs::trial_pairs -- --exact --ignored --nocapture > "$RUNNER_TEMP/log" 2>&1 || failed=1
-          grep -E 'PAIR|== END|panicked|^error' "$RUNNER_TEMP/log" | cut -c1-900
-          grep -A150 STUCK "$RUNNER_TEMP/log" || true
-          exit "${failed:-0}"
-  compare:
-    name: Conditions over ${{ matrix.program }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { program: firn, pin: firn-test }
-          - { program: halo, pin: halo-e2e }
-          - { program: snowghost, pin: snowghost }
-    env:
-      WHITEFOOT_SHORTCUT_PROGRAM: ${{ matrix.program }}
-      WHITEFOOT_SHORTCUT_MODE: compare
-      WHITEFOOT_TRIAL: 1
-    steps:
-      - uses: actions/checkout@v7
-      - name: Fetch the compiler dependencies
-        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - name: Compare the two checkers
-        env:
-          MEASURE_CANDIDATE: ${{ github.workspace }}
-          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
-          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/compare.tsv
-        run: |
-          WHITEFOOT_SHORTCUT_SOURCE=$(python3 -B .github/measure-firn.py source "${{ matrix.pin }}")
-          export WHITEFOOT_SHORTCUT_SOURCE
-          perl .github/run-check.pl trial-compare cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture > "$RUNNER_TEMP/log" 2>&1 || failed=1
-          grep -E 'decided (true|false), the active|redundant certificate|calls redundant|TRIAL|conditions the new|functions the new|records both|unanswered|== END|panicked|^error' "$RUNNER_TEMP/log" | cut -c1-600
-          tail -5 "$RUNNER_TEMP/log" | cut -c1-600
+          perl .github/run-check.pl trial-conditions cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::trial_conditions::conditions_beside_the_active_checker -- --exact --ignored --nocapture > "$RUNNER_TEMP/log" 2>&1 || failed=1
+          grep -E 'ROW|COUNT|== END|panicked|^error' -A3 "$RUNNER_TEMP/log" | cut -c1-900
           exit "${failed:-0}"
   walks:
     name: The corpus and the ledger

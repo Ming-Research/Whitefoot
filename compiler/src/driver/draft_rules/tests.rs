@@ -29,7 +29,6 @@ mod refusals;
 mod relation_subscripts;
 mod requirement_subscripts;
 mod sources;
-mod trial_pairs;
 mod type_invariants;
 mod variants;
 mod window_measures;
