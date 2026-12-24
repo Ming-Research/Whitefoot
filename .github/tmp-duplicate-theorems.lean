@@ -69,6 +69,66 @@ def list : CoreM Unit := do
     IO.println s!"DUP {home} | {"; ".intercalate shown}"
   IO.println s!"DUP-TOTAL {seen} theorems, {count} groups, {extra} copies beyond the first"
 
+def binders : Expr → List String
+  | .forallE n _ b i =>
+    (match i with
+      | .default => s!"({n})"
+      | .implicit => s!"\{{n}}"
+      | .strictImplicit => s!"⦃{n}⦄"
+      | .instImplicit => s!"[{n}]") :: binders b
+  | .mdata _ e => binders e
+  | _ => []
+
+/-- For each member of a group: what a merge needs to know of it. -/
+def details : CoreM Unit := do
+  let env ← getEnv
+  let names := env.header.moduleNames
+  let zero := fun (c : ConstantInfo) =>
+    erase (c.type.instantiateLevelParams c.levelParams (c.levelParams.map fun _ => .zero))
+  let mut groups : Std.HashMap Expr (Array (Nat × Name)) := {}
+  let mut order : Array Expr := #[]
+  let mut user : Std.HashMap Name (Array Name) := {}
+  for h : i in [0:names.size] do
+    unless (`Whitefoot).isPrefixOf names[i] do continue
+    for n in env.header.moduleData[i]!.constNames do
+      if isPrivateName n then
+        user := user.insert (privateToUserName n) ((user.getD (privateToUserName n) #[]).push n)
+      let some (.thmInfo t) := env.find? n | continue
+      let some _ ← findDeclarationRanges? n | continue
+      if (privateToUserName n).isInternalDetail then continue
+      let k := zero (.thmInfo t)
+      unless groups.contains k do order := order.push k
+      groups := groups.insert k ((groups.getD k #[]).push (i, n))
+  let mut core : Std.HashMap Expr (Array Name) := {}
+  for h : i in [0:names.size] do
+    unless (`Init).isPrefixOf names[i] || (`Std).isPrefixOf names[i] do continue
+    for n in env.header.moduleData[i]!.constNames do
+      if isPrivateName n || n.isInternalDetail then continue
+      let some (.thmInfo t) := env.find? n | continue
+      if Lean.Linter.isDeprecated env n then continue
+      let k := zero (.thmInfo t)
+      if groups.contains k then core := core.insert k ((core.getD k #[]).push n)
+  let mut g := 0
+  for k in order do
+    let ms := groups.getD k #[]
+    let cs := core.getD k #[]
+    if ms.size < 2 && cs.isEmpty then continue
+    g := g + 1
+    IO.println s!"GRP {g} {cs.toList}"
+    for (i, n) in ms do
+      let some r ← findDeclarationRanges? n | continue
+      let some c := env.find? n | continue
+      let used := (c.type.getUsedConstants ++ ((c.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[])
+      let mut deps : Std.HashSet Nat := {}
+      for u in used do
+        if let some j := env.getModuleIdxFor? u then
+          if (`Whitefoot).isPrefixOf names[j.toNat]! then deps := deps.insert j.toNat
+      let un := privateToUserName n
+      let clash := (user.getD un #[]).toList.filter (· != n)
+      let isSimp := (← getSimpTheorems).isLemma (.decl n)
+      IO.println s!"MEM {g} {names[i]!} {n} {r.range.pos.line} {r.range.endPos.line} {isPrivateName n} {env.contains un} simp={isSimp} | {" ".intercalate (binders c.type)} | {deps.toList.map fun j => names[j]!} | {clash}"
+
 end Duplicates
 
 #eval Duplicates.list
+#eval Duplicates.details

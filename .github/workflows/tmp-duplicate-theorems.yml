@@ -60,4 +60,29 @@ jobs:
         working-directory: proof
         env:
           WHITEFOOT_CHECK_TIMEOUT: 1200
-        run: perl ../.github/run-check.pl tmp-duplicate-list lake env lean ../.github/tmp-duplicate-theorems.lean
+        run: perl ../.github/run-check.pl tmp-duplicate-list sh -c 'lake env lean ../.github/tmp-duplicate-theorems.lean | tee ../dup.log'
+
+      - name: Print where each is used
+        working-directory: proof
+        run: |
+          python3 - <<'P'
+          import json, glob, re
+          want = {}
+          for l in open('../dup.log'):
+              if l.startswith('MEM '):
+                  w = l.split(' ')
+                  want[w[3]] = w[2]
+          shown = 0
+          for f in sorted(glob.glob('.lake/build/lib/lean/**/*.ilean', recursive=True)):
+              d = json.load(open(f))
+              mod = d.get('module')
+              for k, v in d['references'].items():
+                  if shown < 2:
+                      print('RAW', k, json.dumps(v)[:300]); shown += 1
+                  m = re.search(r'"n":\s*"([^"]*)"', k)
+                  name = m.group(1) if m else k
+                  if name in want:
+                      us = [u[:4] for u in v.get('usages', [])]
+                      if us:
+                          print('USE', mod, name, json.dumps(us, separators=(',', ':')))
+          P
