@@ -432,7 +432,7 @@ def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnReje
 -- spec OWN-1 0d78b1052b89a31f
 -- spec OWN-1 882747cbf72dfb93
 -- spec WIN-3 54d83f6f4b021641
--- spec WIN-3 e70f3806e352ab7b
+-- spec WIN-3 5f82cccf7b68498f
 -- spec WIN-3 b05bb1afbf2a2c50
 -- spec PROV-7 428f0e36bc0cbfcd
 /-- The judgments of a consumption written on a place, in the order this
