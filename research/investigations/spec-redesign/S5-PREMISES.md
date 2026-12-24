@@ -38,9 +38,9 @@ condition of acceptance.
 | `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
 | `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
 | `realizes`, `CreationsWalkTheirType`, `SharedStates` | the rows of a creation and an atomic statement | #1225 |
-| `realizes`, `CapturesKept`, the identities of loop heads | `HeadDescriptionSelects` and `HeadIdentitiesKept` (L8, proved), where the two views describe the same targets | #1877: that they do |
+| `realizes`, `CapturesKept`, the identities of loop heads | `HeadDescriptionSelects`, for holders of one place, and `HeadIdentitiesKept` (L8, proved), where the two views describe the same targets | #1877: that they do |
 | `realizes`, `CapturesKept`, the symbols a formation captures (`Sym.at`) | the rows of a formation, each with symbols of its own | #1225 |
-| `realizes`, `CapturesKept`, the paths a loop head's summary holds no separate offsets of (a cover's anchor, and paths below a captured range, a captured element or a whole parameter), and its form as a function of the machine and the frame | no statement; the two proved ones speak of the arrivals of a run | no item names it yet |
+| `realizes`, `CapturesKept`, the paths a loop head's summary holds no separate offsets of (a run's two ends, a cover's anchor, and paths below a captured range, a captured element or a whole parameter), and its form as a function of the machine and the frame | no statement; the two proved ones speak of the arrivals of a run | #1880 |
 | the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
 | `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its five premises: `RunningCovered`, `LocalDerivationSound`, `QueryAgrees`, `LocalValuesSound` and `HeadersAgree` (below) | #1880; #1877 for `HeadersAgree` |

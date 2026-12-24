@@ -23,9 +23,9 @@ stand-in: a relation that reads it says nothing where it does not exist, and
 `Key.ex` is the atom that says whether it does.
 
 What has no translation is left out where it is a fact and refuses the
-obligation where it is the goal: a comparison of two values neither of which
-is known to be an integer, a selection of a reference's referent, and
-`unchanged`.
+obligation where it is the goal. As a fact, the equality of two values and
+`unchanged` give the equalities of the integers both hold; as the goal, an
+equality of two values neither of which is known to be an integer is refused.
 -/
 
 namespace Kernel.ObligationProblem

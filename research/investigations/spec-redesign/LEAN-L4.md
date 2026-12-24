@@ -15192,9 +15192,10 @@ compiler and the model pass a holder's identity.
 ### The identities' values (#1205)
 
 `Whitefoot/HeaderIdentities.lean` reads an identity as a value of part L8's
-state. A head gives each variable the loop may rebind a summary of targets
-whose selectors name fresh values, and `identityIn` takes from it the value a
-target names at the identity's position. `identityVal` gives each identity
+state. A head gives each variable the loop may rebind a summary of targets,
+which name a value of the state for each subscript of a known path, and
+`identityIn` takes from it the value a target names at the identity's
+position. `identityVal` gives each identity
 the integer that value has under the state's valuation. Two statements then
 prove both clauses of `CapturesCarried` for these identities.
 
@@ -15203,7 +15204,9 @@ prove both clauses of `CapturesCarried` for these identities.
   what the variable holds, and is typed where `HeaderLayouts` asks. It takes
   that the two views describe the same targets (`DescribesTarget`): for each
   target of the summary, a location of the holder names the same storage by
-  the same offsets and ends in the same selector.
+  the same offsets. It speaks of variables that hold one place. A summary
+  holds a run as the one reference its variable has (#1835), so the state has
+  a value for the run's length (`rangeLength`) and none for its two ends.
 - `HeadIdentitiesKept`: along a run no step changes an identity's value until
   the next arrival at its own head. It takes that the head's state covers its
   arrivals, which `StepStaysCovered` concludes and which is still open.
@@ -15212,23 +15215,26 @@ prove both clauses of `CapturesCarried` for these identities.
 
 `Fixtures/HeaderIdentities.lean` reads one loop in both views: chapter 7's
 analysis gives `r` at the head as `xs` followed by a range of the two
-identities, which are the two values chapter 8's summary names.
+identities, and chapter 8's summary holds the run `r` has. A re-slice of `r`
+is answered from the state's length of that run, and refused without the
+loop's bound on it.
 
 What `CapturesKept` still asks and no statement gives:
 
 - the symbols a formation captures (`Sym.at`), which need that the lowering
   gives each formation its own and the map between the two views' nodes;
-- a cover's anchor, a range below a captured range and a range over a whole
-  parameter. The summary holds each as one captured value, so the state has
-  no value for the separate offsets, and `DescribesTarget` holds of none;
+- the ends of a run, a cover's anchor, and paths below a captured range, a
+  captured element or a whole parameter. The summary holds each as one
+  captured value, so the state has no value for the separate offsets, and
+  `DescribesTarget` holds of none;
 - its form: `val` is a function of the machine and the frame, where these
   statements speak of the arrivals of a run.
 
 #762 reads both views from one source. #1877 owes the map between them and
-that they describe the same targets, and #1225's rows owe the symbols of
-formations. No open item names the second and third points yet. The run harness (`arriveSyms`) still chooses
-the identities' values by search, since it runs chapter 7's view with no
-state beside it.
+that they describe the same targets, #1225's rows owe the symbols of
+formations, and #1880 the second and third points. The run harness
+(`arriveSyms`) still chooses the identities' values by search, since it runs
+chapter 7's view with no state beside it.
 
 ## Realization for several strands (#1221): what the reading found
 

@@ -198,11 +198,22 @@ obligation to a `Problem`, and `ObligationProblem.derives`, which asks
 - a `Rel.cmp` on integers by DER-1 line 2's rewriting (`cmpLit`), a value
   equality as its parts' comparisons, `Rel.isV` as a comparison of the tag,
   and `Rel.truth1` and `Rel.truth2` as the truth rows;
-- a computed comparison that is read by its tag as a `TruthDef`;
+- the truth value a comparison, a truth row or a domain query computes: its
+  relation holds exactly where its tag is `True`, by a `TruthDef` (`truthTr`)
+  and a link from its atom to the tag (`tagTr`). A value that exists only on some branches
+  has this under its own condition (`Env.openedAt`), and a join of such values
+  has it in the case of the input that computed it (`joinTr`);
 - a domain query and `Rel.defined` as domain atoms;
 - a range clause as a `Schema`, or as the goal `Goal.clause`;
 - each value and version of the state as a version of the problem, its writes,
   joins and constructions as `VerDef`s, and each read as a `Read`;
+- a version a call leaves as a write of an unknown value at the leading fields
+  its effect row, or its operation table row, writes below
+  (`Env.keptFields`), so that the root's other fields keep what they held;
+- a read through a reference with several targets as one fact for each input of
+  the join, under the condition that it was taken, beside the disjunction of all;
+- `unchanged` of a reference's referent, or of a part of it, as the equalities
+  of the integers both versions hold there;
 - a fact's condition as comparisons with the joins' selectors, and a fact
   routed on a result's variant under that variant;
 - a goal with the condition under which its reads are defined, so that an
@@ -218,11 +229,35 @@ derived obligation and a false neighbour for each form above.
 
 What the translation does not say:
 
-- **Which alternative a joined read takes.** A read through a reference with
-  several targets holds what one of them holds, and the problem states that
-  disjunction. It does not say which goes with which input of the join. A
-  selector may occur only in a fact's condition (`Problem.WellFormed`), so the
-  disjunction cannot name it.
+- **That an earlier version holds a value.** A state says of the names an
+  obligation reads that each holds a value of its type. It says this of no
+  version a write has replaced. A range fact over the version before a write
+  is used at an index where the element is defined there [REL-4], which needs
+  that version to hold a value. So the fact is lost after a write in one arm
+  of a branch and after a write through a reference, though DER-1 derives it.
+  A write that is no join's input and goes to a binding is not affected: the
+  new version is defined as the old one with one place written. No item owes
+  the missing statement yet. The guards marked `limit` in `ArmWrite` and
+  `References` (`Fixtures/DerivedObligationsTesting.lean`) then become
+  `derived`.
+- **A read through a joined reference inside a relation.** Part L8's read map
+  gives `r^` in a relation a value of its own where `r` has several targets
+  (`valuesFor`), and nothing ties that value to the targets. `let c = r^;`
+  reads them, and facts of `c` are derived. No item owes the map yet. The
+  guard marked `limit` on `joined` in `References` then becomes `derived`.
+- **Two values equal as a whole, as the goal.** The equality of two values,
+  neither known to be an integer, gives as a fact the equalities of the
+  integers both hold. The converse, that values with equal integers are equal,
+  needs laws of `eqValue` that `StateLaws` does not state (#1880). The guard
+  marked `limit` in `ValueEquality` then becomes `derived`. An owed `unchanged`
+  of a referent that is no integer is such a goal where the state names its two
+  versions apart. As a fact the equality covers the fields and the tag, and no
+  element or measure below them.
+- **What a call keeps elsewhere.** `Env.keptFields` reads a plain reference
+  with one target. A target reached through a subscript keeps what lies apart
+  from the fields before the subscript, and nothing where there are none. A
+  reference with several targets, and a write to a window through a captured
+  range (`Ver.slots`), give their version no definition. No item owes these.
 - **Element counts.** A state holds one count of each reference
   (`State.lengthNode`), but each selection through a choice of a loop head
   adds a guarded copy of it. The problem states that the copies of one count
@@ -231,9 +266,9 @@ What the translation does not say:
   a range, is no value, so its definedness is taken from the reference
   (`rangeReferent`), which the obligation's premise says is valid. Under the
   binder of an earlier range of the same clause it is not derived.
-- **What has no translation.** A comparison of two values neither of which is
-  known to be an integer, and `unchanged` of a reference's referent, are left
-  out where they are facts and refused where they are the goal.
+- **What has no translation.** A relation the map has no form for is left out
+  where it is a fact and refused where it is the goal, so a gap refuses an
+  obligation and never proves one.
 - **A loop's header version.** `verTr` gives a header version no definition,
   so a problem does not say that a part no step of the body changes is what it
   was when the loop was entered [STATE-5]. No form of `VerDef` serves: a
