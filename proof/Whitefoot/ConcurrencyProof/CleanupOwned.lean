@@ -32,7 +32,7 @@ open HeldLive (Alive)
 open ObjectPlaces (Target)
 open RootChanges
 open HandleSources (Standing Only)
-open Strands (setL)
+open Strands (setL mem_setL)
 
 variable {C P : Type} {o : ObjId} {m n u v : Machine P} {k : ObjKind} {walk : Owned → List ObjId}
 
@@ -362,14 +362,6 @@ theorem Sound.through (h : Sound u) (path : Reaches c env (Machine.start c) u)
 
 /-! ## A step a strand owes -/
 
-theorem mem_setL {L : List (Strand P)} {X t : Strand P} (h : t ∈ setL L X) : t = X ∨ (t ∈ L ∧ t.id ≠ X.id) := by
-  obtain ⟨z, hz, eq⟩ := List.mem_map.mp h
-  split at eq
-  · exact .inl eq.symm
-  · rename_i ne
-    subst eq
-    exact .inr ⟨hz, by simpa using ne⟩
-
 /-- An end of life that gives the state to a close. -/
 theorem life_some {s : StrandId} {z : ObjId} {d : Place} {pend : List Pending}
     (h : endOfLife m s z (some d) = .ok (n, pend)) :
@@ -542,7 +534,7 @@ theorem Sound.owed {x : Strand P} {s : StrandId} {p : Pending} {rest : List Pend
       cases no
   refine ⟨fun t ht z d has => ?_, fun o k kind r target ne => ?_, fun o k kind ne => ?_⟩
   · rw [strands] at ht
-    rcases mem_setL ht with rfl | ⟨old, _⟩
+    rcases mem_setL ht with ⟨rfl, _⟩ | ⟨old, _⟩
     · rw [pending] at has
       rcases List.mem_append.mp has with a | b
       · exact absurd a (noClose z d)
@@ -587,7 +579,7 @@ theorem Sound.owed {x : Strand P} {s : StrandId} {p : Pending} {rest : List Pend
       have clear : ∀ t ∈ n.strands, ¬ Owes (k.root o) t.pending := by
         intro t ht has
         rw [strands] at ht
-        rcases mem_setL ht with rfl | ⟨old, other⟩
+        rcases mem_setL ht with ⟨rfl, _⟩ | ⟨old, other⟩
         · rw [pending] at has
           obtain ⟨q, w, inside, here⟩ := has
           rcases List.mem_append.mp inside with a | b
@@ -622,7 +614,7 @@ theorem Sound.owed {x : Strand P} {s : StrandId} {p : Pending} {rest : List Pend
         have only : ∀ t ∈ n.strands, Owes (k.root o) t.pending → t = X := by
           intro t ht has
           rw [strands] at ht
-          rcases mem_setL ht with eq | ⟨old, _⟩
+          rcases mem_setL ht with ⟨eq, _⟩ | ⟨old, _⟩
           · exact eq
           · exact absurd has (quiet_alive path ne alive t old)
         refine ⟨kind, same.trans own.gives, fun h at_ => ?_, fun live => ?_, fun t ht has => ?_,
@@ -637,7 +629,7 @@ theorem Sound.owed {x : Strand P} {s : StrandId} {p : Pending} {rest : List Pend
         · rw [only t ht has, only t' ht' has']
       · refine own.shift kinds keep same (back o) fun t ht => ?_
         rw [strands] at ht
-        rcases mem_setL ht with rfl | ⟨old, _⟩
+        rcases mem_setL ht with ⟨rfl, _⟩ | ⟨old, _⟩
         · refine .inr ?_
           rw [pending]
           rintro ⟨q, w, inside, at_⟩
@@ -737,7 +729,7 @@ theorem Sound.step {src : StepSource} (made : HandlesNotMade c env m) (lists : C
       refine ⟨⟨fun x q kind => pairs.kinds x q kind, pairs.count, fun t ht => ?_⟩,
         fun r target => pairs.root r target, pairs.walk, pairs.absent⟩
       have ht : t ∈ setL w.strands { a with mode := .host k dest writes pt (some (env.inputs.hostOutcome a.origin k)) } := ht
-      rcases mem_setL ht with rfl | ⟨old, _⟩
+      rcases mem_setL ht with ⟨rfl, _⟩ | ⟨old, _⟩
       · exact .inl ⟨a, (Strands.strandAt_some found).1, rfl, rfl⟩
       · exact .inl ⟨t, strands ▸ old, rfl, rfl⟩
   | strand s =>

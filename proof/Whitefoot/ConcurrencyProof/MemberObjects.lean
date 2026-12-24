@@ -28,18 +28,11 @@ open HandleSources (Standing)
 open Ordinary (Same stateAlong keepsAlong compatibleAlong)
 open OwnedCleanup (frozen_passed recorded_passed live_passed kind_of_some kind_some kind_unique)
 open RootChanges (KindIs)
-open StrandCount (hands)
+open StrandCount (hands sum_zero)
 
 variable {C P : Type} {o : ObjId} {m n u v w start : Machine P} {y z : StrandId} {k : ObjKind}
 
 /-! ## What strands hold -/
-
-/-- A list whose terms are zero sums to zero. -/
-theorem sum_zero {f : Strand P → Nat} : ∀ {xs : List (Strand P)}, (∀ x ∈ xs, f x = 0) → (xs.map f).sum = 0
-  | [], _ => rfl
-  | x :: xs, h => by
-    have rest := sum_zero fun z hz => h z (List.mem_cons_of_mem x hz)
-    simp only [List.map_cons, List.sum_cons, rest, h x List.mem_cons_self]
 
 /-- A strand whose statement holds an object holds a handle of it. -/
 theorem hands_pos {xs : List (Strand P)} {t : Strand P} (mem : t ∈ xs) (held : o ∈ t.holding) :
@@ -189,11 +182,6 @@ side owes the release of a fresh object's state. -/
 def AllConfined (w start : Machine P) (y : StrandId) (hz : List ObjId) (u : Machine P) : Prop :=
   ∀ o, Fresh w start y o → (KindIs u o .shared → Confined w start y hz u o) ∧
     ∀ t ∈ u.strands, ∀ p f, Pending.release p f ∈ t.pending → p.root = .state o → Same w y t.id
-
-theorem prefix_eq {a b : StrandId} (h : a <+: b) (g : b <+: a) : a = b := by
-  have le := h.length_le
-  have ge := g.length_le
-  rw [List.prefix_iff_eq_take.mp h, List.take_of_length_le ge]
 
 /-- The context a strand runs in, unfinished, whose statement the strand
 reaches; it waits for a strand it started, where the strand is a member. -/
@@ -361,7 +349,8 @@ theorem inner (same : Same w y x.id) : x.member = true ∧ x.reach.holding = hz 
     have between : Same w r.id r'.id := side.symm.trans ((idt ▸ same).trans side')
     have ctx := h.contexts r.id ⟨r, h.state.index.lookup r hr, plain⟩
     have ctx' := h.contexts r'.id ⟨r', h.state.index.lookup r' hr', plain'⟩
-    have eq := prefix_eq ((between _ ctx).mp (Ordinary.prefixSelf _)) ((between _ ctx').mpr (Ordinary.prefixSelf _))
+    have eq := Lineage.equal ((between _ ctx).mp (Ordinary.prefixSelf _))
+      ((between _ ctx').mpr (Ordinary.prefixSelf _)).length_le
     exact Option.some.inj ((h.state.index.lookup r hr).symm.trans (eq ▸ h.state.index.lookup r' hr'))
   subst one
   refine ⟨?_, reaches'.trans (reaches.symm.trans holds)⟩
@@ -371,7 +360,8 @@ theorem inner (same : Same w y x.id) : x.member = true ∧ x.reach.holding = hz 
     obtain ⟨ids, cs, next, mode, pending, z, listed, child⟩ := waits isMember
     have ctx := h.contexts r.id ⟨r, h.state.index.lookup r hr, plain⟩
     have ctx' := h.contexts x.id ⟨x, h.state.index.lookup x h.mem, kind⟩
-    have eq := prefix_eq ((side' _ ctx').mp (Ordinary.prefixSelf _)) ((side' _ ctx).mpr (Ordinary.prefixSelf _))
+    have eq := Lineage.equal ((side' _ ctx').mp (Ordinary.prefixSelf _))
+      ((side' _ ctx).mpr (Ordinary.prefixSelf _)).length_le
     obtain rfl : x = r := Option.some.inj
       ((h.state.index.lookup x h.mem).symm.trans (eq ▸ h.state.index.lookup r hr))
     obtain ⟨t', look', _, clear⟩ := (h.beside.steps u v src h.before.1 h.step h.to

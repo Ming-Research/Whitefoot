@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.JoinAvailable
 import Whitefoot.ConcurrencyProof.JoinLaunch
 import Whitefoot.ConcurrencyProof.MemberBirths
@@ -80,30 +81,6 @@ theorem shared_iff {h : Held} : m.holdsShared h = true ↔ ∃ o ∈ h.handleLis
 
 /-! ## What a launch binds -/
 
-theorem bind_root (t : Store) (act : ActId) (args : List (String × Held)) {r : Root} {h : Held}
-    (found : (bindArgs t act args).root? r = some h) :
-    t.root? r = some h ∨ (∃ name, r = .binding act name) ∧ ∃ a ∈ args, a.2 = h := by
-  have base : ∀ b : Store,
-      (args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) b).root? r = some h →
-      b.root? r = some h ∨ (∃ name, r = .binding act name) ∧ ∃ a ∈ args, a.2 = h := by
-    clear found
-    induction args with
-    | nil => exact fun _ found => .inl found
-    | cons x xs ih =>
-      obtain ⟨name, w⟩ := x
-      intro b found
-      rw [List.foldl_cons] at found
-      rcases ih _ found with old | ⟨at_, a, ha, eq⟩
-      · have old : (b.setRoot (.binding act name) (some w)).root? r = some h := old
-        by_cases same : r = .binding act name
-        · subst same
-          rw [Store.root?_setRoot_self] at old
-          exact .inr ⟨⟨_, rfl⟩, (name, w), List.mem_cons_self, Option.some.inj old⟩
-        · rw [Store.root?_setRoot_other _ _ same] at old
-          exact .inl old
-      · exact .inr ⟨at_, a, List.mem_cons_of_mem _ ha, eq⟩
-  exact base (t.beginActivation act) found
-
 /-- A root of the store after a launch had its value before, or is a binding
 of a member's first activation, given an argument of the member or the initial
 copy of a cell. -/
@@ -120,7 +97,8 @@ theorem member_root (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
     · have same : (startNext m s o site cells r k entry args).store =
           (startBase m s o site cells r k entry args).store := Machine.emit_store _ _ _
       rw [same] at old
-      rcases bind_root m.store (o ++ [(m.counts o).started], 0) _ old with was | ⟨⟨name, eq⟩, a, ha, eqh⟩
+      rcases FrameReach.bind_root (t := m.store) (act := (o ++ [(m.counts o).started], 0)) old with
+        was | ⟨name, eq, a, ha, eqh⟩
       · exact .inl was
       · refine .inr ⟨0, (entry, args), rfl, ⟨name, eq⟩, ?_⟩
         rcases List.mem_append.mp ha with arg | init
