@@ -14128,17 +14128,15 @@ blanket comparison would also exclude the ordinary branch above.
 
 `UpdatePush` ties the last event to the original node, successful row,
 call control and pushed destination. `UpdatePush.selected` gets the
-actual selection from realization. `updateEntryApart_of_selections`
-uses the comparisons at that event. For a copy, `copyTargetApart`
-compares the target with each substituted write. For a consumption,
-`argumentsApart` compares the target with the original reference
-argument. `UpdatePush.writeSelections` asks the call proof for the
-selections and soundness of that comparison. For a consumption it
-also asks for the argument's concrete target covering the write.
+actual selection from realization. `RowContext.updateApart`
+(`CallReturn.lean`) uses the comparisons at that event. For a copy,
+`copyTargetApart` compares the target with each substituted write. For a
+consumption, `argumentsApart` compares the target with the original
+reference argument, whose concrete target covers the write, and
 `ov_apart_of_covers` then gives separation from the write.
-`UpdatePush.matchWrites` (`CallReturn.lean`) supplies that input for every
-program, and `updateEntryApart` proves `UpdateEntryApart` from it
-("A call's entry of every program (#1796)", below).
+`updateEntryApart` proves `UpdateEntryApart` from it of every program
+("A call's entry of every program (#1796)", below). It reads the row and
+not the control, so an update of a host function has it too (#1876).
 `WaitingDestApart` carries the conclusion between the same two
 activations across a step.
 

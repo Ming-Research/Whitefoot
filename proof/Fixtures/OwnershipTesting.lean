@@ -1649,16 +1649,6 @@ def consumingSelections (L : Lowered) : Option (Bool × Bool × Bool) := do
   ([consumingField, consumingFieldWithRead].map consumingSelections)
   [some (false, true, false), some (false, true, false)]
 
-example : updateWriteSelection (ctxAt cells (consumingField.pr 1) consumingCaller 0)
-    (entryState consumingCaller) (via "p") fieldWriter [.ref (via "q")]
-    (Place.binding ([], 0) "x") ((Place.binding ([], 0) "y").below [0]) := by
-  refine ⟨0, via "q" [.field 0], .path (rp "p"), by decide, by decide, ?_⟩
-  split
-  · exact ⟨via "q", .path (rp "q"), Place.binding ([], 0) "y",
-      rfl, by decide, by decide, by decide⟩
-  · rename_i h
-    exact (h (by decide)).elim
-
 /-! ## Realizing a joined update, and a rebinding
 
 Observe the actual step separately from its verdict. All symbols in these

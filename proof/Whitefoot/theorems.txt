@@ -985,9 +985,8 @@ CallEntryAgrees L4 proved callEntryAgrees
 ReturnAgrees L4 proved returnAgrees
 
 # Block F's part 4 shares #931's argument and resume-edge corrections.
-# #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_push and its
-# general corollary updateEntryApart_of_selections. #930 and #1796
-# CallReturn.lean proves UpdateEntryApart from the first, of every program.
+# #1082, #930, #1796 OwnProofs/CallReturn.lean, of every program, from
+# RowContext.updateApart, which holds of an update of a host function too (#1876).
 UpdateEntryApart L4 proved updateEntryApart
 # #1146 OwnProofs/StackOrder.lean, earlier activations and their references and destinations
 WaitingStackOrder L4 proved waitingStackOrder
