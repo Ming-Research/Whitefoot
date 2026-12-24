@@ -24,7 +24,9 @@
 //! them in it. Two statements of which the second did not join the first one's
 //! run may still be overlapped in place of the runs they are in: such a
 //! crossing pair is judged last, beside every layer permitted around it and
-//! inside its statements, and gives way to all of them.
+//! inside its statements, and gives way to all of them. Those inside were
+//! judged without it, so what its second statement owes is judged again with
+//! the members of all of them alone, the invariants of its loops included.
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -479,16 +481,15 @@ impl<'a, 'f> Layers<'a, 'f> {
             })
             .cloned()
             .collect::<Vec<_>>();
-        // The pair by itself is permitted only where the second statement
-        // derives every invariant of the loops inside it without the first, so
-        // each holds again after its loop, one with no layer around it but the
-        // pair included.
-        let withheld = outermost.map_or(&[][..], |outer| outer.withheld);
+        // The invariants of a loop inside the second statement hold after it,
+        // which every iteration has then completed; `inner_invariants` judges
+        // whether they are derived here, and the pair is refused otherwise.
+        let known = outermost.map_or(&[][..], |outer| outer.withheld);
         for cut in &mut cuts {
             if let Layer::Loop(counted) = &cut.layer
                 && self.cut_inside(&later, cut)
             {
-                *cut = self.loop_cut((counted.region, counted.id), counted.certified, Some(withheld));
+                *cut = self.loop_cut((counted.region, counted.id), counted.certified, Some(known));
             }
         }
         cuts.push(own.clone());
@@ -499,33 +500,133 @@ impl<'a, 'f> Layers<'a, 'f> {
             .filter(|cut| cut.layer == own.layer || self.cut_inside(&cut.layer, &own) || self.cut_inside(&later, cut))
             .map(|cut| &cut.layer)
             .collect::<Vec<_>>();
-        // The invariants of loops permitted inside the second statement were
-        // judged with the pair by itself.
-        let settled = cuts
+        let (around, inside): (Vec<_>, Vec<_>) = {
+            let within = |cut: &&Cut| cut.layer == own.layer || self.cut_inside(&own.layer, cut);
+            (
+                cuts.iter().filter(|cut| self.cut_inside(&cut.layer, &own)).collect(),
+                cuts.iter().filter(within).collect(),
+            )
+        };
+        // What a layer around the pair rests on is judged in its walk; the
+        // pair's own obligations from the state before it, where each of its
+        // statements begins with the values from before the first.
+        let mut before = None;
+        let mut withheld = Vec::new();
+        if let Some(outer) = outermost {
+            let over = outer.cut.layer.statements();
+            let all = cuts.iter().collect::<Vec<_>>();
+            let walked = Walked { start, around: &[], cuts: &all, withheld: known };
+            let (rests, given) = alone.view(walked, over, |judged| self.first_separation(judged, &resting, summaries))?;
+            if let Some(rests) = rests {
+                *self.verdict(item) = Some(Verdict::Rests(rests));
+                return Ok(());
+            }
+            withheld = given;
+            let pauses = alone.tree.begins(first).map(|at| Pause { at, item: 0 });
+            let walked = Walked { start, around: &[], cuts: &around, withheld: &withheld };
+            alone.sweep(walked, Some(over), pauses.as_slice(), &mut |state, unformed, _| {
+                before = Some(Start { state: copied(state), unformed: unformed.to_vec() });
+                Ok(())
+            })?;
+            if before.is_none() {
+                return Err(StateFailure(format!("the walk did not reach the pair at region {}", first.0)));
+            }
+        }
+        let start = before.as_ref().unwrap_or(start);
+        let walked = Walked { start, around: &around, cuts: &inside, withheld: &withheld };
+        let loops = inside
             .iter()
             .filter(|cut| self.cut_inside(&later, cut))
             .filter_map(|cut| match &cut.layer {
-                Layer::Loop(counted) => Some(alone.invariants(counted.region, counted.id)),
+                Layer::Loop(counted) => Some((*counted, alone.invariants(counted.region, counted.id))),
                 Layer::Run(_) => None,
             })
-            .flatten()
+            .filter(|(_, invariants)| !invariants.is_empty())
             .collect::<Vec<_>>();
-        let over = outermost.map_or_else(|| own.layer.statements(), |outer| outer.cut.layer.statements());
-        let cut = cuts.iter().collect::<Vec<_>>();
-        let walked = Walked { start, around: &[], cuts: &cut, withheld };
-        let (rests, _) = alone.view(walked, over, |judged| {
-            for layer in &resting {
-                if let Some(rests) = self.separation(judged, layer, summaries)? {
-                    return Ok(Some(rests));
-                }
+        let settled = loops.iter().flat_map(|(_, invariants)| invariants.clone()).collect::<Vec<_>>();
+        let (mut rests, withheld) = alone.view(walked, own.layer.statements(), |judged| {
+            if outermost.is_none()
+                && let Some(rests) = self.first_separation(judged, &resting, summaries)?
+            {
+                return Ok(Some(rests));
             }
             alone.obligation(judged, &[second], &settled)
         })?;
+        if rests.is_none() {
+            let loops = loops.iter().map(|(counted, _)| *counted).collect::<Vec<_>>();
+            rests = self.inner_invariants(Walked { withheld: &withheld, ..walked }, own.layer.statements(), &loops)?;
+        }
         match rests {
             Some(rests) => *self.verdict(item) = Some(Verdict::Rests(rests)),
             None => self.crossed.push(own),
         }
         Ok(())
+    }
+
+    /// The first of `layers` whose separation `judged` does not derive.
+    fn first_separation(
+        &self,
+        judged: &mut Judged<'_, '_, 'f>,
+        layers: &[&Layer],
+        summaries: &mut Summaries<'_, '_>,
+    ) -> Result<Option<Resting>, StateFailure> {
+        for layer in layers {
+            if let Some(resting) = self.separation(judged, layer, summaries)? {
+                return Ok(Some(resting));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The first obligation of one of `loops`, cut in `walked` inside the
+    /// statements `over`, that is not derived with the members of every layer
+    /// around that loop judged alone together: its header invariants above
+    /// all, which its own cut leaves unjudged. The invariant of a loop around
+    /// it, or a fact a statement before gives, may each prove one while the
+    /// other is taken away, and neither is there where both are.
+    ///
+    /// Each loop is walked in order from the state before it. What the walk
+    /// has there of a loop before it is that loop's invariants, judged here
+    /// as well.
+    fn inner_invariants(
+        &self,
+        walked: Walked<'_, 'f>,
+        over: &[IrRegionId],
+        loops: &[Loop],
+    ) -> Result<Option<Resting>, StateFailure> {
+        let alone = self.alone;
+        if loops.is_empty() {
+            return Ok(None);
+        }
+        let pauses = loops
+            .iter()
+            .enumerate()
+            .filter_map(|(item, counted)| Some(Pause { at: alone.tree.begins(counted.region)?, item }))
+            .collect::<Vec<_>>();
+        let mut rests = None;
+        let mut reached = 0;
+        alone.sweep(walked, Some(over), &pauses, &mut |state, unformed, item| {
+            reached += 1;
+            if rests.is_some() {
+                return Ok(());
+            }
+            let region = loops[item].region;
+            let start = Start { state: copied(state), unformed: unformed.to_vec() };
+            let around = walked
+                .around
+                .iter()
+                .chain(walked.cuts)
+                .filter(|cut| self.inside(&cut.layer, region, true))
+                .copied()
+                .collect::<Vec<_>>();
+            let own = Walked { start: &start, around: &around, cuts: &[], withheld: walked.withheld };
+            (rests, _) = alone.view(own, &[region], |judged| alone.obligation(judged, &[region], &[]))?;
+            Ok(())
+        })?;
+        if rests.is_none() && reached < loops.len() {
+            rests = Some(Resting::Unjudged("the walk did not reach a loop inside the statement".to_owned()));
+        }
+        Ok(rests)
     }
 
     /// Whether `cut` takes a fact away from what is around it.
@@ -609,14 +710,8 @@ impl<'a, 'f> Layers<'a, 'f> {
             .filter(|cut| self.cut_inside(&outermost.cut.layer, cut));
         let cuts = std::iter::once(outermost.cut).chain(inner).chain(candidate).collect::<Vec<_>>();
         let walked = Walked { start: outermost.start, around: &[], cuts: &cuts, withheld: frame.withheld };
-        let (resting, _) = self.alone.view(walked, outermost.cut.layer.statements(), |judged| {
-            for layer in resting {
-                if let Some(resting) = self.separation(judged, layer, summaries)? {
-                    return Ok(Some(resting));
-                }
-            }
-            Ok(None)
-        })?;
+        let over = outermost.cut.layer.statements();
+        let (resting, _) = self.alone.view(walked, over, |judged| self.first_separation(judged, resting, summaries))?;
         Ok(resting)
     }
 
