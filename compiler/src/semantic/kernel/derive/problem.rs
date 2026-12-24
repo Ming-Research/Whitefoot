@@ -540,7 +540,7 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// The literals an atom states, or a relation that always or never holds:
     /// the basis [DER-3] asks for nothing that holds in several ways.
-    pub(crate) fn literals(&mut self, atom: &Relation<ValueId>) -> Result<Vec<Literal>, StateFailure> {
+    pub(crate) fn stated_by(&mut self, atom: &Relation<ValueId>) -> Result<Vec<Literal>, StateFailure> {
         let mut alternatives = self.alternatives_of(atom, true)?;
         Ok(match alternatives.len() {
             0 => vec![Literal::at_most(&Lin::constant(Num::ONE), &Lin::default())],

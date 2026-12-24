@@ -282,7 +282,7 @@ impl Basis {
         let mut denied = HashMap::new();
         for id in 0..terms.terms.len() {
             if let Some(denial) = terms.denials.get(&id) {
-                denied.insert(id, former.literals(denial)?);
+                denied.insert(id, former.stated_by(denial)?);
             }
         }
         former.ranges()?;
