@@ -239,8 +239,18 @@ private def thereAndBack := program pairDecl (lines ([pair, "let x = &p.left;"] 
 -- Summaries that still grow in the last round allowed: with no written step
 -- the bound leaves one round, and the program needs two.
 #guard (treeOf fields).any fun tree =>
-  let left := unsettled params (declaredParams tree none) (readSource tree)
-  left.isEmpty && !(unsettled params (declaredParams tree none) (readSource tree) fun _ => 0).isEmpty
+  let c := Kernel.srcCode params (declaredParams tree none) (readSource tree) fun _ => 0
+  (symOf tree).unsettled.isEmpty && !(summaryGaps c fun q => (Kernel.statesOf c srcDerives).lookup q).isEmpty &&
+    !c.unsettled.isEmpty
+
+-- The reference of the previous iteration given to the header's choice: the
+-- edge's acts, which bind the reference again, are left out of what the
+-- arrival reads.
+#guard (treeOf fields).any fun tree =>
+  let c := altered tree id
+  (runProblems tree c).isEmpty &&
+    !(runProblems tree { c with arrivals := c.arrivals.map fun (key, es) => (key, es.map fun e =>
+      { e with passes := e.passes.map fun (h, p, _) => (h, p, []) }) }).isEmpty
 
 -- Another place below the same prefix, formed where the loop ends its body.
 #guard (treeOf fields).any fun tree =>

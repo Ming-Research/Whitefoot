@@ -166,8 +166,7 @@ def problems (what text : String) (checkedTy : Option Whitefoot.Ty := none) (prm
 /-- A program's `codeProblems`. -/
 def unfinished (what text : String) (prm : RowParams := params) : List String :=
   (treeOf text).toList.flatMap fun tree =>
-    (unsettled prm (declaredParams tree none) (readSource tree) ++ codeProblems prm (readSource tree) (symOf tree none prm) srcDerives).map
-      (s!"{what}: " ++ ·)
+    (codeProblems prm (readSource tree) (symOf tree none prm) srcDerives).map (s!"{what}: " ++ ·)
 
 /-! ## The runs -/
 

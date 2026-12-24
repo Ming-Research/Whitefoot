@@ -168,6 +168,9 @@ structure SrcCode (σ : StateSetting) where
   starts : List (SPt × List (Act σ) × CallInfo σ) := []
   /-- The local invariants before each function's first point. -/
   entryReads : List (String × List (ReadSite σ)) := []
+  /-- The functions whose headers' summaries still grow in the last round of
+  the bound `FnCode.settle` states. Their headers describe no holder. -/
+  unsettled : List String := []
 
 /-- How arrivals over the edges from one point to another set the
 valuation. -/
@@ -390,6 +393,8 @@ structure FnCode (σ : StateSetting) where
   entryReads : List (String × List (ReadSite σ)) := []
   /-- What the source gives each header. -/
   headers : List (SPt × OpenHeader σ) := []
+  /-- Whether the rounds allowed settle the headers' summaries. -/
+  settled : Bool := true
 
 /-- The phases the rows of the statement at `pos` may run in: those of any
 statement, and, for a return, two for each expression of its result list
@@ -630,25 +635,29 @@ and roots it writes. -/
 def stepBound (f : SourceFn) : Nat :=
   (f.body.map (·.tokens.length)).sum + f.params.length + f.refParams.length + 1
 
-/-- The symbolic code of one function with its headers settled. -/
-def settledFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
-    FnCode σ :=
+/-- The symbolic code of one function with its headers settled, for `steps`
+written steps. -/
+def settledFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (steps : Nat)
+    (f : SourceFn) : FnCode σ :=
   let c := buildFn prm sp src f
   if c.headers.all (·.2.holders.isEmpty) then c
   else
-    match c.settle (stepBound f) with
+    match c.settle steps with
     | some hs => buildFn prm sp src f hs
-    | none => c
+    | none => { c with settled := false }
 
 /-- The symbolic code of a source, under the rows' parameters and what the
-parts that type and judge it give. -/
-def srcCode {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) : SrcCode σ :=
-  let parts := src.fns.map (settledFn prm sp src)
+parts that type and judge it give. `steps` bounds the steps each function
+writes. -/
+def srcCode {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
+    (steps : SourceFn → Nat := stepBound) : SrcCode σ :=
+  let parts := src.fns.map fun f => settledFn prm sp src (steps f) f
   let table := parts.flatMap (·.table)
   { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),
     joins := parts.flatMap (·.joins), predecessors := parts.flatMap (·.preds),
     starts := parts.flatMap (·.starts),
-    entryReads := parts.flatMap (·.entryReads) }
+    entryReads := parts.flatMap (·.entryReads)
+    unsettled := (src.fns.zip parts).filterMap fun (f, c) => if c.settled then none else some f.name }
 
 /-- What fails of the premises `StepStaysCovered` takes of a symbolic code
 (`CodeFormed`) and of the states it computes, with the number of points

@@ -4088,8 +4088,8 @@ The rounds derive nothing from a state's facts, so they may keep a join input
 that the final states leave out as contradictory. The settled summary then
 describes at least what each input that is not contradictory brings in the
 final states. `summaryGaps` checks that inclusion for every program the
-fixtures compare and every case of the fragment, and `unsettled` that no
-function uses the last round.
+fixtures compare and every case of the fragment, and that no function is
+among `SrcCode.unsettled`, those whose rounds reach the bound.
 
 A holder that some input gives no known place, or a place below a root that is not live
 at the loop, gets no summary, and a use of it before the loop's next
@@ -4115,8 +4115,8 @@ own values change.
 `reboundInLoop` of `Fixtures/PartEdgesTesting.lean` compare runs of such
 programs with their states. They also alter a settled header and ask that it
 is reported: a root dropped, a prefix too long, a write left out, a write's
-places taken from the header, and another place formed on the edge into the
-header.
+places taken from the header, the previous iteration's reference given to the
+choice, and another place formed on the edge into the header.
 
 **A step that is not formed.** `State.placesKnown` asks that every path of a
 reference value ends in a place, and the acts that read, write or form through

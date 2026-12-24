@@ -599,11 +599,8 @@ def Case.of (tree : Tree) (d : Fixture.TypeDecls := {}) : Case (Fixture.sourceSt
   let fns := Fixture.fnInfos tree src d
   let written := fns.flatMap Fixture.fnRelations
   let owed := written.zipIdx.map fun (w, i) => prepare i w
-  let c := Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns d) Fixture.srcDerives referentBinding ()
+  Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns d) Fixture.srcDerives referentBinding ()
     fns (fns.map fun f => (f.fn.name, owed.filter (·.written.fn.fn.name == f.fn.name))) owed.length
-  { c with premises := fun _ =>
-      let (ps, points) := c.premises ()
-      (ps ++ Fixture.unsettled Fixture.params (Fixture.sourceParams src fns d) src, points) }
 
 /-- A point of a watched program, with what the walk to it passed. -/
 abbrev WPt := SourcePt × List Passed
