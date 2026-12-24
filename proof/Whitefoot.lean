@@ -986,6 +986,9 @@ import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.PartRows
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
+import Whitefoot.OwnProofs.ReadOnlyStrands
+import Whitefoot.OwnProofs.EntryPacks
+import Whitefoot.OwnProofs.HostLands
 import Whitefoot.OwnProofs.HostStops
 import Whitefoot.OwnProofs.RowStops
 import Whitefoot.OwnProofs.HandleStops
