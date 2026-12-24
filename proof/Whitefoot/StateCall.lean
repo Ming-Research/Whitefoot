@@ -271,7 +271,7 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
     info.ctx.params.all (fun (x, ty) => arg x ty) &&
     info.valueAccesses.all (fun e => (info.values.lookup e.argument).isSome &&
       st.capturePath e.root e.path) &&
-    info.refs.all (fun (_, r) => (st.targetsOf st.nodes.length r).all fun t =>
+    info.refs.all (fun (_, r) => st.placesKnown r && (st.targetsOf st.nodes.length r).all fun t =>
       st.capturePath t.root t.path) &&
     (σ.rowWrites info.callee).all (fun w => (info.actualWrite st.canon w).any fun (ref, row) =>
       let ts := st.targetsOf st.nodes.length ref
@@ -279,7 +279,8 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
         ((st.tyOf ref).bind σ.referent).any fun ty =>
           row.typedAt σ ty && ts.all fun t =>
             (st.versionType t.root t.path).any fun backing =>
-              if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
+              if t.capture.isSaved then true
+              else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
               else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el)) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&
     !State.madeByTransfer (info.site ++ " ") &&
