@@ -205,6 +205,7 @@ import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
 import Fixtures.SafetyControls
 import Fixtures.EntryArguments
+import Fixtures.EntryStartTesting
 import Fixtures.StatementStepsTesting
 import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls
