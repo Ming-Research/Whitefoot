@@ -303,4 +303,37 @@ private def reboundRun := program (fnText "through(a: &[u64], b: &[u64]) -> made
   { what := "written after", text := rebound, holds := [("r", [2], 3), ("p", [3], 3), ("q", [4], 9)] },
   { what := "a run, written after", text := reboundRun, holds := [("r", [2], 3), ("p", [3], 3), ("q", [4], 9)] }]
 
+/-- What fails of the states of `through` along the run of `rebound`, each
+referent root placed by the store at the point where `current` says so, and
+as the comparison places it elsewhere. -/
+private def placedProblems (current : Bool) : List String :=
+  match treeOf rebound with
+  | none => ["not parsed"]
+  | some tree =>
+    let src := readSource tree
+    let code : SourceCode := { source := src, params }
+    let F : FactsSpec (sourceStateSettingOf (typeDeclsOf tree)) :=
+      { src, sym := symOf tree, derives := srcDerives, hist := fun _ => (), referent := referentBinding }
+    let found := fun (k : FactsCarry) (m : Machine SourcePt) =>
+      (readyOf m).flatMap fun (sf : StrandId × Frame SourcePt) =>
+        if sf.2.point.fn != "through" then [] else
+        match Kernel.stateAt F.sym F.derives (SPt.of sf.2.point) with
+        | none => ["no state"]
+        | some st =>
+          let read := arrivalRead _ F.hist F.referent (some k.records) sf.1 sf.2 m
+          let placed := if current then { read with place := placesAt m.store m.store sf.2.act F.referent } else read
+          let w := (k.wits.lookup sf.2.act).getD { last := sf.2.point }
+          (checkCovers _ st placed (witnessValuation src read sf.2.act sf.2.point w) fun _ => "").problems
+    match machines code with
+    | [] => ["no start"]
+    | m :: rest =>
+      (rest.foldl (init := (factsStart F m, ([] : List String))) fun (acc : FactsCarry × List String) next =>
+        let k := factsStep F acc.1 next
+        (k, acc.2 ++ found k next)).2
+
+#guard (placedProblems false).isEmpty
+-- Placed by the store at the point, `a^` is what `b` refers to, which does not
+-- hold what `a^` held at entry.
+#guard !(placedProblems true).isEmpty
+
 end DeclaredPlaces.MissingStepsTesting

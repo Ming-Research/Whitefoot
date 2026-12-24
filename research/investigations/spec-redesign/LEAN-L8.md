@@ -1147,7 +1147,7 @@ There are two different dependencies for pieces 1, 2, 4, 5 and 9.
 
 | Read | Symbolic inputs | Evidence at an arrival |
 | --- | --- | --- |
-| Length | capture and its typed length value | formation or argument selection, `derefStep .len` |
+| Length | the reference value (`SVal.extent`), and for a formed run the fact that it is the difference of the captured endpoints | formation or argument selection, `derefStep .len` |
 | Slicing a capture | canonical parent and endpoints | `rangeAt` checks REF-2 validity and equality with the stored capture or, for an unstored temporary, with `rangeBinding` at the same root and history before `selectionAt` slices the ordered places |
 | Plain reference extent | `formationTarget`, then `measureRead` | `extentAt` uses the actual place. `referencePath`, `nodeKinds` and `readVer` align the protected read's type with the target. Outside protected paths `ActTaken` checks the typed `independentRead` |
 | Index and suffix | capture, rewritten index in its own scope, complete suffix, version or independent read | valid source cursor, `derefStep (.index i)`, agreement at the selected path or the fresh observation below, element typing and `parts` |
@@ -3999,9 +3999,68 @@ parent was bound by a delivery, where its reference is bound again, or where
 it lies below a subscript. An arrival lists each run its edge forms with the
 state that forms it (`Arrive.formed`), and its elements are computed from the
 base and the endpoints there (`Wit.withRuns`), so that the comparison with
-what the machine stored sees a wrong range. The reference to one element of a
-run held by a binding of the function, `&part^[i]`, forms no reference the
-state admits, as `refPart` asks for a reference to one place.
+what the machine stored sees a wrong range. The run's length is no value of
+the witness's: the state reads it off the reference (`extent`).
+
+### Lengths, elements of a run, unbound handles and parameters bound again (item 1843)
+
+**Measures.** `RowParams.measure` says how a place that ends in a measure is
+read [MSR-1, OP-15]: a constant of its type, the number of elements of a run,
+or a word below the place. The row reads only that word, or the reference to
+the run, and never the whole value. `Act.measureAt` reads a constant or a
+word along a place, `Act.lengthOf` the length of the run a reference value
+names, and `Act.measure` a measure of a value already read. A formation
+publishes that the run's length is `hi - lo`, so a state derives the length
+from its facts of the endpoints. Two reads of one measure in one version are
+one value.
+
+**An element of a run.** `&part^[i]` refers to one place, selected through
+the run `part` captured. `Capture.element parent below` keeps the parent's
+reference value and the path below it, whose first step is the offset. The
+target still states the root and path of the run's array, so a write through
+the reference reaches the array's version at the captured slot
+(`Capture.source`, `Capture.below`), as a write through the run does. A
+header or join that summarizes such a reference names its parent and offsets
+as it does an earlier slice. A path that begins with a step other than a
+subscript is refused.
+
+**A range step outside a borrow.** In `v[lo..hi][i]` the step forms a run of
+its own, a reference value no name of the source stands for, and the
+subscript selects one of its elements [OP-4, REF-4]. A read, a write, a
+borrow and a length go through that run. A loop header counts a write of such
+an element as a write of the array at an element.
+
+**A handle no binding takes.** A whole statement `shared_new(...)` or
+`shared_share(...)` keeps its handle in a hidden slot and releases it at
+phase 15, the statement's end [STOR-3]. A result list that makes a handle
+evaluates its expressions one at a time from phase 20, in written order, each
+into a slot of its own, and phase 17 returns them.
+
+**A parameter bound again.** The root `a^` of a reference parameter stands
+for the place the caller passed [REF-1, STATE-6]. `placesAt` reads that place
+from the activation's entry store, so `set a = b;` leaves it where it was. An
+atomic statement's binding has no value at entry and is bound once, so its
+referent is placed by the store at the point.
+
+`Fixtures/MissingStepsTesting.lean` and `Fixtures/UnboundHandlesTesting.lean`
+run programs over each of these and compare them with their states. They
+also give each comparison a wrong input that it must report: a state without
+the fact of a run's formation, a run formed with a wrong endpoint, an element
+reference without its run, a parameter's referent placed by the current
+store, and a handle that is not released.
+
+**Open.**
+- A range step below an element, `&slot^[lo..hi]` where `slot` refers to an
+  element of a run, has no edge: a run's parent is a run, and the capture
+  has no form for a run of a part of a selected element.
+- A reference to an element that a loop binds again has no path at the
+  header, as any reference a loop binds again (below). The fixture gives the
+  header's summary by hand and compares each arrival.
+- `h^.len` in a function whose row names only the length of what `h` was
+  first bound to is not formed once `h` is bound to another parameter: the
+  code then reads the whole value the reference names.
+
+### Calls, references and scope ends
 
 A call of a declared function, a function of the source or one the rows
 carry out as an operation, such as `std::process::exit_status`, is a call
@@ -4013,9 +4072,8 @@ place of the same root keeps its value. `Act.row` is used only for the
 operation table's rows. An atomic statement whose guard calls a declared
 function, and a statement whose expression refers to a part of a run whose
 place is not known, as above, have no edge, though the rows carry both out. A
-result list that holds a call has none either, nor has an element of a run no
-reference holds, `v[lo..hi][i]` [OP-4], and the rows end outside the model at
-both.
+result list that holds a call has none either, and the rows end outside the
+model there.
 
 `incompleteFlow` names each point a run may reach from which the code lacks a
 state or an edge its row takes, so it also finds what no run of a test
@@ -4076,7 +4134,8 @@ the prefix before checking `reads` and the suffix before checking
 `afterHeader`. With no header it sets the whole list before `reads`.
 A root that stands for what a reference refers to is named
 `x^` after the binding `x` that holds the reference, so `referentBinding`
-gives `arrivalsOf` the `referent` that `placesAt` reads.
+gives `arrivalsOf` the `referent` that `placesAt` reads, a parameter's in the
+entry store.
 
 ### The requirements of a call `spawn` starts (item 1837)
 
@@ -4128,7 +4187,8 @@ each header version's content in the current iteration for the values of
 their own, the content of each other version with no cases an edge it took
 made (`base`, which the first case's object state needs), and the input
 each join last took. A root that stands for what a reference refers to is
-placed where the reference points (`placesAt`), and the monitor reads the
+placed where the reference points, a parameter's where it pointed at entry
+(`placesAt`), and the monitor reads the
 state under any state setting, the fragment's or the first case's. STATE-1 says some valuation
 exists, so a failure may lie in the witness and not in the state. An
 arrival whose activation's roots hold the same contents as the last arrival
