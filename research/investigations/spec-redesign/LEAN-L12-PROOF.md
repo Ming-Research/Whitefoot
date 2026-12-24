@@ -2682,8 +2682,8 @@ roots and activations that putting it back may change (`LevelSite.region`,
 | `LowerLocal` | `lowerLocal`, `SerialApart` | Putting a site back changes its region and its starter's record alone, and depends on nothing else. | all |
 | `SitesApart` | `sitesApart`, `SerialApart` | Two sites of one level open at once are of different contexts and their regions are apart. | #1864, #1865 |
 | `RelatedByRegion` | `relatedByRegion`, `SerialApart` | `LevelRelated` holds exactly where the machines agree site by site. A step of `n` alone, a site fewer and a site more are shown by it. | all |
-| `OutsideKeepsOpen` | `outsideKeepsOpen`, `SerialOutside` | A step of `n` outside a site leaves it open and leaves what putting it back gives, whether or not the level below takes a step. | #1864, #1865, #1866 |
-| `OutsideKeepsBelow` | `outsideKeepsBelow`, `SerialBelow` | Such a step below changes nothing at the site. | #1864, #1866 |
+| `OutsideKeepsOpen` | `outsideKeepsOpen`, `SerialOutside` | A step of `n` outside a site leaves it open and leaves what putting it back gives, whether or not the level below takes a step. | #1864, #1865 |
+| `OutsideKeepsBelow` | `outsideKeepsBelow`, `SerialBelow` | Such a step below changes nothing at the site. | #1864 |
 | `SerialTurnKept` | `serialTurnKept`, `SerialBelow` | A source that is not late has its turn below exactly where it has it above. | all |
 | `OutsideRow` | `outsideRow`, `SerialOutsideRow` | A row outside every open site makes the same events and control at both levels, before its control is applied. | #1861, #1862, #1864 |
 | `OutsideStepLowers` | `outsideStepLowers`, `SerialLower` | A whole step outside every open site is a step below and keeps the relation, but for a launch the two levels treat differently and the host's termination. | #1861, #1862, #1928, #1864, #1866 |

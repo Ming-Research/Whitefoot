@@ -35,8 +35,8 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
 
 /-! ## The strand of the step -/
 
-/-- A strand whose next step is of kind `others` is a context, and waits at no
-join of members. -/
+/-- A strand whose next step is of kind `others` is a context, and does not
+wait at a join. -/
 theorem others_context (all : Everywhere (P := P) c env J T) (reach : Reaches c env (Machine.start c) n)
     (live : n.ended = none) (look : n.strand? s = some y) (active : y.completed = false)
     (kind : serialKind c n (.strand s) = .others) :
