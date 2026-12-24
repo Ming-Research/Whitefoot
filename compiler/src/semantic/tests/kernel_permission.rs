@@ -115,7 +115,7 @@ fn trial_two_accumulating_paths() {
         two("written_plain", "hist[x] +wrap 1_u64", "k"),
     ]
     .concat();
-    let functions = concrete(&source);
+    let functions = concrete(&format!("{}\n", source.trim_end_matches('\n')));
     for name in ["same_row", "other_row", "reads_the_other", "written_plain"] {
         eprintln!("TRIAL {name}: {}\n{}", kind(&only_loop(&functions, name).verdict), report(&functions, name));
     }
