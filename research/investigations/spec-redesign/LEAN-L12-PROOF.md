@@ -2227,7 +2227,7 @@ giving at most one of them the turn; an argument of its own for a guard's
 evaluation beside another strand's claim, which `StepLabel.Independent` calls
 dependent and which both may be allowed, the evaluation making no ordered
 effect; unique keys of roots, strands, objects and origins, which
-`ReachableWellFormed` is to give, to read `Machine.Same` from `Machine.Alike`;
+`ReachableWellFormed` gives, to read `Machine.Same` from `Machine.Alike`;
 and equal histories, which hold because at most one of the two steps takes a
 host effect under covering orders. Item 779 decides whether it takes the
 exchange statements as premises.
@@ -4639,7 +4639,7 @@ each strand it joins, and the first form did not compare those activations.
 
 Item 835 is the delivery of F1 to F3 and proves nothing of its own. A
 starts now, and S has merged (PR708); Z starts when the other blocks have
-merged and item 777 has proved `ReachableWellFormed`. A block whose proof splits the step function
+merged; item 777 has proved `ReachableWellFormed`. A block whose proof splits the step function
 by cases starts after A and part L6's model have merged: F1, F2, F3, I, G1,
 G2 and M1, by the routes of section 5. The column "Splits the step function"
 says which. With the shared statements written, X, R2, M2b and M2c take as
@@ -5042,8 +5042,8 @@ statements it rests on and leaves `X` open, as `inputsDetermineContexts_of`
 does; block Z writes `theorem x : X := x_of s₁ …` when the premises are
 proved. No row is filled by a conditional proof, so a cycle of conditional
 proofs fills nothing, and the table's format does not change. Block Z
-(#822) fills the rows that depend on part L1's `ReachableWellFormed`
-once that statement (#777) and their other premises are proved.
+(#822) fills the rows that depend on part L1's `ReachableWellFormed`,
+which is proved (#777), once their other premises are proved.
 Proofs that discharge all their premises fill their rows directly. These
 include `memberObjectPlaces`, `memberFactsRestrict`, `memberBirths`,
 `memberOtherSteps` and `memberPlacesStable`, which composes five proved
