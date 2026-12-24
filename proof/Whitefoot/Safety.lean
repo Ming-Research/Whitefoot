@@ -181,7 +181,9 @@ that reads a view of the bodies rejects nothing. An obligation the
 derivation does not derive is among the rejections, so nothing is accepted
 unproved. A projection that leaves out a reachable point or a call, or has a
 step its states do not follow, gives no verdict, so it accepts nothing
-(`complete`). A call that `spawn` starts owes
+(`complete`); the theorems over accepted programs then say nothing of a
+program whose steps these definitions cannot yet express, though the draft
+may accept it. A call that `spawn` starts owes
 its callee's requirements at its start, as every other call does where it is
 made (`requirements`). An obligation of a function, an operation, a bound, a reference or
 a separation is one of these judgments' [ERR-4]; an expected failure is a

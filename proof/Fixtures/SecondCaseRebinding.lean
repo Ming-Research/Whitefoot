@@ -222,6 +222,15 @@ private def controls : List (String × Option Tree × String × Bool) := [
     "relay", true)
 ]
 
+/-- A loop that binds `p` to a binding of its body, which is gone where `p` is
+read next [REF-1]: the read is not formed, and a program with such a step is
+not accepted, whatever its other checks give. -/
+private def outward (target : String) : Option Tree :=
+  aroundLoop 2 2 ["    let t = 2_u64;", s!"    set p = &{target};"] [fillR "p^"]
+
+#guard (outward "t").any fun tree => !(checkTree tree).unformedSteps.isEmpty && !(checkTree tree).accepts
+#guard (outward "m").any fun tree => (checkTree tree).unformedSteps.isEmpty && (checkTree tree).accepts
+
 private def problems : List String :=
   (cases ++ loops ++ written ++ controls).filterMap fun (name, tree, fn, passes) =>
     (check tree fn passes).map fun why => s!"{name}: {why}"
