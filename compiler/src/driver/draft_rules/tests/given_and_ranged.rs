@@ -400,15 +400,15 @@ fn a_constructions_content_is_known_through_other_steps() {
     };
     let looped = |next: &str| {
         over_mark(&format!(
-            "  let b = box_new::<Mark>(value: m);
+            "  let a = array_filled::<Mark, 4>(value: m);
   let sum = 0_u64;
   for (
     k in 0_u64..4_u64,
-    invariant low: b.inner.value < 16_u64
+    invariant forall low(q in 0_u64..4_u64): a[q].value < 16_u64
   ) {{
-    let at = b.inner.value;
+    let at = a[k].value;
     set sum = table^[at];
-    set b = box_new::<Mark>(value: {next});
+    set a = array_filled::<Mark, 4>(value: {next});
   }}
   return sum;
 "
@@ -510,7 +510,7 @@ fn a_constructions_content_is_known_through_other_steps() {
             "a generic function's box",
             "fn hold<T>(value: T) -> result: Box<T> pure {
   let made = box_new::<T>(value: move value);
-  return made;
+  return move made;
 }
 
 fn over(it: Index, table: &Array<u64, 16>) -> result: u64 reads(table) {
@@ -599,8 +599,8 @@ fn keep(w: &Array<{element}, 4>, i: u64, with: &{element}) -> result: unit reads
 }}
 
 fn over(w: &Array<{element}, 4>, with: &{element}) -> result: unit reads(with), writes(w) contract {{
-  requires {clause};
-  ensures {clause};
+  requires forall low{clause};
+  ensures forall still{clause};
 }} {{
   keep(w: w, i: 0_u64, with: with);
   return unit;
@@ -609,26 +609,50 @@ fn over(w: &Array<{element}, 4>, with: &{element}) -> result: unit reads(with), 
         )
     };
     let whole = " = with^";
+    // The callee writes the first element of the run it is handed, element 1
+    // of the window.
+    let ranged = |from: u64| {
+        format!(
+            "fn keep(part: &[Mark], with: &Mark) -> result: unit reads(with), writes(part) contract {{
+  requires 0_u64 < part^.len;
+  ensures forall kept(k in 1_u64..part^.len): part^[k] unchanged;
+}} {{
+  set part^[0_u64] = with^;
+  return unit;
+}}
+
+fn over(w: &Array<Mark, 4>, with: &Mark) -> result: unit reads(with), writes(w) contract {{
+  requires forall low(k in {from}_u64..4_u64): w^[k].value < 16_u64;
+  ensures forall still(k in {from}_u64..4_u64): w^[k].value < 16_u64;
+}} {{
+  keep(part: &w^[1_u64..4_u64], with: with);
+  return unit;
+}}
+"
+        )
+    };
     each(&[
+        ("the elements past the one written of a run past 0", ranged(2), None),
+        ("the first element of a run past 0, which is written", ranged(1), Some("REL-6")),
         (
             "an element below the element",
-            kept("Cell", whole, "forall low(k in 1_u64..4_u64, q in 0_u64..2_u64): w^[k].cells[q] < 16_u64"),
+            kept("Cell", whole, "(k in 1_u64..4_u64, q in 0_u64..2_u64): w^[k].cells[q] < 16_u64"),
             None,
         ),
         (
             "an element below the one written",
-            kept("Cell", whole, "forall low(k in 0_u64..4_u64, q in 0_u64..2_u64): w^[k].cells[q] < 16_u64"),
+            kept("Cell", whole, "(k in 0_u64..4_u64, q in 0_u64..2_u64): w^[k].cells[q] < 16_u64"),
             Some("REL-6"),
         ),
-        ("one written index below the element", kept("Cell", whole, "forall low(k in 1_u64..4_u64): w^[k].cells[1_u64] < w^[k].slot"), None),
+        ("one written index below the element", kept("Cell", whole, "(k in 1_u64..4_u64): w^[k].cells[1_u64] < w^[k].slot"), None),
         (
             "a payload under its variant",
-            kept("Cell", whole, "forall low(k in 1_u64..4_u64) when w^[k].some is Some: w^[k].some.Some.value < 16_u64"),
+            kept("Cell", whole, "(k in 1_u64..4_u64) when w^[k].some is Some: w^[k].some.Some.value < 16_u64"),
             None,
         ),
         (
             "a payload of the one written",
-            kept("Cell", whole, "forall low(k in 0_u64..4_u64) when w^[k].some is Some: w^[k].some.Some.value < 16_u64"),
+            kept("Cell", whole, "(k in 0_u64..4_u64) when w^[k].some is Some: w^[k].some.Some.value < 16_u64"),
             Some("REL-6"),
         ),
     ]);
