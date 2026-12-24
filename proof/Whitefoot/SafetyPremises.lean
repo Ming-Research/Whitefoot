@@ -1,5 +1,6 @@
 import Whitefoot.Safety
 import Whitefoot.ContextParts
+import Whitefoot.RowReasons
 import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
 import Whitefoot.StopStatements
@@ -227,11 +228,10 @@ structure StatePremises : Prop where
   it gives of each has their members (#762). With them the launches fit their
   views (`siteCode_launchesFit`). No row makes a self-tail transfer yet
   (`firstFramesMakeNoTail`).
-- `stops`: a strand stuck for a reason of chapter 12's is an overlapped
-  member whose next step waits (`MemberWaits`), which `MembersNeverWait`
-  excludes. So this says that contexts are joined, that statements are begun
-  on live objects, and that no row gives a text of chapter 12's of its own
-  (#1923).
+- `joins`, `statements` and `guards`: contexts are joined, statements begin on
+  live objects outside every other, and guards only read (#1923). No execution
+  of a source's code gives any other reason of chapter 12's, where the
+  reader's parameters give none (`RowPremises.texts`, `siteCode_contextStops`).
 
 That every start passes only values is proved of the code itself
 (`siteCode_startArgsAreValues`), so it is no premise. -/
@@ -243,10 +243,9 @@ structure ContextPremises : Prop where
   counted : HandlesAreCounted (P := SourcePt) (R.code src) env
   sites : SitesFormed (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
-  stops : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (s : StrandId) (why : String),
-    Reaches (R.code src) env (Machine.start (R.code src)) m →
-    stepStrand (R.code src) env m s = .stop (.stuck why) → stuckOwner why = some .contexts →
-    MemberWaits (R.code src) m s
+  joins : JoinsAreDefined (P := SourcePt) (R.code src) env
+  statements : StatementsAreDefined (P := SourcePt) (R.code src) env
+  guards : GuardsAreDefined (P := SourcePt) (R.code src) env
 
 /-! ## The other reasons a row gives -/
 
@@ -260,16 +259,15 @@ structure ContextPremises : Prop where
   one of those forms, and goes away as each row is written; no part excludes
   such a reason. `stopTable` lists them, each with the item that owes its
   row.
-- `named`: no other reason is reached. The rows' own reasons are all in the
-  table (`Fixtures/StuckOwners.lean`); an operation or a forwarding outcome
-  the reader supplies may give a text of its own (`RowParams`, #762). -/
+- `texts`: the operation table, name resolution and forwarding outcome the
+  reader supplies give only reasons that have an owner, and none of chapter
+  12's (#762). The machine's and the rows' own reasons all have one, so no
+  strand is stuck for a reason of no part (`siteCode_stops`). -/
 structure RowPremises : Prop where
   form : StopsExcluded (R.code src) env .form
   typing : RaceFreeRuns (R.code src) env → StopsExcluded (R.code src) env .typing
   modeled : StopsExcluded (R.code src) env .unmodeled
-  named : ∀ (m : Machine SourcePt) (s : StrandId) (why : String),
-    Reaches (R.code src) env (Machine.start (R.code src)) m →
-    stepStrand (R.code src) env m s = .stop (.stuck why) → stuckOwner why ≠ none
+  texts : ReaderTexts (R.code src).base.params (R.code src).base.source
 
 /-- What each chapter's statements take of one program under one
 environment. -/

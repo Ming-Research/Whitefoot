@@ -4,7 +4,7 @@ import Whitefoot.StateProof.Described
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SourceRowsProof
 import Whitefoot.SourceLaunches
-import Whitefoot.ConcurrencyProof.MembersNeverWait
+import Whitefoot.ConcurrencyProof.SourceStops
 
 /-!
 # The chapters give the safety statement (part L14)
@@ -103,43 +103,21 @@ theorem suppliedCodeConfined (w : Witness R)
     (h : SuppliedConfined (R.code src) (R.functions src) (R.layout src)) :
     SuppliedCodeConfined (R.code src) (R.functions src) (w.realization src) := h
 
-/-- A machine of an execution is the start or the last step's result. -/
-theorem lastStep {C P : Type} [Code C P] {c : C} {env : Env} {a m : Machine P} (reach : Reaches c env a m) :
-    m = a ∨ ∃ (x : Machine P) (src : StepSource), Reaches c env a x ∧ stepAt c env x src = some m := by
-  induction reach with
-  | refl _ => exact .inl rfl
-  | step a b m src first _ ih =>
-    refine .inr ?_
-    rcases ih with rfl | ⟨x, src', before, last⟩
-    · exact ⟨a, src, .refl a, first⟩
-    · exact ⟨x, src', .step a b x src first before, last⟩
-
-/-- No strand is stuck for a reason of chapter 12's: only a member whose next
-step waits would be, and `membersNeverWait` excludes it, the start having no
-member and every later machine being faithful. -/
-theorem contextStopsExcluded
-    (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
-    (h : ContextPremises w src env) (free : RaceFreeRuns (R.code src) env) :
-    StopsExcluded (R.code src) env .contexts := by
+/-- No strand is stuck for a reason of chapter 12's: those that no open
+premise excludes the code never gives (`siteCode_contextStops`). -/
+theorem contextStopsExcluded (h : ContextPremises w src env)
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (free : RaceFreeRuns (R.code src) env) : StopsExcluded (R.code src) env .contexts := by
   intro m s why reach stuck owner
-  have waits := h.stops free m s why reach stuck owner
-  rcases lastStep reach with rfl | ⟨x, from_, before, last⟩
-  · obtain ⟨_, st, _, _, _, _, _, get, member, _⟩ := waits
-    have only : st = { id := [], frames := [{ point := Code.entry (R.code src), act := ([], 0), origin := [] }] } :=
-      List.mem_singleton.mp (List.mem_of_find?_eq_some get)
-    subst only
-    have no : false = true := member
-    cases no
-  · have faithful := h.faithful x m from_ before (free x before) last
-    exact membersNeverWait SiteCode SourcePt R.OverlapPlace (R.code src) env (R.judges src)
-      (viewsAt (R.code src) (R.views src) m) (denotesAt (R.code src) env w.denotes m) m
-      (LaunchViews.permittedChoice_viewsAt choice reach) reach faithful.sites faithful.stayLocal s waits
+  rcases siteCode_contextStops h.sites texts reach stuck owner with join | statement | guard
+  · exact h.joins free m s why reach stuck join
+  · exact h.statements free m s why reach stuck statement
+  · exact h.guards free m s why reach stuck guard
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
     (covered : StepStaysCovered) (accepts : R.Accepts src)
     (supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
-    (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
     (h : ChapterPremises w src env) (free : RaceFreeRuns (R.code src) env) :
     ∀ m : Machine SourcePt, Reaches (R.code src) env (Machine.start (R.code src)) m →
       ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why) := by
@@ -149,10 +127,10 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
       (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
       h.ownership.owners
-  have ctx : StopsExcluded (R.code src) env .contexts := contextStopsExcluded choice h.contexts free
+  have ctx : StopsExcluded (R.code src) env .contexts := contextStopsExcluded h.contexts h.rows.texts free
   intro m reach s why stuck
   cases owner : stuckOwner why with
-  | none => exact h.rows.named m s why reach stuck owner
+  | none => exact (siteCode_stops h.contexts.sites h.rows.texts reach stuck).1 owner
   | some o =>
     cases o with
     | form => exact h.rows.form m s why reach stuck owner
@@ -178,7 +156,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
   intro owned progress covered races R src permits env accepts base ⟨w, h⟩
   have free := racesExcluded races base.choice h.contexts
-  refine ⟨fun m reach => stuckExcluded owned progress covered accepts base.supplied base.choice h free m reach,
+  refine ⟨fun m reach => stuckExcluded owned progress covered accepts base.supplied h free m reach,
     ?_,
     fun m reach => free m reach⟩
   intro ms ex x hx

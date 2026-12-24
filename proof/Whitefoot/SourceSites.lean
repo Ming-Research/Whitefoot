@@ -476,7 +476,7 @@ def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn)
 statement's normal edge once all members have completed. -/
 def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (act : ActId) : Row SourcePt :=
   match src.fn? s.fn with
-  | none => .outside "no function of the site"
+  | none => .outside "a site in no function of the source"
   | some f =>
     match s.positions.mapM (siteMember prm src s f act) with
     | .error why => .outside why

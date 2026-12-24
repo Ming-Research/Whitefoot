@@ -169,7 +169,7 @@ theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q
   intro _ m _ _ _ _ m₀ st f callers s' accs members cells next passed there mode pending frames row
   obtain ⟨start, rest⟩ := passed
   have site : AtSite c m₀ st f members cells next :=
-    ⟨strand?_of_nodup (OwnStep.strandIds_nodup start) there, pending, mode, ⟨callers, frames⟩, s', accs, row⟩
+    ⟨strand?_of_nodup (strandIds_nodup start) there, pending, mode, ⟨callers, frames⟩, s', accs, row⟩
   obtain ⟨s, _, here, caller, phase, _, entries, none, _⟩ := SiteCode.launch_row row
   subst none
   rw [LaunchViews.viewsAt_atSite (siteCode_sitesAnyStore c) views start rest site]

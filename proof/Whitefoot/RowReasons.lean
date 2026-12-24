@@ -29,7 +29,7 @@ def codeStops : List String :=
    "a reduced cell that holds no value", "a member entry without its site",
    "no statement at a member's position", "a member with no call",
    "a member that moves a part of a binding", "a member that is no call of a function of the source",
-   "no function of the site", "a member with no call of a function of the source",
+   "a site in no function of the source", "a member with no call of a function of the source",
    "a member that is no expression statement"]
 
 /-- The reasons of a start's join [WAIT-3]. -/
@@ -63,10 +63,37 @@ theorem context_text {why : String} (h : stuckOwner why = some .contexts) : why 
   · obtain ⟨x, hx, owner⟩ := Option.map_eq_some_iff.mp h
     have table : ∀ x ∈ stopTable, x.1 = .contexts → ∀ r ∈ x.2, ∃ t ∈ contextTexts, r = .exact t := by
       decide +kernel
-    obtain ⟨r, hr, same⟩ := List.any_eq_true.mp (List.find?_some hx)
+    have any : (x.2.any (·.matches why)) = true := by
+      have found := List.find?_some hx
+      exact found
+    obtain ⟨r, hr, same⟩ := List.any_eq_true.mp any
     obtain ⟨t, ht, rfl⟩ := table x (List.mem_of_find?_eq_some hx) owner r hr
     have eq : why = t := by simpa [ReasonText.matches] using same
     exact eq ▸ ht
+
+section Stops
+
+variable {C P : Type} [Code C P]
+
+/-- No strand of a race-free execution is stuck for one of the reasons. -/
+def NoneStuckFor (c : C) (env : Env) (reasons : List String) : Prop :=
+  RaceFreeRuns c env → ∀ (m : Machine P) (s : StrandId) (why : String), Reaches c env (Machine.start c) m →
+    stepStrand c env m s = .stop (.stuck why) → why ∉ reasons
+
+/-- Each context a statement starts is joined where the rows say, before its
+activation leaves, and has a result for the binding that waits for one
+[WAIT-3]. -/
+def JoinsAreDefined (c : C) (env : Env) : Prop := NoneStuckFor c env joinStops
+
+/-- Each atomic statement begins outside every other, on an object with a
+handle that has not ended [SHARE-2]. -/
+def StatementsAreDefined (c : C) (env : Env) : Prop := NoneStuckFor c env statementStops
+
+/-- Each guard only reads, and reads one-word cells only before the
+statement's point [SHARE-2, SHARE-3]. -/
+def GuardsAreDefined (c : C) (env : Env) : Prop := NoneStuckFor c env guardStops
+
+end Stops
 
 /-- A reason with an owner that is none of those a source's code excludes. -/
 abbrev Fine (why : String) : Prop := stuckOwner why ≠ none ∧ why ∉ codeStops
@@ -110,7 +137,9 @@ private theorem fine_name (x : String) : Fine s!"the name {x} is not in scope" :
     (matches_around _ x _)
 
 private theorem fine_function (x : String) : Fine s!"no function {x}" := by
-  have eq : s!"no function {x}" = "no function " ++ x ++ "" := by simp
+  have eq : s!"no function {x}" = "no function " ++ x ++ "" := by
+    show "no function " ++ x = "no function " ++ x ++ ""
+    simp
   rw [eq]
   exact fine_of_around (b := "no function ") (a := "") (by decide +kernel) (by decide +kernel)
     (matches_around _ x _)
@@ -412,32 +441,20 @@ theorem ends_callRow (good : ∀ q ps, q.caller = none → G (mk q ps)) {g : Sou
 private theorem ends_updateRow (good : ∀ q ps, q.caller = none → G (mk q ps)) {u : UpdateCall}
     {resume : Option P} (hr : ∀ r, resume = some r → G r) :
     RowEnds (Control.Settled G) Fine (updateRow mk prm src act scope fuel u resume) := by
-  have plain := entryWith_caller u.fn
-  cases entry : entryWith u.fn with
-  | mk e ps =>
-    rw [entry] at plain
-    have enter : ∀ (q : Place) (v : Held), RowEnds (Control.Settled G) Fine
-        (withArgs prm src act scope fuel u.rest fun args =>
-          match resume with
-          | some r =>
-            let (e, passed) := entryWith u.fn
-            .finish (.call (mk e passed) ((u.param, v) :: args) [q] r)
-          | none => .outside whyNormalExit) := by
-      intro q v
-      apply ends_withArgs
-      intro args
-      cases resume with
-      | none => exact .outside _ (by decide +kernel)
-      | some r =>
-        simp only [entry]
-        exact .finish _ ⟨good _ _ plain, hr r rfl⟩
-    unfold updateRow
-    apply ends_withPlace
-    intro q
+  unfold updateRow
+  refine ends_withPlace fun q => ?_
+  cases resume with
+  | none =>
     dsimp only
     split
-    · exact .consume q _ (enter q)
-    · exact .read q _ (enter q)
+    · exact .consume _ _ fun _ => ends_withArgs fun _ => .outside _ (by decide +kernel)
+    · exact .read _ _ fun _ => ends_withArgs fun _ => .outside _ (by decide +kernel)
+  | some r =>
+    have back := hr r rfl
+    dsimp only
+    split
+    · exact .consume _ _ fun _ => ends_withArgs fun _ => .finish _ ⟨good _ _ (entryWith_caller _), back⟩
+    · exact .read _ _ fun _ => ends_withArgs fun _ => .finish _ ⟨good _ _ (entryWith_caller _), back⟩
 
 private theorem ends_apply {op : ObjectOp} {h : Held} {dest : Place} {next : P} (hn : G next) :
     RowEnds (Control.Settled G) Fine (op.apply h dest next) := by
@@ -533,8 +550,11 @@ theorem sourceRowWith_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.cal
         by_cases start : pt.phase = 0
         · simp only [sourceRowWith, plain, hf, hi, moves, ite_eq_left start]
           exact holdRow_ends good plain pi m
-        · simp only [sourceRowWith, plain, hf, hi, moves, ite_eq_right start]
-          exact stmtRow_ends texts good info (pt := { pt with phase := _ }) plain f _
+        · have row := stmtRow_ends (act := act) texts good info
+            (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase }) plain f
+            { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }
+          simp only [sourceRowWith, plain, hf, hi, moves, ite_eq_right start]
+          simpa only [plain] using row
 
 end Rows
 

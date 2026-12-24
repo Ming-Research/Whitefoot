@@ -226,7 +226,7 @@ theorem launches_kept {m n : Machine P} (path : Reaches c env m n) : ∀ x ∈ m
     · rw [new.launches]
       exact List.mem_cons_of_mem _ hx
 
-private theorem find?_of_keys {K V : Type} [DecidableEq K] {k : K} {v : V} :
+private theorem find?_of_keys {K V : Type} [BEq K] [LawfulBEq K] {k : K} {v : V} :
     ∀ {l : List (K × V)}, (l.map (·.1)).Nodup → (k, v) ∈ l → l.find? (·.1 == k) = some (k, v)
   | [], _, mem => absurd mem List.not_mem_nil
   | x :: l, apart, mem => by
@@ -340,7 +340,7 @@ theorem sitePoint_ready {m : Machine P} (reach : Reaches c env (Machine.start c)
   refine findSome?_unique ?_ (List.mem_of_find?_eq_some site.1) (strandPoint_of_atSite site)
   intro st' hst' pt here
   obtain ⟨f', _, _, _, site', origin, point⟩ :=
-    atSite_of_strandPoint (strand?_of_nodup (OwnStep.strandIds_nodup reach) hst') here
+    atSite_of_strandPoint (strand?_of_nodup (strandIds_nodup reach) hst') here
   rw [← point, (atSite_unique reach site site' origin.symm).2]
 
 /-- A step of another source leaves a strand that stands at a site as it is. -/
@@ -460,7 +460,7 @@ theorem sitePoint_site {m : Machine P} (reach : Reaches c env (Machine.start c) 
     · rename_i count
       obtain ⟨st, hst, here⟩ := List.exists_of_findSome?_eq_some h
       obtain ⟨f, members, cells, next, site, origin, point⟩ :=
-        atSite_of_strandPoint (strand?_of_nodup (OwnStep.strandIds_nodup reach) hst) here
+        atSite_of_strandPoint (strand?_of_nodup (strandIds_nodup reach) hst) here
       exact ⟨m, st, f, members, cells, next, reach, .refl _, site, origin, by rw [origin]; exact count, point⟩
     · cases h
 
