@@ -570,19 +570,28 @@ def outcomeOne : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 1) } 
 #guard (pathJudges).runPermits [{ accesses := [wr ["A", "0"]] }, { accesses := [wr ["A", "1"]] }]
 #guard !(pathJudges).runPermits [{ accesses := [wr ["A", "0"]], mayWait := true }, { accesses := [wr ["A", "1"]] }]
 
-/-- Judges under which the paths below `H` hold a shared handle. -/
-def handleJudges : Judges Path' := { pathJudges with holdsHandle := fun p => p.head? == some "H" }
+/-- Judges under which the paths below `H` hold a shared handle, and a place
+that is not resolved may. -/
+def handleJudges : Judges Path' :=
+  { pathJudges with holdsHandle := fun p => p.all fun q => q.head? == some "H" }
 
 /-- The write of a binding its member defines. -/
 def defining (p : Path') : FootAccess Path' := { wr p with defines := true }
 
 -- A member that writes or consumes an outside place that holds a shared
 -- handle has no permission, whatever its sibling does and in a loop whose
--- iterations are apart too; one that reads the handle, or that creates and
--- ends one of its own, keeps it [PAR-1, PAR-2].
+-- iterations are apart too [PAR-1, PAR-2].
 #guard !(handleJudges).runPermits [{ accesses := [wr ["H", "0"]] }, { accesses := [] }]
 #guard !(handleJudges).runPermits [{ accesses := [] }, { accesses := [{ use := .consume, place := some ["H"] }] }]
 #guard !(handleJudges).loopPermits { accesses := [wr ["H", "0"]] }
+
+-- A write or consumption whose place is not resolved may be of such a place,
+-- and has no pair with a sibling that accesses nothing; a read ends no handle.
+#guard !(handleJudges).runPermits [{ accesses := [] }, { accesses := [{ use := .consume, place := none }] }]
+#guard !(handleJudges).runPermits [{ accesses := [{ use := .write, place := none }] }, { accesses := [] }]
+#guard (handleJudges).runPermits [{ accesses := [] }, { accesses := [{ use := .read, place := none }] }]
+
+-- What a member reads, or creates and ends itself, leaves it its permission.
 #guard (handleJudges).runPermits [{ accesses := [rd ["H"]] }, { accesses := [rd ["H"], wr ["A"]] }]
 #guard (handleJudges).loopPermits { accesses := [{ wr ["H", "0"] with own := true }] }
 

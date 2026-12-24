@@ -12,7 +12,7 @@
 //! The unit is one `for_stmt` L with body B, and every written, read, and
 //! operand-read footprint of a statement of B is formed exactly as [PAR-1]
 //! forms one. Writing an *iteration-own* place for one rooted in a binding B
-//! itself introduces, permission holds exactly when all five conditions hold:
+//! itself introduces, permission holds exactly when all six conditions hold:
 //!
 //! 1. **One accumulator, or none.** "Among whole-place writes of B, at most
 //!    one place is rooted in a binding declared outside L; that binding is
@@ -29,7 +29,8 @@
 //!    accumulator cell, a place
 //!    in one proved single-binder affine element, a place in one proved
 //!    range reference, or a place in one certified element." Nothing else is
-//!    admitted, and no injectivity argument is searched for.
+//!    admitted, and no injectivity argument is searched for. Condition 5
+//!    still refuses such a write where the place holds a shared handle.
 //! 3. **Resolved footprints.** "A footprint element whose caller place the
 //!    implementation does not resolve overlaps every place, so an unresolved
 //!    element denies permission rather than granting it."
@@ -37,6 +38,12 @@
 //!    reaches L's compiler-owned binder update, so no statement of B is a
 //!    `return_stmt`, a `give_stmt`, a `break_stmt` resolved to L or a loop
 //!    enclosing L, or a `let_stmt` selecting `propagate_let_rhs`."
+//! 5. **No effect another context orders.** "B contains no waiting call", and
+//!    "B writes and consumes no place whose type holds a shared handle, other
+//!    than storage its own iteration creates."
+//! 6. **No fact of another iteration.** Every Goal of B, separation of two of
+//!    its statements and certificate of a loop in B is established "with no
+//!    fact another iteration establishes".
 //!
 //! # Element and range families
 //!

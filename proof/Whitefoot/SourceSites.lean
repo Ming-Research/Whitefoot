@@ -341,8 +341,8 @@ obligations the stand-in proves except those listed (`unproved`): the one
 overlap judgment for `separate`; a stand-in for the derivation of
 obligations; no accumulation identity and no callee body, which only cells
 the members accumulate read; and a boundary graph in which every type node
-counts as reaching a one-word cell. No place counts as holding a shared handle
-[PAR-1]: a call whose callee has a parameter of a type other than a scalar,
+counts as reaching a one-word cell. No place, resolved
+or not, counts as holding a shared handle [PAR-1]: a call whose callee has a parameter of a type other than a scalar,
 without which it writes and consumes no such place, has a boundary node
 (`boundaryNodesOf`), and that already refuses it. -/
 def siteJudges (unproved : List (Member SitePlace)) : Judges SitePlace where

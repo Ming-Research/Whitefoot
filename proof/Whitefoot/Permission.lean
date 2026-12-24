@@ -209,9 +209,11 @@ built yet.
   each node's parameter and result types, function-kind parameters and their
   boundaries, and interface members' boundaries; whether a type's
   shared-access cell is one-word cell [TYPE-12] (part L3); and every node.
-* `holdsHandle p`: whether the type of place `p`, or of an element or entry it
-  selects, has an owned part [OWN-15] whose shared-access cell is shared
-  handle [TYPE-12] (part L3). -/
+* `holdsHandle p`: whether the type of an access's place `p`, or of an element
+  or entry it selects, has an owned part [OWN-15] whose shared-access cell is
+  shared handle [TYPE-12] (part L3). It is asked also of a place that is not
+  resolved, `none`, and is true of it unless no place the access may reach
+  holds one. -/
 structure Judges (Q : Type) where
   separate : Q → Q → Derived
   obligations : Member Q → Derived
@@ -224,7 +226,7 @@ structure Judges (Q : Type) where
   next : BNode → List BNode
   oneWord : Nat → Bool
   nodes : List BNode
-  holdsHandle : Q → Bool
+  holdsHandle : Option Q → Bool
 
 variable {Q : Type}
 
@@ -248,11 +250,13 @@ def Judges.reachesWord (J : Judges Q) (calls : List BNode) : Bool :=
 -- spec PAR-1 5e3fb12b579fe0be
 /-- Whether a member writes or consumes a place outside the storage it creates
 that holds a shared handle, which such an access may end: the last handle to
-end selects the close that receives the object's state [SHARE-1]. An access
-whose place is not resolved overlaps every place, so two members that write
-such places are refused by their pair. -/
+end selects the close that receives the object's state [SHARE-1]. The
+condition is on the member alone: a sibling that accesses nothing, and so has
+no pair with this member, may still not complete, and another context would see
+the handle end early. So a write whose place is not resolved counts too, unless
+`holdsHandle` says it can reach no handle. -/
 def Judges.writesHandle (J : Judges Q) (m : Member Q) : Bool :=
-  m.accesses.any fun a => a.use.writes && !a.own && !a.defines && a.place.any J.holdsHandle
+  m.accesses.any fun a => a.use.writes && !a.own && !a.defines && J.holdsHandle a.place
 
 -- spec PAR-1 41e386ac7b082bfe
 -- spec PAR-1 7c89a09ef20c9fc2
