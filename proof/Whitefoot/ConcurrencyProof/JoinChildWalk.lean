@@ -397,7 +397,8 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
       ⟨act, w', completed, rfl, adds⟩
     · have tr' : (commit (w'.setStrand
           { t with steps := t.steps + 1, pending := pend ++ rest }) eff).trace.toList =
-          x.trace.toList ++ ({ strand := t.id, kind := .access { kind := .consume, place := p },
+          x.trace.toList ++
+          ({ strand := t.id, kind := .access { kind := .consume, place := p },
              origin := x.originOf t.id } : Event) :: es := tr
       refine ⟨extend walk.events tr' life ?_, ?_, alive⟩
       · intro i e le seen
