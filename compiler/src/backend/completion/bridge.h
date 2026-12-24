@@ -443,10 +443,11 @@ int wf__shared_watch(void *object, uint32_t write, void *frame, const void *test
 /* The acquire of a statement that already holds a map's entries or an
  * earlier object, answering as `wf__shared_acquire` does. The statement
  * keeps its place among those that wait for the object, and is handed it
- * while it is suspended, so the call its resumed frame makes answers zero.
- * `wf__shared_try_take` never waits: it answers whether it took the
- * object. */
+ * while it is suspended, so the call its resumed frame makes answers zero. */
 int wf__shared_take(void *object, uint32_t write, void *frame);
+/* Takes the object if it is free, and answers whether it did. Only the
+ * runtime's tests call it, and no statement does: a test's thread that is no
+ * context has no frame to suspend, so it cannot wait as a statement does. */
 int wf__shared_try_take(void *object, uint32_t write);
 
 /* The host of a map's locks and waits (keyed_table.c). A lock is WF_LOCK_SIZE

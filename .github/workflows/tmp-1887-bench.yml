@@ -1,0 +1,38 @@
+name: tmp-1887-bench
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build and run the benchmarks that compile the runtime's map
+        run: |
+          set -eu
+          sudo sysctl -w kernel.core_pattern=core
+          root=$RUNNER_TEMP/scratch
+          build=$root/whitefoot-concurrent-map-bench/build
+          export WHITEFOOT_SCRATCH_ROOT=$root
+          cd research/experiments/concurrent-map-bench
+          make "$build/zipfgen" "$build/bench-wf_index" "$build/bench-wf_index_locked" "$build/bench-empty" "$build/entry-reads"
+          CMAP_IMPLS="wf_index wf_index_locked empty" sh run.sh verify "$build" "$RUNNER_TEMP/verify"
+          cut -d, -f2,12 "$RUNNER_TEMP/verify/rows.csv" | sort | uniq -c
+          "$build/entry-reads" 0 0
+          "$build/entry-reads" 100 100
+      - name: Count the take program's calls
+        run: |
+          set -eu
+          sh .github/host-toolchain.sh start
+          (cd compiler && cargo build -q --profile gate --bin whitefootc --locked)
+          sh .github/host-toolchain.sh wait
+          compiler/target/gate/whitefootc --emit-llvm --graph research/experiments/shared-take-overhead/modules.wfg --entry w_take -o "$RUNNER_TEMP/take.ll"
+          grep '@wf__shared_take(' "$RUNNER_TEMP/take.ll" || true
+          echo "old pattern: $(grep -c 'call void @wf__shared_take(' "$RUNNER_TEMP/take.ll" || true)"
+          echo "new pattern: $(grep -c 'call [a-z0-9]* @wf__shared_take(' "$RUNNER_TEMP/take.ll" || true)"
+          echo "groups: $(grep -c '@wf__atomic_group_\(acquire\|take\)(' "$RUNNER_TEMP/take.ll" || true)"
