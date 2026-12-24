@@ -1508,7 +1508,7 @@ theorem Base.kept_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ 
       unfold RowRegion.places at hps
       dsimp only at hps
       obtain ⟨_, _, hps⟩ := rel_bind_some hps
-      obtain ⟨part, hpart, hx'⟩ := mapM_mem hps hx
+      obtain ⟨part, hpart, hx'⟩ := mapM_mem hps _ hx
       obtain ⟨hpart, hsup⟩ := List.mem_filter.1 hpart
       have hxe : x = ⟨b.root, b.path ++ (q ++ part.path)⟩ := by
         rw [← List.append_assoc]
