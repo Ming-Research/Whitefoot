@@ -121,18 +121,6 @@ theorem put_without (s : Store) (h : G p.root = false) (w : Option Held) :
       | ref => cases w <;> rfl
       | range => cases w <;> rfl
 
-theorem put_is {w : Option Held} (h : s.put p w = some t) : ∃ v, t = s.setRoot p.root v := by
-  unfold Store.put at h
-  split at h
-  · cases h
-    exact ⟨_, rfl⟩
-  · split at h
-    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact ⟨_, rfl⟩
-    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact ⟨_, rfl⟩
-    · cases h
-
 /-- What the store holds at the roots `gone` names. -/
 def goneRoots (G : Root → Bool) (s : Store) : List (Root × Held) := s.roots.filter fun x => G x.1
 
@@ -153,7 +141,7 @@ theorem goneRoots_setRoot (h : G r = false) (v : Option Held) : goneRoots G (s.s
 
 theorem goneRoots_put {w : Option Held} (h : G p.root = false) (put : s.put p w = some t) :
     goneRoots G t = goneRoots G s := by
-  obtain ⟨v, rfl⟩ := put_is put
+  obtain ⟨v, rfl⟩ := Store.put_setRoot put
   exact goneRoots_setRoot h v
 
 variable (bind : ∀ a n, G (.binding a n) = false)
@@ -1251,25 +1239,9 @@ theorem stops {s s' : Stop} : Ans g T V clear (.stop s : StrandStep P) (.stop s'
 
 end Ans
 
-private theorem claims_rest (m : Machine P) (xs : List Access) :
-    (m.noteClaims xs).origins = m.origins ∧ (m.noteClaims xs).store = m.store := by
-  unfold Machine.noteClaims
-  induction xs generalizing m with
-  | nil => exact ⟨rfl, rfl⟩
-  | cons x xs ih =>
-    rw [List.foldl_cons]
-    refine ⟨(ih _).1.trans ?_, (ih _).2.trans ?_⟩ <;> (split <;> first | rfl | (split <;> rfl))
-
-private theorem counts_after (m : Machine P) (t : Store) (s : StrandId) (ks : List EvKind) (xs : List Access)
-    (o : StrandId) : ((({ m with store := t } : Machine P).emit s ks).noteClaims xs).counts o = m.counts o := by
-  unfold Machine.counts
-  rw [(claims_rest _ _).1]
-  unfold Machine.emit
-  split <;> rfl
-
 theorem store_after (m : Machine P) (t : Store) (s : StrandId) (ks : List EvKind) (xs : List Access) :
     ((({ m with store := t } : Machine P).emit s ks).noteClaims xs).store = t := by
-  rw [(claims_rest _ _).2, Machine.emit_store]
+  rw [Machine.noteClaims_store, Machine.emit_store]
 
 /-- What a control needs of the first machine `a` beyond what both have: each
 handle it ends, and one of the object it takes a further handle of. `t` is
@@ -1596,7 +1568,7 @@ theorem stepRow [Code C P] (h : Fewer g T V a b)
         h.withStore (kept.trans h.kept.symm)
       have at1 := (start.emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
       have counted : ∀ o, ((({ b with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
-          (RowEvent.accesses evs)).counts o = b.counts o := fun o => counts_after _ _ _ _ _ _
+          (RowEvent.accesses evs)).counts o = b.counts o := fun o => Machine.afterRow_counts _ _ _ _ _
       refine (at1.control env st k f fs _ _
         (fun o no => new o (by rw [← counted]; exact no)) ctl).mono fun clear => ?_
       have ready := (clear f fs frames t evs ctl right).2

@@ -151,6 +151,20 @@ theorem get?_setRoot_other (s : Store) {r : Root} (h : Option Held) {p : Place} 
     (s.setRoot r h).get? p = s.get? p := by
   simp only [Store.get?, root?_setRoot_other s h hne]
 
+/-- An update of a place is one of its root. -/
+theorem put_setRoot {s t : Store} {p : Place} {w : Option Held} (h : s.put p w = some t) :
+    ∃ v, t = s.setRoot p.root v := by
+  unfold Store.put at h
+  split at h
+  · cases h
+    exact ⟨_, rfl⟩
+  · split at h
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact ⟨_, rfl⟩
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact ⟨_, rfl⟩
+    · cases h
+
 end Store
 
 /-- A row's execution records its events after those it was given. -/

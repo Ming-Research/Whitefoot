@@ -313,12 +313,6 @@ theorem ends_life {r : Option Place} {ps : List Pending} (ok : endOfLife m y o r
 
 /-! ## A step a strand owes -/
 
-theorem mem_setStrand {st t : Strand P} (h : t ∈ m.strands) (ne : t.id ≠ st.id) : t ∈ (m.setStrand st).strands :=
-  List.mem_map.mpr ⟨t, h, by simp [ne]⟩
-
-theorem self_setStrand {x st : Strand P} (h : x ∈ m.strands) (id : x.id = st.id) : st ∈ (m.setStrand st).strands :=
-  List.mem_map.mpr ⟨x, h, by simp [id]⟩
-
 /-- What a strand owes of the ends of life, with its next owed step taken. -/
 theorem owed_pending {x st : Strand P} {p : Pending} {es : List Effect} (nd : (a.strands.map (·.id)).Nodup)
     (h : Owed a) (hs : x ∈ a.strands) (id : st.id = x.id) (queue : x.pending = p :: st.pending)
@@ -333,7 +327,7 @@ theorem owed_pending {x st : Strand P} {p : Pending} {es : List Effect} (nd : (a
       Owed (u.setStrand st') := by
     intro u st' ps strands id' queue' ends o d
     have here : st' ∈ (u.setStrand st').strands :=
-      self_setStrand (x := x) (by rw [strands]; exact hs) (id.symm.trans id'.symm)
+      Ordinary.inserted (a := x) (by rw [strands]; exact hs) (id'.trans id)
     rcases ends o d with ⟨d, ne⟩ | ⟨r, mem⟩
     · obtain ⟨t, ht, r, mem⟩ := h o d
       by_cases e : t.id = st.id
@@ -342,7 +336,7 @@ theorem owed_pending {x st : Strand P} {p : Pending} {es : List Effect} (nd : (a
         rcases List.mem_cons.mp mem with eq | mem
         · exact absurd eq.symm (ne r)
         · exact ⟨st', here, r, by rw [queue']; exact List.mem_append_right _ mem⟩
-      · exact ⟨t, mem_setStrand (by rw [strands]; exact ht) (by rw [id']; exact e), r, mem⟩
+      · exact ⟨t, Ordinary.untouched (by rw [strands]; exact ht) (by rw [id']; exact e), r, mem⟩
     · exact ⟨st', here, r, by rw [queue']; exact List.mem_append_left _ mem⟩
   cases p with
   | release q walk =>
@@ -395,10 +389,10 @@ theorem Rel.set (h : Rel a m) {st : Strand P} {ps : List Pending} (ends : Queued
   intro none owed o d
   have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
   have here : st ∈ (n.setStrand st).strands :=
-    self_setStrand (x := x) (by rw [e]; exact h.strands x mem) ((Machine.strand?_id hs).trans id.symm)
+    Ordinary.inserted (a := x) (by rw [e]; exact h.strands x mem) (id.trans (Machine.strand?_id hs).symm)
   rcases ends o d with d | ⟨r, mem⟩
   · obtain ⟨t, ht, r, mem⟩ := owed o (h.quiet o d)
-    refine ⟨t, mem_setStrand (by rw [e]; exact h.strands t ht) (fun e' => ?_), r, mem⟩
+    refine ⟨t, Ordinary.untouched (by rw [e]; exact h.strands t ht) (fun e' => ?_), r, mem⟩
     rw [none t ht (e'.trans id)] at mem
     cases mem
   · exact ⟨st, here, r, queue _ mem⟩
@@ -504,9 +498,9 @@ theorem Owed.step [Code C P] {c : C} {env : Env} {src : StepSource} (h : Owed a)
       · have eq : t = x := Option.some.inj ((strand?_of_nodup nd ht).symm.trans
           (by rw [e, Machine.strand?_id here]; exact here))
         subst eq
-        exact ⟨_, self_setStrand (m := u.markHost a.trace.size) (x := t)
+        exact ⟨_, Ordinary.inserted (v := u.markHost a.trace.size) (a := t)
           (by show t ∈ u.strands; rw [strands]; exact ht) rfl, r, owes⟩
-      · exact ⟨t, mem_setStrand (m := u.markHost a.trace.size)
+      · exact ⟨t, Ordinary.untouched (v := u.markHost a.trace.size)
           (by show t ∈ u.strands; rw [strands]; exact ht) e, r, owes⟩
   | terminate =>
     simp only [stepAt] at step

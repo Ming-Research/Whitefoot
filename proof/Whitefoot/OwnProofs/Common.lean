@@ -457,6 +457,15 @@ theorem Machine.emit_store (m : Machine P) (s : StrandId) (ks : List EvKind) :
   unfold Machine.emit
   split <;> rfl
 
+/-- The end of a handle changes no store. -/
+theorem endHandle_store {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
+    (h : endHandle m s o r = .ok (n, ps)) : n.store = m.store := by
+  simp only [endHandle] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; exact Machine.emit_store _ _ _)
+
 /-- Counting the claims of one-word cells changes no store. -/
 theorem Machine.noteClaims_store : ∀ (accs : List Access) (m : Machine P),
     (m.noteClaims accs).store = m.store

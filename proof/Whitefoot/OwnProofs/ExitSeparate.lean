@@ -76,25 +76,11 @@ def RowApart (Z : Root → Prop) : RowEvent → Prop
   | .access a _ => a.kind ≠ .read → ¬ Z a.place.root
   | .refBind r _ _ => ¬ Z r
 
-theorem put_setRoot {s t : Store} {p : Place} {w : Option Held} (h : s.put p w = some t) :
-    ∃ v, t = s.setRoot p.root v := by
-  obtain ⟨r, path⟩ := p
-  cases path with
-  | nil =>
-    rw [Store.put_root] at h
-    exact ⟨w, (Option.some.inj h).symm⟩
-  | cons i path =>
-    simp only [Store.put] at h
-    split at h <;> try contradiction
-    all_goals
-      obtain ⟨v, _, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact ⟨_, rfl⟩
-
 variable {Z : Root → Prop}
 
 theorem put_sameOn {s t : Store} {p : Place} {w : Option Held} (h : s.put p w = some t)
     (hz : ¬ Z p.root) : SameOn Z s t := by
-  obtain ⟨v, rfl⟩ := put_setRoot h
+  obtain ⟨v, rfl⟩ := Store.put_setRoot h
   refine ⟨fun r hr => Store.root?_setRoot_other s v (fun e => hz (e ▸ hr)), fun a n _ => ?_⟩
   cases v <;> exact Iff.rfl
 

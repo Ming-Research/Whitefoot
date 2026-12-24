@@ -169,14 +169,6 @@ theorem enough (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesL
   unfold handlesHeld
   omega
 
-theorem one_store {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
-    (ok : endHandle m s o r = .ok (n, ps)) : n.store = m.store := by
-  simp only [endHandle] at ok
-  repeat' split at ok
-  all_goals first
-    | (cases ok; done)
-    | (cases ok; exact Machine.emit_store _ _ _)
-
 theorem complete_after {s : StrandId} : ∀ {os : List ObjId} {m n : Machine P} {ps : List Pending},
     completeStatement m s os = .ok (n, ps) →
       n.store = m.store ∧ ∀ i, n.handlesOf i + os.count i = m.handlesOf i
@@ -192,7 +184,7 @@ theorem complete_after {s : StrandId} : ∀ {os : List ObjId} {m n : Machine P} 
     rename_i m₂ p₂ rest
     cases ok
     obtain ⟨store, ends⟩ := complete_after rest
-    refine ⟨store.trans ((one_store first).trans (Machine.emit_store _ _ _)), fun i => ?_⟩
+    refine ⟨store.trans ((endHandle_store first).trans (Machine.emit_store _ _ _)), fun i => ?_⟩
     have one := Fewer.handles_after first i
     rw [handlesOf_emit] at one
     have := ends i
@@ -206,7 +198,7 @@ theorem close_after {s : StrandId} {hs : List ObjId} {p d : Place} {ps : List Pe
   simp only [close] at ok
   split at ok <;> try contradiction
   rename_i o t _ _ get put
-  refine ⟨o, t, get, put, (one_store ok).trans (Machine.emit_store _ _ _), fun i => ?_⟩
+  refine ⟨o, t, get, put, (endHandle_store ok).trans (Machine.emit_store _ _ _), fun i => ?_⟩
   have one := Fewer.handles_after ok i
   rw [handlesOf_emit] at one
   exact one

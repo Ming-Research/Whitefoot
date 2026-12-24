@@ -1422,14 +1422,6 @@ theorem Plain.share {m u : Machine P} (h : Plain initial m.store) {sid : StrandI
     {o : ObjId} {p : Place} (ok : Kernel.share m sid holding o p = .ok u) : Plain initial u.store :=
   h.trans (Filled.share (over := []) .refl ok).plain
 
-private theorem endHandle_store {m u : Machine P} {sid : StrandId} {o : ObjId} {r : Option Place}
-    {pend : List Pending} (h : endHandle m sid o r = .ok (u, pend)) : u.store = m.store := by
-  simp only [endHandle] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; exact Machine.emit_store _ _ _)
-
 theorem complete_store {sid : StrandId} (os : List ObjId) :
     ∀ {m u : Machine P} {ps : List Pending}, completeStatement m sid os = .ok (u, ps) →
       u.store = m.store := by

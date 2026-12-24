@@ -663,7 +663,7 @@ theorem owed_queue {x st : Strand P} {p : Pending} {es : List Effect} (other : a
   have done : ∀ (m : Machine P) (X : Strand P), m.strands = a.strands → X.id = st.id →
       X ∈ (m.setStrand X).strands ∧ ∀ t ∈ (m.setStrand X).strands, t = X ∨ (t ∈ a.strands ∧ t.id ≠ st.id) := by
     intro m X strands idX
-    refine ⟨OwedEnds.self_setStrand (x := x) (by rw [strands]; exact hx) (id.trans idX.symm), fun t ht => ?_⟩
+    refine ⟨Ordinary.inserted (a := x) (by rw [strands]; exact hx) (idX.trans id.symm), fun t ht => ?_⟩
     rcases Ordinary.replacement ht with e | ⟨ht, ne⟩
     · exact .inl e
     · exact .inr ⟨by rw [← strands]; exact ht, by rw [← idX]; exact ne⟩
@@ -746,7 +746,7 @@ theorem stays [Code C P] {c : C} {env : Env} {src : StepSource} (step : stepAt c
       obtain rfl := Option.some.inj (look.symm.trans here)
       refine mem_owedAll.mpr ⟨{ t with mode := md }, ?_, hq⟩
       rw [strands]
-      exact OwedEnds.self_setStrand ht rfl
+      exact Ordinary.inserted ht rfl
   · have same : n.strand? t.id = a.strand? t.id := Classical.byContradiction fun no => by
       have none := ((FrameStep.stepAt_rel inv step).strands t.id e no).1
       rw [look] at none

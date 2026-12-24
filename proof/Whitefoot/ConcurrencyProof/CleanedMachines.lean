@@ -147,11 +147,11 @@ theorem mem_new {t : Strand P} (h : t ∈ r.strands) :
 
 theorem here : { st with pending := before ++ (pend ++ after) } ∈ r.strands := by
   rw [k.eq]
-  exact OwedEnds.self_setStrand (x := st) (by rw [k.strands]; exact k.first.mem) rfl
+  exact Ordinary.inserted (a := st) (by rw [k.strands]; exact k.first.mem) rfl
 
 theorem there {t : Strand P} (h : t ∈ q.strands) (ne : t.id ≠ st.id) : t ∈ r.strands := by
   rw [k.eq]
-  exact OwedEnds.mem_setStrand (by rw [k.strands]; exact h) ne
+  exact Ordinary.untouched (by rw [k.strands]; exact h) ne
 
 /-- An owed step is one that was owed, or one the cleanup step brings. -/
 theorem owed_new {p : Pending} (h : p ∈ owedAll r) : p ∈ owedAll q ∨ p ∈ pend := by
