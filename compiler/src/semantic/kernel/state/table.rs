@@ -669,8 +669,17 @@ impl State<'_> {
         content: IrValueId,
         (previous, before): (Option<IrValueId>, Option<ValueId>),
         path: &[Step],
-        writes: Writes,
+        mut writes: Writes,
     ) -> Result<Looked, StateFailure> {
+        // The count of a window's pages changes with its length and is not
+        // it [MSR-1]: a new length leaves the count a value of its own.
+        if let Some(Step::Measure(CheckedMeasure::Pages)) = path.last() {
+            for (place, written) in &mut writes {
+                if let Some(Step::Measure(CheckedMeasure::Length)) = place.last() {
+                    *written = Written::New;
+                }
+            }
+        }
         // An element moved to and fro has another possible source for each
         // move, so the values are counted, and none is read past the ceiling.
         if writes.iter().any(|(_, written)| matches!(written, Written::Moved { .. })) {
@@ -1442,7 +1451,8 @@ impl State<'_> {
                 if !renewed {
                     return self.counted_leaf(old, full);
                 }
-                let given = match word {
+                let given = match *measure {
+                    CheckedMeasure::Pages => None,
                     CheckedMeasure::Head => self.turned_head(row, old, window)?,
                     _ => self.measure_after(row, (point, call), (0, word), (root, window))?,
                 };

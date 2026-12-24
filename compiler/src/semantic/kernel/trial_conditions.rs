@@ -2,7 +2,9 @@
 //! facts of the formal sources, beside the active checker's answers.
 
 use super::derive::{basis, basis_with};
+use super::derive::Shortcuts;
 use super::redundancy::{conditions, deciding, spell_fact};
+use super::sources::derivation::{Derivation, One};
 use super::relation::{Relation, Sum, Written, compare};
 use super::state::facts::Fact;
 use super::state::values::ValueId;
@@ -25,7 +27,6 @@ pub(crate) struct Trial {
     /// By the value's own variant atom.
     pub(crate) atom: Option<bool>,
     pub(crate) unlisted: bool,
-    pub(crate) literals: usize,
     pub(crate) relation: String,
     pub(crate) facts: Vec<String>,
 }
@@ -130,11 +131,11 @@ fn literals(relation: &Relation<ValueId>, positive: bool, out: &mut Vec<Relation
 }
 
 /// Whether the literals of `relation`'s negation contradict the facts.
-fn unsplit(state: &mut State<'_>, point: Point, facts: &[Fact], relation: &Relation<ValueId>, holds: bool) -> Result<bool, StateFailure> {
+fn unsplit(state: &mut State<'_>, point: Point, relation: &Relation<ValueId>, holds: bool) -> Result<bool, StateFailure> {
     let mut left = Vec::new();
     literals(relation, !holds, &mut left);
     let goal = Relation::Not(Box::new(Relation::And(left)));
-    Ok(basis_with(state, point, facts, Some(&goal))?.0)
+    One::new(Shortcuts::On).basis(state, point, &goal)
 }
 
 /// Judges every condition of `function` over the facts its sources left.
@@ -166,20 +167,19 @@ pub(crate) fn trials(state: &mut State<'_>, form: &IrFunction, function: &Checke
             unsplit: None,
             atom: None,
             unlisted: former.unlisted,
-            literals: former.parts,
             relation: String::new(),
             facts: Vec::new(),
         };
         if !trial.contradictory {
             for (holds, relation_of, own_of) in [(true, &relation, &own), (false, &denied, &other)] {
-                if trial.split.is_none() && basis_with(state, point, &facts, Some(relation_of))?.0 {
+                if trial.split.is_none() && One::new(Shortcuts::On).basis(state, point, relation_of)? {
                     trial.split = Some(holds);
                     trial.facts = deciding(state, point, relation_of)?
                         .iter()
                         .map(|fact| spell_fact(state, form, function, fact))
                         .collect();
                 }
-                if trial.unsplit.is_none() && unsplit(state, point, &facts, &relation, holds)? {
+                if trial.unsplit.is_none() && unsplit(state, point, &relation, holds)? {
                     trial.unsplit = Some(holds);
                 }
                 if trial.atom.is_none() && basis_with(state, point, &facts, Some(own_of))?.0 {
