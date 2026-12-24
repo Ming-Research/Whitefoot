@@ -281,6 +281,62 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
 
 #eval expectNone "codes that meet every premise and are stuck" (stuckWithPremises suspects)
 
+/-! ## What the statement of the handles takes of the rows
+
+`HandleStopsExcluded` takes three facts of the construct table's rows. Each
+code here fails one of them, meets every other premise and is stuck at a
+release for a reason of the group of handles, so the statement is false
+without that fact. Beside each is the same program without the fault. -/
+
+/-- `y` receives a handle of the object `h` names: a further one, or a literal
+that repeats `h`'s, which no step gave (`RowsKeepHandles`). -/
+def repeatsHandle (literal : Bool) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("h", "Shared", .own), ("y", "Shared", .own)],
+        nodes := [
+          nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+          nd [if literal then .init "y" (.leaf (lit (.handle ([], 0)))) else .handle "y" (B "h")] [2],
+          nd [.scopeExit [["h", "y"]]] [3],
+          nd [retStatus 0] []] }] }
+
+/-- A context whose result, a handle, no binding receives. Its start carries
+the walk of the result's type, or one that ends a handle of an object that was
+never made (`StartsWalkTheirType`). -/
+def startsForHandle (other : Bool) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
+      { locals := [("h", "Shared", .own)], result := some "Shared",
+        nodes := [nd [.share "h" (.leaf (lit (u 0))) "u64"] [1], nd [.ret (some (.leaf (mv (B "h")))) none] []] }]
+    patch := if other then [((0, 0), patchRow (fun _ v => v) fun
+      | .start entry args dest next _ => .start entry args dest next (some fun _ => [([], 9)])
+      | ctl => ctl)] else [] }
+
+/-- `OwnCounter.walkOnShell` with the status its body returns declared. Its
+scope exit walks a value the row has emptied as if it still held a handle
+(`ExitsWalkTheirType`), or carries its type's walk. -/
+def walksEmptied (asHeld : Bool) : Lowered :=
+  let L := OwnCounter.walkOnShell
+  { L with
+    prog := L.prog.map fun b => { b with result := some "Status" }
+    patch := if asHeld then L.patch else [] }
+
+#eval expectEq "a handle ended that is not there: the stop, its group and the premise that refuses it"
+  ([repeatsHandle true, walksEmptied true, startsForHandle true].map fun L =>
+    ((OwnStops.stop L).map fun (why, site) => (why, reprStr site, reprStr (siteGroup site why)), missed L))
+  [(some ("the end of a handle of an object that has none", reprStr StopSite.release, reprStr StopGroup.handles),
+     ["RowsKeepHandles"]),
+   (some ("the end of a handle of an object that has none", reprStr StopSite.release, reprStr StopGroup.handles),
+     ["ExitsWalkTheirType"]),
+   (some ("the end of a handle of no object", reprStr StopSite.release, reprStr StopGroup.handles),
+     ["StartsWalkTheirType"])]
+
+#eval expectEq "the same programs without the fault"
+  ([repeatsHandle false, walksEmptied false, startsForHandle false].map fun L =>
+    ((OwnStops.stop L).map (·.1), missed L))
+  (List.replicate 3 (none, []))
+
 /-! ## Rows that depart from their node -/
 
 /-- A row with each place it writes changed. -/
