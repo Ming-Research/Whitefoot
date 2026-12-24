@@ -191,16 +191,6 @@ theorem Tree.holder (tree : Tree u) : ∀ (n : Nat) (st : Strand P), st.id.lengt
 
 /-! ## References at an ended machine -/
 
-/-- A reached machine is the first one or is left by a last step. -/
-theorem lastStep {a : Machine P} (path : Reaches c env a m) :
-    m = a ∨ ∃ u src, Reaches c env a u ∧ stepAt c env u src = some m := by
-  induction path with
-  | refl => exact .inl rfl
-  | step a b d src first _ ih =>
-    rcases ih with rfl | ⟨u, src', reach, last⟩
-    · exact .inr ⟨a, src, .refl _, first⟩
-    · exact .inr ⟨u, src', .step _ _ _ _ first reach, last⟩
-
 /-- What the step that ends an execution leaves of the machine `u` it is taken
 from: every strand, and the store or what a row of a running strand made of
 it. -/
@@ -299,7 +289,7 @@ theorem referencesStayInContext : ReferencesStayInContext := by
     have state := Ordinary.stateAlong (Ordinary.advancesLocal values rows ended) ⟨reach, .refl _⟩
     exact stays rfl state.refs state.strands x context
   | some v =>
-    rcases lastStep reach with rfl | ⟨u, src, before, last⟩
+    rcases reach.last with rfl | ⟨u, src, before, last⟩
     · cases ended
     · have running : u.ended = none := by
         cases was : u.ended with

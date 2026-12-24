@@ -3910,7 +3910,7 @@ theorem Realized.StepFrom.waitingAfterRow {rest : List (Frame P)} {ctl : Control
     (R.valuedAt m).SuspendedAgree (m.afterRow st.id store evs) st.frames ctl.pendingDest f rest := by
   obtain ⟨ha, hb⟩ := h.beforeRow hp hm hs
   rw [h.strandId]
-  exact hw C P Ty R m s st f rest store evs ctl h.1 (h.running hp hm hs) hs ha hb h.2.2.2.2.2 hr
+  exact hw C P Ty R m s st f rest store evs ctl h.1 (h.running hp hm hs) hs ha hb h.2.2.2.2.2.1 hr
 
 /-- Realization at the actual running frame of this step needs only the
 reached machine and the step, including when no race premise is available. -/

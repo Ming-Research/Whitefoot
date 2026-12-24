@@ -1,7 +1,7 @@
 import Whitefoot.StopStatements
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.WalkOrder
-import Whitefoot.OwnProofs.ExitHistory
+import Whitefoot.OwnProofs.CountedRuns
 
 /-!
 # The groups of chapter 7's stuck reasons, and their composition (part L4)
@@ -322,8 +322,7 @@ theorem ownershipStepsProgress_of (rows : RowStopsExcluded) (handles : HandleSto
   intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep walks
     starts edges owners
     m s why path step owned
-  have reach : R.Reached m := ⟨real, holds, path, consts⟩
-  have premises : R.premises m := ⟨real, holds, path, ExitHistory.recording reach, free m path, consts⟩
+  have premises : R.premises m := premises_of_realizes real holds consts keep walks starts m path (free m path)
   obtain ⟨site, hsite⟩ := site_of_stop step owned
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g hg =>
     ⟨step, owned, site, hsite, hg⟩

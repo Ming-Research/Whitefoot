@@ -550,19 +550,44 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
         have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty t.path =
             walkPath σ (contentIndex memo') w ty t.path :=
           fun w ty => walkPath_congr w ty t.path (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
-        cases hp : t.projection with
-        | none => simp only [nodeContent, ← hs, hf, hp, h2, h3, hw]
-        | some ref =>
-          have mem : ref ∈ ts.flatMap (fun u => u.ver :: (u.path.subscripts ++ u.operands)) := by
-            apply List.mem_flatMap.mpr
-            exact ⟨t, htm, by simp [RefTarget.operands, hp]⟩
-          have hc := hm ref mem
-          have hty := ht ref mem
+        have hop : ∀ y ∈ t.operands, y ∈ ts.flatMap fun u => u.ver :: (u.path.subscripts ++ u.operands) :=
+          fun y hy => List.mem_flatMap.2 ⟨t, htm, List.mem_cons_of_mem _ (List.mem_append_right _ hy)⟩
+        cases hrun : t.capture.isRun with
+        | true => simp only [nodeContent, ← hs, hf, hrun, ↓reduceIte]
+        | false =>
+        cases hcp : t.capture with
+        | element par below =>
+          have mem : ∀ y ∈ below.subscripts ++ [par], y ∈ ts.flatMap fun u => u.ver :: (u.path.subscripts ++ u.operands) :=
+            fun y hy => hop y (by
+              unfold RefTarget.operands
+              rw [hcp]
+              exact List.mem_append_left _ (List.mem_append_left _ hy))
+          have hc := hm par (mem par (List.mem_append_right _ List.mem_cons_self))
+          have hty := ht par (mem par (List.mem_append_right _ List.mem_cons_self))
+          have hpr := parent_congr (memo := memo) (memo' := memo') t.projection
+            (fun x hx => hm x (hop x (List.mem_append_left _ (List.mem_append_right _ hx))))
           have ha := fun (src : RangeSource) b parent cap ty w =>
-            address_congr (σ := σ) src b parent cap ty w t.path
+            address_congr (σ := σ) src b parent cap ty w below
               (idx := contentIndex memo) (idx' := contentIndex memo')
-              (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
-          simp only [nodeContent, ← hs, hf, hp, hc, hty, h3, ha]
+              (fun x hx => hi x (mem x (List.mem_append_left _ hx)))
+          have hne : (Capture.element par below != .plain) = true := by simp
+          rw [hcp] at hrun
+          simp only [nodeContent, ← hs, hf, hcp, hrun, hne, Bool.false_eq_true, ↓reduceIte, Capture.source, Capture.below, hc, hty, hpr, h3, ha]
+        | plain =>
+          have hpl : (Capture.plain != .plain) = false := rfl
+          rw [hcp] at hrun
+          cases hp : t.projection with
+          | none => simp only [nodeContent, ← hs, hf, hcp, hrun, hpl, Bool.false_eq_true, ↓reduceIte, hp, h2, h3, hw]
+          | some ref =>
+            have mem := hop ref (List.mem_append_left _ (List.mem_append_right _ (by rw [hp]; exact List.mem_cons_self)))
+            have hc := hm ref mem
+            have hty := ht ref mem
+            have ha := fun (src : RangeSource) b parent cap ty w =>
+              address_congr (σ := σ) src b parent cap ty w t.path
+                (idx := contentIndex memo) (idx' := contentIndex memo')
+                (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
+            simp only [nodeContent, ← hs, hf, hcp, hrun, hpl, Bool.false_eq_true, ↓reduceIte, hp, hc, hty, h3, ha]
+        | _ => rw [hcp] at hrun; cases hrun
     | handed call =>
       have h := tableGives_congr (v := v) (v' := v) call (fun x hx => hm x hx) (fun x hx => ht x hx)
         (fun _ _ => rfl) (fun _ _ => rfl)

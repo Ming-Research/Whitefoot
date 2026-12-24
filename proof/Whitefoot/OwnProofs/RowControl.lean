@@ -33,9 +33,6 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 section Step
 variable {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st X : Strand P}
 
-theorem next_reached (h : R.StepFrom m s st m') : R.Reached m' :=
-  ⟨h.1.1, h.1.2.1, Reaches.tail (s := StepSource.strand s) h.1.2.2.1 h.2.2.2.1, h.1.2.2.2⟩
-
 /-- The invariant after a step of strand `s`, from its stack and that of a
 strand the step starts. -/
 theorem allAgree_of_others (others : OtherStrandsAgree) (h : R.StepFrom m s st m')
@@ -43,7 +40,7 @@ theorem allAgree_of_others (others : OtherStrandsAgree) (h : R.StepFrom m s st m
     (acting : m'.ended = none → R.StackAgrees m' (pendingPlaces X.pending) X.frames)
     (started : m'.ended = none → ∀ t x, m.strand? t = none → m'.strand? t = some x →
       R.StackAgrees m' (pendingPlaces x.pending) x.frames) : R.AllAgree m' := by
-  refine ⟨ExitHistory.recording (next_reached h), fun live t x ht => ?_⟩
+  refine ⟨ExitHistory.recording h.next_reached, fun live t x ht => ?_⟩
   by_cases same : t = s
   · rw [same, found] at ht
     cases ht
@@ -194,7 +191,7 @@ theorem ofRow {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Stra
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs, ctl
       reached := h.1, running := run, point, body, atNode, ordinary, state, out, result := hres
       agrees, shared := Realized.shares_of_running h.2.2.2.2.1 run point body state
-      history := h.2.2.2.2.2 }
+      history := h.2.2.2.2.2.1 }
     h hfr both.2 rfl
 
 variable (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P} {X : Strand P}

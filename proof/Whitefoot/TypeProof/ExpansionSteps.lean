@@ -18,6 +18,14 @@ open Modules (ModId FileId DeclRef DeclView Generic)
 /-- A scope read in another program. -/
 def onto (q : Modules.Program) (sc : NameScope) : NameScope := { sc with p := q }
 
+theorem flatMap_map_ext {α β γ : Type} (f : α → β) (g : β → List γ) (g' : α → List γ) (l : List α)
+    (h : ∀ x ∈ l, g (f x) = g' x) : (l.map f).flatMap g = l.flatMap g' := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.map_cons, List.flatMap_cons]
+    rw [h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
+
 section Fields
 variable (q : Modules.Program) (sc : NameScope)
 theorem onto_pr : (onto q sc).pr = sc.pr := rfl
@@ -769,13 +777,5 @@ theorem scopes_position (fmt : SourceFormat p) {n : ModId} {f : FileId} {d : Dec
       (home_map (fun _ _ _ e => position_program N [] _ j e))
   rw [← sa, ← sb]
   exact core
-
-theorem flatMap_map_ext {α β γ : Type} (f : α → β) (g : β → List γ) (g' : α → List γ) (l : List α)
-    (h : ∀ x ∈ l, g (f x) = g' x) : (l.map f).flatMap g = l.flatMap g' := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.map_cons, List.flatMap_cons]
-    rw [h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
 end Kernel.L3.ModuleInput

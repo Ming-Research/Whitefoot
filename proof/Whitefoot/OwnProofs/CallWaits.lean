@@ -277,7 +277,7 @@ private theorem Realized.StepFrom.resumeAlong {fn j k : Nat} {b : Body Ty}
   obtain ⟨u, ho, hu, tr⟩ := h.1.edgeStates hb hn ha he hed
   have row := hrow C P Ty R m s st f fn j b node a o store evs (.call entry args dests resume)
     h.1 (h.running hp hm hs) hfn hb hn hnt ha ho hag
-    (Realized.shares_of_running h.2.2.2.2.1 (h.running hp hm hs) hfn hb ha) h.2.2.2.2.2 hr
+    (Realized.shares_of_running h.2.2.2.2.1 (h.running hp hm hs) hfn hb ha) h.2.2.2.2.2.1 hr
   simp only [Control.pendingDest, Control.releasedPlaces] at row
   refine ⟨u, ho, hu, tr, ?_⟩
   rw [h.strandId]
@@ -740,7 +740,7 @@ def Realized.StepFrom.callContext (h : R.StepFrom m s st m')
       point := hfn, body := hb, atNode := hn, ordinary, state := ha,
       out := ho, result := hr, agrees := entryAgrees,
       shared := Realized.shares_of_running h.2.2.2.2.1 (h.running hp hm hs) hfn hb ha
-      history := h.2.2.2.2.2 }
+      history := h.2.2.2.2.2.1 }
 
 section
 
@@ -1357,7 +1357,7 @@ inductive FirstOperand (d : RowContext C P Ty) (before : Store) : Ev Ty → Prop
 boundary, even if the node has already written other roots. -/
 private theorem RowContext.constantsBefore (cut : d.boundary d.node.evs.dropLast before prior)
     {b : Body Ty} (member : b ∈ d.R.prog) : constantsHeld d.R.tc [b] before = true := by
-  have hc := constantsHeld_reached d.reached.2.2.2 d.reached.2.2.1
+  have hc := constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1
   have body := List.all_eq_true.mp hc b member
   obtain ⟨row, _, rest⟩ := cut.2.2
   have suffix := ConstantsKept.execRow_consts d.st.reach row rest
@@ -2122,8 +2122,8 @@ private theorem consumed_place {q : RPlace Ty} (callee : e.callee = some (fa, ws
   have operand : Leaf.use q .move ∈ ownOperands (callActuals e) :=
     List.mem_filterMap.mpr ⟨_, member, rfl⟩
   cases e with
-  | call => exact RowShares.operand_place (m := .move) operand
-  | update => exact RowShares.operand_place (m := .move) operand
+  | call => exact RowShares.operand_place (mode := .move) operand
+  | update => exact RowShares.operand_place (mode := .move) operand
   | _ => simp [Ev.callee] at callee
 
 /-- The call compared each key set a reference argument depends on with

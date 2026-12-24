@@ -327,7 +327,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (ctl : d.ctl = .start entry args dest n walk) : d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
   have live := d.running.2.1
-  have next := next_reached h
+  have next := h.next_reached
   obtain ⟨fa, cb, given⟩ := start_args d ctl
   obtain ⟨S, X, mc, e, eq, strands, ⟨sid, spend, smode, sframes⟩, ⟨xid, xpend, xframes⟩, stored, new, grows,
     kinds⟩ := start_machine d h frames ctl

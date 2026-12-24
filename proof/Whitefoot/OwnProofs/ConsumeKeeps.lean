@@ -2047,7 +2047,7 @@ theorem ConsumeKeeps.object_unheld {C P Ty : Type} [Code C P] [DecidableEq Ty] (
       (⟨ObjKind.root .shared o, []⟩ : Place) walk .shared o (by rw [hp]; exact List.mem_cons_self) rfl
     obtain ⟨b, hb, hdead⟩ := hended
     obtain ⟨ob, hob, hlive⟩ :=
-      statementObjectsLive_of_realizes hreach.1 m hreach.2.2.1 st' (List.mem_of_find?_eq_some hst') o (Or.inl hh)
+      hreach.statementsLive st' (List.mem_of_find?_eq_some hst') o (Or.inl hh)
     rw [hb] at hob
     have := Option.some.inj hob
     subst this
