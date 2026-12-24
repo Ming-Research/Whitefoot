@@ -815,7 +815,13 @@ impl<'c> Walk<'c> {
                     self.stop(record, Unsupported::RangeClause);
                     return Ok(());
                 };
-                let payload = payloads::payload(self, state, point, &formed, &judged)?;
+                let mut payload = payloads::payload(self, state, point, &formed, &judged)?;
+                if let Some(payload) = &mut payload
+                    && payload.disposition == payloads::Disposition::Unproved
+                    && let Some(repair) = payloads::joined_lengths(self, state, derivation, point, &formed)?
+                {
+                    payload.repairs = vec![repair];
+                }
                 let outcome = judged.outcome;
                 let contradictory = self.vacuous(state, derivation, point, &outcome)?;
                 if let Some(guarded) = formed.guarded {
