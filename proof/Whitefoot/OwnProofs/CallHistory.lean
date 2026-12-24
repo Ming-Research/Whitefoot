@@ -1057,7 +1057,8 @@ private theorem start_lent (reach : R.Reached (Machine.start R.code)) :
     cases root : x.root with
     | binding a y =>
       rw [root] at admits
-      obtain ⟨rfl, mem⟩ : a = ([], 0) ∧ y ∈ (Code.entryStart (P := P) R.code).caller.map (·.1) := admits
+      obtain ⟨rfl, mem⟩ : a = ([], 0) ∧
+          y ∈ (Code.entryStart (P := P) R.code).caller.map (fun z : String × Owned => z.1) := admits
       refine ⟨EntryStart.act_fst _, y, root, rfl, fun none_ => ?_⟩
       rw [none_] at mem
       simp at mem

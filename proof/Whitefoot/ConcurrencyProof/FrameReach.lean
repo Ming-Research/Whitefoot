@@ -2863,10 +2863,10 @@ theorem Refs.start : Refs c env (Machine.start c : Machine P) := by
     obtain ⟨x, e, _, admits⟩ := Machine.start_selects (EntryStart.mem_of_lookup found) hp
     refine ⟨x, e, fun d i hd => ?_⟩
     rw [hd] at admits
-    obtain ⟨rfl, mem⟩ : d = ([], 0) ∧ i ∈ (Code.entryStart c).caller.map (·.1) := admits
+    obtain ⟨rfl, mem⟩ : d = ([], 0) ∧ i ∈ (Code.entryStart c).caller.map (fun z : String × Owned => z.1) := admits
     refine ⟨rfl, fun none' => ?_⟩
     rw [none'] at mem
-    cases mem
+    simp at mem
   have one : ∀ y ∈ (Machine.start c : Machine P).strands,
       y = { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart c).act, origin := [] }] } :=
     fun y hy => List.mem_singleton.mp hy
