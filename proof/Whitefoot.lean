@@ -963,9 +963,11 @@ import Whitefoot.Attempts
 import Whitefoot.StopStatements
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.TransferArguments
+import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
+import Whitefoot.OwnProofs.RowStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
