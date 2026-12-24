@@ -561,7 +561,10 @@ theorem hostStep (ok : produceStep (env.below (L + 1)) n x.id = some n')
     rw [← eq]
     exact h.admits (places q hq))).lower made
   have modes : ∀ mode, ({ y with mode } : Strand P).bare = ({ x with mode } : Strand P).bare := fun _ => alike bare
-  refine ⟨_, ?_, (like.setStrand (modes _) rfl h.kept).commit _⟩
+  have done := (like.setStrand
+    (modes (.host k dest ws next (some ((env.below (L + 1)).inputs.hostOutcome x.origin k)))) rfl h.kept).commit
+      [.host]
+  refine ⟨_, ?_, done⟩
   have allowed' : (!y.completed && stepInTurn (env.below L) m x.id [.host]) = true := by
     rw [completedSame bare, turn]
     exact allowed

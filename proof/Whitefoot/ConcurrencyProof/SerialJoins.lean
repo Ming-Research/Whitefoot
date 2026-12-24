@@ -106,10 +106,42 @@ def Entered (c : C) (env : Env) (u u' : Machine P) (x X : Strand P) : Prop :=
             X.reach = x.reach ∧ Ascending ids ∧
             ∀ i ∈ ids, u.strand? i = none ∧ ∃ w, u'.strand? i = some w ∧ w.member = true))
 
-/-- A strand's own step keeps the binding its result goes to, and leaves it
-at a join only as `Entered` says. -/
-theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : u.strand? s = some x)
-    (now : u'.strand? s = some X) : X.resultTo = x.resultTo ∧ Entered c env u u' x X := by
+theorem emit_end (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).ended = m.ended := by
+  unfold Machine.emit
+  split <;> rfl
+
+/-- A last return either ends the execution or leaves its strand a record that
+counts the step. -/
+theorem ret_counted {m₁ m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {r : List Owned}
+    {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m₁ st f callers (.ret r) accs eff = .next m₂ e) :
+    m₂.ended ≠ none ∨ ∃ Y : Strand P, m₂.strands = setL m₁.strands Y ∧ Y.id = st.id ∧
+      Y.resultTo = st.resultTo ∧ Y.steps = st.steps ∧ Y.mode = st.mode := by
+  cases callers with
+  | nil =>
+    simp only [applyControl] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h
+         left
+         rw [emit_end]
+         simp
+         done)
+      | (rename_i hw
+         have same := lifecycleWrite_strands hw
+         cases h
+         exact .inr ⟨_, by rw [Strands.setStrand_strands, same], rfl, rfl, rfl, rfl⟩)
+      | (cases h
+         exact .inr ⟨_, by rw [Strands.setStrand_strands, Machine.lastReturn_strands], rfl, rfl, rfl, rfl⟩)
+  | cons g rest =>
+    exact .inr ⟨_, (ReplayEffects.ret_cons h rfl).2.1, rfl, rfl, rfl, rfl⟩
+
+/-- A strand's own step keeps the binding its result goes to, leaves it at a
+join only as `Entered` says, and is counted unless it ends the execution. -/
+theorem own_counted (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : u.strand? s = some x)
+    (now : u'.strand? s = some X) :
+    X.resultTo = x.resultTo ∧ Entered c env u u' x X ∧ (u'.ended ≠ none ∨ X.steps = x.steps + 1) := by
   have hid : x.id = s := ReplaySteps.foundId look
   obtain ⟨m₂, e, raw⟩ := stepBy_next step
   have done := ReplaySteps.commitOf step raw
@@ -129,24 +161,26 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
       exact Strands.strandAt_setL_self hL (hid.trans hY.symm)
     exact Option.some.inj (now'.symm.trans h)
   have quiet : ∀ (L : List (Strand P)) (Y : Strand P), m₂.strands = setL L Y → strandAt L s = some x →
-      Y.id = s → Y.resultTo = x.resultTo → (∀ i d p, Y.mode ≠ .joining i d p) →
-      X.resultTo = x.resultTo ∧ Entered c env u u' x X := by
+      Y.id = s → (Y.resultTo = x.resultTo ∧ Y.steps = x.steps + 1) → (∀ i d p, Y.mode ≠ .joining i d p) →
+      X.resultTo = x.resultTo ∧ Entered c env u u' x X ∧ (u'.ended ≠ none ∨ X.steps = x.steps + 1) := by
     intro L Y hs hL hY hr hm
     rw [sets L Y hs hL hY]
-    exact ⟨hr, fun i d p h => absurd h (hm i d p)⟩
-  have goes : ∀ (st : Strand P) (p : P), (st.goto p).resultTo = st.resultTo := by
+    exact ⟨hr.1, fun i d p h => absurd h (hm i d p), .inr hr.2⟩
+  have goes : ∀ (st : Strand P) (p : P), (st.goto p).resultTo = st.resultTo ∧ (st.goto p).steps = st.steps := by
     intro st p
     unfold Strand.goto
-    split <;> rfl
+    split <;> exact ⟨rfl, rfl⟩
   cases hp : x.pending with
   | cons p rest =>
     rw [stepStrand_pending hend look active room hp] at raw
     have owed : p :: rest ≠ [] := by simp
     rcases ReplaySteps.pending_strands raw with ⟨pend, _, _, hs⟩ | ⟨act, _, hs⟩
     · have h := sets _ _ hs look hid
-      exact ⟨(congrArg Strand.resultTo h :), fun _ _ _ _ => .inl ⟨by rw [hp]; exact owed, (congrArg Strand.mode h :)⟩⟩
+      exact ⟨(congrArg Strand.resultTo h :), fun _ _ _ _ => .inl ⟨by rw [hp]; exact owed, (congrArg Strand.mode h :)⟩,
+        .inr (congrArg Strand.steps h :)⟩
     · have h := sets _ _ hs look hid
-      exact ⟨(congrArg Strand.resultTo h :), fun _ _ _ _ => .inl ⟨by rw [hp]; exact owed, (congrArg Strand.mode h :)⟩⟩
+      exact ⟨(congrArg Strand.resultTo h :), fun _ _ _ _ => .inl ⟨by rw [hp]; exact owed, (congrArg Strand.mode h :)⟩,
+        .inr (congrArg Strand.steps h :)⟩
   | nil =>
     cases hm : x.mode with
     | joining ids cells next =>
@@ -163,7 +197,7 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
       split at raw
       · split at raw
         · cases raw
-          exact quiet _ _ (Strands.setStrand_strands _ _) (by rw [Machine.emit_strands]; exact look) hid rfl
+          exact quiet _ _ (Strands.setStrand_strands _ _) (by rw [Machine.emit_strands]; exact look) hid ⟨rfl, rfl⟩
             (fun _ _ _ => by simp)
         · cases raw
       · split at raw
@@ -176,7 +210,7 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
               (fun _ _ _ => by rw [HeldLive.goto_mode]; simp)
           · split at raw
             · cases raw
-              exact quiet _ _ (Strands.setStrand_strands _ _) look hid rfl (fun _ _ _ => by simp)
+              exact quiet _ _ (Strands.setStrand_strands _ _) look hid ⟨rfl, rfl⟩ (fun _ _ _ => by simp)
             · cases raw
     | run =>
       have still : ∀ i d p, x.mode ≠ .joining i d p := fun _ _ _ => by rw [hm]; simp
@@ -198,30 +232,36 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
           have here : strandAt M.strands s = some x := by
             rw [hMs]
             exact look
-          have stay : m₂.strands = M.strands → X.resultTo = x.resultTo ∧ Entered c env u u' x X := by
-            intro hs
+          have stay : m₂.strands = M.strands → m₂.ended ≠ none → X.resultTo = x.resultTo ∧
+              Entered c env u u' x X ∧ (u'.ended ≠ none ∨ X.steps = x.steps + 1) := by
+            intro hs last
             have h : strandAt m₂.strands s = some x := by
               rw [hs]
               exact here
             have eq : X = x := Option.some.inj (now'.symm.trans h)
             rw [eq]
-            exact ⟨rfl, fun i d p h => absurd h (still i d p)⟩
+            exact ⟨rfl, fun i d p h => absurd h (still i d p), .inl (by rw [done]; exact last)⟩
           cases ctl with
-          | goto p => exact quiet _ _ (Strands.goto_strands raw) here hid rfl still
-          | call entry args dests resume => exact quiet _ _ (Strands.call_strands raw) here hid rfl still
+          | goto p => exact quiet _ _ (Strands.goto_strands raw) here hid ⟨rfl, rfl⟩ still
+          | call entry args dests resume => exact quiet _ _ (Strands.call_strands raw) here hid ⟨rfl, rfl⟩ still
           | ret results =>
-            rcases Strands.ret_strands raw with hs | ⟨_, _, _, hs⟩ | ⟨_, _, _, hs⟩ | ⟨_, _, _, hs⟩
-            · exact stay hs
-            · exact quiet _ _ hs here hid rfl still
-            · exact quiet _ _ hs here hid rfl still
-            · exact quiet _ _ hs here hid rfl still
-          | tail entry args rel => exact quiet _ _ (ReplaySteps.tail_strands raw) here hid rfl still
+            rcases ret_counted raw with last | ⟨Y, hs, id, result, steps, mode⟩
+            · rcases Strands.ret_strands raw with hs | ⟨_, _, _, hs⟩ | ⟨_, _, _, hs⟩ | ⟨_, _, _, hs⟩
+              · exact stay hs last
+              · exact quiet _ _ hs here hid ⟨rfl, rfl⟩ still
+              · exact quiet _ _ hs here hid ⟨rfl, rfl⟩ still
+              · exact quiet _ _ hs here hid ⟨rfl, rfl⟩ still
+            · exact quiet _ Y hs here (id.trans hid) ⟨result, steps⟩ fun i d p => by
+                rw [mode]
+                exact still i d p
+          | tail entry args rel => exact quiet _ _ (ReplaySteps.tail_strands raw) here hid ⟨rfl, rfl⟩ still
           | start entry args dest p walk =>
             obtain ⟨S, hs, _⟩ := Strands.start_strands raw
-            exact quiet _ _ hs (Strands.strandAt_append_some here) hid rfl still
+            exact quiet _ _ hs (Strands.strandAt_append_some here) hid ⟨rfl, rfl⟩ still
           | join p =>
             have h := sets _ _ (Strands.join_strands raw) here hid
-            refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_⟩
+            refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_,
+              .inr (congrArg Strand.steps h :)⟩
             rw [h] at mode
             obtain ⟨sameIds, none, _⟩ := Mode.joining.inj mode
             exact ⟨hm, hp, (congrArg Strand.pending h).trans hp,
@@ -230,7 +270,8 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
           | joinOne dest p =>
             obtain ⟨i, y, child, _, _, hs⟩ := Strands.joinOne_strands raw
             have h := sets _ _ hs here hid
-            refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_⟩
+            refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_,
+              .inr (congrArg Strand.steps h :)⟩
             rw [h] at mode
             obtain ⟨sameIds, none, _⟩ := Mode.joining.inj mode
             exact ⟨hm, hp, (congrArg Strand.pending h).trans hp,
@@ -250,7 +291,8 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
                     unfold Machine.strand?
                     rw [Strands.setCounts_strands]
                     exact here)) hid
-                refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_⟩
+                refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_,
+              .inr (congrArg Strand.steps h :)⟩
                 rw [h] at mode
                 obtain ⟨sameIds, sameCells, sameNext⟩ := Mode.joining.inj mode
                 subst sameCells sameNext
@@ -269,39 +311,47 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
                 rw [eq, hid, look] at none
                 cases none
               · contradiction
-            · exact quiet _ _ (ReplaySteps.inOrder_strands (Bool.eq_false_iff.mpr chosen) raw) here hid rfl still
+            · exact quiet _ _ (ReplaySteps.inOrder_strands (Bool.eq_false_iff.mpr chosen) raw) here hid ⟨rfl, rfl⟩ still
           | create kind walk value dest p =>
-            exact quiet _ _ (Strands.ctlCreate_strands raw) here hid rfl still
-          | share o dest p => exact quiet _ _ (Strands.ctlShare_strands raw) here hid rfl still
+            exact quiet _ _ (Strands.ctlCreate_strands raw) here hid ⟨rfl, rfl⟩ still
+          | share o dest p => exact quiet _ _ (Strands.ctlShare_strands raw) here hid ⟨rfl, rfl⟩ still
           | close handle dest p =>
             obtain ⟨_, _, _, hs⟩ := ReplaySteps.close_strands raw
-            exact quiet _ _ hs here hid rfl still
+            exact quiet _ _ hs here hid ⟨rfl, rfl⟩ still
           | scopeExit ends rel p =>
-            exact quiet _ _ (ReplaySteps.scopeExit_exact raw) here hid rfl still
+            exact quiet _ _ (ReplaySteps.scopeExit_exact raw) here hid ⟨rfl, rfl⟩ still
           | atomicBegin o hd p =>
-            exact quiet _ _ (Strands.ctlAtomicBegin_strands raw).2 here hid rfl (fun _ _ _ => by simp)
+            exact quiet _ _ (Strands.ctlAtomicBegin_strands raw).2 here hid ⟨rfl, rfl⟩ (fun _ _ _ => by simp)
           | atomicEnd p =>
             obtain ⟨_, _, _, hs⟩ := ReplaySteps.atomicEnd_pend raw
-            exact quiet _ _ hs here hid rfl still
+            exact quiet _ _ hs here hid ⟨rfl, rfl⟩ still
           | host fn args waits dest writes p =>
             cases hw : waits
-            · exact quiet _ _ (ReplaySteps.hostNow_strands hw raw) here hid rfl still
+            · exact quiet _ _ (ReplaySteps.hostNow_strands hw raw) here hid ⟨rfl, rfl⟩ still
             · subst hw
               simp only [applyControl, ↓reduceIte] at raw
               split at raw
               · cases raw
               · cases raw
                 exact quiet _ _ (Strands.setStrand_strands _ _)
-                  (by rw [Machine.emit_strands, Strands.setCounts_strands]; exact here) hid rfl
+                  (by rw [Machine.emit_strands, Strands.setCounts_strands]; exact here) hid ⟨rfl, rfl⟩
                   (fun _ _ _ => by simp)
-          | input dest p => exact quiet _ _ (ReplaySteps.input_strands raw) here hid rfl still
+          | input dest p => exact quiet _ _ (ReplaySteps.input_strands raw) here hid ⟨rfl, rfl⟩ still
           | endExecution fn args status =>
-            apply stay
             simp only [applyControl] at raw
             split at raw
             · cases raw
             · cases raw
-              simp only [Strands.setCounts_strands, Machine.emit_strands]
+              refine stay (by simp only [Strands.setCounts_strands, Machine.emit_strands]) ?_
+              rw [show (Machine.setCounts _ _ _).ended = _ from rfl, emit_end]
+              simp
+
+/-- A strand's own step keeps the binding its result goes to, and leaves it
+at a join only as `Entered` says. -/
+theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : u.strand? s = some x)
+    (now : u'.strand? s = some X) : X.resultTo = x.resultTo ∧ Entered c env u u' x X :=
+  have all := own_counted inv step look now
+  ⟨all.1, all.2.1⟩
 
 /-- The host's production leaves its strand at the host call, and keeps its
 frames and the binding its result goes to. -/
