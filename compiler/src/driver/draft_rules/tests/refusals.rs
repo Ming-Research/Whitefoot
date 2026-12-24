@@ -587,3 +587,11 @@ fn probe(x: u64) -> result: unit pure {
     assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
     assert_eq!(cited, "x / n", "{failure}");
 }
+
+/// [MSR-1, OP-17] a placement adds one element and not one page: with one
+/// element on one page, a second on it leaves `pages.len` 1.
+#[test]
+fn a_placement_does_not_add_a_page() {
+    let items = "fn probe(p: &Paged<u64>) -> result: unit writes(p) contract {\n  requires p^.len == 1_u64;\n  requires p^.pages.len == 1_u64;\n  requires p^.len < p^.cap;\n} {\n  place_back(window: p, value: 1_u64);\n  at_least_u(value: p^.pages.len, floor: 2_u64);\n  return unit;\n}\n";
+    assert_refused(&[("two pages after two elements", items.to_owned())]);
+}
