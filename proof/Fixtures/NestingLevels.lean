@@ -263,6 +263,38 @@ def emptySite : Script := ⟨[
   [ fun _ => .finish (.ret []) ]
 ]⟩
 
+/-- A context that accumulates two members' values into a binding of its own. -/
+def addingContext (body : Nat) : List (ActId → Row Pt) :=
+  [ fun a => .write (v a "C") (.owned (u8 7)) (.finish (.goto (body, 1))),
+    fun a => .finish (.overlap [((3, 0), [("c", .ref (v a "C"))]), ((3, 0), [("c", .ref (v a "C"))])]
+      [{ cell := v a "C", family := addFamily }] (body, 2)),
+    fun _ => .finish (.ret []) ]
+
+/-- One member of `addingContext`. -/
+def addingMember : List (ActId → Row Pt) :=
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref cp _ => .read cp fun w =>
+        match w with
+        | .owned x => .write cp (.owned (addCodes x (u8 3))) (.finish (.ret []))
+        | _ => .outside "not a value"
+      | _ => .outside "not a reference" ]
+
+/-- Two contexts that each reach a site, so one launches while the other's
+site is open. -/
+def twoSites : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)), fun _ => .finish (.start (1, 0) [] none (0, 2)),
+    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret []) ],
+  addingContext 1, [], addingMember ]⟩
+
+/-- A site of the root and one of a context, at two levels of nesting: each
+is reached while the other is open. -/
+def siteBesideContext : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
+    fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (0, 2)),
+    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret []) ],
+  addingContext 1, [ fun _ => .finish (.ret []) ], addingMember ]⟩
+
 /-! ## The parts on the scripts
 
 Each guard walks both sides of one script between two adjacent levels. The
@@ -297,6 +329,11 @@ each pair of every script. -/
 #guard partsHold CleanupTransfer.cutBeforeJoin takeAll 0 [.rows, .calls, .launch, .others]
 #guard partsHold hostBetween takeAll 0 [.rows, .calls, .launch, .join, .others]
 #guard partsHold MemberOrigins.outsideProduction MemberOrigins.valueWrite 0 [.rows, .calls, .launch, .join, .others]
+-- A launch while a differing site of another context is open: at that level, and
+-- at the level below, whose sites both sides take.
+#guard partsHold twoSites takeAll 1 [.rows, .calls, .launch, .join, .others]
+#guard partsHold siteBesideContext takeAll 1 [.rows, .calls, .launch, .join, .others]
+#guard partsHold siteBesideContext takeAll 0 [.rows, .calls, .launch, .join, .others]
 -- The first member never returns, so no join is taken.
 #guard partsHold stuckMember takeAll 0 [.rows, .launch]
 -- The walk refuses the member that names its copy and the member whose steps
