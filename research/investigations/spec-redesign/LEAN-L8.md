@@ -4143,6 +4143,7 @@ joins, aliases and parts a second time, and the two could disagree. Part L4's
 analysis reads another description of the program, and nothing yet shows that
 the two descriptions agree. The places below a known prefix cannot be listed,
 since a recursive type has no greatest depth, so the header keeps the prefix.
+What a write changes below it is found in the entering value, which is finite.
 
 The rounds derive nothing from a state's facts, so they may keep a join input
 that the final states leave out as contradictory. The settled summary then
@@ -4160,10 +4161,29 @@ listed at the header with the places the reference has where that statement
 stands (`HeaderLoc.changed`), and not with those the header gives the holder,
 which the iteration may have rebound before the write and bound back after it.
 Below a run the change is of the elements at any subscript and keeps the
-fields below them apart. Below a cover it is of the whole known prefix, even
-where the written part is a known field: STATE-5 would change only the places
-that field may have below the prefix. The header then gives a value of its
-own to more places than STATE-5 names, never to fewer.
+fields below them apart. Below a cover it keeps the three parts STATE-5
+compares: the known prefix, an unknown tail that may be any path, and the
+steps the write or the reference adds after the tail (`ChangedPlace.above`
+and `ChangedPlace.path`). A holder's own description at a header ends at its
+tail [REF-1], so steps are added only by references formed from it and by the
+written place.
+
+The overlay reads such a place in the entering value. It walks from the
+prefix to every value below it (`valuesBelow`), by the fields and payload
+fields `partSteps` lists for each type and by every slot, and takes the
+written part below each. The walk is over the value and not over the type, so
+it has no depth limit. `StateLaws` asks that `partSteps` lists every field and
+payload field, since an omitted one would hide a changed part.
+`ChangedPlaceCoversTail` states that no path the tail may stand for is missed.
+
+A payload step in a changed place names a part only where the value holds the
+step's variant, for a known place and below a tail alike: a write through one
+variant leaves what is read through another variant unchanged. The value holds
+the written variant when the write is made, and a change of the variant is a
+write of the whole enum, a changed place of its own. The draft does not state
+this reading yet. OWN-7 calls the payloads of two variants overlapping, and
+STATE-3 says what a read after a write gives only at or below the written
+place, above it, or disjoint from it.
 
 `Arrive.passes` gives the header an edge passes, the state that enters its
 loop and the state the edge brings there, each a point with its acts.

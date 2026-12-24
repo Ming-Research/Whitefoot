@@ -183,6 +183,10 @@ HeaderInvariantsCovered L8 proved headerInvariantsCovered
 HeaderVersionReads L8 proved headerVersionReads
 ChangedPlaceCoversRow L8 proved changedPlaceCoversRow
 
+# #1908 StateProof/Header/Places.lean: what the changed place of a write below an
+# unknown tail covers
+ChangedPlaceCoversTail L8 proved changedPlaceCoversTail
+
 # #1745 StateProof/Header/Binder.lean
 HeaderBinderCovered L8 proved headerBinderCovered
 
