@@ -562,22 +562,17 @@ def readAndClose : Script := ownObject .frozen
       .finish (.close (v a "h") (v a "x") (1, 2))),
     fun _ => .finish (.ret []) ]
 
-#eval ([("frozen", releaseOwn .frozen), ("word", releaseOwn .word), ("shared", releaseOwn .shared), ("close", readAndClose)].map
-  fun (nm, c) => (nm, [takeAll, takeAll.inOrder].map fun env =>
-    let S := oneSite [{ accesses := [{ use := .read, place := none }] }, { accesses := [] }]
-    let N := oneSite CleanupTransfer.noAccess
-    let ms := machinesOf c env
-    ([ms.all (sitesAtChoice env pathJudges S c), ms.all (sitesAtChoice env pathJudges N c), ms.all (rowsStayLocalAt c env),
-      ms.all handlesCountedAt, ms.all (cellsHoldAt c), firstFramesHold N c env, neverStuck c env,
-      ((explore c env 80 (Machine.start c)).map fun (l : List (Machine Pt)) => !l.isEmpty && l.all (coveredInB N)) == some true], ms.length)))
-#eval [releaseOwn .frozen, releaseOwn .word, releaseOwn .shared, readAndClose].map fun c =>
-  match sharedReport c takeAll 0 with | .ok l => reprStr l | .error e => e
 #guard [ObjKind.frozen, .word, .shared].all fun kind =>
   choiceHoldsB pathJudges (oneSite CleanupTransfer.noAccess) (releaseOwn kind) takeAll &&
     sharedHolds (releaseOwn kind) takeAll 0 [.afterRelease, .ahead, .cleanup, .afterCleanup]
--- The view reads a place it does not name: the object is the member's own.
-#guard choiceHoldsB pathJudges (oneSite [{ accesses := [{ use := .read, place := none }] }, { accesses := [] }])
-  readAndClose takeAll
+-- A row that closes a handle waits, and a member that may wait has no
+-- permission. So no view admits this script. It still decides the statement,
+-- whose premises hold here except for the views.
+#guard [false, true].all fun waits =>
+  !choiceHoldsB pathJudges
+    (oneSite [{ accesses := [{ use := .read, place := none }], mayWait := waits }, { accesses := [] }])
+    readAndClose takeAll
+#guard neverStuck readAndClose takeAll && neverStuck readAndClose {}
 #guard sharedHolds readAndClose takeAll 0 [.row, .afterRow, .ahead, .afterCleanup]
 -- The run is compared where the member's row left it. After its cleanup the
 -- object's root is empty, and below it is not.
