@@ -931,7 +931,7 @@ fn called_reads(
                 },
             )),
             Ok(None) => {}
-            Err(unsupported) => walk.sources.unformed.push(unsupported),
+            Err(unsupported) => walk.open(binder.at(), unsupported),
         }
     }
     Ok(goals)
@@ -1213,7 +1213,7 @@ pub(crate) fn launch(
     if call.formal_effects.is_some() {
         // A function-kind formal's contract is the formal's, which the
         // contract table does not hold.
-        walk.sources.unformed.push(Unsupported::FormalContract);
+        walk.open(point, Unsupported::FormalContract);
         crate::semantic::kernel::invariant::boundary::unjudged(walk, point, &Unsupported::FormalContract);
         return Ok(());
     }
@@ -1256,12 +1256,12 @@ pub(crate) fn launch(
                     walk.draft(state, derivation, point, kind, read)?;
                 }
             }
-            Err(unsupported) => walk.sources.unformed.push(unsupported),
+            Err(unsupported) => walk.open(point, unsupported),
         }
     }
     // A requirement is no fact. In an iteration judged alone one that cannot
     // be judged matters only to what the call ensures, which [`deliver`]
-    // decides [PAR-1].
+    // decides, and to the iteration's own obligations [PAR-1].
     if walk.context.alone.is_some() {
         walk.sources.unformed.truncate(listed);
     }
@@ -1713,7 +1713,7 @@ pub(crate) fn unrecorded_exits(
                     };
                     walk.draft(state, derivation, end, kind, formed)?;
                 }
-                Err(unsupported) => walk.sources.unformed.push(unsupported),
+                Err(unsupported) => walk.open(end, unsupported),
             }
         }
     }

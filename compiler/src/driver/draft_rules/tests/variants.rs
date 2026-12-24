@@ -2,8 +2,8 @@
 //! and constructed variants of values that joins, loops, result lists,
 //! fields and elements give, judged under the draft's rules by the new
 //! checker. A refused case names an input at which its relation is false; an
-//! accepted case is one the draft derives with at most one join between the
-//! value and the calls or constructions it came from [DER-1].
+//! accepted case is one the draft derives from the bounds each join records
+//! and at most one join's cases [STATE-4, DER-1].
 
 use super::refusals::{assert_refused, verdict_of};
 use super::{MAIN, judge, rejected};

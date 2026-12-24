@@ -480,7 +480,7 @@ fn judge(
                     answer_record(walk, &pending, held, &answer);
                 }
             }
-            Err(why) if records.is_empty() => walk.sources.unformed.push(why),
+            Err(why) if records.is_empty() => walk.open(point, why),
             Err(why) => {
                 for pending in records {
                     walk.stop(pending.record, why.clone());

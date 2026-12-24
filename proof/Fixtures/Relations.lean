@@ -1,4 +1,5 @@
 import Whitefoot.Contract
+import Whitefoot.StateSetting
 
 /-!
 # Probes of part L7's relation language
@@ -76,6 +77,12 @@ def tPayloadField : T → String → String → Option (Nat × T)
   | .insn, "Branch", "t" => some (0, u64)
   | .insn, "Branch", "c" => some (1, u64)
   | _, _, _ => none
+
+/-- The fields and payload fields, as declared, each with its type. -/
+def tPartSteps : T → List (SStep × T)
+  | .pair => [(.field "lo", u64), (.field "hi", u64), (.field "secret", u64)]
+  | .insn => [(.payload "Jump" "t", u64), (.payload "Branch" "t", u64), (.payload "Branch" "c", u64)]
+  | _ => []
 
 def tAccessible : T → String → Bool
   | .pair, "secret" => false

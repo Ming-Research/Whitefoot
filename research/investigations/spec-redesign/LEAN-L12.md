@@ -157,7 +157,7 @@ one exists.
 
 | Premise | Of | Part that gives it | On main |
 | --- | --- | --- | --- |
-| `CoveredIn` (`AccessCovered`, `OwnRoot`) | each program access in the trace, including consumption of a binding that holds a handle | L4 and L6 give the effect cover from L2's footprints (PAR-1). L1 identifies the separate release of the object itself (EXEC-2, EXEC-6, STOR-8). | `Machine.objectReleaseAt` checks the trace index and object record. EXEC-4 still compares that event. |
+| `CoveredIn` (`AccessCovered`, `OwnRoot`) | each program access of a taken member in the trace, including consumption of a binding that holds a handle | L4 and L6 give the effect cover from L2's footprints (PAR-1). L1 identifies the separate release of the object itself (EXEC-2, EXEC-6, STOR-8). | `Machine.objectReleaseAt` checks the trace index and object record. EXEC-4 still compares that event. |
 | `SitesFaithfulIn` (`wordCallsIn`, `Machine.privateWord`) | each launch and waiting step. At each prefix and for each enclosing member, the declared boundary reaches a one-word cell or the cell and every object through which it can be reached remain private to that member. | L2 supplies views (GRAM-13), L6 declared boundaries and L3 the type classification (PAR-1, PAR-2, TYPE-12). L1 gives the creating origin and begun statements (EXEC-2). L4 supplies the locations of retained handles, including those in object states (OWN-1, SHARE-1, SHARE-2, WAIT-3). | `Machine.handlesConfined` checks the set of enclosing objects. `SitesFaithfulIn.wordPrivate` applies `MemberSite.unbarred` to word reads and claims. |
 | `RowsStayLocalIn` (`RowSources`, `LocalTo`) | each executed row names places selected before that row. A word starts without handles. A claim leaves it unchanged or installs a value without handles or references. Inputs and both kinds of host result deliver values. | L4 supplies `rootSel` and location and reference facts (REF-1, REF-3, WAIT-3). L1 supplies values (EXEC-7, HOST-2). L2 and L3 supply the creation and claim rows for the opaque verdict (SHARE-3 and the appendix's DecisionCell operations). | a waiting host outcome is checked on delivery |
 | `Control.handleSelected` in `RowSources` | a share or the beginning of an atomic statement reads a handle for its target. The atomic target must be a live shared object with a positive count before the statement begins. | L2 gives the operand reads (GRAM-13, SHARE-2), L4 their selections (REF-1, SHARE-1) and L1 the target identity and count (EXEC-2). | applies to actual rows in every context and to isolated shares in `SoloRow` |
@@ -166,7 +166,8 @@ one exists.
 | `CellsLawfulIn` (`AccRow.Lawful` at a type, `Family.Holds`) | each site the execution at hand passes | L3 (OP-17) and L5 (the rows' values) | none |
 | `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, together | none |
 | `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
-| `¬ Race m.trace` (`TakenFaithful.raceFree`), for the pieces of the simulation | the trace of the execution at hand | this part, `ChapterTwelveRaceFree` | open |
+| `ChoiceFaithful` (`MemberFacts` at every machine of every execution under an `Env.Within` environment) | every execution that takes no more sites than the choice at hand, whatever its orders, with the views of each machine reached; only the statements that compare results take it | part L14, once its induction has excluded races for every permitted choice (`LEAN-L12-PROOF.md`, section 3) | none; the first overlap case has it (`overlapCaseChoiceFaithful`) |
+| `¬ Race m.trace` (`TakenFaithful.raceFree`), for pieces 2 and 3 of the simulation | the trace of the execution at hand | this part, `ChapterTwelveRaceFree` | open |
 | a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | SHARE-3, a guard reads a word again after a later claim | a premise of the statement; its companion, that the step writes no part of such a cell, names the cell since a claim is counted for the whole of it |
 | the object lives after the step, in `ReadOnlyNeverWrites` | the step at hand | EXEC-2, a statement counts as a handle until it completes | a premise of the statement |
 | `CellsAccumulate` | the code | L2, the construct table's dataflow (PAR-4) | none; it cannot be of the execution at hand: it compares two runs of one member from different starting values of the cell, which no one execution takes |
@@ -319,12 +320,16 @@ same environment, by one of the permitted choice with the same store, end and
 history. A member that does not return in order may be followed by later
 members when the site is taken, which write their own parts (`stuckMember`):
 PAR-1 promises the in-order values at the end of the members, and
-`NonCompletingIteration` states the other case. Each final execution
-of the permitted choice whose members completed is matched by one that
-overlaps nothing under a member-reordering of its environment
+`NonCompletingIteration` states the other case, as it does for an execution
+another strand ended before a taken site's join (`cutBeforeJoin`). Each final execution
+of the permitted choice that the host did not terminate, that is past the
+join of every taken site and that leaves no strand owing a step
+(`Machine.Settled`) is matched by one that overlaps nothing under a member-reordering of its environment
 (`MemberReordering`): the same host outcomes, input values, trusted base and
 release order, its orders differing only in the relative places of origins of
-different members of one taken site. That environment is needed because the
+different members of one taken site, except the order in which a frozen or
+word object's handles end, which is free (`nestedRelease`): another member may
+end the last one and so clean the object up. That environment is needed because the
 order of two members' host effects is itself an input, and the execution
 that overlaps nothing can follow only member order; the fixture `twoHosts`
 shows an environment under which only the taken choice ends.
@@ -339,23 +344,24 @@ when taken, so the two choices' histories would otherwise differ where the
 host observes nothing (`hostAccumulate`). Read on the taken execution, a pair
 of accumulations of one cell is no conflict, as PAR-1 counts it.
 
-## Two readings
+## One reading
 
-- PAR-1 line 5 and WAIT-3 line 2 say that a member or a starting call's
+- PAR-1 line 7 and WAIT-3 line 2 say that a member or a starting call's
   callee "may wait", which no rule defines. The model reads it as WAIT-1's
   declared kind: a member has no permission when it contains a waiting call
   or an atomic statement, and a starting call's callee is a waiting function.
   The conformance cases agree (`wait3-neg-callee-does-not-wait`).
-- PAR-2 line 5 says that after an iteration that does not reach its
-  continuation the overlapped execution has no observable, while HOST-1 line
-  3 lets an independent member produce host effects while an earlier one
-  never completes. The model reads PAR-2's observables as the state's, which
-  the join publishes and which a starter that never passes its join never
-  publishes, and host effects as HOST-1 orders them
-  (`NonCompletingIteration`: the same end and the same shared objects' states
-  as an in-order execution, and its history merged with `late` host effects of
-  the site's later members; `HostEffectsFollowSharedState` states the same
-  merge for every execution, final or not).
+
+## An iteration that does not complete
+
+PAR-2 line 6 gives the overlapped execution only the state-place observables
+the in-order one has before that point, and leaves the other iterations' host
+effects to HOST-1, whose line 3 lets an independent member produce them while
+an earlier one never completes. `NonCompletingIteration` states both: the same
+end and the same shared objects' states as an in-order execution, and its
+history merged with `late` host effects of the site's later members.
+`HostEffectsFollowSharedState` states the same merge for every execution,
+final or not.
 
 ## The lead block of "Overlap permission"
 

@@ -1086,6 +1086,12 @@ impl<'unit> Checker<'_, 'unit> {
                 contract_indices: entry.contract_indices.clone(),
                 argument: entry.argument,
                 key_set: entry.key_set,
+                declared: !entry.contract_read
+                    && !entry.key_set
+                    && signature
+                        .parameters
+                        .get(entry.argument)
+                        .is_some_and(|parameter| parameter.mode.is_reference()),
             };
             let pairs = OpenPairs {
                 site: self.types.declarations.tree.path(node)?.clone(),

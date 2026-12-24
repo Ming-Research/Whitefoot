@@ -12,6 +12,9 @@ use super::requirement_subscripts::{decided, decided_of, field};
 use super::{APART, MAIN, judge, span};
 use crate::semantic::ProofReceipts;
 use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::kernel::permission::recording::Recording;
+use crate::semantic::kernel::permission::report::lines;
+use crate::semantic::kernel::permission::{Resting, Verdict};
 use crate::{CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet, SourceInput};
 
 macro_rules! case {
@@ -251,6 +254,42 @@ fn an_invariant_s_computed_offset_is_judged_by_each_rule_set() {
         let failure = judge(&alone, RuleSet::Active).expect_err(&alone);
         let stops = failure.kind() == CompilationFailureKind::Unsupported;
         assert_eq!(stops, admitted, "{alone}{failure}");
+    }
+}
+
+/// [PAR-1] a call's nested requirement is an obligation of the iteration that
+/// makes the call. Where only the loop's `low`, which the iterations before
+/// established, gives it, the loop has no permission, and the report names
+/// the call; tested in the iteration, it leaves the loop its permission.
+#[test]
+fn a_nested_requirement_resting_on_the_iterations_before_denies_the_loop_its_permission() {
+    let source = |body: &str| {
+        let narrow = declared("narrow", "  requires a^[b^[i].len].len <= most;\n").replace("i: u64)", "i: u64, most: u64)");
+        let probe = format!(
+            "fn probe(count: u64, a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], seen: &[u64], out: &[u64]) -> r: u64 reads(a), reads(b), reads(seen), writes(out) contract {{\n  requires count <= seen^.len;\n  requires count <= out^.len;\n}} {{\n  if 0_u64 < b^.len {{\n    let at = b^[0_u64].len;\n    if at < a^.len {{\n      let size = a^[at].len;\n      for (\n        k in 0_u64..count,\n        invariant forall low(x in 0_u64..k): size <= seen^[x]\n      ) {{\n        if 0_u64 < k {{\n          let before = k - 1_u64;\n          let most = seen^[before];\n{body}        }}\n        let here = seen^[k];\n        if size > here {{\n          loop @spin {{\n            let idle = 0_u64;\n          }}\n        }}\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
+        );
+        program(&[&narrow, &probe])
+    };
+    let called = "          let v = narrow(a: a, b: b, i: 0_u64, most: most);\n          set out^[k] = v;\n";
+    let tested = "          if size <= most {\n            let v = narrow(a: a, b: b, i: 0_u64, most: most);\n            set out^[k] = v;\n          }\n";
+    for (body, granted) in [(called, false), (tested, true)] {
+        let source = source(body);
+        let recording = Recording::start();
+        let verdict = decided(&source);
+        assert!(verdict.is_ok(), "{source}{verdict:?}");
+        let mut functions = recording.finish().into_iter().filter(|group| group.old.is_some()).flat_map(|group| group.functions);
+        let record = functions.find(|record| record.function == "probe").expect("the new checker judges the loop");
+        let permissions = record.permissions.as_ref().unwrap_or_else(|failure| panic!("{}", failure.0));
+        let [counted] = permissions.loops.as_slice() else { panic!("{source}{permissions:?}") };
+        let as_expected = match &counted.verdict {
+            Verdict::Granted => granted,
+            Verdict::Rests(Resting::Obligation { at, what }) => {
+                let named = record.spell(at);
+                !granted && *what == "a requirement of a call" && named.contains("narrow(a: a") && !named.contains("for (")
+            }
+            _ => false,
+        };
+        assert!(as_expected, "{source}{}", lines(permissions, |node| record.spell(node)).join("\n"));
     }
 }
 
