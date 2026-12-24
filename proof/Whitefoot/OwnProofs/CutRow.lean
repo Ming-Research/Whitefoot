@@ -176,6 +176,7 @@ theorem below_owned {s : Store} {r : Root} {i : Nat} {path : Path} {v : Held}
     rfl
   · cases get
 
+omit [DecidableEq Ty] in
 private theorem visited {step : Sel → StepR Ty → Option Sel} {m : StepR Ty} {start : Option Sel} {sel : Sel}
     (l : List (StepR Ty)) (h : (l ++ [m]).foldl (fun acc a => acc.bind fun z => step z a) start = some sel) :
     ∃ z, step z m = some sel := by
@@ -483,7 +484,7 @@ theorem access_case (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.co
   have local_ := loc.at_
   have binds := nodeBinds_at (c := d.context) (post := p2) p1 0 d.input left.length typed1 typedx small
   rw [← count] at binds
-  have kinds := (d.access_at path move)
+  have kinds := (access_at d path move)
   refine ⟨fun kind => ?_, fun v w kind entry stores => ?_⟩
   · rcases binds_at (before := snap d) (accs := []) (n := 0) typedx small with ⟨y, _, _, writes, _⟩ | ⟨none_, _⟩
     · rw [at_] at writes
@@ -507,7 +508,7 @@ theorem access_case (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.co
       have store := snap_at path₁
       rw [count₁, here] at store
       cases store
-      obtain ⟨_, sa₁, index, matched, held, _⟩ := d.access_at path₁ move₁
+      obtain ⟨_, sa₁, index, matched, held, _⟩ := access_at d path₁ move₁
       rw [boundary_accesses split (by omega), count₁] at index
       have jth : (nodeAccesses d.context d.input (p1 ++ x :: p2))[
           0 + (nodeAccessesFrom d.context 0 d.input p1).length + j]? = some sa' := by
@@ -558,7 +559,7 @@ theorem clean_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.conte
           (RowEvent.accesses acc₁).length < (RowEvent.accesses acc₀).length → Clean d s₁ :=
         fun path₁ lt => ih _ (by omega) path₁ rfl (by omega)
       have lt : (RowEvent.accesses acc₀).length < (nodeAccesses d.context d.input pre).length := by omega
-      obtain ⟨plain, sa, index, matched, _, _, _, writes⟩ := d.access_at path move
+      obtain ⟨plain, sa, index, matched, _, _, _, writes⟩ := access_at d path move
       rw [boundary_accesses split lt] at index
       obtain ⟨_, case_⟩ := access_case split loc path move lt earlier index
       intro r own u root
@@ -614,7 +615,7 @@ theorem roots_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.conte
     intro le
     rw [RowEvent.accesses_append, move.one_access, List.length_append, List.length_singleton] at le ⊢
     have lt : (RowEvent.accesses acc₀).length < (nodeAccesses d.context d.input pre).length := by omega
-    obtain ⟨plain, sa, index, matched, _, _, _, writes⟩ := d.access_at path move
+    obtain ⟨plain, sa, index, matched, _, _, _, writes⟩ := access_at d path move
     rw [boundary_accesses split lt] at index
     obtain ⟨quiet, case_⟩ := access_case split loc path move lt
       (fun path₁ lt₁ => clean_at split loc _ path₁ rfl (by omega)) index
@@ -693,7 +694,8 @@ theorem logged_write (acc : List RowEvent) (a : Access) (p : Place) (v : Held) :
   have access := logged_access (d := d) acc a
   unfold RowEvent.ofWrite
   split
-  · refine .inr ⟨_, _, ?_⟩
+  · rename_i ts _ _
+    refine .inr ⟨ts, v.support, ?_⟩
     simp only [logged, List.map_append, List.map_cons, List.map_nil, Creation.append_more, Creation.append_cons,
       Creation.append_nil]
     rfl
@@ -755,6 +757,7 @@ structure Kept (d : RowPart C P Ty) (pre : List (Ev Ty)) (N : Nat) (s : Store) (
       some w ∧ w.leaves d.R.tc (leftAt (start'.storeBefore d.st.reach d.f.point d.m.store)
         (RowEvent.accesses acc) k) = true
 
+omit [DecidableEq Ty] in
 theorem stores_leaves {tc : TypeCells Ty} {w : Written Ty} {v : Held} (h : w.stores tc v = true) :
     w.leaves tc (some v) = true := by
   cases w with
@@ -786,13 +789,13 @@ theorem kept_before (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.co
     obtain ⟨v₁, tail, starts⟩ := move₁.starts
     rw [eq, starts, List.append_assoc, List.cons_append] at eq₁
     obtain ⟨rfl, rfl⟩ := split_same eq₁ count₁.symm
-    obtain ⟨_, sa₁, index, matched, held, _⟩ := d.access_at path₁ move₁
+    obtain ⟨_, sa₁, index, matched, held, _⟩ := access_at d path₁ move₁
     rw [boundary_accesses split (by omega), static] at index
     cases index
     exact ⟨s₁, (same _ (by omega)).trans (snap_at path₁), matched, held⟩
   · intro k sa small static kind
     obtain ⟨row₁, s₁, acc₁, a₁, added₁, next₁, t₁, rest, path₁, move₁, rfl, eq₁⟩ := cut_at path small
-    obtain ⟨_, sa₁, index, _, _, kinds, _, writes⟩ := d.access_at path₁ move₁
+    obtain ⟨_, sa₁, index, _, _, kinds, _, writes⟩ := access_at d path₁ move₁
     rw [boundary_accesses split (by omega), static] at index
     cases index
     obtain ⟨p, v, w, _, _, _, put, _, entry, stores⟩ := writes (kinds.trans kind)
@@ -821,7 +824,7 @@ theorem kept_step (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.cont
       Kept d pre N s acc start' s' acc') (row' : Row P) :
     ∃ start' s' acc', RowPrefix d.st.reach start' d.m.store row' s' acc' ∧
       Kept d pre N t (acc ++ added) start' s' acc' := by
-  obtain ⟨plain, sa, index, matched, _, kinds, marks, writes⟩ := d.access_at path move
+  obtain ⟨plain, sa, index, matched, _, kinds, marks, writes⟩ := access_at d path move
   rw [boundary_accesses split lt] at index
   obtain ⟨j, static⟩ := late _ _ from_ index
   have kind : a.kind = .write := by rw [kinds, static]

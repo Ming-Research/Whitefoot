@@ -54,6 +54,7 @@ attribute [local simp] unmarked_nil unmarked_cons unmarked_append unmarked_flatM
 
 variable [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 private theorem unmarked_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     Unmarked (resolveAccesses c st p) := by
   obtain ⟨d, ss, he⟩ : ∃ d ss, writtenSteps c p = (d, ss) := ⟨(writtenSteps c p).1, (writtenSteps c p).2, rfl⟩
@@ -133,6 +134,7 @@ theorem Found.right {n : Nat} {xs ys : List (SAccess Ty)} (h : Found before accs
   h (xs.length + j) sa (by rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]; exact hj)
     ty v (by rw [← Nat.add_assoc]; exact hv)
 
+omit [DecidableEq Ty] in
 theorem leaf_owned {n : Nat} {l : Leaf Ty} (h : Found before accs n (leafAccesses c st l)) {v : Held}
     (hv : leafValue c st before accs n l = some v) : v.targets = none := by
   cases l with
@@ -162,6 +164,7 @@ theorem leaves_owned : ∀ (ls : List (Leaf Ty)) (n : Nat), Found before accs n 
     · exact leaf_owned found.left h.symm
     · exact leaves_owned ls _ found.right v h
 
+omit [DecidableEq Ty] in
 /-- A source gives a reference only where an operand did. -/
 theorem source_owned {s : Src Ty} {vs : List (Option Held)} {w : Held} (gives : srcGives c.tc s vs w = true)
     (owned : ∀ v, some v ∈ vs → v.targets = none) : w.targets = none := by
@@ -180,6 +183,7 @@ theorem source_owned {s : Src Ty} {vs : List (Option Held)} {w : Held} (gives : 
     | owned v => rfl
     | _ => simp [srcGives] at gives
 
+omit [DecidableEq Ty] in
 /-- What an entry that names a value leaves is that value. -/
 theorem value_owned {x : Option Held} (owned : ∀ v, x = some v → v.targets = none) {v : Held}
     (left : (Written.value x : Written Ty).leaves c.tc (some v) = true) : v.targets = none := by
@@ -242,7 +246,7 @@ theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty} (plain : e.isTransf
   | assign p s =>
     simp only [evWrites, List.mem_append, List.mem_singleton] at mem
     have lead : ∃ rest, evAccesses c st k (.assign p s) = s.leaves.flatMap (leafAccesses c st) ++ rest :=
-      ⟨_, by simp only [evAccesses, List.append_assoc]⟩
+      by simp only [evAccesses, List.append_assoc]; exact ⟨_, rfl⟩
     rcases mem with mem | mem
     · cases judged : targetJudgment c (useLeaves c st s.leaves).1 p with
       | displaces =>
@@ -257,9 +261,9 @@ theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty} (plain : e.isTransf
           simp [evAccesses, judged]
         rw [eq] at found ⊢
         refine .inr fun v => value_owned fun u hu => found.right 0 _ rfl (.inl rfl) u ?_
-        rw [← hu, List.length_append]
+        rw [← hu]
         congr 1
-        simp only [List.length_cons, List.length_nil]
+        simp only [List.length_append, List.length_cons, List.length_nil]
         omega
       | _ =>
         rw [judged] at mem
@@ -277,14 +281,14 @@ theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty} (plain : e.isTransf
     rw [eq] at found mem
     rcases mem with rfl | rfl
     · refine .inr fun v => value_owned fun u hu => found.right 1 _ rfl (.inl rfl) u ?_
-      rw [← hu, List.length_append]
+      rw [← hu]
       congr 1
-      simp only [List.length_cons, List.length_nil]
+      simp only [List.length_append, List.length_cons, List.length_nil]
       omega
     · refine .inr fun v => value_owned fun u hu => found.right 0 _ rfl (.inl rfl) u ?_
-      rw [← hu, List.length_append]
+      rw [← hu]
       congr 1
-      simp only [List.length_cons, List.length_nil]
+      simp only [List.length_append, List.length_cons, List.length_nil]
       omega
   | pop b x =>
     simp only [evWrites, List.mem_cons, List.not_mem_nil, or_false] at mem
@@ -300,7 +304,6 @@ theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty} (plain : e.isTransf
         | some t => exact .inl rfl
       · rw [← hu]
         congr 1
-        omega
   | select l v bs cov => exact .inr (parts mem)
   | destructure l bs cov => exact .inr (parts mem)
   | call f args ws dest tail =>
@@ -412,7 +415,7 @@ private theorem binds_names (n : Nat) (xs : List String) :
     List.nil_append]
   induction xs with
   | nil => rfl
-  | cons x xs ih => simpa using ih
+  | cons x xs _ => simp
 
 theorem nodeBinds_names : ∀ (es : List (Ev Ty)) (k : Nat) (st : AState Ty),
     (nodeBinds c k st es).filterMap id = es.flatMap Ev.boundRefs

@@ -43,6 +43,7 @@ theorem captures_first (pre post : List (Ev Ty)) (st : AState Ty) :
   rw [eq, List.reverse_append]
   exact ⟨_, rfl⟩
 
+omit [DecidableEq Ty] in
 /-- A self-tail call is the last of a node's events before a boundary, as it is
 of the node's but for scope exits. -/
 theorem ends_first : ∀ (pre post : List (Ev Ty)), tailCallEnds (pre ++ post) = true → tailCallEnds pre = true
@@ -107,10 +108,12 @@ theorem standing_at {d : RowPart C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} (
 namespace Standing
 variable {d : RowPart C P Ty} {pre : List (Ev Ty)} (h : Standing d pre)
 
+include h in
 theorem goes {x : Ev Ty} (mem : x ∈ pre) : x.endsStep = false := by
   obtain ⟨xs, ys, rfl⟩ := List.append_of_mem mem
   exact h.loc.at_.1
 
+include h in
 theorem plain {x : Ev Ty} (mem : x ∈ pre) : x.isTransfer = false := by
   obtain ⟨xs, ys, rfl⟩ := List.append_of_mem mem
   exact h.loc.at_.plain
@@ -143,8 +146,9 @@ theorem claimless {a : Access} {v : Option Held} (mem : RowEvent.access a v ∈ 
   have same := (access_made move eq).1
   rw [count, at_] at same
   cases same
-  exact (d.access_at path move).1
+  exact (access_at d path move).1
 
+include h in
 /-- No event before the boundary marks an in-place update's target. -/
 theorem unmarked {i : Nat} {sa : SAccess Ty} (at_ : (nodeAccesses d.context d.input pre)[i]? = some sa) :
     sa.updateTarget = false := by
@@ -263,7 +267,6 @@ private theorem unprepared {i : Nat} {ts : List Place} {support : RefSupport}
   rw [same, Creation.argument_machine] at user
   cases user
 
-include h in
 /-- A state the frame's entry bindings name is one no statement of its function
 opens: no frame above one with an open statement holds a reference in a
 statement's binding (`OpenBelow.binder_unnamed`). -/
@@ -294,6 +297,7 @@ private theorem apart {x : String} {v : Held} {q : Place} {o : ObjId}
       ⟨_, _, held, rfl, .inl (.inl ⟨_, List.mem_singleton.mpr rfl, rfl⟩)⟩ named
   · rfl
 
+include h in
 theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = false := by
   refine List.any_eq_false.mpr fun x mem begins => ?_
   have goes := h.goes mem
@@ -340,7 +344,7 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
     · rfl
   claims := fun a v mem claim => by rw [h.claimless mem] at claim; cases claim
   prepared := fun _ _ _ mem => (h.unprepared mem).elim
-  apart := fun _ _ _ _ _ _ _ saved uses root => h.apart saved (uses.imp (·.2) id) root
+  apart := fun _ _ _ _ _ _ _ saved uses root => Standing.apart saved (uses.imp (·.2) id) root
   begun := fun begins => by rw [h.begins_nothing] at begins; cases begins
   agrees := d.agrees
   shared := d.shared
@@ -379,7 +383,7 @@ theorem backed {q : Place} (live : selectorBacked (h.store.get? q) = true) : h.s
     unfold Store.get? at live
     dsimp only at live
     rw [unit] at live
-    cases path <;> simp [selectorBacked, HVal.at] at live
+    cases path <;> simp [selectorBacked, Owned.at?] at live
 
 theorem keys {held : Held} (live : selectorRootsLive h.store held = true) :
     ∀ q ∈ held.selectors, h.store.get? q = d.store.get? q :=
@@ -393,6 +397,7 @@ theorem types : d.R.rootTy d.st.frames h.store = d.R.rootTy d.st.frames d.store 
 theorem typed_same {r : Root} (ty : (d.R.rootTy d.st.frames d.store r).isSome = true) :
     h.store.root? r = d.store.root? r := h.kept.stores.root r (typed_lasting d ty)
 
+omit [DecidableEq Ty] in
 /-- A selected place has a type, and so has its root. -/
 theorem address_root {u : Store} {rt : Root → Option Ty} {tc : TypeCells Ty} {q : Place} {t : Ty}
     (ty : RowEdit.addressTy tc u rt q = some t) : (rt q.root).isSome = true := by
@@ -406,7 +411,7 @@ theorem filled {q : Place}
     (old : slotFilled d.R.tc h.store (d.R.rootTy d.st.frames h.store) q = true) :
     slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = true := by
   rw [h.types] at old
-  exact (slotFilled_eq (fun _ ty => h.typed_same ty) q).symm.trans old
+  exact (SlotFilled.slotFilled_eq (fun _ ty => h.typed_same ty) q).symm.trans old
 
 include h in
 /-- The row that stands for the cut is sound at its end: the induction over a
@@ -533,7 +538,7 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
           have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
           rw [← places, ← base] at encl
           obtain ⟨z, some_⟩ := RowComparison.present encl
-          rw [none_, RowTail.foldl_none] at some_
+          rw [concretize, none_, RowTail.foldl_none] at some_
           cases some_
     obtain ⟨known', holds'⟩ := RowBinding.known_eq (u := d.store) (s := h.store)
       (fun r ty => (h.typed_same ty).symm) start resolved known holds
@@ -654,6 +659,7 @@ theorem all_outside {tc : TypeCells Ty} {u : Store} {rt : Root → Option Ty} {b
         simp only [Held.base, Option.all_some, outBase, Bool.and_true, List.all_eq_true]
         exact fun y hy => (same (root y hy)).trans outBase
 
+omit [DecidableEq Ty] in
 /-- Each place of a reference's fit fits a type but at the holes. -/
 theorem fit_at {tc : TypeCells Ty} {u : Store} {b : Body Ty} {x : String} {held : Held} {ts L : List Place}
     {q : Place} (targets : held.targets = some ts) (fit : heldFits tc u L b x held = true) (mem : q ∈ ts) :
