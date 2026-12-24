@@ -1044,7 +1044,7 @@ FramesAgree L4 open
 # groups, the rows (#1893), the handles (#1894) and the releases (#1895).
 RowStopsExcluded L4 open
 HandleStopsExcluded L4 open
-ReleaseStopsExcluded L4 open
+ReleaseStopsExcluded L4 proved releaseStopsExcluded
 MachineStopsExcluded L4 proved machineStopsExcluded
 UnadmittedStopsExcluded L4 proved unadmittedStopsExcluded
 OwnershipStepsProgress L4 open
