@@ -29,7 +29,7 @@ use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
 use super::graph::Def;
 use super::rows::{MeasureAfter, StorageRow, Term};
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
-use super::types::Named;
+use super::types::{Named, Types};
 use super::unread::Inputs;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::super::number::Num;
@@ -1675,7 +1675,8 @@ impl State<'_> {
     ///
     /// `start` is what the path's root names. The path is walked down it as
     /// it is converted, so that a subscript of a shared map becomes a
-    /// [`Step::Key`] and every other subscript an integer [`Step::Index`].
+    /// [`Step::Key`] or a [`Step::Entries`] and every other subscript an
+    /// integer [`Step::Index`].
     pub(super) fn convert(
         &mut self,
         start: Option<Named>,
@@ -1719,7 +1720,7 @@ impl State<'_> {
                         Offset::Ir(offset) => self.value_type(offset).map(Named::Value),
                         Offset::Value(offset) => self.values.named(offset),
                     };
-                    Step::Key(value)
+                    Types::map_step(value, named)
                 } else {
                     Step::Index(value)
                 }

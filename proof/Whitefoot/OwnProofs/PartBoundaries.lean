@@ -362,7 +362,7 @@ theorem _root_.Kernel.CutRow.typed_lasting (d : RowPart C P Ty) {u : Store} {r :
   rintro j rfl
   obtain ⟨t, ty⟩ := Option.isSome_iff_exists.mp ty
   have user := Creation.declared_name (names_formed (d := d)) d.body
-    (FirstAccess.decl_of_type d.running d.point d.body ty)
+    (own_of_type ty)
   rw [Creation.argument_machine] at user
   cases user
 

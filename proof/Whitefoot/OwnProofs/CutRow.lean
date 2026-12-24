@@ -275,6 +275,14 @@ theorem typed_binding {u : Store} {a : ActId} {x : String} {t : Ty}
             exact ⟨g, fn, j, b, List.mem_of_find?_eq_some found, by simpa using List.find?_some found, point, body,
               decl⟩
 
+/-- A binding of the running activation has a type only where the body declares
+it own. -/
+theorem own_of_type {u : Store} {x : String} {t : Ty}
+    (ty : d.R.rootTy d.st.frames u (.binding d.f.act x) = some t) : d.b.decl? x = some (t, .own) := by
+  obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
+  rw [stack] at ty
+  exact PlaceReads.decl_of_type d.point d.body ty
+
 theorem start_clean : Clean d d.m.store := by
   rintro r (⟨o, rfl⟩ | ⟨u, t, ty⟩) v root
   · exact StackOrder.object_owned d.reached (k := .shared) (o := o) root
@@ -581,7 +589,7 @@ theorem clean_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.width
               obtain rfl : r = .binding d.f.act y := congrArg Place.root at_
               rcases own with ⟨o, eq⟩ | ⟨u, t', ty⟩
               · cases eq
-              · have := FirstAccess.decl_of_type d.running d.point d.body ty
+              · have := own_of_type ty
                 rw [decl] at this
                 cases this
             | argument j locs _ _ _ _ =>
@@ -591,7 +599,7 @@ theorem clean_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.width
               rcases own with ⟨o, eq⟩ | ⟨u, t', ty⟩
               · cases eq
               · have user := Creation.declared_name (names_formed (d := d)) d.body
-                  (FirstAccess.decl_of_type d.running d.point d.body ty)
+                  (own_of_type ty)
                 rw [Creation.argument_machine] at user
                 cases user
       · obtain ⟨store, _⟩ := unwritten move kind
