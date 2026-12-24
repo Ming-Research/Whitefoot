@@ -8,6 +8,7 @@
 use super::verdict;
 use crate::semantic::kernel::certificate::Outcome;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition, Rejection};
+use crate::semantic::kernel::derive::Outcome as Derived;
 
 /// [PRF-1, DER-1] Substituting 0 leaves x - 10 and 2x - 20.
 /// Only the theory step divides by the common factor. In contrast,
@@ -233,4 +234,53 @@ fn one_product_in_each_arm_covers_every_path() {
 #[test]
 fn a_product_in_each_order_in_each_arm_covers_every_path() {
     assert_eq!(verdict(&arms("let base = n * p;", "let other = p * n;")), Outcome::Holds);
+}
+
+/// The answer the walk gives the invariant `a == b` after `products`, over
+/// `n`, `p` and `k` of at most 1000.
+fn same(products: &str, a: &str, b: &str) -> Derived {
+    let items = format!(
+        "fn inner(n: u64, p: u64, k: u64) -> r: u64 pure contract {{\n  requires n <= 1000_u64;\n  requires p <= 1000_u64;\n  requires k <= 1000_u64;\n}} {{\n{products}  let a = {a};\n  let b = {b};\n  invariant same: a == b;\n  return a;\n}}\n"
+    );
+    super::fixture(&items, "inner").invariant_outcome("same")
+}
+
+/// [STATE-3] the operands of an exact multiplication are themselves compared
+/// as values, so a product by a product is one value however either is
+/// written. A regrouped product applies the row to other operands, and the
+/// wrapping row fixes its operands' order, so neither gives one value.
+#[test]
+fn a_product_of_a_product_is_one_value_in_every_order() {
+    let both = "  let np = n * p;\n  let pn = p * n;\n";
+    for (a, b, proved) in [
+        ("np *wrap k", "pn *wrap k", true),
+        ("np *wrap k", "k *wrap pn", false),
+        ("np -wrap k", "pn -wrap k", true),
+        ("np -wrap k", "k -wrap pn", false),
+    ] {
+        let outcome = same(both, a, b);
+        assert_eq!(outcome == Derived::Proved, proved, "{a} and {b}: {outcome:?}");
+    }
+}
+
+/// [STATE-3, STATE-4] a binding a loop sets to the value it had is that
+/// value, so the product by it in the loop is the product before the loop.
+#[test]
+fn a_product_by_a_binding_a_loop_keeps_is_the_product_before_the_loop() {
+    let items = "fn inner(p: u64, k: u64, n: u64) -> at: u64 pure contract {\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n} {\n  let m = n;\n  let span = k * n;\n  let base = n * p;\n  for (i in 0_u64..3_u64) {\n    let other = p * m;\n    set m = n;\n    invariant fits: other <= span {\n      use m times (p < k);\n    }\n  }\n  return base;\n}\n";
+    assert_eq!(verdict(items), Outcome::Holds);
+}
+
+/// [PRF-1, STATE-3] a multiplicity that is a side of its own comparison folds
+/// to its square; a false target over the square stays unproved.
+#[test]
+fn a_multiplicity_times_itself_folds_to_its_square() {
+    let of = |target: &str| {
+        format!(
+            "fn inner(k: u64, n: u64) -> at: u64 pure contract {{\n  requires k <= 1000_u64;\n  requires n < k;\n}} {{\n  let square = n * n;\n  let span = k * n;\n  invariant fits: {target} {{\n    use n times (n < k);\n  }}\n  return square;\n}}\n"
+        )
+    };
+    assert_eq!(verdict(&of("square + n <= span")), Outcome::Holds);
+    let outcome = verdict(&of("span <= square"));
+    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
 }
