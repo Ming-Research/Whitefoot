@@ -463,8 +463,8 @@ theorem memberJoinStorage : MemberJoinStorage := by
             e.kind = .access d ∧ d.writes = true ∧ d.place.covers x = true
       · obtain ⟨u', v', src', path, step', rest, inside, e, he, d, kind, dw, dc⟩ := w
         have droot : d.place.root = x.root := (ov_covers_iff.mp dc).1.symm
-        obtain ⟨z, hz, _, starts, _, dcov, _⟩ := JoinProtection.actualWrite ctx.facts ctx.ready
-          path step' rest inside he kind dw (droot ▸ hord) (fun o r => held o (droot ▸ r))
+        obtain ⟨z, hz, _, starts, _, dcov, _⟩ := JoinProtection.actualAccess ctx.facts ctx.ready
+          path step' rest inside he kind (droot ▸ hord) (fun o r => held o (droot ▸ r))
         have outZ := JoinProtection.outsideChild ctx.facts ctx.ready starts
           (JoinProtection.membersAtJoin ctx.ready) dcov dw dc hord held notChild outY
         obtain ⟨_, _, uz, position, nocov⟩ := all z hz
