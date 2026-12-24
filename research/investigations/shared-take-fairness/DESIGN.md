@@ -245,8 +245,9 @@ own investigation. Neither is implemented or silently used by this witness.
 
 This section describes the claims as first built, by statements that kept
 their thread. The queue, its order and its turns with the parked statements
-are still in use. Since then a claimant parks after a bounded spin, its record
-lies in its context, a grant makes the context ready, reading claims directly
+are still in use, and so is the claim at the first miss. Since then a claimant
+that has watched its claim for a bounded spin parks, its record lies in its
+context, a grant makes a parked claimant's context ready, reading claims directly
 behind a reading one are granted with it, and borrowing is gone, since the
 claimant no longer keeps a driver that a grantee could need. See
 [Statements that wait while they hold something](../driver-handoff/DESIGN.md#statements-that-wait-while-they-hold-something).
@@ -742,6 +743,9 @@ its image in `completion-test-images`. The program
 (`compiler/src/backend/completion/shared_take_witness.c`) checks its own rules
 and exits 1 with a message that names the first broken one. Its cases:
 
+- `place`: at its first look after a miss, before it parks, a statement's
+  claim is queued and refuses a newcomer that reads; an unlock grants it the
+  object while it still runs, and does not make its context ready.
 - `order`: claims queue in arrival order behind readers already holding O; a
   reader arriving then parks; the parked head's due handoff precedes the
   oldest claim; then the oldest claim precedes the next due parked handoff,
@@ -760,7 +764,8 @@ and exits 1 with a message that names the first broken one. Its cases:
   claim and its hold, the hold in force and one parked handoff, which is far
   inside the registered 64 x N.
 
-Handoff counters and the reservation are primed in the first four;
+Handoff counters and the reservation are primed in the cases before
+`contended`;
 `shared_object_test.c` keeps real parked-wake and notification coverage.
 Workflow run 51581017452, on ccdffc781, broke the rules one at a time in
 `bridge.c`: with the newest claim first, with no turn for claims after a

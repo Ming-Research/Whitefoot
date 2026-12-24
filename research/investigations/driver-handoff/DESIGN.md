@@ -1156,8 +1156,8 @@ on a8b4684ec).
 **What a statement does now.** It spins for its bound and then parks, with
 everything it holds, in its place in the queue.
 
-- *A later object.* It queues a claim, and the unlock that reaches the claim
-  hands it the object before its context runs.
+- *A later object.* It queues a claim at its first miss, before it spins, and
+  the unlock that reaches the claim hands it the object itself.
 - *A map entry.* Past its patience it asks for the whole map, as before, but
   parks at the map's lock. That lock is a shared object's, taken only through
   claims, so whole holds are served in the order they asked. A statement that

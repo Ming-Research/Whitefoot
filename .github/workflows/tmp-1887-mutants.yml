@@ -1,0 +1,46 @@
+name: tmp-1887-mutants
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  mutants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run the claims' witness on the runtime and on its mutants
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          tmp=$PWD/compiler/.scratch/completion-test
+          run() { # LABEL [CASE]
+            local label=$1 status=0; shift
+            make -s -C compiler "$tmp/shared-take-witness" > "$RUNNER_TEMP/build.log" 2>&1 || { tail -30 "$RUNNER_TEMP/build.log"; echo "RESULT $label: did not build"; return; }
+            timeout 180 "$tmp/shared-take-witness" "$@" > "$RUNNER_TEMP/run.log" 2>&1 || status=$?
+            tail -8 "$RUNNER_TEMP/run.log"
+            echo "RESULT $label: exit $status"
+          }
+          change() { # FROM TO
+            FROM=$1 TO=$2 perl -0pi -e '$n = s/\Q$ENV{FROM}\E/$ENV{TO}/g; $n == 1 or die "NO MATCH: $ENV{FROM}\n"' compiler/src/backend/completion/bridge.c || exit 1
+          }
+          restore() { git checkout -q -- compiler/src; touch compiler/src/backend/completion/bridge.c; }
+          run "unchanged"
+          change '    wf_spin_lock(&shared->lock);
+              if (wf_shared_claims(shared) == NULL && wf_shared_admits(shared, write)) {' '    for (unsigned spins = 0u; spins < WF_SHARED_SPINS; spins++) {
+                  if (wf_lock_look(shared, write)) return 0;
+              }
+              wf_spin_lock(&shared->lock);
+              if (wf_shared_claims(shared) == NULL && wf_shared_admits(shared, write)) {'
+          run "a claim only after the spin, place" place
+          restore
+          change 'if (atomic_load_explicit(&claim->state, memory_order_relaxed) == WF_CLAIM_PARKED) {' 'if (1) {'
+          run "a running claimant is made ready, place" place
+          restore
+          change '    wf_shared_set_claims(shared, claim);' '    if (tail == NULL) wf_shared_set_claims(shared, claim);'
+          run "newest claim first, order" order
+          restore
+          change 'if (wf_shared_claims(shared) != NULL && shared->take_turn != 0u) {' 'if (0) {'
+          run "claims have no turn after a hand-off, order" order

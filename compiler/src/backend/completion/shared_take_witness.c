@@ -11,13 +11,17 @@
  * and handed holds. Driver placement, stealing and compiled coroutines are
  * outside this witness.
  *
- * Usage: shared-take-witness [order|newcomer|readers|reservation|contended]
+ * Usage: shared-take-witness [place|order|newcomer|readers|reservation|contended]
  * Runs every case, or the one named, and exits 1 with a message naming the
  * first broken rule.
  */
 #if defined(__linux__)
 #define _GNU_SOURCE
 #endif
+/* Each look of a waiting statement reads the bound, so a case can act between
+ * a statement's miss and its park. */
+static unsigned spin_bound(void);
+#define WF_SHARED_SPINS spin_bound()
 #include "bridge.c"
 
 #include <pthread.h>
@@ -50,6 +54,14 @@ static pthread_t watchdog_thread;
     fprintf(stderr, "shared-take-witness:%d: %s\n", __LINE__, #test); \
     fflush(stderr); exit(1); \
 } } while (0)
+
+static void (*at_spin)(void);
+static unsigned spin_bound(void) {
+    void (*act)(void) = at_spin;
+    at_spin = NULL;
+    if (act != NULL) act();
+    return 256u;
+}
 
 /* A broken rule, named by its message. */
 #define REQUIRE(test, message) do { if (!(test)) { \
@@ -288,6 +300,35 @@ static void case_end(void) {
     }
 }
 
+/* A statement has its place from its first miss, before it parks: at its
+ * first look after the miss its claim is queued and a newcomer cannot read
+ * beside the reader that holds the object. An unlock then grants it the
+ * object while it still runs, without making its context ready. */
+static void place_at_spin(void) {
+    wf_shared *shared = object;
+    wf_shared_take_claim *claim = &executors[1].context.claim;
+    REQUIRE(wf_shared_claims(shared) == claim && claim->state == WF_CLAIM_QUEUED,
+            "a statement waited after its first miss without a place");
+    bind_executor(&executors[2]);
+    REQUIRE(wf__shared_try_take(object, 0u) == 0, "a newcomer passed a statement that had missed");
+    bind_executor(&executors[0]);
+    wf__shared_unlock(object, 0u);
+    REQUIRE(granted_to(1u) != 0u, "an unlock did not grant the claim of a running statement");
+    bind_executor(&executors[1]);
+}
+static void case_place(void) {
+    case_begin();
+    CHECK(wf__shared_acquire(object, 0u, &executors[0].frame) == 0);
+    bind_executor(&executors[1]);
+    at_spin = place_at_spin;
+    REQUIRE(wf__shared_take(object, 1u, &executors[1].frame) == 0,
+            "a statement parked though its claim was granted");
+    CHECK(at_spin == NULL && wf_context_parked_away == 0);
+    CHECK(wf_run_take(&executors[1].driver) == NULL);
+    wf__shared_unlock(object, 1u);
+    case_end();
+}
+
 /* Claims queue in arrival order behind readers already holding the object,
  * refuse a reader that arrives after them, and take turns with parked
  * contexts' hand-offs: the parked head gets its hand-off first, then the
@@ -485,6 +526,7 @@ static const struct {
     const char *name;
     void (*run)(void);
 } cases[] = {
+    {"place", case_place},
     {"order", case_order},
     {"newcomer", case_newcomer},
     {"readers", case_readers},

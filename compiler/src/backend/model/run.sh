@@ -91,6 +91,7 @@ rows() {
     echo "faults shared shared-relaxed-unlock -DCASE=1,-DDUE=0 rc11 300 $race"
     echo "faults shared shared-lost-wake -DCASE=1,-DDUE=0 rc11 300 Error: Liveness violation!"
     echo "faults shared shared-claim-late -DCASE=3,-DDUE=0 rc11 300 Error: Liveness violation!"
+    echo "faults shared shared-grant-unseen -DCASE=3,-DDUE=0 rc11 300 Error: Liveness violation!"
     echo "faults shared shared-claim-run -DCASE=14,-DDUE=0 rc11 300 $race"
     echo "faults shared shared-turn-lost -DCASE=12,-DDUE=2,-DAGED rc11 300 Error: Liveness violation!"
 }
@@ -161,6 +162,8 @@ plant() {
         'if (gate == WF_WAKE_EARLY) wf_context_ready(context);' '' ;;
     shared-claim-late) fault "$1" completion/bridge.c \
         'if (wf_shared_claims(shared) == NULL && wf_shared_admits(shared, write)) {' 'if (0) {' ;;
+    shared-grant-unseen) fault "$1" completion/bridge.c \
+        'int parks = atomic_load_explicit(&claim->state, memory_order_relaxed) != WF_CLAIM_GRANTED;' 'int parks = 1;' ;;
     shared-claim-run) fault "$1" completion/bridge.c \
         'more = claim != tail && claim->write == 0u && claim->next->write == 0u;' 'more = claim != tail;' ;;
     shared-turn-lost) fault "$1" completion/bridge.c \

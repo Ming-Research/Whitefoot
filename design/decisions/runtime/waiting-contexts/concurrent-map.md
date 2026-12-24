@@ -62,7 +62,7 @@ Under the draft, a write to a map owned, under its object's lock or held whole f
 
 ### decision a-map-scan-step-reads-only-the-current-table
 A `map_scan` step reads only the current table, keeps the keys whose position lies in its range and whose slot is not `None`, and writes nothing of the map.
-- rejected: an agent proposed a step that reads both tables or helps a move; the owner rejected it, because no move is under way when a step begins, reading the old table too would insert copied keys twice, and a reader may not help a move.
+- rejected: an agent proposed a step that reads both tables or helps a move; the owner rejected it, because no move was then under way when a step began, reading the old table too would insert copied keys twice, and a reader may not help a move.
 
 ### decision a-map-scan-step-sizes-its-work-by-fullness
 A `map_scan` step ends at once on a map with no `Some` entry, and otherwise passes about count keys or count times ten times the cells per live entry.

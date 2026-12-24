@@ -62,7 +62,7 @@ A statement that holds nothing and finds an ordinary object held spins for a bou
 - rejected: an agent proposed bounding how long a statement has waited instead of how often it was woken; the owner rejected it, because a count of vain wakes gives the promise on every schedule, while a time bound adds a threshold that depends on the host's speed.
 
 ### decision a-waiting-statement-keeps-its-holds-and-parks
-A statement that waits for a later object keeps what it holds, queues a claim at its first miss after a bounded spin, parks and is handed the object in its turn; a waiting claim refuses newcomers.
+A statement that waits for a later object keeps what it holds, queues a claim at its first miss, parks after a bounded spin and is handed the object in its turn; a waiting claim refuses newcomers.
 - replaced: Keeping the thread and spinning was on main; the overseer changed it for the owner, because a block that never ends then used up the threads of every other context (data: `research/investigations/driver-handoff/DESIGN.md`).
 - replaced: Borrowing a hold that an unlock had handed to a parked statement was on main; the overseer changed it for the owner, because it existed only since a waiting statement kept its driver, which the parked statement could need to run.
 - rejected: an agent proposed giving back what can be given back and starting again; the overseer rejected it for the owner, because it needs two mechanisms, since a block that has run in part cannot restart, and the lost place needs another guarantee.

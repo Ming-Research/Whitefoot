@@ -12,7 +12,7 @@
  *         so its notification reserves the object; without it, none is. */
 #include <genmc.h>
 #define __builtin_ia32_pause() __VERIFIER_assume(0)
-#define WF_SHARED_SPINS 0u /* a statement that misses parks at once */
+#define WF_SHARED_SPINS 0u /* a statement that misses, or has queued its claim, parks at once */
 #define WF_CONTEXT_RECORD_BUCKETS 1u
 /* GenMC's pthread.h and stdio.h lack what other parts of the unit name. */
 #define _BITS_PTHREADTYPES_COMMON_H 1
