@@ -195,8 +195,9 @@ def ends : List Asked := [
     (decls := pairOnly) (invariants := smallLeft),
   asked "a written referent left above its invariant" "of(p: &Pair) -> r: unit writes(p)" []
     ["set p^.left = 9_u64;", "return unit;"] ["exit"] (decls := pairOnly) (invariants := smallLeft),
+  -- A literal is itself owed the invariant where it is formed, and a sum is not.
   asked "a written word left above its invariant" "of(x: &u64) -> r: unit writes(x)" []
-    ["set x^ = 9_u64;", "return unit;"] ["exit"] (invariants := smallWord),
+    ["let old = x^;", "set x^ = old +wrap 1_u64;", "return unit;"] ["exit"] (invariants := smallWord),
   asked "a written word left at its invariant" "of(x: &u64) -> r: unit writes(x)" []
     ["set x^ = 4_u64;", "return unit;"] [] (invariants := smallWord)]
 
