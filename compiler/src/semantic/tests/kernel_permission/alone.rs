@@ -410,7 +410,7 @@ fn an_invariant_holds_after_its_loop_in_the_second_statement_of_a_crossing_pair(
     assert_eq!(runs(&functions, "alone"), [2], "{}", report(&functions, "alone"));
 }
 
-/// `held` is proved by the invariant of the loop around it, with the call
+/// `proven` is proved by the invariant of the loop around it, with the call
 /// before the statement overlapped, and by that call, with the loop overlapped.
 const PROVED_TWICE: &str = "fn check(order: &[u64], last: u64) -> result: unit reads(order) contract {
   requires last <= order^.len;
@@ -448,7 +448,7 @@ fn alone(flag: Bool, count: u64, last: u64, order: &[u64], cells: &[u64]) -> res
         let before = k - 1_u64;
         for (
           j in 0_u64..4_u64,
-          invariant held: order^[before] < 4_u64
+          invariant proven: order^[before] < 4_u64
         ) {
           let idle = 0_u64;
         }
@@ -888,7 +888,7 @@ fn nested_crossing_pairs_work_grows_at_most_five_fold_when_the_nesting_doubles()
     let sized = |depth| {
         let opened = each(depth, |at| {
             let within = "  ".repeat(2 * at - 1);
-            format!("{within}let a{at} = limit;\n{within}let b{at} = limit;\n{within}if y{at} {{\n{within}  for (\n{within}    k{at} in 0_u64..16_u64,\n{within}    invariant bounded{at}: limit <= 9_u64\n{within}  ) {{\n{within}    let u{at} = a{at};\n")
+            format!("{within}let a{at} = limit;\n{within}let b{at} = limit;\n{within}if y{at} {{\n{within}  for (\n{within}    k{at} in 0_u64..16_u64,\n{within}    invariant bounded{at}: limit <= 9_u64\n{within}  ) {{\n{within}    let own{at} = a{at};\n")
         });
         format!(
             "fn alone(limit: u64{}) -> result: unit pure contract {{\n  requires limit <= 9_u64;\n}} {{\n{opened}{}  return unit;\n}}\n",
