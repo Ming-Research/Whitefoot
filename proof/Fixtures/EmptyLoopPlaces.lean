@@ -47,8 +47,11 @@ def wrong (text : String) (prm : RowParams := DeclaredPlaces.params) : List Stri
       note "sharedInputs" (sharedInputs c).length ++
       codeProblems prm src c srcDerives
 
-def check (what : String) (got expected : List String) : IO Unit :=
-  unless got == expected do throw (IO.userError s!"{what}: {got}, expected {expected}")
+/-- Report every program whose problems differ from those expected, at once. -/
+def check (cases : List (String × List String × List String)) : IO Unit := do
+  let bad := cases.filterMap fun (what, got, expected) =>
+    if got == expected then none else some s!"{what}: {got}, expected {expected}"
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-- A program whose `main` holds `body` and then returns, the return dead
 where the body never ends. -/
@@ -95,19 +98,18 @@ def structural : List (String × String) :=
     ("counted body not run", forSkipped), ("header invariant", headed), ("nested headers", headedNested),
     ("called function", called)]
 
-#eval structural.forM fun (what, text) => check what (wrong text) []
+#eval check (structural.map fun (what, text) => (what, wrong text, []))
 
 /-! ## Runs -/
 
-#eval do
-  for (what, text) in [("if taken", ifTaken), ("both branches", ifBoth), ("after a join", afterJoin),
-      ("after breaks", afterBreaks), ("in a loop's conditional", inLoopIf),
-      ("initializer taken", initializerTaken), ("match arm", inMatch), ("counted body", inFor),
-      ("header invariant", headed), ("nested headers", headedNested), ("called function", called)] do
-    check what (problems what text) (diverges what)
-  for (what, text) in [("if skipped", ifSkipped), ("initializer", initializer),
-      ("counted body not run", forSkipped)] do
-    check what (problems what text) []
+#eval check (
+  [("if taken", ifTaken), ("both branches", ifBoth), ("after a join", afterJoin),
+    ("after breaks", afterBreaks), ("in a loop's conditional", inLoopIf),
+    ("initializer taken", initializerTaken), ("match arm", inMatch), ("counted body", inFor),
+    ("header invariant", headed), ("nested headers", headedNested), ("called function", called)].map
+      (fun (what, text) => (what, problems what text, diverges what)) ++
+  [("if skipped", ifSkipped), ("initializer", initializer), ("counted body not run", forSkipped)].map
+    (fun (what, text) => (what, problems what text, [])))
 
 /-! ## In an atomic block -/
 
@@ -135,7 +137,7 @@ def atomicProbe (block : List String) : Option (Bool × Bool × List Nat) :=
 #eval do
   let control := atomicProbe ["    set value^ = 1_u64;", "    loop {", "      let a = 1_u64;", "    }"]
   let empty := atomicProbe ["    set value^ = 1_u64;", "    loop {", "    }"]
-  unless control.isSome && empty == control && (empty.map fun r => (r.1, r.2.1)) == some (false, true) do
+  unless control.isSome && empty == control && (empty.map fun (r : Bool × Bool × List Nat) => (r.1, r.2.1)) == some (false, true) do
     throw (IO.userError s!"atomic block: {empty}, control {control}")
 
 end EmptyLoopPlacesProbe
