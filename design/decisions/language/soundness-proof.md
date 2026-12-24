@@ -540,11 +540,6 @@ Part L12's proofs are split into blocks, one file each under `proof/Whitefoot/Co
 - rejected: an agent proposed that the launch correspondence prove the protection of member places and the restriction to earlier machines itself; the architect rejected it for the owner, because it would repeat proofs of execution history, outside writes and object liveness that other items write.
 - rejected: an agent proposed one change with the whole proof that an overlapped execution is rearranged; the architect rejected it for the owner, because its three parts could only be written one after another and would merge much later.
 
-### decision moved-cleanup-is-compared-by-the-statements
-The rearrangement of an overlapped execution compares machines with all owed cleanup of frozen and one-word objects done, whichever strand did it; a shared object's cleanup stays with its strand.
-- replaced: keeping the order in which each object's handles end was on main; the architect changed it for the owner, because the member that cleans an object up when overlapped need not be the one that does in order.
-- rejected: an agent proposed making an object's cleanup a step of its own that no strand owes; the architect rejected it for the owner, because the machine's match with the specification and parts of the merged frame, count and determinism proofs would be redone.
-
 ### decision l12-frame-of-reads-shares-one-correction
 Part L12 has one statement of what a step reads and one file of the lemmas its three classes of step share; the three class proofs are items of their own that rest on it.
 - rejected: an agent proposed proving the class of object steps in the same work as the shared part; the architect rejected it for the owner, because the two other class proofs would wait for one more long proof.
@@ -563,7 +558,8 @@ L12's `SerialMatchesInOrder` follows from seven statements: rows, calls and retu
 - rejected: an agent proposed the corrected statements and every proof in one item; the architect rejected it for the owner, because the corrections would wait for eight to fifteen thousand lines, by a guess, while the reordering proof was written against false statements.
 
 ### decision simulation-frees-the-end-order-of-frozen-and-word-handles
-In L12's reordered inputs a frozen or word object's handles may end in any order, so another member may clean it up; a shared object's keep their order but for exchanges between members.
+In L12's rearrangement a frozen or word object's handles may end in any order and machines are compared with its cleanup done, whoever did it; a shared object's order and cleaner stay.
+- replaced: keeping the order in which each object's handles end was on main; the architect changed it for the owner, because the member that cleans an object up when overlapped need not be the one that does in order.
 - rejected: an agent proposed making an object's cleanup a machine step of its own instead of the last holder's; the architect rejected it for the owner, because the machine's match to the specification and the merged frame, counting and determinism proofs would be partly redone.
 
 ### decision taken-member-steps-defined-is-open-beside-the-amended-permission
