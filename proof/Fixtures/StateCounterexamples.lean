@@ -1971,7 +1971,8 @@ hold their elements in one slot sequence. -/
 theorem hi_parts {σ : StateSetting} {arrTy el fieldTy : σ.Ty} (o : Owned) (hsl : σ.slotsPath arrTy = [Layout.slots])
     (hel : σ.element arrTy = some el) (hf : σ.field el "hi" = some (1, fieldTy)) :
     ChangedPlace.partsIn σ false o arrTy { path := [.index "i", .field "hi"] } = (slotNumbers o).map hiAt := by
-  rw [StateProof.HeaderPlaces.partsIn_path (c := { path := [.index "i", .field "hi"] }) rfl
+  show ChangedPlace.partsFrom σ false o arrTy { path := [.index "i", .field "hi"] } = _
+  rw [StateProof.HeaderPlaces.partsFrom_path (c := { path := [.index "i", .field "hi"] }) rfl
     fun x hx => SStep.noConfusion (Option.some.inj hx)]
   have field : ∀ w : Option Owned, wildParts σ false w el [.field "hi"] = [([1], fieldTy)] := by
     intro w

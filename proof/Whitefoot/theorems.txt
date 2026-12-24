@@ -187,6 +187,10 @@ HeaderInvariantsCovered L8 proved headerInvariantsCovered
 HeaderVersionReads L8 proved headerVersionReads
 ChangedPlaceCoversRow L8 proved changedPlaceCoversRow
 
+# #1908 StateProof/Header/Places.lean: what the changed place of a write below an
+# unknown tail covers
+ChangedPlaceCoversTail L8 proved changedPlaceCoversTail
+
 # #1745 StateProof/Header/Binder.lean
 HeaderBinderCovered L8 proved headerBinderCovered
 
@@ -1242,11 +1246,12 @@ LateStepsLeave L12 open
 # the parts below (`cleanupTransfers_of`,
 # `ConcurrencyProof/CleanupMachines.lean`)
 CleanupExpands L12 open
-CleanupFinishes L12 open
+CleanupFinishes L12 proved cleanupFinishes
 CleanupProjects L12 open
 CleanupTransfers L12 open
-# #1961 ConcurrencyProof/CleanupMachines.lean: cleanups among themselves
-CleanupsSettle L12 open
+# #1961 ConcurrencyProof/CleanupMachines.lean: cleanups among themselves,
+# proved in ConcurrencyProof/CleanupSettle.lean
+CleanupsSettle L12 proved cleanupsSettle
 # #1962 ConcurrencyProof/CleanupMachines.lean: a cleanup and a step beside it
 StepBesideCleanup L12 open
 StepsIgnoreSpareHandles L12 open

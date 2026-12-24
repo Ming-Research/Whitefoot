@@ -1030,6 +1030,10 @@ Each arrival of the Lean model's symbolic code lists its edge's values: a call's
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.
 - replaced: giving a rebound run's endpoints and parent opaque identities was on main; the architect changed it for the owner, because a prefix would still need the saved reference, two representations would need two proofs, and no fact names an endpoint.
 
+### decision lean-state-writes-of-a-variant-keep-the-others
+In the Lean state model, a loop's write through one variant of an enum leaves what is read through another variant unchanged.
+- rejected: an agent proposed taking the other variant's whole payload as unknown; the owner rejected it, because correct programs would stay refused and need a second run-time check after the loop.
+
 ### decision lean-programs-with-an-unformed-step-are-not-accepted
 The Lean model accepts a program only when every step of its symbolic code is formed, so its theorems say nothing of a program with a step its definitions cannot express.
 - replaced: a premise of the safety proofs that every step is formed was on main; the architect changed it for the owner, because acceptance already asks that no point or call is missing, and a gap in the model then only refuses more programs.

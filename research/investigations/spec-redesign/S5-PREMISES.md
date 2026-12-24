@@ -76,7 +76,7 @@ controls the relation does not admit are proved excluded.
 | `laws`: `theory_sound`, `theory_sup`, `sup_holds` | `theoryFieldsSound`, where the setting's fields are `ObligationProblem.contra` and `ObligationProblem.sup` | proved (#1205) |
 | `laws`: `row_facts`, `row_cmp`, `row_truth`, `row_query`, `row_facts_names`, `row_facts_stable`, `projection_row_slots` | L5's operation table | #1880 |
 | `laws`: `measure_facts_names`, `measure_facts_stable`, `measures`, `measure_present`, `measure_inside`, `element_len` | L3's measures | #1880 |
-| `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `same_ty`, `same_ty_refl` | L3's types and constants | #1880 |
+| `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `same_ty`, `same_ty_refl`, `steps_fields`, `steps_payloads` | L3's types and constants | #1880 |
 | `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slot_inside`, `slot_outside`, `parts_distinct`, `part_present`, `projection_slots` | L3's layouts | #1880 |
 | `sound` | `stateDerivationSound`, where the derivation is `ObligationProblem.derives` | proved (#1205) |
 | `formed` | `CodeFormed`: no statement says the symbolic code of an accepted source is formed. `TransfersFormed`, which `HeadIdentitiesKept` takes, is the same at the points a run passes | #1910 |

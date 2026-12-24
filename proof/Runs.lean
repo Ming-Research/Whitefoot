@@ -1335,7 +1335,8 @@ def referentRootProbeProblems : List String :=
       else ["the referent probe: an arrival whose referent changed is taken for one decided before"])
   | _ => ["the referent probe: part L2's syntactic stages reject its source"]
 
-/-- The places each header of `main` lists, none of them a measure's word, for
+/-- The places each header of `main` lists, none of them a measure's word or
+below an unknown tail, for
 the loops at the positions given, in the fragment's symbolic code of the program `text`. -/
 def mainHeaderWrites (text : String) (loops : List SPos) : Option (List (List (String × SPath))) :=
   match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
@@ -1345,7 +1346,7 @@ def mainHeaderWrites (text : String) (loops : List SPos) : Option (List (List (S
     let c := Fixture.srcCode src (Fixture.fnInfos tree src d) d
     loops.mapM fun q =>
       match SymCode.into c { fn := "main", pos := q, tag := "header" } with
-      | .header _ _ h => h.writes.mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
+      | .header _ _ h => h.writes.mapM fun (r, c) => if c.word.isNone && c.above.isNone then some (r, c.path) else none
       | _ => none
   | _ => none
 
