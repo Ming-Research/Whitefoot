@@ -119,4 +119,44 @@ def listReturned : Bool :=
 
 #guard listReturned
 
+/-- A program whose function `pair` returns the list `list`. -/
+def pairing (binds list : String) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes [
+    s!"fn pair(v: u64) -> ({binds}) pure \{", s!"  return {list};", "}", "",
+    "fn main() -> status: std::process::ExitStatus pure {",
+    "  return std::process::exit_status(code: 0_u8);",
+    "}"])))
+
+/-- The first case's reading with a type for what `pair` returns, which no
+check here reads. -/
+def pairRead (src : Source) : SourceStateParams firstCaseStateSetting :=
+  let sp := stateParamsOf firstCaseParams src
+  { sp with declared := fun name =>
+      if name == "pair" then
+        some { params := ["v"], contract := { params := ["v"], result := "", requires := [], ensures := [] },
+               resultTy := wordMT }
+      else sp.declared name }
+
+/-- What the end of `pair` holds for each result of a list whose expressions
+the row evaluates one at a time, and the points of `pair` from which the code
+does not go on. -/
+def handleListed (binds list : String) : List (List (SStep × String)) × List SourcePt :=
+  let src := pairing binds list
+  let c := srcCode firstCaseParams (pairRead src) src
+  let kind := fun (st : State firstCaseStateSetting) (v : String) =>
+    match st.node? (st.canon v) with
+    | some ⟨_, .val .own, _⟩ => "a handle"
+    | some ⟨_, .val (.lit _), _⟩ => "a literal"
+    | _ => "nothing"
+  let ends := (c.exits.filter (·.arrive.src.fn == "pair")).map fun x =>
+    match (stateAt c firstCaseDerives x.point).bind fun st => (st.node? (st.canon x.value)).map (st, ·) with
+    | some (st, ⟨_, .val (.construct _ fields), _⟩) => fields.map fun (r, v) => (r, kind st v)
+    | _ => []
+  (ends, (incompleteFlow firstCaseParams src c (statesOf c firstCaseDerives)).filter (·.fn == "pair"))
+
+#guard handleListed "made: Shared<u64>, count: u64" "shared_new::<u64>(value: v), 1_u64" ==
+  ([[(.field "made", "a handle"), (.field "count", "a literal")]], [])
+#guard handleListed "count: u64, made: Shared<u64>" "1_u64, shared_new::<u64>(value: v)" ==
+  ([[(.field "count", "a literal"), (.field "made", "a handle")]], [])
+
 end ReturnedOperationsProbe

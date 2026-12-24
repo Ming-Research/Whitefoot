@@ -195,6 +195,14 @@ def ends : List Asked := [
     (decls := pairOnly) (invariants := smallLeft),
   asked "a written referent left above its invariant" "of(p: &Pair) -> r: unit writes(p)" []
     ["set p^.left = 9_u64;", "return unit;"] ["exit"] (decls := pairOnly) (invariants := smallLeft),
+  asked "a written referent whose field is left at its invariant" "of(p: &Pair) -> r: unit writes(p)" []
+    ["set p^.left = 3_u64;", "return unit;"] [] (decls := pairOnly) (invariants := smallLeft),
+  asked "a written referent left a value at its invariant" "of(p: &Pair) -> r: unit writes(p)" []
+    ["set p^ = Pair(left: 3_u64, right: 2_u64);", "return unit;"] [] (decls := pairOnly) (invariants := smallLeft),
+  -- The entry's invariant says nothing of the value a wrapping sum leaves.
+  asked "a written referent whose field is left a sum" "of(p: &Pair) -> r: unit writes(p)" []
+    ["let old = p^.left;", "set p^.left = old +wrap 1_u64;", "return unit;"] ["exit"] (decls := pairOnly)
+    (invariants := smallLeft),
   -- A literal is itself owed the invariant where it is formed, and a sum is not.
   asked "a written word left above its invariant" "of(x: &u64) -> r: unit writes(x)" []
     ["let old = x^;", "set x^ = old +wrap 1_u64;", "return unit;"] ["exit"] (invariants := smallWord),

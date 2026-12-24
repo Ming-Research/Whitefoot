@@ -1,5 +1,6 @@
 import Whitefoot.StateReading
 import Whitefoot.StateTypesProof
+import Whitefoot.StateRowsProof
 import Whitefoot.TypeProof.Storage
 import Whitefoot.FirstCaseState
 import Whitefoot.SecondCaseState
@@ -13,7 +14,7 @@ import Whitefoot.SecondCaseProof.Parses
 types, declarations, contracts and operation table from its derivation tree.
 `firstCaseReading` and `secondCaseReadingTrue` prove `StateReading` of them,
 the condition a proof about a program's states takes of its reading. The types
-are `StateTypesProof.lean`'s. Neither program writes an invariant or a named
+are `StateTypesProof.lean`'s, the rows `StateRowsProof.lean`'s. Neither program writes an invariant or a named
 constant, so those conjuncts say that the readings give none.
 -/
 
@@ -126,7 +127,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       (sp.entry (readFn d)).map (·.contract) = writtenContract d ∧ (writtenContract d).isSome = true)
     (called : ∀ f ∈ (readSource tree).fns, ∀ d sig, sp.declared f.name = some d → sp.entry f = some sig →
       d.params = f.params → d.contract = sig.contract)
-    (types : TypesRead (readSource tree) prm sp)
+    (types : TypesRead (readSource tree) prm sp) (rows : RowsRead (readSource tree) prm sp)
     (references : ∀ t u : σ.Ty, sp.refOf t = some u → σ.referent u = some t)
     (states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o)
     (carries : ∀ t : σ.Ty, σ.carries t = []) (headers : ∀ f pos, sp.headerInvariants f pos = [])
@@ -171,6 +172,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     simp only [hty, Option.all_some] at h
     exact h
   types := types
+  rows := rows
   references := references
   states := states
   carried := by
@@ -290,7 +292,7 @@ private theorem firstCase_noHostName : ∀ f ∈ firstCaseSource.fns, f.name ≠
 theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
-    ?_ ?_ ?_ ?_ firstCaseTypes_read ?_ ?_
+    ?_ ?_ ?_ ?_ firstCaseTypes_read firstCaseRows_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
@@ -366,7 +368,7 @@ private theorem secondCase_entryContract (f : SourceFn) :
 theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     StateReading secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) bound := by
   refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts ?_ secondCase_table
-    (fun _ _ => rfl) ?_ ?_ ?_ ?_ secondCaseTypes_read ?_ ?_
+    (fun _ _ => rfl) ?_ ?_ ?_ ?_ secondCaseTypes_read secondCaseRows_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩

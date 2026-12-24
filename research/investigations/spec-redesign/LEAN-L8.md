@@ -8,7 +8,7 @@ of the library `Whitefoot`: `StateSetting.lean`, `State.lean`,
 `StateStatements.lean`, and the symbolic code of a source,
 `StateSource.lean`, `StateSourceEdges.lean` and `StateSourceCode.lean`.
 `StateAcceptance.lean` and `StateJudgments.lean` judge a program by these
-states, `StateReading.lean` and `StateTypes.lean` say when the source is read
+states, `StateReading.lean`, `StateTypes.lean` and `StateRows.lean` say when the source is read
 truly, and `DescribeStatements.lean` states that the symbolic code describes
 the machine. Its
 proofs are in `proof/Whitefoot/StateProof/`: `Basics.lean` holds the lemmas
@@ -4282,6 +4282,9 @@ the expression on each side (`withExpr`, `exprActs`), left to right.
 | an expression statement | the call, or the operands | the same | none |
 | `return`, an expression | the operands, then the value returned | the operands' acts, then the end or the phase the return goes on at | none |
 | `return`, a result list | each value in order, then one value of them | each value's acts in order, then `construct` | none |
+| `return`, a result list that makes a handle | from phase 20 one expression at a time, each into a slot of its own; at 17 one value of the slots | an edge for each expression, `own` for a handle; at 17 `construct` over their values | the slots are no roots of the state, and their values keep their names |
+| an expression statement that makes a handle | the argument, the object with its handle in a hidden slot; at phase 15 the handle released | the argument, `own` of the handle; no act at 15 | the slot is no root of the state |
+| an operand that is a length | the word of the measure, or the reference to the run | `measureAt`, `measureThrough` or `lengthOf` | none |
 | a return's way out | the value kept, the atomic statement completed (phase 12), its binding ended (13), contexts joined (14, 9), values released (4), then `ret` | an edge for each phase; at 12 the state's root left; the released roots written `consumed` on the edge into phase 4 | the value is a value of the state from phase 0 on, and the row keeps it in a temporary |
 | `if`, a value `if` | the condition, then the block chosen | the condition's acts, then `branch` on each edge | none |
 | `match`, a value `match` | the scrutinee, read, or consumed for `move`; then each payload's binding | the scrutinee's reads, `arm`, each payload read or referred to and `declare`d, last the consumption for `move` | the row consumes first; the store after the edge is the same, as for a destructuring |

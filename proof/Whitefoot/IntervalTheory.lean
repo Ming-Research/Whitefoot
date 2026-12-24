@@ -22,7 +22,8 @@ which `TheorySup` asks of it, found by halving between the form's least and
 greatest value over the box. Its derivation derives an obligation when the
 state's facts with no condition, bounds common to the versions a read can
 select, its literal values' equalities with their constants and its
-constructions' fields' with what they were given, with the obligation's
+constructions' fields' with what they were given, the fields the obligation
+reads of a version with what was last written there, with the obligation's
 premises, are contradictory with the negation of each of the obligation's
 conjuncts, or contradictory alone; it derives no `defined` obligation but
 that of a measure of a name whose type has that measure, that of an
@@ -258,6 +259,24 @@ def readRels (σ : StateSetting) (st : State σ) (facts : List Rel) : List Rel :
     | none => acc) (initial, [])
   rels.reverse
 
+/-- The name a term selects fields of, with the fields' path. -/
+def fieldPath : Term → Option (String × SPath)
+  | .name x => some (x, [])
+  | .field t f => (fieldPath t).map fun (x, path) => (x, path ++ [.field f])
+  | _ => none
+
+/-- Each field a relation reads of a value a version was read for, as an
+equality with what was last written there: a write of the field, or of a
+constructed value above it, fixes the field and leaves the value read a value
+of its own [STATE-3]. -/
+def partRels {σ : StateSetting} (st : State σ) (rs : List Rel) : List Rel :=
+  (rs.flatMap Rel.reads).filterMap fun t => do
+    let (x, below) ← fieldPath t
+    guard !below.isEmpty
+    let some ⟨_, .val (.read ver path), _⟩ := st.node? (st.canon x) | none
+    let written ← readTerm st (path ++ below) [] none (fun _ => none) st.nodes.length ver
+    return .cmp .eq t written
+
 /-- Whether the stand-in derives a goal with premises in a state. -/
 def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
   let names := (g.names ++ ps.flatMap Stated.names).eraseDups
@@ -267,7 +286,7 @@ def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : B
     -- Independent inputs have DER-1 type ranges, even when no
     -- unconditional fact about the whole referent is published.
     let ranges := rangeRels σ st' (m.inputs.map (·.name))
-    let facts := litRels st' ++ fieldRels st' ++ st'.plainRels ++ ranges ++ premises
+    let facts := litRels st' ++ fieldRels st' ++ partRels st' (r :: premises) ++ st'.plainRels ++ ranges ++ premises
     let facts := facts ++ readRels σ st' facts
     σ.theoryContra facts || (conjuncts r).all fun r => (negation r).any fun n => σ.theoryContra (n :: facts)
   | _, _ => false
