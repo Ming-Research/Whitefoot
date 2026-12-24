@@ -550,8 +550,8 @@ pub(crate) fn joined_lengths(
             continue;
         };
         let relation = compare(&Sum::term(value), Written::Equal, &Sum::constant(length.clone()));
-        let stated = Goal::relation(relation.clone());
-        if derivation.judge(state, point, &stated)?.is_none_or(|judged| judged.outcome != Outcome::Proved) {
+        let length_goal = Goal::relation(relation.clone());
+        if derivation.judge(state, point, &length_goal)?.is_none_or(|judged| judged.outcome != Outcome::Proved) {
             continue;
         }
         let text = format!("{argument}^.len == {}", literal(Some(IntegerType::U64), &length));

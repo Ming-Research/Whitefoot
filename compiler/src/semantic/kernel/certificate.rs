@@ -1005,7 +1005,8 @@ enum Product {
     Result(ValueId),
     /// No such application whose domain is derived.
     Missing,
-    /// Two results, `n * w` and `w * n`, each of such applications: the state holds them apart [STATE-3].
+    /// Two results, `n * w` and `w * n`, each of such applications: the state
+    /// holds them apart [STATE-3].
     Two,
 }
 
