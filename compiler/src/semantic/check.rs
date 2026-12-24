@@ -37,6 +37,7 @@ pub(in crate::semantic) mod repairs;
 mod requires;
 mod schedule;
 mod separations;
+mod shared_handles;
 mod spawn;
 mod summary_repairs;
 mod support;
@@ -1359,6 +1360,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.collect_deferred_nominal_constants(check_context, &items)?;
         self.collect_function_signatures(check_context, &items)?;
         self.collect_type_invariants(check_context)?;
+        self.form_generic_invariants(check_context)?;
         self.judge_constant_invariants(&items)?;
         self.admit_postcondition_selectors(check_context)?;
         self.collect_contract_reads(check_context)?;
@@ -1455,6 +1457,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     ))
         });
 
+        self.form_generic_invariants(check_context)?;
         let postcondition_schedule = self.analyze_function_inventory(
             &mut function_inventory,
             &callees,
@@ -1606,6 +1609,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         let mut permission = analyze_permission(
             &functions,
             &permission_signatures,
+            &shared_handles::HandleTypes::new(self.types),
             &ordinary,
             &|function, questions| certificates.ask(function, questions),
         );
@@ -2173,7 +2177,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         let pending_reads = self
             .types
             .declarations
-            .plan_joins(&statements, &mut self.body.waiting.context_awaits)?;
+            .plan_joins(&statements, &mut self.body.waiting)?;
         let check_context = &CheckContext {
             pending_reads: (!pending_reads.is_empty()).then_some(&pending_reads),
             ..*check_context

@@ -259,7 +259,7 @@ private theorem call_within {pr : Params} {p : Program} {u : BoundUnit} (hu : bo
 
 /-- A declared function of an accepted unit has its definition or is
 supplied. -/
-private theorem declared_defined {pr : Params} {p : Program} {supplied : DeclRef → Bool} {ms : List ModId}
+private theorem declared_defined {_pr : Params} {p : Program} {supplied : DeclRef → Bool} {ms : List ModId}
     (forms : ∀ m ∈ ms, mod7 p m = []) (pend : ∀ m ∈ ms, pendingDecls p supplied m = [])
     {n : ModId} {name : String} (h : FunctionDeclared p ms (.decl n name)) :
     (definitionOf p (.decl n name)).isSome = true ∨ supplied (.decl n name) = true := by
@@ -331,7 +331,7 @@ theorem composedClosureDefined : ComposedClosureDefined := by
   | prel n => exact .inr (.inr ⟨n, rfl⟩)
   | decl n name =>
     rw [hr] at own
-    exact (declared_defined (pr := pr) forms pend own).imp_right .inl
+    exact (declared_defined (_pr := pr) forms pend own).imp_right .inl
 
 /-! ## The heap -/
 

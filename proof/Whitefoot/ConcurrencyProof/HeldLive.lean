@@ -89,6 +89,7 @@ structure Born (x X y : Strand P) : Prop where
   starter : y.member = true → y.starter = X.id ∧ X.completed = false ∧ X.pending = [] ∧
     X.mode.joins y.id = true ∧ y.within = X.reach.holding ∧ y.withinReadOnly = X.reach.readOnly ∧
     X.reach.redirect <:+ y.redirect
+  copies : ∀ e ∈ y.redirect, e ∈ X.reach.redirect ∨ ∃ i, e.2 = copyPlace (y.id, 0) i
 
 /-- The records at `u'`, a machine a step concerning strand `s` leads to from
 `u`: strand `s` had not completed and has a record that follows its old one,
@@ -167,7 +168,8 @@ theorem launch_born (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
       ∀ y ∈ (startMembers m s o site cells r i entries).1.strands, y ∈ m.strands ∨
         (y.id ∈ (startMembers m s o site cells r i entries).2 ∧ y.holding = [] ∧ y.mode = .run ∧
           (∃ n, y.id = o ++ [n]) ∧ y.member = true ∧ y.starter = s ∧ y.within = r.holding ∧
-          y.withinReadOnly = r.readOnly ∧ r.redirect <:+ y.redirect)
+          y.withinReadOnly = r.readOnly ∧ r.redirect <:+ y.redirect ∧
+          ∀ e ∈ y.redirect, e ∈ r.redirect ∨ ∃ i, e.2 = copyPlace (y.id, 0) i)
   | [], _, _, _, h => .inl h
   | (entry, args) :: rest, m, i, y, h => by
     rw [startMembers_cons] at h
@@ -177,10 +179,15 @@ theorem launch_born (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
     have next : ∃ z : Strand P, (startNext m s o site cells r i entry args).strands = m.strands ++ [z] ∧
         z.id = o ++ [(m.counts o).started] ∧ z.holding = [] ∧ z.mode = .run ∧ z.member = true ∧
         z.starter = s ∧ z.within = r.holding ∧ z.withinReadOnly = r.readOnly ∧
-        r.redirect <:+ z.redirect := by
+        r.redirect <:+ z.redirect ∧
+        ∀ e ∈ z.redirect, e ∈ r.redirect ∨ ∃ i, e.2 = copyPlace (z.id, 0) i := by
       unfold startNext
       rw [Machine.emit_strands]
-      exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ⟨_, rfl⟩⟩
+      refine ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ⟨_, rfl⟩, fun e he => ?_⟩
+      rcases List.mem_append.mp he with new | old
+      · obtain ⟨⟨i, cl⟩, _, rfl⟩ := List.mem_map.mp new
+        exact .inr ⟨i, rfl⟩
+      · exact .inl old
     rcases launch_born s o site cells r rest _ (i + 1) y h with old | ⟨mem, more⟩
     · obtain ⟨z, eq, id, more⟩ := next
       rw [eq] at old
@@ -418,7 +425,8 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
             rcases List.mem_append.mp hy with old | new
             · exact .inl (by rw [← hM1s]; exact old)
             · cases List.mem_singleton.mp new
-              exact .inr ⟨rfl, rfl, ⟨_, by rw [origin]⟩, fun _ => rfl, fun h => by cases h⟩
+              exact .inr ⟨rfl, rfl, ⟨_, by rw [origin]⟩, fun _ => rfl, fun h => (by cases h),
+                fun _ h => absurd h List.not_mem_nil⟩
           | join next =>
             exact Records.set look active hM1s (Strands.join_strands raw)
               (Follows.idle ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ => rfl))
@@ -436,10 +444,10 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
                     rw [Strands.setCounts_strands, hM1s]
                     exact look)) (Follows.idle ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ => rfl)) ?_
                 intro y hy
-                rcases launch_born _ _ _ _ _ _ _ _ y hy with old | ⟨mem, h1, h2, h3, h4, h5, h6, h7, h8⟩
+                rcases launch_born _ _ _ _ _ _ _ _ y hy with old | ⟨mem, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
                 · exact .inl (by rw [← hM1s]; exact old)
                 · refine .inr ⟨h1, h2, by rw [origin]; exact h3, fun h => ?_, fun _ =>
-                    ⟨h5, active, hp, ?_, h6, h7, h8⟩⟩
+                    ⟨h5, active, hp, ?_, h6, h7, h8⟩, h9⟩
                   · rw [h4] at h
                     cases h
                   · show List.contains _ y.id = true

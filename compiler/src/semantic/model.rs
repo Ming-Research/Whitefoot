@@ -859,6 +859,19 @@ impl CheckedMeasure {
         }
     }
 
+    /// The measure of the same value that bounds this one from above in every
+    /// state, where the measured type has it [TYPE-12]: a length and a head
+    /// are at most the capacity, a page count at most the length. A type with
+    /// no capacity bounds neither its length nor its head.
+    pub(crate) fn bounded_by(self, measured: MeasuredKind) -> Option<Self> {
+        let beside = match self {
+            Self::Length | Self::Head => Self::Capacity,
+            Self::Pages => Self::Length,
+            Self::Capacity | Self::Bytes => return None,
+        };
+        (self.cell(measured) != MeasureCell::Absent && beside.cell(measured) != MeasureCell::Absent).then_some(beside)
+    }
+
     /// The [MSR-1] member spelling of this measure: a measure is read as a
     /// member of the measured place, `p.len`, and the v0.59 `len_of(p)`
     /// former is not a v0.60 spelling [OP-15, TYPE-10].
@@ -919,7 +932,7 @@ impl CheckedMeasure {
             ) => MeasureCell::ExactRuntime,
             // Front-moving operations publish a Ring's window origin
             // two-sidedly [MSR-1, OP-10]. Key-set additions publish len
-            // two-sidedly, a key already held adding none [SHARE-1].
+            // two-sidedly, a key already held adding none [PRE-1].
             (MeasuredKind::ConstantRing | MeasuredKind::RuntimeRing, Self::Head)
             | (MeasuredKind::KeySet, Self::Length) => MeasureCell::Bounded,
             // `head` is absent on every row but the two `Ring` rows, and
@@ -3341,6 +3354,25 @@ pub(crate) struct CheckedWaiting {
     /// the block, or at block end [WAIT-3]. Proof annotations at any depth
     /// have no part in choosing the site.
     pub(crate) context_awaits: Vec<CheckedContextAwait>,
+    /// [OP-5] The deletions of a conditional's test that would make a bound
+    /// start of `context_starts` be joined later.
+    pub(crate) moved_joins: Vec<CheckedMovedJoin>,
+}
+
+/// [OP-5, WAIT-3] deleting the test of `link` and keeping its `keep` branch
+/// would join a bound start after an executable statement it is joined before.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CheckedMovedJoin {
+    /// The `if_stmt`, the later link of a value chain, or the `let_stmt` of a
+    /// value chain's first link.
+    pub(crate) link: NodePath,
+    pub(crate) keep: bool,
+    /// Whether the start stands before the statement that holds the test,
+    /// and not in the kept branch's own block.
+    pub(crate) earlier: bool,
+    /// Whether the condition is evaluated in a statement of its own in front
+    /// of what is left, as a repair leaves one that calls a function.
+    pub(crate) condition_stays: bool,
 }
 
 /// [WAIT-3] where one bound context start is joined.

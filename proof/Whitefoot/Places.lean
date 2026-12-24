@@ -285,7 +285,7 @@ def partPage (w : WinPart) : PosV :=
   | .free => .separates
   | _ => .overlaps
 
--- spec REF-4 2052a12aafd414e3
+-- spec REF-4 5d122c11425c4d49
 /-- Two index steps, or two segment indices `&s[i]`, which are separated
 exactly as two elements are: transparent on a base whose
 subscript is injective, separating where the state proves their offsets

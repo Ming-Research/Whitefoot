@@ -587,7 +587,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
         ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true) ∧
       ∀ a ∈ RowEvent.accesses evs, a.kind = .consume → a.updateTarget = false →
         ∀ o, a.place ≠ ⟨.state o, []⟩ := by
-  obtain ⟨reach, agree, found, _, share, history⟩ := hfrom
+  obtain ⟨reach, agree, found, _, share, history, _⟩ := hfrom
   have stack := agree.2 run.2.1 s st found
   rw [run.2.2.2.1, frames] at stack
   obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := stack

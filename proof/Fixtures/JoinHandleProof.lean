@@ -242,22 +242,8 @@ def noAtomic (m : Machine Pt) : Bool :=
     | .atomic .. => false
     | _ => true
 
-/-- `MemberResources` of every strand, decided at a machine whose pending
-releases walk the value's handles. -/
-def resourcesAt (m : Machine Pt) : Bool :=
-  (m.store.roots.all fun h => h.2.handleList.all fun o => (m.obj? o).any Obj.live) &&
-  m.strands.all fun st =>
-    match st.pending with
-    | .release p walk :: _ =>
-      (match m.store.get? p with
-       | some (.owned v) => walk v == v.handles
-       | _ => true) &&
-      m.objects.all fun (o, ob) =>
-        ob.live || p.root != ob.kind.root o || (m.store.root? p.root).isSome
-    | .endOfLife o r :: _ =>
-      r.isNone && (m.obj? o).any fun ob =>
-        ob.live && ob.handles == 0 && (m.walk? o).isSome && (m.store.root? (ob.kind.root o)).isSome
-    | _ => true
+/-- `MemberResources` of every strand, decided. -/
+def resourcesAt (m : Machine Pt) : Bool := storedHandlesLiveB m && m.strands.all (pendingOwnedB m)
 
 /-- What a member's run alone needs at each of its machines, its stored
 handles live and counted among them. -/
@@ -360,7 +346,7 @@ theorem separation : SeparationSound judges caseViews casePlaces := by
   intro o n k k' p q x y _ hp hq proved
   rw [den_b hp, den_b hq] at proved
   rcases proved with sep | ⟨l, _, _, cert, _, _⟩
-  · have e : judges.separate ["b"] ["b"] = .notProved := rfl
+  · have e : judges.separate ["b"] ["b"] = .unproved := rfl
     rw [e] at sep
     cases sep
   · change (if o.isEmpty then _ else _) = SiteView.certified l at cert
@@ -497,57 +483,8 @@ theorem stayLocal : RowsStayLocalIn prog takeEnv (mach readyS) := by
 
 theorem resources_of {m : Machine Pt} (h : resourcesAt m = true) {st : Strand Pt}
     (mem : st ∈ m.strands) : MemberResources m st := by
-  simp only [resourcesAt, Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨live, each⟩ := h
-  refine ⟨?_, ?_⟩
-  · intro x hx o ho
-    have found := live x hx o ho
-    cases e : m.obj? o with
-    | none => rw [e] at found; cases found
-    | some ob => rw [e] at found; exact ⟨ob, rfl, found⟩
-  · have hs := each st mem
-    revert hs
-    cases hp : st.pending with
-    | nil => intro _; trivial
-    | cons x rest =>
-      cases x with
-      | release p walk =>
-        intro hs
-        simp only [Bool.and_eq_true, List.all_eq_true] at hs
-        obtain ⟨hv, hobj⟩ := hs
-        refine ⟨fun w hw => ?_, fun o ob ho dead root => ?_⟩
-        · simp only [hw, beq_iff_eq] at hv
-          exact (congrArg (fun l => List.Perm l w.handles) hv).mpr (List.Perm.refl _)
-        · unfold Machine.obj? at ho
-          obtain ⟨⟨q, x⟩, found, rfl⟩ := Option.map_eq_some_iff.mp ho
-          have id : q = o := by simpa using List.find?_some found
-          have hm : (x.live || p.root != x.kind.root q || (m.store.root? p.root).isSome) = true :=
-            hobj (q, x) (List.mem_of_find?_eq_some found)
-          change x.live = false at dead
-          change p.root = x.kind.root o at root
-          rw [← id] at root
-          intro e
-          rw [dead, ← root, bne_self_eq_false, e] at hm
-          simp at hm
-      | endOfLife o r =>
-        intro hs
-        simp only [Bool.and_eq_true] at hs
-        obtain ⟨hr, hob⟩ := hs
-        refine ⟨Option.isNone_iff_eq_none.mp hr, ?_⟩
-        cases e : m.obj? o with
-        | none => rw [e] at hob; cases hob
-        | some ob =>
-          rw [e] at hob
-          simp only [Option.any, Bool.and_eq_true, beq_iff_eq] at hob
-          obtain ⟨⟨⟨hl, hh⟩, hw⟩, hroot⟩ := hob
-          cases ew : m.walk? o with
-          | none => rw [ew] at hw; cases hw
-          | some walk =>
-            refine ⟨ob, walk, rfl, hl, hh, rfl, ?_⟩
-            intro en
-            rw [en] at hroot
-            cases hroot
-      | drop _ => intro _; trivial
+  simp only [resourcesAt, Bool.and_eq_true] at h
+  exact memberResources_of_pendingOwnedB h.1 (List.all_eq_true.mp h.2 st mem)
 
 /-- A step that starts a member: that member runs alone as the walk tested. -/
 theorem launch_solo {m m' : Machine Pt} {s y : StrandId} {k : MemberKey}
@@ -647,16 +584,15 @@ theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyVal
   faithful :=
     ⟨coveredIn_of_coveredInB (S := views) (by decide +kernel), sitesHold, stayLocal,
       fun _ pass => handlesCounted_of_handlesCountedAt (node_parts (passes pass)).2.2.1,
-      FirstFrameTailsIn.of_noTail rows_noTail⟩
+      FirstFrameTailsIn.of_noTail rows_noTail, by
+        intro n y took
+        obtain ⟨reach, m₁, step, rest⟩ := took
+        exact copyNamesApart_of_copyNamesAt
+          (node_parts (passes ⟨reach, .step _ _ _ (.strand y) step rest⟩)).2.2.2.2.1 y⟩
   lawful := by
     intro m₀ st f callers s' accs members cells next cl pass hst hmode hpend hf hrow hcl
     rw [cells_nil_of_noCellsAt (node_parts (passes pass)).2.2.2.1 hst hmode hpend hf hrow] at hcl
     cases hcl
-  names := by
-    intro n y took
-    obtain ⟨reach, m₁, step, rest⟩ := took
-    exact copyNamesApart_of_copyNamesAt
-      (node_parts (passes ⟨reach, .step _ _ _ (.strand y) step rest⟩)).2.2.2.2.1 y
   sites := siteFacts
   resources := fun _ pass _ hst _ => resources_of (node_parts (passes pass)).2.2.2.2.2.2.2.1 hst
   soloHandles := soloRunsCounted

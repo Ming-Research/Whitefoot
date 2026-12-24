@@ -31,13 +31,14 @@ structure SecondCaseJudgment where
   incompleteFlow : List SourcePt := []
   missingCalls : List (SPt × String) := []
   unformedCalls : List (SPt × String) := []
+  unformedSteps : List SPt := []
   others : Bool
   failures : List (IndexUse × IndexFailure) := []
 
 /-- All components of the judgment after parsing must pass. -/
 def SecondCaseJudgment.accepts (d : SecondCaseJudgment) : Bool :=
   d.unreadableContracts.isEmpty && d.incompleteFlow.isEmpty && d.missingCalls.isEmpty &&
-    d.unformedCalls.isEmpty && d.others && d.failures.isEmpty
+    d.unformedCalls.isEmpty && d.unformedSteps.isEmpty && d.others && d.failures.isEmpty
 
 /-- Identify every failed occurrence and require the OP-4 payload and
 disposition for an underived bound. -/
@@ -63,8 +64,10 @@ def secondCaseChecks (tree : Tree) (pr : Nat → Nat → Query String → Bool) 
   let incomplete := incompleteFlow secondCaseParams src sym states
   let missing := missingCalls secondCaseParams (secondCaseStateParams src) src sym
   let unformed := unformedCalls sym states
-  if !incomplete.isEmpty || !missing.isEmpty || !unformed.isEmpty then
-    return { incompleteFlow := incomplete, missingCalls := missing, unformedCalls := unformed, others := false }
+  let steps := unformedSteps sym secondCaseDerives states
+  if !incomplete.isEmpty || !missing.isEmpty || !unformed.isEmpty || !steps.isEmpty then
+    return { incompleteFlow := incomplete, missingCalls := missing, unformedCalls := unformed, unformedSteps := steps,
+             others := false }
   let others := (giveFailures tree).isEmpty &&
     (sourceRejections secondCaseParams src secondCaseTyping).isEmpty &&
     accepted secondCaseCells pr secondCaseProg &&
@@ -129,6 +132,7 @@ def SecondCaseOwnership : Prop :=
     (val : Machine P → Frame P → Valuation),
     SecondCaseAccepted → NoHoleObserved → ConsumedNotReused → ValidReferenceExists → ProvesHoldsOfCover →
     RealizesProgram c env secondCaseCells secondCasePr secondCaseProg nodeOf val →
+    StatementObjectsLive (P := P) c env →
     RunningCovered secondCaseReading c env nodeOf secondCaseStateAt →
     LocalDerivationSound secondCaseReading c env nodeOf secondCaseStateAt secondCaseProg secondCasePr
       secondCaseDerives →

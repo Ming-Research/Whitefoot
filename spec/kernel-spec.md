@@ -2308,7 +2308,7 @@ An implementation may report unavailable resources, trusted-computing-base failu
 
 ## 13. Execution overlap
 
-[CAP-1] The kernel defines no writer-visible capability category and no additional concurrency permission. `own`, `&`, path overlap [OWN-7], and the ordinary effect row [EFF-1] supply the authority and storage-interference vocabulary of [PAR-1], [PAR-2] and [WAIT-3]; waiting calls [WAIT-1] and decision-cell boundaries [SHARE-3] supply [PAR-1] and [PAR-2]'s shared-effect exclusions.
+[CAP-1] The kernel defines no writer-visible capability category and no additional concurrency permission. `own`, `&`, path overlap [OWN-7], and the ordinary effect row [EFF-1] supply the authority and storage-interference vocabulary of [PAR-1], [PAR-2] and [WAIT-3]; waiting calls [WAIT-1], decision-cell boundaries [SHARE-3] and writes and consumptions of places that hold a shared handle [SHARE-1] supply [PAR-1] and [PAR-2]'s shared-effect exclusions.
 The kernel defines no thread construct: its one concurrency construct is the spawn [WAIT-3], whose context's footprint is its own arguments and, for a `let_stmt`, its binding. Its data-race guarantee is subject to [SCOPE-3]; it does not exclude general race conditions.
 A shared object [SHARE-1] adds no overlap permission.
 
@@ -2326,6 +2326,9 @@ Where a statement or iteration executed overlapped lies inside another statement
 A footprint element whose caller place the implementation does not resolve overlaps every place and denies permission.
 A statement that contains a waiting call [WAIT-1] has no overlap permission with any statement.
 A statement has overlap permission only when every call it contains has a decision-cell-free boundary [SHARE-3].
+A statement that writes or consumes a place outside the storage it creates, where the place's type holds a shared handle, has no overlap permission with any statement.
+A type holds a shared handle when it is `Shared<T>` or `SharedRead<T>` [SHARE-1], or when a field, a payload field, an element, the content of a `Box` or a map entry of it has a type that holds one; the state a handle names is no part of the handle's type.
+For that condition, a consumption out of a field consumes its whole owner [WIN-3]; the binding a `let` defines and those a `match` arm binds are storage the statement creates; and rebinding a reference variable writes no place of its referent's type [REF-1].
 
 Under a permitted overlap, bindings and every Whitefoot state place equal the source-order result, and the two statements' host effects follow [HOST-1].
 That identity is conditional on contract compliance, exactly as [SCOPE-3]'s freedom from undefined behavior is conditional on its trusted computing base.
@@ -2337,7 +2340,7 @@ The number of workers, the identity of the host thread that executes a statement
 An implementation that overlaps nothing therefore conforms: this permission is never an obligation, and no program depends on it being taken.
 Exhaustion of the execution resources an implementation spends on overlapping is a resource condition under [SCOPE-3] and is not an observable of this rule.
 Every construct of this specification defines one total sequential order over its operand evaluations, and this rule is a consumer of that order rather than a relaxation of it.
-This rule uses [CAP-1]'s ordinary ownership boundary directly; it introduces no additional sharing classification.
+This rule uses [CAP-1]'s ordinary ownership boundary directly; the one sharing classification it adds is whether the type of a written or consumed place holds a shared handle.
 The counted permission [PAR-2] forms every statement's read and write paths exactly as this rule does.
 
 [PAR-2] An implementation may execute two iterations of one `for_stmt` body with overlapping execution, and may recombine that loop's scalar accumulator and indexed accumulators across them, only when the permission this rule defines holds for that counted loop.
@@ -2389,6 +2392,7 @@ Effects and path overlap decide interference between iterations exactly as they 
 Every normal continuation of every statement of B reaches L's compiler-owned binder update, so no statement of B is a `return_stmt`, a `give_stmt`, a `break_stmt` resolved to L or a loop enclosing L, a `continue_stmt` resolved to a loop enclosing L, or a `let_stmt` selecting `propagate_let_rhs` [FN-1, GIVE-1, ERR-3].
 B contains no waiting call [WAIT-1].
 Every call in B has a decision-cell-free boundary [SHARE-3].
+B writes and consumes no place whose type holds a shared handle [PAR-1], other than storage its own iteration creates.
 Every Goal of B and every certificate of a loop in B [RANGE-5] is established in L's state after its endpoints are evaluated, with the binder within its range and with no fact another iteration establishes; L's `header_invariant`s, affine [INV-1] and range [RANGE-2], which hold at an iteration because the iterations before it completed, establish none of them.
 
 Under a permitted overlap every state-place observable is the one produced by executing L's iterations in index order.
@@ -2407,7 +2411,7 @@ An implementation that overlaps nothing therefore conforms: this permission is n
 When an execution of one iteration does not reach its continuation, the overlapped execution produces exactly the state-place observables the index-order execution produces before that point and none after it; the host effects of the other iterations follow [HOST-1].
 Exhaustion of the execution resources an implementation spends on overlapping is a resource condition under [SCOPE-3] and is not an observable of this rule.
 Permission over the iterations of a `for_stmt` written inside B is exactly this rule applied to that loop; no rule of this specification joins two index ranges into one iteration space.
-This rule uses [CAP-1]'s ordinary ownership boundary directly; it introduces no additional sharing classification for the accumulator or any other place.
+This rule uses [CAP-1]'s ordinary ownership boundary directly; it adds no sharing classification to [PAR-1]'s for the accumulator or any other place.
 
 [HOST-1] Host effects are ordered through shared state and in no other way.
 Of two host operations that execute in one context, the earlier takes effect on the host before the later exactly when their footprints [PAR-1] overlap with at least one write [OWN-7]; an order between two host operations exists only through state both reach.

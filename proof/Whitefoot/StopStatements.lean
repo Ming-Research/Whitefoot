@@ -6,7 +6,7 @@ import Whitefoot.Attempts
 `stopTable` gives chapter 7 twenty-four of the reasons a step can be stuck
 for. This file splits them by the step that gives them (`StopSite`) and what
 excludes them (`StopGroup`), and states each group's exclusion: the reads,
-writes and consumptions of rows and guards (`RowStopsExcluded`, #1893), the
+writes and consumptions of rows and guards (`RowStopsExcluded`, #1934), the
 handles a step names (`HandleStopsExcluded`, #1894), the releases and the
 places results land in (`ReleaseStopsExcluded`, #1895), what the machine
 itself keeps (`MachineStopsExcluded`), and the steps no realized program
@@ -231,9 +231,8 @@ row and each read of a guard is of a place that exists, holds a value where
 it is read or consumed, and admits it, and no row gives a reason of chapter
 7's itself. The analysis judges a transfer where a self-tail call leaves its
 arguments (`transfersFollowTailCalls`), a place by its root and not its
-captured subscripts, and no place of a guard (`programPlacesNamed`), and no
-write under a read-only handle (`readOnlyStatesKept`), which the machine
-does not admit. -/
+captured subscripts (`programPlacesNamed`), and no write under a read-only
+handle (`readOnlyStatesKept`), which the machine does not admit. -/
 def RowStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String),

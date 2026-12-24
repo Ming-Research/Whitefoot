@@ -57,6 +57,7 @@ fn verdict(verdict: &Verdict, spell: &impl Fn(&NodePath) -> String) -> String {
             match exclusion {
                 Exclusion::MayWait => "a member may wait",
                 Exclusion::OneWordCell => "a call's declared boundary reaches a one-word cell",
+                Exclusion::SharedHandle => "a member writes or consumes an outside place that holds a shared handle",
                 Exclusion::Leaves => "a member has an edge that leaves it",
             }
         ),
@@ -97,7 +98,7 @@ fn overlap(overlapping: &Overlapping, spell: &impl Fn(&NodePath) -> String) -> S
         match overlapping.disposition {
             Disposition::Refuted => "meet",
             Disposition::Open => "are not proved disjoint",
-            Disposition::OverCeiling => "reach a ceiling of the derivation",
+            Disposition::OverCeiling(_) => "reach a ceiling of the derivation",
         }
     )
 }

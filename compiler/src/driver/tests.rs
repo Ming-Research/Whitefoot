@@ -8,6 +8,7 @@ mod call_result_repairs;
 mod call_spellings;
 mod census_study;
 mod conformance_walk;
+mod decided_conditions;
 mod doc_edit_differential;
 mod doc_edits;
 mod joined_references;
