@@ -295,7 +295,7 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m) (live : m
         have mine : ∀ q ∈ StrandCount.statesOf rest, q ∈ releasing m.strands := fun q hq =>
           List.mem_flatMap.mpr ⟨st, mem, by rw [due]; exact hq⟩
         have after : StrandCount.statesOf ([.release ⟨.state o, []⟩ w] ++ rest) = o :: StrandCount.statesOf rest := rfl
-        refine ⟨fun _ h => by cases h, ?_, fun q hq => ?_⟩
+        refine ⟨fun _ h => (by cases h), ?_, fun q hq => ?_⟩
         · rw [after]
           exact List.nodup_cons.mpr ⟨fun h => unowed (mine o h), once⟩
         · rw [after] at hq
