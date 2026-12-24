@@ -66,9 +66,10 @@ def EvKind.endsLife : EvKind → Bool
   | .endOfLife _ _ => true
   | _ => false
 
-/-- Whether an event is an access that writes. -/
+/-- Whether an event is an access that writes, or frees what one consumed. -/
 def EvKind.writes : EvKind → Bool
   | .access a => a.writes
+  | .free _ => true
   | _ => false
 
 /-- Whether an event changes the record of an object that exists: it adds or
@@ -253,15 +254,20 @@ owes and a row (`StepWalk`). `a.originOf s` is the origin whose counts the
 step sets and whose activations and strands it begins; `x` is the stepping
 strand's record at `a`. A creation and the increment of its origin's creation
 count are one operation, so the count bounds every object of each intermediate
-machine too. -/
+machine too.
+
+`Q a m` is what holds once the step has set the stepping strand's record, the
+last operation but for the counts of the ordered effects. It is `R` where not
+given: a relation that must not lose what the record owes takes another. -/
 structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
-    (R : Machine P → Machine P → Prop) : Prop where
+    (R : Machine P → Machine P → Prop) (Q : Machine P → Machine P → Prop := R) : Prop where
   /-- The stepping strand's new record, which owes no end of life and whose
   releases its own writes admit. -/
   set : ∀ {a m : Machine P} {x st : Strand P}, R a m → a.strand? s = some x → st.id = s →
     NoLifeOwed st.pending → FramesFrom x (a.originOf s) (m.counts (a.originOf s)).started st.frames →
-    ReleasesAdmitted st → Advances x st → FunctionsFrom c x st → R a (m.setStrand st)
-  /-- Events that change no object's record and write no place. -/
+    ReleasesAdmitted st → Advances x st → FunctionsFrom c x st → Q a (m.setStrand st)
+  /-- Events that change no object's record, write no place and free
+  nothing. -/
   emit : ∀ {a m : Machine P} {y : StrandId} {ks : List EvKind}, R a m →
     (∀ k ∈ ks, k.touchesObject = false) → (∀ k ∈ ks, k.writes = false) → R a (m.emit y ks)
   /-- The end of the execution. -/
@@ -317,7 +323,7 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   close : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {h d : Place} {pend : List Pending}
     {x st : Strand P}, R a m → Kernel.close m y hs h d = .ok (n, pend) → a.strand? s = some x →
     st.id = s → st.pending = pend → FramesFrom x (a.originOf s) (n.counts (a.originOf s)).started st.frames →
-    Advances x st → st.mode = .run → st.resultRelease = x.resultRelease → R a (n.setStrand st)
+    Advances x st → st.mode = .run → st.resultRelease = x.resultRelease → Q a (n.setStrand st)
   /-- The beginning of an atomic statement. -/
   begin : ∀ {a m n : Machine P} {y : StrandId} {x : ObjId}, R a m → beginStatement m y x = .ok n →
     (∃ old f rest header next, a.strand? s = some old ∧ old.frames = f :: rest ∧
@@ -327,7 +333,7 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   complete : ∀ {a m n : Machine P} {y : StrandId} {os : List ObjId} {pend : List Pending}
     {x st : Strand P}, R a m → completeStatement m y os = .ok (n, pend) → a.strand? s = some x →
     st.id = s → st.pending = pend → FramesFrom x (a.originOf s) (n.counts (a.originOf s)).started st.frames →
-    Advances x st → st.mode = .run → st.resultRelease = x.resultRelease → R a (n.setStrand st)
+    Advances x st → st.mode = .run → st.resultRelease = x.resultRelease → Q a (n.setStrand st)
   /-- The reductions of a join. -/
   reduce : ∀ {a m n : Machine P} {y : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
     {cells : List Cell}, R a m → reduceCells m y r acts i cells = .ok n → R a n
@@ -335,19 +341,22 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   results : ∀ {a m n : Machine P} {y : StrandId} {r : StrandReach} {ids : List StrandId},
     R a m → joinResults m y r ids = .ok n → R a n
   /-- The counts of the ordered effects. -/
-  commit : ∀ {a m : Machine P} {es : List Effect}, R a m → R a (commit m es)
+  commit : ∀ {a m : Machine P} {es : List Effect}, Q a m → Q a (commit m es)
+  /-- A step that sets no record: the end of the execution, and the host's. -/
+  finish : ∀ {a m : Machine P}, R a m → Q a m := by exact fun h => h
 
 /-- What a relation is closed under where it is closed under each operation
 the step function composes: those of `ControlWalk`, a step the strand owes and
 a row. A proof that treats a row by itself takes its control from the machine
 the row leaves (`ControlWalk.controls`). -/
 structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
-    (R : Machine P → Machine P → Prop) : Prop extends ControlWalk c env s R where
+    (R : Machine P → Machine P → Prop) (Q : Machine P → Machine P → Prop := R) : Prop
+    extends ControlWalk c env s R Q where
   /-- A step the strand owes, from the machine it is taken at. -/
   pending : ∀ {a n : Machine P} {x st : Strand P} {p : Pending} {es : List Effect},
     R a a → a.strand? s = some x → pendingStep a st p = .next n es → st.id = s →
     x.pending = p :: st.pending → st.frames = x.frames → st.steps = x.steps + 1 → st.mode = x.mode →
-    PendingRecord x st → R a n
+    PendingRecord x st → Q a n
   /-- The accesses of a row and the claims they count. -/
   row : ∀ {a : Machine P} {r : StrandReach} {code : Row P} {t : Store} {evs : List RowEvent}
     {ctl : Control P} {y : StrandId},
@@ -628,10 +637,10 @@ open StepWalk (noLife_of_nil admitted_of_nil found_id goto_pending goto_id goto_
   counts_emit lifecycleWrite_counts fixedArgs fixedExit fixedExits stillArgs stillExit
   stillExits testReads_claim evalTest_reads)
 
-variable [Code C P] {c : C} {env : Env} {s : StrandId} {R : Machine P → Machine P → Prop}
+variable [Code C P] {c : C} {env : Env} {s : StrandId} {R Q : Machine P → Machine P → Prop}
   {a m n : Machine P} {st x : Strand P} {es : List Effect}
 
-theorem dropAll (w : ControlWalk c env s R) (h : R a m) (acts : List ActId)
+theorem dropAll (w : ControlWalk c env s R Q) (h : R a m) (acts : List ActId)
     (owed : ∀ act ∈ acts, Drops a s act) : R a (m.dropActivations acts) := by
   induction acts generalizing m with
   | nil => exact h
@@ -639,14 +648,14 @@ theorem dropAll (w : ControlWalk c env s R) (h : R a m) (acts : List ActId)
     exact ih (w.drop h (owed act List.mem_cons_self)) fun x hx => owed x (List.mem_cons_of_mem _ hx)
 
 /-- A last return, which ends at most its replaced activation. -/
-theorem lastReturn (w : ControlWalk c env s R) (h : R a m) (y : StrandId) (act : ActId)
+theorem lastReturn (w : ControlWalk c env s R Q) (h : R a m) (y : StrandId) (act : ActId)
     (owed : Drops a s act) : R a (m.lastReturn y act) := by
   rcases Machine.lastReturn_cases m y act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
   · exact h
   · exact w.drop (w.emit (y := y) (ks := activationEnd m act) h (fixedExit _ _) (stillExit _ _)) owed
 
 /-- The lifecycle writes of places in order (`writePairs`). -/
-theorem writes (w : ControlWalk c env s R) (h : R a m) {y : StrandId} {hs : List ObjId}
+theorem writes (w : ControlWalk c env s R Q) (h : R a m) {y : StrandId} {hs : List ObjId}
     {ps : List (Place × Held)} (ok : writePairs m y hs ps = .ok n) : R a n := by
   induction ps generalizing m with
   | nil =>
@@ -671,14 +680,14 @@ private theorem redirected_release {st : Strand P} {p : Place} {w : Owned → Li
   cases eq
   exact ⟨_, h⟩
 
-theorem controls (w : ControlWalk c env s R) (h : R a m) (hs : a.strand? s = some x)
+theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = some x)
     {f : Frame P} {callers : List (Frame P)} (e : x.frames = f :: callers)
     {ctl : Control P} {accs : List Access} {eff : List Effect}
     (ok : applyControl env m st f callers ctl accs eff = .next n es)
     (hid : st.id = s) (hp : st.pending = []) (hfr : st.frames = x.frames)
     (ho : a.originOf s = f.origin) (hsteps : st.steps = x.steps + 1)
     (running : st.mode = .run) (same : st.resultRelease = x.resultRelease) (source : FromRow c f ctl)
-    (live : st.completed = false) (owed : x.pending = []) (before : x.mode = .run) : R a n := by
+    (live : st.completed = false) (owed : x.pending = []) (before : x.mode = .run) : Q a n := by
   have leave : Drops a s f.act := ⟨x, hs, .inr (.inr ⟨owed, before, f, callers, e, rfl⟩)⟩
   have owesNone : NoLifeOwed st.pending := noLife_of_nil hp
   have admitted : ∀ {st' : Strand P}, st'.pending = st.pending → ReleasesAdmitted st' :=
@@ -697,7 +706,7 @@ theorem controls (w : ControlWalk c env s R) (h : R a m) (hs : a.strand? s = som
     repeat' split at ok
     all_goals first
       | (cases ok; done)
-      | (cases ok; exact w.emit (w.ended h) (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]))
+      | (cases ok; exact w.finish (w.emit (w.ended h) (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])))
       | (rename_i hw; have out := w.write h hw; cases ok
          refine w.set out hs hid (by simp [NoLifeOwed]) .nil ?_ (adv rfl) ?_
          · intro p walk mem
@@ -863,16 +872,16 @@ theorem controls (w : ControlWalk c env s R) (h : R a m) (hs : a.strand? s = som
     split at ok
     · cases ok
     · cases ok
-      exact w.counts (w.emit (w.ended h) (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])) ho
+      exact w.finish (w.counts (w.emit (w.ended h) (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])) ho
         (by rw [counts_emit] <;> rfl) (by rw [counts_emit] <;> rfl)
-        (by rw [counts_emit]; exact Nat.le_refl _)
+        (by rw [counts_emit]; exact Nat.le_refl _))
 
-theorem atomicSteps (w : ControlWalk c env s R) (h : R a m) (hs : a.strand? s = some x) {o : ObjId}
+theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = some x) {o : ObjId}
     {header : Atomic} {seen : List (Held × Nat)} {pt : P}
     (ok : atomicStep m st o header seen pt = .next n es)
     (hid : st.id = s) (hp : st.pending = []) (hfr : st.frames = x.frames)
     (hsteps : st.steps = x.steps + 1) (old : x.mode = .atomic o header seen pt)
-    (same : st.resultRelease = x.resultRelease) : R a n := by
+    (same : st.resultRelease = x.resultRelease) : Q a n := by
   have owesNone : NoLifeOwed st.pending := noLife_of_nil hp
   have adv : Advances x st := .of_frames hsteps hfr
   simp only [atomicStep] at ok
@@ -909,8 +918,8 @@ theorem atomicSteps (w : ControlWalk c env s R) (h : R a m) (hs : a.strand? s = 
 
 /-- The step of a strand that owes nothing and runs no row: a join, the
 return of a host call or a step at an atomic statement. -/
-theorem modes (w : ControlWalk c env s R) (h : R m m) (hs : m.strand? s = some x) (hp : x.pending = [])
-    (other : x.mode ≠ .run) (ok : stepStrand c env m s = .next n es) : R m n := by
+theorem modes (w : ControlWalk c env s R Q) (h : R m m) (hs : m.strand? s = some x) (hp : x.pending = [])
+    (other : x.mode ≠ .run) (ok : stepStrand c env m s = .next n es) : Q m n := by
   obtain ⟨live, ⟨x', hs', active⟩, room⟩ := stepStrand_next_shape ok
   cases hs.symm.trans hs'
   have hid : x.id = s := found_id hs
@@ -969,14 +978,14 @@ end ControlWalk
 
 namespace StepWalk
 
-variable [Code C P] {c : C} {env : Env} {s : StrandId} {R : Machine P → Machine P → Prop}
+variable [Code C P] {c : C} {env : Env} {s : StrandId} {R Q : Machine P → Machine P → Prop}
   {a m n : Machine P} {st x : Strand P} {es : List Effect}
 
-theorem rows (w : StepWalk c env s R) (h : R a a) (ok : rowStep c env a st = .next n es)
+theorem rows (w : StepWalk c env s R Q) (h : R a a) (ok : rowStep c env a st = .next n es)
     (hid : st.id = s) (hp : st.pending = []) (hs : a.strand? s = some x)
     (hfr : st.frames = x.frames) (hsteps : st.steps = x.steps + 1) (running : st.mode = .run)
     (same : st.resultRelease = x.resultRelease) (live : st.completed = false)
-    (owed : x.pending = []) (before : x.mode = .run) : R a n := by
+    (owed : x.pending = []) (before : x.mode = .run) : Q a n := by
   unfold rowStep at ok
   split at ok
   · cases ok
@@ -990,7 +999,7 @@ theorem rows (w : StepWalk c env s R) (h : R a a) (ok : rowStep c env a st = .ne
       exact w.controls (w.row h hrow) hs e ok hid hp hfr ho hsteps running same
         (fun _ hall => own_execRow_finishes _ hall hrow) live owed before
 
-theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m s = .next n es) : R m n := by
+theorem strandStep (w : StepWalk c env s R Q) (h : R m m) (ok : stepStrand c env m s = .next n es) : Q m n := by
   obtain ⟨live, ⟨x, hs, active⟩, room⟩ := stepStrand_next_shape ok
   have hid : x.id = s := found_id hs
   cases hp : x.pending with
@@ -1005,9 +1014,9 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
       exact w.rows h ok hid (by simp) hs rfl rfl rfl rfl rfl hp mode
     · exact w.modes h hs hp mode ok
 
-/-- A step of `s` from `m` ends in a machine `R m` relates to, where `R m m`
-holds and `R` is closed under what the step function composes. -/
-theorem step (w : StepWalk c env s R) (h : R m m) (ok : stepBy c env m s = some n) : R m n := by
+/-- A step of `s` from `m` ends in a machine `Q m` relates to, where `R m m`
+holds and `R` and `Q` are closed under what the step function composes. -/
+theorem step (w : StepWalk c env s R Q) (h : R m m) (ok : stepBy c env m s = some n) : Q m n := by
   obtain ⟨b, eff, raw⟩ := stepBy_next ok
   simp only [stepBy, raw] at ok
   split at ok
@@ -1018,8 +1027,8 @@ theorem step (w : StepWalk c env s R) (h : R m m) (ok : stepBy c env m s = some 
 /-- The host's production of the outcome of strand `s`'s waiting call: its
 event, the writes through the call's arguments, both marked as the host's, and
 the record of `s` with the outcome. -/
-theorem production (w : StepWalk c env s R) (hw : HostWalk s R) (h : R m m)
-    (ok : produceStep env m s = some n) : R m n := by
+theorem production (w : StepWalk c env s R Q) (hw : HostWalk s R) (h : R m m)
+    (ok : produceStep env m s = some n) : Q m n := by
   unfold produceStep at ok
   split at ok <;> try contradiction
   rename_i t get
@@ -1038,23 +1047,23 @@ theorem production (w : StepWalk c env s R) (hw : HostWalk s R) (h : R m m)
     cases made
     cases ok
     have g := hw.mark (w.writes (w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])) hpairs)
-    exact w.commit (hw.produced h g get (show u.strands = m.strands by
+    exact w.commit (w.finish <| hw.produced h g get (show u.strands = m.strands by
       rw [writePairs_strands hpairs, Machine.emit_strands]) ⟨_, _, _, _, _, rfl⟩)
 
 /-- The host's termination of the execution. -/
-theorem termination (w : StepWalk c env s R) (hw : HostWalk s R) (h : R m m)
-    (ok : terminateStep env m = some n) : R m n := by
+theorem termination (w : StepWalk c env s R Q) (hw : HostWalk s R) (h : R m m)
+    (ok : terminateStep env m = some n) : Q m n := by
   unfold terminateStep at ok
   split at ok <;> try contradiction
   split at ok <;> try contradiction
   cases ok
-  exact w.commit (hw.hostEnded h)
+  exact w.commit (w.finish (hw.hostEnded h))
 
 /-- A step of any source from `m`, a strand's or one of the host's, ends in a
-machine `R m` relates to, where `R m m` holds and `R` is closed under what the
+machine `Q m` relates to, where `R m m` holds and `R` and `Q` are closed under what the
 step function and the host's steps compose. -/
-theorem source {src : StepSource} (w : StepWalk c env src.concerns R) (hw : HostWalk src.concerns R)
-    (h : R m m) (ok : stepAt c env m src = some n) : R m n := by
+theorem source {src : StepSource} (w : StepWalk c env src.concerns R Q) (hw : HostWalk src.concerns R)
+    (h : R m m) (ok : stepAt c env m src = some n) : Q m n := by
   cases src with
   | strand t =>
     simp only [stepAt] at ok
