@@ -473,7 +473,7 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
     ∀ t', x'.strand? s = some t' → Shape x' t' := by
   obtain ⟨t, u, e, found, _, _, _, rfl, branch⟩ := stepSplit (c := c) mode step
   have shx := sh t found
-  have tid : t.id = s := StepWalk.found_id found
+  have tid : t.id = s := Machine.strand?_id found
   rcases branch with ⟨p, rest, hp, raw⟩ | ⟨hp, raw⟩
   · obtain ⟨restTail, restNo⟩ := shx.rest hp
     rcases pendingRun rec (shx.noReceiver hp) raw with

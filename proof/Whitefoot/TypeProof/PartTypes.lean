@@ -613,10 +613,6 @@ theorem fnParts_append (xs ys : List Argument) :
     fnParts (xs ++ ys) = fnParts xs ++ fnParts ys := by
   induction xs <;> simp [fnParts, *, List.append_assoc]
 
-theorem typeParts_append (xs ys : List Argument) :
-    typeParts (xs ++ ys) = typeParts xs ++ typeParts ys := by
-  induction xs <;> simp [typeParts, *, List.append_assoc]
-
 private theorem formal_parts (ea : ExpandedArguments) (ks : List Kind) :
     (formals ks).map Argument.kind = ks ∧
     typeParts (formals ks) = (List.range (ks.count .ty)).map Ty.param ∧
@@ -638,7 +634,7 @@ private theorem formal_parts (ea : ExpandedArguments) (ks : List Kind) :
         rw [formals, List.getElem?_map, num.2.1 i _ get]
         rfl
       simp only [List.take_add_one, get, at_i, Option.toList_some, List.map_append,
-        typeParts_append, fnParts_append, kinds, types, fns, List.count_append]
+        FullArguments.typeParts_append, fnParts_append, kinds, types, fns, List.count_append]
       unfold constants at consts ⊢
       rw [List.filterMap_append, consts]
       generalize ks[i] = k

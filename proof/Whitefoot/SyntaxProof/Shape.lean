@@ -235,10 +235,6 @@ theorem derivationStepsBounded_of_literal (h : GrammarDataLiteral) : DerivationS
 
 /-! ## A string of every `FOLLOW_2` -/
 
-private theorem ofFn_getD {n : Nat} (f : Fin n → Nat) (i : Nat) (hi : i < n) :
-    (Array.ofFn f).getD i 0 = f ⟨i, hi⟩ := by
-  rw [Array.getD_eq_getD_getElem?, Array.getElem?_ofFn, dite_eq_left hi, Option.getD_some]
-
 private theorem testBit_bit (i : Nat) : Nat.testBit (bit i) i = true := by
   rw [bit, Nat.one_shiftLeft, Nat.testBit_two_pow_self]
 
@@ -277,12 +273,6 @@ private theorem firsts_of_two (g : F2) (y z : Nat) (hy : y < nLa) (h : Nat.testB
   unfold F2.firsts
   exact firsts_set g y hne _ _ (List.mem_range.mpr hy)
 
-private theorem cat_two (f g : F2) (x : Nat) (hx : x < nLa) :
-    (f.cat g).two.getD x 0 =
-      (f.two.getD x 0 ||| (if f.eps then g.two.getD x 0 else 0)) |||
-        (if Nat.testBit f.one x then g.firsts else 0) := by
-  simp only [F2.cat, ofFn_getD _ x hx]
-
 /-- The concatenation of two sets holds the first two symbols of a string of
 the first followed by a string of the second. -/
 private theorem cat_has (f g : F2) (u v : List Nat) (hf : f.has u = true) (hg : g.has v = true)
@@ -304,7 +294,7 @@ private theorem cat_has (f g : F2) (u v : List Nat) (hf : f.has u = true) (hg : 
     have hgz : Nat.testBit (g.two.getD y 0) z = true := hg
     have hy : y < nLa := hx y (by simp)
     show Nat.testBit ((f.cat g).two.getD y 0) z = true
-    rw [cat_two f g y hy]
+    rw [cat_two_getD f g y hy]
     simp only [ite_eq_left hfe, Nat.testBit_or, hgz, Bool.or_true, Bool.true_or]
   | [], _ :: _ :: _ :: _, _, _, _, hv, _ =>
     simp only [List.length_cons] at hv
@@ -319,7 +309,7 @@ private theorem cat_has (f g : F2) (u v : List Nat) (hf : f.has u = true) (hg : 
     have hgy : Nat.testBit g.firsts y = true := firsts_of_one g y hg
     have hx0 : x < nLa := hx x (by simp)
     show Nat.testBit ((f.cat g).two.getD x 0) y = true
-    rw [cat_two f g x hx0]
+    rw [cat_two_getD f g x hx0]
     simp only [ite_eq_left hfx, Nat.testBit_or, hgy, Bool.or_true]
   | [x], [y, z], hf, hg, _, _, hx =>
     have hfx : Nat.testBit f.one x = true := hf
@@ -327,7 +317,7 @@ private theorem cat_has (f g : F2) (u v : List Nat) (hf : f.has u = true) (hg : 
     have hgy : Nat.testBit g.firsts y = true := firsts_of_two g y z hy hg
     have hx0 : x < nLa := hx x (by simp)
     show Nat.testBit ((f.cat g).two.getD x 0) y = true
-    rw [cat_two f g x hx0]
+    rw [cat_two_getD f g x hx0]
     simp only [ite_eq_left hfx, Nat.testBit_or, hgy, Bool.or_true]
   | [_], _ :: _ :: _ :: _, _, _, _, hv, _ =>
     simp only [List.length_cons] at hv
@@ -336,23 +326,11 @@ private theorem cat_has (f g : F2) (u v : List Nat) (hf : f.has u = true) (hg : 
     have hfy : Nat.testBit (f.two.getD x 0) y = true := hf
     have hx0 : x < nLa := hx x (by simp)
     show Nat.testBit ((f.cat g).two.getD x 0) y = true
-    rw [cat_two f g x hx0]
+    rw [cat_two_getD f g x hx0]
     simp only [Nat.testBit_or, hfy, Bool.true_or]
   | _ :: _ :: _ :: _, _, _, _, hu, _, _ =>
     simp only [List.length_cons] at hu
     omega
-
-/-- The set of `SOURCE_END` twice at a position `e` of `n` symbols holds its
-string; stated for any `n` and `e`, so that no step unfolds the grammar's
-own counts. -/
-private theorem endEnd_set_has (n e : Nat) (h : e < n) :
-    Nat.testBit (((Array.replicate n (0 : Nat)).set! e (bit e)).getD e 0) e = true := by
-  have h' : e < (Array.replicate n (0 : Nat)).size := by
-    rw [Array.size_replicate]
-    exact h
-  rw [Array.set!_eq_setIfInBounds, Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds_self_of_lt h',
-    Option.getD_some]
-  exact testBit_bit e
 
 private theorem shapeFirstStr_length (c : Nat) : (shapeFirstStr c).length ≤ 2 := by
   simp only [shapeFirstStr, shapeStrOf, List.length_take, List.length_cons, List.length_nil]

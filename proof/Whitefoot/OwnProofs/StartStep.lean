@@ -332,7 +332,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   obtain ⟨S, X, mc, e, eq, strands, ⟨sid, spend, smode, sframes⟩, ⟨xid, xpend, xframes⟩, stored, new, grows,
     kinds⟩ := start_machine d h frames ctl
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
-  have own : d.st.id = d.strand := Lineage.foundId d.running.2.2.1
+  have own : d.st.id = d.strand := Machine.strand?_id d.running.2.2.1
   have ids : ∀ g ∈ d.st.frames, g.act.1 = d.strand :=
     fun g hg => (ExitHistory.frame_ids d.reached live mem g hg).trans own
   have unused : ∀ y ∈ d.m.strands, y.id ≠ child d :=

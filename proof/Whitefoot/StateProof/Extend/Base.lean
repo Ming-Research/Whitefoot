@@ -352,6 +352,12 @@ structure WF (st : State σ) : Prop where
   aliases : ∀ a ∈ st.aliases, st.has a.1 = false
   known : ∀ e ∈ st.known, KnownOk st st.names e
 
+/-- The version a root holds has a type. -/
+theorem version_typed {st : State σ} (w : WF st) {r old : String} (h : st.rootVer r = some old) :
+    ∃ ty, st.tyOf old = some ty := by
+  obtain ⟨n, _, hn, _⟩ := isVer_iff.1 (w.rootsVer (r, old) (RelSubst.mem_of_lookup h))
+  exact ⟨n.ty, tyOf_of_node? hn⟩
+
 theorem wellFormed_iff {st : State σ} : st.WellFormed = true ↔ WF st := by
   constructor
   · intro h

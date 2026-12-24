@@ -1463,7 +1463,7 @@ theorem release_step_shape {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
   obtain ⟨hend, ⟨st0, hst0, hc⟩, hx⟩ := stepStrand_next_shape hs
   have e0 : st0 = st := Option.some.inj (hst0.symm.trans hst)
   subst e0
-  have hid : st0.id = s := Lineage.foundId hst
+  have hid : st0.id = s := Machine.strand?_id hst
   rw [stepStrand_pending hend hst hc hx hp] at hs
   cases hr : release walk m st0.id p with
   | error err => simp [pendingStep, hr] at hs
@@ -1487,7 +1487,7 @@ theorem endOfLife_step_shape {c : C} {env : Env} {m m' : Machine P} {s : StrandI
   obtain ⟨hend, ⟨st0, hst0, hc⟩, hx⟩ := stepStrand_next_shape hs
   have e0 : st0 = st := Option.some.inj (hst0.symm.trans hst)
   subst e0
-  have hid : st0.id = s := Lineage.foundId hst
+  have hid : st0.id = s := Machine.strand?_id hst
   rw [stepStrand_pending hend hst hc hx hp] at hs
   cases hr : endOfLife m st0.id o none with
   | error err => simp [pendingStep, hr] at hs
@@ -1534,7 +1534,7 @@ theorem allAgree_release {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   have hrecm : m.record = true := hall.1
   obtain ⟨evs, htr, hevs⟩ := hext.trace hrecm
   have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s :=
-    (by show st.id = s; exact Lineage.foundId hst)
+    (by show st.id = s; exact Machine.strand?_id hst)
   have hstore : m'.store = store := by rw [hm']; exact hext.store
   have hplaces : pendingPlaces (pend ++ tail) = pendingPlaces tail := by
     rw [pendingPlaces_append, pendingPlaces_of_ends hpend]
@@ -1705,7 +1705,7 @@ theorem allAgree_endOfLife {R : Realized C P Ty} {m m' : Machine P} {s : StrandI
   obtain ⟨hrecm, hall'⟩ := hall
   obtain ⟨evs, htr, hevs⟩ := hext.trace hrecm
   have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s :=
-    (by show st.id = s; exact Lineage.foundId hst)
+    (by show st.id = s; exact Machine.strand?_id hst)
   have hstore : m'.store = m.store := by rw [hm']; exact hext.store
   have hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind :=
     ⟨evs, by rw [hm']; exact htr, hevs⟩
@@ -1871,7 +1871,7 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
   obtain ⟨x, hx, hne1, hne2, _, hat⟩ := hbr
   rw [hx] at hat
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hst
-  have hids : st.id = s := Lineage.foundId hst
+  have hids : st.id = s := Machine.strand?_id hst
   have horder := StackOrder.activationOrder hreach hmem
   rw [hfr] at horder
   have hcallers : ∀ g ∈ callers, g.act.1 = f.act.1 ∧ g.act.2 < f.act.2 := (List.pairwise_cons.mp horder).1
@@ -1899,7 +1899,7 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
         exact Nat.lt_irrefl _ hlt
     · rw [ite_eq_right hts] at hg
       have hmem' : st' ∈ m.strands := List.mem_of_find?_eq_some hst'
-      have hid' : st'.id = t := Lineage.foundId hst'
+      have hid' : st'.id = t := Machine.strand?_id hst'
       have hgid := ExitHistory.frame_ids hreach hend hmem' g hg
       refine ⟨?_, ?_⟩
       · intro hacc

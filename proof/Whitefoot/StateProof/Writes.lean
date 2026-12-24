@@ -47,11 +47,6 @@ theorem Same.of_kept {st S : State σ} (hw : st.WellFormed = true) (hS : S.WellF
     exact content_sub u hw hS hsub n hn
   · exact (isVer_cases hw hS hsub (Or.inl (has_of_isVer hy))).trans hy
 
-theorem version_typed {st : State σ} (w : WF st) {r old : String} (h : st.rootVer r = some old) :
-    ∃ ty, st.tyOf old = some ty := by
-  obtain ⟨n, _, hn, _⟩ := isVer_iff.1 (w.rootsVer (r, old) (RelSubst.mem_of_lookup h))
-  exact ⟨n.ty, Extend.tyOf_of_node? hn⟩
-
 /-- Agreement moves to another version of the same content and type. -/
 theorem rootAgreement_version {S : State σ} {memo : List (String × Option Held)} {entry now : Store}
     {r o n : String} {p : Place} (hc : contentIn memo n = contentIn memo o) (ht : S.tyOf n = S.tyOf o)

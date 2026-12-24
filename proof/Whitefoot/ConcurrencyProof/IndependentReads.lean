@@ -301,7 +301,7 @@ theorem actsApart (reach : Reaches c env (Machine.start c) m) {s t : StrandId} {
     fun hs h => (all _ _ hs).kids _ (List.mem_append_right _ h)
   have first : ∀ {i}, Present m i → act = (i, 0) → Allocated m act := by
     rintro i ⟨z, hz⟩ rfl
-    exact ⟨inv.first i, foundId hz ▸ inv.ids z (List.mem_of_find?_eq_some hz)⟩
+    exact ⟨inv.first i, Machine.strand?_id hz ▸ inv.ids z (List.mem_of_find?_eq_some hz)⟩
   have owned : ∀ {s x i}, m.strand? s = some x → act ∈ heldOf x.frames x.pending → Present m i →
       act = (i, 0) → i = s := by
     intro s x i hs h pi e

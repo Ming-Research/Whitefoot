@@ -119,12 +119,6 @@ theorem of_points {Z : Root → Prop} {ts : List Place} {held : Held} {r : Root}
   · exact all.2 q (by simp [RefSupport.places, Held.support, eq])
   · exact all.2 q (by simp [RefSupport.places, Held.support, mem])
 
-omit [DecidableEq Ty] in
-/-- The type of a place is read from its root's. -/
-theorem rooted_type {q : Place} {T : Ty} (typed : RowEdit.addressTy tc s rt q = some T) : ∃ T, rt q.root = some T := by
-  obtain ⟨T, eq, _⟩ := Option.bind_eq_some_iff.mp typed
-  exact ⟨T, eq⟩
-
 /-- A root a typed selection's reference selects has a declared type. -/
 theorem selects_typed {t : Ty} {v : Held} {ts : List Place} {z : Sel} {r : Root} (targets : v.targets = some ts)
     (sel : v.sel? = some z) (typed : RowEdit.selectionTyped tc s rt t z = true)
@@ -136,18 +130,18 @@ theorem selects_typed {t : Ty} {v : Held} {ts : List Place} {z : Sel} {r : Root}
     cases sel
     rcases at' with ⟨p, mem, rfl⟩ | ⟨p, eq, _⟩
     · rw [List.mem_singleton.mp mem]
-      exact rooted_type (beq_iff_eq.mp typed)
+      exact RowHeldFit.root_typed (beq_iff_eq.mp typed)
     · cases eq
   | range b es _ =>
     cases targets
     cases sel
     obtain ⟨_, _, base, _, _, _, elems⟩ := RowEdit.range_types typed
     rcases at' with ⟨p, mem, rfl⟩ | ⟨p, eq, rfl⟩
-    · exact rooted_type (elems p mem)
+    · exact RowHeldFit.root_typed (elems p mem)
     · have eq : b = p := Option.some.inj eq
       subst p
       obtain ⟨_, address, _⟩ := Option.bind_eq_some_iff.mp base
-      exact rooted_type address
+      exact RowHeldFit.root_typed address
 
 /-- A witness selects a place or, where its range is empty, has a base. -/
 theorem some_target (hw : w.Witness tc val act G s rt b h) : ∃ q, q ∈ w.targets ∨ w.held.base = some q := by
@@ -470,7 +464,7 @@ theorem HolderShared.kept (shared : HolderShared tc val s rt b act G h)
   have point : ExitHistory.RootPoints s act h.name q.root :=
     ⟨w.held, w.targets, hw.1.1, hw.1.2.1, .inr ⟨q, hq, rfl⟩⟩
   obtain ⟨T, address, _⟩ := RowKeyEdits.reads_typed reads
-  exact reads_kept wf refs (same _ point) (types _ point (rooted_type address)) reads
+  exact reads_kept wf refs (same _ point) (types _ point (RowHeldFit.root_typed address)) reads
 
 /-- A reference reads as it did after a put at a typed place that it selects
 nothing strictly inside of and that covers no typed key set of it, in no
@@ -733,7 +727,7 @@ theorem others_keep (reach : R.Reached m) (step : stepBy R.code R.env m s = some
   have mem : g ∈ o.frames := by rw [← stack]; exact mem'
   have memO : o ∈ m.strands := List.mem_of_find?_eq_some ho
   have ids : ∀ g ∈ o.frames, g.act.1 = t :=
-    fun g hg => (ExitHistory.frame_ids reach live memO g hg).trans (Lineage.foundId ho)
+    fun g hg => (ExitHistory.frame_ids reach live memO g hg).trans (Machine.strand?_id ho)
   have bindings : ∀ g ∈ o.frames, ∀ n, m'.store.root? (.binding g.act n) = m.store.root? (.binding g.act n) :=
     fun g hg _ => same _ (ids g hg)
   have types : R.rootTy o'.frames m'.store = R.rootTy o.frames m.store := by
@@ -1221,7 +1215,7 @@ theorem row_unread (reach : R.Reached m) (agree : R.AllAgree m) (run : RunningFr
     StrandLocal.SameOn (StrandLocal.Readable t o.holding) m.store store := by
   have hs := run.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have id : st.id = s := Lineage.foundId hs
+  have id : st.id = s := Machine.strand?_id hs
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach run.2.1 mem f (by rw [hfr]; exact List.mem_cons_self)).trans id
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
@@ -1259,7 +1253,7 @@ theorem strand_after {X : Strand P} (strands : m'.strands = Strands.setL m.stran
 theorem own_strand (hfrom : R.StepFrom m s st m') {X : Strand P}
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s) : m'.strand? s = some X := by
   have eq := Strands.strandAt_setL_self (xs := m.strands) (st := X) (i := s) hfrom.2.2.1
-    ((Lineage.foundId hfrom.2.2.1).trans id.symm)
+    ((Machine.strand?_id hfrom.2.2.1).trans id.symm)
   rw [← strands] at eq
   exact eq
 

@@ -281,7 +281,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
   have shares := hfrom.2.2.2.2.1
   have run := Realized.StepFrom.running hfrom hp hm hfr
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have sid : st.id = s := Lineage.foundId hs
+  have sid : st.id = s := Machine.strand?_id hs
   have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st reach live hs).1
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have fid : f.act.1 = s := (ExitHistory.frame_ids reach live mem f top).trans sid

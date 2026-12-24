@@ -68,7 +68,7 @@ theorem snoc [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machine P �
 theorem foundAppend {m n : Machine P} {s : StrandId} {old new S : Strand P}
     (look : m.strand? s = some old) (id : new.id = s)
     (h : n.strands = Strands.setL (m.strands ++ [S]) new) : n.strand? s = some new := by
-  have hold : old.id = s := Lineage.foundId look
+  have hold : old.id = s := Machine.strand?_id look
   show Strands.strandAt n.strands s = some new
   rw [h]
   exact Strands.strandAt_setL_self (Strands.strandAt_append_some look) (hold.trans id.symm)
@@ -91,7 +91,7 @@ theorem keepsStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandI
   have done : ∀ X : Strand P, n'.strands = Strands.setL x.strands X → X.id = s.id →
       X.mode = s.mode → X.holding = s.holding → X.readOnly = s.readOnly →
       Keeps y current (commit n' e) :=
-    fun X eq id md hd ro => ⟨X, ReplaySteps.found look (id.trans (Lineage.foundId look)) eq,
+    fun X eq id md hd ro => ⟨X, ReplaySteps.found look (id.trans (Machine.strand?_id look)) eq,
       md.trans mode, hd.trans holding, ro.trans readOnly⟩
   cases hp : s.pending with
   | cons p ps =>
@@ -286,7 +286,7 @@ theorem childStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {z : StrandI
   obtain ⟨n', e, raw, rfl⟩ := soloStepBy step
   obtain ⟨hend, ⟨t₀, look₀, active⟩, room⟩ := stepStrand_next_shape raw
   obtain rfl : t = t₀ := Option.some.inj (look.symm.trans look₀)
-  have tid : t.id = z := Lineage.foundId look
+  have tid : t.id = z := Machine.strand?_id look
   have set : ∀ X : Strand P, n'.strands = Strands.setL x.strands X → X.id = t.id →
       ChildRecord z X → ∃ t', (commit n' e).strand? z = some t' ∧ ChildRecord z t' :=
     fun X eq id rec => ⟨X, ReplaySteps.found look (id.trans tid) eq, rec⟩
@@ -326,10 +326,10 @@ theorem childStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {z : StrandI
             exact ⟨X, foundAppend look (id.trans tid) eq, rec⟩
     | joining ids cells next =>
       have eq := ReplaySteps.joining_strands hend look active room hp hm raw
-      exact set _ eq (StepWalk.goto_id _ _) (by refine ChildRecord.goto ok ?_ ?_ ?_ ?_ next <;> rfl)
+      exact set _ eq (Strand.goto_id _ _) (by refine ChildRecord.goto ok ?_ ?_ ?_ ?_ next <;> rfl)
     | host k d ws next produced =>
       have eq := ReplaySteps.resume_strands hend look active room hp hm raw
-      exact set _ eq (StepWalk.goto_id _ _) (by refine ChildRecord.goto ok ?_ ?_ ?_ ?_ next <;> rfl)
+      exact set _ eq (Strand.goto_id _ _) (by refine ChildRecord.goto ok ?_ ?_ ?_ ?_ next <;> rfl)
     | atomic o hd seen next =>
       simp only [stepStrand, hend, look, active, room, hp, hm, Bool.false_eq_true, ↓reduceIte] at raw
       simp only [atomicStep] at raw
@@ -348,7 +348,7 @@ theorem childStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {z : StrandI
                | exact Machine.emit_strands _ _ _
            · first
                | rfl
-               | exact StepWalk.goto_id _ _
+               | exact Strand.goto_id _ _
            · first
                | (refine ChildRecord.keep ok ?_ ?_ ?_ ?_ <;>
                    first | rfl | exact active.symm | exact hp.symm)

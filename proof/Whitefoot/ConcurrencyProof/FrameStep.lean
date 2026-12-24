@@ -602,7 +602,7 @@ theorem Rel.set (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
     Rel s a (m.setStrand st) := by
   have reach : ∀ z, Reserved a z → Reserved m z := fun z r => reservedGrow r (fun y => (h.grow y).2)
   have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
-  have xid : x.id = s := StepWalk.found_id hs
+  have xid : x.id = s := Machine.strand?_id hs
   refine ⟨h.old, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.numbered, h.walks⟩
   · refine ⟨h.now.record, h.now.bound, h.now.acts, ?_, ?_, h.now.first⟩
     · intro y hy
@@ -1431,7 +1431,7 @@ theorem Rel.hostEnded (h : Rel s a m) (v : Held) :
 theorem frameHost (s : StrandId) : HostWalk s (Rel (P := P) s) where
   mark := fun h => h.mark
   produced := fun {_ _ x md} _ h hs _ _ =>
-    h.set (st := { x with mode := md }) hs (by have hid := StepWalk.found_id hs; exact hid) (.of_eq rfl)
+    h.set (st := { x with mode := md }) hs (by have hid := Machine.strand?_id hs; exact hid) (.of_eq rfl)
   hostEnded := fun h => h.hostEnded _
 
 /-- A step of any source from a machine that keeps the invariant changes only

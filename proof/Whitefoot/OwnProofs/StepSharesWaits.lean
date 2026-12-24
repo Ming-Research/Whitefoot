@@ -54,7 +54,7 @@ theorem same_keeps (reach : R.Reached m) (live : m.ended = none) (agree : R.AllA
   intro g mem
   have ids : ∀ g ∈ st.frames, g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) g hg).trans
-      (Lineage.foundId hs)
+      (Machine.strand?_id hs)
   have types : R.rootTy st.frames u = R.rootTy st.frames m.store :=
     rootTy_same fun g hg _ => same _ (ids g hg)
   exact Keeps.kept reach (ranges_at live agree hs mem) (.of_same fun _ => same _ (ids g mem))
@@ -117,7 +117,7 @@ theorem _root_.Kernel.joinStepShares : JoinStepShares := by
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   have run := Realized.StepFrom.running hfrom hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 run hres
-  have id := Lineage.foundId hfrom.2.2.1
+  have id := Machine.strand?_id hfrom.2.2.1
   have quiet : ∀ {e0 : Ev Ty}, node.evs.getLast? = some e0 → (e0 = .join ∨ ∃ x, e0 = .joinOne x) →
       store = m.store := by
     intro e0 last join
@@ -241,7 +241,7 @@ theorem begin_keys (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard :
   · have reads := KeySets.reads_iff.mp reads
     have stateless := begin_stateless d only mem valid before hq
     obtain ⟨T, address, _⟩ := RowKeyEdits.reads_typed reads
-    obtain ⟨_, typed⟩ := rooted_type address
+    obtain ⟨_, typed⟩ := RowHeldFit.root_typed address
     obtain ⟨z, start, lies⟩ := reads_start wf reads
     refine .inr ⟨k, hk, inside, v, vals, KeySets.reads_iff.mpr (RowKeyEdits.reads_on wf (roots _ fun eq => ?_)
       (rootTy_off_state d.R d.st.frames d.m.store d.store stateless) ?_ reads)⟩
@@ -272,7 +272,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
   have reach := hfrom.1
   have run := Realized.StepFrom.running hfrom hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
-  have id := Lineage.foundId hfrom.2.2.1
+  have id := Machine.strand?_id hfrom.2.2.1
   obtain ⟨x, p, guard, last⟩ : ∃ x p guard, node.evs.getLast? = some (.atomicBegin x p guard) := by
     have control := at'.control
     unfold controlMatches at control
@@ -487,7 +487,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
   have hs := hfrom.2.2.1
   have shares := hfrom.2.2.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have sid : st.id = s := Lineage.foundId hs
+  have sid : st.id = s := Machine.strand?_id hs
   obtain ⟨n, e, hss, rfl⟩ := ConsumeKeeps.stepBy_commit hfrom.2.2.2.1
   obtain ⟨live, ⟨st0, hs0, running⟩, unspent⟩ := stepStrand_next_shape hss
   obtain rfl := Option.some.inj (hs.symm.trans hs0)
@@ -703,7 +703,7 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
   have hs := hfrom.2.2.1
   have shares := hfrom.2.2.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have sid : st.id = s := Lineage.foundId hs
+  have sid : st.id = s := Machine.strand?_id hs
   have reached := hfrom.next_reached
   obtain ⟨n, e, hss, rfl⟩ := ConsumeKeeps.stepBy_commit hfrom.2.2.2.1
   obtain ⟨live, ⟨st0, hs0, running⟩, unspent⟩ := stepStrand_next_shape hss

@@ -131,7 +131,7 @@ theorem handleStopsExcluded : HandleStopsExcluded := by
   have reach := Realized.reached_of_premises premises
   have run : R.AgreedRun m := allAgree_of_agreeing returnAgrees R m reach
   obtain ⟨live, st, found, open_, more⟩ := Stops.stuck_at step
-  obtain rfl : st.id = s := Lineage.foundId found
+  obtain rfl : st.id = s := Machine.strand?_id found
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have count : StrandCount.Count R (fun _ => 0) m := by
     rcases CountSteps.counted keeps exits starts reach run with count | ⟨ended, _⟩

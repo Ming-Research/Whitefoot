@@ -160,7 +160,7 @@ private theorem other_root (frames : R.ReachableFrames) (reach : R.Reached m)
     (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) {y : Strand P}
     (mem : y ∈ m.strands) (ne : y.id ≠ st.id) (own : g.act.1 = y.id) (x : String) :
     u.root? (.binding g.act x) = m.store.root? (.binding g.act x) := by
-  have sid := Lineage.foundId run.2.2.1
+  have sid := Machine.strand?_id run.2.2.1
   have found : m.strand? y.id = some y :=
     OwnStep.find?_of_nodup (reached_strands reach.1 reach.2.2.1).1 mem
   have here := List.mem_of_find?_eq_some run.2.2.1

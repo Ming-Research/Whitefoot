@@ -213,7 +213,7 @@ theorem destsStep {C : Type} [Code C P] {c : C} {env : Env} {x x' : Machine P} {
     (ok : ReplayControl.ChildRecord z t) (D : Dests t) (rows : SoloRow c env x z)
     (names : CopyNamesApart c x z) (step : stepBy c env.solo x z = some x') :
     ∃ t', x'.strand? z = some t' ∧ Dests t' := by
-  have tid := Lineage.foundId look
+  have tid := Machine.strand?_id look
   cases hp : t.pending with
   | cons p ps =>
     obtain ⟨n, e, owed, rfl⟩ := ReplaySteps.pendingNext step look hp

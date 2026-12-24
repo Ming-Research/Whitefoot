@@ -789,10 +789,6 @@ private theorem framesGoto {st : Strand P} {pt : P}
     exact .cons _ _ top saved tail
   · exact fs
 
-private theorem gotoId (t : Strand P) (pt : P) : (t.goto pt).id = t.id := by
-  unfold Strand.goto
-  split <;> rfl
-
 private theorem gotoMember (t : Strand P) (pt : P) : (t.goto pt).member = t.member := by
   unfold Strand.goto
   split <;> rfl
@@ -859,17 +855,12 @@ private theorem pendingInv {st : Strand P} {p : Pending} {eff : List Effect}
       (emit _ _).trans (dropOne _ _)
     exact h.finish b l a _ rfl fl fs (fun q hq => a.zeros.queue (ps q hq))
 
-private theorem emitCounts (m : Machine P) (s : StrandId) (ks : List EvKind) (o : StrandId) :
-    (m.emit s ks).counts o = m.counts o := by
-  unfold Machine.emit
-  split <;> rfl
-
 private theorem writtenCounts {hs : List ObjId} {p : Place} {v : Held}
     (h : lifecycleWrite m s hs p v = .ok n) (o : StrandId) : n.counts o = m.counts o := by
   unfold lifecycleWrite at h
   dsimp only at h
   split at h <;> cases h
-  rw [emitCounts]
+  rw [Machine.emit_counts]
   rfl
 
 /-- A discarded result is released by its own strand, which is no member. -/
@@ -946,7 +937,7 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     cases step
     refine h.finish b l ?_ _ rfl fl (.cons _ _ rfl save (here resume)) (by simp [empty])
     refine ((storeChange _ _ _).trans (emit _ _)).trans (grow _ _ _ ?_ ?_) <;>
-      rw [emitCounts] <;> exact Nat.le_refl _
+      rw [Machine.emit_counts] <;> exact Nat.le_refl _
   case tail entry args rel =>
     split at step
     · contradiction
@@ -955,7 +946,7 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     cases step
     refine h.finish b l ?_ _ rfl fl (.cons _ _ rfl saved tail) ?_
     · refine ((storeChange _ _ _).trans (emit _ _)).trans (grow _ _ _ ?_ ?_) <;>
-        rw [emitCounts] <;> exact Nat.le_refl _
+        rw [Machine.emit_counts] <;> exact Nat.le_refl _
     · intro q hq
       simp only [empty, List.nil_append, List.mem_append, List.mem_map,
         List.mem_singleton] at hq
@@ -1058,7 +1049,7 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     · contradiction
     cases step
     refine Advances.keep ((emit _ _).trans (grow _ _ _ ?_ ?_)) (h.ended _) b l <;>
-      rw [emitCounts] <;> exact Nat.le_refl _
+      rw [Machine.emit_counts] <;> exact Nat.le_refl _
 
 private theorem atomicInv {st : Strand P} {o : ObjId} {hdr : Atomic} {seen : List (Held × Nat)}
     {pt : P} {eff : List Effect} (h : Inv d m) (b : Bound m st.id) (l : d.allow st.id)
@@ -1074,7 +1065,7 @@ private theorem atomicInv {st : Strand P} {o : ObjId} {hdr : Atomic} {seen : Lis
     split at step
     · contradiction
     · cases step
-      refine h.finish b l (emit _ _) _ (gotoId _ _)
+      refine h.finish b l (emit _ _) _ (Strand.goto_id _ _)
         (fun k hk tk => by rw [gotoMember]; exact fl k hk tk) (framesGoto fs) ?_
       unfold Strand.goto
       split <;> simp [empty]
@@ -1161,7 +1152,7 @@ private theorem stepInv (h : Inv d m) (allow : RowPermits d c m s)
             next w join =>
               cases act
               have a := ((emit _ _).trans (reducesAdvance reduce)).trans (resultsAdvance join)
-              refine h.finish b l ((a.trans (emit _ _)).trans (dropAdvance _ _)) _ (gotoId _ _)
+              refine h.finish b l ((a.trans (emit _ _)).trans (dropAdvance _ _)) _ (Strand.goto_id _ _)
                 (fun k hk tk => by rw [gotoMember]; exact fl k hk tk) (framesGoto fs) ?_
               unfold Strand.goto
               split <;> simp
@@ -1170,7 +1161,7 @@ private theorem stepInv (h : Inv d m) (allow : RowPermits d c m s)
           split at act <;> try contradiction
           next v' write =>
             cases act
-            refine h.finish b l ((emit _ _).trans (writeAdvance write)) _ (gotoId _ _)
+            refine h.finish b l ((emit _ _).trans (writeAdvance write)) _ (Strand.goto_id _ _)
               (fun k hk tk => by rw [gotoMember]; exact fl k hk tk) (framesGoto fs) ?_
             unfold Strand.goto
             split <;> simp

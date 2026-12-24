@@ -110,7 +110,7 @@ theorem afterRow_strand (m : Machine P) (y : StrandId) (t : Store) (evs : List R
 theorem afterRow_counts (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) (o : StrandId) :
     (afterRow m y t evs).counts o = m.counts o := by
   unfold afterRow
-  rw [Strands.noteClaims_counts, StepWalk.counts_emit]
+  rw [Strands.noteClaims_counts, Machine.emit_counts]
   rfl
 
 theorem afterRow_members (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) :
@@ -462,7 +462,7 @@ theorem repeats_call [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowE
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
-  obtain rfl : st.id = s := StepWalk.found_id hs
+  obtain rfl : st.id = s := Machine.strand?_id hs
   have ho := ChildWrites.originOf_top hs top
   rw [stepRow going hs active owes mode top row] at hn
   have hn : StrandStep.next (FrameSample.called (afterRow m st.id t evs) { st with steps := st.steps + 1 } f callers
@@ -575,7 +575,7 @@ theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame 
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
-  obtain rfl : st.id = s := StepWalk.found_id hs
+  obtain rfl : st.id = s := Machine.strand?_id hs
   have ho := ChildWrites.originOf_top hs top
   rw [stepRow going hs active owes mode top row] at hn
   have hn : sharedStep { st with steps := st.steps + 1 } f callers next
@@ -715,7 +715,7 @@ theorem freshStrand (h : Inv m) (o : StrandId) {j : Nat} (hj : (m.counts o).star
   | none => rfl
   | some z =>
     have r := h.ids z (List.mem_of_find?_eq_some hy)
-    rw [StepWalk.found_id hy] at r
+    rw [Machine.strand?_id hy] at r
     exact absurd (r o _ (List.prefix_refl _)) (Nat.not_lt.mpr hj)
 
 /-- A start is taken alike, with the whole conclusion of the frame of reads. -/
@@ -731,7 +731,7 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
-  obtain rfl : st.id = s := StepWalk.found_id hs
+  obtain rfl : st.id = s := Machine.strand?_id hs
   have ho := ChildWrites.originOf_top hs top
   rw [stepRow going hs active owes mode top row] at hn
   have hn : StrandStep.next (FrameSample.launched (afterRow m st.id t evs) { st with steps := st.steps + 1 } f

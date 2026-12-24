@@ -133,7 +133,7 @@ variable {a b m n : Machine P} {s o t : StrandId} {x y st : Strand P} {f f' : Fr
 theorem present_ids : Present m t ↔ t ∈ m.strands.map (·.id) := by
   constructor
   · rintro ⟨y, hy⟩
-    exact List.mem_map.mpr ⟨y, List.mem_of_find?_eq_some hy, foundId hy⟩
+    exact List.mem_map.mpr ⟨y, List.mem_of_find?_eq_some hy, Machine.strand?_id hy⟩
   · intro h
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp h
     cases hf : m.strand? y.id with
@@ -381,7 +381,7 @@ theorem startNext_counts (m : Machine P) (y o : StrandId) (site : Nat) (cells : 
     (k : Nat) (entry : P) (args : List (String × Held)) :
     ((startNext m y o site cells r k entry args).counts o).started = (m.counts o).started + 1 := by
   unfold startNext
-  rw [StepWalk.counts_emit]
+  rw [Machine.emit_counts]
   unfold startBase
   rw [StepWalk.counts_setCounts]
 
@@ -1198,7 +1198,7 @@ theorem joins (w : StrandAt a s x) (hs : a.strand? s = some x) (active : x.compl
     rw [active] at this
     cases this
   have strands : (m.dropActivations (ids.map fun i => (i, 0))).strands = a.strands := k.1
-  refine settle hs rfl (carriesSame strands) (by rw [StepWalk.goto_id]; exact hid) held ?_ w.nodup
+  refine settle hs rfl (carriesSame strands) (by rw [Strand.goto_id]; exact hid) held ?_ w.nodup
     (goto_homed pt (by rw [hfr]; exact w.homed)) ?_ ?_ (fun act ha => .inl ⟨act, ha, rfl⟩) ?_
   · exact fun act ha => mem_dropAll.mpr ⟨k.keep (w.live act ha), apart act ha⟩
   · rw [goto_completed]
@@ -1218,7 +1218,7 @@ theorem resumes (w : StrandAt a s x) (hs : a.strand? s = some x) (active : x.com
     (pt : P) (hid : st.id = s) (hfr : st.frames = x.frames) (hp : st.pending = x.pending)
     (hm : joined st.mode = []) (live : st.completed = false) :
     Moved a (b.setStrand (st.goto pt)) s x (st.goto pt) :=
-  same w hs active k (by rw [StepWalk.goto_id]; exact hid) (by rw [goto_held, hfr, hp])
+  same w hs active k (by rw [Strand.goto_id]; exact hid) (by rw [goto_held, hfr, hp])
     (goto_homed pt (by rw [hfr]; exact w.homed)) (by rw [goto_completed]; exact live.trans active.symm)
     (by rw [goto_kids, hfr]; exact less_kids hm)
 
@@ -1228,7 +1228,7 @@ theorem own {C : Type} [Code C P] {c : C} {env : Env} (inv : Inv a) (w : StrandA
     ∃ y, Moved a n s x y := by
   obtain ⟨going, ⟨x', hs', active⟩, room⟩ := stepStrand_next_shape ok
   obtain rfl : x = x' := Option.some.inj (hs.symm.trans hs')
-  have hid : x.id = s := foundId hs
+  have hid : x.id = s := Machine.strand?_id hs
   simp only [stepStrand, going, hs, active, room, Bool.false_eq_true, ↓reduceIte] at ok
   cases hp : x.pending with
   | cons p rest =>
@@ -1288,7 +1288,7 @@ theorem own {C : Type} [Code C P] {c : C} {env : Env} (inv : Inv a) (w : StrandA
 /-- The host's production of an outcome. -/
 theorem produced {env : Env} (w : StrandAt a s x) (hs : a.strand? s = some x)
     (ok : produceStep env a s = some n) : ∃ y, Moved a n s x y := by
-  have hid : x.id = s := foundId hs
+  have hid : x.id = s := Machine.strand?_id hs
   unfold produceStep at ok
   simp only [hs] at ok
   split at ok <;> try contradiction
@@ -1325,7 +1325,7 @@ theorem Moved.commits (h : Moved a n s x y) (es : List Effect) : Moved a (commit
 
 theorem StrandAt.origin (inv : Inv a) (w : StrandAt a s x) (hs : a.strand? s = some x) :
     Owner a s (a.originOf s) := by
-  have hid : x.id = s := foundId hs
+  have hid : x.id = s := Machine.strand?_id hs
   cases hf : x.frames with
   | nil =>
     have e : a.originOf s = s := by simp only [Machine.originOf, hs, Strand.origin, hf, hid]
@@ -1371,7 +1371,7 @@ theorem Moved.everyone (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (all :
       · exact base.longest y hy sub
       · obtain ⟨u, hu⟩ := old _ hy
         have r := rel.old.ids u (List.mem_of_find?_eq_some hu)
-        rw [foundId hu] at r
+        rw [Machine.strand?_id hu] at r
         have := r _ j (List.prefix_refl _)
         omega
   · rcases mv.others t z e hz with old | ⟨bg, _⟩
@@ -1460,7 +1460,7 @@ theorem everyone_start {C : Type} [Code C P] (c : C) : Everyone (Machine.start c
   have mem : y ∈ (Machine.start c : Machine P).strands := List.mem_of_find?_eq_some hy
   have eq : y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } :=
     List.mem_singleton.mp mem
-  have tid : y.id = t := foundId hy
+  have tid : y.id = t := Machine.strand?_id hy
   subst eq
   subst tid
   have held : ∀ act ∈ [(([], 0) : ActId)], act = ([], 0) := fun _ h => List.mem_singleton.mp h

@@ -624,9 +624,9 @@ theorem released (held : SoloHeldObjectsLive)
       { s with steps := s.steps + 1, pending := pend₂ ++ ys } := by
     rw [eqW, Strands.setStrand_strands, strandsW]
   have lookT := ReplaySteps.found (n := commit nn₁ e₁) look
-    (by show t.id = _; exact Lineage.foundId look) setU
+    (by show t.id = _; exact Machine.strand?_id look) setU
   have lookW := ReplaySteps.found (n := commit nn₂ e₂) lookS
-    (by show s.id = _; exact Lineage.foundId lookS) setW
+    (by show s.id = _; exact Machine.strand?_id lookS) setW
   have aliveU := ReplaySides.childHeld held given begun₁ lookT active
   have aliveW := ReplayControl.starterHeld held given path₁ lookW sActive
   have keptU : ∀ x ∈ xs, Pending.replayed z (commit nn₁ e₁) x = Pending.replayed z u x := fun x hx =>

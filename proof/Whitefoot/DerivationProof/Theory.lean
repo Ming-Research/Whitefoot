@@ -667,37 +667,6 @@ theorem atoms_same_right {v v' : Nat} {p p' : List Step} {b : Bool} {x : Atom}
     (hx : x ∈ pathAtoms p') : x ∈ (Lit.same v p v' p' b).atoms :=
   List.mem_append_right _ hx
 
-theorem mem_foldl_keep {β : Type} (f : List Atom → β → List Atom)
-    (hf : ∀ acc x, ∀ a ∈ acc, a ∈ f acc x) (l : List β) (acc : List Atom) (a : Atom)
-    (ha : a ∈ acc) : a ∈ l.foldl f acc := by
-  induction l generalizing acc with
-  | nil => exact ha
-  | cons x rest ih => exact ih (f acc x) (hf acc x a ha)
-
-theorem mem_foldl_at {β : Type} (f : List Atom → β → List Atom)
-    (hf : ∀ acc x, ∀ a ∈ acc, a ∈ f acc x) (l : List β) (acc : List Atom) (a : Atom) (x : β)
-    (hx : x ∈ l) (hax : ∀ acc, a ∈ f acc x) : a ∈ l.foldl f acc := by
-  induction l generalizing acc with
-  | nil => cases hx
-  | cons y rest ih =>
-    rw [List.foldl_cons]
-    rcases List.mem_cons.mp hx with h | h
-    · subst h
-      exact mem_foldl_keep f hf rest _ a (hax acc)
-    · exact ih _ h
-
-/-- An atom of a subscript of a path is an atom of the path. -/
-theorem mem_pathAtoms {p : List Step} {e : Affine} (he : Step.sub e ∈ p) {a : Atom}
-    (ha : a ∈ e.atoms) : a ∈ pathAtoms p := by
-  unfold pathAtoms
-  refine mem_foldl_at _ ?_ p [] a (Step.sub e) he ?_
-  · intro acc s b hb
-    cases s with
-    | sel l => exact hb
-    | sub e' => exact List.mem_append_left _ hb
-  · intro acc
-    exact List.mem_append_right acc ha
-
 /-! ## Reads of one version along one path -/
 
 theorem sameRead_iff {sol : Sol} {v w : Nat} {p q : List Step} :
@@ -762,8 +731,8 @@ theorem sameRead_eval {sol : Sol} {A : List Atom} {V : Atom → Int} (hg : sol.g
   obtain ⟨hv, hl, hs, hd⟩ := sameRead_iff.mp h
   refine ⟨hv, map_val_eq p q hl hs (fun a b hab => ?_)⟩
   have hm := List.of_mem_zip hab
-  exact agree_of_gives hg (fun x hx => hp x (mem_pathAtoms hm.1 hx))
-    (fun x hx => hq x (mem_pathAtoms hm.2 hx)) (hd a b hab)
+  exact agree_of_gives hg (fun x hx => hp x (sub_mem_pathAtoms hm.1 hx))
+    (fun x hx => hq x (sub_mem_pathAtoms hm.2 hx)) (hd a b hab)
 
 theorem sameRead_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ u, sol'.gives A' u → sol.gives A u)
     {v w : Nat} {p q : List Step} (hp : ∀ x ∈ pathAtoms p, x ∈ A) (hq : ∀ x ∈ pathAtoms q, x ∈ A)
@@ -771,8 +740,8 @@ theorem sameRead_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ u, sol'.gives
   obtain ⟨hv, hl, hs, hd⟩ := sameRead_iff.mp h
   refine sameRead_iff.mpr ⟨hv, hl, hs, fun a b hab => ?_⟩
   have hm := List.of_mem_zip hab
-  exact pair_lift R (fun x hx => hp x (mem_pathAtoms hm.1 hx))
-    (fun x hx => hq x (mem_pathAtoms hm.2 hx)) (hd a b hab)
+  exact pair_lift R (fun x hx => hp x (sub_mem_pathAtoms hm.1 hx))
+    (fun x hx => hq x (sub_mem_pathAtoms hm.2 hx)) (hd a b hab)
 
 /-! ## The expressions that are not zero, and the rows -/
 

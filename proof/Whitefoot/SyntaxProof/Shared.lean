@@ -105,6 +105,16 @@ theorem shaped_of_shape_text {t u : Tok} (hs : t.shape = u.shape) (ht : t.text =
   subst ht
   rfl
 
+/-- The text of a shaped token is not empty. -/
+theorem shaped_ne_nil {t : Tok} (h : t.shaped = true) : bytesOf t.text ≠ [] := by
+  intro he
+  unfold Tok.shaped at h
+  split at h
+  · rename_i u hu
+    rw [he, show formSegment 0 [] = .ok [] from rfl] at hu
+    cases hu
+  · cases h
+
 /-- GRAM-7's statement, evaluated by the kernel over the grammar data. -/
 theorem conditionalFormsNeverCompete : ConditionalFormsNeverCompete := by
   unfold ConditionalFormsNeverCompete

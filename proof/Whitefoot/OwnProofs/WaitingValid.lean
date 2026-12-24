@@ -214,7 +214,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
         have act : f.act = g.act := (Root.binding.inj (root.symm.trans same)).1
         have fid : f.act.1 = s :=
           (ExitHistory.frame_ids reach live acts f (by rw [stack]; exact List.mem_cons_self)).trans
-            (Lineage.foundId found)
+            (Machine.strand?_id found)
         obtain rfl := self (by rw [← act]; exact fid)
         obtain ⟨fn, j, b, node, point, body, atNode, place, guard, last⟩ := begins
         have binder : x ∈ b.atomicBinders := by

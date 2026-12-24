@@ -35,17 +35,13 @@ variable {O : EntryId → Argument → Prop} {sc src : NameScope} {stack : List 
   {r : DeclRef} {b : DeclView} {k : BindingKey} {d : Nat}
   {ws : List TyW} {xs ys : List Argument} {as bs : List XArg}
 
-private theorem types_append (xs ys : List Argument) :
-    typeParts (xs ++ ys) = typeParts xs ++ typeParts ys := by
-  induction xs <;> simp [typeParts, *, List.append_assoc]
-
 theorem Projects.append (a : Projects as xs) (b : Projects bs ys) :
     Projects (as ++ bs) (xs ++ ys) := by
   obtain ⟨ta, ca, ka⟩ := a
   obtain ⟨tb, cb, kb⟩ := b
   constructor
   · unfold XArg.types at *
-    rw [List.filterMap_append, ta, tb, types_append]
+    rw [List.filterMap_append, ta, tb, FullArguments.typeParts_append]
   · unfold XArg.consts constants at *
     rw [List.filterMap_append, List.filterMap_append, ca, cb]
   · rw [List.map_append, List.map_append, ka, kb]

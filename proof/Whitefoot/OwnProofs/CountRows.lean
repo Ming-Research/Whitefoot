@@ -325,7 +325,7 @@ theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepH
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) :
     Moves s st.holding [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m (m.afterRow s store evs) := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
-  have id : st.id = s := Lineage.foundId running.2.2.1
+  have id : st.id = s := Machine.strand?_id running.2.2.1
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach running.2.1 mem f (by rw [stack]; exact List.mem_cons_self)).trans id
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within

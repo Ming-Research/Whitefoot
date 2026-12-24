@@ -134,7 +134,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
     FrameStep.Rel.row (FrameStep.Rel.refl invU) rowT
   have relW : FrameStep.Rel b.starter.id w (ReplaySteps.rowMachine w s.id store₂ evs₂) :=
     FrameStep.Rel.row (FrameStep.Rel.refl Fw.frame) rowS
-  have tid : t.id = z := Lineage.foundId look
+  have tid : t.id = z := Machine.strand?_id look
   have originU : u.originOf z = f.origin := by
     rw [ChildWrites.found_origin look]
     unfold Strand.origin

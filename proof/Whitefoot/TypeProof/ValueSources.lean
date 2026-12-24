@@ -546,7 +546,7 @@ private theorem typeForwards (sc : NameScope) (gi : Nat) (g : Generic) :
     | cons x xs ih =>
       rw [typeParts, hf x List.mem_cons_self, ih (fun a ha => hf a (List.mem_cons_of_mem _ ha))]
       rfl
-  rw [forwards, PartTypes.typeParts_append,
+  rw [forwards, FullArguments.typeParts_append,
     empty ((Modules.indexed (fnBinders sc)).filterMap _) ?_, List.append_nil]
   · induction g.binders with
     | nil => rfl

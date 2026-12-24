@@ -220,7 +220,7 @@ theorem quietStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandI
       (∀ p ∈ X.pending, p ∈ s.pending ∨ ReplayOwed.calm p = true) → Quiet y (commit n' e) := by
     intro X eq id pend t lookT p hp
     have lookX : (commit n' e).strand? y = some X :=
-      ReplaySteps.found look (id.trans (Lineage.foundId look)) eq
+      ReplaySteps.found look (id.trans (Machine.strand?_id look)) eq
     obtain rfl : t = X := Option.some.inj (lookT.symm.trans lookX)
     rcases pend p hp with h | h
     · exact old p h
@@ -257,10 +257,10 @@ theorem quietStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandI
           · rw [Machine.noteClaims_strands, Machine.emit_strands] at eq
             exact done X eq id pend
     | joining ids cells next =>
-      exact keep _ (ReplaySteps.joining_strands hend look active room hp hm raw) (StepWalk.goto_id _ _)
+      exact keep _ (ReplaySteps.joining_strands hend look active room hp hm raw) (Strand.goto_id _ _)
         (StepWalk.goto_pending _ _)
     | host k d ws next produced =>
-      exact keep _ (ReplaySteps.resume_strands hend look active room hp hm raw) (StepWalk.goto_id _ _)
+      exact keep _ (ReplaySteps.resume_strands hend look active room hp hm raw) (Strand.goto_id _ _)
         (StepWalk.goto_pending _ _)
     | atomic o hd seen next =>
       simp only [stepStrand, hend, look, active, room, hp, hm, Bool.false_eq_true, ↓reduceIte] at raw
@@ -269,7 +269,7 @@ theorem quietStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandI
           X.id = s.id → X.pending = s.pending → Quiet y (commit (M.setStrand X) e') := by
         intro M X e' same id pend t lookT p hpT
         have lookX : (commit (M.setStrand X) e').strand? y = some X :=
-          ReplaySteps.found look (id.trans (Lineage.foundId look))
+          ReplaySteps.found look (id.trans (Machine.strand?_id look))
             (by show (M.setStrand X).strands = _; rw [Strands.setStrand_strands, same])
         obtain rfl : t = X := Option.some.inj (lookT.symm.trans lookX)
         exact old p (by rw [← pend]; exact hpT)
@@ -283,7 +283,7 @@ theorem quietStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandI
                | exact Machine.emit_strands _ _ _
            · first
                | rfl
-               | exact StepWalk.goto_id _ _
+               | exact Strand.goto_id _ _
            · first
                | rfl
                | exact hp.symm
@@ -883,7 +883,7 @@ theorem cleanupStep [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} 
   obtain ⟨pend, strands₁, C⟩ :=
     cleanedStep (F.inv.owes s (List.mem_of_find?_eq_some look)) mem calm skip hstep
   have look₁ := ReplaySteps.found (n := commit nn e) look
-    (by show s.id = _; exact Lineage.foundId look) strands₁
+    (by show s.id = _; exact Machine.strand?_id look) strands₁
   have counts := ReplaySteps.pendingCounts hstep
   have acts := ReplaySteps.pendingKeepsActs hstep fun a h => by
     rw [h] at skip
@@ -1254,7 +1254,7 @@ theorem alone (held : SoloHeldObjectsLive)
       have objK : ∀ k, k ≠ o → (commit nn e).obj? k = u.obj? k := others₁
       have life : OtherStep.Life u (commit nn e) := lifeEnd hob zero objK objO
       have lookT₁ := ReplaySteps.found (n := commit nn e) look
-        (by show t.id = _; exact Lineage.foundId look) strands₁
+        (by show t.id = _; exact Machine.strand?_id look) strands₁
       obtain ⟨es, tr, kinds⟩ := adds
       refine ⟨?_, _, lookT₁, ?_⟩
       · refine ReplayEdits.childOlder pos.storage ?_ ?_ tr ?_ (releaseAt_kept life tr)
@@ -1341,7 +1341,7 @@ theorem alone (held : SoloHeldObjectsLive)
         simp only [Option.map_some, Option.some.injEq] at l
         simp [Option.all, l, dead]
     have lookT₁ := ReplaySteps.found (n := commit nn e) look
-      (by show t.id = _; exact Lineage.foundId look) strands₁
+      (by show t.id = _; exact Machine.strand?_id look) strands₁
     have storeN : (commit nn e).store = u.store.setRoot (ob.kind.root o) none :=
       store₁.trans (E.store.trans mstore)
     obtain ⟨es, tr, kinds⟩ := adds
@@ -1471,7 +1471,7 @@ theorem keepsFirst
     obtain ⟨t', look', _⟩ := ReplayControl.childAt given begun
     have res : Lineage.Reserved u' z := by
       have r := inv.ids t' (List.mem_of_find?_eq_some look')
-      rwa [Lineage.foundId look'] at r
+      rwa [Machine.strand?_id look'] at r
     exact firstGone remaining inv res gone kept
 
 /-- (3) Every other step the child owes, beside the step it stands for on
@@ -1545,9 +1545,9 @@ theorem matched (held : SoloHeldObjectsLive) (release : MemberReplayRelease)
       · exact absurd rfl (notDrop a)
       · rw [eq, ReplaySteps.dropKeeps { s with steps := s.steps + 1, pending := ys } fS]
     have lookT := ReplaySteps.found (n := commit nn₁ e₁) look
-      (by show t.id = _; exact Lineage.foundId look) strandsU
+      (by show t.id = _; exact Machine.strand?_id look) strandsU
     have lookW := ReplaySteps.found (n := commit nn₂ e₂) lookS
-      (by show s.id = _; exact Lineage.foundId lookS) strandsW
+      (by show s.id = _; exact Machine.strand?_id lookS) strandsW
     obtain ⟨storeU, objsU, walksU, addsU⟩ := dropFacts hstep
     obtain ⟨storeW, objsW, walksW, _⟩ := dropFacts hS
     have objU : ∀ k, (commit nn₁ e₁).obj? k = u.obj? k := fun k => by
@@ -1637,9 +1637,9 @@ theorem matched (held : SoloHeldObjectsLive) (release : MemberReplayRelease)
           (fun k => by unfold Machine.walk?; rw [show (commit nn₂ e₂).walks = w.walks from walksS])
           tr (fun ev hev x' => kinds ev hev x') (releaseAt_kept life tr)
       have lookT := ReplaySteps.found (n := commit nn₁ e₁) look
-        (by show t.id = _; exact Lineage.foundId look) strands₁
+        (by show t.id = _; exact Machine.strand?_id look) strands₁
       have lookW := ReplaySteps.found (n := commit nn₂ e₂) lookS
-        (by show s.id = _; exact Lineage.foundId lookS) strandsS
+        (by show s.id = _; exact Machine.strand?_id lookS) strandsS
       refine ⟨commit nn₂ e₂, stepW, storage, _, _, lookT, lookW, ?_⟩
       have headU : Pending.replayed z (commit nn₁ e₁) (.release ⟨ob.kind.root o, []⟩ walk) = true := by
         show (((commit nn₁ e₁).cleanupObject? ⟨ob.kind.root o, []⟩).map fun o => z.isPrefixOf o.1).getD true

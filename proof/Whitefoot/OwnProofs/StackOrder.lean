@@ -1904,7 +1904,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
               (∀ o, M1.counts o = m.counts o) ∧ M1.store = t ∧ x.frames = st.frames ∧
               x.result = st.result ∧ applyControl R.env M1 x f callers ctl accs eff = .next u e :=
             ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
-              fun o => by rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl,
+              fun o => by rw [Strands.noteClaims_counts, Machine.emit_counts] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], by simp [hfr], by rfl, hu⟩
           exact control hu hM1s hM1c (by rw [hM1t]; exact post) inv.2 grow pos (hxf.trans hfr)
             (stk.congr hxf hxr) pushed (controlMatches_realizable hcm)

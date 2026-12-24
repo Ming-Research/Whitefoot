@@ -169,7 +169,7 @@ theorem Turn.finish (d : Turn c env last m n st) (upd : Update m n t extra)
       · obtain ⟨a, ha, mem⟩ := d.state.taken _ _ ⟨earlier, tk.2⟩
         obtain ⟨w, hw, ct⟩ := g.strand _ _ ha
         cases Option.some.inj (hv.symm.trans hw)
-        have prior : Taken m a.id k := by rw [foundId ha]; exact ⟨earlier, tk.2⟩
+        have prior : Taken m a.id k := by rw [Machine.strand?_id ha]; exact ⟨earlier, tk.2⟩
         obtain ⟨b, occ, starts, path, p, js, wait⟩ :=
           d.state.launch a (lookupSelf ha) (ct.completed live) k prior
         exact ⟨b, occ, by rw [ct.id]; exact starts,

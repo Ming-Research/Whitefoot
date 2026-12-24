@@ -81,21 +81,6 @@ theorem cat_one (f g : F2) (i : Nat) :
     (f.cat g).one.testBit i = ((f.eps && g.one.testBit i) || (g.eps && f.one.testBit i)) := by
   simp only [F2.cat, Nat.testBit_or, testBit_ite_zero, Bool.decide_eq_true]
 
-theorem firsts_bit (g : F2) (j : Nat) :
-    g.firsts.testBit j = true ↔ g.one.testBit j = true ∨ (j < nLa ∧ g.two.getD j 0 ≠ 0) := by
-  unfold F2.firsts
-  rw [testBit_foldl_ifor]
-  constructor
-  · rintro (h | ⟨x, hx, hc, hb⟩)
-    · exact Or.inl h
-    · rw [bit, Nat.one_shiftLeft, Nat.testBit_two_pow, decide_eq_true_eq] at hb
-      subst hb
-      exact Or.inr ⟨List.mem_range.1 hx, by simpa using hc⟩
-  · rintro (h | ⟨hj, hne⟩)
-    · exact Or.inl h
-    · refine Or.inr ⟨j, List.mem_range.2 hj, by simpa using hne, ?_⟩
-      rw [bit, Nat.one_shiftLeft, Nat.testBit_two_pow, decide_eq_true_eq]
-
 theorem cat_two (f g : F2) (i j : Nat) :
     T2 (f.cat g) i j = (decide (i < nLa) &&
       (T2 f i j || (f.eps && T2 g i j) || (f.one.testBit i && g.firsts.testBit j))) := by
@@ -644,35 +629,6 @@ theorem follow_bounded (CF CL : Array F2) (hF : TblLe first2 CF)
   exact fixpoint_settles followStep CL ntNames.length hstep tableFuel _ h0 (missing_lt_fuel CL _)
 
 /-! ## The arms -/
-
-/-- A nonterminal's arms are its lowered rules, in order, each with its
-`SELECT_2` rows. -/
-theorem arms_getD (k : Nat) (hk : k < ntNames.length) :
-    arms.getD k [] = (iRules.toList.filter fun r => r.1 == k).map fun r => (r.2, select2 r.1 r.2) := by
-  have key : ∀ (rs : List (Nat × List ISym)) (acc : Array (List (List ISym × Array Nat))),
-      k < acc.size →
-      (rs.foldl (fun acc (a, rhs) => acc.modify a fun l => l ++ [(rhs, select2 a rhs)]) acc).getD k [] =
-        acc.getD k [] ++ (rs.filter fun r => r.1 == k).map fun r => (r.2, select2 r.1 r.2) := by
-    intro rs
-    induction rs with
-    | nil => intro acc _; simp
-    | cons r rs ih =>
-      intro acc hacc
-      rw [List.foldl_cons]
-      obtain ⟨a, rhs⟩ := r
-      dsimp only
-      rw [ih (acc.modify a fun l => l ++ [(rhs, select2 a rhs)]) (by simp [hacc]), getD_modify,
-        List.filter_cons]
-      by_cases ha : a = k
-      · subst ha
-        simp [hacc]
-      · have hb : (a == k) = false := by simpa using ha
-        simp [ha, hb]
-  have h := key iRules.toList (Array.replicate ntNames.length []) (by simp [hk])
-  rw [getD_replicate, ite_eq_left hk, List.nil_append] at h
-  unfold arms
-  rw [← Array.foldl_toList]
-  exact h
 
 theorem pairsOf_cons {α : Type} (x : α) (xs : List α) :
     pairsOf (x :: xs) = xs.map (fun y => (x, y)) ++ pairsOf xs := rfl

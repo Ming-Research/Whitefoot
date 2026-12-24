@@ -48,7 +48,7 @@ private theorem fresh (h : Bounded m) (o : StrandId) : o ++ [starts m o] ∉ ids
   exact (Nat.ne_of_lt lt) rev.1.symm
 
 private theorem present (hs : a.strand? s = some x) : s ∈ ids a :=
-  List.mem_map.mpr ⟨x, List.mem_of_find?_eq_some hs, StepWalk.found_id hs⟩
+  List.mem_map.mpr ⟨x, List.mem_of_find?_eq_some hs, Machine.strand?_id hs⟩
 
 private theorem lookup_append {extra : List (Strand P)} (found : m.strand? y = some x)
     (e : n.strands = m.strands ++ extra) : n.strand? y = some x := by
@@ -479,7 +479,7 @@ private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept
   write := fun h ok => h.same (write_index ok)
   counts := fun h _ _ same _ => h.counts _ _ (Nat.le_of_eq same.symm)
   call := fun h _ _ => ((h.store _).emit _ _).counts _ _
-    (by rw [StepWalk.counts_emit]; exact Nat.le_refl _)
+    (by rw [Machine.emit_counts]; exact Nat.le_refl _)
   start := fun h _ _ _ => (h.child _ _ _ (by rfl)).emit _ _
   launch := fun h _ _ => Kept.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => Kept.inOrder _ _ _ _ _ h

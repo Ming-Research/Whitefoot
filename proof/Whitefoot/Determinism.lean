@@ -325,6 +325,21 @@ theorem good_step (hOpen : OpenOrdersAllowEveryStep) [Code C P] {c : C} {env : E
 
 /-! ## The facts of the step function the proof unfolds -/
 
+/-- A strand a machine finds by its id has that id. -/
+theorem Machine.strand?_id {m : Machine P} {s : StrandId} {st : Strand P} (h : m.strand? s = some st) :
+    st.id = s := by
+  have hf : m.strands.find? (·.id == s) = some st := h
+  simpa using List.find?_some hf
+
+theorem Strand.goto_id (st : Strand P) (pt : P) : (st.goto pt).id = st.id := by
+  unfold Strand.goto
+  split <;> rfl
+
+theorem Machine.emit_counts (m : Machine P) (y : StrandId) (ks : List EvKind) (o : StrandId) :
+    (m.emit y ks).counts o = m.counts o := by
+  unfold Machine.emit
+  split <;> rfl
+
 /-- A step of a strand is one of a strand that is there and has not
 completed, of a machine whose execution has not ended and has met no
 exhaustion. -/

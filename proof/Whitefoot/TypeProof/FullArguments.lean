@@ -15,6 +15,10 @@ open Modules (DeclRef DeclView Site TyW)
 variable {sc src : NameScope} {pt : Point} {s : Site} {t : Table} {k : Key}
   {xs ys : List Argument} {ws : List TyW} {r : DeclRef} {b : DeclView}
 
+theorem typeParts_append (xs ys : List Argument) :
+    typeParts (xs ++ ys) = typeParts xs ++ typeParts ys := by
+  induction xs <;> simp [typeParts, *, List.append_assoc]
+
 /-! ## The evidence stored for a completed declaration -/
 
 def Body (src : NameScope) (zs : List Argument) : Prop :=

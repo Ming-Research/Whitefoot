@@ -406,7 +406,7 @@ theorem repeats_joining
   obtain ⟨m₁, e, hn, _, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
-  obtain rfl : st.id = s := StepWalk.found_id hs
+  obtain rfl : st.id = s := Machine.strand?_id hs
   obtain ⟨m₂, m₃, free, red, res, rfl, rfl⟩ := (joining_shape going hs active owes mode).mp hn
   have joined : ∀ t ∈ ids, m.strand? t = n.strand? t := fun t ht =>
     (ag.joined st hs t (by rw [mode]; exact List.contains_iff_mem.mpr ht)).symm
@@ -446,7 +446,7 @@ theorem repeats_joining
     rw [hs]
     rfl
   have p := q.pair.setStrand (Strand.goto { st with steps := st.steps + 1, mode := .run } next)
-    (by rw [StepWalk.goto_id]; exact own) (by rw [StepWalk.goto_id]; exact here)
+    (by rw [Strand.goto_id]; exact own) (by rw [Strand.goto_id]; exact here)
   exact p.repeats (added := []) own rfl
     (stepAt_of ((joining_shape (ag.ended.trans going) (ag.strand.trans hs) active owes mode).mpr
       ⟨n₂, n₃, (waiting_alike joined).symm.trans free, redn, resn, rfl, rfl⟩) rfl)
@@ -494,7 +494,7 @@ theorem repeats_control
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
-  obtain rfl : st.id = s := StepWalk.found_id hs
+  obtain rfl : st.id = s := Machine.strand?_id hs
   have ho := ChildWrites.originOf_top hs top
   rw [stepRow going hs active owes mode top row] at hn
   obtain ⟨t', run, left⟩ := (Pair.self im.record (· = st.id) f.origin).row (y := st.id) rfl row
@@ -532,7 +532,7 @@ theorem repeats_join {next : P}
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.join next))
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
-  obtain rfl : st.id = s := StepWalk.found_id hs
+  obtain rfl : st.id = s := Machine.strand?_id hs
   refine repeats_control rm rn hs owes mode top row step ag (fun m₁ e ok => ?_) fun u m₁ e ok h _ => ?_
   · simp only [control, applyControl] at ok
     cases ok
@@ -583,7 +583,7 @@ theorem repeats_joinOne {dest : Place} {next : P}
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.joinOne dest next))
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
-  obtain rfl : st.id = s := StepWalk.found_id hs
+  obtain rfl : st.id = s := Machine.strand?_id hs
   have same := childOf_alike (dest := dest) (ag.children st hs f (by rw [top]; exact List.mem_cons_self))
   refine repeats_control rm rn hs owes mode top row step ag (fun m₁ e ok => ?_) fun u m₁ e ok h _ => ?_
   · rw [control, joinOne_shape] at ok
@@ -704,7 +704,7 @@ theorem startsAlike {site low : Nat} {cells : List Cell} {r : StrandReach} :
       · rfl
     have count : low ≤ ((startNext m y o site cells r k entry args).counts o).started := by
       unfold startNext startBase
-      rw [StepWalk.counts_emit, StepWalk.counts_setCounts]
+      rw [Machine.emit_counts, StepWalk.counts_setCounts]
       exact Nat.le_succ_of_le hl
     obtain ⟨new, added, p, ids, ml, mr, made, begun⟩ := startsAlike rest (k := k + 1) next hy count ht ha
     have nl : (startNext m y o site cells r k entry args).members =
@@ -862,7 +862,7 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.overlap members cells next))
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
-  obtain rfl : st.id = s := StepWalk.found_id hs
+  obtain rfl : st.id = s := Machine.strand?_id hs
   have im := inv_reaches rm (inv_start c)
   have inn := inv_reaches rn (inv_start c)
   have countM : ∀ v, (afterRow m st.id v evs).counts f.origin = m.counts f.origin :=

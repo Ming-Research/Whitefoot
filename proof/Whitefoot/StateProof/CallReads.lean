@@ -1883,10 +1883,5 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallR
 
 end CallReads
 
-/-- **Piece 9b**: `CallReadMapAgrees` from piece 3's `TransfersExtend` and
-what a table row's call reads. -/
-theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : CallReads.TableReads) : CallReadMapAgrees :=
-  CallReads.callReadMapAgrees_of htr hrow
-
 end StateProof
 end Kernel

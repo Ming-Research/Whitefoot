@@ -423,7 +423,7 @@ private theorem last_agrees {results : List Owned} (h : R.StepFrom m s st m') (h
   obtain ⟨X, strands, id, stack, _⟩ := StepShares.last_return step live
   rw [Machine.afterRow_strands] at strands
   have strands : (commit m1 e).strands = Strands.setL m.strands X := strands
-  have id : X.id = s := (show X.id = st.id from id).trans (Lineage.foundId h.2.2.1)
+  have id : X.id = s := (show X.id = st.id from id).trans (Machine.strand?_id h.2.2.1)
   refine (RowControl.allAgree_of_others otherStrandsAgree h (SharesKept.own_strand h strands id) (fun _ => ?_)
     fun _ t x old new => ?_).2 live
   · rw [stack]

@@ -885,7 +885,7 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     {p : Pending} {rest : List Pending} (hs : m.strand? s = some st) (hp : st.pending = p :: rest)
     (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e) : KeysHeld R m₂ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have id : st.id = s := Lineage.foundId hs
+  have id : st.id = s := Machine.strand?_id hs
   have origin := pendingHeadOrigin C P Ty R m s st p rest reach live hs hp
   -- a strand with no frame left is no strand a key set's activation belongs to
   have gone : st.frames = [] → ∀ y ∈ m.strands, ∀ g ∈ y.frames, ∀ q, Key R m.store g q →
@@ -1080,7 +1080,7 @@ theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R 
               applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
                 callers ctl accs eff = .next m₂ e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
-              fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
+              fun o => by rw [noteClaims_counts, Machine.emit_counts] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=

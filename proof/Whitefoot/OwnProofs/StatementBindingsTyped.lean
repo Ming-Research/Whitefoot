@@ -656,7 +656,7 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
               applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
                 callers ctl accs eff = .next u e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
-              fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
+              fun o => by rw [noteClaims_counts, Machine.emit_counts] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach hrun res
           exact row_back reach inv hrun res rf hfr hM1s hM1c hM1t hss

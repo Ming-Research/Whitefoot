@@ -422,24 +422,12 @@ theorem admitted_of_nil {st : Strand P} (h : st.pending = []) : ReleasesAdmitted
   rw [h] at hr
   cases hr
 
-theorem found_id {m : Machine P} {s : StrandId} {x : Strand P} (h : m.strand? s = some x) : x.id = s := by
-  simpa using List.find?_some h
-
 theorem goto_pending (st : Strand P) (pt : P) : (st.goto pt).pending = st.pending := by
-  unfold Strand.goto
-  split <;> rfl
-
-theorem goto_id (st : Strand P) (pt : P) : (st.goto pt).id = st.id := by
   unfold Strand.goto
   split <;> rfl
 
 theorem goto_resultRelease (st : Strand P) (pt : P) : (st.goto pt).resultRelease = st.resultRelease := by
   unfold Strand.goto
-  split <;> rfl
-
-theorem counts_emit (m : Machine P) (y : StrandId) (ks : List EvKind) (o : StrandId) :
-    (m.emit y ks).counts o = m.counts o := by
-  unfold Machine.emit
   split <;> rfl
 
 theorem counts_setCounts (m : Machine P) (o : StrandId) (k : Counts) :
@@ -464,14 +452,14 @@ theorem lifecycleWrite_counts {m n : Machine P} {y : StrandId} {hs : List ObjId}
   simp only [lifecycleWrite] at ok
   split at ok
   · cases ok
-    exact counts_emit _ _ _ _
+    exact Machine.emit_counts _ _ _ _
   · cases ok
 
 theorem create_counts {m n : Machine P} {y : StrandId} {hs : List ObjId} {x : ObjId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
     (ok : Kernel.create m y hs x k w v p = .ok n) (o : StrandId) : n.counts o = m.counts o := by
   simp only [Kernel.create] at ok
-  exact (lifecycleWrite_counts ok o).trans (counts_emit _ _ _ _)
+  exact (lifecycleWrite_counts ok o).trans (Machine.emit_counts _ _ _ _)
 
 /-- The members an overlap site runs in order run in origins of the site's
 origin, numbered below its count of starts after them; that count does not
@@ -502,7 +490,7 @@ theorem FramesFrom.inOrder {x : Strand P} {f : Frame P} {callers : List (Frame P
   intro g hg
   rcases List.mem_append.mp hg with hin | hhere
   · obtain ⟨j, hj, he⟩ := (inOrder_origins f.origin site entries m 0).2 g hin
-    exact .inr ⟨j, by rw [counts_emit]; exact hj, he⟩
+    exact .inr ⟨j, by rw [Machine.emit_counts]; exact hj, he⟩
   · exact FramesFrom.here (g := { f with point := next }) e rfl g hhere
 
 theorem quietRows (es : List RowEvent) : ∀ k ∈ es.map RowEvent.toEvKind, k.endsLife = false := by
@@ -796,8 +784,8 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     · cases ok
     · cases ok
       exact w.counts (w.emit (w.ended h) (by simp [EvKind.touchesObject])) ho
-        (by rw [counts_emit] <;> rfl) (by rw [counts_emit] <;> rfl)
-        (by rw [counts_emit]; exact Nat.le_refl _)
+        (by rw [Machine.emit_counts] <;> rfl) (by rw [Machine.emit_counts] <;> rfl)
+        (by rw [Machine.emit_counts]; exact Nat.le_refl _)
 
 theorem rows (w : StepWalk c env s R) (h : R a a) (ok : rowStep c env a st = .next n es)
     (hid : st.id = s) (hp : st.pending = []) (hs : a.strand? s = some x)
@@ -841,7 +829,7 @@ theorem atomicSteps (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = som
          · rfl
          · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hm
            exact testReads_claim (acc := []) (by assumption) (by simp) r hr
-       · rw [goto_id]; exact hid
+       · rw [Strand.goto_id]; exact hid
        · rw [goto_pending]; exact owesNone
        · refine FramesFrom.goto ?_ _
          exact .of_eq hfr
@@ -853,7 +841,7 @@ theorem atomicSteps (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = som
 
 theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m s = .next n es) : R m n := by
   obtain ⟨live, ⟨x, hs, active⟩, room⟩ := stepStrand_next_shape ok
-  have hid : x.id = s := found_id hs
+  have hid : x.id = s := Machine.strand?_id hs
   simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at ok
   cases hp : x.pending with
   | cons p rest =>
@@ -878,7 +866,7 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
             · refine w.dropAll (w.emit (w.results g hj) (fixedExits _ _)) _ fun act ha => ?_
               obtain ⟨t, ht, rfl⟩ := List.mem_map.mp ha
               exact ⟨x, hs, .inr (.inl ⟨hp, ids, cells, next, mode, t, ht, rfl⟩)⟩
-            · rw [goto_id]; exact hid
+            · rw [Strand.goto_id]; exact hid
             · rw [goto_pending]; exact noLife_of_nil (by simp)
             · exact FramesFrom.goto (.of_eq rfl) _
             · exact admitted_of_nil (by rw [goto_pending] <;> simp)
@@ -896,7 +884,7 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
           cases ok
           refine w.set (w.write (w.emit h (by simp [EvKind.touchesObject])) hw) hs ?_ ?_ ?_ ?_
             (by apply Advances.goto; exact Advances.of_frames rfl rfl) ?_
-          · rw [goto_id]; exact hid
+          · rw [Strand.goto_id]; exact hid
           · rw [goto_pending]; exact noLife_of_nil (by simp)
           · exact FramesFrom.goto (.of_eq rfl) _
           · exact admitted_of_nil (by rw [goto_pending] <;> simp)

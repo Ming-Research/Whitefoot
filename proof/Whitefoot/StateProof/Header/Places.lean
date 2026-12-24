@@ -124,12 +124,6 @@ theorem partsIn_names {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPl
 
 /-! ## One part taken, one sequence lengthened -/
 
-theorem bind_at_append (w : Option Owned) (q r : Path) :
-    (w.bind fun a => a.at? (q ++ r)) = (w.bind fun a => a.at? q).bind fun a => a.at? r := by
-  cases w with
-  | none => rfl
-  | some a => exact rel_at?_append a q r
-
 theorem setAt_nil (w : Owned) (x : Option Owned) : w.setAt [] x = none := by
   cases w <;> simp [Owned.setAt]
 
@@ -727,7 +721,7 @@ def KeysStored (w : Option Owned) (base path : Path) : Prop :=
 theorem KeysStored.below {w : Option Owned} {base path : Path} (h : KeysStored w base path) (t : Path) :
     KeysStored (w.bind fun a => a.at? t) (base ++ t) path := by
   intro q s k hq hp
-  rw [← bind_at_append] at hq
+  rw [← CallWrites.at_append] at hq
   rw [List.append_assoc, ← List.append_assoc t q [k]] at hp ⊢
   exact h (t ++ q) s k hq hp
 
@@ -758,7 +752,7 @@ theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : Ob
       intro q el h
       obtain ⟨x, hx, hp⟩ := walk_part laws hev hn S P hS hl' (base ++ q) el _ false (hk.below q) h
       refine ⟨x, hx, ?_⟩
-      rw [bind_at_append, ← List.append_assoc, List.isEmpty_cons, Bool.and_false]
+      rw [CallWrites.at_append, ← List.append_assoc, List.isEmpty_cons, Bool.and_false]
       rw [Bool.false_and] at hp
       exact hp
     rw [List.cons_append] at h
@@ -832,7 +826,7 @@ theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : Ob
           rw [hst] at h
           exact none_part s' o h hn
       | some e =>
-        rw [slotAt_eq, bind_at_append] at hw
+        rw [slotAt_eq, CallWrites.at_append] at hw
         obtain ⟨slots, h1, h2⟩ := Option.bind_eq_some_iff.1 hw
         have hmem : k ∈ slots.partNumbers := by
           cases slots with
@@ -863,7 +857,7 @@ theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : Ob
               · exact hev hin
           | _ => simp [Owned.at?] at h2
         have e1 : (w.bind fun a => a.at? (slotAt σ projected ty k)) = slots.at? [k] := by
-          rw [slotAt_eq, bind_at_append, h1]
+          rw [slotAt_eq, CallWrites.at_append, h1]
           rfl
         rw [e1] at hx
         rw [slotAt_eq, List.append_assoc] at hp

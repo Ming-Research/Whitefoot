@@ -1,4 +1,5 @@
 import Whitefoot.Derive
+import Whitefoot.SyntaxProof.TablesBits
 
 /-!
 # The lowered grammar's sets and trees
@@ -134,6 +135,57 @@ theorem eofIndex_lt : eofIndex < nLa := by
 theorem cat_eps (f g : F2) : (f.cat g).eps = (f.eps && g.eps) := rfl
 
 theorem union_eps (f g : F2) : (f.union g).eps = (f.eps || g.eps) := rfl
+
+theorem firsts_bit (g : F2) (j : Nat) :
+    g.firsts.testBit j = true ↔ g.one.testBit j = true ∨ (j < nLa ∧ g.two.getD j 0 ≠ 0) := by
+  unfold F2.firsts
+  rw [TablesProof.testBit_foldl_ifor]
+  constructor
+  · rintro (h | ⟨x, hx, hc, hb⟩)
+    · exact Or.inl h
+    · rw [bit, Nat.one_shiftLeft, Nat.testBit_two_pow, decide_eq_true_eq] at hb
+      subst hb
+      exact Or.inr ⟨List.mem_range.1 hx, by simpa using hc⟩
+  · rintro (h | ⟨hj, hne⟩)
+    · exact Or.inl h
+    · refine Or.inr ⟨j, List.mem_range.2 hj, by simpa using hne, ?_⟩
+      rw [bit, Nat.one_shiftLeft, Nat.testBit_two_pow, decide_eq_true_eq]
+
+theorem cat_two_getD (f g : F2) (i : Nat) (hi : i < nLa) :
+    (f.cat g).two.getD i 0 =
+      (f.two.getD i 0 ||| (if f.eps = true then g.two.getD i 0 else 0) |||
+        (if Nat.testBit f.one i = true then g.firsts else 0)) := by
+  unfold F2.cat
+  simp only [TablesProof.getD_ofFn, dite_eq_left hi]
+
+/-- A nonterminal's arms are its lowered rules, in order, each with its
+`SELECT_2` rows. -/
+theorem arms_getD (k : Nat) (hk : k < ntNames.length) :
+    arms.getD k [] = (iRules.toList.filter fun r => r.1 == k).map fun r => (r.2, select2 r.1 r.2) := by
+  have key : ∀ (rs : List (Nat × List ISym)) (acc : Array (List (List ISym × Array Nat))),
+      k < acc.size →
+      (rs.foldl (fun acc (a, rhs) => acc.modify a fun l => l ++ [(rhs, select2 a rhs)]) acc).getD k [] =
+        acc.getD k [] ++ (rs.filter fun r => r.1 == k).map fun r => (r.2, select2 r.1 r.2) := by
+    intro rs
+    induction rs with
+    | nil => intro acc _; simp
+    | cons r rs ih =>
+      intro acc hacc
+      rw [List.foldl_cons]
+      obtain ⟨a, rhs⟩ := r
+      dsimp only
+      rw [ih (acc.modify a fun l => l ++ [(rhs, select2 a rhs)]) (by simp [hacc]), TablesProof.getD_modify,
+        List.filter_cons]
+      by_cases ha : a = k
+      · subst ha
+        simp [hacc]
+      · have hb : (a == k) = false := by simpa using ha
+        simp [ha, hb]
+  have h := key iRules.toList (Array.replicate ntNames.length []) (by simp [hk])
+  rw [TablesProof.getD_replicate, ite_eq_left hk, List.nil_append] at h
+  unfold arms
+  rw [← Array.foldl_toList]
+  exact h
 
 /-- The set of `SOURCE_END` twice at a position `e` of `n` symbols holds its
 string; stated for any `n` and `e`, so that no step unfolds the grammar's

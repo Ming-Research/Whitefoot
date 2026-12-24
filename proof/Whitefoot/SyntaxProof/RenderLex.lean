@@ -1097,18 +1097,12 @@ private theorem extend (pos b : Nat) (xs ys : Bytes) (sh : Shape) (n : Nat)
     exact congrArg (Formed.token .punct) (by omega)
   · contradiction
 
-private theorem text_ne_nil (t : Tok) (ht : t.shaped = true) : bytesOf t.text ≠ [] := by
-  obtain ⟨n, he, _⟩ := shaped_head t ht
-  intro h
-  rw [h] at he
-  contradiction
-
 theorem form_before (x : Tok) (ht : x.shaped = true) (ys : Bytes)
     (hs : Stops x.shape (bytesOf x.text) ys = true) (pos : Nat) :
     formAt pos (bytesOf x.text ++ ys) = .token x.shape (bytesOf x.text).length := by
   obtain ⟨n, he, le, _⟩ := shaped_head x ht
   cases h : bytesOf x.text with
-  | nil => exact False.elim (text_ne_nil x ht h)
+  | nil => exact False.elim (shaped_ne_nil ht h)
   | cons b bs =>
     rw [h] at he le hs
     exact extend pos b bs ys x.shape n he le hs
@@ -1376,7 +1370,7 @@ private theorem head_bytes {x : Tok} (hx : x.shaped = true) :
     ∃ b bs, bytesOf x.text = b :: bs ∧ b < 128 := by
   obtain ⟨_, he, _⟩ := shaped_head x hx
   cases e : bytesOf x.text with
-  | nil => exact False.elim (text_ne_nil x hx e)
+  | nil => exact False.elim (shaped_ne_nil hx e)
   | cons b bs =>
     rw [e] at he
     exact ⟨b, bs, rfl, first_ascii he⟩
@@ -1671,7 +1665,7 @@ theorem reads_layout (ps : List Piece) (shaped : ∀ t ∈ ps.map Piece.tok, t.s
     obtain ⟨read, tail⟩ := ih ht (neighbors_tail pairs) (modeStepFree_tail _ _ free) (some x)
     have stop := layout_stop x xs hx ht pairs free tail
     obtain ⟨_, _, _, txt⟩ := shaped_head _ hx
-    have h := read_token (x := x.tok) _ (text_ne_nil _ hx) txt (form_before _ hx _ stop) read
+    have h := read_token (x := x.tok) _ (shaped_ne_nil hx) txt (form_before _ hx _ stop) read
     exact ⟨skip_gap prev x hx xs h, read⟩
 
 end RenderLex

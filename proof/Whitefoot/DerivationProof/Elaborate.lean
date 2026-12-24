@@ -239,10 +239,6 @@ theorem mem_pathAtoms {path : List Step} {s : Step} {a : Atom} (hs : s ∈ path)
   rw [pathAtoms_eq]
   exact List.mem_flatMap.mpr ⟨s, hs, ha⟩
 
-theorem sub_mem_pathAtoms {path : List Step} {e : Affine} {a : Atom} (hs : Step.sub e ∈ path)
-    (ha : a ∈ e.atoms) : a ∈ pathAtoms path :=
-  mem_pathAtoms hs ha
-
 theorem pathAtoms_append (p q : List Step) : pathAtoms (p ++ q) = pathAtoms p ++ pathAtoms q := by
   rw [pathAtoms_eq, pathAtoms_eq, pathAtoms_eq, List.flatMap_append]
 

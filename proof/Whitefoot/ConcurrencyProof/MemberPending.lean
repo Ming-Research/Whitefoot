@@ -340,10 +340,10 @@ theorem Near.position (near : Near c env m y st start n t) (birth : MemberStart 
   birth := birth
   alone := near.alone
   strand := look
-  id := Lineage.foundId look
+  id := Machine.strand?_id look
   counts := near.counts
   control := ⟨t, near.look, ⟨near.frames, near.completed, near.reach, near.queue, head, mode, near.run,
-    (Lineage.foundId look).trans (Lineage.foundId near.look).symm, member, near.member, result,
+    (Machine.strand?_id look).trans (Machine.strand?_id near.look).symm, member, near.member, result,
     near.result⟩, near.agree⟩
 
 /-- The run alone takes the object cleanup its queue leads with, against an
@@ -550,7 +550,7 @@ def Goes (c : C) (env : Env) (m : Machine P) (y : StrandId) (st : Strand P) (sta
 /-- The next record of a member whose step sets it. -/
 theorem nextLook {n' : Machine P} {e : List Effect} {x : Strand P} (look : m.strand? y = some st)
     (id : x.id = st.id) (h : n'.strands = Strands.setL m.strands x) : (commit n' e).strand? y = some x :=
-  ReplaySteps.found look (id.trans (Lineage.foundId look)) h
+  ReplaySteps.found look (id.trans (Machine.strand?_id look)) h
 
 /-- The actual member's object cleanup. -/
 theorem cleanupGoes (facts : MemberFacts c env J V den T m) (live : m.ended = none)

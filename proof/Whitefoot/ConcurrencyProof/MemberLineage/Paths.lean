@@ -163,7 +163,7 @@ theorem Waiting.joining {r : StrandReach} (wait : Waiting b m st parent ids)
     fun f hf => (ok.stack.frame _ hf).live, wait.reach, wait.holding, wait.readOnly,
     wait.inherited, suffix, ?_⟩
   · rw [wait.starter]; exact wait.lookup
-  · rw [← foundId get]; exact wait.listed
-  · rw [← foundId get]; exact wait.copies
+  · rw [← Machine.strand?_id get]; exact wait.listed
+  · rw [← Machine.strand?_id get]; exact wait.copies
 
 end Kernel.Lineage

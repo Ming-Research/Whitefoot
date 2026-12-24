@@ -35,7 +35,7 @@ theorem exit_other {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} 
     (res : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.scopeExit es rs n))
     (step : stepBy c env m s = some m') : ∀ t, t ≠ s → m'.strand? t = m.strand? t := by
   intro t hne
-  have hid : st.id = s := Lineage.foundId hs
+  have hid : st.id = s := Machine.strand?_id hs
   obtain ⟨u, e, hu⟩ := stepBy_next step
   have eq : m' = commit u e := by
     unfold stepBy at step
@@ -242,7 +242,7 @@ theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty
     ({ R with val := v } : Realized C P Ty).StackAgrees m' releasing other.frames := by
   have memT : other ∈ m.strands := List.mem_of_find?_eq_some hother
   have hids : ∀ g ∈ other.frames, g.act.1 = t :=
-    fun g hg => (ExitHistory.frame_ids reach hend memT g hg).trans (Lineage.foundId hother)
+    fun g hg => (ExitHistory.frame_ids reach hend memT g hg).trans (Machine.strand?_id hother)
   have wf0 := reachableWellFormed C P R.code R.env m reach.2.2.1
   have hwalk : WalkFacts (Readable t other.holding) m.store :=
     walkFacts_readable reach t other.holding hrangeOld

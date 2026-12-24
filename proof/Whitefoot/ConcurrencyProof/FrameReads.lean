@@ -638,7 +638,7 @@ theorem emit (h : Agree Z A T o m n) (y : StrandId) {ks ks' : List EvKind} (same
   · rw [emit_eq m y ks h.recordL]; exact h.recordL
   · rw [emit_eq n y ks' h.recordR]; exact h.recordR
   · rw [emit_eq m y ks h.recordL, emit_eq n y ks' h.recordR]; exact h.ended
-  · rw [StepWalk.counts_emit, StepWalk.counts_emit]; exact h.counts
+  · rw [Machine.emit_counts, Machine.emit_counts]; exact h.counts
   · intro t ht
     rw [emit_eq m y ks h.recordL, emit_eq n y ks' h.recordR]; exact h.strands t ht
   · intro q hq
@@ -1266,7 +1266,7 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   call := fun {_ m _ o args} h ho hx => ⟨h.1.call ho hx _ _,
     (h.2.begins (m₀ := { m with store := bindArgs m.store (o, (m.counts o).acts) args }) _ (h.1.allocCall o)
       (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl rfl (StepWalk.fixedArgs _ _)).setCounts
-      (by rw [StepWalk.counts_emit]; exact Nat.le_refl _)⟩
+      (by rw [Machine.emit_counts]; exact Nat.le_refl _)⟩
   start := fun {_ m _ o _ _ _ _} h ho hx _ => ⟨h.1.start ho hx _ _ _ _ _,
     h.2.begins _ (h.1.allocChild o) (grow_set m (Nat.le_refl _)) rfl rfl rfl rfl rfl rfl (Told.quietStart _ _ _)⟩
   launch := fun h ho hx => ⟨FrameStep.Rel.launch ho hx _ _ _ _ _ _ _ h.1, Told.launch ho hx _ _ _ _ _ _ _ h.1 h.2⟩

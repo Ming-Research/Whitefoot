@@ -516,7 +516,7 @@ theorem row_taken (keeps : RowsKeepHandles R) (starts : StartsWalkTheirType R) (
     simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands]
   have counts : ∀ o, (m.afterRow st.id store evs).counts o = m.counts o := fun o => by
     unfold Machine.afterRow
-    rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl
+    rw [noteClaims_counts, Machine.emit_counts] <;> rfl
   obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
   have row : Hold.RowStep R m st f callers store ctl (m.afterRow st.id store evs) fn j b node :=
     ⟨mem, frames, running.2.2.2.2.1, shape.redirect, running.2.2.2.1, rf,
@@ -539,7 +539,7 @@ theorem step (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts 
     (hss : stepStrand R.code R.env m s = .next m₂ e) : Count R (fun _ => 0) m₂ := by
   have back := StatementBindings.step_back reach (StatementBindings.bindersTyped_reached reach) hss
   obtain ⟨live, ⟨st, found, open_⟩, more⟩ := stepStrand_next_shape hss
-  obtain rfl : st.id = s := Lineage.foundId found
+  obtain rfl : st.id = s := Machine.strand?_id found
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
   have joins := reached_joins starts reach

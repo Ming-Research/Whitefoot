@@ -309,7 +309,7 @@ theorem launch (ho : a.originOf s = o) (y : StrandId) (site : Nat) (cells : List
     refine launch ho y site cells r rest _ (i + 1) (h.start ho (StrandOrigins.startNext_acts _ _ _ _ _ _ _ _ _) ?_
       (StrandOrigins.startNext_counts _ _ _ _ _ _ _ _ _))
     unfold startNext
-    rw [StepWalk.counts_emit]
+    rw [Machine.emit_counts]
     unfold startBase
     rw [StepWalk.counts_setCounts]
 
@@ -379,9 +379,9 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       rw [Machine.emit_store]
       exact (bindArgs_roots _ _ _).1
     · unfold StrandOrigins.startOne
-      rw [StepWalk.counts_emit, StepWalk.counts_setCounts]
+      rw [Machine.emit_counts, StepWalk.counts_setCounts]
     · unfold StrandOrigins.startOne
-      rw [StepWalk.counts_emit, StepWalk.counts_setCounts]
+      rw [Machine.emit_counts, StepWalk.counts_setCounts]
   launch := fun h ho _ => Begins.launch ho _ _ _ _ _ _ _ h
   inOrder := fun h ho _ => Begins.inOrder ho _ _ _ _ h
   create := fun h ho ok _ => (h.even (even_create ok)).recount ho (by simp [StepWalk.create_counts ok])

@@ -428,7 +428,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
               applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
                 callers ctl accs eff = .next m₂ e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
-              fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl, hss⟩
+              fun o => by rw [noteClaims_counts, Machine.emit_counts] <;> rfl, hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
           have k0 : kids st = f.children ++ callers.flatMap (·.children) := by
             simp [kids, awaited, hmode, hfr]

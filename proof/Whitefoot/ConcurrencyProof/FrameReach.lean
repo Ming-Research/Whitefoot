@@ -624,7 +624,7 @@ theorem startNext_counts (m : Machine P) (s o : StrandId) (site : Nat) (cells : 
     (startNext m s o site cells r i entry args).counts y =
       if y = o then { m.counts o with started := (m.counts o).started + 1 } else m.counts y := by
   unfold startNext
-  rw [StepWalk.counts_emit]
+  rw [Machine.emit_counts]
   exact Lineage.countsSet _ _ _ _
 
 theorem inOrderNext_counts (m : Machine P) (o : StrandId) (site i : Nat)
@@ -1645,7 +1645,7 @@ theorem joining_steps (inv : FrameStep.Inv m) (mem : x ∈ m.strands) (hend : m.
       refine ⟨_, [], ids.map fun i => (i, 0), [], Moved.set inv mem
         (X := ({ x with steps := x.steps + 1, mode := .run } : Strand P).goto next)
         (by rw [hs, List.append_nil]) (by simp)
-        (.joined hp (keys_goto _ _) ?_ ?_ complete ?_) live (StepWalk.goto_id _ _) ?_ ?_
+        (.joined hp (keys_goto _ _) ?_ ?_ complete ?_) live (Strand.goto_id _ _) ?_ ?_
         (fun org => org_goto next org) ?_ ?_, fun src => ⟨fun r v found ne => .inl ?_, ?_⟩⟩
       · rw [StepWalk.goto_pending]
         exact hp
@@ -1696,7 +1696,7 @@ theorem resume_steps (inv : FrameStep.Inv m) (mem : x ∈ m.strands) (hend : m.e
       have q := Quiet.ofWrite hw
       rw [Machine.emit_store] at q
       have fields := goto_fields ({ x with steps := x.steps + 1, mode := .run } : Strand P) next
-      exact Steps.keep inv mem live hs (StepWalk.goto_id _ _) fields.1 (fields.2.1.trans live) fields.2.2.1
+      exact Steps.keep inv mem live hs (Strand.goto_id _ _) fields.1 (fields.2.1.trans live) fields.2.2.1
         (keys_goto _ _) (by rw [StepWalk.goto_pending]) (by rw [fields.2.2.2, hm]; exact fun _ => rfl)
         (fun org => org_goto next org) q.acts (fun src => q.value (src.host _ _ _ _ _ hm))
         (fun _ k d w nx v h => by rw [fields.2.2.2] at h; cases h)
@@ -1729,7 +1729,7 @@ theorem atomic_steps (inv : FrameStep.Inv m) (mem : x ∈ m.strands) (hend : m.e
           steps := x.steps + 1, mode := .run, holding := [o], readOnly := header.readOnly } : Strand P) next
         exact Steps.keep inv mem live (X := ({ x with
             steps := x.steps + 1, mode := .run, holding := [o], readOnly := header.readOnly } : Strand P).goto next)
-          (by (simp only [Strands.setStrand_strands, Machine.emit_strands, hp, live]) <;> rfl) (StepWalk.goto_id _ _) fields.1
+          (by (simp only [Strands.setStrand_strands, Machine.emit_strands, hp, live]) <;> rfl) (Strand.goto_id _ _) fields.1
           (fields.2.1.trans live) fields.2.2.1 (keys_goto _ _) (by rw [StepWalk.goto_pending])
           (by rw [fields.2.2.2, hm]; exact fun _ => rfl) (fun org => org_goto next org)
           (by show (Machine.emit _ _ _).store.acts = _; rw [Machine.emit_store])
@@ -2403,10 +2403,10 @@ theorem record (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
       Moved m n.strands n.store x X new gone B := by
   have w := struct_reaches reach
   have nd := strandIds_nodup (reach.tail step)
-  have id : x.id = u := Lineage.foundId look
+  have id : x.id = u := Machine.strand?_id look
   rcases taken w.inv w.nd w.org step with ⟨hs, _⟩ | ⟨y, Y, new, gone, B, lookY, moved, _⟩
   · exact .inl (by unfold Machine.strand? at look ⊢; rw [hs]; exact look)
-  · have idY : y.id = src.concerns := Lineage.foundId lookY
+  · have idY : y.id = src.concerns := Machine.strand?_id lookY
     by_cases e : u = src.concerns
     · subst e
       cases lookY.symm.trans look
@@ -2721,7 +2721,7 @@ theorem Moved.found {t : Store} {x X : Strand P} {new gone : List ActId}
     {B : List (Strand P)} (h : Moved m n.strands t x X new gone B) (nd : (m.strands.map (·.id)).Nodup)
     {u : StrandId} {y : Strand P} (look : n.strand? u = some y) :
     y = X ∨ m.strand? u = some y ∨ (y ∈ B ∧ y.id = u) := by
-  have id : y.id = u := Lineage.foundId look
+  have id : y.id = u := Machine.strand?_id look
   rcases h.strands y (List.mem_of_find?_eq_some look) with e | ⟨old, _⟩ | new
   · exact .inl e
   · refine .inr (.inl ?_)
@@ -2783,7 +2783,7 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
       exact (refs.red u y b ks (same u ▸ found) suf e he d j hd).step reach step (deep_of found suf)
   obtain ⟨feeds, host⟩ := more (given x look)
   have mem : x ∈ m.strands := List.mem_of_find?_eq_some look
-  have idx : x.id = src.concerns := Lineage.foundId look
+  have idx : x.id = src.concerns := Machine.strand?_id look
   have lookX : n.strand? src.concerns = some X := by
     have there := strand?_of_nodup w'.nd moved.has
     rwa [moved.id, idx] at there
@@ -2803,7 +2803,7 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
       · have e : y.id = x.id := (w.apart y hy x mem b owns).1 b
           (List.mem_append_left _ (by rw [top]; exact List.mem_cons_self)) rfl
         cases found_unique w.nd hy mem e
-        have eu : u = src.concerns := (Lineage.foundId found).symm.trans idx
+        have eu : u = src.concerns := (Machine.strand?_id found).symm.trans idx
         subst eu
         have keysNd : ((keys x).map (·.1)).Nodup := (List.nodup_append.mp (w.once x mem)).1
         have e' := nodup_same keysNd suf (by rw [top]; exact List.suffix_refl _)
@@ -2851,7 +2851,7 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
   · intro u y b ks A i h found suf held
     have deep := deep_of found suf
     rcases moved.found w.nd found with rfl | old | ⟨hB, id⟩
-    · have eu : u = src.concerns := (Lineage.foundId found).symm.trans (moved.id.trans idx)
+    · have eu : u = src.concerns := (Machine.strand?_id found).symm.trans (moved.id.trans idx)
       subst eu
       cases moved.turn with
       | same hk | drop hk | joined _ hk =>
@@ -2917,7 +2917,7 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
   · intro u y b ks found first e he d j hd
     have deep : Deep n u 0 := deep_of (A := []) found first
     rcases moved.found w.nd found with rfl | old | ⟨hB, id⟩
-    · have eu : u = src.concerns := (Lineage.foundId found).symm.trans (moved.id.trans idx)
+    · have eu : u = src.concerns := (Machine.strand?_id found).symm.trans (moved.id.trans idx)
       subst eu
       rw [moved.redirect] at he
       have keep : ∀ {ks'}, [(b, ks')] <:+ keys x → Vis c env n src.concerns 0 b d := fun h =>
@@ -3003,7 +3003,7 @@ theorem refs_reaches (stay : RowsStayLocalIn c env m) (reach : Reaches c env (Ma
     intro ra e refs
     subst e
     refine ih (ra.tail step) rfl (refs.step ra step fun x look => ?_)
-    have idx : x.id = src.concerns := Lineage.foundId look
+    have idx : x.id = src.concerns := Machine.strand?_id look
     have mem : x ∈ a.strands := List.mem_of_find?_eq_some look
     cases src with
     | terminate => trivial

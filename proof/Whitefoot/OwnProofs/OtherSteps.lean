@@ -406,7 +406,7 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
   have run := hfrom.2.2.2.2.2.1
   have taken := hfrom.2.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have sid : st.id = s := Lineage.foundId hs
+  have sid : st.id = s := Machine.strand?_id hs
   obtain ⟨n, e, hss, rfl⟩ := ConsumeKeeps.stepBy_commit hfrom.2.2.2.1
   obtain ⟨live, ⟨st0, hs0, running⟩, unspent⟩ := stepStrand_next_shape hss
   obtain rfl := Option.some.inj (hs.symm.trans hs0)
@@ -512,7 +512,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
   have reach := hfrom.1
   have hs := hfrom.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have sid : st.id = s := Lineage.foundId hs
+  have sid : st.id = s := Machine.strand?_id hs
   obtain ⟨n, e, hss, rfl⟩ := ConsumeKeeps.stepBy_commit hfrom.2.2.2.1
   obtain ⟨live, ⟨st0, hs0, running⟩, unspent⟩ := stepStrand_next_shape hss
   obtain rfl := Option.some.inj (hs.symm.trans hs0)

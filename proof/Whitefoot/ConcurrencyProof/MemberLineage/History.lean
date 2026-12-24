@@ -30,7 +30,7 @@ theorem Preserves.history (steps : Preserves c env last)
   have start := Reaches.append reached (.step _ _ _ (.strand s) run (.refl _))
   have all := (steps.interval start h endPath (.refl _)).2
   obtain ⟨child, hc, member⟩ := h.taken _ _ ⟨present, taken⟩
-  have idChild := foundId hc
+  have idChild := Machine.strand?_id hc
   have unfinished := all.live hc ⟨_, get, live⟩
   have same : st.reach = child.reach := by
     obtain ⟨t, ht, keep⟩ := all.strand _ _ hc
@@ -54,10 +54,10 @@ theorem Preserves.history (steps : Preserves c env last)
     obtain ⟨d, hd, ready, _⟩ := span.unfinished hc member alive
     have record' : Taken u z l := ⟨span.records _ record, tk⟩
     obtain ⟨w, _, _, _, hw, current, _⟩ :=
-      hu.ancestor (lookupSelf hd) ready record' (by rw [foundId hd]; exact pre)
+      hu.ancestor (lookupSelf hd) ready record' (by rw [Machine.strand?_id hd]; exact pre)
     have marked := h.member ht (k := l) ⟨record, tk⟩
     have stable := span.waiting t p ids b (lookupSelf ht) marked wait w
-      (by rw [foundId ht]; exact hw) current
+      (by rw [Machine.strand?_id ht]; exact hw) current
     obtain ⟨w', hw', kept⟩ := span.strand _ _ ht
     cases Option.some.inj (hw.symm.trans hw')
     apply stable.joining hu hw current
@@ -70,9 +70,9 @@ theorem Preserves.history (steps : Preserves c env last)
     refine ⟨t, ht, ready, eq.trans same.symm, ?_, ?_⟩
     · intro f hf
       have frm := ok.stack.frame f hf
-      rw [← foundId ht]
+      rw [← Machine.strand?_id ht]
       exact ⟨frm.act.under, frm.live⟩
-    · rw [← foundId ht]
+    · rw [← Machine.strand?_id ht]
       exact hu.holder (lookupSelf ht) ready
   · intro u v r path step tail outside
     obtain ⟨hu, span, active⟩ := middle u path (.step _ _ _ _ step tail)

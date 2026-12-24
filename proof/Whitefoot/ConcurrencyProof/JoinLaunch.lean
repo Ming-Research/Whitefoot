@@ -1295,7 +1295,7 @@ private theorem fromRow (ok : Valid m) (lookup : m.strand? s = some t)
       rw [stuck] at raw
       cases raw
     | ok store evs ctl =>
-      have id := Lineage.foundId lookup
+      have id := Machine.strand?_id lookup
       have ht := ok.strands t (List.mem_of_find?_eq_some lookup)
       have before := afterRow ok row t.id
       rw [rowEquation frames row] at raw
@@ -1580,7 +1580,7 @@ theorem soloStep (ok : Valid n) (live : n.ended = none)
       ∀ a ∈ RowEvent.accesses evs, MemberNeeds c env n y a.place := by
   have room : n.exhausted env.solo = false := by
     simp [Machine.exhausted, Env.solo, Env.unordered, Exhaust.never]
-  have id := Lineage.foundId lookup
+  have id := Machine.strand?_id lookup
   cases row : execRow t.reach (Code.rowAt c f.point f.act) n.store [] with
   | stuck why =>
     apply False.elim
@@ -1659,7 +1659,7 @@ private theorem findUnique (present : t ∈ m.strands)
   | none =>
     have miss := List.find?_eq_none.mp lookup t present
     simp at miss
-  | some x => rw [unique x (List.mem_of_find?_eq_some lookup) (Lineage.foundId lookup)]
+  | some x => rw [unique x (List.mem_of_find?_eq_some lookup) (Machine.strand?_id lookup)]
 
 private theorem install {x : Strand P} (present : x ∈ m.strands) (same : t.id = x.id) :
     (m.setStrand t).strand? t.id = some t := by

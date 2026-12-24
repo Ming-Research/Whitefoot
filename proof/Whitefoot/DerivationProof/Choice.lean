@@ -2070,8 +2070,8 @@ theorem subDiffs_atoms {r r' : Read} {d : Affine} (hd : d ∈ subDiffs r r') :
     ∀ a ∈ d.atoms, a ∈ pathAtoms r.path ++ pathAtoms r'.path := by
   obtain ⟨a, b, hab, rfl⟩ := SolveProof.mem_stepDiffs (p := r.path) (q := r'.path) hd
   have hz := List.of_mem_zip hab
-  exact atoms_sub_in (fun x hx => List.mem_append_left _ (TheoryProof.mem_pathAtoms hz.1 hx))
-    (fun x hx => List.mem_append_right _ (TheoryProof.mem_pathAtoms hz.2 hx))
+  exact atoms_sub_in (fun x hx => List.mem_append_left _ (sub_mem_pathAtoms hz.1 hx))
+    (fun x hx => List.mem_append_right _ (sub_mem_pathAtoms hz.2 hx))
 
 theorem pair_paths_in {reads : List Read} {r r' : Read} (hr : r ∈ reads) (hr' : r' ∈ reads) :
     ∀ a ∈ pathAtoms r.path ++ pathAtoms r'.path, a ∈ readAtoms reads := by

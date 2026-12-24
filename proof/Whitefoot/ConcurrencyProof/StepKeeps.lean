@@ -374,7 +374,7 @@ theorem statements {k : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next :
         cases ok
         refine .set look (L := u.strands) look (X := Strand.goto { x with
             steps := x.steps + 1, mode := .run, holding := [k], readOnly := hd.readOnly } next)
-          (by (rw [Strands.setStrand_strands, emits]) <;> rfl) (StepWalk.goto_id _ _) ?_
+          (by (rw [Strands.setStrand_strands, emits]) <;> rfl) (Strand.goto_id _ _) ?_
         refine ⟨goto_result _ _, ⟨fun _ => HeldLive.goto_mode _ _, fun j h => ?_⟩, fun i hi => .inl ?_,
           fun j => ?_, fun p h => ?_⟩
         · rw [HeldLive.goto_mode] at h
@@ -419,10 +419,10 @@ theorem own [Code C P] {c : C} {env : Env} {es : List Effect} (record : u.record
     cases hm : x.mode with
     | joining ids cells next =>
       exact .set look (L := u.strands) look (ReplaySteps.joining_strands hend look active room hp hm raw)
-        (StepWalk.goto_id _ _) (.resumes _ rfl rfl rfl rfl)
+        (Strand.goto_id _ _) (.resumes _ rfl rfl rfl rfl)
     | host k dest writes next produced =>
       exact .set look (L := u.strands) look (ReplaySteps.resume_strands hend look active room hp hm raw)
-        (StepWalk.goto_id _ _) (.resumes _ rfl rfl rfl rfl)
+        (Strand.goto_id _ _) (.resumes _ rfl rfl rfl rfl)
     | atomic k hd seen next =>
       refine statements look fx record hp hm (es := es) ?_
       rw [← raw]
@@ -611,7 +611,7 @@ theorem holders {k : ObjId} {r : StrandId} (reach : Reaches c env (Machine.start
   obtain ⟨x, X, look, here, keeps⟩ := kept (inv_reaches reach (inv_start c)).record
     (fun x hx => (sound reach _ x hx).fit) step live
   have held := (keeps.held k).resolve_right no
-  have ids : X.id = x.id := (foundId here).trans (foundId look).symm
+  have ids : X.id = x.id := (Machine.strand?_id here).trans (Machine.strand?_id look).symm
   constructor
   · rintro ⟨z, hz, ne, hk⟩
     rcases HeldLive.stepRecords step with ⟨x', X', look', _, here', _, each⟩ | same
@@ -653,7 +653,7 @@ theorem endingEvent (reach : Reaches c env (Machine.start c) m) (step : stepAt c
     · obtain ⟨_, _, _, _, ends, _⟩ := StepCounts.terminated (inv_reaches reach (inv_start c)).record step
       omega
     · cases step
-  · have id := foundId look
+  · have id := Machine.strand?_id look
     obtain ⟨store', evs', ctl', m₂, e, exec', control, eq⟩ :=
       ReplaySteps.rowNext (show stepBy c env m s = some n from step) look pending mode frames
     rw [exec] at exec'

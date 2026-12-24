@@ -369,7 +369,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
   have life : OtherStep.Life x x' := (inv.step (src := .strand z) move).life
   have recording : x.record = true := frame.record
   obtain ⟨t, u, eff, found, _, _, active, rfl, branch⟩ := ChildEvents.stepSplit mode move
-  have tid : t.id = z := StepWalk.found_id found
+  have tid : t.id = z := Machine.strand?_id found
   subst tid
   have record := walk.record t found
   have inside : t ∈ x.strands := List.mem_of_find?_eq_some found

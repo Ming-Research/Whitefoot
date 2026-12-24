@@ -134,7 +134,7 @@ theorem advanced (facts : MemberFacts c env J V den T m)
   obtain ⟨t₀, look₀, _, agree⟩ := pos.control
   obtain rfl := Option.some.inj (look₀.symm.trans look)
   exact ⟨⟨before, s, reached, step, path.tail (s := .strand y) stepM, new, mem, taken⟩,
-    ReplayControl.snoc pos.alone trivial stepN, lookS, Lineage.foundId lookS, counts, t', lookT,
+    ReplayControl.snoc pos.alone trivial stepN, lookS, Machine.strand?_id lookS, counts, t', lookT,
     control, MemberEdits.agreesAfter (OtherStep.Inv.path facts.reached (OtherStep.Inv.start c)) inv
       (.step _ _ _ (.strand y) stepM (.refl _)) (.step _ _ _ (.strand y) stepN (.refl _)) holding
       edited agree⟩
@@ -371,7 +371,7 @@ theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending =
     rw [← ChildWrites.originOf_top pos.strand framesS]
     exact ObjectPlaces.originAlong (env' := env) facts.reached (.refl _) y
   have named : t.id.isEmpty = false := by
-    rw [Lineage.foundId lookT]
+    rw [Machine.strand?_id lookT]
     cases h : y with
     | nil => exact (solo.nonroot h).elim
     | cons _ _ => rfl

@@ -124,7 +124,7 @@ theorem _root_.Kernel.owedStepShares : OwedStepShares := by
   intro C P Ty _ _ R m m' s st hfrom due
   obtain ⟨reach, agree, hs, step, shares, _⟩ := id hfrom
   have live := Realized.StepFrom.live hfrom
-  have sid : st.id = s := Lineage.foundId hs
+  have sid : st.id = s := Machine.strand?_id hs
   cases hp : st.pending with
   | nil => exact absurd hp due
   | cons head tail =>

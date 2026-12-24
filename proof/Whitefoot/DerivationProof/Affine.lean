@@ -679,6 +679,31 @@ theorem foldl_inv {α β : Type} (P : β → Prop) (f : β → α → β)
   | [], _, h => h
   | x :: l, acc, h => foldl_inv P f hf l (f acc x) (hf acc x h)
 
+theorem foldl_keep {F : List Atom → Step → List Atom}
+    (hF : ∀ (acc : List Atom) (s : Step) (x : Atom), x ∈ acc → x ∈ F acc s) :
+    ∀ (path : List Step) (acc : List Atom) (x : Atom), x ∈ acc → x ∈ path.foldl F acc
+  | [], _, _, h => h
+  | s :: rest, acc, x, h => foldl_keep hF rest (F acc s) x (hF acc s x h)
+
+theorem foldl_sub {F : List Atom → Step → List Atom}
+    (hF : ∀ (acc : List Atom) (s : Step) (x : Atom), x ∈ acc → x ∈ F acc s)
+    (hS : ∀ (acc : List Atom) (e : Affine) (x : Atom), x ∈ e.atoms → x ∈ F acc (.sub e)) :
+    ∀ (path : List Step) (acc : List Atom) (e : Affine) (x : Atom), Step.sub e ∈ path →
+      x ∈ e.atoms → x ∈ path.foldl F acc
+  | [], _, _, _, h, _ => by simp at h
+  | s :: rest, acc, e, x, h, hx => by
+    rcases List.mem_cons.mp h with h | h
+    · rw [← h]
+      exact foldl_keep hF rest _ x (hS acc e x hx)
+    · exact foldl_sub hF hS rest (F acc s) e x h hx
+
+/-- An atom of a subscript of a path is an atom of the path. -/
+theorem sub_mem_pathAtoms {path : List Step} {e : Affine} {x : Atom} (h : Step.sub e ∈ path)
+    (hx : x ∈ e.atoms) : x ∈ pathAtoms path := by
+  unfold pathAtoms
+  exact foldl_sub (fun acc s x hx => by cases s <;> simp [hx]) (fun acc e x hx => by simp [hx])
+    path [] e x h hx
+
 theorem scale_keys (P : Atom → Prop) (k : Int) (p : Affine) (hp : ∀ u ∈ p.coeffs, P u.1) :
     ∀ u ∈ (Affine.scale k p).coeffs, P u.1 := by
   intro u hu

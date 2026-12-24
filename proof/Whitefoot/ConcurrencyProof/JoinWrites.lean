@@ -1110,7 +1110,7 @@ theorem originsHost (s : StrandId) : HostWalk s (Origins (P := P) s) where
   produced := fun {_ _ x _} _ h get _ _ => by
     intro y hy
     rcases StepWalk.setStrand_mem hy with rfl | old
-    · exact Or.inr (Or.inl (Lineage.foundId get : x.id = s))
+    · exact Or.inr (Or.inl (Machine.strand?_id get : x.id = s))
     · exact h y old
   hostEnded := fun h => h.same rfl
 

@@ -77,7 +77,7 @@ theorem share_moves {m n : Machine P} {s : StrandId} {hs : List ObjId} {o : ObjI
   · split at h
     · refine ⟨(lifecycleWrite_acts h).trans ?_, fun x => (StepWalk.lifecycleWrite_counts h x).trans ?_⟩
       · simp only [Machine.emit_store, Machine.setObj]
-      · exact (StepWalk.counts_emit _ _ _ _).trans rfl
+      · exact (Machine.emit_counts _ _ _ _).trans rfl
     · cases h
   · cases h
 
@@ -311,7 +311,7 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
           · (simp only [Strands.setStrand_strands, lifecycleWrite_strands write, writePairs_strands pairs,
               Machine.emit_strands, OwnStep.setCounts_strands, List.map_nil, List.append_nil]) <;> rfl
           · intro o
-            (rw [Machine.setStrand_counts, StepWalk.lifecycleWrite_counts write, pc, StepWalk.counts_emit,
+            (rw [Machine.setStrand_counts, StepWalk.lifecycleWrite_counts write, pc, Machine.emit_counts,
               Lineage.countsSet]) <;> rfl
           · intro a
             rw [Machine.setStrand_store, lifecycleWrite_acts write, pa, Machine.emit_store]
@@ -332,7 +332,7 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
     · (simp only [Strands.setStrand_strands, OwnStep.setCounts_strands, Machine.emit_strands,
         List.map_nil, List.append_nil]) <;> rfl
     · intro o
-      (rw [Machine.setStrand_counts, Lineage.countsSet, StepWalk.counts_emit]) <;> rfl
+      (rw [Machine.setStrand_counts, Lineage.countsSet, Machine.emit_counts]) <;> rfl
     · intro a
       rw [Machine.setStrand_store, Machine.setCounts_store, Machine.emit_store]
       (simp only [(FrameStep.bindArgs_roots _ _ _).1, List.mem_cons, List.mem_nil_iff, or_false]) <;>
@@ -351,7 +351,7 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
     refine ⟨?_, ?_, ?_, ?_, ?_⟩
     · (rw [Strands.setStrand_strands, OwnStep.setCounts_strands, Machine.emit_strands]) <;> rfl
     · intro o
-      (rw [Machine.setStrand_counts, Lineage.countsSet, StepWalk.counts_emit]) <;> rfl
+      (rw [Machine.setStrand_counts, Lineage.countsSet, Machine.emit_counts]) <;> rfl
     · intro a
       rw [Machine.setStrand_store, Machine.setCounts_store, Machine.emit_store]
       (simp only [(FrameStep.bindArgs_roots _ _ _).1, List.mem_cons, List.mem_nil_iff, or_false]) <;>
@@ -381,7 +381,7 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
         (simp only [OwnStep.setCounts_strands, List.map_nil, List.append_nil, List.append_assoc,
           List.singleton_append]) <;> rfl
       · intro o
-        rw [Machine.setStrand_counts, StepWalk.counts_emit]
+        rw [Machine.setStrand_counts, Machine.emit_counts]
         by_cases ho : o = f.origin
         · subst ho
           (rw [ite_eq_left rfl, inOrder_counts_self, StepWalk.counts_setCounts]) <;> rfl
@@ -436,7 +436,7 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
           rw [Machine.setStrand_counts]
           first
             | exact ite_counts _ _ o
-            | (rw [StepWalk.counts_emit]; exact ite_counts _ _ o)
+            | (rw [Machine.emit_counts]; exact ite_counts _ _ o)
         · intro a
           rw [Machine.setStrand_store]
           first
@@ -552,7 +552,7 @@ theorem ret_cons {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f g : Frame 
            Machine.dropActivations, Machine.emit_strands]
        · intro o
          exact ((writePairs_moves hw).2 o).trans
-           ((ReplaySteps.dropCounts _ _ o).trans (StepWalk.counts_emit _ _ _ o))
+           ((ReplaySteps.dropCounts _ _ o).trans (Machine.emit_counts _ _ _ o))
        · intro a
          rw [ReplaySteps.setStrandActs, (writePairs_moves hw).1, ReplaySteps.dropActs, Machine.emit_store,
            ReplaySteps.memDrop])
@@ -561,7 +561,7 @@ theorem ret_cons {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f g : Frame 
 theorem lastReturn_counts (m : Machine P) (s : StrandId) (act : ActId) (o : StrandId) :
     (m.lastReturn s act).counts o = m.counts o := by
   rcases Machine.lastReturn_cases m s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
-  exact (ReplaySteps.dropCounts _ _ o).trans (StepWalk.counts_emit _ _ _ o)
+  exact (ReplaySteps.dropCounts _ _ o).trans (Machine.emit_counts _ _ _ o)
 
 /-- A last return keeps every activation but the one it ends, which is not
 the strand's first. -/

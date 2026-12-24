@@ -13,49 +13,6 @@ open Modules (ModId FileId DeclView DeclRef CallW)
 
 variable {sc : NameScope} {p : Modules.Program} {m : ModId} {f : FileId} {d : DeclView}
 
-private theorem insert_mem {lt : String → String → Bool} {x y : String} {xs : List String}
-    (mem : x ∈ Modules.insertBy lt y xs) : x = y ∨ x ∈ xs := by
-  induction xs with
-  | nil => exact .inl (List.mem_singleton.mp mem)
-  | cons a xs ih =>
-    rw [Modules.insertBy] at mem
-    split at mem
-    · rcases List.mem_cons.mp mem with rfl | h
-      · exact .inr List.mem_cons_self
-      exact (ih h).imp_right (List.mem_cons_of_mem _)
-    · exact List.mem_cons.mp mem
-
-private theorem sorted_mem {lt : String → String → Bool} {x : String} {xs : List String}
-    (mem : x ∈ Modules.sortBy lt xs) : x ∈ xs := by
-  unfold Modules.sortBy at mem
-  induction xs with
-  | nil => cases mem
-  | cons a xs ih =>
-    rw [List.foldr_cons] at mem
-    exact List.mem_cons.mpr ((insert_mem mem).imp_right ih)
-
-/-- A record with the interface's name is the interface record, which
-is then listed first. -/
-private theorem firstInterface (graph : p.isBundleModule m = false)
-    (hf : f ∈ p.recordsOf m) (interface : Modules.isInterface f = true) :
-    f = m.interfaceFile ∧ ∃ rest, p.recordsOf m = m.interfaceFile :: rest := by
-  simp only [Modules.Program.recordsOf, graph, Bool.false_eq_true, ↓reduceIte] at hf ⊢
-  rcases List.mem_append.mp hf with head | impl
-  · split at head <;> try contradiction
-    refine ⟨List.mem_singleton.mp head, ?_⟩
-    split
-    · exact ⟨_, List.singleton_append⟩
-    · contradiction
-  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp impl
-    have name : x = "module.wfm" := eq_of_beq interface
-    subst x
-    have listed := (List.mem_filter.mp (sorted_mem hx)).1
-    refine ⟨rfl, ?_⟩
-    split
-    · exact ⟨_, List.singleton_append⟩
-    · rename_i absent
-      exact absurd (List.elem_eq_true_of_mem listed) absent
-
 theorem lexicalClass {u : NameUse} {r : DeclRef} {cls : DeclClass}
     (lex : u.domain = .lexical) (admits : u.admits = [.function, .fnParam])
     (get : lookup sc u = .ok (.target (.decl r d) cls)) : d.kind = .func := by
@@ -103,7 +60,7 @@ private theorem visible {name : String} {dom} (file : sc.f ∈ sc.p.recordsOf sc
     unfold Modules.visibleDecls at mem
     split at mem
     · rename_i here
-      have same := (firstInterface graph file (Bool.and_eq_true_iff.mp here).1).1
+      have same := (Resolution.interface_head graph file (Bool.and_eq_true_iff.mp here).1).1
       exact .inl (same ▸ mem)
     obtain ⟨⟨g, other⟩, hm, e⟩ := List.mem_map.mp mem
     cases e
@@ -147,7 +104,7 @@ private theorem sourceMember {r : DeclRef} {u : NameUse} {cls}
         obtain ⟨k, hk, row⟩ := List.mem_flatMap.mp hm
         obtain ⟨_, _, pair⟩ := List.mem_map.mp row
         cases pair
-        have first := (firstInterface graph hk (Bool.and_eq_true_iff.mp
+        have first := (Resolution.interface_head graph hk (Bool.and_eq_true_iff.mp
           (Bool.and_eq_true_iff.mp test).1).1).2
         have resolved := lookupExtendsResolve sc u _ _ get
         have found : ∃ dom, Modules.lookupIn sc.p sc.m sc.f n name dom = some d := by
@@ -170,7 +127,7 @@ private theorem sourceMember {r : DeclRef} {u : NameUse} {cls}
           obtain ⟨k, hk, row⟩ := List.mem_flatMap.mp raw
           obtain ⟨_, hd, pair⟩ := List.mem_map.mp row
           cases pair
-          exact (firstInterface graph hk iface).1 ▸ hd
+          exact (Resolution.interface_head graph hk iface).1 ▸ hd
         obtain ⟨rest, records⟩ := first
         have yes : (sc.p.view n.interfaceFile).decls.any
             (fun x => x.name == name && decide (x = d)) = true :=

@@ -514,7 +514,7 @@ theorem obligations : ObligationsSound prog judges caseViews casePlaces takeEnv 
       rw [hs] at hst
       cases hst
     | some st =>
-      have hid : st.id = y := id_of_strand? hs
+      have hid : st.id = y := Machine.strand?_id hs
       have hloc : soloLocations prog takeEnv.solo n st = true := by
         rw [hs] at hrow
         simpa [Option.all] using hrow

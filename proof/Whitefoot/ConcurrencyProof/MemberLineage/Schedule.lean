@@ -58,7 +58,7 @@ theorem Turn.joining (d : Turn c env last m n st) (mode : st.mode = .joining ids
   obtain ⟨children, targets⟩ := d.ok.joining _ _ _ mode
   have values : ∀ j ∈ ids, ∀ t, m.strand? j = some t → Result j t := by
     intro j _ t ht
-    rw [← foundId ht]
+    rw [← Machine.strand?_id ht]
     exact (d.state.get ht).result
   have joined := Lineage.join d.state.roots d.ok.safe
     (fun cl hc => (targets cl hc).redirect d.ok.safe) values reduced results
@@ -184,7 +184,7 @@ theorem turnOfStep {s : StrandId} (h : State c env last m)
   · split at raw
     · cases raw
     · rename_i t get
-      have idt := foundId get
+      have idt := Machine.strand?_id get
       split at raw
       · cases raw
       · rename_i live
@@ -217,7 +217,7 @@ theorem production {s : StrandId} (localRows : RowsStayLocalIn c env last)
   have live : t.completed = false := by
     simp only [Bool.and_eq_true] at allowed
     simpa using allowed.1
-  have idt := foundId get
+  have idt := Machine.strand?_id get
   have host : stepAt c env m (.host t.id) = some n := by rw [idt]; exact step
   have d : Turn c env last m n t :=
     ⟨state, before, .inr ⟨host, by simp [mode]⟩, after, lookupSelf get, live, by simp [mode]⟩

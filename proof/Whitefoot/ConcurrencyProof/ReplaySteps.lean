@@ -370,7 +370,7 @@ theorem rowMachine_store (x : Machine P) (s : StrandId) (store : Store) (evs : L
 theorem rowMachine_counts (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
     (o : StrandId) : (rowMachine x s store evs).counts o = x.counts o := by
   unfold rowMachine
-  (rw [Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl
+  (rw [Strands.noteClaims_counts, Machine.emit_counts]) <;> rfl
 
 theorem rowMachine_strands (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
     (rowMachine x s store evs).strands = x.strands := by

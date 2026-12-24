@@ -62,7 +62,7 @@ theorem owedStrands {m n : Machine P} {st : Strand P} {p : Pending} {e : List Ef
 theorem foundAt {m n : Machine P} {s : StrandId} {old new : Strand P} (e : List Effect)
     (h : n.strands = setL m.strands new) (look : m.strand? s = some old) (same : new.id = old.id) :
     (commit n e).strand? s = some new :=
-  ReplaySteps.found look (same.trans (Lineage.foundId look)) h
+  ReplaySteps.found look (same.trans (Machine.strand?_id look)) h
 
 /-- The record a row's control sets, found after its commit. -/
 theorem foundRow {x n : Machine P} {s id : StrandId} {old new : Strand P} {store : Store}
@@ -452,7 +452,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
       have named : ({ t with steps := t.steps + 1 } : Strand P).id.isEmpty = false := by
         show t.id.isEmpty = false
-        rw [Lineage.foundId look, starts.2.2.2.2.1]
+        rw [Machine.strand?_id look, starts.2.2.2.2.1]
         simp
       obtain ⟨⟨res, strandsU⟩, countsU, actsU⟩ := ReplayEffects.ret_last ctlStep crec.member named
       obtain ⟨childless, strandsW, countsW, actsW⟩ :=
@@ -508,7 +508,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
           rw [hfr, List.mem_singleton] at hf₀
           have eqf : a = f.act := eqa.symm.trans (congrArg Frame.act hf₀)
           have first := toFirst eqf
-          have idZ : t.id = z := Lineage.foundId look
+          have idZ : t.id = z := Machine.strand?_id look
           rw [eqf, first]
           show (t.id, 0) = (z, 0)
           rw [idZ]

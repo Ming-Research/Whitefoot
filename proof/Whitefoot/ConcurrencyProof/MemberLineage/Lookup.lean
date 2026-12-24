@@ -87,7 +87,7 @@ theorem Update.growth (h : Update m n t extra)
   · rintro x ⟨v, hv⟩
     exact ⟨_, h.old hv⟩
   · rintro x used ⟨v, hv⟩
-    have eq := foundId hv
+    have eq := Machine.strand?_id hv
     rcases h.classify hv with rfl | ⟨old, _⟩ | added
     · rw [← eq]; exact h.existing
     · exact ⟨_, old⟩

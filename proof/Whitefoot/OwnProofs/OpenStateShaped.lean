@@ -388,7 +388,7 @@ theorem row_other (reach : R.Reached m) (run : R.AgreedRun m)
     (res : R.result m st f = .ok store evs ctl) {y : Strand P} (hy : y ∈ m.strands) (ne : y.id ≠ st.id)
     {r : Root} (read : StrandLocal.Readable y.id y.holding r) : RootKept.Same r m.store store := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
-  have id : st.id = s := Lineage.foundId running.2.2.1
+  have id : st.id = s := Machine.strand?_id running.2.2.1
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
   have top : f ∈ st.frames := by
     rw [stack]
@@ -1004,7 +1004,7 @@ theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
               applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
                 callers ctl accs eff = .next m₂ e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
-              fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
+              fun o => by rw [noteClaims_counts, Machine.emit_counts] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=

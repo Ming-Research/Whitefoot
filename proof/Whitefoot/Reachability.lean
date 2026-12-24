@@ -815,7 +815,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       have g := h.2.bind ((Rel.refl (s := s) h.1.now).freshCall z) args
       refine ⟨w.call h.1 ho hx, ?_⟩
       apply Safe.counts (g.emit y _ (StepWalk.quietArgs _ _))
-      rw [StepWalk.counts_emit]
+      rw [Machine.emit_counts]
       exact Nat.le_refl _
     start := by
       intro a m y z entry args dest walk h ho hx source
@@ -868,7 +868,7 @@ theorem host (s : StrandId) : HostWalk s (Kept (P := P) s) where
     intro a m x md here h hs eq mode
     refine ⟨(frameHost s).produced here.1 h.1 hs eq mode, ?_⟩
     have curr : m.strand? s = some x := by unfold Machine.strand?; rw [eq]; exact hs
-    have hid := StepWalk.found_id hs
+    have hid := Machine.strand?_id hs
     refine h.2.enqueue (ps := []) curr hid rfl ?_ ?_
     · rw [add_nil]; exact h.2
     · intro i; simp [due]

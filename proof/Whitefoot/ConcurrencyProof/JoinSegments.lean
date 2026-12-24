@@ -569,7 +569,7 @@ theorem memberJoinSegments : MemberJoinSegments := by
       ((congrArg Strand.reach resumed).trans (ctx.available.reach.trans t₀reach.symm))
       ((congrArg Strand.pending resumed).trans ctx.available.pending) t₀pending
       (congrArg Strand.mode resumed) t₀mode
-      (ctx.reduced.id.trans ((Lineage.foundId ht₀).trans ctx.paused.id).symm)
+      (ctx.reduced.id.trans ((Machine.strand?_id ht₀).trans ctx.paused.id).symm)
       ((congrArg Strand.member resumed).trans (stMember.trans sMember))
       (xMember.trans tMember)
       ((congrArg Strand.resultTo resumed).trans (stResult.trans sResult))

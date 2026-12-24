@@ -283,12 +283,6 @@ theorem CleanupReaches.reaches [Code C P] {c : C} {env : Env} {who : StrandId �
   | refl m => exact Reaches.refl m
   | step m m' m'' s _ _ hs _ ih => exact Reaches.step m m' m'' (.strand s) hs ih
 
-theorem reaches_append [Code C P] {c : C} {env : Env} {m n k : Machine P} (h : Reaches c env m n) :
-    Reaches c env n k → Reaches c env m k := by
-  induction h with
-  | refl _ => exact id
-  | step m m' m'' s hs _ ih => exact fun h' => Reaches.step m m' k s hs (ih h')
-
 /-- `m₁` has `m`'s history, and the same strands have completed. -/
 def Machine.QuietTo (m m₁ : Machine P) : Prop :=
   history m₁.trace = history m.trace ∧
@@ -365,7 +359,7 @@ theorem drainedExchanges_of (h : CleanupTransfers) [Code C P] (c : C) (env : Env
   bisim := fun d e d' l g g' he hs => h.2.2.2.1 C P c env d e d' l hp g g' he hs
   goodStep := fun d d' l ⟨m, hr, hend, he⟩ hs => by
     obtain ⟨m₁, m₂, hc, _, hs', hend', _, he'⟩ := h.1 C P c env m d d' l hp hr hend he hs
-    exact ⟨m₂, (reaches_append hr hc.reaches).tail hs', hend', he'⟩
+    exact ⟨m₂, (Reaches.append hr hc.reaches).tail hs', hend', he'⟩
   exchange := fun d d₁ d₂ a b g hx h₁ h₂ => h.2.2.2.2 C P c env d d₁ d₂ a b hp g hx h₁ h₂ }
 
 end Kernel

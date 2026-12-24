@@ -73,7 +73,7 @@ structure Step (R : Realized C P Ty) (m m' : Machine P) (s : StrandId) (st : Str
 theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.create .shared w v d n)) :
     Step R m m' s st f callers store evs v d (f.origin, (m.counts f.origin).creations) n := by
-  have sid : st.id = s := Lineage.foundId hfrom.2.2.1
+  have sid : st.id = s := Machine.strand?_id hfrom.2.2.1
   have reach := hfrom.1
   obtain ⟨mc, e, hmc, he⟩ := create_machine hfrom run.2.2.2.1 run.2.2.2.2.1 hfr hres
   have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st reach run.2.1 hfrom.2.2.1).1
@@ -207,7 +207,7 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
     (R.valuedAt m).SuspendedAgree (stateWritten (m.afterRow s store evs) s a o v) st.frames [d] f callers := by
   have reach := hfrom.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
-  have sid : st.id = s := Lineage.foundId hfrom.2.2.1
+  have sid : st.id = s := Machine.strand?_id hfrom.2.2.1
   have ids : ∀ g ∈ st.frames, g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach run.2.1 mem g hg).trans sid
   have sub : ∀ g ∈ callers, g ∈ st.frames := by
@@ -317,7 +317,7 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
       simp at last
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
   have ids : ∀ g ∈ st.frames, g.act.1 = s :=
-    fun g hg => (ExitHistory.frame_ids reach run.2.1 mem g hg).trans (Lineage.foundId run.2.2.1)
+    fun g hg => (ExitHistory.frame_ids reach run.2.1 mem g hg).trans (Machine.strand?_id run.2.2.1)
   have id : f.act.1 = s := ids f (by rw [hfr]; exact List.mem_cons_self)
   have within := readable_of_accessible (holding := st.holding) id
   have write := state_write (v := v) reach run hres fresh (ExitOthers.rangesWellFormed_of_frameAgrees old)

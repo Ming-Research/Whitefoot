@@ -119,7 +119,7 @@ theorem Executing.take
     obtain ⟨child, get⟩ := (kids _ ((listed _).mpr new)).1
     have inExtra : child ∈ extra := by
       rcases upd.classify get with rfl | ⟨prior, _⟩ | extraChild
-      · have old : Present m z := by rw [← foundId get]; exact upd.existing
+      · have old : Present m z := by rw [← Machine.strand?_id get]; exact upd.existing
         exact False.elim ((r.turn.state.used old).excludes new (self _))
       · exact False.elim ((r.turn.state.used ⟨_, prior⟩).excludes new (self _))
       · exact extraChild

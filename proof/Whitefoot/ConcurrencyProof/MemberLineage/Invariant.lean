@@ -93,7 +93,7 @@ structure Waiting (b : MemberSite P) (m : Machine P) (st parent : Strand P)
     (cl.cell, copyPlace (st.id, 0) i)) ++ parent.reach.redirect
 
 theorem Waiting.atParent (h : Waiting b m st parent ids) : m.strand? parent.id = some parent :=
-  by rw [foundId h.lookup]; exact h.lookup
+  by rw [Machine.strand?_id h.lookup]; exact h.lookup
 
 theorem Waiting.edge (h : Waiting b m st parent ids) (ok : Sound m parent) :
     Child m parent.origin st.id :=
@@ -120,7 +120,7 @@ structure State (c : C) (env : Env) (last m : Machine P) : Prop where
       Reaches c env b.start m ∧ ∃ parent ids, Waiting b m t parent ids
 
 theorem lookupSelf (h : m.strand? x = some st) : m.strand? st.id = some st := by
-  rw [foundId h]
+  rw [Machine.strand?_id h]
   exact h
 
 theorem State.get (h : State c env last m) (get : m.strand? x = some st) : Sound m st :=
@@ -134,7 +134,7 @@ theorem State.member (h : State c env last m) (get : m.strand? x = some st)
 
 theorem State.used (h : State c env last m) (present : Present m x) : Reserved m x := by
   obtain ⟨t, ht⟩ := present
-  exact (foundId ht) ▸ (h.get ht).used
+  exact (Machine.strand?_id ht) ▸ (h.get ht).used
 
 /-- Induction along the waiting chain of one unfinished strand. -/
 theorem State.climb (h : State c env last m) (R : Strand P → Prop)
@@ -182,7 +182,7 @@ theorem Waiting.move (h : Waiting b m st parent ids) (g : Progress m n)
     (mem : st.member = true) (same : Continues st t) :
     Waiting b n t parent ids := by
   have holds := g.blocked _ h.atParent h.pending _ _ _ h.mode _ h.listed ⟨_, get, live⟩
-  rw [foundId h.lookup] at holds
+  rw [Machine.strand?_id h.lookup] at holds
   have reach := same.inheritReach mem
   have redirect : t.redirect = st.redirect := by rw [← reachRedirect t, reach, reachRedirect]
   refine ⟨same.starter.trans h.starter, holds, h.active, h.pending, h.mode, ?_, h.siblings,

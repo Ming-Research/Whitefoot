@@ -1837,30 +1837,6 @@ theorem eq_in {A : List Atom} {a b : Atom} (ha : a ∈ A) (hb : b ∈ A) :
     AtomsIn A (Affine.var a - Affine.var b) :=
   sub_keys (· ∈ A) _ _ (var_keys (· ∈ A) a ha) (var_keys (· ∈ A) b hb)
 
-theorem foldl_keep {F : List Atom → Step → List Atom}
-    (hF : ∀ (acc : List Atom) (s : Step) (x : Atom), x ∈ acc → x ∈ F acc s) :
-    ∀ (path : List Step) (acc : List Atom) (x : Atom), x ∈ acc → x ∈ path.foldl F acc
-  | [], _, _, h => h
-  | s :: rest, acc, x, h => foldl_keep hF rest (F acc s) x (hF acc s x h)
-
-theorem foldl_sub {F : List Atom → Step → List Atom}
-    (hF : ∀ (acc : List Atom) (s : Step) (x : Atom), x ∈ acc → x ∈ F acc s)
-    (hS : ∀ (acc : List Atom) (e : Affine) (x : Atom), x ∈ e.atoms → x ∈ F acc (.sub e)) :
-    ∀ (path : List Step) (acc : List Atom) (e : Affine) (x : Atom), Step.sub e ∈ path →
-      x ∈ e.atoms → x ∈ path.foldl F acc
-  | [], _, _, _, h, _ => by simp at h
-  | s :: rest, acc, e, x, h, hx => by
-    rcases List.mem_cons.mp h with h | h
-    · rw [← h]
-      exact foldl_keep hF rest _ x (hS acc e x hx)
-    · exact foldl_sub hF hS rest (F acc s) e x h hx
-
-theorem mem_pathAtoms {path : List Step} {e : Affine} {x : Atom} (h : Step.sub e ∈ path)
-    (hx : x ∈ e.atoms) : x ∈ pathAtoms path := by
-  unfold pathAtoms
-  exact foldl_sub (fun acc s x hx => by cases s <;> simp [hx]) (fun acc e x hx => by simp [hx])
-    path [] e x h hx
-
 theorem atom_in_reads {reads : List Read} {r : Read} (hr : r ∈ reads) {ls : List Lit} :
     r.atom ∈ litAtoms ls ++ readAtoms reads :=
   List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr ⟨r, hr, List.mem_cons_self⟩))
@@ -1868,7 +1844,7 @@ theorem atom_in_reads {reads : List Read} {r : Read} (hr : r ∈ reads) {ls : Li
 theorem path_in_reads {reads : List Read} {r : Read} (hr : r ∈ reads) {e : Affine}
     (he : Step.sub e ∈ r.path) {ls : List Lit} : AtomsIn (litAtoms ls ++ readAtoms reads) e :=
   fun _ hu => List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr
-    ⟨r, hr, List.mem_cons_of_mem _ (mem_pathAtoms he (mem_atoms_of hu))⟩))
+    ⟨r, hr, List.mem_cons_of_mem _ (sub_mem_pathAtoms he (mem_atoms_of hu))⟩))
 
 theorem path_in_lit {ls : List Lit} {v v' : Nat} {p p' : List Step} {b : Bool}
     (h : Lit.same v p v' p' b ∈ ls) {e : Affine} (he : Step.sub e ∈ p ∨ Step.sub e ∈ p')
@@ -1877,8 +1853,8 @@ theorem path_in_lit {ls : List Lit} {v v' : Nat} {p p' : List Step} {b : Bool}
   refine List.mem_append.mpr (Or.inl (List.mem_flatMap.mpr ⟨_, h, ?_⟩))
   show u.1 ∈ pathAtoms p ++ pathAtoms p'
   rcases he with he | he
-  · exact List.mem_append.mpr (Or.inl (mem_pathAtoms he (mem_atoms_of hu)))
-  · exact List.mem_append.mpr (Or.inr (mem_pathAtoms he (mem_atoms_of hu)))
+  · exact List.mem_append.mpr (Or.inl (sub_mem_pathAtoms he (mem_atoms_of hu)))
+  · exact List.mem_append.mpr (Or.inr (sub_mem_pathAtoms he (mem_atoms_of hu)))
 
 theorem eq_atoms_in {ls : List Lit} {e : Affine} (h : Lit.eq e ∈ ls) {reads : List Read} :
     AtomsIn (litAtoms ls ++ readAtoms reads) e := fun _ hu =>

@@ -63,7 +63,7 @@ theorem Executing.order
           rintro ⟨child, hc⟩
           have was : Present m frame.origin := by
             rcases upd.classify hc with rfl | ⟨prev, _⟩ | added
-            · rw [← foundId hc]; exact upd.existing
+            · rw [← Machine.strand?_id hc]; exact upd.existing
             · exact ⟨_, prev⟩
             · cases added
           exact (r.turn.state.used was).excludes new (self _)

@@ -70,12 +70,6 @@ theorem prefix_trans {a b d : StrandId} (h₁ : a <+: b) (h₂ : b <+: d) : a <+
   obtain ⟨t₂, e₂⟩ := h₂
   exact ⟨t₁ ++ t₂, by rw [← List.append_assoc, e₁, e₂]⟩
 
-/-- A strand a machine finds by its id has that id. -/
-theorem id_of_strand? {m : Machine P} {s : StrandId} {st : Strand P} (h : m.strand? s = some st) :
-    st.id = s := by
-  have hf : m.strands.find? (·.id == s) = some st := h
-  simpa using List.find?_some hf
-
 theorem foldl_of_fixed {α β : Type} {f : β → α → β} {b : β} :
     ∀ {l : List α}, (∀ a ∈ l, f b a = b) → l.foldl f b = b
   | [], _ => rfl

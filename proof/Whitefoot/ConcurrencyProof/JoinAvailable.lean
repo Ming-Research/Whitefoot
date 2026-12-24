@@ -381,7 +381,7 @@ variable [Code C P] {c : C}
 private theorem replaced {t : Strand P} (h : (m.setStrand t).strand? t.id = some st) :
     st = t := by
   have found : st ∈ (m.setStrand t).strands := List.mem_of_find?_eq_some h
-  have id := Lineage.foundId h
+  have id := Machine.strand?_id h
   obtain ⟨x, _, eq⟩ := List.mem_map.mp found
   split at eq
   · exact eq.symm
@@ -453,7 +453,7 @@ private theorem installedAt (wait : MemberWaiting c env m y k st b ids n) :
   have mode := wait.waiting
   rw [eq] at mode
   have order : pair.2 = ids := (Mode.joining.inj mode).1
-  refine ⟨Lineage.foundId wait.current, by rw [eq], by rw [eq] <;> rfl, ?_⟩
+  refine ⟨Machine.strand?_id wait.current, by rw [eq], by rw [eq] <;> rfl, ?_⟩
   have born : Installed base pair.1 b.frame.origin (b.before.counts b.frame.origin).sites 0
       b.entries.length pair.2 := installed _ _ _ _ _ _ _ _
   rw [order] at born
@@ -1113,7 +1113,7 @@ private theorem launchOrigin {u : Machine P} (state : Lineage.State c env m u)
   rw [os] at ownerS
   have same := Lineage.Owner.unique ownerS ownerY ⟨_, Lineage.lookupSelf get⟩
     ⟨_, Lineage.lookupSelf ystill⟩
-  rw [← Lineage.foundId get, ← Lineage.foundId ystill]
+  rw [← Machine.strand?_id get, ← Machine.strand?_id ystill]
   exact same
 
 /-- A place of an activation of child `z`'s subtree changes only by steps
@@ -1258,7 +1258,7 @@ private theorem branchStep (facts : MemberFacts c env J V den T m)
   have adv := steps u v src before step rest state
   obtain ⟨a, ha, active, clear⟩ := adv.stepping
   cases Option.some.inj (get.symm.trans ha)
-  have tid := Lineage.foundId get
+  have tid := Machine.strand?_id get
   have underZ : z <+: t.id := by rw [tid]; exact below
   have mem := List.mem_of_find?_eq_some get
   have good := goods t mem z hz underZ
@@ -1316,7 +1316,7 @@ private theorem branchStep (facts : MemberFacts c env J V den T m)
   · exact fun _ _ => zeroApart facts ready state here turn.path
   · intro js cells next mode i hi x found
     obtain ⟨_, j, eq⟩ := (ok.joining _ _ _ mode).1 i hi
-    have sub : t.origin <+: x.id := by rw [Lineage.foundId found, eq]; exact ⟨[j], rfl⟩
+    have sub : t.origin <+: x.id := by rw [Machine.strand?_id found, eq]; exact ⟨[j], rfl⟩
     exact (goods x (List.mem_of_find?_eq_some found) z hz
       (Lineage.chain underZ (Lineage.chain ok.owner.under sub))).result
 
@@ -1347,7 +1347,7 @@ private theorem keepGoods (facts : MemberFacts c env J V den T m)
         ⟨membersKept (fromStart ready.wait.launch) path _ born, (startsAt ready.wait born fresh).2.2.1⟩
       have h : u.originOf src.concerns = t.origin := by simp [Machine.originOf, get]
       rw [h] at pre
-      rw [← Lineage.foundId get]
+      rw [← Machine.strand?_id get]
       exact (state.get get).owner.longest z ⟨child, found⟩ pre
     · obtain ⟨i, _, allocated⟩ := (installedAt ready.wait).2.2.2.allocated z hz
       have origin := (Lineage.sameEdge (same.symm.trans allocated)).1
@@ -1388,13 +1388,13 @@ theorem branchOfStep (facts : MemberFacts c env J V den T m)
   obtain ⟨t, get, active, _⟩ := adv.stepping
   have org : u.originOf src.concerns = t.origin := by simp [Machine.originOf, get]
   have yt := (state.get get).owner.longest y ⟨st, here⟩ (org ▸ inside)
-  have ne : t.id ≠ y := by rw [Lineage.foundId get]; exact notStarterSource facts ready path step rest
+  have ne : t.id ≠ y := by rw [Machine.strand?_id get]; exact notStarterSource facts ready path step rest
   have last := steps.state (show PassesThrough c env m m from ⟨facts.reached, .refl _⟩)
   have member := last.member ready.wait.current ⟨ready.member, ready.taken⟩
   have reach := (installedAt ready.wait).2.2.1
   obtain ⟨z, hz, pre, _, inherits⟩ :=
     under state here ready.wait.waiting reach member (Lineage.lookupSelf get) active yt ne
-  have sub : z <+: src.concerns := by rw [← Lineage.foundId get]; exact pre
+  have sub : z <+: src.concerns := by rw [← Machine.strand?_id get]; exact pre
   exact ⟨t, get, active, z, hz, sub, Lineage.chain sub (adv.origin state), inherits⟩
 
 theorem waitingFrames (wait : MemberWaiting c env m y k st b ids n) :
@@ -1616,7 +1616,7 @@ theorem childHolding (facts : MemberFacts c env J V den T m)
   have start := steps.state (show PassesThrough c env m b.start from ⟨reach, rest⟩)
   obtain ⟨x, get, member⟩ := start.taken z key ⟨listed, taken⟩
   have holds := (initialRecord ready.wait hz (List.mem_of_find?_eq_some get)
-    (by rw [Lineage.foundId get]; exact Lineage.self z)).2
+    (by rw [Machine.strand?_id get]; exact Lineage.self z)).2
   obtain ⟨r, lookup, keep⟩ := (steps.interval reach start rest (.refl _)).2.strand _ _ get
   rw [position.strand] at lookup
   cases lookup

@@ -265,7 +265,7 @@ theorem step_inv1 {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
               applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
                 ctl accs eff = .next m₂ e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
-              fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl, hss⟩
+              fun o => by rw [noteClaims_counts, Machine.emit_counts] <;> rfl, hss⟩
           obtain ⟨cx, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hrz
           obtain ⟨b, hb, _, hnd, rfl⟩ := nodeAt?_some hat
           unfold stepActs at hacts

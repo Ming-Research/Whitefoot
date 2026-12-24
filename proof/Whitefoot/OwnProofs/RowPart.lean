@@ -187,33 +187,6 @@ theorem nodeAccessesFrom_append (c : Ctx Ty) : ∀ (xs ys : List (Ev Ty)) (k : N
     rw [List.cons_append, nodeAccessesFrom, nodeAccessesFrom, nodeAccessesFrom_append c xs ys, List.append_assoc,
       List.length_cons, List.foldl_cons, show k + 1 + xs.length = k + (xs.length + 1) by omega]
 
-/-- The event an access of a node belongs to, and its place among the event's
-accesses. -/
-theorem nodeAccesses_at (c : Ctx Ty) : ∀ (es : List (Ev Ty)) (k : Nat) (st : AState Ty) (n : Nat) (sa : SAccess Ty),
-    (nodeAccessesFrom c k st es)[n]? = some sa →
-    ∃ pre e post left right, es = pre ++ e :: post ∧
-      evAccesses c (pre.foldl (fun s e => (evStep c s e).1) st) (k + pre.length) e = left ++ sa :: right ∧
-      n = (nodeAccessesFrom c k st pre).length + left.length
-  | [], _, _, _, _, h => by simp [nodeAccessesFrom] at h
-  | e :: es, k, st, n, sa, h => by
-    rw [nodeAccessesFrom] at h
-    by_cases lt : n < (evAccesses c st k e).length
-    · rw [List.getElem?_append_left lt] at h
-      obtain ⟨_, eq⟩ := List.getElem?_eq_some_iff.mp h
-      refine ⟨[], e, es, (evAccesses c st k e).take n, (evAccesses c st k e).drop (n + 1), rfl, ?_, ?_⟩
-      · rw [← eq]
-        simp only [List.foldl_nil, List.length_nil, Nat.add_zero]
-        rw [← List.drop_eq_getElem_cons lt, List.take_append_drop]
-      · simp only [nodeAccessesFrom, List.length_nil, Nat.zero_add, List.length_take]
-        omega
-    · rw [List.getElem?_append_right (by omega)] at h
-      obtain ⟨pre, x, post, left, right, split, inside, count⟩ := nodeAccesses_at c es (k + 1) _ _ _ h
-      refine ⟨e :: pre, x, post, left, right, by rw [split]; rfl, ?_, ?_⟩
-      · rw [List.foldl_cons, List.length_cons, show k + (pre.length + 1) = k + 1 + pre.length by omega]
-        exact inside
-      · rw [nodeAccessesFrom, List.length_append]
-        omega
-
 end
 
 /-! ## A row cut after some of its accesses -/

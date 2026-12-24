@@ -633,11 +633,6 @@ theorem measureRead_canon (st : State σ) (name x m : String) (y : String) :
   · rw [canon_of_aliases (foldl_relsAdded (src := .measure) (fun s r i => ⟨_, rfl⟩) _ _).aliases, addValue_canon]
   · rfl
 
-theorem canon_of_free {st : State σ} {x : String} (h : st.aliases.lookup x = none) : st.canon x = x := by
-  unfold State.canon
-  rw [h]
-  rfl
-
 theorem formRef_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : String} {path : SPath} {ty : σ.Ty}
     {extent : Option Term} (hn : VersionName st name) (hp : st.referencePath root path ty = true)
     (he : ∀ e, extent = some e → ValueTerm st e) : QuietWF st (st.formRef name root path ty extent) := by
@@ -702,7 +697,7 @@ theorem formRef_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : 
     generalize M.unused ("length " ++ name) = len at hlen ⊢
     have L := measureRead_wf hl R.wf "len" hval hlen.free hlen.noConst hlen.notRead hlen.value
     have hl' := L.value trivial
-    rw [measureRead_canon, canon_of_free hlen.free] at hl'
+    rw [measureRead_canon, canon_unaliased hlen.free] at hl'
     have h2 : QuietWF st (M.measureRead len selected "len") :=
       h1.trans (QuietWF.trans (show QuietWF W M from ⟨R.quiet, R.wf⟩) ⟨L.quiet, L.wf⟩)
     exact h2.trans (addRel_wf h2.2 s!"{name}:formation" .formation

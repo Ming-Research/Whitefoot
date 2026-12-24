@@ -224,7 +224,7 @@ theorem rowStep_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : Strand
         f callers ctl (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next m'' e ∧ m' = commit m'' e := by
-  have hid : st.id = s := Lineage.foundId hfrom.2.2.1
+  have hid : st.id = s := Machine.strand?_id hfrom.2.2.1
   unfold Realized.StepFrom at hfrom
   obtain ⟨_, _, hs, hstep, _⟩ := hfrom
   obtain ⟨m'', e, hss⟩ := stepBy_next hstep

@@ -15,7 +15,7 @@ namespace Kernel
 theorem membersNeverWait : MembersNeverWait := by
   intro C P Q code c env J V den m permitted reach sites localRows s waits
   obtain ⟨openEnd, st, f, fs, store, evs, ctl, get, member, live, mode, pending, frames, row, wait⟩ := waits
-  have id : st.id = s := Lineage.foundId get
+  have id : st.id = s := Machine.strand?_id get
   subst id
   have steps : Lineage.Preserves c env m := by
     apply Lineage.preservesOfRows localRows openEnd

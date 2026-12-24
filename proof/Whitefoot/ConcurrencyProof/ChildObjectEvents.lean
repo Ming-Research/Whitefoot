@@ -160,7 +160,7 @@ theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : La
         ∃ ob, x.obj? o = some ob ∧ ob.live = true) ∨ x'.objectReleaseAt i = true := by
   intro i e a o le seen kind hroot
   obtain ⟨t, u, ef, found, _, _, _, rfl, branch⟩ := stepSplit (c := c) mode step
-  have tid : t.id = z := StepWalk.found_id found
+  have tid : t.id = z := Machine.strand?_id found
   subst tid
   have shx := sh t found
   have tmem : t ∈ x.strands := List.mem_of_find?_eq_some found

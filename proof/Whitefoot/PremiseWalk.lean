@@ -348,7 +348,7 @@ theorem solo (hw : PremisesWalked c J S e₀ k₀ env) {y : StrandId} (hy : y �
     let e : Env := { env.inOrder with inputs := { env.inputs with termination := none } }
     have hs' : stepBy c e.unordered u y = some u' := hs
     have hs'' := stepBy_choice (env := e) hw.free (readsInputs_of_inputFree hin y)
-      (fun st hst k' hk' => absurd ((id_of_strand? hst).symm.trans
+      (fun st hst k' hk' => absurd ((Machine.strand?_id hst).symm.trans
         (rootChoosesAt_key hroot (mem_of_strand? hst) hk')) hy) hs'
     exact hr.tail (s := .strand y) hs''
 
@@ -485,7 +485,7 @@ theorem soloRow {m : Machine P} (hm : premisesAt c J S e₀ k₀ m = true) {y : 
     (env' : Env) : SoloRow c env' m y := by
   intro st f fs store evs ctl hst hmode hp hf hrow
   obtain ⟨_, _, hinput, _, _, _, _, _, hnames, hsolo, _⟩ := premisesAt_parts hm
-  have hid := id_of_strand? hst
+  have hid := Machine.strand?_id hst
   have hmem := mem_of_strand? hst
   have hsl : soloLocations c e₀.unordered m st = true := by
     have h1 := List.all_eq_true.mp hsolo st hmem
@@ -518,7 +518,7 @@ theorem obligationsSound (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine 
   refine ⟨fun why => ?_, soloRow hnode hy env, copyNamesApart_of_copyNamesAt hnames y, ?_⟩
   · have e : stepStrand c env.solo n y = stepStrand c e₀.unordered n y :=
       stepStrand_choice (env₁ := env.inOrder) (env₂ := e₀) (readsInputs_of_inputFree hin y)
-        (fun st hst k' hk' => absurd ((id_of_strand? hst).symm.trans
+        (fun st hst k' hk' => absurd ((Machine.strand?_id hst).symm.trans
           (rootChoosesAt_key hroot (mem_of_strand? hst) hk')) hy)
     rw [e]
     exact stepStrand_not_stuck hstuck y why

@@ -439,11 +439,6 @@ theorem point_none {st : State σ} {a : ArrivalAt σ} {v : SValuation} {y : Stri
   · simp [pointEntry, h]
   · simp [pointEntry, h1, h2]
 
-theorem root_typed {st : State σ} (w : WF st) {r ver : String} (hv : st.rootVer r = some ver) :
-    ∃ ty, st.tyOf ver = some ty := by
-  obtain ⟨n, _, hn, _⟩ := isVer_iff.1 (w.rootsVer (r, ver) (RelSubst.mem_of_lookup hv))
-  exact ⟨_, tyOf_of_node? hn⟩
-
 /-- A name apart from the constants whose root has a version is none. -/
 theorem rootVer_none {st : State σ} {xs : List String} (ha : st.bindingsApart xs = true) {y r : String}
     (hy : y ∈ xs) (hn : st.names.lookup y = some r) (hk : σ.constant y ≠ none) : st.rootVer r = none := by
@@ -801,7 +796,7 @@ theorem meets (hl : StateLaws σ) {entering : State σ} (hw : entering.WellForme
         exact Or.inl ⟨point_none (Or.inr ⟨r, n1, rootVer_none as1 hy n1 hk⟩),
           point_none (Or.inr ⟨r, n2, rootVer_none as2 hy n2 hk⟩)⟩
       | some ev =>
-        obtain ⟨ty, hty⟩ := root_typed (wellFormed_iff.1 hw) hv
+        obtain ⟨ty, hty⟩ := version_typed (wellFormed_iff.1 hw) hv
         obtain ⟨v1, q1, q2⟩ := ks.typed r ev ty hv hty
         obtain ⟨v2, q3, q4⟩ := kt.typed r ev ty hv hty
         obtain ⟨p, hp, _, l1⟩ := point_lookup hs n1 q1 q2
@@ -863,7 +858,7 @@ theorem invariants_hold {derives : State σ → Obligation → Bool} (hd : Deriv
       cases hv : (headerValues σ derives entering h).rootVer r with
       | none => cases a.place r <;> rfl
       | some ver =>
-        obtain ⟨ty, hty⟩ := root_typed wfH hv
+        obtain ⟨ty, hty⟩ := version_typed wfH hv
         obtain ⟨p, hp, _, hlk⟩ := point_lookup hc hn hv hty
         rw [hp]
         dsimp only

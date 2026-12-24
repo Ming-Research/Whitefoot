@@ -171,7 +171,7 @@ theorem produce_mode {env : Env} {m m' : Machine P} {s : StrandId}
             let X : Strand P :=
               { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) }
             change (m1.setStrand X).strand? s = some y at hy
-            have sid : st.id = s := StepWalk.found_id hst
+            have sid : st.id = s := Machine.strand?_id hst
             have xid : X.id = s := sid
             rw [setStrand_found hy xid]
             simp
@@ -244,7 +244,7 @@ theorem startArrivals_of {m : Machine P} {s : StrandId} {st : Strand P} {f : Fra
     ∃ a ∈ startArrivals m, a.strand = s ∧ a.frame = f :=
   ⟨{ strand := st.id, frame := f, how := .enter, stepped := none },
     List.mem_filterMap.mpr ⟨st, List.mem_of_find?_eq_some hs, by simp [hf]⟩,
-    StepWalk.found_id hs, rfl⟩
+    Machine.strand?_id hs, rfl⟩
 
 theorem mem_stepArrivals {m m' : Machine P} {a : StepArrival P} (h : a ∈ stepArrivals m m') :
     m'.ended = none ∧ ∃ st' ∈ m'.strands, st'.id = a.strand ∧ st'.completed = false ∧
@@ -317,7 +317,7 @@ theorem stepArrives [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : Ste
     (hr : Ready m' s f) (changed : ¬ m'.strand? s = m.strand? s) :
     ∃ a ∈ stepArrivals m m', a.strand = s ∧ a.frame = f := by
   obtain ⟨hend, st', hs', hc, hp, hmode, rest, hf⟩ := hr
-  have hid : st'.id = s := StepWalk.found_id hs'
+  have hid : st'.id = s := Machine.strand?_id hs'
   have hst : st' ∈ m'.strands := List.mem_of_find?_eq_some hs'
   rw [← hid]
   apply stepArrivals_of hend hst hc hp hmode hf
@@ -395,7 +395,7 @@ theorem readyOf_iff {m : Machine P} (nd : (m.strands.map (·.id)).Nodup) {s : St
            exact ⟨strand?_of_nodup nd hst, (owes_nothing (st := st) ‹_›).1,
              (owes_nothing (st := st) ‹_›).2, ‹_›, _, ‹_›⟩)
   · rintro ⟨hend, st, hs, hc, hp, hmode, rest, hf⟩
-    have hid : st.id = s := StepWalk.found_id hs
+    have hid : st.id = s := Machine.strand?_id hs
     have live : ¬ (m.ended.isSome = true) := by simp [hend]
     unfold readyOf
     rw [ite_eq_right live]

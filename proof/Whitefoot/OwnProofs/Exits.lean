@@ -308,7 +308,7 @@ theorem scopeExit_after {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} 
         ∃ e : Event, e.kind = .scopeEnd es ∧ m'.trace = (m.afterRow s store evs).trace.push e) := by
   obtain ⟨m'', e, hac, hm'⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   obtain ⟨X, hX, hid, hfrX, hpend⟩ := applyControl_scopeExit hac
-  have hs : st.id = s := Lineage.foundId hfrom.2.2.1
+  have hs : st.id = s := Machine.strand?_id hfrom.2.2.1
   have hst : m.strand? s = some st := hfrom.2.2.1
   have hrec : m.record = true := hfrom.2.1.1
   have hArec : (m.afterRow s store evs).record = true :=

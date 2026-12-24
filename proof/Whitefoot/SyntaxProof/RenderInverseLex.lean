@@ -962,13 +962,6 @@ theorem shaped_noLF {t : Tok} (h : t.shaped = true) : 10 ∉ bytesOf t.text := b
   · have := formTokens_text_le _ _ z b hb u hub
     omega
 
-/-- The text of a shaped token is not empty. -/
-theorem shaped_ne_nil {t : Tok} (h : t.shaped = true) : bytesOf t.text ≠ [] := by
-  obtain ⟨u, hu, _⟩ := shaped_text h
-  intro he
-  rw [he, formSegment_nil] at hu
-  cases hu
-
 end RenderInv
 
 end Kernel

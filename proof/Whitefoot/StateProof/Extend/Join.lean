@@ -569,14 +569,6 @@ theorem whole_adds (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : 
 
 /-! ### The bounds of parts -/
 
-theorem not_v_of_made {x : String} (h : State.madeByTransfer x = false) : x.startsWith "v " = false := by
-  cases h1 : x.startsWith "v " with
-  | false => rfl
-  | true =>
-    unfold State.madeByTransfer at h
-    rw [h1] at h
-    simp at h
-
 theorem placePart_wf {ver : String} {acc : State σ × List (PartKey × String)} (w : WF acc.1) (hl : StateLaws σ)
     (k : PartKey) : QuietWF acc.1 (placePart ver acc k).1 := by
   unfold placePart

@@ -68,9 +68,6 @@ theorem sameEdge {j : Nat} (eq : x ++ [i] = y ++ [j]) : x = y ∧ i = j := by
 def Present (m : Machine P) (x : StrandId) : Prop :=
   ∃ st, m.strand? x = some st
 
-theorem foundId (h : m.strand? x = some st) : st.id = x := by
-  simpa using List.find?_some h
-
 def Reserved (m : Machine P) (x : StrandId) : Prop :=
   ∀ o i, o ++ [i] <+: x → i < (m.counts o).started
 

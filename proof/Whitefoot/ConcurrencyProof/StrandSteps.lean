@@ -78,7 +78,7 @@ private theorem hostSteps {u v : Machine P} {s : StrandId} {t : Strand P}
       change w.strands.find? (·.id == s) = some x
       rw [writePairs_strands hpairs, Machine.emit_strands]
       exact hx
-    have hid : x.id = s := Lineage.foundId hx
+    have hid : x.id = s := Machine.strand?_id hx
     exact ⟨_, setLookup _ _ hid kept, Nat.le_refl _⟩
 
 /-- No step lowers the count of steps of a strand that exists. -/
@@ -221,7 +221,7 @@ theorem ownCount {u v : Machine P} {s : StrandId} {t : Strand P}
   · refine .inr ⟨t', found, ?_⟩
     have mem : t' ∈ Strands.setL M.strands y := (Strands.strandAt_some (xs := Strands.setL M.strands y) found).1
     have tid : t'.id = s := (Strands.strandAt_some (xs := Strands.setL M.strands y) found).2
-    have yid : y.id = s := Eq.trans (show y.id = t.id from id) (Lineage.foundId get)
+    have yid : y.id = s := Eq.trans (show y.id = t.id from id) (Machine.strand?_id get)
     obtain ⟨z, _, eq⟩ := List.mem_map.mp mem
     split at eq
     · rw [← eq]
@@ -286,7 +286,7 @@ theorem taken_lt {u v : Machine P} {src : StepSource} (reach : Reaches c env (Ma
   have kept : (u.strands.map (·.steps)).sum ≤ (v.strands.map (·.steps)).sum :=
     sumLe _ _ _ distinct fun t mem => by
       obtain ⟨t', found, le⟩ := stepCount reach step (strand?_of_nodup distinct mem)
-      exact ⟨t', List.mem_of_find?_eq_some found, Lineage.foundId found, le⟩
+      exact ⟨t', List.mem_of_find?_eq_some found, Machine.strand?_id found, le⟩
   have ending (before : u.ended = none) (after : v.ended.isSome = true) : u.taken < v.taken := by
     simp only [Machine.taken, before, after, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     omega
@@ -317,14 +317,14 @@ theorem taken_lt {u v : Machine P} {src : StepSource} (reach : Reaches c env (Ma
           by_cases here : t.id = s
           · rw [here] at get
             obtain rfl : t = x := Option.some.inj (get.symm.trans look)
-            refine ⟨x', List.mem_of_find?_eq_some found, (Lineage.foundId found).trans here.symm, ?_⟩
+            refine ⟨x', List.mem_of_find?_eq_some found, (Machine.strand?_id found).trans here.symm, ?_⟩
             rw [ite_eq_left here, count]
             exact Nat.le_refl _
           · obtain ⟨t', found', le⟩ := stepCount reach step get
-            refine ⟨t', List.mem_of_find?_eq_some found', Lineage.foundId found', ?_⟩
+            refine ⟨t', List.mem_of_find?_eq_some found', Machine.strand?_id found', ?_⟩
             rw [ite_eq_right here]
             exact le
-      have more := sumMore s u.strands ⟨x, List.mem_of_find?_eq_some look, Lineage.foundId look⟩
+      have more := sumMore s u.strands ⟨x, List.mem_of_find?_eq_some look, Machine.strand?_id look⟩
       simp only [Machine.taken, open_, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
       omega
 

@@ -59,7 +59,7 @@ theorem Advance.origin (a : Advance c env last u v s) (h : State c env last u) :
   unfold Machine.originOf
   rw [ht]
   have pre := (h.get ht).owner.under
-  rw [foundId ht] at pre
+  rw [Machine.strand?_id ht] at pre
   exact pre
 
 def Fork (c : C) (env : Env) (last m : Machine P) (x y : StrandId) : Prop :=
@@ -124,7 +124,7 @@ theorem Preserves.fork (steps : Preserves c env last) (h : State c env last m)
     · obtain ⟨r, hr, moving, _⟩ := a.stepping
       have diff := a.notBlocked now.atParent now.mode now.pending now.listed
         (show Active u d.id by rw [unchanged.id]; exact active)
-      have rid := foundId hr
+      have rid := Machine.strand?_id hr
       obtain ⟨w, hw, branch⟩ := hu.below now.atParent now.mode (lookupSelf hr) moving
         (by rw [rid]; exact pre) (by rw [rid]; exact diff)
         (fun z hz sub => (above _ hz).mpr (by rw [rid] at sub; exact sub))
@@ -152,7 +152,7 @@ theorem Preserves.divergence (steps : Preserves c env last) (h : State c env las
     · exact Classical.byContradiction (fun bad => sep ⟨z, root, hz, bad⟩)
   have diff : ¬ x <+: s := fun pre => outside (chain pre (a.origin hu))
   right
-  rw [← foundId get] at active same diff ⊢
+  rw [← Machine.strand?_id get] at active same diff ⊢
   exact steps.fork h hu after path a (lookupSelf get) live active same diff
 
 end Kernel.Lineage

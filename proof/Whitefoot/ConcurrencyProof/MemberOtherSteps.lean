@@ -824,7 +824,7 @@ private theorem origin_outside (state : Lineage.State c env last m) {s : StrandI
         · exact above sub e
       · exact diff same
   exact key x (Lineage.lookupSelf hx) active (((state.get hx).owner).longest y present inside)
-    (by rw [Lineage.foundId hx]; exact Ne.symm ne)
+    (by rw [Machine.strand?_id hx]; exact Ne.symm ne)
 
 end
 

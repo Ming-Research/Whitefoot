@@ -907,7 +907,7 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
               applyControl R.env M { st with frames := f :: callers, steps := st.steps + 1 }
                 f callers ctl accs eff = .next u effects :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
-              fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
+              fun o => by rw [noteClaims_counts, Machine.emit_counts] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hu⟩
           exact control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
             (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })

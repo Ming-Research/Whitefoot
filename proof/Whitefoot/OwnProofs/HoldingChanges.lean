@@ -487,7 +487,7 @@ theorem holdingChangePoints : HoldingChangePoints := by
   obtain ⟨st1, hs1, st', hlook, hcase⟩ := step_holds hreal hreach hsh hss
   have e1 : st1 = st := Option.some.inj (hs1.symm.trans hs)
   rw [e1] at hlook hcase
-  have hsid : st.id = s := Lineage.foundId hs
+  have hsid : st.id = s := Machine.strand?_id hs
   refine ⟨⟨st', ?_, hcase⟩, ?_, ?_⟩
   · have := hlook.self
     rwa [hsid] at this

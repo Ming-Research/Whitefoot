@@ -892,6 +892,63 @@ theorem interface_file {q : Modules.Program} {n : ModId} {f : FileId} (hb : q.is
     subst e
     rfl
 
+theorem insertBy_mem {α : Type} {lt : α → α → Bool} {x y : α} {ys : List α}
+    (h : y ∈ Modules.insertBy lt x ys) : y = x ∨ y ∈ ys := by
+  induction ys with
+  | nil => simpa [Modules.insertBy] using h
+  | cons z zs ih =>
+    simp only [Modules.insertBy] at h
+    split at h
+    · rcases List.mem_cons.mp h with e | e
+      · exact .inr (by rw [e]; exact List.mem_cons_self)
+      · rcases ih e with e' | e'
+        · exact .inl e'
+        · exact .inr (List.mem_cons_of_mem _ e')
+    · rcases List.mem_cons.mp h with e | e
+      · exact .inl e
+      · exact .inr e
+
+theorem sortBy_mem {α : Type} {lt : α → α → Bool} {l : List α} {y : α}
+    (h : y ∈ Modules.sortBy lt l) : y ∈ l := by
+  induction l with
+  | nil => simp [Modules.sortBy] at h
+  | cons z zs ih =>
+    simp only [Modules.sortBy, List.foldr_cons] at h
+    rcases insertBy_mem h with e | e
+    · rw [e]
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih e)
+
+/-- An interface record among a module's records is its first. -/
+theorem first_interface {dir : Modules.DirId} {names : List String} {g : FileId}
+    (hg : g ∈ (if names.contains "module.wfm" then [((dir, "module.wfm") : FileId)] else []) ++
+      (Modules.sortBy (fun a b => decide (a < b)) (names.filter (·.endsWith ".wf"))).map (dir, ·))
+    (hi : g.2 = "module.wfm") :
+    g = (dir, "module.wfm") ∧ names.contains "module.wfm" = true := by
+  rcases List.mem_append.mp hg with h | h
+  · split at h
+    · rename_i hc
+      exact ⟨List.mem_singleton.mp h, hc⟩
+    · simp at h
+  · obtain ⟨x, hx, e⟩ := List.mem_map.mp h
+    subst e
+    simp only at hi
+    subst hi
+    have mem := (List.mem_filter.mp (sortBy_mem hx)).1
+    exact ⟨rfl, by simpa using mem⟩
+
+theorem interface_head {k : ModId} {g : FileId} (nb : p.isBundleModule k = false)
+    (hg : g ∈ p.recordsOf k) (hi : Modules.isInterface g = true) :
+    g = k.interfaceFile ∧ ∃ rest, p.recordsOf k = k.interfaceFile :: rest := by
+  unfold Modules.Program.recordsOf at hg ⊢
+  rw [ite_eq_right (show ¬(p.isBundleModule k = true) by simp [nb])] at hg ⊢
+  have hi' : g.2 = "module.wfm" := eq_of_beq hi
+  obtain ⟨e, hc⟩ := first_interface hg hi'
+  refine ⟨e, ?_⟩
+  dsimp only
+  rw [ite_eq_left hc]
+  exact ⟨_, rfl⟩
+
 end Kernel.L3.Resolution
 
 namespace Kernel

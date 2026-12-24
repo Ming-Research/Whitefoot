@@ -377,19 +377,6 @@ theorem cat_two_size (f g : F2) : (f.cat g).two.size = nLa := by
   unfold F2.cat
   simp
 
-theorem cat_two_getD (f g : F2) (i : Nat) (hi : i < nLa) :
-    (f.cat g).two.getD i 0 =
-      (f.two.getD i 0 ||| (if f.eps = true then g.two.getD i 0 else 0) |||
-        (if Nat.testBit f.one i = true then g.firsts else 0)) := by
-  unfold F2.cat
-  simp only [getD_ofFn, dite_eq_left hi]
-
-theorem testBit_firsts (g : F2) (y : Nat) :
-    Nat.testBit g.firsts y = true ↔ Nat.testBit g.one y = true ∨ (y < nLa ∧ g.two.getD y 0 ≠ 0) := by
-  unfold F2.firsts
-  refine (testBit_foldl_cond (fun i => g.two.getD i 0 != 0) (List.range nLa) g.one y).trans ?_
-  simp only [List.mem_range, bne_iff_ne, ne_eq]
-
 theorem has_two_lt {f : F2} (hf : F2Ok f) {i j : Nat} (h : Nat.testBit (f.two.getD i 0) j = true) :
     i < nLa ∧ j < nLa := by
   refine ⟨?_, hf.2.2 i j h⟩
@@ -399,7 +386,7 @@ theorem has_two_lt {f : F2} (hf : F2Ok f) {i j : Nat} (h : Nat.testBit (f.two.ge
 
 theorem bitsOk_firsts {g : F2} (hg : F2Ok g) : BitsOk g.firsts := by
   intro j h
-  rcases (testBit_firsts g j).mp h with h | ⟨hj, _⟩
+  rcases (firsts_bit g j).mp h with h | ⟨hj, _⟩
   · exact hg.2.1 j h
   · exact hj
 
@@ -445,7 +432,7 @@ theorem F2Ok_endEnd : F2Ok endEnd := by
 
 theorem firsts_of_has {g : F2} (hg : F2Ok g) {y : Nat} {v' : List Nat}
     (h : g.has ((y :: v').take 2) = true) : Nat.testBit g.firsts y = true := by
-  rw [testBit_firsts]
+  rw [firsts_bit]
   rcases v' with _ | ⟨z, v''⟩
   · exact Or.inl h
   · have h' : Nat.testBit (g.two.getD y 0) z = true := h
@@ -991,11 +978,6 @@ def istep (a : Nat) (acc2 : Array F2) : ISym × List ISym → Array F2
 def ostep (acc : Array F2) (x : Nat × List ISym) : Array F2 :=
   (splits x.2).foldl (istep x.1) acc
 
-/-- One step of the loop that builds `arms`. -/
-def astep (acc : Array (List (List ISym × Array Nat))) (x : Nat × List ISym) :
-    Array (List (List ISym × Array Nat)) :=
-  acc.modify x.1 fun l => l ++ [(x.2, select2 x.1 x.2)]
-
 theorem firstStep_eq (tbl : Array F2) : firstStep tbl = iRules.toList.foldl fstep tbl := by
   unfold firstStep
   first
@@ -1012,13 +994,6 @@ theorem followStep_eq (tbl : Array F2) : followStep tbl = iRules.toList.foldl os
   obtain ⟨a, rhs⟩ := x
   show List.foldl _ acc (splits rhs) = List.foldl (istep a) acc (splits rhs)
   exact foldl_ext _ _ (fun acc2 y => by obtain ⟨s, rest⟩ := y; cases s <;> rfl) _ _
-
-theorem arms_eq : arms = iRules.toList.foldl astep (Array.replicate ntNames.length []) := by
-  unfold arms
-  first
-  | rw [← Array.foldl_toList]
-  | rw [Array.foldl_eq_foldl_toList]
-  exact foldl_ext _ _ (fun acc x => by obtain ⟨a, rhs⟩ := x; rfl) _ _
 
 theorem fstep_ok (b : Array F2) (x : Nat × List ISym) (hx : TermsOk x.2) (hb : TabOk b) :
     TabOk (fstep b x) ∧ TBelow b (fstep b x) :=
@@ -1714,25 +1689,6 @@ theorem chooseArm_of {sats : Array (List Nat)} {a p : Nat} {rhs0 : List ISym}
   rw [show chooseArm = chooseArmWith arms from rfl]
   exact chooseWith_of (A := arms) (sats := sats) (a := a) (p := p) hfind hsingle
 
-theorem arms_fold_getD : ∀ (L : List (Nat × List ISym)) (acc : Array (List (List ISym × Array Nat))) (A : Nat),
-    A < acc.size → (L.foldl astep acc).getD A [] =
-      acc.getD A [] ++ (L.filter (fun x => x.1 == A)).map (fun x => (x.2, select2 x.1 x.2))
-  | [], acc, A, _ => by simp
-  | x :: L, acc, A, hA => by
-    rw [List.foldl_cons, arms_fold_getD L (astep acc x) A (by unfold astep; rw [size_modify']; exact hA)]
-    unfold astep
-    rw [TablesProof.getD_modify]
-    by_cases hx : x.1 = A
-    · rw [ite_eq_left ⟨hx, hA⟩]
-      simp [hx]
-    · rw [ite_eq_right (fun h => hx h.1)]
-      simp [hx]
-
-theorem arms_getD {A : Nat} (hA : A < ntNames.length) :
-    arms.getD A [] = (iRules.toList.filter (fun x => x.1 == A)).map (fun x => (x.2, select2 x.1 x.2)) := by
-  rw [arms_eq, arms_fold_getD _ _ A (by simpa using hA), getD_replicate]
-  simp
-
 theorem select2_size (a : Nat) (rhs : List ISym) : (select2 a rhs).size = nLa := cat_two_size _ _
 
 theorem select2_index_lt {a : Nat} {rhs : List ISym} {i : Nat} (h : (select2 a rhs).getD i 0 ≠ 0) : i < nLa := by
@@ -1836,7 +1792,7 @@ theorem choose_exact (hs : GrammarStrongLL2)
       laOf ((LTree.yieldList kids).map tokSats ++ las) 0 := laAt_mid pre _ las 0
   have hla1 : laAt (pre ++ (LTree.yieldList kids).map tokSats ++ las).toArray (pre.length + 1) =
       laOf ((LTree.yieldList kids).map tokSats ++ las) 1 := laAt_mid pre _ las 1
-  have harms := arms_getD hA
+  have harms := arms_getD _ hA
   have he : ((ruleAt r).2, select2 (ruleAt r).1 (ruleAt r).2) ∈ arms.getD (ruleAt r).1 [] := by
     rw [harms]
     exact List.mem_map.mpr ⟨ruleAt r, List.mem_filter.mpr ⟨hmem, by simp⟩, rfl⟩

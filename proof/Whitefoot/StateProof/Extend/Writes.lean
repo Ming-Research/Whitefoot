@@ -351,11 +351,12 @@ theorem writeThrough_wf {st : State σ} (w : WF st) {ref : String} {targets : Li
         cases hm)) hw hrow) st ⟨Rooted.refl st, w, fun _ h => Or.inl h⟩
   exact ⟨h.rooted, h.wf⟩
 
-end Extend
-end StateProof
 theorem not_v_of_made {x : String} (h : State.madeByTransfer x = false) : x.startsWith "v " = false := by
   cases hs : x.startsWith "v " with
   | false => rfl
   | true => simp [State.madeByTransfer, hs] at h
+
+end Extend
+end StateProof
 
 end Kernel
