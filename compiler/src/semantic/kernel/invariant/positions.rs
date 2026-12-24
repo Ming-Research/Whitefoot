@@ -4,15 +4,15 @@
 //! limit on carried invariants both read their positions here, so a position
 //! one judges is one the other judges.
 //!
-//! A `&[T]` and a `&Run<T>` are no position: a type carries the invariants
-//! of its owned parts [INV-2], and the elements a range reaches are none of
-//! a range reference's [TYPE-12].
+//! What a `&[T]` or a `&Run<T>` carries is the run of elements it names, which
+//! INV-2 counts as a type of its own; a `&Entries<V>` carries nothing.
 //!
 //! The limit is judged at the parameters and the results of a function whose
 //! body the build checks, at a call of a function whose definition the build
-//! supplies, at a formation and at an atomic statement's hold, for every such
-//! function before its fact sources are formed, since they list the
-//! invariants.
+//! supplies, at a close of a shared object, whose state carries its type's
+//! invariants though the call owes none of them, at a formation and at an
+//! atomic statement's hold, for every such function before its fact sources
+//! are formed, since they list the invariants.
 //!
 //! The parameters and the results are asked first, then the body's
 //! constructs in the order the analysis phase reaches them, and the first
@@ -24,35 +24,39 @@ use std::sync::Arc;
 
 use super::boundary::nested;
 use super::identity::{self, CarriedIdentity, Position};
+pub(crate) use super::limit::Owner;
 use super::limit::{CarriedSet, Excess};
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrFunction, IrInstruction, IrType, IrValueId};
 use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::kernel::relation::Step;
-use crate::semantic::kernel::state::{StorageRow, Types};
+use crate::semantic::kernel::state::{GivenResult, StorageRow, Types};
 use crate::semantic::model::{CheckedFunction, CheckedMode, CheckedNominalKind, CheckedType, NominalId};
 
-/// A parameter whose type, or whose referent's type, may carry invariants.
+/// A parameter whose type, or whose referent, may carry invariants.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Taken {
     pub(crate) ordinal: u32,
-    /// The parameter's type, or its referent's.
-    pub(crate) ty: CheckedType,
-    /// Whether the invariants are the referent's.
-    pub(crate) referent: bool,
+    pub(crate) mode: CheckedMode,
+    /// What carries them: the parameter's type or its referent's, or the run
+    /// of elements a `&[T]` or a `&Run<T>` names.
+    pub(crate) owner: Owner,
 }
 
-/// The parameters of the given modes and types that are positions, in
-/// parameter order.
-fn taken(parameters: impl Iterator<Item = (CheckedMode, CheckedType)>) -> impl Iterator<Item = Taken> {
-    (0..).zip(parameters).filter_map(|(ordinal, (mode, ty))| {
-        let referent = match mode {
-            CheckedMode::Own => false,
-            CheckedMode::Reference => true,
-            CheckedMode::Range | CheckedMode::Run => return None,
-        };
-        Some(Taken { ordinal, ty, referent })
+impl Taken {
+    /// Whether the invariants are the referent's.
+    pub(crate) fn referent(self) -> bool {
+        self.mode != CheckedMode::Own
+    }
+}
+
+/// The positions the parameters of the given modes and types are, in
+/// parameter order. A range parameter's type is its element's.
+pub(crate) fn taken(parameters: impl Iterator<Item = (CheckedMode, CheckedType)>) -> impl Iterator<Item = Taken> {
+    (0..).zip(parameters).map(|(ordinal, (mode, ty))| {
+        let owner = if mode.is_range() { Owner::Run(ty) } else { Owner::Value(ty) };
+        Taken { ordinal, mode, owner }
     })
 }
 
@@ -82,12 +86,27 @@ fn row_parameters(row: &EntailmentCallee) -> impl Iterator<Item = Taken> + '_ {
 /// version of each one's referent is a postcondition's [REL-3].
 pub(crate) fn written(row: &EntailmentCallee) -> impl Iterator<Item = Taken> + '_ {
     row_parameters(row).filter(|taken| {
-        taken.referent
+        taken.referent()
             && row
                 .parameter_writes
                 .get(taken.ordinal as usize)
                 .is_some_and(|writes| !writes.is_empty())
     })
+}
+
+/// The type of the state of the object a call of the callee of `row` closes
+/// [EXEC-2]; `None` for a call that closes none.
+pub(crate) fn closed_state(types: Types<'_>, row: &EntailmentCallee) -> Option<CheckedType> {
+    if row.given_result != Some(GivenResult::ClosedState) {
+        return None;
+    }
+    let CheckedType::Nominal(handle) = *row.parameter_types.first()? else {
+        return None;
+    };
+    match types.nominals.get(handle.0 as usize)?.kind {
+        CheckedNominalKind::Shared { state, .. } => Some(state),
+        _ => None,
+    }
 }
 
 /// A result a function hands back, and the steps to it from the one value
@@ -162,8 +181,10 @@ pub(crate) fn content_type(form: &IrFunction, content: IrValueId) -> Option<Chec
 #[derive(Clone, Debug)]
 pub(crate) struct OverLimit {
     pub(crate) site: LimitSite,
-    /// The type at the position.
-    pub(crate) carrying: CheckedType,
+    /// What carries the invariants at the position, and the mode of the
+    /// parameter that takes it.
+    pub(crate) carrying: Owner,
+    pub(crate) mode: CheckedMode,
     pub(crate) set: Arc<CarriedSet>,
 }
 
@@ -203,14 +224,14 @@ fn at_construct(
     form: &IrFunction,
     inputs: &AnalysisInputs<'_>,
     instruction: &IrAnalysisInstruction,
-) -> Vec<(Position, CheckedType)> {
+) -> Vec<(Position, Owner, CheckedMode)> {
     match instruction {
         IrAnalysisInstruction::Construct { nominal, .. } => formed(types_of(inputs), *nominal)
-            .map(|ty| (Position::Formed, ty))
+            .map(|ty| (Position::Formed, ty.into(), CheckedMode::Own))
             .into_iter()
             .collect(),
         IrAnalysisInstruction::Hold { new_content, target, .. } => content_type(form, *new_content)
-            .map(|ty| (Position::Target(*target), ty))
+            .map(|ty| (Position::Target(*target), ty.into(), CheckedMode::Own))
             .into_iter()
             .collect(),
         IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => inputs
@@ -223,7 +244,7 @@ fn at_construct(
                     callee: call.callee,
                     parameter: taken.ordinal,
                 };
-                (position, taken.ty)
+                (position, taken.owner, taken.mode)
             })
             .collect(),
         _ => Vec::new(),
@@ -249,27 +270,27 @@ pub(crate) fn unrecorded(function: &CheckedFunction, form: &IrFunction, inputs: 
     let types = types_of(inputs);
     let mut owed = Vec::new();
     if !(inputs.names.supplied)(function.id) {
-        let results = own_results(types, function).into_iter().map(|result| (Position::Result(result.ordinal), result.ty));
+        let results = own_results(types, function).into_iter().map(|result| (Position::Result(result.ordinal), Owner::from(result.ty)));
         let referents = inputs
             .callees
             .get(function.id.0 as usize)
             .into_iter()
             .flat_map(written)
-            .map(|taken| (Position::Parameter(taken.ordinal), taken.ty));
-        owed.extend(results.chain(referents).map(|(position, ty)| (position, ty, None)));
+            .map(|taken| (Position::Parameter(taken.ordinal), taken.owner));
+        owed.extend(results.chain(referents).map(|(position, owner)| (position, owner, None)));
     }
     for block in &form.blocks {
         for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
             if let IrInstruction::Analysis(instruction) = instruction {
                 let node = form.analysis.nodes.get(origin.node.index());
-                owed.extend(at_construct(form, inputs, instruction).into_iter().map(|(position, ty)| (position, ty, node)));
+                owed.extend(at_construct(form, inputs, instruction).into_iter().map(|(position, owner, _)| (position, owner, node)));
             }
         }
     }
     let mut unrecorded = Vec::new();
     let mut recorded = None;
-    for (position, ty, node) in owed {
-        let set = inputs.contracts.carried(ty, types);
+    for (position, owner, node) in owed {
+        let set = inputs.contracts.carried(owner, types);
         let CarriedSet::Within(carried) = &*set else {
             continue;
         };
@@ -320,20 +341,20 @@ pub(crate) fn over_limit(
     inputs: &AnalysisInputs<'_>,
 ) -> Option<OverLimit> {
     let types = types_of(inputs);
-    let judge = |carrying: CheckedType, site: LimitSite| -> Option<OverLimit> {
+    let judge = |(carrying, mode): (Owner, CheckedMode), site: LimitSite| -> Option<OverLimit> {
         let set = inputs.contracts.carried(carrying, types);
-        matches!(*set, CarriedSet::Over(_)).then_some(OverLimit { site, carrying, set })
+        matches!(*set, CarriedSet::Over(_)).then_some(OverLimit { site, carrying, mode, set })
     };
     if !(inputs.names.supplied)(function.id) {
         for taken in parameters(function) {
             if let Some(parameter) = function.parameters.get(taken.ordinal as usize)
-                && let Some(over) = judge(taken.ty, LimitSite::Parameter(parameter.node_path.clone()))
+                && let Some(over) = judge((taken.owner, taken.mode), LimitSite::Parameter(parameter.node_path.clone()))
             {
                 return Some(over);
             }
         }
         for (result, node) in own_results(types, function).into_iter().zip(&function.result_nodes) {
-            if let Some(over) = judge(result.ty, LimitSite::Result(node.clone())) {
+            if let Some(over) = judge((result.ty.into(), CheckedMode::Own), LimitSite::Result(node.clone())) {
                 return Some(over);
             }
         }
@@ -349,11 +370,20 @@ pub(crate) fn over_limit(
             {
                 continue;
             }
-            for (_, ty) in at_construct(form, inputs, instruction) {
+            let closed = match instruction {
+                IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => inputs
+                    .callees
+                    .get(call.callee.0 as usize)
+                    .and_then(|row| closed_state(types, row))
+                    .map(|state| (Owner::Value(state), CheckedMode::Own)),
+                _ => None,
+            };
+            let positions = at_construct(form, inputs, instruction).into_iter().map(|(_, owner, mode)| (owner, mode));
+            for (owner, mode) in positions.chain(closed) {
                 let Some(node) = form.analysis.nodes.get(origin.node.index()) else {
                     continue;
                 };
-                if let Some(over) = judge(ty, LimitSite::Construct(node.clone())) {
+                if let Some(over) = judge((owner, mode), LimitSite::Construct(node.clone())) {
                     return Some(over);
                 }
             }
