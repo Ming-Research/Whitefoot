@@ -118,11 +118,14 @@ program without the test, or, where the test observes the run, the program
 with the tested value passed through a function that promises nothing of it.
 Every entry with a target, 3201 of them, reaches it (run 51555301729).
 
-- A case that also rejects under another rule keeps its target. DIAG-4 leaves
-  the order of one function's rejections open, and the checker reports a goal
-  it cannot prove before a condition it decides, since that goal may be the
-  fact that decides the condition. A goal inside the branch the condition
-  never takes is not reported, since the repair deletes it.
+- Where a case also rejects under another rule at another node, DIAG-4 leaves
+  open which rejection is reported first. The checker reports a goal it cannot
+  prove before a condition it decides, since that goal may be the fact that
+  decides the condition, so a case with such a goal keeps its target.
+  `fn10-neg-one-entry-over-a-local-key-set` breaks FN-10, which is no goal, and
+  is reported at OP-5; its pair, without the decided condition, checks FN-10.
+  A goal inside the branch the condition never takes is not reported, since the
+  repair deletes it.
 - `op5-pos-redundant-comparison-not-l0` has no entry: the draft's grammar
   refuses its decimal multiplicities, and `share-pos-map-scan-within-long-keys`
   is a removed case. Both hold a condition the basis decides.
