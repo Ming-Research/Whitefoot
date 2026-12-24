@@ -174,7 +174,6 @@ theorem guard_seen (t : Turn c env J V den m m' (.strand s)) {x : Strand P} {f :
           (List.contains_iff_mem.mp has)
         exact ⟨q, _, _, held, .inl ⟨name, covers_root cov⟩, covers_root cov⟩
       · obtain ⟨w, listed, ok⟩ := List.any_eq_true.mp over
-        dsimp only at ok
         split at ok
         · rename_i b k r
           cases get : m.store.get? w with
@@ -325,8 +324,8 @@ theorem source (t : Turn c env J V den m m' src) (low : m.trace.size ≤ j) (hj 
     obtain rfl := named rfl (fun _ eq => by cases eq)
     exact .inl ⟨j, e, low, hj, kind⟩
   | effect mode =>
-    obtain rfl := named rfl (fun _ eq => by cases eq)
-    have h : HeldLive.Holds x _ := .inr (by simp [mode, Mode.begun])
+    have same := named rfl (fun _ eq => by cases eq)
+    have h : HeldLive.Holds x o := .inr (by simp [mode, Mode.begun, same])
     exact .inr ⟨there (holds h), fun _ => statement (held h)⟩
   | complete h =>
     obtain rfl := named rfl (fun _ eq => by cases eq)
