@@ -167,6 +167,8 @@ import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
+import Fixtures.RaceParts
+import Fixtures.RacePartCases
 import Fixtures.NestingLevels
 import Fixtures.MemberTransfer
 import Fixtures.MemberRows
@@ -176,6 +178,7 @@ import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
+import Fixtures.JoinPartBounds
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.OpCounterexamples
@@ -195,6 +198,8 @@ import Fixtures.CallValues
 import Fixtures.CallPremises
 import Fixtures.CallValuesTesting
 import Fixtures.CallPremisesTesting
+import Fixtures.PartialWrites
+import Fixtures.PartialWritesTesting
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
 import Fixtures.RunReferencesTesting

@@ -103,7 +103,7 @@ theorem sameStore (frame : FrameRepeats) (r : Reaches c env.unordered (Machine.s
   obtain ⟨mab, hab, eb, _, _, _, wb, cb, _⟩ := frame C P c env m mb ma b r reachA trivial hb rb
   have actsA := fun act => (StepActs.stepActs_same frame r reachB ha ra hba act).mp
   have actsB := fun act => (StepActs.stepActs_same frame r reachA hb rb hab act).mp
-  obtain ⟨_, apart, _, spB, spA⟩ := ind
+  obtain ⟨_, apart, _, spB, spA, _⟩ := ind
   refine ⟨mab, mba, hab, hba, fun root => ?_⟩
   by_cases hA : ∃ act name, root = .binding act name ∧ act ∈ m.stepActs ma a.concerns
   · obtain ⟨act, name, rfl, hA⟩ := hA
@@ -727,7 +727,7 @@ theorem strands (A : Side c env a m ma mb mba) (B : Side c env b m mb ma mab)
     (ind : (stepLabelOf m ma a).Independent (stepLabelOf m mb b)) (la : a ≠ .terminate) (lb : b ≠ .terminate)
     (origins : m.originOf a.concerns ≠ m.originOf b.concerns) (t : StrandId) :
     mab.strand? t = mba.strand? t := by
-  obtain ⟨ne, _, _, spB, spA⟩ := ind
+  obtain ⟨ne, _, _, spB, spA, _⟩ := ind
   have ne : a.concerns ≠ b.concerns := ne
   by_cases ta : t = a.concerns
   · rw [ta, A.strand]
@@ -803,7 +803,7 @@ end Objects
 theorem bindingEnds (A : Side c env a m ma mb mba) (B : Side c env b m mb ma mab)
     (ind : (stepLabelOf m ma a).Independent (stepLabelOf m mb b)) (r : Root) :
     r ∈ mab.endedBindings ↔ r ∈ mba.endedBindings := by
-  obtain ⟨_, _, _, spB, spA⟩ := ind
+  obtain ⟨_, _, _, spB, spA, _⟩ := ind
   by_cases hA : ∃ act name, r = .binding act name ∧ act ∈ m.stepActs ma a.concerns
   · obtain ⟨act, name, rfl, hA⟩ := hA
     rw [((A.compared act hA).2 name).2]

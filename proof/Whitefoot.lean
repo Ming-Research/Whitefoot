@@ -163,6 +163,7 @@ import Whitefoot.StateProof.Bounds.Contents
 import Whitefoot.StateProof.Bounds.Fold
 import Whitefoot.StateProof.Bounds.Join
 import Whitefoot.StateProof.Bounds
+import Whitefoot.StateProof.JoinParts
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Invariants
@@ -174,6 +175,7 @@ import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
 import Whitefoot.StateProof.CallWrites.Observed
 import Whitefoot.StateProof.CallWrites.Mixed
+import Whitefoot.StateProof.Header.Places
 import Whitefoot.StateProof.CallWrites.Places
 import Whitefoot.StateProof.CallWrites.Fold
 import Whitefoot.StateProof.CallWrites.Roots
@@ -272,6 +274,9 @@ import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.Guards
 import Whitefoot.ConcurrencyProof.Holding
 import Whitefoot.ConcurrencyProof.Separation
+import Whitefoot.ConcurrencyProof.StrandOrder
+import Whitefoot.ConcurrencyProof.StateOrder
+import Whitefoot.ConcurrencyProof.HandleOrder
 import Whitefoot.ConcurrencyProof.RaceFree
 import Whitefoot.ConcurrencyProof.Exchange
 import Whitefoot.ConcurrencyProof.SerialLevels
@@ -385,7 +390,11 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.ConcurrencyProof.StepCounts
+import Whitefoot.ConcurrencyProof.StepOrders
+import Whitefoot.ConcurrencyProof.StepKeeps
 import Whitefoot.ConcurrencyProof.StepSquare
+import Whitefoot.ConcurrencyProof.WordAccess
+import Whitefoot.ConcurrencyProof.IndependentReads
 import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.FactsStep
@@ -966,6 +975,7 @@ import Whitefoot.OwnProofs.TransferArguments
 import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
+import Whitefoot.OwnProofs.HandleStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
