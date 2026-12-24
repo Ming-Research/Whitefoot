@@ -23,7 +23,7 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {last u : Machine P} {t v :
 
 /-- Between a strand that takes a step and one below it that has not completed
 there is a context. -/
-theorem guarded (h : State c env last u) (gt : u.strand? t.id = some t)
+theorem guarded (h : Lineage.State c env last u) (gt : u.strand? t.id = some t)
     (clear : ∀ js cells next, t.mode = .joining js cells next → t.pending = [] → Clear u js)
     (gv : u.strand? v.id = some v) (lv : v.completed = false) :
     t.id <+: v.id → t.id ≠ v.id → ∃ z, IsContext u z ∧ z <+: v.id ∧ ¬ z <+: t.id := by
@@ -44,7 +44,7 @@ theorem guarded (h : State c env last u) (gt : u.strand? t.id = some t)
 
 /-- A strand above one that has not completed, on its side of each context, has
 not completed either. -/
-theorem above_active (h : State c env last u) {b : StrandId} (present : Present u b)
+theorem above_active (h : Lineage.State c env last u) {b : StrandId} (present : Present u b)
     (gv : u.strand? v.id = some v) (lv : v.completed = false) :
     b <+: v.id → (∀ z, IsContext u z → z <+: v.id → z <+: b) → Active u b := by
   refine h.climb (fun v => b <+: v.id → (∀ z, IsContext u z → z <+: v.id → z <+: b) → Active u b) ?_ ?_ v gv lv
@@ -102,7 +102,7 @@ theorem act_kept (steps : Preserves c env last) {y : StrandId} {a : ActId} (unde
         rw [e, tid, ← org] at le
         omega
       obtain ⟨z, ctx, sub, off⟩ := guarded state (lookupSelf hw) waits (lookupSelf ht) lt pre ne
-      obtain ⟨d, hd, _⟩ := ctx
+      have ⟨d, hd, _⟩ := ctx
       exact off (own.longest z ⟨d, hd⟩ (org ▸ side' z ctx sub))
     · exact absurd (above_active state (kids _ joined).1 (lookupSelf ht) lt (tid.symm ▸ under) side')
         (clear _ joined)
@@ -116,7 +116,7 @@ theorem started_keeps {s o : StrandId} {site : Nat} {cells : List Cell} {r : Str
       a ∈ (startMembers m s o site cells r k es).1.store.acts
   | [], _, _, h => h
   | (e, args) :: rest, m, k, h => by
-    rw [StepWalk.startMembers_cons]
+    rw [startMembers_cons]
     exact started_keeps rest _ _ (by
       rw [StrandOrigins.startNext_acts]
       exact List.mem_cons_of_mem _ h)
@@ -162,11 +162,12 @@ theorem fold_apart : ∀ (l : List α) (s : Store), (∀ c ∈ l, (to c).overlap
     PlaceAgrees s (l.foldl (fun s c => putAt s (to c) (v c)) s) p
   | [], s, _ => (StorePut.Agrees.refl s p).1
   | c :: l, s, off => by
-    refine StorePut.agrees_trans ?_ (fold_apart l _ fun d hd => off d (List.mem_cons_of_mem _ hd))
-    unfold putAt
-    cases put : s.put (to c) (v c) with
-    | none => exact (StorePut.Agrees.refl s p).1
-    | some t => exact StorePut.apartAgrees put (off c List.mem_cons_self)
+    have first : PlaceAgrees s (putAt s (to c) (v c)) p := by
+      unfold putAt
+      cases put : s.put (to c) (v c) with
+      | none => exact (StorePut.Agrees.refl s p).1
+      | some t => exact StorePut.apartAgrees put (off c List.mem_cons_self)
+    exact StorePut.agrees_trans first (fold_apart l _ fun d hd => off d (List.mem_cons_of_mem _ hd))
 
 /-- Writes at places apart from each other, each of which succeeds alone, leave
 each place with what was written there. -/
@@ -207,7 +208,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
   {k : MemberKey}
 
 theorem state (h : Runner c env J T L m n os o x later y st k) :
-    State c (env.below (L + 1)) n n :=
+    Lineage.State c (env.below (L + 1)) n n :=
   h.between.all.state h.between.reach h.between.live
 
 /-- A cell's binding is of an origin above the starter's. -/
@@ -227,8 +228,8 @@ theorem cell_off (h : Runner c env J T L m n os o x later y st k) {cl : Cell} (h
   intro pre
   obtain ⟨i, eq⟩ := h.waiter.members z hz
   have le := lengthLe (chain pre (cell_above h hc root))
-  rw [eq] at le
-  simp at le
+  rw [eq, List.length_append, List.length_singleton] at le
+  omega
 
 theorem facts (h : Runner c env J T L m n os o x later y st k) :
     ∃ (V : Views Q) (den : Denotes Q), MemberFacts c (env.below (L + 1)) J V den T n :=
@@ -299,6 +300,17 @@ theorem activations_held (x : Strand P) : x.activations = StrandOrigins.heldOf x
   | nil => rfl
   | cons p ps ih => cases p <;> simp [StrandOrigins.dropsOf, ih]
 
+theorem while_holds {α : Type} {q : α → Bool} : ∀ (l : List α) (a : α), a ∈ l.takeWhile q → q a = true
+  | [], _, h => by simp at h
+  | b :: l, a, h => by
+    rw [List.takeWhile_cons] at h
+    split at h
+    · rename_i hb
+      rcases List.mem_cons.mp h with rfl | h
+      · exact hb
+      · exact while_holds l a h
+    · simp at h
+
 /-- The activations of the members that completed are not the running
 member's. -/
 theorem not_ended (h : Runner c env J T L m n os o x later y st k) {a : ActId} (own : x.id <+: a.1) :
@@ -307,7 +319,7 @@ theorem not_ended (h : Runner c env J T L m n os o x later y st k) {a : ActId} (
   obtain ⟨w, hw, rfl⟩ := List.mem_map.mp mem
   have over : w.completed = true := by
     rw [split_eq] at hw
-    exact List.mem_takeWhile_imp hw
+    exact while_holds _ _ hw
   obtain ⟨hz, look⟩ := split_mem (.inl hw)
   obtain ⟨i, e⟩ := h.waiter.members _ hz
   obtain ⟨j, e'⟩ := h.waiter.members _ h.listed
@@ -344,7 +356,7 @@ theorem reduced_acts {q : Machine P} (red : o.reduced n = some q) {a : ActId} :
 
 theorem not_copy (h : Runner c env J T L m n os o x later y st k) {cl : Cell} (hc : cl ∈ o.site.cells) :
     copyRoot o (o.site.starter.reached cl.cell).root = false ∧
-      ownRoot x (o.site.starter.reached cl.cell).root = false := by
+      SerialSites.ownRoot x (o.site.starter.reached cl.cell).root = false := by
   constructor
   · cases test : copyRoot o (o.site.starter.reached cl.cell).root with
     | false => rfl
@@ -355,11 +367,11 @@ theorem not_copy (h : Runner c env J T L m n os o x later y st k) {cl : Cell} (h
       · rename_i z name root
         exact cell_off h hc root (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp test).1) (self _)
       · cases test
-  · cases test : ownRoot x (o.site.starter.reached cl.cell).root with
+  · cases test : SerialSites.ownRoot x (o.site.starter.reached cl.cell).root with
     | false => rfl
     | true =>
       exfalso
-      unfold ownRoot at test
+      unfold SerialSites.ownRoot at test
       split at test
       · rename_i a name root
         exact cell_off h hc root h.listed (h.known.own _ h.listed _ h.look a (List.contains_iff_mem.mp test))
@@ -405,12 +417,12 @@ theorem beside_start (h : Runner c env J T L m n os o x later y st k) (mem : o �
     obtain rfl : q = r := Option.some.inj (red.symm.trans red')
     have apart := (near h).apart
     have numbered : (i, cl) ∈ (List.range o.site.cells.length).zip o.site.cells :=
-      ReplayPlaces.mem_numbered.mpr ⟨i, (List.getElem?_eq_some_iff.mp hi).1, by
-        rw [← (List.getElem?_eq_some_iff.mp hi).2]⟩
+      ReplayPlaces.mem_numbered.mpr ⟨i, (List.getElem?_eq_some_iff.mp hi).1,
+        congrArg (Prod.mk i) (List.getElem?_eq_some_iff.mp hi).2.symm⟩
     have pairs : ((List.range o.site.cells.length).zip o.site.cells).Pairwise fun c d =>
         (o.site.starter.reached c.2.cell).overlaps (o.site.starter.reached d.2.cell) = false := by
-      refine List.pairwise_map.mp (f := Prod.snd)
-        (R := fun c d : Cell => (o.site.starter.reached c.cell).overlaps (o.site.starter.reached d.cell) = false) ?_
+      refine (List.pairwise_map (f := Prod.snd) (R := fun c d : Cell =>
+        (o.site.starter.reached c.cell).overlaps (o.site.starter.reached d.cell) = false)).mp ?_
       rw [List.map_snd_zip (by simp)]
       exact apart
     obtain ⟨there, value⟩ := fold_filled (to := fun c : Nat × Cell => o.site.starter.reached c.2.cell)
@@ -448,7 +460,7 @@ theorem beside_start (h : Runner c env J T L m n os o x later y st k) (mem : o �
           obtain ⟨j, e'⟩ := h.waiter.members _ h.listed
           have same : x.id = z := equal own (by rw [e, e']; simp)
           exact plain ⟨by rw [same], pre⟩
-    have mine : ownRoot x (.binding a name) = true := List.contains_iff_mem.mpr ha
+    have mine : SerialSites.ownRoot x (.binding a name) = true := List.contains_iff_mem.mpr ha
     rw [roots _ (region_member h.listed own name), inPlace_root, notCopy, mine]
     simp
   · intro r copy

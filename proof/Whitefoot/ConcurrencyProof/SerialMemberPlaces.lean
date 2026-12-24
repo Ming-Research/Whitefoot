@@ -165,12 +165,12 @@ theorem outer_agrees (h : Runner c env J T L m n os o x later y st k) (mem : o �
         · rename_i z name root
           exact apart _ _ root z (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp test).1) (self _)
         · cases test
-    have notOwn : ownRoot x p.root = false := by
-      cases test : ownRoot x p.root with
+    have notOwn : SerialSites.ownRoot x p.root = false := by
+      cases test : SerialSites.ownRoot x p.root with
       | false => rfl
       | true =>
         exfalso
-        unfold ownRoot at test
+        unfold SerialSites.ownRoot at test
         split at test
         · rename_i a name root
           exact apart _ _ root _ h.listed (h.known.own _ h.listed _ h.look a (List.contains_iff_mem.mp test))

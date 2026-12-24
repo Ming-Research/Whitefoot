@@ -83,6 +83,11 @@ theorem kind_read {env : Env} {m₁ m₂ : Machine P} {old st y : Strand P} {f :
     have at' : strandAt m₂.strands st.id = some y := now
     rw [eq, Strands.strandAt_setL_self oldAt (oldId.trans id.symm)] at at'
     exact (Option.some.inj at').symm
+  have grown : ∀ S Z : Strand P, m₂.strands = setL (m₁.strands ++ [S]) Z → Z.id = st.id → y = Z := by
+    intro S Z eq id
+    have at' : strandAt m₂.strands st.id = some y := now
+    rw [eq, Strands.strandAt_setL_self (Strands.strandAt_append_some oldAt) (oldId.trans id.symm)] at at'
+    exact (Option.some.inj at').symm
   have quiet : joins st.mode = false := by rw [run]; rfl
   have effect : ∀ E, controlEffect f (m₁.counts f.origin) ctl = some E →
       y.frames = E.top ++ fs ∧ joins y.mode = false ∧ m₂.counts f.origin = E.counts := by
@@ -106,42 +111,42 @@ theorem kind_read {env : Env} {m₁ m₂ : Machine P} {old st y : Strand P} {f :
   cases ctl
   case goto next =>
     obtain ⟨fr, mo, co⟩ := effect _ rfl
-    exact (kind_rows (congrArg Counts.sites co) (congrArg Counts.acts co) (congrArg Counts.started co)
+    exact (kind_rows (by rw [co] <;> rfl) (by rw [co] <;> rfl) (by rw [co] <;> rfl)
       (one _ fr) mo).symm
   case create kind walk value dest next =>
     obtain ⟨fr, mo, co⟩ := effect _ rfl
-    exact (kind_rows (congrArg Counts.sites co) (congrArg Counts.acts co) (congrArg Counts.started co)
+    exact (kind_rows (by rw [co] <;> rfl) (by rw [co] <;> rfl) (by rw [co] <;> rfl)
       (one _ fr) mo).symm
   case share x dest next =>
     obtain ⟨fr, mo, co⟩ := effect _ rfl
-    exact (kind_rows (congrArg Counts.sites co) (congrArg Counts.acts co) (congrArg Counts.started co)
+    exact (kind_rows (by rw [co] <;> rfl) (by rw [co] <;> rfl) (by rw [co] <;> rfl)
       (one _ fr) mo).symm
   case scopeExit ends rel next =>
     obtain ⟨fr, mo, co⟩ := effect _ rfl
-    exact (kind_rows (congrArg Counts.sites co) (congrArg Counts.acts co) (congrArg Counts.started co)
+    exact (kind_rows (by rw [co] <;> rfl) (by rw [co] <;> rfl) (by rw [co] <;> rfl)
       (one _ fr) mo).symm
   case input dest next =>
     obtain ⟨fr, mo, co⟩ := effect _ rfl
-    exact (kind_rows (congrArg Counts.sites co) (congrArg Counts.acts co) (congrArg Counts.started co)
+    exact (kind_rows (by rw [co] <;> rfl) (by rw [co] <;> rfl) (by rw [co] <;> rfl)
       (one _ fr) mo).symm
   case host fn args waits dest writes next =>
     cases waits
     · obtain ⟨fr, mo, co⟩ := effect _ rfl
-      exact (kind_rows (congrArg Counts.sites co) (congrArg Counts.acts co) (congrArg Counts.started co)
+      exact (kind_rows (by rw [co] <;> rfl) (by rw [co] <;> rfl) (by rw [co] <;> rfl)
         (one _ fr) mo).symm
     · simp [applyControl, member] at h
   case endExecution fn args status => simp [applyControl, member] at h
   case call entry args dests resume =>
     obtain ⟨_, _, co⟩ := effect _ rfl
-    exact (kind_calls (congrArg Counts.sites co)
-      (.inl fun eq => up _ ((congrArg Counts.acts co).symm.trans eq))).symm
+    exact (kind_calls (by rw [co] <;> rfl)
+      (.inl (by rw [co]; exact up _))).symm
   case tail entry args rel =>
     obtain ⟨_, _, co⟩ := effect _ rfl
-    exact (kind_calls (congrArg Counts.sites co)
-      (.inl fun eq => up _ ((congrArg Counts.acts co).symm.trans eq))).symm
+    exact (kind_calls (by rw [co] <;> rfl)
+      (.inl (by rw [co]; exact up _))).symm
   case overlap members cells next =>
     obtain ⟨_, _, co⟩ := effect _ rfl
-    exact (kind_launch fun eq => up _ ((congrArg Counts.sites co).symm.trans eq)).symm
+    exact (kind_launch (by rw [co]; exact up _)).symm
   case ret results =>
     cases fs with
     | nil =>
@@ -154,17 +159,15 @@ theorem kind_read {env : Env} {m₁ m₂ : Machine P} {old st y : Strand P} {f :
       exact (kind_calls (same (counts _)).1 (.inr (by rw [fr]; exact Nat.lt_succ_self _))).symm
   case start entry args dest next walk =>
     obtain ⟨S, strands, _⟩ := Strands.start_strands h
-    have at' : strandAt m₂.strands st.id = some y := now
-    rw [strands, Strands.strandAt_setL_self (Strands.strandAt_append_some oldAt) oldId] at at'
-    have eq := (Option.some.inj at').symm
+    have eq := grown _ _ strands rfl
     have co : m₂.counts f.origin =
         { m₁.counts f.origin with started := (m₁.counts f.origin).started + 1 } := by
       simp only [applyControl] at h
       cases h
       rw [setStrand_counts, StepWalk.counts_emit, StepWalk.counts_setCounts]
-    exact (kind_others (congrArg Counts.sites co) (congrArg Counts.acts co)
+    exact (kind_others (by rw [co] <;> rfl) (by rw [co] <;> rfl)
       (one _ (congrArg Strand.frames eq))
-      (.inl fun eq => up _ ((congrArg Counts.started co).symm.trans eq))).symm
+      (.inl (by rw [co]; exact up _))).symm
   case join next =>
     have eq := found _ (Strands.join_strands h) rfl
     have co : m₂.counts f.origin = m₁.counts f.origin := by

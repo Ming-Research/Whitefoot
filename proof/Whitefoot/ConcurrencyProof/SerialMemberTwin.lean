@@ -455,7 +455,7 @@ theorem copy_under (h : Runner c env J T L m n os o x later y st k)
         have le := Lineage.lengthLe (Lineage.chain (loc (x.id, 0) name root) (state h |>.get h.waiter.look).owner.under)
         have le : x.id.length ≤ st.origin.length := le
         rw [edge] at le
-        simp at le
+        simp at le <;> omega
       | _ =>
         rw [root] at copy
         exact copy
