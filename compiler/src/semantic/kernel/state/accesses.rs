@@ -251,6 +251,22 @@ impl State<'_> {
         Ok(())
     }
 
+    /// Whether each place of `node` is the length a range-reference
+    /// parameter captured: a value of the reference, which no storage holds
+    /// [REF-4, MSR-1].
+    fn captured_length(&self, node: PlaceId) -> bool {
+        self.places.arms(node).into_iter().all(|arm| {
+            matches!(
+                self.places.last(arm),
+                Some((parent, Step::Measure(CheckedMeasure::Length)))
+                    if self.places.arms(parent).into_iter().all(|above| {
+                        self.places.last(above).is_none()
+                            && self.places.roots(above).iter().all(|root| self.runs.contains(root))
+                    })
+            )
+        })
+    }
+
     /// Every root the place `place` may reach.
     fn reachable_roots(&self, place: IrPlaceId) -> Vec<IrRootId> {
         let place = &self.form.analysis.places[place.index()];
@@ -294,17 +310,15 @@ impl State<'_> {
             return Ok(());
         };
         let named = self.placed_accesses(kind, &placed, (None, Through::Place(place, point)), accesses);
-        for root in reached {
-            if !named.contains(root) {
-                accesses.push(Access {
-                    kind,
-                    place: Accessed::Unresolved {
-                        within: Some(vec![*root]),
-                    },
-                    argument: None,
-                    through: Through::Itself,
-                });
-            }
+        if named.is_empty() && !reached.is_empty() {
+            accesses.push(Access {
+                kind,
+                place: Accessed::Unresolved {
+                    within: Some(reached.to_vec()),
+                },
+                argument: None,
+                through: Through::Itself,
+            });
         }
         Ok(())
     }
@@ -320,7 +334,9 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Vec<IrRootId> {
         let mut named = Vec::new();
-        if let Some((node, _)) = placed.node {
+        if let Some((node, _)) = placed.node
+            && (kind != AccessKind::Read || !self.captured_length(node))
+        {
             named = self.places.roots(node);
             accesses.push(Access {
                 kind,
@@ -395,17 +411,10 @@ impl State<'_> {
             }
             let entries = callee.parameter_writes.get(position).map_or(&[][..], Vec::as_slice);
             let reached = self.row_accesses(AccessKind::Write, call, position, entries, subscripts, accesses)?;
-            for root in &reference.roots {
-                if !reached.contains(root) {
-                    accesses.push(Access {
-                        kind: AccessKind::Write,
-                        place: Accessed::Unresolved {
-                            within: Some(vec![*root]),
-                        },
-                        argument: at,
-                        through: Through::Itself,
-                    });
-                }
+            // The places the argument may name at the call are all of those its
+            // value names there; the variable may name others elsewhere.
+            if reached.is_empty() && !reference.roots.is_empty() {
+                accesses.push(unknown(AccessKind::Write));
             }
         }
         Ok(())
