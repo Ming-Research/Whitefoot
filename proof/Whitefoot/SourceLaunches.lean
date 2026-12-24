@@ -75,13 +75,13 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (act 
       ∃ f ms next, src.fn? s.fn = some f ∧ s.positions.mapM (siteMember prm src s f act) = .ok ms ∧
         siteRow prm src s act = .finish (.overlap ms [] next) := by
   cases fn : src.fn? s.fn with
-  | none => exact .inl ⟨_, by simp only [siteRow, fn]⟩
+  | none => exact .inl ⟨"a site in no function of the source", by simp only [siteRow, fn]⟩
   | some f =>
     cases entries : s.positions.mapM (siteMember prm src s f act) with
     | error why => exact .inl ⟨why, by simp only [siteRow, fn, entries]⟩
     | ok ms =>
       cases last : s.positions.getLast?.bind (fun p => (followingWith f.body p).map (p, ·)) with
-      | none => exact .inl ⟨_, by simp only [siteRow, fn, entries, last]⟩
+      | none => exact .inl ⟨whyNormalExit, by simp only [siteRow, fn, entries, last]⟩
       | some x => exact .inr ⟨f, ms, _, rfl, entries, by simp only [siteRow, fn, entries, last]; rfl⟩
 
 /-- A row of a source's code that launches a site is the site's, and gives the

@@ -32,7 +32,7 @@ def Mode.Settled (G : P → Prop) : Mode P → Prop
 gives. -/
 def Strand.Settled (G : P → Prop) (st : Strand P) : Prop := (∀ f ∈ st.frames, G f.point) ∧ st.mode.Settled G
 
-def Machine.Settled (G : P → Prop) (m : Machine P) : Prop := ∀ st ∈ m.strands, st.Settled G
+def Machine.SettledIn (G : P → Prop) (m : Machine P) : Prop := ∀ st ∈ m.strands, st.Settled G
 
 /-- The code gives only settled controls and `Fine` reasons at the points of
 `G`, and starts at one. -/
@@ -52,20 +52,20 @@ variable {G : P → Prop} {m n : Machine P}
 
 /-! ## The invariant through a step -/
 
-private theorem keep (h : m.Settled G) (same : n.strands = m.strands) : n.Settled G := by
+private theorem keep (h : m.SettledIn G) (same : n.strands = m.strands) : n.SettledIn G := by
   intro st hst
   rw [same] at hst
   exact h st hst
 
-private theorem set (h : m.Settled G) {y : Strand P} (hy : y.Settled G) : (m.setStrand y).Settled G := by
+private theorem set (h : m.SettledIn G) {y : Strand P} (hy : y.Settled G) : (m.setStrand y).SettledIn G := by
   intro x hx
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hx
   split
   · exact hy
   · exact h z hz
 
-private theorem append (h : m.Settled G) {y : Strand P} (same : n.strands = m.strands ++ [y])
-    (hy : y.Settled G) : n.Settled G := by
+private theorem append (h : m.SettledIn G) {y : Strand P} (same : n.strands = m.strands ++ [y])
+    (hy : y.Settled G) : n.SettledIn G := by
   intro x hx
   rw [same] at hx
   rcases List.mem_append.mp hx with hx | hx
@@ -78,19 +78,19 @@ private theorem cons {f : Frame P} {fs : List (Frame P)} (hf : G f.point) (hfs :
   List.forall_mem_cons.mpr ⟨hf, hfs⟩
 
 private theorem launch (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
-    ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P), m.Settled G →
-      (∀ e ∈ entries, G e.1) → (startMembers m s o site cells r i entries).1.Settled G
+    ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P), m.SettledIn G →
+      (∀ e ∈ entries, G e.1) → (startMembers m s o site cells r i entries).1.SettledIn G
   | [], _, _, h, _ => h
   | (entry, args) :: rest, i, m, h, good => by
     rw [startMembers_cons]
     refine launch s o site cells r rest (i + 1) _ ?_ fun e he => good e (List.mem_cons_of_mem _ he)
     unfold startNext
     refine keep ?_ (Machine.emit_strands _ _ _)
-    exact append h rfl ⟨cons (good _ List.mem_cons_self) (by simp), True.intro⟩
+    exact append h rfl ⟨cons (good _ List.mem_cons_self) (fun _ mem => by cases mem), True.intro⟩
 
 private theorem inOrder (o : StrandId) (site : Nat) :
-    ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P), m.Settled G →
-      (∀ e ∈ entries, G e.1) → (inOrderMembers m o site i entries).1.Settled G ∧
+    ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P), m.SettledIn G →
+      (∀ e ∈ entries, G e.1) → (inOrderMembers m o site i entries).1.SettledIn G ∧
         ∀ g ∈ (inOrderMembers m o site i entries).2, G g.point
   | [], _, _, h, _ => ⟨h, fun _ mem => by cases mem⟩
   | (entry, args) :: rest, i, m, h, good => by
@@ -110,8 +110,8 @@ private theorem goto {st : Strand P} {next : P} (frames : ∀ f ∈ st.frames, G
 
 private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
     {accs : List Access} {eff e : List Effect} (h : applyControl env m st f callers ctl accs eff = .next n e)
-    (hm : m.Settled G) (hst : st.Settled G) (hf : G f.point) (hc : ∀ g ∈ callers, G g.point)
-    (hk : ctl.Settled G) : n.Settled G := by
+    (hm : m.SettledIn G) (hst : st.Settled G) (hf : G f.point) (hc : ∀ g ∈ callers, G g.point)
+    (hk : ctl.Settled G) : n.SettledIn G := by
   obtain ⟨hs, mode⟩ := hst
   cases ctl with
   | goto next =>
@@ -131,12 +131,12 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       | (cases h
          exact keep hm (Machine.emit_strands _ _ _))
       | (cases h
-         exact set (keep hm (lifecycleWrite_strands (by assumption))) ⟨by simp, mode⟩)
+         exact set (keep hm (lifecycleWrite_strands (by assumption))) ⟨fun _ mem => (by cases mem), mode⟩)
       | (cases h
          exact set (keep hm ((writePairs_strands (by assumption)).trans (Machine.emit_strands _ _ _)))
            ⟨hc, mode⟩)
       | (cases h
-         exact set (keep hm (Machine.lastReturn_strands _ _ _)) ⟨by simp, mode⟩)
+         exact set (keep hm (Machine.lastReturn_strands _ _ _)) ⟨fun _ mem => (by cases mem), mode⟩)
   | tail entry args rel => exact hk.elim
   | start entry args dest next walk =>
     simp only [applyControl] at h
@@ -145,7 +145,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     refine append (y := { id := f.origin ++ [(m.counts f.origin).started],
                           frames := [{ point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
                                        origin := f.origin ++ [(m.counts f.origin).started] }],
-                          resultTo := dest, resultRelease := walk }) hm ?_ ⟨cons hk.1 (by simp), True.intro⟩
+                          resultTo := dest, resultRelease := walk }) hm ?_ ⟨cons hk.1 (fun _ mem => by cases mem), True.intro⟩
     exact Machine.emit_strands _ _ _
   | join next =>
     simp only [applyControl] at h
@@ -160,26 +160,17 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
   | overlap members cells next =>
     obtain ⟨entries, none, hn⟩ := hk
     simp only [applyControl] at h
+    have counted : (m.setCounts f.origin
+        { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }).SettledIn G := keep hm rfl
     split at h
-    · split at h
-      rename_i m' ids eq
-      cases h
-      have launched := launch (G := G) st.id f.origin (m.counts f.origin).sites cells st.reach members 0
-        (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) (keep hm rfl)
-        entries
-      rw [eq] at launched
-      exact set (keep launched rfl) ⟨hs, none, hn⟩
-    · split at h
-      rename_i m' fs eq
-      cases h
-      have ordered := inOrder (G := G) f.origin (m.counts f.origin).sites members 0
-        (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) (keep hm rfl)
-        entries
-      rw [eq] at ordered
-      refine set (keep ordered.1 (Machine.emit_strands _ _ _)) ⟨?_, mode⟩
+    · cases h
+      exact set (keep (launch _ _ _ _ _ members 0 _ counted entries) rfl) ⟨hs, none, hn⟩
+    · cases h
+      obtain ⟨settled, frames⟩ := inOrder f.origin (m.counts f.origin).sites members 0 _ counted entries
+      refine set (keep settled (Machine.emit_strands _ _ _)) ⟨?_, mode⟩
       intro g hg
       rcases List.mem_append.mp hg with hg | hg
-      · exact ordered.2 g hg
+      · exact frames g hg
       · exact cons (f := { f with point := next }) hn hc g hg
   | create kind walk v dest next =>
     simp only [applyControl] at h
@@ -221,7 +212,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
   | endExecution => exact hk.elim
 
 private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendingStep m st p = .next n e)
-    (hm : m.Settled G) (hst : st.Settled G) : n.Settled G := by
+    (hm : m.SettledIn G) (hst : st.Settled G) : n.SettledIn G := by
   cases p with
   | release q walk =>
     simp only [pendingStep] at h
@@ -245,7 +236,7 @@ private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendin
 variable [Code C P] {c : C} {env : Env}
 
 private theorem own (rows : RowsSettle c G) {s : StrandId} {e : List Effect}
-    (h : stepStrand c env m s = .next n e) (hm : m.Settled G) : n.Settled G := by
+    (h : stepStrand c env m s = .next n e) (hm : m.SettledIn G) : n.SettledIn G := by
   obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
   have hst : st.Settled G := hm st (List.mem_of_find?_eq_some hs)
   simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
@@ -307,7 +298,7 @@ private theorem own (rows : RowsSettle c G) {s : StrandId} {e : List Effect}
         | (cases h
            exact set hm ⟨hst.1, mode⟩)
 
-private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm : m.Settled G) : n.Settled G := by
+private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm : m.SettledIn G) : n.SettledIn G := by
   unfold produceStep at h
   split at h
   · cases h
@@ -320,11 +311,11 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm :
     · cases h
 
 /-- Every strand of a reached machine is settled. -/
-theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) : m.Settled G := by
-  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) (Machine.Settled G) ?_ ?_ reach
+theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) : m.SettledIn G := by
+  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) (Machine.SettledIn G) ?_ ?_ reach
   · intro st hst
     obtain rfl := List.mem_singleton.mp hst
-    exact ⟨cons rows.entry (by simp), True.intro⟩
+    exact ⟨cons rows.entry (fun _ mem => by cases mem), True.intro⟩
   intro m n src _ hm step
   cases src with
   | terminate =>
