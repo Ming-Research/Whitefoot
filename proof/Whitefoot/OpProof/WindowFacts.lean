@@ -309,7 +309,7 @@ theorem count_rot {c h n : Nat} (hh : h < c) (hn : n ≤ c) :
 /-- What `WindowLayout.view` gives once it has read the length `n`, the
 capacity `c`, the head `h` and the slots `ss`. -/
 def viewCore (n c h : Nat) (ss : List (Option Owned)) : Option View :=
-  if decide (n ≤ c) && ss.length == c && (c == 0 || decide (h < c)) then
+  if decide (n ≤ c) && ss.length == c && (h == 0 || decide (h < c)) then
     if ((List.range n).filterMap fun k => (ss[(h + k) % (max c 1)]?).join).length == n &&
         ((List.range c).filter fun j => (ss[j]?).join.isSome).length == n then
       some ⟨(List.range n).filterMap fun k => (ss[(h + k) % (max c 1)]?).join, c, h⟩
@@ -346,7 +346,7 @@ theorem view_split (L : WindowLayout) (w : Owned) :
     | some x => cases x <;> first | rfl | (dsimp only; rfl)
 
 theorem viewCore_wf {n c h : Nat} {ss : List (Option Owned)} {v : View} (hv : viewCore n c h ss = some v) :
-    v.len ≤ v.cap ∧ (v.cap = 0 ∨ v.head < v.cap) ∧ v.head = h := by
+    v.len ≤ v.cap ∧ (v.head = 0 ∨ v.head < v.cap) ∧ v.head = h := by
   unfold viewCore at hv
   split at hv
   next hc =>
@@ -362,9 +362,9 @@ theorem viewCore_wf {n c h : Nat} {ss : List (Option Owned)} {v : View} (hv : vi
   next => simp at hv
 
 /-- A window a layout reads has its length at most its capacity, its head
-below a positive capacity, and its head 0 where the layout has none. -/
+zero or below the capacity, and its head 0 where the layout has none. -/
 theorem view_wf {L : WindowLayout} {w : Owned} {v : View} (h : L.view w = some v) :
-    v.len ≤ v.cap ∧ (v.cap = 0 ∨ v.head < v.cap) ∧ (L.head = none → v.head = 0) := by
+    v.len ≤ v.cap ∧ (v.head = 0 ∨ v.head < v.cap) ∧ (L.head = none → v.head = 0) := by
   rw [view_split] at h
   obtain ⟨n, _, h⟩ := bind_some h
   obtain ⟨c, _, h⟩ := bind_some h
@@ -384,9 +384,9 @@ theorem slots_get {v : View} {j : Nat} (hh : v.head < v.cap) (hj : j < v.cap) :
   have hhm : v.head % v.cap = v.head := Nat.mod_eq_of_lt hh
   simp [View.slots, hmax, hhm, hj]
 
-/-- A window whose length is at most its capacity and whose head is below a
-positive capacity is read back from its measures and its slots. -/
-theorem viewCore_slots {v : View} (hle : v.len ≤ v.cap) (hcap : v.cap = 0 ∨ v.head < v.cap) :
+/-- A window whose length is at most its capacity and whose head is zero or
+below the capacity is read back from its measures and its slots. -/
+theorem viewCore_slots {v : View} (hle : v.len ≤ v.cap) (hcap : v.head = 0 ∨ v.head < v.cap) :
     viewCore v.len v.cap v.head v.slots = some v := by
   have hle' : v.elems.length ≤ v.cap := hle
   have hlen : v.slots.length = v.cap := by simp [View.slots]
@@ -420,7 +420,7 @@ theorem viewCore_slots {v : View} (hle : v.len ≤ v.cap) (hcap : v.cap = 0 ∨ 
       rw [e]
       exact count_rot hh hle'
   have hc1 : (decide (v.len ≤ v.cap) && v.slots.length == v.cap &&
-      (v.cap == 0 || decide (v.head < v.cap))) = true := by
+      (v.head == 0 || decide (v.head < v.cap))) = true := by
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.or_eq_true]
     exact ⟨⟨hle, hlen⟩, hcap⟩
   have hc2 : (((List.range v.len).filterMap fun k => (v.slots[(v.head + k) % (max v.cap 1)]?).join).length ==
@@ -740,7 +740,7 @@ it is well formed. -/
 theorem stored_view {lay : Layouts} (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     {t : Ty} {L : WindowLayout} {w w' : Owned} {v v' : View}
     (hL : lay t = some L) (hv : L.view w = some v) (hle : v'.len ≤ v'.cap)
-    (hcap : v'.cap = 0 ∨ v'.head < v'.cap) (hhead : isRingTy t = false → v'.head = 0)
+    (hcap : v'.head = 0 ∨ v'.head < v'.cap) (hhead : isRingTy t = false → v'.head = 0)
     (hs : L.store w v' = some w') : L.view w' = some v' := by
   refine hrb t L w w' v v' hL hv hle hcap (fun hn => hhead ?_) hs
   have h1 := hh t L hL
@@ -1559,7 +1559,7 @@ theorem grow_facts {row : WindowRow} (he : row.eval = winGrow.eval) (hf : row.fa
   have hc : c = u64V k := u64Of?_some hk
   subst hc
   have hview' : L.view w' = some { elems := v.elems, cap := k, head := 0 } :=
-    stored_view hh hrb hL hview (by show v.elems.length ≤ k; omega) (by show k = 0 ∨ 0 < k; omega)
+    stored_view hh hrb hL hview (by show v.elems.length ≤ k; omega) (Or.inl rfl)
       (fun _ => rfl) hst
   have henv := env_grow row t u b (u64V k) w w' inner res hb hn hbx hub rfl hres
   have lw : List.lookup "w" (winEnv row [t, u] [b, u64V k] res) = some (w, inner) := by

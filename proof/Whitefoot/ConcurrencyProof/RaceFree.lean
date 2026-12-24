@@ -16,14 +16,14 @@ that no chain of premises leads back to its start:
 
 | Statement | Item and file | May take as premises |
 | --- | --- | --- |
-| `StrandsOrdered` | #1930, `StrandOrder.lean` | nothing |
-| `ActivationsOrdered` | #1930, `StrandOrder.lean` | `StrandsOrdered` |
-| `BindingsOrdered` | #1930, `StrandOrder.lean` | `StrandsOrdered` |
-| `StatementUsesOrdered` | #1932, `StateOrder.lean` | `StrandsOrdered`, `AtomicExclusive` |
+| `StrandsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `ActivationsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `BindingsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `StatementUsesOrdered` | #1932, `StateOrder.lean` | `AtomicExclusive` |
 | `StatesOrdered` | #1932, `StateOrder.lean` | `StatementUsesOrdered` |
 | `HandlesMove` | #1949, `HandleMoves.lean` | nothing |
-| `HoldersKeepOrder` | #1950, `HolderOrder.lean` | `StrandsOrdered`, `ActivationsOrdered`, `StatementUsesOrdered`, `HandlesMove` |
-| `HandlesOrdered` | #1931, `HandleOrder.lean` | `StrandsOrdered`, `ActivationsOrdered`, `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder` |
+| `HoldersKeepOrder` | #1950, `HolderOrder.lean` | `StatementUsesOrdered`, `HandlesMove` |
+| `HandlesOrdered` | #1931, `HandleOrder.lean` | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder` |
 | `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` |
 
 Every proved statement of `theorems.txt` may be used as well,

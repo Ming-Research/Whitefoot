@@ -36,8 +36,6 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views
 
 /-- The statements the two orders rest on. -/
 structure Premises : Prop where
-  strands : StrandsOrdered
-  activations : ActivationsOrdered
   uses : StatementUsesOrdered
   moves : HandlesMove
   keeps : HoldersKeepOrder
@@ -277,7 +275,7 @@ theorem select_then (g : Premises) (t : Turn c env J V den m m' src) {st : Stran
       · exact .inl ⟨act, name, eq.trans r⟩
       · exact .inr ⟨s, eq.trans r⟩
     exact ⟨l, d, low, less, hl, use_of_access kl,
-      settled_then g.strands g.activations g.uses t changeable
+      settled_then g.uses t changeable
         (settled g t live hi made held) low hl kl (by simp [Place.overlaps, cov])⟩
   | @frozen t' p h o _ from' root get has ih =>
     intro live i e hi made
@@ -518,7 +516,7 @@ theorem create_end (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trac
         HappensBefore m'.trace i l :=
       (before.longer t.pre).to (create_access g t hk made' low' hl dk r)
     have direct (changeable : Changeable p) : HappensBefore m'.trace i l :=
-      settled_then g.strands g.activations g.uses t changeable w low' hl dk over
+      settled_then g.uses t changeable w low' hl dk over
     cases r : p.root with
     | binding act name => exact direct (.inl ⟨act, name, r⟩)
     | state s => exact direct (.inr ⟨s, r⟩)
@@ -872,10 +870,10 @@ end HandleOrder
 open HandleOrder in
 /-- An object is created before it is used and used before its life ends,
 however its handles move. -/
-theorem handlesOrdered_of (strands : StrandsOrdered) (activations : ActivationsOrdered)
-    (uses : StatementUsesOrdered) (moves : HandlesMove) (keeps : HoldersKeepOrder) : HandlesOrdered := by
+theorem handlesOrdered_of (uses : StatementUsesOrdered) (moves : HandlesMove) (keeps : HoldersKeepOrder) :
+    HandlesOrdered := by
   intro C P Q _ c env J V den m m' src sound permitted values reach step faithful free order
-  exact order_next ⟨strands, activations, uses, moves, keeps⟩
+  exact order_next ⟨uses, moves, keeps⟩
     ⟨sound, permitted, values, reach, step, faithful, free, order⟩
 
 open HandleOrder in

@@ -181,7 +181,7 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     intro a m x st h _ _ _ _ admitted _ _
     refine h.put fun p w mem extra => ?_
     exact absurd (ChildEvents.admitted_ordinary (admitted p w mem).2) extra
-  emit := fun h _ => h.keep (Machine.emit_strands _ _ _)
+  emit := fun h _ _ => h.keep (Machine.emit_strands _ _ _)
   ended := fun h => h.keep rfl
   drop := fun h _ => h.keep rfl
   write := fun h ok => h.keep (lifecycleWrite_strands ok)
