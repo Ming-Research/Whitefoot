@@ -1,5 +1,5 @@
 import Fixtures.OwnershipCounterexamples
-import Fixtures.OwnershipAtomicRealizesWalk
+import Fixtures.OwnershipAtomicRealizes
 import Fixtures.OwnershipAtomicTesting
 
 /-! # A parameter and a second atomic binding of the same state

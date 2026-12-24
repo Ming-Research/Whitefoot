@@ -1,5 +1,6 @@
 import Whitefoot.FirstCaseWalk
 import Whitefoot.FirstCaseProof.Fixed
+import Whitefoot.OwnProofs.WalkOrder
 
 /-!
 # The first case's generated code realizes its program
@@ -8,7 +9,8 @@ import Whitefoot.FirstCaseProof.Fixed
 `tests/programs/bound_context_block_end.wf`, realizes the bodies chapter 7
 judges the program by (`firstCaseBodies`) under every environment
 (`firstCase_realizes`), and every machine an execution reaches meets the
-premises of the statements about runs (`firstCase_premises`).
+premises of the statements about runs (`firstCase_premises`), part L4's
+proved `ReleaseWalkOrder` among them (`firstCase_releaseWalkOrder`).
 
 - `firstCase_walk` tests at each machine that the step of every running frame
   realizes its node, which `realizes_of_walk` (`WalkRealizes.lean`) turns into
@@ -118,5 +120,26 @@ theorem firstCase_premises (env : Env) (m : Machine SourcePt)
       (fun _ _ => firstCaseValues) m :=
   runPremises_of_walk firstCase_realizes firstCase_walk firstCaseNode_realized firstCaseNode_live
     (fun _ _ h => (firstCaseEndsWell_safety h).2.2) (fun _ _ _ => rfl) firstCase_consts env m hr
+
+/-- The first case's run, as the statements of part L4 take it. -/
+def firstCaseRun (env : Env) : Realized SourceCodeK SourcePt String :=
+  ⟨firstCaseCode, env, firstCaseCells, firstCaseNoFacts, firstCaseBodies, firstCaseNodeOf, fun _ _ => firstCaseValues⟩
+
+/-- `ReleaseWalkOrder` of the first case: at every machine an execution
+reaches, under every environment, every object's walk is the derived walk of
+a type, and every release a scope exit makes applies the derived walk of the
+type its node's release names to the value it releases. -/
+theorem firstCase_releaseWalkOrder (env : Env) (m : Machine SourcePt)
+    (hr : Reaches firstCaseCode env (Machine.start firstCaseCode) m) :
+    (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk firstCaseCells t) ∧
+    ∀ (st : Strand SourcePt) (f : Frame SourcePt) (fn j : Nat), (firstCaseRun env).runs m st f fn j →
+      ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
+      (n : SourcePt), (firstCaseRun env).result m st f = .ok store evs (.scopeExit ends rel n) →
+        ∀ (b : Body String) (node : Node String) (a : AState String), firstCaseBodies[fn]? = some b →
+          b.nodes[j]? = some node → (firstCaseRun env).stateAt fn j = some a →
+          ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
+            ∃ l t, (nodeReleases (ctxAt firstCaseCells (firstCaseNoFacts fn) b j) a node.evs).1[k]? = some (l, t) ∧
+              ∀ v, store.get? q = some (.owned v) → w v = releaseWalk firstCaseCells t v :=
+  releaseWalkOrder SourceCodeK SourcePt String (firstCaseRun env) m (firstCase_premises env m hr)
 
 end Kernel
