@@ -52,7 +52,7 @@ def rowDifferences (n : RowNodes) (code : SourceCodeK) (m : Machine SourcePt) (s
       | some (c, a, node), .ok store evs ctl =>
         let before := rowStoreBefore code m st f
         let accs := RowEvent.accesses evs
-        let want := nodeAccesses c a node.evs
+        let want := nodeAccesses (keyWidths v) c a node.evs
         let names := (accs.filterMap fun x => match x.place.root with
           | .binding _ y => if machineName y && y != tempName "old" 0 then some y else none
           | _ => none).eraseDups
@@ -67,7 +67,7 @@ def rowDifferences (n : RowNodes) (code : SourceCodeK) (m : Machine SourcePt) (s
           (if accessesMatch c.tc v m.store before f.act ctl.pendingDest accs want then [] else ["accessesMatch"]) ++
           (if controlMatches c fn prog nodeOf v a node.evs store f.act ctl then []
             else ["controlMatches"]) ++
-          (if writesMatchSources c before accs a node.evs ctl then [] else ["writesMatchSources"]) ++
+          (if writesMatchSources (keyWidths v) c before accs a node.evs ctl then [] else ["writesMatchSources"]) ++
           (if walk then ["creation walk"] else [])
         let whole := stepRealizes n.cells v prog nodeOf n.answers fn j m.store f.act before (f :: rest)
           (.ok store evs ctl)

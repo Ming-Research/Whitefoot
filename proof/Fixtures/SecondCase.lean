@@ -407,7 +407,7 @@ private def bareWrite := replaceFill [
         (stateAt c secondCaseDerives p).any fun st =>
           let here := st.applyAll before
           let a := binderName "a" [1]
-          let edges := c.arrive { fn := p.fn, pos := p.pos } { fn := p.fn, pos := [4, 0, 1] }
+          let edges := c.arrive { fn := p.fn, pos := p.pos } { fn := p.fn, pos := p.pos, phase := discardPhase }
           info.argumentsFormed here && (callWrites secondCaseStateSetting info here.canon).length == 1 &&
             (callContinuation secondCaseStateSetting here info).rootVer a != here.rootVer a &&
             edges.any fun e => e.writes.any (·.1 == info.writeName 0)
@@ -445,7 +445,7 @@ private def aliasSite : SPt := { fn := "main", pos := [4] }
         let here := st.applyAll before
         let a := binderName "a" [1]
         info.argumentsFormed here && (callContinuation secondCaseStateSetting here info).rootVer a != here.rootVer a &&
-          (c.arrive { fn := "main", pos := [4] } { fn := "main", pos := [5] }).any fun e =>
+          (c.arrive { fn := "main", pos := [4] } { fn := "main", pos := [4], phase := discardPhase }).any fun e =>
             e.writes.any (·.1 == info.writeName 0)
     | _ => false
 -- Keep the argument and continuation intact, removing only the witness
@@ -1074,7 +1074,8 @@ def noAnswerDecision : SecondCaseJudgment := secondCaseChecks secondCaseTree noA
 #guard noAnswerDecision.onlyUnprovedAt [(1, 3, true), (2, 3, false)]
 
 -- (3) Passing the count 5, the call's requirement is not derived, and the
--- rows' run stops at `fill`'s subscript, its fifth offset past the end.
+-- rows' run stops at `fill`'s subscript, its fifth offset past the end, as the
+-- assignment reads the value its target holds.
 #guard match callRejections (secondCaseSymOf secondCaseOverSource) secondCaseDerives with
   | [⟨site, .holds .requirement 0 (.rel (.cmp .le (.lit 64 false 5) (.lit 64 false 4))) none, .semantic⟩] =>
     site == "[1].0 call"
@@ -1089,7 +1090,7 @@ def overMachines : List (Machine SourcePt) :=
       !noneStuck secondCaseOverCode ({} : Env).unordered m &&
       f.point == FirstCaseProbe.sp "fill" [0, 0, 1] &&
       m.store.get? (Place.binding f.act iF) == some (.owned (cU64 4)) &&
-      why == whyWriteUndefined
+      why == "a read of a place that does not exist, holds no value or does not admit it"
     | _, _ => false
   | none => false
 
