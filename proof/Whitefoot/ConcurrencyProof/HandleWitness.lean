@@ -21,7 +21,9 @@ at it (`seen_then`). `HandleOrder.lean` proves the orders on handles from them.
 namespace Kernel
 namespace HandleOrder
 
-open Lineage (Present Reserved Growth chain foundId lookupSelf)
+open Lineage (Present Reserved chain foundId lookupSelf)
+open StrandTrace (inside mem_events)
+open StrandOrder (hb_trans same_hb)
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   {m m' m₀ m₁ n u : Machine P} {src : StepSource} {i j k l : Nat} {d e e' : Event} {a a' : Access}
@@ -29,15 +31,9 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views
 
 /-! ## Events and orders -/
 
-theorem inside {t : Array Event} (h : t[i]? = some e) : i < t.size :=
-  (Array.getElem?_eq_some_iff.mp h).1
-
 theorem mem_trace {t : Array Event} (h : t[i]? = some e) : e ∈ t.toList := by
   rw [← Array.getElem?_toList] at h
   exact List.mem_of_getElem? h
-
-theorem before_trans {t : Array Event} (h : HappensBefore t i j) (g : HappensBefore t j k) :
-    HappensBefore t i k := (happensBeforeStrict t i j k).2 h g
 
 /-- An event that is or happens before another happens before what that one
 does. -/
@@ -45,11 +41,7 @@ theorem _root_.Kernel.AtOrBefore.to {t : Array Event} (h : AtOrBefore t i k) (g 
     HappensBefore t i j := by
   rcases h with rfl | h
   · exact g
-  · exact before_trans h g
-
-theorem before_strand {t : Array Event} (hi : t[i]? = some e) (hj : t[j]? = some e') (lt : i < j)
-    (same : e.strand = e'.strand) : HappensBefore t i j :=
-  (hb_iff_transGen t i j).mpr (.single ((direct_eq_directE hi hj lt).trans (by simp [directE, same])))
+  · exact hb_trans h g
 
 theorem before_longer {t t' : Array Event} (pre : t.toList <+: t'.toList) (h : HappensBefore t i j) :
     HappensBefore t' i j :=
@@ -60,10 +52,6 @@ theorem _root_.Kernel.AtOrBefore.longer {t t' : Array Event} (pre : t.toList <+:
 
 theorem at_longer {t t' : Array Event} (pre : t.toList <+: t'.toList) (h : t[i]? = some e) :
     t'[i]? = some e := (getElem?_of_prefix pre (inside h)).trans h
-
-theorem size_le {t t' : Array Event} (pre : t.toList <+: t'.toList) : t.size ≤ t'.size := by
-  have := pre.length_le
-  simpa using this
 
 theorem use_of_access (h : e.kind = .access a) : e.kind.isUse = true := by rw [h]; rfl
 
@@ -122,12 +110,6 @@ theorem conflict_elim {t : Array Event} (h : conflict t i j = true) (hi : t[i]? 
     | _ => rw [kj] at h; cases h
 
 /-! ## The events of one step -/
-
-theorem mem_events (low : m.trace.size ≤ i) (h : n.trace[i]? = some e) : e ∈ stepEvents m n := by
-  unfold stepEvents
-  apply List.mem_of_getElem? (i := i - m.trace.size)
-  rw [List.getElem?_drop, Nat.add_sub_cancel' low, Array.getElem?_toList]
-  exact h
 
 theorem own_use (step : stepAt c env m₀ src = some m₁) (low : m₀.trace.size ≤ i)
     (hi : m₁.trace[i]? = some e) (use : e.kind.isUse = true) :
@@ -232,55 +214,34 @@ theorem binding_use (sound : SeparationSound J V den) (permitted : PermittedChoi
 
 /-! ## The strands that exist along an execution -/
 
-/-- What a machine keeps of the strands of an earlier one: no strand appears
-under an origin already reserved, and each strand stays a member or a
-context. -/
-structure Kept (u n : Machine P) : Prop where
-  growth : Growth u n
-  member : ∀ t y, u.strand? t = some y → ∃ z, n.strand? t = some z ∧ z.member = y.member
+/-- A step keeps each strand a member or a context. -/
+theorem member_step (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n) :
+    ∀ t y, u.strand? t = some y → ∃ z, n.strand? t = some z ∧ z.member = y.member := by
+  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step
+  intro t y look
+  rcases HeldLive.stepRecords step with ⟨x, X, here, _, next, follows, _⟩ | same
+  · by_cases eq : t = src.concerns
+    · subst eq
+      cases Option.some.inj (look.symm.trans here)
+      exact ⟨X, next, follows.same.member⟩
+    · refine ⟨y, Classical.byContradiction fun changed => ?_, rfl⟩
+      have none := (rel.strands t eq fun same => changed (same.trans look)).1
+      rw [look] at none
+      cases none
+  · refine ⟨y, ?_, rfl⟩
+    unfold Machine.strand? at look ⊢
+    rw [same]
+    exact look
 
-theorem kept_step (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n) :
-    Kept u n := by
-  have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
-  have rel := FrameStep.stepAt_rel inv step
-  constructor
-  · rcases StrandOrigins.moved inv (StrandOrigins.everyone reach) step with rfl | ⟨_, _, look, moved⟩
-    · have look (t : StrandId) : n.strand? t = u.strand? t := by
-        unfold Machine.strand?
-        rw [HeldLive.terminateStrands step]
-      exact ⟨fun y => (rel.grow y).1, fun y => (rel.grow y).2, fun t ⟨y, hy⟩ => ⟨y, (look t).trans hy⟩,
-        fun t _ ⟨y, hy⟩ => ⟨y, (look t).symm.trans hy⟩⟩
-    · exact moved.growth rel look
-  · intro t y look
-    rcases HeldLive.stepRecords step with ⟨x, X, here, _, next, follows, _⟩ | same
-    · by_cases eq : t = src.concerns
-      · subst eq
-        cases Option.some.inj (look.symm.trans here)
-        exact ⟨X, next, follows.same.member⟩
-      · refine ⟨y, Classical.byContradiction fun changed => ?_, rfl⟩
-        have none := (rel.strands t eq fun same => changed (same.trans look)).1
-        rw [look] at none
-        cases none
-    · refine ⟨y, ?_, rfl⟩
-      unfold Machine.strand? at look ⊢
-      rw [same]
-      exact look
-
-theorem kept (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u n) : Kept u n := by
+/-- Each strand stays a member or a context along an execution. -/
+theorem member_kept (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u n) :
+    ∀ t y, u.strand? t = some y → ∃ z, n.strand? t = some z ∧ z.member = y.member := by
   induction path with
-  | refl =>
-    exact ⟨⟨fun _ => Nat.le_refl _, fun _ => Nat.le_refl _, fun _ h => h, fun _ _ h => h⟩,
-      fun _ y look => ⟨y, look, rfl⟩⟩
+  | refl => exact fun _ y look => ⟨y, look, rfl⟩
   | step a b d src first _ ih =>
-    have g := kept_step reach first
-    have more := ih (reach.tail first)
-    refine ⟨⟨fun y => Nat.le_trans (g.growth.numbers y) (more.growth.numbers y),
-      fun y => Nat.le_trans (g.growth.started y) (more.growth.started y),
-      fun t h => more.growth.present t (g.growth.present t h),
-      fun t res h => g.growth.old t res (more.growth.old t (g.growth.reserved res) h)⟩, ?_⟩
     intro t y look
-    obtain ⟨z, hz, one⟩ := g.member t y look
-    obtain ⟨w, hw, two⟩ := more.member t z hz
+    obtain ⟨z, hz, one⟩ := member_step reach first t y look
+    obtain ⟨w, hw, two⟩ := ih (reach.tail first) t z hz
     exact ⟨w, hw, two.trans one⟩
 
 /-- A member of a taken site is a strand that is a member. -/
@@ -294,7 +255,7 @@ theorem taken_member (reach : Reaches c env (Machine.start c) m) :
   · intro a b src before ih step y k mem taken
     by_cases old : (y, k) ∈ a.members
     · obtain ⟨st, look, is⟩ := ih y k old taken
-      obtain ⟨z, hz, same⟩ := (kept_step before step).member y st look
+      obtain ⟨z, hz, same⟩ := member_step before step y st look
       exact ⟨z, hz, same.trans is⟩
     · obtain ⟨st, look, is, _⟩ := Birth.bornFrame before step mem old taken
       exact ⟨st, look, is⟩
@@ -319,12 +280,12 @@ theorem statement_alone (t : Turn c env J V den m m' src) (reach : Reaches c env
   have sound := state.get look
   have origin : m₀.originOf s = st.origin := by simp [Machine.originOf, look]
   rw [origin] at under
-  have grown := kept reach (path.tail t.step)
+  have after := path.tail t.step
   obtain ⟨z, hz, is⟩ := taken_member t.next y key mem taken
-  have here : Present m₀ y := grown.growth.old y (sound.owner.used.above under) ⟨z, hz⟩
+  have here : Present m₀ y := (StrandTrace.growth reach after).old y (sound.owner.used.above under) ⟨z, hz⟩
   obtain ⟨x, hx, no⟩ := state.contexts st (lookupSelf look) (sound.atomic _ _ _ _ mode).1 y here
     (sound.owner.longest y here under)
-  obtain ⟨w, hw, same⟩ := grown.member y x hx
+  obtain ⟨w, hw, same⟩ := member_kept reach after y x hx
   cases Option.some.inj (hz.symm.trans hw)
   rw [is, no] at same
   cases same
@@ -342,7 +303,7 @@ theorem guard_then (t : Turn c env J V den m m' src) {act : ActId}
   refine (before.longer t.pre).to ?_
   obtain ⟨sk, ok⟩ := own_use on.step low hk use
   have path : Reaches c env m₀ m := .step _ _ _ _ on.step on.after
-  have grown := kept on.before (path.tail t.step)
+  have after := path.tail t.step
   have inv := FrameStep.inv_reaches on.before (FrameStep.inv_start c)
   have every := StrandOrigins.everyone on.before s st look
   have owner := every.origin inv look
@@ -361,8 +322,8 @@ theorem guard_then (t : Turn c env J V den m m' src) {act : ActId}
     obtain ⟨z, hz, no⟩ := context
     -- A context that is there later was there already if its id is reserved.
     have back (res : Reserved m₀ x) : IsContext m₀ x := by
-      obtain ⟨y, hy⟩ := grown.growth.old x res ⟨z, hz⟩
-      obtain ⟨w, hw, same⟩ := grown.member x y hy
+      obtain ⟨y, hy⟩ := (StrandTrace.growth on.before after).old x res ⟨z, hz⟩
+      obtain ⟨w, hw, same⟩ := member_kept on.before after x y hy
       cases Option.some.inj (hz.symm.trans hw)
       exact ⟨y, hy, same.symm.trans no⟩
     have strand : x <+: s ↔ x <+: f.origin := by
@@ -421,7 +382,7 @@ theorem access_then (uses : StatementUsesOrdered)
   have one : d.strand = e.strand :=
     (own_use on.step lowk hk use).1.trans (own_use on.step low hl (use_of_access kl)).1.symm
   by_cases same : e.strand = e'.strand
-  · exact before_strand hk' hj kj' (one.trans same)
+  · exact same_hb kj' hk' hj (one.trans same)
   · have clash : conflict m'.trace l j = true :=
       conflict_of hl' hj kl kj same (overlaps_of_covers covers over) (writes a is)
     have root := covers_root covers
