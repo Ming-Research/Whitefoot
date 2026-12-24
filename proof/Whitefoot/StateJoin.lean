@@ -6,17 +6,17 @@ import Whitefoot.StateSources
 A join leaves out each input at whose end the basis decides `1 <= 0`, keeps
 a root's version where every remaining input passes it, and gives every
 other root a joined version; each input's own facts stay under that input's
-literal. The join records bounds as facts with no condition, each the
-greatest of the remaining inputs' suprema of a candidate form, which the
-theory step gives (`StateSetting.theorySup`, part L9), where it is below
-what the type ranges of the form's values give the form. A state form whose
-margin is at most 0 it carries instead, and records at its constant plus
-its margin where the form names only joined values. A carried form is no
-fact: it stays with the state, and a later join whose fork the carrying join
-dominates reads it as a state form. A loop's header gives
-each root one header version for every iteration, adds the counted binder's
-facts and, once the base batch is derived, the loop's invariants; no fact of
-a next-header input enters it.
+literal. The join records bounds as facts, a payload's under its holder's
+variant and every other with no condition, each the greatest of the
+remaining inputs' suprema of a candidate form, which the theory step gives
+(`StateSetting.theorySup`, part L9), where it is below what the type ranges
+of the form's values give the form. A state form whose margin is at most 0
+it carries instead, and records at its constant plus its margin where the
+form names only joined values. A carried form is no fact: it stays with the
+state, and a later join whose fork the carrying join dominates reads it as a
+state form. A loop's header gives each root one header version for every
+iteration, adds the counted binder's facts and, once the base batch is
+derived, the loop's invariants; no fact of a next-header input enters it.
 -/
 
 namespace Kernel
@@ -67,6 +67,10 @@ def renameAtom (m : List (String × Term)) : Term → Term
 /-- The form with each atom that is a name the list maps replaced. -/
 def rename (m : List (String × Term)) (l : Lin) : Lin :=
   { l with terms := l.terms.map fun (t, c) => (renameAtom m t, c) }
+
+/-- The form with a function applied to each atom. -/
+def mapAtoms (g : Term → Term) (l : Lin) : Lin :=
+  { l with terms := l.terms.map fun p => (g p.1, p.2) }
 
 end Lin
 
@@ -388,7 +392,7 @@ def intervalForms (bs : List Bounded) : List Form :=
   bs.flatMap fun b =>
     [{ F := { terms := [(.name b.v, 1)] }, state := false }, { F := { terms := [(.name b.v, -1)] }, state := false }]
 
--- spec STATE-4 4afec7dd0c340f4f
+-- spec STATE-4 4afeb2dd0c33eba0
 /-- The arm forms: each comparison other than a disequality that a fact
 which a remaining input holds and the state at the fork does not hold states
 over values that all exist at the fork, the bounds of a join nested in that
@@ -403,7 +407,7 @@ def armForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State 
         else []
       | _ => []
 
--- spec STATE-4 04d72cf4449d7d6d
+-- spec STATE-4 60b0e5250d981fd1
 -- spec STATE-4 e533228f4eb94852
 /-- The candidate forms, each once: a form that is a state form and also a
 transition, interval or arm form is a state form, and a state form that
@@ -431,7 +435,7 @@ def rangeRels (σ : StateSetting) (st : State σ) (names : List String) : List R
         | _ => none
     | none => []
 
--- spec STATE-4 04d72cf4449d7d6d
+-- spec STATE-4 60b0e5250d981fd1
 /-- An input's supremum of a form: the least integer `c` for which the theory
 step finds `F >= c + 1` contradictory with the input's facts connected to
 `F`, the carried forms the form comes from among them, and the ranges of the
@@ -464,7 +468,7 @@ def rangeTop (σ : StateSetting) (st : State σ) (F : Lin) : Option Int :=
       | .name x => ((st.tyOf x).bind σ.range).map fun (lo, hi) => top + c * (if c > 0 then hi else lo)
       | _ => none) (some F.k)
 
--- spec STATE-4 04d72cf4449d7d6d
+-- spec STATE-4 60b0e5250d981fd1
 -- spec STATE-4 e533228f4eb94852
 /-- The bound a join records of a form at `c`: `c`, where it is below the
 greatest value the ranges of the types of the form's values give the
@@ -491,8 +495,8 @@ def margin (bs : List Bounded) (recorded : Lin → Option Int) (f : Form) : Opti
           if c > 0 then { terms := [(.name b.v, 1), (.name x, -1)] } else { terms := [(.name x, 1), (.name b.v, -1)] }
         acc.bind fun m => (recorded moved).map (m + ·)) (some 0)
 
--- spec STATE-4 1e8d68e3d0b01f5f
--- spec STATE-4 04d72cf4449d7d6d
+-- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 60b0e5250d981fd1
 -- spec STATE-4 e533228f4eb94852
 -- spec STATE-2 2217806ccd090fbe
 /-- The bounds a join records, as facts with no condition, and the forms it
@@ -629,10 +633,12 @@ def bindingPlace {σ : StateSetting} (j : String) (fork : State σ) (remaining :
     else (acc.1, acc.2.1, acc.2.2 ++ x0.toList)
   else acc
 
-/-- Each measure some remaining input reads of a read of a root's version,
-with the path of that read. -/
-def measuredPlaces {σ : StateSetting} (remaining : List (Nat × State σ)) (r : String) : List (SPath × String) :=
-  (remaining.flatMap fun (_, s) => ((s.rootVer r).map s.measuresOfVer).getD []).eraseDups
+/-- Each measure some remaining input reads of a read of a root's version of
+a type, with the path of that read, of those a join bounds. -/
+def measuredPlaces {σ : StateSetting} (remaining : List (Nat × State σ)) (r : String) (ty : σ.Ty) :
+    List (SPath × String) :=
+  ((remaining.flatMap fun (_, s) => ((s.rootVer r).map s.measuresOfVer).getD []).filter fun pm =>
+    σ.boundsPart ty pm.1 (some pm.2)).eraseDups
 
 /-- The value of a measured place at the end of each remaining input that
 has one and holds its type's facts with no condition. -/
@@ -662,16 +668,16 @@ def joinPlace {σ : StateSetting} (j : String) (fork : State σ) (remaining : Li
     (acc : JoinPlaced σ) (rv : String × String) : JoinPlaced σ :=
   match acc.1.tyOf rv.2 with
   | some ty =>
-    (measuredPlaces remaining rv.1).foldl (measurePlace j fork remaining rv.1)
+    (measuredPlaces remaining rv.1 ty).foldl (measurePlace j fork remaining rv.1)
       (bindingPlace j fork remaining acc rv.1 ty)
   | none => acc
 
--- spec STATE-4 1e8d68e3d0b01f5f
+-- spec STATE-4 5260c867e79e3c33
 /-- The places the join bounds, with their joined values: each binding whose
 value is an integer or a truth value and whose remaining inputs pass
 different versions, and each measure that some remaining input reads of the
 read of a joined root's version along a path, the whole value among them,
-whatever the root's type. Where every remaining input has at its end a value
+whatever the root's type, of those `boundsPart` admits. Where every remaining input has at its end a value
 of the place whose type's facts it holds with no condition (`readPlain`),
 the join makes the place's joined value, the read of the joined version or
 the measure of its read along the path; where some has none, it makes none,
@@ -686,10 +692,10 @@ def joinPlaces {σ : StateSetting} (j : String) (fork : State σ) (remaining : L
   joined.foldl (joinPlace j fork remaining) (st, [], [])
 
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-4 1e8d68e3d0b01f5f
+-- spec STATE-4 5260c867e79e3c33
 -- spec STATE-4 e533228f4eb94852
-/-- The state at a join `j`, any point other than a loop header that two or
-more edges reach, from the state where its inputs fork and each input's
+/-- The state at a join `j` before it bounds the parts of its joined values
+(`join`), from the state where its inputs fork and each input's
 state at its end. The inputs that remain (`joinRemaining`) give what they
 share as it is and the rest under each input's literal (`joinBase`), so that
 a valuation takes one of them, and none where every input is left out. A
@@ -699,7 +705,7 @@ inputs differ then get their joined values (`joinPlaces`), over which the
 join records its bounds and carries its forms (`joinBounds`). A join splits
 no case, and its joined versions are opened only by the one derivation,
 which probes them. -/
-def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) : State σ :=
+def joinWhole (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) : State σ :=
   match liveInputs σ inputs with
   | [] => fork
   | (_, first) :: _ =>
@@ -708,6 +714,366 @@ def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Stat
     let placed := joinPlaces j fork remaining joined
       (joinVersions j inputs joined (joinBase j fork inputs remaining (liveInputs σ inputs) first))
     if remaining.isEmpty then placed.1 else joinBounds σ j fork remaining placed.2.1 placed.2.2 placed.1
+
+/-! ## The parts of a joined value -/
+
+/-- The value a term is a part of, where the term is that value or a
+selection of its fields and payloads, or a measure of one. -/
+def Term.partOf : Term → Option String
+  | .name x => some x
+  | .field t _ => t.partOf
+  | .payload t _ _ => t.partOf
+  | .measure t _ => t.partOf
+  | _ => none
+
+/-- The path a term takes from the value it is a part of, and the measure at
+its end. -/
+def Term.partPath : Term → SPath × Option String
+  | .field t f => ((t.partPath).1 ++ [.field f], none)
+  | .payload t v f => ((t.partPath).1 ++ [.payload v f], none)
+  | .measure t m => ((t.partPath).1, some m)
+  | _ => ([], none)
+
+/-- A part as the same part of another value. -/
+def Term.reroot (y : String) : Term → Term
+  | .name _ => .name y
+  | .field t f => .field (t.reroot y) f
+  | .payload t v f => .payload (t.reroot y) v f
+  | .measure t m => .measure (t.reroot y) m
+  | t => t
+
+/-- The enum value and the variant whose payload a part of a value is in, none
+for a part in no payload. A part of a payload that is in a payload has none
+of the two answers, nor has one whose holder is no value a name names, since
+a bound's route names its value. -/
+def Term.holder? : Term → Option (Option (String × String))
+  | .name _ => some none
+  | .field t _ => t.holder?
+  | .measure t _ => t.holder?
+  | .payload (.name x) v _ => some (some (x, v))
+  | _ => none
+
+/-- A part of a joined value that a node names: the read of a version along a
+path, or a measure of that read. -/
+abbrev PartKey := SPath × Option String
+
+/-- Whether a path takes fields alone. -/
+def SPath.fieldsOnly (p : SPath) : Bool :=
+  p.subscripts.isEmpty && p.all fun
+    | .field _ => true
+    | _ => false
+
+namespace State
+
+variable {σ : StateSetting}
+
+/-- The parts of a version that a state's nodes name: its whole value, its
+reads along fields, and the measures of each. -/
+def partsOfVer (st : State σ) (ver : String) : List PartKey :=
+  ([], none) :: (st.nodes.filterMap (fun n =>
+    match n.kind with
+    | .val (.read u p) => if u == ver && !p.isEmpty && p.fieldsOnly then some (p, none) else none
+    | _ => none) ++
+    (st.measuresOfVer ver).filterMap fun (p, m) => if p.fieldsOnly then some (p, some m) else none)
+
+/-- The value a state names that is a part of a version. -/
+def partAt? (st : State σ) (ver : String) : PartKey → Option String
+  | (p, none) =>
+    if p.isEmpty then st.valueOf ver
+    else (st.nodes.find? fun n =>
+      match n.kind with
+      | .val (.read u q) => u == ver && q == p
+      | _ => false).map (·.name)
+  | (p, some m) => st.measureAt? ver p m
+
+/-- Whether a value is made by a join: a read of a joined version, or a
+measure of one. -/
+def joinMade (st : State σ) (x : String) : Bool :=
+  let read := fun y =>
+    match st.node? y with
+    | some ⟨_, .val (.read u _), _⟩ =>
+      match st.node? u with
+      | some ⟨_, .ver (.joined _ _), _⟩ => true
+      | _ => false
+    | _ => false
+  read x ||
+    match st.node? x with
+    | some ⟨_, .val (.measure y _), _⟩ => read y
+    | _ => false
+
+-- spec STATE-4 b7bbd941d7e6f331
+/-- Whether a value may hold a variant: a value built as another variant does
+not, nor does one that a fact of the state with no condition selects as
+another. A value a join made may hold every variant here, so an input that
+STATE-4 leaves out for such a value is kept, and its bound is no lower. -/
+def mayHold (st : State σ) (x variant : String) : Bool :=
+  !(st.facts.any fun f => f.plain &&
+    match f.stated with
+    | .rel (.isV (.name y) false w) => y == x && w != variant
+    | _ => false) &&
+  match st.node? x with
+  | some ⟨_, .val (.construct tag _), ty⟩ =>
+    !st.readPlain x || (match σ.variants ty with
+      | some vs => indexIn variant vs == some tag
+      | none => true)
+  | _ => true
+
+end State
+
+/-- A candidate form over the parts of a joined value, with the enum value
+and the variant that the bound of a payload's part is under. -/
+structure PartForm where
+  F : Lin
+  route : Option (String × String)
+
+/-- A joined version of a state with the version each input passes and its
+type. -/
+abbrev JoinedVer (σ : StateSetting) := String × List String × σ.Ty
+
+/-- The joined versions a join made that some root has. -/
+def joinedVers {σ : StateSetting} (j : String) (st : State σ) : List (JoinedVer σ) :=
+  st.roots.filterMap fun (_, ver) =>
+    match st.node? ver with
+    | some ⟨_, .ver (.joined j' ins), ty⟩ => if j' == j then some (ver, ins, ty) else none
+    | _ => none
+
+/-- One part of a joined version placed: the value the state names, or a new
+read of the version where the part is none. -/
+def placePart {σ : StateSetting} (ver : String) (acc : State σ × List (PartKey × String)) (k : PartKey) :
+    State σ × List (PartKey × String) :=
+  if k.1.subscripts.isEmpty then
+    match acc.1.partAt? ver k with
+    | some v => (acc.1, acc.2 ++ [(k, v)])
+    | none =>
+      match k.2, (acc.1.tyOf ver).bind fun ty => pathTy σ ty k.1 with
+      | none, some t =>
+        let x := acc.1.unused (ver ++ SPath.key k.1 ++ " part")
+        if acc.1.fresh x && acc.1.isVer ver then
+          (acc.1.addNode x (.val (.read ver k.1)) t, acc.2 ++ [(k, x)])
+        else acc
+      | _, _ => acc
+  else acc
+
+/-- The values an input passes for the placed parts of a joined version,
+each with the joined one. -/
+def partEnds {σ : StateSetting} (T st : State σ) (ins : List String) (ty : σ.Ty) (i : Nat)
+    (placed : List (PartKey × String)) : List (String × String) :=
+  match ins[i]? with
+  | some u =>
+    if (st.tyOf u).any (σ.sameTy ty) then
+      placed.filterMap fun (k, v) => (st.partAt? u k).bind fun e =>
+        match st.tyOf e, T.tyOf v with
+        | some a, some b => if σ.sameTy a b then some (e, v) else none
+        | _, _ => none
+    else []
+  | none => []
+
+/-- The input's part in place of a joined one, a literal as the constant it
+is. -/
+def partPassed {σ : StateSetting} (st : State σ) (ends : List (String × String)) (t : Term) : Term :=
+  match t.partOf.bind fun v => ends.find? (·.2 == v) with
+  | some (e, _) =>
+    match t with
+    | .name _ => if st.readPlain e then st.termOf e else .name e
+    | _ => t.reroot e
+  | none => t
+
+-- spec STATE-4 02650aa28078f218
+/-- What stands for another part's value in a pair form of a part under
+`route`: the first part in order that the input passes the value for, among
+those in no payload and those in the payload `route` names, of the parts the
+join bounds (`bounds`). -/
+def pairAtom (bounds : Term → Bool) (ends : List (String × String)) (route : Option (String × String)) (q : Term) :
+    Option Term :=
+  ends.findSome? fun p =>
+    if q.partOf == some p.1 && bounds (q.reroot p.2) then
+      match (q.reroot p.2).holder? with
+      | some h => if h.isNone || h == route then some (q.reroot p.2) else none
+      | none => none
+    else none
+
+-- spec STATE-4 000c3045234971bf
+-- spec STATE-4 02650aa28078f218
+/-- The relative and the pair form that one comparison an input states gives
+the part `t`, whose value there the comparison names with the coefficient `c`
+beside the atoms `others`. The relative form keeps the others, each a value
+that exists at the fork and that no join made (`existing`); the pair form
+has the part that passes it in place of at least one of them. -/
+def relatedForms (bounds : Term → Bool) (ends : List (String × String)) (existing : Term → Bool)
+    (route : Option (String × String)) (t : Term) (c : Int) (others : List (Term × Int)) : List PartForm :=
+  if (c == 1 || c == -1) && !others.isEmpty then
+    let paired := others.map fun q => (pairAtom bounds ends route q.1, q)
+    (if others.all fun q => existing q.1 then [{ F := { terms := (t, c) :: others }, route }] else []) ++
+      if (paired.any fun s => s.1.isSome) && paired.all fun s => s.1.isSome || existing s.2.1 then
+        [{ F := { terms := (t, c) :: paired.map fun s => (s.1.getD s.2.1, s.2.2) }, route }]
+      else []
+  else []
+
+-- spec STATE-4 26ca069a9c398377
+-- spec STATE-4 98713d0603ac465f
+/-- The forms an input gives the parts of a joined value, from each fact it
+states with no condition, and for a part in a payload also from those it
+states of the value it passes for the holder under the part's variant: `v`
+and `-v` for each part the fact names, and the relative and the pair forms
+of each comparison the fact states (`relatedForms`). Where an input passes
+one value for several parts, each of them gets its forms. A part no fact of
+any input names has its type's range alone, which records nothing. A measure
+that `joinBounds` bounds (`whole`) has its interval forms there. The state
+gives a construction's field a read of its own, so a fact of the value the
+field was built of names no part. No part past those the join bounds
+(`bounds`) has a form or stands in one. -/
+def partForms (σ : StateSetting) (fork st : State σ) (bounds : Term → Bool) (ends : List (String × String))
+    (whole : List String) : List PartForm :=
+  let existing := fun (q : Term) => q.names.all fun x =>
+    (fork.has x && !fork.joinMade x) || ((σ.constant x).isSome && !fork.has x)
+  (st.facts.filter (·.cond.isEmpty)).flatMap fun f =>
+    match f.stated with
+    | .rel r =>
+      (r.asBounds σ.toRelSetting).flatMap fun l => l.terms.flatMap fun p => ends.flatMap fun s =>
+        if p.1.partOf == some s.1 && bounds (p.1.reroot s.2) then
+          match p.1.holder?, (p.1.reroot s.2).holder? with
+          | some passed, some route =>
+            if f.route.isNone || f.route == passed then
+              let t := p.1.reroot s.2
+              (if whole.any fun v => t.beq (.name v) then []
+                else [{ F := { terms := [(t, 1)] }, route }, { F := { terms := [(t, -1)] }, route }]) ++
+                relatedForms bounds ends existing route t p.2 (l.terms.filter fun q => !q.1.beq p.1)
+            else []
+          | _, _ => []
+        else []
+    | _ => []
+
+/-- The forms, each once. -/
+def oncePart (fs : List PartForm) : List PartForm :=
+  fs.foldl (fun acc f => if acc.any fun g => g.route == f.route && g.F.sameAtoms f.F then acc else acc ++ [f]) []
+
+-- spec STATE-4 b7bbd941d7e6f331
+/-- Whether an input is one that a form is bounded over: every input for a
+form of parts outside a payload, and for a payload's the inputs whose value
+of the holder may hold the variant. -/
+def partInput {σ : StateSetting} (st : State σ) (ends : List (String × String)) (f : PartForm) : Bool :=
+  f.route.all fun (v, variant) => (ends.find? (·.2 == v)).all fun (e, _) => st.mayHold e variant
+
+-- spec STATE-4 60b0e5250d981fd1
+-- spec STATE-4 b7bbd941d7e6f331
+/-- An input's supremum of a form over parts, as `inputSup` gives one, among
+its facts those it states of its value of the holder where that value holds
+the variant. It has none where it has no value for a part the form names. A
+selection from a value is no value a name names, and gets no range of its
+type here, so the supremum is never below the rule's. -/
+def partSup (σ : StateSetting) (st : State σ) (ends : List (String × String)) (f : PartForm) : Option Int :=
+  if f.F.terms.all fun p =>
+      (p.1.partOf.bind fun v => ends.find? (·.2 == v)).isSome ||
+        p.1.names.all (fun y => st.isVal y || ((σ.constant y).isSome && !st.has y)) then
+    let Fi := (Lin.mapAtoms (partPassed st ends) f.F).toTerm
+    let route := f.route.bind fun (v, variant) => (ends.find? (·.2 == v)).map fun p => (p.1, variant)
+    let rels := fun (keep : Fact → Bool) =>
+      (st.facts.filter fun g => g.cond.isEmpty && (g.route.isNone || g.route == route) && keep g).filterMap fun g =>
+        match g.stated with
+        | .rel r => some r
+        | _ => none
+    let near := connected (rels fun g => g.source != FactSource.join)
+      (rels fun g => g.source == FactSource.join) Fi.names
+    σ.theorySup (near.2 ++ rangeRels σ st (near.1.filter st.isVal)) Fi
+  else none
+
+/-- The greatest value the ranges of the types of a form's parts and values
+give the form. -/
+def partTop (σ : StateSetting) (st : State σ) (F : Lin) : Option Int :=
+  F.terms.foldl (fun (acc : Option Int) p =>
+    acc.bind fun top => ((typeOf σ.toRelSetting st.tyOf p.1).bind σ.range).map fun (lo, hi) =>
+      top + p.2 * (if p.2 > 0 then hi else lo)) (some F.k)
+
+-- spec STATE-4 60b0e5250d981fd1
+/-- The bound a join records of a form over parts: the greatest of the
+suprema of the inputs it is bounded over, where each of them has one and it
+is below what the ranges of the types give the form. -/
+def partBound (σ : StateSetting) (T : State σ) (inputs : List (State σ × List (String × String))) (f : PartForm) :
+    Option Int :=
+  match ((inputs.filter fun s => partInput s.1 s.2 f).map fun s => partSup σ s.1 s.2 f).mapM id with
+  | some (c :: cs) =>
+    let c := cs.foldl max c
+    match partTop σ T f.F with
+    | some top => if c < top then some c else none
+    | none => some c
+  | _ => none
+
+/-- The place of each step of a path among its type's fields as declared. -/
+def partRank (σ : StateSetting) : σ.Ty → SPath → List Nat
+  | ty, .field f :: rest =>
+    match σ.field ty f with
+    | some (i, t) => i :: partRank σ t rest
+    | none => []
+  | _, _ => []
+
+/-- Whether one list of numbers is at or before another, step by step. -/
+def rankLe : List Nat → List Nat → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: as, b :: bs => decide (a < b) || (a == b && rankLe as bs)
+
+-- spec STATE-4 26ca069a9c398377
+/-- A part put in its place in the order of the parts, which is that of their
+paths. No two measures are one value, so the order between them decides
+nothing. -/
+def insertPart (σ : StateSetting) (ty : σ.Ty) (k : PartKey) : List PartKey → List PartKey
+  | [] => [k]
+  | k' :: ks =>
+    if rankLe (partRank σ ty k.1) (partRank σ ty k'.1) then k :: k' :: ks else k' :: insertPart σ ty k ks
+
+/-- The parts of a joined version that some input's nodes name, of those the
+join bounds, in order and placed. -/
+def verPlaced {σ : StateSetting} (remaining : List (Nat × State σ)) (st : State σ) (ver : JoinedVer σ) :
+    State σ × List (PartKey × String) :=
+  ((((remaining.flatMap fun p => (ver.2.1[p.1]?.map p.2.partsOfVer).getD []).filter fun k =>
+      σ.boundsPart ver.2.2 k.1 k.2).eraseDups).foldr
+    (insertPart σ ver.2.2) []).foldl (placePart ver.1) (st, [])
+
+/-- The inputs, each with the values it passes for the placed parts. -/
+def verInputs {σ : StateSetting} (remaining : List (Nat × State σ)) (ver : JoinedVer σ)
+    (placed : State σ × List (PartKey × String)) : List (State σ × List (String × String)) :=
+  remaining.map fun p => (p.2, partEnds placed.1 p.2 ver.2.1 ver.2.2 p.1 placed.2)
+
+/-- Whether a join bounds the part a term reads of the value of a placed part
+of a joined version. -/
+def placedBounds {σ : StateSetting} (ver : JoinedVer σ) (placed : List (PartKey × String)) (t : Term) : Bool :=
+  (t.partOf.bind fun v => placed.find? (·.2 == v)).any fun k =>
+    σ.boundsPart ver.2.2 (k.1.1 ++ t.partPath.1) (k.1.2.orElse fun _ => t.partPath.2)
+
+-- spec STATE-4 60b0e5250d981fd1
+/-- The bounds of the parts of a joined version. An integer binding is no part
+of a value, and has its forms in `joinForms` alone. -/
+def verBounds (σ : StateSetting) (fork : State σ) (remaining : List (Nat × State σ)) (ver : JoinedVer σ)
+    (placed : State σ × List (PartKey × String)) : List (PartForm × Int) :=
+  let whole := placed.2.filterMap fun p => if p.1.2.isSome then some p.2 else none
+  let inputs := verInputs remaining ver placed
+  (if σ.isInteger ver.2.2 then []
+    else oncePart (inputs.flatMap fun s => partForms σ fork s.1 (placedBounds ver placed.2) s.2 whole)).filterMap fun f =>
+    (partBound σ placed.1 inputs f).map fun c => (f, c)
+
+/-- The state with one bound of a part. -/
+def addPart {σ : StateSetting} (ver : String) (st : State σ) (b : (PartForm × Int) × Nat) : State σ :=
+  st.addRead s!"{ver} parts {b.2}" [] (.rel (.cmp .le b.1.1.F.toTerm (.lit 128 true b.1.2))) .join b.1.1.route
+
+-- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 60b0e5250d981fd1
+/-- The state with the bounds of the parts of one joined version, a payload's
+under the variant that has it. Where there are none the parts are not
+read. -/
+def verParts (σ : StateSetting) (fork : State σ) (remaining : List (Nat × State σ)) (st : State σ)
+    (ver : JoinedVer σ) : State σ :=
+  if (verBounds σ fork remaining ver (verPlaced remaining st ver)).isEmpty then st
+  else (verBounds σ fork remaining ver (verPlaced remaining st ver)).zipIdx.foldl (addPart ver.1)
+    (verPlaced remaining st ver).1
+
+-- spec STATE-4 73dcbbad95f56c9a
+-- spec STATE-4 5260c867e79e3c33
+/-- The state at a join `j`, any point other than a loop header that two or
+more edges reach: the joined versions and values with their bounds
+(`joinWhole`), and then the bounds of the parts of the joined values. -/
+def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) : State σ :=
+  (joinedVers j (joinWhole σ j fork inputs)).foldl (verParts σ fork (joinRemaining σ inputs))
+    (joinWhole σ j fork inputs)
 
 /-- Whether two relations are written identically. -/
 def Rel.same : Rel → Rel → Bool

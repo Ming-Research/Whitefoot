@@ -16111,7 +16111,7 @@ its site and its text. `stopSites` gives each with its rules, and
 | group | reasons and sites | state |
 |---|---|---|
 | rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, open, #1893 |
-| handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, open, #1894 |
+| handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
 | releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, open, #1895 |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
 | unadmitted | the five reasons of a close; the release work of a tail control; an undefined write of a host call, an input or a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
@@ -16133,14 +16133,39 @@ tail control, #1890 for overlapped members.
 - An induction of its own for the argument temporaries. It repeats the case
   split over the machine's steps.
 
+**The handles (#1894).** `handleStopsExcluded`
+(`proof/Whitefoot/OwnProofs/HandleStops.lean`) takes the count of the machine
+before the step, `StrandCount.Count`, which `CountSteps.counted` gives of every
+machine a realized run reaches. Its `balance` equates an object's count with
+the handles that the store, the strands' results and the open atomic
+statements hold, and reads zero for an object that does not exist, so one
+inequality excludes both an object with no handle left and no object.
+`HandlesCountedIn` speaks of live objects alone and would need a separate proof
+that the object is there.
+
+- A release walks the handles of the value its place holds. The place's value
+  and the walk are related by what the strand's queue keeps, for a binding by
+  the type of the exit or the start, for a state by its creation. The store
+  holds those handles before the release, so each end meets a count that is
+  not zero.
+- A further handle reads its handle through a place of the store after the
+  row (`controlMatches`), so the store holds one.
+- A strand that completes an atomic statement holds that one object, which
+  counts as a handle.
+
+The statement takes `RowsKeepHandles`, `ExitsWalkTheirType` and
+`StartsWalkTheirType`, which the count needs and each of which a code of
+`proof/Fixtures/OwnershipStopsTesting.lean` shows necessary. It takes no
+`RowsAttemptTheirNode`: each step of the group is the control of a completed
+row or a release the strand owes, so no stuck row is read. The composition from
+the two groups still open is `ownershipStepsProgress_of_open`.
+
 **What the open groups start from** (routes read, not tried).
 
 - #1893: an induction over a row's accesses that restates the lemmas under
   `boundary_sound` for a row not yet at its end. The first case to try is a row
   of two events whose second access follows a write. Transfers have a case of
   their own past the first access.
-- #1894: `HandlesCountedIn`, `CreationsWalkTheirType`, `SharedStates` and
-  `StateRootsHeld`.
 - #1895: `ReleaseFixedPerEdge`, `DistinctReleases`, `OccupiedReleases`,
   `Realized.OwnersReleasedAtRows`, `resultsLandDead` and `FramesAgree`. After a
   discarded result, the return's own check leaves no release work in the

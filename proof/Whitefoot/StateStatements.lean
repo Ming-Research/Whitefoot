@@ -146,7 +146,9 @@ carried forms, its own carried forms hold and the stores hold each named
 const at its folded value, by which a form's coefficients are computed
 [REL-2]: the theory step's supremum of a bounded form bounds it in every
 remaining input, and a state form whose margin is at most 0 is bounded by the fact or carried form it comes from
-and the bounds the join records of its places' moves. The bounds this join
+and the bounds the join records of its places' moves. A bound of a payload's
+part holds where the joined value holds the variant that has the payload,
+the bound's route. The bounds this join
 records are its facts of the join's source that no input holds, since no
 input holds a fact of a name the join gives a bound (`joinFormed`). -/
 def JoinBoundsHold : Prop :=
@@ -159,6 +161,8 @@ def JoinBoundsHold : Prop :=
     basisContradictory σ st = false →
     (∀ fact ∈ (join σ j fork inputs).facts, fact.source = .join →
       (∀ s ∈ inputs, s.facts.all (·.id != fact.id) = true) →
+      fact.Selected
+        (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history) →
       Holds σ.toRelSetting
         (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history)
         fact.stated) ∧

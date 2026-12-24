@@ -147,7 +147,10 @@ def secondCaseStateSetting : StateSetting :=
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := ObligationProblem.contra secondCaseRelSetting
-    theorySup := ObligationProblem.sup secondCaseRelSetting }
+    theorySup := ObligationProblem.sup secondCaseRelSetting
+    -- No type of the program has a field, a payload field or a `Box`'s content.
+    partSteps := fun _ => []
+    partDepth := 0 }
 
 /-- The one derivation, of the program's states. -/
 def secondCaseDerives : State secondCaseStateSetting → Obligation → Bool :=

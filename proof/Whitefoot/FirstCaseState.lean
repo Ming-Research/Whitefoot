@@ -133,7 +133,10 @@ def firstCaseStateSetting : StateSetting :=
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := ObligationProblem.contra firstCaseRelSetting
-    theorySup := ObligationProblem.sup firstCaseRelSetting }
+    theorySup := ObligationProblem.sup firstCaseRelSetting
+    -- No type of the first case has a field, a payload field or a `Box`'s content.
+    partSteps := fun _ => []
+    partDepth := 0 }
 
 /-- The integer a term of a state is where it is a constant: a literal, a
 value that is one, or a name the source reads, or a root, whose version

@@ -130,7 +130,10 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := ObligationProblem.contra (fragmentSettingOf d)
-    theorySup := ObligationProblem.sup (fragmentSettingOf d) }
+    theorySup := ObligationProblem.sup (fragmentSettingOf d)
+    partSteps := d.partSteps
+    -- The nesting `srcTyped` admits.
+    partDepth := 16 }
 
 /-- The setting of the fragment's cases. -/
 abbrev sourceStateSetting : StateSetting := sourceStateSettingOf {}
