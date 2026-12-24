@@ -511,8 +511,8 @@ theorem grows_of_eq {base st st' : St} (h : Grows base st) (h1 : st'.reads = st.
 `s` grows from. -/
 theorem grows_mk {base s : St} (h : Grows base s) (next : Atom) (facts insts : List Impl)
     (defs : List Def) (choices : List Choice) (seen : List Atom)
-    (formed : List (Nat × List Affine)) :
-    Grows base ⟨s.reads, next, s.lits, s.bounds, facts, insts, defs, choices, seen, formed⟩ :=
+    (formed : List (Nat × List Affine)) (below : List (Nat × Impl × List Step)) :
+    Grows base ⟨s.reads, next, s.lits, s.bounds, facts, insts, defs, choices, seen, formed, below⟩ :=
   grows_of_eq h rfl rfl rfl
 
 theorem register_grows {base st : St} (h : Grows base st) (ver : Nat) (path : List Step) :
@@ -708,7 +708,7 @@ theorem elaborate_grows (p : Problem) (u : Use) : Grows (St.init p u).1 (elabora
       (fun r => (implAtoms ((inst1 ++ below1).map (·.2))).contains r.atom))
     with ⟨st4b, x⟩
   have g4b : Grows st0 st4b := belowRound_grows_eq h4b g4
-  try dsimp only
+  simp only [h4, h4b]
   exact openAll_grows' p g4b
 
 /-! ## Settling only adds literals -/

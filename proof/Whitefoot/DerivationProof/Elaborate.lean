@@ -2958,7 +2958,7 @@ theorem elaborate_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (
     (fun r hr a ha => Nat.lt_of_lt_of_le
       ((h3.good.bnd.reads r (List.mem_filter.mp hr).1).2 a ha) hE4.le) h4b
   have h4b' := h4'.ext hE4b
-  try dsimp only
+  simp only [h4, h4b]
   obtain ⟨J5, hE5⟩ := openAll_ext' hW hM h4b'
   exact ⟨J5, hE5.good, (h4b'.ext hE5).agree⟩
 
