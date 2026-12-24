@@ -215,9 +215,11 @@ import Fixtures.OwnershipStopsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.StateReadings
+import Fixtures.StateReadingsTesting
 import Fixtures.VersionsFollow
 import Fixtures.StatementStepsTesting
 import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls
 import Fixtures.StateJudgments
+import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
