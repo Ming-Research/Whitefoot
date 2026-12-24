@@ -1043,8 +1043,8 @@ theorem controls {env : Env} (w : StrandAt a s x) (g : Front a s x f callers) (r
     · split at ok
       · cases ok
       · cases ok
-        exact ⟨_, g.calm (f' := f) ((k.trans (calm_setCounts _ _ _)).trans (calm_emit _ _ _)) hid hfr rfl rfl nd
-          active (fun i hi => idle rfl hi)⟩
+        exact ⟨_, g.calm (f' := { f with point := _ }) ((k.trans (calm_setCounts _ _ _)).trans (calm_emit _ _ _)) hid
+          rfl rfl rfl nd active (fun i hi => idle rfl hi)⟩
     · split at ok
       · cases ok
       · rename_i hw

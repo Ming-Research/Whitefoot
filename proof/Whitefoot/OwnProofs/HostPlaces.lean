@@ -1,5 +1,5 @@
+import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
 # The places a host call writes (#1876)
@@ -194,6 +194,7 @@ theorem host_call (d : RowContext C P Ty) {name : String} {args : List Owned} {w
 
 namespace HostCall
 variable {d : RowContext C P Ty} {dest : Place} {writes : List Place} (h : HostCall d dest writes)
+include h
 
 /-- The entry of the host function's row that writes a place, the argument it
 goes through, and the type of the value it takes. -/
@@ -320,7 +321,7 @@ theorem writes_from {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.t
     rw [heldRowPlaces_range] at place
     split at place
     · rename_i none
-      simpa [none] using checked
+      simpa [none, show d.context.tc = d.R.tc from rfl] using checked
     · cases place
   | _ =>
     change ((h.cb.placeTy d.R.tc r.path.place)) = some t at type

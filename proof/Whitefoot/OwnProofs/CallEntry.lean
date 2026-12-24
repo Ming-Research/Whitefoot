@@ -2244,7 +2244,7 @@ theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} {a : Arg
 
 /-- The accumulator of `callStep`. A move in an earlier argument can
 change the state in which a later reference is formed. -/
-private abbrev checkActual (c : Ctx Ty) :
+abbrev checkActual (c : Ctx Ty) :
     AState Ty × List OwnRejection → Arg Ty → AState Ty × List OwnRejection :=
   fun (s, rs) a =>
     match a with
@@ -2806,7 +2806,7 @@ theorem CheckedCall.atIndex (h : CheckedCall c val st store act sa b args writte
     {k : Nat} {x : String} {t : Ty} {mode : BindMode} {v : Held} (hk : b.params[k]? = some (x, t, mode))
     (hv : ((args.take b.params.length).map Prod.snd)[k]? = some v)
     (ref : mode = .ref → v.targets.isSome = true) :
-    match mode with
+    match (generalizing := false) mode with
     | .own => ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
     | .ref => ∃ i p, k = i + off ∧ written[i]? = some (.ref p) ∧
         TypedArgument c t p ∧ SelectedArgument c val store act sa p v ∧
@@ -2851,7 +2851,7 @@ theorem CheckedCall.atParam (h : CheckedCall c val st store act sa b args writte
     (hb : EntryBindings b store fresh args)
     {k : Nat} {x : String} {t : Ty} {mode : BindMode} (hk : b.params[k]? = some (x, t, mode)) :
     ∃ v, (x, v) ∈ args ∧
-      (match mode with
+      (match (generalizing := false) mode with
        | .own => ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
        | .ref => ∃ i p, k = i + off ∧ written[i]? = some (.ref p) ∧
            TypedArgument c t p ∧ SelectedArgument c val store act sa p v ∧
