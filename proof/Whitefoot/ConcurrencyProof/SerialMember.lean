@@ -9,7 +9,7 @@ A member of an open site has two runs alone: `actual` from its launch and
 `varied` from copies that hold what the cells hold in order. Each of its steps
 raises the count of its record (`solo_counts`), so a run alone is known by the
 record it reached (`solo_one`): the machine `varied` is the one that
-`MemberSite.Contributions` pairs with `actual` (`Twin`, `Running.twin`).
+`MemberSite.Contributions` pairs with `actual` (`Twin`, `twin`).
 
 `memberStands` reads the starter's record below from the site put back and the
 member's from the launch.

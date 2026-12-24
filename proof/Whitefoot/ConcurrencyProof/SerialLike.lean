@@ -244,7 +244,7 @@ theorem setObj (x : ObjId) (v : Obj) : Like Z K G L S (m.setObj x v) (n.setObj x
   refine ⟨h.recordL, h.recordR, h.ended, h.taken, fun o => ?_, h.walks, h.counts, h.history, h.roots, h.live,
     h.strands, h.gone, h.members, h.level, h.here⟩
   by_cases e : o = x
-  · rw [e, ChildWalk.obj?_setObj_self, ChildWalk.obj?_setObj_self, h.objects]
+  · rw [e, HeldLive.obj?_setObj_self, HeldLive.obj?_setObj_self, h.objects]
   · rw [FrameStep.obj?_setObj_other m v e, FrameStep.obj?_setObj_other n v e]
     exact h.objects o
 

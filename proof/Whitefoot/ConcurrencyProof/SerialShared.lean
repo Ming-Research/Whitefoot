@@ -288,7 +288,13 @@ the same row and so does the starter below. The starter's row ends in the
 control of `varied`'s, makes its events with each copy read as the cell it
 stands for, and leaves the store that puts the site back. The member's own
 row in `n` may carry other values, since it read its copy: it is a step of the
-same kind. -/
+same kind.
+
+Not proved; item 1965 restates and proves it. The last clause asks too much
+before the control is applied. `MemberSite.Contributions` compares the stores of
+the two runs only after a whole step, so where a row writes a value read from a
+copy outside the member's own bindings and the same step's control overwrites
+it, the stores in between may differ there. -/
 def MemberRowLowers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
     (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
@@ -309,7 +315,9 @@ def MemberRowLowers : Prop :=
 `varied` owes it next too. For a release the place the starter releases holds
 what the run's holds, and leaving both empty leaves the store that puts the
 site back. For a drop the starter's activation has the run's bindings, the
-copies aside. -/
+copies aside.
+
+Not proved; item 1965 proves it. -/
 def MemberPendingLowers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
     (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
@@ -331,7 +339,9 @@ def MemberPendingLowers : Prop :=
 /-- Where the running member owes the cleanup of an object next, the end of its
 life or the release of what it held, the starter owes the same step, and the
 object's record, walk and root are the same in both machines. The run `varied`
-may owe none: there another handle may be the last. -/
+may owe none: there another handle may be the last.
+
+Not proved; item 1965 proves it. -/
 def MemberCleanupLowers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
     (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
@@ -349,7 +359,12 @@ def MemberCleanupLowers : Prop :=
 steps, none or several, to where they compare with it again: none where the
 step was a cleanup the runs do not owe, several where they owe one that `n`
 does not. While the member has not completed, the site with the runs' new
-machines is open. -/
+machines is open.
+
+Not proved; item 1965 restates and proves it. An open site's copies hold what
+can be put into its cells (`LevelSite.Open`), which the runs alone do not give:
+it is to be a premise on the machines after the step, and the starter's step
+below gives it. -/
 def MemberRunsExtend : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
     (m n n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P)
@@ -366,7 +381,9 @@ def MemberRunsExtend : Prop :=
 
 /-- The second clause of `SerialStepsMatch`, at every kind of step: a member of
 a differing site that is not late takes the same ordered effects as its
-starter below, whether or not the inputs give it its turn. -/
+starter below, whether or not the inputs give it its turn.
+
+Not proved; item 1965 proves it. -/
 def MemberEffect : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
     (m n n' : Machine P) (z : StrandId) (e : List Effect),

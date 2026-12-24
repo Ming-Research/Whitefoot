@@ -533,7 +533,7 @@ theorem before_end (reach : Reaches c env (Machine.start c) a) (path : Reaches c
   cases ended : n.ended with
   | none => exact ⟨n, path, ended, .refl n⟩
   | some v =>
-    rcases Invariants.lastStep path with rfl | ⟨u, src, before, last⟩
+    rcases path.last with rfl | ⟨u, src, before, last⟩
     · rw [live] at ended
       cases ended
     · obtain ⟨running, stands⟩ := last_stands (Lineage.append reach before) last
