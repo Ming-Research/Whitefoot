@@ -33,8 +33,10 @@ fn above(value: u64) -> result: u64 pure contract {
 
 /// The body of `alone` with `required` of the caller.
 fn alone(required: &str, body: &str) -> String {
+    let writes = |place: &str| body.contains(&format!("set {place}^")).then(|| format!("writes({place})"));
+    let row = ["cells", "d"].into_iter().filter_map(writes).collect::<Vec<_>>().join(", ");
     format!(
-        "{CALLEES}fn alone(cells: &[u64], d: &u64, x: u64, y: u64, f: Bool, g: Bool, h: Bool) -> result: unit writes(cells), writes(d) contract {{\n  requires 10_u64 <= cells^.len;\n{required}}} {{\n{body}  return unit;\n}}\n"
+        "{CALLEES}fn alone(cells: &[u64], d: &u64, x: u64, y: u64, f: Bool, g: Bool, h: Bool) -> result: unit {row} contract {{\n  requires 10_u64 <= cells^.len;\n{required}}} {{\n{body}  return unit;\n}}\n"
     )
 }
 
@@ -73,16 +75,20 @@ fn readers(at: &str) -> [(&'static str, String); 2] {
 /// not both.
 #[test]
 fn a_pair_inside_another_and_that_one_do_not_both_rest_on_the_other_s_call() {
+    let mut wrong = Vec::new();
     for (begins, last) in readers("x") {
         let body = format!(
             "  set cells^[0_u64] = 1_u64;\n  let one = below(value: x);\n  if g {{\n    set d^ = 2_u64;\n    let two = below(value: x);\n{last}  }}\n"
         );
         let pairs = [("let one", "if g"), ("let two", begins)];
         let ([outer, inner], shown) = granted(&alone("", &body), pairs);
-        assert!(!(outer && inner), "{shown}");
+        if outer && inner {
+            wrong.push(shown);
+        }
         let (both, shown) = granted(&alone("  requires x < 10_u64;\n", &body), pairs);
         assert_eq!(both, [true, true], "{shown}");
     }
+    assert!(wrong.is_empty(), "both are granted:\n{}", wrong.join("\n\n"));
 }
 
 /// [PAR-1] as above, where the call inside is all that separates the outer
@@ -90,6 +96,7 @@ fn a_pair_inside_another_and_that_one_do_not_both_rest_on_the_other_s_call() {
 /// that call as well.
 #[test]
 fn a_pair_inside_another_does_not_take_the_other_s_separation() {
+    let mut wrong = Vec::new();
     for (begins, last) in readers("y") {
         let body = format!(
             "  set d^ = 9_u64;\n  if f {{\n    set cells^[x] = 1_u64;\n  }}\n  if g {{\n    set d^ = 2_u64;\n    let two = above(value: y);\n{last}  }}\n"
@@ -97,10 +104,13 @@ fn a_pair_inside_another_does_not_take_the_other_s_separation() {
         let bounds = "  requires x <= 10_u64;\n  requires 10_u64 <= y;\n  requires x < cells^.len;\n  requires y < cells^.len;\n";
         let pairs = [("if f", "if g"), ("let two", begins)];
         let ([outer, inner], shown) = granted(&alone(bounds, &body), pairs);
-        assert!(!(outer && inner), "{shown}");
+        if outer && inner {
+            wrong.push(shown);
+        }
         let (both, shown) = granted(&alone(&format!("{bounds}  requires x < y;\n"), &body), pairs);
         assert_eq!(both, [true, true], "{shown}");
     }
+    assert!(wrong.is_empty(), "both are granted:\n{}", wrong.join("\n\n"));
 }
 
 /// [PAR-1] the call outside is all that separates two statements inside the
