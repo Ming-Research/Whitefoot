@@ -479,7 +479,9 @@ check that the literal bytes are the lines' and where the lines differ.
   and the states are computed with the real derivation. Item #1205 tried each
   alone and both together in the kernel's two closures, on GitHub's hosted
   Linux machines. The table gives the build of the two closures' modules and
-  the largest process of that build.
+  the largest process of that build. The first reading of the theory step is
+  run 51467426654 of the temporary workflow `tmp-lean.yml`; the other three
+  arrangements and its second reading are run 51468316633.
 
   | Change | Build | Peak |
   | --- | --- | --- |

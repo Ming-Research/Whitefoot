@@ -59,6 +59,7 @@ def st : State capSetting :=
 def derived (st : State capSetting) (r : Rel) : Bool :=
   st.WellFormed && ObligationProblem.derives st (.holds .localInvariant 0 (.rel r) none)
 
+#guard derived st (lt (n "i") (len (n "xs")))
 #guard derived st (lt (n "i") (.measure (n "xs") "cap"))
 #guard !derived st (lt (.add (n "i") (lit 1)) (len (n "xs")))
 #guard !derived st (lt (.add (n "i") (lit 1)) (.measure (n "xs") "cap"))
