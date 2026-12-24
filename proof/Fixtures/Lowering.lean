@@ -103,6 +103,7 @@ def rows : List TRow := [
   { name := "Shared", handle := true, releaseAction := true, state := some "u64" },
   { name := "SharedRead", handle := true, releaseAction := true, state := some "u64", readOnly := true },
   { name := "Shared<u8>", handle := true, releaseAction := true, state := some "u8" },
+  { name := "Shared<bool>", handle := true, releaseAction := true, state := some "bool" },
   { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
   { name := "Shared<Outer>", handle := true, releaseAction := true, state := some "Outer" },
   { name := "Shared<Deep>", handle := true, releaseAction := true, state := some "Deep" },

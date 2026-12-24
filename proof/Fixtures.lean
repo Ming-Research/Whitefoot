@@ -146,6 +146,7 @@ import Fixtures.OwnershipAtomicRealizesWalk4
 import Fixtures.OwnershipAtomicRealizesWalk5
 import Fixtures.OwnershipAtomicRealizesWalk6
 import Fixtures.OwnershipAtomicRealizes
+import Fixtures.TwoStateTypes
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam
