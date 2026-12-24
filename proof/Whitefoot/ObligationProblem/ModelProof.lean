@@ -711,7 +711,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       · rw [hd] at hh
         cases hh
     rw [B.ex_val U.toBelow ha, hc]
-    decide
+    simp
   const := by
     intro x t z hx h hc
     have h1 := B.frame_other (nameAt_none h)

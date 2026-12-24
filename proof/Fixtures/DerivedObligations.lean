@@ -362,10 +362,15 @@ def asked (first : Rel) : St :=
   [.rel (lt (n "i") (len (deref "p")))])) (.defined .localInvariant 0 readAt_)
 #guard !ObligationProblem.derives (stateAtEntry stSetting (sig [("p", T.ref (.arr u64), true), ("i", u64, false)]
   [.rel (le (n "i") (len (deref "p")))])) (.defined .localInvariant 0 readAt_)
--- A requirement that holds has values for its reads.
+-- With the requirement of the read.
 #guard derived (known (lt (n "i") (len (deref "p")))) (le readAt_ (lit 5))
 #guard !derived (known (lt (n "i") (len (deref "p")))) (le readAt_ (lit 4))
-#guard derived (known (le (n "i") (len (deref "p")))) (le readAt_ (lit 5))
+-- Relations that hold and keep the read in its type's range define it with no
+-- bound of `i`. An upper bound alone does not say that the version, which is not
+-- known to be typed, holds a `u64` there. A program with that requirement
+-- alone is refused at the requirement [REL-4].
+#guard derived (known (ge readAt_ (lit 0))) (le readAt_ (lit 5))
+#guard !derived (known (le (n "i") (len (deref "p")))) (le readAt_ (lit 5))
 
 end ThroughParameter
 
