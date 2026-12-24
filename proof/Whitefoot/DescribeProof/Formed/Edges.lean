@@ -15,7 +15,8 @@ variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt}
 goes to a point of the machine, it arrives there. -/
 def Leaves (f : SourceFn) (pt : SourcePt) (e : SymEdge σ) : Prop :=
   e.src = pt ∧ (Runnable f.body pt.pos → e.exit = none →
-    Good f.body ((e.dst.pos, e.dst.phase), e.passed) ∧ e.dst.fn = pt.fn)
+    Good f.body ((e.dst.pos, e.dst.phase), e.passed) ∧ e.dst.fn = pt.fn ∧
+      (pt.caller = none → e.dst.caller = none))
 
 /-- At most one edge, numbered `k`. -/
 def One (f : SourceFn) (pt : SourcePt) (k : Nat) (es : List (SymEdge σ)) : Prop :=
@@ -131,8 +132,8 @@ theorem one_mk {established : List String} {k : Nat} {q : Option Arrival} {acts 
       · subst h
         exact goes _ rfl run
     cases call with
-    | none => exact .inr ⟨_, rfl, rfl, rfl, fun run _ => ⟨good run, rfl⟩⟩
-    | some c => exact .inr ⟨_, rfl, rfl, rfl, fun run _ => ⟨good run, rfl⟩⟩
+    | none => exact .inr ⟨_, rfl, rfl, rfl, fun run _ => ⟨good run, rfl, fun _ => rfl⟩⟩
+    | some c => exact .inr ⟨_, rfl, rfl, rfl, fun run _ => ⟨good run, rfl, fun _ => rfl⟩⟩
 
 theorem goes_none : Goes f pt none := fun _ h => by cases h
 
@@ -527,7 +528,7 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
         have same : m.stmt.prod = s0.stmt.prod := partMove_prod moved
         split
         · split
-          · refine fine_of_one (k := 0) (.inr ⟨_, rfl, rfl, rfl, fun run _ => ⟨?_, rfl⟩⟩)
+          · refine fine_of_one (k := 0) (.inr ⟨_, rfl, rfl, rfl, fun run _ => ⟨?_, rfl, fun h => h⟩⟩)
             exact goes_own (f := f) (pt := pt) (phase := afterPartMove) (by decide) (by decide)
               (by decide) (by decide) _ rfl run
           · exact fine_nil
