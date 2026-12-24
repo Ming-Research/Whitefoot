@@ -14,7 +14,7 @@ proved.
 - `ReferencesSelect` (`DescribeStatements.lean`) and `WritesTakeActs` (#1999):
   one reference, and one write of the function's own.
 - `FormsTakeActs` (#2000): each form of a statement, from the two before it.
-- `SelectedReadsAvailable` (#2001): what the clauses read, from the first of
+- `SelectedReadsAvailable` (#2001): what the clauses read, from
   `ReferencesSelect`.
 
 `DescribeProof/Rows.lean` proves that they give `RowTakesActs` and
@@ -146,19 +146,19 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
     ∀ e, WalkedIn tree e → ∀ name acts x,
       exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e = some (acts, x) →
     ∀ st a held, InRow R src m prior s f acts st a held →
-    ∀ e_ : WalkEnd Held, Walks (Q := SourcePt) strand.reach a.store
-        (withExpr (R.params src) (R.source src) f.act rd.names fuel e) e_ →
+    ∀ fin : WalkEnd Held, Walks (Q := SourcePt) strand.reach a.store
+        (withExpr (R.params src) (R.source src) f.act rd.names fuel e) fin →
       WalkTaken st acts a held (fun _ v h =>
-        contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) [] e_
+        contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) [] fin
   places : ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel, (tree, rd, fuel) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
     ∀ p ∈ tree.own, p.prod = "place" → ∀ name acts q, placeActs rd name fuel p = some (acts, q) →
     ∀ st a held, InRow R src m prior s f acts st a held →
-    ∀ e_ : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
-        (withPlace (R.params src) (R.source src) f.act rd.names fuel p) e_ →
+    ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
+        (withPlace (R.params src) (R.source src) f.act rd.names fuel p) fin →
       WalkTaken st acts a held (fun a1 v place => a1.store.placeExists place = true →
-        q.Is (st.applyAll acts) a1 v place) q.paths e_
+        q.Is (st.applyAll acts) a1 v place) q.paths fin
   guards : ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
     strand.mode = .atomic o header seen next → strand.frames = f :: callers →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
@@ -166,10 +166,10 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
     ∀ g, atomicGuard? tree = some g → ∀ name acts x,
       exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name g = some (acts, x) →
     ∀ st a held, InRow R src m prior s f acts st a held → a.store = m.store →
-    ∀ e_ : WalkEnd Held, TestWalks [o] m.store
-        (withExpr (R.params src) (R.source src) f.act rd.names fuel g) e_ →
+    ∀ fin : WalkEnd Held, TestWalks [o] m.store
+        (withExpr (R.params src) (R.source src) f.act rd.names fuel g) fin →
       WalkTaken st acts a held (fun _ v h =>
-        contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) [] e_
+        contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) [] fin
   calls : CallsTake R src env m prior
 
 /-! ## Writes (#1999) -/
