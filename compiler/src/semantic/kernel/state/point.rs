@@ -777,7 +777,7 @@ impl State<'_> {
             (_, Some(ty), _) => {
                 let mut converted = Vec::with_capacity(terms.len());
                 for (value, coefficient) in terms {
-                    let value = self.converted(*value, ty)?;
+                    let value = self.at_type(*value, ty)?;
                     converted.push((value, coefficient.clone()));
                 }
                 self.affine_as(&converted, constant, Some(ty))
@@ -788,7 +788,7 @@ impl State<'_> {
 
     /// `value` at the type `ty`: the result of the conversion to it where
     /// the value is of another integer type.
-    fn converted(&mut self, value: ValueId, ty: IntegerType) -> Result<ValueId, StateFailure> {
+    fn at_type(&mut self, value: ValueId, ty: IntegerType) -> Result<ValueId, StateFailure> {
         let (from, to) = (self.values.ty(value), CheckedType::Integer(ty));
         let Some(from @ CheckedType::Integer(_)) = from else {
             return Ok(value);
