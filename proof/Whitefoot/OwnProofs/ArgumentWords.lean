@@ -7,6 +7,7 @@ import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.StateLanding
 
 /-!
 # What a reference argument at a written parameter selects
@@ -51,12 +52,8 @@ theorem Passes.noMeasure {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args
       simp only [writesMeasure, List.any_eq_false, List.mem_range] at clean
       have here := clean i idx
       simp [actual, body, param, written, through] at here
-    · simp only [writesMeasure, Bool.or_eq_false_iff, List.any_eq_false (p := fun i => match args[i]?, prog[f]? with
-        | some (.ref p), some cb => (match cb.params[i + 1]? with
-          | some (x, _) => cb.writesParam x && (resolve a p).any Loc.throughMeasure
-          | none => false)
-        | _, _ => false), List.mem_range] at clean
-      have here := clean.2 i idx
+    · simp only [writesMeasure, Bool.or_eq_false_iff] at clean
+      have here := List.any_eq_false.mp clean.2 i (List.mem_range.mpr idx)
       simp [actual, body, param, written, through] at here
 
 /-- A location at a reference parameter that a row covers for a write is at a

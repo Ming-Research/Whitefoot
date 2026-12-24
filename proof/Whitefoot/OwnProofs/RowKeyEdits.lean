@@ -604,7 +604,8 @@ theorem take_keeps {p : RPlace Ty} {dest : String} (events : d.node.evs = pre ++
       (typed_rooted events state (a := take.window) sameRoot (RowEdit.storage_facts storage).1)
       (.inr (.inr (.inr ⟨take.window, t, kind, eq, storage,
         RowPop.storage_excluded (w := keySelection q k.selector) rfl reads.selects
-          (Bool.and_eq_true_iff.mp reads.below).1 (deref_free reads.known) (suffix_resolved reads) targets base⟩)))⟩
+          (Bool.and_eq_true_iff.mp reads.below).1 (deref_free reads.known) (suffix_resolved reads)
+          ⟨fun z hz => .inl (targets z hz), base⟩⟩)))⟩
 
 /-- An access that is neither a read nor a begin's covers no key set of a
 reference its event leaves valid, and keeps what selects it. -/

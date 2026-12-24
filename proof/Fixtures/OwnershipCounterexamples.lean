@@ -10563,15 +10563,14 @@ def coverWordWrite : List (List Bool) :=
   [[true, true, false], [true, true, false]]
 
 /-- The control: the callee forms `s = &p^`, at the entry target of `p`, which its
-row writes, and the given row binds `s` to the window `w` the call passed. -/
+row writes, so its row binds `s` to the window `w` the call passed. -/
 def slotAtReachedEntry : Lowered :=
   let L := slotAtEntry 1
   let callee := L.prog.getD 1 {}
   let ref := nd [.formRef "s" (via "p")] [2]
   { L with
     prog := [L.prog.getD 0 {}, { callee with locals := [("s", "Slots<u64>", .ref)], nodes := callee.nodes.set 1 ref }],
-    patch := [((1, 1), fun _ =>
-      .write (Place.binding ([], 1) "s") (.ref (Place.binding oneAct "w")) (.finish (.goto (1, 2))))] }
+    patch := [] }
 
 #eval expectEq "reached entry target, premises, run and final fit"
   (premisesMissed slotAtReachedEntry, judgedPremisesHold slotAtReachedEntry,
