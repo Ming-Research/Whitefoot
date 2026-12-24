@@ -3,9 +3,9 @@ import Whitefoot.ConcurrencyProof.HolderSteps
 /-! # The holder a use of an object comes from (#1950)
 
 A step that uses an object creates it, or releases what is left of it after its
-end of life, or reaches it through a holder of one of its handles. The step
-takes the handle from that holder, or each leading use of the step is seen at
-the holder (`source`). `Seen` is what the proof of `HoldersKeepOrder` carries
+end of life, or ends a handle of it, or reaches it through a holder of one of
+its handles, and then each leading use of the step is seen at the holder
+(`source`). `Seen` is what the proof of `HoldersKeepOrder` carries
 from step to step: for a holder under a frozen value it also says that the
 value's object had not ended when the witness used it.
 
@@ -45,6 +45,14 @@ def UsedUnended (c : C) (env : Env) (m : Machine P) (u : ObjId) (i : Nat) : Prop
 of the value's object before the end of its life. -/
 def Seen (c : C) (env : Env) (m : Machine P) (o : ObjId) (i : Nat) (h : HandleHolder) : Prop :=
   SeenAt c env m o i h ∧ ∀ p u, h = .place p → p.root = .frozen u → UsedUnended c env m u i
+
+/-- The holder is no place in the word of a one-word cell. No step reads a
+handle there or puts one there. -/
+def Plain (h : HandleHolder) : Prop := ∀ p u, h = .place p → p.root ≠ .word u
+
+theorem plain_place (h : ∀ u, p.root ≠ .word u) : Plain (.place p) := fun _ u eq => by
+  cases eq
+  exact h u
 
 /-- What is settled for a holder is seen at it. -/
 theorem seen_of_settled (reach : Reaches c env (Machine.start c) m) {h : HandleHolder}
@@ -112,14 +120,17 @@ theorem selected_seen (t : Turn c env J V den m m' src) {st : Strand P} {f : Fra
     (seen : ∀ p, source p → ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ m'.trace[l]? = some d ∧
       d.kind = .access { kind := .read, place := p })
     (links : ∀ p u, source p → p.root = .frozen u → m.liveAt u = true) :
-    ∃ h, m.heldAt o h = true ∧ ∀ i, LeadingUse m m' i → Seen c env m' o i h := by
+    ∃ h, m.heldAt o h = true ∧ Plain h ∧ ∀ i, LeadingUse m m' i → Seen c env m' o i h := by
   have on : StepOn c env m' m m' src := ⟨t.reach, t.step, .refl _⟩
   induction sel with
   | @selected p h o from' _ get has root =>
     obtain ⟨q, cov, held⟩ := handle_place get has
     obtain ⟨l, d, low, hl, kl⟩ := seen p from'
     have eq := covers_root cov
-    refine ⟨.place q, held, fun i lead => ?_⟩
+    refine ⟨.place q, held, plain_place fun u r' => ?_, fun i lead => ?_⟩
+    · rcases root with ⟨_, _, r⟩ | ⟨_, r, _⟩ <;>
+      · rw [eq, r] at r'
+        cases r'
     have w : BeforeAccessOf c env m' (fun _ => True) q i :=
       ⟨m, m', src, l, i, d, _, on, low, hl, kl, trivial, cov, lead, .inl rfl⟩
     rcases root with ⟨act, name, r⟩ | ⟨s, r, _⟩
@@ -143,7 +154,9 @@ theorem selected_seen (t : Turn c env J V den m m' src) {st : Strand P} {f : Fra
     have r : q.root = .frozen u := (covers_root cov).trans root
     have used : ∃ e ∈ stepEvents m m', e.kind.usesObject u = true :=
       ⟨d, mem_events low hl, by rw [kl]; exact access_uses (.inl root)⟩
-    refine ⟨.place q, held, fun i lead => ⟨?_, fun p' u' same root' => ?_⟩⟩
+    refine ⟨.place q, held, plain_place fun u r' => ?_, fun i lead => ⟨?_, fun p' u' same root' => ?_⟩⟩
+    · rw [r] at r'
+      cases r'
     · simp only [SeenAt, r]
       exact ⟨m, m', src, i, on, used, lead, .inl rfl⟩
     · cases same
@@ -159,7 +172,7 @@ theorem guard_seen (t : Turn c env J V den m m' (.strand s)) {x : Strand P} {f :
     (look : m.strand? s = some x) (mode : x.mode = .atomic target header seen next) (owes : x.pending = [])
     (frames : x.frames = f :: callers) (here : header.words[seen.length]? = some p) (root : p.root = .word o)
     (source : m.guardWordSource f.act p = true) :
-    ∃ h, m.heldAt o h = true ∧ ∀ i, LeadingUse m m' i → Seen c env m' o i h := by
+    ∃ h, m.heldAt o h = true ∧ Plain h ∧ ∀ i, LeadingUse m m' i → Seen c env m' o i h := by
   have pick : ∃ q act name, m.heldAt o (.place q) = true ∧ m.selects f.act q ∧ q.root = .binding act name := by
     simp only [Machine.guardWordSource, root, Bool.and_eq_true] at source
     obtain ⟨⟨r, v⟩, mem, ok⟩ := List.any_eq_true.mp source.2
@@ -185,7 +198,9 @@ theorem guard_seen (t : Turn c env J V den m m' (.strand s)) {x : Strand P} {f :
         · cases ok
     | _ => simp at ok
   obtain ⟨q, act, name, held, selects, r⟩ := pick
-  refine ⟨.place q, held, fun i lead => ⟨?_, fun p' u same root' => ?_⟩⟩
+  refine ⟨.place q, held, plain_place fun u r' => ?_, fun i lead => ⟨?_, fun p' u same root' => ?_⟩⟩
+  · rw [r] at r'
+    cases r'
   · obtain ⟨low, e, hi, use, _⟩ := lead
     simp only [SeenAt, r]
     exact .inr (.inr ⟨m, m', s, x, f, callers, target, header, seen, next, p, i, e, ⟨t.reach, t.step, .refl _⟩,
@@ -202,14 +217,15 @@ theorem lead_use (t : Turn c env J V den m m' src) (lead : LeadingUse m m' i) : 
 /-! ## The source of a use -/
 
 /-- A step that uses `o` creates it, or `o` had a record before the step. In
-the second case, where `o` still lives after the step, a holder had a handle of
-`o`, and the step takes the handle or each leading use of the step is seen at
-the holder. -/
+the second case, where `o` still lives after the step, each leading use of the
+step is seen at a holder that had a handle of `o`, or the step ends a handle of
+`o`. -/
 theorem source (t : Turn c env J V den m m' src) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e)
     (uses : e.kind.usesObject o = true) :
     (∃ (q : Nat) (d : Event), m.trace.size ≤ q ∧ m'.trace[q]? = some d ∧ d.kind = .create o) ∨
-    (m.obj? o ≠ none ∧ (m'.liveAt o = true → ∃ h, m.heldAt o h = true ∧
-      (m.takes m' src o h = true ∨ ∀ i, LeadingUse m m' i → Seen c env m' o i h))) := by
+    (m.obj? o ≠ none ∧ (m'.liveAt o = true →
+      (∃ h, m.heldAt o h = true ∧ Plain h ∧ ∀ i, LeadingUse m m' i → Seen c env m' o i h) ∨
+        ∃ (q : Nat) (d : Event), m.trace.size ≤ q ∧ m'.trace[q]? = some d ∧ d.kind = .handleEnd o)) := by
   obtain ⟨s, x, before, rfl, look, here, seen, _, _⟩ := origin t.reach t.step low hj uses
   have id : x.id = s := StepWalk.found_id look
   have mem := List.mem_of_find?_eq_some look
@@ -230,11 +246,10 @@ theorem source (t : Turn c env J V den m m' src) (low : m.trace.size ≤ j) (hj 
   have holds (h : HeldLive.Holds x o) : m.liveAt o = true := by
     obtain ⟨ob, found, live⟩ := HeldLive.All.passed t.before.counted ⟨t.reach, .refl _⟩ x mem o h
     exact live_of_there found live
-  have statement (h : m.heldAt o (.statement s) = true) : ∃ h, m.heldAt o h = true ∧
-      (m.takes m' (.strand s) o h = true ∨ ∀ i, LeadingUse m m' i → Seen c env m' o i h) :=
-    ⟨_, h, .inr fun i lead => ⟨lead_use t lead, fun _ _ eq => by cases eq⟩⟩
-  have held (h : HeldLive.Holds x o) : m.heldAt o (.statement s) = true :=
-    HandleSteps.statement_iff.mpr ⟨x, look, h⟩
+  have statement (h : HeldLive.Holds x o) :
+      ∃ h, m.heldAt o h = true ∧ Plain h ∧ ∀ i, LeadingUse m m' i → Seen c env m' o i h :=
+    ⟨_, HandleSteps.statement_iff.mpr ⟨x, look, h⟩, (fun _ _ eq => by cases eq),
+      fun i lead => ⟨lead_use t lead, fun _ _ eq => by cases eq⟩⟩
   have from' := here.src
   generalize kind : e.kind = ks at from' uses
   have named {x : ObjId} {b : Bool} (h : ks.objectUse = some (x, b)) (no : ∀ a, ks ≠ .access a) : x = o := by
@@ -242,20 +257,8 @@ theorem source (t : Turn c env J V den m m' src) (low : m.trace.size ≤ j) (hj 
     split at uses
     · exact absurd rfl (no _)
     · simpa [h] using uses
-  have ending (there : m.obj? o ≠ none ∨ o ∈ x.holding) (kind : e.kind = .handleEnd o ∨ e.kind = .close o) :
-      m.obj? o ≠ none ∧ (m'.liveAt o = true → ∃ h, m.heldAt o h = true ∧
-        (m.takes m' (.strand s) o h = true ∨ ∀ i, LeadingUse m m' i → Seen c env m' o i h)) := by
-    have some' : m.obj? o ≠ none := there.elim (fun h => h) fun h => by
-      obtain ⟨ob, found, _⟩ := there_of_live (holds (.inl h))
-      rw [found]
-      simp
-    refine ⟨some', fun _ => ?_⟩
-    rcases (HandleSteps.end_held t.reach t.step (t.before.counted m ⟨t.reach, .refl _⟩)
-      (t.faithful.counted m' ⟨t.next, .refl _⟩) some' low hj kind).2 with h | ⟨p, l, d, a, h, low', _, hl, kl, w, cov⟩
-    · exact statement h
-    · refine ⟨.place p, h, .inl ?_⟩
-      simp only [Machine.takes, Bool.or_eq_true]
-      exact .inl (List.any_eq_true.mpr ⟨d, mem_events low' hl, by simp [kl, w, cov]⟩)
+  have some' (h : m.obj? o ≠ none ∨ o ∈ x.holding) : m.obj? o ≠ none :=
+    h.elim (fun h => h) fun h => there (holds (.inl h))
   cases from' with
   | idle h =>
     rw [h o] at uses
@@ -266,10 +269,9 @@ theorem source (t : Turn c env J V den m m' src) (low : m.trace.size ≤ j) (hj 
     have links := links_of sources
     rcases root_of_use uses with r | r <;>
       · simp only [HandleSource, r] at here
-        exact .inr ⟨there (live_of_root here.2), fun _ =>
+        exact .inr ⟨there (live_of_root here.2), fun _ => .inl
           (selected_seen t here.1 (reads all) (fun q u h r => links q u
-            (by unfold ReadIn at h ⊢; rw [split]; exact List.mem_append_left _ h) r)).imp
-              fun _ h => ⟨h.1, .inr h.2⟩⟩
+            (by unfold ReadIn at h ⊢; rw [split]; exact List.mem_append_left _ h) r))⟩
   | made kind' after =>
     obtain ⟨l, d, low', _, hd, dk⟩ := seen _ after
     obtain rfl := object_root (root_of_use uses)
@@ -283,8 +285,8 @@ theorem source (t : Turn c env J V den m m' src) (low : m.trace.size ≤ j) (hj 
     have source := t.faithful.stayLocal.2.2.1 m x f callers _ _ _ _ _ taken mem mode owes frames at_
     have live := source
     simp only [Machine.guardWordSource, root', Bool.and_eq_true] at live
-    exact .inr ⟨there (live_of_root live.1), fun _ =>
-      (guard_seen t look mode owes frames at_ root' source).imp fun _ h => ⟨h.1, .inr h.2⟩⟩
+    exact .inr ⟨there (live_of_root live.1), fun _ => .inl
+      (guard_seen t look mode owes frames at_ root' source)⟩
   | @test o' h seen' next reads' prior _ rest owes mode all tested split sn =>
     obtain ⟨le, _, _, _, f, callers, _, _, _, _, _, frames⟩ := beganAt t.reach s x _ _ _ _ look mode
     have size : seen'.length = h.words.length := Nat.le_antisymm le (List.getElem?_eq_none_iff.mp all)
@@ -294,10 +296,9 @@ theorem source (t : Turn c env J V den m m' src) (low : m.trace.size ≤ j) (hj 
     have links := links_of sources
     rcases root_of_use uses with r | r <;>
       · simp only [HandleSource, r] at here
-        exact .inr ⟨there (live_of_root here.2), fun _ =>
+        exact .inr ⟨there (live_of_root here.2), fun _ => .inl
           (selected_seen t here.1 (reads sn) (fun q u h r => links q u
-            (by unfold ReadIn at h ⊢; rw [split]; exact List.mem_append_left _ h) r)).imp
-              fun _ h => ⟨h.1, .inr h.2⟩⟩
+            (by unfold ReadIn at h ⊢; rw [split]; exact List.mem_append_left _ h) r))⟩
   | @release p walk rest owes =>
     obtain ⟨e₂, mem₂, _, b, ends⟩ := lifeEnded t.reach x mem p walk (by rw [owes]; exact List.mem_cons_self)
       o (root_of_use uses)
@@ -312,30 +313,30 @@ theorem source (t : Turn c env J V den m m' src) (low : m.trace.size ≤ j) (hj 
     obtain rfl := named rfl (fun _ eq => by cases eq)
     have rows := t.faithful.stayLocal.1 m x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row
     obtain ⟨ob, found, _⟩ := counted
-    exact .inr ⟨by rw [found]; simp, fun _ =>
-      (selected_seen t rows.2.2.2.1 (reads all) (links_of rows.2.2.1)).imp fun _ h => ⟨h.1, .inr h.2⟩⟩
+    exact .inr ⟨by rw [found]; simp, fun _ => .inl
+      (selected_seen t rows.2.2.2.1 (reads all) (links_of rows.2.2.1))⟩
   | begin ran all =>
     obtain rfl := named rfl (fun _ eq => by cases eq)
     have rows := t.faithful.stayLocal.1 m x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row
     have picks := rows.2.2.2.1
-    exact .inr ⟨there (live_of_root picks.2), fun _ =>
-      (selected_seen t picks.1 (reads all) (links_of rows.2.2.1)).imp fun _ h => ⟨h.1, .inr h.2⟩⟩
+    exact .inr ⟨there (live_of_root picks.2), fun _ => .inl
+      (selected_seen t picks.1 (reads all) (links_of rows.2.2.1))⟩
   | create fresh =>
     obtain rfl := named rfl (fun _ eq => by cases eq)
     exact .inl ⟨j, e, low, hj, kind⟩
   | effect mode =>
     have same := named rfl (fun _ eq => by cases eq)
     have h : HeldLive.Holds x o := .inr (by simp [mode, Mode.begun, same])
-    exact .inr ⟨there (holds h), fun _ => statement (held h)⟩
+    exact .inr ⟨there (holds h), fun _ => .inl (statement h)⟩
   | complete h =>
     obtain rfl := named rfl (fun _ eq => by cases eq)
-    exact .inr ⟨there (holds (.inl h)), fun _ => statement (held (.inl h))⟩
+    exact .inr ⟨there (holds (.inl h)), fun _ => .inl (statement (.inl h))⟩
   | close o' h =>
     obtain rfl := named rfl (fun _ eq => by cases eq)
-    exact .inr (ending h (.inr kind))
+    exact .inr ⟨some' h, fun _ => .inr (close_ends t.reach t.step low hj kind)⟩
   | handleEnd o' h =>
     obtain rfl := named rfl (fun _ eq => by cases eq)
-    exact .inr (ending h (.inl kind))
+    exact .inr ⟨some' h, fun _ => .inr ⟨j, e, low, hj, kind⟩⟩
   | life owes found live =>
     obtain rfl := named rfl (fun _ eq => by cases eq)
     exact .inr ⟨by rw [found]; simp, fun live => (dead hj kind live).elim⟩

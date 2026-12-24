@@ -14,7 +14,7 @@ holds the facts of the step it uses:
   holder of the handle (`sole_holder`);
 * the events of a step that ends handles: an end comes after every other event
   of the step but an end (`ending_last`);
-* no place in the word of a one-word cell holds a handle (`word_free`).
+* no step puts a handle in the word of a one-word cell (`word_next`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -415,11 +415,11 @@ theorem completed {y : StrandId} : ∀ {os : List ObjId} {m : Machine P} {ps : L
     obtain ⟨one, recs'⟩ := ended (by rw [Machine.emit_record]; exact recs) first
     simpa using ((Lists.emit m y [.atomicEnd o] recs).trans one).trans (completed recs' rest)
 
-/-- The kinds of the ends of a step: ends of handles alone, or ends of the
-handles of one object, an end the last. -/
+/-- The kinds of the ends of a step: ends of handles alone, or ends and closes
+of the handles of one object, an end the last. -/
 def Last (ls : List EvKind) : Prop :=
   (∀ k ∈ ls, ∃ o, k = .handleEnd o) ∨
-    ∃ pre o, ls = pre ++ [.handleEnd o] ∧ ∀ w, .handleEnd w ∈ ls → w = o
+    ∃ pre o, ls = pre ++ [.handleEnd o] ∧ ∀ w, .handleEnd w ∈ ls ∨ .close w ∈ ls → w = o
 
 /-- The step from `m` to `n` makes its ends of handles after everything
 else. -/
@@ -481,6 +481,9 @@ theorem completed_last {y : StrandId} {os : List ObjId} {ps : List Pending} (rec
   rcases List.eq_nil_or_concat os with rfl | ⟨front, o, rfl⟩
   · exact .inl fun _ h => by simp at h
   · refine .inr ⟨(front.flatMap fun o => [EvKind.atomicEnd o, .handleEnd o]) ++ [.atomicEnd o], o, by simp, fun w hw => ?_⟩
+    have hw := hw.resolve_right fun h => by
+      obtain ⟨_, _, mem⟩ := List.mem_flatMap.mp h
+      simp at mem
     obtain ⟨v, hv, mem⟩ := List.mem_flatMap.mp hw
     have eq : w = v := by simpa using mem
     rw [eq]
@@ -555,7 +558,7 @@ theorem ending_last (reach : Reaches c env (Machine.start c) m) (step : stepAt c
     rcases last with all | ⟨pre, v, rfl, one⟩
     · obtain ⟨w, eq⟩ := all _ (List.mem_of_getElem? at_i)
       exact absurd eq (other w)
-    · obtain rfl : o = v := one o (ends ▸ List.mem_of_getElem? at_q)
+    · obtain rfl : o = v := one o (.inl (ends ▸ List.mem_of_getElem? at_q))
       obtain ⟨b, hb, kind⟩ := lists_get (i := ks.length + pre.length) (t := .handleEnd o) lists (by
         rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
         simp)
@@ -568,7 +571,26 @@ theorem ending_last (reach : Reaches c env (Machine.start c) m) (step : stepAt c
         exact other o (Option.some.inj (at_i.symm.trans (by simp)))
       omega
 
-/-! ## No word holds a handle -/
+/-- A step that closes a handle of `o` ends one. -/
+theorem close_ends (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
+    (lowq : m.trace.size ≤ q) (hq : n.trace[q]? = some d) (closes : d.kind = .close o) :
+    ∃ r b, m.trace.size ≤ r ∧ n.trace[r]? = some b ∧ b.kind = .handleEnd o := by
+  have busy : ¬ Placid d.kind := fun h => (h o).2.1 closes
+  obtain ⟨s, x, rfl, look, ending⟩ := HandleSteps.ending_of reach step (mem_events lowq hq) busy
+  obtain ⟨ks, ls, lists, calm, last⟩ := ends_last reach step look ending
+  have at_q := lists_at lists lowq hq
+  have mem : d.kind ∈ ls := (List.mem_append.mp (List.mem_of_getElem? at_q)).resolve_left fun h => busy (calm _ h)
+  rw [closes] at mem
+  rcases last with all | ⟨pre, v, rfl, one⟩
+  · obtain ⟨_, eq⟩ := all _ mem
+    cases eq
+  · obtain rfl : o = v := one o (.inr mem)
+    obtain ⟨b, hb, kind⟩ := lists_get (i := ks.length + pre.length) (t := .handleEnd o) lists (by
+      rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+      simp)
+    exact ⟨_, b, Nat.le_add_right _ _, hb, kind⟩
+
+/-! ## No step puts a handle in a word -/
 
 theorem handle_under {v : Owned} {d : Path}
     (h : StorePut.descend (some (.owned v)) d = some (.owned (.handle o))) : o ∈ v.handles := by
@@ -692,70 +714,78 @@ theorem claimed_word (reach : Reaches c env (Machine.start c) m) (step : stepAt 
     exact same
   exact row_word root _ _ _ _ _ _ ran.row valid ((FrameStep.get?_of_root stay).symm.trans h)
 
-/-- The word of a cell holds no handle: neither its creation nor a claim
-stores one [SHARE-3]. -/
-theorem word_free (reach : Reaches c env (Machine.start c) m) (rows : RowsStayLocalIn c env m) {p : Place}
-    (root : p.root = .word w) : ¬ In m.store p o := by
-  have key : RowsStayLocalIn c env m → ∀ (p : Place) (w : ObjId), p.root = .word w → ¬ In m.store p o := by
+/-- A step puts no handle in the word of a cell: neither its creation nor a
+claim stores one [SHARE-3]. -/
+theorem word_next (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
+    (rows : RowsStayLocalIn c env n) {p : Place} (root : p.root = .word w) (h : In n.store p o) :
+    In m.store p o := by
+  rcases (HandleSteps.placed reach step o).gain p h with old | ⟨a, mem, writes, covers⟩ | ⟨act, _, eq, _⟩
+  · exact old
+  · obtain ⟨e, he, kind⟩ := List.mem_map.mp mem
+    obtain ⟨i, low, hi⟩ := index_of he
+    have root' : a.place.root = .word w := (covers_root covers).symm.trans root
+    obtain ⟨s, x, earlier, rfl, look, here, seen, _⟩ := HandleOrder.origin (o := w) reach step low hi
+      (by rw [kind]; exact access_uses (.inr root'))
+    have step' : stepBy c env m x.id = some n := by
+      rw [StepWalk.found_id look]
+      exact step
+    have from' := here.src
+    rw [kind] at from'
+    cases from' with
+    | idle q =>
+      have := q w
+      rw [access_uses (.inr root')] at this
+      cases this
+    | row ran split _ =>
+      obtain ⟨_, valid, sources, _⟩ := rows.1 m x _ _ _ _ _ ⟨reach, n, step', .refl _⟩
+        (List.mem_of_find?_eq_some look) ran.mode ran.owes ran.frames ran.row
+      have source := sources.1 _ _ _ split
+      simp only [HandleSource, root'] at source
+      exact (claimed_word reach step look ran valid (live_of_root source.2) root h)
+    | made kind' after ran =>
+      obtain ⟨given, _⟩ := rows.1 m x _ _ _ _ _ ⟨reach, n, step', .refl _⟩
+        (List.mem_of_find?_eq_some look) ran.mode ran.owes ran.frames ran.row
+      obtain ⟨o', dest, t, creation⟩ := creation_of_row reach step look ran
+      obtain ⟨l, d, low', _, hd, made⟩ := seen _ after
+      obtain ⟨rfl, _⟩ := creation.kinds low' hd made
+      cases kind' with
+      | word =>
+        obtain rfl := Root.word.inj root'
+        obtain ⟨hs, adm⟩ := creation.admitted
+        have stored : In t p o := (HandleSteps.Edit.apart creation.put fun c =>
+          (ChildEvents.admitted_write_not_object rfl rfl adm).2 ((covers_root c).symm.trans root)).mp h
+        have mem := handle_at_root (by rw [root]; exact creation.root) stored
+        simp only [Control.receivesValue, List.isEmpty_iff] at given
+        rw [given] at mem
+        cases mem
+      | _ => cases root'
+    | word _ _ _ _ => cases writes
+    | test _ _ _ tested split _ =>
+      have reads := writes.symm.trans (test_kind _ tested (fun _ h => by cases h) _
+        (by rw [split]; exact List.mem_append_right _ List.mem_cons_self))
+      cases reads
+    | release _ => cases writes
+    | emptied _ _ => cases writes
+  · rw [root] at eq
+    cases eq
+
+/-- A handle in a word was there at the start. -/
+theorem word_old (reach : Reaches c env (Machine.start c) m) (rows : RowsStayLocalIn c env m) {p : Place}
+    (root : p.root = .word w) (h : In m.store p o) : In (Machine.start c : Machine P).store p o := by
+  have key : RowsStayLocalIn c env m → In m.store p o → In (Machine.start c : Machine P).store p o := by
     refine reaches_invariant (c := c) (env := env) (fun u : Machine P => RowsStayLocalIn c env u →
-      ∀ (p : Place) (w : ObjId), p.root = .word w → ¬ In u.store p o) ?_ ?_ reach
-    · intro _ p w root h
-      obtain ⟨v, mem, _⟩ := HandleSteps.In.work h
-      obtain ⟨_, _, _, eq, _⟩ := Machine.start_root_mem mem
-      rw [root] at eq
-      cases eq
-    · intro u v src before ih step rows p w root h
-      have no := ih (MemberRestriction.localRows (.step _ _ _ _ step (.refl _)) rows) p w root
-      rcases (HandleSteps.placed before step o).gain p h with old | ⟨a, mem, writes, covers⟩ | ⟨act, _, eq, _⟩
-      · exact no old
-      · obtain ⟨e, he, kind⟩ := List.mem_map.mp mem
-        obtain ⟨i, low, hi⟩ := index_of he
-        have root' : a.place.root = .word w := (covers_root covers).symm.trans root
-        obtain ⟨s, x, earlier, rfl, look, here, seen, _⟩ := HandleOrder.origin (o := w) before step low hi
-          (by rw [kind]; exact access_uses (.inr root'))
-        have step' : stepBy c env u x.id = some v := by
-          rw [StepWalk.found_id look]
-          exact step
-        have from' := here.src
-        rw [kind] at from'
-        cases from' with
-        | idle q =>
-          have := q w
-          rw [access_uses (.inr root')] at this
-          cases this
-        | row ran split _ =>
-          obtain ⟨_, valid, sources, _⟩ := rows.1 u x _ _ _ _ _ ⟨before, v, step', .refl _⟩
-            (List.mem_of_find?_eq_some look) ran.mode ran.owes ran.frames ran.row
-          have source := sources.1 _ _ _ split
-          simp only [HandleSource, root'] at source
-          exact no (claimed_word before step look ran valid (live_of_root source.2) root h)
-        | made kind' after ran =>
-          obtain ⟨given, _⟩ := rows.1 u x _ _ _ _ _ ⟨before, v, step', .refl _⟩
-            (List.mem_of_find?_eq_some look) ran.mode ran.owes ran.frames ran.row
-          obtain ⟨o', dest, t, creation⟩ := creation_of_row before step look ran
-          obtain ⟨l, d, low', _, hd, made⟩ := seen _ after
-          obtain ⟨rfl, _⟩ := creation.kinds low' hd made
-          cases kind' with
-          | word =>
-            obtain rfl := Root.word.inj root'
-            obtain ⟨hs, adm⟩ := creation.admitted
-            have stored : In t p o := (HandleSteps.Edit.apart creation.put fun c =>
-              (ChildEvents.admitted_write_not_object rfl rfl adm).2 ((covers_root c).symm.trans root)).mp h
-            have mem := handle_at_root (by rw [root]; exact creation.root) stored
-            simp only [Control.receivesValue, List.isEmpty_iff] at given
-            rw [given] at mem
-            cases mem
-          | _ => cases root'
-        | word _ _ _ _ => cases writes
-        | test _ _ _ tested split _ =>
-          have reads := writes.symm.trans (test_kind _ tested (fun _ h => by cases h) _
-            (by rw [split]; exact List.mem_append_right _ List.mem_cons_self))
-          cases reads
-        | release _ => cases writes
-        | emptied _ _ => cases writes
-      · rw [root] at eq
-        cases eq
-  exact key rows p w root
+      In u.store p o → In (Machine.start c : Machine P).store p o) (fun _ h => h) ?_ reach
+    intro u v src before ih step rows h
+    exact ih (MemberRestriction.localRows (.step _ _ _ _ step (.refl _)) rows) (word_next before step rows root h)
+  exact key rows h
+
+/-- The start holds no word. -/
+theorem start_word {p : Place} (root : p.root = .word w) : ¬ In (Machine.start c : Machine P).store p o := by
+  intro h
+  obtain ⟨v, mem, _⟩ := HandleSteps.In.work h
+  obtain ⟨_, _, _, eq, _⟩ := Machine.start_root_mem mem
+  rw [root] at eq
+  cases eq
 
 end HolderOrder
 end Kernel
