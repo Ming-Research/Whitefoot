@@ -431,7 +431,8 @@ theorem control_excluded (S : Setting R m st) (running : RunningFrame R.code R.e
       intro y v root
       cases v with
       | owned v =>
-        exact (rowReleases (rowEventsAgree_of_shared rowEventsAgreeShared)
+        exact (rowReleases
+          (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
           (fun m' reach' => (allAgree_of_agreeing returnAgrees R m' reach').agree) S.graph S.reach running J.point
           res).2 r rfl y v root
       | _ => rfl

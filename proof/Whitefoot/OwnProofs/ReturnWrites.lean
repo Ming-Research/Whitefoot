@@ -89,9 +89,10 @@ theorem entry_of_slot {s : Sparse} {j : Nat} : ∀ (l : Path) {n : Nat} {t : Ty}
           rw [show i :: rest = [i] ++ rest from rfl, ov_at?_append, child] at read
           exact entry_of_slot rest fit' sub typed read
         | some e =>
-          by_cases slots : i = Layout.slots
-          swap
-          · cases rest <;> simp [typeAtPath, outer, el, slots] at typed
+          have slots : i = Layout.slots := by
+            by_cases slots : i = Layout.slots
+            · exact slots
+            · cases rest <;> simp [typeAtPath, outer, el, slots] at typed
           subst slots
           cases rest with
           | nil =>
