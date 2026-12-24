@@ -185,19 +185,24 @@ def entryItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes en
 /-- Its source. -/
 def entrySource : Source := readSource (.node "program" (CTree.toTreeList entryItems))
 
-/-- The second case's setting with the cells `tc`, a write of `put` that ends
+/-- The second case's setting with the cells `tc`, if any, a write of `put` that ends
 in `written` and a read of `size` that ends in `length`. -/
-def selecting (tc : TypeCells MT) (written length : SRowSelection) : StateSetting :=
+def selecting (tc : Option (TypeCells MT)) (written length : SRowSelection) : StateSetting :=
   { secondCaseStateSetting with
-    rangeCells := some tc
+    rangeCells := tc
     rowWrites := fun fn => if fn == "put" then [("v", { path := [], selection := written })] else []
     rowPaths := fun fn x => if fn == "size" && x == "v" then [{ path := [], selection := length }] else [] }
 
 /-- The tokens of `v[i]` and `v.len` are also those of a segment and of a part
 of a window, so comparing tokens refuses neither. -/
 theorem entries_same_tokens (tc : TypeCells MT) :
-    (entrySource.decls.all (writesRead (selecting tc (.segment "i") (.window "len")))) = true ∧
-      (entrySource.decls.all fun d => readsRead (selecting tc (.segment "i") (.window "len")) d "v") = true := by
+    (entrySource.decls.all (writesRead (selecting (some tc) (.segment "i") (.window "len")))) = true ∧
+      (entrySource.decls.all fun d => readsRead (selecting (some tc) (.segment "i") (.window "len")) d "v") = true := by
+  have writes : ∀ d, writesRead (selecting (some tc) (.segment "i") (.window "len")) d =
+      writesRead (selecting none (.segment "i") (.window "len")) d := fun _ => rfl
+  have reads : ∀ d, readsRead (selecting (some tc) (.segment "i") (.window "len")) d "v" =
+      readsRead (selecting none (.segment "i") (.window "len")) d "v" := fun _ => rfl
+  rw [funext writes, funext reads]
   constructor <;> decide +kernel
 
 /-- Each entry of a true reading selects what its tokens write at some type of
@@ -217,7 +222,7 @@ theorem selects_of_reading {σ : StateSetting} {src : Source} {prm : RowParams} 
 reading where no type is one of segments, whatever types the reading gives:
 an array's subscript selects an element [EFF-1, REF-4]. -/
 theorem segment_not_reading (tc : TypeCells MT) (unsegmented : ∀ t, tc.segmented t = false) (length : SRowSelection)
-    (sp : SourceStateParams (selecting tc (.segment "i") length)) (bound : List (String × Owned)) :
+    (sp : SourceStateParams (selecting (some tc) (.segment "i") length)) (bound : List (String × Owned)) :
     ¬ StateReading entrySource secondCaseParams sp bound := by
   intro reading
   obtain ⟨t, _, h⟩ := selects_of_reading reading (name := "put") (x := "v")
@@ -231,7 +236,7 @@ theorem segment_not_reading (tc : TypeCells MT) (unsegmented : ∀ t, tc.segment
 /-- Nor one that reads `reads(v.len)` as a part of a window: `len` is a
 measure [WIN-2]. -/
 theorem windowLength_not_reading (tc : TypeCells MT) (written : SRowSelection)
-    (sp : SourceStateParams (selecting tc written (.window "len"))) (bound : List (String × Owned)) :
+    (sp : SourceStateParams (selecting (some tc) written (.window "len"))) (bound : List (String × Owned)) :
     ¬ StateReading entrySource secondCaseParams sp bound := by
   intro reading
   obtain ⟨t, _, h⟩ := selects_of_reading reading (name := "size") (x := "v")
