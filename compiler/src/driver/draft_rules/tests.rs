@@ -22,6 +22,7 @@ mod joined_references;
 mod lock_units;
 mod map_overlap;
 mod map_key_sets;
+mod measures;
 mod nested_definitions;
 mod nested_invariants;
 mod nested_map_key_sets;
