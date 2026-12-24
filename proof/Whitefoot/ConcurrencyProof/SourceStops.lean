@@ -57,6 +57,9 @@ private theorem keep (h : m.SettledIn G) (same : n.strands = m.strands) : n.Sett
   rw [same] at hst
   exact h st hst
 
+private theorem left (m : Machine P) (s : StrandId) (ks : List EvKind) (act : ActId) :
+    ((m.emit s ks).dropActivation act).strands = m.strands := Machine.emit_strands m s ks
+
 private theorem set (h : m.SettledIn G) {y : Strand P} (hy : y.Settled G) : (m.setStrand y).SettledIn G := by
   intro x hx
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hx
@@ -133,7 +136,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       | (cases h
          exact set (keep hm (lifecycleWrite_strands (by assumption))) ⟨fun _ mem => (by cases mem), mode⟩)
       | (cases h
-         exact set (keep hm ((writePairs_strands (by assumption)).trans (Machine.emit_strands _ _ _)))
+         exact set (keep hm ((writePairs_strands (by assumption)).trans (left _ _ _ _)))
            ⟨hc, mode⟩)
       | (cases h
          exact set (keep hm (Machine.lastReturn_strands _ _ _)) ⟨fun _ mem => (by cases mem), mode⟩)
@@ -176,7 +179,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     simp only [applyControl] at h
     split at h
     · cases h
-      exact set (keep hm (create_strands (by assumption))) ⟨cons hk hc, mode⟩
+      exact set (keep hm ((OwnStep.setCounts_strands _ _ _).trans (create_strands (by assumption)))) ⟨cons hk hc, mode⟩
     · cases h
   | share o dest next =>
     simp only [applyControl] at h

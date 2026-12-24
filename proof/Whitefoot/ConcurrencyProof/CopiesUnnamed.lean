@@ -46,6 +46,8 @@ private theorem quiet {V : Held → Prop} (h : m.Plain) (same : n.strands = m.st
     (q : Quiet V m.store n.store) (ok : ∀ v, V v → v.Plain) : n.Plain :=
   remade h same (h.store.quiet q ok)
 
+private theorem finish (h : m.Plain) (e : Option Held) : ({ m with ended := e } : Machine P).Plain := keep h rfl rfl
+
 private theorem still (h : m.Plain) (same : n.strands = m.strands) (q : Still m.store n.store) : n.Plain :=
   remade h same (h.store.still q)
 
@@ -169,7 +171,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     all_goals first
       | (cases h; done)
       | (cases h
-         exact emit (keep hm rfl rfl) _ _)
+         exact emit (finish hm _) _ _)
       | (cases h
          exact set (quiet hm (lifecycleWrite_strands (by assumption)) (.ofWrite (by assumption))
            (by intro v e; subst e; exact owned_plain _)) ⟨result, mode⟩)
@@ -277,7 +279,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     split at h
     · cases h
     · cases h
-      exact counted (emit (keep hm rfl rfl) _ _) _ _
+      exact counted (emit (finish hm _) _ _) _ _
 
 private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendingStep m st p = .next n e)
     (hm : m.Plain) (hst : st.Plain) : n.Plain := by
@@ -343,9 +345,9 @@ private theorem own (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) {s : Str
             cases h
             have before : Machine.Plain _ :=
               still (emit hm _ _) (OwnStep.reduceCells_strands _ reduced) (.ofReduces reduced)
-            have after := emit (joined before results) _ _
+            have after := fun y ks => emit (joined before results) y ks
             refine set ?_ (goto ⟨hst.1, True.intro⟩)
-            exact remade after rfl (after.store.drops _)
+            exact remade (after _ _) rfl ((after _ _).store.drops _)
           · cases h
         · cases h
     · rename_i eq

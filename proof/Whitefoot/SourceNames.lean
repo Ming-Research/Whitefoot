@@ -292,7 +292,7 @@ theorem boundIn {s : Tree} (h : s.Clean) (k : Nat) (blk : SPos) : ScopePlain (Ke
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
   exact binder_plain (bindsIn h k x (List.mem_reverse.mp hx)) _
 
-theorem scoped {scope : List (String × String)} (h : ScopePlain scope) : NamesPlain (scope.map (·.2)) := by
+theorem scopeNames {scope : List (String × String)} (h : ScopePlain scope) : NamesPlain (scope.map (·.2)) := by
   intro x hx
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
   exact h e he
@@ -382,7 +382,7 @@ private theorem captures (pos : SPos) : NamesPlain (countedCaptures pos) := by
 
 private theorem roots (hf : FnNames f) (pos : SPos) : NamesPlain (rootsBefore f pos) := by
   unfold rootsBefore
-  refine appended (scoped (scopeAt hf pos)) fun x hx => ?_
+  refine appended (scopeNames (scopeAt hf pos)) fun x hx => ?_
   obtain ⟨q, _, hx⟩ := List.mem_flatMap.mp hx
   split at hx
   · exact captures q x hx
@@ -396,9 +396,9 @@ private theorem ofPoint (hf : FnNames f) (pos : SPos) (phase : Nat) : NamesPlain
   · rename_i s hs
     have c := stmtAt hf.body hs
     split
-    · exact appended (scoped (boundIn c 0 _)) (captures pos)
+    · exact appended (scopeNames (boundIn c 0 _)) (captures pos)
     · split
-      · exact scoped (boundIn c 0 _)
+      · exact scopeNames (boundIn c 0 _)
       · intro x hx
         obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
         exact binder_plain (bindsAfter c y (List.mem_reverse.mp hy)) _
