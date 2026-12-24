@@ -3550,9 +3550,10 @@ wf_cmap *wf_cmap_create(uint64_t capacity) {
     wf_cmap *map = (wf_cmap *)(((uintptr_t)raw + 63) & ~(uintptr_t)63);
     memset(map, 0, sizeof *map);
     map->raw = raw;
-    for (int i = 0; i < WF_CMAP_MAX_USERS; i++)
+    for (int i = 0; i < WF_CMAP_MAX_USERS; i++) {
         map->users[i].map = map;
         map->users[i].index = (unsigned)i;
+    }
     /* Half full when it holds capacity keys, as dense as a table gets
      * before it moves, since reads cost less in a smaller table. The capacity
      * only sizes the first table, which a map outgrows by moving, so a hint
