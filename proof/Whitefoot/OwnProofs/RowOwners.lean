@@ -1987,7 +1987,7 @@ private theorem result_quiet (c : Ctx Ty) (n : Nat) (B : AState Ty) {e : Ev Ty} 
 
 omit [DecidableEq Ty] in
 /-- Such an event writes its binding whole with a value. -/
-private theorem result_writes {e : Ev Ty} {y : String} (he : ResultEv e y) : y ∈ e.valueWrites := by
+theorem ResultEv.valueWrites {e : Ev Ty} {y : String} (he : ResultEv e y) : y ∈ e.valueWrites := by
   rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl <;> simp [Ev.valueWrites]
 
 omit [DecidableEq Ty] in
@@ -2556,7 +2556,7 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
       rcases pending_shape hc hq with ⟨e, y, hl, hre, rfl⟩ | ⟨p, f, args, ws, hl, hpd, -⟩
       · have he := StructuralRow.split_last hl
         have hmem : e ∈ d.node.evs := by rw [he]; simp
-        have hy : d.b.isOwn y = true := (hok _ hmem).values y (result_writes hre)
+        have hy : d.b.isOwn y = true := (hok _ hmem).values y hre.valueWrites
         by_cases hlv : y ∈ (d.node.evs.dropLast.foldl
             (fun s e => (evStep (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) s e).1) d.input).live
         · obtain ⟨t, m, hd, hpr⟩ := land_live hland d.body d.atNode ins he hre hlv

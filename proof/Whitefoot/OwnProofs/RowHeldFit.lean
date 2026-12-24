@@ -44,7 +44,8 @@ namespace RowHeldFit
 
 variable {Ty : Type} {tc : TypeCells Ty}
 
-open RowLastBinding (below_below below_nil)
+open RowEdit (below_below)
+open RowLastBinding (below_nil)
 
 /-! ## Places -/
 

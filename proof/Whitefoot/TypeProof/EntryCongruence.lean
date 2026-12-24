@@ -828,16 +828,17 @@ contains reports and uses. Change only the context in each loop result,
 leaving the state and the pending initializers intact.
 -/
 
-private def post {α β : Type} (f : α → β) (x : TM α) : TM β :=
+/-- A run with its result mapped and its state kept. -/
+def post {α β : Type} (f : α → β) (x : TM α) : TM β :=
   fun s => (f (x s).1, (x s).2)
 
-private theorem postBind {α β : Type} (f : β → β) (x : TM α) (k : α → TM β) :
+theorem postBind {α β : Type} (f : β → β) (x : TM α) (k : α → TM β) :
     post f (x >>= k) = (x >>= fun a => post f (k a)) := rfl
 
-private theorem bindPost {α β : Type} (f : α → α) (x : TM α) (k : α → TM β) :
+theorem bindPost {α β : Type} (f : α → α) (x : TM α) (k : α → TM β) :
     (post f x >>= k) = (x >>= fun a => k (f a)) := rfl
 
-private def stepMap {β : Type} (f : β → β) : ForInStep β → ForInStep β
+def stepMap {β : Type} (f : β → β) : ForInStep β → ForInStep β
   | .done b => .done (f b)
   | .yield b => .yield (f b)
 
@@ -869,7 +870,7 @@ private theorem bodyMap (xs : List (Nat × StmtW))
     loopMap _ _ _ _ h, bindPost, postBind]
   rfl
 
-private theorem sameBind {α β : Type} {f : β → β} {x : TM α} {k l : α → TM β}
+theorem sameBind {α β : Type} {f : β → β} {x : TM α} {k l : α → TM β}
     (h : ∀ a, k a = post f (l a)) : (x >>= k) = post f (x >>= l) := by
   rw [postBind, show k = (fun a => post f (l a)) from funext h]
 

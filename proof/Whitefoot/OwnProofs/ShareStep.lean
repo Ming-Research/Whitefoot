@@ -60,14 +60,10 @@ theorem RowControl.handle_receiver {C P Ty : Type} [Code C P] [DecidableEq Ty] (
     (out : ∃ u, d.output = (writeEffect d.context u (wholeOf name)).bind name) (store : Store) :
     Receiver (d.R.rootTy d.st.frames store) d.b d.output d.f.act name ty ∧
       ∀ (val : Valuation) (u : Store), WholeTargets d.R.tc val u d.f.act d.output name := by
-  have real := d.reached.1
-  have lawful : LawfulCells d.R.tc := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
-    exact law
   have np : d.R.tc.primitive ty = false := by
     cases eq : d.R.tc.primitive ty with
     | false => rfl
-    | true => exact Bool.noConfusion (handle.symm.trans (lawful.primitive_not_handle ty eq))
+    | true => exact Bool.noConfusion (handle.symm.trans ((RowEditAccess.lawful d.toRowRun).primitive_not_handle ty eq))
   obtain ⟨receives, good⟩ := receiver_at d.reached frames d.point d.body d.atNode d.out decl out store
   obtain ⟨u, shape⟩ := out
   refine ⟨receives, fun _ _ => whole_of_paths fun h hm hv l hl => ?_⟩
@@ -153,7 +149,7 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     · cases typed
   have own : d.b.isOwn name = true := by simp [Body.isOwn, decl]
   have out : ∃ u, d.output = (writeEffect d.context u (wholeOf name)).bind name := by
-    rw [d.output_after, Creation.last_event last, List.foldl_append]
+    rw [d.output_after, StructuralRow.split_last last, List.foldl_append]
     exact ⟨_, rfl⟩
   obtain ⟨receives, whole⟩ := handle_receiver d frames decl handle out d.store
   -- the machine the control leaves

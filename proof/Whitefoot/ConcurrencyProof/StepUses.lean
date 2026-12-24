@@ -19,7 +19,7 @@ machinery over part L1's machine.
 namespace Kernel
 namespace StepUses
 
-open ReplaySides (Adds ofWrite_kinds inOrderTrace)
+open ReplaySides (Adds ofWrite_kinds)
 
 /-! ## Events that use no object -/
 
@@ -297,7 +297,7 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
     · cases ok
       refine Adds.set (Adds.emit ?_ ?_) _
       · refine Adds.same h ?_
-        exact (inOrderTrace _ _ _ _ _).trans rfl
+        exact (Launch.inOrderTrace _ _ _ _ _).trans rfl
       · intro k hk
         obtain ⟨⟨g, entry, args⟩, _, hk'⟩ := List.mem_flatMap.mp hk
         exact binds _ _ k hk'

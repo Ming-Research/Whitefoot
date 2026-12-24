@@ -18,7 +18,7 @@ premise, which a row gives at an event boundary.
 namespace Kernel.FormedFit
 
 open RowHeldFit
-open RowLastBinding (below_below)
+open RowEdit (below_below)
 
 variable {Ty : Type} {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {val : Valuation}
 
@@ -356,12 +356,6 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
     have pd := slot_exists law pq fit' no base filled
     exact ⟨pd, holdsFit_mono sub (project law fit' ta tu (ov_covers_below _ _) (ancestors pd) (.inr filled))⟩
 
-/-- A failed selection stays failed. -/
-theorem fold_none : ∀ ss : List (StepR Ty),
-    ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) none = none
-  | [] => rfl
-  | _ :: ss => fold_none ss
-
 /-- The steps of a written place keep what holds of each place selected with
 the root `r0`. -/
 theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
@@ -377,7 +371,7 @@ theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
     rw [List.foldl_cons, Option.bind_some] at h
     cases hy : RowEdit.freshStep tc val s rt x a with
     | none =>
-      rw [hy, fold_none] at h
+      rw [hy, foldl_bind_none] at h
       cases h
     | some y =>
       rw [hy] at h
@@ -426,7 +420,7 @@ theorem addressed {d : Place} :
     rw [List.foldl_cons, Option.bind_some] at h
     cases hy : RowEdit.freshStep tc val s rt x a with
     | none =>
-      rw [hy, fold_none] at h
+      rw [hy, foldl_bind_none] at h
       cases h
     | some y =>
       rw [hy] at h

@@ -94,19 +94,6 @@ private theorem initial (next : Inst → List Inst) (r : DeclRef) :
     subst i
     exact .refl _
 
-private theorem take_next (get : vs[c]? = some v) :
-    vs.take (c + 1) = vs.take c ++ [v] := by
-  induction vs generalizing c with
-  | nil => simp at get
-  | cons x xs ih =>
-    cases c with
-    | zero =>
-      have eq : x = v := by simpa using get
-      simp [eq]
-    | succ c =>
-      rw [List.getElem?_cons_succ] at get
-      rw [List.take_succ_cons, List.take_succ_cons, ih get, List.cons_append]
-
 private theorem parents_append (inv : Inv next r c vs) (get : vs[c]? = some v) :
     Parents next (vs ++ children c (fresh vs (next v.1))) := by
   have lt := (List.getElem?_eq_some_iff.mp get).1
@@ -144,7 +131,7 @@ private theorem advance (inv : Inv next r c vs) (get : vs[c]? = some v)
   have lt := (List.getElem?_eq_some_iff.mp get).1
   let new := fresh vs (next v.1)
   have step : (vs ++ children c new).take (c + 1) = vs.take c ++ [v] := by
-    rw [List.take_append_of_le_length lt, take_next get]
+    rw [List.take_append_of_le_length lt, EntryChange.take_next get]
   have mem (i : Inst) : i ∈ (vs ++ children c new).map Prod.fst ↔
       i ∈ vs.map Prod.fst ∨ i ∈ next v.1 := by
     rw [child_keys, List.mem_append, mem_fresh]
@@ -408,20 +395,12 @@ private theorem introduces_eq (agree : ∀ i ∈ xs, f i = g i) (req : List Inst
     rw [agree i (sub hi)]
     exact h i hi
 
-private theorem find_eq {a b : Inst → Bool} (agree : ∀ i ∈ xs, a i = b i) :
-    xs.find? a = xs.find? b := by
-  induction xs with
-  | nil => rfl
-  | cons i xs ih =>
-    rw [List.find?_cons, List.find?_cons, agree i List.mem_cons_self,
-      ih (fun j hj => agree j (List.mem_cons_of_mem _ hj))]
-
 private theorem first_eq (agree : ∀ i ∈ xs, f i = g i) (users : List Inst) :
     xs.find? (fun i => Modules.introduces f (Modules.requiresSet f users xs)
       (Modules.componentOf f xs i)) =
     xs.find? (fun i => Modules.introduces g (Modules.requiresSet g users xs)
       (Modules.componentOf g xs i)) := by
-  apply find_eq
+  apply EntryChange.find?_agree
   intro i hi
   obtain ⟨same, sub⟩ := component_eq agree hi
   rw [requires_eq agree users, same, introduces_eq agree _ sub]

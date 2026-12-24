@@ -1524,9 +1524,9 @@ private theorem event_formed {e : Ev Ty} (he : e ∈ d.node.evs) : e.referentFor
   simp only [nodeFormed, Bool.and_eq_true] at allowed
   exact List.all_eq_true.mp allowed.1.2 e he
 
-theorem event_clean {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.node.evs = pre ++ e :: post) :
+theorem event_clean {d : RowRun C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.node.evs = pre ++ e :: post) :
     (evStep d.context (d.captures pre).input e).2 = [] := by
-  have yes := event_not_rejected d.reached.1.1 d.toRowRun.nodeAtRow pre e post split
+  have yes := event_not_rejected d.reached.1.1 d.nodeAtRow pre e post split
   rwa [(d.capturePositions pre).2.2.1]
 
 private theorem slot_written_resolved {c : Ctx Ty} {p : RPlace Ty} {t : Ty}
@@ -1586,7 +1586,7 @@ private theorem slot_written_resolved {c : Ctx Ty} {p : RPlace Ty} {t : Ty}
 theorem take_checked {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
     (events : d.node.evs = pre ++ .pop p dest :: post) :
     accessRejection d.context (d.captures pre).input p = none := by
-  have clean := event_clean (d := d) events
+  have clean := event_clean (d := d.toRowRun) events
   cases h : accessRejection d.context (d.captures pre).input p with
   | none => rfl
   | some reject => simp [evStep, popStep, h] at clean
@@ -1655,7 +1655,7 @@ private theorem binding_ready {pre post : List (Ev Ty)} {e : Ev Ty} {holder : Ho
   have typed : evTyped d.context.tc d.R.prog d.fn d.context.body e = true :=
     (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
   exact (formed_source (c := d.context) (a := (d.captures pre).input) typed (event_formed (d := d) he)
-    (event_clean (d := d) split) member bound place).2
+    (event_clean (d := d.toRowRun) split) member bound place).2
 
 /-- One location of the source in the incoming state, typed there. -/
 private theorem binding_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}

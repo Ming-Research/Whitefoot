@@ -306,7 +306,7 @@ theorem Whole.below {u : Store} {T t : Ty} {Z q : Place} {v : Held} (h : Whole d
     obtain ⟨w, _, hw⟩ := Option.map_eq_some_iff.mp hv
     exact ⟨w, hw.symm⟩
   obtain ⟨w, rfl⟩ := owned
-  obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d) h.1 (h.address cov tq) tq cov hv
+  obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d.toRowRun) h.1 (h.address cov tq) tq cov hv
   exact ⟨w, m, rfl, hm⟩
 
 /-- A whole place above a storage's word is above the storage: no word is a
@@ -336,7 +336,7 @@ theorem Whole.put {s u : Store} {T U : Ty} {Z W : Place} {x : Owned} {m : Nat} (
   rotate_left
   · exact h
   by_cases c : Z.covers W = true
-  · obtain ⟨f, a⟩ := FitEdit.put_fit (RowEditAccess.lawful d) put h.1 (h.address c tw) tw occ new safe
+  · obtain ⟨f, a⟩ := FitEdit.put_fit (RowEditAccess.lawful d.toRowRun) put h.1 (h.address c tw) tw occ new safe
     exact ⟨f, .inl a⟩
   by_cases c' : W.covers Z = true
   · have eq := FitEdit.same_of_cover c' (safe c')
@@ -680,8 +680,8 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       exact ⟨w, hw.symm⟩
     obtain ⟨w, rfl⟩ := owned
     obtain ⟨vq, hvq⟩ := EntriesTyped.get_owned_of_below (by simp) hv
-    obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d) whole.1 (whole.address cq tq) tq cq hvq
-    obtain ⟨k, hk⟩ := word_fits (RowEditAccess.lawful d) st hi hvq hm hv
+    obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d.toRowRun) whole.1 (whole.address cq tq) tq cq hvq
+    obtain ⟨k, hk⟩ := word_fits (RowEditAccess.lawful d.toRowRun) st hi hvq hm hv
     rw [measure_ty last ty]
     exact ⟨w, k, rfl, hk⟩
   · have addr := edit_address edit (fun i h => last ⟨i, h⟩) ty

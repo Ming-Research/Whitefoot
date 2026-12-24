@@ -1867,7 +1867,7 @@ theorem compare_at (d : RowContext C P Ty) {x : RowAccess d.toRowRun} {sa : SAcc
   have entryHeld := d.agrees
   simp only [frameAgrees, Bool.and_eq_true] at entryHeld
   exact rowComparisonSound Ty d.context (d.R.val d.m d.f) d.m.store x.before d.f.act
-    (RowEditAccess.lawful d) entryHeld.1.2.2 held roots
+    (RowEditAccess.lawful d.toRowRun) entryHeld.1.2.2 held roots
     (d.reached.2.1 d.m d.strand d.st d.f d.fn d.j d.running d.point _ (KeyVals.refl _)) grounds
 
 /-- An access that is neither a read nor an atomic begin's keeps the

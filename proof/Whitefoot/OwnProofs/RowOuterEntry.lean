@@ -561,7 +561,7 @@ theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : Record
       (boundSoFar d.f.act prior) p = some sel) :
     ∀ q ∈ sel.places, Traced d q := by
   have he : e ∈ d.node.evs := by simp [split]
-  obtain ⟨ready, _⟩ := RowOccupied.formed_ready (RowBinding.event_clean (d := d) split) bound place
+  obtain ⟨ready, _⟩ := RowOccupied.formed_ready (RowBinding.event_clean (d := d.toRowRun) split) bound place
   have nd := RowBinding.fresh_suffix fresh
   obtain ⟨p0, typed0, root0⟩ := formed_root d he bound place
   cases ref : holderOf d.context p with

@@ -52,15 +52,6 @@ theorem ArgsHold.cons_ty {u : Ty} {xs : List TArg} (hu : P u) (h : ArgsHold P xs
 theorem ArgsHold.lift (lift : ∀ t, Q t → P t) {xs : List TArg} (h : ArgsHold Q xs) : ArgsHold P xs :=
   fun t ht => lift t (h t ht)
 
-theorem split_run {α β : Type} {m m' : List (BindingKey × List TArg)}
-    {a : ItemElab α} {b : α → ItemElab β} {y : β}
-    (ok : (a >>= b).run m = .ok (y, m')) :
-    ∃ x mid, a.run m = .ok (x, mid) ∧ (b x).run mid = .ok (y, m') := by
-  rw [StateT.run_bind] at ok
-  cases h : a.run m with
-  | error => rw [h] at ok; cases ok
-  | ok pair => rw [h] at ok; exact ⟨pair.1, pair.2, rfl, ok⟩
-
 theorem group_of {inArgs : Bool} {g : Option GroupTarget} {y : GroupTarget}
     (h : (if inArgs then g else none) = some y) : g = some y := by
   cases inArgs <;> simp_all
@@ -120,7 +111,7 @@ theorem items_hold {sc : NameScope} {pt : Point} {site : Site} {Cov : WTok → P
           | ok a =>
             rw [ec] at ok
             simp only [pure_bind] at ok
-            obtain ⟨⟨as, r⟩, mid, got, done⟩ := split_run ok
+            obtain ⟨⟨as, r⟩, mid, got, done⟩ := BindingProjection.split_run ok
             obtain ⟨ka, cr, hmid⟩ := ih inArgs n ts tail memo hm as r mid got
             cases done
             exact ⟨ka.cons_c, cr, hmid⟩
@@ -130,15 +121,15 @@ theorem items_hold {sc : NameScope} {pt : Point} {site : Site} {Cov : WTok → P
           | none => rw [e] at ok; cases ok
           | some t =>
             rw [e] at ok
-            obtain ⟨⟨as, r⟩, mid, got, done⟩ := split_run ok
+            obtain ⟨⟨as, r⟩, mid, got, done⟩ := BindingProjection.split_run ok
             obtain ⟨ka, cr, hmid⟩ := ih inArgs n ts tail memo hm as r mid got
             cases done
             exact ⟨ka.cons_ty (leaves.prim kw t e), cr, hmid⟩
         | run =>
           dsimp only at ok
-          obtain ⟨⟨es, r⟩, mid, sub, ok⟩ := split_run ok
+          obtain ⟨⟨es, r⟩, mid, sub, ok⟩ := BindingProjection.split_run ok
           dsimp only at ok
-          obtain ⟨⟨as, t⟩, last, got, done⟩ := split_run ok
+          obtain ⟨⟨as, t⟩, last, got, done⟩ := BindingProjection.split_run ok
           dsimp only at done
           obtain ⟨ke, cr, hmid⟩ := ih false 1 ts tail memo hm es r mid sub
           obtain ⟨ka, ct, hlast⟩ := ih inArgs n r cr mid hmid as t last got
@@ -160,8 +151,8 @@ theorem items_hold {sc : NameScope} {pt : Point} {site : Site} {Cov : WTok → P
           · rename_i u b target
             split at ok
             · cases ok
-            · obtain ⟨own, mid, child, ok⟩ := split_run ok
-              obtain ⟨⟨as, r⟩, last, got, done⟩ := split_run ok
+            · obtain ⟨own, mid, child, ok⟩ := BindingProjection.split_run ok
+              obtain ⟨⟨as, r⟩, last, got, done⟩ := BindingProjection.split_run ok
               obtain ⟨ko, hmid⟩ := bind q k here u b (group_of target) memo hm own mid child
               obtain ⟨ka, cr, hlast⟩ := ih inArgs n ts tail mid hmid as r last got
               cases done
@@ -172,7 +163,7 @@ theorem items_hold {sc : NameScope} {pt : Point} {site : Site} {Cov : WTok → P
               split at ok
               · cases ok
               · rename_i gi g introEq
-                obtain ⟨⟨as, t⟩, mid, got, done⟩ := split_run ok
+                obtain ⟨⟨as, t⟩, mid, got, done⟩ := BindingProjection.split_run ok
                 obtain ⟨ka, ct, hmid⟩ :=
                   ih inArgs n r (fun x hx => tail x (taken_mem take hx)) memo hm as t mid got
                 cases done
@@ -188,9 +179,9 @@ theorem items_hold {sc : NameScope} {pt : Point} {site : Site} {Cov : WTok → P
           · split at ok
             · cases ok
             · rename_i found lookupEq
-              obtain ⟨⟨as, r⟩, mid, sub, ok⟩ := split_run ok
+              obtain ⟨⟨as, r⟩, mid, sub, ok⟩ := BindingProjection.split_run ok
               dsimp only at ok
-              obtain ⟨⟨moreArgs, t⟩, last, got, done⟩ := split_run ok
+              obtain ⟨⟨moreArgs, t⟩, last, got, done⟩ := BindingProjection.split_run ok
               obtain ⟨ka, cr, hmid⟩ := ih true k ts tail memo hm as r mid sub
               obtain ⟨km, ct, hlast⟩ := ih inArgs n r cr mid hmid moreArgs t last got
               cases done
@@ -217,7 +208,7 @@ theorem step_hold {read : NameScope → DeclRef → DeclView → ItemElab (List 
       split at ok
       · split at ok
         · cases ok
-        · obtain ⟨⟨ys, tail⟩, mid, got, done⟩ := split_run ok
+        · obtain ⟨⟨ys, tail⟩, mid, got, done⟩ := BindingProjection.split_run ok
           dsimp only at done
           split at done
           · cases done
@@ -226,16 +217,6 @@ theorem step_hold {read : NameScope → DeclRef → DeclView → ItemElab (List 
             exact res
       · cases ok
     · cases ok
-
-theorem execute (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) (memo : List (BindingKey × List TArg)) :
-    (bindingShapes (n + 1) sc u v).run memo =
-      match memo.lookup (BindingKey.mk u v) with
-      | some xs => .ok (xs, memo)
-      | none => (bindingShapeStep (bindingShapes n) sc u v).run memo >>= fun result =>
-        .ok (result.1, (⟨u, v⟩, result.1) :: result.2) := by
-  rw [bindingShapes, StateT.run_bind]
-  simp only [StateT.run_get, pure_bind]
-  cases memo.lookup (BindingKey.mk u v) <;> rfl
 
 theorem lookup_mem {k : BindingKey} {l : List (BindingKey × List TArg)} {v : List TArg}
     (h : l.lookup k = some v) : ∃ k', (k', v) ∈ l := by
@@ -267,7 +248,7 @@ theorem binding_hold {G : NameScope → Prop} {Cov : NameScope → WTok → Prop
   | zero => intro sc r b _ memo _ xs memo' ok; cases ok
   | succ depth ih =>
     intro sc r b good memo hm xs memo' ok
-    rw [execute] at ok
+    rw [BindingProjection.execute] at ok
     split at ok
     · rename_i ys hit
       cases ok

@@ -340,14 +340,6 @@ private theorem not_entry {x : RowAccess d.toRowRun} (writes : x.access.writes =
   | consume => exact ReleaseOwners.ordinary_consume_names d events mem hs lmem name root
   | read => simp [hs] at allowed
 
-private theorem after_cut (x : RowAccess d.toRowRun) :
-    d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
-  have append : RowEvent.accesses (x.prior ++ x.added) = RowEvent.accesses x.prior ++ [x.access] := by
-    rw [← x.advance.one_access]
-    exact List.filterMap_append
-  have he := (RowPrefix.step x.path x.advance).storeBefore
-  simpa only [RowRun.snapshot, append, List.length_append, List.length_singleton] using he
-
 theorem advance_other {r : StrandReach} {row next : Row P} {s t : Store}
     {access : Access} {records : List RowEvent} {root : Root}
     (advance : RowAdvance r row s access records next t) (other : root ≠ access.place.root) :
@@ -860,7 +852,7 @@ private theorem tail_same_temp {x : RowAccess d.toRowRun} {pre post : List (Ev T
       intro t lo hi snap
       by_cases eq : j = i + 1
       · subst j
-        have next := after_cut x
+        have next := x.snapshot_after
         rw [count, Nat.add_assoc] at next
         rw [snap] at next
         cases next
@@ -876,7 +868,7 @@ private theorem tail_same_temp {x : RowAccess d.toRowRun} {pre post : List (Ev T
         have first := y.path.storeBefore
         change d.snapshot (RowEvent.accesses y.prior).length = some y.before at first
         rw [hy] at first
-        have next := after_cut y
+        have next := y.snapshot_after
         rw [hy, show start + (j - 1) + 1 = start + j by omega, snap] at next
         cases next
         exact (advance_other y.advance different).trans (ih (j - 1) (by omega) _ (by omega) (by omega) first)
@@ -1072,7 +1064,7 @@ private theorem facts_at_cuts (d : RowContext C P Ty)
         intro j le t cut
         rw [count] at le
         exact ih j (Nat.lt_succ_of_le le) (Nat.le_trans le (Nat.le_trans (Nat.le_succ n) bound)) t cut
-      have next := after_cut x
+      have next := x.snapshot_after
       rw [count, snapshot] at next
       cases next
       exact step x known

@@ -244,7 +244,7 @@ theorem keeps_binding_write {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {
         exact states z hr (Root.binding.inj eq).2
       | binding z => exact trivial
       | constant z => exact trivial
-  have words := (RowEdit.rowEditKnown (RowEditAccess.lawful d) wf x.advance hd binds tests known
+  have words := (RowEdit.rowEditKnown (RowEditAccess.lawful d.toRowRun) wf x.advance hd binds tests known
     (Or.inr (Or.inl whole))).1
   exact ⟨tests, words, RowEditClass.slot_words_kept (Or.inr (Or.inl whole)) proper apart.2⟩
 

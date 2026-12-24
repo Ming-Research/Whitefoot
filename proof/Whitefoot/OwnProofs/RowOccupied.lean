@@ -262,7 +262,7 @@ theorem formed_filled (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
   have eqSel : sel' = sel := congrArg (fun x : Store × Sel × List (Nat × Place) => x.2.1)
     (Option.some.inj (capture'.symm.trans capture))
   subst sel'
-  obtain ⟨ready, noPart⟩ := formed_ready (RowBinding.event_clean (d := d) split) bound place
+  obtain ⟨ready, noPart⟩ := formed_ready (RowBinding.event_clean (d := d.toRowRun) split) bound place
   have source : name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
   have roots : ∀ n, p.root = .refParam n →
       rootSel s d.f.act (.refParam n) = rootSel d.m.store d.f.act (.refParam n) :=

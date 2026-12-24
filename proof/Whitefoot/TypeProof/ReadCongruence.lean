@@ -60,6 +60,17 @@ theorem find?_agree {α : Type} {xs : List α} {f g : α → Bool}
     rw [List.find?_cons, List.find?_cons, agree x List.mem_cons_self,
       ih (fun a ha => agree a (List.mem_cons_of_mem _ ha))]
 
+theorem take_next {α : Type} {xs : List α} {c : Nat} {v : α} (get : xs[c]? = some v) :
+    xs.take (c + 1) = xs.take c ++ [v] := by
+  induction xs generalizing c with
+  | nil => simp at get
+  | cons x xs ih =>
+    cases c with
+    | zero => simp [show x = v by simpa using get]
+    | succ c =>
+      rw [List.getElem?_cons_succ] at get
+      rw [List.take_succ_cons, List.take_succ_cons, ih get, List.cons_append]
+
 /-- What a record of module `m` sees of its own module: the record, and
 every record of `m` unless it is an interface record, which sees only
 itself. -/

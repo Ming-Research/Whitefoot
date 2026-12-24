@@ -197,7 +197,7 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
   rw [RowTail.resolve_split] at fresh
   cases begin_ : RowTail.startSel c (formationStore entry s act p.root) act refs p with
   | none =>
-    rw [begin_, FormedFit.fold_none] at fresh
+    rw [begin_, foldl_bind_none] at fresh
     cases fresh
   | some z0 =>
     rw [begin_] at fresh

@@ -148,17 +148,6 @@ theorem start (ops : RequestOps) (hs : ∀ v ∈ s, P v) :
   refine ⟨h.1, Nat.zero_le _, fun v hv => hs v (batch_mem empty s hv), fun k => ?_⟩
   simpa [history] using h.2.2 k
 
-private theorem take_next {xs : Visits} (get : xs[c]? = some v) :
-    xs.take (c + 1) = xs.take c ++ [v] := by
-  induction xs generalizing c with
-  | nil => simp at get
-  | cons x xs ih =>
-    cases c with
-    | zero => simp [show x = v by simpa using get]
-    | succ c =>
-      rw [List.getElem?_cons_succ] at get
-      rw [List.take_succ_cons, List.take_succ_cons, ih get, List.cons_append]
-
 def Preserves (ops : RequestOps) (P : Visit → Prop) : Prop :=
   ∀ v, P v → ∀ w ∈ children ops v, P w
 
@@ -168,7 +157,7 @@ theorem advance (h : Invariant ops s P c q) (step : Preserves ops P)
   have lt := (List.getElem?_eq_some_iff.mp get).1
   obtain ⟨valid, ⟨tail, ext⟩, first⟩ := batch_valid h.valid (children ops v)
   have pre : (batch q (children ops v)).items.take (c + 1) = q.items.take c ++ [v] := by
-    rw [ext, List.take_append_of_le_length lt, take_next get]
+    rw [ext, List.take_append_of_le_length lt, EntryChange.take_next get]
   refine ⟨valid, by rw [ext, List.length_append]; omega, ?_, fun k => ?_⟩
   · intro w hw
     rcases List.mem_append.mp (batch_mem h.valid _ hw) with old | new

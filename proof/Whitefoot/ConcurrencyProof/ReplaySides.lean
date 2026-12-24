@@ -346,16 +346,6 @@ theorem launch {y o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReac
 
 end Adds
 
-theorem inOrderTrace (x : Machine P) (o : StrandId) (site i : Nat)
-    (entries : List (P × List (String × Held))) :
-    (inOrderMembers x o site i entries).1.trace = x.trace := by
-  induction entries generalizing x i with
-  | nil => rfl
-  | cons pair rest ih =>
-    obtain ⟨entry, args⟩ := pair
-    rw [inOrderMembers]
-    exact ih _ _
-
 section Steps
 
 variable {env' : Env} {m u : Machine P} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
@@ -482,7 +472,7 @@ theorem controlEvents {ctl : Control P} (calm : ctl.waits = false)
     · cases step
       refine Adds.set (Adds.emit ?_ ?_) _
       · refine Adds.same h ?_
-        exact (inOrderTrace _ _ _ _ _).trans rfl
+        exact (Launch.inOrderTrace _ _ _ _ _).trans rfl
       · intro k hk
         obtain ⟨⟨g, entry, args⟩, _, hk'⟩ := List.mem_flatMap.mp hk
         exact binds _ _ k hk'

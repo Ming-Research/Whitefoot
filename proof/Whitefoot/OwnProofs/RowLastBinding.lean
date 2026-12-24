@@ -326,9 +326,6 @@ theorem capture_targets_getD (sel : Sel) (ks : List Place) :
     (sel.capture ks).targets.getD [] = sel.places := by
   cases sel <;> rfl
 
-theorem below_below (q : Place) (a b : List Nat) : (q.below a).below b = q.below (a ++ b) := by
-  simp [Place.below, List.append_assoc]
-
 theorem below_nil (q : Place) : q.below [] = q := by
   cases q
   simp [Place.below]
@@ -458,7 +455,7 @@ theorem route_walk {tc : TypeCells Ty} {s : Store} :
                   ∃ v, s.get? ((q.below [i]).below (rest.take k)) = some (.owned v) := by
                 intro k hk
                 have := own (k + 1) (by simp only [List.length_cons]; omega)
-                simpa [below_below] using this
+                simpa [RowEdit.below_below] using this
               have fty : RowKept.fieldType tc s q t i = some a := by
                 simp [RowKept.fieldType, hg, hp, p1', p2']
               rw [RowKept.walk_field he i rest, fty, Option.bind_some]
@@ -485,7 +482,7 @@ theorem route_walk {tc : TypeCells Ty} {s : Store} :
                 ∃ v, s.get? ((q.below [i, j]).below (tail.take k)) = some (.owned v) := by
               intro k hk
               have := own (k + 2) (by simp only [List.length_cons]; omega)
-              simpa [below_below] using this
+              simpa [RowEdit.below_below] using this
             have htail : tail.length ≤ n := by simp only [List.length_cons] at hl; omega
             rw [RowKept.walk_slot he i j tail, ite_eq_left ⟨hi', by simp [p1', p2'], v, hv'⟩]
             exact ih tail htail (q.below [i, j]) e u h own'

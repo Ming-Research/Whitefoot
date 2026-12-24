@@ -131,7 +131,7 @@ private theorem address_protected (respects : Respects d k)
           cases above
         · rw [same] at lt
           exact Nat.lt_irrefl _ lt
-      · have no := RowEditClass.primitive_no_keySet (RowEditAccess.lawful d) prim address
+      · have no := RowEditClass.primitive_no_keySet (RowEditAccess.lawful d.toRowRun) prim address
           ((chain.part (l := []) kept).trans start) key
         rcases RowHeldFit.covers_snoc cover with above | same
         · rw [no] at above

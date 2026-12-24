@@ -426,7 +426,7 @@ that holds a value fits its address type. -/
 theorem restart_outside (F : Before d pre s) (r : Root) :
     Restart d.R.tc s (d.R.rootTy d.st.frames s) r (rowEntryTargets d.m.store d.b d.f.act d.j) := by
   intro q u _ pq held tq ex
-  have law := RowEditAccess.lawful d
+  have law := RowEditAccess.lawful d.toRowRun
   obtain ⟨l, hl, cov⟩ := covers_of_exempt ex
   by_cases hc : ∃ c, q.root = .constant c
   · obtain ⟨c, hcq⟩ := hc
@@ -497,7 +497,7 @@ theorem start (d : RowContext C P Ty) {s : Store} {prior : List RowEvent} {a : A
     cases hs : rootSel (formationStore d.m.store s d.f.act p.root) d.f.act p.root with
     | none =>
       rw [hs] at fresh
-      exact absurd (fresh.symm.trans (fold_none p.steps)) (by simp)
+      exact absurd (fresh.symm.trans (foldl_bind_none _ p.steps)) (by simp)
     | some x =>
       rw [hs] at fresh
       refine ⟨p.steps, x, part, fresh, ?_⟩
@@ -549,9 +549,9 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
       s.placeExists q = true ∧ (outsideAct d.f.act q = true →
         holdsFitExcept d.R.tc s u q (rowEntryTargets d.m.store d.b d.f.act d.j) = true) := by
   intro q hq u tq
-  have law := RowEditAccess.lawful d
+  have law := RowEditAccess.lawful d.toRowRun
   have he : e ∈ d.node.evs := by simp [split]
-  obtain ⟨ready, noPart⟩ := RowOccupied.formed_ready (RowBinding.event_clean (d := d) split) bound place
+  obtain ⟨ready, noPart⟩ := RowOccupied.formed_ready (RowBinding.event_clean (d := d.toRowRun) split) bound place
   have typed : evTyped d.context.tc d.R.prog d.fn d.context.body e = true :=
     (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
   obtain ⟨p0, sameRoot, slot⟩ := RowOccupied.formed_root_typed (c := d.context) typed place
@@ -918,7 +918,7 @@ theorem captured_held (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
     (hq : q ∈ captureSelectors d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e name) :
     selectorBacked (s.get? q) = true ∧
       ∀ y t, d.b.decl? y = some (t, .ref) → q.root ≠ .binding d.f.act y := by
-  have clean := RowBinding.event_clean (d := d) split
+  have clean := RowBinding.event_clean (d := d.toRowRun) split
   have he : e ∈ d.node.evs := by simp [split]
   have of {held : Held} (known : KeySetsHeld d s held) {z : Place} (hz : z ∈ held.selectors) :
       selectorBacked (s.get? z) = true ∧

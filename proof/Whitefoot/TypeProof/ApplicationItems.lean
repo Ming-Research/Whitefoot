@@ -65,15 +65,6 @@ theorem Runs.bind {α β : Type} {a : ItemElab α} {b : α → ItemElab β} {x :
   rw [StateT.run_bind, first]
   exact next m
 
-private theorem split_run {α β : Type} {m m' : Memo}
-    {a : ItemElab α} {b : α → ItemElab β} {y : β}
-    (ok : (a >>= b).run m = .ok (y, m')) :
-    ∃ x mid, a.run m = .ok (x, mid) ∧ (b x).run mid = .ok (y, m') := by
-  rw [StateT.run_bind] at ok
-  cases h : a.run m with
-  | error => rw [h] at ok; cases ok
-  | ok pair => rw [h] at ok; exact ⟨pair.1, pair.2, rfl, ok⟩
-
 abbrev scan (sc : NameScope) (pt : Point) (site : Site) (inside : Bool) :=
   shapeItems (read (stable sc)) sc pt site inside
 

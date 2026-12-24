@@ -347,6 +347,9 @@ theorem replay (law : LawfulCells tc) (ss : List (StepR Ty)) {z y : Sel}
 
 /-! ## What the physical edit preserves -/
 
+theorem below_below (q : Place) (a b : List Nat) : (q.below a).below b = q.below (a ++ b) := by
+  simp [Place.below, List.append_assoc]
+
 private theorem below_of_covers {p q : Place} (h : q.covers p = true) :
     ∃ tail, p = q.below tail := by
   obtain ⟨hr, tail, hp⟩ := ov_covers_iff.mp h
@@ -354,10 +357,6 @@ private theorem below_of_covers {p q : Place} (h : q.covers p = true) :
   cases p
   cases q
   simpa only [Place.below, Place.mk.injEq] using And.intro hr hp.symm
-
-private theorem below_append (q : Place) (p tail : Path) :
-    (q.below p).below tail = q.below (p ++ tail) := by
-  simp [Place.below, List.append_assoc]
 
 private theorem strict_below {q p : Place} {l : Path} (eq : p = q.below l) (hn : l ≠ []) :
     q.path.length < p.path.length := by
@@ -498,7 +497,7 @@ private theorem route_put {p dest : Place} {w : Option Held} (put : s.put p w = 
         congr 1
         funext a
         apply route_put put safe
-        rw [below_append, eq]
+        rw [below_below, eq]
         rfl
       | some e =>
         cases rest with
@@ -507,7 +506,7 @@ private theorem route_put {p dest : Place} {w : Option Held} (put : s.put p w = 
           by_cases h : (i == Layout.slots) = true
           · simp only [h, ite_true]
             apply route_put put safe
-            rw [below_append, eq]
+            rw [below_below, eq]
             rfl
           · simp [h]
 termination_by l => l.length

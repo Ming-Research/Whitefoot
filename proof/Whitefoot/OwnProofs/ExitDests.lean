@@ -24,15 +24,6 @@ open BinderSet
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
   {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
 
-/-- An event whose control writes its result to binding `y` after the row. -/
-def ResultEv (e : Ev Ty) (y : String) : Prop :=
-  (∃ f args ws, e = .call f args ws (some y) false) ∨ (∃ src t, e = .share y src t) ∨
-    (∃ g, e = .handle y g) ∨ e = .joinOne y
-
-omit [DecidableEq Ty] in
-theorem ResultEv.valueWrites {e : Ev Ty} {y : String} (he : ResultEv e y) : y ∈ e.valueWrites := by
-  rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl <;> simp [Ev.valueWrites]
-
 /-- The event a pending destination comes from: the binding a call's, a creation's, a
 further handle's or a join's result goes to, or the one place the target of an update
 selects. -/
@@ -41,68 +32,9 @@ theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {q : Place}
     (hq : q ∈ ctl.pendingDest) :
-    (∃ e y, evs.getLast? = some e ∧ ResultEv e y ∧ q = Place.binding act y) ∨
-    (∃ p f args ws, evs.getLast? = some (.update p f args ws) ∧ ctl.pendingDest = [q]) := by
-  unfold controlMatches at hc
-  generalize nodeReleases c st0 evs = pair at hc
-  obtain ⟨rels, ends⟩ := pair
-  cases ctl
-  case call entry args dests resume =>
-    simp only [Control.pendingDest] at hq ⊢
-    have h := (Bool.and_eq_true_iff.mp hc).2
-    split at h
-    · rename_i g actual ws d hl
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
-      rw [h.1.2] at hq
-      cases d with
-      | none => simp at hq
-      | some y =>
-        have hq' : q = Place.binding act y := by simpa using hq
-        subst hq'
-        exact .inl ⟨_, y, hl, .inl ⟨g, actual, ws, rfl⟩, rfl⟩
-    · rename_i p g actual ws hl
-      simp only [Bool.and_eq_true] at h
-      obtain ⟨-, hm⟩ := h
-      cases dests with
-      | nil => simp at hq
-      | cons q' rest =>
-        cases rest with
-        | cons => simp at hm
-        | nil =>
-          obtain rfl := List.mem_singleton.mp hq
-          exact .inr ⟨p, g, actual, ws, hl, rfl⟩
-    · contradiction
-  case create k w v dest n =>
-    cases k
-    case shared =>
-      simp only [Control.pendingDest, List.mem_singleton] at hq
-      subst hq
-      have h := (Bool.and_eq_true_iff.mp hc).2
-      split at h
-      · rename_i x src t hl
-        simp only [Bool.and_eq_true, beq_iff_eq] at h
-        exact .inl ⟨_, x, hl, .inr (.inl ⟨src, t, rfl⟩), h.1.2⟩
-      · contradiction
-    all_goals simp at hc
-  case share o dest n =>
-    simp only [Control.pendingDest, List.mem_singleton] at hq
-    subst hq
-    have h := (Bool.and_eq_true_iff.mp hc).2
-    split at h
-    · rename_i x g hl
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
-      exact .inl ⟨_, x, hl, .inr (.inr (.inl ⟨g, rfl⟩)), h.1.1⟩
-    · contradiction
-  case joinOne dest n =>
-    simp only [Control.pendingDest, List.mem_singleton] at hq
-    subst hq
-    have h := (Bool.and_eq_true_iff.mp hc).2
-    split at h
-    · rename_i x hl
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
-      exact .inl ⟨_, x, hl, .inr (.inr (.inr rfl)), h.1⟩
-    · contradiction
-  all_goals simp [Control.pendingDest] at hq
+    (∃ e y, evs.getLast? = some e ∧ RowOwners.ResultEv e y ∧ q = Place.binding act y) ∨
+    (∃ p f args ws, evs.getLast? = some (.update p f args ws) ∧ ctl.pendingDest = [q]) :=
+  (RowOwners.pending_shape hc hq).imp_right fun ⟨p, f, args, ws, last, only, _⟩ => ⟨p, f, args, ws, last, only⟩
 
 omit [DecidableEq Ty] in
 /-- A node whose last event is no transfer and whose other events end no step makes

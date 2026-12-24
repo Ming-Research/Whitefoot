@@ -497,12 +497,6 @@ theorem temp_empty {s : Store} {act : ActId} (empty : noPreparedRefs s act = tru
   | ref q _ => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok
   | range b es _ => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok
 
-theorem no_prepared (d : RowRun C P Ty) (h : d.node.evs.any Ev.isTailCall = false) :
-    noPreparedRefs d.store d.f.act = true := by
-  have np := (stepLeaves_parts d.stepChecks.2).noPreparedRefs
-  rw [h, Bool.false_or] at np
-  exact np
-
 end Trace
 
 /-! ## A node's captures -/
@@ -1284,11 +1278,6 @@ theorem event_found (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat �
       (List.mem_reverse.mpr (List.mem_map.mpr ⟨name, mem, rfl⟩))
     simp [nameF] at absent
 
-theorem clean_at (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
-    (he : d.node.evs = pre ++ e :: post) : (evStep d.context (d.captures pre).input e).2 = [] := by
-  rw [(d.capturePositions pre).2.2.1]
-  exact event_not_rejected d.reached.1.1 d.nodeAtRow pre e post he
-
 /-- A capture's start is an earlier capture of the node. -/
 theorem earlier_src (d : RowRun C P Ty) {pre : List (Ev Ty)} (h : CapturesKept d (d.captures pre))
     {r : String} {g : Holder Ty} (hf : (d.captures pre).input.holders.find? (·.name == r) = some g)
@@ -1439,7 +1428,7 @@ theorem fresh_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev T
         Src d g.targets g.dependencies o := by
   have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
   have formed := event_formed d emem
-  have clean := clean_at d he
+  have clean := RowBinding.event_clean he
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) emem).1
   obtain ⟨snap, p, hp, res⟩ := captureSelection_parts form
   obtain ⟨targets, deps, nd⟩ := formed_source (c := d.context) (a := (d.captures pre).input)
@@ -1824,21 +1813,6 @@ theorem OutKept.frame (d : RowRun C P Ty) {trace : History} {held : List ObjId} 
 
 /-! ### A node's argument references -/
 
-theorem call_typed (d : RowRun C P Ty) {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
-    {dest : Option String} (he : Ev.call fn args writes dest true ∈ d.node.evs) :
-    fn = d.fn ∧ argsTyped d.R.tc d.b d.b args 0 = true := by
-  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
-  simp only [evTyped] at typed
-  cases hf : d.R.prog[fn]? with
-  | none => simp [hf] at typed
-  | some cb =>
-    simp only [hf, Bool.and_eq_true, Bool.not_true, Bool.false_or, beq_iff_eq] at typed
-    obtain ⟨⟨hargs, hfn⟩, _⟩ := typed
-    subst hfn
-    rw [d.body] at hf
-    cases hf
-    exact ⟨rfl, hargs⟩
-
 theorem tail_held (d : RowRun C P Ty) :
     tailArgsHeld d.context (d.R.val d.m d.f) d.store d.f.act d.input d.node.evs = true :=
   (stepLeaves_parts d.stepChecks.2).tailArgsHeld
@@ -2126,7 +2100,7 @@ theorem origins_here (d : RowRun C P Ty) (tin : TrackedIn d) (held : List ObjId)
     rcases tin.1 g hg valid o points with en | ⟨x, hl, ho, _⟩
     · exact Or.inr (entry_kept d en)
     · exact Or.inl ⟨x, hl, keep x o hl ho⟩
-  · exact absurd s (temp_empty (no_prepared d np) i o)
+  · exact absurd s (temp_empty (d.noPreparedRefs_of_noTail np) i o)
 
 /-- An argument temporary selects only states with an origin. -/
 theorem temps_kept (d : RowRun C P Ty) (tin : TrackedIn d) {i : Nat} {x : String} {t : Ty}
@@ -2134,7 +2108,7 @@ theorem temps_kept (d : RowRun C P Ty) (tin : TrackedIn d) {i : Nat} {x : String
     (sel : selectsState d.store d.f.act (tempName "arg" i) o) :
     stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
   cases tc : d.node.evs.any Ev.isTailCall with
-  | false => exact absurd sel (temp_empty (no_prepared d tc) i o)
+  | false => exact absurd sel (temp_empty (d.noPreparedRefs_of_noTail tc) i o)
   | true =>
     obtain ⟨⟨st0, args⟩, ta⟩ := tail_some d.context d.node.evs d.input tc
     have held := tail_held d
@@ -2143,7 +2117,7 @@ theorem temps_kept (d : RowRun C P Ty) (tin : TrackedIn d) {i : Nat} {x : String
     have emem : Ev.call f args ws dst true ∈ d.node.evs := by
       rw [he]
       exact List.mem_append_right _ List.mem_cons_self
-    obtain ⟨_, typed⟩ := call_typed d emem
+    obtain ⟨_, typed⟩ := RowTail.call_typed d emem
     obtain ⟨p, hi⟩ := RowTail.ref_arg typed hp
     obtain ⟨v, s, get, res, selects⟩ := RowTail.prepared_at held hi
     obtain ⟨heldv, ts, get', ht, sl⟩ := sel
@@ -2367,7 +2341,7 @@ theorem begin_landing (d : RowRun C P Ty) (hasl : AtomicStackHolds) {callers : L
           · simp [Held.support, Held.base] at hb
           · simp [Held.support, Held.selectors] at hp
       · intro i _ _ _ o' sel
-        exact absurd sel (temp_empty (no_prepared d np) i o')
+        exact absurd sel (temp_empty (d.noPreparedRefs_of_noTail np) i o')
       · intro y hy g hm name valid
         rw [outEq] at hm
         simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton,
@@ -2446,7 +2420,7 @@ theorem end_landing (d : RowRun C P Ty) (hasl : AtomicStackHolds) {callers : Lis
           · exact absurd has miss.1
           · exact absurd has miss.2
       · intro i _ _ _ o sel
-        exact absurd sel (temp_empty (no_prepared d np) i o)
+        exact absurd sel (temp_empty (d.noPreparedRefs_of_noTail np) i o)
       · intro y hy g hm name valid
         obtain ⟨hin, miss⟩ := missed g hm valid
         obtain ⟨lab, has⟩ := tin.2.2 y hy g hin name valid

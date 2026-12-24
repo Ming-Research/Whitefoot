@@ -755,7 +755,7 @@ theorem judged_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId
   · obtain ⟨yss, all, rfl⟩ := Option.map_eq_some_iff.mp hx
     refine XKnown.intro fun t ht => ?_
     obtain ⟨ys, hys, inner⟩ := List.mem_flatten.mp ht
-    obtain ⟨o, ho, e⟩ := InputTyping.mapM_mem all ys hys
+    obtain ⟨o, ho, e⟩ := L3.Scope.mapM_mem all ys hys
     obtain ⟨w, hw, rfl⟩ := List.mem_map.mp ho
     change judgedItem (NameScope.of pr l3 p n f d) pt site w = some ys at e
     unfold judgedItem at e

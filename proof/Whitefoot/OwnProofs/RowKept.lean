@@ -1650,18 +1650,11 @@ theorem put_owned {p : Place} {v : Option Held} (hput : s.put p v = some t) (hp 
   · split at hput <;> first | exact ⟨_, by assumption⟩ | contradiction
 
 omit [DecidableEq Ty] in
-theorem fold_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (xs : List (StepR Ty)) :
-    xs.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) none = none := by
-  induction xs with
-  | nil => rfl
-  | cons _ _ ih => exact ih
-
-omit [DecidableEq Ty] in
 theorem root_some {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {p : RPlace Ty}
     {z : Sel} (h : concretize tc val st act p = some z) : ∃ y, rootSel st act p.root = some y := by
   unfold concretize at h
   cases hr : rootSel st act p.root with
-  | none => rw [hr, fold_none] at h; cases h
+  | none => rw [hr, foldl_bind_none] at h; cases h
   | some y => exact ⟨y, rfl⟩
 
 omit [DecidableEq Ty] in

@@ -20,11 +20,6 @@ open RowKept StoreEdits RowHeldFit
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty} {k : Limits} {z x : Place}
   {U : Ty} {L : List Place}
 
-theorem lawful (d : RowRun C P Ty) : LawfulCells d.R.tc := by
-  have all := d.reached.1
-  unfold RealizesProgram at all
-  exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-
 /-- A named constant's value is the one it had. -/
 theorem constant_value (d : RowRun C P Ty) {c : String} (root : z.root = .constant c) :
     d.store.get? z = d.m.store.get? z := by
@@ -71,7 +66,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
     (fit : holdsFitExcept d.R.tc d.m.store U z L = true)
     (holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d) t q = true) :
     holdsFitExcept d.R.tc d.store U z (d.ctl.pendingDest ++ L) = true := by
-  have law := lawful d.toRowRun
+  have law := RowEditAccess.lawful d.toRowRun
   by_cases exempt : (exemptUnder z (d.ctl.pendingDest ++ L)).contains [] = true
   · exact holdsFit_of_exempt exempt
   have free : ∀ h ∈ d.ctl.pendingDest ++ L, h.covers z = false := fun h mem =>

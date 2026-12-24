@@ -24,7 +24,7 @@ namespace Kernel
 namespace RowEdits
 
 open RowKept StoreEdits RowHeldFit
-open RowLastBinding (below_below)
+open RowEdit (below_below)
 
 /-! ## The value above a typed address -/
 
@@ -279,7 +279,7 @@ theorem dest_above (respects : Respects d k) (hq : q ∈ d.ctl.pendingDest) (out
   have top := ov_covers_trans (ov_covers_below a _) over
   have rootA : w.root = a.root := (ov_covers_iff.mp cover).1.trans (ov_covers_iff.mp top).1
   obtain ⟨x, U, coverA, addressX, fit⟩ := target_shape d mem ⟨T, address⟩ rootA
-  have start := above_parts (lawful d.toRowRun) fit addressX (ov_covers_trans coverA top) address cover plain held
+  have start := above_parts (RowEditAccess.lawful d.toRowRun) fit addressX (ov_covers_trans coverA top) address cover plain held
   obtain ⟨v, value, parts⟩ := (final_chain respects).sameHead kept above lt
     (Q := fun h => ∃ v, h = some (.owned v) ∧ slotsPart v = true) (fun same old => by
       cases same with

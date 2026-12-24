@@ -19,6 +19,7 @@ open ModuleTables (Known known_named known_run known_param)
 open InputInventory (Agree known_unit known_u64 element_known fieldOf_eq fieldMode_eq fieldOf_known isWindow_eq
   measuresOf_eq judgeMsr1Borrow_eq)
 open _root_.Kernel.L3.Scope (WhenSome)
+open EntryChange (post stepMap postBind bindPost sameBind)
 
 variable {α β γ : Type} {key : DeclId → Prop}
 
@@ -531,21 +532,6 @@ theorem mapM_congr_mem {δ : Type} {xs : List γ} {f g : γ → Option δ} (h : 
   | cons x xs ih =>
     simp only [List.mapM_cons, h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
-theorem mapM_mem {δ : Type} {f : γ → Option δ} :
-    ∀ {xs : List γ} {ys : List δ}, xs.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = some y
-  | [], ys, h, y, hy => by
-    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
-    subst h
-    cases hy
-  | x :: xs, ys, h, y, hy => by
-    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
-      Option.some.injEq] at h
-    obtain ⟨z, hz, zs, hzs, rfl⟩ := h
-    rcases List.mem_cons.mp hy with rfl | tail
-    · exact ⟨x, List.mem_cons_self, hz⟩
-    · obtain ⟨w, hw, e⟩ := mapM_mem hzs y tail
-      exact ⟨w, List.mem_cons_of_mem _ hw, e⟩
-
 /-! ## Arguments -/
 
 variable {c : CallW}
@@ -781,7 +767,7 @@ theorem operandKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.l
     (ops : operandTypes cx pt c = some us) : ∀ u ∈ us, Known key u := by
   intro u hu
   unfold operandTypes at ops
-  obtain ⟨x, hx, get⟩ := mapM_mem ops u hu
+  obtain ⟨x, hx, get⟩ := L3.Scope.mapM_mem ops u hu
   try dsimp only at get
   have h : WhenSome (KnownMT key) (Id.run ((atomTy cx pt x.2).run {})).1 :=
     (atomKnown R L (atoms x hx)).run {}
@@ -1498,23 +1484,6 @@ abbrev Pending := List (List Nat × String × Point × List Nat)
 
 def inLoop (a : NameScope) (ia : Inventory) (y : TCtx × Pending) : TCtx × Pending :=
   (lift a ia y.1, y.2)
-
-/-- A run with its result mapped and its state kept. -/
-def post (f : α → β) (x : TM α) : TM β := fun s => (f (x s).1, (x s).2)
-
-theorem postBind (f : β → β) (x : TM α) (k : α → TM β) :
-    post f (x >>= k) = (x >>= fun a => post f (k a)) := rfl
-
-theorem bindPost (f : α → α) (x : TM α) (k : α → TM β) :
-    (post f x >>= k) = (x >>= fun a => k (f a)) := rfl
-
-def stepMap (f : β → β) : ForInStep β → ForInStep β
-  | .done b => .done (f b)
-  | .yield b => .yield (f b)
-
-theorem sameBind {f : β → β} {x : TM α} {k l : α → TM β} (h : ∀ a, k a = post f (l a)) :
-    (x >>= k) = post f (x >>= l) := by
-  rw [postBind, show k = (fun a => post f (l a)) from funext h]
 
 theorem loopPost {f : β → β} {P : β → Prop} {xs : List γ} {b0 : β}
     {step : γ → β → TM (ForInStep β)} (h0 : P b0)

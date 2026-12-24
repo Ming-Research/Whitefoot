@@ -930,7 +930,7 @@ theorem here_below {d : RowContext C P Ty} {callers rest : List (Frame P)} {abov
   constructor
   · obtain ⟨resolved, suffix⟩ := h.paths hz hw.1.2.2.1
     obtain ⟨keptTargets, keptBase⟩ := h.holder_kept hz valid hw.1
-    have moved := (WaitingKept.chain d).witness (RowEdits.lawful d.toRowRun) (fun bad => resolved _ bad rfl) suffix
+    have moved := (WaitingKept.chain d).witness (RowEditAccess.lawful d.toRowRun) (fun bad => resolved _ bad rfl) suffix
       (h.still_read hz hw.1) keptTargets keptBase hw
     refine ⟨w, witness_root moved resolved suffix (fun _ start => start_rooted (ranges_after d) start)
       fun q hq => ?_⟩
@@ -940,7 +940,7 @@ theorem here_below {d : RowContext C P Ty} {callers rest : List (Frame P)} {abov
       exact congrFun (boundary_types d quiet d.finalBoundary) _
     · exact rootTy_off_state d.R d.st.frames d.m.store d.store fun o eq => stateful ⟨o, eq⟩
   · refine keys.moved hw.1.1 hw.1.2.1 refs fun q hq dep _ inside v _ reads => ?_
-    have moved := KeySets.chain_reads (RowEdits.lawful d.toRowRun) (WaitingKept.chain d)
+    have moved := KeySets.chain_reads (RowEditAccess.lawful d.toRowRun) (WaitingKept.chain d)
       (h.key_kept hz valid hw.1.1 hw.1.2.1 held hq)
       (fun n => ⟨fun _ => h.still (h.machine_dead (Creation.entry_machine n)), fun eq => by
         obtain ⟨t, decl⟩ := Guards.binder_ref d.reached.1.2.2.2.1 h.waits.body (inside n eq)

@@ -83,7 +83,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
     rw [witness.1.1, Option.bind_some, hy] at selectedAtEntry
     exact Option.some.inj selectedAtEntry
   subst y'
-  have cells := RowEditAccess.lawful d
+  have cells := RowEditAccess.lawful d.toRowRun
   have answers := d.reached.2.1 d.m d.strand d.st d.f d.fn d.j d.running d.point _ (KeyVals.refl _)
   have entryHeld := d.agrees
   simp only [frameAgrees, Bool.and_eq_true] at entryHeld
@@ -349,7 +349,7 @@ theorem rowPopShares : RowPopShares := by
         w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.after (d.R.rootTy d.st.frames x.after) d.b h := by
     have step := RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before)
       d.b d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added h w
-      (RowEditAccess.lawful d) ranges x.advance hd binds tests
+      (RowEditAccess.lawful d.toRowRun) ranges x.advance hd binds tests
     obtain ⟨kept, observed, after⟩ := step.2 G witness nd classified
     exact ⟨⟨tests, kept, slots⟩, observed, by rw [roots.1]; exact after⟩
   rcases indices with take | shorten
@@ -420,7 +420,7 @@ theorem keeps_selected (events : d.node.evs = pre ++ .pop p dest :: post) (bound
       (classified : RowEdit.classified d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access
         (w.loc.knownStorageStep d.R.tc (d.R.val d.m d.f) x.before d.f.act)) :
       x.KeepsPath h w := by
-    have kept := (RowEdit.rowEditKnown (RowEditAccess.lawful d) ranges x.advance hd binds tests known
+    have kept := (RowEdit.rowEditKnown (RowEditAccess.lawful d.toRowRun) ranges x.advance hd binds tests known
       classified).1
     exact ⟨tests, kept, slots⟩
   rcases indices with take | shorten

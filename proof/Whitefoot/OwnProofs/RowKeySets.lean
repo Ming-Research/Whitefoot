@@ -183,7 +183,7 @@ theorem selecting_key {pre post : List (Ev Ty)} {y : String} {m keys : RPlace Ty
   have he : Ev.formEntries y m keys i ∈ d.node.evs := by rw [events]; simp
   have hk : keys ∈ (Ev.formEntries y m keys i).places := by simp [Ev.places]
   have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
-  have clean := RowBinding.event_clean (d := d) events
+  have clean := RowBinding.event_clean (d := d.toRowRun) events
   have checked : formationRejection d.context (d.captures pre).input keys = none := by
     simp only [evStep] at clean
     cases cm : formationRejection d.context (d.captures pre).input m with
@@ -243,7 +243,7 @@ theorem bound_depends {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
     (hq : q ∈ captureSelectors d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e h.name) :
     Depends d G s h.dependencies q := by
   have he : e ∈ d.node.evs := by rw [events]; simp
-  have clean := RowBinding.event_clean (d := d) events
+  have clean := RowBinding.event_clean (d := d.toRowRun) events
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
   have formed := (StateLanding.event_formed d.toRowRun he).1
   obtain ⟨p, _, _, place, _⟩ :=

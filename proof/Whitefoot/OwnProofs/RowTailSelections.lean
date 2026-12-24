@@ -882,7 +882,7 @@ theorem moved_place {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)
     p ∈ (Ev.call fn args writes dest tl).places :=
   List.mem_append_right writes (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
 
-theorem call_typed (d : RowContext C P Ty) {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
+theorem call_typed (d : RowRun C P Ty) {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
     {dest : Option String} (he : Ev.call fn args writes dest true ∈ d.node.evs) :
     fn = d.fn ∧ argsTyped d.R.tc d.b d.b args 0 = true := by
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
@@ -1286,7 +1286,7 @@ theorem rowTailSelections : RowTailSelections := by
   have callMem : Ev.call fn args writes dest true ∈ d.node.evs := by
     rw [hsplit]
     exact List.mem_append_right _ List.mem_cons_self
-  obtain ⟨fnEq, typedArgs⟩ := call_typed d callMem
+  obtain ⟨fnEq, typedArgs⟩ := call_typed d.toRowRun callMem
   subst fnEq
   obtain ⟨p, hp⟩ := ref_arg typedArgs param
   have hmem : Arg.ref p ∈ args := List.mem_of_getElem? hp
@@ -1357,8 +1357,8 @@ theorem rowTailSelections : RowTailSelections := by
 
 /-- A step whose node makes no self-tail call leaves no argument temporary of
 its activation holding a reference [FN-10]. -/
-theorem RowContext.noPreparedRefs_of_noTail {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    (d : RowContext C P Ty) (none : d.node.evs.any Ev.isTailCall = false) :
+theorem RowRun.noPreparedRefs_of_noTail {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (d : RowRun C P Ty) (none : d.node.evs.any Ev.isTailCall = false) :
     noPreparedRefs d.store d.f.act = true := by
   have h := (stepLeaves_parts d.stepChecks.2).noPreparedRefs
   rw [none, Bool.false_or] at h

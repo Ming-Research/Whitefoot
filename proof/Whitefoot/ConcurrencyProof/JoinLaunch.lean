@@ -851,7 +851,7 @@ private theorem Batch.frames (batch : Batch m n o site k false es extra) (pre : 
   exact ⟨batch.issued (List.getElem?_eq_some_iff.mp he).1,
     pre.trans ⟨_, rfl⟩⟩
 
-private theorem orderTrace (m : Machine P) (o : StrandId) (site k : Nat) (es : Entries P) :
+theorem inOrderTrace (m : Machine P) (o : StrandId) (site k : Nat) (es : List (P × List (String × Held))) :
     (inOrderMembers m o site k es).1.trace = m.trace := by
   induction es generalizing m k with
   | nil => rfl
@@ -1069,7 +1069,7 @@ private theorem overlap {entries : Entries P} {cells : List Cell} {next : P}
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hj.symm.trans (recordAt _ _ _ _ _ _ j lt)))
       cases taken
     · intro _
-      have eq : out.1.trace = m.trace := orderTrace v o site 0 entries
+      have eq : out.1.trace = m.trace := inOrderTrace v o site 0 entries
       rw [← eq]
       exact noted.log
 

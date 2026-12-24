@@ -321,15 +321,6 @@ theorem RootsAt.step (h : RootsAt pred sel) {step : StepR Ty} (hd : step ≠ .de
 
 variable {evs : List (Ev Ty)}
 
-omit [DecidableEq Ty] in
-theorem last_event {e : Ev Ty} (he : evs.getLast? = some e) : evs = evs.dropLast ++ [e] := by
-  induction evs with
-  | nil => cases he
-  | cons x xs ih =>
-    cases xs with
-    | nil => cases he; rfl
-    | cons => exact congrArg (List.cons x) (ih he)
-
 /-! ## Static effect of the handle write -/
 
 variable {name : String} {ty : Ty} {out : AState Ty} {rootTy : Root → Option Ty}
@@ -424,7 +415,7 @@ theorem share_output {src : Src Ty} {stateTy : Ty}
     (ho : out = (passEvents c input evs).1) :
     ∃ st, out = (writeEffect c st (wholeOf name)).bind name := by
   subst out
-  rw [last_event he]
+  rw [StructuralRow.split_last he]
   unfold passEvents
   rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
   exact ⟨(useLeaves c (passEvents c input evs.dropLast).1 src.leaves).1, rfl⟩

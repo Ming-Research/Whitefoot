@@ -679,8 +679,8 @@ private theorem fnsOf {ws : List TyW} {xs : List XArg} {φ : List FnTy} (h : arg
   rw [read] at h
   exact h.2 φ fns
 
-private theorem mapM_mem {γ : Type} {f : γ → Option Ty} :
-    ∀ {xs : List γ} {ys : List Ty}, xs.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = some y
+theorem mapM_mem {γ δ : Type} {f : γ → Option δ} :
+    ∀ {xs : List γ} {ys : List δ}, xs.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = some y
   | [], ys, h, y, hy => by
     simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
     subst h

@@ -331,6 +331,15 @@ private theorem publish {m : Memo} {k : BindingKey} {xs : List TArg}
     rw [eq_of_beq eq]
     exact ok
 
+theorem split_run {α β : Type} {m m' : Memo}
+    {a : ItemElab α} {b : α → ItemElab β} {y : β}
+    (ok : (a >>= b).run m = .ok (y, m')) :
+    ∃ x mid, a.run m = .ok (x, mid) ∧ (b x).run mid = .ok (y, m') := by
+  rw [StateT.run_bind] at ok
+  cases h : a.run m with
+  | error => rw [h] at ok; cases ok
+  | ok pair => rw [h] at ok; exact ⟨pair.1, pair.2, rfl, ok⟩
+
 theorem execute (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) (m : Memo) :
     (bindingShapes (n + 1) sc u v).run m =
       match m.lookup (BindingKey.mk u v) with
