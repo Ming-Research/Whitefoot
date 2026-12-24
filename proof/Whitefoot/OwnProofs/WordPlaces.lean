@@ -114,14 +114,6 @@ theorem wordPos_iff : RowEdit.wordPos tc s rt q = true ↔
       omega
     · simp only [Place.below, List.take_left' rfl, List.drop_left' rfl, base, Option.any_some, word]
 
-/-- A checked measure step leads to a word of an addressed place. -/
-theorem measure_word {i : Nat} (fits : RowEdit.parentFits tc s rt (.one q) (.measure i) = true) :
-    ∃ t, RowEdit.addressTy tc s rt q = some t ∧ wordPath tc t [i] = true := by
-  simp only [RowEdit.parentFits] at fits
-  cases ty : RowEdit.addressTy tc s rt q with
-  | none => simp [ty] at fits
-  | some t => exact ⟨t, rfl, by simpa [ty] using fits⟩
-
 /-- Whether a place is a word depends on what the places of its root have as
 types. -/
 theorem wordPos_congr (same : ∀ z : Place, z.root = q.root →
@@ -130,9 +122,17 @@ theorem wordPos_congr (same : ∀ z : Place, z.root = q.root →
   unfold RowEdit.wordPos
   congr 1
   funext n
-  rw [same _ rfl]
+  rw [same ⟨q.root, q.path.take n⟩ rfl]
 
 variable [DecidableEq Ty] {want : Ty}
+
+/-- A checked measure step leads to a word of an addressed place. -/
+theorem measure_word {i : Nat} (fits : RowEdit.parentFits tc s rt (.one q) (.measure i) = true) :
+    ∃ t, RowEdit.addressTy tc s rt q = some t ∧ wordPath tc t [i] = true := by
+  simp only [RowEdit.parentFits] at fits
+  cases ty : RowEdit.addressTy tc s rt q with
+  | none => simp [ty] at fits
+  | some t => exact ⟨t, rfl, by simpa [ty] using fits⟩
 
 /-- A placed selection of one place is a part of the type or a word. -/
 theorem selectionPlaced_one : RowEdit.selectionPlaced tc s rt want (.one q) = true ↔

@@ -1,0 +1,43 @@
+# Elaborates every Lean module a change reaches and goes on past a module with
+# errors, so that one run lists the errors of all of them. The build of
+# proof.yml stops at the importers of the first failing module.
+name: tmp-lean-probe
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Choose the kept build to start from
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+      - name: Restore the kept Lake build directory
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Elaborate the modules the change reaches
+        run: |
+          perl .github/proof-sources.pl classify "$RUNNER_TEMP/plan"
+          perl .github/run-check.pl lean-probe python3 -B .github/tmp-lean-probe.py "$RUNNER_TEMP/plan"
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 4800
