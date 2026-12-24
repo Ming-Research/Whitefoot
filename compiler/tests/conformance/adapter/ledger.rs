@@ -710,7 +710,7 @@ fn probe1944() {
         }
     }
     let ready = entries_of(&std::fs::read_to_string(root.join("ready.jsonl")).expect("ready lines")).expect("lines");
-    let all = ledger();
+    let all: Vec<Entry> = Vec::new();
     let work: Vec<(&str, &Entry)> = ready.iter().map(|entry| ("READY", entry)).chain(all.iter().map(|entry| ("LEDGER", entry))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|scope| {

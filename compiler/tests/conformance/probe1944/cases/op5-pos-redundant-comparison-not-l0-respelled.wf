@@ -1,6 +1,5 @@
 alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
-
 const two: u8 = 2_u8;
 const three: u8 = 3_u8;
 const four: u8 = 4_u8;
