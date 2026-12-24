@@ -323,7 +323,7 @@ theorem Down.step (d : Down) (facts : ChoiceFaithful (P := P) c env J T) (pair :
     have parts := d.join C P Q c env J T L m n facts pair
     by_cases waits : m.AtJoin t
     · obtain ⟨late', m', step', related⟩ := parts.2 t n' late kind step waits
-      exact ⟨m', single late' step', related⟩
+      exact ⟨m', single (s := .strand t) late' step', related⟩
     · obtain ⟨_, u, step', related⟩ := parts.1 t ready waits
       cases step.symm.trans step'
       exact ⟨m, .refl _, related⟩

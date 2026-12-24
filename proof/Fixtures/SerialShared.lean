@@ -244,7 +244,7 @@ def sharedHolds (c : C) (env : Env) (L : Nat) (kinds : List Asked) : Bool :=
 
 -- Two open sites of one level, in two contexts.
 #guard sharedHolds twoContexts takeAll 1 [.twoOpen, .outsideStep, .outsideBelow, .row]
-#guard sharedHolds twoSites takeAll 1 [.twoOpen, .outsideStep, .outsideBelow, .row]
+#guard sharedHolds NestingLevels.twoSites takeAll 1 [.twoOpen, .outsideStep, .outsideBelow, .row]
 -- A launch the two levels treat differently beside an open site, and one they
 -- treat alike.
 #guard sharedHolds siteBesideContext takeAll 1 [.outsideStep, .row]
