@@ -233,7 +233,7 @@ impl Checker<'_, '_> {
     /// sources: under the draft's rules, or where a test records the
     /// relation formation.
     pub(super) fn keeps_contracts(&self) -> bool {
-        self.types.declarations.rule_set() == crate::RuleSet::Draft || recording::active()
+        self.types.declarations.rule_set() == crate::RuleSet::Draft || recording::active() || super::contradictory_contracts::tmp_study() == 1
     }
 
     /// The active formation's `outcome` of one clause of `function`, whose

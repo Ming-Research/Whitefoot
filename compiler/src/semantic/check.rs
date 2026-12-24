@@ -54,6 +54,8 @@ mod write_admission;
 pub(crate) use draft_acceptance::{Kept as DraftKept, log as draft_decisions};
 #[cfg(test)]
 pub(crate) use contradictory_contracts::questions as contract_questions;
+#[cfg(test)]
+pub(crate) use contradictory_contracts::TMP_STUDY;
 
 #[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
