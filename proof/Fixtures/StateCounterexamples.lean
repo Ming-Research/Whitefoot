@@ -7223,7 +7223,6 @@ open EqualExtents
 
 def branches : Owned := .agg false 0 (Parts.ofList [some (u 2), some (u 2), some (u 0),
   some (.agg false 0 (Parts.ofList [some (branch 4 6), some (branch 5 7)]))])
-def store := storeOf [("xs", .owned branches)]
 def arrival : ArrivalAt cx := { arriveCx [("xs", .owned branches)] with history := [rootOf "r"] }
 def runTy := T.ref (T.arr T.insn)
 def before : Cx := ({} : Cx).applyAll
@@ -7232,28 +7231,27 @@ def before : Cx := ({} : Cx).applyAll
    .formRange "r" "size" "xs" [] runTy (slice "i1" "i2") (lit 1)]
 def v := val arrival [] [("r", .range (pl "xs") [slot 1])]
 def part (path : SPath) (ty : T := T.ref u64) : Act cx := .refPart "p" "r" path ty
-def payload := part [.index "i0", .payload "Branch" "e"]
+def payload := part [.index "i0", .payload "Branch" "c"]
 def nine := (before.perform payload).applyAll [.lit "nine" (u 9) u64]
 def write : Act cx := .through "p" [] (.value "nine") "write"
 
 #guard before.WellFormed && payload.formedIn before && (before.perform payload).WellFormed
 #guard covers (before.perform payload) arrival v
 #guard match contentIn (evalAll cx v (before.perform payload)) "p", contentIn (evalAll cx v (before.perform (part [.index "i0"] (T.ref T.insn)))) "p" with
-  | some (.ref q _), some (.ref e _) => e == slot 1 && e.covers q && q != e && (match store.get? q with
-    | some (.owned (.int 64 false z)) => z == 5 || z == 7
-    | _ => false)
+  | some (.ref q _), some (.ref e _) => e == slot 1 && q == (slot 1).below [1]
   | _, _ => false
+#guard sameHeld (arrival.store.get? ((slot 1).below [1])) (some (o 7))
 #guard write.formedIn nine && (nine.perform write).WellFormed
 -- A path that names no element, one past a reference to an element, and a
 -- type that is not the place's are refused.
-#guard !(part [.payload "Branch" "e"]).formedIn before && !(part [] runTy).formedIn before
-#guard !(part [.index "i0", .payload "Branch" "e"] (T.ref T.insn)).formedIn before
+#guard !(part [.payload "Branch" "c"]).formedIn before && !(part [] runTy).formedIn before
+#guard !(part [.index "i0", .payload "Branch" "c"] (T.ref T.insn)).formedIn before
 #guard !(part [.index "i0", .field "missing"]).formedIn before
 
 -- A part of the element, taken through a reference to the element, is the same
 -- place as the one taken of the run.
 def element := before.perform (.refPart "whole" "r" [.index "i0"] (T.ref T.insn))
-def below : Act cx := .refPart "p" "whole" [.payload "Branch" "e"] (T.ref u64)
+def below : Act cx := .refPart "p" "whole" [.payload "Branch" "c"] (T.ref u64)
 #guard below.formedIn element && (element.perform below).WellFormed
 #guard sameHeld (contentIn (evalAll cx v (element.perform below)) "p") (contentIn (evalAll cx v (before.perform payload)) "p")
 
