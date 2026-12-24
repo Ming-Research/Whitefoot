@@ -278,13 +278,10 @@ theorem writesChecked_iff {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt
       | false => rfl
       | true =>
         obtain ⟨noConstant, noFrozen⟩ := free parts eq p mem written
-        simp only [Bool.not_true, Bool.false_or]
-        split
-        · rename_i root
-          exact absurd root (noConstant _)
-        · rename_i root
-          exact absurd root (noFrozen _)
-        · rfl
+        cases root : p.place.root with
+        | constant x => exact absurd root (noConstant x)
+        | frozen o => exact absurd root (noFrozen o)
+        | _ => rfl
 
 /-- What the trusted base reads of an entry's call at the start. -/
 def arrivalOf (R : Reader) (src : SourceProgram) (start : EntryStart) : ArrivalAt (R.setting src) :=
@@ -560,8 +557,12 @@ def lentPlace : Place := ⟨.binding ([], 0) "k", []⟩
 /-- A reference to a place it may reach. -/
 theorem lendingStart_formed {q : Place} (reached : (lendingStart (.ref q)).admits q.root) :
     (lendingStart (.ref q)).Formed where
-  args := by decide +kernel
-  caller := by decide +kernel
+  args := by
+    show ["r", entryName "r"].Nodup
+    decide +kernel
+  caller := by
+    show ["k"].Nodup
+    decide +kernel
   refs := by
     intro a mem p hp
     have held : a.2 = .ref q := by
@@ -588,7 +589,9 @@ theorem lending_startFormed {q : Place} (reached : (lendingStart (.ref q)).admit
     { objects := fun _ _ h => by simp [lendingStart] at h
       caller := fun x v mem => by
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
-        exact ⟨by decide +kernel, by decide +kernel⟩
+        refine ⟨?_, by decide +kernel⟩
+        show startValue secondCaseCells [] (fun _ => "u8") "u8" (.int 8 false 4) = true
+        decide +kernel
       args := fun _ h => by cases h }⟩
 
 /-- The trusted base holds of a program with a reference parameter. -/
