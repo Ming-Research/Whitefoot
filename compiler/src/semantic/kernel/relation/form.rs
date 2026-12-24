@@ -993,7 +993,14 @@ impl Former<'_> {
         let (left, right) = (self.place_read(node, &left)?, self.place_read(node, &right)?);
         equality_parts(&left, &right, ty, &|ty| self.env.parts(ty)).or_else(|none| match none {
             NoParts::Past(parts) if conclusion => Ok(parts),
-            NoParts::Past(_) | NoParts::Unlisted => Err(Failure::unsupported(node, Limit::EqualityParts)),
+            NoParts::Past(_) | NoParts::Unlisted => Ok(vec![Part {
+                relation: Relation::Atom(Atom::Domain(DomainAtom {
+                    row: SelectedRow { family: "==", types: vec![ty] },
+                    operands: vec![Linear::term(left.clone()), Linear::term(right.clone())],
+                    positive: true,
+                })),
+                guards: Vec::new(),
+            }]),
             NoParts::Opaque => Err(Failure::refused(node, Refusal::NotAnEqualityType)),
         })
     }

@@ -136,7 +136,11 @@ fn form(state: &mut State<'_>, value: ValueId) -> Result<Stated, StateFailure> {
                 Some(ty) => parts(state, *left, *right, ty)?,
                 None => None,
             };
-            listed.map_or(Stated::Unlisted, |parts| Stated::Parts { parts, agrees: equal })
+            match (listed, state.checked(operand_type)) {
+                (Some(parts), _) => Stated::Parts { parts, agrees: equal },
+                (None, Some(ty)) => Stated::Parts { parts: vec![query("==", &[ty], &[*left, *right])], agrees: equal },
+                (None, None) => Stated::Unlisted,
+            }
         }
         _ => Stated::Nothing,
     })
