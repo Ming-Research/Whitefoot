@@ -60,7 +60,7 @@ impl Excess {
 /// for. A set depends only on the type, the program's types and their declared
 /// invariants, so neither the order of the questions nor who asks shows in it.
 #[derive(Debug, Default)]
-pub(crate) struct CarriedSets(Mutex<HashMap<CheckedType, Arc<CarriedSet>>>);
+pub(crate) struct CarriedSets(Mutex<HashMap<Owner, Arc<CarriedSet>>>);
 
 /// A copy of a contract table may be given other invariants, so it starts
 /// with no set formed.
@@ -76,34 +76,42 @@ impl CarriedSets {
         self.0.get_mut().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
-    /// The set of `ty`, whose types' declared invariants `table` holds.
-    pub(crate) fn of(&self, ty: CheckedType, types: Types<'_>, table: &ContractTable) -> Arc<CarriedSet> {
-        let kept = |set: &CarriedSets| set.0.lock().unwrap_or_else(PoisonError::into_inner).get(&ty).cloned();
+    /// The set of `owner`, whose types' declared invariants `table` holds.
+    pub(crate) fn of(&self, owner: Owner, types: Types<'_>, table: &ContractTable) -> Arc<CarriedSet> {
+        let kept = |set: &CarriedSets| set.0.lock().unwrap_or_else(PoisonError::into_inner).get(&owner).cloned();
         if let Some(set) = kept(self) {
             return set;
         }
-        let set = Arc::new(form(ty, types, table));
+        let set = Arc::new(form(owner, types, table));
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(ty, Arc::clone(&set));
+            .insert(owner, Arc::clone(&set));
         set
     }
 }
 
-/// A type a root reaches, or one segment of a `Segments`, which has no type of
-/// its own and whose subscript selects an element of the type named [TYPE-12].
+/// What carries invariants: a type, or a run of elements of the type named,
+/// which has no type of its own and whose subscript selects one of them. A run
+/// is what a `&[T]` or a `&Run<T>` names [INV-2] and one segment of a
+/// `Segments` [TYPE-12].
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(super) enum Owner {
+pub(crate) enum Owner {
     Value(CheckedType),
-    Segment(CheckedType),
+    Run(CheckedType),
+}
+
+impl From<CheckedType> for Owner {
+    fn from(ty: CheckedType) -> Self {
+        Self::Value(ty)
+    }
 }
 
 impl Owner {
     const fn nominal(self) -> Option<NominalId> {
         match self {
             Self::Value(CheckedType::Nominal(nominal)) => Some(nominal),
-            Self::Value(_) | Self::Segment(_) => None,
+            Self::Value(_) | Self::Run(_) => None,
         }
     }
 }
@@ -197,14 +205,14 @@ struct Found {
 
 impl Graph {
     /// The graph of the types `root` reaches.
-    fn of(root: CheckedType, types: Types<'_>, table: &ContractTable) -> Self {
+    fn of(root: Owner, types: Types<'_>, table: &ContractTable) -> Self {
         let mut graph = Self {
-            owners: vec![Owner::Value(root)],
+            owners: vec![root],
             edges: Vec::new(),
             declared: Vec::new(),
             into: vec![Vec::new()],
         };
-        let mut numbers = HashMap::from([(Owner::Value(root), 0)]);
+        let mut numbers = HashMap::from([(root, 0)]);
         let mut next = 0;
         while let Some(owner) = graph.owners.get(next).copied() {
             let mut edges = Vec::new();
@@ -396,10 +404,10 @@ pub(crate) fn carried(ty: CheckedType, types: Types<'_>, table: &ContractTable) 
     }
 }
 
-/// The set of invariants `ty` carries, or the refusal of a type over the
-/// limit, decided without listing the type's paths.
-fn form(ty: CheckedType, types: Types<'_>, table: &ContractTable) -> CarriedSet {
-    let graph = Graph::of(ty, types, table);
+/// The set of invariants `owner` carries, or its refusal where it is over the
+/// limit, decided without listing its paths.
+fn form(owner: Owner, types: Types<'_>, table: &ContractTable) -> CarriedSet {
+    let graph = Graph::of(owner, types, table);
     let mut over: HashMap<Declared, usize> = HashMap::new();
     for declared in graph.below_root() {
         let ways = graph.ways(declared.0);
