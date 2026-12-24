@@ -65,7 +65,8 @@ omit [DecidableEq Ty] in
 theorem literal_values {before : Nat → Option Store} {accs : List Access} : ∀ (ls : List (Leaf Ty)) (n : Nat),
     ls.flatMap (leafAccesses c a) = [] →
     (leafValues c a before accs n ls).length = ls.length ∧
-      ∀ i l, ls[i]? = some l → ∃ v, l = .lit v ∧ (leafValues c a before accs n ls)[i]? = some (some (.owned v))
+      ∀ (i : Nat) (l : Leaf Ty), ls[i]? = some l →
+        ∃ v, l = .lit v ∧ (leafValues c a before accs n ls)[i]? = some (some (Held.owned v))
   | [], _, _ => ⟨rfl, fun i l h => by simp at h⟩
   | l :: ls, n, quiet => by
     rw [List.flatMap_cons] at quiet
@@ -120,7 +121,8 @@ theorem last (some_ : 0 < d.made) : ∃ (row : Row P) (s : Store) (acc : List Ro
       simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at h
       exact h.1.1.1
     obtain ⟨v, rfl, put⟩ := wrote (kind.trans wr) plain
-    exact ⟨v, put, by simpa using stores⟩
+    rw [Option.all_some] at stores
+    exact ⟨v, put, stores⟩
 
 /-- A cut that has made no access is the row's start. -/
 theorem at_start {row : Row P} {s : Store} {acc : List RowEvent}

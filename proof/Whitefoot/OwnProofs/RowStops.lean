@@ -55,7 +55,8 @@ theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefine
           unfold nodeAccesses
           rw [nodeAccessesFrom_append, List.length_append, Nat.zero_add]
           simp only [nodeAccessesFrom, List.append_nil]
-          rw [inside, List.length_append, List.length_cons, List.length_cons, List.length_cons]
+          rw [inside]
+          simp only [List.length_append, List.length_cons]
           omega
 
 end RowStops
@@ -107,9 +108,11 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
         simp only [hm, rowStep, hf] at step
         cases hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck w =>
-          simp only [hr] at step
-          cases step
-          exact Row.not_stuck goes _ _ _ .entry _ hr owned
+          have same : w = why := by
+            first
+              | (cases step; rfl)
+              | (rw [hr] at step; cases step; rfl)
+          exact Row.not_stuck goes _ _ _ .entry _ (same ▸ hr) owned
         | ok store evs ctl =>
           simp only [hr] at hsite
           cases ctl <;> simp only [controlSite] at hsite <;> cases hsite <;> simp only [siteGroup] at hgroup <;>
@@ -130,7 +133,9 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
       | none =>
         simp only [words] at step
         cases others : m.strands.any (fun x => x.id != st.id && x.holding.contains o) with
-        | true => simp [others] at step
+        | true =>
+          simp only [others, ↓reduceIte] at step
+          cases step
         | false =>
           simp only [others, Bool.false_eq_true, ↓reduceIte] at step
           obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ :

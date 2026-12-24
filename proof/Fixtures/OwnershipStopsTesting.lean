@@ -219,10 +219,16 @@ where
     | some (n + 1) => some n
     | _ => none
 
+/-- The code with a declared result in each function, as each returns a
+status. -/
+def declaring (L : Lowered) : Lowered :=
+  { L with prog := L.prog.map fun b => { b with result := some "Status" } }
+
 /-- An exchange of a pair's fields, with a change of its row, which reads
 both and then writes both. -/
 def exchanges (change : Row Pt → Row Pt) : Lowered :=
   { prog := [{
+      result := some "Status",
       locals := [("p", "Pair", .own)],
       nodes := [
         nd [.init "p" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
@@ -235,6 +241,7 @@ def exchanges (change : Row Pt → Row Pt) : Lowered :=
 length first, with a change of that row. -/
 def formsPage (change : Row Pt → Row Pt) : Lowered :=
   { prog := [{
+      result := some "Status",
       locals := [("y", "Paged<u64>", .own), ("s", "Range<u64>", .ref)],
       nodes := [
         nd [.init "y" (.leaf (lit (full [u 2, u 3])))] [1],
@@ -263,8 +270,8 @@ def suspects : List (String × Lowered) :=
    ("a selection of a variant the value does not hold", selectsThenReads (.agg false 1 (Parts.ofList [some (u 7)]))),
    ("an exchange that writes back to another place", exchanges (movesAccess nowhere (some 2))),
    ("a page whose length is read at another place", formsPage (movesAccess nowhere (some 0))),
-   ("a binding formed to another place, read in the same node", storesOwned (patchRow (fun _ v =>
-      if v.targets.isSome then .ref (Place.binding ([], 0) "missing") else v) id))]
+   ("a binding formed to another place, read in the same node", declaring (storesOwned (patchRow (fun _ v =>
+      if v.targets.isSome then .ref (Place.binding ([], 0) "missing") else v) id)))]
 
 /-- The same programs without the fault. -/
 def sound : List (String × Lowered) :=
@@ -274,7 +281,7 @@ def sound : List (String × Lowered) :=
    ("consumes", consumesState false), ("updates another", updatesSubscript "j"),
    ("assigns another", assignsAtSubscript "j"),
    ("selects the variant held", selectsThenReads (.agg false 0 (Parts.ofList [some (storage 0 0 0 [])]))),
-   ("exchanges", exchanges id), ("forms a page", formsPage id), ("reads what it formed", storesOwned id)]
+   ("exchanges", exchanges id), ("forms a page", formsPage id), ("reads what it formed", declaring (storesOwned id))]
 
 /-- The codes stuck for a reason of chapter 7's that miss no premise. -/
 def stuckWithPremises (codes : List (String × Lowered)) : List String :=
