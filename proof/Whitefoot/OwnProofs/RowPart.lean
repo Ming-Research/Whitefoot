@@ -411,7 +411,11 @@ theorem inv {pre : List (Ev Ty)} (ordinary : d.node.transfers = false) (inside :
 its type's shape in each live binding, each reached entry target and the
 state of the statement open on entry; and, for each reference variable the
 analysis holds valid, a reference one of its locations selects, of places
-that exist and are its type's, with live key sets, valid by the trace. -/
+that exist and are its type's, with live key sets, valid by the trace. A
+selected place that is a slot of a storage in the activation, or lies strictly
+under a reached entry target or the open state, is one the storage counts
+filled: a place exists where its slot is empty too [WIN-1]. Elsewhere outside
+the activation the selection has its type's shape already (`selectedIn`). -/
 structure Boundary (pre : List (Ev Ty)) : Prop where
   live : liveFit d.R.tc d.store d.b d.f.act [] (d.after pre) = true
   entries : entryTargetsFit d.R.tc d.store d.b d.f.act [] = true
@@ -422,7 +426,9 @@ structure Boundary (pre : List (Ev Ty)) : Prop where
       (d.R.rootTy d.st.frames d.store) d.b d.f.act (rowEntryTargets d.m.store d.b d.f.act d.j) h w = true ∧
     w.held.qualified d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b h.name = true ∧
     w.loc.knownTyped d.R.tc (d.R.val d.m d.f) d.store (d.R.rootTy d.st.frames d.store) d.f.act = true ∧
-    selectorRootsLive d.store w.held = true
+    selectorRootsLive d.store w.held = true ∧
+    ∀ q ∈ w.targets, OccupancyAsked d.m.store d.b d.f.act d.j q →
+      slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = true
 
 /-- Every boundary of the row before an event that an execution of it reaches
 holds what `Boundary` says. -/

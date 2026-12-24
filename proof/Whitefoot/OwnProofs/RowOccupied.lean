@@ -231,12 +231,9 @@ section Occupancy
 
 variable {C P : Type} [Code C P]
 
-/-- The places the occupancy statement speaks of: slots of a storage in the
-activation, or strictly under a reached entry target or the open statement's
-captured state (`rowEntryTargets`). -/
-def Qualifies (d : RowContext C P Ty) (q : Place) : Prop :=
-  outsideAct d.f.act q = false ∨
-    ∃ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j, t.covers q = true ∧ t ≠ q
+/-- The places the occupancy statement speaks of (`OccupancyAsked`). -/
+abbrev Qualifies (d : RowContext C P Ty) (q : Place) : Prop :=
+  OccupancyAsked d.m.store d.b d.f.act d.j q
 
 /-- Each reference variable the node's state holds valid before the event
 at the boundary `pre` holds a reference in the store, and each place of it

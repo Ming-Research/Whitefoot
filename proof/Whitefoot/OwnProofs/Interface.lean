@@ -798,6 +798,13 @@ argument. A waiting begin has no open state on entry. -/
 def rowEntryTargets (entry : Store) (b : Body Ty) (act : ActId) (j : Nat) : List Place :=
   rowHoles entry b act [] ++ (b.openState j entry act).toList
 
+/-- The places a row's occupancy is asked of (`slotFilled`): those in its
+activation, and those strictly under a reached entry target or the state of
+the statement open on entry. The shape of what a reference selects elsewhere
+outside the activation says it is there. -/
+def OccupancyAsked (entry : Store) (b : Body Ty) (act : ActId) (j : Nat) (q : Place) : Prop :=
+  outsideAct act q = false ∨ ∃ t ∈ rowEntryTargets entry b act j, t.covers q = true ∧ t ≠ q
+
 /-- At an intermediate cut, the open statement may still be restoring
 its state. The row's end checks that state via `openStateFit`. -/
 def selectionHoles {P : Type} (entry : Store) (b : Body Ty) (act : ActId) (j : Nat)
