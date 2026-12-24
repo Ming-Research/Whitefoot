@@ -328,6 +328,7 @@ import Whitefoot.ConcurrencyProof.OwedReceivers
 import Whitefoot.ConcurrencyProof.MemberWords
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.ReorderEvents
+import Whitefoot.ConcurrencyProof.ReorderItems
 import Whitefoot.ConcurrencyProof.ReorderTree
 import Whitefoot.ConcurrencyProof.LateSteps
 import Whitefoot.ConcurrencyProof.Observables
