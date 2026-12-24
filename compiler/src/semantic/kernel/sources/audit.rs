@@ -56,9 +56,11 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         let number = u32::try_from(index).map_err(|_| StateFailure("too many records".to_owned()))?;
         let kind = obligations::kind(function, record);
         let answered = match (kind, sources.answers.get(index)) {
-            // The conditions [OP-5] and the separations of a call, an
-            // exchange, an atomic statement and a reference are answered by
-            // no fact source.
+            // [OP-5] a condition is judged, or judged elsewhere, and owes no
+            // goal.
+            (RecordKind::Condition, Some(Slot::Condition(_) | Slot::Unowed)) => continue,
+            // The separations of a call, an exchange, an atomic statement and
+            // a reference are answered by no fact source.
             (RecordKind::Other, Some(Slot::Other)) if elsewhere(&record.subject) => continue,
             (
                 RecordKind::Postcondition
@@ -79,7 +81,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             // [REL-3, OP-11] the draft's rules do not owe it.
             (RecordKind::CarriedRequirement, Some(Slot::Unowed)) => continue,
             (RecordKind::Other | RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
-            | (_, Some(Slot::Other | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified | Slot::Unowed) | None) => {
+            | (_, Some(Slot::Other | Slot::Condition(_) | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified | Slot::Unowed) | None) => {
                 audit
                     .defects
                     .push(format!("record {index} of kind {kind:?} has a slot of another kind"));
@@ -155,7 +157,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                     check_claim(state, &answer.goal.claim, &mut audit.defects);
                 }
             }
-            Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => {}
+            Slot::Unanswered | Slot::Other | Slot::Condition(_) | Slot::Certified | Slot::Unowed => {}
         }
     }
     if sources.keys.len() != function.obligations.len() {
@@ -176,19 +178,18 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
     Ok(audit)
 }
 
-/// Whether a record of `subject` is answered outside the fact sources: an
-/// `if`'s condition, or a separation.
+/// Whether a record of `subject` is answered outside the fact sources: a
+/// separation.
 const fn elsewhere(subject: &ObligationSubject) -> bool {
     matches!(
         subject,
-        ObligationSubject::Condition
-            | ObligationSubject::Source {
-                family: ObligationFamily::CallSeparation(_)
-                    | ObligationFamily::ExchangeSeparation(_)
-                    | ObligationFamily::AtomicTargetSeparation(_)
-                    | ObligationFamily::ReferencePreservation(_),
-                ..
-            }
+        ObligationSubject::Source {
+            family: ObligationFamily::CallSeparation(_)
+                | ObligationFamily::ExchangeSeparation(_)
+                | ObligationFamily::AtomicTargetSeparation(_)
+                | ObligationFamily::ReferencePreservation(_),
+            ..
+        }
     )
 }
 

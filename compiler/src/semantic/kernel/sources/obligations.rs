@@ -67,7 +67,9 @@ pub(crate) enum RecordKind {
     HeaderInvariant,
     /// [REL-3, PRF-1] a local invariant, owed at its point.
     LocalInvariant,
-    /// A kind another block answers: a condition or a separation.
+    /// [OP-5] an `if`'s condition, judged at the end of its block.
+    Condition,
+    /// A kind another block answers: a separation.
     Other,
 }
 
@@ -88,6 +90,7 @@ impl RecordKind {
             | Self::Postcondition
             | Self::HeaderInvariant
             | Self::LocalInvariant
+            | Self::Condition
             | Self::Other => false,
         }
     }
@@ -303,7 +306,7 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
         },
         ObligationSubject::LoopInvariant { .. } => RecordKind::HeaderInvariant,
         ObligationSubject::SourceProof => RecordKind::LocalInvariant,
-        ObligationSubject::Condition => RecordKind::Other,
+        ObligationSubject::Condition => RecordKind::Condition,
     }
 }
 
@@ -437,6 +440,7 @@ pub(crate) fn record_goal(
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant
         | RecordKind::RangeEndpoints
+        | RecordKind::Condition
         | RecordKind::Other => Ok(Err(Unsupported::NoInstruction)),
     }
 }

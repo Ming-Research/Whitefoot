@@ -1182,3 +1182,70 @@ fn the_parts_a_join_bounds_leave_an_unrelated_goal_within_the_atoms_ceiling() {
     });
     assert_eq!(outcomes, [vec![Outcome::Proved], vec![Outcome::OverCeiling(Ceiling::Atoms)]]);
 }
+
+/// `k` conditions no fact decides, each reached where the one before holds.
+fn guarded_conditions(k: usize) -> (String, usize) {
+    let parameters = (0..=k).map(|j| format!("x{j}: u64")).collect::<Vec<_>>().join(", ");
+    let mut probe = Probe::new(&parameters, &[]);
+    for j in 1..=k {
+        probe.line(1, &format!("if x{} >= x{j} {{", j - 1));
+        probe.line(2, "return unit;");
+        probe.line(1, "}");
+    }
+    probe.goal(1, &format!("x{} < x{k}", k - 1));
+    probe.finish()
+}
+
+/// A condition of `k` nested truth rows, both operands of each the one row
+/// below it.
+fn shared_rows(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("x: u64, y: u64", &["x <= 7_u64".to_owned()]);
+    probe.line(1, "let c0 = x < y;");
+    for j in 1..=k {
+        probe.line(1, &format!("let c{j} = band(c{0}, c{0});", j - 1));
+    }
+    probe.line(1, &format!("if c{k} {{"));
+    probe.line(2, "return unit;");
+    probe.line(1, "}");
+    probe.goal(1, "x <= 7_u64");
+    probe.finish()
+}
+
+/// A test of the equality of two enums of `k` variants with a payload each,
+/// which fails in one way for each variant.
+fn enum_equality(k: usize) -> (String, usize) {
+    let mut text = String::from("enum Wide {\n");
+    for v in 0..k {
+        let _ = writeln!(text, "  {}(at: u64);", wide_name(v));
+    }
+    text.push_str("}\n\n");
+    let mut probe = Probe::new("a: Wide, b: Wide, x: u64", &["x <= 7_u64".to_owned()]);
+    probe.line(1, "if a == b {");
+    probe.line(2, "return unit;");
+    probe.line(1, "}");
+    probe.goal(1, "x <= 7_u64");
+    let (body, goals) = probe.finish();
+    text.push_str(&body);
+    (text, goals)
+}
+
+/// [OP-5, DER-3] the judgment of each condition of a chain reads the facts
+/// before it once.
+#[test]
+fn a_chain_of_guarded_conditions_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("guarded-conditions", guarded_conditions);
+}
+
+/// [OP-5, STATE-2] a truth value two operands share is read once, so the
+/// rows above it do not double the work.
+#[test]
+fn a_condition_of_shared_truth_rows_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("shared-rows", shared_rows);
+}
+
+/// [OP-5, DER-3] the basis takes no case, so the ways an equality fails are
+/// not multiplied.
+#[test]
+fn a_condition_over_an_enum_s_equality_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("enum-equality", enum_equality);
+}

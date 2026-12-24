@@ -202,27 +202,12 @@ impl<'unit> DeclarationInventory<'unit> {
         let decided = outcome
             .decided
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let repair = if decided {
-            "the condition always holds here: delete the test and its else branch, keep the then branch's statements and delivery in place, and delete any statement that leaves unreachable"
-        } else {
-            "the condition never holds here: delete the test and its then branch and keep the else branch's statements and delivery in place, or delete the whole statement when it has no else"
-        };
-        let facts = if outcome.facts.is_empty() {
-            String::new()
-        } else {
-            format!("; it is decided by {}", outcome.facts.join("; "))
-        };
-        Ok(SemanticIssue {
-            rule: SemanticRule::Op5,
-            location: self.source_location(&outcome.node_path)?,
-            kind: SemanticIssueKind::RedundantCondition {
-                residual: outcome.residual.clone(),
-                decided: if decided { "True" } else { "False" }.to_owned(),
-                facts: outcome.facts.clone(),
-                mechanical_fix: format!("{repair}{facts}"),
-            },
-            request: None,
-        })
+        Ok(decided_condition(
+            self.source_location(&outcome.node_path)?,
+            outcome.residual.clone(),
+            decided,
+            outcome.facts.clone(),
+        ))
     }
     fn undischarged_loop_invariant(
         &self,
@@ -1296,5 +1281,32 @@ impl<'unit> TypeContext<'unit> {
             }
         }
         Ok(editable)
+    }
+}
+
+/// [OP-5, DIAG-1] the rejection of the condition at `location`, written
+/// `condition`, which `facts` decide to `truth`: the repair deletes the test
+/// and its dead branch.
+pub(super) fn decided_condition(location: SemanticLocation, condition: String, truth: bool, facts: Vec<String>) -> SemanticIssue {
+    let repair = if truth {
+        "the condition always holds here: delete the test and its else branch, keep the then branch's statements and delivery in place, and delete any statement that leaves unreachable"
+    } else {
+        "the condition never holds here: delete the test and its then branch and keep the else branch's statements and delivery in place, or delete the whole statement when it has no else"
+    };
+    let by = if facts.is_empty() {
+        String::new()
+    } else {
+        format!("; it is decided by {}", facts.join("; "))
+    };
+    SemanticIssue {
+        rule: SemanticRule::Op5,
+        location,
+        kind: SemanticIssueKind::RedundantCondition {
+            residual: condition,
+            decided: if truth { "True" } else { "False" }.to_owned(),
+            facts,
+            mechanical_fix: format!("{repair}{by}"),
+        },
+        request: None,
     }
 }

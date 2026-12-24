@@ -264,15 +264,19 @@ fn answers_to(slot: &Slot) -> Option<Vec<&Answer>> {
                 .collect(),
         ),
         Slot::Inputs(inputs) => Some(inputs.iter().map(|(_, answer)| answer).collect()),
-        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => None,
+        Slot::Unanswered | Slot::Other | Slot::Condition(_) | Slot::Certified | Slot::Unowed => None,
     }
 }
 
 /// The new checker's outcome for one record: proved by every answer, at a
 /// point whose state is not known to be contradictory, or not. `None` for a
-/// record it did not answer. [`contradiction_unasked`] names the functions
+/// record it did not answer. A condition [OP-5] it admits is as one proved.
+/// [`contradiction_unasked`] names the functions
 /// where a comparison needs the question put.
 fn proved_by_the_new(slot: &Slot) -> Option<bool> {
+    if let Slot::Condition(decided) = slot {
+        return Some(decided.is_none());
+    }
     answers_to(slot).map(|answers| {
         !answers.is_empty()
             && answers
@@ -384,7 +388,7 @@ pub(super) fn compare_old_new(label: &str, states: &[StateRecord]) -> OldNew {
                 continue;
             };
             let Some(new) = proved_by_the_new(slot) else {
-                compared.unanswered_records += usize::from(*kind != RecordKind::Other);
+                compared.unanswered_records += usize::from(!matches!(slot, Slot::Other | Slot::Unowed));
                 continue;
             };
             let Some(discharged) = discharged else {
@@ -883,7 +887,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
                             })
                             .collect(),
                         Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-                        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => Vec::new(),
+                        Slot::Unanswered | Slot::Other | Slot::Condition(_) | Slot::Certified | Slot::Unowed => Vec::new(),
                     };
                     for answer in answers {
                         let outcome = if answer.contradictory == Some(true) {

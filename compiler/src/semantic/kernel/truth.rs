@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use super::number::Num;
 use super::relation::{
     DomainSide, Linear, Read, Relation, Root, Step as ReadStep, Sum, Version, Written, compare, equality_parts,
 };
@@ -215,12 +216,21 @@ fn part_value(state: &mut State<'_>, operand: ValueId, read: &Read) -> Result<Op
     state.read_from(ReadBase::Value(operand), &read.steps, &subscripts)
 }
 
-/// The facts that hold where the `Bool` value `value` is `holds` [STATE-2]:
-/// the relations it states, and through its truth rows those of its
-/// operands. A value that states no relation there, or not all it states as
-/// one, gives the selection of its truth, its variant atom.
-pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Fact>, StateFailure> {
-    let mut facts = Vec::new();
+/// What a `Bool` value gives where it has one truth, read through its truth
+/// rows.
+enum Given {
+    /// A relation that holds there.
+    Relation(Relation<ValueId>),
+    /// A value of this truth that states no relation there, or not all it
+    /// states as one.
+    Rest { value: ValueId, holds: bool, stated: Rc<Stated> },
+}
+
+/// What holds where the `Bool` value `value` is `holds`: the relations it
+/// states, and through its truth rows those of its operands, each operand
+/// read once for each truth.
+fn given(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Given>, StateFailure> {
+    let mut found = Vec::new();
     let mut pending = vec![(value, holds)];
     let mut seen = HashSet::new();
     while let Some((at, holds)) = pending.pop() {
@@ -245,35 +255,77 @@ pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Resul
                 _ => false,
             },
             Stated::Parts { parts, agrees } if holds == *agrees => {
-                facts.extend(
+                found.extend(
                     parts
                         .iter()
                         .filter(|part| part.guards.is_empty())
-                        .map(|part| Fact::Relation(part.relation.clone())),
+                        .map(|part| Given::Relation(part.relation.clone())),
                 );
                 parts.iter().all(|part| part.guards.is_empty())
             }
             Stated::Parts { parts, .. } => match parts.as_slice() {
                 [part] if part.guards.is_empty() => {
-                    facts.push(Fact::Relation(part.negation.clone()));
+                    found.push(Given::Relation(part.negation.clone()));
                     true
                 }
                 _ => false,
             },
             Stated::Unlisted | Stated::Nothing => false,
         };
-        // A truth literal's truth is a constant: where it is `holds` the
-        // selection states nothing, and where it is not, a contradiction.
         if !gives {
-            let tag = state.tag(at)?;
-            let selected = truth_tag(holds);
-            if *state.node(tag) != Node::Constant(i128::from(selected)) {
-                facts.push(Fact::Selection {
-                    value: at,
-                    selected: Selected::Tag(selected),
-                });
+            found.push(Given::Rest { value: at, holds, stated });
+        }
+    }
+    Ok(found)
+}
+
+/// The facts that hold where the `Bool` value `value` is `holds` [STATE-2]:
+/// the relations it states, and through its truth rows those of its
+/// operands. A value that states no relation there, or not all it states as
+/// one, gives the selection of its truth, its variant atom.
+pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Fact>, StateFailure> {
+    let mut facts = Vec::new();
+    for given in given(state, value, holds)? {
+        match given {
+            Given::Relation(relation) => facts.push(Fact::Relation(relation)),
+            // A truth literal's truth is a constant: where it is `holds` the
+            // selection states nothing, and where it is not, a contradiction.
+            Given::Rest { value, holds, .. } => {
+                let tag = state.tag(value)?;
+                let selected = truth_tag(holds);
+                if *state.node(tag) != Node::Constant(i128::from(selected)) {
+                    facts.push(Fact::Selection {
+                        value,
+                        selected: Selected::Tag(selected),
+                    });
+                }
             }
         }
     }
     Ok(facts)
+}
+
+/// The relations that hold wherever the `Bool` value `value` is `holds`, as
+/// the basis asks for the literals of a condition's relation or of its
+/// negation [DER-3, OP-5]: a value that states nothing gives its variant
+/// atom, and one that is `holds` in one of several ways gives no more than
+/// what is common to them. `None` where a value's parts are not listed, a
+/// compiler limit.
+pub(crate) fn literals(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Option<Vec<Relation<ValueId>>>, StateFailure> {
+    let mut literals = Vec::new();
+    for given in given(state, value, holds)? {
+        match given {
+            Given::Relation(relation) => literals.push(relation),
+            Given::Rest { value, holds, stated } => match stated.as_ref() {
+                Stated::Unlisted => return Ok(None),
+                Stated::Nothing => {
+                    let tag = Sum::term(state.tag(value)?);
+                    let selected = Sum::constant(Num::from(i128::from(truth_tag(holds))));
+                    literals.push(compare(&tag, Written::Equal, &selected));
+                }
+                Stated::Row { .. } | Stated::Parts { .. } => {}
+            },
+        }
+    }
+    Ok(Some(literals))
 }

@@ -291,6 +291,9 @@ impl Nest<'_, '_> {
                 Slot::Inputs(inputs) => inputs.iter().all(|(_, answer)| answer.outcome == Outcome::Proved),
                 // The local invariant's record covers it.
                 Slot::Certified => true,
+                // Whether a test is redundant is no obligation of its
+                // iteration [OP-5].
+                Slot::Condition(_) => true,
                 // The draft's exchange owes no invariant [REL-3, OP-11].
                 Slot::Unowed => true,
                 // One no path reaches is not owed.
@@ -432,6 +435,7 @@ const fn record_name(kind: RecordKind) -> &'static str {
         RecordKind::Construction | RecordKind::AtomicExit => "an invariant of a type",
         RecordKind::HeaderInvariant => "an invariant of an inner loop",
         RecordKind::LocalInvariant => "a local invariant",
+        RecordKind::Condition => "a condition",
         RecordKind::Other => "a separation",
     }
 }

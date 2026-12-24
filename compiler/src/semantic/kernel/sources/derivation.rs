@@ -15,6 +15,7 @@ use super::super::derive::search::Work;
 use super::super::derive::problem::{AtomKey, constant_of};
 use super::super::derive::{self, Outcome, Shortcuts};
 use super::super::relation::{Atom, DomainAtom, RangeClause, Relation};
+use super::super::state::facts::{Fact, relation_keys};
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
@@ -79,6 +80,14 @@ pub(crate) trait Derivation {
     /// Whether the basis at `point` decides `relation` [DER-3], which makes
     /// a certificate written for it redundant [PRF-1].
     fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure>;
+
+    /// The facts at `point` by which the basis decides `relation` there
+    /// [DIAG-1], which [`Derivation::basis`] found: none is one it decides
+    /// the relation without, the others holding. A derivation that reads no
+    /// facts names none.
+    fn deciding(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<Vec<Fact>, StateFailure> {
+        Ok(Vec::new())
+    }
 
     /// Whether the state at `point` is contradictory [STATE-1].
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
@@ -404,6 +413,36 @@ impl Derivation for One {
         let (decided, theory) = derive::basis_with(state, point, &facts, Some(&relation))?;
         self.work = derive::add(self.work, Work { theory, ..Work::default() });
         Ok(decided)
+    }
+
+    /// Each fact the basis does without is left out in turn. A domain atom
+    /// has its value from the facts about its operands, which are named too.
+    fn deciding(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<Vec<Fact>, StateFailure> {
+        let folded = self.with_constants(state, point, relation)?;
+        let facts = state.facts(point)?;
+        let mut kept = facts.clone();
+        let mut index = 0;
+        while index < kept.len() {
+            let mut fewer = kept.clone();
+            fewer.remove(index);
+            let (decided, theory) = derive::basis_with(state, point, &fewer, Some(&folded))?;
+            self.work = derive::add(self.work, Work { theory, ..Work::default() });
+            if decided {
+                kept = fewer;
+            } else {
+                index += 1;
+            }
+        }
+        if folded != *relation {
+            let mut read = Vec::new();
+            relation_keys(relation, &mut read);
+            for fact in facts {
+                if fact.values().iter().any(|value| read.contains(value)) && !kept.contains(&fact) {
+                    kept.push(fact);
+                }
+            }
+        }
+        Ok(kept)
     }
 }
 
