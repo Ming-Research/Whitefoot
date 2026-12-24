@@ -581,7 +581,8 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
     assert_eq!(narrow.operands, wide.operands, "both negate the constant 0");
     assert_ne!(narrow, wide, "inot at u8 and at u64 are two terms");
 
-    // `inot(x)` and `inot` of `x` widened to u64 read the one operand `x`.
+    // `inot` of `x` widened to u64 reads the result of the conversion, a row
+    // like any other [REL-2]: the value a body has there [STATE-3].
     let (records, outcome) = records(&contract(
         "x: u8",
         "  define wide = cvt::<u8, u64>(x);\n  requires inot(wide) == 0_u64;\n  requires inot(x) == 0_u8;\n",
@@ -597,7 +598,11 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
         }
     };
     let (widened, narrow) = (formed("inot(wide) == 0_u64"), formed("inot(x) == 0_u8"));
-    assert_eq!(widened.operands, narrow.operands, "a widening stands for its operand");
+    let [(converted, Num::Small(1))] = widened.operands[0].terms.as_slice() else {
+        panic!("one operand: {widened:?}");
+    };
+    assert_eq!(applied(converted).row.family, "cvt");
+    assert_eq!(applied(converted).operands, narrow.operands, "the conversion is of `x`");
     assert_ne!(widened.row, narrow.row);
 }
 

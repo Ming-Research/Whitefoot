@@ -178,7 +178,7 @@ fn a_row_s_operand_is_the_value_the_body_computes() {
             lines.iter().map(|(name, value)| format!("  {word} {name} = {value};\n")).collect::<String>()
         };
         format!(
-            "{need}fn probe(rows: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: {ty}) -> r: u64 reads(rows, b) contract {{\n{}  requires i <= 10_{ty};\n  requires 21_u64 <= rows^.len;\n  requires 21_u64 <= b^.len;\n{bounds}}} {{\n  let first = b^[0_u64].len;\n  let second = rows^[0_u64].len;\n{}  return need(length: {result});\n}}\n",
+            "{need}fn probe(rows: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: {ty}) -> r: u64 reads(rows), reads(b) contract {{\n{}  requires i <= 10_{ty};\n  requires 21_u64 <= rows^.len;\n  requires 21_u64 <= b^.len;\n{bounds}}} {{\n  let first = b^[0_u64].len;\n  let second = rows^[0_u64].len;\n{}  return need(length: {result});\n}}\n",
             write("define", defines),
             write("let", computed)
         )

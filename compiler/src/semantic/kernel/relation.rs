@@ -174,8 +174,10 @@ pub(crate) struct SelectedRow {
     pub(crate) types: Vec<CheckedType>,
 }
 
-/// One pure, total row applied to its operands, each an affine integer sum
-/// or a non-integer value as the one term of its read.
+/// One row applied to its operands: a pure, total one a relation writes, or
+/// an exact sum, product or conversion below one. Each operand is the value
+/// the program computes as written: one term, or a constant or a sum of const
+/// generics.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Application {
     pub(crate) row: SelectedRow,

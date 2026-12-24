@@ -154,7 +154,8 @@ pub(crate) enum StepForm {
 /// What a call or an infix operation denotes in a relation.
 pub(crate) enum CallForm {
     /// A conversion every value survives unchanged, which stands for its
-    /// operand at the destination type.
+    /// operand at the destination type everywhere but in a row's operand,
+    /// where it is a row like any other [REL-2].
     Widening(CheckedType),
     /// A domain query's row, whose atom states its operands' domain.
     Domain(SelectedRow),
