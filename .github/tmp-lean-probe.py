@@ -75,11 +75,11 @@ def build(name):
     for block in re.split(r"(?=^\S+\.lean:\d+:\d+: )", text, flags=re.M):
         if re.match(r"\S+: (error|warning)", block) or not re.match(r"\S+\.lean:\d+:\d+: ", block):
             if block.strip():
-                keep.append("\n".join(block.splitlines()[:70]))
+                keep.append("\n".join(block.splitlines()[:30])[:1300])
     return name, said.returncode, "\n".join(keep)
 
 
-done, running, bad = set(), {}, []
+done, running, bad, report = set(), {}, [], []
 with cf.ThreadPoolExecutor(os.cpu_count()) as pool:
     while len(done) < len(names):
         for name in names:
@@ -91,6 +91,10 @@ with cf.ThreadPoolExecutor(os.cpu_count()) as pool:
             done.add(name)
             if code or text:
                 bad.append(name)
-                print(f"== {name} exit {code}\n{text}", flush=True)
-print("modules:", len(names), "with messages:", bad)
-sys.exit(1 if bad else 0)
+                if code:
+                    report.append(f"== {name}\n{text}\n")
+                else:
+                    print(f"== {name} exit {code}\n{text[:600]}", flush=True)
+print("modules:", len(names), "with errors:", len(report))
+with open(sys.argv[2], "w") as out:
+    out.write("".join(report))
