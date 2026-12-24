@@ -539,7 +539,7 @@ fn a_part_the_decision_refutes_belongs_to_a_problem_it_refutes() {
 /// Atoms 0 and 1 are plain; each further atom is plain or a read of one of
 /// two versions at one or two subscripts, each over an earlier atom, so a
 /// subscript may itself be a read.
-fn nested_atoms(stream: &mut Stream) -> Vec<AtomKind> {
+pub(super) fn nested_atoms(stream: &mut Stream) -> Vec<AtomKind> {
     let count = 2 + stream.next(4) as usize;
     (0..count)
         .map(|atom| {

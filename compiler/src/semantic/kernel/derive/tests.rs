@@ -19,6 +19,7 @@ use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 
 mod levels;
 mod properties;
+mod reference;
 
 fn n(value: i128) -> Num {
     Num::from(value)

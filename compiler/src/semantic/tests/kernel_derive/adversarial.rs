@@ -37,7 +37,7 @@ impl Stream {
 
 /// Whether `relation` holds where each value has the integer `value` gives
 /// it; `None` where it names a value `value` does not give, or a domain atom.
-fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
+pub(super) fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
     Some(match relation {
         Relation::True => true,
         Relation::False => false,

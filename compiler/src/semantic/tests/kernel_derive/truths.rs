@@ -23,7 +23,7 @@ const MARK: &str = "fn mark(flag: Bool) -> result: unit pure {\n  return unit;\n
 /// Runs `run` over the state of `probe` in `items`, its fact sources walked,
 /// with the argument of each call of `mark` and the call's point, in source
 /// order.
-fn at_marks(items: &str, run: impl FnOnce(&mut State<'_>, &[(Point, ValueId)])) {
+pub(super) fn at_marks(items: &str, run: impl FnOnce(&mut State<'_>, &[(Point, ValueId)])) {
     let (kept, _) = checked(&format!("{MARK}{items}"), "probe");
     let mut state = kept.state().expect("the state forms");
     walk(&kept, &mut state, Shortcuts::On);
@@ -47,7 +47,7 @@ fn marks(kept: &KeptForm, state: &mut State<'_>) -> Vec<(Point, ValueId)> {
 }
 
 /// `value` is `holds`, as a relation over its tag.
-fn is(state: &mut State<'_>, value: ValueId, holds: bool) -> Relation<ValueId> {
+pub(super) fn is(state: &mut State<'_>, value: ValueId, holds: bool) -> Relation<ValueId> {
     let tag = state.tag(value).expect("a truth value has a tag");
     let number = Sum::constant(Num::from(i128::from(truth_tag(holds))));
     compare(&Sum::term(tag), Written::Equal, &number)
