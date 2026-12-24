@@ -824,7 +824,8 @@ def sepJudges (st : Toy) (separated : List (String × String)) (basis : Bool := 
   { separate := sep, obligations := fun _ => .proved, separateWith := fun _ => sep,
     steps := fun l => StepJudge.at toyC (scopeOf l) st,
     basis := fun _ _ => basis, identity := fun _ _ => false, body := fun _ => [], callees := [],
-    next := fun _ => [], oneWord := fun _ => false, nodes := [] }
+    next := fun _ => [], oneWord := fun _ => false, nodes := [],
+    holdsHandle := fun _ => false }
 
 /-- An iteration that writes the slot its binder selects. -/
 def writesSlot : Member String := { accesses := [{ use := .write, place := some "out[k]" }] }
