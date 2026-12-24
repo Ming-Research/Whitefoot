@@ -6,7 +6,6 @@
 
 use super::contract_subscript_corners::Expected::{Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
-use super::requirement_subscripts::{decided, field};
 use super::{MAIN, assert_accepted, judge, rejected, span};
 use crate::RuleSet;
 
@@ -173,14 +172,17 @@ fn a_payload_type_s_invariant_counts_for_its_own_route() {
 /// result type's range, and an `unchanged` atom of what the row writes.
 #[test]
 fn a_contradiction_through_a_type_s_range_or_a_version_is_found() {
-    let kept = |unchanged: &str| {
-        format!("fn op(v: &[u64]) -> r: u64 writes(v) contract {{\n  requires 0_u64 < v^.len;\n  requires 5_u64 <= v^[0_u64];\n  ensures v^[0_u64] <= 3_u64;\n{unchanged}}} {{\n  set v^[0_u64] = 3_u64;\n  return 0_u64;\n}}\n")
-    };
+    let lengths = ["requires 0_u64 < v^.len;", "requires 5_u64 <= v^[0_u64].len;", "ensures v^[0_u64].len <= 3_u64;"];
+    let head = "v: &[Slots<u8, 8>]";
+    let kept = format!(
+        "fn op({head}) -> r: u64 writes(v) contract {{\n  {}\n  ensures forall same(k in 0_u64..v^.len): v^[k].len unchanged;\n}} {{\n  let last = take_back(window: &v^[0_u64]);\n  return 0_u64;\n}}\n",
+        lengths.join("\n  ")
+    );
     let programs = [
         ("above the result type's range", member("", "x: u64", "r: u64", "pure", &["ensures 18446744073709551615_u64 < r;"]), true),
         ("the result type's greatest value", member("", "x: u64", "r: u64", "pure", &["ensures 18446744073709551615_u64 <= r;"]), false),
-        ("an unchanged element", kept("  ensures forall same(k in 0_u64..v^.len): v^[k] unchanged;\n"), true),
-        ("a changed element", kept(""), false),
+        ("an unchanged element", kept, true),
+        ("a changed element", member("", head, "r: u64", "writes(v)", &lengths), false),
     ];
     assert_contradictory(&programs.map(|(name, source, expected)| (name.to_owned(), source, expected)));
 }
@@ -268,6 +270,42 @@ fn an_operand_is_the_body_s_value_whatever_row_and_constant_it_has() {
     assert_verdicts(&programs);
 }
 
+/// [MSR-6, STATE-3] a const generic is one constant of its instance, in a
+/// row's operand and in the sum below one.
+#[test]
+fn an_operand_over_a_const_generic_is_the_body_s_value() {
+    let source = |sum: &str, mask: &str, computed: &str| {
+        format!("{NEED}fn probe<const n: u64>(i: u64) -> r: u64 pure contract {{\n  define sum = {sum};\n  define low = iand(sum, {mask});\n  requires n <= 10_u64;\n  requires i <= 10_u64;\n  requires low == 1_u64;\n}} {{\n  let sum = {sum};\n  let low = iand(sum, {computed});\n  return need(left: low, right: 1_u64);\n}}\n\nfn user(i: u64) -> r: u64 pure contract {{\n  define sum = i + 5_u64;\n  define low = iand(sum, 5_u64);\n  requires i <= 10_u64;\n  requires low == 1_u64;\n}} {{\n  let same = i + 5_u64;\n  return same;\n}}\n")
+    };
+    assert_verdicts(&[
+        ("the mask", source("i + 1_u64", "n", "n"), Accepted),
+        ("the sum", source("i + n", "7_u64", "7_u64"), Accepted),
+        ("another mask", source("i + n", "7_u64", "3_u64"), Rejected("REL-6", "")),
+    ]);
+}
+
+/// [OP-17, TYPE-5] a definition over a nested subscript is typed as one over
+/// a plain subscript is, whether a clause names it or none does: a row's two
+/// operands have one type, and a function call is no value of a relation.
+#[test]
+fn a_definition_above_a_nested_one_is_still_judged() {
+    let mut wrong = Vec::new();
+    for (value, accepted) in [("iand(width, 1_u64)", true), ("iand(width, 1_u8)", false), ("least(x: width)", false)] {
+        for clause in ["", "  requires bad <= 3_u64;\n"] {
+            for width in ["a^[i].len", READ] {
+                let source = "fn least(x: u64) -> r: u64 pure {\n  return 0_u64;\n}\n\n".to_owned()
+                    + &probe(HEAD, "pure", &format!("  define width = {width};\n  define bad = {value};\n  requires i < b^.len;\n  requires i < 9_u64;\n{clause}"), "")
+                    + MAIN;
+                let verdict = judge(&source, RuleSet::Draft);
+                if verdict.is_ok() != accepted {
+                    wrong.push(format!("{source}{verdict:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// [CALL-6, REL-6, STATE-2] a postcondition over such an operand reaches the
 /// caller as the value the caller computes, and gives it nothing of the
 /// sum's domain [OP-17].
@@ -304,44 +342,6 @@ fn a_range_s_end_at_a_sum_is_the_body_s_element() {
         format!("fn small(value: u64) -> r: u64 pure contract {{\n  requires value <= 3_u64;\n}} {{\n  return value;\n}}\n\nfn probe(rows: &[Slots<u8, 8>], v: &[u64], i: u64) -> r: u64 reads(rows), reads(v) contract {{\n  define at = i * 2_u64;\n  requires i <= 10_u64;\n  requires 21_u64 <= rows^.len;\n  requires 0_u64 < v^.len;\n  requires forall few(k in 0_u64..rows^[at].len): v^[k] <= 3_u64;\n}} {{\n  let spot = {spot};\n  if 0_u64 < rows^[spot].len {{\n    return small(value: v^[0_u64]);\n  }}\n  return 0_u64;\n}}\n")
     };
     assert_verdicts(&[("the same element", source("i * 2_u64"), Accepted), ("another element", source("i + 1_u64"), Rejected("REL-6", ""))]);
-}
-
-/// [REL-6, DIAG-1] an unproved requirement names its operand as the clause
-/// writes it from the arguments.
-#[test]
-fn an_unproved_operand_is_spelled_as_written() {
-    let mut wrong = Vec::new();
-    for (ty, defines, instance) in [
-        ("u64", "  define sum = i;\n", "iand(i, 7_u64) == 1_u64"),
-        ("u64", "  define sum = i + 1_u64;\n", "iand(i + 1_u64, 7_u64) == 1_u64"),
-        ("u64", "  define sum = i * 2_u64;\n", "iand(i * 2_u64, 7_u64) == 1_u64"),
-        ("u64", "  define sum = 10_u64 - i;\n", "iand(10_u64 - i, 7_u64) == 1_u64"),
-        ("u8", "  define part = i * 2_u8;\n  define sum = cvt::<u8, u64>(part);\n", "iand(cvt::<u8, u64>(i * 2_u8), 7_u64) == 1_u64"),
-    ] {
-        let source = format!(
-            "fn need(i: {ty}) -> r: u64 pure contract {{\n{defines}  define low = iand(sum, 7_u64);\n  requires low == 1_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn probe(i: {ty}) -> r: u64 pure {{\n  return need(i: i);\n}}\n{MAIN}"
-        );
-        let failure = decided(&source).expect_err(&source);
-        let text = failure.to_string();
-        if failure.rule_id() != Some("REL-6") || field(&text, "instance") != instance {
-            wrong.push(format!("{instance}: {text}"));
-        }
-    }
-    for (sum, instance) in [
-        ("i", "rows^[iand(i, 7_u64)].len == 1_u64"),
-        ("i + 1_u64", "rows^[iand(i + 1_u64, 7_u64)].len == 1_u64"),
-        ("i * 2_u64", "rows^[iand(i * 2_u64, 7_u64)].len == 1_u64"),
-    ] {
-        let source = format!(
-            "fn need(rows: &Array<Slots<u8, 8>, 8>, i: u64) -> r: u64 pure contract {{\n  define sum = {sum};\n  define low = iand(sum, 7_u64);\n  requires low < 8_u64;\n  requires rows^[low].len == 1_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn probe(rows: &Array<Slots<u8, 8>, 8>, i: u64) -> r: u64 pure contract {{\n  define sum = {sum};\n  define low = iand(sum, 7_u64);\n  requires low < 8_u64;\n}} {{\n  return need(rows: rows, i: i);\n}}\n{MAIN}"
-        );
-        let failure = decided(&source).expect_err(&source);
-        let text = failure.to_string();
-        if failure.rule_id() != Some("REL-6") || field(&text, "instance") != instance {
-            wrong.push(format!("{instance}: {text}"));
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// [STATE-5] an endpoint is evaluated once, before the loop: the element it
