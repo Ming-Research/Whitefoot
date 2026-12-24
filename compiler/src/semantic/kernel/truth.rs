@@ -215,21 +215,12 @@ fn part_value(state: &mut State<'_>, operand: ValueId, read: &Read) -> Result<Op
     state.read_from(ReadBase::Value(operand), &read.steps, &subscripts)
 }
 
-/// What a `Bool` value gives where it has one truth, read through its truth
-/// rows.
-enum Given {
-    /// A relation that holds there.
-    Relation(Relation<ValueId>),
-    /// A value of this truth that states no relation there, or not all it
-    /// states as one.
-    Rest { value: ValueId, holds: bool },
-}
-
-/// What holds where the `Bool` value `value` is `holds`: the relations it
-/// states, and through its truth rows those of its operands, each operand
-/// read once for each truth.
-fn given(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Given>, StateFailure> {
-    let mut found = Vec::new();
+/// The facts that hold where the `Bool` value `value` is `holds` [STATE-2]:
+/// the relations it states, and through its truth rows those of its
+/// operands. A value that states no relation there, or not all it states as
+/// one, gives the selection of its truth, its variant atom.
+pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Fact>, StateFailure> {
+    let mut facts = Vec::new();
     let mut pending = vec![(value, holds)];
     let mut seen = HashSet::new();
     while let Some((at, holds)) = pending.pop() {
@@ -254,50 +245,33 @@ fn given(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Given
                 _ => false,
             },
             Stated::Parts { parts, agrees } if holds == *agrees => {
-                found.extend(
+                facts.extend(
                     parts
                         .iter()
                         .filter(|part| part.guards.is_empty())
-                        .map(|part| Given::Relation(part.relation.clone())),
+                        .map(|part| Fact::Relation(part.relation.clone())),
                 );
                 parts.iter().all(|part| part.guards.is_empty())
             }
             Stated::Parts { parts, .. } => match parts.as_slice() {
                 [part] if part.guards.is_empty() => {
-                    found.push(Given::Relation(part.negation.clone()));
+                    facts.push(Fact::Relation(part.negation.clone()));
                     true
                 }
                 _ => false,
             },
             Stated::Unlisted | Stated::Nothing => false,
         };
+        // A truth literal's truth is a constant: where it is `holds` the
+        // selection states nothing, and where it is not, a contradiction.
         if !gives {
-            found.push(Given::Rest { value: at, holds });
-        }
-    }
-    Ok(found)
-}
-
-/// The facts that hold where the `Bool` value `value` is `holds` [STATE-2]:
-/// the relations it states, and through its truth rows those of its
-/// operands. A value that states no relation there, or not all it states as
-/// one, gives the selection of its truth, its variant atom.
-pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Fact>, StateFailure> {
-    let mut facts = Vec::new();
-    for given in given(state, value, holds)? {
-        match given {
-            Given::Relation(relation) => facts.push(Fact::Relation(relation)),
-            // A truth literal's truth is a constant: where it is `holds` the
-            // selection states nothing, and where it is not, a contradiction.
-            Given::Rest { value, holds } => {
-                let tag = state.tag(value)?;
-                let selected = truth_tag(holds);
-                if *state.node(tag) != Node::Constant(i128::from(selected)) {
-                    facts.push(Fact::Selection {
-                        value,
-                        selected: Selected::Tag(selected),
-                    });
-                }
+            let tag = state.tag(at)?;
+            let selected = truth_tag(holds);
+            if *state.node(tag) != Node::Constant(i128::from(selected)) {
+                facts.push(Fact::Selection {
+                    value: at,
+                    selected: Selected::Tag(selected),
+                });
             }
         }
     }

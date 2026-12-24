@@ -62,8 +62,6 @@ struct Terms {
     ids: HashMap<Term, TermId>,
     /// `None` for a value whose parts are not listed.
     truths: HashMap<(ValueId, bool), Option<TermId>>,
-    /// The operands of the domain atoms read as their values.
-    folded: Vec<ValueId>,
 }
 
 impl Terms {
@@ -124,8 +122,6 @@ impl Terms {
             }
             Relation::Atom(Atom::Domain(atom)) => {
                 if let Some(holds) = constants(state, atom)? {
-                    self.folded
-                        .extend(atom.operands.iter().flat_map(|operand| operand.terms.iter().map(|(value, _)| *value)));
                     return Ok(self.constant((holds == atom.positive) == positive));
                 }
                 let of = |positive| Relation::Atom(Atom::Domain(DomainAtom { positive, ..atom.clone() }));
@@ -292,12 +288,10 @@ impl Basis {
         // they state only where a combination is asked of.
         let mut stated = HashSet::new();
         if terms.terms.iter().any(|term| !matches!(term, Term::Atom(_))) {
-            let folded = terms.folded.len();
             let mut pending = Vec::new();
             for fact in facts {
                 pending.extend(terms.stated(state, constants, fact)?);
             }
-            terms.folded.truncate(folded);
             while let Some(id) = pending.pop() {
                 if stated.insert(id)
                     && let Term::Every(members) = &terms.terms[id]
@@ -317,12 +311,6 @@ impl Basis {
             work: TheoryWork::default(),
         };
         Ok(Some((basis, ids)))
-    }
-
-    /// The values the domain atoms asked of name that were read as their
-    /// values.
-    pub(crate) fn folded(&self) -> &[ValueId] {
-        &self.terms.folded
     }
 
     /// Whether the basis finds the facts contradictory.

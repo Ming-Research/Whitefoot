@@ -722,15 +722,26 @@ pub(crate) type Interval = (Option<Num>, Option<Num>);
 /// definitions that are equalities among them, and the type ranges of the
 /// values they name. `None` where those are contradictory; a side with no
 /// bound is `None`.
+#[cfg(test)]
 pub(crate) fn interval(
     state: &mut State<'_>,
     point: Point,
     value: ValueId,
 ) -> Result<Option<Interval>, StateFailure> {
     let facts = state.facts(point)?;
+    interval_with(state, point, &facts, value)
+}
+
+/// The interval of an integer value at `point`, these facts holding there.
+pub(crate) fn interval_with(
+    state: &mut State<'_>,
+    point: Point,
+    facts: &[Fact],
+    value: ValueId,
+) -> Result<Option<Interval>, StateFailure> {
     let mut former = Former::new(state, point).with_no_truths();
     let form = former.lin(AtomKey::Value(value))?;
-    for fact in &facts {
+    for fact in facts {
         former.fact(fact)?;
     }
     former.open()?;
@@ -763,7 +774,7 @@ pub(crate) fn contradictory_with_no_split(state: &mut State<'_>, point: Point) -
 
 /// Whether the basis at `point` decides `relation` [DER-3], or with no
 /// relation, whether it finds the state contradictory.
-#[cfg_attr(not(test), expect(dead_code, reason = "the redundancy judgments and the derivation's tests read the basis; the checker reads it through the fact sources' adapter"))]
+#[cfg(test)]
 pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
     let facts = state.facts(point)?;
     Ok(basis_with(state, point, &facts, relation)?.0)
