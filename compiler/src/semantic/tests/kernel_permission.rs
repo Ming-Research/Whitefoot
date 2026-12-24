@@ -38,6 +38,7 @@ mod alone;
 mod endless;
 mod enumerated;
 mod key_sets;
+mod layered;
 mod lengths;
 mod rebound;
 mod resting;
