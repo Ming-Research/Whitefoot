@@ -452,7 +452,7 @@ def heldTracking (H : AtomicStackHolds) (R : Realized C P Ty) : FrameSteps.Track
   At _ t h g rest := NamesHeld R t h g rest
   Wait _ t h g rest := NamesHeld R t h g rest
   Closed := StateRuns.Closed R
-  keep hk k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
+  keep hk _ k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
   keepWait hk k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
   children _ k := k
   childrenWait _ k := k

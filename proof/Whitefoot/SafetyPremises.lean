@@ -1,7 +1,7 @@
 import Whitefoot.Safety
 import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
-import Whitefoot.OwnStatements
+import Whitefoot.StopStatements
 import Whitefoot.StateStatements
 
 /-!
@@ -70,21 +70,17 @@ start are the program's from `start` (`startWith_started`). -/
 def Reader.started (R : Reader) (src : SourceProgram) (start : EntryStart) (received : start.Formed) :
     Started SiteCode := ⟨R.code src, start, received⟩
 
-section Runs
-
-variable {C P : Type} [Code C P]
-
-/-- No machine an execution of the code reaches has a race. -/
-def RaceFreeRuns (c : C) (env : Env) : Prop :=
-  ∀ m : Machine P, Reaches c env (Machine.start c) m → ¬ Race m.trace
-
-/-- No strand of an execution of the code is stuck for a reason the given
-part excludes. -/
-def StopsExcluded (c : C) (env : Env) (owner : StopOwner) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (why : String), Reaches c env (Machine.start c) m →
-    stepStrand c env m s = .stop (.stuck why) → stuckOwner why ≠ some owner
-
-end Runs
+/-- Chapter 7's view of the program and its execution under a witness, as
+part L4's statements take it. -/
+def Witness.realized {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed) : Realized (Started SiteCode) SourcePt R.OwnTy where
+  code := R.started src start received
+  env := env
+  tc := R.cells src
+  pr := R.answers src
+  prog := R.bodies src
+  nodeOf := w.nodeOf
+  val := w.ownVal
 
 variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
   (received : start.Formed)
@@ -118,10 +114,30 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   #762 reads and #1877 connects).
 - `constants`: the code gives each named constant a value of its declared
   type (part L3, #762) [CONST-2].
-- `stops`: no row of code that realizes the bodies is stuck for a reason of
-  chapter 7's. No statement of part L4 says it: `stepRealizes` is true of a
-  row that is not defined, so it does not follow from `realizes` (#1878
-  states what it follows from; #1893, #1894 and #1895 prove it). -/
+- `attempts`: each access a row attempts, whether or not it completes, is its
+  node's next (`RowsAttemptTheirNode`). `RealizesProgram` says so of the rows
+  that complete (`attempts_of_realized`) and nothing of a stuck one. The
+  construct table's rows owe it as they owe `realizes` (part L2, #1225).
+- `headers`: an atomic statement's header is read-only as its handle is, and
+  each read its guard attempts is its statement's next
+  (`HeadersMatchTheirStatements`; part L2, #1225).
+- `transfers`, `named`, `states`, `results` and `owners`: the bodies'
+  transfers follow self-tail calls, their places and their guards' name
+  bindings the state holds, their statements on a read-only handle write
+  nothing of its state, a result no binding receives owns nothing, and their
+  edges leave no owner to a return or a scope's end. Each is decided on
+  the bodies and is of the form the construct table gives them (part L2,
+  #762), but for two: `states` also needs chapter 12's judgment of those
+  statements read on these bodies (#1877), and `results` needs the table's
+  `expr_stmt` row to give a dropped result that is not primitive a binding and
+  its release, where it gives the call no destination (#1225).
+- `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
+  handle, a scope exit and a start carry the derived walks, and a node's moves
+  out of a part leave what its releases need (`RowsKeepHandles`,
+  `ExitsWalkTheirType`, `StartsWalkTheirType`, `EdgeInputs`; part L2, #1225).
+
+`OwnershipStepsProgress` gives from these that no row is stuck for a reason
+of chapter 7's. -/
 structure OwnershipPremises : Prop where
   realizes : RaceFreeRuns (R.started src start received) env → accepted (R.cells src) (R.answers src) (R.bodies src) = true →
     RealizesProgram (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
@@ -129,11 +145,17 @@ structure OwnershipPremises : Prop where
     ProvesHolds (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
   constants : constantsHeld (R.cells src) (R.bodies src)
     (Machine.start (R.started src start received) : Machine SourcePt).store = true
-  stops : RaceFreeRuns (R.started src start received) env →
-    RealizesProgram (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal →
-    ProvesHolds (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal →
-    constantsHeld (R.cells src) (R.bodies src) (Machine.start (R.started src start received) : Machine SourcePt).store = true →
-    StopsExcluded (R.started src start received) env .ownership
+  attempts : RaceFreeRuns (R.started src start received) env → RowsAttemptTheirNode (w.realized src env start received)
+  headers : RaceFreeRuns (R.started src start received) env → HeadersMatchTheirStatements (w.realized src env start received)
+  transfers : transfersFollowTailCalls (R.bodies src) = true
+  named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
+  states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
+  results : resultsReceived (R.cells src) (R.bodies src) = true
+  owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
+  handles : RaceFreeRuns (R.started src start received) env → RowsKeepHandles (w.realized src env start received)
+  walks : RaceFreeRuns (R.started src start received) env → ExitsWalkTheirType (w.realized src env start received)
+  starts : RaceFreeRuns (R.started src start received) env → StartsWalkTheirType (w.realized src env start received)
+  edges : RaceFreeRuns (R.started src start received) env → EdgeInputs (w.realized src env start received)
 
 /-! ## Chapter 9 -/
 

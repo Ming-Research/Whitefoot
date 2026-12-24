@@ -155,6 +155,11 @@ def rowScalar (t : Ty) (v : Owned) : Bool :=
   | .unit, .unit => true
   | _, _ => (NumTy.ofTy? t).any fun n => isValueOf n v
 
+/-- Whether a type is a read-only handle, a `SharedRead<T>` [SHARE-1]. -/
+def readOnlyHandle : Ty → Bool
+  | .named (.prelude "SharedRead") .. => true
+  | _ => false
+
 /-- A type's Drop cell with its declaration test: drop as TYPE-12 decides it,
 or else `declaredNodrop` where the type's own declaration carries `nodrop`,
 whatever its parts, and `unavailable` where only a part lacks drop. -/
@@ -181,6 +186,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     state := stateType inv
     content := contentType inv
     scalar := rowScalar
+    readOnly := readOnlyHandle
     primitive := rowPrimitive
     releaseAction := releaseAction inv []
     word := Ty.u64
