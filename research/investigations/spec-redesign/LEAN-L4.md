@@ -11503,19 +11503,21 @@ modified shared state. The count in [block H](#block-hs-parts) has these for
 every realized program, but `Realized.CountHandles`
 also needs `ReachableFrames`, the agreement this induction is to prove.
 L12's `HeldObjectsLive`, proved by #827, requires `HandlesCountedIn`
-throughout the prefix and concludes the chosen liveness. This is the way
-to discharge the premise for a lowering that is not walked. That lowering's
-handle count is not available here, so the premise is an input of
-`RealizesProgram`.
+throughout the prefix and concludes the chosen liveness. So the premise is
+a part of `Realized.Reached` and `RunPremises`, about the machines passed on
+the way to the one spoken of, and `reached_of_realizes` proves it together
+with the count and the agreement
+([the joint theorem](#the-count-and-the-objects-statements-hold-1838-1884)).
 For the first concurrent case the walk's test at each machine checks it.
 
 Another implementation of [EXEC-2] could refuse any ordinary end that
 would take a statement's handle. It would change the machine and its
 step and replay proofs. A check in every `endHandle` would also obstruct
 legitimate completion, since `completeStatement` ends the handle before
-the strand clears its holding. The realization premise leaves these
-transitions unchanged and makes the obligation explicit for each
-provider of a lowering. It only protects the objects of unfinished
+the strand clears its holding. The chosen premise leaves these
+transitions unchanged, and a provider of a lowering owes no separate proof
+of it: it follows from the realization, `ProvesHolds`, the constants and the
+three facts of the rows' handles. It only protects the objects of unfinished
 statements. The release and counting statements still need their own
 stronger inputs.
 
