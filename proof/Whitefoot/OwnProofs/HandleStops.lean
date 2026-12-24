@@ -60,6 +60,7 @@ theorem release_runs (reach : R.Reached m) (count : Count R (fun _ => 0) m) (mem
   have balance := count.balance o
   omega
 
+omit [Code C P] in
 /-- A further handle names an object of which the store holds a handle after
 the row. -/
 theorem share_names {o : ObjId} {dest : Place} {n : P} {a : AState Ty}

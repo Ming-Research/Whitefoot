@@ -285,10 +285,17 @@ def startsForHandle (other : Bool) : Lowered :=
       | .start entry args dest next _ => .start entry args dest next (some fun _ => [([], 9)])
       | ctl => ctl)] else [] }
 
--- `walkOnShell`'s scope exit walks a value the row has emptied as if it still
--- held a handle (`ExitsWalkTheirType`).
+/-- `OwnCounter.walkOnShell` with the status its body returns declared. Its
+scope exit walks a value the row has emptied as if it still held a handle
+(`ExitsWalkTheirType`), or carries its type's walk. -/
+def walksEmptied (asHeld : Bool) : Lowered :=
+  let L := OwnCounter.walkOnShell
+  { L with
+    prog := L.prog.map fun b => { b with result := some "Status" }
+    patch := if asHeld then L.patch else [] }
+
 #eval expectEq "a handle ended that is not there: the stop, its group and the premise that refuses it"
-  ([repeatsHandle true, OwnCounter.walkOnShell, startsForHandle true].map fun L =>
+  ([repeatsHandle true, walksEmptied true, startsForHandle true].map fun L =>
     ((OwnStops.stop L).map fun (why, site) => (why, reprStr site, reprStr (siteGroup site why)), missed L))
   [(some ("the end of a handle of an object that has none", reprStr StopSite.release, reprStr StopGroup.handles),
      ["RowsKeepHandles"]),
@@ -298,7 +305,7 @@ def startsForHandle (other : Bool) : Lowered :=
      ["StartsWalkTheirType"])]
 
 #eval expectEq "the same programs without the fault"
-  ([repeatsHandle false, { OwnCounter.walkOnShell with patch := [] }, startsForHandle false].map fun L =>
+  ([repeatsHandle false, walksEmptied false, startsForHandle false].map fun L =>
     ((OwnStops.stop L).map (·.1), missed L))
   (List.replicate 3 (none, []))
 
