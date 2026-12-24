@@ -53,7 +53,7 @@ private theorem find_without {l : List (Root × Held)} (h : G r = false) :
       · rw [List.filter_cons_of_neg (by exact g), ih]
 
 theorem root?_without (s : Store) (h : G r = false) : (s.without G).root? r = s.root? r :=
-  congrArg (Option.map (·.2)) (find_without h)
+  congrArg (Option.map fun x : Root × Held => x.2) (find_without h)
 
 theorem root?_gone (s : Store) (h : G r = true) : (s.without G).root? r = none := by
   have none : (s.without G).roots.find? (·.1 == r) = none := by
@@ -111,10 +111,10 @@ theorem put_without (s : Store) (h : G p.root = false) (w : Option Held) :
       cases held with
       | owned v =>
         cases w with
-        | none => cases v.setAt (i :: rest) none <;> simp [setRoot_without s h]
+        | none => (simp only [Option.map_map, setRoot_without s h]) <;> rfl
         | some x =>
           cases x with
-          | owned x => cases v.setAt (i :: rest) (some x) <;> simp [setRoot_without s h]
+          | owned x => (simp only [Option.map_map, setRoot_without s h]) <;> rfl
           | ref => rfl
           | range => rfl
       | ref => cases w <;> rfl
@@ -167,7 +167,10 @@ theorem bindArgs_without (s : Store) (act : ActId) (args : List (String × Held)
   induction args generalizing t with
   | nil => rfl
   | cons x xs ih =>
-    rw [List.foldl_cons, List.foldl_cons, setRoot_without t (bind act x.1)]
+    obtain ⟨n, v⟩ := x
+    rw [List.foldl_cons, List.foldl_cons]
+    dsimp only
+    rw [setRoot_without t (bind act n)]
     exact ih _
 
 theorem goneRoots_bindArgs (s : Store) (act : ActId) (args : List (String × Held)) :
@@ -183,7 +186,8 @@ theorem goneRoots_bindArgs (s : Store) (act : ActId) (args : List (String × Hel
     exact (ih _).trans (goneRoots_setRoot (bind act x.1) _)
 
 omit bind in
-theorem drop_without (s : Store) (act : ActId) : (s.without G).dropActivation act = (s.dropActivation act).without G := by
+theorem drop_without (s : Store) (act : ActId) :
+    (s.without G).dropActivation act = (s.dropActivation act).without G := by
   simp only [Store.dropActivation, Store.without, List.filter_filter]
   congr 2
   funext x
@@ -199,10 +203,10 @@ theorem goneRoots_drop (s : Store) (act : ActId) : goneRoots G (s.dropActivation
   | binding a n => simp [bind a n]
   | _ => simp
 
+omit bind in
 private theorem filterMap_without {α : Type} (f : Root × Held → Option α)
     (none : ∀ x, G x.1 = true → f x = none) (l : List (Root × Held)) :
     (l.filter fun x => !G x.1).filterMap f = l.filterMap f := by
-  clear bind
   induction l with
   | nil => rfl
   | cons x xs ih =>
@@ -395,7 +399,8 @@ theorem strip_set (m : Machine P) (st : Strand P) :
 theorem set (h : Fewer g T V a b) {x y : Strand P} (hs : strip g x = strip g y) :
     Fewer g T V (a.setStrand x) (b.setStrand y) := by
   refine ⟨h.fits, h.store, h.kept, h.obj, ?_, h.core, h.trace, h.kinds⟩
-  have id : x.id = y.id := congrArg Strand.id hs
+  have same : (strip g x).id = (strip g y).id := congrArg Strand.id hs
+  have id : x.id = y.id := same
   rw [strip_set, strip_set, h.strands, hs, id]
 
 theorem append (h : Fewer g T V a b) (es : Array Event) :
@@ -533,14 +538,15 @@ theorem handlesOf_claims (m : Machine P) (xs : List Access) (o : ObjId) :
   | cons x xs ih =>
     rw [List.foldl_cons, ih]
     split
-    · split
+    · rename_i w _ _
+      split
       · rename_i ob hob
         unfold Machine.handlesOf
         rw [obj_set]
         cases h : m.obj? o with
         | none => rfl
         | some y =>
-          by_cases e : o = _
+          by_cases e : o = w
           · subst e
             rw [hob] at h
             cases h
@@ -651,7 +657,8 @@ theorem create (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) {o : ObjId
     refine ⟨h.fits, ?_, (goneRoots_setRoot (new.2.2 kind) _).trans h.kept, fun i => ?_, h.strands,
       h.view fun m => ({ m with walks := m.walks ++ [(o, w)] } : Machine P), h.trace,
       fun i no r => h.kinds i (fun ob hob => no ob ?_) r⟩
-    · show a.store.setRoot _ _ = _
+    · show a.store.setRoot (kind.root o) (some (.owned v)) =
+        (b.store.setRoot (kind.root o) (some (.owned v))).without g.root
       rw [h.store, setRoot_without _ (new.2.2 kind)]
     · rw [added, added]
       rcases (h.obj i).out with ⟨x, y⟩ | ⟨x', y', x, y, l⟩
@@ -709,23 +716,31 @@ theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Plac
   rcases (h.obj o).out with ⟨ha, hb⟩ | ⟨x, y, ha, hb, l⟩ <;> simp only [ha, hb]
   · exact .error _ _
   · obtain ⟨l₁, l₂, l₃, l₄, l₅, l₆⟩ := l
-    by_cases z : x.handles = 0
-    · have e : (x.handles == 0) = true := by simp [z]
+    obtain ⟨xk, xh, xe, xl, xc⟩ := x
+    dsimp only at l₁ l₂ l₃ l₄ l₅
+    subst l₁
+    by_cases z : xh = 0
+    · have e : (xh == 0) = true := by simp [z]
       simp only [e, ↓reduceIte]
-      exact .needs _ _ (by rw [handlesOf_some ha, z]; exact Nat.lt_irrefl 0)
-    · have e : (x.handles == 0) = false := by simp [z]
+      exact .needs _ _ (by rw [handlesOf_some ha]; exact fun pos => absurd z (Nat.pos_iff_ne_zero.mp pos))
+    · have e : (xh == 0) = false := by simp [z]
       have e' : (y.handles == 0) = false := by simp [l₃]; omega
       simp only [e, e', Bool.false_eq_true, ↓reduceIte]
       have next : Fewer g T V
-          ((a.setObj o { x with handles := x.handles - 1, ended := x.ended + 1 }).emit s [.handleEnd o])
-          ((b.setObj o { y with handles := y.handles - 1, ended := y.ended + 1 }).emit s [.handleEnd o]) :=
-        (h.setObj ⟨l₁, l₂, (by show y.handles - 1 = x.handles - 1 + _; omega),
-          (by show x.ended + 1 = y.ended + 1 + _; omega), l₅, l₆⟩ hb rfl).emit _ _
+          ((a.setObj o { kind := y.kind, handles := xh - 1, ended := xe + 1, live := xl, claims := xc }).emit s
+            [.handleEnd o])
+          ((b.setObj o { y with handles := y.handles - 1, ended := y.ended + 1 }).emit s [.handleEnd o]) := by
+        refine (h.setObj ⟨rfl, l₂, ?_, ?_, l₅, l₆⟩ hb rfl).emit _ _
+        · show y.handles - 1 = xh - 1 + g.less o
+          omega
+        · show xe + 1 = y.ended + 1 + g.less o
+          omega
       cases kind : y.kind == .shared with
       | true =>
         have same := (l₆ (eq_of_beq kind)).1
-        have hz : y.handles = x.handles := by rw [l₃, same]; rfl
-        simp only [l₁, kind, hz]
+        have hz : y.handles = xh := by rw [l₃, same]; rfl
+        simp only [hz] at next
+        simp only [kind, hz]
         split <;> exact .ok ⟨next, rfl⟩
       | false =>
         have none : g.entry (.endOfLife o none) = true := h.kinds o (fun ob hob => by
@@ -734,7 +749,7 @@ theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Plac
           intro e
           rw [e] at kind
           cases kind) none
-        simp only [l₁, kind, Bool.false_eq_true, ↓reduceIte]
+        simp only [kind, Bool.false_eq_true, ↓reduceIte]
         split <;> split <;> exact .ok ⟨next, by simp [none]⟩
 
 theorem handles_after {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
@@ -839,10 +854,13 @@ theorem life (h : Fewer g T V a b) (s : StrandId) {o : ObjId} {r : Option Place}
   · exact .error _ _
   · have kind := shared y hb
     obtain ⟨l₁, l₂, l₃, l₄, l₅, l₆⟩ := l
-    have alive : x.live = y.live := by rw [l₅, (l₆ kind).2]; simp
-    have he := (h.setObj (x := { x with live := false }) (y := { y with live := false })
-      ⟨l₁, l₂, l₃, l₄, by simp, l₆⟩ hb rfl).emit s [.endOfLife o r.isSome]
-    have walks : ∀ i, ((a.setObj o { x with live := false }).emit s [.endOfLife o r.isSome]).walk? i =
+    obtain ⟨xk, xh, xe, xl, xc⟩ := x
+    dsimp only at l₁ l₂ l₃ l₄ l₅
+    subst l₁
+    have alive : xl = y.live := by rw [l₅, (l₆ kind).2]; simp
+    have he := (h.setObj (x := { kind := y.kind, handles := xh, ended := xe, live := false, claims := xc })
+      (y := { y with live := false }) ⟨rfl, l₂, l₃, l₄, by simp, l₆⟩ hb rfl).emit s [.endOfLife o r.isSome]
+    have walks : ∀ i, ((a.setObj o { kind := y.kind, handles := xh, ended := xe, live := false, claims := xc }).emit s [.endOfLife o r.isSome]).walk? i =
         ((b.setObj o { y with live := false }).emit s [.endOfLife o r.isSome]).walk? i :=
       fun i => he.view fun m => m.walk? i
     simp only [alive, walks]
@@ -852,26 +870,24 @@ theorem life (h : Fewer g T V a b) (s : StrandId) {o : ObjId} {r : Option Place}
       | none =>
         dsimp only
         split
-        · simp only [l₁]
-          exact .ok ⟨he, rfl⟩
+        · exact .ok ⟨he, rfl⟩
         · exact .error _ _
       | some d =>
         have dest := shown d rfl
-        have root : g.root (x.kind.root o) = false := by rw [l₁, kind]; exact h.fits.state o
-        have root' : g.root (y.kind.root o) = false := by rw [kind]; exact h.fits.state o
+        have root : g.root (y.kind.root o) = false := by rw [kind]; exact h.fits.state o
         dsimp only
         simp only [he.store, exists_without _ dest]
         split
         · exact .error _ _
-        · simp only [l₁, get?_without _ (p := ⟨y.kind.root o, []⟩) root']
+        · simp only [get?_without _ (p := ⟨y.kind.root o, []⟩) root]
           split
           · exact .error _ _
           · rename_i state _
-            simp only [setRoot_without _ root', put_without _ dest]
+            simp only [setRoot_without _ root, put_without _ dest]
             cases put : Store.put _ d (some state) with
             | none => exact .error _ _
             | some t =>
-              exact .ok ⟨(he.withStore ((goneRoots_put dest put).trans (goneRoots_setRoot root' _))).emit _ _, rfl⟩
+              exact .ok ⟨(he.withStore ((goneRoots_put dest put).trans (goneRoots_setRoot root _))).emit _ _, rfl⟩
 
 theorem release (h : Fewer g T V a b) (w : Owned → List ObjId) (s : StrandId) {p : Place}
     (shown : g.root p.root = false) :
@@ -898,15 +914,22 @@ theorem release (h : Fewer g T V a b) (w : Owned → List ObjId) (s : StrandId) 
         · exact ((he.emit s [.free v.allocations]).endMany s (w v)).mono
             (count _ fun i => (handlesOf_emit _ _ _ _).trans (handlesOf_emit _ _ _ _))
 
+theorem _root_.Kernel.MoreHandles.Gone.Fits.closes (fits : g.Fits) {p : Place} (gone : g.root p.root = true)
+    (m : Machine P) (s : StrandId) (hs : List ObjId) (d : Place) : ∃ e, Kernel.close m s hs p d = .error e := by
+  have no : ({ kind := .consume, place := p } : Access).defined m.store hs = false :=
+    fits.undefined (a := { kind := .consume, place := p }) gone (by simp) rfl m.store hs
+  simp only [Kernel.close, no]
+  split <;> first | contradiction | exact ⟨_, rfl⟩
+
 theorem close (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (p d : Place) :
     Res (∀ o, b.store.get? p = some (.owned (.handle o)) → 0 < a.handlesOf o) (Owing g T V)
       (Kernel.close a s hs p d) (Kernel.close b s hs p d) := by
   cases gone : g.root p.root with
   | true =>
-    have no : ∀ t, ({ kind := .consume, place := p } : Access).defined t hs = false :=
-      fun t => h.fits.undefined (a := { kind := .consume, place := p }) gone (by simp) rfl t hs
-    simp only [Kernel.close, no]
-    split <;> split <;> first | exact .error _ _ | (rename_i e _ _ _; cases e) | (rename_i e _ _; cases e)
+    obtain ⟨_, hl⟩ := h.fits.closes gone a s hs d
+    obtain ⟨_, hr⟩ := h.fits.closes gone b s hs d
+    rw [hl, hr]
+    exact .error _ _
   | false =>
     simp only [Kernel.close, h.store, get?_without _ gone, put_without _ gone,
       defined_without b.store (a := { kind := .consume, place := p }) hs gone]
@@ -1126,7 +1149,7 @@ theorem row {g : Gone} (fits : g.Fits) (r : StrandReach) (row : Row P) :
     | true =>
       have stuck : ∃ why, execRow r (.read p k) (s.without g.root) acc = .stuck why := by
         simp only [execRow, get?_gone s gone]
-        exact ⟨_, rfl⟩
+        split <;> first | contradiction | exact ⟨_, rfl⟩
       obtain ⟨why, e⟩ := stuck
       rw [e]
       refine .needs _ _ fun t evs ctl h => ?_
@@ -1192,7 +1215,7 @@ theorem row {g : Gone} (fits : g.Fits) (r : StrandReach) (row : Row P) :
     | true =>
       have stuck : ∃ why, execRow r (.claim p update k) (s.without g.root) acc = .stuck why := by
         simp only [execRow, get?_gone s gone]
-        exact ⟨_, rfl⟩
+        split <;> first | contradiction | exact ⟨_, rfl⟩
       obtain ⟨why, e⟩ := stuck
       rw [e]
       refine .needs _ _ fun t evs ctl h => ?_
@@ -1252,11 +1275,7 @@ theorem test {g : Gone} (hs : List ObjId) (test : Test) (s : Store) : ∀ acc : 
     | true =>
       have none : ∃ e, evalTest hs (.read p k) (s.without g.root) acc = .error e := by
         simp only [evalTest, get?_gone s gone]
-        split
-        · exact ⟨_, rfl⟩
-        · rename_i e
-          cases e
-        · exact ⟨_, rfl⟩
+        split <;> first | contradiction | exact ⟨_, rfl⟩
       obtain ⟨why, e⟩ := none
       rw [e]
       refine .needs _ _ fun v reads h => ?_
@@ -1372,7 +1391,8 @@ private theorem error_ok {x y : Except String (Machine P)} (p : Res True (Fewer 
 
 private theorem goto_strip {x y : Strand P} {p : P} (h : strip g x = strip g y) :
     strip g (x.goto p) = strip g (y.goto p) := by
-  have hf : x.frames = y.frames := congrArg Strand.frames h
+  have same : (strip g x).frames = (strip g y).frames := congrArg Strand.frames h
+  have hf : x.frames = y.frames := same
   cases he : y.frames with
   | nil => simpa only [Strand.goto, hf, he] using h
   | cons f fs =>
@@ -1441,8 +1461,12 @@ theorem ctlJoinOne (d : Place) (next : P) :
     | none => false) = found at same ⊢
   subst same
   split
-  · exact h.install rfl
-  · exact .stops
+  · rename_i heq
+    erw [heq]
+    exact h.install rfl
+  · rename_i heq
+    erw [heq]
+    exact .stops
 
 theorem ctlOverlap (ms : List (P × List (String × Held))) (cs : List Cell) (next : P) :
     Ans g T V clear (applyControl env a { st with steps := k } f fs (.overlap ms cs next) xs es)
@@ -1489,18 +1513,8 @@ theorem ctlClose (p d : Place) (next : P) :
   simp only [applyControl, writes_steps, reached_steps]
   cases gone : g.root (st.reached p).root with
   | true =>
-    have no : ∀ m : Machine P, ∃ e, Kernel.close m st.id st.writes (st.reached p) (st.reached d) = .error e := by
-      intro m
-      have undef := h.fits.undefined (a := { kind := .consume, place := st.reached p }) gone (by simp) rfl
-        m.store st.writes
-      simp only [Kernel.close, undef]
-      split
-      · rename_i e _ _ _
-        cases e
-      · exact ⟨_, rfl⟩
-      · exact ⟨_, rfl⟩
-    obtain ⟨_, hl⟩ := no a
-    obtain ⟨_, hr⟩ := no b
+    obtain ⟨_, hl⟩ := h.fits.closes gone a st.id st.writes (st.reached d)
+    obtain ⟨_, hr⟩ := h.fits.closes gone b st.id st.writes (st.reached d)
     simp only [hl, hr]
     exact .stops
   | false =>
@@ -1529,9 +1543,9 @@ theorem ctlAtomicBegin (o : ObjId) (hd : Atomic) (next : P) :
       (applyControl env b st f fs (.atomicBegin o hd next) xs es) := by
   simp only [applyControl, reach_steps]
   by_cases ht : (!st.reach.holding.isEmpty) = true
-  · rw [ite_eq_left ht, ite_eq_left ht]
+  · erw [ite_eq_left ht, ite_eq_left ht]
     exact .stops
-  · rw [ite_eq_right ht, ite_eq_right ht]
+  · erw [ite_eq_right ht, ite_eq_right ht]
     rcases (h.beginAtomic st.id o).out with ⟨_, _, hl, hr⟩ | ⟨_, hl, no⟩ | ⟨_, _, he, hl, hr⟩
     · simp only [hl, hr]
       exact .stops
@@ -1567,8 +1581,10 @@ theorem ctlHost (fn : HostFn) (args : List Owned) (waits : Bool) (d : Place) (ws
     · exact (hc.emit _ _).install rfl
   | false =>
     simp only [applyControl, h.counts, writes_steps, reached_steps, Bool.false_eq_true, ↓reduceIte]
-    generalize [EvKind.hostNow _ _ _ _ _ _] = ks
-    rcases ((hc.emit st.id ks).writePairs st.id st.writes
+    rcases ((hc.emit st.id [.hostNow fn args (b.counts f.origin).hostCalls
+          (env.inputs.hostOutcome f.origin (b.counts f.origin).hostCalls)
+          (((ws.map st.reached).zip (env.inputs.hostWrites f.origin (b.counts f.origin).hostCalls)).map Prod.snd)
+          xs]).writePairs st.id st.writes
         ((ws.map st.reached).zip (env.inputs.hostWrites f.origin (b.counts f.origin).hostCalls))).sure with
       ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact .stops
@@ -1632,14 +1648,12 @@ def _root_.Kernel.MoreHandles.RowClear [Code C P] (c : C) (g : Gone) (a b : Mach
 theorem stepRow [Code C P] (h : Fewer g T V a b)
     (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o) (c : C) (env : Env) (st : Strand P)
     (k : Nat) : Ans g T V (RowClear c g a b st) (rowStep c env a { st with steps := k }) (rowStep c env b st) := by
-  cases frames : st.frames with
-  | nil =>
-    simp only [rowStep, frames]
-    exact .stops
-  | cons f fs =>
+  simp only [rowStep, reach_steps]
+  split
+  · exact .stops
+  · rename_i f fs frames
     have r := row h.fits st.reach (Code.rowAt c f.point f.act) b.store [] h.kept
     rw [← h.store] at r
-    simp only [rowStep, frames, reach_steps]
     generalize left : execRow st.reach (Code.rowAt c f.point f.act) a.store [] = x at r ⊢
     generalize right : execRow st.reach (Code.rowAt c f.point f.act) b.store [] = y at r ⊢
     cases r with
@@ -1659,7 +1673,8 @@ theorem stepRow [Code C P] (h : Fewer g T V a b)
       have at1 := (start.emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
       have counted : ∀ o, ((({ b with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
           (RowEvent.accesses evs)).counts o = b.counts o := fun o => counts_after _ _ _ _ _ _
-      refine (at1.control env st k f fs _ _ (fun o no => new o (by rw [← counted]; exact no)) ctl).mono fun clear => ?_
+      refine (at1.control env st k f fs _ _
+        (fun o no => new o (by rw [← counted]; exact no)) ctl).mono fun clear => ?_
       have ready := (clear f fs frames t evs ctl right).2
       have same : ∀ o, ((({ a with store := t.without g.root } : Machine P).emit st.id
           (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).handlesOf o = a.handlesOf o :=
@@ -1735,8 +1750,8 @@ end
 def _root_.Kernel.MoreHandles.AtomicClear (g : Gone) (b : Machine P) (o : ObjId) (hd : Atomic)
     (seen : List (Held × Nat)) : Prop :=
   (∀ p, hd.words[seen.length]? = some p → g.root p.root = false) ∧
-    (hd.words[seen.length]? = none → ∀ v reads, evalTest [o] (hd.test (seen.map (·.1))) b.store [] = .ok (v, reads) →
-      ∀ x ∈ reads, g.root x.place.root = false)
+    (hd.words[seen.length]? = none → ∀ v reads, evalTest [o] (hd.test (seen.map (·.1))) b.store [] =
+      .ok (v, reads) → ∀ x ∈ reads, g.root x.place.root = false)
 
 theorem claimCount (h : Fewer g T V a b) (w : ObjId) :
     (a.obj? w).map (·.claims) = (b.obj? w).map (·.claims) := by
@@ -1893,51 +1908,49 @@ theorem strandStep [Code C P] (h : Fewer g T V a b)
   rcases h.lookup s with ⟨ha, hb⟩ | ⟨y, k, ps, ha, hb, e⟩
   · simp only [stepStrand, same, ended, ha, hb]
     exact .halt (fun _ _ h => by cases h) (fun _ _ h => by cases h)
-  · cases done : y.completed with
+  · have l := lined _ _ ha hb
+    have rest : (ps.filter fun q => !g.entry q) = y.pending.filter fun q => !g.entry q := congrArg Strand.pending e
+    refine Ans.mono (clear := StrandClear c g a b y) ?_ fun all => all y hb
+    obtain ⟨id, frames, mode, pending, holding, readOnly, completed, member, starter, redirect, within,
+      withinReadOnly, resultTo, result, resultRelease, steps⟩ := y
+    dsimp only [Lined] at ha hb l rest
+    cases completed with
     | true =>
-      simp only [stepStrand, same, ended, ha, hb, done, ↓reduceIte]
+      simp only [stepStrand, same, ended, ha, hb, ↓reduceIte]
       exact .halt (fun _ _ h => by cases h) (fun _ _ h => by cases h)
     | false =>
-      have rest : (ps.filter fun q => !g.entry q) = y.pending.filter fun q => !g.entry q :=
-        congrArg Strand.pending e
-      rcases lined _ _ ha hb with ⟨hp, hq⟩ | ⟨p, ps', qs, hp, hq, entry, shown, last⟩
-      · have hp : ps = [] := hp
-        subst hp
-        have ha' : a.strand? s = some { y with steps := k } := ha.trans (congrArg some (by rw [← hq]))
-        have clear : (∀ z, b.strand? s = some z → StrandClear c g a b z) → StrandClear c g a b y :=
-          fun all => all y hb
-        simp only [StrandClear, hq] at clear
-        cases mode : y.mode with
+      rcases l with ⟨hp, hq⟩ | ⟨p, ps', qs, hp, hq, entry, shown, last⟩
+      · subst hp hq
+        cases mode with
         | run =>
-          rw [mode] at clear
-          simp only [stepStrand, same, ended, ha', hb, done, hq, mode, exhausted_unordered, Bool.false_eq_true,
-            ↓reduceIte]
-          exact (h.stepRow new c env.unordered { y with steps := y.steps + 1 } (k + 1)).mono clear
+          simp only [stepStrand, same, ended, ha, hb, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
+          exact (h.stepRow new c env.unordered ⟨id, frames, .run, [], holding, readOnly, false, member, starter,
+            redirect, within, withinReadOnly, resultTo, result, resultRelease, steps + 1⟩ (k + 1)).mono
+              fun clear => clear
         | joining ids cells next =>
-          simp only [stepStrand, same, ended, ha', hb, done, hq, mode, exhausted_unordered, Bool.false_eq_true,
-            ↓reduceIte]
-          exact h.joining s { y with steps := y.steps + 1 } (k + 1) ids cells next
+          simp only [stepStrand, same, ended, ha, hb, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
+          exact h.joining s ⟨id, frames, .joining ids cells next, [], holding, readOnly, false, member, starter,
+            redirect, within, withinReadOnly, resultTo, result, resultRelease, steps + 1⟩ (k + 1) ids cells next
         | host call dest ws next produced =>
-          simp only [stepStrand, same, ended, ha', hb, done, hq, mode, exhausted_unordered, Bool.false_eq_true,
-            ↓reduceIte]
+          simp only [stepStrand, same, ended, ha, hb, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
           cases produced with
           | none => exact .stops
-          | some v => exact h.resuming s { y with steps := y.steps + 1 } (k + 1) call dest v next
+          | some v =>
+            exact h.resuming s ⟨id, frames, .host call dest ws next (some v), [], holding, readOnly, false, member,
+              starter, redirect, within, withinReadOnly, resultTo, result, resultRelease, steps + 1⟩ (k + 1) call
+              dest v next
         | atomic o hd seen next =>
-          rw [mode] at clear
-          simp only [stepStrand, same, ended, ha', hb, done, hq, mode, exhausted_unordered, Bool.false_eq_true,
-            ↓reduceIte]
-          exact (h.atomic { y with steps := y.steps + 1 } (k + 1) o hd seen next).mono clear
-      · have hp : ps = p :: ps' := hp
-        subst hp
-        have clear : (∀ z, b.strand? s = some z → StrandClear c g a b z) → StrandClear c g a b y :=
-          fun all => all y hb
-        simp only [StrandClear, hq] at clear
+          simp only [stepStrand, same, ended, ha, hb, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
+          exact (h.atomic ⟨id, frames, .atomic o hd seen next, [], holding, readOnly, false, member, starter,
+            redirect, within, withinReadOnly, resultTo, result, resultRelease, steps + 1⟩ (k + 1) o hd seen
+              next).mono fun clear => clear
+      · subst hp hq
         have shownHead : (!g.entry p) = true := by rw [entry]; rfl
-        rw [hq, List.filter_cons_of_pos (by exact shownHead), List.filter_cons_of_pos (by exact shownHead)] at rest
-        simp only [stepStrand, same, ended, ha, hb, done, hq, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
-        exact (h.owed { y with steps := y.steps + 1, pending := qs } (k + 1) (List.cons.inj rest).2 p entry shown
-          last).mono clear
+        rw [List.filter_cons_of_pos (by exact shownHead), List.filter_cons_of_pos (by exact shownHead)] at rest
+        simp only [stepStrand, same, ended, ha, hb, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
+        exact (h.owed ⟨id, frames, mode, qs, holding, readOnly, false, member, starter, redirect, within,
+          withinReadOnly, resultTo, result, resultRelease, steps + 1⟩ (k + 1) (List.cons.inj rest).2 p entry shown
+            last).mono fun clear => clear
 
 /-! ## A step of a source -/
 
@@ -1986,10 +1999,25 @@ theorem produce (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (call : N
   · exact .error _ _
   · exact .ok (h.after he.marked)
 
+private theorem produceStep_host {m : Machine P} {env : Env} {s : StrandId} {st : Strand P} {call : Nat}
+    {dest : Place} {ws : List Place} {next : P} (look : m.strand? s = some st)
+    (mode : st.mode = .host call dest ws next none) :
+    produceStep env m s =
+      if (!st.completed && stepInTurn env m s [.host]) = true then
+        match Kernel.produce m s st.writes call (env.inputs.hostOutcome st.origin call)
+            ((ws.map st.reached).zip (env.inputs.hostWrites st.origin call)) with
+        | .ok m' => some (Kernel.commit (m'.setStrand { st with
+            mode := .host call dest ws next (some (env.inputs.hostOutcome st.origin call)) }) [.host])
+        | .error _ => none
+      else none := by
+  simp only [produceStep, look, mode]
+  rfl
+
 /-- The host's production of an outcome: in both machines or in neither. -/
 theorem hostStep (h : Fewer g T V a b) (env : Env) (s : StrandId) :
     (produceStep env.unordered a s = none ∧ produceStep env.unordered b s = none) ∨
-      ∃ m n, produceStep env.unordered a s = some m ∧ produceStep env.unordered b s = some n ∧ Fewer g T V m n := by
+      ∃ m n, produceStep env.unordered a s = some m ∧ produceStep env.unordered b s = some n ∧
+        Fewer g T V m n := by
   rcases h.lookup s with ⟨ha, hb⟩ | ⟨y, k, ps, ha, hb, e⟩
   · exact .inl ⟨by simp only [produceStep, ha], by simp only [produceStep, hb]⟩
   · have writes : ({ y with steps := k, pending := ps } : Strand P).writes = y.writes := rfl
@@ -2000,18 +2028,19 @@ theorem hostStep (h : Fewer g T V a b) (env : Env) (s : StrandId) :
       cases produced with
       | some _ => exact .inl ⟨by simp only [produceStep, ha, mode], by simp only [produceStep, hb, mode]⟩
       | none =>
-        simp only [produceStep, ha, hb, mode, h.turn, writes, origin, reached]
+        rw [produceStep_host ha mode, produceStep_host hb mode, h.turn]
+        simp only [writes, origin, reached]
         by_cases may : (!y.completed && stepInTurn env.unordered b s [.host]) = true
-        · simp only [may, ↓reduceIte]
+        · rw [ite_eq_left may, ite_eq_left may]
           rcases (h.produce s y.writes call (env.unordered.inputs.hostOutcome y.origin call)
               ((ws.map y.reached).zip (env.unordered.inputs.hostWrites y.origin call))).sure with
-            ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
+            ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> rw [hl, hr]
           · exact .inl ⟨rfl, rfl⟩
           · refine .inr ⟨_, _, rfl, rfl, (he.set ?_).commit _⟩
             exact congrArg (fun t : Strand P => { t with
               mode := .host call dest ws next (some (env.unordered.inputs.hostOutcome y.origin call)) }) e
-        · simp only [may, Bool.false_eq_true, ↓reduceIte]
-          exact .inl ⟨trivial, trivial⟩
+        · rw [ite_eq_right may, ite_eq_right may]
+          exact .inl ⟨rfl, rfl⟩
     | _ => exact .inl ⟨by simp only [produceStep, ha, mode], by simp only [produceStep, hb, mode]⟩
 
 /-- What a source's next step needs of `a` beyond what both machines have:
@@ -2027,7 +2056,8 @@ theorem step [Code C P] (h : Fewer g T V a b)
     (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o) (c : C) (env : Env) (src : StepSource)
     (strands : src ≠ .terminate)
     (lined : ∀ s, src = .strand s → ∀ x y, a.strand? s = some x → b.strand? s = some y → Lined g x y) :
-    (∀ m, stepAt c env.unordered a src = some m → ∃ n, stepAt c env.unordered b src = some n ∧ Fewer g T V m n) ∧
+    (∀ m, stepAt c env.unordered a src = some m →
+      ∃ n, stepAt c env.unordered b src = some n ∧ Fewer g T V m n) ∧
       ∀ n, stepAt c env.unordered b src = some n → SourceClear c g a b src →
         ∃ m, stepAt c env.unordered a src = some m ∧ Fewer g T V m n := by
   cases src with
@@ -2046,7 +2076,7 @@ theorem step [Code C P] (h : Fewer g T V a b)
           exact ⟨_, rfl, he.commit es⟩
         · cases hn
           exact ⟨_, rfl, he.commit es⟩
-      · exact ⟨fun _ hm => by cases hm, fun _ hn => by cases hn⟩
+      · exact ⟨fun _ hm => nomatch hm, fun _ hn => nomatch hn⟩
     | halt hx hy =>
       refine ⟨fun m hm => ?_, fun n hn _ => ?_⟩
       · cases x with
@@ -2067,13 +2097,13 @@ theorem step [Code C P] (h : Fewer g T V a b)
     simp only [stepAt, may]
     split
     · rcases h.hostStep env s with ⟨ha, hb⟩ | ⟨m, n, ha, hb, he⟩ <;> rw [ha, hb]
-      · exact ⟨fun _ hm => by cases hm, fun _ hn => by cases hn⟩
+      · exact ⟨fun _ hm => nomatch hm, fun _ hn => nomatch hn⟩
       · refine ⟨fun m hm => ?_, fun n hn _ => ?_⟩
         · cases hm
           exact ⟨_, rfl, he⟩
         · cases hn
           exact ⟨_, rfl, he⟩
-    · exact ⟨fun _ hm => by cases hm, fun _ hn => by cases hn⟩
+    · exact ⟨fun _ hm => nomatch hm, fun _ hn => nomatch hn⟩
 
 end Fewer
 end MoreHandles
