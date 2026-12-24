@@ -399,8 +399,9 @@ fn a_loop_whose_bound_the_statement_before_proves_is_not_overlapped() {
 /// then `later`.
 fn appended(before: bool, later: &str) -> String {
     let filled = if before { "  place_back(window: &row, value: 1_u8);\n" } else { "" };
+    let row = if later.contains("set count^") { "writes(count)" } else { "pure" };
     format!(
-        "fn alone(flag: Bool, count: &u64) -> result: unit writes(count) {{\n  let row = slots_new::<u8, 4>();\n{filled}  place_back(window: &row, value: 2_u8);\n{later}  return unit;\n}}\n"
+        "fn alone(flag: Bool, count: &u64) -> result: unit {row} {{\n  let row = slots_new::<u8, 4>();\n{filled}  place_back(window: &row, value: 2_u8);\n{later}  return unit;\n}}\n"
     )
 }
 
@@ -430,8 +431,8 @@ fn a_bound_that_needs_the_length_the_statement_before_gives_is_not_overlapped() 
 #[test]
 fn a_requirement_of_a_value_the_statement_before_writes_is_not_overlapped() {
     let field = "struct Parts {
-  a: u64,
-  b: u64,
+  a: u64;
+  b: u64;
 }
 
 fn second(p: &Parts) -> result: u64 reads(p.b) contract {
