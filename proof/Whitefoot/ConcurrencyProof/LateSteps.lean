@@ -888,7 +888,8 @@ holds. -/
 theorem endState (reach : Reaches c E (Machine.start c) u) (step : stepAt c E u src = some v)
     (ended : v.ended ≠ none) (free : ∀ st ∈ u.strands, o ∉ st.holding) :
     v.store.root? (.state o) = u.store.root? (.state o) := by
-  rcases (Invariants.endKeeps step (goingBefore step) ended).2 with same | ⟨st, f, fs, evs, ctl, run, look, _, _, _, row⟩
+  rcases (Invariants.endKeeps step (goingBefore step) ended).2 with
+    same | ⟨st, f, fs, evs, ctl, run, look, _, _, _, row⟩
   · rw [same]
   · obtain ⟨b, es, raw⟩ := stepBy_next run
     obtain ⟨_, ⟨st', look', active⟩, _⟩ := stepStrand_next_shape raw

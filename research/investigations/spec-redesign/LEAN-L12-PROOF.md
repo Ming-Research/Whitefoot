@@ -2048,7 +2048,8 @@ objects held. Every member of `m` is a member of `m₂`
 (`Rearranged.members`), and each end of a shared object's handle in `m₂`'s
 trace is one in `m`'s of the same origin (`Rearranged.handleEnds`). Piece 3
 needs both: a late step is recognized as a member's by the members `m₂` has,
-and `UntouchedLate` speaks of the handle ends in `m`'s trace. And where no strand of `m` owes a step holds what `m` holds
+and `UntouchedLate` speaks of the handle ends in `m`'s trace. Where no strand
+of `m` owes a step, `m₂` holds what `m` holds
 (`Machine.Matches`: the end, the store, the members, which strands completed,
 whether every taken site is past its join and which objects a statement
 holds); and `m`'s history comes to `m₂`'s as `HostOrderAdmits` allows. Piece 2 also gives, where `m` is final
@@ -2493,7 +2494,8 @@ names and leaves `X` open (section 8).
 Blocks R1, R2 and M2a to M2c start from the statements items 833 and 834
 corrected: R1, R2 and the parts of R2 read `CoveredIn` through `StepsFaithful`,
 M2b and M2c prove pieces 2 and 3, and M2a what M2b takes of the moved cleanup.
-M2a to M2c can be written at once.
+M2a can be written at once; M2b waits for M2a and starts from the statements
+M2c left.
 
 ### The three parts of race freedom
 
@@ -4368,7 +4370,8 @@ starts now, and S has merged (PR708); Z starts when the other blocks have
 merged and item 777 has proved `ReachableWellFormed`. A block whose proof splits the step function
 by cases starts after A and part L6's model have merged: F1, F2, F3, I, G1,
 G2 and M1, by the routes of section 5. The column "Splits the step function"
-says which. With the shared statements written, X, R1, R2, M2b and M2c take as
+says which. M2c is proved, and splits a member's step only. With the shared
+statements written, X, R1, R2 and M2b take as
 premises only statements, each of which the table above names, and none of
 them a step of `stepStrand`: they prove by those statements (inferred: no
 proof of them is written), so they need only A, and part L6's two host steps
@@ -4774,7 +4777,7 @@ include `memberObjectPlaces`, `memberFactsRestrict`, `memberBirths`,
 `memberOtherSteps` and `memberPlacesStable`, which composes five proved
 statements.
 The row of `LateStepsLeave` is filled by `lateStepsLeave`. The rows of
-`TakenReordersToSerial` and the five parts of `CleanupTransfers` are open; `drainedExchanges_of` and `cleanupPremises_of` are
-conditional and fill none.
+`TakenReordersToSerial` and the five parts of `CleanupTransfers` are open;
+`drainedExchanges_of` and `cleanupPremises_of` are conditional and fill none.
 Block A groups the rows of part L12 by block under comment lines that
 name each block's item and file, as part L9's rows are grouped.
