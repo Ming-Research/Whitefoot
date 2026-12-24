@@ -159,6 +159,12 @@ rebinding on, so a read at the header or after it can meet either value
 private def aroundLoop (n m : Nat) (body : List String) (after : List String := []) : Option Tree :=
   relay "flag: u64" (lets [("n", n), ("m", m)] ++ ["  let p = &n;", "  for (i in 0_u64..flag) {"] ++ body ++ ["  }"] ++ after)
 
+/-- `q` reaches `k` two iterations after `p` is bound to it, so only a third
+iteration writes 5 there; no iteration binds either to `m` [REF-1]. -/
+private def handedOn (arg : String) : Option Tree :=
+  relay "flag: u64" (lets [("n", 2), ("m", 2), ("k", 2)] ++ ["  let p = &n;", "  let q = &n;", "  for (i in 0_u64..flag) {",
+    "    set q^ = 5_u64;", "    set q = p;", "    set p = &k;", "  }", fillR arg])
+
 private def loops : List (String × Option Tree × String × Bool) := [
   ("2,4 a loop's rebinding, read after it", aroundLoop 2 4 ["    set p = &m;"] [fillR "p^"], "relay", true),
   ("2,5 a loop's rebinding, read after it", aroundLoop 2 5 ["    set p = &m;"] [fillR "p^"], "relay", false),
@@ -171,7 +177,8 @@ private def loops : List (String × Option Tree × String × Bool) := [
     aroundLoop 2 5 ["    if i <= 2_u64 {", "      set p = &m;", "    }", fillR "p^"], "relay", false),
   ("5,4 a branch of the loop rebinds, read at the join",
     aroundLoop 5 4 ["    if i <= 2_u64 {", "      set p = &m;", "    }", fillR "p^"], "relay", false),
-  ("a rebinding to the place it already has", aroundLoop 4 2 ["    set p = &n;"] [fillR "p^"], "relay", true)
+  ("a rebinding to the place it already has", aroundLoop 4 2 ["    set p = &n;"] [fillR "p^"], "relay", true),
+  ("5 written through a reference handed on, read beside it", handedOn "m", "relay", true)
 ]
 
 /-- Reads through a reference after a write that reaches its referent
@@ -200,6 +207,9 @@ private def rejected : List (String × Option Tree) := [
     aroundLoop 2 2 ["    if i <= 2_u64 {", "      set p = &m;", "    }", "    set p^ = 5_u64;", "    set p = &n;"] [fillR "m"]),
   ("write 5 in the loop through a reference it rebinds, then read m",
     aroundLoop 2 2 ["    set p^ = 5_u64;", "    set p = &m;"] [fillR "m"]),
+  ("write 5 in the third iteration through a reference handed on, then read k", handedOn "k"),
+  ("write 5 in the loop through a copy made on one branch, then read m",
+    aroundLoop 2 2 ["    if i <= 2_u64 {", "      let r = p;", "      set r^ = 5_u64;", "    }", "    set p = &m;"] [fillR "m"]),
   ("write 5 through a rebound p, then read m",
     inMain (lets [("n", 2), ("m", 2)] ++ ["  let p = &n;", "  set p = &m;", "  set p^ = 5_u64;"]) "m")
 ]
