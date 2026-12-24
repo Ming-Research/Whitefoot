@@ -520,6 +520,10 @@ pub(crate) struct FunctionPermissions {
     /// The [PAR-2] verdict of every counted loop of this function, in source
     /// order.
     pub(crate) loops: Vec<LoopPermission>,
+    /// The verdicts that `pairs` leaves out, by the pair's first statement,
+    /// where a test records permissions.
+    #[cfg(test)]
+    pub(crate) unreported: Vec<(NodePath, PermissionVerdict)>,
 }
 
 /// The whole-program permission table, dense by [`FunctionId`].
@@ -904,6 +908,8 @@ impl<'check> Program<'check> {
             runs: Vec::new(),
             storage_pairs: Vec::new(),
             loops: Vec::new(),
+            #[cfg(test)]
+            unreported: Vec::new(),
         };
         // [PAR-1] the planned pair range separations the analysis proved,
         // each with what its proof rests on.
@@ -1032,6 +1038,13 @@ impl<'check> Program<'check> {
             let [first, second] = window else {
                 continue;
             };
+            #[cfg(test)]
+            if super::kernel::permission::recording::active()
+                && !matches!((&first.site, &second.site), (Some(one), Some(two)) if one.call.is_some() || two.call.is_some())
+            {
+                let verdict = self.judge(&reliance, index, first, second, proved, layers);
+                permissions.unreported.push((block[index].statement_path().clone(), verdict));
+            }
             // The ledger reports adjacencies a writer can act on. A pair of
             // two statements neither of which holds a call has no hand-out to
             // gain and would bury the lines that do, so it is judged for the
@@ -2820,8 +2833,9 @@ fn push_reference_reads(
 /// This is the storage the *caller* touches while building an actual: a value
 /// read out of a binding, a field, a `^` [TYPE-7], a subscript. Forming a
 /// reference names a path and reads no content beyond its own index and
-/// endpoint atoms [REF-1, REF-4], except that forming a Paged page also reads
-/// its length word. Other formation contributes nothing here — the
+/// endpoint atoms [REF-1], except for the length that selecting a Paged page
+/// or forming a reference to a segment or to `all` reads [REF-4]. Other
+/// formation contributes nothing here — the
 /// callee's declared row already covers whatever it reaches through that
 /// reference. Naming a local reference variable, to pass it, read through
 /// it or form a range from it, reads that variable's own binding as well,
@@ -2870,10 +2884,15 @@ pub(super) fn collect_operand_reads(
         // index and endpoint atoms, which are this expression's own children
         // and are walked below [REF-1, REF-4].
         CheckedExpression::BorrowAddressed { .. } => {}
-        CheckedExpression::BorrowSegment { root, segment, .. } => {
-            if matches!(segment, super::CheckedSegmentSelect::Page(_)) {
+        CheckedExpression::BorrowSegment {
+            root,
+            segment,
+            forms_reference,
+            ..
+        } => {
+            if let Some(length) = segment.length_read(*forms_reference) {
                 let (root, mut path) = root.place();
-                path.push(PlaceStep::Measure(CheckedMeasure::Length));
+                path.extend(length);
                 read(footprint, places.resolve(root, &path));
             }
         }
