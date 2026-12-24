@@ -142,6 +142,22 @@ fn a_pair_in_a_loop_inside_another_pair_does_not_rest_on_the_other_s_call() {
     }
 }
 
+/// [PAR-1, PAR-2] as above, where the loop between the two pairs is overlapped
+/// too, so the pair in it is judged before the one around the loop.
+#[test]
+fn a_pair_in_an_overlapped_loop_inside_another_pair_does_not_rest_on_the_other_s_call() {
+    let body = "  set cells^[0_u64] = 1_u64;\n  let one = below(value: x);\n  if g {\n    for (k in 0_u64..4_u64) {\n      let last = k;\n      set last = 2_u64;\n      let two = below(value: x);\n      set last = cells^[x];\n    }\n  }\n";
+    let pairs = [("let one", "if g"), ("let two", "set last = cells")];
+    for (required, expected) in [("", false), ("  requires x < 10_u64;\n", true)] {
+        let source = alone(required, body);
+        let ([outer, inner], shown) = granted(&source, pairs);
+        assert_eq!(outer && inner, expected, "{shown}");
+        let functions = concrete(&source);
+        let (_, permissions) = function(&functions, "alone");
+        assert_eq!(kind(&permissions.loops[0].verdict), "granted", "{shown}");
+    }
+}
+
 /// [PAR-1] the call outside is all that separates two statements inside the
 /// one after it.
 #[test]
