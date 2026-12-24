@@ -738,6 +738,7 @@ impl<'unit> Checker<'_, 'unit> {
                 origin: key_set_origin,
             });
         }
+        self.count_unpassed(check_context, node, function, signature, &compared, bindings)?;
         self.check_call_pairwise_disjointness(node, signature, &compared, bindings)?;
         self.check_held_call(node, function, signature, &actual_paths, bindings)?;
         let selected = self.types.signatures.get(target.0 as usize)
@@ -876,6 +877,104 @@ impl<'unit> Checker<'_, 'unit> {
             });
         }
         Ok(places)
+    }
+
+    /// Temporary (#1841): list each contract read of a call that is compared with a write through
+    /// another reference parameter of the enclosing function and that this function's own row and
+    /// contract do not name.
+    fn count_unpassed(
+        &mut self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        function: &FunctionSignature,
+        signature: &FunctionSignature,
+        compared: &[SubstitutedEntry],
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<(), CheckStop> {
+        if std::env::var_os("WF_UNPASSED").is_none() {
+            return Ok(());
+        }
+        let key = |step: &PlaceStep| match step {
+            PlaceStep::Index(_) => "Index".to_owned(),
+            PlaceStep::Page(_) => "Page".to_owned(),
+            PlaceStep::Range(_) => "Range".to_owned(),
+            step => format!("{step:?}"),
+        };
+        let parameter = |root: PlaceRoot| -> Option<usize> {
+            let PlaceRoot::Binding(binding) = root else { return None };
+            function.parameters.iter().position(|p| {
+                p.mode != CheckedMode::Own
+                    && bindings.get(&p.declaration).is_some_and(|l| l.binding == binding)
+            })
+        };
+        let spelling = self.types.declarations.tree.source_spelling(node).unwrap_or_default();
+        let spelling = spelling.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut own: Option<Vec<(usize, Vec<String>)>> = None;
+        let mut pairs = 0;
+        for read in compared.iter().filter(|entry| entry.contract_read) {
+            for place in read.place.list(Listing::Rejection) {
+                let Some(at) = parameter(place.root) else { continue };
+                let beside = compared.iter().any(|entry| {
+                    entry.argument != read.argument
+                        && entry.access.writes()
+                        && entry.place.roots().into_iter().any(|root| parameter(root).is_some_and(|other| other != at))
+                });
+                if !beside {
+                    continue;
+                }
+                pairs += 1;
+                if own.is_none() {
+                    let mut paths = Vec::new();
+                    for row in Checker::formal_row_places(function)? {
+                        if let PlaceRoot::Binding(BindingId(ordinal)) = row.root {
+                            paths.push((ordinal as usize, row.path.iter().map(key).collect::<Vec<_>>()));
+                        }
+                    }
+                    let mut fresh = function.clone();
+                    if fresh.contract_reads.is_none() {
+                        fresh.contract_reads = Some(self.contract_read_footprint(check_context, function)?);
+                    }
+                    let captures = (0..function.parameters.len())
+                        .map(|ordinal| CapturedValue::new(
+                            CaptureId::source(ordinal as u32),
+                            CapturedTerm::Binding(BindingId(ordinal as u32)),
+                        ))
+                        .collect::<Vec<_>>();
+                    for own_read in fresh.contract_reads.iter().flatten() {
+                        let Some(ordinal) = function.parameters.iter().position(|p| p.declaration == own_read.root) else { continue };
+                        let mut keys = Vec::new();
+                        for step in &own_read.steps {
+                            match step {
+                                ContractReadStep::Row(step) => keys.extend(Checker::substitute_effect_steps(
+                                    function,
+                                    &CheckedStatePath { root: own_read.root, steps: vec![*step] },
+                                    &captures,
+                                )?.iter().map(key)),
+                                ContractReadStep::Captured(step) => keys.push(key(step)),
+                                ContractReadStep::FormalPath(place) => keys.extend(self.types.captured_places.formal(*place).iter().map(key)),
+                                ContractReadStep::Projected(GoalProjection::FormalPlacePage { .. }) => keys.push("Page".to_owned()),
+                                ContractReadStep::Projected(_) | ContractReadStep::Computed(..) => keys.push("Index".to_owned()),
+                            }
+                        }
+                        paths.push((ordinal, keys));
+                    }
+                    own = Some(paths);
+                }
+                let keys = place.path.iter().map(key).collect::<Vec<_>>();
+                let named = own.iter().flatten().any(|(ordinal, path)| *ordinal == at && keys.starts_with(path));
+                if !named {
+                    eprintln!(
+                        "WFU unpassed fn={} callee={} parameter={} path={keys:?} call={spelling}",
+                        function.name, signature.name, function.parameters[at].name,
+                    );
+                }
+            }
+        }
+        if pairs > 0 {
+            eprintln!("WFU beside fn={} callee={} call={spelling}", function.name, signature.name);
+        }
+        eprintln!("WFU call fn={} callee={} call={spelling}", function.name, signature.name);
+        Ok(())
     }
 
     /// One declared `epsuffix*`, with its index and range positions replaced
