@@ -146,34 +146,43 @@ The owner's background asks for a check against every target of #485 (`OP` and
 changes a redundancy verdict from the manifest's. Its other lines that the new
 checker disagrees with:
 
-- `op4-pos-paged-page-place` (t5 target run, exit 0): **a wrong decision.**
-  - The new checker decides `storage.inner.pages[0_u64].len != 2_u64` true
+- `op4-pos-paged-page-place` (t5 target run, exit 0): **a wrong decision when
+  measured, since fixed.**
+  - The new checker decided `storage.inner.pages[0_u64].len != 2_u64` true
     after the second `place_back`, from the fact `1_u64 == ‹a computed value›`.
   - The program's run exits 0, so the test is false there, and deleting it as
     decided would make the program exit 3.
-  - Cause, a guess the run does not confirm: the state reads `captured^.len`
-    as the page's current length. The draft keeps a page reference's captured
-    extent [REF-4, the draft's place comparison]. So the edge fact
-    `captured^.len == 1` becomes a fact about the page after the call.
-  - This is not a missing fact source. It is a fact the state has and the
-    program contradicts.
+  - Cause, confirmed for #1941: the state read `captured^.len` at the storage
+    the reference names, so the edge fact `captured^.len == 1` became a fact
+    about the page after the call. The draft keeps a page reference's captured
+    extent [REF-4].
+  - #891 fixed it: the length is the reference's own value. With that read
+    turned back to the storage, the wrong decision returns (fast run
+    51510398901); without that change the decisions agree with the program's
+    run (fast run 51510898091).
+  - On main at `96b61c460` the case still had wrong decisions, from another
+    fault: a page count took the value of the length written beside it, which
+    #1800 corrects. With that correction every decision of the case agrees
+    with its run (fast run 51509322029).
   - The case has no ready line and no pair.
-- `op4-pos-segment-place-measure-and-element` (t5 target run, exit 0):
-  - The new checker decides `slot + 1_u64 <= ‹a computed value›` true in
-    `edit_segment`.
+- `op4-pos-segment-place-measure-and-element` (t5 target run, exit 0): **a
+  right decision.**
+  - The new checker decides `slot < borrowed^.len` true in `edit_segment`,
+    which this record first gave as `slot + 1_u64 <= ‹a computed value›`.
+  - The program's run agrees, with #891's change and without it (fast runs
+    51510898091 and 51510398901), so it has no part in the fault above.
   - T5-TARGETS.md (section 4) says the draft's [REF-4] states no fact that
     gives a borrow's length the segment's, and leaves the case waiting for
     T6's [REF-4] reading.
-  - Same cause as above, probably: the state's length of a reference.
 - `op4-pos-nested-run-places` and `set2-pos-a-run-element-is-a-replace-target`
   (t5 target run): decided, and both decisions agree with the program's run.
   They are ready lines below.
 
-Both `op4` cases disagree with a #485 target for a reason other than a missing
-fact source. The redundancy module asks the basis what the state's facts give.
-The wrong fact is the state's value for a reference's length. So this is a
-defect of the new checker's state, which the active checker does not share,
-and it is reported to the state's owner. It is not a ready line.
+Neither `op4` case is a ready line. The first disagreed with its target through
+a wrong fact of the new checker's state, which the active checker does not
+share; the redundancy module only asks the basis what the state's facts give.
+`compiler/src/driver/tests/decided_conditions.rs` holds what the new checker
+decides of both kinds of length against a program's run.
 
 ## Outside the targets
 

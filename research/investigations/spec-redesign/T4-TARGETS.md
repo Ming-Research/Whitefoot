@@ -98,11 +98,6 @@ change a verdict.
 | `const2-pos-prelude-enum-consts` | run 9 | reject CONST-2 at `Bool` | C11 |
 | `const2-neg-enum-const-with-a-window-payload` | reject CONST-2 | reject CONST-2 at the type, whatever the payload: the draft refuses every enum const | C11 (the payload's Placement cell is then the only refusal) |
 | `inv1-neg-expired-operation-proof-name` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | reject INV-1 at the name in `use 3 times cvt;` | the PRF-2 lookup, which lets the replacement enter the ledger |
-| `type11-neg-enum-payload-struct-field` | accept | reject FN-8 | C7 invariants: INV-2 lifts a part's invariants through a payload, with C5 |
-| `type11-neg-generic-struct` | accept | reject TYPE-11 | C5 relation language (REL-5 refuses an opaque declaring type only) |
-| `type11-neg-not-a-comparison` | accept | reject TYPE-11 | C5 (REL-1's `defined` atom) |
-| `type11-neg-two-datums-on-a-side` | accept | reject TYPE-11 | C5 (REL-2's affine expression) |
-| `type11-neg-range-writer-exit` | reject REL-6 | reject RANGE-3; RANGE-3's only destination is DER-1 | C7 invariants (REL-6 at the exit of a range type invariant), with C3 |
 | `win3-neg-arm-rest-covers-linear-payload` | reject PROV-7 | reject WIN-3 at the arm; WIN-3's destinations are WIN-3, WIN-4, STOR-3 and PROV-6 | C11 (the arm reads the drop cell of the covered part) and C12 diagnostics (the citation PROV-7 and its payload) |
 
 The sources of this family that call `shared_map_new`, which the draft's prelude does not have, are removed entries, each

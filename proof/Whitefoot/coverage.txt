@@ -585,6 +585,7 @@ outside DIAG-2 1d3c595d09690c41 compiler: what the checked program keeps and how
 outside DIAG-2 ee8f688226c0af02 compiler: what the checked program keeps and how its proof state is built
 outside DIAG-2 0386ae0850773227 compiler: what the checked program keeps and how its proof state is built
 outside DIAG-2 83f80e7492dac5ff compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 19ad1955083a4a64 compiler: what the checked program keeps and how its proof state is built
 outside DIAG-2 360662ad7a83e9a4 compiler: lowering adds no check; every obligation is discharged by a judgment of `Reader.Accepts`
 outside DIAG-2 3efb92899d28f89a compiler: a proof-only form has no code
 outside DIAG-2 f73fcb0a885ab860 compiler: where lowering discharges STOR-6's obligations (part L14)

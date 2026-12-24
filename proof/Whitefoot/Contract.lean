@@ -181,6 +181,9 @@ structure PlaceCtx (σ : RelSetting) where
   pending : List (String × String) := []
   counted : Option (String × σ.Ty) := none
   supplied : Bool := false
+  /-- Whether the function is the exchange [OP-11], which owes no type
+  invariant of its parameters. -/
+  exchange : Bool := false
   declAdmits : Bool := true
 
 namespace PlaceCtx
@@ -704,7 +707,7 @@ def selectionFailure (contradictory : Bool) (exits : List ExitInfo) (variants : 
     some (fail .typeInvariant 7 "a type invariant postcondition no exit of the body selects")
   else none
 
--- spec REL-3 35503342afb4244a
+-- spec REL-3 4a404f549b5621e9
 -- spec REL-3 783f65730ccf48ce
 /-- The type invariant positions at a function boundary, judged on the
 instance's types after substitution, each with the carried invariant it
@@ -712,13 +715,16 @@ owes or gives [INV-2]: as requirements, each parameter whose type, or whose
 referent's type, carries an invariant; as postconditions, each result whose
 type carries one and each written reference whose referent's type carries
 one, unless the build supplies the definition, which owes the requirements
-and gains none of these. They are in parameter or result order, then in the
+and gains none of these. The exchange owes no requirement either. They are in parameter or result order, then in the
 carried set's order. -/
 def invariantPositions (σ : RelSetting) (ctx : PlaceCtx σ) :
     List (String × σ.Carried × PlaceKind) :=
   let viaRef := fun (ty : σ.Ty) => ((σ.referent ty).map σ.carries).getD []
-  let reqs := ctx.params.flatMap fun (x, ty) =>
-    (σ.carries ty ++ viaRef ty).map fun c => (x, c, PlaceKind.requirement)
+  let reqs :=
+    if ctx.exchange then []
+    else
+      ctx.params.flatMap fun (x, ty) =>
+        (σ.carries ty ++ viaRef ty).map fun c => (x, c, PlaceKind.requirement)
   let posts :=
     if ctx.supplied then []
     else

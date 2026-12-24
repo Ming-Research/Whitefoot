@@ -122,7 +122,6 @@ table names the block whose merge makes the draft compiler reach the line.
 | Block | Class | Existing cases | New cases |
 | --- | --- | --- | --- |
 | C4 | `relation-shape-widened` | `ent2-neg-counted-subscript-endpoint`<br>`ent2-neg-writable-field-below-subscript-endpoint`<br>`ent2-neg-element-offset-readonly-field-endpoint` | none |
-| item 1103 (type invariants with a range clause) | `renumbered` | `ent5-neg-grow-then-element-write-invariant` | none |
 | C5 | `new-case` | none | `rel2-pos-an-ensures-side-beyond-i128-is-exact` |
 | C13 (item 480), or the draft's rules forming a type invariant before the active checker's MSR-3 judgment | `renumbered` | `msr3-neg-entry-bare-type-invariant`<br>`msr3-neg-entry-ordinary-type-invariant`<br>`msr3-neg-entry-range-type-invariant` | none |
 
@@ -174,8 +173,8 @@ The first two cases have reached their targets since and are in `ledger/t1.jsonl
 | `ent2-neg-placement-entries-writable-payload-field` | the new checker rejects at [OP-17]: the payload field read through `cell` is a value from before a later write | C4: a write through a reference read back at the written path |
 | `ent2-neg-counted-subscript-endpoint`, `ent2-neg-writable-field-below-subscript-endpoint`, `ent2-neg-element-offset-readonly-field-endpoint` | reject [ENT-2] `InvalidCountedEndpoint`, before any checker | the draft's front end dropping the active endpoint restriction [STATE-5] |
 
-`ent5-neg-grow-then-element-write-invariant` keeps RANGE-3: the function owes a type invariant with a range clause,
-which keeps the active verdict until item 1103.
+`ent5-neg-grow-then-element-write-invariant` reaches REL-6 since item 1103, which judges a type invariant with a range
+clause, and is in `t1.jsonl`.
 
 ### A bare `Bool` in a contract
 
