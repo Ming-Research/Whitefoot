@@ -104,6 +104,7 @@ impl State<'_> {
     }
 
     /// [`Self::noted_accesses`], each subscript its value class.
+    #[cfg(test)]
     pub(crate) fn every_access(&mut self, point: Point) -> Result<Vec<Access>, StateFailure> {
         self.noted_accesses(point, Subscripts::Classes)
     }
@@ -323,12 +324,11 @@ impl State<'_> {
             return Ok(());
         };
         let named = self.placed_accesses(kind, &placed, (None, Through::Place(place, point)), accesses);
-        if named.is_empty() && !reached.is_empty() {
+        let unnamed = self.unnamed_roots(&named, reached);
+        if !unnamed.is_empty() {
             accesses.push(Access {
                 kind,
-                place: Accessed::Unresolved {
-                    within: Some(reached.to_vec()),
-                },
+                place: Accessed::Unresolved { within: Some(unnamed) },
                 argument: None,
                 through: Through::Itself,
             });
@@ -422,13 +422,30 @@ impl State<'_> {
             }
             let entries = callee.parameter_writes.get(position).map_or(&[][..], Vec::as_slice);
             let reached = self.row_accesses(AccessKind::Write, call, position, entries, subscripts, accesses)?;
-            // The places the argument may name at the call are all of those its
-            // value names there; the variable may name others elsewhere.
-            if reached.is_empty() && !reference.roots.is_empty() {
-                accesses.push(unknown(AccessKind::Write));
+            let unnamed = self.unnamed_roots(&reached, &reference.roots);
+            if !unnamed.is_empty() {
+                accesses.push(Access {
+                    place: Accessed::Unresolved { within: Some(unnamed) },
+                    ..unknown(AccessKind::Write)
+                });
             }
         }
         Ok(())
+    }
+
+    /// The roots of `possible`, those the function lists for an access, that
+    /// it may reach beside the roots `named` of its resolved places. The
+    /// value of a reference names every place it may name at the access, and
+    /// its variable names others only elsewhere; but the state of an atomic
+    /// target may be another target's too.
+    fn unnamed_roots(&self, named: &[IrRootId], possible: &[IrRootId]) -> Vec<IrRootId> {
+        let held = |root: &IrRootId| self.graph.held_states.contains(root);
+        let shared = named.iter().any(held);
+        possible
+            .iter()
+            .filter(|root| named.is_empty() || (shared && held(root) && !named.contains(root)))
+            .copied()
+            .collect()
     }
 
     /// The accesses of one kind a reference argument's row entries give, the

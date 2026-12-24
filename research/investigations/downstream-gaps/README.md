@@ -13,6 +13,10 @@ has isolated.
 name ending in `-neg` must be refused; the others say in the text what each rule
 set answers.
 
+[`CHECKER-GAPS.md`](CHECKER-GAPS.md) holds the later work on fourteen gaps of the
+new checker in joins, slices, loops, permission and definitions, with what
+closing them changed over the corpus and these programs.
+
 ## Obligations
 
 "Unanswered" is a value the new checker's state does not have. The first count is

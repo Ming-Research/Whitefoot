@@ -1,0 +1,91 @@
+# Gaps of the new checker in joins, slices, loops, permission and definitions
+
+Question: of fourteen differences reported between the draft (`spec/next/`), the
+new checker and each other, which are faults of the checker, which are rules of
+the draft to change, and what does closing them change elsewhere? Asked by #1839,
+on 2026-12-24. The verdicts are the draft rules' ones. "Before" is the checker
+of main at that day (runs 51557220581 and 51559333361).
+
+## What was found and done
+
+| Gap | Before | Now | Witness |
+|---|---|---|---|
+| 1. A join's change that names a part an earlier join chose | the change is not recorded where a range fact reads through it; REL-6 | accepted, STATE-4 | `state4-*-a-change-by-a-part-an-earlier-join-chose*` |
+| 2. A step with a run-time multiplicity in `apart` | RANGE-4 | the certificate holds and the loop is permitted, PAR-3 and PRF-1 changed | `driver/draft_rules/tests/permissions.rs` |
+| 3. An element of a slice that partly overlaps a written one | its fact is lost | unchanged: the draft stays; a read from the array keeps the fact | `own7-*-an-element-past-a-written-slice-*` |
+| 4. The length of a slice a join chose | no bound; the repair proposed a loop that rewrites the elements | the draft stays; the repair proposes the invariant that states the length, where that is enough | `state4-*-a-*joined-slice*`, a pinned repair pair |
+| 5. A call through a rebound reference | every place the variable ever names is written | the places it may name at the call | `kernel_permission/rebound.rs` |
+| 6. A frozen map with shared handles in its entries | accepted, which was unsound | SHARE-1 | `share1-*-frozen-*map*` |
+| 7. The length of a slice beside a write of its elements | the pair overlaps | the length is a value of the reference (MSR-1, REF-4); a window's length still overlaps a call that may shorten it | `kernel_permission/run_lengths.rs` |
+| 8. `+wrap` and ten like operators in a definition | accepted | REL-1 | `rel1-*-definition-*` |
+| 9. A proof that names the first statement's fact though it needs none | not a fault of the new checker | no change | below |
+| 10. Key sets derived in two places | a loop refused beside a write of another key set | one derivation, and the loop is permitted | `entries_a_loop_selects_below_a_cursor_depend_on_their_own_key_set` |
+| 11. The capacity bound of a length with cases | not given | given at the read, and only there | `state2-*` |
+| 12. The order of two reads of one value | one outcome in every order | no change; a test keeps it | `a_value_read_from_two_versions_gives_one_outcome_in_every_order` |
+| 13. A write below a reference rebound deeper | every field below the root is renewed | the steps after the unknown part are compared, STATE-5 | `state5-*` |
+| 14. A write of one variant's payload | another variant's facts are lost | they are kept, STATE-3 changed; validity and permission still overlap | `state3-*-a-write-of-*`, `ref2-*-variants-*` |
+
+A linear state that holds its own handle inside a map was already refused, by
+PROV-6; two cases keep it.
+
+### Gap 9
+
+The report was of the active checker. The new one permits all three of its
+programs, also the one whose second statement is safe only through the first's
+postcondition, which it should refuse. #1945 is to judge each statement without the
+facts of the other; that program is its control.
+
+### Limits found on the way
+
+- A list walk that writes through a cursor and leaves by `break` loses the
+  facts beside the written field after the loop, while the same walk without
+  the `break` keeps them. The draft says so: only a loop's header compares the
+  steps after an unknown part (STATE-5), and a write inside the body follows
+  OWN-7, by which an unknown part overlaps everything below its root (STATE-3).
+- A product used in `apart` must be proved not to overflow where each iteration
+  begins. Where only a test inside the body bounds it, the test goes before the
+  loop.
+- A function with an `apart` loop still takes the active checker's verdict
+  (#1972 removes that), so for gap 2 the tests judge the certificate and the
+  permission, not the program's verdict.
+- An atomic statement of the active rules may have two targets on one object,
+  whose state the checker then keeps as two roots. A write through one is
+  still taken as a write of the other. The draft has one target a statement
+  (SHARE-2).
+
+## What it changes elsewhere
+
+The new checker of main and the changed one were run over the corpus, 39,452
+answers and permissions each, and over Firn, Halo and Snowghost at the pins of
+`.github/measure-programs.pin`.
+
+- Obligations: no answer differs, over the corpus or a downstream program (runs
+  51574527009 and 51577628562).
+- Counted loops: no permission differs.
+- Adjacent statements of the downstream programs were not compared; the study
+  prints loops only.
+- Adjacent statements of the corpus: eight pairs turn from not proved to permitted
+  and none the other way.
+
+| Case | The two statements | Why they are apart |
+|---|---|---|
+| `fn9-neg-postcondition-after-parameter-rebinding` | `let one = 1_u64;`, `set p^ = 0_u64;` | `p` names the caller's cell there and the local `one` only after a later `set` |
+| `share2-pos-entries-reference-kept-across-loop-rounds` | `let fresh = &m^[chosen^];`, a call that reads through `previous` | both only read the map and the key sets |
+| `share2-pos-entries-length-reference-across-loop-rounds` | the same formation, a read of a kept length | both only read |
+| `share2-pos-entries-reference-written-across-loop-rounds`, `share2-pos-entries-written-over-overlapping-sets-across-loop-rounds` | the same formation, a write of an entry through `previous` | the formation reads the key set, which the write of an entry leaves, and no entry |
+| `share2-pos-entries-reference-formed-in-a-branch` | the branch that rebinds `current` and `chosen`, a read through `previous` | the branch writes two other variables |
+| `ref2-neg-entries-kept-from-the-round-before-while-this-rounds-index-differs` | a branch that inserts into `sets^[j]`, `let chosen = &sets^[n];` | the formation reads no element of `sets` |
+| `ref2-pos-payload-of-kept-entries-after-another-position-of-them-is-replaced` | a write of position 1, a read below position 0 | two positions of one selection are two entries |
+
+Before, each of these met an access whose place the checker did not know.
+
+The comparison also caught two faults of the change itself, each now kept out
+by a test:
+
+- A write through one target of an atomic statement was permitted beside a write
+  through another target on the same object, in
+  `share2-pos-two-key-set-targets-on-one-map` (run 51577628562).
+- A passed slice's length was asked while a loop's writes were being found,
+  which made that length depend on itself, and ten functions of Snowghost got no
+  permission (run 51574527009). A loop's writes need no length, so none is asked
+  (run 51577628562).

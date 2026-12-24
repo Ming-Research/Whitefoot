@@ -693,21 +693,17 @@ fn check_accesses(
     let accesses = state.accesses(point)?;
     if !matches!(instruction, IrAnalysisInstruction::EntryContent { .. }) {
         for written in instruction.new_contents() {
-            let mut writes = accesses.iter().filter(|access| access.kind.writes()).peekable();
-            // Every write names its places: a root none of them may reach is
+            let through_reference = matches!(
+                instruction,
+                IrAnalysisInstruction::Write { .. } | IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. }
+            );
+            // Where a write names its places, a root no write may reach is
             // one the reference names only elsewhere.
-            let resolved = writes.peek().is_some()
-                && matches!(
-                    instruction,
-                    IrAnalysisInstruction::Write { .. } | IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. }
-                )
-                && accesses
-                    .iter()
-                    .filter(|access| access.kind.writes())
-                    .all(|access| matches!(access.place, super::accesses::Accessed::Places { .. }));
-            if !resolved
-                && !writes.any(|access| access.place.may_reach(written.root))
-            {
+            let mut writes = accesses.iter().filter(|access| access.kind.writes());
+            if !writes.any(|access| {
+                access.place.may_reach(written.root)
+                    || (through_reference && matches!(access.place, super::accesses::Accessed::Places { .. }))
+            }) {
                 return Err(StateFailure(format!(
                     "root {} takes a new content at {point:?} with no write access: {accesses:?}",
                     written.root.0
