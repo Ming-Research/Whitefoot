@@ -235,14 +235,12 @@ What the translation does not say:
   out where they are facts and refused where they are the goal.
 - **A loop's header version.** `verTr` gives a header version no definition,
   so a problem does not say that a part no step of the body changes is what it
-  was when the loop was entered [STATE-5]. The definition would be a write of
-  an unknown value at each changed place in turn, over the entering version.
-  It is not true under every valuation L8 allows. `nodeContent` takes the
-  header's own value where the entering version has no content, and
-  `overlayPart` takes the whole of a part where one side holds none, so the
-  two versions can then differ outside every changed place. Its soundness
-  needs L8 to rule those contents out first, in the overlay or in what a
-  valuation of a header is (#1903).
+  was when the loop was entered [STATE-5]. No form of `VerDef` serves: a
+  write changes one place at one offset, where a changed place such as `w[*]`
+  is an element at any. `HeaderVersionReads` states what the version keeps, of
+  the parts of the stored content and not of the reads a problem names, and
+  [LEAN-L8.md](LEAN-L8.md#changed-places-that-name-a-part-of-a-window-item-1903)
+  says what a definition still needs (#1939).
 - **L5 and L11.** A result fact's family and `when G:` clause (OP-17) and an
   invariant carried to a part (INV-2) are `Schema`s: a family names its value
   in `family` and has the one bound variable `j >= 0`.

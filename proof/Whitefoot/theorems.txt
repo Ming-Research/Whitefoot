@@ -182,6 +182,11 @@ HeaderIterationsKept L8 proved headerIterationsKept
 HeaderSummariesAgree L8 proved headerSummariesAgree
 HeaderInvariantsCovered L8 proved headerInvariantsCovered
 
+# #1903 StateProof/Header/Places.lean: what a header version keeps of the entering one,
+# and what the changed place of a call's row covers
+HeaderVersionReads L8 proved headerVersionReads
+ChangedPlaceCoversRow L8 proved changedPlaceCoversRow
+
 # #1745 StateProof/Header/Binder.lean
 HeaderBinderCovered L8 proved headerBinderCovered
 

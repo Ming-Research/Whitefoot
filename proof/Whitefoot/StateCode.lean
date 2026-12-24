@@ -1156,10 +1156,10 @@ lists as changed: its content is the earlier content with the changed
 places, each subscript standing for any value, taken from the later.
 A summarized reference can be rebound as witnessed by `SummaryHolds`.
 Every content the earlier one agrees with so, the later one agrees with
-too, so the agreement holds between any two iterations: the overlay takes a
-part's presence from the later content, so without this an iteration could
-empty a part above a changed place and a later one fill it anew. A root's
-content changes from or to no value only where the loop replaces its
+too, so the agreement holds between any two iterations: which parts a changed
+place names is read in the content overlaid, and each comes with the later
+content's presence, so agreement with one earlier content says nothing by
+itself of another. A root's content changes from or to no value only where the loop replaces its
 binding (`HeaderInfo.replacesBinding`), for the same reason. -/
 def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
   a'.place = a.place ∧ a'.entry = a.entry ∧ ConstantsKept σ.toRelSetting a.store a'.store ∧

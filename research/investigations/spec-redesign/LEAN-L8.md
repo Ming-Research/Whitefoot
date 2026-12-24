@@ -1889,8 +1889,9 @@ states well formed in piece 8 itself.
 ### Agreement across iterations (item 901)
 
 `UnwrittenKept` compared each next-header arrival only with the one before,
-by `headerOverlay`, which takes a part's presence from the later content
-wherever either side's part holds no value. The comparison does not compose:
+by `headerOverlay`, which then took a part's presence from the later content
+wherever either side's part held no value ("Changed places that name a part
+of a window (item 1903)" replaced that overlay). The comparison does not compose:
 `VacatedSlot` in `Fixtures/StateCounterexamples.lean` is a loop that writes
 only `xs[i].hi`, whose first iteration leaves slot 1 vacant and whose second
 refills it with a pair whose `lo` differs from the entering one. Each step
@@ -2517,9 +2518,9 @@ substitutes them. `headerOf` lists them for the header, and `HeaderInfo.writes`
 names each as a `ChangedPlace`: a path, or the word that stores a measure of the
 window there. For a growth that is the capacity of the window in the cell, and
 for a ring's two front rows the length, the head and every element.
-`overlayWord` takes the word from the header's own value. It also takes the
-number of slots from there, which no read observes, and each slot keeps the
-entering content's value where both contents hold one.
+The overlay takes the word from the header's own value, and a window whose
+own value has more slots gets vacant ones behind its own, a number no read
+observes. Every slot keeps the entering content's value.
 
 `StateProof/Header/Windows.lean` proves the list against part L5's rows: the
 window or cell each of the four rows stores is the one before it with the
@@ -2535,6 +2536,59 @@ The list is coarser than STATE-3's sentence in one way. `insert_at`,
 `changedPlaces` lists every filled slot their rows write. A header's
 subscripts stand for any offset, so no header can keep those elements. A call
 in straight-line code keeps them, as the next section says.
+
+### Changed places that name a part of a window (item 1903)
+
+`place_back` writes the next vacant slot and the length. Two faults of the
+model refused a call of it. `RowRegion.changed` had no place for a selection
+of slots other than every filled one, so in a loop the header listed the whole
+root. `writesRecorded` and the source's edges took the same selections for
+entries whose place is unknown, so even a single call had no usable
+continuation. The overlay had a third fault: where one of the two contents
+lacked a part above a changed place, it took the whole value from the header's
+own, although STATE-5 lets a header version differ only at the changed places.
+
+Each selection now has a changed place. A header's subscripts stand for any
+offset, so a selection of slots gives every element, and a measure's word is a
+place of its own [WIN-2]. A reference to a run, or one formed below another
+reference, resolves to the place it names (`ReferentPlace.changed`). Only an
+entry that goes on below a measure has none, since a measure has no parts.
+The overlay lists the parts of the entering content a changed place names
+(`ChangedPlace.partsIn`) and takes each from the own value where that value has
+the part above it. It takes nothing else, so a version with no entering
+content has none, unless the loop changes the whole root.
+
+Restricting the header's own values and leaving the overlay would also have
+excluded the third fault. Every theorem over valuations would then carry the
+restriction, and the definition would still differ from STATE-5.
+
+`HeaderVersionReads` states this for every valuation, with the listed parts
+tied to the changed places by a predicate of their own
+(`ChangedPlace.Names`), and `ChangedPlaceCoversRow` that a changed place covers
+every part its entry selects. `StateProof/Header/Places.lean` proves both.
+`Fixtures/PartialWrites.lean` runs `tests/programs/heap_run.wf`, the contents
+one side lacks, every storage row and loops that write through runs. On the
+definitions before this change it fails in each of these parts
+([run 51476609588](https://github.com/Ming-Research/Whitefoot/actions/runs/51476609588)).
+Two instances changed with the overlay: the steps of `VacatedSlot` fail
+`UnwrittenKept` already where each is compared with the content just before,
+and the header of `StoredReference` covers its arrival under every valuation.
+
+**For the header version's definition in L9 (item 1939).** `headerVersionReads`
+gives what the version reads, with `ChangedPlace.Names` for which parts its
+changed places name. `changedPlaceCoversRow` gives that those places cover all
+that a call's row selects. The translation of item 1205, read on its branch at
+`36c96f620`, gives a header version no definition: `verTr` returns none.
+Nor does `VerDef` have a form that would serve. `VerDef.write` changes one
+place, and each subscript in it is an affine value (`Step.sub`), which names
+one offset at a time. A changed place such as `w[*]` is an element at any
+offset, and no `Step` says that.
+
+Both theorems speak of paths of parts in the stored content, not of the reads a
+source program writes. A window's subscript finds its slot through the window's
+`head` and is in range by its `len`. A header that changes only one of those
+words keeps every slot, but `w[i]` may then name another slot or none, so a
+definition over source reads cannot keep `w[i]` from `headerVersionReads` alone.
 
 ### What a table row's call and an exchange give (item 1790)
 
@@ -2593,15 +2647,15 @@ result beside the nearest instance that is formed or covered.
   a type with neither a range nor variants, and the loop may write one of
   its fields. A header version was an overlay of owned contents or no content
   at all, so no valuation gave it the reference. `nodeContent` now gives the
-  header's own value where the entering content or that value is no owned
-  one. This is the fault that item 901 had read from the definitions and not
+  entering content where that content or the header's own value is no owned
+  one, unless the loop changes the whole root. This is the fault that item 901 had read from the definitions and not
   run. It needs no reference type with a field.
 - **An overlaid sequence's tag** (`OverlaidTag`). Below an index into a type
-  whose slots are its own parts, `overlayAt` took the parts, and so their
+  whose slots are its own parts, the overlay took the parts, and so their
   number, from the later content and the tag from the earlier one. A layout
   query may read both, so two contents with equal observations gave an
-  overlay that agreed with neither. The tag now comes from the later content
-  as well.
+  overlay that agreed with neither. A place that ends at a subscript now takes
+  the whole sequence from the later content, its tag included.
 - **A join named and not recorded** (`UnrecordedChoice`). `TookKept` kept
   the inputs of the joins in `State.joins`, while a fact's condition may
   name a join the state does not record. It now ranges over
@@ -3739,7 +3793,7 @@ proof of `HeaderExtends`, so its row in `theorems.txt` is `proved`.
 
 | Part | Statement and file | Premises | Route and lemmas | Lines |
 | --- | --- | --- | --- | --- |
-| (a) | `HeaderOverlayObserved`, `StateProof/Header/Observed.lean` | none but `StateLaws` | Proved (`headerOverlayObserved`) in two halves, "The overlay's observations (item 1742)": the overlay is a `Mix` of the two contents (`overlayAt_mix`), and every `Mix` is observed as they are (`observe_mix`) | 1,229, measured |
+| (a) | `HeaderOverlayObserved`, `StateProof/Header/Observed.lean` | none but `StateLaws` | Proved (`headerOverlayObserved`) in two halves, "The overlay's observations (item 1742)": the overlay is a `Mix` of the two contents (`overlayPlace_mix`), and every `Mix` is observed as they are (`observe_mix`) | 1,229, measured |
 | (b) | `HeaderIterationsKept`, `StateProof/Header/Iterations.lean` | `HeaderExtends`, (a) | Proved from its premises by `headerIterationsKept_of` ("Part (b) as built" below) | 1,143, measured |
 | (c) | `HeaderSummariesAgree`, `StateProof/Header/Summaries.lean` | `HeaderExtends` | The valuation is `HeaderInfo.atArrival` of `SummaryInputs`, whose supplied names `HeaderInfo.formedIn` keeps new: `evalAll_supply`, `supply_own`. Each summarized root's version holds the summary's value, the stored reference, by `summaryAgreement`. The facts added are type facts: `typeFacts_hold`. The summaries and their inputs are nodes by the folds of `headerBases` and `headerSummaries` | 600 to 900 |
 | (d) | `HeaderBinderCovered`, `StateProof/Header/Binder.lean` | none: proved outright (`headerBinderCovered`) | `BinderHolds` gives the binder's content and `NextBinder` its bounds; `DerivesSound` gives `lo <= hi` from the entering state (`headerCounts`). The endpoints' integer type is `HeaderInfo.formedIn`'s. The part relies on two of its clauses on the binder's root: that it is no known formal's (item 896), without which the binder's name would read a formal's referent, and that no version at entry of it is left. `evalAll_supply` gives `KeepsHeaderValues` | 1,034, measured |
@@ -3755,8 +3809,8 @@ stand against that route, and neither against the statement:
   variant `B`. `Mix` therefore names no type: each part of the overlay is one
   content's or the other's, or mixes both contents' values. Its own tag and
   number of parts are those of one of the two contents, and the other need
-  not have parts at all, since `overlayPart` empties a part of the entering
-  content where the later one has none.
+  not have parts at all, since a part taken from the later content is empty
+  where that content has none there.
 - The mark of an element does not say where the element before it ends.
   Layout words may stand on both sides of the boundary. `observe_divides`
   takes each element's list off the front with any rest behind it, by which
@@ -3768,7 +3822,7 @@ stand against that route, and neither against the statement:
 Two contents whose groups are observed alike may still select an element at
 different positions, so an element of a mix is compared at the position of
 the content whose tag it has (`index_mix`). Part (b) takes the
-statement and, for an overlay's number of parts, `overlayAt_mix` with
+statement and, for an overlay's number of parts, `overlayPlace_mix` with
 `Mix.header`. `Mix.at` (the parts along any path mix too), `Mix.at_same`
 (where both contents have one part, so does the overlay) and `Mix.self` serve
 a proof that needs more of an overlay.
@@ -4436,7 +4490,7 @@ A problem adds the same facts for the measures its own goal names
   DER-1's theory step gives;
 - a loop's header version has no definition in a problem, so what a loop
   leaves unchanged below a written root is not derived after the head
-  (#1903);
+  (#1939);
 - the length of a range just formed: its formation states the length of a
   value of its own (`formRange`), while each later `r^.len` reads the element
   count of the reference, and no fact relates the two.
