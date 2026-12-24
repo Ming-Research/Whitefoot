@@ -1,0 +1,23 @@
+fn hold<H: drop>() -> result: u8 pure {
+  return 0_u8;
+}
+
+fn take<T: drop>(left: S0<Option<T>>, right: S0<Box<T>>) -> result: u8 pure {
+  doc "Fifteen more applications of S8.";
+  let part0 = hold::<S8<Array<T, 1>>>();
+  let part1 = hold::<S8<Array<T, 2>>>();
+  let part2 = hold::<S8<Array<T, 3>>>();
+  let part3 = hold::<S8<Array<T, 4>>>();
+  let part4 = hold::<S8<Array<T, 5>>>();
+  let part5 = hold::<S8<Array<T, 6>>>();
+  let part6 = hold::<S8<Array<T, 7>>>();
+  let part7 = hold::<S8<Array<T, 8>>>();
+  let part8 = hold::<S8<Array<T, 9>>>();
+  let part9 = hold::<S8<Array<T, 10>>>();
+  let part10 = hold::<S8<Array<T, 11>>>();
+  let part11 = hold::<S8<Array<T, 12>>>();
+  let part12 = hold::<S8<Array<T, 13>>>();
+  let part13 = hold::<S8<Array<T, 14>>>();
+  let part14 = hold::<S8<Array<T, 15>>>();
+  return 0_u8;
+}

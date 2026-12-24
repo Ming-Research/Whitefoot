@@ -143,7 +143,9 @@ carried forms, its own carried forms hold and the stores hold each named
 const at its folded value, by which a form's coefficients are computed
 [REL-2]: the theory step's supremum of a bounded form bounds it in every
 remaining input, and a state form whose margin is at most 0 is bounded by the fact or carried form it comes from
-and the bounds the join records of its places' moves. The bounds this join
+and the bounds the join records of its places' moves. A bound of a payload's
+part holds where the joined value holds the variant that has the payload,
+the bound's route. The bounds this join
 records are its facts of the join's source that no input holds, since no
 input holds a fact of a name the join gives a bound (`joinFormed`). -/
 def JoinBoundsHold : Prop :=
@@ -156,6 +158,8 @@ def JoinBoundsHold : Prop :=
     basisContradictory σ st = false →
     (∀ fact ∈ (join σ j fork inputs).facts, fact.source = .join →
       (∀ s ∈ inputs, s.facts.all (·.id != fact.id) = true) →
+      fact.Selected
+        (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history) →
       Holds σ.toRelSetting
         (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history)
         fact.stated) ∧
@@ -734,7 +738,8 @@ def EdgeActsCovered : Prop :=
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
 /-- A call's writes keep the returned arrival covered: the state with each
-written root's new version (`callWritten`) covers the arrival after the
+written root's new version, a table row's values in it (`callValued`), covers
+the arrival after the
 return under a valuation that keeps every node of the state before the call
 and gives each version the writes make what the store holds of the written
 root after the return (`CallInputs`), and the writes make only nodes whose
@@ -744,8 +749,8 @@ def CallWritesCovered : Prop :=
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     StateLaws σ → st.WellFormed = true → info.formedIn st = true →
     CoversUnder σ st a v → CallReturned σ st info v a a' params result →
-    ∃ w, CoversUnder σ (callWritten σ st info) a' w ∧ KeepsInputs st v w ∧ CallInputs st info a' w ∧
-      ∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
+    ∃ w, CoversUnder σ (callValued σ st info) a' w ∧ KeepsInputs st v w ∧ CallInputs st info a' w ∧
+      ∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
 
 /-- What the statement of a call's reads asks of one clause of its
 continuation, with the variant its route names: where the return frame's
@@ -773,14 +778,14 @@ def CallReadMapAgrees : Prop :=
     StateLaws σ → st.WellFormed = true → info.formedIn st = true →
     CoversUnder σ st a v → CallReturned σ st info v a a' params result → ReturnArgs σ st info v params →
     ResultEntry σ info result →
-    CoversUnder σ (callWritten σ st info) a' w → KeepsInputs st v w →
-    (∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true) →
+    CoversUnder σ (callValued σ st info) a' w → KeepsInputs st v w →
+    (∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true) →
     let s := (callReadMap σ st info).1
     let m := (callReadMap σ st info).2
     let f := returnFrame σ params result a.store a'.store a'.history
     ∃ w', CoversUnder σ s a' w' ∧ KeepsInputs st w w' ∧
       contentIn (evalAll σ w' s) info.result = some result.held ∧
-      (∀ n ∈ (callWritten σ st info).nodes, w'.own n.name = w.own n.name) ∧
+      (∀ n ∈ (callValued σ st info).nodes, w'.own n.name = w.own n.name) ∧
       let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
       (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
       ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract.result c

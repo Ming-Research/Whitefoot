@@ -120,21 +120,6 @@ theorem of_guard_some {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option
     have h' : (none : Option Unit) = some u := h
     cases h'
 
-/-- An element `findSome?` finds a value of is in the list. -/
-theorem findSome?_witness {α β : Type} {f : α → Option β} {b : β} :
-    ∀ (l : List α), l.findSome? f = some b → ∃ a, a ∈ l ∧ f a = some b
-  | [], h => by simp at h
-  | a :: l, h => by
-    cases ha : f a with
-    | none =>
-      have h' : l.findSome? f = some b := by simpa [List.findSome?, ha] using h
-      obtain ⟨a', hm, h''⟩ := findSome?_witness l h'
-      exact ⟨a', List.mem_cons.mpr (Or.inr hm), h''⟩
-    | some b' =>
-      have hb : b' = b := by simpa [List.findSome?, ha] using h
-      subst hb
-      exact ⟨a, List.mem_cons.mpr (Or.inl rfl), ha⟩
-
 /-- An element a list's `l[k]?` gives is in the list. -/
 theorem mem_of_getElem? {α : Type} : ∀ (l : List α) (k : Nat) (a : α), l[k]? = some a → a ∈ l
   | [], _, _, h => by simp at h
@@ -382,6 +367,91 @@ theorem refRead_place {v v' : SValuation} (htook : v'.took = v.took) (nm : Strin
         | some src => simp only [RangeSource.read, hp r (List.mem_filter.1 hm).1 src hsrc]
       simp only [nodeContent, htook, hs, hf, hc]
 
+/-! ## What a table row gives a call -/
+
+theorem table_operand_mem {c : TableCall} {x : String} (h : .value x ∈ c.operands) : x ∈ c.reads :=
+  List.mem_append_left _ (List.mem_flatMap.2 ⟨.value x, h, List.mem_cons_self⟩)
+
+theorem table_target_mem {c : TableCall} {ts : List TableTarget} {t : TableTarget} (h : .ref ts ∈ c.operands)
+    (ht : t ∈ ts) : t ∈ c.targets :=
+  List.mem_flatMap.2 ⟨.ref ts, h, ht⟩
+
+theorem table_target_reads {c : TableCall} {t : TableTarget} (h : t ∈ c.targets) : ∀ x ∈ t.reads, x ∈ c.reads :=
+  fun _ hx => List.mem_append_right _ (List.mem_flatMap.2 ⟨t, h, hx⟩)
+
+/-- The place a target names is one where the names it is read through, its
+condition and its root's place are. -/
+theorem tablePlace_congr {v v' : SValuation} {memo memo' : List (String × Option Held)} (t : TableTarget)
+    (hm : ∀ x ∈ t.reads, contentIn memo x = contentIn memo' x)
+    (hc : v.holds t.target.cond = v'.holds t.target.cond) (hp : v.place t.src.root = v'.place t.src.root) :
+    t.place v memo = t.place v' memo' := by
+  have hs : t.target.selected v memo = t.target.selected v' memo' := by
+    unfold RefTarget.selected
+    rw [hc, choiceHolds_congr (memo := memo) (memo' := memo') t.target.choice
+      (fun x hx => hm x (by simp [TableTarget.reads, hx]))]
+  have hr : contentIn memo t.src.ref = contentIn memo' t.src.ref := hm _ (by simp [TableTarget.reads])
+  have hj := parent_congr (memo := memo) (memo' := memo') t.src.projection
+    (fun x hx => hm x (by simp only [TableTarget.reads, List.mem_cons, List.mem_append]; exact .inr (.inr (.inl hx))))
+  unfold TableTarget.place
+  rw [hs, hr, hj, hp]
+
+theorem tableTarget_congr {v v' : SValuation} {memo memo' : List (String × Option Held)}
+    {tyOf tyOf' : String → Option σ.Ty} (t : TableTarget)
+    (hm : ∀ x ∈ t.reads, contentIn memo x = contentIn memo' x) (ht : ∀ x ∈ t.reads, tyOf x = tyOf' x)
+    (hc : v.holds t.target.cond = v'.holds t.target.cond) (hp : v.place t.src.root = v'.place t.src.root) :
+    t.operand σ v memo tyOf = t.operand σ v' memo' tyOf' := by
+  have hb : contentValue memo t.before = contentValue memo' t.before := by
+    unfold contentValue
+    rw [hm t.before (by simp [TableTarget.reads])]
+  unfold TableTarget.operand
+  rw [tablePlace_congr t hm hc hp, hb, ht t.src.ref (by simp [TableTarget.reads])]
+
+theorem listFindSome?_congr {α β : Type} {f g : α → Option β} :
+    ∀ (l : List α), (∀ a ∈ l, f a = g a) → l.findSome? f = l.findSome? g
+  | [], _ => rfl
+  | a :: l, h => by
+    rw [List.findSome?_cons, List.findSome?_cons, h a List.mem_cons_self,
+      listFindSome?_congr l (fun b hb => h b (List.mem_cons_of_mem _ hb))]
+
+/-- What a row gives a call reads only the contents and the types of the
+names its operands are read through, each target's condition and the place of
+its root. -/
+theorem tableGives_congr {v v' : SValuation} {memo memo' : List (String × Option Held)}
+    {tyOf tyOf' : String → Option σ.Ty} (c : TableCall)
+    (hm : ∀ x ∈ c.reads, contentIn memo x = contentIn memo' x) (ht : ∀ x ∈ c.reads, tyOf x = tyOf' x)
+    (hc : ∀ t ∈ c.targets, v.holds t.target.cond = v'.holds t.target.cond)
+    (hp : ∀ t ∈ c.targets, v.place t.src.root = v'.place t.src.root) :
+    c.gives σ v memo tyOf = c.gives σ v' memo' tyOf' := by
+  unfold TableCall.gives
+  rw [listMapM_congr c.operands (g := TableOperand.operand σ v' memo' tyOf')]
+  intro o ho
+  cases o with
+  | value x =>
+    have hx := table_operand_mem ho
+    have hw : contentValue memo x = contentValue memo' x := by
+      unfold contentValue
+      rw [hm x hx]
+    simp only [TableOperand.operand, hw, ht x hx]
+  | ref ts =>
+    simp only [TableOperand.operand]
+    apply listFindSome?_congr
+    intro t htm
+    have hct := table_target_mem ho htm
+    exact tableTarget_congr t (fun x hx => hm x (table_target_reads hct x hx))
+      (fun x hx => ht x (table_target_reads hct x hx)) (hc t hct) (hp t hct)
+
+theorem tablePuts_congr {v v' : SValuation} {memo memo' : List (String × Option Held)}
+    {tyOf tyOf' : String → Option σ.Ty} (c : TableCall) (k : Nat) (t : TableTarget)
+    (hm : ∀ x ∈ c.reads, contentIn memo x = contentIn memo' x) (ht : ∀ x ∈ c.reads, tyOf x = tyOf' x)
+    (hc : ∀ t ∈ c.targets, v.holds t.target.cond = v'.holds t.target.cond)
+    (hp : ∀ t ∈ c.targets, v.place t.src.root = v'.place t.src.root)
+    (hmt : ∀ x ∈ t.reads, contentIn memo x = contentIn memo' x)
+    (hct : v.holds t.target.cond = v'.holds t.target.cond) (hpt : v.place t.src.root = v'.place t.src.root) :
+    c.puts σ v memo tyOf k t = c.puts σ v' memo' tyOf' k t := by
+  funext old
+  unfold TableCall.puts
+  rw [tableGives_congr c hm ht hc hp, tablePlace_congr t hmt hct hpt]
+
 /-- What a node's definition gives it reads only the contents and the types
 of the nodes it reads. -/
 theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option Held)}
@@ -523,6 +593,10 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
               (idx := contentIndex memo) (idx' := contentIndex memo')
               (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
           simp only [nodeContent, ← hs, hf, hp, hc, hty, h3, ha]
+    | handed call =>
+      have h := tableGives_congr (v := v) (v' := v) call (fun x hx => hm x hx) (fun x hx => ht x hx)
+        (fun _ _ => rfl) (fun _ _ => rfl)
+      simp only [nodeContent, h]
   | ver vr =>
     cases vr with
     | base => rfl
@@ -590,6 +664,14 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
         intro x hx
         rw [hi x (Or.inr (Or.inr (Or.inr (Or.inr hx))))]
       simp only [nodeContent, h1, h2, h3, h4, hp, ha]
+    | stored old call k t =>
+      simp only [SNode.reads, List.mem_cons, List.mem_append] at hm ht hv
+      have h1 := hm old (Or.inl rfl)
+      have h2 := hv old (Or.inl rfl)
+      have h := tablePuts_congr (v := v) (v' := v) call k t (fun x hx => hm x (Or.inr (Or.inl hx)))
+        (fun x hx => ht x (Or.inr (Or.inl hx))) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun x hx => hm x (Or.inr (Or.inr hx))) rfl rfl
+      simp only [nodeContent, h1, h2, h]
     | cond c choice chosen other =>
       have hr : (⟨nm, .ver (.cond c choice chosen other), ty⟩ : SNode σ).reads =
           chosen :: other :: choiceReads choice := rfl
@@ -2869,6 +2951,11 @@ theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo 
         have hc : condNamesJoin t.cond j = false := by simpa using h'
         simp only [RefTarget.selected, holds_retook v j k t.cond hc]
       simp only [nodeContent, hf] <;> rfl
+    | handed call =>
+      have h := tableGives_congr (σ := σ) (v := retookV v j k) (v' := v) (memo := memo) (memo' := memo) (tyOf := tyOf)
+        (tyOf' := tyOf) call (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => holds_retook v j k t.target.cond (by simpa using List.any_eq_false.1 hn t ht)) (fun _ _ => rfl)
+      simp only [nodeContent, h] <;> rfl
     | _ => rfl
   | ver vr =>
     cases vr with
@@ -2878,6 +2965,13 @@ theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo 
     | joined j' ins =>
       have hj : (retookV v j k).took j' = v.took j' := took_retook v k hn
       simp only [nodeContent, hj]
+    | stored old call i t =>
+      obtain ⟨hn1, hn2⟩ := Bool.or_eq_false_iff.1 hn
+      have h := tablePuts_congr (σ := σ) (v := retookV v j k) (v' := v) (memo := memo) (memo' := memo) (tyOf := tyOf)
+        (tyOf' := tyOf) call i t (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => holds_retook v j k t.target.cond (by simpa using List.any_eq_false.1 hn2 t ht)) (fun _ _ => rfl)
+        (fun _ _ => rfl) (holds_retook v j k t.target.cond hn1) rfl
+      simp only [nodeContent, h]
     | _ => rfl
 
 /-- A node that does not name a join has one content under two valuations
@@ -4142,7 +4236,7 @@ theorem call6RejectsContradictoryRoute : Call6RejectsContradictoryRoute := by
   | false =>
     rw [hu] at h
     simp only [Bool.false_eq_true, ↓reduceIte] at h
-    obtain ⟨⟨route, posts⟩, hmem, hf⟩ := StateProof.findSome?_witness _ h
+    obtain ⟨⟨route, posts⟩, hmem, hf⟩ := List.exists_of_findSome?_eq_some h
     refine ⟨rfl, posts, ?_⟩
     simp only at hf
     split at hf

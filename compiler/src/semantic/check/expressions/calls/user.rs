@@ -370,7 +370,9 @@ impl<'unit> Checker<'_, 'unit> {
                 // through it only reads: a map's entry it names is looked up
                 // and never made, so the call may run beside other readers
                 // of the map [SHARE-2, PAR-1].
-                if let CheckedExpression::BorrowAddressed { writable, .. } = &mut argument.expression {
+                if let CheckedExpression::BorrowAddressed { writable, .. }
+                | CheckedExpression::BorrowRangeIndex { writable, .. } = &mut argument.expression
+                {
                     *writable = false;
                 }
                 None
@@ -1084,6 +1086,12 @@ impl<'unit> Checker<'_, 'unit> {
                 contract_indices: entry.contract_indices.clone(),
                 argument: entry.argument,
                 key_set: entry.key_set,
+                declared: !entry.contract_read
+                    && !entry.key_set
+                    && signature
+                        .parameters
+                        .get(entry.argument)
+                        .is_some_and(|parameter| parameter.mode.is_reference()),
             };
             let pairs = OpenPairs {
                 site: self.types.declarations.tree.path(node)?.clone(),

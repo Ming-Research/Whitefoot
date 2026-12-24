@@ -36,8 +36,9 @@ pub(crate) mod rows;
 mod sums;
 mod table;
 mod targets;
-mod unread;
+pub(crate) mod type_parts;
 pub(crate) mod types;
+mod unread;
 #[cfg(test)]
 mod validate;
 pub(crate) mod values;
@@ -45,10 +46,10 @@ pub(crate) mod values;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-pub(crate) use rows::StorageRow;
-pub(crate) use point::ReadBase;
+pub(crate) use point::{Below, Evaluated, ReadBase};
 #[cfg(test)]
 pub(crate) use reading::Trial;
+pub(crate) use rows::StorageRow;
 pub(crate) use table::{fixed_measure, fixed_measure_const};
 pub(crate) use types::Types;
 
@@ -140,6 +141,9 @@ pub(crate) struct State<'f> {
     /// The most atoms a problem holds [DER-2], which the values one definition
     /// names may not pass (`reading`); the state's tests lower it.
     ceiling: usize,
+    /// How many integers and measures each type has where a join bounds the
+    /// parts of its values.
+    part_counts: type_parts::PartCounts,
     /// The values the definition of each leaf names, where writes through
     /// references formed some.
     tallies: HashMap<(IrValueId, Path), reading::Tally>,
@@ -182,9 +186,6 @@ pub(crate) struct State<'f> {
     added: Vec<Vec<(usize, Fact)>>,
     /// The facts later sources added on each edge.
     edge_added: HashMap<EdgeId, Vec<Fact>>,
-    /// The binder content of a counted loop no backedge returns to, which
-    /// this state names as one iteration's value [`State::free_binder`].
-    freed_binder: Option<IrValueId>,
     /// The names of the two iterations of the counted loop last asked for
     /// its iterations [`State::counted_loop`], which a certificate's
     /// `Iteration` roots read.
@@ -208,6 +209,9 @@ pub(crate) struct State<'f> {
     /// The bounds the declarations give each read of a named constant asked
     /// for [`State::declared_bounds`].
     declared_bounds: HashMap<ValueId, Option<(i128, i128)>>,
+    /// The types only the function's relations name, numbered after the
+    /// ones its analysis phase does.
+    types_beyond: Vec<CheckedType>,
 }
 
 impl<'f> State<'f> {
@@ -244,6 +248,7 @@ impl<'f> State<'f> {
             places: PlaceGraph::default(),
             reference_nodes: HashMap::new(),
             ceiling: super::derive::instances::ATOMS,
+            part_counts: type_parts::PartCounts::new(type_parts::PARTS),
             tallies: HashMap::new(),
             collecting: Vec::new(),
             reads: HashMap::new(),
@@ -264,7 +269,6 @@ impl<'f> State<'f> {
             cache: facts::Cache::default(),
             added: vec![Vec::new(); blocks],
             edge_added: HashMap::new(),
-            freed_binder: None,
             iteration_names: None,
             left_out: HashMap::new(),
             selected: HashSet::new(),
@@ -274,6 +278,7 @@ impl<'f> State<'f> {
             sourced: false,
             constants: HashMap::new(),
             declared_bounds: HashMap::new(),
+            types_beyond: Vec::new(),
         };
         let modes = &callees
             .get(function.0 as usize)
@@ -306,6 +311,20 @@ impl<'f> State<'f> {
         self.ceiling = ceiling;
         self.trial = trial;
         self
+    }
+
+    /// The state with another ceiling on the parts of a joined value a join
+    /// bounds, before it bounds any.
+    #[cfg(test)]
+    pub(crate) fn bounding(mut self, parts: usize) -> Self {
+        self.part_counts = type_parts::PartCounts::new(parts);
+        self
+    }
+
+    /// The counts that tell which integers and measures of a joined value a
+    /// join bounds [STATE-4].
+    pub(crate) const fn part_counts(&mut self) -> &mut type_parts::PartCounts {
+        &mut self.part_counts
     }
 
     /// The places this state's rules compare.
@@ -448,10 +467,14 @@ impl<'f> State<'f> {
         Ok(value)
     }
 
-    /// The checked type an analysis-phase type names.
+    /// The checked type `ty`, the analysis phase's or one of
+    /// [`Self::ir_type`]'s own, names.
     pub(crate) fn checked(&self, ty: IrType) -> Option<CheckedType> {
         match ty {
-            IrType::Checked(ty) => self.form.analysis.types.get(ty.index()).copied(),
+            IrType::Checked(ty) => {
+                let named = &self.form.analysis.types;
+                named.get(ty.index()).or_else(|| self.types_beyond.get(ty.index().checked_sub(named.len())?)).copied()
+            }
             _ => None,
         }
     }
@@ -557,16 +580,22 @@ impl<'f> State<'f> {
         }
     }
 
-    /// The analysis-phase type of the checked type `ty`, where the phase
-    /// names it.
-    pub(crate) fn ir_type(&self, ty: CheckedType) -> Option<IrType> {
-        let position = self.form.analysis.types.iter().position(|known| *known == ty)?;
+    /// The type a row of this state names the checked type `ty` by: the
+    /// analysis phase's own where the phase names it, and otherwise one of
+    /// this state's, since a relation may name a type the body does not.
+    pub(crate) fn ir_type(&mut self, ty: CheckedType) -> Option<IrType> {
+        let named = &self.form.analysis.types;
+        let mut known = named.iter().chain(&self.types_beyond);
+        let position = known.position(|known| *known == ty).unwrap_or_else(|| {
+            self.types_beyond.push(ty);
+            named.len() + self.types_beyond.len() - 1
+        });
         IrCheckedType::from_index(position).map(IrType::Checked)
     }
 
     /// The integer constant `value` of type `ty`, the value the program's own
-    /// constant of that type and value is; `None` where the phase names no
-    /// such type or `value` is outside it.
+    /// constant of that type and value is; `None` where `value` is outside
+    /// the type.
     pub(crate) fn constant(&mut self, ty: IntegerType, value: i128) -> Result<Option<ValueId>, StateFailure> {
         let checked = CheckedType::Integer(ty);
         let Some(ir) = self.ir_type(checked) else {
@@ -585,8 +614,8 @@ impl<'f> State<'f> {
     }
 
     /// The value of the constant subscript `index`: the program's `u64`
-    /// constant, or, where the phase names no `u64`, an integer constant no
-    /// value of the program is.
+    /// constant, or, where `index` is outside `u64`, as the slot before the
+    /// first one is, an integer constant no value of the program is.
     pub(crate) fn subscript_constant(&mut self, index: i128) -> Result<ValueId, StateFailure> {
         match self.constant(IntegerType::U64, index)? {
             Some(constant) => Ok(constant),

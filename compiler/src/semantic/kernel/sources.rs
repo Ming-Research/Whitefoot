@@ -43,7 +43,7 @@ use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrTerminator,
     IrValueId,
 };
-use crate::semantic::analysis_form::AnalysisInputs;
+use crate::semantic::analysis_form::{AnalysisInputs, Taken};
 use crate::semantic::RelationPlace;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
@@ -76,6 +76,22 @@ pub(crate) enum Claim {
     /// One instance of a range clause at written values, as a named
     /// certificate step states it [PRF-2].
     Instance(Instance),
+}
+
+impl Claim {
+    /// The values the claim names; none for a range clause and a selection,
+    /// whose reads name none yet.
+    pub(crate) fn named(&self) -> Vec<ValueId> {
+        match self {
+            Self::Relation(relation) => {
+                let mut values = Vec::new();
+                super::state::facts::relation_keys(relation, &mut values);
+                values
+            }
+            Self::Instance(instance) => instance.named(),
+            Self::Clause { .. } | Self::Defined(_) => Vec::new(),
+        }
+    }
 }
 
 /// One goal the derivation judges [DER-1]: the claim, where every fact of
@@ -264,6 +280,9 @@ pub(crate) struct Sources {
     /// owed with no record that the walk could not form or does not judge
     /// yet, with why.
     pub(crate) unformed: Vec<Unsupported>,
+    /// Each obligation with no record that the walk of an iteration judged
+    /// alone could not form or judge: the point it is owed at, and why.
+    pub(crate) unjudged: Vec<(Point, Unsupported)>,
     /// Each local invariant's certificate the walk judged, in the order it
     /// judged them: a record answered as not proved whose certificate is
     /// rejected has its rejection here.
@@ -342,28 +361,37 @@ pub(crate) struct Context<'c> {
     pub(crate) function: &'c CheckedFunction,
     pub(crate) contracts: &'c ContractTable,
     pub(crate) names: &'c Names,
+    /// What a contract restated into a function may not take. A walk whose
+    /// rejections reach no one has none, and offers no restatement.
+    pub(crate) taken: Option<&'c (dyn Fn(FunctionId) -> Taken + Sync)>,
     pub(crate) vacuity: Vacuity,
-    /// The loop two of whose iterations are judged alone [PAR-3].
+    /// The loops an iteration of each of which is judged alone [PAR-1].
     pub(crate) alone: Option<Alone>,
 }
 
-/// A counted loop whose iteration the walk judges by what it establishes
-/// itself [PAR-1]. A fact that rests on an obligation of the iteration holds
-/// only where the walk derives that obligation too, since one it does not
-/// derive may rest on the iterations before.
+/// Counted loops an iteration of each of which the walk judges by what it
+/// establishes itself [PAR-1]. A fact that rests on an obligation of the
+/// iteration holds only where the walk derives that obligation too, since one
+/// it does not derive may rest on the iterations before.
 pub(crate) struct Alone {
-    /// The loop's header, whose own invariants rest on the iterations before
-    /// [PAR-2] and are no facts.
-    pub(crate) header: IrBlockId,
-    /// The invariants of loops inside it that an earlier walk did not derive
-    /// at a next-header input, by the node each is written at: no facts.
+    /// The loops' headers, whose own invariants rest on the iterations before
+    /// [PAR-2] and are no facts of their bodies.
+    pub(crate) headers: Vec<IrBlockId>,
+    /// The invariants of other loops inside them that an earlier walk did not
+    /// derive at a next-header input, by the node each is written at: no
+    /// facts.
     pub(crate) withheld: Vec<NodePath>,
+    /// The headers' own invariants that hold once their loop has ended, when
+    /// every iteration of it has completed.
+    pub(crate) kept_after: Vec<NodePath>,
 }
 
 impl Context<'_> {
     /// Whether `block` belongs to an iteration judged alone.
     pub(crate) fn judged_alone(&self, state: &State<'_>, block: IrBlockId) -> bool {
-        self.alone.as_ref().is_some_and(|alone| state.dominates(alone.header, block))
+        self.alone
+            .as_ref()
+            .is_some_and(|alone| alone.headers.iter().any(|header| state.dominates(*header, block)))
     }
 }
 
@@ -425,6 +453,7 @@ pub(crate) fn judged<'f>(
         function,
         contracts: inputs.contracts,
         names: &names,
+        taken: Some(inputs.names.taken),
         vacuity,
         alone: None,
     };
@@ -830,7 +859,7 @@ impl<'c> Walk<'c> {
         drafted: obligations::Formed,
     ) -> Result<Option<Outcome>, StateFailure> {
         let Some(judged) = derivation.judge(state, point, &drafted.goal)? else {
-            self.sources.unformed.push(Unsupported::RangeClause);
+            self.open(point, Unsupported::RangeClause);
             return Ok(None);
         };
         let payload = payloads::payload(self, state, point, &drafted, &judged)?;
@@ -921,7 +950,7 @@ impl<'c> Walk<'c> {
                             answer,
                             owed: None,
                         }),
-                        (None, Err(unsupported)) => self.sources.unformed.push(unsupported),
+                        (None, Err(unsupported)) => self.open(point, unsupported),
                     }
                 }
                 match self.at_exit(state, derivation, point, owed.instance)? {
@@ -998,6 +1027,15 @@ impl<'c> Walk<'c> {
             self.sources.unformed.push(why.clone());
         }
         self.stops.insert(record, why);
+    }
+
+    /// Lists an obligation with no record, owed at `point`, that the walk
+    /// could not form or judge for `why`.
+    pub(crate) fn open(&mut self, point: Point, why: Unsupported) {
+        if self.context.alone.is_some() {
+            self.sources.unjudged.push((point, why.clone()));
+        }
+        self.sources.unformed.push(why);
     }
 
     /// The outcomes of the records of `kind` that guard the instruction at

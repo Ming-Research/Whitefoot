@@ -285,11 +285,55 @@ structure RefRead where
 def RefRead.operands (r : RefRead) : List String :=
   r.version :: (r.path.subscripts ++ choiceReads r.target.choice ++ r.source.toList.flatMap RangeSource.operands)
 
+/-- One path of a reference passed to a call of an operation table row: the
+target, the range its root's version is read in, and the version the root had
+before the call. -/
+structure TableTarget where
+  target : RefTarget
+  src : RangeSource
+  before : String
+  deriving DecidableEq
+
+/-- An operand of a call of an operation table row: a value, or a reference
+by its paths, which stands for the window it names. -/
+inductive TableOperand where
+  | value (x : String)
+  | ref (targets : List TableTarget)
+  deriving DecidableEq
+
+/-- A call of an operation table row through its record [OP-17]: the row and
+the operands, in the order of the record's parameters. The operands are
+values and versions of the state before the call. -/
+structure TableCall where
+  op : String
+  operands : List TableOperand
+  deriving DecidableEq
+
+/-- The names a target's window is read through. -/
+def TableTarget.reads (t : TableTarget) : List String :=
+  t.before :: t.src.ref :: (t.src.projection.toList ++ choiceReads t.target.choice)
+
+/-- The targets of a call's reference operands. -/
+def TableCall.targets (c : TableCall) : List TableTarget :=
+  c.operands.flatMap fun
+    | .ref ts => ts
+    | .value _ => []
+
+/-- The values a call takes by value. -/
+def TableCall.values (c : TableCall) : List String :=
+  c.operands.flatMap fun
+    | .value x => [x]
+    | .ref _ => []
+
+/-- The names a call's operands are read through. -/
+def TableCall.reads (c : TableCall) : List String :=
+  c.values ++ c.targets.flatMap TableTarget.reads
+
 /-- A symbolic value. Its operands and the versions it reads are named: each
 is a node of the state. -/
 inductive SVal where
   /-- A value of its own, which only the facts of its source bound: a call's
-  result [CALL-6], a counted loop's binder at its header [STATE-5]. -/
+  result that no operation table row gives (`handed`) [CALL-6], a counted loop's binder at its header [STATE-5]. -/
   | own
   /-- A literal value. -/
   | lit (v : Owned)
@@ -319,6 +363,10 @@ inductive SVal where
   /-- A mapped read requires the same active target as a write. The
   conditions include every join between the header and the read. -/
   | guarded (targets : List RefTarget) (source : Option String)
+  /-- The result of a call of an operation table row: what the row's Result
+  value cell gives at the operands [STATE-3, OP-17], and a value of its own
+  where the cell gives none. -/
+  | handed (call : TableCall)
   deriving DecidableEq
 
 /-- What a write leaves at and below the place it writes [STATE-3]: a written
@@ -351,6 +399,12 @@ inductive Ver where
   the places takes the part there of the version's one input, the root's
   content after the call. -/
   | region (old before : String) (src : RangeSource) (row : RowRegion)
+  /-- What a call of an operation table row leaves in a window it is passed:
+  the version `old` with the window that the call's `k`-th reference operand
+  names, where `target` is its path, holding what the row's cells give there
+  after the call [STATE-3, OP-17]. Where they give nothing the version is
+  `old`, whose written places hold a value of their own. -/
+  | stored (old : String) (call : TableCall) (k : Nat) (target : TableTarget)
   /-- The new version under a condition, and the old one under the others
   [STATE-3]. -/
   | cond (c : Cond) (choice : Option TargetChoice) (chosen other : String)
@@ -433,6 +487,11 @@ structure StateSetting extends RelSetting where
   /-- The operation table row a function is the record of, where it is one
   [OP-17] (L5). -/
   rowOp : String → Option String := fun _ => none
+  /-- What an operation table row gives at its operands, a reference operand
+  being the window it names: each such window's content after the row, in
+  operand order, and the row's result; none where the cells give none
+  [OP-17] (L5). -/
+  rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
   component : String → List String
@@ -447,6 +506,64 @@ structure StateSetting extends RelSetting where
   contradictory with a set of relations, where one exists [DER-1] (L9).
   `TheorySup` states that it is that least integer. -/
   theorySup : List Rel → Term → Option Int
+  /-- The steps to the parts one step below a value of a type, each with the
+  type it leads to, in STATE-4's order: a struct's fields or the fields of an
+  enum's variants, as declared, then a `Box`'s content [TYPE-12] (L3). -/
+  partSteps : Ty → List (SStep × Ty)
+  /-- The most such steps below one another in a value of a type of the
+  program, with at most one of them into a payload (L3). -/
+  partDepth : Nat
+  /-- How many of the integers and measures of a joined value's type a join
+  bounds [STATE-4]. A fixture lowers it. -/
+  partCeiling : Nat := 512
+
+/-- The measures a type has, in the order of its Measures cell [TYPE-12]. -/
+def StateSetting.partMeasures (σ : StateSetting) (ty : σ.Ty) : List String :=
+  ["len", "cap", "head", "pages.len", "bytes"].filter (σ.hasMeasure ty)
+
+/-- Whether a step enters a payload. -/
+def SStep.isPayload : SStep → Bool
+  | .payload _ _ => true
+  | _ => false
+
+/-- The steps below a value of a type, none into a payload where one is
+entered above. -/
+def StateSetting.partsBelow (σ : StateSetting) (entered : Bool) (ty : σ.Ty) : List (SStep × σ.Ty) :=
+  (σ.partSteps ty).filter fun s => !(entered && s.1.isPayload)
+
+/-- How many integers and measures a type has along at most `depth` steps, an
+integer type itself. -/
+def StateSetting.partCount (σ : StateSetting) : Nat → Bool → σ.Ty → Nat
+  | 0, _, ty => if σ.isInteger ty then 1 else (σ.partMeasures ty).length
+  | depth + 1, entered, ty =>
+    if σ.isInteger ty then 1
+    else (σ.partsBelow entered ty).foldl (fun k s => k + σ.partCount depth (entered || s.1.isPayload) s.2)
+      (σ.partMeasures ty).length
+
+/-- How many integers and measures a joined value's type has before the first
+at or below a path, and a measure there, in STATE-4's order; none for a path
+no part has. -/
+def StateSetting.partPlace (σ : StateSetting) : Bool → σ.Ty → SPath → Option String → Option Nat
+  | _, _, [], none => some 0
+  | entered, ty, [], some m =>
+    ((σ.partMeasures ty).findIdx? (· == m)).map fun k =>
+      (σ.partsBelow entered ty).foldl
+        (fun k s => k + σ.partCount σ.partDepth (entered || s.1.isPayload) s.2) k
+  | entered, ty, s :: rest, m =>
+    let below := σ.partsBelow entered ty
+    (below.findIdx? (·.1 == s)).bind fun k => (below[k]?).bind fun at_ =>
+      (σ.partPlace (entered || s.isPayload) at_.2 rest m).map fun place =>
+        (below.take k).foldl (fun k s => k + σ.partCount σ.partDepth (entered || s.1.isPayload) s.2) place
+
+-- spec STATE-4 98713d0603ac465f
+/-- Whether a join bounds what a path, and a measure there, reads of a joined
+value of a type: each measure below a subscript, and of the integers and
+measures the type has along the paths of parts, in their order, the first
+`partCeiling`. For a path to a value that is no integer, the first of those
+below it. -/
+def StateSetting.boundsPart (σ : StateSetting) (ty : σ.Ty) (p : SPath) (m : Option String) : Bool :=
+  p.any (fun s => match s with | .index _ => true | _ => false) ||
+    (σ.partPlace false ty p m).any fun place => decide (place < σ.partCeiling)
 
 -- spec STATE-3 0aa549764f4f36aa
 /-- The places a call of an operation table row changes, of those its effect
@@ -461,7 +578,8 @@ A row not listed changes what it writes. `insert_at`, `remove_at` and
 below the index as before. A header's subscripts stand for any offset
 [STATE-5], so the elements below the index are among the places a header
 takes as changed either way, and a larger list only leaves more to a value of
-its own. -/
+its own. Only a header reads this list: the state after one call takes what
+the row gives each place from `rowStored`. -/
 def changedPlaces (op : String) (writes : List (String × RowRegion)) : List (String × RowRegion) :=
   match op with
   | "grow" | "grow_paged" =>

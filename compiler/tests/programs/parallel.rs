@@ -621,6 +621,37 @@ fn contexts_take_turns_appending_to_one_parked_file() {
     }
 }
 
+/// [EFF-2, PAR-1] a function forms a reference below one parameter's `Box`,
+/// replaces the whole owner through another parameter for the same place, and
+/// passes the reference on, in ordinary calls and in calls handed to other
+/// workers, to a callee that reads nothing through it. Reading a pointer to
+/// form that reference would read storage the replacement freed, which a run
+/// built for a sanitizer reports.
+#[test]
+fn a_reference_nothing_reads_through_is_formed_without_reading_freed_storage() {
+    let name = "unused_reference_handed_out.wf";
+    let plain = build_program(&compile_program(name));
+    let parallel = build_program(&compile_program_with_overlap(name));
+    for (program, workers) in [(&plain, None), (&parallel, Some("4"))] {
+        let output = program.run_with_settings(workers, &[]);
+        assert_eq!(output.status.code(), Some(0), "{workers:?}: {output:?}");
+    }
+}
+
+/// [EFF-2, PAR-1] the same for a reference that a self tail call, a branch, a
+/// loop, a loop in a loop and a guarded call pass on, each after the owner it
+/// was formed below is replaced through another parameter.
+#[test]
+fn an_unused_reference_is_passed_on_by_every_route_without_reading_freed_storage() {
+    let name = "unused_reference_routes.wf";
+    let plain = build_program(&compile_program(name));
+    let parallel = build_program(&compile_program_with_overlap(name));
+    for (program, workers) in [(&plain, None), (&parallel, Some("4"))] {
+        let output = program.run_with_settings(workers, &[]);
+        assert_eq!(output.status.code(), Some(0), "{workers:?}: {output:?}");
+    }
+}
+
 /// Runs one program on one driver and on four, `rounds` times each, and
 /// requires status 0, which each program gives only when every count it
 /// checks is the one every order of its atomic statements gives.
@@ -803,6 +834,14 @@ fn meta_commit_output(output: &Output) -> (u64, u64) {
 fn statements_on_different_keys_compute_together_and_meet_only_at_the_meta_commit() {
     let overlap = build_program(&compile_program("meta_commit_overlap.wf"));
     let held = build_program(&compile_program("meta_commit_held.wf"));
+    assert_overlap_until_the_meta_commit(&overlap, &held);
+}
+
+/// The criterion above, over the two programs of one rule set.
+pub(super) fn assert_overlap_until_the_meta_commit(
+    overlap: &super::support::CompiledProgram,
+    held: &super::support::CompiledProgram,
+) {
     let mut overlap_best = u64::MAX;
     let mut held_best = u64::MAX;
     let mut rounds = Vec::new();

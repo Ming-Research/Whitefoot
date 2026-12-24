@@ -43,51 +43,16 @@ variable {P : Type}
 
 /-! ## A release is defined -/
 
-/-- Handles end one by one where each object counts as many as the list
-names. -/
-theorem endHandlesOk (s : StrandId) :
-    ∀ (os : List ObjId) (m : Machine P), (∀ o, os.count o ≤ m.outstanding o) →
-      ∃ n pend, endHandles m s os = .ok (n, pend)
-  | [], m, _ => ⟨m, [], rfl⟩
-  | o :: os, m, bound => by
-    have here := bound o
-    rw [List.count_cons_self] at here
-    obtain ⟨ob, ho, pos⟩ : ∃ ob, m.obj? o = some ob ∧ ob.handles ≠ 0 := by
-      unfold Machine.outstanding at here
-      cases ho : m.obj? o with
-      | none =>
-        rw [ho] at here
-        simp at here
-      | some ob =>
-        rw [ho] at here
-        simp only [Option.map_some, Option.getD_some] at here
-        exact ⟨ob, rfl, by omega⟩
-    obtain ⟨m₁, p₁, first⟩ : ∃ m₁ p₁, endHandle m s o none = .ok (m₁, p₁) := by
-      have more : (ob.handles == 0) = false := beq_eq_false_iff_ne.mpr pos
-      simp only [endHandle, ho, more, Bool.false_eq_true, ↓reduceIte]
-      split <;> exact ⟨_, _, rfl⟩
-    have balance := (HandleCount.one_end first).balance
-    obtain ⟨n, p₂, rest⟩ := endHandlesOk s os m₁ fun x => by
-      have b := bound x
-      have e := balance x
-      rw [show o :: os = [o] ++ os from rfl, List.count_append] at b
-      omega
-    exact ⟨n, p₁ ++ p₂, by simp only [endHandles, first, rest]⟩
-
 /-- A release's walk names no object more often than the object counts
 handles: the walk visits the value's own handles, which the store holds. -/
 theorem walkBound {m : Machine P} {p : Place} {walk : Owned → List ObjId} {v : Owned} {store : Store}
     (unique : HandleCount.Unique m.store) (live : StoredHandlesLive m) (counted : HandlesCountedIn m)
     (get : m.store.get? p = some (.owned v)) (put : m.store.put p none = some store)
     (perm : (walk v).Perm v.handles) (o : ObjId) : (walk v).count o ≤ m.outstanding o := by
-  rw [perm.count_eq]
+  have held := HandleCount.walk_count unique get put perm o
+  rw [perm.count_eq] at held ⊢
   by_cases mem : o ∈ v.handles
-  · have held : v.handles.count o ≤ (storeHandles m.store).count o := by
-      have c := HandleCount.put_count unique put o
-      rw [get] at c
-      change (storeHandles store).count o + v.handles.count o = (storeHandles m.store).count o + 0 at c
-      omega
-    obtain ⟨w, stored, has⟩ := Store.handleAtRoot get (show o ∈ Held.handleList (.owned v) from mem)
+  · obtain ⟨w, stored, has⟩ := Store.handleAtRoot get (show o ∈ Held.handleList (.owned v) from mem)
     obtain ⟨ob, ho, alive⟩ := live _ stored o has
     have total := counted o ob ho alive
     have e : m.outstanding o = ob.handles := by
@@ -100,24 +65,6 @@ theorem walkBound {m : Machine P} {p : Place} {walk : Owned → List ObjId} {v :
     omega
   · rw [List.count_eq_zero_of_not_mem mem]
     exact Nat.zero_le _
-
-/-- A release whose place holds a value and can be cleared is defined where
-its walk's handles are counted. -/
-theorem releaseRuns {m : Machine P} {st : Strand P} {p : Place} {walk : Owned → List ObjId} {held : Held}
-    {store : Store} (get : m.store.get? p = some held) (put : m.store.put p none = some store)
-    (count : ∀ v, held = .owned v → ∀ o, (walk v).count o ≤ m.outstanding o) :
-    ∃ n e, pendingStep m st (.release p walk) = .next n e := by
-  obtain ⟨m', pend, rel⟩ : ∃ m' pend, release walk m st.id p = .ok (m', pend) := by
-    simp only [release, get, put]
-    cases held with
-    | ref r => exact ⟨_, _, rfl⟩
-    | range r q => exact ⟨_, _, rfl⟩
-    | owned v =>
-      refine endHandlesOk st.id _ _ fun o => Nat.le_trans (count v rfl o) (Nat.le_of_eq ?_)
-      unfold Machine.outstanding
-      split <;> simp only [ReplayOwed.emit_obj] <;> rfl
-  simp only [pendingStep, rel]
-  exact ⟨_, _, rfl⟩
 
 /-- An end of life that gives the state to no close is defined where the
 object lives and its creation gave a walk. -/
@@ -552,7 +499,7 @@ theorem actualRelease (facts : MemberFacts c env J V den T m) (mem : st ∈ m.st
   unfold MemberResources at r
   rw [owes] at r
   obtain ⟨handles, perm, _⟩ := r
-  refine releaseRuns get put fun v eq o => ?_
+  refine HandleCount.releaseRuns get put fun v eq o => ?_
   subst eq
   exact walkBound (Reachability.reached facts.reached).1.1 handles
     (facts.faithful.counted m ⟨facts.reached, .refl _⟩) get put (perm v get) o
