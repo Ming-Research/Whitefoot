@@ -32,7 +32,6 @@ use super::with_semantics;
 mod endless;
 mod enumerated;
 mod key_sets;
-mod probe;
 mod rebound;
 mod resting;
 mod shared;

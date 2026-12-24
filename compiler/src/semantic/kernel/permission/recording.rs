@@ -214,7 +214,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             .obligations
             .iter()
             .any(|record| obligations::kind(function, record) == RecordKind::HeaderInvariant);
-    let sourced = (judged_alone || super::probe::asked().is_some()).then(|| Sourced {
+    let sourced = judged_alone.then(|| Sourced {
         contracts: inputs.contracts.clone(),
         names: Names::of(function, form, inputs),
     });

@@ -38,8 +38,6 @@ pub(crate) mod coverage;
 pub(crate) mod judge;
 pub(crate) mod members;
 #[cfg(test)]
-mod probe;
-#[cfg(test)]
 pub(crate) mod recording;
 pub(crate) mod report;
 

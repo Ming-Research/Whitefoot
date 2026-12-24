@@ -51,7 +51,7 @@ pub(super) struct Loop {
 /// One iteration of each of a set of loops, judged alone.
 pub(super) struct Iteration<'f> {
     pub(super) state: State<'f>,
-    pub(super) sources: Sources,
+    sources: Sources,
     /// The invariants of loops inside them that the iterations do not derive
     /// themselves, by the node each is written at: no facts of the state.
     withheld: Vec<NodePath>,
