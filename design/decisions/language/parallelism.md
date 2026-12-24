@@ -19,6 +19,10 @@ Overlapped layers that lie in one another rest on no fact an earlier member of a
 - rejected: an agent proposed that an outer certificate never use a fact of a layer inside it; the owner rejected it, because it refuses programs that are correct in source order.
 - replaced: Denying a loop whose invariant separates two overlapped statements of its body was on main; the owner changed it, because the outer loop would then not run in parallel, and the inner work would be handed out again in each of its iterations.
 
+### decision a-reference-variable-is-a-root-in-overlap
+In the draft's overlap judgment a reference variable is a root of its own: rebinding it writes it, and every use of its name reads it.
+- rejected: an agent proposed counting no access and adding a condition on two members that rebind and use one variable; the overseer rejected it for the owner, because it adds a second kind of conflict to judge, and a loop with `apart` would pass the check and not run in parallel.
+
 ### decision statements-read-their-references-key-sets
 A statement that forms or names a reference reads each key set the reference depends on, in the overlap judgment of statements and of loop iterations.
 - rejected: an agent proposed copying a set's keys when a reference is formed, so that its uses never read the set; the owner rejected it, because every such reference would allocate and copy all keys, in programs that run nothing in parallel too.
