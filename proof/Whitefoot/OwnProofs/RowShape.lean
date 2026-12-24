@@ -45,6 +45,27 @@ theorem Whole.occupied {u : Store} {T t : Ty} {Z q : Place} (h : Whole d u T Z) 
     (filled : slotFilled d.R.tc u (RowKept.startTy d) q = true) : ∃ w, u.get? q = some (.owned w) :=
   fit_value (project (RowEditAccess.lawful d) h.1 (h.address cov tq) tq cov (ancestors ex) (.inr filled))
 
+/-- A descriptor word under a whole place fits the word's type where the places
+above it hold values. -/
+theorem Whole.word {u : Store} {T S : Ty} {Z q : Place} {i : Nat} (h : Whole d u T Z)
+    (st : RowEdit.storageAt d.R.tc u (RowKept.startTy d) q = some S) (hi : i < Layout.slots)
+    (cov : Z.covers (q.below [i]) = true) (ex : u.placeExists (q.below [i]) = true) :
+    holdsFitExcept d.R.tc u d.R.tc.word (q.below [i]) [] = true := by
+  rcases h.over_word st hi cov with cq | ⟨rfl, rfl⟩
+  · have tq := (RowEdit.storage_facts st).1
+    have up : ∀ n, n ≤ q.path.length → u.holds ⟨q.root, q.path.take n⟩ = true := by
+      intro n le
+      have held := ancestors ex n (by
+        simp only [Place.below, List.length_append, List.length_singleton]
+        omega)
+      have cut : (q.below [i]).path.take n = q.path.take n := List.take_append_of_le_length le
+      rw [cut] at held
+      exact held
+    have here : u.holds q = true := by simpa using up q.path.length (Nat.le_refl _)
+    exact word_fit (RowEditAccess.lawful d) st hi (project (RowEditAccess.lawful d) h.1 (h.address cq tq) tq cq
+      (fun n lt => up n (Nat.le_of_lt lt)) (.inl here))
+  · exact h.1
+
 /-- A place a valid reference selects at the boundary holds a value or is a
 filled slot. -/
 theorem Here.target_occupied (H : Here d pre e post s prior) {g : Holder Ty}
@@ -111,7 +132,7 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
   obtain ⟨_, _, _, operand⟩ := x.positions.2 _ _ _ ev
   obtain ⟨sel, _, mem, fresh, _⟩ := operand p hp
   obtain ⟨T0, hT0⟩ := root_typed ty
-  obtain ⟨T, Z, cov, whole, near, live⟩ := H.cover_near restricts refs ev hp ready noPart noState locs hT0
+  obtain ⟨T, Z, cov, whole, near, live, _⟩ := H.cover_near restricts refs ev hp ready noPart noState locs hT0
   have sameRoot : x.access.place.root = Z.root := (ov_covers_iff.mp cov).1
   have here : RootLive d a.live x.access.place.root := by rw [sameRoot]; exact live
   have exist : x.before.placeExists x.access.place = true := advance_exists x.advance
@@ -125,12 +146,10 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
       -- the selected place itself held a value of its type at the boundary
       obtain ⟨t1, x1, _, hx1, ty1, _⟩ := H.holder gm valid
       obtain rfl : x0 = x1 := Option.some.inj (hx0.symm.trans hx1)
-      obtain ⟨v, _, addr⟩ := RowFormedStep.typed_places ty1
+      obtain ⟨v, _, addr⟩ := RowFormedStep.placed_places ty1
       have addrS := addr _ m
       rw [H.before.types] at addrS
-      have value : ∃ w, s.get? x.access.place = some (.owned w) := by
-        rcases H.target_occupied gm valid hx0 m with h | filled
-        · exact h
+      have there : s.placeExists x.access.place = true := by
         obtain ⟨w, chosen, _⟩ := H.selected g gm valid
         have root := hx0
         rw [chosen.root] at root
@@ -138,11 +157,21 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
           Option.some.inj (chosen.places.symm.trans (RowFormedStep.held_parts root).1)
         have there := chosen.existsAt
         rw [targets] at there
-        exact whole.occupied cov addrS (List.all_eq_true.mp there _ m) filled
-      obtain ⟨w, hw⟩ := value
-      obtain ⟨o, k, eq, fit⟩ := whole.below cov addrS hw
-      obtain rfl := Held.owned.inj eq
-      have kept := keep v x.access.place (.held gm valid hg hx0 m) here ⟨FitEdit.fit_of_get hw fit, .inl addrS⟩
+        exact List.all_eq_true.mp there _ m
+      have fit : holdsFitExcept d.R.tc s v x.access.place [] = true := by
+        rcases addrS with part | ⟨eq, word⟩
+        · have value : ∃ w, s.get? x.access.place = some (.owned w) := by
+            rcases H.target_occupied gm valid hx0 m with h | filled
+            · exact h
+            exact whole.occupied cov part there filled
+          obtain ⟨w, hw⟩ := value
+          obtain ⟨o, k, eq, fit⟩ := whole.below cov part hw
+          obtain rfl := Held.owned.inj eq
+          exact FitEdit.fit_of_get hw fit
+        · obtain ⟨z, i, S, at', hi, st⟩ := wordPos_iff.mp word
+          rw [eq, at']
+          exact whole.word st hi (by rw [← at']; exact cov) (by rw [← at']; exact there)
+      have kept := keep v x.access.place (.held gm valid hg hx0 m) here ⟨fit, addrS⟩
       obtain ⟨w', _, hw', _⟩ := kept.value
       exact .inl ⟨w', hw'⟩
     | none =>
@@ -179,7 +208,7 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
           obtain ⟨w, hw⟩ := fit_value fit
           exact .inl ⟨w, (RowTail.get_congr same).trans hw⟩
         · have kept := keep t1 x.access.place (.entry (List.mem_append_left _ hole)) here
-            ⟨fit, .inr ⟨typed, fun c hc => constant ⟨c, hc⟩⟩⟩
+            ⟨fit, placeAt_of_typed (fun c hc => constant ⟨c, hc⟩) typed⟩
           obtain ⟨w, _, hw, _⟩ := kept.value
           exact .inl ⟨w, hw⟩
       · right
@@ -239,7 +268,7 @@ theorem Here.place_ty (H : Here d pre e post s prior) {x : RowAccess d.toRowRun}
   obtain ⟨_, _, _, _, edit⟩ := operand p hp
   rw [types_at H.before.noBegin x] at edit
   cases ty : d.b.placeTy d.R.tc p with
-  | some t => exact ⟨t, rfl, edit_address edit nm ty⟩
+  | some t => exact ⟨t, rfl, edit_address edit (by rw [write]; decide) nm ty⟩
   | none =>
     exfalso
     have ty' : d.context.body.placeTy d.context.tc p = none := ty
@@ -592,11 +621,7 @@ theorem Whole.put_below {s u : Store} {T : Ty} {Z W : Place} {l : Path} {x : Opt
     rw [c1] at c
     cases c
   refine ⟨FitEdit.fit_of_same (StateProof.get?_put_apart put (by simp [Place.overlaps, c1, c2])) h.1, ?_⟩
-  rcases h.2 with ty | ⟨ty, nc⟩
-  · left
-    rw [RowEdit.addressTy_put put safe]
-    exact ty
-  · exact .inr ⟨RowKept.Edit.typed (.inr ⟨_, put⟩) (RowKept.protect safe) ty, nc⟩
+  exact h.2.put put safe
 
 /-- The part an end take consumes is of the window type its place has, and is
 the slot of the last element. -/
@@ -829,7 +854,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     exact ready
   have locs := H.locs_at H.mid ready noState
   obtain ⟨T0, hT0⟩ := root_typed tq
-  obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at H.mid bef1 ev1 rfl readyW
+  obtain ⟨T, Z, cov, whole, _, near⟩ := H.cover_at H.mid bef1 ev1 rfl readyW
     (by simpa [namesPart, RPlace.extend] using noPart) (fun z hz => noState z hz) (fun l hl => by
       obtain ⟨l0, hl0, rfl⟩ := List.mem_map.mp hl
       rw [holder]
@@ -840,7 +865,13 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
         exact live
       · exact .inr ⟨none, rfl⟩) (T0 := T0) (by rw [place1]; exact hT0)
   rw [place1] at cov hv1 found1
-  have cq := whole.over_word storage (by decide) cov
+  have cq : Z.covers q = true := by
+    rcases near q Layout.len (by simp [RPlace.extend]) place1 with cq | hole
+    · exact cq
+    rcases whole.over_word storage (by decide) cov with cq | ⟨eq, _⟩
+    · exact cq
+    · rw [eq] at hole
+      exact (EntryOccupancy.no_take d (by simp) hole H.split H.cut k window).elim
   obtain ⟨vw, _, hvw, _⟩ := whole.value
   have owned : ∃ w, v1 = .owned w := by
     obtain ⟨hr, ⟨l, hl⟩⟩ := ov_covers_iff.mp cov
@@ -917,7 +948,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     have stored := value_leaves (found4.trans hve) val
     have elemTy : d.context.body.placeTy d.context.tc (p.extend [.part t .last]) = some tx :=
       OccupiedSlots.append_type ty elemT
-    have addr := edit_address edit4 (by simp [RPlace.extend]) elemTy
+    have addr := edit_address edit4 (by rw [k4]; decide) (by simp [RPlace.extend]) elemTy
     have cz : Z.covers x4.access.place = true := by
       rw [place4]
       exact ov_covers_trans cq (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)

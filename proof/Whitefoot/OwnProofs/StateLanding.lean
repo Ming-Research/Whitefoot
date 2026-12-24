@@ -1722,7 +1722,7 @@ theorem transfer_has {k : Nat} {rb : List String} {o a : AState Ty}
   rw [Holder.atHeader_invalid] at good
   have stable : ∀ (t : Nat × String) (x : String),
       Joins.StableAt t (fun l : Loc Ty => l.root = .state x) := by
-    intro t x loc path ok prefixRoot _
+    intro t x loc path _ ok prefixRoot _ _
     show path.root = .state x
     rw [prefixRoot, Joins.known_root]
     exact ok

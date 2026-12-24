@@ -1287,13 +1287,24 @@ of the argument, including those of parameters the row does not reach. -/
 private theorem typed_copy (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : Held}
     (hh : d.m.store.root? (.binding d.act (tempName "arg" i)) = some h) {y : String}
     (hy : d.store.root? (.binding d.act y) = some h) :
-    bindingTyped d.c.tc d.store d.rt d.act t y = true := by
+    argTyped d.c.tc d.store d.rt d.c.body d.act x t y = true := by
   have hb := d.before
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at hb
   have old := List.all_eq_true.mp hb.1.2.1.2.1 i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
   rw [hi] at old
   have typed := (Bool.and_eq_true_iff.mp old).2
   have outside := (d.argument_outside hh).1
+  unfold argTyped at typed ⊢
+  rcases Bool.or_eq_true_iff.mp typed with typed | word
+  rotate_left
+  · obtain ⟨free, word⟩ := Bool.and_eq_true_iff.mp word
+    refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨free, ?_⟩))
+    rw [bindingWord_moved hh hy]
+    · exact word
+    rintro p ks rfl
+    have ho : outsideAct d.act p = true := by simpa [Held.targets] using outside
+    exact ⟨rfl, by simp only [Store.get?_root, d.toTransferRow.outside_root ho]⟩
+  refine Bool.or_eq_true_iff.mpr (.inl ?_)
   unfold bindingTyped at typed ⊢
   rw [hh] at typed
   rw [hy]
@@ -1324,15 +1335,16 @@ private theorem typed : refsTyped d.c.tc d.store d.rt d.c.body d.act (entryState
     | ref =>
       obtain ⟨_, hh, _, he, _⟩ := d.toTransferRow.reference hi
       exact Bool.and_eq_true_iff.mpr ⟨Bool.or_eq_true_iff.mpr (.inr (d.typed_copy hi hh he)),
-        by simp [bindingTyped, d.toTransferRow.cleared lt]⟩
+        by simp [argTyped, bindingTyped, d.toTransferRow.cleared lt]⟩
   · intro holder hm
-    obtain ⟨_, hp, _⟩ := entry_holder _ _ hm
+    obtain ⟨_, hp, targets⟩ := entry_holder _ _ hm
     obtain ⟨decl, j, _, hj⟩ := d.toTransferRow.param hp
     obtain ⟨_, hh, hy, _, _⟩ := d.toTransferRow.reference hj
     apply Bool.or_eq_true_iff.mpr
     right
-    rw [holderTyped, decl]
-    exact d.typed_copy hj hh hy
+    have copied := d.typed_copy hj hh hy
+    rw [holderTyped, decl, targets]
+    simpa [argTyped, Loc.mayWord, Loc.throughMeasure, Loc.known] using copied
 
 /-- A read of a target outside this activation still finds the same
 owned value. Existence also requires the root fact of the reached store. -/

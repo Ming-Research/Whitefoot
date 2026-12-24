@@ -273,14 +273,26 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
     (hs : rootSel d.m.store d.f.act (.refParam p) = some sel) {v : Ty}
     (hv : RowFormedStep.placeTy d.R.tc tp sel = some v) {l : Place} (hl : l ∈ sel.places)
     (fit : holdsFitExcept d.R.tc s v l [] = true) (nc : ∀ c, l.root ≠ .constant c) : Whole d s v l := by
-  refine ⟨fit, .inr ⟨?_, nc⟩⟩
+  refine ⟨fit, placeAt_of_typed nc ?_⟩
   obtain ⟨ks, saved⟩ := rootSel_param hs
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
   have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
   simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
   have bt := ok.1
-  have start : typedAt d.R.tc d.m.store (RowKept.startTy d) v l = true := by
+  have start : placeTyped d.R.tc d.m.store (RowKept.startTy d) v l = true := by
+    rcases Bool.or_eq_true_iff.mp bt with bt | word
+    case inr =>
+      obtain ⟨q, _, held, word⟩ := bindingWord_iff.mp (Bool.and_eq_true_iff.mp word).2
+      rw [saved] at held
+      cases sel with
+      | one z =>
+        obtain rfl : l = z := List.mem_singleton.mp hl
+        obtain rfl : tp = v := Option.some.inj hv
+        cases held
+        exact placeTyped_of_word word
+      | elems => cases held
+    refine placeTyped_of_typed ?_
     cases sel with
     | one q =>
       obtain rfl : l = q := List.mem_singleton.mp hl
@@ -303,11 +315,11 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
     | one q => simpa [Held.targets, Sel.places] using hl
     | elems b es => simpa [Held.targets, Sel.places] using hl
   refine d.toRowRun.boundary_invariant
-    (Q := fun u => typedAt d.R.tc u (RowKept.startTy d) v l = true) start (fun x before => ?_) H.cut
+    (Q := fun u => placeTyped d.R.tc u (RowKept.startTy d) v l = true) start (fun x before => ?_) H.cut
   rcases RowKept.edit_of_advance x.advance with eq | ⟨wr, edit, nc'⟩
   · rw [← eq]
     exact before
-  · exact edit.typed (EntriesTyped.protected_write d row saved (target _ saved) start x wr nc') before
+  · exact edit.place (EntriesTyped.protected_write d row saved (target _ saved) start x wr nc') before
 
 /-- The key sets the reference parameters were passed with stay held from one
 boundary of the row to another: no access of the row writes over one

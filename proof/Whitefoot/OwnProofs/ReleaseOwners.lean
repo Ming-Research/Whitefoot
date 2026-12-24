@@ -532,7 +532,7 @@ private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
       have hp := List.all_eq_true.mp ht x hl
       simp only [hd] at hp
       have law : LawfulCells R.tc := by
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hlaw⟩ := hr.1
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlaw⟩ := hr.1
         exact hlaw
       exact (Bool.false_ne_true ((primitive_quiet law hp hfit).symm.trans hw)).elim
     · rw [noArgs i hi] at hv
@@ -583,6 +583,27 @@ private theorem typed_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Na
         | some => rfl
         | none => simp [hf, hp, hb, hd] at ht
 
+omit [DecidableEq Ty] in
+private theorem rooted_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {frames : List (Frame P)} {t : Ty} {r : Root} (hn : namesFormed prog = true)
+    (ht : stackRootTy prog nodeOf frames store r = some t) : Ordinary r := by
+  intro act x hx
+  rw [hx] at ht
+  simp only [stackRootTy] at ht
+  cases hf : frames.find? (·.act == act) with
+  | none => simp [hf] at ht
+  | some g =>
+    cases hp : nodeOf g.point with
+    | none => simp [hf, hp] at ht
+    | some idx =>
+      cases hb : prog[idx.1]? with
+      | none => simp [hf, hp, hb] at ht
+      | some body =>
+        apply ordinary_decl hn (List.mem_of_getElem? hb)
+        cases hd : body.decl? x with
+        | some => rfl
+        | none => simp [hf, hp, hb, hd] at ht
+
 private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
@@ -601,11 +622,16 @@ private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Na
     | ref p =>
       have eq : q = p := by simpa [he, Held.targets] using hq
       subst q
-      simp only [hi, hx, Bool.not_true, Bool.false_or, bindingTyped, he] at hty
-      exact typed_ordinary hn (Bool.and_eq_true_iff.mp hty).1
+      simp only [hi, hx, Bool.not_true, Bool.false_or, argTyped, bindingTyped, bindingWord, he] at hty
+      rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp hty).1 with part | word
+      · exact typed_ordinary hn part
+      · obtain ⟨z, i, T, _, eq, _, _, root, _⟩ := wordTyped_iff.mp (Bool.and_eq_true_iff.mp word).2
+        rw [eq]
+        exact rooted_ordinary hn root
     | range base es =>
       have mem : q ∈ es := by simpa [he, Held.targets] using hq
-      simp only [hi, hx, Bool.not_true, Bool.false_or, bindingTyped, he] at hty
+      simp only [hi, hx, Bool.not_true, Bool.false_or, argTyped, bindingTyped, bindingWord, he, Bool.and_false,
+        Bool.or_false] at hty
       have held := (Bool.and_eq_true_iff.mp hty).1
       cases hel : tc.elem t with
       | none => simp [hel] at held
@@ -628,7 +654,7 @@ private theorem selected_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat
   have hsel : ∃ q ∈ selPlaces tc val w act l.known, q.covers p = true := by
     cases l with
     | path path => exact ⟨p, List.contains_iff_mem.mp hc, ov_covers_refl p⟩
-    | cover anchor _ _ => exact List.any_eq_true.mp hc
+    | cover anchor _ _ _ => exact List.any_eq_true.mp hc
   obtain ⟨q, hq, hqp⟩ := hsel
   unfold underRow at hu
   obtain ⟨hd, hr⟩ := Bool.and_eq_true_iff.mp hu

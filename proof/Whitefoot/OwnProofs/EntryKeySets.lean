@@ -1191,7 +1191,7 @@ theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by
   simp only [List.length_append, List.length_cons] at len
   exact RowFormedStep.rowFormedStep C P Ty d pre e post s prior events cut B.shaped
     (entry_keys d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) cut)
-    (B.fits (EntryKeys.entryKeySetsHeld d.toRowContext) events cut) x (by omega) (by omega)
+    (B.fits (EntryKeys.entryKeySetsHeld d.toRowContext) events cut) B.occupied x (by omega) (by omega)
 
 /-- The last binding of a surviving reference gives its selection. -/
 theorem rowLastBinding : RowLastBinding :=

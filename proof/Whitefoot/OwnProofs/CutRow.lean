@@ -339,7 +339,13 @@ theorem found_clean {s : Store} (clean : Clean d s) {a : Access} {sa : SAccess T
           split at edit
           · split at edit
             · exact .inr ⟨_, ‹_›⟩
-            · exact .inl edit
+            · obtain ⟨t, decl, placed⟩ := any_witness edit
+              rcases selectionPlaced_one.mp placed with addr | ⟨_, word⟩
+              · refine .inl ?_
+                rw [decl]
+                exact beq_iff_eq.mpr addr
+              · rw [eq] at word
+                simp [RowEdit.wordPos] at word
           · split at edit
             · exact .inr ⟨_, ‹_›⟩
             · exact .inl edit
