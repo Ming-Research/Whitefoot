@@ -182,7 +182,7 @@ a constant or a literal. Each read is a read by the argument at that parameter's
 Its postconditions count beside its requirements: a caller by name compares
 both, and a call through a function parameter or a member compares the
 formal's row and footprint, which name every place an actual's requirements
-and postconditions read (`unnamedRead`). -/
+and postconditions read [FN-4] (`Generics.lean`, `refines`). -/
 def selfFootprint [ContractReads K] (self : Boundary T K) : List CallEffect :=
   footprint self (selfArgs self)
 
@@ -192,22 +192,6 @@ of `self`'s row, and the reads of its own contract (`selfFootprint`). -/
 def comparedCovers [ContractReads K] (self : Boundary T K) : List (Bool × CodePath) :=
   self.row.map (fun e => (e.cat == .writes, ({ root := .refParam e.root, steps := e.steps } : CodePath))) ++
     (selfFootprint self).map fun f => (false, f.access.path)
-
--- spec FN-4 2389ce372b6a0904
--- spec FN-4 2f34d01b63cdf350
-/-- FN-4's condition 4: a place the requirements or postconditions of the
-function `actual` read through a reference parameter that lies at or below no
-path the row or the contract of `formal` names at the parameter of the same
-ordinal (`comparedCovers`), or `none` where there is no such place. The
-actual's reads are its `footprint` at the formal's own parameters, so both
-sides are spelled by the formal's names. `Generics.refines` judges the other
-three conditions; it sees a clause as written tokens, before the places its
-paths read are resolved, and this judgment needs those places. A read past a
-position its caller cannot name ends above that position (`keepOrWiden`), and
-only a path of the formal at or above that end covers it. -/
-def unnamedRead [ContractReads K] (formal actual : Boundary T K) : Option CodePath :=
-  ((footprint actual (selfArgs formal)).map (·.access.path)).find? fun p =>
-    !(comparedCovers formal).any fun (_, c) => c.root == p.root && c.steps.isPrefixOf p.steps
 
 /-- Whether a path `c` of a function's code covers a resolved place at the
 point: its resolution is at most as long, and OWN-7's judgment, with the

@@ -107,6 +107,7 @@ import Whitefoot.RelSetting
 import Whitefoot.Relation
 import Whitefoot.RelMeaning
 import Whitefoot.Contract
+import Whitefoot.ContractPlaces
 import Whitefoot.RelStatements
 import Whitefoot.RelReads
 import Whitefoot.RelProofs

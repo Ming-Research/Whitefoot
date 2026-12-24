@@ -117,7 +117,8 @@ places at different reference parameters are apart when each lies under a
 path every caller compared across the two arguments, an entry of the row or
 a read of the function's own contract (`selfFootprint`; its postconditions
 count, since a call through a function parameter compares the formal's row
-and contract, which name every place an actual's contract reads [FN-4]), and
+and contract, which name every place an actual's contract reads, as part L3's
+`refines` judges [FN-4]), and
 at least one is
 under a `writes` entry; a place under a `writes` entry is apart from a named
 constant, since no call passes a constant to a written parameter (CONST-2).

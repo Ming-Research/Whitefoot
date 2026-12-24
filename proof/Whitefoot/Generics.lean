@@ -1,4 +1,5 @@
 import Whitefoot.BindingKeys
+import Whitefoot.ContractPlaces
 import Whitefoot.Typing
 import Whitefoot.Equality
 
@@ -735,17 +736,21 @@ def rowByPosition (ps : List Param) (row : List STok) : List STok :=
 -- spec FN-4 967533470823d0be
 -- spec FN-4 9c20f2bcadc8d83c
 -- spec FN-4 26bb17d38e573148
+-- spec FN-4 2389ce372b6a0904
 -- spec FN-4 90e04c07dc818407
+-- spec FN-4 2f34d01b63cdf350
 -- spec FN-4 ea022a642d0b1896
 /-- FN-4: an actual against its instantiated formal. Parameter and result
 counts, modes and exact types agree in order, binder spellings taking no
 part (condition 1); the actual's declared row is a subset of the formal's
 after normalization (condition 2); an actual that waits needs a formal that
-waits (condition 3). Condition 4, on the places the contract of the actual
-reads, is `unnamedRead` over the resolved boundaries. -/
+waits (condition 3); and each place the actual's requirements and
+postconditions read lies at or below a path that the formal's row or contract
+names at the parameter of the same position (condition 4), the formal's paths
+being `named` and the actual's reads `reads`. -/
 def refines (l3 : L3Params) (site : Site) (what : String)
-    (formal actual : List MT × List MT) (formalRow actualRow : List STok) (formalWaits actualWaits : Bool) :
-    Option Rejection :=
+    (formal actual : List MT × List MT) (formalRow actualRow : List STok) (formalWaits actualWaits : Bool)
+    (named reads : List Modules.NamedPlace) : Option Rejection :=
   let pairs (a b : List MT) : Option Nat :=
     if a.length != b.length then some (min a.length b.length)
     else ((indexed (a.zip b)).find? fun (_, x, y) => !x.agrees y).map (·.1)
@@ -757,16 +762,23 @@ def refines (l3 : L3Params) (site : Site) (what : String)
     | none =>
       if !l3.rowSubset actualRow formalRow then some (condRej "FN-4" 2 site [what, "row"])
       else if actualWaits && !formalWaits then some (condRej "FN-4" 3 site [what, "waits"])
-      else none
+      else match reads.find? fun r => !named.any (·.covers r) with
+        | some r => some (condRej "FN-4" 4 site [what, r.text])
+        | none => none
 
 structure InstantiatedSignature where
   types : List MT × List MT
   row : List STok
   waits : Bool
+  /-- The paths its row names. -/
+  paths : List Modules.NamedPlace
+  /-- The places its requirements and postconditions read [EFF-5]. -/
+  reads : List Modules.NamedPlace
 
 def instantiateSignature (sc : NameScope) (ps rs : List Param) (row : List STok)
-    (waits : Bool) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : InstantiatedSignature :=
-  ⟨sigMTs sc ps rs ts cs fs, rowByPosition ps row, waits⟩
+    (waits : Bool) (clauses : List Modules.Clause) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : InstantiatedSignature :=
+  ⟨sigMTs sc ps rs ts cs fs, rowByPosition ps row, waits, Modules.rowPlaces ps row,
+    Modules.contractPlaces ps (Modules.genericBinders sc.d.header.generics) clauses⟩
 
 /-- A generated formal's types are written in its interface. Substitute
 the introduction's binders, then the enclosing declaration's arguments. An
@@ -786,7 +798,7 @@ def fnFormalSignature (sc : NameScope) (position : Nat) (args : List XArg) :
       isc.d.members.map fun m => (isc, some m.sig, σ, ρ, [])
     | none => []
   let (src, some sig, σ, ρ, φ) ← slots[position]? | none
-  return instantiateSignature src sig.params sig.results sig.row sig.waits σ ρ φ
+  return instantiateSignature src sig.params sig.results sig.row sig.waits sig.clauses σ ρ φ
 
 /-- A forwarded actual keeps its function parameter's signature or the
 selected declaration and the arguments read in the binding. A prelude
@@ -796,12 +808,12 @@ def actualSignature (sc : NameScope) : XArg → Option InstantiatedSignature
   | .entry (.decl m n) args _ => do
     let (f, d) ← (Modules.inventory sc.p m).find? fun (_, d) => d.name == n && d.kind == .func
     let src := NameScope.of sc.pr sc.l3 sc.p m f d
-    return instantiateSignature src d.header.params d.header.results d.header.row d.header.waits
+    return instantiateSignature src d.header.params d.header.results d.header.row d.header.waits d.header.clauses
       (XArg.types args) (XArg.consts args) (XArg.fns args)
   | .entry (.prel n) args _ => do
     let f ← Prelude.function? n
     let sig := f.header
-    return instantiateSignature f.scope sig.params sig.results sig.row sig.waits
+    return instantiateSignature f.scope sig.params sig.results sig.row sig.waits sig.clauses
       (XArg.types args) (XArg.consts args) (XArg.fns args)
   | _ => none
 
@@ -809,6 +821,7 @@ def refineActual (sc : NameScope) (site : Site) (name : String)
     (formal : InstantiatedSignature) (actual : XArg) : Option Rejection := do
   let actual ← actualSignature sc actual
   refines sc.l3 site name formal.types actual.types formal.row actual.row formal.waits actual.waits
+    (formal.paths ++ formal.reads) actual.reads
 
 -- spec FN-4 3647217b8e342a30
 -- spec FN-4 c8e3557cf70cc29b
@@ -829,7 +842,7 @@ def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
           let mem ← i.members.find? (·.name == e.member)
           let [actual] ← (resolveFns sc none e.site [entryItem e]).run' [] | none
           let sig := mem.sig
-          let formal := instantiateSignature isc sig.params sig.results sig.row sig.waits (XArg.types app)
+          let formal := instantiateSignature isc sig.params sig.results sig.row sig.waits sig.clauses (XArg.types app)
             (XArg.consts app) (XArg.fns app)
           (refineActual sc e.site e.member formal actual).map fun r => (Modules.Stage.semantic, r)
       | _, _ => []

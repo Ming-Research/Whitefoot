@@ -29,11 +29,26 @@ enum Position {
 
 #[derive(Clone, Debug, PartialEq)]
 enum NamedStep {
-    /// A field, content, payload, window part or measure.
+    /// A field, content, payload, window part, or the descriptor word a
+    /// measure reads [MSR-2] (`NamedStep::below`).
     Below(CheckedEffectStep),
     Index(Position),
     Page(Position),
     Range(Position, Position),
+}
+
+impl NamedStep {
+    /// `step`, which selects at no position. A measure is named by its
+    /// supporting word, as a row names it [EFF-1]: a page count reads the
+    /// length.
+    fn below(step: CheckedEffectStep) -> Self {
+        Self::Below(match step {
+            CheckedEffectStep::Measure(measure) => {
+                CheckedEffectStep::Measure(measure.support_word())
+            }
+            step => step,
+        })
+    }
 }
 
 /// One path a boundary names.
@@ -668,7 +683,7 @@ fn captured_constant(at: CapturedValue) -> Result<Position, CheckStop> {
 
 /// A step that selects at no position.
 fn below(step: PlaceStep) -> Result<NamedStep, CheckStop> {
-    Ok(NamedStep::Below(match step {
+    Ok(NamedStep::below(match step {
         PlaceStep::Field(field) => CheckedEffectStep::Field(field),
         PlaceStep::Deref => CheckedEffectStep::Deref,
         PlaceStep::Payload { variant, field } => CheckedEffectStep::Payload { variant, field },
@@ -697,7 +712,7 @@ impl FunctionSignature {
             CheckedEffectStep::Index(index) => NamedStep::Index(at(index)?),
             CheckedEffectStep::Page(index) => NamedStep::Page(at(index)?),
             CheckedEffectStep::Range { start, end } => NamedStep::Range(at(start)?, at(end)?),
-            step => NamedStep::Below(step),
+            step => NamedStep::below(step),
         })
     }
 }

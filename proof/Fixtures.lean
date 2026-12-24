@@ -53,6 +53,7 @@ import Fixtures.RaceByEvents
 import Fixtures.Relations
 import Fixtures.States
 import Fixtures.ActualPostcondition
+import Fixtures.ContractPlaces
 import Fixtures.SourceStates
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
