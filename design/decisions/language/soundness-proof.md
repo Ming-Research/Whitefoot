@@ -791,6 +791,10 @@ Five statements that compose exclude chapter 7's stuck reasons; the rows' one fo
 - rejected: an agent proposed proving every group in one item; the architect rejected it for the owner, because the three groups could only be proved one after another, and the new premises would reach main last, so that other work built on the old ones would be redone.
 - replaced: the rows group as one item was on main; the architect changed it for the owner, because the corrected premise reaches main first and four proofs proceed and are reviewed at once, though the theorem waits for all four and four more items need planning and review.
 
+### decision l4-release-stops-extend-the-run-inductions-there-are
+The run facts part L4's release stops need are parts of the inductions that count handles, follow joins, track frames and fit open states.
+- rejected: an agent proposed inductions of their own, leaving the merged proofs as they were; the architect rejected it for the owner, because each change of a machine step would edit about four more case splits and the parts on rows and handles would need a bridge to the same facts.
+
 ### decision l4-frame-invariant-says-only-live-bindings-own
 Part L4's frame invariant says a frame holds a value whose release does work only in a live own-mode binding, an argument temporary or a place owed a release, and none where a control writes later.
 - rejected: an agent proposed an invariant of the release block's own, proved for each kind of step, leaving the shared invariant unchanged; the owner rejected it, because that block would redo the three frame blocks' case proofs for one fact, a second similar structure to maintain.

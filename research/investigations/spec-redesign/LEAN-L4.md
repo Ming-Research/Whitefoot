@@ -16107,7 +16107,7 @@ its site and its text. `stopSites` gives each with its rules, and
 |---|---|---|
 | rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, open, #1934, from [four statements](#the-rows-stops-in-four-parts-1934) |
 | handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
-| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, open, #1895 |
+| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved (#1895) |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
 | unadmitted | the five reasons of a close; the release work of a tail control; an undefined write of a host call, an input or a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
 
@@ -16152,16 +16152,54 @@ The statement takes `RowsKeepHandles`, `ExitsWalkTheirType` and
 `StartsWalkTheirType`, which the count needs and each of which a code of
 `proof/Fixtures/OwnershipStopsTesting.lean` shows necessary. It takes no
 `RowsAttemptTheirNode`: each step of the group is the control of a completed
-row or a release the strand owes, so no stuck row is read. The composition from
-the two groups still open is `ownershipStepsProgress_of_open`.
+row or a release the strand owes, so no stuck row is read.
 
-**What the open groups start from** (routes read, not tried).
+**The releases (#1895).** `releaseStopsExcluded`
+(`proof/Whitefoot/OwnProofs/ReleaseStops.lean`) treats each site of the group
+on its own. With it the rows are the one open group, and
+`ownershipStepsProgress_of` gives `OwnershipStepsProgress` from them alone.
 
-- #1934: the four statements below.
-- #1895: `ReleaseFixedPerEdge`, `DistinctReleases`, `OccupiedReleases`,
-  `Realized.OwnersReleasedAtRows`, `resultsLandDead` and `FramesAgree`. After a
-  discarded result, the return's own check leaves no release work in the
-  activation and the release before the drop empties the result's place.
+- A return leaves nothing to release in its activation (`rowReleases`). A
+  result no destination receives is of a primitive type after a call
+  (`resultsReceived`), and after a start has the walk its strand was started
+  with, which stays until the strand completes (`StrandJoins.Walked`).
+- A release at a binding meets a value. `StrandCount.Ready` says so of the
+  whole queue: an exit's places are occupied at the edge (`OccupiedReleases`),
+  distinct (`DistinctReleases`), and none lies under an earlier one. The drop
+  after a discarded result finds an activation that owns nothing.
+- A release of a state meets a value: a state no strand holds is there while a
+  handle is left or its release is owed, and is owed its release once
+  (`StrandCount.Count.live`, `released` and `once`).
+- A return's result can be written where its caller waits for it
+  (`ReturnWrites.result_ready`). The place exists by the waiting condition of
+  the caller (`pendingPosition`, which now also asks that the place be a part of
+  the value above it). It admits the write in a state because the strand is not
+  read-only: a frame that can write a state has below it a statement open whose
+  handle is not read-only (`WritableStates.dest_writable`), and a strand is
+  read-only only inside a statement on a read-only handle
+  (`OpenStates.openReadOnly`).
+- A creation, a share and a join write a whole binding of a frame, whose
+  activation exists.
+
+These facts are parts of the inductions over a run that were there
+(`StrandCount.Count`, `StrandJoins.Joins`, `OpenStates.OpenFit`) and an
+instance of the one over frames (`WritableStates.writableTracking`). Each
+speaks of every machine of a run.
+
+**What a map's entry can store (#1895).** The machine keeps an entry as a tag
+and its fields and stores only a value without a heap flag, of an empty variant
+or of one with a payload (`Sparse.pack`). The shape of a value asked neither, so
+a value with the flag, or of a third variant, met every premise and its write
+was undefined, by a return or by a row. `fitsF` now asks that an enum's value
+carry no heap flag, since only a box is an allocation of its own [STOR-8], and
+that a map's element type be an entry's (`TypeCells.entryType`): an enum of an
+empty variant and one with a payload. `srcTyped` gives an enum's aggregate no
+heap flag, so a constructor still builds values that fit.
+`proof/Fixtures/OwnershipStopsTesting.lean` keeps the four stuck codes, each
+fault written by a return and by a row, beside the same programs with an entry
+that can be stored.
+
+**What the open group starts from.** #1934: the four statements below.
 
 ### The rows' stops in four parts (#1934)
 
@@ -16203,7 +16241,9 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
 
 A fact these proofs may meet has its own owner: that a callee which can write a
 shared object's state has below it a call layer that opened the object with a
-writable handle is proved for #1895. A part that needs it takes it as a premise.
+writable handle is `WritableStates.writableTracking`, and that a strand is
+read-only only inside a statement on a read-only handle is
+`OpenStates.openReadOnly` (#1895).
 
 ## What the rows ask of part L4 for a measure (#1843)
 

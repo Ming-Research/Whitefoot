@@ -1045,9 +1045,8 @@ ReleasedExactlyOnce L4 open
 FramesAgree L4 open
 
 # #1878 OwnProofs/Stops.lean: the groups of chapter 7's stuck reasons.
-# ownershipStepsProgress_of_open (OwnProofs/HandleStops.lean) gives
-# OwnershipStepsProgress from the two open groups, the rows (#1934) and the
-# releases (#1895).
+# ownershipStepsProgress_of (OwnProofs/ReleaseStops.lean) gives
+# OwnershipStepsProgress from the one open group, the rows (#1934).
 # OwnProofs/RowStops.lean: rowStopsExcluded_of gives RowStopsExcluded from the
 # four statements after it (OwnProofs/RowPart.lean): #1935, #1936, #1937, #1938.
 # OwnProofs/FirstAccess.lean proves the transfer's.
@@ -1057,7 +1056,7 @@ LaterAccessesDefined L4 open
 TransferAccessesDefined L4 proved transferAccessesDefined
 GuardReadsDefined L4 open
 HandleStopsExcluded L4 proved handleStopsExcluded
-ReleaseStopsExcluded L4 open
+ReleaseStopsExcluded L4 proved releaseStopsExcluded
 MachineStopsExcluded L4 proved machineStopsExcluded
 UnadmittedStopsExcluded L4 proved unadmittedStopsExcluded
 OwnershipStepsProgress L4 open
