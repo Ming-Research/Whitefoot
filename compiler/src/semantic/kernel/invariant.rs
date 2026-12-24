@@ -116,7 +116,7 @@ pub(crate) enum OwnedStep {
 fn owned_parts(owner: Owner, types: Types<'_>) -> Vec<(OwnedStep, Owner)> {
     let ty = match owner {
         Owner::Value(ty) => ty,
-        Owner::Segment(element) => return vec![(OwnedStep::Subscript, Owner::Value(element))],
+        Owner::Run(element) => return vec![(OwnedStep::Subscript, Owner::Value(element))],
     };
     match ty {
         CheckedType::Nominal(nominal) => match types.nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind) {
@@ -152,7 +152,7 @@ fn owned_parts(owner: Owner, types: Types<'_>) -> Vec<(OwnedStep, Owner)> {
         }
         CheckedType::Segments { element } => types
             .element_type(element)
-            .map(|element| vec![(OwnedStep::Subscript, Owner::Segment(element))])
+            .map(|element| vec![(OwnedStep::Subscript, Owner::Run(element))])
             .unwrap_or_default(),
         _ => Vec::new(),
     }

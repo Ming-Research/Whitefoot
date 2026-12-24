@@ -23,7 +23,7 @@ use crate::semantic::kernel::certificate::recording::{
     Lookups, NoFact, NotPosed, TypeInvariantName, WrittenCertificate,
 };
 use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
-use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets};
+use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets, Owner};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     Bound, Formed as FormedRelation, Linear, Meaning, RangeClause, Read, Relation, Root,
@@ -179,9 +179,9 @@ impl ContractTable {
         keep(self.invariants.entry(nominal).or_default(), contract);
     }
 
-    /// The invariants `ty` carries, or its refusal [INV-2].
-    pub(crate) fn carried(&self, ty: CheckedType, types: Types<'_>) -> Arc<CarriedSet> {
-        self.carried.of(ty, types, self)
+    /// The invariants `owner` carries, or its refusal [INV-2].
+    pub(crate) fn carried(&self, owner: impl Into<Owner>, types: Types<'_>) -> Arc<CarriedSet> {
+        self.carried.of(owner.into(), types, self)
     }
 
     /// The ordinal, among its type's invariants, of the one declared at

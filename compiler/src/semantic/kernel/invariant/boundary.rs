@@ -1,5 +1,5 @@
 //! [REL-3, INV-2] a type's invariants at a function's boundary and at a
-//! formation: each invariant a parameter's type, or its referent's, carries
+//! formation: each invariant a parameter's type, or its referent, carries
 //! is a requirement after the written ones, a fact from the entry and a goal
 //! at each call; each one a result's type or a written reference's referent
 //! carries is a postcondition after the written ones, a goal at each exit
@@ -33,6 +33,7 @@ use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
 use super::identity::{self, CarriedIdentity, Position};
 use super::limit::CarriedSet;
+use super::limit::Owner;
 use super::positions::{self, Handed, Taken};
 use super::{Carried, Subject, lift, naming};
 use crate::NodePath;
@@ -51,26 +52,27 @@ pub(crate) struct Owed {
     pub(crate) subject: Subject,
     pub(crate) carried: Carried,
     pub(crate) identity: CarriedIdentity,
-    /// The type of the value at the position.
-    ty: CheckedType,
+    /// What carries it at the position.
+    owner: Owner,
 }
 
-/// Each invariant `ty` carries, read of `subject` through `within`, the steps
+/// Each invariant `owner` carries, read of `subject` through `within`, the steps
 /// from the subject to the value at `position`.
 fn owed_of(
     walk: &Walk<'_>,
     state: &State<'_>,
-    ty: CheckedType,
+    owner: impl Into<Owner>,
     subject: &Subject,
     position: Position,
     within: &[Step],
 ) -> Result<Vec<Owed>, StateFailure> {
-    match &*walk.context.contracts.carried(ty, state.types()) {
+    let owner = owner.into();
+    match &*walk.context.contracts.carried(owner, state.types()) {
         CarriedSet::Within(carried) => Ok(carried
             .iter()
             .map(|carried| Owed {
                 subject: subject.clone(),
-                ty,
+                owner,
                 identity: CarriedIdentity {
                     position,
                     path: carried.path.clone(),
@@ -114,9 +116,9 @@ fn owed_of_parameter(
     let subject = Subject {
         root: Root::Parameter(taken.ordinal),
         version,
-        referent: taken.referent,
+        referent: taken.referent(),
     };
-    owed_of(walk, state, taken.ty, &subject, position, &[])
+    owed_of(walk, state, taken.owner, &subject, position, &[])
 }
 
 /// The invariants the referents `row` writes carry at their exit versions, in
@@ -409,7 +411,7 @@ fn stated(walk: &Walk<'_>, state: &mut State<'_>, site: &Site, owed: &Owed) -> R
             text(site.of.as_ref()).and_then(|statement| naming::held(&statement, target))
         }
         Position::Formed => {
-            let formed = construct.and_then(|construct| naming::formed(state.types(), owed, owed.ty, &construct));
+            let formed = construct.and_then(|construct| naming::formed(state.types(), owed, owed.owner, &construct));
             let instance = formed.filter(|text| !text.contains(DESCRIBED_OPEN));
             return Ok(instance.map(|instance| Stated {
                 instance,
@@ -421,7 +423,7 @@ fn stated(walk: &Walk<'_>, state: &mut State<'_>, site: &Site, owed: &Owed) -> R
     // A result list's values are read through one more step.
     let by_values = matches!(owed.identity.position, Position::Result(_)) && owed.carried.path.len() != owed.identity.path.len();
     let (invariant, path) = (&owed.carried.invariant, &owed.identity.path);
-    let instance = carrier.and_then(|carrier| naming::instance(state.types(), invariant, path, owed.ty, &carrier));
+    let instance = carrier.and_then(|carrier| naming::instance(state.types(), invariant, path, owed.owner, &carrier));
     Ok(instance.map(|instance| Stated {
         instance,
         rebound,
@@ -521,7 +523,7 @@ pub(crate) fn entry_index(entry: &IrBlock) -> usize {
         .map_or(0, |last| last + 1)
 }
 
-/// [REL-3] the invariants each parameter's type, or its referent's,
+/// [REL-3] the invariants each parameter's type, or its referent,
 /// carries hold from `at`, the point [`entry_index`] names, which the walk
 /// reaches after the written requirements: in parameter order, then in
 /// each carried set's order.
@@ -540,7 +542,7 @@ pub(crate) fn entry(walk: &mut Walk<'_>, state: &mut State<'_>, at: Point) -> Re
 }
 
 /// The invariants a call of `callee` owes as requirements: each its
-/// parameters' types, or their referents', carry, in parameter order.
+/// parameters' types, or their referents, carry, in parameter order.
 fn call_requirements(walk: &Walk<'_>, state: &State<'_>, callee: FunctionId) -> Result<Vec<Owed>, StateFailure> {
     let mut owed = Vec::new();
     for taken in positions::arguments(row_of(state, callee)?) {
