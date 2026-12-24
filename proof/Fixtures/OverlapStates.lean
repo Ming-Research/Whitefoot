@@ -2,6 +2,7 @@ import Whitefoot.OverlapCase
 import Whitefoot.FirstCaseState
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.ReadyArrivals
+import Whitefoot.RootPlaces
 
 /-!
 # The states of a program with an overlap site, executed in order

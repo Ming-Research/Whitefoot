@@ -291,7 +291,7 @@ theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.cod
       R.recordsOf src (m :: before) := by
     have lt : i < (fromStart (m :: before)).length := by simp [fromStart, size]
     rw [whole, arrivalRecords_append _ _ i lt]
-    show _ = (arrivalRecords _ _ (fromStart (m :: before)))[before.length]?
+    show _ = (arrivalRecords _ _ _ (fromStart (m :: before)))[before.length]?
     rw [size]
   refine ⟨inputs, ?_⟩
   rw [records]
@@ -310,11 +310,11 @@ theorem piecesDescribe : PiecesDescribe := by
   have pieces : RaceFreeRuns (R.code src) env → ∀ m prior, DescribedSoFar (R := R) src env m prior →
       PiecesAt R src env m prior := fun free m prior so =>
     { others := others R w permits src env h free m prior so
-      rows := rows others R w permits src env h free m prior so
-      objects := objects others rows R w permits src env h free m prior so
-      reads := reads R w permits src env h free m prior so
+      rows := rows covered formed others R w permits src env h free m prior so
+      objects := objects covered formed others rows R w permits src env h free m prior so
+      reads := reads covered formed R w permits src env h free m prior so
       enters := enters others rows reads R w permits src env h free m prior so
-      joins := joins formed others rows R w permits src env h free m prior so }
+      joins := joins covered formed others rows R w permits src env h free m prior so }
   refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
   · intro free m prior ex none_
     exact arrivals_described ex (all_described (pieces free) prior m ex none_)

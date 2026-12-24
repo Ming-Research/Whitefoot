@@ -48,7 +48,7 @@ def FirstCaseArrivalsCovered : Prop :=
 
 theorem firstCaseArrivalsCovered_of_facts (h : FirstCaseFacts) : FirstCaseArrivalsCovered := by
   intro env ms ex x hx
-  exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ (h env) ms ex x hx
+  exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (h env) ms ex x hx
 
 /-- Part L8's general statements give the first case's facts: where its
 symbolic code describes its code under every environment with every order

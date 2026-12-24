@@ -1055,6 +1055,8 @@ import Whitefoot.SafetyMachine
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.DescribeStatements
+import Whitefoot.RowActsStatements
+import Whitefoot.DescribeProof.Rows
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.TypeProof.PreludeSignatures
 

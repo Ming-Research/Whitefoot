@@ -1,5 +1,6 @@
 import Fixtures.ReturnedOperations
-import Whitefoot.StuckOwners
+import Whitefoot.StateReadingProof
+import Whitefoot.OpProof.DomainFailure
 
 /-!
 # Controls of `RowsTake`
@@ -14,10 +15,11 @@ under which that is false (#1911).
   binding `r` points now, the name `r@[1]^` would have no place before
   `let r = &a;` and one after it, and an assignment to an atomic statement's
   binding would move the statement's state. `placesAt` reads neither so.
-- A reading may declare a name that is a row of the operation table. Its
-  application is then a call with nothing owed, and no act applies the row,
-  so nothing refuses an operand outside the row's Domain and no site stands
-  for the stop.
+- A reading may declare what a call resolves to an operation. The call then
+  owes what the declaration requires, and no act applies the operation, so
+  where the operation has a Domain of its own nothing refuses an operand
+  outside it and no site stands for the stop. `StateReading.total` refuses
+  such a reading.
 -/
 
 namespace DescribeCounterexamples
@@ -153,30 +155,73 @@ def shiftReading (declares : Bool) : SourceStateParams firstCaseStateSetting :=
                resultTy := word, ctx := { params := [("a", word), ("b", MT.owned (.int 32 false))], results := [("z", word)] } }
       else sp.declared name }
 
-/-- What the checks refuse: the applications of rows, the calls, and what the
-code leaves out; and how many edges apply `ishl`. -/
-def shiftJudged (declares : Bool) : List Nat :=
-  let sp := shiftReading declares
-  let c := srcCode shiftParams sp shifting
+/-- What the checks refuse of a source's reading: the applications of rows,
+the calls, and what the code leaves out; and how many edges apply `row`. -/
+def judged (prm : RowParams) (sp : SourceStateParams firstCaseStateSetting) (src : Source) (row : String) : List Nat :=
+  let c := srcCode prm sp src
   let states := statesOf c firstCaseDerives
   [(rowRejections sp c firstCaseDerives).length, (callRejections c firstCaseDerives).length,
-   (missingCalls shiftParams sp shifting c).length, (unformedCalls c states).length,
-   (incompleteFlow shiftParams shifting c states).length,
-   ((c.table.map (·.1)).filter fun p => (c.actsFrom p).any fun acts => (actsBeforeRow "ishl" acts).isSome).length]
+   (missingCalls prm sp src c).length, (unformedCalls c states).length,
+   (incompleteFlow prm src c states).length,
+   ((c.table.map (·.1)).filter fun p => (c.actsFrom p).any fun acts => (actsBeforeRow row acts).isSome).length]
 
--- Without the declaration the row's Domain is judged and refused; with it
--- nothing is refused and no act applies the row.
-#guard shiftJudged false == [1, 0, 0, 0, 0, 1]
-#guard shiftJudged true == [0, 0, 0, 0, 0, 0]
-
--- The run stops at the row's Domain either way.
-#guard
-  let c : SourceCodeK := { source := shifting, params := shiftParams }
+/-- Whether a source's run stops at the Domain of `row`. -/
+def stopsAt (prm : RowParams) (src : Source) (row : String) : Bool :=
+  let c : SourceCodeK := { source := src, params := prm }
   (List.range 6).any fun n =>
     match divisionAfter c (List.replicate n []) with
-    | some m => stuckFor c m [] (domainFailureText "ishl")
+    | some m => stuckFor c m [] (domainFailureText row)
     | none => false
 
+-- Without the declaration the row's Domain is judged and refused; with it
+-- nothing is refused and no act applies the row. The run stops either way.
+#guard judged shiftParams (shiftReading false) shifting "ishl" == [1, 0, 0, 0, 0, 1]
+#guard judged shiftParams (shiftReading true) shifting "ishl" == [0, 0, 0, 0, 0, 0]
+#guard stopsAt shiftParams shifting "ishl"
 #guard stuckOwner (domainFailureText "ishl") == some .operations
+
+theorem shift_declared (bound : List (String × Owned)) :
+    ¬ StateReading shifting shiftParams (shiftReading true) bound := by
+  intro h
+  refine h.total ["ishl"] "ishl" (by simp [shiftParams]) (by simp [shiftReading]) [] [.int 64 false 1, .int 32 false 64] (domainFailureText "ishl") ?_ ?_
+  · have spelled : OpFamily.ofSpelling? "ishl" = some (.op .ishl) := by decide +kernel
+    show firstCaseParams.operation "ishl" [] _ = _
+    rw [firstCase_table "ishl" [] _ .ishl spelled]
+    exact (tableDomainFailure _ _ _).mpr ⟨.ishl, [], spelled, rfl, by decide +kernel, by decide +kernel⟩
+  · decide +kernel
+
+-- Without the declaration the condition says nothing of the row.
+#guard ((shiftReading false).declared "ishl").isNone
+
+/-! ## A function of the source read as an operation -/
+
+def renamed : Source :=
+  readSource (.node "program" (judgedItems (linesBytes [
+    "fn over(a: u64) -> r: u64 pure {", "  return a;", "}",
+    "fn main() -> status: std::process::ExitStatus pure {", "  let a = over(a: 1_u64);",
+    "  return std::process::exit_status(code: 0_u8);", "}"])))
+
+/-- The first case's parameters, with a call of `over` resolved to an
+operation of that name whose Domain holds nowhere. -/
+def renamedParams : RowParams :=
+  { firstCaseParams with
+    callee := fun src path => if path == ["over"] then .operation "over" else firstCaseParams.callee src path
+    operation := fun row targs ws =>
+      if row == "over" then .error (domainFailureText "over") else firstCaseParams.operation row targs ws }
+
+def renamedReading : SourceStateParams firstCaseStateSetting := stateParamsOf renamedParams renamed
+
+-- The function's own declaration makes the call one that owes nothing, and
+-- nothing is refused.
+#guard (renamedReading.declared "over").isSome
+#guard judged renamedParams renamedReading renamed "over" == [0, 0, 0, 0, 0, 0]
+#guard stopsAt renamedParams renamed "over"
+
+theorem renamed_declared (bound : List (String × Owned)) (declared : (renamedReading.declared "over").isSome = true) :
+    ¬ StateReading renamed renamedParams renamedReading bound := by
+  intro h
+  refine h.total ["over"] "over" (by simp [renamedParams]) declared [] [] (domainFailureText "over")
+    (by simp [renamedParams]) ?_
+  decide +kernel
 
 end DescribeCounterexamples

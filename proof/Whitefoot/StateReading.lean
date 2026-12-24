@@ -2,6 +2,7 @@ import Whitefoot.StateRows
 import Whitefoot.StatePlaces
 import Whitefoot.DeclaredInvariants
 import Whitefoot.Front
+import Whitefoot.StuckOwners
 
 /-!
 # A reading of the records that is true of them
@@ -71,6 +72,11 @@ named constants hold at the start of an execution.
 
 - `table`, `operation`: at each value row of the operation table the rows run
   the table, and the setting applies a row as the rows do [OP-17].
+- `total`: a call that resolves to an operation a declaration names is a call
+  of the declaration, which owes its requirements and applies no row
+  (`declaredCall?`), so the operation has no Domain of its own to stop at: a
+  row of the table is called through none, and no function of the source
+  resolves to an operation [CALL-6, OP-7].
 - `occurrence`, `always`: what `rowReading` says of an act is the table's
   occurrence at the operands' types, or a row that has a result at every value
   of the operands' types.
@@ -105,6 +111,9 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws
   operation : ∀ (r : String) (ws : List Owned),
     σ.apply r ws = (prm.operation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption
+  total : ∀ (path : List String) (row : String), prm.callee src path = .operation row →
+    (sp.declared row).isSome = true → ∀ (targs : List String) (ws : List Owned) (why : String),
+      prm.operation row targs ws = .error why → stuckOwner why ≠ some .operations
   occurrence : ∃ ownTy : σ.Ty → Option Ty,
     (∀ (t : σ.Ty) (bits : Nat) (signed : Bool) (w : Owned), ownTy t = some (.int bits signed) →
       σ.typed w t = true → ∃ z, w = .int bits signed z) ∧

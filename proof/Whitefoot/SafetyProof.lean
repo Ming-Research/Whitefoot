@@ -183,7 +183,7 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
     ?_,
     fun m reach => free m reach⟩
   intro ms ex x hx
-  exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ (runsCovered covered accepts h.states free) ms
+  exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (runsCovered covered accepts h.states free) ms
     ((executionFrom_start ms).mp ex) x hx
 
 end Kernel
