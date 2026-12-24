@@ -49,7 +49,7 @@ use std::rc::Rc;
 pub(crate) use point::{Below, Evaluated, ReadBase};
 #[cfg(test)]
 pub(crate) use reading::Trial;
-pub(crate) use rows::StorageRow;
+pub(crate) use rows::{GivenResult, StorageRow};
 pub(crate) use table::{fixed_measure, fixed_measure_const};
 pub(crate) use types::Types;
 
@@ -112,6 +112,9 @@ pub(crate) struct State<'f> {
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
     leaves: HashMap<(IrValueId, Path), ValueId>,
+    /// The argument the result of each construction holds, by the result, with
+    /// where in the result it is [OP-13].
+    given: HashMap<ValueId, (GivenResult, ValueId)>,
     /// The value at a path below each joined or conditional value asked for.
     below_joins: HashMap<(ValueId, Path), ValueId>,
     /// What each value names through joins and conditions, and a count that
@@ -245,6 +248,7 @@ impl<'f> State<'f> {
             values: values::Values::default(),
             classes: HashMap::new(),
             leaves: HashMap::new(),
+            given: HashMap::new(),
             below_joins: HashMap::new(),
             names: HashMap::new(),
             most_names: HashMap::new(),

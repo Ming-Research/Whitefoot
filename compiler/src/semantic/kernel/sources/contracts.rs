@@ -39,8 +39,7 @@ use crate::semantic::kernel::state::{
 #[cfg(test)]
 use crate::semantic::kernel::tallies::{self, Tally};
 use crate::semantic::model::{
-    BindingId, CheckedFunction, CheckedMeasure, FunctionId, IntegerType, MeasureCell,
-    NominalId,
+    BindingId, CheckedFunction, CheckedMeasure, FunctionId, IntegerType, MeasureCell, NominalId,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::postcondition::PayloadRoute;

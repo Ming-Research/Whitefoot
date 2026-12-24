@@ -419,6 +419,9 @@ impl Said {
                 (Node::Construct { variant, fields, .. }, _) if variant.is_none() || !entered => {
                     self.one_holds(state, fields, part, entered || variant.is_some())?
                 }
+                (Node::Opaque(_), _) if let Some(content) = state.given_content(whole) => {
+                    self.holds(state, content, part, entered)?
+                }
                 (Node::Leaf { .. }, _) => self.computed_holds(state, whole, part, entered)?,
                 (Node::Header { content, path }, _) if state.loop_changes_below(*content, path)? => {
                     self.computed_holds(state, whole, part, entered)?
@@ -594,6 +597,9 @@ impl Said {
                     }
                 }
                 found
+            }
+            (Node::Opaque(_), _) if let Some(content) = state.given_content(value) => {
+                self.named(&node, value, entered).or(self.below(state, content, entered)?)
             }
             // A named constant's parts have the bounds of its declaration,
             // which no fact names.

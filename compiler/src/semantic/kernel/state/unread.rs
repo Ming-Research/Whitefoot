@@ -261,7 +261,8 @@ impl State<'_> {
     fn is_open(&self, value: ValueId) -> bool {
         match self.node(value) {
             Node::Construct { .. } | Node::Leaf { .. } => true,
-            Node::Sub { value, .. } => matches!(self.node(*value), Node::Construct { .. }),
+            Node::Sub { value: whole, .. } => matches!(self.node(*whole), Node::Construct { .. }) || self.is_given(value),
+            Node::Opaque(_) => self.is_given(value),
             _ => self.open_joins.contains(&value),
         }
     }
@@ -378,6 +379,10 @@ impl State<'_> {
 
     fn step(&mut self, value: ValueId, steps: &[Step]) -> Result<ValueId, StateFailure> {
         let is_part = steps.iter().all(|step| is_part(*step));
+        if let Some((held, rest)) = self.given_below(value, steps)? {
+            let held = self.name(held)?;
+            return self.stepped(held, &rest);
+        }
         match self.node(value).clone() {
             Node::Construct { .. } => {
                 let part = match self.field(value, steps[0]) {

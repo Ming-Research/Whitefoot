@@ -6,8 +6,9 @@
 //! and a fact after each call of a function whose definition the build does
 //! not supply; each one a formed value's type carries is a goal at its
 //! formation; and each one a shared object's state carries is a fact where an
-//! atomic statement holds it and a goal at each edge that leaves the
-//! statement's block [SHARE-2]. At a boundary they are in parameter or result order, then in
+//! atomic statement holds it, a goal at each edge that leaves the statement's
+//! block [SHARE-2], and a fact where a close hands the state back [STATE-2].
+//! At a boundary they are in parameter or result order, then in
 //! the carried set's order.
 //!
 //! One list drives every goal: [`super::positions`] gives a site's positions,
@@ -43,7 +44,7 @@ use crate::ir::{
 };
 use crate::lowering::{WaitSiteKind, wait_sites};
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::{CheckedFunction, CheckedType, FunctionId, NominalId};
+use crate::semantic::model::{CheckedFunction, CheckedNominalKind, CheckedType, FunctionId, NominalId};
 
 /// One carried invariant a site owes or gives: the value it is read of, and
 /// which obligation of the site it is.
@@ -640,7 +641,41 @@ pub(crate) fn launch(
     judge(walk, state, derivation, &site, &[(owed, before)])
 }
 
-/// [INV-2, CALL-6] A result carries its invariants from delivery on.
+/// [STATE-2] The invariants the state a close hands back carries, read of the
+/// payload of the `Some` that holds it, in the order of the state's type; none
+/// for a call that closes no object.
+fn closed_state(
+    walk: &Walk<'_>,
+    state: &State<'_>,
+    call: &IrAnalysisCall,
+    result: IrValueId,
+) -> Result<Vec<Owed>, StateFailure> {
+    let Some(ty) = positions::closed_state(state.types(), row_of(state, call.callee)?) else {
+        return Ok(Vec::new());
+    };
+    let held = match type_at(state, result)? {
+        CheckedType::Nominal(option) => match state.types().nominals.get(option.0 as usize).map(|option| &option.kind) {
+            Some(CheckedNominalKind::Enum { variants }) => variants.iter().find(|variant| variant.fields.len() == 1),
+            _ => None,
+        },
+        _ => None,
+    };
+    let within = held
+        .map(|held| Step::Payload {
+            variant: held.tag,
+            field: 0,
+        })
+        .ok_or_else(|| StateFailure("a close returns no option".to_owned()))?;
+    let subject = Subject {
+        root: Root::Result(0),
+        version: Version::Exit,
+        referent: false,
+    };
+    owed_of(walk, state, ty, &subject, Position::Result(0), &[within])
+}
+
+/// [INV-2, CALL-6] A result carries its invariants from delivery on, and so
+/// does the state a close hands back.
 pub(crate) fn deliver(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -650,7 +685,12 @@ pub(crate) fn deliver(
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
     let after = Point { index: point.index + 1, ..point };
-    if walk.context.names.supplied.contains(&call.callee) {
+    let owed = if walk.context.names.supplied.contains(&call.callee) {
+        closed_state(walk, state, call, result)?
+    } else {
+        call_postconditions(walk, state, call, result)?
+    };
+    if owed.is_empty() {
         return Ok(());
     }
     let value = state.class(result)?;
@@ -665,7 +705,6 @@ pub(crate) fn deliver(
         }),
     };
     let mut facts = Vec::new();
-    let owed = call_postconditions(walk, state, call, result)?;
     for owed in owed {
         match fact(state, &owed, &binder, after)? {
             Ok(fact) => facts.push(fact),

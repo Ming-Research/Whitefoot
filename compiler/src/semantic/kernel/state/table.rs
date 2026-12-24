@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
 use super::graph::Def;
-use super::rows::{MeasureAfter, StorageRow, Term};
+use super::rows::{GivenResult, MeasureAfter, StorageRow, Term};
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
 use super::types::Named;
 use super::unread::Inputs;
@@ -186,8 +186,11 @@ impl State<'_> {
         instruction: &IrAnalysisInstruction,
     ) -> Result<ValueId, StateFailure> {
         match instruction {
-            IrAnalysisInstruction::ContextStart { .. }
-            | IrAnalysisInstruction::ContextAwait { .. } => Ok(self.values.intern(Node::Opaque(value))),
+            IrAnalysisInstruction::ContextStart { .. } => Ok(self.values.intern(Node::Opaque(value))),
+            IrAnalysisInstruction::ContextAwait { start, .. } => match self.started(*start) {
+                Some(call) => self.own_result(call, value),
+                None => Ok(self.values.intern(Node::Opaque(value))),
+            },
             IrAnalysisInstruction::EntryContent { .. }
             | IrAnalysisInstruction::Write { .. }
             | IrAnalysisInstruction::Rebind { .. }
@@ -284,6 +287,17 @@ impl State<'_> {
         }
     }
 
+    /// The call the context `start` names makes.
+    fn started(&self, start: IrValueId) -> Option<&'f IrAnalysisCall> {
+        let Some(Def::Instruction { block, index }) = self.graph.defs.get(start.index()).copied().flatten() else {
+            return None;
+        };
+        match self.form.blocks.get(block)?.instructions.get(index)? {
+            IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { call, .. }) => Some(call),
+            _ => None,
+        }
+    }
+
     /// A call's result: the value its storage row hands over, or a new value.
     fn call_result(&mut self, point: Point, call: &IrAnalysisCall, value: IrValueId) -> Result<ValueId, StateFailure> {
         let row = self.storage_row(call)?;
@@ -295,8 +309,60 @@ impl State<'_> {
         };
         Ok(match handed {
             Some(handed) => handed,
-            None => self.values.intern(Node::Opaque(value)),
+            None => self.own_result(call, value)?,
         })
+    }
+
+    /// A new value for a call's result, with the argument it holds where the
+    /// callee is a construction given one [STATE-3, OP-13].
+    fn own_result(&mut self, call: &IrAnalysisCall, value: IrValueId) -> Result<ValueId, StateFailure> {
+        let result = self.values.intern(Node::Opaque(value));
+        if call.formal_effects.is_none()
+            && let Some(given) = self.callees.get(call.callee.0 as usize).and_then(|callee| callee.given_result)
+            && let Some(position) = given.argument()
+        {
+            let argument = call
+                .arguments
+                .get(position)
+                .ok_or_else(|| StateFailure(format!("callee {} lacks argument {position}", call.callee.0)))?;
+            let held = self.class(argument.value)?;
+            self.given.insert(result, (given, held));
+        }
+        Ok(result)
+    }
+
+    /// Where `path` below `value` leads into what a construction was given:
+    /// that argument's value and the path below it.
+    pub(super) fn given_below(&mut self, value: ValueId, path: &[Step]) -> Result<Option<(ValueId, Path)>, StateFailure> {
+        let (result, above) = match self.values.node(value) {
+            Node::Sub { value, path } => (*value, path.as_slice()),
+            _ => (value, [].as_slice()),
+        };
+        let Some((given, held)) = self.given.get(&result).copied() else {
+            return Ok(None);
+        };
+        let full = [above, path].concat();
+        let full = self.element_path(&full)?;
+        Ok(given.below(&full).map(|rest| (held, rest.to_vec())))
+    }
+
+    /// The content of the box or the frozen object `value`, a construction's
+    /// result.
+    pub(crate) fn given_content(&self, value: ValueId) -> Option<ValueId> {
+        match self.given.get(&value) {
+            Some((GivenResult::Content, held)) => Some(*held),
+            _ => None,
+        }
+    }
+
+    /// Whether `value` is a construction's result that holds an argument, or
+    /// a part of one's own.
+    pub(super) fn is_given(&self, value: ValueId) -> bool {
+        let result = match self.values.node(value) {
+            Node::Sub { value, .. } => *value,
+            _ => value,
+        };
+        self.given.contains_key(&result)
     }
 
     /// The element a taking storage row hands over: the last filled one, the
@@ -1829,6 +1895,9 @@ impl State<'_> {
             && let Some(tag) = self.fixed_tag(&node)
         {
             return Ok(self.values.intern(Node::Constant(i128::from(tag))));
+        }
+        if let Some((held, rest)) = self.given_below(value, &path)? {
+            return self.sub(held, rest);
         }
         let joined = |base: &Path| {
             let mut full = base.clone();

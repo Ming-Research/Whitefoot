@@ -9,9 +9,10 @@
 //!
 //! The limit is judged at the parameters and the results of a function whose
 //! body the build checks, at a call of a function whose definition the build
-//! supplies, at a formation and at an atomic statement's hold, for every such
-//! function before its fact sources are formed, since they list the
-//! invariants.
+//! supplies, at a close of a shared object, whose state carries its type's
+//! invariants though the call owes none of them, at a formation and at an
+//! atomic statement's hold, for every such function before its fact sources
+//! are formed, since they list the invariants.
 //!
 //! The parameters and the results are asked first, then the body's
 //! constructs in the order the analysis phase reaches them, and the first
@@ -29,7 +30,7 @@ use crate::ir::{IrAnalysisInstruction, IrFunction, IrInstruction, IrType, IrValu
 use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::kernel::relation::Step;
-use crate::semantic::kernel::state::{StorageRow, Types};
+use crate::semantic::kernel::state::{GivenResult, StorageRow, Types};
 use crate::semantic::model::{CheckedFunction, CheckedMode, CheckedNominalKind, CheckedType, NominalId};
 
 /// A parameter whose type, or whose referent, may carry invariants.
@@ -90,6 +91,21 @@ pub(crate) fn written(row: &EntailmentCallee) -> impl Iterator<Item = Taken> + '
                 .get(taken.ordinal as usize)
                 .is_some_and(|writes| !writes.is_empty())
     })
+}
+
+/// The type of the state of the object a call of the callee of `row` closes
+/// [EXEC-2]; `None` for a call that closes none.
+pub(crate) fn closed_state(types: Types<'_>, row: &EntailmentCallee) -> Option<CheckedType> {
+    if row.given_result != Some(GivenResult::ClosedState) {
+        return None;
+    }
+    let CheckedType::Nominal(handle) = *row.parameter_types.first()? else {
+        return None;
+    };
+    match types.nominals.get(handle.0 as usize)?.kind {
+        CheckedNominalKind::Shared { state, .. } => Some(state),
+        _ => None,
+    }
 }
 
 /// A result a function hands back, and the steps to it from the one value
@@ -353,7 +369,16 @@ pub(crate) fn over_limit(
             {
                 continue;
             }
-            for (_, owner, mode) in at_construct(form, inputs, instruction) {
+            let closed = match instruction {
+                IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => inputs
+                    .callees
+                    .get(call.callee.0 as usize)
+                    .and_then(|row| closed_state(types, row))
+                    .map(|state| (Owner::Value(state), CheckedMode::Own)),
+                _ => None,
+            };
+            let positions = at_construct(form, inputs, instruction).into_iter().map(|(_, owner, mode)| (owner, mode));
+            for (owner, mode) in positions.chain(closed) {
                 let Some(node) = form.analysis.nodes.get(origin.node.index()) else {
                     continue;
                 };
