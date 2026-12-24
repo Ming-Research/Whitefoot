@@ -1245,7 +1245,8 @@ DrainedStepsExchange L12 open
 DrainedStepsPass L12 open
 
 # ConcurrencyProof/MemberSteps.lean: a taken member's step and one outside it
-# #1958
+# #1958 ConcurrencyProof/MemberStepsApart.lean: `memberStepsApart_of`, from
+# AtomicExclusive, HandlesMove, TakenMemberStepsDefined and MemberPrefixesMatch
 MemberStepsApart L12 open
 # #1959
 MemberStepsSpare L12 open

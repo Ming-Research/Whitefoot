@@ -2460,8 +2460,8 @@ cleanup stands between the steps, since its end of life may be what orders them.
 | Condition | What gives it for these pairs |
 | --- | --- |
 | The sources concern different strands | One strand is under the member and the other is not. Two steps of one strand keep their order |
-| No two accesses overlap where one writes | `PermissionSeparates` between two members' program accesses. Between a member and another strand, and for an object's release, `ChapterTwelveRaceFree`: two overlapping accesses are ordered by a start, a join or an object's use, and the rows below show that no such order stands between adjacent steps of the pair |
-| They use no object both, unless each only adds a handle; `MayExchange`: one of the two events only adds or ends a handle, and neither step ended a shared object's last | A member's uses are creations, shares, ends of handles and claims of words private to it (`SitesFaithfulIn.wordPrivate`). No strand outside holds a handle of an object the member created before the join. The member ends no handle of a shared object it was given (`MembersEndNoOutsideShared`); one it took itself is not the last, since the one it was taken from outlives the member (`HandlesCountedIn`, `RowsStayLocalIn`). An outside step that ends an object's last handle leaves the member none to use. The end of life and release of a frozen or one-word object are no steps of their own after a drain |
+| No two accesses overlap where one writes | Bindings: a started context between the two strands keeps them apart (`StartedStrandIsolated`); otherwise the strands are under two members of one taken site, whose permission separates them (`PermissionSeparates`). States: the later access needs a statement on the object, and one that both strands stand in was begun above both (`AtomicExclusive`), so the two are again under two members of one site. Frozen values: after the object's creation they are only read, and its cleanup is no step of its own after a drain. Two steps of one machine are treated [below](#two-steps-of-one-machine) |
+| They use no object both, unless each only adds a handle; `MayExchange`: one of the two events only adds or ends a handle, and neither step ended a shared object's last | The member begins and completes no statement, so its use only counts handles. No step can use an object before its creation or after its end of life. For a shared object's last handle, an invariant of each machine at which the member runs (`SharedHandlesKept`, proved by induction in `MemberSharedHandles.lean`) has two cases. An object created under the member: each of its holders is one of the member's own, or a place outside that the member wrote. Such a place can hold the member's handle, so "no strand outside holds one" is not the reason; no strand outside uses that place while the member runs. An object created elsewhere: a place outside the member that the member accessed still holds a handle. The member does not take it (`MembersEndNoOutsideShared`), and no step outside does, since the accesses are apart. So where both use the object, a handle is left (`HandlesCountedIn`) |
 | Where one claims a word, the other accesses no part of it | A member accesses only words private to it (`SitesFaithfulIn.wordPrivate`), which no strand outside it reaches |
 | Neither starts or joins the other's strand | The member starts and joins no context, and only the site's starter joins the member (`MembersJoinedByStarter`) |
 | Neither ends the execution | The member does not. An outside step that does is the last, and is taken off before the rearrangement (`LateAside`) |
@@ -2472,6 +2472,26 @@ cleanup stands between the steps, since its end of life may be what orders them.
 
 The scripts `closesSee` and `nestedStuck` show the premise on shared handles in
 the third row needed. For the second row there is no such script.
+
+#### Two steps of one machine
+
+Where one step follows the other, both are in the trace of the machine after
+them, and the statements about traces apply. Two steps taken from one machine
+need not have such a trace: where each is a host call that does not wait, and
+the host's termination comes after one of them, neither may follow the other
+(`twoHosts` with a termination in `Fixtures/MemberPairs.lean`). For two members
+of one site the proof therefore compares two rows without a common trace
+(`MemberRowPairs.lean`): `MemberPrefixesMatch` places each member beside its run
+alone, whose next row makes the same accesses, and both are covered under the
+one choice of views that the facts at the machine give. A member's other steps
+are its joins and what it owes. They wait for no turn, so the member takes them
+after the other step too, where they are defined (`TakenMemberStepsDefined`)
+and make the same accesses (`MemberRepeat.lean`).
+
+Where both steps end handles of one shared object, those the member ends are in
+one value it releases. The step outside leaves that value, and also the place
+outside the member of the invariant's second case, as they are. So a handle is
+left after both (`Machine.LeavesShared`).
 
 **How the three proofs may go** (inferred; of these only `CleanupsSettle` and
 `CleanupFinishes` are proved).
@@ -2604,7 +2624,7 @@ names and leaves `X` open (section 8).
 | M2a2 | 1962 | a file of its own; states in `CleanupMachines.lean` | `StepBesideCleanup`, `StepsIgnoreSpareHandles` | `CleanupsSettle`; `Machine.SameButOwners` and `Machine.SameButOwners.drained` (`CleanupOrder.lean`), for the machines after a cleanup and the step, which may differ in who owes an inner object's cleanup; the frame statements, the invariants, `ReachableWellFormed` | yes (inferred) |
 | M2a3 | 1963 | a file of its own, and the frame proofs whose premise it widens | `DrainedStepsRespect` | `CleanupsSettle`, the frame statements, the invariants, `ReachableWellFormed`; starts after F1 and F2 | yes (inferred) |
 | M2a4 | 1964 | a file of its own | `DrainedStepsExchange`, `DrainedStepsPass` | the statements of M2a1 to M2a3, the exchange statements, the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
-| M2b1 | 1958 | a file of its own; states in `MemberSteps.lean` | `MemberStepsApart` | `StartedStrandIsolated`, `PermissionSeparates`, `ChapterTwelveRaceFree`, `AtomicExclusive`, `TakenMemberStepsDefined`, the invariants | no (inferred) |
+| M2b1 | 1958 | `ConcurrencyProof/MemberStepsApart.lean`, over `MemberTogether.lean` for two steps of one machine and `MemberLastEnds.lean` for one after the other; the invariant on shared handles in `MemberSharedHandles.lean`; states in `MemberSteps.lean` | `MemberStepsApart` from its premises (`memberStepsApart_of`); without `TakenMemberStepsDefined` and `MemberPrefixesMatch`, its part on two steps in turn (`memberStepsApart_inTurn`) | `AtomicExclusive`, `HandlesMove`, `TakenMemberStepsDefined`, `MemberPrefixesMatch`; it uses the theorems of `StartedStrandIsolated`, `PermissionSeparates` and the invariants | no |
 | M2b2 | 1959 | a file of its own; states in `MemberSteps.lean` | `MemberStepsSpare` | `StartedStrandIsolated`, `AtomicExclusive`, the invariants, `MembersNeverWait` | no (inferred) |
 | M2b | 1870 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `drainedExchanges_of` | `CleanupTransfers`, `MemberStepsApart`, `MemberStepsSpare`, `OrdersReadBack`, the frame statements, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
 | M2c | 1871 | a file of its own | `LateStepsLeave` (piece 3) | the frame statements, the invariants | no (inferred) |
@@ -5001,6 +5021,6 @@ statements.
 `TakenReordersToSerial`, `LateStepsLeave`, `CleanupTransfers`, its other
 clauses and parts, `MemberStepsApart` and `MemberStepsSpare` are open;
 `drainedExchanges_of`, `cleanupPremises_of`, `cleanupTransfers_of` and
-`MemberPair.mayPass` are conditional and fill none.
+`MemberPair.mayPass` and `memberStepsApart_of` are conditional and fill none.
 Block A groups the rows of part L12 by block under comment lines that
 name each block's item and file, as part L9's rows are grouped.

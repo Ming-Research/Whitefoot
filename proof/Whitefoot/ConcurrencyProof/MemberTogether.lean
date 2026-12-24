@@ -462,7 +462,7 @@ theorem leavesShared (match' : MemberPrefixesMatch) (defined : TakenMemberStepsD
   have own : OwnRoot z p.root := Classical.byContradiction fun no => by
     have none := ((T.law.handles m₁ T.reach₁).members m m₁ src T.reach T.first (.refl _)).2 z k T.beside.mem
       T.beside.taken T.beside.inside d hd _ dk rfl no (.owned v) get
-    rw [holds_shared shared has] at none
+    rw [holds_shared (h := .owned v) shared has] at none
     cases none
   have running := endsRunning T.reach T.second T.live' ends'
   have get₂ : m₂.store.get? p = some (.owned v) :=
