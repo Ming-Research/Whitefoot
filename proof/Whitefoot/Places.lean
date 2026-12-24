@@ -672,7 +672,7 @@ inductive Sel where
   | one (p : Place)
   | elems (base : Place) (es : List Place)
 
--- spec PRE-1 9bbe4bdafe57ebd3
+-- spec PRE-1 55d6688b3ba9e87f
 /-- A map subscript uses the bytes themselves, independently of a scan
 position, capacity or the presence of any other key. -/
 def Place.entry (p : Place) (key : Prelude.MapKey) : Place :=

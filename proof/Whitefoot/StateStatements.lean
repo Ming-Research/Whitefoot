@@ -36,8 +36,8 @@ interface statements at the end (`TransfersExtend` and its seven clauses
 `HeaderBinderCovered` and `HeaderInvariantsCovered`) are what the proof
 pieces of part L8 take of one another as premises
 (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
-proofs"). `theorems.txt` lists each with its part and whether it is proved;
-`lake exe theorems` checks the list against this library.
+proofs"). `lake exe theorems`
+says which are proved.
 -/
 
 namespace Kernel
@@ -867,17 +867,29 @@ inductive StepsTo (σ : StateSetting) : Bool → σ.Ty → SPath → Path → σ
       σ.element ty = some el → StepsTo σ false el rest q t →
         StepsTo σ projected ty (.index x :: rest) ((if projected then [] else σ.slotsPath ty) ++ k :: q) t
 
-/-- STATE-5's reading of a changed place: a part is the place's where its path
-follows the place's at the types. The whole slot sequence stands for a last
-subscript, and a measure is the word that stores it. -/
-inductive ChangedPlace.Names (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (c : ChangedPlace) : Path → Prop where
+/-- STATE-5's reading of a changed place's own path, from a value of a type: a
+part is the place's where its path follows the place's at the types. The whole
+slot sequence stands for a last subscript, and a measure is the word that
+stores it. -/
+inductive ChangedPlace.NamesFrom (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (c : ChangedPlace) :
+    Path → Prop where
   | part {p : Path} {t : σ.Ty} : c.word = none → (∀ x, c.path.getLast? ≠ some (.index x)) →
-      StepsTo σ projected ty c.path p t → c.Names σ projected ty p
+      StepsTo σ projected ty c.path p t → c.NamesFrom σ projected ty p
   | slots {p : Path} {t : σ.Ty} {x : String} : c.word = none → c.path.getLast? = some (.index x) →
       StepsTo σ projected ty c.path.dropLast p t → (σ.element t).isSome = true →
-        c.Names σ projected ty (p ++ if projected && c.path.dropLast.isEmpty then [] else σ.slotsPath t)
+        c.NamesFrom σ projected ty (p ++ if projected && c.path.dropLast.isEmpty then [] else σ.slotsPath t)
   | word {p q : Path} {t : σ.Ty} {m : String} {w : Owned} : c.word = some m → StepsTo σ projected ty c.path p t →
-      σ.measurePath t w m = some q → c.Names σ projected ty (p ++ q)
+      σ.measurePath t w m = some q → c.NamesFrom σ projected ty (p ++ q)
+
+/-- STATE-5's reading of a changed place: its own path's from the root, or,
+below an unknown tail, from any value that some path `T` below the known
+prefix leads to [REF-1]. This speaks of the types alone. The parts a content
+gives are fewer: those of the variant each enum holds. -/
+def ChangedPlace.Names (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (c : ChangedPlace) (p : Path) : Prop :=
+  match c.above with
+  | none => c.NamesFrom σ projected ty p
+  | some R => ∃ (T : SPath) (q r : Path) (t : σ.Ty), StepsTo σ projected ty (R ++ T) q t ∧
+      c.NamesFrom σ (projected && q.isEmpty) t r ∧ p = q ++ r
 
 /-- The parts a header's overlay takes from `h`, place after place. -/
 def overlayParts (σ : StateSetting) (projected : Bool) (h : Owned) (ty : σ.Ty) : Owned → List ChangedPlace → List Path
@@ -934,6 +946,19 @@ def ChangedPlaceCoversRow : Prop :=
     ∀ part ∈ ({ r with path := base ++ r.path } : RowRegion).parts σ idx ty (some w) projected, part.support = false →
       (∀ q s k, w.at? q = some (.keyed s) → q ++ [k] <+: part.path → k ∈ s.keys ∨ q ++ [k] = part.path) →
       ∃ p ∈ c.partsIn σ projected w ty, p <+: part.path
+
+/-- The changed place of a write below an unknown tail covers what the write
+selects wherever the tail leads: at every path `T` below the known prefix `R`,
+every part an entry names below the location's own `base` lies at or below a
+part of the place [REF-1, STATE-5]. The entry is one of a call's row, or an
+assignment's place. -/
+def ChangedPlaceCoversTail : Prop :=
+  ∀ (σ : StateSetting) (idx : String → Option Int) (ty : σ.Ty) (w : Owned) (projected : Bool) (R T base : SPath)
+    (r : RowRegion) (c : ChangedPlace), StateLaws σ → r.changed base = some c →
+    ∀ part ∈ ({ r with path := R ++ T ++ base ++ r.path } : RowRegion).parts σ idx ty (some w) projected,
+      part.support = false →
+      (∀ q s k, w.at? q = some (.keyed s) → q ++ [k] <+: part.path → k ∈ s.keys ∨ q ++ [k] = part.path) →
+      ∃ p ∈ (c.belowAny R).partsIn σ projected w ty, p <+: part.path
 
 /-- STATE-5's header versions: at every arrival at the header, each root of
 the header's state that no summary gives agrees with the arrival's stores

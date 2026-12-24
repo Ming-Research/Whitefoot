@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use super::super::kernel::property::recording::{self, Change, Deviation, Question, Record};
+use super::super::kernel::property::recording::{self, Change, Question, Record};
 use super::super::kernel::property::{
     Capacity, Declared, Kind, Modifiers, Place, PreludeStruct, Resolver, Table, Types,
 };
@@ -277,9 +277,6 @@ impl TypeContext<'_> {
             .iter()
             .zip(recording::expected_tables())
             .map(|(expected, table)| match expected.change {
-                Change::Active(deviation) => {
-                    self.deviation_answer(deviation, question, ty, original, base_table)
-                }
                 Change::Table(_) => answer(table),
                 Change::Site { .. } => original,
             })
@@ -295,41 +292,6 @@ impl TypeContext<'_> {
             new: original,
             under,
         });
-    }
-
-    /// The answer the active checker gives under `deviation`, from the
-    /// table's answer `answer` to `question` about `ty`.
-    fn deviation_answer(
-        &self,
-        deviation: Deviation,
-        question: Question,
-        ty: CheckedType,
-        answer: Option<bool>,
-        table: &Table,
-    ) -> Option<bool> {
-        match deviation {
-            // No copy, where the table gives the runtime-capacity Array its
-            // element's Copy answer [OWN-1].
-            Deviation::RuntimeArrayCopy => {
-                let CheckedType::Buffer { element } = ty else {
-                    return answer;
-                };
-                let element = self.element_type(element).ok()?;
-                let view = PropertyView(self);
-                let resolver = Resolver {
-                    table,
-                    types: &view,
-                };
-                if question == Question::Copy
-                    && answer.is_some()
-                    && answer == resolver.copy(element)
-                {
-                    Some(false)
-                } else {
-                    answer
-                }
-            }
-        }
     }
 
     /// The types this check formed: every complete nominal instance, every
@@ -590,7 +552,6 @@ mod tests {
                     .map(|expected| match expected.change {
                         Change::Table(_) => Some(false),
                         Change::Site { .. } => answer,
-                        Change::Active(Deviation::RuntimeArrayCopy) => answer.map(|_| false),
                     })
                     .collect();
                 assert_eq!(record.under, under);

@@ -126,7 +126,7 @@ In the draft, a step changes the places it writes, except those whose value an o
 - rejected: an agent proposed a loop header rule for growth alone; the overseer rejected it for the owner, because it is a special case for two functions and leaves the same gap at a ring's front rows.
 
 ### decision table-calls-give-their-rows-values
-In the draft, a call of an operation table row gives its written places and its result the values the row's cells give, an exchange gives each place the other's old value, and the rest is unknown.
+In the draft, a table row's call gives its written places and result what its cells give, an exchange gives each place the other's old value, and the rest is unknown unless a construction gives it.
 - replaced: giving every place a table call writes, and its result, an unknown value, in the draft, was on main; the overseer changed it for the owner, because programs whose moved value keeps its known facts would be refused, against the draft's expected verdicts.
 - rejected: an agent proposed naming only whole moved values: an exchange's two, a placed argument and a taken element; the overseer rejected it for the owner, because shifted and appended elements would stay unknown and the rule would read as special cases for a few operations.
 
