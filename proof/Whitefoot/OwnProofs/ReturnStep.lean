@@ -455,7 +455,7 @@ theorem returnAgrees : ReturnAgrees := by
       ExitOthers.row_node reach run hr (fun _ e => by cases e) point body
     rw [state] at state'
     obtain rfl := Option.some.inj state'
-    let d : RowDone C P Ty := RowStepContext.done
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := st.id, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret results
         reached := reach, running := run, point, body, atNode, ordinary, state, out, result := hr, agrees
         shared := Realized.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2.1 }

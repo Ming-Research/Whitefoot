@@ -146,7 +146,7 @@ theorem scopeOfTracks
       simp only [stepActs, Bool.and_eq_true] at acts
       have control := acts.2
       simp [controlMatches, single, nodeReleases, nodeReleasesFrom, Ev.goesOn, Ev.endsStep] at control
-  let d : RowWhole C P Ty := RowStep.whole
+  let d : RowWhole C P Ty := StepRow.whole
     { R := R, m := m, strand := s, st := st, f := f, fn := fn, j := j, b := b
       node := node, input := input, output := o, store := store, events := es, ctl := .scopeExit ends rs n
       reached := reach, running := run, point := pt, body := hb, atNode := hn, ordinary := ordinary

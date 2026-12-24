@@ -329,7 +329,7 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
     exact Suspended.transfer reach run stack res point body atNode kind
       (ExitOthers.rangesWellFormed_of_frameAgrees agrees) wf.2.1 nd' old
   | false =>
-    let d : RowDone C P Ty := RowStepContext.done
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node := b.nodes[j], input := a, output := _
         store, events := evs, ctl, reached := reach, running := run, point, body
         atNode, ordinary := kind, state

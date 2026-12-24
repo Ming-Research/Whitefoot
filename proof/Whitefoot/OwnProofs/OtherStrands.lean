@@ -625,7 +625,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
-    let d : RowDone C P Ty := RowStepContext.done
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
         reached := reach, running := run, point, body, atNode, ordinary := kind, state
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res

@@ -1192,7 +1192,7 @@ def contextOf (reach : R.Reached m) (history : R.AgreedRun m)
     (res : R.result m st f = .ok store evs ctl) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a out : AState Ty}
     (at' : At R m st f store evs ctl fn j b node a out) (ordinary : node.transfers = false) :
     RowDone C P Ty :=
-  RowStepContext.done
+  StepRowContext.done
   { R, m, strand := s, st, f, fn, j, b, node, input := a, output := out, store, events := evs, ctl
     reached := reach, running := run, point := at'.point, body := at'.body, atNode := at'.atNode, ordinary
     state := at'.state, out := at'.left, result := res

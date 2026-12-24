@@ -739,7 +739,7 @@ def Realized.StepFrom.callContext (h : R.StepFrom m s st m')
     have ea := Option.some.inj (ha'.symm.trans ha)
     subst a'
     exact ag
-  exact RowStepContext.done
+  exact StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs,
       ctl := .call entry args dests resume, reached := h.1, running := h.running hp hm hs,
       point := hfn, body := hb, atNode := hn, ordinary, state := ha,

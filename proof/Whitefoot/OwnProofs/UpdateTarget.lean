@@ -141,7 +141,7 @@ theorem site_source {g site : Frame P} {prev : Machine P} (before : R.Reached pr
     ExitOthers.row_node before run res (fun _ h => by cases h) point body
   rw [atNode] at atNode'
   obtain rfl := Option.some.inj atNode'
-  let d : RowWhole C P Ty := RowStep.whole
+  let d : RowWhole C P Ty := StepRow.whole
     { R, m := prev, strand := sid, st := caller, f := site, fn := fi, j := k, b, node, input, output
       store := post, events, ctl := .call entry actual [q] g.point, reached := before, running := run, point, body
       atNode, ordinary, state := start, out, result := res }

@@ -2636,7 +2636,7 @@ theorem stateOriginsLanding : StateOriginsLanding := by
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowWhole C P Ty := RowStep.whole
+    let d : RowWhole C P Ty := StepRow.whole
       { R, m, strand := s, st, f, fn, j, b, node, input := a', output := _
         store, events := evs, ctl, reached := reach, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi

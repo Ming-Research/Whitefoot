@@ -1311,7 +1311,7 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
         | false =>
           obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 body
           obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
-          let d : RowWhole C P Ty := RowStep.whole
+          let d : RowWhole C P Ty := StepRow.whole
             { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
               reached, running := run, point, body, atNode, ordinary := moves
               state := Realized.stateAt_of body input

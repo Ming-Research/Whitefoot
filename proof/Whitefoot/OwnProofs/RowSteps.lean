@@ -943,13 +943,13 @@ theorem RowRun.entry_state (d : RowRun C P Ty) {q : Place} {o : ObjId}
 /-! ## The completed row of a step -/
 
 section
-variable (s : RowStep C P Ty)
+variable (s : StepRow C P Ty)
 
-private theorem RowStep.nodeAtRow :
+private theorem StepRow.nodeAtRow :
     nodeAt? s.R.tc s.R.prog s.R.pr s.fn s.j = some (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j, s.input, s.node) := by
   simp [nodeAt?, s.body, Realized.ins_of_stateAt s.body s.state, s.atNode, ctxAt]
 
-private theorem RowStep.realized :
+private theorem StepRow.realized :
     stepRealizes s.R.tc (s.R.val s.m s.f) s.R.prog s.R.nodeOf s.R.pr s.fn s.j s.m.store s.f.act
       (rowStoreBefore s.R.code s.m s.st s.f) s.st.frames (.ok s.store s.events s.ctl) = true := by
   obtain ⟨fn, j, point, real⟩ := realizes_at s.reached.1 s.running
@@ -960,7 +960,7 @@ private theorem RowStep.realized :
   rw [ok] at real
   exact real
 
-private theorem RowStep.checks :
+private theorem StepRow.checks :
     stepActs (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) s.fn s.R.prog s.R.nodeOf s.st.frames (s.R.val s.m s.f) s.m.store
       s.f.act (rowStoreBefore s.R.code s.m s.st s.f) s.input s.node s.store s.events s.ctl = true ∧
     stepLeaves (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) s.R.prog (s.R.val s.m s.f) s.m.store s.f.act
@@ -984,7 +984,7 @@ private theorem RowStep.output_after :
     simpa only [Joins.output, eqi, s.atNode, Option.getD_some] using eqo
   exact eq.trans (Joins.passEvents_fst _ _ _)
 
-private theorem RowStep.compared :
+private theorem StepRow.compared :
     rowCompared (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) s.R.prog s.R.nodeOf s.st.frames (s.R.val s.m s.f) s.m.store
       s.f.act (rowStoreBefore s.R.code s.m s.st s.f) s.input s.node.evs s.events s.ctl = true := by
   have acts := s.checks.1
@@ -993,7 +993,7 @@ private theorem RowStep.compared :
   exact ⟨⟨⟨acts.1.1.2, acts.1.2⟩, stepRealizes_sources s.realized s.nodeAtRow⟩,
     (stepLeaves_parts s.checks.2).writesMatchSources⟩
 
-private theorem RowStep.records :
+private theorem StepRow.records :
     atomicBindingRecorded s.f.act s.node.evs s.events = true ∧
     matchRefRecords s.R.tc (s.R.val s.m s.f) s.m.store s.f.act
       (fun r ts support =>
@@ -1006,7 +1006,7 @@ private theorem RowStep.records :
   simp only [refBindsMatch, Bool.and_eq_true] at h
   exact ⟨h.1.1.1, h.2⟩
 
-private theorem RowStep.claims (a : Access) (value : Option Held) (mem : RowEvent.access a value ∈ s.events)
+private theorem StepRow.claims (a : Access) (value : Option Held) (mem : RowEvent.access a value ∈ s.events)
     (claim : a.claim = true) : (value.bind Held.targets).isNone = true := by
   have acts := s.checks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -1014,7 +1014,7 @@ private theorem RowStep.claims (a : Access) (value : Option Held) (mem : RowEven
   simp only [claim, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
   exact all.1
 
-private theorem RowStep.apart (x : String) (t : Ty) (mode : BindMode) (v : Held) (q : Place) (o : ObjId)
+private theorem StepRow.apart (x : String) (t : Ty) (mode : BindMode) (v : Held) (q : Place) (o : ObjId)
     (param : (x, t, mode) ∈ s.b.params)
     (saved : s.m.store.root? (.binding s.f.act (entryName x)) = some v)
     (mem : (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.base = some q)) ∨ q ∈ v.selectors) (root : q.root = .state o) :
@@ -1030,7 +1030,7 @@ private theorem RowStep.apart (x : String) (t : Ty) (mode : BindMode) (v : Held)
     exact each.2
 
 /-- A step's row is a whole one: the accesses it made are all its node's. -/
-@[reducible] def RowStep.whole : RowWhole C P Ty where
+@[reducible] def StepRow.whole : RowWhole C P Ty where
   R := s.R
   m := s.m
   strand := s.strand
@@ -1068,8 +1068,8 @@ private theorem RowStep.apart (x : String) (t : Ty) (mode : BindMode) (v : Held)
 
 end
 
-/-- `RowStep.whole` with the frame's agreement and sharing. -/
-@[reducible] def RowStepContext.done (s : RowStepContext C P Ty) : RowDone C P Ty where
+/-- `StepRow.whole` with the frame's agreement and sharing. -/
+@[reducible] def StepRowContext.done (s : StepRowContext C P Ty) : RowDone C P Ty where
   toRowContext := { toRowRun := s.toRowStep.whole.toRowRun, agrees := s.agrees, shared := s.shared, history := s.history }
   full := rfl
   starts := rfl
@@ -1247,7 +1247,7 @@ theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTar
     RowEventsAgreeShared := by
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
     hr hrun hp hb hn ht ha ho hag hsh hist hok
-  let given : RowStepContext C P Ty :=
+  let given : StepRowContext C P Ty :=
     ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hag,
       hsh, hist⟩
   let d : RowDone C P Ty := given.done

@@ -1461,9 +1461,9 @@ structure RowDone (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowContext
 
 /-- The data and hypotheses of `RowEventsAgreeShared` that say what the
 step ran, before its conclusion: every one but the running frame's agreement
-and sharing on entry, which `RowStepContext` adds. `RowStep.whole` gives the
+and sharing on entry, which `StepRowContext` adds. `StepRow.whole` gives the
 completed row. -/
-structure RowStep (C P Ty : Type) [Code C P] [DecidableEq Ty] where
+structure StepRow (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   R : Realized C P Ty
   m : Machine P
   strand : StrandId
@@ -1490,7 +1490,7 @@ structure RowStep (C P Ty : Type) [Code C P] [DecidableEq Ty] where
 
 /-- Exactly the data and hypotheses of `RowEventsAgreeShared`, before its
 conclusion. -/
-structure RowStepContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowStep C P Ty where
+structure StepRowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends StepRow C P Ty where
   agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
   shared : ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input
   history : R.AgreedRun m
@@ -1826,7 +1826,7 @@ end
 /-- `FormedPlacesPresentAt` at every access of every realized row. -/
 def RowFormedPlacesPresent : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty) (x : RowAccess d.toRowRun),
-    FormedPlacesPresentAt d x
+    FormedPlacesPresentAt d.toRowContext x
 
 /-! ### Part 4b (#1013), ownership after a row -/
 
