@@ -541,6 +541,8 @@ impl<'f> State<'f> {
     pub(crate) fn range_of(&self, value: ValueId) -> Option<(i128, i128)> {
         match self.values.named(value)? {
             types::Named::Value(CheckedType::Integer(ty)) => Some(integer_range(ty)),
+            // [STATE-2] a type with no variant gives no range fact.
+            types::Named::Tag(0) => None,
             types::Named::Tag(count) => Some((0, i128::from(count) - 1)),
             types::Named::Value(_) | types::Named::Run(_) => None,
         }

@@ -42,6 +42,7 @@ mod layered;
 mod lengths;
 mod rebound;
 mod resting;
+mod segments;
 mod shared;
 mod shared_handles;
 
