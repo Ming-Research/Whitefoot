@@ -415,8 +415,8 @@ theorem bodyLocal_not_accepted : ¬ (reader bodyLocalCode).Accepts program := by
   cases some_
 
 -- Bound to the place it already has, every step is formed.
-#guard (stepsUnformed { source := readSource (.node "program" (judgedItems (linesBytes (reboundLines "first")))),
-  params := firstCaseParams }).isEmpty
+#guard (stepsUnformed ({ source := readSource (.node "program" (judgedItems (linesBytes (reboundLines "first"))))
+                         params := firstCaseParams } : SourceCodeK)).isEmpty
 
 /-! ## A host that answers with a value of another type -/
 

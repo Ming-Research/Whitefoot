@@ -1734,8 +1734,8 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     rw [hp]
     exact hc
   | some ver =>
-    refine formRun_covered (ts := [{ cond := [], root, ver, path := path.canonical st.canon,
-        capture := sel.canonical st.canon }]) hl hw hwT.2 hwT.1.1.1 hf'.1.1.1.1.1.1 hf'.1.1.1.1.1.2
+    refine formRun_covered
+      (ts := [⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon, none, none⟩]) hl hw hwT.2 hwT.1.1.1 hf'.1.1.1.1.1.1 hf'.1.1.1.1.1.2
       (bne_iff_ne.1 hf'.1.1.1.1.2) hf'.1.2 (fun t ht => ?_) ?_ (fun n hm h => (hn n hm h).1) (rangeAt_spec hrange) hc
     · rw [List.mem_singleton.1 ht]
       exact hrun

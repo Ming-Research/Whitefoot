@@ -219,8 +219,12 @@ private def thereAndBack := program pairDecl (lines ([pair, "let x = &p.left;"] 
 
 -- A root dropped from a summary.
 #guard refused roots (onSummaries (·.take 1))
--- A prefix one step too long.
-#guard refused fields (onSummaries (·.map fun l => { l with steps := [field "left"] }))
+-- A prefix one step too long. The saved reference still gives each write's
+-- place, so the run agrees; the check of the headers' inputs reports it.
+#guard (treeOf fields).any fun tree =>
+  let gaps := fun c => summaryGaps c fun q => (Kernel.statesOf c srcDerives).lookup q
+  (gaps (altered tree id)).isEmpty &&
+    !(gaps (altered tree (onSummaries (·.map fun l => { l with steps := [field "left"] })))).isEmpty
 -- The write through the saved reference left out of the header's writes.
 #guard refused fields fun h => { h with writes := h.writes.filter (·.1 != binderName "p" [0]) }
 -- The write's place taken from what the header says of the reference, which
