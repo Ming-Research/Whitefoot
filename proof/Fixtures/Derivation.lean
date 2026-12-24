@@ -681,6 +681,43 @@ def orThree (goal : Lit) : Problem :=
 #guard outcome (orThree (.bor (.le (v 0)) (.le (v 1)))) == some (.undecided [])
 #guard outcome (orThree (.band (.bnot (.le (v 0))) (.band (.bnot (.le (v 1))) (.bnot (.le (v 2)))))) == some .refuted
 
+-- `Bool`s 0 to `n - 1` combined by one row in two associations, every step a
+-- computed truth value: from the front in `n` to `2 n - 2` and from the back
+-- in `2 n - 1` to `3 n - 3`. The two results are said to differ.
+def chained (n : Nat) (row : Atom → Atom → Lit) : Problem :=
+  { facts := [([], isTrue (2 * n - 2)), ([], variantLit (3 * n - 3) 0 false)],
+    ranges := (List.range (3 * n - 2)).map (fun a => (a, 0, 1)),
+    truths := (List.range (n - 1)).flatMap (fun i =>
+      ([{ tag := n + i, stated := row (if i == 0 then 0 else n + i - 1) (i + 1) },
+       { tag := 2 * n - 1 + i, stated := row (n - 2 - i) (if i == 0 then n - 1 else 2 * n - 2 + i) }] : List TruthDef)),
+    goal := .rel Lit.top, next := 3 * n - 2 }
+
+def oddRow (a b : Atom) : Lit := .bxor (isTrue a) (isTrue b)
+
+-- An exclusive or, its negation, and an equality of two truth values and its
+-- complement are each one value in both, with no trial.
+#guard [oddRow, fun a b => .bnot (oddRow a b), fun a b => .eq (v a - v b), fun a b => .ne (v a - v b)].all
+  (fun row => refutedAt 0 (chained 6 row))
+-- An implication depends on its association.
+#guard !refutedAt 2 (chained 3 (fun a b => .bor (isTrue a) (.bnot (isTrue b))))
+
+-- `let other = bnot(flag);` where `flag` is `True`. Atoms: 0 the tag of
+-- `flag`, 1 the tag of `other`.
+def negated (goal : Lit) : Problem :=
+  { facts := [([], isTrue 0)], ranges := [(0, 0, 1), (1, 0, 1)],
+    truths := [{ tag := 1, stated := .bnot (isTrue 0) }], goal := .rel goal, next := 2 }
+
+#guard outcome (negated (.ne (v 0 - v 1))) == some .proved
+#guard outcome (negated (isTrue 1)) == some .refuted
+
+-- The exclusive or of `a != b` over the pairs of a ring of four `Bool`s is
+-- the same whichever way the ring is cut into pairs.
+def pairings : Problem :=
+  { facts := [([], .bxor (.ne (v 0 - v 1)) (.ne (v 2 - v 3)))], ranges := (List.range 4).map (fun a => (a, 0, 1)),
+    goal := .rel (.bnot (.bxor (.ne (v 1 - v 2)) (.eq (v 3 - v 0)))), next := 4 }
+
+#guard outcome pairings == some .proved
+
 /-! ## The problems are well formed -/
 
 /-- Every problem above but `nearSelector` and the two `twoJoins` that are not
@@ -697,7 +734,8 @@ def problems : List (String × Problem) :=
    ("twoJoins s == 0, s == 1", twoJoins (.eq (v 0)) (.eq (v 0 - 1))), ("famExcl", famExcl),
    ("nestedRead", nestedRead), ("threeItems", threeItems 6),
    ("pigeons", pigeons 4 3), ("halves", halves [nonposWhen 10 (.le (v 0))]), ("ring", ring 5),
-   ("orThree", orThree (.le (v 0)))]
+   ("orThree", orThree (.le (v 0))), ("chained", chained 6 oddRow), ("negated", negated (isTrue 1)),
+   ("pairings", pairings)]
 
 -- Each is well formed, so each is a problem the statements of
 -- `DerivationStatements.lean` speak of; the list names any that is not.

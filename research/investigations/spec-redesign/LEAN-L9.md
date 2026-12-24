@@ -305,8 +305,10 @@ ceilings and the atom count of an exclusion, a join left undecided and one
 decided by probing, one outcome of three items under twelve orders, problems
 refuted at a known level and not below it (`pigeons`), a refutation that needs
 a premise, or its negation, added in its integer form (`halves`), an odd ring
-of exclusive ors refuted with no trial (`ring`), and a disjunction that is one
-value however it is written (`orThree`).
+of exclusive ors refuted with no trial (`ring`), a disjunction that is one
+value however it is written (`orThree`), and computed exclusive ors, negations
+and equalities of `Bool`s that are one value in two associations with no trial
+(`chained`, `negated`, `pairings`).
 
 ## The pieces of the proofs
 

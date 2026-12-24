@@ -62,12 +62,34 @@ def testedIn (truth : Atom → Bool) (e : Affine) : Option (Atom × Bool) :=
     else none
   | _ => none
 
+/-- The two truth values the equality `e == 0` compares with each other, and
+whether it says that they hold the same variant. -/
+def pairedIn (truth : Atom → Bool) (e : Affine) : Option (Atom × Atom × Bool) :=
+  match e.coeffs with
+  | [(a, c), (b, d)] =>
+    if truth a && truth b && (c == 1 || c == -1) then
+      if e.const == 0 && d == -c then some (a, b, true)
+      else if e.const == -c && d == c then some (a, b, false)
+      else none
+    else none
+  | _ => none
+
+-- spec DER-1 c31c0d7899502fcf
+/-- That two truth values hold the same variant, their numbers being equal, or
+that they do not, the numbers summing to 1. -/
+def alike (a b : Atom) (same : Bool) : Lit :=
+  if same then .eq (Affine.var a - Affine.var b) else .eq (Affine.var a + Affine.var b - 1)
+
+-- spec DER-1 c31c0d7899502fcf
 /-- A literal, or where it says that a truth value is not one variant, that
-it is the other. -/
+it is the other, and where it says that two are not alike or not different,
+the other of these. -/
 def asTruth (truth : Atom → Bool) : Lit → Lit
   | .ne e => match testedIn truth e with
     | some (a, b) => truthLit a (!b)
-    | none => .ne e
+    | none => match pairedIn truth e with
+      | some (a, b, same) => alike a b (!same)
+      | none => .ne e
   | l => l
 
 /-- The negation of a literal that is no truth row. -/
@@ -79,7 +101,7 @@ def sides : Lit → List (List Lit)
   | .ne e => [[.le (e + 1)], [.le (1 - e)]]
   | l => [[l]]
 
--- spec DER-1 25a44f275af7c177
+-- spec DER-1 c31c0d7899502fcf
 /-- The truth value of the disjunction of `ms`, opened by two definitions:
 that it holds `True`, or `False` and each member's negation holds; and that
 it holds `False`, or one of the members holds. -/
@@ -93,31 +115,7 @@ def Names.any (T : List Atom) (n : Names) (ms : List Lit) : Atom × Names :=
         [⟨n.next, [[truthLit n.next true], truthLit n.next false :: ms.map (n.flip T)]⟩,
           ⟨n.next, [truthLit n.next false] :: ms.flatMap sides⟩] })
 
-/-- The truth value a literal compares with one of its variants. -/
-def Names.tested (T : List Atom) (n : Names) : Lit → Option (Atom × Bool)
-  | .eq e => testedIn (n.isTruth T) e
-  | _ => none
-
--- spec DER-1 25a44f275af7c177
-/-- The truth value a side of an exclusive or is, and which variant the side
-says it holds: a literal that compares a truth value with a variant is that
-value, and any other a value of its own, opened as a comparison row's result
-is, one for it and its negation. -/
-def Names.side (T : List Atom) (n : Names) (l : Lit) : (Atom × Bool) × Names :=
-  match n.tested T l with
-  | some ab => (ab, n)
-  | none =>
-    match n.known (.alone l) with
-    | some k => ((k.2, true), n)
-    | none =>
-      match n.known (.alone (n.flip T l)) with
-      | some k => ((k.2, false), n)
-      | none => ((n.next, true), { n with
-          next := n.next + 1
-          keys := n.keys ++ [(.alone l, n.next)]
-          defs := n.defs ++ [⟨n.next, [[truthLit n.next true, l], [truthLit n.next false, n.flip T l]]⟩] })
-
--- spec DER-1 25a44f275af7c177
+-- spec DER-1 c31c0d7899502fcf
 /-- That an even number of the three truth values hold `True`, so an odd
 number `False`, whose number is 1: they sum to `2 m + 1`. -/
 def parity (t a b m : Atom) : Lit :=
@@ -128,7 +126,7 @@ def oddCases (t a b : Atom) : List (List Lit) :=
   [(true, false), (false, true), (true, true), (false, false)].map
     (fun q => [truthLit t (q.1 != q.2), truthLit a q.1, truthLit b q.2])
 
--- spec DER-1 25a44f275af7c177
+-- spec DER-1 c31c0d7899502fcf
 /-- The truth value that is `True` where exactly one of the truth values `a`
 and `b` is, opened by the four pairs of their variants, with its parity. -/
 def Names.odd (n : Names) (a b : Atom) : Atom × Names :=
@@ -139,6 +137,36 @@ def Names.odd (n : Names) (a b : Atom) : Atom × Names :=
       keys := n.keys ++ [(.odd a b, n.next)]
       defs := n.defs ++ [⟨n.next, oddCases n.next a b⟩]
       lits := n.lits ++ [parity n.next a b (n.next + 1)] })
+
+/-- The truth value a literal is about, and which variant the literal says it
+holds: the one it compares with a variant, or the exclusive or of the two it
+compares with each other. -/
+def Names.value (T : List Atom) (n : Names) : Lit → Option ((Atom × Bool) × Names)
+  | .eq e => match testedIn (n.isTruth T) e with
+    | some ab => some (ab, n)
+    | none => match pairedIn (n.isTruth T) e with
+      | some (a, b, same) => some (((n.odd a b).1, !same), (n.odd a b).2)
+      | none => none
+  | _ => none
+
+-- spec DER-1 c31c0d7899502fcf
+/-- The truth value a side of an exclusive or is, and which variant the side
+says it holds: a literal about a truth value is that value, and any other a
+value of its own, opened as a comparison row's result is, one for it and its
+negation. -/
+def Names.side (T : List Atom) (n : Names) (l : Lit) : (Atom × Bool) × Names :=
+  match n.value T l with
+  | some r => r
+  | none =>
+    match n.known (.alone l) with
+    | some k => ((k.2, true), n)
+    | none =>
+      match n.known (.alone (n.flip T l)) with
+      | some k => ((k.2, false), n)
+      | none => ((n.next, true), { n with
+          next := n.next + 1
+          keys := n.keys ++ [(.alone l, n.next)]
+          defs := n.defs ++ [⟨n.next, [[truthLit n.next true, l], [truthLit n.next false, n.flip T l]]⟩] })
 
 /-- The one literal every member of a list is. -/
 def oneOf {α : Type} [BEq α] : List α → Option α
@@ -172,7 +200,7 @@ def Names.both (T : List Atom) (dis : Bool) (f g : Names → (Bool × List Lit) 
 def Names.sideOf (T : List Atom) (r : (Bool × List Lit) × Names) : (Atom × Bool) × Names :=
   (r.2.single T r.1.1 r.1.2).2.side T (r.2.single T r.1.1 r.1.2).1
 
--- spec DER-1 25a44f275af7c177
+-- spec DER-1 c31c0d7899502fcf
 /-- A relation, or its negation where not `pol`, as a row of literals: a
 disjunction's members where the first is true, and otherwise a conjunction's,
 the members of a nested row of the same kind in its place and any other
@@ -212,12 +240,29 @@ def Names.impls (T : List Atom) : List Impl → Names → List Impl × Names
     let b := Names.impls T is c.2
     (c.1.map (Impl.mk a.1) ++ b.1, b.2)
 
+-- spec DER-1 aa89a039ea9e6f10
+/-- The cases of a definition of `t`, or where they say that `t` holds `True`
+with `l` and `False` with `m`, its negation, and `l` is about a truth value,
+the one case that `t` and that value are alike or different: so is a computed
+negation, exclusive or or equality of two truth values opened. -/
+def Names.link (T : List Atom) (t : Atom) (cs : List (List Lit)) (n : Names) (l m : Lit) :
+    List (List Lit) × Names :=
+  if cs = [[truthLit t true, l], [truthLit t false, m]] ∧ (m = n.flip T l ∨ l = n.flip T m) then
+    match n.value T l with
+    | some r => ([[alike t r.1.1 r.1.2]], r.2)
+    | none => (cs, n)
+  else (cs, n)
+
+/-- The second literal of the case at `i`. -/
+def secondOf (cs : List (List Lit)) (i : Nat) : Lit := (cs.getD i []).getD 1 Lit.top
+
 def Names.defns (T : List Atom) : List Def → Names → List Def × Names
   | [], n => ([], n)
   | d :: ds, n =>
     let a := Names.cases T d.cases n
-    let b := Names.defns T ds a.2
-    (⟨d.atom, a.1⟩ :: b.1, b.2)
+    let c := Names.link T d.atom a.1 a.2 (secondOf a.1 0) (secondOf a.1 1)
+    let b := Names.defns T ds c.2
+    (⟨d.atom, c.1⟩ :: b.1, b.2)
 
 def Names.choices (T : List Atom) : List Choice → Names → List Choice × Names
   | [], n => ([], n)

@@ -145,6 +145,12 @@ The draft's DER-1 differs from the prototype in four ways.
   `compiler/src/semantic/tests/kernel_derive/combinations.rs` hold them, and
   an equality of two truth values with them.
 - A `bxor` states its parity wherever it stands, computed or in a contract.
+  An equality of two `Bool`s is about their exclusive or: computed, or as a
+  side of a `bxor`, it is that truth value or its negation, and a computed
+  `bnot` is one equality with its operand. Opened by two cases each instead, a
+  chain in two associations stayed open from six `Bool`s for `==` (run
+  51533673430) and from eight for `bnot` of `bxor` (run 51533679387), where
+  main proved both (run 51533675466).
 - Every conclusion of every instance is an item, not only a range fact's.
 - Settling asks the theory step of each case of a definition as well, where the
   prototype dropped one only where the solutions fix one of its literals false.

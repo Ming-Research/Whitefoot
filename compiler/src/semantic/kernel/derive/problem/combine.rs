@@ -33,6 +33,17 @@ pub(super) fn is(tag: &Lin, truth: bool) -> Literal {
     Literal::equal(tag, &Lin::constant(Num::from(i128::from(truth_tag(truth)))))
 }
 
+/// That two truth values hold the same variant, their numbers being equal,
+/// or where not `same` that they do not, the numbers summing to 1.
+pub(super) fn alike(left: &Lin, right: &Lin, same: bool) -> Literal {
+    const { assert!(truth_tag(true) + truth_tag(false) == 1) };
+    if same {
+        Literal::equal(left, right)
+    } else {
+        Literal::equal(&left.plus(right), &Lin::constant(Num::ONE))
+    }
+}
+
 /// A disequality's two sides, and any other literal itself.
 fn ways_of(literal: &Literal) -> Vec<Vec<Literal>> {
     match literal.rel {
@@ -179,11 +190,12 @@ impl Former<'_, '_> {
 
     /// The truth value a side of an exclusive or is, and which of its two
     /// variants the side states: a truth value's own tag, a combination's
-    /// value, or one that stands for a comparison.
+    /// value, the exclusive or of two truth values it compares, or one that
+    /// stands for another comparison.
     fn side(&mut self, relation: &Relation<ValueId>) -> Result<(AtomId, bool), StateFailure> {
         let literal = self.member(relation, true)?;
-        if let Some(tested) = self.tested(&literal) {
-            return Ok(tested);
+        if let Some(value) = self.value_of(&literal)? {
+            return Ok(value);
         }
         let complement = self.of_truth(literal.complement());
         let (stated, holds) = if literal <= complement { (literal, true) } else { (complement, false) };
@@ -196,6 +208,38 @@ impl Former<'_, '_> {
         let this = Lin::atom(atom);
         self.defined_by(atom, vec![vec![is(&this, true), stated], vec![is(&this, false), denied]]);
         Ok((atom, holds))
+    }
+
+    /// The truth value `literal` is about, and the variant it says that value
+    /// holds: the one it compares with a variant, or the exclusive or of the
+    /// two it compares with each other. `None` for any other literal.
+    pub(super) fn value_of(&mut self, literal: &Literal) -> Result<Option<(AtomId, bool)>, StateFailure> {
+        if let Some(tested) = self.tested(literal) {
+            return Ok(Some(tested));
+        }
+        Ok(match self.paired(literal) {
+            Some((left, right, same)) => Some((self.odd(left, right)?, !same)),
+            None => None,
+        })
+    }
+
+    /// The two truth values `literal` compares, and whether it says they hold
+    /// the same variant, as [`alike`] does.
+    fn paired(&self, literal: &Literal) -> Option<(AtomId, AtomId, bool)> {
+        let [(left, one), (right, other)] = literal.lin.terms.as_slice() else {
+            return None;
+        };
+        if literal.rel != Rel::Eq || !one.is_one_or_minus_one() || !self.is_truth(*left) || !self.is_truth(*right) {
+            return None;
+        }
+        let constant = &literal.lin.constant;
+        if one.plus(other) == Num::ZERO && *constant == Num::ZERO {
+            Some((*left, *right, true))
+        } else if one == other && *constant == one.neg() {
+            Some((*left, *right, false))
+        } else {
+            None
+        }
     }
 
     /// The truth value `literal` compares with one of its variants, and
@@ -225,7 +269,8 @@ impl Former<'_, '_> {
     }
 
     /// `literal`, or where it says that a truth value is not one variant,
-    /// that it is the other.
+    /// that it is the other, and where it says that two are not alike or not
+    /// different, the other of these.
     pub(super) fn of_truth(&self, literal: Literal) -> Literal {
         if literal.rel != Rel::Ne {
             return literal;
@@ -233,7 +278,10 @@ impl Former<'_, '_> {
         let equality = literal.complement();
         match self.tested(&equality) {
             Some((atom, truth)) => is(&Lin::atom(atom), !truth),
-            None => literal,
+            None => match self.paired(&equality) {
+                Some((left, right, same)) => alike(&Lin::atom(left), &Lin::atom(right), !same),
+                None => literal,
+            },
         }
     }
 

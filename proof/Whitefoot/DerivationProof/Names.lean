@@ -88,17 +88,95 @@ theorem testedIn_eval {truth : Atom → Bool} {e : Affine} {a : Atom} {b : Bool}
   show (if b = true then 0 else -c) + c * J.val a = 0 ↔ _
   rcases hc with rfl | rfl <;> cases b <;> simp <;> omega
 
-/-- Reading that a truth value is not one variant as that it is the other
-keeps the literal's truth. -/
+theorem pairedIn_shape {truth : Atom → Bool} {e : Affine} {a b : Atom} {s : Bool}
+    (h : pairedIn truth e = some (a, b, s)) :
+    truth a = true ∧ truth b = true ∧ ∃ c : Int, (c = 1 ∨ c = -1) ∧
+      e = ⟨if s = true then 0 else -c, [(a, c), (b, if s = true then -c else c)]⟩ := by
+  obtain ⟨k, l⟩ := e
+  rcases l with _ | ⟨⟨x, c⟩, _ | ⟨⟨y, d⟩, _ | ⟨z, l⟩⟩⟩
+  · simp [pairedIn] at h
+  · simp [pairedIn] at h
+  · simp only [pairedIn] at h
+    split at h
+    · rename_i hc
+      obtain ⟨h12, h3⟩ := Bool.and_eq_true_iff.1 hc
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h12
+      have h4 : c = 1 ∨ c = -1 := by simpa using h3
+      split at h
+      · rename_i hk
+        cases h
+        have hk' : k = 0 ∧ d = -c := by simpa using hk
+        exact ⟨h1, h2, c, h4, by simp [hk'.1, hk'.2]⟩
+      · split at h
+        · rename_i hk
+          cases h
+          have hk' : k = -c ∧ d = c := by simpa using hk
+          exact ⟨h1, h2, c, h4, by simp [hk'.1, hk'.2]⟩
+        · cases h
+    · cases h
+  · simp [pairedIn] at h
+
+theorem pairedIn_mem {truth : Atom → Bool} {e : Affine} {a b : Atom} {s : Bool}
+    (h : pairedIn truth e = some (a, b, s)) : a ∈ e.atoms ∧ b ∈ e.atoms := by
+  obtain ⟨_, _, c, _, rfl⟩ := pairedIn_shape h
+  exact ⟨List.mem_cons_self, List.mem_cons_of_mem _ List.mem_cons_self⟩
+
+theorem alike_holds (J : Interp) (a b : Atom) (s : Bool) :
+    (alike a b s).holds J ↔ (if s = true then J.val a = J.val b else J.val a + J.val b = 1) := by
+  cases s
+  · show (Affine.var a + Affine.var b - 1).eval J.val = 0 ↔ J.val a + J.val b = 1
+    simp only [Affine.add_def, Affine.sub_def, Affine.one_def, Affine.eval_add, Affine.eval_sub,
+      Affine.eval_var, Affine.eval_ofConst]
+    omega
+  · show (Affine.var a - Affine.var b).eval J.val = 0 ↔ J.val a = J.val b
+    rw [eval_var_sub_var]
+    omega
+
+theorem alike_low {n : Nat} {a b : Atom} (s : Bool) (ha : a < n) (hb : b < n) : Low n (alike a b s) := by
+  cases s
+  · exact ap_sub (P := (· < n)) (ap_addA (ap_var ha) (ap_var hb)) ap_one
+  · exact ap_sub (P := (· < n)) (ap_var ha) (ap_var hb)
+
+theorem alike_not {J : Interp} {a b : Atom} (ha : TV J a) (hb : TV J b) (s : Bool) :
+    (alike a b (!s)).holds J ↔ ¬ (alike a b s).holds J := by
+  rw [alike_holds, alike_holds]
+  have key : ∀ x y : Int, (x = 0 ∨ x = 1) → (y = 0 ∨ y = 1) →
+      ((if (!s) = true then x = y else x + y = 1) ↔ ¬ (if s = true then x = y else x + y = 1)) := by
+    intro x y hx hy
+    rcases hx with rfl | rfl <;> rcases hy with rfl | rfl <;> cases s <;> first | decide | simp_all
+  exact key _ _ ha hb
+
+theorem pairedIn_eval {truth : Atom → Bool} {e : Affine} {a b : Atom} {s : Bool}
+    (h : pairedIn truth e = some (a, b, s)) (J : Interp) :
+    e.eval J.val = 0 ↔ (alike a b s).holds J := by
+  rw [alike_holds]
+  obtain ⟨_, _, c, hc, rfl⟩ := pairedIn_shape h
+  cases s
+  · show -c + c * J.val a + c * J.val b = 0 ↔ J.val a + J.val b = 1
+    rcases hc with rfl | rfl <;> omega
+  · show 0 + c * J.val a + -c * J.val b = 0 ↔ J.val a = J.val b
+    rcases hc with rfl | rfl <;> omega
+
+/-- Reading that a truth value is not one variant as that it is the other, and
+that two are not alike as that they differ, keeps the literal's truth. -/
 theorem asTruth_holds {truth : Atom → Bool} {J : Interp} (hT : ∀ a, truth a = true → TV J a) (l : Lit) :
     (asTruth truth l).holds J ↔ l.holds J := by
   cases l with
   | ne e =>
     show Lit.holds J (match testedIn truth e with
       | some (a, b) => truthLit a (!b)
-      | none => .ne e) ↔ ¬ e.eval J.val = 0
+      | none => match pairedIn truth e with
+        | some (a, b, same) => alike a b (!same)
+        | none => .ne e) ↔ ¬ e.eval J.val = 0
     cases h : testedIn truth e with
-    | none => exact Iff.rfl
+    | none =>
+      cases h1 : pairedIn truth e with
+      | none => exact Iff.rfl
+      | some abs =>
+        obtain ⟨a, b, s⟩ := abs
+        obtain ⟨ha, hb, _⟩ := pairedIn_shape h1
+        show (alike a b (!s)).holds J ↔ _
+        exact (alike_not (hT a ha) (hT b hb) s).trans (not_congr (pairedIn_eval h1 J).symm)
     | some ab =>
       obtain ⟨a, b⟩ := ab
       show (truthLit a (!b)).holds J ↔ _
@@ -112,9 +190,16 @@ theorem asTruth_low {truth : Atom → Bool} {n : Nat} {l : Lit} (h : Low n l) :
   | ne e =>
     show Low n (match testedIn truth e with
       | some (a, b) => truthLit a (!b)
-      | none => .ne e)
+      | none => match pairedIn truth e with
+        | some (a, b, same) => alike a b (!same)
+        | none => .ne e)
     cases h1 : testedIn truth e with
-    | none => exact h
+    | none =>
+      cases h2 : pairedIn truth e with
+      | none => exact h
+      | some abs =>
+        obtain ⟨a, b, s⟩ := abs
+        exact alike_low (!s) (h a (pairedIn_mem h2).1) (h b (pairedIn_mem h2).2)
     | some ab =>
       obtain ⟨a, b⟩ := ab
       exact truthLit_low (!b) (h a (testedIn_mem h1))
@@ -390,100 +475,6 @@ theorem any_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) {n : Names} {J : Interp} 
       rw [hat]
       exact s2
 
-/-- What the side of an exclusive or says: its truth value holds the variant
-named exactly where `X`. -/
-abbrev Side (X : Prop) (J : Interp) (N : Nat) (ab : Atom × Bool) : Prop :=
-  ab.1 < N ∧ TV J ab.1 ∧ (J.val ab.1 = (if ab.2 = true then 0 else 1) ↔ X)
-
-theorem side_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) {n : Names} {J : Interp} (h : OK I n0 n J)
-    {l : Lit} (hl : Low n.next l) : Out I n0 n J (n.side T l) (Side (l.holds J)) := by
-  unfold Names.side
-  cases h1 : n.tested T l with
-  | some ab =>
-    obtain ⟨a, b⟩ := ab
-    cases l with
-    | eq e =>
-      have h2 : testedIn (n.isTruth T) e = some (a, b) := h1
-      exact ⟨J, Agree.refl _ _, Nat.le_refl _, h, hl a (testedIn_mem h2),
-        isTruth_tv hT h (Agree.refl _ _) a (testedIn_shape h2).1, (testedIn_eval h2 J).symm⟩
-    | _ => simp [Names.tested] at h1
-  | none =>
-    cases h2 : n.known (.alone l) with
-    | some k =>
-      obtain ⟨hmem, hs⟩ := known_some h2
-      obtain ⟨k1, _, k3⟩ := h.keys k hmem
-      obtain ⟨s1, s2, _⟩ := says k3
-      exact ⟨J, Agree.refl _ _, Nat.le_refl _, h, k1, s1, s2.trans (same_holds hs)⟩
-    | none =>
-      cases h3 : n.known (.alone (n.flip T l)) with
-      | some k =>
-        obtain ⟨hmem, hs⟩ := known_some h3
-        obtain ⟨k1, _, k3⟩ := h.keys k hmem
-        obtain ⟨s1, _, s3⟩ := says k3
-        refine ⟨J, Agree.refl _ _, Nat.le_refl _, h, k1, s1, s3.trans ?_⟩
-        have h4 : combHolds J k.1 ↔ ¬ l.holds J :=
-          (same_holds hs).trans (flip_holds hT h (Agree.refl _ _) l)
-        rw [h4]
-        exact Classical.not_not
-      | none =>
-        obtain ⟨x, hx⟩ := says_exists (l.holds J)
-        have hA : Agree n.next J (upd J n.next x) := agree_upd J n.next x
-        have hat : (upd J n.next x).val n.next = x := upd_at J n.next x
-        have hh : l.holds (upd J n.next x) ↔ l.holds J := holds_agree hA hl
-        obtain ⟨s1, s2, _⟩ := says hx
-        have hN : n.next < n.next + 1 := Nat.lt_succ_self _
-        have hle : n.next ≤ n.next + 1 := Nat.le_succ _
-        refine ⟨upd J n.next x, hA, hle, h.step hA hle ?_ ?_ (fun l hl => Or.inl hl), hN, ?_, ?_⟩
-        · intro k hk
-          rcases List.mem_append.1 hk with k1 | k1
-          · exact Or.inl k1
-          · rw [List.mem_singleton] at k1
-            subst k1
-            refine Or.inr ⟨hN, Low.mono hl hle, ?_⟩
-            show ((upd J n.next x).val n.next = 0 ∧ l.holds (upd J n.next x)) ∨
-              ((upd J n.next x).val n.next = 1 ∧ ¬ l.holds (upd J n.next x))
-            rw [hat, hh]
-            exact hx
-        · intro d hd
-          rcases List.mem_append.1 hd with k1 | k1
-          · exact Or.inl k1
-          · rw [List.mem_singleton] at k1
-            subst k1
-            refine Or.inr ⟨?_, ?_⟩
-            · intro cs hcs m hm
-              rcases List.mem_cons.1 hcs with rfl | hcs
-              · rcases List.mem_cons.1 hm with rfl | hm
-                · exact truthLit_low true hN
-                · rw [List.mem_singleton] at hm
-                  subst hm
-                  exact Low.mono hl hle
-              · rw [List.mem_singleton] at hcs
-                subst hcs
-                rcases List.mem_cons.1 hm with rfl | hm
-                · exact truthLit_low false hN
-                · rw [List.mem_singleton] at hm
-                  subst hm
-                  exact flip_low (Low.mono hl hle)
-            · rcases hx with ⟨hx0, hy⟩ | ⟨hx1, hy⟩
-              · refine ⟨_, List.mem_cons_self, fun m hm => ?_⟩
-                rcases List.mem_cons.1 hm with rfl | hm
-                · exact (truthLit_true _ _).2 (hat.trans hx0)
-                · rw [List.mem_singleton] at hm
-                  subst hm
-                  exact hh.2 hy
-              · refine ⟨_, List.mem_cons_of_mem _ (List.mem_singleton.2 rfl), fun m hm => ?_⟩
-                rcases List.mem_cons.1 hm with rfl | hm
-                · exact (truthLit_false _ _).2 (hat.trans hx1)
-                · rw [List.mem_singleton] at hm
-                  subst hm
-                  exact (flip_holds hT h hA l).2 (fun h5 => hy (hh.1 h5))
-        · show (upd J n.next x).val n.next = 0 ∨ (upd J n.next x).val n.next = 1
-          rw [hat]
-          exact s1
-        · show (upd J n.next x).val n.next = 0 ↔ _
-          rw [hat]
-          exact s2
-
 /-- The values of an exclusive or of two truth values, of its parity and of
 the case that holds. -/
 theorem odd_values {x y : Int} (hx : x = 0 ∨ x = 1) (hy : y = 0 ∨ y = 1) :
@@ -580,6 +571,133 @@ theorem odd_spec {n : Names} {J : Interp} (h : OK I n0 n J) {a b : Atom} (ha : a
     · show J'.val n.next = 0 ↔ _
       rw [hat]
       exact s2
+
+/-- What the side of an exclusive or says: its truth value holds the variant
+named exactly where `X`. -/
+abbrev Side (X : Prop) (J : Interp) (N : Nat) (ab : Atom × Bool) : Prop :=
+  ab.1 < N ∧ TV J ab.1 ∧ (J.val ab.1 = (if ab.2 = true then 0 else 1) ↔ X)
+
+/-- The exclusive or `t` of two truth values holds `False` where they are
+alike and `True` where they are not. -/
+theorem pair_iff {t x y : Int} (s : Bool) (ht : t = 0 ∨ t = 1) (hx : x = 0 ∨ x = 1) (hy : y = 0 ∨ y = 1)
+    (h : t = 0 ↔ ¬ (x = 0 ↔ y = 0)) :
+    t = (if (!s) = true then 0 else 1) ↔ (if s = true then x = y else x + y = 1) := by
+  rcases ht with rfl | rfl <;> rcases hx with rfl | rfl <;> rcases hy with rfl | rfl <;>
+    revert h <;> cases s <;> first | decide | simp_all
+
+theorem value_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) {n : Names} {J : Interp} (h : OK I n0 n J)
+    {l : Lit} (hl : Low n.next l) {r : (Atom × Bool) × Names} (hr : n.value T l = some r) :
+    Out I n0 n J r (Side (l.holds J)) := by
+  cases l with
+  | eq e =>
+    cases h2 : testedIn (n.isTruth T) e with
+    | some ab =>
+      have h3 : some (ab, n) = some r := by
+        rw [← hr]
+        simp only [Names.value, h2]
+      cases h3
+      obtain ⟨a, b⟩ := ab
+      exact ⟨J, Agree.refl _ _, Nat.le_refl _, h, hl a (testedIn_mem h2),
+        isTruth_tv hT h (Agree.refl _ _) a (testedIn_shape h2).1, (testedIn_eval h2 J).symm⟩
+    | none =>
+      cases h4 : pairedIn (n.isTruth T) e with
+      | none => simp [Names.value, h2, h4] at hr
+      | some abs =>
+        obtain ⟨a, b, s⟩ := abs
+        have h3 : some (((n.odd a b).1, !s), (n.odd a b).2) = some r := by
+          rw [← hr]
+          simp only [Names.value, h2, h4]
+        cases h3
+        obtain ⟨ta, tb, _⟩ := pairedIn_shape h4
+        have ha := isTruth_tv hT h (Agree.refl _ _) a ta
+        have hb := isTruth_tv hT h (Agree.refl _ _) b tb
+        obtain ⟨J', hA, hle, hO, ht, htv, hiff⟩ :=
+          odd_spec h (hl a (pairedIn_mem h4).1) (hl b (pairedIn_mem h4).2) ha hb
+        exact ⟨J', hA, hle, hO, ht, htv, (pair_iff s htv ha hb hiff).trans
+          ((alike_holds J a b s).symm.trans (pairedIn_eval h4 J).symm)⟩
+  | _ => simp [Names.value] at hr
+
+theorem side_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) {n : Names} {J : Interp} (h : OK I n0 n J)
+    {l : Lit} (hl : Low n.next l) : Out I n0 n J (n.side T l) (Side (l.holds J)) := by
+  unfold Names.side
+  cases h1 : n.value T l with
+  | some r => exact value_spec hT h hl h1
+  | none =>
+    cases h2 : n.known (.alone l) with
+    | some k =>
+      obtain ⟨hmem, hs⟩ := known_some h2
+      obtain ⟨k1, _, k3⟩ := h.keys k hmem
+      obtain ⟨s1, s2, _⟩ := says k3
+      exact ⟨J, Agree.refl _ _, Nat.le_refl _, h, k1, s1, s2.trans (same_holds hs)⟩
+    | none =>
+      cases h3 : n.known (.alone (n.flip T l)) with
+      | some k =>
+        obtain ⟨hmem, hs⟩ := known_some h3
+        obtain ⟨k1, _, k3⟩ := h.keys k hmem
+        obtain ⟨s1, _, s3⟩ := says k3
+        refine ⟨J, Agree.refl _ _, Nat.le_refl _, h, k1, s1, s3.trans ?_⟩
+        have h4 : combHolds J k.1 ↔ ¬ l.holds J :=
+          (same_holds hs).trans (flip_holds hT h (Agree.refl _ _) l)
+        rw [h4]
+        exact Classical.not_not
+      | none =>
+        obtain ⟨x, hx⟩ := says_exists (l.holds J)
+        have hA : Agree n.next J (upd J n.next x) := agree_upd J n.next x
+        have hat : (upd J n.next x).val n.next = x := upd_at J n.next x
+        have hh : l.holds (upd J n.next x) ↔ l.holds J := holds_agree hA hl
+        obtain ⟨s1, s2, _⟩ := says hx
+        have hN : n.next < n.next + 1 := Nat.lt_succ_self _
+        have hle : n.next ≤ n.next + 1 := Nat.le_succ _
+        refine ⟨upd J n.next x, hA, hle, h.step hA hle ?_ ?_ (fun l hl => Or.inl hl), hN, ?_, ?_⟩
+        · intro k hk
+          rcases List.mem_append.1 hk with k1 | k1
+          · exact Or.inl k1
+          · rw [List.mem_singleton] at k1
+            subst k1
+            refine Or.inr ⟨hN, Low.mono hl hle, ?_⟩
+            show ((upd J n.next x).val n.next = 0 ∧ l.holds (upd J n.next x)) ∨
+              ((upd J n.next x).val n.next = 1 ∧ ¬ l.holds (upd J n.next x))
+            rw [hat, hh]
+            exact hx
+        · intro d hd
+          rcases List.mem_append.1 hd with k1 | k1
+          · exact Or.inl k1
+          · rw [List.mem_singleton] at k1
+            subst k1
+            refine Or.inr ⟨?_, ?_⟩
+            · intro cs hcs m hm
+              rcases List.mem_cons.1 hcs with rfl | hcs
+              · rcases List.mem_cons.1 hm with rfl | hm
+                · exact truthLit_low true hN
+                · rw [List.mem_singleton] at hm
+                  subst hm
+                  exact Low.mono hl hle
+              · rw [List.mem_singleton] at hcs
+                subst hcs
+                rcases List.mem_cons.1 hm with rfl | hm
+                · exact truthLit_low false hN
+                · rw [List.mem_singleton] at hm
+                  subst hm
+                  exact flip_low (Low.mono hl hle)
+            · rcases hx with ⟨hx0, hy⟩ | ⟨hx1, hy⟩
+              · refine ⟨_, List.mem_cons_self, fun m hm => ?_⟩
+                rcases List.mem_cons.1 hm with rfl | hm
+                · exact (truthLit_true _ _).2 (hat.trans hx0)
+                · rw [List.mem_singleton] at hm
+                  subst hm
+                  exact hh.2 hy
+              · refine ⟨_, List.mem_cons_of_mem _ (List.mem_singleton.2 rfl), fun m hm => ?_⟩
+                rcases List.mem_cons.1 hm with rfl | hm
+                · exact (truthLit_false _ _).2 (hat.trans hx1)
+                · rw [List.mem_singleton] at hm
+                  subst hm
+                  exact (flip_holds hT h hA l).2 (fun h5 => hy (hh.1 h5))
+        · show (upd J n.next x).val n.next = 0 ∨ (upd J n.next x).val n.next = 1
+          rw [hat]
+          exact s1
+        · show (upd J n.next x).val n.next = 0 ↔ _
+          rw [hat]
+          exact s2
 
 /-! ## Naming a relation -/
 
@@ -911,6 +1029,64 @@ theorem impls_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) : ∀ (is : List Impl),
           (hi2.2 (fun q hq => by rw [List.mem_singleton.1 hq]; exact h2) m hm)
       · exact hi3 (fun j hj => hall j (List.mem_cons_of_mem _ hj)) x hx
 
+/-- What a definition's link says: `t` and the truth value `u` are alike or
+different, where `t` is `True` exactly where `u` holds the variant `v`. -/
+theorem link_iff {t u : Int} {v : Bool} {X : Prop} (h : (t = 0 ∧ X) ∨ (t = 1 ∧ ¬ X)) (hu : u = 0 ∨ u = 1)
+    (hi : u = (if v = true then 0 else 1) ↔ X) : if v = true then t = u else t + u = 1 := by
+  rcases h with ⟨rfl, hx⟩ | ⟨rfl, hx⟩ <;> rcases hu with rfl | rfl <;> cases v <;> simp_all
+
+theorem truthLit_lt {n : Nat} {a : Atom} (h : Low n (truthLit a true)) : a < n := by
+  have h1 : (Affine.var a - Affine.ofConst 0).atoms = [a] := rfl
+  have h2 : a ∈ (Affine.var a - Affine.ofConst 0).atoms := by
+    rw [h1]
+    exact List.mem_singleton.2 rfl
+  exact h a h2
+
+theorem link_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) {n : Names} {J : Interp} (h : OK I n0 n J) (t : Atom)
+    {cs : List (List Lit)} (hb : ∀ c ∈ cs, LB n.next c) (l m : Lit) :
+    Out I n0 n J (Names.link T t cs n l m)
+      (fun J' N out => (∀ c ∈ out, LB N c) ∧ (Has J cs → Has J' out)) := by
+  have same : Out I n0 n J (cs, n)
+      (fun J' N out => (∀ c ∈ out, LB N c) ∧ (Has J cs → Has J' out)) :=
+    ⟨J, Agree.refl _ _, Nat.le_refl _, h, hb, fun x => x⟩
+  unfold Names.link
+  by_cases hc : cs = [[truthLit t true, l], [truthLit t false, m]] ∧ (m = n.flip T l ∨ l = n.flip T m)
+  · rw [ite_eq_left hc]
+    cases hv : n.value T l with
+    | none => exact same
+    | some r =>
+      obtain ⟨hcs, hm⟩ := hc
+      subst hcs
+      have hb1 := hb _ List.mem_cons_self
+      have ht : t < n.next := truthLit_lt (hb1 _ List.mem_cons_self)
+      have hlm : m.holds J ↔ ¬ l.holds J := by
+        rcases hm with hm | hm
+        · rw [hm]
+          exact flip_holds hT h (Agree.refl _ _) l
+        · have h1 := flip_holds hT h (Agree.refl _ _) m
+          rw [← hm] at h1
+          exact ⟨fun x y => h1.1 y x, fun x => Classical.byContradiction fun y => x (h1.2 y)⟩
+      obtain ⟨J', hA, hle, hO, hu, htv, hiff⟩ :=
+        value_spec hT h (hb1 l (List.mem_cons_of_mem _ List.mem_cons_self)) hv
+      refine ⟨J', hA, hle, hO, ?_, ?_⟩
+      · intro c hc x hx
+        rw [List.mem_singleton.1 hc] at hx
+        rw [List.mem_singleton.1 hx]
+        exact alike_low _ (Nat.lt_of_lt_of_le ht hle) hu
+      · rintro ⟨c, hc, hh⟩
+        refine ⟨_, List.mem_singleton.2 rfl, fun x hx => ?_⟩
+        rw [List.mem_singleton.1 hx, alike_holds, hA.val t ht]
+        have h1 : (J.val t = 0 ∧ l.holds J) ∨ (J.val t = 1 ∧ ¬ l.holds J) := by
+          rcases List.mem_cons.1 hc with rfl | hc
+          · exact Or.inl ⟨(truthLit_true J t).1 (hh _ List.mem_cons_self),
+              hh l (List.mem_cons_of_mem _ List.mem_cons_self)⟩
+          · rw [List.mem_singleton.1 hc] at hh
+            exact Or.inr ⟨(truthLit_false J t).1 (hh _ List.mem_cons_self),
+              hlm.1 (hh m (List.mem_cons_of_mem _ List.mem_cons_self))⟩
+        exact link_iff h1 htv hiff
+  · rw [ite_eq_right hc]
+    exact same
+
 theorem defns_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) : ∀ (ds : List Def),
     (∀ d ∈ ds, ∀ c ∈ d.cases, LB n0 c) → ∀ n J, OK I n0 n J → Out I n0 n J (Names.defns T ds n)
       (fun J' N out => (∀ d ∈ out, ∀ c ∈ d.cases, LB N c) ∧
@@ -920,16 +1096,19 @@ theorem defns_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) : ∀ (ds : List Def),
       fun _ _ hl => absurd hl List.not_mem_nil⟩
   | d :: ds, hb, n, J, h => by
     obtain ⟨J1, hA1, hle1, hO1, hb1, hi1⟩ := cases_spec hT d.cases (hb d List.mem_cons_self) n J h
+    obtain ⟨J3, hA3, hle3, hO3, hb3, hi3⟩ := link_spec hT hO1 d.atom hb1
+      (secondOf (Names.cases T d.cases n).1 0) (secondOf (Names.cases T d.cases n).1 1)
     obtain ⟨J2, hA2, hle2, hO2, hb2, hi2⟩ :=
-      defns_spec hT ds (fun m hm => hb m (List.mem_cons_of_mem _ hm)) _ J1 hO1
-    refine ⟨J2, hA1.trans (hA2.mono hle1), Nat.le_trans hle1 hle2, hO2, ?_, ?_⟩
+      defns_spec hT ds (fun m hm => hb m (List.mem_cons_of_mem _ hm)) _ J3 hO3
+    refine ⟨J2, hA1.trans ((hA3.trans (hA2.mono hle3)).mono hle1),
+      Nat.le_trans hle1 (Nat.le_trans hle3 hle2), hO2, ?_, ?_⟩
     · intro x hx
       rcases List.mem_cons.1 hx with rfl | hx
-      · exact fun c hc => (hb1 c hc).mono hle2
+      · exact fun c hc => (hb3 c hc).mono hle2
       · exact hb2 x hx
     · intro hall x hx
       rcases List.mem_cons.1 hx with rfl | hx
-      · exact has_agree hA2 hb1 (hi1 (hall d List.mem_cons_self))
+      · exact has_agree hA2 hb3 (hi3 (hi1 (hall d List.mem_cons_self)))
       · exact hi2 (fun y hy => hall y (List.mem_cons_of_mem _ hy)) x hx
 
 theorem choices_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) : ∀ (ds : List Choice),
@@ -1066,10 +1245,55 @@ theorem any_keeps (T : List Atom) (n : Names) (ms : List Lit) : Keeps n (n.any T
       cases h1
       exact List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_singleton.2 rfl))
 
+theorem odd_keeps (n : Names) (a b : Atom) : Keeps n (n.odd a b).2 := by
+  unfold Names.odd
+  cases n.known (.odd a b) with
+  | some k => exact Keeps.refl n
+  | none =>
+    refine ⟨fun h ns x hk => ?_, fun d hd => List.mem_append_left _ hd⟩
+    rcases List.mem_append.1 hk with h1 | h1
+    · exact List.mem_append_left _ (h ns x h1)
+    · rw [List.mem_singleton] at h1
+      cases h1
+
+theorem value_keeps {T : List Atom} {n : Names} {l : Lit} {r : (Atom × Bool) × Names}
+    (hr : n.value T l = some r) : Keeps n r.2 := by
+  cases l with
+  | eq e =>
+    cases h2 : testedIn (n.isTruth T) e with
+    | some ab =>
+      have h3 : some (ab, n) = some r := by
+        rw [← hr]
+        simp only [Names.value, h2]
+      cases h3
+      exact Keeps.refl n
+    | none =>
+      cases h4 : pairedIn (n.isTruth T) e with
+      | none => simp [Names.value, h2, h4] at hr
+      | some abs =>
+        obtain ⟨a, b, s⟩ := abs
+        have h3 : some (((n.odd a b).1, !s), (n.odd a b).2) = some r := by
+          rw [← hr]
+          simp only [Names.value, h2, h4]
+        cases h3
+        exact odd_keeps n a b
+  | _ => simp [Names.value] at hr
+
+theorem link_keeps (T : List Atom) (t : Atom) (cs : List (List Lit)) (n : Names) (l m : Lit) :
+    Keeps n (Names.link T t cs n l m).2 := by
+  unfold Names.link
+  by_cases hc : cs = [[truthLit t true, l], [truthLit t false, m]] ∧ (m = n.flip T l ∨ l = n.flip T m)
+  · rw [ite_eq_left hc]
+    cases hv : n.value T l with
+    | none => exact Keeps.refl n
+    | some r => exact value_keeps hv
+  · rw [ite_eq_right hc]
+    exact Keeps.refl n
+
 theorem side_keeps (T : List Atom) (n : Names) (l : Lit) : Keeps n (n.side T l).2 := by
   unfold Names.side
-  cases n.tested T l with
-  | some ab => exact Keeps.refl n
+  cases h1 : n.value T l with
+  | some r => exact value_keeps h1
   | none =>
     cases n.known (.alone l) with
     | some k => exact Keeps.refl n
@@ -1082,17 +1306,6 @@ theorem side_keeps (T : List Atom) (n : Names) (l : Lit) : Keeps n (n.side T l).
         · exact List.mem_append_left _ (h ns a h1)
         · rw [List.mem_singleton] at h1
           cases h1
-
-theorem odd_keeps (n : Names) (a b : Atom) : Keeps n (n.odd a b).2 := by
-  unfold Names.odd
-  cases n.known (.odd a b) with
-  | some k => exact Keeps.refl n
-  | none =>
-    refine ⟨fun h ns x hk => ?_, fun d hd => List.mem_append_left _ hd⟩
-    rcases List.mem_append.1 hk with h1 | h1
-    · exact List.mem_append_left _ (h ns x h1)
-    · rw [List.mem_singleton] at h1
-      cases h1
 
 theorem single_keeps (T : List Atom) (n : Names) (dis : Bool) (ms : List Lit) :
     Keeps n (n.single T dis ms).2 := by
@@ -1147,7 +1360,7 @@ theorem impls_keeps (T : List Atom) : ∀ is n, Keeps n (Names.impls T is n).2
 
 theorem defns_keeps (T : List Atom) : ∀ ds n, Keeps n (Names.defns T ds n).2
   | [], n => Keeps.refl n
-  | d :: ds, n => (cases_keeps T d.cases n).trans (defns_keeps T ds _)
+  | d :: ds, n => ((cases_keeps T d.cases n).trans (link_keeps T d.atom _ _ _ _)).trans (defns_keeps T ds _)
 
 theorem choices_keeps (T : List Atom) : ∀ ds n, Keeps n (Names.choices T ds n).2
   | [], n => Keeps.refl n

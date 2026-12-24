@@ -183,13 +183,13 @@ fn a_computed_truth_is_derived_only_where_its_truth_table_gives_it() {
     assert!(proved > 10 && refuted > 5, "{proved} proved, {refuted} refuted");
 }
 
-/// [DER-1] step 2: "an equality of two truth values" enters a problem "as the
-/// negation of their exclusive or", which states its parity. So a chain of
+/// [DER-1] step 2: the result of an equality of two truth values is one
+/// equality with their exclusive or, which states its parity. So a chain of
 /// `==`, or of `!=`, over `Bool`s is `True` where the same chain associated
 /// the other way is, as a chain of `bxor` is.
 #[test]
 fn a_computed_equality_of_bools_is_one_value_in_every_association() {
-    for (written, count) in [("==", 4), ("!=", 4), ("==", 6), ("!=", 6)] {
+    for (written, count) in [("==", 4), ("!=", 4), ("==", 6), ("!=", 6), ("==", 16), ("!=", 16)] {
         let flags = (1..=count).map(|at| format!("flag{at}: Bool")).collect::<Vec<_>>().join(", ");
         let forward = (2..=count).map(|at| format!("  let a{at} = a{} {written} flag{at};\n", at - 1)).collect::<String>();
         let backward = (1..count).rev().map(|at| format!("  let b{at} = flag{at} {written} b{};\n", at + 1)).collect::<String>();
@@ -201,8 +201,35 @@ fn a_computed_equality_of_bools_is_one_value_in_every_association() {
                 panic!("one mark: {marks:?}");
             };
             let goal = is(state, *value, true);
-            let outcome = judge(state, *point, &goal).expect("judged").outcome;
-            assert_eq!(outcome, Outcome::Proved, "{count} truth values by {written}");
+            let judged = judge_with(state, *point, &[], &goal, Shortcuts::Off).expect("judged");
+            assert_eq!((judged.outcome, judged.work.trials), (Outcome::Proved, 0), "{count} truth values by {written}");
+        });
+    }
+}
+
+/// [DER-1] step 2: the result of `bnot` is one equality with its operand, so
+/// a chain of negated exclusive ors, which is how a program writes that two
+/// propositions are equal, is one value in every association, with no case
+/// tried however long it is.
+#[test]
+fn a_computed_negation_keeps_the_parity_of_its_operand() {
+    for count in [4, 8, 16] {
+        let flags = (1..=count).map(|at| format!("flag{at}: Bool")).collect::<Vec<_>>().join(", ");
+        let step = |name: &str, at: usize, left: &str, right: &str| {
+            format!("  let odd{name}{at} = bxor({left}, {right});\n  let {name}{at} = bnot(odd{name}{at});\n")
+        };
+        let forward = (2..=count).map(|at| step("a", at, &format!("a{}", at - 1), &format!("flag{at}"))).collect::<String>();
+        let backward = (1..count).rev().map(|at| step("b", at, &format!("flag{at}"), &format!("b{}", at + 1))).collect::<String>();
+        let items = format!(
+            "fn probe({flags}) -> result: unit pure {{\n  let a1 = flag1;\n{forward}  let b{count} = flag{count};\n{backward}  if a{count} {{\n    mark(flag: b1);\n  }}\n  return unit;\n}}\n"
+        );
+        at_marks(&items, |state, marks| {
+            let [(point, value)] = marks else {
+                panic!("one mark: {marks:?}");
+            };
+            let goal = is(state, *value, true);
+            let judged = judge_with(state, *point, &[], &goal, Shortcuts::Off).expect("judged");
+            assert_eq!((judged.outcome, judged.work.trials), (Outcome::Proved, 0), "{count} truth values");
         });
     }
 }
@@ -225,6 +252,6 @@ fn a_written_equality_of_bools_is_one_value_in_every_pairing() {
                 .expect("a pair")
         };
         let judged = judge_with(state, point, &[Fact::Relation(paired(0))], &paired(1), Shortcuts::Off).expect("judged");
-        assert_eq!(judged.outcome, Outcome::Proved);
+        assert_eq!((judged.outcome, judged.work.trials), (Outcome::Proved, 0));
     });
 }

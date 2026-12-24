@@ -31,7 +31,7 @@ use crate::semantic::model::{CheckedType, ConstOperation, DerivedConstId, Intege
 mod clauses;
 mod combine;
 
-use combine::{is, odd_cases};
+use combine::{alike, is, odd_cases};
 
 /// What one atom of a formed problem stands for.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -1142,8 +1142,10 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// The definition of `this`, the number of the variant the truth value
     /// `whole` holds [DER-1]: `True`'s where what `whole` states holds, and
-    /// `False`'s where it does not. An exclusive or also states its parity. A
-    /// value equality adds one choice for
+    /// `False`'s where it does not. An exclusive or also states its parity,
+    /// and what states only that another truth value holds a variant, as a
+    /// negation or the equality of two `Bool`s does, is one equality with
+    /// that value. Any other value equality adds one choice for
     /// each of its parts and one for its complement, so its choices grow
     /// with its parts, and a truth row reads its operands' own variants,
     /// whose definitions are theirs to open.
@@ -1160,7 +1162,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 }
                 match (operation, tags.as_slice()) {
                     (IrBooleanOperation::Not, [inner]) => {
-                        self.hold(vec![vec![holds, is(inner, false)], vec![fails, is(inner, true)]], true);
+                        self.give(alike(this, inner, false), true);
                     }
                     (IrBooleanOperation::And, [left, right]) => {
                         self.define_any(&fails, &holds, &[is(left, false), is(right, false)]);
@@ -1190,13 +1192,17 @@ impl<'s, 'f> Former<'s, 'f> {
                         self.give(differ, true);
                         return Ok(());
                     }
-                    let mut cases = Vec::with_capacity(2);
-                    for (literal, relation) in [(agree, &part.relation), (differ, &part.negation)] {
-                        let mut case = vec![literal];
-                        case.extend(self.literals(relation, true)?);
-                        cases.push(case);
+                    let mut holding = self.literals(&part.relation, true)?;
+                    if let [only] = holding.as_slice()
+                        && let Some((value, variant)) = self.value_of(only)?
+                    {
+                        self.give(alike(this, &Lin::atom(value), variant == *agrees), true);
+                        return Ok(());
                     }
-                    self.hold(cases, true);
+                    holding.insert(0, agree);
+                    let mut failing = vec![differ];
+                    failing.extend(self.literals(&part.negation, true)?);
+                    self.hold(vec![holding, failing], true);
                     return Ok(());
                 }
                 // The parts' conjunction is the negation of the disjunction
