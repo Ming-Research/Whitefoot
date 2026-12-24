@@ -1436,11 +1436,12 @@ theorem MemberStepResult.preserved {c : C} {env : Env} {m m' : Machine P} {y : S
     simp [turn] at step
     exact step ▸ keep turn
 
-/-- An ordinary step keeps the member's launch. At a nested launch the
-starter pauses at its current solo position, just before this very step. -/
+/-- An ordinary step keeps the member's launch, and the run alone goes on from
+the position it was at. At a nested launch the starter pauses at its current
+solo position, just before this very step. -/
 def MemberAdvance (c : C) (env : Env) (m : Machine P) (y : StrandId) (k : MemberKey)
     (st : Strand P) (start n next : Machine P) : Prop :=
-  ∃ t, (∃ u, MemberPosition c env next y k t start u) ∨
+  ∃ t, (∃ u, MemberPosition c env next y k t start u ∧ StepsAlone c env.solo y (fun _ => True) n u) ∨
     ∃ b ids, MemberWaiting c env next y k t b ids n ∧ t.completed = false ∧
       b.before = m ∧ b.starter = st ∧ b.start = next
 
