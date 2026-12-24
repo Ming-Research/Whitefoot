@@ -251,10 +251,6 @@ theorem runs_ran (h : Runs c env m w n) : Reaches c env.unordered (Machine.start
 
 /-! ## The exchanges of the serial order -/
 
-/-- What an exchange of two items gives the orders of the execution. -/
-abbrev Fine (b : Machine P) (i j : Item) : Prop :=
-  i.label.MayExchange j.label ∧ Exchangeable b i.origin j.origin
-
 theorem Given.pass (G : Given c env J T b) (pair : MemberPair c env m x y) :
     x.MayPass y ∧ ((∀ e ∈ y.events, e.ending = false) → y.MayPass x) :=
   pair.mayPass G.apart G.spare G.facts G.handles
