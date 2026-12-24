@@ -127,6 +127,21 @@ theorem measure_bound {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : Nat
     decide_eq_true_eq] at at_
   exact at_.1.2
 
+omit [DecidableEq Ty] in
+/-- A last step that names a stored word is written below the reference
+variable the place goes through, if any. -/
+theorem measure_written {c : Ctx Ty} {p : RPlace Ty} {i : Nat} (last : p.steps.getLast? = some (.measure i)) :
+    (writtenSteps c p).2.getLast? = some (.measure i) := by
+  cases hh : holderOf c p with
+  | none => simpa [writtenSteps, hh] using last
+  | some r =>
+    obtain ⟨_, _, rest, hr⟩ := RowTail.holder_some hh
+    rw [hr] at last
+    simp only [writtenSteps, hh, hr]
+    cases rest with
+    | nil => simp at last
+    | cons a l => simpa [List.getLast?_cons_cons] using last
+
 /-- A fresh resolution that ends at a stored word selects that word of a
 storage. -/
 theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty} {act : ActId}
@@ -136,17 +151,7 @@ theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     ∃ q S, W = q.below [i] ∧ RowEdit.storageAt c.tc now rt q = some S := by
   unfold RowEdit.fresh at fresh
   rw [RowTail.resolve_split] at fresh
-  have tail : (writtenSteps c p).2.getLast? = some (.measure i) := by
-    cases hh : holderOf c p with
-    | none => simpa [writtenSteps, hh] using last
-    | some r =>
-      obtain ⟨_, _, rest, hr⟩ := RowTail.holder_some hh
-      rw [hr] at last
-      simp only [writtenSteps, hh, hr]
-      cases rest with
-      | nil => simp at last
-      | cons a l => simpa [List.getLast?_cons_cons] using last
-  obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp tail
+  obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp (measure_written (c := c) last)
   rw [hys, List.foldl_append] at fresh
   simp only [List.foldl_cons, List.foldl_nil] at fresh
   obtain ⟨z, _, hz⟩ := Option.bind_eq_some_iff.mp fresh
