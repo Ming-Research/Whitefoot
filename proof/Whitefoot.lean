@@ -278,6 +278,7 @@ import Whitefoot.ConcurrencyProof.SerialLevels
 import Whitefoot.ConcurrencyProof.SerialShared
 import Whitefoot.ConcurrencyProof.SerialJoins
 import Whitefoot.ConcurrencyProof.SerialApart
+import Whitefoot.ConcurrencyProof.SerialOutside
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
 import Whitefoot.ConcurrencyProof.SerialPending

@@ -1154,7 +1154,7 @@ SerialMatchesInOrder L12 open
 LowerLocal L12 proved lowerLocal
 SitesApart L12 proved sitesApart
 RelatedByRegion L12 proved relatedByRegion
-OutsideKeepsOpen L12 open
+OutsideKeepsOpen L12 proved outsideKeepsOpen
 OutsideKeepsBelow L12 open
 OutsideRow L12 open
 OutsideStepLowers L12 open
