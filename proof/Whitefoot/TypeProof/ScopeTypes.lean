@@ -594,15 +594,19 @@ private theorem Rules.subscript (rules : Rules inv P) {t : Ty} {page keySet : Bo
     · exact rules.unit
   · exact rules.target (rules.element h)
 
-private theorem Rules.range (rules : Rules inv P) {t : Ty} (h : Target P t) :
-    Target P (rangeType inv t) := by
-  unfold rangeType rangeReference
-  split
-  · exact rules.first h
-  · exact h
-  · exact rules.first h
-  · exact h
-  · exact rules.unit
+private theorem Rules.range (rules : Rules inv P) {t r : Ty} (h : Target P t)
+    (get : rangeReference inv t = some r) : Target P r := by
+  unfold rangeReference at get
+  split at get
+  · cases get
+    exact rules.first h
+  · cases get
+    exact h
+  · cases get
+    exact rules.first h
+  · cases get
+    exact h
+  · cases get
 
 private def placeOK (P : Ty → Prop) (acc : PlaceAcc) : Prop :=
   PlaceMode P acc.1.mt
@@ -653,7 +657,7 @@ private theorem place {p : PlaceW} {how : PlaceUse} (rules : Rules cx.inv P)
         | exact rules.target valid
         | exact rules.element valid
         | exact rules.subscript valid
-        | exact rules.range valid
+        | exact rules.range valid (by assumption)
         | exact True.intro
         | dsimp only [Next, placeOK]
         | split

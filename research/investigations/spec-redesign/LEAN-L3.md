@@ -8598,8 +8598,10 @@ The type model accepted the forms below. Each is a control in
   segment's, and a page's, as one element. `subscriptType` gives the entry
   `Option<V>` and the run of the segment or page, and a borrow of that run
   forms a run reference (REF-4). A range of paged storage forms `&Run<T>`
-  through `rangeReference`. `pages` is a selector only where the type's
-  Subscript cell holds `page`, and a field name elsewhere (TYPE-10).
+  through `rangeReference`. A range of a base with no range kind, such as a
+  ring, has no type here and is left to REF-4. `pages` is a selector only
+  where the type's Subscript cell holds `page`, and a field name elsewhere
+  (TYPE-10).
 - **A key set's entries.** `&m^[ks]` with a key set `ks` was typed as one
   entry, `&Option<V>`. `subscriptType` now reads whether the offset is a key
   set and gives `Entries<V>` (PRE-1). The draft's legend of the Subscript

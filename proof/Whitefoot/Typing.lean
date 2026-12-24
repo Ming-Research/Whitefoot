@@ -511,10 +511,6 @@ def endsInPages (steps : List PStep) (t : Ty) : Bool :=
   | some (.field "pages"), .run _ _ => true
   | _, _ => false
 
-/-- The run a range step selects [REF-4]. A base with no range kind is
-refused where the reference forms. -/
-def rangeType (inv : Inventory) (t : Ty) : Ty := (rangeReference inv t).getD (.run false .unit)
-
 -- spec TYPE-2 b8996b0a79ecfaca
 -- spec TYPE-10 dc0d947c10de51f9
 -- spec TYPE-10 4ff617b6c942ff9d
@@ -540,7 +536,9 @@ target is written, and there a step through a readonly field not ordinary
 there, or through a measure, is TYPE-2's condition 3; the use of a subscript
 that ends the place is OP-4's. A step from a place whose declared type does not read
 selects a place with no type either, and so does an offset atom with no
-type, whose name `offsetMisses` reports or whose binding no statement typed. -/
+type, whose name `offsetMisses` reports or whose binding no statement typed.
+A range step over a base with no range kind selects no place of a type
+either, and is refused where the reference forms [REF-4]. -/
 def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option PlaceTy) := do
   let use := placeBaseUse p pt
   emitAll .resolution (offsetMisses cx.sc pt p)
@@ -627,7 +625,10 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option 
               cur := { cur with mt := .owned (subscriptType cx.inv page (offset.any MT.isKeySet) t) }
           | .range lo hi, .owned t =>
             match endpointFaults [lo, hi] x.2 with
-            | [] => cur := { cur with mt := .owned (rangeType cx.inv t) }
+            | [] =>
+              match rangeReference cx.inv t with
+              | some r => cur := { cur with mt := .owned r }
+              | none => ok := false
             | faults =>
               emitAll .semantic faults
               ok := false

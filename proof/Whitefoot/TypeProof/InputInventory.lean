@@ -157,18 +157,23 @@ theorem subscriptType_known {t : Ty} (h : Known key t) {page keySet : Bool} :
     · exact known_unit
   · exact element_known h
 
-theorem rangeType_eq {t : Ty} (h : Known key t) : rangeType ia t = rangeType ib t := by
-  simp only [rangeType, rangeReference, A.row t h]
+theorem rangeReference_eq {t : Ty} (h : Known key t) : rangeReference ia t = rangeReference ib t := by
+  simp only [rangeReference, A.row t h]
 
 omit A in
-theorem rangeType_known {t : Ty} (h : Known key t) : Known key (rangeType ib t) := by
-  unfold rangeType rangeReference
-  split
-  · exact known_run.mpr ((known_named.mp h).2 _ List.mem_cons_self)
-  · exact known_run.mpr (known_run.mp h)
-  · exact known_run.mpr ((known_named.mp h).2 _ List.mem_cons_self)
-  · exact known_run.mpr (known_run.mp h)
-  · exact known_run.mpr known_unit
+theorem rangeReference_known {t r : Ty} (h : Known key t) (get : rangeReference ib t = some r) :
+    Known key r := by
+  unfold rangeReference at get
+  split at get
+  · cases get
+    exact known_run.mpr ((known_named.mp h).2 _ List.mem_cons_self)
+  · cases get
+    exact known_run.mpr (known_run.mp h)
+  · cases get
+    exact known_run.mpr ((known_named.mp h).2 _ List.mem_cons_self)
+  · cases get
+    exact known_run.mpr (known_run.mp h)
+  · cases get
 
 theorem judgeMsr1Borrow_eq {t : Ty} (h : Known key t) (name : String) :
     judgeMsr1Borrow ia t name = judgeMsr1Borrow ib t name := by

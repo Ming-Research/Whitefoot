@@ -275,7 +275,7 @@ macro_rules
         | exact known_run.mp $valid
         | exact element_known $valid
         | exact InputInventory.subscriptType_known $A $valid
-        | exact InputInventory.rangeType_known $valid
+        | exact InputInventory.rangeReference_known $valid (by assumption)
         | exact known_run.mpr (element_known $valid)
         | exact known_run.mpr (known_run.mp $valid)
         | exact True.intro
@@ -301,7 +301,7 @@ macro_rules
         | simp only [isWindow_eq $A valid, measuresOf_eq $A valid, fieldOf_eq $A valid,
             fieldMode_eq $A valid, InputInventory.subscriptFault_eq $A valid,
             InputInventory.hasPages_eq $A valid, InputInventory.subscriptType_eq $A valid,
-            InputInventory.rangeType_eq $A valid, ($A).element _ valid]
+            InputInventory.rangeReference_eq $A valid, ($A).element _ valid]
         | split
     · place_step_known $A valid))
 
