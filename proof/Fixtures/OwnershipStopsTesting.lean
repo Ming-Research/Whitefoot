@@ -129,6 +129,68 @@ def startsForBox (declared : Bool) : Lowered :=
         nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
       makesBox declared] }
 
+/-- The block passes the state to a callee whose row writes it. -/
+def passesState (readOnly : Bool) (handle : T := "Shared") : Lowered :=
+  inStatement readOnly [.call 1 [.ref (via "v")] [via "v"] none false]
+    [{ params := [("p", "u64", .ref)], result := some "unit", row := [rowWrites "p"],
+       nodes := [nd [.assign (via "p") (.leaf (lit (u 2)))] [1], nd [retUnit] []] }] handle
+
+/-- The block writes the state through another reference to it. -/
+def writesThrough (readOnly : Bool) (handle : T := "Shared") : Lowered :=
+  let L := inStatement readOnly
+    [.formRef "r" (via "v"), .assign (via "r") (.leaf (lit (u 2))), .scopeExit [["r"]]] [] handle
+  { L with prog := L.prog.map fun b => { b with locals := b.locals ++ [("r", "u64", .ref)] } }
+
+/-- The block updates a state whose type has no copy, which the update
+consumes. -/
+def consumesState (readOnly : Bool) : Lowered :=
+  let slots : T := "Slots<u64>"
+  { inStatement readOnly [] with prog := [
+      { result := some "Status",
+        locals := [("h", "Shared<Slots<u64>>", .own), ("v", slots, .ref)],
+        nodes := [
+          nd [.share "h" (.leaf (lit (full [u 1]))) slots] [1],
+          nd [.atomicBegin "v" (B "h") []] [2],
+          nd [.update (via "v") 1 [] []] [3],
+          nd [.atomicEnd "v"] [4],
+          nd [.scopeExit [["v"]]] [5],
+          nd [.scopeExit [["h"]]] [6],
+          nd [retStatus 0] []] },
+      { params := [("old", slots, .own)], result := some slots,
+        nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+/-- An update whose target is the binding its other argument's subscript is
+read from, or another one. -/
+def updatesSubscript (target : String) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("a", "Slots<u64>", .own), ("i", "Box<u64>", .own), ("j", "Box<u64>", .own)],
+        syms := [(0, "i")],
+        nodes := [
+          nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
+          nd [.init "i" (.leaf (lit (boxed (u 0))))] [2],
+          nd [.init "j" (.leaf (lit (boxed (u 0))))] [3],
+          nd [.update (B target) 1 [.own (bare (at_ "a" [.index "Slots<u64>" 0]))] []] [4],
+          nd [.scopeExit [["a", "i", "j"]]] [5],
+          nd [retStatus 0] []] },
+      { params := [("old", "Box<u64>", .own), ("n", "u64", .own)], result := some "Box<u64>",
+        nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+/-- An assignment that moves into a slot the binding its subscript is read
+from, or another one: the value is evaluated before the place. -/
+def assignsAtSubscript (moved : String) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("a", "Slots<Box<u64>>", .own), ("i", "Box<u64>", .own), ("j", "Box<u64>", .own)],
+        syms := [(0, "i")],
+        nodes := [
+          nd [.init "a" (.leaf (lit (full [boxed (u 1), boxed (u 2)])))] [1],
+          nd [.init "i" (.leaf (lit (boxed (u 0))))] [2],
+          nd [.init "j" (.leaf (lit (boxed (u 0))))] [3],
+          nd [.assign (at_ "a" [.index "Slots<Box<u64>>" 0]) (.leaf (mv (B moved))), .scopeExit []] [4],
+          nd [.scopeExit [["a", "i", "j"]]] [5],
+          nd [retStatus 0] []] }] }
+
 def suspects : List (String × Lowered) :=
   [("a read-only header, a block that assigns the state", assignsState true),
    ("a read-only header, a block that updates the state", updatesState true),
@@ -137,13 +199,20 @@ def suspects : List (String × Lowered) :=
    ("a call that drops a result its callee does not declare", callsForBox false none),
    ("a start of a function that returns a result it does not declare", startsForBox false),
    ("a read-only handle, a block that assigns the state", assignsState true "SharedRead"),
-   ("a read-only handle, a block that updates the state", updatesState true "SharedRead")]
+   ("a read-only handle, a block that updates the state", updatesState true "SharedRead"),
+   ("a read-only handle, a callee that writes the state", passesState true "SharedRead"),
+   ("a read-only handle, a write through another reference", writesThrough true "SharedRead"),
+   ("a read-only header, a block that consumes the state", consumesState true),
+   ("an update of the binding an argument's subscript reads", updatesSubscript "i"),
+   ("an assignment that moves its own subscript's binding", assignsAtSubscript "i")]
 
 /-- The same programs without the fault. -/
 def sound : List (String × Lowered) :=
   [("assigns", assignsState false), ("updates", updatesState false), ("subscript", movesSubscript "j"),
    ("result received", callsForBox true (some "x")), ("start", startsForBox true),
-   ("read-only handle", readsState)]
+   ("read-only handle", readsState), ("callee writes", passesState false), ("writes through", writesThrough false),
+   ("consumes", consumesState false), ("updates another", updatesSubscript "j"),
+   ("assigns another", assignsAtSubscript "j")]
 
 /-- The codes stuck for a reason of chapter 7's that miss no premise. -/
 def stuckWithPremises (codes : List (String × Lowered)) : List String :=
@@ -158,7 +227,7 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
 -- The faultless programs meet every premise and stop nowhere, so a suspect
 -- fails for its fault alone.
 #eval expectEq "the faultless programs" (sound.map fun (_, L) => ((OwnStops.stop L).map (·.1), missed L))
-  (List.replicate 6 (none, []))
+  (List.replicate 11 (none, []))
 
 -- Each suspect is stuck where its fault says.
 #eval expectEq "the suspects' stops" (suspects.map fun (_, L) => (OwnStops.stop L).map fun (why, site) =>
@@ -166,13 +235,18 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
   [some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret),
    some (noRead, reprStr StopSite.row), some (whyResultReleaseWork, reprStr StopSite.ret),
    some (whyResultReleaseWork, reprStr StopSite.ret), some (whyResultReleaseWork, reprStr StopSite.ret),
-   some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret)]
+   some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret),
+   some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.row),
+   some (noConsumption, reprStr StopSite.row), some (noRead, reprStr StopSite.row),
+   some (noRead, reprStr StopSite.row)]
 
 -- One premise alone refuses each suspect, so without it the suspect is a
 -- counterexample.
 #eval expectEq "the premise that refuses each suspect" (suspects.map fun (_, L) => missed L)
   [["HeadersMatchTheirStatements"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"], ["resultsReceived"],
-   ["resultsReceived"], ["resultsReceived"], ["readOnlyStatesKept"], ["readOnlyStatesKept"]]
+   ["resultsReceived"], ["resultsReceived"], ["readOnlyStatesKept"], ["readOnlyStatesKept"],
+   ["readOnlyStatesKept"], ["readOnlyStatesKept"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"],
+   ["programPlacesNamed"]]
 
 -- A code a premise refuses is stuck and not listed.
 #eval expectNone "a refused code listed" (stuckWithPremises [("reads a missing binding", readsMissing)])
