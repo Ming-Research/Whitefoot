@@ -304,4 +304,73 @@ each pair of every script. -/
 #guard !partsHold copyWrite takeAll 0 []
 #guard !partsHold divergentCell firstHost 0 []
 
+/-! ## A member between the steps of one contribution (#1861) -/
+
+/-- The first member takes the cell's value into a temporary in one step and
+writes it back with 1 added in the next. Between the two the cell holds no
+value in order, and the member's copy none when taken. -/
+def takenCell : Script := besideCell
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .consume p fun x => .write (v a "t") x (.finish (.goto (1, 1)))
+      | _ => .outside "not a reference",
+    fun a => .read (v a "t") fun t => .read (v a "c") fun c =>
+      match t, c with
+      | .owned w, .ref p _ => .write p (.owned (addCodes w (u8 1))) (.finish (.ret []))
+      | _, _ => .outside "not a value" ]
+
+/-- The first member writes a reference where the cell is, a part of `C`,
+before it writes the cell's value with 1 added. The copy is a whole binding and
+takes the reference; a part of a value cannot hold one. -/
+def refInCell : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (.agg false 1 (.full (u8 5) .nil))) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [((1, 0), [("c", .ref (at' a "C" 0))]), ((2, 0), [])]
+      [{ cell := at' a "C" 0, family := addFamily }] (0, 2)),
+    fun a => exitWith (at' a "C" 0) ],
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .read p fun x => .write (v a "t") x (.write p (.ref (v a "t")) (.finish (.goto (1, 1))))
+      | _ => .outside "not a reference",
+    fun a => .read (v a "t") fun t => .read (v a "c") fun c =>
+      match t, c with
+      | .owned w, .ref p _ => .write p (.owned (addCodes w (u8 1))) (.finish (.ret []))
+      | _, _ => .outside "not a value" ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def cellSites : Sites := oneSite [accumulatorView, accumulatorView]
+
+/-- The first member's run alone from the launch after two steps of the root,
+its copy holding `x`: what it shows, whether it returned, and its copy. -/
+def contributed (c : Script) (x : Owned) : Option (List String × Bool × Option String) :=
+  (afterSteps c takeAll [[], []]).map fun m =>
+    let start := { m with store := m.store.setRoot (copyPlace ([0], 0) 0).root (some (.owned x)) }
+    let last := runStrand c takeAll.solo [0] 20 start
+    (last.trace.toList.map fun e => reprStr e, (last.strand? [0]).any (·.completed),
+      (last.store.get? (copyPlace ([0], 0) 0)).map renderHeld)
+
+-- The premises that have a decidable form hold of both.
+#guard premisesHold addJudges cellSites takenCell takeAll
+#guard obligationsSoundB addJudges cellSites takenCell takeAll 8
+#guard (machinesOf takenCell takeAll).all (copyNamesAt takenCell)
+#guard premisesHold addJudges cellSites refInCell takeAll
+#guard obligationsSoundB addJudges cellSites refInCell takeAll 8
+#guard (machinesOf refInCell takeAll).all (copyNamesAt refInCell)
+-- The runs alone from 0 and from 5 make the same events, return and add 1.
+#guard [takenCell, refInCell].all fun c =>
+  (contributed c (u8 0)).map (·.1) == (contributed c (u8 5)).map (·.1) &&
+    (contributed c (u8 0)).map (·.2) == some (true, some (renderHeld (.owned (u8 1)))) &&
+    (contributed c (u8 5)).map (·.2) == some (true, some (renderHeld (.owned (u8 6))))
+-- The results of `takenCell` agree; those of `refInCell` do not.
+#guard (finals takenCell takeAll).map (·.ended) == [some (renderHeld (status 6))]
+#guard (finals takenCell {}).map (·.ended) == [some (renderHeld (status 6))]
+#guard (finals refInCell takeAll).map (·.ended) == [some (renderHeld (status 6))]
+#guard (finals refInCell {}).map (·.ended) == [none]
+-- `SerialRows` fails of both.
+#guard (match levelReport takenCell takeAll 0 with | .error e => (e.splitOn "rows not matched").length == 2 | _ => false)
+#guard (match levelReport refInCell takeAll 0 with | .error e => (e.splitOn "rows not matched").length == 2 | _ => false)
+#eval levelReport takenCell takeAll 0 |>.toOption |>.map (·.map reprStr)
+#eval (match levelReport takenCell takeAll 0 with | .error e => e | .ok _ => "ok")
+#eval (match levelReport refInCell takeAll 0 with | .error e => e | .ok _ => "ok")
+
 end Probe.NestingLevels
