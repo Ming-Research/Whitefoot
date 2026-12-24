@@ -296,7 +296,7 @@ structure Stepped (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Pr
   now : n'.strand? x.id = some x'
   active : x'.completed = false
   runs : SerialMemberRuns.Beside c (env.below (L + 1)) o x x' k n n' a₁ v₁ a v
-  log : ∀ y, y ∈ log ↔ ∃ e ∈ stepEvents o.varied v₁, e.kind = .access y
+  logs : ∀ y, y ∈ log ↔ ∃ e ∈ stepEvents o.varied v₁, e.kind = .access y
   beside : o.site.Beside x.id m.store (fun act => act ∈ x.activations ∨ act ∈ x'.activations) log (n.Frees x)
     m'.store v₁.store
   freed : ∀ r, n.Frees x r → m'.store.root? r = n'.store.root? r ∧ ∀ p ∈ os, ¬ p.region r
@@ -331,7 +331,7 @@ theorem events : stepEvents o.varied v₁ = stepEvents o.actual a₁ := by
   rw [S.run.twin.trace, S.runs.once.trace]
 
 theorem event {y : Access} (h : y ∈ log) : ∃ e ∈ stepEvents o.actual a₁, e.kind = .access y := by
-  obtain ⟨e, he, kind⟩ := (S.log y).mp h
+  obtain ⟨e, he, kind⟩ := (S.logs y).mp h
   rw [S.events] at he
   exact ⟨e, he, kind⟩
 
@@ -386,7 +386,7 @@ theorem level_observe {p : Place} (own : ∀ act name, p.root = .binding act nam
       | true => exact absurd ⟨y, hy, writes, cover⟩ hit
     refine kept.trans (was.trans (observes S.run S.step S.runs.matched
       (fun act name eq => outer_acts S.run S.step (own act name eq)) free fun e he y kind writes => ?_))
-    have hy : y ∈ log := (S.log y).mpr ⟨e, by rw [S.events]; exact he, kind⟩
+    have hy : y ∈ log := (S.logs y).mpr ⟨e, by rw [S.events]; exact he, kind⟩
     cases cover : y.place.covers p with
     | false => rfl
     | true =>
@@ -614,19 +614,19 @@ def wentAll (os : List (LevelSite P)) (o : LevelSite P) (a v : Machine P) : List
   os.map fun p => if p.site.starter.id = o.site.starter.id then { o with actual := a, varied := v } else p
 
 theorem went_mem (mem : o ∈ os) : went o a v ∈ wentAll os o a v :=
-  List.mem_map.mpr ⟨o, mem, if_pos rfl⟩
+  List.mem_map.mpr ⟨o, mem, ite_eq_left rfl⟩
 
 theorem went_old {p : LevelSite P} (hp : p ∈ os) (ne : p.site.starter.id ≠ o.site.starter.id) :
     p ∈ wentAll os o a v :=
-  List.mem_map.mpr ⟨p, hp, if_neg ne⟩
+  List.mem_map.mpr ⟨p, hp, ite_eq_right ne⟩
 
 theorem went_cases {p : LevelSite P} (hp : p ∈ wentAll os o a v) :
     p = went o a v ∨ p ∈ os ∧ p.site.starter.id ≠ o.site.starter.id := by
   obtain ⟨p', hp', eq⟩ := List.mem_map.mp hp
   by_cases same : p'.site.starter.id = o.site.starter.id
-  · rw [if_pos same] at eq
+  · rw [ite_eq_left same] at eq
     exact .inl eq.symm
-  · rw [if_neg same] at eq
+  · rw [ite_eq_right same] at eq
     subst eq
     exact .inr ⟨hp', same⟩
 
@@ -651,9 +651,9 @@ theorem sites' : n'.LevelSites c env T L (wentAll os o a v) := by
       rw [List.map_map]
       refine List.map_congr_left fun p _ => ?_
       by_cases eq : p.site.starter.id = o.site.starter.id
-      · simp only [Function.comp_apply, if_pos eq]
+      · simp only [Function.comp_apply, ite_eq_left eq]
         exact eq.symm
-      · simp only [Function.comp_apply, if_neg eq]
+      · simp only [Function.comp_apply, ite_eq_right eq]
     rw [same]
     exact S.run.stage.sites.distinct
   · rcases went_cases hp with rfl | ⟨old, ne⟩
@@ -739,7 +739,7 @@ theorem region_root (red' : o.reduced n' = some q') {r : Root} (reg : o.region r
   obtain ⟨q, red, roots, acts⟩ := lowered S.between S.mem S.first
   rw [inPlace_root]
   by_cases copy : copyRoot (went o a v) r = true
-  · rw [if_pos copy]
+  · rw [ite_eq_left copy]
     have copy : copyRoot o r = true := copy
     obtain ⟨z, hz, name, rfl, pre⟩ : ∃ z ∈ o.ids, ∃ name, r = .binding (z, 0) name ∧
         name.startsWith copyPrefix = true := by
@@ -755,8 +755,8 @@ theorem region_root (red' : o.reduced n' = some q') {r : Root} (reg : o.region r
       | _ => exact absurd copy Bool.false_ne_true
     by_cases same : z = x.id
     · exact S.beside.copies _ ⟨by rw [same], pre⟩
-    · rw [S.sibling_root hz same name, roots _ reg, inPlace_root, if_pos copy]
-  rw [if_neg copy]
+    · rw [S.sibling_root hz same name, roots _ reg, inPlace_root, ite_eq_left copy]
+  rw [ite_eq_right copy]
   have copy : copyRoot o r = false := Bool.eq_false_iff.mpr copy
   have plain : ¬ r.copyOf x.id := by
     intro is
@@ -767,14 +767,14 @@ theorem region_root (red' : o.reduced n' = some q') {r : Root} (reg : o.region r
       exact Bool.and_eq_true_iff.mpr ⟨List.contains_iff_mem.mpr S.run.listed, pre⟩
     | _ => exact is.elim
   by_cases mine : SerialSites.ownRoot x' r = true
-  · rw [if_pos mine]
+  · rw [ite_eq_left mine]
     cases r with
     | binding act name =>
       have ha : act ∈ x'.activations := List.contains_iff_mem.mp mine
       rw [(S.beside.own act (.inr ha)).2 name plain]
       exact (keeps.roots act name).symm
     | _ => exact absurd mine Bool.false_ne_true
-  rw [if_neg mine]
+  rw [ite_eq_right mine]
   by_cases own : ∃ act name, r = .binding act name ∧ x.id <+: act.1
   · obtain ⟨act, name, rfl, own⟩ := own
     have off : act ∉ x'.activations := fun ha => mine (List.contains_iff_mem.mpr ha)
