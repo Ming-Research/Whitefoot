@@ -23,7 +23,10 @@ namespace Kernel
 
 /-! ## Chapter 12's reasons -/
 
-/-- The reasons of chapter 12 that no execution of a source's code gives. -/
+/-- The reasons of chapter 12 that no execution of a source's code gives. The
+first, a member at a waiting host call or at an end of the execution, is one
+of them only while no row makes either (#1848): from then on `membersNeverWait`
+excludes it, from the choice, the waits and the places. -/
 def codeStops : List String :=
   [whyMemberHost, "a strand with no activation", "a member's copy holds no value",
    "a reduced cell that holds no value", "a member entry without its site",

@@ -127,7 +127,7 @@ Each of the 25 reasons `stopTable` gives chapter 12 is excluded by one part.
 
 | Reason | What excludes it |
 | --- | --- |
-| a member whose step waits (`whyMemberHost`) | `MembersNeverWait` (L12, proved), from the trusted base's choice, `waits` and `places` |
+| a member whose step waits (`whyMemberHost`) | proved (`siteCode_contextStops`): no row makes a host call or ends the execution yet. The item that writes such rows (#1848) excludes it by `MembersNeverWait` (L12, proved) instead, from the trusted base's choice, `waits` and `places` |
 | "a strand with no activation" | `runningFrames`, proved of every code |
 | "a member's copy holds no value", "a reduced cell that holds no value" | proved (`siteCode_contextStops`): the sites of a source's code list no cell |
 | "a member entry without its site", "a site in no function of the source", "a member with no call of a function of the source", "a member that is no expression statement" | proved (`siteCode_contextStops`): a point the machine reaches inside a member is one its site's launch gave |

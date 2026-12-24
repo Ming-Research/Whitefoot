@@ -368,7 +368,7 @@ theorem joinResults_kept {s : StrandId} {r : StrandReach} :
     · exact joinResults_kept h
 
 /-- Every control but the three that end the execution or launch a site keeps
-all three: the return of the root context's last activation, a context's end
+`Machine.kept`: the return of the root context's last activation, a context's end
 event and an overlap site. -/
 theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
