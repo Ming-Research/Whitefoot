@@ -84,6 +84,14 @@ fn parts_met_in_any_order_are_taken_in_field_order() {
     runs("map_lock_order.wf", &["1", "4"], 2);
 }
 
+/// [SHARE-2, SHARE-3, WAIT-2] a statement that names a cancellation state
+/// beside an object with a map and other fields holds each part it reaches
+/// and the flag through its end, and its guard wakes on the firing.
+#[test]
+fn a_cancellation_beside_a_state_with_maps_is_held_with_its_parts() {
+    runs("cancellation_beside_maps.wf", &["1", "4"], 2);
+}
+
 /// [SHARE-1, SHARE-2, SHARE-3] entry statements, statements over a key set and
 /// whole-map counts of one state agree on every sum.
 #[test]

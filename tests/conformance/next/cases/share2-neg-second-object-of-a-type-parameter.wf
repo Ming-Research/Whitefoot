@@ -1,0 +1,16 @@
+fn wait_for<T: drop>(ready: &Shared<Bool>, other: &SharedRead<T>) -> result: unit reads(ready), reads(other) waits {
+  atomic work = &ready^, seen = &other^ when work^ {
+    let whole = &seen^;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let yes = True();
+  let ready = shared_new::<Bool>(value: yes);
+  wait_for::<std::time::CancelState>(ready: &ready, other: &stop);
+  return std::process::exit_status(code: 0_u8);
+}

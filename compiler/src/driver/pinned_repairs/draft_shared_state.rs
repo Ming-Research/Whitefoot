@@ -1,7 +1,7 @@
 //! The repairs the draft's shared-state rules print [`crate::RuleSet::Draft`],
 //! pinned with the programs they produce and judged under those rules by a
-//! run of their own: an atomic statement names one target, a handle place
-//! alone, and a map is an ordinary value. The first pairs pin the repairs
+//! run of their own: an atomic statement names one target beside any targets
+//! on cancellation states, each a handle place alone, and a map is an ordinary value. The first pairs pin the repairs
 //! those rules add or reword; the pairs whose comment names an active pair
 //! pin that pair's repair, which prints unchanged under the draft's rules,
 //! with its sources in the draft's forms: a map made by `map_new`, and
@@ -25,7 +25,7 @@ pub(super) const DRAFT_SHARED_STATE: &[RepairPair] = &[
         rule: "SHARE-2",
         sentences: &[
             "]: AtomicTargetNotShared\n",
-            "\n  mechanical_fix: name one target: keep the parts that change together in the state of one shared object and reach each through the binding, such as `s^.m[k]` for an entry of a map the state holds in a field, or change the other object in an atomic statement of its own\n",
+            "\n  mechanical_fix: name one target beside any targets on cancellation states: keep the parts that change together in the state of one shared object and reach each through the binding, such as `s^.m[k]` for an entry of a map the state holds in a field, or use the other object in an atomic statement of its own\n",
         ],
         repaired: &[
             br#"struct Pair {
@@ -55,7 +55,25 @@ fn main() -> status: std::process::ExitStatus pure waits {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
+            // The one target beside a target on a cancellation state.
+            include_bytes!("../../../../tests/conformance/cases/cancel-guard-run-readiness.wf"),
         ],
+    },
+    // The repair of `atomic-guard-reads-wall-clock.wf`, whose second rewrite
+    // names a cancellation state beside the statement's one other object.
+    RepairPair {
+        name: "draft-atomic-guard-reads-wall-clock.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/share-neg-guard-reads-wall-clock.wf"
+        ),
+        rule: "SHARE-2",
+        sentences: &[
+            "]: AtomicGuardReadsSelfChanging\n",
+            "\n  mechanical_fix: wait for the time outside the guard: call `std::time::sleep_until` with the deadline before the statement, or spawn a context that sleeps until the deadline and then fires a cancellation source, and give the statement a target on that source's `cancel_state` whose `fired` the guard reads\n",
+        ],
+        repaired: &[include_bytes!(
+            "../../../../tests/conformance/cases/share-run-guard-deadline-through-a-cancel-watch.wf"
+        )],
     },
     RepairPair {
         name: "draft-atomic-entry-target.wf",

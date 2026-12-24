@@ -96,7 +96,8 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
     ),
 ];
 
-/// The path of the one record the draft states otherwise than the library.
+/// The paths of the two records the draft states otherwise than the library.
+const TIME_RECORD: &str = "std/time/module.wfm";
 const PROCESS_RECORD: &str = "std/process/module.wfm";
 
 /// [SHARE-1, PRE-2] Under the draft's rules a map is an ordinary value, and
@@ -113,10 +114,26 @@ static DRAFT_PROCESS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| 
     include_str!("../../lib/std/process/module.wfm").replace(written, draft)
 });
 
+/// [SHARE-2, TYPE-12, PRE-2] Under the draft's rules a cancellation state
+/// settles once, so a program must hold no copy of one to make a state of its
+/// own from: its declaration as the library's record writes it and as the
+/// draft's does.
+const DRAFT_CANCEL_STATE: (&str, &str) = (
+    "public opaque struct CancelState {",
+    "public opaque nocopy struct CancelState {",
+);
+
+/// The draft's record of `std::time`.
+static DRAFT_TIME: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let (written, draft) = DRAFT_CANCEL_STATE;
+    include_str!("../../lib/std/time/module.wfm").replace(written, draft)
+});
+
 /// The records of [`RECORDS`] as `rule_set` states them.
 fn records_under(rule_set: crate::RuleSet) -> impl Iterator<Item = (&'static str, &'static str)> {
     RECORDS.iter().map(move |(path, text)| match rule_set {
         crate::RuleSet::Draft if *path == PROCESS_RECORD => (*path, DRAFT_PROCESS.as_str()),
+        crate::RuleSet::Draft if *path == TIME_RECORD => (*path, DRAFT_TIME.as_str()),
         crate::RuleSet::Active | crate::RuleSet::Draft => (*path, *text),
     })
 }
@@ -554,8 +571,8 @@ mod tests {
 
     /// [PRE-2] Under the draft's rules the record of each host module the
     /// draft's appendix B states, all but `std::snapshot`, is its text there,
-    /// and the draft's `std::process` differs from the library's in the one
-    /// parameter it changes.
+    /// and the draft differs from the library in `std::time`, by a modifier,
+    /// and in `std::process`, by a parameter.
     #[test]
     fn the_draft_host_modules_are_the_draft_appendix_text() {
         let appendix = include_str!("../../spec/next/kernel-appendix.md");
@@ -574,7 +591,7 @@ mod tests {
             .filter(|(active, draft)| active != draft)
             .map(|(active, _)| active.0)
             .collect::<Vec<_>>();
-        assert_eq!(differing, [super::PROCESS_RECORD]);
+        assert_eq!(differing, [super::TIME_RECORD, super::PROCESS_RECORD]);
     }
 
     /// [PRE-2] the checker's self-changing host handles are exactly the rows

@@ -1,0 +1,9 @@
+fn main() -> status: std::process::ExitStatus pure waits {
+  let first = shared_new::<u8>(value: 0_u8);
+  let second = shared_new::<u8>(value: 7_u8);
+  let view = shared_read::<u8>(shared: &second);
+  atomic a = &first, b = &view {
+    set a^ = b^;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
