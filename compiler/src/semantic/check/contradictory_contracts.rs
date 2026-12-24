@@ -105,16 +105,22 @@ impl TypeContext<'_> {
     }
 
     /// Takes the contract of the interface member `signature`, which the
-    /// formation kept under the member's id, out of the unit's table, for
-    /// [`Self::judge_member_contracts`]. `written` is each postcondition the
-    /// active formation formed.
+    /// formation kept under the member's id, out of the unit's table and,
+    /// under the draft's rules, keeps it for
+    /// [`Self::judge_member_contracts`]. A test's recording fills the table
+    /// under the active rules too, which judge no contract here. `written`
+    /// is each postcondition the active formation formed.
     pub(super) fn keep_member_contract(
         &mut self,
         signature: &FunctionSignature,
         requirements: Vec<CheckedRequirement>,
         written: Vec<(CheckedPostconditionSelector, RelationTemplate)>,
     ) {
-        if let Some(contracts) = self.take_member_contract(signature) {
+        let taken = self.take_member_contract(signature);
+        if self.declarations.rule_set() != RuleSet::Draft {
+            return;
+        }
+        if let Some(contracts) = taken {
             self.member_contracts.push(MemberContract {
                 signature: signature.clone(),
                 requirements,

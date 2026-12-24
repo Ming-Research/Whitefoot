@@ -45,8 +45,13 @@ cases state it; "same" is the verdict before.
 | a result named as a parameter, no `ensures` | accept | accept | reject TYPE-6 | reject TYPE-6 |
 | the same with an unrouted `ensures` | reject FN-9 | reject FN-9 | reject TYPE-6 | reject TYPE-6 |
 | two results of one name, with or without an `ensures` | accept | accept | reject TYPE-6 | reject TYPE-6 |
-| a result named as a named const, no `ensures` | accept | accept | reject TYPE-6 | not stated |
-| a result named as a const generic, no `ensures` | accept | accept | reject TYPE-6 | not stated |
+| a result named as a named const, no `ensures` | accept | accept | reject TYPE-6 | reject TYPE-6 |
+| a result named as a const generic, no `ensures` | accept | accept | reject TYPE-6 | reject TYPE-6 |
+
+The draft did not state the rule of the last two rows when the programs were
+first judged. Item #1855 added it: TYPE-6's condition 5 judges a result
+binder too, so a result may not take the name of a value live where it is
+declared.
 
 The active specification rejects a result name that repeats a parameter, a
 definition, another result or a competing live declaration [TYPE-6, FN-9]
