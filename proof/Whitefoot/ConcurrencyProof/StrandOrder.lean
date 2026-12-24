@@ -1,4 +1,8 @@
 import Whitefoot.ConcurrencyProof.StrandTrace
+import Whitefoot.ConcurrencyProof.LaunchAccesses
+import Whitefoot.ConcurrencyProof.MemberLineage
+import Whitefoot.ConcurrencyProof.Separation
+import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.HappensBefore
 
 /-!
@@ -33,6 +37,11 @@ theorem hb_lt (h : HappensBefore tr i j) : i < j :=
 theorem hb_trans (h : HappensBefore tr i j) (h' : HappensBefore tr j k) : HappensBefore tr i k :=
   (happensBeforeStrict tr i j k).2 h h'
 
+/-- A use is not the host's termination. -/
+theorem live_of {k : EvKind} (use : k.isUse = true) (v : Held) : k ≠ .hostTermination v := by
+  rintro rfl
+  cases use
+
 /-- Events of one strand. -/
 theorem same_hb (lt : i < j) (hi : tr[i]? = some a) (hj : tr[j]? = some b) (eq : a.strand = b.strand) :
     HappensBefore tr i j :=
@@ -60,7 +69,7 @@ theorem Under.pre (log : Log m) (h : Under m c t) : c <+: t := by
   induction h with
   | self => exact Lineage.self c
   | member look is _ ih =>
-    obtain ⟨o, j, rfl, own⟩ := log.owner _ _ look is
+    obtain ⟨o, j, rfl, own⟩ := log.parent look is
     exact chain (chain ih own.under) ⟨[j], rfl⟩
 
 /-- A context that contains a strand contains each strand it is under. -/
@@ -68,7 +77,7 @@ theorem Under.above (log : Log m) (h : Under m c t) (context : IsContext m x) (p
   induction h with
   | self => exact pre
   | member look is _ ih =>
-    obtain ⟨o, j, rfl, own⟩ := log.owner _ _ look is
+    obtain ⟨o, j, rfl, own⟩ := log.parent look is
     obtain ⟨y, hy, no⟩ := context
     rcases lastChild pre with sub | rfl
     · exact ih (own.longest x ⟨y, hy⟩ sub)
@@ -124,14 +133,45 @@ theorem Under.fork (h : Under m c s) (h' : Under m c t) :
     · exact .inr (.inl (.member look is up))
     · exact .inr (.inr ⟨w, w', y, y', ne, hy, isw, hy', isw', eq, .member look is under, under'⟩)
 
-/-- The start of a strand happens before every event of a strand under it. -/
-theorem Under.down (log : Log m) (h : Under m w t) (b : Begin m w st k e) (hj : m.trace[j]? = some e')
-    (eq : e'.strand = t) : HappensBefore m.trace k j := by
-  induction h generalizing j e' with
-  | self => exact start_hb (b.later j e' hj eq) b.here hj b.kind eq
-  | member look is _ ih =>
-    obtain ⟨k', d, b'⟩ := log.begun _ _ look (log.apart look is).2.1
-    exact hb_trans (ih b'.here (b'.starter is)) (start_hb (b'.later j e' hj eq) b'.here hj b'.kind eq)
+/-- The start of a strand happens before every event of a strand whose id it
+prefixes: each of them is started from an origin the one above it owns. -/
+theorem down (log : Log m) (here : Present m w) (hk : m.trace[k]? = some e) (kind : e.kind = .start w)
+    (later : ∀ i d, m.trace[i]? = some d → d.strand = w → k < i) (size : Nat) :
+    ∀ (j : Nat) (e' : Event), e'.strand.length ≤ size → m.trace[j]? = some e' → w <+: e'.strand →
+      HappensBefore m.trace k j := by
+  induction size with
+  | zero =>
+    intro j e' short hj pre
+    have eq := equal pre (by omega)
+    exact start_hb (later j e' hj eq.symm) hk hj kind eq.symm
+  | succ size ih =>
+    intro j e' short hj pre
+    by_cases eq : w = e'.strand
+    · exact start_hb (later j e' hj eq.symm) hk hj kind eq.symm
+    · obtain ⟨st, look⟩ := log.known j e' hj
+      have ne : e'.strand ≠ [] := by
+        intro nil
+        rw [nil] at pre eq
+        exact eq (List.prefix_nil.mp pre)
+      obtain ⟨k', d, b⟩ := log.begun _ st look ne
+      obtain ⟨q, id⟩ := b.child
+      have own := log.homes k' d b.here fun v h => by
+        rw [b.kind] at h
+        cases h
+      have above : w <+: d.strand := by
+        rcases lastChild (id ▸ pre) with sub | same
+        · exact own.longest w here sub
+        · exact absurd (same.trans id.symm) eq
+      have less : d.strand.length < e'.strand.length := by
+        have := lengthLe own.under
+        have := congrArg List.length id
+        simp at this
+        omega
+      exact hb_trans (ih k' d (by omega) b.here above) (start_hb (b.later j e' hj rfl) b.here hj b.kind rfl)
+
+theorem Under.down (log : Log m) (h : Under m w t) (look : m.strand? w = some st) (b : Begin m w st k e)
+    (hj : m.trace[j]? = some e') (eq : e'.strand = t) : HappensBefore m.trace k j :=
+  StrandOrder.down log ⟨st, look⟩ b.here b.kind b.later _ j e' (Nat.le_refl _) hj (eq ▸ h.pre log)
 
 /-- Where a completed strand was joined, each strand under it has completed,
 and each event of such a strand happens before the join. -/
@@ -160,7 +200,7 @@ theorem Under.up (log : Log m) (h : Under m w t) (look : m.strand? w = some st) 
 
 /-- An event of a member's starter after the member's start is beside the
 member, or is its join, or comes after its join. -/
-theorem after (is : st.member = true) (look : m.strand? w = some st) (bg : Begin m w st k b)
+theorem after (is : st.member = true) (bg : Begin m w st k b)
     (lt : k < i) (hi : m.trace[i]? = some e) (eq : e.strand = st.starter) :
     Beside m w e.kind ∨ st.completed = true ∧ ∃ l d, m.trace[l]? = some d ∧ d.strand = st.starter ∧
       d.kind = .join w ∧ (∀ i e, m.trace[i]? = some e → e.strand = w → i < l) ∧ l < i := by
@@ -180,14 +220,14 @@ theorem nested (log : Log m) (look : m.strand? w = some st) (is : st.member = tr
     (own : e.strand = st.starter) (eq : e'.strand = t) :
     (i < j → HappensBefore m.trace i j) ∧ (j < i → HappensBefore m.trace j i) := by
   obtain ⟨k, d, b⟩ := log.begun w st look (log.apart look is).2.1
-  have low := under.down log b hj eq
+  have low := under.down log look b hj eq
   rcases Nat.lt_trichotomy i k with less | rfl | more
   · have := hb_lt low
     exact ⟨fun _ => hb_trans (same_hb less hi b.here (own.trans (b.starter is).symm)) low, fun _ => by omega⟩
   · cases Option.some.inj (hi.symm.trans b.here)
     rw [b.kind] at use
     cases use
-  · rcases after is look b more hi own with beside | ⟨done, l, d', hl, ds, dk, last, past⟩
+  · rcases after is b more hi own with beside | ⟨done, l, d', hl, ds, dk, last, past⟩
     · rw [beside.1] at use
       cases use
     · have high := (under.up log look done hl dk last).2 j e' hj eq
@@ -203,20 +243,21 @@ theorem abreast (log : Log m) {st' : Strand P} {w' : StrandId} (ne : w ≠ w')
     Siblings m w' w ∨ ∀ i j e e', m.trace[i]? = some e → m.trace[j]? = some e' → e.strand = s →
       e'.strand = t → HappensBefore m.trace i j := by
   have own : a.strand = st.starter := (bg'.starter is').trans starter.symm
-  rcases after is look bg lt bg'.here own with beside | ⟨done, q, d, hq, ds, dk, last, past⟩
+  rcases after is bg lt bg'.here own with beside | ⟨done, q, d, hq, ds, dk, last, past⟩
   · rcases beside.2 w' bg'.kind with eq | siblings
     · exact absurd eq.symm ne
     · exact .inl siblings
   · refine .inr fun i j e e' hi hj eq eq' => ?_
     exact hb_trans ((under.up log look done hq dk last).2 i e hi eq)
-      (hb_trans (same_hb past hq bg'.here (ds.trans own.symm)) (under'.down log bg' hj eq'))
+      (hb_trans (same_hb past hq bg'.here (ds.trans own.symm)) (under'.down log look' bg' hj eq'))
 
 theorem apart_of (log : Log m) (siblings : Siblings m w v) (under : Under m w s) (under' : Under m v t)
-    (hi : m.trace[i]? = some e) (hj : m.trace[j]? = some e') (eq : e.strand = s) (eq' : e'.strand = t) :
+    (hi : m.trace[i]? = some e) (hj : m.trace[j]? = some e') (use : e.kind.isUse = true)
+    (use' : e'.kind.isUse = true) (eq : e.strand = s) (eq' : e'.strand = t) :
     Apart m e.origin e'.origin := by
   obtain ⟨k, k', hk, hk', taken, taken', origin, site, index⟩ := siblings
-  exact ⟨k, k', ⟨w, chain (eq ▸ under.pre log) (log.homes i e hi), hk⟩,
-    ⟨v, chain (eq' ▸ under'.pre log) (log.homes j e' hj), hk'⟩, taken, taken', origin, site, index⟩
+  exact ⟨k, k', ⟨w, chain (eq ▸ under.pre log) (log.homes i e hi (live_of use)).under, hk⟩,
+    ⟨v, chain (eq' ▸ under'.pre log) (log.homes j e' hj (live_of use')).under, hk'⟩, taken, taken', origin, site, index⟩
 
 /-! ## Two uses -/
 
@@ -240,7 +281,7 @@ theorem ordered (log : Log m) (lt : i < j) (hi : m.trace[i]? = some e) (hj : m.t
       obtain ⟨k', d', b'⟩ := log.begun w' st' look' (log.apart look' is').2.1
       rcases Nat.lt_trichotomy k k' with less | rfl | more
       · rcases abreast log ne look is look' is' starter b b' less under under' with siblings | before
-        · exact .inr (.inr (apart_of log (siblings_symm siblings) under under' hi hj rfl rfl))
+        · exact .inr (.inr (apart_of log (siblings_symm siblings) under under' hi hj use use' rfl rfl))
         · exact .inl (before i j e e' hi hj rfl rfl)
       · cases Option.some.inj (b.here.symm.trans b'.here)
         have eq := b.kind.symm.trans b'.kind
@@ -248,7 +289,7 @@ theorem ordered (log : Log m) (lt : i < j) (hi : m.trace[i]? = some e) (hj : m.t
         exact absurd rfl ne
       · rcases abreast log (Ne.symm ne) look' is' look is starter.symm b' b more under' under with
           siblings | before
-        · exact .inr (.inr (apart_of log siblings under under' hi hj rfl rfl))
+        · exact .inr (.inr (apart_of log siblings under under' hi hj use use' rfl rfl))
         · have := hb_lt (before j i e' e hj hi rfl rfl)
           omega
   · right
@@ -263,10 +304,361 @@ theorem ordered (log : Log m) (lt : i < j) (hi : m.trace[i]? = some e) (hj : m.t
       rintro rfl
       exact pre ⟨_, List.nil_append _⟩
 
+/-! ## The bindings an access reaches -/
+
+section
+variable {C : Type} [Code C P] {c : C} {env : Env} {n u : Machine P} {act : ActId} {name : String}
+  {q : Nat} {o : StrandId} {acc : Access}
+
+/-- An access made from origin `o` is at no binding but one of an activation
+whose origin prefixes `o` or is a child of it, as a joined member's is. -/
+def Near (e : Event) : Prop :=
+  ∀ acc, e.kind = .access acc → ∃ q, Lineage.Local (e.origin ++ [q]) acc.place
+
+theorem near_of_trace (own : StrandTrace.EventsOwn) {src : StepSource} {ids : List StrandId}
+    (step : stepAt c env u src = some n) (made : Trace (u.originOf src.concerns) ids u n)
+    (kids : ∀ x ∈ ids, Child u (u.originOf src.concerns) x) : ∀ e ∈ stepEvents u n, Near e := by
+  intro e he acc kind
+  have reached := made.events he
+  rcases own C P c env u n src step e he with ⟨_, origin, _⟩ | ⟨_, v, other⟩
+  · rw [kind] at reached
+    rw [origin]
+    rcases reached with here | ⟨x, hx, below⟩
+    · exact ⟨0, here.extend ⟨[0], rfl⟩⟩
+    · obtain ⟨_, q, rfl⟩ := kids x hx
+      exact ⟨q, below⟩
+  · rw [kind] at other
+    cases other
+
+theorem mem_old_or_new (pre : u.trace.toList <+: n.trace.toList) (h : e ∈ n.trace.toList) :
+    e ∈ u.trace.toList ∨ e ∈ stepEvents u n := by
+  obtain ⟨es, eq⟩ := pre
+  rw [StepCounts.stepEvents_append eq.symm]
+  rw [← eq] at h
+  exact List.mem_append.mp h
+
+/-- The accesses of an execution that has not ended. -/
+theorem near_open (own : StrandTrace.EventsOwn) (steps : Preserves c env n)
+    (reach : Reaches c env (Machine.start c) u) :
+    Reaches c env u n → ∀ e ∈ u.trace.toList, Near e := by
+  refine reaches_invariant (c := c) (env := env)
+    (fun u : Machine P => Reaches c env u n → ∀ e ∈ u.trace.toList, Near e) ?_ ?_ reach
+  · intro _ e he
+    cases he
+  · intro a b src before ih step rest e he
+    have path : Reaches c env a n := .step _ _ _ _ step rest
+    have pre := prefix_of_reaches before (.step _ _ _ _ step (.refl _))
+    rcases mem_old_or_new pre he with old | new
+    · exact ih path e old
+    · obtain ⟨ids, made, _, kids, _⟩ := (steps a b src before step rest (steps.state ⟨before, path⟩)).locality
+      exact near_of_trace own step made kids e new
+
+/-- The step that ends an execution makes accesses only in its row. -/
+theorem near_end (own : StrandTrace.EventsOwn) {src : StepSource} (reach : Reaches c env (Machine.start c) u)
+    (step : stepAt c env u src = some n) (running : u.ended = none) (ended : n.ended ≠ none)
+    (state : State c env u u) (rows : RowsStayLocalIn c env n) : ∀ e ∈ stepEvents u n, Near e := by
+  have made : Trace (u.originOf src.concerns) [] u n := by
+    rcases endsOnlyByItsSource C P c env u n src step running ended with
+      rfl | ⟨s, fs, ctl, rfl, ⟨st, f, store, evs, look, pending, mode, frames, exec⟩, how⟩
+    · simp only [stepAt] at step
+      split at step
+      · obtain ⟨status, trace, _⟩ :=
+          StepCounts.terminated (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record step
+        refine ⟨_, trace, fun e he => ?_⟩
+        cases List.mem_singleton.mp he
+        trivial
+      · cases step
+    · have id := Lineage.foundId look
+      have ok := state.get look
+      have act := (ok.stack.frame f (by rw [frames]; exact List.mem_cons_self)).origin
+      have origin : st.origin = f.origin := by rw [Strand.origin, frames]
+      have here : u.originOf s = f.origin := by simp [Machine.originOf, look, origin]
+      have safe := ok.safe
+      rw [origin] at safe
+      have taken : StepTaken c env n u st.id := ⟨reach, n, by rw [id]; exact step, .refl _⟩
+      have sources := rows.1 u st f fs store evs ctl taken (List.mem_of_find?_eq_some look) mode pending
+        frames exec
+      have row := (rowQuiet state.roots act safe exec sources).2.trace
+      obtain ⟨store', evs', ctl', m₂, effs, exec', control, eq⟩ :=
+        ReplaySteps.rowNext (show stepBy c env u s = some n from step) look pending mode frames
+      rw [exec] at exec'
+      cases exec'
+      show Trace (u.originOf s) [] u n
+      rw [here, eq]
+      have more (v : Held) (y : StrandId) (ks : List EvKind)
+          (quiet : ∀ k ∈ ks, Lineage.Kind f.origin [] k) : Trace f.origin [] u
+            (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks) :=
+        (row.trans (.same rfl)).trans (Quiet.emit _ y ks quiet).trace
+      rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
+      · have empty : st.id = [] := id.trans root
+        simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
+        split at control
+        · cases control
+        · cases control
+          obtain ⟨es, grown, fine⟩ := more (.owned (results.head?.getD .unit)) [] [.ended]
+            (fun k hk => by cases List.mem_singleton.mp hk; trivial)
+          rw [empty] at grown
+          exact ⟨es, grown, fine⟩
+      · simp only [applyControl] at control
+        split at control
+        · cases control
+        · cases control
+          obtain ⟨es, grown, fine⟩ := more status st.id
+            [.hostCall fn args ((ReplaySteps.rowMachine u st.id store evs).counts f.origin).hostCalls, .ended]
+            (fun k hk => by
+              rcases List.mem_cons.mp hk with rfl | hk
+              · trivial
+              · cases List.mem_singleton.mp hk
+                trivial)
+          exact ⟨es, grown, fine⟩
+  exact near_of_trace own step made (fun _ h => by cases h)
+
+/-- Each access of an execution that meets the premises of
+`ChapterTwelveRaceFree` is near its origin. -/
+theorem near {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} (own : StrandTrace.EventsOwn)
+    (permitted : PermittedChoice J V env) (reach : Reaches c env (Machine.start c) n)
+    (faithful : StepsFaithful c env J V den n) : ∀ e ∈ n.trace.toList, Near e := by
+  have steps {u : Machine P} (faithful : StepsFaithful c env J V den u) (running : u.ended = none) :
+      Preserves c env u := by
+    apply preservesOfRows faithful.stayLocal running
+    intro a b t turn mode pending run
+    exact turn.row faithful.stayLocal faithful.sites permitted (Lineage.controls c env running) mode
+      pending run
+  cases ended : n.ended with
+  | none => exact near_open own (steps faithful ended) reach (.refl _)
+  | some v =>
+    have done : n.ended ≠ none := by rw [ended]; exact Option.some_ne_none v
+    obtain ⟨u, src, before, last, running⟩ := Invariants.endedBy reach done
+    have path : PassesThrough c env n u := ⟨before, .step _ _ _ _ last (.refl _)⟩
+    have keeps := steps (MemberRestriction.faithful path faithful) running
+    intro e he
+    rcases mem_old_or_new (prefix_of_reaches before path.2) he with old | new
+    · exact near_open own keeps before (.refl _) e old
+    · exact near_end own before last running done (keeps.state ⟨before, .refl _⟩) faithful.stayLocal e new
+
+/-! ## An activation a step begins -/
+
+/-- A step begins activations of the origin it runs in, or of a child of it
+that is no strand before the step. -/
+theorem begun_origin {src : StepSource} (reach : Reaches c env (Machine.start c) u)
+    (step : stepAt c env u src = some n) (old : act ∉ u.store.acts) (new : act ∈ n.store.acts) :
+    act.1 = u.originOf src.concerns ∨
+      ∃ q, act.1 = u.originOf src.concerns ++ [q] ∧ ¬ Present u act.1 := by
+  rcases ((StepActs.begins step).new act new).resolve_left old with ⟨eq, _⟩ | ⟨q, low, _, eq⟩
+  · exact .inl eq
+  · refine .inr ⟨q, by rw [eq], fun ⟨y, hy⟩ => ?_⟩
+    have used := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).ids y (List.mem_of_find?_eq_some hy)
+    rw [foundId hy, eq] at used
+    have := used _ q (List.prefix_refl _)
+    omega
+
+/-- The members of a taken site are different children of one origin. -/
+theorem taken_edges (reach : Reaches c env (Machine.start c) m) {k k' : MemberKey}
+    (mem : (v, k) ∈ m.members) (mem' : (w, k') ∈ m.members) (taken : k.taken = true)
+    (taken' : k'.taken = true) (origin : k.origin = k'.origin) (site : k.site = k'.site)
+    (ne : k.index ≠ k'.index) : ∃ o i j, v = o ++ [i] ∧ w = o ++ [j] ∧ i ≠ j := by
+  obtain ⟨b, _, ⟨eq, _, _, _, edge, _⟩, ⟨eq', _, _, _, edge', _⟩⟩ :=
+    LaunchAccesses.sharedLaunch reach mem mem' taken taken' origin site
+  rw [eq] at edge
+  rw [eq'] at edge'
+  exact ⟨_, _, _, edge, edge', by omega⟩
+
+/-- No origin is below two children of one origin. -/
+theorem one_edge {i j : Nat} (h : o ++ [i] <+: x) (h' : o ++ [j] <+: x) : i = j :=
+  (sameEdge (equal (shorter h h' (by simp)) (by simp))).2
+
+end
+
+/-- No access writes a named constant's root. -/
+def ConstantsUnwritten : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P), Reaches c env (Machine.start c) m →
+    ∀ e ∈ m.trace.toList, ∀ a, e.kind = .access a → a.writes = true → ∀ x, a.place.root ≠ .constant x
+
 end StrandOrder
 
+open StrandTrace StrandOrder Lineage in
 theorem strandsOrdered_of (own : StrandTrace.EventsOwn) : StrandsOrdered := by
   intro C P _ c env m reach i j e e' lt hi hj use use'
   exact StrandOrder.ordered (StrandTrace.logged own reach) lt hi hj use use'
+
+open StrandTrace StrandOrder Lineage in
+theorem activationsOrdered_of (own : StrandTrace.EventsOwn) : ActivationsOrdered := by
+  intro C P Q _ c env J V den m m' n src act _ permitted values reach step rest faithful old new
+    i j e e' a name lt early hi hj strand use kind root
+  have reach' : Reaches c env (Machine.start c) m' := reach.tail step
+  have reachN : Reaches c env (Machine.start c) n := Lineage.append reach' rest
+  have live : src ≠ .terminate := by
+    rintro rfl
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold terminateStep at step
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    cases step
+    exact old new
+  obtain ⟨x, X, mv⟩ := moves own reach step live
+  have running : m.originOf src.concerns = x.origin := by simp [Machine.originOf, mv.before]
+  have born := begun_origin reach step old new
+  rw [running] at born
+  have log := logged own reachN
+  have grown := growth reach (.step _ _ _ _ step rest)
+  have ownN := grown.owner mv.owner
+  have use' : e'.kind.isUse = true := by rw [kind]; rfl
+  have mem' : e' ∈ n.trace.toList := by
+    rw [← Array.getElem?_toList] at hj
+    exact List.mem_of_getElem? hj
+  -- A strand at or above the one that steps is above the activation.
+  have above {z : StrandId} (pre : z <+: src.concerns) : z <+: act.1 := by
+    have pre := chain pre ownN.under
+    rcases born with eq | ⟨q, eq, _⟩
+    · exact eq ▸ pre
+    · rw [eq]
+      exact chain pre ⟨[q], rfl⟩
+  have isolated (z : StrandId) (ne : z ≠ []) (context : IsContext n z) : z <+: e'.strand ↔ z <+: act.1 :=
+    startedStrandIsolated C P c env n values reachN faithful.stayLocal z e' a act.1 act.2 name ne context
+      mem' kind root
+  rcases ordered log lt hi hj use use' with before | ⟨z, ne, context, sep⟩ | ⟨k, k', ⟨z, pre, mem⟩,
+    ⟨z', pre', mem''⟩, taken, taken', origin, site, diff⟩
+  · exact before
+  · rw [strand] at sep
+    have iso := isolated z ne context
+    by_cases inside : z <+: src.concerns
+    · exact absurd ⟨fun _ => iso.mpr (above inside), fun _ => inside⟩ sep
+    have reaches : z <+: e'.strand :=
+      Classical.byContradiction fun out => sep ⟨fun h => absurd h inside, fun h => absurd h out⟩
+    obtain ⟨y, hy, _⟩ := context
+    have edge : ∃ q, z = x.origin ++ [q] ∧ act.1 = z ∧ ¬ Present m z := by
+      rcases born with eq | ⟨q, eq, absent⟩
+      · exact absurd (ownN.longest z ⟨y, hy⟩ (eq ▸ iso.mp reaches)) inside
+      · rcases lastChild (eq ▸ iso.mp reaches) with sub | same
+        · exact absurd (ownN.longest z ⟨y, hy⟩ sub) inside
+        · exact ⟨q, same, eq.trans same.symm, by rw [same, ← eq]; exact absent⟩
+    obtain ⟨q, _, same, absent⟩ := edge
+    -- The step starts context `z`, after every use it makes.
+    have reserved : FrameStep.Allocated m' act := (FrameStep.inv_reaches reach' (FrameStep.inv_start c)).acts act new
+    obtain ⟨z₁, hz₁⟩ := (growth reach' rest).old z (same ▸ reserved.2) ⟨y, hy⟩
+    have other : z ≠ src.concerns := fun eq => absent (eq ▸ ⟨x, mv.before⟩)
+    rcases mv.each z z₁ other hz₁ with was | ⟨none, arrived⟩
+    · exact absurd ⟨z₁, was⟩ absent
+    obtain ⟨p, d, _, hp, starts, by', _, later, after⟩ :=
+      mv.arrival (logged own reach) other none (foundId hz₁) arrived
+    have pre := prefix_of_reaches reach' rest
+    have hp' : n.trace[p]? = some d := (getElem?_of_prefix pre (StrandTrace.inside hp)).trans hp
+    have first : i < p := by
+      rcases Nat.lt_trichotomy i p with less | rfl | more
+      · exact less
+      · cases Option.some.inj (hi.symm.trans hp')
+        rw [starts] at use
+        cases use
+      · have quiet := (after i e more ((getElem?_of_prefix pre early).symm.trans hi)).1
+        rw [quiet] at use
+        cases use
+    refine hb_trans (same_hb first hi hp' (strand.trans by'.symm))
+      (down log ⟨y, hy⟩ hp' starts (fun l c hl hc => ?_) _ j e' (Nat.le_refl _) hj reaches)
+    by_cases short : l < m'.trace.size
+    · exact later l c ((getElem?_of_prefix pre short).symm.trans hl) hc
+    · have := StrandTrace.inside hp
+      omega
+  · -- The members of a taken site reach no activation begun below another.
+    obtain ⟨y, hy⟩ := Birth.listed reachN z k mem taken
+    have home := log.homes i e hi (live_of use)
+    have home' := log.homes j e' hj (live_of use')
+    have inside : z <+: src.concerns := strand ▸ home.longest z ⟨y, hy⟩ pre
+    obtain ⟨q, reachable⟩ := near own permitted reachN faithful e' mem' a kind
+    have sub : act.1 <+: e'.origin ++ [q] := reachable act name root
+    obtain ⟨o, l, l', ez, ez', far⟩ := taken_edges reachN mem mem'' taken taken' origin site diff
+    rcases lastChild (chain (above inside) sub) with below | edge
+    · exact absurd (one_edge (ez ▸ below) (ez' ▸ pre')) far
+    -- The activation is the member's own, and its starter reads it at the join.
+    have whole : z = act.1 := equal (above inside) (by rw [edge]; exact lengthLe sub)
+    have self : z = src.concerns := by
+      refine equal inside ?_
+      rcases born with eq | ⟨r, eq, _⟩
+      · rw [whole, eq]
+        exact lengthLe mv.owner.under
+      · have := lengthLe (chain inside mv.owner.under)
+        rw [whole, eq] at this
+        simp at this
+    have shorter' : ¬ z <+: e'.origin := by
+      intro h
+      have := lengthLe h
+      rw [edge] at this
+      simp at this
+    cases is : y.member with
+    | false =>
+      have ne : z ≠ [] := by rw [edge]; simp
+      exact absurd (chain ((isolated z ne ⟨y, hy, is⟩).mpr (whole ▸ List.prefix_refl _)) home'.under) shorter'
+    | true =>
+      obtain ⟨o₁, r, ez₁, own₁⟩ := log.parent hy is
+      obtain ⟨rfl, _⟩ := sameEdge (ez₁.symm.trans edge)
+      obtain ⟨k₁, d, b⟩ := log.begun z y hy (log.apart hy is).2.1
+      have starter : y.starter = e'.strand :=
+        own₁.unique home' (b.starter is ▸ log.known k₁ d b.here) (log.known j e' hj)
+      exact (nested log hy is .self hj hi use' starter.symm (strand.trans self.symm)).2 lt
+
+open StrandTrace StrandOrder in
+theorem bindingsOrdered_of (own : StrandTrace.EventsOwn) (kept : ConstantsUnwritten) : BindingsOrdered := by
+  intro C P Q _ c env J V den m m' src separation permitted values reach step faithful _ _
+    i j e a lt _ hi kind root clash
+  have reach' : Reaches c env (Machine.start c) m' := reach.tail step
+  obtain ⟨e', a', hj, kind', over, writes⟩ : ∃ e' a', m'.trace[j]? = some e' ∧ e'.kind = .access a' ∧
+      a.place.overlaps a'.place = true ∧ (a.writes || a'.writes) = true := by
+    unfold conflict at clash
+    obtain ⟨s, _, o, h⟩ := e
+    cases kind
+    rw [hi] at clash
+    cases hj : m'.trace[j]? with
+    | none => simp [hj] at clash
+    | some e' =>
+      obtain ⟨s', k', o', h'⟩ := e'
+      cases k' with
+      | access a' =>
+        simp only [hj, Bool.and_eq_true] at clash
+        exact ⟨_, a', rfl, rfl, clash.1.2, clash.2⟩
+      | _ => simp [hj] at clash
+  have same : a'.place.root = a.place.root := by
+    simp only [Place.overlaps, Place.covers, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at over
+    rcases over with h | h
+    · exact h.1.symm
+    · exact h.1
+  have mem : e ∈ m'.trace.toList := by
+    rw [← Array.getElem?_toList] at hi
+    exact List.mem_of_getElem? hi
+  have mem' : e' ∈ m'.trace.toList := by
+    rw [← Array.getElem?_toList] at hj
+    exact List.mem_of_getElem? hj
+  cases place : a.place.root with
+  | binding act name =>
+    have use : e.kind.isUse = true := by rw [kind]; rfl
+    have use' : e'.kind.isUse = true := by rw [kind']; rfl
+    rcases ordered (logged own reach') lt hi hj use use' with before | ⟨x, ne, context, sep⟩ | apart
+    · exact before
+    · have iso := startedStrandIsolated C P c env m' values reach' faithful.stayLocal x e a act.1 act.2 name
+        ne context mem kind place
+      have iso' := startedStrandIsolated C P c env m' values reach' faithful.stayLocal x e' a' act.1 act.2
+        name ne context mem' kind' (same.trans place)
+      exact absurd (iso.trans iso'.symm) sep
+    · have program (l : Nat) (d : Event) (b : Access) (hl : m'.trace[l]? = some d) (hd : d.kind = .access b)
+          (at' : b.place.root = .binding act name) : m'.objectReleaseAt l = false := by
+        obtain ⟨s, _, o, h⟩ := d
+        cases hd
+        unfold Machine.objectReleaseAt
+        rw [hl]
+        split
+        · next eq =>
+          cases eq
+          simp only at at'
+          simp [Machine.cleanupObject?, at']
+        · rfl
+      have none := permissionSeparates C P Q c env J V den m' separation permitted reach' faithful.covered
+        faithful.sites faithful.names i j e e' hi hj apart (program i e a hi kind place)
+        (program j e' a' hj kind' (same.trans place))
+      rw [clash] at none
+      cases none
+  | constant x =>
+    rcases Bool.or_eq_true_iff.mp writes with w | w
+    · exact absurd place (kept C P c env m' reach' e mem a kind w x)
+    · exact absurd (same.trans place) (kept C P c env m' reach' e' mem' a' kind' w x)
+  | _ => rw [place] at root; exact root.elim
 
 end Kernel

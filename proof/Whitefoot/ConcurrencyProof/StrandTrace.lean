@@ -15,8 +15,9 @@ strand `w` but the root (`Log`):
   having completed;
 - between the start and the join of such a member, or the end of the trace,
   the starter uses nothing and starts only the member's siblings (`Beside`);
-- the starter is the longest strand that prefixes the origin the member was
-  started from, so no context lies between the two.
+- the strand that recorded an event is the longest that prefixes the event's
+  origin, so no context lies between a strand and the origin it was started
+  from.
 
 Each speaks of one member and its starter, and a step keeps it (`Log.step`).
 `ConcurrencyProof/StrandOrder.lean` orders two strands from them, by climbing
@@ -89,20 +90,35 @@ def Joined (m : Machine P) (r w : StrandId) (k : Nat) : Prop :=
 structure Begin (m : Machine P) (w : StrandId) (st : Strand P) (k : Nat) (e : Event) : Prop where
   here : m.trace[k]? = some e
   kind : e.kind = .start w
+  child : ∃ j, w = e.origin ++ [j]
   later : ∀ i d, m.trace[i]? = some d → d.strand = w → k < i
   starter : st.member = true → e.strand = st.starter
   span : st.member = true →
     (Joining m st.starter w ∧ Idle m st.starter w k fun _ => True) ∨
       (st.completed = true ∧ Joined m st.starter w k)
 
-/-- What the trace of a machine holds of its strands. -/
+/-- What the trace of a machine holds of its strands. The host's termination
+names the root context and no origin that runs. -/
 structure Log (m : Machine P) : Prop where
-  root : Present m []
+  root : IsContext m []
   known : ∀ (i : Nat) (e : Event), m.trace[i]? = some e → Present m e.strand
-  homes : ∀ (i : Nat) (e : Event), m.trace[i]? = some e → e.strand <+: e.origin
+  homes : ∀ (i : Nat) (e : Event), m.trace[i]? = some e → (∀ v, e.kind ≠ .hostTermination v) →
+    Owner m e.strand e.origin
   begun : ∀ w st, m.strand? w = some st → w ≠ [] → ∃ k e, Begin m w st k e
-  owner : ∀ w st, m.strand? w = some st → st.member = true →
-    ∃ o j, w = o ++ [j] ∧ Owner m st.starter o
+
+/-- A member's starter owns the origin the member was started from. -/
+theorem Log.parent (log : Log m) (look : m.strand? w = some st) (member : st.member = true) :
+    ∃ o j, w = o ++ [j] ∧ Owner m st.starter o := by
+  have ne : w ≠ [] := by
+    rintro rfl
+    obtain ⟨y, hy, no⟩ := log.root
+    cases Option.some.inj (hy.symm.trans look)
+    rw [member] at no
+    cases no
+  obtain ⟨k, e, b⟩ := log.begun w st look ne
+  obtain ⟨j, id⟩ := b.child
+  exact ⟨e.origin, j, id, b.starter member ▸ log.homes k e b.here fun v h => by
+    rw [b.kind] at h; cases h⟩
 
 /-! ## A step -/
 
@@ -137,7 +153,7 @@ theorem begins (h : Adds u n By) {st' : Strand P} (look : u.strand? w = some st)
     (starter : st'.starter = st.starter) (done : st.completed = true → st'.completed = true)
     (b : Begin u w st k e) : Begin n w st' k e := by
   have low := inside b.here
-  refine ⟨h.lift b.here, b.kind, fun i d hi hd => ?_, fun is => ?_, fun is => ?_⟩
+  refine ⟨h.lift b.here, b.kind, b.child, fun i d hi hd => ?_, fun is => ?_, fun is => ?_⟩
   · by_cases lt : i < u.trace.size
     · exact b.later i d (h.old hi lt) hd
     · omega
@@ -187,7 +203,7 @@ end Adds
 /-- A member's starter is not the member. -/
 theorem Log.apart (log : Log m) (look : m.strand? w = some st) (member : st.member = true) :
     st.starter ≠ w ∧ w ≠ [] ∧ st.starter.length < w.length := by
-  obtain ⟨o, j, rfl, own⟩ := log.owner w st look member
+  obtain ⟨o, j, rfl, own⟩ := log.parent look member
   have le := lengthLe own.under
   have lt : st.starter.length < (o ++ [j]).length := by simp; omega
   exact ⟨fun eq => by rw [eq] at lt; exact Nat.lt_irrefl _ lt, by simp, lt⟩
@@ -204,29 +220,31 @@ structure Move (u n : Machine P) (s : StrandId) (x X : Strand P) : Prop where
   owner : Owner u s x.origin
   growth : Growth u n
   record : u.record = true
-  homes : ∀ (i : Nat) (e : Event), u.trace.size ≤ i → n.trace[i]? = some e → e.strand <+: e.origin
+  origins : ∀ (i : Nat) (e : Event), u.trace.size ≤ i → n.trace[i]? = some e →
+    (∀ v, e.kind ≠ .hostTermination v) → e.strand = s ∧ e.origin = x.origin
 
-/-- The start of a strand the step adds. -/
-theorem Move.arrives (mv : Move u n s x X) (log : Log u) (ne : w ≠ s) (absent : u.strand? w = none)
-    (id : z.id = w) (ar : Arrived u n x X z) : ∃ k e, Begin n w z k e := by
+/-- The start of a strand `w` the step adds: the step records it from the
+origin it runs in, before each event of `w`, and after it no use. -/
+theorem Move.arrival (mv : Move u n s x X) (log : Log u) (ne : w ≠ s) (absent : u.strand? w = none)
+    (id : z.id = w) (ar : Arrived u n x X z) : ∃ k e, u.trace.size ≤ k ∧ n.trace[k]? = some e ∧
+      e.kind = .start w ∧ e.strand = s ∧ e.origin = x.origin ∧
+      (∀ i d, n.trace[i]? = some d → d.strand = w → k < i) ∧
+      ∀ i d, k < i → n.trace[i]? = some d →
+        d.kind.isUse = false ∧ (z.member = true → Beside n w d.kind) := by
   have nil : w ≠ [] := by
     rintro rfl
-    obtain ⟨y, hy⟩ := log.root
+    obtain ⟨y, hy, _⟩ := log.root
     rw [absent] at hy
     cases hy
-  obtain ⟨before, after, e, trace, kind, beside⟩ := ar.starts mv.record
+  obtain ⟨before, after, e, trace, kind, quiet⟩ := ar.starts mv.record
   have here : n.trace[u.trace.size + before.length]? = some e := by
     rw [at_append trace, List.getElem?_append_right (Nat.le_refl _)]
     simp
-  have own : e.strand = s := by
-    rcases mv.adds.own _ _ (Nat.le_add_right _ _) here with own | ⟨_, v, other⟩
-    · exact own
-    · rw [kind] at other
-      cases other
-  have starter (member : z.member = true) : z.starter = s :=
-    (ar.starter member).1.trans (foundId mv.here)
-  refine ⟨_, e, here, by rw [kind, id], fun i d hi hd => ?_, fun member => own.trans (starter member).symm,
-    fun member => .inl ⟨⟨X, ?_, ?_⟩, fun i d ki _ hi _ => ?_⟩⟩
+  obtain ⟨own, origin⟩ := mv.origins _ _ (Nat.le_add_right _ _) here fun v h => by
+    rw [kind] at h
+    cases h
+  refine ⟨_, e, Nat.le_add_right _ _, here, by rw [kind, id], own, origin, fun i d hi hd => ?_,
+    fun i d ki hi => ?_⟩
   · by_cases lt : i < u.trace.size
     · obtain ⟨y, hy⟩ := log.known i d (mv.adds.old hi lt)
       rw [hd, absent] at hy
@@ -234,52 +252,57 @@ theorem Move.arrives (mv : Move u n s x X) (log : Log u) (ne : w ≠ s) (absent 
     · rcases mv.adds.own i d (Nat.le_of_not_lt lt) hi with own | ⟨root, _⟩
       · exact absurd (hd.symm.trans own) ne
       · exact absurd (hd.symm.trans root) nil
-  · rw [starter member]
-    exact mv.here
-  · obtain ⟨_, active, pending, joins, _⟩ := ar.starter member
-    exact ⟨active, pending, id ▸ joins⟩
   · obtain ⟨q, rfl⟩ : ∃ q, i = u.trace.size + (before.length + (q + 1)) :=
       ⟨i - (u.trace.size + before.length + 1), by omega⟩
     rw [at_append trace, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left,
       List.getElem?_cons_succ] at hi
-    exact id ▸ beside member d (List.mem_of_getElem? hi)
+    exact id ▸ quiet d (List.mem_of_getElem? hi)
+
+theorem Move.arrives (mv : Move u n s x X) (log : Log u) (ne : w ≠ s) (absent : u.strand? w = none)
+    (id : z.id = w) (ar : Arrived u n x X z) : ∃ k e, Begin n w z k e := by
+  obtain ⟨k, e, _, here, kind, own, origin, later, quiet⟩ := mv.arrival log ne absent id ar
+  have starter (member : z.member = true) : z.starter = s :=
+    (ar.starter member).1.trans (foundId mv.here)
+  obtain ⟨j, child⟩ := ar.child
+  refine ⟨k, e, here, kind, ⟨j, by rw [origin, ← id]; exact child⟩, later,
+    fun member => own.trans (starter member).symm,
+    fun member => .inl ⟨⟨X, ?_, ?_⟩, fun i d ki _ hi _ => (quiet i d ki hi).2 member⟩⟩
+  · rw [starter member]
+    exact mv.here
+  · obtain ⟨_, active, pending, joins, _⟩ := ar.starter member
+    exact ⟨active, pending, id ▸ joins⟩
 
 theorem Move.log (mv : Move u n s x X) (log : Log u) : Log n := by
-  refine ⟨mv.growth.present _ log.root, fun i e hi => ?_, fun i e hi => ?_, fun w y hy ne => ?_,
-    fun w y hy member => ?_⟩
+  refine ⟨?_, fun i e hi => ?_, fun i e hi live => ?_, fun w y hy ne => ?_⟩
+  · obtain ⟨y, hy, no⟩ := log.root
+    by_cases eq : [] = s
+    · subst eq
+      cases Option.some.inj (hy.symm.trans mv.before)
+      exact ⟨X, mv.here, mv.same.member.trans no⟩
+    · exact ⟨y, mv.adds.kept _ y eq hy, no⟩
   · by_cases lt : i < u.trace.size
     · exact mv.growth.present _ (log.known i e (mv.adds.old hi lt))
     · rcases mv.adds.own i e (Nat.le_of_not_lt lt) hi with own | ⟨root, _⟩
       · exact ⟨X, by rw [own]; exact mv.here⟩
       · rw [root]
-        exact mv.growth.present _ log.root
+        obtain ⟨y, hy, _⟩ := log.root
+        exact mv.growth.present _ ⟨y, hy⟩
   · by_cases lt : i < u.trace.size
-    · exact log.homes i e (mv.adds.old hi lt)
-    · exact mv.homes i e (Nat.le_of_not_lt lt) hi
+    · exact mv.growth.owner (log.homes i e (mv.adds.old hi lt) live)
+    · obtain ⟨own, origin⟩ := mv.origins i e (Nat.le_of_not_lt lt) hi live
+      rw [own, origin]
+      exact mv.growth.owner mv.owner
   · by_cases eq : w = s
     · subst eq
       cases Option.some.inj (hy.symm.trans mv.here)
       obtain ⟨k, e, b⟩ := log.begun w x mv.before ne
-      refine ⟨k, e, mv.adds.begins mv.before ne mv.same.member
-        mv.same.starter (fun done => ?_) b⟩
+      refine ⟨k, e, mv.adds.begins mv.before ne mv.same.member mv.same.starter (fun done => ?_) b⟩
       rw [mv.adds.active w x rfl mv.before] at done
       cases done
     · rcases mv.each w y eq hy with old | ⟨absent, ar⟩
       · obtain ⟨k, e, b⟩ := log.begun w y old ne
         exact ⟨k, e, mv.adds.begins old ne rfl rfl (fun done => done) b⟩
       · exact mv.arrives log eq absent (foundId hy) ar
-  · by_cases eq : w = s
-    · subst eq
-      cases Option.some.inj (hy.symm.trans mv.here)
-      obtain ⟨o, j, id, own⟩ := log.owner w x mv.before (mv.same.member ▸ member)
-      exact ⟨o, j, id, mv.same.starter ▸ mv.growth.owner own⟩
-    · rcases mv.each w y eq hy with old | ⟨_, ar⟩
-      · obtain ⟨o, j, id, own⟩ := log.owner w y old member
-        exact ⟨o, j, id, mv.growth.owner own⟩
-      · obtain ⟨j, id⟩ := ar.child
-        refine ⟨x.origin, j, (foundId hy).symm.trans id, ?_⟩
-        rw [(ar.starter member).1, foundId mv.here]
-        exact mv.growth.owner mv.owner
 
 /-! ## The step at a join -/
 
@@ -395,7 +418,7 @@ theorem moves (own : EventsOwn) (reach : Reaches c env (Machine.start c) u)
     cases none
   refine ⟨x, X, ⟨rel.trace, rel.members, fun i e new hi => ?_, fun t z eq hz => ?_, kept,
     fun t p w eq hp pending joins => ?_⟩, look, here, follows.same, fun t z ne hz => ?_, ?_,
-    moved.growth rel look', inv.record, fun i e new hi => ?_⟩
+    moved.growth rel look', inv.record, fun i e new hi live => ?_⟩
   · exact (own C P c env u n src step e (mem_events new hi)).imp_left fun h => h.1
   · subst eq
     cases Option.some.inj (hz.symm.trans look)
@@ -417,11 +440,32 @@ theorem moves (own : EventsOwn) (reach : Reaches c env (Machine.start c) u)
       · exact absurd (id.symm.trans (foundId here)) ne
       · exact ar
   · exact owner
-  · rcases own C P c env u n src step e (mem_events new hi) with ⟨strand, here, _⟩ | ⟨root, _⟩
-    · rw [strand, here, origin]
-      exact owner.under
-    · rw [root]
-      exact ⟨_, List.nil_append _⟩
+  · rcases own C P c env u n src step e (mem_events new hi) with ⟨strand, here, _⟩ | ⟨_, v, kind⟩
+    · exact ⟨strand, here.trans origin⟩
+    · exact absurd kind (live v)
+
+/-- The host's termination changes no strand, and each step only adds. -/
+theorem grows (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n) :
+    Growth u n := by
+  have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
+  have rel := FrameStep.stepAt_rel inv step
+  rcases StrandOrigins.moved inv (StrandOrigins.everyone reach) step with rfl | ⟨_, _, look, moved⟩
+  · have look (t : StrandId) : n.strand? t = u.strand? t := by
+      unfold Machine.strand?
+      rw [terminateStrands step]
+    exact ⟨fun y => (rel.grow y).1, fun y => (rel.grow y).2, fun t ⟨y, hy⟩ => ⟨y, (look t).trans hy⟩,
+      fun t _ ⟨y, hy⟩ => ⟨y, (look t).symm.trans hy⟩⟩
+  · exact moved.growth rel look
+
+theorem growth (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u n) : Growth u n := by
+  induction path with
+  | refl => exact ⟨fun _ => Nat.le_refl _, fun _ => Nat.le_refl _, fun _ h => h, fun _ _ h => h⟩
+  | step a b d src first _ ih =>
+    have g := grows reach first
+    have more := ih (reach.tail first)
+    exact ⟨fun y => Nat.le_trans (g.numbers y) (more.numbers y),
+      fun y => Nat.le_trans (g.started y) (more.started y), fun t h => more.present t (g.present t h),
+      fun t res h => g.old t res (more.old t (g.reserved res) h)⟩
 
 theorem Log.step (own : EventsOwn) (reach : Reaches c env (Machine.start c) u)
     (step : stepAt c env u src = some n) (log : Log u) : Log n := by
@@ -452,26 +496,20 @@ theorem Log.step (own : EventsOwn) (reach : Reaches c env (Machine.start c) u)
         active := fun _ _ no => no.elim
         kept := fun t z _ hz => (look t).trans hz
         joins := fun _ _ _ no => no.elim }
-    refine ⟨?_, fun i e hi => ?_, fun i e hi => ?_, fun w y hy ne => ?_, fun w y hy member => ?_⟩
-    · obtain ⟨y, hy⟩ := log.root
-      exact ⟨y, (look _).trans hy⟩
+    refine ⟨?_, fun i e hi => ?_, fun i e hi live => ?_, fun w y hy ne => ?_⟩
+    · obtain ⟨y, hy, no⟩ := log.root
+      exact ⟨y, (look _).trans hy, no⟩
     · by_cases lt : i < u.trace.size
-      · obtain ⟨y, hy⟩ := log.known i e (adds.old hi lt)
-        exact ⟨y, (look _).trans hy⟩
-      · obtain ⟨y, hy⟩ := log.root
+      · exact (grows reach step).present _ (log.known i e (adds.old hi lt))
+      · obtain ⟨y, hy, _⟩ := log.root
         rw [last i e (Nat.le_of_not_lt lt) hi]
         exact ⟨y, (look _).trans hy⟩
     · by_cases lt : i < u.trace.size
-      · exact log.homes i e (adds.old hi lt)
-      · rw [last i e (Nat.le_of_not_lt lt) hi]
-        exact List.prefix_refl _
+      · exact (grows reach step).owner (log.homes i e (adds.old hi lt) live)
+      · exact absurd (by rw [last i e (Nat.le_of_not_lt lt) hi]) (live status)
     · rw [look] at hy
       obtain ⟨k, e, b⟩ := log.begun w y hy ne
       exact ⟨k, e, adds.begins hy ne rfl rfl (fun done => done) b⟩
-    · rw [look] at hy
-      obtain ⟨o, j, id, owned⟩ := log.owner w y hy member
-      exact ⟨o, j, id, fun o i pre => Nat.lt_of_lt_of_le (owned.used o i pre) (rel.grow o).2, owned.under,
-        fun x ⟨y, hy⟩ pre => owned.longest x ⟨y, (look x).symm.trans hy⟩ pre⟩
   · obtain ⟨x, X, mv⟩ := moves own reach step live
     exact mv.log log
 
@@ -479,14 +517,13 @@ theorem Log.start (c : C) : Log (Machine.start c : Machine P) := by
   have none (i : Nat) (e : Event) : (Machine.start c : Machine P).trace[i]? ≠ some e := by
     intro h
     cases h
-  have only : ∀ w st, (Machine.start c : Machine P).strand? w = some st → w = [] ∧ st.member = false := by
+  have only : ∀ w st, (Machine.start c : Machine P).strand? w = some st → w = [] := by
     intro w st look
     have eq := List.mem_singleton.mp (List.mem_of_find?_eq_some look)
     subst eq
-    exact ⟨(foundId look).symm, rfl⟩
-  exact ⟨⟨_, rfl⟩, fun i e h => absurd h (none i e), fun i e h => absurd h (none i e),
-    fun w st look ne => absurd (only w st look).1 ne,
-    fun w st look member => by rw [(only w st look).2] at member; cases member⟩
+    exact (foundId look).symm
+  exact ⟨⟨_, rfl, rfl⟩, fun i e h => absurd h (none i e), fun i e h => absurd h (none i e),
+    fun w st look ne => absurd (only w st look) ne⟩
 
 /-- Every machine an execution reaches has its strands' starts and joins in
 its trace. -/

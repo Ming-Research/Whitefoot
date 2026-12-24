@@ -101,12 +101,12 @@ and the start of no strand but `w` and its siblings. -/
 def Beside (n : Machine P) (w : StrandId) (k : EvKind) : Prop :=
   k.isUse = false ∧ ∀ v, k = .start v → v = w ∨ Siblings n v w
 
-/-- The step from `u` to `n` records the start of the strand `y` it adds, and
-after the start of a member only what is `Beside` it. -/
+/-- The step from `u` to `n` records the start of the strand `y` it adds, after
+it no use, and after the start of a member only what is `Beside` it. -/
 def Starts (u n : Machine P) (y : Strand P) : Prop :=
   u.record = true → ∃ (before after : List Event) (e : Event),
     n.trace.toList = u.trace.toList ++ (before ++ e :: after) ∧ e.kind = .start y.id ∧
-      (y.member = true → ∀ d ∈ after, Beside n y.id d.kind)
+      ∀ d ∈ after, d.kind.isUse = false ∧ (y.member = true → Beside n y.id d.kind)
 
 /-- A strand `y` that the step from `u` to `n` adds. -/
 structure Arrived (u n : Machine P) (x X y : Strand P) : Prop extends Born x X y where
@@ -246,10 +246,13 @@ theorem bind_quiet {act : ActId} {args : List (String × Held)} {k : EvKind} (h 
 /-- The start of a context is recorded. -/
 theorem start_log {u b n : Machine P} {s : StrandId} {y : Strand P} {ks : List EvKind} {before : List Event}
     (trace : n.trace = (b.emit s (.start y.id :: ks)).trace) (rec : b.record = true)
-    (prior : b.trace.toList = u.trace.toList ++ before) (outer : y.member = false) : Starts u n y := by
+    (prior : b.trace.toList = u.trace.toList ++ before) (quiet : ∀ k ∈ ks, k.isUse = false)
+    (outer : y.member = false) : Starts u n y := by
   intro _
   refine ⟨before, FrameStep.emitted b s ks, { strand := s, kind := .start y.id, origin := b.originOf s },
-    ?_, rfl, fun h => by rw [outer] at h; cases h⟩
+    ?_, rfl, fun d hd => ⟨?_, fun h => by rw [outer] at h; cases h⟩⟩
+  · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hd
+    exact quiet k hk
   rw [trace, (emit_log rec _ _).2, prior, List.append_assoc]
   rfl
 
@@ -331,11 +334,11 @@ theorem Launched.starts {o : StrandId} {site i : Nat} {u m n n' : Machine P} {id
   obtain ⟨es, log, quiet, starts⟩ := h.log
   obtain ⟨e, he, kind⟩ := starts _ mem
   obtain ⟨xs, ys, split⟩ := List.append_of_mem he
-  refine ⟨before ++ xs, ys, e, ?_, kind, fun _ d hd => ?_⟩
+  refine ⟨before ++ xs, ys, e, ?_, kind, fun d hd => ?_⟩
   · rw [trace, log, prior, split]
     simp only [List.append_assoc]
   · have q := quiet d (by rw [split]; exact List.mem_append_right _ (List.mem_cons_of_mem _ hd))
-    refine ⟨q.1, fun v e => (h.apart v (q.2 v e) _ mem).imp_right ?_⟩
+    refine ⟨q.1, fun _ => ⟨q.1, fun v e => (h.apart v (q.2 v e) _ mem).imp_right ?_⟩⟩
     rintro ⟨k, k', hk, hk', rest⟩
     exact ⟨k, k', by rw [members]; exact hk, by rw [members]; exact hk', rest⟩
 
@@ -574,7 +577,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
             · cases List.mem_singleton.mp new
               refine .inr ⟨⟨rfl, rfl, ⟨_, by rw [origin]⟩, fun _ => rfl, fun h => by cases h⟩, fun rec => ?_⟩
               obtain ⟨here, before, prior⟩ := hM1t rec
-              exact start_log rfl (by exact here) (by exact prior) rfl rec
+              exact start_log rfl (by exact here) (by exact prior) (fun _ hk => (bind_quiet hk).1) rfl rec
           | join next =>
             exact Records.set look active hM1s (Strands.join_strands raw)
               (Follows.idle ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ => rfl))
