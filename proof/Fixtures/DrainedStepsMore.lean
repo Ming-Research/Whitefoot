@@ -181,4 +181,96 @@ def besideCleanup (c : Script) (env : Env) (s : StepSource) : Bool :=
 #guard besideCleanup waitsForHost (terminatedAfter 1) .terminate &&
   cleanupTransfersHold waitsForHost (terminatedAfter 1)
 
+/-! ## Steps that end the execution, and steps that stay available
+
+The clauses of `CleanupTransfers` are read here of every step, one that ends
+the execution among them, and with them whether a step stays available before
+and after another that it does not depend on. -/
+
+/-- The step of source `s` from `d`, ending or not, followed by `dr`, with its
+label. -/
+def anyStepFrom (dr : Machine Pt → Machine Pt) (c : Script) (u : Env) (d : Machine Pt) (s : StepSource) :
+    Option (DrainedLabel × Machine Pt) :=
+  (stepAt c u d s).map fun d' => (drainedLabelOf d d' s, dr d')
+
+/-- Expansion at `m`, of every step. -/
+def expandsAnyAt (dr : Machine Pt → Machine Pt) (c : Script) (u : Env) (m : Machine Pt) : Bool :=
+  ((Probe.Determinism.sources m).filterMap (anyStepFrom dr c u (dr m))).all fun (l, d') =>
+    let m₁ := cleanedBy c u l.source.concerns 60 m
+    quietB m m₁ &&
+      match anyStepFrom dr c u m₁ l.source with
+      | some (l', d'') => drainedLabelAlikeB l' l && alikeButCleanupB d'' d'
+      | none => false
+
+/-- Projection at `m`, of every step. -/
+def projectsAnyAt (dr : Machine Pt → Machine Pt) (c : Script) (u : Env) (m : Machine Pt) : Bool :=
+  (stepsFrom c u m).all fun (s, m') =>
+    if m.sourceCleans s then alikeButCleanupB (dr m) (dr m')
+    else
+      match anyStepFrom dr c u (dr m) s with
+      | some (l, d') => drainedLabelAlikeB l (drainedLabelOf m m' s) && alikeButCleanupB (dr m') d'
+      | none => false
+
+/-- `DrainedLabel.MayExchange` but that `y` may end the execution, decided. -/
+def mayPassB (x y : DrainedLabel) : Bool :=
+  mayExchangeB true x { y with events := y.events.filter fun e => !e.ending }
+
+/-- How many handles of object `o` a step ends. -/
+def endsOf (x : DrainedLabel) (o : ObjId) : Nat := x.events.countP (·.kind == .handleEnd o)
+
+/-- Of each shared object whose handles both steps end, the two leave one. -/
+def leavesShared (d : Machine Pt) (x y : DrainedLabel) : Bool :=
+  d.objects.all fun (o, ob) =>
+    ob.kind != .shared || endsOf x o == 0 || endsOf y o == 0 || endsOf x o + endsOf y o < ob.handles
+
+/-- The host's termination has come at none of the places of the order of
+host effects the two steps take. -/
+def noTermination (u : Env) (d : Machine Pt) (x y : DrainedLabel) : Bool :=
+  (List.range ((x.events ++ y.events).countP Event.host)).all fun i => !terminatesBy u (d.hostDone + i)
+
+/-- At the drained form of `m`: a step that may follow another without
+depending on it is taken before it with the same label and end, and one taken
+before it is taken after it. The host's termination is left out where `host`;
+the second takes `leavesShared` where `shared`. -/
+def passesAt (host shared : Bool) (c : Script) (u : Env) (m : Machine Pt) : Bool :=
+  let d := m.drain
+  let steps := fun x => (Probe.Determinism.sources x).filterMap (anyStepFrom Machine.drain c u x)
+  let answers := fun (x : Machine Pt) (b : DrainedLabel) (e : Machine Pt) =>
+    match anyStepFrom Machine.drain c u x b.source with
+    | some (b', e') => drainedLabelAlikeB b' b && heldSame e'.ended e.ended
+    | none => false
+  (steps d).all fun (a, d₁) =>
+    (steps d₁).all (fun (b, e) => !mayPassB a b || (host && b.source == .terminate) || answers d b e) &&
+    (steps d).all (fun (b, e) => !mayPassB a b || (host && b.source == .terminate) || !noTermination u d a b ||
+      (shared && !leavesShared d a b) || answers d₁ b e)
+
+/-- `ok` at every state of `c` that has not ended. -/
+def everyOpen (ok : Env → Machine Pt → Bool) (c : Script) (env : Env) : Bool :=
+  (openStates c env).all fun m => m.ended.isSome || ok env.unordered m
+
+def anyStepHolds (c : Script) (env : Env) : Bool :=
+  everyOpen (fun u m => expandsAnyAt Machine.drain c u m && projectsAnyAt Machine.drain c u m &&
+    passesAt true true c u m) c env
+
+#guard [flatRelease, nestedRelease, hostAfter, besideFlat, besideNested, cutBeforeFirst, cutBeforeJoin].all
+  (anyStepHolds · takeAll)
+#guard [cutInCleanup, cutBeside, sharesInside, sharesInsideStuck, sharesBesideStatement, sharedFirst].all
+  (anyStepHolds · takeAll)
+#guard [closesSee, nestedStuck, lateRelease, lateBesideState, stuckMember, nestedSiteReleases, twiceInside].all
+  (anyStepHolds · takeAll)
+#guard [frozenLastHandle, closeDuringStatement, twoHandlesInOne, twoClaims, guardOnWord true, waitsForHost,
+  discardsResult, tailReleases, statementEndsState, wordInFrozen, claimsOtherPart].all (anyStepHolds · {})
+#guard anyStepHolds waitsForHost (terminatedAfter 1)
+
+-- A strand ends the execution where another owes a cleanup.
+#guard (openStates cutInCleanup takeAll).any fun m =>
+  m.strands.any (fun st => st.pending.any m.cleanupEntry) &&
+    (stepsFrom cutInCleanup takeAll.unordered m).any fun (s, m') => s != .terminate && m'.ended.isSome
+
+-- Two steps of one machine that each end a handle of a shared object which has
+-- two: neither is the last there, and the one taken second is.
+#guard !everyOpen (passesAt true false closesSee) closesSee takeAll
+-- The host may terminate after a host effect and not before it.
+#guard !everyOpen (passesAt false true waitsForHost) waitsForHost (terminatedAfter 1)
+
 end Probe.DrainedStepsMore
