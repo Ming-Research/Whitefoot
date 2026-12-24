@@ -219,7 +219,7 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
       simpa only [declared] using bound
     exact whole u hu (by rw [root]; exact fitT)
   · rcases List.mem_append.mp ht with hole | opened
-    · obtain ⟨V, tv, fv⟩ := EntryOccupancy.entry_fit d hole
+    · obtain ⟨V, tv, fv⟩ := EntryOccupancy.entry_above d hole cover ne occ
       exact EntryOccupancy.filled_of_fit
         (CallFill.address_of_typed (fun c hc => const ⟨c, (ov_covers_iff.mp cover).1.trans hc⟩) tv) fv (by simp)
         cover ne occ
@@ -287,8 +287,12 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       RowOccupied.BoundaryOccupied d pre s ∧ RowOccupied.EntryInnerFilled d s)
     {h : Holder Ty} (survives : x.SurvivesTo h) (binds : BindsRoot (.binding d.f.act h.name) x.added) :
     ∃ w, Sound d h w x.after (x.prior ++ x.added) := by
+  have here := (occupied pre s prior cut (by
+    have at0 : (d.captures pre).accesses = (RowEvent.accesses prior).length :=
+      (d.toRowRun.position_of_boundary _ _ _ cut).2.1
+    omega)).1
   have present := RowFormedStep.rowFormedStep C P Ty d pre e post s prior split cut shaped entryKeys
-    selected x lo hi
+    selected here x lo hi
   obtain ⟨w, chosen⟩ :=
     RowLastBinding.rowLastBinding_at rowSharingInduction d x h present x.matched survives binds
   obtain ⟨ts, support, record⟩ := id binds
@@ -331,7 +335,7 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       have t := chosen.places
       rw [heldEq, ht, ← places] at t
       exact (Option.some.inj t).symm
-    obtain ⟨_, _, apart, keys, fits⟩ := RowFormedStep.formed_present d split cut shaped entryKeys selected x lo hi mem
+    obtain ⟨_, _, apart, keys, fits⟩ := RowFormedStep.formed_present d split cut shaped entryKeys selected here x lo hi mem
       record ht hb
     have sameKeys : ∀ q ∈ support.selectors, x.after.get? q = x.before.get? q := by
       intro q hq

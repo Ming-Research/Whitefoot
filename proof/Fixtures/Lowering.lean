@@ -1149,7 +1149,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       let here := s!"function {fn} node {j}"
       let selected := fun (h : Holder T) (s : Store) (es : List RowEvent) (w : RowSelection T) =>
         selectedIn cells val s (m.afterRow st.id s es).trace (rootTy s) b f.act (holes h.name) h w &&
-          w.held.qualified cells s (rootTy s) b h.name && w.loc.knownTyped cells val s (rootTy s) f.act
+          w.held.qualified cells s (rootTy s) b h && w.loc.knownTyped cells val s (rootTy s) f.act
       let selections := fun (h : Holder T) (s : Store) (es : List RowEvent) =>
         match s.root? (Root.binding f.act h.name) with
         | some held =>

@@ -2651,7 +2651,7 @@ private def referentWalks : List (List Bool) :=
   locs.map fun l =>
     let w : RowSelection T := ⟨.ref p, [p], l⟩
     [locHolds cells Sym.own s oneAct l [p] none, l.readsBelow cells Sym.own s G w.held,
-      w.held.qualified cells s rt body "r" && l.knownTyped cells Sym.own s rt oneAct &&
+      w.held.qualified cells s rt body { name := "r", targets := [l] } && l.knownTyped cells Sym.own s rt oneAct &&
         l.typedBelow cells Sym.own s rt G w.held,
       keepsTests [] [] write w, wordsKept cells Sym.own s oneAct "r" write w,
       argLocHolds cells Sym.own s oneAct l [p] none]

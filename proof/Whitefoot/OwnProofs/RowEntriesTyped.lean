@@ -74,6 +74,13 @@ theorem typedAt_root {tc : TypeCells Ty} {s : Store} {rt rt' : Root → Option T
   revert h
   cases q.root <;> intro h <;> simp only [h]
 
+/-- So do the readings of a descriptor word. -/
+theorem placeTyped_root {tc : TypeCells Ty} {s : Store} {rt rt' : Root → Option Ty}
+    {ty : Ty} {q : Place} (h : rt' q.root = rt q.root) :
+    placeTyped tc s rt' ty q = placeTyped tc s rt ty q := by
+  unfold placeTyped
+  rw [typedAt_root h, wordTyped_congr h rfl]
+
 /-- A value below a place lies in a value held at it. -/
 theorem get_owned_of_below {s : Store} {a : Place} {l : Path} {w : Owned} (hl : l ≠ [])
     (hw : s.get? (a.below l) = some (.owned w)) : ∃ v, s.get? a = some (.owned v) := by

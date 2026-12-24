@@ -474,6 +474,8 @@ import Whitefoot.OwnProofs.RowEntryHolder
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.RowKept
+import Whitefoot.OwnProofs.WordPlaces
+import Whitefoot.OwnProofs.ArgumentWords
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.SelectorIdentities

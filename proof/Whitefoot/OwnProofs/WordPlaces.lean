@@ -47,8 +47,10 @@ variable {Ty : Type} {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option
 private theorem last_step {i : Nat} (h : q.path.getLast? = some i) :
     q = Place.below ⟨q.root, q.path.dropLast⟩ [i] := by
   obtain ⟨r, path⟩ := q
-  have eq : path.dropLast ++ [i] = path := List.dropLast_append_getLast? i h
-  simp only [Place.below, eq]
+  obtain ⟨ys, eq⟩ := List.getLast?_eq_some_iff.mp h
+  simp only at eq
+  subst eq
+  simp only [Place.below, List.dropLast_concat]
 
 /-- A word position is `len`, `cap` or `head` of a storage. -/
 theorem wordPos_iff : RowEdit.wordPos tc s rt q = true ↔
@@ -107,8 +109,8 @@ theorem wordTyped_iff : wordTyped tc s rt want q = true ↔
           simp only [under, Option.any_some, Bool.and_eq_true, Bool.not_eq_true'] at base
           exact ⟨_, i, T, t, last_step last, lt, by simpa using word, root, under, base.1, base.2⟩
   · rintro ⟨⟨r, path⟩, i, T, t, rfl, lt, rfl, root, under, plain, elem⟩
-    simp only [wordTyped, Place.below, List.getLast?_append, List.getLast?_singleton, Option.or_some,
-      Option.some_or, Option.any_some, List.dropLast_concat, lt, decide_true, beq_self_eq_true, Bool.and_self,
+    simp only [wordTyped, Place.below, List.getLast?_append, List.getLast?_singleton, Option.some_or,
+      Option.any_some, List.dropLast_concat, lt, decide_true, beq_self_eq_true, Bool.and_self,
       Bool.true_and]
     simp only [root, Option.any_some, under, plain, elem, Bool.not_false, Bool.and_self]
 
@@ -226,6 +228,7 @@ theorem qualified_moved (name : g.name = h.name)
   obtain ⟨t, z, decl, sel, typed⟩ := qualified_iff.mp ok
   exact qualified_iff.mpr ⟨t, z, name ▸ decl, sel, typed.imp id (And.imp mark id)⟩
 
+omit [DecidableEq Ty] in
 /-- More written steps keep a mark, and a measure among them makes one. -/
 theorem mayWord_extend {l : Loc Ty} {steps : List (StepR Ty)} :
     (l.extend steps).mayWord b = (l.mayWord b || steps.any StepR.isMeasure) := by
@@ -246,7 +249,7 @@ theorem selectionPlaced_congr {sel : Sel} (typed : ∀ z, RowEdit.selectionTyped
   unfold RowEdit.selectionPlaced
   rw [typed]
   cases sel with
-  | one q => rw [word q rfl]
+  | one q => simp only [word q rfl]
   | elems => rfl
 
 variable {act : ActId} {n : String}

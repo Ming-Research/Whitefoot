@@ -10357,7 +10357,7 @@ def finalFit (L : Lowered) (pr : Nat → Nat → Query T → Bool) (fn j : Nat) 
     frameAgrees cells Sym.own m.store m.trace (frameTypes L st.frames m.store) b f.act [] [] a &&
     fitsIn cells s b f.act [] out &&
     selectedIn cells Sym.own s (m.afterRow st.id s es).trace ty b f.act (rowHoles m.store b f.act []) h w &&
-    w.held.qualified cells s ty b x && w.loc.knownTyped cells Sym.own s ty f.act)
+    w.held.qualified cells s ty b h && w.loc.knownTyped cells Sym.own s ty f.act)
   let covered := match loc with
     | .cover .. => true
     | .path _ => false
@@ -10495,7 +10495,7 @@ def windowAboveEntry (n : Nat) : Option Bool := do
   let ty := fun root => if root == w.root then some "Slots<u64>" else none
   let holes := rowHoles s b oneAct []
   guard (holes == [slot] && entriesTyped cells s ty b oneAct && entryTargetsFit cells s b oneAct [] &&
-    bindingTyped cells s ty oneAct "Slots<u64>" "r" && (Held.ref w).qualified cells s ty b "r" &&
+    bindingTyped cells s ty oneAct "Slots<u64>" "r" && (Held.ref w).qualified cells s ty b { name := "r", targets := [] } &&
     heldFits cells s holes b "r" (.ref w))
   return heldFits cells s [] b "r" (.ref w)
 
@@ -10627,7 +10627,7 @@ def emptyAliasFit (first second : T) : Option (List String × Bool × Bool × Bo
   let ty := frameTypes L st.frames s
   guard (h.invalid.isNone && fitsIn cells s b f.act [] out &&
     selectedIn cells Sym.own s (m.afterRow st.id s es).trace ty b f.act [] h ⟨w, [], loc⟩)
-  return (premisesMissed L, realizedThroughout (checkRun L), w.qualified cells s ty b "s",
+  return (premisesMissed L, realizedThroughout (checkRun L), w.qualified cells s ty b h,
     heldFits cells s [] b "s" w)
 
 #eval expectEq "empty slice and alias" (emptyAliasFit "Range<u64>" "Range<u64>") (some ([], true, true, true))

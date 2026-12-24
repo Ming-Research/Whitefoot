@@ -38,11 +38,11 @@ theorem constant_value (d : RowRun C P Ty) {c : String} (root : z.root = .consta
 started, and a value of it but at the pending destinations. -/
 theorem entry_end (d : RowContext C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ t, holdsFitExcept d.R.tc d.store t x d.ctl.pendingDest = true ∧
-      typedAt d.R.tc d.store (startTy d) t x = true := by
+      placeTyped d.R.tc d.store (startTy d) t x = true := by
   obtain ⟨t, fit, typed⟩ := entry_target d rowEntriesTyped hx
   obtain ⟨_, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d hx
   refine ⟨t, fit, ?_⟩
-  rw [EntriesTyped.typedAt_root (EntriesTyped.rootTy_kept d d.finalBoundary row saved hz)] at typed
+  rw [EntriesTyped.placeTyped_root (EntriesTyped.rootTy_kept d d.finalBoundary row saved hz)] at typed
   exact typed
 
 /-- An entry target counted as a filled slot when the row starts is one when
@@ -99,12 +99,12 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
   · obtain ⟨e, mem, cover⟩ := above
     obtain ⟨t, fitE, typedE⟩ := entry_end d mem
     have ncE : ∀ c, e.root ≠ .constant c := fun c root => nc c ((ov_covers_iff.mp cover).1.trans root)
-    have addressE := CallFill.address_of_typed ncE typedE
+    have addressE := address_of_placed ncE typedE endTyped cover
     by_cases same : e = z
     · subst same
       obtain rfl := Option.some.inj (endTyped.symm.trans addressE)
       exact toEnd fitE
-    · obtain ⟨T, typedS, fitS⟩ := EntryOccupancy.entry_fit d mem
+    · obtain ⟨T, typedS, fitS⟩ := EntryOccupancy.entry_above d mem cover same ⟨v, value⟩
       have filled := EntryOccupancy.filled_of_fit (CallFill.address_of_typed ncE typedS) fitS (by simp) cover same
         ⟨v, value⟩
       refine toEnd (project law fitE addressE endTyped cover (fun n lt => ?_)
@@ -129,7 +129,8 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
     · intro x hx cover _ freeX t address
       obtain ⟨t', fitX, typedX⟩ := entry_end d hx
       obtain rfl := Option.some.inj
-        (address.symm.trans (CallFill.address_of_typed (sameRoot cover) typedX))
+        (address.symm.trans
+          (address_of_placed (sameRoot cover) typedX address (ov_covers_refl x)))
       refine ⟨toEnd fitX, ?_⟩
       rw [entry_filled d hx]
       refine EntryOccupancy.filled_of_fit startTyped fit (fun h mem => freeX h (List.mem_append_right _ mem)) cover ?_
@@ -146,7 +147,9 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
         have fixed : ∀ k, x.root ≠ .constant k := by
           rw [eq]
           exact sameRoot (q := c) cover
-        exact (no_slots eq address el (CallFill.address_of_typed fixed typedX)).elim
+        rcases Bool.or_eq_true_iff.mp typedX with typedX | word
+        · exact (no_slots eq address el (CallFill.address_of_typed fixed typedX)).elim
+        · exact (word_slots eq word).elim
     · intro h mem c t e cover eq address el w held
       rcases List.mem_append.mp mem with pending | old
       · rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
