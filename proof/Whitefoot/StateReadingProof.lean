@@ -191,7 +191,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     intro f hf x hx
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.noLocal f hf) x hx
     have hne : x.2.stmt.prod ≠ "invariant_stmt" := by simpa using h
-    rw [if_neg hne]
+    rw [ite_eq_right hne]
     exact locals f x.1
   constants := by
     intro x ty z h

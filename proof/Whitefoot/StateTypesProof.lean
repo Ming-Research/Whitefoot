@@ -210,7 +210,7 @@ end Facts
 
 /-! ## The rows the two programs apply -/
 
-attribute [local instance] Ty.decEq
+local instance typeDecEq : DecidableEq Ty := Ty.decEq
 deriving instance DecidableEq for RefKind
 deriving instance DecidableEq for MT
 instance : DecidableEq firstCaseStateSetting.Ty := inferInstanceAs (DecidableEq MT)
@@ -243,7 +243,7 @@ theorem mtTyped_int {w : Owned} {bits : Nat} {signed : Bool} (h : mtTyped w (.ow
 
 /-- A `u64` is an integer in its range. -/
 theorem mtTyped_word {z : Int} : mtTyped (.int 64 false z) wordMT = true ↔ IntTy.u64.mem z = true := by
-  refine Iff.trans ?_ (Accumulate.inRange_iff IntTy.u64 z)
+  refine Iff.trans ?_ (inRange_iff IntTy.u64 z)
   show (decide (0 ≤ z) && decide (z ≤ (2 : Int) ^ 64 - 1)) = true ↔ decide (0 ≤ z ∧ z < (2 : Int) ^ 64) = true
   simp only [Bool.and_eq_true, decide_eq_true_eq]
   constructor <;> (intro h; constructor <;> omega)
