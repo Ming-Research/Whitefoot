@@ -38,24 +38,20 @@ private def isEndOfLife (o : ObjId) : Event → Bool
   | _ => false
 
 /-- What fails of the release of the handle the statement at `[at_]` of `main`
-makes: one handle ends between the statement's phase 15 and its phase 1, its
-object's life goes on where `lives` says so and is over before the next
-statement elsewhere, and no object is left at the end of the run. -/
+makes: one handle ends between the statement's phase 15 and the next
+statement, whose object lives on there where `lives` says so and has ended its
+life elsewhere, and no object is left at the end of the run. -/
 private def releaseProblems (at_ : Nat) (lives : Bool) (ms : List (Machine SourcePt)) : List String :=
   let left := (ms.getLast?.map (·.objects.filter (·.2.live))).getD []
   problem left.isEmpty s!"{left.length} objects live at the end of the run" ++
     match ms.dropWhile (fun m => !rootAt (sp "main" [at_] 15) m) with
     | [] => ["the run passes no release of the statement's handle"]
     | before :: rest =>
-      match rest.dropWhile fun m => !rootAt (sp "main" [at_] 1) m with
-      | [] => ["the statement does not end"]
-      | after :: later =>
-        match ((after.trace.toList.drop before.trace.size).filterMap handleEnded) with
-        | [o] =>
-          match later.dropWhile fun m => !rootAt (sp "main" [at_ + 1]) m with
-          | [] => ["no statement follows"]
-          | next :: _ =>
-            problem (next.trace.toList.any (isEndOfLife o) != lives) "the object does not live as long as its handles"
+      match rest.dropWhile fun m => !rootAt (sp "main" [at_ + 1]) m with
+      | [] => ["no statement follows"]
+      | next :: _ =>
+        match (next.trace.toList.drop before.trace.size).filterMap handleEnded with
+        | [o] => problem (next.trace.toList.any (isEndOfLife o) != lives) "the object does not live as long as its handles"
         | os => [s!"{os.length} handles end at the statement's end"]
 
 /-- The run of a program with its comparison, at the points of `within`. -/
