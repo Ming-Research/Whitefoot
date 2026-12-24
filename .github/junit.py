@@ -630,7 +630,7 @@ def main(argv):
     stages.add_argument("--require-records", action="store_true")
     stages.add_argument("--when-supported", action="store_true")
     again = commands.add_parser("recurs")
-    again.add_argument("--log", action="append", default=[], required=True)
+    again.add_argument("--log", action="extend", nargs="+", default=[], required=True)
     again.add_argument("--stamped", action="store_true")
     job = commands.add_parser("job")
     job.add_argument("--job", required=True)
@@ -975,6 +975,14 @@ class Tests(unittest.TestCase):
         for outcome in ("cancelled", "timed_out"):
             suites = job_results("job", [self.log(lean)], False, [(outcome, "Build")], None)
             self.assertNotIn("recurs", suites[0], outcome)
+
+    def test_recurs_reads_every_log_that_one_flag_names(self):
+        # A workflow hands `--log` the files a glob matched.
+        logs = [self.log("note: nothing here\n"),
+                self.log("src/backend/heap.c:88:33: error: use of undeclared identifier 'x'\n")]
+        said = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "recurs", "--log", *logs],
+                              check=True, capture_output=True, text=True).stdout
+        self.assertEqual(said, "recurs=true\n")
 
     def test_the_windows_io_job_says_whether_a_compiler_rejected_its_code(self):
         # It compiles code no other check of a merge compiles.

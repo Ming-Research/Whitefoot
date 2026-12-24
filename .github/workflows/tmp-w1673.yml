@@ -40,13 +40,13 @@ jobs:
           text = open('.github/workflows/io-hosts.yml', encoding='utf-8').read()
           job = text.split('\n  completion-windows:\n', 1)[1].split('\n  results:\n', 1)[0]
           for step in re.split(r'\n(?=      - )', job):
-              for name in ('windows-test-images', 'windows-checks'):
+              for name in ('windows-test-images', 'windows-checks', 'recurs'):
                   if '\n        id: %s\n' % name in step:
                       with open(os.path.join(sys.argv[1], name + '.sh'), 'w', newline='\n') as out:
                           out.write(junit.step_run(step.split('\n')))
           PY
           python -B "$(cygpath -m "$RUNNER_TEMP/take.py")" "$(cygpath -m "$RUNNER_TEMP")"
-          wc -l "$RUNNER_TEMP"/windows-*.sh
+          wc -l "$RUNNER_TEMP"/windows-*.sh "$RUNNER_TEMP"/recurs.sh
       - name: Break the C runtime
         if: matrix.language == 'c'
         run: echo 'int w1673_broken(void) { return w1673_undeclared; }' >> compiler/src/backend/heap.c
@@ -60,14 +60,13 @@ jobs:
         if: matrix.language == 'rust'
         run: |
           export WHITEFOOT_TIME_BUDGET_RECORD="$(cygpath -u "$RUNNER_TEMP")/record.txt"
-          bash --noprofile --norc -eo pipefail "$RUNNER_TEMP/windows-checks.sh"
+          perl .github/run-check.pl windows-checks bash --noprofile --norc -eo pipefail "$RUNNER_TEMP/windows-checks.sh"
       - name: Say whether a compiler rejected the code
         id: recurs
         if: failure()
         run: |
           ls "$(cygpath -m "$RUNNER_TEMP")"/build-logs/
-          grep -h -m5 -E "error(\[E[0-9]+\])?:|^\s*-->" "$(cygpath -m "$RUNNER_TEMP")"/build-logs/*.log || true
-          python -B .github/junit.py recurs --log "$(cygpath -m "$RUNNER_TEMP")"/build-logs/*.log >> "$GITHUB_OUTPUT"
+          bash --noprofile --norc -eo pipefail "$RUNNER_TEMP/recurs.sh"
           echo "written: $(cat -A "$GITHUB_OUTPUT")"
   red:
     name: the new self-test against the old workflow

@@ -755,12 +755,13 @@ group_windows_form() {
     ' "$workflow" > "$dir/windows-steps"
     test -s "$dir/windows-steps"
     if grep -qx noid "$dir/windows-steps"; then exit 1; fi
-    test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 3
+    test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 4
     grep -qx 'untimed r' "$dir/windows-steps"
     grep -qx 'untimed vao' "$dir/windows-steps"
-    # The step that writes the stage seconds for the engine states no flag: it
-    # reads the records and is not timed.
-    grep -qx 'untimed ' "$dir/windows-steps"
+    # The step that says whether a compiler rejected the code and the step
+    # that writes the stage seconds for the engine state no flag: they read
+    # logs and records and are not timed.
+    test "$(grep -cx 'untimed ' "$dir/windows-steps")" -eq 2
     sed -n 's/^timed //p' "$dir/windows-steps" | sort > "$dir/windows-step-ids"
     test -s "$dir/windows-step-ids"
 
