@@ -2007,8 +2007,9 @@ by construction (`Frame.origin`). The proof has three pieces.
    compare: they do not end the execution, they add to the history only
    host events of late origins, and they change the state of no object that
    no strand holds, that no late origin created and none of whose handles a
-   late origin ended. Proved from the frame lemmas, the cover and the
-   invariants.
+   late origin ended. Proved (`ConcurrencyProof/LateSteps.lean`) from the
+   theorems of the frame statements and the invariants, `MembersNeverWait`,
+   `HolderPrefixesMembers` and `EndsOnlyByItsSource`.
 
 This note first gave two halves, the second saying that a taken execution is
 reordered into a serial one that holds the same state. That is false where a
@@ -2369,7 +2370,7 @@ decides the whole on the scripts):
 The scripts `closesSee` and `nestedStuck` show the premise on shared handles in
 the third row needed. For the second row there is no such script.
 
-**How the three proofs may go** (inferred, no proof written).
+**How the two open proofs may go** (inferred, no proof written).
 
 - `CleanupTransfers`: which frozen and one-word objects are dead after a drain
   depends only on the counts of their handles and on what the dead ones hold,

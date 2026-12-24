@@ -598,12 +598,6 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
         simp [Strand.origin, frames]
       by_cases ending : ∃ next, ctl = .atomicEnd next
       · obtain ⟨next, rfl⟩ := ending
-        obtain ⟨n, pend, complete, _⟩ := ReplaySteps.atomicEnd_pend control
-        have none' : completeStatement (u.afterRow x'.id store evs) x'.id [] = .ok (n, pend) := by
-          rw [← empty]
-          exact complete
-        simp only [completeStatement, Except.ok.injEq, Prod.mk.injEq] at none'
-        obtain ⟨rfl, rfl⟩ := none'
         simp only [applyControl] at control
         split at control
         · rename_i n pend done
