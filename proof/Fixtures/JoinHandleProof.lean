@@ -584,16 +584,15 @@ theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyVal
   faithful :=
     ⟨coveredIn_of_coveredInB (S := views) (by decide +kernel), sitesHold, stayLocal,
       fun _ pass => handlesCounted_of_handlesCountedAt (node_parts (passes pass)).2.2.1,
-      FirstFrameTailsIn.of_noTail rows_noTail⟩
+      FirstFrameTailsIn.of_noTail rows_noTail, by
+        intro n y took
+        obtain ⟨reach, m₁, step, rest⟩ := took
+        exact copyNamesApart_of_copyNamesAt
+          (node_parts (passes ⟨reach, .step _ _ _ (.strand y) step rest⟩)).2.2.2.2.1 y⟩
   lawful := by
     intro m₀ st f callers s' accs members cells next cl pass hst hmode hpend hf hrow hcl
     rw [cells_nil_of_noCellsAt (node_parts (passes pass)).2.2.2.1 hst hmode hpend hf hrow] at hcl
     cases hcl
-  names := by
-    intro n y took
-    obtain ⟨reach, m₁, step, rest⟩ := took
-    exact copyNamesApart_of_copyNamesAt
-      (node_parts (passes ⟨reach, .step _ _ _ (.strand y) step rest⟩)).2.2.2.2.1 y
   sites := siteFacts
   resources := fun _ pass _ hst _ => resources_of (node_parts (passes pass)).2.2.2.2.2.2.2.1 hst
   soloHandles := soloRunsCounted
