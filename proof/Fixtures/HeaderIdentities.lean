@@ -8,7 +8,7 @@ import Whitefoot.StateAnswers
 A loop whose body may rebind `r` to another range of `xs`. Chapter 7's
 analysis of the body describes `r` at the head as `xs` followed by a range
 whose two ends are the head's identities, and chapter 8's state at the head
-holds a summary whose interval has two named ends. A re-slice of `r` up to
+holds a summary that saved the run `r` has. A re-slice of `r` up to
 `hi` asks whether `hi` is at most the length of the described range. The state
 answers it from the loop's bound on `r^.len`, and answers no without that
 bound.
@@ -70,7 +70,7 @@ def entering : Cx :=
 /-- The loop, whose bound on `hi` may be left out. -/
 def loop (bounded : Bool) : HeaderInfo :=
   { name := "H", writes := [("r", { path := [] })],
-    summaries := [("r", [{ root := "xs", ver := "xs0", path := [], capture := whole, cond := [] }])],
+    summaries := [("r", [{ root := "xs", steps := [.run .range], mode := some .contiguous }])],
     invariants := if bounded then [.rel "bound" (.cmp .le (n "hi") (len (deref "r")))] else [] }
 
 def head (bounded : Bool) : Cx := header cx ObligationProblem.derives entering (loop bounded)
@@ -89,16 +89,18 @@ def heads : Nat → Nat → Option String := fun fn l => if fn == 0 && l == 2 th
 
 def ends (st : Cx) : List (Option String) := [0, 1].map fun e => identityIn (heads 0) st (identity e)
 
-#guard ends (head true) == ((loop true).captureAt "r"
-  { root := "xs", ver := "xs0", path := [], capture := whole, cond := [] }).positions.map some
-#guard ends (later true) == ends (head true)
+-- The summary holds the run as one reference, whose two ends have no value.
+#guard ends (head true) == [none, none] && ends (later true) == [none, none]
 #guard (rangeLength (heads 0) (head true) range).isSome
 #guard rangeLength (heads 0) (later true) range == rangeLength (heads 0) (head true) range
--- Another variable, loop or root has no value here, nor has a key set's identity.
-#guard (identityIn (heads 0) (head true) (.header 3 "r" (.binding "xs") [.range] 0)).isNone
-#guard (identityIn (heads 0) (head true) (.header 2 "s" (.binding "xs") [.range] 0)).isNone
-#guard (identityIn (heads 0) (head true) (.header 2 "r" (.binding "ys") [.range] 0)).isNone
-#guard (identityIn (heads 0) (head true) (.header 2 "$keys" (.binding "xs") [.range] 0)).isNone
+-- Another variable, loop, root or step kind has no length here, nor has a key set.
+def lengthOf (l : Nat) (g : String) (root : SRoot) (tag : StepTag) : Option String :=
+  let id := Sym.header l g root [tag]
+  rangeLength (heads 0) (head true) ⟨root, [.range "Array<u64>" (id 0) (id 1)]⟩
+#guard lengthOf 2 "r" (.binding "xs") .range == rangeLength (heads 0) (head true) range
+#guard (lengthOf 3 "r" (.binding "xs") .range).isNone && (lengthOf 2 "s" (.binding "xs") .range).isNone
+#guard (lengthOf 2 "r" (.binding "ys") .range).isNone && (lengthOf 2 "$keys" (.binding "xs") .range).isNone
+#guard (lengthOf 2 "r" (.binding "xs") .page).isNone
 
 /-! ## The answers -/
 
@@ -110,9 +112,42 @@ def answer (st : Cx) (q : Query String) : Bool :=
 #guard answer (later true) (.leLen 5 range)
 #guard !answer (head false) (.leLen 5 range)
 #guard !answer (head true) (.ltLen 5 range)
-#guard answer (head true) (.le (identity 0) (identity 0))
-#guard !answer (head true) (.ne (identity 0) (identity 1))
 #guard !prOfStates ObligationProblem.derives noHeads [body] (fun _ _ => some (head true)) 0 3 (.leLen 5 range)
+
+/-! ## A subscript the loop rebinds
+
+`r = &xs[i]`, formed again in the body. The path gives the place, and its
+subscript is a value of the head's state. -/
+
+namespace Element
+
+def entering : Cx :=
+  operands.applyAll [.form "first" "xs" [.index "i0"] (T.ref u64) none, .declare "r" "r" "first" "r0"]
+def loop : HeaderInfo :=
+  { name := "H", writes := [("r", { path := [] })],
+    summaries := [("r", [{ root := "xs", steps := [.place (.index "*")] }])] }
+def head : Cx := header cx ObligationProblem.derives entering loop
+def later : Cx := head.applyAll
+  [.form "next" "xs" [.index "i1"] (T.ref u64) none, .write "r" [] (.value "next") "r1"]
+
+#guard loop.formedIn entering [later] && head.WellFormed && later.WellFormed
+
+def subscript (l : Nat := 2) (g : String := "r") (root : SRoot := .binding "xs") : Sym :=
+  .header l g root [.index] 0
+
+#guard identityIn (heads 0) head subscript == (loop.indexPath "r" "xs" [.index "*"]).subscripts.head?
+#guard (identityIn (heads 0) head subscript).isSome
+#guard identityIn (heads 0) later subscript == identityIn (heads 0) head subscript
+-- Another loop, variable or root has no value here, nor has a key set's identity.
+#guard (identityIn (heads 0) head (subscript (l := 3))).isNone
+#guard (identityIn (heads 0) head (subscript (g := "s"))).isNone
+#guard (identityIn (heads 0) head (subscript (root := .binding "ys"))).isNone
+#guard (identityIn (heads 0) head (subscript (g := "$keys"))).isNone
+
+#guard answer head (.le subscript subscript)
+#guard !answer head (.ne subscript subscript)
+
+end Element
 
 /-! ## Two reads of one length -/
 

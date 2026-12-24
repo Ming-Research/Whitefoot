@@ -307,7 +307,7 @@ def measuresRestated (st : State σ) : State σ :=
       else acc
     | _ => acc) st
 
--- spec STATE-2 c14eb6946a052f7a
+-- spec STATE-2 d7ebf074b0e86428
 /-- A relation that holds in the state reads the measures it names as a step
 that reads them does, so STATE-2's measure row states its facts of them. The
 measure is then a value of the state, which a join can bound as it bounds one

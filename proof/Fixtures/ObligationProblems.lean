@@ -81,7 +81,7 @@ def goal : Stated := atLeast (deref "r") 5
 def entering : St := (stateAtEntry stSetting (sig [])).applyAll
   [.lit "T" (u 7) u64, .declare "t" "t" "T" "t0", .form "rt" "t" [] (.ref u64) none, .declare "r" "r" "rt" "r0"]
 def h : HeaderInfo :=
-  { name := "L", writes := [], summaries := [("r", [{ cond := [], root := "t", ver := "t0", path := [] }])],
+  { name := "L", writes := [], summaries := [("r", [{ root := "t", steps := [] }])],
     invariants := [.rel "low" (.cmp .ge (deref "r") (lit 5))] }
 /-- The base batch is true on entering: `t` holds 7. -/
 def given : St → Obligation → Bool := derives
@@ -89,7 +89,7 @@ def hdr : St := header stSetting given entering h
 
 def a : ArrivalAt stSetting :=
   { arrive [("t", o 7), ("r", .ref (pl "t")), ("z", o 3)] with history := [rootOf "r"] }
-def v : SValuation := h.withSummaries entering entering a (witness a [])
+def v : SValuation := h.withSummaries entering a (witness a [])
 
 /-- The arrival's valuation and frame with `r` referring to `z`, which the
 summary does not name. -/

@@ -168,7 +168,7 @@ def Env.valued (E : Env σ) (c : Cond) (x : String) : Bool :=
 /-- The node whose content a node has whole, whatever that is: the value of a
 version that is one, and the version a value is the whole of, where the
 value's type leaves no content out. -/
-def SNode.whole (n : SNode σ) : Option String :=
+def _root_.Kernel.SNode.whole (n : SNode σ) : Option String :=
   match n.kind with
   | .ver (.value y) => some y
   | .val (.read y []) => if (σ.range n.ty).isNone && (σ.variants n.ty).isNone then some y else none

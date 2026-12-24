@@ -8,7 +8,7 @@ At a loop head chapter 7 describes a reference variable the body may rebind
 by its static path shape, with an opaque identity in place of each captured
 offset (`Sym.header`). Chapter 8 describes the same variable there by the
 summary of its root (`HeaderInfo.summaryName`), whose targets name a value of
-the state for each captured offset. This file reads an identity as that value
+the state for each subscript of a known path. This file reads an identity as that value
 (`identityIn`), and so gives each identity an integer from the valuation
 under which the state covers an arrival (`identityVal`).
 
@@ -22,9 +22,10 @@ names an identity is then true where the clause over the state's values is
 
 An identity inside a key set (`Sym.keyed`) is read as no value: a head
 describes every key set of one variable by one identity per position. Nor is
-an identity of a path below a range the variable was formed from, or of a
-cover's anchor: a summary holds such a range as one captured value, not as
-two offsets.
+an endpoint of a run, or an offset below a known prefix: a summary holds the
+variable's run, or its place below that prefix, as one saved reference. The
+length of a run is a value all the same, the element count of that reference
+(`rangeLength`).
 -/
 
 namespace Kernel
@@ -47,26 +48,14 @@ def SStep.hasTag : SStep → StepTag → Bool
   | .field _, .field _ | .payload .., .payload .. | .index _, .index => true
   | _, _ => false
 
-/-- The value a selector captured at an endpoint, where its operands are
-offsets into the storage itself. -/
-def Capture.endpoint : Capture → StepTag → Nat → Option String
-  | .interval _ lo _ none, .range, 0 => some lo
-  | .interval _ _ hi none, .range, 1 => some hi
-  | .page k, .page, 0 => some k
-  | .segment k, .segment, 0 => some k
-  | _, _, _ => none
-
 /-- The value a target names at the end of a sequence of step kinds: the
-subscript of an index step, or an endpoint of its last selector. -/
+subscript of an index step. A summary holds a run as the one reference its
+variable has, so an endpoint of a run has none. -/
 def RefTarget.identity (t : RefTarget) (path : List StepTag) (e : Nat) : Option String :=
-  if (t.path.zip path).all fun p => p.1.hasTag p.2 then
-    if path.length ≤ t.path.length then
-      match e, (t.path.take path.length).getLast? with
-      | 0, some (.index k) => some k
-      | _, _ => none
-    else if path.length == t.path.length + 1 && (t.parentSteps.getD []).isEmpty then
-      path.getLast?.bind fun tag => t.capture.endpoint tag e
-    else none
+  if ((t.path.zip path).all fun p => p.1.hasTag p.2) && decide (path.length ≤ t.path.length) then
+    match e, (t.path.take path.length).getLast? with
+    | 0, some (.index k) => some k
+    | _, _ => none
   else none
 
 /-- The targets of a summary. -/
@@ -117,22 +106,30 @@ def State.extentOf (st : State σ) (x : String) : Option String :=
   | some n => some n.name
   | none => (st.nodes.find? counts).map (·.name)
 
+/-- Whether the first steps of a path are of the kinds a storage path has, and
+one step, the selector, follows them. -/
+def SPath.beforeSelector (storage : SPath) (path : List StepTag) : Bool :=
+  storage.length + 1 == path.length && (storage.zip path).all fun p => p.1.hasTag p.2
+
 /-- The value of a state that is the length of a range a head describes: the
-element count of what the holder's summary holds. The path ends in the two
-identities of its last step and the summary has one target, so the path
-describes all the holder may hold. -/
+element count of the run the holder's summary holds. The path ends in the two
+identities of its last step, and the summary has one target, a run selected
+in the storage the steps before the last name, so the path describes all the
+holder may hold. -/
 def rangeLength (heads : Nat → Option String) (st : State σ) (p : RPlace T) : Option String :=
   match p.steps.getLast? with
   | some (.range _ (.header l g root path 0) (.header l' g' root' path' 1)) =>
     if l == l' && g == g' && root == root' && path == path' && root == p.root && path == p.steps.map StepR.tag &&
-        (identityIn heads st (.header l g root path 0)).isSome &&
-        (identityIn heads st (.header l g root path 1)).isSome then
+        !(Sym.header l g root path 0).keyed then
       match heads l with
       | none => none
       | some h =>
-        if (st.summaryOf (headSummary h g)).length == 1 then
-          st.extentOf (headSummary h g)
-        else none
+        match st.summaryOf (headSummary h g) with
+        | [t] =>
+          if root.isRootOf st t.root && t.capture.isRun && t.path.beforeSelector path then
+            st.extentOf (headSummary h g)
+          else none
+        | _ => none
     else none
   | _ => none
 
@@ -153,44 +150,19 @@ def RefTarget.StoredAt (t : RefTarget) (st : State σ) (v : SValuation) (s : Sto
     (t.path = [] ∧ q = p ∨
       selectedPlace σ s (contentIndex (evalAll σ v st)) ty parent t.path = some q)
 
-/-- Whether the steps after a target's storage are its selector: one step of
-its kind whose symbols are identities of the values the selector names, over
-a base type whose cells select the same slots in both views, and whose
-descriptor at the storage's place has the shape its type gives it (part L3).
-A selector over a captured range or a whole parameter is described by no
-step. -/
-def SelectorDescribed (tc' : TypeCells σ.Ty) (tc : TypeCells T) (heads : Nat → Option String) (st : State σ)
-    (v : SValuation) (s : Store) (ty : σ.Ty) (q : Place) : Capture → List (StepR T) → Prop
-  | .plain, last => last = []
-  | .interval _ lo hi none, last => ∃ b i j, last = [.range b i j] ∧ identityIn heads st i = some lo ∧
-      identityIn heads st j = some hi ∧ tc.subscript b = tc'.subscript ty ∧ (Sel.one q).lenShaped tc s b = true
-  | .page k, last => ∃ b i, last = [.page b i] ∧ identityIn heads st i = some k ∧
-      tc.subscript b = tc'.subscript ty ∧ tc.pageSize b = tc'.pageSize ty ∧ (Sel.one q).lenShaped tc s b = true
-  | .segment k, last => ∃ b i, last = [.segment b i] ∧ identityIn heads st i = some k ∧
-      tc.subscript b = tc'.subscript ty ∧ tc.segmentExtent b = tc'.segmentExtent ty ∧
-      ∀ val : Valuation, Follows (evalAll σ v st) val [(i, k)] →
-        (Sel.one q).stepBound tc val s (.segment b i) = true ∧
-          (Sel.one q).stepShaped tc val s (.segment b i) = true
-  | .all, last => ∃ b, last = [.segAll b] ∧ tc.subscript b = tc'.subscript ty ∧ tc.segmented b = true
-  | _, _ => False
-
 /-- Whether a location of chapter 7's view describes a target of a state's
-summary: a path whose first steps name the target's storage, their offsets
-the identities of the target's subscripts, and whose rest is the target's
-selector, which is no whole parameter's range and no place below an element of a
-captured run. That steps with equal offsets name one place in both views is part
+summary: a target its path gives whole, and a path whose steps name the same
+storage, their offsets the identities of the target's subscripts. A target
+the summary saved, a run or a place below a known one, has no path of its own
+to compare. That steps with equal offsets name one place in both views is part
 L3's: the two views read one layout. -/
-def DescribesTarget (tc' : TypeCells σ.Ty) (tc : TypeCells T) (heads : Nat → Option String) (st : State σ)
-    (v : SValuation) (s : Store) (act : ActId) (t : RefTarget) (l : Loc T) : Prop :=
-  ∃ root pre last, l = .path ⟨root, pre ++ last⟩ ∧ (∀ m, t.capture ≠ .formal m) ∧
-    (∀ parent below, t.capture ≠ .element parent below) ∧
-    (∀ e ∈ (pre.flatMap StepR.syms).zip t.path.subscripts, identityIn heads st e.1 = some e.2) ∧
-    (∀ val, Follows (evalAll σ v st) val ((pre.flatMap StepR.syms).zip t.path.subscripts) →
+def DescribesTarget (tc : TypeCells T) (heads : Nat → Option String) (st : State σ) (v : SValuation) (s : Store)
+    (act : ActId) (t : RefTarget) (l : Loc T) : Prop :=
+  ∃ p : RPlace T, l = .path p ∧ t.capture = .plain ∧
+    (∀ e ∈ (p.steps.flatMap StepR.syms).zip t.path.subscripts, identityIn heads st e.1 = some e.2) ∧
+    ∀ val, Follows (evalAll σ v st) val ((p.steps.flatMap StepR.syms).zip t.path.subscripts) →
       ∀ q, t.StoredAt st v s q →
-        concretize tc val s act ⟨root, pre⟩ = some (.one q) ∧
-          (Loc.path ⟨root, pre⟩ : Loc T).boundedAt tc val s act = true) ∧
-    ∀ q ty, t.StoredAt st v s q → st.versionType t.root t.path = some ty →
-      SelectorDescribed tc' tc heads st v s ty q t.capture last
+        concretize tc val s act p = some (.one q) ∧ (Loc.path p : Loc T).boundedAt tc val s act = true
 
 /-! ## The statements -/
 
@@ -200,17 +172,19 @@ select what the variable holds (`holderSelected`), as the first clause of
 `CapturesCarried` asks, and through storage of the right types
 (`holderLocated`) where the description is typed, as `HeaderLayouts` asks.
 The two views describe the same targets: each target of the summary of the
-variable's root has a location of the variable that describes it. -/
+variable's root has a location of the variable that describes it. A variable
+that holds a run is not spoken of: the state has no value for the ends of the
+run (`DescribesTarget`). -/
 def HeadDescriptionSelects : Prop :=
-  ∀ (σ : StateSetting) (T : Type) [DecidableEq T] (tc' : TypeCells σ.Ty) (tc : TypeCells T)
+  ∀ (σ : StateSetting) (T : Type) [DecidableEq T] (tc : TypeCells T)
     (heads : Nat → Option String) (entering input : State σ) (h : HeaderInfo) (a : ArrivalAt σ)
-    (prior : SValuation → Prop) (w : SValuation) (rest : Valuation) (act : ActId) (ts : List RefTarget)
+    (prior : SValuation → Prop) (w : SValuation) (rest : Valuation) (act : ActId) (ls : List HeaderLoc)
     (g : Holder T),
-    σ.rangeCells = some tc' → FromHeader entering input h a prior w → (g.name, ts) ∈ h.summaries →
+    FromHeader entering input h a prior w → (g.name, ls) ∈ h.summaries →
     a.place g.name = some (Place.binding act g.name) →
     σ.refValid a.history (Place.binding act g.name).root = true →
     (∀ t ∈ (headerSummaries entering h).targetsOf (headerSummaries entering h).nodes.length (h.summaryName g.name),
-      ∃ l ∈ g.targets, DescribesTarget tc' tc heads (headerSummaries entering h) w a.store act t l) →
+      ∃ l ∈ g.targets, DescribesTarget tc heads (headerSummaries entering h) w a.store act t l) →
     holderSelected tc (identityVal heads (headerSummaries entering h) w rest) a.store act g = true ∧
       ∀ rt : Root → Option T,
         (∀ l ∈ g.targets,

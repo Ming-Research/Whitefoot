@@ -286,7 +286,7 @@ theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {
     cases wk with
     | value x =>
       simp only [nodeContent, hold', Option.bind_eq_bind, Option.bind_some, ha', List.isEmpty_nil, ↓reduceIte]
-      exact (show h = contentIn (evalAll σ u S) x from hh).symm
+      exact hh.1.symm
     | effect =>
       simp only [nodeContent, hold', Option.bind_eq_bind, Option.bind_some, ha', List.isEmpty_nil, ↓reduceIte]
       exact show u.own name = h from hh
