@@ -124,11 +124,15 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a referent step of a value that is no reference",
      .exact "a range reference's referent read by a step other than a subscript",
      .exact "a range reference's referent read whole",
+     .exact "a run of elements outside a borrow",
+     .exact "a length of a value that is no range reference",
+     .exact "a length of a place that is no run",
      .exact "a subscript offset that is no u64",
      .exact "a run endpoint that is no u64",
      .exact "a construction that does not write each declared field",
      .exact "the exchange takes two references",
      .exact "a guard that is no Bool",
+     .exact "an object's creation or share in a guard",
      .exact "a condition that is no Bool",
      .exact "a scrutinee that is a reference its expression does not form",
      .exact "a starting call's argument that is a reference",
@@ -182,14 +186,10 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .around "" " names no row of the operation table",
      .around "no function " ""]),
    (.unmodeled,
-    -- An element of a run no reference holds, `v[lo..hi][i]` [OP-4]. No item
-    -- owes its row.
-    [.exact "a run of elements outside a borrow",
-     -- A field place that is a measure, such as `len` (#1843); any other is
-     -- the reader's to give.
-     .exact "a field place waits for part L4",
-     -- What the reader gives (`RowParams`, and a source whose generic functions
-     -- are their instances), and the place of a named constant (#762).
+    -- What the reader gives (`RowParams`, and a source whose generic functions
+    -- are their instances), a measure's read among it, and the place of a
+    -- named constant (#762).
+    [.exact "a field place waits for part L4",
      .exact "a payload field place waits for part L4",
      .exact "a subscript waits for part L4",
      .exact "a run of a base with no subscript",
@@ -211,11 +211,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      -- A result list bound from a function with several results and no source
      -- body whose instance the reader does not name (`RowParams.target`, #762). A
      -- starting call there, which WAIT-3 refuses, gives this text too.
-     .exact "a result list bound from no function",
-     -- An object made as a whole statement or in a result list, by a reader
-     -- that takes its function for an operation and not for one with no source
-     -- body (#1872).
-     .exact "an object's creation or share whose handle no binding, assignment, delivery or return takes"])]
+     .exact "a result list bound from no function"])]
 
 /-- The part whose judgments exclude a stuck reason, or none for a reason of
 no part. -/

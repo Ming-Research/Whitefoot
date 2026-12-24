@@ -19,13 +19,15 @@ namespace Kernel
 /-- What the views read of typing, parts L3 and L4 [TYPE-12, OWN-15]: the
 type table; the index of a type a type argument spells; the kind of the
 handle the atomic statement at a position of a function names; the types of
-the paths its guard reaches; and whether a function's result type has the
+the paths its guard reaches; whether the declared boundary of the function a
+callee's written path names reaches a one-word cell; and whether a function's result type has the
 drop property. -/
 structure SourceTyping where
   table : TypeTable
   typeOf : String → Nat
   handle : String → SPos → HandleKind
   guardReaches : String → SPos → List Nat
+  reachesCell : List String → Bool
   resultDrops : String → Bool
 
 /-- Every statement position of a function's body. -/
@@ -110,7 +112,8 @@ the handles it names; the kind of its first, from typing; the calls in its
 guard and block whose callee is a function of the source, or an instance of
 one with no source body, that declares `waits`; whether its block holds another atomic statement; the places its
 guard writes, through the exchange or a function with a reference
-parameter; the types its guard reaches, from typing; and whether its guard
+parameter; the types its guard reaches and the calls in its guard whose
+declared boundary reaches a one-word cell, from typing; and whether its guard
 or a statement of its block names its binding. A statement on a read-only
 handle writes nothing here: the paths a call writes through its reference
 parameters [EFF-5] wait for part L6. -/
@@ -146,6 +149,7 @@ def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List At
                   some s!"the reference arguments of {g}"
                 else none
               | _ => none
+            let guardCellCalls := ((guard.filter (·.prod == "call")).map callPath).filter ty.reachesCell
             let binder := binderName x (p ++ [0])
             let named := (guard.any fun n =>
                 n.prod == "pbase" && (match n.kids with
@@ -153,11 +157,12 @@ def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List At
                   | _ => false)) ||
               ((positionsUnder f.body p).drop 1).any fun q =>
                 namesBinding f.body q x binder
-            some { location := s!"{f.name} {p}: atomic {x}", handles := targets.length,
+            some { location := s!"{f.name} {p}: atomic {x}", functionWaits := f.waits, handles := targets.length,
                    handle := ty.handle f.name p, waitingCalls := waiting,
                    nested := ((positionsUnder f.body p).drop 1).any fun q =>
                      (stmtAt f.body q).any (·.stmt.prod == "atomic_stmt"),
-                   guardWrites, guardReaches := ty.guardReaches f.name p, namesBinding := named }
+                   guardWrites, guardReaches := ty.guardReaches f.name p,
+                   guardCellCalls := guardCellCalls.map ("::".intercalate ·), namesBinding := named }
 
 -- spec SHARE-1 8ebec56cdf30b927
 /-- The type arguments of shared objects a source writes, each as
@@ -186,11 +191,12 @@ def shareCasesOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List Sha
             | _ => none
 
 /-- The rejections chapter 12's judgments give a source: each starting
-call's [WAIT-3], each atomic statement's [SHARE-2] and each shared object's
+call's [WAIT-3], each atomic statement's [WAIT-1, SHARE-2] and each shared object's
 type argument's [SHARE-1], in that order. -/
 def sourceRejections (prm : RowParams) (src : Source) (ty : SourceTyping) : List PermissionRejection :=
   (startingCallsOf prm src ty).filterMap startingCall ++
-    (atomicStmtsOf prm src ty).filterMap (atomicStatement ty.table) ++
+    (atomicStmtsOf prm src ty).filterMap (fun a =>
+      (atomicInWaitingFunction a).orElse fun _ => atomicStatement ty.table a) ++
     (shareCasesOf prm src ty).filterMap (shareTypes ty.table)
 
 end Kernel

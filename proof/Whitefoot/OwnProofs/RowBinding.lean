@@ -13,6 +13,8 @@ and the roots used to resolve their locations fixed.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace RowBinding
 
 variable {Ty : Type} [DecidableEq Ty]
@@ -316,41 +318,31 @@ theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
 
 omit [DecidableEq Ty] in
 theorem resolution_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
-    {access : SAccess Ty} (h : access ∈ resolveAccesses c a p) : access.kind = .read := by
-  have symbol (i : Sym) : ∀ x ∈ symRead (Ty := Ty) c.body i, (x : SAccess Ty).kind = .read := by
-    intro x hx
-    unfold symRead at hx
-    split at hx <;> simp_all
-  unfold resolveAccesses at h
-  rcases List.mem_append.mp h with head | rest
-  · cases hf : holderOf c p <;> cases hr : p.root <;> simp_all
-  · obtain ⟨i, _, hi⟩ := List.mem_flatMap.mp rest
-    dsimp only at hi
-    split at hi <;> simp_all [List.mem_append, wordRead] <;> try grind
-    all_goals split at hi <;> simp_all [wordRead] <;> grind
+    {access : SAccess Ty} (h : access ∈ resolveAccesses kw c a p) : access.kind = .read :=
+  resolveAccesses_read h
 
-private def binderWrite (name : String) : SAccess Ty := ⟨.write, [bindingLoc name], false, none⟩
+private def binderWrite (name : String) : SAccess Ty := ⟨.write, [bindingLoc name], false, none, none⟩
 
 /-- The binder writes come last in the event's accesses, after reads only.
 A selection of entries also reads its key set [PRE-1]. -/
 private theorem binder_accesses {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev Ty}
     {prog : OwnProgram Ty} {fn : Nat} (typed : evTyped c.tc prog fn c.body e = true)
     {name : String} (member : name ∈ e.boundRefs) :
-    ∃ reads : List (SAccess Ty), evAccesses c a k e = reads ++ e.boundRefs.map binderWrite ∧
+    ∃ reads : List (SAccess Ty), evAccesses kw c a k e = reads ++ e.boundRefs.map binderWrite ∧
       (∀ x ∈ reads, x.kind = .read) ∧ e.boundRefs.Nodup := by
   cases e with
   | formRef name p => exact ⟨_, rfl, fun _ h => resolution_reads c a p h, by simp [Ev.boundRefs]⟩
   | formRange name base lo hi =>
     cases ht : c.body.placeTy c.tc base with
     | none => simp [evTyped, ht] at typed
-    | some t => exact ⟨resolveAccesses c a (base.extend [.range t lo hi]),
+    | some t => exact ⟨resolveAccesses kw c a (base.extend [.range t lo hi]),
         by simp [evAccesses, ht, Ev.boundRefs, binderWrite], fun _ h => resolution_reads _ _ _ h,
         by simp [Ev.boundRefs]⟩
   | selectRef p _ bs =>
-    exact ⟨resolveAccesses c a p, by simp [evAccesses, Ev.boundRefs, binderWrite, List.map_map, Function.comp_def],
+    exact ⟨resolveAccesses kw c a p, by simp [evAccesses, Ev.boundRefs, binderWrite, List.map_map, Function.comp_def],
       fun _ h => resolution_reads _ _ _ h, distinct_binders (Bool.and_eq_true_iff.mp typed).1⟩
   | formEntries name m keys i =>
-    refine ⟨resolveAccesses c a m ++ resolveAccesses c a keys ++ [⟨.read, resolve a keys, false, some keys⟩],
+    refine ⟨resolveAccesses kw c a m ++ resolveAccesses kw c a keys ++ [⟨.read, resolve a keys, false, some keys, none⟩],
       by simp [evAccesses, Ev.boundRefs, binderWrite], ?_, by simp [Ev.boundRefs]⟩
     intro x hx
     simp only [List.mem_append, List.mem_singleton] at hx
@@ -408,7 +400,7 @@ theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store}
   have he : e ∈ d.node.evs := by simp [events]
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
   obtain ⟨reads, batch, allRead, unique⟩ :=
-    binder_accesses (c := d.context) (a := a.input) (k := a.index) typed member
+    binder_accesses (kw := d.widths) (c := d.context) (a := a.input) (k := a.index) typed member
   have endIndex : stop = start + reads.length + e.boundRefs.length := by
     have h : d.captures (pre ++ [e]) = captureEvent d.context (d.R.val d.m d.f) d.f.act d.snapshot a e := by
       simp [RowRun.captures, capturesThrough, a, List.foldl_append]
@@ -445,12 +437,12 @@ theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store}
     let ix := (RowEvent.accesses x.prior).length
     obtain ⟨otherPre, otherEvent, sa, atEvent⟩ := x.positions.1
     have atGlobal := RowAccess.static_at atEvent
-    have pos : (nodeAccesses d.context d.input pre).length = start := (d.capturePositions pre).2.1.symm
-    have global : nodeAccesses d.context d.input d.node.evs =
-        (nodeAccesses d.context d.input pre ++ (reads ++ e.boundRefs.map binderWrite)) ++
-        nodeAccessesFrom d.context (a.index + 1) (evStep d.context a.input e).1 post := by
+    have pos : (nodeAccesses d.widths d.context d.input pre).length = start := (d.capturePositions pre).2.1.symm
+    have global : nodeAccesses d.widths d.context d.input d.node.evs =
+        (nodeAccesses d.widths d.context d.input pre ++ (reads ++ e.boundRefs.map binderWrite)) ++
+        nodeAccessesFrom d.widths d.context (a.index + 1) (evStep d.context a.input e).1 post := by
       simp only [events, (d.capturePositions pre).2.2.2 _, nodeAccessesFrom, batch, List.append_assoc, a]
-    have inBatch : ix < (nodeAccesses d.context d.input pre ++ (reads ++ e.boundRefs.map binderWrite)).length := by
+    have inBatch : ix < (nodeAccesses d.widths d.context d.input pre ++ (reads ++ e.boundRefs.map binderWrite)).length := by
       simp only [List.length_append, List.length_map, pos]
       change ix < stop at hi
       omega
@@ -1145,7 +1137,7 @@ theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
 the body. -/
 def StateRoot (b : Body Ty) (r : SRoot) : Prop := ∀ name, r = .state name → name ∈ b.atomicBinders
 
-private theorem event_state_root {e : Ev Ty} {node : Node Ty}
+private theorem event_state_root {d : RowRun C P Ty} {e : Ev Ty} {node : Node Ty}
     (hn : node ∈ d.b.nodes) (he : e ∈ node.evs) : Joins.FormationRoot (StateRoot d.b) e := by
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body hn he).1
   cases e <;> try exact True.intro
@@ -1168,7 +1160,7 @@ private theorem event_state_root {e : Ev Ty} {node : Node Ty}
 
 /-- The state before an event of the node names a statement's state only
 through that statement's binding. -/
-theorem state_good {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
+theorem state_good {d : RowRun C P Ty} {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
     Joins.Good (StateRoot d.b) (d.captures pre).input := by
   have roots : ∀ n ∈ d.b.nodes, ∀ ev ∈ n.evs, Joins.FormationRoot (StateRoot d.b) ev :=
     fun _ hn _ he => event_state_root hn he
@@ -1187,9 +1179,9 @@ private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name :
     {p : RPlace Ty} {l : Loc Ty} (hp : pre <+: d.node.evs) (ev : e ∈ d.node.evs)
     (formed : e.formedPlace d.context name = some p) (loc : l ∈ resolve (d.captures pre).input p) :
     StateRoot d.b l.known.root := by
-  have good := state_good hp
+  have good := state_good (d := d.toRowRun) hp
   have direct : StateRoot d.b p.root := by
-    have hr := event_state_root (d := d) (List.mem_of_getElem? d.atNode) ev
+    have hr := event_state_root (d := d.toRowRun) (List.mem_of_getElem? d.atNode) ev
     cases e with
     | formRef x q =>
       by_cases same : (x == name) = true
@@ -1221,7 +1213,7 @@ statement. -/
 theorem state_root_at {pre : List (Ev Ty)} {h : Holder Ty} {l : Loc Ty} (hp : pre <+: d.node.evs)
     (member : h ∈ (d.captures pre).input.holders) (loc : l ∈ h.targets) :
     ∀ name, l.known.root = .state name → name ∈ d.b.atomicBinders := by
-  have hroot := ((state_good hp).holders.paths h member l loc).root
+  have hroot := ((state_good (d := d.toRowRun) hp).holders.paths h member l loc).root
   intro name hn
   apply hroot name
   have same : l.root = l.known.root := by cases l <;> rfl

@@ -2604,7 +2604,7 @@ private theorem CheckedCall.formation (h : CheckedCall c val st store act sa b a
           refine ⟨?_, ha, hr, hs⟩
           cases hn : namesPart p with
           | false => rfl
-          | true => simp [accessRejection, hn] at ha
+          | true => simp [accessRejection, placeRejection, hn] at ha
 
 private inductive ArgumentOrigin (b : Body Ty) (a : AState Ty) : RPlace Ty → Prop where
   | own (x : String) (t : Ty) (xs : List (StepR Ty)) (hd : b.decl? x = some (t, .own))
@@ -2659,7 +2659,7 @@ theorem CheckedCall.origin (h : CheckedCall c val st store act sa b args written
   let s := ((written.take i).foldl (checkActual c) (sa, [])).1
   have earlier : EarlierSources sa s := earlier_sources c sa (written.take i)
   obtain ⟨hnp, ha, _, _⟩ := h.formation hi
-  change accessRejection c s p = none at ha
+  replace ha : placeRejection c s p = none := access_placed ha
   have hf := ht.referent
   obtain ⟨u, sel, hp⟩ := arg.walk.point ht 0
   have hy := hp.type
@@ -2681,7 +2681,7 @@ theorem CheckedCall.origin (h : CheckedCall c val st store act sa b args written
     · obtain ⟨rest, rfl⟩ := via
       change (c.body.isRef x && !rest.contains .deref) = true at hf
       obtain ⟨hr, hnd⟩ := Bool.and_eq_true_iff.mp hf
-      simp only [accessRejection, hnp, holderOf, hr, Bool.false_eq_true, ↓reduceIte] at ha
+      simp only [placeRejection, hnp, holderOf, hr, Bool.false_eq_true, ↓reduceIte] at ha
       cases hg : s.holders.find? (·.name == x) with
       | none => simp [hg] at ha
       | some g =>
@@ -2719,7 +2719,7 @@ theorem CheckedCall.origin (h : CheckedCall c val st store act sa b args written
       have hl : x ∈ s.live := by
         cases hc : s.live.contains x with
         | true => exact List.contains_iff_mem.mp hc
-        | false => simp only [accessRejection, hnp, hh, deadUseRejection, ho, hc,
+        | false => simp only [placeRejection, hnp, hh, deadUseRejection, ho, hc,
             Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at ha
       obtain ⟨hb, hnd⟩ := Bool.and_eq_true_iff.mp own
       cases hd : c.body.decl? x with
@@ -3288,7 +3288,7 @@ private theorem argumentSources_at {before : Nat → Option Store} {rt : Store �
     {s : CaptureState Ty} {n i : Nat} {ts : List Ty} {xs : List (Arg Ty)} {p : RPlace Ty} {t : Ty}
     (h : argumentSources c val st rt act before s n ts xs = true)
     (hi : xs[i]? = some (.ref p)) (ht : ts[i]? = some t) :
-    ∃ now x, before (n + (earlierAccesses c s.input xs i).length) = some now ∧
+    ∃ now x, before (n + (earlierAccesses (keyWidths val) c s.input xs i).length) = some now ∧
       RowEdit.fresh c val st now (rt now) act s.refs p = some x ∧
       RowEdit.selectionTyped c.tc now (rt now) t x = true := by
   induction xs generalizing i n ts with
@@ -3328,7 +3328,7 @@ theorem RowRun.referenceSource [Code C P] (d : RowRun C P Ty)
     (hi : (callActuals e)[i]? = some (.ref p))
     (ht : b.params[i + callOffset e]? = some (name, t, BindMode.ref)) :
     let s := d.captures d.node.evs.dropLast
-    let n := argumentStart d.context s e + (earlierAccesses d.context s.input (callActuals e) i).length
+    let n := argumentStart d.widths d.context s e + (earlierAccesses d.widths d.context s.input (callActuals e) i).length
     ∃ now x, d.snapshot n = some now ∧
       RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now)
         d.f.act s.refs p = some x ∧
@@ -3336,7 +3336,7 @@ theorem RowRun.referenceSource [Code C P] (d : RowRun C P Ty)
   let s := d.captures d.node.evs.dropLast
   have source := d.event_source_checks (pre := d.node.evs.dropLast) (post := []) (split_last last)
   have check : argumentSources d.context (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames)
-      d.f.act d.snapshot s (argumentStart d.context s e) ((paramTys d.R.prog fa).drop (callOffset e))
+      d.f.act d.snapshot s (argumentStart d.widths d.context s e) ((paramTys d.R.prog fa).drop (callOffset e))
       (callActuals e) = true := by
     cases e with
     | call f xs _ _ tail =>
@@ -3618,7 +3618,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
   have parts : namesPart p = false := by
     cases h : namesPart p with
     | false => rfl
-    | true => simp [accessRejection, h] at again
+    | true => simp [accessRejection, placeRejection, h] at again
   obtain ⟨proot, steps⟩ := p
   have direct : l = .path ⟨proot, steps⟩ → y ∈ a.live := by
     rintro rfl
@@ -3635,7 +3635,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
       · rfl
     have top : ownRoot c ⟨.binding y, steps⟩ = some y := by
       simp only [ownRoot, own, plain, Bool.not_false, Bool.and_self, ↓reduceIte]
-    simpa [accessRejection, parts, held, deadUseRejection, top] using again
+    simpa [placeRejection, parts, held, deadUseRejection, top] using access_placed again
   unfold resolve at loc
   split at loc
   · rename_i r rest hr he
@@ -3655,7 +3655,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
       have valid : g.invalid = none := by
         cases hg : g.invalid with
         | none => rfl
-        | some w => simp [accessRejection, parts, held, found, hg] at again
+        | some w => simp [accessRejection, placeRejection, parts, held, found, hg] at again
       rw [LiveTargets.root_extend] at root
       exact targets g (List.mem_of_find?_eq_some found) valid t ht y root
     · exact direct (List.mem_singleton.mp loc)
@@ -3947,7 +3947,7 @@ theorem Realized.StepFrom.waitingAfterRow {rest : List (Frame P)} {ctl : Control
     (R.valuedAt m).SuspendedAgree (m.afterRow st.id store evs) st.frames ctl.pendingDest f rest := by
   obtain ⟨ha, hb⟩ := h.beforeRow hp hm hs
   rw [h.strandId]
-  exact hw C P Ty R m s st f rest store evs ctl h.1 (h.running hp hm hs) hs ha hb h.2.2.2.2.2 hr
+  exact hw C P Ty R m s st f rest store evs ctl h.1 (h.running hp hm hs) hs ha hb h.2.2.2.2.2.1 hr
 
 /-- Realization at the actual running frame of this step needs only the
 reached machine and the step, including when no race premise is available. -/
@@ -4029,48 +4029,6 @@ theorem Realized.StepFrom.control {rest : List (Frame P)} {ctl : Control P}
     split at hstep
     · exact (Option.some.inj hstep).symm
     · cases hstep
-
-/-- A return from the last frame either ends execution or leaves the
-one strand with an empty stack. Neither case has a caller to restore. -/
-theorem returnAgrees_last {r : List Owned} (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
-    (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = [f])
-    (hr : R.result m st f = .ok store evs (.ret r)) : R.AllAgree m' := by
-  obtain ⟨x, hxs, _, _⟩ := reached_shape hseq h.1.1 h.1.2.2.1
-  have hsingle : m.strands = [st] := by rw [RunShape.strand_eq hxs h.2.2.1, hxs]
-  have hstr : (m.afterRow st.id store evs).strands = [st] := by
-    simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands, hsingle]
-  have hrec := afterRow_record h.2.1.1 st.id store evs
-  obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr
-  have empty {n : Machine P} (hn : n.record = true) (hns : n.strands = [st]) (w : Strand P)
-      (hid : w.id = st.id) (hw0 : w.frames = []) : R.AllAgree (commit (n.setStrand w) e) := by
-    refine ⟨hn, fun _ x u hu => ?_⟩
-    unfold Machine.strand? at hu
-    have hu' := List.mem_of_find?_eq_some hu
-    simp [commit, Machine.setStrand, hns, hid] at hu'
-    subst u
-    rw [hw0]
-    exact True.intro
-  have hlast : ((m.afterRow st.id store evs).lastReturn st.id f.act).record = true := by
-    rcases Machine.lastReturn_cases (m.afterRow st.id store evs) st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;>
-      rw [eq]
-    · exact hrec
-    · show (Machine.emit _ _ _).record = true
-      rw [Machine.emit_record]
-      exact hrec
-  simp only [applyControl] at hc
-  repeat' split at hc
-  all_goals cases hc
-  · simp [Realized.AllAgree, commit, Machine.emit, hrec]
-  all_goals first
-    | exact empty hlast ((Machine.lastReturn_strands _ _ _).trans hstr) _ rfl rfl
-    | rename_i n hw
-      have hnr : n.record = true := by
-        simp only [lifecycleWrite] at hw
-        split at hw
-        · cases hw
-          simpa [Machine.emit_record] using hrec
-        · cases hw
-      exact empty hnr ((lifecycleWrite_strands hw).trans hstr) _ rfl rfl
 
 end
 

@@ -20,6 +20,7 @@ theorem firstCase_walks (src : Source) : firstCaseParams.Walks src Owned.handles
   remaining := by simp [firstCaseParams]
   resultRelease := by simp [firstCaseParams]
   target := by simp [firstCaseParams]
+  object := fun _ _ _ => rfl
 
 theorem firstCase_codeFixed :
     CodeFixed firstCaseCode (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles :=

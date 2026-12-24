@@ -18,9 +18,12 @@ LLVM_CC ?= clang
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
 WINDOWS_LLVM_CC ?= clang --target=x86_64-w64-windows-gnu
 WINE ?= /usr/lib/wine/wine64
-WINEPREFIX ?= $(WHITEFOOT_SCRATCH_ROOT)/wineprefix
+# Two checkouts on one machine keep their own scratch directories: this one's
+# name ends in the checksum of the repository's path.
+CHECKOUT_ID := $(shell printf '%s' '$(abspath $(CURDIR)/..)' | cksum | cut -d ' ' -f 1)
+WINEPREFIX ?= $(WHITEFOOT_SCRATCH_ROOT)/wineprefix-$(CHECKOUT_ID)
 WHITEFOOT_SCRATCH_ROOT ?= $(patsubst %/,%,$(if $(TMPDIR),$(TMPDIR),/tmp))/whitefoot
-STAGE_DIR := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-gate-stages
+STAGE_DIR := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-gate-stages-$(CHECKOUT_ID)
 
 # Every gate target that executes a compiled program runs it with the core
 # file limit at zero.
@@ -222,7 +225,7 @@ endif
 # lifetime objects until exit. SANITIZER_FILTER holds test harness arguments,
 # such as names that select cases or --skip NAME, and SANITIZER_STAGE names
 # the part of the corpus a filter selects, for its own time budget.
-SANITIZER_REPORTS := $(WHITEFOOT_SCRATCH_ROOT)/sanitizer-reports
+SANITIZER_REPORTS := $(WHITEFOOT_SCRATCH_ROOT)/sanitizer-reports-$(CHECKOUT_ID)
 SANITIZER_FILTER ?=
 SANITIZER_STAGE ?=
 SANITIZER_LOG := log_path=$(SANITIZER_REPORTS)/report:exitcode=86
@@ -554,9 +557,10 @@ floor-test: $(COMPLETION_TMP)/floor-probe $(COMPLETION_TMP)/floor-probe-hooks
 # includes the keyed tables' unit, and through it the map's source, so that
 # it can drive interleavings through the map's own steps.
 CONCURRENT_MAP_SOURCES := src/backend/concurrent_map.c src/backend/keyed_table.c src/backend/concurrent_map_test.c \
-	src/backend/concurrent_map.h src/backend/concurrent_map_layout.h $(COMPLETION_DIR)/bridge.h
+	src/backend/concurrent_map.h src/backend/concurrent_map_layout.h $(COMPLETION_DIR)/bridge.h \
+	$(SCHED_DIR)/core.h
 CONCURRENT_MAP_VARIANTS := copy-out locked collide
-concurrent-map-test: $(foreach v,$(CONCURRENT_MAP_VARIANTS),$(COMPLETION_TMP)/concurrent-map-test-$(v)) $(COMPLETION_TMP)/concurrent-map-test-ignore-activity $(COMPLETION_TMP)/concurrent-map-test-refusal-continues
+concurrent-map-test: $(foreach v,$(CONCURRENT_MAP_VARIANTS),$(COMPLETION_TMP)/concurrent-map-test-$(v)) $(COMPLETION_TMP)/concurrent-map-test-ignore-activity $(COMPLETION_TMP)/concurrent-map-test-faults
 	@set -e; for v in $(CONCURRENT_MAP_VARIANTS); do \
 		"$(COMPLETION_TMP)/concurrent-map-test-$$v" selection; \
 		"$(COMPLETION_TMP)/concurrent-map-test-$$v"; \
@@ -575,13 +579,23 @@ concurrent-map-test: $(foreach v,$(CONCURRENT_MAP_VARIANTS),$(COMPLETION_TMP)/co
 	test "$$status" -eq 1 && grep -q '^concurrent-map-test: retired reserve release did not collect the exited users' \
 		"$(COMPLETION_TMP)/concurrent-map-ignore-activity.log"
 	@for kind in 0 1 2; do \
-		status=0; "$(COMPLETION_TMP)/concurrent-map-test-refusal-continues" read-hold-write $$kind \
+		status=0; "$(COMPLETION_TMP)/concurrent-map-test-faults" read-hold-write $$kind \
 			> "$(COMPLETION_TMP)/concurrent-map-refusal-continues-$$kind.log" 2>&1 || status=$$?; \
 		cat "$(COMPLETION_TMP)/concurrent-map-refusal-continues-$$kind.log"; \
 		test "$$status" -eq 1 && grep -q '^concurrent-map-test: a write selection under a read-only whole hold did not stop the program' \
 			"$(COMPLETION_TMP)/concurrent-map-refusal-continues-$$kind.log" || { \
 			echo "concurrent-map-test: without the refusals, read-hold write selection $$kind was not caught as a failure (exit $$status)"; exit 1; }; \
 	done
+	@status=0; "$(COMPLETION_TMP)/concurrent-map-test-faults" own-churn \
+		> "$(COMPLETION_TMP)/concurrent-map-own-churn.log" 2>&1 || status=$$?; \
+	cat "$(COMPLETION_TMP)/concurrent-map-own-churn.log"; \
+	test "$$status" -eq 1 && grep -q '^concurrent-map-test: insert and remove churn kept nodes' \
+		"$(COMPLETION_TMP)/concurrent-map-own-churn.log"
+	@status=0; "$(COMPLETION_TMP)/concurrent-map-test-faults" own-steps \
+		> "$(COMPLETION_TMP)/concurrent-map-own-steps.log" 2>&1 || status=$$?; \
+	cat "$(COMPLETION_TMP)/concurrent-map-own-steps.log"; \
+	test "$$status" -eq 1 && grep -q '^concurrent-map-test: exclusive writes looked through earlier keys' \
+		"$(COMPLETION_TMP)/concurrent-map-own-steps.log"
 $(COMPLETION_TMP)/concurrent-map-test-copy-out: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$(dir $@)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) src/backend/concurrent_map_test.c -o "$@"
@@ -593,10 +607,12 @@ $(COMPLETION_TMP)/concurrent-map-test-collide: $(CONCURRENT_MAP_SOURCES) Makefil
 	@mkdir -p "$(dir $@)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_CMAP_TAG_MASK=15 src/backend/concurrent_map_test.c -o "$@"
 # The write selections under a read-only whole hold must each fail when the
-# runtime's refusal of them is let go by.
-$(COMPLETION_TMP)/concurrent-map-test-refusal-continues: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
+# runtime's refusal of them is let go by, and the bounds on exclusive writes
+# when a record is kept for every write. No test of one reaches the other, so
+# one build has both faults.
+$(COMPLETION_TMP)/concurrent-map-test-faults: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$(dir $@)"
-	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_CMAP_REFUSAL_CONTINUES src/backend/concurrent_map_test.c -o "$@"
+	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_CMAP_REFUSAL_CONTINUES -DWF_CMAP_OWN_RETAINS src/backend/concurrent_map_test.c -o "$@"
 # The retired-table regression must reject ignoring statement activity.
 # Only its focused path runs: an unrelated failure is not a passing control.
 $(COMPLETION_TMP)/concurrent-map-test-ignore-activity: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)

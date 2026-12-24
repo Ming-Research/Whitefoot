@@ -233,8 +233,7 @@ Two parts need no definition that main lacks, and neither reads the other.
 - **Uses, unchanged:** `judgeRecord`, the literals `firstCaseBytes`,
   `firstCaseItems` and `firstCaseTree`, `giveFailures`, `sourceRejections`
   with `firstCase_views_pass`, and the two general theorems
-  `recognitionExact` and `grammarUnambiguous`, both proved in
-  [theorems.txt](../../../proof/Whitefoot/theorems.txt).
+  `recognitionExact` and `grammarUnambiguous`, both proved.
 - **Route.** `workedExampleCanonical_of` in
   [Worked.lean](../../../proof/Whitefoot/SyntaxProof/Worked.lean) proves the
   same claim of the specification's worked example: the kernel checks raw
@@ -391,9 +390,10 @@ joins them. The three have merged:
   `Ready`, `readyOf`, `readyArrivals` and `CoveredRuns` in
   [ReadyArrivals.lean](../../../proof/Whitefoot/ReadyArrivals.lean), with
   `ArrivalReady`, `ReadySinceArrival` and `ArrivalsCovered` proved. The
-  arrivals are read from the start in one pass (`arrivalRecords`), and a
-  root that stands for what a reference points to is placed where it points
-  (`placesAt`).
+  arrivals are read from the start in one pass (`arrivalRecords`), and
+  `placesAt` places a reference parameter's referent where its reference
+  pointed at the activation's entry, and what an atomic statement's binding
+  refers to where the binding points at the arrival.
 - **The cover check is sound, for any setting** (#1214, PR826):
   `checkCovers_sound` and `checkCovers_covers` in
   [CoverCheck.lean](../../../proof/Whitefoot/CoverCheck.lean).

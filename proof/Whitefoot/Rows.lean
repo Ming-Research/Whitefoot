@@ -24,9 +24,9 @@ an atomic statement on an edge that leaves its block before its end and the
 edge after it, 14 for the joins of a return after them, 15 for the release of
 an expression statement's result from its hidden slot, 16 for a self-tail
 transfer after the joins of the contexts its activation started [FN-10],
-and, for a return whose result list holds a call, 20 and up for its
-expressions, each one or two rows, and 17 for the return of their values
-[GRAM-13].
+and, for a return whose result list holds a call or makes a handle, 20 and up
+for its expressions, each one or two rows, and 17 for the return of their
+values [GRAM-13].
 
 What the later parts own enters as parameters (`RowParams`): the value of an
 operation table row (part L5), what a callee resolves to and the instance of
@@ -253,6 +253,14 @@ kind among them. -/
 def CallTarget.referenceParams (t : CallTarget) : List String :=
   (t.params.filter (·.2 != .owned)).map (·.1)
 
+/-- How a measure of a place is read [OP-15]: it is a constant of the place's
+type; it is the number of elements of the run the place's last step reaches;
+or it is the word at a path below the place. -/
+inductive MeasureRead where
+  | constant (n : Nat)
+  | elements
+  | word (path : List Nat)
+
 /-- What the later parts give the rows. -/
 structure RowParams where
   /-- Part L5, the operation table [OP-17]: the result of a row, named by its
@@ -285,6 +293,10 @@ structure RowParams where
   /-- Part L4's subscript cell for the base type at this source step.
   Without the cell the row cannot determine which places to read. -/
   subscript : Source → Tree → Option Subscript := fun _ _ => none
+  /-- Part L4's Measures cell [TYPE-12] for the base type at this source
+  step: how the measure the step names is read, or none where the step
+  names no measure of that type. -/
+  measure : Source → Tree → Option MeasureRead := fun _ _ => none
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
   and its payload on success or the failure to return; part L6's
   `forwardOutcome` with the enum's two tags, on which the forwarding row
@@ -1235,6 +1247,40 @@ def runBorrow? (p : Tree) : Option RunBorrow := do
   let holder := if (above.drop 1).getLast?.any isReferentStep then some (Tree.node p.prod above.dropLast) else none
   return { base := .node p.prod above, holder, step := last, lo, hi }
 
+/-- The endpoints a range step writes, the lower one first. -/
+def rangeEnds? (s : Tree) : Option (Tree × Tree) :=
+  match s.kids with
+  | .leaf _ :: lo :: rest =>
+    match rest.find? (·.prod == "range_tail") with
+    | some (.node _ [_, hi]) => some (lo, hi)
+    | _ => none
+  | _ => none
+
+/-- A place's last step where that step is a name, with the place it is
+taken of. -/
+def namedLast? (p : Tree) : Option (Tree × Tree) :=
+  match p.kids.getLast? with
+  | some s =>
+    match s.kids with
+    | [.leaf _, .leaf _] => some (.node p.prod p.kids.dropLast, s)
+    | _ => none
+  | none => none
+
+/-- The base of the measure a place's last step names, with how the measure
+is read, where it names one [MSR-1]. -/
+def measured? (prm : RowParams) (src : Source) (p : Tree) : Option (Tree × MeasureRead) :=
+  (namedLast? p).bind fun (b, s) => (prm.measure src s).map (b, ·)
+
+/-- The place that holds the reference a place's last step reads through. -/
+def referentHolder? (p : Tree) : Option Tree :=
+  if (p.kids.drop 1).getLast?.any isReferentStep then some (.node p.prod p.kids.dropLast) else none
+
+/-- Go on from the number of elements of the run a reference names [REF-4]. -/
+def withCount {Q : Type} (k : Held → Row Q) (h : Held) : Row Q :=
+  match derefStep h .len with
+  | some (.inr n) => k (.owned (.int 64 false n))
+  | _ => .outside "a length of a value that is no range reference"
+
 /-- Go on from what a run is taken of: the reference a place holds, or the
 place itself. -/
 def withRunBase {Q : Type} (held : Bool) (p : Place) (k : Held → Row Q) : Row Q :=
@@ -1276,8 +1322,10 @@ mutual
 /-- Go on from the value of an atom: a literal's value; a `move`, which
 consumes its place; a place, which reads it; a borrow, a reference naming
 its place, which reads or writes nothing of the referent [GRAM-13], or, of a
-run of elements, naming those its endpoints select, evaluated once each after
-the base, the lower one first [REF-4]. -/
+run of elements, naming those its endpoints select (`withRunOf`). A place that
+ends in a measure reads only the storage that holds the measure: none for a
+constant, its word for a stored one, and for a run's length the reference to
+the run [OP-15]. -/
 def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Tree → (Held → Row Q) → Row Q
   | 0, _, _ => .outside "an atom nested deeper than its tokens"
   | fuel + 1, n, k =>
@@ -1289,13 +1337,31 @@ def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
     | [.leaf _, p] => withPlace prm src act scope fuel p fun q => .consume q k
     | [.node "borrow_expr" [_, p]] =>
       match runBorrow? p with
-      | some run =>
-        withPlace prm src act scope fuel (run.holder.getD run.base) fun q => withRunBase run.holder.isSome q fun base =>
-          withAtom prm src act scope fuel run.lo fun lo => withAtom prm src act scope fuel run.hi fun hi =>
-            withRun (prm.subscript src run.step) base lo hi k
+      | some run => withRunOf prm src act scope fuel run k
       | none => withPlace prm src act scope fuel p fun q => k (.ref q)
-    | [p] => withPlace prm src act scope fuel p fun q => .read q k
+    | [p] =>
+      match measured? prm src p with
+      | some (b, .constant n) => withPlace prm src act scope fuel b fun _ => k (.owned (.int 64 false n))
+      | some (b, .word path) => withPlace prm src act scope fuel b fun q => .read { q with path := q.path ++ path } k
+      | some (b, .elements) =>
+        match runBorrow? b with
+        | some run => withRunOf prm src act scope fuel run (withCount k)
+        | none =>
+          match referentHolder? b with
+          | some holder => withPlace prm src act scope fuel holder fun q => .read q (withCount k)
+          | none => .outside "a length of a place that is no run"
+      | none => withPlace prm src act scope fuel p fun q => .read q k
     | _ => .outside "an atom of no form"
+
+/-- Go on from the run of elements a borrow or a length's base names, a range
+reference: its endpoints are evaluated once each after the base, the lower
+one first [REF-4]. -/
+def withRunOf {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → RunBorrow → (Held → Row Q) → Row Q
+  | 0, _, _ => .outside "a place nested deeper than its tokens"
+  | fuel + 1, run, k =>
+    withPlace prm src act scope fuel (run.holder.getD run.base) fun q => withRunBase run.holder.isSome q fun base =>
+      withAtom prm src act scope fuel run.lo fun lo => withAtom prm src act scope fuel run.hi fun hi =>
+        withRun (prm.subscript src run.step) base lo hi k
 
 -- spec TABLE.construct ebcf12c817770310
 /-- Go on from the place a `place` node names: its base binding, then each
@@ -1321,7 +1387,8 @@ whose path step part L4 gives; a subscript, whose offset atom is evaluated
 after its base; and a referent step,
 which reads the reference its place holds, through a range reference only
 as the base of a subscript [GRAM-13, REF-4]. A range step selects no one
-place: only a borrow may end in one (`withRun`). -/
+place: a subscript goes on from the run it forms (`withRangeStep`), and only
+a borrow or a length may end in one (`withRunOf`). -/
 def withSteps {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Place → List Tree → (Place → Row Q) → Row Q
   | 0, _, _, _ => .outside "a place nested deeper than its tokens"
   | _ + 1, p, [], k => k p
@@ -1343,25 +1410,12 @@ def withSteps {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
           | some (.inl q) => withSteps prm src act scope fuel q rest k
           | _ => .outside "a referent step of a value that is no reference"
         | .range _ _ _, s' :: more =>
-          -- A range reference's referent is reached only as the base of a
-          -- subscript, which selects the element at its offset [REF-4].
-          match s'.kids with
-          | .leaf _ :: a :: tail =>
-            if a.prod != "atom" then .outside "a range reference's referent read by a step other than a subscript"
-            else if hasNode tail "range_tail" then .outside "a run of elements outside a borrow"
-            else
-              withAtom prm src act scope fuel a fun i =>
-                match i with
-                | .owned (.int 64 false n) =>
-                  match derefStep h (.index n.toNat) with
-                  | some (.inl q) => withSteps prm src act scope fuel q more k
-                  | _ => .outside "a subscript past the elements of a range reference"
-                | _ => .outside "a subscript offset that is no u64"
-          | _ => .outside "a range reference's referent read by a step other than a subscript"
+          if hasNode s'.kids "range_tail" then withRangeStep prm src act scope fuel h s' more k
+          else withElement prm src act scope fuel h (s' :: more) k
         | .range _ _ _, [] => .outside "a range reference's referent read whole"
         | .owned _, _ => .outside "a referent step of a value that is no reference"
     | .leaf _ :: a :: more =>
-      if hasNode more "range_tail" then .outside "a run of elements outside a borrow"
+      if hasNode more "range_tail" then withRangeStep prm src act scope fuel (.ref p) s rest k
       else
         withAtom prm src act scope fuel a fun h =>
           match h with
@@ -1371,6 +1425,38 @@ def withSteps {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
             | none => .outside "a subscript waits for part L4"
           | _ => .outside "a subscript offset that is no u64"
     | _ => .outside "a place step of no form"
+
+/-- Go on from the steps after a range step over a base: a place, or a range
+reference. The step forms its run as a borrow does [REF-4], and the next step
+is a subscript of that run [OP-4]. -/
+def withRangeStep {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Held → Tree → List Tree → (Place → Row Q) → Row Q
+  | 0, _, _, _, _ => .outside "a place nested deeper than its tokens"
+  | fuel + 1, base, s, rest, k =>
+    match rangeEnds? s with
+    | some (a, b) =>
+      withAtom prm src act scope fuel a fun lo => withAtom prm src act scope fuel b fun hi =>
+        withRun (prm.subscript src s) base lo hi fun run => withElement prm src act scope fuel run rest k
+    | none => .outside "a place step of no form"
+
+/-- Go on from a place's steps after a run of elements: the first is a
+subscript, which selects the element at its offset [REF-4]. -/
+def withElement {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Held → List Tree → (Place → Row Q) → Row Q
+  | 0, _, _, _ => .outside "a place nested deeper than its tokens"
+  | _ + 1, _, [], _ => .outside "a run of elements outside a borrow"
+  | fuel + 1, run, s :: rest, k =>
+    match s.kids with
+    | .leaf _ :: a :: tail =>
+      if a.prod != "atom" then .outside "a range reference's referent read by a step other than a subscript"
+      else if hasNode tail "range_tail" then .outside "a run of elements outside a borrow"
+      else
+        withAtom prm src act scope fuel a fun i =>
+          match i with
+          | .owned (.int 64 false n) =>
+            match derefStep run (.index n.toNat) with
+            | some (.inl q) => withSteps prm src act scope fuel q rest k
+            | _ => .outside "a subscript past the elements of a range reference"
+          | _ => .outside "a subscript offset that is no u64"
+    | _ => .outside "a range reference's referent read by a step other than a subscript"
 end
 
 /-- Go on from the values of atoms, in order. -/
@@ -1429,7 +1515,7 @@ def withExpr {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
         | [.ref a _, .ref b _] => .exchange a b (k (.owned .unit))
         | _ => .outside "the exchange takes two references"
     | .function _ => .outside "a function call outside a call position"
-    | .object _ => .outside "an object's creation or share whose handle no binding, assignment, delivery or return takes"
+    | .object _ => .outside "an object's creation or share in a guard"
     | .external name => .outside s!"no instance of {name} at a call position here"
     | .unresolved why => .outside why
   | _ => .outside "an expression of no form"
@@ -1818,6 +1904,16 @@ def atomicHeaderBy (info : PosLookup) (prm : RowParams) (src : Source) (pt : Sou
     | none => {}
   | none => {}
 
+-- spec SHARE-2 7154f885d295a0a3
+/-- [SHARE-2]: the header of a source's atomic statement names no one-word
+cell, so its guard is tested on its object's state alone and no claim of a
+word wakes it. -/
+theorem atomicHeaderBy_words (info : PosLookup) (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) :
+    (atomicHeaderBy info prm src pt act).words = [] := by
+  unfold atomicHeaderBy
+  repeat' split
+  all_goals rfl
+
 /-- The lookup used by the code the kernel runs directly from a source. -/
 abbrev atomicHeaderAt := atomicHeaderBy posInfo
 
@@ -1913,7 +2009,9 @@ scope exit; a function that starts a call as a whole statement joins every
 context it started before each return (phase 9) [WAIT-3]. A call of
 `shared_new` or `shared_share`, as the callee resolves them, creates an
 object or a further handle, written to the binding or to a delivery's
-receiver, or kept for phase 1 by an assignment or a return [EXEC-2]. An atomic statement reads its handle,
+receiver, or kept for phase 1 by an assignment or a return [EXEC-2]. As an
+expression statement it leaves the handle in a hidden slot, which the
+statement releases at phase 15 [STOR-3]. An atomic statement reads its handle,
 binds the reference to the object's state and begins; its block's end
 completes it (phase 7) and its edge follows (phase 8) [SHARE-2, SHARE-3]. A
 break, a continue, a delivery, a return or a propagated failure that leaves
@@ -2171,9 +2269,12 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
         else resumed store
   | "expr_stmt", 1 => jump next
   | "expr_stmt", 15 =>
-    match s.kids.head?.bind fun c => instanceOf? prm src pt.fn none (.node "expr" [c]) with
-    | some (t, _) => .finish (.scopeExit [tmp.root] [(tmp, t.release)] again)
-    | none => .outside "a result of no call to release"
+    match s.kids.head?.bind fun c => objectOf prm src (.node "expr" [c]) with
+    | some _ => .finish (.scopeExit [tmp.root] [(tmp, Owned.handles)] again)
+    | none =>
+      match s.kids.head?.bind fun c => instanceOf? prm src pt.fn none (.node "expr" [c]) with
+      | some (t, _) => .finish (.scopeExit [tmp.root] [(tmp, t.release)] again)
+      | none => .outside "a result of no call to release"
   | "expr_stmt", _ =>
     match s.kids with
     | c :: _ =>
@@ -2181,10 +2282,13 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       | some (g, as), _ => callTo g as none (next.map resumePoint)
       | none, some (g, as) => startTo g as none (next.map resumePoint)
       | none, none =>
-        match instanceOf? prm src pt.fn none (.node "expr" [c]), instanceOf? prm src pt.fn (some "spawn") (.node "expr" [c]) with
-        | some (t, as), _ => targetRow mk prm src act scope fuel t as tmp (some (mk { pt with phase := 15 } []))
-        | none, some (t, as) => startTargetRow mk prm src act scope fuel t as none (next.map resumePoint)
-        | none, none => withExpr prm src act scope fuel (.node "expr" [c]) fun _ => jump next
+        match objectOf prm src (.node "expr" [c]) with
+        | some (op, as) => makeObject op as tmp (some (mk { pt with phase := 15 } []))
+        | none =>
+          match instanceOf? prm src pt.fn none (.node "expr" [c]), instanceOf? prm src pt.fn (some "spawn") (.node "expr" [c]) with
+          | some (t, as), _ => targetRow mk prm src act scope fuel t as tmp (some (mk { pt with phase := 15 } []))
+          | none, some (t, as) => startTargetRow mk prm src act scope fuel t as none (next.map resumePoint)
+          | none, none => withExpr prm src act scope fuel (.node "expr" [c]) fun _ => jump next
     | [] => .outside "an expression statement with no call"
   | "return_stmt", ph =>
     let es := s.kids.filter (·.prod == "expr")
@@ -2309,41 +2413,49 @@ def holdRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
   | some rest => holdAll prm src act pi.scope pi.fuel pt.pos m.held
       (.finish (.scopeExit [] rest (mk { pt with phase := second } [])))
 
-/-- The stage of a return whose result list holds a call at a phase, with the
-list's expressions: which of them it evaluates, and whether at the second of
-two rows, once a part's owner is released [WIN-3]. Phase 0 begins the list,
-and expression `i`'s rows are at 20 + 2 * i and the phase after it. A
-statement with one expression, or whose expressions enter no function, has
-no stage. -/
+/-- The stage of a return whose result list holds a call or makes a handle at
+a phase, with the list's expressions: which of them it evaluates, and whether
+at the second of two rows, once a part's owner is released [WIN-3]. Phase 0
+begins the list, and expression `i`'s rows are at 20 + 2 * i and the phase
+after it. A statement with one expression, or whose expressions enter no
+function and make no handle, has no stage. -/
 def listStage? (prm : RowParams) (src : Source) (caller : String) (s : Tree) (ph : Nat) : Option (List Tree × Nat × Bool) :=
   if s.prod == "return_stmt" then
     let es := s.kids.filter (·.prod == "expr")
-    if 2 ≤ es.length && es.any (callsFunction prm src caller) then
+    if 2 ≤ es.length && es.any (fun e => callsFunction prm src caller e || (objectOf prm src e).isSome) then
       if ph = 0 then some (es, 0, false)
       else if 20 ≤ ph then some (es, (ph - 20) / 2, (ph - 20) % 2 == 1)
       else none
     else none
   else none
 
-/-- One expression of a result list that holds a call [GRAM-13]: its value
-goes to its own hidden slot, written by the row or by the callee's return,
-and the next expression follows, after the last the return of them all. An
-expression that moves a part first ends the part's owner, as a statement
-does, so what an earlier expression reads is still there when it reads it
-[WIN-3]. -/
+/-- The phase after expression `i` of a result list of `n`: the next
+expression's, or the return of them all. -/
+def afterListed (n i : Nat) : Nat := if i + 1 < n then 20 + 2 * (i + 1) else 17
+
+/-- One expression of a result list that holds a call or makes a handle
+[GRAM-13]: its value goes to its own hidden slot, written by the row or by the
+callee's return, and the next expression follows, after the last the return of
+them all. An expression that moves a part first ends the part's owner, as a
+statement does, so what an earlier expression reads is still there when it
+reads it [WIN-3]. -/
 def listRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (pi : PosInfo) (es : List Tree) (i : Nat) (second : Bool) : Row Q :=
   match es[i]? with
   | none => .outside "a result list's stage past its expressions"
   | some e =>
-    let next : Q := mk { pt with phase := if i + 1 < es.length then 20 + 2 * (i + 1) else 17 } []
+    let next : Q := mk { pt with phase := afterListed es.length i } []
     let value : List (String × String) → Tree → Row Q := fun scope e =>
       match callOf prm src e with
       | some (g, as) => callRow mk prm src act scope pi.fuel g as (some (listSlot act i)) (some next)
       | none =>
         match instanceOf? prm src pt.fn none e with
         | some (t, as) => targetRow mk prm src act scope pi.fuel t as (listSlot act i) (some next)
-        | none => withExpr prm src act scope pi.fuel e fun h => .write (listSlot act i) h (.finish (.goto next))
+        | none =>
+          match objectOf prm src e with
+          | some (op, [a]) => withAtom prm src act scope pi.fuel a fun h => op.apply h (listSlot act i) next
+          | some _ => .outside "an object's creation or share with other than one argument"
+          | none => withExpr prm src act scope pi.fuel e fun h => .write (listSlot act i) h (.finish (.goto next))
     match partMove? pi.scope (.node "return_stmt" [e]) with
     | none => value pi.scope e
     | some m =>
@@ -2364,8 +2476,8 @@ def noFunctionText (fn : String) : String := s!"no function {fn}"
 its site to select the saved caller and redirect the successor. A statement
 that moves a part out of a binding takes the row that ends the binding and
 goes on at `afterPartMove` with its own phase-0 row, over the values that row
-holds [WIN-3]. A return whose result list holds a call takes a stage for each
-expression (`listRow`). -/
+holds [WIN-3]. A return whose result list holds a call or makes a handle takes
+a stage for each expression (`listRow`). -/
 def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Row Q :=
   match pt.caller, src.fn? pt.fn with
