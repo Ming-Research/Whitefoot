@@ -57,6 +57,10 @@ structure Machine (P : Type) where
   /-- Bindings whose current lifetime has ended in an activation still in
   the store. A whole-root write begins a new lifetime at a reused root. -/
   endedBindings : List Root := []
+  /-- The point each overlap site reached so far was launched at, by the
+  origin that reached it and how many sites that origin reached before. No
+  step reads it. -/
+  launches : List ((StrandId × Nat) × P) := []
 
 namespace Machine
 
@@ -81,6 +85,10 @@ def walk? (m : Machine P) (o : ObjId) : Option (Owned → List ObjId) :=
 /-- The machine with an object replaced. -/
 def setObj (m : Machine P) (o : ObjId) (ob : Obj) : Machine P :=
   { m with objects := m.objects.map fun (i, x) => if i == o then (i, ob) else (i, x) }
+
+/-- The machine with a site's launch recorded. -/
+def noteLaunch (m : Machine P) (o : StrandId) (site : Nat) (pt : P) : Machine P :=
+  { m with launches := ((o, site), pt) :: m.launches }
 
 /-- What an origin has used so far. -/
 def counts (m : Machine P) (o : StrandId) : Counts :=
