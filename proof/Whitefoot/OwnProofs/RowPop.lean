@@ -32,11 +32,8 @@ theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
   split at last
   · rename_i fits
     refine ⟨first, ?_⟩
-    change (RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) k.window).isSome &&
-      decide (Layout.len < Layout.slots) = true at fits
-    cases ht : RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) k.window with
-    | none => simp [ht] at fits
-    | some t => exact ⟨t, rfl⟩
+    obtain ⟨t, ht, _⟩ := any_witness fits
+    exact ⟨t, ht⟩
   · contradiction
 
 /-- Each valid holder of a state whose targets are shared has a witness. -/
@@ -105,19 +102,20 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
     obtain ⟨a, ha, covers⟩ := enclosed.1 z (by simp [Sel.places])
     obtain rfl := ov_mem_one.mp ha
     rcases typed.1 z mem with ⟨zt, addr⟩ | isWord
-    · rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) addr] at covers
+    · rw [RowEditAccess.word_apart storage hi addr] at covers
       contradiction
-    · obtain ⟨c, j, u, rfl, _, base'⟩ := wordPos_iff.mp isWord
+    · obtain ⟨c, j, u, rfl, lt, base'⟩ := wordPos_iff.mp isWord
       rcases cover_one covers with above | same
-      · rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) (RowEdit.storage_facts base').1] at above
+      · rw [RowEditAccess.word_apart storage hi (RowEdit.storage_facts base').1] at above
         contradiction
-      · exact word ⟨i, hi, by rw [same]⟩
+      · obtain ⟨_, eq⟩ := below_one_inj same
+        exact word ⟨i, by rw [eq]; exact lt, by rw [same]⟩
   | elems b es =>
     have mem : b ∈ w.held.base := by rw [← base]; rfl
     obtain ⟨bt, bs⟩ := typed.2 b mem
     rcases enclosed.2 b rfl with ⟨a, ha, covers⟩ | ⟨_, impossible⟩
     · obtain rfl := ov_mem_one.mp ha
-      rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) (RowEdit.storage_facts bs).1] at covers
+      rw [RowEditAccess.word_apart storage hi (RowEdit.storage_facts bs).1] at covers
       contradiction
     · cases impossible
 
@@ -401,7 +399,8 @@ theorem shorten_storage (k : d.toRowRun.TakeAccesses pre p dest s prior) :
     rw [Place.mk.injEq]
     exact ⟨root, equalPath⟩
   subst q
-  exact Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp fits).1
+  obtain ⟨t, ht, _⟩ := any_witness fits
+  exact ⟨t, ht⟩
 
 theorem rowPopShares : RowPopShares := by
   intro C P Ty _ _ d pre e s prior G x sa h w

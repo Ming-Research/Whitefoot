@@ -277,8 +277,7 @@ theorem child {q d : Place} {a : StepR Ty} {z : Sel}
   | measure i =>
     right; left
     obtain rfl := Option.some.inj sel
-    simp only [RowEdit.parentFits, Bool.and_eq_true] at parent
-    obtain ⟨t, base⟩ := Option.isSome_iff_exists.mp parent.1
+    obtain ⟨t, base, _⟩ := any_witness parent
     exact ⟨i, t, rfl, List.mem_singleton.mp member, base⟩
   | index t j | range t lo hi | page t j | segAll t =>
     right; right
@@ -339,7 +338,7 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
     ∀ d ∈ z.places, d.root = r0 → R ∧ Good tc s rt K d := by
   intro d hd hr
   have filled := SlotFilled.single parent bound shape sel hd part
-  rcases child parent shape sel hd part with ⟨i, t, v, rfl, ta, hg, el, pt, _⟩ | ⟨i, t, isMeasure, rfl, base⟩ |
+  rcases child parent shape sel hd part with ⟨i, t, v, rfl, ta, hg, el, pt, _⟩ | ⟨i, t, _, rfl, base⟩ |
     ⟨j, t, rfl, base, held⟩
   · have r : q.root = r0 := hr
     obtain ⟨known, good⟩ := start r
@@ -358,13 +357,15 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
     exact ⟨pd, holdsFit_mono sub (project law fit' ta tu (ov_covers_below _ _) (ancestors pd) (.inr filled))⟩
   · have r : q.root = r0 := hr
     obtain ⟨known, good⟩ := start r
-    refine ⟨known, ⟨fun u tu => ?_, fun _ => ?_, .inr filled⟩⟩
+    refine ⟨known, ⟨fun u tu => ?_, fun word => ?_, .inr filled⟩⟩
     · rw [RowEdit.component_untyped i base] at tu
       cases tu
-    · have lt : i < Layout.slots := by
-        subst isMeasure
-        simp only [RowEdit.parentFits, Bool.and_eq_true, decide_eq_true_eq] at parent
-        exact parent.2
+    · -- the boundaries of a run of segments are no descriptor word
+      have lt : i < Layout.slots := by
+        obtain ⟨_, _, _, same, lt, _⟩ := wordPos_iff.mp word
+        obtain ⟨_, eq⟩ := below_one_inj same
+        rw [eq]
+        exact lt
       have ta := (RowEdit.storage_facts base).1
       obtain ⟨pq, fit⟩ := good.part t ta
       obtain ⟨L, _, no, fit'⟩ := clear (again known) r pq good.occ ta fit
