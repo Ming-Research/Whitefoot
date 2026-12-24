@@ -1087,3 +1087,108 @@ fn op10_neg_insert_at_zero_read_at_any_index() {
         "10_u64 / b[j]",
     );
 }
+
+/// Probe of #1908: the draft keeps every part of `s` that no path ending in
+/// `.left` reaches [STATE-5].
+#[test]
+fn probe_cover_keeps_right() {
+    accepts(
+        r"struct Pair {
+  left: u64;
+  right: u64;
+}
+
+struct Box1 {
+  pair: Pair;
+}
+
+struct Shelf {
+  pair: Pair;
+  box1: Box1;
+}
+
+fn probe(n: u64) -> result: u64 pure {
+  let c = Pair(left: 1_u64, right: 2_u64);
+  let d = Pair(left: 5_u64, right: 6_u64);
+  let b = Box1(pair: d);
+  let s = Shelf(pair: c, box1: b);
+  let x = &s.pair;
+  for (i in 0_u64..n) {
+    set x^.left = 0_u64;
+    set x = &s.box1.pair;
+  }
+  return 10_u64 / s.pair.right;
+}
+",
+    );
+}
+
+/// Probe of #1908: the draft keeps every part of `s` that no path ending in
+/// `.left` reaches [STATE-5].
+#[test]
+fn probe_plain_keeps_right() {
+    accepts(
+        r"struct Pair {
+  left: u64;
+  right: u64;
+}
+
+struct Box1 {
+  pair: Pair;
+}
+
+struct Shelf {
+  pair: Pair;
+  box1: Box1;
+}
+
+fn probe(n: u64) -> result: u64 pure {
+  let c = Pair(left: 1_u64, right: 2_u64);
+  let d = Pair(left: 5_u64, right: 6_u64);
+  let b = Box1(pair: d);
+  let s = Shelf(pair: c, box1: b);
+  let x = &s.pair;
+  for (i in 0_u64..n) {
+    set x^.left = 0_u64;
+    set x = &s.pair;
+  }
+  return 10_u64 / s.pair.right;
+}
+",
+    );
+}
+
+/// Probe of #1908: the draft keeps every part of `s` that no path ending in
+/// `.left` reaches [STATE-5].
+#[test]
+fn probe_cover_loses_left() {
+    accepts(
+        r"struct Pair {
+  left: u64;
+  right: u64;
+}
+
+struct Box1 {
+  pair: Pair;
+}
+
+struct Shelf {
+  pair: Pair;
+  box1: Box1;
+}
+
+fn probe(n: u64) -> result: u64 pure {
+  let c = Pair(left: 1_u64, right: 2_u64);
+  let d = Pair(left: 5_u64, right: 6_u64);
+  let b = Box1(pair: d);
+  let s = Shelf(pair: c, box1: b);
+  let x = &s.pair;
+  for (i in 0_u64..n) {
+    set x^.left = 0_u64;
+    set x = &s.box1.pair;
+  }
+  return 10_u64 / s.pair.left;
+}
+",
+    );
+}

@@ -189,6 +189,39 @@ private def elementOfRun : HeaderLoc := { root := "v", steps := [.run .range, an
   some ("v", { path := [.index "*"] })
 #guard ({ elementOfRun with cover := true } : HeaderLoc).changed { path := [.field "left"] } == some ("v", { path := [] })
 
+/-! ## A field written below a prefix [STATE-5]
+
+The reference may be at any path below the prefix, so the write changes the
+field of that name at any depth and nothing else: the header keeps the
+entering value of every other part. -/
+
+private def shelf (n : Nat → Int) : Owned :=
+  let u := fun k => some (Owned.int 64 false (n k))
+  let two := fun a b => some (Owned.agg false 0 (Parts.ofList [a, b]))
+  .agg false 0 (Parts.ofList [two (u 0) (u 1), some (.agg false 0 (Parts.ofList [two (u 2) (u 3)]))])
+
+/-- What the header of the loop at `pos` holds in the root `s`, where the
+entering value is 1, 2, 5 and 6 and the header's own is 7 throughout. -/
+private def atPrefix (text : String) (pos : SPos) : Option Owned :=
+  (treeOf text).bind fun tree =>
+    match SymCode.into (symOf tree) { fn := "main", pos, tag := "header" } with
+    | .header _ _ h => some (headerOverlay (sourceStateSettingOf (typeDeclsOf tree)) false
+        (shelf fun k => [1, 2, 5, 6].getD k 0) (shelf fun _ => 7) (.named ["Shelf"])
+        ((h.writes.filter (·.1 == binderName "s" [3])).map (·.2)))
+    | _ => none
+
+private def belowPrefix (write : String) (first second : String := "s.pair") : String :=
+  program boxDecl (lines (box ++ [s!"let x = &{first};"] ++ twice [write, s!"set x = &{second};"] ++
+    ["let e = s.pair.left;", "let o = s.pair.right;", "let g = o;"]))
+
+#eval show IO Unit from do
+  let kept := shelf fun k => [7, 2, 7, 6].getD k 0
+  let cover := belowPrefix "set x^.left = 9_u64;" "s.pair" "s.box.pair"
+  let plain := belowPrefix "set x^.left = 9_u64;" "s.pair" "s.pair"
+  let info := s!"derived o: cover {derivedValues cover [8] "o" [2]}, plain {derivedValues plain [8] "o" [2]}, plain header {repr (atPrefix plain [5])}"
+  unless atPrefix cover [5] == some kept do
+    throw (IO.userError s!"a field written below a prefix: the header holds {repr (atPrefix cover [5])}; {info}")
+
 /-! ## What the comparison refuses -/
 
 /-- The code whose headers are as `info` gives them and whose edges make the
