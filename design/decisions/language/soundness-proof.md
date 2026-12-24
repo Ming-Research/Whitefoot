@@ -1037,5 +1037,5 @@ One Lean item lists what gives each premise of the safety composition and correc
 
 ### decision faithful-symbolic-execution-is-proved-in-six-items
 One Lean item states what gives a faithful symbolic execution and proves the composition; five others prove its pieces: formed code, rows, entries and returns, joins and headers, other strands.
-- rejected: an agent proposed proving all of it in one item; the architect rejected it for the owner, because REASON1.
-- rejected: an agent proposed one item for the statements and two for the proofs; the architect rejected it for the owner, because REASON2.
+- rejected: an agent proposed proving all of it in one item; the architect rejected it for the owner, because its parts would queue, one blocked part would hold back all of them, and one review would be very large.
+- rejected: an agent proposed one item for the statements and two for the proofs; the architect rejected it for the owner, because four of the pieces would still queue in one item, while five items read only each other's statements and none waits for another.
