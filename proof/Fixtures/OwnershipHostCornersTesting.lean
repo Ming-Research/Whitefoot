@@ -201,7 +201,8 @@ def callsInAtomic : Lowered := { prog := [
   reads false] }
 
 /-- `atomic v = h { set v^ = after(v^, 1); }` -/
-def updatesInAtomic : Lowered := OwnStopsTesting.inStatement false [.update (via "v") 1 [.own (lit (u 1))] []] [after false]
+def updatesInAtomic : Lowered :=
+  OwnStopsTesting.inStatement false [.update (via "v") 1 [.own (lit (u 1))] []] [after false]
 
 /-- The same of a state the update consumes. -/
 def consumesInAtomic : Lowered := { prog := [
@@ -411,7 +412,7 @@ def passing (f : List Owned → List Owned) : Control Pt → Control Pt
   | .endExecution fn as s d => .endExecution fn (f as) s d
   | c => c
 
-/-- What a host that gives a reference, for each kind of value. -/
+/-- A host that gives a reference, for each kind of value. -/
 def refers : Env := { inputs := { nine.inputs with hostOutcome := fun _ _ => .ref (at0 "other") } }
 def refersInWrite : Env := { inputs := { nine.inputs with hostWrites := fun _ _ => [.ref (at0 "other")] } }
 def refersInInput : Env := { inputs := { inputValue := fun _ _ => .ref (at0 "w") } }
