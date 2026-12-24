@@ -30,6 +30,7 @@ private def rowAllows (c : Ctx Ty) (a : SAccess Ty) : Bool :=
 section
 variable {q : SAccess Ty → Bool}
 
+omit [DecidableEq Ty] in
 private theorem allCoveredFields (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none, none⟩ = true) (k : Nat)
     (fields : List Nat) :
     (fields.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none, none⟩ : SAccess Ty)).all q = true := by

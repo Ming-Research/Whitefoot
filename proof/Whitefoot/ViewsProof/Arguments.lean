@@ -348,6 +348,7 @@ theorem from_refParam {l : Loc T} {r : String} (h : l.root = .refParam r) : l.fr
     subst this
     rfl
 
+omit [DecidableEq T] [ContractReads K] in
 /-- Each event stands at the node it is one of. -/
 theorem same_node (h : nodesAgree bodies prog vm = true) {fn j : Nat} {b : Body T} {node : Node T} {e : Ev T}
     (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node) (he : e ∈ node.evs) {f : Fn T K} {v : BodyView T}

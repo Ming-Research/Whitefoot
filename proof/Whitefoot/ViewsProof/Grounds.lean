@@ -15,6 +15,7 @@ namespace ViewsProof
 variable {T K : Type} [DecidableEq T] [ContractReads K] {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
   {bodies : OwnProgram T} {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
+omit [ContractReads K] in
 /-- The entry of chapter 7's row over a place that one of chapter 9's
 covers. -/
 theorem entry_over (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b : Body T} {node : Node T}
