@@ -442,11 +442,11 @@ struct Former<'env> {
     /// The `define`s being expanded, innermost last.
     defines: Vec<NodeId>,
     /// The value of each `define` formed so far with the suffixes its use
-    /// wrote, so that each is formed once however often it is named. What
-    /// forming one records, the reads, names and subscripts it meets, is
-    /// recorded once by the first use. Emptied where a range endpoint or a
-    /// range relation begins, which record their own.
-    /// An operand's value is another than a relation's, so each has its own.
+    /// wrote, and whether that use is in a row's operand, whose value is
+    /// another than the relation's: so each is formed at most twice however
+    /// often it is named. What forming one records, the reads, names and
+    /// subscripts it meets, is recorded once by the first use. Emptied where
+    /// a range endpoint or a range relation begins, which record their own.
     defined: HashMap<(NodeId, Vec<NodeId>, bool), Value>,
     /// Whether a row's operand is being formed: the value the program has
     /// where it computes what is written, each `+`, `-`, `*` and conversion a
