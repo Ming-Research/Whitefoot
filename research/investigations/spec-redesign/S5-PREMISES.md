@@ -40,7 +40,7 @@ condition of acceptance.
 | `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
 | the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
 | `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
-| `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1877 |
+| `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1880 |
 | `constants` | L3's folded constants | #762 |
 | `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
 | `headers` | `HeadersMatchTheirStatements`: an atomic statement's header is read-only as its handle is, and its guard's reads are the statement's; `controlMatches` compares neither | #1225 |
@@ -126,7 +126,7 @@ Each says of a whole execution what the other needs only of the machines
 before it. So both have to be given together, machine by machine, by one
 induction on the execution, and `ProvesHolds` needs a form that speaks of the
 machines up to one. The composition is proved as it is stated; what is missing
-is a way to give these premises for a program: no item yet. Until then a
+is a way to give these premises for a program, which #1967 owes. Until then a
 piece that uses `holds` should say at which machines, so that the induction can
 give it there.
 
@@ -137,10 +137,10 @@ needs. Each goes to the item whose statement or proof has what gives it.
 | --- | --- | --- |
 | `ReadSources`, both batches of a header and an invariant statement | `ClauseReadsAvailable` concludes it | #1911 |
 | `ExitSources` | the callee's run to its end, where `EntriesAndReturns` derives the postconditions a return gives. No statement changes: its proof meets the premise | #1912 |
-| `FrameSources`, at the frames of a run (`LocalDerivationSound`) | the reads of chapter 7's questions, and the lemma that proves `ReadSources` | #1877 |
+| `FrameSources`, at the frames of a run (`LocalDerivationSound`) | the reads of chapter 7's questions, and the lemma that proves `ReadSources` | #1880 |
 | `WriteGives`, a part of `ActTaken` | `RowTakesActs` for a row's writes, `EntriesAndReturns` for the acts about a call | #1911, #1912 |
 | `TransfersFormed` | `CodeFormed`, at the points a run passes | #1910 |
-| `MeasuresTyped` | the types of the values a covered state names, along the induction that proves `StepStaysCovered`, whose every point ends with the measures its relations read | #893 |
+| `MeasuresTyped` | the types of the values a covered state names, along the induction that proves `StepStaysCovered`, whose every point ends with the measures its relations read | #1967 |
 
 Three boundaries go with these statements.
 
@@ -209,9 +209,9 @@ owners read their conclusions, and they take these.
 | `ArgsUnchangedBetween`, `ResultsKeptBetween` | the state between the two calls of a deduplication (parts L4 and L8) | none: hypotheses on the two calls, met where the statement is used |
 | `CallTakesNothing` | that the deduplicated call's step only reads, reads no one-word cell's word and ends no argument whose release does work (parts L3 and L4) | none: a hypothesis on the second call, met where the statement is used |
 | `ResultUntouched` | L2's graph and temporaries, L4's ownership and L12's joins, between an exit's write and the return sink | none: `ForwardedFailureReturned` takes it of the path it speaks of |
-| `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1877 |
-| `LocalDerivationSound` | `DerivesSound` (#1205), at the frames of the run, given that each read of a question of chapter 7 is available there and each reference it reads through points where the state records. The second follows along a run as it does for the clauses (`ClauseReadsAvailable`, #1911) | #1877, with `RunningCovered` and `QueryAgrees` |
-| `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1877 |
+| `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1880 |
+| `LocalDerivationSound` | `DerivesSound` (#1205), at the frames of the run, given that each read of a question of chapter 7 is available there and each reference it reads through points where the state records. The second follows along a run as it does for the clauses (`ClauseReadsAvailable`, #1911) | #1880, with `RunningCovered` and `QueryAgrees` |
+| `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1880 |
 | `CellsAccumulate`, `CellsLawfulIn` | `siteCode_cellsAccumulate` and `siteCode_cellsLawfulIn` for every `SiteCode`, whose sites list no cells | none |
 
 ## What each item owns
@@ -224,7 +224,7 @@ owners read their conclusions, and they take these.
 | #1934 | `RowStopsExcluded`, open, which `OwnershipStepsProgress` follows from with the next row's. `rowStopsExcluded_of` gives it from four statements alone, of which the transfer's (#1937) is proved, without `FramesAgree`, so it does not wait for #814 | #1935, #1936, #1938: one statement each ([L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)); #1225: that the rows meet `attempts` and `headers` |
 | #1895 | `ReleaseStopsExcluded`, which `OwnershipStepsProgress` follows from | #814: the statements of L4 it uses; #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
-| #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites` and `component`, which `RowsRead` asks to be the source's; the places a window part of a row selects, `rowSlots`, which only the laws above speak of; `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
+| #1880 | `holds`, from `RunningCovered`, `LocalDerivationSound` and `QueryAgrees`; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites` and `component`, which `RowsRead` asks to be the source's; the places a window part of a row selects, `rowSlots`, which only the laws above speak of; `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
 | #1881 | the statements of the five pieces and the proof that they give `CodeFormed`, the description and the exclusion of `.operations` stops for executions that reach no parallel group (`piecesDescribe`); the judgments of the states acceptance reads; the conditions a true reading meets (`StateReading`) | #1910 to #1914: the pieces; #1915: groups run in order; #893: overlapped groups and `StepStaysCovered`; #762: the conditions of every source, and the reads of a type invariant |
 | #1910 | `AcceptedCodeFormed`, and `TransfersFormed` from it | none |
 | #1911 | `RowTakesActs`, `ClauseReadsAvailable`, `AcceptedOperationsDefined` | #1914: what it takes of other sources |
@@ -232,6 +232,7 @@ owners read their conclusions, and they take these.
 | #1913 | `JoinsAndHeaders` | #1910, #1911, #1914: what it takes of them |
 | #1914 | `OthersAndAtomic`, `ObjectStatesKept` | #1911: that a row takes its acts, for `ObjectStatesKept` |
 | #1915 | `StatePremises.inOrder` | #893: `overlapped` |
+| #1967 | one induction on an execution that gives together the premises that depend on each other: `holds`, the description of the execution and the count of handles; `MeasuresTyped` | #1880, #1910 to #1914: what each step gives |
 | #1882 | `covered`, `sites`, `stayLocal` and `firstFrame` of `StepsFaithful`, and what `ContextPremises.stops` still says | #1798: `counted`; #827: live objects |
 
 No premise has two of these items as its owner. `CodeFormed`,

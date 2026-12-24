@@ -34,6 +34,13 @@ them.
 
 Where a piece needs what another concludes, it takes that piece's statement,
 and none states the condition again.
+
+`DescribePremises.ownership` holds that every answer of chapter 7's derivation
+is true (`OwnershipPremises.holds`), at every machine of every execution. What
+gives that is an execution's description, so the two are to be proved
+together, one machine after another (#1967). A proof of a piece that uses the
+answers says at which machines it does, and uses them at none after the
+newest machine it speaks of.
 -/
 
 namespace Kernel
