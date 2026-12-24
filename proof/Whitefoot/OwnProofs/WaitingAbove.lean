@@ -63,7 +63,7 @@ def pointTracking (R : Realized C P Ty) (K : Machine P → Prop) (F : P → List
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial _ := empty _
-  landing {m s st f callers u es ctl} reach run _ res _ input := by
+  landing {m s st f callers u es ctl} reach run _ res _idle input := by
     obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
     have go : ∀ n, (∃ k, R.nodeOf n = some (fn, k)) → F n callers := fun _ ⟨_, hk⟩ => goes rf.point hk input
     have to : ∀ {n}, Strands.EdgeTo R.nodeOf fn node n → F n callers := fun ⟨k, hk, _⟩ => go _ ⟨k, hk⟩
@@ -121,7 +121,7 @@ private theorem call_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeO
     exact ⟨_, _, heq, rfl, last.1.1.1⟩
   · contradiction
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 private theorem edge_mem {fn : Nat} {node : Node Ty} {nodeOf : P → Option (Nat × Nat)} {n : P}
     (edge : Strands.EdgeTo nodeOf fn node n) :
     ∃ k, nodeOf n = some (fn, k) ∧ (k ∈ node.succ ∨ node.back = some k) := by
@@ -146,7 +146,11 @@ def statedTracking (R : Realized C P Ty) (K : Machine P → Prop) : FrameSteps.T
         obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 rf.body
         have ins := (pass.atNode inside).before
         have atNode := List.getElem?_eq_getElem inside
-        exact ⟨fn, k, _, _, _, hk, by simp only [nodeAt?, rf.body, ins, atNode, Option.bind_some, id]⟩
+        have hat : ∃ c a node, nodeAt? R.tc R.prog R.pr fn k = some (c, a, node) := by
+          simp only [nodeAt?, rf.body, ins, atNode, Option.bind_some, id]
+          exact ⟨_, _, _, rfl⟩
+        obtain ⟨c, a, nd, hat⟩ := hat
+        exact ⟨fn, k, c, a, nd, hk, hat⟩
       · exact input x below)
 
 /-! ## Which functions wait, along a run -/
@@ -272,6 +276,14 @@ private theorem unheld_unused {ts : List Place} {support : RefSupport} (h : root
   · exact none q (h.2 q (List.mem_append_left _ (by rw [hb]; exact List.mem_cons_self))) root
   · exact none q (h.2 q (List.mem_append_right _ hq)) root
 
+omit [Code C P] in
+/-- A test of what a root holds passes where nothing is there. -/
+private theorem root_test {r : Root} {test : Held → Bool}
+    (h : ∀ v, m.store.root? r = some v → test v = true) : (m.store.root? r).all test = true := by
+  cases get : m.store.root? r with
+  | none => rfl
+  | some v => exact h v get
+
 /-- What an entry target of a frame selects or depends on, the frame
 names. -/
 private theorem entry_named (reach : R.ReachedWith K m) {g : Frame P} {x : String} {v : Held}
@@ -302,25 +314,19 @@ private theorem refs_outside (reach : R.ReachedWith K m) (live : m.ended = none)
   · split
     · rename_i x t param
       refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
-      · cases get : m.store.root? (.binding g.act (entryName x)) with
-        | none => rfl
-        | some v =>
-          refine (states_of fun ts ht o uses => ?_).1
-          have mem := StateHeld.named_held atomicStackHolds reach live hs g hg o (entry_named reach get ts ht o uses)
-          rw [holding] at mem
-          exact absurd mem List.not_mem_nil
-      · cases get : m.store.root? (.binding g.act (tempName "arg" k)) with
-        | none => rfl
-        | some v => exact (free _ (held.2 k x t param).2 v get).1
+      · refine root_test fun v get => (states_of fun ts ht o uses => ?_).1
+        have mem := StateHeld.named_held atomicStackHolds reach live hs g hg o (entry_named reach get ts ht o uses)
+        rw [holding] at mem
+        exact absurd mem List.not_mem_nil
+      · exact root_test fun v get => (free _ (held.2 k x t param).2 v get).1
     · rfl
   · cases valid : h.invalid with
     | some why => rfl
     | none =>
-      refine Bool.or_eq_true_iff.mpr (.inr ?_)
-      cases get : m.store.root? (.binding g.act h.name) with
-      | none => rfl
-      | some v => exact (free h.name (held.1 h hh valid) v get).1
+      exact Bool.or_eq_true_iff.mpr
+        (.inr (root_test fun v get => (free h.name (held.1 h hh valid) v get).1))
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The control of a node with a begin is the begin's. -/
 private theorem begin_control {fn j : Nat} {b : Body Ty} {node : Node Ty} (rf : Hold.RowFacts R f u ctl fn j b node)
     {x : String} {h : RPlace Ty} {g : List (RPlace Ty)} (mem : Ev.atomicBegin x h g ∈ node.evs) :
@@ -485,16 +491,14 @@ theorem outsideState_of_unheld (unheld : BeginsUnheld R m) (reach : R.ReachedWit
         refine List.all_eq_true.mpr fun g hg => ?_
         change g ∈ callers at hg
         obtain ⟨fg, jg, cg, ag, ng, pointG, hatG⟩ :=
-          (show ∀ x ∈ callers, Stated R x from at_top (statedTracking R K) reach run stack) g hg
+          (show ∀ x ∈ callers, WaitingAbove.Stated R x from at_top (statedTracking R K) reach run stack) g hg
         simp only [pointG, Option.bind_some, hatG]
         exact (refs_outside reach run.2.1 run.2.2.1 (held begins)
           (by rw [stack]; exact List.mem_cons_of_mem _ hg) pointG hatG).1
     · obtain ⟨x, t, mode⟩ := x
       refine Bool.or_eq_true_iff.mpr (.inr ?_)
       rw [hb]
-      cases get : m.store.root? (.binding f.act (entryName x)) with
-      | none => rfl
-      | some v => exact (entries x v get).1
+      exact root_test fun v get => (entries x v get).1
   · unfold atomicSelectors
     refine Bool.and_eq_true_iff.mpr ⟨?_, List.all_eq_true.mpr fun x _ => ?_⟩
     · cases begins : node'.beginsAtomic with
@@ -504,14 +508,9 @@ theorem outsideState_of_unheld (unheld : BeginsUnheld R m) (reach : R.ReachedWit
         cases valid : h.invalid with
         | some why => rfl
         | none =>
-          refine Bool.or_eq_true_iff.mpr (.inr ?_)
-          cases get : m.store.root? (.binding f.act h.name) with
-          | none => rfl
-          | some v => exact (outside begins).2 h hh valid v get
+          exact Bool.or_eq_true_iff.mpr (.inr (root_test fun v get => (outside begins).2 h hh valid v get))
     · rw [hb]
-      cases get : m.store.root? (.binding f.act (entryName x.1)) with
-      | none => rfl
-      | some v => exact (entries x.1 v get).2
+      exact root_test fun v get => (entries x.1 v get).2
 
 end
 

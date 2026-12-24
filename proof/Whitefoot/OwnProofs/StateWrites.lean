@@ -100,7 +100,8 @@ private theorem rooted_resolve (bindings : ∀ y, allow (.binding y)) {c : Ctx T
     all_goals first
       | exact .cons (rooted_binding bindings _) .nil
       | exact .nil
-  · have pre : ∀ l ∈ resolve a (p.take (d + n)), allow l.root := fun _ hl => good.resolve_root hp hl
+  · have pre : ∀ l ∈ resolve a (p.take (d + n)), allow l.root := fun _ hl =>
+      good.resolve_root (p := p.take (d + n)) hp hl
     repeat' first
       | exact Rooted.nil
       | exact sym _
