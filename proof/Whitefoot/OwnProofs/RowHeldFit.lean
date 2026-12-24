@@ -1209,7 +1209,8 @@ theorem wordPos_of_typed [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : 
     (nc : ∀ c, q.root ≠ .constant c) (word : wordTyped tc s rt ty q = true) : RowEdit.wordPos tc s rt q = true := by
   obtain ⟨z, i, t, rfl, lt, _, typed, _, plain, elem⟩ := wordTyped_storage word
   have address := CallFill.address_of_typed (q := z) nc typed
-  exact wordPos_iff.mpr ⟨z, i, t, rfl, lt, by simp [RowEdit.storageAt, address, plain, elem]⟩
+  obtain ⟨u, elem⟩ := Option.isSome_iff_exists.mp elem
+  exact wordPos_iff.mpr ⟨z, i, t, rfl, lt, by simp [RowEdit.storageAt, address, Bool.or_eq_false_iff.mp plain, elem]⟩
 
 /-- No address lies at or below a word position. -/
 theorem word_covers_none {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty} {q w : Place}

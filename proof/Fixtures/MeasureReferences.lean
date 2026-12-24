@@ -218,14 +218,15 @@ def rebound (first : Bool) : Lowered :=
         nd [.formRef "r" length, .branch (B "c")] [2, 3],
         nd [.formRef "r" (B "x")] [4],
         nd [.formRef "r" (B "y")] [4],
-        nd [writeR] [5],
+        nd [writeR, .scopeExit []] [5],
         nd [.scopeExit [["w", "x", "y", "c", "r"]]] [6],
         nd [retStatus 0] []] }] }
 
 #eval expectEq "a reference rebound from a measure to an ordinary place and written"
   ([false, true].map fun b =>
-    (coveredRun (rebound b), rejectionsOf (rebound b), premisesMissed (rebound b)))
-  [(true, [], []), (true, [], [])]
+    let r := checkRun (rebound b)
+    (coveredRun (rebound b), rejectionsOf (rebound b), premisesMissed (rebound b), r.exit, r.findings.take 3))
+  [(true, [], [], some 0, []), (true, [], [], some 0, [])]
 
 /- A cover whose formations are all at elements is written through. -/
 #guard coveredRun (coveredElement false false)
