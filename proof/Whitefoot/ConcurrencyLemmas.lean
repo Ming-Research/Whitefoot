@@ -6,8 +6,7 @@ import Whitefoot.Determinism
 
 The lemmas the blocks of part L12's proofs exchange
 (`research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7), each
-a closed `Prop` listed in `theorems.txt` with part L12, and the theorems that
-join them:
+a closed `Prop` of part L12, and the theorems that join them:
 
 - four frame statements: what a step writes (`FrameWrites`), what it
   changes of the records it does not own (`FrameRecords`) and what its events
@@ -649,6 +648,245 @@ def HandlesOrdered : Prop :=
 /-- A step leaves no race on a frozen object's value or a one-word cell. -/
 def FrozenWordsOrdered : Prop :=
   StepEstablishes fun m m' => ConflictsOrdered Root.ofFrozenOrWord m m'
+
+/-! ## The orders a handle carries (#1931)
+
+`ConcurrencyProof/HandleOrder.lean` proves `HandlesOrdered` and
+`FrozenWordsOrdered` from the statements below. An object is reached through
+its handles, and a handle moves between bindings, states, frozen values,
+results and atomic statements. `HandlesMove` says how one step moves them, and
+`HoldersKeepOrder` that whoever holds a handle comes after the object's
+creation, and that each use of the object comes before whoever takes the
+handle last. `StatementUsesOrdered` gives the order that a handle left in a
+shared object's state carries from one statement to the next. -/
+
+/-- The step from `m₀` to `m₁` of source `src` is one of an execution that
+reaches `m`. -/
+structure StepOn {C P : Type} [Code C P] (c : C) (env : Env) (m m₀ m₁ : Machine P) (src : StepSource) :
+    Prop where
+  before : Reaches c env (Machine.start c) m₀
+  step : stepAt c env m₀ src = some m₁
+  after : Reaches c env m₁ m
+
+/-- Event `k` is a leading use of the step from `m₀` to `m₁`: a use that ends
+no handle and that no creation of the step comes before. What another strand
+does after the step is ordered after these uses. The others are not: the
+completion of an atomic statement is ordered before the next statement on the
+object, but the end of the statement's handle, which follows it in the step, is
+not; and what follows a creation is ordered after the creation, which is the
+use another strand's order starts from. -/
+def LeadingUse {P : Type} (m₀ m₁ : Machine P) (k : Nat) : Prop :=
+  m₀.trace.size ≤ k ∧ ∃ e, m₁.trace[k]? = some e ∧ e.kind.isUse = true ∧ (∀ o, e.kind ≠ .handleEnd o) ∧
+    ∀ (l : Nat) (d : Event), m₀.trace.size ≤ l → l < k → m₁.trace[l]? = some d → ∀ o, d.kind ≠ .create o
+
+/-- Of two conflicting accesses under a root of the class `R`, the later of
+which the step from `m` to `m'` made, the earlier happens before the later
+(`ConflictsOrdered`), and so does each leading use of the step that made the
+earlier. A step reads a handle in a state and then uses the object it names;
+the second use has its order from here. -/
+def StepConflictsOrdered {C P : Type} [Code C P] (c : C) (env : Env) (R : Root → Prop) (m m' : Machine P) :
+    Prop :=
+  ConflictsOrdered R m m' ∧
+  ∀ (m₀ m₁ : Machine P) (src : StepSource) (i j k : Nat) (e : Event) (a : Access),
+    StepOn c env m' m₀ m₁ src → m₀.trace.size ≤ i → m₁.trace[i]? = some e → e.kind = .access a →
+    R a.place.root → i < j → m.trace.size ≤ j → conflict m'.trace i j = true → LeadingUse m₀ m₁ k →
+    HappensBefore m'.trace k j
+
+/-- Where two steps access a shared object's state and conflict, each leading
+use of the earlier step happens before the later access: the two are in one
+atomic statement, or the earlier statement completes before the later takes
+effect [SHARE-3], or one is the creation or the cleanup of the object. The
+premises are those of `StepEstablishes`. -/
+def StatementUsesOrdered : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (m m' : Machine P) (src : StepSource),
+    SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c →
+    Reaches c env (Machine.start c) m → stepAt c env m src = some m' →
+    StepsFaithful c env J V den m' → ¬ Race m.trace → HandlesInOrder m →
+    StepConflictsOrdered c env Root.ofState m m'
+
+theorem statesOrdered_of_statementUses (uses : StatementUsesOrdered) : StatesOrdered := by
+  intro C P Q _ c env J V den m m' src sound permitted values reach step faith free order
+  exact (uses C P Q c env J V den m m' src sound permitted values reach step faith free order).1
+
+/-- What holds a handle of an object: a place, the result of a strand that is
+still to be joined, a strand's unfinished atomic statement on the object, or
+the status the execution ended with. `handlesHeld` counts these. -/
+inductive HandleHolder where
+  | place (p : Place)
+  | result (s : StrandId)
+  | statement (s : StrandId)
+  | status
+  deriving DecidableEq
+
+/-- Whether object `o` exists and its life has not ended. -/
+def Machine.liveAt {P : Type} (m : Machine P) (o : ObjId) : Bool :=
+  (m.obj? o).any (·.live)
+
+/-- Whether a holder holds a handle of object `o`. -/
+def Machine.heldAt {P : Type} (m : Machine P) (o : ObjId) : HandleHolder → Bool
+  | .place p => decide (m.store.get? p = some (.owned (.handle o)))
+  | .result s => m.joinsLater s &&
+      (m.strand? s).any fun st => st.result.any fun h => h.handleList.contains o
+  | .statement s => (m.strand? s).any fun st => st.holding.contains o || st.mode.begun o
+  | .status => !m.endedByHost && m.ended.any fun h => h.handleList.contains o
+
+/-- Whether the step from `m` to `m'` of source `src` puts a handle of `o`
+where `h` holds one: it writes the place or begins the activation whose
+binding it is; it gives the strand its result; it begins the statement; or it
+ends the execution. -/
+def Machine.puts {P : Type} (m m' : Machine P) (src : StepSource) (o : ObjId) : HandleHolder → Bool
+  | .place p =>
+    ((stepEvents m m').any fun e => match e.kind with
+      | .access a => a.kind == .write && a.place.covers p
+      | _ => false) ||
+    (match p.root with
+      | .binding act _ => !m.store.acts.contains act && m'.store.acts.contains act
+      | _ => false)
+  | .result s => s == src.concerns && !m.heldAt o (.result s)
+  | .statement s => s == src.concerns && (stepEvents m m').any (·.kind == .atomicBegin o)
+  | .status => true
+
+/-- Whether the step from `m` to `m'` of source `src` takes a handle of `o`
+from the holder: it writes or consumes the place; it joins the strand whose
+result it is, or whose first activation's binding, which ends at the join; or
+it completes the statement. -/
+def Machine.takes {P : Type} (m m' : Machine P) (src : StepSource) (o : ObjId) : HandleHolder → Bool
+  | .place p =>
+    ((stepEvents m m').any fun e => match e.kind with
+      | .access a => a.writes && a.place.covers p
+      | _ => false) ||
+    (match p.root with
+      | .binding (s, n) _ => n == 0 && (stepEvents m m').any (·.kind == .join s)
+      | _ => false)
+  | .result s => (stepEvents m m').any (·.kind == .join s)
+  | .statement s => s == src.concerns && (stepEvents m m').any (·.kind == .atomicEnd o)
+  | .status => false
+
+/-- How a step moves the handles of a live object `o`, where every handle is
+counted before and after it. Each holder after the step was one before, or the
+step put the handle there; each holder before it is one after, or the step took
+the handle. A step that puts a handle and takes none creates or shares the
+object or begins a statement on it, and one that takes a handle and puts none
+ends a handle [EXEC-2]. A step ends or closes a handle of an object that
+existed before it only while the object lives, and the handle was held: by the
+strand's statement, or at a place the step wrote or consumed before. -/
+def HandlesMove : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (src : StepSource),
+    Reaches c env (Machine.start c) m → stepAt c env m src = some m' →
+    HandlesCountedIn m → HandlesCountedIn m' → ∀ o,
+    (m'.liveAt o = true → ∀ h, m'.heldAt o h = true → m.heldAt o h = true ∨ m.puts m' src o h = true) ∧
+    (m.liveAt o = true → ∀ h, m.heldAt o h = true → m'.heldAt o h = true ∨ m.takes m' src o h = true) ∧
+    (m'.liveAt o = true → ∀ h, m'.heldAt o h = true → m.puts m' src o h = true →
+      (∀ h', m.heldAt o h' = true → m.takes m' src o h' = false) →
+      ∃ e ∈ stepEvents m m', e.kind = .create o ∨ e.kind = .share o ∨ e.kind = .atomicBegin o) ∧
+    (m.liveAt o = true → m'.liveAt o = true → ∀ h, m.heldAt o h = true → m.takes m' src o h = true →
+      (∀ h', m'.heldAt o h' = true → m.puts m' src o h' = false) →
+      ∃ e ∈ stepEvents m m', e.kind = .handleEnd o) ∧
+    (m.obj? o ≠ none → ∀ (j : Nat) (e : Event), m.trace.size ≤ j → m'.trace[j]? = some e →
+      e.kind = .handleEnd o ∨ e.kind = .close o →
+      m.liveAt o = true ∧ (m.heldAt o (.statement src.concerns) = true ∨
+      ∃ (p : Place) (l : Nat) (d : Event) (a : Access), m.heldAt o (.place p) = true ∧ m.trace.size ≤ l ∧
+        l < j ∧ m'.trace[l]? = some d ∧ d.kind = .access a ∧ a.writes = true ∧ a.place.covers p = true))
+
+/-- Event `i` is event `k` or happens before it. -/
+def AtOrBefore (t : Array Event) (i k : Nat) : Prop :=
+  i = k ∨ HappensBefore t i k
+
+/-- Event `i` is, or happens before, a use strand `s` made. -/
+def BeforeUseOf {P : Type} (m : Machine P) (s : StrandId) (i : Nat) : Prop :=
+  ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.strand = s ∧ e.kind.isUse = true ∧ AtOrBefore m.trace i k
+
+/-- Event `i` is, or happens before, a leading use of a step that made an
+access of the class `by'` over the place `p`. -/
+def BeforeAccessOf {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (by' : Access → Prop)
+    (p : Place) (i : Nat) : Prop :=
+  ∃ (m₀ m₁ : Machine P) (src : StepSource) (l k : Nat) (e : Event) (a : Access),
+    StepOn c env m m₀ m₁ src ∧ m₀.trace.size ≤ l ∧ m₁.trace[l]? = some e ∧ e.kind = .access a ∧ by' a ∧
+    a.place.covers p = true ∧ LeadingUse m₀ m₁ k ∧ AtOrBefore m.trace i k
+
+/-- Event `i` is, or happens before, a use that the strand which began the
+activation `act` made by the end of the step that began it. The arguments of a
+call or a start come into the activation's bindings without an event, and
+`ActivationsOrdered` gives them this order. -/
+def BeforeActivation {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (act : ActId) (i : Nat) :
+    Prop :=
+  ∃ (m₀ m₁ : Machine P) (src : StepSource) (k : Nat) (e : Event),
+    StepOn c env m m₀ m₁ src ∧ act ∉ m₀.store.acts ∧ act ∈ m₁.store.acts ∧ m₁.trace[k]? = some e ∧
+    e.strand = src.concerns ∧ e.kind.isUse = true ∧ AtOrBefore m.trace i k
+
+/-- Whether a frame of activation `act` selects the place `p`: a binding of
+its own, or a place under one that a reference in such a binding targets
+[REF-1]. -/
+def Machine.selects {P : Type} (m : Machine P) (act : ActId) (p : Place) : Prop :=
+  (∃ name, p.root = .binding act name) ∨
+  ∃ (name : String) (h : Held) (t : Place), m.store.root? (.binding act name) = some h ∧
+    t ∈ h.targets.getD [] ∧ t.covers p = true
+
+/-- Event `i` is, or happens before, a read of the word of `o` that the guard
+of a begun statement made, where the statement's frame then selected `p` and
+`p` held a handle of `o`. The guard reads the word again after each claim, in
+steps that do not read the handle again (`Machine.guardWordSource`)
+[SHARE-3]. -/
+def BeforeGuardRead {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (o : ObjId) (p : Place)
+    (i : Nat) : Prop :=
+  ∃ (m₀ m₁ : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
+    (target : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P) (q : Place) (k : Nat) (e : Event),
+    StepOn c env m m₀ m₁ (.strand s) ∧ m₀.strand? s = some st ∧ st.mode = .atomic target h seen next ∧
+    st.pending = [] ∧ st.frames = f :: callers ∧ h.words[seen.length]? = some q ∧ q.root = .word o ∧
+    m₀.heldAt o (.place p) = true ∧ m₀.selects f.act p ∧ m₀.trace.size ≤ k ∧ m₁.trace[k]? = some e ∧
+    e.kind.isUse = true ∧ AtOrBefore m.trace i k
+
+/-- Event `i`, the creation of an object, is settled for a holder of its
+handle: whoever reads the holder comes after `i`. A place that can change has
+this from the step that wrote it, since two reads do not conflict; a place of
+a frozen value or a word from that object's creation; a result and a statement
+from their strand. The execution's status needs none, since no step follows
+it. -/
+def SettledFor {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (i : Nat) : HandleHolder → Prop
+  | .place p =>
+    match p.root with
+    | .binding act _ => BeforeAccessOf c env m (·.writes = true) p i ∨ BeforeActivation c env m act i
+    | .state _ => BeforeAccessOf c env m (·.writes = true) p i
+    | .frozen t | .word t =>
+      ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .create t ∧ AtOrBefore m.trace i k
+    | .constant _ => False
+  | .result s | .statement s => BeforeUseOf m s i
+  | .status => False
+
+/-- Event `i`, a use of object `o`, is seen at a holder of a handle of `o`:
+whoever takes the handle from it comes after `i`. Taking conflicts with every
+access, so a step that read the place serves here too. -/
+def SeenAt {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (o : ObjId) (i : Nat) : HandleHolder → Prop
+  | .place p =>
+    match p.root with
+    | .binding act _ => BeforeAccessOf c env m (fun _ => True) p i ∨ BeforeActivation c env m act i ∨
+        BeforeGuardRead c env m o p i
+    | .state _ => BeforeAccessOf c env m (fun _ => True) p i
+    | .frozen t | .word t =>
+      ∃ (m₀ m₁ : Machine P) (src : StepSource) (k : Nat), StepOn c env m m₀ m₁ src ∧
+        (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject t = true) ∧ LeadingUse m₀ m₁ k ∧ AtOrBefore m.trace i k
+    | .constant _ => False
+  | .result s | .statement s => BeforeUseOf m s i
+  | .status => False
+
+/-- At a machine that has not ended, of an execution that meets the premises
+of `ChapterTwelveRaceFree`, whose trace has no race and orders each object's
+uses: for each live object, its creation is settled for every holder of its
+handles, and each leading use of a step that used it is seen at one of them or
+comes before the end of one of its handles. -/
+def HoldersKeepOrder : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (m : Machine P),
+    SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c →
+    Reaches c env (Machine.start c) m → StepsFaithful c env J V den m → ¬ Race m.trace → HandlesInOrder m →
+    m.ended = none → ∀ o, m.liveAt o = true →
+    (∀ (i : Nat) (e : Event), m.trace[i]? = some e → e.kind = .create o →
+      ∀ h, m.heldAt o h = true → SettledFor c env m i h) ∧
+    ∀ (m₀ m₁ : Machine P) (src : StepSource) (i : Nat), StepOn c env m m₀ m₁ src →
+      (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) → LeadingUse m₀ m₁ i →
+      (∃ h, m.heldAt o h = true ∧ SeenAt c env m o i h) ∨
+        ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .handleEnd o ∧ AtOrBefore m.trace i k
 
 /-! ## The exchange of two steps -/
 

@@ -147,7 +147,7 @@ def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List At
                   | _ => false)) ||
               ((positionsUnder f.body p).drop 1).any fun q =>
                 namesBinding f.body q x binder
-            some { location := s!"{f.name} {p}: atomic {x}", handles := targets.length,
+            some { location := s!"{f.name} {p}: atomic {x}", functionWaits := f.waits, handles := targets.length,
                    handle := ty.handle f.name p, waitingCalls := waiting,
                    nested := ((positionsUnder f.body p).drop 1).any fun q =>
                      (stmtAt f.body q).any (·.stmt.prod == "atomic_stmt"),
@@ -177,11 +177,12 @@ def shareCasesOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List Sha
             | _ => none
 
 /-- The rejections chapter 12's judgments give a source: each starting
-call's [WAIT-3], each atomic statement's [SHARE-2] and each shared object's
+call's [WAIT-3], each atomic statement's [WAIT-1, SHARE-2] and each shared object's
 type argument's [SHARE-1], in that order. -/
 def sourceRejections (prm : RowParams) (src : Source) (ty : SourceTyping) : List PermissionRejection :=
   (startingCallsOf prm src ty).filterMap startingCall ++
-    (atomicStmtsOf prm src ty).filterMap (atomicStatement ty.table) ++
+    (atomicStmtsOf prm src ty).filterMap (fun a =>
+      (atomicInWaitingFunction a).orElse fun _ => atomicStatement ty.table a) ++
     (shareCasesOf prm src ty).filterMap (shareTypes ty.table)
 
 end Kernel
