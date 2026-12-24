@@ -331,7 +331,8 @@ theorem statement_alone (t : Turn c env J V den m m' src) (reach : Reaches c env
 /-- The read of a guard's word happens before a later access to a binding the
 guard's frame selected then. -/
 theorem guard_then (strands : StrandsOrdered) (t : Turn c env J V den m m' src) {act : ActId}
-    {name : String} (root : p.root = .binding act name) (w : BeforeGuardRead c env m o p i) (new : m.trace.size ≤ j) (hj : m'.trace[j]? = some e')
+    {name : String} (root : p.root = .binding act name) (w : BeforeGuardRead c env m o p i)
+    (new : m.trace.size ≤ j) (hj : m'.trace[j]? = some e')
     (kj : e'.kind = .access a') (over : p.overlaps a'.place = true) : HappensBefore m'.trace i j := by
   obtain ⟨m₀, m₁, s, st, f, callers, target, h, seen, next, q, k, e, on, look, mode, _, frames, _, _,
     held, selects, low, hk, use, before⟩ := w
@@ -402,7 +403,8 @@ def Changeable (p : Place) : Prop := (∃ act name, p.root = .binding act name) 
 before a later access that conflicts with the first, or that the same strand
 makes. -/
 theorem access_then (strands : StrandsOrdered) (uses : StatementUsesOrdered)
-    (t : Turn c env J V den m m' src) {by' : Access → Prop} (changeable : Changeable p) (w : BeforeAccessOf c env m by' p i)
+    (t : Turn c env J V den m m' src) {by' : Access → Prop} (changeable : Changeable p)
+    (w : BeforeAccessOf c env m by' p i)
     (new : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') (kj : e'.kind = .access a')
     (over : p.overlaps a'.place = true) (writes : ∀ a, by' a → (a.writes || a'.writes) = true) :
     HappensBefore m'.trace i j := by
