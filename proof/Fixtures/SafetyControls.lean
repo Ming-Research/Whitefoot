@@ -1062,7 +1062,7 @@ theorem rightBindings_match :
       obtain rfl := Option.some.inj typed
       have declared := (handleBody_decl "Shared").symm.trans declared
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj declared)
-      exact sharedType_handle _
+      exact sharedType_handle carriedType
     · cases typed
 
 /-- What the premise says of the parameter `h`: the map gives its type the one
