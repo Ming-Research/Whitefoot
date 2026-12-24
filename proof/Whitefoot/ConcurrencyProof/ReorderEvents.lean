@@ -31,7 +31,7 @@ theorem controlEnding {st : Strand P} {f : Frame P} {callers : List (Frame P)} {
       | (cases ok; done)
       | (cases ok; exact absurd h no)
       | (cases ok; exfalso; revert h; simp [no]; done)
-      | (cases ok; intro bad; unfold Machine.emit at bad; split at bad <;> simp [Machine.setCounts] at bad)
+      | (cases ok; intro bad; unfold Machine.emit at bad; split at bad <;> cases bad)
 
 theorem owedEnding {st : Strand P} {p : Pending} {es : List Effect} (ok : pendingStep m st p = .next n es) :
     Effect.ending ∉ es := by
