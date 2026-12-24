@@ -55,14 +55,14 @@ private theorem filter_count (p : Strand P → Bool) (g : Strand P → List ObjI
   | [] => rfl
   | x :: xs => by
     have ih := filter_count p g o xs
-    cases h : p x <;> simp [List.filter_cons, h, List.count_append, ih]
+    cases h : p x <;> simp [h, List.count_append, ih]
 
 private theorem filter_marks (p : Strand P → Bool) :
     ∀ xs : List (Strand P), (xs.filter p).length = (xs.map fun y => if p y = true then 1 else 0).sum
   | [] => rfl
   | x :: xs => by
     have ih := filter_marks p xs
-    cases h : p x <;> simp [List.filter_cons, h, ih]
+    cases h : p x <;> simp [h, ih]
     omega
 
 private theorem sum_add (f g : Strand P → Nat) :

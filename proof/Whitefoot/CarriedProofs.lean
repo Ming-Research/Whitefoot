@@ -1041,8 +1041,8 @@ theorem stepsOfAreOwnedParts : StepsOfAreOwnedParts := by
       cases ts with
       | nil => cases (rowOf inv (Ty.named d [] cs fs)).subscript.contains .segmentOffset <;> rfl
       | cons e ts =>
-        cases h : (rowOf inv (Ty.named d (e :: ts) cs fs)).subscript.contains .segmentOffset <;>
-          simp [partsStepTys, PartStep.ty, h]
+        cases (rowOf inv (Ty.named d (e :: ts) cs fs)).subscript.contains .segmentOffset <;>
+          simp [partsStepTys, PartStep.ty]
     | _ =>
       simp only [partsStepTys, declFieldTys] <;>
         (try cases inv.declOf (Ty.named d ts cs fs)) <;>
