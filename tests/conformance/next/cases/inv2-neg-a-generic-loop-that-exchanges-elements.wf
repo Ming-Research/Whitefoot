@@ -1,0 +1,17 @@
+struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn mix<T>(part: &Slots<T, 4>) -> result: unit writes(part) {
+  let n = part^.len;
+  for (i in 0_u64..n) {
+    swap(first: &part^[0_u64], second: &part^[i]);
+  }
+  return unit;
+}
+
+fn whole(w: &Slots<Sealed, 4>) -> result: unit writes(w) {
+  mix::<Sealed>(part: w);
+  return unit;
+}
