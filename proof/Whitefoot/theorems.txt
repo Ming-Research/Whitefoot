@@ -1122,8 +1122,21 @@ AtomicExclusive L12 open
 StartedStrandIsolated L12 open
 PermissionSeparates L12 open
 
-# #831 ConcurrencyProof/RaceFree.lean
+# #831 ConcurrencyProof/RaceFree.lean, from the four statements of a step
+# below by `chapterTwelveRaceFree_of`
 ChapterTwelveRaceFree L12 open
+
+# #1930 ConcurrencyProof/StrandOrder.lean
+StrandsOrdered L12 open
+ActivationsOrdered L12 open
+BindingsOrdered L12 open
+
+# #1931 ConcurrencyProof/HandleOrder.lean
+HandlesOrdered L12 open
+FrozenWordsOrdered L12 open
+
+# #1932 ConcurrencyProof/StateOrder.lean
+StatesOrdered L12 open
 
 # #832 ConcurrencyProof/Exchange.lean
 StepsExchange L12 open

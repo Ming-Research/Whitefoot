@@ -18,6 +18,9 @@ join them:
   source's step (`sourceClass`) and a theorem that gives the whole from its
   three parts, which splits the class and not the step function;
 - this part's invariants;
+- the orders of [EXEC-4] that keep an execution free of races, one statement
+  for each class of place, from which `ConcurrencyProof/RaceFree.lean` proves
+  `ChapterTwelveRaceFree`;
 - the exchange of two steps that do not depend on each other under the
   environment with every order open, that steps respect the equivalence it
   reaches, and the inputs read back from an execution; `exchanges_of` gives
@@ -540,6 +543,112 @@ def MembersNeverWait : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P), PermittedChoice J V env → Reaches c env (Machine.start c) m →
     SitesFaithfulIn c J V den env m → RowsStayLocalIn c env m → ∀ s, ¬ MemberWaits c m s
+
+/-! ## The orders race freedom rests on (#1929)
+
+`ConcurrencyProof/RaceFree.lean` proves `ChapterTwelveRaceFree` from the
+statements below. A use is an access or an event that names an object
+(`EvKind.isUse`). No statement orders the other events: one step starts
+several members and records other events between the starts, so the start of
+the second is not ordered before the first one's events, and the host's
+termination is ordered with nothing [HOST-2]. -/
+
+/-- Whether an event accesses storage or names an object. -/
+def EvKind.isUse : EvKind → Bool
+  | .access _ => true
+  | k => k.objectUse.isSome
+
+/-- Whether an event uses object `o`: it names `o`, or accesses the frozen
+value or the word of `o`. An access to a shared object's state is not one;
+`StatesOrdered` orders those. -/
+def EvKind.usesObject (o : ObjId) : EvKind → Bool
+  | .access a =>
+    match a.place.root with
+    | .frozen o' | .word o' => o' == o
+    | _ => false
+  | k => k.objectUse.any fun u => u.1 == o
+
+/-- The creation of an object happens before each later use of it, and each
+use happens before a later end of the object's life [EXEC-2, EXEC-4]. -/
+def HandlesInOrder {P : Type} (m : Machine P) : Prop :=
+  ∀ (o : ObjId) (i j : Nat) (e e' : Event), i < j → m.trace[i]? = some e → m.trace[j]? = some e' →
+    (e.kind = .create o → e'.kind.usesObject o = true → HappensBefore m.trace i j) ∧
+    (e.kind.usesObject o = true → (∃ r, e'.kind = .endOfLife o r) → HappensBefore m.trace i j)
+
+/-- Of two uses, the earlier happens before the later, or a started context
+contains the strand of one and not the other's, or the two execute for
+different members of a site whose permission was taken [EXEC-4]. -/
+def StrandsOrdered : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P), Reaches c env (Machine.start c) m →
+    ∀ (i j : Nat) (e e' : Event), i < j → m.trace[i]? = some e → m.trace[j]? = some e' →
+      e.kind.isUse = true → e'.kind.isUse = true →
+      HappensBefore m.trace i j ∨
+      (∃ x, x ≠ [] ∧ IsContext m x ∧ ¬ (x <+: e.strand ↔ x <+: e'.strand)) ∨
+      Apart m e.origin e'.origin
+
+/-- Where a step begins an activation, what the strand it concerns used up to
+then happens before every access to a binding of the activation, whichever
+strand makes it. The step puts the arguments of a call or a start in those
+bindings without an event, so this is the order that a handle passed as an
+argument takes with it. -/
+def ActivationsOrdered : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (m m' n : Machine P) (src : StepSource) (act : ActId),
+    SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c →
+    Reaches c env (Machine.start c) m → stepAt c env m src = some m' → Reaches c env m' n →
+    StepsFaithful c env J V den n → act ∉ m.store.acts → act ∈ m'.store.acts →
+    ∀ (i j : Nat) (e e' : Event) (a : Access) (name : String),
+      i < j → i < m'.trace.size → n.trace[i]? = some e → n.trace[j]? = some e' →
+      e.strand = src.concerns → e.kind.isUse = true →
+      e'.kind = .access a → a.place.root = .binding act name → HappensBefore n.trace i j
+
+/-- A step from `m` to `m'` establishes `X m m'` in an execution that meets the
+premises of `ChapterTwelveRaceFree`, where the trace before the step has no
+race and orders each object's uses with its creation and its end. -/
+def StepEstablishes (X : ∀ {P : Type}, Machine P → Machine P → Prop) : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (m m' : Machine P) (src : StepSource),
+    SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c →
+    Reaches c env (Machine.start c) m → stepAt c env m src = some m' →
+    StepsFaithful c env J V den m' → ¬ Race m.trace → HandlesInOrder m → X m m'
+
+/-- Of two conflicting accesses under a root of the class `R`, the later of
+which the step from `m` to `m'` made, the earlier happens before the later. -/
+def ConflictsOrdered (R : Root → Prop) {P : Type} (m m' : Machine P) : Prop :=
+  ∀ (i j : Nat) (e : Event) (a : Access), i < j → m.trace.size ≤ j → m'.trace[i]? = some e →
+    e.kind = .access a → R a.place.root → conflict m'.trace i j = true → HappensBefore m'.trace i j
+
+/-- A root that is no object's: a binding's, or a named constant's, which no
+access writes. -/
+def Root.ofNoObject : Root → Prop
+  | .binding _ _ | .constant _ => True
+  | _ => False
+
+/-- The root of a shared object's state. -/
+def Root.ofState : Root → Prop
+  | .state _ => True
+  | _ => False
+
+/-- The root of a frozen object's value or of a one-word cell. -/
+def Root.ofFrozenOrWord : Root → Prop
+  | .frozen _ | .word _ => True
+  | _ => False
+
+/-- A step leaves no race on a binding or a named constant. -/
+def BindingsOrdered : Prop :=
+  StepEstablishes fun m m' => ConflictsOrdered Root.ofNoObject m m'
+
+/-- A step leaves no race on a shared object's state. -/
+def StatesOrdered : Prop :=
+  StepEstablishes fun m m' => ConflictsOrdered Root.ofState m m'
+
+/-- A step keeps each object's uses between its creation and its end. -/
+def HandlesOrdered : Prop :=
+  StepEstablishes fun _ m' => HandlesInOrder m'
+
+/-- A step leaves no race on a frozen object's value or a one-word cell. -/
+def FrozenWordsOrdered : Prop :=
+  StepEstablishes fun m m' => ConflictsOrdered Root.ofFrozenOrWord m m'
 
 /-! ## The exchange of two steps -/
 
