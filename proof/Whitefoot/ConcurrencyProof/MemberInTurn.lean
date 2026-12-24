@@ -195,7 +195,7 @@ theorem bothCounted {e e' : Event} (he : e ∈ stepEvents m m₁) (he' : e' ∈ 
     (use : e.kind.objectUse = some (o, b)) (use' : e'.kind.objectUse = some (o, b')) :
     HeldLive.Counted m o ∧ HeldLive.Counted n o ∧ e.kind.useApart e'.kind = true := by
   have old := T.useOld U W he' use'
-  have second := T.useSecond U W he' use'
+  have second := T.useSecond U he' use'
   have pass : m₁.obj? o ≠ none → n.obj? o ≠ none := HandlePlaces.stays T.reach₁ T.path.reaches
   have whole : m.obj? o ≠ none → n.obj? o ≠ none := HandlePlaces.stays T.start T.between
   have zero (h : OtherStep.Zero m o) : OtherStep.Zero n o := zeroAlong T.start T.between h
@@ -208,7 +208,7 @@ theorem bothCounted {e e' : Event} (he : e ∈ stepEvents m m₁) (he' : e' ∈ 
     · exact q.none look holds
     · obtain ⟨y', look'', holds''⟩ := T.holdsBefore look' holds'
       exact q.none look'' holds''
-  cases T.useFirst U W he use with
+  cases T.useFirst U he use with
   | made _ absent there => exact absurd absent (old (pass there))
   | over eq owes =>
     cases second with
