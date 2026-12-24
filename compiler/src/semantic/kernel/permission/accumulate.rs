@@ -375,10 +375,10 @@ fn marked(state: &mut State<'_>, value: ValueId) -> Result<Marked, StateFailure>
     Ok(scalar.map_or(Marked::Value(value), |(ty, bits)| Marked::Scalar(ty, bits)))
 }
 
-/// The checked type an analysis-phase type names, where it names one.
+/// The checked type the type of a row names, where it names one.
 fn checked_type(state: &State<'_>, ty: IrType) -> Option<CheckedType> {
     match ty {
-        IrType::Checked(id) => state.form().analysis.types.get(id.index()).copied(),
+        IrType::Checked(_) => state.checked(ty),
         IrType::Unit => Some(CheckedType::Unit),
         IrType::Bool => Some(CheckedType::Bool),
         _ => None,

@@ -1,0 +1,32 @@
+fn add(log: &Box<Slots<u8>>) -> r: unit writes(log) contract {
+  ensures log^.inner.len >= entry(log)^.inner.len;
+} {
+  if log^.inner.len < log^.inner.cap {
+    place_back(window: &log^.inner, value: 0_u8);
+  }
+  return unit;
+}
+
+fn probe(log: &Box<Slots<u8>>, count: u64, a: Bool, b: Bool) -> r: unit writes(log) {
+  let initial = log^.inner.len;
+  for (
+    i in 0_u64..count,
+    invariant log_extent: log^.inner.len >= initial
+  ) {
+    if a {
+      add(log: log);
+      invariant kept1: log^.inner.len >= initial;
+    } else if b {
+      add(log: log);
+      invariant kept2: log^.inner.len >= initial;
+    } else {
+      add(log: log);
+      invariant kept3: log^.inner.len >= initial;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

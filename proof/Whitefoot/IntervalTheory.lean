@@ -203,6 +203,7 @@ def termBounds (σ : StateSetting) (box : List Interval) (term : Term) : Option 
 
 def alternativeBounds (σ : StateSetting) (st : State σ) (box : List Interval)
     (r : RefRead) : Option (Int × Int) := do
+  guard r.source.isNone
   let term ← readTerm st r.path r.target.cond r.target.choice (namedRead st r.path) st.nodes.length r.version
   let selected := st.facts.filterMap fun f =>
     if f.cond.isEmpty || f.route.isSome || !(f.cond.all r.target.cond.contains) then none
@@ -213,7 +214,8 @@ def alternativeBounds (σ : StateSetting) (st : State σ) (box : List Interval)
   termBounds σ box term
 
 /-- A read present on all paths is bounded by the interval containing
-each alternative's interval. Visit older reads first so a write that
+each alternative's interval. An element of a run has none here, its offset
+being one of the run and not of its version. Visit older reads first so a write that
 copies a read can use its bound. Keep these bounds local to the query. -/
 def readRels (σ : StateSetting) (st : State σ) (facts : List Rel) : List Rel :=
   let initial := boxOf (facts.flatMap (Rel.asBounds σ.toRelSetting))

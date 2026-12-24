@@ -30,6 +30,8 @@ mod common_syntax;
 mod content_moves;
 mod derived_measures;
 mod draft_carried_limit;
+mod draft_expansion;
+mod draft_loop_headers;
 mod draft_relations;
 mod draft_shared_state;
 mod draft_sources;

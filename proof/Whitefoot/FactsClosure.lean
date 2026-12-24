@@ -220,7 +220,7 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h hs hid _ _ _ _ _ => h.set hs hid
   emit := fun h _ => h.keep (Machine.emit_strands _ _ _)
   ended := fun h => h.keep rfl
-  drop := fun h => h.keep rfl
+  drop := fun h _ => h.keep rfl
   write := fun h ok => h.keep (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.keep rfl
   call := fun h _ _ => h.keep (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
@@ -375,11 +375,6 @@ def FactsKey.memIn (same : Machine SourcePt → Machine SourcePt → Bool) (S : 
     (k : FactsKey) : Bool :=
   S.any fun e => same e.m k.m && decide (e.records = k.records) && decide (e.wits = k.wits)
 
-/-- Each step of a strand of machine `m` the inputs allow, with the
-strand. -/
-def strandSteps {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : List (StrandId × Machine P) :=
-  m.strands.filterMap fun st => (stepBy c env m st.id).map (st.id, ·)
-
 section Closure
 
 variable {σ : StateSetting} {C : Type} [Code C SourcePt]
@@ -388,14 +383,15 @@ variable {σ : StateSetting} {C : Type} [Code C SourcePt]
 def startKey (F : FactsSpec σ) (m : Machine SourcePt) : FactsKey :=
   { m := m.dropTrace,
     records := arrivalsInto F.sym.joinOf F.sym.preds [] (startArrivals m) m,
-    wits := (witsAfter F m [] (startArrivals m)).1 }
+    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds [] (startArrivals m) m) m [] (startArrivals m)).1 }
 
 /-- The key a step from `M`, the machine the checks read of key `e`, to `x`
 reaches. -/
 def edgeKey (F : FactsSpec σ) (e : FactsKey) (M x : Machine SourcePt) : FactsKey :=
   { m := x.dropTrace,
     records := arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals M x) x,
-    wits := (witsAfter F x e.wits (stepArrivals M x)).1 }
+    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals M x) x) x e.wits
+      (stepArrivals M x)).1 }
 
 /-- The checks at key `e` of the set `S`, on the machine `fix` gives of it:
 it passes `node`; each ready strand is covered under the key's records and
@@ -409,7 +405,8 @@ def keyChecks (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt �
   node M &&
     (readyOf M).all (fun sf => (readyCheck F e.records e.wits M sf.1 sf.2).isEmpty) &&
     (strandSteps c env M).all fun sx =>
-      stepVisible M sx.2 sx.1 && (witsAfter F sx.2 e.wits (stepArrivals M sx.2)).2.isEmpty &&
+      stepVisible M sx.2 sx.1 &&
+        (witsAfter F (edgeKey F e M sx.2).records sx.2 e.wits (stepArrivals M sx.2)).2.isEmpty &&
         FactsKey.memIn same S (edgeKey F e M sx.2)
 
 /-- Whether the keys `S` pass the checks at each, the start's key among
@@ -519,11 +516,6 @@ theorem keyChecks_parts {e : FactsKey} (h : keyChecks F c env node fix same S e 
 theorem keyChecks_of (hS : closedFacts F c env node fix same S = true) {e : FactsKey} (he : e ∈ S) :
     keyChecks F c env node fix same S e = true :=
   List.all_eq_true.mp (Bool.and_eq_true_iff.mp hS).1 e he
-
-theorem mem_strandSteps {m x : Machine SourcePt} {s : StrandId} (h : stepBy c env m s = some x) :
-    (s, x) ∈ strandSteps c env m := by
-  obtain ⟨st, hst, hid⟩ := strand_of_stepBy h
-  exact List.mem_filterMap.mpr ⟨st, hst, by simp [hid, h]⟩
 
 /-- A machine an execution reaches, with its trace reduced, is its own
 `fix`. -/

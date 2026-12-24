@@ -236,7 +236,7 @@ theorem placeSums_eq {t : Ty} (h : Known key t) :
   | int b s => simp only [placeSums, ownPlaceSum_eq A h]
   | float b => simp only [placeSums, ownPlaceSum_eq A h]
   | unit => simp only [placeSums, ownPlaceSum_eq A h]
-  | param j => rfl
+  | param j => rw [placeSums, placeSums]
   | run b e _ => simp only [placeSums, ownPlaceSum_eq A h]
   | named d ts cs fs ih =>
     obtain ⟨hd, args⟩ := known_named.mp h
