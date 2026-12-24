@@ -1,0 +1,10 @@
+fn probe(i: u64, j: u64) -> result: unit pure contract {
+  define d = i *wrap j;
+  requires d <= 9_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
