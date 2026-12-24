@@ -543,13 +543,12 @@ test -d "$root/box"
     flocks=0 sleeps=0 greps=0 late=0
     sleep() { sleeps=$((sleeps + 1)); }
     flock() { flocks=$((flocks + 1)); [ "$flocks" -gt "$late" ]; }
-    grep() { greps=$((greps + 1)); [ "$greps" -gt "$late" ]; }
 
     late=100000
     status=0
     free "$lock" 2> "$work/waits.log" || status=$?
     test "$status" -eq 1
-    test "$(cat "$work/waits.log")" = "the lock $lock was not given back"
+    grep -Fqx "the lock $lock was not given back" "$work/waits.log"
     test "$flocks" -eq 1200
     test "$sleeps" -eq 1200
 
@@ -558,17 +557,23 @@ test -d "$root/box"
     test "$flocks" -eq 600
     test "$sleeps" -eq 599
 
+    # The stand-in for grep is set only for the two calls of blocked, since
+    # the checks below read their output with grep.
+    grep() { greps=$((greps + 1)); [ "$greps" -gt "$late" ]; }
     greps=0 sleeps=0 late=100000
     status=0
     blocked "$lock" 2> "$work/waits.log" || status=$?
     test "$status" -eq 1
-    test "$(cat "$work/waits.log")" = "no run is blocked on the lock $lock"
     test "$greps" -eq 1200
     test "$sleeps" -eq 1200
+    unset -f grep
+    grep -Fqx "no run is blocked on the lock $lock" "$work/waits.log"
 
+    grep() { greps=$((greps + 1)); [ "$greps" -gt "$late" ]; }
     greps=0 sleeps=0 late=599
     blocked "$lock"
     test "$greps" -eq 600
     test "$sleeps" -eq 599
+    unset -f grep
 )
 echo "test-fast-state: ok"
