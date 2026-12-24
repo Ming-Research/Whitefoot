@@ -141,7 +141,7 @@ theorem formation_checks (clean : formationRejection c a p = none) :
   have parts : namesPart p = false := by
     cases he : namesPart p with
     | false => rfl
-    | true => simp [accessRejection, he] at ha
+    | true => simp [accessRejection, placeRejection, he] at ha
   cases hp : payloadRejection c (resolve a p) p <;> simp only [hp] at clean
   case some => contradiction
   cases hr : rangeRejection c a p <;> simp only [hr] at clean
@@ -275,7 +275,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
 
 private theorem event_access {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
     (position : x.atEvent pre e sa) : ∃ post, d.node.evs = pre ++ e :: post ∧
-    sa ∈ evAccesses d.context (pre.foldl (fun a ev => (evStep d.context a ev).1) d.input) pre.length e := by
+    sa ∈ evAccesses d.widths d.context (pre.foldl (fun a ev => (evStep d.context a ev).1) d.input) pre.length e := by
   obtain ⟨post, left, right, events, accesses, _⟩ := position
   rw [← (d.capturePositions pre).2.2.1, accesses]
   exact ⟨post, events, by simp⟩
@@ -284,7 +284,7 @@ private theorem local_location {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {
     {sa : SAccess Ty} (position : x.atEvent pre e sa)
     {name : String} (localRoot : x.access.place.root = .binding d.f.act name) :
     ∃ l ∈ sa.locs, sa.kind = x.access.kind ∧ l.root = .binding name := by
-  have covered := nodeAccessesUnderRow d.toRowRun.nodeAtRow d.reached.1.2.2.2.2.2.1
+  have covered := nodeAccessesUnderRow (kw := d.widths) d.toRowRun.nodeAtRow d.reached.1.2.2.2.2.2.1
   have allowed := List.all_eq_true.mp covered sa (List.mem_of_getElem? (x.static_at position))
   have matchAccess := (x.positions.2 pre e sa position).2.1
   simp only [accessMatches, Bool.and_eq_true] at matchAccess
@@ -813,20 +813,20 @@ private theorem clean_argument {c : Ctx Ty} {a : AState Ty} {args : List (Arg Ty
 
 private def operands (d : RowContext C P Ty) (pre : List (Ev Ty)) (args : List (Arg Ty)) : List (SAccess Ty) :=
   args.flatMap fun
-    | .own l => leafAccesses d.context (d.captures pre).input l
-    | .ref p => resolveAccesses d.context (d.captures pre).input p
+    | .own l => leafAccesses d.widths d.context (d.captures pre).input l
+    | .ref p => resolveAccesses d.widths d.context (d.captures pre).input p
 
 private def prepStart (d : RowContext C P Ty) (pre : List (Ev Ty)) (args : List (Arg Ty)) : Nat :=
   (d.captures pre).accesses + (operands d pre args).length
 
-private def argWrite (i : Nat) : SAccess Ty := ⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩
+private def argWrite (i : Nat) : SAccess Ty := ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩
 
 private theorem tail_accesses {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : Option String}
     (events : d.node.evs = pre ++ .call fn args writes dest true :: post) :
-    nodeAccesses d.context d.input d.node.evs =
-      (nodeAccesses d.context d.input pre ++ operands d pre args) ++ ((List.range args.length).map argWrite ++
-        nodeAccessesFrom d.context ((d.captures pre).index + 1)
+    nodeAccesses d.widths d.context d.input d.node.evs =
+      (nodeAccesses d.widths d.context d.input pre ++ operands d pre args) ++ ((List.range args.length).map argWrite ++
+        nodeAccessesFrom d.widths d.context ((d.captures pre).index + 1)
           (evStep d.context (d.captures pre).input (.call fn args writes dest true)).1 post) := by
   rw [events, (d.capturePositions pre).2.2.2, nodeAccessesFrom]
   simp only [evAccesses, ite_true, operands, List.append_assoc]
@@ -837,10 +837,10 @@ private theorem tail_place {x : RowAccess d.toRowRun} {pre post : List (Ev Ty)} 
     (events : d.node.evs = pre ++ .call fn args writes dest true :: post) (lt : i < args.length)
     (count : (RowEvent.accesses x.prior).length = prepStart d pre args + i) :
     x.access.place = Place.binding d.f.act (tempName "arg" i) := by
-  have index : (nodeAccesses d.context d.input d.node.evs)[(RowEvent.accesses x.prior).length]? =
+  have index : (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses x.prior).length]? =
       some (argWrite i) := by
     rw [tail_accesses events, count]
-    have len : (nodeAccesses d.context d.input pre ++ operands d pre args).length = prepStart d pre args := by
+    have len : (nodeAccesses d.widths d.context d.input pre ++ operands d pre args).length = prepStart d pre args := by
       simp [prepStart, (d.capturePositions pre).2.1]
     rw [List.getElem?_append_right (by rw [len]; omega), len, Nat.add_sub_cancel_left]
     rw [List.getElem?_append_left (by simpa), List.getElem?_map]
@@ -910,7 +910,7 @@ private theorem prepared_shape {x : RowAccess d.toRowRun} {i : Nat} {name : Stri
   obtain ⟨fn, args, writes, dest, rfl⟩ := (ReleaseOwners.ordinary_write_names d events mem
     (kind.trans write) lmem).2 i locRoot
   obtain ⟨_, left, right, _, list, offset⟩ := position
-  have atAccess : (evAccesses d.context (d.captures pre).input pre.length
+  have atAccess : (evAccesses d.widths d.context (d.captures pre).input pre.length
       (.call fn args writes dest true))[left.length]? = some sa := by
     rw [list, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl

@@ -212,7 +212,7 @@ def heads (e : Expr) : Option (Name × Name) :=
   match c.getAppFn with
   | .const n _ =>
     let a := if n == ``Eq then c.getAppArgs[1]? else c.getAppArgs[0]?
-    let h := match a.map (·.consumeMData.getAppFn) with
+    let h := match (a.map (fun (x : Expr) => x.consumeMData.getAppFn) : Option Expr) with
       | some (.const m _) => m
       | _ => .anonymous
     some (n, h)

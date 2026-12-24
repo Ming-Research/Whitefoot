@@ -1093,6 +1093,9 @@ theorem call_leg {st b s : State σ} {v w : SValuation} {entry : Store} {S : Boo
         capture := by
           rw [C.canon hbt' (named_of_readsVal F.val), C.content _ (has_of_isVal F.val)]
           exact F.held
+        refTy := by
+          rw [C.canon hbt' (named_of_readsVal F.val), C.tyOf C.grow (Grow.refl s) (has_of_isVal F.val)]
+          exact F.type
         content := hW
         source := hSA
         typed := htyped

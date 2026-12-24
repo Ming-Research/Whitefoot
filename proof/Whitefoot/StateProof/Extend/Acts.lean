@@ -711,10 +711,40 @@ theorem capture_operands (f : String → String) : ∀ c : Capture, (c.canonical
   | .page _ => rfl
   | .segment _ => rfl
   | .all => rfl
+  | .saved _ => rfl
   | .element _ below => by
     show SPath.subscripts (below.canonical f) ++ [f _] = (below.subscripts ++ [_]).map f
     rw [subscripts_canonical, List.map_append]
     rfl
+
+/-- A run's reference value, its length and the fact of its formation. -/
+theorem formRun_wf {st : State σ} (w : WF st) {name length : String} {ts : List RefTarget} {ty : σ.Ty}
+    {extent : Term} (hn : VersionName st name) (hlen : VersionName st length) (hne : name ≠ length)
+    (hts : ∀ t ∈ ts, TargetOk st t) (he : ValueTerm st extent) :
+    QuietWF st (((st.addValue name (.ref ts) ty).addValue length (.extent name) (σ.int 64 false)).addFact
+      s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation) := by
+  have h1 := addValue_wf w (name := name) (sv := .ref ts) (ty := ty) fun _ => hn.node (ref_reads hts) rfl
+  have hold : (st.addValue name (.ref ts) ty).has length = true → length = name ∨ st.has length = true :=
+    addValue_has
+  have hal := addValue_aliases st name (.ref ts) ty
+  have hown := addValue_has_name st name (.ref ts) ty
+  generalize st.addValue name (.ref ts) ty = W at h1 hold hal hown ⊢
+  have hlen1 : VersionName W length := by
+    refine ⟨?_, by rw [hal]; exact hlen.free, hlen.noConst, hlen.notRead⟩
+    cases hh : W.has length with
+    | false => rfl
+    | true =>
+      rcases hold hh with h | h
+      · exact absurd h.symm hne
+      · rw [hlen.new] at h
+        cases h
+  have h2 := h1.trans (addValue_wf h1.2 (name := length) (sv := .extent name) (ty := σ.int 64 false) fun _ =>
+    hlen1.node (fun y hy => by
+      have hy' : y ∈ [name] := hy
+      rw [List.mem_singleton.1 hy']
+      exact hown) rfl)
+  exact h2.trans (addRel_wf h2.2 s!"{name}:formation" .formation
+    (.cmp (name_ok (addValue_isVal hlen1.value)) (he.mono h2.1.adds.kept))).quiet
 
 theorem formRange_wf {st : State σ} (w : WF st) {name length root : String} {path : SPath}
     {ty : σ.Ty} {selector : Capture} {extent : Term} (hn : VersionName st name) (hlen : VersionName st length)
@@ -725,50 +755,40 @@ theorem formRange_wf {st : State σ} (w : WF st) {name length root : String} {pa
   cases hv : st.rootVer root with
   | none => exact ⟨Quiet.refl st, w⟩
   | some ver =>
-    dsimp only
-    have h1 := addValue_wf w (name := name) (sv := .ref [
-        { cond := [], root, ver, path := path.canonical st.canon,
-          capture := selector.canonical st.canon }]) (ty := ty) fun _ => hn.node (ref_reads fun u hu => by
-      rw [List.mem_singleton.1 hu]
-      refine ⟨has_of_isVer (root_isVer w hv), subscripts_has hsub, fun y hy => ?_⟩
-      have hy' : y ∈ ((selector.canonical st.canon).operands ++ (none : Option String).toList) ++ choiceReads none := hy
-      rcases List.mem_append.1 hy' with hy' | hy'
-      · rcases List.mem_append.1 hy' with hy' | hy'
-        · rw [capture_operands] at hy'
-          obtain ⟨x, hx, hxy⟩ := List.mem_map.1 hy'
-          rw [← hxy]
-          exact has_of_isVal (List.all_eq_true.1 hops x hx)
-        · cases hy'
-      · cases hy') rfl
-    have hold : (st.addValue name (.ref [
-        { cond := [], root, ver, path := path.canonical st.canon,
-          capture := selector.canonical st.canon }]) ty).has length = true → length = name ∨ st.has length = true :=
-      addValue_has
-    have hal := addValue_aliases st name (.ref [
-        { cond := [], root, ver, path := path.canonical st.canon,
-          capture := selector.canonical st.canon }]) ty
-    have hown := addValue_has_name st name (.ref [
-        { cond := [], root, ver, path := path.canonical st.canon,
-          capture := selector.canonical st.canon }]) ty
-    generalize st.addValue name (.ref [
-        { cond := [], root, ver, path := path.canonical st.canon,
-          capture := selector.canonical st.canon }]) ty = W at h1 hold hal hown ⊢
-    have hlen1 : VersionName W length := by
-      refine ⟨?_, by rw [hal]; exact hlen.free, hlen.noConst, hlen.notRead⟩
-      cases hh : W.has length with
-      | false => rfl
-      | true =>
-        rcases hold hh with h | h
-        · exact absurd h.symm hne
-        · rw [hlen.new] at h
-          cases h
-    have h2 := h1.trans (addValue_wf h1.2 (name := length) (sv := .extent name) (ty := σ.int 64 false) fun _ =>
-      hlen1.node (fun y hy => by
-        have hy' : y ∈ [name] := hy
-        rw [List.mem_singleton.1 hy']
-        exact hown) rfl)
-    exact h2.trans (addRel_wf h2.2 s!"{name}:formation" .formation
-      (.cmp (name_ok (addValue_isVal hlen1.value)) (he.mono h2.1.adds.kept))).quiet
+    refine formRun_wf w hn hlen hne (fun u hu => ?_) he
+    rw [List.mem_singleton.1 hu]
+    refine ⟨has_of_isVer (root_isVer w hv), subscripts_has hsub, fun y hy => ?_⟩
+    have hy' : y ∈ ((selector.canonical st.canon).operands ++ (none : Option String).toList) ++ choiceReads none := hy
+    rcases List.mem_append.1 hy' with hy' | hy'
+    · rcases List.mem_append.1 hy' with hy' | hy'
+      · rw [capture_operands] at hy'
+        obtain ⟨x, hx, hxy⟩ := List.mem_map.1 hy'
+        rw [← hxy]
+        exact has_of_isVal (List.all_eq_true.1 hops x hx)
+      · cases hy'
+    · cases hy'
+
+theorem slice_wf {st : State σ} (w : WF st) {name length ref lo hi : String} {mode : RangeMode}
+    {ty : σ.Ty} {extent : Term} (hn : VersionName st name) (hlen : VersionName st length)
+    (hne : name ≠ length) (href : st.readsVal ref = true) (hlo : st.readsVal lo = true)
+    (hhi : st.readsVal hi = true) (he : ValueTerm st extent) :
+    QuietWF st (st.slice name length ref mode lo hi ty extent) := by
+  unfold State.slice
+  refine formRun_wf w hn hlen hne (fun u hu => ?_) he
+  obtain ⟨t, ht, hm⟩ := List.mem_filterMap.1 hu
+  unfold State.sliceTarget at hm
+  obtain ⟨ver, hv, rfl⟩ := Option.map_eq_some_iff.1 hm
+  have ho := targetsOf_ok w st.nodes.length ref t ht
+  refine ⟨has_of_isVer (root_isVer w hv), ho.path, fun y hy => ?_⟩
+  have hy' : y ∈ (([st.canon lo, st.canon hi] ++ [st.canon ref]) ++ (none : Option String).toList) ++
+    choiceReads t.choice := hy
+  rcases List.mem_append.1 hy' with hy' | hy'
+  · simp only [Option.toList_none, List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hy'
+    rcases hy' with (rfl | rfl) | rfl
+    · exact has_of_isVal hlo
+    · exact has_of_isVal hhi
+    · exact has_of_isVal href
+  · exact ho.operands y (List.mem_append_right _ hy')
 
 theorem refPart_wf {st : State σ} (w : WF st) {name ref : String} {path : SPath} {ty : σ.Ty}
     (hn : VersionName st name) (href : st.readsVal ref = true) (hsub : path.subscripts.all st.readsVal = true) :
@@ -1105,7 +1125,7 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
     exact ⟨R.quiet.adds, R.wf⟩
   | readThrough name ref path =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    exact (readThrough_wf hl w (fresh_name hf.1)).addsWF
+    exact (readThrough_wf hl w (fresh_name hf.1.1)).addsWF
   | row name r args ty =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     exact (applyRow_wf hl w (fresh_name hf.1.1) (List.all_eq_true.1 hf.1.2) hf.2).addsWF
@@ -1124,7 +1144,7 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
       exact hv f hfm
   | measureThrough name ref path m =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    have hn := fresh_name hf.1
+    have hn := fresh_name hf.1.1
     have hy : VersionName st (st.measuredName name) :=
       versionName_unused hl st [name] (plain_pre (pre := "measured ") ⟨by decide, by decide⟩ name)
     have hne : name ≠ st.measuredName name := fun he => (unused_apart st ("measured " ++ name) [name]).1 (by
@@ -1160,11 +1180,11 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
       exact h1.2.isVal_of_kind hnm hk
   | lengthOf name ref =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    have hn := fresh_name hf.1.1.1
+    have hn := fresh_name hf.1.1.1.1
     have R := addSame_wf w (sv := .extent (st.canon ref)) (ty := σ.int 64 false) hn (hn.node (fun y hy => by
       have hy' : y ∈ [st.canon ref] := hy
       rw [List.mem_singleton.1 hy']
-      exact has_of_isVal hf.1.1.2) rfl)
+      exact has_of_isVal hf.1.1.1.2) rfl)
     exact ⟨R.quiet.adds, R.wf⟩
   | constant name k =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
@@ -1185,7 +1205,13 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
     exact (formRange_wf w (fresh_name h1) (fresh_name h2) (bne_iff_ne.1 h3) h4.1 h5 (termReads_ok h6)).addsWF
   | refPart name ref path ty =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    exact (refPart_wf w (fresh_name hf.1.1.1.1) hf.1.1.1.2 hf.1.1.2).addsWF
+    exact (refPart_wf w (fresh_name hf.1.1.1.1.1) hf.1.1.1.1.2 hf.1.1.1.2).addsWF
+  | slice name len ref mode lo hi ty e =>
+    simp only [Act.formedIn, Bool.and_eq_true] at hf
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, _⟩, _⟩ := hf
+    exact (slice_wf w (fresh_name h1) (fresh_name h2) (bne_iff_ne.1 h3) h4
+      (List.all_eq_true.1 h5 lo List.mem_cons_self)
+      (List.all_eq_true.1 h5 hi (List.mem_cons_of_mem _ List.mem_cons_self)) (termReads_ok h6)).addsWF
   | declare x root v ver =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     exact declare_wf hl w (fresh_name hf.1.1) hf.1.2 hf.2
@@ -1198,7 +1224,7 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
     exact h4
   | through ref place wk ver =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, _⟩ := hf
+    obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, _⟩, _⟩ := hf
     have hsub : place.subscripts.all st.readsVal = true := by
       cases hts : st.targetsOf st.nodes.length ref with
       | nil =>
@@ -1207,10 +1233,13 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
       | cons t ts =>
         have h6 := List.all_eq_true.1 h4 t (by rw [hts]; exact List.mem_cons_self)
         rw [Bool.and_eq_true] at h6
-        have h7 := capturePath_subscripts h6.1
-        rw [subscripts_append, List.all_append, Bool.and_eq_true, subscripts_append, List.all_append,
-          Bool.and_eq_true] at h7
-        exact h7.2.2
+        have h7 := h6.1
+        split at h7
+        · have h8 := capturePath_subscripts h7
+          rw [subscripts_append, List.all_append, Bool.and_eq_true] at h8
+          exact h8.2
+        · rw [Bool.and_eq_true, Bool.and_eq_true, subscripts_append, List.all_append, Bool.and_eq_true] at h7
+          exact h7.1.2.2
     have h := writeThrough_wf w (ref := ref) (targets := st.targetsOf st.nodes.length ref)
       (place := place.canonical st.canon) (wk := st.canonWrite wk) (ver := ver) (region := none)
       (targetsOf_ok w _ ref) (fun i hi => by

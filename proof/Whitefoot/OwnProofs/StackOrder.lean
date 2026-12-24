@@ -20,6 +20,8 @@ reference.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace StackOrder
 
 variable {C P Ty : Type}
@@ -817,7 +819,7 @@ theorem matched_static {tc : TypeCells Ty} {val : Valuation} {entry : Store} {ac
 /-- Only consumption of a prepared argument can supply a copy. -/
 private theorem transfer_source {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {dests : List Place} {c : Ctx Ty} {st0 : AState Ty} {f n : Nat} {sa : SAccess Ty} {acc : Access}
-    (hs : sa ∈ nodeAccesses c st0 [Ev.transfer f n])
+    (hs : sa ∈ nodeAccesses kw c st0 [Ev.transfer f n])
     (hm : accessMatches tc val entry now act dests acc sa = true) (read : acc.kind ≠ .write) :
     ∃ i, acc.place = Place.binding act (tempName "arg" i) := by
   simp only [accessMatches, Bool.and_eq_true] at hm
