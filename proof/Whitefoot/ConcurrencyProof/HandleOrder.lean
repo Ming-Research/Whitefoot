@@ -775,6 +775,20 @@ theorem classify (reach : Reaches c env (Machine.start c) m)
     exact .clean less (at_longer pre₁ hd) dk
       ((own_use on.step low' hd (by rw [dk]; rfl)).1.trans (own_use on.step low there use).1.symm)
 
+/-- A list with two entries that pass a test does not have at most one. -/
+theorem twice {α : Type} {t : List α} {test : α → Bool} {x y : α} (lt : i < j) (hi : t[i]? = some x)
+    (hj : t[j]? = some y) (px : test x = true) (py : test y = true) (once : (t.filter test).length ≤ 1) :
+    False := by
+  have one : x ∈ t.take j :=
+    List.mem_of_getElem? (i := i) (by rw [List.getElem?_take, ite_eq_left lt]; exact hi)
+  have two : y ∈ t.drop j :=
+    List.mem_of_getElem? (i := 0) (by rw [List.getElem?_drop, Nat.add_zero]; exact hj)
+  rw [← List.take_append_drop j t, List.filter_append, List.length_append] at once
+  have p₁ := List.length_pos_of_mem (List.mem_filter.mpr ⟨one, px⟩)
+  have p₂ := List.length_pos_of_mem (List.mem_filter.mpr ⟨two, py⟩)
+  omega
+
+/-- The life of an object ends once. -/
 theorem life_once (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i]? = some e)
     (hj : m.trace[j]? = some e') {b b' : Bool} (ends : e.kind = .endOfLife o b)
     (again : e'.kind = .endOfLife o b') : i = j := by
@@ -789,20 +803,7 @@ theorem life_once (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i]? 
       have once := endOfLifeOnce C P c env m₁ next o
       have hi' := at_made on hi (Nat.lt_trans lt (inside there))
       rw [← Array.getElem?_toList] at hi' there
-      obtain ⟨li, eqi⟩ := List.getElem?_eq_some_iff.mp hi'
-      obtain ⟨lj, eqj⟩ := List.getElem?_eq_some_iff.mp there
-      have split : m₁.trace.toList = m₁.trace.toList.take j ++ m₁.trace.toList.drop j :=
-        (List.take_append_drop _ _).symm
-      have one : e ∈ m₁.trace.toList.take j :=
-        List.mem_of_getElem? (i := i) (by rw [List.getElem?_take, ite_eq_left lt]; exact hi')
-      have two : e' ∈ m₁.trace.toList.drop j :=
-        List.mem_of_getElem? (i := 0) (by rw [List.getElem?_drop, Nat.add_zero]; exact there)
-      rw [split, List.filter_append, List.length_append] at once
-      have p₁ := List.length_pos_of_mem (List.mem_filter.mpr ⟨one, by simp [ends]⟩ :
-        e ∈ (m₁.trace.toList.take j).filter fun e => match e.kind with | .endOfLife o' _ => o' == o | _ => false)
-      have p₂ := List.length_pos_of_mem (List.mem_filter.mpr ⟨two, by simp [again]⟩ :
-        e' ∈ (m₁.trace.toList.drop j).filter fun e => match e.kind with | .endOfLife o' _ => o' == o | _ => false)
-      omega
+      exact twice lt hi' there (by simp [ends]) (by simp [again]) once
   rcases Nat.lt_trichotomy i j with lt | eq | lt
   · exact (wlog lt hi hj ends again).elim
   · exact eq
