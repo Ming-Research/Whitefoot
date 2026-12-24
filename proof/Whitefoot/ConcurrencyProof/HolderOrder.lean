@@ -228,7 +228,7 @@ theorem joined_active {n : Machine P} {x : Strand P} (step : stepAt c env m (.st
   have fields := FrameReach.goto_fields ({ x with steps := x.steps + 1, mode := .run } : Strand P) next
   rw [ReplaySteps.commitOf step raw]
   refine ⟨({ x with steps := x.steps + 1, mode := .run } : Strand P).goto next, ?_, fields.2.1.trans active⟩
-  show strandAt b.strands s = _
+  show Strands.strandAt b.strands s = _
   rw [hs]
   exact Strands.strandAt_setL_self look
     (StepWalk.goto_id ({ x with steps := x.steps + 1, mode := .run } : Strand P) next).symm
