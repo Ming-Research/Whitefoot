@@ -11,7 +11,9 @@ evaluated in written order [EXEC-2]. Each run ends with the status its text
 gives, and the symbolic code covers its machines under the first case's
 typing. That typing has no type for a result list, so a call that gives one has
 no edge there, and those programs are compared in the function that returns the
-list.
+list. The end of that function's activation has no point there either, since the
+value it returns has no type (`endsUntyped`); `ReturnedOperations.lean` gives
+the end of such a list a type and reads its value.
 -/
 
 namespace UnboundHandlesTesting
@@ -54,6 +56,13 @@ private def releaseProblems (at_ : Nat) (lives : Bool) (ms : List (Machine Sourc
         | [o] => problem (next.trace.toList.any (isEndOfLife o) != lives) "the object does not live as long as its handles"
         | os => [s!"{os.length} handles end at the statement's end"]
 
+/-- Whether an activation ends at a point of a function whose result the typing
+has no type for. -/
+private def endsUntyped (c : Coded) (p : SourcePt) : Bool :=
+  ((stateParamsOf c.prm c.src).declared p.fn).isNone &&
+    (p.phase == 4 || (p.phase == 17 && ((c.src.fn? p.fn).bind fun f =>
+      (stmtAt f.body p.pos).bind fun s => leavesVia c.prm f s.stmt p []).isNone))
+
 /-- The run of a program with its comparison, at the points of `within`. -/
 private def runProblems (what text : String) (handles : List (String × String)) (status : Int)
     (within : List String) (more : List (Machine SourcePt) → List String) : List String :=
@@ -62,7 +71,7 @@ private def runProblems (what text : String) (handles : List (String × String))
   | some c =>
     let o := Kernel.run c.code {} 4000
     let ms := picked c.code {} 4000 (Machine.start c.code)
-    let short := (stopsShort c c.sym).filter fun p => within.contains p.fn
+    let short := (stopsShort c c.sym).filter fun p => within.contains p.fn && !endsUntyped c p
     let found := (covers c c.sym ms).filter fun p => within.any fun f => p.startsWith s!"{f} at "
     (problem (endsWith (some o) status) (shown (some o)) ++ found.take 2 ++
       problem short.isEmpty s!"no edge at {reprStr short}" ++ more ms).map (s!"{what}: " ++ ·)

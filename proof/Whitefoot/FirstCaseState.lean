@@ -376,6 +376,7 @@ def stateParamsOf (prm : RowParams) (src : Source) : SourceStateParams firstCase
   stateOf := firstCaseStateOf
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
 /-- The first case's symbolic code: part L8's code of its source under the
 rows' parameters. -/
