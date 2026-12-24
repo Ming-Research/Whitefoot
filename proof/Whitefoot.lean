@@ -713,6 +713,7 @@ import Whitefoot.ObligationProblem.ClauseProof
 import Whitefoot.ObligationProblem.ValuesProof
 import Whitefoot.ObligationProblem.Derives
 import Whitefoot.ObligationProblem.DerivesProof
+import Whitefoot.StateProof.Measures
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Written
 import Whitefoot.Modules.Graph

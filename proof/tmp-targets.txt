@@ -1,3 +1,4 @@
+measures: Whitefoot.StateProof.Measures
 clauses: Whitefoot.ObligationProblem.DerivesProof Whitefoot.StateProof.RunConstants
 fixture: Fixtures.DerivedObligations Fixtures.ObligationProblems
 states: Fixtures.States Fixtures.SourceStates Fixtures.StateCounterexamples Fixtures.HeaderChanges Fixtures.CarriedOwed

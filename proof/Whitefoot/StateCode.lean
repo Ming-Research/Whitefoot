@@ -76,8 +76,8 @@ def Into.incoming {σ : StateSetting} {P : Type} : Into σ P → List P
   | .join _ _ ins => ins.map (·.1)
   | i => i.deps
 
-/-- The state at a point from the states before it. -/
-def transfer {P : Type} (σ : StateSetting) (derives : State σ → Obligation → Bool)
+/-- The state the rule of a point's form gives it from the states before it. -/
+def transferRule {P : Type} (σ : StateSetting) (derives : State σ → Obligation → Bool)
     (lookup : P → Option (State σ)) : Into σ P → Option (State σ)
   | .entry sig => some (stateAtEntry σ sig)
   | .step p acts => (lookup p).map (·.applyAll acts)
@@ -89,6 +89,12 @@ def transfer {P : Type} (σ : StateSetting) (derives : State σ → Obligation �
   | .continuation p before info after =>
     (lookup p).map fun st => (callContinuation σ (st.applyAll before) info).applyAll after
   | .invariant p acts inv site => (lookup p).map fun st => (st.applyAll acts).localInvariant derives inv site
+
+/-- The state at a point from the states before it: what the point's rule
+gives, with the measures its relations read (`State.readMeasures`). -/
+def transfer {P : Type} (σ : StateSetting) (derives : State σ → Obligation → Bool)
+    (lookup : P → Option (State σ)) (i : Into σ P) : Option (State σ) :=
+  (transferRule σ derives lookup i).map State.readMeasures
 
 /-- Every point's state, computed in the code's order by the rules of
 chapter 11, part L9 deciding what is derived. -/

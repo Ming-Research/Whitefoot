@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [clauses, fixture, states, second, division, first]
+        part: [measures, clauses, fixture, states, second, division, first]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

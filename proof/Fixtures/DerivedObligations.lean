@@ -35,6 +35,66 @@ def st : St := (stateAtEntry stSetting (sig [("xs", .arr u64, false)] [.rel (le 
 
 end Length
 
+/-! ## A capacity no step reads
+
+The setting's length cell states `len <= cap`. -/
+
+namespace Capacity
+
+def capRel : RelSetting :=
+  { RelProbe.setting with
+    hasMeasure := fun t m => tHasMeasure t (if m == "cap" then "len" else m)
+    measure := fun t m w => tMeasure t (if m == "cap" then "len" else m) w }
+def capSetting : StateSetting :=
+  { stSetting with
+    toRelSetting := capRel
+    measureFacts := fun _ m x k => if m == "len" then [le k (.measure x "cap")] else []
+    theoryContra := ObligationProblem.contra capRel
+    theorySup := ObligationProblem.sup capRel }
+def st : State capSetting :=
+  stateAtEntry capSetting
+    { fn := "f", params := [("xs", .arr u64, false), ("i", u64, false)], ctx := {},
+      contract := { params := ["xs", "i"], result := "result", requires := [.rel (lt (n "i") (len (n "xs")))],
+                    ensures := [] } }
+def derived (st : State capSetting) (r : Rel) : Bool :=
+  st.WellFormed && ObligationProblem.derives st (.holds .localInvariant 0 (.rel r) none)
+
+#guard derived st (lt (n "i") (.measure (n "xs") "cap"))
+#guard !derived st (lt (.add (n "i") (lit 1)) (len (n "xs")))
+#guard !derived st (lt (.add (n "i") (lit 1)) (.measure (n "xs") "cap"))
+-- The state's own reading of its relations reaches the capacity as well.
+#guard st.readMeasures.WellFormed
+#guard st.readMeasures.nodes.any fun k => match k.kind with | .val (.measure _ "cap") => true | _ => false
+#guard derived st.readMeasures (lt (n "i") (.measure (n "xs") "cap"))
+#guard !derived st.readMeasures (lt (.add (n "i") (lit 1)) (len (n "xs")))
+
+end Capacity
+
+/-! ## A length only a requirement reads, over a join
+
+`requires xs.len <= 8, ys.len <= 3`, then `if small { xs = ys }`. The fork's
+relation reads the length of `xs`, so the join bounds it. -/
+
+namespace JoinedLength
+
+def entry : St := (stateAtEntry stSetting (sig [("xs", .arr u64, false), ("ys", .arr u64, false), ("m", u64, false)]
+  [.rel (le (len (n "xs")) (lit 8)), .rel (le (len (n "ys")) (lit 3))])).applyAll
+  [.read "vm" "m" [], .lit "ten" (u 10) u64, .row "small" "<" ["vm", "ten"] T.bool]
+def joinOf (fork : St) : St :=
+  join stSetting "J" fork
+    [fork.applyAll [.branch "small" true "then", .read "vys" "ys" [], .write "xs" [] (.value "vys") "xs1"],
+     fork.applyAll [.branch "small" false "else"]]
+def st : St := joinOf entry.readMeasures
+def bounded (st : St) : Bool :=
+  st.facts.any fun f => f.source == .join && f.stated.names.contains "J xs value.len"
+
+#guard bounded st
+#guard !bounded (joinOf entry)
+#guard derived st (le (len (n "xs")) (lit 8))
+#guard !derived st (le (len (n "xs")) (lit 7))
+
+end JoinedLength
+
 /-! ## A field of a value just made, and one an `if` tests -/
 
 namespace Field
@@ -154,6 +214,30 @@ def owes (hi : Term) : Obligation :=
 #guard !ObligationProblem.derives entry (owes (.add (len (n "xs")) (lit 1)))
 
 end Range
+
+/-! ## A fact routed on a result's variant
+
+`classify(value: x)` ensures `value <= 4` where its result is a `Jump`. -/
+
+namespace Routed
+
+def call : CallInfo stSetting :=
+  { callee := "classify",
+    contract := { params := ["value"], result := "result", requires := [],
+                  ensures := [{ route := some "Jump", body := .rel (le (n "value") (lit 4)) }] },
+    ctx := { params := [("value", u64)], results := [("result", .insn)] },
+    values := [("value", "vx")], result := "got", resultTy := .insn, site := "call classify" }
+def called : St :=
+  callContinuation stSetting ((stateAtEntry stSetting (sig [("x", u64, false)])).applyAll [.read "vx" "x" []]) call
+def arm (k : Nat) : St :=
+  called.applyAll [.arm "got" [.variant "Jump", .variant "Branch", .variant "Halt"] k "arm"]
+
+#guard derived (arm 0) (le (n "x") (lit 4))
+#guard !derived (arm 0) (le (n "x") (lit 3))
+#guard !derived (arm 1) (le (n "x") (lit 4))
+#guard !derived called (le (n "x") (lit 4))
+
+end Routed
 
 /-! ## An array a library function fills, read at one subscript (O6511)
 
