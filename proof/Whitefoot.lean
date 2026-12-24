@@ -231,6 +231,7 @@ import Whitefoot.CertProofs
 import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency
+import Whitefoot.LaunchViews
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
@@ -969,6 +970,8 @@ import Whitefoot.OwnProofs.Stops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
+import Whitefoot.LaunchViewsProof
+import Whitefoot.SourceLaunches
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.TypeProof.PreludeSignatures
