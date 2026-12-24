@@ -224,4 +224,38 @@ def unreadable : Option (List SiteFault × List SiteFault) := do
   | some ([.unread _], [.noState]) => true
   | _ => false
 
+
+def diagFault : SiteFault → String
+  | .noState => "noState"
+  | .unread w => "unread " ++ w
+  | .operation _ => "operation"
+  | .obligation o => "obligation " ++ (match o with
+    | .entails _ (.rel (.cmp op a b)) => reprStr op ++ " " ++ reprStr a ++ " " ++ reprStr b
+    | _ => "?")
+
+def diagRange (body : List String) : String :=
+  match treeOf (fnProgram resliced.1 ["requires hi <= 2_u64"] body) with
+  | none => "no tree"
+  | some tree =>
+    let c := symOf tree
+    let faults := (rangeRejections c srcDerives).map fun r => reprStr r.point.pos ++ diagFault r.fault
+    let last := (c.transfers srcDerives).flatMap fun (p, st, acts) => match st with
+      | some st => if p.pos == [body.length - 2] then
+          let e := st.applyAll acts
+          e.facts.filterMap fun f => match f.stated with
+            | .rel r => some (f.id ++ ":" ++ reprStr r)
+            | _ => none
+        else []
+      | none => ["none"]
+    String.intercalate "; " faults ++ " FACTS " ++ (String.intercalate " | " last)
+
+def diagBodies : List (String × List String) := [
+  ("once hi", ["let part = &v^[1_u64..3_u64];", "let sub = &part^[0_u64..hi];", "return 0_u64;"]),
+  ("again literal", ["let part = &v^[0_u64..1_u64];", "set part = &v^[1_u64..3_u64];", "let sub = &part^[0_u64..2_u64];", "return 0_u64;"]),
+  ("again hi", resliced.2)]
+
+#eval (do
+  let all := diagBodies.map fun (n, b) => ((n ++ ": " ++ diagRange b).replace "\n" " ").replace "Kernel." ""
+  throw (IO.userError (String.intercalate " ### " all)) : IO Unit)
+
 end StateJudgmentsProbe
