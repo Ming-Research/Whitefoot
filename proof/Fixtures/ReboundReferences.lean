@@ -56,7 +56,20 @@ private def two := ["let y = array_filled::<u64, 3>(value: 1_u64);", "let z = ar
 private def rowDecl := "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n"
 private def row := ["let z = array_filled::<u64, 3>(value: 1_u64);", "let r = Row(used: 5_u64, cells: z);"]
 
+private def sideDecl := "enum Side {\n  One(foo: u64);\n  Two(left: u64);\n}\n\n"
+private def bagDecl := pairDecl ++ "struct Other {\n  foo: u64;\n}\n\nenum Kind {\n  A(g: Other);\n  B(h: Pair);\n}\n\n" ++
+  "struct Bag {\n  first: Pair;\n  second: Pair;\n  kind: Kind;\n}\n\n"
+private def bag := ["let c = Pair(left: 1_u64, right: 2_u64);", "let d = Pair(left: 3_u64, right: 4_u64);", "let f = Other(foo: 1_u64);",
+  "let a = A(g: f);", "let s = Bag(first: c, second: d, kind: a);", "let q = Pair(left: 5_u64, right: 6_u64);", "let b = B(h: q);",
+  "let k = 0_u64;", "let x = &s.first;"]
+private def readsKind := ["match &s.kind {", "  A(g: y) => {", "    set k = y^.foo;", "  }", "  B(h: z) => {", "    set k = z^.left;", "  }", "}",
+  "let e = k;"]
+
 /-! ## The programs -/
+
+private def otherVariant := ["let m = One(foo: 1_u64);", "let k = 0_u64;"] ++
+  twice ["match &m {", "  One(foo: c) => {", "  }", "  Two(left: d) => {", "    set d^ = 9_u64;", "  }", "}"] ++
+  ["match &m {", "  One(foo: c) => {", "    set k = c^;", "  }", "  Two(left: d) => {", "    set k = d^;", "  }", "}", "let e = k;"]
 
 private def places : List Trial := [
   { what := "alias of a rebound reference, used after another rebinding", holds := ends 9 9 3, stale := [([5], "o", 2)]
@@ -95,7 +108,13 @@ private def places : List Trial := [
     holds := [("e", [6], 9), ("o", [7], 2), ("f", [8], 9), ("h", [9], 6)]
     text := program boxDecl (lines (box ++ ["let x = &s.pair;"] ++
       twice ["set x^.left = 9_u64;", "set x = &s.box.pair;"] ++
-      ["let e = s.pair.left;", "let o = s.pair.right;", "let f = s.box.pair.left;", "let h = s.box.pair.right;"])) } ]
+      ["let e = s.pair.left;", "let o = s.pair.right;", "let f = s.box.pair.left;", "let h = s.box.pair.right;"])) },
+  { what := "write through the variant an enum does not hold", holds := [("e", [4], 1)]
+    text := program sideDecl (lines otherVariant) },
+  { what := "field written below a prefix of an enum that holds another variant", holds := [("e", [11], 1)]
+    text := program bagDecl (lines (bag ++ twice ["set x^.left = 9_u64;", "set x = &s.second;"] ++ readsKind)) },
+  { what := "enum replaced in a loop that writes a field below a prefix of it", holds := [("e", [11], 5)]
+    text := program bagDecl (lines (bag ++ twice ["set x^.left = 9_u64;", "set s.kind = b;", "set x = &s.second;"] ++ readsKind)) } ]
 
 private def runs : List Trial := [
   { what := "run rebound to another interval", holds := ends 9 9 3 ++ [("u", [5], 1)], stale := [([4], "e", 1), ([5], "o", 1)]
@@ -181,13 +200,77 @@ private def swapped (decls : String) (made : List String) (first second : String
 
 -- A write below an element of a run names the elements at any subscript and
 -- the field below them, so another field of the elements keeps its fact; one
--- below a prefix changes all the prefix covers.
+-- below a prefix names the field under any value the prefix covers [STATE-5].
 private def elementOfRun : HeaderLoc := { root := "v", steps := [.run .range, anyIndex] }
 #guard elementOfRun.changed { path := [.field "left"] } == some ("v", { path := [.index "*", .field "left"] })
 -- A call that writes a whole run changes its elements alone.
 #guard ({ root := "v", steps := [.run .range], mode := some .contiguous } : HeaderLoc).changed { path := [] } ==
   some ("v", { path := [.index "*"] })
-#guard ({ elementOfRun with cover := true } : HeaderLoc).changed { path := [.field "left"] } == some ("v", { path := [] })
+private def belowRun : HeaderLoc := { elementOfRun with cover := true }
+#guard belowRun.changed { path := [.field "left"] } == some ("v", { above := some [.index "*"], path := [.field "left"] })
+-- A write of all the reference may refer to changes all the prefix covers.
+#guard belowRun.changed { path := [] } == some ("v", { path := [.index "*"] })
+#guard belowRun.changed { path := [], selection := .measure "cap" } ==
+  some ("v", { above := some [.index "*"], path := [], word := some "cap" })
+-- What a run below a prefix refers to is its elements, and what a reference to
+-- a field below one refers to is that field's.
+#guard ({ belowRun with mode := some .contiguous } : HeaderLoc).changed { path := [] } ==
+  some ("v", { above := some [.index "*"], path := [.index "*"] })
+#guard ({ belowRun with suffix := [.place (.field "cells")], mode := some .contiguous } : HeaderLoc).changed { path := [] } ==
+  some ("v", { above := some [.index "*"], path := [.field "cells", .index "*"] })
+#guard ({ belowRun with suffix := [.place (.field "pair")] } : HeaderLoc).changed { path := [.field "left"] } ==
+  some ("v", { above := some [.index "*"], path := [.field "pair", .field "left"] })
+-- A holder's description at a header has no steps after its tail [REF-1].
+#guard joinLoc [] { belowRun with suffix := [.place (.field "pair")] } == [belowRun]
+
+/-! ## A field written below a prefix [STATE-5]
+
+The reference may be at any path below the prefix, so the write changes the
+field of that name at any depth and nothing else: the header keeps the
+entering value of every other part. -/
+
+private def shelf (n : Nat → Int) : Owned :=
+  let u := fun k => some (Owned.int 64 false (n k))
+  let two := fun a b => some (Owned.agg false 0 (Parts.ofList [a, b]))
+  .agg false 0 (Parts.ofList [two (u 0) (u 1), some (.agg false 0 (Parts.ofList [two (u 2) (u 3)]))])
+
+/-- What the header of the loop at `pos` holds in a root of the type named
+`ty`, where the entering value is `o` and the header's own is `own`. -/
+private def atLoop (text : String) (pos : SPos) (root ty : String) (o own : Owned) : Option Owned :=
+  (treeOf text).bind fun tree =>
+    match SymCode.into (symOf tree) { fn := "main", pos, tag := "header" } with
+    | .header _ _ h => some (headerOverlay (sourceStateSettingOf (typeDeclsOf tree)) false o own (.named [ty])
+        ((h.writes.filter (·.1 == root)).map (·.2)))
+    | _ => none
+
+private def atPrefix (text : String) (pos : SPos) : Option Owned :=
+  atLoop text pos (binderName "s" [3]) "Shelf" (shelf fun k => [1, 2, 5, 6].getD k 0) (shelf fun _ => 7)
+
+private def belowPrefix (write : String) (first second : String := "s.pair") : String :=
+  program boxDecl (lines (box ++ [s!"let x = &{first};"] ++ twice [write, s!"set x = &{second};"] ++
+    ["let e = s.pair.left;", "let o = s.pair.right;", "let g = o;"]))
+
+private def leaves (w : Option Owned) : List Int :=
+  [[0, 0], [0, 1], [1, 0, 0], [1, 0, 1]].map fun q => match w.bind (·.at? q) with
+    | some (.int _ _ z) => z
+    | _ => -1
+
+-- The write lies below the reference, or the reference is to the field.
+#eval show IO Unit from do
+  let direct := belowPrefix "set x^.left = 9_u64;" "s.pair" "s.box.pair"
+  let part := program boxDecl (lines (box ++ ["let x = &s.pair;"] ++
+    twice ["let q = &x^.left;", "set q^ = 9_u64;", "set x = &s.box.pair;"] ++ ["let o = s.pair.right;", "let g = o;"]))
+  let plain := belowPrefix "set x^.left = 9_u64;" "s.pair" "s.pair"
+  let seen := [direct, part, plain].map fun t => leaves (atPrefix t [5])
+  unless seen == [[7, 2, 7, 6], [7, 2, 7, 6], [7, 2, 5, 6]] do
+    throw (IO.userError s!"a field written below a prefix: the headers hold {seen}")
+
+-- A write through one variant keeps what is read through the other.
+private def side (tag : Nat) (n : Int) : Owned := .agg false tag (Parts.ofList [some (.int 64 false n)])
+private def sideAt (o own : Owned) : Option Owned :=
+  atLoop (program sideDecl (lines otherVariant)) [2] (binderName "m" [0]) "Side" o own
+#guard sideAt (side 0 1) (side 0 7) == some (side 0 1)
+#guard sideAt (side 1 1) (side 1 7) == some (side 1 7)
 
 /-! ## What the comparison refuses -/
 
@@ -232,6 +315,12 @@ private def thereAndBack := program pairDecl (lines ([pair, "let x = &p.left;"] 
     !(gaps (altered tree (onSummaries (·.map fun l => { l with steps := [field "left"] })))).isEmpty
 -- The write through the saved reference left out of the header's writes.
 #guard refused fields fun h => { h with writes := h.writes.filter (·.1 != binderName "p" [0]) }
+-- The write below the prefix listed without the unknown part between the two,
+-- and with another field after it.
+#guard refused (belowPrefix "set x^.left = 9_u64;" "s.pair" "s.box.pair") fun h =>
+  { h with writes := h.writes.map fun (r, c) => (r, (c.above.map fun R => { path := R ++ c.path }).getD c) }
+#guard refused (belowPrefix "set x^.left = 9_u64;" "s.pair" "s.box.pair") fun h =>
+  { h with writes := h.writes.map fun (r, c) => (r, if c.above.isSome then { c with path := [.field "right"] } else c) }
 -- The write's place taken from what the header says of the reference, which
 -- the iteration has rebound before the write.
 #guard (treeOf thereAndBack).any fun tree =>

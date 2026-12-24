@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+mod boxed_contents;
 mod carried_limit;
 mod carried_limit_corners;
 mod carried_positions;
@@ -33,6 +34,7 @@ mod refusals;
 mod relation_subscripts;
 mod requirement_subscripts;
 mod result_names;
+mod self_containment;
 mod sources;
 mod type_invariants;
 mod variants;

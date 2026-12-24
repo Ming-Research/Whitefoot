@@ -1,0 +1,12 @@
+struct Outer {
+  kept: Box<Node>;
+}
+
+struct Node {
+  weight: u64;
+  next: Node;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

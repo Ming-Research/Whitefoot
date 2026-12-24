@@ -1,0 +1,11 @@
+struct Left {
+  next: Right;
+}
+
+struct Right {
+  back: Left;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
