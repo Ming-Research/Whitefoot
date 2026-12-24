@@ -86,7 +86,8 @@ theorem started_members (inv : FrameStep.Inv u) {m : Machine P} (strands : m.str
   obtain ⟨w, hw⟩ := (StrandOrigins.launched s o site cells r es m k (StrandOrigins.carriesSame rfl)
     (Nat.le_refl _)).2.2.2 i hi
   refine ⟨List.find?_eq_none.mpr fun z hz => by simpa using fresh z hz, w, hw, ?_⟩
-  rcases HeldLive.launch_born s o site cells r es m k w (List.mem_of_find?_eq_some hw) with old | ⟨_, _, _, _, member, _⟩
+  rcases HeldLive.launch_born s o site cells r es m k w (List.mem_of_find?_eq_some hw) with
+      old | ⟨_, _, _, _, _, member, _⟩
   · exact absurd (ReplaySteps.foundId hw) (fresh w (by rw [← strands]; exact old))
   · exact member
 

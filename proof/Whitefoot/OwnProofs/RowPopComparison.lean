@@ -124,9 +124,9 @@ private theorem known_noProper (f : Facts c.tc c.proves val entry now act)
       exact noProper (swap (comp.1 _ _ y (.one q) apart (hx.comparedAt roots) (appended_cut hw roots)))
 
 private theorem suffix_noProper (f : Facts c.tc c.proves val entry now act)
-    {a b : RPlace Ty} {id : Nat × String} {ss ts : List (StepR Ty)}
-    (hh : (.cover a id ss : Loc Ty).selectsUnder c.tc val now act G y)
-    (hw : (.cover b id ts : Loc Ty).selectsUnder c.tc val now act G (.one q))
+    {a b : RPlace Ty} {id : Nat × String} {ss ts : List (StepR Ty)} {crossed crossed' : Bool}
+    (hh : (.cover a id ss crossed : Loc Ty).selectsUnder c.tc val now act G y)
+    (hw : (.cover b id ts crossed' : Loc Ty).selectsUnder c.tc val now act G (.one q))
     (parts : PartFree ss) (sep : judgeSteps c.tc c.proves a ss (ts ++ [.part t .filled]) true = .disjoint)
     (clear : ∀ i < Layout.slots, ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
     NoProper (.one q) y := by
@@ -179,8 +179,8 @@ theorem noProper_of_survival (f : Facts c.tc c.proves val entry now act)
     | path w =>
       exact known_noProper (t := t) (p := p) f comp roots (selected hh).cut (selected hw) knownParts
         (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep) clear
-    | cover w id ts => exact unchanged (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep)
-  | cover p id ss =>
+    | cover w id ts _ => exact unchanged (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep)
+  | cover p id ss _ =>
     cases window with
     | path w =>
       have cut : separatedBefore c.tc c.proves p (w.extend [.part t .filled]) = true := by
@@ -203,7 +203,7 @@ theorem noProper_of_survival (f : Facts c.tc c.proves val entry now act)
         have parts := knownParts.subset (show (p.take (w.steps.length + 1)).steps ⊆ p.steps from
           (show p.steps.take (w.steps.length + 1) <+: p.steps from ⟨_, List.take_append_drop _ _⟩).subset)
         exact known_noProper (t := t) f comp roots ((selected hh).shorten _) (selected hw) parts sep' clear
-    | cover w id' ts =>
+    | cover w id' ts _ =>
       by_cases h : id = id'
       · subst id'
         exact suffix_noProper (t := t) f hh hw suffixParts (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep) clear

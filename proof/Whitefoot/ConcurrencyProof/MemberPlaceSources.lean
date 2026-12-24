@@ -2795,19 +2795,19 @@ private theorem nextSources {start next : Machine P} {k : MemberKey} {st t : Str
 
 variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
 
-private theorem sources {start : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+/-- A step of the member's run alone changes no activation outside the member,
+and the views of the sites that enclose the member cover each of its accesses. -/
+theorem stepCovers {start next : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
     (facts : MemberFacts c env J V den T m) (hist : MemberHistory c env start m y k st)
-    (pos : MemberPosition c env m y k st start n) (bind : MemberBindingsAgree m n st) :
-    MemberSources c env V den start m n y := by
-  intro p needs
-  obtain ⟨t, lookup, _, need⟩ := needs
+    (pos : MemberPosition c env m y k st start n) (bind : MemberBindingsAgree m n st)
+    (step : stepBy c env.solo n y = some next) :
+    ∃ t, n.strand? y = some t ∧
+      (∀ i : ActId, ¬ y <+: i.1 → (i ∈ n.store.acts ↔ i ∈ next.store.acts)) ∧
+      ∀ e ∈ stepEvents n next, ∀ a, e.kind = .access a →
+        (∀ x ∈ start.members, x ∈ next.members) ∧ EnclosingCover V den next y a ∧
+        (MemberRowPlace c m n next t a ∨ MemberSavedPlace c env start m y t a) := by
+  obtain ⟨t, lookup, ctl, _⟩ := pos.control
   refine ⟨t, lookup, ?_⟩
-  rcases need with binding | ⟨next, step, access⟩
-  · exact Or.inl binding
-  refine Or.inr ⟨next, step, ?_⟩
-  obtain ⟨r, hr, ctl, _⟩ := pos.control
-  rw [lookup] at hr
-  cases hr
   have id := lookupId lookup
   subst y
   obtain ⟨b, occ, launched, starts⟩ := hist.launch
@@ -2829,11 +2829,26 @@ private theorem sources {start : Machine P} {y : StrandId} {k : MemberKey} {st :
   cases hx
   obtain ⟨acts, event⟩ := nextSources actual hist.current lookup ctl bind
     (fun f hf => (live f hf).1) inv ready (sound n pos.alone).2.1 step
+  refine ⟨acts, fun e he a kind => ?_⟩
+  obtain ⟨⟨i, hi, origin, program⟩, source⟩ := event e he a kind
+  have more := snoc pos.alone step
+  exact ⟨(soloInv init more).members, (sound next more).2.2.2 i e a hi origin kind program, source⟩
+
+private theorem sources {start : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+    (facts : MemberFacts c env J V den T m) (hist : MemberHistory c env start m y k st)
+    (pos : MemberPosition c env m y k st start n) (bind : MemberBindingsAgree m n st) :
+    MemberSources c env V den start m n y := by
+  intro p needs
+  obtain ⟨t, lookup, _, need⟩ := needs
+  refine ⟨t, lookup, ?_⟩
+  rcases need with binding | ⟨next, step, access⟩
+  · exact Or.inl binding
+  refine Or.inr ⟨next, step, ?_⟩
+  obtain ⟨r, hr, acts, event⟩ := stepCovers facts hist pos bind step
+  rw [lookup] at hr
+  cases hr
   rcases access with ⟨e, he, a, kind, place⟩ | ⟨act, name, place, diff⟩
-  · obtain ⟨⟨i, hi, origin, program⟩, source⟩ := event e he a kind
-    have more := snoc pos.alone step
-    exact Or.inr ⟨e, he, a, kind, place, (soloInv init more).members,
-      (sound next more).2.2.2 i e a hi origin kind program, source⟩
+  · exact Or.inr ⟨e, he, a, kind, place, event e he a kind⟩
   · refine Or.inl ⟨act, name, place, ?_, diff⟩
     exact Classical.byContradiction (fun outside => diff (acts act outside))
 

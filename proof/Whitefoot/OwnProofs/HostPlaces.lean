@@ -53,7 +53,7 @@ theorem argsMatch_length : ∀ (tys : List Ty) (as : List (Arg Ty)) (hs : List H
 arguments, meet what a call checks of its arguments. No activation binds them,
 so they carry no name. -/
 theorem checked {cb : Body Ty} {eargs : List (Arg Ty)} {lead : List Owned} {vs : List Held}
-    (typed : argsTyped c.tc c.body cb eargs lead.length = true) (kept : argsKeepMeasures sa eargs = true)
+    (typed : argsTyped c.tc c.body cb eargs lead.length = true)
     (accepted : (eargs.foldl (checkActual c) (sa, [])).2 = [])
     (leading : ∀ (k : Nat) (v : Owned) (t : Ty), lead[k]? = some v → (cb.params.map (·.2.1))[k]? = some t →
       fitsTy c.tc t v = true)
@@ -71,7 +71,7 @@ theorem checked {cb : Body Ty} {eargs : List (Arg Ty)} {lead : List Owned} {vs :
       Prod.snd) = lead.map Held.owned ++ vs := by
     rw [List.take_of_length_le (by rw [List.length_map, len]; exact Nat.le_refl _), List.map_map]
     exact List.map_id _
-  refine ⟨⟨typed, kept, accepted, fun k lt t v ty held => ?_, ?_⟩, len⟩
+  refine ⟨⟨typed, accepted, fun k lt t v ty held => ?_, ?_⟩, len⟩
   · rw [values, List.getElem?_append_left (by simpa using lt), List.getElem?_map] at held
     obtain ⟨w, hw, rfl⟩ := Option.map_eq_some_iff.mp held
     exact ⟨w, rfl, leading k w t hw ty⟩
@@ -175,11 +175,10 @@ theorem host_call (d : RowContext C P Ty) {name : String} {args : List Owned} {w
   obtain ⟨accept, _, _, types, _⟩ := d.reached.1
   have typed := typed_last_event types d.body d.atNode last
   have accepted := accepted_last_event accept d.toRowRun.nodeAtRow last
-  have kept := d.argumentsKept last
   rcases all.kind with ⟨⟨ws', d', rfl⟩, rfl⟩ | ⟨p, ws', v, t, rfl, rfl, first, fit, hit, tags, x, u, own⟩
   · obtain rfl : ws' = ws := (Prod.mk.inj (Option.some.inj callee)).2
     simp only [evTyped, body, Bool.and_eq_true] at typed
-    obtain ⟨check, len⟩ := checked (c := d.context) (st := d.m.store) (lead := []) typed.1.1 kept
+    obtain ⟨check, len⟩ := checked (c := d.context) (st := d.m.store) (lead := []) typed.1.1
       (call_actuals accepted) (fun _ _ _ h => by cases h) all.matched
     refine ⟨⟨_, f, ws', cb, _, last, rfl, body, by simp [Ev.calledRow, body, callActuals, callOffset], check, len,
       ⟨_, _, _, _, ctl⟩, all.written, all.holds, all.apart, all.typed, .inl ?_, fun _ _ _ _ same => by
@@ -197,7 +196,7 @@ theorem host_call (d : RowContext C P Ty) {name : String} {args : List Owned} {w
       | some t =>
         simp only [evTyped, body, hp, Bool.and_eq_true] at typed
         exact typed.2
-    obtain ⟨check, len⟩ := checked (c := d.context) (st := d.m.store) (lead := [v]) args kept
+    obtain ⟨check, len⟩ := checked (c := d.context) (st := d.m.store) (lead := [v]) args
       (update_actuals accepted) (fun k w s hw hs => by
         cases k with
         | zero =>
@@ -303,7 +302,13 @@ theorem address {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.
   obtain ⟨r, i, p, v, T, inRow, cat, row, place, param, held, range, index, type'⟩ := h.entry mem
   obtain ⟨T', param', typed⟩ := row.param
   obtain rfl : T = T' := by simpa [param] using param'
-  obtain ⟨z, sel, whole⟩ := d.argumentTyped h.check h.last h.callee h.body row.actual param typed row.selection
+  obtain ⟨_, _, _, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast h.last
+  obtain ⟨z, sel, placed⟩ := h.check.argumentPlaced (d := d) h.last h.callee h.body cut good shared facts
+    row.actual param typed row.selection
+  -- the row writes through this parameter, so its argument selects no descriptor word
+  have written : h.cb.writesParam r.path.param = true := List.any_eq_true.mpr ⟨r, inRow, by simp [cat]⟩
+  have whole : RowEdit.selectionTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) T z = true := by
+    simpa [argPlaced, written] using placed
   have distinct := boundNames_nodup d.reached.1.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? h.body)
   have decl := StructuralRow.param_decl distinct (List.mem_of_getElem? param)
   have checked := List.all_eq_true.mp h.typed r inRow

@@ -647,8 +647,8 @@ theorem filled {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
         exact d.entrySlot d.history.agree (d.entryValue decl inRow target) (fun _ root => d.entryHolds target root)
           (WriteSource.entry_place he cat (by rw [hr]; exact hz)) (by rw [same]; exact cover)
       · obtain ⟨U, fits, typed⟩ := RowHeldFit.entry_target d rowEntriesTyped hole
-        exact EntryOccupancy.filled_of_fit (CallFill.address_of_typed
-          (fun c hc => fixed c ((ov_covers_iff.mp under).1.trans hc)) typed) fits free under same occ
+        exact EntryOccupancy.filled_of_fit (RowHeldFit.address_of_placed
+          (fun c hc => fixed c ((ov_covers_iff.mp under).1.trans hc)) typed address under) fits free under same occ
   · by_cases same : Place.binding d.f.act x = y.1
     · rw [← same]
       simp [slotFilled, Place.binding]

@@ -134,7 +134,7 @@ theorem saved_aside (h : Here d callers above g rest fn r b a)
       · rw [ov_overlaps_of_root same] at over
         cases over
     have typedQ := typedQ (by rw [root]; exact Foot.own x)
-    have whole := h.primitive_whole decl prim root typedQ
+    have whole := h.primitive_whole decl prim root (placeTyped_of_typed typedQ)
     have address := CallFill.address_of_typed fixed typedQ
     rw [whole] at address
     have same : u' = ty := by

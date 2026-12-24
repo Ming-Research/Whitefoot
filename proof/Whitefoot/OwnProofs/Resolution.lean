@@ -883,7 +883,7 @@ theorem extend_selection {held : Held} {ts : List Place} {x : String} {l : Loc T
       rw [hc]
       exact hz
     simp [Loc.extend, concretizesB, full, pre.places_subset hq]
-  | cover anchor tag suf =>
+  | cover anchor tag suf _ =>
     have hs : ovPlaces held.sel? = ts := by cases held <;> cases ht <;> rfl
     have hu := covered_fold tc v store ts (owned_targets hf ht) rest held.sel? hs
     rw [hr] at hu

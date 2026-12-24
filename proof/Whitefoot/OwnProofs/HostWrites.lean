@@ -210,7 +210,7 @@ variable (reach : R.Reached m₀) (S : T.Static R)
 
 include reach in
 theorem law_of : LawfulCells R.tc := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
   exact law
 
 omit [Code C P] in

@@ -185,10 +185,10 @@ def SameOrDisjointSound : Prop :=
 descendant of R, on either side of the judgment. -/
 def CoverSound : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool) (a : RPlace Ty)
-    (t : Nat × String) (s : List (StepR Ty)) (q : RPlace Ty),
+    (t : Nat × String) (s : List (StepR Ty)) (crossed : Bool) (q : RPlace Ty),
     q.root = a.root → (q.steps <+: a.steps ∨ a.steps <+: q.steps) →
-      judgeLoc tc pr (.cover a t s) (.path q) ≠ .disjoint ∧
-        judgeLoc tc pr (.path q) (.cover a t s) ≠ .disjoint
+      judgeLoc tc pr (.cover a t s crossed) (.path q) ≠ .disjoint ∧
+        judgeLoc tc pr (.path q) (.cover a t s crossed) ≠ .disjoint
 
 /-- WIN-2, line 2: the fixed answers about a window's named parts agree with
 the logical offsets the parts select at a `len` within `cap`: parts the

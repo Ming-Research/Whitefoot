@@ -166,7 +166,7 @@ theorem clear_targets {b : Body Ty} {act : ActId} {val : Valuation} {h : Holder 
       · rw [here]; exact Nat.le_refl _
     · obtain rfl : o = o' := Option.some.inj ho
       refine protect fun cover => ?_
-      rcases EntryOccupancy.cover_one cover with above | here
+      rcases cover_one cover with above | here
       · rw [off] at above; cases above
       · rw [here]; exact Nat.le_refl _
     · obtain rfl : o = o' := Option.some.inj ho
@@ -297,6 +297,37 @@ theorem fits {u : Ty} {L : List Place} (kept : Protected q z) (typed : typedAt t
   refine CallFill.address_of_typed (fun c eq => h.fixed c ?_) typed
   exact (ov_covers_iff.mp cover).1.trans eq
 
+/-- A kept descriptor word keeps its value: the write is at a part of a type. -/
+theorem word_fits {u : Ty} {L : List Place} (kept : Protected q z) (word : wordTyped tc s rt u z = true)
+    (old : holdsFitExcept tc s u z (q :: L) = true) : holdsFitExcept tc t u z L = true := by
+  cases ended : (exemptUnder z L).contains [] with
+  | true => exact holdsFit_of_exempt ended
+  | false =>
+  have off : q.covers z = false := by
+    refine Bool.eq_false_iff.mpr fun cover => ?_
+    obtain rfl := same_of_protected cover kept
+    have none := RowEdit.wordPos_untyped (RowHeldFit.wordPos_of_typed h.fixed word)
+    rw [h.address] at none
+    cases none
+  have open' : (exemptUnder z (q :: L)).contains [] = false := by
+    refine Bool.eq_false_iff.mpr fun bad => ?_
+    obtain ⟨l, mem, cover⟩ := RowHeldFit.covers_of_exempt bad
+    rcases List.mem_cons.mp mem with rfl | mem
+    · rw [off] at cover
+      cases cover
+    · rw [RowKept.exempt mem cover] at ended
+      cases ended
+  obtain ⟨_, _, _, _, _, _, rfl, _⟩ := wordTyped_iff.mp word
+  obtain ⟨w, value, leaf⟩ := RowHeldFit.word_head_same h.law old open'
+  have head := RowKept.Edit.head (.inr ⟨_, h.put⟩) (q := z) (by rw [off]; simp)
+  rw [value] at head
+  have value' := leaf _ head
+  have moved := RowHeldFit.word_fit_any h.law L old open'
+  unfold holdsFitExcept at moved ⊢
+  rw [value] at moved
+  rw [value']
+  exact moved
+
 /-- A reference stays valid where the write is above none of what it selects
 and covers no key set it depends on. -/
 theorem valid {r : Root} {w : Held} {ts : List Place} (held : s.root? r = some w) (targets : w.targets = some ts)
@@ -350,7 +381,7 @@ theorem carries (facts : Facts tc val s rt b act a) (site : Site s b act a q) {L
     obtain ⟨kept, base, _⟩ := clear_targets h.ranges known h.address (site.clear z mem valid _ known.1)
     exact ⟨w, known, fun x hx => ⟨kept x hx, rfl⟩, base⟩
   keys z mem valid w root o ho := protect fun cover => by
-    rcases EntryOccupancy.cover_one cover with above | here
+    rcases cover_one cover with above | here
     · rw [site.keys z mem valid w root o ho] at above
       cases above
     · rw [here]
@@ -360,6 +391,7 @@ theorem carries (facts : Facts tc val s rt b act a) (site : Site s b act a q) {L
     obtain ⟨kept, _, base⟩ := clear_targets h.ranges known h.address (site.clear z mem valid _ known.1)
     exact h.valid known.1 known.2.1 kept base (site.keys z mem valid _ known.1) ref
   fit _ _ kept typed old := h.fits kept typed (holdsFit_mono sub old)
+  word _ _ kept word old := h.word_fits kept word (holdsFit_mono sub old)
   temps n u arg old := by
     have old := holdsFit_mono sub old
     have ne : q.root ≠ (Place.binding act n).root := site.dead n (facts.machine n (Creation.arg_reserved arg))
