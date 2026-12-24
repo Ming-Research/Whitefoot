@@ -32,8 +32,9 @@ pub(crate) enum AtomKind {
     Read { base: u32, subscripts: Vec<Lin> },
 }
 
-/// The splits one literal, solution or contradiction rests on: the depths
-/// of the splits along the current branch, as a bit set.
+/// What one literal, solution or contradiction rests on, as a bit set: the
+/// depths of the splits along the current branch in the search, and the
+/// numbers of the facts at the point in the basis.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Tags(Vec<u64>);
 

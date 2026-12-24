@@ -25,7 +25,7 @@ use super::super::truth::{self, Stated};
 use super::literal::Literal;
 use super::problem::Former;
 use super::search::Problem;
-use super::theory::{Theory, TheoryWork, Unit};
+use super::theory::{Tags, Theory, TheoryWork, Unit};
 use crate::ir::IrBooleanOperation;
 
 /// What the basis is asked to decide.
@@ -36,9 +36,10 @@ pub(crate) enum Asked<'a> {
     Truth(ValueId, bool),
 }
 
-/// The value of a domain atom over constant operands [OP-17], `None` where
-/// it has none.
-pub(crate) type Constants<'f> = dyn FnMut(&mut State<'_>, &DomainAtom<ValueId>) -> Result<Option<bool>, StateFailure> + 'f;
+/// The value of a domain atom over constant operands [OP-17] where the facts
+/// numbered hold no more, with the facts that give it; `None` where it has
+/// none.
+pub(crate) type Constants<'f> = dyn FnMut(&mut State<'_>, &Tags, &DomainAtom<ValueId>) -> Result<Option<(bool, Tags)>, StateFailure> + 'f;
 
 /// A relation's place among the terms; its members' come before it.
 pub(crate) type TermId = usize;
@@ -92,28 +93,19 @@ impl Terms {
     }
 
     /// `relation`, or its negation where not `positive`.
-    fn relation(
-        &mut self,
-        state: &mut State<'_>,
-        constants: &mut Constants<'_>,
-        relation: &Relation<ValueId>,
-        positive: bool,
-    ) -> Result<TermId, StateFailure> {
-        Ok(match relation {
+    fn relation(&mut self, relation: &Relation<ValueId>, positive: bool) -> TermId {
+        match relation {
             Relation::True | Relation::False => self.constant(matches!(relation, Relation::True) == positive),
-            Relation::Not(inner) => self.relation(state, constants, inner, !positive)?,
+            Relation::Not(inner) => self.relation(inner, !positive),
             Relation::And(parts) | Relation::Or(parts) => {
                 let every = matches!(relation, Relation::And(_)) == positive;
-                let members = parts
-                    .iter()
-                    .map(|part| self.relation(state, constants, part, positive))
-                    .collect::<Result<_, _>>()?;
+                let members = parts.iter().map(|part| self.relation(part, positive)).collect();
                 self.combination(every, members)
             }
             Relation::Differ(both) => {
                 let [left, right] = both.as_ref();
-                let left = self.relation(state, constants, left, positive)?;
-                let right = self.relation(state, constants, right, true)?;
+                let left = self.relation(left, positive);
+                let right = self.relation(right, true);
                 self.id(Term::Differ([left, right]))
             }
             Relation::Atom(Atom::Compare(atom)) => {
@@ -121,13 +113,10 @@ impl Terms {
                 if positive { self.atom(same, opposite) } else { self.atom(opposite, same) }
             }
             Relation::Atom(Atom::Domain(atom)) => {
-                if let Some(holds) = constants(state, atom)? {
-                    return Ok(self.constant((holds == atom.positive) == positive));
-                }
                 let of = |positive| Relation::Atom(Atom::Domain(DomainAtom { positive, ..atom.clone() }));
                 self.atom(of(atom.positive == positive), of(atom.positive != positive))
             }
-        })
+        }
     }
 
     fn constant(&mut self, holds: bool) -> TermId {
@@ -139,13 +128,7 @@ impl Terms {
     }
 
     /// What the `Bool` value `value` states where it is `holds` [STATE-2].
-    fn truth(
-        &mut self,
-        state: &mut State<'_>,
-        constants: &mut Constants<'_>,
-        value: ValueId,
-        holds: bool,
-    ) -> Result<Option<TermId>, StateFailure> {
+    fn truth(&mut self, state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Option<TermId>, StateFailure> {
         if let Some(&known) = self.truths.get(&(value, holds)) {
             return Ok(known);
         }
@@ -153,16 +136,16 @@ impl Terms {
         let id = match stated.as_ref() {
             Stated::Unlisted => None,
             Stated::Row { operation, operands } => match (operation, operands.as_slice()) {
-                (IrBooleanOperation::Not, [inner]) => self.truth(state, constants, *inner, !holds)?,
+                (IrBooleanOperation::Not, [inner]) => self.truth(state, *inner, !holds)?,
                 (IrBooleanOperation::And | IrBooleanOperation::Or, [left, right]) => {
-                    let left = self.truth(state, constants, *left, holds)?;
-                    let right = self.truth(state, constants, *right, holds)?;
+                    let left = self.truth(state, *left, holds)?;
+                    let right = self.truth(state, *right, holds)?;
                     let every = matches!(operation, IrBooleanOperation::And) == holds;
                     left.zip(right).map(|(left, right)| self.combination(every, vec![left, right]))
                 }
                 (IrBooleanOperation::ExclusiveOr, [left, right]) => {
-                    let left = self.truth(state, constants, *left, holds)?;
-                    let right = self.truth(state, constants, *right, true)?;
+                    let left = self.truth(state, *left, holds)?;
+                    let right = self.truth(state, *right, true)?;
                     left.zip(right).map(|(left, right)| self.id(Term::Differ([left, right])))
                 }
                 _ => return Err(StateFailure(format!("the truth row {operation:?} has {} operands", operands.len()))),
@@ -175,9 +158,9 @@ impl Terms {
                 for part in parts {
                     let mut ways = Vec::with_capacity(part.guards.len() + 1);
                     for guard in &part.guards {
-                        ways.push(self.relation(state, constants, guard, !agree)?);
+                        ways.push(self.relation(guard, !agree));
                     }
-                    ways.push(self.relation(state, constants, &part.relation, agree)?);
+                    ways.push(self.relation(&part.relation, agree));
                     members.push(self.combination(!agree, ways));
                 }
                 Some(self.combination(agree, members))
@@ -198,10 +181,10 @@ impl Terms {
 
     /// The combination `fact` states under no condition; `None` where it
     /// states an atom, which the theory step reads, or holds under one.
-    fn stated(&mut self, state: &mut State<'_>, constants: &mut Constants<'_>, fact: &Fact) -> Result<Option<TermId>, StateFailure> {
+    fn stated(&mut self, state: &mut State<'_>, fact: &Fact) -> Result<Option<TermId>, StateFailure> {
         match fact {
             Fact::Relation(relation @ (Relation::Not(_) | Relation::And(_) | Relation::Or(_) | Relation::Differ(_))) => {
-                Ok(Some(self.relation(state, constants, relation, true)?))
+                Ok(Some(self.relation(relation, true)))
             }
             Fact::Selection { value, selected: Selected::Tag(tag) } => {
                 let Some(holds) = [true, false].into_iter().find(|holds| truth_tag(*holds) == *tag) else {
@@ -209,7 +192,7 @@ impl Terms {
                 };
                 // Only a `Bool` states a combination.
                 match truth::stated(state, *value)?.as_ref() {
-                    Stated::Row { .. } | Stated::Parts { .. } => self.truth(state, constants, *value, holds),
+                    Stated::Row { .. } | Stated::Parts { .. } => self.truth(state, *value, holds),
                     Stated::Unlisted | Stated::Nothing => Ok(None),
                 }
             }
@@ -232,19 +215,26 @@ fn opposite(atom: &CompareAtom<ValueId>) -> Relation<ValueId> {
     compare(&sum, written, &Sum::constant(Num::ZERO))
 }
 
-/// The basis at a point, over what it is asked there.
+/// The basis at a point, over what it is asked there. Each decision carries
+/// the facts it rests on, by their numbers among the facts at the point, so
+/// that leaving one out judges again only what rests on it.
 pub(crate) struct Basis {
     terms: Terms,
-    /// The terms a fact states under no condition, a conjunction's members
-    /// included.
-    stated: HashSet<TermId>,
+    /// The facts that state each term under no condition, a conjunction's
+    /// members included.
+    stated: HashMap<TermId, Vec<usize>>,
+    /// The domain atoms asked of that hold over constant operands [OP-17].
+    constants: HashMap<TermId, Tags>,
     problem: Problem,
-    /// The facts with no case, and the type ranges.
-    given: Vec<Unit>,
+    /// The facts with no case, each with its number, and the type ranges.
+    given: Vec<(Option<usize>, Unit)>,
     /// The negation of each atom asked of.
     denied: HashMap<TermId, Vec<Literal>>,
-    answers: HashMap<TermId, bool>,
-    contradictory: Option<bool>,
+    /// What each term judged rests on, `None` where it is not decided.
+    answers: HashMap<TermId, Option<Tags>>,
+    contradictory: Option<Option<Tags>>,
+    /// The facts left out.
+    out: Tags,
     pub(crate) work: TheoryWork,
 }
 
@@ -263,17 +253,25 @@ impl Basis {
         let mut ids = Vec::with_capacity(asked.len());
         for asked in asked {
             let id = match asked {
-                Asked::Relation(relation) => Some(terms.relation(state, constants, relation, true)?),
-                Asked::Truth(value, holds) => terms.truth(state, constants, *value, *holds)?,
+                Asked::Relation(relation) => Some(terms.relation(relation, true)),
+                Asked::Truth(value, holds) => terms.truth(state, *value, *holds)?,
             };
             let Some(id) = id else {
                 return Ok(None);
             };
             ids.push(id);
         }
+        let mut holding = HashMap::new();
+        for id in 0..terms.terms.len() {
+            if let Some(rests) = constant(state, constants, &Tags::default(), &terms.terms[id])? {
+                holding.insert(id, rests);
+            }
+        }
         let mut former = Former::new(state, point);
-        for fact in facts {
+        let mut owners = Vec::new();
+        for (number, fact) in facts.iter().enumerate() {
             former.fact(fact)?;
+            owners.resize(former.problem.given.len(), Some(number));
         }
         let mut denied = HashMap::new();
         for id in 0..terms.terms.len() {
@@ -283,31 +281,43 @@ impl Basis {
         }
         former.ranges()?;
         let problem = former.problem;
-        let given = super::units(&problem);
+        owners.resize(problem.given.len(), None);
+        let given = owners
+            .into_iter()
+            .zip(&problem.given)
+            .map(|(owner, given)| {
+                let tags = owner.map(Tags::single).unwrap_or_default();
+                (owner, Unit { literal: given.literal.clone(), tags })
+            })
+            .collect();
         // Atoms are the theory step's to read, so the facts matter by what
         // they state only where a combination is asked of.
-        let mut stated = HashSet::new();
+        let mut stated: HashMap<TermId, Vec<usize>> = HashMap::new();
         if terms.terms.iter().any(|term| !matches!(term, Term::Atom(_))) {
-            let mut pending = Vec::new();
-            for fact in facts {
-                pending.extend(terms.stated(state, constants, fact)?);
-            }
-            while let Some(id) = pending.pop() {
-                if stated.insert(id)
-                    && let Term::Every(members) = &terms.terms[id]
-                {
-                    pending.extend(members);
+            for (number, fact) in facts.iter().enumerate() {
+                let mut pending = Vec::from_iter(terms.stated(state, fact)?);
+                while let Some(id) = pending.pop() {
+                    let by = stated.entry(id).or_default();
+                    if by.last() == Some(&number) {
+                        continue;
+                    }
+                    by.push(number);
+                    if let Term::Every(members) = &terms.terms[id] {
+                        pending.extend(members);
+                    }
                 }
             }
         }
         let basis = Self {
             terms,
             stated,
+            constants: holding,
             problem,
             given,
             denied,
             answers: HashMap::new(),
             contradictory: None,
+            out: Tags::default(),
             work: TheoryWork::default(),
         };
         Ok(Some((basis, ids)))
@@ -315,45 +325,112 @@ impl Basis {
 
     /// Whether the basis finds the facts contradictory.
     pub(crate) fn contradictory(&mut self) -> bool {
-        if let Some(known) = self.contradictory {
-            return known;
-        }
-        let found = self.theory(&[]);
-        self.contradictory = Some(found);
-        found
+        self.contradiction().is_some()
     }
 
     /// Whether the basis decides `id`.
     pub(crate) fn decides(&mut self, id: TermId) -> bool {
-        self.decided(id, false)
+        self.decided(id, false).is_some()
     }
 
-    /// Where `covered`, the theory step found no contradiction with the
-    /// negation of `id` and more, so it finds none with that negation alone.
-    fn decided(&mut self, id: TermId, covered: bool) -> bool {
-        if let Some(&known) = self.answers.get(&id) {
-            return known;
+    /// The numbers of the facts by which the basis decides `id`, none of
+    /// which it decides that without, the others holding: each fact in turn
+    /// is left out where `id` stays decided. `count` is how many facts there
+    /// are.
+    pub(crate) fn deciding(
+        &mut self,
+        state: &mut State<'_>,
+        constants: &mut Constants<'_>,
+        id: TermId,
+        count: usize,
+    ) -> Result<Vec<usize>, StateFailure> {
+        let mut needed = Vec::new();
+        for fact in 0..count {
+            let Some(rests) = self.decided(id, false) else {
+                return Ok(Vec::new());
+            };
+            let before = rests
+                .contains(fact)
+                .then(|| (self.answers.clone(), self.constants.clone(), self.contradictory.clone(), self.out.clone()));
+            self.leave_out(state, constants, fact)?;
+            if let Some((answers, holding, contradictory, out)) = before
+                && self.decided(id, false).is_none()
+            {
+                needed.push(fact);
+                (self.answers, self.constants, self.contradictory, self.out) = (answers, holding, contradictory, out);
+            }
         }
-        let decided = self.stated.contains(&id) || self.asked(id, covered);
-        self.answers.insert(id, decided);
+        Ok(needed)
+    }
+
+    /// Leaves `fact` out. What does not rest on it stays decided, and what
+    /// is not decided with it is not decided without it.
+    fn leave_out(&mut self, state: &mut State<'_>, constants: &mut Constants<'_>, fact: usize) -> Result<(), StateFailure> {
+        self.out.insert(fact);
+        let rests = |tags: &Option<Tags>| tags.as_ref().is_some_and(|tags| tags.contains(fact));
+        self.answers.retain(|_, answer| !rests(answer));
+        if self.contradictory.as_ref().is_some_and(rests) {
+            self.contradictory = None;
+        }
+        let again = self.constants.iter().filter(|(_, tags)| tags.contains(fact)).map(|(id, _)| *id).collect::<Vec<_>>();
+        for id in again {
+            match constant(state, constants, &self.out, &self.terms.terms[id])? {
+                Some(rests) => self.constants.insert(id, rests),
+                None => self.constants.remove(&id),
+            };
+        }
+        Ok(())
+    }
+
+    fn contradiction(&mut self) -> Option<Tags> {
+        if let Some(known) = &self.contradictory {
+            return known.clone();
+        }
+        let found = self.theory(&[]);
+        self.contradictory = Some(found.clone());
+        found
+    }
+
+    /// What the decision of `id` rests on. Where `covered`, the theory step
+    /// found no contradiction with the negation of `id` and more, so it finds
+    /// none with that negation alone.
+    fn decided(&mut self, id: TermId, covered: bool) -> Option<Tags> {
+        if let Some(known) = self.answers.get(&id) {
+            return known.clone();
+        }
+        let stated = self.stated.get(&id).and_then(|by| by.iter().find(|fact| !self.out.contains(**fact)));
+        let decided = match (stated, self.constants.get(&id)) {
+            (Some(fact), _) => Some(Tags::single(*fact)),
+            (None, Some(rests)) => Some(rests.clone()),
+            (None, None) => self.asked(id, covered),
+        };
+        self.answers.insert(id, decided.clone());
         decided
     }
 
-    fn asked(&mut self, id: TermId, covered: bool) -> bool {
+    fn asked(&mut self, id: TermId, covered: bool) -> Option<Tags> {
         match self.terms.terms[id].clone() {
-            Term::Every(members) => members.into_iter().all(|member| self.decided(member, false)),
-            Term::Any(members) => {
-                (!covered && self.refuted(id)) || members.into_iter().any(|member| self.decided(member, true))
+            Term::Every(members) => {
+                let mut rests = Tags::default();
+                for member in members {
+                    rests.union(&self.decided(member, false)?);
+                }
+                Some(rests)
             }
-            Term::Atom(_) => !covered && self.refuted(id),
-            Term::Differ(_) => self.contradictory(),
+            Term::Any(members) => {
+                let refuted = if covered { None } else { self.refuted(id) };
+                refuted.or_else(|| members.into_iter().find_map(|member| self.decided(member, true)))
+            }
+            Term::Atom(_) if covered => None,
+            Term::Atom(_) => self.refuted(id),
+            Term::Differ(_) => self.contradiction(),
         }
     }
 
-    /// Whether the theory step finds the negation of an atom or a
-    /// disjunction contradictory: the literals that hold wherever it does
-    /// not, a member that fails in one of several ways giving none.
-    fn refuted(&mut self, id: TermId) -> bool {
+    /// What the theory step rests on where it finds the negation of an atom
+    /// or a disjunction contradictory: the literals that hold wherever it
+    /// does not, a member that fails in one of several ways giving none.
+    fn refuted(&mut self, id: TermId) -> Option<Tags> {
         let mut literals = Vec::new();
         let mut seen = HashSet::new();
         let mut pending = vec![id];
@@ -367,15 +444,34 @@ impl Basis {
                 Term::Every(_) | Term::Differ(_) => {}
             }
         }
-        if literals.is_empty() { self.contradictory() } else { self.theory(&literals) }
+        if literals.is_empty() { self.contradiction() } else { self.theory(&literals) }
     }
 
-    fn theory(&mut self, denied: &[Literal]) -> bool {
-        let mut set = self.given.clone();
+    fn theory(&mut self, denied: &[Literal]) -> Option<Tags> {
+        let mut set = self
+            .given
+            .iter()
+            .filter(|(owner, _)| owner.is_none_or(|fact| !self.out.contains(fact)))
+            .map(|(_, unit)| unit.clone())
+            .collect::<Vec<_>>();
         set.extend(denied.iter().cloned().map(Unit::given));
         let theory = Theory {
             atoms: &self.problem.atoms,
         };
-        theory.contradiction(&set, &mut self.work).is_some()
+        theory.contradiction(&set, &mut self.work)
     }
+}
+
+/// What `term` rests on where it is a domain atom that holds over constant
+/// operands [OP-17], the facts `out` holding no more.
+fn constant(
+    state: &mut State<'_>,
+    constants: &mut Constants<'_>,
+    out: &Tags,
+    term: &Term,
+) -> Result<Option<Tags>, StateFailure> {
+    let Term::Atom(Relation::Atom(Atom::Domain(atom))) = term else {
+        return Ok(None);
+    };
+    Ok(constants(state, out, atom)?.filter(|(holds, _)| *holds == atom.positive).map(|(_, rests)| rests))
 }

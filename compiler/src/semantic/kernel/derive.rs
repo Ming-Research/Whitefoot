@@ -51,7 +51,7 @@ use super::number::Num;
 use problem::{AtomKey, Former, hold};
 use search::{Problem, Work};
 pub(crate) use shortcut::Shortcuts;
-use theory::{Theory, TheoryWork, Unit};
+use theory::{Tags, Theory, TheoryWork, Unit};
 
 /// What the derivation found of one obligation [DER-1].
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -722,26 +722,15 @@ pub(crate) type Interval = (Option<Num>, Option<Num>);
 /// definitions that are equalities among them, and the type ranges of the
 /// values they name. `None` where those are contradictory; a side with no
 /// bound is `None`.
-#[cfg(test)]
 pub(crate) fn interval(
     state: &mut State<'_>,
     point: Point,
     value: ValueId,
 ) -> Result<Option<Interval>, StateFailure> {
     let facts = state.facts(point)?;
-    interval_with(state, point, &facts, value)
-}
-
-/// The interval of an integer value at `point`, these facts holding there.
-pub(crate) fn interval_with(
-    state: &mut State<'_>,
-    point: Point,
-    facts: &[Fact],
-    value: ValueId,
-) -> Result<Option<Interval>, StateFailure> {
     let mut former = Former::new(state, point).with_no_truths();
     let form = former.lin(AtomKey::Value(value))?;
-    for fact in facts {
+    for fact in &facts {
         former.fact(fact)?;
     }
     former.open()?;
@@ -750,6 +739,59 @@ pub(crate) fn interval_with(
         atoms: &former.problem.atoms,
     };
     Ok(theory.bounds(&units, &form, &mut TheoryWork::default()))
+}
+
+/// The one integer in `range` that `value` can be by its [`interval`], where
+/// `facts` hold but those numbered `out`, with the numbers of the facts that
+/// bound it so; `None` where it can be another or none.
+pub(crate) fn constant_with(
+    state: &mut State<'_>,
+    point: Point,
+    facts: &[Fact],
+    out: &Tags,
+    value: ValueId,
+    range: (i128, i128),
+) -> Result<Option<(Num, Tags)>, StateFailure> {
+    let mut former = Former::new(state, point).with_no_truths();
+    let form = former.lin(AtomKey::Value(value))?;
+    let mut owners = Vec::new();
+    for (number, fact) in facts.iter().enumerate().filter(|(number, _)| !out.contains(*number)) {
+        former.fact(fact)?;
+        owners.resize(former.problem.given.len(), Some(number));
+    }
+    former.open()?;
+    let mut units = units(&former.problem);
+    for (unit, owner) in units.iter_mut().zip(owners) {
+        unit.tags = owner.map(Tags::single).unwrap_or_default();
+    }
+    let at = |bound: &Num| Lin::constant(bound.clone());
+    units.push(Unit::given(Literal::at_most(&at(&Num::from(range.0)), &form)));
+    units.push(Unit::given(Literal::at_most(&form, &at(&Num::from(range.1)))));
+    let theory = Theory {
+        atoms: &former.problem.atoms,
+    };
+    let mut work = TheoryWork::default();
+    let Some((Some(low), Some(high))) = theory.bounds(&units, &form, &mut work) else {
+        return Ok(None);
+    };
+    if low != high {
+        return Ok(None);
+    }
+    // Each side rests on what refutes the values past it.
+    let one = Num::from(1);
+    let mut rests = Tags::default();
+    for past in [
+        Literal::at_most(&form, &at(&low.minus(&one))),
+        Literal::at_most(&at(&high.plus(&one)), &form),
+    ] {
+        let mut set = units.clone();
+        set.push(Unit::given(past));
+        let Some(side) = theory.contradiction(&set, &mut work) else {
+            return Err(StateFailure("a value past its interval is not refuted".to_owned()));
+        };
+        rests.union(&side);
+    }
+    Ok(Some((low, rests)))
 }
 
 /// Whether the facts that hold at `point` are contradictory by the theory
@@ -790,7 +832,7 @@ pub(crate) fn basis_with(
     relation: Option<&Relation<ValueId>>,
 ) -> Result<(bool, TheoryWork), StateFailure> {
     let asked = relation.map(Asked::Relation);
-    let Some((mut basis, ids)) = Basis::new(state, point, facts, asked.as_slice(), &mut |_, _| Ok(None))? else {
+    let Some((mut basis, ids)) = Basis::new(state, point, facts, asked.as_slice(), &mut |_, _, _| Ok(None))? else {
         return Ok((false, TheoryWork::default()));
     };
     let decided = match ids.as_slice() {

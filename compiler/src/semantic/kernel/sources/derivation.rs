@@ -14,13 +14,14 @@ use super::super::number::Num;
 use super::super::derive::basis::{Asked, Basis, TermId};
 use super::super::derive::search::Work;
 use super::super::derive::problem::{AtomKey, constant_of};
+use super::super::derive::theory::Tags;
 use super::super::derive::{self, Outcome, Shortcuts};
 use super::super::relation::{Atom, DomainAtom, RangeClause, Relation};
 use super::super::state::facts::Fact;
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, ValueId};
 use super::super::state::{Point, State, StateFailure};
-use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_cell, integer_checked, one};
+use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_cell, integer_checked};
 use super::{Claim, Goal};
 use crate::semantic::model::{CheckedType, IntegerType};
 
@@ -253,8 +254,8 @@ fn with_constants(
     relation: &Relation<ValueId>,
 ) -> Result<Relation<ValueId>, StateFailure> {
     Ok(match relation {
-        Relation::Atom(Atom::Domain(atom)) => match constant_atom(state, point, facts, atom)? {
-            Some(holds) if holds == atom.positive => Relation::True,
+        Relation::Atom(Atom::Domain(atom)) => match constant_atom(state, point, facts, &Tags::default(), atom)? {
+            Some((holds, _)) if holds == atom.positive => Relation::True,
             Some(_) => Relation::False,
             None => relation.clone(),
         },
@@ -279,13 +280,16 @@ fn with_constants(
     })
 }
 
-/// The value of `atom` over operands that `facts` give one value each [OP-17].
+/// The value of `atom` over operands that `facts`, but those numbered `out`,
+/// give one value each [OP-17], with the numbers of the facts that do.
 fn constant_atom(
     state: &mut State<'_>,
     point: Point,
     facts: &[Fact],
+    out: &Tags,
     atom: &DomainAtom<ValueId>,
-) -> Result<Option<bool>, StateFailure> {
+) -> Result<Option<(bool, Tags)>, StateFailure> {
+    let mut rests = Tags::default();
     let mut values = Vec::with_capacity(atom.operands.len());
     for operand in &atom.operands {
         if let [(value, Num::Small(1))] = operand.terms.as_slice()
@@ -297,10 +301,14 @@ fn constant_atom(
         }
         let mut total = operand.constant.clone();
         for (value, coefficient) in &operand.terms {
-            let Some(part) = one(interval_with(state, point, facts, *value)?) else {
+            let Some(range) = state.range_of(*value) else {
                 return Ok(None);
             };
-            total = total.plus(&coefficient.times(&Num::from(part)));
+            let Some((part, by)) = derive::constant_with(state, point, facts, out, *value, range)? else {
+                return Ok(None);
+            };
+            total = total.plus(&coefficient.times(&part));
+            rests.union(&by);
         }
         let Some(CheckedType::Integer(ty)) = atom.row.types.first() else {
             return Ok(None);
@@ -314,33 +322,7 @@ fn constant_atom(
         };
         values.push(integer_checked(ty, total));
     }
-    Ok(constant_domain_value(atom, &values))
-}
-
-/// The interval [OP-18] the one derivation gives the value where `facts`
-/// hold, each side within the range of what the value is read as.
-fn interval_with(
-    state: &mut State<'_>,
-    point: Point,
-    facts: &[Fact],
-    value: ValueId,
-) -> Result<Option<(i128, i128)>, StateFailure> {
-    let Some((least, greatest)) = state.range_of(value) else {
-        return Ok(None);
-    };
-    let Some((low, high)) = derive::interval_with(state, point, facts, value)? else {
-        return Ok(None);
-    };
-    // An integer type is at most 64 bits wide, so a side within its
-    // range fits i128; a side past it is the range's end.
-    let side = |bound: Option<Num>, missing: i128| match bound {
-        None => missing,
-        Some(Num::Small(value)) => value.clamp(least, greatest),
-        Some(big) if big.is_negative() => least,
-        Some(_) => greatest,
-    };
-    let (low, high) = (side(low, least), side(high, greatest));
-    Ok((low <= high).then_some((low, high)))
+    Ok(constant_domain_value(atom, &values).map(|holds| (holds, rests)))
 }
 
 /// The basis at `point`, `facts` holding there, for `asked` [DER-3].
@@ -350,8 +332,8 @@ fn basis_of(
     facts: &[Fact],
     asked: &[Asked<'_>],
 ) -> Result<Option<(Basis, Vec<TermId>)>, StateFailure> {
-    Basis::new(state, point, facts, asked, &mut |state: &mut State<'_>, atom: &DomainAtom<ValueId>| {
-        constant_atom(state, point, facts, atom)
+    Basis::new(state, point, facts, asked, &mut |state: &mut State<'_>, out: &Tags, atom: &DomainAtom<ValueId>| {
+        constant_atom(state, point, facts, out, atom)
     })
 }
 
@@ -412,14 +394,30 @@ impl One {
 }
 
 impl Derivation for One {
+    /// The interval [OP-18] the one derivation gives the value, each side
+    /// within the range of what the value is read as.
     fn interval(
         &mut self,
         state: &mut State<'_>,
         point: Point,
         value: ValueId,
     ) -> Result<Option<(i128, i128)>, StateFailure> {
-        let facts = state.facts(point)?;
-        interval_with(state, point, &facts, value)
+        let Some((least, greatest)) = state.range_of(value) else {
+            return Ok(None);
+        };
+        let Some((low, high)) = derive::interval(state, point, value)? else {
+            return Ok(None);
+        };
+        // An integer type is at most 64 bits wide, so a side within its
+        // range fits i128; a side past it is the range's end.
+        let side = |bound: Option<Num>, missing: i128| match bound {
+            None => missing,
+            Some(Num::Small(value)) => value.clamp(least, greatest),
+            Some(big) if big.is_negative() => least,
+            Some(_) => greatest,
+        };
+        let (low, high) = (side(low, least), side(high, greatest));
+        Ok((low <= high).then_some((low, high)))
     }
 
     /// The goal's positive domain atoms are derived by their rows' Domain
@@ -506,25 +504,16 @@ impl Derivation for One {
         Ok(tested)
     }
 
-    /// Each fact the basis does without is left out in turn.
     fn deciding(&mut self, state: &mut State<'_>, point: Point, value: ValueId, truth: bool) -> Result<Vec<Fact>, StateFailure> {
-        let mut kept = state.facts(point)?;
-        let mut index = 0;
-        while index < kept.len() {
-            let mut fewer = kept.clone();
-            fewer.remove(index);
-            let Some((mut basis, ids)) = basis_of(state, point, &fewer, &[Asked::Truth(value, truth)])? else {
-                return Ok(Vec::new());
-            };
-            let decided = ids.iter().all(|id| basis.decides(*id));
-            self.spend(&basis);
-            if decided {
-                kept = fewer;
-            } else {
-                index += 1;
-            }
-        }
-        Ok(kept)
+        let facts = state.facts(point)?;
+        let Some((mut basis, ids)) = basis_of(state, point, &facts, &[Asked::Truth(value, truth)])? else {
+            return Ok(Vec::new());
+        };
+        let mut constants =
+            |state: &mut State<'_>, out: &Tags, atom: &DomainAtom<ValueId>| constant_atom(state, point, &facts, out, atom);
+        let needed = basis.deciding(state, &mut constants, ids[0], facts.len())?;
+        self.spend(&basis);
+        Ok(needed.into_iter().map(|number| facts[number].clone()).collect())
     }
 
     fn meeting(
