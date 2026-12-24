@@ -1538,6 +1538,25 @@ impl State<'_> {
         Ok(self.values.intern(Node::Header { content, path }))
     }
 
+    /// Whether the loop whose header gives `content` changes a place below
+    /// `path` there, so that parts of its value differ in what gives them
+    /// [STATE-5].
+    pub(crate) fn loop_changes_below(&mut self, content: IrValueId, path: &[Step]) -> Result<bool, StateFailure> {
+        let Some(root) = self.graph.content_roots.get(&content).copied() else {
+            return Ok(false);
+        };
+        let Some(Def::Parameter { block, .. }) = self.graph.defs.get(content.index()).copied().flatten() else {
+            return Ok(false);
+        };
+        if !self.graph.is_header(block) {
+            return Ok(false);
+        }
+        Ok(match self.loop_writes(block, root)? {
+            Some(writes) => self.lies_above(root, path, &writes),
+            None => false,
+        })
+    }
+
     /// Whether no write of the loop at `block` may reach `path` below `root`.
     pub(super) fn untouched(&mut self, block: usize, root: IrRootId, path: &[Step]) -> Result<bool, StateFailure> {
         Ok(match self.loop_writes(block, root)? {
