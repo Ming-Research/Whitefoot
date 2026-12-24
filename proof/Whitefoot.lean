@@ -284,6 +284,7 @@ import Whitefoot.ConcurrencyProof.SerialJoin
 import Whitefoot.ConcurrencyProof.SerialOthers
 import Whitefoot.ConcurrencyProof.SerialBack
 import Whitefoot.ConcurrencyProof.Serial
+import Whitefoot.ConcurrencyProof.CleanupSteps
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberHandles

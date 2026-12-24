@@ -2255,10 +2255,15 @@ it was taken from outlives the member. It is false of `closesSee`,
 `nestedStuck` and `lateRelease`. `FrozenHoldsNoShared` says that no value in a
 frozen or one-word object holds such a handle [SHARE-1, TYPE-12]; without it a
 cleanup that moved could end a shared object's last handle. The third field,
-`owed`, says that any strand that owes the cleanup of a frozen or one-word
-object owns what the cleanup releases (`MemberResources`). `MemberFacts` says it
-of members only, and an outside context may end the last handle
-(`besideFlat`).
+`owed`, is `CleanupOwned`: every stored handle names a live object, each live
+frozen or one-word object has a value and a walk that lists the value's handles,
+and each such cleanup a strand owes releases what its walk lists
+(`MemberResources`), wherever it stands in the queue. `MemberFacts` says this of
+the next step of a member only. An outside context may end the last handle too
+(`besideFlat`), and a cleanup may stand behind another that is not defined: a
+drain does it although no execution does, and with a walk that lists another
+object's handle it ends that one (`buriedCleanup`, which the review of #834
+found).
 
 `cleanupPremises_of` (`ConcurrencyProof/Reorder.lean`) proves that what the
 pieces take gives everything `CleanupTransfers` takes, for every order of the
@@ -2270,7 +2275,7 @@ effects. Each premise is to come from:
 | Handles counted | `ChoiceFaithful` | `countHandles` of part L4 (#1798), proved |
 | Steps name places of their frame | `ChoiceFaithful` | `RowsStayLocalIn` from part L4 (#1882) |
 | No shared handle in a frozen or one-word object | `HandleFacts.frozen` | [SHARE-1, TYPE-12]; no statement gives it yet (the item named below) |
-| An owed cleanup step is defined | the counts and `HandleFacts.owed` | the release walk of the object's type [STOR-3], of every strand; no statement gives it yet (the same item) |
+| Each cleanup of a frozen or one-word object ends the handles its value holds (`CleanupOwned`); with the counts, an owed cleanup step is defined (`CleanupPremises.defined`) | `HandleFacts.owed` | the release walk of the object's type [STOR-3], for every such object and every strand; no statement gives it yet (the same item) |
 
 `MembersEndNoOutsideShared` is no part of `CleanupPremises`: the exchange holds
 without it, and it is what makes the exchanges reach the serial order. It is to
@@ -2405,7 +2410,7 @@ names and leaves `X` open (section 8).
 | X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `OrdersReadBack` | the frame statements, `FrameFromEvents` among them, `EventsStayWithTheirStrand`; the theorems of E | no (inferred) |
 | Y | 778 | set by item #778 | `AlikeRespectsSteps`, `EventsStayWithTheirStrand` | nothing | yes (inferred) |
 | M1 | 833 | `ConcurrencyProof/SerialLevels.lean`, `ConcurrencyProof/Serial.lean` | the relation between adjacent levels, the seven statements [below](#the-seven-parts-of-piece-1), and `SerialMatchesInOrder` (piece 1) from them (`serialMatchesInOrder_of`) | the seven statements, `TakenMemberStepsDefined` | only where a step reads the choice |
-| M2 | 834 | `CleanupTransfers.lean`, `ConcurrencyProof/Reorder.lean` | the statements of the three blocks below, each decided on the fixtures; `drainedExchanges_of`; and `cleanupPremises_of` | the statements of `CleanupTransfers`, for `drainedExchanges_of`; `ChapterTwelveRaceFree`, for `cleanupPremises_of` | no |
+| M2 | 834 | `CleanupTransfers.lean`, `ConcurrencyProof/CleanupSteps.lean`, `ConcurrencyProof/Reorder.lean` | the statements of the three blocks below, each decided on the fixtures; `drainedExchanges_of`; `CleanupPremises.defined`; and `cleanupPremises_of` | the statements of `CleanupTransfers`, for `drainedExchanges_of`; `ChapterTwelveRaceFree`, for `cleanupPremises_of` | no |
 | M2a | 1869 | a file of its own | `CleanupTransfers` | the frame statements, the invariants, `ReachableWellFormed` | yes (inferred) |
 | M2b | 1870 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `drainedExchanges_of` | `CleanupTransfers`, `OrdersReadBack`, the frame statements, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
 | M2c | 1871 | a file of its own | `LateStepsLeave` (piece 3) | the frame statements, the invariants | no (inferred) |

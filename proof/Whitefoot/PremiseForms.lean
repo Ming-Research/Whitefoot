@@ -12,7 +12,7 @@ machine, over any code and views over any place type (`SitesOf`):
 `SitesFaithfulIn` at one machine), `rowsStayLocalAt` (`RowsStayLocalIn`),
 `handlesCountedAt` (`HandlesCountedIn`), `frozenHoldsNoSharedAt`
 (`FrozenHoldsNoShared`), `membersEndNoOutsideSharedAt`
-(`MembersEndNoOutsideShared`), `cleanupOwnedAt` (`HandleFacts.owed`), `cellsHoldAt` and `noCellsAt` (the
+(`MembersEndNoOutsideShared`), `cleanupOwnedAt` (`CleanupOwned`), `cellsHoldAt` and `noCellsAt` (the
 part of `CellsLawfulIn` a machine decides), `copyNamesAt` (`CopyNamesApart`),
 `soloLocations` (`SoloRow`), `membersReturnedB` (`MembersReturned`),
 `resourcesB` (`MemberResources`), `firstFrameChecks` (`FirstFrameTailsIn`) and
@@ -325,12 +325,19 @@ def pendingOwnedB (m : Machine P) (st : Strand P) : Bool :=
       ob.live && ob.handles == 0 && (m.walk? o).isSome && (m.store.root? (ob.kind.root o)).isSome
   | _ => true
 
-/-- `HandleFacts.owed` at one machine. -/
+/-- `CleanupOwned.objects` of object `o` with record `ob`, decided as
+`pendingOwnedB` decides a walk. -/
+def objectOwnedB (m : Machine P) (o : ObjId) (ob : Obj) : Bool :=
+  decide (ob.kind = .shared) || !ob.live ||
+    match m.walk? o, m.store.root? (ob.kind.root o) with
+    | some walk, some (.owned v) => walk v == v.handles
+    | _, _ => false
+
+/-- `CleanupOwned` at one machine. -/
 def cleanupOwnedAt (m : Machine P) : Bool :=
-  m.strands.all fun st =>
-    match st.pending with
-    | x :: _ => !m.cleanupEntry x || (storedHandlesLiveB m && pendingOwnedB m st)
-    | [] => true
+  storedHandlesLiveB m && (m.objects.all fun (o, ob) => objectOwnedB m o ob) &&
+    m.strands.all fun st => st.pending.all fun x =>
+      !m.cleanupEntry x || pendingOwnedB m { st with pending := [x] }
 
 /-- The part of `CellsLawfulIn` that names no law: at each strand's site,
 each cell of an operation holds a value as the strand reaches it. -/

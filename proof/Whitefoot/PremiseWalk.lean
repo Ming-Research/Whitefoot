@@ -564,9 +564,10 @@ theorem noHandles (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
   exact List.isEmpty_iff.mp (hres.1 y hy)
 
 /-- No root of a machine an execution under `env` reaches holds a handle and no
-strand owes a step, so what a rearrangement takes of the handles holds. -/
+strand owes a step. Where the machine has no object either, what a
+rearrangement takes of the handles holds. -/
 theorem handleFacts (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
-    (hr : Reaches c env (Machine.start c) m) : HandleFacts c env m := by
+    (hr : Reaches c env (Machine.start c) m) (bare : m.objects = []) : HandleFacts c env m := by
   have placed : ∀ {n : Machine P}, Reaches c env (Machine.start c) n → ∀ {p : Place} {h : Held},
       n.store.get? p = some h → ∀ x : Machine P, x.holdsShared h = false := by
     intro n hn p h get x
@@ -582,12 +583,16 @@ theorem handleFacts (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
     intro n hn r h hv
     have empty : h.handleList = [] := hw.noHandles hn _ (mem_roots_of_root? hv)
     simp [Machine.holdsShared, empty]
-  refine ⟨?_, fun _ _ hv _ => root hr hv, fun st hst x rest owes _ => ?_⟩
+  refine ⟨?_, fun _ _ hv _ => root hr hv,
+    fun x hx o ho => ?_, fun o ob found => ?_, fun st hst x hx => ?_⟩
   · intro m₀ m₁ s r₀ hs _
     exact ⟨fun _ _ _ _ _ _ _ hv => root (r₀.tail hs) hv,
       fun _ _ _ _ _ _ _ _ _ _ _ _ hv => placed r₀ hv m₀⟩
-  · rw [hw.owesNothing hr st hst] at owes
-    cases owes
+  · rw [hw.noHandles hr x hx] at ho
+    cases ho
+  · simp [Machine.obj?, bare] at found
+  · rw [hw.owesNothing hr st hst] at hx
+    cases hx
 
 theorem names (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
     ∀ n y, StepTaken c env m n y → CopyNamesApart c n y := by

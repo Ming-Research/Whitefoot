@@ -227,8 +227,11 @@ theorem overlapCaseChoiceFaithful : OverlapCaseChoiceFaithful := by
 
 theorem overlapCaseHandlesFaithful : OverlapCaseHandlesFaithful := by
   intro env env' m _ hr
-  obtain ⟨_, hw, _⟩ := overlapCase_walked env'
-  exact hw.handleFacts hr
+  obtain ⟨_, hw, orders⟩ := overlapCase_walked env'
+  have within := orders m (reaches_unordered hr)
+  unfold ordersWithin at within
+  simp only [Bool.and_eq_true] at within
+  exact hw.handleFacts hr (List.isEmpty_iff.mp within.2)
 
 theorem overlapCaseSettled : OverlapCaseSettled := by
   intro env m hno hr hnt hf

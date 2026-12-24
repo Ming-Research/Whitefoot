@@ -1159,6 +1159,22 @@ def Machine.cleanupEntry {P : Type} (m : Machine P) : Pending → Bool
   | .release p _ => (m.cleanupObject? p).any m.unshared
   | .drop _ => false
 
+/-- The cleanup of frozen and one-word objects ends exactly the handles the
+released values hold, whichever strand does it and wherever it stands in that
+strand's queue [EXEC-2, EXEC-6, STOR-3]: every stored handle names a live
+object; each live frozen or one-word object has a value and a walk that lists
+the value's handles; and every such cleanup a strand owes is owned as
+`MemberResources` says it of the step owed next. The head of a queue is not
+enough: a cleanup behind one that is not defined is never a strand's next
+step, though it may be done before that one (`Machine.drain`). -/
+structure CleanupOwned (m : Machine P) : Prop where
+  live : StoredHandlesLive m
+  objects : ∀ (o : ObjId) (ob : Obj), m.obj? o = some ob → ob.kind ≠ .shared → ob.live = true →
+    ∃ walk v, m.walk? o = some walk ∧ m.store.root? (ob.kind.root o) = some (.owned v) ∧
+      (walk v).Perm v.handles
+  queued : ∀ st ∈ m.strands, ∀ x ∈ st.pending, m.cleanupEntry x = true →
+    MemberResources m { st with pending := [x] }
+
 /-- The source premises specific to the member simulation. Each ranges
 over launches or ownership facts of the prefix at hand. -/
 structure MemberFacts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
@@ -1220,11 +1236,10 @@ permission gives [PAR-1]; no other premise repeats it. -/
 structure HandleFacts (c : C) (env : Env) (m : Machine P) : Prop where
   members : MembersEndNoOutsideShared c env m
   frozen : FrozenHoldsNoShared m
-  /-- A strand that owes the cleanup of a frozen or one-word object, a member
-  or not, owns what that cleanup releases: `MemberFacts.resources` says it of
-  members only, and an outside context may end the last handle. -/
-  owed : ∀ st ∈ m.strands, ∀ (x : Pending) (rest : List Pending), st.pending = x :: rest →
-    m.cleanupEntry x = true → MemberResources m st
+  /-- `MemberFacts.resources` says what the next step of a member's queue
+  releases. A context outside the site may end an object's last handle too, and
+  the cleanup may stand behind other steps. -/
+  owed : CleanupOwned m
 
 /-- `HandleFacts` at every machine of every execution that takes no more
 sites than `env` does, whatever its orders, as `ChoiceFaithful` has

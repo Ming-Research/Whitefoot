@@ -257,17 +257,18 @@ def Machine.sourceCleans (m : Machine P) : StepSource → Bool
 of every machine an execution in any order of effects reaches: no race; each
 live object's handles counted and each step's places sourced, as
 `StepsFaithful` has them, so that a strand that takes a further handle of an
-object holds one; no shared handle in a frozen or one-word object; and that a
-cleanup step a strand owes is defined, which the walk of the object's type
-gives, ending exactly the handles its value holds [STOR-3]. The premises of
-the pieces give them (`cleanupPremises_of`, `ConcurrencyProof/Reorder.lean`). -/
+object holds one; no shared handle in a frozen or one-word object; and that
+the cleanup of such an object ends exactly the handles its value holds, which
+the walk of its type gives [STOR-3], wherever the cleanup stands in a queue.
+So a cleanup step a strand owes is defined (`CleanupPremises.defined`,
+`ConcurrencyProof/CleanupSteps.lean`). The premises of the pieces give these
+premises (`cleanupPremises_of`, `ConcurrencyProof/Reorder.lean`). -/
 structure CleanupPremises [Code C P] (c : C) (env : Env) : Prop where
   raceFree : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → ¬ Race m.trace
   counted : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → HandlesCountedIn m
   sourced : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → RowsStayLocalIn c env.unordered m
   noShared : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → FrozenHoldsNoShared m
-  defined : ∀ (m : Machine P) (s : StrandId), Reaches c env.unordered (Machine.start c) m → m.ended = none →
-    m.cleansNext s = true → ∃ m', stepAt c env.unordered m (.strand s) = some m'
+  owned : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → CleanupOwned m
 
 /-- An execution with every order open each step of which is a cleanup step
 of a frozen or one-word object by a strand `who` admits. -/

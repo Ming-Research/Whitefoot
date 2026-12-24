@@ -49,8 +49,9 @@ def membersEndNoShared (c : C) (env : Env) : Bool :=
   !ms.isEmpty && ms.all fun m => (stepsFrom c env.unordered m).all fun (s, m') =>
     membersEndNoOutsideSharedAt m m' s
 
-/-- `CleanupPremises` over the states of `c`. -/
-def cleanupPremisesB (c : C) (env : Env) : Bool :=
+/-- `CleanupPremises` over the states of `c`, but of its cleanups only that
+the step a strand owes next is defined. -/
+def cleanupPremisesAtHeadB (c : C) (env : Env) : Bool :=
   let u := env.unordered
   let ms := openStates c env
   !ms.isEmpty && ms.all fun m =>
@@ -58,6 +59,11 @@ def cleanupPremisesB (c : C) (env : Env) : Bool :=
       (m.ended.isSome || m.strands.all fun st =>
         !m.cleansNext st.id || (stepAt c u m (.strand st.id)).isSome) &&
       (!Probe.Determinism.isFinal c u m || !races m.trace)
+
+/-- `CleanupPremises` over the states of `c`, with the owed cleanup steps
+defined, as they are where it holds (`CleanupPremises.defined`). -/
+def cleanupPremisesB (c : C) (env : Env) : Bool :=
+  cleanupPremisesAtHeadB c env && (openStates c env).all cleanupOwnedAt
 
 /-- The premises a site's views give, over the states of `c`. -/
 def viewsHold (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) : Bool :=
@@ -350,6 +356,35 @@ def exchangeOver (ok : DrainedLabel → DrainedLabel → Bool) (alike : Machine 
 -- drain. Of the premises the script fails that of races.
 #guard (openStates racyRead {}).any fun m => races m.trace
 #guard !exchangeOver (mayExchangeB true) alikeButCleanupB racyRead {}
+
+/-- The root releases the last handle of a shared object, whose walk names no
+object, and then that of a frozen one, which holds no handle but whose walk
+names the first object, a frozen one that context `[0]` has the handle of. -/
+def buriedCleanup : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 5) (v a "g") (0, 1)),
+    fun a => .consume (v a "g") fun h => .finish (.start (1, 0) [("g", h)] none (0, 2)),
+    fun a => .finish (.create .shared (fun _ => [([9], 9)]) (u8 8) (v a "s") (0, 3)),
+    fun a => .finish (.create .frozen (fun _ => [inner]) (u8 7) (v a "f") (0, 4)),
+    fun a => .consume (v a "s") fun h => .consume (v a "f") fun k =>
+      match h, k with
+      | .owned x, .owned y =>
+        .write (v a "x") (.owned (Owned.agg false 0 (.full x (.full y .nil)))) (.finish (.goto (0, 5)))
+      | _, _ => .outside "not values",
+    fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 6)),
+    fun _ => .finish (.join (0, 7)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .read (v a "g") (handleOf fun o => .finish (.share o (v a "g2") (1, 1))),
+    fun a => .finish (.scopeExit [] [(v a "g", Owned.handles), (v a "g2", Owned.handles)] (1, 2)),
+    fun _ => .finish (.ret []) ] ]⟩
+
+-- The shared object's release is not defined, so the frozen one's cleanup is
+-- never the root's next step and no premise on that step speaks of it. The
+-- drain does it, ends the context's handle, and the context's share is no step
+-- of the drained machine. `CleanupOwned` excludes the script.
+#guard cleanupPremisesAtHeadB buriedCleanup {}
+#guard (openStates buriedCleanup {}).any fun m =>
+  m.ended.isNone && !projectsAt Machine.drain buriedCleanup (Env.unordered {}) m
+#guard !(openStates buriedCleanup {}).all cleanupOwnedAt
 
 /-- The root's guard reads one part of a word of two parts, and context `[0]`,
 which has a handle of it too, claims the other. -/

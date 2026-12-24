@@ -20,8 +20,9 @@ proposition there, for any code and any views:
 - `frozenHoldsNoShared_of_frozenHoldsNoSharedAt`: `FrozenHoldsNoShared`;
   `membersEndNoOutsideShared_of_at`: `MembersEndNoOutsideShared`, from its
   form at every step;
-- `memberResources_of_pendingOwnedB` and `owed_of_cleanupOwnedAt`:
-  `MemberResources` of a strand, and of those that owe an object's cleanup;
+- `storedHandlesLive_of_storedHandlesLiveB`: `StoredHandlesLive`;
+  `memberResources_of_pendingOwnedB`: `MemberResources` of a strand;
+  `cleanupOwned_of_cleanupOwnedAt`: `CleanupOwned`;
 - `cellsHoldAt_op` and `cells_nil_of_noCellsAt`: an operation's cell holds a
   value, and no site lists a cell;
 - `execRow_of_checkCopyNames` and `copyNamesApart_of_copyNamesAt`:
@@ -582,16 +583,19 @@ theorem membersEndNoOutsideShared_of_at {c : C} {env : Env} {m : Machine P}
       | true => exact absurd hq hown
     simpa [hk, hw, hown', hv] using hx
 
+theorem storedHandlesLive_of_storedHandlesLiveB {m : Machine P} (live : storedHandlesLiveB m = true) :
+    StoredHandlesLive m := by
+  simp only [storedHandlesLiveB, List.all_eq_true] at live
+  intro x hx o ho
+  have found := live x hx o ho
+  cases e : m.obj? o with
+  | none => rw [e] at found; cases found
+  | some ob => rw [e] at found; exact ⟨ob, rfl, found⟩
+
 /-- What a strand owes next is its own where the forms say so. -/
 theorem memberResources_of_pendingOwnedB {m : Machine P} {st : Strand P} (live : storedHandlesLiveB m = true)
     (hs : pendingOwnedB m st = true) : MemberResources m st := by
-  simp only [storedHandlesLiveB, List.all_eq_true] at live
-  refine ⟨?_, ?_⟩
-  · intro x hx o ho
-    have found := live x hx o ho
-    cases e : m.obj? o with
-    | none => rw [e] at found; cases found
-    | some ob => rw [e] at found; exact ⟨ob, rfl, found⟩
+  refine ⟨storedHandlesLive_of_storedHandlesLiveB live, ?_⟩
   · unfold pendingOwnedB at hs
     revert hs
     cases hp : st.pending with
@@ -636,13 +640,34 @@ theorem memberResources_of_pendingOwnedB {m : Machine P} {st : Strand P} (live :
             cases hroot
       | drop _ => intro _; trivial
 
-theorem owed_of_cleanupOwnedAt {m : Machine P} (h : cleanupOwnedAt m = true) :
-    ∀ st ∈ m.strands, ∀ (x : Pending) (rest : List Pending), st.pending = x :: rest →
-      m.cleanupEntry x = true → MemberResources m st := by
-  intro st hst x rest owes entry
-  have hx := List.all_eq_true.mp h st hst
-  simp only [owes, entry, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hx
-  exact memberResources_of_pendingOwnedB hx.1 hx.2
+theorem objectOwned_of_objectOwnedB {m : Machine P} {o : ObjId} {ob : Obj} (h : objectOwnedB m o ob = true)
+    (kind : ob.kind ≠ .shared) (alive : ob.live = true) :
+    ∃ walk v, m.walk? o = some walk ∧ m.store.root? (ob.kind.root o) = some (.owned v) ∧
+      (walk v).Perm v.handles := by
+  unfold objectOwnedB at h
+  simp only [decide_eq_false kind, alive, Bool.not_true, Bool.false_or] at h
+  split at h
+  · rename_i walk v ew er
+    exact ⟨walk, v, ew, er,
+      (congrArg (fun l => List.Perm l v.handles) (beq_iff_eq.mp h)).mpr (List.Perm.refl _)⟩
+  · cases h
+
+theorem cleanupOwned_of_cleanupOwnedAt {m : Machine P} (h : cleanupOwnedAt m = true) : CleanupOwned m := by
+  simp only [cleanupOwnedAt, Bool.and_eq_true] at h
+  obtain ⟨⟨live, objects⟩, queued⟩ := h
+  refine ⟨storedHandlesLive_of_storedHandlesLiveB live, ?_, ?_⟩
+  · intro o ob look kind alive
+    unfold Machine.obj? at look
+    obtain ⟨⟨q, x⟩, found, rfl⟩ := Option.map_eq_some_iff.mp look
+    have id : q = o := by simpa using List.find?_some found
+    subst id
+    have owned : objectOwnedB m q x = true :=
+      List.all_eq_true.mp objects (q, x) (List.mem_of_find?_eq_some found)
+    exact objectOwned_of_objectOwnedB owned kind alive
+  · intro st hst x hx entry
+    have own := List.all_eq_true.mp (List.all_eq_true.mp queued st hst) x hx
+    simp only [entry, Bool.not_true, Bool.false_or] at own
+    exact memberResources_of_pendingOwnedB live own
 
 /-- At a site of a strand that runs a row ending with it, `cellsHoldAt`
 gives each cell of an operation a value as the strand reaches it. -/
