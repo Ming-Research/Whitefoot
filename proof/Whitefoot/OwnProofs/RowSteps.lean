@@ -721,6 +721,17 @@ theorem accessesMatch_length {Ty : Type} {tc : TypeCells Ty} {val : Valuation}
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+/-- Every record of the row belongs to one of its accesses. -/
+theorem RowRun.record_access (d : RowRun C P Ty) {ev : RowEvent} (mem : ev ∈ d.events) :
+    ∃ y : RowAccess d, ev ∈ y.added := by
+  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+    d.store d.events d.ctl d.result
+    (fun _ es => ∀ ev ∈ es, ∃ y : RowAccess d, ev ∈ y.added) (by simp) ?_ ev mem
+  intro row s prior a added next t path step rest ih ev hm
+  rcases List.mem_append.mp hm with old | here
+  · exact ih ev old
+  · exact ⟨⟨row, s, prior, a, added, next, t, path, step, rest⟩, here⟩
+
 /-- The node of a run is the one `nodeAt?` gives. -/
 theorem RowRun.nodeAtRow (d : RowRun C P Ty) :
     nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by

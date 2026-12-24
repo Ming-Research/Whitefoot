@@ -847,4 +847,7 @@ instance checks establish concrete capacities. -/
 def PartTypesFinite : Prop :=
   ∀ inv t, L3.Regular inv → L3.Applied inv t → L3.FiniteSet (OwnedPart inv t)
 
+theorem L3.declKind_eq {a b : Modules.DeclKind} (h : (a == b) = true) : a = b := by
+  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+
 end Kernel

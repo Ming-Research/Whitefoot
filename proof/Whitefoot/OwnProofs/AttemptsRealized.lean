@@ -601,13 +601,6 @@ theorem placed_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : A
     obtain ⟨sb, now, at_, fits⟩ := placed_at as i _ sas h.2 (by simpa using hi)
     exact ⟨sb, now, by simpa using at_, fits⟩
 
-/-- An access at a binding's location is of that whole binding. -/
-theorem binding_place {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
-    {u : Access} {sa : SAccess Ty} {y : String} (locs : sa.locs = [bindingLoc y])
-    (h : accessMatches tc val entry now act dests u sa = true) : u.place = Place.binding act y := by
-  simp only [accessMatches, Bool.and_eq_true, locs, List.any_cons, List.any_nil, Bool.or_false] at h
-  exact bindingLoc_place h.2.1
-
 /-- A write's entry comes after the accesses that do not write. -/
 theorem entry_after {w : Written Ty} {rest : List (SAccess Ty)} :
     ∀ (lead : List (SAccess Ty)) (i : Nat) (ws : List (Written Ty)), RowOwners.NoWrites lead →
@@ -810,18 +803,6 @@ end
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- A record of a row is of one of its accesses. -/
-theorem record_access (d : RowRun C P Ty) {q : Root} {ts : List Place} {base : RefSupport}
-    (mem : RowEvent.refBind q ts base ∈ d.events) : ∃ x : RowAccess d, RowEvent.refBind q ts base ∈ x.added := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store d.store d.events d.ctl
-    d.result
-    (fun _ acc => RowEvent.refBind q ts base ∈ acc → ∃ x : RowAccess d, RowEvent.refBind q ts base ∈ x.added)
-    (fun h => by cases h) ?_ mem
-  intro row s acc a added next t path move rest ih mem
-  rcases List.mem_append.mp mem with h | h
-  · exact ih h
-  · exact ⟨⟨row, s, acc, a, added, next, t, path, move, rest⟩, h⟩
-
 /-- A completed row of an ordinary node stores a reference wherever its
 node's event writes one. -/
 theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
@@ -871,7 +852,7 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
     cases ev with
     | access => simp at hit
     | refBind q ts base =>
-      obtain ⟨z, record⟩ := record_access d mem
+      obtain ⟨z, record⟩ := d.record_access mem
       obtain ⟨kind, _, _⟩ := z.advance.binding_write record
       obtain ⟨sa, now, static, fits⟩ := placed_at _ _ _ _ matched z.access_get
       have write : sa.kind = .write := by
@@ -925,7 +906,7 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
       obtain ⟨sa, now, at', fits⟩ := placed_at _ _ _ _ matched x.access_get
       rw [here, static j small] at at'
       cases at'
-      exact binding_place rfl fits
+      exact place_at_binding fits rfl
     have within : (d.captures (pre ++ [.call f args ws dest true])).accesses ≤
         (RowEvent.accesses d.events).length := by
       rw [d.access_count]
@@ -946,7 +927,7 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
         obtain ⟨j', rfl⟩ := Nat.exists_eq_add_of_le (show (d.captures pre).accesses + ops.length ≤ n by omega)
         rw [static j' (by omega)] at at'
         cases at'
-        rw [binding_place rfl fits] at root
+        rw [place_at_binding fits rfl] at root
         have eq := ReleaseOwners.arg_inj (Root.binding.inj root).2
         omega)
     rw [dest_] at left
@@ -1124,7 +1105,7 @@ theorem transfer_stored {P : Type} {r : StrandReach} {start : Row P} {initial fi
     obtain ⟨sa, _, at_, fits⟩ := placed_at _ _ _ _ matched (access_here acc move split)
     rw [static] at at_
     cases at_
-    exact binding_place rfl fits
+    exact place_at_binding fits rfl
   have ends : ∃ h, final.root? (.binding act y) = some h ∧ h.targets.isSome = true := by
     simp only [transferLeaves, List.getLast?_singleton] at passed
     simp only [entryHeld, List.getLast?_singleton] at entered
@@ -1169,7 +1150,7 @@ theorem transfer_stored {P : Type} {r : StrandReach} {start : Row P} {initial fi
         · exact .inr ⟨z, eq⟩
       rcases named with eq | ⟨z, eq⟩
       · simp [accessMatches, eq] at fits
-      · rw [binding_place eq fits] at root
+      · rw [place_at_binding fits eq] at root
         have same := (Root.binding.inj root).2
         exact other (same ▸ eq))
   obtain ⟨h, held, reference⟩ := ends

@@ -159,10 +159,6 @@ private abbrev deps (ds : Rows) (x : DeclRef) : List DeclRef :=
 
 private abbrev keys (ds : Rows) := ds.map fun (sc,d) => refOf sc d
 
-private theorem binding_kind {k : Modules.DeclKind} (h : (k == .binding) = true) :
-    k = .binding := by
-  cases k <;> first | rfl | contradiction
-
 private theorem selected {ds : Rows} (h : y ∈ deps ds x) :
     ∃ sc d, (sc,d) ∈ ds ∧ d.kind = .binding ∧ refOf sc d = x ∧ y ∈ bindingDeps sc d := by
   unfold deps at h
@@ -173,7 +169,7 @@ private theorem selected {ds : Rows} (h : y ∈ deps ds x) :
     have test := List.find?_some eq
     change (d.kind == .binding && refOf sc d == x) = true at test
     obtain ⟨k, r⟩ := Bool.and_eq_true_iff.mp test
-    exact ⟨sc, d, List.mem_of_find?_eq_some eq, binding_kind k,
+    exact ⟨sc, d, List.mem_of_find?_eq_some eq, declKind_eq k,
       eq_of_beq r, by simpa only [eq, Option.map_some, Option.getD_some] using h⟩
 
 private theorem step_of_mem (hm : m ∈ p.unitModules) (h : y ∈ deps (rows pr l3 p m) x) :
@@ -211,7 +207,7 @@ private theorem mem_of_step (unique : Modules.InventoryOnce p m) {a : String}
     subst s e
     change (b.kind == .binding && DeclRef.decl m b.name == .decl m d.name) = true at test
     obtain ⟨kb, name⟩ := Bool.and_eq_true_iff.mp test
-    have k := binding_kind kb
+    have k := declKind_eq kb
     have eq := unique _ (in_inventory hb k) _ (in_inventory hd kind)
       (DeclRef.decl.inj (eq_of_beq name)).2 (by simp [kind, k])
     cases eq
@@ -520,7 +516,7 @@ theorem bindingCycleChecks_of (res : LookupExtendsResolve) (once : InventoryCond
       some bad at h
     split at h <;> try contradiction
     rename_i kind
-    have k := binding_kind kind
+    have k := declKind_eq kind
     obtain ⟨path, get, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨y, tail, rfl, first, rest⟩ := sound hm get
     exact ⟨f, d, hd, k, y, tail, first, rest, rfl⟩

@@ -430,17 +430,6 @@ theorem Facts.substitution {args : List Argument} (ha : Facts p a) (hs : ∀ x �
 
 end
 
-private theorem name_head_path {sc : NameScope} {pt : Point} {q : Modules.Path} {n : Nat} {rest : TyW}
-    (src : ItemSource sc pt (.name q n :: rest)) : q ∈ sc.d.paths := by
-  rcases src with ⟨s', slice, _⟩ | ⟨_, e, _, eq⟩ | ⟨q', eq, path⟩
-  · obtain ⟨pre, tail, row⟩ := slice.raw
-    exact Selection.written_raw row (.name q n) (by simp) q (by simp [WTok.paths, WTok.path?])
-  · unfold entryItem entryStream at eq
-    split at eq <;> simp at eq
-  · simp only [List.cons.injEq, WTok.name.injEq] at eq
-    obtain ⟨⟨rfl, _⟩, _⟩ := eq
-    exact path
-
 theorem expansion_facts {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
     {xs : List Argument} (h : Expands sc pt s ws xs) :
     InRecord sc → CompleteRecords sc.p → (∀ w ∈ ws, ItemSource sc pt w) →
@@ -488,7 +477,7 @@ theorem expansion_facts {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
     refine .nominal _ _ ?_ (ih v records (name_children here take))
     obtain ⟨found, targs, get, eq⟩ := shapeTy_name read
     obtain ⟨u, unit⟩ := v.selected
-    have path := name_head_path here
+    have path := name_path here
     cases found with
     | «local» l => simp [namedTy] at eq
     | target dst cls =>
@@ -588,39 +577,6 @@ theorem use_facts {sc : NameScope} {s : Site} {a : Argument} (v : InRecord sc)
       (cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) unit path found)
 
 /-! ## The type a node projects to -/
-
-private theorem take_count_lt : ∀ (ks : List Kind) (i : Nat) (k : Kind),
-    ks[i]? = some k → (ks.take i).count k < ks.count k
-  | [], _, _, h => by simp at h
-  | x :: ks, 0, k, h => by
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
-    subst h
-    simp
-  | x :: ks, i + 1, k, h => by
-    simp only [List.getElem?_cons_succ] at h
-    have rest := take_count_lt ks i k h
-    rw [List.take_succ_cons]
-    by_cases hx : x = k
-    · subst hx
-      simp only [List.count_cons_self]
-      omega
-    · simp [hx, rest]
-
-private theorem lt_of_ordinal {ks : List Kind} {k : Kind} {j : Nat} (h : (ordinal? ks k j).isSome = true) :
-    j < ks.count k := by
-  obtain ⟨i, hi⟩ := Option.isSome_iff_exists.mp h
-  have num := numbering ks
-  have pos := (num.2.2.1 i k j).mp hi
-  have bound : i < ks.length := by
-    rw [← num.1]
-    exact (List.getElem?_eq_some_iff.mp pos).1
-  have hk : ks[i]? = some ks[i] := List.getElem?_eq_getElem bound
-  have pos' := num.2.1 i ks[i] hk
-  rw [pos] at pos'
-  have same := Position.mk.inj (Option.some.inj pos')
-  obtain ⟨_, hkind, hj⟩ := same
-  rw [hj, hkind]
-  exact take_count_lt ks i _ hk
 
 /-- What a node needs for the type it projects to. -/
 def LeafOk (inv : Inventory) (ctx : List Bound) (nc : Nat) : Argument → Prop
@@ -728,7 +684,7 @@ theorem useTypes_of {sc : NameScope} (v : InRecord sc) (params : UseParams sc)
   have fc := facts.sub whole
   cases c with
   | typeParam j =>
-    have lt := lt_of_ordinal (k := .ty) pin
+    have lt := ModuleFields.lt_of_ordinal (k := .ty) pin
     have count : (header sc).count .ty = (boundsOf sc sc.d).length := PartTypes.header_types sc
     show j < (boundsOf sc sc.d).length
     rw [← count]

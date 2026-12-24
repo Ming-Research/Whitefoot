@@ -16,10 +16,32 @@ variable {O : EntryId → Argument → Prop} {sc : NameScope} {pt : Point} {s : 
   {stack : List BindingKey} {m m' : BindingMemo}
   {w : TyW} {ws : List TyW} {as bs : List XArg} {xs ys : List Argument}
 
-theorem run_bind {α β : Type} {a : StateM BindingMemo α} {x : α}
-    (h : a.run m = (x, m')) (b : α → StateM BindingMemo β) :
+theorem run_bind {S α β : Type} {a : StateM S α} {x : α} {m m' : S}
+    (h : a.run m = (x, m')) (b : α → StateM S β) :
     (a >>= b).run m = (b x).run m' := by
   rw [StateT.run_bind, h]
+  rfl
+
+theorem read_hit {k : BindingKey} {v : Option (List XArg)} {s : BindingMemo}
+    {read : Unit → StateM BindingMemo (Option (List XArg))} (hit : s.lookup k = some v) :
+    (readBinding k read).run s = (v, s) := by
+  have start : (get : StateM BindingMemo BindingMemo).run s = (s, s) := rfl
+  rw [readBinding, run_bind start]
+  simp only [hit]
+  rfl
+
+theorem read_miss {k : BindingKey} {v : Option (List XArg)} {s s' : BindingMemo}
+    {read : Unit → StateM BindingMemo (Option (List XArg))} (miss : s.lookup k = none)
+    (run : (read ()).run ((k, none) :: s) = (v, s')) :
+    (readBinding k read).run s = (v, (k, v) :: s') := by
+  have start : (get : StateM BindingMemo BindingMemo).run s = (s, s) := rfl
+  rw [readBinding, run_bind start]
+  simp only [miss]
+  change (do
+    let result ← read ()
+    modify fun memo => (k, result) :: memo
+    pure result : StateM BindingMemo _).run ((k, none) :: s) = _
+  rw [run_bind run]
   rfl
 
 /-! ## Resolved lists -/

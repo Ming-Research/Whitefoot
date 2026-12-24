@@ -1169,15 +1169,17 @@ private abbrev Acc := TCtx × Pending
 
 private def AtIndex (i : Nat) (acc : Acc) : Prop := Good i acc.1 acc.2
 
-private theorem scanFrom {xs : List StmtW} {start : Acc} {n : Nat}
-    {f : Nat × StmtW → Acc → TM (ForInStep Acc)}
-    (h : AtIndex n start)
+/-- A loop over statements with their positions keeps what each step carries
+from one position to the next. -/
+theorem scanFrom {γ : Type} {xs : List StmtW} {P : Nat → γ → Prop} {start : γ} {n : Nat}
+    {f : Nat × StmtW → γ → TM (ForInStep γ)}
+    (h : P n start)
     (step : ∀ i s, (i, s) ∈ (List.range' n xs.length).zip xs →
-      ∀ acc, AtIndex i acc → Returns (f (i, s) acc) (Next (AtIndex (i + 1)))) :
-    Returns (forIn ((List.range' n xs.length).zip xs) start f) (AtIndex (n + xs.length)) := by
+      ∀ acc, P i acc → Returns (f (i, s) acc) (Next (P (i + 1)))) :
+    Returns (forIn ((List.range' n xs.length).zip xs) start f) (P (n + xs.length)) := by
   induction xs generalizing n start with
   | nil =>
-    change Returns (forIn ([] : List (Nat × StmtW)) start f) (AtIndex n)
+    change Returns (forIn ([] : List (Nat × StmtW)) start f) (P n)
     rw [List.forIn_nil]
     exact returnsPure h
   | cons s xs ih =>
@@ -1198,7 +1200,7 @@ private theorem bodyLoop {sc inv} {f : Nat × StmtW → Acc → TM (ForInStep Ac
       (fun acc => (acc.1.locals.map Prod.fst).Nodup) := by
   unfold indexed at step ⊢
   rw [List.range_eq_range'] at step ⊢
-  have run := scanFrom (xs := sc.d.stmts) (f := f) (n := 0) (start := (TCtx.of sc inv, []))
+  have run := scanFrom (P := AtIndex) (xs := sc.d.stmts) (f := f) (n := 0) (start := (TCtx.of sc inv, []))
     (initial checked) (by
       rintro i s mem ⟨cx, p⟩ h
       exact step i s mem cx p h)

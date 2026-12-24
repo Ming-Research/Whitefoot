@@ -574,4 +574,15 @@ theorem bindingLoc_place {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {st :
   simp [concretizesB, bindingLoc, concretize, rootSel, Sel.places] at h
   first | exact h | exact h.symm
 
+/-- The place of an access whose static access is of a whole binding. -/
+theorem place_at_binding {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+    {entry now : Store} {act : ActId} {dests : List Place} {acc : Access} {sa : SAccess Ty}
+    (matched : accessMatches tc val entry now act dests acc sa = true) {x : String}
+    (locs : sa.locs = [bindingLoc x]) : acc.place = Place.binding act x := by
+  simp only [accessMatches, Bool.and_eq_true] at matched
+  have located := matched.2
+  rw [locs] at located
+  simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at located
+  exact bindingLoc_place located.1
+
 end Kernel

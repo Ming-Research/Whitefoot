@@ -229,7 +229,7 @@ theorem masks_literal : overlapMasks.toList = overlapLit := by
   have eof : eofIndex = nLaLit - 1 := by
     rw [eofIndex, terms_eq, ← count_eq, Nat.add_sub_cancel]
   change masks nLa laOverlap = overlapLit
-  rw [overlap_eq, termsArray, terms_eq, eof, size_eq, reserved_eq, atoms_eq, masks_eq]
+  rw [overlap_eq, termsArray, terms_eq, eof, size_eq, reservedWords_eq, atoms_eq, masks_eq]
 
 end GrammarData
 

@@ -209,9 +209,6 @@ theorem header_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
 
 /-! ## Named constants -/
 
-theorem const_accept {k : Modules.DeclKind} (h : (k == .constDecl) = true) : k = .constDecl := by
-  cases k <;> first | rfl | exact absurd h (by decide)
-
 theorem bang_nil (sc : NameScope) (pt : Point) : elabTy! sc pt [] = .unit := by
   unfold elabTy!
   rw [elab_nil]
@@ -266,7 +263,7 @@ theorem const_scope (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
     intro x hx
     have parts := Bool.and_eq_true_iff.mp hx
     unfold Names.key
-    rw [eq_of_beq parts.1, const_accept parts.2]
+    rw [eq_of_beq parts.1, declKind_eq parts.2]
     rfl
   -- Each searched const is the found one, which is retained and in the restricted inventory.
   have found : ∀ x ∈ Modules.inventory p mm, (x.2.name == nn && x.2.kind == .constDecl) = true →
@@ -286,8 +283,8 @@ theorem const_scope (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
     · exact e ▸ hm
     · exact (L.selected mm hi).2
   have scope := scope_agree (nm := nn) (accept := (· == .constDecl)) C hmm
-    (fun x hx e => by rw [const_accept hx] at e; cases e)
-    (fun x y hx hy => by rw [const_accept hx, const_accept hy])
+    (fun x hx e => by rw [declKind_eq hx] at e; cases e)
+    (fun x y hx hy => by rw [declKind_eq hx, declKind_eq hy])
     (fun x hx t => (found x hx t).1)
   unfold constantScope
   show (L3.inventoryScope pr l3 (read p m).program mm nn (· == .constDecl) = none ∧

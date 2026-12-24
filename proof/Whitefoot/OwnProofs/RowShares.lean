@@ -34,22 +34,6 @@ section Bridges
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {s : Store}
   {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {G : TargetMap} {a : AState Ty}
 
-/-- Each valid holder of a state whose targets are shared has a witness. -/
-theorem witness_of_shared (shared : targetsShared tc val s rt b act G a = true)
-    {h : Holder Ty} (member : h ∈ a.holders) (valid : h.invalid = none) :
-    ∃ w : RowSelection Ty, w.Witness tc val act G s rt b h := by
-  have hit := List.all_eq_true.mp shared h member
-  rw [valid, Option.isSome_none, Bool.false_or] at hit
-  cases stored : s.root? (.binding act h.name) with
-  | none => simp [stored] at hit
-  | some held =>
-    cases targets : held.targets with
-    | none => simp [stored, targets] at hit
-    | some ts =>
-      simp only [stored, targets, Bool.and_eq_true, List.any_eq_true] at hit
-      obtain ⟨qualified, l, member, ⟨holds, typed⟩, below⟩ := hit
-      exact ⟨⟨held, ts, l⟩, ⟨stored, targets, member, holds, qualified, typed⟩, below⟩
-
 end Bridges
 
 /-! ## The stack's root types
@@ -2065,7 +2049,7 @@ theorem boundaries_of (ob : Obligations d G)
       have input : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
       rw [input]
       intro h member valid
-      exact witness_of_shared entry member valid
+      exact RowPop.witness_of_shared entry member valid
   | succ n ih =>
     intro pre len s' later boundary'
     rcases List.eq_nil_or_concat pre with rfl | ⟨init, e, rfl⟩

@@ -112,7 +112,7 @@ theorem boundaryPair {sel : Modules.Select} {u : Modules.BoundUnit} (pass : Modu
     have props := List.find?_some hfind
     simp only [Bool.and_eq_true] at props
     have nameB : dI.name = d₀.name := beq_iff_eq.mp props.1
-    have kindB : dI.kind = .func := Selection.func_of_beq props.2
+    have kindB : dI.kind = .func := declKind_eq props.2
     have inv := (inventorySources.2 pr l3 sel p u pass).2.2.2 m hm
     have once := inventoryConditionsGiveOnce pr l3 p m inv.1
     have memD : (f, d) ∈ moduleDecls p m :=
@@ -156,7 +156,7 @@ theorem boundaryPair {sel : Modules.Select} {u : Modules.BoundUnit} (pass : Modu
             refine ⟨ymem, ?_⟩
             simp [yiface]
           have nameEq : y.2.name = dI.name := by rw [beq_iff_eq.mp yname, nameB, name]
-          have domEq : y.2.kind.domain = dI.kind.domain := by rw [Selection.func_of_beq ykind, kindB]
+          have domEq : y.2.kind.domain = dI.kind.domain := by rw [declKind_eq ykind, kindB]
           have same := once y yInv (fi, dI) listedB nameEq domEq
           subst same
           exact side ⟨yiface, graph⟩

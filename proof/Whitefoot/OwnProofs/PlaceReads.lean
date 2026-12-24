@@ -266,17 +266,6 @@ theorem live_fit {Ty : Type} {tc : TypeCells Ty} {s : Store} {b : Body Ty} {act 
   have here := List.all_eq_true.mp fits x live
   simpa only [decl] using here
 
-/-- The place of an access whose static access is of a whole binding. -/
-theorem at_binding {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
-    {dests : List Place} {acc : Access} {sa : SAccess Ty}
-    (matched : accessMatches tc val entry now act dests acc sa = true) {x : String}
-    (locs : sa.locs = [bindingLoc x]) : acc.place = Place.binding act x := by
-  simp only [accessMatches, Bool.and_eq_true] at matched
-  have located := matched.2
-  rw [locs] at located
-  simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at located
-  exact bindingLoc_place located.1
-
 /-- The root of a binding of the activation on top of the stack `f :: rest` has
 a type only where the body declares it own. -/
 theorem decl_of_type {P Ty : Type} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {f : Frame P}
@@ -440,7 +429,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuatio
       s.placeExists (Place.binding act x) = true ∧ s.holds (Place.binding act x) = true →
       There c s act (boundSoFar act prior) p acc.place := by
     intro x locs there
-    rw [at_binding matched locs]
+    rw [place_at_binding matched locs]
     exact ⟨.inl ⟨x, rfl⟩, there⟩
   unfold resolveAccesses at mem
   rcases written : writtenSteps c p with ⟨d, below⟩

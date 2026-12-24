@@ -582,12 +582,6 @@ private def Computes {α : Type} (caller : Inst) (op : StateM ActualMemo α) (re
 private theorem read_first {S α : Type} (k : S → StateM S α) (memo : S) :
     ((get : StateM S S) >>= k).run memo = (k memo).run memo := rfl
 
-private theorem bind_result {S α β : Type} {op : StateM S α} {memo out : S}
-    {x : α} (eq : op.run memo = (x, out)) (k : α → StateM S β) :
-    (op >>= k).run memo = (k x).run out := by
-  change (k (op.run memo).1).run (op.run memo).2 = _
-  rw [eq]
-
 private theorem compute_cons {a : FnArg} {j : Inst} (slot : Slots caller [a] [j])
     (head : Computes caller (fnActual caller a) (some j))
     (tail : Computes caller (fnActualsWith caller fs) js) :
@@ -600,16 +594,16 @@ private theorem compute_cons {a : FnArg} {j : Inst} (slot : Slots caller [a] [j]
     subst v
     obtain ⟨out, rest, valid⟩ := tail memo ok
     refine ⟨out, ?_, valid⟩
-    rw [bind_result rest]
+    rw [ExpansionMemo.run_bind rest]
     rfl
   | none =>
     obtain ⟨mid, step, good⟩ := head memo ok
     obtain ⟨out, rest, valid⟩ := tail _ (good.add slot)
     refine ⟨out, ?_, valid⟩
-    rw [bind_result step]
+    rw [ExpansionMemo.run_bind step]
     have push : (modify (fun m : ActualMemo => (a, j) :: m) : StateM ActualMemo Unit).run mid =
         ((), (a, j) :: mid) := rfl
-    rw [bind_result push, bind_result rest]
+    rw [ExpansionMemo.run_bind push, ExpansionMemo.run_bind rest]
     rfl
 
 private theorem Slots.compute (h : Slots caller fs js) :
@@ -626,7 +620,7 @@ private theorem Slots.compute (h : Slots caller fs js) :
     refine compute_cons (.ref children .nil) ?_ tail
     intro memo ok
     obtain ⟨out, step, good⟩ := first memo ok
-    exact ⟨out, by rw [fnActual, bind_result step] <;> rfl, good⟩
+    exact ⟨out, by rw [fnActual, ExpansionMemo.run_bind step] <;> rfl, good⟩
 
 private theorem Slots.actuals (h : Slots caller fs js) : fnActuals caller fs = js := by
   obtain ⟨_, result, _⟩ := h.compute [] (by intro a j hit; cases hit)
@@ -693,7 +687,7 @@ private theorem Refers.compute (h : Refers nt index ws fs) :
   | formal _ ih =>
     intro memo ok
     obtain ⟨out, rest, valid⟩ := ih memo ok
-    exact ⟨out, by rw [fnArgsOf, bind_result rest] <;> rfl, valid⟩
+    exact ⟨out, by rw [fnArgsOf, ExpansionMemo.run_bind rest] <;> rfl, valid⟩
   | @entry r ys origin xs gs fs agrees _ _ first tail =>
     intro memo ok
     rw [fnArgsOf, read_first]
@@ -703,10 +697,10 @@ private theorem Refers.compute (h : Refers nt index ws fs) :
       obtain ⟨out, rest, valid⟩ := tail mid good
       refine ⟨out, ?_, valid⟩
       simp only [Option.bind]
-      rw [bind_result step]
+      rw [ExpansionMemo.run_bind step]
       change ((do return FnArg.ref r (callRefs nt ys) gs :: (← fnArgsOf nt xs)) :
         StateM RefMemo (List FnArg)).run mid = _
-      rw [bind_result rest]
+      rw [ExpansionMemo.run_bind rest]
       <;> rfl
     | some key =>
       have atKey := agrees key rfl
@@ -716,7 +710,7 @@ private theorem Refers.compute (h : Refers nt index ws fs) :
         have eq := Option.some.inj ((ok key arg hit).symm.trans atKey)
         subst arg
         obtain ⟨out, rest, valid⟩ := tail memo ok
-        exact ⟨out, by rw [bind_result rest] <;> rfl, valid⟩
+        exact ⟨out, by rw [ExpansionMemo.run_bind rest] <;> rfl, valid⟩
       | none =>
         obtain ⟨mid, step, good⟩ := first memo ok
         obtain ⟨out, rest, valid⟩ := tail _ (good.push atKey)
@@ -724,7 +718,7 @@ private theorem Refers.compute (h : Refers nt index ws fs) :
         let arg := FnArg.ref r (callRefs nt ys) gs
         have push : (modify (fun m : RefMemo => (key, arg) :: m) : StateM RefMemo Unit).run mid =
             ((), (key, arg) :: mid) := rfl
-        rw [bind_result step, bind_result push, bind_result rest]
+        rw [ExpansionMemo.run_bind step, ExpansionMemo.run_bind push, ExpansionMemo.run_bind rest]
         <;> rfl
 
 theorem Refers.projection (h : Refers nt index ws fs) : (fnArgsOf nt ws).run' [] = fs := by

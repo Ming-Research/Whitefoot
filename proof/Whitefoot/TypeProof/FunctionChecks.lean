@@ -55,7 +55,7 @@ theorem functionArgumentCount (src : SourceFormat p)
         obtain ⟨file, _, ds⟩ := List.mem_flatMap.mp (List.mem_filter.mp mem).1
         obtain ⟨decl, hd, eq⟩ := List.mem_map.mp ds
         cases eq
-        exact validHeader src hd (Selection.func_of_beq fn)
+        exact validHeader src hd (declKind_eq fn)
 
 /-- No evaluation of a const argument is needed to read it back. -/
 theorem readFunctionArguments (src : SourceFormat p)

@@ -1981,6 +1981,20 @@ theorem projected_snapshot {s : Store} {es : List Place} {w : Owned}
     w.at? (i :: rest) = es[i]?.bind (fun p => ownedAt s ⟨p.root, p.path ++ rest⟩) := by
   rw [hw, projectRange_at]
 
+/-- A list with its repeats erased has none. The bound on the length is what
+the induction runs over. -/
+theorem nodup_erase {α : Type} [BEq α] [LawfulBEq α] : ∀ (n : Nat) (l : List α), l.length ≤ n → l.eraseDups.Nodup
+  | _, [], _ => by simp
+  | 0, _ :: _, h => by simp at h
+  | n + 1, a :: l, h => by
+    rw [List.eraseDups_cons, List.nodup_cons]
+    refine ⟨fun hm => ?_, nodup_erase n _ ?_⟩
+    · rw [List.mem_eraseDups, List.mem_filter] at hm
+      simp at hm
+    · have := List.length_filter_le (fun b => !b == a) l
+      simp only [List.length_cons] at h
+      omega
+
 /-- Places apart are distinct. -/
 theorem placesApart_nodup : ∀ {es : List Place}, placesApart es = true → es.Nodup
   | [], _ => List.nodup_nil

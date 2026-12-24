@@ -103,15 +103,15 @@ theorem name_children {sc : NameScope} {pt : Point} {q : Modules.Path} {n : Nat}
     intro w hw
     cases hw
 
-theorem name_path {sc : NameScope} {pt : Point} {q : Modules.Path}
-    (src : ItemSource sc pt [.name q 0]) : q ∈ sc.d.paths := by
+theorem name_path {sc : NameScope} {pt : Point} {q : Modules.Path} {n : Nat} {rest : TyW}
+    (src : ItemSource sc pt (.name q n :: rest)) : q ∈ sc.d.paths := by
   rcases src with ⟨s', slice, _⟩ | ⟨_, e, _, eq⟩ | ⟨q', eq, path⟩
   · obtain ⟨pre, tail, row⟩ := slice.raw
-    exact Selection.written_raw row (.name q 0) (by simp) q (by simp [WTok.paths, WTok.path?])
+    exact Selection.written_raw row (.name q n) (by simp) q (by simp [WTok.paths, WTok.path?])
   · unfold entryItem entryStream at eq
     split at eq <;> simp at eq
-  · simp only [List.cons.injEq, WTok.name.injEq, and_true] at eq
-    subst eq
+  · simp only [List.cons.injEq, WTok.name.injEq] at eq
+    obtain ⟨⟨rfl, _⟩, _⟩ := eq
     exact path
 
 theorem fn_paths {sc : NameScope} {pt : Point} {q : Modules.Path} {n a : Nat} {rest : TyW}

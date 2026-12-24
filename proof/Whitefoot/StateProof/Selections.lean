@@ -59,19 +59,21 @@ theorem observe_nil (i : String → Option Int) (base : Path) (ty : σ.Ty) (w : 
     | rfl
     | (unfold observePath; rfl)
 
-theorem observe_field (i : String → Option Int) (f : String) (o : ObservationPath) (base : Path)
-    (ty el : σ.Ty) (k : Nat) (w : Option Owned) (h : σ.field ty f = some (k, el)) :
-    observePath σ i (.field f :: o) base ty w false =
+theorem step_field (i : String → Option Int) (f : String) (o : ObservationPath) (base : Path)
+    (ty el : σ.Ty) (k : Nat) (w : Option Owned)
+    (projected : Bool) (h : σ.field ty f = some (k, el)) :
+    observePath σ i (.field f :: o) base ty w projected =
       if w.isSome then observePath σ i o (base ++ [k]) el (w.bind fun x => x.at? [k]) false
       else [absentPart base] := by
   rw [observePath]
   simp only [h]
   rfl
 
-theorem observe_payload (i : String → Option Int) (u f : String) (o : ObservationPath) (base : Path)
-    (ty el : σ.Ty) (k : Nat) (vs : List String) (w : Option Owned) (hv : σ.variants ty = some vs)
-    (h : σ.payloadField ty u f = some (k, el)) :
-    observePath σ i (.payload u f :: o) base ty w false =
+/-- One payload step where the type has the variant and the field. -/
+theorem payload_form (i : String → Option Int) (u f : String) (o : ObservationPath) (base : Path)
+    (ty el : σ.Ty) (k : Nat) (vs : List String) (w : Option Owned) (projected : Bool)
+    (hv : σ.variants ty = some vs) (h : σ.payloadField ty u f = some (k, el)) :
+    observePath σ i (.payload u f :: o) base ty w projected =
       { absentPart base with number := (w.bind Owned.tag?).map Int.ofNat } ::
         (if ((w.bind Owned.tag?).isSome && indexIn u vs == w.bind Owned.tag?) = true
           then observePath σ i o (base ++ [k]) el (w.bind fun x => x.at? [k]) false else []) := by
@@ -279,15 +281,6 @@ theorem step_index_none (z : Int) (o : ObservationPath) (base : Path) (ty : σ.T
     simp only [h]
     rfl
 
-theorem step_field (f : String) (o : ObservationPath) (base : Path) (ty el : σ.Ty) (k : Nat) (w : Option Owned)
-    (projected : Bool) (h : σ.field ty f = some (k, el)) :
-    observePath σ idx (.field f :: o) base ty w projected =
-      if w.isSome then observePath σ idx o (base ++ [k]) el (w.bind fun a => a.at? [k]) false
-      else [absentPart base] := by
-  rw [observePath]
-  simp only [h]
-  rfl
-
 theorem step_field_none (f : String) (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned)
     (projected : Bool) (h : σ.field ty f = none) :
     observePath σ idx (.field f :: o) base ty w projected = [absentPart base] := by
@@ -376,7 +369,7 @@ theorem follows_head {idx i : String → Option Int} {o : ObservationPath} {path
       rfl
     | some r =>
       obtain ⟨k, el⟩ := r
-      rw [observe_field i f _ base ty el k w hf]
+      rw [step_field i f _ base ty el k w false hf]
       split
       · obtain ⟨part, rest, he, hp⟩ := ih (base ++ [k]) el (w.bind fun x => x.at? [k])
         exact ⟨part, rest, he, (List.prefix_append base [k]).trans hp⟩
@@ -399,7 +392,7 @@ theorem follows_head {idx i : String → Option Int} {o : ObservationPath} {path
         rfl
       | some r =>
         obtain ⟨k, el⟩ := r
-        exact ⟨_, _, observe_payload i u f _ base ty el k vs w hv hf, List.prefix_refl _⟩
+        exact ⟨_, _, payload_form i u f _ base ty el k vs w false hv hf, List.prefix_refl _⟩
   | index hz _ ih =>
     intro base ty w
     cases w with
@@ -491,8 +484,8 @@ theorem follows_walk {idx i : String → Option Int} {o : ObservationPath} {path
       obtain ⟨k, el⟩ := r
       rw [hf] at hw
       dsimp only at hw
-      rw [observe_field i f o base ty el k _ hf] at heq ht
-      rw [observe_field i f o base ty el k _ hf] at heq
+      rw [step_field i f o base ty el k _ false hf] at heq ht
+      rw [step_field i f o base ty el k _ false hf] at heq
       simp only [Option.isSome_some, ite_true, Option.bind_some] at heq ht
       cases ha : W.at? [k] with
       | none =>
@@ -534,8 +527,8 @@ theorem follows_walk {idx i : String → Option Int} {o : ObservationPath} {path
         obtain ⟨k, el⟩ := r
         rw [hv, hf] at hw
         dsimp only at hw
-        rw [observe_payload i vn f o base ty el k vs _ hv hf] at heq ht
-        rw [observe_payload i vn f o base ty el k vs _ hv hf] at heq
+        rw [payload_form i vn f o base ty el k vs _ false hv hf] at heq ht
+        rw [payload_form i vn f o base ty el k vs _ false hv hf] at heq
         obtain ⟨hhead, htail⟩ := List.cons.inj heq
         have hn : ((some W).bind Owned.tag?).map Int.ofNat = (W'.bind Owned.tag?).map Int.ofNat :=
           congrArg ObservedPart.number hhead

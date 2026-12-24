@@ -29,33 +29,6 @@ theorem substituteList_cons (ha : substitute xs a = some b) (h : substituteList 
   rw [substituteList, ha, h]
   rfl
 
-theorem actual_image {k : Kind} {j : Nat} (h : substituteList start zs = some xs)
-    (hit : actual xs k j = some b) : ∃ a, actual zs k j = some a ∧ substitute start a = some b := by
-  induction zs generalizing xs j with
-  | nil =>
-    rw [substituteList] at h
-    cases h
-    simp [actual] at hit
-  | cons a zs ih =>
-    obtain ⟨c, cs, hc, hcs, rfl⟩ := subst_cons h
-    have same := Selection.substitute_kind hc
-    unfold actual at hit ih ⊢
-    by_cases hk : a.kind = k
-    · have hk' : c.kind = k := same.trans hk
-      rw [List.filter_cons_of_pos (by simp [hk'])] at hit
-      rw [List.filter_cons_of_pos (by simp [hk])]
-      cases j with
-      | zero =>
-        have eq : c = b := by simpa using hit
-        exact ⟨a, by simp, eq ▸ hc⟩
-      | succ j =>
-        obtain ⟨d, hd, hs⟩ := ih (j := j) hcs (by simpa using hit)
-        exact ⟨d, by simpa using hd, hs⟩
-    · have hk' : ¬ c.kind = k := fun e => hk (same.symm.trans e)
-      rw [List.filter_cons_of_neg (by simp [hk'])] at hit
-      rw [List.filter_cons_of_neg (by simp [hk])]
-      exact ih hcs hit
-
 private theorem constants_skip (h : a.kind ≠ .const) : constants (a :: xs) = constants xs := by
   unfold constants
   cases a <;> first | rfl | exact absurd rfl h
@@ -91,8 +64,8 @@ theorem substitute_image (h : substituteList start zs = some xs) (a : Argument)
     (hit : substitute xs a = some b) :
     ∃ c, substitute zs a = some c ∧ substitute start c = some b := by
   cases a with
-  | typeParam j => exact actual_image (k := .ty) h hit
-  | fnParam j => exact actual_image (k := .fn) h hit
+  | typeParam j => exact Selection.actual_image (k := .ty) h hit
+  | fnParam j => exact Selection.actual_image (k := .fn) h hit
   | constant c =>
     rw [substitute] at hit
     refine ⟨.constant (c.subst (constants zs)), by rw [substitute], ?_⟩

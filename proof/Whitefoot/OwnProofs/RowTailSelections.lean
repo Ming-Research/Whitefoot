@@ -897,23 +897,6 @@ theorem call_typed (d : RowRun C P Ty) {fn : Nat} {args : List (Arg Ty)} {writes
     cases hf
     exact ⟨rfl, hargs⟩
 
-omit [Code C P] in
-theorem ref_arg {tc : TypeCells Ty} {b cb : Body Ty} {args : List (Arg Ty)}
-    (h : argsTyped tc b cb args 0 = true) {i : Nat} {name : String} {t : Ty}
-    (hp : cb.params[i]? = some (name, t, .ref)) : ∃ p, args[i]? = some (.ref p) := by
-  simp only [argsTyped, Bool.and_eq_true, beq_iff_eq, Nat.add_zero] at h
-  have lt : i < args.length := by
-    have := (List.getElem?_eq_some_iff.mp hp).1
-    omega
-  have one := List.all_eq_true.mp h.2 i (List.mem_range.mpr lt)
-  simp only [hp] at one
-  cases ha : args[i]? with
-  | none => rw [ha] at one; simp at one
-  | some arg =>
-    cases arg with
-    | ref p => exact ⟨p, rfl⟩
-    | own l => rw [ha] at one; simp at one
-
 theorem args_clean (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : Option String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post) :
@@ -1288,7 +1271,7 @@ theorem rowTailSelections : RowTailSelections := by
     exact List.mem_append_right _ List.mem_cons_self
   obtain ⟨fnEq, typedArgs⟩ := call_typed d.toRowRun callMem
   subst fnEq
-  obtain ⟨p, hp⟩ := ref_arg typedArgs param
+  obtain ⟨p, hp⟩ := RowPrefixReferencesProof.ref_arg typedArgs param
   have hmem : Arg.ref p ∈ args := List.mem_of_getElem? hp
   -- The selection the temporary holds after the operands and at the end.
   obtain ⟨v, x, hv, hx, sel⟩ := prepared_at matchArgs hp

@@ -679,11 +679,11 @@ theorem foldl_inv {α β : Type} (P : β → Prop) (f : β → α → β)
   | [], _, h => h
   | x :: l, acc, h => foldl_inv P f hf l (f acc x) (hf acc x h)
 
-theorem foldl_keep {F : List Atom → Step → List Atom}
-    (hF : ∀ (acc : List Atom) (s : Step) (x : Atom), x ∈ acc → x ∈ F acc s) :
-    ∀ (path : List Step) (acc : List Atom) (x : Atom), x ∈ acc → x ∈ path.foldl F acc
+theorem foldl_keep {α β : Type} {F : List β → α → List β}
+    (hm : ∀ acc y c, c ∈ acc → c ∈ F acc y) :
+    ∀ (l : List α) (acc : List β) (c : β), c ∈ acc → c ∈ l.foldl F acc
   | [], _, _, h => h
-  | s :: rest, acc, x, h => foldl_keep hF rest (F acc s) x (hF acc s x h)
+  | y :: l, acc, c, h => foldl_keep hm l (F acc y) c (hm acc y c h)
 
 theorem foldl_sub {F : List Atom → Step → List Atom}
     (hF : ∀ (acc : List Atom) (s : Step) (x : Atom), x ∈ acc → x ∈ F acc s)

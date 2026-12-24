@@ -433,4 +433,32 @@ theorem derive_eq_with : derive = deriveWith recognize :=
 
 end
 
+/-! ## The tokens of a rendering -/
+
+mutual
+theorem renderNode_tokens (d : Nat) (pending : Option (Nat × Bool)) :
+    ∀ t : Tree, (renderNode d pending t).map Piece.tok = t.tokens
+  | .leaf _ => by simp only [renderNode, List.map_cons, List.map_nil, Tree.tokens]
+  | .node p ks => by
+    rw [renderNode, Tree.tokens]
+    exact renderKids_tokens p d _ pending 0 false false ks
+
+theorem renderKids_tokens (p : String) (d : Nat) (splitHeader' : Bool)
+    (pending : Option (Nat × Bool)) (inside : Nat) (afterOpen inHeader : Bool) :
+    ∀ ks, (renderKids p d splitHeader' pending inside afterOpen inHeader ks).map Piece.tok =
+      Tree.tokensList ks
+  | [] => by simp only [renderKids, Tree.tokensList, List.map_nil]
+  | .leaf t :: rest => by
+    simp only [renderKids, Tree.tokensList, Tree.tokens, List.cons_append, List.nil_append]
+    repeat' first
+      | (rw [List.map_cons]; exact congrArg (List.cons t) (renderKids_tokens p d _ _ _ _ _ rest))
+      | split
+  | .node q ks :: rest => by
+    simp only [renderKids, Tree.tokensList, List.map_append]
+    rw [renderKids_tokens p d _ _ _ _ _ rest]
+    split
+    · rw [renderNode_tokens _ _ (.node q ks)]
+    · split <;> rw [renderNode_tokens _ _ (.node q ks)]
+end
+
 end Kernel

@@ -51,34 +51,13 @@ theorem aliasDecl_lookupIn {n : ModId} {f : FileId} {k : ModId} {name : String}
   simp only [Modules.aliasDecl] at h
   exact List.mem_filterMap.mp (List.mem_of_find?_eq_some h)
 
-theorem home_registered {n k : ModId} {a : Modules.AliasView} {s : Modules.AliasSlot}
-    (home : Modules.aliasHome p n a = some (k, s)) : p.isRegistered k = true := by
-  unfold Modules.aliasHome at home
-  obtain ⟨_, _, slot⟩ := Option.bind_eq_some_iff.mp home
-  try dsimp only at slot
-  split at slot
-  · rename_i whole
-    cases slot
-    exact (Bool.and_eq_true_iff.mp whole).2
-  split at slot
-  · rename_i registered
-    cases slot
-    exact registered
-  obtain ⟨_, _, variant⟩ := Option.bind_eq_some_iff.mp slot
-  try dsimp only at variant
-  split at variant
-  · rename_i registered
-    cases variant
-    exact registered
-  · cases variant
-
 theorem alias_decl {n : ModId} {f : FileId} {a : Modules.AliasView} {k : ModId} {name : String}
     {d : DeclView} (h : Modules.aliasTarget p n f a = .target (.decl (.decl k name) d)) :
     p.isRegistered k = true ∧ ∃ dom, Modules.lookupIn p n f k name dom = some d := by
   simp only [Modules.aliasTarget] at h
   repeat' split at h
   all_goals cases h
-  all_goals refine ⟨home_registered (by assumption), ?_⟩
+  all_goals refine ⟨Resolution.home_registered (by assumption), ?_⟩
   all_goals obtain ⟨dom, _, hit⟩ := aliasDecl_lookupIn (by assumption)
   all_goals exact ⟨dom, hit⟩
 
@@ -88,7 +67,7 @@ theorem alias_variant {n : ModId} {f : FileId} {a : Modules.AliasView} {k : ModI
   simp only [Modules.aliasTarget] at h
   repeat' split at h
   all_goals cases h
-  all_goals refine ⟨home_registered (by assumption), ?_⟩
+  all_goals refine ⟨Resolution.home_registered (by assumption), ?_⟩
   all_goals obtain ⟨dom, hdom, hit⟩ := aliasDecl_lookupIn (by assumption)
   all_goals simp only [List.mem_singleton] at hdom
   all_goals subst hdom

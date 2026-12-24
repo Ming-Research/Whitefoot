@@ -1015,7 +1015,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
         ∃ added next t, RowAdvance d.st.reach d.row d.store acc added next t :=
       fun there full => binding_defined ready.active starts plain there full
     cases shape with
-    | write x => exact bound (at_binding matched rfl) (fun nw => absurd kind nw)
+    | write x => exact bound (place_at_binding matched rfl) (fun nw => absurd kind nw)
     | whole x locs =>
       refine bound (x := x) ?_ (fun nw => absurd kind nw)
       simp only [accessHeld] at held
@@ -1027,10 +1027,10 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
         exact List.mem_singleton.mp (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp held).1)
       · cases held
     | @held x _ valid =>
-      refine bound (at_binding matched rfl) (fun _ => ?_)
+      refine bound (place_at_binding matched rfl) (fun _ => ?_)
       obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (ready.held x valid)
       simp [Store.holds, Store.get?, Place.binding, root]
-    | live alive => exact bound (at_binding matched rfl) (fun _ => live_holds alive)
+    | live alive => exact bound (place_at_binding matched rfl) (fun _ => live_holds alive)
     | @at_ kind' locs mark p nw through parts owner root =>
       have nw' : acc.kind ≠ .write := by rw [kind]; exact nw
       simp only [accessHeld] at held
@@ -1133,7 +1133,7 @@ theorem argument_there (d : RowPart C P Ty) (transfers : transfersFollowTailCall
     obtain ⟨k, hk, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? here)
     rcases pass_access (c := d.context) (List.mem_range.mp hk) mem with rfl | ⟨_, rfl⟩
     · have name : tempName "arg" k = tempName "arg" i :=
-        (Root.binding.inj (congrArg Place.root ((at_binding matched rfl).symm.trans place))).2
+        (Root.binding.inj (congrArg Place.root ((place_at_binding matched rfl).symm.trans place))).2
       have once : ((List.range d.b.params.length).flatMap (AttemptsRealized.passAccesses d.context)).Pairwise
           fun a b => a.kind = .consume → b.kind = .consume → a.locs ≠ b.locs := takes_once d.context
       obtain ⟨la, ea⟩ := List.getElem?_eq_some_iff.mp here
@@ -1157,9 +1157,9 @@ theorem transfer_defined (d : RowPart C P Ty) (transfers : transfersFollowTailCa
     obtain ⟨i, hi, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? index)
     have lt := List.mem_range.mp hi
     rcases pass_access (c := d.context) lt mem with rfl | ⟨_, rfl⟩
-    · exact binding_defined (d.active transfers) starts plain (at_binding matched rfl)
+    · exact binding_defined (d.active transfers) starts plain (place_at_binding matched rfl)
         fun _ => d.argument_there transfers moves d.path i lt d.made (Nat.le_refl _) index
-    · exact binding_defined (d.active transfers) starts plain (at_binding matched rfl) fun nw => absurd kind nw
+    · exact binding_defined (d.active transfers) starts plain (place_at_binding matched rfl) fun nw => absurd kind nw
 
 /-- A row that has made no access goes on. -/
 theorem start_defined (d : RowPart C P Ty) (transfers : transfersFollowTailCalls d.R.prog = true)

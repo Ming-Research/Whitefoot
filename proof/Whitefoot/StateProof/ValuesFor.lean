@@ -972,7 +972,7 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
     obtain ⟨p, _, hag⟩ := hc.2.2.2.1 (r, ver) (RelSubst.mem_of_lookup hv)
     exact formal_base hl hw hag hproj hty
   have J := names_value (P := fun x h target W' => OwnAgrees st v a us x h target W') (R := us) hl C hroots hev
-    xs.eraseDups st m0 (eraseDups_nodup _ xs (Nat.le_refl _))
+    xs.eraseDups st m0 (nodup_erase _ xs (Nat.le_refl _))
     (fun x hx r ver hx' hv => by
       obtain ⟨h, ty, N⟩ := nameFacts_of hw hc hheld (List.mem_eraseDups.1 hx) hx' hv
       refine ⟨h, ty, N, ?_⟩

@@ -38,19 +38,6 @@ open RowShares
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-! ## The records of the row -/
-
-/-- Every record of the row belongs to one of its accesses. -/
-theorem record_access (d : RowRun C P Ty) {ev : RowEvent} (mem : ev ∈ d.events) :
-    ∃ y : RowAccess d, ev ∈ y.added := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
-    d.store d.events d.ctl d.result
-    (fun _ es => ∀ ev ∈ es, ∃ y : RowAccess d, ev ∈ y.added) (by simp) ?_ ev mem
-  intro row s prior a added next t path step rest ih ev hm
-  rcases List.mem_append.mp hm with old | here
-  · exact ih ev old
-  · exact ⟨⟨row, s, prior, a, added, next, t, path, step, rest⟩, here⟩
-
 /-- At a node whose only event is an atomic begin, an event boundary after
 an access of the row is the node's end, holding every access of the row. -/
 theorem begin_boundary {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {n : String} {q : RPlace Ty}
@@ -94,7 +81,7 @@ theorem begin_binder_named {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h
   have full := (begin_boundary only cut htail).2
   have mem : n ∈ d.node.evs.flatMap refWrites := by rw [only]; simp [refWrites, Ev.boundRefs]
   obtain ⟨ts, base, record⟩ := d.toRowRun.binds_of_refWrites mem
-  obtain ⟨v, inV⟩ := record_access d.toRowRun record
+  obtain ⟨v, inV⟩ := RowRun.record_access d.toRowRun record
   have last := v.atomic_last v.matched only inV
   have xCount : (RowEvent.accesses x.prior).length + 1 ≤ (RowEvent.accesses d.events).length := by
     have total := accesses_length_append (x.prior ++ x.added) tail

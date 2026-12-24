@@ -60,7 +60,7 @@ theorem access_of (d : RowRun C P Ty) {a : Access} (mem : a ∈ RowEvent.accesse
     ∃ x : RowAccess d, x.access = a := by
   unfold RowEvent.accesses at mem
   obtain ⟨ev, hev, eq⟩ := List.mem_filterMap.mp mem
-  obtain ⟨y, hy⟩ := RowInvalidation.record_access d hev
+  obtain ⟨y, hy⟩ := RowRun.record_access d hev
   have here : a ∈ RowEvent.accesses y.added := by
     unfold RowEvent.accesses
     exact List.mem_filterMap.mpr ⟨ev, hy, eq⟩

@@ -318,42 +318,6 @@ theorem renderKids_inner : ∀ (p : String) (d : Nat) (sp : Bool) (pend : Option
       · exact .inr h
 end
 
-/-! ## The tokens of the pieces -/
-
-mutual
-theorem renderNode_toks : ∀ (d : Nat) (pend : Option (Nat × Bool)) (n : Tree),
-    (renderNode d pend n).map (·.tok) = n.tokens
-  | _, _, .leaf _ => by
-    simp only [renderNode_leaf, tokens_leaf, List.map_cons, List.map_nil]
-  | d, pend, .node p kids => by
-    rw [renderNode_node, tokens_node]
-    exact renderKids_toks p d (splitHeader p kids) pend 0 false false kids
-
-theorem renderKids_toks : ∀ (p : String) (d : Nat) (sp : Bool) (pend : Option (Nat × Bool)) (inside : Nat)
-    (afterOpen inHeader : Bool) (ks : List Tree),
-    (renderKids p d sp pend inside afterOpen inHeader ks).map (·.tok) = Tree.tokensList ks
-  | _, _, _, _, _, _, _, [] => by
-    simp only [renderKids_nil, tokensList_nil, List.map_nil]
-  | p, d, sp, pend, inside, afterOpen, inHeader, .leaf t :: rest => by
-    have ih := renderKids_toks p d sp none (leafStep p d sp pend inside afterOpen inHeader t.text).2.1
-      (leafStep p d sp pend inside afterOpen inHeader t.text).2.2.1
-      (leafStep p d sp pend inside afterOpen inHeader t.text).2.2.2 rest
-    have e : Tree.tokensList (.leaf t :: rest) = t :: Tree.tokensList rest := by
-      simp only [tokensList_cons, tokens_leaf, List.singleton_append]
-    rw [renderKids_leaf, List.map_cons, ih, e]
-  | p, d, sp, pend, inside, afterOpen, inHeader, .node q kids :: rest => by
-    have e : Tree.tokensList (.node q kids :: rest) = (Tree.node q kids).tokens ++ Tree.tokensList rest :=
-      tokensList_cons _ _
-    have ih := renderKids_toks p d sp none inside false inHeader rest
-    rw [renderKids_node, List.map_append, ih, e]
-    by_cases hi : inside > 0
-    · rw [ite_eq_left hi, renderNode_toks]
-    · rw [ite_eq_right hi]
-      by_cases hh : inHeader = true
-      · rw [ite_eq_left hh, renderNode_toks]
-      · rw [ite_eq_right hh, renderNode_toks]
-end
-
 /-- The pieces of an item that leads with a leaf: a first piece that takes
 the line boundary given, and pieces whose line boundaries lie inside it. -/
 theorem item_pieces {n : Tree} (h : Leads [n]) : ∃ (x : Piece) (xs : List Piece),
@@ -369,7 +333,7 @@ theorem item_pieces {n : Tree} (h : Leads [n]) : ∃ (x : Piece) (xs : List Piec
       rcases hi with hi | hi
       · exact .inl hi
       · exact hi
-    · have := renderNode_toks 0 none n
+    · have := renderNode_tokens 0 none n
       rw [hr] at this
       exact this
 

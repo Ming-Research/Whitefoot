@@ -328,7 +328,7 @@ theorem boundary_scope (hsel : SelectedHead p (.function r))
       change (decl.name == n && decl.kind == .func) = true at ht
       obtain ⟨hn, hk⟩ := Bool.and_eq_true_iff.mp ht
       have eq : NameScope.of pr l3 p m f decl = sc := by simpa [he] using hb
-      exact ⟨m, hsel m n rfl, f, decl, hm, Or.inl (Selection.func_of_beq hk),
+      exact ⟨m, hsel m n rfl, f, decl, hm, Or.inl (declKind_eq hk),
         congrArg (DeclRef.decl m) (eq_of_beq hn).symm, eq.symm⟩
 
 theorem definition_scope (hsel : SelectedHead p (.function r))
@@ -352,7 +352,7 @@ theorem definition_scope (hsel : SelectedHead p (.function r))
     have hm : (file, d) ∈ moduleDecls p n :=
       List.mem_flatMap.mpr ⟨file, (List.mem_filter.mp hfile).1,
         List.mem_map.mpr ⟨d, List.mem_of_find?_eq_some hfind, rfl⟩⟩
-    exact ⟨n, hsel n name rfl, file, d, hm, Or.inl (Selection.func_of_beq ht.2.1),
+    exact ⟨n, hsel n name rfl, file, d, hm, Or.inl (declKind_eq ht.2.1),
       congrArg (DeclRef.decl n) (eq_of_beq ht.1).symm, he⟩
 
 /-! ## A finite supply of roots -/

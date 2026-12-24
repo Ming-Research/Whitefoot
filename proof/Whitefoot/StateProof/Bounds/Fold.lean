@@ -475,18 +475,6 @@ theorem measurePlaces_recorded {j : String} {fork : State σ} {rem : List (Nat �
     · exact Or.inr (by rw [hk])
     · exact Or.inr hk
 
-theorem nodup_erase {α : Type} [BEq α] [LawfulBEq α] : ∀ (n : Nat) (l : List α), l.length ≤ n → l.eraseDups.Nodup
-  | _, [], _ => by simp
-  | 0, _ :: _, h => by simp at h
-  | n + 1, a :: l, h => by
-    rw [List.eraseDups_cons, List.nodup_cons]
-    refine ⟨fun hm => ?_, nodup_erase n _ ?_⟩
-    · rw [List.mem_eraseDups, List.mem_filter] at hm
-      simp at hm
-    · have := List.length_filter_le (fun b => !b == a) l
-      simp only [List.length_cons] at h
-      omega
-
 theorem measuredPlaces_mem {rem : List (Nat × State σ)} {r : String} {ty : σ.Ty} {x : SPath × String}
     (h : x ∈ measuredPlaces rem r ty) :
     ∃ i s u, (i, s) ∈ rem ∧ s.rootVer r = some u ∧ x ∈ s.measuresOfVer u := by

@@ -218,18 +218,7 @@ theorem wordsAt_words (base : Path) (ty : σ.Ty) (w : Option Owned) (z : Int) (p
   · exact layoutWords_words base ty w _ projected p hp
   · cases hp
 
-/-- `step_payload` where the type has the field. -/
-theorem payload_form (i : String → Option Int) (u f : String) (o : ObservationPath) (base : Path)
-    (ty el : σ.Ty) (k : Nat) (vs : List String) (w : Option Owned) (projected : Bool)
-    (hv : σ.variants ty = some vs) (h : σ.payloadField ty u f = some (k, el)) :
-    observePath σ i (.payload u f :: o) base ty w projected =
-      { absentPart base with number := (w.bind Owned.tag?).map Int.ofNat } ::
-        (if ((w.bind Owned.tag?).isSome && indexIn u vs == w.bind Owned.tag?) = true
-          then observePath σ i o (base ++ [k]) el (w.bind fun x => x.at? [k]) false else []) := by
-  rw [step_payload]
-  simp only [hv, h]
-
-/-- `step_payload` where it has not. -/
+/-- `step_payload` where the type lacks the field. -/
 theorem payload_none (i : String → Option Int) (u f : String) (o : ObservationPath) (base : Path)
     (ty : σ.Ty) (w : Option Owned) (projected : Bool)
     (h : ∀ vs k el, σ.variants ty = some vs → σ.payloadField ty u f = some (k, el) → False) :

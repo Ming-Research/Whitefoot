@@ -94,7 +94,7 @@ theorem last (some_ : 0 < d.made) : ∃ (row : Row P) (s : Store) (acc : List Ro
   obtain ⟨row, s, acc, a, added, path, move, split⟩ := d.path.last some_
   obtain ⟨value, starts, wrote⟩ := move.attempted
   obtain ⟨plain, sa, index, matched, _, stores⟩ := (d.cut path).next starts
-  refine ⟨row, s, acc, path, a, added, sa, ?_, move, index, fun x locs => at_binding matched locs, fun wr => ?_⟩
+  refine ⟨row, s, acc, path, a, added, sa, ?_, move, index, fun x locs => place_at_binding matched locs, fun wr => ?_⟩
   · rw [split, RowEvent.accesses_append, move.one_access]
   · have kind : a.kind = sa.kind := by
       have h := matched
@@ -423,7 +423,7 @@ theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
         simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at h
         exact h.1.1.1
       simp only [Row.StartsDefined, starts]
-      exact binding_defined (d.active transfers) starts plain (at_binding matched rfl) fun nw => absurd kind nw
+      exact binding_defined (d.active transfers) starts plain (place_at_binding matched rfl) fun nw => absurd kind nw
   · refine first_defined named (pre := [.select (.use (wholeOf y) .move) v [(x, i)] []]) (post := []) form
       ⟨⟨[e], form.symm⟩, by rw [first, two]; rfl⟩ ?_ ?_ (d.ready_after_select transfers ordinary form two)
     · unfold Node.transfers at ordinary

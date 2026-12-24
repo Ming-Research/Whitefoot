@@ -703,7 +703,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
       obtain rfl := Option.some.inj (body.symm.trans body')
       obtain rfl := Option.some.inj (state.symm.trans state')
       have old := keptIn z hz valid
-      obtain ⟨witness, holds⟩ := RowShares.witness_of_shared shared.1 old valid
+      obtain ⟨witness, holds⟩ := RowPop.witness_of_shared shared.1 old valid
       obtain rfl := Option.some.inj (root.symm.trans holds.1.1)
       exact SharesKept.surviving_clear (c := ctxAt R.tc (R.pr fn) b j) decl hz valid holds
         (WaitingKept.state_paths reach body state z old witness.loc holds.1.2.2.1).1 ranges' receives.stack outside

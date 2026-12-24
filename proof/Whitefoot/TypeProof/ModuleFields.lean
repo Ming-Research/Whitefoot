@@ -230,30 +230,30 @@ theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : LocalDec
 
 /-! ## Written fields -/
 
-/-- A header has a function parameter at each index its kinds admit. -/
-theorem fn_bound {ks : List Kind} {k : Nat} (h : (ordinal? ks .fn k).isSome = true) :
-    k < ks.count .fn := by
+/-- A header has a parameter of a kind at each index its kinds admit. -/
+theorem lt_of_ordinal {ks : List Kind} {k : Kind} {j : Nat} (h : (ordinal? ks k j).isSome = true) :
+    j < ks.count k := by
   unfold ordinal? at h
   rw [Option.isSome_map] at h
   obtain ⟨p, hit⟩ := Option.isSome_iff_exists.mp h
   have test := List.find?_some hit
   obtain ⟨⟨kind, i⟩, mem, rfl⟩ := List.mem_map.mp (List.mem_of_find?_eq_some hit)
   simp only [Bool.and_eq_true, beq_iff_eq] at test
-  obtain ⟨rfl, rfl⟩ := test
+  obtain ⟨same, rfl⟩ := test
   have get := List.mem_zipIdx_iff_getElem?.mp mem
   obtain ⟨lt, at_i⟩ := List.getElem?_eq_some_iff.mp get
   have split := List.take_append_drop i ks
-  have rest : ks.drop i = .fn :: ks.drop (i + 1) := by
+  have rest : ks.drop i = k :: ks.drop (i + 1) := by
     rw [List.drop_eq_getElem_cons lt]
-    exact congrArg (· :: _) at_i
-  have count := congrArg (List.count Kind.fn) split
+    exact congrArg (· :: _) (at_i.trans same)
+  have count := congrArg (List.count k) split
   rw [rest, List.count_append, List.count_cons_self] at count
   omega
 
 /-- A projected type names only function parameters of the header. -/
 theorem fnParams_bound {sc : NameScope} {a : Argument} {t : Ty} (full : Projectable sc a)
     (part : typePart a = some t) : ∀ k ∈ t.fnParams, k < (header sc).count .fn := fun k hk =>
-  fn_bound (by
+  lt_of_ordinal (by
     have ok : fullArgument sc (header sc) (.fnParam k) = true := full _ ((PartTypes.part_fnParam a k).1 t part hk)
     rwa [fullArgument] at ok)
 
@@ -327,7 +327,7 @@ private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : Encod
     have uses := (checks.kinds args).uses
     have bindings := source.useBindings (sc := sc) valid x.site a
     refine ⟨uses.projectedType _ _ use bindings _ (.self _) t part, fun k hk => ?_⟩
-    exact fn_bound (uses.projection _ _ (.inr (.inl ⟨none, x.ty, item, ys, exp, ha⟩)) bindings _ ((part_fnParam a k).1 t part hk))
+    exact lt_of_ordinal (uses.projection _ _ (.inr (.inl ⟨none, x.ty, item, ys, exp, ha⟩)) bindings _ ((part_fnParam a k).1 t part hk))
 
 private theorem source_field {enc : Encoding} (faithful : EncodingFaithful enc)
     (lr : LookupByRoleOnly) (source : SourceFormat p)

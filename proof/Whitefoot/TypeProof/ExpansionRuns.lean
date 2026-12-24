@@ -199,28 +199,6 @@ theorem Twin.each {P : β → Prop} {f g : α → StateM BindingMemo β} :
     · exact hy
     · exact hys w hw
 
-private theorem read_hit {k : BindingKey} {v : Option (List XArg)} {s : BindingMemo}
-    {read : Unit → StateM BindingMemo (Option (List XArg))} (hit : s.lookup k = some v) :
-    (readBinding k read).run s = (v, s) := by
-  have start : (get : StateM BindingMemo BindingMemo).run s = (s, s) := rfl
-  rw [readBinding, ExpansionMemo.run_bind start]
-  simp only [hit]
-  rfl
-
-private theorem read_miss {k : BindingKey} {v : Option (List XArg)} {s s' : BindingMemo}
-    {read : Unit → StateM BindingMemo (Option (List XArg))} (miss : s.lookup k = none)
-    (run : (read ()).run ((k, none) :: s) = (v, s')) :
-    (readBinding k read).run s = (v, (k, v) :: s') := by
-  have start : (get : StateM BindingMemo BindingMemo).run s = (s, s) := rfl
-  rw [readBinding, ExpansionMemo.run_bind start]
-  simp only [miss]
-  change (do
-    let result ← read ()
-    modify fun memo => (k, result) :: memo
-    pure result : StateM BindingMemo _).run ((k, none) :: s) = _
-  rw [ExpansionMemo.run_bind run]
-  rfl
-
 /-- A binding read in both runs: a recorded binding returns its record, and
 a fresh one is read with itself on the stack. -/
 theorem Twin.read {k : BindingKey} {fa fb : Unit → StateM BindingMemo (Option (List XArg))}
@@ -229,14 +207,14 @@ theorem Twin.read {k : BindingKey} {fa fb : Unit → StateM BindingMemo (Option 
   intro s hs
   cases hl : s.lookup k with
   | some v =>
-    rw [read_hit hl, read_hit hl]
+    rw [ExpansionMemo.read_hit hl, ExpansionMemo.read_hit hl]
     exact ⟨rfl, hs, fun xs e => hs.plain k xs (by rw [hl]; exact congrArg some e)⟩
   | none =>
     have fresh : k ∉ S := fun mem => hs.busy k mem hl
     obtain ⟨e, h1, p1⟩ := inner fresh _ (hs.enter k)
     have hb : (fb ()).run ((k, none) :: s) =
         (((fb ()).run ((k, none) :: s)).1, ((fb ()).run ((k, none) :: s)).2) := rfl
-    rw [read_miss hl (e.trans hb), read_miss hl hb]
+    rw [ExpansionMemo.read_miss hl (e.trans hb), ExpansionMemo.read_miss hl hb]
     exact ⟨rfl, h1.pop.push p1, p1⟩
 
 theorem keep_twin {x : XArg} (hx : ∀ q items, x ≠ .raw q items) {a b : StateM BindingMemo (Option (List XArg))}

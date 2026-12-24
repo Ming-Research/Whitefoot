@@ -202,7 +202,7 @@ theorem groupInterface_found {pr : Params} {p : Program} {m : ModId} {f : FileId
         by_cases hk : (d'.kind == .interface) = true
         · simp only [hk, ↓reduceIte] at h
           cases h
-          exact ⟨q, r, rfl, hres, ModuleInput.kind_eq hk⟩
+          exact ⟨q, r, rfl, hres, declKind_eq hk⟩
         · simp only [hk, Bool.false_eq_true, ↓reduceIte] at h
           cases h
       | module n => simp [hres] at h
@@ -509,7 +509,6 @@ theorem position_full {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f
     (recd : fd ∈ p.recordsOf m)
     (cb : groupFaults (NameScope.of pr l3 p m fb db) db = [])
     (cd : groupFaults (NameScope.of pr l3 p m fd dd) dd = [])
-    (kb : db.kind = .func) (kd : dd.kind = .func)
     (shb : SourceRecord.shape db = true) (shd : SourceRecord.shape dd = true)
     (h : Modules.normalize (Modules.identity pr p m fb) db.header =
       Modules.normalize (Modules.identity pr p m fd) dd.header)
@@ -569,7 +568,6 @@ theorem position_aligned {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
     (recd : fd ∈ p.recordsOf m)
     (cb : groupFaults (NameScope.of pr l3 p m fb db) db = [])
     (cd : groupFaults (NameScope.of pr l3 p m fd dd) dd = [])
-    (kb : db.kind = .func) (kd : dd.kind = .func)
     (shb : SourceRecord.shape db = true) (shd : SourceRecord.shape dd = true)
     (h : Modules.normalize (Modules.identity pr p m fb) db.header =
       Modules.normalize (Modules.identity pr p m fd) dd.header)
@@ -578,7 +576,7 @@ theorem position_aligned {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
       (constBinders [gb]).length = (constBinders [gd]).length ∧
       (gb.kind = "interface" →
         groupScope (NameScope.of pr l3 p m fb db) gb = groupScope (NameScope.of pr l3 p m fd dd) gd) := by
-  obtain ⟨gd, hd, kind, cnt, group⟩ := position_full once recb recd cb cd kb kd shb shd h hb
+  obtain ⟨gd, hd, kind, cnt, group⟩ := position_full once recb recd cb cd shb shd h hb
   exact ⟨gd, hd, kind, cnt, fun k => (group k).1⟩
 
 /-! ## The group part -/

@@ -64,12 +64,6 @@ theorem foldl_inv {α β : Type} {F : β → α → β} {Q : β → Prop} {R : �
     foldl_inv hF l (fun y hy => hl y (List.mem_cons_of_mem _ hy)) (F b x)
       (hF b x (hl x List.mem_cons_self) h)
 
-theorem mem_foldl_keep {α β : Type} {F : List β → α → List β}
-    (hm : ∀ acc y c, c ∈ acc → c ∈ F acc y) :
-    ∀ (l : List α) (acc : List β) (c : β), c ∈ acc → c ∈ l.foldl F acc
-  | [], _, _, h => h
-  | y :: l, acc, c, h => mem_foldl_keep hm l (F acc y) c (hm acc y c h)
-
 theorem mem_foldl_of {α β : Type} {F : List β → α → List β} {x : α} {b : β}
     (hb : ∀ acc, b ∈ F acc x) (hm : ∀ acc y c, c ∈ acc → c ∈ F acc y) :
     ∀ (l : List α) (acc : List β), x ∈ l → b ∈ l.foldl F acc
@@ -77,7 +71,7 @@ theorem mem_foldl_of {α β : Type} {F : List β → α → List β} {x : α} {b
   | y :: l, acc, h => by
     rcases List.mem_cons.mp h with h | h
     · subst h
-      exact mem_foldl_keep hm l (F acc _) b (hb acc)
+      exact foldl_keep hm l (F acc _) b (hb acc)
     · exact mem_foldl_of hb hm l (F acc y) h
 
 theorem mem_getD_nil {β : Type} {l : List (List β)} {i : Nat} {b : β}

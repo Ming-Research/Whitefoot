@@ -43,7 +43,7 @@ theorem named_back {b : Body Ty} {node : Node Ty} {out : AState Ty} (live : m.en
     obtain rfl := Option.some.inj body'
     rw [state] at state'
     obtain rfl := Option.some.inj state'
-    obtain ⟨w, hw⟩ := witness_of_shared shared.1 hz valid
+    obtain ⟨w, hw⟩ := RowPop.witness_of_shared shared.1 hz valid
     have now := refs.keep _ _ _ hw.1.1 hw.1.2.1
     rw [now] at root
     rw [← root]

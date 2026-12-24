@@ -165,9 +165,6 @@ theorem targets (v : InUnit u sc) (h : (∃ s, Use sc s a) ∨ ConstantItem sc a
   cases ha.subterm sub with
   | function _ _ home _ => exact home
 
-theorem func_of_beq {k : Modules.DeclKind} (h : (k == .func) = true) : k = .func := by
-  cases k <;> first | rfl | cases h
-
 /-- Substitution keeps an argument's kind. -/
 theorem substitute_kind {xs : List Argument} {a b : Argument} (h : substitute xs a = some b) :
     b.kind = a.kind := by
@@ -183,6 +180,36 @@ theorem substitute_kind {xs : List Argument} {a b : Argument} (h : substitute xs
     rw [substitute] at h
     · cases h; rfl
     all_goals simp
+
+/-- An argument of a substituted list is the image of the one at its place
+among the arguments of its kind. -/
+theorem actual_image {start zs xs : List Argument} {b : Argument} {k : Kind} {j : Nat}
+    (h : substituteList start zs = some xs)
+    (hit : actual xs k j = some b) : ∃ a, actual zs k j = some a ∧ substitute start a = some b := by
+  induction zs generalizing xs j with
+  | nil =>
+    rw [substituteList] at h
+    cases h
+    simp [actual] at hit
+  | cons a zs ih =>
+    obtain ⟨c, cs, hc, hcs, rfl⟩ := subst_cons h
+    have same := substitute_kind hc
+    unfold actual at hit ih ⊢
+    by_cases hk : a.kind = k
+    · have hk' : c.kind = k := same.trans hk
+      rw [List.filter_cons_of_pos (by simp [hk'])] at hit
+      rw [List.filter_cons_of_pos (by simp [hk])]
+      cases j with
+      | zero =>
+        have eq : c = b := by simpa using hit
+        exact ⟨a, by simp, eq ▸ hc⟩
+      | succ j =>
+        obtain ⟨d, hd, hs⟩ := ih (j := j) hcs (by simpa using hit)
+        exact ⟨d, by simpa using hd, hs⟩
+    · have hk' : ¬ c.kind = k := fun e => hk (same.symm.trans e)
+      rw [List.filter_cons_of_neg (by simp [hk'])] at hit
+      rw [List.filter_cons_of_neg (by simp [hk])]
+      exact ih hcs hit
 
 end L3.Selection
 

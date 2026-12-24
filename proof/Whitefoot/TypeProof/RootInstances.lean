@@ -817,33 +817,12 @@ theorem Good.deliver {g : StmtW} {e : ExprW} (h : Good cx0 k L p) (ls : cx0.sc.l
 
 end
 
-theorem scan {xs : List StmtW} {P : Nat → TCtx × Pending → Prop} {start : TCtx × Pending} {n : Nat}
-    {f : Nat × StmtW → TCtx × Pending → TM (ForInStep (TCtx × Pending))}
-    (h : P n start)
-    (step : ∀ i s, (i, s) ∈ (List.range' n xs.length).zip xs →
-      ∀ acc, P i acc → Returns (f (i, s) acc) (Next (P (i + 1)))) :
-    Returns (forIn ((List.range' n xs.length).zip xs) start f) (P (n + xs.length)) := by
-  induction xs generalizing n start with
-  | nil =>
-    change Returns (forIn ([] : List (Nat × StmtW)) start f) (P n)
-    rw [List.forIn_nil]
-    exact returnsPure h
-  | cons s xs ih =>
-    rw [List.length_cons, List.range'_succ, List.zip_cons_cons] at step ⊢
-    rw [List.forIn_cons, show n + (xs.length + 1) = n + 1 + xs.length by omega]
-    refine returnsBind (step n s List.mem_cons_self start h) fun r hr => ?_
-    cases r with
-    | done => exact False.elim hr
-    | yield mid =>
-      apply ih (start := mid) (n := n + 1) hr
-      exact fun i t mem => step i t (List.mem_cons_of_mem _ mem)
-
 theorem walk {cx0 : TCtx} {f : Nat × StmtW → TCtx × Pending → TM (ForInStep (TCtx × Pending))}
     (start : AtStmt cx0 0 (cx0, []))
     (step : ∀ i s, (i, s) ∈ indexed cx0.sc.d.stmts → ∀ L p, Good cx0 i L p →
       Returns (f (i, s) (withLocals cx0 L, p)) (Next (AtStmt cx0 (i + 1)))) :
     Returns (forIn (indexed cx0.sc.d.stmts) (cx0, []) f) (AtStmt cx0 cx0.sc.d.stmts.length) := by
-  have run := scan (xs := cx0.sc.d.stmts) (n := 0) (P := AtStmt cx0) (f := f) start (by
+  have run := TypingState.scanFrom (xs := cx0.sc.d.stmts) (n := 0) (P := AtStmt cx0) (f := f) start (by
     rintro i s mem ⟨cx, p⟩ ⟨L, eq, good⟩
     have e : cx = withLocals cx0 L := eq
     subst e

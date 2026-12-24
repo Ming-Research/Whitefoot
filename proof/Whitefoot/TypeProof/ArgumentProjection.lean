@@ -47,28 +47,6 @@ private theorem projected (h : NoFunctions xs) :
 
 /-! ## Binding entries -/
 
-private theorem reuse {read : Unit → StateM BindingMemo (Option (List XArg))}
-    (hit : m.lookup k = some (some as)) :
-    (readBinding k read).run m = (some as, m) := by
-  have start : (get : StateM BindingMemo BindingMemo).run m = (m, m) := rfl
-  rw [readBinding, run_bind start]
-  simp only [hit]
-  rfl
-
-private theorem publish {read : Unit → StateM BindingMemo (Option (List XArg))}
-    (miss : m.lookup k = none)
-    (run : (read ()).run ((k, none) :: m) = (some as, m')) :
-    (readBinding k read).run m = (some as, (k, some as) :: m') := by
-  have start : (get : StateM BindingMemo BindingMemo).run m = (m, m) := rfl
-  rw [readBinding, run_bind start]
-  simp only [miss]
-  change (do
-    let result ← read ()
-    modify fun memo => (k, result) :: memo
-    pure result : StateM BindingMemo _).run ((k, none) :: m) = _
-  rw [run_bind run]
-  rfl
-
 private theorem binding (loc : scopeOf sc r b = some src)
     (written : b.bindsTo = some (target, items)) (dest : BindingTarget src target dst)
     (args : Expands src none (b.sitesAt 0 0 b.site).argument items xs)
@@ -89,7 +67,7 @@ private theorem binding (loc : scopeOf sc r b = some src)
     | some result =>
       cases result with
       | none => exact (fresh ((valid.busy _).mp prev)).elim
-      | some as => exact ⟨as, m, reuse prev, valid, valid.known _ _ prev _ body⟩
+      | some as => exact ⟨as, m, read_hit prev, valid, valid.known _ _ prev _ body⟩
     | none =>
       obtain ⟨memo, app⟩ := BindingProjection.binding_application loc written dest args kinds members
       have reads := (child d (path.enter loc fresh)).1
@@ -101,7 +79,7 @@ private theorem binding (loc : scopeOf sc r b = some src)
         simp only [bindingApplication, written, (FullArguments.reads.exactly _ _ _ _ _).mpr args,
           Option.bind_eq_bind, Option.bind_some]
         <;> rfl
-      apply publish prev
+      apply read_miss prev
       simp only [loc, app, Except.toOption, full]
       rw [run_bind expand]
       simp only [run_bind resolve]

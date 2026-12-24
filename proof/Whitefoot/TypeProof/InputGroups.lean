@@ -17,9 +17,6 @@ open InputInventory (known_u64)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
-theorem kind_eq {a b : Modules.DeclKind} (h : (a == b) = true) : a = b := by
-  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
-
 theorem path_resolved {sc : NameScope} {q : Modules.Path} :
     Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName q = PartTypes.resolved sc q := by
   unfold PartTypes.resolved
@@ -49,7 +46,7 @@ theorem group_none {sc : NameScope} {g : Generic} {q : Modules.Path} (hq : g.gro
       dsimp only
       split
       · rename_i hk
-        exact absurd (kind_eq hk) (h r d hr)
+        exact absurd (declKind_eq hk) (h r d hr)
       · rfl
     | _ => rfl
 

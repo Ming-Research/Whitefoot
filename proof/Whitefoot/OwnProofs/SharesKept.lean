@@ -356,7 +356,7 @@ theorem frame_of_holders {a : AState Ty}
 
 theorem holder_of_frame {a : AState Ty} (shared : frameShared tc val s rt b act G a) (mem : h ∈ a.holders)
     (valid : h.invalid = none) : HolderShared tc val s rt b act G h :=
-  ⟨witness_of_shared shared.1 mem valid, shared.2.1 h mem valid⟩
+  ⟨RowPop.witness_of_shared shared.1 mem valid, shared.2.1 h mem valid⟩
 
 omit [DecidableEq Ty] in
 theorem key_kept (refs : RefsKept s u act) {q : Place} (entry : EntryKey s b act q) : EntryKey u b act q := by

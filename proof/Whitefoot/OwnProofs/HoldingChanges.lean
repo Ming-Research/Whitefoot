@@ -33,10 +33,6 @@ variable {Ty : Type} [DecidableEq Ty] {P : Type}
 
 /-! ## Strands by identity -/
 
-theorem strandAt_append_left {xs news : List (Strand P)} {i : StrandId} {y : Strand P}
-    (h : strandAt xs i = some y) : strandAt (xs ++ news) i = some y :=
-  FrameStep.find?_append_some h
-
 theorem strandAt_append_right {xs news : List (Strand P)} {i : StrandId}
     (h : strandAt xs i = none) : strandAt (xs ++ news) i = strandAt news i :=
   FrameStep.find?_append_none h
@@ -61,10 +57,10 @@ theorem StrandsAfter.append {xs news : List (Strand P)} {st st' : Strand P}
     (hst : strandAt xs st.id = some st) (hid : st'.id = st.id)
     (hnews : ∀ y ∈ news, y.holding = []) :
     StrandsAfter xs (setL (xs ++ news) st') st st' where
-  self := strandAt_setL_self (strandAt_append_left (news := news) hst) hid.symm
+  self := strandAt_setL_self (strandAt_append_some (news := news) hst) hid.symm
   others := by
     intro t y ht h
-    apply strandAt_setL_other (strandAt_append_left (news := news) h)
+    apply strandAt_setL_other (strandAt_append_some (news := news) h)
     rw [(strandAt_some h).2, hid]
     exact ht
   fresh := by

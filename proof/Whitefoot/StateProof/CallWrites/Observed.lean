@@ -173,8 +173,8 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
             rw [observePath, observePath]
             simp only [hf]
           | some e =>
-            rw [observe_field i f o base ty e.2 e.1 _ hf] at H
-            rw [observe_field i f o base ty e.2 e.1 _ hf, observe_field i f o base ty e.2 e.1 _ hf]
+            rw [step_field i f o base ty e.2 e.1 _ false hf] at H
+            rw [step_field i f o base ty e.2 e.1 _ false hf, step_field i f o base ty e.2 e.1 _ false hf]
             exact under' [e.1] e.2 H
         | payload u f =>
           have ht : (some b).bind Owned.tag? = (some a).bind Owned.tag? := htag.symm
@@ -190,8 +190,8 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
               simp only [hv, hf]
               rw [ht]
             | some e =>
-              rw [observe_payload i u f o base ty e.2 e.1 vs _ hv hf] at H
-              rw [observe_payload i u f o base ty e.2 e.1 vs _ hv hf, observe_payload i u f o base ty e.2 e.1 vs _ hv hf, ht]
+              rw [payload_form i u f o base ty e.2 e.1 vs _ false hv hf] at H
+              rw [payload_form i u f o base ty e.2 e.1 vs _ false hv hf, payload_form i u f o base ty e.2 e.1 vs _ false hv hf, ht]
               by_cases hc : (((some a).bind Owned.tag?).isSome && indexIn u vs == (some a).bind Owned.tag?) = true
               · rw [ite_eq_left hc] at H
                 rw [ite_eq_left hc, ite_eq_left hc]
@@ -395,7 +395,7 @@ theorem terminal_whole (laws : StateLaws σ) (i : String → Option Int) : ∀ (
         simp only [hf, List.mem_singleton] at hx
         exact hno _ rfl hx
       | some e =>
-        rw [observe_field i f o base ty e.2 e.1 w hf] at hx
+        rw [step_field i f o base ty e.2 e.1 w false hf] at hx
         split at hx
         · exact hbelow _ _ _ (List.cons_ne_nil _ _) hx
         · exact hno _ rfl (List.mem_singleton.1 hx)
@@ -412,7 +412,7 @@ theorem terminal_whole (laws : StateLaws σ) (i : String → Option Int) : ∀ (
           simp only [hv, hf, List.mem_singleton] at hx
           exact hno _ rfl hx
         | some e =>
-          rw [observe_payload i u f o base ty e.2 e.1 vs w hv hf] at hx
+          rw [payload_form i u f o base ty e.2 e.1 vs w false hv hf] at hx
           rcases List.mem_cons.1 hx with h | h
           · exact hno _ rfl h
           · split at h

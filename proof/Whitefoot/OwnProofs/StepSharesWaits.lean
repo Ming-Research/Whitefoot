@@ -311,7 +311,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
     refine frame_of_holders (fun h member valid => ⟨?_, begin_keys d only binders user ranges member valid
       (begin_unheld reach run hfr at'.point at'.body at'.atNode at'.state only member valid)
       (shared.2.1 h member valid)⟩) after.apart
-    obtain ⟨w, hw⟩ := witness_of_shared shared.1 member valid
+    obtain ⟨w, hw⟩ := RowPop.witness_of_shared shared.1 member valid
     obtain ⟨resolved, suffix⟩ := paths h member w.loc hw.1.2.2.1
     refine ⟨w, witness_moved (n := x) hw resolved suffix ranges ?_ ?_ roots (binder_untyped (d := d.toRowRun) binders store)
       (begin_unheld reach run hfr at'.point at'.body at'.atNode at'.state only member valid) ?_⟩

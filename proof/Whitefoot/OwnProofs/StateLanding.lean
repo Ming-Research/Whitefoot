@@ -2092,7 +2092,7 @@ theorem temps_kept (d : RowRun C P Ty) (tin : TrackedIn d) {i : Nat} {x : String
       rw [he]
       exact List.mem_append_right _ List.mem_cons_self
     obtain ⟨_, typed⟩ := RowTail.call_typed d emem
-    obtain ⟨p, hi⟩ := RowTail.ref_arg typed hp
+    obtain ⟨p, hi⟩ := RowPrefixReferencesProof.ref_arg typed hp
     obtain ⟨v, s, get, res, selects⟩ := RowTail.prepared_at held hi
     obtain ⟨heldv, ts, get', ht, sl⟩ := sel
     have same : heldv = v := Option.some.inj (get'.symm.trans get)

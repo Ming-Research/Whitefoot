@@ -122,7 +122,7 @@ theorem lookupBoundary {u : NameUse} {r : DeclRef} {cls : DeclClass}
     have hit := List.find?_some found
     obtain ⟨name, fn⟩ := Bool.and_eq_true_iff.mp hit
     have eq := unique (a, other) (List.mem_of_find?_eq_some found) (f, d) mem
-      (eq_of_beq name) (congrArg Modules.DeclKind.domain ((Selection.func_of_beq fn).trans kind.symm))
+      (eq_of_beq name) (congrArg Modules.DeclKind.domain ((declKind_eq fn).trans kind.symm))
     cases eq
     simp [inventoryScope, found]
 

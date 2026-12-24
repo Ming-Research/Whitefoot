@@ -70,11 +70,11 @@ theorem entry_header (passed : ModulesPass pr l3 sel p u) (entry : Entry pr l3 p
       obtain rfl := Option.some.inj scope
       have same := List.find?_some found
       simp only [Bool.and_eq_true, beq_iff_eq] at same
-      have kind : b.kind = .func := Selection.func_of_beq (by simpa using same.2)
+      have kind : b.kind = .func := declKind_eq (by simpa using same.2)
       have once := inventoryConditionsGiveOnce pr l3 p m
         ((inventorySources.2 pr l3 sel p u passed).2.2.2 m hm).1
       have one := once _ (List.mem_of_find?_eq_some found) _ listed (same.1.trans name.symm)
-        (by rw [kind, Selection.func_of_beq func])
+        (by rw [kind, declKind_eq func])
       have eqDecl : b = d := congrArg Prod.snd one
       have params : (NameScope.of pr l3 p m f b).d.header.generics = [] := by
         change b.header.generics = []

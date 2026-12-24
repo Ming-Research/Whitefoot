@@ -22,31 +22,6 @@ private theorem actual_mem {xs : List Argument} {k : Kind} {j : Nat} {a : Argume
   obtain ⟨hm, hk⟩ := List.mem_filter.mp (List.mem_of_getElem? h)
   exact ⟨hm, beq_iff_eq.mp hk⟩
 
-/-- Filtering by kind keeps the same positions on both sides. -/
-private theorem subst_actual {xs ys zs : List Argument} {j : Nat} {z : Argument}
-    (h : substituteList xs ys = some zs) (hz : actual zs .fn j = some z) :
-    ∃ y, actual ys .fn j = some y ∧ substitute xs y = some z := by
-  induction ys generalizing zs j with
-  | nil =>
-    rw [substituteList] at h
-    cases h
-    simp [actual] at hz
-  | cons a ys ih =>
-    obtain ⟨b, bs, hb, hbs, rfl⟩ := subst_cons h
-    unfold actual at hz ⊢
-    simp only [List.filter_cons, Selection.substitute_kind hb] at hz ⊢
-    by_cases hk : (a.kind == Kind.fn) = true
-    · rw [ite_eq_left hk] at hz ⊢
-      cases j with
-      | zero =>
-        simp only [List.getElem?_cons_zero, Option.some.injEq] at hz ⊢
-        exact ⟨a, rfl, hz ▸ hb⟩
-      | succ j =>
-        simp only [List.getElem?_cons_succ] at hz ⊢
-        exact ih hbs hz
-    · rw [ite_eq_right hk] at hz ⊢
-      exact ih hbs hz
-
 /-- At the head, only a function formal can change the called function. -/
 private theorem function_source {xs zs : List Argument} {a : Argument} {f : DeclRef}
     (h : substitute xs a = some (.function f zs)) :
@@ -139,7 +114,7 @@ theorem definitionRecord {n m : ModId} {name : String} {f : FileId} {d : DeclVie
   subst m f d
   have ok := List.find?_some hd
   simp only [Bool.and_eq_true, and_assoc] at ok
-  exact ⟨rfl, hf, List.mem_of_find?_eq_some hd, beq_iff_eq.mp ok.1, Selection.func_of_beq ok.2.1, ok.2.2⟩
+  exact ⟨rfl, hf, List.mem_of_find?_eq_some hd, beq_iff_eq.mp ok.1, declKind_eq ok.2.1, ok.2.2⟩
 
 private theorem decl_scope {m : ModId} {f : FileId} {d : DeclView}
     (hm : m ∈ p.unitModules) (hf : f ∈ p.recordsOf m) (hd : d ∈ (p.view f).decls)
@@ -282,7 +257,7 @@ theorem entry_scope {u : BoundUnit} {r : DeclRef}
     simp only [Modules.Program.ownRoot, main, Modules.entryFunction, Invocation] at invoke ⊢
     obtain ⟨d, hd, name, _, empty⟩ := invoke
     rw [← name]
-    exact ⟨_, decl_scope hm hf hd (Selection.func_of_beq (Bool.and_eq_true_iff.mp empty).1), empty⟩
+    exact ⟨_, decl_scope hm hf hd (declKind_eq (Bool.and_eq_true_iff.mp empty).1), empty⟩
 
 /-! ## The invariant along a walk -/
 
@@ -307,7 +282,7 @@ private theorem entry_covered {u : BoundUnit} {r : DeclRef}
     rw [header, List.isEmpty_iff.mp hg]
     rfl
   constructor
-  · have seed := Generated.seed r sc scope (Selection.func_of_beq hk)
+  · have seed := Generated.seed r sc scope (declKind_eq hk)
     rw [noParams] at seed
     exact seed
   · intro g zs sub
@@ -342,7 +317,7 @@ private theorem trace_written {i : Instance} {sc : NameScope} {s : Site} {a : Ar
     subst g
     exact allCallTargetsSelected pr l3 p i.fn sc scope a m name ys (.inl ⟨s, use⟩) sub
   · intro k f args hk
-    obtain ⟨y, hy, he⟩ := subst_actual eq hk
+    obtain ⟨y, hy, he⟩ := Selection.actual_image eq hk
     rcases function_source he with ⟨bs, rfl, _⟩ | ⟨j, rfl, hj⟩
     · obtain ⟨origin, atUse⟩ := written_iff_located.mp written
       exact ⟨sc, origin, bs, .binds i.fn sc origin g ys k f bs scope (scope_selected scope) ⟨s, atUse⟩ hy⟩

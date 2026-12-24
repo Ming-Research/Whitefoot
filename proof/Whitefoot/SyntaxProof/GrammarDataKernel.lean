@@ -1,4 +1,5 @@
 import Whitefoot.SyntaxProof.Embedded
+import Whitefoot.SyntaxProof.WorkedTables
 
 /-!
 # Finite checks of the lowered grammar data
@@ -41,8 +42,6 @@ def termNumber : ISym → Option Nat
 
 def termNumbers (rs : List (Nat × List ISym)) : List Nat :=
   rs.flatMap fun r => r.2.filterMap termNumber
-
-def reservedLit : List String := strs% reservedWords
 
 /-- Terminal membership observes only the token's shape and text. -/
 def atomToken : Terminal → Option (Shape × String)
@@ -128,9 +127,6 @@ theorem termOrder :
     (termNumbers rulesLit).eraseDups = List.range termsLit.length := by
   decide +kernel
 
-theorem reserved_eq : reservedWords = reservedLit := by
-  decide +kernel
-
 theorem productions_eq : namesLit.map isProductionName = productionsLit := by
   decide +kernel
 
@@ -144,7 +140,7 @@ theorem atoms_eq : termsLit.map atomToken = atomToksLit := by
   decide +kernel
 
 theorem masks_eq :
-    masks nLaLit (laOverlapWith termsLit.toArray (nLaLit - 1) reservedLit atomToksLit) =
+    masks nLaLit (laOverlapWith termsLit.toArray (nLaLit - 1) wordsLit atomToksLit) =
       overlapLit := by
   decide +kernel
 

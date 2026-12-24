@@ -31,9 +31,6 @@ variable {sc : NameScope}
 private theorem kind_beq {d : DeclView} (h : d.kind = .constDecl) : (d.kind == .constDecl) = true := by
   rw [h]; rfl
 
-private theorem kind_of_beq {d : DeclView} (h : (d.kind == .constDecl) = true) : d.kind = .constDecl := by
-  cases e : d.kind <;> rw [e] at h <;> first | rfl | contradiction
-
 private theorem written_int {w : TyW} {t : Ty} (h : writtenIntTy w = some t) : ∃ b s, t = .int b s := by
   unfold writtenIntTy at h
   split at h
@@ -123,7 +120,7 @@ private theorem value_succ {F : Nat} {r : DeclRef} {d : DeclView} {v : Owned}
   simp only [namedConstValue] at h
   split at h
   · rename_i t dsc hk ht hs
-    refine ⟨t, dsc, kind_of_beq hk, ht, hs, ?_⟩
+    refine ⟨t, dsc, declKind_eq hk, ht, hs, ?_⟩
     split at h
     · rename_i n suffix hc
       exact .inl ⟨n, suffix, hc, ModuleInput.ok_of_toOption h⟩
@@ -492,7 +489,7 @@ private theorem constant_scope {sc : NameScope} {n : ModId} {f : FileId} {d : De
     | rfl
     | (simp [kind_beq kind]; done)
     | (rintro ⟨g, e⟩ he hp; simp only [Bool.and_eq_true] at hp;
-       exact once (g, e) he (f, d) mem (eq_of_beq hp.1) (by simp only [kind_of_beq hp.2, kind]))
+       exact once (g, e) he (f, d) mem (eq_of_beq hp.1) (by simp only [declKind_eq hp.2, kind]))
 
 /-- The declared type `ctermTy` reads of a name that finds a program const. -/
 private theorem cterm_of {sc : NameScope} {s : String} {pt : Point} {site : Site} {n : ModId}
@@ -647,7 +644,7 @@ private theorem found_mem {c x : String} {r : Except Miss Found}
     simp only [Option.some.injEq] at hsome
     subst hsome
     cases heq
-    exact ⟨f, d, hmem, kind_of_beq hk, rfl, htok, rfl⟩
+    exact ⟨f, d, hmem, declKind_eq hk, rfl, htok, rfl⟩
   | _ => simp at hsome
 
 private theorem found_of {f : FileId} {d : DeclView} {x : String} (hmem : (f, d) ∈ decls)
@@ -667,7 +664,7 @@ private theorem item_mem {c : ConstItem} (h : c ∈ (constProgramWith pr l3 p n 
   obtain ⟨⟨f, d⟩, hfd, hread⟩ := List.mem_filterMap.mp ha
   obtain ⟨hmem, hk⟩ := List.mem_filter.mp hfd
   obtain ⟨⟨v, rest⟩, hv, rfl⟩ := Option.map_eq_some_iff.mp hread
-  exact ⟨f, d, v, rest, hmem, kind_of_beq hk, hv, rfl⟩
+  exact ⟨f, d, v, rest, hmem, declKind_eq hk, hv, rfl⟩
 
 private theorem decl_item {f : FileId} {d : DeclView} {v : CValue} {rest : List CVTok}
     (hmem : (f, d) ∈ decls) (kind : d.kind = .constDecl)

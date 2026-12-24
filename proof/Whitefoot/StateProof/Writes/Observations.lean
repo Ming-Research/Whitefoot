@@ -505,7 +505,7 @@ theorem observe_prefix (i : String → Option Int) : ∀ (o : ObservationPath) (
         simp only [hf, List.mem_singleton] at hx
         exact habs x (by rw [hx])
       | some e =>
-        rw [observe_field i f o base ty e.2 e.1 w hf] at hx
+        rw [step_field i f o base ty e.2 e.1 w false hf] at hx
         split at hx
         · exact (List.prefix_append _ _).trans (ih _ _ _ x hx)
         · exact habs x (by rw [List.mem_singleton.1 hx]; rfl)
@@ -522,7 +522,7 @@ theorem observe_prefix (i : String → Option Int) : ∀ (o : ObservationPath) (
           simp only [hv, hf, List.mem_singleton] at hx
           exact habs x (by rw [hx])
         | some e =>
-          rw [observe_payload i u f o base ty e.2 e.1 vs w hv hf] at hx
+          rw [payload_form i u f o base ty e.2 e.1 vs w false hv hf] at hx
           rcases List.mem_cons.1 hx with h | h
           · exact habs x (by rw [h]; rfl)
           · split at h
@@ -668,7 +668,7 @@ theorem observe_terminal (i : String → Option Int) : ∀ (o : ObservationPath)
         simp only [hf, List.mem_singleton] at hx
         exact (hno _ rfl hx).elim
       | some e =>
-        rw [observe_field i f o base ty e.2 e.1 w hf] at hx
+        rw [step_field i f o base ty e.2 e.1 w false hf] at hx
         cases w with
         | none => exact (hno _ rfl (List.mem_singleton.1 hx)).elim
         | some a =>
@@ -687,7 +687,7 @@ theorem observe_terminal (i : String → Option Int) : ∀ (o : ObservationPath)
           simp only [hv, hf, List.mem_singleton] at hx
           exact (hno _ rfl hx).elim
         | some e =>
-          rw [observe_payload i u f o base ty e.2 e.1 vs w hv hf] at hx
+          rw [payload_form i u f o base ty e.2 e.1 vs w false hv hf] at hx
           rcases List.mem_cons.1 hx with h | h
           · exact (hno _ rfl h).elim
           · split at h
@@ -1009,8 +1009,8 @@ theorem Both.observe (laws : StateLaws σ) (B : Both σ ty t el a b a' b')
         rw [observePath, observePath]
         simp only [hf]
       | some e =>
-        rw [observe_field i f o base ty e.2 e.1 _ hf, observe_field i f o base ty e.2 e.1 _ hf] at h
-        rw [observe_field i f o base ty e.2 e.1 _ hf, observe_field i f o base ty e.2 e.1 _ hf]
+        rw [step_field i f o base ty e.2 e.1 _ false hf, step_field i f o base ty e.2 e.1 _ false hf] at h
+        rw [step_field i f o base ty e.2 e.1 _ false hf, step_field i f o base ty e.2 e.1 _ false hf]
         exact B.under laws (s' := .field f) (by simp only [ObservationStep.part, hf, Option.map_some]) i o _ h
     | payload u f =>
       have ht : (some a').bind Owned.tag? = (some a).bind Owned.tag? := B.left.tag
@@ -1029,8 +1029,8 @@ theorem Both.observe (laws : StateLaws σ) (B : Both σ ty t el a b a' b')
           rw [ht, ht']
           exact h
         | some e =>
-          rw [observe_payload i u f o base ty e.2 e.1 vs _ hv hf, observe_payload i u f o base ty e.2 e.1 vs _ hv hf] at h
-          rw [observe_payload i u f o base ty e.2 e.1 vs _ hv hf, observe_payload i u f o base ty e.2 e.1 vs _ hv hf,
+          rw [payload_form i u f o base ty e.2 e.1 vs _ false hv hf, payload_form i u f o base ty e.2 e.1 vs _ false hv hf] at h
+          rw [payload_form i u f o base ty e.2 e.1 vs _ false hv hf, payload_form i u f o base ty e.2 e.1 vs _ false hv hf,
             ht, ht']
           obtain ⟨h1, h2⟩ := List.cons.inj h
           rw [h1]

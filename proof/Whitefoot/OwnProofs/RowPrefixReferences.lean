@@ -112,6 +112,24 @@ private theorem held_selection_shape {s : Store} {r : Root} {sel : Sel}
       subst sel
       exact ov_root_range held hr
 
+/-- A reference parameter takes a reference argument. -/
+theorem ref_arg {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {b cb : Body Ty}
+    {args : List (Arg Ty)}
+    (h : argsTyped tc b cb args 0 = true) {i : Nat} {name : String} {t : Ty}
+    (hp : cb.params[i]? = some (name, t, .ref)) : ∃ p, args[i]? = some (.ref p) := by
+  simp only [argsTyped, Bool.and_eq_true, beq_iff_eq, Nat.add_zero] at h
+  have lt : i < args.length := by
+    have := (List.getElem?_eq_some_iff.mp hp).1
+    omega
+  have one := List.all_eq_true.mp h.2 i (List.mem_range.mpr lt)
+  simp only [hp] at one
+  cases ha : args[i]? with
+  | none => rw [ha] at one; simp at one
+  | some arg =>
+    cases arg with
+    | ref p => exact ⟨p, rfl⟩
+    | own l => rw [ha] at one; simp at one
+
 section
 variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty}
 
@@ -599,17 +617,6 @@ private theorem ref_param_of_arg {d : RowRun C P Ty} {args : List (Arg Ty)} {i :
     · simp [arg, hp] at h
     · exact ⟨name, t, rfl⟩
 
-private theorem ref_arg_of_param {args : List (Arg Ty)} {i : Nat} {name : String} {t : Ty}
-    (typed : argsTyped d.R.tc d.b d.b args 0 = true) (lt : i < args.length)
-    (param : d.b.params[i]? = some (name, t, .ref)) : ∃ p, args[i]? = some (.ref p) := by
-  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp typed).2 i (List.mem_range.mpr lt)
-  cases ha : args[i]? with
-  | none => simp [ha, param] at h
-  | some arg =>
-    cases arg
-    · simp [ha, param] at h
-    · exact ⟨_, rfl⟩
-
 theorem first_tail {c : Ctx Ty} {a st : AState Ty} {es : List (Ev Ty)} {args : List (Arg Ty)}
     (first : tailCallArgs c a es = some (st, args)) :
     ∃ pre fn writes dest post, es = pre ++ .call fn args writes dest true :: post ∧
@@ -896,7 +903,7 @@ private theorem prepared_shape {x : RowAccess d.toRowRun} {i : Nat} {name : Stri
     rw [offset, index]
     exact (Nat.add_assoc _ _ _).symm
   have eventMem : Ev.call fn args writes dest true ∈ d.node.evs := by simp [events]
-  obtain ⟨p, arg⟩ := ref_arg_of_param (tail_args_typed (d := d.toRowRun) eventMem) lt param
+  obtain ⟨p, arg⟩ := ref_arg (tail_args_typed (d := d.toRowRun) eventMem) param
   obtain ⟨finish, source, prepared, before, after, holds⟩ := d.preparation_positions pre fn args writes dest post events
   have same := tail_same_temp events count lt (finish ▸ after)
   rw [installed] at same

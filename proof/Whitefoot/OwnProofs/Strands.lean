@@ -115,8 +115,8 @@ theorem setL_ids (xs : List (Strand P)) (st : Strand P) :
 theorem setL_length (xs : List (Strand P)) (st : Strand P) : (setL xs st).length = xs.length := by
   simp [setL]
 
-theorem strandAt_append_some {xs : List (Strand P)} {c : Strand P} {i : StrandId} {y : Strand P}
-    (h : strandAt xs i = some y) : strandAt (xs ++ [c]) i = some y :=
+theorem strandAt_append_some {xs news : List (Strand P)} {i : StrandId} {y : Strand P}
+    (h : strandAt xs i = some y) : strandAt (xs ++ news) i = some y :=
   FrameStep.find?_append_some h
 
 theorem strandAt_append_new {xs : List (Strand P)} {c : Strand P} (h : ∀ y ∈ xs, y.id ≠ c.id) :

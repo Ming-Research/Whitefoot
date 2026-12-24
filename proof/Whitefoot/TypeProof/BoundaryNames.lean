@@ -1603,7 +1603,7 @@ theorem headersAgree_of {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} 
     HeadersAgree (NameScope.of pr l3 p m f₁ d₁) (NameScope.of pr l3 p m f₂ d₂) := by
   refine ⟨generics_length h, fun i g₁ g₂ h₁ h₂ => ?_⟩
   obtain ⟨g, hg, kind, _, group⟩ := position_full S₁.once S₁.record S₂.record S₁.clean.groups S₂.clean.groups
-    S₁.func S₂.func S₁.shape S₂.shape h h₁
+    S₁.shape S₂.shape h h₁
   have h₂' : d₂.header.generics[i]? = some g₂ := h₂
   rw [hg] at h₂'
   cases h₂'

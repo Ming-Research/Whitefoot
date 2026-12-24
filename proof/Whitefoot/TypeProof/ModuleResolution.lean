@@ -554,20 +554,27 @@ private theorem lookup_located {name : String} {dom : Domain}
   · rename_i ne
     exact ⟨n, by rw [eq], .inr ⟨reg, allowed, fun e => ne (by rw [e]; simp), mem⟩⟩
 
-private theorem item_registered {a : Modules.AliasView}
-    (home : Modules.aliasHome p m a = some (n, .item)) : p.isRegistered n = true := by
+/-- An alias has its home at a registered module. -/
+theorem home_registered {n k : ModId} {a : Modules.AliasView} {s : Modules.AliasSlot}
+    (home : Modules.aliasHome p n a = some (k, s)) : p.isRegistered k = true := by
   unfold Modules.aliasHome at home
-  obtain ⟨_,_,slot⟩ := Option.bind_eq_some_iff.mp home
+  obtain ⟨_, _, slot⟩ := Option.bind_eq_some_iff.mp home
   try dsimp only at slot
   split at slot
-  · cases slot
+  · rename_i whole
+    cases slot
+    exact (Bool.and_eq_true_iff.mp whole).2
   split at slot
   · rename_i registered
     cases slot
     exact registered
-  obtain ⟨_,_,variant⟩ := Option.bind_eq_some_iff.mp slot
+  obtain ⟨_, _, variant⟩ := Option.bind_eq_some_iff.mp slot
   try dsimp only at variant
-  split at variant <;> cases variant
+  split at variant
+  · rename_i registered
+    cases variant
+    exact registered
+  · cases variant
 
 private theorem alias_located {a : Modules.AliasView} {r : DeclRef}
     (h : Modules.aliasTarget p m f a = .target (.decl r d)) : Located p m f r d := by
@@ -579,7 +586,7 @@ private theorem alias_located {a : Modules.AliasView} {r : DeclRef}
   simp only [Modules.aliasTarget] at h
   repeat' split at h
   all_goals cases h
-  all_goals refine found _ _ _ (item_registered (m := m) (a := a) ?_) (by assumption) (by assumption)
+  all_goals refine found _ _ _ (home_registered (n := m) (a := a) (s := .item) ?_) (by assumption) (by assumption)
   all_goals assumption
 
 /-- A name alone resolves, in any domain, to a declaration its reference

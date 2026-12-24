@@ -794,7 +794,7 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
 theorem holder_dead (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true)
     {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) : z.name ∉ a.live := by
   obtain ⟨G, share⟩ := share
-  obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
+  obtain ⟨w, known, _⟩ := RowPop.witness_of_shared share mem valid
   obtain ⟨t, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
   exact h.ref_dead (.inl ⟨t, decl⟩)
 
@@ -865,7 +865,7 @@ theorem known_after (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.sto
       w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d) b z ∧
         w.Known d.R.tc (d.R.val d.m g) g.act d.store (startTy d) b z := by
   obtain ⟨G, share⟩ := share
-  obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
+  obtain ⟨w, known, _⟩ := RowPop.witness_of_shared share mem valid
   obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
   exact ⟨w, known, WaitingKept.known_after (RowEditAccess.lawful d.toRowRun) (chain d) (fun x ref => h.still (h.ref_dead ref))
     (fun x q _ root => reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl)
@@ -903,18 +903,18 @@ theorem carries (left : ∀ q ∈ L, Left d q)
       (ts := [q]) root rfl
     known := by
       intro z mem valid
-      obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
+      obtain ⟨w, known, _⟩ := RowPop.witness_of_shared share mem valid
       obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
       exact ⟨w, known, fun q hq => ⟨keptTargets q hq, end_types fun o state =>
         h.holder_no_begin mem valid known.1 (.inl (by simpa [known.2.1] using hq)) state⟩, keptBase⟩
     keys := by
       intro z mem valid v root y hy
-      obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
+      obtain ⟨w, known, _⟩ := RowPop.witness_of_shared share mem valid
       obtain rfl := Option.some.inj (known.1.symm.trans root)
       exact h.key_kept mem valid known.1 known.2.1 full hy
     valid := by
       intro z mem valid ref
-      obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
+      obtain ⟨w, known, _⟩ := RowPop.witness_of_shared share mem valid
       obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
       obtain ⟨t, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
       obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt d.reached _ _ _ known.1 known.2.1
@@ -1039,7 +1039,7 @@ theorem pending {holes : List Place}
     refine List.all_eq_true.mpr fun q hq => ?_
     rcases List.mem_append.mp hq with later | hole
     · obtain ⟨G, shared⟩ := share
-      obtain ⟨w, known, _⟩ := RowShares.witness_of_shared shared mem valid
+      obtain ⟨w, known, _⟩ := RowPop.witness_of_shared shared mem valid
       obtain rfl := Option.some.inj (known.1.symm.trans root)
       rw [h.selects_no_dest mem valid known later]
       rfl

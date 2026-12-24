@@ -802,15 +802,6 @@ theorem names_value (hl : StateLaws σ) (C : AroundPoint st s v a)
 
 end Names
 
-theorem eraseDups_nodup : ∀ (n : Nat) (l : List String), l.length ≤ n → l.eraseDups.Nodup
-  | _, [], _ => List.nodup_nil
-  | 0, _ :: _, h => absurd h (Nat.not_succ_le_zero _)
-  | n + 1, x :: l, h => by
-    rw [List.eraseDups_cons, List.nodup_cons]
-    refine ⟨fun hm => ?_, eraseDups_nodup n _ (Nat.le_trans (List.length_filter_le _ _) (Nat.le_of_succ_le_succ h))⟩
-    have h1 := (List.mem_filter.1 (List.mem_eraseDups.1 hm)).2
-    simp at h1
-
 /-! ## The value a use is mapped to -/
 
 /-- A use the map gives a value has one with a content. -/

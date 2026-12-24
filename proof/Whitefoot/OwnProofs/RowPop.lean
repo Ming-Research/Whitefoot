@@ -39,15 +39,15 @@ theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
     | some t => exact ⟨t, rfl⟩
   · contradiction
 
-private theorem entry_witness
-    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
-      (d.captures pre).input = true)
-    (member : h ∈ (d.captures pre).input.holders) (valid : h.invalid = none) :
-    ∃ w : RowSelection Ty, w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G s
-      (d.R.rootTy d.st.frames s) d.b h := by
+/-- Each valid holder of a state whose targets are shared has a witness. -/
+theorem witness_of_shared {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {s : Store}
+    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {G : TargetMap} {a : AState Ty}
+    (shared : targetsShared tc val s rt b act G a = true)
+    {h : Holder Ty} (member : h ∈ a.holders) (valid : h.invalid = none) :
+    ∃ w : RowSelection Ty, w.Witness tc val act G s rt b h := by
   have hit := List.all_eq_true.mp shared h member
   rw [valid, Option.isSome_none, Bool.false_or] at hit
-  cases stored : s.root? (.binding d.f.act h.name) with
+  cases stored : s.root? (.binding act h.name) with
   | none => simp [stored] at hit
   | some held =>
     cases targets : held.targets with
@@ -75,7 +75,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
   rw [k.lenStore] at roots held grounds
   have checked := RowBinding.take_checked (d := d) events
   obtain ⟨l, hl, window⟩ := RowBinding.take_location events boundary k.type roots shared fresh
-  obtain ⟨w, witness⟩ := entry_witness shared member valid
+  obtain ⟨w, witness⟩ := witness_of_shared shared member valid
   have paths := (RowEdit.prefix_good (d := d.toRowRun) boundary.1).holders.paths h member w.loc witness.1.2.2.1
   obtain ⟨y', hy, places, base, holder⟩ := RowEditAccess.selected_witness witness
     (fun hm => paths.known _ hm rfl) paths.suffix
