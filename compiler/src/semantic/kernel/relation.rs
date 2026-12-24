@@ -65,7 +65,7 @@ pub(crate) enum Meaning {
     /// The expression a `define` writes.
     Define(String),
     /// An integer named const or a const generic: its literal, where the
-    /// instance fixes it.
+    /// instance fixes it, or the name of the const generic it is given.
     Constant(Option<String>),
 }
 

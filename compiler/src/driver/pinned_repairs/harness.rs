@@ -361,8 +361,8 @@ pub(super) fn run() -> &'static Run {
 
 /// Every pair only the draft's rules carry out: those of its shared-state
 /// rules, of its relation formation, of the new checker's answers, of its
-/// judgment of a contract and of its limits on carried invariants and on
-/// generic expansion.
+/// judgment of a contract, of its limits on carried invariants and on generic
+/// expansion, and of the carried invariants themselves.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
@@ -370,6 +370,7 @@ fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::draft_sources::DRAFT_SOURCES)
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
         .chain(super::draft_contradictory_contracts::DRAFT_CONTRADICTORY_CONTRACTS)
+        .chain(super::draft_type_invariants::DRAFT_TYPE_INVARIANTS)
         .chain(super::draft_loop_headers::DRAFT_LOOP_HEADERS)
         .chain([super::draft_sources::over_ceiling(), super::draft_sources::past_the_bounded_parts()])
         .chain(super::draft_expansion::draft_expansion())

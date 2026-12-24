@@ -1355,6 +1355,7 @@ impl<'unit> Checker<'_, 'unit> {
                     });
             }
         }
+        self.form_generic_invariants(check_context)?;
         self.install_call_requirements(check_context, &mut phase_a)?;
         self.types.form_obligation_records(&mut phase_a)?;
         let callees = self.types.entailment_callees(&phase_a)?;

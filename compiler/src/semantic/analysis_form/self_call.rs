@@ -13,7 +13,7 @@ use super::super::model::{
     FunctionId,
 };
 use super::super::places::{PlaceSets, Places, ResolvedPlace};
-use super::{AnalysisInputs, SourceNames, Taken, build, validated};
+use super::{AnalysisInputs, ConstGenericNames, SourceNames, Taken, build, validated};
 use crate::NodePath;
 
 /// What the judgment of a contract reads beside its declaration, as
@@ -65,6 +65,7 @@ pub(crate) fn judge_contract(
             module: &|_: crate::ModuleId| -> Option<String> { None },
             supplied: inputs.supplied,
             judged_at_template: &|_: FunctionId| false,
+            const_generics: &ConstGenericNames::default(),
         },
     };
     let calling = calling_itself(function, declaration);

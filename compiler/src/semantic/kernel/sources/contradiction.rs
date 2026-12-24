@@ -173,7 +173,7 @@ pub(crate) fn judge(
                     .filter(|contract| route_of(contract).is_none_or(|of| Some(of) == route))
                     .map(|contract| contract.node.clone())
                     .collect(),
-                invariants: boundary::guaranteed(&walk, &mut state, call, result)?
+                invariants: boundary::guaranteed(&walk, &state, call, result)?
                     .iter()
                     .filter(|owed| !of_another_variant(owed, route))
                     .map(|owed| DeclaredInvariant {

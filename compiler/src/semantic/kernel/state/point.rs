@@ -107,15 +107,6 @@ impl State<'_> {
         }
     }
 
-    /// The checked type of the referent the reference argument at `position`
-    /// names.
-    pub(crate) fn argument_type(&mut self, call: &IrAnalysisCall, position: usize) -> Result<Option<CheckedType>, StateFailure> {
-        match self.argument_naming(call, position)? {
-            Some(naming) => self.naming_type(&naming),
-            None => Ok(None),
-        }
-    }
-
     /// The checked type of the value an access of the state's graph names, or
     /// of an element of the run it names, the same at each of its places;
     /// `None` where the state does not type it.

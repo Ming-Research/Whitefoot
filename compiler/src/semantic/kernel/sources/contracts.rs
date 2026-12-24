@@ -64,6 +64,10 @@ pub(crate) struct Contract {
     pub(crate) spelling: String,
     /// Whether the clause is a range clause, formed or not [REL-3].
     pub(crate) range: bool,
+    /// Whether it is a type's invariant inactive at a concrete instance of
+    /// the type [REL-3]: it is owed nowhere and holds nowhere, and stays in the
+    /// table for its ordinal among the type's invariants.
+    pub(crate) inactive: bool,
     /// Whether the active formation stops at the clause as a form it does not
     /// implement [`crate::semantic::model::MovedClause`].
     pub(crate) moved: bool,
@@ -168,7 +172,7 @@ impl ContractTable {
 
     /// The name and the declaring struct of the type invariant whose relation
     /// is formed at `node`.
-    pub(crate) fn invariant_name(&self, node: &NodePath) -> Option<&TypeInvariantName> {
+    pub(crate) fn declared_name(&self, node: &NodePath) -> Option<&TypeInvariantName> {
         self.invariant_names
             .iter()
             .find(|named| node.components().starts_with(named.node.components()))
@@ -268,10 +272,7 @@ impl ContractTable {
         declaration: DeclarationId,
         nominal: NominalId,
     ) -> Option<Result<TypeInvariant, String>> {
-        let named = self
-            .invariant_names
-            .iter()
-            .find(|named| named.declaration == declaration && named.name == name)?;
+        let named = self.invariant_name(name, declaration)?;
         // [FN-2] Use the invariant substituted for the first value's type.
         Some(
             self.invariants(nominal)
@@ -285,7 +286,14 @@ impl ContractTable {
         )
     }
 
-    /// The invariants the type `nominal` declares, in declaration order.
+    fn invariant_name(&self, name: &str, declaration: DeclarationId) -> Option<&TypeInvariantName> {
+        self.invariant_names
+            .iter()
+            .find(|named| named.declaration == declaration && named.name == name)
+    }
+
+    /// The invariants the type `nominal` declares, in declaration order, one
+    /// inactive at this instance included.
     pub(crate) fn invariants(&self, nominal: NominalId) -> &[Contract] {
         self.invariants.get(&nominal).map_or(&[], Vec::as_slice)
     }
@@ -355,6 +363,13 @@ impl Lookups for TableLookups<'_> {
         nominal: NominalId,
     ) -> Option<Result<TypeInvariant, String>> {
         self.table.type_invariant(name, declaration, nominal)
+    }
+
+    fn inactive_invariant(&self, name: &str, declaration: DeclarationId, nominal: NominalId) -> bool {
+        self.table.invariant_name(name, declaration).is_some_and(|named| {
+            let invariants = self.table.invariants(nominal);
+            invariants.iter().any(|contract| contract.inactive && contract.node == named.node)
+        })
     }
 }
 
@@ -769,6 +784,7 @@ pub(crate) fn unrecorded_requirement(
                     clause: Some(contract.spelling.clone()),
                     relation: Some(contract.node.clone()),
                     drafts: Vec::new(),
+                    stated: None,
                 };
                 walk.draft(state, derivation, at, DraftKind::RangeEndpoints, formed)?;
             }
@@ -899,6 +915,7 @@ pub(crate) fn call_requirement(
                 clause: Some(contract.spelling.clone()),
                 relation: Some(contract.node.clone()),
                 drafts: Vec::new(),
+                stated: None,
             }));
         }
         Ok(FormedRelation::Plain(relation)) => relation,
@@ -916,6 +933,7 @@ pub(crate) fn call_requirement(
         clause: Some(contract.spelling.clone()),
         relation: None,
         drafts,
+        stated: None,
     }))
 }
 
@@ -942,6 +960,7 @@ fn called_reads(
                     clause: None,
                     relation: None,
                     drafts: Vec::new(),
+                    stated: None,
                 },
             )),
             Ok(None) => {}
@@ -1060,6 +1079,7 @@ pub(crate) fn relation_bounds(
         clause: Some(contract.spelling.clone()),
         relation: None,
         drafts: Vec::new(),
+        stated: None,
     }))
 }
 
@@ -1227,6 +1247,7 @@ pub(crate) fn launch(
         // A function-kind formal's contract is the formal's, which the
         // contract table does not hold.
         walk.open(point, Unsupported::FormalContract);
+        crate::semantic::kernel::invariant::boundary::unjudged(walk, point, &Unsupported::FormalContract);
         return Ok(());
     }
     let after = Point {
@@ -1615,15 +1636,6 @@ pub(crate) fn clause_at_exit(
         return Err(StateFailure(format!("record {record} owes no postcondition of the function")));
     };
     let selector = &postcondition.selector;
-    if selector.generated {
-        let goal = crate::semantic::kernel::invariant::boundary::exit_goal(walk, state, point, record, value)?;
-        return Ok(goal.map(|goal| {
-            goal.map(|goal| OwedAtExit {
-                reads: Vec::new(),
-                instance: Ok(goal),
-            })
-        }));
-    }
     let Some(contract) = walk.context.contracts.postcondition(function.id, &selector.block) else {
         return Ok(Err(Unsupported::NoContract));
     };
@@ -1696,6 +1708,7 @@ fn contract_at_exit(
             clause: Some(contract.spelling.clone()),
             relation: None,
             drafts: Vec::new(),
+            stated: None,
         }),
     })))
 }

@@ -268,7 +268,7 @@ impl TypeContext<'_> {
         let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
         for DeclaredInvariant { nominal, node, spelling } in &contradicted.invariants {
             let named = contracts
-                .invariant_name(node)
+                .declared_name(node)
                 .ok_or(SemanticCompilerFailure::ObligationContract)?;
             let declaring = self.checked_type_name(CheckedType::Nominal(*nominal))?;
             clauses.push(format!("invariant {} of {declaring}: {spelling}", named.name));

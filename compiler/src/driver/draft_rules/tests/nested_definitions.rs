@@ -6,6 +6,7 @@
 
 use super::contract_subscript_corners::Expected::{self, Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
+use super::nested_subscripts::undecided;
 use super::{MAIN, judge, span};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
@@ -15,7 +16,6 @@ const INNER: &str = "  requires i < b^.len;\n";
 const OUTER: &str = "  requires b^[i].len < a^.len;\n";
 const WIDTH: &str = "  define width = a^[b^[i].len].len;\n";
 const ENDS: &str = "  requires forall small(k in 0_u64..width) when k < v^.len: v^[k] <= 3_u8;\n";
-const SPAN: &str = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n\n";
 
 /// `name` over [`HEAD`] with `contract`, returning 0.
 fn declared(name: &str, contract: &str) -> String {
@@ -79,8 +79,7 @@ fn a_call_owes_a_requirement_that_names_a_nested_definition() {
 #[test]
 fn a_function_kept_on_the_active_verdict_stops_at_a_nested_definition() {
     for clause in ["", "  requires width <= 3_u64;\n", "  ensures r <= width;\n", ENDS] {
-        let own = declared("probe", &format!("{WIDTH}{INNER}{OUTER}{clause}")).replace("probe(", "probe(kept: Span, ");
-        let source = format!("{SPAN}{own}{}", MAIN);
+        let source = undecided(&declared("probe", &format!("{WIDTH}{INNER}{OUTER}{clause}"))) + MAIN;
         let (verdict, made) = decisions(|| judge(&source, RuleSet::Draft));
         let failure = verdict.expect_err(&source);
         assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{source}{failure}");
@@ -89,8 +88,7 @@ fn a_function_kept_on_the_active_verdict_stops_at_a_nested_definition() {
             "{source}{made:?}"
         );
     }
-    let plain = declared("probe", &format!("{INNER}{OUTER}")).replace("probe(", "probe(kept: Span, ");
-    let source = format!("{SPAN}{plain}{}", MAIN);
+    let source = undecided(&declared("probe", &format!("{INNER}{OUTER}"))) + MAIN;
     let verdict = judge(&source, RuleSet::Draft);
     assert!(verdict.is_ok(), "{source}{verdict:?}");
 }

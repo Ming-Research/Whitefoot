@@ -1209,6 +1209,7 @@ variant_names! {
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
         ContractConsistency,
+        UnjudgedTypeInvariant, UnjudgedConstantInvariant,
     }
 }
 
@@ -1600,6 +1601,18 @@ impl Report for SemanticUnsupported {
         let Self { feature, node: _ } = self;
         if *feature == UnsupportedSemanticFeature::PageLengthPostcondition {
             fields.field("reason", &"not yet supported: a page's length in a postcondition");
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedTypeInvariant {
+            fields.field(
+                "reason",
+                &"not yet supported: a type's invariant owed here, in a function that holds a form the new checker does not judge",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedConstantInvariant {
+            fields.field(
+                "reason",
+                &"not yet supported: a constant whose type declares an invariant that only the new checker judges",
+            );
         }
         feature.name()
     }

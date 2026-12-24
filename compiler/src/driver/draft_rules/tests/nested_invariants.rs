@@ -8,12 +8,12 @@
 
 use super::contract_subscript_corners::Expected::{self, Accepted, Rejected, Stops};
 use super::contract_subscript_corners::assert_verdicts;
+use super::nested_subscripts::undecided;
 
 const HEAD: &str = "a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64";
 const BOUNDS: &str = "  requires i < b^.len;\n  requires b^[i].len < a^.len;\n";
 /// The measure of the element the invariants read.
 const READ: &str = "a^[b^[i].len].len";
-const SPAN: &str = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n\n";
 
 /// `probe` over [`HEAD`] with `contract` and `body`, returning 0.
 fn probe(contract: &str, body: &str) -> String {
@@ -104,16 +104,15 @@ fn a_step_that_names_a_plain_loop_invariant_over_a_nested_subscript_stops() {
     assert_verdicts(&[("the run's length", by_the_run(&named), Stops), ("its element's", named, Stops)]);
 }
 
-/// A parameter whose type has an invariant leaves its function to the active
-/// verdict [INV-2], and the active checker judged neither form.
+/// A loop with a separation certificate leaves its function to the active
+/// verdict [PAR-3], and the active checker judged neither form.
 #[test]
 fn a_function_kept_on_the_active_verdict_stops_at_a_nested_invariant() {
-    let kept = |items: String| format!("{SPAN}{}", items.replace("probe(", "probe(kept: Span, "));
     assert_verdicts(&[
-        ("a target", kept(probe(BOUNDS, &format!("  invariant low: 0_u64 <= {READ};\n"))), Stops),
-        ("a step", kept(fitted(&fits(&format!("{READ} <= most")))), Stops),
+        ("a target", undecided(&probe(BOUNDS, &format!("  invariant low: 0_u64 <= {READ};\n"))), Stops),
+        ("a step", undecided(&fitted(&fits(&format!("{READ} <= most")))), Stops),
     ]);
-    let source = kept(probe(BOUNDS, "  invariant low: 0_u64 <= i;\n")) + super::MAIN;
+    let source = undecided(&probe(BOUNDS, "  invariant low: 0_u64 <= i;\n")) + super::MAIN;
     let verdict = super::judge(&source, crate::RuleSet::Draft);
     assert!(verdict.is_ok(), "{source}{verdict:?}");
 }
