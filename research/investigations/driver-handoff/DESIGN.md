@@ -1243,6 +1243,27 @@ alone, `get-d16-c1` 51600640849 and 51605329884, `get-d16-c2` 51595718581 and
 51606508873 and 51609305909, `set-d1-c1` 51599495643, 51604199512, 51607957646
 and 51611263147.
 
+After those readings one part of the runtime changed (267c0af8e): a statement
+that finds a later object held queues its claim at once and spins afterwards,
+where it had spun first. Another thread must hold the object for that, so the
+pieces on two server CPUs were read again, 74ab9683c against main at
+c5285e963, by the same rule:
+
+| Piece | Change in `rps` | Rounds | By the rule |
+|---|---|---|---|
+| `get-d16-c2` | -1.71 to +0.86 %, within 2 % | 6 | not slower |
+| `set-d16-c2` | -1.21 to +0.51 %, within 2 % | 12 | not slower |
+| `mset-d16-c2` | +0.37 to +2.12 %, higher | 6 | not slower |
+| `get-d1-c2` | -0.66 to +1.93 %, within 2 % | 24 | not slower |
+| `set-d1-c2` | +0.03 to +2.19 %, higher | 48 | not slower |
+| `mset-d1-c2` | +0.69 to +2.54 %, higher | 48 | not slower |
+
+At depth 1 the server was 99 percent busy, and the busiest client 85, 85 and
+70 percent for GET, SET and MSET (medians). The pieces on one server CPU were
+not read again: there a take that finds its object free does the same work
+less one look before the lock. The runs: depth 16 51623705199 and 51627464316;
+depth 1 51626127947, 51628545160, 51629838660 and 51631650616.
+
 ### The runtime test fails on each removed condition
 
 `driver_service_test.c` was built and run on mutants of `bridge.c`, each
