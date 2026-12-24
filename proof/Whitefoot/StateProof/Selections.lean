@@ -2674,10 +2674,9 @@ theorem LegSource.projected {t s : State σ} {v : SValuation} {entry S : Store} 
       obtain ⟨u0, hu0, hat0⟩ := Option.bind_eq_some_iff.1 ((ownedAt_suffix S q0 k).symm.trans hu)
       obtain ⟨V, r, ty', hV, hb, _, hat⟩ := hs.at_place hw h0 hread hproj hk0.selected hu0
       rw [hV]
-      have hroot : q0.root = hs.p.root := congrArg Place.root hb
-      have hpath : q0.path = hs.p.path ++ r := congrArg Place.path hb
+      have hbelow := congrArg (fun z : Place => (⟨z.root, z.path ++ k⟩ : Place)) hb
       refine range_below (r := r ++ k) rfl ?_ hu ?_ fun q hq => (hin q hq).1
-      · rw [hroot, hpath, List.append_assoc]
+      · exact hbelow.trans (congrArg (Place.mk _) (List.append_assoc _ _ _))
       · rw [rel_at?_append, hat]
         exact hat0
     | some c =>
