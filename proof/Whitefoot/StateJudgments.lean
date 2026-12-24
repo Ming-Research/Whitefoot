@@ -237,14 +237,15 @@ def judgeRange (derives : State σ → Obligation → Bool) (st : State σ) (roo
       askRel derives view (rLt index len)
     | none => [.unread "the length a segment is selected in"]
   | .all => []
-  | .plain | .formal _ | .element .. => [.unread "the endpoints of a run"]
+  | .plain | .formal _ | .saved _ | .element .. => [.unread "the endpoints of a run"]
 
 /-- The runs a symbolic code forms whose endpoints are not derived to lie in
 their base. -/
 def rangeRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=
-  actRejections c derives (fun | .formRange .. => true | _ => false) fun st a =>
+  actRejections c derives (fun | .formRange .. | .slice .. => true | _ => false) fun st a =>
     match a with
     | .formRange _ _ root path _ selector _ => judgeRange derives st root path selector
+    | .slice _ _ ref mode lo hi _ _ => judgeRange derives st "" [] (.interval mode lo hi (some ref))
     | _ => []
 
 /-! ## Relations at points -/

@@ -315,7 +315,7 @@ theorem piecesDescribe : PiecesDescribe := by
       reads := reads R w permits src env h free m prior so
       enters := enters others rows reads R w permits src env h free m prior so
       joins := joins formed others rows R w permits src env h free m prior so }
-  refine ⟨formed_, { describes := ?_, stops := ?_ }⟩
+  refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
   · intro free m prior ex none_
     exact arrivals_described ex (all_described (pieces free) prior m ex none_)
   · intro free m prior ex none_ _ s why stuck owner

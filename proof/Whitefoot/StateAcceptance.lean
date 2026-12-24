@@ -18,7 +18,8 @@ and after them the type invariants each callee's parameters carry [REL-3].
 Before using it for source acceptance, check the flow into each reachable
 point, that each join tells its inputs apart (`sharedInputs`), and match
 source calls against the same list. An incomplete projection gives no source
-verdict.
+verdict, and neither does one with a step that is not formed
+(`unformedSteps`).
 -/
 
 namespace Kernel
@@ -158,6 +159,24 @@ def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt
       let here := st.applyAll before
       st.actsFormed before && info.argumentsFormed here && writesRecorded c p here info
     if formed then none else some (p, info.callee)
+
+/-- The points whose state a step does not give: the transfer into the point
+is not formed in the states before it (`SymCode.formedAt`), so what its state
+holds need not be true at an arrival. Such a program has no verdict. -/
+def unformedSteps (c : SrcCode σ) (derives : State σ → Obligation → Bool) (states : List (SPt × State σ)) :
+    List SPt :=
+  c.order.filter fun p => !SymCode.formedAt c derives (fun q => states.lookup q) p
+
+/-- An ordered symbolic code without an unformed step is formed. -/
+theorem codeFormed_of {c : SrcCode σ} {derives : State σ → Obligation → Bool} (ordered : SymCode.Ordered c)
+    (h : unformedSteps c derives (statesOf c derives) = []) : CodeFormed σ c derives := by
+  refine ⟨ordered, fun p hp => ?_⟩
+  have hn : ¬ (!SymCode.formedAt c derives (stateAt c derives) p) = true := List.filter_eq_nil_iff.1 h p hp
+  cases hb : SymCode.formedAt c derives (stateAt c derives) p with
+  | true => rfl
+  | false =>
+    rw [hb] at hn
+    exact absurd rfl hn
 
 /-- The state with a binding of its own for the value `v`, and the term that
 reads it, the literal itself for a literal: a derivation reads a relation by

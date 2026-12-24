@@ -199,6 +199,13 @@ def runElements {σ : StateSetting} (st : State σ) (memo : List (String × Opti
   | some (.range _ es _) => some es
   | _ => none
 
+/-- The endpoints of the run of elements an act forms by them, and the
+reference to the run it is taken of, where it is a part of one. -/
+def Act.interval? {σ : StateSetting} : Act σ → Option (String × String × Option String)
+  | .formRange _ _ _ _ _ (.interval _ lo hi parent) _ => some (lo, hi, parent)
+  | .slice _ _ ref _ lo hi _ _ => some (lo, hi, some ref)
+  | _ => none
+
 /-- An act that no store admits under a valuation, for a reason part L5's
 judgments of operations, subscripts and runs exclude: a row with no result at
 its operands' values [OP-17]; a subscript of a run past its elements [OP-4];
@@ -211,8 +218,8 @@ def SiteUndefined (σ : StateSetting) (st : State σ) (v : SValuation) (act : Ac
     args.map (fun x => contentIn memo (st.canon x)) = ws.map (fun w => some (.owned w)) ∧ σ.apply r ws = none) ∨
   (∃ p i rest es z, act.place? = some p ∧ p.path = .index i :: rest ∧ runElements st memo p.base = some es ∧
     offset i z ∧ (es.length : Int) ≤ z) ∨
-  ∃ name len root path ty sort lo hi parent extent l h,
-    act = .formRange name len root path ty (.interval sort lo hi parent) extent ∧ offset lo l ∧ offset hi h ∧
+  ∃ lo hi parent l h,
+    act.interval? = some (lo, hi, parent) ∧ offset lo l ∧ offset hi h ∧
       (h < l ∨ ∃ ref es, parent = some ref ∧ runElements st memo (.through ref) = some es ∧ (es.length : Int) < h)
 
 /-! ## What the pieces take -/
@@ -410,7 +417,9 @@ def EveryDescribed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Mach
 /-! ## Piece 1: the symbolic code is formed (#1910) -/
 
 /-- The symbolic code of an accepted program read truly is formed: `srcCode`
-orders its points, and each transfer is formed in the states before it. -/
+orders its points, and each transfer is formed in the states before it.
+Acceptance asks the second itself (`codeFormed_of`), so what is to be proved
+is the order. -/
 def AcceptedCodeFormed : Prop :=
   ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     CodeFormed (R.setting src) (R.symbolic src) (R.derives src)
@@ -656,7 +665,7 @@ def JoinsAndHeaders : Prop :=
 /-! ## The composition -/
 
 /-- The pieces give what part L8 owes of the executions that reach no
-parallel group: the symbolic code is formed, it describes them, and no strand
+parallel group: the symbolic code's points are ordered, it describes them, and no strand
 of theirs is stuck for a reason of an operation's. Proved in
 `DescribeProof/Compose.lean`. -/
 def PiecesDescribe : Prop :=
@@ -664,6 +673,6 @@ def PiecesDescribe : Prop :=
     AcceptedOperationsDefined → EntriesAndReturns → JoinsAndHeaders → OthersAndAtomic →
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env),
     DescribePremises w permits src env →
-      CodeFormed (R.setting src) (R.symbolic src) (R.derives src) ∧ DescribedKind (R := R) src env NoMember
+      SymCode.Ordered (R.symbolic src) ∧ DescribedKind (R := R) src env NoMember
 
 end Kernel

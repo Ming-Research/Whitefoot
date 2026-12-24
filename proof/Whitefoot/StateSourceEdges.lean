@@ -51,9 +51,7 @@ A call of a declared function is a call [CALL-6] whichever way the rows
 carry it out: its arguments' acts, then the call's continuation, its result
 what a table row gives or a value of its own. An exchange is no call: it reads
 both of its places and writes each the other's value [OP-11]
-(`exchangeActs`). Every other form has no edge, and
-neither has a statement whose expression takes a run of elements of another
-run whose root and path the code does not know (`runSource`) [REF-4]. After an
+(`exchangeActs`). Every other form has no edge. After an
 edge's other acts, each root that leaves scope on it leaves the state [STATE-3].
 -/
 
@@ -122,6 +120,7 @@ private def targetOfActs {σ : StateSetting} (referent : String → Option Refer
     | .form name root path _ _ => (name, { root, path }) :: known
     | .formRange name _ root path _ _ _ => (name, { root, path, run := true, elements := true }) :: known
     | .read name holder [] => ((referent holder).map fun p => (name, p)).toList ++ known
+    | .slice name _ above .. => ((known.lookup above).map fun p => (name, { p with run := true, elements := true })).toList ++ known
     | .refPart name above path _ =>
       ((known.lookup above).map fun p =>
         (name, { p with
@@ -130,22 +129,16 @@ private def targetOfActs {σ : StateSetting} (referent : String → Option Refer
     | _ => known) []
   places.lookup ref
 
-/-- The changed place of an entry of a call's row, for a reference to `p`. An
-entry that writes the whole of a run changes elements and nothing else of the
-value that has them: the range may start at any offset [STATE-5], and no
-measure's word overlaps a slot [WIN-2]. An entry that goes on below the run
-starts with a subscript, so its place is an element's already. -/
-def ReferentPlace.changed (p : ReferentPlace) (row : RowRegion) : Option ChangedPlace :=
-  if p.elements && row == ({ path := [] } : RowRegion) then some { path := p.path ++ [.index "*"] } else row.changed p.path
-
 /-- The places the call on an edge changes [STATE-3, STATE-5], its references
 resolved at the edge's source, or nothing for one whose place the code
-does not know. -/
-def SymEdge.changes {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) : List (Option (String × ChangedPlace)) :=
+does not know, each with the reference value and the row it changes below
+it. -/
+def SymEdge.changes {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) :
+    List ((String × RowRegion) × Option (String × ChangedPlace)) :=
   e.call.toList.flatMap fun c =>
-    (callChanges σ c.info).map fun (r, row) => do
+    (callChanges σ c.info).map fun (r, row) => ((r, row), do
       let place ← targetOfActs (referentPlaceAt f e.src.pos) e.acts r
-      return (place.root, ← place.changed row)
+      return (place.root, ← place.changed row))
 
 -- spec CALL-6 0e3e423fa1cd6bb3
 /-- What the call `e` that `spawn` starts is given, with the acts that evaluate

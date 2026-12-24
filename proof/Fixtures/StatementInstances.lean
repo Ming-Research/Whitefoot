@@ -138,7 +138,7 @@ def takeAct (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Opt
     then some a else none
   | .refPart name ref path ty =>
     if newNodesB st v (.refPart name ref path ty) && referenceValid st a v ref then some a else none
-  | .constant .. | .formRange .. | .arm .. | .atomic .. | .measureAt .. | .measureThrough .. | .lengthOf .. => none
+  | .constant .. | .formRange .. | .slice .. | .arm .. | .atomic .. | .measureAt .. | .measureThrough .. | .lengthOf .. => none
   | .lit n x t => if newNodesB st v (.lit n x t) then some a else none
   | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
   | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
@@ -246,7 +246,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {st : State σ} 
       simp only [Bool.and_eq_true] at e
       exact ⟨rfl, newNodesB_sound e.1, e.2⟩
     · cases h
-  | constant | formRange | arm | atomic | measureAt | measureThrough | lengthOf => simp [takeAct] at h
+  | constant | formRange | slice | arm | atomic | measureAt | measureThrough | lengthOf => simp [takeAct] at h
   | lit | row | construct | own | leave =>
     simp only [takeAct] at h
     split at h

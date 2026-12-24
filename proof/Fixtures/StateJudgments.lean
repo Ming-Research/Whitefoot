@@ -109,6 +109,17 @@ def smallLeft : List (Whitefoot.Ty × String × Stated) :=
 
 def pairOnly : String := "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n"
 
+/-- A part of a run whose reference is bound again, which the code forms from
+the reference's value alone (`Act.slice`): the second run has two elements. -/
+def resliced : String × List String :=
+  ("part_of(v: &Array<u64, 4>, hi: u64) -> r: u64 reads(v)",
+    ["let part = &v^[0_u64..1_u64];", "set part = &v^[1_u64..3_u64];", "let sub = &part^[0_u64..hi];", "return 0_u64;"])
+
+#guard (treeOf (fnProgram resliced.1 [] resliced.2)).any fun tree =>
+  ((symOf tree).transfers srcDerives).any fun (_, _, acts) => acts.any fun
+    | .slice .. => true
+    | _ => false
+
 def functions : List Judged :=
   withAndWithout "a division by a divisor that may be zero" "half(a: u64, b: u64) -> r: u64 pure"
     ["requires b >= 1_u64"] ["return a / b;"] { row := 1 } ++
@@ -123,6 +134,7 @@ def functions : List Judged :=
   withAndWithout "a run's endpoints' order" "part_of(v: &Array<u64, 4>, hi: u64) -> r: u64 reads(v)"
     ["requires hi >= 1_u64"] ["let part = &v^[1_u64..hi];", "return 0_u64;"] { range := 1 }
     (always := ["requires hi <= 4_u64"]) ++
+  withAndWithout "a run taken of a run bound again" resliced.1 ["requires hi <= 2_u64"] resliced.2 { range := 1 } ++
   withAndWithout "a postcondition" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"] ["return a;"] { exit := 1 }
     (always := ["ensures r <= 3_u64"]) ++
   withAndWithout "an invariant statement" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"]

@@ -232,8 +232,10 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   the laws the states read (parts L3 and L5, #1880; the theory's laws are
   part L9's, #1205).
 - `sound`: the one derivation is sound (part L9, #1205).
-- `formed`: the symbolic code read from the source is formed (part L8,
-  #1881 from the statements of its five pieces, #1910 to #1914).
+- `ordered`: the symbolic code read from the source lists its points in an
+  order (part L8, #1881 from the statements of its five pieces, #1910 to
+  #1914). That each of its steps is formed is a condition of acceptance
+  (`unformedSteps`).
 - `noMember`: the executions that reach no parallel group (#1881, from the
   same statements).
 - `inOrder`: those that reach one and take no permission, whose members run
@@ -243,7 +245,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
 structure StatePremises : Prop where
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
-  formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)
+  ordered : SymCode.Ordered (R.symbolic src)
   noMember : DescribedKind (R := R) src env NoMember
   inOrder : DescribedKind (R := R) src env MembersInOrder
   overlapped : DescribedKind (R := R) src env MembersOverlapped
