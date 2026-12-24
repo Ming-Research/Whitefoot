@@ -469,11 +469,23 @@ def RangeSource.relative (src : RangeSource) (base : Option Place)
     guard (i < es.length)
     return [i]
 
+/-- Translate a selected physical descendant back to version coordinates.
+A plain reference forwarded from within a range can itself point below
+one of the enclosing capture's slots. -/
+def RangeSource.versionPath (src : RangeSource) (base : Option Place)
+    (parent : Option Held) (p : Place) : Option Path := do
+  match src.projection with
+  | none => src.relative base parent p
+  | some _ =>
+    let some (.range _ es _) := parent | none
+    let q ← es.find? fun q => q.covers p
+    return es.idxOf q :: p.path.drop q.path.length
+
 /-- Resolve an offset once, before walking the suffix in the requested
 version. The two paths end in the same suffix. As a walked path does
 (`walkPath`), the version's path names a part the version has, which may
 hold no value. -/
-def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
+def RangeSource.elementAddress (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
     (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty)
     (version : Option Owned) (path : SPath) : Option (Place × Path) := do
   let .index x :: rest := path | none
@@ -490,6 +502,30 @@ def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String �
   let child ← w.at? q
   let (tail, _) ← walkPath σ idx child el rest
   return (⟨p.root, p.path ++ tail⟩, q ++ tail)
+
+/-- The same for a path that continues the one place `p` of a reference. -/
+def RangeSource.placeAddress (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
+    (base : Option Place) (parent : Option Held) (p : Place) (ty : Option σ.Ty)
+    (version : Option Owned) (path : SPath) : Option (Place × Path) := do
+  let q ← src.versionPath base parent p
+  let el ← ty.bind σ.referent
+  let w ← version
+  if path.isEmpty then
+    guard (q.isEmpty || (w.setAt q none).isSome)
+    return (p, q)
+  let child ← w.at? q
+  let (tail, _) ← walkPath σ idx child el path
+  return (⟨p.root, p.path ++ tail⟩, q ++ tail)
+
+/-- The place and the version's path a path below a capture leads to. The
+capture is a run, whose offset the path begins with, or a reference to one
+place, which the path continues. -/
+def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
+    (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty)
+    (version : Option Owned) (path : SPath) : Option (Place × Path) :=
+  match capture with
+  | some (.ref p _) => src.placeAddress σ idx base parent p ty version path
+  | _ => src.elementAddress σ idx base parent capture ty version path
 
 /-- Read the immutable version in capture order. Preserve vacant slots
 so that absence below one index cannot change any later offset. -/
@@ -757,18 +793,6 @@ def physicalObservation (h : Held) (part : ObservedPart) : Option Place :=
   | .range _ es _, i :: rest => es[i]?.map fun p => ⟨p.root, p.path ++ rest⟩
   | _, _ => none
 
-/-- Translate a selected physical descendant back to version coordinates.
-A plain reference forwarded from within a range can itself point below
-one of the enclosing capture's slots. -/
-def RangeSource.versionPath (src : RangeSource) (base : Option Place)
-    (parent : Option Held) (p : Place) : Option Path := do
-  match src.projection with
-  | none => src.relative base parent p
-  | some _ =>
-    let some (.range _ es _) := parent | none
-    let q ← es.find? fun q => q.covers p
-    return es.idxOf q :: p.path.drop q.path.length
-
 /-- Evaluate a row selector using only the position bindings supplied to
 the call. The terminal parts are the actual places of the effect. -/
 def RowRegion.parts (σ : StateSetting) (r : RowRegion) (idx : String → Option Int)
@@ -949,6 +973,10 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
         match v.own n.name with
         | some (.range b es ks) => some (.range b es ks)
         | _ => none
+      else if t.capture.isSaved then
+        match v.own n.name with
+        | some (.ref p ks) => some (.ref p ks)
+        | _ => none
       else if t.capture != .plain then
         let src : RangeSource := ⟨t.root, t.capture.source n.name, t.projection⟩
         let cap := contentIn memo src.ref
@@ -997,7 +1025,12 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       | .effect => ownedOf (v.own n.name)
     let (_, q) ← src.address σ (contentIndex memo) (v.place src.root)
       parent cap (tyOf src.ref) (some w) path
-    (w.setAt q put).map Held.owned
+    if q.isEmpty then
+      match wk with
+      | .consumed => none
+      | .value x => contentIn memo x
+      | .effect => v.own n.name
+    else (w.setAt q put).map Held.owned
   | .ver (.region old before src row) =>
     src.applyRegion σ row (row.positions.map fun x => (x, contentIndex memo x))
       (v.place src.root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref)
@@ -1568,6 +1601,25 @@ def targetsVia (st : State σ) (holds : Cond → Bool) : Nat → String → List
 /-- The paths of a reference value under all join conditions. -/
 def targetsOf (st : State σ) : Nat → String → List RefTarget :=
   st.targetsVia (fun _ => true)
+
+/-- Whether a reference value has a known place whichever join inputs an
+arrival took. An input without one adds no path to `targetsOf`, so the paths
+alone do not show that it may be the value [REF-1, STATE-4]. -/
+def targetsKnown (st : State σ) : Nat → String → Bool
+  | 0, _ => false
+  | n + 1, x =>
+    match st.node? (st.canon x) with
+    | none => false
+    | some node =>
+      match node.kind with
+      | .val (.summary ts) | .val (.ref ts) => !ts.isEmpty
+      | .val (.read y []) | .ver (.value y) | .ver (.write _ [] (.value y)) => st.targetsKnown n y
+      | .ver (.joined _ ins) => !ins.isEmpty && ins.all fun y => st.targetsKnown n y
+      | _ => false
+
+/-- Whether every path to the point gives a reference value a known place. -/
+def placesKnown (st : State σ) (ref : String) : Bool :=
+  st.targetsKnown st.nodes.length ref
 
 -- spec STATE-3 0bfd5bfa3e891ed4
 /-- STATE-3's first bullet: two values are one without a proof exactly when
