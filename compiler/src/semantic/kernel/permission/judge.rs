@@ -108,12 +108,16 @@ pub(crate) fn permissions(
             apart,
         });
     }
+    #[cfg(test)]
+    if let Err(failure) = super::probe::probe(program, body, &tree, &permissions, summaries) {
+        eprintln!("PROBE FAIL\t{}\t{}", body.function.name, failure.0);
+    }
     Ok(permissions)
 }
 
 /// The verdict of two adjacent statements, judged in the state before the
 /// first [PAR-1].
-fn statements(
+pub(super) fn statements(
     program: &Program<'_>,
     body: &Body,
     tree: &Tree<'_>,
