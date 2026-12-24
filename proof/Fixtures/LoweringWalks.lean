@@ -47,6 +47,7 @@ theorem fin_stepRow {b : Body T} {act : ActId} {sel : Sel} {s : StepR T} {k : Se
   split <;> first
     | exact hk _
     | exact .outside _
+    | exact fin_withSym fun _ => hk _
     | exact fin_withSym fun _ => fin_withShape fun _ _ => hk _
     | exact fin_withSym fun _ => fin_withSym fun _ => fin_withShape fun _ _ => hk _
     | exact fin_withSym fun _ => fin_withSym fun _ => hk _
