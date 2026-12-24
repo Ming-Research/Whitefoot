@@ -198,7 +198,7 @@ the new one.
 | Snowghost | 13,967 | 2 | 11 | `match_all`, `store_transparency` |
 
 Everything given to #1754 and #1664 above is gone but `classify_n_text`. The causes
-of what was not traced:
+of what #1704 had left open:
 
 - `classify_n_text`: two `+wrap 1_u64` in a row (`17-wrap-wrap`). OP-17 states the
   first as two bounds, `1 <= r - a` and `r - a <= 1`, not as `r == a + 1`; so
