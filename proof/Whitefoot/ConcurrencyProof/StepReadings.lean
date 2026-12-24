@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.CleanedMachines
+import Whitefoot.ConcurrencyProof.StepCounts
 
 /-!
 # The events of a step beside the cleanups
@@ -133,7 +134,7 @@ theorem split_more (open_ : ∀ e, es.head? = some e → StepQueue.Opens e.kind)
         intro o b eq
         rcases next_from next with ⟨x, b', hk, rfl⟩ | ⟨x, b', ho, rfl⟩
         · cases eq
-          cases un' : m.unshared x with
+          cases un' : m.unshared o with
           | true => rfl
           | false =>
             rw [hk, next_dull un'] at next
@@ -151,7 +152,7 @@ theorem flat_more {f : StrandId → List EvKind} (k : EvKind) {T T' : List Stran
   have out : ∀ x ∈ T'.filter (fun x => !T.contains x), x ∉ T := fun x hx => by
     simpa using (List.mem_filter.mp hx).2
   have perm : T'.Perm (T ++ T'.filter fun x => !T.contains x) := by
-    refine (List.perm_ext_iff_of_nodup nd' (List.nodup_append.mpr ⟨nd, List.Nodup.filter _ nd', ?_⟩)).mpr ?_
+    refine (List.perm_ext_iff_of_nodup nd' (List.nodup_append.mpr ⟨nd, nd'.sublist List.filter_sublist, ?_⟩)).mpr ?_
     · intro x hx y hy e
       exact out y hy (e ▸ hx)
     · intro x
@@ -260,9 +261,13 @@ theorem after_events [Code C P] {c : C} {env : Env} {src : StepSource} (h : Soun
         cases he
     rw [split, split_more opens (fun e he => shared e (List.mem_filter.mp he).1) _ none (by simp),
       split_agree _ none (agree s) (by simp)]
-  refine ⟨fun s => congrArg Prod.fst (reads s), fun k => ?_⟩
+  refine ⟨fun s => ?_, fun k => ?_⟩
+  · have h := congrArg Prod.fst (reads s)
+    exact h
   have same : (fun s => (n.splitCleanup none (strandEvents n.trace s)).2) =
-      fun s => (a.splitCleanup none (strandEvents a.trace s)).2 := funext fun s => congrArg Prod.snd (reads s)
+      fun s => (a.splitCleanup none (strandEvents a.trace s)).2 := funext fun s => by
+    have h := congrArg Prod.snd (reads s)
+    exact h
   unfold Machine.cleanupEvents
   rw [same]
   have nodup := fun l : List StrandId => SelectProof.nodup_eraseDups l.length l (Nat.le_refl _)

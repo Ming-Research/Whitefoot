@@ -98,13 +98,13 @@ theorem step_zero (g : v.Good) (e : v.step o = some v') {x : ObjId} {a : Obj} (h
 
 theorem path_root (path : Confluence.Path View.step v os v') : v.Good → ∀ {r}, v.root r = none → v'.root r = none := by
   induction path with
-  | nil => exact fun _ h => h
-  | cons _ _ _ _ _ first _ ih => exact fun g h => ih (g.step first) (step_root g first h)
+  | nil => exact fun _ _ h => h
+  | cons _ _ _ _ _ first _ ih => exact fun g _ h => ih (g.step first) (step_root g first h)
 
 theorem path_zero (path : Confluence.Path View.step v os v') : v.Good → ∀ {x a}, v.obj x = some a → a.handles = 0 →
     ∃ b, v'.obj x = some b ∧ b.handles = 0 := by
   induction path with
-  | nil => exact fun _ h zero => ⟨_, h, zero⟩
+  | nil => exact fun _ _ _ h zero => ⟨_, h, zero⟩
   | cons _ _ _ _ _ first _ ih =>
     intro g x a h zero
     obtain ⟨b, hb, zb⟩ := step_zero g first h zero
