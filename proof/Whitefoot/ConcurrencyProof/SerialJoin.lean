@@ -847,13 +847,17 @@ theorem same_cell {Z : Root → Prop} (same : SameOn Z m.store m'.store) {i : Na
         | _ => none :=
       WinFacts.filterMap_congr_mem _ fun a ha => by rw [copy a ha]
     simp only [reduceCell] at ok cell ⊢
-    rw [cell, values]
     split at ok
-    · split at ok
+    · rename_i held
+      split at ok
       · cases ok
       · rename_i count
-        simp only [count]
-        exact same_write (emits _ _) target ok
+        obtain ⟨n', wrote, done⟩ := same_write (y' := y') (emits _
+          (EvKind.access { kind := .read, place := p.redirectBy r.redirect } ::
+            acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i })) target ok
+        rw [cell, held]
+        erw [values]
+        exact ⟨n', (ite_eq_right count).trans wrote, done⟩
     · cases ok
   | mark x =>
     have marks : (acts.any fun a => (m'.store.get? (copyPlace a i)).isSome) =
