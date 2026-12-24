@@ -26,6 +26,33 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
+const FLAT: &str = "fn scatter(row: &[u64], col: &[u64], g: &[u64]) -> result: unit reads(row), reads(col), writes(g) contract {
+  requires col^.len == row^.len;
+  requires forall inside(k in 0_u64..row^.len): 8_u64 * row^[k] + col^[k] < g^.len;
+  requires forall distinct(p in 0_u64..row^.len, q in 0_u64..row^.len) when 8_u64 * row^[p] + col^[p] == 8_u64 * row^[q] + col^[q]: p == q;
+} {
+  let count = row^.len;
+  for (
+    k in 0_u64..count,
+    apart(i, j) {
+      use distinct(i, j);
+    }
+  ) {
+    let r = row^[k];
+    let c = col^[k];
+    invariant fits: 8_u64 * r + c < g^.len;
+    let base = 8_u64 * r;
+    let at = base + c;
+    set g^[at] = k;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
 #[test]
 #[ignore = "trial"]
 fn every_certificate_case_under_both_rule_sets() {
@@ -37,7 +64,12 @@ fn every_certificate_case_under_both_rule_sets() {
         }
     }
     cases.sort();
-    let mut texts = vec![("colliding".to_owned(), COLLIDING.to_owned())];
+    let mut texts = vec![("colliding".to_owned(), COLLIDING.to_owned()), ("flat".to_owned(), FLAT.to_owned())];
+    // One coordinate alone separates.
+    let probe = std::fs::read_to_string(root.join("research/investigations/downstream-gaps/probes/08-scatter-slices.wf")).expect("the probe is read");
+    for (name, when) in [("rows alone", "row^[p] == row^[q]"), ("columns alone", "col^[p] == col^[q]")] {
+        texts.push((name.to_owned(), probe.replace("row^[p] == row^[q], col^[p] == col^[q]", when)));
+    }
     for case in cases {
         if let Ok(text) = std::fs::read_to_string(&case)
             && text.contains("apart(")

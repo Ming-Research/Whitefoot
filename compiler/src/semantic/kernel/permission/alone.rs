@@ -467,6 +467,15 @@ impl<'f> Alone<'_, 'f> {
                     | RecordKind::CertificateBounds
                     | RecordKind::RelationBounds(crate::semantic::RelationPlace::LocalInvariant)
             );
+            // TRIAL: `e`, no erased proof is an obligation: the invariants of
+            // loops inside the member neither.
+            let of_header = matches!(
+                kind,
+                RecordKind::HeaderInvariant | RecordKind::RelationBounds(crate::semantic::RelationPlace::LoopHeaderInvariant)
+            );
+            if super::trial('e') && (of_invariant || of_header) {
+                continue;
+            }
             if of_invariant && (super::trial('n') || (super::trial('m') && statements.iter().all(|one| self.proof_only(*one)))) {
                 continue;
             }
@@ -502,7 +511,9 @@ impl<'f> Alone<'_, 'f> {
             }
         }
         for drafted in walk.sources.draft_only.iter().chain(&walk.sources.unrecorded) {
-            if drafted.answer.outcome == Outcome::Proved {
+            if drafted.answer.outcome == Outcome::Proved
+                || (super::trial('e') && matches!(drafted.kind, DraftKind::RangeHeaderInvariant))
+            {
                 continue;
             }
             let inside = match &drafted.owed {
@@ -526,7 +537,8 @@ impl<'f> Alone<'_, 'f> {
                 return Ok(Some(Resting::Obligation { at, what: draft_name(drafted.kind) }));
             }
         }
-        if let Some(site) = judged.withheld.iter().find(|site| self.inside(statements, site)) {
+        if !super::trial('e')
+            && let Some(site) = judged.withheld.iter().find(|site| self.inside(statements, site)) {
             return Ok(Some(Resting::Obligation {
                 at: site.clone(),
                 what: record_name(RecordKind::HeaderInvariant),

@@ -865,6 +865,9 @@ impl<'a, 'f> Layers<'a, 'f> {
         withheld: &[NodePath],
     ) -> Result<Option<Resting>, StateFailure> {
         let alone = self.alone;
+        if super::trial('e') {
+            return Ok(None);
+        }
         let own = alone
             .tree
             .counted_loops()

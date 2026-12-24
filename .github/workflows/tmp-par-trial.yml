@@ -22,22 +22,27 @@ jobs:
         run: perl .github/run-check.pl trial-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run
       - name: Certificates under both rule sets
         run: |
-          for letters in '' a; do
+          for letters in a; do
             echo "== letters [$letters]"
             WHITEFOOT_PAR_TRIAL=$letters perl .github/run-check.pl trial-apart cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib apart_trial -- --ignored --nocapture 2>&1 | grep -v '^\s*Compiling' || true
           done
       - name: Permissions of the corpus
         run: |
-          for letters in '' m n mf nf p; do
+          for letters in '' e; do
             echo "== letters [$letters]"
             WHITEFOOT_PAR_TRIAL=$letters perl .github/run-check.pl trial-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new -- --exact --nocapture > "$RUNNER_TEMP/out" 2>&1 || true
             grep -E 'the old and the new permission|active granted, new refused|test result|panicked|seconds' "$RUNNER_TEMP/out" | cut -c1-1500 || true
             sort "$RUNNER_TEMP/out" > "$RUNNER_TEMP/corpus-$letters"
-            [ -z "$letters" ] || { echo "-- lines that changed"; diff "$RUNNER_TEMP/corpus-" "$RUNNER_TEMP/corpus-$letters" | cut -c1-500 | grep -vE 'finished in|seconds' | head -80; } || true
+            [ -z "$letters" ] || { echo "-- lines that changed"; diff "$RUNNER_TEMP/corpus-" "$RUNNER_TEMP/corpus-$letters" | cut -c1-500 | grep -vE 'finished in|seconds' | head -200; } || true
           done
       - name: Tests of the permission with the option and the cell fix on
         run: |
-          WHITEFOOT_PAR_TRIAL=nfp perl .github/run-check.pl trial-tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib semantic::tests::kernel_permission 2>&1 | tail -150
+          for letters in '' p e ep; do
+            echo "== tests [$letters]"
+            WHITEFOOT_PAR_TRIAL=$letters perl .github/run-check.pl trial-tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib semantic::tests::kernel_permission > "$RUNNER_TEMP/tests" 2>&1 || true
+            grep -E '^test .*FAILED|panicked|test result' "$RUNNER_TEMP/tests" || true
+            WHITEFOOT_PAR_TRIAL=$letters cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib trial_two_accumulating_paths -- --nocapture 2>&1 | grep -A40 TRIAL | cut -c1-600 || true
+          done
   programs:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -66,10 +71,10 @@ jobs:
           WHITEFOOT_SHORTCUT_MODE: permission
           WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/loops.tsv
         run: |
-          for letters in '' m n mf nf p; do
+          for letters in '' e; do
             echo "== letters [$letters]"
             WHITEFOOT_PAR_TRIAL=$letters perl .github/run-check.pl trial-program cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture > "$RUNNER_TEMP/out" 2>&1 || true
-            grep -E 'TRIAL|pairs:|runs:|loops:|active granted, new refused|test result|panicked|seconds' "$RUNNER_TEMP/out" | cut -c1-700 || true
+            grep -E 'TRIAL (runs|adj|loops)|pairs:|runs:|loops:|active granted, new refused|test result|panicked|seconds' "$RUNNER_TEMP/out" | cut -c1-700 || true
             sort "$RUNNER_TEMP/out" > "$RUNNER_TEMP/program-$letters"
-            [ -z "$letters" ] || { echo "-- lines that changed"; diff "$RUNNER_TEMP/program-" "$RUNNER_TEMP/program-$letters" | cut -c1-400 | grep -vE 'finished in|seconds' | head -60; } || true
+            [ -z "$letters" ] || { echo "-- lines that changed"; diff "$RUNNER_TEMP/program-" "$RUNNER_TEMP/program-$letters" | cut -c1-400 | grep -vE 'finished in|seconds' | head -150; } || true
           done
