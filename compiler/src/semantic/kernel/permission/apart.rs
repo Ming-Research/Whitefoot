@@ -108,11 +108,12 @@ fn attempt(
         }
     };
     let Iteration { mut state, unformed, .. } = alone::iteration(program, body, read, members, kept_after)?;
-    let Iterations::Counted(counted) = state.counted_loop(region)? else {
+    let Iterations::Counted(mut counted) = state.counted_loop(region)? else {
         return Ok(Apart::Gap(
             "the loop has no two iterations in the state of the fact sources".to_owned(),
         ));
     };
+    counted.ordered = true;
     let points = tree.iteration(region);
     let member = mets(&mut state, &points)?;
     let own = iteration_roots(&state, &points);

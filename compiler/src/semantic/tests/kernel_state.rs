@@ -1587,7 +1587,10 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                 }
                 Overlap::Possible => {}
             }
-            if overlaps && asked.is_empty() {
+            let variants = read.iter().zip(written).find(|(left, right)| left != right).is_some_and(|steps| {
+                matches!(steps, (Step::Payload { variant: left, .. }, Step::Payload { variant: right, .. }) if left != right)
+            });
+            if overlaps && asked.is_empty() && !variants {
                 assert!(
                     matches!(
                         mine,

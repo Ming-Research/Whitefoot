@@ -38,7 +38,7 @@ pub(crate) fn lines(permissions: &Permissions, spell: impl Fn(&NodePath) -> Stri
                 match apart {
                     Apart::Holds => "the certificate holds".to_owned(),
                     Apart::Rejects { overlapping, .. } => format!("the certificate rejects: {}", overlap(overlapping, &spell)),
-                    Apart::Rejected(rejection) => format!("the certificate is rejected by {}", rejection.rule()),
+                    Apart::Rejected(rejection) => format!("the certificate is rejected by {}: {}", rejection.rule(), format!("{rejection:?}").chars().take(900).collect::<String>()),
                     Apart::Unproved(why) => format!("not proved: {why}"),
                     Apart::Gap(why) => format!("not judged: {why}"),
                 }

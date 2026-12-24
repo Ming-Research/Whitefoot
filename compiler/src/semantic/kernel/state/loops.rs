@@ -39,6 +39,9 @@ pub(crate) struct CountedLoop {
     pub(crate) upper: ValueId,
     /// The point after the endpoints are evaluated: the jump into the header.
     pub(crate) entry: Point,
+    /// Whether the first iteration's binder is below the second's, as the
+    /// two names of a separation certificate are.
+    pub(crate) ordered: bool,
 }
 
 /// How the iterations of a counted loop's region stand.
@@ -112,6 +115,7 @@ impl State<'_> {
             lower,
             upper,
             entry,
+            ordered: false,
         }))
     }
 
