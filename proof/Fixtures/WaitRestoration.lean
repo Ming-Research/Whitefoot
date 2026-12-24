@@ -678,9 +678,42 @@ private def waitResumesAt : RowResult Probe.Pt → Option Probe.Pt
   | .ok _ _ (.host _ _ true _ _ next) => some next
   | _ => none
 
+/-- A judgment of `consumesBeforeWait false` that records the created duty at
+the call, carries it along the call's edge and returns with it. -/
+private def carriedDuty : Judgment Probe.Pt where
+  conditions := conditions
+  owing := fun pt => if pt = (0, 1) ∨ pt = (0, 2) then [⟨watchedPlace ([], 0), ready⟩] else []
+  edges := [((0, 0), (0, 1), .create "Watched" (watchedPlace ([], 0)) (Probe.u8 0)),
+    ((0, 1), (0, 2), .flow),
+    ((0, 2), (0, 3), .leave [⟨watchedPlace ([], 0), ready⟩])]
+  stable := fun _ _ _ => True
+  sameObject := fun _ _ _ => False
+  callDuties := fun _ _ => ([], [])
+  returnDuties := fun _ => [⟨watchedPlace ([], 0), ready⟩]
+  mayWaitInternally := fun _ => true
+
+/-- The premises of `hostWaitEntryCannotDropDuty` hold together of
+`carriedDuty`, so what it refuses there is the agreement with the machine. -/
+theorem carriedDutyPasses :
+    carriedDuty.Passes (0, 0) ∧ ⟨watchedPlace ([], 0), ready⟩ ∈ carriedDuty.owing (0, 1) := by
+  refine ⟨⟨by simp [carriedDuty], ?_⟩, by simp [carriedDuty]⟩
+  intro a b action edge
+  simp only [carriedDuty, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at edge
+  rcases edge with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+  · refine ⟨by simp [Carries, carriedDuty], ?_⟩
+    intro n test _ declared
+    by_cases h : n = ready
+    · subst n
+      exact Or.inr (by simp [carriedDuty])
+    · simp [carriedDuty, conditions, h] at declared
+  · simp [Action.Passes, Carries, carriedDuty]
+  · simp [Action.Passes, carriedDuty]
+
 /-- A waiting host call's row that consumes the place of a duty its point
 owes: the step goes on along the call's edge, which carries the duty and so
-keeps its place. -/
+keeps its place. The frame already stands at the resume point when the call
+waits, so only a judgment that passes relates the duty to that point; `Safe4`
+is stated of such judgments only. -/
 theorem hostWaitEntryCannotDropDuty (view : Judgment Probe.Pt)
     (owes : ⟨watchedPlace ([], 0), ready⟩ ∈ view.owing (0, 1)) :
     ¬ (view.Passes (0, 0) ∧ ModelAgreement (consumesBeforeWait false) view directPlaces) := by
