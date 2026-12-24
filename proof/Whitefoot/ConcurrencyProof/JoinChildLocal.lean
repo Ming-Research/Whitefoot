@@ -610,9 +610,9 @@ theorem traceLocal {r u v : Machine P} {s z : StrandId} (mv : Move r u v s) (hs 
       have n := ctlNo e h
       rw [hk] at n
       exact n
-    have ok := (mok e (by rw [same]; exact he)).2
+    have ok := (mok e (by rw [same]; exact he)).2.2
     rw [hk] at ok
-    have iss : Issued r u a' x.place := ok w
+    have iss : Issued r u a' x.place := ok.2 w
     have loc := Issued.local' iss
     have hid : a'.id = s := idOf look
     rw [hid, hs] at loc
