@@ -98,19 +98,19 @@ it has no permission to compare (136 rows).
 The derivation's calls of the theory and the literals it is given over the
 judgment of the whole corpus, 11,329 functions. Before is main 434aab346 with the
 former permission, after is this permission with that main merged, both over one
-corpus (runs 51563757788 and 51563757794):
+corpus (runs 51563757788 and 51571184672):
 
 | | Calls before | Calls after | Literals before | Literals after |
 |---|---:|---:|---:|---:|
 | The kernel's judgment of the functions, permission left out | 418,758 | 418,758 | 9,947,727 | 9,947,727 |
-| The permission | 5,193 | 80,351 | 176,696 | 2,640,100 |
-| Together | 423,951 | 499,109 | 10,124,423 | 12,587,827 |
-| Ratio of the two together | | 1.18 | | 1.24 |
-| Asked again by the tests | 27,811 | 126,809 | 750,720 | 3,898,740 |
-| Ratio with those | | 1.39 | | 1.52 |
+| The permission | 5,193 | 94,006 | 176,696 | 3,670,459 |
+| Together | 423,951 | 512,764 | 10,124,423 | 13,618,186 |
+| Ratio of the two together | | 1.21 | | 1.35 |
+| Asked again by the tests | 27,811 | 143,832 | 750,720 | 5,082,197 |
+| Ratio with those | | 1.45 | | 1.72 |
 
-The permission step alone asks 15 times as often as the former one, which ran no
-fact source. What is asked again is the second judgment of each function's
+The permission step alone asks 18 times as often as the former one, which ran no
+fact source, and hands over 21 times the literals. What is asked again is the second judgment of each function's
 permission, which only the tests make, to compare the two, and the questions a
 debug build asks again after a shortcut answered them.
 
