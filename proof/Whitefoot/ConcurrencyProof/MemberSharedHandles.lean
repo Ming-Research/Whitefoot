@@ -457,10 +457,14 @@ theorem putNear (running : n.ended = none) {h : HandleHolder} (held : n.heldAt o
 variable (K : SharedHandlesKept u z)
 include K
 
-/-- After the step uses a shared object that was not created under the member,
-a place outside it that the member accessed holds a handle of the object. -/
-theorem uses (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ stepEvents u n) {f : Bool}
-    (use : e.kind.objectUse = some (o, f)) : KeptOutside n z o := by
+/-- Where the step uses a shared object that was not created under the member,
+a place outside it that the member accessed, or accesses in this step, holds a
+handle of the object. -/
+theorem usesPlace (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ stepEvents u n) {f : Bool}
+    (use : e.kind.objectUse = some (o, f)) :
+    OfShared u o ∧ ∃ q, u.heldAt o (.place q) = true ∧ ¬ OwnRoot z q.root ∧
+      (Near u z (fun _ => True) q ∨
+        ∃ d ∈ stepEvents u n, ∃ b, d.kind = .access b ∧ b.place.covers q = true) := by
   obtain ⟨j, low, hj⟩ := MemberObjects.index he
   have uses : e.kind.usesObject o = true := by
     unfold EvKind.usesObject
@@ -476,6 +480,7 @@ theorem uses (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ stepEven
     rw [born I.reach I.step absent (by rw [found]; simp)]
     exact I.origin
   have before := sharedBefore I.reach I.step shared there
+  refine ⟨before, ?_⟩
   obtain ⟨s, x, prior, source, look, here, seen, _, _⟩ := HandleOrder.origin I.reach I.step low hj uses
   have name : src.concerns = s := by rw [source]; rfl
   have look' : u.strand? src.concerns = some x := by rw [name]; exact look
@@ -490,16 +495,25 @@ theorem uses (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ stepEven
     (I.law.counted I.next) o
   have rows := (I.law.rows n I.next).1 u x
   have inside {h : HandleHolder} (live : u.liveAt o = true) (held : u.heldAt o h = true) (at_ : Inside z h) :
-      KeptOutside n z o := I.keptStays before (K.kept o before live outer h held at_)
+      ∃ q, u.heldAt o (.place q) = true ∧ ¬ OwnRoot z q.root ∧
+        (Near u z (fun _ => True) q ∨
+          ∃ d ∈ stepEvents u n, ∃ b, d.kind = .access b ∧ b.place.covers q = true) :=
+    let ⟨q, held, out, near⟩ := K.kept o before live outer h held at_
+    ⟨q, held, out, .inl near⟩
   have selects {g : Frame P} {accs : List Access} (all : ∀ b ∈ accs, .access b ∈ prior)
-      (sel : SelectsHandle u.store x g (ReadIn accs) o) : KeptOutside n z o := by
+      (sel : SelectsHandle u.store x g (ReadIn accs) o) :
+      ∃ q, u.heldAt o (.place q) = true ∧ ¬ OwnRoot z q.root ∧
+        (Near u z (fun _ => True) q ∨
+          ∃ d ∈ stepEvents u n, ∃ b, d.kind = .access b ∧ b.place.covers q = true) := by
     obtain ⟨p, q, from', cov, held⟩ := selectsPlace I.reach (I.law.handles u I.reach).frozen before sel
     obtain ⟨l, d, low', _, hd, dk⟩ := seen _ (all _ from')
     by_cases own : OwnRoot z q.root
     · exact inside (live_place (I.law.owned I.reach) held) held own
-    · obtain ⟨mem, under⟩ := I.event (mem_events low' hd) dk
-      exact ⟨q, I.stays before held own, own, d, mem, under, _, dk, trivial, cov⟩
-  have ending (ends : e.kind = .handleEnd o ∨ e.kind = .close o) : KeptOutside n z o := by
+    · exact ⟨q, held, own, .inr ⟨d, mem_events low' hd, _, dk, cov⟩⟩
+  have ending (ends : e.kind = .handleEnd o ∨ e.kind = .close o) :
+      ∃ q, u.heldAt o (.place q) = true ∧ ¬ OwnRoot z q.root ∧
+        (Near u z (fun _ => True) q ∨
+          ∃ d ∈ stepEvents u n, ∃ b, d.kind = .access b ∧ b.place.covers q = true) := by
     obtain ⟨live, held | ⟨p, l, d, a, held, low', _, hd, dk, wrote, cov⟩⟩ :=
       moved.2.2.2.2 there j e low hj ends
     · exact inside live held I.below
@@ -546,6 +560,15 @@ theorem uses (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ stepEven
     refine absurd ((K.owed x mem o before (over_owes (.life owes found live))).mpr ?_) outer
     rw [id, ← name]
     exact I.below
+
+/-- After the step uses a shared object that was not created under the member,
+a place outside it that the member accessed holds a handle of the object. -/
+theorem uses (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ stepEvents u n) {f : Bool}
+    (use : e.kind.objectUse = some (o, f)) : KeptOutside n z o := by
+  obtain ⟨before, q, held, own, near | ⟨d, hd, b, dk, cov⟩⟩ := I.usesPlace K shared outer he use
+  · exact ⟨q, I.stays before held own, own, near_grow near I.keeps⟩
+  · obtain ⟨mem, under⟩ := I.event hd dk
+    exact ⟨q, I.stays before held own, own, d, mem, under, b, dk, trivial, cov⟩
 
 /-- A step under the member keeps the invariant. -/
 theorem after (running : n.ended = none) : SharedHandlesKept n z where

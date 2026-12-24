@@ -343,14 +343,15 @@ theorem noJoin (he : e ∈ stepEvents u n) (kind : e.kind = .join w) : ¬ z <+: 
         ⟨_, mv.before⟩
     exact O.sides.up (.member look is (by rw [← keep.starter, starter]; exact .self))
 
-/-- The member accessed no binding of a strand that the step joins. -/
-theorem noJoined (he : e ∈ stepEvents u n) (kind : e.kind = .join w) (hd : d ∈ u.trace.toList)
-    (under : z <+: d.origin) (kind' : d.kind = .access b) {act : ActId} {name : String}
-    (root : b.place.root = .binding act name) : act.1 ≠ w := by
+/-- The member accesses no binding of a strand that the step joins, in any
+trace that the two are in or that follows the member's first machine. -/
+theorem noJoinedAt {N : Machine P} {V : Views Q} {den : Denotes Q} (facts : MemberFacts c env J V den R N)
+    (keep : Keeps m N) (he : e ∈ stepEvents u n) (kind : e.kind = .join w) (mem : d ∈ N.trace.toList)
+    (pre : z <+: d.strand) (home : d.strand <+: d.origin) (kind' : d.kind = .access b) {act : ActId}
+    {name : String} (root : b.place.root = .binding act name) : act.1 ≠ w := by
   intro eq
-  obtain ⟨V, den, facts⟩ := O.law.facts n O.next
   obtain ⟨x, look, owes, joins, ⟨yw, hw⟩, j, edge⟩ := joined O.stateU O.reach O.step he kind
-  obtain ⟨mem, pre, home, _, sep⟩ := O.earlier hd under kind'
+  have sep := separatedBelow O.inner pre O.sides.apart
   have log := logged O.base
   have longer : ¬ w <+: src.concerns := by
     intro sub
@@ -359,7 +360,7 @@ theorem noJoined (he : e ∈ stepEvents u n) (kind : e.kind = .join w) (hd : d �
     have := congrArg List.length edge
     simp at this
     omega
-  rcases side facts O.whole sep.symm mem rfl home kind' root with
+  rcases side facts keep sep.symm mem rfl home kind' root with
     ⟨d', _, ⟨y, hy, no⟩, apart, iso⟩ | ⟨v, _, _, up, _, no⟩
   · have there : Present u d' := by
       obtain ⟨y', hy', _⟩ := O.keeps.records _ _ hy
@@ -390,8 +391,8 @@ theorem noJoined (he : e ∈ stepEvents u n) (kind : e.kind = .join w) (hd : d �
           rw [nil] at same
           simp at same
         obtain ⟨y₀, hy₀, no₀⟩ := context
-        obtain ⟨y₁, hy₁, keep₁, _⟩ := O.whole.records _ _ hy₀
-        have iso₀ := startedStrandIsolated C P c env n facts.values facts.reached facts.faithful.stayLocal c₀ d b
+        obtain ⟨y₁, hy₁, keep₁, _⟩ := keep.records _ _ hy₀
+        have iso₀ := startedStrandIsolated C P c env N facts.values facts.reached facts.faithful.stayLocal c₀ d b
           act.1 act.2 name long ⟨y₁, hy₁, keep₁.member.trans no₀⟩ mem kind' root
         have low := iso₀.mp (Lineage.chain (below.pre log) pre)
         rw [eq] at low
@@ -408,6 +409,14 @@ theorem noJoined (he : e ∈ stepEvents u n) (kind : e.kind = .join w) (hd : d �
   · refine no (Lineage.chain up ?_)
     rw [eq, edge]
     exact Lineage.chain O.owner.under ⟨[j], rfl⟩
+
+/-- The member accessed no binding of a strand that the step joins. -/
+theorem noJoined (he : e ∈ stepEvents u n) (kind : e.kind = .join w) (hd : d ∈ u.trace.toList)
+    (under : z <+: d.origin) (kind' : d.kind = .access b) {act : ActId} {name : String}
+    (root : b.place.root = .binding act name) : act.1 ≠ w := by
+  obtain ⟨V, den, facts⟩ := O.law.facts n O.next
+  obtain ⟨mem, pre, home, _⟩ := O.earlier hd under kind'
+  exact O.noJoinedAt facts O.whole he kind mem pre home kind' root
 
 /-! ## Handles -/
 
