@@ -285,11 +285,11 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   inOrder := fun h ho hx => h.keep ((frameWalk c env s).inOrder h.rel ho hx) (inOrderMembers_strands _ _ _ _ _)
   create := fun h ho ok source => h.keep ((frameWalk c env s).create h.rel ho ok source)
     (by rw [setCounts_strands, create_strands ok])
-  share := fun h ok => h.keep ((frameWalk c env s).share h.rel ok) (share_strands ok)
+  share := fun h ok src => h.keep ((frameWalk c env s).share h.rel ok src) (share_strands ok)
   close := fun h ok hs hid hp fr adv hm same =>
     (h.keep (h.rel.close ok) (close_strands ok)).set ((frameWalk c env s).close h.rel ok hs hid hp fr adv hm same)
       hs hid adv
-  begin := fun h ok => h.keep ((frameWalk c env s).begin h.rel ok) (begin_strands ok)
+  begin := fun h ok src => h.keep ((frameWalk c env s).begin h.rel ok src) (begin_strands ok)
   complete := fun h ok hs hid hp fr adv hm same =>
     (h.keep (FrameStep.Rel.complete h.rel ok) (complete_strands _ ok)).set
       ((frameWalk c env s).complete h.rel ok hs hid hp fr adv hm same) hs hid adv

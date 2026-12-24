@@ -447,6 +447,7 @@ import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberPrefixInduction
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
+import Whitefoot.ConcurrencyProof.HandleLeaves
 import Whitefoot.ConcurrencyProof.HandleSources
 import Whitefoot.ConcurrencyProof.RootChanges
 import Whitefoot.ConcurrencyProof.CleanupOwned

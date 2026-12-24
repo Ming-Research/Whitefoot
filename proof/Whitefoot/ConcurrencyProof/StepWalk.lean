@@ -303,14 +303,18 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
     R a (n.setCounts o { m.counts o with creations := (m.counts o).creations + 1 })
   /-- A share. -/
   share : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {x : ObjId} {p : Place},
-    R a m → Kernel.share m y hs x p = .ok n → R a n
+    R a m → Kernel.share m y hs x p = .ok n →
+    (∃ old f rest dest next, a.strand? s = some old ∧ old.frames = f :: rest ∧
+      FromRow c f (.share x dest next)) → R a n
   /-- A close, and the record that owes what it owes. -/
   close : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {h d : Place} {pend : List Pending}
     {x st : Strand P}, R a m → Kernel.close m y hs h d = .ok (n, pend) → a.strand? s = some x →
     st.id = s → st.pending = pend → FramesFrom x (a.originOf s) (n.counts (a.originOf s)).started st.frames →
     Advances x st → st.mode = .run → st.resultRelease = x.resultRelease → R a (n.setStrand st)
   /-- The beginning of an atomic statement. -/
-  begin : ∀ {a m n : Machine P} {y : StrandId} {x : ObjId}, R a m → beginStatement m y x = .ok n → R a n
+  begin : ∀ {a m n : Machine P} {y : StrandId} {x : ObjId}, R a m → beginStatement m y x = .ok n →
+    (∃ old f rest header next, a.strand? s = some old ∧ old.frames = f :: rest ∧
+      FromRow c f (.atomicBegin x header next)) → R a n
   /-- The completion of an atomic statement, and the record that owes what it
   owes. -/
   complete : ∀ {a m n : Machine P} {y : StrandId} {os : List ObjId} {pend : List Pending}
@@ -733,7 +737,8 @@ theorem controls (w : ControlWalk c env s R) (h : R a m) (hs : a.strand? s = som
     split at ok
     · rename_i _ hsh
       cases ok
-      exact w.set (w.share h hsh) hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same)
+      exact w.set (w.share h hsh ⟨x, f, callers, _, _, hs, e, source⟩)
+        hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same)
     · cases ok
   case close =>
     split at ok
@@ -771,7 +776,7 @@ theorem controls (w : ControlWalk c env s R) (h : R a m) (hs : a.strand? s = som
     · split at ok
       · rename_i _ hb
         cases ok
-        refine w.set (w.begin h hb) hs hid owesNone (.of_eq hfr) (admitted rfl) (adv rfl) ⟨?_, ?_, ?_⟩
+        refine w.set (w.begin h hb ⟨x, f, callers, _, _, hs, e, source⟩) hs hid owesNone (.of_eq hfr) (admitted rfl) (adv rfl) ⟨?_, ?_, ?_⟩
         · intro _ _ _ _ eq
           cases eq
           exact ⟨hfr, .inr ⟨_, _, e, source⟩⟩

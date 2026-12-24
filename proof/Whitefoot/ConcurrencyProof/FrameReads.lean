@@ -1285,10 +1285,10 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   inOrder := fun h ho hx => ⟨FrameStep.Rel.inOrder ho hx _ _ _ _ h.1, Told.inOrder ho hx _ _ _ _ h.1 h.2⟩
   create := fun h ho ok from_ => ⟨(frameWalk c env s).create h.1 ho ok from_,
     (h.2.create ok).setCounts (by rw [StepWalk.create_counts ok]; exact Nat.le_succ _)⟩
-  share := fun h ok => ⟨h.1.share ok, h.2.share ok⟩
+  share := fun h ok _ => ⟨h.1.share ok, h.2.share ok⟩
   close := fun h ok hs hid hp fr av hm hr =>
     ⟨(frameWalk c env s).close h.1 ok hs hid hp fr av hm hr, (h.2.close ok).set _⟩
-  begin := fun h ok => ⟨h.1.begin ok, h.2.begin ok⟩
+  begin := fun h ok _ => ⟨h.1.begin ok, h.2.begin ok⟩
   complete := fun h ok hs hid hp fr av hm hr =>
     ⟨(frameWalk c env s).complete h.1 ok hs hid hp fr av hm hr, (h.2.complete ok).set _⟩
   reduce := fun h ok => ⟨FrameStep.Rel.reduceAll h.1 ok, Told.reduceAll h.2 ok⟩

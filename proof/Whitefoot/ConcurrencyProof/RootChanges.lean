@@ -531,10 +531,10 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId)
   create := by
     rintro a m n y hs z k w v p h _ ok ⟨_, f, _, dest, next, _, _, row⟩
     exact h.create ok (made f k w v dest next row)
-  share := fun h ok => h.keep (.share ok)
+  share := fun h ok _ => h.keep (.share ok)
   close := fun h ok _ _ owed _ _ _ _ =>
     h.keep ((Keeps.close ok).1.trans (.queued (by rw [owed]; exact (Keeps.close ok).2)))
-  begin := fun h ok => h.keep (.begin ok)
+  begin := fun h ok _ => h.keep (.begin ok)
   complete := fun h ok _ _ owed _ _ _ _ =>
     h.keep ((Keeps.complete ok).1.trans (.queued (by rw [owed]; exact (Keeps.complete ok).2)))
   reduce := fun h ok => h.keep (.reduce ok)

@@ -242,18 +242,18 @@ theorem State.write (h : State m u) (alive : HeldLive.All u) (counted : HandlesC
   cases root : p.root with
   | word | frozen => rw [root] at ord; cases ord
   | constant n =>
-    rcases issued with permit | ⟨k, q, eq, _⟩
+    rcases issued with ⟨permit, _⟩ | ⟨k, q, eq, _⟩
     · exact (permit.mutableRoot n root).elim
     · rw [root] at eq
       cases k <;> cases eq
   | binding act n =>
-    rcases issued with permit | ⟨k, q, eq, _⟩
+    rcases issued with ⟨permit, _⟩ | ⟨k, q, eq, _⟩
     · exact (loc _ _ root).trans (permit.loc _ _ root).symm
     · rw [root] at eq
       cases k <;> cases eq
   | state obj =>
     obtain ⟨r, hr, sr, owns⟩ := (h.support st mem live).2 obj (held obj root)
-    rcases issued with permit | ⟨k, q, eq, absent⟩
+    rcases issued with ⟨permit, _⟩ | ⟨k, q, eq, absent⟩
     · rcases permit.held obj root with reach | zero
       · obtain ⟨d, hd, ad, owns'⟩ := (h.support a ha active).2 obj reach
         have eq := h.exclusive r hr d hd obj owns owns'

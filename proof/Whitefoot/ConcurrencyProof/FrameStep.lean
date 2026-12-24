@@ -1393,9 +1393,9 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   inOrder := fun h ho hx => Rel.inOrder ho hx _ _ _ _ h
   create := fun h ho ok _ => (h.create ho.symm ok).setCounts ho _ (by simp [StepWalk.create_counts ok])
     (by simp [StepWalk.create_counts ok])
-  share := fun h ok => h.share ok
+  share := fun h ok _ => h.share ok
   close := fun h ok hs hid _ fr _ _ _ => (h.close ok).set hs hid fr
-  begin := fun h ok => h.begin ok
+  begin := fun h ok _ => h.begin ok
   complete := fun h ok hs hid _ fr _ _ _ => (Rel.complete h ok).set hs hid fr
   reduce := fun h ok => Rel.reduceAll h ok
   results := fun h ok => Rel.results h ok
