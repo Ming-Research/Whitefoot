@@ -119,7 +119,8 @@ theorem owed_step (reach : R.Reached m) (count : Count R (fun _ => 0) m) (live :
     (kept : ∀ o, (m₂.store.root? (.state o)).isSome = true →
       (p = .endOfLife o none ∨ ∃ w, p = .release ⟨.state o, []⟩ w) →
       (Pending.endOfLife o none ∈ qs ∨ ∃ w, Pending.release ⟨.state o, []⟩ w ∈ qs))
-    (gone : ∀ a, p = .drop a → a ∉ m₂.store.acts) (passes : Passes m m₂ lost (p :: rest) (qs ++ rest)) (back : Whole R st.id m m₂) :
+    (gone : ∀ a, p = .drop a → a ∉ m₂.store.acts)
+    (passes : StrandCount.Passes m m₂ lost (p :: rest) (qs ++ rest)) (back : Whole R st.id m m₂) :
     Count R (fun _ => 0) m₂ := by
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
   have run := due_runs reach live mem (by rw [due]; exact List.cons_ne_nil _ _)
