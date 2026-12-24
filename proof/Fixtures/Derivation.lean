@@ -274,6 +274,25 @@ def test9 : TruthDef := { tag := 1, stated := ofCmp .lt (v 0) 9 }
 -- The basis opens no definition, so the test is not redundant [DER-3].
 #guard !redundant TheoryChoice.first (computed [test9] 0)
 
+-- A combination among the facts and in what is asked is one truth value, whose
+-- variant the basis reads [DER-3]: `band(bor(x <= 10, y <= 11), z <= 12)` and
+-- `bxor(x <= 10, y <= 11)` are each decided by themselves. The members of a
+-- combination say nothing of it to the basis, which opens no definition: from
+-- `x <= 10` and `z <= 12` the derivation proves the first and the basis does
+-- not decide it, nor does `bxor` of `x <= 10` and `y <= 12` decide the second.
+def eitherAnd : Lit := .band (.bor (ofCmp .le (v 0) 10) (ofCmp .le (v 1) 11)) (ofCmp .le (v 2) 12)
+
+def oddOf (bound : Affine) : Lit := .bxor (ofCmp .le (v 0) 10) (ofCmp .le (v 1) bound)
+
+def asked (facts : List Lit) (goal : Lit) : Problem :=
+  { facts := facts.map (fun l => ([], l)), goal := .rel goal, next := 3 }
+
+#guard redundant TheoryChoice.first (asked [eitherAnd] eitherAnd)
+#guard redundant TheoryChoice.first (asked [oddOf 11] (oddOf 11))
+#guard outcome (asked [ofCmp .le (v 0) 10, ofCmp .le (v 2) 12] eitherAnd) == some .proved
+#guard !redundant TheoryChoice.first (asked [ofCmp .le (v 0) 10, ofCmp .le (v 2) 12] eitherAnd)
+#guard !redundant TheoryChoice.first (asked [oddOf 12] (oddOf 11))
+
 -- `let low = x < 9_u64; let high = x >= least;` and the obligation
 -- `bxor(low, high)`, with no fact about `x`: with `least` 9 each case of
 -- `low` proves it with one case of `high`, and with `least` 8 both hold at
@@ -671,6 +690,7 @@ def problems : List (String × Problem) :=
    ("gapThree", gapThree), ("exclCount", exclCount), ("range2", range2), ("rows216", rows216),
    ("writeUnder k < l", writeUnder (ofCmp .lt (v 2) (v 3))),
    ("writeUnder k <= l", writeUnder (ofCmp .le (v 2) (v 3))), ("msr3", msr3), ("op5", op5),
+   ("eitherAnd", asked [eitherAnd] eitherAnd), ("oddOf", asked [oddOf 11] (oddOf 11)),
    ("fn8", fn8), ("sharePos", sharePos), ("shareNeg", shareNeg), ("innerRange", innerRange),
    ("manyAtoms", manyAtoms), ("manyInstances", manyInstances), ("bothCeilings", bothCeilings),
    ("joined", joined []), ("nearByDef", nearByDef), ("nearOrder", nearOrder), ("famCond", famCond),

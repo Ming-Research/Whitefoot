@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::fmt::Write as _;
 
 use super::*;
-use crate::semantic::kernel::derive::Judgment;
+use crate::semantic::kernel::derive::{Judgment, basis_with};
 
 /// Runs `run` at `close` with the values x and y, no fact added.
 pub(super) fn with_values(run: impl Fn(&mut State<'_>, Point, ValueId, ValueId)) {
@@ -86,6 +86,32 @@ fn calls_over_groups(groups: usize) -> (usize, usize) {
         found.set((same.work.theory.calls, more.work.theory.calls));
     });
     found.get()
+}
+
+/// [DER-3] a combination in the facts and in what is asked is one truth
+/// value, whose variant the basis reads, so each is decided by itself. Its
+/// members say nothing of it to the basis, which opens no definition, though
+/// the derivation proves it from them.
+#[test]
+fn the_basis_reads_a_combination_as_one_truth_value() {
+    with_values(|state, point, x, y| {
+        let mut both = Sum::term(x);
+        both.add_term(y, &Num::from(1_i128));
+        let last = at_most(&both, &constant(12));
+        let either = |bound| Relation::Or(vec![within(x, 10), within(y, bound)]);
+        let whole = Relation::And(vec![either(11), last.clone()]);
+        let odd = |bound| Relation::xor(within(x, 10), within(y, bound));
+        let mut decided = |facts: &[Relation<ValueId>], asked: &Relation<ValueId>| {
+            let facts = facts.iter().cloned().map(Fact::Relation).collect::<Vec<_>>();
+            basis_with(state, point, &facts, Some(asked)).expect("a basis").0
+        };
+        assert!(decided(std::slice::from_ref(&whole), &whole));
+        assert!(decided(&[odd(11)], &odd(11)));
+        assert!(!decided(&[odd(12)], &odd(11)));
+        let members = [within(x, 10), last];
+        assert!(!decided(&members, &whole));
+        assert_eq!(judged(state, point, &members, &whole).outcome, Outcome::Proved);
+    });
 }
 
 /// [DER-1] step 2: an exclusive or in two associations is one value, by the

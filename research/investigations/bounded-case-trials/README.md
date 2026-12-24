@@ -167,6 +167,27 @@ one theory step finds. It moves no work bound, since each case is asked once in
 each round of settling, and it takes three thousand problems from level 1 to
 level 0.
 
+## What the basis reads of a combination
+
+DER-3's basis opens no definition, and reads a combination as the variant of
+its one truth value. That changed two answers from main (NOTE_RUN), of
+targets that nest a combination:
+
+| Facts | Asked | Main | Built |
+| --- | --- | --- | --- |
+| `band(bor(a, b), c)` | the same | not decided | decided |
+| `bxor(a, b)` | the same | not decided | decided |
+| `a`, `c` | `band(bor(a, b), c)` | decided | not decided |
+
+Main multiplied the target's negation out into all its ways to hold, so it read
+the members, and left out every fact with more than one way to hold. The
+members of a truth value are its definition, so the basis now says nothing from
+them. A certificate or a branch condition that asks for a nested combination
+the facts state is therefore redundant now, and one that only its members
+decide no longer is; the derivation proves both. A disjunction asked at the top
+is decided by neither from the same fact, on main or as built, since its
+negation is its members' negations.
+
 ## What answers sooner, checked against what it leaves out
 
 Following one branch down first, leaving out an item one of whose cases holds,

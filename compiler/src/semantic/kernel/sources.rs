@@ -1073,7 +1073,7 @@ impl<'c> Walk<'c> {
         derivation: &mut dyn Derivation,
         point: Point,
     ) -> Result<bool, StateFailure> {
-        derivation.contradictory_with_no_split(state, point)
+        derivation.contradictory_with_no_case(state, point)
     }
 
     /// The result facts of one operation row, published where its domain is

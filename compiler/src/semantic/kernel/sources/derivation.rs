@@ -1,6 +1,6 @@
 //! What the fact sources ask of the one derivation (C3) [DER-1]: the
 //! interval of a value [OP-18], the outcome of a goal with what remains of
-//! it, whether a point's facts are contradictory with no split, which an
+//! it, whether a point's facts are contradictory with no case tried, which an
 //! operation row asks before it publishes [OP-17], and whether a point's
 //! state is contradictory [STATE-1].
 //!
@@ -74,7 +74,7 @@ pub(crate) trait Derivation {
     /// Whether the facts at `point` are contradictory by the theory step
     /// with no case tried [OP-18], where an operation row publishes
     /// nothing [OP-17].
-    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
+    fn contradictory_with_no_case(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
 
     /// Whether the basis at `point` decides `relation` [DER-3], which makes
     /// a certificate written for it redundant [PRF-1].
@@ -420,8 +420,8 @@ impl Derivation for One {
         self.judge_as(state, point, goal, relation, &folded)
     }
 
-    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
-        let (contradictory, theory) = derive::contradictory_with_no_split(state, point)?;
+    fn contradictory_with_no_case(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        let (contradictory, theory) = derive::contradictory_with_no_case(state, point)?;
         self.work = derive::add(self.work, Work { theory, ..Work::default() });
         Ok(contradictory)
     }
@@ -463,7 +463,7 @@ impl Derivation for TypeRanges {
         Ok(Some(Judged::whole(self.outcome.clone(), goal)))
     }
 
-    fn contradictory_with_no_split(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+    fn contradictory_with_no_case(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
         Ok(false)
     }
 

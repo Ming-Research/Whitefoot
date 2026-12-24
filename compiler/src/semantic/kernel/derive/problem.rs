@@ -8,7 +8,7 @@
 //! where the join's selector is one of the arms that have it; a joined value
 //! is the join's choice, one case per arm and one where the join was
 //! bypassed; a value defined by cases over where its read meets a write is
-//! a choice split by cases. A read of a version along a path with integer
+//! a choice whose cases are tried. A read of a version along a path with integer
 //! subscripts is a read atom, so reads whose subscripts the equalities make
 //! equal are one value.
 
@@ -87,7 +87,7 @@ pub(crate) fn range_of(state: &State<'_>, value: ValueId) -> Option<(Num, Num)> 
 }
 
 /// Adds alternatives that hold to a problem: one alternative as literals
-/// given, none as a contradiction, and several as a choice split by cases.
+/// given, none as a contradiction, and several as a choice whose cases are tried.
 pub(crate) fn hold(problem: &mut Problem, alternatives: Vec<Vec<Literal>>, reaches: bool) {
     match alternatives.len() {
         0 => problem.given.push(Given {
@@ -286,7 +286,7 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// This problem with the definitions of computed truth values left out,
     /// for a question read with no case [OP-18]: a definition no fact
-    /// decides is a choice, which such a question never splits.
+    /// decides is a choice, whose cases such a question never tries.
     pub(crate) fn with_no_truths(mut self) -> Self {
         self.truths = false;
         self.states_parity = false;

@@ -12,10 +12,9 @@ three truth values leave, so each keeps the invariant `OK`: every named
 value says whether its combination holds, every definition has a case that
 holds, and every parity holds.
 
-The second half relates a relation's row with its combinations named to the
-row with them left out (`plain_row`), and shows that every disjunction named
-stays opened by its members (`AnyDef`), which the proof of
-`DerBasisWithinDerivation` reads.
+The second half shows that every disjunction named stays opened by its
+members (`AnyDef`), and that the last relation of a conjunction is named after
+the others (`conj_snoc`), which the proof of `DerBasisWithinDerivation` reads.
 -/
 
 namespace Kernel.Der.NamesProof
@@ -620,17 +619,6 @@ theorem oneOf_some {α : Type} [BEq α] [LawfulBEq α] {ms : List α} {l : α} (
     · rw [ite_eq_right hr] at h'
       cases h'
 
-theorem oneOf_of {α : Type} [BEq α] [LawfulBEq α] {ms : List α} {l : α} (hl : l ∈ ms)
-    (h : ∀ m ∈ ms, m = l) : oneOf ms = some l := by
-  cases ms with
-  | nil => exact absurd hl List.not_mem_nil
-  | cons x rest =>
-    have hx : x = l := h x List.mem_cons_self
-    subst hx
-    have hr : rest.all (· == x) = true :=
-      List.all_eq_true.2 (fun m hm => beq_iff_eq.2 (h m (List.mem_cons_of_mem _ hm)))
-    simp [oneOf, hr]
-
 theorem single_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) {n : Names} {J : Interp} (h : OK I n0 n J)
     {X : Prop} {dis : Bool} {ms : List Lit} (hr : Row X J n.next (dis, ms)) :
     Out I n0 n J (n.single T dis ms) (fun J' N l => Low N l ∧ (l.holds J' ↔ X)) := by
@@ -1185,243 +1173,15 @@ theorem any_opened (T : List Atom) {n : Names} (h : AnyDef n) (ms : List Lit) :
     exact ⟨ms, fun _ hm => hm,
       List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_singleton.2 rfl))⟩
 
-/-- Each relation of a conjunction gives it the members of its own row, named
-from some point on. -/
-theorem conj_mem (T : List Atom) : ∀ {ls : List Lit} {l : Lit}, l ∈ ls → ∀ {n : Names}, AnyDef n →
-    ∃ n1, AnyDef n1 ∧
-      (∀ m ∈ (Names.absorb T false (Names.row T l true n1)).1, m ∈ (Names.conj T ls n).1) ∧
-      ∀ d ∈ (Names.absorb T false (Names.row T l true n1)).2.defs, d ∈ (Names.conj T ls n).2.defs
-  | x :: ls, l, hl, n, h => by
-    rcases List.mem_cons.1 hl with rfl | hl
-    · exact ⟨n, h, fun m hm => List.mem_append_left _ hm, (conj_keeps T ls _).2⟩
-    · obtain ⟨n1, h1, h2, h3⟩ := conj_mem T hl
-        (((row_keeps T x true n).trans (absorb_keeps T false _)).1 h)
-      exact ⟨n1, h1, fun m hm => List.mem_append_right _ (h2 m hm), h3⟩
-
-/-! ## The row with its combinations left out -/
-
-/-- Each member left in is the literal at its place, and one left out may be
-any. -/
-inductive Fit : List (Option Lit) → List Lit → Prop where
-  | nil : Fit [] []
-  | cons {o : Option Lit} {l : Lit} {os : List (Option Lit)} {ls : List Lit}
-      (h : ∀ m, o = some m → m = l) (t : Fit os ls) : Fit (o :: os) (l :: ls)
-
-theorem Fit.append {os os' : List (Option Lit)} {ls ls' : List Lit} (h : Fit os ls)
-    (h' : Fit os' ls') : Fit (os ++ os') (ls ++ ls') := by
-  induction h with
-  | nil => exact h'
-  | cons h _ ih => exact .cons h ih
-
-theorem Fit.left {os : List (Option Lit)} {ls : List Lit} (h : Fit os ls) :
-    ∀ m, some m ∈ os → m ∈ ls := by
-  induction h with
-  | nil => exact fun m hm => absurd hm List.not_mem_nil
-  | cons h _ ih =>
-    intro m hm
-    rcases List.mem_cons.1 hm with h1 | h1
-    · rw [h m h1.symm]
-      exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ih m h1)
-
-theorem Fit.right {os : List (Option Lit)} {ls : List Lit} (h : Fit os ls) :
-    ∀ l ∈ ls, none ∈ os ∨ some l ∈ os := by
-  induction h with
-  | nil => exact fun m hm => absurd hm List.not_mem_nil
-  | @cons o x _ _ h _ ih =>
-    intro l hl
-    rcases List.mem_cons.1 hl with h1 | h1
-    · subst h1
-      cases o with
-      | none => exact Or.inl List.mem_cons_self
-      | some m =>
-        rw [h m rfl]
-        exact Or.inr List.mem_cons_self
-    · rcases ih l h1 with h2 | h2
-      · exact Or.inl (List.mem_cons_of_mem _ h2)
-      · exact Or.inr (List.mem_cons_of_mem _ h2)
-
-theorem Fit.any (l : Lit) : Fit [none] [l] := .cons (fun _ h => by cases h) .nil
-
-theorem single_one (T : List Atom) (n : Names) (dis : Bool) {ms : List Lit} {l : Lit}
-    (h : oneOf ms = some l) : (n.single T dis ms).1 = l := by
-  unfold Names.single
-  rw [h]
-
-theorem absorb_fit (T : List Atom) (dis : Bool) {q : Bool × List (Option Lit)}
-    {r : (Bool × List Lit) × Names} (hk : q.1 = r.1.1) (h : Fit q.2 r.1.2) :
-    Fit (plainAbsorb dis q) (Names.absorb T dis r).1 := by
-  obtain ⟨k', os⟩ := q
-  obtain ⟨⟨k, ls⟩, n⟩ := r
-  dsimp only at hk h
-  subst hk
-  unfold plainAbsorb Names.absorb
-  by_cases hd : k' = dis
-  · simp only [hd, ite_true]
-    exact h
-  · simp only [hd, ite_false]
-    cases ho : oneOf os with
-    | none => exact Fit.any _
-    | some o =>
-      cases o with
-      | none => exact Fit.any _
-      | some m =>
-        obtain ⟨h1, h2⟩ := oneOf_some ho
-        have h3 : oneOf ls = some m := by
-          refine oneOf_of (h.left m h1) (fun l hl => ?_)
-          rcases h.right l hl with h4 | h4
-          · cases h2 _ h4
-          · cases h2 _ h4
-            rfl
-        exact .cons (fun x hx => by rw [single_one T n k' h3]; cases hx; rfl) .nil
-
-theorem plain_row (T : List Atom) (l : Lit) : ∀ pol n,
-    (plainRow T l pol).1 = (Names.row T l pol n).1.1 ∧
-      Fit (plainRow T l pol).2 (Names.row T l pol n).1.2 := by
-  induction l with
-  | band a b iha ihb =>
-    exact fun pol n => ⟨rfl, Fit.append (absorb_fit T (!pol) (iha pol n).1 (iha pol n).2)
-      (absorb_fit T (!pol) (ihb pol _).1 (ihb pol _).2)⟩
-  | bor a b iha ihb =>
-    exact fun pol n => ⟨rfl, Fit.append (absorb_fit T pol (iha pol n).1 (iha pol n).2)
-      (absorb_fit T pol (ihb pol _).1 (ihb pol _).2)⟩
-  | bxor a b _ _ => exact fun pol n => ⟨rfl, Fit.any _⟩
-  | bnot a iha => exact fun pol n => iha (!pol) n
-  | _ => exact fun pol n => ⟨rfl, .cons (fun m hm => by cases hm; rfl) .nil⟩
-
-/-! ## What a row with its combinations left out says -/
-
-/-- A member left out says nothing. -/
-def optHolds (J : Interp) : Option Lit → Prop
-  | some l => l.holds J
-  | none => True
-
-/-- Some member, or all, may hold. -/
-abbrev May (J : Interp) (r : Bool × List (Option Lit)) : Prop :=
-  (r.1 = true → ∃ o ∈ r.2, optHolds J o) ∧ (r.1 = false → ∀ o ∈ r.2, optHolds J o)
-
-theorem may_absorb {J : Interp} {r : Bool × List (Option Lit)} (h : May J r) (dis : Bool) :
-    May J (dis, plainAbsorb dis r) := by
-  obtain ⟨k, os⟩ := r
-  unfold plainAbsorb
-  by_cases hd : k = dis
-  · simp only [hd, ite_true]
-    subst hd
-    exact h
-  · simp only [hd, ite_false]
-    have hone : ∀ o, optHolds J o → May J (dis, [o]) := fun o ho =>
-      ⟨fun _ => ⟨o, List.mem_singleton.2 rfl, ho⟩, fun _ x hx => by rw [List.mem_singleton.1 hx]; exact ho⟩
-    cases ho : oneOf os with
-    | none => exact hone none trivial
-    | some o =>
-      obtain ⟨h1, h2⟩ := oneOf_some ho
-      refine hone o ?_
-      cases k with
-      | true =>
-        obtain ⟨x, hx, hh⟩ := h.1 rfl
-        rw [← h2 x hx]
-        exact hh
-      | false => exact h.2 rfl o h1
-
-/-- Where a relation, or its negation, holds, so do its members left in. -/
-theorem plain_row_may {T : List Atom} {J : Interp} (hT : ∀ a ∈ T, TV J a) (l : Lit) :
-    ∀ pol, At pol (l.holds J) → May J (plainRow T l pol) := by
-  have hatom : ∀ (l : Lit) (pol : Bool), At pol (l.holds J) →
-      May J (false, [some (asTruth (fun a => T.contains a) (if pol = true then l else l.neg))]) := by
-    intro l pol h
-    refine ⟨fun hk => (by cases hk), fun _ o ho => ?_⟩
-    rw [List.mem_singleton.1 ho]
-    refine (asTruth_holds (fun a ha => hT a (List.contains_iff_mem.1 ha)) _).2 ?_
-    cases pol
-    · exact (Lit.holds_neg J l).2 h
-    · exact h
-  have happ : ∀ {os os' : List (Option Lit)}, May J (true, os) ∨ May J (true, os') → May J (true, os ++ os') := by
-    intro os os' h
-    refine ⟨fun _ => ?_, fun hk => (by cases hk)⟩
-    rcases h with h | h
-    · obtain ⟨o, h1, h2⟩ := h.1 rfl
-      exact ⟨o, List.mem_append_left _ h1, h2⟩
-    · obtain ⟨o, h1, h2⟩ := h.1 rfl
-      exact ⟨o, List.mem_append_right _ h1, h2⟩
-  have hall : ∀ {os os' : List (Option Lit)}, May J (false, os) → May J (false, os') → May J (false, os ++ os') := by
-    intro os os' h h'
-    refine ⟨fun hk => (by cases hk), fun _ o ho => ?_⟩
-    rcases List.mem_append.1 ho with h1 | h1
-    · exact h.2 rfl o h1
-    · exact h'.2 rfl o h1
-  induction l with
-  | band a b iha ihb =>
-    intro pol h
-    cases pol with
-    | true => exact hall (may_absorb (iha true h.1) false) (may_absorb (ihb true h.2) false)
-    | false =>
-      have h' : ¬ (a.holds J ∧ b.holds J) := h
-      by_cases ha : a.holds J
-      · exact happ (Or.inr (may_absorb (ihb false (fun hb => h' ⟨ha, hb⟩)) true))
-      · exact happ (Or.inl (may_absorb (iha false ha) true))
-  | bor a b iha ihb =>
-    intro pol h
-    cases pol with
-    | true =>
-      rcases (show a.holds J ∨ b.holds J from h) with h1 | h1
-      · exact happ (Or.inl (may_absorb (iha true h1) true))
-      · exact happ (Or.inr (may_absorb (ihb true h1) true))
-    | false =>
-      have h' : ¬ (a.holds J ∨ b.holds J) := h
-      exact hall (may_absorb (iha false (fun ha => h' (Or.inl ha))) false)
-        (may_absorb (ihb false (fun hb => h' (Or.inr hb))) false)
-  | bxor a b _ _ =>
-    intro pol _
-    refine ⟨fun hk => (by cases hk), fun _ o ho => ?_⟩
-    rw [List.mem_singleton.1 ho]
-    trivial
-  | bnot a iha =>
-    intro pol h
-    cases pol with
-    | true => exact iha false h
-    | false => exact iha true (Classical.not_not.1 h)
-  | le e => exact hatom _
-  | eq e => exact hatom _
-  | ne e => exact hatom _
-  | excl e s => exact hatom _
-  | inSet e s => exact hatom _
-  | dom p c b => exact hatom _
-  | same v p v' p' b => exact hatom _
-
-theorem plainLits_holds {T : List Atom} {J : Interp} (hT : ∀ a ∈ T, TV J a) {l : Lit} (h : l.holds J) :
-    ∀ m ∈ plainLits T l, m.holds J := by
-  intro m hm
-  unfold plainLits at hm
-  obtain ⟨o, ho, he⟩ := List.mem_filterMap.1 hm
-  have h1 := (may_absorb (plain_row_may hT l true h) false).2 rfl o ho
-  rw [show o = some m from he] at h1
-  exact h1
-
-theorem plainWays_cover {T : List Atom} {J : Interp} (hT : ∀ a ∈ T, TV J a) {l : Lit} (h : l.holds J) :
-    ∃ w ∈ plainWays T l, ∀ m ∈ w, m.holds J := by
-  have h1 := plain_row_may hT l true h
-  unfold plainWays
-  generalize plainRow T l true = r at h1
-  obtain ⟨k, os⟩ := r
-  have hside : ∀ o, optHolds J o → ∃ w ∈ plainSides o, ∀ m ∈ w, m.holds J := by
-    intro o ho
-    cases o with
-    | none => exact ⟨[], List.mem_singleton.2 rfl, fun _ h => absurd h List.not_mem_nil⟩
-    | some x => exact sides_cover ho
-  have hnil : ∃ w ∈ ([[]] : List (List Lit)), ∀ m ∈ w, m.holds J :=
-    ⟨[], List.mem_singleton.2 rfl, fun _ h => absurd h List.not_mem_nil⟩
-  cases k with
-  | true =>
-    obtain ⟨o, ho, hh⟩ := h1.1 rfl
-    obtain ⟨w, hw, hwh⟩ := hside o hh
-    exact ⟨w, List.mem_flatMap.2 ⟨o, ho, hw⟩, hwh⟩
-  | false =>
-    rcases os with _ | ⟨o, _ | ⟨o', os⟩⟩
-    · exact hnil
-    · cases o with
-      | none => exact hnil
-      | some x => exact sides_cover (h1.2 rfl (some x) List.mem_cons_self)
-    · cases o <;> exact hnil
+/-- The last relation of a conjunction gives it its own row, named after the
+others' rows. -/
+theorem conj_snoc (T : List Atom) (l : Lit) : ∀ (ls : List Lit) (n : Names),
+    Names.conj T (ls ++ [l]) n =
+      ((Names.conj T ls n).1 ++
+          (Names.absorb T false (Names.row T l true (Names.conj T ls n).2)).1,
+        (Names.absorb T false (Names.row T l true (Names.conj T ls n).2)).2)
+  | [], n => by simp [Names.conj]
+  | x :: ls, n => by simp [Names.conj, conj_snoc T l ls]
 
 end Kernel.Der.NamesProof
 

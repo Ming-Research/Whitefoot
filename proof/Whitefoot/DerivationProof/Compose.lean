@@ -23,8 +23,9 @@ problem and its obligation's use true makes the completed problem true, and
 the decision, the theory step being sound, refutes no such problem
 (`not_refuted`). `derive` gives proved only where the problem with the
 obligation's negation is refuted, and refuted only where the problem with the
-obligation is, and `contradictoryState` is that of the problem with
-neither.
+obligation is, `contradictoryState` is that of the problem with neither, and a
+problem the basis decides is refuted with the obligation's negation, whatever
+its size (`refuted_of_basis`).
 -/
 
 namespace Kernel.Der.ComposeProof
@@ -134,37 +135,10 @@ the state true. -/
 theorem derBasisSound : DerBasisSound := by
   intro ch p hW hb I hM
   refine Classical.byContradiction fun hg => ?_
-  obtain ⟨J, hG, _, hA⟩ := Elaborate.complete_ext (u := .negated) hW hM hg
-  obtain ⟨⟨rs, hrs⟩, hlits, hbounds⟩ := Decide.complete_grows p .negated
-  obtain ⟨hreads, hl, _⟩ := hG.holds
-  have hT : ∀ a ∈ truthTags p.ranges, NamesProof.TV J a := by
-    intro a ha
-    show J.val a = 0 ∨ J.val a = 1
-    rw [hA.val a (Elaborate.ranges_lt hW (NamesProof.mem_truthTags ha))]
-    exact NamesProof.truthTags_tv hM ha
-  have hlit : ∀ l ∈ (St.init p .negated).1.lits, l.holds J := fun l hlm =>
-    hl l (List.mem_append_left _ (by rw [hlits]; exact hlm))
-  have hbd : ∀ l ∈ (St.init p .negated).1.bounds, l.holds J := fun l hlm =>
-    hl l (List.mem_append_right _ (by rw [hbounds]; exact hlm))
-  have hway : ∃ w ∈ goalWays (truthTags p.ranges) p.goal, ∀ m ∈ w, m.holds J := by
-    cases hgo : p.goal with
-    | clause sc => exact ⟨[], List.mem_singleton.2 rfl, fun _ h => absurd h List.not_mem_nil⟩
-    | rel g =>
-      refine NamesProof.plainWays_cover hT (hlit g.neg ?_)
-      unfold St.init
-      rw [hgo]
-      exact List.mem_append_right _ (List.mem_singleton.2 rfl)
-  obtain ⟨w, hw, hwh⟩ := hway
-  have hb' := List.all_eq_true.1 hb w hw
-  refine derTheorySound ch _ _ J hb' ?_ ?_
-  · intro r hr
-    exact hreads r (by rw [hrs]; exact List.mem_append_left _ hr)
-  · intro l hlm
-    rcases List.mem_append.1 hlm with h | h
-    · exact hbd l h
-    · rcases List.mem_append.1 h with h | h
-      · obtain ⟨x, hx, hm⟩ := List.mem_flatMap.1 h
-        exact NamesProof.plainLits_holds hT (hlit x hx) l hm
-      · exact hwh l h
+  have h1 := not_refuted derTheorySound .negated hW hM hg ⟨ch, fun _ => 0⟩
+  have h2 := Decide.refuted_of_basis derSolveExact derContradictionMonotone
+    derTheorySetMonotone ⟨ch, fun _ => 0⟩ p hb
+  rw [h1] at h2
+  cases h2
 
 end Kernel

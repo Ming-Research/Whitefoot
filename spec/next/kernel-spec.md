@@ -2072,7 +2072,7 @@ Rejection: none.
 - An outcome over a ceiling is not proved: a required obligation over a ceiling rejects under its own rule with the disposition over a ceiling [DIAG-1], a separation certificate over a ceiling fails [PAR-3], and a permission over a ceiling is not granted [PAR-1].
 Rejection: none.
 
-[DER-3] The basis of a relation at a point decides it when the theory step of the one derivation [DER-1] finds each way that the relation's negation holds contradictory with the facts of the state at the point and the ranges of the types of the values they name, the ways being the members of a disjunction, < and > for a disequality, and any other relation's one, with no instance formed, no definition opened, no join probed and no case tried.
+[DER-3] The basis of a relation at a point decides it when the theory step of the one derivation [DER-1] finds each way that the relation's negation holds contradictory with the facts of the state at the point and the ranges of the types of the values they name, the ways being the members of a disjunction, < and > for a disequality, and any other relation's one, with no instance formed, no definition opened, no join probed and no case tried. In the facts and in the ways alike, each combination that is a truth value of the problem [DER-1] is read as the variant its truth value holds, and nothing is read of its members.
 A branch condition is redundant by its basis [OP-5], and so is a certificate [PRF-1], so a derivation made stronger decides no further redundancy.
 Rejection: none.
 

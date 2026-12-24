@@ -368,20 +368,33 @@ def deriveCanon (p : Problem) : Outcome := derive Strategy.canon p
 
 /-! ## DER-3: the basis -/
 
-/-- The ways the obligation's negation holds that the basis tries. -/
-def goalWays (T : List Atom) : Goal → List (List Lit)
-  | .rel l => plainWays T l.neg
-  | .clause _ => [[]]
+/-- The ways a relation holds, from its row: the members of a disjunction,
+`<` and `>` for a disequality, and any other relation's one. -/
+def rowWays : Bool × List Lit → List (List Lit)
+  | (true, ms) => ms.flatMap sides
+  | (false, ms) => match oneOf ms with
+    | some l => sides l
+    | none => [ms]
 
--- spec DER-3 a5873759831319b1
+-- spec DER-3 e1badc2f61eb38a9
 /-- The basis decides an obligation when the theory step finds each way its
 negation holds contradictory with the facts of the state that hold with no
 condition, the join bounds and the type ranges: no instance formed, no
-definition opened, no join probed and no case tried. -/
+definition opened, no join probed and no case tried. A combination of the
+facts or of the negation is the variant its truth value holds; the truth
+values are numbered from the completed problem's first unused atom, as the
+derivation numbers them, and their definitions and parities are left out. A
+range clause's negation is read as the literals the problem holds for it. -/
 def basis (ch : TheoryChoice) (p : Problem) : Bool :=
   let st := (St.init p .negated).1
-  let known := st.lits.flatMap (plainLits (truthTags p.ranges))
-  (goalWays (truthTags p.ranges) p.goal).all (fun w => theory ch st.reads (st.bounds ++ (known ++ w)))
+  let T := truthTags p.ranges
+  let start : Names := ⟨(complete p .negated).1.next, [], [], []⟩
+  match p.goal with
+  | .rel g =>
+    let known := Names.conj T (St.init p .absent).1.lits start
+    (rowWays (Names.row T g.neg true known.2).1).all
+      (fun w => theory ch st.reads (st.bounds ++ (known.1 ++ w)))
+  | .clause _ => theory ch st.reads (st.bounds ++ (Names.conj T st.lits start).1)
 
 -- spec DER-3 f4c8c5a8315dfd13
 /-- A branch condition [OP-5] and a certificate [PRF-1] are redundant when

@@ -243,40 +243,4 @@ def St.name (T : List Atom) (st : St) : St :=
     next := e.2.next, lits := a.1 ++ e.2.lits, facts := b.1, insts := c.1,
     defs := d.1 ++ e.2.defs, choices := e.1 }
 
-/-! ## A relation with no truth value named -/
-
-/-- The members of a nested row in a row of the kind `dis`, as
-`Names.absorb`: a nested combination that would be a truth value is `none`. -/
-def plainAbsorb (dis : Bool) (r : Bool × List (Option Lit)) : List (Option Lit) :=
-  if r.1 = dis then r.2 else match oneOf r.2 with
-    | some m => [m]
-    | none => [none]
-
-/-- `Names.row` with no truth value named. -/
-def plainRow (T : List Atom) : Lit → Bool → Bool × List (Option Lit)
-  | .band a b, pol =>
-    (!pol, plainAbsorb (!pol) (plainRow T a pol) ++ plainAbsorb (!pol) (plainRow T b pol))
-  | .bor a b, pol => (pol, plainAbsorb pol (plainRow T a pol) ++ plainAbsorb pol (plainRow T b pol))
-  | .bxor _ _, _ => (false, [none])
-  | .bnot a, pol => plainRow T a (!pol)
-  | l, pol => (false, [some (asTruth (fun a => T.contains a) (if pol then l else l.neg))])
-
-/-- The literals a relation holds with, its nested combinations left out. -/
-def plainLits (T : List Atom) (l : Lit) : List Lit := (plainAbsorb false (plainRow T l true)).filterMap id
-
-/-- The ways a member holds: a combination left out holds with nothing
-known. -/
-def plainSides : Option Lit → List (List Lit)
-  | some l => sides l
-  | none => [[]]
-
-/-- The ways a relation holds: the members of a disjunction, `<` and `>` for
-a disequality, and any other relation's one, whose literals `plainLits`
-gives. -/
-def plainWays (T : List Atom) (l : Lit) : List (List Lit) :=
-  match plainRow T l true with
-  | (true, ms) => ms.flatMap plainSides
-  | (false, [some l]) => sides l
-  | (false, _) => [[]]
-
 end Kernel.Der

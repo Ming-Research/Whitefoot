@@ -814,7 +814,7 @@ pub(crate) fn interval(
 /// step with no case tried [OP-18], over the problem an interval is read
 /// from, with the theory step's work: where they are, no interval is read
 /// and an operation row publishes nothing [OP-17].
-pub(crate) fn contradictory_with_no_split(state: &mut State<'_>, point: Point) -> Result<(bool, TheoryWork), StateFailure> {
+pub(crate) fn contradictory_with_no_case(state: &mut State<'_>, point: Point) -> Result<(bool, TheoryWork), StateFailure> {
     let mut former = at_point(state, point)?.0.with_no_truths();
     former.open()?;
     let units = units(&former.problem);
