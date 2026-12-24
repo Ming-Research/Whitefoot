@@ -7,14 +7,18 @@ use super::{concrete, grants, kind, only_loop, report};
 #[test]
 fn a_segment_reference_reads_the_length_it_captures() {
     let functions = concrete(FUNCTIONS);
-    for (name, first, second, granted) in [
+    let pairs = [
         ("replaced_before_all", "swap(first: &s, second: &t)", "let run = &s.inner.all", false),
         ("replaced_after_one", "let run = &s.inner[0_u64]", "swap(first: &s, second: &t)", false),
         ("written_before_all", "fill(item: 4_u64", "let run = &s.inner.all", true),
         ("written_before_another", "fill(item: 4_u64", "let run = &s.inner[1_u64]", true),
-    ] {
-        assert_eq!(grants(&functions, name, first, second), granted, "{name}: {}", report(&functions, name));
-    }
+    ];
+    let wrong = pairs
+        .into_iter()
+        .filter(|(name, first, second, granted)| grants(&functions, name, first, second) != *granted)
+        .map(|(name, ..)| format!("{name}: {}", report(&functions, name)))
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// [PAR-2] iteration i reads the length of segment i alone.

@@ -87,12 +87,12 @@ fn permitted(function: &str, call: &str, after: bool) -> bool {
 
 #[test]
 fn a_segment_reference_is_ordered_with_what_replaces_the_whole() {
-    assert!(!permitted("replaced_before_all", "swap", true));
-    assert!(!permitted("replaced_after_one", "swap", false));
+    let granted = [("replaced_before_all", true), ("replaced_after_one", false)].map(|(name, after)| (name, permitted(name, "swap", after)));
+    assert_eq!(granted, [("replaced_before_all", false), ("replaced_after_one", false)]);
 }
 
 #[test]
 fn a_segment_reference_is_apart_from_a_write_of_another_segment() {
-    assert!(permitted("written_before_all", "fill", true));
-    assert!(permitted("written_before_another", "fill", true));
+    let granted = ["written_before_all", "written_before_another"].map(|name| (name, permitted(name, "fill", true)));
+    assert_eq!(granted, [("written_before_all", true), ("written_before_another", true)]);
 }
