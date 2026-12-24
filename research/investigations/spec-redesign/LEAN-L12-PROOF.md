@@ -2667,7 +2667,7 @@ and `ReachableWellFormed`.
 | `SerialPending` | A release, an end of life and the drop of a replaced activation match the same step below. |
 | `SerialLaunch` | The step that reaches an overlap site matches the one below, which at a differing site pushes the members' frames. |
 | `SerialJoin` | Split by whether the same strand waits at a join below. It does not: a join whose joined strands all completed, none included (`Machine.JoinReady`), is defined and not late, and the machine below stays related without a step. It does: the same strand joins below too. |
-| `SerialOthers` | The host's steps, the resumption of a waiting host call and the rows that start or join contexts match one step below. |
+| `SerialOthers` (proved, `serialOthers`) | The host's steps, the resumption of a waiting host call and the rows that start or join contexts match one step below. The strand is a context, which is outside every open site (`context_outside`), so `OutsideStepLowers` gives the step; the host's termination, which may come while the root waits at an open site's join, is matched by itself (`terminate_lowers`). |
 | `SerialBack` | Taking the six others: a step below is matched by steps above; a final below whose members returned leads to a final above with the same store; and where nothing serial is left above, nothing is below, and the states no strand holds, and at a settled machine the stores, agree. |
 
 **What the seven share.** `SerialShared.lean` states it, and
