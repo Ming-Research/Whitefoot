@@ -1,5 +1,6 @@
 import Whitefoot.SafetyPremises
 import Whitefoot.StateCallsAgree
+import Whitefoot.ComparedCalls
 
 /-!
 # The pieces that say symbolic execution describes real execution (part L8)
@@ -384,13 +385,38 @@ end Reader
 
 variable {R : Reader}
 
+/-- The bindings a control passes to the activation it begins: a call's and a
+start's. -/
+def Control.passed {P : Type} : Control P → Option (List (String × Held))
+  | .call _ args _ _ | .start _ args _ _ _ => some args
+  | _ => none
+
+/-- EFF-5's judgment of a call holds in the store of the machine that makes it
+(`ArgumentsApart`): at each running frame of `m` whose row ends with a call or
+a start, over the node of chapter 9's view the point stands at. #508 gives it
+from `ArgumentsDoNotInterfere`, with the values its positions have; #1967
+takes it of the machines so far, since that proof takes the answers of the
+states before the step. The start of an execution is no step: what its
+arguments meet is the trusted base's. -/
+def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (m : Machine SourcePt) : Prop :=
+  ∀ (s : StrandId) (st : Strand SourcePt) (fr : Frame SourcePt) (fn : String) (i : Nat) (site : CallSite)
+    (callee : Boundary R.CallTy Clause) (store : Store) (evs : List RowEvent) (ctl : Control SourcePt)
+    (args : List (String × Held)),
+    RunningFrame (R.code src) env m s st fr → (w.realization src).site fr.point = some (fn, i) →
+    (∃ f b, (R.functions src).fn? fn = some f ∧ f.body = some b ∧ (b.node i).callSite? = some site) →
+    boundaryOf (R.functions src) site.callee = some callee →
+    execRow st.reach (Code.rowAt (R.code src) fr.point fr.act) m.store [] = .ok store evs ctl →
+    ctl.passed = some args →
+    ArgumentsApart (w.realization src) m fr fn i site callee args
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
 derivation; and what the other chapters' statements take. `callsRead` says that
 chapter 9's boundaries are those of the source, one map giving each of its
 types the setting's: without it EFF-5's judgment says nothing of the calls the
-symbolic code compares. `lengths` is the limit on lookups beside a length
+symbolic code compares. `compared` is EFF-5's judgment in the store of each
+call (`ComparedCallsApart`). `lengths` is the limit on lookups beside a length
 (`LookupLengthsRead`), which #1997 removes; only the proofs of
 `ReturnsKeepStore` and `InPlaceCallsDescribed` may use it. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) : Prop where
@@ -405,6 +431,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   rows : RowPremises (R := R) src env
   callsRead : ∃ tyOf : R.CallTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
+  compared : RaceFreeRuns (R.code src) env → ∀ m, ComparedCallsApart w src env m
   lengths : LookupLengthsRead (R.source src) (R.functions src) = true
 
 /-- What a piece takes of one execution that reaches no parallel group: every

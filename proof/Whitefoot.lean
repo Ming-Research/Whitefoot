@@ -1056,6 +1056,8 @@ import Whitefoot.SafetyMachine
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.StateCallsAgree
+import Whitefoot.ComparedCalls
+import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.DescribeStatements
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.TypeProof.PreludeSignatures
