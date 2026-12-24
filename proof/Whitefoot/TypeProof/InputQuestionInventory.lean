@@ -89,13 +89,13 @@ theorem placeStep_known {t u : Ty} {s : ValuePlace} (h : Known key t)
 
 /-- The walk for the first refused part reads each inventory at types that
 name only the identities both agree on. -/
-theorem firstRefused_eq (n : Nat) {q : List (Ty × ValuePlace)} {seen : List Ty}
-    (hq : ∀ x ∈ q, Known key x.1) : firstRefused ia n q seen = firstRefused ib n q seen := by
+theorem firstRefusedPart_eq (n : Nat) {q : List (Ty × ValuePlace)} {seen : List Ty}
+    (hq : ∀ x ∈ q, Known key x.1) : firstRefusedPart ia n q seen = firstRefusedPart ib n q seen := by
   induction n generalizing q seen with
-  | zero => simp only [firstRefused]
+  | zero => simp only [firstRefusedPart]
   | succ n ih =>
     cases q with
-    | nil => simp only [firstRefused]
+    | nil => simp only [firstRefusedPart]
     | cons x rest =>
       obtain ⟨t, s⟩ := x
       have ht : Known key t := hq (t, s) List.mem_cons_self
@@ -104,11 +104,11 @@ theorem firstRefused_eq (n : Nat) {q : List (Ty × ValuePlace)} {seen : List Ty}
         rcases List.mem_append.mp hx with hm | hm
         · exact placeStep_known A ht (s := x.2) hm
         · exact hr x hm
-      simp only [firstRefused, A.row t ht, placeStepTys_eq A ht, ih hr, ih next]
+      simp only [firstRefusedPart, A.row t ht, placeStepTys_eq A ht, ih hr, ih next]
 
 theorem misplacedIn_eq {t : Ty} (h : Known key t) (s : ValuePlace) :
     misplacedIn ia (placeSummaries ia) t s = misplacedIn ib (placeSummaries ib) t s := by
-  have walk := firstRefused_eq A (2 ^ 24) (q := [(t, s)]) (seen := []) fun x hx => by
+  have walk := firstRefusedPart_eq A (2 ^ 24) (q := [(t, s)]) (seen := []) fun x hx => by
     cases List.mem_singleton.mp hx
     exact h
   simp only [misplacedIn, placeSumIn_eq A h, walk]

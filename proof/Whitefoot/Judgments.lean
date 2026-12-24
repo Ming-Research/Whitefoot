@@ -285,13 +285,13 @@ the place, each type's parts taken in declared order before the next of the
 list. A type met before gives nothing new, since its parts take the same
 places wherever it stands; this ends the walk of a recursive type. The first
 argument bounds the steps. -/
-def firstRefused (inv : Inventory) : Nat → List (Ty × ValuePlace) → List Ty → Option (Ty × ValuePlace)
+def firstRefusedPart (inv : Inventory) : Nat → List (Ty × ValuePlace) → List Ty → Option (Ty × ValuePlace)
   | 0, _, _ => none
   | _ + 1, [], _ => none
   | n + 1, (t, s) :: rest, seen =>
     if (rowOf inv t).placement.admits s then
-      if seen.contains t then firstRefused inv n rest seen
-      else firstRefused inv n (placeStepTys inv t ++ rest) (t :: seen)
+      if seen.contains t then firstRefusedPart inv n rest seen
+      else firstRefusedPart inv n (placeStepTys inv t ++ rest) (t :: seen)
     else some (t, s)
 
 /-- What a rejection of a type at a place reports: the type itself or its
@@ -300,7 +300,7 @@ one is refused; they keep the refusal the fewest rounds reach, which need not
 be the first, so the walk names it. Where the walk's steps run out the
 summaries' own refusal is named. `S` is the inventory's `placeSummaries`. -/
 def misplacedIn (inv : Inventory) (S : PlaceTable) (t : Ty) (s : ValuePlace) : Option (Ty × ValuePlace) :=
-  (placeSumIn inv S t s).refused.map fun found => (firstRefused inv (2 ^ 24) [(t, s)] []).getD found
+  (placeSumIn inv S t s).refused.map fun found => (firstRefusedPart inv (2 ^ 24) [(t, s)] []).getD found
 
 /-- `misplacedIn` under the placement summaries. -/
 def misplacedAt (inv : Inventory) (t : Ty) (s : ValuePlace) : Option (Ty × ValuePlace) :=
