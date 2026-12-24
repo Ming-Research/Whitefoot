@@ -13,7 +13,7 @@ namespace Kernel.Prelude
 
 -- spec PRE-1 79e0b60540882cfa
 -- spec PRE-1 1634590e4d28f23e
--- spec PRE-1 dfa8e430f6f7b5b3
+-- spec PRE-1 057a119e9051baa9
 def Function.block (f : Function) : Option ContractBlock := do
   let some tree := f.contract | return ⟨[], [], []⟩
   let b ← RelRead.contractBlock tree
@@ -90,7 +90,7 @@ private def contractAt (f : Function) (inv : Inventory) (ctx : List Bound)
            ensures := b.ensures.map fun e => { e with body := clause e.body } }
 
 -- spec PRE-1 c602848334d30c76
--- spec PRE-1 dfa8e430f6f7b5b3
+-- spec PRE-1 057a119e9051baa9
 /-- Convert a well-kinded application into the one callable boundary used
 at calls and in function-kind bindings. Result names enter contracts only. -/
 def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
