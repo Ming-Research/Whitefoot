@@ -6,8 +6,7 @@ import Whitefoot.Determinism
 
 The lemmas the blocks of part L12's proofs exchange
 (`research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7), each
-a closed `Prop` listed in `theorems.txt` with part L12, and the theorems that
-join them:
+a closed `Prop` of part L12, and the theorems that join them:
 
 - four frame statements: what a step writes (`FrameWrites`), what it
   changes of the records it does not own (`FrameRecords`) and what its events

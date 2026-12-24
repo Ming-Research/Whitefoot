@@ -4,9 +4,8 @@ import Whitefoot.Interpreter
 # The statements of part L1
 
 The sentences of chapter 2 that state a consequence rather than a definition,
-each written as a closed `Prop`. `theorems.txt` lists each with its part and
-whether it is proved; `lake exe theorems` checks the list against this
-library.
+each written as a closed `Prop`. `lake exe theorems`
+says which are proved.
 -/
 
 namespace Kernel
@@ -156,6 +155,7 @@ def EndedTakesNoStep : Prop :=
     m.ended.isSome = true → stepAt c env m src = none
 
 -- spec STOR-8 f44375a8a146a933
+-- spec EXEC-8 9297a86b16c49d11
 /-- STOR-8, lines 2 and 3: allocation fails in no step, and a strand stops
 for exhaustion exactly when the trusted base says that the next step of some
 strand that has not completed meets it: exhaustion ends the program, so it
