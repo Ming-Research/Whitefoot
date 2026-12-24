@@ -387,6 +387,42 @@ EOF
             echo 'self-test: a release published after 600 polls was not waited for' >&2
             exit 1
         }
+
+        # A release that never comes ends the wait at the bound, after 5999
+        # polls, with the 'not published' message. The stand-in stops a wait
+        # that polls past the bound with another status, so a missing bound
+        # fails this case instead of hanging it.
+        mkdir -p "$work/never" || exit 1
+        never_polls=0
+        never_sleep() {
+            never_polls=$((never_polls + 1))
+            printf '%s\n' "$never_polls" > "$work/never.polls" || exit 1
+            if [ "$never_polls" -gt 6000 ]; then
+                echo 'self-test: the wait polled past its bound' >&2
+                exit 3
+            fi
+        }
+        never_code=0
+        (
+            set -- "$work/never/release"
+            TOOLCHAIN_TEST_NATIVE_SLEEP=never_sleep
+            export TOOLCHAIN_TEST_NATIVE_SLEEP
+            . "$work/timing/await-file"
+        ) 2> "$work/never.err" || never_code=$?
+        [ "$never_code" -eq 1 ] || {
+            echo "self-test: a release that never came ended with status $never_code, not 1" >&2
+            cat "$work/never.err" >&2
+            exit 1
+        }
+        grep -qF "$work/never/release was not published" "$work/never.err" || {
+            echo 'self-test: a release that never came did not say it was not published' >&2
+            cat "$work/never.err" >&2
+            exit 1
+        }
+        [ "$(cat "$work/never.polls")" = 5999 ] || {
+            echo "self-test: a release that never came was polled $(cat "$work/never.polls") times, not 5999" >&2
+            exit 1
+        }
     ) || return 1
     # run_case NAME EXPECT RUNNER_OS INSTALL CHECK LIMIT [MODE] starts then waits.
     # EXPECT is ok or fail, and the output is in $work/out.
