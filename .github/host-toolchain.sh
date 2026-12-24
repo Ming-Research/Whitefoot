@@ -391,19 +391,20 @@ EOF
         # A release that never comes ends the wait at the bound, after 5999
         # polls, with the 'not published' message. The stand-in stops a wait
         # that polls past the bound with another status, so a missing bound
-        # fails this case instead of hanging it.
+        # fails this case instead of hanging it. The poll count is written
+        # once, when the subshell exits, not on each poll.
         mkdir -p "$work/never" || exit 1
-        never_polls=0
-        never_sleep() {
-            never_polls=$((never_polls + 1))
-            printf '%s\n' "$never_polls" > "$work/never.polls" || exit 1
-            if [ "$never_polls" -gt 6000 ]; then
-                echo 'self-test: the wait polled past its bound' >&2
-                exit 3
-            fi
-        }
         never_code=0
         (
+            never_polls=0
+            trap 'printf "%s\n" "$never_polls" > "$work/never.polls"' EXIT
+            never_sleep() {
+                never_polls=$((never_polls + 1))
+                if [ "$never_polls" -gt 6000 ]; then
+                    echo 'self-test: the wait polled past its bound' >&2
+                    exit 3
+                fi
+            }
             set -- "$work/never/release"
             TOOLCHAIN_TEST_NATIVE_SLEEP=never_sleep
             export TOOLCHAIN_TEST_NATIVE_SLEEP
