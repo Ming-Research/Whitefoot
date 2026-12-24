@@ -1002,9 +1002,9 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
             cases hh : (f :: fs)[tag]? with
             | none => simp [he, hv, hh] at body
             | some ts =>
-              simp only [he, hv, hh] at body ⊢
+              simp only [he, hv, hh, Bool.and_eq_true] at body ⊢
               obtain ⟨len, children⟩ := fields (fs := ts) rel no he (by simp [partTy, hv, hh])
-              exact parts_fit ih holes 0 _ _ _ len (by simpa using children) body size
+              exact ⟨body.1, parts_fit ih holes 0 _ _ _ len (by simpa using children) body.2 size⟩
         | some e =>
           simp only [he] at body ⊢
           split at body

@@ -429,8 +429,8 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
             cases hh : (fs :: more)[tag]? with
             | none => simp [el, hv, hh] at data
             | some ts =>
-              simp only [el, hv, hh] at data ⊢
-              exact restore ts (by simpa [partTy, hv, hh] using part) data
+              simp only [el, hv, hh, Bool.and_eq_true] at data ⊢
+              exact ⟨data.1, restore ts (by simpa [partTy, hv, hh] using part) data.2⟩
         | some a =>
           cases rest with
           | nil => rw [walk_short el] at ty; contradiction

@@ -503,8 +503,8 @@ theorem fitsF_mono : ∀ (n : Nat) (t : Ty) (v : Owned) (ps ps' : List Path),
           cases hh : (f :: fs)[tag]? with
           | none => simp [he, hv, hh] at body
           | some ts =>
-            simp only [he, hv, hh] at body ⊢
-            exact pm _ body
+            simp only [he, hv, hh, Bool.and_eq_true] at body ⊢
+            exact ⟨body.1, pm _ body.2⟩
       | some e =>
         have sl := sub_pathsUnder hps Layout.slots
         cases hk : tc.keyed t with
