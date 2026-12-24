@@ -65,4 +65,12 @@ private def book := "struct Book {\n  shelf: u64;\n  pages: u64;\n}\n\nstruct Fo
   "  let b = Book(shelf: 1_u64, pages: 2_u64);", "  let f = Folder(pages: 3_u64);",
   "  let c = b.pages;", "  let d = f.pages;"]) [("c", [2], 2), ("d", [3], 3)]
 
+-- An array has no field, so a struct's field of that name is no answer for it,
+-- and these parameters give no measure.
+#eval do
+  let stopped := ranTo (program "struct Tape {\n  len: u64;\n}\n\n" [
+    "  let xs = array_filled::<u64, 4>(value: 7_u64);", "  let n = xs.len;"])
+  unless stopped == ["stopped with [([], Kernel.Stop.stuck \"a field place waits for part L4\")]"] do
+    throw (IO.userError s!"a field's name on an array: {stopped}")
+
 end DeclaredPlaces.OwnedFieldsTesting
