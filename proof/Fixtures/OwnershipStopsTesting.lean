@@ -1,0 +1,335 @@
+import Fixtures.StopReasons
+
+/-!
+# Codes that meet every premise and are stuck (#1878)
+
+`OwnershipStepsProgress` and the statements of its groups take their premises
+of any code. A code that meets them all and is stuck for a reason of chapter
+7's makes the statement of the reason's group false, so no proof of it can be
+found. `stuckWithPremises` lists those of `suspects`; it must be empty. The
+reference is the specification's: SHARE-1 and SHARE-2 on a read-only handle,
+OP-4 and OWN-17 on a subscript, STOR-3 and FN-1 on a result nothing receives.
+
+The rest are cases the premises of `Attempts.lean` must refuse, beside those
+of `OwnershipStuckRows.lean`.
+-/
+
+namespace OwnStopsTesting
+
+open Kernel OwnFixture OwnStuck
+
+/-! ## The premises of a code, along its run -/
+
+/-- The machines of a run, the one it is stuck or ends at included. -/
+def machines (L : Lowered) : Nat → Machine Pt → List (Machine Pt)
+  | 0, _ => []
+  | n + 1, m => m :: ((pick L ({} : Env) m).map (machines L n)).getD []
+
+/-- The premises `OwnershipStepsProgress` takes that a code misses, each read
+at every machine of its run where it speaks of the run. A premise added to
+that statement is added here. `edgeMovesFit` is not read: no suspect moves a
+part of a binding. -/
+def missed (L : Lowered) : List String :=
+  let ms := machines L 60 (Machine.start L)
+  let premises : List (String × Bool) :=
+    [("accepted", accepted cells L.pr L.prog), ("programFormed", programFormed cells L.pr L.prog),
+     ("programArgsApart", programArgsApart cells L.pr L.prog),
+     ("entryTakesNothing", entryTakesNothing L.prog),
+     ("statementsLive", ms.all statementObjectsLiveB),
+     ("no race", ms.all fun m => m.record && !racesE m.trace.toList),
+     ("RowsAttemptTheirNode", (OwnStops.unattempted L 60 (Machine.start L) []).isEmpty),
+     ("HeadersMatchTheirStatements", ms.all (guardsAt L)),
+     ("transfersFollowTailCalls", transfersFollowTailCalls L.prog),
+     ("programPlacesNamed", programPlacesNamed cells L.pr L.prog),
+     ("readOnlyStatesKept", readOnlyStatesKept cells L.pr L.prog),
+     ("resultsReceived", resultsReceived cells L.prog),
+     ("programReleasesOwners", programReleasesOwners cells L.pr L.prog),
+     ("releaseInputsFormed", releaseInputsFormed L.prog)]
+  let ofRun := ["realizes", "CapturesKept", "ApartGround", "JoinsTakeUnboundStarts", "RowsKeepHandles",
+    "ExitsWalkTheirType", "StartsWalkTheirType"]
+  let report := checkRun L
+  (premises.filterMap fun (n, ok) => if ok then none else some n) ++ premisesMissed L ++
+    ofRun.filter fun n => !(report.of n).isEmpty
+
+/-! ## The suspects -/
+
+/-- An atomic statement on a handle of the given type whose block runs
+`block`, with its header's `readOnly` as given. -/
+def inStatement (readOnly : Bool) (block : List (Ev T)) (rest : OwnProgram T := []) (handle : T := "Shared") :
+    Lowered :=
+  { prog := { result := some "Status",
+              locals := [("h", handle, .own), ("v", "u64", .ref), ("x", "u64", .own)],
+              nodes := [
+                nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
+                nd [.atomicBegin "v" (B "h") []] [2],
+                nd block [3],
+                nd [.atomicEnd "v"] [4],
+                nd [.scopeExit [["v"]]] [5],
+                nd [.scopeExit [["h"]]] [6],
+                nd [retStatus 0] []] } :: rest,
+    patch := [((0, 1), patchRow (fun _ v => v) fun
+      | .atomicBegin o header next => .atomicBegin o { header with readOnly } next
+      | ctl => ctl)] }
+
+/-- The block assigns the state, `set v^ = 2_u64;`. -/
+def assignsState (readOnly : Bool) (handle : T := "Shared") : Lowered :=
+  inStatement readOnly [.assign (via "v") (.leaf (lit (u 2))), .scopeExit []] [] handle
+
+/-- The block updates the state in place, `set v^ = same(v^);`, whose return
+writes it. -/
+def updatesState (readOnly : Bool) (handle : T := "Shared") : Lowered :=
+  inStatement readOnly [.update (via "v") 1 [] []]
+    [{ params := [("x", "u64", .own)], result := some "u64",
+       nodes := [nd [.ret (some (.leaf (bare (B "x")))) none] []] }] handle
+
+/-- The block copies the state of a read-only handle. -/
+def readsState : Lowered :=
+  inStatement true [.init "x" (.leaf (bare (via "v"))), .scopeExit [["x"]]] [] "SharedRead"
+
+/-- A call whose first argument consumes the binding the second argument's
+subscript is read from, or another one. The binding is no integer, which the
+analysis would refuse to consume. -/
+def movesSubscript (moved : String) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("a", "Slots<u64>", .own), ("i", "Box<u64>", .own), ("j", "Box<u64>", .own)],
+        syms := [(0, "i")],
+        nodes := [
+          nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
+          nd [.init "i" (.leaf (lit (boxed (u 0))))] [2],
+          nd [.init "j" (.leaf (lit (boxed (u 0))))] [3],
+          nd [.call 1 [.own (mv (B moved)), .own (bare (at_ "a" [.index "Slots<u64>" 0]))] [] none false] [4],
+          nd [.scopeExit [["a", "i", "j"]]] [5],
+          nd [retStatus 0] []] },
+      { params := [("b", "Box<u64>", .own), ("n", "u64", .own)],
+        result := some "unit",
+        nodes := [nd [.scopeExit [["b", "n"]]] [1], nd [retUnit] []] }] }
+
+/-- A function that returns a box, declaring its result or not. -/
+def makesBox (declared : Bool) : Body T :=
+  { result := if declared then some "Box<u64>" else none,
+    nodes := [nd [.ret (some (.leaf (lit (boxed (u 1))))) none] []] }
+
+/-- A call of it whose result no destination receives, or `x` does. -/
+def callsForBox (declared : Bool) (dest : Option String) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("x", "Box<u64>", .own)],
+        nodes := [
+          nd [.call 1 [] [] dest false] [1],
+          nd [.scopeExit [["x"]]] [2],
+          nd [retStatus 0] []] },
+      makesBox declared] }
+
+/-- A context started for it as a whole statement. With no declared result
+the start carries no walk for one. -/
+def startsForBox (declared : Bool) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
+      makesBox declared] }
+
+/-- The block passes the state to a callee whose row writes it. -/
+def passesState (readOnly : Bool) (handle : T := "Shared") : Lowered :=
+  inStatement readOnly [.call 1 [.ref (via "v")] [via "v"] none false]
+    [{ params := [("p", "u64", .ref)], result := some "unit", row := [rowWrites "p"],
+       nodes := [nd [.assign (via "p") (.leaf (lit (u 2))), .scopeExit []] [1], nd [retUnit] []] }] handle
+
+/-- The block writes the state through another reference to it. -/
+def writesThrough (readOnly : Bool) (handle : T := "Shared") : Lowered :=
+  let L := inStatement readOnly
+    [.formRef "r" (via "v"), .assign (via "r") (.leaf (lit (u 2))), .scopeExit [["r"]]] [] handle
+  { L with prog := L.prog.map fun b => { b with locals := b.locals ++ [("r", "u64", .ref)] } }
+
+/-- The block updates a state whose type has no copy, which the update
+consumes. -/
+def consumesState (readOnly : Bool) : Lowered :=
+  let slots : T := "Slots<u64>"
+  { inStatement readOnly [] with prog := [
+      { result := some "Status",
+        locals := [("h", "Shared<Slots<u64>>", .own), ("v", slots, .ref)],
+        nodes := [
+          nd [.share "h" (.leaf (lit (full [u 1]))) slots] [1],
+          nd [.atomicBegin "v" (B "h") []] [2],
+          nd [.update (via "v") 1 [] []] [3],
+          nd [.atomicEnd "v"] [4],
+          nd [.scopeExit [["v"]]] [5],
+          nd [.scopeExit [["h"]]] [6],
+          nd [retStatus 0] []] },
+      { params := [("old", slots, .own)], result := some slots,
+        nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+/-- An update whose target is the binding its other argument's subscript is
+read from, or another one. -/
+def updatesSubscript (target : String) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("a", "Slots<u64>", .own), ("i", "Box<u64>", .own), ("j", "Box<u64>", .own)],
+        syms := [(0, "i")],
+        nodes := [
+          nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
+          nd [.init "i" (.leaf (lit (boxed (u 0))))] [2],
+          nd [.init "j" (.leaf (lit (boxed (u 0))))] [3],
+          nd [.update (B target) 1 [.own (bare (at_ "a" [.index "Slots<u64>" 0]))] []] [4],
+          nd [.scopeExit [["a", "i", "j"]]] [5],
+          nd [retStatus 0] []] },
+      { params := [("old", "Box<u64>", .own), ("n", "u64", .own)], result := some "Box<u64>",
+        nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+/-- An assignment that moves into a slot the binding its subscript is read
+from, or another one: the value is evaluated before the place. -/
+def assignsAtSubscript (moved : String) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("a", "Slots<Box<u64>>", .own), ("i", "Box<u64>", .own), ("j", "Box<u64>", .own)],
+        syms := [(0, "i")],
+        nodes := [
+          nd [.init "a" (.leaf (lit (full [boxed (u 1), boxed (u 2)])))] [1],
+          nd [.init "i" (.leaf (lit (boxed (u 0))))] [2],
+          nd [.init "j" (.leaf (lit (boxed (u 0))))] [3],
+          nd [.assign (at_ "a" [.index "Slots<Box<u64>>" 0]) (.leaf (mv (B moved))), .scopeExit []] [4],
+          nd [.scopeExit [["a", "i", "j"]]] [5],
+          nd [retStatus 0] []] }] }
+
+def suspects : List (String × Lowered) :=
+  [("a read-only header, a block that assigns the state", assignsState true),
+   ("a read-only header, a block that updates the state", updatesState true),
+   ("a subscript's binding consumed by an earlier operand", movesSubscript "i"),
+   ("a call that drops an owned result", callsForBox true none),
+   ("a call that drops a result its callee does not declare", callsForBox false none),
+   ("a start of a function that returns a result it does not declare", startsForBox false),
+   ("a read-only handle, a block that assigns the state", assignsState true "SharedRead"),
+   ("a read-only handle, a block that updates the state", updatesState true "SharedRead"),
+   ("a read-only handle, a callee that writes the state", passesState true "SharedRead"),
+   ("a read-only handle, a write through another reference", writesThrough true "SharedRead"),
+   ("a read-only header, a block that consumes the state", consumesState true),
+   ("an update of the binding an argument's subscript reads", updatesSubscript "i"),
+   ("an assignment that moves its own subscript's binding", assignsAtSubscript "i")]
+
+/-- The same programs without the fault. -/
+def sound : List (String × Lowered) :=
+  [("assigns", assignsState false), ("updates", updatesState false), ("subscript", movesSubscript "j"),
+   ("result received", callsForBox true (some "x")), ("start", startsForBox true),
+   ("read-only handle", readsState), ("callee writes", passesState false), ("writes through", writesThrough false),
+   ("consumes", consumesState false), ("updates another", updatesSubscript "j"),
+   ("assigns another", assignsAtSubscript "j")]
+
+/-- The codes stuck for a reason of chapter 7's that miss no premise. -/
+def stuckWithPremises (codes : List (String × Lowered)) : List String :=
+  codes.filterMap fun (name, L) =>
+    match OwnStops.stop L with
+    | some (why, site) =>
+      if stuckOwner why == some .ownership && (missed L).isEmpty then
+        some s!"{name}: {why}, group {reprStr (siteGroup site why)}"
+      else none
+    | none => none
+
+-- The faultless programs meet every premise and stop nowhere, so a suspect
+-- fails for its fault alone.
+#eval expectEq "the faultless programs" (sound.map fun (_, L) => ((OwnStops.stop L).map (·.1), missed L))
+  (List.replicate 11 (none, []))
+
+-- Each suspect is stuck where its fault says.
+#eval expectEq "the suspects' stops" (suspects.map fun (_, L) => (OwnStops.stop L).map fun (why, site) =>
+    (why, reprStr site))
+  [some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret),
+   some (noRead, reprStr StopSite.row), some (whyResultReleaseWork, reprStr StopSite.ret),
+   some (whyResultReleaseWork, reprStr StopSite.ret), some (whyResultReleaseWork, reprStr StopSite.ret),
+   some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret),
+   some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.row),
+   some (noConsumption, reprStr StopSite.row), some (noRead, reprStr StopSite.row),
+   some (noRead, reprStr StopSite.row)]
+
+-- One premise alone refuses each suspect, so without it the suspect is a
+-- counterexample.
+#eval expectEq "the premise that refuses each suspect" (suspects.map fun (_, L) => missed L)
+  [["HeadersMatchTheirStatements"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"], ["resultsReceived"],
+   ["resultsReceived"], ["resultsReceived"], ["readOnlyStatesKept"], ["readOnlyStatesKept"],
+   ["readOnlyStatesKept"], ["readOnlyStatesKept"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"],
+   ["programPlacesNamed"]]
+
+-- A code a premise refuses is stuck and not listed.
+#eval expectNone "a refused code listed" (stuckWithPremises [("reads a missing binding", readsMissing)])
+
+#eval expectNone "codes that meet every premise and are stuck" (stuckWithPremises suspects)
+
+/-! ## Rows that depart from their node -/
+
+/-- A row with each place it writes changed. -/
+def movesWrites (g : Place → Place) : Row Pt → Row Pt
+  | .read p k => .read p fun h => movesWrites g (k h)
+  | .consume p k mark => .consume p (fun h => movesWrites g (k h)) mark
+  | .write p v next => .write (g p) v (movesWrites g next)
+  | .claim p up k => .claim p up fun h => movesWrites g (k h)
+  | .outside why => .outside why
+  | .finish c => .finish c
+
+/-- A row with a read of `p` before its end. -/
+def readsAtEnd (p : Place) : Row Pt → Row Pt
+  | .read q k => .read q fun h => readsAtEnd p (k h)
+  | .consume q k mark => .consume q (fun h => readsAtEnd p (k h)) mark
+  | .write q v next => .write q v (readsAtEnd p next)
+  | .claim q up k => .claim q up fun h => readsAtEnd p (k h)
+  | .outside why => .outside why
+  | .finish c => .read p fun _ => .finish c
+
+def consumesFirst : Row Pt → Row Pt
+  | .read p k => .consume p k
+  | row => row
+
+-- Another value, another field, an access past the node's last and another
+-- kind are each refused though the row completes.
+#eval expectEq "rows that depart" ([
+    writesField (patchRow (fun p v => if p.path.isEmpty then v else .owned (u 7)) id),
+    writesField (movesWrites fun p => if p.path.isEmpty then p else ⟨p.root, [1]⟩),
+    writesField (readsAtEnd (Place.binding ([], 0) "p")),
+    writesField consumesFirst].map verdict)
+  (List.replicate 4 (none, false, true))
+
+/-! ## Guards that depart from their statement -/
+
+/-- `guardReading` with another test. -/
+def guardTesting (test : ObjId → Test) : Lowered :=
+  { guardReading "v" with patch := [((0, 1), patchRow (fun _ v => v) fun
+      | .atomicBegin o _ next => .atomicBegin o { test := fun _ => test o } next
+      | ctl => ctl)] }
+
+-- A read past the statement's last, the state read without its binding, and
+-- chapter 7's reason given by the test itself.
+#eval expectEq "guards that depart" ([
+    guardTesting fun o => .read (Place.binding ([], 0) "v") fun _ => .read ⟨.state o, []⟩ fun _ =>
+      .read ⟨.state o, []⟩ fun _ => .result true,
+    guardTesting fun o => .read ⟨.state o, []⟩ fun _ => .result true,
+    guardTesting fun _ => .outside whyReturnRef].map verdict)
+  [(none, true, false), (none, true, false), (some whyReturnRef, true, false)]
+
+/-! ## The forms of a program -/
+
+-- A transfer at a function's entry, one a backedge returns to, and one after
+-- a self-tail call that something but a scope exit follows.
+#eval expectEq "transfers with no tail call before them" ([
+    [nd [.transfer 0 0] []],
+    [nd [] [1], nd [.transfer 0 0] [], nd [] [] (some 1)],
+    [nd [.call 0 [] [] none true, .init "x" (.leaf (lit (u 1)))] [1], nd [.transfer 0 0] []],
+    [nd [.call 0 [] [] none true, .scopeExit []] [1], nd [.transfer 0 0] []]].map fun nodes =>
+      transfersFollowTailCalls [({ nodes } : Body T)])
+  [false, false, false, true]
+
+/-- A range formation whose upper end is read from `hi`, initialized or not. -/
+def rangeEnd (live : Bool) : OwnProgram T :=
+  [{ locals := [("a", "Slots<u64>", .own), ("lo", "u64", .own), ("hi", "u64", .own), ("r", "Range<u64>", .ref)],
+     syms := [(1, "lo"), (2, "hi")],
+     nodes := [
+       nd [.init "a" (.leaf (lit (full [u 1])))] [1],
+       nd ([.init "lo" (.leaf (lit (u 0)))] ++ if live then [.init "hi" (.leaf (lit (u 1)))] else []) [2],
+       nd [.formRange "r" (B "a") 1 2] [3],
+       nd [retStatus 0] []] }]
+
+#eval expectEq "a range's end" ([false, true].map fun live => programPlacesNamed cells (fun _ _ _ => true) (rangeEnd live))
+  [false, true]
+#eval expectEq "a place rooted at a parameter's target"
+  (programPlacesNamed cells (fun _ _ _ => false)
+    [({ params := [("p", "u64", .ref)], nodes := [nd [.read ⟨.refParam "p", []⟩] []] } : Body T)])
+  false
+
+end OwnStopsTesting
