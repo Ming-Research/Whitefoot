@@ -1217,7 +1217,7 @@ theorem source_marked {c : Ctx Ty} {val : Valuation} {entry s now : Store} {act 
   have notRoot (r : Root) : q ≠ ⟨r, []⟩ := by
     rintro rfl
     simp [RowEdit.wordPos] at word
-  refine ends_marked shared ready nd ?_
+  refine ends_marked (q := q) shared ready nd ?_
   cases hh : holderOf c p with
   | none =>
     have hd : .deref ∉ p.steps := by simpa [writtenSteps, hh] using nd
@@ -1253,6 +1253,35 @@ theorem source_marked {c : Ctx Ty} {val : Valuation} {entry s now : Store} {act 
       · refine word_walk (tc := c.tc) (val := val) (s := now) (rt := rt') steps slots word ?_
         simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, captured] using fresh
     exact ends.symm.imp id fun nil => ⟨name, rfl, same nil, here⟩
+
+/-- `source_marked` where the steps are checked in the boundary's own store. -/
+theorem source_marked_here {c : Ctx Ty} {val : Valuation} {entry s : Store} {act : ActId}
+    {rt : Root → Option Ty} {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {q : Place}
+    {refs : List (String × Option Sel)}
+    (shared : targetsShared c.tc val s rt c.body act G a = true)
+    (ready : ∀ name, holderOf c p = some name → FirstEvent.Valid a.holders name) (nd : .deref ∉ (writtenSteps c p).2)
+    (written : ∀ name, p.root ≠ .refParam name)
+    (lookup : ∀ (name : String) (x : Sel) (ks : List Place), p.root = .binding name →
+      s.root? (.binding act name) = some (x.capture ks) →
+      refs.lookup name = none ∨ refs.lookup name = some (some x))
+    (fresh : RowEdit.fresh c val entry s rt act refs p = some (.one q))
+    (word : RowEdit.wordPos c.tc s rt q = true) :
+    (resolve a p).any (Loc.mayWord c.body) = true := by
+  refine source_marked shared ready nd written ?_ lookup fresh word ?_ word
+  · intro name hh
+    obtain ⟨_, _, z, ks, _, _, _, stored, slots, _⟩ := held_start shared ready hh
+    have oldSel : (z.capture ks).sel? = some z := by cases z <;> rfl
+    rw [stored, Option.bind_some, oldSel]
+    exact slots
+  intro name hh nil
+  obtain ⟨_, _, z, ks, _, _, _, stored, _⟩ := held_start shared ready hh
+  obtain ⟨steps, rfl, ref⟩ := holder_shape hh
+  obtain rfl : steps = [] := by simpa [writtenSteps, hh] using nil
+  have oldSel : (z.capture ks).sel? = some z := by cases z <;> rfl
+  rw [stored, Option.bind_some, oldSel]
+  rcases lookup _ _ _ rfl stored with missing | captured
+  · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, missing, stored, oldSel] using fresh
+  · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, captured] using fresh
 
 section Conclusion
 
@@ -1973,22 +2002,8 @@ private theorem binding_layout {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
       have user := d.formed_root_written he place root
       rw [← d.written_lookup before source user]
       exact prefix_newest path (d.cut_claims before) d.f.act name stored
-    refine source_marked (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
-      shared ready.1 noDeref (written_root he place) ?_ lookup fresh word ?_ word
-    · intro name hh
-      obtain ⟨_, _, z, ks, _, _, _, stored, slots, _⟩ := held_start shared ready.1 hh
-      have oldSel : (z.capture ks).sel? = some z := by cases z <;> rfl
-      rw [stored, Option.bind_some, oldSel]
-      exact slots
-    intro name hh nil
-    obtain ⟨_, _, z, ks, _, _, _, stored, _⟩ := held_start shared ready.1 hh
-    obtain ⟨steps, rfl, ref⟩ := holder_shape hh
-    obtain rfl : steps = [] := by simpa [writtenSteps, hh] using nil
-    have oldSel : (z.capture ks).sel? = some z := by cases z <;> rfl
-    rw [stored, Option.bind_some, oldSel]
-    rcases lookup _ _ _ rfl stored with missing | captured
-    · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, missing, stored, oldSel] using fresh
-    · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, captured] using fresh
+    exact source_marked_here (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
+      shared ready.1 noDeref (written_root he place) lookup fresh word
 
 /-- A place an event reads its keys from resolves, in the state before the
 event, to a location typed there that selects what the event reads. -/
