@@ -238,29 +238,40 @@ def unionNodes (fork : State σ) (inputs : List (State σ)) : List (SNode σ) :=
 
 end State
 
--- spec STATE-4 f15e60574af8aa40
+/-- The choices of replaced values for a comparison or form, from the places
+whose `x0` it names (`hits`: each with its `x0`, joined value and
+coefficient): each place's joined value in place of its `x0`, once with every
+other `x0` replaced by the first place that has it, which is the one
+`Lin.renameAtom` finds first, and once with every other `x0` kept. -/
+def stateChoices (hits : List (String × String × Int)) : List (List (String × String × Int)) :=
+  hits.flatMap fun h => [h :: hits, [h]]
+
+-- spec STATE-4 bfd0378c24601320
 /-- The state forms: each comparison (`Rel.asBounds`) that a fact of the
 state at the fork, other than a join's bound, states under no condition and
 no route (`Fact.plain`), and each form carried by a join that dominates
 the fork, which are the forms the fork's state carries, that names `x0` of a
-bounded place with the coefficient 1 or -1, with the joined value `v` in
-place of `x0` for every bounded place; a comparison or form that names `x0` of a
-bounded place with any other coefficient gives none, and so does one that
-names the value at the fork of a place no joined value was made for
-(`barred`). A carried form's state form reads it in its supremum. A fact
-under a condition holds only where an earlier join took that input, and a
-routed one only where the call's result is the route's variant, while a
-state form's bound and a carried form have no condition, so neither gives
-one. -/
+bounded place with the coefficient 1 or -1 gives, for each such place, two
+forms with its joined value `v` in place of its `x0` (`stateChoices`); a
+comparison or form that names `x0` of a bounded place with any other
+coefficient gives none, and so does one that names the value at the fork of a
+place no joined value was made for (`barred`). The places stand in the list
+as `joinWhole` makes them: the bindings as declared, each before the measures
+below it. No two measures below one binding are one value, so the order
+between them decides nothing. A carried form's state form reads it in its
+supremum. A fact under a condition holds only where an earlier join took that
+input, and a routed one only where the call's result is the route's variant,
+while a state form's bound and a carried form have no condition, so neither
+gives one. -/
 def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) (barred : List String) : List Form :=
   let ofRel := fun (r : Rel) (sources : List Rel) =>
-    (r.asBounds σ.toRelSetting).filterMap fun l =>
+    (r.asBounds σ.toRelSetting).flatMap fun l =>
       let named := bs.filterMap fun b => b.x0.map fun x => (x, b.v, l.coeffOf x)
       let hits := named.filter (·.2.2 != 0)
-      if hits.isEmpty || hits.any (fun (_, _, c) => c != 1 && c != -1) ||
-          barred.any (fun x => l.coeffOf x != 0) then none
-      else some ({ F := Lin.rename (hits.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
-                   state := true, const := -l.k, sources } : Form)
+      if hits.any (fun (_, _, c) => c != 1 && c != -1) || barred.any (fun x => l.coeffOf x != 0) then []
+      else (stateChoices hits).map fun choice =>
+        ({ F := Lin.rename (choice.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
+           state := true, const := -l.k, sources } : Form)
   ((fork.facts.filter fun f => f.source != FactSource.join && f.plain).flatMap fun f =>
     match f.stated with
     | .rel r => ofRel r []
@@ -478,6 +489,15 @@ at one version. -/
 def joinedRoots {σ : StateSetting} (live : List (Nat × State σ)) (first : State σ) : List (String × String) :=
   (commonRoots live first).filter fun (r, ver) => !(live.all fun (_, st) => st.rootVer r == some ver)
 
+/-- Where a root stands among a state's declarations, a reference's referent
+with the reference; `names` lists the latest declaration first. -/
+def State.declaredAt {σ : StateSetting} (st : State σ) (r : String) : Nat :=
+  st.names.reverse.findIdx fun p => p.2 == r || referentName p.2 == r
+
+/-- The roots of a list in the order of their declarations. -/
+def declaredOrder {σ : StateSetting} (st : State σ) (rs : List (String × String)) : List (String × String) :=
+  rs.mergeSort fun a b => decide (st.declaredAt a.1 ≤ st.declaredAt b.1)
+
 /-- The name of a root's joined version. -/
 def joinedVer (j r : String) : String := j ++ " " ++ r
 
@@ -615,7 +635,8 @@ share as it is and the rest under each input's literal (`joinBase`), so that
 a valuation takes one of them, and none where every input is left out. A
 root keeps its version where every remaining input passes that version, and
 every other root takes a joined version (`joinVersions`). The places whose
-inputs differ then get their joined values (`joinPlaces`), over which the
+inputs differ then get their joined values (`joinPlaces`), in the order of
+the bindings' declarations (`declaredOrder`), over which the
 join records its bounds and carries its forms (`joinBounds`). A join splits
 no case, and its joined versions are opened only by the one derivation,
 which probes them. -/
@@ -625,7 +646,7 @@ def joinWhole (σ : StateSetting) (j : String) (fork : State σ) (inputs : List 
   | (_, first) :: _ =>
     let remaining := joinRemaining σ inputs
     let joined := joinedRoots (liveInputs σ inputs) first
-    let placed := joinPlaces j fork remaining joined
+    let placed := joinPlaces j fork remaining (declaredOrder first joined)
       (joinVersions j inputs joined (joinBase j fork inputs remaining (liveInputs σ inputs) first))
     if remaining.isEmpty then placed.1 else joinBounds σ j fork remaining placed.2.1 placed.2.2 placed.1
 
@@ -1122,7 +1143,7 @@ structure Counted where
   upper : String
   next : String
 
--- spec STATE-5 a081006d90c43c8e
+-- spec STATE-5 ffdaedf039c2707e
 /-- What a loop's header is given: its name, each root and the place a step
 on some path from the header to a next-header input may change, the next
 inputs being the end of the loop's body and each edge that continues this

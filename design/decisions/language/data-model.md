@@ -20,6 +20,10 @@ A type's identity has no region, store or brand part, and no type names the stor
 `Bool` is a two-variant prelude enum, and the primitive types are `unit` and the integers and floats of 8, 16, 32 and 64 bits.
 - rejected: an agent proposed a dedicated primitive boolean; the owner rejected it, because as an enum, one mechanism serves selection, equality and tag-width lowering for `Bool` and user enums alike.
 
+### decision a-length-zero-array-still-closes-a-type-cycle
+Under the draft's rules a type that contains itself through an array is refused at every constant length, zero included [TYPE-2]; the active rules still accept length zero.
+- rejected: an agent proposed leaving a length-zero array out of the cycle; the overseer rejected it for the owner, because the rule and the layout computation would each need a separate case for length zero, while such a field can store nothing and has no known use.
+
 ### decision box-is-the-one-value-heap-cell
 `Box<T>` is the heap cell for one value; it carries no measure and no brand, and it is the only home of a runtime-capacity shape, a `Segments` or a `Paged`.
 - rejected: an agent proposed representing a boxed value as a window of capacity one; the owner rejected it, because such a window costs three descriptor words against a cell's one pointer, and each read would owe a proof that a container known never to be empty is not empty.
