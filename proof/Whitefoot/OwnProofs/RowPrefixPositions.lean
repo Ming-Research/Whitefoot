@@ -162,9 +162,25 @@ theorem RowAccess.positions {d : RowRun C P Ty} (x : RowAccess d) :
   simp only [accessHeld, hp] at held
   split at held
   · rename_i sel he
-    obtain ⟨mem, typed⟩ := Bool.and_eq_true_iff.mp held
+    obtain ⟨⟨mem, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp held).imp_left Bool.and_eq_true_iff.mp
     have resolved := RowEdit.fresh_resolves he
     exact ⟨sel, resolved, List.contains_iff_mem.mp mem, he, typed⟩
+  · cases held
+
+/-- A read of a written place is at a place one of its locations could be
+written at, or at the length of selected entries. -/
+theorem RowAccess.read_source {d : RowRun C P Ty} (x : RowAccess d) {pre : List (Ev Ty)} {e : Ev Ty}
+    {sa : SAccess Ty} (at' : x.atEvent pre e sa) {p : RPlace Ty} (hp : sa.place = some p)
+    (read : x.access.kind = .read) :
+    RowEdit.lengthPlace d.context.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = true ∨
+      ∃ l ∈ sa.locs, l.stored d.context.tc (d.R.val d.m d.f) (formationStore d.m.store x.before d.f.act l.known.root)
+        d.f.act x.access.place = true := by
+  have held := (x.positions.2 pre e sa at').2.2.1
+  simp only [accessHeld, hp] at held
+  split at held
+  · have source := (Bool.and_eq_true_iff.mp held).2
+    simp only [read, bne_self_eq_false, Bool.false_or, Bool.or_eq_true, List.any_eq_true] at source
+    exact source
   · cases held
 
 /-! ## Checks that relate two positions in an event -/
@@ -261,6 +277,25 @@ theorem RowRun.swap_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
   rw [eventSelectionsMatch] at check
   obtain ⟨left, right⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp check).1
   exact ⟨same_access_places left, same_access_places right⟩
+
+/-- A location of a take's operand holds the storage whose length the take
+reads first, where a write may reach it. -/
+theorem RowRun.take_position (d : RowRun C P Ty) (pre : List (Ev Ty))
+    (p : RPlace Ty) (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post) :
+    let a := d.captures pre
+    let first := a.accesses + (resolveAccesses d.widths d.context a.input p).length
+    ∃ now len, d.snapshot first = some now ∧ (RowEvent.accesses d.events)[first]? = some len ∧
+      ∃ l ∈ resolve a.input p,
+        l.stored d.R.tc (d.R.val d.m d.f) now d.f.act ⟨len.place.root, len.place.path.dropLast⟩ = true := by
+  have check := selections_at d pre (.pop p dest) post events rfl
+  dsimp only at check
+  rw [eventSelectionsMatch] at check
+  have ok := (Bool.and_eq_true_iff.mp check).1
+  dsimp only at ok
+  split at ok <;> try contradiction
+  rename_i now len hs hl
+  obtain ⟨l, mem, stored⟩ := List.any_eq_true.mp ok
+  exact ⟨now, len, hs, hl, l, mem, stored⟩
 
 theorem rowPrefixPositions : RowPrefixPositions := by
   intro C P Ty _ _ d

@@ -66,7 +66,7 @@ private theorem last_reference [DecidableEq Ty] {evs : List (Ev Ty)} {e : Ev Ty}
   rw [show (xs ++ [e]).dropLast = xs by simp]
   exact ⟨h, p, _, _, hout, hp, hb, hr', hs⟩
 
-private theorem held_elems {h : Held} {q : Place} {es : List Place}
+private theorem held_elems {h : Held} {q : RunBase} {es : List Place}
     (hs : h.selects (.elems q es) = true) : h = .range q es h.selectors := by
   cases h <;> simp [Held.selects] at hs
   obtain ⟨rfl, rfl⟩ := hs
@@ -158,13 +158,13 @@ and `cap`. Then `k` is still below the page count, and the captured elements
 start the page selected there [REF-4, OP-10]. -/
 theorem page_stays_filled [DecidableEq Ty] {tc : TypeCells Ty} {st' : Store} {t : Ty} {k : Sym}
     {held b : RPlace Ty} {q : Place} {es : List Place} {n n' head cap : Nat}
-    (captured : selStep tc v st (.one q) (.page t k) = some (.elems q es)) (ne : es ≠ [])
+    (captured : selStep tc v st (.one q) (.page t k) = some (.elems q.run es)) (ne : es ≠ [])
     (before : descriptor st q = some (n, head, cap)) (after : descriptor st' q = some (n', head, cap))
     (window : concretize tc v st' act b = some (.one q))
-    (holds : concretize tc v st' act held = some (.elems q es))
+    (holds : concretize tc v st' act held = some (.elems q.run es))
     (filled : (Query.pageFilled t k (.whole held) b).holds tc v st' act = true) :
     Sel.pageBound tc st' t (v k) (.one q) = true ∧
-      ∃ now, selStep tc v st' (.one q) (.page t k) = some (.elems q now) ∧ es <+: now := by
+      ∃ now, selStep tc v st' (.one q) (.page t k) = some (.elems q.run now) ∧ es <+: now := by
   simp only [selStep, before, Option.map_some, Option.some.injEq, Sel.elems.injEq, true_and] at captured
   have next : (v k + 1) * tc.pageSize t = v k * tc.pageSize t + tc.pageSize t := Nat.succ_mul _ _
   have len : es.length = min ((v k + 1) * tc.pageSize t) n - v k * tc.pageSize t := by

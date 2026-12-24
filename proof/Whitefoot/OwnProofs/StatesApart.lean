@@ -215,7 +215,7 @@ theorem rootsBeside [DecidableEq Ty] {b : Body Ty} {name binder : String}
       subst u
       rcases ha with ha | ha
       · exact .inl (by simpa [Sel.places, Held.targets] using ha)
-      · exact .inr (by simpa [Sel.base?, Held.base] using ha)
+      · exact .inr ha
 
 end
 
@@ -227,7 +227,7 @@ private theorem under_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val
     ∃ u, rootSel s act p.root = some u ∧ Joins.Encloses (some u) x.places x.base? := by
   have own : Joins.Encloses (concretize tc val s act p) x.places x.base? := by
     rw [sel]
-    refine ⟨fun w hw => ⟨w, hw, ov_covers_refl w⟩, ?_⟩
+    refine ⟨fun w hw => .of_mem hw (ov_covers_refl w), ?_⟩
     intro b hb
     cases x with
     | one => cases hb
@@ -241,16 +241,17 @@ private theorem under_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val
   exact ⟨u, hu, outer⟩
 
 /-- Two paths are answered apart where whatever they select lies apart. -/
-private theorem query_of_beside {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+private theorem query_of_selections {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
     {s : Store} {act : ActId} {p q : RPlace Ty}
-    (h : ∀ x y, concretize tc val s act p = some x → concretize tc val s act q = some y → x.beside y) :
+    (h : ∀ x y, concretize tc val s act p = some x → concretize tc val s act q = some y →
+      RowComparison.ApartAt x y) :
     (Query.apart p q).holds tc val s act = true := by
   cases hp : concretize tc val s act p with
   | none => simp [Query.holds, hp]
   | some x =>
     cases hq : concretize tc val s act q with
     | none => simp [Query.holds, hp, hq]
-    | some y => exact RowComparison.apart_of_beside hp hq (h x y hp hq)
+    | some y => exact RowComparison.query_of_apart hp hq (h x y hp hq)
 
 end StatesApart
 
@@ -268,18 +269,14 @@ theorem parameterStateApart : ParameterStateApart := by
     cases r with
     | refParam n => simp only [formationStore, rootSel, Store.root?_setRoot_self]
     | _ => rfl
-  have beside : ∀ x y, concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act p = some x →
-      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → x.beside y := by
+  have apart : ∀ x y, concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act p = some x →
+      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → ApartAt x y := by
     intro x y hx hy
     obtain ⟨u, hu, ux⟩ := under_root np hx
     obtain ⟨v, hv, vy⟩ := under_root nq hy
     rw [hp] at hu
     rw [hq] at hv
-    have ne := roots u v ((restored _).trans hu) ((restored _).trans hv)
-    exact beside_under ⟨fun a ha b hb => ov_overlaps_of_root (ne a (.inl ha) b (.inl hb)),
-      fun a ha b hb => (ov_no_prefix_of_apart (ov_overlaps_of_root (ne a (.inl ha) b (.inr hb)))).2,
-      fun b hb a ha => (ov_no_prefix_of_apart
-        (ov_overlaps_of_root (Ne.symm (ne a (.inr ha) b (.inl hb))))).2⟩ ux vy
-  exact ⟨query_of_beside beside, query_of_beside fun y x hy hx => RowComparison.swap (beside x y hx hy)⟩
+    exact apart_under (apart_of_roots (roots u v ((restored _).trans hu) ((restored _).trans hv))) ux vy
+  exact ⟨query_of_selections apart, query_of_selections fun y x hy hx => (apart x y hx hy).swap⟩
 
 end Kernel

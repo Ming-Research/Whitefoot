@@ -1232,7 +1232,7 @@ def withRun {Q : Type} (sub? : Option Subscript) (base lo hi : Held) (k : Held â
       | .ref q _ =>
         match sub? with
         | some sub =>
-          let select := fun h c => k (.range q (slotPlaces sub q h c (offsets lo.toNat hi.toNat)))
+          let select := fun h c => k (.range (Place.run q) (slotPlaces sub q h c (offsets lo.toNat hi.toNat)))
           if sub.reads then
             .read { q with path := q.path ++ [Layout.head] } fun
               | .owned (.int 64 false h) =>

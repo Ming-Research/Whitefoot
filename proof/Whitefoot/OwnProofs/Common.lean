@@ -226,7 +226,7 @@ theorem stepRealizes_atomicSelectors {P : Type} {tc : TypeCells Ty} {val : Valua
 /-- The same traversal covers the elements and the base of a range,
 including a range with no elements. -/
 theorem Held.allStates_at {v : Held} {test : ObjId → Bool} {q : Place} {o : ObjId}
-    (all : v.allStates test = true) (target : q ∈ v.targets.getD [] ∨ v.base = some q)
+    (all : v.allStates test = true) (target : q ∈ v.targets.getD [] ∨ v.basePlace = some q)
     (root : q.root = .state o) : test o = true := by
   simp only [Held.allStates, Bool.and_eq_true] at all
   rcases target with hm | hb
@@ -240,7 +240,7 @@ theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {h : Holder Ty} {v : Held} {q : Place}
     (sources : atomicSources c entry after act a node callers = true) (beginning : node.beginsAtomic = true)
     (mem : h ∈ a.holders) (valid : h.invalid = none) (saved : entry.root? (.binding act h.name) = some v)
-    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (o : ObjId) : q.root ≠ .state o := by
+    (target : q ∈ v.targets.getD [] ∨ v.basePlace = some q) (o : ObjId) : q.root ≠ .state o := by
   unfold atomicSources at sources
   have begun := (Bool.and_eq_true_iff.mp sources).1
   simp only [beginning, Bool.not_true, Bool.false_or, Bool.and_eq_true] at begun
@@ -259,7 +259,7 @@ theorem atomicSources_param {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place}
     (sources : atomicSources c entry after act a node callers = true) (beginning : node.beginsAtomic = true)
     (mem : (x, t, .ref) ∈ c.body.params) (saved : entry.root? (.binding act (entryName x)) = some v)
-    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (o : ObjId) : q.root ≠ .state o := by
+    (target : q ∈ v.targets.getD [] ∨ v.basePlace = some q) (o : ObjId) : q.root ≠ .state o := by
   intro root
   unfold atomicSources at sources
   have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp sources).2 _ mem
@@ -271,7 +271,7 @@ private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {a
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
     (saved : entry.root? (.binding act (entryName x)) = some v)
-    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    (target : q ∈ v.targets.getD [] ∨ v.basePlace = some q) (root : q.root = .state o) :
     node.noLocalState c a = true ∧
     c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true := by
   unfold atomicSources at sources
@@ -287,7 +287,7 @@ theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
     (saved : entry.root? (.binding act (entryName x)) = some v)
-    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    (target : q ∈ v.targets.getD [] ∨ v.basePlace = some q) (root : q.root = .state o) :
     c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true :=
   (atomicSources_entry_checks sources mem saved target root).2
 
@@ -297,7 +297,7 @@ theorem atomicSources_noLocalState {c : Ctx Ty} {entry after : Store} {act : Act
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
     (saved : entry.root? (.binding act (entryName x)) = some v)
-    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    (target : q ∈ v.targets.getD [] ∨ v.basePlace = some q) (root : q.root = .state o) :
     node.beginsAtomic = false ∧
     ∀ sa ∈ nodeAccesses kw c a node.evs, ∀ l ∈ sa.locs, ∀ y, l.root ≠ .state y := by
   have checked := (atomicSources_entry_checks sources mem saved target root).1
@@ -999,7 +999,7 @@ omit [DecidableEq Ty] in
 /-- A location holds a reference in a store under two valuations equal on the
 symbols of its known prefix alike (`locHolds`). -/
 theorem locHolds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act : ActId} (l : Loc Ty)
-    (ts : List Place) (base : Option Place) (h : ∀ i ∈ l.known.steps.flatMap StepR.syms, v i = w i) :
+    (ts : List Place) (base : Option RunBase) (h : ∀ i ∈ l.known.steps.flatMap StepR.syms, v i = w i) :
     locHolds tc v st act l ts base = locHolds tc w st act l ts base := by
   have hb : l.boundedAt tc v st act = l.boundedAt tc w st act := by
     unfold Loc.boundedAt

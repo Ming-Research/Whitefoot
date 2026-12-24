@@ -47,7 +47,7 @@ theorem root_class {d : RowRun C P Ty} (x : RowAccess d) (nr : x.access.kind ≠
     simp only [accessHeld, hp] at hheld
     split at hheld
     · rename_i sel hsel
-      obtain ⟨mem, typed⟩ := Bool.and_eq_true_iff.mp hheld
+      obtain ⟨⟨mem, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp hheld).imp_left Bool.and_eq_true_iff.mp
       have nread : (x.access.kind == .read) = false :=
         Bool.eq_false_iff.mpr fun e => nr (beq_iff_eq.mp e)
       simp only [RowEdit.editTyped, nread, Bool.false_eq_true, ↓reduceIte] at typed
@@ -57,7 +57,16 @@ theorem root_class {d : RowRun C P Ty} (x : RowAccess d) (nr : x.access.kind ≠
         obtain ⟨root, steps⟩ := p
         dsimp only at hys
         subst hys
-        obtain ⟨q, fits, rfl⟩ := RowKept.fresh_measure hsel
+        rcases RowKept.fresh_measure hsel with ⟨q, fits, rfl⟩ | ⟨q, len, rfl⟩
+        rotate_left
+        · obtain ⟨b, n, t, rfl, storage, _⟩ := lengthPlace_iff.mp len
+          obtain ⟨ht, _⟩ := RowEdit.storage_facts storage
+          have place : x.access.place = b.below [Layout.lengths, n] := by
+            simpa [Sel.places] using List.contains_iff_mem.mp mem
+          rw [place]
+          intro hn
+          have hn : d.R.rootTy d.st.frames x.before b.root = none := hn
+          simp [RowEdit.addressTy, hn] at ht
         obtain ⟨t, ht, _⟩ := measure_word fits
         have place : x.access.place = q.below [i] := by
           simpa [Sel.places] using List.contains_iff_mem.mp mem

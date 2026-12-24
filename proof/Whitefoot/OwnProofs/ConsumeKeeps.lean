@@ -342,7 +342,7 @@ open StrandLocal (selRoot SelWF selWalk concretize_selWalk selWalk_cons selWalk_
 
 variable {Ty : Type} [DecidableEq Ty] {d : Root} {s s' : Store}
 
-theorem range_wf (hrw : rangesWellFormed s = true) {q : Root} {b : Place} {es ks : List Place}
+theorem range_wf (hrw : rangesWellFormed s = true) {q : Root} {b : RunBase} {es ks : List Place}
     (h : s.root? q = some (.range b es ks)) : ∀ e ∈ es, e.root = b.root := by
   have hm := StrandLocal.mem_of_root? h
   have hrw' : s.roots.all rangeHeldOk = true := hrw
@@ -409,7 +409,7 @@ theorem selStep_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : T
           simp [Held.targets] at this
   · cases sel with
     | one q =>
-      rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h0 | ⟨k, rest, h0⟩ | ⟨es, h0, hso⟩
+      rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h0 | ⟨k, rest, h0⟩ | ⟨_, es, h0, hso⟩
       · rw [h0] at hs
         cases hs
       · rw [h0] at hs
@@ -423,7 +423,8 @@ theorem selStep_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : T
         obtain ⟨k, rfl⟩ := hso e he
         rfl
     | elems b es =>
-      rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es a hd with h0 | ⟨x, hx, h0⟩ | ⟨es', hsub, h0⟩
+      rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es a hd with h0 | ⟨x, hx, h0⟩ |
+          ⟨es', hsub, h0⟩ | ⟨_, _, h0⟩
       · rw [h0] at hs
         cases hs
       · rw [h0] at hs
@@ -433,6 +434,9 @@ theorem selStep_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : T
       · rw [h0] at hs
         cases hs
         exact ⟨fun e he => hwf e (hsub.subset he), fun e => e⟩
+      · rw [h0] at hs
+        cases hs
+        exact ⟨trivial, fun e => e⟩
 
 
 theorem rootSel_wf (hrw : rangesWellFormed s = true) (act : ActId) (x : SRoot) {i0 : Sel}
@@ -590,7 +594,7 @@ theorem base_avoid {support : RefSupport} (h : ∀ q ∈ support.places, q.root 
   h q (List.mem_append_left _ (by simp [hq]))
 
 theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : TypeCells Ty}
-    {val : Valuation} {act : ActId} (l : Loc Ty) {ts : List Place} {base : Option Place}
+    {val : Valuation} {act : ActId} (l : Loc Ty) {ts : List Place} {base : Option RunBase}
     (hts : ∀ q ∈ ts, q.root ≠ d) (hb : ∀ q, base = some q → q.root ≠ d) (hne : ts ≠ [] ∨ base ≠ none)
     (hl : locSelects tc val s act l ts base = true) :
     ∃ fin, concretize tc val s act l.known = some fin ∧ selRoot fin ≠ d := by
@@ -626,7 +630,7 @@ theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc
         · exact hne hbq
     | some fin =>
       have hok := concretize_wf hnr hrw a hc
-      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = fin.places.any (·.covers q) := by
+      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = fin.holds q := by
         intro q
         simp [concretizesB, hc]
       refine ⟨fin, hc, ?_⟩
@@ -654,7 +658,7 @@ theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc
 
 theorem locHolds_release (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h : Released d s s')
     {tc : TypeCells Ty} {val : Valuation} {act : ActId} (l : Loc Ty) {ts : List Place}
-    {base : Option Place} (hts : ∀ q ∈ ts, q.root ≠ d) (hb : ∀ q, base = some q → q.root ≠ d)
+    {base : Option RunBase} (hts : ∀ q ∈ ts, q.root ≠ d) (hb : ∀ q, base = some q → q.root ≠ d)
     (hne : ts ≠ [] ∨ base ≠ none) (hl : locHolds tc val s act l ts base = true) :
     locHolds tc val s' act l ts base = true := by
   unfold locHolds at hl ⊢

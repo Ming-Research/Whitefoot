@@ -259,14 +259,24 @@ theorem step {a : StepR Ty} {x z : Sel}
       cases x with
       | one q => exact .inl (single parent bound shape fresh member part)
       | elems b es =>
-        right
         cases a <;> simp only [RowEdit.parentFits, selStep] at parent fresh <;> try contradiction
+        case measure i =>
+          left
+          split at fresh
+          · obtain rfl := Option.some.inj fresh
+            rw [List.mem_singleton.mp member]
+            simp [slotFilled, Place.below, show (Layout.lengths != Layout.slots) = true from rfl]
+          · cases fresh
         case index t j =>
+          right
           obtain ⟨w, get, eq⟩ := Option.map_eq_some_iff.mp fresh
           subst z
           rw [List.mem_singleton.mp member]
           exact List.mem_of_getElem? get
         case range t lo hi =>
+          right
+          split at fresh
+          · cases fresh
           have eq : Sel.elems b ((es.drop (val lo)).take (val hi - val lo)) = z := Option.some.inj fresh
           subst z
           obtain ⟨_, _, _, get⟩ := ov_mem_drop_take es (val lo) (val hi - val lo) d member

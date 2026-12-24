@@ -71,9 +71,8 @@ theorem written_entry {q : Place} (empty : noPreparedRefs s act = true) (hq : q 
       | some v =>
         have ok := List.all_eq_true.mp empty _ (ov_root?_mem hr)
         rw [hr] at hp
-        obtain ⟨z, hz, _⟩ := heldRowPlaces_target hp
         cases v with
-        | owned o => simp [Held.targets] at hz
+        | owned o => simp at hp
         | ref q => simp [Held.targets, Creation.argument_name] at ok
         | range o es => simp [Held.targets, Creation.argument_name] at ok
   · simp [hw] at hm
@@ -580,7 +579,7 @@ a key set it depends on. -/
 theorem protects {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held}
     (root : d.m.store.root? (.binding g.act z.name) = some v) {w : Place}
     (hw : Writes d.R d.m (parts d.R) above w) :
-    (∀ q ∈ v.targets.getD [], machineRel.properPrefix w q = false) ∧ (∀ o, v.base = some o → w.covers o = false) ∧
+    (∀ q ∈ v.targets.getD [], machineRel.properPrefix w q = false) ∧ (∀ o ∈ v.base, w.covers o.toPlace = false) ∧
       ∀ y ∈ v.selectors, w.covers y = false := by
   have all := List.all_eq_true.mp (h.waits.structural w hw).2 v
     (List.mem_filterMap.mpr ⟨z, mem, by simp [valid, root]⟩)
@@ -847,7 +846,7 @@ theorem entry_no_begin {k : Nat} {x : String} {t : Ty} (param : b.params[k]? = s
 
 theorem holder_no_begin {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held}
     (root : d.m.store.root? (.binding g.act z.name) = some v)
-    (hq : q ∈ v.targets.getD [] ∨ v.base = some q) {o : ObjId}
+    (hq : q ∈ v.targets.getD [] ∨ v.basePlace = some q) {o : ObjId}
     (state : q.root = .state o) : d.node.beginsAtomic = false := by
   refine Bool.eq_false_iff.mpr fun begins => ?_
   have all := (Bool.and_eq_true_iff.mp (h.outside_state begins)).2
@@ -1007,7 +1006,14 @@ theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.inval
     rcases types x hx with address | word
     case inr =>
       obtain ⟨c, ws, T, rfl, path, address⟩ := wordPos_iff.mp word
-      obtain ⟨plain, i, rfl, _⟩ := wordPath_shape path
+      obtain ⟨plain, ⟨i, rfl, _⟩ | ⟨n, e, rfl, el, keyed⟩⟩ := wordPath_shape path
+      rotate_left
+      · have out := outside _ cover (.inl ⟨_, hx, rfl⟩)
+        have kept := keptTargets _ hx
+        rw [below_two] at cover ne lt kept
+        rcases cover_one ((cover_one cover).resolve_right (fun eq => ne eq.symm)) with above | rfl
+        · exact dest_above (respects d) hq out kept cover lt address above (.inl plain)
+        · exact dest_table (respects d) hq out kept cover lt address plain el keyed
       exact dest_above (respects d) hq (outside _ cover (.inl ⟨_, hx, rfl⟩)) (keptTargets _ hx) cover lt address
         ((cover_one cover).resolve_right (fun eq => ne eq.symm)) (.inl plain)
     obtain ⟨T, address⟩ := address

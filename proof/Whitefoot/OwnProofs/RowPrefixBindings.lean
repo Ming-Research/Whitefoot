@@ -1056,7 +1056,12 @@ private theorem fold_measure_deep {tc : TypeCells Ty} {val : Valuation} {s : Sto
         split at run <;> try contradiction
         split at run <;> try contradiction
         cases z with
-        | elems => simp [selStep] at run
+        | elems b es =>
+          simp only [selStep] at run
+          split at run
+          · obtain rfl := Option.some.inj run
+            simp [Sel.places, Place.below]
+          · cases run
         | one p =>
           obtain rfl : .one (p.below [n]) = sel := by simpa [selStep] using run
           simp [Sel.places, Place.below]

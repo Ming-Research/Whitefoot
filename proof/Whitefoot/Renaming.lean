@@ -111,6 +111,9 @@ def Root.rename (r : Renaming) : Root → Root
 
 def Place.rename (r : Renaming) (p : Place) : Place := ⟨p.root.rename r, p.path⟩
 
+/-- A base keeps whether its elements are entries of a map. -/
+def RunBase.rename (r : Renaming) (b : RunBase) : RunBase := ⟨b.toPlace.rename r, b.keyed⟩
+
 def Held.rename (r : Renaming) : Held → Held
   | .owned v => .owned (v.rename r)
   | .ref p ks => .ref (p.rename r) (ks.map (Place.rename r))
@@ -137,9 +140,13 @@ theorem Place.map_rename_symm (r : Renaming) (ps : List Place) :
   | nil => rfl
   | cons p ps ih => rw [List.map_cons, List.map_cons, Place.rename_symm, ih]
 
+theorem RunBase.rename_symm (r : Renaming) (b : RunBase) : (b.rename r.symm).rename r = b := by
+  cases b
+  simp only [RunBase.rename, Place.rename_symm]
+
 theorem Held.rename_symm (r : Renaming) (h : Held) : (h.rename r.symm).rename r = h := by
   cases h <;>
-    simp only [Held.rename, Owned.rename_symm, Place.rename_symm, Place.map_rename_symm]
+    simp only [Held.rename, Owned.rename_symm, Place.rename_symm, RunBase.rename_symm, Place.map_rename_symm]
 
 /-- A release's walk, renamed: the walk of the value under its old names,
 with the objects it gives renamed. -/

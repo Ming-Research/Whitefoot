@@ -294,15 +294,15 @@ omit [DecidableEq Ty] in
 /-- No walk that ends at the selection steps into the slots of the window. -/
 private theorem no_projection {q : Place} {w : RowSelection Ty}
     (held : w.held.targets = some w.targets) (aside : Aside q w)
-    (inside : (∀ z ∈ w.targets, (q.below [Layout.slots]).covers z = true) ∧
+    (inside : (∀ z ∈ w.targets, ∃ k, Layout.slots ≤ k ∧ (q.below [k]).covers z = true) ∧
       (∀ b ∈ w.held.base, q.covers b = true)) : False := by
   obtain ⟨y, _, places, baseEq⟩ := RowEdit.held_selection held
   cases y with
   | one z =>
     have mem : z ∈ w.targets := by rw [← places]; simp [Sel.places]
-    have hit := inside.1 z mem
-    have strict : q.path.length < (q.below [Layout.slots]).path.length := by simp [Place.below]
-    obtain ⟨root, pref⟩ := ov_covers_iff.mp (ov_covers_trans (ov_covers_below q [Layout.slots]) hit)
+    obtain ⟨k, part, hit⟩ := inside.1 z mem
+    have strict : q.path.length < (q.below [k]).path.length := by simp [Place.below]
+    obtain ⟨root, pref⟩ := ov_covers_iff.mp (ov_covers_trans (ov_covers_below q [k]) hit)
     have lt := Nat.lt_of_lt_of_le strict (ov_covers_iff.mp hit).2.length_le
     rcases aside.1 z mem with clear | ⟨i, small, rfl⟩
     · rw [RowEditClass.proper_of_prefix root.symm lt pref] at clear
@@ -311,7 +311,7 @@ private theorem no_projection {q : Place} {w : RowSelection Ty}
       · have le := (ov_covers_iff.mp above).2.length_le
         omega
       · obtain ⟨_, rfl⟩ := below_one_inj same
-        exact Nat.lt_irrefl _ small
+        exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le small part)
   | elems b es =>
     have mem : b ∈ w.held.base := by rw [← baseEq]; rfl
     have hit := inside.2 b mem
@@ -354,7 +354,7 @@ theorem storage_excluded {tc : TypeCells Ty} {val : Valuation} {now : Store}
   have yPrefix := Sel.matchesCapture_prefix capture
   have enclosure : Encloses (some final) w.targets w.held.base := by
     rw [← places, ← baseEq]
-    refine ⟨fun z hz => ⟨z, yPrefix.places_subset hz, ov_covers_refl _⟩, ?_⟩
+    refine ⟨fun z hz => .of_mem (yPrefix.places_subset hz) (ov_covers_refl _), ?_⟩
     intro b hb
     rw [yPrefix.base_eq] at hb
     cases final with

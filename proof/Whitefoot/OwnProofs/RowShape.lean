@@ -121,7 +121,11 @@ theorem Here.occupied_at (H : Here d pre e post s prior) {a : AState Ty} {u : St
   obtain ⟨_, _, _, operand⟩ := x.positions.2 _ _ _ ev
   obtain ⟨sel, _, mem, fresh, _⟩ := operand p hp
   obtain ⟨T0, hT0⟩ := root_typed ty
-  obtain ⟨T, Z, cov, whole, same, _⟩ := H.cover_at M bef ev hp ready noPart noState locs hT0
+  have nl : RowEdit.lengthPlace d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = false := by
+    refine Bool.eq_false_iff.mpr fun len => ?_
+    rw [types_at H.before.noBegin x, bef] at len
+    cases (RowEdit.wordPos_untyped (lengthPlace_word len)).symm.trans ty
+  obtain ⟨T, Z, cov, whole, same, _⟩ := H.cover_at M bef ev hp ready noPart noState locs nl hT0
   have sameW : u.root? x.access.place.root = s.root? x.access.place.root := by
     rw [(ov_covers_iff.mp cov).1]
     exact same
@@ -861,6 +865,16 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     exact ready
   have locs := H.locs_at H.mid ready
   obtain ⟨T0, hT0⟩ := root_typed tq
+  have nl : RowEdit.lengthPlace d.R.tc x1.before (d.R.rootTy d.st.frames x1.before) x1.access.place = false := by
+    refine Bool.eq_false_iff.mpr fun len => ?_
+    rw [types_at H.before.noBegin x1, bef1, place1] at len
+    obtain ⟨b, n, u, eq, base, keyed, _⟩ := lengthPlace_iff.mp len
+    obtain ⟨rfl, _⟩ := below_one_inj (eq.trans (below_two b Layout.lengths n))
+    obtain ⟨address, plain, _, el⟩ := RowEdit.storage_facts base
+    have untyped := RowEdit.word_route (wordPath_length (n := n) plain el keyed) address (l := [Layout.lengths])
+      ⟨[n], rfl⟩ (by simp) []
+    rw [List.append_nil, tq] at untyped
+    cases untyped
   obtain ⟨T, Z, cov, whole, _, near⟩ := H.cover_at H.mid bef1 ev1 rfl readyW
     (by simpa [namesPart, RPlace.extend] using noPart) (fun z hz => noState z hz) (fun l hl => by
       obtain ⟨l0, hl0, rfl⟩ := List.mem_map.mp hl
@@ -870,7 +884,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
         have same : (l0.extend [.measure Layout.len]).root = l0.root := by cases l0 <;> rfl
         rw [same]
         exact live
-      · exact .inr ⟨none, rfl⟩) (T0 := T0) (by rw [place1]; exact hT0)
+      · exact .inr ⟨none, rfl⟩) nl (T0 := T0) (by rw [place1]; exact hT0)
   rw [place1] at cov hv1 found1
   have cq : Z.covers q = true := by
     rcases near q Layout.len (by simp [RPlace.extend]) place1 with cq | hole

@@ -495,7 +495,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuatio
         simp only [accessHeld, wordRead] at held
         split at held
         · rename_i sel fresh
-          obtain ⟨within, edit⟩ := Bool.and_eq_true_iff.mp held
+          obtain ⟨within, edit⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1
           refine place_there law rfl (K := Origin c s act (boundSoFar act prior) p) rfl (cut_parts parts _ w)
             (fun z start _ => ?_) fresh (List.contains_iff_mem.mp within) edit
           rw [cut_start cut] at start
@@ -558,7 +558,7 @@ theorem place_itself (law : LawfulCells c.tc) {val : Valuation} {entry : Store} 
   simp only [accessHeld] at held
   split at held
   · rename_i sel fresh
-    obtain ⟨within, typed⟩ := Bool.and_eq_true_iff.mp held
+    obtain ⟨within, typed⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1
     refine place_there law rfl (K := Origin c s act (boundSoFar act prior) p) rfl parts
       (fun z start plain => ?_) fresh (List.contains_iff_mem.mp within) typed
     exact start_good ground (fun through => by rwa [written_none through] at plain) root start

@@ -108,7 +108,7 @@ theorem record_mem {act : ActId} {g : String} {ts : List Place} {base : RefSuppo
       simp [boundSoFar]
     · exact List.mem_append_left _ (record_mem mem)
 
-theorem recordSel_places {ts : List Place} {base : Option Place} {sel : Sel}
+theorem recordSel_places {ts : List Place} {base : Option RunBase} {sel : Sel}
     (h : recordSel ts base = some sel) : sel.places = ts := by
   cases base with
   | some b =>

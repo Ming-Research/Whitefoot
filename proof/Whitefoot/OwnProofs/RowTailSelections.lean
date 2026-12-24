@@ -71,7 +71,7 @@ theorem slots_root {sub : Subscript} {q : Place} {h c : Nat} {offs : List Nat} :
   rfl
 
 theorem under_slots {R : Root} {sub : Subscript} {q : Place} {h c : Nat} {offs : List Nat}
-    (hq : q.root = R) : under R (.elems q (slotPlaces sub q h c offs)) :=
+    (hq : q.root = R) : under R (.elems q.run (slotPlaces sub q h c offs)) :=
   ⟨hq, fun e he => (slots_root e he).trans hq⟩
 
 /-- The entries a key set selects in a map lie under the map's root. -/

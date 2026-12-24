@@ -118,7 +118,7 @@ theorem measure_written {c : Ctx Ty} {p : RPlace Ty} {i : Nat} (last : p.steps.g
     | nil => simp at last
     | cons a l => simpa [List.getLast?_cons_cons] using last
 
-/-- A fresh resolution that ends at a stored word selects that word of an
+/-- A fresh resolution that ends at a stored word selects a word of an
 addressed place. -/
 theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty} {act : ActId}
     {refs : List (String × Option Sel)} {p : RPlace Ty} {sel : Sel} {i : Nat} {W : Place}
@@ -142,7 +142,13 @@ theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
         simp only [selStep, Option.some.injEq] at hz
         subst hz
         exact ⟨q, [i], S, List.mem_singleton.mp mem, hS, path⟩
-      | elems b es => simp [selStep] at hz
+      | elems b es =>
+        simp only [selStep] at hz
+        split at hz
+        · obtain rfl := Option.some.inj hz
+          obtain ⟨q, ws, S, eq, path, hS⟩ := wordPos_iff.mp (lengthPlace_word (measure_length parent))
+          exact ⟨q, ws, S, (List.mem_singleton.mp mem).trans eq, hS, path⟩
+        · cases hz
     · cases hz
   · cases hz
 
@@ -515,23 +521,29 @@ theorem Here.through (H : Here d pre e post s prior) {a : AState Ty} {u : Store}
         exact .inr mem
 
 /-- A fresh resolution that ends at a stored word is that word of the place its
-prefix resolves to. -/
+prefix resolves to, or the length of the entries it resolves to. -/
 theorem fresh_prefix {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty} {act : ActId}
     {refs : List (String × Option Sel)} {p : RPlace Ty} {sel : Sel} {i : Nat}
     (fresh : RowEdit.fresh c val entry now rt act refs (p.extend [.measure i]) = some sel) :
-    ∃ q, RowEdit.fresh c val entry now rt act refs p = some (.one q) ∧ sel = .one (q.below [i]) := by
+    (∃ q, RowEdit.fresh c val entry now rt act refs p = some (.one q) ∧ sel = .one (q.below [i])) ∨
+      ∃ q, RowEdit.lengthPlace c.tc now rt q = true ∧ sel = .one q := by
   unfold RowEdit.fresh at fresh
   rw [resolve_final_step _ _ _ _ _ p (.measure i) (by simp)] at fresh
   obtain ⟨z, hz, step⟩ := Option.bind_eq_some_iff.mp fresh
   unfold RowEdit.freshStep at step
   split at step
-  · unfold formationStep at step
+  · rename_i parent
+    unfold formationStep at step
     split at step
     · cases z with
       | one q =>
         simp only [selStep, Option.some.injEq] at step
-        exact ⟨q, hz, step.symm⟩
-      | elems b es => simp [selStep] at step
+        exact .inl ⟨q, hz, step.symm⟩
+      | elems b es =>
+        simp only [selStep] at step
+        split at step
+        · exact .inr ⟨_, measure_length parent, (Option.some.inj step).symm⟩
+        · cases step
     · cases step
   · cases step
 
@@ -547,8 +559,22 @@ theorem inRow_of {c : Ctx Ty} {pr : Query Ty → Bool} {write : Bool} {l : Loc T
   simp only [Bool.and_eq_true] at cov
   exact List.any_eq_true.mpr ⟨en, hen, cov.1.1.1⟩
 
-/-- An access at a written place is at or under a whole place, where its root
-has a type. The place's root is as the boundary left it. Where the written
+/-- An access of a written place that is not at the length of selected entries
+is at a place one of its locations could be written at. -/
+theorem source_stored {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEvent pre e sa) {p : RPlace Ty}
+    (hp : sa.place = some p)
+    (nl : RowEdit.lengthPlace d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = false) :
+    ∃ l ∈ sa.locs, l.stored d.R.tc (d.R.val d.m d.f) (formationStore d.m.store x.before d.f.act l.known.root)
+      d.f.act x.access.place = true := by
+  by_cases read : x.access.kind = .read
+  · exact (x.read_source ev hp read).resolve_left fun h => by rw [show _ = false from nl] at h; cases h
+  · have matched := (x.positions.2 _ _ _ ev).2.1
+    simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at matched
+    obtain ⟨_, l, hl, _, _, stored⟩ := matched
+    exact ⟨l, hl, (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using read)⟩
+
+/-- An access at a written place that is not at the length of selected entries
+is at or under a whole place, where its root has a type. The place's root is as the boundary left it. Where the written
 place names a stored word, the whole place is above the storage or is an entry
 target of the row. -/
 theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store} (M : Mid d pre s a u)
@@ -557,18 +583,19 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     (noState : ∀ z, p.root ≠ .state z)
     (locs : ∀ l ∈ sa.locs, ((∃ r, holderOf d.context p = some r) ∧ LiveTargets.LiveRoot a.live l.root) ∨
       (holderOf d.context p = none ∧ l = .path p))
+    (nl : RowEdit.lengthPlace d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = false)
     {T0 : Ty} (root : RowKept.startTy d x.access.place.root = some T0) :
     ∃ T Z, Z.covers x.access.place = true ∧ Whole d u T Z ∧ u.root? Z.root = s.root? Z.root ∧
       ∀ q i, p.steps.getLast? = some (.measure i) → x.access.place = q.below [i] →
         Z.covers q = true ∨ Z ∈ rowHoles d.m.store d.b d.f.act [] := by
-  obtain ⟨_, matched, _, operand⟩ := x.positions.2 _ _ _ ev
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+  obtain ⟨_, _, _, operand⟩ := x.positions.2 _ _ _ ev
+  obtain ⟨l, hl, stored⟩ := source_stored ev hp nl
   obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
   have mem : sa ∈ nodeAccesses d.widths d.context d.input d.node.evs := List.mem_of_getElem? (x.static_at ev)
   have under := List.all_eq_true.mp (List.all_eq_true.mp
     (nodeAccessesUnderRow (kw := d.widths) (RowEditEvents.node_at d.toRowRun) rowsCovered) sa mem) l hl
   have nd := RowOwners.plain_of_under under
-  obtain ⟨r, hr, cover⟩ := rootCovers nd conc
+  obtain ⟨r, hr, cover⟩ := storedStart nd stored
   have sameRoot : x.access.place.root = r.root := (ov_covers_iff.mp cover).1
   have types := H.before.types
   have rootLoc : l.root = l.known.root := RowKept.root_known l
@@ -657,7 +684,11 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
         have deref : StepR.deref ∉ [(StepR.measure i : StepR Ty)] := by simp
         have holder := FirstEvent.holder_extend d.context p0 [.measure i] deref
         have owner := FirstEvent.owner_extend d.context p0 [.measure i] deref
-        obtain ⟨q0, fresh0, eq0⟩ := fresh_prefix fresh
+        rcases fresh_prefix fresh with ⟨q0, fresh0, eq0⟩ | ⟨q0, len, eq0⟩
+        rotate_left
+        · rw [eq0] at wmem
+          rw [List.mem_singleton.mp wmem] at nl
+          cases nl.symm.trans len
         have here : x.access.place = q0.below [i] := by
           rw [eq0] at wmem
           exact List.mem_singleton.mp wmem
@@ -713,6 +744,20 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     ∃ w m, v = .owned w ∧ fitsF d.R.tc m t w [] = true := by
   obtain ⟨_, _, _, operand⟩ := x.positions.2 _ _ _ ev
   obtain ⟨sel, _, mem, fresh, edit⟩ := operand p hp
+  cases nl : RowEdit.lengthPlace d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place with
+  | true =>
+    have wordy : t = d.R.tc.word := by
+      by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
+      · obtain ⟨i, last⟩ := last
+        exact measure_ty last ty
+      · rcases edit_placed edit (fun i h => last ⟨i, h⟩) ty with addr | ⟨eq, _⟩
+        · cases (RowEdit.wordPos_untyped (lengthPlace_word nl)).symm.trans addr
+        · exact eq
+    obtain ⟨_, n, _, _, _, _, value⟩ := lengthPlace_iff.mp nl
+    rw [bef, hv] at value
+    have prim : d.R.tc.primitive d.R.tc.word = true := (RowEditAccess.lawful d).word_primitive
+    exact ⟨.int 64 false n, 1, Option.some.inj value, by simp [wordy, fitsF, prim]⟩
+  | false =>
   rw [types_at H.before.noBegin x, bef] at fresh edit
   -- a value found at a descriptor word
   have atWord : ∀ {q : Place} {S : Ty} {ws : Path}, x.access.place = q.below ws →
@@ -720,7 +765,7 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       ∃ w m, v = .owned w ∧ fitsF d.R.tc m d.R.tc.word w [] = true := by
     intro q S ws eq tq path
     obtain ⟨R0, hR0⟩ := root_typed tq
-    obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at M bef ev hp ready noPart noState locs (T0 := R0)
+    obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at M bef ev hp ready noPart noState locs nl (T0 := R0)
       (by rw [eq]; exact hR0)
     rw [eq] at cov hv
     rcases whole.over_word tq path cov with cq | ⟨rfl, rfl⟩
@@ -749,7 +794,7 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       rw [eq]
       exact atWord here st path
     obtain ⟨R0, hR0⟩ := root_typed addr
-    obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at M bef ev hp ready noPart noState locs hR0
+    obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at M bef ev hp ready noPart noState locs nl hR0
     exact whole.below cov addr hv
 
 /-! ## The operands of the event -/
@@ -876,7 +921,7 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
           obtain ⟨r, hr, cover⟩ := rootCovers nd conc
           have kroot : (Loc.path p).known.root = .binding y := proot
           rw [kroot] at hr
-          rw [(ov_covers_iff.mp cover).1, ov_mem_one.mp hr]
+          rw [(ov_covers_iff.mp cover).1, ov_reach_one.mp hr]
           rfl
         have ne : x.access.place.root ≠ R := by
           intro eq'

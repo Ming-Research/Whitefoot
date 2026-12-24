@@ -655,7 +655,7 @@ private theorem holds_leLen {act : ActId} {q : RPlace Ty} {z : Sel} (i : Sym)
   cases z.len? s <;> rfl
 
 theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
-    {act : ActId} {l : Loc Ty} {places : List Place} {base : Option Place}
+    {act : ActId} {l : Loc Ty} {places : List Place} {base : Option RunBase}
     (root : rootSel u act l.known.root = rootSel s act l.known.root)
     (nd : .deref ∉ l.known.steps) (typed : l.knownTyped tc val s rt act = true)
     (holds : locHolds tc val s act l places base = true) :

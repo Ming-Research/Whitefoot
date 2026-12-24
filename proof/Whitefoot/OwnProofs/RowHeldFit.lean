@@ -1228,7 +1228,12 @@ theorem word_slots [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root �
     (address : RowEdit.addressTy tc s rt c = some t) (el : tc.elem t = some e)
     (word : wordTyped tc s rt u x = true) : False := by
   obtain ⟨z, ws, t', same, path, base⟩ := wordPos_iff.mp (wordPos_of_typed nc word)
-  obtain ⟨_, i, rfl, step⟩ := wordPath_shape path
+  obtain ⟨_, ⟨i, rfl, step⟩ | ⟨n, _, rfl, _⟩⟩ := wordPath_shape path
+  rotate_left
+  · obtain ⟨rfl, _⟩ := below_one_inj (eq.symm.trans (same.trans (below_two z Layout.lengths n)))
+    have untyped := RowEdit.word_route path base (l := [Layout.lengths]) ⟨[n], rfl⟩ (by simp) []
+    rw [List.append_nil, address] at untyped
+    cases untyped
   obtain ⟨rfl, rfl⟩ := below_one_inj (eq.symm.trans same)
   obtain rfl := Option.some.inj (address.symm.trans base)
   rcases step with ⟨_, lt⟩ | ⟨none, _⟩
@@ -1250,7 +1255,7 @@ hole below it can empty: a value of the word's type. -/
 theorem word_at (law : LawfulCells tc) {t : Ty} {ws : Path} (word : wordPath tc t ws = true) {n : Nat}
     {v : Owned} {holes : List Path} (fits : fitsF tc n t v holes = true) (no : holes.contains [] = false) :
     ∃ w, v.at? ws = some w ∧ ∀ holes, fitsF tc 1 tc.word w holes = true := by
-  obtain ⟨plain, i, rfl, path⟩ := wordPath_shape word
+  obtain ⟨plain, path⟩ := wordPath_shape word
   obtain ⟨np, nh⟩ := Bool.or_eq_false_iff.mp plain
   have prim : tc.primitive tc.word = true := law.word_primitive
   have int : ∀ b sg x holes, fitsF tc 1 tc.word (.int b sg x) holes = true := by
@@ -1270,7 +1275,7 @@ theorem word_at (law : LawfulCells tc) {t : Ty} {ws : Path} (word : wordPath tc 
   | handle _ => have f : tc.handle t = true := fits; simp [f] at nh
   | keyed _ => cases (show false = true from fits)
   | agg heap tag parts =>
-    rcases path with ⟨⟨e, el⟩, lt⟩ | ⟨el, keys, fields, variants, lt⟩
+    rcases path with ⟨i, rfl, ⟨⟨e, el⟩, lt⟩ | ⟨el, keys, fields, variants, lt⟩⟩ | ⟨j, e, rfl, el, keyed⟩
     · have three : i = 0 ∨ i = 1 ∨ i = 2 := by
         have : i < 3 := lt
         omega
@@ -1293,6 +1298,11 @@ theorem word_at (law : LawfulCells tc) {t : Ty} {ws : Path} (word : wordPath tc 
       obtain ⟨_, _, _, _, eq⟩ := keySet_form fits.2.2
       cases eq
       rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl <;> exact ⟨_, rfl, int _ _ _⟩
+    · simp only [Bool.and_eq_true, el, keyed, ↓reduceIte] at fits
+      obtain ⟨_, body⟩ := fits
+      split at body
+      · exact ⟨.int 64 false j, rfl, int _ _ _⟩
+      · cases body
 
 /-- `word_at` at a place. -/
 theorem word_value (law : LawfulCells tc) {s : Store} {z : Place} {t : Ty} {L : List Place} {ws : Path}
@@ -1351,13 +1361,13 @@ theorem word_fit_any (law : LawfulCells tc) {s : Store} {q : Place} {K : List Pl
 under a location rooted at the binding it lies in: a reference parameter's
 root selects places outside the activation. -/
 theorem local_root [DecidableEq Ty] {act : ActId} {s : Store} {val : Valuation} {l : Loc Ty} {ts : List Place}
-    {base : Option Place} {q : Place} {x : String} (outside : passedRefsOutside s act = true)
+    {base : Option RunBase} {q : Place} {x : String} (outside : passedRefsOutside s act = true)
     (resolved : Joins.Resolved l) (holds : locHolds tc val s act l ts base = true) (hq : q ∈ ts)
     (hr : q.root = .binding act x) : l.root = .binding x := by
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
   have atRoot := Joins.enclose_prefix _ _ resolved encl
-  obtain ⟨p, hp, cover⟩ := atRoot.1 q hq
+  obtain ⟨p, hp, cover⟩ := (atRoot.1 q hq).reach
   have ok := ov_root_ok outside l.known.root p hp
   have e : q.root = p.root := (ov_covers_iff.mp cover).1
   rw [← e, hr, Joins.known_root] at ok

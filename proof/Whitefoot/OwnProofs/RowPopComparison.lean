@@ -27,7 +27,7 @@ private theorem singleton_encloses (p : Place) :
   intro w hw
   have eq : w = p := by simpa [Sel.places] using hw
   subst w
-  exact ⟨p, ov_mem_one.mpr rfl, ov_covers_refl _⟩
+  exact .of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _)
 
 private theorem measure_separates {pr : Query Ty → Bool} {tc : TypeCells Ty}
     {p : RPlace Ty} {ss : List (StepR Ty)} {same : Bool}
@@ -146,7 +146,7 @@ private theorem suffix_noProper (f : Facts c.tc c.proves val entry now act)
   have enclosed : Encloses (some u) y.places y.base? := by
     refine ⟨?_, ?_⟩
     · intro v hv
-      exact ⟨v, py.places_subset hv, ov_covers_refl _⟩
+      exact .of_mem (py.places_subset hv) (ov_covers_refl _)
     · intro base hbase
       have hb' : u.base? = some base := py.base_eq.symm.trans hbase
       cases u with

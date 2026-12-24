@@ -48,7 +48,8 @@ section
 variable {Ty : Type} [DecidableEq Ty]
 
 /-- What a row step selects from a selection: a part of one place. A row
-step projects nothing from elements. -/
+step projects nothing from elements: nothing writes the length of a view
+[TYPE-2], so no entry's written place is one (`Loc.stored`). -/
 def rowSel (o : Option Sel) (s : RowStep) : Option Sel :=
   match o with
   | some (.one q) => some (.one (q.below [s.part]))
@@ -88,7 +89,7 @@ theorem heldRowPlaces_ref (path : RowPath) (q : Place) {ks : List Place} :
     heldRowPlaces path (some (.ref q ks)) = [q.below path.below] := by
   simp [heldRowPlaces, Held.sel?, rowSels_one, Sel.places, RowPath.below]
 
-theorem heldRowPlaces_range (path : RowPath) (b : Place) (es : List Place) {ks : List Place} :
+theorem heldRowPlaces_range (path : RowPath) (b : RunBase) (es : List Place) {ks : List Place} :
     heldRowPlaces path (some (.range b es ks)) = if path.steps.isEmpty then es else [] := by
   unfold heldRowPlaces
   cases path.steps with
@@ -862,7 +863,7 @@ def selectedIn (tc : TypeCells Ty) (val : Valuation) (s : Store) (trace : Histor
   decide (s.root? (.binding act h.name) = some w.held) && decide (w.held.targets = some w.targets) &&
     decide (w.loc ∈ h.targets) && locHolds tc val s act w.loc w.targets w.held.base &&
     w.targets.all s.placeExists && refValid trace (.binding act h.name) && holderTyped tc s rootTy b act h &&
-    (!(w.targets.all (outsideAct act) && w.held.base.all (outsideAct act)) ||
+    (!(w.targets.all (outsideAct act) && w.held.base.all (fun b => outsideAct act b.toPlace)) ||
       heldFits tc s holes b h.name w.held)
 
 /-- The clauses `selectedIn` holds. -/
@@ -873,7 +874,7 @@ theorem selectedIn_iff {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace 
       s.root? (.binding act h.name) = some w.held ∧ w.held.targets = some w.targets ∧ w.loc ∈ h.targets ∧
         locHolds tc val s act w.loc w.targets w.held.base = true ∧ w.targets.all s.placeExists = true ∧
         refValid trace (.binding act h.name) = true ∧ holderTyped tc s rootTy b act h = true ∧
-        ((w.targets.all (outsideAct act) && w.held.base.all (outsideAct act)) = true →
+        ((w.targets.all (outsideAct act) && w.held.base.all (fun b => outsideAct act b.toPlace)) = true →
           heldFits tc s holes b h.name w.held = true) := by
   unfold selectedIn
   constructor
@@ -886,7 +887,7 @@ theorem selectedIn_iff {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace 
   · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
     simp only [Bool.and_eq_true, decide_eq_true_eq]
     refine ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, ?_⟩
-    cases ho : (w.targets.all (outsideAct act) && w.held.base.all (outsideAct act)) with
+    cases ho : (w.targets.all (outsideAct act) && w.held.base.all (fun b => outsideAct act b.toPlace)) with
     | false => rfl
     | true => simpa using h8 ho
 
@@ -1937,8 +1938,7 @@ def CoveringSelection (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : 
    | _ => False) ∧
   concretize c.tc val entry act r = some outer ∧
   concretize c.tc val (formationStore entry now act r.root) act r = some outer ∧
-  (∀ q ∈ x.places, ∃ a ∈ outer.places, a.covers q = true) ∧
-  (∀ b ∈ x.base?, outer.base? = some b ∨ ∃ a ∈ outer.places, a.covers b = true)
+  (∀ q ∈ x.places, outer.holds q = true) ∧ (∀ b ∈ x.base?, outer.base? = some b ∨ outer.holds b = true)
 
 /-- One of two roots is a reference parameter's referent and the other the
 state an atomic statement of the body opens. -/
@@ -1951,7 +1951,8 @@ it from, lies in different storage, the base of a range included. -/
 def RootsBeside (entry now : Store) (act : ActId) (p q : SRoot) : Prop :=
   ∀ u v, rootSel (formationStore entry now act p) act p = some u →
     rootSel (formationStore entry now act q) act q = some v →
-    ∀ a, a ∈ u.places ∨ u.base? = some a → ∀ b, b ∈ v.places ∨ v.base? = some b → a.root ≠ b.root
+    ∀ a, a ∈ u.places ∨ u.base?.map RunBase.toPlace = some a →
+      ∀ b, b ∈ v.places ∨ v.base?.map RunBase.toPlace = some b → a.root ≠ b.root
 
 /-- No reference parameter of the body was passed a place in a state that a
 statement binding of the activation names in the store `now` [WAIT-1]. -/
@@ -1959,7 +1960,7 @@ def StatesOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
   ∀ name t binder o ks v z, (name, t, .ref) ∈ b.params → binder ∈ b.atomicBinders →
     now.root? (.binding act binder) = some (.ref ⟨.state o, []⟩ ks) →
     entry.root? (.binding act (entryName name)) = some v →
-    (z ∈ v.targets.getD [] ∨ v.base = some z) → z.root ≠ .state o
+    (z ∈ v.targets.getD [] ∨ v.basePlace = some z) → z.root ≠ .state o
 
 /-- Part 5c4c supplies the two entries for the actual question, in the
 order asked by `judge`, including `separatedBefore`'s cuts. A reference

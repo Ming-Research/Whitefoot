@@ -122,7 +122,15 @@ theorem ov_place_depth {p : Place} (hs : SibsO (some sel)) (hp : p ∈ sel.place
     obtain ⟨k, rfl⟩ := (hs : SlotsOf b es) p hp
     simp [Place.below, Sel.pathDepth]
 
-private theorem base_depth {p : Place} (hp : p ∈ sel.base?) : p.path.length < sel.pathDepth := by
+/-- What a selection's lengths take lies as deep as what it selects. -/
+theorem ov_cell_depth {p : Place} (hs : SibsO (some sel)) (hp : ovCell (some sel) p) :
+    p.path.length = sel.pathDepth := by
+  rcases hp with hp | ⟨b, es, n, eq, _, rfl⟩
+  · exact ov_place_depth hs hp
+  · cases eq
+    simp [Place.below, Sel.pathDepth]
+
+private theorem base_depth {p : RunBase} (hp : p ∈ sel.base?) : p.path.length < sel.pathDepth := by
   cases sel with
   | one => cases hp
   | elems b es =>
@@ -215,7 +223,18 @@ theorem ov_suffixDepth (hwf : rangesWellFormed st = true) (hs : SibsO (some sel)
           exact ⟨m, hm, hl⟩
         | range u lo hi =>
           rw [ov_sel_elems_range] at hstep
+          split at hstep
+          · contradiction
           cases hstep
+          exact ⟨m, hm, hl⟩
+        | measure k =>
+          rw [ov_sel_elems_measure] at hstep
+          split at hstep
+          case isFalse => contradiction
+          cases hstep
+          have len : (Sel.one (b.below [Layout.lengths, es.length])).pathDepth = (Sel.elems b es).pathDepth := by
+            simp [Sel.pathDepth, Place.below]
+          rw [len] at hl
           exact ⟨m, hm, hl⟩
         | _ => cases hstep
 
@@ -308,7 +327,7 @@ theorem ov_base_of_apart (ha : ApartBaseO (some x) (some y))
   | elems p es =>
     have eq : some p = some b := hb
     cases eq
-    exact ha.2 w hw b es rfl
+    exact ha.2 w (ov_places_reach hw) b es rfl
 
 theorem ov_no_prefix_of_apart {p q : Place} (h : p.overlaps q = false) :
     machineRel.properPrefix p q = false ∧ p.covers q = false := by
@@ -337,7 +356,7 @@ theorem suffixJudgmentAtAccess : SuffixJudgmentAtAccess := by
   · intro h w hw
     simp only [mayProperPrefix, beq_self_eq_true, ↓reduceIte] at h
     rcases pref (fun m n => decide (m < n)) (by intros; simp) h with ha | ⟨sx, sy, le⟩
-    · exact ⟨fun q hq => (ov_no_prefix_of_apart (ha.1 w hw q hq)).1, ov_base_of_apart ha hw⟩
+    · exact ⟨fun q hq => (ov_no_prefix_of_apart (ha.1 w (ov_places_reach hw) q (ov_places_reach hq))).1, ov_base_of_apart ha hw⟩
     · have ge : y.pathDepth ≤ x.pathDepth := by simpa using le
       refine ⟨?_, ov_base_of_depth sx ge hw⟩
       intro q hq
@@ -346,7 +365,7 @@ theorem suffixJudgmentAtAccess : SuffixJudgmentAtAccess := by
   · intro h w hw
     simp only [mayPrefixOrSelf, beq_self_eq_true, ↓reduceIte] at h
     rcases pref (fun m n => decide (m ≤ n)) (by intros; simp) h with ha | ⟨sx, sy, lt⟩
-    · exact ⟨fun q hq => (ov_no_prefix_of_apart (ha.1 w hw q hq)).2, ov_base_of_apart ha hw⟩
+    · exact ⟨fun q hq => (ov_no_prefix_of_apart (ha.1 w (ov_places_reach hw) q (ov_places_reach hq))).2, ov_base_of_apart ha hw⟩
     · have gt : y.pathDepth < x.pathDepth := by simpa using lt
       refine ⟨?_, ov_base_of_depth sx (Nat.le_of_lt gt) hw⟩
       intro q hq
@@ -357,7 +376,7 @@ theorem suffixJudgmentAtAccess : SuffixJudgmentAtAccess := by
     have hj : judgeSteps tc pr a s t true = .disjoint := by simpa [overlapsLoc, judgeLoc] using h
     have ha := ov_walkFrom cells hf hwf hj init.1 (fun _ => init.2) ox oy
     rw [ex, ey] at ha
-    exact ⟨ha.1 w hw, ov_base_of_apart ha hw⟩
+    exact ⟨fun q hq => ha.1 w (ov_places_reach hw) q (ov_places_reach hq), ov_base_of_apart ha hw⟩
 
 /-- The original statement compares in the answering store itself. -/
 theorem suffixJudgmentSound : SuffixJudgmentSound := by

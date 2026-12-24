@@ -46,17 +46,26 @@ variable {Ty : Type} {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option
 
 /-- The types and steps that have descriptor words. -/
 theorem wordPath_shape {t : Ty} {ws : Path} (word : wordPath tc t ws = true) :
-    (tc.primitive t || tc.handle t) = false ∧ ∃ i, ws = [i] ∧
+    (tc.primitive t || tc.handle t) = false ∧ ((∃ i, ws = [i] ∧
       (((∃ e, tc.elem t = some e) ∧ i < Layout.slots) ∨
-        (tc.elem t = none ∧ tc.keySet t = true ∧ tc.fields t = [] ∧ tc.variants t = [] ∧ i < 2)) := by
-  rcases ws with _ | ⟨i, _ | ⟨j, rest⟩⟩
+        (tc.elem t = none ∧ tc.keySet t = true ∧ tc.fields t = [] ∧ tc.variants t = [] ∧ i < 2))) ∨
+      ∃ n e, ws = [Layout.lengths, n] ∧ tc.elem t = some e ∧ tc.keyed t = true) := by
+  rcases ws with _ | ⟨i, _ | ⟨j, _ | ⟨k, rest⟩⟩⟩
   · cases word
   · simp only [wordPath, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', Option.isSome_iff_exists,
       Option.isNone_iff_eq_none, List.isEmpty_iff, decide_eq_true_eq] at word
     obtain ⟨plain, storage | ⟨⟨⟨⟨el, keys⟩, fields⟩, variants⟩, lt⟩⟩ := word
-    · exact ⟨plain, i, rfl, .inl storage⟩
-    · exact ⟨plain, i, rfl, .inr ⟨el, keys, fields, variants, lt⟩⟩
+    · exact ⟨plain, .inl ⟨i, rfl, .inl storage⟩⟩
+    · exact ⟨plain, .inl ⟨i, rfl, .inr ⟨el, keys, fields, variants, lt⟩⟩⟩
+  · simp only [wordPath, Bool.and_eq_true, Bool.not_eq_true', Option.isSome_iff_exists, beq_iff_eq] at word
+    obtain ⟨⟨⟨plain, e, el⟩, keyed⟩, rfl⟩ := word
+    exact ⟨plain, .inr ⟨j, e, rfl, el, keyed⟩⟩
   · cases word
+
+/-- A map has a number for each length of a selection of its entries. -/
+theorem wordPath_length {t e : Ty} {n : Nat} (plain : (tc.primitive t || tc.handle t) = false)
+    (el : tc.elem t = some e) (keyed : tc.keyed t = true) : wordPath tc t [Layout.lengths, n] = true := by
+  simp [wordPath, plain, el, keyed]
 
 /-- A storage has the words `len`, `cap` and `head`. -/
 theorem wordPath_storage {t e : Ty} {i : Nat} (plain : (tc.primitive t || tc.handle t) = false)
@@ -72,7 +81,7 @@ theorem wordPath_ne {t : Ty} {ws : Path} (word : wordPath tc t ws = true) : ws �
 address nor by the value. -/
 theorem wordPath_head {t : Ty} {ws : Path} (word : wordPath tc t ws = true) : ∃ i rest, ws = i :: rest ∧
     (∀ s q l, RowEdit.route tc s q t (i :: l) = none) ∧ ∀ v l, typeAtPath tc t v (i :: l) = none := by
-  obtain ⟨plain, i, rfl, ⟨⟨e, el⟩, lt⟩ | ⟨el, _, fields, variants, _⟩⟩ := wordPath_shape word
+  obtain ⟨plain, ⟨i, rfl, ⟨⟨e, el⟩, lt⟩ | ⟨el, _, fields, variants, _⟩⟩ | ⟨n, e, rfl, el, _⟩⟩ := wordPath_shape word
   · have ne : (i == Layout.slots) = false := by simpa using Nat.ne_of_lt lt
     refine ⟨i, [], rfl, fun s q l => ?_, fun v l => ?_⟩
     · cases l <;> simp [RowEdit.route, el, ne]
@@ -86,13 +95,25 @@ theorem wordPath_head {t : Ty} {ws : Path} (word : wordPath tc t ws = true) : �
       · rw [none, Option.bind_none]
       · rfl
     · cases l <;> simp [typeAtPath, el, none]
+  · have ne : (Layout.lengths == Layout.slots) = false := rfl
+    refine ⟨Layout.lengths, [n], rfl, fun s q l => ?_, fun v l => ?_⟩
+    · cases l <;> simp [RowEdit.route, el, ne]
+    · cases l <;> simp [typeAtPath, el, ne]
 
 /-- No word lies on the way to another of the same value. -/
 theorem wordPath_prefix {t : Ty} {l ws : Path} (short : wordPath tc t l = true) (long : wordPath tc t ws = true)
     (pre : l <+: ws) : l = ws := by
-  obtain ⟨_, i, rfl, _⟩ := wordPath_shape short
-  obtain ⟨_, j, rfl, _⟩ := wordPath_shape long
-  exact pre.eq_of_length rfl
+  have clash : ∀ i, i < Layout.lengths → Layout.lengths = i → False := fun _ lt eq => Nat.ne_of_lt lt eq.symm
+  obtain ⟨_, ⟨i, rfl, short⟩ | ⟨n, _, rfl, _⟩⟩ := wordPath_shape short <;>
+    obtain ⟨_, ⟨j, rfl, long⟩ | ⟨m, _, rfl, _⟩⟩ := wordPath_shape long
+  · exact pre.eq_of_length rfl
+  · have eq : Layout.lengths = i := (List.cons_prefix_cons.mp pre).1.symm
+    refine (clash i ?_ eq).elim
+    rcases short with ⟨_, lt⟩ | ⟨_, _, _, _, lt⟩
+    · exact Nat.lt_trans lt (by decide)
+    · exact Nat.lt_trans lt (by decide)
+  · exact absurd pre.length_le (by simp)
+  · exact pre.eq_of_length rfl
 
 /-- A place cut at a step of its path. -/
 theorem place_cut (q : Place) (n : Nat) : q = Place.below ⟨q.root, q.path.take n⟩ (q.path.drop n) := by
@@ -133,6 +154,50 @@ theorem measure_word {i : Nat} (fits : RowEdit.parentFits tc s rt (.one q) (.mea
   cases ty : RowEdit.addressTy tc s rt q with
   | none => simp [ty] at fits
   | some t => exact ⟨t, rfl, by simpa [ty] using fits⟩
+
+omit [DecidableEq Ty] in
+/-- A place that holds a length of selected entries is a word of the map they
+are in, and holds the number of them. -/
+theorem lengthPlace_iff : RowEdit.lengthPlace tc s rt q = true ↔
+    ∃ b n t, q = Place.below b [Layout.lengths, n] ∧ RowEdit.storageAt tc s rt b = some t ∧ tc.keyed t = true ∧
+      s.get? q = some (.owned (.int 64 false n)) := by
+  obtain ⟨root, path⟩ := q
+  constructor
+  · intro h
+    unfold RowEdit.lengthPlace at h
+    split at h
+    · rename_i n i above cut
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨rfl, base⟩, value⟩ := h
+      cases storage : RowEdit.storageAt tc s rt ⟨root, above.reverse⟩ with
+      | none => simp [storage] at base
+      | some t =>
+        refine ⟨⟨root, above.reverse⟩, n, t, ?_, storage, by simpa [storage] using base, value⟩
+        have whole := congrArg List.reverse cut
+        simp only [List.reverse_reverse, List.reverse_cons, List.append_assoc, List.cons_append, List.nil_append] at whole
+        simp [Place.below, whole]
+    · cases h
+  · rintro ⟨⟨r, above⟩, n, t, eq, storage, keyed, value⟩
+    simp only [Place.below, Place.mk.injEq] at eq
+    obtain ⟨rfl, rfl⟩ := eq
+    simp [RowEdit.lengthPlace, storage, keyed, value]
+
+omit [DecidableEq Ty] in
+theorem lengthPlace_word (h : RowEdit.lengthPlace tc s rt q = true) : RowEdit.wordPos tc s rt q = true := by
+  obtain ⟨b, n, t, rfl, storage, keyed, _⟩ := lengthPlace_iff.mp h
+  unfold RowEdit.storageAt at storage
+  obtain ⟨u, address, typed⟩ := Option.bind_eq_some_iff.mp storage
+  split at typed
+  · cases typed
+  rename_i plain
+  obtain ⟨e, el, rfl⟩ := Option.map_eq_some_iff.mp typed
+  exact wordPos_iff.mpr ⟨b, _, u, rfl, wordPath_length (by simpa using plain) el keyed, address⟩
+
+/-- A checked measure step on selected elements is at a place that holds their
+number. -/
+theorem measure_length {b : RunBase} {es : List Place} {i : Nat}
+    (fits : RowEdit.parentFits tc s rt (.elems b es) (.measure i) = true) :
+    RowEdit.lengthPlace tc s rt (b.below [Layout.lengths, es.length]) = true := fits
 
 /-- A placed selection of one place is a part of the type or a word. -/
 theorem selectionPlaced_one : RowEdit.selectionPlaced tc s rt want (.one q) = true ↔

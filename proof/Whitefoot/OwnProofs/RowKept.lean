@@ -1629,11 +1629,12 @@ theorem bound_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
       | (intro hn _ _ hl; simp_all)
 
 /-- A written place whose last step is a measure is a word of the place the
-steps before it select. -/
+steps before it select, or the length of the entries they select. -/
 theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty}
     {act : ActId} {refs : List (String × Option Sel)} {root : SRoot} {ys : List (StepR Ty)} {i : Nat}
     {sel : Sel} (h : RowEdit.fresh c val entry now rt act refs ⟨root, ys ++ [.measure i]⟩ = some sel) :
-    ∃ q, RowEdit.parentFits c.tc now rt (.one q) (.measure i) = true ∧ sel = .one (q.below [i]) := by
+    (∃ q, RowEdit.parentFits c.tc now rt (.one q) (.measure i) = true ∧ sel = .one (q.below [i])) ∨
+      ∃ q, RowEdit.lengthPlace c.tc now rt q = true ∧ sel = .one q := by
   unfold RowEdit.fresh at h
   change resolvePlaceWith _ _ _ _ _ (RPlace.extend ⟨root, ys⟩ [.measure i]) = some sel at h
   rw [resolve_final_step _ _ _ _ _ ⟨root, ys⟩ (.measure i) (by intro e; cases e)] at h
@@ -1646,8 +1647,12 @@ theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     · cases z with
       | one q =>
         simp only [selStep, Option.some.injEq] at hz
-        exact ⟨q, fits, hz.symm⟩
-      | elems => simp [selStep] at hz
+        exact .inl ⟨q, fits, hz.symm⟩
+      | elems b es =>
+        simp only [selStep] at hz
+        split at hz
+        · exact .inr ⟨_, measure_length fits, (Option.some.inj hz).symm⟩
+        · cases hz
     · contradiction
   · contradiction
 
@@ -1695,7 +1700,7 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
     simp only [accessHeld, hp] at hheld
     split at hheld
     · rename_i sel hsel
-      obtain ⟨mem, typed⟩ := Bool.and_eq_true_iff.mp hheld
+      obtain ⟨⟨mem, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp hheld).imp_left Bool.and_eq_true_iff.mp
       simp only [RowEdit.editTyped, nread, Bool.false_eq_true, ↓reduceIte] at typed
       split at typed
       · rename_i i hlast
@@ -1705,9 +1710,25 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
         obtain ⟨root, steps⟩ := p
         dsimp only at hys
         subst hys
-        obtain ⟨q, fits, rfl⟩ := fresh_measure hsel
         have il : i = Layout.len := by simpa using il
         subst il
+        rcases fresh_measure hsel with ⟨q, fits, rfl⟩ | ⟨q, len, rfl⟩
+        rotate_left
+        · obtain ⟨b, n, t, eq, storage, keyed, _⟩ := lengthPlace_iff.mp len
+          have place : x.access.place = b.below [Layout.lengths, n] := by
+            rw [← eq]
+            simpa [Sel.places] using List.contains_iff_mem.mp mem
+          have above : (⟨x.access.place.root, x.access.place.path.dropLast⟩ : Place) = b.below [Layout.lengths] := by
+            rw [place]
+            simp [Place.below, List.dropLast_append]
+          rw [above] at base
+          obtain ⟨u, there⟩ := Option.isSome_iff_exists.mp base
+          obtain ⟨address, plain, e, el⟩ := RowEdit.storage_facts storage
+          obtain ⟨here, _⟩ := RowEdit.storage_facts there
+          have none := RowEdit.word_route (wordPath_length (n := 0) plain el keyed) address
+            (l := [Layout.lengths]) ⟨[0], rfl⟩ (by simp) []
+          rw [List.append_nil, here] at none
+          cases none
         have place : x.access.place = q.below [Layout.len] := by
           simpa [Sel.places] using List.contains_iff_mem.mp mem
         rw [place] at base

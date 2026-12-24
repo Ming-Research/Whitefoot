@@ -710,7 +710,7 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
 /-- The observation of a range's captured elements across a put, each part
 an element's or below one. -/
 theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option Held}
-    (hw : s.put p h = some t) (idx : String → Option Int) (obs : ObservationPath) (b : Place) (es : List Place)
+    (hw : s.put p h = some t) (idx : String → Option Int) (obs : ObservationPath) (b : RunBase) (es : List Place)
     {ks : List Place} {ty el : σ.Ty} (he : σ.element ty = some el)
     (H : ∀ part ∈ observePath σ idx obs [] ty (some (projectRange s es)) true, ∀ z,
       physicalObservation (.range b es ks) part = some z → PartApart p z part) :

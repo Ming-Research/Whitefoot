@@ -315,7 +315,7 @@ theorem rel_derefStep_owned (v : Owned) : derefStep (.owned v) .whole = none := 
 
 theorem rel_derefStep_ref (p : Place) (keys : List Place) : derefStep (.ref p keys) .whole = some (.inl p) := rfl
 
-theorem rel_derefStep_range (b : Place) (es keys : List Place) :
+theorem rel_derefStep_range (b : RunBase) (es keys : List Place) :
     derefStep (.range b es keys) .whole = none := rfl
 
 /-- The cursor a valid reference's referent selection reaches in the store `s`:

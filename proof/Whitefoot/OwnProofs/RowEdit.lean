@@ -242,7 +242,7 @@ theorem field_typed {rt : Root → Option Ty} {q : Place} {t : Ty} {v : Owned} {
 /-- The one base lookup of the range check suffices to type all the
 ordered elements. The declaration must accept a range even for an
 empty list, when element membership says nothing. -/
-theorem range_types [DecidableEq Ty] {rt : Root → Option Ty} {b : Place} {es : List Place} {want : Ty}
+theorem range_types [DecidableEq Ty] {rt : Root → Option Ty} {b : RunBase} {es : List Place} {want : Ty}
     (h : selectionTyped tc s rt want (.elems b es) = true) :
     ∃ t e, storageAt tc s rt b = some t ∧ tc.elem t = some e ∧ tc.rangeElem? want = some e ∧
       es.Nodup ∧ ∀ p ∈ es, addressTy tc s rt p = some e := by
@@ -352,6 +352,10 @@ theorem word_step [DecidableEq Ty] {rt : Root → Option Ty} {z : Sel} {a : Step
       obtain ⟨y, found, eq⟩ := Option.map_eq_some_iff.mp step
       obtain ⟨k, at'⟩ := slots y (List.mem_of_getElem? found)
       exact (clash base ((Sel.one.inj eq).symm.trans at')).elim
+    | measure i => exact ⟨i, rfl⟩
+    | range t lo hi =>
+      simp only [selStep] at step
+      split at step <;> cases step
     | _ => simp [selStep] at step
 
 /-- A written step keeps the elements of a selection slots of its base. -/
@@ -369,15 +373,17 @@ theorem fresh_slots [DecidableEq Ty] {rt : Root → Option Ty} {z y : Sel} {a : 
   case isFalse => cases step
   cases z with
   | one q =>
-    rcases ov_one_shape (tc := tc) (val := val) (st := s) q a nd with e | ⟨k, rest, e⟩ | ⟨es, e, slots⟩ <;>
+    rcases ov_one_shape (tc := tc) (val := val) (st := s) q a nd with e | ⟨k, rest, e⟩ | ⟨_, es, e, slots⟩ <;>
       rw [e] at step <;> cases step
     · trivial
     · exact slots
   | elems b es =>
-    rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es a nd with e | ⟨x, _, e⟩ | ⟨es', sub, e⟩ <;>
+    rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es a nd with e | ⟨x, _, e⟩ | ⟨es', sub, e⟩ |
+        ⟨_, _, e⟩ <;>
       rw [e] at step <;> cases step
     · trivial
     · exact fun x mem => slots x (sub.subset mem)
+    · trivial
 
 theorem fresh_fold [DecidableEq Ty] {rt : Root → Option Ty} (ss : List (StepR Ty))
     (start : Option Sel) {y : Sel}
@@ -1217,7 +1223,7 @@ private theorem encloses_at_prefix {ss p tail : List (StepR Ty)} {start : Option
 omit [DecidableEq Ty] in
 private theorem encloses_one {o : Option Sel} {q : Place} {w : RowSelection Ty}
     (hen : Joins.Encloses o w.targets w.held.base)
-    (strict : ∀ p ∈ ovPlaces o, q.covers p = true ∧ q.path.length < p.path.length)
+    (strict : ∀ p, ovCell o p → q.covers p = true ∧ q.path.length < p.path.length)
     (base : ∀ b es, o = some (.elems b es) → q.covers b = true) :
     (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
     (∀ b ∈ w.held.base, q.covers b = true) := by
@@ -1233,14 +1239,16 @@ private theorem encloses_one {o : Option Sel} {q : Place} {w : RowSelection Ty}
   · exact base b es he
 
 omit [DecidableEq Ty] in
-private theorem encloses_slots {q : Place} {es : List Place} {w : RowSelection Ty}
+private theorem encloses_slots {q : RunBase} {es : List Place} {w : RowSelection Ty}
     (hen : Joins.Encloses (some (.elems q es)) w.targets w.held.base) (slots : SlotsOf q es) :
     (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
     (∀ b ∈ w.held.base, q.covers b = true) := by
   apply encloses_one hen
   · intro p hp
-    obtain ⟨k, rfl⟩ := slots p hp
-    exact ⟨ov_covers_below _ _, strict_below rfl (by simp)⟩
+    rcases ov_cell_elems.mp hp with mem | ⟨_, n, rfl⟩
+    · obtain ⟨k, rfl⟩ := slots p mem
+      exact ⟨ov_covers_below _ _, strict_below rfl (by simp)⟩
+    · exact ⟨ov_covers_below _ _, strict_below rfl (by simp)⟩
   · intro b es eq
     cases eq
     exact ov_covers_refl _
@@ -1250,22 +1258,22 @@ private theorem encloses_after_step {q : Place} {a : StepR Ty} {w : RowSelection
     (held : w.held.targets = some w.targets) :
     (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
     (∀ b ∈ w.held.base, q.covers b = true) := by
-  rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h | ⟨k, rest, h⟩ | ⟨es, h, slots⟩
+  rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h | ⟨k, rest, h⟩ | ⟨_, es, h, slots⟩
   · rw [h] at hen
     cases x : w.held with
     | owned => simp [x, Held.targets] at held
     | ref p =>
       have ht : w.targets = [p] := by simpa [x, Held.targets, eq_comm] using held
       obtain ⟨_, hm, _⟩ := hen.1 p (by simp [ht])
-      exact (ov_mem_none hm).elim
+      exact (ov_cell_none hm).elim
     | range b es =>
       rcases hen.2 b (by simp [x, Held.base]) with ⟨_, hm, _⟩ | ⟨_, eq⟩
-      · exact (ov_mem_none hm).elim
+      · exact (ov_cell_none hm).elim
       · cases eq
   · rw [h] at hen
     apply encloses_one hen
     · intro p hp
-      have eq := ov_mem_one.mp hp
+      have eq := ov_cell_one.mp hp
       subst p
       exact ⟨ov_covers_below _ _, strict_below rfl (by simp)⟩
     · intro b es eq
@@ -1341,7 +1349,8 @@ or places among the slots. -/
 private theorem slot_shape (q : Place) (a : StepR Ty) (slot : a.isSlot = true) :
     selStep tc val s (.one q) a = none ∨
       (∃ k, selStep tc val s (.one q) a = some (.one (q.below [Layout.slots, k]))) ∨
-      ∃ es, selStep tc val s (.one q) a = some (.elems q es) ∧ SlotsOf q es := by
+      ∃ (keyed : Bool) (es : List Place),
+        selStep tc val s (.one q) a = some (.elems ⟨q, keyed⟩ es) ∧ SlotsOf q es := by
   have nd : a ≠ .deref := by
     rintro rfl
     cases slot
@@ -1369,13 +1378,13 @@ private theorem slot_shape (q : Place) (a : StepR Ty) (slot : a.isSlot = true) :
     · exact .inr (.inr e)
 
 /-- A step into the slots of the storage at one place puts the selected
-targets among them. -/
+targets among them, or, of entries a key set selects, among the map's lengths. -/
 theorem projected_slots {start : Option Sel} {ss : List (StepR Ty)} {w : RowSelection Ty}
     {q : Place} {a : StepR Ty} {n : Nat} (hd : .deref ∉ ss)
     (hen : Joins.Encloses (ss.foldl (ovStep tc val s) start) w.targets w.held.base)
     (step : ss[n]? = some a) (slot : a.isSlot = true)
     (base : (ss.take n).foldl (ovStep tc val s) start = some (.one q)) :
-    ∀ p ∈ w.targets, (q.below [Layout.slots]).covers p = true := by
+    ∀ p ∈ w.targets, ∃ k, Layout.slots ≤ k ∧ (q.below [k]).covers p = true := by
   have after := encloses_at_prefix (s := s) (tc := tc) (val := val) (start := start)
     (show ss = ss.take (n + 1) ++ ss.drop (n + 1) from (List.take_append_drop _ _).symm) hd hen
   rw [take_step step, rawFrom, List.foldl_append] at after
@@ -1384,17 +1393,20 @@ theorem projected_slots {start : Option Sel} {ss : List (StepR Ty)} {w : RowSele
   rw [base, ov_step_some] at after
   intro p hp
   obtain ⟨x, hx, covers⟩ := after.1 p hp
-  have among {k : Nat} (eq : x = q.below [Layout.slots, k]) : (q.below [Layout.slots]).covers p = true := by
+  have among {i k : Nat} (part : Layout.slots ≤ i) (eq : x = q.below [i, k]) :
+      ∃ i, Layout.slots ≤ i ∧ (q.below [i]).covers p = true := by
     rw [eq, below_two] at covers
-    exact ov_covers_trans (ov_covers_below _ _) covers
-  rcases slot_shape (tc := tc) (val := val) (s := s) q a slot with e | ⟨k, e⟩ | ⟨es, e, slots⟩
+    exact ⟨i, part, ov_covers_trans (ov_covers_below _ _) covers⟩
+  rcases slot_shape (tc := tc) (val := val) (s := s) q a slot with e | ⟨k, e⟩ | ⟨_, es, e, slots⟩
   · rw [e] at hx
-    exact (ov_mem_none hx).elim
+    exact (ov_cell_none hx).elim
   · rw [e] at hx
-    exact among (ov_mem_one.mp hx)
+    exact among (Nat.le_refl _) (ov_cell_one.mp hx)
   · rw [e] at hx
-    obtain ⟨k, eq⟩ := slots x hx
-    exact among eq
+    rcases ov_cell_elems.mp hx with mem | ⟨_, n, eq⟩
+    · obtain ⟨k, eq⟩ := slots x mem
+      exact among (Nat.le_refl _) eq
+    · exact among (by decide) eq
 
 private theorem observe_walk {rt : Root → Option Ty} {a : Access} {act : ActId} {w : RowSelection Ty}
     {strand origin : StrandId} {start : Option Sel} {ss : List (StepR Ty)}

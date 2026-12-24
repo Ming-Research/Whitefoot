@@ -119,7 +119,7 @@ theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
     (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (read : x.access.kind ≠ .read) {held : Held} {ts : List Place}
     (root : x.before.root? (.binding d.f.act h.name) = some held) (places : held.targets = some ts) :
-    ∀ z, (z ∈ ts ∨ held.base = some z) → ∀ o, z.root ≠ .state o := by
+    ∀ z, (z ∈ ts ∨ held.basePlace = some z) → ∀ o, z.root ≠ .state o := by
   have named := begin_binder_named only survives free
   obtain ⟨pre', s', prior', cut, member', valid, tail, htail, _⟩ := survives
   have memberIn : h ∈ d.input.holders := by
@@ -329,7 +329,7 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
     have binders := binder_mem (d := d.toRowRun) only
     obtain ⟨t, hdecl⟩ := RowEditEvents.atomic_ref d.toRowRun binders
     have outside := begin_not_state only survives free read known.1 known.2.1
-    obtain ⟨z0, hz0⟩ : ∃ z, z ∈ w.targets ∨ w.held.base = some z := by
+    obtain ⟨z0, hz0⟩ : ∃ z, z ∈ w.targets ∨ w.held.basePlace = some z := by
       have places := known.2.1
       cases hh : w.held with
       | owned v => rw [hh] at places; cases places

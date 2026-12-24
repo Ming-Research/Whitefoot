@@ -45,7 +45,8 @@ theorem row_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (
     rcases res with ⟨_, _, _, h⟩ | ⟨_, _, h⟩ | ⟨_, h⟩ | h <;> cases h
   rw [last] at last'
   obtain ⟨rfl, rfl, rfl, rfl⟩ := Ev.update.inj (Option.some.inj last')
-  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+  obtain ⟨l, hl, both⟩ := List.any_eq_true.mp hit
+  have stored := (Bool.and_eq_true_iff.mp both).2
   obtain ⟨accepted, _, _, _, _, covered, _⟩ := d.reached.1
   have all := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
     (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)
@@ -60,20 +61,20 @@ theorem row_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (
   have entries : ∀ name, l.known.root = .refParam name →
       rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
     intro name root
-    obtain ⟨r, hr, _⟩ := rootCovers nd here
+    obtain ⟨r, hr, _⟩ := storedRoot nd stored
     rw [root] at hr
     cases held : d.store.root? (.binding d.f.act (entryName name)) with
     | none =>
       simp only [rootSel, held] at hr
-      exact absurd hr ov_mem_none
+      exact absurd hr ov_reach_none
     | some v =>
       cases v with
       | owned v =>
         simp only [rootSel, held] at hr
-        exact absurd hr ov_mem_none
+        exact absurd hr ov_reach_none
       | ref x => simp only [rootSel, held, kept name _ _ held rfl]
       | range x es => simp only [rootSel, held, kept name _ _ held rfl]
-  rcases WriteSource.location_source d under here entries with
+  rcases WriteSource.location_source d under stored entries with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, known, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · exact .inl ⟨e, mem, writes, z, hz, cover⟩
   · refine .inr (.inl ⟨y, root, fun own => ?_⟩)

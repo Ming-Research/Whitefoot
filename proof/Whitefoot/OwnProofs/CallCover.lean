@@ -9,7 +9,7 @@ row leaves. The call binds each reference parameter's entry binding to the
 reference its argument's place selects there (`argsMatch`,
 `entryArgsMatch`), and records as its written paths its callee's `writes`
 entries substituted with those places (`writesFromRows`). A row path's steps
-read no store, type cell or symbol (`rowSels`), so the places a `writes`
+read no store, type cell or symbol (`rowReads`), so the places a `writes`
 entry selects from the callee's entry binding are the places the substituted
 path selects in the caller's store (`call_selects`), and so in the machine
 the call step leaves (`entry_places_selected`). Where every place a frame's
@@ -413,7 +413,7 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
     ∃ cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ args.map Prod.fst = cb.boundNames ∧
       (args.map Prod.fst).Nodup ∧
       ∀ r ∈ cb.row, r.cat = .writes → ∃ h w, (entryName r.path.param, h) ∈ args ∧ w ∈ writes ∧
-        concretize R.tc (R.val m₀ g₀) store₀ g₀.act w = rowSels r.path.steps h.sel? := by
+        concretize R.tc (R.val m₀ g₀) store₀ g₀.act w = rowReads r.path.steps h.sel? := by
   obtain ⟨fn, j, hn0, hz⟩ := realizes_at hreal hrun
   rw [hnode] at hn0
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn0)
@@ -460,7 +460,7 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
       writes_of_rows hwrites (List.mem_of_getElem? hb) (List.mem_of_getElem? hn)
         (Ev.mem_of_getLast? hlast) hcr hi, ?_⟩
     rw [concretize_subst, hsel]
-    exact congrArg (rowSels r.path.steps) (concretize_of_resolveFormation hfo)
+    exact congrArg (rowReads r.path.steps) (concretize_of_resolveFormation hfo)
 
 /-- At a realized call or update of callee `cb`, the reference parameter at
 position `k` takes a value bound under its own name, and its entry binding
@@ -676,20 +676,22 @@ theorem entry_places_selected {R : Realized C P Ty} {m₀ m₁ : Machine P} {s :
 
 /-- Where every place a `writes` entry of a running frame's row selects lies
 under one of `writes`'s places in `store₀`, every write the frame's step
-makes to a binding of another activation does (`EffectCover`), though not a
+makes to a binding of another activation does (`WritesUnderRow`), though not a
 write rooted at an object's state: what remains of
 `CallAliasing` once the places the callee's entries select are known to
 narrow from those `entry_places_selected` gives. -/
 theorem writes_under_call {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
     {fn j : Nat} {b : Body Ty} {val₀ : Valuation} {store₀ : Store} {act₀ : ActId}
     {writes : List (RPlace Ty)} (hr : R.runs m st f fn j) (hb : R.prog[fn]? = some b)
-    (hin : ∀ e ∈ b.row, e.cat = .writes → ∀ q ∈ R.places m f e.path.place,
+    (hin : ∀ e ∈ b.row, e.cat = .writes →
+      ∀ q ∈ heldRowPlaces e.path (m.store.root? (.binding f.act (entryName e.path.param))),
       ∃ w ∈ writes, ∃ p ∈ selPlaces R.tc val₀ store₀ act₀ w, p.covers q = true)
     {store : Store} {evs : List RowEvent} {ctl : Control P} (hres : R.result m st f = .ok store evs ctl)
     {a : Access} (ha : a ∈ RowEvent.accesses evs) (hw : a.writes = true)
     (ho : OutsideActivation f.act a.place) :
     ∃ w ∈ writes, ∃ p ∈ selPlaces R.tc val₀ store₀ act₀ w, p.covers a.place = true := by
-  obtain ⟨e, he, hcat, q, hq, hqa⟩ := effectCover C P Ty R m st f fn j b hr hb store evs ctl hres a ha hw ho
+  obtain ⟨hp, ⟨s, hrun⟩, hn⟩ := hr
+  obtain ⟨e, he, hcat, q, hq, hqa⟩ := stepWriteCover hp.1 hrun hn hb hres ha hw ho
   obtain ⟨w, hw', p, hp, hpq⟩ := hin e he hcat q hq
   exact ⟨w, hw', p, hp, ov_covers_trans hpq hqa⟩
 

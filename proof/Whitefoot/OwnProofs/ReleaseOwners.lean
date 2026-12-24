@@ -264,8 +264,8 @@ theorem Ordered.concrete (hc : Ordered ok ls) (h : releasesMatch tc val store ac
   have mem : q ∈ selPlaces tc val store act ⟨.binding x, ss⟩ := List.contains_iff_mem.mp hq'
   rw [ov_selPlaces, ov_conc_fold] at mem
   obtain ⟨p, hp, hpq⟩ := ov_fold_covers_nd ss (fun s hs e => hd (e ▸ hs))
-    (rootSel store act (.binding x)) q mem
-  have he : p = Place.binding act x := ov_mem_one.mp hp
+    (rootSel store act (.binding x)) q (ov_places_reach mem)
+  have he : p = Place.binding act x := ov_reach_one.mp hp
   obtain ⟨r, hr, hr'⟩ := (matched hm).2 _ _ hu
   have he' : r = Place.binding act x := List.mem_singleton.mp (List.contains_iff_mem.mp hr')
   rw [(ov_covers_iff.mp hpq).1, he]
@@ -651,36 +651,25 @@ private theorem selected_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat
     (hentry : ∀ x, l.root = .refParam x →
       w.root? (.binding act (entryName x)) = store.root? (.binding act (entryName x))) :
     Ordinary p.root ∨ ∃ x, l.root = .binding x ∧ p.root = .binding act x := by
-  have hsel : ∃ q ∈ selPlaces tc val w act l.known, q.covers p = true := by
-    cases l with
-    | path path => exact ⟨p, List.contains_iff_mem.mp hc, ov_covers_refl p⟩
-    | cover anchor _ _ _ => exact List.any_eq_true.mp hc
-  obtain ⟨q, hq, hqp⟩ := hsel
   unfold underRow at hu
   obtain ⟨hd, hr⟩ := Bool.and_eq_true_iff.mp hu
-  have hnd : ∀ s ∈ l.known.steps, s ≠ .deref := by
-    intro d hm he
-    subst d
-    simp [RPlace.hasDeref] at hd
-    exact hd hm
-  rw [ov_selPlaces, ov_conc_fold] at hq
-  obtain ⟨r, hroot, hrq⟩ := ov_fold_covers_nd _ hnd _ q hq
-  rw [(ov_covers_iff.mp hqp).1, (ov_covers_iff.mp hrq).1]
+  obtain ⟨r, hroot, hrp⟩ := rootCovers (by simpa using hd) hc
+  rw [(ov_covers_iff.mp hrp).1]
   rw [Joins.known_root] at hroot
   cases h : l.root with
   | binding x =>
     rw [h] at hroot
-    exact .inr ⟨x, rfl, by rw [ov_mem_one.mp hroot]; rfl⟩
+    exact .inr ⟨x, rfl, by rw [ov_reach_one.mp hroot]; rfl⟩
   | constant x =>
     rw [h] at hroot
-    rw [ov_mem_one.mp hroot]
+    rw [ov_reach_one.mp hroot]
     exact .inl (by intro _ _ he; cases he)
   | state x =>
     simp only [h, rootSel] at hroot
     split at hroot
-    · rw [ov_mem_one.mp hroot]
+    · rw [ov_reach_one.mp hroot]
       exact .inl (by intro _ _ he; cases he)
-    · exact absurd hroot ov_mem_none
+    · exact absurd hroot ov_reach_none
   | refParam x =>
     rw [h] at hr hroot
     obtain ⟨e, he, hw⟩ := List.any_eq_true.mp hr

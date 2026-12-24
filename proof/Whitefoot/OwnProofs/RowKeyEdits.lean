@@ -39,7 +39,7 @@ omit [DecidableEq Ty] in
 theorem covering_vals {p q : RPlace Ty} (hp : concretize tc v s act p = concretize tc val s act p)
     (hq : concretize tc v s act q = concretize tc val s act q) :
     coveringPathsApart tc v s act p q = coveringPathsApart tc val s act p q := by
-  simp only [coveringPathsApart, Query.holds, hp, hq]
+  simp only [coveringPathsApart, clearOfLength, Query.holds, hp, hq]
 
 /-- The covering entries behind an answer name no symbol, so they ground it
 under every valuation. -/
