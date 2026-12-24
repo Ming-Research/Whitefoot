@@ -224,7 +224,7 @@ theorem endOfLife_kept {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Option
             · cases h
             · cases h
               first
-                | (simp only [emit_kept, setObj_kept]; done)
+                | (simp only [emit_kept]; done)
                 | (rw [emit_kept]; exact (store_kept _ _).trans (emit_kept _ _ _))
 
 theorem release_kept {walk : Owned → List ObjId} {m m' : Machine P} {s : StrandId} {p : Place}

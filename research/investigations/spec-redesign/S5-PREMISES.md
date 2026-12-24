@@ -42,14 +42,14 @@ condition of acceptance.
 | `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1877 |
 | `constants` | L3's folded constants | #762 |
-| `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
+| `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
 | `headers` | `HeadersMatchTheirStatements`: an atomic statement's header is read-only as its handle is, and its guard's reads are the statement's; `controlMatches` compares neither | #1225 |
 | `transfers`, `named`, `states`, `results`, `owners` | `transfersFollowTailCalls`, `programPlacesNamed`, `readOnlyStatesKept`, `resultsReceived` and `programReleasesOwners`, each decided on the bodies the reader gives; `states` also needs SHARE-2's judgment (`AtomicStmt.readOnlyWrites`) read on these bodies. `results` is false of a program whose expression statement drops a result of a type that is not primitive: the `expr_stmt` row of `Rows.lean` gives the call no destination, and has to give such a result a binding and its release first | #762; #1877 for `states`; #1225 for the `expr_stmt` row |
 | `handles`, `walks`, `starts`, `edges` | `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` and `EdgeInputs`: the rows | #1225 |
 
 `OwnershipStepsProgress` (open) concludes from these that no strand is stuck
 for a reason of chapter 7's. `ownershipStepsProgress_of_open` gives it from
-`RowStopsExcluded` (#1893) and `ReleaseStopsExcluded` (#1895), which are open;
+`RowStopsExcluded` (#1934) and `ReleaseStopsExcluded` (#1895), which are open;
 the reasons of handles (`HandleStopsExcluded`), the machine's own and those of
 controls the relation does not admit are proved excluded.
 
@@ -182,7 +182,8 @@ owners read their conclusions, and they take these.
 | #1876 | `RealizesProgram` admits `.host`, `.input` and `.endExecution`, and the proved theorems of chapter 7 still follow | #1889: `.tail`; #1890: `.overlap`; #1896: host functions that create, share or end a handle; #1225: that the rows meet the relation. `.close`, `.create .frozen` and `.create .word` have no item yet |
 | #1877 | the map between the nodes of chapter 7's and chapter 9's views, and every premise the tables give it: the two views read one program | #762: the views themselves; #508: the reads; #1891: calls that chapter 7's coarser row does not separate, and that the paths `apartGround` compares select places and miss each other's range bases; #814: that those places do not overlap |
 | #1897 | `measuresKept`: chapter 7's proofs cover references to a measure such as a length | none |
-| #1893, #1895 | `RowStopsExcluded` and `ReleaseStopsExcluded`, which `OwnershipStepsProgress` follows from | #814: the statements of L4 they use; #1225: that the rows meet `attempts` and `headers` |
+| #1934 | `RowStopsExcluded`, open, which `OwnershipStepsProgress` follows from with the next row's. `rowStopsExcluded_of` gives it from four open statements alone, without `FramesAgree`, so it does not wait for #814 | #1935, #1936, #1937, #1938: one statement each ([L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)); #1225: that the rows meet `attempts` and `headers` |
+| #1895 | `ReleaseStopsExcluded`, which `OwnershipStepsProgress` follows from | #814: the statements of L4 it uses; #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
 | #1881 | `Describes`, `CodeFormed` and `StopsExcluded .operations`, for executions that take no overlap permission | #893: overlapped programs |

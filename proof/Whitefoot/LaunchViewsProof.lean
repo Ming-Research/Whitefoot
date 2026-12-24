@@ -197,7 +197,7 @@ theorem launches_fresh {m : Machine P} (reach : Reaches c env (Machine.start c) 
     · intro x hx
       rw [sites]
       rcases List.mem_cons.mp hx with rfl | hx
-      · rw [if_pos rfl]
+      · rw [ite_eq_left rfl]
         exact Nat.lt_succ_self _
       · have old := below x hx
         split
@@ -406,7 +406,7 @@ theorem sitePoint_atSite (any : SitesAnyStore (P := P) c) {m n : Machine P} (pat
       have count : (m'.counts f.origin).sites = (m.counts f.origin).sites := by
         rcases stepAt_launches step with ⟨_, same, _⟩ | ⟨st₂, f₂, _, _, _, eq, site₂, _, sites, _⟩
         · exact same _
-        · rw [sites, if_neg]
+        · rw [sites, ite_eq_right]
           intro one
           have same := (atSite_unique reach site site₂ one).1
           exact own (by rw [eq, same])
