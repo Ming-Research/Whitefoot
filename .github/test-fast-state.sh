@@ -114,7 +114,7 @@ job() {
 
 # Waits, for at most one minute, until no process holds the lock file $1.
 free() {
-    for _ in $(seq 100); do
+    for _ in $(seq 1200); do
         flock -n "$1" true && return 0
         sleep 0.05
     done
