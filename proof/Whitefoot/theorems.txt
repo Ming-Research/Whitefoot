@@ -1050,10 +1050,11 @@ FramesAgree L4 open
 # releases (#1895).
 # OwnProofs/RowStops.lean: rowStopsExcluded_of gives RowStopsExcluded from the
 # four statements after it (OwnProofs/RowPart.lean): #1935, #1936, #1937, #1938.
+# OwnProofs/FirstAccess.lean proves the transfer's.
 RowStopsExcluded L4 open
 PartBoundariesHold L4 open
 LaterAccessesDefined L4 open
-TransferAccessesDefined L4 open
+TransferAccessesDefined L4 proved transferAccessesDefined
 GuardReadsDefined L4 open
 HandleStopsExcluded L4 proved handleStopsExcluded
 ReleaseStopsExcluded L4 open
@@ -1190,9 +1191,19 @@ SerialOthers L12 open
 # ConcurrencyProof/SerialBack.lean
 SerialBack L12 open
 
-# #834 ConcurrencyProof/Reorder.lean
+# #1870 ConcurrencyProof/Reorder.lean
 TakenReordersToSerial L12 open
+
+# #1871
 LateStepsLeave L12 open
+
+# #1869 CleanupTransfers.lean: object cleanup that moves between strands
+CleanupExpands L12 open
+CleanupFinishes L12 open
+CleanupProjects L12 open
+DrainedStepsRespect L12 open
+DrainedStepsExchange L12 open
+CleanupTransfers L12 open
 
 # #822 ConcurrencyProof/Theorems.lean: the frame statement of reads from its
 # parts (`frameRepeats_of`), and the three simulation statements from the
@@ -1491,6 +1502,7 @@ OverlapCaseTakenFinals L14 proved overlapCaseTakenFinals
 OverlapCaseOrdersCover L14 proved overlapCaseOrdersCover
 OverlapCaseMemberFacts L14 proved overlapCaseMemberFacts
 OverlapCaseChoiceFaithful L14 proved overlapCaseChoiceFaithful
+OverlapCaseHandlesFaithful L14 proved overlapCaseHandlesFaithful
 OverlapCaseSettled L14 proved overlapCaseSettled
 OverlapCaseTakenFaithful L14 proved overlapCaseTakenFaithful
 

@@ -1932,10 +1932,10 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       · exact stacks_set rfl old (stk'.top hfr hf' rfl rfl rfl hres)
 
 private theorem reached {m : Machine P} (h : R.Reached m) : Inv m := by
-  refine reaches_invariant Inv (inv_start R.code) ?_ h.2.2.1
-  intro m m' src hrm inv step
+  refine h.invariant Inv (inv_start R.code) ?_
+  intro m m' src hr _ inv step
+  have hrm := hr.2.2.1
   have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches hrm (FrameStep.inv_start R.code)) step
-  have hr : R.Reached m := ⟨h.1, h.2.1, hrm, h.2.2.2⟩
   cases src with
   | strand s =>
     have hstep : stepBy R.code R.env m s = some m' := step

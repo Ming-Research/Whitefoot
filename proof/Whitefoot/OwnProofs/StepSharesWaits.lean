@@ -134,7 +134,7 @@ theorem _root_.Kernel.joinStepShares : JoinStepShares := by
     have kind := ordinary_of hfrom.1 at' fun callee n eq => by
       rw [last] at eq
       rcases join with rfl | ⟨_, rfl⟩ <;> cases eq
-    refine quiet_row (contextOf hfrom.1 hfrom.2.2.2.2.2 run hfr hres at' kind) ?_
+    refine quiet_row (contextOf hfrom.1 hfrom.2.2.2.2.2.1 run hfr hres at' kind) ?_
     show nodeAccesses _ _ a node.evs = []
     rw [single]
     rcases join with rfl | ⟨_, rfl⟩ <;> rfl
@@ -292,8 +292,8 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
     · cases control
   have only := single_of at'.formed last rfl
   have kind := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
-  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' kind fun _ => holding
-  let d : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2 run hfr hres at' kind
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' kind fun _ => holding
+  let d : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' kind
   have only : d.node.evs = [.atomicBegin x p guard] := only
   have wf : rangesWellFormed (commit m1 e).store = true := by rw [show (commit m1 e).store = store from stored]; exact after.ranges
   have own := own_strand hfrom strands id
@@ -712,9 +712,7 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
   have shares := hfrom.2.2.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have sid : st.id = s := ExitOthers.strand_id hs
-  have next' : Reaches R.code R.env (Machine.start R.code) m' :=
-    Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1
-  have reached : R.Reached m' := ⟨reach.1, reach.2.1, next', reach.2.2.2⟩
+  have reached := hfrom.next_reached
   obtain ⟨n, e, hss, rfl⟩ := ConsumeKeeps.stepBy_commit hfrom.2.2.2.1
   obtain ⟨live, ⟨st0, hs0, running⟩, unspent⟩ := stepStrand_next_shape hss
   obtain rfl := Option.some.inj (hs.symm.trans hs0)

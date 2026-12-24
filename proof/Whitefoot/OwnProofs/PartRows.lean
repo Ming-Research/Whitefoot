@@ -26,26 +26,6 @@ theorem RowPrefix.last {P : Type} {r : StrandReach} {start row : Row P} {initial
   | entry => simp [RowEvent.accesses] at some_
   | step before move => exact ⟨_, _, _, _, _, before, move, rfl⟩
 
-/-- An access the row made is the one it attempted, and a write that is no
-claim leaves the value attempted. -/
-theorem RowAdvance.attempted {P : Type} {r : StrandReach} {row next : Row P} {s t : Store} {a : Access}
-    {added : List RowEvent} (move : RowAdvance r row s a added next t) :
-    ∃ value, row.attempt r = .access a value ∧
-      (a.kind = .write → a.claim = false → ∃ v, value = some v ∧ s.put a.place (some v) = some t) := by
-  cases move with
-  | read ha hd hg =>
-    subst ha
-    exact ⟨none, rfl, fun k => by simp at k⟩
-  | consume ha hd hg hp =>
-    subst ha
-    exact ⟨none, rfl, fun k => by simp at k⟩
-  | write ha hd hp =>
-    subst ha
-    exact ⟨some _, rfl, fun _ _ => ⟨_, rfl, hp⟩⟩
-  | claim ha hd hg hu hp =>
-    subst ha
-    exact ⟨none, rfl, fun _ c => by simp at c⟩
-
 namespace PartRows
 
 section Static
