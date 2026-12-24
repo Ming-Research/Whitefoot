@@ -389,29 +389,6 @@ impl IrAnalysisCall {
     pub(crate) fn boundary(&self) -> FunctionId {
         self.formal_contract.as_ref().map_or(self.callee, |contract| contract.boundary)
     }
-
-    /// The written or read row entries at `position` [FN-5, EFF-5].
-    pub(crate) fn row<'a>(
-        &'a self,
-        callee: &'a crate::semantic::entailment::EntailmentCallee,
-        position: usize,
-        written: bool,
-    ) -> Option<std::borrow::Cow<'a, [Vec<crate::semantic::model::CheckedEffectStep>]>> {
-        use std::borrow::Cow;
-        let empty = || Cow::Borrowed(&[][..]);
-        if let Some(effects) = &self.formal_effects {
-            let paths = if written { &effects.writes } else { &effects.reads };
-            let root = callee.parameter_declarations.get(position)?;
-            return Some(Cow::Owned(
-                paths.iter().filter(|path| path.root == *root).map(|path| path.steps.clone()).collect(),
-            ));
-        }
-        if written {
-            Some(callee.parameter_writes.get(position).map_or_else(empty, |row| Cow::Borrowed(row.as_slice())))
-        } else {
-            callee.parameter_reads.as_ref().map(|reads| reads.get(position).map_or_else(empty, |row| Cow::Borrowed(row.as_slice())))
-        }
-    }
 }
 
 /// The proof instructions: points where a proof is owed or a fact holds.
