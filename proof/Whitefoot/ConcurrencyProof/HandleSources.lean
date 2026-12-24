@@ -822,7 +822,14 @@ theorem Only.control (h : Only K M.store) (sup : Supplied K env M f ctl)
         split at ok
         · rename_i second
           cases ok
-          have next := Only.write (K := K) (Only.pairs (h.emit _ _) first fun x hx => by
+          have base : Only K (Machine.emit (M.setCounts f.origin { M.counts f.origin with
+              hostCalls := (M.counts f.origin).hostCalls + 1 }) st.id [.hostNow fn args (M.counts f.origin).hostCalls
+              (env.inputs.hostOutcome f.origin (M.counts f.origin).hostCalls)
+              (((writes.map st.reached).zip (env.inputs.hostWrites f.origin
+                (M.counts f.origin).hostCalls)).map Prod.snd) accs]).store := by
+            rw [Machine.emit_store]
+            exact h
+          have next := Only.write (K := K) (Only.pairs base first fun x hx => by
             obtain ⟨p, mem⟩ := zipped hx
             exact Fine.none_ (written (p, x.2) mem)) second (Fine.none_ outcome)
           exact next
@@ -1020,7 +1027,6 @@ theorem atomic_store {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next
     | (cases ok; rfl)
 
 theorem atomic_carries {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
-    (mode : x.mode = .atomic o hd seen next)
     (ok : atomicStep u { x with steps := x.steps + 1 } o hd seen next = .next n e) :
     ∃ X : Strand P, n.strands = setL u.strands X ∧ Carries K u x X := by
   have waits : ∀ {seen' : List (Held × Nat)},
@@ -1143,7 +1149,7 @@ theorem Standing.own (made : HandlesNotMade c env m) (reach : Reaches c env (Mac
       simp only [stepStrand, live, look, active, room, hp, hm, Bool.false_eq_true, ↓reduceIte] at raw
       have raw : atomicStep u { x with steps := x.steps + 1 } o hd seen next = .next n e := by
         simpa only [hp, hm, active] using raw
-      obtain ⟨X, hs, car⟩ := atomic_carries (K := K) hm raw
+      obtain ⟨X, hs, car⟩ := atomic_carries (K := K) raw
       exact h.set (by rw [atomic_store raw]; exact h.store) mem hs rfl car
     | run =>
       rw [stepStrand_row live look active room hp hm] at raw

@@ -395,7 +395,7 @@ theorem life_some {s : StrandId} {z : ObjId} {d : Place} {pend : List Pending}
     exact Machine.emit_strands _ _ _
   · intro x q kind
     have first : KindIs ((m.setObj z { ob with live := false }).emit s [.endOfLife z true]) x q :=
-      ((Keeps.object (o := x) found rfl).trans (.emit _ _ _)).kinds x q kind
+      (Keeps.emitted (Keeps.object (o := x) found rfl) _ _).kinds x q kind
     obtain ⟨b, look, e⟩ := first
     exact ⟨b, (ReplayOwed.emit_obj _ _ _ _).trans look, e⟩
 
@@ -507,8 +507,8 @@ theorem owed_parts {x : Strand P} {s : StrandId} {p : Pending} {rest : List Pend
     · cases step
     · cases step
       have keep : ∀ o : ObjId, Keeps o u ((u.emit st.id (activationEnd u act)).dropActivation act) := fun o =>
-        (Keeps.emit _ _ _).trans (.of (fun _ t => ObjectPlaces.dropRoot (.inl t) _ _) rfl rfl (Nat.le_refl _)
-          fun _ g => .inl g)
+        (Keeps.emit u st.id (activationEnd u act)).trans (.of (fun _ t => ObjectPlaces.dropRoot (.inl t) _ _) rfl rfl
+          (Nat.le_refl _) fun _ g => .inl g)
       refine ⟨{ st with completed := st.completed || (st.frames.isEmpty && st.pending.isEmpty) }, [], ?_, id,
         after, ?_, fun y k kind => (keep y).kinds y k kind, fun _ _ => List.not_mem_nil,
         fun o r target => .inl ((keep o).root r target), .inl fun _ _ => List.not_mem_nil⟩
@@ -778,7 +778,7 @@ theorem Sound.step {src : StepSource} (made : HandlesNotMade c env m) (lists : C
             rename_i ob found
             split at life <;> try contradiction
             have first : ((u.setObj z { ob with live := false }).emit x.id [.endOfLife z d.isSome]).obj? o = none :=
-              ((Keeps.object (o := o) found rfl).trans (.emit _ _ _)).absent gone
+              (Keeps.emitted (Keeps.object (o := o) found rfl) _ _).absent gone
             split at life
             · split at life <;> try contradiction
               cases life

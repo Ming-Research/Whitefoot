@@ -104,6 +104,9 @@ theorem Keeps.emit (m : Machine P) (y : StrandId) (ks : List EvKind) : Keeps o m
   · rw [Machine.emit_strands] at ht
     exact .inl ht
 
+theorem Keeps.emitted (h : Keeps o m n) (y : StrandId) (ks : List EvKind) : Keeps o m (n.emit y ks) :=
+  h.trans (.emit n y ks)
+
 theorem Keeps.store {t : Store} (root : ∀ r, Target o r → t.root? r = m.store.root? r) :
     Keeps o m { m with store := t } :=
   .of root rfl rfl (Nat.le_refl _) fun _ h => .inl h
@@ -169,7 +172,7 @@ theorem Keeps.handle {x : ObjId} {d : Option Place} (ok : endHandle m y x d = .o
   rename_i ob found
   split at ok <;> try contradiction
   have keep : Keeps o m ((m.setObj x { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit y
-      [.handleEnd x]) := (Keeps.object found rfl).trans (.emit _ _ _)
+      [.handleEnd x]) := Keeps.emitted (Keeps.object found rfl) _ _
   split at ok
   · cases ok
     refine ⟨keep, fun p w mem => ?_, fun z e mem => ?_⟩
@@ -226,7 +229,7 @@ theorem Keeps.begin {x : ObjId} (ok : beginStatement m y x = .ok n) : Keeps o m 
   rename_i ob found
   split at ok <;> try contradiction
   cases ok
-  exact (Keeps.object found rfl).trans (.emit _ _ _)
+  exact Keeps.emitted (Keeps.object found rfl) _ _
 
 theorem Keeps.share {x : ObjId} {p : Place} (ok : Kernel.share m y hs x p = .ok n) : Keeps o m n := by
   unfold Kernel.share at ok
@@ -293,6 +296,10 @@ theorem Keeps.counts {x : StrandId} {k : Counts} (le : (m.counts x).creations �
   · rw [StepWalk.counts_setCounts_other m k eq]
     exact Nat.le_refl _
 
+theorem Keeps.counted (h : Keeps o m n) {x : StrandId} {k : Counts} (le : (n.counts x).creations ≤ k.creations) :
+    Keeps o m (n.setCounts x k) :=
+  h.trans (.counts le)
+
 theorem root_bind {r : Root} (target : Target o r) (s : Store) (act : ActId) (args : List (String × Held)) :
     (bindArgs s act args).root? r = s.root? r :=
   ObjectPlaces.bindRoot (.inl target) s act args
@@ -305,14 +312,14 @@ theorem Keeps.launch (y z : StrandId) (site : Nat) (cells : List Cell) (r : Stra
     rw [startMembers_cons]
     refine Keeps.trans ?_ (Keeps.launch y z site cells r rest _ (i + 1))
     unfold startNext startBase
-    refine Keeps.trans (Keeps.trans (Keeps.of (fun r t => ?_) rfl rfl (Nat.le_refl _) fun t ht => ?_)
-      (.counts ?_)) (.emit _ _ _)
+    refine Keeps.emitted ?_ _ _
+    refine Keeps.counted ?_ (Nat.le_refl _)
+    refine Keeps.of (fun r t => ?_) rfl rfl (Nat.le_refl _) fun t ht => ?_
     · exact root_bind t _ _ _
     · rcases List.mem_append.mp ht with old | new
       · exact .inl old
       · rw [List.mem_singleton.mp new]
         exact .inr rfl
-    · exact Nat.le_refl _
 
 theorem Keeps.inOrder (z : StrandId) (site : Nat) :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
@@ -322,9 +329,8 @@ theorem Keeps.inOrder (z : StrandId) (site : Nat) :
     rw [inOrderMembers_cons]
     refine Keeps.trans ?_ (Keeps.inOrder z site rest _ (i + 1))
     unfold inOrderNext
-    refine Keeps.trans (Keeps.of (fun r t => ?_) rfl rfl (Nat.le_refl _) fun _ h => .inl h) (.counts ?_)
-    · exact root_bind t _ _ _
-    · exact Nat.le_refl _
+    refine Keeps.counted ?_ (Nat.le_refl _)
+    exact Keeps.of (fun r t => root_bind t _ _ _) rfl rfl (Nat.le_refl _) fun _ h => .inl h
 
 /-- The stepping strand's new record, whose owed steps are fair. -/
 theorem Keeps.queued {st : Strand P} (fair : Fair o m st.pending) : Keeps o m (m.setStrand st) := by
@@ -505,19 +511,20 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId)
   counts := fun h _ _ _ le => h.keep (.counts le)
   call := by
     intro a m y z args h _ _
-    refine h.keep (Keeps.trans (Keeps.trans (Keeps.store fun r t => root_bind t _ _ _) (.emit _ _ _)) (.counts ?_))
+    refine h.keep (Keeps.counted (Keeps.emitted (Keeps.store fun r t => root_bind t _ _ _) _ _) ?_)
     rw [StepWalk.counts_emit]
     exact Nat.le_refl _
   start := by
     intro a m y z entry args dest walk h _ _ _
-    refine h.keep (Keeps.trans (Keeps.trans (Keeps.of (fun r t => ?_) rfl rfl (Nat.le_refl _) fun t ht => ?_)
-      (.counts ?_)) (.emit _ _ _))
+    refine h.keep ?_
+    refine Keeps.emitted ?_ _ _
+    refine Keeps.counted ?_ (Nat.le_refl _)
+    refine Keeps.of (fun r t => ?_) rfl rfl (Nat.le_refl _) fun t ht => ?_
     · exact root_bind t _ _ _
     · rcases List.mem_append.mp ht with old | new
       · exact .inl old
       · rw [List.mem_singleton.mp new]
         exact .inr rfl
-    · exact Nat.le_refl _
   launch := fun h _ _ => h.keep (.launch _ _ _ _ _ _ _ _)
   inOrder := fun h _ _ => h.keep (.inOrder _ _ _ _ _)
   create := by
@@ -553,7 +560,7 @@ theorem control {env : Env} {f : Frame P} {callers : List (Frame P)} {x st : Str
     (ok : applyControl env a st f callers ctl accs eff = .next n es) : Follow Made o a n := by
   subst eq
   let c : OneRow P := ⟨f.point, .finish ctl⟩
-  refine (walk (o := o) c env s ?_).controls h look frames ok (StepWalk.found_id look) owed rfl ?_ rfl mode rfl
+  refine (walk (o := o) c env s ?_).controls h look frames ok (show x.id = s from StepWalk.found_id look) owed rfl ?_ rfl mode rfl
     ?_ live owed mode
   · intro f k w v dest next row
     exact made k w v dest next (row (fun q => ctl = q) (.finish _ rfl))
