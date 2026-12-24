@@ -174,6 +174,19 @@ private theorem entryPacks {s : Store} {p : Place} {v : Owned} (h : s.get? p = s
     rw [rel_at?_append, hw', Option.bind_some, at_key] at hw
     exact ⟨m.find? i, by rw [← hw]; exact Sparse.pack_unpack _⟩
 
+/-- What a place that exists holds, a value or none, can be written back. -/
+private theorem putsBack {s : Store} {p : Place} (live : s.placeExists p = true)
+    (held : s.get? p = none ∨ ∃ v, s.get? p = some (.owned v)) : (s.put p (s.get? p)).isSome = true := by
+  rcases held with none | ⟨v, hv⟩
+  · obtain ⟨t, put⟩ := StorePut.putDefined (x := none) live fun w eq => by cases eq
+    rw [none]
+    exact Option.isSome_iff_exists.mpr ⟨t, put⟩
+  · obtain ⟨t, put⟩ := StorePut.putDefined (x := some v) live fun w eq entry => by
+      cases Option.some.inj eq
+      exact entryPacks hv entry
+    rw [hv]
+    exact Option.isSome_iff_exists.mpr ⟨t, put⟩
+
 /-! ## The reduction where no member completed -/
 
 section
@@ -471,7 +484,7 @@ theorem Began.starts (w : Began c env b fs evs) {z : StrandId} {k : MemberKey} :
     exact ⟨rfl, rfl, rfl, lt, rfl, fun old => w.fresh j _ _ old rfl,
       w.members.mpr (.inr ⟨j, lt, rfl, rfl⟩)⟩
 
-private theorem bornMem {z : StrandId} : z ∈ born b ↔ ∃ j, j < b.entries.length ∧
+theorem bornMem {z : StrandId} : z ∈ born b ↔ ∃ j, j < b.entries.length ∧
     z = b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] := by
   constructor
   · intro h
@@ -480,6 +493,40 @@ private theorem bornMem {z : StrandId} : z ∈ born b ↔ ∃ j, j < b.entries.l
   · rintro ⟨j, lt, rfl⟩
     exact List.mem_iff_getElem?.mpr ⟨j, columnAt (childId b.frame.origin) _
       (List.getElem?_eq_getElem lt)⟩
+
+/-- No strand has a new member's id before the launch. -/
+theorem Began.absent (w : Began c env b fs evs) (j : Nat) :
+    b.before.strand? (b.frame.origin ++ [(b.before.counts b.frame.origin).started + j]) = none := by
+  apply List.find?_eq_none.mpr
+  intro x hx found
+  have id : x.id = b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] := beq_iff_eq.mp found
+  have used := (w.valid.strands x hx).1
+  rw [id] at used
+  exact Launch.Used.fresh (Nat.le_add_right _ j) used
+
+/-- A strand that is neither the starter nor a new member has its record as
+before the launch. -/
+theorem Began.other (w : Began c env b fs evs) {s : StrandId} (ne : s ≠ b.starter.id)
+    (old : ∀ z ∈ born b, s ≠ z) : b.start.strand? s = b.before.strand? s := by
+  have none : (strands b).find? (·.id == s) = none := by
+    apply List.find?_eq_none.mpr
+    intro x hx found
+    obtain ⟨j, a, ha, rfl⟩ := columnMem hx
+    exact old _ (bornMem.mpr ⟨j, (List.getElem?_eq_some_iff.mp ha).1, rfl⟩) (beq_iff_eq.mp found).symm
+  unfold Machine.strand?
+  rw [w.left.strands]
+  refine (findOther _ (waiting b) ne).trans ?_
+  rw [List.find?_append, none, Option.or_none]
+
+/-- A strand after the launch is the waiting starter, one from before it or a
+new member's. -/
+theorem Began.strandOf (w : Began c env b fs evs) {st : Strand P} (mem : st ∈ b.start.strands) :
+    st = waiting b ∨ st ∈ b.before.strands ∨ st ∈ strands b := by
+  rw [w.left.strands] at mem
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+  split
+  · exact .inl rfl
+  · exact .inr (List.mem_append.mp hx)
 
 /-! ## What the cells hold -/
 
@@ -629,7 +676,7 @@ theorem newSite_open (facts : MemberFacts c env J V den T b.start) (w : Began c 
       obtain ⟨_, _, _, rfl⟩ := columnMem here
       exact ⟨rfl, rfl, rfl, rfl, by simp [childStrand], rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · obtain ⟨r, reduced, same, _⟩ := w.reduced facts
-      refine ⟨(variedStart b).store, r, ⟨.inr ⟨content b, ?_⟩, ?_⟩, reduced, ?_, .refl _, rfl, rfl⟩
+      refine ⟨(variedStart b).store, r, ⟨.inr ⟨content b, ?_⟩, ?_⟩, reduced, ?_, .refl _, rfl, rfl, ?_⟩
       · change Segments.copyStore _ ((born b).headD []) _ _ = _
         rw [head]
         rfl
@@ -641,6 +688,19 @@ theorem newSite_open (facts : MemberFacts c env J V den T b.start) (w : Began c 
         obtain ⟨ok, _⟩ := cellHeld facts w (List.mem_of_getElem? hi)
         rw [variedCopy head hi, same.get]
         exact (keptGet w (FrameStep.defined_root ok)).symm
+      · intro i cl hi
+        obtain ⟨ok, _, _, held⟩ := cellHeld facts w (List.mem_of_getElem? hi)
+        have live := FrameStep.defined_root ok
+        have here : r.store.get? (b.starter.reached cl.cell) = b.store.get? (b.starter.reached cl.cell) :=
+          (same.get _).trans (keptGet w live)
+        change (r.store.put (b.starter.reached cl.cell)
+          ((variedStart b).store.get? (copyPlace (z.id, 0) i))).isSome = true
+        rw [variedCopy head hi, ← here]
+        refine putsBack ?_ ?_
+        · rw [same.places, keptExists w live]
+          exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
+        · rw [here]
+          exact held.imp id fun ⟨v, hv, _⟩ => ⟨v, hv⟩
 
 /-! ## The site put back -/
 
