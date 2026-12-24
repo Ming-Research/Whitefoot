@@ -256,8 +256,8 @@ theorem lifeEnded (reach : Reaches c env (Machine.start c) m) :
         split at raw <;> try contradiction
         rename_i v ps done
         cases raw
-        have rec := (FrameStep.inv_reaches before (FrameStep.inv_start c)).record
-        obtain ⟨_, _, _, tr, _⟩ := ChildEvents.endOfLife_shape rec done
+        have recs := (FrameStep.inv_reaches before (FrameStep.inv_start c)).record
+        obtain ⟨_, _, _, tr, _⟩ := ChildEvents.endOfLife_shape recs done
         refine ⟨⟨z.id, .endOfLife o false, a.originOf z.id, false⟩, ?_, ?_, false, rfl⟩
         · show _ ∈ v.trace.toList
           rw [tr]

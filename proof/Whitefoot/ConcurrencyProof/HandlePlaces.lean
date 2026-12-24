@@ -66,7 +66,7 @@ theorem sparse_path {o : ObjId} : ∀ s : Sparse, o ∈ s.handles →
       refine ⟨i + (k + 1), w, ?_, rest⟩
       have here : (Sparse.cell k ps tail).find? (i + (k + 1)) = tail.find? i := by
         simp only [Sparse.find?]
-        rw [if_neg (by omega), if_neg (by omega), Nat.add_sub_cancel]
+        rw [ite_eq_right (by omega), ite_eq_right (by omega), Nat.add_sub_cancel]
       unfold Sparse.get at part ⊢
       rw [here]
       exact part

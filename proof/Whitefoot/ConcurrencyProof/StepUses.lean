@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.ChildQueue
 import Whitefoot.ConcurrencyProof.WordAccess
 
 /-! # What each use of an object in a step comes from (#1931)
@@ -504,9 +505,9 @@ theorem Lists.same {ks : List EvKind} (h : Lists m n ks) (tr : u.trace = n.trace
   obtain ⟨es, eq, k⟩ := h
   exact ⟨es, by rw [tr, eq], k⟩
 
-theorem Lists.emit (m : Machine P) (s : StrandId) (ks : List EvKind) (rec : m.record = true) :
+theorem Lists.emit (m : Machine P) (s : StrandId) (ks : List EvKind) (recs : m.record = true) :
     Lists m (m.emit s ks) ks :=
-  ⟨_, ChildEvents.emit_trace m s ks rec, by simp [List.map_map, Function.comp_def]⟩
+  ⟨_, ChildEvents.emit_trace m s ks recs, by simp [List.map_map, Function.comp_def]⟩
 
 /-- Events of known kinds, and then others whose kinds `S` admits. -/
 theorem Lists.after {ks : List EvKind} (first : Lists m u ks) (more : Adds S u n)
@@ -604,11 +605,11 @@ theorem row_events {f : Frame P} {callers : List (Frame P)} {store : Store} {evs
   | refBind r ts sup => exact .idle fun _ => rfl
 
 /-- The machine a row leaves, before its control. -/
-theorem row_lists (rec : m.record = true) (y : StrandId) (store : Store) (evs : List RowEvent)
+theorem row_lists (recs : m.record = true) (y : StrandId) (store : Store) (evs : List RowEvent)
     (accs : List Access) :
     Lists m ((({ m with store } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims accs)
       (evs.map RowEvent.toEvKind) := by
-  refine Lists.same (Lists.same (m := { m with store }) (Lists.emit _ y _ rec) rfl) ?_
+  refine Lists.same (Lists.same (m := { m with store }) (Lists.emit _ y _ recs) rfl) ?_
   exact PlaceFrame.trace_note _ _
 
 theorem obj?_write {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWrite m s hs p v = .ok n)
@@ -621,7 +622,7 @@ theorem obj?_write {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWrite
 
 /-- The events of a creation. -/
 theorem creation {hs : List ObjId} {o : ObjId} {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned}
-    {dest : Place} (rec : m.record = true) (ok : Kernel.create m s hs o kind walk value dest = .ok n) :
+    {dest : Place} (recs : m.record = true) (ok : Kernel.create m s hs o kind walk value dest = .ok n) :
     (∃ u : Machine P, Lists m u [.create o, .access { kind := .write, place := ⟨kind.root o, []⟩ }] ∧
       Adds Idle u n) ∧ n.obj? o ≠ none := by
   unfold Kernel.create at ok
@@ -630,7 +631,7 @@ theorem creation {hs : List ObjId} {o : ObjId} {kind : ObjKind} {walk : Owned �
     ({ m with
         store := m.store.setRoot (kind.root o) (some (.owned value))
         objects := m.objects ++ [(o, { kind, handles := 1 })]
-        walks := m.walks ++ [(o, walk)] } : Machine P) s _ rec) rfl, write (.refl _) (fun _ g => g) ok⟩, ?_⟩
+        walks := m.walks ++ [(o, walk)] } : Machine P) s _ recs) rfl, write (.refl _) (fun _ g => g) ok⟩, ?_⟩
   rw [obj?_write ok, HeldLive.obj?_emit]
   unfold Machine.obj?
   intro none
@@ -639,7 +640,7 @@ theorem creation {hs : List ObjId} {o : ObjId} {kind : ObjKind} {walk : Owned �
   simp at no
 
 /-- A row and its control. -/
-theorem rowPath {es : List Effect} (rec : m.record = true)
+theorem rowPath {es : List Effect} (recs : m.record = true)
     (fresh : ∀ o, m.obj? (o, (m.counts o).creations) = none) (owes : x.pending = []) (mode : x.mode = .run)
     (raw : rowStep c env m { x with steps := x.steps + 1 } = .next n es) :
     Path (At c m x fun o => n.obj? o ≠ none) m n := by
@@ -652,11 +653,11 @@ theorem rowPath {es : List Effect} (rec : m.record = true)
   rename_i store evs ctl row
   have ran : Ran c m x f callers store evs ctl := ⟨owes, mode, frames, row⟩
   dsimp only at raw
-  have lists := row_lists rec x.id store evs (RowEvent.accesses evs)
+  have lists := row_lists recs x.id store evs (RowEvent.accesses evs)
   have rec' : ((({ m with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
       (RowEvent.accesses evs)).record = true := by
     rw [Machine.noteClaims_record, Machine.emit_record]
-    exact rec
+    exact recs
   have handles : ∀ o, (((({ m with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
       (RowEvent.accesses evs)).obj? o).map Obj.handles = (m.obj? o).map Obj.handles := fun o => by
     rw [HeldLive.handles_noteClaims, HeldLive.obj?_emit]
@@ -733,17 +734,17 @@ theorem rowPath {es : List Effect} (rec : m.record = true)
 
 /-- A step the strand owes. -/
 theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : List Pending}
-    (rec : m.record = true) (owes : x.pending = p :: rest)
+    (recs : m.record = true) (owes : x.pending = p :: rest)
     (queue : ∀ o r, .endOfLife o (some r) ∈ x.pending → (∀ t, r.root ≠ .frozen t) ∧ ∀ t, r.root ≠ .word t)
     (raw : pendingStep m st p = .next n es) : Path (At c m x known) m n := by
   cases p with
   | release p walk =>
     simp only [pendingStep] at raw
     split at raw <;> try contradiction
-    rename_i done
+    rename_i v pend done
     cases raw
     let S : EvKind → Prop := fun k => k = .access { kind := .consume, place := p } ∨ Idle k ∨ ∃ o, k = .handleEnd o
-    have adds : Adds S m _ := by
+    have adds : Adds S m v := by
       unfold Kernel.release at done
       split at done <;> try contradiction
       rename_i w store _ _
@@ -778,7 +779,7 @@ theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : Lis
     have live : ob.live = true := by simpa using alive
     have first : Lists m ((m.setObj o { ob with live := false }).emit st.id [.endOfLife o r.isSome])
         [.endOfLife o r.isSome] :=
-      Lists.emit (m.setObj o { ob with live := false }) st.id _ rec
+      Lists.emit (m.setObj o { ob with live := false }) st.id _ recs
     have lifeAt : ∀ before, Clean before → At c m x known before (.endOfLife o r.isSome) :=
       fun before clean => ⟨.life owes found live, .inr (.inl clean)⟩
     cases r with
@@ -807,7 +808,7 @@ theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : Lis
         (by
           show ((m.setObj o { ob with live := false }).emit st.id [.endOfLife o true]).record = true
           rw [Machine.emit_record]
-          exact rec)
+          exact recs)
       refine ((first.same (u := { (m.setObj o { ob with live := false }).emit st.id [.endOfLife o true] with
         store }) rfl).trans second).path fun pre k post split => ?_
       match pre, split with
@@ -833,7 +834,7 @@ theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : Lis
 
 /-- A step of a begun atomic statement. -/
 theorem atomicPath {es : List Effect} {st : Strand P} {o : ObjId} {h : Atomic} {seen : List (Held × Nat)}
-    {next : P} (rec : m.record = true) (owes : x.pending = []) (mode : x.mode = .atomic o h seen next)
+    {next : P} (recs : m.record = true) (owes : x.pending = []) (mode : x.mode = .atomic o h seen next)
     (raw : atomicStep m st o h seen next = .next n es) : Path (At c m x known) m n := by
   simp only [atomicStep] at raw
   split at raw
@@ -841,7 +842,7 @@ theorem atomicPath {es : List Effect} {st : Strand P} {o : ObjId} {h : Atomic} {
     split at raw
     · rename_i root _ _
       cases raw
-      refine Lists.path ((Lists.emit m st.id _ rec).same rfl) fun pre k post split => ?_
+      refine Lists.path ((Lists.emit m st.id _ recs).same rfl) fun pre k post split => ?_
       match pre, split with
       | [], split =>
         simp only [List.nil_append, List.cons.injEq] at split
@@ -856,7 +857,7 @@ theorem atomicPath {es : List Effect} {st : Strand P} {o : ObjId} {h : Atomic} {
       · cases raw
       · rename_i reads tested
         cases raw
-        refine Lists.path ((Lists.emit m st.id _ rec).same rfl) fun pre k post split => ?_
+        refine Lists.path ((Lists.emit m st.id _ recs).same rfl) fun pre k post split => ?_
         cases pre with
         | nil =>
           simp only [List.nil_append, List.cons.injEq] at split
@@ -879,7 +880,7 @@ theorem atomicPath {es : List Effect} {st : Strand P} {o : ObjId} {h : Atomic} {
         · cases raw
 
 /-- A step of strand `s`. -/
-theorem strandPath {es : List Effect} (rec : m.record = true) (hs : m.strand? s = some x)
+theorem strandPath {es : List Effect} (recs : m.record = true) (hs : m.strand? s = some x)
     (fresh : ∀ o, m.obj? (o, (m.counts o).creations) = none)
     (queue : ∀ o r, .endOfLife o (some r) ∈ x.pending → (∀ t, r.root ≠ .frozen t) ∧ ∀ t, r.root ≠ .word t)
     (raw : stepStrand c env m s = .next n es) : Path (At c m x fun o => n.obj? o ≠ none) m n := by
@@ -888,14 +889,14 @@ theorem strandPath {es : List Effect} (rec : m.record = true) (hs : m.strand? s 
   cases hp : x.pending with
   | cons p rest =>
     rw [stepStrand_pending hend look active room hp] at raw
-    exact pendingPath rec hp queue raw
+    exact pendingPath recs hp queue raw
   | nil =>
     cases hm : x.mode with
     | run =>
       rw [stepStrand_row hend look active room hp hm] at raw
-      exact rowPath rec fresh hp hm raw
+      exact rowPath recs fresh hp hm raw
     | atomic k hd seen next =>
-      refine atomicPath (es := es) (st := { x with steps := x.steps + 1 }) rec hp hm ?_
+      refine atomicPath (es := es) (st := { x with steps := x.steps + 1 }) recs hp hm ?_
       rw [← raw]
       simp only [stepStrand, hend, look, active, room, hp, hm, Bool.false_eq_true, ↓reduceIte]
     | host k dest targets next produced =>
@@ -957,7 +958,7 @@ theorem sources {src : StepSource} (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m src = some n) :
     (∃ s x, src = .strand s ∧ m.strand? s = some x ∧ Path (At c m x fun o => n.obj? o ≠ none) m n) ∨
       Adds Idle m n := by
-  have rec := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
+  have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   cases src with
   | strand s =>
     obtain ⟨b, es, raw⟩ := stepBy_next (step : stepBy c env m s = some n)
@@ -965,7 +966,7 @@ theorem sources {src : StepSource} (reach : Reaches c env (Machine.start c) m)
     rw [ReplaySteps.commitOf step raw]
     refine .inl ⟨s, x, rfl, look, ?_⟩
     have facts := (reachedFacts (stepLaw c) reach).2
-    refine (strandPath rec look (fun o => ?_) (fun o r mem => ?_) raw).same rfl
+    refine (strandPath recs look (fun o => ?_) (fun o r mem => ?_) raw).same rfl
     · have ok := facts (o, (m.counts o).creations) _ (Or.inl rfl)
       refine Classical.byContradiction fun there => ?_
       exact Nat.lt_irrefl _ (ok.bound ((life_ne m _).mpr there))
@@ -984,7 +985,7 @@ theorem sources {src : StepSource} (reach : Reaches c env (Machine.start c) m)
   | terminate =>
     simp only [stepAt] at step
     split at step
-    · obtain ⟨_, tr, _⟩ := StepCounts.terminated rec step
+    · obtain ⟨_, tr, _⟩ := StepCounts.terminated recs step
       refine .inr ⟨_, tr, fun e he => ?_⟩
       rw [List.mem_singleton.mp he]
       exact fun _ => rfl
