@@ -1,0 +1,11 @@
+fn probe(p: &Paged<u64>) -> result: unit reads(p) contract {
+  requires 0_u64 < p^.pages.len;
+  requires 1_u64 <= p^.pages[0_u64].len;
+} {
+  let part = &p^.pages[0_u64][0_u64..1_u64];
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

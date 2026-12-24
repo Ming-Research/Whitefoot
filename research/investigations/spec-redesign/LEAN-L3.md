@@ -8553,8 +8553,10 @@ Typing took the result of an operation from a parameter of the model,
 results used by one program are the table's, and `RowsInDomain`, that every
 result keeps the domain of its operands. Neither follows from a program's
 acceptance, because the parameter was arbitrary. Typing now reads
-`opRowType`, and the parameter and both premises are gone. What they
-supplied is proved:
+`opRowType`, and the parameter and both premises are gone. The parameter
+could have stayed with an added check that it agrees with the table. That was
+not done, because the check would give the model a verdict that the
+specification does not have. What the two premises supplied is proved:
 
 - a row keeps its operands' domain, by the row lemmas of `RootRows.lean`;
 - a prelude signature's types are `preludeSignatureTypes`, and its results
@@ -8583,8 +8585,7 @@ these files and in the `View*` fixtures.
 #### Forms the type model accepted against the draft
 
 The type model accepted the forms below. Each is a control in
-[`DraftAgreement.lean`](../../../proof/Fixtures/DraftAgreement.lean), which
-[fails on the unchanged model](https://github.com/Ming-Research/Whitefoot/actions/runs/51473060953).
+[`DraftAgreement.lean`](../../../proof/Fixtures/DraftAgreement.lean).
 
 - **Offsets.** `offsetTypes` states the types a subscript's offset may
   take for each base, and both typing and `judgeOp4` read it. An offset of
@@ -8599,6 +8600,18 @@ The type model accepted the forms below. Each is a control in
   forms a run reference (REF-4). A range of paged storage forms `&Run<T>`
   through `rangeReference`. `pages` is a selector only where the type's
   Subscript cell holds `page`, and a field name elsewhere (TYPE-10).
+- **A key set's entries.** `&m^[ks]` with a key set `ks` was typed as one
+  entry, `&Option<V>`. `subscriptType` now reads whether the offset is a key
+  set and gives `Entries<V>` (PRE-1). The draft's legend of the Subscript
+  cell `key` gave `Option<V>` for either offset, and now leaves the key set's
+  case to PRE-1.
+- **Where a run selector or a key-set offset stands.** A segment or a page
+  that was read, assigned or ranged over was accepted or given to TYPE-7, and
+  so was a map read by a key set. `positionFault` states the uses OP-4 admits,
+  and both typing and `judgeOp4` read it. A run selector is a borrow's
+  complete place, its length's base or a further subscript's base. A key-set
+  offset's subscript is a borrow's complete place. Both failures stand at the
+  offset's site in the model.
 - **Range endpoints** take `u64`. The draft did not say so, and TYPE-5 now
   does.
 - **Undeclared offsets** are TYPE-5's at the offset's own site, also after a
