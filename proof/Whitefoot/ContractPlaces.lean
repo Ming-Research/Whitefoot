@@ -146,8 +146,10 @@ def expandedClauses (defs : List (String × List STok)) : List Clause → List (
 /-- The places a contract reads through the reference parameters among `ps`
 [EFF-5], `gens` being the generic binders its clauses may name, each with its
 argument's spelling, and `file` a key of the file that writes them. The type
-invariants the parameters carry are left out: an actual's parameter types are
-its formal's, so the formal names the same ones. -/
+invariants the parameters carry are left out. An actual's parameter types are
+its formal's, so what the actual reads through its invariants the formal reads
+too; a clause the actual writes on such a place is refused where the draft
+lets the formal's invariant name it. -/
 def contractPlaces (ps : List Param) (gens : List (String × String)) (file : String) (cs : List Clause) : List NamedPlace :=
   let refs := (ps.filter (·.kind == "&")).map (·.name)
   (expandedClauses [] cs).flatMap fun (requirement, e) =>
