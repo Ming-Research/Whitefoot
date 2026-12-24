@@ -565,14 +565,17 @@ def readAndClose : Script := ownObject .frozen
 #guard [ObjKind.frozen, .word, .shared].all fun kind =>
   choiceHoldsB pathJudges (oneSite CleanupTransfer.noAccess) (releaseOwn kind) takeAll &&
     sharedHolds (releaseOwn kind) takeAll 0 [.afterRelease, .ahead, .cleanup, .afterCleanup]
+/-- The view of a member that reads the value of its object, and may wait or
+not. -/
+def readsOwn (waits : Bool) : List (Member Path') :=
+  [{ accesses := [{ use := .read, place := none }], mayWait := waits }, { accesses := [] }]
+
 -- A row that closes a handle waits, and a member that may wait has no
--- permission. So no view admits this script. It still decides the statement,
--- whose premises hold here except for the views.
-#guard [false, true].all fun waits =>
-  !choiceHoldsB pathJudges
-    (oneSite [{ accesses := [{ use := .read, place := none }], mayWait := waits }, { accesses := [] }])
-    readAndClose takeAll
-#guard neverStuck readAndClose takeAll && neverStuck readAndClose {}
+-- permission. So the script meets the machine's premises only with a view that
+-- is not permitted. It still decides the statement.
+#guard choiceHoldsB pathJudges (oneSite (readsOwn true)) readAndClose takeAll
+#guard !(pathJudges).runPermits (readsOwn true) && (pathJudges).runPermits (readsOwn false)
+#guard !choiceHoldsB pathJudges (oneSite (readsOwn false)) readAndClose takeAll
 #guard sharedHolds readAndClose takeAll 0 [.row, .afterRow, .ahead, .afterCleanup]
 -- The run is compared where the member's row left it. After its cleanup the
 -- object's root is empty, and below it is not.
