@@ -87,10 +87,18 @@ fn a_head_is_not_bounded_by_the_capacity_of_a_later_ring() {
 #[test]
 fn a_payload_s_head_is_within_its_ring_s_capacity_after_a_join() {
     let probe = |joins: usize, body: &str| {
-        let one = "if flag {\n    give nine();\n  } else {\n    let whole = plain();\n    give Held::Full(ring: move whole);\n  }";
-        let selected = match joins {
-            1 => one.to_owned(),
-            _ => format!("if other {{\n    let inner = {one}\n    give move inner;\n  }} else {{\n    give nine();\n  }}"),
+        let arm = |pad: &str| {
+            format!(
+                "if flag {{\n{pad}  give nine();\n{pad}}} else {{\n{pad}  let whole = plain();\n{pad}  give Held::Full(ring: move whole);\n{pad}}}"
+            )
+        };
+        let selected = if joins == 1 {
+            arm("  ")
+        } else {
+            format!(
+                "if other {{\n    let inner = {}\n    give move inner;\n  }} else {{\n    give nine();\n  }}",
+                arm("    ")
+            )
         };
         format!(
             "enum Held {{\n  Full(ring: Ring<u64, 24>);\n  Empty();\n}}\n\nfn nine() -> result: Held pure contract {{\n  ensures when Full(ring: r): r.head <= 9_u64;\n}} {{\n  let made = ring_new::<u64, 24>();\n  return Held::Full(ring: move made);\n}}\n\nfn plain() -> result: Ring<u64, 24> pure {{\n  let made = ring_new::<u64, 24>();\n  return move made;\n}}\n\nfn probe(flag: Bool, other: Bool) -> result: unit pure {{\n  let selected = {selected}\n  match move selected {{\n    Full(ring: r) => {{\n      let head = r.head;\n{body}      return unit;\n    }}\n    Empty() => {{\n      return unit;\n    }}\n  }}\n}}\n"
@@ -107,8 +115,10 @@ fn a_payload_s_head_is_within_its_ring_s_capacity_after_a_join() {
                 refused.push(format!("{joins} joins, {body}: {failure}"));
             }
         }
+    }
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+    for joins in [1, 2] {
         rejects("<=", &probe(joins, &within(23)), "REL-6");
         rejects("<=", &probe(joins, &scaled(768_614_336_404_564_651)), "OP-17");
     }
-    assert!(refused.is_empty(), "{}", refused.join("\n"));
 }

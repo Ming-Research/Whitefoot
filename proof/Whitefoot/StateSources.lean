@@ -118,7 +118,7 @@ def measureRead (st : State σ) (name x m : String) : State σ :=
       (fun st (f, i) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure) st
   | none => st
 
--- spec STATE-2 c14eb6946a052f7a
+-- spec STATE-2 d7ebf074b0e86428
 -- spec STATE-3 74b4aaf5481d107f
 /-- A program's read of a measure of the value `x`, named `name`: one value
 with an older read of that measure, with what the measure's Measures cell
