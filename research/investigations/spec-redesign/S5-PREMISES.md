@@ -38,12 +38,12 @@ condition of acceptance.
 | `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
 | `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
 | `realizes`, `CreationsWalkTheirType`, `SharedStates` | the rows of a creation and an atomic statement | #1225 |
-| `realizes`, `CapturesKept`, the identities of loop heads | `HeadDescriptionSelects`, for holders of one place, and `HeadIdentitiesKept` (L8, proved). The first takes that the two views, chapter 7's and chapter 8's, describe the same targets (`DescribesTarget`). The second takes that the state at each head covers its arrivals, which `StepStaysCovered` (L8, open) concludes, and `TransfersFormed` | none yet: that the two views describe the same targets; #1910: `TransfersFormed` |
+| `realizes`, `CapturesKept`, the identities of loop heads | `HeadDescriptionSelects`, for holders of one place, and `HeadIdentitiesKept` (L8, proved). The first takes that the two views, chapter 7's and chapter 8's, describe the same targets (`DescribesTarget`). The second takes that the state at each head covers its arrivals, which `StepStaysCovered` (L8, open) concludes, and `TransfersFormed` | #1880: that the two views describe the same targets; #1910: `TransfersFormed` |
 | `realizes`, `CapturesKept`, the symbols a formation captures (`Sym.at`) | the rows of a formation, each with symbols of its own | #1225 |
 | `realizes`, `CapturesKept`, the paths a loop head's summary holds no separate offsets of (a run's two ends, a cover's anchor, and paths below a captured range, a captured element or a whole parameter), and its form as a function of the machine and the frame | no statement; the two proved ones speak of the arrivals of a run | #1880 |
 | the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
 | `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
-| `holds` | `ProvesHoldsOfCover` (L8, proved) from its five premises: `RunningCovered`, `LocalDerivationSound`, `QueryAgrees`, `LocalValuesSound` and `HeadersAgree` (below) | #1880; no item yet for `HeadersAgree` |
+| `holds` | `ProvesHoldsOfCover` (L8, proved) from its five premises: `RunningCovered`, `LocalDerivationSound`, `QueryAgrees`, `LocalValuesSound` and `HeadersAgree` (below) | #1880 |
 | `constants` | L3's folded constants | #762 |
 | `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
 | `headers` | `HeadersMatchTheirStatements`: an atomic statement's header is read-only as its handle is, and its guard's reads are the statement's; `controlMatches` compares neither | #1225 |
@@ -137,7 +137,7 @@ owners read their conclusions, and they take these.
 | `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1880 |
 | `LocalDerivationSound` | `stateDerivationSound`, at the frames of the run, given that each reference read points where the state records (`FrameSources`) | #1880 |
 | `LocalValuesSound` | `localValuesSound` | proved (#1205) |
-| `HeadersAgree` | `headAnswersAgree`, given the identities' integers (`identityVal`) and that the described range has the length the holder captured | none yet |
+| `HeadersAgree` | `headAnswersAgree`, given the identities' integers (`identityVal`) and that the described range has the length the holder captured | #1880 |
 | `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1880 |
 | `CellsAccumulate`, `CellsLawfulIn` | `siteCode_cellsAccumulate` and `siteCode_cellsLawfulIn` for every `SiteCode`, whose sites list no cells | none |
 
@@ -151,7 +151,7 @@ owners read their conclusions, and they take these.
 | #1934 | `RowStopsExcluded`, open, which `OwnershipStepsProgress` follows from with the next row's. `rowStopsExcluded_of` gives it from four statements alone, of which the transfer's (#1937) is proved, without `FramesAgree`, so it does not wait for #814 | #1935, #1936, #1938: one statement each ([L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)); #1225: that the rows meet `attempts` and `headers` |
 | #1895 | `ReleaseStopsExcluded`, which `OwnershipStepsProgress` follows from | #814: the statements of L4 it uses; #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
-| #1880 | `RunningCovered`, `LocalDerivationSound` with `FrameSources`, and `QueryAgrees`; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #893: what takes the setting as a parameter |
+| #1880 | `RunningCovered`, `LocalDerivationSound` with `FrameSources`, `QueryAgrees` and `HeadersAgree`; that chapter 7's descriptions and the state's summaries have the same targets at a loop head; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #893: what takes the setting as a parameter |
 | #1881 | `Describes`, composed from its parts, and `StopsExcluded .operations`, for executions that take no overlap permission | #1910, #1911, #1912 and #1967: the parts below; #893: overlapped programs |
 | #1910 | `CodeFormed`, and `TransfersFormed` from it | none |
 | #1911 | `ReadUse.available`, `ReadSources` and the `WriteGives` of a row's writes | none |

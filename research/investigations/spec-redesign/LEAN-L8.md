@@ -490,8 +490,8 @@ Three assumptions that these statements share are stronger since #1205:
   questions that name a loop head's identities. `localValuesSound` gives the
   first from `StateLaws`, well-formed states at the running arrivals and the
   folded constants. `headAnswersAgree` gives the second from the identities'
-  integers (`identityVal`) and the length of the described range, which no
-  item owes yet.
+  integers (`identityVal`) and the length of the described range, which
+  #1880 owes.
 
 `ExitDerivedGivesReturn` takes what a real exit gives: the exit's state
 covers the arrival at the exit, the valuation keeps the activation's entry

@@ -237,14 +237,14 @@ What the translation does not say:
   that version to hold a value. So the fact is lost after a write in one arm
   of a branch and after a write through a reference, though DER-1 derives it.
   A write that is no join's input and goes to a binding is not affected: the
-  new version is defined as the old one with one place written. No item owes
-  the missing statement yet. The guards marked `limit` in `ArmWrite` and
+  new version is defined as the old one with one place written. #1939 owes
+  the missing statement. The guards marked `limit` in `ArmWrite` and
   `References` (`Fixtures/DerivedObligationsTesting.lean`) then become
   `derived`.
 - **A read through a joined reference inside a relation.** Part L8's read map
   gives `r^` in a relation a value of its own where `r` has several targets
   (`valuesFor`), and nothing ties that value to the targets. `let c = r^;`
-  reads them, and facts of `c` are derived. No item owes the map yet. The
+  reads them, and facts of `c` are derived. #1939 owes the map. The
   guard marked `limit` on `joined` in `References` then becomes `derived`.
 - **Two values equal as a whole, as the goal.** The equality of two values,
   neither known to be an integer, gives as a fact the equalities of the
@@ -258,7 +258,7 @@ What the translation does not say:
   with one target. A target reached through a subscript keeps what lies apart
   from the fields before the subscript, and nothing where there are none. A
   reference with several targets, and a write to a window through a captured
-  range (`Ver.slots`), give their version no definition. No item owes these.
+  range (`Ver.slots`), give their version no definition. #1939 owes these.
 - **Element counts.** A state holds one count of each reference
   (`State.lengthNode`), but each selection through a choice of a loop head
   adds a guarded copy of it. The problem states that the copies of one count

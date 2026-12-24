@@ -115,11 +115,11 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   parameter; and as a
   function of the machine and the frame, where those statements speak of a
   run. #762 reads both views from one source, #1225 owes the symbols of
-  formations and #1880 the other two parts. No item owes yet that chapter 7's
+  formations. #1880 owes the other two parts, and that chapter 7's
   descriptions and the state's summaries have the same targets.
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
-  #762 reads. No item owes its premise `HeadersAgree` yet).
+  #762 reads; #1880 owes its premises).
 - `constants`: the code gives each named constant a value of its declared
   type (part L3, #762) [CONST-2].
 - `attempts`: each access a row attempts, whether or not it completes, is its
