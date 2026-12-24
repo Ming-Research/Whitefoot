@@ -131,16 +131,18 @@ def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c
 actually writes [CALL-6, STATE-3]. Each outgoing edge, one that ends the
 activation among them, must record the write,
 whose roots the arrival finds by the reference's value (`writtenRoots`), one
-root for each of its targets. A write of a selection is not recorded. -/
+root for each of its targets. A write of a selection is recorded as one of the
+whole referent is: the arrival's input is the root's content after the call,
+of which the call's version takes the selected places. -/
 private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : CallInfo σ) : Bool :=
   let writes := callWrites σ info st.canon
   if writes.isEmpty then true
   else
     let edges := (c.arrivals.flatMap fun (key, es) => if SPt.of key.1 == p then es else []) ++
       (c.exits.map (·.arrive)).filter fun e => SPt.of e.src == p
-    !edges.isEmpty && writes.zipIdx.all fun ((ref, row), i) =>
+    !edges.isEmpty && writes.zipIdx.all fun ((ref, _), i) =>
       let targets := st.targetsOf st.nodes.length ref
-      row.selection == .whole && !targets.isEmpty &&
+      !targets.isEmpty &&
         edges.all fun e => e.result == some info.result &&
           e.writes.any fun (ver, r) => ver == info.writeName i && st.canon r == ref
 

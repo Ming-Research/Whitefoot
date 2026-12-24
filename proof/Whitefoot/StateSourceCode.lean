@@ -154,8 +154,7 @@ def SymEdge.arrive {σ : StateSetting} (e : SymEdge σ) (join : Option (String �
     result := if e.src.phase == 5 then none else e.call.map fun (c : SymCall σ) => c.info.result
     owns := e.owns, formed := runsFormed (SPt.of e.src) e.acts
     writes := e.call.toList.flatMap fun c =>
-      (callWrites σ c.info).zipIdx.filterMap fun ((ref, row), i) =>
-        if row.selection == .whole then some (c.info.writeName i, ref) else none
+      (callWrites σ c.info).zipIdx.map fun ((ref, _), i) => (c.info.writeName i, ref)
     called := e.call.map fun _ => e.callPoint }
 
 /-- The end of an activation: its point, the name of the value it returns

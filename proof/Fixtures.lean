@@ -202,6 +202,8 @@ import Fixtures.CallValues
 import Fixtures.CallPremises
 import Fixtures.CallValuesTesting
 import Fixtures.CallPremisesTesting
+import Fixtures.PartialWrites
+import Fixtures.PartialWritesTesting
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
 import Fixtures.RunReferencesTesting

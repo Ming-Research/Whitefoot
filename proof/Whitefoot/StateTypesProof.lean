@@ -40,11 +40,11 @@ theorem fixesB_iff {l : List (Option σ.Ty × Option σ.Ty)} : fixesB l = true �
       simp only [Option.all_some, decide_eq_true_eq]
       exact h x hx t ht
 
-/-- `Gives`, decided. -/
+/-- `AllGiven`, decided. -/
 def givesB (l : List (Option σ.Ty × Option σ.Ty)) : Bool :=
   l.all fun x => x.1.isSome && decide (x.2 = x.1)
 
-theorem gives_of_givesB {l : List (Option σ.Ty × Option σ.Ty)} (h : givesB l = true) : Gives l := by
+theorem gives_of_givesB {l : List (Option σ.Ty × Option σ.Ty)} (h : givesB l = true) : AllGiven l := by
   intro x hx
   have hx' := List.all_eq_true.mp h x hx
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hx'
@@ -53,7 +53,7 @@ theorem gives_of_givesB {l : List (Option σ.Ty × Option σ.Ty)} (h : givesB l 
 
 /-- What `TypesRead.borrows` asks of an expression, decided. -/
 def borrowRead (sp : SourceStateParams σ) (f : SourceFn) (x : SPos × Tree) : Bool :=
-  match borrowedPlace x.2, sp.exprTy f x.1 x.2 with
+  match borrowedOutright x.2, sp.exprTy f x.1 x.2 with
   | some p, some ty => (σ.referent ty).isSome && decide (sp.exprTy f x.1 (placeExpr p) = σ.referent ty)
   | _, _ => true
 

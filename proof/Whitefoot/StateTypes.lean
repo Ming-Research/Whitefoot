@@ -16,7 +16,7 @@ an assignment and a counted loop's endpoints.
 
 A type the source fixes and the reading does not give is refused, and not
 passed over: a place whose steps the setting does not know, for one, or a
-binding with no type (`Gives`). Where nothing is asked of an expression, its
+binding with no type (`AllGiven`). Where nothing is asked of an expression, its
 form says so (`fixedType`).
 
 A name `σ.named` does not give, of a struct or a host type for one, is tied
@@ -31,7 +31,7 @@ variable {σ : StateSetting}
 def Fixes {α : Type} (l : List (Option α × Option α)) : Prop := ∀ x ∈ l, ∀ t, x.1 = some t → x.2 = some t
 
 /-- Each equation holds, and both of its sides give the type. -/
-def Gives {α : Type} (l : List (Option α × Option α)) : Prop := ∀ x ∈ l, ∃ t, x.1 = some t ∧ x.2 = some t
+def AllGiven {α : Type} (l : List (Option α × Option α)) : Prop := ∀ x ∈ l, ∃ t, x.1 = some t ∧ x.2 = some t
 
 /-! ## A signature -/
 
@@ -167,7 +167,7 @@ def selectedTy (rootTy : String → Option σ.Ty) (f : SourceFn) (pos : SPos) (p
   (placeParts f pos p).map fun (b, held, path) => reachedTy (rootTy b) held path
 
 /-- The place an expression borrows, where it borrows no run. -/
-def borrowedPlace (e : Tree) : Option Tree :=
+def borrowedOutright (e : Tree) : Option Tree :=
   match e.kids with
   | [.node "atom" [.node "borrow_expr" [_, p]]] => if (runBorrow? p).isSome then none else some p
   | _ => none
@@ -378,9 +378,9 @@ structure TypesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
   signatures : ∃ typeAt : Tree → Option σ.Ty, ∀ d ∈ src.decls, d.prod = "fn_decl" →
     (∀ n ∈ (writtenParams d).map (·.2.1) ++ (writtenResults d).map (·.2), (typeAt n).isSome = true) ∧
       Fixes (signatureEquations sp typeAt d)
-  expressions : ∀ f ∈ src.fns, ∃ rootTy : String → Option σ.Ty, Gives (typeEquations prm sp src f rootTy)
+  expressions : ∀ f ∈ src.fns, ∃ rootTy : String → Option σ.Ty, AllGiven (typeEquations prm sp src f rootTy)
   borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (p : Tree) (ty : σ.Ty),
-    borrowedPlace x.2 = some p → sp.exprTy f x.1 x.2 = some ty →
+    borrowedOutright x.2 = some p → sp.exprTy f x.1 x.2 = some ty →
     ∃ t, σ.referent ty = some t ∧ sp.exprTy f x.1 (placeExpr p) = some t
   passed : ∀ f ∈ src.fns, Fixes (passedEquations prm sp src f)
   rows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (r : String) (args : List Tree) (ty : σ.Ty) (ts : List σ.Ty)

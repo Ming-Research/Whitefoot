@@ -146,7 +146,7 @@ def misborrowed : SourceStateParams firstCaseStateSetting :=
   let sp := stateParamsOf firstCaseParams unusedBorrow
   { sp with
     refOf := fun _ => none
-    exprTy := fun f pos e => if (borrowedPlace e).isSome then some (MT.owned (.int 8 false)) else sp.exprTy f pos e }
+    exprTy := fun f pos e => if (borrowedOutright e).isSome then some (MT.owned (.int 8 false)) else sp.exprTy f pos e }
 
 /-- Each borrow of a true reading has the type of a reference to its place. -/
 theorem borrows_of_types {σ : StateSetting} [DecidableEq σ.Ty] {src : Source} {prm : RowParams}
@@ -163,7 +163,7 @@ theorem borrows_of_types {σ : StateSetting} [DecidableEq σ.Ty] {src : Source} 
 /-- The borrow program's own reading passes the check of its borrows, so what
 follows is of the changed type. -/
 theorem unusedBorrow_borrows : (unusedBorrow.fns.all fun f =>
-    (typedExprs f).any (fun x => (borrowedPlace x.2).isSome) &&
+    (typedExprs f).any (fun x => (borrowedOutright x.2).isSome) &&
       (typedExprs f).all (borrowRead (stateParamsOf firstCaseParams unusedBorrow) f)) = true := by
   decide +kernel
 
