@@ -126,8 +126,8 @@ pub(crate) struct Permissions {
     pub(crate) loops: Vec<LoopPermission>,
     /// The statements that may be overlapped, all of one run together, two or
     /// more of them, by the first's place in source order. The runs and the
-    /// granted loops are permitted together; a granted pair in no run is
-    /// permitted only where nothing else is overlapped.
+    /// granted loops are permitted together, and a granted pair that no one
+    /// run holds in place of the runs its statements are in.
     pub(crate) runs: Vec<Vec<NodePath>>,
 }
 

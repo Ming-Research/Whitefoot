@@ -671,7 +671,8 @@ fn permitted(check: impl FnOnce() -> Result<(), String>) -> Result<Vec<GroupReco
 /// checker judged, counted by the two checkers' permissions. A pair or run on
 /// which they differ and a loop that one of them does not grant is named, with
 /// the new checker's report. A run of one checker is the other's where one of
-/// the other's runs holds its statements.
+/// the other's runs holds its statements. The active checker gives a pair
+/// with no call no verdict, and judges it in its runs alone.
 pub(super) fn compare_permissions(groups: &[GroupRecord]) -> Named {
     let mut named = Named::default();
     for group in groups {
@@ -715,36 +716,33 @@ pub(super) fn compare_permissions(groups: &[GroupRecord]) -> Named {
                     named.lines.push(format!("loop: active {old}, new {new}\t{}\t{}\t{}", key.module, key.function, shown(&alone)));
                 }
             }
-            for (whose, runs, others, what) in [
-                ("active", &function.old_runs, &permissions.runs, "active granted, new refused"),
-                ("new", &permissions.runs, &function.old_runs, "active refused, new granted"),
-            ] {
+            let Some(old_runs) = &function.old_runs else {
+                continue;
+            };
+            for (whose, runs, others) in [("active", old_runs, &permissions.runs), ("new", &permissions.runs, old_runs)] {
                 for run in runs {
-                    if others.iter().any(|other| run.iter().all(|member| other.contains(member))) {
-                        named.count(format!("runs: {whose}'s in the other's"));
-                        continue;
-                    }
-                    // Where a pair of its statements differs, the run does by it.
                     let pairs = permissions
                         .pairs
                         .iter()
                         .filter(|pair| run.windows(2).any(|two| *two == [pair.first.clone(), pair.second.clone()]))
                         .cloned()
                         .collect::<Vec<_>>();
-                    let differs = pairs
-                        .iter()
-                        .any(|pair| active(&function.key(&pair.first, "PAR-1")) != new(&pair.verdict));
-                    let by = if differs { "a pair of it differs" } else { "every pair of it agrees" };
-                    named.count(format!("runs: {what}, {by}"));
-                    let key = function.key(&run[0], "PAR-1");
-                    let alone = NewPermissions { pairs, ..NewPermissions::default() };
-                    named.lines.push(format!(
-                        "run of {}: {what}, {by}\t{}\t{}\t{}",
-                        run.len(),
-                        key.module,
-                        key.function,
-                        shown(&alone)
-                    ));
+                    let held = others.iter().any(|other| run.iter().all(|member| other.contains(member)));
+                    let how = if held {
+                        "in one of the other's"
+                    } else if whose == "active" && pairs.iter().any(|pair| pair.verdict != Verdict::Granted) {
+                        "with a pair the other refuses"
+                    } else if others.iter().any(|other| other[1..].contains(&run[0])) {
+                        "from inside one of the other's that begins earlier"
+                    } else {
+                        "in none of the other's"
+                    };
+                    named.count(format!("runs: {whose}, {how}"));
+                    if !held {
+                        let key = function.key(&run[0], "PAR-1");
+                        let alone = NewPermissions { pairs, ..NewPermissions::default() };
+                        named.lines.push(format!("run of {}: {whose}, {how}\t{}\t{}\t{}", run.len(), key.module, key.function, shown(&alone)));
+                    }
                 }
             }
         }
@@ -1010,10 +1008,15 @@ fn one(cells: &Array<u64, 8>) -> result: unit writes(cells) {
   return unit;
 }
 
+fn put(cell: &u64) -> result: unit writes(cell) {
+  set cell^ = 1_u64;
+  return unit;
+}
+
 fn three(a: &u64, b: &u64, c: &u64) -> result: unit writes(a), writes(b), writes(c) {
-  set a^ = 1_u64;
-  set b^ = 2_u64;
-  set c^ = 3_u64;
+  put(cell: a);
+  put(cell: b);
+  put(cell: c);
   return unit;
 }
 
@@ -1026,8 +1029,8 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(loops.counts.get("loops: active granted, new granted"), Some(&1), "{:?} {:?}", loops.counts, loops.lines);
     assert_eq!(loops.counts.get("loops: active refused, new refused"), Some(&1), "{:?} {:?}", loops.counts, loops.lines);
     assert!(loops.lines.len() == 1 && loops.lines[0].contains("\tone\t") && loops.lines[0].contains("not granted"), "{:?}", loops.lines);
-    assert_eq!(loops.counts.get("runs: active's in the other's"), Some(&1), "{:?}", loops.counts);
-    assert_eq!(loops.counts.get("runs: new's in the other's"), Some(&1), "{:?}", loops.counts);
+    assert_eq!(loops.counts.get("runs: active, in one of the other's"), Some(&1), "{:?}", loops.counts);
+    assert_eq!(loops.counts.get("runs: new, in one of the other's"), Some(&1), "{:?}", loops.counts);
     // A pair and the run the new checker does not give are named.
     let permissions = groups
         .iter_mut()
@@ -1041,7 +1044,7 @@ fn main() -> status: std::process::ExitStatus pure {
     let changed = compare_permissions(&groups);
     for (key, line) in [
         ("pairs: active granted, new refused", "pair: active granted, new refused\t"),
-        ("runs: active granted, new refused, a pair of it differs", "run of 3: active granted, new refused, a pair of it differs\t"),
+        ("runs: active, with a pair the other refuses", "run of 3: active, with a pair the other refuses\t"),
     ] {
         assert_eq!(changed.counts.get(key), Some(&1), "{:?}", changed.counts);
         assert!(changed.lines.iter().any(|named| named.starts_with(line)), "{:?}", changed.lines);

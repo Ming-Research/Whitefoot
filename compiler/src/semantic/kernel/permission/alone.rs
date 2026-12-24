@@ -357,12 +357,13 @@ impl<'f> Alone<'_, 'f> {
     /// The first obligation of the member whose statements are `statements`
     /// that `judged` does not derive, its certificates apart: each record's,
     /// each goal posed with no record, and each invariant of a loop inside it
-    /// that was withheld. A fact that a source could not form leaves the
+    /// that was withheld; those at `settled` are judged elsewhere. A fact that a source could not form leaves the
     /// state weaker, so what is derived without it stands.
     pub(super) fn obligation(
         &self,
         judged: &mut Judged<'_, '_, 'f>,
         statements: &[IrRegionId],
+        settled: &[NodePath],
     ) -> Result<Option<Resting>, StateFailure> {
         let function = &self.body.function;
         let Some(extent) = self.tree.extent(judged.state, statements) else {
@@ -387,7 +388,7 @@ impl<'f> Alone<'_, 'f> {
             .collect::<HashSet<_>>();
         let walk = judged.walk;
         for (number, record) in function.obligations.iter().enumerate() {
-            if !self.inside(statements, &record.site) {
+            if !self.inside(statements, &record.site) || settled.contains(&record.site) {
                 continue;
             }
             let kind = obligations::kind(function, record);

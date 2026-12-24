@@ -70,7 +70,7 @@ struct Group {
     spellings: HashMap<NodePath, Spelling>,
     old: Option<Vec<OldVerdict>>,
     /// The active checker's runs of each function, by its id.
-    old_runs: BTreeMap<u32, Vec<Vec<NodePath>>>,
+    old_runs: Option<BTreeMap<u32, Vec<Vec<NodePath>>>>,
     /// Each function's statements' own footprints, by its id.
     footprints: BTreeMap<u32, Vec<OwnFootprint>>,
 }
@@ -89,8 +89,8 @@ pub(crate) struct FunctionRecord {
     pub(crate) function: String,
     pub(crate) permissions: Result<Permissions, StateFailure>,
     /// The runs the active checker gives the function, each statement by its
-    /// node.
-    pub(crate) old_runs: Vec<Vec<NodePath>>,
+    /// node; none where it did not judge them.
+    pub(crate) old_runs: Option<Vec<Vec<NodePath>>>,
     /// How the access list covers the active checker's footprints, where
     /// the group recorded them.
     pub(crate) coverage: Option<Result<Coverage, StateFailure>>,
@@ -273,7 +273,7 @@ pub(crate) fn record_old_runs(runs: BTreeMap<u32, Vec<Vec<NodePath>>>) {
     };
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(group) = recorded.groups.get_mut(group) {
-        group.old_runs.extend(runs);
+        group.old_runs.get_or_insert_with(BTreeMap::new).extend(runs);
     }
 }
 
@@ -356,7 +356,7 @@ fn judge_group(group: Group) -> GroupRecord {
         functions.push(FunctionRecord {
             function: body.function.name.clone(),
             permissions,
-            old_runs: group.old_runs.get(id).cloned().unwrap_or_default(),
+            old_runs: group.old_runs.as_ref().map(|runs| runs.get(id).cloned().unwrap_or_default()),
             coverage: group
                 .footprints
                 .get(id)
