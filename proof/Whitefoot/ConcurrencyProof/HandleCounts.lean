@@ -767,10 +767,10 @@ def NoEnds (es : List Effect) : Prop := ∀ x, es.count (.handleEnd x) = 0
 theorem NoEnds.append {es fs : List Effect} (h : NoEnds es) (g : NoEnds fs) : NoEnds (es ++ fs) :=
   fun x => by rw [List.count_append, h x, g x]
 
-theorem noHost : NoEnds [.host] := fun x => by simp [List.count_cons]
-theorem noShared : NoEnds [.shared] := fun x => by simp [List.count_cons]
-theorem noEnding : NoEnds [.host, .ending] := fun x => by simp [List.count_cons]
-theorem noExit : NoEnds [.host, .host, .ending] := fun x => by simp [List.count_cons]
+theorem noHost : NoEnds [.host] := fun x => by simp
+theorem noShared : NoEnds [.shared] := fun x => by simp
+theorem noEnding : NoEnds [.host, .ending] := fun x => by simp
+theorem noExit : NoEnds [.host, .host, .ending] := fun x => by simp
 theorem noNone : NoEnds [] := fun _ => rfl
 
 variable {cnt : ObjId → Nat}
