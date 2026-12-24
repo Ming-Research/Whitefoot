@@ -556,11 +556,6 @@ fn shortcut_study_over_downstream() {
         let records = recorded(|| check_program(&graph)).unwrap_or_else(|why| panic!("the active check of {program} fails: {why}"));
         let compared = compare_old_new(&program, &records);
         written.extend(old_new_rows(&compared));
-        println!(
-            "TRIAL WORK {program}: conditions {:?} of {:?} literals",
-            crate::semantic::kernel::sources::derivation::TRIAL_CONDITIONS,
-            crate::semantic::kernel::sources::derivation::TRIAL_ALL
-        );
         let gaps = gaps_of(&records);
         written.extend(gaps.counts.iter().map(|(key, count)| (key.clone(), count.to_string())));
         print_lines(&program, "GAP", &gaps.lines);
@@ -594,9 +589,9 @@ fn shortcut_study_over_downstream() {
 
 /// Lines a study names, and counts of what it found by key.
 #[derive(Default)]
-pub(super) struct Named {
-    pub(super) lines: Vec<String>,
-    pub(super) counts: BTreeMap<String, usize>,
+struct Named {
+    lines: Vec<String>,
+    counts: BTreeMap<String, usize>,
 }
 
 impl Named {
@@ -630,7 +625,7 @@ fn why_open(answer: &Answer) -> Option<String> {
 /// reason, and each condition the new one decides with what the active one
 /// says of it [OP-5]. A certificate's step bounds are answered by the
 /// certificate, and are counted apart.
-pub(super) fn gaps_of(records: &[StateRecord]) -> Named {
+fn gaps_of(records: &[StateRecord]) -> Named {
     let mut named = Named::default();
     for record in records {
         let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
