@@ -194,9 +194,9 @@ theorem Covers.kept (all : Everywhere (P := P) c env J T) (reach : Reaches c env
       ⟨e, he, a, kind, writes, over⟩ | ⟨a, name, root, change⟩
     · obtain ⟨y', look', _, log⟩ := move.trace
       cases Option.some.inj (look.symm.trans look')
-      have ok := (log.events he).2
+      have ok := (log.events he).2.2
       rw [kind] at ok
-      refine free _ (ok writes) ?_
+      refine free _ (ok.2 writes) ?_
       rw [JoinFrozen.overlaps_root over]
       exact hr
     · have root : r = .binding a name := root
@@ -223,7 +223,9 @@ theorem Covers.kept (all : Everywhere (P := P) c env J T) (reach : Reaches c env
       refine ⟨fun r hr => ?_, fun a _ => by rw [acts]⟩
       refine Classical.byContradiction fun ne => ?_
       obtain ⟨a, value, he, writes, over⟩ := changed ⟨r, []⟩ ne
-      refine free a.place (.inl (checks _ (List.mem_map.mpr ⟨_, he, rfl⟩) writes)) ?_
+      have ok : Ordinary.Local u y.id a.place ∧ (a.writes = true → Ordinary.Writable u u y a.place) :=
+        checks _ (List.mem_map.mpr ⟨_, he, rfl⟩)
+      refine free a.place (.inl (ok.2 writes)) ?_
       rw [JoinFrozen.overlaps_root over]
       exact hr
 
