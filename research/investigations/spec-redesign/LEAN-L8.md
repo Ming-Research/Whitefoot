@@ -11,7 +11,11 @@ STATE-1, STATE-3, STATE-6, STATE-2, STATE-4 and STATE-5, and CALL-6, which
 of the library `Whitefoot`: `StateSetting.lean`, `State.lean`,
 `StateSources.lean`, `StateJoin.lean`, `StateCall.lean`, `StateCode.lean`,
 `StateStatements.lean`, and the symbolic code of a source,
-`StateSource.lean`, `StateSourceEdges.lean` and `StateSourceCode.lean`. Its
+`StateSource.lean`, `StateSourceEdges.lean` and `StateSourceCode.lean`.
+`StateAcceptance.lean` and `StateJudgments.lean` judge a program by these
+states, `StateReading.lean`, `StateTypes.lean`, `StatePlaces.lean` and
+`StateRows.lean` say when the source is read truly, and `DescribeStatements.lean` states that the symbolic code describes
+the machine. Its
 proofs are in `proof/Whitefoot/StateProof/`: `Basics.lean` holds the lemmas
 every piece reads and the two statements proved so far, `Growing.lean` the
 lemmas on a grown state that pieces 1 and 9b read, `Selections.lean` those on
@@ -156,32 +160,33 @@ read premise of `DerivesSound`.
   declarations and the relations give it comes in as `SourceStateParams`
   (`StateSource.lean`). The fragment's runs instantiate it from the
   fragment's readers (`Fixtures/SourceStates.lean`) and the first case from
-  stand-ins read from its tree (`FirstCaseState.lean`). No statement proves
-  its steps faithful to the rows (the construct table's half of
-  `Describes`).
+  stand-ins read from its tree (`FirstCaseState.lean`). `RowTakesActs`
+  (`DescribeStatements.lean`, open, #1911) states that its steps are the
+  rows' (the construct table's half of `Describes`);
+  [the record of #1881](LEAN-L8/1881.md) compares the two form by form.
 - **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
   (`PostconditionsAtReturn`), so `Describes` also says that they hold at
-  every real entry and return. The assembly concludes it by induction on the
-  execution, from the construct table's steps, `StepStaysCovered` at the
-  earlier arrivals, and, for the premises:
+  every real entry and return. For the executions that reach no parallel
+  group, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
+  induction on the execution from the open statements of five pieces, which
+  [S5-PREMISES.md](S5-PREMISES.md) lists with their items. The premises at an
+  entry and a return are `EntriesAndReturns` (#1912), whose proof has:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
     state. The assembly uses `readsDerivation` with the reads of the
     obligations at that call and `derivesSound_derivationSound`;
   - the type invariants REL-3 gives as requirements at an entry
     (`InvariantsAtEntry`) and as postconditions at a return
-    (`InvariantsAtReturn`): nothing in the model owes them. `owedAtCall` and
-    `owedAtExit` owe the written clauses alone (the instance
-    `InvariantAtExit` of `Fixtures/StateCounterexamples.lean`), so until
-    part L7's owed lists hold REL-3's type invariant row these two premises
-    have no provider;
+    (`InvariantsAtReturn`): `CallDerivedGivesInvariants` and
+    `ExitDerivedGivesInvariants`, from `invariantsOwedAtCall` and
+    `invariantsOwedAtExit`. Acceptance derives the first at each call
+    (`callRejections`) and the second at each end (`exitRejections`);
   - the reads of an entry's clauses, available in the entry frame
-    (`ReadUse.available`, in `EntryArrival`): no part of the model gives it
-    yet. It includes that a passed range has no more elements than its
-    length's type counts ("The reads of the entry's clauses"). The assembly
-    has to prove it or list it as an assumption;
+    (`ReadUse.available`, in `EntryArrival`): `ClauseReadsAvailable` states
+    it (open, #1911). It includes that a passed range has no more elements
+    than its length's type counts ("The reads of the entry's clauses");
   - the written postconditions at a return from a function whose body the
     program gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived
     at the exit in the exit's view (`exitView`: the result binder reads the
@@ -2284,13 +2289,21 @@ window through another.
 the `SymRun`, and with it `writesAlike` and `shownAlike` at each call, under
 every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
-row. That is the step that connects a concrete program to the model. No part
-proves any of the five yet. The composition (item 893) takes the `SymRun` as
-given. The arguments below are not proved.
+row. That is the step that connects a concrete program to the model.
+`EntriesAndReturns` (#1912, open) states it of both kinds of call: one that
+runs a body, and one a row makes in place, of an operation table's row for
+one. Each has a `.continuation` point, and `RowTakesActs` (#1911) speaks
+only of the points that make no call. The composition (item 893) takes the
+`SymRun` as given. The arguments below are not proved.
 
 For `writesAlike` and `shownAlike` the argument carries one invariant along the
 run: the version of a formal's referent and the store have the same shape, and
-differ only at or below a place written through another root.
+differ only at or below a place written through another root. It is
+`VersionsFollowStore` (`DescribeStatements.lean`): each piece concludes it of
+the arrivals it gives, and the induction of `piecesDescribe` carries it. `lake
+exe runs` decides it (`versionsFollow`) at every arrival it decides STATE-1
+at, on both schedules of the first case and on the fragment's cases, and
+reports the code that keeps an object's state after its atomic statement.
 
 | Where the valuation comes from | Why the invariant holds after it |
 | --- | --- |
@@ -3013,7 +3026,9 @@ program with a symbolic code that makes a waiting host call. The model has
 none yet.
 
 **What an assembly owes.** An assembly that proves `Describes` for a
-program owes two things:
+program owes two things. The first is `OthersAndAtomic` (#1914, open), which
+also says it of a strand waiting at a guard, and the second is part of
+`EntriesAndReturns` (#1912, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,
@@ -3021,6 +3036,13 @@ program owes two things:
 - for a call that other strands interleave with, the callee's
   postconditions carried to the constructed return store, by the locality
   of what relations read.
+
+The entry of an atomic statement's block adds the invariants of the object's
+type as facts (`ActTaken`). `ObjectStatesKept` (#1914, open) gives them:
+`Reader.ObjectStatesHold` says that the state of each object no strand holds
+satisfies them, and the induction of `piecesDescribe` carries it from the
+object's creation and from each edge that leaves a block on it, where
+acceptance derived them (`typeInvariantRejections`).
 
 **Runs.**
 
@@ -3188,8 +3210,8 @@ reads a range parameter's referent through the passed range. In
 `RangeInvariant` the arrival passing one element no longer meets the
 premise, and the one passing both is covered (run 50836246383, commit
 6ecc7ea59, where the fixtures and `lake exe runs` passed with their
-recorded totals unchanged). No part of the model provides `InvariantsAtEntry`, so
-no proof changes. Block 3's `TransfersExtend` (the entry state well formed)
+recorded totals unchanged). No part of the model provided `InvariantsAtEntry`
+then, so no proof changed. Block 3's `TransfersExtend` (the entry state well formed)
 and block 11's `UninhabitedBodyDerivesAll` read `stateAtEntry` and now read
 this form. `callContinuation` and `InvariantsAtReturn` read a postcondition
 invariant the same way ("The reads of a call's return (item 1681)").
@@ -4070,7 +4092,10 @@ the reference reaches the array's version at the captured slot
 (`Capture.source`, `Capture.below`), as a write through the run does. The
 parent may also be a reference to one place that a header saved, and the path
 then begins with any step. Below a run it begins with the offset. A header
-that such a reference reaches keeps it as the holder's saved reference.
+that such a reference reaches keeps it as the holder's saved reference. Where
+`part` is a parameter, the element is a place of the root `part^`, whose
+version holds the run's own elements, and a read through the reference is a
+read of that version at the offset (`State.refReadAt`).
 
 **A range step outside a borrow.** In `v[lo..hi][i]` the step forms a run of
 its own, a reference value no name of the source stands for, and the
@@ -4121,8 +4146,19 @@ place is not known, as above, have no edge, though the rows carry both out. A
 result list that holds a call has none either, and the rows end outside the
 model there.
 
+A return, and a propagation's failure, that ends its activation at once has
+an edge of its own to an end of the symbolic code (`ExitPoint`,
+`SymEdge.exitPoints`): the point after the acts that evaluate what is
+returned, with the name of that value. A call the row makes in place, as in
+`return std::process::exit_status(code: 0_u8);`, has its continuation before
+it. No machine arrives at an end. `CodeFormed` speaks of the acts on the way
+to it, and an end's obligations are derived in its state. A return that
+releases values, joins contexts or leaves an atomic block passes the phases
+that do so, and its end comes after them.
+
 `incompleteFlow` names each point a run may reach from which the code lacks a
-state or an edge its row takes, so it also finds what no run of a test
+state or an edge its row takes, a returning row's end among them, so it also
+finds what no run of a test
 program reaches. `Fixtures/StatementStepsTesting.lean` runs both checks over
 these statements, and `Fixtures/LeavingAtomic.lean` over those that leave an
 atomic block.
@@ -4519,10 +4555,13 @@ through `toProblem`. Its theory step gives each atom the
 interval its one-atom bounds give and finds a set contradictory when an
 interval is empty or a bound of several atoms has a least value above zero
 over that box. Its derivation derives a goal when the state's facts with no
-condition, its literal values' equalities with their constants and the
-premises are contradictory with the goal's negation. It derives no `defined`
-obligation but a measure of a name whose type has it. It finds less than
-DER-1. The [second whole program](../places-and-progress/SECOND-CASE.md#which-frame-the-proof-needs)
+condition, its literal values' equalities with their constants, its
+constructions' fields' with what they were given and the premises are
+contradictory with the negation of each of the goal's conjuncts. It derives
+no `defined` obligation but three: of a measure of a name whose type has it,
+of an element of an array whose type fixes its length, within its bound, and
+of the referent of a reference parameter that still holds what it was
+passed. It finds less than DER-1. The [second whole program](../places-and-progress/SECOND-CASE.md#which-frame-the-proof-needs)
 checks its derived bounds in the named frames of the actual arrivals.
 Item 510's `ModelsUnder` requires each readable name with a content in the
 frame. The second case leaves soundness on arbitrary states and frames

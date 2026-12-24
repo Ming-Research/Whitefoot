@@ -104,7 +104,7 @@ def innerNodes (f : SourceFn) (q : SPos) : List Tree :=
     | none => []
 
 -- spec SHARE-2 5bdd0e800c6a6414
-/-- The atomic statements of a source, each as `atomicStatement` reads it:
+/-- The atomic statements of a source, each as `atomicRejection` reads it:
 the handles it names, each with its kind and its state's settles-once cell,
 from typing, and whether the guard or a statement of the block names its
 binding; the calls in its
@@ -185,8 +185,7 @@ call's [WAIT-3], each atomic statement's [WAIT-1, SHARE-2] and each shared objec
 type argument's [SHARE-1], in that order. -/
 def sourceRejections (prm : RowParams) (src : Source) (ty : SourceTyping) : List PermissionRejection :=
   (startingCallsOf prm src ty).filterMap startingCall ++
-    (atomicStmtsOf prm src ty).filterMap (fun a =>
-      (atomicInWaitingFunction a).orElse fun _ => atomicStatement ty.table a) ++
+    (atomicStmtsOf prm src ty).filterMap (atomicRejection ty.table) ++
     (shareCasesOf prm src ty).filterMap (shareTypes ty.table)
 
 end Kernel

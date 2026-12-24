@@ -130,7 +130,7 @@ def traversalFuel (tc : TypeCells Ty) (univ : List Ty) : Nat :=
   univ.length + (univ.map fun u => (ownedPartTypes tc u).length).foldl (· + ·) 0 + 1
 
 -- spec STOR-3 fc2c847b1a6eea62
--- spec STOR-3 30761e0076fd47a0
+-- spec STOR-3 85007c098fe49c61
 /-- Whether the derived release of a type does work: the type itself or a
 part its values can hold has a release action. The traversal omits an
 element where a value cannot hold one [TYPE-12]. The action is the type's
