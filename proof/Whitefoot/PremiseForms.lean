@@ -12,7 +12,7 @@ machine, over any code and views over any place type (`SitesOf`):
 `SitesFaithfulIn` at one machine), `rowsStayLocalAt` (`RowsStayLocalIn`),
 `handlesCountedAt` (`HandlesCountedIn`), `frozenHoldsNoSharedAt`
 (`FrozenHoldsNoShared`), `membersEndNoOutsideSharedAt`
-(`MembersEndNoOutsideShared`), `cellsHoldAt` and `noCellsAt` (the
+(`MembersEndNoOutsideShared`), `cleanupOwnedAt` (`HandleFacts.owed`), `cellsHoldAt` and `noCellsAt` (the
 part of `CellsLawfulIn` a machine decides), `copyNamesAt` (`CopyNamesApart`),
 `soloLocations` (`SoloRow`), `membersReturnedB` (`MembersReturned`),
 `resourcesB` (`MemberResources`), `firstFrameChecks` (`FirstFrameTailsIn`) and
@@ -88,7 +88,7 @@ def memberCoveredB (S : SitesOf Q) (m : Machine P) (y : StrandId) (k : MemberKey
 
 /-- `CoveredIn` decided over the events of one machine. -/
 def coveredInB (S : SitesOf Q) (m : Machine P) : Bool :=
-  m.members.all fun (y, k) => memberCoveredB S m y k
+  m.members.all fun (y, k) => !k.taken || memberCoveredB S m y k
 
 /-! ## The sites -/
 
@@ -306,6 +306,32 @@ def membersEndNoOutsideSharedAt (m₀ m₁ : Machine P) (s : StepSource) : Bool 
         | .access a => !a.writes || ownRootB y a.place.root || !(m₀.store.get? a.place).any m₀.holdsShared
         | _ => true
 
+/-- `StoredHandlesLive` decided. -/
+def storedHandlesLiveB (m : Machine P) : Bool :=
+  m.store.roots.all fun h => h.2.handleList.all fun o => (m.obj? o).any Obj.live
+
+/-- What `MemberResources` says of the step a strand owes next, decided where
+the walk of a release lists the value's handles in their own order. -/
+def pendingOwnedB (m : Machine P) (st : Strand P) : Bool :=
+  match st.pending with
+  | .release p walk :: _ =>
+    (match m.store.get? p with
+     | some (.owned v) => walk v == v.handles
+     | _ => true) &&
+    m.objects.all fun (o, ob) =>
+      ob.live || p.root != ob.kind.root o || (m.store.root? p.root).isSome
+  | .endOfLife o r :: _ =>
+    r.isNone && (m.obj? o).any fun ob =>
+      ob.live && ob.handles == 0 && (m.walk? o).isSome && (m.store.root? (ob.kind.root o)).isSome
+  | _ => true
+
+/-- `HandleFacts.owed` at one machine. -/
+def cleanupOwnedAt (m : Machine P) : Bool :=
+  m.strands.all fun st =>
+    match st.pending with
+    | x :: _ => !m.cleanupEntry x || (storedHandlesLiveB m && pendingOwnedB m st)
+    | [] => true
+
 /-- The part of `CellsLawfulIn` that names no law: at each strand's site,
 each cell of an operation holds a value as the strand reaches it. -/
 def cellsHoldAt (c : C) (m : Machine P) : Bool :=
@@ -397,11 +423,16 @@ def innerStepB (c : C) (env : Env) (m : Machine P) : Bool :=
     | .next _ effs => effs.all (· == .inner)
     | _ => false
 
-/-- Every taken member has completed and every member has returned, or
-some strand has a step no order blocks, so that the machine is final under
+/-- No strand is still joining a member of a taken site
+(`Machine.Settled`). -/
+def sitesJoinedB (m : Machine P) : Bool :=
+  m.strands.all fun st => m.members.all fun (y, k) => !k.taken || !st.mode.joins y
+
+/-- Every taken member has completed and is joined and every member has
+returned, or some strand has a step no order blocks, so that the machine is final under
 no environment whose trusted base reports no exhaustion. -/
 def doneOrInnerStepB (c : C) (env : Env) (m : Machine P) : Bool :=
-  (membersCompleteTest m && membersReturnedB m) || innerStepB c env m
+  (membersCompleteTest m && membersReturnedB m && sitesJoinedB m) || innerStepB c env m
 
 /-- No root holds a handle and no strand owes a step: a stronger check than
 `MemberResources` of every strand. -/

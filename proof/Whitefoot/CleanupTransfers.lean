@@ -32,16 +32,6 @@ variable {C P : Type}
 
 /-! ## Draining -/
 
-/-- Whether `o` is a frozen or one-word object. -/
-def Machine.unshared (m : Machine P) (o : ObjId) : Bool := (m.obj? o).any (·.kind != .shared)
-
-/-- Whether a step a strand owes is part of the cleanup of a frozen or
-one-word object: its end of life, or the release of its root after it. -/
-def Machine.cleanupEntry (m : Machine P) : Pending → Bool
-  | .endOfLife o _ => m.unshared o
-  | .release p _ => (m.cleanupObject? p).any m.unshared
-  | .drop _ => false
-
 /-- The machine after the first owed cleanup of a frozen or one-word object
 in the queue of the first strand that owes one, taken where it stands in the
 queue: what it brings stands in its place. `none` where no strand owes one or
@@ -202,17 +192,12 @@ where one of any two of their events that use it only adds or ends a handle
 one. -/
 def DrainedLabel.MayExchange (x y : DrainedLabel) : Prop :=
   x.source.concerns ≠ y.source.concerns ∧
-  (∀ e ∈ x.events.map Event.key, ∀ e' ∈ y.events.map Event.key, ∀ (a b : Access),
+  (∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (a b : Access),
     e.kind = .access a → e'.kind = .access b → a.overlaps b = true → a.writes = false ∧ b.writes = false) ∧
-  (∀ e ∈ x.events.map Event.key,
-    e.kind ≠ .start y.source.concerns ∧ e.kind ≠ .join y.source.concerns ∧ e.ending = false) ∧
-  (∀ e ∈ y.events.map Event.key,
-    e.kind ≠ .start x.source.concerns ∧ e.kind ≠ .join x.source.concerns ∧ e.ending = false) ∧
-  (∀ e ∈ x.events.map Event.key, ∀ e' ∈ y.events.map Event.key, ∀ (o : ObjId) (b b' : Bool),
+  (∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (o : ObjId) (b b' : Bool),
     e.kind.objectUse = some (o, b) → e'.kind.objectUse = some (o, b') →
     e.kind.useApart e'.kind = true ∧ o ∉ x.lastShared ∧ o ∉ y.lastShared) ∧
-  (x.testsGuard = true → ∀ e ∈ y.events.map Event.key, ∀ a, e.kind = .access a → a.claim = false) ∧
-  (y.testsGuard = true → ∀ e ∈ x.events.map Event.key, ∀ a, e.kind = .access a → a.claim = false)
+  y.Spares x.toStepLabel ∧ x.Spares y.toStepLabel
 
 open Classical in
 /-- A step under the environment with every order open, of the label's
@@ -255,7 +240,7 @@ theorem drainedStep_some [Code C P] {c : C} {env : Env} {d n : Machine P} {l : D
 or one-word object. -/
 def Machine.cleansNext (m : Machine P) (s : StrandId) : Bool :=
   match m.strand? s with
-  | some st => st.pending.head?.any m.cleanupEntry
+  | some st => !st.completed && st.pending.head?.any m.cleanupEntry
   | none => false
 
 /-- `cleansNext` of a source: the host's steps clean up nothing. -/
@@ -269,7 +254,8 @@ live object's handles counted and each step's places sourced, as
 `StepsFaithful` has them, so that a strand that takes a further handle of an
 object holds one; no shared handle in a frozen or one-word object; and that a
 cleanup step a strand owes is defined, which the walk of the object's type
-gives, ending exactly the handles its value holds [STOR-3]. -/
+gives, ending exactly the handles its value holds [STOR-3]. The premises of
+the pieces give them (`cleanupPremises_of`, `ConcurrencyProof/Reorder.lean`). -/
 structure CleanupPremises [Code C P] (c : C) (env : Env) : Prop where
   raceFree : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → ¬ Race m.trace
   counted : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → HandlesCountedIn m
@@ -303,9 +289,6 @@ theorem reaches_append [Code C P] {c : C} {env : Env} {m n k : Machine P} (h : R
 def Machine.QuietTo (m m₁ : Machine P) : Prop :=
   history m₁.trace = history m.trace ∧
     ∀ s, (m₁.strand? s).map (·.completed) = (m.strand? s).map (·.completed)
-
-/-- No strand owes a step. -/
-def Machine.OwesNothing (m : Machine P) : Prop := ∀ st ∈ m.strands, st.pending = []
 
 /-- A machine equivalent to the drained form of one that has not ended and
 that an execution with every order open reaches. -/

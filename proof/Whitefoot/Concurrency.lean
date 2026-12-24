@@ -20,8 +20,11 @@ code may reach. Part L4 gives its facts of a step only where the trace before
 it has no race, so part L14 composes the parts by one induction on the
 execution: no race in the first n steps gives the facts of step n + 1, these
 give this part's premises of the first n + 1 steps, and those give no race in
-them (`racesExcluded`, `SafetyProof.lean`). `CellsAccumulate` is the one fact of the code: it runs a member alone,
-apart from any execution. `ObligationsSound` also runs a member alone, but
+them (`racesExcluded`, `SafetyProof.lean`). The statements that a taken
+execution gives the in-order result compare two choices, so they take the
+members' premises at every execution of the same choice and of a smaller one
+(`ChoiceFaithful`); that induction uses none of them. `CellsAccumulate` is
+the one fact of the code: it runs a member alone, apart from any execution. `ObligationsSound` also runs a member alone, but
 only from a site the execution at hand passed, so it too is a premise of the
 first n steps. `research/investigations/spec-redesign/LEAN-L12.md`
 names the part that gives each premise, and `LEAN-L12-PROOF.md` the instance
@@ -63,16 +66,15 @@ def MembersComplete {P : Type} (m : Machine P) : Prop :=
 /-- The host has terminated the execution: its trace holds the termination's
 event [HOST-2]. The termination takes the place in the order of host effects
 that follows a count of them (`Inputs.termination`), while a taken site's
-members take their steps in any interleaving, so it may fall after every
-member completed and before the starter's join, which drops the members'
-activations and combines their copies, or after a host effect of a member
-that an earlier member, which it cuts short, comes before in order. No
-execution that overlaps nothing, under an environment that reorders only
-members' places and keeps the termination, then ends with the same store or
-the same history. The statements that start from an execution of the
+members take their steps in any interleaving, so it may fall after a host
+effect of a member that an earlier member, which it cuts short, comes before
+in order. No execution that overlaps nothing, under an environment that
+reorders only members' places and keeps the termination, then ends with the
+same history. It may also fall after every member completed and before the
+starter's join, where the stores differ as they do when another strand ends
+the execution there (`Machine.Settled`). The statements that start from an execution of the
 permitted choice (`PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState`,
-`NonCompletingIteration`, and the pieces of their simulation through
-`TakenFaithful`) speak of one the host has not terminated;
+`NonCompletingIteration`, and the pieces of their simulation) speak of one the host has not terminated;
 `Fixtures/ConcurrencyCounterexamples.lean` shows both cases. No statement yet
 says what overlap permission promises of an execution the host terminates:
 an observation of part L6 asks part L12's owner for one, with those two cases
@@ -186,13 +188,17 @@ def Machine.objectReleaseAt {P : Type} (m : Machine P) (i : Nat) : Bool :=
         some ⟨s, .endOfLife o false, origin, false⟩
   | _ => false
 
-/-- The effect cover (parts L4 and L6) applies to program accesses,
-including releases of bindings. The machine's own release after an end
-of life stays in the trace for [EXEC-4]. -/
+/-- The effect cover (parts L4 and L6) of each taken member applies to its
+program accesses, including releases of bindings. The machine's own release
+after an end of life stays in the trace for [EXEC-4]. A member that is not
+taken has no copies of its own: inside a taken member it accumulates in that
+member's copy, which its own view does not name
+(`Fixtures/ConcurrencyLemmas.lean`), and [PAR-1] separates only taken
+members. -/
 def CoveredIn {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P) : Prop :=
   ∀ (i : Nat) (e : Event) (a : Access) (y : StrandId) (k : MemberKey),
     m.trace[i]? = some e → e.kind = .access a → m.objectReleaseAt i = false →
-    (y, k) ∈ m.members → y <+: e.origin → AccessCovered V den m y k a
+    (y, k) ∈ m.members → k.taken = true → y <+: e.origin → AccessCovered V den m y k a
 
 /-- Whether a control is a waiting step: a waiting host call, the beginning
 of an atomic statement, a close, `shared_close` being a waiting call, a
@@ -208,6 +214,18 @@ def Control.waits {P : Type} : Control P → Bool
   | .join _ => true
   | .joinOne _ _ => true
   | _ => false
+
+/-- Strand `s` is an overlapped member whose next step would be a waiting one:
+it runs, owes nothing first, and its running row ends, in the machine's store,
+in a waiting step (`Control.waits`). An execution stops such a member at a
+waiting host call (`whyMemberHost`). -/
+def MemberWaits {C P : Type} [Code C P] (c : C) (m : Machine P) (s : StrandId) : Prop :=
+  m.ended = none ∧
+    ∃ (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+      (ctl : Control P),
+      m.strand? s = some st ∧ st.member = true ∧ st.completed = false ∧ st.mode = .run ∧ st.pending = [] ∧
+        st.frames = f :: callers ∧
+        execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl ∧ ctl.waits = true
 
 /-- Whether a control is a self-tail transfer, a `return` statement's
 transfer to the function's entry [FN-10]. -/
@@ -1131,6 +1149,16 @@ def MemberResources (m : Machine P) (st : Strand P) : Prop :=
       m.walk? o = some walk ∧ m.store.root? (ob.kind.root o) ≠ none
   | .drop _ :: _ | [] => True
 
+/-- Whether `o` is a frozen or one-word object. -/
+def Machine.unshared {P : Type} (m : Machine P) (o : ObjId) : Bool := (m.obj? o).any (·.kind != .shared)
+
+/-- Whether a step a strand owes is part of the cleanup of a frozen or
+one-word object: its end of life, or the release of its root after it. -/
+def Machine.cleanupEntry {P : Type} (m : Machine P) : Pending → Bool
+  | .endOfLife o _ => m.unshared o
+  | .release p _ => (m.cleanupObject? p).any m.unshared
+  | .drop _ => false
+
 /-- The source premises specific to the member simulation. Each ranges
 over launches or ownership facts of the prefix at hand. -/
 structure MemberFacts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
@@ -1154,7 +1182,95 @@ structure MemberFacts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : De
   soloHandles : ∀ y k start, MemberStart c env m y k start →
     ∀ n, StepsAlone c env.solo y (fun _ => True) start n → StoredHandlesLive n ∧ HandlesCountedIn n
 
+/-- `env'` takes no site `env` does not take, and differs from `env` otherwise
+only in the four orders of its inputs. -/
+structure Env.Within (env' env : Env) : Prop where
+  choice : ∀ o n, env'.overlap o n = true → env.overlap o n = true
+  exhaust : env'.exhaust = env.exhaust
+  hostOutcome : env'.inputs.hostOutcome = env.inputs.hostOutcome
+  hostWrites : env'.inputs.hostWrites = env.inputs.hostWrites
+  termination : env'.inputs.termination = env.inputs.termination
+  inputValue : env'.inputs.inputValue = env.inputs.inputValue
+  maps : env'.inputs.maps = env.inputs.maps
+
+/-- The premises of the members hold at every machine of every execution that
+takes no more sites than `env` does, whatever its orders (`Env.Within`): of
+the execution at hand, of the one that overlaps nothing, and of those that
+take only the sites up to one level of nesting, which the proof that a taken
+execution gives the in-order result passes through. The statements that say
+so take it: `PermissionKeepsInOrder`, `HostEffectsFollowSharedState`,
+`NonCompletingIteration` and the pieces of their simulation. The absence of
+races does not: `ChapterTwelveRaceFree` takes the facts of the execution at
+hand alone, so part L14's induction on an execution needs no fact of another
+one.
+
+The views and what their places stand for are those of the machine reached.
+`Views` names a site by the origin that reaches it and how many it reached
+before, and which site that is depends on the execution: another order of the
+shared effects may give a context another value to branch on. So one view of
+a key need not fit every execution (`Fixtures/ConcurrencyCounterexamples.lean`,
+`orderedSite`). -/
+def ChoiceFaithful (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) : Prop :=
+  ∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m →
+    ∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m
+
+/-- What the rearrangement of an execution takes of the handles at a machine
+it reaches, besides `MemberFacts`. The first field is the premise the overlap
+permission gives [PAR-1]; no other premise repeats it. -/
+structure HandleFacts (c : C) (env : Env) (m : Machine P) : Prop where
+  members : MembersEndNoOutsideShared c env m
+  frozen : FrozenHoldsNoShared m
+  /-- A strand that owes the cleanup of a frozen or one-word object, a member
+  or not, owns what that cleanup releases: `MemberFacts.resources` says it of
+  members only, and an outside context may end the last handle. -/
+  owed : ∀ st ∈ m.strands, ∀ (x : Pending) (rest : List Pending), st.pending = x :: rest →
+    m.cleanupEntry x = true → MemberResources m st
+
+/-- `HandleFacts` at every machine of every execution that takes no more
+sites than `env` does, whatever its orders, as `ChoiceFaithful` has
+`MemberFacts`. The pieces that rearrange an execution take it
+(`TakenFaithful`), and so do the three simulation statements; the piece that
+compares a serial execution with one that overlaps nothing does not. -/
+def HandlesFaithful (c : C) (env : Env) : Prop :=
+  ∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m → HandleFacts c env' m
+
 end
+
+theorem Env.Within.refl (env : Env) : env.Within env :=
+  ⟨fun _ _ h => h, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem Env.Within.trans {a b d : Env} (h : a.Within b) (h' : b.Within d) : a.Within d :=
+  ⟨fun o n t => h'.choice o n (h.choice o n t), h.exhaust.trans h'.exhaust, h.hostOutcome.trans h'.hostOutcome,
+    h.hostWrites.trans h'.hostWrites, h.termination.trans h'.termination, h.inputValue.trans h'.inputValue,
+    h.maps.trans h'.maps⟩
+
+theorem ChoiceFaithful.within {C P Q : Type} [Code C P] {c : C} {env env' : Env} {J : Judges Q}
+    {T : Place → Owned → Prop} (h : ChoiceFaithful (P := P) c env J T) (w : env'.Within env) :
+    ChoiceFaithful (P := P) c env' J T :=
+  fun e m we r => h e m (we.trans w) r
+
+/-- Where the trusted base reports no exhaustion, opening the orders leaves
+the choice and everything else as it was. -/
+theorem Env.Within.unordered {env : Env} (h : NoExhaustion env) : env.unordered.Within env :=
+  ⟨fun _ _ t => t, funext fun s => funext fun n => (h s n).symm, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- No strand owes a step of an operation it began (`Strand.pending`):
+between two steps of an object's cleanup some strand does. -/
+def Machine.OwesNothing {P : Type} (m : Machine P) : Prop :=
+  ∀ st ∈ m.strands, st.pending = []
+
+/-- Every taken site is past its join and no strand owes a step. A strand may
+end the execution at any machine of another one [EXEC-8], also before a
+site's join, when every member may have completed and still has its bindings
+and its copies in the store, which in order each member's return takes out
+[WAIT-2]. So the stores of a taken execution and of one that overlaps nothing
+are compared here, and not wherever every member completed
+(`Fixtures/CleanupTransfer.lean`). -/
+structure Machine.Settled {P : Type} (m : Machine P) : Prop where
+  complete : MembersComplete m
+  joined : ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
+    ∀ st ∈ m.strands, st.mode.joins y = false
+  owes : m.OwesNothing
 
 /-- A list that interleaves two lists, keeping the order of each. -/
 inductive Merge {α : Type} : List α → List α → List α → Prop where
@@ -1226,7 +1342,11 @@ def HostOrderAdmits {P : Type} (m : Machine P) (h₀ h : List Event) : Prop :=
 places, in its orders, of an origin of a member of a site `m` took and an
 origin outside that member: the same host outcomes and writes, the same
 termination, input values, map positions, storage costs and trusted base.
-The order of a release is the
+The order in which the handles of a frozen object or a one-word cell end is
+free: the origin that ends the last one owes the cleanup, whose own ends of
+handles are then of that origin, so an exchange of two members' ends moves
+those to another origin (`Fixtures/CleanupTransfer.lean`). Of a shared
+object only the relative places change. The order of a release is the
 code's, which the step that owes it carries [STOR-3]. -/
 def MemberReordering {P : Type} (m : Machine P) (env env' : Env) : Prop :=
   let swapped := Swaps (Exchangeable m)
@@ -1236,7 +1356,8 @@ def MemberReordering {P : Type} (m : Machine P) (env env' : Env) : Prop :=
     swapped env.inputs.hostOrder env'.inputs.hostOrder ∧
     swapped env.inputs.sharedOrder env'.inputs.sharedOrder ∧
     swapped env.inputs.firstEnd env'.inputs.firstEnd ∧
-    ∀ o, swapped (env.inputs.handleEndOrder o) (env'.inputs.handleEndOrder o)
+    ∀ o, (∀ ob, m.obj? o = some ob → ob.kind = .shared) →
+      swapped (env.inputs.handleEndOrder o) (env'.inputs.handleEndOrder o)
 
 -- spec PAR-1 2c5f21deeda384ab
 /-- [PAR-1] separates program accesses of different members of a taken
@@ -1259,8 +1380,9 @@ def PermissionSeparates : Prop :=
 changes no observable. (a) Under one environment, each final execution that
 overlaps nothing and in which every member returned is matched by a final
 execution of the permitted choice with the same store, the same end and the
-same history. (b) Each final execution of the permitted choice whose members
-all completed, whose inputs' orders name every ordered effect it took
+same history. (b) Each final execution of the permitted choice that is past
+the join of every taken site and leaves no strand owing a step
+(`Machine.Settled`), whose inputs' orders name every ordered effect it took
 [EXEC-7], and which the host has not terminated (`HostTerminated`), is
 matched by a final execution that overlaps nothing, under an environment
 that reorders only taken members' places in the orders, with the same store
@@ -1268,21 +1390,24 @@ and end, and a history whose host effects follow [HOST-1]. Every
 endpoint is evaluated once and each member executes once in both, so a
 permission changes only the order of the members and how each cell's
 contributions are combined [PAR-2]. [PAR-1] promises each place's in-order
-value at the end of the members; a final execution in which a member does not
-complete is `NonCompletingIteration`'s, whose later members may still run
-when the site is taken. Each direction takes what the execution it starts
-from gives (`StepsFaithful`, `CellsLawfulIn`). -/
+value at the end of the members; a final execution that stops before that,
+because a member does not complete or another strand ends the execution, is `NonCompletingIteration`'s, whose later members may still run
+when the site is taken. Both directions take the members' premises of every
+execution that takes no more sites (`ChoiceFaithful`): the premises of the
+execution at hand say nothing of the other choice's, whose member may read
+another path (`Fixtures/ConcurrencyCounterexamples.lean`). They also take
+that no member ends a handle of a shared object it was given
+(`HandlesFaithful`): the order of two such ends decides which close receives
+the state (`Fixtures/CleanupTransfer.lean`, `closesSee`). -/
 def PermissionKeepsInOrder : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop),
-    SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c → CellsAccumulate c T →
-    NoExhaustion env →
-    (∀ m, Reaches c env.inOrder (Machine.start c) m → StepsFaithful c env.inOrder J V den m →
-      CellsLawfulIn c T env.inOrder m → Final c env.inOrder m → MembersReturned m →
+    ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env →
+    (∀ m, Reaches c env.inOrder (Machine.start c) m → Final c env.inOrder m → MembersReturned m →
       ∃ m', Reaches c env (Machine.start c) m' ∧ Final c env m' ∧ SameStore m.store m'.store ∧
         m'.ended = m.ended ∧ (history m.trace).map Event.proj = (history m'.trace).map Event.proj) ∧
-    (∀ m, Reaches c env (Machine.start c) m → StepsFaithful c env J V den m → CellsLawfulIn c T env m →
-      OrdersCover env m → ¬ HostTerminated m → Final c env m → MembersComplete m →
+    (∀ m, Reaches c env (Machine.start c) m → OrdersCover env m → ¬ HostTerminated m → Final c env m →
+      m.Settled →
       ∃ env' m', MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
         Final c env'.inOrder m' ∧ SameStore m.store m'.store ∧ m'.ended = m.ended ∧
         HostOrderAdmits m (history m'.trace) (history m.trace))
@@ -1312,11 +1437,11 @@ passes the site's join. The model reads [PAR-2]'s "observables" there as
 the state's, which the join publishes, and host effects as [HOST-1] orders
 them. -/
 def HostEffectsFollowSharedState : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (m : Machine P),
-    SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c → CellsAccumulate c T →
-    NoExhaustion env → Reaches c env (Machine.start c) m → StepsFaithful c env J V den m →
-    CellsLawfulIn c T env m → OrdersCover env m → ¬ HostTerminated m →
+    ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env →
+    Reaches c env (Machine.start c) m → OrdersCover env m →
+    ¬ HostTerminated m →
     ∃ (env' : Env) (m' : Machine P) (late merged : List Event),
       MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
       (∀ e ∈ late, AfterIncomplete m e.origin) ∧ Merge (history m'.trace) late merged ∧
@@ -1336,8 +1461,11 @@ def UntouchedLate {P : Type} (m : Machine P) (o : ObjId) : Prop :=
 the overlapped execution has the observables the in-order execution has
 before that point and none after it. A final execution of the permitted
 choice whose inputs' orders name every ordered effect it took [EXEC-7], which
-the host has not terminated (`HostTerminated`), and in which member `y` of a
-taken site has not completed, is matched, under an environment that reorders
+the host has not terminated (`HostTerminated`), which ended or left no strand
+owing a step (an order may stop a member in a cleanup that in order another
+member has), and which is not past the join of every taken site
+(`Machine.Settled`), a member not having completed or another strand having
+ended the execution first, is matched, under an environment that reorders
 only taken members' places in the orders, by a
 final execution that overlaps nothing that ends alike and holds the same
 state in every shared object that no late step touched (`UntouchedLate`): the
@@ -1349,12 +1477,11 @@ allows: the model reads "observables" here as the state's, and host effects
 as [HOST-1] orders them, which lets an independent member's host effects
 come while an earlier member never completes. -/
 def NonCompletingIteration : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) (y : StrandId) (k : MemberKey) (st : Strand P),
-    SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c → CellsAccumulate c T →
-    NoExhaustion env → Reaches c env (Machine.start c) m → StepsFaithful c env J V den m →
-    CellsLawfulIn c T env m → OrdersCover env m → ¬ HostTerminated m → Final c env m →
-    (y, k) ∈ m.members → k.taken = true → m.strand? y = some st → st.completed = false →
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
+    (T : Place → Owned → Prop) (m : Machine P),
+    ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env →
+    Reaches c env (Machine.start c) m → OrdersCover env m →
+    ¬ HostTerminated m → Final c env m → (m.ended = none → m.OwesNothing) → ¬ m.Settled →
     ∃ (env' : Env) (m' : Machine P) (late merged : List Event),
       MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
       Final c env'.inOrder m' ∧ m'.ended = m.ended ∧
@@ -1476,11 +1603,14 @@ def GuardHoldsAtEffect : Prop :=
 /-- [SHARE-3]: a strand that waits at a false guard, every word its guard
 read having the claims it had when read, keeps waiting across a step of
 another source, another strand or the host, that writes no place its guard's
-test reads and claims no one-word cell its guard read: its guard changes only
-by such a write or claim. A false test with a word claimed since it was read reads the words
-again (`guardClaimed`), and a test that reads a binding of another strand's
-activation is not defined once that activation returns, with no write
-(`guardForeign`), which `RowsStayLocalIn` leaves out. -/
+test reads and writes no part of a one-word cell its guard read: its guard
+changes only by such a write. A false test with a word claimed since it was
+read reads the words again (`guardClaimed`). A word's claims are counted for
+the whole cell, so a claim of a part the guard did not read has it read again
+too (`guardPart`), and the premise on the words names the cell and not the
+place. A test that reads a binding of another strand's activation is not
+defined once that activation returns, with no write (`guardForeign`), which
+`RowsStayLocalIn` leaves out. -/
 def GuardChangesOnlyByWrites : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (t : StepSource)
     (o : ObjId) (st : Strand P) (h : Atomic) (seen : List (Held × Nat)) (next : P) (reads : List Access),
@@ -1492,7 +1622,7 @@ def GuardChangesOnlyByWrites : Prop :=
     stepStrand c env m s = .stop (.waits (.atomic o)) →
     stepAt c env m t = some m' → m'.ended = none →
     (∀ e ∈ stepEvents m m', ∀ a, e.kind = .access a → a.writes = true →
-      (∀ r ∈ reads, a.place.overlaps r.place = false) ∧ ∀ p ∈ h.words, a.place.overlaps p = false) →
+      (∀ r ∈ reads, a.place.overlaps r.place = false) ∧ ∀ p ∈ h.words, a.place.root ≠ p.root) →
     stepStrand c env m' s = .stop (.waits (.atomic o))
 
 -- spec SHARE-1 00eb04b496506146

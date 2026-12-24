@@ -97,31 +97,18 @@ def drainedLabelAlikeB (x y : DrainedLabel) : Bool :=
 /-- `DrainedLabel.MayExchange` decided but for its condition on the last ends
 of shared objects' handles, which it takes when `last`. -/
 def mayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
-  let ex := x.events.map Event.key
-  let ey := y.events.map Event.key
-  let sx := x.source.concerns
-  let sy := y.source.concerns
-  sx != sy &&
-  ex.all (fun e => ey.all fun e' =>
+  x.source.concerns != y.source.concerns &&
+  x.events.all (fun e => y.events.all fun e' =>
     match e.kind, e'.kind with
     | .access a, .access b => !a.overlaps b || (!a.writes && !b.writes)
     | _, _ => true) &&
-  ex.all (fun e => e.kind != .start sy && e.kind != .join sy && !e.ending) &&
-  ey.all (fun e => e.kind != .start sx && e.kind != .join sx && !e.ending) &&
-  ex.all (fun e => ey.all fun e' =>
+  x.events.all (fun e => y.events.all fun e' =>
     match e.kind.objectUse, e'.kind.objectUse with
     | some (o, _), some (o', _) =>
       o != o' || (e.kind.useApart e'.kind &&
         (!last || (!x.lastShared.contains o && !y.lastShared.contains o)))
     | _, _ => true) &&
-  (!x.testsGuard || ey.all fun e =>
-    match e.kind with
-    | .access a => !a.claim
-    | _ => true) &&
-  (!y.testsGuard || ex.all fun e =>
-    match e.kind with
-    | .access a => !a.claim
-    | _ => true)
+  sparesB y.toStepLabel x.toStepLabel && sparesB x.toStepLabel y.toStepLabel
 
 /-! ## The clauses -/
 

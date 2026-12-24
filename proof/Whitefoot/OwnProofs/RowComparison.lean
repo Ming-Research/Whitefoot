@@ -1160,65 +1160,6 @@ theorem compare (f : Facts tc pr val entry now act)
       · exact he
       · simp [overlapsLoc, judgeLoc, eq, he] at h
 
-theorem above (hwf : rangesWellFormed now = true)
-    (hx : l.selectsUnder tc val now act G x) (hy : r.selectsUnder tc val now act G y)
-    (ha : atOrAbove r l = true) : SibsO (some y) ∧ y.pathDepth ≤ x.pathDepth := by
-  have ax := selected hx
-  have ay := selected hy
-  cases l with
-  | path p =>
-    cases r with
-    | cover => cases ha
-    | path q =>
-      obtain ⟨hr, hp⟩ := Bool.and_eq_true_iff.mp ha
-      have root : q.root = p.root := beq_iff_eq.mp hr
-      obtain ⟨z, x', hz, ex, px⟩ := ax.origin
-      have sy := (ov_root_sibs (act := act) hwf p.root).1
-      rw [hz] at sy
-      obtain ⟨y', ey, my⟩ := ay.exactPath
-      have py := Sel.matchesCapture_prefix my
-      rw [ov_conc_fold, root, hz] at ey
-      refine ⟨capture_sibs py (ov_suffixDepth hwf sy ay.noDeref ey).1, ?_⟩
-      rw [capture_depth px, capture_depth py]
-      exact prefix_depth hwf sy ax.noDeref (List.isPrefixOf_iff_prefix.mp hp) ex ey
-  | cover p i s =>
-    cases r with
-    | path => cases ha
-    | cover q j t =>
-      simp only [atOrAbove, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at ha
-      obtain ⟨⟨_, eq⟩, hp⟩ := ha
-      subst j
-      obtain ⟨hd, z, hz, wf, x', ex, mx⟩ := hx.2.2
-      obtain ⟨hd', z', hz', _, y', ey, my⟩ := hy.2.2
-      have px := Sel.matchesCapture_prefix mx
-      have py := Sel.matchesCapture_prefix my
-      have eq := Option.some.inj (hz'.symm.trans hz)
-      subst z'
-      have sz : SibsO (some z) := by
-        cases z with
-        | one => trivial
-        | elems b es => exact (ov_range_ok (r := b.root) (keys := []) wf).1
-      have fx := (ov_stepsFrom ex (shaped ex)).1
-      have fy := (ov_stepsFrom ey (shaped ey)).1
-      refine ⟨capture_sibs py (ov_suffixDepth hwf sz hd' fy).1, ?_⟩
-      rw [capture_depth px, capture_depth py]
-      exact prefix_depth hwf sz hd hp fx fy
-
-theorem filledPart (f : Facts tc pr val entry now act) {w : Place} {a : Ty} {filled : Sel}
-    (hx : l.selectsUnder tc val now act G (.one w)) (hy : r.selectsUnder tc val now act G y)
-    (he : formationStep tc val now (.one w) (.part a .filled) = some filled)
-    (h : atOrAbove r l = true ∨ overlapsLoc tc pr r (l.extend [.part a .filled]) = false) :
-    NoPrefix filled y := by
-  rcases h with ha | hsep
-  · obtain ⟨sy, le⟩ := above f.ranges hx hy ha
-    have step : [StepR.part a .filled].foldl (ovStep tc val now) (some (.one w)) = some filled :=
-      (formation_ok he).1
-    obtain ⟨sf, n, hn, hf⟩ := ov_suffixDepth f.ranges (sel := .one w) trivial (by simp) step
-    have en : 2 = n := Option.some.inj hn
-    exact noPrefix_depth sf sy (by omega)
-  · have ext := (selected hx).step (a := .part a .filled) (by intro e; cases e) he
-    exact noPrefix (swap ((compare f (selected hy) ext).2.2 hsep))
-
 end RowComparison
 
 open RowComparison in
@@ -1227,11 +1168,9 @@ theorem rowComparisonSound : RowComparisonSound := by
   have f : Facts c.tc c.proves val entry now act :=
     ⟨cells, hw, answers, fun _ _ _ _ ha hx hy =>
       compared comparisons ha (hx.comparedAt roots) (hy.comparedAt roots)⟩
-  refine ⟨fun _ _ _ _ => compared comparisons, ?_, ?_⟩
-  · intro G l r x y hx hy
-    exact RowComparison.compare f (selected hx) (selected hy)
-  · intro G l r q y t filled hx hy he h
-    exact filledPart f hx hy he h
+  refine ⟨fun _ _ _ _ => compared comparisons, ?_⟩
+  intro G l r x y hx hy
+  exact RowComparison.compare f (selected hx) (selected hy)
 
 namespace RowComparison
 open Joins

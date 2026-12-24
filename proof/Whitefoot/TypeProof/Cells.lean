@@ -189,8 +189,8 @@ theorem rowCellsLawful_of_bounds (slots : SlotMapInjective) (bounds : ExtentBoun
     fun t ht => (rowOf_selectors inv t).2.2.2 ht⟩
   · intro t _ h c n hn
     exact slotCell_injective slots (rowOf inv t) h c n hn
-  · intro t _ h c i hi
-    exact slotCell_lt (rowOf inv t) h c i hi
+  · intro t _ h c
+    exact ⟨slotCell_lt (rowOf inv t) h c, slotCell_injective slots (rowOf inv t) h c c (Nat.le_refl c)⟩
   · intro t hr
     apply (rowOf_selectors inv t).1
     intro ho

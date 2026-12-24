@@ -529,7 +529,7 @@ mod tests {
                 no_heap: false,
                 tree: TreeView::new(resolved.syntax()).unwrap(),
             };
-            test(TypeContext::new(&declarations));
+            test(TypeContext::new(&declarations, crate::VerdictScope::BUNDLE));
         });
     }
 

@@ -666,7 +666,8 @@ def condNamesJoin (c : Cond) (j : String) : Bool :=
   c.any (·.join == j)
 
 /-- Whether a node names a join: as a joined version's join, or in the
-condition of a conditional version or of a reference's path. -/
+condition of a conditional version, of a reference's path or of the path of a
+table row's operand. -/
 def SNode.namesJoin {σ : StateSetting} (n : SNode σ) (j : String) : Bool :=
   match n.kind with
   | .ver (.joined j' _) => j' == j
@@ -674,6 +675,9 @@ def SNode.namesJoin {σ : StateSetting} (n : SNode σ) (j : String) : Bool :=
   | .val (.refRead reads selection) =>
     selection.namesJoin j || reads.any fun r => condNamesJoin r.target.cond j
   | .val (.guarded ts _) | .val (.summary ts) | .val (.ref ts) => ts.any fun t => condNamesJoin t.cond j
+  | .val (.handed call) => call.targets.any fun t => condNamesJoin t.target.cond j
+  | .ver (.stored _ call _ t) =>
+    condNamesJoin t.target.cond j || call.targets.any fun t => condNamesJoin t.target.cond j
   | _ => false
 
 namespace State

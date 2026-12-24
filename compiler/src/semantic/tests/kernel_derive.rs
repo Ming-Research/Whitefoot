@@ -10,22 +10,28 @@
 
 mod adversarial;
 mod invariants;
+mod joined_values;
+mod left_out;
 mod listed_reads;
+mod measure_joins;
 mod probes;
+mod random_joins;
 mod read_arms;
 mod read_exchanges;
 mod read_growth;
 mod read_values;
 mod reads;
 pub(crate) mod redundancy;
+mod stopped_joins;
 mod truths;
+mod window_measures;
 
 use std::collections::BTreeMap;
 
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrProof};
 use crate::semantic::kernel::derive::instances::Ceiling;
-use crate::semantic::kernel::derive::join::{bounded_places, bounds};
+use crate::semantic::kernel::derive::join::{Joined, bounded_places, bounds, contradictory_inputs};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, basis, interval, judge, judge_with};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
@@ -86,6 +92,13 @@ fn over_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -
                     .unwrap_or_else(|| panic!("the state names {read:?}")),
             )
         })
+}
+
+/// What the join at `join` records, given the facts each of its inputs ends
+/// with, those inputs the basis finds contradictory left out.
+fn joined(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>]) -> Joined {
+    let (contradictory, _) = contradictory_inputs(state, join, inputs).expect("the inputs are judged");
+    bounds(state, join, inputs, &contradictory).expect("bounds")
 }
 
 fn block_id(block: usize) -> IrBlockId {
@@ -674,7 +687,7 @@ fn a_join_leaves_out_an_input_only_where_the_basis_finds_it_contradictory() {
         let records_four = |state: &mut State<'_>, left: Vec<Fact>| {
             let mut inputs = vec![vec![Fact::Relation(four.clone())]; 2];
             inputs[then] = left;
-            let recorded = bounds(state, join, &inputs).expect("bounds").facts;
+            let recorded = joined(state, join, &inputs).facts;
             recorded.iter().any(|fact| states(fact, &[(n, 1)], -4))
         };
         assert!(records_four(state, refuted), "the input the basis refutes is left out");
@@ -718,7 +731,7 @@ fn an_arm_form_comes_from_a_fact_the_fork_does_not_hold() {
                 Fact::Relation(at_most(&Sum::term(m), &constant(0))),
             ],
         ];
-        let recorded = bounds(state, join, &inputs).expect("bounds").facts;
+        let recorded = joined(state, join, &inputs).facts;
         assert!(
             recorded.iter().any(|fact| states(fact, &[(n, 1), (m, 1)], -2)),
             "n + m <= 2 is recorded: {recorded:?}"
@@ -760,7 +773,7 @@ fn a_join_records_no_bound_the_variants_of_an_enum_give() {
                 Fact::Relation(at_most(&constant(1), &Sum::term(tag))),
             ],
         ];
-        let recorded = bounds(&mut state, join, &inputs).expect("bounds").facts;
+        let recorded = joined(&mut state, join, &inputs).facts;
         let named = recorded.iter().any(|fact| states(fact, &[(tag, 1)], -1));
         assert_eq!(named, narrower, "{variants}: {recorded:?}");
     }

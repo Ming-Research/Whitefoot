@@ -20,6 +20,8 @@ proposition there, for any code and any views:
 - `frozenHoldsNoShared_of_frozenHoldsNoSharedAt`: `FrozenHoldsNoShared`;
   `membersEndNoOutsideShared_of_at`: `MembersEndNoOutsideShared`, from its
   form at every step;
+- `memberResources_of_pendingOwnedB` and `owed_of_cleanupOwnedAt`:
+  `MemberResources` of a strand, and of those that owe an object's cleanup;
 - `cellsHoldAt_op` and `cells_nil_of_noCellsAt`: an operation's cell holds a
   value, and no site lists a cell;
 - `execRow_of_checkCopyNames` and `copyNamesApart_of_copyNamesAt`:
@@ -111,9 +113,10 @@ theorem accessCovered_of_accessCoveredB {S : SitesOf Q} {m : Machine P} {y : Str
 
 theorem coveredIn_of_coveredInB {S : SitesOf Q} {m : Machine P} (h : coveredInB S m = true) :
     CoveredIn S.view S.denotes m := by
-  intro i e a y k he hk hrel hmem hpre
+  intro i e a y k he hk hrel hmem htaken hpre
   unfold coveredInB at h
-  have hm : memberCoveredB S m y k = true := List.all_eq_true.mp h (y, k) hmem
+  have hm : memberCoveredB S m y k = true := by
+    simpa [htaken] using List.all_eq_true.mp h (y, k) hmem
   unfold memberCoveredB at hm
   have hz : (e, i) ∈ m.trace.toList.zipIdx :=
     mem_zipIdx_zero (by rw [Array.getElem?_toList]; exact he)
@@ -579,6 +582,68 @@ theorem membersEndNoOutsideShared_of_at {c : C} {env : Env} {m : Machine P}
       | true => exact absurd hq hown
     simpa [hk, hw, hown', hv] using hx
 
+/-- What a strand owes next is its own where the forms say so. -/
+theorem memberResources_of_pendingOwnedB {m : Machine P} {st : Strand P} (live : storedHandlesLiveB m = true)
+    (hs : pendingOwnedB m st = true) : MemberResources m st := by
+  simp only [storedHandlesLiveB, List.all_eq_true] at live
+  refine ⟨?_, ?_⟩
+  · intro x hx o ho
+    have found := live x hx o ho
+    cases e : m.obj? o with
+    | none => rw [e] at found; cases found
+    | some ob => rw [e] at found; exact ⟨ob, rfl, found⟩
+  · unfold pendingOwnedB at hs
+    revert hs
+    cases hp : st.pending with
+    | nil => intro _; trivial
+    | cons x rest =>
+      cases x with
+      | release p walk =>
+        intro hs
+        simp only [Bool.and_eq_true, List.all_eq_true] at hs
+        obtain ⟨hv, hobj⟩ := hs
+        refine ⟨fun w hw => ?_, fun o ob ho dead root => ?_⟩
+        · simp only [hw, beq_iff_eq] at hv
+          exact (congrArg (fun l => List.Perm l w.handles) hv).mpr (List.Perm.refl _)
+        · unfold Machine.obj? at ho
+          obtain ⟨⟨q, x⟩, found, rfl⟩ := Option.map_eq_some_iff.mp ho
+          have id : q = o := by simpa using List.find?_some found
+          have hm : (x.live || p.root != x.kind.root q || (m.store.root? p.root).isSome) = true :=
+            hobj (q, x) (List.mem_of_find?_eq_some found)
+          change x.live = false at dead
+          change p.root = x.kind.root o at root
+          rw [← id] at root
+          intro e
+          rw [dead, ← root, bne_self_eq_false, e] at hm
+          simp at hm
+      | endOfLife o r =>
+        intro hs
+        simp only [Bool.and_eq_true] at hs
+        obtain ⟨hr, hob⟩ := hs
+        refine ⟨Option.isNone_iff_eq_none.mp hr, ?_⟩
+        cases e : m.obj? o with
+        | none => rw [e] at hob; cases hob
+        | some ob =>
+          rw [e] at hob
+          simp only [Option.any, Bool.and_eq_true, beq_iff_eq] at hob
+          obtain ⟨⟨⟨hl, hh⟩, hw⟩, hroot⟩ := hob
+          cases ew : m.walk? o with
+          | none => rw [ew] at hw; cases hw
+          | some walk =>
+            refine ⟨ob, walk, rfl, hl, hh, rfl, ?_⟩
+            intro en
+            rw [en] at hroot
+            cases hroot
+      | drop _ => intro _; trivial
+
+theorem owed_of_cleanupOwnedAt {m : Machine P} (h : cleanupOwnedAt m = true) :
+    ∀ st ∈ m.strands, ∀ (x : Pending) (rest : List Pending), st.pending = x :: rest →
+      m.cleanupEntry x = true → MemberResources m st := by
+  intro st hst x rest owes entry
+  have hx := List.all_eq_true.mp h st hst
+  simp only [owes, entry, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hx
+  exact memberResources_of_pendingOwnedB hx.1 hx.2
+
 /-- At a site of a strand that runs a row ending with it, `cellsHoldAt`
 gives each cell of an operation a value as the strand reaches it. -/
 theorem cellsHoldAt_op {c : C} {m : Machine P} (h : cellsHoldAt c m = true) {st : Strand P}
@@ -759,11 +824,15 @@ steps as `env` does with every order open, a final machine that passes
 theorem finals_of_doneOrInnerStepB {c : C} {e env : Env} {m : Machine P}
     (h : doneOrInnerStepB c e.unordered m = true) (hno : NoExhaustion env)
     (hstep : ∀ s, stepStrand c env.unordered m s = stepStrand c e.unordered m s) (hf : Final c env m) :
-    MembersComplete m ∧ MembersReturned m := by
+    MembersComplete m ∧ MembersReturned m ∧
+      ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
+        ∀ st ∈ m.strands, st.mode.joins y = false := by
   unfold doneOrInnerStepB at h
   simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with ⟨hc, hr⟩ | hin
-  · exact ⟨membersComplete_of_test hc, membersReturned_of_test hr⟩
+  rcases h with ⟨⟨hc, hr⟩, hj⟩ | hin
+  · refine ⟨membersComplete_of_test hc, membersReturned_of_test hr, fun y k hmem hk st hst => ?_⟩
+    have hx := List.all_eq_true.mp (List.all_eq_true.mp hj st hst) (y, k) hmem
+    simpa [hk] using hx
   · exfalso
     unfold innerStepB at hin
     obtain ⟨st, _, hst⟩ := List.any_eq_true.mp hin

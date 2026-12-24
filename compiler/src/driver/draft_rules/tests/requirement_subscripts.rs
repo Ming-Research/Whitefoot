@@ -35,18 +35,23 @@ fn probe(head: &str, row: &str, contract: &str, body: &str) -> String {
 /// The draft's verdict on `source`, the new checker having decided every
 /// instance of `probe`.
 pub(super) fn decided(source: &str) -> Result<(), CompilationFailure> {
+    decided_of(source, "probe")
+}
+
+/// [`decided`] of the function `name` instead of `probe`.
+pub(super) fn decided_of(source: &str, name: &str) -> Result<(), CompilationFailure> {
     let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
     let made = made
         .iter()
-        .filter(|(function, _)| function.starts_with("probe"))
+        .filter(|(function, _)| function.starts_with(name))
         .map(|(_, decision)| decision)
         .collect::<Vec<_>>();
     let accepted = verdict.is_ok();
-    assert!(!made.is_empty(), "{source}");
+    let said = verdict.as_ref().map_or_else(ToString::to_string, |()| String::new());
+    assert!(!made.is_empty(), "{source}\n{said}");
     assert!(
         made.iter().all(|decision| **decision == Decision::Decided { accepted }),
-        "{source}\n{made:?}\n{}",
-        verdict.as_ref().map_or_else(ToString::to_string, |()| String::new())
+        "{source}\n{made:?}\n{said}"
     );
     verdict
 }
