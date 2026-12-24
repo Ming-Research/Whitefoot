@@ -14,7 +14,7 @@ the edges, WIN-4 for an assignment's old value and FN-1 for the result lists.
 
 Last, the names the table gives its own bindings: none of the first or the
 second case is one the realization keeps for the machine, but chapter 7's own
-temporary of an assignment.
+temporary of an assignment and the entry targets of reference parameters.
 -/
 
 namespace RowReleases
@@ -117,9 +117,9 @@ def lastIfParams : RowParams := owning (loopNames [0] "i" ++
 
 /-! ## A call as a statement [GRAM-13] -/
 
-def giveLines : List String := ["fn give() -> r: u64 pure {", "  return 7_u64;", "}", ""]
+def sevenLines : List String := ["fn seven() -> r: u64 pure {", "  return 7_u64;", "}", ""]
 
-def discardText : String := textOf <| giveLines ++ mainLines ["  for (i in 0_u64..2_u64) {", "    give();", "  }"]
+def discardText : String := textOf <| sevenLines ++ mainLines ["  for (i in 0_u64..2_u64) {", "    seven();", "  }"]
 
 #eval expectNone "a call statement's result" <|
   let r := hiddenName "result0" [0, 0, 0]
@@ -179,7 +179,8 @@ def machineNames (c : SourceCodeK) : List String :=
     | _ => none).eraseDups
 
 #guard machineNames firstCaseCode == [tempName "old" 0]
-#guard machineNames { source := secondCaseSource, params := secondCaseParams } == [tempName "old" 0]
+-- A call also binds the reference its reference parameter is passed.
+#guard (machineNames secondCaseCode).mergeSort == [entryName "values", tempName "old" 0]
 #guard displacedName == tempName "old" 0
 
 end RowReleases

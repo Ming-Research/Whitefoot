@@ -129,7 +129,7 @@ theorem walkAt_of_parts {paths : List (List Nat)} {steps n : Nat} {a : α} {m : 
   have lt : i < paths.length := (List.getElem?_eq_some_iff.mp hi).1
   unfold walkPart at hs
   generalize hl : paths.length / n + 1 = len at hs
-  have len_pos : 0 < len := by omega
+  have len_pos : 0 < len := by rw [← hl]; exact Nat.succ_pos _
   have below : i < n * len := by
     have whole := Nat.div_add_mod paths.length n
     have rest := Nat.mod_lt paths.length pos

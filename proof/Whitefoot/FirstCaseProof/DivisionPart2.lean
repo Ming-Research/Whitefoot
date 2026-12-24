@@ -1,4 +1,4 @@
-import Whitefoot.FirstCaseProof.FactsParts
+import Whitefoot.FirstCaseProof.DivisionPart1
 
 /-! # Part 2 of the coverage check of the guarded division (`FactsParts.lean`) -/
 

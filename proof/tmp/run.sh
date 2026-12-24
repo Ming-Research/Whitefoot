@@ -15,12 +15,18 @@ one() {
   echo "--- $1"; show < "$RUNNER_TEMP/log"; grep "Built ${1//./\\.} \|Building ${1//./\\.} " "$RUNNER_TEMP/log" | cut -c1-200
   tail -n 2 "$RUNNER_TEMP/log" | cut -c1-200; cat "$RUNNER_TEMP/peak"
 }
+# The stall closures with their kernel checks left out, and what they count.
+stall() {
+  lake build $(sed -n 's/^import \(Whitefoot[^ ]*\)$/\1/p' Whitefoot/OverlapStall.lean) > "$RUNNER_TEMP/log" 2>&1 || { status=1; show < "$RUNNER_TEMP/log"; return; }
+  { sed -e 's/decide +kernel/sorry/' -e '/^end Kernel$/d' Whitefoot/OverlapStall.lean; cat tmp/Stall.lean; echo 'end Kernel'; } > tmp/StallNow.lean
+  timeout 600 lake env lean tmp/StallNow.lean 2>&1 | grep -v "declaration uses" | cut -c1-900 | head -c 8000
+}
 F=Whitefoot.FirstCaseProof
 O=Whitefoot.OverlapCaseProof
 case "$1" in
-  facts) for m in $F.FactsPart0 $F.FactsPart1 $F.FactsPart2 $F.FactsClosure $F.DivisionPart0 $F.DivisionPart1 $F.DivisionPart2 $F.DivisionClosure; do one $m; done ;;
+  facts) for m in $F.FactsPart0 $F.FactsPart1 $F.FactsPart2 $F.FactsPart3 $F.FactsPart4 $F.FactsPart5 $F.FactsClosure $F.DivisionPart0 $F.DivisionPart1 $F.DivisionPart2 $F.DivisionPart3 $F.DivisionPart4 $F.DivisionPart5 $F.DivisionClosure; do one $m; done ;;
   walk) for m in $F.WalkPart0 $F.WalkPart1 $F.WalkPart2 $F.WalkPart3 Whitefoot.FirstCaseWalk Whitefoot.FirstCaseRealizes Whitefoot.WaitingChildKept Whitefoot.FirstCaseSafety Whitefoot.FirstCaseProgress; do one $m; done ;;
   overlap) for m in Whitefoot.OverlapCaseWalk $O.PremisesPart0 $O.PremisesPart1 Whitefoot.OverlapCasePremisesWalk Whitefoot.OverlapCaseTrees; do one $m; done ;;
-  rest) for m in Fixtures.SecondCaseRows Fixtures.RowReleases Fixtures.FirstCaseCalls Whitefoot.OverlapStall Fixtures.TmpStall Fixtures.OverlapStall Whitefoot.SecondCaseWalk Whitefoot.FirstCaseDivisionWalk Fixtures.OwnershipAtomicRealizes; do one $m; done ;;
+  rest) stall; for m in Fixtures.SecondCaseRows Fixtures.RowReleases Fixtures.FirstCaseCalls Whitefoot.SecondCaseWalk Whitefoot.FirstCaseDivisionWalk Fixtures.OwnershipAtomicRealizes; do one $m; done ;;
 esac
 exit $status

@@ -1,6 +1,4 @@
-import Whitefoot.FirstCaseProof.FactsPart0
-import Whitefoot.FirstCaseProof.FactsPart1
-import Whitefoot.FirstCaseProof.FactsPart2
+import Whitefoot.FirstCaseProof.FactsPart5
 
 /-! # Coverage checks for the first concurrent case
 
@@ -19,7 +17,10 @@ theorem firstCase_factsClosure :
     | 0, _ => firstCaseFacts_part_0
     | 1, _ => firstCaseFacts_part_1
     | 2, _ => firstCaseFacts_part_2
-    | n + 3, h => absurd h (Nat.not_lt.mpr (Nat.le_add_left 3 n))
+    | 3, _ => firstCaseFacts_part_3
+    | 4, _ => firstCaseFacts_part_4
+    | 5, _ => firstCaseFacts_part_5
+    | n + 6, h => absurd h (Nat.not_lt.mpr (Nat.le_add_left 6 n))
 
 /-- The closure checks the machine after restoring the source's functions.
 Reachability ensures that this leaves the actual machine unchanged. -/

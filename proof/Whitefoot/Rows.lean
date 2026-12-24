@@ -1594,6 +1594,13 @@ def entryWith (g : SourceFn) : SourcePt × List Passed :=
 /-- The first point of a function. -/
 def entryOf (g : SourceFn) : SourcePt := (entryWith g).1
 
+/-- What a call binds after a callee's parameters: for each reference
+parameter among them, the reference it is passed, once more under
+`entryName`. The parameter's own binding may be rebound [REF-1], while a path
+rooted at its target names what the caller passed. -/
+def entryTargets (g : SourceFn) (args : List (String × Held)) : List (String × Held) :=
+  (args.filter fun a => g.refParams.contains a.1).map fun a => (entryName a.1, a.2)
+
 /-- Evaluate the arguments and enter the callee with the supplied continuation. -/
 def callRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (src : Source)
     (act : ActId) (scope : List (String × String)) (fuel : Nat) (g : SourceFn)
@@ -1602,7 +1609,7 @@ def callRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     match resume with
     | some r =>
       let (e, passed) := entryWith g
-      .finish (.call (mk e passed) args dests r)
+      .finish (.call (mk e passed) (args ++ entryTargets g args) dests r)
     | none => .outside whyNormalExit
 
 /-- The place a scrutinee selects through a reference, one the scrutinee
@@ -1655,7 +1662,7 @@ def updateRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams)
         match resume with
         | some r =>
           let (e, passed) := entryWith u.fn
-          .finish (.call (mk e passed) ((u.param, v) :: args) [q] r)
+          .finish (.call (mk e passed) ((u.param, v) :: (args ++ entryTargets u.fn args)) [q] r)
         | none => .outside whyNormalExit
     if u.moves then .consume q enter true else .read q enter
 

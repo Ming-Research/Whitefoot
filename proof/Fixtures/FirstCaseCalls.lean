@@ -22,7 +22,7 @@ without reading the derivation tree again.
 namespace Probe.FirstCaseCalls
 
 open Kernel
-open Kernel.FirstCaseBody (cell handle pending status waitResult)
+open Kernel.FirstCaseBody (cell handle pending waitResult)
 open Probe.Dedup (siteIn siteIn_mem EachSite eachSite_mem site_at node_source node_ret node_other resultsTo_nil)
 open Probe.RowsRealized (sourceExpr retList returnsHeld_list eq_single bindings_apart)
 
@@ -142,10 +142,10 @@ def keepRow (act : ActId) (kept x : String) (sink : SourcePt) (h : Held) : Row S
   .write (Place.binding act kept) h (.finish (.scopeExit [.binding act x] [handleRelease act x] sink))
 
 theorem main_return (act : ActId) : Code.rowAt firstCaseCode (atMain [2] 0) act =
-    keepRow act status cell (atMain [2] 4) (.owned (exitStatusValue 0)) := by kernel_rfl
+    keepRow act FirstCaseBody.status cell (atMain [2] 4) (.owned (exitStatusValue 0)) := by kernel_rfl
 
 theorem main_sink (act : ActId) :
-    Code.rowAt firstCaseCode (atMain [2] 4) act = .read (Place.binding act status) retList := by kernel_rfl
+    Code.rowAt firstCaseCode (atMain [2] 4) act = .read (Place.binding act FirstCaseBody.status) retList := by kernel_rfl
 
 theorem wait_return (act : ActId) : Code.rowAt firstCaseCode (atWait [1] 0) act =
     keepRow act waitResult "cell" (atWait [1] 4) (.owned .unit) := by kernel_rfl
@@ -207,8 +207,20 @@ theorem main_0 : Plain fnMain bodyMain (atMain [0] 0) 0 := fun _ =>
   node_other (by decide) (by decide) rfl (by first_row)
 theorem main_1 : Plain fnMain bodyMain (atMain [1] 0) 1 := fun _ =>
   node_other (by decide) (by decide) rfl (by first_row)
+/-- The header reads the binder and the bound and goes to the body or to the
+loop's exit by their order. -/
 theorem main_1_2 : Plain fnMain bodyMain (atMain [1] 2) 2 := fun _ =>
-  node_other (by decide) (by decide) rfl (by first_row)
+  node_other (by decide) (by decide) rfl (by
+    rw [row_eq]
+    unfold sourceRowOf sourceRowWith
+    row_step
+    row_step
+    row_step <;> first
+      | (rename_i lo hi
+         by_cases below : lo < hi
+         · rw [ite_eq_left below]; row_auto
+         · rw [ite_eq_right below]; row_auto)
+      | row_auto)
 theorem main_1_3 : Plain fnMain bodyMain (atMain [1] 3) 3 := fun _ =>
   node_other (by decide) (by decide) rfl (by first_row)
 theorem main_1_leave : Plain fnMain bodyMain (atMain [1] (leavePhase 1)) 4 := fun _ =>
@@ -238,7 +250,7 @@ theorem wait_0_8 : Plain fnWait bodyWait (atWait [0] 8) 3 := fun _ =>
 
 theorem main_2 : Plain fnMain bodyMain (atMain [2] 0) 13 := fun act =>
   node_ret (by decide) (by decide) rfl (fun k => k [.owned (exitStatusValue 0)])
-    (fun rs => keepRow act status cell (atMain [2] 4) (rs.headD (.owned .unit))) (main_return act)
+    (fun rs => keepRow act FirstCaseBody.status cell (atMain [2] 4) (rs.headD (.owned .unit))) (main_return act)
     (fun _ => ReachesWith.here _ rfl) (returns_kept rfl (by decide) (by decide) rfl (main_sink act))
 theorem main_2_4 : Plain fnMain bodyMain (atMain [2] 4) 14 := fun act =>
   node_readSink (by decide) rfl rfl (by decide) (main_sink act)

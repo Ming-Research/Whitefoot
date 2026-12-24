@@ -8,8 +8,9 @@ One check of a closure holds more than the 4 GiB a proof's process may take
 (`research/investigations/places-and-progress/FIRST-CASE-PROOF.md`), so each
 is checked in `factsParts` parts (`factsClosesPart`): each part gathers the
 keys and checks those whose place in the list is its own. Every key is checked
-once. `FactsPart0.lean` to `FactsPart2.lean` and `DivisionPart0.lean` to
-`DivisionPart2.lean` hold one part each. Gathering in `factsFuel` steps allows
+once. `FactsPart0.lean` to `FactsPart5.lean` and `DivisionPart0.lean` to
+`DivisionPart5.lean` hold one part each, and each imports the one before it, so
+that a build checks at most one part of each closure at a time. Gathering in `factsFuel` steps allows
 for the 153 keys seen in each count; exhaustion makes a part false.
 -/
 
@@ -29,7 +30,7 @@ def guardedDivisionFactsSpec : FactsSpec firstCaseStateSetting where
   hist := fun _ => ()
   referent := referentBinding
 
-def factsParts : Nat := 3
+def factsParts : Nat := 6
 
 def factsFuel : Nat := 160
 

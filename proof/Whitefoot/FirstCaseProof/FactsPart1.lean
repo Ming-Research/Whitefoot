@@ -1,4 +1,4 @@
-import Whitefoot.FirstCaseProof.FactsParts
+import Whitefoot.FirstCaseProof.FactsPart0
 
 /-! # Part 1 of the coverage check of the first concurrent case (`FactsParts.lean`) -/
 

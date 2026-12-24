@@ -432,10 +432,16 @@ import Whitefoot.FirstCaseProof.FactsParts
 import Whitefoot.FirstCaseProof.FactsPart0
 import Whitefoot.FirstCaseProof.FactsPart1
 import Whitefoot.FirstCaseProof.FactsPart2
+import Whitefoot.FirstCaseProof.FactsPart3
+import Whitefoot.FirstCaseProof.FactsPart4
+import Whitefoot.FirstCaseProof.FactsPart5
 import Whitefoot.FirstCaseProof.FactsClosure
 import Whitefoot.FirstCaseProof.DivisionPart0
 import Whitefoot.FirstCaseProof.DivisionPart1
 import Whitefoot.FirstCaseProof.DivisionPart2
+import Whitefoot.FirstCaseProof.DivisionPart3
+import Whitefoot.FirstCaseProof.DivisionPart4
+import Whitefoot.FirstCaseProof.DivisionPart5
 import Whitefoot.FirstCaseProof.DivisionClosure
 import Whitefoot.FirstCaseWhole
 import Whitefoot.SourceSites

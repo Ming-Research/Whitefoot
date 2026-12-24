@@ -1,6 +1,4 @@
-import Whitefoot.FirstCaseProof.DivisionPart0
-import Whitefoot.FirstCaseProof.DivisionPart1
-import Whitefoot.FirstCaseProof.DivisionPart2
+import Whitefoot.FirstCaseProof.DivisionPart5
 
 /-! # Coverage checks for the guarded division
 
@@ -19,7 +17,10 @@ theorem guardedDivision_factsClosure :
     | 0, _ => guardedDivisionFacts_part_0
     | 1, _ => guardedDivisionFacts_part_1
     | 2, _ => guardedDivisionFacts_part_2
-    | n + 3, h => absurd h (Nat.not_lt.mpr (Nat.le_add_left 3 n))
+    | 3, _ => guardedDivisionFacts_part_3
+    | 4, _ => guardedDivisionFacts_part_4
+    | 5, _ => guardedDivisionFacts_part_5
+    | n + 6, h => absurd h (Nat.not_lt.mpr (Nat.le_add_left 6 n))
 
 /-- The same checked keys give both the facts of the division's state and
 the absence of copies that could redirect the read of its divisor. -/
