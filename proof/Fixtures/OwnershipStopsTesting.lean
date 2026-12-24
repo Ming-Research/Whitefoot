@@ -133,7 +133,7 @@ def startsForBox (declared : Bool) : Lowered :=
 def passesState (readOnly : Bool) (handle : T := "Shared") : Lowered :=
   inStatement readOnly [.call 1 [.ref (via "v")] [via "v"] none false]
     [{ params := [("p", "u64", .ref)], result := some "unit", row := [rowWrites "p"],
-       nodes := [nd [.assign (via "p") (.leaf (lit (u 2)))] [1], nd [retUnit] []] }] handle
+       nodes := [nd [.assign (via "p") (.leaf (lit (u 2))), .scopeExit []] [1], nd [retUnit] []] }] handle
 
 /-- The block writes the state through another reference to it. -/
 def writesThrough (readOnly : Bool) (handle : T := "Shared") : Lowered :=
