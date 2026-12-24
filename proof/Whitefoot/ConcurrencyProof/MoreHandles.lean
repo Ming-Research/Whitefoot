@@ -860,7 +860,8 @@ theorem life (h : Fewer g T V a b) (s : StrandId) {o : ObjId} {r : Option Place}
     have alive : xl = y.live := by rw [l₅, (l₆ kind).2]; simp
     have he := (h.setObj (x := { kind := y.kind, handles := xh, ended := xe, live := false, claims := xc })
       (y := { y with live := false }) ⟨rfl, l₂, l₃, l₄, by simp, l₆⟩ hb rfl).emit s [.endOfLife o r.isSome]
-    have walks : ∀ i, ((a.setObj o { kind := y.kind, handles := xh, ended := xe, live := false, claims := xc }).emit s [.endOfLife o r.isSome]).walk? i =
+    have walks : ∀ i, ((a.setObj o { kind := y.kind, handles := xh, ended := xe, live := false, claims := xc }).emit
+        s [.endOfLife o r.isSome]).walk? i =
         ((b.setObj o { y with live := false }).emit s [.endOfLife o r.isSome]).walk? i :=
       fun i => he.view fun m => m.walk? i
     simp only [alive, walks]
