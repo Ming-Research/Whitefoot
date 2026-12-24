@@ -168,6 +168,7 @@ import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
 import Fixtures.NestingLevels
+import Fixtures.SerialOwed
 import Fixtures.MemberTransfer
 import Fixtures.MemberRows
 import Fixtures.JoinHandleProof
