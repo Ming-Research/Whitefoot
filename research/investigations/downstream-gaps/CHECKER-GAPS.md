@@ -84,9 +84,9 @@ answers and permissions each, and over Firn, Halo and Snowghost at the pins of
 
 Before, each of these met an access whose place the checker did not know.
 
-Under the draft's rules, main at `a7c528000` and this change merged with it were
+Under the draft's rules, main at `5141c8370` and this change merged with it were
 compared over every case of the corpus and of `tests/conformance/next/cases` that
-main has (run 51597279126). Two cases took over 90 s in this instrument on both
+main has (run 51649796193). Two cases took over 90 s in this instrument on both
 sides and were not compared: `rel6-neg-instances-of-two-rounds-past-the-ceiling`
 and `rel6-pos-instances-of-two-rounds-at-the-ceiling`; the ledger's check holds
 their verdicts.
@@ -95,14 +95,15 @@ their verdicts.
   `*wrap`, is refused (REL-1, which the compiler cites as FN-8). The ledger already
   replaces it at the switch by `x-base64-rfc-vectors-exact-product-run`.
 - Counted loops: no permission differs.
-- Adjacent statements: ten pairs turn from not proved to permitted, and none the
+- Adjacent statements: eleven pairs turn from not proved to permitted, and none the
   other way. Three are of the table above. Five are the `-one-object` twins of the
   `share2` cases there, their forms under the draft, for the same reasons.
-  The other two:
+  The other three:
 
 | Case | The two statements | Why they are apart |
 |---|---|---|
 | `ref2-pos-loop-rebinding-replaced-before-the-backedge` | `set x^ = 1_u64;`, `let y = 5_u64;` | `x` names the caller's cell there and the local `y` only between two later `set`s |
+| `ref2-pos-entries-formed-again-each-round-beside-another-key-set` | `key_set_insert(keys: &sets^[j], …);`, `set seen = entries^.len;` | the entries were selected by `sets^[i]`, and `i != j` |
 | `ref4-pos-run-length-kept-across-an-element-write-call` | `let length = out^.len;`, a call that writes elements of `out` | the length is a value of the reference (gap 7) |
 
 The comparison also caught two faults of the change itself, each now kept out
