@@ -821,7 +821,7 @@ theorem fits_of_find {fit : Owned → List Path → Bool} {holes : List Path} :
       (pathsUnder holes (start + j)).contains [] = true ∨
         (ps ≠ .nil ∧ fit (.agg false 1 ps) (pathsUnder holes (start + j)) = true)) →
       s.fits fit holes start = true
-  | .nil _, _, entries, _ => Bool.not_eq_true'.mpr entries
+  | .nil _, _, entries, _ => by simpa [Sparse.fits, Sparse.numbers] using entries
   | .cell gap qs tail, start, entries, h => by
     simp only [Sparse.fits, Bool.and_eq_true]
     refine ⟨?_, fits_of_find tail _ entries fun j ps hj => ?_⟩
@@ -906,8 +906,8 @@ theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} 
         | nil => exact empty (List.append_eq_nil_iff.mp hl).1
         | cons k ks =>
           rw [hl] at edit'
-          cases s.numbers <;> cases ks <;>
-            simp [Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at edit'
+          cases kind : s.numbers <;> cases ks <;>
+            simp [kind, Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at edit'
       | some ps =>
         rw [hf] at get
         cases ps with

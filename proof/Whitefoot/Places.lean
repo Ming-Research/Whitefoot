@@ -1246,7 +1246,7 @@ def Sparse.fits (fit : Owned → List Path → Bool) (holes : List Path) : Spars
 
 theorem Sparse.fits_numbers {fit : Owned → List Path → Bool} {holes : List Path} :
     ∀ (s : Sparse) (start : Nat), s.fits fit holes start = true → s.numbers = false
-  | .nil _, _, h => Bool.not_eq_true'.mp h
+  | .nil _, _, h => by simpa [Sparse.fits, Sparse.numbers] using h
   | .cell _ _ tail, _, h => fits_numbers tail _ (Bool.and_eq_true_iff.mp h).2
 
 /-- What an entry that is stored fits. -/
@@ -1262,7 +1262,7 @@ theorem Sparse.fits_find {fit : Owned → List Path → Bool} :
     · cases found
     split at found
     · cases found
-      cases ps with
+      cases qs with
       | nil => cases h.1
       | vacant | full => exact ⟨by simp, h.1⟩
     · exact Sparse.fits_find tail (start + gap + 1) _ ps h.2 found

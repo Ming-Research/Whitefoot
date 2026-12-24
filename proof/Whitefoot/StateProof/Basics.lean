@@ -2280,7 +2280,7 @@ theorem entry_set {s : Sparse} {k i : Nat} {rest : Path} {c d : Owned} {y : Opti
   | none =>
     simp only [Sparse.get, hf, Sparse.unpack, Option.some.injEq] at hg
     rw [← hg] at hs
-    cases s.numbers <;> cases rest <;> simp [Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at hs
+    cases kind : s.numbers <;> cases rest <;> simp [kind, Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at hs
   | some ps =>
     cases ps with
     | nil => simp [Sparse.get, hf, Sparse.unpack] at hg
