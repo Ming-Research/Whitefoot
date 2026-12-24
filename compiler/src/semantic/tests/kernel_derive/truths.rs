@@ -108,11 +108,11 @@ fn a_truth_row_is_the_combination_of_its_operands() {
 #[test]
 fn a_computed_exclusive_or_is_one_value_in_every_association() {
     for count in [4, 8, 16, 32] {
-        let flags = (1..=count).map(|at| format!("f{at}: Bool")).collect::<Vec<_>>().join(", ");
-        let forward = (2..=count).map(|at| format!("  let a{at} = bxor(a{}, f{at});\n", at - 1)).collect::<String>();
-        let backward = (1..count).rev().map(|at| format!("  let b{at} = bxor(f{at}, b{});\n", at + 1)).collect::<String>();
+        let flags = (1..=count).map(|at| format!("flag{at}: Bool")).collect::<Vec<_>>().join(", ");
+        let forward = (2..=count).map(|at| format!("  let a{at} = bxor(a{}, flag{at});\n", at - 1)).collect::<String>();
+        let backward = (1..count).rev().map(|at| format!("  let b{at} = bxor(flag{at}, b{});\n", at + 1)).collect::<String>();
         let items = format!(
-            "fn probe({flags}) -> result: unit pure {{\n  let a1 = f1;\n{forward}  let b{count} = f{count};\n{backward}  if a{count} {{\n    mark(flag: b1);\n  }}\n  return unit;\n}}\n"
+            "fn probe({flags}) -> result: unit pure {{\n  let a1 = flag1;\n{forward}  let b{count} = flag{count};\n{backward}  if a{count} {{\n    mark(flag: b1);\n  }}\n  return unit;\n}}\n"
         );
         at_marks(&items, |state, marks| {
             let [(point, value)] = marks else {

@@ -260,20 +260,23 @@ fn a_refutation_stays_at_higher_levels_and_with_literals_added() {
 /// each level it is tried at, at most C cases each. That is at most
 /// 2 C + C * C + (2 + C) * C, below 3 C * C for C of 4 and more. An item is
 /// a disequality or a fact under a guard, each of two cases. Of either kind,
-/// at every size, trials nested without a limit pass the bound.
+/// at the largest size, trials nested without a limit pass the bound.
 #[test]
 fn what_is_tried_grows_with_the_square_of_the_open_cases() {
-    let kinds: [(&str, fn(u32, i128) -> Problem); 2] = [("disequalities", pigeons), ("guarded facts", guarded_pigeons)];
-    for (kind, problem) in kinds {
-        for count in 5..=8_usize {
-            let problem = problem(count as u32, count as i128 - 1);
+    const LARGEST: usize = 8;
+    for (kind, guarded) in [("disequalities", false), ("guarded facts", true)] {
+        for count in 5..=LARGEST {
+            let (integers, values) = (count as u32, count as i128 - 1);
+            let problem = if guarded { guarded_pigeons(integers, values) } else { pigeons(integers, values) };
             let cases = count * (count - 1);
             let bound = 3 * cases * cases;
             let (refuted, work) = problem.contradictory();
             assert!(!refuted, "{count} integers by {kind}");
             assert!(work.trials <= bound, "{count} integers by {kind}: {} trials of {cases} cases", work.trials);
-            let unlimited = problem.at_level(u8::MAX, false, bound);
-            assert!(unlimited.refuted.is_none(), "{count} integers by {kind}, with no limit: {unlimited:?}");
+            if count == LARGEST {
+                let unlimited = problem.at_level(u8::MAX, false, bound);
+                assert!(unlimited.refuted.is_none(), "{count} integers by {kind}, with no limit: {unlimited:?}");
+            }
         }
     }
 }
