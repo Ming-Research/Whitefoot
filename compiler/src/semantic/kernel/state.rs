@@ -114,6 +114,9 @@ pub(crate) struct State<'f> {
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
     leaves: HashMap<(IrValueId, Path), ValueId>,
+    /// Where each joined, conditional or computed value is read as a measure
+    /// that another of its type bounds [TYPE-12]: the bounding measure's path.
+    measures: HashMap<ValueId, Vec<(IrValueId, Path)>>,
     /// The value at a path below each joined or conditional value asked for.
     below_joins: HashMap<(ValueId, Path), ValueId>,
     /// What each value names through joins and conditions, and a count that
@@ -251,6 +254,7 @@ impl<'f> State<'f> {
             values: values::Values::default(),
             classes: HashMap::new(),
             leaves: HashMap::new(),
+            measures: HashMap::new(),
             below_joins: HashMap::new(),
             names: HashMap::new(),
             most_names: HashMap::new(),

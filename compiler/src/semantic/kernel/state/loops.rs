@@ -133,6 +133,24 @@ impl State<'_> {
         Ok(names)
     }
 
+    /// `value` as iteration `copy` computes it.
+    pub(crate) fn in_iteration(&mut self, copy: u8, value: ValueId) -> Result<ValueId, StateFailure> {
+        let ty = self.values.ty(value);
+        let copied = self.values.intern(Node::InIteration { copy, value });
+        if let Some(ty) = ty {
+            self.values.note_type(copied, ty)?;
+        }
+        Ok(copied)
+    }
+
+    /// The blocks whose edge begins another iteration at `header`.
+    pub(crate) fn latches(&self, header: IrBlockId) -> Vec<IrBlockId> {
+        (0..self.form.blocks.len())
+            .filter_map(|block| u32::try_from(block).ok().map(IrBlockId))
+            .filter(|block| self.reachable(*block) && self.dominates(header, *block) && self.successors(*block).contains(&header))
+            .collect()
+    }
+
     /// The test of `region`'s counted loop: none where the region is no
     /// counted loop or no path reaches the test; a failure where it has no
     /// test of its binder.
@@ -284,7 +302,8 @@ impl State<'_> {
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
-            | Node::Unspecified => false,
+            | Node::Unspecified
+            | Node::UnspecifiedEnd { .. } => false,
             #[cfg(test)]
             Node::WaitParameter(_) => false,
         };

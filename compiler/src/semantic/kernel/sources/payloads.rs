@@ -1246,7 +1246,7 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         Node::Operation { .. } => "the result of an operation the program applies".to_owned(),
         Node::Construct { .. } => "a value the program builds".to_owned(),
         Node::Sub { .. } => "a part of a value the program computes".to_owned(),
-        Node::Unspecified => "a subscript of unknown value".to_owned(),
+        Node::Unspecified | Node::UnspecifiedEnd { .. } => "a subscript of unknown value".to_owned(),
         Node::Iteration(_) => "an iteration's binder".to_owned(),
         Node::InIteration { .. } => "a value one iteration computes".to_owned(),
         Node::Binder(_) => "a range clause's bound variable".to_owned(),

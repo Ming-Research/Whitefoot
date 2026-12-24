@@ -39,10 +39,12 @@ use super::relation::{
     Sum, Written, WrittenComparison, compare,
 };
 use super::sources::contracts::{Binder, length_text, subscript_bound};
-use super::sources::derivation::{Derivation as Deriving, Judged};
+use super::derive::Shortcuts;
+use super::sources::derivation::{Derivation as Deriving, Judged, One};
 use super::sources::operations::integer_domain;
 use super::sources::{Claim, Goal};
 use super::state::facts::{ClauseRoot, ClauseRoots, Fact, Instance};
+use super::state::loops::CountedLoop;
 use super::state::type_parts::PARTS;
 use super::state::values::ValueId;
 use super::state::{Point, State, StateFailure};
@@ -953,7 +955,25 @@ fn fold(
         Factor::Const(value) => sum.add_scaled(&Sum::constant(constant.clone()), value),
     }
     for (term, (value, coefficient)) in terms.iter().enumerate() {
-        match product(state, derivation, point, factor, *value)? {
+        let counted = derivation.iterations().cloned();
+        let copy = counted
+            .as_ref()
+            .and_then(|counted| Some((counted, counted.names.iter().position(|name| name == value)?)));
+        let found = match copy {
+            // An iteration's own binder: the application its body made.
+            Some((counted, position)) => {
+                let mut alone = One::new(Shortcuts::On);
+                match product(state, &mut alone, point, factor, counted.counter, Some(counted))? {
+                    Product::Result(result) => {
+                        let copy = u8::try_from(position + 1).map_err(|_| StateFailure("too many iterations".to_owned()))?;
+                        Product::Result(state.in_iteration(copy, result)?)
+                    }
+                    other => other,
+                }
+            }
+            None => product(state, derivation, point, factor, *value, None)?,
+        };
+        match found {
             Product::Result(result) => sum.add_term(result, coefficient),
             Product::Missing => return Ok(Folded::Unfolded { term: term + 1 }),
             Product::Two => {
@@ -989,6 +1009,7 @@ fn product(
     point: Point,
     factor: &Factor,
     value: ValueId,
+    within: Option<&CountedLoop>,
 ) -> Result<Product, StateFailure> {
     let form = state.form();
     let mut applied = std::collections::BTreeMap::<ValueId, Vec<Point>>::new();
@@ -1045,7 +1066,16 @@ fn product(
     }
     let mut covering = Vec::new();
     for (result, points) in &applied {
-        if covers(state, points, point) {
+        let covered = match within {
+            // On every path through the iteration's body.
+            Some(counted) => points.iter().any(|at| {
+                at.block != counted.header
+                    && state.in_counted(counted, at.block)
+                    && state.latches(counted.header).into_iter().all(|latch| state.dominates(at.block, latch))
+            }),
+            None => covers(state, points, point),
+        };
+        if covered {
             covering.push(*result);
         }
     }

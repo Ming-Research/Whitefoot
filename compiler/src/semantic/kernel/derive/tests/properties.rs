@@ -458,7 +458,7 @@ fn a_value_read_from_two_versions_gives_one_outcome_in_every_order() {
                     vec![Literal::equal(&x(chosen), &x(first_passed))],
                     vec![Literal::equal(&x(chosen), &x(second_passed))],
                 ],
-                join: Some(JoinChoice { join: 7, order: 0, names: vec![chosen, first_passed, second_passed, t] }),
+                join: Some(JoinChoice { join: 7, order: 0, names: vec![t] }),
             },
         ],
         rules: vec![Rule {

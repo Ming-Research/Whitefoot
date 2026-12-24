@@ -582,6 +582,13 @@ impl AtFork {
                     pending.extend(conditions.iter().flat_map(Condition::operands));
                     continue;
                 }
+                // A joined value is computed at its join [STATE-4].
+                Node::Select { join, .. } => {
+                    if !self.passed(state, *join) {
+                        return false;
+                    }
+                    continue;
+                }
                 _ => return false,
             };
             if !self.defined(state, content) {

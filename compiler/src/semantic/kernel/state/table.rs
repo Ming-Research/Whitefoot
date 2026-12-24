@@ -25,7 +25,7 @@
 use std::collections::HashMap;
 
 use super::accesses::{AccessKind, Accessed};
-use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
+use super::compare::{Meet, Overlap, compare, in_bases, may_change, may_overlap};
 use super::graph::Def;
 use super::rows::{MeasureAfter, StorageRow, Term};
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
@@ -386,7 +386,49 @@ impl State<'_> {
         if let Some(named) = self.place_named(content, &path)? {
             self.values.note_named(value, named)?;
         }
+        self.note_measure(content, &path, value)?;
         Ok(value)
+    }
+
+    /// Keeps where `value`, read as a measure of the window `content` holds,
+    /// is bounded by another measure there, for a value that names no read of
+    /// its own ([`Self::bounds_beside`]).
+    fn note_measure(&mut self, content: IrValueId, path: &[Step], value: ValueId) -> Result<(), StateFailure> {
+        let Some((Step::Measure(measure), prefix)) = path.split_last() else {
+            return Ok(());
+        };
+        if matches!(
+            self.values.node(value),
+            Node::Leaf { .. } | Node::Header { .. } | Node::Fresh { .. } | Node::Entry { .. } | Node::Sub { .. }
+        ) {
+            return Ok(());
+        }
+        let Some(Named::Value(ty @ CheckedType::Window { .. })) = self.place_named(content, prefix)? else {
+            return Ok(());
+        };
+        let Some(greater) = ty.measured().and_then(|measured| measure.bounded_by(measured)) else {
+            return Ok(());
+        };
+        let mut beside = prefix.to_vec();
+        beside.push(Step::Measure(greater));
+        let kept = self.measures.entry(value).or_default();
+        if !kept.contains(&(content, beside.clone())) {
+            kept.push((content, beside));
+        }
+        Ok(())
+    }
+
+    /// The measures that bound `value` wherever it is read [STATE-2, TYPE-12]:
+    /// the one beside its own read, or beside each read that gave it.
+    pub(crate) fn bounds_beside(&mut self, value: ValueId) -> Result<Vec<ValueId>, StateFailure> {
+        let mut bounds = Vec::new();
+        for (content, path) in self.measures.get(&value).cloned().unwrap_or_default() {
+            let bound = self.leaf(content, path)?;
+            if !bounds.contains(&bound) {
+                bounds.push(bound);
+            }
+        }
+        Ok(bounds)
     }
 
     /// The value or run `path` names below a storage root. A reference
@@ -1576,14 +1618,74 @@ impl State<'_> {
                     .iter()
                     .map(|form| self.places.path(root, form))
                     .collect::<Vec<_>>();
-                writes.iter().all(|written| {
-                    reads
-                        .iter()
-                        .any(|read| !may_overlap(&mut self.places, *read, *written))
-                })
+                let mut untouched = true;
+                for written in &writes {
+                    if reads.iter().any(|read| !may_overlap(&mut self.places, *read, *written)) {
+                        continue;
+                    }
+                    let mut apart = false;
+                    for form in &forms {
+                        apart = apart || self.kept_by(root, form, *written)?;
+                    }
+                    untouched = untouched && apart;
+                }
+                untouched
             }
             None => false,
         })
+    }
+
+    /// Whether no path of `written` may change what `path` below `root` finds
+    /// [STATE-5]: an unknown tail stands for every path from its known prefix
+    /// to a place of the type it ends at, and the steps after it are compared
+    /// from there.
+    fn kept_by(&mut self, root: IrRootId, path: &[Step], written: PlaceId) -> Result<bool, StateFailure> {
+        const MOST: usize = 64;
+        let Some(start) = self.root_named(root)? else {
+            return Ok(false);
+        };
+        let mut at = vec![start];
+        for step in path {
+            let Some(last) = at.last().copied() else { return Ok(false) };
+            at.push(self.types.step(last, step, |value| self.values.named(value))?);
+        }
+        // An integer, a truth value or a variant's number has nothing below it.
+        let ends = match at.last() {
+            Some(Named::Value(CheckedType::Integer(_) | CheckedType::Bool | CheckedType::Float(_) | CheckedType::Unit) | Named::Tag(_)) => true,
+            _ => false,
+        };
+        let mut pending = vec![(written, Vec::new())];
+        let mut met = 0;
+        while let Some((node, suffix)) = pending.pop() {
+            for arm in self.places.arms(node) {
+                met += 1;
+                if met > MOST {
+                    return Ok(false);
+                }
+                match self.places.last(arm) {
+                    None => {
+                        let suffix = suffix.iter().rev().copied().collect::<Vec<_>>();
+                        if self.places.roots(arm).contains(&root) && may_change(path, &suffix, &[0], false) {
+                            return Ok(false);
+                        }
+                    }
+                    Some((_, Step::Tail(end))) => {
+                        let Some(end) = self.values.named(end) else { return Ok(false) };
+                        let suffix = suffix.iter().rev().copied().collect::<Vec<_>>();
+                        let from = (0..at.len()).filter(|position| at[*position] == end).collect::<Vec<_>>();
+                        if may_change(path, &suffix, &from, !ends) {
+                            return Ok(false);
+                        }
+                    }
+                    Some((parent, step)) => {
+                        let mut suffix = suffix.clone();
+                        suffix.push(step);
+                        pending.push((parent, suffix));
+                    }
+                }
+            }
+        }
+        Ok(true)
     }
 
     /// The places an instruction of `header`'s loop changes through an access
@@ -1631,8 +1733,13 @@ impl State<'_> {
                 let slot = self.unspecified();
                 let changed = row.and_then(|row| row.changes(slot)).unwrap_or_else(|| vec![Vec::new()]);
                 let mut reached = false;
+                let mut resolved = false;
                 for access in self.accesses_with(Point::at(block, index)?, Subscripts::Unspecified)? {
-                    if access.kind != AccessKind::Write || !access.place.may_reach(root) {
+                    if access.kind != AccessKind::Write {
+                        continue;
+                    }
+                    if !access.place.may_reach(root) {
+                        resolved |= matches!(access.place, Accessed::Places { .. });
                         continue;
                     }
                     match access.place {
@@ -1649,7 +1756,7 @@ impl State<'_> {
                         Accessed::Unresolved { .. } => return Ok(None),
                     }
                 }
-                if !reached {
+                if !reached && !resolved {
                     return Ok(None);
                 }
             }
@@ -1736,11 +1843,29 @@ impl State<'_> {
             Raw::Tag => Step::Tag,
             Raw::Tail(identity) => {
                 named = self.values.named(identity);
-                Step::Tail(self.subscript(Offset::Value(identity), subscripts)?)
+                let steps = match (subscripts, named) {
+                    // Where nothing selects, only the type the steps end at.
+                    (Subscripts::Unspecified, Some(end)) => self.unspecified_at(end)?,
+                    _ => self.subscript(Offset::Value(identity), subscripts)?,
+                };
+                Step::Tail(steps)
             }
         };
         let below = self.types.step(at, &step, |_| named)?;
         Ok((step, below))
+    }
+
+    /// The unknown steps that end at what `end` names, where no subscript has
+    /// a value.
+    fn unspecified_at(&mut self, end: Named) -> Result<ValueId, StateFailure> {
+        let (ty, run) = match end {
+            Named::Value(ty) => (ty, false),
+            Named::Run(ty) => (ty, true),
+            Named::Tag(_) => return Ok(self.unspecified()),
+        };
+        let value = self.values.intern(Node::UnspecifiedEnd { ty, run });
+        self.values.note_named(value, end)?;
+        Ok(value)
     }
 
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
@@ -1905,7 +2030,8 @@ impl State<'_> {
             | Node::InIteration { .. }
             | Node::Binder(_)
             | Node::Target { .. }
-            | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
+            | Node::Unspecified
+            | Node::UnspecifiedEnd { .. } => Ok(self.values.intern(Node::Sub { value, path })),
             #[cfg(test)]
             Node::WaitParameter(_) => Ok(self.values.intern(Node::Sub { value, path })),
         }

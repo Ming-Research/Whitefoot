@@ -2627,9 +2627,10 @@ fn a_helper_that_marks_a_value_with_a_measure_and_reads_one_accumulates_nothing(
     };
     let (verdict, cells, report) = rows("");
     assert_eq!((verdict.as_str(), cells), ("granted", 1), "{report}");
+    // The length of a slice is a value of the reference [REF-4], which no
+    // mark of an element changes, whatever measure the element has.
     let (verdict, cells, report) = rows("  let length = cells^.len;\n");
-    assert_ne!(verdict, "granted", "{report}");
-    assert_eq!(cells, 0, "{report}");
+    assert_eq!((verdict.as_str(), cells), ("granted", 1), "{report}");
 }
 
 /// [PAR-4] marks made through calls pair only where they write one value:

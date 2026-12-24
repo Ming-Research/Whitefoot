@@ -1563,6 +1563,13 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                 );
             }
             match &mine {
+                // A value read of one variant's payload finds what a write of
+                // another's left there [STATE-3]; the active judgment asks
+                // whether the storage is one [OWN-7].
+                Overlap::Disjoint
+                    if read.iter().zip(written).find(|(left, right)| left != right).is_some_and(|steps| {
+                        matches!(steps, (Step::Payload { variant: left, .. }, Step::Payload { variant: right, .. }) if left != right)
+                    }) => {}
                 Overlap::Disjoint => assert!(!overlaps, "disjoint only where the active judgment separates without a proof: {pair}"),
                 Overlap::Meet { conditions, .. } => {
                     for condition in conditions {

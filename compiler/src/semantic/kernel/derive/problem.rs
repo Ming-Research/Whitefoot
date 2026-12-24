@@ -987,6 +987,10 @@ impl<'s, 'f> Former<'s, 'f> {
         let AtomKey::Value(value) = key else {
             return Ok(());
         };
+        for beside in self.state.bounds_beside(value)? {
+            let beside = self.defining(copy, value, beside)?;
+            self.give(Literal::at_most(&Lin::atom(atom), &beside), false);
+        }
         let Some((measure, beside)) = self.state.bound_beside(value)? else {
             return Ok(());
         };

@@ -81,6 +81,11 @@ pub(crate) trait Derivation {
     /// a certificate written for it redundant [PRF-1].
     fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure>;
 
+    /// The two iterations every goal is judged over, where they are.
+    fn iterations(&self) -> Option<&CountedLoop> {
+        None
+    }
+
     /// Whether the state at `point` is contradictory [STATE-1].
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
 
@@ -330,6 +335,10 @@ impl One {
 }
 
 impl Derivation for One {
+    fn iterations(&self) -> Option<&CountedLoop> {
+        self.iterations.as_ref()
+    }
+
     /// The interval [OP-18] the one derivation gives the value, each side
     /// within the range of what the value is read as.
     fn interval(
