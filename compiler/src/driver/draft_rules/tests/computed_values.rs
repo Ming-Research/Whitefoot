@@ -238,11 +238,11 @@ fn trial_converted_sums() {
     let long = "  requires 80000_u64 <= rows^.len;\n";
     // name, contract lines giving `at`, a bound, body lines giving `spot`
     let forms = [
-        ("mul300", "  define at = cvt::<u8, u64>(n) * 300_u64;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = wide * 300_u64;\n"),
-        ("sub1000", "  define at = 1000_u64 - cvt::<u8, u64>(n);\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = 1000_u64 - wide;\n"),
-        ("add1000", "  define at = cvt::<u8, u64>(n) + 1000_u64;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = wide + 1000_u64;\n"),
-        ("mul2", "  define at = cvt::<u8, u64>(n) * 2_u64;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = wide * 2_u64;\n"),
-        ("sub10", "  define at = 10_u64 - cvt::<u8, u64>(n);\n", "  requires n <= 10_u8;\n", "  let wide = cvt::<u8, u64>(n);\n  let spot = 10_u64 - wide;\n"),
+        ("mul300", "  define wide = cvt::<u8, u64>(n);\n  define at = wide * 300_u64;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = wide * 300_u64;\n"),
+        ("sub1000", "  define wide = cvt::<u8, u64>(n);\n  define at = 1000_u64 - wide;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = 1000_u64 - wide;\n"),
+        ("add1000", "  define wide = cvt::<u8, u64>(n);\n  define at = wide + 1000_u64;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = wide + 1000_u64;\n"),
+        ("mul2", "  define wide = cvt::<u8, u64>(n);\n  define at = wide * 2_u64;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = wide * 2_u64;\n"),
+        ("sub10", "  define wide = cvt::<u8, u64>(n);\n  define at = 10_u64 - wide;\n", "  requires n <= 10_u8;\n", "  let wide = cvt::<u8, u64>(n);\n  let spot = 10_u64 - wide;\n"),
         ("narrow mul2", "  define sum = n * 2_u8;\n  define at = cvt::<u8, u64>(sum);\n", "  requires n <= 10_u8;\n", "  let sum = n * 2_u8;\n  let spot = cvt::<u8, u64>(sum);\n"),
         ("narrow sub10", "  define sum = 10_u8 - n;\n  define at = cvt::<u8, u64>(sum);\n", "  requires n <= 10_u8;\n", "  let sum = 10_u8 - n;\n  let spot = cvt::<u8, u64>(sum);\n"),
         ("plain", "  define at = cvt::<u8, u64>(n);\n", "", "  let spot = cvt::<u8, u64>(n);\n"),
