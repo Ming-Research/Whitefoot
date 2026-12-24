@@ -120,10 +120,10 @@ pub(crate) fn add_range_loop(construct: &str, clause: &str) -> String {
 }
 
 /// An unproved range clause whose range ends at a length a join gives no
-/// bound for, where the lengths `stated` hold and give the clause.
-pub(crate) fn state_joined_length(stated: &[String], construct: &str, clause: &str) -> String {
-    let stated = stated.iter().map(|relation| format!("`{relation}`")).collect::<Vec<_>>().join(" and ");
-    format!("state {stated} in a local `invariant` before `{construct}`, which gives `{clause}` its range")
+/// bound for, where the relation `stated` gives that length and with it the
+/// clause.
+pub(crate) fn state_joined_length(stated: &str, construct: &str, clause: &str) -> String {
+    format!("state `{stated}` in a local `invariant` before `{construct}`, which gives `{clause}` its range")
 }
 
 /// A goal over a ceiling of the derivation [DER-2]: the computation that

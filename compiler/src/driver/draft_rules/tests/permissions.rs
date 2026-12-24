@@ -154,6 +154,20 @@ fn a_multiplied_step_over_two_iterations_keeps_their_rows_apart() {
     assert!(matches!(certified(&record).verdict, Verdict::Granted), "{}", report(&record));
 }
 
+/// The rows where only tests in the body bound the product.
+fn guarded_rows() -> String {
+    let guarded = with(
+        &with(ROWS, "  requires words <= 65536_u64;\n  requires count <= 4294967296_u64;\n", "  requires count <= bits^.len;\n"),
+        "  let total = words * count;\n  if bits^.len == total {\n  } else {\n    return unit;\n  }\n",
+        "",
+    );
+    with(
+        &guarded,
+        "    let start = words * i;\n    let end = start + words;\n    invariant within: end <= total {\n      use words times (i + 1_u64 <= count);\n    }\n    fill(out: &bits^[start..end], value: i);\n",
+        "    if words <= 1000_u64 {\n      if i <= 1000_u64 {\n        let start = words * i;\n        let end = start + words;\n        if end <= bits^.len {\n          fill(out: &bits^[start..end], value: i);\n        }\n      }\n    }\n",
+    )
+}
+
 /// [PAR-3, PRF-1] a step that says less, that folds to no product of the body,
 /// or that names the iterations in the other order proves nothing. A product
 /// whose domain a branch of the body gives is no product where the body
@@ -162,16 +176,7 @@ fn a_multiplied_step_over_two_iterations_keeps_their_rows_apart() {
 fn a_multiplied_step_that_does_not_give_the_rows_leaves_the_certificate_rejected() {
     let step = "use words times (a + 1_u64 <= b);";
     let without = with(ROWS, &format!("      {step}\n"), "");
-    let guarded = with(
-        &with(ROWS, "  requires words <= 65536_u64;\n  requires count <= 4294967296_u64;\n", "  requires count <= bits^.len;\n"),
-        "  let total = words * count;\n  if bits^.len == total {\n  } else {\n    return unit;\n  }\n",
-        "",
-    );
-    let guarded = with(
-        &guarded,
-        "    let start = words * i;\n    let end = start + words;\n    invariant within: end <= total {\n      use words times (i + 1_u64 <= count);\n    }\n    fill(out: &bits^[start..end], value: i);\n",
-        "    if words <= 1000_u64 {\n      if i <= 1000_u64 {\n        let start = words * i;\n        let end = start + words;\n        if end <= bits^.len {\n          fill(out: &bits^[start..end], value: i);\n        }\n      }\n    }\n",
-    );
+    let guarded = guarded_rows();
     for source in [
         with(ROWS, step, "use count times (a + 1_u64 <= b);"),
         with(ROWS, step, "use words times (a + 2_u64 <= b);"),
@@ -185,6 +190,32 @@ fn a_multiplied_step_that_does_not_give_the_rows_leaves_the_certificate_rejected
         assert!(matches!(counted.apart, Some(Apart::Rejects { .. } | Apart::Rejected(_))), "{source}\n{}", report(&record));
         assert!(!matches!(counted.verdict, Verdict::Granted), "{source}\n{}", report(&record));
     }
+}
+
+/// [PRF-1, DIAG-5] a product with one of a certificate's names is one the body
+/// forms, which no `let` before the loop can: the repair asks for it there,
+/// with its operands bounded before the loop. Carried out, the certificate
+/// holds: [`many_products`] with one step is [`guarded_rows`] with the bounds
+/// required of the caller in place of the tests.
+#[test]
+fn a_product_of_an_iteration_that_folds_to_nothing_is_repaired_in_the_body() {
+    let unformed = with(ROWS, "use words times (a + 1_u64 <= b);", "use count times (a + 1_u64 <= b);");
+    for (source, multiplicity) in [(unformed, "count"), (guarded_rows(), "words")] {
+        let record = judged(&source, "probe");
+        let Some(Apart::Rejected(rejection)) = &certified(&record).apart else {
+            panic!("the step's product folds to nothing: {}", report(&record));
+        };
+        let words = rejection.repair().iter().map(|alternative| alternative.words()).collect::<Vec<_>>();
+        assert_eq!(
+            words,
+            [format!(
+                "compute the product of `{multiplicity}` with the loop's binder in a `let` of the loop's body, with both bounded before the loop or in its header so that the product is proved within its type where the body begins"
+            )]
+        );
+        assert!(rejection.payload().contains("in the loop's body with its domain derived where the body begins"), "{}", rejection.payload());
+    }
+    let record = judged(&many_products(1), "probe");
+    assert_eq!(certified(&record).apart, Some(Apart::Holds), "{}", report(&record));
 }
 
 /// A loop that fills its row of `bits` beside `steps` multiplications by

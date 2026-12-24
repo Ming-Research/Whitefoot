@@ -499,8 +499,8 @@ fn range_routes(
 
 /// The repair of an unproved range requirement of a call whose range ends at
 /// the length of an argument a join chose among ranges of one constant
-/// length: the relations that state that length before the call, where the
-/// derivation proves each and the requirement follows from them. The premises
+/// length: the one relation that states that length before the call, where
+/// the derivation proves it and the requirement follows from it. The premises
 /// of a range fact are compared by the theory step alone [DER-1], which reads
 /// a stated length and does not go through a join's arms for one.
 pub(crate) fn joined_lengths(
@@ -525,7 +525,7 @@ pub(crate) fn joined_lengths(
             ends.push(read);
         }
     }
-    let (mut texts, mut facts) = (Vec::new(), Vec::new());
+    let mut stated: Option<(String, Fact)> = None;
     for read in ends {
         let (Root::Parameter(position), [ReadStep::Referent, ReadStep::Measure(CheckedMeasure::Length)]) =
             (&read.root, read.steps.as_slice())
@@ -554,17 +554,23 @@ pub(crate) fn joined_lengths(
         if derivation.judge(state, point, &stated)?.is_none_or(|judged| judged.outcome != Outcome::Proved) {
             continue;
         }
-        texts.push(format!("{argument}^.len == {}", literal(Some(IntegerType::U64), &length)));
-        facts.push(Fact::Relation(relation));
+        let text = format!("{argument}^.len == {}", literal(Some(IntegerType::U64), &length));
+        match &stated {
+            // One slice passed for two parameters has one length to state.
+            Some((earlier, _)) if *earlier == text => {}
+            // An invariant states one relation, and two lengths take two.
+            Some(_) => return Ok(None),
+            None => stated = Some((text, Fact::Relation(relation))),
+        }
     }
-    if texts.is_empty() {
+    let Some((text, fact)) = stated else {
         return Ok(None);
-    }
+    };
     let mut goal = formed.goal.clone();
-    goal.assuming.extend(facts);
+    goal.assuming.push(fact);
     let serves = derivation.judge(state, point, &goal)?.is_some_and(|judged| judged.outcome == Outcome::Proved);
     let requirement = range_text::at_call(&contract.spelling, &contract.names, &passed).0;
-    Ok(serves.then(|| words::state_joined_length(&texts, &written, &requirement)))
+    Ok(serves.then(|| words::state_joined_length(&text, &written, &requirement)))
 }
 
 /// Whether `name` is a parameter whose value, a reference's referent, is at

@@ -543,12 +543,16 @@ pub(crate) fn judge_owed(
                 // to nothing, and no binding can give one.
                 let folded = match &step.bound {
                     Some(bound) => fold(state, derivation, point, bound, factor)?,
-                    None => Folded::Unfolded { term: 1 },
+                    None => Folded::Unfolded { term: 1, iteration: false },
                 };
                 match folded {
                     Folded::Relation(relation) => Fact::Relation(relation),
-                    Folded::Unfolded { term } => {
-                        let repair = if step.bound.is_some() {
+                    Folded::Unfolded { term, iteration } => {
+                        let repair = if iteration {
+                            Alternative::BindBodyProduct {
+                                multiplicity: multiplicity.clone(),
+                            }
+                        } else if step.bound.is_some() {
                             Alternative::BindProduct {
                                 multiplicity: multiplicity.clone(),
                                 term,
@@ -562,7 +566,7 @@ pub(crate) fn judge_owed(
                         return Ok(rejected(Prf1 {
                             node: written.node.clone(),
                             step: Some(written.spelling.clone()),
-                            condition: Condition::Fold { term },
+                            condition: Condition::Fold { term, iteration },
                             derivation: None,
                             repair: vec![repair],
                         }));
@@ -925,8 +929,9 @@ enum Folded {
     /// application of the exact multiplication.
     Relation(Relation<ValueId>),
     /// The product with the term numbered `term` (from 1) of e folds to no
-    /// application.
-    Unfolded { term: usize },
+    /// application. With `iteration` the term is the binder of one of the two
+    /// iterations a separation certificate is judged over.
+    Unfolded { term: usize, iteration: bool },
     Unsupported(String),
 }
 
@@ -935,7 +940,9 @@ enum Folded {
 /// any division by a common divisor, and each product of n with a value w
 /// of e is the result of an exact multiplication of n and w, in either
 /// order, applied on every path to the step [STATE-3] where its domain is
-/// derived [OP-17].
+/// derived [OP-17]; for w one of a separation certificate's two names, it is
+/// the result, at that name's iteration, of one of n and the binder in the
+/// loop's body, whose domain is derived where the body begins.
 fn fold(
     state: &mut State<'_>,
     derivation: &mut dyn Deriving,
@@ -975,7 +982,12 @@ fn fold(
         };
         match found {
             Product::Result(result) => sum.add_term(result, coefficient),
-            Product::Missing => return Ok(Folded::Unfolded { term: term + 1 }),
+            Product::Missing => {
+                return Ok(Folded::Unfolded {
+                    term: term + 1,
+                    iteration: copy.is_some(),
+                });
+            }
             Product::Two => {
                 return Ok(Folded::Unsupported(
                     "two applications of the exact multiplication on every path to the step, one in each order, give two values, and PRF-1 does not say which the product folds to".to_owned(),
@@ -989,12 +1001,11 @@ fn fold(
 /// What a product of the multiplicity and a value folds to.
 enum Product {
     /// The one result of the exact multiplication applied on every path to
-    /// the step.
+    /// the step, or in the loop's body where the value is its binder.
     Result(ValueId),
-    /// No application on every path to the step.
+    /// No such application whose domain is derived.
     Missing,
-    /// Two results, `n * w` and `w * n`, each applied on every path to the
-    /// step: the state holds them apart [STATE-3].
+    /// Two results, `n * w` and `w * n`, each of such applications: the state holds them apart [STATE-3].
     Two,
 }
 
@@ -1003,6 +1014,9 @@ enum Product {
 /// one. Applications are grouped by their result, which their operands'
 /// order selects [STATE-3], and each group covers the paths or not on its
 /// own; an application that lies on no path to the point covers nothing.
+/// With `within`, `value` is that loop's binder: the applications are those
+/// of its body, on whatever path, each with its domain derived where the body
+/// begins, so that the product is a value of its type in every iteration.
 fn product(
     state: &mut State<'_>,
     derivation: &mut dyn Deriving,
@@ -1058,7 +1072,8 @@ fn product(
                 };
                 at = Point { block: body, index: 0 };
             }
-            // [OP-17] the row's domain, derived at the application.
+            // [OP-17] the row's domain, derived at the application, or where
+            // the body begins [PRF-1].
             let domain = match state.type_of(operands[0]) {
                 Some(ty @ CheckedType::Integer(_)) => {
                     integer_domain(IrIntegerOperation::MultiplyExact, ty, &operands)
@@ -1079,8 +1094,6 @@ fn product(
     let mut covering = Vec::new();
     for (result, points) in &applied {
         let covered = match within {
-            // Its domain is derived where the body begins, so the product
-            // is a value of its type in every iteration.
             Some(_) => !points.is_empty(),
             None => covers(state, points, point),
         };

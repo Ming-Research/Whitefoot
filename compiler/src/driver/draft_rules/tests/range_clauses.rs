@@ -391,6 +391,47 @@ fn relay(cells: &Array<u64, 4>, limit: u64) -> result: unit writes(cells) {
     assert!(field(&text, "mechanical_fix").contains("add an invariant"), "{text}");
 }
 
+/// [STATE-4, DIAG-5] The repair that states the length of a slice a join chose
+/// is offered where one relation is enough: one slice passed for two
+/// parameters has one length, and two slices have two, which no one
+/// invariant states.
+#[test]
+fn a_joined_length_is_stated_only_where_one_relation_is_enough() {
+    let program = |stated: &str, call: &str| {
+        format!(
+            "fn need(a: &[u64], b: &[u64]) -> result: unit pure contract {{
+  requires forall near(i in 0_u64..a^.len, j in 0_u64..b^.len): a^[i] < b^[j] + 4_u64;
+}} {{
+  return unit;
+}}
+
+fn relay(v: &[u64], given: Bool) -> result: unit pure contract {{
+  requires v^.len == 4_u64;
+  requires forall low(k in 0_u64..4_u64): v^[k] < 4_u64;
+}} {{
+  let part = &v^[0_u64..2_u64];
+  let other = &v^[2_u64..4_u64];
+  if given {{
+    set part = &v^[2_u64..4_u64];
+    set other = &v^[0_u64..2_u64];
+  }}
+{stated}  {call};
+  return unit;
+}}
+"
+        )
+    };
+    let text = refused(&program("", "need(a: part, b: part)"));
+    let fix = field(&text, "mechanical_fix");
+    assert!(fix.starts_with("state `part^.len == 2_u64` in a local `invariant` before `need(a: part, b: part)`"), "{text}");
+    let applied = program("  invariant two: part^.len == 2_u64;\n", "need(a: part, b: part)");
+    if let Err(failure) = judge(&format!("{applied}{MAIN}"), RuleSet::Draft) {
+        panic!("the repair carried out is accepted: {failure}");
+    }
+    let text = refused(&program("", "need(a: part, b: other)"));
+    assert!(!field(&text, "mechanical_fix").contains("in a local `invariant`"), "{text}");
+}
+
 /// [STATE-5, OWN-7, REF-4] At a loop's header each subscript the loop writes
 /// at stands for any offset. The ends of a slice formed before the loop are
 /// no subscripts and are the same captured values in the loop, so a write of
