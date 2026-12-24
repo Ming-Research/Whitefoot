@@ -339,6 +339,120 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 "#],
     },
+    // The state that owes the invariant is the second target's.
+    RepairPair {
+        name: "draft-atomic-block-breaks-its-second-targets-state.wf",
+        rejected: br#"struct Ordered {
+  low: u64;
+  high: u64;
+  invariant ordered(pair): pair.low < pair.high;
+}
+
+fn update(state: Shared<Ordered>, near: std::time::CancelWatch) -> stopped: Bool pure waits {
+  let near_state = std::time::cancel_state(watch: &near);
+  let stopped = False();
+  atomic stop = &near_state, a = &state {
+    set stopped = stop^.fired;
+    let top = a^.high;
+    set a^.low = top;
+  }
+  return stopped;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: TypeInvariant\n",
+            "\n  mechanical_fix: change what the block writes to the state it holds, so that `a^.low < a^.high` holds again before the block ends, or change the invariant\n",
+        ],
+        repaired: &[br#"struct Ordered {
+  low: u64;
+  high: u64;
+  invariant ordered(pair): pair.low < pair.high;
+}
+
+fn update(state: Shared<Ordered>, near: std::time::CancelWatch) -> stopped: Bool pure waits {
+  let near_state = std::time::cancel_state(watch: &near);
+  let stopped = False();
+  atomic stop = &near_state, a = &state {
+    set stopped = stop^.fired;
+    let top = a^.high;
+    set a^.low = top;
+    set a^.low = 0_u64;
+    set a^.high = 1_u64;
+  }
+  return stopped;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // The same, its binding rebound.
+    RepairPair {
+        name: "draft-atomic-block-breaks-its-second-targets-state-and-rebinds.wf",
+        rejected: br#"struct Ordered {
+  low: u64;
+  high: u64;
+  invariant ordered(pair): pair.low < pair.high;
+}
+
+fn update(state: Shared<Ordered>, near: std::time::CancelWatch) -> stopped: Bool pure waits {
+  let near_state = std::time::cancel_state(watch: &near);
+  let fresh = Ordered(low: 0_u64, high: 1_u64);
+  let stopped = False();
+  atomic stop = &near_state, a = &state {
+    set stopped = stop^.fired;
+    let top = a^.high;
+    set a^.low = top;
+    set a = &fresh;
+    set a^.low = 0_u64;
+  }
+  return stopped;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: TypeInvariant\n",
+            "\n  mechanical_fix: change what the block writes to the state it holds, so that `a^.low < a^.high` holds again before the block ends, and before the block rebinds that name, since a later write through it does not reach the state, or change the invariant\n",
+        ],
+        repaired: &[br#"struct Ordered {
+  low: u64;
+  high: u64;
+  invariant ordered(pair): pair.low < pair.high;
+}
+
+fn update(state: Shared<Ordered>, near: std::time::CancelWatch) -> stopped: Bool pure waits {
+  let near_state = std::time::cancel_state(watch: &near);
+  let fresh = Ordered(low: 0_u64, high: 1_u64);
+  let stopped = False();
+  atomic stop = &near_state, a = &state {
+    set stopped = stop^.fired;
+    let top = a^.high;
+    set a^.low = top;
+    set a^.low = 0_u64;
+    set a^.high = 1_u64;
+    set a = &fresh;
+    set a^.low = 0_u64;
+  }
+  return stopped;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     RepairPair {
         name: "draft-concurrent-map-constructed.wf",
         rejected: br#"fn make() -> result: ConcurrentHashMap<u8> pure {
