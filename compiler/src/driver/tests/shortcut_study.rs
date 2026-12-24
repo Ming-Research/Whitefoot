@@ -772,8 +772,6 @@ fn judged_records(source: &str) -> Vec<StateRecord> {
             kinds: function.obligations.iter().map(|record| obligations::kind(function, record)).collect(),
             sources,
             locals: Vec::new(),
-            conditions: Ok(Vec::new()),
-            elsewhere: false,
         });
         visited.lock().unwrap_or_else(PoisonError::into_inner).push(StateRecord {
             function: function.name.clone(),

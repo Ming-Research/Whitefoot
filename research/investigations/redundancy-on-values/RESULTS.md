@@ -151,7 +151,9 @@ checker disagrees with:
     after the second `place_back`, from the fact `1_u64 == ‹a computed value›`.
   - The program's run exits 0, so the test is false there, and deleting it as
     decided would make the program exit 3.
-  - Cause, a guess the run does not confirm: the state reads `captured^.len`
+  - Cause: the state took `pages.len` for the window's length
+    ([FORMAL-SOURCES.md](FORMAL-SOURCES.md)). The guess written here before:
+    the state reads `captured^.len`
     as the page's current length. The draft keeps a page reference's captured
     extent [REF-4, the draft's place comparison]. So the edge fact
     `captured^.len == 1` becomes a fact about the page after the call.
@@ -369,3 +371,6 @@ disagreements above stand, and so do the not-posed counts. The rerun is the
 same corpus test with `WHITEFOOT_REDUNDANCY_RECORD` set. It should include
 both `op4` cases of the previous section once the state reads a reference's
 length as [REF-4] states.
+
+The rerun of the conditions on the formal sources is in
+[FORMAL-SOURCES.md](FORMAL-SOURCES.md).
