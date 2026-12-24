@@ -1332,7 +1332,7 @@ theorem below_there {s : Store} {z : Place} {l : Path} {w : Owned} (there : s.pl
     (value : s.get? (z.below l) = some (.owned w)) : s.placeExists (z.below l) = true := by
   unfold Store.placeExists at there
   simp only [Bool.and_eq_true] at there
-  exact (rel_placeExists_of_root there.1.1 value).1
+  exact (rel_placeExists_of_root (p := z.below l) there.1.1 value).1
 
 /-- A value of the word's type has no parts: a store that has a value of the
 same head there has the same one. -/

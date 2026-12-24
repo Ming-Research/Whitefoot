@@ -149,8 +149,8 @@ theorem word_there (law : LawfulCells tc) {q : Place} {S : Ty} {ws : Path} (good
     (base : RowEdit.addressTy tc s rt q = some S) (word : wordPath tc S ws = true) :
     s.placeExists (q.below ws) = true ∧ s.holds (q.below ws) = true := by
   obtain ⟨pq, fit⟩ := good.part S base
-  obtain ⟨w, value, _⟩ := word_value law word fit (by simp [exemptUnder])
-  exact ⟨below_there pq value, by simp [Store.holds, value]⟩
+  obtain ⟨w, value, _⟩ := RowHeldFit.word_value law word fit (by simp [exemptUnder])
+  exact ⟨RowHeldFit.below_there pq value, by simp [Store.holds, value]⟩
 
 omit [DecidableEq Ty] in
 /-- A place whose root has a type is there: it exists, holds a value and fits

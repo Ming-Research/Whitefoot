@@ -33,7 +33,10 @@ theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
   obtain ⟨_, _, _, slot, _⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
   rw [k.takeStore, k.takeRefs] at slot
   unfold RowEdit.fresh at slot
-  rw [resolve_final_step _ _ _ _ _ p (.part k.windowTy .last) (by simp), hz, Option.bind_some] at slot
+  rw [resolve_final_step _ _ _ _ _ p (.part k.windowTy .last) (by simp)] at slot
+  obtain ⟨z, hz', slot⟩ := Option.bind_eq_some_iff.mp slot
+  have same : Sel.one k.window = z := Option.some.inj (hz.symm.trans hz')
+  subst z
   simp only [RowEdit.freshStep] at slot
   split at slot
   · rename_i fits
@@ -397,7 +400,8 @@ theorem shorten_storage (k : d.toRowRun.TakeAccesses pre p dest s prior) :
   simp only [RowEdit.editTyped, write, Bool.false_eq_true, ↓reduceIte, last, Bool.and_eq_true] at typed
   have base := typed.2
   rw [k.shortenPlace] at base
-  exact Option.isSome_iff_exists.mp (by simpa [Place.below] using base)
+  simp only [Place.below, List.dropLast_concat] at base
+  exact Option.isSome_iff_exists.mp base
 
 theorem rowPopShares : RowPopShares := by
   intro C P Ty _ _ d pre e s prior G x sa h w

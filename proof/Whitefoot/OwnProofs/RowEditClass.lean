@@ -184,7 +184,7 @@ theorem typed_address {c : Ctx Ty} {now : Store} {rt : Root → Option Ty} {a : 
   split at typed
   · rename_i i heq
     simp only [Bool.and_eq_true, beq_iff_eq] at typed
-    exact absurd heq (nm typed.1 i)
+    exact absurd heq (nm typed.1.1 i)
   · cases hp : c.body.placeTy c.tc p with
     | none => simp [hp] at typed
     | some t => exact ⟨t, rfl, by simpa [hp] using typed⟩

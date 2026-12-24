@@ -1714,7 +1714,8 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
         rw [place] at base
         obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp base
         have ht : RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = some t := by
-          simpa [Place.below] using ht
+          simp only [Place.below, List.dropLast_concat] at ht
+          exact ht
         refine .inr (.inr ⟨q, t, by simpa using kw, place, ht, ?_⟩)
         rintro step ⟨slot, n, hi, hc⟩
         have reads : q.below [Layout.len] ∈

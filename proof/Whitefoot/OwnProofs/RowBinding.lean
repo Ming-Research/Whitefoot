@@ -540,7 +540,7 @@ theorem selection_type_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.
 theorem placed_type_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (z : Sel) (want : Ty) : RowEdit.selectionPlaced tc u rt want z = RowEdit.selectionPlaced tc s rt want z :=
   selectionPlaced_congr (fun z => selection_type_eq same z want)
-    fun q _ => wordPos_congr fun z _ => address_eq same z
+    fun _ _ => wordPos_congr fun z _ => address_eq same z
 
 private theorem slot_declared {step : StepR Ty} {q : Place} {t : Ty} (kind : step.baseTy? = some t)
     (typed : RowEdit.slotBase tc s rt (.one q) step = true) : (rt q.root).isSome = true := by

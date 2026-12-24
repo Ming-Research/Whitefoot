@@ -696,7 +696,7 @@ theorem key_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = no
   rcases keys z mem valid v root y hy with entry | ⟨dep, _, _, val, _, reads⟩
   · exact h.entry_key_kept entry passed foot
   · obtain ⟨t, typed, key⟩ := RowKeyEdits.reads_typed (KeySets.reads_iff.mp reads)
-    refine ⟨out, .inr ⟨.inr (.inr ⟨y, t, rfl, typed, key⟩), fun p entry _ x cover lt hit => ?_⟩⟩
+    refine ⟨out, .inr ⟨.inr (.inr (.inl ⟨y, t, rfl, typed, key⟩)), fun p entry _ x cover lt hit => ?_⟩⟩
     have top := ov_covers_trans hit (above_slots cover lt)
     rcases h.structural p entry with ⟨o, ho, over⟩ | off
     · have no := (h.protects mem valid root ho).2.2 y hy
