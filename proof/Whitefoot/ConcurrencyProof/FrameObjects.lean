@@ -1007,7 +1007,10 @@ theorem activation_alike {act : ActId} (h : SameAct m n act) (um : (m.store.root
     (un : (n.store.roots.map (·.1)).Nodup) (q : Held → Bool) :
     (m.store.activation act).any q = (n.store.activation act).any q := by
   have all : ∀ t : Store, t.activation act = t.held act [] := fun t => by
-    simp [Store.activation, Store.held]
+    unfold Store.activation Store.held
+    refine congrArg (fun g => t.roots.filterMap g) (funext fun x => ?_)
+    obtain ⟨r, v⟩ := x
+    cases r <;> simp
   rw [all, all]
   exact heldAlike h um un [] q
 
