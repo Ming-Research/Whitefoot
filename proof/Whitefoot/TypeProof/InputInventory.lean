@@ -290,4 +290,47 @@ theorem type8Faults_eq {t : Ty} (h : Known key t) (position : Option String) (si
     type8Faults ia position site t = type8Faults ib position site t := by
   simp only [type8Faults, type8Fault_eq A h, argumentForms_eq A h]
 
+/-! ## Operation rows -/
+
+omit A in
+theorem findSome?_congr' {α : Type _} {β : Type _} {l : List α} {f g : α → Option β} (h : ∀ x ∈ l, f x = g x) :
+    l.findSome? f = l.findSome? g := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.findSome?_cons, h x List.mem_cons_self,
+      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
+
+/-- A row's Operand types cell admits known operand types alike. Only the
+equality row reads the inventory, at the operands' type. -/
+theorem rowAdmits_eq (ctx : List Bound) (op : Op) (ts us : List Ty) (known : ∀ u ∈ us, Known key u) :
+    ∀ row ∈ scalarRows, row.admits ia ctx op ts us = row.admits ib ctx op ts us := by
+  have equality : rowEq.admits ia ctx op ts us = rowEq.admits ib ctx op ts us :=
+    match us, known with
+    | [], _ => rfl
+    | [_], _ => rfl
+    | [t, u], known => by
+      show (if selfArg ts t && decideEq ia ctx t && t == u then some Ty.bool else none) =
+        (if selfArg ts t && decideEq ib ctx t && t == u then some Ty.bool else none)
+      rw [decideEq_eq A (known t List.mem_cons_self)]
+    | _ :: _ :: _ :: _, _ => rfl
+  simp only [scalarRows, List.forall_mem_cons]
+  -- The equality row is the 38th in table order.
+  iterate 37 refine ⟨rfl, ?_⟩
+  refine ⟨equality, ?_⟩
+  repeat refine ⟨rfl, ?_⟩
+  exact fun _ h => nomatch h
+
+/-- An operation's row and its result agree at known operand types. -/
+theorem opRowType_eq (ctx : List Bound) (op : String) (ts us : List Ty) (known : ∀ u ∈ us, Known key u) :
+    opRowType ia ctx op ts us = opRowType ib ctx op ts us := by
+  unfold opRowType
+  split
+  · rename_i o _
+    refine congrArg (Option.map Prod.snd) ?_
+    unfold Op.select?
+    refine findSome?_congr' fun row mem => ?_
+    rw [rowAdmits_eq A ctx o ts us known row (List.mem_filter.mp mem).1]
+  · rfl
+
 end Kernel.L3.InputInventory

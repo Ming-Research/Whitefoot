@@ -219,7 +219,8 @@ structure Reads (key : DeclId → Prop) (a b : NameScope) (ia ib : Inventory) : 
     ∀ x ∈ s.results, KnownMT key (paramMT b x)
   preludeKnown : ∀ n f, Prelude.function? n = some f →
     ∀ x ∈ f.header.results, KnownMT key (paramMT (preludeScope n f.header) x)
-  ops : ∀ op ts us t, b.l3.readResult op ts us = some t → (∀ u ∈ ts ++ us, Known key u) →
+  ops : ∀ ctx op ts us, (∀ u ∈ us, Known key u) → opRowType ia ctx op ts us = opRowType ib ctx op ts us
+  opsKnown : ∀ ctx op ts us t, opRowType ib ctx op ts us = some t → (∀ u ∈ ts ++ us, Known key u) →
     Known key t
   calls : ∀ j c, (j, c) ∈ b.d.writtenCalls → CallReads key a b (some j) c
   destrs : ∀ i s, (i, s) ∈ indexed b.d.stmts → ∀ q bare bs rest src moved,
@@ -1005,7 +1006,11 @@ theorem callEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
   | some target =>
     cases target with
     | construct id v => simp only [constructEq R L C atoms ok]
-    | op name => simp only [checkOperandsEq R L atoms, C.targs, C.targsKinds, operandsEq R L atoms, lift_sc, R.l3]
+    | op name =>
+      simp only [checkOperandsEq R L atoms, C.targs, C.targsKinds, operandsEq R L atoms, lift_sc, lift_inv, lift_bounds]
+      cases ops : operandTypes cx pt c with
+      | none => rfl
+      | some us => simp only [R.ops cx.bounds name _ us (operandKnown R L atoms ops)]
     | member r iface name =>
       simp only [memberEq R ok, lift_sc, R.d, checkArgsEq R L atoms, checkOperandsEq R L atoms]
     | formal g => simp only [lift_sc, R.d, formalEq R ok, checkArgsEq R L atoms]
@@ -1058,11 +1063,11 @@ theorem callKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loca
           simp only
           refine returnsPure ?_
           change WhenSome (Results key)
-            ((cx.sc.l3.readResult name targs us).map fun u => [MT.owned u])
-          cases get : cx.sc.l3.readResult name targs us with
+            ((opRowType cx.inv cx.bounds name targs us).map fun u => [MT.owned u])
+          cases get : opRowType cx.inv cx.bounds name targs us with
           | none => exact True.intro
           | some t =>
-            refine resultOne (R.ops _ _ _ _ get ?_)
+            refine resultOne (R.opsKnown _ _ _ _ _ get ?_)
             intro u hu
             rcases List.mem_append.mp hu with ty | val
             · exact C.targsKnown xs read u (opTypes written u ty)
@@ -1139,7 +1144,14 @@ theorem exprEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     split
     · rename_i u w
       have ku : Known key u := kx
-      simp only [lift_inv, lift_bounds, lift_sc, R.l3, InputInventory.eqVerdict_eq A ku]
+      have kw : Known key w := ky
+      have row := R.ops cx.bounds op [] [u, w] (by
+        intro z hz
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
+        rcases hz with rfl | rfl
+        · exact ku
+        · exact kw)
+      simp only [lift_inv, lift_bounds, InputInventory.eqVerdict_eq A ku, row]
     · rfl
   | call c => simp only [exprTy, callEq R L (E.calls c rfl) E.args]
 
@@ -1166,10 +1178,10 @@ theorem exprKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loca
       split
       · exact returnsAfter fun _ => returnsPure True.intro
       · refine returnsPure ?_
-        cases get : cx.sc.l3.readResult op [] [u, w] with
+        cases get : opRowType cx.inv cx.bounds op [] [u, w] with
         | none => exact True.intro
         | some t =>
-          refine R.ops op [] [u, w] t get ?_
+          refine R.opsKnown _ op [] [u, w] t get ?_
           intro z hz
           simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hz
           rcases hz with rfl | rfl
@@ -1604,6 +1616,100 @@ theorem AtomSrc.expr {b : NameScope} {x : AtomW} (h : AtomSrc b.d pt x) : ExprSr
     exact h
   calls _ h := nomatch h
 
+theorem referentKnown {m : MT} {t : Ty} (h : KnownMT key m) (get : m.referent? = some t) : Known key t := by
+  rcases m with u | (u | ⟨p, u⟩) | r
+  · obtain rfl : u = t := Option.some.inj get
+    exact h
+  · obtain rfl : u = t := Option.some.inj get
+    exact h
+  · obtain rfl : Ty.run p u = t := Option.some.inj get
+    exact known_run.mpr h
+  · cases get
+
+/-- A row's reference operands are judged alike at known arguments and
+operands: every type the judgment asks the row about is known. -/
+theorem rowOperandFaults_eq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (ctx : List Bound)
+    (op : String) (targs : List Ty)
+    (xs : List (AtomW × Option MT)) (known : ∀ x ∈ xs, WhenSome (KnownMT key) x.2) :
+    rowOperandFaults ia ctx op targs xs = rowOperandFaults ib ctx op targs xs := by
+  unfold rowOperandFaults
+  cases read : xs.mapM fun x => x.2.bind MT.referent? with
+  | none => rfl
+  | some ts =>
+    have operands : ∀ t ∈ ts, Known key t := by
+      intro t ht
+      obtain ⟨x, hx, e⟩ := mapM_mem read t ht
+      obtain ⟨m, hm, get⟩ := Option.bind_eq_some_iff.mp e
+      have k : WhenSome (KnownMT key) x.2 := known x hx
+      rw [hm] at k
+      exact referentKnown k get
+    have bool : Known key Ty.bool := InputInventory.known_bool R.inv
+    have table : ∀ t ∈ ts ++ NumTy.all.map NumTy.ty ++ [Ty.bool], Known key t := by
+      intro t ht
+      rcases List.mem_append.mp ht with ht | ht
+      · rcases List.mem_append.mp ht with ht | ht
+        · exact operands t ht
+        · obtain ⟨n, _, rfl⟩ := List.mem_map.mp ht
+          cases n <;> exact ModuleTables.known_leaf rfl
+      · rw [List.mem_singleton.mp ht]
+        exact bool
+    have asked (i : Nat) (u : Ty) (hu : Known key u) : ∀ us ∈ (indexed ts).foldr (fun (j, t) rest =>
+        (if j == i then [u] else if j == 0 then [t] else ts ++ NumTy.all.map NumTy.ty ++ [Ty.bool]).flatMap
+          fun x => rest.map (x :: ·)) [[]], ∀ t ∈ us, Known key t := by
+      have within : ∀ x ∈ indexed ts, Known key x.2 := fun x hx => operands x.2 (List.of_mem_zip hx).2
+      generalize indexed ts = rows at within
+      induction rows with
+      | nil =>
+        intro us hus t ht
+        rw [List.mem_singleton.mp hus] at ht
+        cases ht
+      | cons row rows ih =>
+        intro us hus t ht
+        obtain ⟨x, hx, hus⟩ := List.mem_flatMap.mp hus
+        obtain ⟨rest, hrest, rfl⟩ := List.mem_map.mp hus
+        rcases List.mem_cons.mp ht with rfl | ht
+        · split at hx
+          · rw [List.mem_singleton.mp hx]
+            exact hu
+          · split at hx
+            · rw [List.mem_singleton.mp hx]
+              exact within row List.mem_cons_self
+            · exact table _ hx
+        · exact ih (fun y hy => within y (List.mem_cons_of_mem _ hy)) rest hrest t ht
+    have takes (i : Nat) (u : Ty) (hu : Known key u) :
+        (((indexed ts).foldr (fun (j, t) rest =>
+          (if j == i then [u] else if j == 0 then [t] else ts ++ NumTy.all.map NumTy.ty ++ [Ty.bool]).flatMap
+            fun x => rest.map (x :: ·)) [[]]).any fun us => (opRowType ia ctx op targs us).isSome) =
+        (((indexed ts).foldr (fun (j, t) rest =>
+          (if j == i then [u] else if j == 0 then [t] else ts ++ NumTy.all.map NumTy.ty ++ [Ty.bool]).flatMap
+            fun x => rest.map (x :: ·)) [[]]).any fun us => (opRowType ib ctx op targs us).isSome) := by
+      rw [Bool.eq_iff_iff, List.any_eq_true, List.any_eq_true]
+      constructor <;> rintro ⟨us, hus, h⟩ <;> refine ⟨us, hus, ?_⟩
+      · rw [← R.ops ctx op targs us (asked i u hu us hus)]
+        exact h
+      · rw [R.ops ctx op targs us (asked i u hu us hus)]
+        exact h
+    dsimp only
+    refine InputInventory.flatMap_congr' fun x hx => ?_
+    obtain ⟨i, at_, m⟩ := x
+    dsimp only
+    cases m with
+    | none => rfl
+    | some m =>
+      cases m with
+      | owned => rfl
+      | unread => rfl
+      | ref k =>
+        have first := InputInventory.find?_congr' fun u hu => takes i u (table u hu)
+        have mine : WhenSome (KnownMT key) (some (MT.ref k)) := known _ (List.of_mem_zip hx).2
+        dsimp only
+        rw [first]
+        cases k with
+        | one t =>
+          have hk : Known key t := mine
+          simp only [referenceFault, takes i t hk]
+        | run => rfl
+
 theorem operandFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) {e : ExprW}
     (E : ExprSrc key a cx.sc pt e) : operandFaults (lift a ia cx) pt e = operandFaults cx pt e := by
   cases e with
@@ -1611,12 +1717,26 @@ theorem operandFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key c
   | «infix» op l r site =>
     have hl := exprMTEq R L (AtomSrc.expr (E.atoms l List.mem_cons_self))
     have hr := exprMTEq R L (AtomSrc.expr (E.atoms r (List.mem_cons_of_mem _ List.mem_cons_self)))
-    simp only [operandFaults, hl, hr, lift_sc, R.l3]
+    simp only [operandFaults, hl, hr, lift_inv, lift_bounds]
+    refine rowOperandFaults_eq R _ _ _ _ ?_
+    intro x hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · exact exprMTKnown R L (AtomSrc.expr (E.atoms l List.mem_cons_self))
+    · exact exprMTKnown R L (AtomSrc.expr (E.atoms r (List.mem_cons_of_mem _ List.mem_cons_self)))
   | call c =>
     have args : (c.args.map fun x => (x.2, exprMT (lift a ia cx) pt (.atom x.2))) =
         c.args.map fun x => (x.2, exprMT cx pt (.atom x.2)) :=
       List.map_congr_left fun x hx => by rw [exprMTEq R L (AtomSrc.expr (E.args x hx))]
-    simp only [operandFaults, resolveEq R (E.calls c rfl), lift_sc, (E.calls c rfl).targs, R.l3, args]
+    simp only [operandFaults, resolveEq R (E.calls c rfl), lift_sc, lift_inv, lift_bounds, (E.calls c rfl).targs, args]
+    split
+    · split
+      · refine rowOperandFaults_eq R _ _ _ _ ?_
+        intro x hx
+        obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+        exact exprMTKnown R L (AtomSrc.expr (E.args y hy))
+      · rfl
+    · rfl
 
 theorem scrutineeFault_eq {ib : Inventory} (A : Agree key ia ib) {e : ExprW} {m : MT} (h : KnownMT key m) :
     scrutineeFault ia e m = scrutineeFault ib e m := by

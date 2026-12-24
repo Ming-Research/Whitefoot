@@ -7,6 +7,7 @@ import Whitefoot.TypeProof.ArgumentColumns
 import Whitefoot.TypeProof.ElaboratedShapes
 import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.SelectedCalls
+import Whitefoot.TypeProof.RootRows
 import Whitefoot.StatementsL3
 
 /-! # The types in a declaration's scope (piece 11, part 5) -/
@@ -86,6 +87,17 @@ theorem ArgumentType.bool (program : ProgramInventory inv) : ArgumentType inv ct
 
 theorem ArgumentType.run {b : Bool} : ArgumentType inv ctx nc (.run b t) ↔ ArgumentType inv ctx nc t :=
   and_congr applied_run scoped_run
+
+/-- The fixed heads of a template lie in every scope. -/
+theorem argumentBuilders : RootRows.Builders inv (ArgumentType inv ctx nc) (ConstScoped nc) := by
+  refine ⟨ArgumentType.unit, ?_, ?_, fun _ => True.intro,
+    fun _ _ _ _ arity tys cs => ArgumentType.named arity tys cs fun _ h => nomatch h⟩
+  · intro b s prim
+    simp [ArgumentType, Applied, Inventory.Applies, Scoped,
+      Ty.paramsIn, Ty.namedIn, Ty.withArgs, Ty.fnArgs, prim]
+  · intro b prim
+    simp [ArgumentType, Applied, Inventory.Applies, Scoped,
+      Ty.paramsIn, Ty.namedIn, Ty.withArgs, Ty.fnArgs, prim]
 
 theorem ArgumentType.element (h : ArgumentType inv ctx nc t) :
     ArgumentType inv ctx nc ((elementType inv t).getD .unit) := by
@@ -872,7 +884,7 @@ def CallFacts (P : Ty → Prop) (sc : NameScope) (inv : Inventory) (last : TCtx)
   | some (.op name) =>
     ∀ xs, (expandArgs sc pt c.site c.targs).1 = some xs →
       ∀ ts, operationTypes name xs = some ts → ∀ us, operandTypes last pt c = some us →
-      (∀ u ∈ us, P u) → ∀ t, sc.l3.opResult name ts us = some t → P t
+      (∀ u ∈ us, P u) → ∀ ctx t, opRowType inv ctx name ts us = some t → P t
   | some (.construct id _) => Constructed P sc inv pt c id
   | some (.prelude n) =>
     ∀ sig, sc.l3.prelSig n = some sig → ∀ xs φ, PreludeArgs P sc pt c n xs φ →
@@ -1114,16 +1126,14 @@ private theorem CallSource.factsOf (h : CallSource sc inv pt c)
     | formal | member => exact sig
 
 private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarations inv)
-    (rows : RowsInDomain sc.l3) :
+    (prelude : PreludeSignatureTypes) :
     CallFacts (domain sc inv) sc inv last pt c (resolved sc inv pt c) := by
   refine h.factsOf (fun name _ => ?_) (fun n _ => ?_)
-  · intro xs read ts written us _ vals t result
-    refine (rows inv decls.1).1 _ _ _ _ _ _ result ?_
-    intro u hu
-    exact (List.mem_append.mp hu).elim
-      (fun ht => (projection (φ := []) (fitsOf h.params read) (by simp)).types u (opTypes written u ht)) (vals u)
+  · intro xs read ts written us _ vals ctx t result
+    exact RootRows.operation argumentBuilders decls.1 result
+      (fun u ht => (projection (φ := []) (fitsOf h.params read) (by simp)).types u (opTypes written u ht)) vals
   · intro ps given xs φ args agree
-    have types := (rows inv decls.1).2 n ps given
+    have types := prelude inv decls.1 n ps given
     have results : ∀ x ∈ ps.results, modes (preludeScope n ps) inv (paramMT (preludeScope n ps) x) :=
       fun x hx => signatureMode types x (List.mem_append_right _ hx)
     rcases args with ⟨read, fns⟩ | ⟨⟨ms, us, has, ops, rfl⟩, rfl⟩
@@ -1288,12 +1298,12 @@ private theorem call (rules : Rules cx.inv P) (ext : Extends cx last)
         | some us =>
           simp only
           refine returnsPure ?_
-          change WhenSome (Results P) ((cx.sc.l3.readResult name targs us).map fun u => [MT.owned u])
-          cases get : cx.sc.l3.readResult name targs us with
+          change WhenSome (Results P) ((opRowType cx.inv cx.bounds name targs us).map fun u => [MT.owned u])
+          cases get : opRowType cx.inv cx.bounds name targs us with
           | none => exact True.intro
           | some t =>
             exact resultOne (sig xs read targs written us (ext.operands ops)
-              (operands rules locals atoms ops) t (L3Params.readResult_eq_some get).1)
+              (operands rules locals atoms ops) _ t get)
     | member r iface name =>
       refine returnsBind (member sig) fun result ok => ?_
       cases result with
@@ -1359,7 +1369,7 @@ structure ExprSource (P : Ty → Prop) (sc : NameScope) (inv : Inventory) (last 
   binary : ∀ op l r site, e = .infix op l r site → ∀ x y,
     ((atomTy last pt l).run {}).1 = some (.owned x) →
     ((atomTy last pt r).run {}).1 = some (.owned y) →
-    P x → P y → ∀ t, sc.l3.opResult op [] [x, y] = some t → P t
+    P x → P y → ∀ ctx t, opRowType inv ctx op [] [x, y] = some t → P t
 
 private theorem atLast {a : AtomW} (ext : Extends cx last)
     (valid : Returns (atomTy cx pt a) (WhenSome (Has P))) :
@@ -1400,11 +1410,10 @@ private theorem expression {e : ExprW} (rules : Rules cx.inv P) (ext : Extends c
       split
       · exact returnsAfter fun _ => returnsPure True.intro
       · refine returnsPure ?_
-        cases get : cx.sc.l3.readResult op [] [x,y] with
+        cases get : opRowType cx.inv cx.bounds op [] [x, y] with
         | none => exact True.intro
         | some t =>
-          exact source.binary _ _ _ _ rfl x y (left.2 x rfl) (right.2 y rfl) left.1 right.1 t
-            (L3Params.readResult_eq_some get).1
+          exact source.binary _ _ _ _ rfl x y (left.2 x rfl) (right.2 y rfl) left.1 right.1 _ t get
     · exact returnsPure True.intro
 
 private theorem binderList {xs : List String} (rules : Rules cx.inv P)
@@ -3345,8 +3354,7 @@ theorem constantRead {i stmt p m n d dst}
     exact List.mem_cons_self
 
 /-- Collect the same occurrences for both the open scope and an
-instantiated body. A successful entry supplies external results only
-at these particular positions in the final typing context. -/
+instantiated body, each read in the final typing context. -/
 theorem inputsOf
     (params : ∀ x ∈ sc.d.header.params ++ sc.d.header.results, Has P (paramMT sc x))
     (roots : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ p, WritesRoot stmt p →
@@ -3360,7 +3368,7 @@ theorem inputsOf
       ExprW.infix op l r site ∈ stmt.exprs → last.sc = sc ∧ last.inv = inv → ∀ x y,
       ((atomTy last (some i) l).run {}).1 = some (.owned x) →
       ((atomTy last (some i) r).run {}).1 = some (.owned y) →
-      P x → P y → ∀ t, sc.l3.opResult op [] [x, y] = some t → P t) :
+      P x → P y → ∀ ctx t, opRowType inv ctx op [] [x, y] = some t → P t) :
     Inputs P sc inv last := by
   refine ⟨params, ?_, ?_⟩
   · intro i stmt mem e he ctx
@@ -3394,7 +3402,7 @@ private theorem inputs (decls : Declarations inv)
       ((atomTy last (some i) l).run {}).1 = some (.owned x) →
       ((atomTy last (some i) r).run {}).1 = some (.owned y) →
       domain sc inv x → domain sc inv y →
-      ∀ t, sc.l3.opResult op [] [x, y] = some t → domain sc inv t) :
+      ∀ ctx t, opRowType inv ctx op [] [x, y] = some t → domain sc inv t) :
     Inputs (domain sc inv) sc inv last := by
   have roots (i : Nat) (stmt : StmtW) (mem : (i, stmt) ∈ indexed sc.d.stmts)
       (p : PlaceW) (use : WritesRoot stmt p) : Roots (domain sc inv) sc (some i) p := by
@@ -3407,12 +3415,12 @@ private theorem inputs (decls : Declarations inv)
   exact inputsOf reads.header roots (fun _ _ pos _ he _ _ _ ha => reads.suffix pos he ha) calls binary
 
 /-- The rows give the result of an infix operation. -/
-private theorem rowBinary (decls : Declarations inv) (rows : RowsInDomain sc.l3) {op : String} {x y t : Ty}
+private theorem rowBinary (decls : Declarations inv) {op : String} {x y t : Ty} {ctx : List Bound}
     (left : domain sc inv x) (right : domain sc inv y)
-    (get : sc.l3.opResult op [] [x, y] = some t) : domain sc inv t := by
-  refine (rows inv decls.1).1 _ _ op [] [x, y] t get ?_
+    (get : opRowType inv ctx op [] [x, y] = some t) : domain sc inv t := by
+  refine RootRows.operation argumentBuilders decls.1 get (by simp) ?_
   intro u hu
-  simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hu
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hu
   rcases hu with rfl | rfl
   · exact left
   · exact right
@@ -3594,7 +3602,7 @@ private theorem inputsAt (res : LookupExtendsResolve) (origin : RecordAt sc sc)
       ((atomTy last (some i) l).run {}).1 = some (.owned x) →
       ((atomTy last (some i) r).run {}).1 = some (.owned y) →
       domain sc inv x → domain sc inv y →
-      ∀ t, sc.l3.opResult op [] [x, y] = some t → domain sc inv t) :
+      ∀ ctx t, opRowType inv ctx op [] [x, y] = some t → domain sc inv t) :
     Inputs (domain sc inv) sc inv last := by
   subst inventory
   obtain ⟨_, v⟩ := origin.selected
@@ -3634,7 +3642,7 @@ theorem valuesOf (encoding : ArgumentEncoding) (unique : LookupUnique) (lr : Loo
       ((atomTy last (some i) l).run {}).1 = some (.owned x) →
       ((atomTy last (some i) r).run {}).1 = some (.owned y) →
       domain sc inv x → domain sc inv y →
-      ∀ t, sc.l3.opResult op [] [x, y] = some t → domain sc inv t) →
+      ∀ ctx t, opRowType inv ctx op [] [x, y] = some t → domain sc inv t) →
     ∀ t, ValueType last t → domain sc inv t := by
   intro sc inv last supply binary
   have scopes := (inventory.2 pr l3 sel p u passed).2.2.2
@@ -3657,7 +3665,7 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
     (decides : PlacementDecides) (consts : ConstArgumentSources)
     (inventory : InventorySources) (reports : ModuleReportSources) (verdicts : ModuleVerdictSources)
     {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
-    (rows : RowsInDomain l3)
+    (prelude : PreludeSignatureTypes)
     {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) :
     ScopeTypes (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p) := by
   let sc := NameScope.of pr l3 p m f d
@@ -3676,8 +3684,8 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
   have reads := (known sc current).1
   have localInputs : Inputs (domain sc inv) sc inv (typeDecl sc inv).2 :=
     inputsAt res current passed.source rfl decls (fun dst src => (known dst src).1)
-      (fun _ _ _ _ _ _ source => source.facts decls rows)
-      fun _ _ _ _ _ _ _ _ _ _ _ _ _ left right _ get => rowBinary decls rows left right get
+      (fun _ _ _ _ _ _ source => source.facts decls prelude)
+      fun _ _ _ _ _ _ _ _ _ _ _ _ _ left right _ _ get => rowBinary decls left right get
   have typed := values (domainRules sc decls) localInputs
   have clear := ((original m hm).2.declarations f d hd).type9
   have valid := questions decls localInputs reads.field
@@ -3727,11 +3735,11 @@ placement conclusion is required of the source records. -/
 theorem scopeTypeSources_of (ea : ExpandedArguments) (unique : LookupUnique)
     (lr : LookupByRoleOnly) (res : LookupExtendsResolve) (decides : PlacementDecides)
     (consts : ConstArgumentSources) (inventory : InventorySources)
-    (reports : ModuleReportSources) (verdicts : ModuleVerdictSources) :
-    ScopeTypeSources := by
-  intro pr l3 sel p u passed _ rows
+    (reports : ModuleReportSources) (verdicts : ModuleVerdictSources)
+    (prelude : PreludeSignatureTypes) : ScopeTypeSources := by
+  intro pr l3 sel p u passed
   exact fun _ hm _ _ hd =>
     L3.Scope.ofReports ea unique lr res decides consts inventory reports verdicts
-      passed rows hm hd
+      passed prelude hm hd
 
 end Kernel

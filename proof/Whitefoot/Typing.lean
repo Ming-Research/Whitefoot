@@ -1,6 +1,7 @@
 import Whitefoot.Declarations
 import Whitefoot.Numeric
 import Whitefoot.OpJudgments
+import Whitefoot.OpTable
 import Whitefoot.Ops
 
 /-!
@@ -1092,43 +1093,6 @@ leaves the call no list. -/
 def operandTypes (cx : TCtx) (pt : Point) (c : CallW) : Option (List Ty) :=
   c.args.mapM fun x => (Id.run ((atomTy cx pt x.2).run {})).1.bind MT.ownedTy?
 
-/-- Whether each program nominal a type names, at any depth, is one that a
-list of types names. Prelude and host nominals are not program nominals. -/
-def Ty.programNamesFrom (t : Ty) (xs : List Ty) : Bool :=
-  t.namedIn.all fun (id, _) =>
-    match id with
-    | .program .. => (Ty.namedInList xs).any (·.1 == id)
-    | _ => true
-
-/-- The operation result both typing rules read: the supplied result where
-every program nominal it names comes from the written type arguments or
-the operand types, and none otherwise. No row of the table names another
-(`TypeProof/ModuleOperations.lean`), so a supplier that agrees with the
-table is read unchanged, and an invented result cannot make a module's
-types depend on a declaration its operands do not name. The supplier
-check in externalAt still compares the raw result to the row. -/
-def L3Params.readResult (l3 : L3Params) (op : String) (ts us : List Ty) : Option Ty :=
-  (l3.opResult op ts us).filter (·.programNamesFrom (ts ++ us))
-
-/-- A result read is the supplied result, and its program nominals come
-from the type arguments and the operand types. -/
-theorem L3Params.readResult_eq_some {l3 : L3Params} {op : String} {ts us : List Ty} {t : Ty}
-    (h : l3.readResult op ts us = some t) :
-    l3.opResult op ts us = some t ∧ t.programNamesFrom (ts ++ us) = true := by
-  unfold L3Params.readResult at h
-  revert h
-  cases l3.opResult op ts us with
-  | none => intro h; simp at h
-  | some u =>
-    intro h
-    have hu : u.programNamesFrom (ts ++ us) = true ∧ u = t := by
-      by_cases hp : u.programNamesFrom (ts ++ us) = true
-      · simp [Option.filter, hp] at h
-        exact ⟨hp, h⟩
-      · simp [Option.filter, hp] at h
-    obtain ⟨hp, rfl⟩ := hu
-    exact ⟨rfl, hp⟩
-
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-5 3a7475cca875f430
 -- spec TYPE-5 60482e857a13aa07
@@ -1157,7 +1121,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     let some targs := (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes name) | return (none, false)
     -- The row is asked only of every written operand's type [OP-7].
     let some tys := operandTypes cx pt c | return (none, false)
-    pure (((cx.sc.l3.readResult name targs tys).map fun t => [MT.owned t]), false)
+    pure (((opRowType cx.inv cx.bounds name targs tys).map fun t => [MT.owned t]), false)
   | some (.member r iface name) =>
     match ← memberCall cx pt c r iface name with
     | some s =>
@@ -1227,7 +1191,7 @@ def exprTy (cx : TCtx) (pt : Point) : ExprW → TM (Option MT)
       | some rej =>
         emit .semantic rej
         pure none
-      | none => pure ((cx.sc.l3.readResult op [] [x, y]).map MT.owned)
+      | none => pure ((opRowType cx.inv cx.bounds op [] [x, y]).map MT.owned)
     | _, _ => pure none
   | .call c => do
     let (rs, _) ← callTy cx pt c
@@ -1669,8 +1633,8 @@ type that some row takes there beside the first operand's [OP-7]. Every other
 position may take any type of the table's cells or of the list, so another
 operand's own mismatch changes no answer. An operand with no type leaves the
 list unjudged. -/
-def rowOperandFaults (l3 : L3Params) (op : String) (targs : List Ty) (xs : List (AtomW × Option MT)) :
-    List Rejection :=
+def rowOperandFaults (inv : Inventory) (bounds : List Bound) (op : String) (targs : List Ty)
+    (xs : List (AtomW × Option MT)) : List Rejection :=
   match xs.mapM fun x => x.2.bind MT.referent? with
   | none => []
   | some ts =>
@@ -1678,7 +1642,7 @@ def rowOperandFaults (l3 : L3Params) (op : String) (targs : List Ty) (xs : List 
     let takes (i : Nat) (u : Ty) : Bool :=
       ((indexed ts).foldr (fun (j, t) rest =>
           (if j == i then [u] else if j == 0 then [t] else types).flatMap fun x => rest.map (x :: ·)) [[]]).any
-        fun us => (l3.readResult op targs us).isSome
+        fun us => (opRowType inv bounds op targs us).isSome
     (indexed xs).flatMap fun (i, a, m) =>
       match m with
       | some (.ref k) =>
@@ -1691,12 +1655,13 @@ def rowOperandFaults (l3 : L3Params) (op : String) (targs : List Ty) (xs : List 
 def operandFaults (cx : TCtx) (pt : Point) : ExprW → List Rejection
   | .atom _ => []
   | .infix op l r _ =>
-    rowOperandFaults cx.sc.l3 op [] [(l, exprMT cx pt (.atom l)), (r, exprMT cx pt (.atom r))]
+    rowOperandFaults cx.inv cx.bounds op [] [(l, exprMT cx pt (.atom l)), (r, exprMT cx pt (.atom r))]
   | .call c =>
     match (Id.run ((resolveCallee cx pt c).run {})).1 with
     | some (.op name) =>
       match (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes name) with
-      | some targs => rowOperandFaults cx.sc.l3 name targs (c.args.map fun x => (x.2, exprMT cx pt (.atom x.2)))
+      | some targs =>
+        rowOperandFaults cx.inv cx.bounds name targs (c.args.map fun x => (x.2, exprMT cx pt (.atom x.2)))
       | none => []
     | _ => []
 

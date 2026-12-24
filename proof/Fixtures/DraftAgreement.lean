@@ -30,13 +30,9 @@ private def agree (cases : List (String × String × String)) : IO Unit := do
 
 private def placed (r : Rejection) : String := s!"{r.rule} {r.site.start}..{r.site.stop}"
 
-/-- The fixture's parameters with the operation table's own results. -/
-private def withTable : Kernel.L3Params :=
-  { l3Fixture with opResult := Kernel.opRowType (Kernel.Inventory.of []) [] }
-
 private def judge (p : Program) : Verdict :=
-  check fixtureParams probeFuel (selectFor p) (Kernel.chapter6Judgments fixtureParams withTable)
-    (perFunction (Kernel.chapter6InstanceCheck fixtureParams withTable)) fixtureSupplied (p.typed fixtureParams withTable)
+  check fixtureParams probeFuel (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture)
+    (perFunction (Kernel.chapter6InstanceCheck fixtureParams l3Fixture)) fixtureSupplied (p.typed fixtureParams l3Fixture)
 
 private def verdict (p : Program) : String :=
   match judge p with
@@ -47,8 +43,8 @@ private def verdict (p : Program) : String :=
 
 /-- Every report of chapters 5 and 6 on a module. -/
 private def reports (p : Program) (m : ModId := bundleModule) : List Rejection :=
-  (tagged (chapter5Judgments fixtureParams ++ Kernel.chapter6Judgments fixtureParams withTable)
-    (p.typed fixtureParams withTable) m).map (·.2)
+  (tagged (chapter5Judgments fixtureParams ++ Kernel.chapter6Judgments fixtureParams l3Fixture)
+    (p.typed fixtureParams l3Fixture) m).map (·.2)
 
 /-- The sites one rule reports at, in the reports' order. -/
 private def sitesOf (rule : String) (p : Program) (m : ModId := bundleModule) : String :=
@@ -434,7 +430,7 @@ private def okU8 : TyW := tyN "Result" [tyP "u8", tyP "u8"]
 -- first position takes `u8` whatever the count is, and the count takes `u32`.
 #eval agree (["ishl", "ishr", "ishl.wrap", "ishr.wrap", "ishl.defined", "ishr.defined", "irotl", "irotr"].map fun op =>
   let u8Ref : Option Kernel.MT := some (.ref (.one Kernel.Ty.u8))
-  let faults := Kernel.rowOperandFaults withTable op [] [(rLeft, u8Ref), (rRight, u8Ref)]
+  let faults := Kernel.rowOperandFaults (Kernel.Inventory.of []) [] op [] [(rLeft, u8Ref), (rRight, u8Ref)]
   (op, " ".intercalate (faults.map fun r => s!"{placed r} {r.payload.getD 1 ""}"),
     "TYPE-7 852..853 " ++ (Kernel.RefKind.one Kernel.Ty.u8).text ++ " TYPE-5 856..857 u32"))
 

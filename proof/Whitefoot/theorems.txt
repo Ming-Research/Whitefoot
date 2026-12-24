@@ -331,7 +331,7 @@ ModuleTableInputs L3 proved moduleTableInputs
 # TypeProof/ModuleEnvironments.lean proves the interface const
 # environments (#1557).
 ModuleEnvironmentSources L3 proved moduleEnvironmentSources
-# TypeProof/ModuleOperations.lean proves the operation reads (#1559).
+# TypeProof/ModuleOperations.lean proves the reads of the operation table (#1559).
 ModuleOperationSources L3 proved moduleOperationSources
 # TypeProof/InputDeclCompose.lean proves both: ModuleTypingSources with
 # moduleTypingSources_of from ModuleDeclarationReports, the declaration
@@ -458,15 +458,14 @@ ScopeTypeSources L3 open
 # #1418 TypeProof/ArgumentTraces.lean gives rawExchangeSources_of from
 # ExpandedArguments and ModuleVerdictSources, both inputs of the scope proof.
 RawExchangeSources L3 open
-# The prelude half of RowsInDomain, which ScopeTypeSources assumes: every
-# PRE-1 signature, read in its own scope, writes types of that scope's
-# domain. Its Fixtures/TypeInterface.lean fixture proves the operation half.
+# Every PRE-1 signature, read in its own scope, writes types of that scope's
+# domain. The scope proof reads it beside the operation table's rows.
 # #515 TypeProof/PreludeSignatures.lean proves it for the 47 records.
 PreludeSignatureTypes L3 proved preludeSignatureTypes
 
 # #1271, piece 11's part 6: ViewOf. For a single program,
 # L3.ViewProof.viewOf_accepted in TypeProof/ViewSources.lean gives the view
-# from ModulesPass and ExternalResults.
+# from ModulesPass.
 ViewSources L3 proved viewSources
 
 # #1272 TypeProof/Roots.lean, piece 11's part 7. successfulRootsHold_of_parts

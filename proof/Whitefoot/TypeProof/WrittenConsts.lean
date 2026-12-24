@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.EntryConsts
+import Whitefoot.TypeProof.IntegerReceivers
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.ConstApplications
 import Whitefoot.TypeProof.ModuleInputCompose
@@ -387,7 +388,7 @@ theorem written_noName {slot : ConstSlot} {ty : Ty} {a : CArg} (h : WrittenRepor
 /-! ## Written evaluation -/
 
 theorem writtenEvaluation_of (sources : ConstApplicationSources) (names : ConstNameValues)
-    {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u) (inputs : ExternalResults pr l3 p) :
+    {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u) :
     WrittenEvaluation pr l3 p := by
   intro m hm f d hd
   dsimp only
@@ -408,19 +409,11 @@ theorem writtenEvaluation_of (sources : ConstApplicationSources) (names : ConstN
     rw [srcEq]
     exact bounded
   -- The module checked the argument with its receiver.
-  obtain ⟨member, reports⟩ := written_reports cover facts use elaborated
+  obtain ⟨_, reports⟩ := written_reports cover facts use elaborated
   obtain ⟨typedNames, closedClean, _⟩ := reports_clean reports
   -- The receiver is an integer type.
-  have intRecv : integerReceivers src = true := by
-    obtain ⟨own, groups⟩ := inputs.receivers hm hd
-    rcases ctx with ⟨srcIs, _⟩ | ⟨gi, g, r, index, kind, group, _⟩
-    · rw [srcIs]
-      exact own
-    · exact groups g (List.mem_of_getElem? index) kind r src group
-  have hint : ty.intRange?.isSome = true := by
-    unfold integerReceivers at intRecv
-    have recv := List.all_eq_true.mp intRecv slot member
-    simpa [use.1] using recv
+  have hint : ty.intRange?.isSome = true :=
+    IntegerReceivers.supplied passed ⟨srcHome, srcListed, srcEq⟩ use
   obtain ⟨⟨bits, signed⟩, range⟩ := Option.isSome_iff_exists.mp hint
   -- Each name of the argument has a value.
   have valued : ∀ s, CTerm.name s ∈ slot.value.left :: (slot.value.op.map (·.2.2)).toList →
@@ -503,8 +496,8 @@ open L3
 application facts of #1379 and the values of named consts (#1551). -/
 theorem writtenConstsEvaluate_of (sources : ConstApplicationSources) (names : ConstNameValues) :
     WrittenConstsEvaluate := by
-  intro pr l3 sel p u passed inputs
-  exact writtenEvaluation_of sources names passed inputs
+  intro pr l3 sel p u passed
+  exact writtenEvaluation_of sources names passed
 
 example (instances : RootInstanceChecks) (sources : ConstApplicationSources)
     (names : ConstNameValues) (arguments : RootArgumentsLiteral) (values : RootValuesConcrete)

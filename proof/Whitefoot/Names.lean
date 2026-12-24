@@ -187,10 +187,6 @@ structure L3Params where
   /-- The distinct dotless identifier spellings of the operation table's
   families, in the order of their first occurrence (OP-17, part L5). -/
   opNames : List String
-  /-- The result type of the operation row that an operation's spelling, its
-  written type arguments and its operands' types select (OP-7, OP-17, part
-  L5). -/
-  opResult : String → List Ty → List Ty → Option Ty := fun _ _ _ => none
   /-- The kind of the operation a prelude callable's spelling names, when it
   is a construction record [OP-13] or a row that grows a window [OP-10]
   (part L5): its calls are operations to part L13's heap judgment. -/

@@ -54,7 +54,6 @@ private def reports (p : Program) := tagged
 
 #guard unitModulesOf (boundUnit typed) == unit.modules
 #guard clean l3Fixture source unit
-#guard externalResults fixtureParams l3Fixture source
 
 private theorem files (main api : RecordView) (items : List ItemView) (n : ModId) :
     SourceRecord.interfaceRecorded (sharedInput main api items) n = true := by
@@ -165,7 +164,6 @@ private def inModule (p : Program) (m : ModId) (d : DeclView) :=
   typedDecl fixtureParams l3Fixture (Inventory.ofProgram fixtureParams l3Fixture p) p m file d
 
 #guard clean l3Fixture callProgram unit
-#guard externalResults fixtureParams l3Fixture callProgram
 
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
@@ -205,7 +203,6 @@ private def owners (m : ModId) :=
    useAt file (.field (.decl m "Hidden") "x") 82 85]
 
 #guard clean l3Fixture fieldProgram unit
-#guard externalResults fixtureParams l3Fixture fieldProgram
 
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
@@ -335,7 +332,6 @@ example : clean l3Fixture freeze unit = true ↔
     all_goals simp only [resolveFnsAt] <;> cbv)
 
 #guard clean l3Fixture freeze unit
-#guard externalResults fixtureParams l3Fixture freeze
 #guard [(bundleModule, constructedFile, sendWith byteArg), (lib, file, freezeBody)].all fun (m, f, d) =>
   functionHeader (NameScope.of fixtureParams l3Fixture freeze m f d) (.prel "frozen_new") == some [.ty]
 #guard fullList (NameScope.of fixtureParams l3Fixture freeze bundleModule constructedFile

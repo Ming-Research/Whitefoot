@@ -133,8 +133,8 @@ private theorem growsAtom {cx pt a} : Grows (atomTy cx pt a) := by
     | with_reducible exact growsElab
     | grow_step
 
-/-- The right operand of an infix is checked after the left, whereas
-`externalAt` reads both from an empty diagnostic state. -/
+/-- The right operand of an infix is checked after the left, and its result
+is the one an empty diagnostic state gives. -/
 theorem atomResult (cx : TCtx) (pt : Point) (a : Modules.AtomW) (s : TState) :
     ((atomTy cx pt a).run s).1 = ((atomTy cx pt a).run {}).1 :=
   (growsAtom (cx := cx) (pt := pt) (a := a)).result s {}

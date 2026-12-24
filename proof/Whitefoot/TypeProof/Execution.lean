@@ -330,7 +330,7 @@ def HeapWalkDecides : Prop :=
       let typed := p.typed pr l3
       ∀ fuel b, Modules.usesHeapOnOwn pr fuel typed (enc.pack i) = some b →
         (∀ more, fuel ≤ more → Modules.usesHeapOnOwn pr more typed (enc.pack i) = some b) ∧
-        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.ExternalResults pr l3 p →
+        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) →
           L3.EntrySuccess enc pr l3 p r →
           (b = true ↔ L3.UsesHeap pr l3 p enc i))
 

@@ -43,7 +43,7 @@ variable {u0 : Modules.BoundUnit}
 /-- A declaration of the module ends typing in the same state, locals and
 bounds in the two programs. -/
 theorem state_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
-    (T : Tables pr l3 p m) (O : Operations l3) (hm : m ∈ p.unitModules) {f : FileId} {d : DeclView}
+    (T : Tables pr l3 p m) (O : Operations pr l3 p m) (hm : m ∈ p.unitModules) {f : FileId} {d : DeclView}
     (hd : (f, d) ∈ moduleDecls p m) :
     (typeDeclState (NameScope.of pr l3 (read p m).program m f d) ((read p m).inventory pr l3)).1 =
         (typeDeclState (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p)).1 ∧

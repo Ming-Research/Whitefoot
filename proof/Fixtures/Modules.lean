@@ -156,19 +156,15 @@ def ordinalsOf (p : Program) : FileId → Nat :=
 def selectFor (p : Program) : Select := fixtureSelect (ordinalsOf p)
 
 /-- What chapter 6 reads from other parts, as the probes need it: the
-operation table's dotless names they meet and the result
-of an operation row: a comparison gives `Bool`, a conversion its last type
-argument, and every other row its first operand's type. -/
+operation table's dotless names they meet. The table itself gives an
+operation's result. -/
 def l3Fixture : Kernel.L3Params :=
   { opNames := ["iadd", "isub", "imul", "idiv", "irem", "ineg", "iand", "ior", "ixor", "ishl", "ishr", "imin",
       "imax", "cvt", "reinterpret"],
     opKind := fun n =>
       if ["box_new", "slots_new", "box_slots_new", "box_paged_new", "ring_new"].contains n then some .construction
       else if n == "place_back" then some .other else none,
-    rowSubset := fun a b => (a.filter (· != .lit "pure")).all b.contains,
-    opResult := fun op targs tys =>
-      if ["==", "!=", "<", "<=", ">", ">="].contains op then some Kernel.Ty.bool
-      else if op.startsWith "cvt" then targs.getLast? else tys.head? }
+    rowSubset := fun a b => (a.filter (· != .lit "pure")).all b.contains }
 
 /-- What chapter 6's judgments report of a module, each report with its
 stage: the inventory stage's first, then resolution's, then the semantic

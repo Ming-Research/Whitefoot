@@ -1,11 +1,16 @@
+import Whitefoot.TypeProof.ApplicationHeaders
+import Whitefoot.TypeProof.ApplicationItems
 import Whitefoot.TypeProof.Arguments
+import Whitefoot.TypeProof.ConstPositions
+import Whitefoot.TypeProof.IntegerReceivers
 import Whitefoot.TypeProof.ModuleInputCompose
 import Whitefoot.TypeProof.Names
+import Whitefoot.TypeProof.RootArguments
 import Whitefoot.TypeProof.RootBoundary
 import Whitefoot.TypeProof.RootProjection
-import Whitefoot.TypeProof.RootReceivers
 import Whitefoot.TypeProof.RootRows
 import Whitefoot.TypeProof.ScopeTypes
+import Whitefoot.TypeProof.ViewResolution
 
 /-! # Types of the values of a reachable instance
 
@@ -49,12 +54,10 @@ of the program, the complete arguments of its reachable instances, and that
 structure Supply (pr : Params) (l3 : L3Params) (p : Modules.Program) (start : DeclRef)
     (Q : Ty → Prop) (C : NameScope → Instance → CArg → Prop) : Prop where
   passed : ∃ sel u, ModulesPass pr l3 sel p u
-  inputs : ExternalResults pr l3 p
   arguments : ArgumentsPass pr l3 p
   applications : UnitApplications pr l3 p
   decls : Declarations (Inventory.ofProgram pr l3 p)
   fields : FieldProjection pr l3 p
-  types : BoundaryConstTypes
   entry : Entry pr l3 p start
   literal : ∀ {i}, Reachable pr l3 p start i → closedArgs i.args = true
   applied : ∀ {i}, Reachable pr l3 p start i →
@@ -186,17 +189,7 @@ theorem Supply.rules (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3
     rw [AtInstance, Ty.subst] at closed
     exact ⟨ArgumentType.run.mp ready.domain, facts.run closed⟩
 
-/-! ## External results at a written expression -/
-
-theorem external {m f d} (given : ExternalResults pr l3 p)
-    (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m)
-    {j : Nat} {s : StmtW} {x : ExprW} (pos : (j, s) ∈ Modules.indexed d.stmts)
-    (mem : x ∈ s.exprs) :
-    externalAt (typeDecl (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p)).2 j x = true := by
-  unfold ExternalResults externalResults at given
-  have decl := List.all_eq_true.mp (List.all_eq_true.mp given m hm) (f, d) hd
-  have stmts := (Bool.and_eq_true_iff.mp decl).2
-  exact List.all_eq_true.mp (List.all_eq_true.mp stmts (j, s) pos) x mem
+/-! ## Results at a written expression -/
 
 variable {last : TCtx} {j : Nat} {c : CallW}
 
@@ -828,35 +821,18 @@ variable {inv : Inventory} {P : Ty → Prop} {C : CArg → Prop}
 
 /-- What the rows give for an infix operation, for every property of
 types the fixed templates keep. -/
-theorem binaryOf (build : RootRows.Builders inv P C) {op l r site} (program : ProgramInventory inv)
-    (context : last.sc = sc ∧ last.inv = inv)
-    (input : externalAt last j (.infix op l r site) = true) {x y : Ty}
-    (left : ((atomTy last (some j) l).run {}).1 = some (.owned x))
-    (right : ((atomTy last (some j) r).run {}).1 = some (.owned y))
-    (hx : P x) (hy : P y) (out : sc.l3.opResult op [] [x,y] = some t) : P t := by
-  simp only [externalAt, Id.run, left, right, Option.bind_some, MT.ownedTy?,
-    context.1, context.2, out] at input
-  refine RootRows.operation build program input (by simp) ?_
+theorem binaryOf (build : RootRows.Builders inv P C) (program : ProgramInventory inv)
+    {op : String} {ctx : List Bound} {x y : Ty} (hx : P x) (hy : P y)
+    (out : opRowType inv ctx op [] [x, y] = some t) : P t := by
+  refine RootRows.operation build program out (by simp) ?_
   simp only [List.forall_mem_cons]
   exact ⟨hx, hy, fun _ h => nomatch h⟩
 
-private theorem resolvedAt {target : CalleeIs} {inv : Inventory}
-    (context : last.sc = sc ∧ last.inv = inv)
-    (get : Scope.resolved sc inv (some j) c = some target) :
-    ((resolveCallee last (some j) c).run {}).1 = some target := by
-  have found := (Scope.resolve (cx := last) (pt := some j) (c := c)).run {}
-  rw [context.1, context.2, get] at found
-  exact found
-
 theorem operationOf (build : RootRows.Builders inv P C) {name : String} (program : ProgramInventory inv)
-    (context : last.sc = sc ∧ last.inv = inv) (input : externalAt last j (.call c) = true)
-    (args : ∀ xs, (expandArgs sc (some j) c.site c.targs).1 = some xs → ∀ u ∈ XArg.types xs, P u)
-    (target : Scope.resolved sc inv (some j) c = some (.op name)) :
+    (args : ∀ xs, (expandArgs sc (some j) c.site c.targs).1 = some xs → ∀ u ∈ XArg.types xs, P u) :
     Scope.CallFacts P sc inv last (some j) c (some (.op name)) := by
-  intro xs read ts written us operands values u out
-  simp only [externalAt, Id.run, resolvedAt context target, context.1, context.2, read,
-    Option.bind_some, written, operands, out] at input
-  exact RootRows.operation build program input
+  intro xs read ts written us _ values ctx u out
+  exact RootRows.operation build program out
     (fun v hv => args xs read v (Scope.opTypes written v hv)) values
 
 /-- The window and exchange functions whose operands can supply a run as
@@ -890,24 +866,16 @@ private theorem consts_ty : ∀ us : List Ty, XArg.consts (us.map XArg.ty) = []
     have step : XArg.consts ((u :: us).map XArg.ty) = XArg.consts (us.map XArg.ty) := rfl
     rw [step, consts_ty us]
 
-theorem preludeOf (build : RootRows.Builders inv P C)
+theorem preludeOf (build : RootRows.Builders inv P C) (program : ProgramInventory inv)
     (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs) → P u)
-    {name : String} (context : last.sc = sc ∧ last.inv = inv)
-    (input : externalAt last j (.call c) = true)
+    {name : String}
     (args : ∀ xs, (expandArgs sc (some j) c.site c.targs).1 = some xs →
-      (∀ u ∈ XArg.types xs, P u) ∧ ∀ a ∈ XArg.consts xs, C a)
-    (target : Scope.resolved sc inv (some j) c = some (.prelude name)) :
+      (∀ u ∈ XArg.types xs, P u) ∧ ∀ a ∈ XArg.consts xs, C a) :
     Scope.CallFacts P sc inv last (some j) c (some (.prelude name)) := by
   intro sig given xs φ supplied agree mt mem
-  simp only [externalAt, Id.run, resolvedAt context target, context.1, given] at input
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
   let dst := preludeScope name sig
-  change preludeResults last name sig = true at input
-  unfold preludeResults at input
-  rw [context.2] at input
-  have test := List.all_eq_true.mp input x hx
-  obtain ⟨own, template⟩ := Bool.and_eq_true_iff.mp test
-  have ne : (x.kind == "&") = false := by simpa using own
+  obtain ⟨ne, u, ok, template⟩ := RootRows.preludeResult program given hx
   -- The written list is ready at the instance. Operands supply ready
   -- arguments, except to the four functions that return only unit.
   have ready : ((∀ u ∈ XArg.types xs, P u) ∧ ∀ a ∈ XArg.consts xs, C a) ∨
@@ -922,38 +890,29 @@ theorem preludeOf (build : RootRows.Builders inv P C)
       · rw [consts_ty]
         intro a ha
         cases ha
-  cases ok : elabTy dst none default x.ty with
-  | error r =>
-    change ((elabTy dst none default x.ty).toOption.any _) = true at template
-    rw [ok] at template
-    cases template
-  | ok u =>
-    change ((elabTy dst none default x.ty).toOption.any
-      (resultTemplate inv (typeBinders sig.generics).length (Scope.ncOf dst))) = true at template
-    rw [ok] at template
-    have sizes := Scope.lengths (sc := dst) agree
-    have le := Nat.le_trans (Scope.typeBinderBound dst) (Nat.le_of_eq sizes.1)
-    change Scope.Has P ((paramMT dst x).subst (XArg.types xs) (XArg.consts xs) φ)
-    simp only [paramMT, declaredTy, ok, ne, Bool.false_eq_true, ↓reduceIte, MT.subst, Scope.Has]
-    rcases ready with ⟨tys, consts⟩ | unit
-    · have valid : resultTemplate inv (typeBinders dst.d.header.generics).length (Scope.ncOf dst) u =
-          true := template
-      rw [sizes.2] at valid
-      exact RootRows.template build tys consts le valid
-    · have read : elabTy dst none default ([.prim "unit"] : TyW) = .ok .unit := by
-        simp only [elabTy, shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems,
-          show primTy "unit" = some .unit by rfl]
-        all_goals rfl
-      rw [unit, read] at ok
-      cases ok
-      simpa [Ty.subst] using build.unit
+  have ok : elabTy dst none default x.ty = .ok u := ok
+  have sizes := Scope.lengths (sc := dst) agree
+  have le := Nat.le_trans (Scope.typeBinderBound dst) (Nat.le_of_eq sizes.1)
+  change Scope.Has P ((paramMT dst x).subst (XArg.types xs) (XArg.consts xs) φ)
+  simp only [paramMT, declaredTy, ok, ne, Bool.false_eq_true, ↓reduceIte, MT.subst, Scope.Has]
+  rcases ready with ⟨tys, consts⟩ | unit
+  · have valid : resultTemplate inv (typeBinders dst.d.header.generics).length (Scope.ncOf dst) u =
+        true := template
+    rw [sizes.2] at valid
+    exact RootRows.template build tys consts le valid
+  · have read : elabTy dst none default ([.prim "unit"] : TyW) = .ok .unit := by
+      simp only [elabTy, shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems,
+        show primTy "unit" = some .unit by rfl]
+      all_goals rfl
+    rw [unit, read] at ok
+    cases ok
+    simpa [Ty.subst] using build.unit
 
 end
 
 theorem Reading.callFacts (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
     (reach : Reachable pr l3 p start i) (body : Defined pr l3 p i.fn sc)
-    (hc : (j, c) ∈ sc.d.writtenCalls) (context : last.sc = sc ∧ last.inv = (Inventory.ofProgram pr l3 p))
-    (input : externalAt last j (.call c) = true) :
+    (hc : (j, c) ∈ sc.d.writtenCalls) :
     Scope.CallFacts (InstanceType pr l3 p Q sc i) sc (Inventory.ofProgram pr l3 p) last (some j) c
       (Scope.resolved sc (Inventory.ofProgram pr l3 p) (some j) c) := by
   cases get : Scope.resolved sc (Inventory.ofProgram pr l3 p) (some j) c with
@@ -965,30 +924,16 @@ theorem Reading.callFacts (reading : Reading pr l3 p sc) (facts : Supply pr l3 p
     | member => exact reading.member facts reach body get
     | construct => exact reading.construct facts reach body hc get
     | op =>
-      exact operationOf (facts.builders sc i) facts.decls.1 context input
-        (fun xs read => (reading.actuals facts reach body hc xs read).1) get
+      exact operationOf (facts.builders sc i) facts.decls.1
+        (fun xs read => (reading.actuals facts reach body hc xs read).1)
     | prelude =>
-      exact preludeOf (facts.builders sc i) (fun ready => facts.typeArg ready List.mem_cons_self) context
-        input (reading.actuals facts reach body hc) get
+      exact preludeOf (facts.builders sc i) facts.decls.1 (fun ready => facts.typeArg ready List.mem_cons_self)
+        (reading.actuals facts reach body hc)
 
 /-! ## Const parameters -/
 
-private theorem declSourceAt {p : Modules.Program} {n m : Modules.ModId} {name : String}
-    {d : Modules.DeclView} {f : Modules.FileId}
-    (h : declSource p (.decl n name) d = some (m, f)) : m = n ∧ d.name = name := by
-  simp only [declSource] at h
-  obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp h
-  cases eq
-  have hit := List.find?_some hg
-  obtain ⟨d', _, ok⟩ := List.any_eq_true.mp hit
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at ok
-  obtain ⟨same, rfl⟩ := ok
-  exact ⟨rfl, eq_of_beq same⟩
-
-/-- A const parameter of a defined instance has an integer type. The
-writer of its argument checked the receiver of the declaration lookup
-selects, which is the function's inventory declaration, and MOD-15 gives
-the definition the same integer type at that position. -/
+/-- A const parameter of a defined instance has an integer type, since
+CONST-1 checked the definition's own parameters. -/
 theorem Supply.constInteger (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3 p start i)
     (body : Defined pr l3 p i.fn sc) {n : String} (get : constParamTy sc n = some t) :
     t.intRange?.isSome = true := by
@@ -999,47 +944,10 @@ theorem Supply.constInteger (facts : Supply pr l3 p start Q C) (reach : Reachabl
   | c name ty =>
     dsimp only at eq
     split at eq
-    · have same : ty = t := Option.some.inj eq
-      rw [same] at hx
-      obtain ⟨j, atJ⟩ := List.mem_iff_getElem?.mp hx
-      have scope := facts.scope reach (.inl body)
-      have kinds := facts.kinds reach (.inl body)
-      obtain ⟨sel, u, passed⟩ := facts.passed
-      obtain ⟨_, _, _, clean⟩ := facts.entry
-      obtain ⟨near, atNear⟩ := bodyBoundary body
-      have fits : (boundaryScope pr l3 p i.fn).map header = some (i.args.map Argument.kind) := by
-        rw [atNear, facts.kinds reach (.inr atNear)]
-        rfl
-      have kind : (i.args.map Argument.kind)[j]? = some .const := by
-        rw [kinds, header_eq]
-        simp [atJ, kindOf]
-      obtain ⟨m, hm, _, dd, _, _, fn, _⟩ := id scope
-      obtain ⟨sc', q, pt, s, d, cls, dst, _, ty', writer, looked, picked, entry, int⟩ :=
-        Receivers.reachable argumentSubstitution passed facts.inputs facts.entry reach m dd.name fn fits j kind
-      rw [fn] at picked looked
-      obtain ⟨⟨m1, f1⟩, src1, read⟩ := Option.map_eq_some_iff.mp picked
-      have atDst : dst = NameScope.of sc'.pr sc'.l3 sc'.p m1 f1 d := read.symm
-      subst atDst
-      obtain ⟨module, named⟩ := declSourceAt src1
-      have pr' : sc'.pr = pr := congrArg NameScope.pr writer.source
-      have l3' : sc'.l3 = l3 := congrArg NameScope.l3 writer.source
-      have p' : sc'.p = p := congrArg NameScope.p writer.source
-      obtain ⟨_, v⟩ := writer.selected
-      have unique : Modules.InventoryOnce sc'.p m1 := by
-        rw [p', module]
-        exact inventoryConditionsGiveOnce pr l3 p m (facts.arguments m hm).1
-      have hb : boundaryScope pr l3 p i.fn = some (NameScope.of sc'.pr sc'.l3 sc'.p m1 f1 d) := by
-        rw [fn, ← pr', ← l3', ← p', ← module, ← named]
-        exact lookupBoundary (u := fnArgUse q pt s) v.file unique rfl rfl looked src1
-      have agree := facts.types pr l3 sel p u passed clean i.fn sc _ scope body hb j ty' int
-      have own : slotReceiver (expandParams sc sc.d.header.generics) j = some t := by
-        simp [slotReceiver, atJ]
-      have theirs : slotReceiver (expandParams (NameScope.of sc'.pr sc'.l3 sc'.p m1 f1 d)
-          d.header.generics) j = some ty' := by
-        simp [slotReceiver, entry]
-      have result : some t = some ty' := own.symm.trans (agree.mpr theirs)
-      cases result
-      exact int
+    · obtain rfl : ty = t := Option.some.inj eq
+      obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := facts.scope reach (.inl body)
+      obtain ⟨_, _, passed⟩ := facts.passed
+      exact IntegerReceivers.param passed ⟨hm, hd, rfl⟩ hx
     · cases eq
 
 /-- A const binder is read at its declared type, which is an integer
@@ -1070,12 +978,6 @@ theorem Reading.inputs (reading : Reading pr l3 p sc) (facts : Supply pr l3 p st
     (params : ∀ n, Scope.Target (InstanceType pr l3 p Q sc i) ((constParamTy sc n).getD Ty.u64)) :
     Scope.Inputs (InstanceType pr l3 p Q sc i) sc (Inventory.ofProgram pr l3 p)
         (typeDecl sc (Inventory.ofProgram pr l3 p)).2 := by
-  have used {j : Nat} {stmt : StmtW} {expr : ExprW}
-      (pos : (j, stmt) ∈ Modules.indexed sc.d.stmts) (mem : expr ∈ stmt.exprs) :
-      externalAt (typeDecl sc (Inventory.ofProgram pr l3 p)).2 j expr = true := by
-    obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ :=
-      facts.scope reach (.inl body)
-    exact external facts.inputs hm hd pos mem
   refine Scope.inputsOf (fun _ hx => reading.headerType facts reach (.inl body) hx) ?_
     (fun _ _ pos _ he _ _ _ ha => reading.suffix facts reach body pos he ha) ?_ ?_
   · intro j stmt pos p use
@@ -1084,9 +986,9 @@ theorem Reading.inputs (reading : Reading pr l3 p sc) (facts : Supply pr l3 p st
     obtain ⟨dst, target, read⟩ := Option.bind_eq_some_iff.mp ty
     obtain rfl := declaredTy_some read
     exact reading.constant facts reach body (Scope.constantRead pos use get target) target
-  · intro j stmt pos c he hc context
-    exact reading.callFacts facts reach body hc context (used pos he)
-  · intro j stmt pos op l r site he context x y left right hx hy t out
-    exact binaryOf (facts.builders sc i) facts.decls.1 context (used pos he) left right hx hy out
+  · intro j stmt pos c he hc _
+    exact reading.callFacts facts reach body hc
+  · intro j stmt pos op l r site he _ x y _ _ hx hy ctx t out
+    exact binaryOf (facts.builders sc i) facts.decls.1 hx hy out
 
 end Kernel.L3.RootValues

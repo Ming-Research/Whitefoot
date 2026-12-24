@@ -142,14 +142,14 @@ original program, on the premises of `ModuleTypingSources`. -/
 def ModuleDeclarationReports : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m →
-    Environments pr l3 p m → Operations l3 → TypingReports pr l3 p m
+    Environments pr l3 p m → Operations pr l3 p m → TypingReports pr l3 p m
 
 /-- The argument reports of a module's input equal the original program's,
 on the premises of `ModuleDeclarationReports`. -/
 def ModuleArgumentReports : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m →
-    Environments pr l3 p m → Operations l3 → ArgumentReportsAgree pr l3 p m
+    Environments pr l3 p m → Operations pr l3 p m → ArgumentReportsAgree pr l3 p m
 
 /-- The const slot reports of a module's input equal the original
 program's, and its CONST-2 passing carries to the original program, on the
@@ -157,7 +157,7 @@ premises of `ModuleDeclarationReports`. -/
 def ModuleConstantReports : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m →
-    Environments pr l3 p m → Operations l3 → ConstantReportsAgree pr l3 p m
+    Environments pr l3 p m → Operations pr l3 p m → ConstantReportsAgree pr l3 p m
 
 /-- The TYPE-9 questions of a module's input equal the original program's,
 and its placement passing carries to the original program, on the premises
@@ -165,7 +165,7 @@ of `ModuleDeclarationReports`. -/
 def ModulePlacementReports : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m →
-    Environments pr l3 p m → Operations l3 → PlacementReportsAgree pr l3 p m
+    Environments pr l3 p m → Operations pr l3 p m → PlacementReportsAgree pr l3 p m
 
 /-- The three statements give every declaration report and CONST-2: the
 argument reports at the typed list both programs' typing ends with. -/

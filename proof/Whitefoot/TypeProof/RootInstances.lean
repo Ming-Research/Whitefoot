@@ -412,11 +412,11 @@ theorem callArgsEq (c : CallW) (n : String) (ps : List XParam) :
     checkOperandsEq same]
 
 theorem callEq (c : CallW) : callTy (withLocals cx L) pt c = callTy (withLocals cx L') pt c := by
-  simp only [callTy, resolveEq, constructEq same, callArgsEq same, wSc, memberEq, checkArgsEq same,
+  simp only [callTy, resolveEq, constructEq same, callArgsEq same, wSc, wInv, wBounds, memberEq, checkArgsEq same,
     formalEq, writtenBoundsEq, sourceSigEq, checkOperandsEq same, operandsEq same] <;> rfl
 
 theorem exprEq (e : ExprW) : exprTy (withLocals cx L) pt e = exprTy (withLocals cx L') pt e := by
-  cases e <;> simp only [exprTy, atomEq same, wInv, wBounds, wSc, callEq same]
+  cases e <;> simp only [exprTy, atomEq same, wInv, wBounds, callEq same]
 
 end
 

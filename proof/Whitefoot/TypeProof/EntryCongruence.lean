@@ -735,11 +735,11 @@ private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
   simp only [callTy, resolveEq, constructEq, cxScope, scDecl, scL3, memberEq, checkArgsEq,
     formalEq, scPr, scProgram, ofEq, paramsEq, writtenBoundsEq, sourceSigEq, expandedEq,
-    kindsEq, mismatchEq, writtenFnsEq, checkOperandsEq, callArgsEq, operandsEq]
+    kindsEq, mismatchEq, writtenFnsEq, checkOperandsEq, callArgsEq, operandsEq, cxInv, cxBounds]
 
 private theorem exprEq (pt : Point) (e : ExprW) :
     exprTy (inContext es cx) pt e = exprTy cx pt e := by
-  cases e <;> simp only [exprTy, atomEq, cxInv, cxBounds, cxScope, scL3, callEq]
+  cases e <;> simp only [exprTy, atomEq, cxInv, cxBounds, callEq]
 
 private theorem binderEq (pt : Point) (xs : List String) (c : CallW) :
     binderListTy (inContext es cx) pt xs c = binderListTy cx pt xs c := by
@@ -811,7 +811,7 @@ private theorem exprMTEq (pt : Point) (e : ExprW) : exprMT (inContext es cx) pt 
 
 private theorem operandFaultsEq (pt : Point) : operandFaults (inContext es cx) pt = operandFaults cx pt := by
   funext e
-  cases e <;> simp only [operandFaults, exprMTEq, resolveEq, cxScope, scL3, expandedEq]
+  cases e <;> simp only [operandFaults, exprMTEq, resolveEq, cxScope, cxInv, cxBounds, expandedEq]
 
 private theorem statementFaultsEq (pt : Point) (s : StmtW) :
     statementFaults (inContext es cx) pt s = statementFaults cx pt s := by

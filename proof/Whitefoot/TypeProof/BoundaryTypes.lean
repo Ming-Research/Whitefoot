@@ -292,11 +292,11 @@ sources (#1379) and the module verdicts. -/
 example (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources) : RootArgumentsLiteral :=
   rootArgumentsLiteral_of (constsTraced_of sources) boundaryConstsQuiet verdicts inventoryConditionsGiveOnce
 
-/-- `RootValuesConcrete` with both boundary statements supplied. -/
+/-- `RootValuesConcrete` with the boundary statement supplied. -/
 example (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources) (ea : ExpandedArguments)
     (projection : ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.FieldProjection pr l3 p) :
     RootValuesConcrete :=
-  rootValuesConcrete_of (constsTraced_of sources) boundaryConstsQuiet boundaryConstTypes sources verdicts ea
+  rootValuesConcrete_of (constsTraced_of sources) boundaryConstsQuiet sources verdicts ea
     projection
 
 end Kernel

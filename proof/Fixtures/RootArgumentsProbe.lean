@@ -55,10 +55,9 @@ private def fourArgs : List Kernel.L3.Argument := [.constant (.lit 4)]
 private def markerAt (xs : List Kernel.L3.Argument) : Kernel.L3.Argument :=
   .nominal (.program bundleModule "Marker") xs
 
--- Both programs are accepted, and the supplied results are those of the table.
+-- Both programs are accepted.
 #guard runProbe (markerProgram sum) == .accept
 #guard runProbe (markerProgram four) == .accept
-#guard Kernel.L3.externalResults fixtureParams l3Fixture (markerProgram sum)
 
 -- The constant's type is inferred at `main` with the operation evaluated,
 -- and the request for `Marker` carries the value 4: none carries `2 + 2`.
