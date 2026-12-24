@@ -583,7 +583,7 @@ pub(crate) fn guarantees(
     call: &IrAnalysisCall,
     result: IrValueId,
 ) -> Result<bool, StateFailure> {
-    Ok(!walk.context.names.supplied.contains(&call.callee) && !call_postconditions(walk, state, call, result)?.is_empty())
+    Ok(!given_after(walk, state, call, result)?.is_empty())
 }
 
 /// The goal of each invariant `call` owes as a requirement under `binder`,
@@ -674,6 +674,22 @@ fn closed_state(
     owed_of(walk, state, ty, &subject, Position::Result(0), &[within])
 }
 
+/// The carried invariants that hold after `call`, whose result is `result`:
+/// its postconditions, or, where the build supplies the callee's definition,
+/// only those of the state a close hands back.
+fn given_after(
+    walk: &Walk<'_>,
+    state: &State<'_>,
+    call: &IrAnalysisCall,
+    result: IrValueId,
+) -> Result<Vec<Owed>, StateFailure> {
+    if walk.context.names.supplied.contains(&call.callee) {
+        closed_state(walk, state, call, result)
+    } else {
+        call_postconditions(walk, state, call, result)
+    }
+}
+
 /// [INV-2, CALL-6] A result carries its invariants from delivery on, and so
 /// does the state a close hands back.
 pub(crate) fn deliver(
@@ -685,11 +701,7 @@ pub(crate) fn deliver(
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
     let after = Point { index: point.index + 1, ..point };
-    let owed = if walk.context.names.supplied.contains(&call.callee) {
-        closed_state(walk, state, call, result)?
-    } else {
-        call_postconditions(walk, state, call, result)?
-    };
+    let owed = given_after(walk, state, call, result)?;
     if owed.is_empty() {
         return Ok(());
     }

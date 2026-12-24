@@ -21,8 +21,7 @@ Part L7 declared the carried set as two fields of its interface
 `RelSetting`, `Carried` and `carries`, which `invariantPositions`
 (`Contract.lean`) reads for REL-3's type invariant row. L11 fills both:
 `CarryInputs.setting` is L7's setting with `Carried := Lifted` and
-`carries := carriedAtPosition`, which is `carried` but for a range
-reference's run ([below](#readings-the-model-makes)), so the list REL-3's row reads is INV-2's list by
+`carries := carried`, so the list REL-3's row reads is INV-2's list by
 construction, and every L11 statement is about a setting built that way.
 
 What INV-2 reads beyond `RelSetting` is `CarryInputs`:
@@ -32,7 +31,6 @@ What INV-2 reads beyond `RelSetting` is `CarryInputs`:
 | `steps` | the owned-part steps of a type, in declaration order | OWN-15, TYPE-12's Parts cell | L3: `stepsOf`, over L3's `Decl.fields`, `Decl.variants` and `rowOf … .parts`; `StepsOfAreOwnedParts` states how their types follow from `ownedStepTys`'s: a map's entry gives no step, and a `Segments` steps to a segment's run, whose own step is the element |
 | `declares` | the invariants a type declares, formed at its instance | REL-3, FN-2 | `InvariantTable.at`, over the table `InvariantTable.ofProgram` reads from the program |
 | `instances` | the program's type instances | FN-6 | L3 (FN-6 is pending there) |
-| `isRun` | whether a type is a run of elements | TYPE-12's `elements reached` | L3: `Ty.isRun` |
 | `present` | the subscripts whose slot holds a part of a value; `SlotsPresent` states what it lists | TYPE-12's slot map and measures | L3, L4 |
 
 L7 keeps `Ty` abstract, so L11 reads types through L7's setting even though
@@ -74,11 +72,11 @@ type is `Ty.named d targs cargs`.
 - **A range reference's run.** Part L3 has one type, `Ty.run`, for the
   segment that a segment offset of a `Segments` selects and for the referent of
   a `&[T]`, and one for the referent of a `&Run<T>`. A `Segments` owns its
-  elements, and a range reference owns none (TYPE-12's `elements reached`), so
-  INV-2 carries an element's invariant through the first and nothing through
-  the others. `carriedAtPosition` therefore gives a run nothing at a position,
-  where it can only be a referent, and `carried` reads a segment's step below
-  the `Segments` that reached it. `Fixtures/DeclaredInvariants.lean` shows both.
+  elements, and a range reference owns none (TYPE-12's `elements reached`), but
+  INV-2 counts the run it names as a type whose owned part at each index is
+  its element. `carried` therefore reads the element's step of each of them
+  alike, below a `Segments` and at a position where the run is a referent.
+  `Fixtures/DeclaredInvariants.lean` shows both.
 - **Subscripts over every integer.** A lifted invariant's bound variable
   for a subscript ranges over every integer, under the condition that the
   read of the part is defined. A value outside the subscript's type selects
@@ -115,9 +113,9 @@ the referent of a range reference, so the walk visited no element of a
 range referent and `LiftMeansParts` was false: in the setting of
 `proof/Fixtures/InvariantCounterexamples.lean`, a root holding a range
 reference to one element whose type declares `never(e): 1 < 0`, the walk
-held while the instance at subscript 0 was false. No position of REL-3 has
-that instance, since a range reference owns none of its elements, but the
-statement covers every read. Item 513
+held while the instance at subscript 0 was false. A parameter or a written
+reference of such a type is a position of REL-3 that has that instance
+[INV-2]. Item 513
 corrected `tuplesAlong` to take a range referent's offsets and kept the
 instance as that fixture, whose checks fail on the first walk and pass on the
 corrected one. No rule of the draft changed: INV-2 does not define the walk.
@@ -171,10 +169,10 @@ a procedure that decides this, as INV-2 states it.
 statements. `carryLimitRejection` (`DeclaredInvariants.lean`) judges it at a
 list of positions, each a name with a type, and gives INV-2's rejection: the
 position, the type there, the refused item, the number of ways and the
-allowance. `limitPositions` gives the positions at a function's boundary, a
-range reference's run left out; the
-formations and atomic statements of a body are given by the program's body,
-which this part does not read. The rule reads only `carried`, `CarryInputs.steps` and
+allowance. `boundaryTypes` gives the positions at a function's boundary, the
+run a range reference names among them; the formations, the atomic statements
+and the closes of shared objects in a body, whose state types are judged too,
+are given by the program's body, which this part does not read. The rule reads only `carried`, `CarryInputs.steps` and
 reachability. The proofs are in the files `CarriedLimit*.lean` that
 `CarriedLimitProofs.lean` joins, and the probes in
 `proof/Fixtures/CarriedLimit.lean`.
