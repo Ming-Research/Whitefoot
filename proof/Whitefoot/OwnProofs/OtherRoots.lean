@@ -253,7 +253,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
             exact host_ctl_same hss red fun q hq => .other (other q.root
               (readable_of (StackOrder.hostPlaces reach running res q hq)
                 (StateHeld.host_held atomicStackHolds reach running hfr res q hq) ids))
-          | endExecution name args status => exact .of_eq (StackOrder.end_store hss)
+          | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
           | _ => exact False.elim rf.edge
     · obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, results, _⟩ := hjoin
       have waited := Hold.joining_done hend hs hcomp hexh hp hmode hss

@@ -144,7 +144,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
         refine Adds.set (Adds.emit (h.counts _ _) fun k hk => ?_) _
         rw [List.mem_singleton.mp hk]
         exact fun _ e => nomatch e
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at ok
     split at ok
     · cases ok

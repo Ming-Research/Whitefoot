@@ -1837,8 +1837,12 @@ to the update's target, as a call's return does [HOST-2, OP-12]; what it
 passes and the places the host writes are `callArgsMatch`'s. The host makes an
 outcome for every call that completes, so a call with no binding is refused.
 An input goes to its event's binding [EXEC-7]. A host call that ends the
-execution ends a call of a host function of its name that waits [HOST-2]; the
-call does not complete, so its event binds no result. Each control but a scope
+execution ends a call of a host function of its name that waits [HOST-2], and
+names the call's binding, if any, though nothing is written there: the program
+goes on to use that binding, and only this execution stops before it. An end
+at an update is refused: an update's callee takes the target's value first
+[OP-12], and `exit_now`, the one function that ends the execution (appendix
+B), a reference. Each control but a scope
 exit and a `goto` names the last event it ends; those two go on only after an
 event that goes on (`Ev.goesOn`), and a `goto` only where no binding leaves scope, so a step cannot leave out the start, join, call,
 return, creation, further handle or atomic begin or end its node ends with,
@@ -1923,10 +1927,10 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
     (match evs.getLast? with
      | some (.input x _) => dest == Place.binding act x && next n
      | _ => false)
-  | .endExecution name _ _ =>
+  | .endExecution name _ _ dest =>
     rels.isEmpty &&
     (match evs.getLast? with
-     | some (.call f _ _ none false) => hostCallee prog f name true
+     | some (.call f _ _ d false) => hostCallee prog f name true && dest == d.map (Place.binding act)
      | _ => false)
   | .host name _ waits dest _ n =>
     rels.isEmpty &&
@@ -2907,7 +2911,7 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuatio
   | .call .., _ => false
   | .start _ args _ _ _, some (.start f eargs _) =>
     argsMatch c val store act sa (paramTys prog f) (eargs.map Arg.own) (args.map (·.2))
-  | .endExecution _ args _, some (.call f eargs _ _ false) =>
+  | .endExecution _ args _ _, some (.call f eargs _ _ false) =>
     (hostArgs c val store act eargs args).any fun hs => argsMatch c val store act sa (paramTys prog f) eargs hs
   | .host _ args _ _ writes _, some (.call f eargs _ _ false) =>
     (hostArgs c val store act eargs args).any fun hs =>
@@ -2942,7 +2946,9 @@ which holds the target's value only once the update commits, where the
 outcome of a host call goes, at either [HOST-2], a creation's or a further
 handle's binding, which the step's control writes after its row [EXEC-2], the binding of an input, which its step writes after the row
 [EXEC-7], and the binding of a join of one strand, which the join's step
-writes [WAIT-3]. The places a host call lets the host write are none of them:
+writes [WAIT-3]. The binding of a host call that ends the execution is one
+too: the state after its node has the binding live, and it holds no value,
+since no step follows [HOST-2]. The places a host call lets the host write are none of them:
 they hold their old values until it does. -/
 def Control.pendingDest {P : Type} : Control P → List Place
   | .call _ _ dests _ => dests
@@ -2951,6 +2957,7 @@ def Control.pendingDest {P : Type} : Control P → List Place
   | .joinOne dest _ => [dest]
   | .input dest _ => [dest]
   | .host _ _ _ dest _ _ => [dest]
+  | .endExecution _ _ _ dest => dest.toList
   | _ => []
 
 /-- Whether the place `q` holds an owned value of type `t`'s shape, but at

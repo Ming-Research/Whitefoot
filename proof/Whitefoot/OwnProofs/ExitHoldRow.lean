@@ -699,10 +699,10 @@ theorem host_inv {name : String} {args : List Owned} {waits : Bool} {dest : Plac
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The end of the execution moves no strand and writes no place. -/
-theorem end_inv {name : String} {args : List Owned} {status : Held} (hinv : HoldInv R m)
-    (S : RowStep R m st f callers u (.endExecution name args status) M1 fn j b node)
+theorem end_inv {name : String} {args : List Owned} {status : Held} {dest : Option Place} (hinv : HoldInv R m)
+    (S : RowStep R m st f callers u (.endExecution name args status dest) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
-      (.endExecution name args status) accs eff = .next m₂ e) : HoldInv R m₂ :=
+      (.endExecution name args status dest) accs eff = .next m₂ e) : HoldInv R m₂ :=
   store_inv hinv ((ctlEnd_strands hss).trans S.hM1s) fun a x hp =>
     (S.roots a x hp).1.trans (RootKept.Same.of_eq ((StackOrder.end_store hss).trans S.hM1))
 

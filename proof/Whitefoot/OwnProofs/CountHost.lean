@@ -403,8 +403,8 @@ omit [Code C P] [DecidableEq Ty] in
 /-- A host call that ends the execution records its call just before the
 end. -/
 theorem ends_by_host {env : Env} {fs : List (Frame P)} {name : String} {args : List Owned} {status : Held}
-    (recording : M1.record = true)
-    (hss : applyControl env M1 st f fs (.endExecution name args status) accs eff = .next m₂ e) :
+    {dest : Option Place} (recording : M1.record = true)
+    (hss : applyControl env M1 st f fs (.endExecution name args status dest) accs eff = .next m₂ e) :
     m₂.ended = some status ∧ m₂.objects = M1.objects ∧ m₂.endedByHost = M1.endedByHost ∧ EndsByHost m₂.trace := by
   simp only [applyControl] at hss
   split at hss
@@ -427,12 +427,13 @@ theorem ends_by_host {env : Env} {fs : List (Frame P)} {name : String} {args : L
 
 /-- A host call that ends the execution leaves each handle where it was: the
 status holds none. -/
-theorem ended {name : String} {args : List Owned} {status : Held}
-    (T : Taken R m st f callers u evs (.endExecution name args status) M1 fn j b node)
-    (none_ : (Control.endExecution name args status : Control P).hostHandles R.env f.origin (m.counts f.origin) u = [])
+theorem ended {name : String} {args : List Owned} {status : Held} {dest : Option Place}
+    (T : Taken R m st f callers u evs (.endExecution name args status dest) M1 fn j b node)
+    (none_ :
+      (Control.endExecution name args status dest : Control P).hostHandles R.env f.origin (m.counts f.origin) u = [])
     (recording : M1.record = true)
     (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
-      (.endExecution name args status) accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) :
+      (.endExecution name args status dest) accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) :
     m₂.ended.isSome = true ∧ HandlesCountedIn m₂ ∧ EndsByHost m₂.trace := by
   obtain ⟨given, bare⟩ := List.append_eq_nil_iff.mp none_
   have store := StackOrder.end_store hss

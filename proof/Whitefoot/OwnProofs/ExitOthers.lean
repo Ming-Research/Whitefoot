@@ -185,24 +185,6 @@ theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
   exact ⟨node, _, _, hnd, ordinary, Realized.stateAt_of (R := R) hb hi,
     Realized.outAt_of (R := R) hb (pass.atNode lt).after⟩
 
-/-- The row of a step whose control is no jump, with the node it is at. -/
-theorem row_run {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
-    {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n) :
-    ∃ d : RowRun C P Ty, d.R = R ∧ d.m = m ∧ d.strand = s ∧ d.st = st ∧ d.f = f ∧ d.store = store ∧
-      d.events = evs ∧ d.ctl = ctl := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
-  have exec := res
-  unfold Realized.result at exec
-  rw [exec] at hz
-  obtain ⟨_, _, _, hat, _⟩ := stepRealizes_ok hz
-  obtain ⟨b, body, _⟩ := nodeAt?_some hat
-  obtain ⟨node, a, o, atNode, ordinary, state, out⟩ := row_node reach run res plain point body
-  exact ⟨{ R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs, ctl
-           reached := reach, running := run, point, body, atNode, ordinary, state, out, result := res },
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
 /-- Whether a waiting call can install its result at a place reads the store
 only under the place's root. -/
 theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s s') {tc : TypeCells Ty}

@@ -542,8 +542,10 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
 
 /-- The control of a call of function `f` that passes `hs` and whose result goes
 to `dest`. A call of a host function is a host call, which carries the owned
-values and names the places the row lets the host write [HOST-2]; one that
-binds no result ends the execution, with its first argument as the code. -/
+values and names the places the row lets the host write [HOST-2]. A call of
+`exit_now` ends the execution whether it binds its result or not (appendix B),
+with its first argument as the code, and so does one that binds none, which
+the machine's host call has no place for. -/
 def callControl (L : Lowered) (f : Nat) (hs : List Held) (dest : List Place) (next : Pt) : Control Pt :=
   match (L.prog[f]?).bind fun cb => cb.host.map fun h => (cb, h) with
   | none => .call (f, 0) (bindingsOf L.prog[f]? hs) dest next
@@ -551,9 +553,10 @@ def callControl (L : Lowered) (f : Nat) (hs : List Held) (dest : List Place) (ne
     let owned := hs.filterMap fun
       | .owned v => some v
       | _ => none
-    match dest with
-    | [] => .endExecution h.name owned (.owned (.agg false 0 (Parts.ofList (owned.take 1 |>.map some))))
-    | d :: _ => .host h.name owned h.waits d ((hostWriteTargets cells cb hs).map (·.1)) next
+    match h.name == "exit_now", dest with
+    | false, d :: _ => .host h.name owned h.waits d ((hostWriteTargets cells cb hs).map (·.1)) next
+    | _, _ =>
+      .endExecution h.name owned (.owned (.agg false 0 (Parts.ofList (owned.take 1 |>.map some)))) dest.head?
 
 /-- The step of the last event of a node, the node's event at index `k`,
 which ends with its control; `rel` and `ends` are the node's releases and the

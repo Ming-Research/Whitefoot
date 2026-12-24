@@ -635,7 +635,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
     have pl := StackOrder.Plain.host .refl vals hss
     exact back_of (frames_set h2 fun c hc => Or.inl (moved n hedge c hc))
       fun g bg x q hB hr => rowb lp.1 g bg x q hB (by rw [← hM1t]; exact plain_back pl hr)
-  | endExecution name args status =>
+  | endExecution name args status dest =>
     have lp := rf.edge
     refine back_of (fun y hy c hc => Or.inl ?_) fun g bg x q hB hr => rowb lp.1 g bg x q hB ?_
     · rw [ctlEnd_strands hss, hM1s] at hy

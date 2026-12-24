@@ -678,7 +678,7 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
       refine Log.put ?_ (by exact run_fine run)
       exact (Log.write hw).trans (.same rfl rfl rfl rfl)
     · cases h
-  case endExecution fn args status =>
+  case endExecution fn args status dest =>
     split at h
     · cases h
     · cases h

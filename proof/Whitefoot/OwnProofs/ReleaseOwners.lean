@@ -2942,7 +2942,7 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
           cases h
           exact hset _ _ he rfl (kept.away _) rfl (owes hp) (stack.keep (kept.away _))
         · cases h
-  case endExecution name args status =>
+  case endExecution name args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h

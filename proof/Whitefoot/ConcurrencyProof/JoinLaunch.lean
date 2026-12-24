@@ -1120,7 +1120,7 @@ private theorem control (ok : Valid m) (ht : Thread m t) (frames : t.frames = f 
   cases ctl with
   | ret => exact returned ok ht.1 rest step
   | overlap => exact overlap ok ht head rest step
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at step
     split at step
     · contradiction

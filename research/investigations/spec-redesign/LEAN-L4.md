@@ -4285,16 +4285,29 @@ state several steps before the row, and that its write kept the state's shape
 rests on the callee's agreement at that step. `FramesAgree` gives agreement at
 every machine, but its proof uses `RowShapeStart`. So the run's induction hands
 each step what it has already proved of the machines before it
-(`Realized.AgreedRun`: both invariants at every machine from the start to this
-one), and a row has that in its context (`RowContext.history`). The induction
-gains no obligation and `framesAgree_of_obligations` no premise. No step
-obligation uses the run for itself: a waiting frame's result places stay in the
-invariant (`PendingHeld`).
+(`Realized.AgreedRun`: both invariants, and the fact below, at every machine
+from the start to this one), and a row has that in its context
+(`RowContext.history`). That every step keeps the fact is an obligation of the
+induction, `StepsKeepStates`, a premise of `framesAgree_of_obligations` beside
+those of the two invariants; `stepsKeepStates` (`OwnProofs/HostSteps.lean`)
+proves it. The other step obligations only pass the fact on: a waiting frame's
+result places stay in the invariant (`PendingHeld`).
+
+**Why the fact is in the run.** Until #1876 it was proved of a finished
+`AgreedRun` by a separate induction. A step of a host call that does not wait
+does not allow that order. The host's writes keep the state's shape because the
+call's arguments select places of the types its signature gives, which
+`rowEventsAgreeShared` says of the row that makes the call; that theorem
+rests on `rowShapeStart`, which reads the fact at the machine the row starts
+at. An ordinary call has no such need, since the callee's frame carries what it
+was passed in `AllAgree`, but this call and its writes are one step, with no
+machine between them.
 
 **The fact kept.** At every machine of such a run, for every frame inside a
 statement, the state of the object its strand holds has the type the
 statement's binding declares, but at the places the frames above it write on
-their return (`OpenStates.OpenFit`). On entry to a row of the frame the
+their return, and that the outcome of a host call the strand waits on goes to
+(`Realized.OpenFit`). On entry to a row of the frame the
 statement is open in, no frame is above it, so nothing is left out.
 
 - A guard takes effect on a state of the type, by realization
@@ -4309,6 +4322,9 @@ statement is open in, no frame is above it, so nothing is left out.
 - A call adds its result's place to those left out, and a return fills it with
   a value of the callee's result type (`CallFill.fill`, which now takes a place
   at any root but a constant's).
+- The host writes values of the types of the places the call's row names, and
+  its outcome fills the place left out for it (`OwnProofs/HostNow.lean`,
+  `OwnProofs/HostWaits.lean`).
 - No other step writes the state: a strand's exits write apart from another
   strand's holdings (`exit_writes_apart`), and a release of a state is owed only
   once its object lives no longer (`StatementObjectsLive`).
@@ -7225,9 +7241,10 @@ implications are from reading the definitions and proofs.
   `Lowered` enters at (0, 0). The fixtures use the identity point map
   into `some`, the empty environment and `Sym.own`. Empty `Lowered.facts`
   makes `ProvesHolds`, `answersGroundedAt` and `RowComparisons` vacuous.
-  `stepClause_of_walk` in `Whitefoot/WalkRealizes.lean`
-  gives the running-frame clause from a successful
-  walk with those node checks. `walk_live_node` gives the same node
+  `realizes_of_tested` in `Whitefoot/WalkRealizes.lean`
+  gives the running-frame clause from those node checks at every machine
+  the execution reaches, which `realizes_of_walk` takes from a successful
+  walk. `walk_live_node` gives the same node
   test for the creation premise. `cells_lawful` in
   `Fixtures/OwnershipAtomicRealizes.lean` supplies the cell laws.
   `recordCells` changes only `fields`, which none of the clauses of
@@ -13385,7 +13402,7 @@ discharges the hypotheses.
 
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
-| 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
+| 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/HostSteps.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
 | 3, calls and returns (item 930) | `CallEntry.lean`, `CallHistory.lean`, `CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean`, for item 1674 `UpdateTarget.lean`, `UpdateReturn.lean`, and for item 1797 `ReturnStep.lean` in `OwnProofs/` | `CallEntryAgrees` and `UpdateEntryApart` of every program (item 1796); `ReturnAgrees` of every program ([#1797](#a-return-in-every-program-1797)); the calls that began the frames of each strand, of every program (`CallHistory.lean`, item 1514) | Entry takes `RowEventsAgreeShared` and `RowBoundarySelected`, both proved, and uses `RowBoundaryWitnesses` as proved, as update separation does. Return takes none. |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
@@ -16259,6 +16276,38 @@ other premise and then ends one handle more than its object has
 **The end.** An execution a host call ends keeps its handles [EXEC-5], so
 `ReleasedExactlyOnce`'s end clause leaves out such an end (`EndsByHost`).
 `ends`, in the same file, ends with one handle given and none ended.
+
+A call that ends the execution may bind its result, as
+`let done = std::process::exit_now(exit: &e, status: move s);` does. The
+static state after the call has `done` live, and no step gives it a value. So
+the control names the binding (`Control.endExecution`'s last argument), the
+machine writes nothing there, and the checks at the end of the row leave that
+place out as they do an ordinary call's (`Control.pendingDest`). `endsBound`
+in the same file is such a program. An end at an in-place update is refused:
+appendix B's `exit_now`, the one function that ends the execution, takes a
+reference first, and an update's callee takes the target's value [OP-12].
+
+**What a value of a type looks like is stated more closely.** The host writes
+a value into an entry of a map, and the store takes it only as `Sparse.pack`
+makes an entry of it: an enum value without the heap flag, of a type with one
+empty variant and one with a payload. Two rules of `fitsF`
+(`Whitefoot/Places.lean`) say so, and `packs_of_fit`
+(`OwnProofs/EntryPacks.lean`) proves from them that each value of an entry's
+type can be stored.
+
+- A value of an enum type carries no heap flag, since only a box is an
+  allocation of its own [STOR-8]. `srcTyped` asks the same of an aggregate a
+  node computes.
+- A map's value fits only where the map's element type is an entry's
+  (`TypeCells.entryType`): an empty variant and one with a payload, in that
+  order.
+
+`RealizesProgram` and the typing of a body read both, so whoever proves those
+of a compiled program has more to show. #1225 derives the first from the rows,
+whose constructions set the flag for boxes, maps and key sets, none of them an
+enum. The second is a fact of the
+layout of the prelude's map [MAP-1], which the type cells #1225 gives chapter
+7 have to meet.
 
 **The writes land.** `HostStopsExcluded` says that in a realized run each of
 these values goes to a place that exists and admits the write, and that an

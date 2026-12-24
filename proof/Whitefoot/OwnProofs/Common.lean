@@ -412,20 +412,22 @@ theorem controlMatches_input {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgr
   · cases h2
 
 /-- A host call that ends the execution and that `controlMatches` admits ends
-a node whose last event calls a host function that waits, with no result
-[HOST-2]. -/
+a node whose last event calls a host function that waits, and names that
+call's binding, if any [HOST-2]. -/
 theorem controlMatches_end {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
-    {store : Store} {act : ActId} {name : String} {args : List Owned} {status : Held}
-    (h : controlMatches c fn prog nodeOf val st0 evs store act (.endExecution name args status) = true) :
-    ∃ f eargs ws, evs.getLast? = some (.call f eargs ws none false) ∧ hostCallee prog f name true = true := by
+    {store : Store} {act : ActId} {name : String} {args : List Owned} {status : Held} {dest : Option Place}
+    (h : controlMatches c fn prog nodeOf val st0 evs store act (.endExecution name args status dest) = true) :
+    ∃ f eargs ws d, evs.getLast? = some (.call f eargs ws d false) ∧ hostCallee prog f name true = true ∧
+      dest = d.map (Place.binding act) := by
   unfold controlMatches at h
   generalize nodeReleases c st0 evs = r at h
   obtain ⟨rels, ends⟩ := r
   have h2 := (Bool.and_eq_true_iff.mp h).2
   split at h2
-  · rename_i f eargs ws hl
-    exact ⟨f, eargs, ws, hl, h2⟩
+  · rename_i f eargs ws d hl
+    simp only [Bool.and_eq_true, beq_iff_eq] at h2
+    exact ⟨f, eargs, ws, d, hl, h2.1, h2.2⟩
   · cases h2
 
 /-- A host call `controlMatches` admits ends a node whose last event calls or

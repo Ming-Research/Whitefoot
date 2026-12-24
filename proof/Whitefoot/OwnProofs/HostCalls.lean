@@ -202,7 +202,7 @@ theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
                 rw [eq, hM1c]
                 rfl
               · exact .inl ⟨keep x mem hh, by rw [← hid]; exact ne⟩
-          | endExecution name args status =>
+          | endExecution name args status dest =>
             rw [ctlEnd_strands hss, hM1s] at hx2
             refine .inl ⟨hx2, fun e => ?_⟩
             have found := strand?_of_nodup (strandIds_nodup hrm) hx2

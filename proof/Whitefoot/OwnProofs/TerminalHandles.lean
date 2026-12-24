@@ -1045,7 +1045,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
             exact h3
           · exact ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
         · cases he
-  case endExecution name args status =>
+  case endExecution name args status dest =>
     obtain ⟨done, _, _, traced⟩ := CountHost.ends_by_host recording he
     exact .inr ⟨by rw [done]; rfl, fun no => (no traced).elim⟩
   all_goals cases hr

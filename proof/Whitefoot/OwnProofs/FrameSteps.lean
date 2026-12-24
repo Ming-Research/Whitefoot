@@ -281,8 +281,8 @@ private theorem host_step {env : Env} {st : Strand P} {f : Frame P} {callers : L
       · cases hc
 
 private theorem end_step {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
-    {name : String} {args : List Owned} {status : Held} {accs : List Access} {eff e : List Effect}
-    (hc : applyControl env m st f callers (.endExecution name args status) accs eff = .next n e) :
+    {name : String} {args : List Owned} {status : Held} {dest : Option Place} {accs : List Access} {eff e : List Effect}
+    (hc : applyControl env m st f callers (.endExecution name args status dest) accs eff = .next n e) :
     n.ended ≠ none ∧ Silent m.trace n.trace := by
   simp only [applyControl] at hc
   split at hc

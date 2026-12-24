@@ -71,7 +71,7 @@ def EndsOnlyByItsSource : Prop :=
     src = .terminate ∨
     ∃ s callers ctl, src = .strand s ∧ EndsRowWith c m s callers ctl ∧
       ((s = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results) ∨
-        ∃ fn args status, ctl = .endExecution fn args status)
+        ∃ fn args status dest, ctl = .endExecution fn args status dest)
 
 namespace EndOf
 
@@ -297,7 +297,7 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (h : applyControl env m st f callers ctl accs eff = .next n e) (hm : m.ended = none) (hn : n.ended ≠ none) :
     (st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results) ∨
-      ∃ fn args status, ctl = .endExecution fn args status := by
+      ∃ fn args status dest, ctl = .endExecution fn args status dest := by
   cases ctl with
   | ret results =>
     left
@@ -319,7 +319,7 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
              | rw [setStrand_ended, writePairs_ended hw, dropActivation_ended, emit_ended, hm])
         | (cases h
            rw [setStrand_ended, lastReturn_ended, hm])
-  | endExecution fn args status => exact .inr ⟨fn, args, status, rfl⟩
+  | endExecution fn args status dest => exact .inr ⟨fn, args, status, dest, rfl⟩
   | goto next =>
     exfalso; apply hn
     cases h

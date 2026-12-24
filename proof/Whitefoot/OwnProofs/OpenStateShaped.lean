@@ -413,6 +413,12 @@ theorem dest_own (reach : R.Reached m) (running : RunningFrame R.code R.env m s 
     obtain rfl := List.mem_singleton.mp hq
     obtain ⟨x, _, _, place, _⟩ := controlMatches_input whole
     exact ⟨x, place⟩
+  | endExecution name args status dest =>
+    obtain ⟨_, _, _, d, _, _, eq⟩ := controlMatches_end whole
+    subst eq
+    cases d with
+    | none => cases hq
+    | some x => exact ⟨x, List.eq_of_mem_singleton hq⟩
   | create k w v dest n =>
     obtain rfl := List.mem_singleton.mp hq
     cases k with
@@ -481,7 +487,7 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
   | ret r => exact ret_same hss S.hred (away _) fun d hd => .other (ret r rfl d hd)
   | input dest n => exact input_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | host name args waits d ws n => exact (noHost name args waits d ws n rfl).elim
-  | endExecution name args status => exact .of_eq (StackOrder.end_store hss)
+  | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
   | share o' dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | create kind w v dest n =>
@@ -730,7 +736,7 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     exact moved (fun _ h => nomatch h) rfl { f with point := n } rfl
       (openAs_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
   | host name args waits d ws n => exact (noHost name args waits d ws n rfl).elim
-  | endExecution name args status =>
+  | endExecution name args status dest =>
     have h2 := ctlEnd_strands hss
     rw [S.hM1s] at h2
     intro y hy

@@ -36,8 +36,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 theorem ended_of {env : Env} {m1 m2 : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
-    {name : String} {args : List Owned} {status : Held} {accs : List Access} {eff e : List Effect}
-    (h : applyControl env m1 st f callers (.endExecution name args status) accs eff = .next m2 e) :
+    {name : String} {args : List Owned} {status : Held} {dest : Option Place} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m1 st f callers (.endExecution name args status dest) accs eff = .next m2 e) :
     m2.ended = some status := by
   simp only [applyControl] at h
   split at h
@@ -178,7 +178,7 @@ open HostSteps RowControl StepShares SharesKept
 open HostSites (open_strand)
 
 theorem endExecutionStepAgrees : EndExecutionStepAgrees := by
-  intro C P Ty _ _ R m m' s st f callers store evs name args status hfrom hp hm hfr hres
+  intro C P Ty _ _ R m m' s st f callers store evs name args status dest hfrom hp hm hfr hres
   have recording := ExitHistory.recording hfrom.next_reached
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   refine ⟨recording, fun live => ?_⟩
@@ -187,7 +187,7 @@ theorem endExecutionStepAgrees : EndExecutionStepAgrees := by
   cases done
 
 theorem endExecutionStepShares : EndExecutionStepShares := by
-  intro C P Ty _ _ R m m' s st f callers store evs name args status hfrom hp hm hfr hres
+  intro C P Ty _ _ R m m' s st f callers store evs name args status dest hfrom hp hm hfr hres
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   intro live
   have done := ended_of step

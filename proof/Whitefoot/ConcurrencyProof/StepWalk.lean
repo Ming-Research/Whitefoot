@@ -791,7 +791,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
         (by simp [lifecycleWrite_counts hw]) (by simp [lifecycleWrite_counts hw]))
         hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same)
     · cases ok
-  case endExecution fn args status =>
+  case endExecution fn args status dest =>
     split at ok
     · cases ok
     · cases ok

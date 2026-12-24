@@ -147,7 +147,7 @@ theorem control_closed (reach : R.Reached m) (old : AllClosed R m) (stack : st.f
   | host name args waits d ws n =>
     obtain ⟨_, h2, _⟩ := ctlHost_strands hss
     exact goes h2 rfl rfl rfl edge.1 edge.2
-  | endExecution name args status => exact same (ctlEnd_strands hss)
+  | endExecution name args status dest => exact same (ctlEnd_strands hss)
   | join n => exact stays (join_strands hss) rfl rfl rfl
   | joinOne dest n =>
     obtain ⟨_, _, _, _, _, h2⟩ := joinOne_strands hss

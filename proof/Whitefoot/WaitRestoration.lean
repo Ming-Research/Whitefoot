@@ -154,7 +154,7 @@ def Action.Matches {P : Type} (view : Judgment P) (hasWhen : P → Bool)
       ∀ member ∈ members, view.mayWaitInternally member.1 = false
   | .goto next | .create _ _ _ _ next | .share _ _ next | .close _ _ next | .scopeExit _ _ next
   | .host _ _ _ _ _ next | .input _ next => continues next ∧ action = .flow
-  | .endExecution _ _ _ => action = .flow
+  | .endExecution _ _ _ _ => action = .flow
 
 /-- The presence of a guard is read from the statement before its test is
 evaluated into a header. -/

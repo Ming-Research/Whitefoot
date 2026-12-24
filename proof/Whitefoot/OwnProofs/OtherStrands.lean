@@ -570,7 +570,7 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
             rw [Strand.reached_nil straight]
             exact apart q (List.mem_cons_of_mem _ hq)
         · cases ok
-  case endExecution name args status =>
+  case endExecution name args status dest =>
     simp only [applyControl] at ok
     split at ok
     · cases ok

@@ -175,7 +175,7 @@ the rows are.
 | `.create .word` | the supplied definition of `decision_cell_new` (`Prelude/Supplied.lean`) | no item yet |
 | `.close` | the supplied definition of `shared_close` (`Prelude/Supplied.lean`) | no item yet |
 
-#1888 covers the first three lines only; #814 and #1225 come after it. Until
+#1888 covers the first two lines only; #814 and #1225 come after it. Until
 the last three have an owner too, `realizes` stays unproved of the programs
 that reach them once #1888 and #1225 are done.
 

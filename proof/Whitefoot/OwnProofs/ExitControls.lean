@@ -101,8 +101,8 @@ theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : P → Option (Nat �
     refine ⟨?_, next.at_node hnd⟩
     rcases last with ⟨_, _, _, _, hl, _⟩ | ⟨_, _, _, _, hl, _⟩
     all_goals exact LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h')
-  case endExecution name args status =>
-    obtain ⟨_, _, _, hl, _⟩ := controlMatches_end h0
+  case endExecution name args status dest =>
+    obtain ⟨_, _, _, _, hl, _⟩ := controlMatches_end h0
     exact LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h')
   case goto n =>
     show LastPlain node ∧

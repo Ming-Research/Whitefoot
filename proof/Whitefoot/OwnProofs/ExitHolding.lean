@@ -192,7 +192,7 @@ theorem hold_step (reach : R.Reached m) (hinv : HoldInv R m) (avoids : ∀ y ∈
           | input dest n => exact input_inv hinv S hss
           | host name args waits dest writes n =>
             exact host_inv hinv S (fun a x hpr => host_avoids reach hinv hrun res rf hfr hpr) hss
-          | endExecution name args status => exact end_inv hinv S hss
+          | endExecution name args status dest => exact end_inv hinv S hss
           | _ => exact False.elim S.rf.edge
     · exact joining_inv reach hinv hend hs hcomp hexh hp hmode hfr hjoin hss
     · exact atomic_inv reach hinv hend hs hcomp hexh hp hmode hfr hh0 hwait hss

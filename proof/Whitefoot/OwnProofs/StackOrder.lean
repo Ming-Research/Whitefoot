@@ -1585,8 +1585,8 @@ theorem Plain.host {env : Env} {m1 u : Machine P} {st : Strand P} {f : Frame P} 
 
 /-- The end of the execution writes no place. -/
 theorem end_store {env : Env} {m1 u : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
-    {accs : List Access} {eff e : List Effect} {name : String} {args : List Owned} {status : Held}
-    (hc : applyControl env m1 st f callers (.endExecution name args status) accs eff = .next u e) :
+    {accs : List Access} {eff e : List Effect} {name : String} {args : List Owned} {status : Held} {dest : Option Place}
+    (hc : applyControl env m1 st f callers (.endExecution name args status dest) accs eff = .next u e) :
     u.store = m1.store := by
   simp only [applyControl] at hc
   split at hc
@@ -2006,7 +2006,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     refine ⟨refs.after (Plain.host .refl (HostCalls.supplied_counts (funext hM1c) vals) hc), ?_⟩
     rw [h2]
     exact stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)
-  case endExecution name args status =>
+  case endExecution name args status dest =>
     exact ⟨by rw [end_store hc]; exact refs, by rw [Strands.ctlEnd_strands hc, hM1s]; exact old⟩
   all_goals simp [Control.realizable, Control.concurrent] at ok
 

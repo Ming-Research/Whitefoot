@@ -3150,9 +3150,9 @@ invariant, which then asks only that the machine keep its trace [HOST-2]. -/
 def EndExecutionStepAgrees : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
-    (name : String) (args : List Owned) (status : Held),
+    (name : String) (args : List Owned) (status : Held) (d : Option Place),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
-    R.result m st f = .ok store evs (.endExecution name args status) → R.AllAgree m'
+    R.result m st f = .ok store evs (.endExecution name args status d) → R.AllAgree m'
 
 /-- A realized row step that calls a host function keeps the invariant. One
 that waits leaves the frame at the point the call goes on at, but for the
@@ -3305,9 +3305,9 @@ invariant, which asks nothing of an execution that has ended. -/
 def EndExecutionStepShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
-    (name : String) (args : List Owned) (status : Held),
+    (name : String) (args : List Owned) (status : Held) (d : Option Place),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
-    R.result m st f = .ok store evs (.endExecution name args status) → R.AllShare m'
+    R.result m st f = .ok store evs (.endExecution name args status d) → R.AllShare m'
 
 /-- A realized row step that calls a host function keeps the second
 invariant. -/
@@ -3464,9 +3464,9 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
         | input d n =>
           exact ⟨hInput C P Ty R m₁ m₂ s st f callers store evs d n hfrom hpend hmode hfr hres,
             sInput C P Ty R m₁ m₂ s st f callers store evs d n hfrom hpend hmode hfr hres⟩
-        | endExecution name args status =>
-          exact ⟨hEnd C P Ty R m₁ m₂ s st f callers store evs name args status hfrom hpend hmode hfr hres,
-            sEnd C P Ty R m₁ m₂ s st f callers store evs name args status hfrom hpend hmode hfr hres⟩
+        | endExecution name args status d =>
+          exact ⟨hEnd C P Ty R m₁ m₂ s st f callers store evs name args status d hfrom hpend hmode hfr hres,
+            sEnd C P Ty R m₁ m₂ s st f callers store evs name args status d hfrom hpend hmode hfr hres⟩
         | host name args waits d writes n =>
           exact ⟨hCallHost C P Ty R m₁ m₂ s st f callers store evs name args waits d writes n hfrom hpend hmode hfr hres,
             sCallHost C P Ty R m₁ m₂ s st f callers store evs name args waits d writes n hfrom hpend hmode hfr hres⟩

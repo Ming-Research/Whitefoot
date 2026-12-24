@@ -632,7 +632,7 @@ private theorem Agree.control (h : Agree T U a b) (env : Env) (st : Strand P) (k
       ⟨_, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · rfl
     · exact (he.setCounts _ _).install rfl
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl, h.counts]
     split
     · rfl

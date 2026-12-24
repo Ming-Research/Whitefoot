@@ -195,6 +195,17 @@ def ends (waits : Bool := true) : Lowered := { prog := [
       nd [retStatus 0] []] },
   exits waits] }
 
+/-- `let done = exit_now(4);`, whose binding the next statement reads. -/
+def endsBound : Lowered := { prog := [
+  { result := some "Status",
+    locals := [("done", "unit", .own), ("again", "unit", .own)],
+    nodes := [
+      nd [.call 1 [.own (lit (.int 8 false 4))] [] (some "done") false] [1],
+      nd [.init "again" (.leaf (bare (B "done")))] [2],
+      nd [.scopeExit [["done", "again"]]] [3],
+      nd [retStatus 0] []] },
+  exits] }
+
 /-- What a run lacks: a premise the program misses, a finding, its end with
 the status given, or `ReleasedExactlyOnce`'s conclusions. -/
 def lacks (L : Lowered) (env : Env) (code : Nat) : List String :=
@@ -213,7 +224,8 @@ def accepts : List (String × Lowered × Env × Nat) :=
      (s!"an update beside a write, waits {waits}", updatesBeside waits, nine, 0),
      (s!"a call for a box, waits {waits}", callsForBox waits, giving (boxed (u 3)), 0)]) ++
   [("a call beside a started context", callsBeside, nine, 0), ("an input", takesInput, nine, 0),
-   ("an input read", usesInput, nine, 0), ("an end", ends, nine, 4)]
+   ("an input read", usesInput, nine, 0), ("an end", ends, nine, 4),
+   ("an end that binds its result", endsBound, nine, 4)]
 
 #eval expectNone "programs with host steps" <| accepts.filterMap fun (n, L, env, code) =>
   match lacks L env code with
@@ -318,7 +330,7 @@ def callWith (waits : Bool) (g : Control Pt → Control Pt) : Lowered := patched
 
 def renamed : Control Pt → Control Pt
   | .host _ as w d ws n => .host "write" as w d ws n
-  | .endExecution _ as s => .endExecution "abort" as s
+  | .endExecution _ as s d => .endExecution "abort" as s d
   | c => c
 
 def waitsOtherwise : Control Pt → Control Pt
@@ -332,6 +344,12 @@ def writesTo (f : List Place → List Place) : Control Pt → Control Pt
 def resultTo (q : Place) : Control Pt → Control Pt
   | .host fn as w _ ws n => .host fn as w q ws n
   | .input _ n => .input q n
+  | .endExecution fn as s _ => .endExecution fn as s (some q)
+  | c => c
+
+/-- An end that names no place for its result. -/
+def resultless : Control Pt → Control Pt
+  | .endExecution fn as s _ => .endExecution fn as s
   | c => c
 
 /-- The host call as an ordinary call that enters the host function. -/
@@ -368,6 +386,10 @@ def wrong : List (String × Lowered × Env × List String) :=
    ("a host call of an ordinary function", patched ordinary (0, 3) called, nine, ["control"]),
    ("an end by a function that does not wait", ends false, nine, ["control"]),
    ("an end by another function", patched ends (0, 1) renamed, nine, ["control"]),
+   ("an end whose result goes to another binding", patched endsBound (0, 0) (resultTo (at0 "again")), nine,
+     ["control", "results"]),
+   ("an end that leaves its binding out", patched endsBound (0, 0) resultless, nine, ["control", "results"]),
+   ("an end that names a binding the call does not", patched ends (0, 1) (resultTo (at0 "h")), nine, ["control"]),
    ("an outcome of another type", calls true, giving (boxed (u 3)), ["values"]),
    ("an outcome of another type, at once", calls false, giving (boxed (u 3)), ["values"]),
    ("a write of another type", calls true,

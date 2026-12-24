@@ -480,7 +480,7 @@ ends the execution, of which `CountHost.ended` speaks. -/
 theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
     (T : Taken R m st f callers u evs ctl M1 fn j b node)
     (bare : ctl.hostHandles R.env f.origin (m.counts f.origin) u = [])
-    (stays : ∀ name args status, ctl ≠ .endExecution name args status)
+    (stays : ∀ name args status dest, ctl ≠ .endExecution name args status dest)
     (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) : Count R (fun _ => 0) m₂ := by
   cases ctl with
@@ -506,7 +506,7 @@ theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
   | atomicEnd n => exact atomicEnd T hss back
   | input dest n => exact CountHost.input T bare hss back
   | host name args waits dest writes n => exact CountHost.host T bare hss back
-  | endExecution name args status => exact (stays name args status rfl).elim
+  | endExecution name args status dest => exact (stays name args status dest rfl).elim
   | _ => exact False.elim T.row.rf.edge
 
 end CountControls

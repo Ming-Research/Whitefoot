@@ -376,7 +376,7 @@ def Control.carriedHandles {P : Type} : Control P → List ObjId
   | .ret rs => rs.flatMap Owned.handles
   | .create _ _ v _ _ => v.handles
   | .host _ args _ _ _ _ => args.flatMap Owned.handles
-  | .endExecution _ args _ => args.flatMap Owned.handles
+  | .endExecution _ args _ _ => args.flatMap Owned.handles
   | _ => []
 
 /-- The handles of objects in the values a step's control passes to the host
@@ -391,7 +391,7 @@ def Control.hostHandles {P : Type} (env : Env) (o : StrandId) (cs : Counts) (sto
     args.flatMap Owned.handles ++ (env.inputs.hostOutcome o cs.hostCalls).handleList ++
       (env.inputs.hostWrites o cs.hostCalls).flatMap Held.handleList ++
       writes.flatMap fun q => ((store.get? q).map Held.handleList).getD []
-  | .endExecution _ args status => args.flatMap Owned.handles ++ status.handleList
+  | .endExecution _ args status _ => args.flatMap Owned.handles ++ status.handleList
   | _ => []
 
 section

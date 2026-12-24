@@ -354,7 +354,7 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             obtain ⟨mode, h2, _⟩ := ctlHost_strands hss
             rw [hM1s] at h2
             exact HoldingStep.same hst h2 rfl rfl
-          | endExecution name args status =>
+          | endExecution name args status dest =>
             exact HoldingStep.unchanged hst ((ctlEnd_strands hss).trans hM1s)
           | _ => exact False.elim stays
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=

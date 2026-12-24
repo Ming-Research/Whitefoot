@@ -693,7 +693,7 @@ theorem control {ctl : Control P} {accs : List Access} {out : List Effect}
       exact r.counts done { v.counts f.origin with inputs := (v.counts f.origin).inputs + 1 }
         (by rw [done.counts, data.counts]) (by rw [done.counts, data.counts]) k
     · cases step
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at step
     split at step
     · cases step

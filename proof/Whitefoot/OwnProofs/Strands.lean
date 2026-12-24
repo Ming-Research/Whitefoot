@@ -966,8 +966,8 @@ theorem ctlHost_strands {name : String} {args : List Owned} {waits : Bool} {dest
           setCounts_strands]) <;> rfl
       · cases h
 
-theorem ctlEnd_strands {name : String} {args : List Owned} {status : Held}
-    (h : applyControl env m1 st f callers (.endExecution name args status) accs eff = .next m₂ e) :
+theorem ctlEnd_strands {name : String} {args : List Owned} {status : Held} {dest : Option Place}
+    (h : applyControl env m1 st f callers (.endExecution name args status dest) accs eff = .next m₂ e) :
     m₂.strands = m1.strands := by
   simp only [applyControl] at h
   split at h
@@ -1604,7 +1604,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             rcases hm with ⟨_, rfl⟩ | ⟨_, rfl⟩
             · exact .inl hmode
             · exact .inr (.inr (.inr ⟨_, _, _, _, _, _, rfl, rfl⟩))
-          | endExecution name args status =>
+          | endExecution name args status dest =>
             unfold StrandsShape; rw [ctlEnd_strands hss, hM1s]
             exact hsh'
           | _ => exact False.elim stays

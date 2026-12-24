@@ -52,6 +52,12 @@ theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     rcases last with ⟨g, actual, ws, x, hl, _, eq⟩ | ⟨p, g, actual, ws, hl, _, _⟩
     · exact .inl ⟨_, x, hl, .inl ⟨g, actual, ws, rfl⟩, hq.trans eq⟩
     · exact .inr ⟨p, g, actual, ws, hl, by rw [hq]⟩
+  case endExecution name args status dest =>
+    obtain ⟨g, actual, ws, d, hl, _, eq⟩ := controlMatches_end hc
+    subst eq
+    cases d with
+    | none => cases hq
+    | some x => exact .inl ⟨_, x, hl, .inl ⟨g, actual, ws, rfl⟩, List.eq_of_mem_singleton hq⟩
   all_goals
     unfold controlMatches at hc
     generalize nodeReleases c st0 evs = pair at hc

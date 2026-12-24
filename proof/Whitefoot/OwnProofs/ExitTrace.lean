@@ -462,7 +462,7 @@ private theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame
           cases hc
           exact ((((h.counted _ _).emit _ _ (by simp)).pairs he).lifecycle he').install _
         · cases hc
-  case endExecution name args status =>
+  case endExecution name args status dest =>
     simp only [applyControl] at hc
     split at hc
     · cases hc

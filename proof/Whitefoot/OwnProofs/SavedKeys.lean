@@ -187,7 +187,7 @@ theorem control_refs (reach : R.Reached m) (S : Hold.RowStep R m st f callers u 
   | create kind w v dest n => exact plain (StatementBindings.create_plain hss)
   | input dest n => exact plain (StackOrder.Plain.input .refl vals hss)
   | host name args waits dest writes n => exact plain (StackOrder.Plain.host .refl vals hss)
-  | endExecution name args status => exact equal (StackOrder.end_store hss)
+  | endExecution name args status dest => exact equal (StackOrder.end_store hss)
   | _ => exact False.elim S.rf.edge
 
 omit [Code C P] in
@@ -342,7 +342,7 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
     obtain ⟨mode, h2, _⟩ := ctlHost_strands hss
     rw [S.hM1s] at h2
     exact set_clear_one (st := st) h2 rfl others (low.head (f' := { f with point := n }) rfl)
-  | endExecution name args status =>
+  | endExecution name args status dest =>
     have h2 := ctlEnd_strands hss
     rw [S.hM1s] at h2
     intro y hy

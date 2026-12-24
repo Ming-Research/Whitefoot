@@ -359,7 +359,7 @@ theorem step_inv1 {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             obtain ⟨mode, h2, _⟩ := ctlHost_strands hss
             rw [h2, hM1s]
             exact hinv.set hmem rfl (.inr rfl) (own_head hFf rfl rfl)
-          | endExecution name args status =>
+          | endExecution name args status dest =>
             rw [ctlEnd_strands hss, hM1s]
             exact hinv
           | _ => exact False.elim stays

@@ -615,7 +615,7 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
           refine set_ok (write_ok (writes_ok (emit_quiet ?_ _ _ (by simp [quiet])) first) second) _
           exact hm
         · cases h
-  case endExecution name args status =>
+  case endExecution name args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h

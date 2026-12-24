@@ -1489,7 +1489,7 @@ theorem control (w : Ready m m1 x f fs)
       refine w.settle hs rfl rfl w.live w.runs rfl (goes next) dropsNil (orgs next) q.acts fun value => ?_
       exact q.value (by simpa [Control.receivesValue] using value)
     · cases h
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h

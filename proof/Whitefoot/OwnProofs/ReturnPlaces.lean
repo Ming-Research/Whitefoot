@@ -579,7 +579,7 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     exact set_vacant_one (st := st) reach live old h2 rfl others
       (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
   | host name args waits d ws n => exact (noHost name args waits d ws n rfl).elim
-  | endExecution name args status =>
+  | endExecution name args status dest =>
     have h2 := ctlEnd_strands hss
     rw [S.hM1s] at h2
     intro y hy

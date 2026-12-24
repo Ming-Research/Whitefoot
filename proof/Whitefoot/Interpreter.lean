@@ -604,7 +604,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       .next ((m.setCounts o { c with inputs := c.inputs + 1 }).setStrand
         { st with frames := here next }) eff
     | .error e => .stop (.stuck e)
-  | .endExecution fn args status =>
+  | .endExecution fn args status _ =>
     if st.member then .stop (.stuck whyMemberHost)
     else
       let c := m.counts o

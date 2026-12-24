@@ -590,11 +590,10 @@ theorem step (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exit
           have none_ := bare m st.id st f store evs ctl running res
           have recording : (m.afterRow st.id store evs).record = true :=
             afterRow_record (ExitHistory.recording reach) _ _ _
-          by_cases ends : ∃ name args status, ctl = .endExecution name args status
-          · obtain ⟨name, args, status, rfl⟩ := ends
+          by_cases ends : ∃ name args status dest, ctl = .endExecution name args status dest
+          · obtain ⟨name, args, status, dest, rfl⟩ := ends
             exact .inr (CountHost.ended T none_ recording hss back)
-          · exact .inl (CountControls.control exits T none_ (fun name args status eq => ends ⟨name, args, status, eq⟩) hss
-              back)
+          · exact .inl (CountControls.control exits T none_ (fun _ _ _ _ eq => ends ⟨_, _, _, _, eq⟩) hss back)
     · exact .inl (joining reach joins count live found open_ more due mode frames waits hss back)
     · exact .inl (atomic reach count live found open_ more due mode frames free hss back)
     · exact .inl (CountHost.resume bare reach run count live found open_ more due frames mode hss back)
