@@ -464,7 +464,7 @@ def bodyOf (L : Lowered) : Body T := L.prog.getD 0 {}
 /-- Whether a location is a cover anchored at the place of binding `root`
 and steps `steps`. -/
 def coverAt (root : String) (steps : List (StepR T)) : Loc T → Bool
-  | .cover a _ _ => a.root == .binding root && a.steps == steps
+  | .cover a _ _ _ => a.root == .binding root && a.steps == steps
   | .path _ => false
 
 #eval expectEq "sharedPosition's identities at its head" (heldSymsAt sharedPosition (0, 2))

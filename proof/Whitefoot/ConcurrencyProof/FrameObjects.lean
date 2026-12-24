@@ -368,11 +368,6 @@ theorem plain_cons {k : EvKind} (h : Plain k) (h' : ∀ k ∈ new, Plain k) : �
   · exact h
   · exact h' x hx
 
-theorem plain_none : ∀ k ∈ ([] : List EvKind), Plain k := fun _ h => absurd h List.not_mem_nil
-
-theorem plain_both (h : ∀ k ∈ new, Plain k) (h' : ∀ k ∈ new', Plain k) : ∀ k ∈ new ++ new', Plain k :=
-  fun k hk => (List.mem_append.mp hk).elim (h k) (h' k)
-
 theorem plain_access (x : Access) : Plain (.access x) := ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
 
 /-! ## A release and a close -/
@@ -392,7 +387,7 @@ theorem goes_release {walk : Owned → List ObjId} {p : Place} {q : List Pending
   have first := goes_put (y := y) (o := o) (new := [.access { kind := .consume, place := p }]) hp
     (existsOfGet bound hg) List.mem_cons_self rfl
   have one : ∀ k ∈ [EvKind.access { kind := .consume, place := p }], Plain k :=
-    plain_cons (plain_access _) plain_none
+    plain_cons (plain_access _) plain_nil
   cases h with
   | ref _ _ =>
     simp only [release, hg, hp] at ok
@@ -411,12 +406,12 @@ theorem goes_release {walk : Owned → List ObjId} {p : Place} {q : List Pending
   | owned v =>
     by_cases no : (v.allocations == 0) = true
     · simp only [release, hg, hp, no, ↓reduceIte] at ok
-      refine ⟨_, plain_both one ends_plain, (first.comp (goes_endHandles _ ok)).imp ?_⟩
+      refine ⟨_, plain_append one ends_plain, (first.comp (goes_endHandles _ ok)).imp ?_⟩
       rintro n n' ⟨n₁, ⟨same, u, put, rfl⟩, e⟩
       have g := same.get.symm.trans hg
       exact ⟨by simp only [release, g, put, no, ↓reduceIte]; exact e, same.get.symm⟩
     · simp only [release, hg, hp, no, Bool.false_eq_true, ↓reduceIte] at ok
-      refine ⟨_, plain_both one (plain_both (plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_none)
+      refine ⟨_, plain_append one (plain_append (plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_nil)
         ends_plain), (first.comp ((goes_emit _ [.free v.allocations]).comp (goes_endHandles _ ok))).imp ?_⟩
       rintro n n' ⟨n₁, ⟨same, u, put, rfl⟩, _, rfl, e⟩
       have g := same.get.symm.trans hg
@@ -431,9 +426,9 @@ theorem goes_close {hs : List ObjId} {hd dest : Place} {q : List Pending}
   rename_i x t defined admits get put
   have first := goes_put (y := y) (o := o)
     (new := [.access { kind := .consume, place := hd }, .close x]) put (defined_exists defined) List.mem_cons_self rfl
-  refine ⟨_, plain_both (plain_cons (plain_access _)
-    (plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_none))
-    (plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_none),
+  refine ⟨_, plain_append (plain_cons (plain_access _)
+    (plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_nil))
+    (plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_nil),
     (first.comp (goes_endHandle ok)).imp ?_⟩
   rintro n n' ⟨n₁, ⟨same, u, put', rfl⟩, e⟩
   have g := same.get.symm.trans get
@@ -530,7 +525,7 @@ theorem goes_life {x : ObjId} {r : Option Place} {q : List Pending} (ok : endOfL
         | some w =>
           rw [life_none hm live hw] at ok
           cases ok
-          refine ⟨_, plain_cons (plain false) plain_none, (goes_touch hm rfl dead face_dead).imp ?_⟩
+          refine ⟨_, plain_cons (plain false) plain_nil, (goes_touch hm rfl dead face_dead).imp ?_⟩
           rintro n n' ⟨ob', hn, e, walk, rfl⟩
           have e' := e
           unfold face at e'
@@ -551,8 +546,8 @@ theorem goes_life {x : ObjId} {r : Option Place} {q : List Pending} (ok : endOfL
               have move := goes_move (y := y) (o := o) (m := (m.setObj x (dead ob)).emit y [.endOfLife x true])
                 (kind_root ob.kind x) (r := r) (v := v) (t := t) (by rw [emit_store]; exact get)
                 (by rw [emit_store]; exact ex) (by rw [emit_store]; exact put)
-              refine ⟨_, plain_both (plain_cons (plain true) plain_none)
-                (plain_cons (plain_access _) (plain_cons (plain_access _) plain_none)),
+              refine ⟨_, plain_append (plain_cons (plain true) plain_nil)
+                (plain_cons (plain_access _) (plain_cons (plain_access _) plain_nil)),
                 ((goes_touch hm rfl dead face_dead).comp move).imp ?_⟩
               rintro n n' ⟨n₁, ⟨ob', hn, e, _, rfl⟩, ex', get', u, put', rfl⟩
               rw [emit_store] at ex' get' put'
@@ -744,14 +739,6 @@ section Step
 variable [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
   {e : List Effect}
 
-theorem hostEvents (t : StepCounts.Tally y m m₁ e) :
-    ((stepEvents m (commit m₁ e)).filter Event.host).length = e.count .host := by
-  have counted : m₁.hostDone + e.count .host =
-      m.hostDone + (stepEvents m (commit m₁ e)).countP Event.host := t.committed.2.1
-  have host := t.host
-  rw [← List.countP_eq_length_filter]
-  omega
-
 /-- A step built of operations that go the same way from every machine that
 agrees at what their events name is taken alike, with the whole conclusion of
 the frame of reads. -/
@@ -782,7 +769,7 @@ theorem repeats_from (rm : Reaches c env.unordered (Machine.start c) m)
     (stepAt_of (again kinds n₁ r) (turnAlike (fun i hi => ag.terminates i ?_) turn))
     (t.membersL.trans (List.append_nil _).symm) (t.membersR.trans (List.append_nil _).symm)
     (fun x hx => made x hx n₁ r) fun t ht => absurd rfl (starts _ ht t)
-  rw [hostEvents (StepCounts.strandTally im.record step)]
+  rw [StepCounts.hostCount (StepCounts.strandTally im.record step)]
   exact hi
 
 /-- What a row's control does goes the same way, and leaves one record and
@@ -887,8 +874,8 @@ theorem leave_eq (m : Machine P) (y : StrandId) (rs : List Root) :
 theorem leave_plain (rs : List Root) : ∀ k ∈ leave rs, Plain k := by
   unfold leave
   split
-  · exact plain_none
-  · exact plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_none
+  · exact plain_nil
+  · exact plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_nil
 
 theorem taken_exit {ends : List Root} {rel : List (Place × (Owned → List ObjId))}
     (ok : applyControl env.unordered m st f callers (.scopeExit ends rel next) accs eff = .next m₁ e) :
@@ -918,7 +905,7 @@ theorem taken_begin {target : ObjId} {header : Atomic}
     · cases ok
     · rename_i alone
       cases ok
-      refine taken_plain (plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_none)
+      refine taken_plain (plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_nil)
         (((goes_begin hb).set _ ?_).imp ?_)
       · rfl
       · rintro n n' ⟨n₂, right, rfl⟩
@@ -930,7 +917,7 @@ theorem complete_plain {xs : List ObjId} :
   intro k hk
   obtain ⟨x, _, h⟩ := List.mem_flatMap.mp hk
   exact plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
-    (plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_none) k h
+    (plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_nil) k h
 
 theorem taken_end (ok : applyControl env.unordered m st f callers (.atomicEnd next) accs eff = .next m₁ e) :
     Taken env st f callers (.atomicEnd next) accs eff m m₁ e := by
@@ -1019,33 +1006,10 @@ bindings hold. -/
 theorem activation_alike {act : ActId} (h : SameAct m n act) (um : (m.store.roots.map (·.1)).Nodup)
     (un : (n.store.roots.map (·.1)).Nodup) (q : Held → Bool) :
     (m.store.activation act).any q = (n.store.activation act).any q := by
-  have one : ∀ {m n : Machine P}, SameAct m n act → (m.store.roots.map (·.1)).Nodup →
-      (m.store.activation act).any q = true → (n.store.activation act).any q = true := by
-    intro m n h um found
-    obtain ⟨v, hv, qv⟩ := List.any_eq_true.mp found
-    refine List.any_eq_true.mpr ⟨v, ?_, qv⟩
-    unfold Store.activation at hv ⊢
-    obtain ⟨⟨r, x⟩, mem, eq⟩ := List.mem_filterMap.mp hv
-    cases r with
-    | binding z name =>
-      dsimp only at eq
-      split at eq
-      · rename_i hz
-        have hz : z = act := beq_iff_eq.mp hz
-        subst hz
-        have there := (h.roots name).symm.trans (Store.root?_of_mem um mem)
-        unfold Store.root? at there
-        obtain ⟨w, hw, e⟩ := Option.map_eq_some_iff.mp there
-        have k : w.1 = .binding z name := by simpa using List.find?_some hw
-        refine List.mem_filterMap.mpr ⟨w, List.mem_of_find?_eq_some hw, ?_⟩
-        obtain ⟨w₁, w₂⟩ := w
-        dsimp only at k e
-        subst k e
-        simpa using eq
-      · cases eq
-    | _ => cases eq
-  exact Bool.eq_iff_iff.mpr ⟨one h um,
-    one ⟨h.live.symm, fun x => (h.roots x).symm, fun x => (h.ended x).symm⟩ un⟩
+  have all : ∀ t : Store, t.activation act = t.held act [] := fun t => by
+    simp [Store.activation, Store.held]
+  rw [all, all]
+  exact heldAlike h um un [] q
 
 /-- The end of an activation, its bindings' ends of scope in an order of each
 machine's store. -/
@@ -1198,8 +1162,8 @@ theorem repeats_atomic (rm : Reaches c env.unordered (Machine.start c) m)
     refine repeats_from rm rn here hn turn ag
       (((goes_emit m [.access { kind := .read, place := p }]).reads List.mem_cons_self).set _ ?_).begins ?_ ?_ ?_
     · rfl
-    · exact fun k hk => (plain_cons (plain_access _) plain_none k hk).2
-    · exact fun z hz => absurd rfl ((plain_cons (plain_access _) plain_none _ hz).1 z)
+    · exact fun k hk => (plain_cons (plain_access _) plain_nil k hk).2
+    · exact fun z hz => absurd rfl ((plain_cons (plain_access _) plain_nil _ hz).1 z)
     · rintro kinds n₁ ⟨_, ⟨rfl, same⟩, rfl⟩
       obtain ⟨ev, hv, k⟩ := List.mem_map.mp (show EvKind.access { kind := .read, place := p } ∈ _ by
         rw [kinds]; exact List.mem_cons_self)
@@ -1255,7 +1219,7 @@ theorem repeats_atomic (rm : Reaches c env.unordered (Machine.start c) m)
             cases run
             rw [ite_eq_left again] at there
             refine repeats_from rm rn here hn turn ag ((goes_stay m).set _ ?_).begins
-              (fun k hk => (plain_none k hk).2) (fun z hz => absurd rfl ((plain_none _ hz).1 z)) ?_
+              (fun k hk => (plain_nil k hk).2) (fun z hz => absurd rfl ((plain_nil _ hz).1 z)) ?_
             · rfl
             · rintro _ n₁ ⟨_, rfl, rfl⟩
               exact there

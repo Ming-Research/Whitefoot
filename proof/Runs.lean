@@ -15,6 +15,7 @@ import Fixtures.FirstCaseStates
 import Whitefoot.RootPlaces
 import Whitefoot.OverlapCase
 import Whitefoot.SecondCase
+import Whitefoot.DescribeStatements
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
@@ -678,6 +679,10 @@ structure Cover where
   untouched : Nat := 0
   untouchedJoining : Nat := 0
   touched : Array String := #[]
+  /-- How many arrivals had each version follow the store (`versionsFollow`),
+  and each that did not. -/
+  followed : Nat := 0
+  drifted : Array String := #[]
 
 /-- A count raised by one. -/
 def bump {α : Type} [BEq α] (xs : List (α × Nat)) (k : α) : List (α × Nat) :=
@@ -864,6 +869,9 @@ def coverAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : 
     if again then ({ cv with again := cv.again + 1 }, w)
     else
       let (a, v) := w.atPoint c act dst store entry
+      let cv :=
+        if versionsFollow σ t.state v a then { cv with followed := cv.followed + 1 }
+        else { cv with drifted := cv.drifted.push s!"{dst.fn} at {dst.pos}, phase {dst.phase}" }
       let r := checkCovers σ t.state a v (Fixture.kindOf t.state)
       let cv := { cv with contents := r.contents.foldl bump cv.contents, facts := r.facts.foldl bump cv.facts }
       let cv := { cv with carried := cv.carried + t.state.carried.length }
@@ -1820,6 +1828,11 @@ def firstCaseProblems : List String × Nat × List String := Id.run do
     unless w.cover.untouched > 0 && w.cover.untouchedJoining > 0 do
       ps := ps ++ [s!"the first case, {name}: the untouched check was decided {w.cover.untouched} times, " ++
         s!"{w.cover.untouchedJoining} of them while the activation's strand waited at a join"]
+    unless w.cover.drifted.isEmpty && w.cover.followed > 0 do
+      ps := ps ++ [s!"the first case, {name}: {w.cover.followed} arrivals have each version follow the store, " ++
+        s!"these do not: {w.cover.drifted.toList}"]
+    notes := notes ++ [s!"states: the first concurrent case, {name}: each version follows the store at " ++
+      s!"{w.cover.followed} arrivals decided"]
     notes := notes ++ [s!"states: the first concurrent case, {name}: another source's step decided to leave " ++
       s!"an activation's state untouched {w.cover.untouched} times, {w.cover.untouchedJoining} of them " ++
       s!"while its strand waited at a join, {w.cover.touched.size} not"]
@@ -1846,6 +1859,14 @@ def firstCaseProblems : List String × Nat × List String := Id.run do
     ps := ps ++ [s!"the first case with no scope end: the untouched check reports no step of the started context " ++
       s!"that changes what the root context's state reads: {kept}"]
   notes := notes ++ [s!"states: the first case with no scope end: the untouched check reports {kept.length} steps, the first {kept.head?}"]
+  -- The same code's state root is no longer the object's version once the
+  -- started context wrote it, and no reference parameter's row excuses that.
+  for ms in [firstWatchedMachines, secondWatchedMachines] do
+    let drifted := (watchMachines (firstCaseOf FirstCaseStates.noLeave referentBinding) ms).cover.drifted.toList
+    unless drifted.any (·.startsWith "main at") do
+      ps := ps ++ [s!"the first case with no scope end: no version of main is reported to leave the store: {drifted}"]
+    notes := notes ++ [s!"states: the first case with no scope end: {drifted.length} arrivals have a version " ++
+      s!"that does not follow the store, the first {drifted.head?}"]
   -- Roots placed by their binding alone: the object's state is not where the
   -- binding `value@..^` is, which holds nothing.
   let unplaced := (watchMachines (firstCaseOf firstCaseSym fun _ => none) firstWatchedMachines).cover.failures.toList
@@ -1974,6 +1995,8 @@ def main : IO UInt32 := do
       carried := carried + w.cover.carried
       for f in w.cover.failures do
         problems := problems.push s!"{id} ({kind}): STATE-1 does not hold at an arrival: {f}"
+      for f in w.cover.drifted do
+        problems := problems.push s!"{id} ({kind}): a version does not follow the store: {f}"
       for (_, os) in c.rels do
         for r in os do
           if w.evaluated[r.index]?.getD false then
