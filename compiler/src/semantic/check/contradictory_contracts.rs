@@ -27,14 +27,6 @@ use crate::RuleSet;
 /// The repair of a contract the new checker finds contradictory [DIAG-5].
 const REPAIR: &str = "weaken or remove a postcondition, so that the listed ones can hold together where every requirement does; a type's invariant holds of every value of the type";
 
-/// 1: judge and print every contract under the active rules. 2: the draft's
-/// rules without this judgment.
-pub(crate) static TMP_STUDY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-
-pub(crate) fn tmp_study() -> u8 {
-    TMP_STUDY.load(std::sync::atomic::Ordering::SeqCst)
-}
-
 /// The id an interface member has in the table and the callee rows of its
 /// own judgment, which hold nothing else.
 const MEMBER: FunctionId = FunctionId(0);
@@ -62,7 +54,7 @@ impl TypeContext<'_> {
         judged: impl Fn(usize) -> bool,
     ) -> Result<(), CheckStop> {
         self.contract_runs.clear();
-        if self.declarations.rule_set() != RuleSet::Draft && tmp_study() != 1 {
+        if self.declarations.rule_set() != RuleSet::Draft {
             return Ok(());
         }
         let mut declared = Vec::new();
@@ -90,7 +82,6 @@ impl TypeContext<'_> {
             let run = run?;
             #[cfg(test)]
             questions::note(&functions[*index].function.name, &run);
-            self.tmp_print("function", &functions[*index].function.name, &run)?;
             found.insert(functions[*index].function.id, run);
         }
         self.contract_runs = found;
@@ -196,7 +187,6 @@ impl TypeContext<'_> {
         )?;
         #[cfg(test)]
         questions::note(&signature.name, &run);
-        self.tmp_print("member", &signature.name, &run)?;
         self.verdict_of(signature, &run, written.iter().map(|(selector, relation)| (selector, relation)))
     }
 
@@ -209,34 +199,12 @@ impl TypeContext<'_> {
             .take_declaration(signature.id, MEMBER)
     }
 
-    fn tmp_print(&self, kind: &str, name: &str, run: &ContractRun) -> Result<(), CheckStop> {
-        if tmp_study() != 1 {
-            return Ok(());
-        }
-        match run {
-            ContractRun::Unbuilt => println!("CONTRACT STUDY {kind} unbuilt {name}"),
-            ContractRun::Judged(judged) => match &judged.contradicted {
-                None => println!("CONTRACT STUDY {kind} consistent {name}"),
-                Some(found) => println!(
-                    "CONTRACT STUDY {kind} contradictory {name} route={:?} missing={:?} clauses={:?}",
-                    found.route,
-                    found.missing,
-                    self.contradicted_clauses(found)?
-                ),
-            },
-        }
-        Ok(())
-    }
-
     fn verdict_of<'c>(
         &self,
         signature: &FunctionSignature,
         run: &ContractRun,
         written: impl Iterator<Item = (&'c CheckedPostconditionSelector, &'c RelationTemplate)>,
     ) -> Result<(), CheckStop> {
-        if tmp_study() != 0 {
-            return Ok(());
-        }
         let judged = match run {
             ContractRun::Judged(judged) => judged,
             ContractRun::Unbuilt => {
