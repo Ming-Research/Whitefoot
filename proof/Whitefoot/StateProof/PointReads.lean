@@ -169,7 +169,7 @@ def OwnOk (st s : State σ) (v : SValuation) (now : Store) (R : List ReadUse) (x
     t.versionRead tg.root tg.path = false → t.knownSelection m x ref tg false true tv = true → ∃ W', P W' ∧
       (tg.capture = .plain → readContent σ (evalAll σ v s) s.tyOf tv tg.path = some (.owned W') ∧
         inTypeRange σ (.owned W') target = true) ∧
-      (tg.capture ≠ .plain → (⟨tg.root, t.canon ref, s.projectionOf tg.root⟩ : RangeSource).contents (v.place tg.root)
+      (tg.capture.mode?.isSome = true → (⟨tg.root, t.canon ref, s.projectionOf tg.root⟩ : RangeSource).contents (v.place tg.root)
         ((s.projectionOf tg.root).bind (contentIn (evalAll σ v s))) (some h)
         (contentValue (evalAll σ v s) tv) = some W')
 
@@ -280,6 +280,7 @@ theorem point_leg (C : AroundPoint st s v a)
         version := hversion.1
         type := hversion.2
         capture := by rw [hself]; exact hcn
+        refTy := by rw [hself]; exact hrt
         content := hW
         source := hSA
         typed := htyped
@@ -347,7 +348,7 @@ theorem mapAlternatives_facts (t : State σ) (m : ReadMap) (x ref : String) (ev 
   | some target =>
   rw [mapAlternatives_eq ha ht]
   dsimp only
-  generalize (if (t.targetsOf t.nodes.length ref).all (·.capture != .plain) = true then σ.projectionTy target
+  generalize (if (t.targetsOf t.nodes.length ref).all (·.capture.mode?.isSome) = true then σ.projectionTy target
     else target) = ty
   generalize t.targetsOf t.nodes.length ref = ts
   obtain ⟨_, _, f1, _⟩ := alternativeStep_grow t ts x ref ty ev (t, m) false
@@ -469,7 +470,7 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
         exact point_leg C hroots F O hst href hcn hrs hreq hs1 hr0 (b := true) (lv := lv)
           (by rw [ite_eq_left rfl]; exact ⟨q1, q2, q3 _ hr0⟩))
       ((C.selected hmem).trans hselv) hcap (Or.inl href) hkind (fun b es ks he => (F.range b es ks he).2)
-    exact ⟨h1, tg'.capture != .plain, bne_iff_ne.trans hkind, legHolds_requests hmg.requests h2,
+    exact ⟨h1, tg'.capture.mode?.isSome, hkind, legHolds_requests hmg.requests h2,
       legHolds_requests hmg.requests h3, h4⟩
   | none =>
     rw [hst1] at hg hown hmg
@@ -508,9 +509,8 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
         obtain ⟨_, _, _, _, _, _, hSA⟩ := C.source hmem hta
         rw [hsame] at hal
         rw [htargets, List.all_eq_true]
-        refine Iff.trans ⟨fun hall => bne_iff_ne.1 (hall tg hmem), fun hc x hx => ?_⟩ (kind_of_source hSA)
-        rw [bne_iff_ne, ← beq_eq_false_iff_ne, alternatives_same hal x hx tg hmem, beq_eq_false_iff_ne]
-        exact hc)
+        exact Iff.trans ⟨fun hall => hall tg hmem, fun hc x hx => (alternatives_same hal x hx tg hmem).trans hc⟩
+          (kind_of_source hSA))
       F.range hnone
     exact ⟨h1, range, h2, legHolds_requests hmg.requests h3, legHolds_requests hmg.requests h4, h5⟩
 

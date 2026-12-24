@@ -826,7 +826,17 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
   cases h with
   | owned _ => unfold captureTyped at hcapt; cases hcapt
   | ref q =>
-    obtain ⟨hplaincap, ⟨ty1, hpt, hsty⟩, _⟩ := hSA
+    have hkind : (tg.capture == .plain || tg.capture.mode?.isSome) = true := by
+      rcases known_cases hks with ⟨_, h1, _⟩ | h1 | ⟨_, _, h1⟩
+      · cases h1
+      · rw [hvr] at h1; cases h1
+      · exact h1
+    rcases hSA with ⟨hplaincap, ⟨ty1, hpt, hsty⟩, _⟩ | ⟨h1, h2, _⟩
+    rotate_left
+    · rcases Bool.or_eq_true_iff.1 hkind with h3 | h3
+      · exact absurd (beq_iff_eq.1 h3) h1
+      · rw [← Option.not_isNone, h2] at h3
+        cases h3
     rw [hpath] at hpt
     have hty1 : baseTy = ty1 := Option.some.inj hpt
     subst hty1
@@ -852,7 +862,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
         rw [Option.isNone_iff_eq_none.1 hcapt.1.1]
         rfl
       rw [hmode] at hsame
-      refine ⟨V, fun u hu W1 hW1 => ?_, fun _ => ⟨?_, ?_⟩, fun hne => absurd hplaincap hne⟩
+      refine ⟨V, fun u hu W1 hW1 => ?_, fun _ => ⟨?_, ?_⟩, fun hne => by rw [hplaincap] at hne; cases hne⟩
       · rw [hW] at hW1
         cases hW1
         exact ⟨observe htb hsame u hu, fun _ _ _ h => nomatch h⟩
@@ -876,7 +886,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
     rw [hv, hmode] at hsame
     have hW0 : W = projectRange a.store es := (Option.some.inj hW).symm
     subst hW0
-    refine ⟨.agg false 0 (shell V es.length), fun u hu W1 hW1 => ?_, fun hp => absurd hp hnotplain, fun _ => ?_⟩
+    refine ⟨.agg false 0 (shell V es.length), fun u hu W1 hW1 => ?_, fun hp => by rw [hp] at hnotplain; cases hnotplain, fun _ => ?_⟩
     · have hW1' : W1 = projectRange a.store es := (Option.some.inj hW1).symm
       subst hW1'
       refine ⟨observe htb (fun u hu l hlk => ?_) u hu, fun b' es' ks' he => ?_⟩

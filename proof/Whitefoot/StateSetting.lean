@@ -119,6 +119,12 @@ def Capture.mode? : Capture → Option RangeMode
   | .page _ | .segment _ | .all => some .contiguous
   | .saved mode => mode
 
+/-- Whether the place the target's path names leads to `b`: it is the array
+of a run formed there, and covers whatever a saved reference has. -/
+def Capture.leadsTo (known b : Place) : Capture → Bool
+  | .saved _ => known.covers b
+  | _ => known == b
+
 def Capture.canonical (f : String → String) : Capture → Capture
   | .interval mode lo hi parent => .interval mode (f lo) (f hi) (parent.map f)
   | .page i => .page (f i)

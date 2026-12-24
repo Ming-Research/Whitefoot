@@ -844,13 +844,11 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     if t.capture == .plain then
       return (pathTy σ baseTy t.path).any (σ.sameTy ty) &&
         selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
-    return t.capture.mode?.isNone && ((st.projectionOf t.root).isSome || known.any (·.covers q)) &&
+    return t.capture.mode?.isNone && known.any (·.covers q) &&
       (src.versionPath (some p) (some parent) q).isSome
   | .range b es _ =>
     return t.capture.mode?.isSome && decide es.Nodup && (σ.element ty).isSome &&
-      (match t.capture with
-       | .saved _ => known.any (·.covers b)
-       | _ => known == some b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
+      known.any (t.capture.leadsTo · b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
       es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
         (src.relative (some p) (some parent) q).isSome
   | _ => return false

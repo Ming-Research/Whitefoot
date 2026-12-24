@@ -146,7 +146,7 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
   split
   · have hk := unused_apart st ("observation " ++ name) []
     have hs := addNode_wf w (name := st.unused ("observation " ++ name)) (k := .val .own)
-      (ty := if (t.capture != .plain) = true then σ.projectionTy target else target)
+      (ty := if t.capture.mode?.isSome = true then σ.projectionTy target else target)
       fun _ => nodeOk_unused hl st [] (plain_pre (pre := "observation ") ⟨by decide, by decide⟩ name)
         (fun y hy => by cases hy) rfl
     exact ⟨h.input hs (i := ⟨_, x, atEntry⟩) hk.2.1 (addNode_has st _ _ _) rfl, hs.1,
@@ -165,10 +165,22 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
           · exact rangeSource_has w t.root href' y hy') rfl
     exact ⟨h.step hs rfl, hs.1, some_has (addNode_has st _ _ _)⟩
   next h4 =>
-  have hplain : (t.capture != .plain) = false := by
-    cases hc : (t.capture != .plain) with
-    | false => rfl
-    | true => exact absurd hc h4
+  split
+  · have hs := addNode_wf w (name := st.unused ("place " ++ name))
+      (k := .val (.slot ver (st.rangeSource t.root ref) []))
+      (ty := target)
+      fun _ => nodeOk_unused hl st [] (plain_pre (pre := "place ") ⟨by decide, by decide⟩ name)
+        (fun y hy => by
+          have hy' : y ∈ ver :: (st.rangeSource t.root ref).ref ::
+            ((st.rangeSource t.root ref).projection.toList ++ []) := hy
+          rw [List.append_nil] at hy'
+          rcases List.mem_cons.1 hy' with hy' | hy'
+          · rw [hy']
+            exact has_of_isVer hver
+          · exact rangeSource_has w t.root href' y hy') rfl
+    exact ⟨h.step hs rfl, hs.1, some_has (addNode_has st _ _ _)⟩
+  next h5 =>
+  have hplain : (t.capture == .plain) = true := by simpa using h5
   have htyped : ((st.tyOf ver).bind fun base => pathTy σ base t.path).any (σ.sameTy target) = true := by
     cases ha : ((st.tyOf ver).bind fun base => pathTy σ base t.path).any (σ.sameTy target) with
     | true => rfl
@@ -267,7 +279,7 @@ def entryLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget) (tar
 /-- The captured length `State.mapSelections` reads. -/
 def capturedLength (st : State σ) (ref : String) (t : RefTarget) (current initial : Option String) :
     State σ × Option String :=
-  if t.capture == .plain || (current.isNone && initial.isNone) then (st, none)
+  if t.capture.mode?.isNone || (current.isNone && initial.isNone) then (st, none)
   else (st.addValue (st.unused ("length " ++ ref)) (.extent (st.canon ref)) (σ.int 64 false),
     some (st.unused ("length " ++ ref)))
 
@@ -416,7 +428,7 @@ theorem mapAlternatives_eq (st : State σ) (m : ReadMap) (x ref : String) (entry
       | none => (st, m)
       | some ty =>
         let ts := st.targetsOf st.nodes.length ref
-        let isRange := ts.all (·.capture != .plain)
+        let isRange := ts.all (·.capture.mode?.isSome)
         let ty := if isRange then σ.projectionTy ty else ty
         alternativeLength x ref ts isRange
           ([false, true].foldl (alternativeStep st ts x ref ty entryVers) (st, m)) := rfl
@@ -465,12 +477,12 @@ theorem mapAlternatives_step (hl : StateLaws σ) {st0 st : State σ} {m : ReadMa
       generalize st.targetsOf st.nodes.length ref = ts at hts ⊢
       have hf := foldl_inv (fun r : State σ × ReadMap => Quiet st r.1 ∧ MapInv st0 r) [false, true]
         (g := alternativeStep st ts x ref
-          (if (ts.all (·.capture != .plain)) = true then σ.projectionTy ty else ty) entryVers)
+          (if (ts.all (·.capture.mode?.isSome)) = true then σ.projectionTy ty else ty) entryVers)
         (fun r b _ hr => by
           obtain ⟨s, m'⟩ := r
           exact alternativeStep_inv hl hr.1 hr.2 hts b) (st, m) ⟨Quiet.refl st, h⟩
       generalize List.foldl (alternativeStep st ts x ref
-          (if (ts.all (·.capture != .plain)) = true then σ.projectionTy ty else ty) entryVers) (st, m) [false, true] = r at hf ⊢
+          (if (ts.all (·.capture.mode?.isSome)) = true then σ.projectionTy ty else ty) entryVers) (st, m) [false, true] = r at hf ⊢
       obtain ⟨s, m'⟩ := r
       obtain ⟨hq, hi⟩ := hf
       have hs' : WF s := hi.wf

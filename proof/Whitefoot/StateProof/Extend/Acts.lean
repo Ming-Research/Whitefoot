@@ -975,9 +975,13 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
       | cons t ts =>
         have h6 := List.all_eq_true.1 h4 t (by rw [hts]; exact List.mem_cons_self)
         rw [Bool.and_eq_true] at h6
-        have h7 := capturePath_subscripts h6.1
-        rw [subscripts_append, List.all_append, Bool.and_eq_true] at h7
-        exact h7.2
+        have h7 := h6.1
+        split at h7
+        · rw [Bool.and_eq_true, Bool.and_eq_true] at h7
+          exact h7.1.2
+        · have h8 := capturePath_subscripts h7
+          rw [subscripts_append, List.all_append, Bool.and_eq_true] at h8
+          exact h8.2
     have h := writeThrough_wf w (ref := ref) (targets := st.targetsOf st.nodes.length ref)
       (place := place.canonical st.canon) (wk := st.canonWrite wk) (ver := ver) (region := none)
       (targetsOf_ok w _ ref) (fun i hi => by
