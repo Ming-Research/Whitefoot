@@ -216,9 +216,19 @@ example : ¬ ({ args := [("h", .owned (.handle ([], 0)))] } : EntryStart).Formed
 `StartFormed` holds of a start that passes a handle of a shared object, and
 refuses each start below, all of which `EntryStart.Formed` admits. -/
 
+/-- The one parameter of `releasesHandle`. -/
+theorem oneHandle_param {x : String} {t : T} {mode : BindMode}
+    (param : (x, t, mode) ∈ (releasesHandle.prog.getD 0 {}).params) : x = "h" ∧ t = "Shared" ∧ mode = .own := by
+  have param : (x, t, mode) ∈ [("h", ("Shared" : T), BindMode.own)] := param
+  simpa using param
+
 /-- A `u64` object, a handle of it, and a value parameter that takes it. -/
 theorem oneHandle_startFormed : StartFormed cells releasesHandle.prog[0]? oneHandle where
   formed := formed_of_check (by decide +kernel)
+  kept := by
+    intro b body x t h param
+    obtain rfl := Option.some.inj body
+    exact absurd (oneHandle_param param).2.2 (by decide)
   typed := ⟨fun _ => "u64", fun _ => "u64",
     { objects := by
         intro i x get
@@ -236,14 +246,18 @@ theorem oneHandle_startFormed : StartFormed cells releasesHandle.prog[0]? oneHan
         have eq := List.mem_singleton.mp param
         simp only [Prod.mk.injEq, and_true] at eq
         obtain ⟨rfl, rfl⟩ := eq
-        exact ⟨.handle ([], 0), List.mem_cons_self, by decide +kernel⟩ }⟩
+        exact ⟨.handle ([], 0), List.mem_cons_self, by decide +kernel⟩
+      refs := by
+        intro b body x t param
+        obtain rfl := Option.some.inj body
+        exact absurd (oneHandle_param param).2.2 (by decide) }, trivial⟩
 
 /-- An object whose release ends a handle its `u64` does not hold. -/
 def strayWalk : EntryStart :=
   { oneHandle with objects := [{ object "u64" 1 (u 5) with walk := fun _ => [([], 0)] }] }
 theorem strayWalk_formed : strayWalk.Formed := formed_of_check (by decide +kernel)
 example : ¬ StartFormed cells releasesHandle.prog[0]? strayWalk := by
-  intro ⟨_, _, objectTy, typed⟩
+  intro ⟨_, _, _, objectTy, typed, _⟩
   have here := congrFun (typed.objects 0 _ rfl).2 (u 5)
   simp [releaseWalk, walkF, u] at here
 -- The release of the object stops the machine.
@@ -277,7 +291,7 @@ theorem oneState_arg {t : T} {w v : Owned} (mem : ("h", Held.owned v) ∈ (oneSt
 theorem numberState_formed : (oneState "u64" (u 5)).Formed := formed_of_check (by decide +kernel)
 -- An object whose state is of another type than its handle names.
 example : ¬ StartFormed cells readsState.prog[0]? (oneState "u64" (u 5)) := by
-  intro ⟨_, _, objectTy, typed⟩
+  intro ⟨_, _, _, objectTy, typed, _⟩
   obtain ⟨v, mem, arg⟩ := typed.args _ rfl "h" "Shared<Outer>" List.mem_cons_self
   obtain rfl := oneState_arg mem
   have names := startValue_shared arg (x := object "u64" 1 (u 5)) rfl rfl
@@ -291,7 +305,7 @@ theorem unitState_formed : (oneState "u64" .unit).Formed := formed_of_check (by 
 -- The same where both types are primitive, so that the shape fits.
 #guard fitsTy cells "u64" .unit
 example : ¬ StartFormed cells releasesHandle.prog[0]? (oneState "u64" .unit) := by
-  intro ⟨_, _, objectTy, typed⟩
+  intro ⟨_, _, _, objectTy, typed, _⟩
   obtain ⟨v, mem, arg⟩ := typed.args _ rfl "h" "Shared" List.mem_cons_self
   obtain rfl := oneState_arg mem
   have names := startValue_shared arg (x := object "u64" 1 .unit) rfl rfl
@@ -309,14 +323,14 @@ def machineNamed : EntryStart :=
   { args := passes "r" (lent "$k"), caller := [("$k", .int 8 false 4)] }
 theorem machineNamed_formed : machineNamed.Formed := formed_of_check (by decide +kernel)
 example : ¬ StartFormed cells writesThrough.prog[0]? machineNamed := by
-  intro ⟨_, _, _, typed⟩
+  intro ⟨_, _, _, _, typed, _⟩
   exact absurd (typed.caller "$k" _ List.mem_cons_self).2 (by decide +kernel)
 
 -- A `u64` for a `u8` parameter.
 def wideNumber : EntryStart := { args := [("x", .owned (u 7))] }
 theorem wideNumber_formed : wideNumber.Formed := formed_of_check (by decide +kernel)
 example : ¬ StartFormed cells readsNumber.prog[0]? wideNumber := by
-  intro ⟨_, _, _, typed⟩
+  intro ⟨_, _, _, _, typed, _⟩
   obtain ⟨v, mem, arg⟩ := typed.args _ rfl "x" "u8" List.mem_cons_self
   have mem : ("x", Held.owned v) ∈ [("x", Held.owned (u 7))] := mem
   obtain rfl : v = u 7 := by simpa using mem
@@ -344,7 +358,7 @@ def oneRing (head : Owned) : EntryStart := { args := [("r", .owned (ringAt head)
 #guard (ran readsRing (oneRing (.int 8 false 0))).ended.isNone
 theorem narrowHead_formed : (oneRing (.int 8 false 0)).Formed := formed_of_check (by decide +kernel)
 example : ¬ StartFormed cells readsRing.prog[0]? (oneRing (.int 8 false 0)) := by
-  intro ⟨_, _, _, typed⟩
+  intro ⟨_, _, _, _, typed, _⟩
   obtain ⟨v, mem, arg⟩ := typed.args _ rfl "r" "Ring<u64>" List.mem_cons_self
   have mem : ("r", Held.owned v) ∈ [("r", Held.owned (ringAt (.int 8 false 0)))] := mem
   obtain rfl : v = ringAt (.int 8 false 0) := by simpa using mem
@@ -630,16 +644,19 @@ example : ¬ Realized constantWritten lentConstant lentConstant_formed := by
 
 /-! ## The conformance case whose entry takes two `Args` -/
 
+/-- The one value of an opaque type with no fields, as `Args` is
+(`HasType.fieldless`). -/
+def noParts : Owned := .agg false 0 .nil
+
 /-- Why the case `reject-sysentry-label-repeated` does not run from its
-source with both parameters bound to a normal end, if it does not. The model
-gives a value of the opaque type `Args` no parts. -/
+source with both parameters bound to a normal end, if it does not. -/
 def labelRepeatedProblems (text : String) : List String :=
   match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
   | .derived tree _ =>
     let code := Fixture.codeOf (readSource tree)
-    let start : EntryStart := { args := [("args", .owned .unit), ("again", .owned .unit)] }
+    let start : EntryStart := { args := [("args", .owned noParts), ("again", .owned noParts)] }
     let m : Machine SourcePt := startWith code start
-    let bound := ["args", "again"].all fun x => m.store.root? (.binding start.act x) == some (.owned .unit)
+    let bound := ["args", "again"].all fun x => m.store.root? (.binding start.act x) == some (.owned noParts)
     let status := match (runTo code 200 m).ended with
       | some (.owned (.agg _ _ (.full (.int _ _ n) .nil))) => some n
       | _ => none

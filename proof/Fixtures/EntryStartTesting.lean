@@ -191,15 +191,56 @@ def passedValue (tc : TypeCells T) (s : EntryStart) (objectTy : Nat → T) (x : 
     | .owned v => startValue tc s.objects objectTy t v
     | _ => false
 
+/-- The place of a value and those of its first parts. -/
+def nearPaths : List Path := [] :: (List.range 4).map fun i => [i]
+
+/-- Whether the value `v` of the caller's binding `x` holds a handle of `o`,
+itself or as one of its parts, where no place of `written` covers it. -/
+def keepsHandle (written : List Place) (o : ObjId) (x : String) (v : Owned) : Bool :=
+  nearPaths.any fun path => decide (v.at? path = some (.handle o)) &&
+    written.all fun w => !w.covers ⟨.binding ([], 0) x, path⟩
+
+/-- Whether each frozen object that the argument `h` of parameter `x` reaches
+is kept by a handle of the caller's bindings (`keepsHandle`). -/
+def argKept (b : Body T) (s : EntryStart) (x : String) (h : Held) : Bool :=
+  (h.targets.getD [] ++ h.support.places).all fun q =>
+    match q.root with
+    | .frozen o => s.caller.any fun y =>
+      keepsHandle (if b.row.any (·.path.param == x) then startWrites b s else []) o y.1 y.2
+    | _ => true
+
+/-- `FrozenKept` for handles of the caller's bindings, decided. -/
+def keptCheck (b : Body T) (s : EntryStart) : Bool :=
+  b.params.all fun p => decide (p.2.2 = .own) || s.args.all fun a => a.1 != p.1 || argKept b s p.1 a.2
+
+theorem kept_of_check {b : Body T} {s : EntryStart} (check : keptCheck b s = true) : FrozenKept b s := by
+  intro x t h param arg p reached o root
+  rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp check (x, t, .ref) param) with own | here
+  · exact absurd (of_decide_eq_true own) (by decide)
+  rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp here (x, h) arg) with other | here
+  · simp at other
+  have here : argKept b s x h = true := here
+  unfold argKept at here
+  have here := List.all_eq_true.mp here p (List.mem_append.mpr reached)
+  rw [root] at here
+  obtain ⟨⟨y, v⟩, mem, kept⟩ := List.any_eq_true.mp here
+  unfold keepsHandle at kept
+  obtain ⟨path, _, kept⟩ := List.any_eq_true.mp kept
+  obtain ⟨handle, free⟩ := Bool.and_eq_true_iff.mp kept
+  refine .caller mem (of_decide_eq_true handle) fun w written => ?_
+  simpa using List.all_eq_true.mp free w written
+
 /-- What `StartFormed` asks of a start of an entry whose body is `b`, under one
 typing of the caller's bindings and of the objects, but for the objects'
 walks, decided. `startFormed_of_check` holds it to `StartFormed`: a condition
 added there has to be added here. -/
 def startCheck (tc : TypeCells T) (b : Body T) (s : EntryStart) (callerTy : String → T) (objectTy : Nat → T) : Bool :=
-  formedCheck s &&
+  formedCheck s && keptCheck b s &&
     s.objects.zipIdx.all (fun x => startValue tc s.objects objectTy (objectTy x.2) x.1.value) &&
     s.caller.all (fun x => startValue tc s.objects objectTy (callerTy x.1) x.2 && !machineName x.1) &&
-    b.params.all fun p => decide (p.2.2 = .ref) || passedValue tc s objectTy p.1 p.2.1
+    (b.params.all fun p => decide (p.2.2 = .ref) || passedValue tc s objectTy p.1 p.2.1) &&
+    b.params.all fun p => decide (p.2.2 = .own) ||
+      s.args.all fun a => a.1 != p.1 || startSelects tc s callerTy objectTy p.2.1 a.2
 
 theorem startFormed_of_check {tc : TypeCells T} {b : Body T} {s : EntryStart} {callerTy : String → T}
     {objectTy : Nat → T} (check : startCheck tc b s callerTy objectTy = true)
@@ -207,8 +248,9 @@ theorem startFormed_of_check {tc : TypeCells T} {b : Body T} {s : EntryStart} {c
     StartFormed tc (some b) s := by
   unfold startCheck at check
   simp only [Bool.and_eq_true] at check
-  obtain ⟨⟨⟨formed, objects⟩, caller⟩, args⟩ := check
-  refine ⟨formed_of_check formed, callerTy, objectTy, ⟨?_, ?_, ?_⟩⟩
+  obtain ⟨⟨⟨⟨⟨formed, kept⟩, objects⟩, caller⟩, args⟩, refs⟩ := check
+  refine ⟨formed_of_check formed, (fun b' eq => by obtain rfl := Option.some.inj eq; exact kept_of_check kept),
+    callerTy, objectTy, ⟨?_, ?_, ?_, ?_⟩, trivial⟩
   · intro i x get
     exact ⟨List.all_eq_true.mp objects (x, i) (List.mk_mem_zipIdx_iff_getElem?.mpr get), walks i x get⟩
   · intro x v mem
@@ -227,6 +269,13 @@ theorem startFormed_of_check {tc : TypeCells T} {b : Body T} {s : EntryStart} {c
     | owned v => exact ⟨v, mem, typed⟩
     | ref => cases typed
     | range => cases typed
+  · intro b' eq x t param h arg
+    obtain rfl := Option.some.inj eq
+    rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp refs (x, t, .ref) param) with own | here
+    · exact absurd (of_decide_eq_true own) (by decide)
+    rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp here (x, h) arg) with other | here
+    · simp at other
+    · exact here
 
 /-- The entry of lowered code. -/
 def bodyOf (L : Lowered) : Body T := L.prog.getD 0 {}
@@ -256,6 +305,31 @@ def outer : EntryStart := lendsState "Outer" (strct [strct [u 1], u 2])
 def number : EntryStart := lendsState "u64" (u 5)
 #guard (ran readsLentState number).ended.isNone
 #guard !startCheck cells (bodyOf readsLentState) number (fun _ => "Shared") (fun _ => "u64")
+-- No other typing admits it.
+example : ¬ StartFormed cells (some (bodyOf readsLentState)) number := by
+  intro ⟨_, _, callerTy, objectTy, typed, _⟩
+  have selects := typed.refs _ rfl "r" "Shared<Outer>" List.mem_cons_self (.ref (lent "k")) List.mem_cons_self
+  have type : callerTy "k" = "Shared<Outer>" := by
+    simpa [startSelects, startRootTy, lent, Held.sel?, Held.selectors, RowEdit.selectionTyped, RowEdit.addressTy,
+      RowEdit.route] using selects
+  have handle : startValue cells number.objects objectTy (callerTy "k") (.handle ([], 0)) = true :=
+    (typed.caller "k" _ List.mem_cons_self).1
+  have names := startValue_shared handle (x := object "u64" 1 (u 5)) rfl rfl
+  rw [type] at names
+  have state : cells.state "Shared<Outer>" = some "Outer" := by decide +kernel
+  have eq : objectTy 0 = "Outer" := Option.some.inj (names.symm.trans state)
+  have fits : fitsTy cells (objectTy 0) (u 5) = true := startValue_fits (typed.objects 0 _ rfl).1
+  rw [eq] at fits
+  exact absurd fits (by decide +kernel)
+
+-- An element of a storage, and a range of elements, of the parameter's type
+-- and of another.
+#guard startCheck cells (bodyOf (readsAt 0)) lastTwo (fun _ => "Slots<u8>") (fun _ => "u64")
+#guard !startCheck cells { params := [("r", "Range<u64>", .ref)] } lastTwo (fun _ => "Slots<u8>") (fun _ => "u64")
+#guard startCheck cells (bodyOf writesThrough) { lastTwo with args := passes "r" (slotOf 1) } (fun _ => "Slots<u8>")
+  (fun _ => "u64")
+#guard !startCheck cells { params := [("r", "u64", .ref)] } { lastTwo with args := passes "r" (slotOf 1) }
+  (fun _ => "Slots<u8>") (fun _ => "u64")
 
 /-- `main(r: &u64, h: Frozen<u64>)` releases `h`, then reads `r`. -/
 def readsAfterRelease : Lowered :=
@@ -292,6 +366,72 @@ def keepsFrozen : EntryStart := lendsFrozen [("k", .handle ([], 0))]
 def givesFrozen : EntryStart := lendsFrozen []
 #guard (ran readsAfterRelease givesFrozen).ended.isNone
 #guard !startCheck frozenCells (bodyOf readsAfterRelease) givesFrozen (fun _ => "Shared") (fun _ => "u64")
+
+/-- Without a binding of the caller no handle is kept. -/
+theorem no_caller_keeps {s : EntryStart} (none_ : s.caller = []) {written : List Place} {o : ObjId} :
+    ¬ HandleKept s written o := by
+  intro kept
+  induction kept with
+  | caller mem => rw [none_] at mem; cases mem
+  | frozen _ _ _ _ ih => exact ih
+
+example (tc : TypeCells T) : ¬ StartFormed tc (some (bodyOf readsAfterRelease)) givesFrozen := fun formed =>
+  no_caller_keeps (s := givesFrozen) rfl (formed.kept _ rfl "r" "u64" (.ref frozenValue) List.mem_cons_self List.mem_cons_self
+    frozenValue (.inl List.mem_cons_self) _ rfl)
+
+/-- `main(r: &u64, q: &Shared)` stores a new handle where `q` points, which
+releases the one there, then reads `r`. -/
+def readsAfterStore : Lowered :=
+  { prog := [{
+      params := [("r", "u64", .ref), ("q", "Shared", .ref)], locals := [("n", "Shared", .own), ("y", "u64", .own)],
+      row := [rowReads "r", rowWrites "q"],
+      nodes := [
+        nd [.share "n" (.leaf (lit (u 6))) "u64"] [1],
+        nd [.assign (via "q") (.leaf (mv (B "n"))), .scopeExit []] [2],
+        nd [.init "y" (.leaf (bare (via "r")))] [3],
+        nd [retStatus 0] []] }] }
+
+/-- The caller lends `k`, which holds a handle of the frozen object, and `r`,
+a reference into that object. `others` are its other bindings. -/
+def lendsBoth (others : List (String × Owned)) : EntryStart :=
+  { args := [("r", .ref frozenValue), ("q", .ref (lent "k")), (entryName "r", .ref frozenValue),
+      (entryName "q", .ref (lent "k"))],
+    caller := ("k", .handle ([], 0)) :: others,
+    objects := [⟨.frozen, others.length + 1, u 5, releaseWalk cells "u64"⟩] }
+
+-- The entry overwrites the only other handle, and stops at its read. Where
+-- the caller keeps one more, in a binding or in a part of one, it ends.
+#guard (ran readsAfterStore (lendsBoth [])).ended.isNone
+#guard !startCheck frozenCells (bodyOf readsAfterStore) (lendsBoth []) (fun _ => "Shared") (fun _ => "u64")
+#guard exitOf (ran readsAfterStore (lendsBoth [("j", .handle ([], 0))])) == some 0
+#guard startCheck frozenCells (bodyOf readsAfterStore) (lendsBoth [("j", .handle ([], 0))]) (fun _ => "Shared")
+  (fun _ => "u64")
+#guard startCheck frozenCells (bodyOf readsAfterStore) (lendsBoth [("j", strct [boxed (u 1), .handle ([], 0)])])
+  (fun x => if x == "j" then "BoxHandle" else "Shared") (fun _ => "u64")
+example (tc : TypeCells T) : ¬ StartFormed tc (some (bodyOf readsAfterStore)) (lendsBoth []) := by
+  intro formed
+  have none_ : ∀ written : List Place, lent "k" ∈ written → ∀ o, ¬ HandleKept (lendsBoth []) written o := by
+    intro written lost o kept
+    induction kept with
+    | caller mem _ free =>
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+      have here := free (lent "k") lost
+      simp [Place.covers, lent] at here
+    | frozen _ _ _ _ ih => exact ih
+  have kept := formed.kept _ rfl "r" "u64" (.ref frozenValue) List.mem_cons_self List.mem_cons_self
+    frozenValue (.inl List.mem_cons_self) _ rfl
+  exact none_ _ (by decide +kernel) _ kept
+
+-- An entry whose row does not reach `r` may overwrite the handle: the call
+-- compares no path of `r` with the write [EFF-5].
+#guard startCheck frozenCells { bodyOf readsAfterStore with row := [rowWrites "q"] } (lendsBoth [])
+  (fun _ => "Shared") (fun _ => "u64")
+
+-- A frozen object's value may hold the handle of another, which it keeps.
+example {s : EntryStart} {written : List Place} {z : StartObject} (kept : HandleKept s written ([], 0))
+    (outer : s.objects[0]? = some z) (kind : z.kind = .frozen) (holds : z.value = strct [u 1, .handle ([], 1)]) :
+    HandleKept s written ([], 1) :=
+  .frozen kept outer kind (by rw [holds]; decide +kernel)
 
 /-! The typing holds of the two controls, whose objects have their types'
 walks, and the ownership judgment accepts both entries, whatever it asks of

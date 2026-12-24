@@ -69,7 +69,9 @@ object or a one-word cell, the kind of that object and the type of what it
 holds, and `scalar` says whether a value with no parts is a value of a
 primitive type, by width, signedness and range [TYPE-12]. What the entry
 receives is judged by both (`StartTyped`), and cells that leave them out
-admit no such object and no scalar there. -/
+admit no such object and no scalar there. `size` is the const argument that a
+type's constant `len` or `cap` equals in every state [TYPE-12], and `none` for
+a type whose storage has no constant measure. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
   dropStatus : Ty → DropStatus
@@ -95,6 +97,7 @@ structure TypeCells (Ty : Type) where
   entryView : Ty → Option Ty := fun _ => none
   content : Ty → Option (ObjKind × Ty) := fun _ => none
   scalar : Ty → Owned → Bool := fun _ _ => false
+  size : Ty → Option Nat := fun _ => none
   /-- A handle through which the object's state is only read [SHARE-1]. -/
   readOnly : Ty → Bool := fun _ => false
 

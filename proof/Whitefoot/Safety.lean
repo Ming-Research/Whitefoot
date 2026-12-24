@@ -125,6 +125,10 @@ structure Reader where
   ownTyEq : DecidableEq OwnTy
   cells : SourceProgram → TypeCells OwnTy
   bodies : SourceProgram → OwnProgram OwnTy
+  /-- Chapter 7's type for a type of the setting, both read from one program;
+  `none` for one that is no type of a value. Of a state whose type no type of
+  the setting maps to, the trusted base states no invariant (`StatesMeet`). -/
+  ownType : (p : SourceProgram) → (setting p).Ty → Option OwnTy
   answers : SourceProgram → Nat → Nat → Query OwnTy → Bool
   /-- Chapter 9: the functions with their boundaries and nodes, and what
   OWN-7's judgment reads at each node. -/
@@ -409,13 +413,32 @@ structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Ev
   status : ∀ n h, env.inputs.termination = some (n, h) → ∃ w, h = .owned w
 
 /-- The machine starts with what the entry's caller owns [PROG-3, EXEC-2]:
-every caller establishes it (`EntryStart.Formed`), and all of it is of its
-types under one typing of the caller's bindings and of the objects
-(`StartTyped`), over the cells chapter 7 reads and the entry's body. -/
+every caller establishes it (`EntryStart.Formed`), each frozen object a
+reference argument reaches keeps a handle the entry does not end
+(`FrozenKept`), and all of it is of its types under one typing of the caller's
+bindings and of the objects (`StartTyped`), over the cells chapter 7 reads and
+the entry's body. `meets` is what that typing of the objects owes beside
+(`StatesMeet`). -/
 structure StartFormed {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (entry : Option (Body Ty))
-    (start : EntryStart) : Prop where
+    (start : EntryStart) (meets : (Nat → Ty) → Prop := fun _ => True) : Prop where
   formed : start.Formed
-  typed : ∃ callerTy objectTy, StartTyped tc entry start callerTy objectTy
+  kept : ∀ b, entry = some b → FrozenKept b start
+  typed : ∃ callerTy objectTy, StartTyped tc entry start callerTy objectTy ∧ meets objectTy
+
+/-- The state of each shared object of the start meets every invariant its
+type carries [INV-2]: an atomic statement's block assumes them of the state it
+finds [SHARE-2] (`State.atomicEntry`), and each block that ran before owed
+them as it ended [REL-3]. Object `i` holds a value of type `objectTy i`, and
+`ownType` gives chapter 7's type for a type of the setting. A frozen object's
+value gives no such fact: a call that passes a place of it owes them. -/
+def StatesMeet {σ : StateSetting} {Ty : Type} (ownType : σ.Ty → Option Ty) (history : σ.History) (store : Store)
+    (start : EntryStart) (objectTy : Nat → Ty) : Prop :=
+  ∀ (i : Nat) (x : StartObject), start.objects[i]? = some x → x.kind = .shared →
+    ∀ ty : σ.Ty, ownType ty = some (objectTy i) → ∀ c ∈ σ.carries ty,
+      Holds σ.toRelSetting
+        { entry := store, now := store, history,
+          roots := [{ name := (σ.carriedClause c).1, root := .state ([], i), held := .owned x.value, ty }] }
+        (σ.carriedClause c).2
 
 /-- The entry's call passes each parameter's argument under its name, in
 order, and after them, for each reference parameter, the reference it passes,
@@ -459,8 +482,9 @@ one.
 
 - `entry`: the implementation establishes the entry's arguments, their
   declared types, their ownership and the entry's requirements, before the
-  call [PROG-3], and each object with the state and the walk of its type
-  [STOR-3]. The place an argument lets the entry write is no constant's and
+  call [PROG-3], and each object with a state of its type that meets the
+  invariants the type carries [INV-2], and the walk of that type [STOR-3]. The
+  place an argument lets the entry write is no constant's and
   no frozen object's.
 - `host`: the host's execution histories meet appendix B, and the outcomes it
   produces its declarations [HOST-2, HOST-3]. The construct table's rows
@@ -487,6 +511,8 @@ structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) 
         (arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
           (R.startOf src start))) ∧
     StartFormed (R.cells src) (R.bodies src)[0]? start
+      (StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
+        (R.startOf src start).store start)
   host : HostMeets permits (R.setting src) (R.history src) (R.declaration src) (R.hostArguments src)
     (R.inputTy src) (R.code src) env (R.startOf src start)
   supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)

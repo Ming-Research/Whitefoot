@@ -1,3 +1,4 @@
+import Whitefoot.CoverCheck
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.SecondCaseBodies
@@ -26,6 +27,8 @@ known.
 - `frozen_not_trusted` and `constant_refused`: a reference to a frozen object
   or a constant that the entry writes meets every condition of the trusted
   base on the entry but the one on what it writes.
+- `shared_startFormed`: a start whose shared object's state meets its type's
+  invariant is typed, and one whose state breaks it is refused for that alone.
 - `wrongOutcome_not_hostMeets`: a host that answers a call with a value of
   another type than its declaration's fails the trusted base's condition.
 -/
@@ -121,6 +124,7 @@ def readerOver (σ : StateSetting) (states : RowParams → Source → SourceStat
   ownTyEq := inferInstance
   cells _ := secondCaseCells
   bodies _ := []
+  ownType _ _ := none
   answers _ _ _ _ := false
   CallTy := String
   callTyEq := inferInstance
@@ -341,21 +345,28 @@ theorem value_refused {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
 /-- An entry that receives nothing is typed. -/
 theorem empty_startFormed : StartFormed secondCaseCells none {} where
   formed := EntryStart.formed_empty
+  kept := fun _ h => by cases h
   typed := ⟨fun _ => "u64", fun _ => "u64",
     { objects := fun _ _ h => by simp at h
       caller := fun _ _ h => by cases h
-      args := fun _ h => by cases h }⟩
+      args := fun _ h => by cases h
+      refs := fun _ h => by cases h }, trivial⟩
 
 /-- The default environment is one the trusted base allows a program that
 calls no host function and links no definition, from a start that passes the
-check and is typed. The reader gives no body, so no parameter of one. -/
+check and is typed. The reader gives no body, so no parameter of one, and maps
+no type of its setting to one of the cells, so no object owes an invariant. -/
 theorem trusted {σ : StateSetting} {states : RowParams → Source → SourceStateParams σ}
     {derives : State σ → Obligation → Bool} {history : Array Event → σ.History} {c : SourceCodeK}
     {src : SourceProgram} {start : EntryStart}
     (checked : entryChecked (readerOver σ states derives history c) src start = true)
     (formed : StartFormed secondCaseCells none start) :
     (readerOver σ states derives history c).TrustedBase (fun _ => True) src firstCaseEnv start where
-  entry := ⟨entry_of_checked checked, formed⟩
+  entry := ⟨entry_of_checked checked, formed.formed, formed.kept, by
+    obtain ⟨callerTy, objectTy, typed, _⟩ := formed.typed
+    refine ⟨callerTy, objectTy, typed, fun i x _ _ ty same => ?_⟩
+    have same : (none : Option String) = some (objectTy i) := same
+    cases same⟩
   host := {
     histories := fun _ _ => True.intro
     outcomes := by
@@ -585,6 +596,7 @@ theorem lendingStart_formed {q : Place} (reached : (lendingStart (.ref q)).admit
 theorem lending_startFormed {q : Place} (reached : (lendingStart (.ref q)).admits q.root) :
     StartFormed secondCaseCells none (lendingStart (.ref q)) where
   formed := lendingStart_formed reached
+  kept := fun _ h => by cases h
   typed := ⟨fun _ => "u8", fun _ => "u8",
     { objects := fun _ _ h => by simp [lendingStart] at h
       caller := fun x v mem => by
@@ -592,7 +604,8 @@ theorem lending_startFormed {q : Place} (reached : (lendingStart (.ref q)).admit
         refine ⟨?_, by decide +kernel⟩
         show startValue secondCaseCells [] (fun _ => "u8") "u8" (.int 8 false 4) = true
         decide +kernel
-      args := fun _ h => by cases h }⟩
+      args := fun _ h => by cases h
+      refs := fun _ h => by cases h }, trivial⟩
 
 /-- The trusted base holds of a program with a reference parameter. -/
 theorem lending_trusted :
@@ -657,6 +670,7 @@ theorem frozenStart_formed : frozenStart.Formed where
 
 theorem frozen_startFormed : StartFormed frozenCells none frozenStart where
   formed := frozenStart_formed
+  kept := fun _ h => by cases h
   typed := ⟨fun _ => "Frozen", fun _ => "u8",
     { objects := by
         intro i x get
@@ -668,7 +682,8 @@ theorem frozen_startFormed : StartFormed frozenCells none frozenStart where
       caller := fun x v mem => by
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
         exact ⟨by decide +kernel, by decide +kernel⟩
-      args := fun _ h => by cases h }⟩
+      args := fun _ h => by cases h
+      refs := fun _ h => by cases h }, trivial⟩
 
 /-- A reference to a frozen object the entry writes meets every condition on
 what the entry receives but `WritesNoFrozen`. -/
@@ -727,6 +742,122 @@ example : Receives [("r", "u8", true)] [("r", .ref lentPlace), (entryName "r", .
 example : ¬ Receives [("r", "u8", true)] [("r", .ref lentPlace), ("q", .ref lentPlace)] := by
   unfold Receives
   decide +kernel
+
+/-! ## A shared object whose state breaks its type's invariant -/
+
+/-- The lending setting where a `u8` carries an invariant: it is 4. -/
+def carryingSetting : StateSetting :=
+  { lendingSetting with
+    toRelSetting := { firstCaseRelSetting.withOwnership with
+      carries := fun t => match t with
+        | .owned (.int 8 false) => [()]
+        | _ => [] }
+    carriedClause := fun _ => ("w", .rel (.cmp .eq (.name "w") (.lit 8 false 4))) }
+
+/-- The cells' type for the setting's `u8`. -/
+def carriedType : MT → Option String
+  | .owned (.int 8 false) => some "u8"
+  | _ => none
+
+/-- The type cells with a handle of a shared `u8`. -/
+def sharedCells : TypeCells String :=
+  { secondCaseCells with
+    handle := fun t => t == "Shared"
+    state := fun t => if t == "Shared" then some "u8" else none }
+
+/-- The entry's caller holds the handle of an object whose state is `n`. -/
+def sharedStart (n : Int) : EntryStart :=
+  { caller := [("k", .handle ([], 0))], objects := [⟨.shared, 1, .int 8 false n, releaseWalk sharedCells "u8"⟩] }
+
+/-- What the invariants ask of that start's objects. -/
+def sharedMeets (n : Int) : (Nat → String) → Prop :=
+  StatesMeet (σ := carryingSetting) carriedType #[] {} (sharedStart n)
+
+theorem sharedStart_formed (n : Int) : (sharedStart n).Formed where
+  args := List.nodup_nil
+  caller := by
+    show ["k"].Nodup
+    decide +kernel
+  refs := by
+    intro a mem
+    have mem : a ∈ ([] : List (String × Held)) := mem
+    cases mem
+  known := by
+    intro o mem
+    have mem : o ∈ [(([], 0) : ObjId)] := mem
+    exact ⟨0, List.mem_singleton.mp mem, Nat.zero_lt_one⟩
+  counted := by
+    intro i x get
+    match i, get with
+    | 0, get =>
+      obtain rfl := Option.some.inj get
+      show 1 = List.count (([], 0) : ObjId) [([], 0)] ∧ 0 < 1
+      decide +kernel
+    | i + 1, get => simp [sharedStart] at get
+
+/-- The invariant holds of the state 4, so the start is one the trusted base
+admits. -/
+theorem shared_startFormed : StartFormed sharedCells none (sharedStart 4) (sharedMeets 4) where
+  formed := sharedStart_formed 4
+  kept := fun _ h => by cases h
+  typed := by
+    refine ⟨fun _ => "Shared", fun _ => "u8", ⟨?_, ?_, (fun _ h => by cases h), (fun _ h => by cases h)⟩, ?_⟩
+    · intro i x get
+      match i, get with
+      | 0, get =>
+        obtain rfl := Option.some.inj get
+        exact ⟨by decide +kernel, rfl⟩
+      | i + 1, get => simp [sharedStart] at get
+    · intro x v mem
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+      exact ⟨by decide +kernel, by decide +kernel⟩
+    · intro i x get _ ty same c _
+      have one : c = () := rfl
+      subst one
+      match i, get with
+      | 0, get =>
+        obtain rfl := Option.some.inj get
+        unfold carriedType at same
+        split at same
+        · exact decideStated_holds (by decide +kernel)
+        · cases same
+      | i + 1, get => simp [sharedStart] at get
+
+/-- A comparison that holds is decided true. -/
+theorem holds_rel {σ : RelSetting} {f : RelFrame σ} {r : Rel} (h : Holds σ f (.rel r)) :
+    (evalRel σ f r == some true) = true := beq_iff_eq.mpr h
+
+/-- The state 5 breaks it, whatever types the start is given: the caller's
+handle names a shared `u8`. -/
+example : ¬ StartFormed sharedCells none (sharedStart 5) (sharedMeets 5) := by
+  intro ⟨_, _, callerTy, objectTy, typed, meets⟩
+  have names := startValue_shared (typed.caller "k" _ List.mem_cons_self).1
+    (x := ⟨.shared, 1, .int 8 false 5, releaseWalk sharedCells "u8"⟩) rfl rfl
+  have type : objectTy 0 = "u8" := by
+    have names : (if callerTy "k" == "Shared" then some "u8" else none) = some (objectTy 0) := names
+    split at names
+    · exact (Option.some.inj names).symm
+    · cases names
+  have meets : StatesMeet (σ := carryingSetting) carriedType #[] {} (sharedStart 5) objectTy := meets
+  have same : carriedType (MT.owned (.int 8 false)) = some (objectTy 0) := congrArg some type.symm
+  exact absurd (holds_rel (meets 0 _ rfl rfl (MT.owned (.int 8 false)) same () List.mem_cons_self))
+    (by decide +kernel)
+
+/-- Every other condition admits it. -/
+example : StartFormed sharedCells none (sharedStart 5) where
+  formed := sharedStart_formed 5
+  kept := fun _ h => by cases h
+  typed := by
+    refine ⟨fun _ => "Shared", fun _ => "u8", ⟨?_, ?_, (fun _ h => by cases h), (fun _ h => by cases h)⟩, trivial⟩
+    · intro i x get
+      match i, get with
+      | 0, get =>
+        obtain rfl := Option.some.inj get
+        exact ⟨by decide +kernel, rfl⟩
+      | i + 1, get => simp [sharedStart] at get
+    · intro x v mem
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+      exact ⟨by decide +kernel, by decide +kernel⟩
 
 /-! ## A host that answers with a value of another type -/
 

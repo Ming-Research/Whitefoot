@@ -155,6 +155,16 @@ def rowScalar (t : Ty) (v : Owned) : Bool :=
   | .unit, .unit => true
   | _, _ => (NumTy.ofTy? t).any fun n => isValueOf n v
 
+/-- The const argument that a type's `len` or `cap` equals in every state,
+where its Measures cell gives a constant one: `Array<T, N>`, `Slots<T, N>` and
+`Ring<T, N>` [TYPE-12]. -/
+def constantSize (inv : Inventory) (t : Ty) : Option Nat :=
+  if (rowOf inv t).measures.any fun c => c == .lenConstant || c == .capConstant then
+    match t with
+    | .named _ _ [.lit n] _ => some n
+    | _ => none
+  else none
+
 /-- Whether a type is a read-only handle, a `SharedRead<T>` [SHARE-1]. -/
 def readOnlyHandle : Ty → Bool
   | .named (.prelude "SharedRead") .. => true
@@ -186,6 +196,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     state := stateType inv
     content := contentType inv
     scalar := rowScalar
+    size := constantSize inv
     readOnly := readOnlyHandle
     primitive := rowPrimitive
     releaseAction := releaseAction inv []
