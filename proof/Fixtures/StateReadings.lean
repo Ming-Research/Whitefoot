@@ -357,11 +357,11 @@ theorem reversed_not_reading (bound : List (String × Owned)) :
               have selects : SubscriptSelects secondCaseParams secondCaseSource reversed valuesTy s := step
               have slots := selects directSubscript rfl
               have plain : ¬ hasNode s.kids "range_tail" = true := by
-                rw [hs]
                 simpa using bracketed
               rw [ite_eq_right plain] at slots
-              obtain ⟨n, h, c, len, _, _, each⟩ := slots (Prelude.arrayFilled 4 (.int 64 false 0))
-                (arrayFilled_typed (mtTyped_word.mpr (by decide +kernel)))
+              have zeros : secondCaseTyped (Prelude.arrayFilled 4 (.int 64 false 0)) valuesTy = true :=
+                arrayFilled_typed (z := 0) (mtTyped_word.mpr (by decide +kernel))
+              obtain ⟨n, h, c, len, _, _, each⟩ := slots (Prelude.arrayFilled 4 (.int 64 false 0)) zeros
               have four : reversed.measure valuesTy "len" (Prelude.arrayFilled 4 (.int 64 false 0)) = some 4 := by
                 decide +kernel
               have hn : (n : Int) = 4 := Option.some.inj (len.symm.trans four)
