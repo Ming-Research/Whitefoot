@@ -1,5 +1,10 @@
 # Part L12's proofs: what the statements need before they can be proved
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L12/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 514 (P12) proves the statements part L12 wrote in
 `proof/Whitefoot/Concurrency.lean` (`LEAN-L12.md` describes the part). This
 note records what a reading of the model and fourteen machine-checked instances
@@ -2617,6 +2622,16 @@ cleanup, and M2b1 and M2b2 what it takes of the pairs it exchanges. M2a merges
 first. The others can then be written at once, but for M2a3, which waits for F1
 and F2.
 
+One block for the whole proof of `CleanupTransfers` was replaced by these parts:
+the corrected statements would wait for 5,000 to 7,000 lines, by a guess, while
+the reordering proof was written against false ones. The corrected statements in
+one item and the four proofs in turn in another was not taken: one part held up
+would hold up the rest, and one review would cover all of them.
+
+One change with the whole proof that an overlapped execution is rearranged was
+not taken: its three parts could only be written one after another and would
+merge much later.
+
 ### The three parts of race freedom
 
 A conflict's two places have one root, and [EXEC-4] orders accesses by the
@@ -2628,6 +2643,15 @@ uses, and each use before a later end of the object's life.
 `chapterTwelveRaceFree_of` carries both through the induction. The parts are
 items of their own (#1930, #1932, and #1931 with #1949 and #1950), which can be
 proved at once.
+One item for the statements and every proof was not taken: an error in a
+statement would be found late and, in a proof two to three times the first
+estimate (a guess), one part that is held up would hold up the others.
+The handle part is itself three items. One item proving it in order was not
+taken: an error in a statement would show late, while with the statements tried
+on small programs first, the two proofs can be written at once. Proving the
+order of every use in two atomic statements inside the handle part was not
+taken: the shared-state item proves the same order, and the one argument would
+be written twice.
 
 The table lists each statement, what it says, and which statement gives each
 step of its argument. The first three are proved (`StrandOrder.lean`), and
@@ -2737,6 +2761,18 @@ corrected the relation and proved the shared statements on steps outside the
 open sites, and, where a running member's step is concerned, on item 1965. Each
 may use the frame statements, the member statements of #1031, the invariants
 and `ReachableWellFormed`.
+
+The corrected statements and every proof in one item was not taken: the
+corrections would wait for eight to fifteen thousand lines, by a guess, while
+the reordering proof was written against false statements.
+
+The lemmas the parts share come from those two items (1863 and 1965). Three
+other ways were not taken. One part writing the shared lemmas with its own proof:
+the other parts would wait longer, the corrections would reach main later and
+the review would be long. Each part writing those it needs: the same proof would
+be written three times, unified at the merge and changed in three places later.
+One item for all the shared lemmas: every part would wait for the remaining
+proofs, 2,000 lines or more by a guess, and the review would be longer.
 
 | Statement and file (add `.lean`) | What it says of two adjacent levels |
 | --- | --- |

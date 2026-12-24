@@ -36,8 +36,8 @@ interface statements at the end (`TransfersExtend` and its seven clauses
 `HeaderBinderCovered` and `HeaderInvariantsCovered`) are what the proof
 pieces of part L8 take of one another as premises
 (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
-proofs"). `theorems.txt` lists each with its part and whether it is proved;
-`lake exe theorems` checks the list against this library.
+proofs"). `lake exe theorems`
+says which are proved.
 -/
 
 namespace Kernel

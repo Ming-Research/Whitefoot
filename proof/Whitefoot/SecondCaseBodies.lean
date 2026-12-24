@@ -11,7 +11,8 @@ The program of `SecondCase.lean`, transcribed by hand into the bodies chapter
 (`Fixtures/OwnershipCases.lean`): every binding of the source, by the name
 the construct table and part L8 give it (`binderName`), each place it forms,
 each call with the paths its callee's row writes, and each scope its
-statements leave. Chapter 7 models no operation: a node that computes a
+statements leave. The bodies also give the indexed accesses for
+chapter 8's OP-4 judgment. Chapter 7 models no operation: a node that computes a
 value from operands writes an operation of its result type (`Src.op`), whose
 operands the judgment reads as the node's reads; the value written is the
 run's (`Fixtures/SecondCase.lean` gives it), and realization checks it is of

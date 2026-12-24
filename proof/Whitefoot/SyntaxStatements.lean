@@ -11,9 +11,8 @@ structure, the grammar or the construct table rather than a definition, each
 written as a closed `Prop`, and the joint statements between the pieces of
 their proofs: a statement one piece proves and others take only as the
 premise of an implication (`research/investigations/spec-redesign/LEAN-L2.md`,
-"The pieces of the proofs"). `theorems.txt` lists each with its part and
-whether it is proved; `lake exe theorems` checks the list against this
-library.
+"The pieces of the proofs"). `lake exe theorems`
+says which are proved.
 -/
 
 namespace Kernel
