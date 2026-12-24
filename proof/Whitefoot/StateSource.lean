@@ -102,11 +102,15 @@ def exactRowFacts : String → List Term → Term → List Rel
 /-- The place a reference refers to: a root and the static path below it, a
 subscript standing for any offset. A reference formed through a range is a
 `run` of the place's elements, whose own offsets start at the run's first
-element, so the place is more than it refers to [REF-4]. -/
+element, so the place is more than it refers to [REF-4]. A reference to a part
+of an element of a run is formed through the range too, and its path ends at
+that part; `elements` holds only of a reference to the elements themselves,
+whose path ends at the value that has them. -/
 structure ReferentPlace where
   root : String
   path : SPath := []
   run : Bool := false
+  elements : Bool := false
 
 /-- Where a point's acts read: each name in scope with its root; each
 reference binding whose referent root the code knows, with that root, and
@@ -563,7 +567,10 @@ def referentPlaceAt (f : SourceFn) (pos : SPos) (r : String) : Option ReferentPl
           | [] => some ({ root := base }, [])
         let (ranges, selected) := below.partition fun s => hasNode s.kids "range_tail"
         let path ← wildPath selected
-        return { above with path := above.path ++ path ++ payload, run := above.run || !ranges.isEmpty }
+        -- A range is a borrow's last step, so what it selects is the elements.
+        return { above with
+          path := above.path ++ path ++ payload, run := above.run || !ranges.isEmpty,
+          elements := payload.isEmpty && (!ranges.isEmpty || (below.isEmpty && above.elements)) }
   resolve (positions.length + 1) pos r
 
 /-- The root the reference binding `r` refers to at a position, where it

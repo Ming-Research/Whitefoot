@@ -378,6 +378,26 @@ theorem evWrites_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty} (plain : e.i
   | transfer f n => simp [Ev.isTransfer] at plain
   | _ => rfl
 
+/-- The selections a completed row's values are compared with hold their
+variants at each point before. -/
+theorem variantsHeldTo_of {P : Type} {ctl : Control P} : ∀ (es : List (Ev Ty)) (k n : Nat) (st : AState Ty),
+    writesMatchSourcesFrom kw c before (part ++ rest) ctl k n st es = true →
+      variantsHeldTo kw c before part k n st es = true
+  | [], _, _, _, _ => rfl
+  | e :: es, k, n, st, h => by
+    simp only [writesMatchSourcesFrom, Bool.and_eq_true] at h
+    obtain ⟨⟨⟨_, held⟩, _⟩, later⟩ := h
+    simp only [variantsHeldTo, Bool.and_eq_true]
+    refine ⟨?_, variantsHeldTo_of es _ _ _ later⟩
+    cases e with
+    | select l v bs cov =>
+      by_cases lt : part.length < n + (leafAccesses kw c st l).length
+      · simp only [lt, decide_true, Bool.true_or]
+      · simp only [variantHeld] at held ⊢
+        rw [leaf_prefix l n (by omega)] at held
+        rw [held, Bool.or_true]
+    | _ => rfl
+
 /-- The accesses that pass one parameter in a transfer. -/
 def passAccesses (c : Ctx Ty) (i : Nat) : List (SAccess Ty) :=
   ⟨.consume, [bindingLoc (tempName "arg" i)], false, none, none⟩ ::
@@ -1215,7 +1235,13 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
       rw [split] at r
       exact recordsFollow_of more acc _ r
   have second := rowSourcesTo_of (RowEvent.accesses acc).length node.evs ⟨a, 0, 0, []⟩ sources
-  simp only [attemptRealizes, first, second, Bool.true_and]
+  have third : variantsHeldTo (keyWidths (R.val m f)) c (rowStoreBefore R.code m st f) (RowEvent.accesses acc) 0 0 a node.evs = true := by
+    have written := facts.writesMatchSources
+    unfold writesMatchSources at written
+    rw [split] at written
+    simp only [RowEvent.accesses, List.filterMap_append] at written
+    exact variantsHeldTo_of node.evs 0 0 a written
+  simp only [attemptRealizes, first, second, third, Bool.true_and]
   cases next : row.attempt st.reach with
   | finish => rfl
   | outside why =>
