@@ -114,18 +114,23 @@ def answer (st : Cx) (q : Query String) : Bool :=
 #guard !answer (head true) (.ne (identity 0) (identity 1))
 #guard !prOfStates ObligationProblem.derives noHeads [body] (fun _ _ => some (head true)) 0 3 (.leLen 5 range)
 
-#eval entering.nodes.map (·.name)
-#eval entering.facts.map fun f => (f.id, repr f.stated)
-#eval ObligationProblem.derives entering (.holds .headerInvariant 0 (.rel (.cmp .le (n "hi") (len (deref "r")))) none)
-#eval
-  let (st, m) := entering.valuesFor ["r"]
-  let z := (m.length "r").getD ""
-  (z, st.canon z, ObligationProblem.derivesValues st [] [] (.rel (.cmp .lt (n "i1") (n z))),
-    ObligationProblem.derivesValues entering [] [] (.rel (.cmp .lt (n "i1") (n (st.canon z)))),
-    (ObligationProblem.problemOf entering [] [] (.rel (.cmp .lt (n "i1") (n (st.canon z))))).isSome)
-#eval
-  let g : Stated := .rel (.cmp .le (n "hi") (len (deref "r")))
-  let (_, m) := entering.valuesFor (g.readUses.map (·.root)) (ObligationProblem.entryVersion entering) (some g.readUses)
-  repr (g.checkedValues cx m [])
+/-! ## Two reads of one length -/
+
+/-- A second test of `r^.len` in the body. The head's bound and this one read
+one length, each through a selection of its own. -/
+def tested : Cx :=
+  let (st, m) := (head true).valuesFor ["r"]
+  let st := st.addFact "tested" [] (.rel (.cmp .le (n ((m.length "r").getD "")) (lit 5))) .branch
+  st
+
+#guard tested.WellFormed
+#guard ObligationProblem.derives tested (.holds .localInvariant 0 (.rel (.cmp .le (len (deref "r")) (lit 5))) none)
+#guard ObligationProblem.derives tested (.holds .localInvariant 0 (.rel (.cmp .le (n "hi") (len (deref "r")))) none)
+#guard !ObligationProblem.derives tested (.holds .localInvariant 0 (.rel (.cmp .le (len (deref "r")) (lit 4))) none)
+#guard answer tested (.leLen 5 range)
+
+#eval ("formed length", ObligationProblem.derives (operands.applyAll
+  [.formRange "first" "size" "xs" [] refTy whole (lit 2), .declare "r" "r" "first" "r0"])
+  (.holds .localInvariant 0 (.rel (.cmp .le (len (deref "r")) (lit 2))) none))
 
 end HeaderIdentity

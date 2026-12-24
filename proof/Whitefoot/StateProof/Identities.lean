@@ -378,15 +378,13 @@ theorem selectionAt_interval {mode : RangeMode} {lo hi : String}
       held = .range b (slotPlaces (tc.subscript ty) b hd c (offsets z1.toNat z2.toNat)) [] := by
   unfold selectionAt at h
   dsimp only [bind, pure] at h
-  obtain ⟨sel, hsel, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨l, hl, hsel⟩ := Option.bind_eq_some_iff.1 hsel
-  obtain ⟨k, hk, hsel⟩ := Option.bind_eq_some_iff.1 hsel
-  obtain ⟨⟨src, n⟩, hsrc, hsel⟩ := Option.bind_eq_some_iff.1 hsel
-  obtain ⟨_, _, hsrc⟩ := Option.bind_eq_some_iff.1 hsrc
-  obtain ⟨⟨n', hd, c⟩, hdesc, hsrc⟩ := Option.bind_eq_some_iff.1 hsrc
-  cases hsrc
-  obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+  obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨k, hk, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨⟨n, hd, c⟩, hdesc, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, hg, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨h1, h2⟩ := guard_some hg
+  obtain ⟨sel, hsel, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨b1, s1, z1, hz1, rfl⟩ := offset_some hl
   obtain ⟨b2, s2, z2, hz2, rfl⟩ := offset_some hk
   simp only [selStep, hdesc, Option.map_some] at hsel
@@ -399,9 +397,9 @@ theorem selectionAt_segment {k : String} (h : selectionAt tc s b ty get (.segmen
       selStep tc (fun _ => z.toNat) s (.one b) (.segment ty 0) = some (.elems b es) ∧ held = .range b es [] := by
   unfold selectionAt at h
   dsimp only [bind, pure] at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨i, hi, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨sel, hsel, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨_, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
-  obtain ⟨i, hi, hsel⟩ := Option.bind_eq_some_iff.1 hsel
   obtain ⟨b1, s1, z, hz, rfl⟩ := offset_some hi
   have hform : ∃ es, sel = .elems b es := by
     have hs := hsel

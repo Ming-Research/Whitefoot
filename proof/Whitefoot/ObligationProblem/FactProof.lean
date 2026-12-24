@@ -341,6 +341,106 @@ theorem Base.choice_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below
   rw [Der.Affine.eval_var, Der.Affine.eval_var, B.node_read hJ hver ha, B.mem_content hn hw [], h3]
   exact h2.symm
 
+/-- Nodes that count the same hold the same. -/
+theorem Base.sameCount_content (B : Base E v entry now hist) {a b : SNode σ} (ha : a ∈ E.st.nodes)
+    (hb : b ∈ E.st.nodes) (h : E.sameCount a b = true) :
+    (∃ sv, a.kind = .val sv) ∧ (∃ sv, b.kind = .val sv) ∧ a.ty = b.ty ∧
+      contentIn (evalAll σ v E.st) a.name = contentIn (evalAll σ v E.st) b.name := by
+  obtain ⟨na, ka, ta⟩ := a
+  obtain ⟨nb, kb, tb⟩ := b
+  unfold Env.sameCount at h
+  rw [Bool.and_eq_true] at h
+  obtain ⟨hty, h⟩ := h
+  have hty := B.laws.same_ty _ _ hty
+  dsimp only at hty h
+  subst hty
+  have h1 := Growing.node_content B.wf v ha
+  have h2 := Growing.node_content B.wf v hb
+  dsimp only at h1 h2
+  split at h
+  · obtain rfl := eq_of_beq h
+    refine ⟨⟨_, rfl⟩, ⟨_, rfl⟩, rfl, ?_⟩
+    dsimp only
+    rw [h1, h2]
+    simp only [evalNode, nodeContent]
+  · next ts x us y =>
+    rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨_, rfl⟩, h⟩ := h
+    refine ⟨⟨_, rfl⟩, ⟨_, rfl⟩, rfl, ?_⟩
+    have hxy : contentIn (evalAll σ v E.st) x = contentIn (evalAll σ v E.st) y := by
+      split at h
+      · next hx hy =>
+        rw [Bool.and_eq_true] at h
+        obtain rfl := eq_of_beq h.1
+        have ht := B.laws.same_ty _ _ h.2
+        subst ht
+        obtain ⟨mx, ex⟩ := node?_mem hx
+        obtain ⟨my, ey⟩ := node?_mem hy
+        have h3 := Growing.node_content B.wf v mx
+        have h4 := Growing.node_content B.wf v my
+        dsimp only at h3 h4 ex ey
+        rw [← ex, ← ey, h3, h4]
+        simp only [evalNode, nodeContent]
+      · cases h
+    dsimp only
+    rw [h1, h2]
+    simp only [evalNode, nodeContent, hxy]
+  · cases h
+
+/-- An integer read of a node with no condition is what the frame binds the
+node to. -/
+theorem Base.count_read (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
+    {n : SNode σ} (hn : n ∈ E.st.nodes) {sv : SVal} (hkind : n.kind = .val sv) (hd : (defaultHeld σ n.ty).isSome = true)
+    {k : Nat} {a : Der.Atom} (hk : E.ver (E.countKey n) = .ok k) (ha : E.key (.read k []) = .ok a) :
+    J.val a = leafHeld σ E.labels (frameHeld σ (evalAll σ v E.st) n) n.ty [] := by
+  unfold Env.countKey at hk
+  split at hk
+  · next hv =>
+    obtain ⟨h0, hh0⟩ := Option.isSome_iff_exists.1 (B.valued_content (c := []) rfl hn hkind hv)
+    have hh1 : frameHeld σ (evalAll σ v E.st) n = some h0 := by
+      unfold frameHeld
+      rw [hh0]
+    obtain ⟨w, rfl⟩ := owned_of_default hd (B.held_inRange hn hkind hh1)
+    rw [B.node_read hJ hk ha, hh1]
+    exact B.mem_content hn (Growing.contentValue_of hh0) []
+  · have h1 : J.val a = E.versMem v (evalAll σ v E.st) k [] := B.key_val hJ ha
+    rw [h1, Env.mem_ok v _ hk]
+    unfold verMem
+    rw [node?_of_mem B.names hn]
+
+theorem Base.count_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
+    {n : SNode σ} (hn : n ∈ E.st.nodes) {ls : List Lit} (h : countFacts E n = .ok ls) : ∀ l ∈ ls, l.holds J := by
+  unfold countFacts at h
+  split at h
+  · next m hf =>
+    split at h
+    · cases h
+      intro l hl
+      cases hl
+    · next hc =>
+      obtain ⟨k, hk, h⟩ := bind_ok h
+      obtain ⟨k', hk', h⟩ := bind_ok h
+      obtain ⟨a, ha, h⟩ := bind_ok h
+      obtain ⟨b, hb, h⟩ := bind_ok h
+      cases pure_ok h
+      intro l hl
+      rw [List.mem_singleton.1 hl]
+      have hm : m ∈ E.st.nodes := List.mem_reverse.1 (List.mem_of_find?_eq_some hf)
+      obtain ⟨⟨sv, hs⟩, ⟨sv', hs'⟩, hty, hcont⟩ := B.sameCount_content hn hm (List.find?_some hf)
+      have hd : (defaultHeld σ n.ty).isSome = true := by
+        cases h1 : (defaultHeld σ n.ty).isSome with
+        | true => rfl
+        | false => exact absurd (by rw [h1]; simp) hc
+      have hd' : (defaultHeld σ m.ty).isSome = true := by rw [← hty]; exact hd
+      refine eq_holds ?_
+      rw [Der.Affine.eval_var, Der.Affine.eval_var, B.count_read hJ hn hs hd hk ha,
+        B.count_read hJ hm hs' hd' hk' hb]
+      unfold frameHeld
+      rw [hcont, hty]
+  · cases h
+    intro l hl
+    cases hl
+
 /-- What a node's definition says of its integers holds. -/
 theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {n : SNode σ}
     (hn : n ∈ E.st.nodes) {ls : List Lit} (h : nodeFacts E n = .ok ls) : ∀ l ∈ ls, l.holds J := by
@@ -471,6 +571,8 @@ theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
     · cases h
       intro l hl
       cases hl
+  · exact B.count_facts hJ hn h
+  · exact B.count_facts hJ hn h
   · cases h
     intro l hl
     cases hl

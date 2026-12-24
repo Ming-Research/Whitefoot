@@ -798,6 +798,34 @@ def Env.choiceTr (E : Env σ) (x : Affine) (r : RefRead) : Tr σ Lit := do
   let a ← E.key (.read v p)
   return .eq (x - Affine.var a)
 
+/-- Whether two nodes are one element count: of one reference, or of one
+reference through one choice of a loop head. -/
+def Env.sameCount (E : Env σ) (a b : SNode σ) : Bool :=
+  σ.sameTy a.ty b.ty && match a.kind, b.kind with
+  | .val (.extent x), .val (.extent y) => x == y
+  | .val (.guarded ts (some x)), .val (.guarded us (some y)) =>
+    !ts.isEmpty && decide (ts = us) && match E.st.node? x, E.st.node? y with
+      | some ⟨_, .val (.extent r), t⟩, some ⟨_, .val (.extent s), u⟩ => r == s && σ.sameTy t u
+      | _, _ => false
+  | _, _ => false
+
+/-- The version an unconditional read of a node has (`Env.nameAt`). -/
+def Env.countKey (E : Env σ) (n : SNode σ) : VerKey :=
+  if E.valued [] n.name then .node n.name else .raw n.name
+
+/-- Each selection of a reference adds an element count of its own. Each is
+the oldest that counts the same. -/
+def countFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
+  match E.st.nodes.reverse.find? (E.sameCount n) with
+  | some m =>
+    if m.name == n.name || !(defaultHeld σ n.ty).isSome then .ok [] else do
+      let v ← E.ver (E.countKey n)
+      let w ← E.ver (E.countKey m)
+      let a ← E.key (.read v [])
+      let b ← E.key (.read w [])
+      return [.eq (Affine.var a - Affine.var b)]
+  | none => .ok []
+
 /-- What a node's definition says of its integers with no version written: a
 literal's value, a measure's, the tag of a construction, the atom that
 stands for the tag of a computed truth value, and, of a read through a
@@ -838,6 +866,7 @@ def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       let ds ← reads.mapM (E.choiceTr (Affine.var a))
       return [Der.borAll ds]
     else .ok []
+  | .val (.extent _) | .val (.guarded _ (some _)) => countFacts E n
   | _ => .ok []
 
 /-- A computed truth value, valued with no condition: the result of a
@@ -1003,7 +1032,11 @@ first. -/
 def Env.reached (E : Env σ) : List (SNode σ) :=
   let seeds := E.vers.filterMap fun k => match k with
     | .node x | .part x _ => some x
-    | .raw _ => none
+    | .raw x => match E.st.node? x with
+      | some ⟨_, .val (.guarded (_ :: _) (some y)), _⟩ => match E.st.node? y with
+        | some ⟨_, .val (.extent _), _⟩ => some x
+        | _ => none
+      | _ => none
   (E.st.nodes.foldl (fun (acc : List String × List (SNode σ)) n =>
     if acc.1.contains n.name then (acc.1 ++ n.reads, acc.2 ++ [n]) else acc) (seeds, [])).2
 
