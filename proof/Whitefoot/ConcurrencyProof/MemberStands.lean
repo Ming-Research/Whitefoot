@@ -333,6 +333,7 @@ one from `m₁` to `n`, and that one's step from `n` to `m₂`, where the two ar
 separated at `m`. -/
 structure InTurn (c : C) (env : Env) (m m₁ n m₂ : Machine P) (src src' : StepSource) : Prop where
   first : stepAt c env.unordered m src = some m₁
+  own : m.sourceCleans src = false
   live : src ≠ .terminate
   path : CleanupReaches c env (· = src'.concerns) m₁ n
   second : stepAt c env.unordered n src' = some m₂

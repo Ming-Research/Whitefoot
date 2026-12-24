@@ -102,18 +102,20 @@ structure Uses (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q
 variable (U : Uses c env J V den R m m₂ src.concerns src'.concerns)
 include U
 
-/-- A binding or a state that holds a handle of an object without a record
-before the first step overlaps no place that the second one accesses. -/
+/-- A place that holds a handle of an object without a record before the first
+step overlaps no place that the second one accesses, where the two do not
+write at its root what the other accesses. -/
 theorem noNew (absent : m.obj? o = none) {q : Place} (held : n.heldAt o (.place q) = true)
-    (root : (∃ act name, q.root = .binding act name) ∨ ∃ t, q.root = .state t)
-    {e : Event} (he : e ∈ stepEvents n m₂) {a : Access} (kind : e.kind = .access a) :
-    ¬ ∀ w : Place, w.covers q = true → w.overlaps a.place = true := by
-  intro over
-  have same : n.store.root? q.root = m₁.store.root? q.root := by
-    refine T.rest.store _ ?_ ?_ <;>
-      · intro i h
-        rcases root with ⟨_, _, r⟩ | ⟨_, r⟩ <;> cases r.symm.trans h
+    {e : Event} (he : e ∈ stepEvents n m₂) {a : Access} (kind : e.kind = .access a)
+    (over : ∀ w : Place, w.covers q = true → w.overlaps a.place = true)
+    (clash : ∀ d ∈ stepEvents m m₁, ∀ b, d.kind = .access b → b.place.root = q.root → b.overlaps a = true →
+      b.writes = false) : False := by
   have get : n.store.get? q = some (.owned (.handle o)) := of_decide_eq_true held
+  have same : n.store.root? q.root = m₁.store.root? q.root := by
+    rcases T.rest.gone q.root with same | gone
+    · exact same
+    · rw [FrameStep.get?_of_root?_none gone] at get
+      cases get
   have get₁ : m₁.store.get? q = some (.owned (.handle o)) := by
     rw [← FrameStep.get?_of_root same]
     exact get
@@ -137,22 +139,19 @@ theorem noNew (absent : m.obj? o = none) {q : Place} (held : n.heldAt o (.place 
       split at wrote
       · rename_i b kb
         simp only [Bool.and_eq_true, beq_iff_eq] at wrote
-        have over : b.overlaps a = true := over _ wrote.2
-        have writes : b.writes = true := by simp [Access.writes, wrote.1]
-        have rb : b.place.root = q.root := (HandleOrder.covers_root wrote.2).symm
-        have reads : b.writes = false := by
-          rcases root with ⟨act, name, r⟩ | ⟨t, r⟩
-          · exact (bindingsInTurn U.facts T.start T.first T.live T.path T.second T.live' T.ne T.sides.apart hd he
-              kb kind (by rw [rb, r]; trivial) over).1
-          · exact (T.states U.atomic U.facts U.receives U.quiet hd he kb kind (rb.trans r) (at_.trans r) over).1
-        rw [writes] at reads
-        cases reads
+        have reads := clash d hd b kb (HandleOrder.covers_root wrote.2).symm (over _ wrote.2)
+        simp [Access.writes, wrote.1] at reads
       · cases wrote
-    · rcases root with ⟨act, name, r⟩ | ⟨t, r⟩
-      · simp only [r, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem] at begun
+    · split at begun
+      · rename_i act name r
+        simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem] at begun
         refine begunApart U.facts T.start T.first T.sides T.keeps mem es under kind (at_.trans r) ?_ begun.2
         simpa using begun.1
-      · simp [r] at begun
+      · cases begun
+
+theorem faith₁ : RowsStayLocalIn c env.unordered m₁ :=
+  (MemberRestriction.faithful ⟨T.reach₁, reaches_append T.path.reaches
+    (.step _ _ _ _ T.second (.refl _))⟩ U.facts.faithful).stayLocal
 
 /-- An object whose handle the second step selects existed before the
 first. -/
@@ -164,10 +163,13 @@ theorem selects_old (sel : SelectsHandle n.store y f source o) (reads : Reads n 
     obtain ⟨q, cov, held⟩ := HandlePlaces.handle_place get has
     obtain ⟨e, he, kind⟩ := reads p from'
     have eq := HandleOrder.covers_root cov
-    refine T.noNew U absent held ?_ he kind fun w covers => JoinAvailable.overlapsOfCommon covers cov
+    have at_ : e.kind = .access { kind := .read, place := p } := kind
+    refine T.noNew U absent held he kind (fun w covers => JoinAvailable.overlapsOfCommon covers cov)
+      fun d hd b kb rb over => ?_
     rcases root with ⟨act, name, r⟩ | ⟨i, r, _⟩
-    · exact .inl ⟨act, name, eq.trans r⟩
-    · exact .inr ⟨i, eq.trans r⟩
+    · exact (bindingsInTurn U.facts T.start T.first T.live T.path T.second T.live' T.ne T.sides.apart hd he
+        kb at_ (by rw [rb, eq, r]; trivial) over).1
+    · exact (T.states U.atomic U.facts U.receives U.quiet hd he kb at_ (rb.trans (eq.trans r)) r over).1
   | @frozen i p h o _ from' root get has ih =>
     obtain ⟨ob, found, live⟩ := HandleOrder.there_of_live (links p i from' root)
     have same : n.store.root? (.frozen i) = m.store.root? (.frozen i) :=
@@ -191,13 +193,12 @@ theorem valueOld {e : Event} (he : e ∈ stepEvents n m₂) {a : Access} (kind :
   | guard _ _ _ source => simp [Machine.guardWordSource, root] at source
 
 /-- The two steps access one frozen value only to read. -/
-theorem frozen (own : m.sourceCleans src = false) {e e' : Event} (he : e ∈ stepEvents m m₁)
+theorem frozen {e e' : Event} (he : e ∈ stepEvents m m₁)
     (he' : e' ∈ stepEvents n m₂) {a a' : Access} (kind : e.kind = .access a) (kind' : e'.kind = .access a')
     (root : a.place.root = .frozen o) (root' : a'.place.root = .frozen o) :
     a.writes = false ∧ a'.writes = false := by
-  have faith := (MemberRestriction.faithful ⟨T.reach₁, reaches_append T.path.reaches
-    (.step _ _ _ _ T.second (.refl _))⟩ U.facts.faithful).stayLocal
-  cases valueUse T.start T.first faith own he kind (.inl root) with
+  have faith := T.faith₁ U
+  cases valueUse T.start T.first faith T.own he kind (.inl root) with
   | made _ absent there =>
     rcases T.valueOld U he' kind' root' with old | none
     · exact absurd absent old

@@ -113,8 +113,8 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     obtain ⟨_, rfl⟩ := kind_of_root root
     obtain ⟨absent, there⟩ := HandleOrder.create_new reach step low' hd dk
     have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
-    have valid := (ObjectPlaces.reachedFacts law reach).2 _ (.frozen _) (Or.inl rfl)
-    exact .made ((law valid step).born ((ObjectPlaces.life_none _ _).mpr absent)
+    have valid (i : ObjId) := (ObjectPlaces.reachedFacts law reach).2 i (.frozen i) (Or.inl rfl)
+    exact .made ((law (valid _) step).born ((ObjectPlaces.life_none _ _).mpr absent)
       ((ObjectPlaces.life_ne _ _).mpr there)) absent there
   | @word o' h seen' next p w owes mode at_ root' =>
     obtain ⟨_, _, _, _, f, callers, _, _, _, _, _, frames⟩ := StepHistory.beganAt reach s x _ _ _ _ look mode
@@ -481,7 +481,7 @@ theorem Beside.wordOutside (B : Beside c env m z k s t) (facts : MemberFacts c e
                 have stop := endedTakesNoStep C P c env u src (by rw [h]; rfl)
                 rw [step] at stop
                 cases stop
-            have state := stateAt (MemberRestriction.faithful ⟨reach, .step _ _ _ _ step (.refl _)⟩ facts.faithful)
+            have state := MemberBeside.stateAt (MemberRestriction.faithful ⟨reach, .step _ _ _ _ step (.refl _)⟩ facts.faithful)
               facts.permitted reach running
             have waits : x.member = false := ((state.get look).atomic _ _ _ _ mode).1
             obtain ⟨y, hy⟩ := B.sides.right

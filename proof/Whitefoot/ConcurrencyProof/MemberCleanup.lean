@@ -22,22 +22,24 @@ namespace MemberCleanup
 variable {C P : Type} {u m n : Machine P} {s t : StrandId} {x y : Strand P} {o : ObjId}
 
 /-- Shared objects, and the roots but those of frozen values and words, are at
-`n` as at `u`. -/
+`n` as at `u`, and any other root is, or holds nothing. -/
 structure Rest (u n : Machine P) : Prop where
   kinds : ∀ o, (n.obj? o).map Obj.kind = (u.obj? o).map Obj.kind
   shared : ∀ o ob, ob.kind = .shared → (n.obj? o = some ob ↔ u.obj? o = some ob)
   store : ∀ r, (∀ o, r ≠ .frozen o) → (∀ o, r ≠ .word o) → n.store.root? r = u.store.root? r
+  gone : ∀ r, n.store.root? r = u.store.root? r ∨ n.store.root? r = none
 
-theorem Rest.refl (u : Machine P) : Rest u u := ⟨fun _ => rfl, fun _ _ _ => Iff.rfl, fun _ _ _ => rfl⟩
+theorem Rest.refl (u : Machine P) : Rest u u := ⟨fun _ => rfl, fun _ _ _ => Iff.rfl, fun _ _ _ => rfl, fun _ => .inl rfl⟩
 
 theorem Rest.trans (f : Rest u m) (g : Rest m n) : Rest u n :=
   ⟨fun o => (g.kinds o).trans (f.kinds o), fun o ob k => (g.shared o ob k).trans (f.shared o ob k),
-    fun r a b => (g.store r a b).trans (f.store r a b)⟩
+    fun r a b => (g.store r a b).trans (f.store r a b),
+    fun r => (g.gone r).elim (fun e => (f.gone r).imp e.trans e.trans) .inr⟩
 
 theorem Rest.same (h : Rest u m) (objects : n.objects = m.objects) (store : n.store = m.store) : Rest u n := by
   have look : ∀ o, n.obj? o = m.obj? o := fun o => by unfold Machine.obj?; rw [objects]
   exact ⟨fun o => by rw [look]; exact h.kinds o, fun o ob k => by rw [look]; exact h.shared o ob k,
-    fun r a b => by rw [store]; exact h.store r a b⟩
+    fun r a b => by rw [store]; exact h.store r a b, fun r => by rw [store]; exact h.gone r⟩
 
 theorem Rest.emit (h : Rest u m) (ks : List EvKind) : Rest u (m.emit s ks) := by
   refine h.same ?_ (Machine.emit_store _ _ _)
@@ -56,7 +58,7 @@ theorem Rest.unshared (h : Rest u m) (o : ObjId) : m.unshared o = u.unshared o :
 
 theorem Rest.setObj (h : Rest u m) {ob v : Obj} (found : m.obj? o = some ob) (other : ob.kind ≠ .shared)
     (kind : v.kind = ob.kind) : Rest u (m.setObj o v) := by
-  refine h.trans ⟨fun i => ?_, fun i w k => ?_, fun _ _ _ => rfl⟩
+  refine h.trans ⟨fun i => ?_, fun i w k => ?_, fun _ _ _ => rfl, fun _ => .inl rfl⟩
   · by_cases e : i = o
     · subst e
       rw [HeldLive.obj?_setObj_self, found]
@@ -230,11 +232,18 @@ theorem cleanupRest (owned : CleanupOwned u) (frozen : FrozenHoldsNoShared u) (l
         dsimp only at done
         have put' : Rest u (({ u with store } : Machine P).emit x.id
             [.access { kind := .consume, place := ⟨ob.kind.root o', []⟩ }]) := by
-          refine Rest.emit (u := u) (m := ({ u with store } : Machine P)) ⟨fun _ => rfl, fun _ _ _ => Iff.rfl, fun r nf nw => ?_⟩ _
-          refine ReplayKeep.put_root_other put fun e => ?_
-          obtain ⟨i, h | h⟩ := root
-          · exact nf i (e.trans h)
-          · exact nw i (e.trans h)
+          refine Rest.emit (u := u) (m := ({ u with store } : Machine P))
+            ⟨fun _ => rfl, fun _ _ _ => Iff.rfl, fun r nf nw => ?_, fun r => ?_⟩ _
+          · refine ReplayKeep.put_root_other put fun e => ?_
+            obtain ⟨i, h | h⟩ := root
+            · exact nf i (e.trans h)
+            · exact nw i (e.trans h)
+          · by_cases e : r = ob.kind.root o'
+            · subst e
+              have put : some (u.store.setRoot (ob.kind.root o') none) = some store := put
+              rw [← Option.some.inj put]
+              exact .inr (Store.root?_setRoot_self _ _ _)
+            · exact .inl (ReplayKeep.put_root_other put e)
         have quiet : Rest u u₁ ∧ ∀ q ∈ more, Cleans u q := by
           cases held with
           | ref =>
