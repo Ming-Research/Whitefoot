@@ -1048,6 +1048,10 @@ One Lean item states what gives a faithful symbolic execution and proves the com
 - rejected: an agent proposed proving all of it in one item; the architect rejected it for the owner, because its parts would queue, one blocked part would hold back all of them, and one review would be very large.
 - rejected: an agent proposed one item for the statements and two for the proofs; the architect rejected it for the owner, because four of the pieces would still queue in one item, while five items read only each other's statements and none waits for another.
 
+### decision l12-race-statements-take-that-no-step-names-a-copy
+An execution's faithfulness in the Lean model includes that no step names a member's copy of a cell, and the race statements of part L12 rest on it.
+- rejected: an agent proposed asking only that a site's listed cells are no copies; the architect rejected it for the owner, because it saves almost nothing of what is proved in the end.
+
 ### decision lean-warnings-fail-the-proof-check
 The Lean build of the proof check fails on any warning, a module not rebuilt included, with no linter turned off.
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.
