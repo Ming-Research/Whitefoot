@@ -36,6 +36,12 @@ NEXT_CASES = Path("tests/conformance/next/cases")
 MANIFEST = Path("tests/conformance/manifest.jsonl")
 CASES = Path("tests/conformance/cases")
 LIBRARY = Path("lib/std")
+# Each part of a lib/std record that the draft writes otherwise until the
+# switch: the module, the part as the record has it, and as appendix B does.
+DRAFT_RECORD_LINES = (
+    ("process", "release_map_reserve<V: drop>(map: &Shared<ConcurrentHashMap<V>>,",
+     "release_map_reserve<V: drop>(map: &ConcurrentHashMap<V>,"),
+)
 
 CORE_HEADINGS = [
     "# Kernel Specification",
@@ -960,7 +966,7 @@ def host_errors(root, core, appendix):
     Appendix B's first fence is the host modules' graph rows, each a row of
     lib/std/modules.wfg. Each module of those rows, in their order, has its
     marker line, then its record's fence, which equals its lib/std record byte
-    for byte, then a table with one row per opaque struct the record declares.
+    for byte outside DRAFT_RECORD_LINES, then a table with one row per opaque struct the record declares.
     The core names none of the records' declarations outside the rows of the
     naming tables name_errors exempts and grammar fences: in prose and in
     another table's row inside backticks, in any other fence as an identifier.
@@ -1016,8 +1022,15 @@ def host_errors(root, core, appendix):
         path = LIBRARY / module / "module.wfm"
         if not (root / path).is_file():
             errors.append(f"{where(at)}: std::{module} has no record {path}")
-        elif record[1] != (root / path).read_text():
-            errors.append(f"{where(record[0])}: the record of std::{module} differs from {path}")
+        else:
+            expected = (root / path).read_text()
+            for changed, active, draft in DRAFT_RECORD_LINES:
+                if changed == module and expected.count(active) != 1:
+                    errors.append(f"{path}: does not have once the part the draft changes, '{active}'")
+                elif changed == module:
+                    expected = expected.replace(active, draft)
+            if record[1] != expected:
+                errors.append(f"{where(record[0])}: the record of std::{module} differs from {path}")
         opaque = set()
         for line in record[1].splitlines():
             if DECLARATION.match(line):

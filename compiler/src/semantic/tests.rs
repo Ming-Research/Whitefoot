@@ -30,6 +30,8 @@ mod aggregate_postconditions;
 mod analysis_form;
 mod apart_alone;
 mod apart_alone_sources;
+mod apart_layers;
+mod apart_together;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;
@@ -49,10 +51,13 @@ mod entailment;
 mod entailment_sources;
 mod entry_form;
 mod exclusive_contracts;
+mod first_iteration_corners;
+mod first_iteration_only;
 mod float_conversion;
 mod floating;
 mod frozen;
 mod generics;
+mod header_descriptions;
 mod infix;
 mod inspected_elements;
 mod integer_absolute;
@@ -264,18 +269,38 @@ fn with_resolved_semantics_inputs<ResultValue>(
     // which takes the callback as a trait object and is compiled once.
     let mut run = Some(run);
     let mut result = None;
-    run_resolved_semantics(inputs, &mut |resolved, outcome| {
+    run_resolved_semantics(inputs, crate::RuleSet::Active, &mut |resolved, outcome| {
         let run = run.take().expect("the semantic test callback runs once");
         result = Some(run(resolved, outcome));
     });
     result.expect("the semantic test callback ran")
 }
 
+/// [`with_semantics`] under `rule_set`.
+fn with_semantics_under<ResultValue>(
+    source: &[u8],
+    rule_set: crate::RuleSet,
+    run: impl FnOnce(SemanticOutcome) -> ResultValue,
+) -> ResultValue {
+    let mut run = Some(run);
+    let mut result = None;
+    run_resolved_semantics(
+        &[SourceInput::new("test.wf", source)],
+        rule_set,
+        &mut |_, outcome| {
+            let run = run.take().expect("the semantic test callback runs once");
+            result = Some(run(outcome));
+        },
+    );
+    result.expect("the semantic test callback ran")
+}
+
 fn run_resolved_semantics(
     inputs: &[SourceInput<'_>],
+    rule_set: crate::RuleSet,
     run: &mut dyn FnMut(&crate::ResolvedSyntaxUnit, SemanticOutcome),
 ) {
-    let Ok(bundle) = SourceBundle::with_prelude(inputs, SOURCE_LIMITS) else {
+    let Ok(bundle) = SourceBundle::with_prelude_under(inputs, SOURCE_LIMITS, rule_set) else {
         panic!("semantic test bundle must be valid");
     };
     let LexOutcome::Complete(lexed) = lex(&bundle, LEX_LIMITS) else {
@@ -305,8 +330,9 @@ fn run_resolved_semantics(
     let ResolutionOutcome::Complete(resolved) = outcome else {
         panic!("semantic test source must resolve: {outcome:?}");
     };
-    let checked =
-        crate::native_test_support::timed("semantic-check", || check_semantics(&resolved));
+    let checked = crate::native_test_support::timed("semantic-check", || {
+        check_semantics(&resolved, crate::VerdictScope::BUNDLE)
+    });
     crate::native_test_support::timed("semantic-test-assertions", || run(&resolved, checked))
 }
 

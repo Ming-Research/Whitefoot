@@ -12,7 +12,7 @@ use super::Builder;
 use super::roots::Parts;
 use crate::ir::{
     IrAnalysisArgument, IrAnalysisCall, IrAnalysisInstruction, IrNewContent, IrNodeId,
-    IrReference, IrRootKey, IrStep, IrType, IrValueId,
+    IrReference, IrStep, IrType, IrValueId,
 };
 use crate::{IrConstant, IrOperation};
 
@@ -196,21 +196,11 @@ impl Builder<'_> {
                 let parts = self.array_parts(root)?.with(IrStep::Measure(*measure));
                 self.read(parts, ty, node, false)
             }
-            CheckedExpression::ArrayIndex {
-                root,
-                offset,
-                obligation,
-                target_domain,
-                ..
-            } => {
-                let offset = self.expression(offset, node)?;
-                self.offer(obligation)?;
-                let parts = self.array_parts(root)?.with(IrStep::Index {
-                    offset,
-                    target_domain: Some(*target_domain),
-                });
-                self.owe_at_carrier(expression)?;
-                self.read(parts, ty, node, false)
+            CheckedExpression::ArrayIndex { .. }
+            | CheckedExpression::BufferIndex { .. }
+            | CheckedExpression::RangeIndex { .. } => {
+                let parts = self.element_parts(expression, node)?.ok_or(self.failure)?;
+                self.read(parts, ty, node, names_storage(expression))
             }
             CheckedExpression::BoxTake {
                 binding,
@@ -257,16 +247,24 @@ impl Builder<'_> {
                 self.owe_at_carrier(expression)?;
                 self.read(parts, ty, node, place.root.formation.is_some())
             }
-            CheckedExpression::RangeIndex { place, .. } => {
-                let parts = self.range_element_parts(place, node)?;
-                self.owe_at_carrier(expression)?;
-                self.read(parts, ty, node, place.root.formation.is_some())
-            }
-            CheckedExpression::BorrowRangeIndex { place, .. } => {
+            CheckedExpression::BorrowRangeIndex {
+                place,
+                writable,
+                write_places,
+                ..
+            } => {
                 let parts = self.referent_parts(expression, node)?.ok_or(self.failure)?;
                 self.owe_at_carrier(expression)?;
                 let in_place = place.root.formation.is_some();
-                self.borrow(parts, ty, node, in_place, CheckedMode::Reference, None, Places::default())
+                self.borrow(
+                    parts,
+                    ty,
+                    node,
+                    in_place,
+                    CheckedMode::Reference,
+                    Some(*writable),
+                    write_places.clone(),
+                )
             }
             CheckedExpression::ContainerMeasure { measure, root } => {
                 let parts = self
@@ -283,23 +281,6 @@ impl Builder<'_> {
             }
             CheckedExpression::ReadStorage { root, .. } => {
                 let parts = self.container_parts(root, node)?;
-                self.owe_at_carrier(expression)?;
-                self.read(parts, ty, node, true)
-            }
-            CheckedExpression::BufferIndex {
-                root,
-                offset,
-                obligation,
-                target_domain,
-                ..
-            } => {
-                let parts = self.buffer_parts(root, node)?;
-                let offset = self.expression(offset, node)?;
-                self.offer(obligation)?;
-                let parts = parts.with(IrStep::Index {
-                    offset,
-                    target_domain: Some(*target_domain),
-                });
                 self.owe_at_carrier(expression)?;
                 self.read(parts, ty, node, true)
             }
@@ -471,8 +452,48 @@ impl Builder<'_> {
                     None => return Ok(None),
                 }
             }
-            _ => return Ok(None),
+            _ => return self.element_parts(expression, node),
         }))
+    }
+
+    /// The place an element read names, its subscripts evaluated and the
+    /// records owed at the read placed; `None` for any other expression.
+    fn element_parts(&mut self, expression: &CheckedExpression, node: IrNodeId) -> Built<Option<Parts>> {
+        let parts = match expression {
+            CheckedExpression::ArrayIndex {
+                root,
+                offset,
+                obligation,
+                target_domain,
+                ..
+            } => {
+                let offset = self.expression(offset, node)?;
+                self.offer(obligation)?;
+                self.array_parts(root)?.with(IrStep::Index {
+                    offset,
+                    target_domain: Some(*target_domain),
+                })
+            }
+            CheckedExpression::BufferIndex {
+                root,
+                offset,
+                obligation,
+                target_domain,
+                ..
+            } => {
+                let parts = self.buffer_parts(root, node)?;
+                let offset = self.expression(offset, node)?;
+                self.offer(obligation)?;
+                parts.with(IrStep::Index {
+                    offset,
+                    target_domain: Some(*target_domain),
+                })
+            }
+            CheckedExpression::RangeIndex { place, .. } => self.range_element_parts(place, node)?,
+            _ => return Ok(None),
+        };
+        self.owe_at_carrier(expression)?;
+        Ok(Some(parts))
     }
 
     fn operands(&mut self, expressions: &[CheckedExpression], at: IrNodeId) -> Built<Vec<IrValueId>> {
@@ -809,9 +830,13 @@ impl Builder<'_> {
     /// the call with a new content for every root a written reference actual
     /// may name [EFF-2, EFF-5].
     fn call(&mut self, expression: &CheckedExpression, node: IrNodeId) -> Built<IrValueId> {
+        let CheckedExpression::UserCall { call: site, .. } = expression else {
+            return Err(self.failure);
+        };
         let call = self.call_parts(expression, node)?;
         let result = self.value(expression.ty())?;
         self.emit(node, IrAnalysisInstruction::Call { result, call });
+        self.separate_after(site)?;
         Ok(result)
     }
 
@@ -875,6 +900,7 @@ impl Builder<'_> {
             });
         }
         self.offer(call)?;
+        self.separate_before(call)?;
         let mut new_contents = Vec::with_capacity(written_roots.len());
         for root in written_roots {
             let content = self.content_value(root)?;
@@ -895,22 +921,15 @@ impl Builder<'_> {
             returned_borrow_argument: result_borrow.as_ref().map(|borrow| borrow.argument),
         }))
     }
-
-    /// The root a binding's own storage is, for a holder its path.
-    pub(super) fn binding_root(&mut self, binding: super::super::model::BindingId) -> Built<crate::IrRootId> {
-        if self.is_holder(binding) {
-            self.root(IrRootKey::Holder(binding))
-        } else {
-            self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
-        }
-    }
 }
 
-/// Whether a place expression is a checked storage path, or `Box` content or
-/// a field below one, which the place it names is then reached through.
+/// Whether a place expression is a checked storage path, an element of a
+/// buffer or of a run a segment selection formed over one, or `Box` content
+/// or a field below one, which the place it names is then reached through.
 fn names_storage(expression: &CheckedExpression) -> bool {
     match expression {
-        CheckedExpression::ReadStorage { .. } => true,
+        CheckedExpression::ReadStorage { .. } | CheckedExpression::BufferIndex { .. } => true,
+        CheckedExpression::RangeIndex { place, .. } => place.root.formation.is_some(),
         CheckedExpression::BoxDeref { value, .. } | CheckedExpression::ProjectValue { value, .. } => {
             names_storage(value)
         }

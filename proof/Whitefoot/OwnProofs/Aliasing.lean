@@ -17,14 +17,23 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m u 
   {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {fn : Nat}
   {chosen : Place → Prop} {b : Body Ty} {w : Call}
 
-private theorem duration (hb : R.prog[w.fn]? = some b) (h : R.Reached m)
-    (live : Live w R chosen b m) (path : ReachesAbove R.code R.env w.strand w.depth m u) :
+omit [DecidableEq Ty] in
+private theorem reaches_of_above {s : StrandId} {d : Nat} (path : ReachesAbove R.code R.env s d m u) :
+    Reaches R.code R.env m u := by
+  induction path with
+  | refl => exact .refl _
+  | step _ _ _ src step _ _ ih => exact .step _ _ _ src step ih
+
+private theorem duration (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b m)
+    (path : ReachesAbove R.code R.env w.strand w.depth m u)
+    (start : Reaches R.code R.env (Machine.start R.code) m) (h : R.Reached u) :
     Live w R chosen b u := by
   induction path with
   | refl => exact live
-  | step m m' n src step deep _ ih =>
+  | step m m' n src step deep rest ih =>
+    have here : R.Reached m := h.earlier start (reaches_of_above (.step _ _ _ src step deep rest))
     have deep : Deep w m'.strands := fun y hy => .inl (deep y hy)
-    refine ih ⟨h.1, h.2.1, h.2.2.1.tail step, h.2.2.2⟩ ?_
+    refine ih ?_ (start.tail step) h
     cases src with
     | strand s =>
       have byStep : stepBy R.code R.env m s = some m' := step
@@ -33,9 +42,9 @@ private theorem duration (hb : R.prog[w.fn]? = some b) (h : R.Reached m)
       simp only [hu] at byStep
       split at byStep
       · cases byStep
-        exact strandStep (u := u) h live hb hu deep
+        exact strandStep (u := u) here live hb hu deep
       · cases byStep
-    | host s => exact (StrandsShape.no_production (reached_strands h.1 h.2.2.1) step).elim
+    | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, hst, _⟩ := stepAt_terminate step
       unfold Live
@@ -130,9 +139,9 @@ theorem callAliasing : CallAliasing := by
     exact (FrameStep.inv_reaches run₀.1 (FrameStep.inv_start R.code)).first _
   let w : Call := ⟨s, st₀.frames.length, f₁.act, callee, pos⟩
   let chosen := fun p => ∃ path ∈ writes, p ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act path
-  have before : R.Reached m₀ := ⟨reach.1, reach.2.1, run₀.1, reach.2.2.2⟩
-  have after : R.Reached m₁ :=
-    ⟨reach.1, reach.2.1, run₀.1.tail (s := .strand s) step, reach.2.2.2⟩
+  have started : Reaches R.code R.env (Machine.start R.code) m₁ := run₀.1.tail (s := .strand s) step
+  have after : R.Reached m₁ := reach.earlier started (reaches_of_above path)
+  have before : R.Reached m₀ := after.before (src := .strand s) run₀.1 step
   have start : Live w R chosen b m₁ := by
     refine initial before run₀ row hs hf size point hb names bound rfl fresh stacks ?_ ?_
     · intro rest shape g hg same
@@ -145,7 +154,7 @@ theorem callAliasing : CallAliasing := by
     obtain ⟨p, hp, eq⟩ := selected r he wr
     rw [eq] at hq
     exact ⟨p, hp, hq⟩
-  have live := duration (w := w) hb after start path
+  have live := duration (w := w) hb start path started reach
   obtain ⟨same, within⟩ := finish live run hr.2.2 len
   have body : R.prog[fn]? = some b := by rw [same]; exact hb
   refine writes_under_call hr body ?_ res ha hw ho

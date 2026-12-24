@@ -1,0 +1,22 @@
+fn probe(a: u64, b: u64, c: Bool) -> r: u64 pure contract {
+  requires a <= 8_u64;
+  requires b <= 8_u64;
+} {
+  let y = a;
+  if c {
+    let x0 = y;
+    let x1 = y + b;
+    let x2 = x1 + x0;
+    let x3 = x2 + x1;
+    let x4 = x3 + x2;
+    let x5 = x4 + x3;
+    let x6 = x5 + x4;
+    set y = x6;
+  }
+  invariant bounded: y <= 10000000_u64;
+  return y;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -121,11 +121,15 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a referent step of a value that is no reference",
      .exact "a range reference's referent read by a step other than a subscript",
      .exact "a range reference's referent read whole",
+     .exact "a run of elements outside a borrow",
+     .exact "a length of a value that is no range reference",
+     .exact "a length of a place that is no run",
      .exact "a subscript offset that is no u64",
      .exact "a run endpoint that is no u64",
      .exact "a construction that does not write each declared field",
      .exact "the exchange takes two references",
      .exact "a guard that is no Bool",
+     .exact "an object's creation or share in a guard",
      .exact "a condition that is no Bool",
      .exact "a scrutinee that is a reference its expression does not form",
      .exact "a starting call's argument that is a reference",
@@ -160,6 +164,8 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a delivery outside a value initializer",
      .exact "a delivery with no expression",
      .exact "a match with no scrutinee",
+     .exact "a handle no operation of the statement makes",
+     .exact "a result list's stage past its expressions",
      .exact "a counted loop without two endpoints",
      .exact "a counted loop without a binding",
      .exact "a break outside its loop",
@@ -171,14 +177,10 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "an entry place waits for part L4",
      .around "no function " ""]),
    (.unmodeled,
-    -- An element of a run no reference holds, `v[lo..hi][i]` [OP-4]. No item
-    -- owes its row.
-    [.exact "a run of elements outside a borrow",
-     -- A field place that is a measure, such as `len` (#1843); any other is
-     -- the reader's to give.
-     .exact "a field place waits for part L4",
-     -- What the reader gives (`RowParams`, and a source whose generic functions
-     -- are their instances), and the place of a named constant (#762).
+    -- What the reader gives (`RowParams`, and a source whose generic functions
+    -- are their instances), a measure's read among it, and the place of a
+    -- named constant (#762).
+    [.exact "a field place waits for part L4",
      .exact "a payload field place waits for part L4",
      .exact "a subscript waits for part L4",
      .exact "a run of a base with no subscript",
@@ -190,21 +192,18 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .around "the name " " is not in scope",
      .exact "array_filled's type arguments are outside the provisional rows",
      .exact "array_filled takes an element type and a count, and one value",
-     -- `return musttail f(..)`, whose row no item owes; a call of a function
-     -- whose definition the build or the host supplies gives this reason too.
+     -- `return musttail f(..)`, and a call of a function whose definition the
+     -- build or the host supplies (#1848).
      .exact "a function call outside a call position",
      -- Such a call, by what its arguments, its results or its name are taken
-     -- for. No item owes its row.
+     -- for (#1848).
      .exact "an operation on a reference",
      .around "" " is called through its record",
      .around "" " names no row of the operation table",
-     -- Such a call, or a starting call, bound to a result list. No item owes
-     -- its row.
+     -- Such a call, or a starting call, bound to a result list (#1848).
      .exact "a result list bound from no function",
-     -- `return f(..), b`, and an object made as a whole statement or in such
-     -- a list. No item owes their rows.
-     .exact "a result list holding a call waits for part L13",
-     .exact "an object's creation or share whose handle no binding, assignment, delivery or return takes"])]
+     -- `return f(..), b` (#1848).
+     .exact "a result list holding a call waits for part L13"])]
 
 /-- The part whose judgments exclude a stuck reason, or none for a reason of
 no part. -/

@@ -681,9 +681,9 @@ private theorem covered (path : PassesThrough c env m u) (cover : CoveredIn V de
     CoveredIn V den u := by
   have here := ((initial c).path path.1).current
   have later := here.path path.2
-  intro i e x y k idx kind ordinary member pre
+  intro i e x y k idx kind ordinary member chosen pre
   obtain ⟨idx', ordinary'⟩ := Progress.access here later idx kind ordinary
-  rcases cover i e x y k idx' kind ordinary' (later.members member) pre with own | ⟨apart, witness⟩
+  rcases cover i e x y k idx' kind ordinary' (later.members member) chosen pre with own | ⟨apart, witness⟩
   · exact .inl own
   · exact .inr ⟨fun z l hz => apart z l (later.members hz), witness⟩
 
@@ -719,7 +719,9 @@ theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
     h.2.2.2 n x f fs o header seen pt b reads (through suffix path) hx mode frames len eval
   exact ⟨fun step => sources (taken suffix step), localReads⟩
 
-private theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
+/-- The premises on an execution's own steps hold at every machine it passed
+through. -/
+theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
     StepsFaithful c env J V den u where
   covered := covered path h.covered
   sites := ⟨fun n x f fs t evs entries cells pt hp =>
@@ -730,6 +732,7 @@ private theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c e
   stayLocal := localRows path.2 h.stayLocal
   counted := fun n hp => h.counted n (through path.2 hp)
   firstFrame := fun n x f fs t evs ctl y k hp => h.firstFrame n x f fs t evs ctl y k (through path.2 hp)
+  names := fun n y step => h.names n y (taken path.2 step)
 
 end MemberRestriction
 
@@ -764,7 +767,6 @@ theorem memberFactsRestrict : MemberFactsRestrict := by
       obtain ⟨law, held, typed⟩ := facts.lawful n x f fs t evs entries cells pt cl
         (through path.2 hp) mem run pending frame row listed
       exact ⟨law, held, fun w st ids hw => typed w st ids (through path.2 hw)⟩
-    names := fun n y step => facts.names n y (taken path.2 step)
     sites := ?_
     resources := fun n hp => facts.resources n (through path.2 hp)
     soloHandles := fun y k start ⟨before, s, reached, step, rest, born⟩ =>

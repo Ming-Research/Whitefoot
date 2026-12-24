@@ -277,7 +277,7 @@ theorem emit_store_emit (m : Machine P) (t u : Store) (s : StrandId) (ks ks' : L
     ({ (({ m with store := t } : Machine P).emit s ks) with store := u } : Machine P).emit s ks' =
       ({ m with store := u } : Machine P).emit s (ks ++ ks') := by
   unfold Machine.emit Machine.noteBindings
-  cases hr : m.record <;> simp [hr, Machine.originOf, Machine.strand?, List.foldl_append]
+  cases m.record <;> simp [Machine.originOf, Machine.strand?, List.foldl_append]
 
 /-- The same of the writes of places in order (`writePairs`). -/
 theorem writesAlike {s : StrandId} {hs : List ObjId} : ∀ (ps : List (Place × Held)) {m n m' : Machine P},

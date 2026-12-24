@@ -67,7 +67,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Check the host tools
@@ -87,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
-          base=${BASE_INPUT:-$(git merge-base origin/main HEAD)}
+          base=${BASE_INPUT:-$(sh .github/merge-base.sh)}
           [[ "$base" =~ ^[0-9a-f]{40}$ ]] || { echo "base must be a full commit" >&2; exit 1; }
           git merge-base --is-ancestor "$base" origin/main || { echo "base is not on main" >&2; exit 1; }
           # The commit id is stated once, in accept.py; the tag only keeps it
@@ -114,7 +114,7 @@ jobs:
           {
             printf 'candidate=%s\nbase=%s\nfrozen_runner=%s\n' "$(git rev-parse HEAD)" "$base" "$FROZEN"
             printf 'native_optimization_flags=%s\n' "$candidate_flags"
-            rustc -vV; cargo --version; /usr/bin/clang --version; objdump --version; uname -a; lscpu
+            rustc -vV; cargo --version; /usr/bin/clang --version; objdump --version; uname -srm; lscpu
             find research/experiments/par-demand -type f -exec sha256sum {} + | sort -k2
           } > "$RUNNER_TEMP/host.txt"
           { echo "BASE=$base"; echo "BASE_TREE=$base_tree"; echo "CANDIDATE=$(git rev-parse HEAD)"; } >> "$GITHUB_ENV"
@@ -185,7 +185,7 @@ jobs:
           if [ -d "$RUNNER_TEMP/s3" ]; then
             tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/s3-images.tar.gz" s3
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: par-default-accept-smoke

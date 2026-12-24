@@ -33,7 +33,7 @@ holds and the release of its result (`PendingRecord`).
 The walk also says whose authority the step uses: each write, creation, share
 and close is under the write holdings of the stepping strand's record at `a`,
 and a row and a join run at that record's reach. The events it appends apart
-from those operations write no place. And each object the new record holds was
+from those operations write no place (`EvKind.writes`). And each object the new record holds was
 held by the record at `a`, or no other strand of `a` holds it (`Takes`).
 
 `StepWalk.step` proves that by cases on the step function, once. The host's

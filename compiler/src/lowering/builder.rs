@@ -6,7 +6,7 @@ mod atomic;
 mod call_grain;
 mod contexts;
 mod lock_ledger;
-mod map_values;
+mod map_fields;
 mod parameters;
 mod prelude;
 pub(crate) use prelude::layout_ceiling;
@@ -29,12 +29,13 @@ use super::*;
 use split::{Synthesis, SynthesisCell};
 pub(super) use split::{
     accumulator_decline_detail, chunk_symbol, frame_decline_detail, frame_estimate, identity,
-    operation, payload_family_decline_detail, prune_capture_parameters, split_detail, split_line,
-    splitter,
+    keep_captures, operation, payload_family_decline_detail, split_detail, split_line, splitter,
+    used_captures,
 };
-pub(super) use atomic::{Root, block_bindings, expression_bindings, statement_bindings};
+pub(super) use atomic::{Below, Root, block_bindings, expression_bindings, statement_bindings};
 pub(super) use contexts::{await_site, context_wrapper, join_description, permission_site};
 pub(super) use lock_ledger::AtomicLedger;
+pub(super) use map_fields::field_maps;
 pub(super) use probe::{Needle, recognize_byte_walk};
 pub(super) use runs::lower_measure;
 pub(super) use wake::{Condition, Operand, WakeScope, callback_captures, guard_condition};
@@ -289,7 +290,6 @@ pub(super) fn lower_program_with(
     };
     let base_nominals = lower_nominals(base_types, &checked.data, &reached.nominals)?;
     let constants = lower_constants(base_types, &checked.data)?;
-    map_values::refuse_map_values(&checked.data, &reached.nominals, emitted())?;
     let mut types = physical_types::PhysicalTypes::new(
         &checked.data,
         &reached,
@@ -321,6 +321,20 @@ pub(super) fn lower_program_with(
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
+    // Which arguments a call passes for a reference its callee's declared
+    // effects do not name.
+    let unnamed_parameters = physical
+        .variants
+        .iter()
+        .map(|variant| {
+            let function = &checked.data.functions[variant.source.0 as usize];
+            function
+                .parameters
+                .iter()
+                .map(|parameter| ParameterFacts::of(function, parameter).unnamed)
+                .collect()
+        })
+        .collect::<Vec<Vec<bool>>>();
     // The [PAR-1 candidate] permission table, read exactly as the checker
     // produced it. Lowering selects which permitted groups it can actualize
     // and never widens one — and reads the table at all only when this
@@ -362,6 +376,7 @@ pub(super) fn lower_program_with(
             }
         })
         .collect::<Result<Vec<_>, LoweringFailure>>()?;
+    let map_values = checked.data.rule_set == crate::RuleSet::Draft;
     let setup = ProgramSetup {
         data: &checked.data,
         variants: &physical.variants,
@@ -377,10 +392,17 @@ pub(super) fn lower_program_with(
             constants: &constants,
             checked_functions: &checked.data.functions,
             function_results: &function_results,
+            unnamed_parameters: &unnamed_parameters,
             synthesis: &synthesis,
             lock_ledger_sources: &checked.data.lock_ledger_sources,
             target_ledger_sources: &checked.data.target_ledger_sources,
             wait_report_sources: &checked.data.wait_report_sources,
+            map_values,
+            clears_maps: map_values
+                && emitted().any(|source| {
+                    let function = &checked.data.functions[source.0 as usize];
+                    function.body.is_none() && function.name == "map_clear"
+                }),
         },
     };
     let mut functions = lower(&setup)?;
@@ -389,11 +411,11 @@ pub(super) fn lower_program_with(
     let (synthesized, mut actualization) = synthesis.into_inner().finish()?;
     functions.extend(synthesized);
     // Once every body and cleanup is complete, remove unobserved forwarding
-    // and then merge each block parameter whose incoming edges all carry one
-    // value into that value, before work estimates and backend storage
-    // planning see the graph. This changes no source signature and adds or
-    // removes no instruction; merging rewrites the operands that named a
-    // removed parameter.
+    // and the addresses nothing uses, and then merge each block parameter
+    // whose incoming edges all carry one value into that value, before work
+    // estimates and backend storage planning see the graph. This changes no
+    // source signature; merging rewrites the operands that named a removed
+    // parameter.
     for function in &mut functions {
         parameters::prune_block_parameters(function, 0, &[])?;
         parameters::merge_equal_block_parameters(function)?;
@@ -405,8 +427,9 @@ pub(super) fn lower_program_with(
     // Last, number each function's values in definition order and drop the
     // ids the passes above and the lowering left with no definition, which
     // the backend would otherwise read as slots.
-    for function in &mut functions {
+    for (index, function) in functions.iter_mut().enumerate() {
         function.number_values();
+        super::rewrite::validated_uses(function).map_err(|failure| failure.of_function(index))?;
     }
     let nominal_ceilings = nominals
         .iter()
@@ -415,6 +438,16 @@ pub(super) fn lower_program_with(
                 .ok_or(LoweringFailure::InvalidCheckedProgram)
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let uses_map_values = map_values
+        && nominals.iter().any(|nominal| {
+            matches!(
+                nominal.kind,
+                IrNominalKind::Shared {
+                    shape: IrShared::Map { .. },
+                    ..
+                }
+            )
+        });
     Ok(IrProgram {
         nominal_ceilings,
         nominals,
@@ -424,6 +457,7 @@ pub(super) fn lower_program_with(
         actualization,
         sequential_compute_refusal,
         recursion_budget,
+        map_values: uses_map_values,
         #[cfg(test)]
         loop_candidate_constructions,
     })
@@ -450,10 +484,19 @@ pub(super) struct LoweringContext<'program> {
     pub(super) checked_functions: &'program [crate::semantic::CheckedFunction],
     /// Every physical function's declared IR result, indexed by its IR ordinal.
     pub(super) function_results: &'program [IrType],
+    /// For every physical function, whether each of its parameters is a
+    /// reference its declared effects do not name.
+    pub(super) unnamed_parameters: &'program [Vec<bool>],
     pub(super) synthesis: &'program SynthesisCell,
     pub(super) lock_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
     pub(super) target_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
     pub(super) wait_report_sources: &'program HashMap<NodePath, crate::SourceDescription>,
+    /// Whether maps are ordinary values, as under the draft's rules: one its
+    /// owner alone reaches is written without a lock.
+    pub(super) map_values: bool,
+    /// Whether the program clears a map, whose values a statement releases
+    /// when it ends; only asked where maps are ordinary values.
+    pub(super) clears_maps: bool,
 }
 
 pub(super) fn lower_scalar_constant(value: &CheckedValue) -> Result<IrConstant, LoweringFailure> {
@@ -710,6 +753,9 @@ pub(super) fn lower_function<'program>(
         if facts.box_keeping {
             builder.box_keeping_reference_parameters.push(value);
         }
+        if facts.unnamed {
+            builder.unnamed_reference_parameters.push(value);
+        }
         if !bindings.insert(parameter.binding) {
             return Err(LoweringFailure::InvalidCheckedProgram);
         }
@@ -750,6 +796,9 @@ pub(super) struct ParameterFacts {
     pub(super) whole_write: bool,
     /// A reference every declared write of which goes below a `Box`.
     pub(super) box_keeping: bool,
+    /// A reference of any kind, ranges and runs included, that no declared
+    /// effect names: the body reads and writes nothing through it [EFF-2].
+    pub(super) unnamed: bool,
 }
 
 impl ParameterFacts {
@@ -770,6 +819,7 @@ impl ParameterFacts {
         let reference = parameter.mode == CheckedMode::Reference;
         Self {
             readonly: parameter.mode.is_reference() && writes.is_empty(),
+            unnamed: parameter.mode.is_reference() && writes.is_empty() && reads.is_empty(),
             whole_read: reference && reads.iter().any(|path| path.steps.is_empty()),
             whole_write: reference && writes.iter().any(|path| path.steps.is_empty()),
             box_keeping: reference
@@ -909,11 +959,14 @@ struct IrBuilder<'program> {
     erasure: TypeLowering<'program>,
     nominals: &'program [IrNominal],
     elements: &'program [IrType],
+    /// [`LoweringContext::map_values`].
+    map_values: bool,
     parameters: Vec<(IrValueId, IrType)>,
     readonly_reference_parameters: Vec<IrValueId>,
     whole_read_reference_parameters: Vec<IrValueId>,
     whole_write_reference_parameters: Vec<IrValueId>,
     box_keeping_reference_parameters: Vec<IrValueId>,
+    unnamed_reference_parameters: Vec<IrValueId>,
     values: Vec<IrType>,
     blocks: Vec<BuildingBlock>,
     current: Option<IrBlockId>,
@@ -926,11 +979,13 @@ impl<'program> IrBuilder<'program> {
             erasure: context.erasure,
             nominals: context.nominals,
             elements: context.elements,
+            map_values: context.map_values,
             parameters: Vec::new(),
             readonly_reference_parameters: Vec::new(),
             whole_read_reference_parameters: Vec::new(),
             whole_write_reference_parameters: Vec::new(),
             box_keeping_reference_parameters: Vec::new(),
+            unnamed_reference_parameters: Vec::new(),
             values: Vec::new(),
             blocks: Vec::new(),
             current: None,
@@ -970,6 +1025,7 @@ impl<'program> IrBuilder<'program> {
             whole_read_reference_parameters: self.whole_read_reference_parameters,
             whole_write_reference_parameters: self.whole_write_reference_parameters,
             box_keeping_reference_parameters: self.box_keeping_reference_parameters,
+            unnamed_reference_parameters: self.unnamed_reference_parameters,
             source_signature: None,
             source_calls: Vec::new(),
             lock_ledger: Vec::new(),

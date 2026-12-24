@@ -67,7 +67,8 @@ the one the trusted base owes among the trusted base's conditions.
 | Premise | Owning part and rule | What it says |
 | --- | --- | --- |
 | `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says, and at each step of a running frame the places its call names are the node's paths' places (`DestinationsRealized`): a call's results go to bindings of the calling activation or, at an update, to the target's place; each reference argument selects its path's places and is bound to its parameter's entry target as well (`entryName`); and a host call writes its substituted row's write places. A return, the forwarding construct and a match take their row as an evaluation of the operand handed to their dispatch (`Evaluates`, any first access), and a return, the forwarded failure's included, may first leave the scopes with their releases queued and return at the body's return sink (`ReturnsWith`) |
-| `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, the return sink among a return's and the forwarding construct's, each overlapped run's member entry is at a node of the same function [WAIT-2, PAR-1, PAR-2], and every body's vertices are numbered below its count (`BodyView.numbered`), so FN-11's search (`reachableVertices`) closes within `vertices` rounds |
+| `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, the return sink among a return's and the forwarding construct's, or where a member of the function ends (`Realization.memberEnd`), each overlapped run's member entry is at a node of the same function or at such an end [WAIT-2, PAR-1, PAR-2], and every body's vertices are numbered below its count (`BodyView.numbered`), so FN-11's search (`reachableVertices`) closes within `vertices` rounds |
+| `MembersRealized` | L2, WAIT-2, GRAM-13 | an overlapped run's members stay at their run's points and end where the layout says. A member's end is at no node and its row returns nothing; a point members execute at is a node's, its rows go on only at such points or at a member's end, and none leaves the activation; a run's members start at one of the two; and no activation of a function starts at either or reaches either from its other points, so none returns there without its results |
 | `SuppliedCodeConfined` | the trusted base that supplies appendix A's definitions [PRE-1, FN-1] | the code of a function the build supplies and no host module declares stays among its own points, at no node: it calls, starts, makes a host call, ends the execution and transfers nowhere, runs no overlapped run, and returns one value per declared result |
 | `ValuesWellTyped` | L3, TYPE rules | the value a match's or a forwarding's evaluation hands its dispatch is a value of its operand's type |
 | `TypeValuesExact` | L3, TYPE rules, PRE-1 | an integer type's values are its range, an enum's its variants |
@@ -152,21 +153,26 @@ referent fixed at the call with the cover's steps in the later store, an
 L4 statement that OWN-7's judgment stays sound over the stores of a call,
 and the induction over the call's span, are asked of an item of their own.
 
-No execution statement of this part yet speaks of a program in which an
-overlapped run's member completes. A member's activation ends only by a
-return, whether the run is overlapped or executed in order, and
-`RealizesCalls` admits a return only at a return node, at the return sink
-and in the forwarding construct's failure continuation; the body's view
-marks no node where a member ends. So `CallStepsProgress`,
-`CompletesByReturn`, `WaitingOnlyUnderWaiting`, `CallRowComposes`,
-`ArgumentsDoNotInterfere`, `RowApartSound`, `ForwardedFailureReturned` and `PureLicenceSound` say
-nothing of such a program, and `RowApartSound`'s member step speaks only of
-members that have not returned. Where a member ends is read off the
-construct table's rows for runs and counted loops [WAIT-2, GRAM-13], which
-no part realizes on the machine yet, so writing it here would fix #762's
-reading of those rows ahead of it. An observation asks #762 and part L12 to
-mark that node in the view, admit a member's return there and nowhere else,
-and prove that the overlapped-run fixture's code realizes the program.
+An overlapped run's member ends by a return of nothing, whether the run is
+overlapped or executed in order [WAIT-2]. `RealizesCalls` judges only the
+rows at the body's nodes and admits a return only at a return node, at the
+return sink and in the forwarding construct's failure continuation, so a
+member's end is at no node: the realization names those points
+(`Realization.memberEnd`) and those a member executes at
+(`Realization.inMember`), and `MembersRealized` says how the code moves among
+them. A mark in the body's view would be something chapter 9's judgments must
+be shown to ignore, and a return of nothing admitted at every node would let
+a function return without its results. Six statements take
+`MembersRealized` beside `ControlCellsStructural`: `CallStepsProgress`,
+`CompletesByReturn`, `RowApartSound`, `WaitingOnlyUnderWaiting`,
+`ForwardedFailureReturned` and `PureLicenceSound`. `Fixtures/MemberEnds.lean` proves the premises of two
+programs whose members complete: one member that ends where it starts, and
+two members that write bindings first. No member there makes a call. It also proves what they refuse: a member's end the
+layout does not mark, one placed at a node, a return of nothing at a
+function's own node, a member that returns a value, and a function whose row
+goes on at a member's end. The
+construct table's rows meet these premises once #1225 proves it; the reading
+that names the points is #762's.
 
 Every premise of `PureLicenceSound` on the callee's code states a condition
 EFF-3 sets on a licensed call. `LicensedReadsNone` and `LicensedStartsNone`
@@ -223,9 +229,9 @@ start and makes no shared access gives no step taken there one.
     admits a waiting call anywhere in a waiting function's body, and the
     rules of overlap permission exclude it from every overlapped strand
     [PAR-1, PAR-2], so it is not among the reasons `CallStepsProgress`
-    excludes (`l6Reasons`), and that statement takes no premise for it. No
-    statement of L12 yet concludes that no reachable member step is stuck
-    with it; L14 needs one beside `CallStepsProgress`.
+    excludes (`l6Reasons`), and that statement takes no premise for it. L12's
+    `MembersNeverWait` proves that no member of a permitted execution comes to
+    such a control, and L14 composes it beside `CallStepsProgress`.
   - `Control.start` keeps L12's binding destination; the last return of a
     context a binding statement started hands its results to that binding
     under FN-1's count (`whyResults`), and a self-tail transfer's releases
@@ -369,8 +375,8 @@ start and makes no shared access gives no step taken there one.
   a self-tail transfer only at a tail node. A
   match row and every other row end in none of these (`ownedByNoKind`). With
   `ControlCellsStructural` and `SuppliedCodeConfined`, every frame an
-  execution reaches is at a point the layout places or a point of a
-  supplied definition, so a program's call nodes bound every host call a
+  execution reaches is at a point the layout places, at a member's end or a
+  point of a supplied definition, so a program's call nodes bound every host call a
   call can make.
 - A strand at a waiting host call whose outcome is not produced is in the
   legal wait `Stop.waits .host`; a host call that does not wait completes in
@@ -422,8 +428,9 @@ against the host's production of an outcome:
   same instance makes `HostEffectsFollowSharedState` false, which no ended
   or final form names, and the two instances make the pieces
   `SerialMatchesInOrder` (b) and `TakenReordersToSerial` false.
-  - Corrected: the three statements take `¬ HostTerminated m`, and the
-    pieces take it through `TakenFaithful.notTerminated`, so they say what
+  - Corrected: the three statements take `¬ HostTerminated m`, and so do the
+    pieces (`TakenFaithful.notTerminated`, and `SerialMatchesInOrder` (b)
+    of its serial execution), so they say what
     they said before the machine had the termination;
     `Fixtures/ConcurrencyCounterexamples.lean` shows both instances, and
     `LEAN-L12-PROOF.md` lists them. No statement yet says what overlap

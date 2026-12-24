@@ -516,7 +516,7 @@ private theorem source {src : StepSource} (h : Bounded m) (ok : stepAt c env m s
   StepWalk.source (walk c env src.concerns) (hostWalk src.concerns) (Kept.refl h) ok
 
 /-- The host's production adds no key. -/
-private theorem host_members {t : StrandId} (ok : stepAt c env m (.host t) = some n) :
+theorem host_members {t : StrandId} (ok : stepAt c env m (.host t) = some n) :
     n.members = m.members := by
   simp only [stepAt] at ok
   split at ok
@@ -532,7 +532,7 @@ private theorem host_members {t : StrandId} (ok : stepAt c env m (.host t) = som
   · cases ok
 
 /-- The host's termination adds no key. -/
-private theorem terminate_members (ok : stepAt c env m .terminate = some n) :
+theorem terminate_members (ok : stepAt c env m .terminate = some n) :
     n.members = m.members := by
   simp only [stepAt] at ok
   split at ok
@@ -709,6 +709,31 @@ theorem Birth.bornFree {C P : Type} [Code C P] {c : C} {env : Env} {m next : Mac
   exact ⟨st, lookup, running, pending, mode, holding⟩
 
 open Birth in
+/-- Each taken member of a machine the execution reaches names a strand. -/
+theorem Birth.listed {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
+    (reached : Reaches c env (Machine.start c) m) :
+    ∀ y k, (y, k) ∈ m.members → k.taken = true → ∃ st, m.strand? y = some st := by
+  refine reaches_invariant
+    (fun x => ∀ y k, (y, k) ∈ x.members → k.taken = true → ∃ st, x.strand? y = some st) ?_ ?_ reached
+  · intro y k mem
+    simp [Machine.start] at mem
+  · intro a b src before ih step y k mem taken
+    have bound : Bounded a := by
+      intro w hw
+      obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+      exact (reachableWellFormed C P c env a before).2.2.2.1 st inside
+    have result := source bound step
+    by_cases old : (y, k) ∈ a.members
+    · obtain ⟨st, look⟩ := ih y k old taken
+      have here := result.grow y (present look)
+      cases found : b.strand? y with
+      | some x => exact ⟨x, rfl⟩
+      | none =>
+        obtain ⟨x, inside, id⟩ := List.mem_map.mp here
+        exact (List.find?_eq_none.mp found x inside (beq_iff_eq.mpr id)).elim
+    · obtain ⟨_, st, look, _⟩ := result.added y k mem old taken
+      exact ⟨st, look⟩
+
 /-- A taken member that a step of a reachable machine adds begins in one
 frame, the first activation of its own origin, owing no step. -/
 theorem Birth.bornFrame {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}
@@ -724,5 +749,19 @@ theorem Birth.bornFrame {C P : Type} [Code C P] {c : C} {env : Env} {m next : Ma
   obtain ⟨_, st, lookup, _, _, pending, _, member, _, _, frame⟩ :=
     (source bound e).added y k mem new taken
   exact ⟨st, lookup, member, pending, frame⟩
+
+open Birth in
+/-- A taken member that a step of a reachable machine adds had no strand
+before it. -/
+theorem Birth.bornAbsent {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}
+    {src : StepSource} (reached : Reaches c env (Machine.start c) m)
+    (e : stepAt c env m src = some next) {y : StrandId} {k : MemberKey}
+    (mem : (y, k) ∈ next.members) (new : (y, k) ∉ m.members) (taken : k.taken = true) :
+    m.strand? y = none := by
+  have bound : Bounded m := by
+    intro w hw
+    obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+    exact (reachableWellFormed C P c env m reached).2.2.2.1 st inside
+  exact absent ((source bound e).added y k mem new taken).1
 
 end Kernel

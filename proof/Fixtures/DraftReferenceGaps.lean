@@ -64,16 +64,41 @@ def entered : Holder T := { name := "cur", targets :=
 
 /-- What a loop header takes of a variable its loop may rebind. -/
 def seeded (ls : List (Loc T)) : List (Loc T) :=
-  ((({ entered with targets := ls } : Holder T).atHeader 3 ["cur"]).joinCovers 3 ["cur"]).targets
+  ((({ entered with targets := ls } : Holder T).atHeader 3 ["cur"]).joinEntering 3 ["cur"]).targets
 
 #guard seeded entered.targets == [.cover (B "e") tid []]
 #guard seeded [.cover (at_ "e" [.field 0]) (1, "cur") [], .path (at_ "e" [.field 1])] == [.cover (B "e") tid []]
 #guard seeded [.path (at_ "e" [.field 1]), .cover (at_ "e" [.field 0]) (1, "cur") []] == [.cover (B "e") tid []]
--- Controls: shapes alone stay a set, and each root keeps its own description.
-#guard (seeded [.path (at_ "e" [.field 0]), .path (at_ "e" [.field 1])]).length == 2
+-- Two shapes of one root become its cover too.
+#guard seeded [.path (at_ "e" [.field 0]), .path (at_ "e" [.field 1])] == [.cover (B "e") tid []]
+-- Paths that differ only in a captured value have one shape, and a cover's
+-- prefix keeps a step whose captured values differ.
+def anyElement : StepR T := .index "Slots<E>" (.header 3 "cur" (.binding "e") [.index] 0)
+#guard seeded [.path (at_ "e" [.index "Slots<E>" 5]), .path (at_ "e" [.index "Slots<E>" 6])] ==
+  [.path (at_ "e" [anyElement])]
+#guard seeded [.path (at_ "e" [.index "Slots<E>" 5, .field 0]), .path (at_ "e" [.index "Slots<E>" 6, .field 1])] ==
+  [.cover (at_ "e" [anyElement]) tid []]
+-- Controls: one shape stays a path, and each root keeps its own description.
+#guard seeded [.path (at_ "e" [.field 0]), .path (at_ "f" [.field 1])] ==
+  [.path (at_ "e" [.field 0]), .path (at_ "f" [.field 1])]
 #guard (seeded [.cover (at_ "e" [.field 0]) (1, "cur") [], .cover (B "f") (2, "cur") []]).length == 2
 -- So a write through the variable ends a reference into `e.2` [REF-2].
 #guard (seeded entered.targets).any fun w => mayProperPrefix cells noAnswer w (.path (at_ "e" [.field 2]))
+
+/-- What a loop header takes of the key sets such a variable depends on, one
+delivered with each of the targets `m` and `n` [PRE-1]. -/
+def seededSets (one other : Loc T) : List (Loc T) :=
+  ((({ entered with targets := [], dependencies := [⟨.path (B "m"), one⟩, ⟨.path (B "n"), other⟩] } : Holder T).atHeader
+    3 ["cur"]).joinKeySets 3 ["cur"]).dependencies.map (·.selector)
+
+-- Two shapes of one root become its cover for both targets.
+#guard seededSets (.path (at_ "e" [.field 0])) (.path (at_ "e" [.field 1])) ==
+  [.cover (B "e") (3, "$keyscur") [], .cover (B "e") (3, "$keyscur") []]
+-- Controls: one shape stays a path, and each root keeps its own description.
+#guard seededSets (.path (at_ "e" [.field 0])) (.path (at_ "e" [.field 0])) ==
+  [.path (at_ "e" [.field 0]), .path (at_ "e" [.field 0])]
+#guard seededSets (.path (at_ "e" [.field 0])) (.path (at_ "f" [.field 1])) ==
+  [.path (at_ "e" [.field 0]), .path (at_ "f" [.field 1])]
 
 /-- What the loop header of `cursorWrite`'s body holds of `cur` where each of
 two entering edges delivers one of `entered`'s covers. -/

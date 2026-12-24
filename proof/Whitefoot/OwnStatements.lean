@@ -9,8 +9,8 @@ The sentences of chapter 7 that state a consequence rather than a judgment,
 each written as a closed `Prop`. A statement about runs speaks of any code
 that realizes an accepted program (`RealizesProgram`), in a run that keeps
 its trace, where the state's facts hold where proved (`ProvesHolds`, which
-parts L8 and L9 discharge) and which has no race (part L12). `theorems.txt`
-lists each with its part and whether it is proved.
+parts L8 and L9 discharge) and which has no race (part L12). `lake exe
+theorems` says which are proved.
 -/
 
 namespace Kernel
@@ -607,6 +607,16 @@ def ReleaseTraversalTerminates : Prop :=
 def HeaderSummaryConverges : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty),
     (analyzeBody tc pr b).converged = true
+
+/-- REF-1, lines 11 to 16: on entry to a loop head, a reference variable a
+continuing path of the loop may rebind has at most one location of each root,
+and the key sets it depends on have at most one place of each root [PRE-1],
+whatever the edges deliver and the summary holds. -/
+def HeaderOneDescription : Prop :=
+  ∀ (Ty : Type) [DecidableEq Ty] (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (Holder Ty)),
+    ∀ x ∈ (passInput c ps summary).1.holders, x.name ∈ reboundAt c.body c.node →
+      (x.targets.map Loc.root).Nodup ∧
+        ∀ d ∈ x.dependencies, ∀ e ∈ x.dependencies, d.selector.root = e.selector.root → d.selector = e.selector
 
 /-- REF-1, lines 11 to 15: in a realized run, every place a reference
 variable the header's settled description holds valid selects at a loop

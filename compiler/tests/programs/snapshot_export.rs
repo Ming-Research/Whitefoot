@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use super::support::{build_program, compile_program};
+use whitefoot::OverlapLowering;
+
+use super::support::{CompiledProgram, build_program, compile_draft_program, compile_program};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Export {
@@ -105,7 +107,18 @@ fn replay(cut: u64) -> Export {
 
 #[test]
 fn capture_retains_the_cut_image_and_live_export_fails_the_replay_oracle() {
-    let program = build_program(&compile_program("snapshot_export.wf"));
+    assert_the_cut_image(&build_program(&compile_program("snapshot_export.wf")));
+}
+
+/// The same capture where the table and the sequence are fields of one state,
+/// under the draft's rules.
+#[test]
+fn capture_retains_the_cut_image_of_a_map_field() {
+    let module = compile_draft_program("snapshot_export.wf", OverlapLowering::Off);
+    assert_the_cut_image(&build_program(&module));
+}
+
+fn assert_the_cut_image(program: &CompiledProgram) {
     let captured = program.run_with_workers_and_arguments(Some("1"), &[]);
     assert_eq!(captured.status.code(), Some(0), "{captured:?}");
     assert!(captured.stderr.is_empty(), "{captured:?}");
@@ -154,7 +167,17 @@ fn decode_hash_map(bytes: &[u8]) -> (u64, BTreeMap<u64, (u32, u64)>) {
 
 #[test]
 fn capture_exports_the_pairs_of_a_hash_map_value() {
-    let program = build_program(&compile_program("snapshot_hash_map.wf"));
+    assert_the_hash_map_pairs(&build_program(&compile_program("snapshot_hash_map.wf")));
+}
+
+/// The same capture of a map field, under the draft's rules.
+#[test]
+fn capture_exports_the_pairs_of_a_hash_map_value_in_a_map_field() {
+    let module = compile_draft_program("snapshot_hash_map.wf", OverlapLowering::Off);
+    assert_the_hash_map_pairs(&build_program(&module));
+}
+
+fn assert_the_hash_map_pairs(program: &CompiledProgram) {
     let captured = program.run_with_workers_and_arguments(Some("1"), &[]);
     assert_eq!(captured.status.code(), Some(0), "{captured:?}");
     assert!(captured.stderr.is_empty(), "{captured:?}");

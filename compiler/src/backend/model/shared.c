@@ -99,7 +99,6 @@ static void suspend(agent *a) {
         ;
     wf_context *ready = wf_run_take(&a->driver);
     assert(ready == &a->context);
-    ready->passes = 0u;
     wf_context_parked_away = 0;
     wf_context_current = ready;
 }

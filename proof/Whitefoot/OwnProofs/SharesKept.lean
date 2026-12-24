@@ -119,6 +119,7 @@ theorem of_points {Z : Root → Prop} {ts : List Place} {held : Held} {r : Root}
   · exact all.2 q (by simp [RefSupport.places, Held.support, eq])
   · exact all.2 q (by simp [RefSupport.places, Held.support, mem])
 
+omit [DecidableEq Ty] in
 /-- The type of a place is read from its root's. -/
 theorem rooted_type {q : Place} {T : Ty} (typed : RowEdit.addressTy tc s rt q = some T) : ∃ T, rt q.root = some T := by
   obtain ⟨T, eq, _⟩ := Option.bind_eq_some_iff.mp typed
@@ -1213,6 +1214,7 @@ theorem after_row (reach : R.Reached m) (history : R.AgreedRun m)
     apart_same (KeySetCalls.entries_same d) shared.2.2, top_prepared d, fun g mem => (all g mem).keeps,
     fun g mem => (all g mem).before, fun g mem => (all g mem).refs⟩
 
+omit [Code C P] in
 /-- What the running frame shares after a row that begins no statement. -/
 theorem After.frame {b : Body Ty} {node : Node Ty} {out : AState Ty} (after : After R m st f callers store b node out)
     (quiet : node.beginsAtomic = false) :
@@ -1301,7 +1303,7 @@ theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm
     (edge : k ∈ node.succ ∨ node.back = some k) (other : ∀ o hd n, ctl ≠ .atomicBegin o hd n) : R.AllShare m' := by
   have reach := hfrom.1
   have run := running_of hfrom hp hm hfr
-  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary (at'.unbegun other)
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary (at'.unbegun other)
   have wf : rangesWellFormed m'.store = true := by rw [stored]; exact after.ranges
   have own : m'.strand? s = some X := own_strand hfrom strands id
   have types : R.rootTy X.frames = R.rootTy st.frames := by

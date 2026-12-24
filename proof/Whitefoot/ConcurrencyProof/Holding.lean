@@ -72,6 +72,45 @@ strand's write holdings admit. -/
 def Receives (t : Strand P) : Prop :=
   ∀ o d, Pending.endOfLife o (some d) ∈ t.pending → Allowed t.writes d
 
+/-- An event that writes only places where `W` holds. -/
+def WritesTo (W : Place → Prop) (k : EvKind) : Prop :=
+  ∀ a, k = .access a → a.writes = true → W a.place
+
+/-- The trace grows by events that write only places where `W` holds. A
+`Log` says as much of the places they read. -/
+def Wrote (W : Place → Prop) (l r : Array Event) : Prop :=
+  ∃ more, r.toList = l.toList ++ more ∧ ∀ e ∈ more, WritesTo W e.kind
+
+namespace Wrote
+
+variable {W : Place → Prop} {l r t : Array Event}
+
+theorem of_log (h : Log W l r) : Wrote W l r := by
+  obtain ⟨more, eq, ok⟩ := h
+  refine ⟨more, eq, fun e he a ka _ => ?_⟩
+  have checked := ok e he
+  rw [ka] at checked
+  exact checked
+
+theorem trans (h : Wrote W l r) (g : Wrote W r t) : Wrote W l t := by
+  obtain ⟨a, ha, ea⟩ := h
+  obtain ⟨b, hb, eb⟩ := g
+  exact ⟨a ++ b, by rw [hb, ha, List.append_assoc],
+    fun e he => (List.mem_append.mp he).elim (ea e) (eb e)⟩
+
+theorem emit (m : Machine P) (s : StrandId) (ks : List EvKind) (ok : ∀ k ∈ ks, WritesTo W k) :
+    Wrote W m.trace (m.emit s ks).trace := by
+  unfold Machine.emit
+  split
+  · refine ⟨ks.map (fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event)),
+      by simp, ?_⟩
+    intro e he
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
+    exact ok k hk
+  · exact ⟨[], (List.append_nil _).symm, by simp⟩
+
+end Wrote
+
 /-! ## The operations that give a place or queue an end of life -/
 
 section Operations
@@ -85,30 +124,27 @@ theorem rowWrites {r : StrandReach} {row : Row P} {a b : Store} {evs : List RowE
   intro x hx w
   exact .of_admitted (row_admitted h x hx fun read => by simp [Access.writes, read] at w)
 
-theorem rowChecks {r : StrandReach} {row : Row P} {a b : Store} {evs : List RowEvent}
+theorem rowWritesTo {r : StrandReach} {row : Row P} {a b : Store} {evs : List RowEvent}
     {ctl : Control P} (h : execRow r row a [] = .ok b evs ctl)
     (fits : ∀ p, Allowed r.writeHolding p → W p) :
-    ∀ k ∈ evs.map RowEvent.toEvKind, Checks W k := by
-  intro k hk
+    ∀ k ∈ evs.map RowEvent.toEvKind, WritesTo W k := by
+  intro k hk x kx w
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
   cases e with
-  | access x v =>
-    show x.writes = true → W x.place
-    exact fun w => fits _ (rowWrites h x (List.mem_filterMap.mpr ⟨_, he, rfl⟩) w)
-  | refBind => trivial
+  | access y v =>
+    have same : y = x := EvKind.access.inj kx
+    subst same
+    exact fits _ (rowWrites h _ (List.mem_filterMap.mpr ⟨_, he, rfl⟩) w)
+  | refBind => simp [RowEvent.toEvKind] at kx
 
-theorem stillChecks {ks : List EvKind} (h : ∀ k ∈ ks, k.writes = false) :
-    ∀ k ∈ ks, Checks W k := by
-  intro k hk
+theorem stillWritesTo {ks : List EvKind} (h : ∀ k ∈ ks, k.writes = false) :
+    ∀ k ∈ ks, WritesTo W k := by
+  intro k hk a ka w
   have still := h k hk
-  cases k with
-  | access a =>
-    show a.writes = true → W a.place
-    intro w
-    have no : a.writes = false := still
-    rw [no] at w
-    cases w
-  | _ => trivial
+  rw [ka] at still
+  have no : a.writes = false := still
+  rw [no] at w
+  cases w
 
 theorem createAdmitted {o : ObjId} {kind : ObjKind} {walk : Owned → List ObjId} {v : Owned}
     {p : Place} (h : Kernel.create m s hs o kind walk v p = .ok n) : Allowed hs p := by
@@ -194,7 +230,7 @@ theorem closeLog {handle dest : Place} (h : Kernel.close m s hs handle dest = .o
   · intro k hk
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     rcases hk with rfl | rfl
-    · exact fun _ => fits _ own
+    · exact fits _ own
     · trivial
   · cases endHandle_receiver h i d hq
     exact .of_admitted admitted
@@ -245,8 +281,8 @@ theorem lifeStep {o : ObjId} {r : Option Place} (h : endOfLife m s o r = .ok (n,
                 intro k hk
                 simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
                 rcases hk with rfl | rfl
-                · exact fun _ => root
-                · exact fun _ => receiver d rfl
+                · exact root
+                · exact receiver d rfl
 
 end Operations
 
@@ -257,27 +293,31 @@ source at `a`, and the strands' owed ends of life still give states only to
 places their strands' write holdings admit. -/
 structure Writes (s : StrandId) (a m : Machine P) : Prop where
   receives : (∀ t ∈ a.strands, Receives t) → ∀ t ∈ m.strands, Receives t
-  log : Log (Source s a) a.trace m.trace
+  log : Wrote (Source s a) a.trace m.trace
 
 namespace Writes
 
 variable {s : StrandId} {a m n : Machine P}
 
-theorem refl (s : StrandId) (a : Machine P) : Writes s a a := ⟨fun h => h, Log.refl⟩
+theorem refl (s : StrandId) (a : Machine P) : Writes s a a := ⟨fun h => h, .of_log Log.refl⟩
 
 /-- Every strand is an earlier one or owes nothing. -/
 theorem grow (h : Writes s a m) (new : ∀ t ∈ n.strands, t ∈ m.strands ∨ t.pending = [])
     (l : Log (Source s a) m.trace n.trace) : Writes s a n := by
-  refine ⟨fun good t ht => ?_, h.log.trans l⟩
+  refine ⟨fun good t ht => ?_, h.log.trans (.of_log l)⟩
   rcases new t ht with old | none
   · exact h.receives good t old
   · intro o d hq
     rw [none] at hq
     cases hq
 
+theorem wrote (h : Writes s a m) (e : n.strands = m.strands)
+    (l : Wrote (Source s a) m.trace n.trace) : Writes s a n :=
+  ⟨fun good t ht => h.receives good t (by rw [← e]; exact ht), h.log.trans l⟩
+
 theorem keep (h : Writes s a m) (e : n.strands = m.strands)
     (l : Log (Source s a) m.trace n.trace) : Writes s a n :=
-  h.grow (fun t ht => .inl (by rw [← e]; exact ht)) l
+  h.wrote e (.of_log l)
 
 theorem set (h : Writes s a m) {st : Strand P}
     (new : (∀ t ∈ a.strands, Receives t) → Receives st) : Writes s a (m.setStrand st) := by
@@ -346,11 +386,12 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   row := by
     intro a r code t evs ctl y h run own
     obtain ⟨x, hs, rfl⟩ := own
-    exact h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-      (Log.claims (Log.emit (by rfl) _ _ (rowChecks run fun p al => .held hs al)) _)
+    refine h.wrote (by rw [Machine.noteClaims_strands, Machine.emit_strands]) ?_
+    rw [PlaceFrame.trace_note]
+    exact Wrote.emit { a with store := t } y _ (rowWritesTo run fun p al => .held hs al)
   set := fun h _ _ owes _ _ _ _ _ => h.set fun _ o d hq => (owes o _ hq).elim
-  emit := fun h _ still => h.keep (Machine.emit_strands _ _ _)
-    (Log.emit (by rfl) _ _ (stillChecks still))
+  emit := fun h _ still => h.wrote (Machine.emit_strands _ _ _)
+    (Wrote.emit _ _ _ (stillWritesTo still))
   ended := fun h => h.keep rfl Log.refl
   drop := fun h _ => h.keep rfl Log.refl
   write := by
@@ -413,7 +454,8 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     intro a m n y r acts i cells h ok own
     obtain ⟨x, hsx, rfl⟩ := own
     exact h.keep (OwnStep.reduceCells_strands _ ok)
-      (reducesLog (W := Source s a) ok fun cl _ admitted => .held hsx (.of_admitted admitted)).1
+      (reducesLog (W := Source s a) ok (fun cl _ admitted => .held hsx (.of_admitted admitted))
+        fun act _ j => .held hsx fun o e => by simp [copyPlace, Place.binding] at e).1
   results := by
     intro a m n y r ids h ok own
     obtain ⟨x, hsx, rfl⟩ := own
@@ -460,9 +502,11 @@ from. -/
 theorem write_source [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
     (step : stepBy c env m s = some m') {e : Event} (he : e ∈ stepEvents m m') {a : Access}
     (ka : e.kind = .access a) (w : a.writes = true) : Source s m a.place := by
-  have checked := ((writesWalk c env s).step (.refl s m) step).log.events he
-  rw [ka] at checked
-  exact checked w
+  obtain ⟨more, eq, ok⟩ := ((writesWalk c env s).step (.refl s m) step).log
+  refine ok e ?_ a ka w
+  unfold stepEvents at he
+  rw [eq, show m.trace.size = m.trace.toList.length by simp, List.drop_left] at he
+  exact he
 
 theorem head_mem {α : Type} {l t : List α} {a : α} (h : l = a :: t) : a ∈ l := by
   rw [h]

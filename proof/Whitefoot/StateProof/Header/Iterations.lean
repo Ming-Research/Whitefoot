@@ -19,7 +19,9 @@ and each later one (`fromFirst`), for written and unwritten roots alike. The
 two differ only in the version the header's state gives them (`root_cases`): an
 unwritten root keeps the entering version, and a written one has a version
 whose content is the entering content overlaid by the arrival's
-(`header_over`), or the arrival's content itself (`header_own`).
+(`header_over`), the arrival's content itself where the loop writes the whole
+root (`header_own`), or the entering content where one of the two is no owned
+value (`header_entering`).
 
 A formal's referent is compared by its observations, whose positions come
 from the arguments at entry. `frozenIndex_typed` shows that the entering
@@ -76,9 +78,13 @@ theorem Grows.fold {α : Type} {y : String} {g : State σ → α → State σ} :
     rw [List.foldl_cons]
     exact (hg st a List.mem_cons_self).trans (Grows.fold l (fun s b hb => hg s b (List.mem_cons_of_mem _ hb)) _)
 
+theorem Grows.ownsEach {y : String} (ty : String → σ.Ty) (l : List String) (hl : ∀ k ∈ l, k ≠ y) (st : State σ) :
+    Grows y st (l.foldl (fun s k => s.addNode k (.val .own) (ty k)) st) :=
+  Grows.fold l (fun s k hk => Grows.addNode s _ (ty k) (hl k hk)) st
+
 theorem Grows.owns {y : String} {ty : σ.Ty} (l : List String) (hl : ∀ k ∈ l, k ≠ y) (st : State σ) :
     Grows y st (l.foldl (fun s k => s.addNode k (.val .own) ty) st) :=
-  Grows.fold l (fun s k hk => Grows.addNode s _ ty (hl k hk)) st
+  Grows.ownsEach (fun _ => ty) l hl st
 
 theorem Grows.version {y : String} (entering : State σ) (h : HeaderInfo) (st : State σ) {r : String}
     (hn : versionName h r ≠ y) : Grows y st (versionStep entering h st r) := by
@@ -94,28 +100,14 @@ summaries. -/
 structure Avoids (entering : State σ) (h : HeaderInfo) (y : String) : Prop where
   version : ∀ r, (r ∈ h.overlayRoots ∨ r ∈ h.summaries.map (·.1)) → versionName h r ≠ y
   index : ∀ k ∈ h.indices, k ≠ y
-  input : ∀ r ts, (r, ts) ∈ h.summaries → ∀ k ∈ h.summaryInputNames entering r ts, k ≠ y
+  input : ∀ r ts, (r, ts) ∈ h.summaries → ∀ k ∈ h.choiceNames r ts, k ≠ y
   summary : ∀ r ts, (r, ts) ∈ h.summaries → h.summaryName r ≠ y
 
 theorem headerBases_grows {entering : State σ} {h : HeaderInfo} {y : String} (av : Avoids entering h y) :
     Grows y (h.overlayRoots.foldl (versionStep entering h) entering) (headerBases entering h) := by
   unfold headerBases
   dsimp only
-  refine Grows.trans (Grows.owns (ty := σ.int 64 false) h.indices av.index _) (Grows.fold _ ?_ _)
-  intro st x hx
-  obtain ⟨r, ts⟩ := x
-  dsimp only
-  have hin := av.input r ts hx
-  unfold HeaderInfo.summaryInputNames at hin
-  generalize h.selectorNames entering r ts = q at hin ⊢
-  obtain ⟨positions, parents⟩ := q
-  dsimp only at hin ⊢
-  have h1 := Grows.owns (ty := σ.int 64 false) positions
-    (fun k hk => hin k (List.mem_append_left _ (List.mem_append_left _ hk))) st
-  split
-  · exact h1
-  · exact h1.trans (Grows.owns parents
-      (fun k hk => hin k (List.mem_append_left _ (List.mem_append_right _ hk))) _)
+  exact Grows.owns (ty := σ.int 64 false) h.indices av.index _
 
 theorem headerSummaries_grows {entering : State σ} {h : HeaderInfo} {y : String} (av : Avoids entering h y) :
     Grows y (headerBases entering h) (headerSummaries entering h) := by
@@ -126,14 +118,10 @@ theorem headerSummaries_grows {entering : State σ} {h : HeaderInfo} {y : String
   obtain ⟨r, ts⟩ := x
   dsimp only
   have hin := av.input r ts hx
-  unfold HeaderInfo.summaryInputNames at hin
-  generalize h.selectorNames entering r ts = q at hin
-  obtain ⟨positions, parents⟩ := q
-  dsimp only at hin
   split
   · refine Grows.trans (Grows.trans (Grows.trans (Grows.owns _ ?_ _) (Grows.addValue _ _ _ (av.summary r ts hx)))
       (Grows.addNode _ _ _ (av.version r (Or.inr (List.mem_map.2 ⟨(r, ts), hx, rfl⟩))))) (Grows.setRoot y _ _ _)
-    exact fun k hk => hin k (List.mem_append_right _ hk)
+    exact hin
   · exact Grows.refl y st
 
 theorem header_grows {entering : State σ} {h : HeaderInfo} {y : String} (av : Avoids entering h y) :
@@ -248,21 +236,12 @@ theorem versions_roots (entering : State σ) (h : HeaderInfo) : ∀ (l : List St
 
 theorem headerBases_roots (entering : State σ) (h : HeaderInfo) :
     (headerBases entering h).roots = (h.overlayRoots.foldl (versionStep entering h) entering).roots := by
-  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : σ.Ty) (st : State σ),
-      (l.foldl (fun s key => s.addNode key k ty) st).roots = st.roots :=
-    fun l k ty st => foldl_preserves State.roots (fun s key => addNode_roots s key k ty) l st
+  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : String → σ.Ty) (st : State σ),
+      (l.foldl (fun s key => s.addNode key k (ty key)) st).roots = st.roots :=
+    fun l k ty st => foldl_preserves State.roots (fun s key => addNode_roots s key k (ty key)) l st
   unfold headerBases
   dsimp only
-  refine (foldl_preserves State.roots ?_ _ _).trans (hnodes _ _ _ _)
-  intro st x
-  obtain ⟨r, ts⟩ := x
-  dsimp only
-  generalize h.selectorNames entering r ts = q
-  obtain ⟨positions, parents⟩ := q
-  dsimp only
-  split
-  · exact hnodes _ _ _ _
-  · exact (hnodes _ _ _ _).trans (hnodes _ _ _ _)
+  exact hnodes _ _ _ _
 
 theorem foldl_roots {α : Type} {g : State σ → String × α → State σ}
     (hg : ∀ st x, ∀ rv ∈ (g st x).roots, x.1 = rv.1 ∨ rv ∈ st.roots) :
@@ -596,32 +575,38 @@ theorem header_content {S : State σ} (hw : S.WellFormed = true) (w : SValuation
       if pats.any (·.whole) then w.own name
       else match contentValue (evalAll σ w S) ev, S.tyOf ev, w.own name with
         | some o, some ty, some (.owned x) => some (.owned (headerOverlay σ pj o x ty pats))
-        | _, _, own => own :=
+        | _, _, _ => contentIn (evalAll σ w S) ev :=
   fold_content w S.tyOf S.nodes (wf_parts hw).1 (wf_parts hw).2.1 _ hn
 
 /-- The version is the header's own value where a pattern names the whole
-root, or where the entering content or the own value is not an owned one. -/
+root. -/
 theorem header_own {S : State σ} (hw : S.WellFormed = true) (w : SValuation) {name ev : String}
     {pats : List ChangedPlace} {pj : Bool} {ty : σ.Ty}
     (hn : (⟨name, .ver (.header ev pats pj), ty⟩ : SNode σ) ∈ S.nodes)
-    (h : pats.any (·.whole) = true ∨ contentValue (evalAll σ w S) ev = none ∨ ∀ x, w.own name ≠ some (.owned x)) :
+    (h : pats.any (·.whole) = true) :
     contentIn (evalAll σ w S) name = w.own name := by
-  rw [header_content hw w hn]
-  by_cases hp : pats.any (·.whole) = true
-  · rw [ite_eq_left hp]
-  · rw [ite_eq_right hp]
-    have h' := h.resolve_left hp
-    revert h'
-    generalize contentValue (evalAll σ w S) ev = c
-    generalize S.tyOf ev = t
-    generalize w.own name = own
-    intro h'
-    rcases c with _ | c <;> rcases t with _ | t <;> rcases own with _ | (_ | _ | _)
-    all_goals first
-      | rfl
-      | (rcases h' with h' | h'
-         · cases h'
-         · exact absurd rfl (h' _))
+  rw [header_content hw w hn, ite_eq_left h]
+
+/-- The version is the entering one where no pattern names the whole root and
+the entering content or the own value is not an owned one: such a content has
+no parts to take. -/
+theorem header_entering {S : State σ} (hw : S.WellFormed = true) (w : SValuation) {name ev : String}
+    {pats : List ChangedPlace} {pj : Bool} {ty : σ.Ty}
+    (hn : (⟨name, .ver (.header ev pats pj), ty⟩ : SNode σ) ∈ S.nodes) (hp : ¬ pats.any (·.whole) = true)
+    (h : contentValue (evalAll σ w S) ev = none ∨ ∀ x, w.own name ≠ some (.owned x)) :
+    contentIn (evalAll σ w S) name = contentIn (evalAll σ w S) ev := by
+  rw [header_content hw w hn, ite_eq_right hp]
+  revert h
+  generalize contentValue (evalAll σ w S) ev = c
+  generalize S.tyOf ev = t
+  generalize w.own name = own
+  intro h
+  rcases c with _ | c <;> rcases t with _ | t <;> rcases own with _ | (_ | _ | _)
+  all_goals first
+    | rfl
+    | (rcases h with h | h
+       · cases h
+       · exact absurd rfl (h _))
 
 theorem header_over {S : State σ} (hw : S.WellFormed = true) (w : SValuation) {name ev : String}
     {pats : List ChangedPlace} {pj : Bool} {ty t : σ.Ty} {o x : Owned}
@@ -635,92 +620,27 @@ theorem header_over {S : State σ} (hw : S.WellFormed = true) (w : SValuation) {
 theorem headerOverlay_count {n : Nat} (projected : Bool) (x : Owned) (ty : σ.Ty) (hx : x.partCount = n) :
     ∀ (pats : List ChangedPlace) (o : Owned), o.partCount = n → (headerOverlay σ projected o x ty pats).partCount = n
   | [], _, ho => ho
-  | p :: ps, o, ho => headerOverlay_count projected x ty hx ps (overlayAt σ p.word projected o x ty p.path) (by
-      rcases (overlayAt_mix (σ := σ) (word := p.word) p.path projected o x ty).header with h | h
+  | p :: ps, o, ho => headerOverlay_count projected x ty hx ps (overlayPlace σ projected o x ty p) (by
+      rcases (overlayPlace_mix projected o x ty p).header with h | h
       · exact h.2.symm.trans ho
       · exact h.2.symm.trans hx)
 
 /-! ## The range of the type an overlay lies in -/
 
-theorem setAt_inRange (o : Owned) (i : Nat) (rest : Path) (y : Option Owned) (t : σ.Ty) :
-    inTypeRange σ (.owned ((o.setAt (i :: rest) y).getD o)) t = inTypeRange σ (.owned o) t := by
-  cases hs : o.setAt (i :: rest) y with
-  | none => rfl
-  | some b =>
-    exact (inRange_tag t (setAt_tag hs)).symm
-
-theorem overlayPart_inRange (o x : Owned) (i : Nat) (k : Owned → Owned → Owned) (t : σ.Ty) :
-    inTypeRange σ (.owned (overlayPart o x i k)) t = inTypeRange σ (.owned o) t := by
-  unfold overlayPart
-  split <;> exact setAt_inRange o i [] _ t
-
-theorem getD_inRange (o x : Owned) (i : Nat) (rest : Path) (y : Option Owned) (t : σ.Ty)
-    (ho : inTypeRange σ (.owned o) t = true) (hx : inTypeRange σ (.owned x) t = true) :
-    inTypeRange σ (.owned ((o.setAt (i :: rest) y).getD x)) t = true := by
-  cases hs : o.setAt (i :: rest) y with
-  | none => exact hx
-  | some b =>
-    exact (inRange_tag t (setAt_tag hs)).symm.trans ho
-
-theorem overlayWord_inRange (o x : Owned) (ty : σ.Ty) (m : String) (t : σ.Ty)
-    (ho : inTypeRange σ (.owned o) t = true) (hx : inTypeRange σ (.owned x) t = true) :
-    inTypeRange σ (.owned (overlayWord σ o x ty m)) t = true := by
-  unfold overlayWord
-  split
-  · have hs : ∀ (i : Nat) (q : Path), inTypeRange σ (.owned (withSlotsOf o x (i :: q))) t = true := by
-      intro i q
-      unfold withSlotsOf
-      split
-      · split
-        · exact ho
-        · exact getD_inRange o x i q _ t ho hx
-      · exact hx
-    unfold withPartOf
-    split
-    · exact getD_inRange _ x _ _ _ t (hs _ _) hx
-    · exact hx
-  · exact hx
-
-theorem overlayAt_inRange {t : σ.Ty} {word : Option String} (projected : Bool) (o x : Owned) (ty : σ.Ty) (pat : SPath)
-    (ho : inTypeRange σ (.owned o) t = true) (hx : inTypeRange σ (.owned x) t = true) :
-    inTypeRange σ (.owned (overlayAt σ word projected o x ty pat)) t = true := by
-  cases pat with
-  | nil =>
-    cases word with
-    | none =>
-      rw [overlayAt]
-      exact hx
-    | some m =>
-      rw [overlayAt]
-      exact overlayWord_inRange o x ty m t ho hx
-  | cons s rest =>
-    cases s with
-    | field f =>
-      rw [overlayAt]
-      split
-      · exact (overlayPart_inRange _ _ _ _ _).trans ho
-      · exact ho
-    | payload vn f =>
-      rw [overlayAt]
-      split
-      · exact (overlayPart_inRange _ _ _ _ _).trans ho
-      · exact ho
-    | index i =>
-      rw [overlayAt]
-      dsimp only
-      generalize (if projected = true then [] else σ.slotsPath ty) = pre
-      split
-      · split
-        · rename_i hxp hempty
-          rw [List.isEmpty_iff.1 hempty] at hxp
-          simp only [Owned.at?, Option.some.injEq] at hxp
-          rw [hxp] at hx
-          exact Eq.trans (inRange_tag t (Or.inl ⟨_, rfl, rfl⟩)) hx
-        · rename_i hne
-          obtain ⟨j, tail, hcons⟩ := List.exists_cons_of_ne_nil (l := pre) fun hnil => hne (by rw [hnil]; rfl)
-          rw [hcons]
-          exact (setAt_inRange o j tail _ t).trans ho
-      · exact hx
+/-- What mixes two contents lies in the range of each type both lie in the
+range of: it holds the variant of one of them. -/
+theorem mix_inRange {o x z : Owned} (h : Mix o x z) (t : σ.Ty) (ho : inTypeRange σ (.owned o) t = true)
+    (hx : inTypeRange σ (.owned x) t = true) : inTypeRange σ (.owned z) t = true := by
+  have of : ∀ {a : Owned}, SameParts a z → inTypeRange σ (.owned a) t = true → inTypeRange σ (.owned z) t = true := by
+    intro a hs ha
+    refine (inRange_tag t ?_).symm.trans ha
+    cases hs with
+    | agg hp tg ps qs _ => exact Or.inl ⟨tg, rfl, rfl⟩
+    | keyed m n => exact Or.inr ⟨m, n, rfl, rfl⟩
+  cases h with
+  | left => exact ho
+  | right => exact hx
+  | parts _ _ _ head _ _ _ => exact head.elim (fun h => of h ho) (fun h => of h hx)
 
 /-- An overlay lies in the range of each type both its contents lie in the
 range of. -/
@@ -729,7 +649,7 @@ theorem headerOverlay_inRange {t : σ.Ty} (projected : Bool) (x : Owned) (ty : �
     ∀ (pats : List ChangedPlace) (o : Owned), inTypeRange σ (.owned o) t = true →
       inTypeRange σ (.owned (headerOverlay σ projected o x ty pats)) t = true
   | [], _, ho => ho
-  | p :: ps, o, ho => headerOverlay_inRange projected x ty hx ps _ (overlayAt_inRange (word := p.word) projected o x ty p.path ho hx)
+  | p :: ps, _, ho => headerOverlay_inRange projected x ty hx ps _ (mix_inRange (overlayPlace_mix projected _ x ty p) t ho hx)
 
 /-! ## The formals of a state, and what their agreement holds -/
 
@@ -1062,9 +982,26 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
           simp only [hpa, Option.bind_some]
         rw [he]
         by_cases hany : (patterns h r.1).any (·.whole) = true
-        · rw [header_own hwS w hn (Or.inl hany), hown]
-        · cases hc : contentValue (evalAll σ w (headerSummaries entering h)) ev with
-          | none => rw [header_own hwS w hn (Or.inr (Or.inl hc)), hown]
+        · rw [header_own hwS w hn hany, hown]
+        · have h0c : contentIn (evalAll σ w (headerSummaries entering h)) ev = a0.store.get? p' := by
+            rw [hcont ev (Or.inl hevHas), hag.1]
+          -- Where a content is no owned one, the loop kept it.
+          have hsame : (∀ o, a0.store.get? p' ≠ some (.owned o)) ∨ (∀ x, a.store.get? p' ≠ some (.owned x)) →
+              a0.store.get? p' = a.store.get? p' := by
+            intro hno
+            rcases hkept.1 with h1 | h1 | ⟨o, x, h1, h2⟩
+            · exact h1
+            · rw [hplain hany] at h1
+              cases h1
+            · rcases hno with hno | hno
+              · exact absurd h1 (hno o)
+              · exact absurd h2 (hno x)
+          cases hc : contentValue (evalAll σ w (headerSummaries entering h)) ev with
+          | none =>
+            rw [header_entering hwS w hn hany (Or.inl hc), h0c]
+            refine (hsame (Or.inl fun o h1 => ?_)).symm
+            rw [contentValue_of (h0c.trans h1)] at hc
+            cases hc
           | some o =>
             by_cases hx : ∃ x, a.store.get? p' = some (.owned x)
             · obtain ⟨x, hx⟩ := hx
@@ -1076,7 +1013,8 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
               rw [header_over hwS w hn hany hc
                 ((tyOf_cases hw hwS hsub (Or.inl hevHas)).trans hty) (hown.trans hx), hx]
               exact congrArg (fun z => some (Held.owned z)) h1.symm
-            · rw [header_own hwS w hn (Or.inr (Or.inr fun x hx' => hx ⟨x, hown.symm.trans hx'⟩)), hown]
+            · rw [header_entering hwS w hn hany (Or.inr fun x hx' => hx ⟨x, hown.symm.trans hx'⟩), h0c]
+              exact (hsame (Or.inr fun x hx' => hx ⟨x, hx'⟩)).symm
     refine ⟨hnow, fun g ty' hg hty' => ?_, fun hh => ?_⟩
     · rw [hrTy] at hty'
       exact hagI.2.1 g ty' hg (htyI.trans (hty.trans hty'))
@@ -1182,30 +1120,67 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
           simp only [hcapA, Option.bind_some]
         rw [he]
         by_cases hany : (patterns h r.1).any (·.whole) = true
-        · rw [contentValue_map ((header_own hwS w hn (Or.inl hany)).trans hown)]
+        · rw [contentValue_map ((header_own hwS w hn hany).trans hown)]
           exact ⟨rfl, hnowCount, fun hnr hne => ⟨rfl, hactual hnr hne, hactual hnr hne⟩⟩
-        · cases hc : contentValue (evalAll σ w (headerSummaries entering h)) ev with
+        · have hpresent : (captureContents a0.store c').isSome = (captureContents a.store c').isSome := by
+            rcases hkept.1 with h1 | h1
+            · exact h1
+            · rw [hplain hany] at h1; cases h1
+          cases hc : contentValue (evalAll σ w (headerSummaries entering h)) ev with
           | none =>
-            rw [contentValue_map ((header_own hwS w hn (Or.inr (Or.inl hc))).trans hown)]
-            exact ⟨rfl, hnowCount, fun hnr hne => ⟨rfl, hactual hnr hne, hactual hnr hne⟩⟩
+            have hc0 : contentValue (evalAll σ v0 entering) ev = none := by
+              rw [← hvalue ev (Or.inl hevHas)]
+              exact hc
+            have hval : contentValue (evalAll σ w (headerSummaries entering h)) (versionName h r.1) = none := by
+              have h1 := header_entering hwS w hn hany (Or.inl hc)
+              unfold contentValue at hc ⊢
+              rw [h1]
+              exact hc
+            have hnr : ∀ b es ks, c' ≠ .range b es ks := by
+              intro b es ks he'
+              obtain ⟨o1, h1, _⟩ := FE.count b es ks he'
+              rw [hc0] at h1
+              cases h1
+            rw [hval]
+            cases hx : captureContents a.store c' with
+            | none => exact ⟨rfl, fun b es ks he' => absurd he' (hnr b es ks), fun _ _ => ⟨rfl, rfl, rfl⟩⟩
+            | some x =>
+              -- The entering state observes nothing of a content it does not have.
+              have hnil : seen entering a0 d tyI (some x) = [] := by
+                refine Classical.byContradiction fun hne => ?_
+                obtain ⟨h1, _⟩ := hfirst hnr (by rw [hx]; exact hne)
+                rw [hc0, hpresent, hx] at h1
+                cases h1
+              refine ⟨?_, fun b es ks he' => absurd he' (hnr b es ks), fun _ hne => absurd hnil hne⟩
+              rw [hnil]
+              exact (observedEach_nil hnil).symm
           | some o =>
+            have hc0 : contentValue (evalAll σ v0 entering) ev = some o := by
+              rw [← hvalue ev (Or.inl hevHas)]
+              exact hc
             cases hx : captureContents a.store c' with
             | none =>
               have hno : ∀ x, w.own (versionName h r.1) ≠ some (.owned x) := by
                 intro x hx'
                 simp [hown, hx] at hx'
-              rw [contentValue_map ((header_own hwS w hn (Or.inr (Or.inr hno))).trans hown), hx]
-              refine ⟨rfl, fun b es ks he' => ?_, fun _ _ => ⟨rfl, rfl, rfl⟩⟩
-              rw [← hx]
-              exact hnowCount b es ks he'
-            | some x =>
-              have hc0 : contentValue (evalAll σ v0 entering) ev = some o := by
-                rw [← hvalue ev (Or.inl hevHas)]
+              have hval : contentValue (evalAll σ w (headerSummaries entering h)) (versionName h r.1) = some o := by
+                have h1 := header_entering hwS w hn hany (Or.inr hno)
+                unfold contentValue at hc ⊢
+                rw [h1]
                 exact hc
-              have hpresent : (captureContents a0.store c').isSome = (captureContents a.store c').isSome := by
-                rcases hkept.1 with h1 | h1
-                · exact h1
-                · rw [hplain hany] at h1; cases h1
+              have h0 : captureContents a0.store c' = none := by
+                rw [hx] at hpresent
+                exact Option.not_isSome_iff_eq_none.1 (by rw [hpresent]; exact Bool.false_ne_true)
+              rw [h0, hc0] at hagree0
+              rw [hval]
+              refine ⟨hagree0, fun b es ks he' => ?_, fun hnr hne => ?_⟩
+              · obtain ⟨x, h1, _⟩ := hnowCount b es ks he'
+                rw [hx] at h1
+                cases h1
+              · obtain ⟨h1, _⟩ := hfirst hnr (by rw [hx]; exact hne)
+                rw [hc0, h0] at h1
+                cases h1
+            | some x =>
               rw [hx] at hpresent
               obtain ⟨x0, hx0⟩ := Option.isSome_iff_exists.1 hpresent
               have hmode : d.mode.isSome = true → (σ.element tyI).isSome = true ∧ o.partCount = x0.partCount := by

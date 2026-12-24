@@ -1,7 +1,5 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.RelProofs
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.ConcurrencyProof.StorePut
 
@@ -291,7 +289,7 @@ private theorem suffix (m : Machine P) (y : StrandId) (st : Strand P) (ids : Lis
         m.store.observe p = n.store.observe p := by
   induction cs generalizing m i with
   | nil =>
-    exact ⟨m, rfl, .refl m, by simp, fun _ _ => ⟨⟨rfl, fun _ _ => rfl⟩, rfl⟩, fun _ _ => rfl⟩
+    exact ⟨m, rfl, .refl m, by simp, fun p _ => .refl _ p, fun _ _ => rfl⟩
   | cons head tail ih =>
     obtain ⟨separate, pair⟩ := List.pairwise_cons.mp apart
     have first : Available T st ids m.store i head := inputs 0 head rfl
