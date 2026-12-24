@@ -416,8 +416,10 @@ theorem pendingPosition_frames [DecidableEq Ty] {R : Realized C P Ty} {frames : 
       simp only [RowEdit.storageAt, RowEdit.addressTy, h.rootTy_eq (R := R) hf r, walk]
     have words (path : Path) : descriptor v ⟨r, path⟩ = descriptor u ⟨r, path⟩ := by
       simp only [descriptor, h.word (q := ⟨r, path⟩) hd]
+    have last : lastPart v ⟨r, p⟩ = lastPart u ⟨r, p⟩ := by
+      simp only [lastPart, same ⟨r, p.dropLast⟩ rfl]
     unfold pendingPosition
-    rw [h.typedAt_eq (fun r' _ => h.rootTy_eq (R := R) hf r') (d := ⟨r, p⟩) hd R.tc t]
+    rw [h.typedAt_eq (fun r' _ => h.rootTy_eq (R := R) hf r') (d := ⟨r, p⟩) hd R.tc t, last]
     unfold slotFilled
     split
     · simp only [storage, words]

@@ -934,10 +934,11 @@ private theorem UpdateRead.positions {tc : TypeCells Ty} {rt : Root → Option T
   · have change : RowKept.Edit s t dest := .inr ⟨none, put⟩
     have typed := change.typed (RowKept.protect (fun _ => Nat.le_refl _))
       (EntriesTyped.typed_of_address addr ⟨_, h.read⟩)
-    exact Bool.and_eq_true_iff.mpr ⟨typed, (CallFill.slot_eq change).trans slot⟩
+    exact Bool.and_eq_true_iff.mpr ⟨typed, Bool.and_eq_true_iff.mpr ⟨(CallFill.slot_eq change).trans slot,
+      (change.last (RowKept.protect (fun _ => Nat.le_refl _))).trans (CallFill.last_of_get h.read)⟩⟩
   · have typed := copy h.same ((StateProof.get?_of_same_root dest h.same).trans h.read)
     rw [CallFill.typed_root h.same] at typed
-    exact Bool.and_eq_true_iff.mpr ⟨typed, slot⟩
+    exact Bool.and_eq_true_iff.mpr ⟨typed, Bool.and_eq_true_iff.mpr ⟨slot, CallFill.last_of_get h.read⟩⟩
 
 private theorem CheckedCall.updateRead {p : RPlace Ty} {actuals : List (Arg Ty)}
     {dest : Place} {old : Owned} {ty : Ty} {G : TargetMap}
@@ -3367,7 +3368,7 @@ theorem RowContext.passedReady (d : RowContext C P Ty)
               rw [eq, ov_covers_refl] at apart
               cases apart
             have filled := nested q qw hout H hole inner ne
-            exact ⟨tH, wH, by simp [pendingPosition, typedH, filled], getH, fitsH⟩
+            exact ⟨tH, wH, by simp [pendingPosition, typedH, filled, CallFill.last_of_get getH], getH, fitsH⟩
 
 /-- A place a `writes` entry selects below its parameter's entry target
 covers a reached entry target only where the target also covers it: two

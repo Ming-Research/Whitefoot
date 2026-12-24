@@ -640,7 +640,8 @@ theorem below : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame 
       have position : pendingPosition d.R.tc y.store (d.R.rootTy (g :: rest) y.store) t p = true := position
       change pendingPosition d.R.tc m'.store (d.R.rootTy (g :: rest) m'.store) t p = true
       rw [k.wrote_types h.low]
-      obtain ⟨typed, filled⟩ := Bool.and_eq_true_iff.mp position
+      obtain ⟨typed, both⟩ := Bool.and_eq_true_iff.mp position
+      obtain ⟨filled, last⟩ := Bool.and_eq_true_iff.mp both
       have out := h.outside (dest_foot d.reached d.running h.suffix hp typed)
       have eq : d.R.rootTy callers y.store p.root = d.R.rootTy (g :: rest) y.store p.root := by
         have typed := typed
@@ -648,7 +649,8 @@ theorem below : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame 
         rw [k.types out]
         exact suffix_root d.reached (Here.strand (d := d)) h.suf typed
       have safe := (settled' p (List.mem_append_right _ hp)).1
-      refine Bool.and_eq_true_iff.mpr ⟨k.write.chain.typed safe typed, ?_⟩
+      refine Bool.and_eq_true_iff.mpr ⟨k.write.chain.typed safe typed,
+        Bool.and_eq_true_iff.mpr ⟨?_, (k.write.chain.last safe).trans last⟩⟩
       rw [← filled_root eq, k.write.chain.filled safe, filled_root eq]
       exact filled
     · exact below rest (holes ++ above.dests) g ((List.suffix_cons above _).trans suffix)
