@@ -473,16 +473,11 @@ theorem ends_strand (reach : Reaches c env (Machine.start c) u) (step : stepAt c
     rw [done]
     exact StepOrders.handleEnds reach raw o
 
-/-- `ends_balance` of any source, and that the step does not end the
-execution. -/
-theorem ends_own (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u a = some u')
-    (live : a ≠ .terminate) (lives : Lives u u' o) (pos : 0 < stepEnds u u' o) :
-    u'.countOf o + stepEnds u u' o = u.countOf o ∧ ∀ e ∈ stepEvents u u', e.ending = false := by
+/-- A step that ends a handle does not end the execution. -/
+theorem ends_calm (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u a = some u')
+    (live : a ≠ .terminate) (pos : 0 < stepEnds u u' o) : ∀ e ∈ stepEvents u u', e.ending = false := by
   obtain ⟨s, k, es, rfl, raw, done, ends⟩ := ends_strand reach step live pos
-  obtain ⟨quiet, calm, _⟩ := ends_shape raw (o := o) (by omega)
-  refine ⟨(ends_balance reach step quiet lives pos).2.2, ?_⟩
-  obtain ⟨b, fs, eq, t, _⟩ := StepOrders.stepTally (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
-    step live
+  obtain ⟨_, calm, _⟩ := ends_shape raw (o := o) (by omega)
   have counted := (stepCountsFromEvents C P c env u u' _ reach step).2.2
   have one := (StepCounts.strandTally (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record raw).ends
   have total : u'.ends = k.ends + es.count .ending := congrArg Machine.ends done
@@ -490,6 +485,13 @@ theorem ends_own (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
   have zero : (stepEvents u u').countP Event.ending = 0 := by omega
   intro e he
   simpa using List.countP_eq_zero.mp zero e he
+
+/-- `ends_balance` of any source. -/
+theorem ends_own (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u a = some u')
+    (live : a ≠ .terminate) (lives : Lives u u' o) (pos : 0 < stepEnds u u' o) :
+    u'.countOf o + stepEnds u u' o = u.countOf o := by
+  obtain ⟨s, k, es, rfl, raw, _, ends⟩ := ends_strand reach step live pos
+  exact (ends_balance reach step (ends_shape raw (o := o) (by omega)).1 lives pos).2.2
 
 /-- An object with a handle keeps one over a step that ends its last handle at
 most where it ends none. -/
@@ -626,10 +628,10 @@ theorem use_source (premises : CleanupPremises c env) (reach : Reaches c env.uno
   rcases which with ⟨x, f, fs, t, evs, ctl, look, empty, mode, frames, run, adds⟩ |
       ⟨x, i, hd, seen, next, look, mode, k⟩
   · left
-    have step : stepBy c env.unordered u s = some u' := step
+    have by_ : stepBy c env.unordered u s = some u' := step
     have id : x.id = s := ReplaySteps.foundId look
     have sources := (premises.sourced u' (reach.tail step)).1 u x f fs t evs ctl
-      ⟨reach, u', by rw [id]; exact step, .refl _⟩ (List.mem_of_find?_eq_some look) mode empty frames run
+      ⟨reach, u', by rw [id]; exact by_, .refl _⟩ (List.mem_of_find?_eq_some look) mode empty frames run
     have selects : SelectsHandle u.store x f (ReadIn (RowEvent.accesses evs)) o := by
       have chosen := sources.2.2.2.1
       rcases adds with ⟨i, _, _, rfl, k⟩ | ⟨i, _, _, rfl, k⟩
@@ -672,7 +674,7 @@ theorem uses_here (premises : CleanupPremises c env) (reach : Reaches c env.unor
     {e : Event} (he : e ∈ stepEvents u u') {v : Bool} (use : e.kind.objectUse = some (o, v)) :
     0 < u.countOf o := by
   by_cases pos : 0 < stepEnds u u' o
-  · have := (ends_own reach step live mine pos).1
+  · have := ends_own reach step live mine pos
     omega
   rcases use_source premises reach step mine pos he use with ⟨q, w, get, has, _⟩ | ⟨x, look, holds⟩
   · exact counts_stored premises reach get has
