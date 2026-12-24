@@ -202,6 +202,7 @@ import Fixtures.PartEdgesTesting
 import Fixtures.RunReferencesTesting
 import Fixtures.StuckOwners
 import Fixtures.SafetyControls
+import Fixtures.StateReadings
 import Fixtures.StatementStepsTesting
 import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls

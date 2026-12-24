@@ -245,6 +245,8 @@ import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance
 import Whitefoot.StateJudgments
+import Whitefoot.StateReading
+import Whitefoot.StateReadingProof
 import Whitefoot.SecondCaseBodies
 import Whitefoot.SecondCaseStatements
 import Whitefoot.SecondCaseProof.Parses
