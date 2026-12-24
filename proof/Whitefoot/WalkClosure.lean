@@ -139,7 +139,7 @@ theorem Machine.eq_of_sameB [DecidableEq P] {m n : Machine P} (h : m.sameB n = t
   cases m
   cases n
   simp only [Machine.sameB, Machine.compareWith, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, and_assoc] at h
-  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
+  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
   rw [eq_of_listSameB Strand.eq_of_sameB hs]
 
 private theorem Machine.mem_of_memB [DecidableEq P] {m : Machine P} {S : List (Machine P)}

@@ -96,9 +96,7 @@ namespace EndOf
 the side goal of `setCounts_kept`: the new counts keep the count of sites. -/
 macro "kept_close" : tactic => `(tactic| first
   | rfl
-  | (rw [StepWalk.counts_emit] <;> rfl)
-  | (rw [StepWalk.create_counts (by assumption)] <;> rfl)
-  | (rw [StepWalk.lifecycleWrite_counts (by assumption)] <;> rfl))
+  | (rw [StepWalk.counts_emit] <;> rfl))
 
 theorem emit_kept (n : Machine P) (x : StrandId) (ks : List EvKind) : (n.emit x ks).kept = n.kept := by
   unfold Machine.emit
@@ -111,6 +109,8 @@ theorem noteClaims_kept : ∀ (accs : List Access) (n : Machine P), (n.noteClaim
     unfold Machine.noteClaims at ih ⊢
     rw [List.foldl_cons, ih]
     split <;> (try split) <;> rfl
+
+theorem store_kept (n : Machine P) (store : Store) : ({ n with store } : Machine P).kept = n.kept := rfl
 
 theorem setStrand_kept (n : Machine P) (st : Strand P) : (n.setStrand st).kept = n.kept := rfl
 
@@ -221,7 +221,7 @@ theorem endOfLife_kept {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Option
             · cases h
               first
                 | (simp only [emit_kept, setObj_kept]; done)
-                | (simp only [emit_kept, setObj_kept]; rfl)
+                | exact (store_kept _ _).trans (emit_kept _ _ _)
 
 theorem release_kept {walk : Owned → List ObjId} {m m' : Machine P} {s : StrandId} {p : Place}
     {ps : List Pending} (h : release walk m s p = .ok (m', ps)) : m'.kept = m.kept := by
@@ -387,7 +387,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
     split at h
     · rename_i n' hc
       cases h
-      (rw [setStrand_kept, setCounts_kept, create_kept hc]) <;> kept_close
+      (rw [setStrand_kept, setCounts_kept, create_kept hc]) <;> first | rfl | (rw [StepWalk.create_counts hc] <;> rfl)
     · cases h
   | share obj dest next =>
     simp only [applyControl] at h
@@ -448,7 +448,8 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
     split at h
     · rename_i n' hc
       cases h
-      (rw [setStrand_kept, setCounts_kept, lifecycleWrite_kept hc]) <;> kept_close
+      (rw [setStrand_kept, setCounts_kept, lifecycleWrite_kept hc]) <;>
+        first | rfl | (rw [StepWalk.lifecycleWrite_counts hc] <;> rfl)
     · cases h
 
 /-- An overlap site ends no execution, records its launch, the running frame's
@@ -466,7 +467,8 @@ theorem overlap_kept {m n : Machine P} {st : Strand P} {f : Frame P} {callers : 
         ((f.origin, (m.counts f.origin).sites), f.point) :: m.launches ∧
       ∀ y, (u.counts y).sites = if y = f.origin then (m.counts f.origin).sites + 1 else (m.counts y).sites := by
     intro u same
-    refine ⟨Machine.ended_of_kept same, congrArg _ (Machine.launches_of_kept same), fun y => ?_⟩
+    have launches : u.launches = m.launches := (Machine.launches_of_kept same).trans rfl
+    refine ⟨(Machine.ended_of_kept same).trans rfl, by rw [launches], fun y => ?_⟩
     rw [Machine.sites_of_kept same y]
     split
     · rename_i eq
@@ -509,14 +511,14 @@ theorem applyControl_sites {m n : Machine P} {st : Strand P} {f : Frame P} {call
     split at h
     · cases h
     · cases h
-      exact congrArg Prod.snd (emit_kept _ _ _)
+      exact (congrArg Prod.snd (emit_kept _ _ _)).trans rfl
   by_cases stop : ∃ fn args status, ctl = .endExecution fn args status
   · obtain ⟨fn, args, status, rfl⟩ := stop
     simp only [applyControl] at h
     split at h
     · cases h
     · cases h
-      refine congrArg Prod.snd ((setCounts_kept _ _ _ ?_).trans (emit_kept _ _ _))
+      refine (congrArg Prod.snd ((setCounts_kept _ _ _ ?_).trans (emit_kept _ _ _))).trans rfl
       rw [StepWalk.counts_emit] <;> rfl
   exact congrArg Prod.snd (applyControl_kept h root stop site)
 
@@ -565,13 +567,13 @@ theorem produce_kept {m n : Machine P} {s : StrandId} (h : produceStep env m s =
         · rename_i n' hp
           cases h
           simp only [produce] at hp
-          (rw [commit_kept, setStrand_kept]) <;> kept_close
+          rw [commit_kept, setStrand_kept]
           cases hw : writePairs (m.emit s [.hostProduce _ _ _]) s _ _ with
           | error _ => rw [hw] at hp; cases hp
           | ok k =>
             rw [hw] at hp
             cases hp
-            show k.kept = m.kept
+            refine Eq.trans (b := k.kept) rfl ?_
             (rw [writePairs_kept hw, emit_kept]) <;> kept_close
         · cases h
       · cases h

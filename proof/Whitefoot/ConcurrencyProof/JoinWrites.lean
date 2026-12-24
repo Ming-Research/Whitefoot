@@ -733,7 +733,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
       obtain ⟨l, news⟩ := startLog (W := Fits b z st.reach) (m1.setCounts f.origin
         { m1.counts f.origin with sites := (m1.counts f.origin).sites + 1 }) st.id f.origin
         (m1.counts f.origin).sites cells st.reach 0 ms
-      refine ⟨l.setStrand _, fun x hx => ?_⟩
+      refine ⟨l, fun x hx => ?_⟩
       rcases setMem hx with rfl | old
       · exact Or.inr ⟨h.good.dests, Or.inr ⟨_, cells, next, rfl,
           fun cl hc => h.place (List.mem_map.mpr ⟨cl, hc, rfl⟩)⟩, h.good.queue, h.good.result⟩
