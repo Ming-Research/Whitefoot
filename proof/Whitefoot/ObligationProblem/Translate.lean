@@ -43,7 +43,8 @@ inductive VerKey where
 
 /-- An atom: a read of a version, a term read as the integer it is, whether a
 term is an integer, as 1 or 0, the selector of a join, the selector of a conditional version, whether a node
-holds an owned value, as 1 or 0, and the tag of a computed truth value. -/
+holds an owned value, as 1 or 0, the tag of a computed truth value, and
+whether a condition over the branches taken holds, as 1 or 0. -/
 inductive Key where
   | read (ver : Nat) (path : List Der.Step)
   | term (t : Term)
@@ -52,6 +53,7 @@ inductive Key where
   | select (x : String)
   | ex (x : String)
   | truth (x : String)
+  | cond (c : Cond)
 
 def Key.same : Key → Key → Bool
   | .read v p, .read v' p' => v == v' && p == p'
@@ -61,6 +63,7 @@ def Key.same : Key → Key → Bool
   | .select x, .select x' => x == x'
   | .ex x, .ex x' => x == x'
   | .truth x, .truth x' => x == x'
+  | .cond c, .cond c' => decide (c = c')
   | _, _ => false
 
 def sameTys (σ : StateSetting) : List σ.Ty → List σ.Ty → Bool
@@ -161,6 +164,29 @@ known to hold a value of its type. -/
 def Env.valued (E : Env σ) (c : Cond) (x : String) : Bool :=
   E.typed.contains x ||
     E.st.facts.any fun f => f.source == .type && f.cond.all c.contains && f.stated.names.contains x
+
+/-- The node whose content a node has whole, whatever that is: the value of a
+version that is one, and the version a value is the whole of, where the
+value's type leaves no content out. -/
+def SNode.whole (n : SNode σ) : Option String :=
+  match n.kind with
+  | .ver (.value y) => some y
+  | .val (.read y []) => if (σ.range n.ty).isNone && (σ.variants n.ty).isNone then some y else none
+  | _ => none
+
+def Env.wholeOf (E : Env σ) : Nat → String → String
+  | 0, x => x
+  | n + 1, x =>
+    match (E.st.node? x).bind SNode.whole with
+    | some y => E.wholeOf n y
+    | none => x
+
+/-- The oldest node that has a node's content whole, so that one atom says of
+all of them whether they hold a value. -/
+def Env.holder (E : Env σ) (x : String) : String := E.wholeOf E.st.nodes.length x
+
+/-- The atom that says whether a node holds a value. -/
+def Env.exAt (E : Env σ) (x : String) : Tr σ Der.Atom := E.key (.ex (E.holder x))
 
 /-- The version a name is read at, its type, and whether it is known to hold a
 value of its type. A value of a type with neither range nor variants is bound
@@ -303,7 +329,7 @@ def Res.step (E : Env σ) (C : Ctx) (r : Res σ) (v : Nat) (p : List Der.Step) (
 its type gives it a stand-in, and otherwise that its node holds one. -/
 def nameNeed (E : Env σ) (C : Ctx) (x : String) (ty : σ.Ty) (typed : Bool) : Tr σ (List Lit) :=
   if typed || (defaultHeld σ ty).isSome || C.read.contains x || !C.needs then .ok []
-  else (E.key (.ex x)).map fun a => [exists_ a]
+  else (E.exAt x).map fun a => [exists_ a]
 
 /-- What a measure of a part needs to have a value. -/
 def measureNeed (E : Env σ) (C : Ctx) (r : Res σ) (v : Nat) (p : List Der.Step) (ty : σ.Ty) (m : String) :
@@ -672,18 +698,19 @@ def factTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
 /-! ## Range clauses -/
 
 /-- The bound variables of a clause, each range read with the variables before
-it bound. For a goal each range has a value wherever the names do. -/
-def bindersTr (E : Env σ) (C : Ctx) (goal : Bool) (n : Nat) : List Binder → Tr σ (List BVar × Ctx)
+it bound. Where `strict` holds each range has a value wherever the names
+do. -/
+def bindersTr (E : Env σ) (C : Ctx) (strict : Bool) (n : Nat) : List Binder → Tr σ (List BVar × Ctx)
   | [] => .ok ([], C)
   | b :: bs => do
     let lo ← termTr E C b.lo
     let hi ← termTr E C b.hi
-    if goal && !(lo.sure && hi.sure && (both lo.need hi.need).any List.isEmpty) then .error .none
+    if strict && !(lo.sure && hi.sure && (both lo.need hi.need).any List.isEmpty) then .error .none
     else do
       let l ← lo.num E C
       let h ← hi.num E C
       let a := localBase + n
-      let (vs, C') ← bindersTr E { C with bound := (b.var, a) :: C.bound } goal (n + 1) bs
+      let (vs, C') ← bindersTr E { C with bound := (b.var, a) :: C.bound } strict (n + 1) bs
       return ({ atom := a, lo := l, hi := some h } :: vs, C')
 
 /-- A fact's conclusion holds where its reads and the guards' are defined. A
@@ -723,25 +750,27 @@ def conclsTr (E : Env σ) (C : Ctx) (goal : Bool) (guards : List Lit) (rs : List
     Tr σ (List (Lit × List Lit)) :=
   if goal then rs.mapM (conclTr E C goal guards) else skipAll (conclTr E C goal guards) rs
 
-/-- A range clause over the clause's own reads `locals`. -/
-def clauseWith (E : Env σ) (goal : Bool) (route : List Lit) (c : RangeClause) (locals : List Der.Read) :
+/-- A range clause under the condition `cond`, over the clause's own reads
+`locals`. `shown` says that a goal's ranges are known to have values. -/
+def clauseWith (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit) (c : RangeClause) (locals : List Der.Read) :
     Tr σ Schema := do
   let ends := match c.binders with
     | b :: _ => evaluated b.lo ++ evaluated b.hi
     | [] => []
-  let (vars, C) ← bindersTr E { locals, read := if goal then [] else ends, needs := goal } goal 0 c.binders
+  let (vars, C) ← bindersTr E { cond, locals, read := if goal then [] else ends, needs := goal } (goal && !shown) 0 c.binders
   let gs ← c.guards.mapM (relTr E { C with needs := !goal })
   let ds ← guardNeeds goal gs
   let concls ← conclsTr E C goal ds.flatten c.concl
   return { vars, guards := route ++ gs.map (·.lit), concls, reads := locals }
 
 /-- A range clause, its own reads added one by one as they are met. -/
-def clauseTr (E : Env σ) (goal : Bool) (route : List Lit) (c : RangeClause) : Nat → List Der.Read → Tr σ Schema
+def clauseTr (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit) (c : RangeClause) :
+    Nat → List Der.Read → Tr σ Schema
   | 0, _ => .error .none
   | n + 1, locals =>
-    match clauseWith E goal route c locals with
+    match clauseWith E cond goal shown route c locals with
     | .error (.loc v p) =>
-      clauseTr E goal route c n (locals ++ [⟨localBase + c.binders.length + locals.length, v, p⟩])
+      clauseTr E cond goal shown route c n (locals ++ [⟨localBase + c.binders.length + locals.length, v, p⟩])
     | r => r
 
 /-- A clause's reads name only its bound variables and its earlier reads of
@@ -750,15 +779,29 @@ def readsOrdered (s : Schema) : Bool :=
   s.reads.zipIdx.all fun (r, i) => (Der.pathAtoms r.path).all fun a =>
     decide (a < localBase) || s.vars.any (·.atom == a) || (s.reads.take i).any (·.atom == a)
 
-/-- A range fact: one whose condition asks nothing of the branches taken. -/
+/-- That a fact's condition over the branches taken holds, by its atom: a range
+fact has guards and no condition of its own [STATE-1]. -/
+def givenTr (E : Env σ) (c : Cond) : Tr σ (List Lit) :=
+  if c.isEmpty then .ok [] else (E.key (.cond c)).map fun a => [isOne a]
+
+/-- A range fact, guarded by its condition. -/
 def schemaTr (E : Env σ) (f : Fact) : Tr σ Schema :=
   match f.stated with
   | .range c =>
-    if f.cond.isEmpty then do
-      let route ← routeTr E [] f.route
-      let s ← clauseTr E false route.toList c 64 []
+    do
+      let route ← routeTr E f.cond f.route
+      let given ← givenTr E f.cond
+      let s ← clauseTr E f.cond false false (given ++ route.toList) c 64 []
       if readsOrdered s then return s else .error .none
-    else .error .none
+  | .rel _ => .error .none
+
+/-- The branches taken under which a range fact's guard holds. -/
+def givenFact (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
+  match f.stated with
+  | .range _ => do
+    let c ← condTr E f.cond
+    let ls ← givenTr E f.cond
+    return (c, ls)
   | .rel _ => .error .none
 
 /-! ## Versions -/
@@ -853,12 +896,20 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
 
 /-! ## Facts of nodes -/
 
-/-- Whether a node is the result of a comparison row over values that exists
-wherever the state holds, and tags are asked for. -/
-def Env.computed (E : Env σ) (n : SNode σ) : Bool :=
-  (labelAt E.labels .tag).isSome && E.valued [] n.name && match n.kind with
-    | .val (.row r [a, b]) => (σ.rowCmp r).isSome && E.st.isVal a && E.st.isVal b
+/-- Whether a node is a truth value a comparison, a truth row or a domain
+query computes, which states a relation (`State.statedBy`), and tags are asked
+for. -/
+def Env.opens (E : Env σ) (n : SNode σ) : Bool :=
+  (labelAt E.labels .tag).isSome && σ.sameTy n.ty σ.truth && match n.kind with
+    | .val (.row r args) =>
+      ((σ.rowCmp r).isSome && args.length == 2) || (σ.rowTruth r).isSome || σ.rowQuery r
     | _ => false
+
+/-- Whether such a value exists wherever the state holds. -/
+def Env.computed (E : Env σ) (n : SNode σ) : Bool := E.opens n && E.valued [] n.name
+
+/-- The relation such a value states. -/
+def Env.states (E : Env σ) (n : SNode σ) : Rel := E.st.statedBy E.st.nodes.length n.name
 
 /-- What one alternative of a read through a reference says where it is the
 one taken: the read holds the integer its version holds at its path. -/
@@ -867,6 +918,13 @@ def Env.choiceTr (E : Env σ) (x : Affine) (r : RefRead) : Tr σ Lit := do
   let p ← pathTr E r.path
   let a ← E.key (.read v p)
   return .eq (x - Affine.var a)
+
+/-- Whether a read through a reference has a value wherever the state holds, of
+a type with a stand-in, and each alternative reads a version at a path of that
+type. -/
+def Env.wholeReads (E : Env σ) (n : SNode σ) (reads : List RefRead) : Bool :=
+  (E.valued [] n.name && (defaultHeld σ n.ty).isSome) &&
+    reads.all fun r => r.source.isNone && E.reaches r.version r.path n.ty
 
 /-- Whether two nodes are one element count: of one reference, or of one
 reference through one choice of a loop head. -/
@@ -899,9 +957,7 @@ def countFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
 /-- What a node's definition says of its integers with no version written: a
 literal's value, a measure's, the tag of a construction, the atom that
 stands for the tag of a computed truth value, and, of a read through a
-reference that has a value, that one of its alternatives gives it. Which one
-goes with which input of a join is not said: a join's selector may occur only
-in a fact's condition [DER-1]. -/
+reference that has a value, that one of its alternatives gives it. -/
 def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
   match n.kind with
   | .val (.lit (.int b s z)) =>
@@ -929,8 +985,7 @@ def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       return [.eq (Affine.var a - Affine.var (← E.key (.truth n.name)))]
     else .ok []
   | .val (.refRead reads _) =>
-    if (E.valued [] n.name && (defaultHeld σ n.ty).isSome) &&
-        reads.all fun r => r.source.isNone && E.reaches r.version r.path n.ty then do
+    if E.wholeReads n reads then do
       let v ← E.ver (.node n.name)
       let a ← E.key (.read v [])
       let ds ← reads.mapM (E.choiceTr (Affine.var a))
@@ -939,19 +994,45 @@ def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
   | .val (.extent _) | .val (.guarded _ (some _)) => countFacts E n
   | _ => .ok []
 
-/-- A computed truth value, valued with no condition: the result of a
-comparison row and the comparison it states [STATE-2]. -/
+/-- A computed truth value, valued with no condition, and the relation it
+states [STATE-2]. -/
 def truthTr (E : Env σ) (n : SNode σ) : Tr σ (List TruthDef) :=
+  if E.computed n then do
+    let tag ← E.key (.truth n.name)
+    let r ← relTr E {} (E.states n)
+    return [{ tag, yes := 1, no := 0, stated := r.lit }]
+  else .ok []
+
+/-- Whether a condition leaves a join's input open to be the one taken. -/
+def agrees (t : Took) (c : Cond) : Bool := c.all fun u => u.join != t.join || u.input == t.input
+
+/-- What a node's definition says where some branch was taken: a truth value
+computed there is true exactly where the relation it states holds, and a read
+through a reference holds what one of the alternatives gives that are open
+under an input of a join. A join's selector may occur only in a fact's
+condition [DER-1], so there is one fact for each input. -/
+def caseFacts (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
   match n.kind with
-  | .val (.row r [a, b]) =>
-    match σ.rowCmp r with
-    | some op =>
-      if E.computed n then do
-        let tag ← E.key (.truth n.name)
-        let r ← relTr E {} (.cmp op (E.st.termOf a) (E.st.termOf b))
-        return [{ tag, yes := 1, no := 0, stated := r.lit }]
+  | .val (.row ..) =>
+    match E.st.facts.find? fun f => f.source == .type && f.stated.names.contains n.name with
+    | some f =>
+      if E.opens n && !E.computed n then do
+        let c ← condTr E f.cond
+        let v ← E.ver (.node n.name)
+        let a ← E.endAt {} v [] .tag
+        let r ← relTr E { cond := f.cond } (E.states n)
+        return [(c, .bor (.band (isOne a) r.lit) (.band (.eq (Affine.var a - Affine.ofConst 0)) (.bnot r.lit)))]
       else .ok []
     | none => .ok []
+  | .val (.refRead reads _) =>
+    if E.wholeReads n reads then do
+      let v ← E.ver (.node n.name)
+      let a ← E.key (.read v [])
+      (reads.flatMap (·.target.cond)).eraseDups.mapM fun t => do
+        let c ← condTr E [t]
+        let ds ← (reads.filter fun r => agrees t r.target.cond).mapM (E.choiceTr (Affine.var a))
+        return (c, Der.borAll ds)
+    else .ok []
   | _ => .ok []
 
 /-- Whether some read asks whether a node holds a value. -/
@@ -962,7 +1043,7 @@ def Env.asksEx (E : Env σ) : Bool :=
 
 /-- That one node holds a value only where another does. -/
 def exLe (E : Env σ) (x y : String) : Tr σ Lit := do
-  return .le (Affine.var (← E.key (.ex x)) - Affine.var (← E.key (.ex y)))
+  return .le (Affine.var (← E.exAt x) - Affine.var (← E.exAt y))
 
 /-- The nodes that hold a value wherever a node does, each under the case of
 a join or of a conditional version that takes it. -/
@@ -1026,7 +1107,7 @@ def typedFacts (E : Env σ) : Tr σ (List Lit) := do
       | .rel r => some r
       | .range _ => none
     | _ => []
-  let exs := (E.typed.filter E.st.isVal).filterMap fun x => (findAt Key.same E.keys (.ex x)).map exists_
+  let exs := (E.typed.filter E.st.isVal).filterMap fun x => (findAt Key.same E.keys (.ex (E.holder x))).map exists_
   return (← skipAll (relTr E {}) rs).map (·.lit) ++ exs
 
 /-- What the Measures cells and a measure's type state of the measures of
@@ -1050,15 +1131,16 @@ def closedReads (c : RangeClause) : List Term :=
   ((c.binders.flatMap fun b => b.lo.reads ++ b.hi.reads) ++ (c.guards ++ c.concl).flatMap Rel.reads).filter
     fun t => t.names.all fun x => !c.binders.any (·.var == x)
 
-/-- An obligation as a goal, with the facts it brings. -/
-def goalTr (E : Env σ) : Stated → Tr σ (Goal × List Lit)
+/-- An obligation as a goal, with the facts it brings. `shown` says that a
+clause's ranges are known to have values. -/
+def goalTr (E : Env σ) (shown : Bool) : Stated → Tr σ (Goal × List Lit)
   | .rel r => do
     let x ← relTr E { needs := true } r
     let ds ← needOf x
     let ms ← measureFactsTr E (measuresIn r.reads)
     return (.rel (Der.bandAll (ds ++ [x.lit])), x.facts ++ ms)
   | .range c => do
-    let s ← clauseTr E true [] c 64 []
+    let s ← clauseTr E [] true shown [] c 64 []
     let ms ← measureFactsTr E (measuresIn (closedReads c))
     if readsOrdered s then return (.clause s, ms) else .error .none
 
@@ -1112,15 +1194,17 @@ def Env.reached (E : Env σ) : List (SNode σ) :=
 
 /-- One round of filling the lists. A label a later translation adds can give
 an earlier one more to say, so there are several. -/
-def Env.fill (facts : List Fact) (goal : Stated) (E : Env σ) : Env σ :=
-  let E := settle (goalTr · goal) 4096 E
+def Env.fill (facts : List Fact) (shown : Bool) (goal : Stated) (E : Env σ) : Env σ :=
+  let E := settle (goalTr · shown goal) 4096 E
   let E := settle typedFacts 4096 E
   let E := settleEach factTr facts E
   let E := settleEach schemaTr facts E
+  let E := settleEach givenFact facts E
   let ns := E.reached
   let E := settleEach verTr ns E
   let E := settleEach nodeFacts ns E
   let E := settleEach truthTr ns E
+  let E := settleEach caseFacts ns E
   let E := settleEach exTr ns E
   let E := settleEach presentTr E.st.facts E
   let E := settleEach copiedTr E.st.facts E
@@ -1143,9 +1227,10 @@ def keysOrdered (ks : List Key) : Bool := ks.zipIdx.all fun e => e.1.below e.2
 def Env.facts (E : Env σ) (facts : List Fact) (more : List Lit) : List (List Lit × Lit) :=
   let ns := E.reached
   Der.dedup (((facts.filterMap fun f => (factTr E f).toOption) ++
+      (facts.filterMap fun f => (givenFact E f).toOption) ++
       (E.st.facts.filterMap fun f => (presentTr E f).toOption) ++
       (E.st.facts.filterMap fun f => (copiedTr E f).toOption)).flatMap (fun f => f.2.map (f.1, ·)) ++
-    (ns.flatMap fun n => orNone (exTr E n)) ++
+    (ns.flatMap fun n => orNone (exTr E n) ++ orNone (caseFacts E n)) ++
     (more ++ orNone (typedFacts E) ++ ns.flatMap fun n => orNone (nodeFacts E n)).map ([], ·))
 
 /-- The problem of a goal in a state, under filled lists. -/
@@ -1170,24 +1255,43 @@ once. -/
 def Env.sound (E : Env σ) : Bool :=
   noRepeat E.labels && keysOrdered E.keys && decide (E.keys.length ≤ localBase)
 
-def envOf (st : State σ) (typed : List String) (facts : List Fact) (goal : Stated) : Env σ :=
+def envOf (st : State σ) (typed : List String) (facts : List Fact) (shown : Bool) (goal : Stated) : Env σ :=
   let E : Env σ := { st, typed }
-  ((E.fill facts goal).fill facts goal).fill facts goal
+  ((E.fill facts shown goal).fill facts shown goal).fill facts shown goal
 
 /-- The problem of a relation over the values of a state, under premises. -/
-def problemOf (st : State σ) (typed : List String) (ps : List Stated) (goal : Stated) : Option Problem :=
+def problemOf (st : State σ) (typed : List String) (ps : List Stated) (shown : Bool) (goal : Stated) : Option Problem :=
   let facts := st.facts ++ ps.map premise
-  let E := envOf st typed facts goal
-  match goalTr E goal with
+  let E := envOf st typed facts shown goal
+  match goalTr E shown goal with
   | .ok (g, more) => if E.sound then some (E.problem facts g more) else none
   | .error _ => none
 
+/-- Whether a problem is formed and the one derivation proves it. -/
+def proves (p : Problem) : Bool := decide p.WellFormed && decide (Der.deriveCanon p = .proved)
+
+/-- That the range of a clause's bound variable `k` has integers for its ends
+wherever the variables before it lie in theirs: each end compared with
+itself. -/
+def rangeOwed (c : RangeClause) (k : Nat) : Stated :=
+  .range { name := "", binders := c.binders.take k, guards := [],
+           concl := match c.binders[k]? with
+             | some b => [.cmp .le b.lo b.lo, .cmp .le b.hi b.hi]
+             | none => [] }
+
 /-- Whether the one derivation derives, in a state, a clause over its values,
 from premises over them, where `typed` are names known to hold values of
-their types. -/
+their types. A clause one of whose ranges need not have a value owes that each
+has one under the ranges before it [REL-4], and is then derived with that
+known. -/
 def derivesValues (st : State σ) (typed : List String) (ps : List Stated) (goal : Stated) : Bool :=
-  match problemOf st typed ps goal with
-  | some p => decide p.WellFormed && decide (Der.deriveCanon p = .proved)
-  | none => false
+  match problemOf st typed ps false goal with
+  | some p => proves p
+  | none =>
+    match goal with
+    | .range c =>
+      ((List.range c.binders.length).all fun k => (problemOf st typed ps true (rangeOwed c k)).any proves) &&
+        (problemOf st typed ps true (.range c)).any proves
+    | .rel _ => false
 
 end Kernel.ObligationProblem

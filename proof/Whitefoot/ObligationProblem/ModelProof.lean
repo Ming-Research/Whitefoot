@@ -400,6 +400,54 @@ theorem Base.origin_mem (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
       rw [ver_mem hJ hk]
       rfl
 
+/-! ## Which nodes hold a value -/
+
+/-- A node that has another's content whole. -/
+theorem Base.whole_content (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {y : String}
+    (h : n.whole = some y) : contentIn (evalAll σ v E.st) n.name = contentIn (evalAll σ v E.st) y := by
+  rw [Growing.node_content B.wf v hn]
+  obtain ⟨name, kind, ty⟩ := n
+  unfold SNode.whole at h
+  dsimp only at h
+  split at h
+  · cases h
+    simp only [evalNode, nodeContent]
+  · split at h
+    · next hc =>
+      cases h
+      rw [Bool.and_eq_true, Option.isNone_iff_eq_none, Option.isNone_iff_eq_none] at hc
+      simp only [evalNode, nodeContent, readContent, List.isEmpty_nil, ↓reduceIte]
+      cases contentIn (evalAll σ v E.st) y with
+      | none => rfl
+      | some w => simp only [Option.filter_some, inTypeRange, hc.1, hc.2, ↓reduceIte]
+    · cases h
+  · cases h
+
+theorem Base.holder_value (B : Base E v entry now hist) (x : String) :
+    contentValue (evalAll σ v E.st) (E.holder x) = contentValue (evalAll σ v E.st) x := by
+  have go : ∀ (n : Nat) (x : String),
+      contentIn (evalAll σ v E.st) (E.wholeOf n x) = contentIn (evalAll σ v E.st) x := by
+    intro n
+    induction n with
+    | zero => exact fun _ => rfl
+    | succ n ih =>
+      intro x
+      unfold Env.wholeOf
+      split
+      · next y hy =>
+        obtain ⟨m, hm, hw⟩ := rel_bind_some hy
+        obtain ⟨hmem, rfl⟩ := node?_mem hm
+        rw [ih y, B.whole_content hmem hw]
+      · rfl
+  unfold contentValue Env.holder
+  rw [go]
+
+theorem Base.ex_val (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {x : String} {a : Der.Atom} (h : E.exAt x = .ok a) :
+    J.val a = if (contentValue (evalAll σ v E.st) x).isSome then 1 else 0 := by
+  rw [B.key_val hJ (show E.key (.ex (E.holder x)) = .ok a from h)]
+  simp only [keyVal, B.holder_value]
+
 /-! ## Reading terms -/
 
 /-- What a frame and an interpretation have in a context of a translation: the
@@ -623,8 +671,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       obtain ⟨w, rfl⟩ := owned_of_default h1 (B.held_inRange hn hk h3)
       exact give w h3
     · exact U.read _ h1 (B.no_const hn)
-    · rw [B.key_val U.toBelow h1] at h2
-      simp only [keyVal] at h2
+    · rw [B.ex_val U.toBelow h1] at h2
       cases hw : contentValue (evalAll σ v E.st) n.name with
       | none => rw [hw] at h2; exact absurd h2 (by decide)
       | some w => exact give w (content w hw)
@@ -759,6 +806,20 @@ theorem mapM_at {α β : Type} {g : α → Option β} : ∀ {xs : List α} {ws :
     | succ i =>
       obtain ⟨u, h1, h2⟩ := mapM_at hws (i := i) (by simpa using hx)
       exact ⟨u, by simpa using h1, h2⟩
+
+theorem mapM_length {α β : Type} {g : α → Option β} : ∀ {xs : List α} {ws : List β}, xs.mapM g = some ws →
+    ws.length = xs.length
+  | [], ws, h => by
+    rw [List.mapM_nil] at h
+    cases (Option.some.inj h)
+    rfl
+  | y :: xs, ws, h => by
+    rw [List.mapM_cons] at h
+    obtain ⟨w, _, h⟩ := rel_bind_some h
+    obtain ⟨ws', hws, h⟩ := rel_bind_some h
+    have he : w :: ws' = ws := Option.some.inj h
+    subst he
+    rw [List.length_cons, List.length_cons, mapM_length hws]
 
 theorem builds_at (laws : StateLaws σ) {ty : σ.Ty} {tag : Nat} {fields : List (SStep × String)}
     (h : E.builds ty tag fields = true) {i : Nat} {s : SStep} {y : String} (hi : fields[i]? = some (s, y)) :

@@ -351,7 +351,7 @@ structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Int
         ∀ v, E.nameVer k = .ok v → Sub σ E.labels I v.1 (v.2.map (Der.Step.val I.val)) w ty
   here : ∀ {x k ty typed}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) →
     typed = true ∨ (defaultHeld σ ty).isSome = true ∨ x ∈ C.read ∨
-      (∃ a, E.key (.ex x) = .ok a ∧ 1 ≤ I.val a) → ∃ e w, f.lookup x = some e ∧ e.held = .owned w
+      (∃ a, E.exAt x = .ok a ∧ 1 ≤ I.val a) → ∃ e w, f.lookup x = some e ∧ e.held = .owned w
   const : ∀ {x t z}, C.bound.lookup x = none → E.nameAt C x = none → σ.constant x = some (t, some z) →
     evalVal σ.toRelSetting f (.name x) = some (.int z)
 

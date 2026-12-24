@@ -250,6 +250,7 @@ def keyVal (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : Lis
   | .select x => E.selectVal v M x
   | .ex x => if (contentValue M x).isSome then 1 else 0
   | .truth x => ((((contentValue M x).bind Owned.tag?).getD 0 : Nat) : Int)
+  | .cond c => if v.holds c then 1 else 0
 
 def valList (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held)) :
     List Key → List Int → List Int
@@ -317,7 +318,7 @@ theorem valList_key (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation)
       simpa only [valList] using ih
 
 theorem Key.same_eq {a b : Key} (h : a.same b = true) : a = b := by
-  cases a <;> cases b <;> simp only [Key.same, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+  cases a <;> cases b <;> simp only [Key.same, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
   · obtain ⟨rfl, rfl⟩ := h; rfl
   · rw [rel_term_beq_eq _ _ h]
   · rw [rel_term_beq_eq _ _ h]

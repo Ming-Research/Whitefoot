@@ -482,37 +482,46 @@ theorem Base.fact_binders (B : Base E v entry now hist) {J : Interp} {c : RangeC
       fun w hw => hr w (List.mem_cons_of_mem _ hw)
 
 /-- A clause holds where at every tuple within its ranges its conclusions
-do. -/
-theorem Base.goal_binders (B : Base E v entry now hist) {I : Interp} {s : Schema} {P : RelFrame σ.toRelSetting → Prop}
+do. Ranges read without `strict` are known to have values. -/
+theorem Base.goal_binders (B : Base E v entry now hist) {I : Interp} {s : Schema} {strict : Bool} {P : RelFrame σ.toRelSetting → Prop}
     (hnd : (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) : ∀ (bs : List Binder) (n : Nat) (C C' : Ctx)
-    (vs pre : List Der.BVar) (ys : List Int) (g : RelFrame σ.toRelSetting), bindersTr E C true n bs = .ok (vs, C') →
+    (vs pre : List Der.BVar) (ys : List Int) (g : RelFrame σ.toRelSetting), bindersTr E C strict n bs = .ok (vs, C') →
     s.vars = pre ++ vs → pre.length = n → ys.length = n → C.needs = true →
+    (strict = false → ReadMapProof.eachTuple σ.toRelSetting (fun _ => True) g bs) →
     (∀ xs, xs.length = s.vars.length → xs.take n = ys → Under E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) C g (s.atTuple I xs)) →
     (∀ xs g', xs.length = s.vars.length → xs.take n = ys → Under E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) C' g' (s.atTuple I xs) →
       InRanges (s.atTuple I xs) vs → P g') →
     ReadMapProof.eachTuple σ.toRelSetting P g bs
-  | [], n, C, C', vs, pre, ys, g, h, hs, hp, hy, _, U, K => by
+  | [], n, C, C', vs, pre, ys, g, h, hs, hp, hy, _, _, U, K => by
     unfold bindersTr at h
     cases h
     rw [List.append_nil] at hs
     have h1 : ys.length = s.vars.length := by rw [hs, hp, hy]
     have h2 : ys.take n = ys := List.take_of_length_le (Nat.le_of_eq hy)
     exact K ys g h1 h2 (U ys h1 h2) fun w hw => by cases hw
-  | b :: bs, n, C, C', vs, pre, ys, g, h, hs, hp, hy, hn, U, K => by
+  | b :: bs, n, C, C', vs, pre, ys, g, h, hs, hp, hy, hn, ends, U, K => by
     obtain ⟨lo, hi, l, u, vs', hlo, hhi, hl, hu, hgoal, hrec, rfl⟩ := binders_cons h
-    obtain ⟨s0, s1, n0, n1⟩ := hgoal rfl
     have hlen : s.vars.length = n + (vs'.length + 1) := by rw [hs, List.length_append, hp, List.length_cons]
     -- the ends' values, at any tuple that goes on from the numbers taken
     have hx0 : (ys ++ List.replicate (vs'.length + 1) 0).length = s.vars.length := by
       rw [List.length_append, List.length_replicate, hy, hlen]
     have U0 := U (ys ++ List.replicate (vs'.length + 1) 0) hx0 (List.take_left' hy)
     have R0 := (reading_of B U0).toReading
-    obtain ⟨z0, h0⟩ := ((termTr_den B.laws R0 _ lo hlo).num R0 hl).need hn (Res.ints_of_sure s0) [] n0
-      (fun d hd => by cases hd)
-    obtain ⟨z1, h1⟩ := ((termTr_den B.laws R0 _ hi hhi).num R0 hu).need hn (Res.ints_of_sure s1) [] n1
-      (fun d hd => by cases hd)
-    have h0' : evalInt σ.toRelSetting g b.lo = some z0 := by unfold evalInt; rw [h0]; rfl
-    have h1' : evalInt σ.toRelSetting g b.hi = some z1 := by unfold evalInt; rw [h1]; rfl
+    have hends : ∃ z0 z1, evalInt σ.toRelSetting g b.lo = some z0 ∧ evalInt σ.toRelSetting g b.hi = some z1 ∧
+        (strict = false → ∀ z, z0 ≤ z → z < z1 →
+          ReadMapProof.eachTuple σ.toRelSetting (fun _ => True) (g.bind b.var z) bs) := by
+      cases hst : strict with
+      | false =>
+        obtain ⟨z0, z1, h0, h1, h2⟩ := ends hst
+        exact ⟨z0, z1, h0, h1, fun _ => h2⟩
+      | true =>
+        obtain ⟨s0, s1, n0, n1⟩ := hgoal hst
+        obtain ⟨z0, h0⟩ := ((termTr_den B.laws R0 _ lo hlo).num R0 hl).need hn (Res.ints_of_sure s0) [] n0
+          (fun d hd => by cases hd)
+        obtain ⟨z1, h1⟩ := ((termTr_den B.laws R0 _ hi hhi).num R0 hu).need hn (Res.ints_of_sure s1) [] n1
+          (fun d hd => by cases hd)
+        exact ⟨z0, z1, by unfold evalInt; rw [h0]; rfl, by unfold evalInt; rw [h1]; rfl, fun h => by cases h⟩
+    obtain ⟨z0, z1, h0', h1', hnext⟩ := hends
     refine ⟨z0, z1, h0', h1', fun z hz0 hz1 => ?_⟩
     have hvn : s.vars[n]? = some { atom := localBase + n, lo := l, hi := some u } := by
       rw [hs, List.getElem?_append_right (Nat.le_of_eq hp), hp, Nat.sub_self]
@@ -529,7 +538,7 @@ theorem Base.goal_binders (B : Base E v entry now hist) {I : Interp} {s : Schema
         exact h2
     refine B.goal_binders (I := I) hnd bs (n + 1) _ C' vs' (pre ++ [{ atom := localBase + n, lo := l, hi := some u }])
       (ys ++ [z]) _ hrec (by rw [hs, List.append_assoc]; rfl) (by rw [List.length_append, hp]; rfl)
-      (by rw [List.length_append, hy]; rfl) hn (fun xs hx ht => ?_) fun xs g' hx ht U' hr => ?_
+      (by rw [List.length_append, hy]; rfl) hn (fun hs => hnext hs z hz0 hz1) (fun xs hx ht => ?_) fun xs g' hx ht U' hr => ?_
     · obtain ⟨h2, h3⟩ := split xs ht
       have h4 := (U xs hx h2).bind b.var (localBase + n)
       rw [show (s.atTuple I xs).val (localBase + n) = z from atTuple_at hnd hvn h3] at h4
@@ -551,9 +560,9 @@ theorem Base.goal_binders (B : Base E v entry now hist) {I : Interp} {s : Schema
 
 /-! ## Clauses -/
 
-theorem clauseTr_ok {goal : Bool} {route : List Lit} {c : RangeClause} {s : Schema} : ∀ (n : Nat)
-    (locals : List Der.Read), (∀ r ∈ locals, localBase ≤ r.atom) → clauseTr E goal route c n locals = .ok s →
-    ∃ ls, (∀ r ∈ ls, localBase ≤ r.atom) ∧ clauseWith E goal route c ls = .ok s
+theorem clauseTr_ok {cond : Cond} {goal shown : Bool} {route : List Lit} {c : RangeClause} {s : Schema} : ∀ (n : Nat)
+    (locals : List Der.Read), (∀ r ∈ locals, localBase ≤ r.atom) → clauseTr E cond goal shown route c n locals = .ok s →
+    ∃ ls, (∀ r ∈ ls, localBase ≤ r.atom) ∧ clauseWith E cond goal shown route c ls = .ok s
   | 0, _, _, h => by
     unfold clauseTr at h
     cases h
@@ -575,9 +584,8 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
   unfold schemaTr at h
   split at h
   · next c hs =>
-    split at h
-    · next hcond =>
       obtain ⟨route, hroute, h⟩ := bind_ok h
+      obtain ⟨given, hgiven, h⟩ := bind_ok h
       obtain ⟨s', hcl, h⟩ := bind_ok h
       split at h
       · next hord =>
@@ -592,16 +600,16 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         cases pure_ok hcl
         have hvars := binders_atoms hb
         intro xs _ hrange hguards cl hcl hcs
-        have hJ := below_tuple (s := { vars, guards := route.toList ++ gs.map (·.lit), concls, reads := ls })
+        have hJ := below_tuple (s := { vars, guards := given ++ route.toList ++ gs.map (·.lit), concls, reads := ls })
           (xs := xs) hI hvars hbase
-        have hv : v.holds fact.cond = true := by
-          rw [List.isEmpty_iff.1 hcond]
-          rfl
-        have ht := hf hv (B.selected (c := []) hJ rfl hroute fun p hp => hguards p (List.mem_append_left _ hp))
+        have hv : v.holds fact.cond = true := B.given_true hJ hgiven fun p hp =>
+          hguards p (List.mem_append_left _ (List.mem_append_left _ hp))
+        have ht := hf hv (B.selected hJ hv hroute fun p hp =>
+          hguards p (List.mem_append_left _ (List.mem_append_right _ hp)))
         rw [hs] at ht
         obtain ⟨g', U', hconc⟩ := B.fact_binders c.binders 0 _ C' vars (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb
           { hJ with
-            cond := rfl
+            cond := hv
             frame := rfl
             bound := fun _ => rfl
             locals := atTuple_read hbase hnd hord
@@ -656,13 +664,15 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
           exact ((D.truth true ht).1).2 rfl
         · cases hc1
       · cases h
-    · cases h
   · cases h
 
 /-- A range clause's conclusions hold at each tuple its guards do, their reads
-defined, where its schema as a goal holds. -/
+defined, where its schema as a goal holds and each range `shown` is known to have
+a value. -/
 theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) I) {c : RangeClause}
-    {s : Schema} (h : clauseTr E true [] c 64 [] = .ok s) (hord : readsOrdered s = true)
+    {s : Schema} {shown : Bool} (h : clauseTr E [] true shown [] c 64 [] = .ok s)
+    (hends : shown = true → ReadMapProof.eachTuple σ.toRelSetting (fun _ => True)
+      (frameOf σ E.st (evalAll σ v E.st) entry now hist) c.binders) (hord : readsOrdered s = true)
     (hnd : (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) (hs : s.holds I) :
     ReadMapProof.Owed σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) c := by
   obtain ⟨ls, hbase, hcl⟩ := clauseTr_ok 64 [] (fun r hr => by cases hr) h
@@ -674,7 +684,8 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
   obtain ⟨concls, hconcl, hcl⟩ := bind_ok hcl
   cases pure_ok hcl
   have hvars := binders_atoms hb
-  refine B.goal_binders (I := I) hnd c.binders 0 _ C' vars [] [] (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb rfl rfl rfl rfl (fun xs _ _ => ?_)
+  refine B.goal_binders (I := I) hnd c.binders 0 _ C' vars [] [] (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb rfl rfl rfl rfl
+    (fun hs => hends (by cases shown <;> first | rfl | cases hs)) (fun xs _ _ => ?_)
     fun xs g' hlen _ U' hr r hrc hg => ?_
   · exact { below_tuple (xs := xs) hI hvars hbase with
       cond := rfl

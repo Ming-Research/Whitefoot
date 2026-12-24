@@ -53,11 +53,11 @@ theorem same_entry : ∀ (a b : Sparse) (i : Nat), Sparse.same a b = true → Op
     have ih := same_entry r r' (i - (g + 1)) hr
     simp only [Sparse.get, Sparse.find?] at ih ⊢
     by_cases h1 : i < g
-    · simp only [if_pos h1]
+    · simp only [h1, ↓reduceIte]
       exact same_refl (.agg false 0 .nil)
-    · simp only [if_neg h1]
+    · simp only [h1, ↓reduceIte]
       by_cases h2 : i = g
-      · simp only [if_pos h2]
+      · simp only [h2, ↓reduceIte]
         cases p with
         | nil =>
           cases p' with
@@ -71,7 +71,7 @@ theorem same_entry : ∀ (a b : Sparse) (i : Nat), Sparse.same a b = true → Op
           cases p' with
           | full v' q' => simpa [Sparse.unpack, OptSame, Owned.same] using hp
           | _ => simp [Parts.same] at hp
-      · simp only [if_neg h2]
+      · simp only [h2, ↓reduceIte]
         exact ih
   | .nil, .cell .., _, h => by simp [Sparse.same] at h
   | .cell .., .nil, _, h => by simp [Sparse.same] at h
