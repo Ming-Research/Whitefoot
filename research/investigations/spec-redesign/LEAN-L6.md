@@ -146,7 +146,7 @@ stored `head` and `cap`, a page, `all` and a window part from the stored
 `len`, a segment from the stored value, a referent step from a stored
 reference) selects other places later than at the call, so
 `CoversSelectCallPlaces` is false of such correct code, `two(v: &Slots<u8,
-4>)` with the row `writes(v.next), writes(v.len)` calling `place_back` twice
+4>)` with the row `writes(v.len), writes(v.next)` calling `place_back` twice
 among it, and the statement says nothing of a program that reaches one. The
 restated premise and statement, the compared side read as the argument's
 referent fixed at the call with the cover's steps in the later store, an

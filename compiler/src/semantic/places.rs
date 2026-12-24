@@ -1571,8 +1571,7 @@ pub(crate) struct BindingSummary {
     /// Diagnostic selectors need the range kind whose type is its element.
     /// No proof or acceptance judgment reads this presentation flag.
     pub(crate) range: bool,
-    /// Diagnostic spelling, and the tests' comparison with the new checker's
-    /// access list, omit an indexed atomic binder's own selector.
+    /// Diagnostic spelling omits an indexed atomic binder's own selector.
     pub(crate) indexed_atomic: bool,
     /// Every target established for this holder during the final structural
     /// walk. This function-wide inventory is not its target at a particular use.
