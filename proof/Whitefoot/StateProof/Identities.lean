@@ -235,10 +235,9 @@ theorem headIdentitiesReadAlike : HeadIdentitiesReadAlike := by
 
 section Walk
 
-variable [DecidableEq T] {tc : TypeCells T} {val : Valuation} {s : Store} {act : ActId} {root : SRoot}
+variable {tc : TypeCells T} {val : Valuation} {s : Store} {act : ActId} {root : SRoot}
   {pre : List (StepR T)} {x : StepR T} {q : Place}
 
-omit [DecidableEq T] in
 theorem concretize_snoc : concretize tc val s act ⟨root, pre ++ [x]⟩ =
     (concretize tc val s act ⟨root, pre⟩).bind fun sel => selStep tc val s sel x := by
   unfold concretize
@@ -246,20 +245,17 @@ theorem concretize_snoc : concretize tc val s act ⟨root, pre ++ [x]⟩ =
   rw [List.foldl_append]
   rfl
 
-omit [DecidableEq T] in
 theorem take_snoc_lt {n : Nat} (h : n < pre.length) :
     RPlace.take ⟨root, pre ++ [x]⟩ n = RPlace.take ⟨root, pre⟩ n := by
   unfold RPlace.take
   dsimp only
   rw [List.take_append_of_le_length (Nat.le_of_lt h)]
 
-omit [DecidableEq T] in
 theorem take_snoc_last : RPlace.take ⟨root, pre ++ [x]⟩ pre.length = ⟨root, pre⟩ := by
   unfold RPlace.take
   dsimp only
   rw [List.take_left]
 
-omit [DecidableEq T] in
 theorem bounded_snoc (hc : concretize tc val s act ⟨root, pre⟩ = some (.one q))
     (h : boundedIn (fun k => k.holds tc val s act) ⟨root, pre⟩ = true)
     (hx : (Sel.one q).stepBound tc val s x = true) :
@@ -299,7 +295,6 @@ theorem bounded_snoc (hc : concretize tc val s act ⟨root, pre⟩ = some (.one 
       simp only [List.getElem?_cons_zero, Query.holds, hc, Option.any_some, hx]
     | _ => rfl
 
-omit [DecidableEq T] in
 theorem shaped_snoc (hc : concretize tc val s act ⟨root, pre⟩ = some (.one q))
     (h : shapedAlong tc val s act ⟨root, pre⟩ = true) (hx : (Sel.one q).stepShaped tc val s x = true) :
     shapedAlong tc val s act ⟨root, pre ++ [x]⟩ = true := by
