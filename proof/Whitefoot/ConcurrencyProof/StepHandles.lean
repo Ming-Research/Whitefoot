@@ -596,8 +596,8 @@ theorem memberHands [Code C P] {c : C} {env : Env} {last last' : Machine P} {src
   · subst live
     rw [HeldLive.terminateStrands step]
   have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
-  have nd := OwnStep.strandIds_nodup reach
-  have nd' := OwnStep.strandIds_nodup reach'
+  have nd := strandIds_nodup reach
+  have nd' := strandIds_nodup reach'
   obtain ⟨x₁, X, look₁, here, keeps⟩ :=
     StepKeeps.kept inv.record (fun x hx => (StepKeeps.sound reach _ x hx).fit) step live
   obtain rfl : x₁ = x := Option.some.inj (look₁.symm.trans look)
