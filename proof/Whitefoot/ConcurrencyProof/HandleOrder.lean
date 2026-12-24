@@ -9,7 +9,7 @@ import Whitefoot.Reachability
 # The orders on handles, frozen values and words (#1931)
 
 Proves `HandlesOrdered` and `FrozenWordsOrdered`, each as `x_of (h₁ : S₁) … :
-X` with `X` left open in `theorems.txt` until its premises are proved.
+X` with `X` open in `open/` until its premises are proved.
 `RaceFree.lean` names the premises each may take.
 
 Each use of an object in a step has a source (`StepUses.Src`). A use of the

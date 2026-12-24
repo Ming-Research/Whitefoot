@@ -204,7 +204,7 @@ compiler/build                  130        130        100        130         130
 # models or the conformance cases: both Lean models' sentence coverage
 # (building and running its checker), the build of both models, their proofs,
 # the scripts that drive the draft's machine and the harnesses, the draft
-# model's theorem table, the older model's run over the conformance cases, the
+# model's theorem check, the older model's run over the conformance cases, the
 # draft's machine on the cases of that fragment, and the draft model's
 # judgment of the syntax of every case. The coverage, build and
 # conformance rows are provisional until 20 runs are recorded: 1.5 times the

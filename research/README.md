@@ -4,7 +4,9 @@ This directory holds investigations and experiments that expose language or
 compiler needs and test possible solutions. Treat agent authorship as a
 changed design condition: identify what a candidate restriction or capability
 should buy, compare plausible alternatives, and retain the observed limits. An
-investigation exists to decide something. Attribute a performance loss with a
+investigation exists to decide something. A record that several works write
+gets one file for each work's part, so that concurrent works do not edit the
+same lines. Attribute a performance loss with a
 same-source comparison before and after the change and a falsifier; profile
 proof cost by formation, automatic derivation, certificate checking and fact
 propagation before attributing it to `use`. An agent writer trial keeps four
@@ -35,6 +37,8 @@ the work-branch and merge boundary.
 - [Decision workflow investigation](investigations/decision-workflow/DESIGN.md):
   external practices, the constitutional reassessment and index migration,
   and the evidence still needed to assess the selected workflow.
+- [Merge conflicts between concurrent works](investigations/merge-conflicts/README.md):
+  which files conflict when main is merged into a work, and which layouts avoid it.
 - [Places and progress](investigations/places-and-progress/DESIGN.md)
   [plans a Lean proof from one concurrent program to reusable rules](investigations/places-and-progress/PROOF.md)
   and [predicts that program's behaviour from the draft alone](investigations/places-and-progress/PREDICTION.md).

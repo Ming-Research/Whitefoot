@@ -17,8 +17,7 @@ refutes it refutes at a higher level and with more literals
 (`DerTrialMonotone`), and the theory step over sets of literals: its verdict
 depends on the set and grows with it (`DerTheorySetMonotone`), and what its
 solutions fix is kept as literals are added (`DerSolvedSetMonotone`).
-`theorems.txt` lists each with whether it is proved, and
-`research/investigations/spec-redesign/LEAN-L9.md` which item proves it.
+`research/investigations/spec-redesign/LEAN-L9.md` says which item proves each.
 -/
 
 namespace Kernel
