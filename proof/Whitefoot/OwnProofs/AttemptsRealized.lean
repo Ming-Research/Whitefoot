@@ -1227,7 +1227,7 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
   refine attemptsAll_of_ok ok ?_
   intro row now acc path run'
   obtain ⟨more, split⟩ := own_execRow_extends _ _ _ _ _ _ _ run'
-  have here := path.storeBefore (point := f.point)
+  have here : rowStoreBefore R.code m st f (RowEvent.accesses acc).length = some now := path.storeBefore
   have first : recordsFollow c.tc (R.val m f) m.store f.act
       (nodeCaptures c (R.val m f) f.act (rowStoreBefore R.code m st f) a node.evs) acc = true :=
     by
@@ -1286,7 +1286,8 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
       obtain ⟨entry, at_, leaves⟩ := node_entry (part := RowEvent.accesses acc)
         (rest := x :: RowEvent.accesses (bound ++ tail)) writes node.evs 0 0 (RowEvent.accesses acc).length a
         written index (by omega)
-      have snapshot := (RowPrefix.step path advance).storeBefore
+      have snapshot : rowStoreBefore R.code m st f (RowEvent.accesses (acc ++ added)).length = some _ :=
+        (RowPrefix.step path advance).storeBefore
       have count : (RowEvent.accesses (acc ++ added)).length = (RowEvent.accesses acc).length + 1 := by
         have one := advance.one_access
         unfold RowEvent.accesses at one ⊢

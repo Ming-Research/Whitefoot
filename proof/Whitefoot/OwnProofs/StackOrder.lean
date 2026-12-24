@@ -906,7 +906,8 @@ private theorem runRefs [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.store) : 
     rw [count] at hk
     rcases Nat.lt_or_eq_of_le hk with lt | eq
     · exact q.1 k s' (Nat.le_of_lt_succ lt) hs
-    · have hb := (RowPrefix.step path step).storeBefore
+    · have hb : d.snapshot (RowEvent.accesses (acc ++ added)).length = some t :=
+        (RowPrefix.step path step).storeBefore
       rw [count, ← eq] at hb
       have same := hs.symm.trans hb
       cases same

@@ -424,8 +424,9 @@ theorem acts : d.store.acts = d.m.store.acts :=
 owners and declared references alone. -/
 theorem inv {pre : List (Ev Ty)} (ordinary : d.node.transfers = false) (inside : pre <+: d.node.evs) :
     RowOwners.RInv d.context (d.after pre) := by
-  obtain ⟨entry, ok⟩ := RowOwners.node_facts d.reached.1 d.body d.atNode d.state ordinary
-  exact entry.events (prog := d.R.prog) (fn := d.fn) fun e he => ok e (inside.subset he)
+  obtain ⟨entry, ok⟩ := RowOwners.node_facts d.reached.1 d.body d.atNode d.state
+  exact entry.events (prog := d.R.prog) (fn := d.fn) fun e he =>
+    ok e (inside.subset he) (Bool.eq_false_iff.mpr (List.any_eq_false.mp ordinary e (inside.subset he)))
 
 /-- What the store holds at the boundary after the events `pre`: a value of
 its type's shape in each live binding, each reached entry target and the

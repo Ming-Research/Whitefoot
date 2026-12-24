@@ -1222,13 +1222,13 @@ theorem captures_snoc (d : RowWhole C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) :
       captureEvent d.context (d.R.val d.m d.f) d.f.act d.snapshot (d.captures pre) e := by
   simp only [RowRun.captures, capturesThrough, List.foldl_append, List.foldl_cons, List.foldl_nil]
 
-theorem event_formed (d : RowWhole C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) :
+theorem event_formed (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) :
     e.referentFormed d.context = true ∧ Joins.FormationRoot (fun _ => True) e := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
-  have lt := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have lt := (List.getElem?_eq_some_iff.mp d.atWhole).1
   have formed := pass.formed.2 d.j lt
-  rw [d.atNode, Option.getD_some] at formed
-  exact formed e he
+  rw [d.atWhole, Option.getD_some] at formed
+  exact formed e (d.mem_whole he)
 
 theorem kept_nil (d : RowWhole C P Ty) : CapturesKept d (d.captures []) := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
