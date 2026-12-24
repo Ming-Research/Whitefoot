@@ -1185,7 +1185,9 @@ theorem ends_marked {c : Ctx Ty} {val : Valuation} {s : Store} {act : ActId} {rt
     · obtain rfl : name = name' := Option.some.inj (hh.symm.trans held)
       have eq : z = .one q := by
         rw [stored, Option.bind_some] at root
-        cases z <;> simpa [Sel.capture, Held.sel?] using root
+        cases z with
+        | one => simpa [Sel.capture, Held.sel?] using root
+        | elems => simp [Sel.capture, Held.sel?] at root
       subst eq
       rcases typed with typed | mark
       · simp only [RowEdit.selectionTyped, beq_iff_eq, RowEdit.wordPos_untyped word] at typed

@@ -884,13 +884,13 @@ theorem equalOrDisjoint_of_judge (h : judgeLoc tc pr l r ≠ .overlap) (hd : jud
       change judge tc pr p q = .same ∨ judge tc pr p q = .sameOrDisjoint at one
       unfold judge at one
       by_cases eq : (p.root == q.root) = true
-      · rw [if_pos eq] at one
+      · rw [ite_eq_left eq] at one
         exact Bool.and_eq_true_iff.mpr ⟨eq, ov_transparent_steps _ _ _ _ one⟩
-      · rw [if_neg eq] at one
+      · rw [ite_eq_right eq] at one
         by_cases far : rootsApartFor p q = true
-        · rw [if_pos far] at one
+        · rw [ite_eq_left far] at one
           simp at one
-        · rw [if_neg far] at one
+        · rw [ite_eq_right far] at one
           exact (mixed one).elim
   | cover p i s crossed =>
     cases r with

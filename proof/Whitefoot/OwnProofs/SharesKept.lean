@@ -120,6 +120,7 @@ theorem of_points {Z : Root → Prop} {ts : List Place} {held : Held} {r : Root}
   · exact all.2 q (by simp [RefSupport.places, Held.support, eq])
   · exact all.2 q (by simp [RefSupport.places, Held.support, mem])
 
+omit [DecidableEq Ty] in
 /-- The type of a place is read from its root's. -/
 theorem rooted_type {q : Place} {T : Ty} (typed : RowEdit.addressTy tc s rt q = some T) : ∃ T, rt q.root = some T := by
   obtain ⟨T, eq, _⟩ := Option.bind_eq_some_iff.mp typed
@@ -1228,6 +1229,7 @@ theorem after_row (reach : R.Reached m) (history : R.AgreedRun m)
     apart_same (KeySetCalls.entries_same d) shared.2.2, top_prepared d, fun g mem => (all g mem).keeps,
     fun g mem => (all g mem).before, fun g mem => (all g mem).refs⟩
 
+omit [Code C P] in
 /-- What the running frame shares after a row that begins no statement. -/
 theorem After.frame {b : Body Ty} {node : Node Ty} {out : AState Ty} (after : After R m st f callers store b node out)
     (quiet : node.beginsAtomic = false) :

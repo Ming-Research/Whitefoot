@@ -90,7 +90,7 @@ namespace GraphFacts
 private theorem numbered_inj {n : String} {a b : Nat} (h : s!"{n}.{a + 2}" = s!"{n}.{b + 2}") :
     a = b := by
   have h := congrArg String.toList h
-  simp only [String.toList_append, List.append_cancel_left_eq, List.append_cancel_right_eq] at h
+  simp only [String.toList_append, List.append_cancel_left_eq] at h
   have h : a + 2 = b + 2 := Nat.repr_inj.mp (String.toList_injective h)
   omega
 
@@ -349,15 +349,15 @@ theorem loop_more {p : Program} {fuel : Nat} {stack : List Frame} {w v : Walk}
           split at h
           · contradiction
           next a =>
-            rw [if_neg a]
+            rw [ite_eq_right a]
             split at h
             · contradiction
             next b =>
-              rw [if_neg b]
+              rw [ite_eq_right b]
               split at h
-              next c => rw [if_pos c]; exact ih h
+              next c => rw [ite_eq_left c]; exact ih h
               next c =>
-                rw [if_neg c]
+                rw [ite_eq_right c]
                 cases ho : openGraph p t with
                 | input _ => simp [ho] at h
                 | reject _ => simp [ho] at h

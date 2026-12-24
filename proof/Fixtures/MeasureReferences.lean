@@ -185,6 +185,26 @@ def nested : Lowered :=
         nd [.scopeExit [["w", "x", "more", "c", "r"]]] [9],
         nd [retStatus 0] []] }] }
 
+/-- `r = &w.len`; a loop that binds `r = &w.head`; a second loop that binds
+`r = &x`; then `r^ = 1`. The first head's cover enters the second head, which
+gives it its own identity and keeps that `r` may name a measure [REF-1]. -/
+def twoLoops : Lowered :=
+  { prog := [{
+      locals := [("w", "Ring<u64>", .own), ("x", "u64", .own), ("more", "bool", .own), ("c", "bool", .own),
+        ("r", "u64", .ref)],
+      nodes := [
+        nd [ring, .init "x" (.leaf (lit (u 7))), .init "more" (.leaf (lit (bool true))),
+            .init "c" (.leaf (lit (bool true)))] [1],
+        nd [.formRef "r" length] [2],
+        nd [.branch (B "more")] [3, 5],
+        nd [.formRef "r" head] [4],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+        nd [.branch (B "c")] [6, 7],
+        nd [.formRef "r" (B "x"), .assign (B "c") (.leaf (lit (bool false))), .scopeExit []] [] (some 5),
+        nd [writeR] [8],
+        nd [.scopeExit [["w", "x", "more", "c", "r"]]] [9],
+        nd [retStatus 0] []] }] }
+
 /-- The programs that write a measure through a reference variable, and the
 node of the write. A direct write, an exchange, an argument written `&w.len`
 and a write after one loop are `headWrite`, `headSwap`, `lenRef` and
@@ -193,7 +213,8 @@ def written : List (String × Lowered × Nat) :=
   [("assigned", straight writeR, 2), ("updated", straight (.update (via "r") 1 [] []) [same], 2),
    ("exchanged", straight (.swap (B "x") (via "r")), 2),
    ("passed to a writer", straight (.call 1 [.ref (via "r")] [via "r"] none false) [writesParam], 2),
-   ("written after a choice", chosen true writeR, 4), ("written after nested loops", nested, 7)]
+   ("written after a choice", chosen true writeR, 4), ("written after nested loops", nested, 7),
+   ("written after two loops", twoLoops, 7)]
 
 #eval expectEq "writes of a measure through a reference: what the judgment says and the form"
   (written.filterMap fun (n, L, j) => if writesWordAt L [j] then none else some (n, rejectionsOf L)) []

@@ -58,6 +58,7 @@ theorem Passes.direct {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b :
   | own => simp [actual, param] at one
   | ref => cases steps <;> simp [actual, param, argumentReferentTyped] at one
 
+omit [DecidableEq Ty] in
 /-- An argument for a parameter the callee's row writes crosses no measure
 [TYPE-2]. -/
 theorem Passes.noMeasure {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
