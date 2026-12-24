@@ -74,6 +74,33 @@ theorem racesExcluded (races : ChapterTwelveRaceFree) (choice : PermittedChoice 
   rw [none] at race
   cases race
 
+/-- The symbolic code describes the code: every execution has a newest
+machine, which is of one of the three kinds. -/
+theorem StatePremises.describes (h : StatePremises (R := R) src env) (free : RaceFreeRuns (R.code src) env) :
+    Describes (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of := by
+  intro ms ex
+  cases ms with
+  | nil => exact (ex : False).elim
+  | cons m prior =>
+    rcases memberKinds m with kind | kind | kind
+    · exact h.noMember.describes free m prior ex kind
+    · exact h.inOrder.describes free m prior ex kind
+    · exact h.overlapped.describes free m prior ex kind
+
+/-- Where every ready strand is covered, no strand is stuck for a reason of an
+operation's, a subscript's or a run's. -/
+theorem StatePremises.stops (h : StatePremises (R := R) src env) (free : RaceFreeRuns (R.code src) env)
+    (cov : CoveredRuns (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of) :
+    StopsExcluded (R.code src) env .operations := by
+  intro m s why reach stuck
+  obtain ⟨prior, ex⟩ := execution_of_reaches reach
+  rcases memberKinds m with kind | kind | kind
+  · exact h.noMember.stops free m prior ex kind (cov _ ex) s why stuck
+  · exact h.inOrder.stops free m prior ex kind (cov _ ex) s why stuck
+  · exact h.overlapped.stops free m prior ex kind (cov _ ex) s why stuck
+
 /-- Every ready strand is covered, by part L8's statements. -/
 theorem runsCovered (covered : StepStaysCovered) (accepts : R.Accepts src) (h : StatePremises (R := R) src env)
     (free : RaceFreeRuns (R.code src) env) :
@@ -81,7 +108,7 @@ theorem runsCovered (covered : StepStaysCovered) (accepts : R.Accepts src) (h : 
       (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of :=
   describedRunsCovered (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
     (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of
-    covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2) (h.describes free)
+    covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2.1) (h.describes free)
 
 /-- The trusted base's condition on the supplied definitions, stated over the
 reader's layout, is chapter 9's over the witness's realization, which takes
