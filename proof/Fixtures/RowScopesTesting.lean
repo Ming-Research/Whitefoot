@@ -129,6 +129,9 @@ private def open_ (m : Machine SourcePt) (act : ActId) : List String :=
       !m.endedBindings.contains (.binding act x) &&
         !["$old", "#ret", "#held", "#list"].any fun own => (String.ofList (baseOf x)).startsWith own
 
+/-- How a problem of the order of a scope exit ends. -/
+private def unordered := "not in order"
+
 /-- What fails at the row each strand is about to run. -/
 private def rowProblems (c : SourceCodeK) (m : Machine SourcePt) : List String :=
   if m.ended.isSome then [] else m.strands.flatMap fun st =>
@@ -153,8 +156,8 @@ private def rowProblems (c : SourceCodeK) (m : Machine SourcePt) : List String :
         let rest := if rel.head? == some displacedName then rel.drop 1 else rel
         problem (ends.eraseDups.length == ends.length && rel.eraseDups.length == rel.length)
             s!"{at_}ends {ends} or releases {rel} twice" ++
-          problem (newestFirst ends && newestFirst rest && !rest.contains displacedName)
-            s!"{at_}ends {ends}, releases {rel}: not in order"
+          problem (!rest.contains displacedName) s!"{at_}releases {rel}: an old value after a binding" ++
+          problem (newestFirst ends && newestFirst rest) s!"{at_}ends {ends}, releases {rel}: {unordered}"
       | _ => []
     | _, _, _ => []
 
@@ -171,9 +174,15 @@ private def Trial.problemsUnder (t : Trial) (prm : RowParams) : List String :=
     let objects := (last.map fun m => (m.objects.filter (·.2.live)).length).getD 0
     let run := some (Kernel.run c {} 4000)
     problem (endsWith run 0) (shown run) ++ problem (olds == t.olds) s!"{olds} old values released, not {t.olds}" ++
-      problem (objects == 0) s!"{objects} objects live at the end" ++ (ms.flatMap (rowProblems c)).eraseDups.take 4
+      problem (objects == 0) s!"{objects} objects live at the end" ++ (ms.flatMap (rowProblems c)).eraseDups
 
-private def Trial.problems (t : Trial) : List String := (t.problemsUnder t.params).map (s!"{t.what}: " ++ ·)
+/-- What fails of a run, but for the order of its scope exits, which has a
+check of its own below. -/
+private def Trial.problems (t : Trial) : List String :=
+  ((t.problemsUnder t.params).filter (!·.endsWith unordered)).map (s!"{t.what}: " ++ ·)
+
+private def Trial.orderProblems (t : Trial) : List String :=
+  ((t.problemsUnder t.params).filter (·.endsWith unordered)).map (s!"{t.what}: " ++ ·)
 
 /-! ## The programs -/
 
@@ -282,6 +291,12 @@ private def owners : List Trial := [
 #eval expectNone "calls, result lists and joins" (calls.flatMap Trial.problems)
 #eval expectNone "propagated calls" ([propagated [], propagated ["  spawn idle();"]].flatMap Trial.problems)
 #eval expectNone "assignments over owners" (owners.flatMap Trial.problems)
+
+-- Innermost scope first, a counted loop's captures with their loop: an edge
+-- that leaves the loop from inside its body ends them before what is declared
+-- outside the loop, as the loop's own exit does [STOR-3, GRAM-13].
+#eval expectNone "scope exits in order" <|
+  (loops ++ tests ++ calls ++ [propagated [], propagated ["  spawn idle();"]] ++ owners).flatMap Trial.orderProblems
 
 /-! ## The checks find a fault -/
 
