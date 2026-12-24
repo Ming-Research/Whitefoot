@@ -1,5 +1,10 @@
 # Part L12's proofs: what the statements need before they can be proved
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L12/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 514 (P12) proves the statements part L12 wrote in
 `proof/Whitefoot/Concurrency.lean` (`LEAN-L12.md` describes the part). This
 note records what a reading of the model and fourteen machine-checked instances
@@ -185,12 +190,13 @@ they failed.
 | Instance | What the step reads or orders | Found by |
 | --- | --- | --- |
 | `claimedByAnother` | A step that finds a guard false and reads its words again makes no event. It reads the words' counts of claims, whether another strand holds the object, and what the test reads [SHARE-3] | #825 |
-| `endedBeforeDrop` | The drop of a replaced activation records the end of the scopes that have not ended, so it reads which have [REF-2] | #825 |
+| `endedByAnother` | The drop of a replaced activation records the end of the scopes that have not ended, so it reads which have [REF-2] | #825 |
 | `endedBeforeReturn` | A return does the same for the activation it leaves | #824 |
 | `endedApart`, `tailApart` | A join does the same for the first activation of each strand it joins, which may have ended before | #826 |
 | `entryApart` | A write of a component whose parent is an aggregate in one machine and a map in the other. The component exists and holds alike in both, but an entry of a map takes an `Option` value alone [PRE-1], so the write is stuck at the map | #825, in the proof of the row lemma |
 | `effectBesideReread`, `guardBesideStatement` | The point or completion of a statement beside a guard's reread on the same object: before the completion the reread is not allowed | #825, #832 |
-| `scopeEndBesideWrite` | One strand ends the scope of its own binding and another writes that binding whole. The two orders leave machines that differ only in which bindings have left scope, which the fixtures' decider of `Machine.Alike` did not compare | #825 |
+| `foreignScopeEnd` | A scope end that names a binding of the activation another strand's return ends | #832 |
+| `thirdScopeEnd` | One strand ends the scope of the root's binding and another writes it whole. The two orders leave machines that differ only in which bindings have left scope, which the fixtures' decider of `Machine.Alike` did not compare | #825 |
 | `writeBesideTest` | A write of a place a false test reads. In safe code the two steps do exchange, since the write cannot change the test's result without a race with the effect's reads. The label still orders them, because `ReadsAgree` compares the places a test reads | #825 |
 | `returnBesideTest` | A return ends an activation whose binding another strand's false test reads. The reread makes no event and the return makes no access, so only the guard of one label and the activations of the other show it. The code is not safe, since the test is not defined after the return. The label orders the steps for the same reason | the review of #825 |
 | `wordParts` | One strand's guard reads a part of a word while another claims another part of it. The places do not overlap, but the read records the count of claims of the whole word, which the claim raises, so the two orders leave the guard with different counts. No execution of the script is stuck or has a race within the fixture's bound | #832, in the proof of the exchange |
@@ -472,7 +478,7 @@ Item #832 asked for seven changes before block X could be proved:
 | Point | Answer | Why |
 | --- | --- | --- |
 | 1. The guard's object in the label | Adopted, but the end of a handle stays independent of a reread | The reread asks who holds the object and never reads its counts of handles; block M2b has fewer pairs to exclude |
-| 2. A scope end beside another strand's use of the binding | Adopted | `scopeEndBesideWrite`. A scope exit then listed roots, so a strand could also end the scope of another activation's binding (`foreignScopeEnd`, removed). Since #1959 it names bindings of the running activation, and no row can make that pair |
+| 2. A scope end of a foreign binding | Adopted | `foreignScopeEnd`, `thirdScopeEnd` |
 | 3. The strands compared whole | Adopted: only the ones joined | A child's own step changes its record, so the first form said nothing of a starter beside its child |
 | 4. The running activation | Adopted: only where the step leaves it | Any other step reads its bindings by accesses |
 | 5. Objects by field, and the change of a record | Adopted | Two shares of one object, and a claim beside a share, exchange though each changes the record |
@@ -2445,8 +2451,8 @@ is not the outside strand. A taken member takes no waiting step
 (`MembersNeverWait`, proved). So it begins no atomic statement, closes no handle,
 starts and joins no context and does not end the execution. Each condition of
 `StepLabel.Independent`, or what `MayExchange` puts in its place, then follows
-from the statement named (proved for the rows of `MemberStepsSpare`, inferred
-for the others; `serialByExchanges` decides the whole on the scripts). `ConcurrencyProof/MemberSteps.lean` states
+from the statement named (inferred, no proof written; `serialByExchanges`
+decides the whole on the scripts). `ConcurrencyProof/MemberSteps.lean` states
 this of a `MemberPair`: both steps from one machine, or one after the other with
 only the second strand's own cleanup between. `MemberStepsApart` holds the first
 four rows, with `Machine.LeavesShared` for two steps of one machine, and
@@ -2468,24 +2474,6 @@ cleanup stands between the steps, since its end of life may be what orders them.
 | Neither names a binding of an activation the other began, ended, left, dropped or joined | A step names places of its own frame or reached by references it holds (`RowsStayLocalIn`). References stay in their context (`ReferencesStayInContext`), and a member's reach the activations of its own and of the waiting strands above it, which no adjacent step changes |
 | Neither begins a new lifetime of a binding whose scope the other ends | The same |
 | No guard read a binding of an activation in the other's `acts` | The test's reads are of its own frame (`RowsStayLocalIn`), and no other strand's step begins, ends, leaves, drops or joins that frame's activation (`FrameReach.kept`) |
-
-`MemberStepsSpare` is proved (#1959) and takes no open statement as a premise.
-`MemberScopes.lean` proves the rows on names: a step names, but at an access,
-only activations of the origin its strand runs in and of that origin's
-children, so the names of the two steps stand on two sides of the member's id;
-an activation above the site that the member's accesses reach belongs to a
-strand that waits, or to a context apart. `MemberGuards.lean` proves the row on
-the outside strand's guard. `MemberSpares.lean` puts the two steps where a
-`MemberPair` lets them stand; a strand that owes cleanup tests no guard, so an
-outside step that tests one follows the member's at once.
-
-The statement was false while a scope exit of the machine listed roots: a
-member could end the scope of its starter's binding, reached through a
-reference, while a sibling wrote that binding. No access shows a scope's end,
-so every premise held. A scope exit now names bindings of the running
-activation, as every row the construct table makes does, and the premises stay as
-they were.
-`endsOwnScope` keeps the script with the member's own binding in its place.
 
 The scripts `closesSee` and `nestedStuck` show the premise on shared handles in
 the third row needed. For the second row there is no such script.
@@ -2622,7 +2610,7 @@ names and leaves `X` open (section 8).
 | M2a3 | 1963 | a file of its own, and the frame proofs whose premise it widens | `DrainedStepsRespect` | `CleanupsSettle`, the frame statements, the invariants, `ReachableWellFormed`; starts after F1 and F2 | yes (inferred) |
 | M2a4 | 1964 | a file of its own | `DrainedStepsExchange`, `DrainedStepsPass` | the statements of M2a1 to M2a3, the exchange statements, the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
 | M2b1 | 1958 | a file of its own; states in `MemberSteps.lean` | `MemberStepsApart` | `StartedStrandIsolated`, `PermissionSeparates`, `ChapterTwelveRaceFree`, `AtomicExclusive`, `TakenMemberStepsDefined`, the invariants | no (inferred) |
-| M2b2 | 1959 | `ConcurrencyProof/MemberScopes.lean`, `MemberGuards.lean`, `MemberSpares.lean`; states in `MemberSteps.lean` | `MemberStepsSpare`, proved | nothing; it uses `StartedStrandIsolated`, the lineage and the invariants | yes, in `StepEvents.lean` for what an event tells of its strand's record, in `StepKeeps.lean` for a guard's reads, and in `StrandOrder.lean` for a step that ends the execution |
+| M2b2 | 1959 | a file of its own; states in `MemberSteps.lean` | `MemberStepsSpare` | `StartedStrandIsolated`, `AtomicExclusive`, the invariants, `MembersNeverWait` | no (inferred) |
 | M2b | 1870 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `drainedExchanges_of` | `CleanupTransfers`, `MemberStepsApart`, `MemberStepsSpare`, `OrdersReadBack`, the frame statements, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
 | M2c | 1871 | a file of its own | `LateStepsLeave` (piece 3) | the frame statements, the invariants | no (inferred) |
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statement of reads by `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows including `TakenMemberStepsDefined` | every statement above and the five parts of #1031 below, with their premises proved by then | no |
@@ -2633,6 +2621,16 @@ M2b and M2c prove pieces 2 and 3, M2a1 to M2a4 what M2b takes of the moved
 cleanup, and M2b1 and M2b2 what it takes of the pairs it exchanges. M2a merges
 first. The others can then be written at once, but for M2a3, which waits for F1
 and F2.
+
+One block for the whole proof of `CleanupTransfers` was replaced by these parts:
+the corrected statements would wait for 5,000 to 7,000 lines, by a guess, while
+the reordering proof was written against false ones. The corrected statements in
+one item and the four proofs in turn in another was not taken: one part held up
+would hold up the rest, and one review would cover all of them.
+
+One change with the whole proof that an overlapped execution is rearranged was
+not taken: its three parts could only be written one after another and would
+merge much later.
 
 ### The three parts of race freedom
 
@@ -2645,6 +2643,15 @@ uses, and each use before a later end of the object's life.
 `chapterTwelveRaceFree_of` carries both through the induction. The parts are
 items of their own (#1930, #1932, and #1931 with #1949 and #1950), which can be
 proved at once.
+One item for the statements and every proof was not taken: an error in a
+statement would be found late and, in a proof two to three times the first
+estimate (a guess), one part that is held up would hold up the others.
+The handle part is itself three items. One item proving it in order was not
+taken: an error in a statement would show late, while with the statements tried
+on small programs first, the two proofs can be written at once. Proving the
+order of every use in two atomic statements inside the handle part was not
+taken: the shared-state item proves the same order, and the one argument would
+be written twice.
 
 The table lists each statement, what it says, and which statement gives each
 step of its argument. The first three are proved (`StrandOrder.lean`), and
@@ -2751,6 +2758,18 @@ corrected the relation and proved the shared statements on steps outside the
 open sites, and, where a running member's step is concerned, on item 1965. Each
 may use the frame statements, the member statements of #1031, the invariants
 and `ReachableWellFormed`.
+
+The corrected statements and every proof in one item was not taken: the
+corrections would wait for eight to fifteen thousand lines, by a guess, while
+the reordering proof was written against false statements.
+
+The lemmas the parts share come from those two items (1863 and 1965). Three
+other ways were not taken. One part writing the shared lemmas with its own proof:
+the other parts would wait longer, the corrections would reach main later and
+the review would be long. Each part writing those it needs: the same proof would
+be written three times, unified at the merge and changed in three places later.
+One item for all the shared lemmas: every part would wait for the remaining
+proofs, 2,000 lines or more by a guess, and the review would be longer.
 
 | Statement and file (add `.lean`) | What it says of two adjacent levels |
 | --- | --- |
@@ -5016,7 +5035,7 @@ include `memberObjectPlaces`, `memberFactsRestrict`, `memberBirths`,
 statements.
 `cleanupsSettle` and `cleanupFinishes` fill theirs too. The rows of
 `TakenReordersToSerial`, `LateStepsLeave`, `CleanupTransfers`, its other
-clauses and parts, and `MemberStepsApart` are open;
+clauses and parts, `MemberStepsApart` and `MemberStepsSpare` are open;
 `drainedExchanges_of`, `cleanupPremises_of`, `cleanupTransfers_of` and
 `MemberPair.mayPass` are conditional and fill none.
 Block A groups the rows of part L12 by block under comment lines that

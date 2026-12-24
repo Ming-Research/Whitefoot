@@ -9,8 +9,8 @@ The sentences of chapter 7 that state a consequence rather than a judgment,
 each written as a closed `Prop`. A statement about runs speaks of any code
 that realizes an accepted program (`RealizesProgram`), in a run that keeps
 its trace, where the state's facts hold where proved (`ProvesHolds`, which
-parts L8 and L9 discharge) and which has no race (part L12). `theorems.txt`
-lists each with its part and whether it is proved.
+parts L8 and L9 discharge) and which has no race (part L12). `lake exe
+theorems` says which are proved.
 -/
 
 namespace Kernel
