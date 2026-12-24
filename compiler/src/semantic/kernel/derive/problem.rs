@@ -973,7 +973,9 @@ impl<'s, 'f> Former<'s, 'f> {
     /// a program's read, a requirement's, a call's or an exit's. A window's
     /// length and head are at most its capacity. A page count is at most the
     /// length, and with `cases` it is zero where the length is zero and above
-    /// zero where the length is, which no judgment without cases reads.
+    /// zero where the length is, which no judgment without cases reads. The
+    /// measure beside it may be a sum a storage row leaves, which is one only
+    /// where the call ran ([`Self::defining`]).
     fn measured(&mut self, atom: AtomId, (copy, key): Key, cases: bool) -> Result<(), StateFailure> {
         let AtomKey::Value(value) = key else {
             return Ok(());
@@ -981,7 +983,7 @@ impl<'s, 'f> Former<'s, 'f> {
         let Some((measure, beside)) = self.state.bound_beside(value)? else {
             return Ok(());
         };
-        let (read, beside) = (Lin::atom(atom), self.lin_at(copy, AtomKey::Value(beside))?);
+        let (read, beside) = (Lin::atom(atom), self.defining(copy, value, beside)?);
         self.give(Literal::at_most(&read, &beside), false);
         if cases && measure == CheckedMeasure::Pages {
             let (none, one) = (Lin::default(), Lin::constant(Num::ONE));
@@ -1081,7 +1083,8 @@ impl<'s, 'f> Former<'s, 'f> {
         })
     }
 
-    /// What the definition of `of` equates it with where it is `value`. A sum
+    /// What the definition of `of` equates it with where it is `value`, or, for
+    /// a measure `of`, what the measure `value` beside it bounds it by. A sum
     /// a storage row leaves lies in its type only where the call ran, and
     /// `of` has the type's range on every path, so the two are one only where
     /// the sum is within that range: elsewhere nothing would follow of the
