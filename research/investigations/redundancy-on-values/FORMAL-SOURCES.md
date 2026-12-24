@@ -125,11 +125,9 @@ program without the test, or, where the test observes the run, the program
 with the tested value passed through a function that promises nothing of it.
 The run above judged 3,269 entries with a target. All but 23 reached it, and
 those 23 are what #1825 decides anew: they are rewritten as this section says.
-Twelve manifest cases of the table have no ledger entry:
-`op5-pos-redundant-comparison-not-l0` (below), two `ent3-neg-bool-origin-*`,
-`ent5-neg-disjoint-range-endpoint-rebound-before-write`, three
-`ent5-pos-replacement-length-*`, `gram5-pos-exprs-places`,
-`liv2-pos-read-out-at-a-binding-a-field-and-a-deref`,
+Eight accepted cases that #1825 decides had no entry before and have one now,
+each with its pair: three `ent5-pos-replacement-length-*`,
+`gram5-pos-exprs-places`, `liv2-pos-read-out-at-a-binding-a-field-and-a-deref`,
 `ref2-pos-disjoint-element-field-reference-after-place-front`,
 `set2-pos-box-descriptor-replace` and `stor2-pos-box-bool-read-run`.
 
@@ -137,13 +135,19 @@ Twelve manifest cases of the table have no ledger entry:
   open which rejection is reported first. The checker reports a goal it cannot
   prove before a condition it decides, since that goal may be the fact that
   decides the condition, so a case with such a goal keeps its target.
+  So do two `ent3-neg-bool-origin-*`, `ent5-neg-loop-rule-drops-preloop-fact`
+  and `ent5-neg-disjoint-range-endpoint-rebound-before-write`, whose entries
+  keep the rejection at OP-4.
   `fn10-neg-one-entry-over-a-local-key-set` breaks FN-10, which is no goal, and
   is reported at OP-5; its pair, without the decided condition, checks FN-10.
   A goal inside the branch the condition never takes is not reported, since the
   repair deletes it.
-- `op5-pos-redundant-comparison-not-l0` has no entry: the draft's grammar
-  refuses its decimal multiplicities, and `share-pos-map-scan-within-long-keys`
-  is a removed case. Both hold a condition the basis decides.
+- `op5-pos-redundant-comparison-not-l0` is the one accepted case of the table
+  with no entry. `.github/check-spec-next.py` counts it as owing one: the
+  draft's grammar refuses its decimal multiplicities, a rejection the draft's
+  front end does not reach yet
+  ([C6-COMPARISON](../spec-redesign/C6-COMPARISON.md)).
+  `share-pos-map-scan-within-long-keys` is a removed case.
 
 ## What waits for the switch (#480)
 
