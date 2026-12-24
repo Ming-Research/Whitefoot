@@ -191,9 +191,9 @@ fn a_value_that_is_not_one_variant_is_decided_by_those_left() {
             "enum Side {{\n  Left();\n  Right();\n}}\n\nenum Color {{\n  Red();\n  Green();\n  Blue();\n}}\n\nfn probe(s: Side, t: Side, c: Color, p: Bool, q: Bool) -> result: u64 pure contract {{\n  define same = {same};\n  requires bnot(same);\n}} {{\n{before}  if {test} {{\n    return 1_u64;\n  }}\n  return 2_u64;\n}}\n"
         )
     };
-    let not_left = "  let left = Left();\n  let right = Right();\n  let is_right = s == right;\n  if s == left {\n    return 0_u64;\n  }\n";
-    let not_red = "  let red = Red();\n  let green = Green();\n  if c == red {\n    return 0_u64;\n  }\n";
-    let not_red_nor_blue = "  let red = Red();\n  let green = Green();\n  let blue = Blue();\n  if c == red {\n    return 0_u64;\n  }\n  if c == blue {\n    return 0_u64;\n  }\n";
+    let not_left = "  let left = Side::Left();\n  let right = Side::Right();\n  let is_right = s == right;\n  if s == left {\n    return 0_u64;\n  }\n";
+    let not_red = "  let red = Color::Red();\n  let green = Color::Green();\n  if c == red {\n    return 0_u64;\n  }\n";
+    let not_red_nor_blue = "  let red = Color::Red();\n  let green = Color::Green();\n  let blue = Color::Blue();\n  if c == red {\n    return 0_u64;\n  }\n  if c == blue {\n    return 0_u64;\n  }\n";
     assert_verdicts(&[
         ("the other of two", probe("p == q", not_left, "s == right"), Some(true)),
         ("the other of two, as a member", probe("p == q", not_left, "bor(q, is_right)"), Some(true)),
@@ -201,7 +201,7 @@ fn a_value_that_is_not_one_variant_is_decided_by_those_left() {
         ("the last of three", probe("p == q", not_red_nor_blue, "c == green"), Some(true)),
         ("two values a contract negates the equality of", probe("s == t", "", "s == t"), Some(false)),
         ("two flags a contract negates the equality of", probe("p == q", "", "p == q"), Some(false)),
-        ("a value of its own", probe("s == t", "  let right = Right();\n", "s == right"), None),
+        ("a value of its own", probe("s == t", "  let right = Side::Right();\n", "s == right"), None),
         ("a flag of its own", probe("p == q", "", "p"), None),
     ]);
 }
