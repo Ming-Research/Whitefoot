@@ -478,13 +478,14 @@ Three assumptions that these statements share are stronger since #1205:
   in `Step.lean`, whose `execRow` puts `some v`), and an operand that holds no
   value stops the row at its read, before the write. Only a consumption
   leaves none, and it is a write kind of its own. The match of a row with its
-  acts, part of `Describes`, gives it (#1881).
+  acts gives it for a row's writes (#1911), and the steps about a call for
+  theirs (#1912).
 - `ReadUse.available` asks, of a read that selects no referent, that a name
   whose type has no referent holds an owned value. It reaches the entry's
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
   `ReadSources` and `CallReadSources`. A content of such a type is an owned
   value [TYPE-12], so it follows where the frame's contents have their types;
-  #1881 owes it with the rest of `ReadUse.available`.
+  #1911 owes it with the rest of `ReadUse.available`.
 - `ProvesHoldsOfCover` takes `LocalValuesSound` and `HeadersAgree`, for the
   questions that name a loop head's identities. `localValuesSound` gives the
   first from `StateLaws`, well-formed states at the running arrivals and the
@@ -4538,7 +4539,8 @@ than the interval theory the fixtures used before it.
   soundness takes `FrameSources`. At an arrival the state covers it is
   `ReadSources` (`frameSources_of_covers`). A header's two batches take it in
   `SymRun` and `HeaderArrival`, a local invariant had it already, and an exit
-  takes `ExitSources`. The induction along a run (#1881) owes it.
+  takes `ExitSources`. #1911 owes `ReadSources` along a run, #1912 `ExitSources`
+  and #1880 `FrameSources` at the frames chapter 7 asks about.
 - **The stores hold the constants as folded.** A state computes with the
   folded value of a named constant, so a contradictory state can cover an
   arrival whose store holds another (`FoldedConst`). `storesFold_of_run`
@@ -4564,7 +4566,7 @@ its length alone, the join records a bound only with this reading (`Capacity` in
 `Fixtures/DerivedObligations.lean`). `MeasuresCover` proves that this
 keeps the state well formed and each covered arrival covered, where each
 value measured has its type (`MeasuresTyped`). The induction along a run
-(#1881) owes that premise.
+(#1967) owes that premise.
 
 A problem adds the same facts for the measures its own goal names
 (`measureClosure`), under the condition that the measure has a value.

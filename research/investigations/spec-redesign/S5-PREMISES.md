@@ -43,7 +43,7 @@ condition of acceptance.
 | `realizes`, `CapturesKept`, the paths a loop head's summary holds no separate offsets of (a cover's anchor, and paths below a captured range, a captured element or a whole parameter), and its form as a function of the machine and the frame | no statement; the two proved ones speak of the arrivals of a run | no item names it yet |
 | the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
 | `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
-| `holds` | `ProvesHoldsOfCover` (L8, proved) from its five premises: `RunningCovered`, `LocalDerivationSound`, `QueryAgrees`, `LocalValuesSound` and `HeadersAgree` (below) | #1877; #1881 for `LocalDerivationSound` |
+| `holds` | `ProvesHoldsOfCover` (L8, proved) from its five premises: `RunningCovered`, `LocalDerivationSound`, `QueryAgrees`, `LocalValuesSound` and `HeadersAgree` (below) | #1880; #1877 for `HeadersAgree` |
 | `constants` | L3's folded constants | #762 |
 | `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
 | `headers` | `HeadersMatchTheirStatements`: an atomic statement's header is read-only as its handle is, and its guard's reads are the statement's; `controlMatches` compares neither | #1225 |
@@ -79,8 +79,8 @@ controls the relation does not admit are proved excluded.
 | `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `same_ty`, `same_ty_refl` | L3's types and constants | #1880 |
 | `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slot_inside`, `slot_outside`, `parts_distinct`, `part_present`, `projection_slots` | L3's layouts | #1880 |
 | `sound` | `stateDerivationSound`, where the derivation is `ObligationProblem.derives` | proved (#1205) |
-| `formed` | `CodeFormed`: no statement says the symbolic code of an accepted source is formed. `TransfersFormed`, which `HeadIdentitiesKept` takes, is the same at the points a run passes | #1881 |
-| `describes` | `Describes`: no statement. It needs `ReadUse.available`, `ReturnSelectionSource`, `WriteGives`, `writesAlike`, `shownAlike` and `PlaceApart` at each step, `ReadSources` at each local invariant and for both batches of a loop header, `ExitSources` at each exit, and `MeasuresTyped` at each point | #1881, for executions that take no overlap permission; #893 for the others, once the owner has chosen what SAFE-2 says of them |
+| `formed` | `CodeFormed`: no statement says the symbolic code of an accepted source is formed. `TransfersFormed`, which `HeadIdentitiesKept` takes, is the same at the points a run passes | #1910 |
+| `describes` | `Describes`: no statement. It needs `ReadUse.available`, `ReturnSelectionSource`, `WriteGives`, `writesAlike`, `shownAlike` and `PlaceApart` at each step, `ReadSources` at each local invariant and for both batches of a loop header, `ExitSources` at each exit, and `MeasuresTyped` at each point | #1881, which composes it, for executions that take no overlap permission. Of its parts #1911 owes `ReadUse.available`, `ReadSources` and the `WriteGives` of a row, #1912 `ExitSources` and the `WriteGives` about a call, and #1967 `MeasuresTyped`; #893 for the others, once the owner has chosen what SAFE-2 says of them |
 | `stops` | the obligation of each applied row and subscript, derived in a covering state | #1881 |
 
 `DescribedRunsCovered` (L8, proved) then covers every ready strand, given
@@ -133,11 +133,11 @@ owners read their conclusions, and they take these.
 | `ArgsUnchangedBetween`, `ResultsKeptBetween` | the state between the two calls of a deduplication (parts L4 and L8) | none: hypotheses on the two calls, met where the statement is used |
 | `CallTakesNothing` | that the deduplicated call's step only reads, reads no one-word cell's word and ends no argument whose release does work (parts L3 and L4) | none: a hypothesis on the second call, met where the statement is used |
 | `ResultUntouched` | L2's graph and temporaries, L4's ownership and L12's joins, between an exit's write and the return sink | none: `ForwardedFailureReturned` takes it of the path it speaks of |
-| `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1877 |
-| `LocalDerivationSound` | `stateDerivationSound`, at the frames of the run, given that each reference read points where the state records (`FrameSources`) | #1881 |
+| `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1880 |
+| `LocalDerivationSound` | `stateDerivationSound`, at the frames of the run, given that each reference read points where the state records (`FrameSources`) | #1880 |
 | `LocalValuesSound` | `localValuesSound` | proved (#1205) |
 | `HeadersAgree` | `headAnswersAgree`, given the identities' integers (`identityVal`) and that the described range has the length the holder captured | #1877 |
-| `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1877 |
+| `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1880 |
 | `CellsAccumulate`, `CellsLawfulIn` | `siteCode_cellsAccumulate` and `siteCode_cellsLawfulIn` for every `SiteCode`, whose sites list no cells | none |
 
 ## What each item owns
@@ -150,14 +150,16 @@ owners read their conclusions, and they take these.
 | #1934 | `RowStopsExcluded`, open, which `OwnershipStepsProgress` follows from with the next row's. `rowStopsExcluded_of` gives it from four statements alone, of which the transfer's (#1937) is proved, without `FramesAgree`, so it does not wait for #814 | #1935, #1936, #1938: one statement each ([L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)); #1225: that the rows meet `attempts` and `headers` |
 | #1895 | `ReleaseStopsExcluded`, which `OwnershipStepsProgress` follows from | #814: the statements of L4 it uses; #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
-| #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #893: what takes the setting as a parameter |
-| #1881 | `Describes` with the premises its row names, `CodeFormed`, `TransfersFormed`, `LocalDerivationSound` and `StopsExcluded .operations`, for executions that take no overlap permission | #893: overlapped programs |
+| #1880 | `RunningCovered`, `LocalDerivationSound` with `FrameSources`, and `QueryAgrees`; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #893: what takes the setting as a parameter |
+| #1881 | `Describes`, composed from its parts, and `StopsExcluded .operations`, for executions that take no overlap permission | #1910, #1911, #1912 and #1967: the parts below; #893: overlapped programs |
+| #1910 | `CodeFormed`, and `TransfersFormed` from it | none |
+| #1911 | `ReadUse.available`, `ReadSources` and the `WriteGives` of a row's writes | none |
+| #1912 | `ExitSources` and the `WriteGives` of the acts about a call | none |
+| #1967 | `MeasuresTyped`, in one induction on an execution | none |
 | #1882 | `covered`, `sites`, `stayLocal` and `firstFrame` of `StepsFaithful`, and what `ContextPremises.stops` still says | #1798: `counted`; #827: live objects |
 
-No premise has two of these items as its owner. `CodeFormed`,
-`ValuesWellTyped` and `TypeValuesExact`, and #1205's `ReadSources`,
-`ExitSources`, `FrameSources`, `MeasuresTyped`, `TransfersFormed` and
-`HeadersAgree`, were
+No premise has two of these items as its owner, but `WriteGives`, which the
+table divides by the kind of step. `ValuesWellTyped` and `TypeValuesExact` were
 named by the background of none of them on 2026-12-23; the table gives each
 to the item whose other work it needs.
 

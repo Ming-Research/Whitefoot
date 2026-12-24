@@ -201,19 +201,21 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   Soundness takes two things of an arrival. The stores hold the named
   constants as the setting folds them: `storesFold_of_run` gives it along a
   run. Each reference an obligation reads through points where the state
-  records (`FrameSources`): it is part of `describes`.
+  records (`FrameSources`): #1880 owes it at the frames of a run, and
+  `describes` says who owes it elsewhere.
 - `formed`: the symbolic code read from the source is formed (part L8,
-  #1881).
+  #1910).
 - `describes`: that symbolic code describes the construct table's code: each
   machine row is its symbolic step's acts (parts L2 and L5). Its proof needs
   that the reads of an entry's clauses are available in the entry's frame
   (`ReadUse.available`), that each reference a loop's invariants or a local
-  invariant read through points where the state records (`ReadSources`), and
-  each that an exit's clauses read through (`ExitSources`), that each value
-  whose measure a relation of the state reads has its type (`MeasuresTyped`),
-  that each write leaves a value (`WriteGives`), and where each return
-  selects its value from (`ReturnSelectionSource`). No statement gives these
-  yet; they belong to the induction along a run (#1881).
+  invariant read through points where the state records (`ReadSources`, #1911),
+  and each that an exit's clauses read through (`ExitSources`, #1912), that
+  each write leaves a value (`WriteGives`, #1911 for a row's writes and #1912
+  about a call), that each value whose measure a relation of the state reads
+  has its type (`MeasuresTyped`, #1967), and where each return selects its
+  value from (`ReturnSelectionSource`). No statement gives these yet; #1881
+  composes them.
 - `stops`: where every ready strand is covered, each applied row's domain
   and each subscript's bound holds, since acceptance derived its obligation
   (parts L5 and L8, #1881). -/
