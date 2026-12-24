@@ -71,7 +71,9 @@ primitive type, by width, signedness and range [TYPE-12]. What the entry
 receives is judged by both (`StartTyped`), and cells that leave them out
 admit no such object and no scalar there. `size` is the const argument that a
 type's constant `len` or `cap` equals in every state [TYPE-12], and `none` for
-a type whose storage has no constant measure. -/
+a type whose storage has no constant measure. `noValue` says whether the type
+is an enum that declares no variant, which has no value: its `fields` and
+`variants` are those of a struct without fields, which has one. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
   dropStatus : Ty → DropStatus
@@ -98,6 +100,7 @@ structure TypeCells (Ty : Type) where
   content : Ty → Option (ObjKind × Ty) := fun _ => none
   scalar : Ty → Owned → Bool := fun _ _ => false
   size : Ty → Option Nat := fun _ => none
+  noValue : Ty → Bool := fun _ => false
   /-- A handle through which the object's state is only read [SHARE-1]. -/
   readOnly : Ty → Bool := fun _ => false
 

@@ -132,6 +132,16 @@ def noVariant : Inventory := Inventory.of [("Empty", { kind := .enum })]
 #guard !startValue (L3.actualCells noVariant L3.segmentsLengths) [] (fun _ => Ty.unit)
   (.named (.program bundleModule "Empty") [] [] []) (.agg false 0 .nil)
 
+/-- Whether an option's payload of type `name`, the empty node, is a value,
+where `Empty` is an enum with no variants and `Fieldless` a struct with no
+fields. -/
+def emptyPayload (name : String) : Bool :=
+  let inv := Inventory.of [("Empty", { kind := .enum }), ("Fieldless", {})]
+  startValue (L3.actualCells inv L3.segmentsLengths) [] (fun _ => Ty.unit)
+    (.option (.named (.program bundleModule name) [] [] [])) (.agg false 1 (.full (.agg false 0 .nil) .nil))
+
+#guard emptyPayload "Fieldless" && !emptyPayload "Empty"
+
 def aRow (cells : List Owned) : Owned := strct [u 7, .fullArray cells]
 
 #guard own "Row" (aRow [u 1, u 2]) && !own "Row" (aRow [u 1]) && !own "Row" (strct [u 7])

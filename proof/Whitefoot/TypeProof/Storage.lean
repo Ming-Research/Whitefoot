@@ -197,6 +197,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     content := contentType inv
     scalar := rowScalar
     size := constantSize inv
+    noValue := fun t => (rowOf inv t).parts == .payloadFieldsOwned && (payloadTypes inv t).isEmpty
     readOnly := readOnlyHandle
     primitive := rowPrimitive
     releaseAction := releaseAction inv []

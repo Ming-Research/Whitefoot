@@ -20,13 +20,14 @@ def Sparse.payloads : Sparse → List Parts
 section
 variable {Ty : Type}
 
-/-- Whether an aggregate node is one of type `t`: its tag is 0 but in an
-enum, and it is an allocation exactly where the type's own release frees one
-[STOR-3]. A window or an array is a node of the aggregate or of the cell that
-holds it, and the model gives the pages of paged storage no node. -/
+/-- Whether an aggregate node is one of type `t`: the type has a value, the
+node's tag is 0 but in an enum, and it is an allocation exactly where the
+type's own release frees one [STOR-3]. A window or an array is a node of the
+aggregate or of the cell that holds it, and the model gives the pages of paged
+storage no node. -/
 def nodeOfType (tc : TypeCells Ty) (t : Ty) (heap : Bool) (tag : Nat) : Bool :=
   heap == (tc.releaseAction t && ((tc.elem t).isNone || tc.keyed t)) &&
-    (tag == 0 || !(tc.variants t).isEmpty)
+    (tag == 0 || !(tc.variants t).isEmpty) && !tc.noValue t
 
 /-- Whether a window of type `t` can start at `head`: below the capacity in a
 ring that has one, and at 0 where the subscript reads no head [WIN-1]. -/
