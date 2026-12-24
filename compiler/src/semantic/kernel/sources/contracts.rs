@@ -39,7 +39,7 @@ use crate::semantic::kernel::state::{
 #[cfg(test)]
 use crate::semantic::kernel::tallies::{self, Tally};
 use crate::semantic::model::{
-    BindingId, CheckedFunction, CheckedMeasure, CheckedType, FunctionId, IntegerType, MeasureCell,
+    BindingId, CheckedFunction, CheckedMeasure, FunctionId, IntegerType, MeasureCell,
     NominalId,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};

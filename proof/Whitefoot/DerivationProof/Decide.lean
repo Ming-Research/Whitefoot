@@ -567,7 +567,7 @@ theorem openRead_grows (p : Problem) (r : Read) {base st : St} (h : Grows base s
       | none => exact h
       | some jn =>
         try dsimp only
-        refine grows_mk ?_ _ _ _ _ _ _ _
+        refine grows_mk ?_ _ _ _ _ _ _ _ _
         refine foldl_inv (fun acc : List (List Lit) × St => Grows base acc.2) _ ?_ _ _ h
         intro acc i ha
         try dsimp only at ha ⊢

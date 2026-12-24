@@ -121,12 +121,12 @@ fn a_type_with_unlistable_paths_is_refused_by_the_whole_check() {
     assert!(text.contains("\n  steps: 80\n") && text.contains("\n  allowed_paths: 1280\n"), "{text}");
 }
 
-/// A range names elements it does not own, a frozen handle's value is a root
-/// of its own, and a map's entries take no integer offset: none is a part the
-/// rule follows, so a type over the limit is within reach of each and the
-/// function is accepted, an atomic statement over the map included.
+/// A frozen handle's value is a root of its own, and a map's entries take no
+/// integer offset: neither is a part the rule follows, so a type over the
+/// limit is within reach of each and the function is accepted, an atomic
+/// statement over the map included.
 #[test]
 fn places_that_own_no_part_are_no_position() {
-    let items = "fn look(trees: &[Fork9], frozen: &Frozen<Fork9>) -> r: unit pure {\n  return unit;\n}\n\nfn count(map: Shared<ConcurrentHashMap<Fork9>>) -> counted: u64 pure waits {\n  let counted = 0_u64;\n  atomic all = &map {\n    set counted = map_count::<Fork9>(map: all);\n  }\n  return counted;\n}\n";
+    let items = "fn look(frozen: &Frozen<Fork9>) -> r: unit pure {\n  return unit;\n}\n\nfn count(map: Shared<ConcurrentHashMap<Fork9>>) -> counted: u64 pure waits {\n  let counted = 0_u64;\n  atomic all = &map {\n    set counted = map_count::<Fork9>(map: all);\n  }\n  return counted;\n}\n";
     assert_accepted(&format!("{LEAF}{}{items}{MAIN}", fork(9)), RuleSet::Draft);
 }

@@ -2101,7 +2101,7 @@ Rejection: [PRF-2] at the step, payload the name, the lookups that found it and 
 ### Invariants
 
 [INV-2] The invariants a type carries are a finite set: each invariant the type declares [REL-3], and each invariant declared by the type of one of its owned parts [OWN-15], lifted to the path of steps that reaches that part.
-In this rule the run a `&[T]` or a `&Run<T>` names counts as a type whose owned part at each index is its element, selected by one index step.
+In this rule the run a range reference of either kind [REF-4] names counts as a type whose owned part at each index is its element, selected by one index step.
 - Lifted to a path, an invariant reads its part through that path from the carrying value, holds where the value holds the variant of each payload selection on the path, and has one bound variable more for each subscript on the path, over the values of that subscript's type, holding where its reads are defined [REL-4].
 - A path has field steps, payload steps and those index steps whose subscript takes an integer offset [TYPE-12]. It stops before a part whose type is a nominal type already on the path, and an invariant is lifted to a path only where its own bound variables and the path's subscripts number at most two; a part beyond carries nothing, so no invariant of it is owed there or holds there.
 - A type with type parameters carries at each of its instances the invariants formed at that instance [REL-3].

@@ -19,7 +19,7 @@ struct Four {
   p3: Six;
 }
 
-struct Next {
+struct Large {
   p0: Four;
   p1: Four;
   p2: Four;
@@ -27,9 +27,9 @@ struct Next {
 }
 
 struct Three {
-  p0: Next;
-  p1: Next;
-  p2: Next;
+  p0: Large;
+  p1: Large;
+  p2: Large;
 }
 
 fn keep(trees: &[Three]) -> result: unit pure {

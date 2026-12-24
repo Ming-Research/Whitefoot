@@ -342,7 +342,7 @@ def pathNames {Ty : Type} (t : Term) (p : List (Nat × PartStep Ty)) : List Stri
 
 /-! ## The steps part L3's Parts cell gives -/
 
--- spec INV-2 7a43a20777455429
+-- spec INV-2 e2a7c2ef4955afbe
 /-- The owned-part steps of an L3 type that a path of an invariant follows
 [INV-2], in declaration order, as its Parts cell gives them [OWN-15]: a
 struct's fields and an enum's payload fields read at the type's arguments,
