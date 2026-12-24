@@ -272,26 +272,24 @@ theorem entry_of_checked {R : Reader} {src : SourceProgram} {start : EntryStart}
         rw [root] at here
         cases here
 
+/-- An entry that receives nothing is typed. -/
+theorem empty_startFormed : StartFormed secondCaseCells none {} where
+  formed := EntryStart.formed_empty
+  typed := ⟨fun _ => "u64", fun _ => "u64",
+    { objects := fun _ _ h => by simp at h
+      caller := fun _ _ h => by cases h
+      args := fun _ h => by cases h }⟩
+
 /-- The default environment is one the trusted base allows a program that
 calls no host function and links no definition, from a start that passes the
-check and holds no object. -/
+check and is typed. The reader gives no body, so no parameter of one. -/
 theorem trusted {σ : StateSetting} {states : RowParams → Source → SourceStateParams σ}
     {derives : State σ → Obligation → Bool} {history : Array Event → σ.History} {c : SourceCodeK}
     {src : SourceProgram} {start : EntryStart}
-    (checked : entryChecked (readerOver σ states derives history c) src start = true) (formed : start.Formed)
-    (objects : start.objects = []) :
+    (checked : entryChecked (readerOver σ states derives history c) src start = true)
+    (formed : StartFormed secondCaseCells none start) :
     (readerOver σ states derives history c).TrustedBase (fun _ => True) src firstCaseEnv start where
-  entry := by
-    refine ⟨entry_of_checked checked, formed, fun _ => 0, ?_⟩
-    intro o h v found
-    have found : (Machine.start (⟨(readerOver σ states derives history c).code src, start, formed⟩ :
-        Started SiteCode) : Machine SourcePt).store.root? (.state o) = some (.owned v) := found
-    rcases Machine.start_root?_some found with held | ⟨_, _, _, eq, _⟩
-    · obtain ⟨i, x, _, get, _⟩ := held.objectRoot (k := .shared) rfl
-      have get : start.objects[i]? = some x := get
-      rw [objects] at get
-      simp at get
-    · cases eq
+  entry := ⟨entry_of_checked checked, formed⟩
   host := {
     histories := fun _ _ => True.intro
     outcomes := by
@@ -427,7 +425,7 @@ theorem misreading_not_neverStuck : ¬ (reader zeroDivisionCode).NeverStuck := b
   split at stuck
   · rename_i m reached
     exact safe program zeroDivision_accepted (fun _ => True) firstCaseEnv {}
-      (trusted zeroDivision_checked EntryStart.formed_empty rfl) m
+      (trusted zeroDivision_checked empty_startFormed) m
       (reaches_of_base (divisionAfter_reaches reached)) [] divisionDomainFails
       ((stepStrand_nil m []).trans (stuckFor_stop stuck))
   · cases stuck
@@ -511,10 +509,20 @@ theorem lendingStart_formed : (lendingStart (.ref lentPlace)).Formed where
     intro i x get
     simp [lendingStart] at get
 
+/-- The caller's binding is a `u8`. -/
+theorem lending_startFormed : StartFormed secondCaseCells none (lendingStart (.ref lentPlace)) where
+  formed := lendingStart_formed
+  typed := ⟨fun _ => "u8", fun _ => "u8",
+    { objects := fun _ _ h => by simp [lendingStart] at h
+      caller := fun x v mem => by
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+        exact ⟨by decide +kernel, by decide +kernel⟩
+      args := fun _ h => by cases h }⟩
+
 /-- The trusted base holds of a program with a reference parameter. -/
 theorem lending_trusted :
     lendingReader.TrustedBase (fun _ => True) lendingProgram firstCaseEnv (lendingStart (.ref lentPlace)) :=
-  trusted (by decide +kernel) lendingStart_formed rfl
+  trusted (by decide +kernel) lending_startFormed
 
 -- The condition refuses a reference to a constant the entry would write, and
 -- a value in the place of the reference.

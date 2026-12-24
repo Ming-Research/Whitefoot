@@ -13,6 +13,7 @@ import Whitefoot.RelStatements
 import Whitefoot.Render
 import Whitefoot.Delivery
 import Whitefoot.Front
+import Whitefoot.StartTyped
 
 /-!
 # The safety statement (chapter 1, part L14)
@@ -408,11 +409,13 @@ structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Ev
   status : ∀ n h, env.inputs.termination = some (n, h) → ∃ w, h = .owned w
 
 /-- The machine starts with what the entry's caller owns [PROG-3, EXEC-2]:
-every caller establishes it (`EntryStart.Formed`), and each object's state is
-of the type its handles name. -/
-structure StartFormed (T : TypeTable) (start : EntryStart) (m : Machine P) : Prop where
+every caller establishes it (`EntryStart.Formed`), and all of it is of its
+types under one typing of the caller's bindings and of the objects
+(`StartTyped`), over the cells chapter 7 reads and the entry's body. -/
+structure StartFormed {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (entry : Option (Body Ty))
+    (start : EntryStart) : Prop where
   formed : start.Formed
-  typed : ∃ ty : ObjId → Nat, StatesTyped T ty m
+  typed : ∃ callerTy objectTy, StartTyped tc entry start callerTy objectTy
 
 /-- The entry's call passes each parameter's argument under its name, in
 order, and after them, for each reference parameter, the reference it passes,
@@ -455,8 +458,9 @@ one.
 
 - `entry`: the implementation establishes the entry's arguments, their
   declared types, their ownership and the entry's requirements, before the
-  call [PROG-3]. The place an argument lets the entry write is no constant's
-  and no frozen object's.
+  call [PROG-3], and each object with the state and the walk of its type
+  [STOR-3]. The place an argument lets the entry write is no constant's and
+  no frozen object's.
 - `host`: the host's execution histories meet appendix B, and the outcomes it
   produces its declarations [HOST-2, HOST-3]. The construct table's rows
   make no host call, receive no host input and end no execution yet, so it
@@ -481,7 +485,7 @@ structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) 
       WritesNoFrozen (R.setting src) sig
         (arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
           (R.startOf src start))) ∧
-    StartFormed (R.typing src).table start (R.startOf src start)
+    StartFormed (R.cells src) (R.bodies src)[0]? start
   host : HostMeets permits (R.setting src) (R.history src) (R.declaration src) (R.hostArguments src)
     (R.inputTy src) (R.code src) env (R.startOf src start)
   supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)

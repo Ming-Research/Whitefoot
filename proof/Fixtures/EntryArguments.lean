@@ -9,8 +9,8 @@ import Whitefoot.OwnProofs.HandlesAtEnd
 Programs whose entry has parameters, run from starts that bind them
 (`EntryStart`): one reads a number, one reads and writes the storage of the
 entry's caller, and four show where the handles of a start end or stay. Then
-starts no caller establishes, each of which `EntryStart.Formed` refuses, and
-the conformance case whose `main` takes two `Args`, which `lake exe runs`
+starts no caller establishes, each of which `EntryStart.Formed` or the typing
+of `StartFormed` refuses, and the conformance case whose `main` takes two `Args`, which `lake exe runs`
 reads from its source (`labelRepeatedProblems`).
 -/
 
@@ -210,6 +210,156 @@ example : ¬ ({ args := [("h", .owned (.handle ([], 0)))] } : EntryStart).Formed
   intro f
   obtain ⟨_, _, lt⟩ := f.known ([], 0) (by decide)
   exact absurd lt (Nat.not_lt_zero _)
+
+/-! ## What the entry receives is of its types
+
+`StartFormed` holds of a start that passes a handle of a shared object, and
+refuses each start below, all of which `EntryStart.Formed` admits. -/
+
+/-- A `u64` object, a handle of it, and a value parameter that takes it. -/
+theorem oneHandle_startFormed : StartFormed cells releasesHandle.prog[0]? oneHandle where
+  formed := formed_of_check (by decide +kernel)
+  typed := ⟨fun _ => "u64", fun _ => "u64",
+    { objects := by
+        intro i x get
+        have get : [object "u64" 1 (u 5)][i]? = some x := get
+        match i, get with
+        | 0, get =>
+          cases get
+          exact ⟨by decide +kernel, rfl⟩
+        | i + 1, get => simp at get
+      caller := fun _ _ h => by cases h
+      args := by
+        intro b body x t param
+        obtain rfl := Option.some.inj body
+        have param : (x, t, BindMode.own) ∈ [("h", ("Shared" : T), BindMode.own)] := param
+        have eq := List.mem_singleton.mp param
+        simp only [Prod.mk.injEq, and_true] at eq
+        obtain ⟨rfl, rfl⟩ := eq
+        exact ⟨.handle ([], 0), List.mem_cons_self, by decide +kernel⟩ }⟩
+
+/-- An object whose release ends a handle its `u64` does not hold. -/
+def strayWalk : EntryStart :=
+  { oneHandle with objects := [{ object "u64" 1 (u 5) with walk := fun _ => [([], 0)] }] }
+theorem strayWalk_formed : strayWalk.Formed := formed_of_check (by decide +kernel)
+example : ¬ StartFormed cells releasesHandle.prog[0]? strayWalk := by
+  intro ⟨_, _, objectTy, typed⟩
+  have here := congrFun (typed.objects 0 _ rfl).2 (u 5)
+  simp [releaseWalk, walkF, u] at here
+-- The release of the object stops the machine.
+#guard (ran releasesHandle strayWalk).ended.isNone
+
+/-- `main(h: Shared<Outer>)` reads the second field of the state. -/
+def readsState : Lowered :=
+  { prog := [{
+      params := [("h", "Shared<Outer>", .own)], locals := [("v", "Outer", .ref), ("x", "u64", .own)],
+      nodes := [
+        nd [.atomicBegin "v" (B "h") []] [1],
+        nd [.init "x" (.leaf (bare (via "v" [.field 1]))), .scopeExit []] [2],
+        nd [.atomicEnd "v"] [3],
+        nd [.scopeExit [["v"]]] [4],
+        nd [.scopeExit [["h", "x"]]] [5],
+        nd [retStatus 0] []] }] }
+
+/-- A handle of an object whose state is `v`, a value of type `t`. -/
+def oneState (t : T) (v : Owned) : EntryStart := { oneHandle with objects := [object t 1 v] }
+
+#guard exitOf (ran readsState (oneState "Outer" (strct [strct [u 1], u 2]))) == some 0
+-- An object whose state is a number stops the machine at the read.
+#guard (ran readsState (oneState "u64" (u 5))).ended.isNone
+
+/-- The one argument of these starts. -/
+theorem oneState_arg {t : T} {w v : Owned} (mem : ("h", Held.owned v) ∈ (oneState t w).args) :
+    v = .handle ([], 0) := by
+  have mem : ("h", Held.owned v) ∈ [("h", Held.owned (.handle ([], 0)))] := mem
+  simpa using mem
+
+theorem numberState_formed : (oneState "u64" (u 5)).Formed := formed_of_check (by decide +kernel)
+-- An object whose state is of another type than its handle names.
+example : ¬ StartFormed cells readsState.prog[0]? (oneState "u64" (u 5)) := by
+  intro ⟨_, _, objectTy, typed⟩
+  obtain ⟨v, mem, arg⟩ := typed.args _ rfl "h" "Shared<Outer>" List.mem_cons_self
+  obtain rfl := oneState_arg mem
+  have names := startValue_shared arg (x := object "u64" 1 (u 5)) rfl rfl
+  have state : cells.state "Shared<Outer>" = some "Outer" := by decide +kernel
+  have eq : objectTy 0 = "Outer" := Option.some.inj (names.symm.trans state)
+  have fits : fitsTy cells (objectTy 0) (u 5) = true := startValue_fits (typed.objects 0 _ rfl).1
+  rw [eq] at fits
+  exact absurd fits (by decide +kernel)
+
+theorem unitState_formed : (oneState "u64" .unit).Formed := formed_of_check (by decide +kernel)
+-- The same where both types are primitive, so that the shape fits.
+#guard fitsTy cells "u64" .unit
+example : ¬ StartFormed cells releasesHandle.prog[0]? (oneState "u64" .unit) := by
+  intro ⟨_, _, objectTy, typed⟩
+  obtain ⟨v, mem, arg⟩ := typed.args _ rfl "h" "Shared" List.mem_cons_self
+  obtain rfl := oneState_arg mem
+  have names := startValue_shared arg (x := object "u64" 1 .unit) rfl rfl
+  have state : cells.state "Shared" = some "u64" := by decide +kernel
+  have eq : objectTy 0 = "u64" := Option.some.inj (names.symm.trans state)
+  have value : startValue cells (oneState "u64" .unit).objects objectTy (objectTy 0) .unit = true :=
+    (typed.objects 0 _ rfl).1
+  have scalar : cells.scalar (objectTy 0) .unit = true :=
+    startValue_leaf value (x := (objectTy 0, .unit)) (by simp [leavesF])
+  rw [eq] at scalar
+  exact absurd scalar (by decide +kernel)
+
+-- A binding of the caller under a name the machine gives its own.
+def machineNamed : EntryStart :=
+  { args := passes "r" (lent "$k"), caller := [("$k", .int 8 false 4)] }
+theorem machineNamed_formed : machineNamed.Formed := formed_of_check (by decide +kernel)
+example : ¬ StartFormed cells writesThrough.prog[0]? machineNamed := by
+  intro ⟨_, _, _, typed⟩
+  exact absurd (typed.caller "$k" _ List.mem_cons_self).2 (by decide +kernel)
+
+-- A `u64` for a `u8` parameter.
+def wideNumber : EntryStart := { args := [("x", .owned (u 7))] }
+theorem wideNumber_formed : wideNumber.Formed := formed_of_check (by decide +kernel)
+example : ¬ StartFormed cells readsNumber.prog[0]? wideNumber := by
+  intro ⟨_, _, _, typed⟩
+  obtain ⟨v, mem, arg⟩ := typed.args _ rfl "x" "u8" List.mem_cons_self
+  have mem : ("x", Held.owned v) ∈ [("x", Held.owned (u 7))] := mem
+  obtain rfl : v = u 7 := by simpa using mem
+  have scalar : cells.scalar "u8" (u 7) = true :=
+    startValue_leaf arg (x := ("u8", u 7)) (by simp [leavesF, u])
+  exact absurd scalar (by decide +kernel)
+
+-- A handle is judged wherever a value holds it: in a field, in a window's
+-- slot and in a map's entry.
+/-- Whether a value of type `t` is one where object 0, of kind `k`, holds a
+value of type `s`. -/
+def judged (tc : TypeCells T) (k : ObjKind) (s t : T) (v : Owned) : Bool :=
+  startValue tc [{ object s 1 (u 5) with kind := k }] (fun _ => s) t v
+
+def aHandle : Owned := .handle ([], 0)
+
+#guard judged cells .shared "u64" "RingSlots" (strct [aHandle, aHandle])
+#guard !judged cells .shared "u8" "RingSlots" (strct [aHandle, aHandle])
+#guard judged cells .shared "u64" "Ring<Shared>" (storage 1 2 0 [some aHandle, none])
+#guard !judged cells .shared "u8" "Ring<Shared>" (storage 1 2 0 [some aHandle, none])
+
+/-- The cells with a map whose entries are optional handles. -/
+def mapCells : TypeCells T :=
+  { cells with
+    keyed := fun t => t == "Map"
+    elem := fun t => if t == "Map" then some "Entry" else cells.elem t
+    variants := fun t => if t == "Entry" then [[], ["Shared"]] else cells.variants t }
+
+/-- A map of capacity 8 that holds a handle at key 3. -/
+def handleMap : Owned :=
+  .agg false 0 (.full .unit (.full (u 8) (.full .unit
+    (.full (.keyed (.cell 3 (.full aHandle .nil) .nil)) .nil))))
+
+#guard judged mapCells .shared "u64" "Map" handleMap
+#guard !judged mapCells .shared "u8" "Map" handleMap
+
+-- A handle of a frozen object is judged by its own cell, and refused where
+-- the cells give none.
+def frozenCells : TypeCells T :=
+  { cells with content := fun t => if t == "Shared<u8>" then some (.frozen, "u64") else none }
+#guard !judged cells .frozen "u64" "Shared<u8>" aHandle
+#guard judged frozenCells .frozen "u64" "Shared<u8>" aHandle
+#guard !judged frozenCells .word "u64" "Shared<u8>" aHandle
 
 /-! ## What part L4 asks of a start
 

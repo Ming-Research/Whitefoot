@@ -1,6 +1,7 @@
 import Lean
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.Walk
+import Whitefoot.SecondCaseBodies
 
 /-!
 # A lowering of checked bodies to the machine, for the fixtures of part L4
@@ -204,6 +205,7 @@ def cells : TypeCells T where
   releaseAction t := (row t).releaseAction
   word := "u64"
   state t := (row t).state
+  scalar := namedScalar
 
 /-! ## Values -/
 

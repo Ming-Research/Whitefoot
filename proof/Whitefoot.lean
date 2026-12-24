@@ -956,6 +956,7 @@ import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
 import Whitefoot.StuckOwners
 import Whitefoot.TargetLayout
+import Whitefoot.StartTyped
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.SafetyPremises

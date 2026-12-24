@@ -64,7 +64,12 @@ index and the selector `all` go over it [REF-4]; a type is paged, so that a page
 selection goes over it, where its `pageSize` is positive. `state` is the
 state type of a shared object a handle of the type names, and `none` for a
 type that names no shared object [SHARE-1]: the type of the place an atomic
-statement's binding names [SHARE-2]. -/
+statement's binding names [SHARE-2]. `content` is, for a handle of a frozen
+object or a one-word cell, the kind of that object and the type of what it
+holds, and `scalar` says whether a value with no parts is a value of a
+primitive type, by width, signedness and range [TYPE-12]. What the entry
+receives is judged by both (`StartTyped`), and cells that leave them out
+admit no such object and no scalar there. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
   dropStatus : Ty → DropStatus
@@ -88,6 +93,8 @@ structure TypeCells (Ty : Type) where
   keyed : Ty → Bool := fun _ => false
   keySet : Ty → Bool := fun _ => false
   entryView : Ty → Option Ty := fun _ => none
+  content : Ty → Option (ObjKind × Ty) := fun _ => none
+  scalar : Ty → Owned → Bool := fun _ _ => false
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed

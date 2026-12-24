@@ -30,7 +30,9 @@ condition of acceptance.
 | `realizes`, `writesFromRows` | the substituted row EFF-2 and EFF-5 read (`eff2Check`); the same | #1877 |
 | `realizes`, `callsTyped` | GRAM-8's argument count, L3's typing, L5's `judgeOp12`, L6's `returnCheck` and `fn10Check`; the same | #1877 |
 | `realizes`, `nodeOf` of the entry | the map between the two views' nodes | #1877 |
-| `realizes`, `EntryRealized` | the trusted base (`EntryMeets`, `Safety.lean`) says what the implementation establishes as it calls the entry; that it gives chapter 7's view of the arguments needs the map between the views | #1877 |
+| `realizes`, `EntryRealized`: types of the value arguments, the caller's bindings and the objects, the objects' walks, and the names of the caller's bindings | the trusted base (`StartFormed`, `Safety.lean`), over the same cells and the same body of the entry | none |
+| `realizes`, `EntryRealized`: what the reference arguments select, their separation from other places and key sets, and that no written one is a constant's | the trusted base (`Receives`, `EntryMeets` and `WritesNoFrozen`, `Safety.lean`) in the view of chapters 8, 10 and 11; chapter 7's needs the map between the views | #1877 |
+| `realizes`, `EntryRealized`: each object of the start is a shared one | nothing: chapter 7's part speaks of no other object, and the trusted base admits frozen objects and one-word cells | no item yet |
 | `realizes`, a site and `stepRealizes` at each running frame | the construct table's rows. `controlMatches` admits none of the controls `.overlap`, `.tail`, `.host`, `.input`, `.endExecution`, `.close`, `.create .frozen` and `.create .word` (below) | #1876 for `.host`, `.input` and `.endExecution`, #1889 for `.tail`, #1890 for `.overlap`; no item yet for `.close`, `.create .frozen` and `.create .word`; #1225 for the rows |
 | `realizes`, `joinsTakeUnboundStarts` | the rows of a join | #1225 |
 | `realizes`, `apartGround`, that a covering pair of entries was compared | EFF-5's judgment at the caller | #1877 up to its limit, #1891 beyond it |
