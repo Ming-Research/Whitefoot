@@ -369,29 +369,35 @@ end Payloads
 
 namespace References
 
-def upto (z : Int) : Stated := all "k" (len (deref "p")) (le (.index (deref "p") (n "k")) (lit z))
-/-- `p: &[u64]`, `set p^[i] = 1;` after a range fact over `p^`. -/
-def st : St := (stateAtEntry stSetting (sig [("p", .ref (.arr u64), true), ("i", u64, false), ("j", u64, false)]
-    [upto 5, .rel (lt (n "i") (len (deref "p"))), .rel (lt (n "j") (len (deref "p")))])).applyAll
-  [.read "vi" "i" [], .lit "one" (u 1) u64, .write "p^" [.index "vi"] (.value "one") "p1"]
+def upto (z : Int) : Stated := all "k" (len (deref "q")) (le (.index (deref "q") (n "k")) (lit z))
+/-- `q: &[u64]` of a function whose row writes `q^`, and `set q^[i] = 1;`
+after a range fact over `q^`. -/
+def st : St := (stateAtEntry stSetting { sig [("q", .ref (.arr u64), true), ("i", u64, false), ("j", u64, false)]
+    [upto 5, .rel (lt (n "i") (len (deref "q"))), .rel (lt (n "j") (len (deref "q")))] with fn := "setSecond" }).applyAll
+  [.read "vi" "i" [], .lit "one" (u 1) u64, .write "q^" [.index "vi"] (.value "one") "q1"]
 #guard derived st (upto 5)
 #guard !derived st (upto 4)
-#guard derived st (.rel (le (.index (deref "p") (n "j")) (lit 5)))
-#guard derived st (.rel (eq (.index (deref "p") (n "i")) (lit 1)))
-#guard !derived st (.rel (eq (.index (deref "p") (n "j")) (lit 1)))
+#guard derived st (.rel (le (.index (deref "q") (n "j")) (lit 5)))
+#guard derived st (.rel (eq (.index (deref "q") (n "i")) (lit 1)))
+#guard !derived st (.rel (eq (.index (deref "q") (n "j")) (lit 1)))
 
 /-- `let r = if m < 10 { &a } else { &b };` with `a <= 3`, `b <= 4`. -/
 def joined : St := ite ((stateAtEntry stSetting (sig [("m", u64, false), ("a", u64, false), ("b", u64, false)]
     [.rel (le (n "a") (lit 3)), .rel (le (n "b") (lit 4))])).applyAll small)
   [.form "ra" "a" [] (.ref u64) none, .declare "r" "r" "ra" "r1", .lit "one" (u 1) u64, .declare "x" "x" "one" "x1"]
   [.form "rb" "b" [] (.ref u64) none, .declare "r" "r" "rb" "r2", .lit "two" (u 2) u64, .declare "x" "x" "two" "x2"]
+/-- `let c = r^;`. -/
+def read (st : St) : St := st.applyAll [.read "vr" "r" [], .readThrough "vc" "vr" [], .declare "c" "c" "vc" "c0"]
+#guard derived (read joined) (.rel (le (n "c") (lit 4)))
+#guard !derived (read joined) (.rel (le (n "c") (lit 3)))
+-- The same read written in the relation.
 #guard derived joined (.rel (le (deref "r") (lit 4)))
 #guard !derived joined (.rel (le (deref "r") (lit 3)))
 /-- On the edge where `x < 2` the first arm ran, and `r` refers to `a`
 [STATE-3, DER-1 steps 2 and 4]. -/
 def first : St := joined.applyAll [.read "vx" "x" [], .lit "two'" (u 2) u64, .row "f" "<" ["vx", "two'"] T.bool, .branch "f" true "if"]
-#guard derived first (.rel (le (deref "r") (lit 3)))
-#guard !derived first (.rel (le (deref "r") (lit 2)))
+#guard derived (read first) (.rel (le (n "c") (lit 3)))
+#guard !derived (read first) (.rel (le (n "c") (lit 2)))
 
 end References
 
