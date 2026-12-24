@@ -11,6 +11,8 @@ def turn(src, name):
         l = l.replace("ObligationProblem.derives ", "IntervalTheory.derives _ ")
         l = l.replace("ObligationProblem.contra", "IntervalTheory.contra").replace("ObligationProblem.sup", "IntervalTheory.sup")
         l = l.replace("import Whitefoot.ObligationProblem.Derives", "import Whitefoot.IntervalTheory").replace("import Fixtures.SourcedReads", "import Whitefoot.IntervalTheory")
+        if variant == "main" and "r.valueMeasures.any" in l:
+            l = "      | .rel _ => false"
         if l.startswith("#guard "):
             l = f'#eval IO.println ("G {name} {i} " ++ toString (({l[7:]} : Bool)))'
         if variant == "main" and l == "open Kernel RelProbe StateProbe" and name == "TmpDerived":

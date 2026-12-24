@@ -63,6 +63,15 @@ def derived (st : State capSetting) (r : Rel) : Bool :=
 #guard derived st (lt (n "i") (.measure (n "xs") "cap"))
 #guard !derived st (lt (.add (n "i") (lit 1)) (len (n "xs")))
 #guard !derived st (lt (.add (n "i") (lit 1)) (.measure (n "xs") "cap"))
+-- The same of a constant bound, whose length a derivation that only compares
+-- intervals reaches too.
+def floor : State capSetting :=
+  stateAtEntry capSetting
+    { fn := "f", params := [("xs", .arr u64, false)], ctx := {},
+      contract := { params := ["xs"], result := "result", requires := [.rel (le (lit 9) (len (n "xs")))], ensures := [] } }
+#guard derived floor (ge (len (n "xs")) (lit 9))
+#guard derived floor (ge (.measure (n "xs") "cap") (lit 9))
+#guard !derived floor (ge (.measure (n "xs") "cap") (lit 10))
 -- The state's own reading of its relations reaches the capacity as well.
 #guard st.readMeasures.WellFormed
 #guard st.readMeasures.nodes.any fun k => match k.kind with | .val (.measure _ "cap") => true | _ => false

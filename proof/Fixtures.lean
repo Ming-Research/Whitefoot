@@ -213,6 +213,7 @@ import Fixtures.PartialWritesTesting
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
 import Fixtures.RunReferencesTesting
+import Fixtures.ReferenceInvariants
 import Fixtures.StuckOwners
 import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
