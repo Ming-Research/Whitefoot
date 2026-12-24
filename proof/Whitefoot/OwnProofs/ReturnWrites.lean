@@ -102,7 +102,9 @@ theorem entry_of_slot {s : Sparse} {j : Nat} : ∀ (l : Path) {n : Nat} {t : Ty}
             · have shape := (storage_fit_except fit top el).1.resolve_left keyed
               unfold windowShapedExcept at shape
               split at shape
-              · simp [Layout.slots, Owned.at?, Parts.get?] at read
+              · rename_i eq
+                cases eq
+                simp [Layout.slots, Owned.at?, Parts.get?] at read
               · contradiction
           | cons k tail =>
             have more : (tail ++ [j]).isEmpty = false := by cases tail <;> rfl
@@ -377,7 +379,7 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
     unfold frameAgrees at agree
     simp only [Bool.and_eq_true] at agree
     exact agree.1.2.2
-  have src : Source b g.act a.live (StateHeld.Opened d.R g) d.m.store q := by
+  have src : UpdateReturn.Source b g.act a.live (StateHeld.Opened d.R g) d.m.store q := by
     obtain ⟨_, _, fi', k, next', bg, nodeg, prev, sid, caller, site, post, events, entry, args, pointg, edge, bodyg,
       atNodeg, called, runs, pointSite, act, res, kept, kind⟩ := d.reached.savedResult live found stack d.point d.body saved
     rw [here.waits.point] at pointg
