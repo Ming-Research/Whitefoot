@@ -24,10 +24,8 @@ machinery over part L1's machine for `OutsideHandles.lean`.
 namespace Kernel
 namespace MemberObjects
 
-open HeldLive (Holds)
-open HandleLeaves (Leaf)
 open HandleSources (Standing)
-open Ordinary (Same Advances stateAlong keepsAlong compatibleAlong idOf)
+open Ordinary (Same stateAlong keepsAlong compatibleAlong)
 open OwnedCleanup (frozen_passed recorded_passed live_passed kind_of_some kind_some kind_unique)
 open RootChanges (KindIs)
 open StrandCount (hands)
@@ -51,12 +49,11 @@ theorem hands_pos {xs : List (Strand P)} {t : Strand P} (mem : t ∈ xs) (held :
     unfold StrandCount.part StrandCount.mark
     have has : t.holding.contains o = true := by simpa using held
     rw [has]
-    simp
   omega
 
 /-- The strands hold no handle of an object that no stored or unjoined handle
 and no statement names. -/
-theorem hands_none {K : ObjId → Prop} (stand : Standing K u) (held : ∀ t ∈ u.strands, ∀ o, Holds t o → K o)
+theorem hands_none {K : ObjId → Prop} (stand : Standing K u) (held : ∀ t ∈ u.strands, ∀ o, HeldLive.Holds t o → K o)
     (none_ : ¬ K o) : hands u.strands o = 0 := by
   unfold hands
   refine sum_zero fun t ht => ?_
@@ -107,7 +104,7 @@ theorem kinds_step (path : Reaches c env (Machine.start c) u) (step : stepAt c e
 
 /-- A strand holds, or has begun a statement on, only a shared object. -/
 theorem held_shared (rows : RowsStayLocalIn c env m) :
-    ∀ u, PassesThrough c env m u → ∀ t ∈ u.strands, ∀ o, Holds t o → KindIs u o .shared := by
+    ∀ u, PassesThrough c env m u → ∀ t ∈ u.strands, ∀ o, HeldLive.Holds t o → KindIs u o .shared := by
   refine OwnedCleanup.passed ?_ fun u v src path step after h => ?_
   · intro t ht o held
     cases List.mem_singleton.mp ht
@@ -145,7 +142,7 @@ theorem held_shared (rows : RowsStayLocalIn c env m) :
             have same := StrandOrigins.strand?_same (HeldLive.terminateStrands step) StepSource.terminate.concerns
             obtain rfl : x = X := Option.some.inj (look.symm.trans (same.symm.trans here))
             exact h x mem o held
-      · simp [Holds, born.holding, born.mode, Mode.begun] at held
+      · simp [HeldLive.Holds, born.holding, born.mode, Mode.begun] at held
     · exact kinds_step path step (h t (same ▸ ht) o held)
 
 /-! ## The strands beside a member -/
@@ -156,7 +153,7 @@ member reaches the objects `hz` through the statement of the context it runs
 in. -/
 structure Beside (c : C) (env : Env) (w start : Machine P) (y : StrandId) (hz : List ObjId) : Prop where
   running : w.ended = none
-  adv : Advances c env w
+  adv : Ordinary.Advances c env w
   steps : Lineage.Preserves c env w
   made : HandlesNotMade c env w
   lists : CreationsListHandles c env w
@@ -181,7 +178,7 @@ def Near (w start : Machine P) (y : StrandId) (hz : List ObjId) (r : Root) : Pro
 one, and only a strand on that side owes the end of its life. -/
 structure Confined (w start : Machine P) (y : StrandId) (hz : List ObjId) (u : Machine P) (o : ObjId) :
     Prop where
-  leaves : ∀ p, Leaf u.store o p → Near w start y hz p.root
+  leaves : ∀ p, HandleLeaves.Leaf u.store o p → Near w start y hz p.root
   hands : hands u.strands o = 0
   ends : ∀ t ∈ u.strands, ∀ r, Pending.endOfLife o r ∈ t.pending → Same w y t.id
 
@@ -250,7 +247,7 @@ theorem obj_kept (reach : Reaches c env (Machine.start c) u) (path : Reaches c e
 
 /-- No frozen object or word holds a handle of a shared object, at any depth. -/
 theorem Beside.leaf_ordinary (b : Beside c env w start y hz) (path : PassesThrough c env w u)
-    (kind : KindIs u o .shared) {p : Place} (leaf : Leaf u.store o p) :
+    (kind : KindIs u o .shared) {p : Place} (leaf : HandleLeaves.Leaf u.store o p) :
     ¬ ∃ t, p.root = .frozen t ∨ p.root = .word t := by
   intro root
   obtain ⟨content, found, inside⟩ := Store.handleAtRoot leaf (List.mem_singleton.mpr rfl)
@@ -543,8 +540,8 @@ theorem born (gone : u.obj? o = none) (here : v.obj? o ≠ none) : Same w x.id o
 /-- A step a member owes puts a handle at a new place only in the receiver of
 a close. -/
 theorem owed_leaf (isMember : x.member = true) {head : Pending} {rest : List Pending}
-    (pending : x.pending = head :: rest) {p : Place} (leaf : Leaf v.store o p) :
-    Leaf u.store o p ∨ ∃ i d, head = .endOfLife i (some d) ∧ d.root = p.root := by
+    (pending : x.pending = head :: rest) {p : Place} (leaf : HandleLeaves.Leaf v.store o p) :
+    HandleLeaves.Leaf u.store o p ∨ ∃ i d, head = .endOfLife i (some d) ∧ d.root = p.root := by
   have step := h.step
   have look := h.look
   cases src with
@@ -575,7 +572,7 @@ theorem owed_leaf (isMember : x.member = true) {head : Pending} {rest : List Pen
 
 /-- A handle a member's step puts at a new place is on the member's side. -/
 theorem inner_new (same : Same w y x.id) (kind : KindIs v o .shared) {p : Place}
-    (leaf : Leaf v.store o p) (new : ¬ Leaf u.store o p) : Near w start y hz p.root := by
+    (leaf : HandleLeaves.Leaf v.store o p) (new : ¬ HandleLeaves.Leaf u.store o p) : Near w start y hz p.root := by
   obtain ⟨isMember, holds⟩ := h.inner same
   rcases h.changes (p := p) (fun e => new (e.symm.trans leaf)) with ⟨q, root, issued⟩ | ⟨act, name, root, change⟩
   · rw [← root]
@@ -626,14 +623,14 @@ theorem inner_new (same : Same w y x.id) (kind : KindIs v o .shared) {p : Place}
 strand of another context: its handles are where they were. -/
 theorem outer_same (conf : AllConfined w start y hz u) (other : ¬ Same w y x.id)
     (fresh : Fresh w start y o) (kind : KindIs v o .shared) :
-    KindIs u o .shared ∧ hands v.strands o = 0 ∧ (∀ p, Leaf v.store o p → Leaf u.store o p) ∧
+    KindIs u o .shared ∧ hands v.strands o = 0 ∧ (∀ p, HandleLeaves.Leaf v.store o p → HandleLeaves.Leaf u.store o p) ∧
       (OtherStep.Zero v o → HeldLive.Alive v o → OtherStep.Zero u o) := by
   have was : KindIs u o .shared := h.kind_back kind fun gone =>
     other (fresh.2.trans (h.born gone (kind_some kind)).symm)
   have now := (conf o fresh).1 was
   obtain ⟨b, look, shared⟩ := was
   obtain ⟨b', look', _⟩ := kind
-  have keep : ∀ p, Leaf u.store o p → Leaf v.store o p := fun p leaf => by
+  have keep : ∀ p, HandleLeaves.Leaf u.store o p → HandleLeaves.Leaf v.store o p := fun p leaf => by
     obtain ⟨_, some_, _⟩ := rel_get?_owned leaf
     exact (h.outer_keeps conf other (now.leaves p leaf) (by rw [some_]; simp)).trans leaf
   have unique := (recorded_passed h.beside.made u h.before).store.unique
@@ -675,7 +672,7 @@ theorem next (conf : AllConfined w start y hz u) : AllConfined w start y hz v :=
   intro o fresh
   by_cases same : Same w y x.id
   · refine ⟨fun kind => ⟨fun p leaf => ?_, ?_, fun t ht r mem => ?_⟩, fun t ht p f mem root => ?_⟩
-    · by_cases was : Leaf u.store o p
+    · by_cases was : HandleLeaves.Leaf u.store o p
       · have here := (recorded_passed h.beside.made u h.before).store.held o was.held
         exact ((conf o fresh).1 (h.kind_back kind here)).leaves p was
       · exact h.inner_new same kind leaf was
