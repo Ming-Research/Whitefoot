@@ -535,7 +535,7 @@ private theorem cellNames (facts : MemberFacts c env J V den T m)
     (launch : b.Occurs c env m) (cl : Cell) (hc : cl ∈ b.cells) :
     cl.cell.outsideCopies = true := by
   obtain ⟨pre, current, run, pending, ⟨fs, stack⟩, ⟨evs, row⟩, _, step, rest⟩ := launch
-  have ok := facts.names b.before b.starter.id ⟨pre, b.start, step, rest⟩
+  have ok := facts.faithful.names b.before b.starter.id ⟨pre, b.start, step, rest⟩
     _ _ _ _ _ _ current run pending stack row
   have names := own_execRow_finishes _ (JoinWrites.checkedControl _) ok
   exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp names).1 _
@@ -1417,7 +1417,7 @@ private theorem branchStep (facts : MemberFacts c env J V den T m)
     have frame := ok.stack.frame f hf
     exact ⟨Lineage.chain underZ frame.owner.under, frame.origin⟩
   · intro f fs store events ctl mode pending frames row
-    refine ⟨facts.names u t.id (turn.taken mode) _ _ _ _ _ _ turn.get mode pending frames row, ?_⟩
+    refine ⟨facts.faithful.names u t.id (turn.taken mode) _ _ _ _ _ _ turn.get mode pending frames row, ?_⟩
     cases wait : ctl.waits with
     | false => rfl
     | true =>

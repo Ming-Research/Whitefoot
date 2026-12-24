@@ -94,7 +94,7 @@ theorem originalCell {b : MemberSite P} {m : Machine P}
     (facts : MemberFacts c env J V den T m) (site : b.Occurs c env m)
     (cl : Cell) (mem : cl ∈ b.cells) : cl.cell.outsideCopies = true := by
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, _, step, rest⟩ := site
-  have check := facts.names b.before b.starter.id ⟨path, b.start, step, rest⟩
+  have check := facts.faithful.names b.before b.starter.id ⟨path, b.start, step, rest⟩
     b.starter b.frame fs b.store evs _ present mode pending frames row
   have names := checkedControl check
   simp only [Control.outsideCopies, Bool.and_eq_true] at names

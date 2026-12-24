@@ -1198,8 +1198,27 @@ def copyListedSites : Sites :=
       if q != ["C"] then none
       else if o.isEmpty then some (v ([], 0) "C") else some (v ([0], 0) (copyPrefix ++ "0")) }
 
--- The judgment permits both sites, and every premise the statement takes
--- holds of the taken choice, `RowsStayLocalIn` too.
+/-- What the judgment separates is apart at both sites: each has one place. -/
+theorem copyListedSeparation :
+    SeparationSound addJudges copyListedSites.view copyListedSites.denotes := by
+  have only : ∀ {o n k q x}, copyListedSites.denotes o n k q x → q = ["C"] := by
+    intro o n k q x h
+    change (if q != ["C"] then none else _) = some x at h
+    split at h
+    · cases h
+    · rename_i eq
+      simpa using eq
+  intro o n k k' p q x y _ hp hq proved
+  rw [only hp, only hq] at proved
+  rcases proved with sep | ⟨l, _, _, cert, _, _⟩
+  · have e : addJudges.separate ["C"] ["C"] = .notProved := by decide +kernel
+    rw [e] at sep
+    cases sep
+  · change (if _ then _ else _) = SiteView.certified l at cert
+    split at cert <;> cases cert
+
+-- The judgment permits both sites, and every other premise the statement
+-- took holds of the taken choice, `RowsStayLocalIn` too.
 #guard addJudges.runPermits [accumulatorView, accumulatorView]
 #guard premisesHold addJudges copyListedSites copyListed takeAll
 -- `C` leads each inner member to the outer member's copy, which the inner
@@ -1213,8 +1232,8 @@ def copyListedSites : Sites :=
            | some e, some e' => apartB m e.origin e'.origin
            | _, _ => false)) == some true
 #guard !raceFree copyListed takeAll
--- `CopyNamesApart` is false of it.
-#guard (machinesOf copyListed takeAll).any fun m => !copyNamesAt copyListed m
+-- Corrected: `CopiesUnnamedIn` is false of it.
+#guard !copiesUnnamed copyListed takeAll
 
 /-! ## A listed cell the starter may not write (`SerialMatchesInOrder` (a)) -/
 
