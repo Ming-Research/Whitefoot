@@ -8,8 +8,8 @@ struct Table {
 fn put<T: drop>(object: &Shared<T>, stop: &SharedRead<std::time::CancelState>, value: T) -> stopped: Bool reads(object), reads(stop) waits {
   let fresh = move value;
   let stopped = False();
-  atomic held = &object^, state = &stop^ when state^.fired {
-    swap(first: held, second: &fresh);
+  atomic inside = &object^, state = &stop^ when state^.fired {
+    swap(first: inside, second: &fresh);
     set stopped = state^.fired;
   }
   return stopped;
@@ -31,8 +31,8 @@ fn main() -> status: std::process::ExitStatus pure waits {
   let one = put::<Table>(object: &table, stop: &stop, value: move next);
   let two = put::<u8>(object: &number, stop: &stop, value: 2_u8);
   let code = 0_u8;
-  atomic held = &table {
-    match held^.entries[key] {
+  atomic inside = &table {
+    match inside^.entries[key] {
       Some(value: seen) => {
         set code = seen^;
       }
@@ -40,8 +40,8 @@ fn main() -> status: std::process::ExitStatus pure waits {
       }
     }
   }
-  atomic held = &number {
-    set code = code +wrap held^;
+  atomic inside = &number {
+    set code = code +wrap inside^;
   }
   if band(one, two) {
     return std::process::exit_status(code: code);

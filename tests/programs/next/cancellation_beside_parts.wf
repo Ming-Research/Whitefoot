@@ -48,8 +48,8 @@ fn counted(count: &u64, stopped: &Bool) -> result: Bool reads(count), reads(stop
 }
 
 fn any(slot: &Option<u64>, count: &u64, stopped: &Bool) -> result: Bool reads(slot), reads(count), reads(stopped) {
-  let entry = worth(slot: slot);
-  let made = entry != 0_u64;
+  let found = worth(slot: slot);
+  let made = found != 0_u64;
   let many = count^ >= 100_u64;
   let either = bor(made, many);
   return bor(either, stopped^);
@@ -314,7 +314,8 @@ fn folds() -> result: u8 pure waits {
     let sum = fold(board: &board, stop: &stop);
     let unfired = sum == 0_u64;
     let fired = sum == 256_u64;
-    if bnot(bor(unfired, fired)) {
+    let whole = bor(unfired, fired);
+    if bnot(whole) {
       return 10_u8;
     }
   }
