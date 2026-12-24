@@ -21,7 +21,7 @@ open Kernel
 
 -- Check the sizes of the two sets reported for the looping variant.
 def gathers (e : Env) (size : Nat) : Bool :=
-  match closureOf overlapStallCode e.unordered (fun _ => true) size with
+  match closureOf overlapStallCode e.unordered (fun _ => true) stallFix Machine.sameKeyB size with
   | .closed ms => ms.length == size
   | _ => false
 
@@ -41,12 +41,13 @@ point, and with the same fuel it closes when the test always passes. -/
 def detectsReturn (e : Env) : Bool :=
   let c := overlapCaseCode
   let env := e.unordered
-  let fuel := 128
+  let fix := Machine.fixUp (atomicHeaderAt overlapCaseParams overlapCaseSource) firstCaseWalk
+  let fuel := 256
   anyWithin c env pastJoin 20 (Machine.start c) &&
-    (match closureOf c env starterHeld fuel with
+    (match closureOf c env starterHeld fix Machine.sameKeyB fuel with
      | .failed m => pastJoin m
      | _ => false) &&
-    closes c env (fun _ => true) fuel
+    closes c env (fun _ => true) fix Machine.sameKeyB fuel
 
 #guard detectsReturn {}
 #guard detectsReturn overlapTaken

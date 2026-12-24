@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [counts, kernel, closures, overlap]
+        part: [facts, walk, overlap, rest]
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     steps:

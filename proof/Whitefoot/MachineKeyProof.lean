@@ -76,6 +76,30 @@ theorem memoRowsFixed (c : SourceCode) {W : Owned → List ObjId}
     (hw : c.params.Walks c.source W) : RowsFixed c (atomicHeaderBy c.memo.info c.params c.source) W :=
   sourceRowOf_fixed hw c.memo.info
 
+/-- The launch of a site, a member's call and its return carry no function:
+a code with sites takes each from its source's rows. -/
+theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.params.Walks c.base.source W) :
+    RowsFixed c (atomicHeaderAt c.base.params c.base.source) W := by
+  intro pt act
+  change RowFinishes _ (c.rowAt pt act)
+  unfold SiteCode.rowAt
+  split
+  · exact sourceRowOf_fixed hw posInfo pt act
+  · split
+    · unfold memberCallRow
+      repeat' first
+        | exact .outside _
+        | exact .finish _ True.intro
+        | (unfold callRow; apply RowFinishes.of_withArgs; intro)
+        | split
+    · split
+      · exact .finish _ True.intro
+      · unfold siteRow
+        repeat' first
+          | exact .outside _
+          | exact .finish _ True.intro
+          | split
+
 namespace MachineKey
 
 open WalkOrder

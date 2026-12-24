@@ -1,28 +1,25 @@
-import Whitefoot.FirstCaseFacts
-import Whitefoot.FirstCaseProof.Fixed
+import Whitefoot.FirstCaseProof.FactsPart0
+import Whitefoot.FirstCaseProof.FactsPart1
+import Whitefoot.FirstCaseProof.FactsPart2
 
 /-! # Coverage checks for the first concurrent case
 
 The kernel checks the ready strands of each normalized machine with its
-arrival records and witnesses, and all its outgoing edges. Gathering in
-160 steps allows for the 153 keys seen in the count. Exhaustion makes
-`factsCloses` false.
+arrival records and witnesses, and all its outgoing edges, in parts
+(`FactsParts.lean`) joined here.
 -/
 
 namespace Kernel
 
-def firstCaseFactsSpec : FactsSpec firstCaseStateSetting where
-  src := firstCaseSource
-  sym := firstCaseSym
-  derives := firstCaseDerives
-  hist := fun _ => ()
-  referent := referentBinding
-
 theorem firstCase_factsClosure :
     factsCloses firstCaseFactsSpec firstCaseCode ({} : Env).unordered (envFreeNoCopies firstCaseCode)
       (Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk)
-      Machine.sameKeyB 160 = true := by
-  decide +kernel
+      Machine.sameKeyB factsFuel = true :=
+  factsCloses_of_parts (n := factsParts) (by decide) fun
+    | 0, _ => firstCaseFacts_part_0
+    | 1, _ => firstCaseFacts_part_1
+    | 2, _ => firstCaseFacts_part_2
+    | n + 3, h => absurd h (Nat.not_lt.mpr (Nat.le_add_left 3 n))
 
 /-- The closure checks the machine after restoring the source's functions.
 Reachability ensures that this leaves the actual machine unchanged. -/

@@ -8,12 +8,13 @@ import Whitefoot.WaitingChild
 # What the walk of the first concurrent case tests
 
 The tests of `firstCase_walk` (`FirstCaseWalk.lean`), what each gives the
-proofs that use the walk, and the slices the kernel checks it in. The walk is
+proofs that use the walk, and the parts the kernel checks it in. The walk is
 split at depth `firstCaseSplit` (`WalkSplit.lean`): `firstCaseFrontier` lists
-the paths of the machines at that depth, and each `firstCaseSlice` is the walk
-from `firstCaseSliceLength` of them. The files `FirstCaseWalkPart1.lean` and
-on check the slices and import none of each other, so the build checks them
-side by side, and one process holds few of them.
+the paths of the machines at that depth, and each `firstCasePart` is the walk
+from some of them. The files `WalkPart0.lean` to `WalkPart3.lean` check the
+parts and import none of each other, so the build checks them side by side;
+within a file the checks run one after another, so that a process holds one
+part's machines at once.
 -/
 
 namespace Kernel
@@ -111,24 +112,23 @@ theorem firstCaseEndsWell_progress {p : Nat} {m : Machine SourcePt}
   simp only [firstCaseEndsWell, Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1, h.1.2, h.2⟩
 
-/-! ## The slices -/
+/-! ## The parts -/
 
 /-- The depth the walk is split at. -/
 def firstCaseSplit : Nat := 18
 
 /-- The paths of the machines at depth `firstCaseSplit`. The check of the
-walk's top asks that every path it meets be here. -/
+walk's top computes them again. -/
 def firstCaseFrontier : List (List Nat) :=
   lit% pathsAt firstCaseCode ({} : Env).unordered 18 (Machine.start firstCaseCode)
 
-/-- How many paths of the frontier a slice walks from. -/
-def firstCaseSliceLength : Nat := 16
+/-- The number of parts. -/
+def firstCaseParts : Nat := 24
 
-/-- The walk of the steps left from the machines of the `k`-th slice of the
+/-- The walk of the steps left from the machines of the `k`-th part of the
 frontier. -/
-def firstCaseSlice (k : Nat) : Bool :=
-  walkSlice firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase firstCaseEndsWell
-    (firstCaseWalkSteps - firstCaseSplit) 0 (Machine.start firstCaseCode) firstCaseFrontier
-    (k * firstCaseSliceLength) firstCaseSliceLength
+def firstCasePart (k : Nat) : Bool :=
+  walkPart firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase firstCaseEndsWell
+    (firstCaseWalkSteps - firstCaseSplit) 0 (Machine.start firstCaseCode) firstCaseFrontier firstCaseParts k
 
 end Kernel

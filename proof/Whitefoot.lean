@@ -404,6 +404,11 @@ import Whitefoot.FactsStep
 import Whitefoot.FactsClosure
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.FirstCaseProgress
+import Whitefoot.FirstCaseProof.WalkTest
+import Whitefoot.FirstCaseProof.WalkPart0
+import Whitefoot.FirstCaseProof.WalkPart1
+import Whitefoot.FirstCaseProof.WalkPart2
+import Whitefoot.FirstCaseProof.WalkPart3
 import Whitefoot.FirstCaseWalk
 import Whitefoot.FirstCaseSafety
 import Whitefoot.WaitRestoration
@@ -420,7 +425,14 @@ import Whitefoot.FirstCaseDivisionWalk
 import Whitefoot.FirstCasePredicted
 import Whitefoot.FirstCaseDivisionFacts
 import Whitefoot.FirstCaseFacts
+import Whitefoot.FirstCaseProof.FactsParts
+import Whitefoot.FirstCaseProof.FactsPart0
+import Whitefoot.FirstCaseProof.FactsPart1
+import Whitefoot.FirstCaseProof.FactsPart2
 import Whitefoot.FirstCaseProof.FactsClosure
+import Whitefoot.FirstCaseProof.DivisionPart0
+import Whitefoot.FirstCaseProof.DivisionPart1
+import Whitefoot.FirstCaseProof.DivisionPart2
 import Whitefoot.FirstCaseProof.DivisionClosure
 import Whitefoot.FirstCaseWhole
 import Whitefoot.SourceSites
@@ -437,6 +449,9 @@ import Whitefoot.OverlapCaseProof.Choice
 import Whitefoot.PremiseForms
 import Whitefoot.PremiseFormsProof
 import Whitefoot.PremiseWalk
+import Whitefoot.OverlapCaseProof.PremisesTest
+import Whitefoot.OverlapCaseProof.PremisesPart0
+import Whitefoot.OverlapCaseProof.PremisesPart1
 import Whitefoot.OverlapCasePremisesWalk
 import Whitefoot.OverlapCasePremises
 import Whitefoot.OverlapCaseTrees

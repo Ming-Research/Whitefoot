@@ -9,13 +9,12 @@ import Whitefoot.Levels
 The kernel checks the relay case's machines level by level (`Levels.lean`):
 at each, no strand's next step reads the environment, and a step of the root
 context keeps the started context waiting at its guard (`childKeptAt`). The
-interleavings pass 104 628 machines, more than the kernel can walk; 828 of
-them are distinct, in 46 levels. The question, the runs and the limits set
-before them are in `research/investigations/places-and-progress/FIRST-CASE.md`.
+interleavings pass more machines than the kernel can walk; 989 of them are
+distinct, in 54 levels. The question and the runs are in
+`research/investigations/places-and-progress/FIRST-CASE.md`.
 `WaitingChildKept.lean` proves the statement from this check.
 
-Keep the imports few: the kernel's process holds them during the check, whose
-peak is close to the 4 GiB the record sets.
+Keep the imports few: the kernel's process holds them during the check.
 -/
 
 namespace Kernel

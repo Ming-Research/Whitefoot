@@ -48,8 +48,7 @@ race by events. -/
 def raceFreeEnd (_ : Unit) (m : Machine Pt) : Bool := !racesE m.trace.toList
 
 /-- The paths of the machines at depth 16 of the walk of `firstAtomic`,
-computed natively; the top's check (`firstAtomic_top`) asks every path it
-meets at that depth to be here. -/
+computed natively; the top's check (`firstAtomic_top`) computes them again. -/
 def firstAtomicFrontier : List (List Nat) :=
   lit% pathsAt firstAtomic ({} : Env).unordered 16 (Machine.start firstAtomic)
 
