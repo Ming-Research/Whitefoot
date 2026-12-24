@@ -7,13 +7,13 @@ import Whitefoot.ConcurrencyProof.ReplayControl
 
 A step of a member in the actual run and the step the run alone takes beside it
 access the same places. `MemberTakes` states the two steps with that: each
-access of the actual step is one of the run alone's (`Follows`), and the stores
+access of either step is one of the other's (`Follows`), and the stores
 after the two steps agree at every place the run alone accessed (`Leaves`). The
 run alone then does the cleanup of objects it owes.
 
 A row has the same events in both runs, so only its control is compared here.
 `written` lists the places a control writes; both runs write those
-(`control_log`), and the run alone shows an event of each (`control_shown`).
+(`control_log`), and each shows an event of each of them (`control_shown`).
 A creation writes the new object's root with no agreement before it, so the
 agreement after it is shown apart (`created_same`).
 -/
@@ -49,7 +49,7 @@ variable {C : Type} [Code C P]
 
 /-- The step the run alone takes beside the actual one. -/
 def Matches (c : C) (env : Env) (y : StrandId) (m m' n n' : Machine P) : Prop :=
-  stepBy c env.solo n y = some n' ∧ Follows m m' n n' ∧ Leaves m' n n'
+  stepBy c env.solo n y = some n' ∧ Follows m m' n n' ∧ Leaves m' n n' ∧ Follows n n' m m'
 
 /-- The member's step to `next` leads to a position. Beside a step of an
 object's cleanup the run alone stays at `n`, and beside any other it takes one
@@ -363,18 +363,20 @@ theorem created_same {x : Machine P} {o : ObjId} {kind : ObjKind} {walk : Owned 
       (v.store.setRoot (kind.root o) (some (.owned value))).rootExists (kind.root o)
     cases kind <;> rfl
 
-/-- A control run in both machines writes, in the actual one, places the run
-alone writes, and leaves the two stores agreeing there. -/
+/-- A control run in both machines writes the same places in both, and leaves
+the two stores agreeing there. -/
 theorem control_follows {a b u₂ v₂ : Machine P} {e e₂ : List Effect} (S : Sides a b u v y s t f)
     (order : ∀ o i, env.overlap o i = false) (now : ctl.waits = false) (notEnd : ∀ k, ctl ≠ .atomicEnd k)
     (agree : ∀ p, Shown v v₂ t.writes p → StorePut.Agrees u.store v.store p)
     (left : applyControl env u s f fs ctl accs eff = .next u₂ e)
     (right : applyControl env v t f fs ctl accs eff = .next v₂ e₂)
     (edited : Edited u.store v.store u₂.store v₂.store) :
-    Log (Seen v v₂) u.trace u₂.trace ∧ Log (PlaceAgrees u₂.store v₂.store) v.trace v₂.trace := by
+    Log (Seen v v₂) u.trace u₂.trace ∧
+      Log (fun p => PlaceAgrees u₂.store v₂.store p ∧ Seen u u₂ p) v.trace v₂.trace := by
   have shown := control_shown S.relV.now.record now right
+  have shownU := control_shown S.relU.now.record now left
   refine ⟨control_log order now notEnd S.memberS S.toS (by rw [S.id]; exact S.named) (fun p mem => ?_) left,
-    control_log order now notEnd S.memberT S.toT S.named (fun p mem => ?_) right⟩
+    control_log order now notEnd S.memberT S.toT S.named (fun p mem => ⟨?_, ?_⟩) right⟩
   · rw [S.reached, S.counts] at mem
     rcases shown p mem with ⟨_, seen⟩ | ⟨seen, _⟩ <;> exact seen
   · rcases shown p mem with plain | ⟨_, kind, walk, value, dest, next, rfl, rfl⟩
@@ -391,6 +393,7 @@ theorem control_follows {a b u₂ v₂ : Machine P} {e e₂ : List Effect} (S : 
       cases right
       have same := created_same madeL madeR
       exact same
+  · rcases shownU p (by rw [S.reached, S.counts]; exact mem) with ⟨_, seen⟩ | ⟨seen, _⟩ <;> exact seen
 
 end
 
@@ -423,43 +426,64 @@ theorem step_events {w : Machine P} {xs ys : List Event} (row : w.trace.toList =
   show u₂.trace.toList.drop m.trace.size = _
   rw [ctl, row, List.append_assoc, show m.trace.size = m.trace.toList.length by simp, List.drop_left]
 
+/-- Of two steps of a row with the same events, one whose control accesses only
+places the other's control writes accesses only places the other accesses. -/
+theorem one_follows (recordM : m.record = true) (recordN : n.record = true)
+    (left : Log (Seen (rowMachine n s' b evs) v₂) (rowMachine m s a evs).trace u₂.trace)
+    (right : (rowMachine n s' b evs).trace.toList <+: v₂.trace.toList) :
+    Follows m (commit u₂ e) n (commit v₂ e₂) := by
+  obtain ⟨xs, eqM, kM⟩ := row_trace (s := s) (a := a) (evs := evs) recordM
+  obtain ⟨xs', eqN, kN⟩ := row_trace (s := s') (a := b) (evs := evs) recordN
+  obtain ⟨ys, eqL, okL⟩ := left
+  obtain ⟨ys', eqR⟩ := right
+  have inM := step_events (e := e) eqM eqL
+  have inN := step_events (e := e₂) eqN eqR.symm
+  intro ev he x kind
+  rw [inM] at he
+  rcases List.mem_append.mp he with old | new
+  · have here : EvKind.access x ∈ evs.map RowEvent.toEvKind := by
+      rw [← kM]
+      exact List.mem_map.mpr ⟨ev, old, kind⟩
+    rw [← kN] at here
+    obtain ⟨ev', mem, kind'⟩ := List.mem_map.mp here
+    exact ⟨ev', by rw [inN]; exact List.mem_append_left _ mem, x, kind', rfl, id⟩
+  · have ok := okL ev new
+    rw [kind] at ok
+    obtain ⟨zs, eq, ev', mem, kind'⟩ : Seen (rowMachine n s' b evs) v₂ x.place := ok
+    obtain rfl : zs = ys' := List.append_cancel_left (eq.symm.trans eqR.symm)
+    exact ⟨ev', by rw [inN]; exact List.mem_append_right _ mem, _, kind', rfl, fun _ => rfl⟩
+
 /-- The two steps of a row with the same events, whose controls are related by
 `control_follows`. -/
 theorem row_follows (recordM : m.record = true) (recordN : n.record = true)
     (row : ∀ x ∈ RowEvent.accesses evs, PlaceAgrees u₂.store v₂.store x.place)
     (left : Log (Seen (rowMachine n s' b evs) v₂) (rowMachine m s a evs).trace u₂.trace)
-    (right : Log (PlaceAgrees u₂.store v₂.store) (rowMachine n s' b evs).trace v₂.trace) :
-    Follows m (commit u₂ e) n (commit v₂ e₂) ∧ Leaves (commit u₂ e) n (commit v₂ e₂) := by
-  obtain ⟨xs, eqM, kM⟩ := row_trace (s := s) (a := a) (evs := evs) recordM
+    (right : Log (fun p => PlaceAgrees u₂.store v₂.store p ∧ Seen (rowMachine m s a evs) u₂ p)
+      (rowMachine n s' b evs).trace v₂.trace) :
+    Follows m (commit u₂ e) n (commit v₂ e₂) ∧ Leaves (commit u₂ e) n (commit v₂ e₂) ∧
+      Follows n (commit v₂ e₂) m (commit u₂ e) := by
+  have grownL : (rowMachine m s a evs).trace.toList <+: u₂.trace.toList := by
+    obtain ⟨ys, eq, _⟩ := left
+    exact ⟨ys, eq.symm⟩
+  have grownR : (rowMachine n s' b evs).trace.toList <+: v₂.trace.toList := by
+    obtain ⟨ys, eq, _⟩ := right
+    exact ⟨ys, eq.symm⟩
+  have back : Log (Seen (rowMachine m s a evs) u₂) (rowMachine n s' b evs).trace v₂.trace := by
+    obtain ⟨ys, eq, ok⟩ := right
+    exact ⟨ys, eq, fun ev he => (ok ev he).mono fun _ h => h.2⟩
+  refine ⟨one_follows recordM recordN left grownR, ?_, one_follows recordN recordM back grownL⟩
   obtain ⟨xs', eqN, kN⟩ := row_trace (s := s') (a := b) (evs := evs) recordN
-  obtain ⟨ys, eqL, okL⟩ := left
   obtain ⟨ys', eqR, okR⟩ := right
-  have inM := step_events (e := e) eqM eqL
   have inN := step_events (e := e₂) eqN eqR
-  constructor
-  · intro ev he x kind
-    rw [inM] at he
-    rcases List.mem_append.mp he with old | new
-    · have here : EvKind.access x ∈ evs.map RowEvent.toEvKind := by
-        rw [← kM]
-        exact List.mem_map.mpr ⟨ev, old, kind⟩
-      rw [← kN] at here
-      obtain ⟨ev', mem, kind'⟩ := List.mem_map.mp here
-      exact ⟨ev', by rw [inN]; exact List.mem_append_left _ mem, x, kind', rfl, id⟩
-    · have ok := okL ev new
-      rw [kind] at ok
-      obtain ⟨zs, eq, ev', mem, kind'⟩ : Seen (rowMachine n s' b evs) v₂ x.place := ok
-      obtain rfl : zs = ys' := List.append_cancel_left (eq.symm.trans eqR)
-      exact ⟨ev', by rw [inN]; exact List.mem_append_right _ mem, _, kind', rfl, fun _ => rfl⟩
-  · intro ev he x kind
-    rw [inN] at he
-    rcases List.mem_append.mp he with old | new
-    · refine row x (mem_accesses ?_)
-      rw [← kN]
-      exact List.mem_map.mpr ⟨ev, old, kind⟩
-    · have ok := okR ev new
-      rw [kind] at ok
-      exact ok
+  intro ev he x kind
+  rw [inN] at he
+  rcases List.mem_append.mp he with old | new
+  · refine row x (mem_accesses ?_)
+    rw [← kN]
+    exact List.mem_map.mpr ⟨ev, old, kind⟩
+  · have ok := okR ev new
+    rw [kind] at ok
+    exact ok.1
 
 end
 

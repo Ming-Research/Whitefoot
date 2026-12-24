@@ -77,31 +77,39 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
   {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 
-/-- No strand is below the running member: a member of a site inside it is of
-an origin too long to be overlapped, and a context is started by none. -/
-theorem nothing_below (h : Runner c env J T L n os o x st k) {t : StrandId} (here : Present n t)
-    (under : x.id <+: t) : t = x.id := by
-  have s := state h
+/-- No strand is below a member of a site an origin of length `L` reached: a
+member of a site inside it is of an origin too long to be overlapped, and a
+context is started by none. -/
+theorem none_under {u : Machine P} (all : Everywhere (P := P) c (env.below (L + 1)) J T)
+    (reach : Reaches c (env.below (L + 1)) (Machine.start c) u) (live : u.ended = none) {base : StrandId} {i : Nat}
+    (edge : x.id = base ++ [i]) (level : base.length = L) (look : u.strand? x.id = some x)
+    (member : x.member = true) {t : StrandId} (here : Present u t) (under : x.id <+: t) : t = x.id := by
+  have s := all.state reach live
   obtain ⟨w, hw⟩ := here
   obtain rfl : w.id = t := foundId hw
-  obtain ⟨i, edge⟩ := h.waiter.members _ h.listed
-  obtain ⟨x', hx', member⟩ := h.waiter.present _ h.listed
   cases free : w.member with
   | false =>
     exfalso
-    obtain ⟨d, hd, no⟩ := s.contexts w hw free x.id ⟨_, h.look⟩ under
-    cases Option.some.inj (hx'.symm.trans hd)
+    obtain ⟨d, hd, no⟩ := s.contexts w hw free x.id ⟨_, look⟩ under
+    cases Option.some.inj (look.symm.trans hd)
     rw [member] at no
     cases no
   | true =>
     obtain ⟨k', tk⟩ := s.marked w hw free
-    obtain ⟨b, occ, starts⟩ := SerialSites.launched h.stage.all h.stage.reach h.stage.live w.id k' tk
+    obtain ⟨b, occ, starts⟩ := SerialSites.launched all reach live w.id k' tk
     have on : (env.overlap b.frame.origin (b.before.counts b.frame.origin).sites &&
         decide (b.frame.origin.length < L + 1)) = true := occ.2.2.2.2.2.2.1
     have deep : b.frame.origin.length < L + 1 := of_decide_eq_true (Bool.and_eq_true_iff.mp on).2
     refine (Lineage.equal under ?_).symm
-    rw [starts.2.2.2.2.1, starts.1, edge, List.length_append, List.length_append, h.waiter.level]
+    rw [starts.2.2.2.2.1, starts.1, edge, List.length_append, List.length_append, level]
     exact deep
+
+/-- No strand is below the running member. -/
+theorem nothing_below (h : Runner c env J T L n os o x st k) {t : StrandId} (here : Present n t)
+    (under : x.id <+: t) : t = x.id := by
+  obtain ⟨_, edge⟩ := h.waiter.members _ h.listed
+  exact none_under h.stage.all h.stage.reach h.stage.live edge h.waiter.level h.look
+    ((state h).member h.look h.taken) here under
 
 /-- Each activation below the member is one it holds. -/
 theorem held_own (h : Runner c env J T L n os o x st k) {a : ActId} (there : a ∈ n.store.acts)
@@ -144,35 +152,10 @@ theorem outer_agrees (h : Runner c env J T L n os o x st k) (b : Between c env J
     (apart : ∀ a name, p.root = .binding a name → ∀ z ∈ o.ids, ¬ z <+: a.1) :
     PlaceAgrees m.store n.store p := by
   by_cases reg : o.region p.root
-  · obtain ⟨q, red, roots, acts⟩ := lowered h b mem first
-    have notCopy : copyRoot o p.root = false := by
-      cases test : copyRoot o p.root with
-      | false => rfl
-      | true =>
-        exfalso
-        unfold copyRoot at test
-        split at test
-        · rename_i z name root
-          exact apart _ _ root z (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp test).1) (self _)
-        · cases test
-    have notOwn : SerialSites.ownRoot x p.root = false := by
-      cases test : SerialSites.ownRoot x p.root with
-      | false => rfl
-      | true =>
-        exfalso
-        unfold SerialSites.ownRoot at test
-        split at test
-        · rename_i a name root
-          exact apart _ _ root _ h.listed (h.known.own _ h.listed _ h.look a (List.contains_iff_mem.mp test))
-        · cases test
-    have put : PlaceAgrees m.store (filled o x q.store) p := by
-      refine ReplayEdits.agrees_of_root ?_ (exists_like fun a name root => ?_)
-      · rw [roots _ reg, inPlace_root, notCopy, notOwn]
-        simp
-      · rw [filled_acts]
-        refine acts a ?_
-        rw [root] at reg
-        exact reg
+  · obtain ⟨q, red, roots, acts⟩ := lowered b mem first
+    obtain ⟨root, live⟩ := lowered_root roots acts reg (copy_free fun z hz _ root => apart _ _ root z hz (self _))
+      (own_free h fun _ _ root => apart _ _ root _ h.listed)
+    have put : PlaceAgrees m.store (filled o x q.store) p := ReplayEdits.agrees_of_root root live
     have fill : PlaceAgrees q.store (filled o x q.store) p :=
       fold_apart (to := fun c : Nat × Cell => o.site.starter.reached c.2.cell)
         (v := fun c : Nat × Cell => o.varied.store.get? (copyPlace (x.id, 0) c.1)) _ q.store fun c hc => by

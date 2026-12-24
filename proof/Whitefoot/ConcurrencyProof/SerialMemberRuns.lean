@@ -121,6 +121,15 @@ structure Beside (c : C) (env : Env) (o : LevelSite P) (x x' : Strand P) (k : Me
   twin : Twin x.id a v
   varied : StepsAlone c env.solo x.id (fun _ => True) o.varied v
 
+/-- Beside the member's step each run takes a step, or none. -/
+theorem one_on (goes : o.GoesOn c env x.id n a₁ v₁ a v) :
+    StepsAlone c env.solo x.id (fun _ => True) o.actual a₁ ∧
+      StepsAlone c env.solo x.id (fun _ => True) o.varied v₁ := by
+  rcases goes.matched with ⟨_, eq, eq'⟩ | ⟨_, move, move'⟩
+  · rw [eq, eq']
+    exact ⟨.refl _, .refl _⟩
+  · exact ⟨.step _ _ _ trivial move (.refl _), .step _ _ _ trivial move' (.refl _)⟩
+
 theorem beside_of (h : Runner c env J T L n os o x st k) (first : (o.split n).2 = x :: later)
     (step : stepBy c (env.below (L + 1)) n x.id = some n')
     (goes : o.GoesOn c (env.below (L + 1)) x.id n a₁ v₁ a v) :
@@ -139,12 +148,7 @@ theorem beside_of (h : Runner c env J T L n os o x st k) (first : (o.split n).2 
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
   have occ := h.site.launch
   have sound := (mf.sites o.site occ).2
-  have moved : StepsAlone c (env.below (L + 1)).solo x.id (fun _ => True) o.actual a₁ ∧
-      StepsAlone c (env.below (L + 1)).solo x.id (fun _ => True) o.varied v₁ := by
-    rcases goes.matched with ⟨_, eq, eq'⟩ | ⟨_, move, move'⟩
-    · rw [eq, eq']
-      exact ⟨.refl _, .refl _⟩
-    · exact ⟨.step _ _ _ trivial move (.refl _), .step _ _ _ trivial move' (.refl _)⟩
+  have moved := one_on goes
   have onward := moved.2.trans (ReplayControl.weaken goes.cleaned.2)
   exact ⟨x', goes, pos, how,
     (SerialMember.twin sound occ h.starts legal (h.position.alone.trans moved.1) (alone.trans moved.2)
@@ -434,7 +438,8 @@ theorem open_after (h : Runner c env J T L n os o x st k) (mem : o ∈ os)
   obtain ⟨rest, _, copies, r, legal, red, hold, alone, _, _, _⟩ := h.site.running x later first
   obtain ⟨r', red', same⟩ := reduced_after h mem first step B.matched now active red
   obtain ⟨st', look, idle, mode, frames⟩ := h.site.waiting
-  refine ⟨by rw [← h.starts.1]; exact h.level, ⟨?_, ⟨st', kept look (starter_other h), idle, mode, frames⟩,
+  have look' := kept look (starter_other h)
+  refine ⟨by rw [← h.starts.1]; exact h.level, ⟨?_, ⟨st', look', idle, mode, frames⟩,
     h.site.children, ⟨h.site.ordered.1, fun z hz => ?_⟩, ?_⟩⟩
   · obtain ⟨p₁, p₂, p₃, p₄, p₅, p₆, p₇, p₈, path⟩ := h.site.launch
     exact ⟨p₁, p₂, p₃, p₄, p₅, p₆, p₇, p₈, path.tail step'⟩

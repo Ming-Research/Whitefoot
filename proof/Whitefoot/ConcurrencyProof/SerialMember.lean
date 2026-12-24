@@ -154,6 +154,9 @@ structure Twin (z : StrandId) (a v : Machine P) : Prop where
   reads : ∀ p : Place, (∀ act name, p.root = .binding act name → ¬ z <+: act.1) →
     v.store.get? p = a.store.get? p
 
+theorem Twin.symm (h : Twin z a v) : Twin z v a :=
+  ⟨h.strand.symm, h.trace.symm, h.origins.symm, h.objects.symm, h.acts.symm, fun p off => (h.reads p off).symm⟩
+
 /-- Each access of a member's run alone keeps off the cells, and stands for one
 place under a cell where it is under a copy. -/
 def CopyAccesses (b : MemberSite P) (z : StrandId) (a : Machine P) : Prop :=

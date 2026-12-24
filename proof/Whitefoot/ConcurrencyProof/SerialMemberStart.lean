@@ -330,7 +330,7 @@ theorem not_ended (h : Runner c env J T L n os o x st k) {a : ActId} (own : x.id
   cases over
 
 /-- The parts of the site put back at the running member. -/
-theorem lowered (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
+theorem lowered (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later) : ∃ q, o.reduced n = some q ∧
       (∀ r, o.region r → m.store.root? r = (o.inPlace x q.store).root? r) ∧
       (∀ a, o.actRegion a → (a ∈ m.store.acts ↔ a ∈ q.store.acts)) := by
@@ -354,91 +354,111 @@ theorem reduced_acts {q : Machine P} (red : o.reduced n = some q) {a : ActId} :
   obtain ⟨_, q', _, cells, rfl⟩ := reduced_some.mp red
   rw [StrandOrigins.mem_dropAll, (SerialJoins.changed_cells cells).acts]
 
+/-- A root off the member's bindings was not put back from the run. -/
+theorem own_free (h : Runner c env J T L n os o x st k) {r : Root}
+    (off : ∀ a name, r = .binding a name → ¬ x.id <+: a.1) : SerialSites.ownRoot x r = false := by
+  cases test : SerialSites.ownRoot x r with
+  | false => rfl
+  | true =>
+    exfalso
+    cases r with
+    | binding a name =>
+      exact off a name rfl (h.known.own _ h.listed _ h.look a (List.contains_iff_mem.mp
+        (show x.activations.contains a = true from test)))
+    | _ => exact absurd test Bool.false_ne_true
+
+/-- A root in no member's first activation is no copy. -/
+theorem copy_free {r : Root} (off : ∀ z ∈ o.ids, ∀ name, r ≠ .binding (z, 0) name) : copyRoot o r = false := by
+  cases test : copyRoot o r with
+  | false => rfl
+  | true =>
+    exfalso
+    cases r with
+    | binding a name =>
+      obtain ⟨z, i⟩ := a
+      cases i with
+      | zero =>
+        have test : (o.ids.contains z && name.startsWith copyPrefix) = true := test
+        exact off z (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp test).1) name rfl
+      | succ _ => exact absurd test Bool.false_ne_true
+    | _ => exact absurd test Bool.false_ne_true
+
 theorem not_copy (h : Runner c env J T L n os o x st k) {cl : Cell} (hc : cl ∈ o.site.cells) :
     copyRoot o (o.site.starter.reached cl.cell).root = false ∧
-      SerialSites.ownRoot x (o.site.starter.reached cl.cell).root = false := by
-  constructor
-  · cases test : copyRoot o (o.site.starter.reached cl.cell).root with
-    | false => rfl
-    | true =>
-      exfalso
-      unfold copyRoot at test
-      split at test
-      · rename_i z name root
-        exact cell_off h hc root (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp test).1) (self _)
-      · cases test
-  · cases test : SerialSites.ownRoot x (o.site.starter.reached cl.cell).root with
-    | false => rfl
-    | true =>
-      exfalso
-      unfold SerialSites.ownRoot at test
-      split at test
-      · rename_i a name root
-        exact cell_off h hc root h.listed (h.known.own _ h.listed _ h.look a (List.contains_iff_mem.mp test))
-      · cases test
+      SerialSites.ownRoot x (o.site.starter.reached cl.cell).root = false :=
+  ⟨copy_free fun _ hz _ root => cell_off h hc root hz (self _),
+    own_free h fun _ _ root => cell_off h hc root h.listed⟩
+
+/-- A root of the region that is neither a copy nor the member's holds below
+what filling the cells leaves there. -/
+theorem lowered_root {q : Machine P} {r : Root}
+    (roots : ∀ r, o.region r → m.store.root? r = (o.inPlace x q.store).root? r)
+    (acts : ∀ a, o.actRegion a → (a ∈ m.store.acts ↔ a ∈ q.store.acts)) (reg : o.region r)
+    (copy : copyRoot o r = false) (own : SerialSites.ownRoot x r = false) :
+    m.store.root? r = (filled o x q.store).root? r ∧
+      m.store.rootExists r = (filled o x q.store).rootExists r := by
+  refine ⟨?_, exists_like fun a name root => ?_⟩
+  · rw [roots _ reg, inPlace_root, copy, own]
+    simp
+  · rw [filled_acts]
+    refine acts a ?_
+    rw [root] at reg
+    exact reg
+
+/-- The root of a cell exists after the reductions. -/
+theorem cell_root (h : Runner c env J T L n os o x st k) {q : Machine P} (red : o.reduced n = some q) {cl : Cell}
+    (hc : cl ∈ o.site.cells) : q.store.rootExists (o.site.starter.reached cl.cell).root = true := by
+  cases root : (o.site.starter.reached cl.cell).root with
+  | binding a name =>
+    refine List.contains_iff_mem.mpr ((reduced_acts red).mpr ⟨cell_live h hc root, fun gone => ?_⟩)
+    obtain ⟨z, hz, rfl⟩ := ended_mem gone
+    exact cell_off h hc root hz (self _)
+  | _ => rfl
+
+/-- Filling the cells leaves at each what the run `varied` holds in its
+copy. -/
+theorem filled_cell (h : Runner c env J T L n os o x st k) (first : (o.split n).2 = x :: later) {q : Machine P}
+    (red : o.reduced n = some q) {i : Nat} {cl : Cell} (hi : o.site.cells[i]? = some cl) :
+    PlaceProjects (filled o x q.store) (o.site.starter.reached cl.cell) o.varied.store
+      (copyPlace (x.id, 0) i) := by
+  obtain ⟨_, _, _, r, _, red', _, _, _, _, puts⟩ := h.site.running x later first
+  obtain rfl : q = r := Option.some.inj (red.symm.trans red')
+  have numbered : (i, cl) ∈ (List.range o.site.cells.length).zip o.site.cells :=
+    ReplayPlaces.mem_numbered.mpr ⟨i, (List.getElem?_eq_some_iff.mp hi).1,
+      congrArg (Prod.mk i) (List.getElem?_eq_some_iff.mp hi).2.symm⟩
+  have pairs : ((List.range o.site.cells.length).zip o.site.cells).Pairwise fun c d =>
+      (o.site.starter.reached c.2.cell).overlaps (o.site.starter.reached d.2.cell) = false := by
+    refine (List.pairwise_map (f := Prod.snd) (R := fun c d : Cell =>
+      (o.site.starter.reached c.cell).overlaps (o.site.starter.reached d.cell) = false)).mp ?_
+    rw [List.map_snd_zip (by simp)]
+    exact (near h).apart
+  obtain ⟨there, value⟩ := fold_filled (to := fun c : Nat × Cell => o.site.starter.reached c.2.cell)
+    (v := fun c : Nat × Cell => o.varied.store.get? (copyPlace (x.id, 0) c.1)) _ q.store pairs
+    (by
+      rintro ⟨j, cj⟩ hj
+      obtain ⟨j', hj', eq⟩ := ReplayPlaces.mem_numbered.mp hj
+      cases eq
+      have put := puts j o.site.cells[j] (List.getElem?_eq_getElem hj')
+      obtain ⟨_, put'⟩ := Option.isSome_iff_exists.mp put
+      exact ⟨put, exists_of_put (cell_root h red (List.getElem_mem hj')) put'⟩) (i, cl) numbered
+  have copyLive : o.varied.store.placeExists (copyPlace (x.id, 0) i) = true := by
+    show o.varied.store.placeExists ⟨.binding (x.id, 0) (copyName i), []⟩ = true
+    rw [JoinStorage.exists_root]
+    exact List.contains_iff_mem.mpr ((own_acts h (a := (x.id, 0)) (self _)).mp (first_live h))
+  exact ReplayRows.projects_iff.mpr ⟨there.trans copyLive.symm, value⟩
 
 /-- Before the member's step the starter's store lies beside that of the run
 `varied`. -/
 theorem beside_start (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later) :
     o.site.Beside x.id m.store (· ∈ x.activations) [] (fun _ => False) m.store o.varied.store := by
-  obtain ⟨q, red, roots, acts⟩ := lowered h b mem first
-  have cellActs : ∀ cl ∈ o.site.cells, ∀ a name,
-      (o.site.starter.reached cl.cell).root = .binding a name → a ∈ q.store.acts := by
-    intro cl hc a name root
-    refine (reduced_acts red).mpr ⟨cell_live h hc root, fun gone => ?_⟩
-    obtain ⟨z, hz, rfl⟩ := ended_mem gone
-    exact cell_off h hc root hz (self _)
-  have cellRoot : ∀ cl ∈ o.site.cells, q.store.rootExists (o.site.starter.reached cl.cell).root = true := by
-    intro cl hc
-    cases root : (o.site.starter.reached cl.cell).root with
-    | binding a name => exact List.contains_iff_mem.mpr (cellActs cl hc a name root)
-    | _ => rfl
+  obtain ⟨q, red, roots, acts⟩ := lowered b mem first
   refine ⟨?_, ?_, ?_, fun _ hx => (List.not_mem_nil hx).elim, fun _ _ _ _ => rfl, fun _ _ => Iff.rfl⟩
   · intro i cl hi
     have hc : cl ∈ o.site.cells := List.mem_of_getElem? hi
-    have reg : o.region (o.site.starter.reached cl.cell).root := region_targets ⟨cl, hc, rfl⟩
     obtain ⟨notCopy, notOwn⟩ := not_copy h hc
-    have root : m.store.root? (o.site.starter.reached cl.cell).root =
-        (filled o x q.store).root? (o.site.starter.reached cl.cell).root := by
-      rw [roots _ reg, inPlace_root, notCopy, notOwn]
-      simp
-    have live : m.store.rootExists (o.site.starter.reached cl.cell).root =
-        (filled o x q.store).rootExists (o.site.starter.reached cl.cell).root := by
-      cases eq : (o.site.starter.reached cl.cell).root with
-      | binding a name =>
-        show m.store.acts.contains a = (filled o x q.store).acts.contains a
-        rw [filled_acts]
-        apply Bool.eq_iff_iff.mpr
-        rw [List.contains_iff_mem, List.contains_iff_mem]
-        exact acts a (.inr ⟨name, cl, hc, eq⟩)
-      | _ => rfl
-    obtain ⟨_, _, _, r, _, red', _, _, _, _, puts⟩ := h.site.running x later first
-    obtain rfl : q = r := Option.some.inj (red.symm.trans red')
-    have apart := (near h).apart
-    have numbered : (i, cl) ∈ (List.range o.site.cells.length).zip o.site.cells :=
-      ReplayPlaces.mem_numbered.mpr ⟨i, (List.getElem?_eq_some_iff.mp hi).1,
-        congrArg (Prod.mk i) (List.getElem?_eq_some_iff.mp hi).2.symm⟩
-    have pairs : ((List.range o.site.cells.length).zip o.site.cells).Pairwise fun c d =>
-        (o.site.starter.reached c.2.cell).overlaps (o.site.starter.reached d.2.cell) = false := by
-      refine (List.pairwise_map (f := Prod.snd) (R := fun c d : Cell =>
-        (o.site.starter.reached c.cell).overlaps (o.site.starter.reached d.cell) = false)).mp ?_
-      rw [List.map_snd_zip (by simp)]
-      exact apart
-    obtain ⟨there, value⟩ := fold_filled (to := fun c : Nat × Cell => o.site.starter.reached c.2.cell)
-      (v := fun c : Nat × Cell => o.varied.store.get? (copyPlace (x.id, 0) c.1)) _ q.store pairs
-      (by
-        rintro ⟨j, cj⟩ hj
-        obtain ⟨j', hj', eq⟩ := ReplayPlaces.mem_numbered.mp hj
-        cases eq
-        have put := puts j o.site.cells[j] (List.getElem?_eq_getElem hj')
-        obtain ⟨_, put'⟩ := Option.isSome_iff_exists.mp put
-        exact ⟨put, exists_of_put (cellRoot _ (List.getElem_mem hj')) put'⟩) (i, cl) numbered
-    have copyLive : o.varied.store.placeExists (copyPlace (x.id, 0) i) = true := by
-      show o.varied.store.placeExists ⟨.binding (x.id, 0) (copyName i), []⟩ = true
-      rw [JoinStorage.exists_root]
-      exact List.contains_iff_mem.mpr ((own_acts h (a := (x.id, 0)) (self _)).mp (first_live h))
-    refine ReplayEdits.projects_left root live (ReplayRows.projects_iff.mpr ⟨there.trans copyLive.symm, value⟩)
+    obtain ⟨root, live⟩ := lowered_root roots acts (region_targets ⟨cl, hc, rfl⟩) notCopy notOwn
+    exact ReplayEdits.projects_left root live (filled_cell h first red hi)
   · intro a ha
     have own : x.id <+: a.1 := (near h).under a ha
     have there : a ∈ n.store.acts :=

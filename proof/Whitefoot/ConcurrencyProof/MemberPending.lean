@@ -561,6 +561,7 @@ theorem consumes_match {m' n' : Machine P} {p : Place} (step : stepBy c env.solo
     (left : ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) m m')
     (right : ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) n n')
     (seen : ∃ e ∈ stepEvents n n', ∃ a, e.kind = .access a ∧ p = a.place)
+    (seen' : ∃ e ∈ stepEvents m m', ∃ a, e.kind = .access a ∧ p = a.place)
     (same : PlaceAgrees m'.store n'.store p) : MemberTakes.Matches c env y m m' n n' := by
   have only : ∀ {u v : Machine P},
       ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) u v →
@@ -569,13 +570,18 @@ theorem consumes_match {m' n' : Machine P} {p : Place} (step : stepBy c env.solo
     unfold stepEvents at he
     rw [trace, show u.trace.size = u.trace.toList.length by simp, List.drop_left] at he
     exact only e he a kind
-  refine ⟨step, fun e he a kind => ?_, fun e he a kind => ?_⟩
-  · obtain ⟨e', he', a', kind', _⟩ := seen
+  have follows : ∀ {u u' v v' : Machine P},
+      ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) u u' →
+      ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) v v' →
+      (∃ e ∈ stepEvents v v', ∃ a, e.kind = .access a ∧ p = a.place) → MemberTakes.Follows u u' v v' := by
+    intro u u' v v' left right seen e he a kind
+    obtain ⟨e', he', a', kind', _⟩ := seen
     rw [only left e he a kind]
     have eq := only right e' he' a' kind'
     exact ⟨e', he', a', kind', congrArg Access.place eq, fun _ => (congrArg Access.writes eq).trans rfl⟩
-  · rw [only right e he a kind]
-    exact same
+  refine ⟨step, follows left right seen, fun e he a kind => ?_, follows right left seen'⟩
+  rw [only right e he a kind]
+  exact same
 
 /-- Two steps that access no place. -/
 theorem quiet_match {m' n' : Machine P} (step : stepBy c env.solo n y = some n')
@@ -587,7 +593,8 @@ theorem quiet_match {m' n' : Machine P} (step : stepBy c env.solo n y = some n')
     unfold stepEvents at he
     rw [trace, show u.trace.size = u.trace.toList.length by simp, List.drop_left] at he
     exact only e he a kind
-  exact ⟨step, fun e he a kind => absurd kind (none left e he a), fun e he a kind => absurd kind (none right e he a)⟩
+  exact ⟨step, fun e he a kind => absurd kind (none left e he a),
+    fun e he a kind => absurd kind (none right e he a), fun e he a kind => absurd kind (none right e he a)⟩
 
 /-- The next record of a member whose step sets it. -/
 theorem nextLook {n' : Machine P} {e : List Effect} {x : Strand P} (look : m.strand? y = some st)
@@ -671,7 +678,8 @@ theorem releaseGoes (facts : MemberFacts c env J V den T m) (live : m.ended = no
   case refine_2 =>
     rw [ite_eq_left programM]
     exact consumes_match stepN addsM addsN (consumed (src := .strand y) F.frame stepN getN putN addsN)
-      (edited.place p same)
+      (consumed (src := .strand y) (FrameStep.inv_reaches facts.reached (FrameStep.inv_start c)) stepM getM
+        putM' addsM) (edited.place p same)
   have countsM : ∀ o, (commit n' e).counts o = m.counts o :=
     fun o => ReplaySteps.pendingCounts (n := n') hstepM o
   have countsN : ∀ o, (commit nn eN).counts o = n.counts o :=
