@@ -4012,6 +4012,28 @@ walk of every interleaving checks it of one code
 def StatementObjectsLive {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
   ∀ m : Machine P, Reaches c env (Machine.start c) m → m.statementsLive
 
+/-- Every machine an execution passes on its way to `m`, by whatever path and
+`m` included, keeps live each object a strand's atomic statement holds or has
+begun on (`Machine.statementsLive`). It says nothing of a later machine, so
+the count of handles and this fact are proved in one induction over the run
+(`reached_of_realizes`). -/
+def StatementObjectsLiveTo {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
+  ∀ m₀ : Machine P, Reaches c env (Machine.start c) m₀ → Reaches c env m₀ m → m₀.statementsLive
+
+/-- The machines passed on the way to one passed on the way to `m`. -/
+theorem StatementObjectsLiveTo.earlier {C P : Type} [Code C P] {c : C} {env : Env} {m₀ m : Machine P}
+    (h : StatementObjectsLiveTo c env m) (path : Reaches c env m₀ m) : StatementObjectsLiveTo c env m₀ := by
+  intro m₁ reach before
+  refine h m₁ reach ?_
+  clear reach h
+  induction before with
+  | refl => exact path
+  | step a b d src first _ ih => exact .step _ _ _ src first (ih path)
+
+theorem StatementObjectsLive.upTo {C P : Type} [Code C P] {c : C} {env : Env}
+    (h : StatementObjectsLive (P := P) c env) (m : Machine P) : StatementObjectsLiveTo c env m :=
+  fun m₀ reach _ => h m₀ reach
+
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed,
 whose edges are the structural graph's, whose scopes agree where its edges
 meet, whose controls write results only over places that own nothing,
@@ -4040,15 +4062,15 @@ state the function opens (`apartGround`), in addition to the
 answer itself holding by `ProvesHolds`. Every creation carries its type's walk
 (`CreationsWalkTheirType`). Each begin agrees with its recorded creation,
 each guard sees a complete state (`SharedStates`), each step carries the frames' captured symbols
-as `CapturesKept` requires, every machine an execution reaches keeps live
-the objects its strands' atomic statements hold or have begun on
-(`StatementObjectsLive`), and the type cells it is judged under are lawful
+as `CapturesKept` requires, and the type cells it is judged under are lawful
 (`LawfulCells`). The valuation is given with the
 code, and parts L8 and L9 discharge `CapturesKept` as they do `ProvesHolds`;
-part L12's `HeldObjectsLive` gives `StatementObjectsLive` of an execution
-that counts every handle, and part L3 discharges `LawfulCells`. Each is a
+part L3 discharges `LawfulCells`. Each is a
 conjunct here, beside the others every statement takes, so that every
-statement about runs has it. -/
+statement about runs has it. That the objects atomic statements hold or have
+begun on live is no part of it: a statement about a run takes it of the
+machines passed (`StatementObjectsLiveTo`), and `reached_of_realizes` proves
+it of every run of a realized program whose rows keep the handles. -/
 def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) : Prop :=
@@ -4065,7 +4087,7 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
       ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
         apartGround tc (pr fn j) b (val m f) m.store f.act p q = true) ∧
   (CreationsWalkTheirType c env tc prog nodeOf ∧ SharedStates c env tc prog nodeOf) ∧
-    (CapturesKept c env tc pr prog nodeOf val ∧ StatementObjectsLive c env) ∧ LawfulCells tc
+    CapturesKept c env tc pr prog nodeOf val ∧ LawfulCells tc
 
 /-- The state's facts are true where they are proved: every question the
 derivation answers yes at a frame's node holds in the machine's store, under
@@ -4135,14 +4157,16 @@ theorem constantsHeld_start {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) 
 /-- The premises of every statement about runs of this part: the code
 realizes the accepted program, the state's facts hold where proved, the run
 keeps its trace, it has no race [EXEC-4], which part L12 proves of an accepted
-program, and the store the execution starts with holds the program's named
+program, the store the execution starts with holds the program's named
 constants (`constantsHeld`), so every store it reaches does
-(`constantsHeld_reached`). -/
+(`constantsHeld_reached`), and the objects atomic statements hold or have
+begun on live at each machine passed on the way to this one
+(`StatementObjectsLiveTo`), which `reached_of_realizes` proves. -/
 def RunPremises {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) (m : Machine P) : Prop :=
   RealizesProgram c env tc pr prog nodeOf val ∧ ProvesHolds c env tc pr nodeOf val ∧
     Reaches c env (Machine.start c) m ∧ m.record = true ∧ ¬ Race m.trace ∧
-    constantsHeld tc prog (Machine.start c).store = true
+    constantsHeld tc prog (Machine.start c).store = true ∧ StatementObjectsLiveTo c env m
 
 end Kernel

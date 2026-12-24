@@ -139,10 +139,9 @@ theorem hold_step (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {m�
 
 /-- Every machine a realized run reaches holds the invariant. -/
 theorem hold_inv (h : R.Reached m) : HoldInv R m := by
-  refine reaches_invariant (c := R.code) (env := R.env) (fun m => HoldInv R m) (hold_start h) ?_
-    h.2.2.1
-  intro m₁ m₂ src hrm inv step
-  have hr : R.Reached m₁ := ⟨h.1, h.2.1, hrm, h.2.2.2⟩
+  refine h.invariant (fun m => HoldInv R m) (hold_start h) ?_
+  intro m₁ m₂ src hr _ inv step
+  have hrm := hr.2.2.1
   cases src with
   | strand s =>
     have hstep : stepBy R.code R.env m₁ s = some m₂ := step
@@ -165,7 +164,7 @@ their identities are below the origin's count. -/
 theorem unheld {s : StrandId} {st : Strand P} (reach : R.Reached m) (hs : m.strand? s = some st) (z : StrandId) :
     (z, (m.counts z).creations) ∉ st.holding := by
   intro held
-  obtain ⟨ob, found, _⟩ := statementObjectsLive_of_realizes reach.1 m reach.2.2.1 st
+  obtain ⟨ob, found, _⟩ := reach.statementsLive st
     (List.mem_of_find?_eq_some hs) _ (.inl held)
   obtain ⟨⟨q, ob'⟩, hq, _⟩ := Option.map_eq_some_iff.mp found
   have same : q = (z, (m.counts z).creations) := by simpa using List.find?_some hq

@@ -249,6 +249,7 @@ private theorem relay_walks (src : Source) : relayParams.Walks src Owned.handles
     rfl
   remaining := (firstCase_walks src).remaining
   resultRelease := (firstCase_walks src).resultRelease
+  object := fun _ _ _ => rfl
 
 theorem relay_codeFixed :
     CodeFixed relayCode (atomicHeaderAt relayParams relaySource) Owned.handles :=

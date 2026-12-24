@@ -1982,11 +1982,11 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
 
 private theorem reached {m : Machine P} (h : R.Reached m) :
     Inv (Code.entryStart (P := P) R.code).act.2 m := by
-  refine reaches_invariant (Inv (Code.entryStart (P := P) R.code).act.2)
-    (inv_start R.code fun i x get => ((StartState.realized h.1).objects i x get).1) ?_ h.2.2.1
-  intro m m' src hrm inv step
+  refine h.invariant (Inv (Code.entryStart (P := P) R.code).act.2)
+    (inv_start R.code fun i x get => ((StartState.realized h.1).objects i x get).1) ?_
+  intro m m' src hr _ inv step
+  have hrm := hr.2.2.1
   have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches hrm (FrameStep.inv_start R.code)) step
-  have hr : R.Reached m := ⟨h.1, h.2.1, hrm, h.2.2.2⟩
   cases src with
   | strand s =>
     have hstep : stepBy R.code R.env m s = some m' := step

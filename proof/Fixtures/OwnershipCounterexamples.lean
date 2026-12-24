@@ -2274,9 +2274,9 @@ field. The exit releases the field before the remaining owner. Compare the
 derived walk with the same change of walk as in `walkOnShell` at node 3.
 The latter also ends the statement's handle when it reaches the empty owner.
 The binding `v` still names the state at the entry to node 4 [SHARE-2].
-`RealizesProgram` requires that the object a strand's atomic statement
-holds or has begun on lives at every machine (`StatementObjectsLive`), which
-this lowering and `twice` below break at the end of life, before the
+The object a strand's atomic statement holds or has begun on lives at every
+machine of a realized run whose rows keep the handles (`StatementObjectsLive`,
+`reached_of_realizes`), which this lowering and `twice` below break at the end of life, before the
 statement completes. The step after the state release does not realize its
 node either, as the statement's state is gone at its row's end
 (`openStateFit`). -/

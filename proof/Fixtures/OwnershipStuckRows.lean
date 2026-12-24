@@ -76,7 +76,7 @@ theorem Checked.no_row {L : Lowered} (h : Checked L) {env : Env} {m : Machine Pt
 theorem Checked.realizes {L : Lowered} (h : Checked L) (env : Env) :
     RealizesProgram L env cells L.pr L.prog { node := fun p => some p } (fun _ _ => Sym.own) := by
   refine realizes_of_walk (types := fun _ => L.prog.creationTypes) (node := stuckTest L) h.static rfl
-    (.empty rfl (fun _ => rfl) h.params h.rows) ?_ cells_lawful ?_ h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ ?_ env
+    (.empty rfl (fun _ => rfl) h.params h.rows) ?_ cells_lawful ?_ h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ env
   · intro env m s st f store evs k w v d n run ok
     exact absurd ok (h.no_row run)
   · rintro env m o t (⟨_, _, _, _, typed⟩ | ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, ok, _⟩)
@@ -84,8 +84,6 @@ theorem Checked.realizes {L : Lowered} (h : Checked L) (env : Env) :
     · exact absurd ok (h.no_row run)
   · intro x hx
     exact realizedTest_parts L x (Bool.and_eq_true_iff.mp hx).1
-  · intro x hx
-    exact realizedTest_live L x (Bool.and_eq_true_iff.mp hx).1
   · intro m _ _ _ _ _ _ fn j _ p q yes
     rw [h.answers] at yes
     cases yes

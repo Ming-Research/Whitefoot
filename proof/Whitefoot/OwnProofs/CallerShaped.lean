@@ -468,7 +468,7 @@ end Rows
 /-- A step of a strand keeps the caller's storage. -/
 theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R m) {s : StrandId}
     {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m')
-    (hss : stepStrand R.code R.env m s = .next m₂ e) : CallerFit R m₂ := by
+    (after : R.Reached m') (hss : stepStrand R.code R.env m s = .next m₂ e) : CallerFit R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
@@ -518,7 +518,7 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
             ⟨mem, hfr, hmode, shape.redirect, hp, rf,
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
-          exact control_kept reach run old ⟨reach, run.agree, hs, step, run.share, run⟩ running hfr res S hss
+          exact control_kept reach run old ⟨reach, run.agree, hs, step, run.share, run, after.2.2.2.2⟩ running hfr res S hss
     · obtain ⟨st', strands, id, _, _, _, frames⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       refine still strands id (fun y hy far root x t typed => ?_) fun own => ?_
       · exact joining_outer reach hend hs hcomp hexh hp hmode hfr hjoin hss
@@ -560,11 +560,11 @@ theorem start_kept (reach : R.Reached m) : CallerFit R (Machine.start R.code) :=
 /-- At every machine of an agreed run each binding of the entry's caller
 holds a value of its type, every part filled but the places the root
 context's frames write on their return. -/
-theorem callerFit {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) : CallerFit R m := by
+theorem callerFit (reach : R.Reached m) (run : R.AgreedRun m) : CallerFit R m := by
   induction run with
   | start _ _ => exact start_kept reach
   | @step m m' src run step _ _ old =>
-    have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
+    have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store →
         CallerFit R x → CallerFit R y := by
       intro x y hs ht all z hz
@@ -583,11 +583,11 @@ theorem callerFit {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun
         · exact (Option.some.inj next).symm
         · cases next
       rw [eq]
-      exact carry (x := u) rfl rfl (step_kept here run old taken hu)
+      exact carry (x := u) rfl rfl (step_kept here run (old here) taken reach hu)
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
-      exact carry hs ht old
+      exact carry hs ht (old here)
 
 end ReturnPlaces
 end Kernel

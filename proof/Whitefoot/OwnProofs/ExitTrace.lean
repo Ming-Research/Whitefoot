@@ -528,7 +528,7 @@ private theorem Kept.strand (h : Kept m) (reach : R.Reached m) {e : List Effect}
         | (cases step; apply Kept.install; exact h.emit _ _ (by simp))
 
 private theorem kept (reach : R.Reached m) : Kept m := by
-  refine reaches_invariant Kept ?_ ?_ reach.2.2.1
+  refine reach.invariant Kept ?_ ?_
   · refine ⟨rfl, ?_⟩
     have plain : Logged (StartState.before (P := P) R.code) (StartState.prepared (P := P) R.code).trace := by
       intro r x ts hx ht
@@ -539,7 +539,8 @@ private theorem kept (reach : R.Reached m) : Kept m := by
     rw [StartState.store_eq, StartState.trace_eq]
     simp only [Machine.emit, show (StartState.prepared (P := P) R.code).record = true from rfl, ↓reduceIte]
     exact bound
-  intro x y src path h step
+  intro x y src hr _ h step
+  have path := hr.2.2.1
   cases src with
   | host => exact (Strands.StrandsShape.no_production (reached_strands reach.1 path) step).elim
   | terminate =>
@@ -565,7 +566,6 @@ private theorem kept (reach : R.Reached m) : Kept m := by
       · exact (Option.some.inj step).symm
       · cases step
     subst eq
-    have hr : R.Reached x := ⟨reach.1, reach.2.1, path, reach.2.2.2⟩
     exact h.strand (n := z) hr hs
 
 theorem recording (reach : R.Reached m) : m.record = true := (kept reach).1

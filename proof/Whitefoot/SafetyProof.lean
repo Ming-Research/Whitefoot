@@ -85,17 +85,6 @@ theorem suppliedCodeConfined (w : Witness R)
     (h : SuppliedConfined (R.started src start received) (R.functions src) (R.layout src)) :
     SuppliedCodeConfined (R.started src start received) (R.functions src) (w.realization src) := h
 
-/-- A machine of an execution is the start or the last step's result. -/
-theorem lastStep {C P : Type} [Code C P] {c : C} {env : Env} {a m : Machine P} (reach : Reaches c env a m) :
-    m = a ∨ ∃ (x : Machine P) (src : StepSource), Reaches c env a x ∧ stepAt c env x src = some m := by
-  induction reach with
-  | refl _ => exact .inl rfl
-  | step a b m src first _ ih =>
-    refine .inr ?_
-    rcases ih with rfl | ⟨x, src', before, last⟩
-    · exact ⟨a, src, .refl a, first⟩
-    · exact ⟨x, src', .step a b x src first before, last⟩
-
 /-- No strand is stuck for a reason of chapter 12's: only a member whose next
 step waits would be, and `membersNeverWait` excludes it, the start having no
 member and every later machine being faithful. -/
@@ -104,7 +93,7 @@ theorem contextStopsExcluded (choice : PermittedChoice (R.judges src) (R.views s
     StopsExcluded (R.started src start received) env .contexts := by
   intro m s why reach stuck owner
   have waits := h.stops free m s why reach stuck owner
-  rcases lastStep reach with rfl | ⟨x, from_, before, last⟩
+  rcases reach.last with rfl | ⟨x, from_, before, last⟩
   · obtain ⟨_, st, _, _, _, _, _, get, member, _⟩ := waits
     have only : st = { id := [], frames := [{ point := Code.entry (R.started src start received), act := (Code.entryStart (P := SourcePt) (R.started src start received)).act, origin := [] }] } :=
       List.mem_singleton.mp (List.mem_of_find?_eq_some get)

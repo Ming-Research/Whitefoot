@@ -621,7 +621,7 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
     (hseq : R.prog.sequential = true) (hr : RowsKeepHandles R)
     (given : ∀ (i : Nat) (x : StartObject), (Code.entryStart (P := P) R.code).objects[i]? = some x → ∀ o ∈ x.value.handles, o.2 < i)
     (reach : R.Reached m) : StatesOlder m.store := by
-  refine (reaches_invariant Inv ?_ ?_ reach.2.2.1).1
+  refine (reach.invariant Inv ?_ ?_).1
   · have older : StatesOlder (Machine.start R.code : Machine P).store := by
       intro q v mem o ho
       rcases Machine.start_root_mem mem with held | ⟨_, _, _, eq, _⟩
@@ -639,8 +639,8 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       obtain ⟨i, rfl, lt⟩ := (Code.entryStart_formed (P := P) R.code).known o (List.count_pos_iff.mp some_)
       rw [Machine.start_counts, ite_eq_left rfl]
       exact lt
-  · intro x y src pathx inv step
-    have here : R.Reached x := ⟨reach.1, reach.2.1, pathx, reach.2.2.2⟩
+  · intro x y src here _ inv step
+    have pathx := here.2.2.1
     cases src
     case host s =>
       obtain ⟨t, ht, mode, _⟩ := reached_shape hseq reach.1 pathx
