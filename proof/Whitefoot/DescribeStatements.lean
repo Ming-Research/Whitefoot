@@ -494,7 +494,9 @@ def AcceptedOperationsDefined : Prop :=
 - `entry`: at an activation's entry, for the clauses its entry state adds.
 - `returns`: at a call's return, for the clauses its continuation adds.
 - `enters`, `goesOn`: at a loop's header, on entering it and for a further
-  iteration, for its endpoints and its invariants.
+  iteration, for its endpoints and its invariants. Each reference the
+  invariants read through also points where the state each batch is derived in
+  records (`ReadSources`).
 - `invariants`: at an invariant statement, for its relation. -/
 structure ReadsThere (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
@@ -525,7 +527,9 @@ structure ReadsThere (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
         (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out) ∧
       ReadsHeld (R.setting src) (st.applyAll acts) a' ((st.applyAll acts).valueReads h.endpoints) ∧
       ReadsHeld (R.setting src) (baseBatchState (st.applyAll acts) h) a'
-        ((baseBatchState (st.applyAll acts) h).readsFor h.stated)
+        ((baseBatchState (st.applyAll acts) h).readsFor h.stated) ∧
+      ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) a' v →
+        ReadSources (R.setting src) (baseBatchState (st.applyAll acts) h) v a' (h.stated.flatMap Stated.readUses)
   goesOn : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ q p e acts eacts h st est (a a' : ArrivalAt (R.setting src)) inputs out,
     SymCode.into (R.symbolic src) q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q →
@@ -536,7 +540,9 @@ structure ReadsThere (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
         (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out) ∧
       ReadsHeld (R.setting src) (nextBatchState (st.applyAll acts) h) a'
         ((nextBatchState (st.applyAll acts) h).readsFor h.stated ++
-          (nextBatchState (st.applyAll acts) h).valueReads h.endpoints)
+          (nextBatchState (st.applyAll acts) h).valueReads h.endpoints) ∧
+      ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) a' v →
+        ReadSources (R.setting src) (nextBatchState (st.applyAll acts) h) v a' (h.stated.flatMap Stated.readUses)
   invariants : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ q p acts (inv : LocalInvariant) site st (a a' : ArrivalAt (R.setting src)) inputs out,
     SymCode.into (R.symbolic src) q = .invariant p acts inv site → R.stateAt src p = some st →

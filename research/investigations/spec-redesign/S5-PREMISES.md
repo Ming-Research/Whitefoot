@@ -96,7 +96,7 @@ and nothing else.
 | `StepStaysCovered` | the state of the next point covers an arrival a step reaches (L8, open) | #893 |
 | `AcceptedCodeFormed` | the symbolic code of an accepted program is formed (open) | #1910 |
 | `RowTakesActs` | a row executed is a symbolic run over the acts of its edge, each write apart from what another root reads (`PlaceApart`); a row that returns is at an end that names its value; a strand stuck for a reason of an operation's reached a site that is undefined (open) | #1911 |
-| `ClauseReadsAvailable` | what the clauses of an entry, a return, a header and an invariant statement read is there (`ReadUse.available`, `ReadsHeld`) (open) | #1911 |
+| `ClauseReadsAvailable` | what the clauses of an entry, a return, a header and an invariant statement read is there (`ReadUse.available`, `ReadsHeld`), and each reference the clauses of a header, in both batches, and of an invariant statement read through points where the state records (`ReadSources`) (open) | #1911 |
 | `AcceptedOperationsDefined` | acceptance excludes every site that is undefined (open) | #1911 |
 | `EntriesAndReturns` | an activation's first arrival is a run from its entry, and a return's, of a call that runs a body or of one made in place, a run from the call's continuation: `CallReturned`, with `writesAlike` and `shownAlike`, and the source of each referent the clauses read (`ReturnSelectionSource`); of a call made in place also `rowExecuted` and `rowAgrees` (open) | #1912 |
 | `JoinsAndHeaders` | the machine's record keeps the edge a join took, and a header is reached as its invariants' batches assume (open) | #1913 |
@@ -109,9 +109,38 @@ and nothing else.
 | `DescribePremises.ownership`, `.calls`, `.contexts`, `.rows` | the tables of chapters 7, 9 and 12 and of the other reasons | as in those tables |
 
 `DescribedKind` also takes `RaceFreeRuns`, which the composition of SAFE-3
-derives (`ChapterTwelveRaceFree`). No premise is circular: the four chapters'
-fields speak of ownership, calls, contexts and the reasons of a stop, and none
-of them takes `formed` or `noMember`.
+derives (`ChapterTwelveRaceFree`).
+
+**Two premises cannot be given one after the other.** No field of the four
+chapters names `formed` or `noMember`, but what gives a field may.
+
+- `OwnershipPremises.holds` comes from `ProvesHoldsOfCover`, which takes
+  `RunningCovered`. That comes from `CoveredRuns`, which `runsCovered` proves
+  from `StatePremises.describes`, and `piecesDescribe` gives that from
+  `DescribePremises`, whose field `ownership` contains `holds`.
+- `holds` is stated where no execution has a race. `racesExcluded` proves that
+  from `ContextPremises.faithful`, whose part `counted` `reached_of_realizes`
+  gives from `holds`.
+
+Each says of a whole execution what the other needs only of the machines
+before it. So both have to be given together, machine by machine, by one
+induction on the execution, and `ProvesHolds` needs a form that speaks of the
+machines up to one. The composition is proved as it is stated; what is missing
+is a way to give these premises for a program: no item yet. Until then a
+piece that uses `holds` should say at which machines, so that the induction can
+give it there.
+
+#1205 adds premises to the statements of part L8 that a sound derivation
+needs. Each goes to the item whose statement or proof has what gives it.
+
+| Premise of #1205 | What gives it | Owner |
+| --- | --- | --- |
+| `ReadSources`, both batches of a header and an invariant statement | `ClauseReadsAvailable` concludes it | #1911 |
+| `ExitSources` | the callee's run to its end, where `EntriesAndReturns` derives the postconditions a return gives. No statement changes: its proof meets the premise | #1912 |
+| `FrameSources`, at the frames of a run (`LocalDerivationSound`) | the reads of chapter 7's questions, and the lemma that proves `ReadSources` | #1877 |
+| `WriteGives`, a part of `ActTaken` | `RowTakesActs` for a row's writes, `EntriesAndReturns` for the acts about a call | #1911, #1912 |
+| `TransfersFormed` | `CodeFormed`, at the points a run passes | #1910 |
+| `MeasuresTyped` | the types of the values a covered state names, along the induction that proves `StepStaysCovered`, whose every point ends with the measures its relations read | #893 |
 
 Three boundaries go with these statements.
 
@@ -181,7 +210,7 @@ owners read their conclusions, and they take these.
 | `CallTakesNothing` | that the deduplicated call's step only reads, reads no one-word cell's word and ends no argument whose release does work (parts L3 and L4) | none: a hypothesis on the second call, met where the statement is used |
 | `ResultUntouched` | L2's graph and temporaries, L4's ownership and L12's joins, between an exit's write and the return sink | none: `ForwardedFailureReturned` takes it of the path it speaks of |
 | `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1877 |
-| `LocalDerivationSound` | `DerivesSound`, at the frames of the run | #1205 |
+| `LocalDerivationSound` | `DerivesSound` (#1205), at the frames of the run, given that each read of a question of chapter 7 is available there and each reference it reads through points where the state records. The second follows along a run as it does for the clauses (`ClauseReadsAvailable`, #1911) | #1877, with `RunningCovered` and `QueryAgrees` |
 | `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1877 |
 | `CellsAccumulate`, `CellsLawfulIn` | `siteCode_cellsAccumulate` and `siteCode_cellsLawfulIn` for every `SiteCode`, whose sites list no cells | none |
 
@@ -197,9 +226,9 @@ owners read their conclusions, and they take these.
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites` and `component`, which `RowsRead` asks to be the source's; the places a window part of a row selects, `rowSlots`, which only the laws above speak of; `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
 | #1881 | the statements of the five pieces and the proof that they give `CodeFormed`, the description and the exclusion of `.operations` stops for executions that reach no parallel group (`piecesDescribe`); the judgments of the states acceptance reads; the conditions a true reading meets (`StateReading`) | #1910 to #1914: the pieces; #1915: groups run in order; #893: overlapped groups and `StepStaysCovered`; #762: the conditions of every source, and the reads of a type invariant |
-| #1910 | `AcceptedCodeFormed` | none |
+| #1910 | `AcceptedCodeFormed`, and `TransfersFormed` from it | none |
 | #1911 | `RowTakesActs`, `ClauseReadsAvailable`, `AcceptedOperationsDefined` | #1914: what it takes of other sources |
-| #1912 | `EntriesAndReturns` | #1911, #1914: what it takes of rows, reads and other sources |
+| #1912 | `EntriesAndReturns`, with `ExitSources` in its proof | #1911, #1914: what it takes of rows, reads and other sources |
 | #1913 | `JoinsAndHeaders` | #1910, #1911, #1914: what it takes of them |
 | #1914 | `OthersAndAtomic`, `ObjectStatesKept` | #1911: that a row takes its acts, for `ObjectStatesKept` |
 | #1915 | `StatePremises.inOrder` | #893: `overlapped` |
