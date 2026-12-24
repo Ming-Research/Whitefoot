@@ -1,4 +1,5 @@
 import Fixtures.ReturnedOperations
+import Whitefoot.StuckOwners
 
 /-!
 # Two programs for which `RowsTake` is false as it is stated
