@@ -1755,7 +1755,8 @@ theorem bindings_kept (before : RowSelected d.toRowRun h x.before x.prior w) {v 
 
 end RowKept
 
-theorem RowEdit.addressTy_below (address : RowEdit.addressTy tc s rt q = some t)
+theorem RowEdit.addressTy_below {Ty : Type} {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place}
+    {t e : Ty} {l : Path} (address : RowEdit.addressTy tc s rt q = some t)
     (step : RowEdit.route tc s q t l = some e) :
     RowEdit.addressTy tc s rt (q.below l) = some e := by
   obtain ⟨a, ha, route⟩ := Option.bind_eq_some_iff.mp address

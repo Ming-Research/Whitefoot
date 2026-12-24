@@ -747,7 +747,7 @@ def ConstructionKnown (sc : NameScope) : Prop :=
 
 theorem walkEnd {α : Type} {step : α → α → Prop} {x y z : α} (h : Walk step x y) (s : step y z) :
     Walk step x z :=
-  joinWalk h (.next y z z s (.refl z))
+  GeneratedProof.joinWalk h (.next y z z s (.refl z))
 
 end L3
 

@@ -3711,13 +3711,14 @@ A write through a copy puts the same value at two different places, the copy
 and its target, and `ReplayRows.projectPut` keeps the target holding what
 the copy holds. A write at a place that stands for itself is the same write
 at the same place in two stores. The lemmas for that (`deepEdit`,
-`pairedEdit`, `ownedInj`, `putOther`, `putPart`, `pairedPut`, `below`,
+`pairedEdit`, `ownedInj`, `putOther`, `putPart`, `pairedPut`,
 `slotExists`, `pairedExists`, `Compared`, `Compared.put`,
 `Compared.observe`) are in `ConcurrencyProof/StorePut.lean`, which the launch
 proof (`JoinLaunch.lean`) also uses. The module also owns the general store
 lemmas several join and replay proofs read: what a store holds below a place
-(`get?_append`, `below_of`), and that agreement at a place is symmetric and
-transitive (`agrees_symm`, `agrees_trans`).
+(`get?_append`, `below_of`), and that agreement at a place is symmetric
+(`agrees_symm`); that it is transitive is `PlaceFrame.chain` in
+`MemberPlaceFrame.lean`.
 `ObjectPlaces.noBirth` now follows from `noBirthValid`, which takes the object
 invariant `Valid` at both machines and no path between them.
 

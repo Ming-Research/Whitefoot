@@ -1585,12 +1585,12 @@ end Handoff
 
 end SelfTransfer
 
-theorem Machine.emit_ended (n : Machine P) (x : StrandId) (ks : List EvKind) :
+theorem Machine.emit_ended {P : Type} (n : Machine P) (x : StrandId) (ks : List EvKind) :
     (n.emit x ks).ended = n.ended := by
   unfold Machine.emit
   split <;> rfl
 
-theorem Machine.emit_walks (m : Machine P) (s : StrandId) (ks : List EvKind) :
+theorem Machine.emit_walks {P : Type} (m : Machine P) (s : StrandId) (ks : List EvKind) :
     (m.emit s ks).walks = m.walks := by
   unfold Machine.emit
   split <;> rfl
@@ -1605,12 +1605,12 @@ theorem Parts.length_set {ps ps' : Parts} {i : Nat} {x : Option Owned}
       obtain ⟨r, hr, rfl⟩ := h
       simp only [Parts.length, ih hr]
 
-theorem Machine.setCounts_store (m : Machine P) (o : StrandId) (k : Counts) :
+theorem Machine.setCounts_store {P : Type} (m : Machine P) (o : StrandId) (k : Counts) :
     (m.setCounts o k).store = m.store := rfl
 
-theorem Machine.setStrand_store (m : Machine P) (st : Strand P) : (m.setStrand st).store = m.store := rfl
+theorem Machine.setStrand_store {P : Type} (m : Machine P) (st : Strand P) : (m.setStrand st).store = m.store := rfl
 
-theorem Machine.setStrand_counts (m : Machine P) (st : Strand P) (o : StrandId) :
+theorem Machine.setStrand_counts {P : Type} (m : Machine P) (st : Strand P) (o : StrandId) :
     (m.setStrand st).counts o = m.counts o := rfl
 
 end Kernel

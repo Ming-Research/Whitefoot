@@ -84,7 +84,7 @@ theorem closedWorld : ClosedWorld := by
 theorem domain_eq {a b : Modules.Domain} (h : (a == b) = true) : a = b := by
   cases a <;> cases b <;> first | rfl | contradiction
 
-theorem visible_inventory (hf : f ∈ p.recordsOf m) (hd : d ∈ visibleDecls p m f) :
+theorem visible_inventory {d : DeclView} (hf : f ∈ p.recordsOf m) (hd : d ∈ visibleDecls p m f) :
     ∃ g, (g, d) ∈ inventory p m := by
   unfold visibleDecls at hd
   split at hd

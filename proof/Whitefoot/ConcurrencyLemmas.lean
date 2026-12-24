@@ -2855,7 +2855,7 @@ def TakenMemberStepsDefined : Prop :=
       ∀ why, stepStrand c env m y ≠ .stop (.stuck why)
 
 /-- A run followed by a run from where it ends is a run. -/
-theorem Reaches.append [Code C P] {c : C} {env : Env} {a b d : Machine P} (ab : Reaches c env a b)
+theorem Reaches.append {C P : Type} [Code C P] {c : C} {env : Env} {a b d : Machine P} (ab : Reaches c env a b)
     (bd : Reaches c env b d) : Reaches c env a d := by
   induction ab with
   | refl => exact bd

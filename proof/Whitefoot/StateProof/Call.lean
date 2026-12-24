@@ -255,7 +255,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
   exact hcontent
 
 end StateProof
-theorem has_eq_of_node? {st T : State σ} {x : String} (h : T.node? x = st.node? x) : T.has x = st.has x := by
+theorem has_eq_of_node? {σ : StateSetting} {st T : State σ} {x : String} (h : T.node? x = st.node? x) : T.has x = st.has x := by
   unfold State.has
   rw [h]
 

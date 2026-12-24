@@ -12313,7 +12313,7 @@ store from a root (`concretize`). If `d` holds no reference, a walk that
 stands under `d` stays under it (`selStep_sink`), so a walk that ends outside
 `d` never stood under `d`, and reads the same in both stores
 (`concretize_good`). The elements of a range lie under its base's root
-(`rangesWellFormed`, `range_wf`).
+(`rangesWellFormed`, `range_roots`).
 
 **The events of a release.** One release appends the consumption at `d`, a
 free where the value owns allocations, and one handle end for each handle it
@@ -14040,7 +14040,8 @@ and the protected destinations in the callee's ordered list `Frame.dests`.
 `updateMatches` requires an OP-12 update to have exactly one destination.
 If every new write is covered by some old write, and every new structural
 write by some old structural one, all the checks carry over. By
-`ov_covers_iff` and `ov_covers_trans` in `OwnProofs/Overlap.lean`, a
+`ov_covers_iff` (`OwnProofs/Store.lean`) and `ov_covers_trans`
+(`OwnProofs/Overlap.lean`), a
 descendant has the same root and inherits coverage. If it were a strict
 prefix of a target, its ancestor would be one too (`machineRel` in
 `Interface/Relations.lean`). Coverage of a range base also propagates
@@ -14840,7 +14841,7 @@ concluded under `Realized.valuedAt` to the next machine.
 `OwnProofs/RowNext.lean` (#920), for block D's steps to a node of the
 function and creations: what a row's events, claims and `Machine.afterRow`
 leave of the store, the record, the strands and the counts; that a strand
-without redirections reaches each place itself (`Strand.reached_nil`), so a
+without redirections reaches each place itself (`Strand.reached_nil`, `OwnProofs/Joins.lean`), so a
 creation's handle lands on its node's binding; at a step from a realized
 machine, its row step (`rowStep_of_stepFrom`); the machine after a `goto` and
 after a shared creation (`goto_machine`, `create_machine`) and the store the

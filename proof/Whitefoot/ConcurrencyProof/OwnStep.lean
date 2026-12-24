@@ -378,7 +378,7 @@ theorem strand?_of_nodup {P : Type} {m : Machine P} {y : Strand P} (nd : (m.stra
   OwnStep.find?_of_nodup nd hy
 
 /-- A step from a machine whose execution has ended is none. -/
-theorem running_of_stepAt [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
+theorem running_of_stepAt {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
     (step : stepAt c env m src = some m') : m.ended = none := by
   cases h : m.ended with
   | none => rfl
@@ -387,11 +387,11 @@ theorem running_of_stepAt [Code C P] {c : C} {env : Env} {m m' : Machine P} {src
     rw [hnone] at step
     cases step
 
-theorem Machine.emit_members (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).members = m.members := by
+theorem Machine.emit_members {P : Type} (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).members = m.members := by
   unfold Machine.emit
   split <;> rfl
 
-theorem strand?_congr {m n : Machine P} (h : n.strands = m.strands) (s : StrandId) :
+theorem strand?_congr {P : Type} {m n : Machine P} (h : n.strands = m.strands) (s : StrandId) :
     n.strand? s = m.strand? s := by
   unfold Machine.strand?
   rw [h]

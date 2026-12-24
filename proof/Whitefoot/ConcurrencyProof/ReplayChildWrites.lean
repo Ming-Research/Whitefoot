@@ -20,7 +20,7 @@ subtree, a read of a frozen value that lives, or the machine's release. A
 write is no read, so the second case does not arise for it. The run from
 varied copies has the trace and the objects of its actual pair
 (`ReplaySides.paired`), so the two runs agree on which events are releases
-(`releaseAt_congr`). A child just launched owes nothing (`Birth.bornIdle`),
+(`objectReleaseAt_congr`). A child just launched owes nothing (`Birth.bornIdle`),
 which the classification starts from.
 
 The rest of the file is what `JoinChildWalk.lean` (#1644) needs beside the

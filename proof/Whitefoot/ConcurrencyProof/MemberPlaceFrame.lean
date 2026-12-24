@@ -1580,10 +1580,10 @@ theorem memberPlaceFrame : MemberPlaceFrame := by
   intro C P inst c env u v src p r ok out
   exact (PlaceFrame.step (PlaceFrame.reached r) ok).finish out
 
-theorem commit_strand? (m : Machine P) (e : List Effect) (s : StrandId) :
+theorem commit_strand? {P : Type} (m : Machine P) (e : List Effect) (s : StrandId) :
     (commit m e).strand? s = m.strand? s := rfl
 
-theorem soloTurn (env : Env) (m : Machine P) (s : StrandId) (eff : List Effect) :
+theorem soloTurn {P : Type} (env : Env) (m : Machine P) (s : StrandId) (eff : List Effect) :
     stepInTurn env.solo m s eff = true := by
   apply List.all_eq_true.mpr
   intro i hi
@@ -1592,7 +1592,7 @@ theorem soloTurn (env : Env) (m : Machine P) (s : StrandId) (eff : List Effect) 
     simp [inTurn, Env.solo, Env.unordered, namesNext, terminatesBy] <;> split <;> rfl
 
 /-- A join of strands whose results no binding receives writes nothing. -/
-theorem joinResults_none {r : StrandReach} : ∀ {ids : List StrandId} {M M' : Machine P},
+theorem joinResults_none {P : Type} {s : StrandId} {r : StrandReach} : ∀ {ids : List StrandId} {M M' : Machine P},
     (∀ i ∈ ids, ∀ y, M.strand? i = some y → y.resultTo = none) → joinResults M s r ids = .ok M' → M' = M
   | [], M, M', _, h => by
     have h : (Except.ok M : Except String (Machine P)) = .ok M' := h

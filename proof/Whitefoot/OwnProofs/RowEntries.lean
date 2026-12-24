@@ -141,7 +141,7 @@ theorem RowContext.tailComparisonInput (tails : RowTailSelections) (boundaries :
 
 end
 /-- A declared name of an accepted program is no machine name. -/
-theorem declared_user {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
+theorem declared_user {Ty : Type} {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
     (hb : b ∈ prog) {x : String} (hd : (b.decl? x).isSome = true) : machineName x = false := by
   unfold Body.decl? at hd
   cases h : (b.params ++ b.locals).find? (·.1 == x) with

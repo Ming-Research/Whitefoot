@@ -524,8 +524,9 @@ end L3.CycleFields
 
 open L3 L3.CycleFields in
 /-- #1562. Regular inventories lose no field to the finite traversal's
-guard. #1043 supplies `ExpandedArguments`; `WrittenEdges` (#1060) and
-`Modules.AcceptedGraphAcyclic` (#1672) are proved. -/
+guard. The three premises are proved, `ExpandedArguments` by
+`expandedArguments`, `WrittenEdges` in #1060 and
+`Modules.AcceptedGraphAcyclic` in #1672; #1043 applies this to them. -/
 theorem layoutFieldsRetained_of (ea : ExpandedArguments) (edges : WrittenEdges)
     (acyclic : Modules.AcceptedGraphAcyclic) : LayoutFieldsRetained := by
   intro inv regular id d get f hf

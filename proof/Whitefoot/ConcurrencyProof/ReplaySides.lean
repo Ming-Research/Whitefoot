@@ -1081,7 +1081,10 @@ theorem bindArgs_root {a b : Store} {act : ActId} {args : List (String × Held)}
 
 /-- The objects the child reaches through its starter's statement live along
 its run from varied copies, whose objects are its actual run's. -/
-theorem childHeld (held : SoloHeldObjectsLive)
+theorem childHeld {y : StrandId} {k : MemberKey} {st : Strand P}
+    {b : MemberSite P} {ids : List StrandId} {n start after : Machine P} {z : StrandId}
+    {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
+    (held : SoloHeldObjectsLive)
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {u : Machine P} (begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u)
     {t : Strand P} (look : u.strand? z = some t) (active : t.completed = false) :

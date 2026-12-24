@@ -1492,11 +1492,13 @@ theorem layoutSearchExact : LayoutSearchExact := L3.LayoutSearch.CycleSearch.law
 theorem layoutSearchAgreement : L3.LayoutSearch.Agreement :=
   L3.LayoutSearch.CycleSearch.agreement
 
-/-- `LayoutCycleDecides` waits only for field retention (#1562). -/
+/-- `LayoutCycleDecides` from field retention. `layoutFieldsRetained_of`
+(CycleFields.lean, #1562) proves retention from three proved premises;
+#1043 applies it to them. -/
 theorem layoutCycleDecides_of_fields (fields : LayoutFieldsRetained) : LayoutCycleDecides :=
   layoutCycleDecides_of fields layoutSearchExact
 
-/-- `LayoutCyclesBelow` from field retention (#1562) and reporting
+/-- `LayoutCyclesBelow` from field retention, as above, and reporting
 (#1564), which `layoutReportsExact` proves (`layoutCyclesBelow_of_fields`). -/
 theorem layoutCyclesBelow_of_parts (fields : LayoutFieldsRetained) (reports : LayoutReportsExact) :
     LayoutCyclesBelow :=

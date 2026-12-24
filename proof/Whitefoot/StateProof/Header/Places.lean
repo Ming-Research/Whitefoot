@@ -842,7 +842,7 @@ theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : Ob
             | none =>
               rw [hg] at h2
               cases h2
-            | some o => exact get?_lt ps k o hg
+            | some o => exact rel_parts_get?_lt ps k o hg
           | keyed m =>
             -- The part lies below the entry, so the map stores the entry.
             have hbelow := observe_prefix idx _ _ el _ part h

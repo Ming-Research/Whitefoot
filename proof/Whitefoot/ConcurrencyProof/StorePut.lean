@@ -8,7 +8,7 @@ import Whitefoot.StateProof.Basics
 
 What a store holds below a place is a function of what it holds at the place
 (`get?_append`), so two places that hold the same hold the same down their
-subtrees (`below_of`), and agreement at a place is symmetric and transitive.
+subtrees (`below_of`), and agreement at a place is symmetric (`agrees_symm`).
 
 Two stores that agree at a place still agree there after both put the same
 value at one and the same place (`pairedPut`), and a place that exists after

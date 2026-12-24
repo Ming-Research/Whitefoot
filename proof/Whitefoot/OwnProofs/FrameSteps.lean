@@ -386,7 +386,7 @@ private theorem ret_silent {env : Env} {st : Strand P} {f : Frame P} {callers : 
            | (simp at hq; done)
            | (simp at hq; exact StackOrder.owned_pairs q hq.2)
            | (split at hq
-              · exact owned_pair q hq
+              · exact StackOrder.owned_pairs q hq
               · simp at hq))
       | (cases hc
          refine emit_then ?_ _ _ (by simp)

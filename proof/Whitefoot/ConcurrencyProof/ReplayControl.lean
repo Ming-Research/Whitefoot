@@ -475,6 +475,9 @@ end
 
 /-- The objects the starter's statement holds live along its run from `q`. -/
 theorem starterHeld [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+    {b : MemberSite P} {ids : List StrandId} {n start after : Machine P} {z : StrandId}
+    {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
     (held : SoloHeldObjectsLive)
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {w : Machine P} {inside : Machine P → Prop} (path : StepsAlone c env.solo b.starter.id inside q w)

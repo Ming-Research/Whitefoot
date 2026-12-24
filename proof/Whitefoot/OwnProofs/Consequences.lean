@@ -565,7 +565,7 @@ theorem noReferenceInValues : NoReferenceInValues := by
 
 end
 
-theorem foldl_bind_none (f : Sel → StepR Ty → Option Sel) :
+theorem foldl_bind_none {Ty : Type} (f : Sel → StepR Ty → Option Sel) :
     ∀ steps : List (StepR Ty), steps.foldl (fun acc s => acc.bind fun x => f x s) none = none
   | [] => rfl
   | _ :: rest => foldl_bind_none f rest

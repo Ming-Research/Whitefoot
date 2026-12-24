@@ -349,7 +349,7 @@ An access at a written place selects, in the store before it, a location the
 place's resolution holds: the place's own path where it goes through no
 reference, and otherwise the extension of the location the witness of that
 reference names (`place_selects`). An access of a whole binding selects the
-binding (`binding_selects`). -/
+binding (`RowEditClass.bindingLoc_selects`). -/
 
 section Selection
 variable {Ty : Type} [DecidableEq Ty]
@@ -2531,7 +2531,7 @@ theorem rowCoversApart : RowCoversApart := by
   exact coversApart_of (begin_obligations d G) entry x h w survives selected cover
 
 /-- A place an operand of an event names is a place of the event. -/
-theorem operand_place {e : Ev Ty} {p : RPlace Ty} {mode : Spell} (h : Leaf.use p mode ∈ e.operands) :
+theorem operand_place {Ty : Type} {e : Ev Ty} {p : RPlace Ty} {mode : Spell} (h : Leaf.use p mode ∈ e.operands) :
     p ∈ e.places := by
   have args {xs : List (Arg Ty)} (h : Leaf.use p mode ∈ ownOperands xs) : Arg.own (.use p mode) ∈ xs := by
     obtain ⟨arg, mem, eq⟩ := List.mem_filterMap.mp h

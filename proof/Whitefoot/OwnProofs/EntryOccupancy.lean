@@ -523,7 +523,7 @@ theorem entryInnerFilled {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowCon
         simp [held] at no
       · cases bound
 
-theorem Protected.no_shorter (h : Protected p z) (above : p.covers z = true) : z.path.length ≤ p.path.length :=
+theorem Protected.no_shorter {p z : Place} (h : Protected p z) (above : p.covers z = true) : z.path.length ≤ p.path.length :=
   Nat.le_of_not_lt fun lt => h p above lt (ov_covers_refl p)
 
 end Kernel

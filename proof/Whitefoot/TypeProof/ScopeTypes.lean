@@ -1758,7 +1758,7 @@ private theorem partsPlaced {P : Ty → Prop} {inv : Inventory}
   intro eq
   first
     | (cases eq; exact parts h (BindingProjection.mem_of_indexed hv))
-    | (simp only [Placed.value.injEq] at eq; subst eq; exact parts h (ofIndexed hv))
+    | (simp only [Placed.value.injEq] at eq; subst eq; exact parts h (BindingProjection.mem_of_indexed hv))
 
 private theorem ownedIn {P : Ty → Prop} {m : Option MT} {u : Ty} (hm : WhenSome (Has P) m)
     (hu : u ∈ ownedTypeOf m) : P u := by

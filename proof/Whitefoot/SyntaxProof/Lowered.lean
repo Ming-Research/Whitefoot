@@ -127,7 +127,9 @@ def admissible (a : Nat) (las : List (List Nat)) : Bool :=
   (las.take 2).all (fun l => l.all fun i => l.all fun j => laOverlap i j) &&
     (laOf las 0).any fun i => (laOf las 1).any fun j => (follow2.getD a F2.empty).has [i, j]
 
-theorem eofIndex_lt : eofIndex < nLa := Nat.lt_succ_self grammarTerms.length
+theorem eofIndex_lt : eofIndex < nLa := by
+  unfold eofIndex nLa
+  omega
 
 theorem cat_eps (f g : F2) : (f.cat g).eps = (f.eps && g.eps) := rfl
 

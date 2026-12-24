@@ -287,8 +287,9 @@ theorem L3.boundaryHeaders {pr : Modules.Params} {l3 : L3Params} {sel : Modules.
     rw [L3.header_eq, L3.header_eq]
     exact L3.kinds_same both.params
 
-/-- `RootArgumentsLiteral` from the premises still open: the application
-sources (#1379) and the module verdicts. -/
+/-- `RootArgumentsLiteral` from the application sources, which
+`constApplicationSources` (ConstReceivers.lean) proves, and the module
+verdicts, which are still open. -/
 example (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources) : RootArgumentsLiteral :=
   rootArgumentsLiteral_of (constsTraced_of sources) boundaryConstsQuiet verdicts inventoryConditionsGiveOnce
 

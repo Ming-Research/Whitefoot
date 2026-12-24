@@ -3568,7 +3568,7 @@ context with known locals. The proof has four parts, 1,130 lines in all:
 | Read | How it closes |
 | --- | --- |
 | The results' types and the fields' types | `paramAt` and the field clause of `Expansions`; `header_known` and `bang_written` give known types. |
-| `rawExchanges`: the lookup of each written function argument and the expansion of its items | `fnHead_name` gives the lookup, and `args_agree` the expansion, because the tokens after a covered raw token are covered (`raw_tail_covered`). |
+| `rawExchanges`: the lookup of each written function argument and the expansion of its items | `fnHead_name` gives the lookup, and `args_agree` the expansion, because the tokens after a covered raw token are covered (`raw_rest_cov`). |
 | `callTypeSites`: one expansion for each written type argument, all in one memo | `expand_shared` runs from any memo that `runs` and `covered_args_keeps` both admit, and leaves such a memo; `idLoop` carries this through the loop, its early return included. |
 
 The types the questions place are known by the walk that already puts them
@@ -4772,7 +4772,7 @@ const item has a slot (`ConstApplication.direct_slot`), which
 `ConstApplicationFacts` and `ConstCoverage` make a `WrittenConst`. The
 items of a nested `Expands.nominal` or `Expands.function` form an
 application of the same root at a deeper head, read back by `takeItems`
-(`nested_nominal`, `nested_function`, `take_items`). A binding is read in
+(`nested_nominal`, `nested_function`, `ArgumentExpansion.Prefix.whole`). A binding is read in
 its own record, which has no parameters, so its consts are `ClosedConst`.
 A forwarded group gives parameters. A member's signature is read in its
 interface and substituted by the introduction's forwarding
@@ -6571,7 +6571,7 @@ nominals generate through their fields alone.
 | 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `Modules.AcceptedGraphAcyclic` | Requires a formed bound unit. | `WrittenCycles.lean` |
 | 13b | `WrittenUsesFinite` | None. Expansion is single-valued. | An empty module list gives no scopes. | `WrittenUses.lean` |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | With no unit module `Generated` and `FieldGenerated` are empty. | `Generated.lean` |
-| 13d | `CallsCovered` | None. `trace_written` uses `allCallTargetsSelected` and `subst_kind` proves kind preservation directly. | Requires a bound unit since otherwise an entry can be reachable while `Generated` is empty. | `Calls.lean` |
+| 13d | `CallsCovered` | None. `trace_written` uses `allCallTargetsSelected` and `substitute_kind` proves kind preservation directly. | Requires a bound unit since otherwise an entry can be reachable while `Generated` is empty. | `Calls.lean` |
 | 13e | `PartTypesFromFields` for every `Applied` type | `ExpandedArguments`, `LookupByRoleOnly` | An empty unit leaves only the fixed rows in `Inventory.ofProgram`. | `PartTypes.lean` with `Finite.lean` and `Subst.lean` |
 | 13f #1273 | `InstancesFinite` and `PartTypesFinite` | Applies 13a to 13e with `typedUnitOk` and `successors_of_view`. | Only `InstancesFinite` requires a typed bound unit. | `InstanceFiniteness.lean` |
 

@@ -223,8 +223,10 @@ open L3 L3.WrittenGraph in
 /-- The instances that the input of a module in a passing unit generates:
 the source ones within the bound of `ExpansionCoversInstances`, and the
 prelude ones within that of `ExpansionBoundsPrelude`. `argumentsFit` is a
-premise here, since `ArgumentKindsAndScope`, which gives a checked program's
-kinds, is open.
+premise here, since no theorem yet derives it from the module checks.
+`ArgumentKindsAndScope`, which is proved, gives the kinds and the const
+parameters of one scope; `argumentsFit` also asks that the records of one
+name agree on their header [MOD-7].
 
 Each number is one module's. An entry's closure, which `InstancesFinite`
 and `AcceptedClosureEnds` are about, also follows the bodies of the modules

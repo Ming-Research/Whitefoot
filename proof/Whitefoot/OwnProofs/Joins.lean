@@ -2643,7 +2643,7 @@ theorem Strand.reached_nil {P : Type} {st : Strand P} (h : st.redirect = []) (p 
   unfold Strand.reached Strand.reach
   split <;> rw [show st.redirect = [] from h] <;> rfl
 
-theorem Machine.emit_origins (m : Machine P) (s : StrandId) (ks : List EvKind) :
+theorem Machine.emit_origins {P : Type} (m : Machine P) (s : StrandId) (ks : List EvKind) :
     (m.emit s ks).origins = m.origins := by
   unfold Machine.emit
   split <;> rfl

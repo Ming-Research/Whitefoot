@@ -53,7 +53,7 @@ section Nodes
 variable {Ty : Type} {g : CarryGraph Ty}
 
 theorem node_mem {v : Nat} {n : GNode Ty} (h : g.nodes[v]? = some n) : n ∈ g.nodes.toList := by
-  refine List.mem_of_getElem? ?_
+  refine List.mem_of_getElem? (i := v) ?_
   rw [Array.getElem?_toList]
   exact h
 

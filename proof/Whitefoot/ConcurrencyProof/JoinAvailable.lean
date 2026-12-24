@@ -1992,7 +1992,7 @@ theorem memberJoinAvailable : MemberJoinAvailable := by
   intro C P Q _ c env J V den T m facts y k st b ids n ready
   exact JoinProtection.inputs facts ready
 
-theorem objectReleaseAt_congr {u v : Machine P} (trace : v.trace = u.trace) (objects : v.objects = u.objects)
+theorem objectReleaseAt_congr {P : Type} {u v : Machine P} (trace : v.trace = u.trace) (objects : v.objects = u.objects)
     (i : Nat) : v.objectReleaseAt i = u.objectReleaseAt i := by
   cases u
   cases v

@@ -806,8 +806,9 @@ theorem layoutReportsExact : LayoutReportsExact :=
       LayoutReports.resolution_law, LayoutReports.candidates_law, LayoutReports.minimum_law⟩
     LayoutReports.issued_law LayoutReports.selected_law
 
-/-- With search (#1563) and reporting proved, `LayoutCyclesBelow` waits
-only for field retention (#1562). -/
+/-- With search (#1563) and reporting proved, `LayoutCyclesBelow` needs only
+field retention, which `layoutFieldsRetained_of` (CycleFields.lean, #1562)
+proves from three proved premises; #1043 applies it to them. -/
 theorem layoutCyclesBelow_of_fields (fields : LayoutFieldsRetained) : LayoutCyclesBelow :=
   layoutCyclesBelow_of_parts fields layoutReportsExact
 
