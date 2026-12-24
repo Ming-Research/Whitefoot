@@ -517,7 +517,7 @@ private theorem source {src : StepSource} (h : Bounded m) (ok : stepAt c env m s
   StepWalk.source (walk c env src.concerns) (hostWalk src.concerns) (Kept.refl h) ok
 
 /-- The host's production adds no key. -/
-private theorem host_members {t : StrandId} (ok : stepAt c env m (.host t) = some n) :
+theorem host_members {t : StrandId} (ok : stepAt c env m (.host t) = some n) :
     n.members = m.members := by
   simp only [stepAt] at ok
   split at ok
@@ -533,7 +533,7 @@ private theorem host_members {t : StrandId} (ok : stepAt c env m (.host t) = som
   · cases ok
 
 /-- The host's termination adds no key. -/
-private theorem terminate_members (ok : stepAt c env m .terminate = some n) :
+theorem terminate_members (ok : stepAt c env m .terminate = some n) :
     n.members = m.members := by
   simp only [stepAt] at ok
   split at ok

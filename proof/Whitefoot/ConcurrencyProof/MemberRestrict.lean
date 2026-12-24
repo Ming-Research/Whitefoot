@@ -682,9 +682,9 @@ private theorem covered (path : PassesThrough c env m u) (cover : CoveredIn V de
     CoveredIn V den u := by
   have here := ((initial c).path path.1).current
   have later := here.path path.2
-  intro i e x y k idx kind ordinary member pre
+  intro i e x y k idx kind ordinary member chosen pre
   obtain ⟨idx', ordinary'⟩ := Progress.access here later idx kind ordinary
-  rcases cover i e x y k idx' kind ordinary' (later.members member) pre with own | ⟨apart, witness⟩
+  rcases cover i e x y k idx' kind ordinary' (later.members member) chosen pre with own | ⟨apart, witness⟩
   · exact .inl own
   · exact .inr ⟨fun z l hz => apart z l (later.members hz), witness⟩
 
