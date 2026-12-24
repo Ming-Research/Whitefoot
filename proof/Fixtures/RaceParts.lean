@@ -187,10 +187,9 @@ def handlePlaces (m : Machine P) (o : ObjId) : List Place :=
     | _ => []
 
 /-- The holders of a handle of `o` (`Machine.heldAt`). -/
-def holders (m : Machine P) (o : ObjId) : List Holder :=
-  ((handlePlaces m o).map Holder.place ++
-    m.strands.flatMap (fun st => [Holder.result st.id, Holder.statement st.id]) ++ [Holder.status]).filter
-      fun h => m.heldAt o h
+def holders (m : Machine P) (o : ObjId) : List HandleHolder :=
+  let ofStrands := m.strands.flatMap fun st => [HandleHolder.result st.id, HandleHolder.statement st.id]
+  ((handlePlaces m o).map HandleHolder.place ++ ofStrands ++ [HandleHolder.status]).filter fun h => m.heldAt o h
 
 /-- Whether the places found are all that the store's values count. -/
 def placesCounted (m : Machine P) (o : ObjId) : Bool :=
@@ -236,7 +235,7 @@ def beforeGuardRead (s : Step P) (o : ObjId) (p : Place) (i : Nat) : Bool :=
     w == o && ps.contains p && (d.where' s.after.trace EvKind.isUse).any (atOrBefore s i)
 
 /-- `SettledFor`. -/
-def settledFor (s : Step P) (i : Nat) : Holder → Bool
+def settledFor (s : Step P) (i : Nat) : HandleHolder → Bool
   | .place p =>
     (match p.root with
     | .binding act _ => beforeAccessOf s Access.writes p i || beforeActivation s act i
@@ -248,7 +247,7 @@ def settledFor (s : Step P) (i : Nat) : Holder → Bool
   | .status => false
 
 /-- `SeenAt`. -/
-def seenAt (s : Step P) (o : ObjId) (i : Nat) : Holder → Bool
+def seenAt (s : Step P) (o : ObjId) (i : Nat) : HandleHolder → Bool
   | .place p =>
     (match p.root with
     | .binding act _ => beforeAccessOf s (fun _ => true) p i || beforeActivation s act i ||

@@ -713,7 +713,7 @@ theorem statesOrdered_of_statementUses (uses : StatementUsesOrdered) : StatesOrd
 /-- What holds a handle of an object: a place, the result of a strand that is
 still to be joined, a strand's unfinished atomic statement on the object, or
 the status the execution ended with. `handlesHeld` counts these. -/
-inductive Holder where
+inductive HandleHolder where
   | place (p : Place)
   | result (s : StrandId)
   | statement (s : StrandId)
@@ -725,7 +725,7 @@ def Machine.liveAt {P : Type} (m : Machine P) (o : ObjId) : Bool :=
   (m.obj? o).any (·.live)
 
 /-- Whether a holder holds a handle of object `o`. -/
-def Machine.heldAt {P : Type} (m : Machine P) (o : ObjId) : Holder → Bool
+def Machine.heldAt {P : Type} (m : Machine P) (o : ObjId) : HandleHolder → Bool
   | .place p => decide (m.store.get? p = some (.owned (.handle o)))
   | .result s => m.joinsLater s &&
       (m.strand? s).any fun st => st.result.any fun h => h.handleList.contains o
@@ -736,7 +736,7 @@ def Machine.heldAt {P : Type} (m : Machine P) (o : ObjId) : Holder → Bool
 where `h` holds one: it writes the place or begins the activation whose
 binding it is; it gives the strand its result; it begins the statement; or it
 ends the execution. -/
-def Machine.puts {P : Type} (m m' : Machine P) (src : StepSource) (o : ObjId) : Holder → Bool
+def Machine.puts {P : Type} (m m' : Machine P) (src : StepSource) (o : ObjId) : HandleHolder → Bool
   | .place p =>
     ((stepEvents m m').any fun e => match e.kind with
       | .access a => a.kind == .write && a.place.covers p
@@ -752,7 +752,7 @@ def Machine.puts {P : Type} (m m' : Machine P) (src : StepSource) (o : ObjId) : 
 from the holder: it writes or consumes the place; it joins the strand whose
 result it is, or whose first activation's binding, which ends at the join; or
 it completes the statement. -/
-def Machine.takes {P : Type} (m m' : Machine P) (src : StepSource) (o : ObjId) : Holder → Bool
+def Machine.takes {P : Type} (m m' : Machine P) (src : StepSource) (o : ObjId) : HandleHolder → Bool
   | .place p =>
     ((stepEvents m m').any fun e => match e.kind with
       | .access a => a.writes && a.place.covers p
@@ -837,7 +837,7 @@ this from the step that wrote it, since two reads do not conflict; a place of
 a frozen value or a word from that object's creation; a result and a statement
 from their strand. The execution's status needs none, since no step follows
 it. -/
-def SettledFor {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (i : Nat) : Holder → Prop
+def SettledFor {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (i : Nat) : HandleHolder → Prop
   | .place p =>
     match p.root with
     | .binding act _ => BeforeAccessOf c env m (·.writes = true) p i ∨ BeforeActivation c env m act i
@@ -851,7 +851,7 @@ def SettledFor {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (i : 
 /-- Event `i`, a use of object `o`, is seen at a holder of a handle of `o`:
 whoever takes the handle from it comes after `i`. Taking conflicts with every
 access, so a step that read the place serves here too. -/
-def SeenAt {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (o : ObjId) (i : Nat) : Holder → Prop
+def SeenAt {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (o : ObjId) (i : Nat) : HandleHolder → Prop
   | .place p =>
     match p.root with
     | .binding act _ => BeforeAccessOf c env m (fun _ => True) p i ∨ BeforeActivation c env m act i ∨
