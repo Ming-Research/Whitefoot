@@ -9,7 +9,7 @@ The parts of the moved cleanup (`Whitefoot/ConcurrencyProof/CleanupMachines.lean
 of machines some of whose owed cleanups are done, so each form runs at every
 machine that cleanups of any strands in any order make of a state that has not
 ended, of every execution of a script with every order open; and the first
-also at every machine one step after such a one. The guards at the end show
+also at every machine one step after such a one, and at altered ones. The guards at the end show
 each form false of a cleanup done wrongly or of a script outside the premises.
 -/
 
@@ -39,8 +39,8 @@ def liveStates (c : Script) (env : Env) : List (Machine Pt) := (openStates c env
 
 /-! ## The conditions on a machine -/
 
-/-- `Machine.Cleanable` decided. -/
-def cleanableB (n : Machine Pt) : Bool :=
+/-- `Machine.Cleanable` decided but for its last two clauses. -/
+def cleanableButTraceB (n : Machine Pt) : Bool :=
   let queues := n.strands.flatMap (·.pending)
   distinctB n && handlesCountedAt n && frozenHoldsNoSharedAt n && cleanupOwnedAt n &&
     n.objects.all (fun (o, _) => !n.unshared o || queues.countP (n.cleans o) ≤ 1) &&
@@ -54,6 +54,16 @@ def cleanableB (n : Machine Pt) : Bool :=
               (strandEvents n.trace st.id).getLast?.map (·.kind) == some (.endOfLife o false)
           | _ => true
         | _ => true
+
+/-- The last two clauses of `Machine.Cleanable` decided. -/
+def traceKeptB (n : Machine Pt) : Bool :=
+  n.record && n.trace.all fun e =>
+    match e.kind with
+    | .endOfLife o _ => (n.obj? o).any (!·.live)
+    | _ => true
+
+/-- `Machine.Cleanable` decided. -/
+def cleanableB (n : Machine Pt) : Bool := cleanableButTraceB n && traceKeptB n
 
 /-- `MachinesSettle` at one machine but for its clause on two, with `clean`
 for one step of a cleanup. -/
@@ -192,7 +202,60 @@ def ownerDiffers (c : Script) (env : Env := takeAll) : Bool :=
 
 #guard [nestedRelease, besideNested].any fun c => ownerDiffers c
 
+/-! ## Machines no execution makes
+
+`MachinesSettle` speaks of every `Machine.Cleanable` machine. So its form runs
+here at machines that come from those of a script by one change of the trace,
+of an object or of a queue, where the condition holds of them. -/
+
+/-- The end of object `o`'s life and the consumption of its root, as strand
+`s`'s events. -/
+def endAndConsume (s : StrandId) (o : ObjId) : List Event :=
+  [{ strand := s, kind := .endOfLife o false, origin := s },
+    { strand := s, kind := .access { kind := .consume, place := ⟨.frozen o, []⟩ }, origin := s }]
+
+/-- `n` with one change. -/
+def altered (n : Machine Pt) : List (Machine Pt) :=
+  let es := n.trace.toList
+  let size := es.length
+  let traces := (List.range (min size 6)).flatMap fun j =>
+    let i := size - 1 - j
+    [es.eraseIdx i, es ++ (es.drop i).take 1, es.take i ++ ((es.drop i).take 2).reverse ++ es.drop (i + 2)]
+  let named := n.strands.flatMap fun st => n.objects.flatMap fun (o, _) =>
+    [endAndConsume st.id o ++ es, (endAndConsume st.id o).reverse ++ es]
+  let objects := n.objects.flatMap fun (o, ob) =>
+    [{ ob with live := !ob.live }, { ob with handles := ob.handles + 1 },
+      { ob with handles := ob.handles - 1 }].map (n.setObj o)
+  let queues := n.strands.flatMap fun st =>
+    let q := st.pending
+    [q.reverse, q.drop 1, q ++ q.take 1].map fun q' => n.setStrand { st with pending := q' }
+  { n with record := false } :: (traces ++ named).map (fun t => { n with trace := t.toArray }) ++ objects ++ queues
+
+/-- `MachinesSettle` at the machines `altered` makes, and between them and
+the ones they come from, at the states of `c` that owe a cleanup. -/
+def alteredSettle (c : Script) : Bool :=
+  let ns := ((liveStates c takeAll).filter fun m => m.strands.any fun st => st.pending.any m.cleanupEntry).flatMap
+    cleanedOf
+  let kept := ns.map fun n => (n, (altered n).filter cleanableB)
+  kept.any (!·.2.isEmpty) && kept.all fun (n, ks) => ks.all (settlesAt Machine.cleanAt) && respectsAmong (n :: ks)
+
+#guard [flatRelease, nestedRelease].all alteredSettle
+
 /-! ## What the forms refuse -/
+
+-- Without the last two clauses of `Machine.Cleanable` its machines do not
+-- settle. Where nothing is recorded, the release owed after an end of life
+-- does not follow one in the trace.
+#guard (liveStates flatRelease takeAll).any fun m => m.strands.any fun st =>
+  let blank := { m with record := false, trace := #[] }
+  cleanableButTraceB blank && !traceKeptB blank && (blank.cleanAt st.id).any (!cleanableButTraceB ·)
+-- Where the trace names the end of a life not ended yet, the drain makes a
+-- cleanup of the consumption after it and not of one before it.
+#guard (liveStates flatRelease takeAll).any fun m => m.strands.any fun st => m.objects.any fun (o, _) =>
+  let after := { m with trace := (endAndConsume st.id o).toArray ++ m.trace }
+  let before := { m with trace := (endAndConsume st.id o).reverse.toArray ++ m.trace }
+  cleanableButTraceB after && cleanableButTraceB before && !traceKeptB after && !traceKeptB before &&
+    alikeButCleanupB after before && !alikeButCleanupB after.drain before.drain
 
 /-- The first owed cleanup of strand `s` taken off its queue and not done. -/
 def leftUndone (n : Machine Pt) (s : StrandId) : Option (Machine Pt) :=

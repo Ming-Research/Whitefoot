@@ -2331,9 +2331,13 @@ induction over the cleanups between a machine and its drained form.
 The machines in between need not be reached (`sharedFirst`), nor need those a
 step makes of them. So the first two parts speak of `Machine.Cleanable`
 machines: distinct, handles counted, `CleanupPremises` holding of the objects,
-and each owed cleanup standing in its queue as the strand's own steps leave
-it. `CleanupsSettle` says that cleanups keep a machine `Cleanable`, end, and
-come to equivalent drained forms from equivalent machines.
+each owed cleanup standing in its queue as the strand's own steps leave it,
+the trace recorded, and no event naming the end of a life that has not ended.
+`CleanupsSettle` says that cleanups keep a machine `Cleanable`, end, and come
+to equivalent drained forms from equivalent machines. It says so of every
+`Cleanable` machine, so the condition has to hold all that cleanups rely on:
+without either of its two facts of the trace, a machine that no execution makes
+is a counterexample (guards of `proof/Fixtures/CleanupMachines.lean`).
 `StepBesideCleanup` says that a step is taken before a cleanup exactly when it
 is taken after it, to machines whose drained forms are equivalent. The machines
 themselves need not be: where the cleanup and the step end the two handles of
@@ -2351,8 +2355,9 @@ frozen or one-word object change only who owes its end of life. Its converse
 is false, as a step may end one of the further handles.
 
 `proof/Fixtures/CleanupMachines.lean` decides the three statements at the
-machines cleaned from a script's states in every order, and the first also one
-step after them.
+machines cleaned from a script's states in every order. It decides the first
+also one step after them, and at the `Cleanable` ones among the machines that
+one change of the trace, an object or a queue makes of them.
 
 **The premises on handles.** `HandleFacts` holds three facts of a machine, and
 `HandlesFaithful` asks them of every execution that takes no more sites, as

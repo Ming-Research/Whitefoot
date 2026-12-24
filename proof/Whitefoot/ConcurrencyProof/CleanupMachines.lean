@@ -83,6 +83,14 @@ structure Machine.Cleanable (n : Machine P) : Prop where
     n.cleanupObject? p = some o ∧ (∀ x ∈ before, n.cleanupEntry x = false) ∧
       (strandEvents n.trace st.id).getLast?.map (·.kind) = some (.endOfLife o false)
   done : ∀ st ∈ n.strands, st.completed = true → st.pending = []
+  /-- `follows` reads what the cleanups record. -/
+  recorded : n.record = true
+  /-- The trace names the end of life of no object that lives. Otherwise the
+  end of that life would make a cleanup of events before it
+  (`Machine.splitCleanup`), of which `Machine.AlikeButCleanup` compares less
+  than of a strand's own. -/
+  lives : ∀ e ∈ n.trace.toList, ∀ (o : ObjId) (given : Bool), e.kind = .endOfLife o given →
+    ∃ ob, n.obj? o = some ob ∧ ob.live = false
 
 /-! ## The statements of the parts -/
 
