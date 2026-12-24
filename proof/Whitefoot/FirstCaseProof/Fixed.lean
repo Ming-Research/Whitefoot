@@ -5,7 +5,7 @@ import Whitefoot.FirstCaseDivision
 
 namespace Kernel
 
-private theorem firstCase_walks (src : Source) : firstCaseParams.Walks src Owned.handles where
+theorem firstCase_walks (src : Source) : firstCaseParams.Walks src Owned.handles where
   create := by
     intro path k w eq
     simp only [firstCaseParams] at eq

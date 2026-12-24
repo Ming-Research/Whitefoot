@@ -216,6 +216,11 @@ pub(crate) const CHARACTER_SUFFIX_FIX: &str = "write a character literal with it
 
 pub(crate) const DECIMAL_INTEGER_FIX: &str = "write an integer literal in decimal with its mandatory type suffix, such as `255_u32` [FORM-5, FORM-7]";
 
+/// A `const` term is a bare decimal [CONST-1], so its digits are what a
+/// writer of a suffixed literal meant. The parser does not know the
+/// parameter's type, and a value outside it is refused there [CONST-1].
+pub(crate) const CONST_ARGUMENT_FIX: &str = "write a const argument's decimal digits without a type suffix, as `4` for `4_u64`, provided the value lies in the range of the parameter's type [CONST-1]";
+
 pub(crate) const REMAINDER_MODE_FIX: &str = "write `%`, `%defined`, or `%checked` for remainder; `%wrap` is not an infix operator [GRAM-1, GRAM-5]";
 
 /// A Rust array type `[T; N]` written where a type stands, or after `&`.

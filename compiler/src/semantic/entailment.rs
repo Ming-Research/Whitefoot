@@ -139,7 +139,8 @@ pub(crate) struct EntailmentCallee {
     /// postcondition.
     pub(crate) range_boundary: bool,
     /// Whether the callee states a range requirement, which the range
-    /// judgment discharges at each call to it [RANGE-3]; a range
+    /// judgment discharges at each call to it [RANGE-3], or a requirement
+    /// only the draft's formation forms, which the new checker does; a range
     /// postcondition is owed at the callee's own exits and supplies facts at
     /// the call.
     pub(crate) range_requirements: bool,
@@ -536,6 +537,10 @@ pub(crate) struct PermissionEvidence {
     /// For each planned separation query, in plan order, the latest statement
     /// before its first whose fact its proof rests on.
     pub(crate) separation_reliance: Vec<Option<Reliance>>,
+    /// For each planned separation query, in plan order, what its proof rests
+    /// on in each block around its pair's whose statement holding the pair
+    /// can overlap others: the latest statement before that one.
+    pub(crate) separation_enclosing: Vec<Vec<Reliance>>,
     /// For each counted loop, by its `for_stmt` node, the first body
     /// obligation or certificate inside that rests on a fact another
     /// iteration establishes.
@@ -555,6 +560,7 @@ impl PermissionEvidence {
         let mut evidence = Self {
             separations: separations.iter().map(|proof| proof.discharged).collect(),
             separation_reliance: vec![None; separations.len()],
+            separation_enclosing: vec![Vec::new(); separations.len()],
             separation_iterations: vec![BTreeMap::new(); separations.len()],
             ..Self::default()
         };

@@ -93,26 +93,3 @@ def judgment (pr : Modules.Params) (l3 : L3Params) (stage : Modules.Stage) : Mod
 
 end ModuleInput
 end Kernel.L3
-
-namespace Kernel
-
--- spec TYPE-2 f143dae5badee8e4
--- spec TYPE-7 f143dae5badee8e4
--- spec SET-1 f143dae5badee8e4
--- spec FN-2 f143dae5badee8e4
--- spec TYPE-5 4b86965c732814da
--- spec CONST-1 4b86965c732814da
--- spec FN-3 4b86965c732814da
--- spec FN-5 4122f013a2e4f148
--- spec TYPE-6 22c69af72deda699
--- spec TYPE-6 9510ed7f0645d39d
-/-- Chapter 6's module judgments, each at its stage of DIAG-4: TYPE-6's
-conditions 1 to 5 in the inventory stage; every failed lookup in the
-resolution stage; every other condition in the semantic stage. Each reads
-the module's own records as written and the interfaces it reaches
-(`ModuleInput.read`), not the view fields typing fills in [MOD-8]. -/
-def chapter6Judgments (pr : Modules.Params) (l3 : L3Params) : List Modules.ModuleJudgment :=
-  [L3.ModuleInput.judgment pr l3 .inventory, L3.ModuleInput.judgment pr l3 .resolution,
-   L3.ModuleInput.judgment pr l3 .semantic]
-
-end Kernel

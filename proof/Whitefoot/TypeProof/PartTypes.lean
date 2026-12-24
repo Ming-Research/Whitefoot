@@ -872,7 +872,7 @@ theorem expanded_type {enc : Encoding} (faithful : EncodingFaithful enc)
   rw [← types]
   exact List.mem_cons_self
 
-private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
+private theorem read_field (ea : ExpandedArguments) (_lr : LookupByRoleOnly)
     {sc : NameScope} {s : Site} {w : TyW} {ys : List Argument}
     (exp : Expands sc none s (referentItems sc none s w) ys) :
     (∀ us ds gs, ownedStepTys inv ((elabTy! sc none w).subst us ds gs) = []) ∨

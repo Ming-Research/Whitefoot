@@ -115,7 +115,7 @@ active specification's meaning:
   probed under contexts written by hand; their 36 cases wait for parts L3
   and L13.
 - The construct rows run on L1's machine with the later parts' facts as
-  parameters (`Params`; the owner's answer executable-construct-rows,
+  parameters (`RowParams`; the owner's answer executable-construct-rows,
   option 1): an operation row's value (L5), a callee's resolution (L13), the
   places an edge releases with each one's walk and a field's path step (L4),
   and a propagated value's outcome (L6, ERR-3). The provisional parameters
@@ -141,9 +141,9 @@ active specification's meaning:
   `releaseParam` (`Interface/Constructs.lean`) builds the release parameter
   from its analysis; what reads a body, its analysis points and the scopes an
   edge leaves off L2's derivation tree is not written, so the cases still run
-  under the provisional parameters. No row forms a range reference yet: a
-  run of elements waits for L4's path step, so only `Fixtures/Rows.lean`'s
-  probe reads through one.
+  under the provisional parameters. A borrow whose place ends in a range
+  forms a range reference (`withRun`): of the elements L4's subscript cell
+  places in the storage, or of another run's own elements [REF-4].
 - An `invariant_stmt` and its proof uses are erased: control passes over
   them (`firstRunnable`).
 - A `set` is an in-place update when its right side calls with the target
@@ -252,7 +252,7 @@ and compares what `RelRead` gives with L7's tree written by hand.
 | `borrow_expr`, `psuffix` referent | the borrow probe |
 | `psuffix` field, `psuffix` payload | part L4, the path step of a field |
 | `psuffix` subscript | the array probe, `a[2_u64]` |
-| `psuffix` subscript with a range tail | part L4, a run of elements |
+| `psuffix` subscript with a range tail | `Fixtures/PartEdges.lean`, runs formed from an array and from another run |
 | `call` of a function | the propagation probe |
 | `call` of an operation row | the in-place update and array probes |
 | `truth_apply` | the in-place update probe, `band(negated, small)` |

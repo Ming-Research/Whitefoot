@@ -53,6 +53,7 @@ variable [Code C P] [DecidableEq Ty]
 def Opened (R : Realized C P Ty) (g : Frame P) : Prop :=
   ∃ fn j b x, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ labelAt b j = some (some x)
 
+omit [Code C P] [DecidableEq Ty] in
 theorem closed_opened {R : Realized C P Ty} {g : Frame P} (closed : StateRuns.Closed R g) : ¬ Opened R g :=
   fun ⟨fn, j, b, x, point, body, label⟩ => closed fn j b x point body label
 
@@ -451,7 +452,7 @@ def heldTracking (H : AtomicStackHolds) (R : Realized C P Ty) : FrameSteps.Track
   At _ t h g rest := NamesHeld R t h g rest
   Wait _ t h g rest := NamesHeld R t h g rest
   Closed := StateRuns.Closed R
-  keep hk k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
+  keep hk _ k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
   keepWait hk k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
   children _ k := k
   childrenWait _ k := k
