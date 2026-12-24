@@ -90,7 +90,11 @@ Run [51581017271](https://github.com/Ming-Research/Whitefoot/actions/runs/515810
 on the commit ccdffc781, 2026-12-24, on GitHub's `ubuntu-24.04`, up to four
 rows at a time. Case 9 under IMM is run
 [51595691402](https://github.com/Ming-Research/Whitefoot/actions/runs/51595691402)
-on 0c712ba21, with the same runtime and clients. Times are in seconds, at
+on 0c712ba21, with the same runtime and clients. The rows of `shared.c` and
+all the planted faults are run
+[51621692376](https://github.com/Ming-Research/Whitefoot/actions/runs/51621692376)
+on 267c0af8e, which changed the objects' claims and nothing `map.c` compiles.
+Times are in seconds, at
 least 1. Every row ends with no error. The counts are the same under both
 models.
 
@@ -125,38 +129,37 @@ models.
 | `map.c` | `CASE=14` | 158 | 49 | 4 | 4 |
 | `shared.c` | `CASE=1, DUE=0` | 20 | 13 | 1 | 1 |
 | `shared.c` | `CASE=1, DUE=2` | 20 | 13 | 1 | 1 |
-| `shared.c` | `CASE=2, DUE=0` | 14 | 10 | 1 | 1 |
-| `shared.c` | `CASE=2, DUE=2` | 14 | 10 | 1 | 1 |
-| `shared.c` | `CASE=3, DUE=0` | 8 | 5 | 1 | 1 |
-| `shared.c` | `CASE=3, DUE=2` | 8 | 5 | 1 | 1 |
-| `shared.c` | `CASE=4, DUE=0` | 50 | 53 | 1 | 5 |
-| `shared.c` | `CASE=4, DUE=2` | 50 | 53 | 1 | 5 |
-| `shared.c` | `CASE=4, DUE=2, AGED` | 50 | 53 | 1 | 5 |
-| `shared.c` | `CASE=5, DUE=0` | 3,978 | 2,973 | 17 | - |
-| `shared.c` | `CASE=5, DUE=2` | 2,988 | 2,285 | 14 | - |
-| `shared.c` | `CASE=6, DUE=0` | 2,184 | 1,834 | 11 | - |
-| `shared.c` | `CASE=6, DUE=2` | 1,410 | 1,140 | 7 | - |
-| `shared.c` | `CASE=7, DUE=0` | 908 | 922 | 5 | - |
-| `shared.c` | `CASE=7, DUE=2` | 464 | 376 | 3 | - |
-| `shared.c` | `CASE=8, DUE=2` | 39,400 | 39,175 | 229 | - |
-| `shared.c` | `CASE=8, DUE=2, AGED` | 33,448 | 31,591 | 203 | - |
-| `shared.c` | `CASE=9, DUE=2` | 111,112 | 66,390 | 579 | - |
-| `shared.c` | `CASE=9, DUE=2, AGED` | 105,160 | 62,070 | 560 | - |
-| `shared.c` | `CASE=10, DUE=0` | 26 | 26 | 1 | 2 |
-| `shared.c` | `CASE=10, DUE=2` | 26 | 26 | 1 | 2 |
-| `shared.c` | `CASE=10, DUE=2, AGED` | 26 | 26 | 1 | 3 |
-| `shared.c` | `CASE=11, DUE=2` | 7,919 | 7,685 | 62 | - |
-| `shared.c` | `CASE=11, DUE=2, AGED` | 6,891 | 6,377 | 55 | - |
-| `shared.c` | `CASE=12, DUE=0` | 347 | 272 | 3 | 31 |
-| `shared.c` | `CASE=12, DUE=2` | 305 | 224 | 3 | 30 |
-| `shared.c` | `CASE=12, DUE=2, AGED` | 305 | 224 | 3 | 30 |
-| `shared.c` | `CASE=13, DUE=2` | 94,678 | 60,912 | 652 | - |
-| `shared.c` | `CASE=13, DUE=2, AGED` | 88,726 | 56,592 | 636 | - |
-| `shared.c` | `CASE=14, DUE=0` | 146 | 116 | 1 | - |
-| `shared.c` | `CASE=15, DUE=0` | 150 | 122 | 1 | - |
+| `shared.c` | `CASE=2, DUE=0` | 15 | 11 | 1 | 1 |
+| `shared.c` | `CASE=2, DUE=2` | 15 | 11 | 1 | 1 |
+| `shared.c` | `CASE=3, DUE=0` | 10 | 7 | 1 | 1 |
+| `shared.c` | `CASE=3, DUE=2` | 10 | 7 | 1 | 1 |
+| `shared.c` | `CASE=4, DUE=0` | 50 | 53 | 1 | 4 |
+| `shared.c` | `CASE=4, DUE=2` | 50 | 53 | 1 | 4 |
+| `shared.c` | `CASE=4, DUE=2, AGED` | 50 | 53 | 1 | 3 |
+| `shared.c` | `CASE=5, DUE=0` | 3,978 | 2,973 | 12 | - |
+| `shared.c` | `CASE=5, DUE=2` | 2,988 | 2,285 | 9 | - |
+| `shared.c` | `CASE=6, DUE=0` | 2,934 | 2,568 | 10 | - |
+| `shared.c` | `CASE=6, DUE=2` | 1,890 | 1,444 | 6 | - |
+| `shared.c` | `CASE=7, DUE=0` | 1,794 | 1,855 | 6 | - |
+| `shared.c` | `CASE=7, DUE=2` | 1,080 | 823 | 4 | - |
+| `shared.c` | `CASE=8, DUE=2` | 39,400 | 39,175 | 259 | - |
+| `shared.c` | `CASE=8, DUE=2, AGED` | 33,448 | 31,591 | 230 | - |
+| `shared.c` | `CASE=9, DUE=2` | 111,112 | 66,390 | 575 | - |
+| `shared.c` | `CASE=9, DUE=2, AGED` | 105,160 | 62,070 | 555 | - |
+| `shared.c` | `CASE=10, DUE=0` | 30 | 31 | 1 | 1 |
+| `shared.c` | `CASE=10, DUE=2` | 30 | 31 | 1 | 2 |
+| `shared.c` | `CASE=10, DUE=2, AGED` | 30 | 31 | 1 | 3 |
+| `shared.c` | `CASE=11, DUE=2` | 14,519 | 14,407 | 124 | - |
+| `shared.c` | `CASE=11, DUE=2, AGED` | 13,087 | 12,583 | 114 | - |
+| `shared.c` | `CASE=12, DUE=0` | 433 | 347 | 2 | 24 |
+| `shared.c` | `CASE=12, DUE=2` | 415 | 311 | 2 | 25 |
+| `shared.c` | `CASE=12, DUE=2, AGED` | 415 | 311 | 2 | 24 |
+| `shared.c` | `CASE=13, DUE=2` | 94,678 | 60,912 | 485 | - |
+| `shared.c` | `CASE=13, DUE=2, AGED` | 88,726 | 56,592 | 467 | - |
+| `shared.c` | `CASE=14, DUE=0` | 454 | 336 | 2 | - |
+| `shared.c` | `CASE=15, DUE=0` | 558 | 460 | 2 | - |
 
-A dash marks a row that is not run. The planted faults, in the same run under
-RC11:
+A dash marks a row that is not run. The planted faults, under RC11:
 
 | Fault | Client | What GenMC reports |
 |---|---|---|
@@ -175,6 +178,7 @@ RC11:
 | A shared object's lock is released with a relaxed store | shared 1 | a race |
 | A wake that comes before the park is dropped | shared 1 | a wait without end |
 | A take queues its claim without looking whether the object has come free | shared 3 | a wait without end |
+| A claimant parks although an unlock granted it before it did | shared 3 | a wait without end |
 | An unlock grants a run of claims without looking whether each only reads | shared 14 | a race |
 | An unlock does not look for the reservation's owner in the queue | shared 12, `AGED` | a wait without end |
 

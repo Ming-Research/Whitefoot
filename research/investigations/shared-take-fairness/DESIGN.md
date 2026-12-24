@@ -767,10 +767,12 @@ and exits 1 with a message that names the first broken one. Its cases:
 Handoff counters and the reservation are primed in the cases before
 `contended`;
 `shared_object_test.c` keeps real parked-wake and notification coverage.
-Workflow run 51581017452, on ccdffc781, broke the rules one at a time in
-`bridge.c`: with the newest claim first, with no turn for claims after a
-handoff (`order`), and with newcomers that pass a waiting claim (`contended`),
-the witness exits 1 each time, and unchanged it passes.
+Workflow run 51621692342, on 267c0af8e, broke the rules one at a time in
+`bridge.c`: with the claim queued only after the spin, with a running claimant
+made ready (`place`), with the newest claim first, and with no turn for claims
+after a handoff (`order`), the witness exits 1 each time, and unchanged it
+passes. Run 51581017452, on ccdffc781, did the same for newcomers that pass a
+waiting claim (`contended`).
 
 The rest of this section is the evidence of the claims as first built, when a
 claimant kept its thread and could borrow a handed hold. The gate then also
