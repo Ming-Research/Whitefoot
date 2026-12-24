@@ -99,7 +99,9 @@ theorem restEnd {ps : List Pending} (ok : endHandle u s o none = .ok (n, ps)) (o
   split at ok
   · cases ok
   have kept : Rest u ((u.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit s
-      [.handleEnd o]) := ((Rest.refl u).setObj found kind rfl).emit _
+      [.handleEnd o]) := by
+    refine Rest.emit (Rest.setObj (.refl u) found kind ?_) _
+    rfl
   split at ok
   · cases ok
     refine ⟨kept, fun q mem => ?_⟩
@@ -194,7 +196,8 @@ theorem cleanupRest (owned : CleanupOwned u) (frozen : FrozenHoldsNoShared u) (l
         simp only [endOfLife, found, alive, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at done
         split at done <;> try contradiction
         cases done
-      · exact ((Rest.refl u).setObj found other rfl).emit _
+      · refine Rest.emit (Rest.setObj (.refl u) found other ?_) _
+        rfl
       · intro q mem
         obtain rfl := List.mem_singleton.mp mem
         cases k : ob.kind with
@@ -227,7 +230,7 @@ theorem cleanupRest (owned : CleanupOwned u) (frozen : FrozenHoldsNoShared u) (l
         dsimp only at done
         have put' : Rest u (({ u with store } : Machine P).emit x.id
             [.access { kind := .consume, place := ⟨ob.kind.root o', []⟩ }]) := by
-          refine Rest.emit ⟨fun _ => rfl, fun _ _ _ => Iff.rfl, fun r nf nw => ?_⟩ _
+          refine Rest.emit (u := u) (m := ({ u with store } : Machine P)) ⟨fun _ => rfl, fun _ _ _ => Iff.rfl, fun r nf nw => ?_⟩ _
           refine ReplayKeep.put_root_other put fun e => ?_
           obtain ⟨i, h | h⟩ := root
           · exact nf i (e.trans h)

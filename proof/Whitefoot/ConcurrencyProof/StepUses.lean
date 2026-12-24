@@ -349,7 +349,7 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
         (.inr (.inr (.inr (.inr ⟨_, .inr rfl⟩)))) done) _
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
       rcases hk with rfl | rfl
-      · exact idle _ (idle_consume hd.2)
+      · exact idle _ ⟨idle_consume hd.2, by rintro _ ⟨⟩ o root; exact admitted_state hd.2 root⟩
       · exact .inr (.inr (.inr (.inr ⟨_, .inl rfl⟩)))
     · cases ok
   | scopeExit ends rel next =>
@@ -702,7 +702,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
     rename_i made
     cases raw
     obtain ⟨⟨v, first, more⟩, there⟩ := creation rec' made
-    refine (lists.trans first).after ((more.counts _ _).set _) ?_ fun _ _ _ hk => At.idle hk
+    refine (lists.trans first).after ((more.counts _ _).set _) ?_ fun _ _ _ hk => At.idle (c := c) hk
     have absent : m.obj? (f.origin, (u.counts f.origin).creations) = none := by
       rw [counts]
       exact fresh _
@@ -741,7 +741,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
       fun a ha => List.mem_append_left _ (row_seen ha)
     refine ⟨?_, .inr (.inl clean)⟩
     rcases hk with hk | ⟨o, dest, next, rfl, rfl⟩ | ⟨o, h, next, rfl, rfl⟩ | ⟨o, held, rfl⟩ | ⟨o, rfl | rfl⟩
-    · exact (At.idle hk).src
+    · exact (At.idle (c := c) hk).src
     · refine .share ran (HeldLive.counted_of_handles (handles o) ?_) seen
       simp only [applyControl] at raw
       split at raw <;> try contradiction
@@ -785,7 +785,7 @@ theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : Lis
     refine pathOfAdds (adds.set _) fun before k all hk => ⟨?_, .inr (.inl (clean_of ?_ all))⟩
     · rcases hk with rfl | hk | ⟨o, rfl⟩
       · exact .release owes
-      · exact (At.idle hk).src
+      · exact (At.idle (c := c) hk).src
       · exact .handleEnd o
     · rintro k (rfl | hk | ⟨o, rfl⟩) y
       · exact fun e => nomatch e
