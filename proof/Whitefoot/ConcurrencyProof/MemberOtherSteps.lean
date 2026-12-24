@@ -630,7 +630,7 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     | release p w => exact Or.inr (admitted p w hq)
     | endOfLife o r => exact absurd hq (owes o r)
     | drop act => trivial
-  emit := fun h _ => h.emit _ _
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.same rfl rfl
   drop := fun h _ => h.same rfl rfl
   write := fun h ok => h.calm (calm_write ok)

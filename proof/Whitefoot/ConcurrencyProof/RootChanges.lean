@@ -504,7 +504,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId)
     (made : ∀ f k w v dest next, FromRow c f (.create k w v dest next) → Made k w v) :
     ControlWalk c env s (Follow (P := P) Made o) where
   set := fun h _ _ quiet _ adm _ _ => h.keep (.queued (fair_admitted quiet adm))
-  emit := fun h _ => h.keep (.emit _ _ _)
+  emit := fun h _ _ => h.keep (.emit _ _ _)
   ended := fun h => h.keep (.of (fun _ _ => rfl) rfl rfl (Nat.le_refl _) fun _ g => .inl g)
   drop := fun h _ => h.keep (.of (fun _ t => ObjectPlaces.dropRoot (.inl t) _ _) rfl rfl (Nat.le_refl _)
     fun _ g => .inl g)

@@ -121,6 +121,7 @@ import Whitefoot.StateCall
 import Whitefoot.StateCode
 import Whitefoot.StateSource
 import Whitefoot.StateSourceEdges
+import Whitefoot.StateSummaries
 import Whitefoot.StateSourceCode
 import Whitefoot.StateStatements
 import Whitefoot.StateProof.Basics
@@ -276,6 +277,7 @@ import Whitefoot.ConcurrencyProof.Guards
 import Whitefoot.ConcurrencyProof.Holding
 import Whitefoot.ConcurrencyProof.Separation
 import Whitefoot.ConcurrencyProof.StrandOrder
+import Whitefoot.ConcurrencyProof.StrandTrace
 import Whitefoot.ConcurrencyProof.StateOrder
 import Whitefoot.ConcurrencyProof.HandleOrder
 import Whitefoot.ConcurrencyProof.RaceFree
@@ -290,6 +292,8 @@ import Whitefoot.ConcurrencyProof.SerialOthers
 import Whitefoot.ConcurrencyProof.SerialBack
 import Whitefoot.ConcurrencyProof.Serial
 import Whitefoot.ConcurrencyProof.CleanupSteps
+import Whitefoot.ConcurrencyProof.CleanupMachines
+import Whitefoot.ConcurrencyProof.MemberSteps
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberHandles
@@ -573,6 +577,7 @@ import Whitefoot.OwnProofs.OwedRelease
 import Whitefoot.OwnProofs.OwedObject
 import Whitefoot.OwnProofs.OwedRetire
 import Whitefoot.OwnProofs.Calls
+import Whitefoot.OwnProofs.StaticAccesses
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallAccess
 import Whitefoot.OwnProofs.CallFill

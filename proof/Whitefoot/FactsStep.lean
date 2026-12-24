@@ -63,7 +63,7 @@ variable {σ : StateSetting}
 /-- The witness an arrival `a` into machine `m` leaves its activation, with
 the problem of its edge: where its point has a state and its activation a
 witness, the one edge of the code from the activation's last point to this
-one sets it (`Wit.withRuns`, `witnessOver`), no edge or more than one being a
+one sets it (`Wit.after`), no edge or more than one being a
 problem; where either is missing, the witness begins again. `records` are the
 records after the step into `m`. -/
 def witAt (F : FactsSpec σ) (records : ArrivalState SourcePt) (m : Machine SourcePt) (wits : List (ActId × Wit)) (a : StepArrival SourcePt) :
@@ -73,8 +73,7 @@ def witAt (F : FactsSpec σ) (records : ArrivalState SourcePt) (m : Machine Sour
     match F.sym.arrive w.last a.frame.point with
     | [x] =>
       let read := arrivalRead σ F.hist F.referent (some records) a.strand a.frame m
-      let value := witnessValuation F.src read a.frame.act a.frame.point
-      ({ witnessOver (stateAt F.sym F.derives) st (w.withRuns (stateAt F.sym F.derives) value m.store x) x
+      ({ w.after (stateAt F.sym F.derives) st x read (witnessValuation F.src read a.frame.act a.frame.point)
             (rootHeldBy F.referent read.entry m.store a.frame.act) with
           last := a.frame.point }, [])
     | [] =>
