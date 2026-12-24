@@ -26,10 +26,6 @@ call3-pos-range-write-beside-element-keeps-its-measure.wf		main	pair: active ref
 call3-pos-range-write-beside-element-keeps-its-measure.wf		main	run of 2: new, in none of the other's	32	active: UnclassifiedForm a for loop
 call5-pos-view-write-measure-transport-1.wf		fill	pair: active refused, new granted	8-11	active: UnclassifiedForm a match statement
 call5-pos-view-write-measure-transport-1.wf		fill	run of 2: new, in none of the other's	8	active: UnclassifiedForm a match statement
-cancel-drop-run-shared-generation.wf		main	pair: active refused, new granted	23-26	active: WaitingCall
-cancel-drop-run-shared-generation.wf		main	pair: active refused, new granted	38-41	active: WaitingCall
-cancel-drop-run-shared-generation.wf		main	run of 2: new, in none of the other's	23	active: WaitingCall
-cancel-drop-run-shared-generation.wf		main	run of 2: new, in none of the other's	38	active: WaitingCall
 continue-neg-atomic-exit.wf		main	loop: active no verdict, new refused	11	active-rejects-the-program
 continue-neg-counted-next-image.wf		main	loop: active no verdict, new refused	4	active-rejects-the-program
 continue-neg-range-edge.wf		main	loop: active no verdict, new granted	4	active-rejects-the-program
@@ -41,8 +37,6 @@ continue-pos-counted-update.wf		main	loop: active refused, new granted	5	active:
 continue-pos-counted-update.wf		main	pair: active refused, new granted	12-16	active: UnclassifiedForm a for loop
 continue-pos-counted-update.wf		main	pair: active refused, new granted	5-12	active: UnclassifiedForm a for loop
 continue-pos-counted-update.wf		main	run of 3: new, in none of the other's	5	active: UnclassifiedForm a for loop
-eff1-pos-entries-indexed-payload-row.wf		main	pair: active refused, new granted	21-25	active: WaitingCall
-eff1-pos-entries-indexed-payload-row.wf		main	run of 2: new, in none of the other's	21	active: WaitingCall
 eff1-pos-index-parameter-written-after-last-access.wf		main	pair: active refused, new granted	17-18	active: RestsOnFirst
 eff1-pos-index-parameter-written-after-last-access.wf		main	pair: active refused, new granted	19-20	active: Footprint
 eff1-pos-index-parameter-written-after-last-access.wf		main	run of 2: active, from inside one of the other's that begins earlier	18	other-run-begins-earlier
@@ -421,14 +415,8 @@ own6-pos-statement-children-use-a-longer-local-region.wf		acquire_twice	pair: ac
 own6-pos-statement-children-use-a-longer-local-region.wf		acquire_twice	run of 2: new, in none of the other's	55	active: UnresolvedFootprint
 own7-pos-ranges-meeting-at-a-measure-separate.wf		stamp_two_ranges	pair: active refused, new granted	5-8	active: UnclassifiedForm a match statement
 own7-pos-ranges-meeting-at-a-measure-separate.wf		stamp_two_ranges	run of 2: new, in none of the other's	5	active: UnclassifiedForm a match statement
-par1-pos-entries-used-beside-a-write-of-another-key-set.wf		main	pair: active refused, new granted	44-45	active: WaitingCall
-par1-pos-entries-used-beside-a-write-of-another-key-set.wf		main	pair: active refused, new granted	45-48	active: WaitingCall
-par1-pos-entries-used-beside-a-write-of-another-key-set.wf		main	run of 4: new, in none of the other's	44	active: WaitingCall
 par1-pos-entries-used-beside-a-write-of-another-key-set.wf		weigh	pair: active refused, new granted	10-11	active: UnclassifiedForm a match statement
 par1-pos-entries-used-beside-a-write-of-another-key-set.wf		weigh	run of 2: new, in none of the other's	10	active: UnclassifiedForm a match statement
-par1-pos-entries-used-beside-a-write-of-their-key-set.wf		main	pair: active refused, new granted	44-45	active: WaitingCall
-par1-pos-entries-used-beside-a-write-of-their-key-set.wf		main	pair: active refused, new granted	45-48	active: WaitingCall
-par1-pos-entries-used-beside-a-write-of-their-key-set.wf		main	run of 3: new, in none of the other's	44	active: WaitingCall
 par1-pos-entries-used-beside-a-write-of-their-key-set.wf		weigh	pair: active refused, new granted	10-11	active: UnclassifiedForm a match statement
 par1-pos-entries-used-beside-a-write-of-their-key-set.wf		weigh	run of 2: new, in none of the other's	10	active: UnclassifiedForm a match statement
 par1-pos-outer-certificate-rests-on-an-earlier-calls-ensures.wf		spread	pair: active granted, new refused	34-35	later-local-invariant
@@ -581,9 +569,6 @@ range2-pos-match-deref-scalar-read.wf		forward	pair: active refused, new granted
 range2-pos-match-deref-scalar-read.wf		forward	run of 2: new, in none of the other's	15	active: UnclassifiedForm a match statement
 range2-pos-match-deref-struct-read.wf		forward	pair: active refused, new granted	19-29	active: UnclassifiedForm a match statement
 range2-pos-match-deref-struct-read.wf		forward	run of 2: new, in none of the other's	19	active: UnclassifiedForm a match statement
-range2-pos-unexposed-binding-survives-atomic.wf		caller	pair: active refused, new granted	12-13	active: WaitingCall
-range2-pos-unexposed-binding-survives-atomic.wf		caller	pair: active refused, new granted	13-16	active: WaitingCall
-range2-pos-unexposed-binding-survives-atomic.wf		caller	run of 2: new, in none of the other's	12	active: WaitingCall
 range3-neg-backedge-unproved.wf		reversed	loop: active no verdict, new granted	29	active-rejects-the-program
 range3-neg-backedge-unproved.wf		scatter	loop: active no verdict, new granted	7	active-rejects-the-program
 range3-neg-call-without-fact.wf		scatter	loop: active no verdict, new granted	7	active-rejects-the-program
@@ -747,18 +732,8 @@ set1-pos-index-is-read-after-the-rhs-writes-it.wf		main	pair: active refused, ne
 set1-pos-index-is-read-after-the-rhs-writes-it.wf		main	run of 2: new, in none of the other's	22	active: Footprint
 set1-pos-local-and-field-copy.wf		update	pair: active refused, new granted	33-34	active: UnclassifiedForm a value match or value if
 set1-pos-local-and-field-copy.wf		update	run of 3: new, in none of the other's	32	active: UnclassifiedForm a value match or value if
-share-pos-handle-in-aggregates.wf		main	pair: active refused, new granted	13-16	active: WaitingCall
-share-pos-handle-in-aggregates.wf		main	run of 2: new, in none of the other's	13	active: WaitingCall
-share-pos-indexed-handle-places-proved-apart.wf		main	pair: active refused, new granted	24-29	active: WaitingCall
 share-pos-indexed-handle-places-proved-apart.wf		main	pair: active refused, new granted	25-26	active: Footprint
-share-pos-indexed-handle-places-proved-apart.wf		main	run of 2: new, in none of the other's	24	active: WaitingCall
 share-pos-indexed-handle-places-proved-apart.wf		main	run of 2: new, in none of the other's	25	active: Footprint
-share-pos-key-set-insert-index.wf		main	pair: active refused, new granted	10-14	active: WaitingCall
-share-pos-key-set-insert-index.wf		main	pair: active refused, new granted	15-16	active: WaitingCall
-share-pos-key-set-insert-index.wf		main	run of 3: new, in none of the other's	10	active: WaitingCall
-share-pos-key-set-insertion-order.wf		main	pair: active refused, new granted	22-26	active: WaitingCall
-share-pos-key-set-insertion-order.wf		main	pair: active refused, new granted	27-28	active: WaitingCall
-share-pos-key-set-insertion-order.wf		main	run of 3: new, in none of the other's	22	active: WaitingCall
 share-pos-key-set-read-key.wf		main	pair: active refused, new granted	20-23	active: UnclassifiedForm a match statement
 share-pos-key-set-read-key.wf		main	pair: active refused, new granted	26-29	active: UnclassifiedForm a match statement
 share-pos-key-set-read-key.wf		main	pair: active refused, new granted	34-37	active: UnclassifiedForm a match statement
@@ -770,14 +745,8 @@ share-pos-key-set-read-key.wf		main	run of 2: new, in none of the other's	20	act
 share-pos-key-set-read-key.wf		main	run of 2: new, in none of the other's	26	active: UnclassifiedForm a match statement
 share-pos-key-set-read-key.wf		main	run of 2: new, in none of the other's	51	active: UnclassifiedForm a match statement
 share-pos-key-set-read-key.wf		main	run of 5: new, in none of the other's	34	active: UnclassifiedForm a match statement
-share-pos-map-as-the-state.wf		main	pair: active refused, new granted	6-10	active: WaitingCall
 share-pos-map-as-the-state.wf		main	pair: active refused, new granted	7-8	active: Footprint
-share-pos-map-as-the-state.wf		main	run of 2: new, in none of the other's	6	active: WaitingCall
 share-pos-map-as-the-state.wf		main	run of 2: new, in none of the other's	7	active: Footprint
-share-pos-map-clear-wakes-a-guard.wf		clear_beside	pair: active refused, new granted	19-20	active: WaitingCall
-share-pos-map-clear-wakes-a-guard.wf		clear_beside	run of 2: new, in none of the other's	19	active: WaitingCall
-share-pos-map-clear.wf		main	pair: active refused, new granted	14-15	active: WaitingCall
-share-pos-map-clear.wf		main	pair: active refused, new granted	15-21	active: WaitingCall
 share-pos-map-clear.wf		main	pair: active refused, new granted	30-38	active: UnclassifiedForm a match statement
 share-pos-map-clear.wf		main	pair: active refused, new granted	32-33	active: UnresolvedFootprint
 share-pos-map-clear.wf		main	pair: active refused, new granted	39-47	active: UnclassifiedForm a match statement
@@ -790,95 +759,41 @@ share-pos-map-clear.wf		main	run of 2: new, in none of the other's	39	active: Un
 share-pos-map-clear.wf		main	run of 2: new, in none of the other's	41	active: UnresolvedFootprint
 share-pos-map-clear.wf		main	run of 2: new, in none of the other's	88	active: UnclassifiedForm a match statement
 share-pos-map-clear.wf		main	run of 3: new, in none of the other's	57	active: UnclassifiedForm a match statement
-share-pos-map-clear.wf		main	run of 4: new, in none of the other's	15	active: WaitingCall
-share-pos-map-count-after-writes.wf		main	pair: active refused, new granted	13-20	active: WaitingCall
-share-pos-map-count-after-writes.wf		main	pair: active refused, new granted	7-8	active: WaitingCall
-share-pos-map-count-after-writes.wf		main	pair: active refused, new granted	8-11	active: WaitingCall
-share-pos-map-count-after-writes.wf		main	run of 2: new, in none of the other's	13	active: WaitingCall
-share-pos-map-count-after-writes.wf		main	run of 3: new, in none of the other's	8	active: WaitingCall
-share-pos-map-entries-start-none.wf		main	pair: active refused, new granted	19-22	active: WaitingCall
-share-pos-map-entries-start-none.wf		main	pair: active refused, new granted	23-26	active: WaitingCall
-share-pos-map-entries-start-none.wf		main	pair: active refused, new granted	8-19	active: WaitingCall
-share-pos-map-entries-start-none.wf		main	run of 2: new, in none of the other's	23	active: WaitingCall
-share-pos-map-entries-start-none.wf		main	run of 3: new, in none of the other's	8	active: WaitingCall
 share-pos-map-entry-beside-an-object.wf		bump	pair: active refused, new granted	7-16	active: UnclassifiedForm a match statement
 share-pos-map-entry-beside-an-object.wf		bump	run of 2: new, in none of the other's	7	active: UnclassifiedForm a match statement
 share-pos-map-entry-beside-an-object.wf		main	pair: active refused, new granted	39-46	active: UnclassifiedForm a match statement
 share-pos-map-entry-beside-an-object.wf		main	run of 2: new, in none of the other's	39	active: UnclassifiedForm a match statement
-share-pos-map-entry-through-a-copy.wf		main	pair: active refused, new granted	6-10	active: WaitingCall
-share-pos-map-entry-through-a-copy.wf		main	run of 2: new, in none of the other's	6	active: WaitingCall
-share-pos-map-handle-in-an-entry.wf		main	pair: active refused, new granted	69-70	active: WaitingCall
 share-pos-map-handle-in-an-entry.wf		read	loop: active refused, new granted	44	active: AccumulatorRead
 share-pos-map-handle-in-an-entry.wf		read	pair: active refused, new granted	22-30	active: UnclassifiedForm a match statement
 share-pos-map-handle-in-an-entry.wf		read	pair: active refused, new granted	31-39	active: UnclassifiedForm a match statement
 share-pos-map-handle-in-an-entry.wf		read	run of 2: new, in none of the other's	22	active: UnclassifiedForm a match statement
 share-pos-map-handle-in-an-entry.wf		read	run of 2: new, in none of the other's	31	active: UnclassifiedForm a match statement
-share-pos-map-key-set-counts.wf		main	pair: active refused, new granted	24-27	active: WaitingCall
-share-pos-map-key-set-counts.wf		main	run of 2: new, in none of the other's	24	active: WaitingCall
-share-pos-map-key-set-entries.wf		main	pair: active refused, new granted	22-28	active: WaitingCall
-share-pos-map-key-set-entries.wf		main	pair: active refused, new granted	31-32	active: WaitingCall
-share-pos-map-key-set-entries.wf		main	pair: active refused, new granted	32-41	active: WaitingCall
 share-pos-map-key-set-entries.wf		main	pair: active refused, new granted	60-61	active: UnclassifiedForm a for loop
-share-pos-map-key-set-entries.wf		main	run of 2: new, in none of the other's	32	active: WaitingCall
-share-pos-map-key-set-entries.wf		main	run of 5: new, in none of the other's	22	active: WaitingCall
-share-pos-map-key-written-in-the-block.wf		main	pair: active refused, new granted	5-9	active: WaitingCall
-share-pos-map-key-written-in-the-block.wf		main	run of 2: new, in none of the other's	5	active: WaitingCall
-share-pos-map-release-reserve.wf		main	pair: active refused, new granted	19-20	active: WaitingCall
-share-pos-map-release-reserve.wf		main	pair: active refused, new granted	20-26	active: WaitingCall
-share-pos-map-release-reserve.wf		main	pair: active refused, new granted	32-45	active: WaitingCall
 share-pos-map-release-reserve.wf		main	pair: active refused, new granted	35-42	active: UnclassifiedForm a match statement
-share-pos-map-release-reserve.wf		main	pair: active refused, new granted	46-49	active: WaitingCall
-share-pos-map-release-reserve.wf		main	run of 2: new, in none of the other's	20	active: WaitingCall
-share-pos-map-release-reserve.wf		main	run of 2: new, in none of the other's	32	active: WaitingCall
 share-pos-map-release-reserve.wf		main	run of 2: new, in none of the other's	35	active: UnclassifiedForm a match statement
-share-pos-map-release-reserve.wf		main	run of 2: new, in none of the other's	46	active: WaitingCall
-share-pos-map-scan-across-statements.wf		main	pair: active refused, new granted	30-31	active: WaitingCall
-share-pos-map-scan-across-statements.wf		main	pair: active refused, new granted	31-38	active: WaitingCall
-share-pos-map-scan-across-statements.wf		main	pair: active refused, new granted	52-64	active: UnclassifiedForm a for loop
 share-pos-map-scan-across-statements.wf		main	pair: active refused, new granted	55-58	active: UnclassifiedForm a match statement
-share-pos-map-scan-across-statements.wf		main	pair: active refused, new granted	64-72	active: WaitingCall
-share-pos-map-scan-across-statements.wf		main	pair: active refused, new granted	72-79	active: WaitingCall
 share-pos-map-scan-across-statements.wf		main	run of 2: new, in none of the other's	55	active: UnclassifiedForm a match statement
-share-pos-map-scan-across-statements.wf		main	run of 4: new, in none of the other's	52	active: UnclassifiedForm a for loop
-share-pos-map-scan-across-statements.wf		main	run of 6: new, in none of the other's	29	active: WaitingCall
-share-pos-map-scan-beside-other-contexts.wf		churn	pair: active refused, new granted	30-35	active: WaitingCall
-share-pos-map-scan-beside-other-contexts.wf		churn	run of 2: new, in none of the other's	30	active: WaitingCall
-share-pos-map-scan-beside-other-contexts.wf		main	pair: active refused, new granted	91-92	active: WaitingCall
-share-pos-map-scan-beside-other-contexts.wf		main	run of 2: new, in none of the other's	91	active: WaitingCall
 share-pos-map-scan-beside-other-contexts.wf		scan	pair: active refused, new granted	64-67	active: UnclassifiedForm a match statement
 share-pos-map-scan-beside-other-contexts.wf		scan	run of 2: new, in none of the other's	64	active: UnclassifiedForm a match statement
 share-pos-map-scan-every-key-once.wf		main	pair: active refused, new granted	37-40	active: UnclassifiedForm a for loop
 share-pos-map-scan-every-key-once.wf		main	pair: active refused, new granted	53-56	active: UnclassifiedForm a match statement
 share-pos-map-scan-every-key-once.wf		main	run of 2: new, in none of the other's	53	active: UnclassifiedForm a match statement
 share-pos-map-scan-every-key-once.wf		main	run of 3: new, in none of the other's	37	active: UnclassifiedForm a for loop
-share-pos-map-scan-into-a-used-set.wf		main	pair: active refused, new granted	49-50	active: WaitingCall
-share-pos-map-scan-into-a-used-set.wf		main	pair: active refused, new granted	50-57	active: WaitingCall
 share-pos-map-scan-into-a-used-set.wf		main	pair: active refused, new granted	67-70	active: UnclassifiedForm a match statement
 share-pos-map-scan-into-a-used-set.wf		main	pair: active refused, new granted	71-74	active: UnclassifiedForm a match statement
 share-pos-map-scan-into-a-used-set.wf		main	run of 2: new, in none of the other's	67	active: UnclassifiedForm a match statement
 share-pos-map-scan-into-a-used-set.wf		main	run of 2: new, in none of the other's	71	active: UnclassifiedForm a match statement
-share-pos-map-scan-into-a-used-set.wf		main	run of 4: new, in none of the other's	48	active: WaitingCall
 share-pos-map-scan-order-across-maps.wf		main	loop: active refused, new granted	86	active: NotAReduction
 share-pos-map-scan-order-across-maps.wf		main	pair: active refused, new granted	111-114	active: UnclassifiedForm a match statement
-share-pos-map-scan-order-across-maps.wf		main	pair: active refused, new granted	31-32	active: WaitingCall
-share-pos-map-scan-order-across-maps.wf		main	pair: active refused, new granted	32-39	active: WaitingCall
-share-pos-map-scan-order-across-maps.wf		main	pair: active refused, new granted	39-58	active: WaitingCall
-share-pos-map-scan-order-across-maps.wf		main	pair: active refused, new granted	60-70	active: WaitingCall
-share-pos-map-scan-order-across-maps.wf		main	pair: active refused, new granted	71-80	active: WaitingCall
 share-pos-map-scan-order-across-maps.wf		main	pair: active refused, new granted	86-100	active: UnclassifiedForm a for loop
 share-pos-map-scan-order-across-maps.wf		main	pair: active refused, new granted	89-90	active: UnclassifiedForm a match statement
 share-pos-map-scan-order-across-maps.wf		main	pair: active refused, new granted	93-96	active: UnclassifiedForm a match statement
 share-pos-map-scan-order-across-maps.wf		main	run of 2: new, in none of the other's	111	active: UnclassifiedForm a match statement
-share-pos-map-scan-order-across-maps.wf		main	run of 2: new, in none of the other's	60	active: WaitingCall
-share-pos-map-scan-order-across-maps.wf		main	run of 2: new, in none of the other's	71	active: WaitingCall
 share-pos-map-scan-order-across-maps.wf		main	run of 2: new, in none of the other's	89	active: UnclassifiedForm a match statement
 share-pos-map-scan-order-across-maps.wf		main	run of 2: new, in none of the other's	93	active: UnclassifiedForm a match statement
 share-pos-map-scan-order-across-maps.wf		main	run of 3: new, in none of the other's	86	active: UnclassifiedForm a for loop
-share-pos-map-scan-order-across-maps.wf		main	run of 7: new, in none of the other's	29	active: WaitingCall
-share-pos-map-scan-short-and-prefix-keys.wf		main	pair: active refused, new granted	12-20	active: WaitingCall
 share-pos-map-scan-short-and-prefix-keys.wf		main	pair: active refused, new granted	30-33	active: UnclassifiedForm a match statement
 share-pos-map-scan-short-and-prefix-keys.wf		main	pair: active refused, new granted	39-42	active: UnclassifiedForm a match statement
-share-pos-map-scan-short-and-prefix-keys.wf		main	run of 2: new, in none of the other's	12	active: WaitingCall
 share-pos-map-scan-short-and-prefix-keys.wf		main	run of 2: new, in none of the other's	30	active: UnclassifiedForm a match statement
 share-pos-map-scan-short-and-prefix-keys.wf		main	run of 2: new, in none of the other's	39	active: UnclassifiedForm a match statement
 share-pos-map-scan-within-long-keys.wf		main	loop: active refused, new granted	16	active: SharedWrite
@@ -897,25 +812,14 @@ share-pos-map-scan-within-long-keys.wf		main	run of 2: new, in none of the other
 share-pos-map-scan-within-long-keys.wf		main	run of 3: new, in none of the other's	101	active: UnclassifiedForm a match statement
 share-pos-map-scan-within-long-keys.wf		main	run of 3: new, in none of the other's	16	active: UnclassifiedForm a for loop
 share-pos-map-scan-within-long-keys.wf		main	run of 3: new, in none of the other's	41	active: UnclassifiedForm a match statement
-share-pos-map-swapped.wf		main	pair: active refused, new granted	14-19	active: WaitingCall
-share-pos-map-swapped.wf		main	pair: active refused, new granted	7-11	active: WaitingCall
-share-pos-map-swapped.wf		main	run of 3: new, in none of the other's	14	active: WaitingCall
-share-pos-map-swapped.wf		main	run of 4: new, in none of the other's	7	active: WaitingCall
 share-pos-map-two-handles-one-entry.wf		main	pair: active refused, new granted	15-22	active: UnclassifiedForm a match statement
-share-pos-map-two-handles-one-entry.wf		main	pair: active refused, new granted	8-12	active: WaitingCall
 share-pos-map-two-handles-one-entry.wf		main	pair: active refused, new granted	9-10	active: Footprint
 share-pos-map-two-handles-one-entry.wf		main	run of 2: new, in none of the other's	15	active: UnclassifiedForm a match statement
 share-pos-map-two-handles-one-entry.wf		main	run of 2: new, in none of the other's	9	active: Footprint
-share-pos-map-two-handles-one-entry.wf		main	run of 3: new, in none of the other's	8	active: WaitingCall
 share-pos-map-two-keys-one-entry.wf		main	pair: active refused, new granted	14-21	active: UnclassifiedForm a match statement
-share-pos-map-two-keys-one-entry.wf		main	pair: active refused, new granted	7-11	active: WaitingCall
 share-pos-map-two-keys-one-entry.wf		main	pair: active refused, new granted	8-9	active: Footprint
 share-pos-map-two-keys-one-entry.wf		main	run of 2: new, in none of the other's	14	active: UnclassifiedForm a match statement
 share-pos-map-two-keys-one-entry.wf		main	run of 2: new, in none of the other's	8	active: Footprint
-share-pos-map-two-keys-one-entry.wf		main	run of 3: new, in none of the other's	7	active: WaitingCall
-share-pos-map-whole-target-passed-to-callee.wf		main	pair: active refused, new granted	12-13	active: WaitingCall
-share-pos-map-whole-target-passed-to-callee.wf		main	pair: active refused, new granted	13-16	active: WaitingCall
-share-pos-map-whole-target-passed-to-callee.wf		main	run of 4: new, in none of the other's	10	active: WaitingCall
 share-pos-parameter-written-in-block-keeps-binding.wf		write_and_read	pair: active refused, new granted	11-12	active: UnresolvedFootprint
 share-pos-parameter-written-in-block-keeps-binding.wf		write_and_read	pair: active refused, new granted	12-13	active: UnresolvedFootprint
 share-pos-parameter-written-in-block-keeps-binding.wf		write_and_read	pair: active refused, new granted	16-17	active: UnresolvedFootprint
@@ -923,15 +827,9 @@ share-pos-parameter-written-in-block-keeps-binding.wf		write_and_read	pair: acti
 share-pos-parameter-written-in-block-keeps-binding.wf		write_and_read	run of 2: active, from inside one of the other's that begins earlier	18	other-run-begins-earlier
 share-pos-parameter-written-in-block-keeps-binding.wf		write_and_read	run of 2: new, in none of the other's	17	active: UnresolvedFootprint
 share-pos-parameter-written-in-block-keeps-binding.wf		write_and_read	run of 5: new, in none of the other's	10	active: UnresolvedFootprint
-share-pos-targets-guard-over-two-objects.wf		produce	pair: active refused, new granted	9-12	active: WaitingCall
-share-pos-targets-guard-over-two-objects.wf		produce	run of 2: new, in none of the other's	9	active: WaitingCall
-share-pos-targets-opposite-orders.wf		backward	pair: active refused, new granted	17-21	active: WaitingCall
 share-pos-targets-opposite-orders.wf		backward	pair: active refused, new granted	22-23	active: Footprint
-share-pos-targets-opposite-orders.wf		backward	run of 2: new, in none of the other's	17	active: WaitingCall
 share-pos-targets-opposite-orders.wf		backward	run of 2: new, in none of the other's	22	active: Footprint
-share-pos-targets-opposite-orders.wf		forward	pair: active refused, new granted	3-7	active: WaitingCall
 share-pos-targets-opposite-orders.wf		forward	pair: active refused, new granted	8-9	active: Footprint
-share-pos-targets-opposite-orders.wf		forward	run of 2: new, in none of the other's	3	active: WaitingCall
 share-pos-targets-opposite-orders.wf		forward	run of 2: new, in none of the other's	8	active: Footprint
 share-pos-targets-opposite-orders.wf		main	pair: active refused, new granted	51-54	active: UnclassifiedForm a match statement
 share-pos-targets-opposite-orders.wf		main	pair: active refused, new granted	54-57	active: UnclassifiedForm a match statement
@@ -943,15 +841,8 @@ share-pos-targets-same-map-whole-and-entry.wf		main	run of 3: new, in none of th
 share-pos-targets-same-object-two-handles.wf		main	pair: active refused, new granted	6-7	active: Footprint
 share-pos-targets-same-object-two-handles.wf		main	run of 2: new, in none of the other's	6	active: Footprint
 share1-pos-frozen-context-workers.wf		fill	loop: active refused, new granted	9	active: BodyForm an expression form this version no longer writes
-share1-pos-frozen-facts-survive-reads.wf		main	pair: active refused, new granted	12-13	active: WaitingCall
-share1-pos-frozen-facts-survive-reads.wf		main	pair: active refused, new granted	13-16	active: WaitingCall
-share1-pos-frozen-facts-survive-reads.wf		main	run of 2: new, in none of the other's	12	active: WaitingCall
 share1-pos-frozen-read-in-atomic.wf		main	pair: active refused, new granted	11-12	active: UnresolvedFootprint
 share1-pos-frozen-read-in-atomic.wf		main	run of 2: new, in none of the other's	11	active: UnresolvedFootprint
-share2-pos-binding-named-only-in-loop-invariant.wf		main	pair: active refused, new granted	4-12	active: WaitingCall
-share2-pos-binding-named-only-in-loop-invariant.wf		main	run of 2: new, in none of the other's	4	active: WaitingCall
-share2-pos-binding-named-only-in-range-invariant.wf		main	pair: active refused, new granted	4-12	active: WaitingCall
-share2-pos-binding-named-only-in-range-invariant.wf		main	run of 2: new, in none of the other's	4	active: WaitingCall
 share2-pos-entries-chosen-in-a-branch-over-a-local-set-through-self-call.wf		walk	pair: active refused, new granted	28-31	active: UnclassifiedForm a match statement
 share2-pos-entries-chosen-in-a-branch-over-a-local-set-through-self-call.wf		walk	run of 2: new, in none of the other's	28	active: UnclassifiedForm a match statement
 share2-pos-entries-chosen-in-a-loop-over-a-local-set-through-self-call.wf		walk	pair: active refused, new granted	28-31	active: UnclassifiedForm a for loop
@@ -974,15 +865,10 @@ share2-pos-entries-written-over-overlapping-sets-across-loop-rounds.wf		walk	pai
 share2-pos-entries-written-over-overlapping-sets-across-loop-rounds.wf		walk	run of 2: new, in none of the other's	12	active: Footprint
 share2-pos-set-target-length-from-a-key-set-in-a-range.wf		call	pair: active refused, new granted	8-11	active: UnclassifiedForm a match statement
 share2-pos-set-target-length-from-a-key-set-in-a-range.wf		call	run of 2: new, in none of the other's	8	active: UnclassifiedForm a match statement
-share2-pos-two-key-set-targets-on-one-map.wf		main	pair: active refused, new granted	21-27	active: WaitingCall
 share2-pos-two-key-set-targets-on-one-map.wf		main	pair: active refused, new granted	28-35	active: UnclassifiedForm a match statement
-share2-pos-two-key-set-targets-on-one-map.wf		main	run of 2: new, in none of the other's	21	active: WaitingCall
 share2-pos-two-key-set-targets-on-one-map.wf		main	run of 2: new, in none of the other's	28	active: UnclassifiedForm a match statement
 shared-read-run-alias-helper.wf		main	pair: active refused, new granted	17-18	active: Footprint
 shared-read-run-alias-helper.wf		main	run of 2: new, in none of the other's	17	active: Footprint
-shared-read-run-map-selections.wf		main	pair: active refused, new granted	8-9	active: WaitingCall
-shared-read-run-map-selections.wf		main	pair: active refused, new granted	9-12	active: WaitingCall
-shared-read-run-map-selections.wf		main	run of 3: new, in none of the other's	8	active: WaitingCall
 stor1-neg-an-affine-element-target-with-no-read-out.wf		main	pair: active refused, new granted	11-12	active: Footprint
 stor1-neg-an-affine-element-target-with-no-read-out.wf		main	run of 2: new, in none of the other's	11	active: Footprint
 stor8-pos-allocation-is-total.wf		main	pair: active refused, new granted	7-8	active: UnresolvedFootprint
@@ -1074,8 +960,6 @@ type11-pos-range-atomic-alias-reset.wf		update_aliasreset	pair: active refused, 
 type11-pos-range-atomic-alias-reset.wf		update_aliasreset	run of 2: new, in none of the other's	13	active: Footprint
 type11-pos-range-atomic-alias-return-reset.wf		update_aliasreturnreset	pair: active refused, new granted	13-14	active: Footprint
 type11-pos-range-atomic-alias-return-reset.wf		update_aliasreturnreset	run of 2: new, in none of the other's	13	active: Footprint
-type9-pos-map-type-argument-behind-a-handle.wf		main	pair: active refused, new granted	12-15	active: WaitingCall
-type9-pos-map-type-argument-behind-a-handle.wf		main	run of 2: new, in none of the other's	12	active: WaitingCall
 type9-pos-segments-fill-and-join.wf		main	pair: active refused, new granted	33-37	active: UnclassifiedForm a for loop
 type9-pos-segments-fill-and-join.wf		main	run of 2: new, in none of the other's	33	active: UnclassifiedForm a for loop
 view2-pos-captured-relative-and-empty-ranges.wf		first	pair: active refused, new granted	10-13	active: UnclassifiedForm a for loop
@@ -1374,10 +1258,8 @@ firn	entry.wf	record_effects	pair: active refused, new granted	253-257	active: U
 firn	entry.wf	record_effects	run of 2: new, in none of the other's	253	active: UnclassifiedForm a match statement
 firn	entry.wf	return_engine	pair: active refused, new granted	97-98	active: UnclassifiedForm a match statement
 firn	entry.wf	return_engine	run of 2: new, in none of the other's	97	active: UnclassifiedForm a match statement
-firn	entry.wf	script	pair: active refused, new granted	766-772	active: WaitingCall
 firn	entry.wf	script	pair: active refused, new granted	794-795	active: Footprint
 firn	entry.wf	script	pair: active refused, new granted	795-796	active: Footprint
-firn	entry.wf	script	run of 2: new, in none of the other's	766	active: WaitingCall
 firn	entry.wf	script	run of 3: new, in none of the other's	794	active: Footprint
 firn	entry.wf	take_engine	pair: active refused, new granted	59-60	active: Footprint
 firn	entry.wf	take_engine	pair: active refused, new granted	60-61	active: UnclassifiedForm a match statement
@@ -1517,12 +1399,6 @@ firn	info.wf	memory_human	pair: active refused, new granted	638-645	active: Uncl
 firn	info.wf	memory_human	pair: active refused, new granted	646-661	active: UnclassifiedForm a match statement
 firn	info.wf	memory_human	run of 2: new, in none of the other's	638	active: UnclassifiedForm a loop
 firn	info.wf	memory_human	run of 3: new, in none of the other's	646	active: UnclassifiedForm a match statement
-firn	info.wf	run_info	pair: active refused, new granted	493-506	active: WaitingCall
-firn	info.wf	run_info	pair: active refused, new granted	494-497	active: WaitingCall
-firn	info.wf	run_info	pair: active refused, new granted	546-551	active: WaitingCall
-firn	info.wf	run_info	run of 2: new, in none of the other's	494	active: WaitingCall
-firn	info.wf	run_info	run of 2: new, in none of the other's	546	active: WaitingCall
-firn	info.wf	run_info	run of 3: new, in none of the other's	493	active: WaitingCall
 firn	info.wf	run_info_promoted	pair: active refused, new granted	565-575	active: UnclassifiedForm a match statement
 firn	info.wf	run_info_promoted	pair: active refused, new granted	581-586	active: UnclassifiedForm a match statement
 firn	info.wf	run_info_promoted	pair: active refused, new granted	588-592	active: UnclassifiedForm a match statement
@@ -1794,8 +1670,6 @@ firn	lists.wf	trim_items	run of 3: new, in none of the other's	907	active: Uncla
 firn	lists.wf	trim_items	run of 4: active, from inside one of the other's that begins earlier	910	other-run-begins-earlier
 firn	manifest.wf	aof_persist_record	pair: active refused, new granted	437-459	active: UnclassifiedForm a for loop
 firn	manifest.wf	aof_persist_record	run of 2: new, in none of the other's	437	active: UnclassifiedForm a for loop
-firn	manifest.wf	aof_publication_unsynced	pair: active refused, new granted	416-419	active: WaitingCall
-firn	manifest.wf	aof_publication_unsynced	run of 2: new, in none of the other's	416	active: WaitingCall
 firn	manifest.wf	aof_read_manifest	pair: active refused, new granted	262-263	active: UnclassifiedForm a match statement
 firn	manifest.wf	aof_read_manifest	pair: active refused, new granted	280-284	active: UnclassifiedForm a match statement
 firn	manifest.wf	aof_read_manifest	run of 2: new, in none of the other's	262	active: UnclassifiedForm a match statement
@@ -1812,28 +1686,20 @@ firn	owners.wf	forget_idle	pair: active refused, new granted	446-447	active: Foo
 firn	owners.wf	forget_idle	run of 3: new, in none of the other's	446	active: Footprint
 firn	owners.wf	input_push	pair: active refused, new granted	173-174	active: Footprint
 firn	owners.wf	input_push	run of 2: new, in none of the other's	173	active: Footprint
-firn	owners.wf	stop	pair: active refused, new granted	229-236	active: WaitingCall
 firn	owners.wf	stop	pair: active refused, new granted	230-231	active: Footprint
 firn	owners.wf	stop	pair: active refused, new granted	231-232	active: Footprint
 firn	owners.wf	stop	pair: active refused, new granted	233-234	active: Footprint
-firn	owners.wf	stop	run of 2: new, in none of the other's	229	active: WaitingCall
 firn	owners.wf	stop	run of 5: new, in none of the other's	230	active: Footprint
 firn	parse_support.wf	leaveblock	pair: active refused, new granted	724-728	active: UnclassifiedForm a match statement
 firn	parse_support.wf	leaveblock	run of 2: new, in none of the other's	724	active: UnclassifiedForm a match statement
 firn	parse_support.wf	syntax	pair: active refused, new granted	142-161	active: UnclassifiedForm a match statement
 firn	parse_support.wf	syntax	run of 5: new, in none of the other's	142	active: UnclassifiedForm a match statement
-firn	persistence.wf	replay	pair: active refused, new granted	173-176	active: WaitingCall
 firn	persistence.wf	replay	pair: active refused, new granted	203-204	active: UnclassifiedForm a match statement
 firn	persistence.wf	replay	pair: active refused, new granted	209-210	active: UnclassifiedForm a match statement
-firn	persistence.wf	replay	run of 11: new, in none of the other's	173	active: WaitingCall
 firn	persistence.wf	replay	run of 2: new, in none of the other's	209	active: UnclassifiedForm a match statement
 firn	persistence.wf	replay	run of 3: new, in none of the other's	202	active: UnclassifiedForm a match statement
-firn	persistence.wf	write_log	pair: active refused, new granted	132-133	active: WaitingCall
-firn	persistence.wf	write_log	pair: active refused, new granted	64-68	active: WaitingCall
 firn	persistence.wf	write_log	pair: active refused, new granted	93-94	active: Footprint
 firn	persistence.wf	write_log	pair: active refused, new granted	94-95	active: Footprint
-firn	persistence.wf	write_log	run of 2: new, in none of the other's	132	active: WaitingCall
-firn	persistence.wf	write_log	run of 2: new, in none of the other's	64	active: WaitingCall
 firn	persistence.wf	write_log	run of 3: new, in none of the other's	93	active: Footprint
 firn	persistence.wf	write_log	run of 4: new, in none of the other's	105	active-rests-on-a-statement-further-back
 firn	promoted.wf	receive_promoted	pair: active refused, new granted	108-117	active: UnclassifiedForm a match statement
@@ -1973,12 +1839,8 @@ firn	replies.wf	write_value	pair: active refused, new granted	332-333	active: Un
 firn	replies.wf	write_value	run of 2: new, in none of the other's	288	active: UnclassifiedForm a match statement
 firn	replies.wf	write_value	run of 2: new, in none of the other's	332	active: UnclassifiedForm a for loop
 firn	replies.wf	write_value	run of 3: new, in none of the other's	265	active: UnclassifiedForm a match statement
-firn	rewrite-boundary.wf	aof_rw_boundary_read	pair: active refused, new granted	160-163	active: WaitingCall
 firn	rewrite-boundary.wf	aof_rw_boundary_read	pair: active refused, new granted	183-184	active: UnclassifiedForm a match statement
-firn	rewrite-boundary.wf	aof_rw_boundary_read	pair: active refused, new granted	250-251	active: WaitingCall
-firn	rewrite-boundary.wf	aof_rw_boundary_read	run of 2: new, in none of the other's	160	active: WaitingCall
 firn	rewrite-boundary.wf	aof_rw_boundary_read	run of 2: new, in none of the other's	183	active: UnclassifiedForm a match statement
-firn	rewrite-boundary.wf	aof_rw_boundary_read	run of 3: new, in none of the other's	249	active: WaitingCall
 firn	rewrite-capture.wf	rewrite_journal_room	pair: active refused, new granted	216-217	active: UnclassifiedForm a match statement
 firn	rewrite-capture.wf	sequence_publish	pair: active refused, new granted	303-321	active: UnclassifiedForm a match statement
 firn	rewrite-capture.wf	sequence_publish	run of 2: new, in none of the other's	303	active: UnclassifiedForm a match statement
@@ -2013,15 +1875,10 @@ firn	rewrite-journal.wf	aof_rw_journal_count	run of 2: new, in none of the other
 firn	rewrite-journal.wf	aof_rw_journal_count	run of 3: active, from inside one of the other's that begins earlier	180	other-run-begins-earlier
 firn	rewrite-journal.wf	aof_rw_journal_count	run of 4: new, in none of the other's	189	active: UnclassifiedForm a match statement
 firn	rewrite-journal.wf	aof_rw_journal_drain	pair: active refused, new granted	240-243	active: UnclassifiedForm a match statement
-firn	rewrite-journal.wf	aof_rw_journal_drain	pair: active refused, new granted	244-254	active: WaitingCall
 firn	rewrite-journal.wf	aof_rw_journal_drain	pair: active refused, new granted	245-246	active: Footprint
 firn	rewrite-journal.wf	aof_rw_journal_drain	pair: active refused, new granted	246-247	active: Footprint
-firn	rewrite-journal.wf	aof_rw_journal_drain	pair: active refused, new granted	254-255	active: WaitingCall
 firn	rewrite-journal.wf	aof_rw_journal_drain	run of 2: new, in none of the other's	240	active: UnclassifiedForm a match statement
-firn	rewrite-journal.wf	aof_rw_journal_drain	run of 3: new, in none of the other's	244	active: WaitingCall
 firn	rewrite-journal.wf	aof_rw_journal_drain	run of 3: new, in none of the other's	245	active: Footprint
-firn	rewrite-journal.wf	aof_rw_journal_read	pair: active refused, new granted	362-363	active: WaitingCall
-firn	rewrite-journal.wf	aof_rw_journal_read	run of 2: new, in none of the other's	362	active: WaitingCall
 firn	rewrite-journal.wf	aof_rw_journal_remove	pair: active refused, new granted	91-92	active: UnclassifiedForm a match statement
 firn	rewrite-journal.wf	aof_rw_journal_remove	run of 2: new, in none of the other's	91	active: UnclassifiedForm a match statement
 firn	rewrite.wf	aof_rw_admit	pair: active refused, new granted	576-577	active: Footprint
@@ -2084,8 +1941,6 @@ firn	rewrite.wf	aof_rw_direct	run of 2: new, in none of the other's	819	active: 
 firn	rewrite.wf	aof_rw_direct	run of 3: new, in none of the other's	855	active: Footprint
 firn	rewrite.wf	aof_rw_direct	run of 3: new, in none of the other's	858	active: Footprint
 firn	rewrite.wf	aof_rw_direct	run of 5: new, in none of the other's	844	active: UnclassifiedForm a match statement
-firn	rewrite.wf	aof_rw_discard	pair: active refused, new granted	1097-1098	active: WaitingCall
-firn	rewrite.wf	aof_rw_discard	run of 2: new, in none of the other's	1097	active: WaitingCall
 firn	rewrite.wf	aof_rw_drain	pair: active refused, new granted	1155-1156	active: Footprint
 firn	rewrite.wf	aof_rw_drain	pair: active refused, new granted	1156-1157	active: UnclassifiedForm a match statement
 firn	rewrite.wf	aof_rw_drain	pair: active refused, new granted	1165-1166	active: Footprint
@@ -2096,40 +1951,24 @@ firn	rewrite.wf	aof_rw_drain	run of 2: new, in none of the other's	1178	active: 
 firn	rewrite.wf	aof_rw_drain	run of 3: new, in none of the other's	1155	active: Footprint
 firn	rewrite.wf	aof_rw_drain	run of 3: new, in none of the other's	1165	active: Footprint
 firn	rewrite.wf	aof_rw_drain	run of 3: new, in none of the other's	1169	active: Footprint
-firn	rewrite.wf	aof_rw_flush	pair: active refused, new granted	301-323	active: WaitingCall
 firn	rewrite.wf	aof_rw_flush	pair: active refused, new granted	313-314	active: Footprint
 firn	rewrite.wf	aof_rw_flush	pair: active refused, new granted	314-315	active: UnclassifiedForm a match statement
-firn	rewrite.wf	aof_rw_flush	pair: active refused, new granted	340-351	active: WaitingCall
 firn	rewrite.wf	aof_rw_flush	pair: active refused, new granted	342-343	active: UnclassifiedForm a match statement
-firn	rewrite.wf	aof_rw_flush	pair: active refused, new granted	380-383	active: WaitingCall
-firn	rewrite.wf	aof_rw_flush	pair: active refused, new granted	395-411	active: WaitingCall
 firn	rewrite.wf	aof_rw_flush	pair: active refused, new granted	396-403	active: UnclassifiedForm a match statement
-firn	rewrite.wf	aof_rw_flush	run of 2: new, in none of the other's	301	active: WaitingCall
-firn	rewrite.wf	aof_rw_flush	run of 2: new, in none of the other's	340	active: WaitingCall
 firn	rewrite.wf	aof_rw_flush	run of 2: new, in none of the other's	342	active: UnclassifiedForm a match statement
-firn	rewrite.wf	aof_rw_flush	run of 2: new, in none of the other's	395	active: WaitingCall
 firn	rewrite.wf	aof_rw_flush	run of 2: new, in none of the other's	396	active: UnclassifiedForm a match statement
 firn	rewrite.wf	aof_rw_flush	run of 3: new, in none of the other's	313	active: Footprint
-firn	rewrite.wf	aof_rw_flush	run of 3: new, in none of the other's	380	active: WaitingCall
 firn	rewrite.wf	aof_rw_install	loop: active refused, new granted	467	active: SharedWrite
 firn	rewrite.wf	aof_rw_install	pair: active refused, new granted	467-479	active: UnclassifiedForm a for loop
-firn	rewrite.wf	aof_rw_install	pair: active refused, new granted	490-491	active: WaitingCall
 firn	rewrite.wf	aof_rw_install	run of 2: new, in none of the other's	467	active: UnclassifiedForm a for loop
-firn	rewrite.wf	aof_rw_install	run of 2: new, in none of the other's	490	active: WaitingCall
 firn	rewrite.wf	aof_rw_sealed_retry	pair: active refused, new granted	739-740	active: Footprint
 firn	rewrite.wf	aof_rw_sealed_retry	pair: active refused, new granted	740-741	active: Footprint
 firn	rewrite.wf	aof_rw_sealed_retry	run of 3: new, in none of the other's	739	active: Footprint
-firn	rewrite.wf	aof_rw_switch	pair: active refused, new granted	133-134	active: WaitingCall
 firn	rewrite.wf	aof_rw_switch	pair: active refused, new granted	135-136	active: Footprint
 firn	rewrite.wf	aof_rw_switch	pair: active refused, new granted	73-74	active: Footprint
 firn	rewrite.wf	aof_rw_switch	pair: active refused, new granted	74-75	active: UnclassifiedForm a match statement
-firn	rewrite.wf	aof_rw_switch	pair: active refused, new granted	94-97	active: WaitingCall
 firn	rewrite.wf	aof_rw_switch	run of 2: new, in none of the other's	135	active: Footprint
-firn	rewrite.wf	aof_rw_switch	run of 2: new, in none of the other's	94	active: WaitingCall
 firn	rewrite.wf	aof_rw_switch	run of 3: new, in none of the other's	73	active: Footprint
-firn	rewrite.wf	aof_rw_switch	run of 4: new, in none of the other's	131	active: WaitingCall
-firn	rewrite.wf	aof_rw_worker	pair: active refused, new granted	631-632	active: WaitingCall
-firn	rewrite.wf	aof_rw_worker	run of 2: new, in none of the other's	631	active: WaitingCall
 firn	scan.wf	long_body	pair: active refused, new granted	84-89	active: UnclassifiedForm a match statement
 firn	scan.wf	long_body	run of 2: new, in none of the other's	84	active: UnclassifiedForm a match statement
 firn	scan.wf	number	pair: active refused, new granted	338-341	active: UnclassifiedForm a match statement
@@ -2205,14 +2044,12 @@ firn	server.wf	run	pair: active refused, new granted	1136-1137	active: Footprint
 firn	server.wf	run	pair: active refused, new granted	1137-1138	active: Footprint
 firn	server.wf	run	pair: active refused, new granted	1138-1139	active: Footprint
 firn	server.wf	run	pair: active refused, new granted	1139-1140	active: Footprint
-firn	server.wf	run	pair: active refused, new granted	1142-1146	active: WaitingCall
 firn	server.wf	run	pair: active refused, new granted	1143-1144	active: Footprint
 firn	server.wf	run	pair: active refused, new granted	1249-1250	active: Footprint
 firn	server.wf	run	pair: active refused, new granted	1333-1334	active: Footprint
 firn	server.wf	run	run of 2: new, in none of the other's	1143	active: Footprint
 firn	server.wf	run	run of 3: new, in none of the other's	1248	active: Footprint
 firn	server.wf	run	run of 3: new, in none of the other's	1332	active: Footprint
-firn	server.wf	run	run of 6: new, in none of the other's	1142	active: WaitingCall
 firn	server.wf	run	run of 7: new, in none of the other's	1134	active: Footprint
 firn	server.wf	run_config	pair: active refused, new granted	819-853	active: UnclassifiedForm a for loop
 firn	server.wf	run_config	pair: active refused, new granted	831-834	active: UnclassifiedForm a match statement
@@ -2238,11 +2075,8 @@ firn	server.wf	save_token_valid	pair: active refused, new granted	662-665	active
 firn	server.wf	save_token_valid	run of 2: new, in none of the other's	614	active: UnclassifiedForm a loop
 firn	server.wf	save_token_valid	run of 2: new, in none of the other's	625	active: UnclassifiedForm a loop
 firn	server.wf	save_token_valid	run of 2: new, in none of the other's	662	active: UnclassifiedForm a match statement
-firn	server.wf	serve	pair: active refused, new granted	532-533	active: WaitingCall
-firn	server.wf	serve	pair: active refused, new granted	533-538	active: WaitingCall
 firn	server.wf	serve	pair: active refused, new granted	572-575	active: UnclassifiedForm a match statement
 firn	server.wf	serve	pair: active refused, new granted	576-583	active: UnclassifiedForm a match statement
-firn	server.wf	serve	run of 10: new, in none of the other's	532	active: WaitingCall
 firn	server.wf	serve	run of 2: new, in none of the other's	572	active: UnclassifiedForm a match statement
 firn	server.wf	serve	run of 3: new, in none of the other's	576	active: UnclassifiedForm a match statement
 firn	serverlog.wf	log_message_number	pair: active refused, new granted	84-88	active: UnclassifiedForm a match statement
@@ -2314,7 +2148,6 @@ firn	sorted.wf	add_ranked	run of 2: new, in none of the other's	288	active: Uncl
 firn	sorted.wf	add_ranked	run of 3: new, in none of the other's	283	active: UnclassifiedForm a match statement
 firn	sorted.wf	pop_ranked	pair: active refused, new granted	793-794	active: UnclassifiedForm a match statement
 firn	sorted.wf	pop_ranked	run of 3: new, in none of the other's	792	active: UnclassifiedForm a match statement
-firn	sorted.wf	run_zmscore	pair: active refused, new granted	1247-1248	active: WaitingCall
 firn	sorted.wf	sorted_command	pair: active refused, new granted	1588-1589	active: UnclassifiedForm a match statement
 firn	sorted.wf	sorted_command	pair: active refused, new granted	1589-1592	active: UnclassifiedForm a match statement
 firn	sorted.wf	sorted_command	pair: active refused, new granted	1616-1617	active: UnclassifiedForm a match statement

@@ -15,15 +15,15 @@ program (a corpus case, or `firn`, `halo`, `snowghost` at the commits
 `.github/measure-programs.pin` names), its file where it has several, the
 function, the difference, the line of each statement (of a run, its first) and
 the cause. Rows equal in all of these are other instances or other places on one
-line. The counts below are of CI runs 51529042327 (corpus) and 51529042315 (the
+line. The counts below are of CI runs 51530611400 (corpus) and 51530611394 (the
 three programs) with main at `7070feb7b`; the rows leave out a corpus judgment
 repeated for another instance, so the corpus counts are a little larger.
 
 | | Both grant | Only the active | Only the new |
 |---|---:|---:|---:|
-| Corpus, pairs | 3,617 | 45 | 453 |
+| Corpus, pairs | 3,617 | 45 | 385 |
 | Corpus, loops | 187 | 8 | 34 |
-| Firn, pairs | 6,399 | 11 | 738 |
+| Firn, pairs | 6,399 | 11 | 711 |
 | Firn, loops | 43 | 0 | 24 |
 | Halo, pairs | 3,077 | 0 | 296 |
 | Halo, loops | 19 | 0 | 10 |
@@ -34,8 +34,8 @@ A run is counted where it is not inside one run of the other checker:
 
 | | Active's runs inside | Active's not inside | New's inside | New's not inside |
 |---|---:|---:|---:|---:|
-| Corpus | 2,500 | 73 | 2,456 | 396 |
-| Firn | 3,924 | 44 | 3,820 | 616 |
+| Corpus | 2,500 | 73 | 2,472 | 348 |
+| Firn | 3,924 | 44 | 3,827 | 592 |
 | Halo | 1,805 | 10 | 1,752 | 262 |
 | Snowghost | 6,879 | 133 | 6,686 | 1,020 |
 
@@ -52,10 +52,10 @@ verdict ledger; the corpus test
 | `outer-certificate`: the outer loop's separation rests on the first statement, so the outer loop is overlapped and the pair is not | 1 pair | right to refuse (`nested-layers-share-no-earlier-fact`) |
 | `key-set`: references into a map's entries across rounds, and Firn's `run_rename` and `run_copy` | 4 pairs | #1839 |
 | `formal-contract`: the fact is a formal contract's, which the new checker's sources do not form | 1 pair | #480 |
-| `accumulated-through-a-length-read`: the called function also reads the length of what it accumulates into | 5 loops, Snowghost | #1800 |
+| `accumulated-through-a-length-read`: the called function also reads the length of what it accumulates into | 5 loops, Snowghost | #1800, checked in #1845 |
 | `accumulated-through-a-call-that-reads`, `two-operations`: [PAR-4] of the draft refuses it | 6 loops, corpus | paired in the ledger |
-| `two-accumulating-paths`: `overlapping_maps` adds to `cells[i]` and to `cells[i + 1]`; the new checker takes each path as a cell of its own | 1 loop, corpus | #1845 |
-| `runtime-multiples`: rows `i * width` apart, `width` a parameter; no step of the derivation multiplies two unknowns | 1 loop, corpus | #1845 |
+| `two-accumulating-paths`: `overlapping_maps` adds to `cells[i]` and to `cells[i + 1]`; the new checker takes each path as a cell of its own | 1 loop, corpus | no item yet |
+| `runtime-multiples`: rows `i * width` apart, `width` a parameter; no step of the derivation multiplies two unknowns, and `apart` takes no multiplied step yet | 1 loop, corpus | #1839 |
 
 The active checker judges a pair with the proofs erased, so a local `invariant`
 has nothing to refuse. The draft's [PAR-1] counts what each member owes, and an
@@ -87,7 +87,6 @@ The cause is the active checker's own denial, after `active:`.
 |---|---|
 | `UnclassifiedForm`, `BodyForm` | it judges a statement of any form by its instructions |
 | `Footprint`, `UnresolvedFootprint` | it compares the places accessed and not the declared footprints |
-| `WaitingCall` | the active checker refuses a call of a function declared to wait; the new one refuses a step that waits |
 | `RestsOnFirst`, `RestsOnAnotherIteration` | it derives the member again without the fact the active proof used, and finds another proof |
 | `SeparatesOuterIterations` | another inner layer than the active checker's gives way to the outer loop |
 | `IndexedReduction`, `NotAReduction`, `SharedWrite`, `AccumulatorRead`, `ManyAccumulators` | an iteration's branch conditions, and accumulation as [PAR-4] reads it |
@@ -107,7 +106,10 @@ judgment of the whole corpus:
 | After (run 51525304727) | 572,422 | 15,110,869 |
 | Ratio | 1.35 | 1.48 |
 
-What doubling a program's size does (run 51529042327). Each test of
+Both were counted before a statement or iteration that holds an unguarded `atomic`
+was excluded, as [SHARE-2] asks; that only takes work away.
+
+What doubling a program's size does (run 51530611400). Each test of
 `kernel_permission/alone.rs` that ends in `_double` or `_doubles` allows
 five-fold for every column:
 

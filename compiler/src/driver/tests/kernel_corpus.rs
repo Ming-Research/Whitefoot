@@ -1356,6 +1356,7 @@ const ACCUMULATING: &[(&str, &str)] = &[
     ("par2-neg-indexed-field-sibling-read.wf", "+wrap"),
     ("par2-neg-indexed-copied-cell-twice.wf", "+wrap"),
     ("par2-neg-indexed-contribution-read.wf", "+wrap"),
+    ("par2-neg-indexed-copied-cell-root-read.wf", "+wrap"),
 ];
 
 /// The cases whose loop leaves two iterations' accesses overlapping: a cell
@@ -1365,7 +1366,6 @@ const NOT_ACCUMULATING: &[&str] = &[
     "par2-neg-indexed-temporary-index-write.wf",
     "par2-neg-signed-saturating.wf",
     "par2-neg-indexed-mark-subscript-read.wf",
-    "par2-neg-indexed-copied-cell-root-read.wf",
     "par2-neg-indexed-copied-cell-wrong-cell.wf",
 ];
 
