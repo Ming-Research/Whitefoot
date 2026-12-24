@@ -96,19 +96,6 @@ struct WrittenArgument {
     entries: Vec<RawPath>,
 }
 
-impl<'f> State<'f> {
-    /// The call the context `start` names makes.
-    fn started(&self, start: IrValueId) -> Option<&'f IrAnalysisCall> {
-        let Some(Def::Instruction { block, index }) = self.graph.defs.get(start.index()).copied().flatten() else {
-            return None;
-        };
-        match self.form.blocks.get(block)?.instructions.get(index)? {
-            IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { call, .. }) => Some(call),
-            _ => None,
-        }
-    }
-}
-
 impl State<'_> {
     /// The value class of `value`.
     pub(crate) fn class(&mut self, value: IrValueId) -> Result<ValueId, StateFailure> {
@@ -199,11 +186,8 @@ impl State<'_> {
         instruction: &IrAnalysisInstruction,
     ) -> Result<ValueId, StateFailure> {
         match instruction {
-            IrAnalysisInstruction::ContextStart { .. } => Ok(self.values.intern(Node::Opaque(value))),
-            IrAnalysisInstruction::ContextAwait { start, .. } => match self.started(*start) {
-                Some(call) => self.own_result(call, value),
-                None => Ok(self.values.intern(Node::Opaque(value))),
-            },
+            IrAnalysisInstruction::ContextStart { .. }
+            | IrAnalysisInstruction::ContextAwait { .. } => Ok(self.values.intern(Node::Opaque(value))),
             IrAnalysisInstruction::EntryContent { .. }
             | IrAnalysisInstruction::Write { .. }
             | IrAnalysisInstruction::Rebind { .. }
