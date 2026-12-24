@@ -289,21 +289,15 @@ theorem twin_step (h : Runner c env J T L m n os o x later y st k) (first : (o.s
       omega
     · omega
 
-/-- What is known of a place an event of the member's step accesses, where the
-access is of a kind a row makes. -/
-theorem event_facts (h : Runner c env J T L m n os o x later y st k) {f : Frame P} {fs : List (Frame P)}
-    (frames : x.frames = f :: fs) (lookA : o.actual.strand? x.id = some t) (control : MemberControl n o.actual x t)
+/-- Where an event of the member's step accesses a place: it keeps off the
+cells, it is the member's as a context tells them apart, and it is in no other
+member of the site. -/
+theorem event_places (h : Runner c env J T L m n os o x later y st k)
     (step : stepBy c (env.below (L + 1)).solo o.actual x.id = some a₁) (access : CopyAccesses o.site x.id a₁)
-    {storeA : Store} {evsA : List RowEvent} {ctlA : Control P}
-    (rowA : execRow t.reach (Code.rowAt c f.point f.act) o.actual.store [] = .ok storeA evsA ctlA)
-    (needs : ∀ b ∈ RowEvent.accesses evsA, MemberNeeds c (env.below (L + 1)) o.actual x.id b.place)
     {i : Nat} {e : Event} {a : Access} (le : o.actual.trace.size ≤ i) (found : a₁.trace[i]? = some e)
-    (kind : e.kind = .access a) (frozen : ∀ j, a.place.root = .frozen j → a.kind = .read)
-    (word : ∀ j, a.place.root = .word j → a.kind = .read ∨ a.claim = true)
-    (held : ∀ j, a.place.root = .state j → j ∈ x.reach.holding) :
+    (kind : e.kind = .access a) :
     ReplayKeep.OnSite o.site x.id a.place ∧ Ordinary.Local n x.id a.place ∧
-      (∀ act name, a.place.root = .binding act name → ¬ x.id <+: act.1 → ∀ z ∈ o.ids, ¬ z <+: act.1) ∧
-      PlaceAgrees n.store o.actual.store a.place := by
+      ∀ act name, a.place.root = .binding act name → ¬ x.id <+: act.1 → ∀ z ∈ o.ids, ¬ z <+: act.1 := by
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
   have occ := h.site.launch
   have birth := h.position.birth
@@ -311,7 +305,6 @@ theorem event_facts (h : Runner c env J T L m n os o x later y st k) {f : Frame 
   have solo := fun u path => ReplaySides.soloFacts (x := u) mf birth live path
   have more := ChildLocal.snoc h.position.alone step
   have F := solo a₁ more
-  have A := solo o.actual h.position.alone
   have Z := solo o.site.start (.refl _)
   have rows : ∀ u, StepsAlone c (env.below (L + 1)).solo x.id (fun _ => True) o.site.start u →
       SoloRow c (env.below (L + 1)) u x.id := fun u path => (solo u path).rows
@@ -323,9 +316,10 @@ theorem event_facts (h : Runner c env J T L m n os o x later y st k) {f : Frame 
     refine List.mem_iff_getElem?.mpr ⟨i - j, ?_⟩
     rw [List.getElem?_drop, Nat.add_sub_cancel' hj, Array.getElem?_toList]
     exact found
-  obtain ⟨framesE, _, reach, _, _, _, modeT, _⟩ := id control
-  have framesT : t.frames = f :: fs := framesE.symm.trans frames
-  refine ⟨fun j cl hj => access e (inDrop (Nat.le_trans grown le)) a kind j cl hj, ?_, ?_, ?_⟩
+  obtain ⟨t, lookA, control, _⟩ := h.position.control
+  have ok := PendingStep.soloRecord birth h.position.alone lookA
+  obtain ⟨f, fs, framesT⟩ := List.exists_cons_of_ne_nil (ok.frames (control.2.1.symm.trans h.live))
+  refine ⟨fun j cl hj => access e (inDrop (Nat.le_trans grown le)) a kind j cl hj, ?_, ?_⟩
   · have pre : Reaches c (env.below (L + 1)) (Machine.start c) o.site.start :=
       occ.1.tail (s := .strand o.site.starter.id) occ.2.2.2.2.2.2.2.1
     obtain ⟨state₀, compat⟩ := ChildLocal.launchState mf live n (fun _ ctx => ctx) pre occ.2.2.2.2.2.2.2.2
@@ -353,7 +347,6 @@ theorem event_facts (h : Runner c env J T L m n os o x later y st k) {f : Frame 
       rcases ReplaySides.traceAt eq found with ⟨lt, _⟩ | ⟨_, mem⟩
       · omega
       · obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
-        have ok := PendingStep.soloRecord birth h.position.alone lookA
         show x.id <+: o.actual.originOf x.id
         rw [ChildWrites.found_origin lookA]
         unfold Strand.origin
@@ -373,48 +366,75 @@ theorem event_facts (h : Runner c env J T L m n os o x later y st k) {f : Frame 
       exact out (List.isPrefixOf_iff_prefix.mp mine)
     · exact apart z k' (keeps _ starts.2.2.2.2.2.2) (starts.1.trans h.starts.1.symm)
         (by rw [starts.2.1, h.starts.2.1, starts.1, h.starts.1]) (own sub)
-  · have needed : MemberNeeds c (env.below (L + 1)) o.actual x.id a.place := by
-      have inStep : e ∈ stepEvents o.actual a₁ := inDrop le
-      have made : MemberStorage o.actual t a.place → MemberNeeds c (env.below (L + 1)) o.actual x.id a.place :=
-        fun storage => ⟨t, lookA, storage, .inr ⟨a₁, step, .inl ⟨e, inStep, a, kind, rfl⟩⟩⟩
-      obtain ⟨t', look', es, eq, each⟩ := ReplaySides.stepKinds
-        (fun w hw => by
-          obtain rfl := Option.some.inj (lookA.symm.trans hw)
-          exact modeT) A.rows step
-      obtain rfl := Option.some.inj (lookA.symm.trans look')
-      rcases ReplaySides.traceAt eq found with ⟨lt, _⟩ | ⟨_, mem⟩
-      · omega
-      · have what := each e mem
-        rw [kind] at what
-        rcases what with quiet | ⟨b, g, gs, store, evs, ctl, _, frames', row', eqK, mem⟩
-        · have calm := Bool.and_eq_true_iff.mp (show (a.kind != .read && !a.claim) = true from quiet)
-          refine made ?_
-          unfold MemberStorage
-          cases root : a.place.root with
-          | binding _ _ => trivial
-          | constant _ => trivial
-          | state j =>
-            show j ∈ t.reach.holding
-            rw [← reach]
-            exact held j root
-          | frozen j =>
-            have read := frozen j root
-            rw [read] at calm
+
+/-- What is known of a place an event of the member's step accesses, where the
+access is of a kind a row makes. -/
+theorem event_facts (h : Runner c env J T L m n os o x later y st k) {f : Frame P} {fs : List (Frame P)}
+    (frames : x.frames = f :: fs) (lookA : o.actual.strand? x.id = some t) (control : MemberControl n o.actual x t)
+    (step : stepBy c (env.below (L + 1)).solo o.actual x.id = some a₁) (access : CopyAccesses o.site x.id a₁)
+    {storeA : Store} {evsA : List RowEvent} {ctlA : Control P}
+    (rowA : execRow t.reach (Code.rowAt c f.point f.act) o.actual.store [] = .ok storeA evsA ctlA)
+    (needs : ∀ b ∈ RowEvent.accesses evsA, MemberNeeds c (env.below (L + 1)) o.actual x.id b.place)
+    {i : Nat} {e : Event} {a : Access} (le : o.actual.trace.size ≤ i) (found : a₁.trace[i]? = some e)
+    (kind : e.kind = .access a) (frozen : ∀ j, a.place.root = .frozen j → a.kind = .read)
+    (word : ∀ j, a.place.root = .word j → a.kind = .read ∨ a.claim = true)
+    (held : ∀ j, a.place.root = .state j → j ∈ x.reach.holding) :
+    ReplayKeep.OnSite o.site x.id a.place ∧ Ordinary.Local n x.id a.place ∧
+      (∀ act name, a.place.root = .binding act name → ¬ x.id <+: act.1 → ∀ z ∈ o.ids, ¬ z <+: act.1) ∧
+      PlaceAgrees n.store o.actual.store a.place := by
+  obtain ⟨site, loc, apart⟩ := event_places h step access le found kind
+  refine ⟨site, loc, apart, ?_⟩
+  obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
+  have live := h.between.live
+  have A := ReplaySides.soloFacts mf h.position.birth live h.position.alone
+  obtain ⟨framesE, _, reach, _, _, _, modeT, _⟩ := id control
+  have framesT : t.frames = f :: fs := framesE.symm.trans frames
+  have inDrop : e ∈ a₁.trace.toList.drop o.actual.trace.size := by
+    refine List.mem_iff_getElem?.mpr ⟨i - o.actual.trace.size, ?_⟩
+    rw [List.getElem?_drop, Nat.add_sub_cancel' le, Array.getElem?_toList]
+    exact found
+  have needed : MemberNeeds c (env.below (L + 1)) o.actual x.id a.place := by
+    have inStep : e ∈ stepEvents o.actual a₁ := inDrop
+    have made : MemberStorage o.actual t a.place → MemberNeeds c (env.below (L + 1)) o.actual x.id a.place :=
+      fun storage => ⟨t, lookA, storage, .inr ⟨a₁, step, .inl ⟨e, inStep, a, kind, rfl⟩⟩⟩
+    obtain ⟨t', look', es, eq, each⟩ := ReplaySides.stepKinds
+      (fun w hw => by
+        obtain rfl := Option.some.inj (lookA.symm.trans hw)
+        exact modeT) A.rows step
+    obtain rfl := Option.some.inj (lookA.symm.trans look')
+    rcases ReplaySides.traceAt eq found with ⟨lt, _⟩ | ⟨_, mem⟩
+    · omega
+    · have what := each e mem
+      rw [kind] at what
+      rcases what with quiet | ⟨b, g, gs, store, evs, ctl, _, frames', row', eqK, mem⟩
+      · have calm := Bool.and_eq_true_iff.mp (show (a.kind != .read && !a.claim) = true from quiet)
+        refine made ?_
+        unfold MemberStorage
+        cases root : a.place.root with
+        | binding _ _ => trivial
+        | constant _ => trivial
+        | state j =>
+          show j ∈ t.reach.holding
+          rw [← reach]
+          exact held j root
+        | frozen j =>
+          have read := frozen j root
+          rw [read] at calm
+          exact absurd calm.1 (by decide)
+        | word j =>
+          rcases word j root with read | claim
+          · rw [read] at calm
             exact absurd calm.1 (by decide)
-          | word j =>
-            rcases word j root with read | claim
-            · rw [read] at calm
-              exact absurd calm.1 (by decide)
-            · rw [claim] at calm
-              exact absurd calm.2 (by decide)
-        · cases eqK
-          obtain ⟨rfl, _⟩ := List.cons.inj (frames'.symm.trans framesT)
-          have same := row'.symm.trans rowA
-          injection same with _ eqE _
-          rw [eqE] at mem
-          exact needs a mem
-    exact (memberPlacesStable C P Q c (env.below (L + 1)) J _ _ T n mf x.id k x h.taken.1 h.taken.2 live h.live).1
-      o.site.start o.actual h.position a.place needed
+          · rw [claim] at calm
+            exact absurd calm.2 (by decide)
+      · cases eqK
+        obtain ⟨rfl, _⟩ := List.cons.inj (frames'.symm.trans framesT)
+        have same := row'.symm.trans rowA
+        injection same with _ eqE _
+        rw [eqE] at mem
+        exact needs a mem
+  exact (memberPlacesStable C P Q c (env.below (L + 1)) J _ _ T n mf x.id k x h.taken.1 h.taken.2 live h.live).1
+    o.site.start o.actual h.position a.place needed
 
 /-- A place the member's row names is under a copy only where the redirects of
 the member's own site send it there. -/
