@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.OwnWrite
 import Fixtures.StateCounterexamples
 import Fixtures.CallsTesting
 import Fixtures.DeclaredPlaces
@@ -154,5 +155,65 @@ def written (reads : Bool) : List (Place × Bool) :=
 #guard written false == [((pl "w").below [2], true), ((pl "w").below [0], false)]
 
 end LengthBesideElement
+
+/-! ## A step's own write beside a lookup
+
+`put` has the row `reads(a[i]), writes(b[j])` and is entered with one window of
+two elements for both, `i` being 0 and `j` 1. The lookup through `a` reads the
+length, which the row does not declare. The step `set b^[j] = ..` is apart from
+that word because the comparison of the arguments still speaks of what `a`
+shows (`stillCompared`), before the write and after it: what `ownWrite_words`
+takes. -/
+namespace OwnWriteBesideLookup
+
+open StateProbe RelProbe StateCounter StateProof.OwnWrite
+
+def slot (x : String) : RowRegion := { path := [.index x] }
+
+def windows : StateSetting :=
+  { IndexSupport.layout with
+    rowPaths := fun _ x => if x == "a" then [slot "i"] else []
+    rowWrites := fun _ => [("b", slot "j")]
+    rowSlots := WriteGaps.everySlot IndexSupport.layout.toRelSetting }
+
+def window : T := T.arr u64
+
+def sig : EntrySig windows :=
+  { fn := "put", params := [("a", T.ref window, true), ("b", T.ref window, true), ("i", u64, false), ("j", u64, false)],
+    ctx := { params := [("a", T.ref window), ("b", T.ref window), ("i", u64), ("j", u64)] },
+    contract := { params := ["a", "b", "i", "j"], result := "out", requires := [], ensures := [] } }
+
+/-- `put` entered with these positions. -/
+def entered (i j : Int) : ArrivalAt windows :=
+  let s := storeOf [("w", .owned (projV [2, 3, 7])), ("a", .ref (pl "w")), ("b", .ref (pl "w")), ("i", o i), ("j", o j)]
+  { store := s, entry := s, history := ([] : List Root), took := fun _ => none,
+    place := fun r => some (pl (if r == "a^" || r == "b^" then "w" else r)) }
+
+/-- The arrival after the write of `b[1]`. -/
+def after : ArrivalAt windows :=
+  { entered 0 1 with store := (entered 0 1).store.setRoot (rootOf "w") (some (.owned (projV [2, 3, 9]))) }
+
+def body : State windows := entryRoots windows sig
+
+/-- Whether the arguments are apart at entry, and whether the comparison still
+says at the arrival `a` what `ownWrite_words` takes of a write at `q`. -/
+def compared (i j : Int) (a : ArrivalAt windows) (q : Place) : Option (Bool × Bool) := do
+  let parts ← comparisonParts windows sig (entered i j).entry (entryFrame windows sig (entered i j)).roots
+  let d ← body.formal? "a^"
+  let ty ← (body.rootVer "a^").bind body.tyOf
+  let h ← a.capture d
+  return (ComparedPart.separated parts, stillCompared body a parts "b" q d ty h)
+
+def written : Place := (pl "w").below [2]
+
+#guard compared 0 1 (entered 0 1) written == some (true, true)
+#guard compared 0 1 after written == some (true, true)
+#guard attributedWrite body (entered 0 1) "b^" written true && placeApart body (entered 0 1) "b^" written
+-- One position for both: the comparison refuses the call.
+#guard (compared 1 1 (entered 1 1) written).map (·.1) == some false
+-- The word of the length lies in no place the row writes.
+#guard (compared 0 1 (entered 0 1) ((pl "w").below [0])).map (·.2) == some false
+
+end OwnWriteBesideLookup
 
 end CallViews
