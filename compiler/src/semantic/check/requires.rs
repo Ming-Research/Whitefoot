@@ -1861,7 +1861,7 @@ impl<'unit> TypeContext<'unit> {
             let generic = crate::syntax::terminal::is_generic_numeric_literal(bytes);
             let origin = if generic {
                 let usage = self.declarations.use_at(
-                    context,
+                    context.check_context,
                     atom,
                     LexicalUseRole::GenericNumericSuffix,
                 )?;
