@@ -2050,8 +2050,9 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     | some (g, _) =>
       match prm.discarded { pt with phase := 0 } g with
       | some walks =>
-        let names := (List.range walks.length).map fun i => hiddenName s!"result{i}" pt.pos
-        edge mk prm info f act pt.pos pt.phase [] next ((names.map (Place.binding act)).zip walks) names
+        let names := (List.range g.results.length).map fun i => hiddenName s!"result{i}" pt.pos
+        if walks.length != names.length then .outside "a call statement's releases of another number of results"
+        else edge mk prm info f act pt.pos pt.phase [] next ((names.map (Place.binding act)).zip walks) names
       | none => .outside "a call statement's results with no release"
     | none => .outside "the results of no call"
   | "expr_stmt", _ =>
@@ -2060,9 +2061,8 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       match callOf prm src (.node "expr" [c]), spawnOf prm src (.node "expr" [c]) with
       | some (g, as), _ =>
         match prm.discarded { pt with phase := 0 } g with
-        | some walks =>
-          if walks.length != g.results.length then .outside "a call statement's releases of another number of results"
-          else callTo g as ((List.range walks.length).map fun i => Place.binding act (hiddenName s!"result{i}" pt.pos))
+        | some _ =>
+          callTo g as ((List.range g.results.length).map fun i => Place.binding act (hiddenName s!"result{i}" pt.pos))
             (next.map fun _ => mk { pt with phase := discardPhase } [])
         | none => callTo g as [] (next.map resumePoint)
       | none, some (g, as) => startTo g as none (next.map resumePoint)

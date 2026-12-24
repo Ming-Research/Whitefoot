@@ -204,7 +204,7 @@ def ReturnsWith [Code C P] (c : C) (r : Realization T P) (f : Fn T K) (b : BodyV
     ∃ (qs : List Place) (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (sink : P),
       WritesThen qs rs (ret rs) (.scopeExit ends rel sink) ∧
       (∀ x ∈ rel, ∀ q ∈ qs, x.1.overlaps q = false) ∧ (∀ q ∈ qs, q.root ∉ ends) ∧
-      r.site sink = some (f.name, b.returnSink) ∧ 
+      r.site sink = some (f.name, b.returnSink) ∧
       TakesToReturn (r.states f.name b.returnSink).tc.copy (qs.zip f.boundary.results) [] (Code.rowAt c sink act)
 
 /-- How a call node of `callee`, a function a host module declares, ends: a

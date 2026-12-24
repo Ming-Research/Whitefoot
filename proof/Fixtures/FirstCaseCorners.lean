@@ -382,7 +382,11 @@ def checkCallScopeExit (label : String) (hasLaterStatement : Bool) (members : Li
   let reads := List.replicate (if hasLaterStatement then 2 else 1) (access .read item)
   let joins := if members == [true, true] then
     [rootEvent (.join [0]), rootEvent (.join [1])] else []
-  let cleanup := [rootEvent (.scopeEnd [item.root, cell.root]), access .consume cell,
+  -- An ordinary call receives the result its statement releases, which leaves
+  -- scope on the edge the call at the block tail takes; a member receives none.
+  let received := if members.isEmpty && !hasLaterStatement then
+    [Root.binding ([], 0) (hiddenName "result0" [1, 0, 3])] else []
+  let cleanup := [rootEvent (.scopeEnd (received ++ [item.root, cell.root])), access .consume cell,
     rootEvent (.handleEnd obj), rootEvent (.endOfLife obj false)]
   problem (endsWith (some o) (if hasLaterStatement then 9 else 7)) s!"{label}: {shown (some o)}" ++
     problem (ranMembers == members) s!"{label}: unexpected overlap choices {reprStr ranMembers}" ++
@@ -468,14 +472,18 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
   let second : ObjId := ([], 1)
   let scopeEnd := EvKind.scopeEnd [cell.root]
   let consume := EvKind.access { kind := .consume, place := cell }
+  -- Where the block's last statement is a call that received its result, that
+  -- result leaves scope with the first pass's owner.
+  let received := EvKind.scopeEnd [Root.binding ([], 0) (hiddenName "result0" [1, 0, 4]), cell.root]
   let afterLoop := EvKind.access { kind := .write, place := Place.binding ([], 0) (binderName "after_loop" [2]) }
-  let expected := [EvKind.create first, scopeEnd, consume, .handleEnd first,
+  let expected := fun (atTail : EvKind) => [EvKind.create first, atTail, consume, .handleEnd first,
     .endOfLife first false, .create second, scopeEnd, consume, .handleEnd second, .endOfLife second false,
     afterLoop]
   let prm := releasing [("main", binder)]
-  let check := fun label members (o : Outcome SourcePt) =>
+  let check := fun label members (atTail : EvKind) (o : Outcome SourcePt) =>
     let m := match o with
       | .ended _ m | .stopped _ m | .outOfFuel m => m
+    let expected := expected atTail
     let events := (m.trace.toList.filter fun e => e.strand == [] && expected.contains e.kind).map (·.kind)
     problem (endsWith (some o) 1) s!"{label}: {shown (some o)}" ++
       problem (m.members.map (fun (_, key) => key.taken) == members) s!"{label}: unexpected overlap choices" ++
@@ -489,10 +497,10 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
     let code := siteCodeOf base
     problem (code.sites == [{ fn := "main", first := [1, 0, 3], count := 2 }])
       s!"expected one two-call site, got {reprStr code.sites}" ++
-    check "ordinary source code" [] (Kernel.run base {} 100) ++
-    check "site choice declined" [false, false] (Kernel.run code {} 100) ++
-    check "site choice taken" [true, true] (Kernel.run code overlapTaken 100) ++
-    check "assignment at the block tail" [] (Kernel.run control {} 100)
+    check "ordinary source code" [] received (Kernel.run base {} 100) ++
+    check "site choice declined" [false, false] scopeEnd (Kernel.run code {} 100) ++
+    check "site choice taken" [true, true] scopeEnd (Kernel.run code overlapTaken 100) ++
+    check "assignment at the block tail" [] scopeEnd (Kernel.run control {} 100)
   | _, _ => ["the text derives no tree"]
 
 #eval expectNone "scope exit after a block-tail binding" <|
