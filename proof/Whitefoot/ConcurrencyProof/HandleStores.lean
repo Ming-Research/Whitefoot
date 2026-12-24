@@ -206,7 +206,7 @@ theorem bind {act : ActId} (args : List (String × Held)) (bound : Bound t) (new
 /-- An activation ends. -/
 theorem drop {act : ActId} (gone : ∀ p n, p.root = .binding act n → In t p o → G p) :
     Edit o F G t (t.dropActivation act) [] := by
-  refine ⟨fun p i => ?_, fun p i => ?_, fun p ⟨_, mem, _⟩ _ => by cases mem⟩
+  refine ⟨fun p i => ?_, fun p i => ?_, fun _ ⟨_, mem, _⟩ _ => by cases mem⟩
   · by_cases b : ∃ n, p.root = .binding act n
     · obtain ⟨n, e⟩ := b
       have some' := in_root i
@@ -260,9 +260,9 @@ theorem row_edit {P : Type} {o : ObjId} {F G : Place → Prop} {r : StrandReach}
     simp only [execRow] at ok
     split at ok
     · obtain ⟨new, eq, e⟩ := ih _ _ _ _ _ _ ok
-      refine ⟨_, by rw [eq, List.append_assoc], ?_⟩
+      refine ⟨_, eq.trans (List.append_assoc _ _ _), ?_⟩
       rw [List.map_append]
-      refine Edit.trans (Edit.quiet fun k hk => ?_) e
+      refine Edit.trans (Edit.quiet fun _ hk => ?_) e
       rw [List.mem_singleton.mp hk]
       rfl
     · cases ok
@@ -272,9 +272,9 @@ theorem row_edit {P : Type} {o : ObjId} {F G : Place → Prop} {r : StrandReach}
     split at ok
     · rename_i hv t1 dfd get put
       obtain ⟨new, eq, e⟩ := ih _ _ _ _ _ _ ok
-      refine ⟨_, by rw [eq, List.append_assoc], ?_⟩
+      refine ⟨_, eq.trans (List.append_assoc _ _ _), ?_⟩
       rw [List.map_append]
-      refine Edit.trans (Edit.consumed put ⟨_, List.mem_cons_self, rfl, rfl⟩ fun a mem _ => ?_) e
+      refine Edit.trans (Edit.consumed put ⟨_, List.mem_cons_self, rfl, rfl⟩ fun _ mem _ => ?_) e
       cases List.mem_singleton.mp mem
       rfl
     · cases ok
@@ -284,9 +284,9 @@ theorem row_edit {P : Type} {o : ObjId} {F G : Place → Prop} {r : StrandReach}
     split at ok
     · rename_i t1 dfd put
       obtain ⟨new, eq, e⟩ := ih _ _ _ _ _ ok
-      refine ⟨_, by rw [eq, List.append_assoc], ?_⟩
+      refine ⟨_, eq.trans (List.append_assoc _ _ _), ?_⟩
       rw [List.map_append]
-      exact Edit.trans (Edit.wrote put ⟨_, ofWrite_has _ _ _, rfl, rfl⟩ fun a mem _ => by
+      exact Edit.trans (Edit.wrote put ⟨_, ofWrite_has _ _ _, rfl, rfl⟩ fun _ mem _ => by
         rw [ofWrite_only mem]) e
     · cases ok
   | claim p update k ih =>
@@ -295,17 +295,17 @@ theorem row_edit {P : Type} {o : ObjId} {F G : Place → Prop} {r : StrandReach}
     split at ok
     · split at ok
       · obtain ⟨new, eq, e⟩ := ih _ _ _ _ _ _ ok
-        refine ⟨_, by rw [eq, List.append_assoc], ?_⟩
+        refine ⟨_, eq.trans (List.append_assoc _ _ _), ?_⟩
         rw [List.map_append]
-        refine Edit.trans (Edit.still fun a mem _ => ?_) e
+        refine Edit.trans (Edit.still fun _ mem _ => ?_) e
         cases List.mem_singleton.mp mem
         rfl
       · split at ok
         · rename_i put
           obtain ⟨new, eq, e⟩ := ih _ _ _ _ _ _ ok
-          refine ⟨_, by rw [eq, List.append_assoc], ?_⟩
+          refine ⟨_, eq.trans (List.append_assoc _ _ _), ?_⟩
           rw [List.map_append]
-          refine Edit.trans (Edit.wrote put ⟨_, List.mem_cons_self, rfl, rfl⟩ fun a mem _ => ?_) e
+          refine Edit.trans (Edit.wrote put ⟨_, List.mem_cons_self, rfl, rfl⟩ fun _ mem _ => ?_) e
           cases List.mem_singleton.mp mem
           rfl
         · cases ok
@@ -350,7 +350,8 @@ theorem trans (h : Went o F G m n) (g : Went o F G n u) : Went o F G m u := by
 /-- The events of kinds `ks`, made at a machine whose store they tell of. -/
 theorem emits {ks : List EvKind} (e : Edit o F G m.store u.store ks) (trace : u.trace = m.trace)
     (record : u.record = m.record) : Went o F G m (u.emit y ks) := by
-  refine ⟨(Machine.emit_record _ _ _).trans record, fun r => ⟨_, ?_, ?_⟩⟩
+  refine ⟨(Machine.emit_record _ _ _).trans record, fun r =>
+    ⟨ks.map fun k => ({ strand := y, kind := k, origin := u.originOf y } : Event), ?_, ?_⟩⟩
   · exact (PlaceFrame.emit_trace u y ks (record.trans r)).trans (by rw [trace])
   · rw [Machine.emit_store, List.map_map]
     have id : (ks.map ((fun e : Event => e.kind) ∘
@@ -370,7 +371,7 @@ theorem write {v : Held} (ok : lifecycleWrite m y hs p v = .ok n) : Went o F G m
   rename_i t _ put
   cases ok
   exact emits (u := { m with store := t })
-    (Edit.wrote put ⟨_, ofWrite_has _ _ _, rfl, rfl⟩ fun a mem _ => by rw [ofWrite_only mem]) rfl rfl
+    (Edit.wrote put ⟨_, ofWrite_has _ _ _, rfl, rfl⟩ fun _ mem _ => by rw [ofWrite_only mem]) rfl rfl
 
 theorem writes : ∀ {ps : List (Place × Held)} {m : Machine P}, writePairs m y hs ps = .ok n → Went o F G m n
   | [], m, ok => by
@@ -393,7 +394,7 @@ theorem create {k : ObjKind} {walk : Owned → List ObjId} {v : Owned} {x : ObjI
       objects := m.objects ++ [(x, { kind := k, handles := 1 })]
       walks := m.walks ++ [(x, walk)] })
     (Edit.wrote (q := ⟨k.root x, []⟩) (Store.put_root _ _ _)
-      ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, rfl, rfl⟩ fun a mem _ => ?_) rfl rfl) (write ok)
+      ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, rfl, rfl⟩ fun _ mem _ => ?_) rfl rfl) (write ok)
   simp only [List.mem_cons, reduceCtorEq, List.not_mem_nil, or_false, false_or, EvKind.access.injEq] at mem
   rw [mem]
 
@@ -452,7 +453,7 @@ theorem close {q d : Place} {ps : List Pending} (ok : Kernel.close m y hs q d = 
   split at ok <;> try contradiction
   rename_i x t _ _ _ put
   refine (emits (u := { m with store := t }) (Edit.consumed put ⟨_, List.mem_cons_self, rfl, rfl⟩
-    fun a mem _ => ?_) rfl rfl).trans (endHandle ok)
+    fun _ mem _ => ?_) rfl rfl).trans (endHandle ok)
   simp only [List.mem_cons, reduceCtorEq, List.not_mem_nil, or_false, EvKind.access.injEq] at mem
   rw [mem]
 
@@ -464,7 +465,7 @@ theorem release {walk : Owned → List ObjId} {ps : List Pending}
   have changed : Went o F G m
       (({ m with store := t } : Machine P).emit y [.access { kind := .consume, place := p }]) := by
     refine emits (u := { m with store := t }) (Edit.consumed put ⟨_, List.mem_cons_self, rfl, rfl⟩
-      fun a mem _ => ?_) rfl rfl
+      fun _ mem _ => ?_) rfl rfl
     cases List.mem_singleton.mp mem
     rfl
   repeat' split at ok
@@ -499,8 +500,8 @@ theorem life {x : ObjId} {r : Option Place} {ps : List Pending}
     refine Edit.trans (ks := [.access { kind := .consume, place := ⟨ob.kind.root x, []⟩ }])
       (ls := [.access { kind := .write, place := r }])
       (Edit.consumed (q := ⟨ob.kind.root x, []⟩) (Store.put_root _ _ _) ⟨_, List.mem_cons_self, rfl, rfl⟩
-        fun a mem _ => ?_)
-      (Edit.wrote put ⟨_, List.mem_cons_self, rfl, rfl⟩ fun a mem _ => ?_)
+        fun _ mem _ => ?_)
+      (Edit.wrote put ⟨_, List.mem_cons_self, rfl, rfl⟩ fun _ mem _ => ?_)
     all_goals
       cases List.mem_singleton.mp mem
       rfl
@@ -608,7 +609,7 @@ theorem Moves.launch {x : StrandId} (ho : a.originOf s = x) (hx : ∃ z, a.stran
     refine Moves.launch ho hx y site cells r rest _ (k + 1)
       (h.next (h.rel.memberNext ho hx y site cells r k entry args) ?_)
     exact Went.emits (u := startBase m y x site cells r k entry args)
-      (Edit.bind _ h.rel.now.bound (h.childFresh x) (fun p n e => ⟨_, n, e, h.rel.freshChild x⟩)
+      (Edit.bind _ h.rel.now.bound (h.childFresh x) (fun _ n e => ⟨_, n, e, h.rel.freshChild x⟩)
         (started_quiet _ _ _)) rfl rfl
 
 theorem Moves.inOrder {x : StrandId} (ho : a.originOf s = x) (hx : ∃ z, a.strand? s = some z) (site : Nat) :
@@ -619,7 +620,7 @@ theorem Moves.inOrder {x : StrandId} (ho : a.originOf s = x) (hx : ∃ z, a.stra
     rw [inOrderMembers_cons]
     refine Moves.inOrder ho hx site rest _ (i + 1) (h.next (h.rel.inOrderStep ho hx site i args) ?_)
     refine ⟨rfl, fun _ => ⟨[], by simp [inOrderNext, Machine.setCounts], ?_⟩⟩
-    exact Edit.bind args h.rel.now.bound (h.childFresh x) (fun p n e => ⟨_, n, e, h.rel.freshChild x⟩)
+    exact Edit.bind args h.rel.now.bound (h.childFresh x) (fun _ n e => ⟨_, n, e, h.rel.freshChild x⟩)
       fun _ mem => by cases mem
 
 theorem walk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) (o : ObjId) :
@@ -646,7 +647,7 @@ theorem walk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) (o : ObjId
       · cases ok
       · rename_i none
         cases ok
-        refine ((Went.emit _ _ (StepWalk.stillExit _ _)).trans (Went.drop _ fun p k root i => ?_)).trans
+        refine ((Went.emit _ _ (StepWalk.stillExit _ _)).trans (Went.drop _ fun _ _ root i => ?_)).trans
           (.same rfl rfl rfl)
         rw [Machine.emit_store] at i
         obtain ⟨w, mem, work⟩ := i.work
@@ -667,14 +668,14 @@ theorem walk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) (o : ObjId
     (.drop _ fun _ n root i => ⟨_, n, _, root, owed, left, i⟩)
   write := fun h ok => h.next ((frameWalk c env s).write h.rel ok) (.write ok)
   counts := fun h ho ha hs hc => h.next ((frameWalk c env s).counts h.rel ho ha hs hc) (.same rfl rfl rfl)
-  call := fun {a m y x args} h ho hx => h.next ((frameWalk c env s).call h.rel ho hx)
+  call := fun {_ m _ x args} h ho hx => h.next ((frameWalk c env s).call h.rel ho hx)
     ((Went.emits (u := { m with store := bindArgs m.store (x, (m.counts x).acts) args })
-      (Edit.bind args h.rel.now.bound (h.callFresh x) (fun p n e => ⟨_, n, e, h.rel.freshCall x⟩)
+      (Edit.bind args h.rel.now.bound (h.callFresh x) (fun _ n e => ⟨_, n, e, h.rel.freshCall x⟩)
         (StepWalk.stillArgs _ _)) rfl rfl).trans (.same rfl rfl rfl))
-  start := fun {a m y x entry args dest walk} h ho hx from' =>
+  start := fun {_ _ _ x _ args _ _} h ho hx from' =>
     h.next ((frameWalk c env s).start h.rel ho hx from')
       (Went.emits (Edit.bind args h.rel.now.bound (h.childFresh x)
-        (fun p n e => ⟨_, n, e, h.rel.freshChild x⟩) (started_quiet _ _ _)) rfl rfl)
+        (fun _ n e => ⟨_, n, e, h.rel.freshChild x⟩) (started_quiet _ _ _)) rfl rfl)
   launch := fun h ho hx => Moves.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => Moves.inOrder ho hx _ _ _ _ h
   create := fun h ho ok from' => h.next ((frameWalk c env s).create h.rel ho ok from')
@@ -706,7 +707,7 @@ theorem hostWalk (s : StrandId) (o : ObjId) : HostWalk s (Moves (P := P) o s) wh
     refine ⟨[{ strand := [], kind := .hostTermination v, origin := [], byHost := true }], ?_, ?_⟩
     · show (if m.record then m.trace.push _ else m.trace).toList = _
       rw [ite_eq_left r, Array.toList_push]
-    · exact Edit.quiet fun k hk => by
+    · exact Edit.quiet fun _ hk => by
         rw [List.mem_singleton.mp hk]
         rfl
 
