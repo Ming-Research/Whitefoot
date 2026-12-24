@@ -459,7 +459,7 @@ theorem strandStep (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
       case h_2 => cases ok
       rename_i r₂ second
       cases ok
-      obtain ⟨edges, cellsAt⟩ := h.ok.joining ids cells next mode
+      obtain ⟨edges, cellsAt, _⟩ := h.ok.joining ids cells next mode
       obtain ⟨m₁, m₂, runA, runB, like⟩ := SerialStep.joined (a := { y with steps := y.steps + 1 })
         (b := { x with steps := x.steps + 1 }) h.like (alike bare) h.kept (h.joins mode owed)
         (fun cl hc => h.admits (cellsAt cl hc)) (fun some_ i hi name => by

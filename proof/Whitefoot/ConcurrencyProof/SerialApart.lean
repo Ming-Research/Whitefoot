@@ -882,7 +882,7 @@ theorem Waiter.side (h : Lineage.State c env u u) (ord : Ordinary.State u u) {L 
         rw [member] at free
         cases free
   · have ok := ord.strands st (List.mem_of_find?_eq_some w.look)
-    have cell := ok.copies.redirect ((ok.joining _ _ _ w.mode).2 cl hc)
+    have cell := ok.copies.redirect ((ok.joining _ _ _ w.mode).2.1 cl hc)
     exact cell a name (by
       show (cl.cell.redirectBy st.reach.redirect).root = _
       rw [w.redirect]
