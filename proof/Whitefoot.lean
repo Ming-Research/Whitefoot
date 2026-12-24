@@ -565,6 +565,7 @@ import Whitefoot.OwnProofs.OwedRelease
 import Whitefoot.OwnProofs.OwedObject
 import Whitefoot.OwnProofs.OwedRetire
 import Whitefoot.OwnProofs.Calls
+import Whitefoot.OwnProofs.StaticAccesses
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallAccess
 import Whitefoot.OwnProofs.CallFill

@@ -4,6 +4,8 @@ import Fixtures.PreludeCalls
 import Fixtures.PreludeCallsTesting
 import Fixtures.PreludeRealization
 import Fixtures.MapPlaces
+import Fixtures.KeyReads
+import Fixtures.KeyReadsTesting
 import Fixtures.MapReferences
 import Fixtures.MapReferencesTesting
 import Fixtures.MapScans
