@@ -145,7 +145,7 @@ end
 theorem RowRun.accesses_event {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowRun C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) :
     (d.captures (pre ++ [e])).accesses =
-      (d.captures pre).accesses + (evAccesses d.context (d.captures pre).input pre.length e).length := by
+      (d.captures pre).accesses + (evAccesses d.widths d.context (d.captures pre).input pre.length e).length := by
   obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
   rw [(d.capturePositions (pre ++ [e])).2.1, splitAt [e], hi, hn]
   simp [nodeAccessesFrom]

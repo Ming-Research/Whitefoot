@@ -576,7 +576,7 @@ private theorem Safe.consume {p : Place} {walk : Owned → List ObjId}
     intro q v hv
     have ne : q ≠ r := by
       intro eq; subst q
-      cases Store.setRoot_entry (s := m.store) (w := none) hv
+      cases Store.setRoot_entry (s := m.store) (v := none) hv
     exact keep q v (by simp [Ne.symm ne]) (old_root ne hv)
   | cons i path =>
     have hr : Roots (Retained m ps) fs m.store :=

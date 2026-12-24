@@ -170,7 +170,7 @@ theorem placeAtPath_nil (laws : StateLaws σ) {st : State σ} (hw : st.WellForme
   cases hq : st.projectionOf root with
   | none => rfl
   | some c =>
-    obtain ⟨p1, _, hag⟩ := hc.2.2.2.1 (root, old) (mem_of_lookup _ hr)
+    obtain ⟨p1, _, hag⟩ := hc.2.2.2.1 (root, old) (RelSubst.mem_of_lookup hr)
     cases hf : st.formal? root with
     | none =>
       unfold State.projectionOf at hq
