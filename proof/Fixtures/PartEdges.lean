@@ -225,6 +225,8 @@ private def marking (what decls : String) (body : List String) (statements : Nat
 private def eitherRun (k : Nat) := [ones, s!"  let k = {k}_u64;", "  let part = if k == 3_u64 {", "    give &v[1_u64..3_u64];", "  } else {",
   "    give &v[0_u64..2_u64];", "  }"]
 
+private def resliced := ["  let rest = &part^[0_u64..1_u64];", "  set rest^[0_u64] = 9_u64;"]
+
 private def runs : List Trial := [
   marking "run read and written" "" ["  let part = &v[1_u64..3_u64];", "  let a = part^[0_u64];", "  set part^[0_u64] = 9_u64;",
     "  let b = part^[0_u64];", "  let c = part^[1_u64];"] 5 [("a", [2], 1), ("b", [4], 9), ("c", [5], 1)],
@@ -246,6 +248,13 @@ private def runs : List Trial := [
     holds := elementsHold 4 9 1 1, underived := [([5], "e", 1)] },
   { what := "delivered run, the second arm's", text := program "" (eitherRun 4 ++ ["  set part^[0_u64] = 9_u64;"] ++ elements)
     holds := elementsHold 4 1 9 1, underived := [([6], "o", 1)] },
+  { what := "run taken of a delivered run, the first arm's", text := program "" (eitherRun 3 ++ resliced ++ elements)
+    holds := elementsHold 5 9 1 1, underived := [([6], "e", 1)] },
+  { what := "run taken of a delivered run, the second arm's", text := program "" (eitherRun 4 ++ resliced ++ elements)
+    holds := elementsHold 5 1 9 1, underived := [([7], "o", 1)] },
+  marking "run taken of a run whose reference is bound again" "" (["  let part = &v[0_u64..2_u64];", "  set part = &v[1_u64..3_u64];"] ++ resliced) 4,
+  marking "run taken of a run taken of a rebound one" "" ["  let part = &v[0_u64..2_u64];", "  set part = &v[0_u64..3_u64];",
+    "  let rest = &part^[1_u64..3_u64];", "  let one = &rest^[0_u64..1_u64];", "  set one^[0_u64] = 9_u64;"] 5,
   marking "run formed beside a move of its endpoint's owner" takeDecl ["  let t = Token(number: 9_u64, mark: 4_u64);",
     "  let p = Purse(count: 2_u64, token: move t);", "  let x = take(part: &v[0_u64..p.count], item: move p.token);"] 3 [("x", [3], 4)]]
 
@@ -265,26 +274,13 @@ private def Trial.runFailures (t : Trial) : List String :=
   let bad := runs.flatMap Trial.runFailures
   unless bad.isEmpty do throw (IO.userError ("runs of elements:\n" ++ "\n".intercalate bad))
 
-/-! ### Runs with no edge
+/-! ### A run below a subscript
 
-A run is taken of another only where the code knows the root and the path the
-other lies in, for its act states both. -/
+The code does not keep the offset the run lies below, and the run's own
+reference value gives the place of a part of it.
+The setting's arrays hold integers alone, so the places of this program,
+which would not type, get their types here. -/
 
-private def resliced := ["  let rest = &part^[0_u64..1_u64];", "  set rest^[0_u64] = 9_u64;"] ++ elements
-
-private def stopsAt (text : String) (pos : SPos) : Bool :=
-  (treeOf text).any fun tree => (stops tree (symOf tree)).contains { fn := "main", pos }
-
--- Of a delivered run, which lies at one of two places.
-#guard stopsAt (program "" (eitherRun 3 ++ resliced)) [3]
-#guard endHolds (program "" (eitherRun 3 ++ resliced)) "e" [5] 9
--- Of a run whose reference is bound again.
-private def rebound := program "" ([ones, "  let part = &v[0_u64..2_u64];", "  set part = &v[1_u64..3_u64];"] ++ resliced)
-#guard stopsAt rebound [3]
-#guard endHolds rebound "e" [5] 9
--- Of a run that lies below a subscript, whose offset the code does not keep.
--- The setting's arrays hold integers alone, so the places of this program,
--- which would not type, get their types here.
 #guard (treeOf (program "" [ones, "  let i = 1_u64;", "  let part = &v[i].cells[0_u64..2_u64];", "  let rest = &part^[0_u64..1_u64];",
     "  let y = 0_u64;"])).any fun tree =>
   let src := readSource tree
@@ -298,7 +294,7 @@ private def rebound := program "" ([ones, "  let part = &v[0_u64..2_u64];", "  s
       | ["v", "[", "i", "]", ".", "cells"] => some (.array .u64 3)
       | _ => sp.exprTy f pos e } src
   let at_ := stops tree c
-  at_.contains { fn := "main", pos := [3] } && !at_.contains { fn := "main", pos := [2] }
+  !at_.contains { fn := "main", pos := [2] } && !at_.contains { fn := "main", pos := [3] }
 
 /-! ## What the comparison refuses -/
 

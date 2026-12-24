@@ -214,24 +214,24 @@ before its own, so the entry of an attempted write is the same whether the
 accesses given are those made so far or all of the completed row's. -/
 
 section
-variable {Ty : Type} {c : Ctx Ty} {st : AState Ty} {before : Nat → Option Store} {part rest : List Access}
+variable {Ty : Type} {kw : KeyWidths} {c : Ctx Ty} {st : AState Ty} {before : Nat → Option Store} {part rest : List Access}
 
 theorem found_prefix {i : Nat} (h : i < part.length) :
     foundAt before (part ++ rest) i = foundAt before part i := by
   simp only [foundAt, List.getElem?_append_left h]
 
-theorem leaf_prefix (l : Leaf Ty) (n : Nat) (h : n + (leafAccesses c st l).length ≤ part.length) :
-    leafValue c st before (part ++ rest) n l = leafValue c st before part n l := by
+theorem leaf_prefix (l : Leaf Ty) (n : Nat) (h : n + (leafAccesses kw c st l).length ≤ part.length) :
+    leafValue kw c st before (part ++ rest) n l = leafValue kw c st before part n l := by
   cases l with
   | lit v => rfl
   | use p m =>
-    have pos : 0 < (leafAccesses c st (.use p m)).length := by cases m <;> simp [leafAccesses]
+    have pos : 0 < (leafAccesses kw c st (.use p m)).length := by cases m <;> simp [leafAccesses]
     simp only [leafValue]
     exact found_prefix (by omega)
 
 theorem leaves_prefix : ∀ (ls : List (Leaf Ty)) (n : Nat),
-    n + (ls.flatMap (leafAccesses c st)).length ≤ part.length →
-      leafValues c st before (part ++ rest) n ls = leafValues c st before part n ls
+    n + (ls.flatMap (leafAccesses kw c st)).length ≤ part.length →
+      leafValues kw c st before (part ++ rest) n ls = leafValues kw c st before part n ls
   | [], _, _ => rfl
   | l :: ls, n, h => by
     rw [List.flatMap_cons, List.length_append] at h
@@ -239,13 +239,13 @@ theorem leaves_prefix : ∀ (ls : List (Leaf Ty)) (n : Nat),
     rw [leaf_prefix l n (by omega), leaves_prefix ls _ (by omega)]
 
 /-- The accesses that take an argument. -/
-def argAccesses (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
-  | .own l => leafAccesses c st l
-  | .ref p => resolveAccesses c st p
+def argAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
+  | .own l => leafAccesses kw c st l
+  | .ref p => resolveAccesses kw c st p
 
 theorem args_prefix : ∀ (as : List (Arg Ty)) (n : Nat),
-    n + (as.flatMap (argAccesses c st)).length ≤ part.length →
-      argWrites c st before (part ++ rest) n as = argWrites c st before part n as
+    n + (as.flatMap (argAccesses kw c st)).length ≤ part.length →
+      argWrites kw c st before (part ++ rest) n as = argWrites kw c st before part n as
   | [], _, _ => rfl
   | .own l :: as, n, h => by
     rw [List.flatMap_cons, List.length_append] at h
@@ -260,8 +260,8 @@ theorem args_prefix : ∀ (as : List (Arg Ty)) (n : Nat),
 
 theorem args_flat (c : Ctx Ty) (st : AState Ty) (as : List (Arg Ty)) :
     (as.flatMap fun
-      | Arg.own l => leafAccesses c st l
-      | Arg.ref p => resolveAccesses c st p) = as.flatMap (argAccesses c st) := by
+      | Arg.own l => leafAccesses kw c st l
+      | Arg.ref p => resolveAccesses kw c st p) = as.flatMap (argAccesses kw c st) := by
   congr 1
 
 open RowOwners (NoWrites)
@@ -283,16 +283,16 @@ theorem quiet_append {xs ys : List (SAccess Ty)} (hx : NoWrites xs) (hy : NoWrit
 variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
-theorem quiet_args (as : List (Arg Ty)) : NoWrites (as.flatMap (argAccesses c st)) := by
+theorem quiet_args (as : List (Arg Ty)) : NoWrites (as.flatMap (argAccesses kw c st)) := by
   rw [← args_flat]
   exact RowOwners.noWrites_args c st as
 
 /-- Every event but a transfer reads what it writes before its first write. -/
 theorem evWrites_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty} (plain : e.isTransfer = false)
-    (hi : (evAccesses c st k e)[m]? = some sa) (hk : sa.kind = .write) (len : n + m ≤ part.length) :
-    evWrites c st before (part ++ rest) k n e = evWrites c st before part k n e := by
-  have leaf := RowOwners.noWrites_leaf c st
-  have resolve := RowOwners.noWrites_resolve c
+    (hi : (evAccesses kw c st k e)[m]? = some sa) (hk : sa.kind = .write) (len : n + m ≤ part.length) :
+    evWrites kw c st before (part ++ rest) k n e = evWrites kw c st before part k n e := by
+  have leaf := RowOwners.noWrites_leaf (kw := kw) c st
+  have resolve := RowOwners.noWrites_resolve (kw := kw) c
   cases e with
   | init x s =>
     have b := after_quiet (RowWrites.noWrites_leaves c st s.leaves) hi hk
@@ -305,10 +305,10 @@ theorem evWrites_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty} (plain : e.i
     | displaces =>
       simp only [hj] at hi ⊢
       have b := after_quiet
-        (pre := s.leaves.flatMap (leafAccesses c st) ++ resolveAccesses c (useLeaves c st s.leaves).1 p ++
-          [⟨.read, Kernel.resolve (useLeaves c st s.leaves).1 p, false, some p⟩])
-        (post := [⟨.write, [bindingLoc (tempName "old" k)], false, none⟩,
-          ⟨.write, Kernel.resolve (useLeaves c st s.leaves).1 p, false, some p⟩])
+        (pre := s.leaves.flatMap (leafAccesses kw c st) ++ resolveAccesses kw c (useLeaves c st s.leaves).1 p ++
+          [⟨.read, Kernel.resolve (useLeaves c st s.leaves).1 p, false, some p, none⟩])
+        (post := [⟨.write, [bindingLoc (tempName "old" k)], false, none, none⟩,
+          ⟨.write, Kernel.resolve (useLeaves c st s.leaves).1 p, false, some p, none⟩])
         (quiet_append (quiet_append (RowWrites.noWrites_leaves c st s.leaves) (resolve _ p))
           (by intro x hx; rw [List.mem_singleton.mp hx]; intro h; cases h))
         (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using hi) hk
@@ -317,16 +317,16 @@ theorem evWrites_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty} (plain : e.i
       omega
     | _ =>
       simp only [hj, List.append_nil] at hi ⊢
-      have b := after_quiet (pre := s.leaves.flatMap (leafAccesses c st) ++
-          resolveAccesses c (useLeaves c st s.leaves).1 p)
+      have b := after_quiet (pre := s.leaves.flatMap (leafAccesses kw c st) ++
+          resolveAccesses kw c (useLeaves c st s.leaves).1 p)
         (quiet_append (RowWrites.noWrites_leaves c st s.leaves) (resolve _ p)) hi hk
       simp only [List.length_append] at b
       rw [leaves_prefix s.leaves n (by omega)]
   | swap p q =>
     have b := after_quiet
-      (pre := resolveAccesses c st p ++ resolveAccesses c st q ++
-        [⟨.read, Kernel.resolve st p, false, some p⟩, ⟨.read, Kernel.resolve st q, false, some q⟩])
-      (post := [⟨.write, Kernel.resolve st p, false, some p⟩, ⟨.write, Kernel.resolve st q, false, some q⟩])
+      (pre := resolveAccesses kw c st p ++ resolveAccesses kw c st q ++
+        [⟨.read, Kernel.resolve st p, false, some p, none⟩, ⟨.read, Kernel.resolve st q, false, some q, none⟩])
+      (post := [⟨.write, Kernel.resolve st p, false, some p, none⟩, ⟨.write, Kernel.resolve st q, false, some q, none⟩])
       (quiet_append (quiet_append (resolve _ p) (resolve _ q))
         (by
           intro x hx
@@ -338,14 +338,14 @@ theorem evWrites_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty} (plain : e.i
     rw [found_prefix, found_prefix] <;> omega
   | pop base x =>
     have b := after_quiet
-      (pre := resolveAccesses c st base ++
+      (pre := resolveAccesses kw c st base ++
         [wordRead (Kernel.resolve st base) base Layout.len, wordRead (Kernel.resolve st base) base Layout.head,
           wordRead (Kernel.resolve st base) base Layout.cap,
           ⟨.consume, (match c.body.placeTy c.tc base with
             | some t => (Kernel.resolve st base).map (·.extend [.part t .last])
-            | none => []), false, (c.body.placeTy c.tc base).map fun t => base.extend [.part t .last]⟩])
+            | none => []), false, (c.body.placeTy c.tc base).map fun t => base.extend [.part t .last], none⟩])
       (post := [⟨.write, (Kernel.resolve st base).map (·.extend [.measure Layout.len]), false,
-          some (base.extend [.measure Layout.len])⟩, ⟨.write, [bindingLoc x], false, none⟩])
+          some (base.extend [.measure Layout.len]), none⟩, ⟨.write, [bindingLoc x], false, none, none⟩])
       (quiet_append (resolve _ base) (by
         intro y hy
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
@@ -381,8 +381,8 @@ theorem evWrites_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty} (plain : e.i
 /-- The selections a completed row's values are compared with hold their
 variants at each point before. -/
 theorem variantsHeldTo_of {P : Type} {ctl : Control P} : ∀ (es : List (Ev Ty)) (k n : Nat) (st : AState Ty),
-    writesMatchSourcesFrom c before (part ++ rest) ctl k n st es = true →
-      variantsHeldTo c before part k n st es = true
+    writesMatchSourcesFrom kw c before (part ++ rest) ctl k n st es = true →
+      variantsHeldTo kw c before part k n st es = true
   | [], _, _, _, _ => rfl
   | e :: es, k, n, st, h => by
     simp only [writesMatchSourcesFrom, Bool.and_eq_true] at h
@@ -391,7 +391,7 @@ theorem variantsHeldTo_of {P : Type} {ctl : Control P} : ∀ (es : List (Ev Ty))
     refine ⟨?_, variantsHeldTo_of es _ _ _ later⟩
     cases e with
     | select l v bs cov =>
-      by_cases lt : part.length < n + (leafAccesses c st l).length
+      by_cases lt : part.length < n + (leafAccesses kw c st l).length
       · simp only [lt, decide_true, Bool.true_or]
       · simp only [variantHeld] at held ⊢
         rw [leaf_prefix l n (by omega)] at held
@@ -400,12 +400,12 @@ theorem variantsHeldTo_of {P : Type} {ctl : Control P} : ∀ (es : List (Ev Ty))
 
 /-- The accesses that pass one parameter in a transfer. -/
 def passAccesses (c : Ctx Ty) (i : Nat) : List (SAccess Ty) :=
-  ⟨.consume, [bindingLoc (tempName "arg" i)], false, none⟩ ::
+  ⟨.consume, [bindingLoc (tempName "arg" i)], false, none, none⟩ ::
     match c.body.params[i]? with
     | some (x, _, .ref) =>
-      [⟨.write, [bindingLoc x], false, none⟩, ⟨.write, [bindingLoc (entryName x)], false, none⟩]
-    | some (x, _, _) => [⟨.write, [bindingLoc x], false, none⟩]
-    | none => [⟨.write, [], false, none⟩]
+      [⟨.write, [bindingLoc x], false, none, none⟩, ⟨.write, [bindingLoc (entryName x)], false, none, none⟩]
+    | some (x, _, _) => [⟨.write, [bindingLoc x], false, none, none⟩]
+    | none => [⟨.write, [], false, none, none⟩]
 
 omit [DecidableEq Ty] in
 /-- A transfer's entries, each read just before its write. -/
@@ -441,9 +441,9 @@ theorem transfer_prefix : ∀ (is : List Nat) (n m : Nat) (sa : SAccess Ty),
 
 /-- The entry of an event's write, read over the accesses before it. -/
 theorem entry_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty}
-    (hi : (evAccesses c st k e)[m]? = some sa) (hk : sa.kind = .write) (len : n + m ≤ part.length) :
-    writeEntryAt m (evAccesses c st k e) (evWrites c st before (part ++ rest) k n e) =
-      writeEntryAt m (evAccesses c st k e) (evWrites c st before part k n e) := by
+    (hi : (evAccesses kw c st k e)[m]? = some sa) (hk : sa.kind = .write) (len : n + m ≤ part.length) :
+    writeEntryAt m (evAccesses kw c st k e) (evWrites kw c st before (part ++ rest) k n e) =
+      writeEntryAt m (evAccesses kw c st k e) (evWrites kw c st before part k n e) := by
   cases plain : e.isTransfer with
   | false => rw [evWrites_prefix plain hi hk len]
   | true =>
@@ -492,25 +492,25 @@ theorem held_entry {tc : TypeCells Ty} {accs : List Access} {sa : SAccess Ty} :
 it, is what the write left. -/
 theorem node_entry {P : Type} {ctl : Control P} {sa : SAccess Ty} (hk : sa.kind = .write) :
     ∀ (es : List (Ev Ty)) (k n m : Nat) (st : AState Ty),
-      writesMatchSourcesFrom c before (part ++ rest) ctl k n st es = true →
-      (nodeAccessesFrom c k st es)[m]? = some sa → part.length = n + m →
-        ∃ w, nodeWriteAt c before part k n st es m = some w ∧
+      writesMatchSourcesFrom kw c before (part ++ rest) ctl k n st es = true →
+      (nodeAccessesFrom kw c k st es)[m]? = some sa → part.length = n + m →
+        ∃ w, nodeWriteAt kw c before part k n st es m = some w ∧
           w.leaves c.tc (leftAt before (part ++ rest) (n + m)) = true
   | [], _, _, _, _, _, hi, _ => by simp [nodeAccessesFrom] at hi
   | e :: es, k, n, m, st, h, hi, len => by
     obtain ⟨_, writes, more⟩ := RowWrites.matches_cons h
     rw [nodeAccessesFrom] at hi
     simp only [nodeWriteAt]
-    by_cases lt : m < (evAccesses c st k e).length
+    by_cases lt : m < (evAccesses kw c st k e).length
     · rw [List.getElem?_append_left lt] at hi
       obtain ⟨w, at_, left⟩ := held_entry _ n m _ writes hi hk
       rw [entry_prefix hi hk (by omega)] at at_
       exact ⟨w, by rw [ite_eq_left lt]; exact at_, left⟩
     · have ge := Nat.le_of_not_lt lt
       rw [List.getElem?_append_right ge] at hi
-      obtain ⟨w, at_, left⟩ := node_entry hk es (k + 1) (n + (evAccesses c st k e).length)
-        (m - (evAccesses c st k e).length) (evStep c st e).1 more hi (by omega)
-      rw [show n + (evAccesses c st k e).length + (m - (evAccesses c st k e).length) = n + m by omega] at left
+      obtain ⟨w, at_, left⟩ := node_entry hk es (k + 1) (n + (evAccesses kw c st k e).length)
+        (m - (evAccesses kw c st k e).length) (evStep c st e).1 more hi (by omega)
+      rw [show n + (evAccesses kw c st k e).length + (m - (evAccesses kw c st k e).length) = n + m by omega] at left
       exact ⟨w, by rw [ite_eq_right lt]; exact at_, left⟩
 
 end
@@ -669,16 +669,16 @@ theorem entry_index {w : Written Ty} {rest : List (SAccess Ty)} (all : ∀ sa �
     simp only [writeEntryAt, no, Bool.false_eq_true, ↓reduceIte] at h
     exact entry_index all xs ws (fun y hy => quiet y (List.mem_cons_of_mem _ hy)) h
 
-variable [DecidableEq Ty] {c : Ctx Ty} {before : Nat → Option Store} {accs : List Access}
+variable [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {before : Nat → Option Store} {accs : List Access}
 
 /-- The event a node's entry is of, and where. -/
 theorem write_event {w : Written Ty} : ∀ (es : List (Ev Ty)) (k n m : Nat) (st : AState Ty),
-    nodeWriteAt c before accs k n st es m = some w →
-      ∃ pre e post i, es = pre ++ e :: post ∧ m = (nodeAccessesFrom c k st pre).length + i ∧
-        i < (evAccesses c (pre.foldl (fun s e => (evStep c s e).1) st) (k + pre.length) e).length ∧
-        writeEntryAt i (evAccesses c (pre.foldl (fun s e => (evStep c s e).1) st) (k + pre.length) e)
-          (evWrites c (pre.foldl (fun s e => (evStep c s e).1) st) before accs (k + pre.length)
-            (n + (nodeAccessesFrom c k st pre).length) e) = some w
+    nodeWriteAt kw c before accs k n st es m = some w →
+      ∃ pre e post i, es = pre ++ e :: post ∧ m = (nodeAccessesFrom kw c k st pre).length + i ∧
+        i < (evAccesses kw c (pre.foldl (fun s e => (evStep c s e).1) st) (k + pre.length) e).length ∧
+        writeEntryAt i (evAccesses kw c (pre.foldl (fun s e => (evStep c s e).1) st) (k + pre.length) e)
+          (evWrites kw c (pre.foldl (fun s e => (evStep c s e).1) st) before accs (k + pre.length)
+            (n + (nodeAccessesFrom kw c k st pre).length) e) = some w
   | [], _, _, _, _, h => by simp [nodeWriteAt] at h
   | e :: es, k, n, m, st, h => by
     simp only [nodeWriteAt] at h
@@ -688,8 +688,8 @@ theorem write_event {w : Written Ty} : ∀ (es : List (Ev Ty)) (k n m : Nat) (st
     · rename_i ge
       obtain ⟨pre, e', post, i, rfl, index, lt, entry⟩ := write_event es _ _ _ _ h
       have eq : k + (e :: pre).length = k + 1 + pre.length := by rw [List.length_cons]; omega
-      have count : (nodeAccessesFrom c k st (e :: pre)).length =
-          (evAccesses c st k e).length + (nodeAccessesFrom c (k + 1) (evStep c st e).1 pre).length := by
+      have count : (nodeAccessesFrom kw c k st (e :: pre)).length =
+          (evAccesses kw c st k e).length + (nodeAccessesFrom kw c (k + 1) (evStep c st e).1 pre).length := by
         rw [nodeAccessesFrom, List.length_append]
       refine ⟨e :: pre, e', post, i, rfl, by omega, ?_, ?_⟩
       · rw [eq]
@@ -700,7 +700,7 @@ theorem write_event {w : Written Ty} : ∀ (es : List (Ev Ty)) (k n m : Nat) (st
 omit [DecidableEq Ty] in
 /-- A reference among a self-tail call's entries is its argument's. -/
 theorem arg_reference {st : AState Ty} {chk : RefCheck} : ∀ (as : List (Arg Ty)) (n j : Nat),
-    (argWrites c st before accs n as)[j]? = some (.reference chk) → ∃ p, as[j]? = some (.ref p)
+    (argWrites kw c st before accs n as)[j]? = some (.reference chk) → ∃ p, as[j]? = some (.ref p)
   | [], _, _, h => by simp [argWrites] at h
   | .own _ :: _, _, 0, h => by simp [argWrites] at h
   | .ref p :: _, _, 0, _ => ⟨p, rfl⟩
@@ -715,16 +715,16 @@ theorem arg_reference {st : AState Ty} {chk : RefCheck} : ∀ (as : List (Arg Ty
 formation or a selection, an atomic statement's last, a self-tail call's of a
 reference argument, or a transfer's. -/
 theorem reference_event {st : AState Ty} {k n i : Nat} {e : Ev Ty} {chk : RefCheck}
-    (h : writeEntryAt i (evAccesses c st k e) (evWrites c st before accs k n e) = some (.reference chk))
-    (lt : i < (evAccesses c st k e).length) :
-    (∃ name j lead, e.boundRefs[j]? = some name ∧ (evAccesses c st k e).length = lead + e.boundRefs.length ∧
+    (h : writeEntryAt i (evAccesses kw c st k e) (evWrites kw c st before accs k n e) = some (.reference chk))
+    (lt : i < (evAccesses kw c st k e).length) :
+    (∃ name j lead, e.boundRefs[j]? = some name ∧ (evAccesses kw c st k e).length = lead + e.boundRefs.length ∧
       i = lead + j) ∨
-    (∃ x p g, e = .atomicBegin x p g ∧ i + 1 = (evAccesses c st k e).length) ∨
+    (∃ x p g, e = .atomicBegin x p g ∧ i + 1 = (evAccesses kw c st k e).length) ∨
     (∃ f args ws dest j p, e = .call f args ws dest true ∧ args[j]? = some (.ref p) ∧
-      i + args.length = (evAccesses c st k e).length + j) ∨ e.isTransfer = true := by
+      i + args.length = (evAccesses kw c st k e).length + j) ∨ e.isTransfer = true := by
   have batch : ∀ (lead : List (SAccess Ty)), RowOwners.NoWrites lead →
-      evAccesses c st k e = lead ++ e.boundRefs.map (fun x => ⟨.write, [bindingLoc x], false, none⟩) →
-      ∃ name j lead, e.boundRefs[j]? = some name ∧ (evAccesses c st k e).length = lead + e.boundRefs.length ∧
+      evAccesses kw c st k e = lead ++ e.boundRefs.map (fun x => ⟨.write, [bindingLoc x], false, none, none⟩) →
+      ∃ name j lead, e.boundRefs[j]? = some name ∧ (evAccesses kw c st k e).length = lead + e.boundRefs.length ∧
         i = lead + j := by
     intro lead quiet eq
     rw [eq] at h lt
@@ -733,9 +733,9 @@ theorem reference_event {st : AState Ty} {k n i : Nat} {e : Ev Ty} {chk : RefChe
     have inside : i - lead.length < e.boundRefs.length := by omega
     exact ⟨e.boundRefs[i - lead.length], i - lead.length, lead.length, List.getElem?_eq_getElem inside,
       by rw [eq, List.length_append, List.length_map], by omega⟩
-  have resolve := RowOwners.noWrites_resolve c
+  have resolve := RowOwners.noWrites_resolve (kw := kw) c
   have read : ∀ {locs : List (Loc Ty)} {p : Option (RPlace Ty)},
-      RowOwners.NoWrites [(⟨.read, locs, false, p⟩ : SAccess Ty)] := by
+      RowOwners.NoWrites [(⟨.read, locs, false, p, none⟩ : SAccess Ty)] := by
     intro _ _ x hx
     rw [List.mem_singleton.mp hx]
     intro h
@@ -744,8 +744,8 @@ theorem reference_event {st : AState Ty} {k n i : Nat} {e : Ev Ty} {chk : RefChe
   cases e with
   | formRef x p => exact .inl (batch _ (resolve st p) rfl)
   | formEntries x m keys s =>
-    exact .inl (batch (resolveAccesses c st m ++ resolveAccesses c st keys ++
-        [⟨.read, Kernel.resolve st keys, false, some keys⟩])
+    exact .inl (batch (resolveAccesses kw c st m ++ resolveAccesses kw c st keys ++
+        [⟨.read, Kernel.resolve st keys, false, some keys, none⟩])
       (quiet_append (quiet_append (resolve st m) (resolve st keys)) read)
       (by simp [evAccesses, Ev.boundRefs]))
   | formRange x b lo hi =>
@@ -757,9 +757,9 @@ theorem reference_event {st : AState Ty} {k n i : Nat} {e : Ev Ty} {chk : RefChe
     exact .inl (batch _ (resolve st p) (by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def]))
   | atomicBegin x p g =>
     refine .inr (.inl ⟨x, p, g, rfl, ?_⟩)
-    have eq : evAccesses c st k (.atomicBegin x p g) =
-        (resolveAccesses c st p ++ [⟨.read, Kernel.resolve st p, false, some p⟩]) ++
-          [⟨.write, [bindingLoc x], false, none⟩] := by simp [evAccesses]
+    have eq : evAccesses kw c st k (.atomicBegin x p g) =
+        (resolveAccesses kw c st p ++ [⟨.read, Kernel.resolve st p, false, some p, none⟩]) ++
+          [⟨.write, [bindingLoc x], false, none, none⟩] := by simp [evAccesses]
     rw [eq] at h lt ⊢
     have low := entry_after _ i _ (quiet_append (resolve st p) read) h
     rw [List.length_append, List.length_singleton] at lt ⊢
@@ -769,12 +769,12 @@ theorem reference_event {st : AState Ty} {k n i : Nat} {e : Ev Ty} {chk : RefChe
     | false => simp [evWrites] at mem
     | true =>
       refine .inr (.inr (.inl ?_))
-      have eq : evAccesses c st k (.call f args ws dest true) =
-          (args.flatMap (argAccesses c st)) ++ (List.range args.length).map
-            fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩ := by
+      have eq : evAccesses kw c st k (.call f args ws dest true) =
+          (args.flatMap (argAccesses kw c st)) ++ (List.range args.length).map
+            fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩ := by
         rw [← args_flat]
         rfl
-      have writes : evWrites c st before accs k n (.call f args ws dest true) = argWrites c st before accs n args :=
+      have writes : evWrites kw c st before accs k n (.call f args ws dest true) = argWrites kw c st before accs n args :=
         rfl
       rw [writes, eq] at h
       rw [eq] at lt ⊢
@@ -834,17 +834,17 @@ node's event writes one. -/
 theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
     (wrote : x.added = RowEvent.ofWrite x.access x.access.place w) (left : x.after.get? x.access.place = some w)
     {accs : List Access} {chk : RefCheck}
-    (entry : nodeWriteAt d.context d.snapshot accs 0 0 d.input d.node.evs (RowEvent.accesses x.prior).length =
+    (entry : nodeWriteAt d.widths d.context d.snapshot accs 0 0 d.input d.node.evs (RowEvent.accesses x.prior).length =
       some (.reference chk)) : w.targets.isSome = true := by
   obtain ⟨pre, e, post, i, split, index, lt, entry⟩ := write_event _ _ _ _ _ entry
   obtain ⟨hi, hn, hs, parts⟩ := d.capturePositions pre
   obtain ⟨sources, _⟩ := d.source_records
   have place : 0 + pre.length = (d.captures pre).index := by rw [hi, Nat.zero_add]
   rw [place, ← hs] at lt entry
-  change _ = (nodeAccesses d.context d.input pre).length + i at index
+  change _ = (nodeAccesses d.widths d.context d.input pre).length + i at index
   rw [← hn] at index
   have stop : (d.captures (pre ++ [e])).accesses = (d.captures pre).accesses +
-      (evAccesses d.context (d.captures pre).input (d.captures pre).index e).length := by
+      (evAccesses d.widths d.context (d.captures pre).input (d.captures pre).index e).length := by
     simp [RowRun.captures, capturesThrough, List.foldl_append, captureEvent]
   have same : ∀ {y : RowAccess d} {q : Root} {ts : List Place} {base : RefSupport},
       (RowEvent.accesses x.prior).length = (RowEvent.accesses y.prior).length →
@@ -884,12 +884,12 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
       have write : sa.kind = .write := by
         simp only [accessMatches, Bool.and_eq_true] at fits
         exact (beq_iff_eq.mp fits.1.1.1).symm.trans kind
-      have eq : evAccesses d.context d.input 0 (.atomicBegin y h g) =
-          (resolveAccesses d.context d.input h ++ [⟨.read, resolve d.input h, false, some h⟩]) ++
-            [⟨.write, [bindingLoc y], false, none⟩] := by simp [evAccesses]
-      have whole : nodeAccesses d.context d.input ([] ++ [Ev.atomicBegin y h g]) =
-          (resolveAccesses d.context d.input h ++ [⟨.read, resolve d.input h, false, some h⟩]) ++
-            [⟨.write, [bindingLoc y], false, none⟩] := by
+      have eq : evAccesses d.widths d.context d.input 0 (.atomicBegin y h g) =
+          (resolveAccesses d.widths d.context d.input h ++ [⟨.read, resolve d.input h, false, some h, none⟩]) ++
+            [⟨.write, [bindingLoc y], false, none, none⟩] := by simp [evAccesses]
+      have whole : nodeAccesses d.widths d.context d.input ([] ++ [Ev.atomicBegin y h g]) =
+          (resolveAccesses d.widths d.context d.input h ++ [⟨.read, resolve d.input h, false, some h, none⟩]) ++
+            [⟨.write, [bindingLoc y], false, none, none⟩] := by
         rw [← eq]
         simp [nodeAccesses, nodeAccessesFrom]
       rw [split, whole] at static
@@ -900,7 +900,7 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
         cases h)) static write
       have high := (List.getElem?_eq_some_iff.mp static).1
       have here : (d.captures ([] : List (Ev Ty))).accesses = 0 := rfl
-      change i + 1 = (evAccesses d.context d.input 0 (.atomicBegin y h g)).length at last
+      change i + 1 = (evAccesses d.widths d.context d.input 0 (.atomicBegin y h g)).length at last
       rw [eq] at last
       rw [List.length_append, List.length_singleton] at high last
       exact same (y := z) (by omega) record
@@ -909,19 +909,19 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
     simp only [arg] at refs
     have small := (List.getElem?_eq_some_iff.mp arg).1
     let ops := args.flatMap fun
-      | .own l => leafAccesses d.context (d.captures pre).input l
-      | .ref p => resolveAccesses d.context (d.captures pre).input p
+      | .own l => leafAccesses d.widths d.context (d.captures pre).input l
+      | .ref p => resolveAccesses d.widths d.context (d.captures pre).input p
     have static : ∀ j' < args.length,
-        (nodeAccesses d.context d.input d.node.evs)[(d.captures pre).accesses + ops.length + j']? =
-          some ⟨.write, [bindingLoc (tempName "arg" j')], false, none⟩ := by
+        (nodeAccesses d.widths d.context d.input d.node.evs)[(d.captures pre).accesses + ops.length + j']? =
+          some ⟨.write, [bindingLoc (tempName "arg" j')], false, none, none⟩ := by
       intro j' small'
-      have list : nodeAccesses d.context d.input d.node.evs = nodeAccesses d.context d.input pre ++
-          ((ops ++ (List.range args.length).map fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩) ++
-            nodeAccessesFrom d.context ((d.captures pre).index + 1)
+      have list : nodeAccesses d.widths d.context d.input d.node.evs = nodeAccesses d.widths d.context d.input pre ++
+          ((ops ++ (List.range args.length).map fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩) ++
+            nodeAccessesFrom d.widths d.context ((d.captures pre).index + 1)
               (evStep d.context (d.captures pre).input (.call f args ws dest true)).1 post) := by
         rw [split, parts, nodeAccessesFrom] <;> rfl
       have size : j' < ((List.range args.length).map fun i =>
-          (⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty)).length := by simpa using small'
+          (⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩ : SAccess Ty)).length := by simpa using small'
       rw [list, hn, Nat.add_assoc, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left,
         List.append_assoc, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left,
         List.getElem?_append_left size, List.getElem?_map, List.getElem?_range small'] <;> rfl
@@ -980,7 +980,7 @@ theorem transfer_reference {before : Nat → Option Store} {accs : List Access} 
       writeEntryAt m (is.flatMap (passAccesses c)) (transferWrites c before accs n is) = some (.reference chk) →
       ∃ (i : Nat) (x : String) (t : Ty) (y : String),
         c.body.params[i]? = some (x, t, BindMode.ref) ∧ (y = x ∨ y = entryName x) ∧
-        (is.flatMap (passAccesses c))[m]? = some ⟨.write, [bindingLoc y], false, none⟩
+        (is.flatMap (passAccesses c))[m]? = some ⟨.write, [bindingLoc y], false, none, none⟩
   | [], _, _, h => by simp [writeEntryAt] at h
   | i :: is, n, m, h => by
     have ih := fun n' m' => transfer_reference (before := before) (accs := accs) (chk := chk) is n' m'
@@ -1112,19 +1112,19 @@ theorem transfer_stored {P : Type} {r : StrandReach} {start : Row P} {initial fi
     (names : ∀ p ∈ c.body.params, machineName p.1 = false) (distinct : c.body.boundNames.Nodup)
     (ok : execRow r start initial [] = .ok final events ctl)
     (matched : accessesMatch c.tc val initial now act dests (RowEvent.accesses events)
-      (nodeAccesses c a [.transfer fn c.body.params.length]) = true)
+      (nodeAccesses (keyWidths val) c a [.transfer fn c.body.params.length]) = true)
     (passed : transferLeaves c initial final act [.transfer fn c.body.params.length] = true)
     (entered : entryHeld c final act [.transfer fn c.body.params.length] = true)
     {row next : Row P} {s t : Store} {acc added : List RowEvent} {x : Access}
     (path : RowPrefix r start initial row s acc) (move : RowAdvance r row s x added next t)
     (rest : execRow r next t (acc ++ added) = .ok final events ctl) {w : Held} (left : t.get? x.place = some w)
     {accs : List Access} {chk : RefCheck}
-    (entry : nodeWriteAt c before accs 0 0 a [.transfer fn c.body.params.length] (RowEvent.accesses acc).length =
+    (entry : nodeWriteAt (keyWidths val) c before accs 0 0 a [.transfer fn c.body.params.length] (RowEvent.accesses acc).length =
       some (.reference chk)) : w.targets.isSome = true := by
   simp only [nodeWriteAt] at entry
   split at entry <;> try contradiction
   obtain ⟨i, x₀, ty, y, param, name, static⟩ := transfer_reference (List.range c.body.params.length) 0 _ entry
-  have list : nodeAccesses c a [.transfer fn c.body.params.length] =
+  have list : nodeAccesses (keyWidths val) c a [.transfer fn c.body.params.length] =
       (List.range c.body.params.length).flatMap (passAccesses c) := by
     simp only [nodeAccesses, nodeAccessesFrom, List.append_nil]
     rfl
@@ -1235,7 +1235,7 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
       rw [split] at r
       exact recordsFollow_of more acc _ r
   have second := rowSourcesTo_of (RowEvent.accesses acc).length node.evs ⟨a, 0, 0, []⟩ sources
-  have third : variantsHeldTo c (rowStoreBefore R.code m st f) (RowEvent.accesses acc) 0 0 a node.evs = true := by
+  have third : variantsHeldTo (keyWidths (R.val m f)) c (rowStoreBefore R.code m st f) (RowEvent.accesses acc) 0 0 a node.evs = true := by
     have written := facts.writesMatchSources
     unfold writesMatchSources at written
     rw [split] at written

@@ -121,6 +121,7 @@ import Whitefoot.StateCall
 import Whitefoot.StateCode
 import Whitefoot.StateSource
 import Whitefoot.StateSourceEdges
+import Whitefoot.StateSummaries
 import Whitefoot.StateSourceCode
 import Whitefoot.StateStatements
 import Whitefoot.StateProof.Basics
@@ -567,6 +568,7 @@ import Whitefoot.OwnProofs.OwedRelease
 import Whitefoot.OwnProofs.OwedObject
 import Whitefoot.OwnProofs.OwedRetire
 import Whitefoot.OwnProofs.Calls
+import Whitefoot.OwnProofs.StaticAccesses
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallAccess
 import Whitefoot.OwnProofs.CallFill

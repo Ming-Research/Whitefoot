@@ -299,8 +299,8 @@ def guardReading (x : String) : Lowered :=
       | ctl => ctl)] }
 
 /-- An atomic statement whose guard reads slot `i` of its state, with `i`
-initialized before it or not. Chapter 7's analysis reads no place of a guard,
-so it accepts both. The test reads what the guard's place selects, in order. -/
+initialized before it or not. Chapter 7's analysis judges a guard's place by
+its root and not its subscript's binding, so it accepts both. The test reads what the guard's place selects, in order. -/
 def guardSubscript (live : Bool) : Lowered :=
   { prog := [{
       locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref), ("i", "u64", .own),

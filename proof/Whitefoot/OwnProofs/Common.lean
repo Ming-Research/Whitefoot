@@ -1,6 +1,7 @@
 import Whitefoot.OwnStatements
 import Whitefoot.Determinism
 import Whitefoot.OwnProofs.NodeAcceptance
+import Whitefoot.OwnProofs.StaticAccesses
 
 /-!
 # What the proofs of part L4 share
@@ -22,6 +23,8 @@ no step changes them is `ConstantsKept.lean`'s.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 
 /-- The nested walk runs at the moved field's position. Its members and
 the siblings on either side account for the whole walk. -/
@@ -699,7 +702,7 @@ structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : 
   tailArgsHeld : tailArgsHeld c val store act st0 node.evs = true
   noPreparedRefs : (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true
   pendingFit : pendingFit c store st0 node.evs ctl.pendingDest = true
-  writesMatchSources : writesMatchSources c before (RowEvent.accesses evs) st0 node.evs ctl = true
+  writesMatchSources : writesMatchSources (keyWidths val) c before (RowEvent.accesses evs) st0 node.evs ctl = true
 
 theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}

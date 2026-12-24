@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Overlap
+import Whitefoot.OwnProofs.StaticAccesses
 
 /-!
 # Part L4, block F, part 2 (#929): a step's writes lie under its row
@@ -16,6 +17,8 @@ selection gives `EffectCover` directly and lies below an entry target for
 
 namespace Kernel
 
+variable {kw : KeyWidths}
+
 section
 variable {Ty : Type} [DecidableEq Ty]
 
@@ -25,7 +28,7 @@ private def rowAllows (c : Ctx Ty) (a : SAccess Ty) : Bool :=
   a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))
 
 private theorem allowsCoveredFields (c : Ctx Ty) (k : Nat) (fields : List Nat) :
-    (fields.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none⟩ : SAccess Ty)).all
+    (fields.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none, none⟩ : SAccess Ty)).all
       (rowAllows c) = true := by
   apply List.all_eq_true.mpr
   intro a ha
@@ -35,7 +38,7 @@ private theorem allowsCoveredFields (c : Ctx Ty) (k : Nat) (fields : List Nat) :
 /-- The event index names only the temporaries for a displaced value or
 covered fields. Their writes are to whole bindings of this activation. -/
 private theorem allowsAtIndex (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) (k : Nat) :
-    (evAccesses c st k e).all (rowAllows c) = (evAccesses c st 0 e).all (rowAllows c) := by
+    (evAccesses kw c st k e).all (rowAllows c) = (evAccesses kw c st 0 e).all (rowAllows c) := by
   cases e <;> try rfl
   case assign p s =>
     cases h : targetJudgment c (useLeaves c st s.leaves).1 p <;>
@@ -49,11 +52,11 @@ private theorem allowsAtIndex (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) (k : Nat
 /-- The fold in `programEvsAll` and the list in `nodeAccessesFrom` visit
 each event in the same state. -/
 private theorem allowsFrom (c : Ctx Ty) (ok : AState Ty → Ev Ty → Bool)
-    (allows : ∀ st e, ok st e = true → (evAccesses c st 0 e).all (rowAllows c) = true)
+    (allows : ∀ st e, ok st e = true → (evAccesses kw c st 0 e).all (rowAllows c) = true)
     (es : List (Ev Ty)) (st : AState Ty) (start : Bool) (k : Nat)
     (h : (es.foldl (fun (acc : Bool × AState Ty) e =>
       (acc.1 && ok acc.2 e, (evStep c acc.2 e).1)) (start, st)).1 = true) :
-    start = true ∧ (nodeAccessesFrom c k st es).all (rowAllows c) = true := by
+    start = true ∧ (nodeAccessesFrom kw c k st es).all (rowAllows c) = true := by
   induction es generalizing st start k with
   | nil => exact ⟨h, rfl⟩
   | cons e es ih =>
@@ -66,8 +69,8 @@ private theorem allowsAtNode {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
     {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
     (hn : nodeAt? tc prog pr fn j = some (c, st, node))
     {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool} (hp : programEvsAll tc pr prog ok = true)
-    (allows : ∀ s e, ok fn c.body c s e = true → (evAccesses c s 0 e).all (rowAllows c) = true) :
-    (nodeAccesses c st node.evs).all (rowAllows c) = true := by
+    (allows : ∀ s e, ok fn c.body c s e = true → (evAccesses kw c s 0 e).all (rowAllows c) = true) :
+    (nodeAccesses kw c st node.evs).all (rowAllows c) = true := by
   obtain ⟨b, hb, hs, hj, rfl⟩ := nodeAt?_some hn
   obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
   obtain ⟨hidx, _⟩ := List.getElem?_eq_some_iff.mp hj
@@ -78,16 +81,22 @@ private theorem allowsAtNode {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
   simp only [hs, hj, Option.bind_some, id] at he
   exact (allowsFrom (ctxAt tc (pr fn) b j) (ok fn b (ctxAt tc (pr fn) b j)) allows node.evs st true 0 he).2
 
-/-- Keep the order of the node's accesses when using row coverage. -/
+/-- Keep the order of the node's accesses when using row coverage. The row
+check judges one read of each key's bytes, which stands for all of them. -/
 theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
     (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true) :
-    (nodeAccesses c st node.evs).all (fun a =>
+    (nodeAccesses kw c st node.evs).all (fun a =>
       a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))) = true := by
   unfold rowsCover at hr
-  exact allowsAtNode hn (Bool.and_eq_true_iff.mp hr).2 (by
+  have static := allowsAtNode (kw := oneRead) hn (Bool.and_eq_true_iff.mp hr).2 (by
     intro s e h
     exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
+  refine List.all_eq_true.mpr fun a ha => ?_
+  obtain ⟨b, hb, kind, locs, _⟩ := nodeAccesses_listed c st node.evs a ha
+  have allowed := List.all_eq_true.mp static b hb
+  rw [rowAllows, kind, locs] at allowed
+  exact allowed
 
 private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {entry : Store} {before : Nat → Option Store}
     {act : ActId} {dest : List Place} {as : List Access} {ss : List (SAccess Ty)}
@@ -123,9 +132,9 @@ theorem matchedNodeWrite {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → 
     {val : Valuation} {entry : Store} {before : Nat → Option Store} {act : ActId} {dest : List Place}
     {as : List Access}
     (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true)
-    (hm : accessesMatch c.tc val entry before act dest as (nodeAccesses c st node.evs) = true)
+    (hm : accessesMatch c.tc val entry before act dest as (nodeAccesses kw c st node.evs) = true)
     {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
-    ∃ s ∈ nodeAccesses c st node.evs, a.kind = s.kind ∧
+    ∃ s ∈ nodeAccesses kw c st node.evs, a.kind = s.kind ∧
       ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
         ∃ now, concretizesB c.tc val (formationStore entry now act l.known.root) act l a.place = true := by
   exact matchedWrite hm (nodeAccessesUnderRow hn hr) ha hw
