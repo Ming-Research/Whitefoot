@@ -132,7 +132,7 @@ STATE-1's sentence, which the C2 interface below uses as its meaning:
   the body writes on a path back to the header, and composes a path above
   one from its parts (STATE-5).
 - The state holds no fact about object identity, on two grounds. An atomic
-  statement touches one shared object, so no judgment has to prove two
+  statement writes one shared object, so no judgment has to prove two
   objects apart. And the second rejected line of decision
   `atomic-statement-names-its-targets` records that `shared_share` makes
   handles at run time, so no static rule can tell two handles apart. A
