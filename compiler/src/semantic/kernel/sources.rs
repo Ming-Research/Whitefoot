@@ -901,6 +901,11 @@ impl<'c> Walk<'c> {
                 let function = self.context.function;
                 let (mut facts, mut repair) = (Vec::new(), None);
                 if !std::mem::replace(&mut self.decided, true) {
+                    // A requirement may be all that reads a value a fact names.
+                    let contracts = self.context.contracts;
+                    for requirement in contracts.requirements(function.id) {
+                        payloads::name_reads(self, state, point, &requirement.reads)?;
+                    }
                     for fact in derivation.deciding(state, point, value, truth)? {
                         facts.push(payloads::spell_fact(self, state, point, &fact)?);
                     }
