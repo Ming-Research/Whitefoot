@@ -638,31 +638,6 @@ theorem joining_not_late (facts : MemberFacts c env J V den T n) (unended : n.en
   rw [(start_strand look).1] at mode
   cases mode
 
-/-- Where the sites of origins of length `L` are the last ones taken, no
-unfinished member of one of them waits at a join. -/
-theorem member_runs {L : Nat} (facts : MemberFacts c (env.below (L + 1)) J V den T n)
-    (unended : n.ended = none) {z : StrandId} (member : n.levelMember L z = true)
-    (look : n.strand? z = some st) (live : st.completed = false) :
-    ∀ ids cells next, st.mode ≠ .joining ids cells next := by
-  intro ids cells next mode
-  obtain ⟨⟨y, k⟩, mem, test⟩ := List.any_eq_true.mp member
-  simp only [Bool.and_eq_true, beq_iff_eq] at test
-  obtain ⟨⟨rfl, taken⟩, level⟩ := test
-  have hid := Lineage.foundId look
-  have state := (preserves facts unended).state ⟨facts.reached, .refl _⟩
-  obtain ⟨b, _, starts, _⟩ := state.launch st (Lineage.lookupSelf look) live k ⟨by rw [hid]; exact mem, taken⟩
-  have long : st.id.length = L + 1 := by
-    rw [starts.2.2.2.2.1]
-    simp [level]
-  rcases (source facts unended y st look ids cells next mode).2 with ⟨_, context⟩ | ⟨d, occurs, _, _, _, frames, _⟩
-  · rw [state.member look ⟨mem, taken⟩] at context
-    cases context
-  · obtain ⟨_, _, _, _, ⟨fs, top⟩, _, chosen, _⟩ := occurs
-    have under := ((state.get look).stack.frame d.frame (by rw [frames, top]; exact List.mem_cons_self)).owner.under
-    have le := Lineage.lengthLe under
-    simp only [Env.below, Bool.and_eq_true, decide_eq_true_eq] at chosen
-    omega
-
 end
 
 /-! ## What a join changes

@@ -316,8 +316,8 @@ def premisesOf (S : Sites) (c : Script) : Bool :=
 -- A member that is handed a handle of a shared object is excluded: the
 -- permission refuses its site once the release of such a handle is an access
 -- of the member (`lateRelease`'s second member ends the last handle, so its
--- cleanup writes the state). Nothing else of the premises excludes the first
--- two.
+-- cleanup writes the state). Nothing else of the premises excludes `closesSee`.
+-- A member of `nestedStuck` is stuck, which `ChoiceFaithful` excludes too.
 #guard [closesSee, nestedStuck].all fun c =>
   viewsHold pathJudges (oneSite noAccess) c takeAll && (openStates c takeAll).all frozenHoldsNoSharedAt
 #guard [closesSee, nestedStuck, lateRelease].all fun c => !membersEndNoShared c takeAll
