@@ -126,6 +126,12 @@ def own (name : String) (v : Owned) : Bool :=
   startValue (L3.actualCells declared L3.segmentsLengths) [] (fun _ => Ty.unit)
     (.named (.program bundleModule name) [] [] []) v
 
+-- An enum may declare no variant, and then no value is of its type
+-- (`HasType.enum_`): the empty node is a struct's without fields.
+def noVariant : Inventory := Inventory.of [("Empty", { kind := .enum })]
+#guard !startValue (L3.actualCells noVariant L3.segmentsLengths) [] (fun _ => Ty.unit)
+  (.named (.program bundleModule "Empty") [] [] []) (.agg false 0 .nil)
+
 def aRow (cells : List Owned) : Owned := strct [u 7, .fullArray cells]
 
 #guard own "Row" (aRow [u 1, u 2]) && !own "Row" (aRow [u 1]) && !own "Row" (strct [u 7])
