@@ -273,7 +273,7 @@ theorem Current.pendingStep (cur : Current m u a) {p : Pending} {rest : List Pen
       cases step
       simp only [Owed] at owed
       obtain ⟨data, fresh⟩ := cur.base.endOfLife (r := r)
-        (fun k => ⟨a, _, rest, look, pending, .inr ⟨k, o, r, rfl, rfl⟩⟩) owed.1 owed.2 run
+        (fun ob found => ⟨a, _, rest, look, pending, .inr ⟨ob, o, r, found, rfl, rfl⟩⟩) owed.1 owed.2 run
       exact cur.pendingResult pending data fresh
     · cases step
   | drop act =>

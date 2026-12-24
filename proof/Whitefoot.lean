@@ -452,6 +452,7 @@ import Whitefoot.ConcurrencyProof.HandleSources
 import Whitefoot.ConcurrencyProof.RootChanges
 import Whitefoot.ConcurrencyProof.CleanupOwned
 import Whitefoot.ConcurrencyProof.StepHandles
+import Whitefoot.ConcurrencyProof.MemberObjects
 import Whitefoot.Types
 import Whitefoot.TypeArguments
 import Whitefoot.ArgumentTable

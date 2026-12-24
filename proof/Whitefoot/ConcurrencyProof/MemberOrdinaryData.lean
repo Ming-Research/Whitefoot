@@ -356,8 +356,8 @@ variable {P : Type} {m u v t : Machine P} {st : Strand P} {o : ObjId}
 ends the life of the object whose root `p` is. -/
 def Cleans (u : Machine P) (s : StrandId) (p : Place) : Prop :=
   ∃ t head rest, u.strand? s = some t ∧ t.pending = head :: rest ∧
-    ((∃ w, head = .release p w) ∨ ∃ (k : ObjKind) (o : ObjId) (r : Option Place),
-      head = .endOfLife o r ∧ p = ⟨k.root o, []⟩)
+    ((∃ w, head = .release p w) ∨ ∃ (ob : Obj) (o : ObjId) (r : Option Place),
+      u.obj? o = some ob ∧ head = .endOfLife o r ∧ p = ⟨ob.kind.root o, []⟩)
 
 /-- Only the step a strand owes consumes the state of an object the strand
 does not hold; the other case is the root of an object the step creates. -/
@@ -711,7 +711,7 @@ theorem release (h : Built m u st v) {p : Place} {w : Owned → List ObjId}
   · cases run
 
 theorem endOfLife (h : Built m u st v) {r : Option Place}
-    (cleans : ∀ k : ObjKind, Cleans u st.id ⟨k.root o, []⟩) (z : Zero u o)
+    (cleans : ∀ ob, v.obj? o = some ob → Cleans u st.id ⟨ob.kind.root o, []⟩) (z : Zero u o)
     (recv : ∀ p, r = some p → Granted m u st p)
     (run : Kernel.endOfLife v st.id o r = .ok (t, ps)) :
     Built m u st t ∧ ∀ x ∈ ps, Owed m t st x := by
@@ -762,7 +762,7 @@ theorem endOfLife (h : Built m u st v) {r : Option Place}
     intro k hk
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     rcases hk with rfl | rfl
-    · exact ⟨root.loc, fun _ => .inl ⟨root, .inr (cleans _)⟩⟩
+    · exact ⟨root.loc, fun _ => .inl ⟨root, .inr (cleans ob found)⟩⟩
     · exact ⟨target.1.loc, fun _ => .inl ⟨target.1, .inl target.2⟩⟩
 
 private theorem copyReads (acts : List ActId) (i : Nat) (same : ∀ a ∈ acts, Same m st.id a.1) :

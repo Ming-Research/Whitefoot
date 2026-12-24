@@ -227,7 +227,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) (ctl : Control P)
   drop := fun h _ => h.keep (.of rfl)
   write := fun h ok => h.keep (.write ok)
   counts := fun h _ _ _ _ => h.keep (.of rfl)
-  call := fun h _ _ => h.keep (Less.counts (.of ((ReplayOwed.emit_objects _ _ _).trans rfl)))
+  call := fun h _ _ => h.keep (Less.counts (by exact .of ((ReplayOwed.emit_objects _ _ _).trans rfl)))
   start := fun h _ _ _ => h.keep (.of ((ReplayOwed.emit_objects _ _ _).trans rfl))
   launch := fun h _ _ => h.keep (.launch _ _ _ _ _ _ _ _)
   inOrder := fun h _ _ => h.keep (.inOrder _ _ _ _ _)
@@ -481,7 +481,7 @@ theorem owedLeaf {st : Strand P} {p : Pending} {es : List Effect} {q : Place}
     split at ok <;> try contradiction
     rename_i m' pend done
     cases ok
-    have leaf : HandleLeaves.Leaf m'.store o q := leaf
+    replace leaf : HandleLeaves.Leaf m'.store o q := leaf
     unfold release at done
     split at done <;> try contradiction
     rename_i s _ put
@@ -501,7 +501,7 @@ theorem owedLeaf {st : Strand P} {p : Pending} {es : List Effect} {q : Place}
     split at ok <;> try contradiction
     rename_i m' pend done
     cases ok
-    have leaf : HandleLeaves.Leaf m'.store o q := leaf
+    replace leaf : HandleLeaves.Leaf m'.store o q := leaf
     simp only [endOfLife] at done
     split at done <;> try contradiction
     rename_i ob found
@@ -533,7 +533,7 @@ theorem owedLeaf {st : Strand P} {p : Pending} {es : List Effect} {q : Place}
     simp only [pendingStep] at ok
     split at ok <;> try contradiction
     cases ok
-    have leaf : HandleLeaves.Leaf ((a.emit st.id (activationEnd a act)).store.dropActivation act) o q := leaf
+    replace leaf : HandleLeaves.Leaf ((a.emit st.id (activationEnd a act)).store.dropActivation act) o q := leaf
     rw [Machine.emit_store] at leaf
     exact drop_leaf leaf
 
@@ -641,7 +641,8 @@ theorem memberHands [Code C P] {c : C} {env : Env} {last last' : Machine P} {src
     cases Option.some.inj (hw.symm.trans look)
     rw [isMember] at no
     cases no
-  have oldKid : ∀ {z : Strand P}, u.strand? z.id = some z → z.member = false → z.id ∉ StrandJoins.kids x₂ := by
+  have oldKid : ∀ {z : Strand P}, u.strand? z.id = some z → z.member = false →
+      z.id ∉ StrandJoins.kids x₂ := by
     intro z hz context kid
     obtain ⟨org, j, eq, owner⟩ := (StepKeeps.sound reach _ _ look).kids _ (kids_mem.mp kid)
     exact below hz context (eq ▸ owner.under.trans (List.prefix_append _ _))

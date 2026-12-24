@@ -903,15 +903,18 @@ theorem sound_passed (made : HandlesNotMade c env m) (lists : CreationsListHandl
   · exact absurd rfl (kind_some kind)
   · exact absurd rfl (kind_some kind)
 
-/-- A frozen object or a word holds no handle of a shared object. -/
-theorem frozenHoldsNoShared_of (reach : Reaches c env (Machine.start c) m) (made : HandlesNotMade c env m)
-    (lists : CreationsListHandles c env m) (rows : RowsStayLocalIn c env m) : FrozenHoldsNoShared m := by
-  have sound := sound_passed made lists rows m ⟨reach, .refl _⟩
+/-- A frozen object or a word holds no handle of a shared object, at any
+machine the execution passed. -/
+theorem frozen_passed (made : HandlesNotMade c env m) (lists : CreationsListHandles c env m)
+    (rows : RowsStayLocalIn c env m) : ∀ u, PassesThrough c env m u → FrozenHoldsNoShared u := by
+  intro u path
+  have reach := path.1
+  have sound := sound_passed made lists rows u path
   rintro r h at_ ⟨o, target⟩
   have target : Target o r := target
-  have here : m.obj? o ≠ none := fun gone => by
+  have here : u.obj? o ≠ none := fun gone => by
     have roots := (ObjectPlaces.reachedFacts (ObjectPlaces.stepLaw c) reach).1 o
-      ((ObjectPlaces.life_none m o).mpr gone)
+      ((ObjectPlaces.life_none u o).mpr gone)
     rcases target with rfl | rfl
     · rw [roots.1] at at_
       cases at_
@@ -938,6 +941,11 @@ theorem frozenHoldsNoShared_of (reach : Reaches c env (Machine.start c) m) (made
       cases has
   · rw [sound.lone o k kind r target root] at at_
     cases at_
+
+/-- A frozen object or a word holds no handle of a shared object. -/
+theorem frozenHoldsNoShared_of (reach : Reaches c env (Machine.start c) m) (made : HandlesNotMade c env m)
+    (lists : CreationsListHandles c env m) (rows : RowsStayLocalIn c env m) : FrozenHoldsNoShared m :=
+  frozen_passed made lists rows m ⟨reach, .refl _⟩
 
 /-- Every handle stored, or in a result still to be joined, names a live
 object, where the machines passed count their handles. -/

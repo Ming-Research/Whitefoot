@@ -9,10 +9,10 @@ import Whitefoot.OwnProofs.Strands
 A step sets the record of the strand it concerns, may add strands that strand
 starts, and keeps every other record (`Records`). The new record keeps what
 its strand was started with and reaches through its starter (`Same`), and it
-holds or begins on an object only if the old record did or the object had a
-handle (`Follows`). A strand the step adds holds nothing; if it is a member,
-the strand that steps is its starter, joins it, and gives it its own reach
-(`Born`).
+holds or begins on an object only if the old record did, or the strand's row
+began a statement on it and the object had a handle (`Follows`). A strand the
+step adds holds nothing; if it is a member, the strand that steps is its
+starter, joins it, and gives it its own reach (`Born`).
 
 It follows that every object a strand's atomic statement holds or has begun on
 is live, wherever the machines passed count their handles (`All`): the
@@ -51,33 +51,45 @@ structure Same (x X : Strand P) : Prop where
 
 theorem Same.refl (x : Strand P) : Same x x := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- The next row of the strand `x` at `u` begins an atomic statement on `o`. -/
+def Begins [Code C P] (c : C) (u : Machine P) (x : Strand P) (o : ObjId) : Prop :=
+  ∃ (f : Frame P) (fs : List (Frame P)) (s : Store) (evs : List RowEvent) (hd : Atomic) (next : P),
+    x.mode = .run ∧ x.pending = [] ∧ x.frames = f :: fs ∧
+      execRow x.reach (Code.rowAt c f.point f.act) u.store [] = .ok s evs (.atomicBegin o hd next)
+
 /-- What the record `X` that a strand's step sets keeps of its record `x` at
 the machine `u` the step is taken from: what it was started with, and an
 object it holds or has begun on is one the old record held or had begun on,
-or one that had a handle at `u`. -/
-structure Follows (u : Machine P) (x X : Strand P) : Prop where
+or one that had a handle at `u` and on which the strand's row begins. -/
+structure Follows [Code C P] (c : C) (u : Machine P) (x X : Strand P) : Prop where
   same : Same x X
-  holds : ∀ o, Holds X o → Holds x o ∨ Counted u o
+  holds : ∀ o, Holds X o → Holds x o ∨ Counted u o ∧ Begins c u x o
 
-theorem Follows.refl (u : Machine P) (x : Strand P) : Follows u x x :=
+section
+variable [Code C P] {c : C}
+
+theorem Follows.refl (u : Machine P) (x : Strand P) : Follows c u x x :=
   ⟨.refl x, fun _ h => Or.inl h⟩
 
 theorem Follows.of {u : Machine P} {x X : Strand P} (w : Same x X)
-    (held : ∀ o ∈ X.holding, Holds x o) (begun : ∀ o, X.mode.begun o = true → Holds x o ∨ Counted u o) :
-    Follows u x X :=
+    (held : ∀ o ∈ X.holding, Holds x o) (begun : ∀ o, X.mode.begun o = true →
+      Holds x o ∨ Counted u o ∧ Begins c u x o) :
+    Follows c u x X :=
   ⟨w, fun o h => Or.elim h (fun m => Or.inl (held o m)) (begun o)⟩
 
 /-- A record that holds the same objects and begins on none the old one had
 not begun on. -/
 theorem Follows.keep {u : Machine P} {x X : Strand P} (w : Same x X)
     (h : X.holding = x.holding) (b : ∀ o, X.mode.begun o = true → x.mode.begun o = true) :
-    Follows u x X :=
+    Follows c u x X :=
   Follows.of w (fun o m => Or.inl (by rw [← h]; exact m)) (fun o hb => Or.inl (Or.inr (b o hb)))
 
 /-- A record that holds the same objects and has begun on none. -/
 theorem Follows.idle {u : Machine P} {x X : Strand P} (w : Same x X)
-    (h : X.holding = x.holding) (b : ∀ o, X.mode.begun o = false) : Follows u x X :=
+    (h : X.holding = x.holding) (b : ∀ o, X.mode.begun o = false) : Follows c u x X :=
   Follows.of w (fun o m => Or.inl (by rw [← h]; exact m)) (fun o hb => by rw [b o] at hb; cases hb)
+
+end
 
 /-- What a strand `y` begins with that a step adds, where the step's strand
 had the record `x` and has `X` after it. -/
@@ -94,20 +106,20 @@ structure Born (x X y : Strand P) : Prop where
 /-- The records at `u'`, a machine a step concerning strand `s` leads to from
 `u`: strand `s` had not completed and has a record that follows its old one,
 and every other record is one `u` has or that of a strand the step added. -/
-def Records (u u' : Machine P) (s : StrandId) : Prop :=
+def Records [Code C P] (c : C) (u u' : Machine P) (s : StrandId) : Prop :=
   ∃ x X : Strand P, u.strand? s = some x ∧ x.completed = false ∧ u'.strand? s = some X ∧
-    Follows u x X ∧ ∀ y ∈ u'.strands, y ∈ u.strands ∨ y = X ∨ Born x X y
+    Follows c u x X ∧ ∀ y ∈ u'.strands, y ∈ u.strands ∨ y = X ∨ Born x X y
 
 /-! ## Records by identity -/
 
 section
-variable {u n : Machine P} {L : List (Strand P)} {x X : Strand P} {s : StrandId}
+variable [Code C P] {c : C} {u n : Machine P} {L : List (Strand P)} {x X : Strand P} {s : StrandId}
 
 /-- The records where a step sets one over a strand list that may have new
 strands. -/
 theorem Records.grown (look : u.strand? s = some x) (active : x.completed = false)
-    (hs : n.strands = setL L X) (hL : strandAt L s = some x) (fol : Follows u x X)
-    (born : ∀ y ∈ L, y ∈ u.strands ∨ Born x X y) : Records u n s := by
+    (hs : n.strands = setL L X) (hL : strandAt L s = some x) (fol : Follows c u x X)
+    (born : ∀ y ∈ L, y ∈ u.strands ∨ Born x X y) : Records c u n s := by
   refine ⟨x, X, look, active, ?_, fol, ?_⟩
   · show strandAt n.strands s = some X
     rw [hs]
@@ -122,13 +134,13 @@ theorem Records.grown (look : u.strand? s = some x) (active : x.completed = fals
 
 /-- The records where a step sets one and adds none. -/
 theorem Records.set (look : u.strand? s = some x) (active : x.completed = false)
-    (hL : L = u.strands) (hs : n.strands = setL L X) (fol : Follows u x X) : Records u n s := by
+    (hL : L = u.strands) (hs : n.strands = setL L X) (fol : Follows c u x X) : Records c u n s := by
   subst hL
   exact Records.grown look active hs look fol (fun _ h => .inl h)
 
 /-- The records where a step sets none. -/
 theorem Records.stay (look : u.strand? s = some x) (active : x.completed = false)
-    (hs : n.strands = u.strands) : Records u n s := by
+    (hs : n.strands = u.strands) : Records c u n s := by
   refine ⟨x, x, look, active, ?_, .refl u x, fun y hy => .inl (hs ▸ hy)⟩
   show strandAt n.strands s = some x
   rw [hs]
@@ -337,10 +349,10 @@ theorem atomic_record [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : S
 
 /-- A strand's own step: one case split over every kind of step. -/
 theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
-    (step : stepBy c env u s = some u') : Records u u' s := by
+    (step : stepBy c env u s = some u') : Records c u u' s := by
   obtain ⟨m₂, e, raw⟩ := stepBy_next step
   rw [ReplaySteps.commitOf step raw]
-  suffices records : Records u m₂ s from records
+  suffices records : Records c u m₂ s from records
   obtain ⟨hend, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape raw
   cases hp : x.pending with
   | cons p rest =>
@@ -374,7 +386,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
       · rename_i f' fs' frames
         split at raw
         · cases raw
-        · rename_i store evs ctl _
+        · rename_i store evs ctl ran
           have origin : x.origin = f'.origin := by
             have here : x.frames = f' :: fs' := frames
             simp only [Strand.origin, here]
@@ -474,7 +486,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
             refine Records.set look active hM1s hs (Follows.of ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
               (fun o' m => Or.inl m) (fun o' hb => ?_))
             rw [begun_atomic hb]
-            exact Or.inr counted
+            exact Or.inr ⟨counted, _, _, _, _, _, _, hm, hp, frames, ran⟩
           | atomicEnd next =>
             obtain ⟨_, _, _, hs⟩ := ReplaySteps.atomicEnd_pend raw
             exact Records.set look active hM1s hs (Follows.of ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -511,7 +523,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
 /-- A step of the host that concerns strand `s` produces the outcome of the
 call it waits for, and changes no other record. -/
 theorem hostStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
-    (step : stepAt c env u (.host s) = some u') : Records u u' s := by
+    (step : stepAt c env u (.host s) = some u') : Records c u u' s := by
   simp only [stepAt] at step
   split at step <;> try contradiction
   unfold produceStep at step
@@ -538,7 +550,7 @@ theorem hostStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId
     have same : (w.markHost u.trace.size).strands = u.strands := by
       show w.strands = u.strands
       rw [writePairs_strands hpairs, Machine.emit_strands]
-    suffices records : Records u ((w.markHost u.trace.size).setStrand
+    suffices records : Records c u ((w.markHost u.trace.size).setStrand
         { a with mode := .host k dest writes pt (some (env.inputs.hostOutcome a.origin k)) }) s
       from records
     exact Records.set found active same (Strands.setStrand_strands _ _)
@@ -558,7 +570,7 @@ theorem terminateStrands [Code C P] {c : C} {env : Env} {u u' : Machine P}
 /-- A step sets the record of the strand it concerns, or, as the host's
 termination, none. -/
 theorem stepRecords [Code C P] {c : C} {env : Env} {src : StepSource} {u u' : Machine P}
-    (step : stepAt c env u src = some u') : Records u u' src.concerns ∨ u'.strands = u.strands := by
+    (step : stepAt c env u src = some u') : Records c u u' src.concerns ∨ u'.strands = u.strands := by
   cases src with
   | strand s => exact .inl (ownStep step)
   | host s => exact .inl (hostStep step)
@@ -625,7 +637,7 @@ theorem All.step [Code C P] {c : C} {env : Env} {src : StepSource} {u u' : Machi
     · exact old t was o held
     · rcases fol.holds o held with was | handle
       · exact old x (List.mem_of_find?_eq_some look) o was
-      · exact keepCounted inv step handle
+      · exact keepCounted inv step handle.1
     · simp [Holds, born.holding, born.mode, Mode.begun] at held
   · exact old t (same ▸ ht) o held
 

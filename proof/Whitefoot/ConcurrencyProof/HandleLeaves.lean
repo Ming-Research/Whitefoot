@@ -76,35 +76,38 @@ theorem below {v : Owned} (get : s.get? p = some (.owned v)) (has : o ∈ v.hand
   refine ⟨⟨p.root, p.path ++ path⟩, ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩, ?_⟩
   exact rel_get?_of_root root (by rw [rel_at?_append, sub']; exact found)
 
+theorem root_of_mem {r : Root} {h : Held} (unique : Unique s) (mem : (r, h) ∈ s.roots) :
+    s.root? r = some h := by
+  unfold Store.root?
+  cases found : s.roots.find? (·.1 == r) with
+  | none =>
+    have := List.find?_eq_none.mp found _ mem
+    simp at this
+  | some e =>
+    have key : e.1 = r := by simpa using List.find?_some found
+    have there := List.mem_of_find?_eq_some found
+    have eq : e = (r, h) := by
+      have all : ∀ xs : List (Root × Held), (xs.map Prod.fst).Nodup → e ∈ xs → (r, h) ∈ xs →
+          e = (r, h) := by
+        intro xs
+        induction xs with
+        | nil => intro _ no; cases no
+        | cons x xs ih =>
+          intro nodup a b
+          simp only [List.map_cons, List.nodup_cons] at nodup
+          rcases List.mem_cons.mp a with rfl | a' <;> rcases List.mem_cons.mp b with b' | b'
+          · exact b'.symm
+          · exact (nodup.1 (List.mem_map.mpr ⟨_, b', key.symm⟩)).elim
+          · subst b'
+            exact (nodup.1 (List.mem_map.mpr ⟨_, a', key⟩)).elim
+          · exact ih nodup.2 a' b'
+      exact all _ unique there mem
+    rw [eq]
+    rfl
+
 theorem stored (has : o ∈ storeHandles s) (unique : Unique s) : ∃ p, Leaf s o p := by
   obtain ⟨⟨r, h⟩, mem, inside⟩ := List.mem_flatMap.mp has
-  have look : s.root? r = some h := by
-    unfold Store.root?
-    cases found : s.roots.find? (·.1 == r) with
-    | none =>
-      have := List.find?_eq_none.mp found _ mem
-      simp at this
-    | some e =>
-      have key : e.1 = r := by simpa using List.find?_some found
-      have there := List.mem_of_find?_eq_some found
-      have eq : e = (r, h) := by
-        have all : ∀ xs : List (Root × Held), (xs.map Prod.fst).Nodup → e ∈ xs → (r, h) ∈ xs →
-            e = (r, h) := by
-          intro xs
-          induction xs with
-          | nil => intro _ no; cases no
-          | cons x xs ih =>
-            intro nodup a b
-            simp only [List.map_cons, List.nodup_cons] at nodup
-            rcases List.mem_cons.mp a with rfl | a' <;> rcases List.mem_cons.mp b with b' | b'
-            · exact b'.symm
-            · exact (nodup.1 (List.mem_map.mpr ⟨_, b', key.symm⟩)).elim
-            · subst b'
-              exact (nodup.1 (List.mem_map.mpr ⟨_, a', key⟩)).elim
-            · exact ih nodup.2 a' b'
-        exact all _ unique there mem
-      rw [eq]
-      rfl
+  have look := root_of_mem unique mem
   cases h with
   | owned v =>
     obtain ⟨p, _, found⟩ := below (s := s) (p := ⟨r, []⟩) (by rw [Store.get?_root]; exact look) inside

@@ -682,8 +682,8 @@ writes admit, the release of the root of the object whose end of life it owed
 first at `a`, or the end of life of an object that had a handle at `a`. -/
 def Added (a : Machine P) (t : Strand P) : Pending → Prop
   | .release p _ => ({ kind := .consume, place := p } : Access).admitted t.writes = true ∨
-      ∃ t₀ ∈ a.strands, t₀.id = t.id ∧ ∃ (o : ObjId) (r : Option Place) (rest : List Pending) (k : ObjKind),
-        t₀.pending = .endOfLife o r :: rest ∧ p = ⟨k.root o, []⟩
+      ∃ t₀ ∈ a.strands, t₀.id = t.id ∧ ∃ (o : ObjId) (r : Option Place) (rest : List Pending) (ob : Obj),
+        t₀.pending = .endOfLife o r :: rest ∧ a.obj? o = some ob ∧ p = ⟨ob.kind.root o, []⟩
   | .endOfLife o _ => ¬ Zero a o
   | .drop _ => True
 
@@ -840,12 +840,13 @@ private theorem release_news {walk : Owned → List ObjId} {p : Place} {ps : Lis
 
 /-- What an owed end of life queues is the release of that object's root. -/
 private theorem life_adds {r : Option Place} {ps : List Pending} (h : endOfLife m s o r = .ok (n, ps)) :
-    ∀ q ∈ ps, ∃ (k : ObjKind) (w : Owned → List ObjId), q = .release ⟨k.root o, []⟩ w := by
+    ∀ q ∈ ps, ∃ (ob : Obj) (w : Owned → List ObjId), m.obj? o = some ob ∧
+      q = .release ⟨ob.kind.root o, []⟩ w := by
   simp only [endOfLife] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; intro q hq; exact ⟨_, _, List.mem_singleton.mp hq⟩)
+    | (cases h; intro q hq; exact ⟨_, _, by assumption, List.mem_singleton.mp hq⟩)
     | (cases h; intro q hq; cases hq)
 
 private theorem tracedWalk (c : C) (env : Env) (s : StrandId) :
@@ -885,8 +886,8 @@ private theorem tracedWalk (c : C) (env : Env) (s : StrandId) :
         split
         · intro q' hq'
           rcases List.mem_append.mp hq' with new | was
-          · obtain ⟨k, w, rfl⟩ := life_adds hr q' new
-            exact .inr (.inr ⟨x, mem, xid, o, rcv, st.pending, k, hp, rfl⟩)
+          · obtain ⟨ob, w, found, rfl⟩ := life_adds hr q' new
+            exact .inr (.inr ⟨x, mem, xid, o, rcv, st.pending, ob, hp, found, rfl⟩)
           · exact .inl (old q' was)
         · rw [strands] at hy
           exact h.queued y hy
