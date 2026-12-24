@@ -137,14 +137,6 @@ impl State<'_> {
         Ok(names)
     }
 
-    /// The blocks whose edge begins another iteration at `header`.
-    pub(crate) fn latches(&self, header: IrBlockId) -> Vec<IrBlockId> {
-        (0..self.form.blocks.len())
-            .filter_map(|block| u32::try_from(block).ok().map(IrBlockId))
-            .filter(|block| self.reachable(*block) && self.dominates(header, *block) && self.successors(*block).contains(&header))
-            .collect()
-    }
-
     /// The test of `region`'s counted loop: none where the region is no
     /// counted loop or no path reaches the test; a failure where it has no
     /// test of its binder.

@@ -273,3 +273,34 @@ fn probe_d_rows() {
     out += &look("2 fixed width", "fn probe(bits: &[u64], count: u64) -> r: unit writes(bits) contract {\n  requires count <= 1000_u64;\n} {\n  let total = 8_u64 * count;\n  if bits^.len == total {\n  } else {\n    return unit;\n  }\n  for (i in 0_u64..count) {\n    let start = 8_u64 * i;\n    set bits^[start] = 1_u64;\n  }\n  return unit;\n}\n", true);
     panic!("{out}");
 }
+
+#[test]
+fn probe_e_review() {
+    let mut out = String::new();
+    let split = |inside: &str, after: &str| format!("fn probe(w: &Slots<u64, 8>, rest: &Slots<u64, 8>, values: &[u64], a: u64) -> result: u64 reads(values), writes(w), writes(rest) contract {{\n  requires a <= 100_u64;\n  requires values^.len == 9_u64;\n  requires rest^.len == 0_u64;\n}} {{\n  let at = a + 1_u64;\n  if at <= w^.len {{\n    split_off(source: w, index: at, destination: rest);\n{inside}  }}\n{after}}}\n");
+    out += &look("11 a bound where the call did not run", &split("", "  let left = w^.len;\n  return values^[at];\n"), false);
+    out += &look("11 a bound where the call ran", &split("    let left = w^.len;\n    return values^[at];\n", "  return 0_u64;\n"), false);
+    out += &look("11 the joined length itself", &split("", "  let left = w^.len;\n  return values^[left];\n"), false);
+    let shelf = "struct Leaf {\n  low: Array<u64, 2>;\n  high: Array<u64, 2>;\n  one: u64;\n}\n\nstruct Box1 {\n  pair: Leaf;\n}\n\nstruct Shelf {\n  pair: Leaf;\n  box1: Box1;\n}\n\n";
+    for (kind, target, write, read) in [
+        ("a slice, its element", "low[0_u64..2_u64]", "x^[0_u64]", "s^.pair.low[0_u64]"),
+        ("a slice, another element", "low[0_u64..2_u64]", "x^[0_u64]", "s^.pair.low[1_u64]"),
+        ("a slice, a field beside", "low[0_u64..2_u64]", "x^[0_u64]", "s^.pair.one"),
+        ("an array, its element", "low", "x^[0_u64]", "s^.pair.low[0_u64]"),
+        ("an element", "low[0_u64]", "x^", "s^.pair.low[0_u64]"),
+        ("an element, a field beside", "low[0_u64]", "x^", "s^.pair.one"),
+    ] {
+        out += &look(&format!("13 {kind}"), &format!("{shelf}fn probe(s: &Shelf, n: u64) -> result: u64 writes(s) contract {{\n  requires {read} == 2_u64;\n}} {{\n  let x = &s^.pair.{target};\n  for (i in 0_u64..n) {{\n    set {write} = 0_u64;\n    set x = &s^.box1.pair.{target};\n  }}\n  return 10_u64 / {read};\n}}\n"), false);
+    }
+    let apart = include_str!("../../../../../research/investigations/downstream-gaps/probes/07-rows-apart.wf").replace("bits: &[u64], words", "bits: &[u64], stop: u64, words");
+    out += &look("2 a break before the product", &apart.replace("    let start = words * i;", "    if i == stop {\n      break;\n    }\n    let start = words * i;"), true);
+    let guarded = apart.replace("  requires words <= 65536_u64;\n  requires count <= 4294967296_u64;\n", "  requires count <= bits^.len;\n").replace("  let total = words * count;\n  if bits^.len == total {\n  } else {\n    return unit;\n  }\n", "");
+    let body = |test: &str| guarded.replace("    let start = words * i;\n    let end = start + words;\n    invariant within: end <= total {\n      use words times (i + 1_u64 <= count);\n    }\n    fill(out: &bits^[start..end]);\n", test);
+    out += &look("2 a product in one branch, its domain not derived where the body begins", &body("    if words <= 1000_u64 {\n      if i <= 1000_u64 {\n        let start = words * i;\n        let end = start + words;\n        if end <= bits^.len {\n          fill(out: &bits^[start..end]);\n        }\n      }\n    }\n"), true);
+    let pages = "fn wipe(cells: &[u64], at: u64) -> result: unit writes(cells) contract {\n  requires at < cells^.len;\n} {\n  set cells^[at] = 0_u64;\n  return unit;\n}\n\nfn grow(window: &Paged<u64>) -> result: unit writes(window) {\n  let none = window^.len;\n  return unit;\n}\n\n";
+    out += &look("7 a local slice", &format!("{pages}fn probe(cells: &[u64], n: u64) -> result: u64 writes(cells) contract {{\n  requires 4_u64 <= cells^.len;\n}} {{\n  let part = &cells^[0_u64..4_u64];\n  wipe(cells: part, at: 0_u64);\n  let seen = part^.len;\n  return seen;\n}}\n"), true);
+    for (kind, read) in [("a formed page", "page^.len"), ("the page read directly", "store^.pages[0_u64].len"), ("the window", "store^.len")] {
+        out += &look(&format!("7 {kind}"), &format!("{pages}fn probe(store: &Paged<u64>) -> result: u64 writes(store) contract {{\n  requires 0_u64 < store^.pages.len;\n  requires 0_u64 < store^.len;\n}} {{\n  let page = &store^.pages[0_u64];\n  let first = &store^[0_u64];\n  set first^ = 0_u64;\n  let seen = {read};\n  grow(window: store);\n  return seen;\n}}\n"), true);
+    }
+    panic!("{out}");
+}

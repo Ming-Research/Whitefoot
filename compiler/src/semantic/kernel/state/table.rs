@@ -386,49 +386,7 @@ impl State<'_> {
         if let Some(named) = self.place_named(content, &path)? {
             self.values.note_named(value, named)?;
         }
-        self.note_measure(content, &path, value)?;
         Ok(value)
-    }
-
-    /// Keeps where `value`, read as a measure of the window `content` holds,
-    /// is bounded by another measure there, for a value that names no read of
-    /// its own ([`Self::bounds_beside`]).
-    fn note_measure(&mut self, content: IrValueId, path: &[Step], value: ValueId) -> Result<(), StateFailure> {
-        let Some((Step::Measure(measure), prefix)) = path.split_last() else {
-            return Ok(());
-        };
-        if matches!(
-            self.values.node(value),
-            Node::Leaf { .. } | Node::Header { .. } | Node::Fresh { .. } | Node::Entry { .. } | Node::Sub { .. }
-        ) {
-            return Ok(());
-        }
-        let Some(Named::Value(ty @ CheckedType::Window { .. })) = self.place_named(content, prefix)? else {
-            return Ok(());
-        };
-        let Some(greater) = ty.measured().and_then(|measured| measure.bounded_by(measured)) else {
-            return Ok(());
-        };
-        let mut beside = prefix.to_vec();
-        beside.push(Step::Measure(greater));
-        let kept = self.measures.entry(value).or_default();
-        if !kept.contains(&(content, beside.clone())) {
-            kept.push((content, beside));
-        }
-        Ok(())
-    }
-
-    /// The measures that bound `value` wherever it is read [STATE-2, TYPE-12]:
-    /// the one beside its own read, or beside each read that gave it.
-    pub(crate) fn bounds_beside(&mut self, value: ValueId) -> Result<Vec<ValueId>, StateFailure> {
-        let mut bounds = Vec::new();
-        for (content, path) in self.measures.get(&value).cloned().unwrap_or_default() {
-            let bound = self.leaf(content, path)?;
-            if !bounds.contains(&bound) {
-                bounds.push(bound);
-            }
-        }
-        Ok(bounds)
     }
 
     /// The value or run `path` names below a storage root. A reference
@@ -1672,7 +1630,14 @@ impl State<'_> {
                     Some((_, Step::Tail(end))) => {
                         let Some(end) = self.values.named(end) else { return Ok(false) };
                         let suffix = suffix.iter().rev().copied().collect::<Vec<_>>();
-                        let from = (0..at.len()).filter(|position| at[*position] == end).collect::<Vec<_>>();
+                        let mut from = Vec::new();
+                        for (position, named) in at.iter().enumerate() {
+                            // A run is formed over any storage of its element.
+                            let run = matches!(end, Named::Run(element) if self.types.run_element(*named)? == Some(element));
+                            if *named == end || run {
+                                from.push(position);
+                            }
+                        }
                         if may_change(path, &suffix, &from, !ends) {
                             return Ok(false);
                         }

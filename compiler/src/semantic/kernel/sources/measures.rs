@@ -34,6 +34,15 @@ pub(crate) fn read(
     let mut facts = constant_facts(state, value);
     if let Some((IrStep::Measure(measure), prefix)) = ir_place.steps.split_last() {
         facts.extend(measure_facts(state, point, place, prefix.len(), *measure, value)?);
+        // [STATE-2] a value that is no read of its own takes its cell's bound
+        // where it is read; the derivation gives it of every other.
+        if state.bound_beside(value)?.is_none()
+            && let Some(measured) = state.place_type(point, place, prefix.len())?.and_then(CheckedType::measured)
+            && let Some(greater) = measure.bounded_by(measured)
+            && let Some(bound) = state.place_measure(point, place, prefix.len(), greater)?
+        {
+            facts.push(holds(&[(value, 1)], Written::LessEqual, &[(bound, 1)], 0));
+        }
     }
     let after = Point {
         block: point.block,

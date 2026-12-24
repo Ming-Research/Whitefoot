@@ -546,13 +546,13 @@ fn a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds() {
     assert!(!contradictory, "the certificate holds in a state that is not contradictory");
 }
 
-const OPEN_BEFORE_REFUTED_APART: &str = "fn paint(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (\n      k in 0_u64..4_u64,\n      apart(i, j) {\n      }\n    ) {\n      set cells^.inner[k] = cells^.inner[0_u64];\n      set cells^.inner[0_u64] = k;\n    }\n  }\n  return unit;\n}\n";
+const OPEN_BEFORE_REFUTED_APART: &str = "fn paint(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (\n      k in 0_u64..4_u64,\n      apart(i, j) {\n      }\n    ) {\n      set cells^.inner[k] = cells^.inner[1_u64];\n      set cells^.inner[1_u64] = k;\n    }\n  }\n  return unit;\n}\n";
 
 /// [PAR-3, PAR-2] a certificate names the first pair of accesses left
 /// overlapping in the order the pairs are judged, refuted or not, and that
 /// pair's own disposition selects the repair: the first statement's element
-/// at `k` may be the other iteration's element 0, which is not proved apart
-/// and carries no repair, though the second statement's writes of element 0
+/// at `k` may be the other iteration's element 1, which is not proved apart
+/// and carries no repair, though the second statement's writes of element 1
 /// meet. The loop's permission names the refuted pair, which an earlier open
 /// pair does not hide.
 #[test]

@@ -1045,7 +1045,17 @@ fn product(
             if !one_with {
                 continue;
             }
-            let at = Point { block, index };
+            let mut at = Point { block, index };
+            if let Some(counted) = within {
+                let Some(body) = state
+                    .successors(counted.header)
+                    .into_iter()
+                    .find(|body| *body != counted.header && state.in_counted(counted, block) && state.dominates(*body, block))
+                else {
+                    continue;
+                };
+                at = Point { block: body, index: 0 };
+            }
             // [OP-17] the row's domain, derived at the application.
             let domain = match state.type_of(operands[0]) {
                 Some(ty @ CheckedType::Integer(_)) => {
@@ -1067,12 +1077,9 @@ fn product(
     let mut covering = Vec::new();
     for (result, points) in &applied {
         let covered = match within {
-            // On every path through the iteration's body.
-            Some(counted) => points.iter().any(|at| {
-                at.block != counted.header
-                    && state.in_counted(counted, at.block)
-                    && state.latches(counted.header).into_iter().all(|latch| state.dominates(at.block, latch))
-            }),
+            // Its domain is derived where the body begins, so the product
+            // is a value of its type in every iteration.
+            Some(_) => !points.is_empty(),
             None => covers(state, points, point),
         };
         if covered {
