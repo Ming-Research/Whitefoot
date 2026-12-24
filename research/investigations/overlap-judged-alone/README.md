@@ -90,7 +90,7 @@ The cause is the active checker's own denial, after `active:`.
 | `IndexedReduction`, `NotAReduction`, `SharedWrite`, `AccumulatorRead`, `ManyAccumulators` | an iteration's branch conditions, and accumulation as [PAR-4] reads it |
 
 `active-rejects-the-program` marks loops of cases the active checker rejects, so
-it has no permission to compare (135 rows).
+it has no permission to compare (136 rows).
 `active-rests-on-a-statement-further-back` is the reverse of the cause above.
 
 ## Work
