@@ -285,7 +285,11 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
   | drop act =>
     rcases ReplaySteps.pending_strands raw with ⟨_, _, no, _⟩ | ⟨_, _, strands⟩
     · exact absurd rfl (no act)
-    refine ⟨own _ tid strands ?_, ?_⟩
+    let X : Strand P := { t with
+      steps := t.steps + 1
+      pending := rest
+      completed := t.completed || (t.frames.isEmpty && rest.isEmpty) }
+    refine ⟨own X tid strands ?_, ?_⟩
     · exact Record.ofGood ⟨record.good.dests, record.good.mode, dues, record.good.result,
         record.good.member, record.good.holding⟩ record.maps
     simp only [pendingStep] at raw
