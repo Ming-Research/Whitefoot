@@ -248,7 +248,8 @@ theorem create_shown {o : ObjId} {kind : ObjKind} {walk : Owned → List ObjId} 
   exact ⟨⟨_, (rest.trans (congrArg (· ++ es) (PlaceFrame.emit_trace _ _ _ record))).trans
       (List.append_assoc _ _ _), _, List.mem_append_left _ (List.mem_map.mpr
         ⟨.access { kind := .write, place := ⟨kind.root o, []⟩ },
-          List.mem_cons_of_mem _ List.mem_cons_self, rfl⟩), rfl⟩, Shown.after rfl rfl shown⟩
+          List.mem_cons_of_mem _ List.mem_cons_self, rfl⟩), rfl⟩,
+    by refine Shown.after ?_ ?_ shown <;> rfl⟩
 
 /-- The run alone shows a write of each place `written` lists. -/
 theorem control_shown (record : v.record = true) (now : ctl.waits = false)
@@ -305,7 +306,8 @@ theorem control_shown (record : v.record = true) (now : ctl.waits = false)
     split at made
     case isFalse => cases made
     have shown := (MemberRowControl.writeShown (by rw [Machine.emit_record]; exact record) made).2
-    exact .inl (Shown.after rfl rfl shown)
+    have here : Shown v _ t.writes (t.reached dest) := by refine Shown.after ?_ ?_ shown <;> rfl
+    exact .inl here
   case host fn args waits dest writes next =>
     cases waits
     case true => simp [Control.waits] at now
@@ -323,9 +325,13 @@ theorem control_shown (record : v.record = true) (now : ctl.waits = false)
     obtain ⟨logs', shown'⟩ := MemberRowControl.writeShown (logs.1.trans (recordE _)) last
     rcases List.mem_append.mp mem with first | after
     · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp first
-      exact .inl (Shown.after rfl rfl (Shown.within (.refl _) (shown pr hpr) logs'))
+      have inner := Shown.within (.refl _) (shown pr hpr) logs'
+      have here : Shown v _ t.writes pr.1 := by refine Shown.after ?_ ?_ inner <;> rfl
+      exact .inl here
     · rw [List.mem_singleton.mp after]
-      exact .inl (Shown.after rfl rfl (Shown.within logs shown' (.refl _)))
+      have inner := Shown.within logs shown' (.refl _)
+      have here : Shown v _ t.writes (t.reached dest) := by refine Shown.after ?_ ?_ inner <;> rfl
+      exact .inl here
   case input dest next =>
     simp only [applyControl] at step
     split at step
@@ -383,7 +389,8 @@ theorem control_follows {a b u₂ v₂ : Machine P} {e e₂ : List Effect} (S : 
       case h_2 => cases right
       rename_i madeR
       cases right
-      exact created_same madeL madeR
+      have same := created_same madeL madeR
+      exact same
 
 end
 

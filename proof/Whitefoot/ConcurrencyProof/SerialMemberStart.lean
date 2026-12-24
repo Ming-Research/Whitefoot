@@ -207,12 +207,12 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
   {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 
-theorem state (h : Runner c env J T L m n os o x later y st k) :
+theorem state (h : Runner c env J T L n os o x st k) :
     Lineage.State c (env.below (L + 1)) n n :=
-  h.between.all.state h.between.reach h.between.live
+  h.stage.all.state h.stage.reach h.stage.live
 
 /-- A cell's binding is of an origin above the starter's. -/
-theorem cell_above (h : Runner c env J T L m n os o x later y st k) {cl : Cell} (hc : cl ∈ o.site.cells)
+theorem cell_above (h : Runner c env J T L n os o x st k) {cl : Cell} (hc : cl ∈ o.site.cells)
     {a : ActId} {name : String} (root : (o.site.starter.reached cl.cell).root = .binding a name) :
     a.1 <+: st.origin := by
   have ok := (state h).get h.waiter.look
@@ -222,7 +222,7 @@ theorem cell_above (h : Runner c env J T L m n os o x later y st k) {cl : Cell} 
   exact root
 
 /-- No cell is in a binding below a member of the site. -/
-theorem cell_off (h : Runner c env J T L m n os o x later y st k) {cl : Cell} (hc : cl ∈ o.site.cells)
+theorem cell_off (h : Runner c env J T L n os o x st k) {cl : Cell} (hc : cl ∈ o.site.cells)
     {a : ActId} {name : String} (root : (o.site.starter.reached cl.cell).root = .binding a name)
     {z : StrandId} (hz : z ∈ o.ids) : ¬ z <+: a.1 := by
   intro pre
@@ -231,11 +231,11 @@ theorem cell_off (h : Runner c env J T L m n os o x later y st k) {cl : Cell} (h
   rw [eq, List.length_append, List.length_singleton] at le
   omega
 
-theorem facts (h : Runner c env J T L m n os o x later y st k) :
+theorem facts (h : Runner c env J T L n os o x st k) :
     ∃ (V : Views Q) (den : Denotes Q), MemberFacts c (env.below (L + 1)) J V den T n :=
-  h.between.all n h.between.reach
+  h.stage.all n h.stage.reach
 
-theorem near (h : Runner c env J T L m n os o x later y st k) :
+theorem near (h : Runner c env J T L n os o x st k) :
     SerialBeside.Near o.site x.id (· ∈ x.activations) where
   apart := by
     obtain ⟨_, _, facts⟩ := facts h
@@ -244,7 +244,7 @@ theorem near (h : Runner c env J T L m n os o x later y st k) :
   under := fun a ha => h.known.own x.id h.listed x h.look a ha
 
 /-- The activation that holds a cell exists while the member runs. -/
-theorem cell_live (h : Runner c env J T L m n os o x later y st k) {cl : Cell} (hc : cl ∈ o.site.cells)
+theorem cell_live (h : Runner c env J T L n os o x st k) {cl : Cell} (hc : cl ∈ o.site.cells)
     {a : ActId} {name : String} (root : (o.site.starter.reached cl.cell).root = .binding a name) :
     a ∈ n.store.acts := by
   obtain ⟨_, _, facts⟩ := facts h
@@ -259,10 +259,10 @@ theorem cell_live (h : Runner c env J T L m n os o x later y st k) {cl : Cell} (
   rw [root] at live
   have there : a ∈ o.site.store.acts := List.contains_iff_mem.mp live
   have h' := state h
-  have ord := h.between.all.ordinary h.between.reach h.between.live
+  have ord := h.stage.all.ordinary h.stage.reach h.stage.live
   obtain ⟨i, eq⟩ := h.waiter.members x.id h.listed
   have up := cell_above h hc root
-  refine act_kept (h.between.all.preserves h.between.reach h.between.live) (y := x.id)
+  refine act_kept (h.stage.all.preserves h.stage.reach h.stage.live) (y := x.id)
     (by rw [eq]; exact chain up ⟨[i], rfl⟩) (by rw [eq]; have := lengthLe up; simp; omega)
     occ.2.2.2.2.2.2.2.2 (occ.1.tail (s := .strand o.site.starter.id) occ.2.2.2.2.2.2.2.1) (.refl _)
     ⟨x, h.look, h.live⟩ ?_ ?_ (launch_keeps occ there)
@@ -273,15 +273,15 @@ theorem cell_live (h : Runner c env J T L m n os o x later y st k) {cl : Cell} (
     exact ⟨t, ht⟩
 
 /-- `n` and the run from the launch agree on a binding of the member. -/
-theorem own_agrees (h : Runner c env J T L m n os o x later y st k) {a : ActId} (own : x.id <+: a.1)
+theorem own_agrees (h : Runner c env J T L n os o x st k) {a : ActId} (own : x.id <+: a.1)
     (name : String) : PlaceAgrees n.store o.actual.store (Place.binding a name) := by
   obtain ⟨_, _, facts⟩ := facts h
   obtain ⟨t, _, _, agree⟩ := h.position.control
   have hist := memberLineage C P Q c _ J _ _ T n facts x.id k x o.site.start h.taken.1 h.taken.2
-    h.between.live h.look h.live h.position.birth
+    h.stage.live h.look h.live h.position.birth
   exact agree _ trivial (hist.bindingOutside memberPlaceFrame own name)
 
-theorem own_acts (h : Runner c env J T L m n os o x later y st k) {a : ActId} (own : x.id <+: a.1) :
+theorem own_acts (h : Runner c env J T L n os o x st k) {a : ActId} (own : x.id <+: a.1) :
     a ∈ n.store.acts ↔ a ∈ o.varied.store.acts := by
   have same := (own_agrees h own "").1
   rw [show Place.binding a "" = ⟨.binding a "", []⟩ from rfl, JoinStorage.exists_root,
@@ -289,9 +289,9 @@ theorem own_acts (h : Runner c env J T L m n os o x later y st k) {a : ActId} (o
   have same : n.store.acts.contains a = o.actual.store.acts.contains a := same
   rw [h.twin.acts, ← List.contains_iff_mem, ← List.contains_iff_mem, same]
 
-theorem first_live (h : Runner c env J T L m n os o x later y st k) : (x.id, 0) ∈ n.store.acts := by
+theorem first_live (h : Runner c env J T L n os o x st k) : (x.id, 0) ∈ n.store.acts := by
   obtain ⟨_, _, facts⟩ := facts h
-  exact SerialFirst.first_live facts h.between.live h.look ((state h).member h.look h.taken) h.live
+  exact SerialFirst.first_live facts h.stage.live h.look ((state h).member h.look h.taken) h.live
 
 theorem activations_held (x : Strand P) : x.activations = StrandOrigins.heldOf x.frames x.pending := by
   unfold Strand.activations StrandOrigins.heldOf
@@ -313,7 +313,7 @@ theorem while_holds {α : Type} {q : α → Bool} : ∀ (l : List α) (a : α), 
 
 /-- The activations of the members that completed are not the running
 member's. -/
-theorem not_ended (h : Runner c env J T L m n os o x later y st k) {a : ActId} (own : x.id <+: a.1) :
+theorem not_ended (h : Runner c env J T L n os o x st k) {a : ActId} (own : x.id <+: a.1) :
     a ∉ ended o n := by
   intro mem
   obtain ⟨w, hw, rfl⟩ := List.mem_map.mp mem
@@ -330,11 +330,11 @@ theorem not_ended (h : Runner c env J T L m n os o x later y st k) {a : ActId} (
   cases over
 
 /-- The parts of the site put back at the running member. -/
-theorem lowered (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ os)
+theorem lowered (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later) : ∃ q, o.reduced n = some q ∧
       (∀ r, o.region r → m.store.root? r = (o.inPlace x q.store).root? r) ∧
       (∀ a, o.actRegion a → (a ∈ m.store.acts ↔ a ∈ q.store.acts)) := by
-  obtain ⟨r, low, roots, acts, _⟩ := h.between.holds.sites o mem
+  obtain ⟨r, low, roots, acts, _⟩ := b.holds.sites o mem
   obtain ⟨_, q, _, red, rfl⟩ := lower_some.mp low
   refine ⟨q, red, fun x hx => ?_, fun a ha => ?_⟩
   · have := roots x hx
@@ -354,7 +354,7 @@ theorem reduced_acts {q : Machine P} (red : o.reduced n = some q) {a : ActId} :
   obtain ⟨_, q', _, cells, rfl⟩ := reduced_some.mp red
   rw [StrandOrigins.mem_dropAll, (SerialJoins.changed_cells cells).acts]
 
-theorem not_copy (h : Runner c env J T L m n os o x later y st k) {cl : Cell} (hc : cl ∈ o.site.cells) :
+theorem not_copy (h : Runner c env J T L n os o x st k) {cl : Cell} (hc : cl ∈ o.site.cells) :
     copyRoot o (o.site.starter.reached cl.cell).root = false ∧
       SerialSites.ownRoot x (o.site.starter.reached cl.cell).root = false := by
   constructor
@@ -379,10 +379,10 @@ theorem not_copy (h : Runner c env J T L m n os o x later y st k) {cl : Cell} (h
 
 /-- Before the member's step the starter's store lies beside that of the run
 `varied`. -/
-theorem beside_start (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ os)
+theorem beside_start (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later) :
     o.site.Beside x.id m.store (· ∈ x.activations) [] (fun _ => False) m.store o.varied.store := by
-  obtain ⟨q, red, roots, acts⟩ := lowered h mem first
+  obtain ⟨q, red, roots, acts⟩ := lowered h b mem first
   have cellActs : ∀ cl ∈ o.site.cells, ∀ a name,
       (o.site.starter.reached cl.cell).root = .binding a name → a ∈ q.store.acts := by
     intro cl hc a name root
@@ -442,7 +442,7 @@ theorem beside_start (h : Runner c env J T L m n os o x later y st k) (mem : o �
   · intro a ha
     have own : x.id <+: a.1 := (near h).under a ha
     have there : a ∈ n.store.acts :=
-      (StrandOrigins.everyone h.between.reach x.id x h.look).live a (by rw [← activations_held]; exact ha)
+      (StrandOrigins.everyone h.stage.reach x.id x h.look).live a (by rw [← activations_held]; exact ha)
     refine ⟨⟨fun _ => (own_acts h own).mp there, fun _ => (acts a (.inl ⟨x.id, h.listed, own⟩)).mpr
       ((reduced_acts red).mpr ⟨there, not_ended h own⟩)⟩, fun name plain => ?_⟩
     have notCopy : copyRoot o (.binding a name) = false := by

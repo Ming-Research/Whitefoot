@@ -308,7 +308,7 @@ def rebuiltB (c : C) (env : Env) (L : Nat) (bend : Bend P) (m n : Machine P) (os
     frames := x'.frames ++ later.flatMap Strand.frames ++ (Strand.goto o.site.starter o.site.next).frames
     pending := x'.pending.map (Pending.onStack o.site x.id) }
   let members := n'.members.map fun (w, k) => (w, { k with taken := k.taken && k.origin.length != L })
-  let premises := varied.trace.toList == actual.trace.toList &&
+  let premises := !owesCleanupB actual x.id && varied.trace.toList == actual.trace.toList &&
     strandOptSame (varied.strand? x.id) (actual.strand? x.id) &&
     besideB o.site x.id m.store (x.activations ++ x'.activations) (accessesOf o.varied varied₁) freed
       m'.store (bend.beside varied₁ varied).store &&

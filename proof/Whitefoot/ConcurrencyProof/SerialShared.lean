@@ -295,7 +295,8 @@ def Machine.Frees (n : Machine P) (x : Strand P) (r : Root) : Prop :=
 /-- How the two runs of site `o` go on beside a step of its running member `z`
 from `n`. Beside a step of an object's cleanup they stay where they are, and
 beside any other each takes one step, to `actual₁` and `varied₁`. Then each
-does the cleanup of objects it owes, to `actual` and `varied`. -/
+does the cleanup of objects it owes, to `actual` and `varied`, where it owes no
+more. -/
 structure LevelSite.GoesOn (c : C) (env : Env) (o : LevelSite P) (z : StrandId) (n : Machine P)
     (actual₁ varied₁ actual varied : Machine P) : Prop where
   matched : (n.OwesCleanup z ∧ actual₁ = o.actual ∧ varied₁ = o.varied) ∨
@@ -305,6 +306,7 @@ structure LevelSite.GoesOn (c : C) (env : Env) (o : LevelSite P) (z : StrandId) 
   cleaned : StepsAlone c env.solo z (·.OwesCleanup z) actual₁ actual ∧
     StepsAlone c env.solo z (·.OwesCleanup z) varied₁ varied
   after : varied.strand? z = actual.strand? z ∧ varied.trace = actual.trace
+  rested : ¬ actual.OwesCleanup z
 
 /-- The starter below stands where the running member does: it runs the
 member's frames over those of the members after it and its own, in the

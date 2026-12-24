@@ -317,7 +317,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
 
 /-- A step of the run from the launch is one of the run `varied`, and the runs
 after it are compared again. -/
-theorem twin_step (h : Runner c env J T L m n os o x later y st k) (first : (o.split n).2 = x :: later)
+theorem twin_step (h : Runner c env J T L n os o x st k) (first : (o.split n).2 = x :: later)
     (step : stepBy c (env.below (L + 1)).solo o.actual x.id = some a₁) :
     ∃ v₁, stepBy c (env.below (L + 1)).solo o.varied x.id = some v₁ ∧ Twin x.id a₁ v₁ ∧
       CopyAccesses o.site x.id a₁ ∧ FrameStep.Inv o.varied ∧ CopyNamesApart c o.varied x.id := by
@@ -329,7 +329,7 @@ theorem twin_step (h : Runner c env J T L m n os o x later y st k) (first : (o.s
 /-- Where an event of the member's step accesses a place: it keeps off the
 cells, it is the member's as a context tells them apart, and it is in no other
 member of the site. -/
-theorem event_places (h : Runner c env J T L m n os o x later y st k)
+theorem event_places (h : Runner c env J T L n os o x st k)
     (step : stepBy c (env.below (L + 1)).solo o.actual x.id = some a₁) (access : CopyAccesses o.site x.id a₁)
     {i : Nat} {e : Event} {a : Access} (le : o.actual.trace.size ≤ i) (found : a₁.trace[i]? = some e)
     (kind : e.kind = .access a) :
@@ -338,7 +338,7 @@ theorem event_places (h : Runner c env J T L m n os o x later y st k)
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
   have occ := h.site.launch
   have birth := h.position.birth
-  have live := h.between.live
+  have live := h.stage.live
   have solo := fun u path => ReplaySides.soloFacts (x := u) mf birth live path
   have more := ChildLocal.snoc h.position.alone step
   have F := solo a₁ more
@@ -406,7 +406,7 @@ theorem event_places (h : Runner c env J T L m n os o x later y st k)
 
 /-- What is known of a place an event of the member's step accesses, where the
 access is of a kind a row makes. -/
-theorem event_facts (h : Runner c env J T L m n os o x later y st k) {f : Frame P} {fs : List (Frame P)}
+theorem event_facts (h : Runner c env J T L n os o x st k) {f : Frame P} {fs : List (Frame P)}
     (frames : x.frames = f :: fs) (lookA : o.actual.strand? x.id = some t) (control : MemberControl n o.actual x t)
     (step : stepBy c (env.below (L + 1)).solo o.actual x.id = some a₁) (access : CopyAccesses o.site x.id a₁)
     {storeA : Store} {evsA : List RowEvent} {ctlA : Control P}
@@ -422,7 +422,7 @@ theorem event_facts (h : Runner c env J T L m n os o x later y st k) {f : Frame 
   obtain ⟨site, loc, apart⟩ := event_places h step access le found kind
   refine ⟨site, loc, apart, ?_⟩
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
-  have live := h.between.live
+  have live := h.stage.live
   have A := ReplaySides.soloFacts mf h.position.birth live h.position.alone
   obtain ⟨framesE, _, reach, _, _, _, modeT, _⟩ := id control
   have framesT : t.frames = f :: fs := framesE.symm.trans frames
@@ -475,7 +475,7 @@ theorem event_facts (h : Runner c env J T L m n os o x later y st k) {f : Frame 
 
 /-- A place the member's row names is under a copy only where the redirects of
 the member's own site send it there. -/
-theorem copy_under (h : Runner c env J T L m n os o x later y st k)
+theorem copy_under (h : Runner c env J T L n os o x st k)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
       (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect) {p : Place}
     (plain : p.outsideCopies = true) (copy : (p.redirectBy x.reach.redirect).root.copyOf x.id) :

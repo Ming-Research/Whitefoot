@@ -72,16 +72,6 @@ namespace Kernel.SerialMemberPlaces
 
 open SerialSites SerialMember SerialMemberStart Lineage
 
-/-- A root exists in both stores where its activation does. -/
-theorem exists_like {s t : Store} {r : Root}
-    (acts : ∀ a name, r = .binding a name → (a ∈ s.acts ↔ a ∈ t.acts)) : s.rootExists r = t.rootExists r := by
-  cases r with
-  | binding a name =>
-    show s.acts.contains a = t.acts.contains a
-    rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]
-    exact acts a name rfl
-  | _ => rfl
-
 section
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
   {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
@@ -89,7 +79,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
 
 /-- No strand is below the running member: a member of a site inside it is of
 an origin too long to be overlapped, and a context is started by none. -/
-theorem nothing_below (h : Runner c env J T L m n os o x later y st k) {t : StrandId} (here : Present n t)
+theorem nothing_below (h : Runner c env J T L n os o x st k) {t : StrandId} (here : Present n t)
     (under : x.id <+: t) : t = x.id := by
   have s := state h
   obtain ⟨w, hw⟩ := here
@@ -105,7 +95,7 @@ theorem nothing_below (h : Runner c env J T L m n os o x later y st k) {t : Stra
     cases no
   | true =>
     obtain ⟨k', tk⟩ := s.marked w hw free
-    obtain ⟨b, occ, starts⟩ := SerialSites.launched h.between.all h.between.reach h.between.live w.id k' tk
+    obtain ⟨b, occ, starts⟩ := SerialSites.launched h.stage.all h.stage.reach h.stage.live w.id k' tk
     have on : (env.overlap b.frame.origin (b.before.counts b.frame.origin).sites &&
         decide (b.frame.origin.length < L + 1)) = true := occ.2.2.2.2.2.2.1
     have deep : b.frame.origin.length < L + 1 := of_decide_eq_true (Bool.and_eq_true_iff.mp on).2
@@ -114,10 +104,10 @@ theorem nothing_below (h : Runner c env J T L m n os o x later y st k) {t : Stra
     exact deep
 
 /-- Each activation below the member is one it holds. -/
-theorem held_own (h : Runner c env J T L m n os o x later y st k) {a : ActId} (there : a ∈ n.store.acts)
+theorem held_own (h : Runner c env J T L n os o x st k) {a : ActId} (there : a ∈ n.store.acts)
     (own : x.id <+: a.1) : a ∈ x.activations := by
   have used : Reserved n a.1 :=
-    ((FrameStep.inv_reaches h.between.reach (FrameStep.inv_start c)).acts a there).2
+    ((FrameStep.inv_reaches h.stage.reach (FrameStep.inv_start c)).acts a there).2
   have owner : Owner n x.id a.1 := by
     refine ⟨used, own, fun t ht pre => ?_⟩
     rcases Nat.le_total t.length x.id.length with le | le
@@ -125,36 +115,36 @@ theorem held_own (h : Runner c env J T L m n os o x later y st k) {a : ActId} (t
     · rw [nothing_below h ht (Lineage.shorter own pre le)]
       exact self _
   rw [activations_held]
-  rcases StrandOrigins.holder h.between.reach there owner h.look with held | ⟨_, done⟩
+  rcases StrandOrigins.holder h.stage.reach there owner h.look with held | ⟨_, done⟩
   · exact held
   · rw [h.live] at done
     cases done
 
 /-- A root in no other open site is in none, where it is not in the member's. -/
-theorem off_sites (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ os) {p : Place}
+theorem off_sites (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os) {p : Place}
     (loc : Ordinary.Local n x.id p) (held : ∀ i, p.root = .state i → i ∈ x.reach.holding)
     (off : ¬ o.region p.root) : ∀ q ∈ os, ¬ q.region p.root := by
   intro q hq
   by_cases same : q.site.starter.id = o.site.starter.id
-  · rw [nodup_inj h.between.sites.distinct q hq o mem same]
+  · rw [nodup_inj h.stage.sites.distinct q hq o mem same]
     exact off
-  · obtain ⟨w, wq, _⟩ := h.between.waiter hq
-    have ord := h.between.all.ordinary h.between.reach h.between.live
-    obtain ⟨z, _, ctx, apart⟩ := contexts_apart h.between.all h.between.path h.between.live h.waiter wq
+  · obtain ⟨w, wq, _⟩ := h.stage.waiter hq
+    have ord := h.stage.all.ordinary h.stage.reach h.stage.live
+    obtain ⟨z, _, ctx, apart⟩ := contexts_apart h.stage.all b.path h.stage.live h.waiter wq
       (fun e => same (by rw [← h.waiter.id, ← wq.id, e]))
-    refine (wq.covers h.between.all h.between.reach h.between.live).untouched ord h.look h.live
+    refine (wq.covers h.stage.all h.stage.reach h.stage.live).untouched ord h.look h.live
       (fun alike => apart ?_) loc held
     exact (h.waiter.side (state h) ord ctx (a := (x.id, 0)) (.inl ⟨x.id, h.listed, self _⟩)).trans (alike z ctx).symm
 
 /-- Above and below agree at a place of another strand's that is in no sibling
 and keeps off the cells. -/
-theorem outer_agrees (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ os)
+theorem outer_agrees (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later) {p : Place} (site : ReplayKeep.OnSite o.site x.id p)
     (loc : Ordinary.Local n x.id p) (held : ∀ i, p.root = .state i → i ∈ x.reach.holding)
     (apart : ∀ a name, p.root = .binding a name → ∀ z ∈ o.ids, ¬ z <+: a.1) :
     PlaceAgrees m.store n.store p := by
   by_cases reg : o.region p.root
-  · obtain ⟨q, red, roots, acts⟩ := lowered h mem first
+  · obtain ⟨q, red, roots, acts⟩ := lowered h b mem first
     have notCopy : copyRoot o p.root = false := by
       cases test : copyRoot o p.root with
       | false => rfl
@@ -206,15 +196,15 @@ theorem outer_agrees (h : Runner c env J T L m n os o x later y st k) (mem : o �
         exact apart _ _ root z hz (self _)
     exact StorePut.agrees_trans put (StorePut.agrees_symm
       (StorePut.agrees_trans joined (StorePut.agrees_trans dropped fill)))
-  · have off := off_sites h mem loc held reg
-    refine ReplayEdits.agrees_of_root (h.between.holds.roots _ off) (exists_like fun a name root => ?_)
-    refine h.between.holds.acts a ?_
+  · have off := off_sites h b mem loc held reg
+    refine ReplayEdits.agrees_of_root (b.holds.roots _ off) (exists_like fun a name root => ?_)
+    refine b.holds.acts a ?_
     rw [root] at off
     exact off
 
 /-- The starter's store holds, at a place the member's step accesses, what the
 run `varied` holds there. -/
-theorem same_at (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ os)
+theorem same_at (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later) {p : Place} (site : ReplayKeep.OnSite o.site x.id p)
     (copies : p.root.copyOf x.id → ∃ i, i < o.site.cells.length ∧ p.root = (copyPlace (x.id, 0) i).root)
     (live : ∀ a name, p.root = .binding a name → a ∈ o.varied.store.acts)
@@ -222,7 +212,7 @@ theorem same_at (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ os
     (apart : ∀ a name, p.root = .binding a name → ¬ x.id <+: a.1 → ∀ z ∈ o.ids, ¬ z <+: a.1)
     (agree : (∀ a name, p.root = .binding a name → ¬ x.id <+: a.1) → PlaceAgrees n.store o.actual.store p) :
     PlaceProjects m.store (o.site.onStack x.id p) o.varied.store p := by
-  have start := beside_start h mem first
+  have start := beside_start h b mem first
   rcases ReplayKeep.placeCases site with ⟨i, cl, hi, eq, stack⟩ | ⟨notCopy, stack⟩
   · rw [stack]
     have cell : PlaceProjects m.store
@@ -251,7 +241,7 @@ theorem same_at (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ os
       refine ReplayEdits.agrees_of_root ?_ (exists_like fun a name _ => by rw [h.twin.acts])
       exact (h.twin.reads ⟨p.root, []⟩ out).symm
     exact StorePut.agrees_trans
-      (outer_agrees h mem first site loc held fun a name root => apart a name root (out a name root))
+      (outer_agrees h b mem first site loc held fun a name root => apart a name root (out a name root))
       (StorePut.agrees_trans (agree out) runs)
 
 end

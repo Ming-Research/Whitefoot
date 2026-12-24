@@ -214,26 +214,44 @@ theorem goto_frames {p q : Strand P} (h : p.frames = q.frames) (next : P) :
   rw [each, each, h]
 
 /-- The starter a member that has not completed waits under is the site's. -/
-theorem waits_under (h : Between c env J T L m n u os) (w : Waiter L o u st) (listed : x.id ∈ o.ids)
+theorem waits_under (h : Lineage.State c env u u) (w : Waiter L o u st) (listed : x.id ∈ o.ids)
     (gx : u.strand? x.id = some x) (lx : x.completed = false) (taken : Lineage.Taken u x.id k) :
     ∃ b ids, Lineage.Waiting b u x st ids ∧ b.cells = o.site.cells := by
-  obtain ⟨b, _, _, _, parent, ids, wait⟩ := h.state.launch x gx lx k taken
+  obtain ⟨b, _, _, _, parent, ids, wait⟩ := h.launch x gx lx k taken
   obtain ⟨i, e⟩ := w.members _ listed
-  obtain ⟨_, j, e'⟩ := wait.edge (h.state.get wait.lookup)
+  obtain ⟨_, j, e'⟩ := wait.edge (h.get wait.lookup)
   have origins := (Lineage.sameEdge (e.symm.trans e')).1
-  have own := (h.state.get wait.atParent).owner
+  have own := (h.get wait.atParent).owner
   rw [← origins] at own
-  have same := own.unique (h.state.get w.look).owner ⟨_, wait.atParent⟩ ⟨_, w.look⟩
+  have same := own.unique (h.get w.look).owner ⟨_, wait.atParent⟩ ⟨_, w.look⟩
   have found := wait.atParent
   rw [same, w.look] at found
   obtain rfl := Option.some.inj found
   exact ⟨b, ids, wait, (Mode.joining.inj (wait.mode.symm.trans w.mode)).2.1⟩
 
-/-- What the running member's proofs read of `Machine.Running`. -/
-structure Runner (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat) (m n : Machine P)
-    (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P)) (y st : Strand P)
-    (k : MemberKey) : Prop where
-  between : Between c env J T L m n n os
+/-- An execution at the level `L + 1` stands at `n`, which has not ended, and
+`os` are its open sites. -/
+structure Stage (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat) (n : Machine P)
+    (os : List (LevelSite P)) : Prop where
+  all : Everywhere (P := P) c (env.below (L + 1)) J T
+  reach : Reaches c (env.below (L + 1)) (Machine.start c) n
+  live : n.ended = none
+  sites : n.LevelSites c env T L os
+
+theorem Stage.waiter (h : Stage c env J T L n os) (ho : o ∈ os) : ∃ st, Waiter L o n st ∧ Known o n st := by
+  have site := h.sites.sites o ho
+  obtain ⟨st, w⟩ := SerialSites.waiter h.all h.reach h.live (.refl n) site.level site.isOpen
+  obtain ⟨st', k⟩ := known h.all h.reach site.isOpen
+  have look := w.look
+  rw [w.id, k.look] at look
+  obtain rfl : st' = st := Option.some.inj look
+  exact ⟨st', w, k⟩
+
+/-- What the proofs about the running member read of a machine: its record,
+its site and the two runs. -/
+structure Runner (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat) (n : Machine P)
+    (os : List (LevelSite P)) (o : LevelSite P) (x st : Strand P) (k : MemberKey) : Prop where
+  stage : Stage c env J T L n os
   waiter : Waiter L o n st
   known : Known o n st
   site : o.Open c (env.below (L + 1)) T n
@@ -247,26 +265,32 @@ structure Runner (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Pro
   twin : Twin x.id o.actual o.varied
   access : CopyAccesses o.site x.id o.actual
 
-theorem runner (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y) :
-    ∃ st k, Runner c env J T L m n os o x later y st k := by
-  have b : Between c env J T L m n n os :=
-    ⟨everywhere faithful _, run.pair.outside, run.unended, .refl n, run.pair.outside.reaches, run.sites, run.holds⟩
-  obtain ⟨st, w, known⟩ := b.waiter run.listed
-  have at' := run.sites.sites o run.listed
-  obtain ⟨mem, look⟩ := split_mem (o := o) (n := n) (x := x) (.inr (by rw [run.first]; exact List.mem_cons_self))
+theorem runner_at (s : Stage c env J T L n os) (mem : o ∈ os) (first : (o.split n).2 = x :: later) :
+    ∃ st k, Runner c env J T L n os o x st k := by
+  obtain ⟨st, w, known⟩ := s.waiter mem
+  have at' := s.sites.sites o mem
+  obtain ⟨listed, look⟩ := split_mem (o := o) (n := n) (x := x) (.inr (by rw [first]; exact List.mem_cons_self))
   have live : x.completed = false := by
-    have eqs := run.first
+    have eqs := first
     rw [split_eq] at eqs
     exact first_drop eqs
   obtain ⟨_, ⟨k, starts, pos⟩, copies, r, legal, _, _, alone, record, _⟩ :=
-    at'.isOpen.running x later run.first
+    at'.isOpen.running x later first
   have occ := at'.isOpen.launch
   have taken : Lineage.Taken n x.id k :=
-    ⟨(b.all.preserves b.reach b.live).recorded occ occ.2.2.2.2.2.2.2.2 (.refl _) starts, starts.2.2.1⟩
-  obtain ⟨_, _, facts⟩ := b.all n b.reach
+    ⟨(s.all.preserves s.reach s.live).recorded occ occ.2.2.2.2.2.2.2.2 (.refl _) starts, starts.2.2.1⟩
+  obtain ⟨_, _, facts⟩ := s.all n s.reach
   obtain ⟨twin, access⟩ := twin (facts.sites o.site occ).2 occ starts legal pos.alone alone record
-  exact ⟨st, k, b, w, known, at'.isOpen, mem, look, live, starts, taken, by rw [starts.1]; exact at'.level, pos,
+  exact ⟨st, k, s, w, known, at'.isOpen, listed, look, live, starts, taken, by rw [starts.1]; exact at'.level, pos,
     twin, access⟩
+
+theorem running_between (faithful : ChoiceFaithful (P := P) c env J T)
+    (run : m.Running c env T L n os o x later y) : Between c env J T L m n n os :=
+  ⟨everywhere faithful _, run.pair.outside, run.unended, .refl n, run.pair.outside.reaches, run.sites, run.holds⟩
+
+theorem runner (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y) :
+    ∃ st k, Runner c env J T L n os o x st k :=
+  runner_at ⟨everywhere faithful _, run.pair.outside.reaches, run.unended, run.sites⟩ run.listed run.first
 
 end running
 
@@ -278,8 +302,9 @@ open SerialSites SerialMember in
 theorem memberStands : MemberStands := by
   intro C P Q _ c env J T L m n os o x later y faithful run
   obtain ⟨st, k, h⟩ := runner faithful run
-  obtain ⟨b, ids, wait, cells⟩ := waits_under h.between h.waiter h.listed h.look h.live h.taken
-  obtain ⟨y', look, bare, agree⟩ := h.between.starter run.listed h.waiter h.known
+  have between := running_between faithful run
+  obtain ⟨b, ids, wait, cells⟩ := waits_under between.state h.waiter h.listed h.look h.live h.taken
+  obtain ⟨y', look, bare, agree⟩ := h.stage.starter run.listed h.waiter h.known
   rw [h.waiter.id, run.starter] at look
   obtain rfl : y = y' := Option.some.inj look
   rw [run.first] at bare

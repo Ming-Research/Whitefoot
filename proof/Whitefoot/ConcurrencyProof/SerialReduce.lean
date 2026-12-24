@@ -1,5 +1,7 @@
 import Whitefoot.ConcurrencyProof.SerialApart
 import Whitefoot.ConcurrencyProof.StorePut
+import Whitefoot.ConcurrencyProof.ReplayEdits
+import Whitefoot.ConcurrencyProof.StrandOrigins
 
 /-!
 # A join's reductions in two stores that agree at the cells
@@ -193,32 +195,56 @@ open SerialJoins
 
 variable {P : Type} {n n' r : Machine P} {o : LevelSite P} {st : Strand P}
 
+/-- A root exists in both stores where its activation does. -/
+theorem exists_like {s t : Store} {r : Root}
+    (acts : ∀ a name, r = .binding a name → (a ∈ s.acts ↔ a ∈ t.acts)) : s.rootExists r = t.rootExists r := by
+  cases r with
+  | binding a name =>
+    show s.acts.contains a = t.acts.contains a
+    rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]
+    exact acts a name rfl
+  | _ => rfl
+
+/-- Ending activations a place is in none of changes nothing at the place. -/
+theorem dropped_agrees (M : Machine P) {acts : List ActId} {p : Place}
+    (off : ∀ a ∈ acts, ∀ name, p.root ≠ .binding a name) :
+    StorePut.Agrees M.store (M.dropActivations acts).store p := by
+  have root := dropped_other (m := M) off
+  refine ⟨ReplayEdits.agrees_of_root root.symm (exists_like fun a name eq => ?_), ?_⟩
+  · rw [StrandOrigins.mem_dropAll]
+    exact ⟨fun there => ⟨there, fun gone => off a gone name eq⟩, fun both => both.1⟩
+  · have parent : (M.dropActivations acts).store.get? ⟨p.root, p.path.dropLast⟩ =
+        M.store.get? ⟨p.root, p.path.dropLast⟩ := FrameStep.get?_of_root root
+    unfold Store.selectsEntry
+    rw [parent]
+
 /-- The reductions of a site read its cells and the copies of the members that
 completed: where another machine agrees there, they are defined there and
 leave the cells the same. -/
 theorem Known.reduced_like (k : Known o n st) (starter : n'.strand? o.site.starter.id = some st)
-    (ends : ended o n' = ended o n) (apart : CopiesApart st.reach (ended o n) o.site.cells)
+    (ends : ended o n' = ended o n)
+    (off : ∀ cl ∈ o.site.cells, ∀ a ∈ ended o n, ∀ name,
+      (o.site.starter.reached cl.cell).root ≠ .binding a name)
     (same : Alike st.reach (ended o n) o.site.cells n.store n'.store) (red : o.reduced n = some r) :
     ∃ r', o.reduced n' = some r' ∧ ∀ cl ∈ o.site.cells,
-      r'.store.get? (o.site.starter.reached cl.cell) = r.store.get? (o.site.starter.reached cl.cell) := by
+      StorePut.Agrees r.store r'.store (o.site.starter.reached cl.cell) := by
   obtain ⟨st', q, look, cells, rfl⟩ := reduced_some.mp red
   cases Option.some.inj (k.look.symm.trans look)
+  have to : ∀ cl : Cell, cl.cell.redirectBy st.reach.redirect = o.site.starter.reached cl.cell := by
+    intro cl
+    rw [k.redirect]
+    rfl
+  have apart : CopiesApart st.reach (ended o n) o.site.cells := by
+    intro cl hc a ha j
+    rw [to]
+    exact off cl hc a ha _
   obtain ⟨q', cells', done⟩ := like_cells (y' := st.id) apart (fun _ h => h) same cells
   refine ⟨q'.dropActivations (ended o n), reduced_some.mpr
     ⟨st, q', starter, by rw [ends]; exact cells', by rw [ends]⟩, fun cl hc => ?_⟩
-  have to : cl.cell.redirectBy st.reach.redirect = o.site.starter.reached cl.cell := by
-    rw [k.redirect]
-    rfl
-  rw [← to]
-  have agree := (done.cell cl hc).1.2 _ (ov_covers_refl _)
-  by_cases gone : ∃ a ∈ ended o n, ∃ name, (cl.cell.redirectBy st.reach.redirect).root = .binding a name
-  · obtain ⟨a, ha, name, eq⟩ := gone
-    refine FrameStep.get?_of_root ?_
-    rw [eq, dropped_gone ha, dropped_gone ha]
-  · have other : ∀ M : Machine P, (M.dropActivations (ended o n)).store.get?
-        (cl.cell.redirectBy st.reach.redirect) = M.store.get? (cl.cell.redirectBy st.reach.redirect) :=
-      fun M => FrameStep.get?_of_root (dropped_other fun a ha name e => gone ⟨a, ha, name, e⟩)
-    rw [other q', other q]
-    exact agree.symm
+  have agree := done.cell cl hc
+  rw [to] at agree
+  have before := dropped_agrees q (off cl hc)
+  exact .compose ⟨StorePut.agrees_symm before.1, before.2.symm⟩
+    (agree.compose (dropped_agrees q' (off cl hc)))
 
 end Kernel.SerialSites

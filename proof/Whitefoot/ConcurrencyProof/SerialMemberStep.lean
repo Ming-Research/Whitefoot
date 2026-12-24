@@ -54,7 +54,7 @@ theorem row_runs (faithful : ChoiceFaithful (P := P) c env J T)
 
 /-- A place a row of the member names is, for the starter, the one the
 member's place stands for. -/
-theorem names_below (h : Runner c env J T L m n os o x later y st k)
+theorem names_below (h : Runner c env J T L n os o x st k)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
       (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
     (below : y.reach.redirect = o.site.starter.reach.redirect) {p : Place} (plain : p.outsideCopies = true) :
@@ -62,12 +62,12 @@ theorem names_below (h : Runner c env J T L m n os o x later y st k)
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
   exact (ReplayPlaces.onStack_reached o.site x.id (t := x) (s := y) plain layer
     ((ReplayPlaces.redirectOf y).symm.trans below) (ReplayPlaces.layerCells o.site x.id)
-    (JoinProtection.starterRedirectsApart mf h.between.live h.site.launch h.starts)).symm
+    (JoinProtection.starterRedirectsApart mf h.stage.live h.site.launch h.starts)).symm
 
 /-- What a member's next step is, where it owes nothing: the rows of the two
 runs and of the member are of one kind, and each place the row of `varied`
 accesses holds in the starter's store what it holds in the run's. -/
-theorem row_known (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ os)
+theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
       (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
@@ -83,7 +83,7 @@ theorem row_known (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ 
         PlaceProjects m.store (o.site.onStack x.id a.place) o.varied.store a.place := by
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
   obtain ⟨t, lookA, control, _⟩ := h.position.control
-  obtain ⟨valid, unended, _, _, safe, rows⟩ := Launch.pause mf h.position h.between.live
+  obtain ⟨valid, unended, _, _, safe, rows⟩ := Launch.pause mf h.position h.stage.live
   obtain ⟨framesE, completed, reach, _, _, _, modeT, _, _, memberT, _⟩ := id control
   have emptyT := none_owed control empty
   have framesT : t.frames = f :: fs := framesE.symm.trans frames
@@ -91,7 +91,7 @@ theorem row_known (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ 
   obtain ⟨storeA, evsA, ctlA, a₁, goes, step, needs⟩ :=
     Launch.soloStep valid unended lookA active emptyT modeT framesT safe rows
   have rowA := goes.row
-  have solo := ReplaySides.soloFacts mf h.position.birth h.between.live h.position.alone
+  have solo := ReplaySides.soloFacts mf h.position.birth h.stage.live h.position.alone
   have ne := solo.nonroot
   obtain ⟨v₁, stepV, tw, access, invV, names⟩ := twin_step h first step
   have lookV : o.varied.strand? x.id = some t := h.twin.strand.trans lookA
@@ -136,7 +136,7 @@ theorem row_known (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ 
   · obtain ⟨site, loc, apart, agree⟩ := knownV a ha
     obtain ⟨p, plain, eq⟩ := row_plain _ _ _ _ _ _ checkedV (fun a ha => by simp [RowEvent.accesses] at ha) a ha
     obtain ⟨s₀, _, defined, acts⟩ := row_defined rowV a ha
-    refine ⟨site, same_at h mem first site ?_ ?_ loc
+    refine ⟨site, same_at h b mem first site ?_ ?_ loc
       (fun j root => by rw [reach]; exact SerialSites.row_held rowV a ha j root) apart (fun _ => agree)⟩
     · rw [eq, ← reach]
       exact copy_under h layer plain
@@ -154,10 +154,11 @@ open SerialSites SerialMember SerialMemberStart SerialMemberTwin SerialMemberSte
 theorem memberRowLowers : MemberRowLowers := by
   intro C P Q _ c env J T L m n os o x later y f fs above evs ctl faithful run empty mode frames row
   obtain ⟨st, k, h⟩ := runner faithful run
+  have b := running_between faithful run
   obtain ⟨⟨_, _, _, _, layer⟩, framesY, ⟨modeY, pendingY, liveY⟩, ⟨_, _, redirectY⟩, _⟩ :=
     memberStands C P Q c env J T L m n os o x later y faithful run
   obtain ⟨v, alone, evs', ctl', lookV, emptyV, framesV, reachV, rowV, checked, kind, known⟩ :=
-    row_known h run.listed run.first layer empty frames row
+    row_known h b run.listed run.first layer empty frames row
   have live : m.ended = none := run.pair.related.1.ended.1.trans run.unended
   obtain ⟨below, evs₂, ctl₂, rowM⟩ := row_runs faithful run.pair.inside.reaches live run.starter liveY
     (by rw [pendingY, empty]; rfl) (modeY.trans mode)
@@ -166,7 +167,7 @@ theorem memberRowLowers : MemberRowLowers := by
   obtain ⟨eqC, beside, eqE⟩ := SerialMemberRow.rowBeside (near h)
     (fun p plain => by rw [reachV]; exact names_below h layer redirectY plain) (fun a ha => (known a ha).1)
     (fun p plain copy => by rw [reachV] at copy ⊢; exact copy_under h layer plain copy)
-    (fun a ha => (known a ha).2) (beside_start h run.listed run.first) checked rowM
+    (fun a ha => (known a ha).2) (beside_start h b run.listed run.first) checked rowM
   subst eqC eqE
   exact ⟨v, alone, below, evs', ctl', lookV, emptyV, framesV, reachV, rowV, rowM, kind, beside⟩
 

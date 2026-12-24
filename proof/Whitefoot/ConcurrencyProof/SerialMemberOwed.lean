@@ -165,10 +165,10 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
   {m n a₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 
-theorem queued (h : Runner c env J T L m n os o x later y st k) (look : o.actual.strand? x.id = some t) :
+theorem queued (h : Runner c env J T L n os o x st k) (look : o.actual.strand? x.id = some t) :
     Queued x.id t := by
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
-  have live := h.between.live
+  have live := h.stage.live
   obtain ⟨_, s, reached, step, _, absent, mem, taken⟩ := id h.position.birth
   obtain ⟨t₀, look₀, empty⟩ := Birth.bornIdle (src := .strand s) reached step mem absent taken
   obtain ⟨t', look', q⟩ := queued_along mf live h.position.birth
@@ -192,17 +192,17 @@ theorem owes_too (control : MemberControl n o.actual x t) {owed : Pending} {rest
   exact ⟨ts, eq, head _ (by rw [eq]; rfl)⟩
 
 /-- An object with a cell in it lives and counts a handle. -/
-theorem cell_counted (h : Runner c env J T L m n os o x later y st k) {q : LevelSite P} (hq : q ∈ os)
+theorem cell_counted (h : Runner c env J T L n os o x st k) {q : LevelSite P} (hq : q ∈ os)
     {cl : Cell} (hc : cl ∈ q.site.cells) :
     (∃ act name, (q.site.starter.reached cl.cell).root = .binding act name) ∨
       ∃ i ob, (q.site.starter.reached cl.cell).root = .state i ∧ n.obj? i = some ob ∧ ob.live = true ∧
         ob.handles ≠ 0 := by
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
-  obtain ⟨w, wq, _⟩ := h.between.waiter hq
-  rcases wq.cell_root h.between.all h.between.reach h.between.live hc with found | ⟨i, root, held⟩
+  obtain ⟨w, wq, _⟩ := h.stage.waiter hq
+  rcases wq.cell_root h.stage.all h.stage.reach h.stage.live hc with found | ⟨i, root, held⟩
   · exact .inl found
   · have mem := List.mem_of_find?_eq_some wq.look
-    have point := (Ordinary.onPath mf (Ordinary.advances mf h.between.live)).point n ⟨mf.reached, .refl _⟩
+    have point := (Ordinary.onPath mf (Ordinary.advances mf h.stage.live)).point n ⟨mf.reached, .refl _⟩
     obtain ⟨ob, look, alive⟩ := point.live w mem wq.live i held
     obtain ⟨r, hr, own⟩ := point.holders w mem wq.live i held
     exact .inr ⟨i, ob, root, look, alive,
@@ -214,7 +214,7 @@ theorem cleanup_same (same : ∀ i, m.obj? i = n.obj? i) (p : Place) : m.cleanup
 
 /-- What the running member releases as the program's holds the same below as
 in the run `varied`. -/
-theorem release_known (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ os)
+theorem release_known (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
       (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
@@ -223,7 +223,7 @@ theorem release_known (h : Runner c env J T L m n os o x later y st k) (mem : o 
     SerialBeside.Lands o.site x.id p ∧ PlaceProjects m.store (o.site.onStack x.id p) o.varied.store p ∧
       o.varied.store.placeExists p = true ∧ ∃ alone, o.varied.store.put p none = some alone := by
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
-  have live := h.between.live
+  have live := h.stage.live
   obtain ⟨t, lookA, control, _⟩ := h.position.control
   obtain ⟨ts, owesT, programT⟩ := owes_too control owes program
   have F := ReplaySides.soloFacts mf h.position.birth live h.position.alone
@@ -260,7 +260,7 @@ theorem release_known (h : Runner c env J T L m n os o x later y st k) (mem : o 
     exact ⟨nv, ev, raw, done⟩
   obtain ⟨_, _, getV, putV, _⟩ := PendingStep.releasedStep hstepV
   have there := ReplayRelease.existsOfGet invV.bound getV
-  refine ⟨⟨site, copies⟩, same_at h mem first site copies ?_ loc ?_ apart (fun _ => agree), there, _, putV⟩
+  refine ⟨⟨site, copies⟩, same_at h b mem first site copies ?_ loc ?_ apart (fun _ => agree), there, _, putV⟩
   · intro act name root
     have live := ((PlaceFrame.exists_iff _ _).mp there).1
     rw [root] at live
@@ -273,7 +273,7 @@ theorem release_known (h : Runner c env J T L m n os o x later y st k) (mem : o 
 
 /-- The place the starter releases as the program's is no object's root to clean
 up. -/
-theorem release_program (h : Runner c env J T L m n os o x later y st k) (mem : o ∈ os)
+theorem release_program (h : Runner c env J T L n os o x st k) (mem : o ∈ os)
     (same : ∀ i, m.obj? i = n.obj? i) {p : Place} {walk : Owned → List ObjId}
     (site : ReplayKeep.OnSite o.site x.id p) (program : (Pending.release p walk).programPlace n = true) :
     m.cleanupObject? (o.site.onStack x.id p) = none := by
@@ -299,7 +299,7 @@ theorem release_program (h : Runner c env J T L m n os o x later y st k) (mem : 
 
 /-- The object whose cleanup the member owes has no cell in it, and its roots
 are the same below. -/
-theorem cleaned_root (h : Runner c env J T L m n os o x later y st k) {d : ObjId} {ob : Obj}
+theorem cleaned_root (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) {d : ObjId} {ob : Obj}
     (look : n.obj? d = some ob) (none_ : ob.live = false ∨ ob.handles = 0) {r : Root}
     (root : r = .state d ∨ r = .frozen d ∨ r = .word d) :
     (∀ q ∈ os, ¬ q.region r) ∧ m.store.root? r = n.store.root? r := by
@@ -319,7 +319,7 @@ theorem cleaned_root (h : Runner c env J T L m n os o x later y st k) {d : ObjId
       · rw [alive] at dead
         cases dead
       · exact count zero
-  exact ⟨off, h.between.holds.roots r off⟩
+  exact ⟨off, b.holds.roots r off⟩
 
 end running
 
@@ -331,13 +331,14 @@ open SerialSites SerialMember SerialMemberStart SerialMemberTwin SerialMemberOwe
 theorem memberPendingLowers : MemberPendingLowers := by
   intro C P Q _ c env J T L m n os o x later y owed rest faithful run owes program
   obtain ⟨st, k, h⟩ := runner faithful run
+  have b := running_between faithful run
   obtain ⟨⟨_, _, _, _, layer⟩, _⟩ := memberStands C P Q c env J T L m n os o x later y faithful run
   obtain ⟨t, lookA, control, _⟩ := h.position.control
   obtain ⟨ts, owesT, _⟩ := owes_too control owes program
-  have start := beside_start h run.listed run.first
+  have start := beside_start h b run.listed run.first
   refine ⟨⟨t, ts, h.twin.strand.trans lookA, owesT⟩, ?_, ?_⟩
   · rintro p walk rfl
-    obtain ⟨lands, same, there, alone, put⟩ := release_known h run.listed run.first layer owes program
+    obtain ⟨lands, same, there, alone, put⟩ := release_known h b run.listed run.first layer owes program
     have below := (ReplayRows.projects_iff.mp same)
     have thereM : m.store.placeExists (o.site.onStack x.id p) = true := below.1.trans there
     obtain ⟨store, putM⟩ : ∃ store, m.store.put (o.site.onStack x.id p) none = some store :=
@@ -358,6 +359,7 @@ open SerialSites SerialMember SerialMemberStart SerialMemberOwed in
 theorem memberCleanupLowers : MemberCleanupLowers := by
   intro C P Q _ c env J T L m n os o x later y owed rest d faithful run owes which
   obtain ⟨st, k, h⟩ := runner faithful run
+  have b := running_between faithful run
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
   have shared := run.pair.related.1
   have object : ∃ ob, n.obj? d = some ob ∧ (ob.live = false ∨ ob.handles = 0) ∧
@@ -374,6 +376,6 @@ theorem memberCleanupLowers : MemberCleanupLowers := by
       refine ⟨ob, look, .inl dead, congrArg (Pending.release · walk) (ReplayKeep.onStack_off _ _ fun j _ eq => ?_)⟩
       cases kind : ob.kind <;> rw [kind] at eq <;> cases eq
   obtain ⟨ob, look, none_, same⟩ := object
-  exact ⟨same, shared.objects d, shared.walks d, fun r root => cleaned_root h look none_ root⟩
+  exact ⟨same, shared.objects d, shared.walks d, fun r root => cleaned_root h b look none_ root⟩
 
 end Kernel
