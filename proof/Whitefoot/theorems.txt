@@ -1157,7 +1157,7 @@ RelatedByRegion L12 proved relatedByRegion
 OutsideKeepsOpen L12 proved outsideKeepsOpen
 OutsideKeepsBelow L12 proved outsideKeepsBelow
 OutsideRow L12 proved outsideRow
-OutsideStepLowers L12 open
+OutsideStepLowers L12 proved outsideStepLowers
 SerialTurnKept L12 proved serialTurnKept
 MemberStands L12 open
 MemberRowLowers L12 open

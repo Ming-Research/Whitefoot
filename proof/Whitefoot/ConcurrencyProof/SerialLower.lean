@@ -476,7 +476,7 @@ theorem strandStep (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
           obtain ⟨j, edge⟩ := edges i hi
           exact h.admits (((b.ordinary.strands w (List.mem_of_find?_eq_some hw)).resultTo x.origin j
             ((Lineage.foundId hw).trans edge) d to).change h.ok.sameOrigin)) first second
-      refine ⟨_, stepJoin h.endM hy ly room oweM modeM (waiting_of_clear ?_) ?_ ?_, like⟩
+      refine ⟨_, stepJoin (m₁ := m₁) (m₂ := m₂) h.endM hy ly room oweM modeM (waiting_of_clear ?_) ?_ ?_, ?_⟩
       · rintro i hi ⟨w, hw, live⟩
         obtain ⟨v, hv, _, done⟩ := h.holding hw
         exact clear i hi ⟨v, hv, done.symm.trans live⟩
@@ -484,6 +484,7 @@ theorem strandStep (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
         exact runA
       · rw [reachSame bare]
         exact runB
+      · simpa only [h.active, owed] using like
     | host k dest ws next produced =>
       rw [mode] at modeM
       simp only [stepStrand, h.live, h.look, h.active, roomN, owed, mode, Bool.false_eq_true, ↓reduceIte] at ok
@@ -497,9 +498,10 @@ theorem strandStep (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
       obtain ⟨m₁, run, like⟩ := SerialStep.resumed (a := { y with steps := y.steps + 1 })
         (b := { x with steps := x.steps + 1 }) (next := next) h.like (alike bare) h.kept
         (h.admits (h.ok.host _ _ _ _ _ mode).1) wrote
-      refine ⟨_, stepResume h.endM hy ly room oweM modeM ?_, like⟩
-      rw [writesSame bare, reachedSame bare]
-      exact run
+      refine ⟨_, stepResume (m₁ := m₁) h.endM hy ly room oweM modeM ?_, ?_⟩
+      · rw [writesSame bare, reachedSame bare]
+        exact run
+      · simpa only [h.active, owed] using like
     | atomic o hd seen next =>
       rw [mode] at modeM
       rw [stepAtomic h.live h.look h.active roomN owed mode] at ok
@@ -558,8 +560,8 @@ theorem hostStep (ok : produceStep (env.below (L + 1)) n x.id = some n')
     obtain ⟨q, hq, eq⟩ := List.mem_map.mp (List.of_mem_zip hz).1
     rw [← eq]
     exact h.admits (places q hq))).lower made
-  let Y : Strand P := { y with mode := .host k dest ws next (some (env.inputs.hostOutcome x.origin k)) }
-  refine ⟨commit (m₁.setStrand Y) [.host], ?_, (like.setStrand (alike bare) rfl h.kept).commit _⟩
+  have modes : ∀ mode, ({ y with mode } : Strand P).bare = ({ x with mode } : Strand P).bare := fun _ => alike bare
+  refine ⟨_, ?_, (like.setStrand (modes _) rfl h.kept).commit _⟩
   have allowed' : (!y.completed && stepInTurn (env.below L) m x.id [.host]) = true := by
     rw [completedSame bare, turn]
     exact allowed
