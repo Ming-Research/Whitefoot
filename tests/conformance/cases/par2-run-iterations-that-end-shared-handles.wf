@@ -22,7 +22,7 @@ fn watch(first: Shared<u8>, second: Shared<u8>) -> result: Bool pure waits {
 fn replace_all(slots: &Slots<Shared<u8>, 2>) -> result: unit writes(slots) contract {
   requires slots^.len == 2_u64;
 } {
-  doc "PAR-2, PAR-3: the iterations write distinct elements, and each ends the handle its element held.";
+  doc "PAR-2, RANGE-5: the iterations write distinct elements, and each ends the handle its element held.";
   for (
     i in 0_u64..2_u64,
     apart(p, q) {
