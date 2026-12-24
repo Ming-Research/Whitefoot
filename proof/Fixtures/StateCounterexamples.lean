@@ -8188,6 +8188,42 @@ def reads (i : Nat) : Bool :=
 
 end JoinedHolders
 
+/-! ## A join of a header's reference and one an arm forms
+
+One arm keeps the reference the header gives `p`, which a choice of the
+header selects, and the other binds `r` to a reference to `y` formed before
+the loop, which only the join's condition selects. The reference parameter
+of `look` has its value on either arm, so the call's clause is a fact after
+it. -/
+namespace KeptOrFormed
+
+open JoinedHolders (hdr bind choice visit store)
+
+def bothArms := [hdr.perform (bind "p"), hdr.perform (.write "r" [] (.value "ry") "formed")]
+def before : Cx := (join cx "J" hdr bothArms).perform (.read "viaR" "r" [])
+def small : Stated := .rel (.cmp .le (deref "q") (lit 7))
+def info : CallInfo cx := look "viaR" u64 [{ route := none, body := small }]
+def after : Cx := callContinuation cx before info
+def returned (i : Nat) : RelFrame cx.toRelSetting :=
+  returnFrame cx [{ entryOf "q" (T.ref u64) (.ref (pl (if i == 0 then "x" else "y"))) with root := rootOf "r" }]
+    (entryOf "out" u64 (o 0)) (visit i).store (visit i).store (visit i).history
+def reads : ReadMap := (callReadMap cx before info).2
+def answered (i : Nat) : SValuation :=
+  ((choice i).supply [("answer", some (o 0))]).supply (reads.batch cx (returned i))
+
+#guard joinFormed "J" hdr bothArms && before.WellFormed && info.formedIn before
+#guard (before.targetsOf before.nodes.length "viaR").map (fun t => (t.root, t.choice.isSome, t.cond.isEmpty)) ==
+  [("x", true, false), ("y", false, false)]
+#guard after.facts.any (·.id == "look postcondition 0")
+#guard [0, 1].all fun i => covers before (visit i) (choice i) && covers after (visit i) (answered i) &&
+  (reads.deref "q").any fun key =>
+    sameHeld (contentIn (evalAll cx (answered i) after) key) (some (o (if i == 0 then 3 else 7)))
+-- The fact is of the value read: with 8 there it does not hold.
+#guard [0, 1].all fun i => (reads.batch cx (returned i)).all fun (key, _) =>
+  !covers after (visit i) ((answered i).supply [(key, some (o 8))])
+
+end KeptOrFormed
+
 /-! ## A local invariant immediately following a header
 
 An arbitrary covering valuation need not realize the incoming edge.
