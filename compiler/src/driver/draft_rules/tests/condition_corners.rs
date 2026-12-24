@@ -44,6 +44,8 @@ fn probe(requires: &[&str], before: &str, test: &str) -> String {
     let named = [
         ("low", "x < 2_u64"),
         ("high", "y > 5_u64"),
+        ("fourth", "x == 4_u64"),
+        ("fourth_or_high", "bor(fourth, high)"),
         ("not_low", "x >= 2_u64"),
         ("not_high", "y <= 5_u64"),
         ("low_or_high", "bor(low, high)"),
@@ -78,6 +80,21 @@ fn a_negated_combination_of_comparisons_is_read_by_its_members() {
         ("its negated members", probe(&["bor(not_low, not_high)"], parts, "band(small, large)"), Some(false)),
         ("a member of a negated disjunction", probe(&["bnot(low_or_high)"], "", "y < 9_u64"), Some(true)),
         ("one side of a negated conjunction", probe(&["bnot(low_and_high)"], "", "x < 2_u64"), None),
+    ]);
+}
+
+/// [DER-1, DER-3] the negation of an equality is one disequality, which
+/// makes a bound it excludes the end of strict, whether a contract writes it
+/// `!=` or `bnot` of the `==`, or as a member of a negated disjunction.
+#[test]
+fn a_negated_equality_is_a_disequality() {
+    let from = "x >= 4_u64";
+    assert_verdicts(&[
+        ("a disequality", probe(&[from, "x != 4_u64"], "", "x > 4_u64"), Some(true)),
+        ("a negated equality", probe(&[from, "bnot(fourth)"], "", "x > 4_u64"), Some(true)),
+        ("its own test", probe(&["bnot(fourth)"], "", "x == 4_u64"), Some(false)),
+        ("a member of a negated disjunction", probe(&[from, "bnot(fourth_or_high)"], "", "x > 4_u64"), Some(true)),
+        ("the bound alone", probe(&[from], "", "x > 4_u64"), None),
     ]);
 }
 

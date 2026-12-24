@@ -282,6 +282,8 @@ fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
     let low = "  define low = x < 2_u64;\n";
     let off = "  let off = bnot(p);\n";
     let wrong = [
+        ("a flag", probe("", "p", "", "p"), Some(true)),
+        ("a negated flag", probe("", "bnot(p)", "", "p"), Some(false)),
         ("a disjunction", probe(either, "either", "", "bor(p, q)"), Some(true)),
         ("a negated disjunction", probe(either, "bnot(either)", "", "bor(p, q)"), Some(false)),
         ("a negated conjunction", probe(both, "bnot(both)", "", "band(p, q)"), Some(false)),
