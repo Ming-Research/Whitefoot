@@ -634,7 +634,7 @@ fn a_reference_kept_through_a_write_by_the_header_invariant_alone_is_not_granted
         "struct Item {\n  value: u64;\n}\n\nfn put(items: &Array<Item, 2>, at: u64) -> result: unit writes(items[at]) contract {\n  requires at < 2_u64;\n} {\n  set items^[at] = Item(value: 3_u64);\n  return unit;\n}\n\nfn trail(",
     );
     assert_rests(&kept, "trail", "are not proved apart");
-    assert_granted(&replaced(&kept, "at < 2_u64", "at < 1_u64"), "trail", &[true]);
+    assert_granted(&replaced(&kept, "if at < 2_u64 {", "if at < 1_u64 {"), "trail", &[true]);
 }
 
 /// [PAR-1, STATE-5] in order the only iteration that runs is at the lower
