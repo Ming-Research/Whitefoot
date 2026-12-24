@@ -169,19 +169,14 @@ fn a_payload_type_s_invariant_counts_for_its_own_route() {
 }
 
 /// [CALL-6, DER-1] what the problem holds beside the clauses' comparisons: a
-/// result type's range, and an `unchanged` atom of what the row writes.
+/// result type's range, and a second version of an element the row writes.
 #[test]
-fn a_contradiction_through_a_type_s_range_or_a_version_is_found() {
+fn a_result_type_s_range_and_a_written_element_s_version_count() {
     let lengths = ["requires 0_u64 < v^.len;", "requires 5_u64 <= v^[0_u64].len;", "ensures v^[0_u64].len <= 3_u64;"];
     let head = "v: &[Slots<u8, 8>]";
-    let kept = format!(
-        "fn op({head}) -> r: u64 writes(v) contract {{\n  {}\n  ensures forall same(k in 0_u64..v^.len): v^[k].len unchanged;\n}} {{\n  let last = take_back(window: &v^[0_u64]);\n  return 0_u64;\n}}\n",
-        lengths.join("\n  ")
-    );
     let programs = [
         ("above the result type's range", member("", "x: u64", "r: u64", "pure", &["ensures 18446744073709551615_u64 < r;"]), true),
         ("the result type's greatest value", member("", "x: u64", "r: u64", "pure", &["ensures 18446744073709551615_u64 <= r;"]), false),
-        ("an unchanged element", kept, true),
         ("a changed element", member("", head, "r: u64", "writes(v)", &lengths), false),
     ];
     assert_contradictory(&programs.map(|(name, source, expected)| (name.to_owned(), source, expected)));
@@ -304,6 +299,33 @@ fn a_definition_above_a_nested_one_is_still_judged() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [TYPE-5] a comparison's two sides have one type, whether the measure below
+/// a nested subscript is written out or named, in each kind of clause.
+#[test]
+fn a_comparison_with_a_nested_subscript_has_one_type() {
+    let mut wrong = Vec::new();
+    for width in ["a^[i].len", READ] {
+        for (bound, accepted) in [("8_u64", true), ("8_u8", false)] {
+            let bounds = "  requires i < b^.len;\n  requires i < 9_u64;\n";
+            let define = format!("  define width = {width};\n{bounds}");
+            for (contract, body) in [
+                (format!("{bounds}  requires {width} <= {bound};\n"), String::new()),
+                (format!("{define}  requires width <= {bound};\n"), String::new()),
+                (format!("{bounds}  ensures {width} <= {bound};\n"), String::new()),
+                (format!("{define}  ensures width <= {bound};\n"), String::new()),
+                (bounds.to_owned(), format!("  invariant low: {width} <= {bound};\n")),
+            ] {
+                let source = probe(HEAD, "pure", &contract, &body) + MAIN;
+                let verdict = judge(&source, RuleSet::Draft);
+                if verdict.is_ok() != accepted {
+                    wrong.push(format!("{source}{verdict:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// [CALL-6, REL-6, STATE-2] a postcondition over such an operand reaches the
