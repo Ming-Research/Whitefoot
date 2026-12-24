@@ -5,8 +5,7 @@ SAFE-3 of one accepted program from `ChapterPremises`
 (`proof/Whitefoot/SafetyPremises.lean`) and four open statements:
 `OwnershipStepsProgress`, `CallStepsProgress`, `StepStaysCovered` and
 `ChapterTwelveRaceFree`. This record says of each premise what gives it: a
-statement of
-`proof/Whitefoot/theorems.txt` (named with its status there), an item that
+statement of the draft model (named with its status, proved or open), an item that
 owes the proof, or a statement nobody has written yet and the item that
 writes it. The items of the second table cite it as the boundary between
 them. It is deleted when item 516, which composes the final theorem, merges.
@@ -16,6 +15,23 @@ the views that the reader of item 762 gives (`Reader`, `Safety.lean`). Until
 then the safety of an accepted program is not proved; no premise here is a
 condition of acceptance.
 
+## How the work is divided
+
+One item lists what gives each premise, in this record, and corrects the
+premise on overlapped members' ends; seven other parts prove the premises no
+chapter gives. Two other divisions were not taken: every part in one item in
+stages, where the parts would queue and other items would start from the wrong
+premise until all of it merged; and two further items, one for ownership,
+calls, syntax and types and one for facts and concurrency, where unrelated
+parts would still queue within each and each review would be larger.
+
+The stuck reasons of chapter 7 are five statements: the machine's and the
+unadmitted controls' are proved with their composition, and the rows, the
+handles and the releases are an item each. Proving every group in one item was
+not taken: the three groups could only be proved one after another, and the new
+premises would reach main last, so that other work built on the old ones would
+be redone.
+
 ## The premises
 
 ### Chapter 7: `OwnershipPremises`
@@ -24,7 +40,6 @@ condition of acceptance.
 | --- | --- | --- |
 | `realizes`, `accepted` | acceptance; the field takes it | none |
 | `realizes`, `programFormed`, `namesFormed` | L2's construct table for the bodies the reader gives | #762 |
-| `realizes`, `measuresKept` | no statement. L6's judgment of TYPE-2 gives only that no measure is written; the premise also refuses a reference formed at a measure, which TYPE-2 allows, and chapter 7's judgment does not judge TYPE-2 | #1897 |
 | `realizes`, `programArgsApart`, `refArgsApart` | EFF-5's judgment (`eff5Check`); no statement carries it to chapter 7's view. Chapter 7's row keeps no subscript and no window part and also compares reference parameters no entry names, so some accepted calls do not meet them | #1877 up to that limit, #1891 beyond it |
 | `realizes`, `tailArgsFromParams` | FN-10's judgment (`fn10Check`); the same statement is missing | #1877 |
 | `realizes`, `rowsCover` | EFF-1's and EFF-2's judgments (`eff1Check`, `eff2Check`); the same | #1877 |
@@ -39,7 +54,7 @@ condition of acceptance.
 | `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
 | `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
 | the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
-| `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
+| `realizes`, `LawfulCells` | L3's type property table; no statement of the model gives them | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1877 |
 | `constants` | L3's folded constants | #762 |
 | `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
@@ -142,7 +157,6 @@ owners read their conclusions, and they take these.
 | --- | --- | --- |
 | #1876 | `RealizesProgram` admits `.host`, `.input` and `.endExecution`, and the proved theorems of chapter 7 still follow | #1889: `.tail`; #1890: `.overlap`; #1896: host functions that create, share or end a handle; #1225: that the rows meet the relation. `.close`, `.create .frozen` and `.create .word` have no item yet |
 | #1877 | the map between the nodes of chapter 7's and chapter 9's views, and every premise the tables give it: the two views read one program | #762: the views themselves; #508: the reads; #1891: calls that chapter 7's coarser row does not separate, and that the paths `apartGround` compares select places and miss each other's range bases; #814: that those places do not overlap |
-| #1897 | `measuresKept`: chapter 7's proofs cover references to a measure such as a length | none |
 | #1934 | `RowStopsExcluded`, open, which `OwnershipStepsProgress` follows from with the next row's. `rowStopsExcluded_of` gives it from four statements alone, of which the transfer's (#1937) and the guard's (#1938) are proved, without `FramesAgree`, so it does not wait for #814 | #1935, #1936: one statement each ([L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)); #1225: that the rows meet `attempts` and `headers` |
 | #1895 | `ReleaseStopsExcluded`, which `OwnershipStepsProgress` follows from | #814: the statements of L4 it uses; #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |

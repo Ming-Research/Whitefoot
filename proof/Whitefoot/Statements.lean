@@ -4,9 +4,8 @@ import Whitefoot.Interpreter
 # The statements of part L1
 
 The sentences of chapter 2 that state a consequence rather than a definition,
-each written as a closed `Prop`. `theorems.txt` lists each with its part and
-whether it is proved; `lake exe theorems` checks the list against this
-library.
+each written as a closed `Prop`. `lake exe theorems`
+says which are proved.
 -/
 
 namespace Kernel
