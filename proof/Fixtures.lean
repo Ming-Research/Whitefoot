@@ -222,6 +222,7 @@ import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
+import Fixtures.StatePlacesTesting
 import Fixtures.VersionsFollow
 import Fixtures.StatementStepsTesting
 import Fixtures.StatementStepsCorners
