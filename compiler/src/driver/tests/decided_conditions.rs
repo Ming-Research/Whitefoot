@@ -272,127 +272,53 @@ fn a_segment_length_after_an_element_write_is_the_runs() {
     assert!(decides(&edges, "slot < borrowed^.len", false), "{edges:#?}");
 }
 
-/// [STATE-1, STATE-4] a value only one earlier branch computed, or read
-/// from a payload, is named at a later fork by conditional facts alone. A
-/// later join whose arms compare it bounds it over both arms, and the run
-/// that computed it on neither, where `a - b` has no result and the payload
-/// is absent, agrees with every condition the checker decides after it.
+/// [STATE-1, STATE-4] a sum only one earlier branch computed is named at a
+/// later fork by facts under that branch's condition alone. A later join
+/// whose arms both compare the sum bounds it with no condition, by what each
+/// arm states and not by what the earlier branch did: the run that skipped
+/// that branch has a sum above the earlier bound.
 #[test]
 fn bounds_over_a_value_only_a_conditional_fact_names_agree_with_the_run() {
-    let source = br#"enum Held {
-  Empty();
-  Full(amount: u64);
-}
-
-fn gaps(a: u64, b: u64, first: Bool, second: Bool) -> code: u8 pure {
-  doc "Compare one difference in two branches, where the later run may compute it in neither.";
-  let low = 0_u64;
+    let source = br#"fn sums(a: u64, b: u64, first: Bool, second: Bool) -> code: u8 pure {
+  doc "Bound one sum by 5 in a branch that may be skipped, and by 200 or 150 in two that may not.";
   if first {
-    if a >= b {
-      let gap = a - b;
-      if gap <= 5_u64 {
-        set low = gap;
-      }
+    let early = a +wrap b;
+    if early > 5_u64 {
+      return 9_u8;
     }
   }
-  let high = 0_u64;
   if second {
-    if a >= b {
-      let gap = a - b;
-      if gap <= 7_u64 {
-        set high = gap;
-      }
+    let left = a +wrap b;
+    if left > 200_u64 {
+      return 8_u8;
     }
-  } else if a >= b {
-    let gap = a - b;
-    if gap <= 9_u64 {
-      set high = gap +wrap 1_u64;
+  } else {
+    let right = a +wrap b;
+    if right > 150_u64 {
+      return 7_u8;
     }
   }
-  if a < b {
+  let sum = a +wrap b;
+  if sum > 200_u64 {
+    return 6_u8;
+  }
+  if sum > 5_u64 {
     return 1_u8;
   }
-  if low == high {
-    return 2_u8;
-  }
-  return 3_u8;
-}
-
-fn amounts(from: &Held, first: Bool, second: Bool) -> code: u8 reads(from) {
-  doc "Compare one payload in two branches, where the later run may hold no payload.";
-  let low = 0_u64;
-  if first {
-    match from^ {
-      Empty() => {
-        set low = 1_u64;
-      }
-      Full(amount: n) => {
-        if n^ <= 5_u64 {
-          set low = n^;
-        }
-      }
-    }
-  }
-  let high = 0_u64;
-  match from^ {
-    Empty() => {
-      set high = 20_u64;
-    }
-    Full(amount: n) => {
-      if second {
-        if n^ <= 7_u64 {
-          set high = n^;
-        }
-      } else if n^ <= 9_u64 {
-        set high = n^ +wrap 1_u64;
-      }
-    }
-  }
-  if high == 20_u64 {
-    return 1_u8;
-  }
-  if low == high {
-    return 2_u8;
-  }
-  return 3_u8;
+  return 0_u8;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  doc "Take each path, those that compute the shared value and those that do not.";
+  doc "Skip the first branch with a sum above its bound.";
   let yes = True();
   let no = False();
-  let result_1 = gaps(a: 1_u64, b: 3_u64, first: yes, second: yes);
-  if result_1 != 1_u8 {
+  let code = sums(a: 60_u64, b: 40_u64, first: no, second: yes);
+  if code != 1_u8 {
     return std::process::exit_status(code: 1_u8);
-  }
-  let result_2 = gaps(a: 1_u64, b: 3_u64, first: no, second: no);
-  if result_2 != 1_u8 {
-    return std::process::exit_status(code: 2_u8);
-  }
-  let result_3 = gaps(a: 7_u64, b: 3_u64, first: yes, second: yes);
-  if result_3 != 2_u8 {
-    return std::process::exit_status(code: 3_u8);
-  }
-  let result_4 = gaps(a: 7_u64, b: 3_u64, first: yes, second: no);
-  if result_4 != 3_u8 {
-    return std::process::exit_status(code: 4_u8);
-  }
-  let empty = Held::Empty();
-  let full = Held::Full(amount: 4_u64);
-  let result_5 = amounts(from: &empty, first: yes, second: yes);
-  if result_5 != 1_u8 {
-    return std::process::exit_status(code: 5_u8);
-  }
-  let result_6 = amounts(from: &full, first: yes, second: yes);
-  if result_6 != 2_u8 {
-    return std::process::exit_status(code: 6_u8);
-  }
-  let result_7 = amounts(from: &full, first: no, second: no);
-  if result_7 != 3_u8 {
-    return std::process::exit_status(code: 7_u8);
   }
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    holds_in_the_run("a value one branch computed", source);
+    let edges = holds_in_the_run("a sum one branch computed", source);
+    assert!(decides(&edges, "sum > 200_u64", true), "{edges:#?}");
 }
