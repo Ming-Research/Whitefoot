@@ -221,7 +221,7 @@ theorem pairs_land (reach : R.Reached m₀) (S : T.Static R) {td : Ty} :
 
 /-- What a call left ready is written: each value the host gives, then the
 outcome. -/
-theorem ready_lands {u : Store} {gives : List Held} {outcome : Held} (ready : Ready R T u dest writes gives outcome)
+theorem ready_lands {u : Store} {gives : List Held} {outcome : Held} (ready : HostSites.Ready R T u dest writes gives outcome)
     (reach : R.Reached m₀) (S : T.Static R) (store : N.store = u) (at' : Level R T N [dest])
     (enters : ∀ q ∈ dest :: writes, Enters R T hs q) (acts : ∀ g ∈ T.all, g.act ∈ N.store.acts) :
     ∃ N₁, writePairs N s hs (writes.zip gives) = .ok N₁ ∧ ∃ N₂, lifecycleWrite N₁ s hs dest outcome = .ok N₂ := by

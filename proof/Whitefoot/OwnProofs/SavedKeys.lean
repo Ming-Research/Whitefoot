@@ -520,7 +520,7 @@ theorem savedClear (reach : R.Reached m) (run : R.AgreedRun m) :
       exact kept
     | host s =>
       obtain ⟨st, k, dest, writes, next, live, _, mem, _, _, _, strands⟩ := HostCalls.produced_strands step
-      exact still_clear (st := st) (old live) mem strands rfl
+      exact still_clear (st := st) (old here live) mem strands rfl
         (.production .refl step fun x k d ws n hx mode =>
           (HostCalls.supplied_waiting here.1 here.2.2.1 (List.mem_of_find?_eq_some hx) mode).1) fun held => held
     | terminate =>

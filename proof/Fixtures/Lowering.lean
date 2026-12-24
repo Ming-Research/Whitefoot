@@ -552,7 +552,7 @@ def callControl (L : Lowered) (f : Nat) (hs : List Held) (dest : List Place) (ne
       | .owned v => some v
       | _ => none
     match dest with
-    | [] => .endExecution h.name owned (.agg false 0 (Parts.ofList (owned.take 1 |>.map some)))
+    | [] => .endExecution h.name owned (.owned (.agg false 0 (Parts.ofList (owned.take 1 |>.map some))))
     | d :: _ => .host h.name owned h.waits d ((hostWriteTargets cells cb hs).map (·.1)) next
 
 /-- The step of the last event of a node, the node's event at index `k`,

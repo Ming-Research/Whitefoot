@@ -123,7 +123,7 @@ theorem entry_at {j : Nat} {m : Sparse} : ∀ (l : Path) {t : Ty} {n : Nat} {v :
               free _ (mem_pathsUnder.mp (List.contains_iff_mem.mp mem)) ⟨rest, rfl⟩
           obtain ⟨w, hw, fw⟩ := part_fit_except fit top el field kept
           obtain rfl : w' = w := Option.some.inj (hw'.symm.trans hw)
-          refine entry_at rest fw (fun p mem pre => ?_) (by rw [eq]; exact next) ?_
+          refine entry_at (m := m) rest fw (fun p mem pre => ?_) (by rw [eq]; exact next) ?_
           · obtain ⟨t', ht⟩ := pre
             exact free _ (mem_pathsUnder.mp mem) ⟨t', by simp [ht]⟩
           · rw [show i :: rest = [i] ++ rest from rfl, ov_at?_append, hw] at read
@@ -152,7 +152,7 @@ theorem entry_at {j : Nat} {m : Sparse} : ∀ (l : Path) {t : Ty} {n : Nat} {v :
                   free _ (mem_pathsUnder.mp (mem_pathsUnder.mp (List.contains_iff_mem.mp mem)))
                     ⟨tail, rfl⟩
               have fw := (storage_fit_except fit top el).2 k w hw kept
-              refine entry_at tail fw (fun p mem pre => ?_) next ?_
+              refine entry_at (m := m) tail fw (fun p mem pre => ?_) next ?_
               · obtain ⟨t', ht⟩ := pre
                 exact free _ (mem_pathsUnder.mp (mem_pathsUnder.mp mem)) ⟨t', by simp [ht]⟩
               · rw [show Layout.slots :: k :: tail = [Layout.slots, k] ++ tail from rfl, ov_at?_append, hw] at read
@@ -194,6 +194,7 @@ theorem packs_at {s : Store} {u : Ty} {q : Place} {v : Owned} {holes : List Plac
       rw [same] at under
       have := under.length_le
       simp at this
+      omega
     · split at eq
       · rename_i cover
         obtain ⟨same, above⟩ := ov_covers_iff.mp cover

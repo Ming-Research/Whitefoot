@@ -1,3 +1,5 @@
+import Whitefoot.Attempts
+import Whitefoot.OwnProofs.CallHistory
 import Whitefoot.OwnProofs.ExitOthers
 import Whitefoot.OwnProofs.Narrowing
 import Whitefoot.OwnProofs.OpenBelow

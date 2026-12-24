@@ -1,6 +1,7 @@
 import Whitefoot.Attempts
 import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.OpenStateShaped
+import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.SharesReached
 import Whitefoot.OwnProofs.WritableStates
 
@@ -355,7 +356,8 @@ theorem readOnly_closed (headers : HeadersMatchTheirStatements R) (reach : R.Rea
         · exact (Option.some.inj taken).symm
         · cases taken
       rw [eq]
-      exact strand_closed headers here old hu
+      have now : AllClosed R u := strand_closed headers here old hu
+      exact now
     | host s =>
       obtain ⟨st, k, dest, writes, next, _, _, mem, _, _, _, strands⟩ := HostCalls.produced_strands step
       exact closed_set strands old (closed_sub (old st mem) (fun _ hg => hg) rfl)

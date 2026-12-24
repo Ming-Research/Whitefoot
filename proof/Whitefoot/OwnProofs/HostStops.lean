@@ -83,7 +83,7 @@ theorem control_excluded (headers : HeadersMatchTheirStatements R)
             have same := d.result.symm.trans res
             injection same with _ events _
             rw [← events, ExitOthers.strand_id d.running.2.2.1] at trace
-            exact now_lands headers readOnly stack (OpenStates.running_agrees d.history d.running stack).2 live ctl
+            exact now_lands (k := k) headers readOnly stack (OpenStates.running_agrees d.history d.running stack).2 live ctl
               trivial stored ((Machine.afterRow_record m s store _).trans (ExitHistory.recording reach)) trace)
           reach run' run stack res headers readOnly live (Machine.afterRow_store m s store evs) evs res
           (congrArg (fun i => (m.afterRow i store evs).trace) id.symm)
