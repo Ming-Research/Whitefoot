@@ -97,16 +97,19 @@ def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (established : Lis
 
 /-- The place of a reference formed or read by this edge [REF-1].
 For a bare reference, resolve the holder in the scope of the read. A reference
-formed below another one names a part of what that one refers to, a subscript
-standing for any offset. -/
+formed below another one, whose value an act of the edge reads first, names a
+part of what that one refers to, a subscript standing for any offset. -/
 private def targetOfActs {σ : StateSetting} (referent : String → Option ReferentPlace) (acts : List (Act σ))
     (ref : String) : Option ReferentPlace :=
+  let read := fun (name : String) => acts.findSome? fun
+    | .read x holder [] => if x == name then referent holder else none
+    | _ => none
   acts.findSome? fun
     | .form name root path _ _ => if name == ref then some { root, path } else none
     | .formRange name _ root path _ _ _ => if name == ref then some { root, path, run := true, elements := true } else none
-    | .refPart name holder path _ =>
+    | .refPart name value path _ =>
       if name == ref then
-        (referent holder).map fun p =>
+        (read value).map fun p =>
           { p with
             path := p.path ++ path.map (fun | SStep.index _ => SStep.index "*" | step => step),
             elements := p.elements && path.isEmpty }
