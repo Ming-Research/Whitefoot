@@ -9,7 +9,9 @@ use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class
 use super::taken_names::TakenNames;
 use super::{CheckStop, CheckedFunctionInventory, Checker};
 use crate::semantic::SemanticCompilerFailure;
-use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, Taken, check_form};
+use crate::semantic::analysis_form::{
+    AnalysisInputs, ConstGenericNames, SourceNames, Taken, check_form,
+};
 use crate::semantic::entailment::{
     ComponentPostconditions, EntailmentCallee, EntailmentContext, PostconditionSchedule,
     VerifiedPostconditionSummary, analyze_function, analyze_function_candidate,
@@ -43,6 +45,7 @@ impl Checker<'_, '_> {
                 constants: &self.types.checked_constants,
             },
             boundaries,
+            self.types.nominals_holding_handles(),
         );
     }
 
@@ -80,6 +83,12 @@ impl Checker<'_, '_> {
                 .collect::<Vec<_>>(),
         };
         let const_parameter_types: HashMap<_, _> = self.types.const_generic_types().collect();
+        let const_generics = ConstGenericNames::new(
+            const_parameter_types
+                .keys()
+                .filter_map(|id| Some((*id, self.types.declarations.declaration_spelling(*id).ok()?)))
+                .collect(),
+        );
         let type_spellings = self.types.diagnostic_constant_type_spellings();
         let copy_type_parameters = self.types.copy_type_parameters();
         #[cfg(test)]
@@ -195,6 +204,7 @@ impl Checker<'_, '_> {
                         module: &module,
                         supplied: &supplied,
                         judged_at_template: &judged_at_template,
+                        const_generics: &const_generics,
                     },
                 };
                 crate::in_parallel(&fresh, |index| {
@@ -475,6 +485,7 @@ impl Checker<'_, '_> {
                             module: &module,
                             supplied: &supplied,
                             judged_at_template: &judged_at_template,
+                            const_generics: &const_generics,
                         },
                     };
                     crate::in_parallel(&fresh, |index| {

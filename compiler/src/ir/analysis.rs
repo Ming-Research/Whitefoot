@@ -308,6 +308,25 @@ pub struct IrAnalysisTables {
 }
 
 impl IrAnalysisTables {
+    /// [STATE-5] Whether `role`, a parameter's of `block`, is the binder of
+    /// the counted loop `block` heads. The binder holds a value of its own
+    /// there whether or not a backedge returns to the header, so this
+    /// parameter stands where any other with one incoming definition is
+    /// replaced by it.
+    pub(crate) fn counted_binder(&self, block: usize, role: &IrParameterRole) -> bool {
+        let binder = u32::try_from(block)
+            .ok()
+            .and_then(|block| self.loops.get(&block))
+            .and_then(|inputs| inputs.binder);
+        match (binder, role.of) {
+            (Some(binder), IrParameterOf::Content(root)) => self
+                .roots
+                .get(root.index())
+                .is_some_and(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binder))),
+            _ => false,
+        }
+    }
+
     /// Whether the tables hold nothing but source nodes, as in the run
     /// phase.
     pub(crate) fn only_nodes(&self) -> bool {
@@ -380,6 +399,11 @@ pub enum IrProof {
     Postcondition { record: u32, value: IrValueId },
     /// One other obligation record of the checked function, owed here.
     Obligation { record: u32 },
+    /// One separation judgment of the checked function, answered here: right
+    /// before the call or the write whose places it compares, or, for what a
+    /// call leaves of a window, where what the call ensures holds [EFF-5,
+    /// REF-2, OP-11].
+    Separation { judgment: u32 },
 }
 
 /// The cells of one indexed family a range split keeps private to each leaf
@@ -928,7 +952,8 @@ impl IrAnalysisInstruction {
                 IrProof::Requirement { .. }
                 | IrProof::LoopInvariant { .. }
                 | IrProof::SourceProof(_)
-                | IrProof::Obligation { .. },
+                | IrProof::Obligation { .. }
+                | IrProof::Separation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
             Self::Call { call, .. } | Self::ContextStart { call, .. } => {
@@ -975,7 +1000,8 @@ impl IrAnalysisInstruction {
                 IrProof::Requirement { .. }
                 | IrProof::LoopInvariant { .. }
                 | IrProof::SourceProof(_)
-                | IrProof::Obligation { .. },
+                | IrProof::Obligation { .. }
+                | IrProof::Separation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
             Self::Call { call, .. } | Self::ContextStart { call, .. } => call

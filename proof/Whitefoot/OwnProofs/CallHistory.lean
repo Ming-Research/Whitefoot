@@ -767,7 +767,7 @@ private def CalledBy (R : Realized C P Ty) (entries : Store → ActId → Prop) 
   | [] => dests = [] ∧ ∀ i b, fn = some i → R.prog[i]? = some b → ∀ x ty, (x, ty, BindMode.ref) ∉ b.params
   | g :: _ =>
     ∃ m s st f store evs entry args,
-      RunningFrame R.code R.env m s st f ∧ f.act = g.act ∧
+      R.Reached m ∧ RunningFrame R.code R.env m s st f ∧ f.act = g.act ∧
       R.result m st f = .ok store evs (.call entry args dests g.point) ∧
       (R.nodeOf entry).map Prod.fst = fn ∧ entries m.store g.act
 
@@ -784,8 +784,8 @@ private theorem CalledBy.mono {p q : Store → ActId → Prop} {fn : Option Nat}
   cases rest with
   | nil => exact h
   | cons g gs =>
-    obtain ⟨m, s, st, f, store, evs, entry, args, run, act, res, callee, entries⟩ := h
-    exact ⟨m, s, st, f, store, evs, entry, args, run, act, res, callee,
+    obtain ⟨m, s, st, f, store, evs, entry, args, reach, run, act, res, callee, entries⟩ := h
+    exact ⟨m, s, st, f, store, evs, entry, args, reach, run, act, res, callee,
       weaken g List.mem_cons_self _ entries⟩
 
 private theorem CalledBy.keep {fn : Option Nat} {dests : List Place} {rest : List (Frame P)}
@@ -955,7 +955,7 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
     exact fun eq => Nat.ne_of_lt lt (congrArg Prod.snd eq)
   call := @fun m s st f _ u es entry _ args _ _ reach run _ res _ after store _ => by
     have kept := call_entries_recorded reach run res after store
-    exact ⟨m, s, st, f, u, es, entry, args, run, rfl, res, rfl, kept⟩
+    exact ⟨m, s, st, f, u, es, entry, args, reach, run, rfl, res, rfl, kept⟩
   start reach run _ res _ _ _ _ := ⟨rfl, start_values reach run res⟩
 
 /-- The saved call of each frame, with the caller's entry references read in
@@ -1692,7 +1692,7 @@ references the caller's entry bindings hold are those its row started with. -/
 theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: fs) :
     (∀ p, st.reached p = p) ∧ (∀ u ∈ g :: fs, u.act ≠ f.act) ∧
     ∃ prev sid caller site post events entry args,
-      RunningFrame R.code R.env prev sid caller site ∧ site.act = g.act ∧
+      R.Reached prev ∧ RunningFrame R.code R.env prev sid caller site ∧ site.act = g.act ∧
       R.result prev caller site = .ok post events (.call entry args f.dests g.point) ∧
       (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst ∧
       CallScope.EntriesFrom prev.store m.store g.act := by
@@ -1758,7 +1758,7 @@ def Realized.ResultSite (R : Realized C P Ty) (now : Store) (g : Frame P) (fn : 
   ∃ prev sid caller site post events entry args,
     R.nodeOf g.point = some (fi, next) ∧ (next ∈ node.succ ∨ node.back = some next) ∧
     R.prog[fi]? = some b ∧
-    b.nodes[k]? = some node ∧ RunningFrame R.code R.env prev sid caller site ∧
+    b.nodes[k]? = some node ∧ R.Reached prev ∧ RunningFrame R.code R.env prev sid caller site ∧
     R.nodeOf site.point = some (fi, k) ∧ site.act = g.act ∧
     R.result prev caller site = .ok post events (.call entry args [d] g.point) ∧
     CallScope.EntriesFrom prev.store now g.act ∧
@@ -1774,7 +1774,7 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
     (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: fs)
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some cb)
     (hd : f.dests = [d]) : ∃ t, cb.result = some t ∧ R.ResultSite m.store g fn d t := by
-  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hrun, hact, hr, heq, kept⟩ :=
+  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hprev, hrun, hact, hr, heq, kept⟩ :=
     h.returnSite hs
   obtain ⟨fi, k, hsite, hz⟩ := realizes_at h.1.1 hrun
   unfold Realized.result at hr
@@ -1822,7 +1822,7 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
             have htu : t = u := beq_iff_eq.mp hty.2.1
             subst u
             refine ⟨t, rfl, fi, k, next, b, node, prev, sid, caller, site, post, events, entry, args,
-              hresume, edge, hbody, hnode, hrun, hsite, hact, hr, kept, .inl ⟨eargs, writes, name, he, hdecl, ?_⟩⟩
+              hresume, edge, hbody, hnode, hprev, hrun, hsite, hact, hr, kept, .inl ⟨eargs, writes, name, he, hdecl, ?_⟩⟩
             rw [hdest, hact]
   · rename_i p i eargs writes he
     simp only [Bool.and_eq_true] at hh
@@ -1840,7 +1840,7 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
       rw [hi] at he
       obtain ⟨⟨⟨hlayout, hresult⟩, _⟩, _⟩ := hty
       refine ⟨t, beq_iff_eq.mp hresult, fi, k, next, b, node, prev, sid, caller, site, post, events,
-        entry, args, hresume, edge, hbody, hnode, hrun, hsite, hact, hr, kept,
+        entry, args, hresume, edge, hbody, hnode, hprev, hrun, hsite, hact, hr, kept,
         .inr ⟨p, eargs, writes, he, hp, hlayout, hvariant, hsel⟩⟩
   · cases hh
 
@@ -1854,7 +1854,7 @@ private theorem toList_short (o : Option Place) : o.toList = [] ∨ ∃ d, o.toL
 update's one place. -/
 theorem savedDests (h : R.StepFrom m s st m')
     (hs : st.frames = f :: g :: fs) : f.dests = [] ∨ ∃ d, f.dests = [d] := by
-  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hrun, _, hr, _⟩ :=
+  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, _, hrun, _, hr, _⟩ :=
     h.returnSite hs
   obtain ⟨fi, k, _, hz⟩ := realizes_at h.1.1 hrun
   unfold Realized.result at hr

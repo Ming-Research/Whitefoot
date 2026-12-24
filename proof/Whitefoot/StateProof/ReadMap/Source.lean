@@ -273,15 +273,9 @@ theorem shaped_rel (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : Pla
 theorem shaped_binders (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : PlaceKind} :
     ∀ (bs : List Binder) (V : List String), rangesFailure σ.toRelSetting ctx k V bs = none → BindersShaped V bs
   | [], _, _ => trivial
-  | b :: bs, V, h => by
-    cases h1 : termFailure σ.toRelSetting ctx k V b.lo with
-    | some e => simp [rangesFailure, h1] at h
-    | none =>
-      cases h2 : termFailure σ.toRelSetting ctx k V b.hi with
-      | some e => simp [rangesFailure, h1, h2] at h
-      | none =>
-        exact ⟨⟨shaped_term hL b.lo h1, shaped_term hL b.hi h2⟩,
-          shaped_binders hL bs (b.var :: V) (by simpa [rangesFailure, h1, h2] using h)⟩
+  | b :: bs, V, h =>
+    let ⟨hlo, hhi, hbs⟩ := rangesFailure_cons h
+    ⟨⟨shaped_term hL b.lo hlo, shaped_term hL b.hi hhi⟩, shaped_binders hL bs (b.var :: V) hbs⟩
 
 /-- A clause formed at any place has the form. -/
 theorem shaped_of_formed (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : PlaceKind} {s : Stated}
@@ -296,24 +290,10 @@ theorem shaped_of_formed (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k
     simp only [statedFailure] at h
     split at h
     · cases h
-    · simp only [rangeFailure] at h
-      cases hr : rangesFailure σ.toRelSetting ctx k [] c.binders with
-      | some e =>
-        exfalso
-        simp only [hr] at h
-        split at h <;> (try split at h) <;> cases h
-      | none =>
-        simp only [hr] at h
-        cases hf : (c.guards ++ c.concl).findSome?
-            (relFailure σ.toRelSetting ctx k (c.binders.map (·.var) ++ [])) with
-        | some e =>
-          exfalso
-          simp only [hf] at h
-          split at h <;> (try split at h) <;> cases h
-        | none =>
-          refine ⟨shaped_binders hL c.binders [] hr, fun g hg => ?_⟩
-          have := shaped_rel hL g (findSome_none hf g hg)
-          rwa [List.append_nil] at this
+    · obtain ⟨hr, hf⟩ := rangeFailure_none h
+      refine ⟨shaped_binders hL c.binders [] hr, fun g hg => ?_⟩
+      have := shaped_rel hL g (hf g hg)
+      rwa [List.append_nil] at this
 
 end Formed
 

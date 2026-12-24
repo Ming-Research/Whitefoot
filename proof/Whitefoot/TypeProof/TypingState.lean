@@ -941,6 +941,19 @@ theorem returnsYield {m : TM β} {P : β → Prop} (h : Returns m P) :
     Returns (m >>= fun y => pure (ForInStep.yield y)) (Next P) :=
   returnsBind h fun _ hy => returnsPure hy
 
+/-- What each step of a loop keeps, its result has. -/
+theorem returnsLoop {xs : List α} {start : β} {f : α → β → TM (ForInStep β)} {P : β → Prop}
+    (init : P start) (step : ∀ x ∈ xs, ∀ y, P y → Returns (f x y) (Next P)) :
+    Returns (forIn xs start f) P := by
+  induction xs generalizing start with
+  | nil => rw [List.forIn_nil]; exact returnsPure init
+  | cons x xs ih =>
+    rw [List.forIn_cons]
+    refine returnsBind (step x List.mem_cons_self start init) fun r hr => ?_
+    cases r with
+    | done => exact False.elim hr
+    | yield y => exact ih hr fun a ha => step a (List.mem_cons_of_mem _ ha)
+
 /-- The inner pass over fields and the outer pass over arms both append
 a subsequence to the keys their accumulator already holds. -/
 private def Adds (before : Locals) (ks : List Key) (after : Locals) : Prop :=
@@ -1368,6 +1381,33 @@ private theorem reportsStatements {sc : NameScope} {inv : Inventory} {i : Nat} {
     obtain ⟨rfl, rfl⟩ := same
     exact hit b ls pending
 
+/-- Closes the claim that one statement of `bodyTy`, `s`, keeps `Same`. -/
+local macro "keep_context" s:term : tactic => `(tactic| (
+  dsimp only
+  refine returnsAfter fun _ => ?_
+  cases StmtW.kind $s
+  all_goals repeat' first
+    | with_reducible refine returnsYield ?_
+    | with_reducible refine returnsAfter (fun _ => ?_)
+    | with_reducible refine returnsPure ?_
+    | exact And.intro rfl rfl
+    | dsimp only [Next, Same]
+    | split))
+
+set_option maxHeartbeats 1800000 in
+/-- The walk of a body adds locals alone: the context it ends in has the
+scope and inventory it began with. -/
+private theorem bodyContext {sc : NameScope} {inv : Inventory} :
+    Returns (bodyTy (TCtx.of sc inv)) (fun cx => cx.sc = sc ∧ cx.inv = inv) := by
+  unfold bodyTy
+  refine returnsBind (returnsLoop (P := Same sc inv) ⟨rfl, rfl⟩ ?_) ?_
+  · rintro ⟨j, s⟩ _ ⟨⟨sc', inv', b, ls⟩, pending⟩ same
+    change sc' = sc ∧ inv' = inv at same
+    obtain ⟨rfl, rfl⟩ := same
+    keep_context s
+  · rintro ⟨cx, pending⟩ same
+    exact returnsPure same
+
 set_option maxHeartbeats 1800000 in
 private theorem reportsBody {sc : NameScope} {inv : Inventory} {i : Nat} {stmt : StmtW} {c : CallW}
     (mem : (i, stmt) ∈ indexed sc.d.stmts) (written : ExprW.call c ∈ stmt.exprs)
@@ -1378,16 +1418,7 @@ private theorem reportsBody {sc : NameScope} {inv : Inventory} {i : Nat} {stmt :
   · rintro ⟨j, s⟩ ⟨cx, p⟩
     grow_body
   · intro j s b ls pending
-    dsimp only
-    refine returnsAfter fun _ => ?_
-    cases s.kind
-    all_goals repeat' first
-      | with_reducible refine returnsYield ?_
-      | with_reducible refine returnsAfter (fun _ => ?_)
-      | with_reducible refine returnsPure ?_
-      | exact And.intro rfl rfl
-      | dsimp only [Next, Same]
-      | split
+    keep_context s
   · intro b ls pending
     have atCall := hit b ls
     dsimp only
@@ -1425,6 +1456,26 @@ theorem writtenCallReport {sc : NameScope} {inv : Inventory} {i : Nat} {c : Call
 end TypingState
 
 open TypingState
+
+/-- A declaration's typing ends with the inventory it was given. -/
+theorem typedInventory (sc : NameScope) (inv : Inventory) : (typeDeclState sc inv).2.inv = inv :=
+  (bodyContext.run ((headerFaults (TCtx.of sc inv)).run {}).2).2
+
+/-- One table of the module's inventory answers a declaration's questions as
+the summaries of its final context do. -/
+theorem declarationPlacements (sc : NameScope) (inv : Inventory) :
+    placementReportsIn inv (placeSummaries inv) (type9QuestionsIn sc (typeDeclState sc inv).2 (placeSummaries inv)) =
+      placementReports inv (type9Questions sc (typeDeclState sc inv).2) := by
+  unfold placementReports type9Questions
+  rw [typedInventory]
+
+/-- As `declarationPlacements`, for a function at an instance. -/
+theorem instancePlacements (sc : NameScope) (inv : Inventory) (args : Option (List Ty × List CArg × List FnTy)) :
+    placementReportsIn inv (placeSummaries inv)
+        (declarationQuestions (typeDecl sc inv).2 (placeSummaries inv) args []) =
+      placementReports inv (functionQuestions (typeDecl sc inv).2 args) := by
+  unfold placementReports functionQuestions
+  rw [show (typeDecl sc inv).2.inv = inv from typedInventory sc inv]
 
 /-- A declaration whose typing reports nothing elaborates each header type
 without a reportable failure. -/

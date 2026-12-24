@@ -1,6 +1,7 @@
 import Whitefoot.OwnStatements
 import Whitefoot.Determinism
 import Whitefoot.OwnProofs.NodeAcceptance
+import Whitefoot.OwnProofs.StaticAccesses
 
 /-!
 # What the proofs of part L4 share
@@ -22,6 +23,8 @@ no step changes them is `ConstantsKept.lean`'s.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 
 /-- The nested walk runs at the moved field's position. Its members and
 the siblings on either side account for the whole walk. -/
@@ -73,6 +76,16 @@ theorem reaches_invariant [Code C P] {c : C} {env : Env} (Q : Machine P → Prop
     | refl m => exact fun _ hq => hq
     | step m m' m'' s hs _ ih => exact fun hr0 hq => ih (hr0.tail hs) (hstep m m' s hr0 hq hs)
   exact key h (Reaches.refl m₀) h0
+
+/-- A run ends where it starts or in a last step. -/
+theorem Reaches.last [Code C P] {c : C} {env : Env} {a m : Machine P} (path : Reaches c env a m) :
+    m = a ∨ ∃ (u : Machine P) (src : StepSource), Reaches c env a u ∧ stepAt c env u src = some m := by
+  induction path with
+  | refl => exact .inl rfl
+  | step a b d src first _ ih =>
+    rcases ih with rfl | ⟨u, src', reach, last⟩
+    · exact .inr ⟨a, src, .refl _, first⟩
+    · exact .inr ⟨u, src', .step _ _ _ _ first reach, last⟩
 
 /-- A value whose release does no work holds no handle. -/
 theorem Owned.handles_nil_of_releaseWork {v : Owned} (h : v.releaseWork = false) : v.handles = [] := by
@@ -286,12 +299,13 @@ theorem atomicSources_noLocalState {c : Ctx Ty} {entry after : Store} {act : Act
     (saved : entry.root? (.binding act (entryName x)) = some v)
     (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
     node.beginsAtomic = false ∧
-    ∀ sa ∈ nodeAccesses c a node.evs, ∀ l ∈ sa.locs, ∀ y, l.root ≠ .state y := by
+    ∀ sa ∈ nodeAccesses kw c a node.evs, ∀ l ∈ sa.locs, ∀ y, l.root ≠ .state y := by
   have checked := (atomicSources_entry_checks sources mem saved target root).1
   simp only [Node.noLocalState, Bool.and_eq_true, Bool.not_eq_true'] at checked
   refine ⟨checked.1, ?_⟩
   intro sa hs l hl y hy
-  have ok := List.all_eq_true.mp (List.all_eq_true.mp checked.2 sa hs) l hl
+  obtain ⟨sb, hb, _, locs, _⟩ := nodeAccesses_listed c a node.evs sa hs
+  have ok := List.all_eq_true.mp (List.all_eq_true.mp checked.2 sb hb) l (locs ▸ hl)
   simp [hy] at ok
 
 /-- A defined step that realizes its node ends with a control a realized step
@@ -710,7 +724,7 @@ structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : 
   tailArgsHeld : tailArgsHeld c val store act st0 node.evs = true
   noPreparedRefs : (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true
   pendingFit : pendingFit c store st0 node.evs ctl.pendingDest = true
-  writesMatchSources : writesMatchSources c before (RowEvent.accesses evs) st0 node.evs ctl = true
+  writesMatchSources : writesMatchSources (keyWidths val) c before (RowEvent.accesses evs) st0 node.evs ctl = true
 
 theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
@@ -819,18 +833,7 @@ theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc
     CapturesKept c env tc pr prog nodeOf val := by
   unfold RealizesProgram at h
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
-  exact hk.1
-
-/-- The conjunct of `RealizesProgram` that keeps live, at every machine an
-execution reaches, the objects its strands' atomic statements hold or have
-begun on (`StatementObjectsLive`). -/
-theorem statementObjectsLive_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
-    {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
-    StatementObjectsLive c env := by
-  unfold RealizesProgram at h
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
-  exact hk.2
+  exact hk
 
 /-! ## Valuations that agree on the symbols read -/
 

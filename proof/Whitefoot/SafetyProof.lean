@@ -81,7 +81,7 @@ theorem runsCovered (covered : StepStaysCovered) (accepts : R.Accepts src) (h : 
       (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of :=
   describedRunsCovered (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
     (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of
-    covered h.laws h.sound accepts.headers h.formed (h.describes free)
+    covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2) (h.describes free)
 
 /-- The trusted base's condition on the supplied definitions, stated over the
 reader's layout, is chapter 9's over the witness's realization, which takes
@@ -89,17 +89,6 @@ its points from that layout. -/
 theorem suppliedCodeConfined (w : Witness R)
     (h : SuppliedConfined (R.code src) (R.functions src) (R.layout src)) :
     SuppliedCodeConfined (R.code src) (R.functions src) (w.realization src) := h
-
-/-- A machine of an execution is the start or the last step's result. -/
-theorem lastStep {C P : Type} [Code C P] {c : C} {env : Env} {a m : Machine P} (reach : Reaches c env a m) :
-    m = a ∨ ∃ (x : Machine P) (src : StepSource), Reaches c env a x ∧ stepAt c env x src = some m := by
-  induction reach with
-  | refl _ => exact .inl rfl
-  | step a b m src first _ ih =>
-    refine .inr ?_
-    rcases ih with rfl | ⟨x, src', before, last⟩
-    · exact ⟨a, src, .refl a, first⟩
-    · exact ⟨x, src', .step a b x src first before, last⟩
 
 /-- No strand is stuck for a reason of chapter 12's: only a member whose next
 step waits would be, and `membersNeverWait` excludes it, the start having no
@@ -109,7 +98,7 @@ theorem contextStopsExcluded (choice : PermittedChoice (R.judges src) (R.views s
     StopsExcluded (R.code src) env .contexts := by
   intro m s why reach stuck owner
   have waits := h.stops free m s why reach stuck owner
-  rcases lastStep reach with rfl | ⟨x, from_, before, last⟩
+  rcases reach.last with rfl | ⟨x, from_, before, last⟩
   · obtain ⟨_, st, _, _, _, _, _, get, member, _⟩ := waits
     have only : st = { id := [], frames := [{ point := Code.entry (R.code src), act := ([], 0), origin := [] }] } :=
       List.mem_singleton.mp (List.mem_of_find?_eq_some get)

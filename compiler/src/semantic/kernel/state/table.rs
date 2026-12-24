@@ -29,7 +29,7 @@ use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
 use super::graph::Def;
 use super::rows::{MeasureAfter, StorageRow, Term};
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
-use super::types::Named;
+use super::types::{Named, Types};
 use super::unread::Inputs;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::super::number::Num;
@@ -441,9 +441,9 @@ impl State<'_> {
 
     /// What `content`'s definition says of `path`.
     pub(super) fn look(&mut self, content: IrValueId, path: &[Step]) -> Result<Looked, StateFailure> {
-        // A freed binder is one iteration's value, as a loop header's binder
-        // is, and not the value the entry binds [PAR-2].
-        if self.freed_binder == Some(content) {
+        // A counted loop's binder at its header is a value of its own, and not
+        // the value the entry passes, also where no backedge returns [STATE-5].
+        if self.graph.binders.contains(&content) {
             return Ok(Looked::Value(self.header_value(content, path)?));
         }
         let form = self.form;
@@ -726,6 +726,16 @@ impl State<'_> {
                 continue;
             }
             let below = match meet {
+                // A page count changes with the length's word and is not the
+                // length written there [TYPE-12]: the row gives it no value.
+                Meet::Equal
+                    if matches!(
+                        (read.last(), place.last()),
+                        (Some(Step::Measure(read)), Some(Step::Measure(written))) if read != written
+                    ) =>
+                {
+                    None
+                }
                 Meet::Equal => Some(read.len()),
                 Meet::Below(position) => Some(position),
                 Meet::Prefix | Meet::Stop => None,
@@ -1538,6 +1548,25 @@ impl State<'_> {
         Ok(self.values.intern(Node::Header { content, path }))
     }
 
+    /// Whether the loop whose header gives `content` changes a place below
+    /// `path` there, so that parts of its value differ in what gives them
+    /// [STATE-5].
+    pub(crate) fn loop_changes_below(&mut self, content: IrValueId, path: &[Step]) -> Result<bool, StateFailure> {
+        let Some(root) = self.graph.content_roots.get(&content).copied() else {
+            return Ok(false);
+        };
+        let Some(Def::Parameter { block, .. }) = self.graph.defs.get(content.index()).copied().flatten() else {
+            return Ok(false);
+        };
+        if !self.graph.is_header(block) {
+            return Ok(false);
+        }
+        Ok(match self.loop_writes(block, root)? {
+            Some(writes) => self.lies_above(root, path, &writes),
+            None => false,
+        })
+    }
+
     /// Whether no write of the loop at `block` may reach `path` below `root`.
     pub(super) fn untouched(&mut self, block: usize, root: IrRootId, path: &[Step]) -> Result<bool, StateFailure> {
         Ok(match self.loop_writes(block, root)? {
@@ -1646,7 +1675,8 @@ impl State<'_> {
     ///
     /// `start` is what the path's root names. The path is walked down it as
     /// it is converted, so that a subscript of a shared map becomes a
-    /// [`Step::Key`] and every other subscript an integer [`Step::Index`].
+    /// [`Step::Key`] or a [`Step::Entries`] and every other subscript an
+    /// integer [`Step::Index`].
     pub(super) fn convert(
         &mut self,
         start: Option<Named>,
@@ -1690,7 +1720,7 @@ impl State<'_> {
                         Offset::Ir(offset) => self.value_type(offset).map(Named::Value),
                         Offset::Value(offset) => self.values.named(offset),
                     };
-                    Step::Key(value)
+                    Types::map_step(value, named)
                 } else {
                     Step::Index(value)
                 }
