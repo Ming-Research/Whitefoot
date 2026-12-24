@@ -58,6 +58,7 @@ made their correction.
 | `nestedRelease` | `PermissionKeepsInOrder` (b) | Two members each end a handle of one frozen object, and the one that ends the last cleans the object up, ending the handles its value holds; in order that is the other member, and an exchange of entries keeps which origins an order names | `MemberReordering` keeps the order of handle ends only of a shared object and leaves a frozen or word object's free |
 | `midCleanup` | `TakenReordersToSerial` | Where the taken execution stands in the middle of that cleanup no serial execution holds what it holds: the member that cleans up in order completes only once the cleanup is done | `Rearranged` compares whole machines only where no strand owes a step (`Machine.OwesNothing`), and the end, the shared states and the objects held everywhere |
 | `hostAfter` | `NonCompletingIteration` | An order names an origin that ends no such handle, so the member stops in the cleanup before its host call, though in order the other member cleans up and the call is made; such inputs are those of no execution [EXEC-7] | The final execution ended or leaves no strand owing a step |
+| `memberEndsBoth`, `contextEndsBoth` | `TakenReordersToSerial` | An order stops a strand in a frozen object's cleanup, after the same release ended a shared object's last handle; the serial part has to take that release, in serial order the strand then owes nothing, and it goes on to a host call | Piece 2 says that no serial step is left only where the final execution ended or no strand owes a step, as `NonCompletingIteration` does (`proof/Fixtures/CleanupCutByOrder.lean`) |
 | `cutBeforeFirst` | `TakenReordersToSerial` | Another strand ends the execution after a later member's steps and before an earlier member's first; no step follows the end, so the late steps cannot come after the serial part | The late steps come before the step that ends the execution, which both sides take (`LateAside`) |
 | `cutBeforeJoin` | `PermissionKeepsInOrder` (b), `SerialMatchesInOrder` (b) | Another strand ends the execution after every member completed and before the join, so both members' bindings are in the store; in order each member's leave it at its return | The stores are compared where every taken site is past its join and no strand owes a step (`Machine.Settled`), and `NonCompletingIteration` speaks of the other finals |
 | `cutInCleanup` | `TakenReordersToSerial` | Another strand ends the execution in the middle of the cleanup of `midCleanup` | as `midCleanup`, at an ended machine too |
@@ -2035,8 +2036,8 @@ execution, come before the step that ends it, which `m₁` has without them
 objects held, and where no strand of `m` owes a step holds what `m` holds
 (`Machine.Matches`: the end, the store, the members, which strands completed,
 whether every taken site is past its join and which objects a statement
-holds); and `m`'s history comes to `m₂`'s as `HostOrderAdmits` allows. Piece 2 also gives, where `m` is final,
-that after the serial part no strand that is not late has a step
+holds); and `m`'s history comes to `m₂`'s as `HostOrderAdmits` allows. Piece 2 also gives, where `m` is final
+and ended or leaves no strand owing a step, that after the serial part no strand that is not late has a step
 (`NoSerialStep`), from which piece 1 (b) gives a final execution that
 overlaps nothing. `ConcurrencyProof/Observables.lean` proves the three
 simulation statements from the pieces and `ChapterTwelveRaceFree`
@@ -2239,7 +2240,10 @@ flat and nested (`besideFlat`, `besideNested`), one that the end of the
 execution cuts short (`cutBeside`), members that take a further handle of a
 shared object (`sharesInside`, `sharesInsideStuck`, `sharesBesideStatement`)
 and a queue that holds a shared object's cleanup before a frozen one's
-(`sharedFirst`), whose drained form no execution reaches. The same file
+(`sharedFirst`), whose drained form no execution reaches.
+`DrainedStepsMore.lean` adds the other steps that may owe a cleanup, and a taken
+site inside a member of a taken site, whose members release handles of one
+object at both levels (`nestedSiteReleases`). `DrainedSteps.lean` also
 decides whether the exchanges bring every execution of a script, wherever it
 is cut short, to the serial order (`serialByExchanges`): they do for every
 script that meets the premises, and do not for `closesSee` and `nestedStuck`.

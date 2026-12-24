@@ -76,7 +76,8 @@ theorem overlapCase_takenReordersToSerial (h : TakenReordersToSerial) (T : Place
     (hr : Reaches overlapCaseCode env (Machine.start overlapCaseCode) m) (hc : OrdersCover env m)
     (hnt : ¬ HostTerminated m) :
     ∃ (env' : Env) (m₁ m₂ : Machine SourcePt), Rearranged overlapCaseCode env env' m m₁ m₂ ∧
-      (Final overlapCaseCode env m → NoSerialStep overlapCaseCode env' m₁ m₁) :=
+      (Final overlapCaseCode env m → (m.ended = none → m.OwesNothing) →
+        NoSerialStep overlapCaseCode env' m₁ m₁) :=
   h SiteCode SourcePt SitePlace overlapCaseCode env overlapCaseCode.judges T m
     (overlapCaseTakenFaithful T env m hno hr hc hnt)
 

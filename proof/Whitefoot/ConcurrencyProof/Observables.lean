@@ -54,7 +54,7 @@ theorem permissionKeepsInOrder_of (hSerial : SerialMatchesInOrder) (hReorder : T
     obtain ⟨m', r', en', hist', hfin⟩ :=
       (hSerial C P Q c env' J T (facts.within (re.reordering.within re.choice))).2 m₂ re.serial
         fun h => nt (re.hostOrder.hostTerminated h)
-    obtain ⟨fin', _, hsame⟩ := hfin (hns fin)
+    obtain ⟨fin', _, hsame⟩ := hfin (hns fin fun _ => settled.owes)
     obtain ⟨h₁, hs, hp⟩ := re.hostOrder
     exact ⟨env', m', re.reordering, r', fin',
       fun x => (same.store x).symm.trans (hsame (same.settled.mpr settled) x), en'.trans re.ended,
@@ -75,14 +75,14 @@ theorem hostEffectsFollowSharedState_of (hSerial : SerialMatchesInOrder) (hReord
 
 theorem nonCompletingIteration_of (hSerial : SerialMatchesInOrder) (hReorder : TakenReordersToSerial)
     (hLate : LateStepsLeave) (hRace : ChapterTwelveRaceFree) : NonCompletingIteration := by
-  intro C P Q _ c env J T m facts handles r cov nt fin _ _
+  intro C P Q _ c env J T m facts handles r cov nt fin owes _
   have tf := takenFaithful hRace facts handles r cov nt
   obtain ⟨env', m₁, m₂, re, hns⟩ := hReorder C P Q c env J T m tf
   obtain ⟨hend, hstate, hhold, late, hlate, hmerge⟩ := hLate C P Q c env J T m env' m₁ m₂ tf re
   obtain ⟨m', r', en', hist', hfin⟩ :=
     (hSerial C P Q c env' J T (facts.within (re.reordering.within re.choice))).2 m₁ re.serial
       fun h => nt (re.hostOrder.hostTerminated (hmerge.hostTerminated h))
-  obtain ⟨fin', hheld, _⟩ := hfin (hns fin)
+  obtain ⟨fin', hheld, _⟩ := hfin (hns fin owes)
   obtain ⟨merged, hm', hproj⟩ := Merge.along Event.proj hmerge hist'
   obtain ⟨h₁, hs, hp⟩ := re.hostOrder
   refine ⟨env', m', late, merged, re.reordering, r', fin', en'.trans (hend.symm.trans re.ended),

@@ -3,15 +3,16 @@ import Fixtures.CleanupTransfer
 /-!
 # A final execution an order stopped in a cleanup, after its strand's step showed
 
-`TakenReordersToSerial` asks of a final execution a serial one at whose last
-machine no strand that is not late has a step left. A final execution may also
-be one an order of handle ends stopped in the middle of a frozen object's
+`TakenReordersToSerial` asks of a final execution that ended or in which no
+strand owes a step a serial one at whose last machine no strand that is not
+late has a step left. A final execution may also be one an order of handle ends stopped in the middle of a frozen object's
 cleanup [EXEC-7]. In serial order the strand that owes that cleanup may end a
 handle that is not the last, owe nothing and go on. `hostAfter`
 (`CleanupTransfer.lean`) can still be stopped before its release. Below, the
 same step also ends the last handle of a shared object, whose state is then
 gone at the final machine, so the serial execution has to take that step and
-has nothing to stop it at after it.
+has nothing to stop it at after it. The statement asked this of every final
+execution before.
 -/
 
 namespace Probe.CleanupCutByOrder
@@ -103,7 +104,14 @@ def neverStops (c : Script) (own : ObjId) (s : StrandId) : Bool :=
 #guard everyFinal memberEndsBoth memberEnv fun m => simulationAt memberEndsBoth memberEnv m 40
 #guard everyFinal contextEndsBoth contextEnv fun m => simulationAt contextEndsBoth contextEnv m 40
 
--- So do the pieces have to, whose premises both meet.
+-- No rearrangement leaves the serial part without a step, so the statement
+-- cannot ask it here.
+#guard [(memberEndsBoth, memberEnv), (contextEndsBoth, contextEnv)].all fun (c, env) =>
+  everyFinal c env fun m =>
+    let rs := reorderingsAt c env m 40
+    !rs.isEmpty && rs.all fun (env', _, m₁, _, _) => !noSerialStepB c env' m₁ m₁
+
+-- So do the pieces, whose premises both meet.
 #guard everyFinal memberEndsBoth memberEnv fun m => piecesAt memberEndsBoth memberEnv m 40
 #guard everyFinal contextEndsBoth contextEnv fun m => piecesAt contextEndsBoth contextEnv m 40
 

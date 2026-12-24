@@ -9,7 +9,9 @@ of a context's result no binding receives [WAIT-3], a tail transfer's releases
 [FN-10], and the end of a shared object whose state holds a frozen handle, at
 an atomic statement's completion [EXEC-2, EXEC-6]. Further objects are a
 one-word cell inside a frozen object, claimed through it, and an allocated
-value that holds two handles of one object [STOR-3].
+value that holds two handles of one object [STOR-3]. The last script has a taken
+site inside a taken site's member, both of whose members release handles of one
+object.
 -/
 
 namespace Probe.DrainedStepsMore
@@ -116,5 +118,34 @@ def twiceInside : Script := ⟨[
 -- both inner handles in one step.
 #guard serialByExchanges (mayExchangeB true) twiceInside
 #guard piecesHoldOnce (oneSite noAccess) twiceInside (endsBy [[1], [0]] [[0], [0]])
+
+/-! ## A taken site inside a member of a taken site -/
+
+/-- The first member shares its handle of the frozen object and gives each of
+two members of a site of its own one; these and the second member release
+theirs, so the object's last handle may end at either level. -/
+def nestedSiteReleases : Script := ⟨[
+  nestedRoot .frozen,
+  [ fun a => .read (v a "h") (handleOf fun o => .finish (.share o (v a "h2") (1, 1))),
+    fun a => .consume (v a "h") fun h => .consume (v a "h2") fun k =>
+      .finish (.overlap [((2, 0), [("h", h)]), ((2, 0), [("h", k)])] [] (1, 2)),
+    fun _ => .finish (.ret []) ],
+  releases 2 ]⟩
+
+/-- The two sites, which the root and the first member reach. -/
+def bothSites : Sites :=
+  { view := fun o n => if (o.isEmpty || o == [0]) && n == 0 then .run noAccess else .run [],
+    place := fun _ _ _ q => rootPlace q }
+
+#guard premisesOf bothSites nestedSiteReleases
+#guard cleanupTransfersHold nestedSiteReleases takeAll
+#guard exchangesBeyondIndependent bothEnd nestedSiteReleases takeAll
+#guard serialByExchanges (mayExchangeB true) nestedSiteReleases
+#guard !serialByExchanges onlyIndependent nestedSiteReleases
+-- The outer site's second member ends its handle before both inner members,
+-- and between them, each time with the inner members' ends out of order; the
+-- first inner member cleans up.
+#guard piecesHoldOnce bothSites nestedSiteReleases (endsBy [[1], [0, 1], [0, 0]] [[0, 0]])
+#guard piecesHoldOnce bothSites nestedSiteReleases (endsBy [[0, 1], [1], [0, 0]] [[0, 0]])
 
 end Probe.DrainedStepsMore

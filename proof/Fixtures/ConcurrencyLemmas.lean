@@ -743,13 +743,14 @@ def serialsMatched (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
 /-- The rearrangements that piece 2 (`TakenReordersToSerial`) admits at `m`:
 those whose environment reorders only taken members' places, whose serial
 schedule runs under that environment to the machine found, and after whose
-serial part no strand that is not late has a step where `m` is final. -/
+serial part no strand that is not late has a step where `m` is final and ended
+or owes nothing. -/
 def reorderingsAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) :
     List (Env × List StepSource × Machine P × List Event × Machine P) :=
   (rearrangements c env m fuel).filter fun (env', w₁, m₁, _, _) =>
     reorderingB m env env' &&
       (afterSources c env' w₁).map (Probe.Determinism.same · m₁) == some true &&
-      (!Probe.Determinism.isFinal c env m || noSerialStepB c env' m₁ m₁)
+      (!Probe.Determinism.isFinal c env m || !endsComparedB m || noSerialStepB c env' m₁ m₁)
 
 /-- Piece 2 at `m`, with pieces 1 (b) and 3 for the rearrangement it gives. -/
 def piecesAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=

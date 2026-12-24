@@ -1034,15 +1034,17 @@ def SerialMatchesInOrder : Prop :=
 
 /-- Piece 2 (block M2b). A faithful execution of the permitted choice is
 rearranged, by exchanging steps that do not depend on each other, into a
-serial execution followed by late steps; where the execution is final, no
-strand that is not late at the serial part's last machine has a step left
-there. -/
+serial execution followed by late steps; where the execution is final and
+ended or left no strand owing a step, no strand that is not late at the serial
+part's last machine has a step left there. An order of handle ends may stop a
+strand in a cleanup that in serial order another strand owes; the first then
+goes on (`Fixtures/CleanupCutByOrder.lean`). -/
 def TakenReordersToSerial : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (m : Machine P),
     TakenFaithful c env J T m →
     ∃ (env' : Env) (m₁ m₂ : Machine P), Rearranged c env env' m m₁ m₂ ∧
-      (Final c env m → NoSerialStep c env' m₁ m₁)
+      (Final c env m → (m.ended = none → m.OwesNothing) → NoSerialStep c env' m₁ m₁)
 
 /-- Piece 3 (block M2c). The late steps of a rearrangement change nothing the
 three statements compare: not the end; not the state of an object that no
