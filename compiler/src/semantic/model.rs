@@ -11,8 +11,10 @@ pub(crate) use atomic::{
 };
 pub(crate) use mentions::{FunctionMentions, expression_children};
 pub(crate) use separation::{
-    CheckedCallSeparation, CheckedHeldProtectionUse, CheckedReferencePreservationUse,
-    CheckedSeparationOccasion,
+    CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation, CheckedCallStep,
+    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
+    CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
+    CheckedSeparationOccasion, EventNames, NamedBinding,
 };
 pub(crate) use subscript::CheckedPlaceSubscript;
 
@@ -3391,6 +3393,8 @@ pub(crate) struct CheckedFunction {
     /// the pairwise comparison could not separate by syntax alone, each
     /// submitted to the entailment fragment where the call is walked.
     pub(crate) call_separations: Vec<CheckedCallSeparation>,
+    /// The judgments those questions list the pairs of paths of, each once.
+    pub(crate) separations: Vec<CheckedSeparation>,
     /// Finite optional [PAR-1] range questions planned from the complete
     /// structural footprints before entailment walks their first statements.
     pub(crate) permission_separation_queries: Vec<super::permission::PermissionSeparationQuery>,
@@ -3450,6 +3454,7 @@ impl CheckedFunction {
             body_disposition: CheckedBodyDisposition::default(),
             allocates: false,
             call_separations: Vec::new(),
+            separations: Vec::new(),
             permission_separation_queries: Vec::new(),
             waiting: CheckedWaiting::default(),
             obligations: Vec::new(),
@@ -3562,15 +3567,28 @@ impl CheckedCallSeparationPositions {
     /// A candidate reading an unnamed value is never proved, and a pair with
     /// no other candidate is one no named position separates [EFF-5, OWN-7].
     pub(crate) fn names_its_values(self) -> bool {
-        use super::places::{CaptureId, CapturedRange, CapturedTerm, CapturedValue};
+        use super::places::{CaptureId, CapturedTerm};
+        self.reads_only(|index| {
+            !matches!(
+                (index.capture, index.term),
+                (CaptureId::Source(_), CapturedTerm::Opaque)
+            )
+        })
+    }
+
+    /// Whether every value this candidate's proof reads was evaluated: the
+    /// new checker gives each such value one of its state, an opaque index
+    /// included, and none to the unknown marker.
+    pub(crate) fn captures_its_values(self) -> bool {
+        self.reads_only(|_| true)
+    }
+
+    /// Whether the candidate reads no unknown marker, and `admits` each
+    /// index it reads.
+    fn reads_only(self, admits: impl Fn(super::places::CapturedValue) -> bool) -> bool {
+        use super::places::{CapturedRange, CapturedValue};
         let captured = |value: CapturedValue| value != CapturedValue::unknown();
-        let named = |index: CapturedValue| {
-            captured(index)
-                && !matches!(
-                    (index.capture, index.term),
-                    (CaptureId::Source(_), CapturedTerm::Opaque)
-                )
-        };
+        let named = |index: CapturedValue| captured(index) && admits(index);
         let named_range = |range: CapturedRange| captured(range.start) && captured(range.end);
         match self {
             Self::Indices(left, right) => named(left) && named(right),

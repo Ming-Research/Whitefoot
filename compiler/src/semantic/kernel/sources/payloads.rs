@@ -131,7 +131,7 @@ pub(crate) fn payload(
         Outcome::Open { .. } => Disposition::Unproved,
         Outcome::OverCeiling(ceiling) => Disposition::OverCeiling(*ceiling),
     };
-    name_called_reads(walk, state, point, formed)?;
+    name_called_reads(walk, state, point, formed.guarded)?;
     let walk = &*walk;
     let (rule, place) = match formed.kind {
         RecordKind::Bounds => ("OP-4", None),
@@ -150,7 +150,12 @@ pub(crate) fn payload(
         RecordKind::RelationBounds(RelationPlace::Postcondition) => ("REL-6", Some(Place::Postcondition)),
         RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant) => ("REL-6", Some(Place::LoopHeaderInvariant)),
         RecordKind::RelationBounds(RelationPlace::LocalInvariant) => ("REL-6", Some(Place::LocalInvariant)),
-        RecordKind::RelationBounds(RelationPlace::TypeInvariant) | RecordKind::CertificateBounds | RecordKind::Other => {
+        RecordKind::CallSeparation => ("EFF-5", None),
+        RecordKind::ExchangeSeparation => ("OP-11", None),
+        RecordKind::ReferencePreservation => ("REF-2", None),
+        RecordKind::HeldSeparation => ("HOLD-1", None),
+        RecordKind::AtomicTargets => ("SHARE-2", None),
+        RecordKind::RelationBounds(RelationPlace::TypeInvariant) | RecordKind::CertificateBounds | RecordKind::Condition => {
             ("REL-6", None)
         }
     };
@@ -182,6 +187,8 @@ pub(crate) fn payload(
             .clause
             .clone()
             .unwrap_or_else(|| described("the range clause of the contract")),
+        // Its records are reported by the paths they compare.
+        (None, Claim::Separation(_)) => described("the places stay apart"),
     };
     let conclusion = match (&formed.goal.claim, judged.conclusion) {
         (Claim::Clause { clause, .. }, Some(ordinal)) => range_text::conclusion(&obligation, ordinal, clause.conclusions.len()),
@@ -713,15 +720,18 @@ fn called_clause<'c, 'f>(
     if formed.kind != RecordKind::CallRequirement {
         return None;
     }
-    let (call, written) = guarded_call(walk, state, formed)?;
+    let (call, written) = guarded_call(walk, state, formed.guarded?)?;
     let contract = walk.context.contracts.requirement(call.callee, formed.relation.as_ref()?)?;
     let complete = range_text::arguments(&written)?.len() == call.arguments.len();
     complete.then_some((contract, call, written))
 }
 
-/// The call `formed` is owed at, with its text.
-fn guarded_call<'f>(walk: &Walk<'_>, state: &State<'f>, formed: &Formed) -> Option<(&'f IrAnalysisCall, String)> {
-    let (block, index) = formed.guarded?;
+/// The call at the instruction `index` of `block`, with its text.
+fn guarded_call<'f>(
+    walk: &Walk<'_>,
+    state: &State<'f>,
+    (block, index): (usize, usize),
+) -> Option<(&'f IrAnalysisCall, String)> {
     let form = state.form();
     let IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }) =
         form.blocks.get(block)?.instructions.get(index)?
@@ -954,6 +964,12 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
     if let Some(named) = walk.named.get(&(value, point)) {
         return Ok(named.clone());
     }
+    if let Node::Sum { terms, constant } = state.node(value).clone() {
+        let text = spell_linear(walk, state, point, &Linear { terms, constant }, Some(IntegerType::U64))?;
+        if !text.contains(DESCRIBED_OPEN) {
+            return Ok(text);
+        }
+    }
     if let Node::ConstGeneric(declaration) = state.node(value)
         && let Some(name) = walk.context.names.const_generics.get(declaration)
     {
@@ -1018,19 +1034,22 @@ fn written_in_present(state: &mut State<'_>, binder: Binder<'_>, read: &Read, te
     Ok(true)
 }
 
-/// Keeps, for a goal of the call `formed` guards, the text of each value the
-/// callee's requirements read, at `point`, where the call is: the callee's
-/// own text with the arguments in the place of its parameters [REL-3]. The
-/// caller need not read such a value, and [`spell`] then has no text of its
-/// own for it [DIAG-1].
-fn name_called_reads(
+/// Keeps, for a goal of the call at the instruction `guarded`, the text of
+/// each value the callee's requirements read, at `point`, where the call is:
+/// the callee's own text with the arguments in the place of its parameters
+/// [REL-3]. The caller need not read such a value, and [`spell`] then has no
+/// text of its own for it [DIAG-1].
+pub(crate) fn name_called_reads(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     point: Point,
-    formed: &Formed,
+    guarded: Option<(usize, usize)>,
 ) -> Result<(), StateFailure> {
     // A function-kind formal's requirements are not in the contract table.
-    let Some((call, written)) = guarded_call(walk, state, formed).filter(|(call, _)| call.formal_effects.is_none()) else {
+    let Some((call, written)) = guarded
+        .and_then(|guarded| guarded_call(walk, state, guarded))
+        .filter(|(call, _)| call.formal_effects.is_none())
+    else {
         return Ok(());
     };
     let Some(arguments) = range_text::arguments(&written).filter(|written| written.len() == call.arguments.len()) else {

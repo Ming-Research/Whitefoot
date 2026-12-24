@@ -100,27 +100,25 @@ def alikeButCleanupB (m n : Machine P) : Bool :=
 def drainedLabelAlikeB (x y : DrainedLabel) : Bool :=
   labelAlikeB x.toStepLabel y.toStepLabel && x.lastShared == y.lastShared
 
-/-- `DrainedLabel.MayExchange` without its last clause, on the accesses of one
-word, decided; it takes the condition on the last ends of shared objects'
-handles when `last`. -/
-def placesMayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
+/-- `DrainedLabel.Apart` without its last clause, on the accesses of one word,
+decided; it takes the condition on the last ends of shared objects' handles
+when `last`. -/
+def placesApartB (last : Bool) (x y : DrainedLabel) : Bool :=
   x.source.concerns != y.source.concerns &&
   x.events.all (fun e => y.events.all fun e' =>
     match e.kind, e'.kind with
     | .access a, .access b => !a.overlaps b || (!a.writes && !b.writes)
     | _, _ => true) &&
-  x.events.all (fun e => y.events.all fun e' =>
+  x.events.all fun e => y.events.all fun e' =>
     match e.kind.objectUse, e'.kind.objectUse with
     | some (o, _), some (o', _) =>
       o != o' || (e.kind.useApart e'.kind &&
         (!last || (!x.lastShared.contains o && !y.lastShared.contains o)))
-    | _, _ => true) &&
-  sparesB y.toStepLabel x.toStepLabel && sparesB x.toStepLabel y.toStepLabel
+    | _, _ => true
 
-/-- `DrainedLabel.MayExchange` decided but for its condition on the last ends
-of shared objects' handles, which it takes when `last`. -/
-def mayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
-  placesMayExchangeB last x y && x.events.all fun e => y.events.all fun e' =>
+/-- The last clause of `DrainedLabel.Apart` decided. -/
+def wordsApartB (x y : DrainedLabel) : Bool :=
+  x.events.all fun e => y.events.all fun e' =>
     match e.kind, e'.kind with
     | .access a, .access b =>
       match a.place.root with
@@ -128,22 +126,42 @@ def mayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
       | _ => true
     | _, _ => true
 
+/-- `DrainedLabel.MayExchange` decided but for the clause on the accesses of
+one word; `last` as for `placesApartB`. -/
+def placesMayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
+  placesApartB last x y && sparesB y.toStepLabel x.toStepLabel && sparesB x.toStepLabel y.toStepLabel
+
+/-- `DrainedLabel.MayExchange` decided but for its condition on the last ends
+of shared objects' handles, which it takes when `last`. -/
+def mayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
+  placesMayExchangeB last x y && wordsApartB x y
+
+/-- `DrainedLabel.MayPass` decided. -/
+def mayPassB (x y : DrainedLabel) : Bool := mayExchangeB true x y.beforeEnd
+
+/-- `Machine.Distinct` decided. -/
+def distinctB (m : Machine P) : Bool :=
+  (m.store.roots.map (·.1)).Nodup && m.store.acts.Nodup && (m.objects.map (·.1)).Nodup &&
+    (m.strands.map (·.id)).Nodup
+
 /-! ## The clauses -/
 
 /-- The step of source `s` from `d` followed by `dr`, which is a drain but in
-the guards that show what the forms reject, with its label. -/
-def steppedFrom (dr : Machine P → Machine P) (c : C) (u : Env) (d : Machine P) (s : StepSource) :
-    Option (DrainedLabel × Machine P) :=
-  (stepAt c u d s).bind fun d' =>
-    if d'.ended.isNone then some (drainedLabelOf d d' s, dr d') else none
+the guards that show what the forms reject, with its label. The host's
+termination is one only where `host`, which no statement has. -/
+def steppedFrom (dr : Machine P → Machine P) (c : C) (u : Env) (d : Machine P) (s : StepSource)
+    (host : Bool := false) : Option (DrainedLabel × Machine P) :=
+  if s == .terminate && !host then none
+  else (stepAt c u d s).map fun d' => (drainedLabelOf d d' s, dr d')
 
 /-- The drained step of source `s` from `d`, with its label. -/
-def drainedFrom (c : C) (u : Env) (d : Machine P) (s : StepSource) : Option (DrainedLabel × Machine P) :=
-  steppedFrom Machine.drain c u d s
+def drainedFrom (c : C) (u : Env) (d : Machine P) (s : StepSource) (host : Bool := false) :
+    Option (DrainedLabel × Machine P) :=
+  steppedFrom Machine.drain c u d s host
 
 /-- The drained steps from `d`. -/
-def drainedSteps (c : C) (u : Env) (d : Machine P) : List (DrainedLabel × Machine P) :=
-  (Probe.Determinism.sources d).filterMap (drainedFrom c u d)
+def drainedSteps (c : C) (u : Env) (d : Machine P) (host : Bool := false) : List (DrainedLabel × Machine P) :=
+  (Probe.Determinism.sources d).filterMap (drainedFrom c u d · host)
 
 /-- The machine after strand `s`'s cleanup steps from `m`. -/
 def cleanedBy (c : C) (u : Env) (s : StrandId) : Nat → Machine P → Machine P
@@ -162,9 +180,9 @@ def quietB (m m₁ : Machine P) : Bool :=
 
 /-- `CleanupExpands` at one machine, from its own drained form. -/
 def expandsAt (dr : Machine P → Machine P) (c : C) (u : Env) (m : Machine P) : Bool :=
-  ((Probe.Determinism.sources m).filterMap (steppedFrom dr c u (dr m))).all fun (l, d') =>
+  distinctB (dr m) && ((Probe.Determinism.sources m).filterMap (steppedFrom dr c u (dr m))).all fun (l, d') =>
     let m₁ := cleanedBy c u l.source.concerns 60 m
-    quietB m m₁ &&
+    distinctB d' && quietB m m₁ &&
       match steppedFrom dr c u m₁ l.source with
       | some (l', d'') => drainedLabelAlikeB l' l && alikeButCleanupB d'' d'
       | none => false
@@ -177,16 +195,13 @@ def finishesAt (dr : Machine P → Machine P) (c : C) (u : Env) (m : Machine P) 
     quietB m m₁ && m₁.strands.all (·.pending.isEmpty) && alikeButCleanupB d m₁
 
 /-- `CleanupProjects` at one machine. -/
-def projectsAt (dr : Machine P → Machine P) (c : C) (u : Env) (m : Machine P) : Bool :=
+def projectsAt (dr : Machine P → Machine P) (c : C) (u : Env) (m : Machine P) (host : Bool := false) : Bool :=
   let d := dr m
   (stepsFrom c u m).all fun (s, m') =>
-    if m'.ended.isSome then
-      match stepAt c u d s with
-      | some d' => heldSame d'.ended m'.ended && eventsAlikeB (stepEvents d d') (stepEvents m m')
-      | none => false
+    if s == .terminate && !host then true
     else if m.sourceCleans s then alikeButCleanupB d (dr m')
     else
-      match steppedFrom dr c u d s with
+      match steppedFrom dr c u d s host with
       | some (l, d') => drainedLabelAlikeB l (drainedLabelOf m m' s) && alikeButCleanupB (dr m') d'
       | none => false
 
@@ -194,8 +209,30 @@ def projectsAt (dr : Machine P → Machine P) (c : C) (u : Env) (m : Machine P) 
 def drainedRespectsAt (c : C) (u : Env) (d e : Machine P) : Bool :=
   (drainedSteps c u d).all fun (l, d') =>
     match drainedFrom c u e l.source with
-    | some (l', e') => drainedLabelAlikeB l' l && alikeButCleanupB d' e'
+    | some (l', e') => drainedLabelAlikeB l' l && distinctB e' && alikeButCleanupB d' e'
     | none => false
+
+/-- `Machine.LeavesShared` decided. -/
+def leavesSharedB (d : Machine P) (x y : DrainedLabel) : Bool :=
+  d.objects.all fun (o, ob) =>
+    ob.kind != .shared || x.endsOf o == 0 || y.endsOf o == 0 || x.endsOf o + y.endsOf o < ob.handles
+
+/-- `DrainedStepsPass` at the drained form of one machine: the host's
+termination counts as a step where `host`, and the second clause takes
+`Machine.LeavesShared` where `shared`. -/
+def passesAt (c : C) (u : Env) (m : Machine P) (host : Bool := false) (shared : Bool := true) : Bool :=
+  let d := m.drain
+  let answers := fun (x : Machine P) (b : DrainedLabel) (e : Machine P) =>
+    match drainedFrom c u x b.source host with
+    | some (b', e') => drainedLabelAlikeB b' b && heldSame e'.ended e.ended
+    | none => false
+  let mayEnd := fun (a b : DrainedLabel) =>
+    (List.range ((a.events ++ b.events).countP Event.host)).any fun i => terminatesBy u (d.hostDone + i)
+  let steps := drainedSteps c u d host
+  steps.all fun (a, d₁) =>
+    (drainedSteps c u d₁ host).all (fun (b, e) => !mayPassB a b || answers d b e) &&
+    steps.all fun (b, e) =>
+      !mayPassB a b || mayEnd a b || (shared && !leavesSharedB d a b) || answers d₁ b e
 
 /-- `DrainedStepsExchange` at the drained form of one machine, for the pairs
 of labels `ok` admits and the comparison `alike`, with
@@ -213,14 +250,15 @@ def drainedExchangesAt (ok : DrainedLabel → DrainedLabel → Bool) (alike : Ma
         | none => false
       | none => false
 
-/-- The five clauses of `CleanupTransfers` at every state of `c` that has not
-ended, which is a script that meets their premises. -/
+/-- The six clauses of `CleanupTransfers` at every state of `c` that has not
+ended, which is a script that meets their premises. No step leaves a state
+that has. -/
 def cleanupTransfersHold (c : C) (env : Env) : Bool :=
   let u := env.unordered
   cleanupPremisesB c env && (openStates c env).all fun m =>
     m.ended.isSome ||
       (expandsAt Machine.drain c u m && finishesAt Machine.drain c u m && projectsAt Machine.drain c u m &&
-        drainedExchangesAt (mayExchangeB true) alikeButCleanupB c u m)
+        drainedExchangesAt (mayExchangeB true) alikeButCleanupB c u m && passesAt c u m)
 
 /-- Whether some two drained steps of `c` exchange that `ok` tells apart from
 independent ones. -/
@@ -316,8 +354,8 @@ def premisesOf (S : Sites) (c : Script) : Bool :=
 -- A member that is handed a handle of a shared object is excluded: the
 -- permission refuses its site once the release of such a handle is an access
 -- of the member (`lateRelease`'s second member ends the last handle, so its
--- cleanup writes the state). Nothing else of the premises excludes the first
--- two.
+-- cleanup writes the state). Nothing else of the premises excludes `closesSee`.
+-- A member of `nestedStuck` is stuck, which `ChoiceFaithful` excludes too.
 #guard [closesSee, nestedStuck].all fun c =>
   viewsHold pathJudges (oneSite noAccess) c takeAll && (openStates c takeAll).all frozenHoldsNoSharedAt
 #guard [closesSee, nestedStuck, lateRelease].all fun c => !membersEndNoShared c takeAll
@@ -476,13 +514,15 @@ def Ordered.same (r t : Ordered) : Bool :=
     r.steps.all (fun x => t.steps.any fun y => x.1 == y.1 && x.2.1 == y.2.1) && r.kept.all t.kept.contains
 
 /-- The executions of drained steps from those of `level`, one of each class
-of `Ordered.same`; `none` when one takes more than `fuel` steps. -/
+of `Ordered.same`, without the step that ends one, which exchanges with none;
+`none` when one takes more than `fuel` steps. -/
 def orderedFrom (ok : DrainedLabel → DrainedLabel → Bool) (c : Script) (u : Env) :
     Nat → List Ordered → Option (List Ordered)
   | _, [] => some []
   | 0, _ => none
   | n + 1, level =>
-    let next := level.flatMap fun r => (drainedSteps c u r.last).map fun (l, d) => r.add ok l d
+    let next := level.flatMap fun r =>
+      ((drainedSteps c u r.last).filter (·.2.ended.isNone)).map fun (l, d) => r.add ok l d
     (orderedFrom ok c u n (next.foldl (fun acc r => if acc.any r.same then acc else r :: acc) [])).map (level ++ ·)
 
 /-- Whether the serial order takes a step of `p` before one of `q` at `m`:
@@ -562,5 +602,50 @@ def sharedStandsFirst (m : Machine Pt) : Bool :=
   !ms.isEmpty && ms.all fun m =>
     let d := { m.drain with strands := m.drain.strands.map Strand.untimed }
     all.all fun n => !alikeB d { n with strands := n.strands.map Strand.untimed }
+
+
+/-! ## Machines whose lists name a strand or a root twice
+
+`Machine.AlikeButCleanup` compares a strand and a root by their first entries,
+so a machine no step makes, with a further entry behind the first, is
+equivalent to a drained one. The steps see that entry: an atomic statement's
+point asks every strand in the list whether it holds the object, and the end
+of an activation names every binding in the store's list. So
+`DrainedStepsRespect` and `CleanupExpands` speak of machines that list no name
+twice (`Machine.Distinct`). -/
+
+/-- `d` with a further entry for context `[0]`, behind its own, that holds
+the root context's first object. -/
+def hiddenHolder (d : Machine Pt) : Machine Pt :=
+  { d with strands := d.strands ++ [{ id := [0], frames := [], holding := [([], 0)] }] }
+
+/-- `d` with each entry of the store listed twice. -/
+def rootsTwice (d : Machine Pt) : Machine Pt :=
+  { d with store := { d.store with roots := d.store.roots ++ d.store.roots } }
+
+/-- `CleanupExpands` at `m`, for the drained steps from a machine `d`
+equivalent to its drained form. -/
+def expandsFrom (c : Script) (u : Env) (m d : Machine Pt) : Bool :=
+  (drainedSteps c u d).all fun (l, d') =>
+    let m₁ := cleanedBy c u l.source.concerns 60 m
+    match steppedFrom Machine.drain c u m₁ l.source with
+    | some (l', d'') => drainedLabelAlikeB l' l && alikeButCleanupB d'' d'
+    | none => false
+
+-- The script meets the premises. Where the root is about to take effect, its
+-- step is defined at the drained machine and not at the equivalent one.
+#guard cleanupPremisesB closeDuringStatement {}
+#guard (openStates closeDuringStatement {}).any fun m =>
+  let d := m.drain
+  m.ended.isNone && (d.strand? [0]).isSome && alikeButCleanupB d (hiddenHolder d) &&
+    distinctB d && !distinctB (hiddenHolder d) &&
+    !drainedRespectsAt closeDuringStatement (Env.unordered {}) d (hiddenHolder d)
+-- A join from the equivalent machine names the bindings of the context's
+-- activation twice, which no step of the execution does.
+#guard (openStates closeDuringStatement {}).any fun m =>
+  let d := m.drain
+  m.ended.isNone && alikeButCleanupB d (rootsTwice d) && distinctB d && !distinctB (rootsTwice d) &&
+    expandsFrom closeDuringStatement (Env.unordered {}) m d &&
+    !expandsFrom closeDuringStatement (Env.unordered {}) m (rootsTwice d)
 
 end Probe.DrainedSteps

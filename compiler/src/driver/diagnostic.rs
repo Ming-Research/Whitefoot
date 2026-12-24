@@ -1209,7 +1209,7 @@ variant_names! {
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
         ContractConsistency,
-        UnjudgedTypeInvariant, UnjudgedConstantInvariant,
+        UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedConstantInvariant,
     }
 }
 

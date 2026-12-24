@@ -11,7 +11,7 @@ use super::super::tallies::{self, Tally};
 use super::facts::{ClauseRoot, ClauseRoots};
 use super::table::Subscripts;
 use super::targets::{Naming, Sought};
-use super::types::Named;
+use super::types::{Named, Types};
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
@@ -555,7 +555,7 @@ impl State<'_> {
                         return Ok(None);
                     };
                     if self.types.is_map(at) {
-                        Step::Key(index)
+                        Types::map_step(index, self.values.named(index))
                     } else {
                         Step::Index(index)
                     }

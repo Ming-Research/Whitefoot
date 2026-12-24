@@ -7,8 +7,8 @@ import Whitefoot.Walk
 
 What `CleanupTransfers` takes of the code (`CleanupPremises`) says which
 handles each cleanup of a frozen or one-word object ends. With the count of
-handles this gives the step itself, which the blocks that prove
-`CleanupTransfers` (#1869) and `TakenReordersToSerial` (#1870) need.
+handles this gives the step itself, which the parts of `CleanupTransfers`
+(`CleanupMachines.lean`) and `TakenReordersToSerial` (#1870) need.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.

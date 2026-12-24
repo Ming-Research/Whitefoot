@@ -292,9 +292,8 @@ fn a_nested_requirement_follows_a_range_requirement() {
 
 /// [EFF-5, OWN-7] the inner read of a nested requirement is a read of its own
 /// row alone, at the position the call gives, so a write of another row is
-/// apart from it and a write of that row is not. The active checker still
-/// answers the pair of two computed rows, and proves them apart by their
-/// order.
+/// apart from it and a write of that row is not. A row no fact tells apart is
+/// named as the callee's clause reads it, with the caller's arguments.
 #[test]
 fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
     let types = "struct Cursor {\n  slot: u64;\n}\n\n";
@@ -332,10 +331,16 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
         ("two literal rows", source(nested, false, false, "0_u64", "5_u64"), Accepted),
         ("one literal row", source(nested, false, false, "0_u64", "0_u64"), Rejected("EFF-5", "")),
         ("a tested row", source(nested, false, true, "i", "5_u64"), Accepted),
-        ("an untested row", source(nested, false, false, "i", "5_u64"), Stops),
+        ("an untested row", source(nested, false, false, "i", "5_u64"), Rejected("EFF-5", "")),
         ("a row a field selects, tested", source(nested, true, true, "at", "5_u64"), Accepted),
-        ("a row a field selects, untested", source(nested, true, false, "at", "5_u64"), Stops),
+        ("a row a field selects, untested", source(nested, true, false, "at", "5_u64"), Rejected("EFF-5", "")),
     ]);
+    let untested = format!("{}{MAIN}", source(nested, true, false, "at", "5_u64"));
+    let failure = judge(&untested, RuleSet::Draft).expect_err("nothing tells the two rows apart").to_string();
+    assert!(
+        failure.contains("residual: rows^[5_u64].len and rows^[at^.slot].len require their captured indices to be distinct"),
+        "{failure}"
+    );
 }
 
 /// [REL-6] of the clauses one exit or one call owes and does not derive, the

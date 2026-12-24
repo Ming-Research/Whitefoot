@@ -1949,6 +1949,10 @@ pub enum UnsupportedSemanticFeature {
     /// postconditions [CALL-6]: the clauses the checker reads are contradictory
     /// together, and there is a requirement it does not read.
     ContractConsistency,
+    /// A place a call or a reference's preservation compares that the new
+    /// checker's state cannot name [EFF-5, OP-11, REF-2]. The rules give every
+    /// such place, so reaching here is a checker gap.
+    UnresolvedPlace,
     /// Under the draft's rules, a type invariant a function owes [REL-3, INV-2]
     /// that neither checker judges: the new checker leaves the function to the
     /// active one, which has no record of it.
