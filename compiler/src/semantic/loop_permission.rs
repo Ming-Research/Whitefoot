@@ -121,6 +121,13 @@
 //!   a later head or to the continuation, so a regrouped accumulator can
 //!   falsify no surviving proof.
 //!
+//! # Certificates around a loop
+//!
+//! A permitted loop may still yield to a permitted loop around it, whose
+//! certificate does not hold without this one's header invariants [PAR-1].
+//! The adjacency judgment's layers decide that once every loop has its own
+//! verdict, and write it here as [`LoopDenial::SeparatesOuterIterations`].
+//!
 //! **Invariant.** This judgment consults typing, declared effect rows,
 //! resolved places [REF-1, OWN-7], and the statement graph's exit edges. For
 //! affine elements and proved range references it also consumes the [OP-4] and
@@ -141,10 +148,10 @@ use super::model::{
     CheckedValue, FunctionId, WindowShape, expression_children,
 };
 use super::permission::{
-    CallProjection, Footprint, PermissionRun, Program, argument_places, binding_read_projection,
-    call_projection, collect_consumed_places, collect_operand_reads, container_steps, entered_maps,
-    field_steps, key_places, match_referents, named_binding, place_offsets, set_target_place,
-    target_offsets, visit_read_bindings,
+    CallProjection, Footprint, Program, argument_places, binding_read_projection, call_projection,
+    collect_consumed_places, collect_operand_reads, container_steps, entered_maps, field_steps,
+    key_places, match_referents, named_binding, place_offsets, set_target_place, target_offsets,
+    visit_read_bindings,
 };
 use super::places::{CaptureId, CapturedTerm, CapturedValue, PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, UnprovedSeparations};
 use super::range_facts::CheckedCertifiedLoop;
@@ -205,6 +212,13 @@ pub(crate) enum SplitAdvice {
 }
 
 impl LoopPermission {
+    /// Takes the loop's permission, and what goes with one.
+    pub(crate) fn deny(&mut self, denial: LoopDenial) {
+        self.verdict = LoopVerdict::Denied(denial);
+        self.split_advice = SplitAdvice::None;
+        self.actualization = None;
+    }
+
     /// Retained writes conservatively overlap this resolved selection using
     /// the ordinary place relation; lowering adds no separation proof.
     pub(crate) fn writes_overlap(&self, place: &ResolvedPlace) -> bool {
@@ -355,11 +369,20 @@ pub(crate) enum LoopDenial {
     /// another iteration establishes, such as the loop's written invariant.
     RestsOnAnotherIteration {
         proof: IterationProof,
-        /// The obligation's node, the certificate's, or the pair's second
-        /// statement's.
+        /// The obligation's node, or the certificate's.
         obligation: NodePath,
         /// The node stating the fact, where the flow names one.
         fact: Option<NodePath>,
+    },
+    /// Condition 6: the certificate of a permitted loop around this one uses,
+    /// or may use, what this loop's header invariants say, which hold at an
+    /// iteration only once those before it complete. Both cannot overlap, and
+    /// the outer one does [PAR-1].
+    SeparatesOuterIterations {
+        /// The outer loop's `apart` clause.
+        certificate: NodePath,
+        /// Whether a judgment showed that it uses them.
+        judged: bool,
     },
 }
 
@@ -371,8 +394,6 @@ pub(crate) enum IterationProof {
     /// The certificate of a loop inside, by which its iterations overlap
     /// [RANGE-5].
     Certificate,
-    /// The separation by which two statements of the body overlap [PAR-1].
-    Separation,
 }
 
 impl LoopDenial {
@@ -388,7 +409,7 @@ impl LoopDenial {
             Self::UnresolvedWrite { .. } => 3,
             Self::Exit { .. } => 4,
             Self::WaitingCall { .. } => 5,
-            Self::RestsOnAnotherIteration { .. } => 6,
+            Self::RestsOnAnotherIteration { .. } | Self::SeparatesOuterIterations { .. } => 6,
         }
     }
 }
@@ -508,21 +529,13 @@ impl<'check> IndexedSummaries<'check> {
     }
 }
 
-/// The verdict of every counted loop of one function, in source order.
-///
-/// `eligible_pairs` are the statement paths of the adjacencies the [PAR-1]
-/// judgment already found eligible in this function. A loop containing one of
-/// them already has parallelism a writer can see, so it is never additionally
-/// told to become a recursion. The *verdict* does not read them: [PAR-2]
-/// judges the loop, not what a writer could put inside it. It reads `runs`
-/// only for the proofs that let the body's own statements overlap, which an
-/// iteration needs as it needs its obligations'.
+/// The verdict of every counted loop of one function, in source order, each
+/// on its own grounds. Which of them hold together is judged after
+/// [`super::permission`].
 pub(crate) fn judge_loops<'check>(
     program: &Program<'check>,
     places: &PlaceMap,
     function: &'check CheckedFunction,
-    eligible_pairs: &[NodePath],
-    runs: &[PermissionRun],
 ) -> Vec<LoopPermission> {
     let evidence = &function.entailment.permission_evidence;
     let certificates = function
@@ -542,51 +555,35 @@ pub(crate) fn judge_loops<'check>(
         function.body.as_deref().unwrap_or_default(),
         &mut judged,
     );
-    let overlapped = function
-        .permission_separation_queries
-        .iter()
-        .zip(&evidence.separation_iterations)
-        .filter(|(query, _)| {
-            runs.iter().any(|run| {
-                [&query.first, &query.second]
-                    .into_iter()
-                    .all(|member| run.sites.iter().any(|site| site.statement == *member))
-            })
-        })
-        .map(|(_, loops)| loops)
-        .collect::<Vec<_>>();
     for loop_permission in &mut judged {
-        // [PAR-2] an iteration's obligations, the certificates inside it and
-        // the separations by which its statements overlap are proved with no
-        // fact another iteration establishes; a loop the rest of this
-        // judgment permits is refused when one is.
-        if loop_permission.verdict.is_permitted() {
-            let own = evidence.iterations.get(&loop_permission.statement);
-            let rests = own.map(|rests| {
-                let proof = if certificates.contains(&&rests.obligation) {
-                    IterationProof::Certificate
-                } else {
-                    IterationProof::Obligation
-                };
-                (proof, rests)
-            });
-            let rests = rests.or_else(|| {
-                overlapped
-                    .iter()
-                    .find_map(|loops| loops.get(&loop_permission.statement))
-                    .map(|rests| (IterationProof::Separation, rests))
-            });
-            if let Some((proof, rests)) = rests {
-                loop_permission.verdict =
-                    LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration {
-                        proof,
-                        obligation: rests.obligation.clone(),
-                        fact: rests.fact.clone(),
-                    });
-                loop_permission.split_advice = SplitAdvice::None;
-                loop_permission.actualization = None;
-            }
+        // [PAR-2] an iteration's obligations and the certificates inside it
+        // are proved with no fact another iteration establishes; a loop the
+        // rest of this judgment permits is refused when one is not.
+        if !loop_permission.verdict.is_permitted() {
+            continue;
         }
+        if let Some(rests) = evidence.iterations.get(&loop_permission.statement) {
+            let proof = if certificates.contains(&&rests.obligation) {
+                IterationProof::Certificate
+            } else {
+                IterationProof::Obligation
+            };
+            loop_permission.deny(LoopDenial::RestsOnAnotherIteration {
+                proof,
+                obligation: rests.obligation.clone(),
+                fact: rests.fact.clone(),
+            });
+        }
+    }
+    judged
+}
+
+/// Takes the split advice from every loop that contains an adjacency the
+/// [PAR-1] judgment found eligible: `eligible_pairs` are the statement nodes of
+/// those. Such a loop already has parallelism a writer can see, so it is never
+/// additionally told to become a recursion.
+pub(crate) fn withdraw_split_advice(judged: &mut [LoopPermission], eligible_pairs: &[NodePath]) {
+    for loop_permission in judged {
         if eligible_pairs
             .iter()
             .any(|pair| encloses(&loop_permission.statement, pair))
@@ -594,7 +591,6 @@ pub(crate) fn judge_loops<'check>(
             loop_permission.split_advice = SplitAdvice::None;
         }
     }
-    judged
 }
 
 fn collect<'check>(
@@ -630,10 +626,7 @@ fn collect<'check>(
             // lies inside the node of the loop holding it, so the body holds
             // exactly the waiting calls below the loop's node.
             if let Some(call) = waiting.iter().find(|call| encloses(node_path, call)) {
-                loop_permission.verdict =
-                    LoopVerdict::Denied(LoopDenial::WaitingCall { call: call.clone() });
-                loop_permission.split_advice = SplitAdvice::None;
-                loop_permission.actualization = None;
+                loop_permission.deny(LoopDenial::WaitingCall { call: call.clone() });
             }
             judged.push(loop_permission);
         }
@@ -646,7 +639,7 @@ fn collect<'check>(
 }
 
 /// Whether one statement lies inside another, by node path prefix.
-fn encloses(outer: &NodePath, inner: &NodePath) -> bool {
+pub(super) fn encloses(outer: &NodePath, inner: &NodePath) -> bool {
     let outer = outer.components();
     let inner = inner.components();
     inner.len() > outer.len() && inner.starts_with(outer)
