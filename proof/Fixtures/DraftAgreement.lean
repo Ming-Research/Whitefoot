@@ -717,8 +717,8 @@ private def underKey : AtomW := borrowOf "m" [.index (named "key" offsetAt)]
   ("a key set's entries as one entry", selected optionU64 underSet, "TYPE-5 120..127"),
   ("a key's entry as entries", selected entriesU64 underKey, "TYPE-5 120..127"),
   ("an entry of a key set's entries", selectedAfter [bound "q" underSet] optionU64 (borrowOf "q" [first64]), ""),
-  ("the length of a key set's entries", selectedAfter [bound "q" underSet] (tyP "u8")
-    (rd "q" (cat 120 127) [.referent, .field "len"]), "TYPE-5 120..127")]
+  ("the length of a key set's entries", selectedAfter [bound "q" underSet,
+    bound "y" (rd "q" (cat 120 127) [.referent, .field "len"])] optionU64 underKey, "")]
 
 /-! ## The positions of a run selector and of a key-set offset [OP-4]
 
