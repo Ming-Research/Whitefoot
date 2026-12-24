@@ -615,7 +615,8 @@ impl Binder<'_> {
         Ok(Some(subscripts))
     }
 
-    /// The value of an affine sum of reads, where the sum is of type `ty`.
+    /// What an affine sum of reads is under the binder, as
+    /// [`State::sum_of`] gives one.
     fn linear(
         &self,
         state: &mut State<'_>,

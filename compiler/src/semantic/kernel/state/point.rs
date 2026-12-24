@@ -15,8 +15,8 @@ use super::types::Named;
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
-    IrAnalysisCall, IrAnalysisInstruction, IrConversionMode, IrInstruction, IrIntegerOperation, IrOperation, IrPlaceId, IrRootId, IrRootKey,
-    IrValueId,
+    IrAnalysisCall, IrAnalysisInstruction, IrConversionMode, IrInstruction, IrIntegerOperation, IrOperation, IrPlaceId,
+    IrRootId, IrRootKey, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{BindingId, CheckedConstantId, CheckedMeasure, CheckedType, IntegerType};
@@ -38,10 +38,11 @@ pub(crate) enum Below {
 /// What a relation's affine sum is the value of.
 #[derive(Clone, Copy)]
 pub(crate) enum SumOf {
-    /// A subscript, which is the integer the sum is [REL-2].
+    /// A subscript: the integer the sum is [REL-2].
     Subscript,
-    /// An operation row's operand of this type, or of no integer type: the
-    /// result of the rows the program computes the sum with.
+    /// An operation row's operand, or a named step's value, of this type or
+    /// of no integer type: two applications of a row are one value where
+    /// their operands are one [STATE-3], so it is a program's value.
     Operand(Option<IntegerType>),
 }
 
@@ -272,7 +273,7 @@ impl State<'_> {
             return Ok(*value);
         }
         let value =
-            self.clause_sum(at, roots, bound, offset, SumOf::Subscript, evaluated)?;
+            self.clause_linear(at, roots, bound, offset, SumOf::Subscript, evaluated)?;
         evaluated.insert((offset.address(), below), value);
         Ok(value)
     }
@@ -627,7 +628,7 @@ impl State<'_> {
                         for (position, operand) in application.operands.iter().enumerate() {
                             let ty = operations::operand_type(&application.row, position);
                             let Some(value) =
-                                self.clause_sum(at, roots, &[], operand, SumOf::Operand(ty), evaluated)?
+                                self.clause_linear(at, roots, &[], operand, SumOf::Operand(ty), evaluated)?
                             else {
                                 return Ok(None);
                             };
@@ -688,24 +689,10 @@ impl State<'_> {
         self.clause_read_in(at, roots, read, &subscripts, evaluated)
     }
 
-    /// The value of an affine sum of a range clause's reads at the values
-    /// `bound` of its bound variables, where the sum is of type `ty`, as
-    /// [`Self::typed_sum`] gives one. Each shared value below it is evaluated once within
-    /// `evaluated`.
-    #[cfg(test)]
+    /// What an affine sum of a range clause's reads is at the values `bound`
+    /// of its bound variables, as [`Self::sum_of`] gives one. Each shared
+    /// value below it is evaluated once within `evaluated`.
     pub(crate) fn clause_linear(
-        &mut self,
-        at: Point,
-        roots: &ClauseRoots,
-        bound: &[ValueId],
-        linear: &Linear<Read>,
-        ty: Option<IntegerType>,
-        evaluated: &mut Evaluated,
-    ) -> Result<Option<ValueId>, StateFailure> {
-        self.clause_sum(at, roots, bound, linear, SumOf::Operand(ty), evaluated)
-    }
-
-    fn clause_sum(
         &mut self,
         at: Point,
         roots: &ClauseRoots,
@@ -757,9 +744,12 @@ impl State<'_> {
         self.sum_of(&terms, &linear.constant, SumOf::Operand(ty))
     }
 
-    /// The value of `terms + constant`, a sum of type `ty` or of no integer
-    /// type: with no term the program's constant of that type, and any
-    /// other sum as [`Self::affine`] gives one.
+    /// The value of `terms + constant` as what `of` says it is. A subscript
+    /// is the integer itself, whatever the types of its terms and however the
+    /// program computes it. An operand is the result of the rows of its type,
+    /// each term of another type converted to it first: the program's own
+    /// value where it converts and computes so. A sum with no term is the
+    /// program's constant.
     pub(crate) fn sum_of(
         &mut self,
         terms: &[(ValueId, Num)],
@@ -771,34 +761,34 @@ impl State<'_> {
             SumOf::Subscript => Some(IntegerType::U64),
             SumOf::Operand(ty) => ty,
         };
-        match (terms, ty, constant.small()) {
-            ([], Some(ty), Some(constant)) => self.constant(ty, constant),
-            ([], ..) => Ok(None),
-            (_, Some(ty), _) => {
-                let mut converted = Vec::with_capacity(terms.len());
-                for (value, coefficient) in terms {
-                    let value = self.at_type(*value, ty)?;
-                    converted.push((value, coefficient.clone()));
-                }
-                self.affine_as(&converted, constant, Some(ty))
-            }
-            _ => self.affine(terms, constant),
+        let Some(ty) = ty else {
+            return if terms.is_empty() { Ok(None) } else { self.affine(terms, constant) };
+        };
+        if terms.is_empty() {
+            return match constant.small() {
+                Some(constant) => self.constant(ty, constant),
+                None => Ok(None),
+            };
         }
+        let mut converted = Vec::with_capacity(terms.len());
+        for (value, coefficient) in terms {
+            converted.push((self.at_type(*value, ty)?, coefficient.clone()));
+        }
+        self.affine_at(&converted, constant, ty)
     }
 
-    /// `value` at the type `ty`: the result of the conversion to it where
-    /// the value is of another integer type.
+    /// `value` at the type `ty`: the result of the conversion row to it where
+    /// `value` is of another integer type, one that keeps every value
+    /// [REL-2].
     fn at_type(&mut self, value: ValueId, ty: IntegerType) -> Result<ValueId, StateFailure> {
-        let (from, to) = (self.values.ty(value), CheckedType::Integer(ty));
-        let Some(from @ CheckedType::Integer(_)) = from else {
-            return Ok(value);
+        let to = CheckedType::Integer(ty);
+        let from = match self.values.ty(value) {
+            Some(from @ CheckedType::Integer(_)) if from != to => from,
+            _ => return Ok(value),
         };
         let (Some(source_type), Some(destination_type)) = (self.ir_type(from), self.ir_type(to)) else {
             return Ok(value);
         };
-        if from == to {
-            return Ok(value);
-        }
         let row = IrOperation::NumericConversion {
             mode: IrConversionMode::Exact,
             source_type,
@@ -810,35 +800,34 @@ impl State<'_> {
         Ok(value)
     }
 
-    /// The value of `terms + constant`: the term itself where it is the whole
-    /// sum, which needs no row, and any other through the exact `+`, `-` and `*` rows at its terms' integer
-    /// type, one value for one sum, as the program's own application of those
-    /// rows to those operands is [OP-17]. The sum starts from a term whose
-    /// coefficient is 1, else from one it adds, else from the constant, and
-    /// a term of any other coefficient enters as its product. `None` for a
-    /// sum the phase names no such rows or constants for.
+    /// The value of `terms + constant` at its terms' integer type, as
+    /// [`Self::affine_at`] gives one; a term that is the whole sum is that
+    /// term, whatever its type.
     pub(crate) fn affine(&mut self, terms: &[(ValueId, Num)], constant: &Num) -> Result<Option<ValueId>, StateFailure> {
-        let ty = match terms.first().and_then(|(value, _)| self.values.ty(*value)) {
-            Some(CheckedType::Integer(ty)) => Some(ty),
-            _ => None,
-        };
-        self.affine_as(terms, constant, ty)
-    }
-
-    fn affine_as(&mut self, terms: &[(ValueId, Num)], constant: &Num, ty: Option<IntegerType>) -> Result<Option<ValueId>, StateFailure> {
-        let start = terms
-            .iter()
-            .position(|(_, coefficient)| *coefficient == Num::ONE)
-            .or_else(|| terms.iter().position(|(_, coefficient)| coefficient.is_positive()));
         if let [(value, coefficient)] = terms
             && *coefficient == Num::ONE
             && constant.is_zero()
         {
             return Ok(Some(*value));
         }
-        let Some(ty) = ty else {
-            return Ok(None);
-        };
+        match terms.first().and_then(|(value, _)| self.values.ty(*value)) {
+            Some(CheckedType::Integer(ty)) => self.affine_at(terms, constant, ty),
+            _ => Ok(None),
+        }
+    }
+
+    /// The value of `terms + constant` through the exact `+`, `-` and `*`
+    /// rows of the type `ty`, one value for one sum, as the program's own
+    /// application of those rows to those operands is [OP-17]. The sum starts
+    /// from a term whose coefficient is 1, else from one it adds, else from
+    /// the constant, and a term of any other coefficient enters as its
+    /// product. `None` for a sum the phase names no such rows or constants
+    /// for.
+    fn affine_at(&mut self, terms: &[(ValueId, Num)], constant: &Num, ty: IntegerType) -> Result<Option<ValueId>, StateFailure> {
+        let start = terms
+            .iter()
+            .position(|(_, coefficient)| *coefficient == Num::ONE)
+            .or_else(|| terms.iter().position(|(_, coefficient)| coefficient.is_positive()));
         let mut sum = None;
         if let Some(start) = start {
             let (value, coefficient) = &terms[start];

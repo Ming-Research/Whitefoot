@@ -109,6 +109,87 @@ fn a_body_owes_the_sum_its_contract_reads() {
     assert_verdicts(&programs);
 }
 
+/// [REL-2] a subscript is the integer its sum is, whatever the types of the
+/// values below it: a conversion of `i: u8` before the sum or after it, and
+/// constants no `u8` holds. The body that computes the integer reads the
+/// element its contract does, however it converts.
+#[test]
+fn a_converted_sum_reads_the_element_the_body_computes() {
+    let need = "fn need(length: u64) -> r: u64 pure contract {\n  requires length == 1_u64;\n} {\n  return length;\n}\n\n";
+    let rows = ROWS.replace("i: u64", "i: u8");
+    let probe = |define: &str, bounds: &str, body: &str| {
+        format!("{need}fn probe({rows}) -> r: u64 reads(rows) contract {{\n{define}{bounds}  requires rows^[at].len == 1_u64;\n}} {{\n{body}}}\n")
+    };
+    let none = "  return 0_u64;\n";
+    let long = "  requires i <= 10_u8;\n  requires 80000_u64 <= rows^.len;\n";
+    let first = |sum: &str| (format!("  define wide = cvt::<u8, u64>(i);\n  define at = {sum};\n"), format!("  let wide = cvt::<u8, u64>(i);\n  let spot = {sum};\n"));
+    let last = |sum: &str| (format!("  define sum = {sum};\n  define at = cvt::<u8, u64>(sum);\n"), format!("  let sum = {sum};\n  let spot = cvt::<u8, u64>(sum);\n"));
+    let mut programs = Vec::new();
+    for (name, (define, compute), unbounded) in [
+        ("wide * 300", first("wide * 300_u64"), "  requires i <= 10_u8;\n"),
+        ("1000 - wide", first("1000_u64 - wide"), "  requires i <= 10_u8;\n"),
+        ("wide + 1000", first("wide + 1000_u64"), "  requires i <= 10_u8;\n"),
+        ("wide * 2", first("wide * 2_u64"), "  requires i <= 10_u8;\n"),
+        ("10 - wide", first("10_u64 - wide"), "  requires 80000_u64 <= rows^.len;\n"),
+        ("i * 2", last("i * 2_u8"), "  requires i <= 10_u8;\n"),
+        ("10 - i", last("10_u8 - i"), "  requires 80000_u64 <= rows^.len;\n"),
+    ] {
+        let need = |at: &str| format!("{compute}{at}  return need(length: rows^[spot].len);\n");
+        programs.push((format!("{name}, bounded"), probe(&define, long, none), Accepted));
+        programs.push((format!("{name}, unbounded"), probe(&define, unbounded, none), Rejected("REL-6", "[at]")));
+        programs.push((format!("{name}, computed"), probe(&define, long, &need("")), Accepted));
+        programs.push((
+            format!("{name}, computed and moved"),
+            probe(&define, long, &need("  set spot = spot + 1_u64;\n")),
+            Rejected("REL-6", ""),
+        ));
+    }
+    let (wide, compute) = first("wide * 300_u64");
+    let (narrow, _) = last("i * 2_u8");
+    let twice = "  let wide = cvt::<u8, u64>(i);\n  let spot = wide * 2_u64;\n  return need(length: rows^[spot].len);\n";
+    programs.push(("converted last, computed first".to_owned(), probe(&narrow, long, twice), Accepted));
+    // The operand of a row is a program's value: the one the body has where
+    // it converts each value and then computes.
+    let masked = |define: &str| format!("{}  define at = iand(whole, 7_u64);\n", define.replace("define at", "define whole"));
+    let body = |compute: &str, mask: &str| {
+        format!("{}  let spot = iand(whole, {mask});\n  return need(length: rows^[spot].len);\n", compute.replace("let spot", "let whole"))
+    };
+    let (plain, copy) = ("  define at = cvt::<u8, u64>(i);\n", "  let spot = cvt::<u8, u64>(i);\n");
+    for (name, define, compute) in [("wide * 300", wide.as_str(), compute.as_str()), ("wide", plain, copy)] {
+        let bounds = format!("{long}  requires at < rows^.len;\n");
+        programs.push((format!("{name}, masked"), probe(&masked(define), &bounds, &body(compute, "7_u64")), Accepted));
+        programs.push((format!("{name}, masked otherwise"), probe(&masked(define), &bounds, &body(compute, "3_u64")), Rejected("REL-6", "")));
+    }
+    let programs = programs.iter().map(|(name, items, expected)| (name.as_str(), items.clone(), *expected)).collect::<Vec<_>>();
+    assert_verdicts(&programs);
+}
+
+/// [OP-17] a contract that reads the element at a sum of converted values
+/// says nothing of the domain the body computes it in.
+#[test]
+fn a_body_owes_the_converted_sum_its_contract_reads() {
+    let source = |bound: &str, body: &str| {
+        probe(&format!("  define sum = i * 2_u8;\n  define at = cvt::<u8, u64>(sum);\n{bound}  requires 600_u64 <= rows^.len;\n  requires rows^[at].len == 1_u64;\n"), body).replace("i: u64", "i: u8")
+    };
+    let narrow = "  let n = i * 2_u8;\n";
+    assert_verdicts(&[
+        ("in u8", source("", narrow), Rejected("OP-17", "")),
+        ("in u8, its domain required", source("  requires i <= 10_u8;\n", narrow), Accepted),
+        ("in u64", source("", "  let wide = cvt::<u8, u64>(i);\n  let n = wide * 2_u64;\n"), Accepted),
+    ]);
+}
+
+/// A bound a rejection states is one that can be written: a constant the
+/// values' own type does not hold is a literal of a wider one.
+#[test]
+fn a_bound_beyond_a_narrow_value_s_type_is_a_literal() {
+    let source = probe("  define wide = cvt::<u8, u64>(i);\n  define at = 1000_u64 - wide;\n  requires rows^[at].len == 1_u64;\n", "").replace("i: u64", "i: u8") + MAIN;
+    let failure = decided(&source).expect_err(&source);
+    let text = failure.to_string();
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");
+    assert_eq!(field(&text, "instance"), "band(i <= 1000_u64, 1001_u64 <= rows^.len + i)", "{text}");
+}
+
 /// A range fact over the elements below a computed subscript reaches a call
 /// that owes the same clause at the same sum.
 #[test]
@@ -220,44 +301,4 @@ fn an_endpoint_below_a_nested_subscript_is_cited_whole() {
     assert_eq!((failure.rule_id(), cited), (Some("ENT-2"), "a^[c^[i].len].len"), "{failure}");
     let verdict = judge(&source, RuleSet::Draft);
     assert!(verdict.is_ok(), "{verdict:?}");
-}
-
-/// What each program of the probe gives, printed.
-#[test]
-fn trial_converted_sums() {
-    let need = "fn need(length: u64) -> r: u64 pure contract {\n  requires length == 1_u64;\n} {\n  return length;\n}\n\n";
-    let rows = "rows: &[Slots<u8, 8>], n: u8";
-    let mut out = Vec::new();
-    let mut say = |name: String, items: String| {
-        let text = match judge(&format!("{items}{MAIN}"), RuleSet::Draft) {
-            Ok(_) => "accepted".to_owned(),
-            Err(failure) => failure.to_string().replace('\n', " | "),
-        };
-        out.push(format!("PROBE {name}: {}", text.chars().take(300).collect::<String>()));
-    };
-    let long = "  requires 80000_u64 <= rows^.len;\n";
-    // name, contract lines giving `at`, a bound, body lines giving `spot`
-    let forms = [
-        ("mul300", "  define wide = cvt::<u8, u64>(n);\n  define at = wide * 300_u64;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = wide * 300_u64;\n"),
-        ("sub1000", "  define wide = cvt::<u8, u64>(n);\n  define at = 1000_u64 - wide;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = 1000_u64 - wide;\n"),
-        ("add1000", "  define wide = cvt::<u8, u64>(n);\n  define at = wide + 1000_u64;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = wide + 1000_u64;\n"),
-        ("mul2", "  define wide = cvt::<u8, u64>(n);\n  define at = wide * 2_u64;\n", "", "  let wide = cvt::<u8, u64>(n);\n  let spot = wide * 2_u64;\n"),
-        ("sub10", "  define wide = cvt::<u8, u64>(n);\n  define at = 10_u64 - wide;\n", "  requires n <= 10_u8;\n", "  let wide = cvt::<u8, u64>(n);\n  let spot = 10_u64 - wide;\n"),
-        ("narrow mul2", "  define sum = n * 2_u8;\n  define at = cvt::<u8, u64>(sum);\n", "  requires n <= 10_u8;\n", "  let sum = n * 2_u8;\n  let spot = cvt::<u8, u64>(sum);\n"),
-        ("narrow sub10", "  define sum = 10_u8 - n;\n  define at = cvt::<u8, u64>(sum);\n", "  requires n <= 10_u8;\n", "  let sum = 10_u8 - n;\n  let spot = cvt::<u8, u64>(sum);\n"),
-        ("plain", "  define at = cvt::<u8, u64>(n);\n", "", "  let spot = cvt::<u8, u64>(n);\n"),
-    ];
-    for (name, define, bound, body) in forms {
-        let read = "  requires rows^[at].len == 1_u64;\n";
-        say(format!("{name} bounded"), format!("fn probe({rows}) -> r: u64 pure contract {{\n{define}{bound}{long}{read}}} {{\n  return 0_u64;\n}}\n"));
-        say(format!("{name} unbounded"), format!("fn probe({rows}) -> r: u64 pure contract {{\n{define}{read}}} {{\n  return 0_u64;\n}}\n"));
-        say(format!("{name} body"), format!("{need}fn probe({rows}) -> r: u64 reads(rows) contract {{\n{define}{bound}{long}{read}}} {{\n{body}  return need(length: rows^[spot].len);\n}}\n"));
-        say(format!("{name} body, other"), format!("{need}fn probe({rows}) -> r: u64 reads(rows) contract {{\n{define}{bound}{long}{read}}} {{\n{body}  let more = spot + 1_u64;\n  return need(length: rows^[more].len);\n}}\n"));
-        let masked = define.replace("define at", "define whole") + "  define at = iand(whole, 7_u64);\n";
-        let bounds = format!("{bound}{long}  requires at < rows^.len;\n");
-        say(format!("{name} masked"), format!("fn probe({rows}) -> r: u64 pure contract {{\n{masked}{bounds}{read}}} {{\n  return 0_u64;\n}}\n"));
-        let mbody = body.replace("let spot", "let whole") + "  let spot = iand(whole, 7_u64);\n";
-        say(format!("{name} masked body"), format!("{need}fn probe({rows}) -> r: u64 reads(rows) contract {{\n{masked}{bounds}{read}}} {{\n{mbody}  return need(length: rows^[spot].len);\n}}\n"));
-    }
-    panic!("\n{}", out.join("\n"));
 }
