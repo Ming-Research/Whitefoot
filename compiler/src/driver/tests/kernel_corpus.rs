@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use super::conformance_walk::{cases_in, check_case, conformance_cases, over_cases};
+use super::shortcut_study::compare_permissions;
 use crate::semantic::RelationPlace;
 use crate::semantic::kernel::certificate::{Outcome as Certified, form};
 use crate::semantic::kernel::certificate::recording::{NotPosed, Records as CertificateRecords, Recording as Certificates};
@@ -1155,7 +1156,16 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
             }
         }
     }
-    eprintln!("the old and the new permission: {counts:?}");
+    let mut listed = Vec::new();
+    for case in corpus() {
+        let compared = compare_permissions(&case.permissions);
+        for (key, count) in compared.counts.into_iter().filter(|(key, _)| key.starts_with("runs")) {
+            *counts.entry(key).or_default() += count;
+        }
+        let differing = compared.lines.into_iter().filter(|line| !line.starts_with("loop: active refused, new refused"));
+        listed.extend(differing.map(|line| format!("{}\t{line}", case_name(case))));
+    }
+    eprintln!("the old and the new permission: {counts:?}\n{}", listed.join("\n"));
     assert!(
         refused.is_empty(),
         "{} permissions the active checker grants are refused by the new one with no ledger pair:\n{}",

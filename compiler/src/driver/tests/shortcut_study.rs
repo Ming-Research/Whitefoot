@@ -25,8 +25,9 @@
 //!   the records the new one leaves unanswered. It asks whether a proved
 //!   goal's state is contradictory only in the functions with a goal the new
 //!   checker proves and the active one does not.
-//! - `permission` compares the two checkers' permission of each counted loop
-//!   and names each loop the new one refuses, with why.
+//! - `permission` compares the two checkers' permission of each adjacent pair,
+//!   run and counted loop, and names each on which they differ and each loop
+//!   the new one refuses, with why.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -39,8 +40,8 @@ use crate::semantic::{AnalysisInputs, RelationPlace};
 use crate::semantic::kernel::derive::phases::{self, Seconds};
 use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
-use crate::semantic::kernel::permission::recording::{GroupRecord, Recording as Permissions};
-use crate::semantic::kernel::permission::{Permissions as NewPermissions, Verdict, report};
+use crate::semantic::kernel::permission::recording::{GroupRecord, Key, Recording as Permissions};
+use crate::semantic::kernel::permission::{Exclusion, Permissions as NewPermissions, Verdict, report};
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::sources::obligations;
 use crate::semantic::kernel::sources::{self, Answer, Context, ExitAnswer, Names, Slot, Sources, Unsupported, Vacuity};
@@ -543,12 +544,12 @@ fn shortcut_study_over_downstream() {
     let mut written = Vec::new();
     if mode == Mode::Permission {
         let groups = permitted(|| check_program(&graph)).unwrap_or_else(|why| panic!("the active check of {program} fails: {why}"));
-        let loops = compare_loops(&groups);
+        let loops = compare_permissions(&groups);
         print_lines(&program, "GAP", &loops.lines);
         written.extend(loops.counts.iter().map(|(key, count)| (key.clone(), count.to_string())));
         print_rows(&program, &written);
         write_report(&report, &program, &written);
-        assert!(!loops.counts.is_empty(), "no counted loop of {program} was judged by both checkers");
+        assert!(!loops.counts.is_empty(), "no permission of {program} was judged by both checkers");
         return;
     }
     if mode == Mode::Compare {
@@ -588,9 +589,9 @@ fn shortcut_study_over_downstream() {
 
 /// Lines a study names, and counts of what it found by key.
 #[derive(Default)]
-struct Named {
-    lines: Vec<String>,
-    counts: BTreeMap<String, usize>,
+pub(super) struct Named {
+    pub(super) lines: Vec<String>,
+    pub(super) counts: BTreeMap<String, usize>,
 }
 
 impl Named {
@@ -666,10 +667,12 @@ fn permitted(check: impl FnOnce() -> Result<(), String>) -> Result<Vec<GroupReco
     Ok(permissions.finish())
 }
 
-/// Each counted loop of the inventories the active checker judged, counted by
-/// the two checkers' permissions, and named with the new checker's reason
-/// where that one does not grant it or the active one does not.
-fn compare_loops(groups: &[GroupRecord]) -> Named {
+/// Each adjacent pair, run and counted loop of the inventories the active
+/// checker judged, counted by the two checkers' permissions. A pair or run on
+/// which they differ and a loop that one of them does not grant is named, with
+/// the new checker's report. A run of one checker is the other's where one of
+/// the other's runs holds its statements.
+pub(super) fn compare_permissions(groups: &[GroupRecord]) -> Named {
     let mut named = Named::default();
     for group in groups {
         let Some(old) = &group.old else {
@@ -685,19 +688,63 @@ fn compare_loops(groups: &[GroupRecord]) -> Named {
                     continue;
                 }
             };
+            let shown = |permissions: &NewPermissions| {
+                report::lines(permissions, |node| function.spell(node).chars().take(200).collect()).join(" | ")
+            };
+            let active = |key: &Key| match old.get(key) {
+                Some(true) => "granted",
+                Some(false) => "refused",
+                None => "no verdict",
+            };
+            let new = |verdict: &Verdict| if *verdict == Verdict::Granted { "granted" } else { "refused" };
+            for pair in &permissions.pairs {
+                let key = function.key(&pair.first, "PAR-1");
+                let (old, new) = (active(&key), new(&pair.verdict));
+                named.count(format!("pairs: active {old}, new {new}"));
+                if matches!((old, new), ("granted", "refused") | ("refused", "granted")) {
+                    let alone = NewPermissions { pairs: vec![pair.clone()], ..NewPermissions::default() };
+                    named.lines.push(format!("pair: active {old}, new {new}\t{}\t{}\t{}", key.module, key.function, shown(&alone)));
+                }
+            }
             for counted in &permissions.loops {
                 let key = function.key(&counted.node, "PAR-2");
-                let old = match old.get(&key) {
-                    Some(true) => "granted",
-                    Some(false) => "refused",
-                    None => "no verdict",
-                };
-                let new = if counted.verdict == Verdict::Granted { "granted" } else { "refused" };
+                let (old, new) = (active(&key), new(&counted.verdict));
                 named.count(format!("loops: active {old}, new {new}"));
                 if (old, new) != ("granted", "granted") {
                     let alone = NewPermissions { loops: vec![counted.clone()], ..NewPermissions::default() };
-                    let lines = report::lines(&alone, |node| function.spell(node).chars().take(200).collect());
-                    named.lines.push(format!("active {old}, new {new}\t{}\t{}\t{}", key.module, key.function, lines.join(" | ")));
+                    named.lines.push(format!("loop: active {old}, new {new}\t{}\t{}\t{}", key.module, key.function, shown(&alone)));
+                }
+            }
+            for (whose, runs, others, what) in [
+                ("active", &function.old_runs, &permissions.runs, "active granted, new refused"),
+                ("new", &permissions.runs, &function.old_runs, "active refused, new granted"),
+            ] {
+                for run in runs {
+                    if others.iter().any(|other| run.iter().all(|member| other.contains(member))) {
+                        named.count(format!("runs: {whose}'s in the other's"));
+                        continue;
+                    }
+                    // Where a pair of its statements differs, the run does by it.
+                    let pairs = permissions
+                        .pairs
+                        .iter()
+                        .filter(|pair| run.windows(2).any(|two| *two == [pair.first.clone(), pair.second.clone()]))
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    let differs = pairs
+                        .iter()
+                        .any(|pair| active(&function.key(&pair.first, "PAR-1")) != new(&pair.verdict));
+                    let by = if differs { "a pair of it differs" } else { "every pair of it agrees" };
+                    named.count(format!("runs: {what}, {by}"));
+                    let key = function.key(&run[0], "PAR-1");
+                    let alone = NewPermissions { pairs, ..NewPermissions::default() };
+                    named.lines.push(format!(
+                        "run of {}: {what}, {by}\t{}\t{}\t{}",
+                        run.len(),
+                        key.module,
+                        key.function,
+                        shown(&alone)
+                    ));
                 }
             }
         }
@@ -944,11 +991,11 @@ fn each_record_only_the_active_checker_discharges_is_named_with_why() {
     assert_eq!(silent.counts.get("unanswered IntegerDomain: RangeClause"), Some(&1), "{:?}", silent.counts);
 }
 
-/// [PAR-2] a loop is counted by both checkers' permissions, and one the new
-/// checker refuses is named with the accesses that meet: the first loop
-/// writes one element each, the second one element for all.
+/// [PAR-1, PAR-2] a pair, run or loop is counted by both checkers' permissions,
+/// and one the new checker refuses is named with why: the first loop writes
+/// one element each, the second one element for all.
 #[test]
-fn each_loop_the_new_checker_refuses_is_named_with_why() {
+fn each_permission_the_new_checker_refuses_is_named_with_why() {
     let source = "fn each(cells: &Array<u64, 8>) -> result: unit writes(cells) {
   for (i in 0_u64..8_u64) {
     set cells^[i] = i;
@@ -963,14 +1010,42 @@ fn one(cells: &Array<u64, 8>) -> result: unit writes(cells) {
   return unit;
 }
 
+fn three(a: &u64, b: &u64, c: &u64) -> result: unit writes(a), writes(b), writes(c) {
+  set a^ = 1_u64;
+  set b^ = 2_u64;
+  set c^ = 3_u64;
+  return unit;
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let loops = compare_loops(&permitted(|| check_source(source)).expect("the program is accepted"));
+    let mut groups = permitted(|| check_source(source)).expect("the program is accepted");
+    let loops = compare_permissions(&groups);
     assert_eq!(loops.counts.get("loops: active granted, new granted"), Some(&1), "{:?} {:?}", loops.counts, loops.lines);
     assert_eq!(loops.counts.get("loops: active refused, new refused"), Some(&1), "{:?} {:?}", loops.counts, loops.lines);
     assert!(loops.lines.len() == 1 && loops.lines[0].contains("\tone\t") && loops.lines[0].contains("not granted"), "{:?}", loops.lines);
+    assert_eq!(loops.counts.get("runs: active's in the other's"), Some(&1), "{:?}", loops.counts);
+    assert_eq!(loops.counts.get("runs: new's in the other's"), Some(&1), "{:?}", loops.counts);
+    // A pair and the run the new checker does not give are named.
+    let permissions = groups
+        .iter_mut()
+        .filter(|group| group.old.is_some())
+        .flat_map(|group| &mut group.functions)
+        .find(|record| record.function == "three")
+        .and_then(|record| record.permissions.as_mut().ok())
+        .expect("the function is judged");
+    permissions.runs.clear();
+    permissions.pairs[1].verdict = Verdict::Excluded(Exclusion::Leaves);
+    let changed = compare_permissions(&groups);
+    for (key, line) in [
+        ("pairs: active granted, new refused", "pair: active granted, new refused\t"),
+        ("runs: active granted, new refused, a pair of it differs", "run of 3: active granted, new refused, a pair of it differs\t"),
+    ] {
+        assert_eq!(changed.counts.get(key), Some(&1), "{:?}", changed.counts);
+        assert!(changed.lines.iter().any(|named| named.starts_with(line)), "{:?}", changed.lines);
+    }
 }
 
 /// A subscript a postcondition reads has one record for each exit, and each

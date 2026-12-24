@@ -51,8 +51,8 @@ impl Checker<'_, '_> {
         recording::record_old(verdicts);
     }
 
-    /// Records each adjacent pair's and counted loop's permission, and each
-    /// statement's own footprint.
+    /// Records each adjacent pair's and counted loop's permission, each run,
+    /// and each statement's own footprint.
     pub(super) fn record_permission_verdicts(
         &self,
         functions: &[CheckedFunction],
@@ -78,6 +78,20 @@ impl Checker<'_, '_> {
             }
         }
         recording::record_old(verdicts);
+        recording::record_old_runs(
+            functions
+                .iter()
+                .zip(&permission.functions)
+                .map(|(function, permissions)| {
+                    let runs = permissions
+                        .runs
+                        .iter()
+                        .map(|run| run.sites.iter().map(|site| site.statement.clone()).collect())
+                        .collect();
+                    (function.id.0, runs)
+                })
+                .collect(),
+        );
         recording::record_footprints(
             functions
                 .iter()

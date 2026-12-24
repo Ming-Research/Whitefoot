@@ -1125,6 +1125,18 @@ fn a_loop_that_selects_a_held_maps_entries_to_write_runs_in_place() {
     assert_eq!(split, [("fill", false), ("fill_beside", false)]);
 }
 
+/// [PAR-2, SHARE-2] a loop that selects a held map's entries by a key set of
+/// its round's own element of a window is split where no round writes a set,
+/// and runs in place where each writes its own.
+#[test]
+fn loops_over_a_window_of_key_sets_give_the_sequential_result() {
+    let parallel = compile_program_with_overlap("key_set_window_loops.wf");
+    let failed = failed_forms("key_set_window_loops.wf", &parallel, 3);
+    let split = split_loops(&parallel, ["own_set", "last_set", "read_own_set"]);
+    assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(split, [("own_set", false), ("last_set", false), ("read_own_set", true)]);
+}
+
 /// Whether the function `name` of `module` takes a lock before its split
 /// loop.
 fn locks_before_split(module: &str, name: &str) -> bool {

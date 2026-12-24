@@ -4,8 +4,10 @@
 //! before gives is none.
 
 use super::super::apart_alone::{CONSTRUCTED_AFTER, NESTED_PAIR};
-use super::{FunctionRecord, concrete, function, kind, report};
-use crate::NodePath;
+use super::{FunctionRecord, MAIN, Recording, Relations, Verdict, case_source, concrete, concrete_of, function, judged, kind, report, with_semantics};
+use crate::semantic::kernel::derive::theory;
+use crate::semantic::kernel::permission::alone::counted;
+use crate::{NodePath, SemanticOutcome};
 
 /// `settled` gives a small value, `large` one that is not.
 const SETTLED: &str = "fn settled(value: u64) -> result: u64 pure contract {
@@ -65,14 +67,16 @@ const LEFT_OUT: &str = "fn alone(value: u64, flag: Bool, other: Bool, cells: &[u
 }
 ";
 
-/// The second statement's call requires what the first ensures.
-const CALLED: &str = "fn needs(value: u64) -> result: u64 pure contract {
+const NEEDS: &str = "fn needs(value: u64) -> result: u64 pure contract {
   requires value < 4_u64;
 } {
   return value;
 }
 
-fn alone(value: u64) -> result: u64 pure {
+";
+
+/// The second statement's call requires what the first ensures.
+const CALLED: &str = "fn alone(value: u64) -> result: u64 pure {
   let one = settled(value: value);
   let two = needs(value: value);
   return one +wrap two;
@@ -241,7 +245,7 @@ fn a_subscript_a_join_bounds_by_the_statement_before_is_not_overlapped() {
 /// [PAR-1] a requirement of a call in the second statement.
 #[test]
 fn a_requirement_the_statement_before_proves_is_not_overlapped() {
-    let source = format!("{SETTLED}{CALLED}");
+    let source = format!("{SETTLED}{NEEDS}{CALLED}");
     assert_pair(&source, ("let one", "let two"), false);
     let required = replaced(
         &source,
@@ -392,4 +396,189 @@ fn two_pages_are_apart_by_their_offsets() {
         let (_, permissions) = function(&functions, "alone");
         assert_eq!(kind(&permissions.loops[0].verdict) == "granted", expected, "{offset}: {}", report(&functions, "alone"));
     }
+}
+
+/// Each counted loop of the conformance case `id`: its function and spelling,
+/// whether the active checker grants it, and the new permission's report.
+fn case_loops(id: &str) -> Vec<(String, bool, String)> {
+    let (_, groups) = judged(&case_source(id));
+    let mut loops = Vec::new();
+    for group in groups {
+        let Some(old) = &group.old else { continue };
+        for record in &group.functions {
+            let permissions = record.permissions.as_ref().unwrap_or_else(|failure| panic!("{id} is judged: {}", failure.0));
+            for counted in &permissions.loops {
+                let key = record.key(&counted.node, "PAR-2");
+                let granted = old.iter().any(|verdict| verdict.key == key && verdict.granted);
+                let name = format!("{}: {}", record.function, record.spell(&counted.node));
+                loops.push((name, granted, kind(&counted.verdict)));
+            }
+        }
+    }
+    loops
+}
+
+/// [PAR-2] every counted loop of these cases that the active checker grants
+/// is granted: those that select a map's entries by a key set, that fill a
+/// window's segments, and that take a page, a part or a run of a `Paged`.
+#[test]
+fn the_loops_of_the_named_cases_keep_their_permission() {
+    for id in [
+        "prf1-pos-binder-multiplicity",
+        "share-pos-map-entries-through-a-set-reference",
+        "share-pos-map-key-set-counts",
+        "share-pos-map-key-set-entries",
+        "share-pos-map-whole-target-entries-over-set",
+        "type9-pos-segments-fill-and-join",
+        "par2-pos-paged-element-subtree",
+        "par2-pos-paged-page-subscript",
+        "par2-pos-paged-run-partitions",
+    ] {
+        let loops = case_loops(id);
+        assert!(loops.iter().any(|(_, active, _)| *active), "the active checker grants a loop of {id}: {loops:#?}");
+        let lost = loops.iter().filter(|(_, active, new)| *active && new != "granted").collect::<Vec<_>>();
+        assert!(lost.is_empty(), "{id}: {lost:#?}");
+    }
+}
+
+/// [PAR-2, OWN-7] a key set's entries formed before the loop are apart by
+/// their offsets, and one offset is one entry.
+#[test]
+fn a_loop_writes_the_entries_formed_before_it_each_at_its_binder() {
+    let source = case_source("share-pos-map-key-set-entries");
+    let fixed = replaced(&source, "      set entries^[at] = Some<u64>(value: payload);\n", "      set entries^[0_u64] = Some<u64>(value: payload);\n");
+    for (source, expected) in [(source.as_str(), true), (&fixed, false)] {
+        let (outcome, groups) = judged(source);
+        assert_eq!(outcome, "accepted");
+        let functions = concrete_of(groups);
+        let (record, permissions) = function(&functions, "main");
+        let put = permissions
+            .loops
+            .iter()
+            .find(|counted| record.spell(&counted.node).starts_with("`for @put"))
+            .expect("the loop is judged");
+        assert_eq!(kind(&put.verdict) == "granted", expected, "{}", report(&functions, "main"));
+    }
+}
+
+/// What the judgment of `source`'s permissions costs: the instructions walked
+/// and the values copied for members judged alone, and the calls of the
+/// derivation's theory step and the literals handed to it.
+fn work(source: &str) -> ([usize; 4], Vec<FunctionRecord>) {
+    let _contracts = Relations::contracts_only();
+    let recording = Recording::start();
+    with_semantics(format!("{source}{MAIN}").as_bytes(), |outcome| {
+        assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{outcome:?}\n{source}");
+    });
+    (counted::take(), theory::counted::take());
+    let functions = concrete_of(recording.finish());
+    let ([walked, copied], theory) = (counted::take(), theory::counted::take());
+    ([walked, copied, theory.calls, theory.literals], functions)
+}
+
+/// Each count of [`work`] grows at most five-fold where `sized` doubles, and
+/// at each size `alone` has `expected` granted pairs, runs and loops.
+fn grows_at_most_five_fold(name: &str, sizes: [usize; 3], sized: impl Fn(usize) -> String, expected: impl Fn(usize) -> [usize; 3]) {
+    let mut report = Vec::new();
+    let mut over = false;
+    let mut previous: Option<[usize; 4]> = None;
+    for size in sizes {
+        let (now, functions) = work(&sized(size));
+        let (_, permissions) = function(&functions, "alone");
+        let granted = |verdict: &Verdict| kind(verdict) == "granted";
+        let found = [
+            permissions.pairs.iter().filter(|pair| granted(&pair.verdict)).count(),
+            permissions.runs.len(),
+            permissions.loops.iter().filter(|counted| granted(&counted.verdict)).count(),
+        ];
+        assert_eq!(found, expected(size), "{name} at {size}: {}", super::report(&functions, "alone"));
+        over |= previous.is_some_and(|before| now.iter().zip(before).any(|(now, before)| *now > 5 * before.max(1)));
+        report.push(format!("{size}\t{now:?}"));
+        previous = Some(now);
+    }
+    let shown = format!("{name}: size, then instructions, values, theory calls, literals:\n{}", report.join("\n"));
+    eprintln!("{shown}");
+    assert!(!over, "{shown}");
+}
+
+/// `count` parameters or statements, each by its number.
+fn each(count: usize, one: impl Fn(usize) -> String) -> String {
+    (1..=count).map(one).collect()
+}
+
+/// [PAR-1] statements after one another, each giving a fact the next may not
+/// use, and each owing what its own condition gives.
+#[test]
+fn a_run_s_work_grows_at_most_five_fold_when_its_statements_double() {
+    let sized = |count| {
+        format!(
+            "{SETTLED}fn alone(cells: &[u64]{}) -> result: unit writes(cells) contract {{\n  requires cells^.len == {}_u64;\n}} {{\n{}  return unit;\n}}\n",
+            each(count, |at| format!(", x{at}: u64")),
+            4 * count,
+            each(count, |at| format!("  if {}_u64 <= x{at} {{\n    if x{at} < {}_u64 {{\n      set cells^[x{at}] = settled(value: x1);\n    }}\n  }}\n", 4 * (at - 1), 4 * at)),
+        )
+    };
+    grows_at_most_five_fold("a run", [4, 8, 16], sized, |count| [count - 1, 1, 0]);
+}
+
+/// [PAR-1] pairs one inside the other: each call is overlapped with the
+/// branch that holds the next.
+#[test]
+fn nested_pairs_work_grows_at_most_five_fold_when_the_nesting_doubles() {
+    let sized = |depth| {
+        let opened = each(depth, |at| format!("  let a{at} = settled(value: x{at});\n  if y{at} {{\n  let b{at} = needs(value: z);\n"));
+        format!(
+            "{SETTLED}{NEEDS}fn alone(z: u64{}) -> result: unit pure contract {{\n  requires z < 4_u64;\n}} {{\n{opened}{}  return unit;\n}}\n",
+            each(depth, |at| format!(", x{at}: u64, y{at}: Bool")),
+            "  }\n".repeat(depth),
+        )
+    };
+    grows_at_most_five_fold("nested pairs", [2, 4, 8], sized, |depth| [2 * depth - 1, depth, 0]);
+}
+
+/// [PAR-1, PAR-2] loops one inside the other, each with a header invariant.
+#[test]
+fn nested_loops_work_grows_at_most_five_fold_when_the_nesting_doubles() {
+    let sized = |depth| {
+        let opened = each(depth, |at| {
+            format!("  let own{at} = box_array_filled::<u64>(count: 16_u64, value: 0_u64);\n  for (\n    k{at} in 0_u64..16_u64,\n    invariant bounded{at}: limit <= 9_u64\n  ) {{\n  set own{at}.inner[k{at}] = limit;\n")
+        });
+        format!(
+            "fn alone(limit: u64) -> result: unit pure contract {{\n  requires limit <= 9_u64;\n}} {{\n{opened}{}  return unit;\n}}\n",
+            "  }\n".repeat(depth),
+        )
+    };
+    // Each write is overlapped with the making of the next array, which the
+    // loop after it fills.
+    grows_at_most_five_fold("nested loops", [2, 4, 8], sized, |depth| [depth - 1, depth - 1, depth]);
+}
+
+/// [PAR-1, PAR-2] loops after one another, each with a header invariant.
+#[test]
+fn adjacent_loops_work_grows_at_most_five_fold_when_they_double() {
+    let sized = |count| {
+        format!(
+            "fn alone(limit: u64{}) -> result: unit {} contract {{\n  requires limit <= 9_u64;\n{}}} {{\n{}  return unit;\n}}\n",
+            each(count, |at| format!(", own{at}: &[u64]")),
+            each(count, |at| format!("{}writes(own{at})", if at == 1 { "" } else { ", " })),
+            each(count, |at| format!("  requires 16_u64 <= own{at}^.len;\n")),
+            each(count, |at| format!("  for (\n    k in 0_u64..16_u64,\n    invariant bounded{at}: limit <= 9_u64\n  ) {{\n    set own{at}^[k] = limit;\n  }}\n")),
+        )
+    };
+    grows_at_most_five_fold("adjacent loops", [4, 8, 16], sized, |count| [count - 1, 1, count]);
+}
+
+/// [PAR-1] an outer pair apart by what the first of the inner calls gives:
+/// the layers inside are judged one by one, and the first, which would take
+/// the separation away, has no permission.
+#[test]
+fn layers_judged_one_by_one_grow_at_most_five_fold_when_they_double() {
+    let sized = |count| {
+        let (callees, _) = BELOW_ABOVE.split_once("fn alone").expect("the callees are first");
+        format!(
+            "{callees}fn alone(cells: &[u64], x: u64, y: u64, f: Bool, g: Bool) -> result: unit writes(cells) contract {{\n  requires x <= 10_u64;\n  requires 10_u64 <= y;\n  requires x < cells^.len;\n  requires y < cells^.len;\n}} {{\n  if f {{\n{}  }}\n  if g {{\n    set cells^[y] = 2_u64;\n  }}\n  return unit;\n}}\n",
+            each(count, |at| format!("    if f {{\n      let a{at} = below(value: x);\n      set cells^[x] = 1_u64;\n    }}\n")),
+        )
+    };
+    grows_at_most_five_fold("layers one by one", [4, 8, 16], sized, |count| [count, count, 0]);
 }

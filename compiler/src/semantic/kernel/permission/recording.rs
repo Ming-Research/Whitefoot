@@ -69,6 +69,8 @@ struct Group {
     contracts: Option<Arc<ContractTable>>,
     spellings: HashMap<NodePath, Spelling>,
     old: Option<Vec<OldVerdict>>,
+    /// The active checker's runs of each function, by its id.
+    old_runs: BTreeMap<u32, Vec<Vec<NodePath>>>,
     /// Each function's statements' own footprints, by its id.
     footprints: BTreeMap<u32, Vec<OwnFootprint>>,
 }
@@ -86,6 +88,9 @@ pub(crate) struct GroupRecord {
 pub(crate) struct FunctionRecord {
     pub(crate) function: String,
     pub(crate) permissions: Result<Permissions, StateFailure>,
+    /// The runs the active checker gives the function, each statement by its
+    /// node.
+    pub(crate) old_runs: Vec<Vec<NodePath>>,
     /// How the access list covers the active checker's footprints, where
     /// the group recorded them.
     pub(crate) coverage: Option<Result<Coverage, StateFailure>>,
@@ -260,6 +265,18 @@ pub(crate) fn record_old(verdicts: Vec<OldVerdict>) {
     }
 }
 
+/// Adds the active checker's runs of each function, by its id, to this
+/// thread's group.
+pub(crate) fn record_old_runs(runs: BTreeMap<u32, Vec<Vec<NodePath>>>) {
+    let Some(Sink(recorded, Some(group))) = current() else {
+        return;
+    };
+    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(group) = recorded.groups.get_mut(group) {
+        group.old_runs.extend(runs);
+    }
+}
+
 /// Adds each function's statements' own footprints, by its id, to this
 /// thread's group.
 pub(crate) fn record_footprints(footprints: BTreeMap<u32, Vec<OwnFootprint>>) {
@@ -339,6 +356,7 @@ fn judge_group(group: Group) -> GroupRecord {
         functions.push(FunctionRecord {
             function: body.function.name.clone(),
             permissions,
+            old_runs: group.old_runs.get(id).cloned().unwrap_or_default(),
             coverage: group
                 .footprints
                 .get(id)

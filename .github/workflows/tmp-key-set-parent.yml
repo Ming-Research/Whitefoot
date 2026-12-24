@@ -1,0 +1,39 @@
+# Temporary (#1945): the key-set programs of item 16 on the parent of d3e88c211 and here; removed before merge.
+name: tmp-key-set-parent
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        ref: [f4af5d114, d3e88c211]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          sudo sysctl -w kernel.core_pattern=core
+          programs=$PWD/research/investigations/key-set-overlap/programs
+          cp -r "$programs" "$RUNNER_TEMP/programs"
+          git checkout -q ${{ matrix.ref }}
+          git log -1 --format='compiler %H %s'
+          sh .github/host-toolchain.sh start clang
+          cargo fetch --locked --manifest-path compiler/Cargo.toml 2> /dev/null
+          perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc 2>&1 | tail -3
+          sh .github/host-toolchain.sh wait clang | tail -2
+          wf=compiler/target/gate/whitefootc
+          for name in loop-own-set loop-last-set loop-read-own-set; do
+            for flags in "" "--par" "--par --par-call-grain off"; do
+              if "$wf" $flags -o "$RUNNER_TEMP/out" "$RUNNER_TEMP/programs/$name.wf" > "$RUNNER_TEMP/log" 2>&1; then
+                WF_WORKERS=4 "$RUNNER_TEMP/out" && status=0 || status=$?
+                echo "RESULT $name [$flags]: built, exit $status"
+              else
+                echo "RESULT $name [$flags]: not built: $(tail -2 "$RUNNER_TEMP/log" | tr '\n' ' ' | cut -c1-300)"
+              fi
+            done
+          done

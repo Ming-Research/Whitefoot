@@ -106,6 +106,40 @@ pub(crate) struct TheoryWork {
     pub(crate) literals: usize,
 }
 
+impl TheoryWork {
+    /// One more call, handed `literals`.
+    fn count(&mut self, literals: usize) {
+        self.calls += 1;
+        self.literals += literals;
+        #[cfg(test)]
+        counted::add(literals);
+    }
+}
+
+/// Every call of the theory on this thread, whichever judgment made it.
+#[cfg(test)]
+pub(crate) mod counted {
+    use std::cell::Cell;
+
+    use super::TheoryWork;
+
+    thread_local! {
+        static WORK: Cell<TheoryWork> = const { Cell::new(TheoryWork { calls: 0, literals: 0 }) };
+    }
+
+    pub(super) fn add(literals: usize) {
+        WORK.with(|work| {
+            let TheoryWork { calls, literals: before } = work.get();
+            work.set(TheoryWork { calls: calls + 1, literals: before + literals });
+        });
+    }
+
+    /// The work since it was last taken.
+    pub(crate) fn take() -> TheoryWork {
+        WORK.with(Cell::take)
+    }
+}
+
 /// Solved equalities: each solved atom's value over the free atoms, with
 /// the splits it rests on.
 #[derive(Default)]
@@ -282,8 +316,7 @@ impl Theory<'_> {
     /// The splits a contradiction among the units rests on, or `None` when
     /// they are consistent in the theory.
     pub(crate) fn contradiction(&self, units: &[Unit], work: &mut TheoryWork) -> Option<Tags> {
-        work.calls += 1;
-        work.literals += units.len();
+        work.count(units.len());
         let solved = self.solve(units);
         if let Some(why) = solved.contradiction {
             return Some(why);
@@ -333,8 +366,7 @@ impl Theory<'_> {
     /// least and greatest integers the form can take once tightened as a
     /// literal over it is [OP-18]. A side with no bound is `None`.
     pub(crate) fn bounds(&self, units: &[Unit], form: &Lin, work: &mut TheoryWork) -> Option<(Option<Num>, Option<Num>)> {
-        work.calls += 1;
-        work.literals += units.len();
+        work.count(units.len());
         let solved = self.solve(units);
         if solved.contradiction.is_some() {
             return None;
