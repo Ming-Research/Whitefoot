@@ -495,6 +495,24 @@ def callBody (site : CallSite) : BodyView FTy :=
   { nodes := [.call site 0], statements := [0], entry := 0, normalExit := 2, returnSink := 1, vertices := 3,
     succ := fun _ => [], contributes := fun _ => [] }
 
+-- EFF-2, EFF-5 and DIAG-1: `outer(p, q)` passes both parameters to a callee
+-- that writes `q`, which `outer`'s row does not state. The call also fails
+-- EFF-5, and the function is rejected at EFF-2, defined first, as the write
+-- of `q`: eff2-neg-written-argument-missing-from-the-row (`copy_to`) and
+-- eff2-neg-written-argument-missing-beside-a-contract-read (`act`). With both
+-- writes in its row and no clause, `outer` is rejected at EFF-5.
+def copyToB : Boundary FTy Clause :=
+  bnd [refP "p", refP "q"] [ent .reads "p" [.field "left"], ent .writes "q" []]
+def outerCheck (callee : String) (outer : Boundary FTy Clause) : Option (L6Fail FTy) :=
+  fnCheck (calleesOf [("copy_to", copyToB), ("act", actB)]) (fun _ => overlapAt [])
+    { name := "outer", boundary := outer, body := some (callBody { callee, args := [par "p", par "q"] }) }
+def undeclaredWrite (param : String) : Option (L6Fail FTy) → Bool
+  | some (.eff2 (.undeclared a)) => a == ⟨true, { root := .refParam param, steps := [] }⟩
+  | _ => false
+#guard undeclaredWrite "q" (outerCheck "copy_to" (bnd [refP "p", refP "q"] [ent .reads "p" [.field "left"]]))
+#guard undeclaredWrite "q" (outerCheck "act" (bnd [refP "p", refP "q"] [ent .writes "p" [.field "left"]]))
+#guard match outerCheck "act" (outerB false false) with | some (.eff5 0 _) => true | _ => false
+
 /-- `main` calls `g(a: &K)`, `K` a named constant, `g`'s row being `row`. -/
 def constProg (row : EffRow) : Prog FTy Clause :=
   [ { name := "main", boundary := bnd [] [],
