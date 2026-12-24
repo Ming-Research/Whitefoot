@@ -139,7 +139,7 @@ def Arrive.summaryValues {σ : StateSetting} (x : Arrive σ) (state : SPt → Op
     (v : SValuation) : List (String × Option Held) :=
   match x.passes with
   | none => []
-  | some (h, p, acts) =>
+  | some (h, _, p, acts) =>
     if h.summaries.isEmpty then []
     else
       match state p with
@@ -149,6 +149,18 @@ def Arrive.summaryValues {σ : StateSetting} (x : Arrive σ) (state : SPt → Op
         let w := h.withSummaries input a v
         (h.summaries.flatMap fun (r, ls) => h.summaryName r :: h.choiceNames r ls).map (fun n => (n, w.own n)) ++
           h.indices.map fun key => (key, h.indexValues input v key)
+
+/-- Whether the summaries of the header an edge passes hold at the arrival
+under the valuation `v` after the edge (`SummaryHolds`): each holder's stored
+reference is the one the state the edge brought gives, at a place the header
+describes. STATE-1's own check takes the holder's reference from the store,
+so it does not compare the two. -/
+def Arrive.summariesHold {σ : StateSetting} (x : Arrive σ) (state : SPt → Option (State σ)) (a : ArrivalAt σ)
+    (v : SValuation) : Bool :=
+  match x.passes with
+  | none => true
+  | some (h, (p, acts), _) =>
+    h.summaries.isEmpty || (state p).any fun st => summaryAgreement σ (st.applyAll acts) h v a
 
 /-- The witness after an edge, whose values are set in the order the edge
 makes them: the runs it forms, its own values and its call's writes, then

@@ -119,7 +119,8 @@ def returnedWitness {C : Type} [Code C SourcePt] {σ : StateSetting} (code : C) 
   let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
   return (act, { w with own := (name, .owned v) :: w.own.filter (·.1 != name) })
 
-/-- What fails of STATE-1 along the run of a code's `main`, at the run's
+/-- What fails of STATE-1, and of the summaries of the headers passed
+(`Arrive.summariesHold`), along the run of a code's `main`, at the run's
 machines as `alter` gives them. -/
 def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
     (alter : Machine SourcePt → Machine SourcePt := id) : List String :=
@@ -133,7 +134,15 @@ def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
       let arrivals := stepArrivals k.prev next
       let results := arrivals.filterMap (returnedWitness code F.sym k)
       let wits := results ++ k.wits.filter fun w => (results.lookup w.1).isNone
-      factsFrom F k.records wits k.problems arrivals next
+      let after := factsFrom F k.records wits k.problems arrivals next
+      let unheld : List FactsProblem := arrivals.filterMap fun sa => do
+        let [x] := F.sym.arrive (← wits.lookup sa.frame.act).last sa.frame.point | none
+        let a := arrivalRead σ F.hist F.referent (some after.records) sa.strand sa.frame next
+        let v := witnessValuation F.src a sa.frame.act sa.frame.point (← after.wits.lookup sa.frame.act)
+        guard !(x.summariesHold (stateAt F.sym F.derives) a v)
+        return { point := sa.frame.point, strand := sa.strand, arrived := true,
+                 text := "a header's summary does not hold" }
+      { after with problems := after.problems ++ unheld }
     ended ++ last.problems.map fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
 
 /-- What fails of STATE-1 along the run of `main` under a symbolic code, at

@@ -107,8 +107,8 @@ edge makes with the root that holds it, but for what its call wrote
 (`writes`) and the runs it forms (`formed`), whose contents the state's own
 operands give. These include object handles, starting calls' results at their
 joins, atomic statements' states, header versions and counted binders. A
-header's summaries are named by the header and its next input (`passes`),
-whose own references give their values. `reads`
+header's summaries are named by the header, its entering input and the input
+the edge brings (`passes`), whose own references give their values. `reads`
 covers local invariants up to the header and the header's own batch. `afterHeader` covers
 the local invariants that follow it. -/
 structure Arrive (σ : StateSetting) where
@@ -124,9 +124,10 @@ structure Arrive (σ : StateSetting) where
   the reference value the callee writes through, whose paths give the roots
   written. -/
   writes : List (String × String) := []
-  /-- The header the edge passes, with the state its edge brings there: the
-  point it is computed from and the acts that follow. -/
-  passes : Option (HeaderInfo × (SPt × List (Act σ))) := none
+  /-- The header the edge passes, with the state that enters its loop and the
+  one this edge brings there: for each the point it is computed from and the
+  acts that follow. -/
+  passes : Option (HeaderInfo × (SPt × List (Act σ)) × (SPt × List (Act σ))) := none
   /-- The references to runs the edge forms [REF-4]. -/
   formed : List (RunFormed σ) := []
   /-- The point after the edge's call, before anything else the edge passes.
@@ -140,13 +141,13 @@ the state at the end of the incoming edge, before the header's own values
 change, and the local invariants after the header. A counted loop's
 invariants read its binder there as the incoming edge leaves it. -/
 def Arrive.withHeader {σ : StateSetting} (a : Arrive σ) (last : SPt × List (Act σ)) :
-    Option (HeaderInfo × List (ReadSite σ)) → Arrive σ
+    Option ((HeaderInfo × (SPt × List (Act σ))) × List (ReadSite σ)) → Arrive σ
   | none => a
-  | some (h, rest) =>
+  | some ((h, entering), rest) =>
     { a with
       owns := a.owns ++ h.owns
       headerStart := some a.owns.length
-      passes := some (h, last)
+      passes := some (h, entering, last)
       reads := a.reads ++ [{ input := last, clauses := h.stated }]
       afterHeader := rest }
 
@@ -443,8 +444,8 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     -- other edges that pass it are its next-header inputs.
     let entersOwn := fun (e : SymEdge σ) (q : SPos) => e.src.pos == q && e.src.phase == 0
     let loops := (chains.filterMap fun (_, _, _, hdr) => hdr.map (·.1)).eraseDups
-    let headerParts : List (List (SPt × Into σ SPt) × (SPt × List (SPt × List (Act σ))) × (SPos × HeaderInfo) ×
-        (SourcePt × List SourcePt) × (SPt × OpenHeader σ)) :=
+    let headerParts : List (List (SPt × Into σ SPt) × (SPt × List (SPt × List (Act σ))) ×
+        (SPos × HeaderInfo × (SPt × List (Act σ))) × (SourcePt × List SourcePt) × (SPt × OpenHeader σ)) :=
       loops.filterMap fun q =>
         match chains.find? (fun (e, _, _, hdr) => entersOwn e q && (hdr.map (·.1)) == some q) with
         | some (e, _, entering, some (_, rest)) => do
@@ -455,7 +456,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
           let nextChains := chains.filter fun (e', _, _, hdr') => (hdr'.map (·.1)) == some q && !entersOwn e' q
           some ((H, (.header entering.1 entering.2 h : Into σ SPt)) :: vs ++
               [(SPt.of e.dst, (.step last.1 last.2 : Into σ SPt))],
-            (H, nextChains.map fun (_, _, last', _) => last'), (q, h),
+            (H, nextChains.map fun (_, _, last', _) => last'), (q, h, entering),
             (e.dst, e.src :: nextChains.map fun (e', _, _, _) => e'.src), (H, o))
         | _ => none
     let headerPts := headerParts.flatMap (·.1)
@@ -483,8 +484,8 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     let joinOf := fun (e : SymEdge σ) =>
       (joined.filterMap (·.2.2)).findSome? fun (q, j, es) =>
         if q == e.dst then (es.findIdx? fun e' => e'.src == e.src && e'.k == e.k).map fun i => (j, i) else none
-    let headers : List (SPos × HeaderInfo × List (ReadSite σ)) :=
-      headerParts.map fun (pts, _, (q, h), _, _) => (q, h, localReads pts)
+    let headers : List (SPos × (HeaderInfo × (SPt × List (Act σ))) × List (ReadSite σ)) :=
+      headerParts.map fun (pts, _, (q, passed), _, _) => (q, passed, localReads pts)
     let arrives : List ((SourcePt × SourcePt) × Arrive σ) := chains.map fun (e, vs, last, hdr) =>
       let hr := hdr.bind fun (q, _) => headers.lookup q
       let a : Arrive σ :=

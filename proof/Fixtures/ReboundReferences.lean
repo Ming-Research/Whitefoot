@@ -201,7 +201,8 @@ private def altered (tree : Tree) (info : HeaderInfo → HeaderInfo)
       | i => i)
     nexts := c.nexts.map fun (q, inputs) => (q, inputs.map fun (p, acts) => (p, acts.map act))
     arrivals := c.arrivals.map fun (key, es) => (key, es.map fun e =>
-      { e with passes := e.passes.map fun (h, p, acts) => (info h, p, acts.map act) }) }
+      { e with passes := e.passes.map fun (h, (q, first), p, acts) =>
+        (info h, (q, first.map act), p, acts.map act) }) }
 
 /-- The run agrees with the settled headers and not with the altered ones. -/
 private def refused (text : String) (info : HeaderInfo → HeaderInfo) : Bool :=
@@ -219,8 +220,9 @@ private def thereAndBack := program pairDecl (lines ([pair, "let x = &p.left;"] 
 
 -- A root dropped from a summary.
 #guard refused roots (onSummaries (·.take 1))
--- A prefix one step too long. The saved reference still gives each write's
--- place, so the run agrees; the check of the headers' inputs reports it.
+-- A prefix one step too long: the run reports the reference outside it, and
+-- the check of the headers' inputs the location it leaves out.
+#guard refused fields (onSummaries (·.map fun l => { l with steps := [field "left"] }))
 #guard (treeOf fields).any fun tree =>
   let gaps := fun c => summaryGaps c fun q => (Kernel.statesOf c srcDerives).lookup q
   (gaps (altered tree id)).isEmpty &&
@@ -251,7 +253,7 @@ private def withPrevious (tree : Tree) : List String :=
   let H : SPt := { fn := "main", pos := [2], tag := "header" }
   runProblems tree { c with arrivals := c.arrivals.map fun (key, es) =>
     (key, if key.1.pos == [2] && key.1.phase == 0 then es
-      else es.map fun e => { e with passes := e.passes.map fun (h, _, _) => (h, H, []) }) }
+      else es.map fun e => { e with passes := e.passes.map fun (h, entering, _) => (h, entering, H, []) }) }
 
 -- The previous iteration's reference supplied. A loop that never takes its
 -- rebinding has the same header and keeps its reference, so there it is the

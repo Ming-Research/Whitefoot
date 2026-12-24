@@ -941,6 +941,9 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
           let w := match x.join with
             | some (j, i) => w.setTook j i
             | none => w
+          let cv := let (a, v) := w.atPoint c act dst store entry
+            if x.summariesHold state a v then cv
+            else cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: a header's summary does not hold"
           (cv, w, hop.target)
   let (cv, w) := coverAt c cv act dst target w store entry
   { cv with acts := (act, { w with last := dst }) :: cv.acts }

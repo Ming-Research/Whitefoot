@@ -4105,11 +4105,15 @@ where the written part is a known field: STATE-5 would change only the places
 that field may have below the prefix. The header then gives a value of its
 own to more places than STATE-5 names, never to fewer.
 
-`Arrive.passes` gives the header an edge passes and the state the edge brings
-there, a point with its acts. `Wit.after` computes the values of the header's
-summaries, choices and subscripts from that state by
-`HeaderInfo.withSummaries`, the definition the proofs use, before the header's
-own values change.
+`Arrive.passes` gives the header an edge passes, the state that enters its
+loop and the state the edge brings there, each a point with its acts.
+`Wit.after` computes the values of the header's summaries, choices and
+subscripts from the state the edge brings by `HeaderInfo.withSummaries`, the
+definition the proofs use, before the header's own values change. STATE-1's
+check takes a holder's reference from the store. Each comparison of a run
+therefore also decides `Arrive.summariesHold` at every header passed: the
+reference the edge's own state gives is the stored one, at a place the header
+describes.
 
 `Fixtures/ReboundReferences.lean` and the groups `formedAgain` and
 `reboundInLoop` of `Fixtures/PartEdgesTesting.lean` compare runs of such
