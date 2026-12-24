@@ -38,7 +38,7 @@ def Progress : Option Obj → Option Obj → Prop
     (x.live = false → y.live = false) ∧
     (y.live = false → x.live = false ∨ x.handles = 0)
 
-private theorem Progress.refl (x : Option Obj) : Progress x x := by
+theorem Progress.refl (x : Option Obj) : Progress x x := by
   cases x <;> simp [Progress]
   exact Or.inl
 
@@ -71,9 +71,9 @@ def Zero (m : Machine P) (o : ObjId) : Prop :=
 def Clean (m : Machine P) (p : Place) : Prop :=
   ∃ o b, m.obj? o = some b ∧ b.live = false ∧ b.handles = 0 ∧ p = ⟨b.kind.root o, []⟩
 
-private theorem Life.refl (m : Machine P) : Life m m := fun _ => .refl _
+theorem Life.refl (m : Machine P) : Life m m := fun _ => .refl _
 
-private theorem Life.zero (h : Life m n) (z : Zero m o) : Zero n o := by
+theorem Life.zero (h : Life m n) (z : Zero m o) : Zero n o := by
   obtain ⟨a, ha, za⟩ := z
   have g := h o
   rw [ha] at g
@@ -81,7 +81,7 @@ private theorem Life.zero (h : Life m n) (z : Zero m o) : Zero n o := by
   | none => rw [hb] at g; contradiction
   | some b => rw [hb] at g; exact ⟨b, hb, g.2.1 za⟩
 
-private theorem Life.dead (h : Life m n) (d : DeadZero m) (ho : n.obj? o = some b) (hb : b.live = false) :
+theorem Life.dead (h : Life m n) (d : DeadZero m) (ho : n.obj? o = some b) (hb : b.live = false) :
     b.handles = 0 ∧ ∃ a, m.obj? o = some a ∧ a.handles = 0 ∧ b.kind = a.kind := by
   have g := h o
   rw [ho] at g
@@ -92,7 +92,7 @@ private theorem Life.dead (h : Life m n) (d : DeadZero m) (ho : n.obj? o = some 
     have z := (g.2.2.2 hb).elim (d o a ha) id
     exact ⟨g.2.1 z, a, rfl, z, g.1⟩
 
-private theorem Life.clean (h : Life m n) {p : Place} (hp : Clean m p) : Clean n p := by
+theorem Life.clean (h : Life m n) {p : Place} (hp : Clean m p) : Clean n p := by
   obtain ⟨i, a, ha, da, za, rfl⟩ := hp
   have g := h i
   rw [ha] at g
@@ -149,7 +149,7 @@ def Owed (m : Machine P) (t : Strand P) : Pending → Prop
 /-- Every step strand `t` owes is one `Owed` admits. -/
 def Owes (m : Machine P) (t : Strand P) : Prop := ∀ q ∈ t.pending, Owed m t q
 
-private theorem Owed.life {t : Strand P} {q : Pending} (h : Owed m t q) (l : Life m n) : Owed n t q := by
+theorem Owed.life {t : Strand P} {q : Pending} (h : Owed m t q) (l : Life m n) : Owed n t q := by
   cases q with
   | release p w =>
     rcases h with clean | running

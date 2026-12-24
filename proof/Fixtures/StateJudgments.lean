@@ -1,0 +1,231 @@
+import Fixtures.DeclaredPlaces
+import Fixtures.FirstCaseCorners
+import Whitefoot.FirstCaseDivisionStuck
+import Whitefoot.StateJudgments
+
+/-!
+# A refused and an accepted program for each judgment of a state
+
+For each list `stateRejections` joins, a program whose one missing fact
+refuses exactly that obligation, and the same program with the fact, which
+nothing refuses. A program's lists are compared all seven at once, so a
+refusal that another judgment gives fails the check too. The derivation is
+the stand-in of `Whitefoot/IntervalTheory.lean`.
+
+The fragment's readers read no `type_invariant`, so a program's setting is
+given the invariants of its types beside its text. An object's state is an
+integer there, so the object programs give the integer type itself an
+invariant.
+-/
+
+namespace StateJudgmentsProbe
+
+open Kernel Fixture DeclaredPlaces
+
+/-! ## A program's refusals -/
+
+/-- How many refusals each judgment gives, in the order `stateRejections`
+joins them. -/
+structure Refusals where
+  row : Nat := 0
+  subscript : Nat := 0
+  range : Nat := 0
+  exit : Nat := 0
+  invariant : Nat := 0
+  typeInvariant : Nat := 0
+  entry : Nat := 0
+  deriving DecidableEq, Repr
+
+/-- A program, the invariants of its types, the handles its scope ends
+release and what its states refuse. -/
+structure Judged where
+  what : String
+  text : String
+  invariants : List (Whitefoot.Ty × String × Stated) := []
+  handles : List (String × String) := []
+  refused : Refusals := {}
+
+/-- The first case's parameters with the provisional resolution of the
+prelude's variants and of a propagation's outcome. -/
+def paramsFor (handles : List (String × String)) : RowParams :=
+  { FirstCaseCorners.releasing handles with
+    callee := fun src path =>
+      match firstCaseParams.callee src path with
+      | .unresolved _ => Fixture.callee src path
+      | c => c
+    outcome := Fixture.outcome }
+
+/-- What the states of a symbolic code refuse, by judgment. -/
+def refusalsOf {σ : StateSetting} (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
+    (derives : State σ → Obligation → Bool) : Refusals :=
+  { row := (rowRejections sp c derives).length
+    subscript := (subscriptRejections c derives).length
+    range := (rangeRejections c derives).length
+    exit := (exitRejections sp src c derives).length
+    invariant := (invariantRejections c derives).length
+    typeInvariant := (typeInvariantRejections c derives).length
+    entry := (entryRejections c derives).length }
+
+/-- What differs from what a program names, and each point from which its
+code does not go on. -/
+def Judged.problems (j : Judged) : List String :=
+  match treeOf j.text with
+  | none => [s!"{j.what}: the text derives no tree"]
+  | some tree =>
+    let src := readSource tree
+    let d := { typeDeclsOf tree with invariants := j.invariants }
+    let prm := paramsFor j.handles
+    let sp := sourceParams src (fnInfos tree src d) d
+    let c := Kernel.srcCode prm sp src
+    let states := statesOf c srcDerives
+    let got := refusalsOf sp src c srcDerives
+    (if got == j.refused then [] else [s!"{j.what}: {reprStr got} for {reprStr j.refused}"]) ++
+      (if (stateRejections sp src c srcDerives).isEmpty == (j.refused == {}) then []
+        else [s!"{j.what}: the joined list differs"]) ++
+      (incompleteFlow prm src c states).map (fun p => s!"{j.what}: {p.fn} at {p.pos}, phase {p.phase}: the code does not go on") ++
+      (missingCalls prm sp src c).map (fun _ => s!"{j.what}: a call is missing")
+
+/-! ## Functions with and without the fact -/
+
+/-- A program of a function with the signature `sig`, the contract clauses
+`clauses` and the body `body`. -/
+def fnProgram (sig : String) (clauses body : List String) (decls : String := "") : String :=
+  let head := if clauses.isEmpty then [s!"fn {sig} \{"]
+    else [s!"fn {sig} contract \{"] ++ clauses.map (s!"  {·};") ++ ["} {"]
+  program (decls ++ FirstCaseCorners.textOf (head ++ body.map ("  " ++ ·) ++ ["}", ""])) []
+
+/-- The program without the clauses `fact`, refused as `refused` says, and
+the one with them, which nothing refuses. -/
+def withAndWithout (what sig : String) (fact body : List String) (refused : Refusals) (always : List String := [])
+    (decls : String := "") (invariants : List (Whitefoot.Ty × String × Stated) := []) : List Judged :=
+  [{ what := what ++ " refused", text := fnProgram sig always body decls, invariants, refused },
+   { what := what ++ " accepted", text := fnProgram sig (fact ++ always) body decls, invariants }]
+
+def u64s : String := "pick(v: &Array<u64, 4>, i: u64) -> r: u64 reads(v)"
+
+/-- `p.left <= 3` of each `Pair`. -/
+def smallLeft : List (Whitefoot.Ty × String × Stated) :=
+  [(.named ["Pair"], "p", .rel (.cmp .le (.field (.name "p") "left") (.lit 64 false 3)))]
+
+def pairOnly : String := "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n"
+
+/-- A part, up to `hi`, of a run whose reference is bound again, which the
+code forms from the reference's value alone (`Act.slice`): the second run has
+two elements. The stand-in combines no bound of a name with the fact that a
+length is its endpoints' difference, so the endpoint is a literal. -/
+def resliced (hi : Nat) : String :=
+  fnProgram "part_of(v: &Array<u64, 4>) -> r: u64 reads(v)" []
+    ["let part = &v^[0_u64..1_u64];", "set part = &v^[1_u64..3_u64];", s!"let sub = &part^[0_u64..{hi}_u64];",
+     "return 0_u64;"]
+
+#guard (treeOf (resliced 2)).any fun tree =>
+  ((symOf tree).transfers srcDerives).any fun (_, _, acts) => acts.any fun
+    | .slice .. => true
+    | _ => false
+
+def functions : List Judged :=
+  withAndWithout "a division by a divisor that may be zero" "half(a: u64, b: u64) -> r: u64 pure"
+    ["requires b >= 1_u64"] ["return a / b;"] { row := 1 } ++
+  withAndWithout "a division a binding takes" "half(a: u64, b: u64) -> r: u64 pure"
+    ["requires b >= 1_u64"] ["let q = a / b;", "return q;"] { row := 1 } ++
+  withAndWithout "a subscript" u64s ["requires i <= 3_u64"] ["return v^[i];"] { subscript := 1 } ++
+  withAndWithout "an assignment's subscript" "place(v: &Array<u64, 4>, i: u64) -> r: unit writes(v)"
+    ["requires i <= 3_u64"] ["set v^[i] = 1_u64;", "return unit;"] { subscript := 1 } ++
+  withAndWithout "a run's upper endpoint" "part_of(v: &Array<u64, 4>, hi: u64) -> r: u64 reads(v)"
+    ["requires hi <= 4_u64"] ["let part = &v^[1_u64..hi];", "return 0_u64;"] { range := 1 }
+    (always := ["requires hi >= 1_u64"]) ++
+  withAndWithout "a run's endpoints' order" "part_of(v: &Array<u64, 4>, hi: u64) -> r: u64 reads(v)"
+    ["requires hi >= 1_u64"] ["let part = &v^[1_u64..hi];", "return 0_u64;"] { range := 1 }
+    (always := ["requires hi <= 4_u64"]) ++
+  [{ what := "a run past a run bound again", text := resliced 3, refused := { range := 1 } },
+   { what := "a run in a run bound again", text := resliced 2 }] ++
+  withAndWithout "a postcondition" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"] ["return a;"] { exit := 1 }
+    (always := ["ensures r <= 3_u64"]) ++
+  withAndWithout "an invariant statement" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"]
+    ["let k = a;", "invariant small: k <= 3_u64;", "return k;"] { invariant := 1 } ++
+  withAndWithout "a constructed value's invariant" "left_of(a: u64) -> r: u64 pure" ["requires a <= 3_u64"]
+    ["let p = Pair(left: a, right: 9_u64);", "let left = p.left;", "return left;"] { typeInvariant := 1 }
+    (decls := pairOnly) (invariants := smallLeft) ++
+  withAndWithout "a requirement's read" u64s ["requires i <= 3_u64"] ["return 0_u64;"] { entry := 1 }
+    (always := ["requires v^[i] <= 3_u64"]) ++
+  -- A requirement after the read does not define it [REL-4].
+  [{ what := "a requirement's read before its bound", refused := { entry := 1 },
+     text := fnProgram u64s ["requires v^[i] <= 3_u64", "requires i <= 3_u64"] ["return 0_u64;"] }]
+
+/-! ## The invariant of a shared object's state [SHARE-1, SHARE-2] -/
+
+/-- `x <= 4` of each `u32`. -/
+def smallState : List (Whitefoot.Ty × String × Stated) :=
+  [(.int .u32, "x", .rel (.cmp .le (.name "x") (.lit 32 false 4)))]
+
+/-- A program whose `main` makes an object of `made` and runs `body`. -/
+def objectProgram (what : String) (made : List String) (body : List String) (refused : Nat) : Judged :=
+  let before := made.dropLast
+  { what, invariants := smallState, handles := [("main", binderName "cell" [before.length])],
+    refused := { typeInvariant := refused },
+    text := FirstCaseCorners.textOf (["fn main() -> status: std::process::ExitStatus pure waits {"] ++
+      before.map ("  " ++ ·) ++ [s!"  let cell = shared_new::<u32>(value: {made.getLast?.getD ""});"] ++
+      body.map ("  " ++ ·) ++ ["  return std::process::exit_status(code: 0_u8);", "}"]) }
+
+def bumped : List String := ["let old = value^;", "set value^ = old +wrap 1_u32;"]
+
+def objects : List Judged := [
+  objectProgram "an object's state left above its bound" ["3_u32"]
+    (["atomic value = &cell {"] ++ bumped.map ("  " ++ ·) ++ ["}"]) 1,
+  objectProgram "an object's state left at a constant" ["3_u32"] ["atomic value = &cell {", "  set value^ = 2_u32;", "}"] 0,
+  objectProgram "an object's state repaired before the block ends" ["3_u32"]
+    (["atomic value = &cell {"] ++ (bumped ++ ["set value^ = 2_u32;"]).map ("  " ++ ·) ++ ["}"]) 0,
+  objectProgram "an object's state left by a break" ["3_u32"]
+    (["loop {", "  atomic value = &cell {"] ++ bumped.map ("    " ++ ·) ++ ["    break;", "  }", "}"]) 1,
+  objectProgram "an object made of a value above its bound" ["let sum = 3_u32 +wrap 3_u32;", "sum"] [] 1,
+  objectProgram "an object made of a constant" ["let sum = 3_u32;", "sum"] [] 0]
+
+/-! ## A guard that divides [SHARE-3]
+
+A guard is judged on the statement's one entry edge, from the state that
+knows nothing of the object's value, while an execution evaluates it each
+time the strand is chosen there. The table has no row of a truth value whose
+Domain is not always, so the guard of this program gives a `u8`: the source
+is refused at its typing too, and the row's own judgment is what is shown. -/
+
+def guardText (divisor : String) : String := FirstCaseCorners.textOf [
+  "fn main() -> status: std::process::ExitStatus pure waits {", "  let cell = shared_new::<u8>(value: 0_u8);",
+  s!"  atomic value = &cell when 6_u8 / {divisor} \{", "    set value^ = 1_u8;", "  }",
+  "  return std::process::exit_status(code: 0_u8);", "}"]
+
+def guards : List Judged :=
+  let handles := [("main", binderName "cell" [0])]
+  [{ what := "a guard that divides by the state", text := guardText "value^", handles, refused := { row := 1 } },
+   { what := "a guard that divides by a constant", text := guardText "2_u8", handles }]
+
+/-- Whether a run of a program stops at a division's Domain. -/
+def stopsAtDivision (j : Judged) : Bool :=
+  match FirstCaseCorners.runText j.text (paramsFor j.handles) with
+  | some (.stopped stops _) => stops.any (·.2 == .stuck divisionDomainFails)
+  | _ => false
+
+#eval FirstCaseCorners.expectNone "a guard's division" <|
+  FirstCaseCorners.problem (guards.map stopsAtDivision == [true, false]) "the runs stop otherwise"
+
+#eval FirstCaseCorners.expectNone "what a state refuses" ((functions ++ objects ++ guards).flatMap (·.problems))
+
+/-! ## What is not read is refused -/
+
+/-- The refusals of the accepted division when its row is not read, and when
+the point the row is applied from has no state. -/
+def unreadable : Option (List SiteFault × List SiteFault) := do
+  let tree ← treeOf (fnProgram "half(a: u64, b: u64) -> r: u64 pure" ["requires b >= 1_u64"] ["return a / b;"])
+  let src := readSource tree
+  let d := typeDeclsOf tree
+  let sp := sourceParams src (fnInfos tree src d) d
+  let c := Kernel.srcCode DeclaredPlaces.params sp src
+  let faults := fun (sp : SourceStateParams (sourceStateSettingOf d)) (c : SrcCode (sourceStateSettingOf d)) =>
+    (rowRejections sp c srcDerives).map (·.fault)
+  return (faults { sp with rowReading := fun _ _ _ => none } c,
+    faults sp { c with order := c.order.filter (·.fn != "half") })
+
+#guard match unreadable with
+  | some ([.unread _], [.noState]) => true
+  | _ => false
+
+end StateJudgmentsProbe

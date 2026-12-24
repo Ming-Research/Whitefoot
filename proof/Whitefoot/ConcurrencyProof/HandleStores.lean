@@ -473,7 +473,7 @@ theorem release {walk : Owned → List ObjId} {ps : List Pending}
   all_goals first
     | (cases ok; exact changed)
     | exact changed.trans (endHandles ok)
-    | exact (changed.trans (emit _ _ (by simp [EvKind.writes]))).trans (endHandles ok)
+    | exact (changed.trans (emits (Edit.still fun _ mem => by simp at mem) rfl rfl)).trans (endHandles ok)
 
 theorem life {x : ObjId} {r : Option Place} {ps : List Pending}
     (ok : endOfLife m y x r = .ok (n, ps)) : Went o F G m n := by
