@@ -254,7 +254,7 @@ private def runs : List Trial := [
     holds := elementsHold 5 1 9 1, underived := [([7], "o", 1)] },
   marking "run taken of a run whose reference is bound again" "" (["  let part = &v[0_u64..2_u64];", "  set part = &v[1_u64..3_u64];"] ++ resliced) 4,
   marking "run taken of a run taken of a rebound one" "" ["  let part = &v[0_u64..2_u64];", "  set part = &v[0_u64..3_u64];",
-    "  let rest = &part^[1_u64..3_u64][0_u64..1_u64];", "  set rest^[0_u64] = 9_u64;"] 4,
+    "  let rest = &part^[1_u64..3_u64];", "  let one = &rest^[0_u64..1_u64];", "  set one^[0_u64] = 9_u64;"] 5,
   marking "run formed beside a move of its endpoint's owner" takeDecl ["  let t = Token(number: 9_u64, mark: 4_u64);",
     "  let p = Purse(count: 2_u64, token: move t);", "  let x = take(part: &v[0_u64..p.count], item: move p.token);"] 3 [("x", [3], 4)]]
 

@@ -84,16 +84,22 @@ def releasing (names : List String) : RowParams :=
       (gone.filter fun b => names.contains (b.takeWhile (· != '@')).toString).map fun b =>
         (Place.binding act b, fun _ => []) }
 
-/-- The setting's code of a tree. `checkedTy` types an infix expression of a
-checked row, whose result is an enum the fixture's typing has no name for. -/
-def symOf (tree : Tree) (checkedTy : Option Whitefoot.Ty := none) (prm : RowParams := params) :
-    SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
+/-- What the setting's code of a tree is made from. `checkedTy` types an infix
+expression of a checked row, whose result is an enum the fixture's typing has
+no name for. -/
+private def stateParamsOf (tree : Tree) (checkedTy : Option Whitefoot.Ty) :
+    SourceStateParams (sourceStateSettingOf (typeDeclsOf tree)) :=
   let src := readSource tree
   let d := typeDeclsOf tree
   let sp := sourceParams src (fnInfos tree src d) d
-  Kernel.srcCode prm { sp with
+  { sp with
     exprTy := fun f pos e =>
-      if e.tokens.any (·.text == "+checked") then checkedTy else sp.exprTy f pos e } src
+      if e.tokens.any (·.text == "+checked") then checkedTy else sp.exprTy f pos e }
+
+/-- The setting's code of a tree. -/
+def symOf (tree : Tree) (checkedTy : Option Whitefoot.Ty := none) (prm : RowParams := params) :
+    SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
+  Kernel.srcCode prm (stateParamsOf tree checkedTy) (readSource tree)
 
 /-- The run's machines, from its start. -/
 def machines (code : SourceCode) : List (Machine SourcePt) :=
@@ -142,12 +148,13 @@ def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tr
 /-- What fails of a symbolic code beside its run: the first two of its
 transfers that are not formed (`SrcCode.premiseProblems`), which
 `StepStaysCovered` takes as a premise and the comparison of a run alone does
-not see, and each point a run may reach from which the code does not go on
+not see, each input a header's summary does not describe (`summaryGaps`), and
+each point a run may reach from which the code does not go on
 (`incompleteFlow`), the runs not taken among them. -/
 def codeProblems {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCode σ)
     (derives : State σ → Obligation → Bool) : List String :=
   let states := Kernel.statesOf c derives
-  (c.premiseProblems derives fun q => states.lookup q).1.take 2 ++
+  (c.premiseProblems derives fun q => states.lookup q).1.take 2 ++ summaryGaps c (fun q => states.lookup q) ++
     (incompleteFlow prm src c states).map fun p => s!"{p.fn} at {p.pos}, phase {p.phase}: the code does not go on"
 
 /-- The first two problems of a run, so that a report names every program. -/
@@ -159,7 +166,8 @@ def problems (what text : String) (checkedTy : Option Whitefoot.Ty := none) (prm
 /-- A program's `codeProblems`. -/
 def unfinished (what text : String) (prm : RowParams := params) : List String :=
   (treeOf text).toList.flatMap fun tree =>
-    (codeProblems prm (readSource tree) (symOf tree none prm) srcDerives).map (s!"{what}: " ++ ·)
+    (unsettled prm (stateParamsOf tree none) (readSource tree) ++ codeProblems prm (readSource tree) (symOf tree none prm) srcDerives).map
+      (s!"{what}: " ++ ·)
 
 /-! ## The runs -/
 

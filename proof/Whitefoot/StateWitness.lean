@@ -112,7 +112,7 @@ def RunFormed.held {σ : StateSetting} (x : RunFormed σ) (state : SPt → Optio
   let ⟨_, .val (.ref ts), _⟩ ← st.node? x.name | none
   let memo := evalAll σ v st
   let t ← ts.find? (RefTarget.selected v memo)
-  if let .interval _ lo hi (some parent) := t.capture then return ← sliceOf (contentIn memo) parent lo hi
+  if let .interval _ lo hi (some parent) := t.capture then return ← runPartOf (contentIn memo) parent lo hi
   let here := st.setRoot t.root t.ver
   let base ← if t.path.isEmpty then v.place t.root else placeAtPath σ here v t.root t.path
   let ty ← here.versionType t.root t.path

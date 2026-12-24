@@ -430,7 +430,7 @@ def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
 
 /-- The run of the elements from the offset `lo` up to `hi` of the run the
 reference value `parent` refers to [REF-4]. -/
-def sliceOf (get : String → Option Held) (parent lo hi : String) : Option Held := do
+def runPartOf (get : String → Option Held) (parent lo hi : String) : Option Held := do
   let some (.range b es ks) := get parent | none
   let some (.owned (.int _ _ l)) := get lo | none
   let some (.owned (.int _ _ h)) := get hi | none
@@ -509,7 +509,7 @@ reference has, with the length the extent gives. -/
 def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (name ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty) (extent : Term) : Bool :=
   let memo := evalAll σ v st
-  match σ.referent ty, sliceOf (contentIn memo) (st.canon ref) (st.canon lo) (st.canon hi) with
+  match σ.referent ty, runPartOf (contentIn memo) (st.canon ref) (st.canon lo) (st.canon hi) with
   | some target, some (.range b es ks) =>
     validReferenceSource st a memo ref true && captureTyped σ target (some mode) a.store b (.range b es ks) &&
       sameHeld (v.own name) (some (.range b es ks)) &&
@@ -895,11 +895,11 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
         selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
     if t.capture.isSaved then
       return !t.capture.isRun && known.any (·.covers q) && (src.versionPath (some p) (some parent) q).isSome
-    let source := t.capture.source ""
+    let .element source below := t.capture | return false
     let some sourceTy := (st.tyOf source).bind σ.referent | return false
     let some held := contentIn memo source | return false
-    return (pathTy σ sourceTy t.capture.below).any (σ.sameTy ty) &&
-      selectedPlace σ s (contentIndex memo) sourceTy held t.capture.below == some q &&
+    return (pathTy σ sourceTy below).any (σ.sameTy ty) &&
+      selectedPlace σ s (contentIndex memo) sourceTy held below == some q &&
       match held with
       | .range b es _ => runAt b es sourceTy && b != q
       | .ref p' _ => known.any (·.covers p') && (src.versionPath (some p) (some parent) p').isSome

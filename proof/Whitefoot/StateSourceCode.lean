@@ -625,14 +625,18 @@ def settle (c : FnCode σ) (s : Nat) : Option (List (SPt × HeaderInfo)) :=
 
 end FnCode
 
-/-- The symbolic code of one function with its headers settled. The number of
-tokens bounds the steps and roots the function writes. -/
+/-- The number of a function's tokens and parameters, which bounds the steps
+and roots it writes. -/
+def stepBound (f : SourceFn) : Nat :=
+  (f.body.map (·.tokens.length)).sum + f.params.length + f.refParams.length + 1
+
+/-- The symbolic code of one function with its headers settled. -/
 def settledFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
     FnCode σ :=
   let c := buildFn prm sp src f
   if c.headers.all (·.2.holders.isEmpty) then c
   else
-    match c.settle ((f.body.map (·.tokens.length)).sum + f.params.length + f.refParams.length + 1) with
+    match c.settle (stepBound f) with
     | some hs => buildFn prm sp src f hs
     | none => c
 

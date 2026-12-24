@@ -4086,46 +4086,47 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
         simpa [hp, hr, hv, hty, hb, hpl, hsv] using ha
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha'
       obtain ⟨⟨h1, h2⟩, h3⟩ := ha'
-      exact Or.inr (Or.inl ⟨rfl, h1, parent, hpar, knownAt_of hmemo h2, fun r => h3⟩)
+      exact Or.inr (Or.inl ⟨hsv, h1, parent, hpar, knownAt_of hmemo h2, fun r => h3⟩)
     | false =>
-      cases hrun : contentIn (evalAll σ v t) (tg.capture.source "") with
-      | none => simp [hp, hr, hv, hty, hb, hpl, hsv, hrun] at ha
-      | some g =>
-      cases hrt : (t.tyOf (tg.capture.source "")).bind σ.referent with
-      | none => simp [hp, hr, hv, hty, hb, hpl, hsv, hrun, hrt] at ha
-      | some srcTy =>
-      have ha' : ((pathTy σ srcTy tg.capture.below).any (σ.sameTy target) &&
-          selectedPlace σ S (contentIndex (evalAll σ v t)) srcTy g tg.capture.below == some q &&
-          (match (generalizing := false) g with
-            | .range b es _ => (decide es.Nodup && (σ.element srcTy).isSome &&
-                (if tg.path.isEmpty then some p
-                  else selectedPlace σ S (contentIndex (evalAll σ v t)) baseTy parent tg.path).any
-                    (tg.capture.leadsTo · b) &&
-                (proj.isSome || (ownedAt S b).isSome) &&
-                es.all fun q => b.covers q && (tg.path.isEmpty || proj.isNone) &&
-                  ((⟨tg.root, t.canon "", proj⟩ : RangeSource).relative (some p) (some parent) q).isSome) && b != q
-            | .ref q' _ => (if tg.path.isEmpty then some p
-                  else selectedPlace σ S (contentIndex (evalAll σ v t)) baseTy parent tg.path).any (·.covers q') &&
-                ((⟨tg.root, t.canon "", proj⟩ : RangeSource).versionPath (some p) (some parent) q').isSome
-            | _ => false)) = true := by
-        cases g <;> simpa [hp, hr, hv, hty, hb, hpl, hsv, hrun, hrt] using ha
-      rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at ha'
-      obtain ⟨⟨h1, h2⟩, h3⟩ := ha'
-      have hdisj : (∃ b es ks, g = .range b es ks ∧ RunAt memo S proj p baseTy srcTy tg b es ∧ b ≠ q) ∨
-          ∃ q' ks, g = .ref q' ks ∧ PlaceBelow memo S proj p baseTy tg q' := by
-        cases g with
-        | owned _ => cases h3
-        | ref q' ks =>
-          obtain ⟨h4, h5⟩ := Bool.and_eq_true_iff.1 h3
-          exact Or.inr ⟨q', ks, rfl, parent, hpar, knownAt_of hmemo h4, fun r => h5⟩
-        | range b es ks =>
-          obtain ⟨h4, h5⟩ := Bool.and_eq_true_iff.1 h3
-          exact Or.inl ⟨b, es, ks, rfl, runAt_of hmemo hpar h4, bne_iff_ne.1 h5⟩
       cases hc : tg.capture with
       | plain => exact absurd hc hpl
       | saved _ => rw [hc] at hsv; cases hsv
       | element par below =>
-        rw [hc] at hrun hrt h1 h2 htaken
+        cases hrt : (t.tyOf par).bind σ.referent with
+        | none => simp [hp, hr, hv, hty, hb, hc, hrt, Capture.isSaved] at ha
+        | some srcTy =>
+        cases hrun : contentIn (evalAll σ v t) par with
+        | none => simp [hp, hr, hv, hty, hb, hc, hrun, hrt, Capture.isSaved] at ha
+        | some g =>
+        have ha' : ((pathTy σ srcTy below).any (σ.sameTy target) &&
+            selectedPlace σ S (contentIndex (evalAll σ v t)) srcTy g below == some q &&
+            (match (generalizing := false) g with
+              | .range b es _ => (decide es.Nodup && (σ.element srcTy).isSome &&
+                  (if tg.path.isEmpty then some p
+                    else selectedPlace σ S (contentIndex (evalAll σ v t)) baseTy parent tg.path).any
+                      ((Capture.element par below).leadsTo · b) &&
+                  (proj.isSome || (ownedAt S b).isSome) &&
+                  es.all fun q => b.covers q && (tg.path.isEmpty || proj.isNone) &&
+                    ((⟨tg.root, t.canon "", proj⟩ : RangeSource).relative (some p) (some parent) q).isSome) && b != q
+              | .ref q' _ => (if tg.path.isEmpty then some p
+                    else selectedPlace σ S (contentIndex (evalAll σ v t)) baseTy parent tg.path).any (·.covers q') &&
+                  ((⟨tg.root, t.canon "", proj⟩ : RangeSource).versionPath (some p) (some parent) q').isSome
+              | _ => false)) = true := by
+          cases g <;> simpa [hp, hr, hv, hty, hb, hc, hrun, hrt, Capture.isSaved] using ha
+        rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at ha'
+        obtain ⟨⟨h1, h2⟩, h3⟩ := ha'
+        have hdisj : (∃ b es ks, g = .range b es ks ∧ RunAt memo S proj p baseTy srcTy tg b es ∧ b ≠ q) ∨
+            ∃ q' ks, g = .ref q' ks ∧ PlaceBelow memo S proj p baseTy tg q' := by
+          cases g with
+          | owned _ => cases h3
+          | ref q' ks =>
+            obtain ⟨h4, h5⟩ := Bool.and_eq_true_iff.1 h3
+            exact Or.inr ⟨q', ks, rfl, parent, hpar, knownAt_of hmemo h4, fun r => h5⟩
+          | range b es ks =>
+            obtain ⟨h4, h5⟩ := Bool.and_eq_true_iff.1 h3
+            rw [← hc] at h4
+            exact Or.inl ⟨b, es, ks, rfl, runAt_of hmemo hpar h4, bne_iff_ne.1 h5⟩
+        rw [hc] at htaken
         have hself := htaken par (List.mem_append_right _ List.mem_cons_self)
         have hbelow : ∀ y ∈ SPath.subscripts below,
             contentIndex (evalAll σ v t) y = contentIndex memo y := fun y hy => by
@@ -4135,11 +4136,10 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
           (selectedPlace_congr hbelow).symm.trans h2, hdisj⟩)
         · rw [← hself.2]
           exact hrt
-        · have h1' : (pathTy σ srcTy below).any (σ.sameTy target) = true := h1
-          cases hpt : pathTy σ srcTy below with
-          | none => rw [hpt] at h1'; cases h1'
-          | some ty' => rw [hpt] at h1'; exact ⟨ty', rfl, h1'⟩
-      | _ => simp [hc] at ha
+        · cases hpt : pathTy σ srcTy below with
+          | none => rw [hpt] at h1; cases h1
+          | some ty' => rw [hpt] at h1; exact ⟨ty', rfl, h1⟩
+      | _ => simp [hp, hr, hv, hty, hb, hc, Capture.isSaved] at ha
   | range b es =>
     have ha' : (tg.capture.isRun && (decide es.Nodup && (σ.element target).isSome &&
         (if tg.path.isEmpty then some p

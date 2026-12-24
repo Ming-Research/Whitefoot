@@ -565,7 +565,8 @@ structure Case (σ : StateSetting) where
   /-- The reads before each function's first point. -/
   entryReads : List (String × Except String (ReadBatch σ))
   /-- What fails of the premises `StepStaysCovered` takes of the symbolic
-  code and its states, and the number of points decided. -/
+  code and its states, with each input a header's summary does not describe,
+  and the number of points decided. -/
   premises : Unit → List String × Nat
 
 /-- A case from the symbolic code of its source: each point's state by the
@@ -587,7 +588,9 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
          afterHeader := prepareReads states (i + 2 * k + 1) x.afterHeader } : MonitorEdge σ)
     (i + 2 * xs.length, m.insert (s, d) { cands, target := targets[SPt.of d]? })) (start, {})
   { code, fns, rels, count, referent, history, targets, hops, entryReads,
-    premises := fun _ => sym.premiseProblems derives fun q => states[q]? }
+    premises := fun _ =>
+      let (ps, points) := sym.premiseProblems derives fun q => states[q]?
+      (ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points) }
 
 /-- Prepare a case's relations and states from its derivation tree, with the
 struct and enum types it declares where it is given them. -/
@@ -596,8 +599,11 @@ def Case.of (tree : Tree) (d : Fixture.TypeDecls := {}) : Case (Fixture.sourceSt
   let fns := Fixture.fnInfos tree src d
   let written := fns.flatMap Fixture.fnRelations
   let owed := written.zipIdx.map fun (w, i) => prepare i w
-  Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns d) Fixture.srcDerives referentBinding ()
+  let c := Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns d) Fixture.srcDerives referentBinding ()
     fns (fns.map fun f => (f.fn.name, owed.filter (·.written.fn.fn.name == f.fn.name))) owed.length
+  { c with premises := fun _ =>
+      let (ps, points) := c.premises ()
+      (ps ++ Fixture.unsettled Fixture.params (Fixture.sourceParams src fns d) src, points) }
 
 /-- A point of a watched program, with what the walk to it passed. -/
 abbrev WPt := SourcePt × List Passed
