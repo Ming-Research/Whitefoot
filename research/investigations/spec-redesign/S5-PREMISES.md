@@ -37,9 +37,12 @@ condition of acceptance.
 | `realizes`, `apartGround`, that a covering pair of entries was compared | EFF-5's judgment at the caller | #1877 up to its limit, #1891 beyond it |
 | `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
 | `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
-| `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
-| the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
-| `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
+| `realizes`, `CreationsWalkTheirType`, `CapturesKept` | the rows of a creation and a formation | #1225 |
+| the objects atomic statements hold live, and a statement begins where its strand names no state (`MachineFacts.statementsLive` and `.outsideState` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks`, `starts`, `waits` and `contents` | those fields |
+| `waits` | `WaitsFormed` of the declarations that a function waits: the judgments of WAIT-1 and SHARE-2, read on the bodies the reader gives. That a body with an atomic statement declares `waits` is in the active specification; the draft's sentence is #1954's | #762 |
+| `contents`, `beginType` | that a handle names an object created at its type, kept along the run | #1952, with #1225 for the handles in an operation's result |
+| `contents`, `guardFit` and `openFit` | that the state of an object no strand holds fits its creation type, and the row's end | #1953 |
+| `realizes`, `LawfulCells` | `actualCells_lawful` (proved) for L3's type property table; that the reader's cells are that table's is left | #762 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1877 |
 | `constants` | L3's folded constants | #762 |
 | `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
