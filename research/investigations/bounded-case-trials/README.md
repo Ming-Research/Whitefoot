@@ -253,6 +253,34 @@ differences among them mean anything.
 Under the draft's rules as the ledger judges them, the two `pos` ceiling cases
 take 1.2 s and 3.6 s (run 51355352654).
 
+Two shapes were counted by themselves, on main at 13a4dfc17 and on this work's
+branch with main 2a1f9754b merged in.
+
+A plain read through one n-level two-way reference, one judgment that stays
+open (O5890's second example, run 51518077835). Both sides grow as the
+problem does, about twice for each level:
+
+| Levels | Main: calls, literals, ms | Built |
+| --- | --- | --- |
+| 8 | 24, 20079, 12.5 | 6, 3170, 4.5 |
+| 9 | 24, 39611, 24.3 | 6, 6254, 8.4 |
+| 10 | 24, 78599, 50.1 | 6, 12410, 16.7 |
+
+The problems of Snowghost's three loops with a separation certificate, with the
+facts at both accesses (O5927, run 51516996743, Snowghost at the commit
+`.github/measure-programs.pin` names). Each loop is judged twice, as the
+permission's recording does, and every problem is proved on both sides:
+
+| Loop in | Problems | Main: calls, literals | Built |
+| --- | --- | --- | --- |
+| `inherit_level` | 52 | 3012, 722518 | 1008, 113818 |
+| `inherit_pseudos` | 52 | 52, 6772 | 52, 6772 |
+| `cascade_level` | 4 | 148, 15608 | 102, 3252 |
+| all | 108 | 3212, 744898 | 1162, 123842 |
+
+O5927 read 5068 calls and 1168178 literals for its 108 problems, on an earlier
+main and another commit of Snowghost.
+
 What each came from:
 
 - **Carried invariants (O5890's neighbour, 434 GB at 1024).** Two causes. Each
