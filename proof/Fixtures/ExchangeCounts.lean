@@ -37,7 +37,7 @@ def endsOwed (n : Machine Pt) (o : ObjId) : Nat :=
     | _ => false
 
 /-- A step from `n`, an object in use there, how many of its handles the step
-ends, and another count of them. -/
+ends, and another count of them that is not zero. -/
 structure Recount where
   source : StepSource
   after : Machine Pt
@@ -49,12 +49,11 @@ structure Recount where
 than it has. -/
 def recounts (c : Script) (u : Env) (n : Machine Pt) : List Recount :=
   (stepsFrom c u n).flatMap fun (s, k) => (n.objects.filter fun (_, ob) => ob.live && ob.handles != 0).flatMap
-    fun (o, ob) => (List.range (ob.handles + 3)).map fun h =>
-      ⟨s, k, o, (stepEvents n k).countP (·.kind == .handleEnd o), h⟩
+    fun (o, ob) => (List.range (ob.handles + 2)).map fun h =>
+      ⟨s, k, o, (stepEvents n k).countP (·.kind == .handleEnd o), h + 1⟩
 
-/-- With the count `r` gives, the step is taken where the count is not zero
-and covers the ends, and is then the same but for the count and the end of
-life owed. With fewer handles than it ends, it is not taken. -/
+/-- With the count `r` gives, the step is taken exactly where the count covers
+the ends, and is then the same but for the count and the end of life owed. -/
 def sameStepAt (c : Script) (u : Env) (n : Machine Pt) (r : Recount) : Bool :=
   let o := r.object
   match stepAt c u (withHandles n o r.count) r.source with
@@ -62,11 +61,13 @@ def sameStepAt (c : Script) (u : Env) (n : Machine Pt) (r : Recount) : Bool :=
     r.ends ≤ r.count && handlesOf k o + handlesOf n o == handlesOf r.after o + r.count &&
       endsOwed k o == (if handlesOf k o == 0 then 1 else 0) &&
       alikeB ((withHandles k o (handlesOf r.after o)).withoutEnds (· == o)) (r.after.withoutEnds (· == o))
-  | none => r.count == 0 || r.count < r.ends
+  | none => r.count < r.ends
 
 /-- The machines cleaned from the states of `c` that have not ended. -/
 def cleanedStates (c : Script) (env : Env) : List (Machine Pt) := (liveStates c env).flatMap cleanedOf
 
+/-- `sameStepAt` for every step and count at the machines cleaned from the
+states of `c`. -/
 def countsIgnored (c : Script) (env : Env := takeAll) : Bool :=
   let ns := cleanedStates c env
   !ns.isEmpty && ns.all fun n => (recounts c env.unordered n).all (sameStepAt c env.unordered n)
@@ -101,13 +102,16 @@ def unowed (n : Machine Pt) (s : StrandId) (i : Nat) : Machine Pt :=
   | some st => n.setStrand { st with pending := st.pending.eraseIdx i }
   | none => n
 
+/-- Whether an owed step ends the life of a frozen or one-word object. -/
+def endsUnshared (n : Machine Pt) : Pending → Bool
+  | .endOfLife o _ => n.unshared o
+  | _ => false
+
 /-- The ends of life of frozen and one-word objects the strands owe, each with
 its strand and its place in the queue. -/
 def owedEnds (n : Machine Pt) : List (StrandId × Nat × Pending) :=
-  n.strands.flatMap fun st => (List.range st.pending.length).filterMap fun i =>
-    match st.pending[i]? with
-    | some (.endOfLife o r) => if n.unshared o then some (st.id, i, .endOfLife o r) else none
-    | _ => none
+  n.strands.flatMap fun st => (st.pending.zipIdx.filter fun (p, _) => endsUnshared n p).map fun (p, i) =>
+    (st.id, i, p)
 
 /-- The `Cleanable` machines that owe one end of life elsewhere: in any queue,
 at any place of it. -/
