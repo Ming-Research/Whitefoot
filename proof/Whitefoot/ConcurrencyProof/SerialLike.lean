@@ -223,7 +223,7 @@ theorem bind (act : ActId) (args : List (String × Held)) :
   · obtain ⟨name, rfl⟩ := mine
     rw [MemberEdits.bindArgs_exists_self, MemberEdits.bindArgs_exists_self]
   · have other : ∀ name, x ≠ .binding act name := fun name e => mine ⟨name, e⟩
-    rw [ReplayEdits.bindArgs_exists_other _ _ _ other, ReplayEdits.bindArgs_exists_other _ _ _ other]
+    rw [bindArgs_exists_other _ _ _ other, bindArgs_exists_other _ _ _ other]
     exact h.live x z
 
 theorem drop (act : ActId) : Like Z K G L S (m.dropActivation act) (n.dropActivation act) := by
