@@ -833,7 +833,7 @@ theorem endMany (s : StrandId) : ∀ (os : List ObjId) (n : Machine P), n.record
     have countOther : ∀ x, x ≠ o → (o :: os).count x = os.count x := by
       intro x e
       have e' : ¬ o = x := fun h => e h.symm
-      simp [List.count_cons, e']
+      simp [e']
     have boundM : ∀ x, os.count x ≤ m.outstanding x := by
       intro x
       unfold Machine.outstanding
@@ -1013,7 +1013,16 @@ theorem split_cons (m : Machine P) (owed : Option (ObjId × Bool)) (e : Event) (
       | some owed' => ((m.splitCleanup owed' es).1, e.kind :: (m.splitCleanup owed' es).2)
       | none => (e :: (m.splitCleanup none es).1, (m.splitCleanup none es).2) := by
   rw [Machine.splitCleanup]
-  rfl
+  generalize e.kind = k
+  rcases owed with _ | ⟨o, _ | _⟩ <;> cases k <;> rfl
+
+/-- A strand's record has no part in how events are read. -/
+theorem split_set (m : Machine P) (st : Strand P) : ∀ (es : List Event) (owed : Option (ObjId × Bool)),
+    (m.setStrand st).splitCleanup owed es = m.splitCleanup owed es
+  | [], owed => by simp [Machine.splitCleanup]
+  | e :: es, owed => by
+    rw [split_cons, split_cons, show nextOf (m.setStrand st) owed e.kind = nextOf m owed e.kind from rfl]
+    cases nextOf m owed e.kind <;> simp only [split_set m st es]
 
 theorem next_life {m : Machine P} {o : ObjId} (un : m.unshared o = true) (owed : Option (ObjId × Bool)) (b : Bool) :
     nextOf m owed (.endOfLife o b) = some (some (o, false)) := by
@@ -1160,7 +1169,8 @@ theorem split_release {m : Machine P} {o : ObjId} {p : Place} {walk : Owned → 
     have next : nextOf m (some (o, false)) (.access { kind := .consume, place := p }) = some (some (o, true)) := by
       simp [nextOf, clean]
     rw [next]
-    simp [split_ends s g _ tail, event]
+    dsimp only
+    rw [split_ends s g _ tail] <;> rfl
   rw [List.append_assoc, split, split]
   show (_ ++ (m.splitCleanup σ (e :: (releaseEvents p walk h).map (event s g))).1,
     _ ++ (m.splitCleanup σ (e :: (releaseEvents p walk h).map (event s g))).2) = _
@@ -1566,13 +1576,18 @@ theorem moved_release {n : Machine P} (g : n.Cleanable) {st : Strand P} {o : Obj
     intro y
     rw [(same_find fun q hq => cleanEnd y q hq).2]
     exact gone.owes y
+  have run : ∀ rest, ∃ e, pendingStep n { st with pending := rest } (.release ⟨ob.kind.root o, []⟩ walk) =
+      .next (n₀.setStrand { st with pending := pend ++ rest }) e := by
+    intro rest
+    simp only [pendingStep, made]
+    exact ⟨_, rfl⟩
   refine ⟨pend, n₀, {
     shape := by rw [hn]
     acts := by rw [store]; exact acts
     ids := by rw [hn]; exact gone.ids
     trace := ?_
     nonempty := by simp [releaseEvents]
-    run := fun rest => ⟨_, by simp only [pendingStep, made]⟩
+    run := run
     others := fun y => ?_
     step := View.step_release at'
     root := fun r => ?_
@@ -1781,8 +1796,8 @@ theorem Moved.old (h : Moved n st o x ks pend n₀ w) (g : n.Cleanable) (s : Str
   obtain ⟨ob, found, dead⟩ := g.lives e (List.mem_filter.mp he).1 y b kind
   exact h.dead found dead
 
-theorem Moved.strands (h : Moved n st o x ks pend n₀ w) : n₀.strands = n.strands :=
-  congrArg Machine.strands h.shape
+theorem Moved.strands (h : Moved n st o x ks pend n₀ w) : n₀.strands = n.strands := by
+  rw [h.shape]
 
 end Kept
 
@@ -1819,7 +1834,8 @@ theorem cleanFirst_runs {n n₀ : Machine P} {st : Strand P} {before after pend 
   dsimp only
   rw [run]
   dsimp only
-  rw [FrameStep.strand?_setStrand_self n₀ rfl look]
+  have got := FrameStep.strand?_setStrand_self n₀ (st := { st with pending := pend ++ after }) rfl look
+  rw [got]
   exact congrArg some (setStrand_twice n₀ rfl)
 
 /-- What one step of a cleanup gives: the first owed cleanup step of `st`, of
@@ -1945,12 +1961,18 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
     rw [events_new h.trace, ite_eq_right ne, List.append_nil, h.old g]
   have own : ∀ s, (n₀.setStrand new).ownEvents s = n.ownEvents s := by
     intro s
-    show (n₀.splitCleanup none (strandEvents n₀.trace s)).1 = (n.splitCleanup none (strandEvents n.trace s)).1
+    show ((n₀.setStrand new).splitCleanup none (strandEvents n₀.trace s)).1 =
+      (n.splitCleanup none (strandEvents n.trace s)).1
+    rw [split_set]
     by_cases e : s = st.id
     · rw [e, here]
     · rw [elsewhere s e]
   have counts : ∀ k, (n₀.setStrand new).cleanupEvents.count k = n.cleanupEvents.count k + ks.count k := by
     intro k
+    have same : (n₀.setStrand new).cleanupEvents = n₀.cleanupEvents := by
+      unfold Machine.cleanupEvents
+      simp only [split_set] <;> rfl
+    rw [same]
     exact cleanup_count (n := n) (n' := n₀) h.nonempty h.trace (congrArg Prod.snd here)
       (fun s ne => congrArg Prod.snd (elsewhere s ne)) k
   have viewed : view (n₀.setStrand new) = w := by
@@ -1958,7 +1980,7 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
     · refine Eq.trans ?_ (h.walk y)
       show n₀.walk? y = n.walk? y
       unfold Machine.walk?
-      rw [show n₀.walks = n.walks from congrArg Machine.walks h.shape]
+      rw [show n₀.walks = n.walks from by rw [h.shape]]
     · show (if n₀.unshared y = true then _ else none) = w.owed y
       by_cases un₀ : n₀.unshared y = true
       · exact (classes y un₀).1
@@ -1999,7 +2021,7 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
     · show a ∈ n.store.acts ↔ a ∈ n₀.store.acts
       rw [h.acts]
     · show r ∈ n.endedBindings ↔ r ∈ n₀.endedBindings
-      rw [show n₀.endedBindings = n.endedBindings from congrArg Machine.endedBindings rest]
+      rw [show n₀.endedBindings = n.endedBindings from by rw [rest]]
     · rw [looked]
       cases found : n.strand? s with
       | none => rfl
@@ -2009,25 +2031,28 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
         by_cases e : s = st.id
         · subst e
           obtain rfl := Option.some.inj (look.symm.trans found)
-          rw [ite_eq_left rfl, hnew]
-          unfold Machine.ownRecord
-          have queues : a.pending.filter (fun q => !n.cleanupEntry q) =
-              (before ++ (pend ++ after)).filter fun q => !(n₀.setStrand new).cleanupEntry q := by
-            rw [f.queue, List.filter_append, List.filter_append, List.filter_append, List.filter_cons,
+          rw [ite_eq_left rfl]
+          have queues : st.pending.filter (fun q => !n.cleanupEntry q) =
+              new.pending.filter fun q => !(n₀.setStrand new).cleanupEntry q := by
+            rw [newQueue, f.queue, List.filter_append, List.filter_append, List.filter_append, List.filter_cons,
               filter_none (f := (n₀.setStrand new).cleanupEntry) (L := pend) fun q hq => h.entries q hq,
               filter_as (f := n.cleanupEntry) (L := before) fun q hq => entry q (queueOwed q (.inl hq)),
               filter_as (f := n.cleanupEntry) (L := after) fun q hq => entry q (queueOwed q (.inr hq))]
             simp [f.entry]
-          simp only [queues, ← hnew]
+          show ({ st with steps := 0, pending := st.pending.filter fun q => !n.cleanupEntry q } : Strand P) =
+            { new with steps := 0, pending := new.pending.filter fun q => !(n₀.setStrand new).cleanupEntry q }
+          rw [queues]
+          generalize new.pending.filter (fun q => !(n₀.setStrand new).cleanupEntry q) = rest'
+          rw [hnew] <;> rfl
         · rw [ite_eq_right e]
           unfold Machine.ownRecord
           rw [filter_as (f := n.cleanupEntry) (f' := (n₀.setStrand new).cleanupEntry) (L := a.pending) fun q hq =>
             entry q (mem_owedAll.mpr ⟨a, ha, hq⟩)]
     · show n.counts y = n₀.counts y
       unfold Machine.counts
-      rw [show n₀.origins = n.origins from congrArg Machine.origins rest]
+      rw [show n₀.origins = n.origins from by rw [rest]]
     · show y ∈ n.members ↔ y ∈ n₀.members
-      rw [show n₀.members = n.members from congrArg Machine.members rest]
+      rw [show n₀.members = n.members from by rw [rest]]
     · exact (congrArg Machine.record rest).symm
     · exact (congrArg Machine.ended rest).symm
     · exact (congrArg Machine.shared rest).symm
@@ -2052,8 +2077,10 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
             rw [hnew]
             simp
           · simp [newId, e]
-        · exact congrArg Machine.ended h.shape
-        · exact congrArg Machine.endedByHost h.shape
+        · show n₀.ended = n.ended
+          rw [h.shape]
+        · show n₀.endedByHost = n.endedByHost
+          rw [h.shape]
       rw [same] at moved
       have store : (n₀.setStrand new).store = n₀.store := rfl
       rw [store] at moved
@@ -2305,7 +2332,10 @@ theorem drainFor_drains : ∀ (fuel : Nat) (n : Machine P), n.Cleanable →
       exact ⟨.refl n, ⟨[], .nil _⟩, .refl n, g, clear⟩
     | some st =>
       have mem : st ∈ n.strands := List.mem_of_find?_eq_some found
-      obtain ⟨before, x, after, f⟩ := first_of mem (List.find?_some found)
+      have any : st.pending.any n.cleanupEntry = true := by
+        have h := List.find?_some found
+        exact h
+      obtain ⟨before, x, after, f⟩ := first_of mem any
       obtain ⟨o, pend, n₁, done⟩ := cleaned g f
       have look : n.strand? st.id = some st := strand?_of_nodup g.distinct.strands mem
       have at₁ : n.cleanAt st.id = some n₁ := by
@@ -2318,7 +2348,7 @@ theorem drainFor_drains : ∀ (fuel : Nat) (n : Machine P), n.Cleanable →
         exact done.first
       obtain ⟨light, lighter, _⟩ := (goodView g).lighter done.view
       have fewer := View.total_lt light lighter (owed_listed g done.view)
-      rw [← done.ids] at fewer
+      rw [← done.ids] at fewer bound
       have front : st.pending.find? n.cleanupEntry = some x := by
         rw [f.queue, List.find?_append, (none_find f.plain).1, List.find?_cons, f.entry]
         rfl
@@ -2423,7 +2453,7 @@ theorem drainFor_drains : ∀ (fuel : Nat) (n : Machine P), n.Cleanable →
             exact done₂.first
           obtain ⟨light₂, lighter₂, _⟩ := (goodView done.good).lighter done₂.view
           have fewer₂ := View.total_lt light₂ lighter₂ (owed_listed done.good done₂.view)
-          rw [← done₂.ids] at fewer₂
+          rw [← done₂.ids] at fewer₂ fewer bound
           cases fuel with
           | zero => omega
           | succ fuel =>
@@ -2477,7 +2507,7 @@ theorem cleans_congr {m n : Machine P} (h : ∀ o, m.obj? o = n.obj? o) : m.clea
   cases x <;> simp only [Machine.cleans, roots]
 
 /-- Machines that differ in who owes each cleanup have one view. -/
-theorem view_of {m n : Machine P} (gm : m.Cleanable) (gn : n.Cleanable) (h : m.SameButOwners n) :
+theorem view_of {m n : Machine P} (gn : n.Cleanable) (h : m.SameButOwners n) :
     view m = view n := by
   have un : m.unshared = n.unshared := funext fun o => by simp only [Machine.unshared, h.objects]
   refine View.same h.store h.objects h.walks (fun o => ?_) h.cleanups
@@ -2515,7 +2545,9 @@ theorem owners_of_alike {m n : Machine P} (gm : m.Cleanable) (gn : n.Cleanable) 
     have there := same st.id
     rw [strand?_of_nodup ga.distinct.strands hst, Option.map_some] at there
     obtain ⟨st', look, eq⟩ := Option.map_eq_some_iff.mp there.symm
-    have queue : st'.pending = st.pending := congrArg Strand.pending eq
+    have queue : st'.pending = st.pending := by
+      have h := congrArg Strand.pending eq
+      exact h
     exact mem_owedAll.mpr ⟨st', List.mem_of_find?_eq_some look, by rw [queue]; exact mem⟩
   refine { acts := h.acts, bindingEnds := h.bindingEnds, strands := fun s => ?_, counts := h.counts,
            members := h.members, record := h.record, ended := h.ended, shared := h.shared, hostDone := h.hostDone,
@@ -2544,7 +2576,7 @@ theorem Machine.SameButOwners.drained {m n : Machine P} (h : m.SameButOwners n) 
   have dn := drain_drains gn
   obtain ⟨_, pm⟩ := dm.steps
   obtain ⟨_, pn⟩ := dn.steps
-  rw [view_of gm gn h] at pm
+  rw [view_of gn h] at pm
   have final := (Confluence.finalsAgree View.commuting (goodView gn) pm pn (clear_done dm.clear)
     (clear_done dn.clear)).1
   exact alike_of ((dm.same.symm.trans h.toSameBesideCleanup).trans dn.same) final dm.clear dn.clear
@@ -2604,7 +2636,7 @@ theorem machinesSettle (P : Type) : MachinesSettle P := by
             have there := entry q (by rw [f.queue]; exact List.mem_append_left _ List.mem_cons_self)
             simp [Machine.cleansNext, looked, f.queue, there, plain]
         · rw [ite_eq_right e] at looked
-          refine ⟨?_, by rw [looked, Option.map_some, Option.map_some]⟩
+          refine ⟨?_, by rw [looked, Option.map_some]⟩
           unfold Machine.cleansNext at idle ⊢
           rw [found] at idle
           rw [looked]
