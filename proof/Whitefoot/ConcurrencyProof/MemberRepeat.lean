@@ -670,9 +670,9 @@ theorem repeats (defined : TakenMemberStepsDefined) (late : Late x) :
   refine ⟨commit n' e', by simp only [stepAt, stepBy, raw', turn, ↓reduceIte], fun e he a kind => ?_⟩
   obtain ⟨_, es, trace, each⟩ := f (FrameStep.inv_reaches A.reach (FrameStep.inv_start c)).record
   obtain ⟨_, es', trace', each'⟩ := f' (FrameStep.inv_reaches A.reach₂ (FrameStep.inv_start c)).record
-  rw [eq, ObjectPlaces.newEvents (v := commit n₁ e₁) trace] at he
+  rw [eq, ObjectPlaces.newEvents (n := commit n₁ e₁) trace] at he
   obtain ⟨d, hd, dk⟩ := (each' a).mpr (sub a ((each a).mp ⟨e, he, kind⟩))
-  exact ⟨d, by rw [ObjectPlaces.newEvents (v := commit n' e') trace']; exact hd, dk⟩
+  exact ⟨d, by rw [ObjectPlaces.newEvents (n := commit n' e') trace']; exact hd, dk⟩
 
 /-- An owed step or a join of `s` and the step of `t` overlap only where both
 read. -/

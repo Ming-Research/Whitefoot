@@ -650,7 +650,7 @@ theorem interfaceGroupsQuiet : InterfaceGroupsQuiet := by
       gb.kind = gd.kind ∧ (constBinders [gb]).length = (constBinders [gd]).length ∧
       (gb.kind = "interface" →
         groupScope (NameScope.of pr l3 p m m.interfaceFile dI) gb = groupScope (NameScope.of pr l3 p m f d) gd) :=
-    fun hb => position_aligned once recB recD cleanB cleanD pair.declaredFunc pair.func shB shD pair.headers hb
+    fun hb => position_aligned once recB recD cleanB cleanD shB shD pair.headers hb
   have lens : dI.header.generics.length = d.header.generics.length := generics_length pair.headers
   have agree : ∀ (k : Nat) (gb gd : Generic), dI.header.generics[k]? = some gb → d.header.generics[k]? = some gd →
       (constBinders [gb]).length = (constBinders [gd]).length := by
