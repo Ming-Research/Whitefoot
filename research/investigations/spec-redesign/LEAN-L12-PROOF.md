@@ -2594,9 +2594,9 @@ before the row's control is applied, while `MemberSite.Contributions` compares
 the two runs only after a whole step. `MemberRunsExtend` has to take as a
 premise that what the copies hold after the step can be put into the cells.
 
-No proof in the table takes an open statement as a premise. The lemmas of `MemberReplay*` were not
-generalized for this: they need completed children, a starter that is a member,
-and isolated runs.
+No proof in the table takes an open statement as a premise. The lemmas of
+`MemberReplay*` were not generalized for this: they need completed children, a
+starter that is a member, and isolated runs.
 
 Each part keeps what no other uses: #1862 a member's last return, where the
 next member takes over; #1864 the new site; #1866 the host's termination;
