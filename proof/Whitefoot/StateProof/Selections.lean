@@ -1667,6 +1667,19 @@ theorem follows_nil {idx : String → Option Int} {o : ObservationPath} (h : Fol
   cases h
   rfl
 
+theorem projection_formal {s : State σ} {root c : String} (h : s.projectionOf root = some c) :
+    ∃ d, s.formal? root = some d ∧ d.mode.isSome = true ∧ c = d.capture := by
+  cases hf : s.formal? root with
+  | none =>
+    unfold State.projectionOf at h
+    rw [hf] at h
+    cases h
+  | some d =>
+    rw [projection_of_formal hf] at h
+    split at h
+    · next hm => exact ⟨d, rfl, hm, (Option.some.inj h).symm⟩
+    · cases h
+
 /-- What a run of a place's elements is in a store: the array its path selects
 and its elements in it, no element twice. A run of a projected root is one of
 the elements that root's own reference captured. -/
@@ -2320,19 +2333,6 @@ theorem inRange_projection (hl : StateLaws σ) {ty : σ.Ty} (h : (σ.element ty)
   unfold inTypeRange
   rw [h1, h2]
 
-theorem projection_formal {s : State σ} {root c : String} (h : s.projectionOf root = some c) :
-    ∃ d, s.formal? root = some d ∧ d.mode.isSome = true ∧ c = d.capture := by
-  cases hf : s.formal? root with
-  | none =>
-    unfold State.projectionOf at h
-    rw [hf] at h
-    cases h
-  | some d =>
-    rw [projection_of_formal hf] at h
-    split at h
-    · next hm => exact ⟨d, rfl, hm, (Option.some.inj h).symm⟩
-    · cases h
-
 /-- What the lemmas on a leg ask: the store the read asks for, the version the
 leg reads and the place the reference names in the store. `P` is what a caller
 shows of a formal's own whole selection, which a version may hold in part. -/
@@ -2407,7 +2407,7 @@ theorem LegSource.projected {t s : State σ} {v : SValuation} {entry S : Store} 
   cases h with
   | owned _ => exact hsrc.elim
   | ref _ =>
-    rcases hsrc with ⟨h, _⟩ | ⟨_, _, _, _, _, _, h, _⟩ <;> (rw [h] at hcap; cases hcap)
+    rcases hsrc with ⟨h, _⟩ | ⟨_, _, _, _, _, _, h, _⟩ <;> (rw [h] at hcap; exact absurd hcap Bool.false_ne_true)
   | range b es =>
     have hW : W = projectRange S es := (Option.some.inj hcont).symm
     obtain ⟨V, hV, hq⟩ := run_held hw hs.version hs.type (h0.kept.formal? _).symm hread
@@ -4041,7 +4041,7 @@ theorem kind_of_source {memo : List (String × Option Held)} {tyOf : String → 
   | owned _ => cases hs
   | ref q =>
     refine ⟨fun hc => ?_, ?_⟩
-    · rcases hs with ⟨h, _⟩ | ⟨_, _, _, _, _, _, h, _⟩ <;> (rw [h] at hc; cases hc)
+    · rcases hs with ⟨h, _⟩ | ⟨_, _, _, _, _, _, h, _⟩ <;> (rw [h] at hc; exact absurd hc Bool.false_ne_true)
     · rintro ⟨_, _, _, he⟩
       cases he
   | range b es ks => exact ⟨fun _ => ⟨b, es, ks, rfl⟩, fun _ => hs.1⟩
