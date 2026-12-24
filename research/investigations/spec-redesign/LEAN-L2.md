@@ -217,8 +217,11 @@ and compares what `RelRead` gives with L7's tree written by hand.
 | `atom` move | the in-place update probe, `let kept = move code;` |
 | `borrow_expr`, `psuffix` referent | the borrow probe |
 | `psuffix` field, `psuffix` payload | part L4, the path step of a field |
+| `psuffix` field that names a measure | `Fixtures/MissingStepsTesting.lean`, by `RowParams.measure`: an array's length, a run's, and words a struct stores |
 | `psuffix` subscript | the array probe, `a[2_u64]` |
 | `psuffix` subscript with a range tail | `Fixtures/PartEdges.lean`, runs formed from an array and from another run |
+| `psuffix` subscript of a range step | `Fixtures/MissingStepsTesting.lean`, `v[lo..hi][i]` read, written and borrowed |
+| `expr_stmt`, `return_stmt` result list that makes a handle | `Fixtures/UnboundHandlesTesting.lean` |
 | `call` of a function | the propagation probe |
 | `call` of an operation row | the in-place update and array probes |
 | `truth_apply` | the in-place update probe, `band(negated, small)` |
