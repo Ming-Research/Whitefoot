@@ -21,7 +21,9 @@
 //!
 //! A copy holds no fact that the walk of the whole function in order does not,
 //! so where that walk found the facts not contradictory no walk of a member
-//! asks again, however many layers are around it.
+//! asks again, however many layers are around it. A function where few
+//! statements are inside several members is not walked for that first: each
+//! walk of a member then asks itself.
 //!
 //! An obligation of a member that cannot be judged is not proved, so its
 //! layer has no permission.
@@ -129,7 +131,7 @@ pub(super) struct Alone<'a, 'f> {
     pub(super) body: &'f Body,
     pub(super) tree: &'a Tree<'f>,
     /// Where the walk of the whole function in order found the facts
-    /// contradictory, once a state is asked for.
+    /// contradictory, where it was walked for that.
     pub(super) contradicted: &'a OnceCell<Rc<Contradicted>>,
 }
 
@@ -141,14 +143,9 @@ impl<'f> Alone<'_, 'f> {
     /// A state no walk went over.
     pub(super) fn fresh(&self) -> Result<Start<'f>, StateFailure> {
         let mut state = self.unwalked()?;
-        let known = match self.contradicted.get() {
-            Some(known) => Rc::clone(known),
-            None => {
-                let found = self.in_order()?;
-                Rc::clone(self.contradicted.get_or_init(|| Rc::new(found)))
-            }
-        };
-        state.contradictory_only_in(known);
+        if let Some(known) = self.contradicted.get() {
+            state.contradictory_only_in(Rc::clone(known));
+        }
         Ok(Start { state, unformed: Vec::new() })
     }
 
@@ -159,7 +156,7 @@ impl<'f> Alone<'_, 'f> {
 
     /// Walks the whole function in order, for where its facts are
     /// contradictory.
-    fn in_order(&self) -> Result<Contradicted, StateFailure> {
+    pub(super) fn in_order(&self) -> Result<Contradicted, StateFailure> {
         let mut state = self.unwalked()?;
         let context = self.context_of(sources::Alone::default());
         if let Some(extent) = self.tree.whole(&state) {
@@ -267,7 +264,7 @@ impl<'f> Alone<'_, 'f> {
         walked: Walked<'_, 'f>,
         over: Option<&[IrRegionId]>,
         pauses: &[Pause],
-        at: &mut dyn FnMut(&State<'f>, &[Unsupported], usize) -> Result<(), StateFailure>,
+        at: At<'_, 'f>,
     ) -> Result<(), StateFailure> {
         let mut state = copied(&walked.start.state);
         for cut in walked.cuts {
@@ -584,30 +581,6 @@ fn go_over<'f>(
     Ok(())
 }
 
-/// The work of the walks of members judged alone, which the growth tests read.
-#[cfg(test)]
-pub(crate) mod counted {
-    use std::cell::Cell;
-
-    thread_local! {
-        static WORK: Cell<[usize; 2]> = const { Cell::new([0; 2]) };
-    }
-
-    /// Counts `instructions` more walked and `values` more copied.
-    pub(super) fn add(instructions: usize, values: usize) {
-        WORK.with(|work| {
-            let [walked, copied] = work.get();
-            work.set([walked + instructions, copied + values]);
-        });
-    }
-
-    /// The instructions walked and the values copied since they were last
-    /// taken.
-    pub(crate) fn take() -> [usize; 2] {
-        WORK.with(Cell::take)
-    }
-}
-
 /// What a record's obligation is, for the permission report.
 const fn record_name(kind: RecordKind) -> &'static str {
     match kind {
@@ -638,5 +611,29 @@ const fn draft_name(kind: DraftKind) -> &'static str {
         DraftKind::RangeEndpoints => record_name(RecordKind::RangeEndpoints),
         DraftKind::RangeHeaderInvariant => record_name(RecordKind::HeaderInvariant),
         DraftKind::RangePostcondition | DraftKind::MovedPostcondition => record_name(RecordKind::Postcondition),
+    }
+}
+
+/// The work of the walks of members judged alone, which the growth tests read.
+#[cfg(test)]
+pub(crate) mod counted {
+    use std::cell::Cell;
+
+    thread_local! {
+        static WORK: Cell<[usize; 2]> = const { Cell::new([0; 2]) };
+    }
+
+    /// Counts `instructions` more walked and `values` more copied.
+    pub(super) fn add(instructions: usize, values: usize) {
+        WORK.with(|work| {
+            let [walked, copied] = work.get();
+            work.set([walked + instructions, copied + values]);
+        });
+    }
+
+    /// The instructions walked and the values copied since they were last
+    /// taken.
+    pub(crate) fn take() -> [usize; 2] {
+        WORK.with(Cell::take)
     }
 }

@@ -155,6 +155,12 @@ impl<'a, 'f> Layers<'a, 'f> {
     pub(super) fn judge(mut self, summaries: &mut Summaries<'_, '_>, permissions: &mut Permissions) {
         self.items
             .sort_by_key(|item| (item.region().0, matches!(item.kind, Kind::Loop(..))));
+        // A walk that fails here fails again below, where it is reported.
+        if self.deep()
+            && let Ok(found) = self.alone.in_order()
+        {
+            self.alone.contradicted.get_or_init(|| Rc::new(found));
+        }
         if let Err(failure) = self.certified() {
             for (region, id) in self.alone.tree.counted_loops() {
                 if self.certificate(id) {
@@ -200,6 +206,24 @@ impl<'a, 'f> Layers<'a, 'f> {
             }
         }
         permissions.runs.sort_by(|left, right| left[0].components().cmp(right[0].components()));
+    }
+
+    /// Whether the members to be judged alone hold the function's instructions
+    /// more than twice over, one inside another: then asking once, in a walk of
+    /// the whole function in order, where the facts are contradictory costs
+    /// less than asking in the walk of each.
+    fn deep(&self) -> bool {
+        let tree = self.alone.tree;
+        let inside = self
+            .items
+            .iter()
+            .filter(|item| item.open)
+            .map(|item| match item.kind {
+                Kind::Pair(_, member) | Kind::Loop(member, _) => tree.statement(member).len(),
+            })
+            .sum::<usize>();
+        let whole = self.alone.body.form.blocks.iter().map(|block| block.instructions.len()).sum::<usize>();
+        inside > 2 * whole
     }
 
     /// Whether the loop `id` carries a separation certificate.

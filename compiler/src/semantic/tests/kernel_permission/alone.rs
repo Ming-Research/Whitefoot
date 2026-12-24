@@ -501,7 +501,8 @@ fn work(source: &str) -> ([usize; 4], Vec<FunctionRecord>) {
     with_semantics(format!("{source}{MAIN}").as_bytes(), |outcome| {
         assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{outcome:?}\n{source}");
     });
-    (counted::take(), theory::counted::take());
+    counted::take();
+    theory::counted::take();
     let functions = concrete_of(recording.finish());
     let ([walked, copied], theory) = (counted::take(), theory::counted::take());
     ([walked, copied, theory.calls, theory.literals], functions)
@@ -572,7 +573,9 @@ fn nested_pairs_work_grows_at_most_five_fold_when_the_nesting_doubles() {
             closed(depth),
         )
     };
-    grows_at_most_five_fold("nested pairs", [2, 4, 8], sized, |depth| [2 * depth - 1, depth, 0]);
+    // Two deep, the few values the function begins with are most of those
+    // copied.
+    grows_at_most_five_fold("nested pairs", [4, 8, 16], sized, |depth| [2 * depth - 1, depth, 0]);
 }
 
 /// [PAR-1, PAR-2] loops one inside the other, each with a header invariant.

@@ -116,35 +116,6 @@ impl TheoryWork {
     }
 }
 
-/// The calls of the theory on this thread, whichever judgment made them.
-#[cfg(test)]
-pub(crate) mod counted {
-    use std::cell::Cell;
-
-    use super::TheoryWork;
-
-    thread_local! {
-        static WORK: Cell<TheoryWork> = const { Cell::new(TheoryWork { calls: 0, literals: 0 }) };
-    }
-
-    pub(super) fn add(literals: usize) {
-        WORK.with(|work| {
-            let TheoryWork { calls, literals: before } = work.get();
-            work.set(TheoryWork { calls: calls + 1, literals: before + literals });
-        });
-    }
-
-    /// The work since it was last taken.
-    pub(crate) fn take() -> TheoryWork {
-        WORK.with(Cell::take)
-    }
-
-    /// Makes the work since it was last taken `work`.
-    pub(crate) fn put(work: TheoryWork) {
-        WORK.with(|counted| counted.set(work));
-    }
-}
-
 /// Solved equalities: each solved atom's value over the free atoms, with
 /// the splits it rests on.
 #[derive(Default)]
@@ -762,4 +733,33 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
 /// Whether the fraction `left` is below `right`, both denominators positive.
 fn fraction_below(left: &(Num, Num), right: &(Num, Num)) -> bool {
     left.0.times(&right.1) < right.0.times(&left.1)
+}
+
+/// The calls of the theory on this thread, whichever judgment made them.
+#[cfg(test)]
+pub(crate) mod counted {
+    use std::cell::Cell;
+
+    use super::TheoryWork;
+
+    thread_local! {
+        static WORK: Cell<TheoryWork> = const { Cell::new(TheoryWork { calls: 0, literals: 0 }) };
+    }
+
+    pub(super) fn add(literals: usize) {
+        WORK.with(|work| {
+            let TheoryWork { calls, literals: before } = work.get();
+            work.set(TheoryWork { calls: calls + 1, literals: before + literals });
+        });
+    }
+
+    /// The work since it was last taken.
+    pub(crate) fn take() -> TheoryWork {
+        WORK.with(Cell::take)
+    }
+
+    /// Makes the work since it was last taken `work`.
+    pub(crate) fn put(work: TheoryWork) {
+        WORK.with(|counted| counted.set(work));
+    }
 }
