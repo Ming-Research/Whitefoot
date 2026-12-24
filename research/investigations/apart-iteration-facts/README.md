@@ -97,9 +97,21 @@ lets a program overlap. The answers below are those of #1753's branch at
 | `RANGE_OBLIGATION`, `CONSTRUCTED` | loop permitted | no |
 | `CONSTRUCTED_AFTER` | the call and the construction permitted | no |
 
-It compares accesses and judges no obligation of a member, a certificate
-inside included. #480, which makes the new checker the deciding one, has to
-add that condition first. #1753's draft text states it.
+#1767 then had it judge what a counted loop's iteration owes with no fact of
+the iterations before, nested loops together (run 51426173734). Of
+`NESTED_CERTIFICATE` only the inner loop is permitted now, and the loops of
+`RANGE_OBLIGATION` and `CONSTRUCTED` are not.
+
+Adjacent statements are still compared by their accesses alone, in a state
+without the function's facts, so two kinds of permission are wrong until #480
+judges them in a state that has those facts and lacks what the statement before
+establishes:
+
+- `CONSTRUCTED_AFTER`: the later statement's own obligation is derived only from
+  what the earlier one ensures, and the pair is permitted.
+- An outer loop whose `apart` holds by what a call in the iteration ensures: the
+  loop is permitted, and so are that call and the statement after it (run
+  51302255196).
 
 ## Programs that lose a permission
 

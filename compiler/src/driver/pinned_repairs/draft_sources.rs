@@ -1401,6 +1401,96 @@ pub(super) fn over_ceiling() -> &'static RepairPair {
     })
 }
 
+/// Nine struct declarations, the last of 512 integers, as many as a join
+/// bounds of one value [STATE-4].
+fn many() -> String {
+    let mut text = "struct Manya {\n  left: u64;\n  right: u64;\n}\n\n".to_owned();
+    for (below, level) in ('a'..='h').zip('b'..='i') {
+        text.push_str(&format!("struct Many{level} {{\n  left: Many{below};\n  right: Many{below};\n}}\n\n"));
+    }
+    text
+}
+
+/// A program whose `Wide` is a struct of 512 integers and `last`, declared in
+/// the order `fields` gives, and whose `scaled` is `function` after its name.
+fn wide_value(fields: &str, function: &str) -> String {
+    format!("{}struct Wide {{\n{fields}}}\n\nfn scaled({function}}}\n{MAIN}", many())
+}
+
+/// An integer after the first 512 of a joined value has no bound [STATE-4], so
+/// the product of one that is at most 7 in each input is open. The repair
+/// names it and says why; bound to a binding of its own before the branches
+/// join, its product is accepted. The inputs are elements of two arrays, since
+/// the active checker, which decides the guard's redundancy, bounds the
+/// product of a value built or written in the branches.
+pub(super) fn past_the_bounded_parts() -> &'static RepairPair {
+    static PAIR: OnceLock<RepairPair> = OnceLock::new();
+    PAIR.get_or_init(|| {
+        let leak = |joined: &str, body: &str| -> &'static [u8] {
+            let function = format!(
+                "flag: Bool, left: &Array<Wide, 2>, right: &Array<Wide, 2>, index: u64) -> result: u64 reads(left), reads(right) contract {{\n  requires index < 2_u64;\n}} {{\n  if left^[index].last > 7_u64 {{\n    return 0_u64;\n  }}\n  if right^[index].last > 7_u64 {{\n    return 0_u64;\n  }}\n  let {joined} = if flag {{\n    give left^[index]{field};\n  }} else {{\n    give right^[index]{field};\n  }}\n{body}",
+                field = if joined == "last" { ".last" } else { "" },
+            );
+            Box::leak(wide_value("  many: Manyi;\n  last: u64;\n", &function).into_boxed_str()).as_bytes()
+        };
+        RepairPair {
+            name: "draft-source-past-the-bounded-parts.wf",
+            rejected: leak("value", "  let product = value.last * 1000_u64;\n  return product;\n"),
+            rule: "OP-17",
+            sentences: &[
+                "]: UnprovedObligation\n",
+                "\n  obligation: value.last *defined 1000_u64\n",
+                "\n  disposition: Unproved\n",
+                "\n  mechanical_fix: guard `value.last * 1000_u64` with `if value.last *defined 1000_u64 { ... }`, so that it is reached only where `value.last *defined 1000_u64` holds; or bind `value.last` on its own before the branches join, give that binding its value in each branch and use it in place of `value.last` in `value.last * 1000_u64`, since `value.last` comes after the first 512 integers and lengths of the value the branches join and the join gives it no bound\n",
+            ],
+            repaired: Box::leak(
+                vec![
+                    leak(
+                        "value",
+                        "  if value.last *defined 1000_u64 {\n    let product = value.last * 1000_u64;\n    return product;\n  }\n  return 0_u64;\n",
+                    ),
+                    leak("last", "  let product = last * 1000_u64;\n  return product;\n"),
+                ]
+                .into_boxed_slice(),
+            ),
+        }
+    })
+}
+
+/// [STATE-4, DIAG-1] the same goal on an integer among the first 512, whose
+/// bound is too wide for it, is refused with nothing said of the ones after
+/// them; and so is a binding given an integer after them once the branches
+/// joined, which the repair names.
+#[test]
+fn only_an_integer_past_the_bounded_parts_is_repaired_by_a_binding() {
+    let fix = |fields: &str, body: &str| {
+        let function = format!("flag: Bool, given: Wide) -> result: u64 pure {{\n  let value = given;\n{body}");
+        let source = wide_value(fields, &function);
+        let failure = check_under(
+            &[SourceInput::new("wide-value.wf", source.as_bytes())],
+            CompilerLimits::default(),
+            RuleSet::Draft,
+        )
+        .expect_err("the product may overflow");
+        assert_eq!(failure.rule_id(), Some("OP-17"), "{failure}");
+        failure.to_string()
+    };
+    let set = |greatest: &str| {
+        format!("  if flag {{\n    set value.last = 3_u64;\n  }} else {{\n    set value.last = {greatest};\n  }}\n")
+    };
+    let within = fix(
+        "  last: u64;\n  many: Manyi;\n",
+        &format!("{}  let product = value.last * 1000_u64;\n  return product;\n", set("10000000000000000000_u64")),
+    );
+    assert!(within.contains("guard `value.last * 1000_u64`"), "{within}");
+    assert!(!within.contains("on its own before the branches join"), "{within}");
+    let bound = fix(
+        "  many: Manyi;\n  last: u64;\n",
+        &format!("{}  let taken = value.last;\n  let product = taken * 1000_u64;\n  return product;\n", set("7_u64")),
+    );
+    assert!(bound.contains("` on its own before the branches join"), "{bound}");
+}
+
 /// Guarding a goal the state refutes is no repair [DIAG-1]: where the guard's
 /// entering state is contradictory, the goal inside it is proved only
 /// because of that, and under the draft's rules the new checker, which
@@ -1444,7 +1534,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn the_new_checker_decides_each_repaired_source() {
     let mut wrong = Vec::new();
-    for pair in DRAFT_SOURCES {
+    for pair in DRAFT_SOURCES.iter().chain([past_the_bounded_parts()]) {
         let check = |source: &[u8]| {
             decisions(|| {
                 check_under(&[SourceInput::new(pair.name, source)], CompilerLimits::default(), RuleSet::Draft)

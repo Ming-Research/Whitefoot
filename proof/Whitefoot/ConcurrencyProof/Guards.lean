@@ -148,7 +148,7 @@ theorem touch {o : ObjId} {ob v : Obj} (look : m.obj? o = some ob) (keep : v.cla
   by_cases e : w = o
   · subst e
     cases look.symm.trans look'
-    exact ⟨v, by rw [ChildWalk.obj?_setObj_self, look]; rfl, .inl keep⟩
+    exact ⟨v, by rw [HeldLive.obj?_setObj_self, look]; rfl, .inl keep⟩
   · exact ⟨ob', by rw [FrameStep.obj?_setObj_other m v e]; exact look', .inl rfl⟩
 
 theorem write {p : Place} {v : Held} (ok : lifecycleWrite m y hs p v = .ok n) : Log q m n := by
@@ -469,7 +469,7 @@ theorem noted : ∀ (accs : List Access) (m : Machine P), (m.noteClaims accs).tr
         | true =>
           have e : m.noteClaims [x] = m.setObj w { ob with claims := ob.claims + 1 } := by
             simp [Machine.noteClaims, hc, root, look]
-          exact ⟨_, by rw [e, ChildWalk.obj?_setObj_self, look]; rfl, .inr ⟨rfl, root⟩⟩
+          exact ⟨_, by rw [e, HeldLive.obj?_setObj_self, look]; rfl, .inr ⟨rfl, root⟩⟩
     obtain ⟨ob₁, look₁, one⟩ := first
     obtain ⟨ob₂, look₂, rest⟩ := count w ob₁ look₁
     refine ⟨ob₂, look₂, ?_⟩
