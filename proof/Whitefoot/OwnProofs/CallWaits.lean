@@ -2018,6 +2018,7 @@ private theorem PlacedAt.of_word {tc : TypeCells Ty} {rt : Root → Option Ty} {
   exact Or.inr ⟨_, rfl, there, fit, wordTyped_of_storage lt (EntriesTyped.typed_of_address addr ⟨_, value⟩)
     (fun c root => const ⟨c, root⟩) plain (by simp [el])⟩
 
+omit [DecidableEq Ty] in
 /-- The parents of a place that exists hold values. -/
 private theorem slotsReady_parent {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {z : Place} {i : Nat}
     (there : s.placeExists (z.below [i]) = true) : SlotsReady tc s rt z := by
@@ -2409,7 +2410,7 @@ private theorem CheckedCall.argumentKeysLive
       exact apart consumed (consumed_place callee member) (by simp [resolve, wholeOf]) left
         (by rw [take.binding]; exact List.mem_singleton_self _)
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 private theorem passes_of_callee {prog : OwnProgram Ty} {cb : Body Ty} (callee : e.callee = some (fa, ws))
     (body : prog[fa]? = some cb) : PassesArgs prog e cb (callActuals e) (callOffset e) := by
   cases e with

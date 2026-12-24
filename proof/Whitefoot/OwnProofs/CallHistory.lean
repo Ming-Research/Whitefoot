@@ -627,7 +627,7 @@ private theorem keysLive (hk : KeysBelow n u) {r : Root} (below : RootBelow n r)
 include ha hr ht in
 private theorem bindingWords (tc : TypeCells Ty) (t : Ty) (x : String) :
     bindingWord tc v rt' act t x = bindingWord tc u rt act t x := by
-  refine bindingWord_congr (h.binding ha) fun p ks hw => ?_
+  refine bindingWord_congr (h.binding ha x) fun p ks hw => ?_
   have hs : SelectionBelow n (Held.ref p ks).sel? := hr _ (ov_root?_mem hw) ha
   exact ⟨ht p.root hs, h.get (q := ⟨p.root, []⟩) hs⟩
 
