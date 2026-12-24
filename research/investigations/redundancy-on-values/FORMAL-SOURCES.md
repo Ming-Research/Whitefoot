@@ -24,6 +24,21 @@ is judged at its template only [FN-2].
 Run 51555301729, commit 1fc9b0e73. "At a template" is a condition of a
 concrete instance, which the new checker judges once, at the template.
 
+Twenty-two conditions are in no column (run 51558932260, commit 768253bdc):
+
+- 20 in the module `data` of `mod1-pos-ordered-graph-and-entries`,
+  `mod4-pos-aliases`, `mod5-neg-missing-edge` and
+  `mod7-pos-spelling-and-define-sharing-may-differ`, for which the recording
+  holds no answer of the active checker. The new checker admits all 20. The
+  active one accepts three of the programs, so it admits their conditions too,
+  and it rejects the other at MOD-5. Why the recording has no answer was not
+  traced.
+- One in `rel4-pos-a-page-length-in-an-ensures`, which the active checker
+  refuses as unsupported before it judges the function. The new one admits it.
+- One in `share-pos-map-scan-within-long-keys`, which the new checker leaves
+  unanswered. By reading, it is `buffer != expected` over 65,536 elements, more
+  parts than the checker lists.
+
 One case is left out, `rel6-neg-instances-of-two-rounds-past-the-ceiling`. The
 new checker does not finish it within 3000 s
 ([checker-case-counts](../checker-case-counts/)).

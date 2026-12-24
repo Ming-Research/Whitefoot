@@ -280,7 +280,7 @@ fn deciding_facts_are_spelled_as_source() {
         ("  if y > 9_u64 {\n    set y = 1_u64;\n  }\n", vec!["x <= 7_u64", "x + 1_u64 == y"]),
         ("  if flag {\n    if flag {\n      set y = 1_u64;\n    }\n  }\n", vec!["flag"]),
         ("  if flag {\n    set y = 2_u64;\n  } else {\n    if flag {\n      set y = 1_u64;\n    }\n    set y = 3_u64;\n  }\n", vec!["bnot(flag)"]),
-        ("  match sign {\n    Neg() => {\n      let least = Neg();\n      if sign == least {\n        set y = 1_u64;\n      }\n    }\n    Zero() => {\n      set y = 2_u64;\n    }\n  }\n", vec!["sign == Neg()"]),
+        ("  match sign {\n    Neg() => {\n      let least = Sign::Neg();\n      if sign == least {\n        set y = 1_u64;\n      }\n    }\n    Zero() => {\n      set y = 2_u64;\n    }\n  }\n", vec!["sign == Neg()"]),
         ("  if x >= 0_u64 {\n    set y = 1_u64;\n  }\n", vec![]),
     ] {
         let found = probe(tests);
