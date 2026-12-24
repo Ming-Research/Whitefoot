@@ -1148,8 +1148,15 @@ BindingsOrdered L12 open
 HandlesOrdered L12 open
 FrozenWordsOrdered L12 open
 
+# #1949 ConcurrencyProof/HandleMoves.lean
+HandlesMove L12 open
+
+# #1950 ConcurrencyProof/HolderOrder.lean
+HoldersKeepOrder L12 open
+
 # #1932 ConcurrencyProof/StateOrder.lean
 StatesOrdered L12 open
+StatementUsesOrdered L12 open
 
 # #832 ConcurrencyProof/Exchange.lean
 StepsExchange L12 open
