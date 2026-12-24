@@ -38,11 +38,11 @@ def bothMain : Body T :=
 def bothTypes : Lowered :=
   { prog := [bothMain], ins := [(0, lit% (analyzeBody cells (noFacts 0) bothMain).pass.ins)] }
 
-/-- The root context's body. Nodes 8 to 11 are the branch of the `u64`
-object, nodes 12 to 15 the branch of the `Outer` object. Scopes end together
-and after the join, so that few interleavings differ. -/
+/-- The root context's body. Nodes 9 to 13 are the branch of the `u64`
+object, nodes 14 to 18 the branch of the `Outer` object. Each branch leaves
+every scope at once and returns, so that a path is short after the branch. -/
 def branchMain : Body T :=
-  { locals := [("h", "Shared<bool>", .own), ("g", "Shared<bool>", .own), ("p", "unit", .own),
+  { locals := [("h", "Shared<bool>", .own), ("g", "Shared<bool>", .own), ("p", "Shared<bool>", .own),
       ("c", "bool", .own), ("v", "bool", .ref), ("a", "Shared", .own), ("x", "u64", .ref),
       ("b", "Shared<Outer>", .own), ("y", "Outer", .ref)]
     nodes := [
@@ -52,28 +52,30 @@ def branchMain : Body T :=
       nd [.atomicBegin "v" (B "h") []] [4],
       nd [.init "c" (.leaf (bare (via "v")))] [5],
       nd [.atomicEnd "v"] [6],
-      nd [.joinOne "p"] [7],
-      nd [.branch (B "c")] [8, 12],
-      nd [.share "a" (.leaf (lit (u 0))) "u64"] [9],
-      nd [.atomicBegin "x" (B "a") []] [10],
-      nd [.atomicEnd "x"] [11],
-      nd [.scopeExit [["x"], ["a"]]] [16],
-      nd [.share "b" (.leaf (lit outerValue)) "Outer"] [13],
-      nd [.atomicBegin "y" (B "b") []] [14],
-      nd [.atomicEnd "y"] [15],
-      nd [.scopeExit [["y"], ["b"]]] [16],
-      nd [.scopeExit [["v"], ["h", "g", "p", "c"]]] [17],
+      nd [.scopeExit [["v"]]] [7],
+      nd [.joinOne "p"] [8],
+      nd [.branch (B "c")] [9, 14],
+      nd [.share "a" (.leaf (lit (u 0))) "u64"] [10],
+      nd [.atomicBegin "x" (B "a") []] [11],
+      nd [.atomicEnd "x"] [12],
+      nd [.scopeExit [["x"], ["a"], ["h", "g", "p", "c"]]] [13],
+      nd [retStatus 0] [],
+      nd [.share "b" (.leaf (lit outerValue)) "Outer"] [15],
+      nd [.atomicBegin "y" (B "b") []] [16],
+      nd [.atomicEnd "y"] [17],
+      nd [.scopeExit [["y"], ["b"], ["h", "g", "p", "c"]]] [18],
       nd [retStatus 0] []] }
 
-/-- The started context sets the flag. -/
+/-- The started context sets the flag and returns its handle, so that it
+releases nothing while the root context runs beside it. -/
 def branchSet : Body T :=
-  { params := [("cell", "Shared<bool>", .own)], locals := [("w", "bool", .ref)], result := some "unit"
+  { params := [("cell", "Shared<bool>", .own)], locals := [("w", "bool", .ref)], result := some "Shared<bool>"
     nodes := [
       nd [.atomicBegin "w" (B "cell") []] [1],
       nd [.assign (via "w") (.leaf (lit (bool true))), .scopeExit []] [2],
       nd [.atomicEnd "w"] [3],
-      nd [.scopeExit [["w"], ["cell"]]] [4],
-      nd [retUnit] []] }
+      nd [.scopeExit [["w"]]] [4],
+      nd [.ret (some (.leaf (mv (B "cell")))) none] []] }
 
 def branchTypes : Lowered :=
   { prog := [branchMain, branchSet],
@@ -103,7 +105,13 @@ private partial def size (L : Lowered) (m : Machine Pt) : Nat × Nat :=
     (n + k, max d (e + 1))) (1, 1)
 
 #eval size branchTypes (Machine.start branchTypes)
-#eval (List.range 30).map fun d => (pathsAt branchTypes ({} : Env).unordered d (Machine.start branchTypes)).length
+-- For each depth: the paths there, and the machines of the largest subtree and of all.
+#eval (List.range 24).map fun d =>
+  let ps := pathsAt branchTypes ({} : Env).unordered d (Machine.start branchTypes)
+  let ns := ps.map fun p =>
+    ((carriedAt branchTypes ({} : Env).unordered (fun _ _ => ()) p () (Machine.start branchTypes)).map
+      fun (_, m) => (size branchTypes m).1).getD 0
+  (d, ps.length, ns.foldl max 0, ns.sum)
 
 /-- The machines, along every path from `m`, where a next step first begins on
 the object the branch creates, each with the value carried to it. -/
