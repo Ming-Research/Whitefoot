@@ -958,7 +958,7 @@ theorem goes_on (split : d.node.evs = pre ++ e :: post) (next : Inner d (pre ++ 
   simpa using List.all_eq_true.mp ends e mem
 
 /-- A node that goes on after an event begins no statement. -/
-theorem no_begin (split : d.node.evs = pre ++ e :: post) (next : Inner d (pre ++ [e])) :
+theorem no_begin (next : Inner d (pre ++ [e])) :
     d.node.beginsAtomic = false := by
   cases h : d.node.beginsAtomic with
   | false => rfl
@@ -1076,7 +1076,7 @@ theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeS
 theorem rowShapeStep : RowShapeStep := by
   intro C P Ty _ _ d pre e post s s' prior prior' last split cut cut' shaped selected occupied
   have step (next : Inner d (pre ++ [e])) : BoundaryShaped d (pre ++ [e]) s' :=
-    Here.step ⟨split, cut, RowFormedStep.before_at split cut (no_begin split next) shaped, selected, occupied⟩ next cut'
+    Here.step ⟨split, cut, RowFormedStep.before_at split cut (no_begin next) shaped, selected, occupied⟩ next cut'
   cases post with
   | nil =>
     rcases last with inner | done

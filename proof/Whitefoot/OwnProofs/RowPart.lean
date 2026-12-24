@@ -288,7 +288,10 @@ def ofRun (d : RowDone C P Ty) (claimless : ∀ x v, RowEvent.access x v ∈ d.e
   atNode := d.atNode
   state := d.state
   path := path
-  attempts := attempts_of_realized d.R d.reached d.running d.point d.nodeAtRow d.result claimless
+  attempts := by
+    have at_ := d.nodeAtRow
+    rw [d.full] at at_
+    exact attempts_of_realized d.R d.reached d.running d.point at_ d.ran claimless
   agrees := d.agrees
   shared := d.shared
   history := d.history

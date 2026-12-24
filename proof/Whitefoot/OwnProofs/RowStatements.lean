@@ -182,7 +182,8 @@ theorem atomicBegin_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAg
     rw [d.output_after, only]
     rfl
   have waiting : (Control.atomicBegin o hd n : Control P).waitingBinder d.node = some (x, ⟨.state o, []⟩) := by
-    simp [Control.waitingBinder, only]
+    have one : d.node.evs = [.atomicBegin x q gs] := only
+    simp [Control.waitingBinder, one]
   rw [output, waiting] at after
   have entry := frameAgrees_unbound fresh after
   obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom h pend d.running.2.2.2.2.1 frames res

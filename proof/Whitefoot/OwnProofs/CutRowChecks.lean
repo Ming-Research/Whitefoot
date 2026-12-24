@@ -261,7 +261,9 @@ theorem local_of : ∀ (es : List (Ev Ty)) (k n : Nat) (st : AState Ty), (∀ e 
         | cons x es =>
           have exits := (RowTail.tail_split tail [] ends).2 x List.mem_cons_self
           have goesx := goes x (List.mem_cons_of_mem _ List.mem_cons_self)
-          cases x <;> first | cases exits | simp [Ev.endsStep] at goesx
+          cases x <;> first
+            | (simp [Ev.endsStep] at goesx; done)
+            | cases exits
       subst none_
       cases e with
       | call f args ws dest again =>
@@ -404,7 +406,7 @@ theorem matches_of {P : Type} {ctl : Control P} {accs : List Access} {more : Lis
         · have more_ : (leafAccesses c st l).length ≤ (evAccesses c st k (.select l v bs cov)).length := by
             simp only [evAccesses, List.length_append]
             omega
-          rw [show decide (accs.length < n + (leafAccesses c st l).length) = false by
+          simp only [show decide (accs.length < n + (leafAccesses c st l).length) = false by
             simp only [decide_eq_false_iff_not]; omega, Bool.false_or] at one
           cases l with
           | lit x => exact one
