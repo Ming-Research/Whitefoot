@@ -1132,8 +1132,9 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
     (hseq : R.prog.sequential = true) (wf : ReachableWellFormed) (agreed : ∀ x, R.Reached x → R.AgreedRun x)
     (hr : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x) (prem : R.premises m) : Inv m := by
-  obtain ⟨real, proves, path, _, _, consts⟩ := prem
-  refine reaches_invariant Inv ?_ ?_ path
+  have reach := Realized.reached_of_premises prem
+  obtain ⟨real, proves, _, _, _, consts, _⟩ := prem
+  refine reach.invariant Inv ?_ ?_
   · let st : Strand P := {id := [], frames := [{point := Code.entry R.code, act := ([], 0), origin := []}]}
     have hc : Clean st := ⟨rfl, .inl rfl, rfl, rfl, rfl⟩
     refine Or.inl ⟨st, rfl, hc, rfl, ⟨st, rfl, hc⟩, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_⟩, ?_⟩
@@ -1145,7 +1146,8 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
          intro o ho
          simp [Held.handleList, Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem hx)] at ho)
       | simp [Machine.start, Machine.obj?, st, Unreceived, Below]
-  · intro x y src pathx inv step
+  · intro x y src here _ inv step
+    have pathx := here.2.2.1
     cases src
     case host s =>
       obtain ⟨t, k, dest, writes, next, live, _, mem, sid, _, mode, _⟩ := HostCalls.produced_strands step
@@ -1157,7 +1159,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
         rw [ht] at mem
         exact List.mem_singleton.mp mem
       subst eq sid
-      have reach : R.Reached x := ⟨real, proves, pathx, consts⟩
+      have reach : R.Reached x := here
       obtain ⟨ks, u, wrote, rfl⟩ := OtherRoots.produced_writes reach mem mode step
       obtain ⟨_, written, _⟩ := CountHost.waiting_bare bare reach (agreed x reach) mem mode
       rw [hc.id, hc.writes] at wrote
@@ -1204,7 +1206,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
         rotate_left
         · obtain rfl : st.id = s := ExitOthers.strand_id hst
           have mem : st ∈ x.strands := List.mem_of_find?_eq_some hst
-          have reach : R.Reached x := ⟨real, proves, pathx, consts⟩
+          have reach : R.Reached x := here
           obtain ⟨g, rest, frames, _⟩ := StackOrder.waitingPlaces reach mem mode
           obtain ⟨outcome, _, _⟩ := CountHost.waiting_bare bare reach (agreed x reach) mem mode
           obtain ⟨v, m₁, given, wrote, rfl⟩ := HostCalls.resume_step hend hst comp exh hp mode hs
@@ -1229,7 +1231,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
         | nil => simp [rowStep, hf] at hs
         | cons f fs =>
           have premx : R.premises x := ⟨real, proves, pathx,
-            (ReleaseTrace.of_reaches (R := R) wf real pathx).1, h.no_race, consts⟩
+            (ReleaseTrace.of_reaches (R := R) wf real pathx).1, h.no_race, consts, here.2.2.2.2⟩
           rw [hp, hf] at h
           exact row hseq hr bare owners premx hc hp hf ⟨pathx, hend, hst, hp, mode, fs, hf⟩ h hs
     · simp [hend] at finished

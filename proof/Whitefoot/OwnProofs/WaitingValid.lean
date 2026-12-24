@@ -231,7 +231,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
           obtain rfl : o' = o := Root.state.inj same
           obtain ⟨ob, there, dead⟩ := ExitHistory.pendingObjectsEnded reach st acts
             (⟨ObjKind.root .shared o', []⟩ : Place) walk .shared o' (by rw [pending]; exact List.mem_cons_self) rfl
-          obtain ⟨ob', there', alive⟩ := statementObjectsLive_of_realizes reach.1 m reach.2.2.1 y mem o'
+          obtain ⟨ob', there', alive⟩ := reach.statementsLive y mem o'
             (.inr (by rw [mode]; simp [Mode.begun]))
           rw [there] at there'
           obtain rfl := Option.some.inj there'
@@ -510,7 +510,7 @@ private theorem begun_valid (h : R.StepFrom m s st m') {callers : List (Frame P)
     rw [last] at same
     cases same
   have valid : refValid (m.afterRow s store evs).trace (.binding g.act x) = true :=
-    row_valid (SharesKept.contextOf h.1 h.2.2.2.2.2 running frames res at' ordinary) last
+    row_valid (SharesKept.contextOf h.1 h.2.2.2.2.2.1 running frames res at' ordinary) last
   obtain ⟨_, _, control, eq⟩ := rowStep_of_stepFrom h pending mode frames res
   simp only [applyControl] at control
   split at control
@@ -558,7 +558,7 @@ private theorem production_valid (reach : R.Reached m) (record : m.record = true
     rw [grows]
     exact extend new last (old y before o g x waits) fun e he => keeps_of_quiet (apart e he) own
 
-private theorem run_valid {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) : Valid R m := by
+private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R m := by
   induction run with
   | start _ _ =>
     intro y mem o g x waits
@@ -567,21 +567,21 @@ private theorem run_valid {m₀ : Machine P} (reach : R.Reached m₀) (run : R.A
     obtain ⟨⟨_, _, _, mode⟩, _⟩ := waits
     cases mode
   | @step m m' src run step _ _ _ old =>
-    have here : R.Reached m := ⟨reach.1, reach.2.1, OpenStates.reaches_of_agreed run, reach.2.2.2⟩
+    have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) step
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := step
       obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit taken
       obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape next
-      exact step_valid ⟨here, run.agree, found, taken, run.share, run⟩ old
-    | host s => exact production_valid here run.agree.1 step old
+      exact step_valid ⟨here, run.agree, found, taken, run.share, run, reach.2.2.2.2⟩ (old here)
+    | host s => exact production_valid here run.agree.1 step (old here)
     | terminate =>
       obtain ⟨status, _, _, strands, _, _, _, grows⟩ := stepAt_terminate step
       intro y mem o g x waits
       rw [strands] at mem
       obtain ⟨_, last⟩ := bound here mem waits
       have more := extend [{ strand := [], kind := .hostTermination status, origin := [], byHost := true }] last
-        (old y mem o g x waits) fun e he => by
+        (old here y mem o g x waits) fun e he => by
           rw [List.mem_singleton.mp he]
           exact ⟨⟨nofun, nofun, nofun⟩, nofun, nofun⟩
       rw [grows run.agree.1]

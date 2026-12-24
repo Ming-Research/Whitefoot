@@ -357,7 +357,7 @@ theorem produced_level (reach : R.Reached m) (run : R.AgreedRun m) (mem : x ∈ 
     (Machine.emit_store _ _ _) (Level.emit level _ trivial)
   exact ⟨u.markHost m.trace.size, td, v, after.mark _, by rw [eq]; rfl, by rw [eq]; rfl, out, fit, lands⟩
 
-theorem awaits_waiting (reach : R.Reached m₀) (run : R.AgreedRun m) (mem : x ∈ m.strands)
+theorem awaits_waiting (reach : R.Reached m) (run : R.AgreedRun m) (mem : x ∈ m.strands)
     (mode : x.mode = .host k dest writes next produced) : Awaits R m x k dest writes produced := by
   refine OtherRoots.waiting (R := R) (Q := fun m x => ∀ k dest writes next produced,
     x.mode = .host k dest writes next produced → Awaits R m x k dest writes produced) ?_ ?_ ?_ reach run x mem
@@ -452,7 +452,7 @@ theorem production_others (reach : R.Reached m) (run : R.AgreedRun m) {s t : Str
 
 theorem production_agrees (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
     (step : stepAt R.code R.env m (.host s) = some m') : R.AllAgree m' := by
-  refine ⟨ExitHistory.recording ⟨reach.1, reach.2.1, reach.2.2.1.tail step, reach.2.2.2⟩, fun _ t o found => ?_⟩
+  refine ⟨(FrameStep.inv_reaches (reach.2.2.1.tail step) (FrameStep.inv_start R.code)).record, fun _ t o found => ?_⟩
   by_cases same : t = s
   · subst same
     exact (production_own reach run step found).1
@@ -503,7 +503,7 @@ theorem resumed {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pending =
     ∃ (N : Machine P) (f : Frame P) (callers : List (Frame P)) (b : Body Ty) (a : AState Ty),
       Stands R x f callers b a ∧ Level R (framesAt R m x f callers b a) N [] ∧ m'.store = N.store ∧
       m'.trace = N.trace ∧ m'.strands = setL m.strands (took x) := by
-  obtain ⟨reach, _, found, step, _, run⟩ := from_
+  obtain ⟨reach, _, found, step, _, run, _⟩ := from_
   obtain ⟨m₂, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
   obtain ⟨live, ⟨y, found', going⟩, more⟩ := stepStrand_next_shape taken
   obtain rfl := Option.some.inj (found.symm.trans found')
@@ -558,7 +558,7 @@ theorem resume_shares {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pen
 theorem resume_fits {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pending = []) (waits : x.atHost) :
     OpenFit R m' := by
   obtain ⟨N, f, callers, b, a, stands, level, store, _, strands⟩ := resumed from_ owes waits
-  refine OpenStates.set_fit_one (st := x) from_.2.2.2.2.2.fits strands rfl (Strand.awaited_run rfl)
+  refine OpenStates.set_fit_one (st := x) from_.2.2.2.2.2.1.fits strands rfl (Strand.awaited_run rfl)
     (others_hold from_ owes) ?_
   show StatesFit R m'.store x.frames x.holding []
   rw [store, stands.frames]

@@ -54,7 +54,7 @@ theorem of_row {Goal : Realized C P Ty → Prop} {R : Realized C P Ty} {m m' : M
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs, ctl
       reached := h.1, running := run, point, body, atNode, ordinary, state, out, result := hres
       agrees, shared := Realized.shares_of_running h.2.2.2.2.1 run point body state
-      history := h.2.2.2.2.2 }
+      history := h.2.2.2.2.2.1 }
     h hfr both.2 rfl
 
 variable {d : RowContext C P Ty} {callers : List (Frame P)} {m' : Machine P} {name : String} {args : List Owned}

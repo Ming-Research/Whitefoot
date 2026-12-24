@@ -338,13 +338,12 @@ theorem strand_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
 /-- In a realized run no frame of a read-only strand is inside a statement on
 a writable handle. -/
 theorem readOnly_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reached m) : AllClosed R m := by
-  refine reaches_invariant (c := R.code) (env := R.env) (fun m => AllClosed R m) ?_ ?_ reach.2.2.1
+  refine reach.invariant (fun m => AllClosed R m) ?_ ?_
   · intro y hy read
     simp only [Machine.start, List.mem_singleton] at hy
     subst hy
     cases read
-  · intro m₁ m₂ src reaches old step
-    have here : R.Reached m₁ := ⟨reach.1, reach.2.1, reaches, reach.2.2.2⟩
+  · intro m₁ m₂ src here _ old step
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m₁ s = some m₂ := step

@@ -2112,10 +2112,10 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       · simp only [Strand.goto, hfr]
 
 private theorem reached {m : Machine P} (h : R.Reached m) : Inv m := by
-  refine reaches_invariant Inv (inv_start R.code) ?_ h.2.2.1
-  intro m m' src hrm inv step
+  refine h.invariant Inv (inv_start R.code) ?_
+  intro m m' src hr _ inv step
+  have hrm := hr.2.2.1
   have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches hrm (FrameStep.inv_start R.code)) step
-  have hr : R.Reached m := ⟨h.1, h.2.1, hrm, h.2.2.2⟩
   cases src with
   | strand s =>
     have hstep : stepBy R.code R.env m s = some m' := step
@@ -2255,13 +2255,13 @@ theorem waitingPlaces {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : s
     {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
     (mode : st.mode = .host k dest writes next produced) :
     ∃ f rest, st.frames = f :: rest ∧ ∀ q ∈ dest :: writes, ExitFacts.accessible f.act q.root := by
-  obtain ⟨m₀, _, s, x, f, callers, store, evs, name, args, d, ws, n, out, made, _, _, eq, _⟩ :=
+  obtain ⟨m₀, _, s, x, f, callers, store, evs, name, args, d, ws, n, out, made, step, path, eq, _⟩ :=
     HostCalls.hostCall_made h.1 h.2.2.1 mem ⟨_, _, _, _, _, mode⟩
   subst eq
   have same : (Mode.host (m₀.counts f.origin).hostCalls d ws n out : Mode P) = .host k dest writes next produced :=
     mode
   cases same
-  exact ⟨_, _, rfl, hostPlaces (st := x) (f := f) ⟨h.1, h.2.1, made.running.1, h.2.2.2⟩ made.running made.row⟩
+  exact ⟨_, _, rfl, hostPlaces (st := x) (f := f) (h.earlier made.running.1 (.step _ _ _ (.strand _) step path)) made.running made.row⟩
 
 /-- The place a strand waits for the host's outcome at is one its first
 frame's activation reaches. -/

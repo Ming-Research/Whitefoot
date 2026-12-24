@@ -609,13 +609,13 @@ theorem waiting_held (H : AtomicStackHolds) (reach : R.Reached m) (mem : st ∈ 
     {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
     (mode : st.mode = .host k dest writes next produced) :
     ∀ q ∈ dest :: writes, stateHeld st.holding q.root := by
-  obtain ⟨m₀, _, s, x, f, callers, store, evs, name, args, d, ws, n, out, made, _, _, eq, _⟩ :=
+  obtain ⟨m₀, _, s, x, f, callers, store, evs, name, args, d, ws, n, out, made, step, path, eq, _⟩ :=
     HostCalls.hostCall_made reach.1 reach.2.2.1 mem ⟨_, _, _, _, _, mode⟩
   subst eq
   have same : (Mode.host (m₀.counts f.origin).hostCalls d ws n out : Mode P) = .host k dest writes next produced :=
     mode
   cases same
-  exact host_held (st := x) (f := f) H ⟨reach.1, reach.2.1, made.running.1, reach.2.2.2⟩ made.running
+  exact host_held (st := x) (f := f) H (reach.earlier made.running.1 (.step _ _ _ (.strand _) step path)) made.running
     made.frames made.row
 
 /-- The place a strand waits for the host's outcome at is in no state but one

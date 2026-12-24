@@ -159,7 +159,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
           | shared =>
             obtain ⟨ob, found, dead⟩ := ExitHistory.pendingObjectsEnded reach st mem
               (⟨ObjKind.root .shared o, []⟩ : Place) walk .shared o (by rw [hp]; exact List.mem_cons_self) rfl
-            obtain ⟨ob', found', alive⟩ := statementObjectsLive_of_realizes reach.1 m reach.2.2.1 y hy o (.inl read)
+            obtain ⟨ob', found', alive⟩ := reach.statementsLive y hy o (.inl read)
             rw [found] at found'
             obtain rfl := Option.some.inj found'
             rw [dead] at alive
@@ -316,7 +316,7 @@ theorem waiting {Q : Machine P → Strand P → Prop}
       R.Reached m → R.AgreedRun m → stepAt R.code R.env m (.host x.id) = some m' → x ∈ m.strands →
       x.mode = .host k dest writes next none → Q m x →
       Q m' { x with mode := .host k dest writes next (some (R.env.inputs.hostOutcome x.origin k)) })
-    {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) : ∀ x ∈ m.strands, x.atHost → Q m x := by
+    {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) : ∀ x ∈ m.strands, x.atHost → Q m x := by
   induction run with
   | start _ _ =>
     intro x hx ⟨_, _, _, _, _, mode⟩
@@ -324,7 +324,7 @@ theorem waiting {Q : Machine P → Strand P → Prop}
     subst hx
     cases mode
   | @step m m' src run step agree share fits old =>
-    have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
+    have here : R.Reached m := reach.before (reaches_of_agreed run) step
     -- the constants are the start's at both machines
     have whole : ∀ {x : Strand P}, (∀ r, Readable x.id x.holding r → (∀ c, r ≠ .constant c) →
         RootKept.Same r m.store m'.store) → ∀ r, Readable x.id x.holding r → RootKept.Same r m.store m'.store := by
@@ -344,7 +344,7 @@ theorem waiting {Q : Machine P → Strand P → Prop}
       rcases HostCalls.step_waits here.1 here.2.2.1 taken (fun y hy h => HostCalls.idle here.1 here.2.2.1 hy h) hx
         waits with ⟨before, ne⟩ | ⟨st, f, callers, store, evs, name, args, dest, writes, next, made, rfl⟩
       · obtain ⟨n, e, hn, eq⟩ := ConsumeKeeps.stepBy_commit taken
-        refine other here run before hx waits (whole fun r read plain => ?_) (old x before waits)
+        refine other here run before hx waits (whole fun r read plain => ?_) (old here x before waits)
         have busy : x.frames ≠ [] := by
           obtain ⟨_, _, _, _, _, mode⟩ := waits
           obtain ⟨_, _, frames, _⟩ := StackOrder.waitingPlaces here before mode
@@ -359,13 +359,13 @@ theorem waiting {Q : Machine P → Strand P → Prop}
       subst id
       rw [strands] at hx
       rcases mem_setL hx with ⟨rfl, _⟩ | ⟨before, ne⟩
-      · exact produce here run step mem mode (old st mem ⟨_, _, _, _, _, mode⟩)
-      · refine other here run before (by rw [strands]; exact hx) waits (whole fun r read plain => ?_) (old x before waits)
+      · exact produce here run step mem mode (old here st mem ⟨_, _, _, _, _, mode⟩)
+      · refine other here run before (by rw [strands]; exact hx) waits (whole fun r read plain => ?_) (old here x before waits)
         exact production_root here step before ne read plain
     | terminate =>
       obtain ⟨_, _, _, strands, _, _, store, _⟩ := stepAt_terminate step
       rw [strands] at hx
-      exact other here run hx (by rw [strands]; exact hx) waits (fun _ _ => .of_eq store) (old x hx waits)
+      exact other here run hx (by rw [strands]; exact hx) waits (fun _ _ => .of_eq store) (old here x hx waits)
 
 end OtherRoots
 end Kernel

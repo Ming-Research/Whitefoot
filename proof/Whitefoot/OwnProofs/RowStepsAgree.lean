@@ -96,7 +96,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
   have real := hfrom.1.1
   obtain ⟨run, frame, callersAgree⟩ := StackNext.before hfrom hp hm hfr
   have hw := suspendedFramesAgree C P Ty R m s st f callers store evs (.goto n) hfrom.1 run hfr frame
-    callersAgree hfrom.2.2.2.2.2 hres
+    callersAgree hfrom.2.2.2.2.2.1 hres
   obtain ⟨fn, j, b, a, hj, hb, ha, before⟩ := frame
   obtain ⟨g, i, hg, hz⟩ := realizes_at real run
   rw [hj] at hg
@@ -133,7 +133,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
     · have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
       exact edgeKeepsAgreement C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn edge ho ha'
         carried (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn
-          ordinary ha ho before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2 hres)
+          ordinary ha ho before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres)
     · have event := single transfers
       have live := transfer_live (R := R) real.1 real.2.1 hb hn ha event
       have fit := (stepLeaves_parts leaves).fitsAfter

@@ -849,7 +849,7 @@ theorem pending_states (reach : R.Reached m) (live : m.ended = none)
           obtain ⟨ob, found, dead⟩ := ExitHistory.pendingObjectsEnded reach st mem
             (⟨ObjKind.root .shared o', []⟩ : Place) walk .shared o' (by rw [hp]; exact List.mem_cons_self) rfl
           obtain ⟨ob', found', alive⟩ :=
-            statementObjectsLive_of_realizes reach.1 m reach.2.2.1 y hy o' (.inl ho)
+            reach.statementsLive y hy o' (.inl ho)
           rw [found] at found'
           obtain rfl := Option.some.inj found'
           rw [dead] at alive
@@ -1003,7 +1003,7 @@ end Waits
 /-- A step of a strand keeps the fit of the states strands hold, if the step
 of a host call and its resume do. -/
 theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m) {s : StrandId}
-    {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m')
+    {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m') (after : R.Reached m')
     (hss : stepStrand R.code R.env m s = .next m₂ e)
     (call : ∀ st f callers store evs name args waits d ws n, R.StepFrom m s st m' →
       RunningFrame R.code R.env m s st f → st.frames = f :: callers →
@@ -1045,13 +1045,13 @@ theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
             ⟨mem, hfr, hmode, shape.redirect, hp, rf,
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
-          have from_ : R.StepFrom m s st m' := ⟨reach, run.agree, hs, step, run.share, run⟩
+          have from_ : R.StepFrom m s st m' := ⟨reach, run.agree, hs, step, run.share, run, after.2.2.2.2⟩
           refine control_fit reach run old from_ running hfr res S hss ?_
           rintro name args waits d ws n rfl
           exact call st f callers store evs name args waits d ws n from_ running hfr res
     · exact joining_fit reach old hend hs hcomp hexh hp hmode hfr hjoin hss
     · exact atomic_fit reach old hend hs hcomp hexh hp hmode hfr hh0 hwait hss
-    · exact resume st ⟨reach, run.agree, hs, step, run.share, run⟩ hp ⟨_, _, _, _, _, hmode⟩
+    · exact resume st ⟨reach, run.agree, hs, step, run.share, run, after.2.2.2.2⟩ hp ⟨_, _, _, _, _, hmode⟩
 
 theorem reaches_of_agreed (run : R.AgreedRun m) : Reaches R.code R.env (Machine.start R.code) m := by
   induction run with
@@ -1060,7 +1060,8 @@ theorem reaches_of_agreed (run : R.AgreedRun m) : Reaches R.code R.env (Machine.
 
 /-- A step keeps the fit of the states strands hold, if the steps of a host
 call do: the call, the host's production of its outcome and the resume. -/
-theorem steps_fit (reach : R.Reached m) (run : R.AgreedRun m) {m' : Machine P} {src : StepSource}
+theorem steps_fit (reach : R.Reached m) {m' : Machine P} (after : R.Reached m') (run : R.AgreedRun m)
+    {src : StepSource}
     (step : stepAt R.code R.env m src = some m')
     (call : ∀ s st f callers store evs name args waits d ws n, R.StepFrom m s st m' →
       RunningFrame R.code R.env m s st f → st.frames = f :: callers →
@@ -1086,7 +1087,7 @@ theorem steps_fit (reach : R.Reached m) (run : R.AgreedRun m) {m' : Machine P} {
     have back : OpenFit R m' → OpenFit R u := fun fit => by
       rw [eq] at fit
       exact carry (x := commit u e) rfl rfl fit
-    have now := step_fit reach run run.fits taken hu
+    have now := step_fit reach run run.fits taken after hu
       (fun st f callers store evs name args waits d ws n from_ running stack res =>
         back (call s st f callers store evs name args waits d ws n from_ running stack res))
       fun st from_ owes waits => back (resume s st from_ owes waits)

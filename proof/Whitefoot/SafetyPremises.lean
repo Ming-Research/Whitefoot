@@ -91,18 +91,18 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   from EFF-5, `tailArgsFromParams` from FN-10, `rowsCover` from EFF-1,
   `writesFromRows` from EFF-2 (part L6), and `callsTyped` from FN-1 (parts L3
   and L6) and GRAM-8 (part L2). `accepted` is acceptance's, so the field
-  takes it. `StatementObjectsLive` is part L12's `HeldObjectsLive` where the
-  handles are counted (#827, #1884). #1877 owes the conjuncts from the other
-  judgments and the map between the two views' nodes; #1891 owes the calls
+  takes it. That the objects atomic statements hold live is no field:
+  `reached_of_realizes` proves it with the count of handles, from `realizes`,
+  `holds`, `constants`, `handles`, `quiet`, `walks` and `starts`. #1877 owes the
+  conjuncts from the other judgments and the map between the two views' nodes; #1891 owes the calls
   that this chapter's rows are too coarse to separate. `measuresKept` follows
   from no judgment: it refuses a reference to a measure, which TYPE-2 allows
   (#1897). In `apartGround`, #814 owes that the compared paths' places do not
   overlap, and #1891 that both select and neither covers the other's range
-  base. The relation admits no
-  overlapped run, self-tail transfer, host call, host input or end of the
-  execution (#1888), and no closing of a shared handle and no creation of a
-  frozen object or a one-word cell (no item yet), so it is false of a program
-  that reaches one.
+  base. The relation admits no overlapped run (#1890), self-tail transfer
+  (#1889) or start of a host function (#1896), and no closing of a shared
+  handle and no creation of a frozen object or a one-word cell (no item yet),
+  so it is false of a program that reaches one.
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
   #762 reads and #1877 connects).

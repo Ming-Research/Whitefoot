@@ -239,7 +239,7 @@ theorem binding_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
           fun z hz => WaitingCreate.below_of_accessible (sel.1 z hz) low⟩
     · exact keysAfterRow d.reached d.running d.result _
     · intro r x ts hr ht
-      obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt (next_reached h) _ _ _ hr ht
+      obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt h.next_reached _ _ _ hr ht
       exact ⟨i, last⟩
 
 theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)

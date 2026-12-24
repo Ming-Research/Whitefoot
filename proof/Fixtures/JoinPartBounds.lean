@@ -179,7 +179,7 @@ def atFork : Px := (stateAtEntry px (pSig [("count", u64, false)])).applyAll [.r
 /-- An input whose `w` is a delivered container, with its length read and at
 most `count`. -/
 def input (w ver : String) : Px :=
-  (atFork.applyAll [.own w (T.arr u64), .declare "w" "w" w ver, .measure (w ++ "len") w "len"]).addRead
+  ((atFork.applyAll [.own w (T.arr u64), .declare "w" "w" w ver]).measureOf (w ++ "len") w "len").addRead
     (w ++ " bounded") [] (.rel (.cmp .le (n (w ++ "len")) (n "vc"))) .call
 
 def joined : Px := join px "J" atFork [input "c0" "w0", input "c1" "w1"]
@@ -226,9 +226,9 @@ def atFork (k : Nat) : State (upTo k) := (stateAtEntry (upTo k) (sig k)).applyAl
 /-- An input whose `s` has its first two fields read, and whose `g` has the
 length of its row at `i` read, each with a bound. -/
 def input (k : Nat) (p : String) (lo hi row : Int) : State (upTo k) :=
-  let st := (atFork k).applyAll [.own p T.pair, .declare "s" "s" p (p ++ "s"), .read (p ++ "lo") "s" [.field "lo"],
+  let st := ((atFork k).applyAll [.own p T.pair, .declare "s" "s" p (p ++ "s"), .read (p ++ "lo") "s" [.field "lo"],
     .read (p ++ "hi") "s" [.field "hi"], .own (p ++ "g") (T.arr (T.arr u64)), .declare "g" "g" (p ++ "g") (p ++ "gs"),
-    .read (p ++ "row") "g" [.index "vi"], .measure (p ++ "len") (p ++ "row") "len"]
+    .read (p ++ "row") "g" [.index "vi"]]).measureOf (p ++ "len") (p ++ "row") "len"
   ((st.addRead (p ++ " lo") [] (.rel (.cmp .le (n (p ++ "lo")) (lit lo))) .call).addRead (p ++ " hi") []
     (.rel (.cmp .le (n (p ++ "hi")) (lit hi))) .call).addRead (p ++ " row") []
     (.rel (.cmp .le (n (p ++ "len")) (lit row))) .call

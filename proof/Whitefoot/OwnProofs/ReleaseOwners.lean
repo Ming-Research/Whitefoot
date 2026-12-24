@@ -3116,13 +3116,13 @@ private theorem produced_sound {m' : Machine P} {k : Nat} {v : Held} {hs : List 
 
 private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
     (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m) : Valid R m ∧ WaitsSafe m := by
-  refine reaches_invariant (fun m => Valid R m ∧ WaitsSafe m) ⟨valid_start R, ?_⟩ ?_ hr.2.2.1
+  refine hr.invariant (fun m => Valid R m ∧ WaitsSafe m) ⟨valid_start R, ?_⟩ ?_
   · intro y hy k d ws n v mode
     rw [List.mem_singleton.mp (show y ∈ [_] from hy)] at mode
     have at_ : (Mode.run : Mode P) = .host k d ws n v := mode
     cases at_
-  intro y y' src hy ⟨ih, waits⟩ step
-  have reached : R.Reached y := ⟨hr.1, hr.2.1, hy, hr.2.2.2⟩
+  intro y y' src reached _ ⟨ih, waits⟩ step
+  have hy := reached.2.2.1
   obtain ⟨shape, _, own⟩ := reached_inv1 hr.1 hy
   have inv := FrameStep.inv_reaches hy (FrameStep.inv_start R.code)
   cases src

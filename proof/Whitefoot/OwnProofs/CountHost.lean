@@ -463,7 +463,7 @@ theorem ended {name : String} {args : List Owned} {status : Held}
 
 /-- What a strand that waits for the host has it write holds no handle, nor
 does the place its outcome goes to, nor what the host gives it. -/
-theorem waiting_bare (premise : HostValuesHoldNoHandle R) {m₀ : Machine P} (reach : R.Reached m₀)
+theorem waiting_bare (premise : HostValuesHoldNoHandle R) {m : Machine P} (reach : R.Reached m)
     (run : R.AgreedRun m) {x : Strand P} (hx : x ∈ m.strands) {k : Nat} {dest : Place} {writes : List Place} {next : P}
     {produced : Option Held} (mode : x.mode = .host k dest writes next produced) :
     (R.env.inputs.hostOutcome x.origin k).handleList = [] ∧

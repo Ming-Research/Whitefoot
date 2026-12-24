@@ -384,7 +384,7 @@ theorem call_clear {name : String} {args : List Owned} {waits : Bool} {d : Place
     reach run running stack res
 
 /-- They are while the strand waits for the host. -/
-theorem waiting_clear {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) {x : Strand P}
+theorem waiting_clear {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) {x : Strand P}
     (hx : x ∈ m.strands) {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
     (mode : x.mode = .host k dest writes next produced) : Clear (dest :: writes) x.frames := by
   refine OtherRoots.waiting
@@ -693,7 +693,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
 
 /-- At every machine of an agreed run the places in a state that frames write
 on their return are quiet and apart from those of the frames above. -/
-theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) : AllVacant m := by
+theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant m := by
   induction run with
   | start _ _ =>
     intro y hy
@@ -705,7 +705,7 @@ theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.Agreed
     · obtain rfl := Option.some.inj last
       rfl
   | @step m m' src run step _ _ _ old =>
-    have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
+    have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → AllVacant x → AllVacant y := by
       intro x y hs ht all z hz
       rw [hs] at hz
@@ -723,11 +723,11 @@ theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.Agreed
         · exact (Option.some.inj next).symm
         · cases next
       rw [eq]
-      exact carry (x := u) rfl rfl (step_vacant here run old hu)
-    | host s => exact production_vacant here run old step
+      exact carry (x := u) rfl rfl (step_vacant here run (old here) hu)
+    | host s => exact production_vacant here run (old here) step
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
-      exact carry hs ht old
+      exact carry hs ht (old here)
 
 /-- After the row of a return the places of the frame in a state hold nothing
 the return's write would lose. -/

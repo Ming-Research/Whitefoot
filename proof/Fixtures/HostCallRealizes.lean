@@ -36,9 +36,8 @@ def waitingCall : Lowered :=
 /-- The test at each machine of the walk. -/
 def fitsTest (m : Machine Pt) : Bool :=
   realizedAt waitingCall cells waitingCall.prog waitingCall.pr (fun p => some p) Sym.own waitingCall.insOf m &&
-    (m.strands.all (strandValuesFit waitingCall nine cells waitingCall.prog waitingCall.pr (fun p => some p)
-      Sym.own m) &&
-      statementObjectsLiveB m)
+    m.strands.all (strandValuesFit waitingCall nine cells waitingCall.prog waitingCall.pr (fun p => some p)
+      Sym.own m)
 
 theorem waitingCall_walk :
     walk waitingCall nine fitsTest (fun _ _ => ()) (fun _ m => m.ended.isSome) 12 ()
@@ -52,8 +51,7 @@ theorem waitingCall_realizes :
     (lowering_creationsWalkTheirType waitingCall rfl nine) cells_lawful (fun _ _ _ created => created.declared)
     (by decide +kernel) (insOf_eq waitingCall (by decide +kernel)) waitingCall_walk ?_ ?_
   · intro m h
-    have parts := Bool.and_eq_true_iff.mp h
-    exact ⟨parts.1, Bool.and_eq_true_iff.mp parts.2⟩
+    exact Bool.and_eq_true_iff.mp h
   -- The program has no positive answer, at any node.
   · intro m _ _ _ _ _ _ fn j _ p q h
     change false = true at h

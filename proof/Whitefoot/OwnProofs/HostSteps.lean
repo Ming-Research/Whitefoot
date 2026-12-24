@@ -179,7 +179,7 @@ open HostSites (open_strand)
 
 theorem endExecutionStepAgrees : EndExecutionStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs name args status hfrom hp hm hfr hres
-  have recording := ExitHistory.recording (next_reached hfrom)
+  have recording := ExitHistory.recording hfrom.next_reached
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   refine ⟨recording, fun live => ?_⟩
   have done := ended_of step
@@ -270,8 +270,8 @@ theorem hostResumeShares : HostResumeShares := by
   exact HostSites.resume_shares from_ owes waits
 
 theorem stepsKeepStates : StepsKeepStates := by
-  intro C P Ty _ _ R m m' src reach history step
-  exact OpenStates.steps_fit reach history step
+  intro C P Ty _ _ R m m' src reach after history step
+  exact OpenStates.steps_fit reach after history step
     (fun s st f callers store evs name args waits d ws n from_ run stack res =>
       HostSites.call_fits from_ run stack res)
     (fun s st from_ owes waits => HostSites.resume_fits from_ owes waits) fun s eq => by
