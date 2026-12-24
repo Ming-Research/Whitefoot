@@ -461,7 +461,7 @@ private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept
   pending := fun h hs ok hid _ _ _ _ _ => h.pending (by rw [hid]; exact present hs) ok
   row := fun h _ => h.same (by rw [(claims _ _).1, index_emit] <;> rfl)
   set := fun h hs hid _ _ _ _ _ => h.set (by rw [hid]; exact present hs)
-  emit := fun h _ => h.emit _ _
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.same (by rfl)
   drop := fun h _ => h.same (by rfl)
   write := fun h ok => h.same (write_index ok)

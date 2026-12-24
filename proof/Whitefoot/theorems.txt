@@ -1153,9 +1153,9 @@ PermissionSeparates L12 proved permissionSeparates
 ChapterTwelveRaceFree L12 open
 
 # #1930 ConcurrencyProof/StrandOrder.lean
-StrandsOrdered L12 open
-ActivationsOrdered L12 open
-BindingsOrdered L12 open
+StrandsOrdered L12 proved strandsOrdered
+ActivationsOrdered L12 proved activationsOrdered
+BindingsOrdered L12 proved bindingsOrdered
 
 # #1931 ConcurrencyProof/HandleOrder.lean
 HandlesOrdered L12 open
@@ -1198,13 +1198,29 @@ TakenReordersToSerial L12 open
 # #1871
 LateStepsLeave L12 open
 
-# #1869 CleanupTransfers.lean: object cleanup that moves between strands
+# #1960 CleanupTransfers.lean: object cleanup that moves between strands, from
+# the parts below (`cleanupTransfers_of`,
+# `ConcurrencyProof/CleanupMachines.lean`)
 CleanupExpands L12 open
 CleanupFinishes L12 open
 CleanupProjects L12 open
-DrainedStepsRespect L12 open
-DrainedStepsExchange L12 open
 CleanupTransfers L12 open
+# #1961 ConcurrencyProof/CleanupMachines.lean: cleanups among themselves
+CleanupsSettle L12 open
+# #1962 ConcurrencyProof/CleanupMachines.lean: a cleanup and a step beside it
+StepBesideCleanup L12 open
+StepsIgnoreSpareHandles L12 open
+# #1963 CleanupTransfers.lean: equivalent machines take the same steps
+DrainedStepsRespect L12 open
+# #1964 CleanupTransfers.lean: two steps with their cleanup
+DrainedStepsExchange L12 open
+DrainedStepsPass L12 open
+
+# ConcurrencyProof/MemberSteps.lean: a taken member's step and one outside it
+# #1958
+MemberStepsApart L12 open
+# #1959
+MemberStepsSpare L12 open
 
 # #822 ConcurrencyProof/Theorems.lean: the frame statement of reads from its
 # parts (`frameRepeats_of`), and the three simulation statements from the
