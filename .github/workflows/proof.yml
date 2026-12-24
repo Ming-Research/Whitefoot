@@ -127,7 +127,7 @@ jobs:
       run: ${{ steps.scope.outputs.run }}
       lot: ${{ steps.scope.outputs.lot }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
@@ -140,7 +140,7 @@ jobs:
             echo "lot=$lot" >> "$GITHUB_OUTPUT"
             base=$(python3 -B .github/lot_manifest.py base)
           else
-            base=$(git merge-base refs/remotes/origin/main HEAD)
+            base=$(sh .github/merge-base.sh)
           fi
           if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
               tests/programs/bound_context_block_end.wf \
@@ -165,15 +165,18 @@ jobs:
     # minutes past its budget (.github/proof-check.sh); this is above both.
     timeout-minutes: 90
     # Set where a stage was stopped for memory; the job `Test results` says it.
+    # `recurs` is set where Lean rejected the code, which a second run would
+    # reject again (.github/junit.py recurs).
     outputs:
       note: ${{ steps.memory.outputs.note }}
+      recurs: ${{ steps.recurs.outputs.recurs }}
     # Listing the cache's entries needs the read scope.
     permissions:
       contents: read
       actions: read
     steps:
       # The pull request's head, the revision a merge would take.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
 
@@ -209,7 +212,7 @@ jobs:
       # from nothing and one from a failed build's directory estimate from it.
       - name: Restore the kept module timings
         id: times-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: proof/whitefoot-times
           key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
@@ -231,7 +234,7 @@ jobs:
       - name: Restore the kept Lake build directory
         id: lake-cache
         if: ${{ steps.start.outputs.key != '' }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: proof/.lake
           key: ${{ steps.start.outputs.key }}
@@ -263,6 +266,12 @@ jobs:
             echo "note=$(paste -sd' ' "$RUNNER_TEMP/proof-logs/memory")" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Say whether Lean rejected the code
+        id: recurs
+        if: ${{ !cancelled() && inputs.call && steps.models.outcome == 'failure' }}
+        run: |
+          python3 -B .github/junit.py recurs --log "$RUNNER_TEMP"/proof-logs/proof-build*.log >> "$GITHUB_OUTPUT"
+
       # A run on main's file keeps its build where the build stage passed and
       # none is kept of these sources. The engine's check of a commit to merge
       # is such a run, so main's next checks start from it as soon as it is
@@ -278,14 +287,14 @@ jobs:
 
       - name: Keep the Lake build directory
         if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
-        uses: actions/cache/save@v4
+        uses: ./.github/actions/cache-save
         with:
           path: proof/.lake
           key: ${{ steps.keep.outputs.key }}
 
       - name: Keep the module timings
         if: ${{ !cancelled() && steps.keep.outputs.passed == 'true' && steps.times-cache.outputs.cache-hit != 'true' && hashFiles('proof/whitefoot-times') != '' }}
-        uses: actions/cache/save@v4
+        uses: ./.github/actions/cache-save
         with:
           path: proof/whitefoot-times
           key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
@@ -307,11 +316,11 @@ jobs:
         env:
           UNIT: proof
         run: |
-          python3 -B .github/junit.py stages --command proof --job "Lean model and proofs" --unit "$UNIT" \
+          python3 -B .github/junit.py stages --command proof --job "Lean model and proofs" --unit="$UNIT" \
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
           echo "artifact=stages-proof-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
         with:
           name: ${{ steps.stages.outputs.artifact }}
@@ -349,10 +358,12 @@ jobs:
               out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
               if failed:
                   text = f"the job {key} ended in {result}; the run's list of jobs says which step"
-                  note = ((value or {}).get("outputs") or {}).get("note")
+                  outputs = (value or {}).get("outputs") or {}
+                  note = outputs.get("note")
                   if note:
                       text = f"{note}\n{text}"
-                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+                  kind = ' type="recurs"' if result == "failure" and outputs.get("recurs") == "true" else ""
+                  out.append(f"    <error{kind} message={quoteattr(text)}>{escape(text)}</error>")
               out.append("  </testsuite>")
           out.append("</testsuites>")
           path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
@@ -428,13 +439,13 @@ jobs:
             echo "The stage files are incomplete after a wait of $delay s."
           done
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ inputs.batch_manifest != '' }}
         with:
           name: lot-check-${{ github.run_attempt }}

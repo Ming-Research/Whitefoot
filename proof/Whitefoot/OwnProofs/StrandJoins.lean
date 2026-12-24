@@ -118,6 +118,7 @@ theorem claimed_strand (reach : R.Reached m) {i : StrandId} (h : i ∈ claimed m
   · obtain ⟨g, hg, mem⟩ := List.mem_flatMap.mp mem
     exact found g (shape.children g hg i mem)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- One strand is replaced, `gone` leave the strands to be joined and `extra`
 are added and are now to be joined. -/
 theorem Joins.replace {xs extra : List (Strand P)} {st st' : Strand P} {gone : List StrandId} (h : Joins R xs)
@@ -222,6 +223,7 @@ theorem Joins.replace {xs extra : List (Strand P)} {st st' : Strand P} {gone : L
     · exact h.walk y old open_ w hw
     · exact (alone y new).2.2.2 w hw
 
+omit [Code C P] [DecidableEq Ty] in
 /-- One strand is replaced by one with the same strands to join, that has not
 completed and keeps the result and the function it began with. -/
 theorem Joins.keep {xs : List (Strand P)} {st st' : Strand P} (h : Joins R xs)
@@ -276,7 +278,7 @@ theorem ret_last {r : List Owned} (h : applyControl env m1 st f [] (.ret r) accs
     | (cases h
        rw [setStrand_strands, Machine.lastReturn_strands]
        exact .inr (.inl ⟨_, rfl, fun none_ => by
-         first | (simp [none_]; done) | (rename_i got; simp [none_] at got)⟩))
+         first | (simp; done) | (rename_i got; simp [none_] at got)⟩))
 
 /-- A start appends the strand it starts. -/
 theorem start_full {entry n : P} {args : List (String × Held)} {dest : Option Place}
@@ -672,6 +674,7 @@ theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : J
 
 /-! ## A machine whose root has nothing left to join -/
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Where the root has nothing left to join, every other strand has completed:
 one that has not is waited for by a strand that has not completed either, and
 so on up to the root. -/
