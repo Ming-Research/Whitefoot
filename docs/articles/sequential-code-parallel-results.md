@@ -123,12 +123,12 @@ index instead of from the previous element's state.
 ## 5. Loops
 
 Loops follow the same idea, with a rule of their own,
-[PAR-2](../../spec/kernel-spec.md). Iterations may overlap when each
-iteration writes its own elements, or when the only value carried from one
-iteration to the next is combined with one associative operation, such as
-`+wrap`, `imin` or `ior`. An iteration that waits, or that
-writes or consumes a place holding such a handle that it did not create,
-keeps the loop in order, even when each iteration has a place of its own:
+[PAR-2](../../spec/kernel-spec.md). A loop stays in order when an iteration
+waits, or writes or consumes a place holding such a handle that it did not
+create, even where each iteration has a place of its own. Otherwise
+iterations may overlap when each iteration writes its own elements, or when
+the only value carried from one iteration to the next is combined with one
+associative operation, such as `+wrap`, `imin` or `ior`:
 
 ```
 fn total(src: &[u64]) -> sum: u64 reads(src) {
