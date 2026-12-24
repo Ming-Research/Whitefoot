@@ -320,7 +320,7 @@ fn deciding_facts_of_arms_and_combinations_are_spelled_as_source() {
         (small, format!("  if bor(p, q) {{\n{}  }}\n", test(2, "bor(p, q)")), vec!["bor(p, q)"]),
         (
             small,
-            format!("  if band(p, q) {{\n    set y = 1_u64;\n  }} else {{\n{}  }}\n", test(2, "band(p, q)")),
+            format!("  if band(p, q) {{\n    set y = 1_u64;\n  }} else {{\n{}    set y = 2_u64;\n  }}\n", test(2, "band(p, q)")),
             vec!["bnot(band(p, q))"],
         ),
         (
