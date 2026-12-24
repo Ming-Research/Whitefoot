@@ -85,6 +85,10 @@ def inMatch := main_ ["  let c = choose(count: 0_u64);", "  match c {", "    Mis
   "      loop {", "      }", "    }", "    Taken(amount: x, spare: y) => {", "    }", "  }"] choiceDecl
 def inFor := main_ ["  for (i in 0_u64..1_u64) {", "    loop {", "    }", "  }"]
 def forSkipped := main_ ["  for (i in 0_u64..0_u64) {", "    loop {", "    }", "  }"]
+/-- Controls, of which the model without a point for an empty body was right:
+a counted loop whose own body is empty, and a loop with a statement. -/
+def forEmpty := main_ ["  for (i in 0_u64..1_u64) {", "  }"]
+def withStatement := main_ ["  loop {", "    let a = 1_u64;", "  }"]
 def headed := main_ ["  let a = 1_u64;", "  loop (", "    invariant one: a <= 1_u64", "  ) {", "  }"]
 def headedNested := main_ ["  let a = 1_u64;", "  loop (", "    invariant one: a <= 1_u64", "  ) {",
   "    loop (", "      invariant two: a <= 1_u64", "    ) {", "    }", "  }"]
@@ -96,7 +100,7 @@ def structural : List (String × String) :=
     ("after breaks", afterBreaks), ("in a loop's conditional", inLoopIf), ("initializer", initializer),
     ("initializer taken", initializerTaken), ("match arm", inMatch), ("counted body", inFor),
     ("counted body not run", forSkipped), ("header invariant", headed), ("nested headers", headedNested),
-    ("called function", called)]
+    ("called function", called), ("empty counted loop", forEmpty), ("loop with a statement", withStatement)]
 
 #eval check (structural.map fun (what, text) => (what, wrong text, []))
 
@@ -106,9 +110,11 @@ def structural : List (String × String) :=
   [("if taken", ifTaken), ("both branches", ifBoth), ("after a join", afterJoin),
     ("after breaks", afterBreaks), ("in a loop's conditional", inLoopIf),
     ("initializer taken", initializerTaken), ("match arm", inMatch), ("counted body", inFor),
-    ("header invariant", headed), ("nested headers", headedNested), ("called function", called)].map
+    ("header invariant", headed), ("nested headers", headedNested), ("called function", called),
+    ("loop with a statement", withStatement)].map
       (fun (what, text) => (what, problems what text, diverges what)) ++
-  [("if skipped", ifSkipped), ("initializer", initializer), ("counted body not run", forSkipped)].map
+  [("if skipped", ifSkipped), ("initializer", initializer), ("counted body not run", forSkipped),
+    ("empty counted loop", forEmpty)].map
     (fun (what, text) => (what, problems what text, [])))
 
 /-! ## In an atomic block -/
