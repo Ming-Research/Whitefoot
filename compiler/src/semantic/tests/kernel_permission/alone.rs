@@ -609,7 +609,8 @@ fn adjacent_loops_work_grows_at_most_five_fold_when_they_double() {
 }
 
 /// [PAR-1] an outer pair each of whose writes is apart by the call before it
-/// alone: the layers inside are judged one by one, and none is permitted.
+/// alone, which takes from each write its overlap with that call: the layers
+/// inside are judged one by one, and the branches still make a run.
 #[test]
 fn layers_judged_one_by_one_grow_at_most_five_fold_when_they_double() {
     let sized = |count| {
@@ -620,5 +621,26 @@ fn layers_judged_one_by_one_grow_at_most_five_fold_when_they_double() {
             each(count, |at| format!("    if h{at} {{\n      let a{at} = below(value: x);\n      set cells^[x] = 1_u64;\n    }}\n")),
         )
     };
-    grows_at_most_five_fold("layers one by one", [4, 8, 16], sized, |_| [1, 1, 0]);
+    grows_at_most_five_fold("layers one by one", [4, 8, 16], sized, |count| [count, 2, 0]);
+}
+
+/// [PAR-1] as the nested pairs, inside a statement whose separation rests on
+/// the innermost call: each layer is judged beside all those around it.
+#[test]
+fn nested_layers_judged_one_by_one_grow_at_most_five_fold_when_the_nesting_doubles() {
+    let sized = |depth: usize| {
+        let (callees, _) = BELOW_ABOVE.split_once("fn alone").expect("the callees are first");
+        let opened = each(depth, |at| {
+            let within = "  ".repeat(at + 1);
+            format!("{within}let a{at} = settled(value: x{at});\n{within}if y{at} {{\n{within}  let b{at} = needs(value: z);\n")
+        });
+        let within = "  ".repeat(depth + 2);
+        format!(
+            "{SETTLED}{NEEDS}{callees}fn alone(cells: &[u64], x: u64, y: u64, z: u64, f: Bool, g: Bool{}) -> result: unit writes(cells) contract {{\n  requires x <= 10_u64;\n  requires 10_u64 <= y;\n  requires x < cells^.len;\n  requires y < cells^.len;\n  requires z < 4_u64;\n}} {{\n  if f {{\n{opened}{within}let last = below(value: x);\n{within}set cells^[x] = 1_u64;\n{}  }}\n  if g {{\n    set cells^[y] = 2_u64;\n  }}\n  return unit;\n}}\n",
+            each(depth, |at| format!(", x{at}: u64, y{at}: Bool")),
+            each(depth, |at| format!("{}}}\n", "  ".repeat(depth + 2 - at))),
+        )
+    };
+    // The outer pair, the nested ones, and the innermost two calls.
+    grows_at_most_five_fold("nested layers one by one", [2, 4, 8], sized, |depth| [2 * depth + 1, depth + 2, 0]);
 }

@@ -53,6 +53,9 @@ pub(crate) struct Spelling {
 pub(crate) struct OldVerdict {
     pub(crate) key: Key,
     pub(crate) granted: bool,
+    /// The kind of a permission's denial, with the statement form it does
+    /// not judge where that is why; empty for any other verdict.
+    pub(crate) denial: String,
 }
 
 /// One inventory's inputs.

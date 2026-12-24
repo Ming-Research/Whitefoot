@@ -116,7 +116,7 @@ impl TheoryWork {
     }
 }
 
-/// Every call of the theory on this thread, whichever judgment made it.
+/// The calls of the theory on this thread, whichever judgment made them.
 #[cfg(test)]
 pub(crate) mod counted {
     use std::cell::Cell;
@@ -137,6 +137,11 @@ pub(crate) mod counted {
     /// The work since it was last taken.
     pub(crate) fn take() -> TheoryWork {
         WORK.with(Cell::take)
+    }
+
+    /// Makes the work since it was last taken `work`.
+    pub(crate) fn put(work: TheoryWork) {
+        WORK.with(|counted| counted.set(work));
     }
 }
 

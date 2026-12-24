@@ -528,7 +528,7 @@ fn decide_formed(
         work = add(work, more);
         if proved {
             work.shortcut += 1;
-            if cfg!(debug_assertions) && !negation.contradictory().0 {
+            if cfg!(debug_assertions) && !contradictory_again(&negation) {
                 return Err(StateFailure(format!(
                     "the shortcut proves {}, and the whole problem is not contradictory",
                     goal()
@@ -559,6 +559,17 @@ fn decide_formed(
         },
         work,
     ))
+}
+
+/// Whether the whole of a problem the shortcut proved is contradictory, asked
+/// by a build with debug assertions alone: no work of the derivation.
+fn contradictory_again(negation: &Problem) -> bool {
+    #[cfg(test)]
+    let before = theory::counted::take();
+    let contradictory = negation.contradictory().0;
+    #[cfg(test)]
+    theory::counted::put(before);
+    contradictory
 }
 
 /// Whether two steps that meet where `condition` holds are apart [OWN-7,
