@@ -458,7 +458,7 @@ private theorem walk_fault {n : Nat} {queue : List (Ty × ValuePlace)} {seen : L
 
 private theorem fault : PlaceFaultReached := by
   intro inv t u s p decls ok eq
-  unfold misplacedAt at eq
+  unfold misplacedAt misplacedIn at eq
   obtain ⟨⟨v, q⟩, summary, same⟩ := Option.map_eq_some_iff.mp eq
   cases walk : firstRefused inv (2 ^ 24) [(t, s)] [] with
   | none =>

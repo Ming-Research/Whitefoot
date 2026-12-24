@@ -9,9 +9,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::requirement_subscripts::{decided, decided_of, field};
-use super::{MAIN, judge, span};
+use super::{APART, MAIN, judge, span};
 use crate::semantic::ProofReceipts;
 use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::kernel::permission::recording::Recording;
+use crate::semantic::kernel::permission::report::lines;
+use crate::semantic::kernel::permission::{Resting, Verdict};
 use crate::{CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet, SourceInput};
 
 macro_rules! case {
@@ -37,15 +40,21 @@ fn program(items: &[&str]) -> String {
 
 /// A function that tests what `callee` requires, `width` bounding the element
 /// in the place of 3, and calls it.
-fn caller(head: &str, callee: &str, width: &str) -> String {
+fn caller(callee: &str, width: &str) -> String {
     format!(
-        "fn probe({head}a: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 reads(a), reads(b) {{\n  if 0_u64 < b^.len {{\n    let at = b^[0_u64].len;\n    if at < a^.len {{\n      if a^[at].len <= {width} {{\n        return {callee}(a: a, b: b, i: 0_u64);\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
+        "fn probe(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 reads(a), reads(b) {{\n  if 0_u64 < b^.len {{\n    let at = b^[0_u64].len;\n    if at < a^.len {{\n      if a^[at].len <= {width} {{\n        return {callee}(a: a, b: b, i: 0_u64);\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
     )
 }
 
-/// A type whose invariant leaves a function that takes a value of it to the
-/// active verdict [INV-2].
-const SPAN: &str = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n";
+/// `probe`, whose last statement returns 0, with a loop before it that leaves
+/// it to the active verdict.
+fn undecided(probe: &str) -> String {
+    probe
+        .replacen("probe(", "probe(out: &[u64], ", 1)
+        .replacen(" pure ", " writes(out) ", 1)
+        .replacen("reads(b) {", "reads(b), writes(out) {", 1)
+        .replacen("\n  return 0_u64;\n}\n", &format!("\n{APART}  return 0_u64;\n}}\n"), 1)
+}
 
 /// Checks that `source` stops as an unsupported capability, and gives what
 /// the draft's acceptance did with each function before it.
@@ -121,7 +130,7 @@ fn a_nested_requirement_holds_after_it_and_no_earlier() {
 /// allows at the clause.
 #[test]
 fn a_nested_clause_s_instance_is_owed() {
-    let source = program(&[&declared("narrow", AT_MOST), &caller("", "narrow", "4_u64")]);
+    let source = program(&[&declared("narrow", AT_MOST), &caller("narrow", "4_u64")]);
     let failure = decided_of(&source, "probe").expect_err("4 is more than 3");
     let text = failure.to_string();
     assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");
@@ -153,13 +162,13 @@ fn a_function_kept_on_the_active_verdict_stops_at_a_nested_clause() {
         made.iter().any(|(name, decision)| name.starts_with("probe") && matches!(decision, Decision::Kept { .. }))
     };
     for contract in [AT_MOST, RESULT] {
-        let own = declared("probe", contract).replace("probe(", "probe(span: Span, ");
-        assert!(kept(&unsupported(&program(&[SPAN, &own]))), "{contract}");
-        let source = program(&[SPAN, &declared("narrow", contract), &caller("span: Span, ", "narrow", "3_u64")]);
+        let own = undecided(&declared("probe", contract));
+        assert!(kept(&unsupported(&program(&[&own]))), "{contract}");
+        let source = program(&[&declared("narrow", contract), &undecided(&caller("narrow", "3_u64"))]);
         assert!(kept(&unsupported(&source)), "{contract}");
     }
     // Neither stops where the contract has no such clause.
-    let plain = program(&[SPAN, &declared("narrow", ""), &caller("span: Span, ", "narrow", "3_u64")]);
+    let plain = program(&[&declared("narrow", ""), &undecided(&caller("narrow", "3_u64"))]);
     assert!(judge(&plain, RuleSet::Draft).is_ok(), "{plain}");
 }
 
@@ -248,6 +257,42 @@ fn an_invariant_s_computed_offset_is_judged_by_each_rule_set() {
     }
 }
 
+/// [PAR-1] a call's nested requirement is an obligation of the iteration that
+/// makes the call. Where only the loop's `low`, which the iterations before
+/// established, gives it, the loop has no permission, and the report names
+/// the call; tested in the iteration, it leaves the loop its permission.
+#[test]
+fn a_nested_requirement_resting_on_the_iterations_before_denies_the_loop_its_permission() {
+    let source = |body: &str| {
+        let narrow = declared("narrow", "  requires a^[b^[i].len].len <= most;\n").replace("i: u64)", "i: u64, most: u64)");
+        let probe = format!(
+            "fn probe(count: u64, a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], seen: &[u64], out: &[u64]) -> r: u64 reads(a), reads(b), reads(seen), writes(out) contract {{\n  requires count <= seen^.len;\n  requires count <= out^.len;\n}} {{\n  if 0_u64 < b^.len {{\n    let at = b^[0_u64].len;\n    if at < a^.len {{\n      let size = a^[at].len;\n      for (\n        k in 0_u64..count,\n        invariant forall low(x in 0_u64..k): size <= seen^[x]\n      ) {{\n        if 0_u64 < k {{\n          let before = k - 1_u64;\n          let most = seen^[before];\n{body}        }}\n        let here = seen^[k];\n        if size > here {{\n          loop @spin {{\n            let idle = 0_u64;\n          }}\n        }}\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
+        );
+        program(&[&narrow, &probe])
+    };
+    let called = "          let v = narrow(a: a, b: b, i: 0_u64, most: most);\n          set out^[k] = v;\n";
+    let tested = "          if size <= most {\n            let v = narrow(a: a, b: b, i: 0_u64, most: most);\n            set out^[k] = v;\n          }\n";
+    for (body, granted) in [(called, false), (tested, true)] {
+        let source = source(body);
+        let recording = Recording::start();
+        let verdict = decided(&source);
+        assert!(verdict.is_ok(), "{source}{verdict:?}");
+        let mut functions = recording.finish().into_iter().filter(|group| group.old.is_some()).flat_map(|group| group.functions);
+        let record = functions.find(|record| record.function == "probe").expect("the new checker judges the loop");
+        let permissions = record.permissions.as_ref().unwrap_or_else(|failure| panic!("{}", failure.0));
+        let [counted] = permissions.loops.as_slice() else { panic!("{source}{permissions:?}") };
+        let as_expected = match &counted.verdict {
+            Verdict::Granted => granted,
+            Verdict::Rests(Resting::Obligation { at, what }) => {
+                let named = record.spell(at);
+                !granted && *what == "a requirement of a call" && named.contains("narrow(a: a") && !named.contains("for (")
+            }
+            _ => false,
+        };
+        assert!(as_expected, "{source}{}", lines(permissions, |node| record.spell(node)).join("\n"));
+    }
+}
+
 /// Proof receipts kept in memory.
 #[derive(Default)]
 struct Kept {
@@ -274,13 +319,13 @@ impl ProofReceipts for Kept {
 fn an_edit_of_a_callee_s_nested_clause_judges_its_caller_again() {
     let receipts = Kept::default();
     let check = |bound: &str| {
-        let source = program(&[&declared("narrow", &AT_MOST.replace("3_u64", bound)), &caller("", "narrow", "3_u64")]);
+        let source = program(&[&declared("narrow", &AT_MOST.replace("3_u64", bound)), &caller("narrow", "3_u64")]);
         *receipts.reused.borrow_mut() = 0;
         let verdict = crate::driver::with_program_receipts(
             &[SourceInput::new("draft.wf", source.as_bytes())],
             None,
             CompilerLimits::default(),
-            RuleSet::Draft,
+            (RuleSet::Draft, crate::VerdictScope::BUNDLE),
             Some(&receipts),
             |_, _| Ok(()),
         );

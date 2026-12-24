@@ -18,13 +18,16 @@
 //! n writes behind it adds n definitions, however many of them its clause
 //! would meet.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::number::Num;
-use super::search::{Problem, Rule};
+use super::super::relation::Shared;
 use super::super::state::StateFailure;
 use super::super::state::values::ValueId;
+#[cfg(test)]
+use super::super::tallies::{self, Tally};
+use super::literal::{AtomId, Lin, Literal, Rel};
+use super::search::{Problem, Rule};
 
 /// The most atoms a problem holds [DER-2].
 pub(crate) const ATOMS: usize = 4096;
@@ -39,17 +42,20 @@ pub(crate) enum Ceiling {
 }
 
 /// A term of a clause.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Key {
     Atom(AtomId),
     /// A bound variable, by position.
     Bound(u32),
     /// The clause's read numbered `base` at the subscripts.
-    Read { base: u32, subscripts: Vec<Template> },
+    Read {
+        base: u32,
+        subscripts: Vec<Shared<Template>>,
+    },
 }
 
 /// An affine expression over a clause's terms.
-#[derive(Clone, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Template {
     pub(crate) terms: Vec<(Key, Num)>,
     pub(crate) constant: Num,
@@ -78,12 +84,22 @@ impl Template {
         }
     }
 
-    fn reads<'a>(&'a self, out: &mut Vec<(u32, &'a [Template])>) {
+    /// The reads this expression is over, a shared subscript's once however
+    /// often `walked` has met it.
+    fn reads<'a>(
+        &'a self,
+        out: &mut Vec<(u32, &'a [Shared<Template>])>,
+        walked: &mut HashSet<usize>,
+    ) {
         for (key, _) in &self.terms {
+            #[cfg(test)]
+            tallies::add(Tally::Walk);
             if let Key::Read { base, subscripts } = key {
                 out.push((*base, subscripts));
                 for subscript in subscripts {
-                    subscript.reads(out);
+                    if walked.insert(subscript.address()) {
+                        subscript.reads(out, walked);
+                    }
                 }
             }
         }
@@ -128,15 +144,16 @@ impl Clause {
     /// clause's own reads whose subscript there is that variable, bare.
     fn selectors(&self) -> BTreeMap<u32, Vec<(u32, usize)>> {
         let mut reads = Vec::new();
+        let walked = &mut HashSet::new();
         for (lower, upper) in &self.ranges {
-            lower.reads(&mut reads);
-            upper.reads(&mut reads);
+            lower.reads(&mut reads, walked);
+            upper.reads(&mut reads, walked);
         }
         for read in &self.cancelled {
-            read.reads(&mut reads);
+            read.reads(&mut reads, walked);
         }
         for literal in self.literals() {
-            literal.lin.reads(&mut reads);
+            literal.lin.reads(&mut reads, walked);
         }
         let mut selectors: BTreeMap<u32, Vec<(u32, usize)>> = BTreeMap::new();
         for (base, subscripts) in reads {
@@ -180,18 +197,36 @@ pub(crate) trait Reads {
     /// Step 2 for the values the instances formed so far name.
     fn define(&mut self) -> Result<(), StateFailure>;
 
-    fn instance_lin(&mut self, template: &Template, values: &[Lin]) -> Result<Lin, StateFailure> {
+    /// What `template` comes to at `values`, with `formed` holding what each
+    /// shared subscript comes to there, so that one instance walks each once
+    /// however many of its literals are over it.
+    fn instance_lin(
+        &mut self,
+        template: &Template,
+        values: &[Lin],
+        formed: &mut HashMap<usize, Lin>,
+    ) -> Result<Lin, StateFailure> {
         let mut out = Lin::constant(template.constant.clone());
         for (key, coefficient) in &template.terms {
+            #[cfg(test)]
+            tallies::add(Tally::Term);
             let term = match key {
                 Key::Atom(atom) => Lin::atom(*atom),
                 Key::Bound(bound) => values.get(*bound as usize).cloned().unwrap_or_default(),
                 Key::Read { base, subscripts } => {
-                    let mut formed = Vec::with_capacity(subscripts.len());
+                    let mut at = Vec::with_capacity(subscripts.len());
                     for subscript in subscripts {
-                        formed.push(self.instance_lin(subscript, values)?);
+                        let value = match formed.get(&subscript.address()) {
+                            Some(value) => value.clone(),
+                            None => {
+                                let value = self.instance_lin(subscript, values, formed)?;
+                                formed.insert(subscript.address(), value.clone());
+                                value
+                            }
+                        };
+                        at.push(value);
                     }
-                    self.read(*base, &formed)?
+                    self.read(*base, &at)?
                 }
             };
             out = out.plus(&term.scaled(coefficient));
@@ -199,9 +234,14 @@ pub(crate) trait Reads {
         Ok(out)
     }
 
-    fn instance_literal(&mut self, template: &TemplateLiteral, values: &[Lin]) -> Result<Literal, StateFailure> {
+    fn instance_literal(
+        &mut self,
+        template: &TemplateLiteral,
+        values: &[Lin],
+        formed: &mut HashMap<usize, Lin>,
+    ) -> Result<Literal, StateFailure> {
         Ok(Literal {
-            lin: self.instance_lin(&template.lin, values)?,
+            lin: self.instance_lin(&template.lin, values, formed)?,
             rel: template.rel.clone(),
         })
     }
@@ -270,27 +310,28 @@ pub(crate) trait Reads {
     /// the guards hold at the tuple and the reads it depends on are defined.
     /// Its reads are the problem's from now on.
     fn instance(&mut self, clause: &Clause, tuple: &[Lin]) -> Result<Vec<Rule>, StateFailure> {
+        let formed = &mut HashMap::new();
         for read in &clause.cancelled {
-            self.instance_lin(read, tuple)?;
+            self.instance_lin(read, tuple, formed)?;
         }
         let mut premises = Vec::new();
         for (bound, (lower, upper)) in clause.ranges.iter().enumerate() {
             let value = tuple.get(bound).cloned().unwrap_or_default();
-            let lower = self.instance_lin(lower, tuple)?;
-            let upper = self.instance_lin(upper, tuple)?;
+            let lower = self.instance_lin(lower, tuple, formed)?;
+            let upper = self.instance_lin(upper, tuple, formed)?;
             premises.push(Literal::at_most(&lower, &value));
             premises.push(Literal::below(&value, &upper));
         }
         for guard in &clause.guards {
-            premises.push(self.instance_literal(guard, tuple)?);
+            premises.push(self.instance_literal(guard, tuple, formed)?);
         }
         let mut rules = Vec::with_capacity(clause.conclusions.len());
         for conclusion in &clause.conclusions {
             let mut guards = premises.clone();
             for defined in &conclusion.defined {
-                guards.push(self.instance_literal(defined, tuple)?);
+                guards.push(self.instance_literal(defined, tuple, formed)?);
             }
-            let literal = self.instance_literal(&conclusion.literal, tuple)?;
+            let literal = self.instance_literal(&conclusion.literal, tuple, formed)?;
             rules.push(Rule {
                 guards,
                 conclusions: vec![literal],

@@ -823,11 +823,12 @@ certificate steps are judged by part L10 at the toy's state and at the point
 `scopeOf` gives that loop, the toy's own by default. -/
 def sepJudges (st : Toy) (separated : List (String × String)) (basis : Bool := false)
     (scopeOf : CertifiedLoop String → Scope cs := fun _ => sc) : Judges String :=
-  let sep : String → String → Derived := fun p q => if separated.contains (p, q) then .proved else .notProved
+  let sep : String → String → Derived := fun p q => if separated.contains (p, q) then .proved else .unproved
   { separate := sep, obligations := fun _ => .proved, separateWith := fun _ => sep,
     steps := fun l => StepJudge.at toyC (scopeOf l) st,
     basis := fun _ _ => basis, identity := fun _ _ => false, body := fun _ => [], callees := [],
-    next := fun _ => [], oneWord := fun _ => false, nodes := [] }
+    next := fun _ => [], oneWord := fun _ => false, nodes := [],
+    holdsHandle := fun _ => false }
 
 /-- An iteration that writes the slot its binder selects. -/
 def writesSlot : Member String := { accesses := [{ use := .write, place := some "out[k]" }] }

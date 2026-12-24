@@ -15,6 +15,8 @@ Checking one module never takes work exponential in the program or its written p
 ### decision an-accepted-program-has-one-behavior
 An accepted program has one observable behavior fixed by the language; no build mode, flag, optimization or backend changes what it does.
 - rejected: an agent proposed build modes or switches that trade behavior for speed, such as debug and release builds that differ on integer overflow; the owner rejected it, because then the program that was checked is not the program that runs.
+- replaced: licensing each optimization by its own rule, with no general sentence, in the draft, was on main; the owner changed it, because an optimization no rule lists would never have a ground in the text.
+- rejected: an agent proposed dropping the separate licence to merge equal pure calls once a general sentence stands; the owner rejected it, because the condition for which calls may merge would be lost and each compiler writer would derive it anew.
 
 ### decision proved-facts-may-reach-the-backend
 Every fact the checker has discharged may be given to the backend as attributes, flags, metadata or assumptions; a supplied fact adds no runtime branch and changes no verdict [DIAG-2].

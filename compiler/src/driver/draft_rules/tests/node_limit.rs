@@ -104,6 +104,9 @@ impl Env for Names<'_> {
     fn const_field(&self, _: DeclarationId, _: &[u32]) -> Option<Num> {
         None
     }
+    fn const_generic_name(&self, _: DeclarationId) -> Option<String> {
+        None
+    }
     fn parts(&self, _: CheckedType) -> Parts {
         Parts::Integer
     }

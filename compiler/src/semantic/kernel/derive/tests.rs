@@ -7,10 +7,13 @@
 
 use std::collections::BTreeMap;
 
-use super::instances::{ATOMS, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Template, TemplateLiteral};
-use super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::number::Num;
+use super::super::relation::Shared;
 use super::super::state::StateFailure;
+use super::instances::{
+    ATOMS, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Template, TemplateLiteral,
+};
+use super::literal::{AtomId, Lin, Literal, Rel};
 use super::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 
@@ -787,7 +790,7 @@ fn read_at_bound(offset: i128) -> Key {
     subscript.constant = n(offset);
     Key::Read {
         base: 0,
-        subscripts: vec![subscript],
+        subscripts: vec![Shared::new(subscript)],
     }
 }
 
@@ -1012,14 +1015,17 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
                             (
                                 Key::Read {
                                     base: 0,
-                                    subscripts: vec![Template::key(Key::Bound(0)), Template::constant(n(element))],
+                                    subscripts: vec![
+                                        Shared::new(Template::key(Key::Bound(0))),
+                                        Shared::new(Template::constant(n(element))),
+                                    ],
                                 },
                                 n(1),
                             ),
                             (
                                 Key::Read {
                                     base: 1,
-                                    subscripts: vec![Template::constant(n(element))],
+                                    subscripts: vec![Shared::new(Template::constant(n(element)))],
                                 },
                                 n(-1),
                             ),
@@ -1107,7 +1113,7 @@ fn atoms_past_the_instances_ceiling_are_counted_before_it_is_named() {
                 terms: vec![(
                     Key::Read {
                         base,
-                        subscripts: vec![Template::key(Key::Bound(0))],
+                        subscripts: vec![Shared::new(Template::key(Key::Bound(0)))],
                     },
                     n(-1),
                 )],

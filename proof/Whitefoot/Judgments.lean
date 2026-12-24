@@ -67,10 +67,12 @@ inductive SubscriptFailure where
   deriving Repr
 
 /-- What a branch condition fails [OP-5]: its value mode and type, or its
-being redundant, with its decided truth. -/
+being decided by its basis, with its truth: redundant where the deletion alone
+does what the program did, and decided where it does not. -/
 inductive ConditionFailure where
   | modeAndType (exact : Bool) (ty : Ty)
   | redundant (truth : Bool)
+  | decided (truth : Bool)
   deriving Repr
 
 /-- The payload of a rejection [DIAG-1], as its rule's Rejection line names
@@ -118,8 +120,8 @@ inductive Repair where
   /-- The repair of an `==` whose operands' type is not an equality type: the
   part OP-16 names (`eqRepairPart`). -/
   | eqPart (part : Ty)
-  /-- OP-5's repair of a redundant condition: remove the test and its dead
-  branch, keeping the selected branch, the true one or the false one, with its
+  /-- OP-5's repair of a condition its basis decides: remove the test and its
+  dead branch, keeping the selected branch, the true one or the false one, with its
   execution and delivery [GIVE-1]. -/
   | removeTest (keeps : Bool)
   deriving Repr
@@ -264,9 +266,14 @@ def placeRound (inv : Inventory) (S : PlaceTable) : PlaceTable :=
 def placeSummaries (inv : Inventory) : PlaceTable :=
   iterateRounds (placeRound inv) (roundBoundBy inv siteCount) ((keys inv).map fun k => (k, ({} : PlaceSum)))
 
+/-- A type's summary at a place, under a table. A caller with many questions
+computes `placeSummaries` once and reads it here. -/
+def placeSumIn (inv : Inventory) (S : PlaceTable) (t : Ty) (s : ValuePlace) : PlaceSum :=
+  (placeSums inv S t).getD s.idx {}
+
 /-- A type's summary at a place, under the placement summaries. -/
 def placeSumAt (inv : Inventory) (t : Ty) (s : ValuePlace) : PlaceSum :=
-  (placeSums inv (placeSummaries inv) t).getD s.idx {}
+  placeSumIn inv (placeSummaries inv) t s
 
 /-- Whether a value of a type may take a place: `PlacementHolds`, computed. -/
 def decidePlacement (inv : Inventory) (t : Ty) (s : ValuePlace) : Bool :=
@@ -291,9 +298,13 @@ def firstRefused (inv : Inventory) : Nat → List (Ty × ValuePlace) → List Ty
 first refused part, with the place it would take. The summaries decide whether
 one is refused; they keep the refusal the fewest rounds reach, which need not
 be the first, so the walk names it. Where the walk's steps run out the
-summaries' own refusal is named. -/
+summaries' own refusal is named. `S` is the inventory's `placeSummaries`. -/
+def misplacedIn (inv : Inventory) (S : PlaceTable) (t : Ty) (s : ValuePlace) : Option (Ty × ValuePlace) :=
+  (placeSumIn inv S t s).refused.map fun found => (firstRefused inv (2 ^ 24) [(t, s)] []).getD found
+
+/-- `misplacedIn` under the placement summaries. -/
 def misplacedAt (inv : Inventory) (t : Ty) (s : ValuePlace) : Option (Ty × ValuePlace) :=
-  (placeSumAt inv t s).refused.map fun found => (firstRefused inv (2 ^ 24) [(t, s)] []).getD found
+  misplacedIn inv (placeSummaries inv) t s
 
 -- spec TYPE-9 5cc920af2ad11b35
 /-- What takes a place: a value of a type, or a reference, which takes no
@@ -357,19 +368,24 @@ def Type9At.text : Type9At → String
 -- spec TYPE-9 998e88cee4269034
 /-- TYPE-9 over a program's questions, in the semantic stage: the first
 question whose type refuses its place, or a type below it refuses the place
-its step gives, is rejected at its site, with the refused type `misplacedAt`
+its step gives, is rejected at its site, with the refused type `misplacedIn`
 gives (`PlaceFaultReached`), the place it would take and the places its
-Placement cell admits, and with a repair. -/
-def judgeType9 (inv : Inventory) (qs : List PlaceQuestion) : Verdict :=
+Placement cell admits, and with a repair. `S` is the inventory's
+`placeSummaries`. -/
+def judgeType9In (inv : Inventory) (S : PlaceTable) (qs : List PlaceQuestion) : Verdict :=
   firstReject (qs.map fun q =>
     match q.placed with
     | .reference _ => .accept
     | .value t =>
-      match misplacedAt inv t q.site with
+      match misplacedIn inv S t q.site with
       | none => .accept
       | some found =>
         .reject "TYPE-9" .semantic q.at_.text
           (.placement found.1 found.2 (ValuePlace.all.filter (rowOf inv found.1).placement.admits)) (some .given))
+
+/-- `judgeType9In` under the placement summaries. -/
+def judgeType9 (inv : Inventory) (qs : List PlaceQuestion) : Verdict :=
+  judgeType9In inv (placeSummaries inv) qs
 
 /-! ## OP-16 -/
 

@@ -441,7 +441,7 @@ def stateTracking (H : AtomicStackHolds) (L : StateOriginsLanding) (R : Realized
   At := Tracked R
   Wait := Waiting R
   Closed := Closed R
-  keep hk k := fun fn j b a pt hb ha => tracked_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
+  keep hk _ k := fun fn j b a pt hb ha => tracked_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
   keepWait hk k := fun fn j b a pt hb ha => origins_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
   children _ k := k
   childrenWait _ k := k

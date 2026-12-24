@@ -210,6 +210,7 @@ mod tests {
                 ..Frame::default()
             },
             clause: CheckedRangeClause {
+                carried: false,
                 contract_reads: Vec::new(),
                 declaration: crate::DeclarationId::from_index(0).unwrap(),
                 name: "frame".into(),
