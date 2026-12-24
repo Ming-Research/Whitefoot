@@ -56,6 +56,7 @@ fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>)
             }
             any
         }
+        Relation::Differ(both) => holds(&both[0], value)? != holds(&both[1], value)?,
         Relation::Atom(Atom::Compare(atom)) => {
             let mut sum = atom.constant().small()?;
             for (key, coefficient) in atom.terms() {
@@ -433,8 +434,7 @@ impl Combination {
         }
     }
 
-    /// The relation the formation gives it: `bxor` is the disjunction of its
-    /// two ways to hold.
+    /// The relation the formation gives it.
     fn relation(&self, a: ValueId, b: ValueId) -> Relation<ValueId> {
         let not = |inner| Relation::Not(Box::new(inner));
         match self {
@@ -442,11 +442,7 @@ impl Combination {
             Self::Band(left, right) => Relation::And(vec![left.relation(a, b), right.relation(a, b)]),
             Self::Bor(left, right) => Relation::Or(vec![left.relation(a, b), right.relation(a, b)]),
             Self::Bxor(left, right) => {
-                let (left, right) = (left.relation(a, b), right.relation(a, b));
-                Relation::Or(vec![
-                    Relation::And(vec![left.clone(), not(right.clone())]),
-                    Relation::And(vec![not(left), right]),
-                ])
+                Relation::Differ(Box::new([left.relation(a, b), right.relation(a, b)]))
             }
             Self::Bnot(inner) => not(inner.relation(a, b)),
         }

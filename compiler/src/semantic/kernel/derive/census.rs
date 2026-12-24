@@ -303,6 +303,7 @@ fn nodes<V>(relation: &Relation<V>) -> usize {
     match relation {
         Relation::Not(inner) => 1 + nodes(inner),
         Relation::And(parts) | Relation::Or(parts) => 1 + parts.iter().map(nodes).sum::<usize>(),
+        Relation::Differ(both) => 1 + both.iter().map(nodes).sum::<usize>(),
         _ => 1,
     }
 }

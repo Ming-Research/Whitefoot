@@ -1229,6 +1229,56 @@ fn enum_equality(k: usize) -> (String, usize) {
     (text, goals)
 }
 
+/// A condition of `k` flags known true and one that is not known.
+fn known_parts(k: usize) -> (String, usize) {
+    let parameters = (0..=k).map(|j| format!("p{j}: Bool")).collect::<Vec<_>>().join(", ");
+    let mut probe = Probe::new(&format!("{parameters}, x: u64"), &["x <= 7_u64".to_owned()]);
+    for j in 0..k {
+        probe.line(1, &format!("if bnot(p{j}) {{"));
+        probe.line(2, "return unit;");
+        probe.line(1, "}");
+    }
+    probe.line(1, "let c1 = band(p0, p1);");
+    for j in 2..=k {
+        probe.line(1, &format!("let c{j} = band(c{}, p{j});", j - 1));
+    }
+    probe.line(1, &format!("if c{k} {{"));
+    probe.line(2, "return unit;");
+    probe.line(1, "}");
+    probe.goal(1, "x <= 7_u64");
+    probe.finish()
+}
+
+/// A condition of `k` nested rows, `band` and `bor` by turns, over flags of
+/// which none is known.
+fn alternating_rows(k: usize) -> (String, usize) {
+    let parameters = (0..=k).map(|j| format!("p{j}: Bool")).collect::<Vec<_>>().join(", ");
+    let mut probe = Probe::new(&format!("{parameters}, x: u64"), &["x <= 7_u64".to_owned()]);
+    probe.line(1, "let c1 = bor(p0, p1);");
+    for j in 2..=k {
+        let row = if j % 2 == 0 { "band" } else { "bor" };
+        probe.line(1, &format!("let c{j} = {row}(c{}, p{j});", j - 1));
+    }
+    probe.line(1, &format!("if c{k} {{"));
+    probe.line(2, "return unit;");
+    probe.line(1, "}");
+    probe.goal(1, "x <= 7_u64");
+    probe.finish()
+}
+
+/// [DER-3] each known part of a combination is one question of the basis.
+#[test]
+fn a_condition_of_known_parts_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("known-parts", known_parts);
+}
+
+/// [DER-3] a combination nested in another is asked once, not once for each
+/// way the rows above it hold.
+#[test]
+fn a_condition_of_alternating_rows_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("alternating-rows", alternating_rows);
+}
+
 /// [OP-5, DER-3] the judgment of each condition of a chain reads the facts
 /// before it once.
 #[test]
@@ -1240,7 +1290,7 @@ fn a_chain_of_guarded_conditions_grows_at_most_five_fold_when_it_doubles() {
 /// rows above it do not double the work.
 #[test]
 fn a_condition_of_shared_truth_rows_grows_at_most_five_fold_when_it_doubles() {
-    grows_at_most_five_fold("shared-rows", shared_rows);
+    grows_at_most_five_fold_over("shared-rows", shared_rows, [4, 8, 16]);
 }
 
 /// [OP-5, DER-3] the basis takes no case, so the ways an equality fails are
@@ -1248,4 +1298,19 @@ fn a_condition_of_shared_truth_rows_grows_at_most_five_fold_when_it_doubles() {
 #[test]
 fn a_condition_over_an_enum_s_equality_grows_at_most_five_fold_when_it_doubles() {
     grows_at_most_five_fold("enum-equality", enum_equality);
+}
+
+#[test]
+fn temporary_where_shared_rows_spend_their_time() {
+    let mut out = String::new();
+    for k in [8, 12, 14, 16, 18] {
+        let (source, _) = shared_rows(k);
+        let started = Instant::now();
+        let (kept, _) = checked(&source, "probe");
+        let checked = started.elapsed();
+        let mut state = kept.state().expect("the state forms");
+        let _ = walk(&kept, &mut state, Shortcuts::Off);
+        out.push_str(&format!("{k}: checked {checked:?}, walked {:?}\n", started.elapsed() - checked));
+    }
+    panic!("{out}");
 }

@@ -145,6 +145,8 @@ pub(crate) enum Relation<K> {
     Not(Box<Relation<K>>),
     And(Vec<Relation<K>>),
     Or(Vec<Relation<K>>),
+    /// Exactly one of the two holds [OP-7].
+    Differ(Box<[Relation<K>; 2]>),
 }
 
 /// The two kinds of atom [REL-1].
@@ -513,6 +515,7 @@ impl<K: Ord + Clone> Relation<K> {
             Self::Not(inner) => Relation::Not(Box::new(inner.map_keys(map))),
             Self::And(parts) => Relation::And(parts.iter().map(|part| part.map_keys(map)).collect()),
             Self::Or(parts) => Relation::Or(parts.iter().map(|part| part.map_keys(map)).collect()),
+            Self::Differ(both) => Relation::Differ(Box::new([both[0].map_keys(map), both[1].map_keys(map)])),
             Self::Atom(Atom::Compare(atom)) => {
                 let mut sum = Sum::constant(atom.constant.clone());
                 for (key, coefficient) in &atom.terms {

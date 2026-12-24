@@ -860,6 +860,11 @@ fn relation_reads(relation: &Relation<Read>, reads: &mut Vec<Read>) {
             for part in parts {
                 relation_reads(part, reads);
             }
+        Relation::Differ(both) => {
+            for part in both.as_ref() {
+                relation_reads(part, reads);
+            }
+        }
         }
         Relation::Atom(Atom::Compare(atom)) => {
             for (read, _) in atom.terms() {

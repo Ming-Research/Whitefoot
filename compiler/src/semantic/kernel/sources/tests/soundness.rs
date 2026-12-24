@@ -385,6 +385,7 @@ impl At<'_, '_> {
             Relation::Not(inner) => !self.relation(inner)?,
             Relation::And(parts) => parts.iter().try_fold(true, |all, part| Ok::<_, String>(all && self.relation(part)?))?,
             Relation::Or(parts) => parts.iter().try_fold(false, |any, part| Ok::<_, String>(any || self.relation(part)?))?,
+            Relation::Differ(both) => self.relation(&both[0])? != self.relation(&both[1])?,
         })
     }
 

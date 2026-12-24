@@ -8,7 +8,6 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use super::number::Num;
 use super::relation::{
     DomainSide, Linear, Read, Relation, Root, Step as ReadStep, Sum, Version, Written, compare, equality_parts,
 };
@@ -223,7 +222,7 @@ enum Given {
     Relation(Relation<ValueId>),
     /// A value of this truth that states no relation there, or not all it
     /// states as one.
-    Rest { value: ValueId, holds: bool, stated: Rc<Stated> },
+    Rest { value: ValueId, holds: bool },
 }
 
 /// What holds where the `Bool` value `value` is `holds`: the relations it
@@ -273,7 +272,7 @@ fn given(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Given
             Stated::Unlisted | Stated::Nothing => false,
         };
         if !gives {
-            found.push(Given::Rest { value: at, holds, stated });
+            found.push(Given::Rest { value: at, holds });
         }
     }
     Ok(found)
@@ -290,7 +289,7 @@ pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Resul
             Given::Relation(relation) => facts.push(Fact::Relation(relation)),
             // A truth literal's truth is a constant: where it is `holds` the
             // selection states nothing, and where it is not, a contradiction.
-            Given::Rest { value, holds, .. } => {
+            Given::Rest { value, holds } => {
                 let tag = state.tag(value)?;
                 let selected = truth_tag(holds);
                 if *state.node(tag) != Node::Constant(i128::from(selected)) {
@@ -303,29 +302,4 @@ pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Resul
         }
     }
     Ok(facts)
-}
-
-/// The relations that hold wherever the `Bool` value `value` is `holds`, as
-/// the basis asks for the literals of a condition's relation or of its
-/// negation [DER-3, OP-5]: a value that states nothing gives its variant
-/// atom, and one that is `holds` in one of several ways gives no more than
-/// what is common to them. `None` where a value's parts are not listed, a
-/// compiler limit.
-pub(crate) fn literals(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Option<Vec<Relation<ValueId>>>, StateFailure> {
-    let mut literals = Vec::new();
-    for given in given(state, value, holds)? {
-        match given {
-            Given::Relation(relation) => literals.push(relation),
-            Given::Rest { value, holds, stated } => match stated.as_ref() {
-                Stated::Unlisted => return Ok(None),
-                Stated::Nothing => {
-                    let tag = Sum::term(state.tag(value)?);
-                    let selected = Sum::constant(Num::from(i128::from(truth_tag(holds))));
-                    literals.push(compare(&tag, Written::Equal, &selected));
-                }
-                Stated::Row { .. } | Stated::Parts { .. } => {}
-            },
-        }
-    }
-    Ok(Some(literals))
 }

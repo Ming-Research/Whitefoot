@@ -53,7 +53,7 @@ use super::derive::{Outcome, Shortcuts, add};
 use super::invariant;
 use super::invariant::identity::Position;
 use super::state::Types;
-use derivation::{Derivation, One};
+use derivation::{Derivation, One, Tested};
 use obligations::{DraftKind, ExitRecords, ObligationKey, RecordKind};
 use operations::{IntegerStep, Mode};
 use payloads::{Origin, Payload};
@@ -854,11 +854,8 @@ impl<'c> Walk<'c> {
     }
 
     /// [OP-5] judges the condition of `record`, which the match that ends its
-    /// block tests, after its own evaluation and before its edges' facts. It
-    /// is decided true where the basis finds what holds on its false edge
-    /// contradictory, and false where it finds that of its true edge so
-    /// [DER-3]. A state the basis finds contradictory decides both and admits
-    /// the condition, which is asked only where one of the two is decided.
+    /// block tests, after its own evaluation and before its edges' facts, by
+    /// the basis there [DER-3].
     fn test(
         &mut self,
         state: &mut State<'_>,
@@ -872,26 +869,16 @@ impl<'c> Walk<'c> {
             return Ok(());
         };
         let value = state.class(*scrutinee)?;
-        let mut decided = None;
-        for truth in [true, false] {
-            let Some(literals) = super::truth::literals(state, value, !truth)? else {
+        let decided = match derivation.condition(state, point, value)? {
+            Tested::Unlisted => {
                 self.stop(record, Unsupported::EqualityParts);
                 return Ok(());
-            };
-            if literals.is_empty() {
-                continue;
             }
-            let relation = Relation::Not(Box::new(Relation::And(literals)));
-            if derivation.basis(state, point, &relation)? {
-                decided = Some((truth, relation));
-                break;
-            }
-        }
-        let decided = match decided {
-            Some((truth, relation)) if !derivation.basis(state, point, &Relation::False)? => {
+            Tested::Admitted => None,
+            Tested::Decided(truth) => {
                 let mut facts = Vec::new();
                 if !std::mem::replace(&mut self.decided, true) {
-                    for fact in derivation.deciding(state, point, &relation)? {
+                    for fact in derivation.deciding(state, point, value, truth)? {
                         facts.push(payloads::spell_fact(self, state, point, &fact)?);
                     }
                 }
@@ -902,7 +889,6 @@ impl<'c> Walk<'c> {
                 };
                 Some(Box::new(DecidedCondition { condition, truth, facts, order: self.next_order() }))
             }
-            _ => None,
         };
         self.sources.answers[record as usize] = Slot::Condition(decided);
         Ok(())

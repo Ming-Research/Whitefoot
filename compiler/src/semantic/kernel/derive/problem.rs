@@ -81,6 +81,13 @@ pub(crate) fn range_of(state: &State<'_>, value: ValueId) -> Option<(Num, Num)> 
     Some((Num::from(least), Num::from(greatest)))
 }
 
+/// The ways both hold, one of `left` and one of `right` holding each.
+fn product_of(left: &[Vec<Literal>], right: &[Vec<Literal>]) -> Vec<Vec<Literal>> {
+    left.iter()
+        .flat_map(|left| right.iter().map(move |right| [left.as_slice(), right.as_slice()].concat()))
+        .collect()
+}
+
 /// Adds alternatives that hold to a problem: one alternative as literals
 /// given, none as a contradiction, and several as a choice split by cases.
 pub(crate) fn hold(problem: &mut Problem, alternatives: Vec<Vec<Literal>>, reaches: bool) {
@@ -531,42 +538,15 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(out)
     }
 
-    /// The literals that hold wherever `relation` is `positive`, with no
-    /// case taken [DER-3]: a combination that holds in one of several ways
-    /// gives none, and one that never holds the literal that is false.
-    pub(crate) fn conjunction(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Literal>, StateFailure> {
-        let mut literals = Vec::new();
-        let mut pending = vec![(relation, positive)];
-        while let Some((relation, positive)) = pending.pop() {
-            match relation {
-                Relation::Not(inner) => pending.push((inner, !positive)),
-                Relation::And(parts) | Relation::Or(parts) => {
-                    if matches!(relation, Relation::And(_)) == positive || parts.len() == 1 {
-                        pending.extend(parts.iter().rev().map(|part| (part, positive)));
-                    } else if parts.is_empty() {
-                        literals.push(Literal::at_most(&Lin::constant(Num::ONE), &Lin::default()));
-                    }
-                }
-                Relation::True | Relation::False => {
-                    if matches!(relation, Relation::True) != positive {
-                        literals.push(Literal::at_most(&Lin::constant(Num::ONE), &Lin::default()));
-                    }
-                }
-                Relation::Atom(_) => {
-                    // An equality that does not hold is one disequality.
-                    let (holds, positive) = if positive { (relation.clone(), true) } else {
-                        match relation.denied() {
-                            Relation::Not(_) => (relation.clone(), false),
-                            denied => (denied, true),
-                        }
-                    };
-                    if let [alternative] = self.alternatives_of(&holds, positive)?.as_mut_slice() {
-                        literals.append(alternative);
-                    }
-                }
-            }
-        }
-        Ok(literals)
+    /// The literals an atom states, or a relation that always or never holds:
+    /// the basis [DER-3] asks for nothing that holds in several ways.
+    pub(crate) fn literals(&mut self, atom: &Relation<ValueId>) -> Result<Vec<Literal>, StateFailure> {
+        let mut alternatives = self.alternatives_of(atom, true)?;
+        Ok(match alternatives.len() {
+            0 => vec![Literal::at_most(&Lin::constant(Num::ONE), &Lin::default())],
+            1 => alternatives.remove(0),
+            _ => Vec::new(),
+        })
     }
 
     fn alternatives_of(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
@@ -609,19 +589,20 @@ impl<'s, 'f> Former<'s, 'f> {
                 for part in parts {
                     let part = self.alternatives_of(part, positive)?;
                     if product {
-                        out = out
-                            .iter()
-                            .flat_map(|left| {
-                                part.iter().map(move |right| {
-                                    let mut both = left.clone();
-                                    both.extend(right.iter().cloned());
-                                    both
-                                })
-                            })
-                            .collect();
+                        out = product_of(&out, &part);
                     } else {
                         out.extend(part);
                     }
+                }
+                out
+            }
+            Relation::Differ(both) => {
+                let [left, right] = both.as_ref();
+                let mut out = Vec::new();
+                for holds in [true, false] {
+                    let left = self.alternatives_of(left, holds)?;
+                    let right = self.alternatives_of(right, holds != positive)?;
+                    out.extend(product_of(&left, &right));
                 }
                 out
             }

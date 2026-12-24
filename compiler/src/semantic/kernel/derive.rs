@@ -12,6 +12,8 @@
 //!   congruence, and Fourier-Motzkin over the inequalities, each tightened
 //!   as it is written.
 //! - [`join`] records each join's bounds [STATE-4].
+//! - [`mod@basis`] is the weaker judgment that makes a condition decided and a
+//!   certificate redundant [DER-3]: the theory step alone, with no case.
 //! - [`shortcut`] is the decision on the part of a problem connected to its
 //!   goal, tried before the search of the whole problem; it changes which
 //!   work answers proved, never the outcome.
@@ -19,6 +21,7 @@
 //! A problem's two structural ceilings [DER-2] are the only bounds; nothing
 //! counts the derivation's work to select an outcome.
 
+pub(crate) mod basis;
 #[cfg(test)]
 pub(crate) mod census;
 pub(crate) mod instances;
@@ -41,6 +44,7 @@ use super::state::loops::CountedLoop;
 use super::state::values::{Condition, ValueId};
 use super::state::{Point, State, StateFailure};
 use crate::ir::IrBlockId;
+use basis::{Asked, Basis};
 use instances::{ATOMS, Ceiling, Clause, Reads};
 use literal::{Lin, Literal};
 use super::number::Num;
@@ -757,11 +761,8 @@ pub(crate) fn contradictory_with_no_split(state: &mut State<'_>, point: Point) -
     Ok((contradictory, work))
 }
 
-/// Whether the basis at `point` decides `relation` [DER-3]: the theory step
-/// finds its negation contradictory with the facts that hold there with no
-/// case and the type ranges of the values they name, no definition opened.
-/// A negation that holds in one of several ways is no literal of that step.
-/// With no relation, whether the basis finds the state contradictory.
+/// Whether the basis at `point` decides `relation` [DER-3], or with no
+/// relation, whether it finds the state contradictory.
 #[cfg_attr(not(test), expect(dead_code, reason = "the redundancy judgments and the derivation's tests read the basis; the checker reads it through the fact sources' adapter"))]
 pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
     let facts = state.facts(point)?;
@@ -770,31 +771,22 @@ pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relat
 
 /// Whether the basis at `point`, these facts holding there, decides
 /// `relation` [DER-3], or with none finds the facts contradictory, with the
-/// theory step's work. The facts that decide a redundant judgment are a part
-/// of those at its point [DIAG-1].
+/// theory step's work.
 pub(crate) fn basis_with(
     state: &mut State<'_>,
     point: Point,
     facts: &[Fact],
     relation: Option<&Relation<ValueId>>,
 ) -> Result<(bool, TheoryWork), StateFailure> {
-    let mut former = Former::new(state, point);
-    for fact in facts {
-        former.fact(fact)?;
-    }
-    let negated = match relation {
-        Some(relation) => former.conjunction(relation, false)?,
-        None => Vec::new(),
+    let asked = relation.map(Asked::Relation);
+    let Some((mut basis, ids)) = Basis::new(state, point, facts, asked.as_slice(), &mut |_, _| Ok(None))? else {
+        return Ok((false, TheoryWork::default()));
     };
-    former.ranges()?;
-    let mut set = units(&former.problem);
-    set.extend(negated.into_iter().map(Unit::given));
-    let theory = Theory {
-        atoms: &former.problem.atoms,
+    let decided = match ids.as_slice() {
+        [id] => basis.decides(*id),
+        _ => basis.contradictory(),
     };
-    let mut work = TheoryWork::default();
-    let decided = theory.contradiction(&set, &mut work).is_some();
-    Ok((decided, work))
+    Ok((decided, basis.work))
 }
 
 /// What posed a goal, from its description: the variant of the relation or

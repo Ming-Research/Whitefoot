@@ -182,6 +182,11 @@ pub(crate) fn relation_keys<K: Clone>(relation: &Relation<K>, keys: &mut Vec<K>)
             for part in parts {
                 relation_keys(part, keys);
             }
+        Relation::Differ(both) => {
+            for part in both.as_ref() {
+                relation_keys(part, keys);
+            }
+        }
         }
         Relation::Atom(Atom::Compare(atom)) => keys.extend(atom.terms().iter().map(|(key, _)| key.clone())),
         Relation::Atom(Atom::Domain(atom)) => {
