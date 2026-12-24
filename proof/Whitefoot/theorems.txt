@@ -1151,9 +1151,9 @@ SerialMatchesInOrder L12 open
 # The seven parts of `SerialMatchesInOrder` between two adjacent levels of
 # nesting (`ConcurrencyProof/SerialLevels.lean`), one in each file
 # What the seven share, ConcurrencyProof/SerialShared.lean
-LowerLocal L12 open
-SitesApart L12 open
-RelatedByRegion L12 open
+LowerLocal L12 proved lowerLocal
+SitesApart L12 proved sitesApart
+RelatedByRegion L12 proved relatedByRegion
 OutsideKeepsOpen L12 open
 OutsideKeepsBelow L12 open
 OutsideRow L12 open

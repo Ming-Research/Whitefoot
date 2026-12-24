@@ -14,9 +14,8 @@ import Whitefoot.WalkChoice
 
 `serialMatchesInOrder_of` proves `SerialMatchesInOrder`, piece 1 of the
 simulation, from the seven parts between two adjacent levels of nesting
-(`SerialLevels.lean`) and `TakenMemberStepsDefined`. One level is an induction
-on the execution (`Levels.descend`, `Levels.ascend`); all levels, an induction
-on `L`: down from the permitted choice for (b), up from the choice that
+(`SerialLevels.lean`). One level is an induction on the execution
+(`Levels.descend`, `Levels.ascend`); all levels, an induction on `L`: down from the permitted choice for (b), up from the choice that
 overlaps nothing for (a). `Env.below env 0` is `env.inOrder`, and a finite
 execution under `env` is one under `Env.below env B` where every origin it
 reached is shorter than `B` (`Levels.Shallow`).
@@ -426,13 +425,13 @@ end Levels
 
 open Levels in
 /-- Piece 1 of the simulation, from the seven parts between two adjacent
-levels and the steps of taken members. -/
+levels. -/
 theorem serialMatchesInOrder_of (rows : SerialRows) (calls : SerialCalls) (pending : SerialPending)
-    (launch : SerialLaunch) (join : SerialJoin) (others : SerialOthers) (backward : SerialBack)
-    (defined : TakenMemberStepsDefined) : SerialMatchesInOrder := by
+    (launch : SerialLaunch) (join : SerialJoin) (others : SerialOthers) (backward : SerialBack) :
+    SerialMatchesInOrder := by
   intro C P Q _ c env J T facts
   have back : ∀ L, Back (P := P) c env T L := fun L m n pair =>
-    backward defined join C P Q c env J T L m n facts pair
+    backward rows calls pending launch join others C P Q c env J T L m n facts pair
   have start : FrameStep.Inv (Machine.start c : Machine P) := FrameStep.inv_start c
   refine ⟨fun m path final returned => ?_, fun n path _ => ?_⟩
   · obtain ⟨B, short⟩ := shallow_exists m
