@@ -11,6 +11,7 @@ use super::super::{Answer, ExitAnswer, Slot, Sources};
 use super::{forms_of, kept, with_sources_of};
 use crate::ir::IrTerminator;
 use crate::semantic::RelationPlace;
+use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::kernel::relation::{
     Formed, Read, Root, Shared, Step, Sum, Version, Written, compare,
 };
@@ -187,7 +188,9 @@ fn an_exit_no_path_reaches_owes_its_reads_nothing() {
         .expect("the test of `i`");
     let mut state = form.state().expect("the state forms");
     let sources = form.sources(&mut state, &mut one()).expect("the sources form");
-    assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
+    // The match went, so nothing tests the condition its record names.
+    let tested = |record: u32| form.function.obligations[record as usize].subject == ObligationSubject::Condition;
+    assert!(sources.unanswered.iter().all(|(record, _)| tested(*record)), "{:?}", sources.unanswered);
     let held = held(&form, &sources);
     assert_eq!(held.iter().filter(|held| **held == Held::Nothing).count(), 1, "{first:?}: {held:?}");
     let defects = audit(&mut state, &form.function, &sources).expect("the audit runs").defects;

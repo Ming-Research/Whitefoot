@@ -66,7 +66,7 @@ fn case_records(path: &Path) -> CaseRecords {
     let (states, kept) = states.finish();
     // Judged once every recording has finished, so that forming the kept
     // forms' states again records nothing.
-    let redundancy = judge_forms(&kept, &relations, 2).map_err(|failure| failure.0);
+    let redundancy = judge_forms(&kept, 2).map_err(|failure| failure.0);
     CaseRecords {
         case: path.to_path_buf(),
         refusal,
@@ -717,7 +717,7 @@ fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
                 Outcome::Open { .. } | Outcome::Proved => "unproved",
             }
         ),
-        Ok(Certified::Unsupported(why)) => format!("not judged: {why}"),
+        Ok(Certified::Unsupported { stage, why }) => format!("not judged {}: {why}", stage.words()),
         Err(NotPosed::Retired(retired)) => format!("not posed: the draft grammar refuses a {retired:?} step"),
     }
 }
@@ -775,7 +775,7 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
             for row in &sources.certificates {
                 reached.insert(row.node.clone());
                 let words = verdict_words(&row.verdict);
-                let decided = row.verdict.as_ref().ok().filter(|verdict| !matches!(verdict, Certified::Unsupported(_)));
+                let decided = row.verdict.as_ref().ok().filter(|verdict| !matches!(verdict, Certified::Unsupported { .. }));
                 if let Some(verdict) = decided {
                     verdicts.push(verdict.clone());
                 }

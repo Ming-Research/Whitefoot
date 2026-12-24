@@ -5,15 +5,9 @@
 //! condition's name the rewrite no deletion alone makes [OP-5]. A redundant certificate's words
 //! are its rejection's, with every other certificate repair's
 //! (`semantic::kernel::certificate::rejection::Alternative::words`).
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the new checker's redundant rejections have no consumer outside the compiler's tests until the checker that reports them is built"
-    )
-)]
 
-use crate::semantic::kernel::redundancy::Change;
+use crate::semantic::kernel::redundancy::{Change, Deletion, Repair};
+use crate::syntax::kept_branch::Left;
 
 /// What a redundant rejection's repair deletes, with the source spellings
 /// its words name.
@@ -40,7 +34,43 @@ pub(crate) enum RedundantWords<'a> {
         changes: &'a [Change],
     },
     /// An effect-row entry, covered by `covering` or exhibited by no access.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the request that deletes redundant source is reached only by the compiler's tests"))]
     RowEntry { entry: &'a str, covering: Option<&'a str> },
+}
+
+/// The disposition of a condition whose repair is `repair` [DIAG-1, OP-5]
+/// and the repair's words, where `left` is what the deletion leaves of the
+/// kept branch and `unreachable` spells the statements it leaves unreachable.
+pub(crate) fn condition_fix<S>(condition: &str, repair: &Repair<S>, left: &Left, unreachable: &[String]) -> (&'static str, String) {
+    let (keep, value) = match repair.deletion {
+        Deletion::ResolveValueIf { keep, .. } => (keep, true),
+        Deletion::RemoveTest { keep, .. } => (keep, false),
+        // No other deletion deletes a test.
+        Deletion::RemoveUseBlock { .. } | Deletion::RemoveRowEntry { .. } => (true, false),
+    };
+    if repair.is_decided(left) {
+        let competing = left.competing.iter().map(String::as_str).collect::<Vec<_>>();
+        let words = RedundantWords::Decided {
+            condition,
+            keep,
+            later: left.later,
+            value,
+            several: left.several,
+            competing: &competing,
+            changes: &repair.changes,
+        };
+        return ("decided", redundant_fix(words, unreachable));
+    }
+    let words = if value {
+        RedundantWords::ValueIf { condition, keep }
+    } else {
+        RedundantWords::Test {
+            condition,
+            keep,
+            later: left.later,
+        }
+    };
+    ("redundant", redundant_fix(words, unreachable))
 }
 
 /// The repair's words: the deletion, then each statement it leaves

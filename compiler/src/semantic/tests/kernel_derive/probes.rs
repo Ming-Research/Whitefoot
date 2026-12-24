@@ -1,7 +1,7 @@
 //! [DER-1, STATE-4] the probes of the derivation study (#450) and of the
 //! join rule's revision (#787), each written again here at its size, with
 //! every call's requirement over its arguments stated as a local invariant
-//! just before the call, judged with the facts the test-only stand-in gives;
+//! just before the call, judged with the facts of the function's sources;
 //! and chains of growing length, whose work in the derivation and the joins
 //! grows at most five-fold when the length doubles. The probes are
 //! judged with the shortcut on, so the whole problem's search judges each
@@ -1298,19 +1298,4 @@ fn a_condition_of_shared_truth_rows_grows_at_most_five_fold_when_it_doubles() {
 #[test]
 fn a_condition_over_an_enum_s_equality_grows_at_most_five_fold_when_it_doubles() {
     grows_at_most_five_fold("enum-equality", enum_equality);
-}
-
-#[test]
-fn temporary_where_shared_rows_spend_their_time() {
-    let mut out = String::new();
-    for k in [8, 12, 14, 16, 18] {
-        let (source, _) = shared_rows(k);
-        let started = Instant::now();
-        let (kept, _) = checked(&source, "probe");
-        let checked = started.elapsed();
-        let mut state = kept.state().expect("the state forms");
-        let _ = walk(&kept, &mut state, Shortcuts::Off);
-        out.push_str(&format!("{k}: checked {checked:?}, walked {:?}\n", started.elapsed() - checked));
-    }
-    panic!("{out}");
 }

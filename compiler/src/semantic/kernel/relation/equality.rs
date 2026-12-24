@@ -98,6 +98,7 @@ struct Expansion<'p> {
 impl Expansion<'_> {
     fn expand(&mut self, left: &Read, right: &Read, ty: CheckedType, guards: &[Relation<Read>]) -> Result<(), NoParts> {
         // Past the last part listed, what is left changes nothing.
+        assert!(!self.within.contains(&ty), "TRIAL a type met again inside itself: {ty:?}");
         if self.parts.len() > MAX_PARTS || self.within.contains(&ty) {
             return Err(NoParts::Unlisted);
         }

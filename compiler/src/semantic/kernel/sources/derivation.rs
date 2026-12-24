@@ -468,6 +468,13 @@ impl Derivation for One {
             return Ok(false);
         };
         let decided = ids.iter().all(|id| basis.decides(*id));
+        if decided && std::env::var_os("WHITEFOOT_TRIAL").is_some() {
+            let spent = basis.work;
+            if !ids.iter().all(|id| basis.whole(*id)) {
+                println!("TRIAL a certificate's target decided by its parts at {point:?}");
+            }
+            basis.work = spent;
+        }
         self.spend(&basis);
         Ok(decided)
     }

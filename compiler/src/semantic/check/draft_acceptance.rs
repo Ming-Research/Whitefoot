@@ -49,12 +49,15 @@ use std::collections::HashMap;
 use std::sync::PoisonError;
 
 use super::{CheckStop, TypeContext, repairs};
+use crate::diagnostic_repairs::redundant::condition_fix;
+use crate::syntax::kept_branch;
 use crate::{NodePath, Production};
 use crate::semantic::analysis_form::DraftStop;
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
+use crate::semantic::kernel::redundancy::Deletion;
 use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, reads_local};
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
@@ -440,13 +443,41 @@ impl TypeContext<'_> {
     fn rejection(&self, function: &CheckedFunction, rejected: &Rejected<'_>) -> Result<SemanticIssue, CheckStop> {
         match rejected {
             Rejected::Goal(failure) => self.draft_issue(function, failure),
-            Rejected::Condition(record, decided) => Ok(super::acceptance::decided_condition(
-                self.declarations.node_location(&record.site)?,
-                decided.condition.clone(),
-                decided.truth,
-                decided.facts.clone(),
-            )),
+            Rejected::Condition(record, decided) => self.condition_issue(record, decided),
         }
+    }
+
+    /// [OP-5, DIAG-1] the rejection of a condition the basis decides, whose
+    /// repair deletes its test where that alone does what the program did.
+    fn condition_issue(&self, record: &ObligationRecord, decided: &DecidedCondition) -> Result<SemanticIssue, CheckStop> {
+        let tree = &self.declarations.tree;
+        let repair = decided.repair.as_ref().ok_or(SemanticCompilerFailure::ObligationContract)?;
+        let (Deletion::RemoveTest { link, .. } | Deletion::ResolveValueIf { link, .. }) = &repair.deletion else {
+            return Err(SemanticCompilerFailure::ObligationContract.into());
+        };
+        let link = tree.node_with_path(link).ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let mut unreachable = Vec::new();
+        let mut gone = Vec::new();
+        for statement in &repair.then_unreachable {
+            let node = tree.node_with_path(statement).ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            unreachable.push(tree.source_spelling(node)?);
+            gone.push(tree.coordinate(node)?);
+        }
+        let goes = |statement| tree.coordinate(statement).is_ok_and(|at| gone.contains(&at));
+        let left = kept_branch::left(tree, link, decided.truth, &goes)?;
+        let (disposition, mechanical_fix) = condition_fix(&decided.condition, repair, &left, &unreachable);
+        Ok(SemanticIssue {
+            rule: SemanticRule::Op5,
+            location: self.declarations.node_location(&record.site)?,
+            kind: SemanticIssueKind::RedundantCondition {
+                residual: decided.condition.clone(),
+                decided: if decided.truth { "True" } else { "False" }.to_owned(),
+                disposition: Some(disposition),
+                facts: decided.facts.clone(),
+                mechanical_fix,
+            },
+            request: None,
+        })
     }
 
     /// The rejection of one goal the new checker does not prove, at the

@@ -420,7 +420,7 @@ fn verdict_and_record(fixture: &Fixture) -> (Outcome, Slot) {
     };
     let outcome = row.verdict.clone().expect("the certificate is posed");
     let slot = sources.answers.swap_remove(local_record(&fixture.kept, &row.node));
-    if !matches!(outcome, Outcome::Unsupported(_)) {
+    if !matches!(outcome, Outcome::Unsupported { .. }) {
         let Slot::One(answer) = &slot else {
             panic!("the walk answers the record: {slot:?}, {:?}", sources.unanswered);
         };
@@ -567,7 +567,7 @@ fn an_unknown_name_rejects_before_redundancy() {
         }
         steps.push(step);
     });
-    assert!(matches!(outcome, Outcome::Unsupported(_)), "{outcome:?}");
+    assert!(matches!(outcome, Outcome::Unsupported { .. }), "{outcome:?}");
 }
 
 /// [PRF-1, REL-5] a step that does not form rejects at the node the
@@ -613,7 +613,7 @@ fn a_step_that_does_not_form_rejects_before_redundancy() {
     let mut steps = fixture.steps(&node).expect("the steps are posed");
     steps.push(unread.clone());
     let stateless = certificate::form(&steps);
-    assert!(matches!(stateless, Some(Outcome::Unsupported(_))), "{stateless:?}");
+    assert!(matches!(stateless, Some(Outcome::Unsupported { .. })), "{stateless:?}");
     let (outcome, _) = fixture.judge("fits", |steps| steps.push(unread));
     assert_eq!(Some(outcome), stateless);
 }
@@ -632,7 +632,7 @@ fn a_named_step_whose_lookups_pass_stops_after_the_count() {
     let open = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
     let found = requirement(&open);
     let (outcome, _) = open.judge("fits", |steps| steps.push(named_step(&found, true, false, 0)));
-    assert!(matches!(outcome, Outcome::Unsupported(_)), "{outcome:?}");
+    assert!(matches!(outcome, Outcome::Unsupported { .. }), "{outcome:?}");
     let (outcome, _) = open.judge("fits", |steps| steps.resize(STEPS + 1, named_step(&found, true, false, 0)));
     assert_eq!(prf1(&outcome).condition, Condition::Count { steps: STEPS + 1 });
 }
@@ -770,7 +770,7 @@ fn a_product_applied_in_both_orders_is_not_folded() {
     let items = "fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure contract {\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n  requires j < n;\n} {\n  let span = n * k;\n  let base = n * p;\n  let other = p * n;\n  invariant fits: base + j < span {\n    use n times (p < k);\n    use (j < n);\n  }\n  return other;\n}\n";
     let outcome = verdict(items);
     assert!(
-        matches!(&outcome, Outcome::Unsupported(why) if why.contains("one in each order")),
+        matches!(&outcome, Outcome::Unsupported { why, .. } if why.contains("one in each order")),
         "{outcome:?}"
     );
 }

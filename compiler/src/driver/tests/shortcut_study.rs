@@ -41,6 +41,7 @@ use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::permission::recording::{GroupRecord, Recording as Permissions};
 use crate::semantic::kernel::permission::{Permissions as NewPermissions, Verdict, report};
+use crate::semantic::kernel::redundancy::{self, Posed};
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::sources::obligations;
 use crate::semantic::kernel::sources::{self, Answer, Context, ExitAnswer, Names, Slot, Sources, Unsupported, Vacuity};
@@ -636,6 +637,12 @@ fn gaps_of(records: &[StateRecord]) -> Named {
             continue;
         };
         let stops = judged.sources.unanswered.iter().map(|(index, why)| (*index as usize, why)).collect::<BTreeMap<_, _>>();
+        for certified in &judged.sources.certificates {
+            if matches!(redundancy::certificate(&certified.node, &certified.verdict), Posed::Judged(Some(_))) {
+                named.count("certificates the new checker calls redundant".to_owned());
+                named.lines.push(format!("redundant certificate\t{}\t{}", record.function, certified.name));
+            }
+        }
         for (index, slot) in judged.sources.answers.iter().enumerate() {
             let kind = format!("{:?}", judged.kinds[index]);
             if let Some(why) = stops.get(&index) {

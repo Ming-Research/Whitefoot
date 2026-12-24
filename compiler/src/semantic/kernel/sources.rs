@@ -34,6 +34,7 @@ mod tests;
 use std::collections::{HashMap, HashSet};
 
 use super::certificate::{self, recording::NotPosed};
+use super::redundancy::{self, Repair};
 use super::relation::{RangeClause, Read, ReadCheck, Relation};
 use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::values::ValueId;
@@ -185,6 +186,8 @@ pub(crate) struct DecidedCondition {
     /// types' ranges and constants alone do. Only the first decided condition
     /// of a function, the one a rejection can name, has them.
     pub(crate) facts: Vec<String>,
+    /// Its repair, of the one condition whose facts are given.
+    pub(crate) repair: Option<Repair<NodePath>>,
     /// Its place in the order the walk judged the function's goals in.
     pub(crate) order: usize,
 }
@@ -878,19 +881,24 @@ impl<'c> Walk<'c> {
             }
             Tested::Admitted => None,
             Tested::Decided(truth) => {
-                let mut facts = Vec::new();
+                let function = self.context.function;
+                let (mut facts, mut repair) = (Vec::new(), None);
                 if !std::mem::replace(&mut self.decided, true) {
                     for fact in derivation.deciding(state, point, value, truth)? {
                         facts.push(payloads::spell_fact(self, state, point, &fact)?);
                     }
+                    let form = state.form();
+                    if let Some(at) = redundancy::conditions(form, function).iter().find(|at| at.record == record) {
+                        repair = Some(redundancy::repair(state, form, function, at, truth)?);
+                    }
                 }
-                let site = &self.context.function.obligations[record as usize].site;
+                let site = &function.obligations[record as usize].site;
                 let condition = match payloads::node_text(self, state, site) {
                     Some(text) => text,
                     None => payloads::spell(self, state, point, value)?,
                 };
                 let condition = if derivation::TRIAL_BY_PARTS.take() { format!("[parts] {condition}") } else { condition };
-                Some(Box::new(DecidedCondition { condition, truth, facts, order: self.next_order() }))
+                Some(Box::new(DecidedCondition { condition, truth, facts, repair, order: self.next_order() }))
             }
         };
         self.sources.answers[record as usize] = Slot::Condition(decided);

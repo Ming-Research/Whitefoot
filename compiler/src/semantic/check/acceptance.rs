@@ -1304,6 +1304,7 @@ pub(super) fn decided_condition(location: SemanticLocation, condition: String, t
         kind: SemanticIssueKind::RedundantCondition {
             residual: condition,
             decided: if truth { "True" } else { "False" }.to_owned(),
+            disposition: None,
             facts,
             mechanical_fix: format!("{repair}{by}"),
         },

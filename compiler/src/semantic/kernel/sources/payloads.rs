@@ -1420,10 +1420,12 @@ pub(crate) fn spell_fact(walk: &Walk<'_>, state: &mut State<'_>, point: Point, f
                     if *tag == truth_tag(true) { text } else { format!("bnot({text})") }
                 }
                 Selected::Tag(tag) => {
-                    let variant = ty
-                        .and_then(|ty| state.variant(ty, *tag))
-                        .map_or_else(|| described(&format!("the variant numbered {tag}")), |(name, _)| name);
-                    format!("{text} is {variant}")
+                    match ty.and_then(|ty| state.variant(ty, *tag)) {
+                        // Whether it has no payload, so that `==` tests it.
+                        Some((variant, true)) => format!("{text} == {variant}()"),
+                        Some((variant, false)) => format!("{text} is {}", described(&format!("a {variant} value"))),
+                        None => format!("{text} is {}", described("the variant an earlier match selected")),
+                    }
                 }
                 Selected::Integer(constant) => format!("{text} == {}", integer(*constant)),
                 Selected::Other(excluded) => excluded
