@@ -97,12 +97,13 @@ def tail (first next : RPlace T) (writes : Bool := false) (named : Bool := false
       locals := [("r", "u64", .ref)],
       row := [rowReads "p", if writes then rowWrites "q" else rowReads "q"],
       nodes := [
-        nd [if writes then .assign (via "q") (.leaf (lit (u 1))) else .read (via "q"), .branch (B "more")] [1, 4],
-        nd (if named then [.formRef "r" next] else []) [2],
+        nd (if writes then [.assign (via "q") (.leaf (lit (u 1))), .scopeExit []] else [.read (via "q")]) [1],
+        nd [.branch (B "more")] [2, 5],
+        nd (if named then [.formRef "r" next] else []) [3],
         nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (if named then via "r" else next)]
-          (wr next) none true, exit] [3],
+          (wr next) none true, exit] [4],
         nd [.transfer 1 3] [],
-        nd [exit] [5],
+        nd [exit] [6],
         nd [retUnit] []] }] }
 
 def belowP : RPlace T := via "p" [.measure Layout.len]
@@ -111,7 +112,7 @@ def belowP : RPlace T := via "p" [.measure Layout.len]
 #eval expectCovered "a self-tail call forms the measure reference below its parameter" (tail length belowP)
 #eval expectCovered "a self-tail call takes a variable that names the measure" (tail length belowP (named := true))
 #eval expectCovered "a self-tail call goes from an ordinary place to a measure" (tail (B "x") belowP)
-#eval expectWritten "a self-tail call passes a measure at a parameter it writes" 2 (tail (B "x") belowP true)
+#eval expectWritten "a self-tail call passes a measure at a parameter it writes" 3 (tail (B "x") belowP true)
 
 /-! ## Calls and updates -/
 
@@ -131,7 +132,7 @@ def belowP : RPlace T := via "p" [.measure Layout.len]
 
 #eval expectCovered "an alias of a measure reference, read by a callee"
   (mainOf "Slots<u64>" window [[.formRef "s" length], [.formRef "r" (via "s")], [.formRef "s" (B "x")],
-    [.call 1 [.ref (via "r")] [] none false], [.assign (via "s") (.leaf (lit (u 3)))]] [reader])
+    [.call 1 [.ref (via "r")] [] none false], [.assign (via "s") (.leaf (lit (u 3))), .scopeExit []]] [reader])
 #eval expectWritten "a write through an alias of a measure reference" 3
   (mainOf "Slots<u64>" window [[.formRef "s" capacity], [.formRef "r" (via "s")], [writeR]])
 #eval expectWritten "an exchange whose first operand is a measure reference" 2
@@ -141,10 +142,10 @@ def belowP : RPlace T := via "p" [.measure Layout.len]
 
 #eval expectCovered "an element is written through another reference"
   (mainOf "Ring<u64>" ring [[.formRef "r" length], [.formRef "s" (slot "Ring<u64>")],
-    [.assign (via "s") (.leaf (lit (u 5)))], [readR]] [] [(0, .ltLen 0 (B "w"))])
+    [.assign (via "s") (.leaf (lit (u 5))), .scopeExit []], [readR]] [] [(0, .ltLen 0 (B "w"))])
 #eval expectCovered "the storage is replaced and the reference formed again"
   (mainOf "Slots<u64>" window [[.formRef "r" length], [readR],
-    [.assign (B "w") (.leaf (lit (full [u 4])))], [.formRef "r" length], [readR]])
+    [.assign (B "w") (.leaf (lit (full [u 4]))), .scopeExit []], [.formRef "r" length], [readR]])
 #eval expectEq "the storage is replaced and the old reference read"
   (rejectionsOf (mainOf "Slots<u64>" window [[.formRef "r" length],
     [.assign (B "w") (.leaf (lit (full [u 4])))], [readR]])) ["REF-2 at node 3"]
@@ -266,12 +267,12 @@ def element : RPlace T := slot "Ring<u64>"
 -- The restriction is of the description, not of the variable: a rebinding in
 -- the loop ends it, though the head's cover has it.
 #eval expectCovered "rebound in the loop to an ordinary place, written, and bound to a measure again"
-  (looped length [.formRef "r" (B "x"), writeR, .formRef "r" head] readR)
+  (looped length [.formRef "r" (B "x"), writeR, .formRef "r" head, .scopeExit []] readR)
 #eval expectCovered "rebound after the loop to an element and written"
   (let L := looped length [.formRef "r" head] writeR;
    { L with prog := L.prog.map fun b =>
       { b with nodes := b.nodes.map fun n =>
-          if n.succ == [7] then { n with evs := .formRef "r" element :: n.evs } else n } })
+          if n.succ == [7] then { n with evs := .formRef "r" element :: n.evs ++ [.scopeExit []] } else n } })
 
 /-- `f(&w, q)`: `r = &q^`, a loop that binds `r = &p^.head`, then `r^` read. -/
 def loopedParam (q : RPlace T) : Lowered :=
