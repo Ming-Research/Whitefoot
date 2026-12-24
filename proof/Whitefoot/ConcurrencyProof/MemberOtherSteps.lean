@@ -941,16 +941,15 @@ private theorem queue_launch {a m : Machine P} (h : ∀ t ∈ m.strands, Queue a
   | nil => exact h
   | cons e es ih =>
     obtain ⟨pt, args⟩ := e
-    rw [startMembers_cons]
+    rw [startMembers]
     apply ih
     intro t ht
-    unfold startNext at ht
     rw [Machine.emit_strands] at ht
     rcases List.mem_append.mp ht with old | new
     · exact h t old
     · obtain rfl := List.mem_singleton.mp new
       intro q hq
-      cases hq
+      exact absurd hq List.not_mem_nil
 
 /-- What an end of a handle queues at `m`: the end of life of an object that
 had a handle. -/
@@ -1050,7 +1049,8 @@ private theorem life_strands {o : ObjId} {r : Option Place} {ps : List Pending}
   repeat' split at h
   all_goals first
     | contradiction
-    | (cases h; simp only [Machine.emit_strands]; rfl)
+    | (cases h; exact Machine.emit_strands _ _ _)
+    | (cases h; exact (Machine.emit_strands _ _ _).trans (Machine.emit_strands _ _ _))
 
 private theorem life_queued {o : ObjId} {r : Option Place} {ps : List Pending}
     (h : Kernel.endOfLife m s o r = .ok (n, ps)) :
@@ -1066,7 +1066,7 @@ private theorem inOrder_strands (y : StrandId) (site : Nat) : ∀ (i : Nat) (ent
     (m : Machine P), (inOrderMembers m y site i entries).1.strands = m.strands
   | _, [], _ => rfl
   | i, (entry, args) :: rest, m => by
-    rw [inOrderMembers_cons]
+    rw [inOrderMembers]
     exact inOrder_strands y site (i + 1) rest _
 
 private theorem Queue.lasts {a m : Machine P} {t : Strand P} (h : Lasts m t.pending) (l : Life a m) :
@@ -1129,8 +1129,7 @@ private theorem entriesWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env 
   write := fun h ok => h.keep ((relWalk c env s).write h.rel ok) (calm_write ok).strands
   counts := fun h a b d e => h.keep ((relWalk c env s).counts h.rel a b d e) rfl
   call := fun h a b => h.keep ((relWalk c env s).call h.rel a b)
-    (by rw [show ∀ (M : Machine P) o k, (M.setCounts o k).strands = M.strands from fun _ _ _ => rfl,
-      Machine.emit_strands])
+    (Machine.emit_strands _ _ _)
   start := by
     intro a m y o entry args dest walk h eq look from'
     refine ⟨(relWalk c env s).start h.rel eq look from', fun t ht => ?_⟩
@@ -1139,7 +1138,7 @@ private theorem entriesWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     · exact h.queue t old
     · obtain rfl := List.mem_singleton.mp new
       intro q hq
-      cases hq
+      exact absurd hq List.not_mem_nil
   launch := fun h eq look => ⟨(relWalk c env s).launch h.rel eq look, queue_launch h.queue _ _ _ _ _ _ _⟩
   inOrder := fun h eq look => h.keep ((relWalk c env s).inOrder h.rel eq look)
     (inOrder_strands _ _ _ _ _)
