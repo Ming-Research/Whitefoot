@@ -749,6 +749,55 @@ fn a_chain_with_an_invariant_at_each_step_grows_at_most_five_fold_when_it_double
     grows_at_most_five_fold("q-steps", steps);
 }
 
+/// `k` joins that each move `x` by the part `s.low`, which a join before them
+/// all chose: each state form reads a value the fork holds [STATE-4].
+fn moved_by_a_joined_part(k: usize) -> (String, usize) {
+    let mut probe = Probe::new(
+        "x0: u64, low: u64, high: u64",
+        &["x0 <= 1000_u64".to_owned(), "low <= 10_u64".to_owned(), "high <= 10_u64".to_owned()],
+    );
+    probe.line(1, "let s = Pair(low: low, high: high);");
+    probe.line(1, "if coin(seed: 0_u64) {");
+    probe.line(2, "set s = Pair(low: high, high: low);");
+    probe.line(1, "}");
+    probe.line(1, "let x = x0;");
+    for i in 1..=k {
+        probe.line(1, &format!("let before{i} = x;"));
+        probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
+        probe.line(2, "set x = x + s.low;");
+        probe.line(1, "}");
+        probe.goal(1, &format!("x <= before{i} + s.low"));
+    }
+    let (source, goals) = probe.finish();
+    (format!("struct Pair {{\n  low: u64;\n  high: u64;\n}}\n\n{source}"), goals)
+}
+
+#[test]
+fn a_chain_of_joins_that_move_by_a_joined_part_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("moved-by-a-joined-part", moved_by_a_joined_part);
+}
+
+/// `k` joins that each may take an element off one window, whose length is
+/// read after each: every read gives length <= capacity [STATE-2].
+fn joined_lengths(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("w: &Slots<u64, 8>", &[]);
+    for i in 1..=k {
+        probe.line(1, &format!("let count{i} = w^.len;"));
+        probe.line(1, &format!("if 1_u64 <= count{i} {{"));
+        probe.line(2, &format!("let gone{i} = take_back(window: w);"));
+        probe.line(1, "}");
+        probe.line(1, &format!("let now{i} = w^.len;"));
+        probe.goal(1, &format!("now{i} <= 8_u64"));
+    }
+    let (source, goals) = probe.finish();
+    (source.replace("-> result: unit pure {\n  let count1", "-> result: unit writes(w) {\n  let count1"), goals)
+}
+
+#[test]
+fn a_chain_of_lengths_joins_chose_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("joined-lengths", joined_lengths);
+}
+
 const NEVER: &str = "fn stop(x: u64) -> r: u64 pure contract {\n  ensures r > x;\n  ensures r <= 7_u64;\n} {\n  if x < 7_u64 {\n    return 7_u64;\n  }\n  loop {\n    continue;\n  }\n}\n\nfn between(a: u64, b: u64) -> r: u64 pure contract {\n  ensures r > a;\n  ensures r <= b;\n} {\n  if a < b {\n    return b;\n  }\n  loop {\n    continue;\n  }\n}\n\n";
 
 /// `k` joins that each leave an input out [STATE-4], each input found

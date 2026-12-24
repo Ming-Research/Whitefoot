@@ -1035,6 +1035,8 @@ fn product(
             let [left, right] = arguments.as_slice() else {
                 continue;
             };
+            #[cfg(test)]
+            super::tallies::add(super::tallies::Tally::Product);
             let operands = [state.class(*left)?, state.class(*right)?];
             let matches = |state: &State<'_>, operand: ValueId| match factor {
                 Factor::Value(factor) => operand == *factor,

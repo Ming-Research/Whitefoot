@@ -653,6 +653,52 @@ fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
     }
 }
 
+/// A loop that moves `x` to another depth and then goes down `levels` two-way
+/// choices from it, `.a` or `.b` at each, to write one leaf's `value`; the
+/// leaf's `other` is written nowhere.
+fn moved_descent(levels: usize) -> String {
+    let types = (1..=levels)
+        .map(|level| format!("struct T{level} {{\n  a: T{below};\n  b: T{below};\n}}\n\n", below = level - 1))
+        .collect::<String>();
+    let steps = (0..levels)
+        .rev()
+        .map(|level| {
+            let above = level + 1;
+            format!("    let q{level} = &q{above}^.a;\n    if n > {level}_u64 {{\n      set q{level} = &q{above}^.b;\n    }}\n")
+        })
+        .collect::<String>();
+    format!("struct T0 {{\n  value: u64;\n  other: u64;\n}}\n\n{types}struct Deep {{\n  inner: T{levels};\n}}\n\nstruct Top {{\n  near: T{levels};\n  deep: Deep;\n}}\n\nfn moved_descent(root: &Top, n: u64) -> result: unit writes(root) {{\n  let x = &root^.near;\n  for (i in 0_u64..n) {{\n    let q{levels} = x;\n{steps}    set q0^.value = i;\n    set x = &root^.deep.inner;\n  }}\n  return unit;\n}}\n")
+}
+
+/// [STATE-5, OWN-7] comparing a read with what a loop writes below steps it
+/// does not know asks about each place and each position of the read's path
+/// once, so it grows with the levels below those steps and not with their
+/// paths, which double at each level.
+#[test]
+fn a_write_below_unknown_steps_is_compared_with_work_that_grows_with_its_levels() {
+    let mut before = None;
+    for levels in [2, 4, 8] {
+        let mut work = 0;
+        with_state_of(&moved_descent(levels), "moved_descent", |kept, state| {
+            let top = root(&kept.form, storage(parameter(&kept.function, "root")));
+            let at = return_point(&kept.form);
+            let leaf = |field| [vec![Step::Field(0); levels + 1], vec![Step::Field(field)]].concat();
+            counted::take();
+            let other = state.value_at(at, top, &leaf(1)).expect("a value");
+            work = counted::take().pairs;
+            assert_eq!(other, state.entry_value(top, &leaf(1)).expect("a value"), "the loop keeps it");
+            let value = state.value_at(at, top, &leaf(0)).expect("a value").expect("held");
+            assert!(matches!(state.node(value), Node::Header { .. }), "the loop writes it: {:?}", state.node(value));
+        });
+        eprintln!("{levels} levels: {work}");
+        assert!(work > 0, "the walk is counted at {levels} levels");
+        if let Some(before) = before {
+            assert!(work <= 5 * before, "{work} at {levels} levels, {before} at half as many");
+        }
+        before = Some(work);
+    }
+}
+
 /// A function that takes a reference down `levels` two-way choices and then
 /// writes through it and rebinds it in `loops` nested loops. Both arms of a
 /// choice take the same field here and the other field goes no deeper, so that

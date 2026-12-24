@@ -69,6 +69,7 @@ impl State<'_> {
     pub(crate) fn joined_range_length(&mut self, reference: IrValueId) -> Result<Option<Num>, StateFailure> {
         let form = self.form;
         let joined = self.reference_class(reference)?;
+        eprintln!("DBG joined {:?}", self.values.node(joined));
         let Node::Select { arms, .. } = self.values.node(joined) else {
             return Ok(None);
         };
@@ -78,6 +79,7 @@ impl State<'_> {
             if !seen.insert(class) {
                 continue;
             }
+            eprintln!("DBG class {:?}", self.values.node(class));
             let copied = match self.values.node(class) {
                 Node::Select { arms, .. } => {
                     open.extend(arms);

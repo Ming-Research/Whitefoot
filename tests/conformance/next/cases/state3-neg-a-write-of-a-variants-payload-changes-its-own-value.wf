@@ -1,0 +1,39 @@
+enum Side {
+  One(foo: u64);
+  Two(left: u64);
+}
+
+fn probe(n: u64, given: Side) -> result: u64 pure {
+  let m = given;
+  match &m {
+    One(foo: a) => {
+      if a^ == 0_u64 {
+        return 0_u64;
+      }
+    }
+    Two(left: b) => {
+      return 0_u64;
+    }
+  }
+  for (i in 0_u64..n) {
+    match &m {
+      One(foo: c) => {
+        set c^ = 0_u64;
+      }
+      Two(left: d) => {
+      }
+    }
+  }
+  match &m {
+    One(foo: k) => {
+      return 10_u64 / k^;
+    }
+    Two(left: l) => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

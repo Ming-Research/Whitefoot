@@ -22,10 +22,13 @@ pub(crate) enum Tally {
     Walk,
     /// The declarations indexed by the names a restatement may not take.
     NameIndex,
+    /// An exact multiplication asked whether it is the product a multiplied
+    /// step folds to.
+    Product,
 }
 
 #[derive(Default)]
-pub(crate) struct Tallies([AtomicU64; 6]);
+pub(crate) struct Tallies([AtomicU64; 7]);
 
 impl Tallies {
     pub(crate) fn of(&self, tally: Tally) -> u64 {
