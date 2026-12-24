@@ -392,7 +392,8 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
     dsimp only at h
     split at h
     · next hc =>
-      cases h
+      have hel : el = ty := Option.some.inj h
+      subst hel
       rw [Bool.and_eq_true] at hc
       have H := heldType_held laws hm hsrc hask t ty0 h0
       have hks : ∀ r ∈ ((heldType st us ask i).map fun e => heldRels σ e i).getD [],

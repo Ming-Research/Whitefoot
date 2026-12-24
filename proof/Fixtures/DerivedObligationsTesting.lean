@@ -406,14 +406,17 @@ namespace References
 def upto (z : Int) : Stated := all "k" (len (deref "q")) (le (.index (deref "q") (n "k")) (lit z))
 /-- `q: &[u64]` of a function whose row writes `q^`, and `set q^[i] = 1;`
 after a range fact over `q^`. The range fact is over the version before the
-write, as in `ArmWrite`. -/
+write, as in `ArmWrite`, so it is not derived again as a clause. One element is:
+the reference leads to a value of its type, whose parts apart from the written
+one are the earlier version's. -/
 def st : St := (stateAtEntry stSetting { sig [("q", .ref (.arr u64), true), ("i", u64, false), ("j", u64, false)]
     [upto 5, .rel (lt (n "i") (len (deref "q"))), .rel (lt (n "j") (len (deref "q")))] with fn := "setSecond" }).applyAll
   [.read "vi" "i" [], .lit "one" (u 1) u64, .write "q^" [.index "vi"] (.value "one") "q1"]
 #guard limit st (upto 5)
 #guard !derived st (upto 4)
-#guard limit st (.rel (le (.index (deref "q") (n "j")) (lit 5)))
-#guard limit st (.rel (eq (.index (deref "q") (n "i")) (lit 1)))
+#guard derived st (.rel (le (.index (deref "q") (n "j")) (lit 5)))
+#guard !derived st (.rel (le (.index (deref "q") (n "j")) (lit 4)))
+#guard derived st (.rel (eq (.index (deref "q") (n "i")) (lit 1)))
 #guard !derived st (.rel (eq (.index (deref "q") (n "j")) (lit 1)))
 
 /-- `let r = if m < 10 { &a } else { &b };` with `a <= 3`, `b <= 4`. -/
