@@ -168,5 +168,63 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
       · exact List.mem_append_right _ entry
       · exact List.mem_append_left _ (List.mem_append_right _ old)
 
+/-- A kept descriptor word that held an integer but at the holes `L` holds one
+when the row ends but at `L` and the places the row's control writes. -/
+theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ rowHoles d.m.store d.b d.f.act [])
+    (kept : k.kept z) (word : wordTyped d.R.tc d.m.store (startTy d) U z = true)
+    (fit : holdsFitExcept d.R.tc d.m.store U z L = true) :
+    holdsFitExcept d.R.tc d.store U z (d.ctl.pendingDest ++ L) = true := by
+  have law := lawful d.toRowRun
+  cases ended : (exemptUnder z (d.ctl.pendingDest ++ L)).contains [] with
+  | true => exact holdsFit_of_exempt ended
+  | false =>
+  have open' : (exemptUnder z L).contains [] = false := by
+    refine Bool.eq_false_iff.mpr fun bad => ?_
+    obtain ⟨l, mem, cover⟩ := covers_of_exempt bad
+    rw [RowKept.exempt (List.mem_append_right _ mem) cover] at ended
+    cases ended
+  by_cases const : ∃ c, z.root = .constant c
+  · obtain ⟨c, root⟩ := const
+    refine holdsFit_mono (L := L) (fun h mem => List.mem_append_right _ mem) ?_
+    unfold holdsFitExcept at fit ⊢
+    rw [constant_value d.toRowRun root]
+    exact fit
+  have nc : ∀ c, z.root ≠ .constant c := fun c root => const ⟨c, root⟩
+  obtain ⟨_, _, _, _, _, _, rfl, _⟩ := wordTyped_iff.mp word
+  obtain ⟨v, value, leaf⟩ := word_head_same law fit open'
+  have chain := final_chain respects
+  by_cases above : ∃ e ∈ rowHoles d.m.store d.b d.f.act [], e.covers z = true
+  · obtain ⟨e, mem, cover⟩ := above
+    obtain ⟨t, fitE, typedE⟩ := entry_end d mem
+    have ncE : ∀ c, e.root ≠ .constant c := fun c root => nc c ((ov_covers_iff.mp cover).1.trans root)
+    obtain ⟨c, i, T, rfl, lt, start⟩ := wordPos_iff.mp (wordPos_of_typed nc word)
+    have base : RowEdit.storageAt d.R.tc d.store (startTy d) c = some T := (chain.storage (l := []) kept).trans start
+    refine holdsFit_mono (L := d.ctl.pendingDest) (fun h mem => List.mem_append_left _ mem) ?_
+    rcases cover_one cover with over | rfl
+    · have addressC := (RowEdit.storage_facts base).1
+      have holds : ∀ q : Place, q.covers c = true → d.store.holds q = true := by
+        intro q up
+        have upper := ov_covers_trans up (ov_covers_below c [i])
+        rw [chain.above kept upper (Nat.lt_of_le_of_lt (ov_covers_iff.mp up).2.length_le below_lt)]
+        obtain ⟨root, l, path⟩ := ov_covers_iff.mp upper
+        apply holds_of_below (r := l)
+        rw [← EntryOccupancy.place_below root path.symm]
+        simp [Store.holds, value]
+      exact word_fit law base lt (project law fitE (address_of_placed ncE typedE addressC over) addressC over
+        (fun n _ => holds _ (ov_covers_iff.mpr ⟨rfl, List.take_prefix _ _⟩)) (.inl (holds c (ov_covers_refl c))))
+    · rcases Bool.or_eq_true_iff.mp typedE with typed | wordE
+      · have address := CallFill.address_of_typed ncE typed
+        rw [RowEdit.component_untyped i base] at address
+        cases address
+      · obtain ⟨_, _, _, _, _, _, rfl, _⟩ := wordTyped_iff.mp wordE
+        exact fitE
+  · have value' := chain.leaf kept (fun a mem => Bool.eq_false_iff.mpr fun cover => above ⟨a, under a mem, cover⟩)
+      value leaf
+    have moved := word_fit_any law (d.ctl.pendingDest ++ L) fit open'
+    unfold holdsFitExcept at moved ⊢
+    rw [value] at moved
+    rw [value']
+    exact moved
+
 end RowEdits
 end Kernel

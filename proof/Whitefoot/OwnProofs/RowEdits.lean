@@ -62,12 +62,12 @@ def TargetsTyped (d : RowContext C P Ty) (s : Store) : Prop :=
   ∀ a ∈ rowHoles d.m.store d.b d.f.act [], ∀ ty,
     typedAt d.R.tc d.m.store (startTy d) ty a = true → typedAt d.R.tc s (startTy d) ty a = true
 
-/-- A place with an address type when the row starts, or the slots of a
-storage or of a key set [PRE-1]. A key set is named through its slots, so
+/-- A place with an address type when the row starts, or a component of a
+storage, its slots or a descriptor word, or the slots of a key set [PRE-1]. A key set is named through its slots, so
 that a write of the whole set does not keep it. -/
 def Shaped (d : RowContext C P Ty) (z : Place) : Prop :=
   (∃ t, RowEdit.addressTy d.R.tc d.m.store (startTy d) z = some t) ∨
-    (∃ b t, z = b.below [Layout.slots] ∧ RowEdit.storageAt d.R.tc d.m.store (startTy d) b = some t) ∨
+    (∃ b i t, z = b.below [i] ∧ RowEdit.storageAt d.R.tc d.m.store (startTy d) b = some t) ∨
     ∃ y t, z = y.below [Layout.slots] ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d) y = some t ∧
       d.R.tc.keySet t = true
 
@@ -121,7 +121,7 @@ private theorem address_protected (respects : Respects d k)
       rcases respects.kept z kept with all | ⟨shape, _⟩
       · exact all p (outside.entry origin) nc
       refine protect fun cover => Nat.le_of_not_lt fun lt => ?_
-      rcases shape with ⟨tz, start⟩ | ⟨b, tb, rfl, start⟩ | ⟨y, ty, rfl, start, key⟩
+      rcases shape with ⟨tz, start⟩ | ⟨b, _, tb, rfl, start⟩ | ⟨y, ty, rfl, start, key⟩
       · have no := RowEditAccess.primitive_no_proper prim address ((chain.address kept).trans start)
         rw [RowEditClass.proper_of_prefix root lt (ov_covers_iff.mp cover).2] at no
         cases no

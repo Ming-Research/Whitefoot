@@ -1285,6 +1285,18 @@ theorem word_fit (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {z
     obtain ⟨_, _, _, w, _, _, value, fits⟩ := word_value law base lt fit no
     exact holdsFit_mk value (fits _)
 
+/-- A value of the word's type has no parts: a store that has a value of the
+same head there has the same one. -/
+theorem word_head_same (law : LawfulCells tc) {s : Store} {q : Place} {K : List Place}
+    (fit : holdsFitExcept tc s tc.word q K = true) (no : (exemptUnder q K).contains [] = false) :
+    ∃ v, s.get? q = some (.owned v) ∧ ∀ b, RowKept.SameHead (some (.owned v)) b → b = some (.owned v) := by
+  have prim : tc.primitive tc.word = true := law.word_primitive
+  obtain ⟨v, value, fits⟩ := holdsFit_get fit no
+  simp only [fitsF, no, Bool.false_eq_true, ↓reduceIte] at fits
+  cases v with
+  | agg | keyed => simp [prim] at fits
+  | _ => exact ⟨_, value, fun b h => by cases h; rfl⟩
+
 /-- A value of the word's type fits it whatever the holes are. -/
 theorem word_fit_any (law : LawfulCells tc) {s : Store} {q : Place} {K : List Place} (L : List Place)
     (fit : holdsFitExcept tc s tc.word q K = true) (no : (exemptUnder q K).contains [] = false) :

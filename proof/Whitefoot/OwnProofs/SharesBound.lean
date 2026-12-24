@@ -281,9 +281,9 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
       rw [← name, Creation.argument_machine] at user
       cases user
     have away := RowTail.anchor_outside outside before sel x
-    rw [types, RowTail.typed_congr (s := m'.store) (u := u) (by
+    rw [types, arg_moved (u := m'.store) (s := u) rfl (by
       rw [set]
-      exact Store.root?_setRoot_other _ _ away)]
+      exact Store.root?_setRoot_other _ _ (by cases z <;> exact away))]
     exact (prepared fn' j' b' point' body').1 i y t param held z before sel
   refine ⟨wf', moved_lands (G := G) hfrom hfr own stack act point body atNode left next edge wf'
     (fun y hy valid kept => ?_) (apart_kept refs apart) temps fun g hg => ?_⟩

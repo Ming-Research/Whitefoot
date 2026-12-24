@@ -241,8 +241,7 @@ theorem word_step [DecidableEq Ty] {rt : Root → Option Ty} {z : Sel} {a : Step
       split at step
       · split at step
         · cases step
-        · simp only at step
-          split at step <;> cases step
+        · split at step <;> cases step
       · cases step
     | segment t i =>
       simp only [selStep] at step
@@ -1285,7 +1284,6 @@ private theorem slot_shape (q : Place) (a : StepR Ty) (slot : a.isSlot = true) :
       repeat' split at e
       all_goals first
         | cases e
-        | (obtain ⟨⟨_, _, _⟩, _, eq⟩ := Option.map_eq_some_iff.mp e; simp at eq)
         | (obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.mp e; simp at eq)
         | simp at e
     · exact .inr (.inr e)

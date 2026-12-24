@@ -275,6 +275,22 @@ theorem Chain.value (h : Chain k tc rt s t) (away : k.apart z) : t.get? z = s.ge
     · exact ih
     · exact (FrameStep.get?_put_apart put (st.clear z away)).trans ih
 
+/-- A kept place no listed place is above keeps a value that has no parts. -/
+theorem Chain.leaf (h : Chain k tc rt s t) (kept : k.kept z) (free : ∀ a ∈ k.under, a.covers z = false)
+    {v : Owned} (value : s.get? z = some (.owned v))
+    (plain : ∀ b, SameHead (some (.owned v)) b → b = some (.owned v)) : t.get? z = some (.owned v) := by
+  induction h with
+  | refl => exact value
+  | @step _ _ p _ st ih =>
+    have off : p.covers z ≠ true := fun cover => by
+      obtain ⟨a, mem, top, _⟩ := st.under z kept (ov_covers_iff.mp cover).1.symm
+      have no := free a mem
+      rw [ov_covers_trans top cover] at no
+      cases no
+    have head := st.edit.head off
+    rw [ih] at head
+    exact plain _ head
+
 theorem Chain.existsAt (h : Chain k tc rt s t) (kept : k.kept z) (old : s.placeExists z = true) :
     t.placeExists z = true := by
   induction h with
@@ -302,6 +318,13 @@ theorem Chain.typed (h : Chain k tc rt s t) (kept : k.kept z) {rt' : Root → Op
   induction h with
   | refl => exact old
   | step _ st ih => exact st.edit.typed (st.protect z kept) ih
+
+/-- So does a kept descriptor word. -/
+theorem Chain.word (h : Chain k tc rt s t) (kept : k.kept z) {rt' : Root → Option Ty} {ty : Ty}
+    (old : wordTyped tc s rt' ty z = true) : wordTyped tc t rt' ty z = true := by
+  induction h with
+  | refl => exact old
+  | step _ st ih => exact st.edit.word (st.protect z kept) ih
 
 theorem Chain.address (h : Chain k tc rt s t) (kept : k.kept z) :
     RowEdit.addressTy tc t rt z = RowEdit.addressTy tc s rt z := by

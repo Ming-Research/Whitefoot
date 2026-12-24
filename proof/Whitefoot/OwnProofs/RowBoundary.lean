@@ -180,6 +180,15 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
   by_cases const : ∃ c, (p.below [Layout.slots, j]).root = .constant c
   · obtain ⟨c, hc⟩ := const
     exact EntryOccupancy.filled_constant d hc occ
+  rcases Bool.or_eq_true_iff.mp typed with typed | word
+  case inr =>
+    -- a descriptor word is no slot of a storage
+    cases hT : RowEdit.storageAt d.R.tc d.m.store (RowKept.startTy d) p with
+    | none => exact EntryOccupancy.slotFilled_none hT
+    | some T =>
+      have at' := wordPos_of_typed (fun c hc => const ⟨c, hc⟩) word
+      rw [RowEdit.wordPos_slot hT] at at'
+      cases at'
   obtain ⟨u, hu, _⟩ := RowKept.typed_walk typed (fun c hc => const ⟨c, hc⟩)
   have whole : ∀ T, RowKept.startTy d p.root = some T →
       holdsFitExcept d.R.tc d.m.store T ⟨p.root, []⟩ [] = true →
