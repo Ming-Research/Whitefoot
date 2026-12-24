@@ -1,0 +1,52 @@
+fn receives(found: Option<u8>) -> result: Bool pure {
+  match found {
+    Some(value: state) => {
+      return True();
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn watch(first: Shared<u8>, second: Shared<u8>) -> result: Bool pure waits {
+  doc "Closes the first object's handle and then the second's: whether the first close receives its object's state and the second does not.";
+  let one = shared_close::<u8>(shared: move first);
+  let two = shared_close::<u8>(shared: move second);
+  let first_last = receives(found: one);
+  let second_last = receives(found: two);
+  let second_open = bnot(second_last);
+  return band(first_last, second_open);
+}
+
+fn replace_all(slots: &Slots<Shared<u8>, 2>) -> result: unit writes(slots) contract {
+  requires slots^.len == 2_u64;
+} {
+  doc "PAR-2, RANGE-5: the iterations write distinct elements, and each ends the handle its element held.";
+  for (
+    i in 0_u64..2_u64,
+    apart(p, q) {
+    }
+  ) {
+    let fresh = shared_new::<u8>(value: 0_u8);
+    set slots^[i] = move fresh;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  doc "PAR-2, SHARE-1: another context can see which element's handle ends first, so the loop has no overlap permission, its separation certificate notwithstanding, and the second object's handle ends first.";
+  let first = shared_new::<u8>(value: 1_u8);
+  let second = shared_new::<u8>(value: 2_u8);
+  let watched_first = shared_share::<u8>(shared: &first);
+  let watched_second = shared_share::<u8>(shared: &second);
+  let slots = slots_new::<Shared<u8>, 2>();
+  place_back(window: &slots, value: move second);
+  place_back(window: &slots, value: move first);
+  let alone = spawn watch(first: move watched_first, second: move watched_second);
+  replace_all(slots: &slots);
+  if alone {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,6 +1,7 @@
 import Whitefoot.PremiseFormsProof
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.FrameStep
+import Whitefoot.ConcurrencyProof.MemberHandles
 
 /-!
 # What a walk of every interleaving gives part L12's per-machine premises
@@ -30,7 +31,7 @@ final the host did not terminate (`HostTerminated`) where the trusted base
 reports no exhaustion (`PremisesWalked.finals`: a machine with a step no order
 blocks is final under no such environment, while the host may terminate an
 execution wherever its members are), and the parts of `MemberFacts` that are
-facts of the execution (`sites`, `resources`).
+facts of the execution (`sites`, `resources`), and `HandleFacts`.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery for part L14's first case of automatic overlap.
@@ -560,6 +561,47 @@ theorem owesNothing (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
   intro st hst
   rw [es] at hst
   exact List.isEmpty_iff.mp (hres.2 st hst)
+
+theorem noHandles (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
+    (hr : Reaches c env (Machine.start c) m) : ∀ x ∈ m.store.roots, x.2.handleList = [] := by
+  obtain ⟨x, hx, _, es, _⟩ := hw.passed hr
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hres⟩ := premisesAt_parts hx
+  unfold resourcesB at hres
+  simp only [Bool.and_eq_true, List.all_eq_true] at hres
+  intro y hy
+  rw [es] at hy
+  exact List.isEmpty_iff.mp (hres.1 y hy)
+
+/-- No root of a machine an execution under `env` reaches holds a handle and no
+strand owes a step. Where the machine has no object either, what a
+rearrangement takes of the handles holds. -/
+theorem handleFacts (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
+    (hr : Reaches c env (Machine.start c) m) (bare : m.objects = []) : HandleFacts c env m := by
+  have placed : ∀ {n : Machine P}, Reaches c env (Machine.start c) n → ∀ {p : Place} {h : Held},
+      n.store.get? p = some h → ∀ x : Machine P, x.holdsShared h = false := by
+    intro n hn p h get x
+    have empty : h.handleList = [] := by
+      apply List.eq_nil_iff_forall_not_mem.mpr
+      intro o ho
+      obtain ⟨w, stored, has⟩ := Store.handleAtRoot get ho
+      rw [show w.handleList = [] from hw.noHandles hn _ stored] at has
+      cases has
+    simp [Machine.holdsShared, empty]
+  have root : ∀ {n : Machine P}, Reaches c env (Machine.start c) n → ∀ {r : Root} {h : Held},
+      n.store.root? r = some h → n.holdsShared h = false := by
+    intro n hn r h hv
+    have empty : h.handleList = [] := hw.noHandles hn _ (mem_roots_of_root? hv)
+    simp [Machine.holdsShared, empty]
+  refine ⟨?_, fun _ _ hv _ => root hr hv,
+    fun x hx o ho => ?_, fun o ob found => ?_, fun st hst x hx => ?_⟩
+  · intro m₀ m₁ s r₀ hs _
+    exact ⟨fun _ _ _ _ _ _ _ hv => root (r₀.tail hs) hv,
+      fun _ _ _ _ _ _ _ _ _ _ _ _ hv => placed r₀ hv m₀⟩
+  · rw [hw.noHandles hr x hx] at ho
+    cases ho
+  · simp [Machine.obj?, bare] at found
+  · rw [hw.owesNothing hr st hst] at hx
+    cases hx
 
 theorem resources (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
     ∀ n, PassesThrough c env m n → ∀ st ∈ n.strands, st.member = true → MemberResources n st := by
