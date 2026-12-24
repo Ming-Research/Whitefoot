@@ -723,7 +723,7 @@ theorem Here.cover_near (H : Here d pre e post s prior) {a : AState Ty}
     have wroot : x.access.place.root = .state o := sameRoot
     obtain ⟨sel, _, wmem, fresh, _⟩ := operand p hp
     obtain ⟨g, gm, valid, hg, x0, hx0, y0, hy0, cov, near⟩ : ∃ g ∈ (d.captures pre).input.holders,
-        g.invalid = none ∧ holderOf d.context p = some g.name ∧ ∃ x0, 
+        g.invalid = none ∧ holderOf d.context p = some g.name ∧ ∃ x0,
           (s.root? (.binding d.f.act g.name)).bind Held.sel? = some x0 ∧
           ∃ y0 ∈ x0.places, y0.covers x.access.place = true ∧
             ∀ q i, p.steps.getLast? = some (.measure i) → x.access.place = q.below [i] → y0.covers q = true := by
