@@ -640,10 +640,10 @@ theorem instantiate_grows {base st : St} (h : Grows base st) (s : Schema) (ts : 
 theorem instRound_grows (schemas : List Schema) (reads : List Read) (ls : List Lit)
     {base st : St} (h : Grows base st) : Grows base (instRound schemas st reads ls).1 := by
   unfold instRound
-  refine foldl_inv (fun acc : St × List Impl => Grows base acc.1) _ ?_ _ _ h
+  refine foldl_inv (fun acc : St × List (Nat × Impl) => Grows base acc.1) _ ?_ _ _ h
   intro acc ix ha
   try dsimp only at ha ⊢
-  refine foldl_inv (fun acc : St × List Impl => Grows base acc.1) _ ?_ _ _ ha
+  refine foldl_inv (fun acc : St × List (Nat × Impl) => Grows base acc.1) _ ?_ _ _ ha
   intro acc' ts ha'
   try dsimp only at ha' ⊢
   split
@@ -651,10 +651,32 @@ theorem instRound_grows (schemas : List Schema) (reads : List Read) (ls : List L
   · exact grows_of_eq (instantiate_grows ha' ix.2 ts) rfl rfl rfl
 
 theorem instRound_grows_eq {schemas : List Schema} {st : St} {reads : List Read}
-    {ls : List Lit} {st' : St} {new : List Impl}
+    {ls : List Lit} {st' : St} {new : List (Nat × Impl)}
     (heq : instRound schemas st reads ls = (st', new)) {base : St} (h : Grows base st) :
     Grows base st' := by
   have h' := instRound_grows schemas reads ls h
+  rw [heq] at h'
+  exact h'
+
+theorem belowStep_grows (reads : List Read) {base : St} (acc : St × List (Nat × Impl))
+    (f : Nat × Impl) (h : Grows base acc.1) : Grows base (belowStep reads acc f).1 := by
+  unfold belowStep
+  split
+  · refine foldl_inv (fun acc : St × List (Nat × Impl) => Grows base acc.1) _ ?_ _ _ h
+    intro acc' q ha
+    try dsimp only at ha ⊢
+    split
+    · exact ha
+    · exact grows_of_eq (register_grows (register_grows ha _ _) _ _) rfl rfl rfl
+  · exact h
+
+theorem belowRound_grows_eq {froms : List (Nat × Impl)} {st : St} {reads : List Read}
+    {st' : St} {new : List (Nat × Impl)}
+    (heq : belowRound froms st reads = (st', new)) {base : St} (h : Grows base st) :
+    Grows base st' := by
+  have h' : Grows base (belowRound froms st reads).1 :=
+    foldl_inv (fun acc : St × List (Nat × Impl) => Grows base acc.1) _
+      (fun acc f ha => belowStep_grows reads acc f ha) froms _ h
   rw [heq] at h'
   exact h'
 
@@ -669,13 +691,25 @@ theorem elaborate_grows (p : Problem) (u : Use) : Grows (St.init p u).1 (elabora
     with ⟨st2, inst1⟩
   have g2 : Grows st0 st2 := instRound_grows_eq h2 g1
   try dsimp only
-  have g3 : Grows st0 (openAll p st2) := openAll_grows' p g2
-  rcases h4 : instRound schemas (openAll p st2)
-    ((openAll p st2).reads.filter (fun r => (implAtoms inst1).contains r.atom)) (implLits inst1)
-    with ⟨st4, x⟩
+  rcases h2b : belowRound (statedImpls p schemas.length ++ inst1) st2 (openAll p st0).reads
+    with ⟨st2b, below1⟩
+  have g2b : Grows st0 st2b := belowRound_grows_eq h2b g2
+  try dsimp only
+  have g3 : Grows st0 (openAll p st2b) := openAll_grows' p g2b
+  rcases h4 : instRound schemas (openAll p st2b)
+    ((openAll p st2b).reads.filter
+      (fun r => (implAtoms ((inst1 ++ below1).map (·.2))).contains r.atom))
+    (implLits ((inst1 ++ below1).map (·.2)))
+    with ⟨st4, inst2⟩
   have g4 : Grows st0 st4 := instRound_grows_eq h4 g3
   try dsimp only
-  exact openAll_grows' p g4
+  rcases h4b : belowRound (statedImpls p schemas.length ++ inst1 ++ inst2) st4
+    ((openAll p st2b).reads.filter
+      (fun r => (implAtoms ((inst1 ++ below1).map (·.2))).contains r.atom))
+    with ⟨st4b, x⟩
+  have g4b : Grows st0 st4b := belowRound_grows_eq h4b g4
+  try dsimp only
+  exact openAll_grows' p g4b
 
 /-! ## Settling only adds literals -/
 
