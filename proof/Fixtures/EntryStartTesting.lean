@@ -106,6 +106,23 @@ example : HasType (Inventory.of []) (sized "Array" 2) (.fullArray [u 1, u 2]) :=
 
 end Values
 
+/-- `main(h: Shared<..>)` reads the state's element at offset 2. A checker
+that knows the state's constant length admits it with no test. -/
+def readsThird : Lowered :=
+  { prog := [{
+      params := [("h", "Shared<Slots<u64>>", .own)], locals := [("v", "Slots<u64>", .ref), ("x", "u64", .own)],
+      nodes := [
+        nd [.atomicBegin "v" (B "h") []] [1],
+        nd [.init "x" (.leaf (bare (via "v" [.index "Slots<u64>" 2]))), .scopeExit []] [2],
+        nd [.atomicEnd "v"] [3],
+        nd [.scopeExit [["v"]]] [4],
+        nd [.scopeExit [["h", "x"]]] [5],
+        nd [retStatus 0] []] }] }
+
+-- So a state of another length than its type's stops the machine.
+#guard exitOf (ran readsThird (oneState "Slots<u64>" (.fullArray [u 1, u 2, u 3]))) == some 0
+#guard (ran readsThird (oneState "Slots<u64>" (.fullArray [u 1, u 2]))).ended.isNone
+
 /-! ## Runs from starts with several objects and references -/
 
 /-- `main(h: t)` releases its handle and returns. -/
@@ -276,17 +293,20 @@ def givesFrozen : EntryStart := lendsFrozen []
 #guard (ran readsAfterRelease givesFrozen).ended.isNone
 #guard !startCheck frozenCells (bodyOf readsAfterRelease) givesFrozen (fun _ => "Shared") (fun _ => "u64")
 
-/-! PROBE: what the change admits today. -/
+/-! The typing holds of the two controls, whose objects have their types'
+walks, and the ownership judgment accepts both entries, whatever it asks of
+the derivation. -/
 
 theorem one_walk {tc : TypeCells T} {a : StartObject} {objectTy : Nat → T} (h : a.walk = releaseWalk tc (objectTy 0)) :
     ∀ (i : Nat) (x : StartObject), [a][i]? = some x → x.walk = releaseWalk tc (objectTy i)
   | 0, _, get => by cases get; exact h
   | _ + 1, _, get => by simp at get
 
-theorem number_admitted : StartFormed cells (some (bodyOf readsLentState)) number :=
-  startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
+theorem outer_startFormed : StartFormed cells (some (bodyOf readsLentState)) outer :=
+  startFormed_of_check (callerTy := fun _ => "Shared<Outer>") (objectTy := fun _ => "Outer") (by decide +kernel)
+    (one_walk rfl)
 
-theorem givesFrozen_admitted : StartFormed frozenCells (some (bodyOf readsAfterRelease)) givesFrozen :=
+theorem keepsFrozen_startFormed : StartFormed frozenCells (some (bodyOf readsAfterRelease)) keepsFrozen :=
   startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
 
 #guard accepted cells (fun _ _ _ => true) readsLentState.prog
