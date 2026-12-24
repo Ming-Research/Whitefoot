@@ -674,7 +674,13 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
     obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hit
     obtain ⟨hh, hb⟩ := Bool.and_eq_true_iff.mp hw
     have hd := (hg.holders.paths y hy l hl).known
-    refine Bool.and_eq_true_iff.mpr ⟨qualified, List.any_eq_true.mpr ?_⟩
+    have mark : y.targets.any (Loc.mayWord b) = true → x.targets.any (Loc.mayWord b) = true := by
+      rw [← marks_atHeader k rb]
+      intro m
+      obtain ⟨u, hu, m⟩ := List.any_eq_true.mp m
+      obtain ⟨z, hz, m⟩ := ht.1 (stable_mayWord b) ⟨u, hu, m⟩
+      exact List.any_eq_true.mpr ⟨z, hz, m⟩
+    refine Bool.and_eq_true_iff.mpr ⟨qualified_moved hn mark qualified, List.any_eq_true.mpr ?_⟩
     by_cases hm : x.name ∈ rb
     · have hmy : rb.contains y.name = true := by rw [hn]; exact List.contains_iff_mem.mpr hm
       have conv : l.atHeader k y.name ∈ (y.atHeader k rb).targets := by

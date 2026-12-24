@@ -1213,27 +1213,43 @@ theorem selectionTyped_rt {z : Sel} (agree : rt' (selRoot z) = rt (selRoot z)) (
   | one q => simp only [RowEdit.selectionTyped, address_rt (tc := tc) (s := s) (q := q) agree]
   | elems b es => simp only [RowEdit.selectionTyped, storage_rt (tc := tc) (s := s) (q := b) agree]
 
-/-- A declared reference's typed position depends only on the selection's
-typing. -/
-theorem qualified_congr {b : Body Ty} {name : String} {held : Held}
+omit [DecidableEq Ty] in
+theorem word_rt {q : Place} (agree : rt' q.root = rt q.root) :
+    RowEdit.wordPos tc s rt' q = RowEdit.wordPos tc s rt q := by
+  simp only [RowEdit.wordPos,
+    storage_rt (tc := tc) (s := s) (rt := rt) (rt' := rt') (q := ⟨q.root, q.path.dropLast⟩) agree]
+
+theorem selectionPlaced_rt {z : Sel} (agree : rt' (selRoot z) = rt (selRoot z)) (want : Ty) :
+    RowEdit.selectionPlaced tc s rt' want z = RowEdit.selectionPlaced tc s rt want z := by
+  unfold RowEdit.selectionPlaced
+  rw [selectionTyped_rt (tc := tc) (s := s) agree want]
+  cases z with
+  | one q => simp only [word_rt (tc := tc) (s := s) (q := q) agree]
+  | elems => rfl
+
+/-- A declared reference's position depends only on where the selection
+lies. -/
+theorem qualified_congr {b : Body Ty} {h : Holder Ty} {held : Held}
     (eq : ∀ t z, held.sel? = some z →
-      RowEdit.selectionTyped tc u rt' t z = RowEdit.selectionTyped tc s rt t z) :
-    held.qualified tc u rt' b name = held.qualified tc s rt b name := by
+      RowEdit.selectionTyped tc u rt' t z = RowEdit.selectionTyped tc s rt t z ∧
+        RowEdit.selectionPlaced tc u rt' t z = RowEdit.selectionPlaced tc s rt t z) :
+    held.qualified tc u rt' b h = held.qualified tc s rt b h := by
   unfold Held.qualified
   cases hs : held.sel? with
   | none =>
-    cases hd : b.decl? name with
+    cases hd : b.decl? h.name with
     | none => rfl
     | some p =>
       obtain ⟨t, mode⟩ := p
       cases mode <;> rfl
   | some z =>
-    cases hd : b.decl? name with
+    cases hd : b.decl? h.name with
     | none => rfl
     | some p =>
       obtain ⟨t, mode⟩ := p
       cases mode
-      all_goals first | rfl | exact eq t z hs
+      · rfl
+      · simp only [(eq t z hs).1, (eq t z hs).2]
 
 /-- A resolved location that selects a place starts under that place's root. -/
 theorem known_start {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
@@ -1354,7 +1370,8 @@ theorem witness_root {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty}
       exact agree b' (.inr (by rw [hh]; rfl))
   refine ⟨⟨stored, targets, member, holds, ?_, ?_⟩,
     typedBelow_root suffix (by rw [targets]; exact hq0) (agree q0 hq0) below⟩
-  · rw [qualified_congr (u := s) (rt' := rt') (rt := rt) (fun t z hz => selectionTyped_rt (chosen z hz) t)]
+  · rw [qualified_congr (u := s) (rt' := rt') (rt := rt) (fun t z hz =>
+      ⟨selectionTyped_rt (chosen z hz) t, selectionPlaced_rt (chosen z hz) t⟩)]
     exact qualified
   · rw [knownTyped_root nd rooted holds hq0 (agree q0 hq0)]
     exact known
@@ -1412,7 +1429,7 @@ theorem witness_store {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty
   obtain ⟨known', holds'⟩ := RowBinding.known_eq same root nd known holds
   refine ⟨⟨by rw [stored]; exact st, targets, member, holds', ?_, known'⟩, typedBelow_store same suffix below⟩
   rw [qualified_congr (u := u) (s := s) (rt' := rt) (rt := rt)
-    (fun t z _ => RowBinding.selection_type_eq same z t)]
+    (fun t z _ => ⟨RowBinding.selection_type_eq same z t, RowBinding.placed_type_eq same z t⟩)]
   exact qualified
 
 /-- A witness in a store, and under root types, that agree at the roots of what
@@ -1465,8 +1482,9 @@ theorem known_moved {act : ActId} {b : Body Ty} {h : Holder Ty} {w : RowSelectio
   refine ⟨by rw [own]; exact stored, targets, member, holds', ?_, known'⟩
   rw [qualified_congr (u := u) (s := s) (rt' := rt') (rt := rt) fun t z hz => ?_]
   · exact qualified
-  · rw [RowBinding.selection_type_eq same z t]
-    refine selectionTyped_rt ?_ t
+  · rw [RowBinding.selection_type_eq same z t, RowBinding.placed_type_eq same z t]
+    refine (fun agree => ⟨selectionTyped_rt agree t, selectionPlaced_rt agree t⟩ :
+      rt' (selRoot z) = rt (selRoot z) → _) ?_
     cases hh : w.held with
     | owned v => rw [hh] at hz; cases hz
     | ref p =>
@@ -2580,8 +2598,7 @@ theorem begin_obligations (d : RowContext C P Ty) (G : TargetMap) : Obligations 
       simp
     · simp [locHolds, locSelects, concretize, rootSel, stored, Sel.matchesCapture, Held.base, Loc.boundedAt,
         boundedIn, shapedAlong, Loc.known]
-    · rw [named]
-      simp [Held.qualified, decl, Held.sel?, RowEdit.selectionTyped, RowEdit.addressTy, stateTy, RowEdit.route]
+    · simp [Held.qualified, named, decl, Held.sel?, RowEdit.selectionTyped, RowEdit.addressTy, stateTy, RowEdit.route]
     · simp [Loc.knownTyped, basesTyped, Loc.known]
     · simp [Loc.typedBelow, Loc.readsBelow]
 

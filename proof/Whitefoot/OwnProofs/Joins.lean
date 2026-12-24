@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Overlap
+import Whitefoot.OwnProofs.WordPlaces
 
 /-!
 # Part L4, block E (#926): joins and loop heads keep the frame invariant, and the start agrees
@@ -1858,6 +1859,41 @@ theorem measured_atHeader (h : Nat) (g : String) (l : Loc Ty) :
     cases crossed <;> cases a.steps.any StepR.isMeasure <;> cases suf.any StepR.isMeasure <;> rfl
 
 omit [DecidableEq Ty] in
+theorem mayWord_atHeader (h : Nat) (g : String) (b : Body Ty) (l : Loc Ty) :
+    (l.atHeader h g).mayWord b = l.mayWord b := by
+  unfold Loc.mayWord
+  rw [measured_atHeader, known_atHeader]
+  rfl
+
+/-- The conversion keeps whether a holder may refer to a descriptor word. -/
+theorem marks_atHeader (k : Nat) (rb : List String) (b : Body Ty) (x : Holder Ty) :
+    (x.atHeader k rb).targets.any (Loc.mayWord b) = x.targets.any (Loc.mayWord b) := by
+  unfold Holder.atHeader
+  split
+  · rw [Bool.eq_iff_iff]
+    simp only [List.any_eq_true, List.mem_eraseDups, List.mem_map]
+    constructor
+    · rintro ⟨_, ⟨l, hl, rfl⟩, h⟩
+      exact ⟨l, hl, by rwa [mayWord_atHeader] at h⟩
+    · rintro ⟨l, hl, h⟩
+      exact ⟨_, ⟨l, hl, rfl⟩, by rwa [mayWord_atHeader]⟩
+  · rfl
+
+omit [DecidableEq Ty] in
+/-- A cover of a location that may select a descriptor word may select one. -/
+theorem stable_mayWord (b : Body Ty) {t : Nat × String} : StableAt t (fun l : Loc Ty => l.mayWord b = true) := by
+  intro l p crossed hl hr _ hm
+  unfold Loc.mayWord at hl ⊢
+  rcases Bool.or_eq_true_iff.mp hl with through | root
+  · exact Bool.or_eq_true_iff.mpr (.inl (by simp [Loc.throughMeasure, hm through]))
+  · refine Bool.or_eq_true_iff.mpr (.inr ?_)
+    show (match p.root with
+      | .refParam y => !b.writesParam y
+      | _ => false) = true
+    rw [hr]
+    exact root
+
+omit [DecidableEq Ty] in
 /-- A predicate that survives shortening survives it after the conversion. -/
 theorem stable_atHeader {P : Loc Ty → Prop} {h : Nat} {g : String} (hs : StableAt (h, g) P) :
     StableAt (h, g) (fun l => P (l.atHeader h g)) := by
@@ -2536,8 +2572,13 @@ theorem Transfer.typed [DecidableEq Ty] (h : Transfer k o a) (ht : refsTyped tc 
   cases hv : x.invalid with
   | some _ => simp
   | none =>
-    obtain ⟨y, hy, hn, hi, _⟩ := h.refs x hx hv
-    simpa only [holderTyped, hn, hi] using List.all_eq_true.mp ht.2 y hy
+    obtain ⟨y, hy, hn, hi, kept⟩ := h.refs x hx hv
+    have typed := List.all_eq_true.mp ht.2 y hy
+    simp only [hi, Option.isSome_none, Bool.false_or] at typed ⊢
+    refine holderTyped_moved hn (fun mark => ?_) typed
+    obtain ⟨l, hl, marked⟩ := List.any_eq_true.mp mark
+    obtain ⟨z, hz, marked⟩ := kept.1 (stable_mayWord b) ⟨l, hl, marked⟩
+    exact List.any_eq_true.mpr ⟨z, hz, marked⟩
 
 theorem fitsIn_atHeader [DecidableEq Ty] (k : Nat) (rb : List String) :
     fitsIn tc store b act holes (o.atHeader k rb) = fitsIn tc store b act holes o := rfl
@@ -2551,7 +2592,8 @@ theorem refsTyped_atHeader [DecidableEq Ty] (k : Nat) (rb : List String) :
   congr 1
   apply own_all_congr
   intro x _
-  simp only [Function.comp_apply, Holder.atHeader_invalid, holderTyped, Holder.atHeader_name]
+  simp only [Function.comp_apply, Holder.atHeader_invalid, holderTyped, Holder.atHeader_name,
+    marks_atHeader]
 
 /-- Across an edge, agreement with the state the edge leaves under one
 valuation is agreement with the state it reaches under the valuation the step

@@ -49,20 +49,6 @@ theorem place_below {t p : Place} {l : Path} (hr : t.root = p.root) (hp : t.path
   simp only [Place.below, Place.mk.injEq]
   exact ⟨hr, hp⟩
 
-/-- A place covering a child of `p` covers `p` or is that child. -/
-theorem cover_one {t p : Place} {a : Nat} (h : t.covers (p.below [a]) = true) :
-    t.covers p = true ∨ t = p.below [a] := by
-  obtain ⟨hr, r, hl⟩ := ov_covers_iff.mp h
-  have hr' : t.root = p.root := hr.symm
-  change t.path ++ r = p.path ++ [a] at hl
-  rcases List.append_eq_append_iff.mp hl with ⟨a', h1, _⟩ | ⟨c', h1, h2⟩
-  · exact .inl (ov_covers_iff.mpr ⟨hr'.symm, a', h1.symm⟩)
-  · rcases c' with _ | ⟨x, _ | ⟨y, ys⟩⟩
-    · exact .inl (ov_covers_iff.mpr ⟨hr'.symm, [], by simp [h1]⟩)
-    · obtain ⟨hx, _⟩ := List.cons.inj h2
-      exact .inr (place_below hr' (by rw [h1, ← hx]))
-    · simp at h2
-
 /-- A place covering a grandchild of `p` covers `p`, or is the child or the
 grandchild on the way. -/
 theorem cover_two {t p : Place} {a b : Nat} (h : t.covers (p.below [a, b]) = true) :

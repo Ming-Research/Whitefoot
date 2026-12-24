@@ -502,7 +502,7 @@ structure Here (d : RowContext C P Ty) (callers : List (Frame P)) (above g : Fra
 /-- A place shorter than a key set's slots that covers them covers the set. -/
 private theorem above_slots {x y : Place} (cover : x.covers (y.below [Layout.slots]) = true)
     (lt : x.path.length < (y.below [Layout.slots]).path.length) : x.covers y = true := by
-  rcases EntryOccupancy.cover_one cover with over | eq
+  rcases cover_one cover with over | eq
   · exact over
   · rw [eq] at lt
     exact (Nat.lt_irrefl _ lt).elim
@@ -626,7 +626,7 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
     obtain ⟨t, storage⟩ := base q hq
     refine ⟨h.outside named, .inr ⟨.inr (.inl ⟨q, t, rfl, storage⟩), fun p entry _ x cover lt hit => ?_⟩⟩
     have over : x.covers q = true := by
-      rcases EntryOccupancy.cover_one cover with over | eq
+      rcases cover_one cover with over | eq
       · exact over
       · rw [eq] at lt
         exact (Nat.lt_irrefl _ lt).elim
@@ -751,13 +751,13 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
   refine ⟨kept, ⟨t, typed'⟩, ?_⟩
   by_cases hit : ∃ p, RowEdits.Entry d p ∧ (∀ c, p.root ≠ .constant c) ∧ p.overlaps (Place.binding g.act x) = true
   · right
-    obtain ⟨p, ⟨e, he, _, z, selected, cover⟩, nc, over⟩ := hit
+    obtain ⟨p, ⟨e, he, writes, z, selected, cover⟩, nc, over⟩ := hit
     have proot : p.root = (Place.binding g.act x).root := by
       by_cases same : p.root = (Place.binding g.act x).root
       · exact same
       · rw [ov_overlaps_of_root same] at over
         cases over
-    obtain ⟨o, mem, rfl, _⟩ := entry_hole d he selected []
+    obtain ⟨o, mem, rfl, _⟩ := entry_hole d he writes selected []
     have oroot : o.root = .binding g.act x :=
       (ov_covers_iff.mp (ov_covers_trans (ov_covers_below o _) cover)).1.symm.trans proot
     obtain ⟨t', fit, typedO⟩ := entry_end d mem

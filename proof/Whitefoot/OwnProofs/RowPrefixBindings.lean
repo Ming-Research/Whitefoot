@@ -2015,7 +2015,19 @@ theorem RowRun.keys_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
   have sameSel := Option.some.inj
     ((RowEdit.fresh_resolves fresh).symm.trans (d.formation_entry_agrees boundary hs resolved))
   subst selected
-  exact ⟨tk, placed, isSet, fresh, typed⟩
+  refine ⟨tk, placed, isSet, fresh, ?_⟩
+  -- A key set is no descriptor word: a word's type is primitive.
+  cases sel with
+  | elems b es => rwa [selectionPlaced_elems] at typed
+  | one q =>
+    rcases selectionPlaced_one.mp typed with address | ⟨rfl, _⟩
+    · simp [RowEdit.selectionTyped, address]
+    · have law : LawfulCells d.R.tc := by
+        have all := d.reached.1
+        unfold RealizesProgram at all
+        exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+      rw [law.primitive_not_keySet _ law.2.2.2.2.2.2.1] at isSet
+      cases isSet
 
 end FormationSources
 

@@ -1411,6 +1411,17 @@ def analyzeBody (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body T
 def Body.writesParam (b : Body Ty) (x : String) : Bool :=
   b.row.any fun e => e.path.param == x && e.cat == .writes
 
+/-- Whether a reference at location `l` of body `b` may select a descriptor
+word: its path crossed a measure, or it starts at what an argument selects and
+the row of `b` writes nothing through that parameter. A written parameter
+receives no reference to a word, for the judgment refuses such an argument
+[TYPE-2]. -/
+def Loc.mayWord (b : Body Ty) (l : Loc Ty) : Bool :=
+  l.throughMeasure ||
+    match l.known.root with
+    | .refParam y => !b.writesParam y
+    | _ => false
+
 /-- Whether an event writes a place that may be a descriptor word or lie
 through one, in the state before it: the target of an assignment or an
 in-place update, either operand of an exchange, or a reference argument at a

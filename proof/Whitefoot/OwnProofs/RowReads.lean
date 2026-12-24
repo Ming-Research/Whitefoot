@@ -314,7 +314,7 @@ typed place. -/
 theorem Whole.over_word {u : Store} {T S : Ty} {Z q : Place} {i : Nat} (h : Whole d u T Z)
     (st : RowEdit.storageAt d.R.tc u (RowKept.startTy d) q = some S) (hi : i < Layout.slots)
     (cov : Z.covers (q.below [i]) = true) : Z.covers q = true := by
-  rcases EntryOccupancy.cover_one cov with c | rfl
+  rcases cover_one cov with c | rfl
   · exact c
   exfalso
   have ty : RowEdit.addressTy d.R.tc u (RowKept.startTy d) (q.below [i]) = some T := by

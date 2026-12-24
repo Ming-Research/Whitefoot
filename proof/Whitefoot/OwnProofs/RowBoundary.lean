@@ -128,7 +128,7 @@ theorem filled_kept (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
     intro i ne
     refine (EntryOccupancy.word_head (edit.head ?_)).symm
     intro cover
-    rcases EntryOccupancy.cover_one cover with above | place
+    rcases cover_one cover with above | place
     · exact notP above
     obtain ⟨pre, op, dest, post, s, prior, events, boundary, ⟨k, window⟩, sa, atEvent, kind, written⟩ :=
       EntryOccupancy.word_write d x nr hT ne place
@@ -136,9 +136,14 @@ theorem filled_kept (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
     obtain ⟨G, entry⟩ := d.shares
     have shared := RowShares.shared_of_witnesses
       (RowShares.rowBoundaryWitnesses C P Ty d G entry pre s prior boundary)
-    obtain ⟨y, places, _, apart⟩ := RowPop.window_noProper_selected k events boundary shared carried.1
+    obtain ⟨y, places, base, apart⟩ := RowPop.window_noProper_selected k events boundary shared carried.1
       carried.2.2.1 carried.2.1 atEvent kind written selected
-    have no := apart.1 k.window (by simp [Sel.places]) _ (by rw [places]; exact hq)
+    have no : machineRel.properPrefix k.window (p.below [Layout.slots, j]) = false := by
+      rcases (RowPop.aside_of places base apart).1 _ hq with no | ⟨i, _, eq⟩
+      · exact no
+      · rw [window] at eq
+        have len := congrArg (fun p : Place => p.path.length) eq
+        simp [Place.below] at len
     have yes : machineRel.properPrefix p (p.below [Layout.slots, j]) = true := by
       simp [machineRel, Place.below, List.isPrefixOf_iff_prefix]
     rw [window, yes] at no

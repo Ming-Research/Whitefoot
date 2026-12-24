@@ -125,7 +125,7 @@ theorem Step.word (h : Step k tc rt s p t) {q : Place} {i : Nat} {l : Path} {T :
     {j : Nat} (word : j ≠ Layout.slots) : p.covers (q.below [j]) ≠ true := by
   intro cover
   have notQ := not_covers (h.protect _ kept) (ov_covers_below q (i :: l)) below_lt
-  rcases EntryOccupancy.cover_one cover with above | place
+  rcases cover_one cover with above | place
   · rw [notQ] at above; cases above
   rcases h.form with whole | ⟨ty, typed⟩ | ⟨q', T', len, _, away⟩
   · rw [place] at whole

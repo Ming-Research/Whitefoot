@@ -274,8 +274,8 @@ theorem dest_above (respects : Respects d k) (hq : q ∈ d.ctl.pendingDest) (out
     (plain : (d.R.tc.primitive T || d.R.tc.handle T) = false ∨ q.path.length < w.path.length) : False := by
   have notOwn : ∀ y, q ≠ Place.binding d.f.act y := fun y eq => outside.own y (congrArg Place.root eq)
   have held := (dest_held respects hq kept above lt).resolve_left fun ⟨y, eq⟩ => notOwn y eq
-  obtain ⟨e, he, _, r, hr, over⟩ := outside.entry (dest_origin d hq)
-  obtain ⟨a, mem, rfl, _⟩ := entry_hole d he hr []
+  obtain ⟨e, he, writes, r, hr, over⟩ := outside.entry (dest_origin d hq)
+  obtain ⟨a, mem, rfl, _⟩ := entry_hole d he writes hr []
   have top := ov_covers_trans (ov_covers_below a _) over
   have rootA : w.root = a.root := (ov_covers_iff.mp cover).1.trans (ov_covers_iff.mp top).1
   obtain ⟨x, U, coverA, addressX, fit⟩ := target_shape d mem ⟨T, address⟩ rootA

@@ -289,7 +289,7 @@ theorem protected_of_clear {q : Place} {v : Held} {ts : List Place} {name : Stri
             cases typed
         have base : RowKept.Protected q (c.below [Layout.slots]) := by
           refine RowKept.protect fun cover => ?_
-          rcases EntryOccupancy.cover_one cover with above | place
+          rcases cover_one cover with above | place
           · rw [away] at above; cases above
           · exact (untyped place).elim
         refine ⟨fun p mem => ?_, fun b' mem => ?_⟩
@@ -298,8 +298,8 @@ theorem protected_of_clear {q : Place} {v : Held} {ts : List Place} {name : Stri
           have split : c.below [Layout.slots, k] = (c.below [Layout.slots]).below [k] := by
             simp [Place.below]
           rw [split] at cover ⊢
-          rcases EntryOccupancy.cover_one cover with above | place
-          · rcases EntryOccupancy.cover_one above with above | place
+          rcases cover_one cover with above | place
+          · rcases cover_one above with above | place
             · rw [away] at above; cases above
             · exact (untyped place).elim
           · rw [place]
@@ -492,7 +492,7 @@ theorem HolderShared.put (shared : HolderShared tc val s rt b act G h) (law : La
   obtain ⟨z, start, _⟩ := reads_start wf reads
   refine KeySets.step_reads law (put_step wf put fixed typed) (RowKept.protect fun cover => ?_)
     ((rootSel_kept refs start).trans start.symm) reads
-  rcases EntryOccupancy.cover_one cover with above | place
+  rcases cover_one cover with above | place
   · rw [miss] at above
     cases above
   · rw [place]
@@ -820,7 +820,7 @@ theorem entry_shares (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.pr
   have ins := Realized.ins_of_stateAt body state
   have tr := Joins.entry_transfer start ins
   have first : ∀ y ∈ (entryState b).holders, ∃ held ts, u.root? (.binding act y.name) = some held ∧
-      held.targets = some ts ∧ held.qualified R.tc u rt b y.name = true ∧
+      held.targets = some ts ∧ held.qualified R.tc u rt b y = true ∧
       y.targets = [.path ⟨.refParam y.name, []⟩] ∧
       locHolds R.tc v u act (.path ⟨.refParam y.name, []⟩) ts held.base = true := by
     intro y mem

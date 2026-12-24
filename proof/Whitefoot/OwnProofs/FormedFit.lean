@@ -197,21 +197,6 @@ theorem desc_holds {q : Place} {x : Nat × Nat × Nat} (h : descriptor s q = som
   | none => simp [hg] at word
   | some _ => simp [Store.holds, hg]
 
-/-- One part of a storage, the slots component or a descriptor word, has no
-address type. -/
-theorem component_untyped {q : Place} {t : Ty} (i : Nat) (base : RowEdit.storageAt tc s rt q = some t) :
-    RowEdit.addressTy tc s rt (q.below [i]) = none := by
-  obtain ⟨ta, np, e, el⟩ := RowEdit.storage_facts base
-  unfold RowEdit.addressTy at ta ⊢
-  cases hT : rt q.root with
-  | none => simp [hT] at ta
-  | some T =>
-    simp only [hT, Option.bind_some] at ta
-    show (rt q.root).bind (fun T => RowEdit.route tc s ⟨q.root, []⟩ T (q.path ++ [i])) = none
-    simp only [hT, Option.bind_some]
-    rw [RowEdit.route_append ta, root_path]
-    simp [RowEdit.route, el]
-
 variable [DecidableEq Ty]
 
 /-- What a freshly written step selects from one place: a field of the value
@@ -346,7 +331,7 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
     obtain ⟨L, sub, no, fit'⟩ := clear (again known) r pq (by simp [Store.holds, hg]) ta fit
     have pd := field_exists pq fit' no hg el pt
     exact ⟨pd, holdsFit_mono sub (project law fit' ta tu (ov_covers_below _ _) (ancestors pd) (.inr filled))⟩
-  · exact ⟨(start hr).1, fun u tu => by rw [component_untyped i base] at tu; cases tu⟩
+  · exact ⟨(start hr).1, fun u tu => by rw [RowEdit.component_untyped i base] at tu; cases tu⟩
   · have r : q.root = r0 := hr
     obtain ⟨known, good⟩ := start r
     refine ⟨known, fun u tu => ?_⟩

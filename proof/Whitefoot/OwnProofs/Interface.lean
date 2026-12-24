@@ -188,20 +188,55 @@ def bindingTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option T
     | none => false
   | _ => true
 
-/-- The parameter and temporary part of `refsTyped`. -/
+/-- Whether place `q` is a descriptor word, of the type `want`, of a storage
+that is a part of the root it lies under. No part of a type is a word, so
+`typedAt` holds of none outside a constant. -/
+def wordTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (want : Ty) (q : Place) : Bool :=
+  want == tc.word && q.path.getLast?.any (fun i => decide (i < Layout.slots)) &&
+    (rootTy q.root).any fun t =>
+      (typeUnder tc store t ⟨q.root, []⟩ ⟨q.root, q.path.dropLast⟩).any fun u =>
+        !(tc.primitive u || tc.handle u) && (tc.elem u).isSome
+
+/-- Whether one reference binding holds a reference to a descriptor word. -/
+def bindingWord (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (act : ActId)
+    (t : Ty) (x : String) : Bool :=
+  match store.root? (.binding act x) with
+  | some (.ref q _) => wordTyped tc store rootTy t q
+  | _ => false
+
+/-- What the binding `n`, which holds the argument of the parameter `x` of
+type `t`, selects: a part of the type, or a descriptor word where the row of
+`b` does not write through `x`. -/
+def argTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId)
+    (x : String) (t : Ty) (n : String) : Bool :=
+  bindingTyped tc store rootTy act t n || (!b.writesParam x && bindingWord tc store rootTy act t n)
+
+/-- What a reference argument for the parameter `x` of type `t` may select: a
+part of that type, or a placed descriptor word where the row of `b` does not
+write through `x`. -/
+def argPlaced (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty)
+    (x : String) (t : Ty) (z : Sel) : Bool :=
+  RowEdit.selectionTyped tc store rootTy t z || (!b.writesParam x && RowEdit.selectionPlaced tc store rootTy t z)
+
+/-- The parameter and temporary part of `refsTyped`. What a parameter the row
+does not write selects may be a descriptor word; what a written one selects is
+a part of its root's type. -/
 def entriesTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId) :
     Bool :=
-  let of := bindingTyped tc store rootTy act
   (List.range b.params.length).all fun k =>
     match b.params[k]? with
-    | some (x, t, .ref) => (!b.inRow x || of t (entryName x)) && of t (tempName "arg" k)
+    | some (x, t, .ref) =>
+      (!b.inRow x || argTyped tc store rootTy b act x t (entryName x)) &&
+        argTyped tc store rootTy b act x t (tempName "arg" k)
     | _ => true
 
-/-- The typed positions of a valid holder. -/
+/-- The typed positions of a valid holder. It may refer to a descriptor word
+only where one of its locations says so (`Loc.mayWord`). -/
 def holderTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId)
     (h : Holder Ty) : Bool :=
   match b.decl? h.name with
-  | some (t, .ref) => bindingTyped tc store rootTy act t h.name
+  | some (t, .ref) => bindingTyped tc store rootTy act t h.name ||
+    (h.targets.any (Loc.mayWord b) && bindingWord tc store rootTy act t h.name)
   | _ => true
 
 /-- Whether each place a reference of activation `act` of body `b` selects is
@@ -402,7 +437,7 @@ def targetsShared (tc : TypeCells Ty) (val : Valuation) (store : Store) (rt : Ro
        | some held =>
          (match held.targets with
           | some ts =>
-            held.qualified tc store rt b h.name && h.targets.any fun l =>
+            held.qualified tc store rt b h && h.targets.any fun l =>
               (locHolds tc val store act l ts held.base && l.knownTyped tc val store rt act) &&
                 l.typedBelow tc val store rt G held
           | none => false)
@@ -991,7 +1026,7 @@ def PreparedAt (R : Realized C P Ty) (store : Store) (frames : List (Frame P)) (
   ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     (∀ i x t, b.params[i]? = some (x, t, .ref) → ∀ v z,
       store.root? (.binding f.act (tempName "arg" i)) = some v → v.sel? = some z →
-      RowEdit.selectionTyped R.tc store (R.rootTy frames store) t z = true) ∧
+      argPlaced R.tc store (R.rootTy frames store) b x t z = true) ∧
     argumentKeysApart store b f.act
 
 /-- The invariant beside `AllAgree` of a machine of a realized run: while the
@@ -1429,7 +1464,7 @@ def RowSelected (d : RowRun C P Ty) (h : Holder Ty) (s : Store) (es : List RowEv
     (w : RowSelection Ty) : Prop :=
   selectedIn d.R.tc (d.R.val d.m d.f) s (d.m.afterRow d.strand s es).trace (d.R.rootTy d.st.frames s) d.b d.f.act
     (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) h w = true ∧
-  w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h.name = true ∧
+  w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h = true ∧
   w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true
 
 namespace RowSelected
@@ -1445,7 +1480,7 @@ theorem intro (root : s.root? (.binding d.f.act h.name) = some w.held)
     (typed : holderTyped d.R.tc s (d.R.rootTy d.st.frames s) d.b d.f.act h = true)
     (fits : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
       heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true)
-    (qualified : w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h.name = true)
+    (qualified : w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h = true)
     (known : w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true) :
     RowSelected d h s es w :=
   ⟨selectedIn_iff.mpr ⟨root, places, member, selection, existsAt, valid, typed, fits⟩, qualified, known⟩
@@ -1804,7 +1839,7 @@ def RowSelection.Known (tc : TypeCells Ty) (val : Valuation) (act : ActId)
     (now : Store) (rt : Root → Option Ty) (b : Body Ty) (h : Holder Ty) (w : RowSelection Ty) : Prop :=
   now.root? (.binding act h.name) = some w.held ∧ w.held.targets = some w.targets ∧
   w.loc ∈ h.targets ∧ locHolds tc val now act w.loc w.targets w.held.base = true ∧
-  w.held.qualified tc now rt b h.name = true ∧ w.loc.knownTyped tc val now rt act = true
+  w.held.qualified tc now rt b h = true ∧ w.loc.knownTyped tc val now rt act = true
 
 def RowSelection.Witness (tc : TypeCells Ty) (val : Valuation) (act : ActId) (G : TargetMap)
     (now : Store) (rt : Root → Option Ty) (b : Body Ty) (h : Holder Ty) (w : RowSelection Ty) : Prop :=
@@ -1968,7 +2003,7 @@ def RowRun.formations (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
     resolveFormation d.context val s d.f.act (boundSoFar d.f.act prior) p = some sel ∧
     (d.captures (pre ++ [e])).refs.lookup name = some (some sel) ∧
     (∃ t, d.b.decl? name = some (t, .ref) ∧
-      RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t sel = true) ∧
+      RowEdit.selectionPlaced d.R.tc s (d.R.rootTy d.st.frames s) t sel = true) ∧
     RowEdit.fresh d.context val d.m.store s (d.R.rootTy d.st.frames s) d.f.act a.refs p = some sel ∧
     RowEdit.fresh d.context val d.m.store s (d.R.rootTy d.st.frames s) d.f.act
       (boundSoFar d.f.act prior) p = some sel
@@ -2150,7 +2185,7 @@ def RowTailSelections : Prop :=
         .deref ∉ (writtenSteps d.context p).2 ∧
         (holderOf d.context p).all (fun r =>
           (a.input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true ∧
-        RowEdit.selectionTyped d.R.tc d.store (rt d.store) t x = true ∧
+        RowEdit.selectionPlaced d.R.tc d.store (rt d.store) t x = true ∧
         ∃ now source prepared,
           d.snapshot (offset (args.take i)) = some now ∧
           RowEdit.fresh d.context val d.m.store now (rt now) d.f.act a.refs p = some x ∧
@@ -2411,9 +2446,9 @@ def RowEditShares : Prop :=
 
 /-- The two accesses of an end take that write a place of the window: its
 consumption of the last slot and its length write. The window is no proper
-ancestor of the surviving holder's selections and covers no range base
-(`RowPop.window_noProper`), so the consumed slot, which lies below the
-window, covers none of them and no range base. It may lie inside a selected
+ancestor of the surviving holder's selections, save a descriptor word of it,
+and covers no range base (`RowPop.window_noProper`), so the consumed slot,
+which lies below the window, covers none of them and no range base. It may lie inside a selected
 place, as when the holder names the window itself. The length write needs
 to exclude storage steps of the holder's location at the window, including
 a step selecting an empty range. A step ending in `next` or `free` is apart from the filled slots

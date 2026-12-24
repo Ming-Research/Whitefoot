@@ -1129,6 +1129,12 @@ theorem final_snapshot (d : RowContext C P Ty) :
       ⟨_, .entry⟩ (fun path step _ _ => ⟨_, .step path step⟩)
   exact path.storeBefore
 
+/-- The references are well formed at every cut of the row. -/
+theorem held_at_cut (d : RowContext C P Ty) (source : d.sourceRecords) {n : Nat} {s : Store}
+    (bound : n ≤ (RowEvent.accesses d.events).length) (cut : d.snapshot n = some s) :
+    heldWellFormed s d.f.act = true :=
+  (facts_at_cuts d (step_facts d source) n bound s cut).2
+
 /-- The facts hold in the store the row leaves. -/
 theorem references_at_end (d : RowContext C P Ty) (source : d.sourceRecords) :
     Facts d d.store :=

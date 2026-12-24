@@ -126,14 +126,14 @@ private theorem address_protected (respects : Respects d k)
         rw [RowEditClass.proper_of_prefix root lt (ov_covers_iff.mp cover).2] at no
         cases no
       · have no := RowEditAccess.primitive_no_cover prim address ((chain.storage (l := []) kept).trans start)
-        rcases EntryOccupancy.cover_one cover with above | same
+        rcases cover_one cover with above | same
         · rw [no] at above
           cases above
         · rw [same] at lt
           exact Nat.lt_irrefl _ lt
       · have no := RowEditClass.primitive_no_keySet (RowEditAccess.lawful d) prim address
           ((chain.part (l := []) kept).trans start) key
-        rcases EntryOccupancy.cover_one cover with above | same
+        rcases cover_one cover with above | same
         · rw [no] at above
           cases above
         · rw [same] at lt
@@ -168,8 +168,8 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
     have outside : Outside d x.access.place.root := by
       rw [root]
       exact respects.outside z (.inl kept)
-    obtain ⟨e, he, _, r, hr, cover⟩ := outside.entry origin
-    obtain ⟨a, mem, rfl, ty, start⟩ := entry_hole d he hr []
+    obtain ⟨e, he, writes, r, hr, cover⟩ := outside.entry origin
+    obtain ⟨a, mem, rfl, ty, start⟩ := entry_hole d he writes hr []
     exact ⟨a, respects.under a mem, ov_covers_trans (ov_covers_below _ _) cover, ty, typed a mem ty start⟩
   have clear : ∀ z, k.apart z → x.access.place.overlaps z = false := by
     intro z apart

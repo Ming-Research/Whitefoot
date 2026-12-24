@@ -472,7 +472,9 @@ def Ev.referentFormed (c : Ctx Ty) : Ev Ty → Bool
   | _ => true
 
 /-- A projection from a reference variable must start at its referent
-[TYPE-7, REF-1]. A range, a payload selection and an end take project
+[TYPE-7, REF-1]. No written place starts at the saved target of a parameter
+(`refParam`), which belongs to resolved locations: the source names the
+parameter's binding. A range, a payload selection and an end take project
 from their base even when the base has no written steps. Passing a
 reference variable as a reference argument projects nothing. -/
 def Ev.projectionsFormed (b : Body Ty) (e : Ev Ty) : Bool :=
@@ -483,6 +485,7 @@ def Ev.projectionsFormed (b : Body Ty) (e : Ev Ty) : Bool :=
     match p.root with
     | .binding x =>
       (!projectsBase && p.steps.isEmpty) || !b.isRef x || p.steps.head? == some .deref
+    | .refParam _ => false
     | _ => true
 
 /-- An assignment that displaces an old value gives its temporary the type
@@ -2134,6 +2137,22 @@ def selectionTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (wa
       tc.elem t == tc.rangeElem? want && tc.keyed t == (tc.entryView want).isSome) &&
       rangeHeldOk (q.root, .range q es)
 
+/-- Whether a place is a descriptor word of a storage: its last step is
+`len`, `cap` or `head`, and what it steps from is a storage. No part of a
+type is a word (`addressTy`), so only a read reaches one, directly or through
+a reference to it [TYPE-2]. -/
+def wordPos (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Bool :=
+  q.path.getLast?.any (fun i => decide (i < Layout.slots)) &&
+    (storageAt tc s rt ⟨q.root, q.path.dropLast⟩).isSome
+
+/-- What a reference to `want` may select: a part of that type, or a
+descriptor word where `want` is the type of a word [REF-1, WIN-1]. -/
+def selectionPlaced (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (want : Ty) (sel : Sel) : Bool :=
+  selectionTyped tc s rt want sel ||
+    match sel with
+    | .one q => want == tc.word && wordPos tc s rt q
+    | .elems .. => false
+
 /-- The actual base at a slot step. Offsets within an already selected
 range read no descriptor. A byte key or key set addresses a map directly. -/
 def slotBase (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Sel) (a : StepR Ty) : Bool :=
@@ -2184,13 +2203,13 @@ place's type: an edit has the type used by writeEffect, and a read finds a
 value of the type its node is judged at (`leafTyped`), so a place that names
 a range reads none of its elements as a value of the storage's type. A read
 of a descriptor word is at a word of the storage it steps from
-(`parentFits`). A pop edits a length word directly after consuming the last
+(`parentFits`), and a read through a reference may find one (`wordPos`). A pop edits a length word directly after consuming the last
 slot. -/
 def editTyped (c : Ctx Ty) (now : Store) (rt : Root → Option Ty) (a : Access) (p : RPlace Ty) : Bool :=
   if a.kind == .read then
     match p.steps.getLast? with
     | some (.measure _) => true
-    | _ => (c.body.placeTy c.tc p).any fun t => addressTy c.tc now rt a.place == some t
+    | _ => (c.body.placeTy c.tc p).any fun t => selectionPlaced c.tc now rt t (.one a.place)
   else
   match p.steps.getLast? with
   | some (.measure i) => a.kind == .write && i == Layout.len
@@ -2213,11 +2232,15 @@ def Loc.knownTyped (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root 
   basesTyped tc val s rt (rootSel s act l.known.root) l.known.steps
 
 /-- A holder's physical destination has the type of its declaration,
-including the base and element type of a range of length zero. -/
+including the base and element type of a range of length zero. It may be a
+descriptor word, where the declaration refers to a word's type and one of the
+holder's locations may name one (`Loc.mayWord`). -/
 def Held.qualified (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
-    (b : Body Ty) (name : String) (held : Held) : Bool :=
-  match b.decl? name, held.sel? with
-  | some (t, .ref), some sel => RowEdit.selectionTyped tc s rt t sel
+    (b : Body Ty) (h : Holder Ty) (held : Held) : Bool :=
+  match b.decl? h.name, held.sel? with
+  | some (t, .ref), some sel =>
+    RowEdit.selectionTyped tc s rt t sel ||
+      (h.targets.any (Loc.mayWord b) && RowEdit.selectionPlaced tc s rt t sel)
   | _, _ => false
 
 /-- Whether an access a step makes after the records `prior` of its row is
@@ -3231,7 +3254,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) 
 and final selection. All the binders of a selection share these inputs. -/
 def sourceTyped (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty)
     (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty) (t : Ty) : Bool :=
-  (RowEdit.fresh c val entry now rt act refs p).any (RowEdit.selectionTyped c.tc now rt t)
+  (RowEdit.fresh c val entry now rt act refs p).any (RowEdit.selectionPlaced c.tc now rt t)
 
 /-- Each argument is formed after the accesses of the preceding arguments.
 For an update the target has already been read or taken [OP-12]. -/
