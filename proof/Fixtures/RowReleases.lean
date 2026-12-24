@@ -1,5 +1,5 @@
 import Fixtures.FirstCaseCorners
-import Fixtures.SecondCase
+import Whitefoot.SecondCase
 import Whitefoot.Realizes
 
 /-!
