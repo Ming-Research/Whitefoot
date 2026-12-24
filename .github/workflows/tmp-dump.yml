@@ -1,0 +1,29 @@
+name: tmp-dump
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  dump:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned Lean toolchain
+        run: |
+          curl -sSfL --retry 6 --retry-all-errors --retry-delay 10 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: fast-proof-v3-Linux-b36028d0bfe63363bf2dd065927e2dd7125eec3f89d50b609d70c84a46989ffc-none
+          restore-keys: |
+            fast-proof-v3-Linux-b36028d0bfe63363bf2dd065927e2dd7125eec3f89d50b609d70c84a46989ffc-
+            proof-lake-v2-Linux-b36028d0bfe63363bf2dd065927e2dd7125eec3f89d50b609d70c84a46989ffc-
+      - name: Evaluate
+        working-directory: proof
+        run: |
+          perl ../.github/run-check.pl tmp-dump lake build Fixtures.DerivedObligations > "$RUNNER_TEMP/log" 2>&1 || { grep -A8 '^error' "$RUNNER_TEMP/log" | head -n 80; exit 1; }
+          awk '/^#guard/{skip=1; next} skip && /^[ \t]/{next} {skip=0; print}' Fixtures/DerivedObligationsTesting.lean > "$RUNNER_TEMP/dump.lean"
+          cat tmp-dump.lean.in >> "$RUNNER_TEMP/dump.lean"
+          lake env lean "$RUNNER_TEMP/dump.lean" 2>&1 | cut -c1-900
