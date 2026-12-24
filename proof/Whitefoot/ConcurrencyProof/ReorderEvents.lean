@@ -30,7 +30,7 @@ theorem controlEnding {st : Strand P} {f : Frame P} {callers : List (Frame P)} {
     first
       | (cases ok; done)
       | (cases ok; exact absurd h no)
-      | (cases ok; exact absurd h (by simp [no]))
+      | (cases ok; exfalso; revert h; simp [no]; done)
       | (cases ok; simp [Machine.setCounts, emit_ended])
 
 theorem owedEnding {st : Strand P} {p : Pending} {es : List Effect} (ok : pendingStep m st p = .next n es) :
@@ -152,7 +152,7 @@ theorem controlLists {st : Strand P} {f : Frame P} {callers : List (Frame P)} {c
       all_goals first
         | (cases ok; done)
         | (cases ok; exact absurd h no)
-        | (cases ok; exact absurd h (by simp [no]))
+        | (cases ok; exfalso; revert h; simp [no]; done)
         | (cases ok
            exact ((ReplaySides.Adds.refl m).finish _).emit (quiet (by simp [EvKind.hostAccesses])))
         | (cases ok
@@ -203,8 +203,8 @@ theorem listed (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
           ((ReplaySides.Adds.refl m).emit (by simp [Lists, EvKind.hostAccesses])).trans
             (unlisted (y := s) ((Tally.refl _).writes hpairs) (by simp))
         obtain ⟨new, tr, each⟩ := before
-        refine ReplaySides.Adds.same (n := (u.markHost m.trace.size).setStrand _)
-          (ReplaySides.Adds.set ⟨_, Machine.markHost_append tr, ?_⟩ _) rfl
+        refine ReplaySides.Adds.same (n := u.markHost m.trace.size)
+          ⟨_, Machine.markHost_append tr, ?_⟩ rfl
         intro e he
         obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
         exact each e' he'
@@ -292,7 +292,7 @@ theorem ordered_key (x : Effect) (e : Event) : ordered x e.key = ordered x e := 
   unfold Event.key
   split
   · rename_i k
-    cases x <;> simp [ordered, Event.shared, Event.host, k]
+    cases x <;> simp [ordered, Event.shared, Event.host, k] <;> rfl
   · rfl
 
 theorem key_of_ordered {x : Effect} {e : Event} (h : ordered x e = true) : e.key = e := by

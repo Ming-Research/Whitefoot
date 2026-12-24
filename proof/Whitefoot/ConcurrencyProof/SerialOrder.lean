@@ -220,9 +220,11 @@ theorem hop (T : Tree Sib Open) (E : Confluence.Exchanges step eqv good indep) {
   | succ k ih =>
     intro pre post n len path same sorted
     by_cases moves : ∃ f ∈ pre, Before Sib Open (name y) (name f)
-    · rcases List.eq_nil_or_concat pre with rfl | ⟨init, g, rfl⟩
+    · rcases List.eq_nil_or_concat pre with rfl | ⟨init, g, eq⟩
       · simp at len
-      · have form : ∀ u : List A, (init ++ [g]) ++ u = init ++ g :: u := fun u => by simp
+      · rw [List.concat_eq_append] at eq
+        subst eq
+        have form : ∀ u : List A, (init ++ [g]) ++ u = init ++ g :: u := fun u => by simp
         rw [form] at path ⊢
         obtain ⟨ind, rel⟩ := allowed init post g y n path same sorted moves
         obtain ⟨n₁, path₁, same₁⟩ := E.swapOne init post g y ind path start
@@ -292,11 +294,11 @@ theorem arrange (T : Tree Sib Open) (E : Confluence.Exchanges step eqv good inde
 /-- In the serial order the late entries stand after all others. -/
 theorem parts : ∀ {l : List A}, Sorted Sib Open name l →
     ∃ s t, l = s ++ t ∧ (∀ x ∈ s, ¬ Late Sib Open (name x)) ∧ ∀ x ∈ t, Late Sib Open (name x)
-  | [], _ => ⟨[], [], rfl, fun _ h => by cases h, fun _ h => by cases h⟩
+  | [], _ => ⟨[], [], rfl, fun _ h => (by cases h), fun _ h => (by cases h)⟩
   | a :: l, h => by
     obtain ⟨head, tail⟩ := List.pairwise_cons.mp h
     by_cases late : Late Sib Open (name a)
-    · refine ⟨[], a :: l, rfl, fun _ h => by cases h, fun x hx => ?_⟩
+    · refine ⟨[], a :: l, rfl, fun _ h => (by cases h), fun x hx => ?_⟩
       rcases List.mem_cons.mp hx with rfl | hx
       · exact late
       · exact Classical.byContradiction fun no => head x hx (.inr ⟨late, no⟩)

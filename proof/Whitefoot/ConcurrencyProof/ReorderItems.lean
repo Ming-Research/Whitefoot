@@ -232,7 +232,7 @@ theorem itemStep_some : itemStep c env d x = some d' ↔
   · rename_i h
     exact ⟨fun e => ⟨h, e⟩, fun e => e.2⟩
   · rename_i h
-    exact ⟨fun e => by cases e, fun e => absurd e.1 h⟩
+    exact ⟨fun e => (by cases e), fun e => absurd e.1 h⟩
 
 theorem bare_reached (hp : CleanupPremises c env) (reach : Reaches c env.unordered (Machine.start c) m) :
     Bare m m.drain := bare_drain (cleanable_of_reaches hp reach)
@@ -486,7 +486,7 @@ theorem projected (hT : CleanupTransfers) (hp : CleanupPremises c env)
       Machine.AlikeButCleanup m.drain d ∧ (∀ x ∈ w, Fit x) ∧
       ∀ f, Relevant m f →
         m.trace.toList.filter (ordered f) = w.flatMap fun x => x.label.events.filter (ordered f)) ?_ ?_ reach
-  · exact fun _ => ⟨[], _, .nil _, .refl _, fun _ h => by cases h, fun _ _ => rfl⟩
+  · exact fun _ => ⟨[], _, .nil _, .refl _, fun _ h => (by cases h), fun _ _ => rfl⟩
   · intro m n src reach ih step going
     have trace := trace_step reach step
     have no : src ≠ .terminate := by
