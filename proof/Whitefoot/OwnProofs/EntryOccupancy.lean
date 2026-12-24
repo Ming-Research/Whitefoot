@@ -81,6 +81,7 @@ theorem cover_two {t p : Place} {a b : Nat} (h : t.covers (p.below [a, b]) = tru
       exact .inr (.inr (place_below hr' (by rw [h1, ← hx, ← hy])))
     · simp at h2
 
+omit [DecidableEq Ty] in
 theorem slotFilled_none {s : Store} {rt : Root → Option Ty} {p : Place} {j : Nat}
     (base : RowEdit.storageAt tc s rt p = none) :
     slotFilled tc s rt (p.below [Layout.slots, j]) = true := by
@@ -89,6 +90,7 @@ theorem slotFilled_none {s : Store} {rt : Root → Option Ty} {p : Place} {j : N
     List.nil_append, List.cons_append, List.reverse_reverse,
     show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, base]
 
+omit [DecidableEq Ty] in
 /-- Two stores with the same storage at `p` and, where there is one, the
 same descriptor count the same slots of `p` as filled. -/
 theorem slotFilled_same {s u : Store} {rt rt' : Root → Option Ty} {p : Place} {j : Nat}
@@ -103,6 +105,7 @@ theorem slotFilled_same {s u : Store} {rt rt' : Root → Option Ty} {p : Place} 
   | none => rfl
   | some T => rw [hd T h]
 
+omit [DecidableEq Ty] in
 /-- A place that is no slot of a storage counts as filled in every store. -/
 theorem slot_cases (e : Place) :
     (∀ (s : Store) (rt : Root → Option Ty), slotFilled tc s rt e = true) ∨
@@ -130,18 +133,19 @@ theorem exempt_covers {L : List Place} {z : Place} {p l : Path} (mem : p ∈ exe
   obtain ⟨h, hh, eq⟩ := List.mem_filterMap.mp mem
   refine ⟨h, hh, ?_⟩
   by_cases below : z.covers h = true
-  · rw [if_pos below] at eq
+  · rw [ite_eq_left below] at eq
     obtain ⟨root, t, ht⟩ := ov_covers_iff.mp below
     rw [← ht, List.drop_left, Option.some.injEq] at eq
     subst eq
     obtain ⟨r, hr⟩ := pre
     exact ov_covers_iff.mpr ⟨root.symm, r, by rw [← ht, ← hr]; simp [Place.below]⟩
-  · rw [if_neg below] at eq
+  · rw [ite_eq_right below] at eq
     by_cases above : h.covers z = true
     · exact ov_covers_trans above (ov_covers_below z l)
-    · rw [if_neg above] at eq
+    · rw [ite_eq_right above] at eq
       cases eq
 
+omit [DecidableEq Ty] in
 /-- Under a place whose value fits its type but at the holes `L`, a slot that
 holds a value and that no hole covers is counted as filled [WIN-1]
 (`slotOfFit`). -/
@@ -207,6 +211,7 @@ theorem word_head {s t : Store} {p : Place} {i : Nat}
   generalize t.get? (p.below [i]) = y at h ⊢
   cases h <;> rfl
 
+omit [DecidableEq Ty] in
 theorem storageAt_root {s : Store} {rt rt' : Root → Option Ty} {q : Place} (h : rt' q.root = rt q.root) :
     RowEdit.storageAt tc s rt' q = RowEdit.storageAt tc s rt q := by
   unfold RowEdit.storageAt RowEdit.addressTy

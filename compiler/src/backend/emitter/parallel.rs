@@ -1045,12 +1045,11 @@ impl FunctionEmitter<'_, '_> {
         callee: &str,
         mut arguments: Vec<String>,
     ) -> Result<(), BackendFailure> {
-        let result_type = self.output.type_name(self.program, result_abi.ty())?;
         if result_abi.uses_destination() {
             let destination = self.value_place(result)?;
             arguments.insert(0, format!("ptr {destination}"));
             // A memory-only result stays in the destination it was
-            // constructed in (compiler/payload-enum-layout).
+            // constructed in (`memory_only`).
             if self.is_memory_only(result_abi.ty())? {
                 self.output.symbol(callee.to_string());
                 return writeln!(
@@ -1062,6 +1061,7 @@ impl FunctionEmitter<'_, '_> {
             }
             // LoopSplit uses the value-definition bridge, whose ordinary
             // result save reads this snapshot of the completed destination.
+            let result_type = self.first_class_type_name(result_abi.ty())?;
             return {
                 self.output.symbol(callee.to_string());
                 writeln!(
@@ -1073,6 +1073,7 @@ impl FunctionEmitter<'_, '_> {
             }
             .map_err(|_| BackendFailure::TextEmission);
         }
+        let result_type = self.first_class_type_name(result_abi.ty())?;
         {
             self.output.symbol(callee.to_string());
             writeln!(
@@ -1107,9 +1108,6 @@ impl FunctionEmitter<'_, '_> {
             let inline = par_inline_label(pending.result);
             let wait = par_wait_label(pending.result);
             let done = par_done_label(pending.result);
-            let result_type = self
-                .output
-                .type_name(self.program, pending.result_abi.ty())?;
             let ComputeHandedOut {
                 frame,
                 frame_type,
@@ -1121,7 +1119,7 @@ impl FunctionEmitter<'_, '_> {
             self.output.symbol(callee.as_str());
             // A memory-only result is constructed in its destination by the
             // inline call and copied there from the lane frame by the wait
-            // (compiler/payload-enum-layout); no first-class value joins.
+            // (`memory_only`); no first-class value joins.
             if self.is_memory_only(pending.result_abi.ty())? {
                 let destination = self.value_place(pending.result)?;
                 let arguments = if arguments.is_empty() {
@@ -1155,6 +1153,7 @@ impl FunctionEmitter<'_, '_> {
                 self.output.open_block(done.clone());
                 continue;
             }
+            let result_type = self.first_class_type_name(pending.result_abi.ty())?;
             let (inline_call, save_waited) = if pending.result_abi.uses_destination() {
                 let destination = self.value_place(pending.result)?;
                 let arguments = if arguments.is_empty() {

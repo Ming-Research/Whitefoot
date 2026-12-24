@@ -1374,8 +1374,13 @@ fn an_aligned_nominal_payload_capture_handles_empty_and_mixed_measure_element_pa
             .lines()
             .filter(|line| line.contains(&forward) && line.contains("i64 0, i32 1, i64 0"))
             .count(),
-        3,
-        "the fitting ABI retains both used payloads and its original unused transport:\n{outer}"
+        2,
+        "both used payloads are projected before the split, and the unused one is not:\n{outer}"
+    );
+    assert_eq!(
+        outer.matches("inttoptr (i64 4096 to ptr)").count(),
+        1,
+        "the fitting ABI retains the unused capture, which names no storage:\n{outer}"
     );
 
     let chunk = function_body(&split, &synthesized(&split, "@wf__par_chunk_"));
@@ -1383,8 +1388,8 @@ fn an_aligned_nominal_payload_capture_handles_empty_and_mixed_measure_element_pa
         format!("ptrtoint (ptr getelementptr ({block_type}, ptr null, i64 0, i32 1) to i64)");
     assert_eq!(
         chunk.matches(&inverse).count(),
-        3,
-        "the fitting chunk retains its original reconstruction without acquiring cleanup:\n{chunk}"
+        2,
+        "the fitting chunk reconstructs the owners it uses without acquiring cleanup:\n{chunk}"
     );
     assert!(
         chunk.lines().any(|line| {
