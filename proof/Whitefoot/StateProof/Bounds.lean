@@ -4,7 +4,8 @@ import Whitefoot.StateProof.Bounds.Join
 /-!
 # Piece 7 of part L8's proofs: the bounds a join records (#900)
 
-`joinBoundsHold_of` proves `JoinBoundsHold` from `TransfersExtend`: each
+`wholeBoundsHold_of` proves the part of `JoinBoundsHold` that `joinWhole`
+gives, from that stage's own extension (`WholeExtends`): each
 bound a join records and each form it carries is true at an arrival that took
 an input the basis keeps, which that input's state covers.
 
@@ -688,16 +689,44 @@ end
 
 end Bounds
 
+/-- `JoinExtends` of a join before it bounds the parts of its joined values. -/
+def WholeExtends (σ : StateSetting) : Prop :=
+  StateLaws σ →
+    ∀ (j : String) (fork : State σ) (inputs : List (State σ)), joinFormed j fork inputs = true →
+      (∀ s ∈ inputs, s.WellFormed = true) →
+      (joinWhole σ j fork inputs).WellFormed = true ∧
+      ∀ i s, inputs[i]? = some s →
+        (basisContradictory σ s = false ∨ inputs.all (basisContradictory σ ·) = true) →
+        State.ExtendsWhere (fun v => v.took j = some i) s (joinWhole σ j fork inputs)
+
+/-- `JoinBoundsHold` of a join before it bounds the parts of its joined
+values, whose bounds have no route. -/
+def WholeBoundsHold (σ : StateSetting) : Prop :=
+  ∀ (j : String) (fork : State σ) (inputs : List (State σ)) (i : Nat) (st : State σ)
+    (a : ArrivalAt σ) (v : SValuation),
+    StateLaws σ → joinFormed j fork inputs = true → (∀ s ∈ inputs, s.WellFormed = true) →
+    inputs[i]? = some st → a.took j = some i → CoversUnder σ st a v →
+    fork.facts ⊆ st.facts → fork.carried ⊆ st.carried → CarriedHold σ st v a.entry a.store a.history →
+    ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
+    basisContradictory σ st = false →
+    (∀ fact ∈ (joinWhole σ j fork inputs).facts, fact.source = .join →
+      (∀ s ∈ inputs, s.facts.all (·.id != fact.id) = true) →
+      Holds σ.toRelSetting
+        (frameOf σ (joinWhole σ j fork inputs) (evalAll σ v (joinWhole σ j fork inputs)) a.entry a.store a.history)
+        fact.stated) ∧
+      CarriedHold σ (joinWhole σ j fork inputs) v a.entry a.store a.history
+
 open Bounds in
 open JoinStages (mem_joinRemaining) in
-/-- STATE-4: each bound a join records and each form it carries holds. -/
-theorem joinBoundsHold_of (hT : TransfersExtend) : JoinBoundsHold := by
-  intro σ j fork inputs i st a v laws hjf hin hi htook hcov hff hfc hcar hstores hkept
-  obtain ⟨hJ, hext⟩ := (hT σ (fun _ _ => false) laws).2.2.2.2.2.2 j fork inputs hjf hin
+/-- STATE-4: each bound a join records and each form it carries holds, before
+the bounds of parts. -/
+theorem wholeBoundsHold_of {σ : StateSetting} (hE : WholeExtends σ) : WholeBoundsHold σ := by
+  intro j fork inputs i st a v laws hjf hin hi htook hcov hff hfc hcar hstores hkept
+  obtain ⟨hJ, hext⟩ := hE laws j fork inputs hjf hin
   have F := formed_of laws hjf
   have hst := mem_joinRemaining.2 ⟨hi, hkept⟩
   have hstin := List.mem_of_getElem? hi
-  have hkeep : ∀ i s, (i, s) ∈ joinRemaining σ inputs → ∀ n ∈ s.nodes, n ∈ (join σ j fork inputs).nodes :=
+  have hkeep : ∀ i s, (i, s) ∈ joinRemaining σ inputs → ∀ n ∈ s.nodes, n ∈ (joinWhole σ j fork inputs).nodes :=
     fun i s hs => (hext i s (mem_joinRemaining.1 hs).1 (Or.inl (mem_joinRemaining.1 hs).2)).1
   have hvt : v.took j = some i := by rw [hcov.1]; exact htook
   obtain ⟨T, bs, barred, P⟩ := joinPlaces_of laws F hin hJ hkeep hst hvt
@@ -708,11 +737,11 @@ theorem joinBoundsHold_of (hT : TransfersExtend) : JoinBoundsHold := by
   have hinp : ∀ {i : Nat} {s : State σ}, (i, s) ∈ joinRemaining σ inputs → s ∈ inputs :=
     fun h => List.mem_of_getElem? (mem_joinRemaining.1 h).1
   have hw := hin st hstin
-  have A : Arrived st (join σ j fork inputs) v a.entry a.store a.history bs :=
+  have A : Arrived st (joinWhole σ j fork inputs) v a.entry a.store a.history bs :=
     { wf := hw, wfJ := hJ, sub := hkeep i st hst, facts := hcov.2.2.2.2, carried := hcar, stores := hstores,
       apart := P.apart, joined := P.joined }
   have hcand : ∀ f ∈ joinForms σ fork (joinRemaining σ inputs) bs barred, Bounds.Candidate σ fork st
-      (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history) bs f :=
+      (frameOf σ (joinWhole σ j fork inputs) (evalAll σ v (joinWhole σ j fork inputs)) a.entry a.store a.history) bs f :=
     fun f hf => A.candidate hff hfc (fun _ s hs => hin s (hinp hs)) (fun _ s hs => hforkin s (hinp hs))
       (hforkin st hstin) P.x0 hf
   have key := joinBounds_hold (st := T) (j := j) P.apart (fun f hf => (hcand f hf).ok) fun f hf c hc => by
