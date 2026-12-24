@@ -153,14 +153,14 @@ store holds there have one shape and differ only at or below a place another
 reference parameter refers to that the function's row writes through. A
 valuation can hold the older value of such a part, since a write through
 another root changes the store alone (`PlaceApart`), and the version's other
-parts are what the store holds. -/
+parts are what the store holds. Any other root holds its version's content. -/
 def versionsFollow (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Bool :=
   let memo := evalAll σ v st
   let captures := st.roots.filterMap fun (r, _) =>
     (st.formal? r).bind fun d => (contentIn memo d.capture).map fun h => (r, d, h)
   st.roots.all fun (r, ver) =>
     match st.formal? r with
-    | none => true
+    | none => (rootProblems σ st a memo r ver).isEmpty
     | some d =>
       match contentIn memo d.capture with
       | none => false
@@ -393,7 +393,7 @@ structure DescribedSoFar (src : SourceProgram) (env : Env) (m : Machine SourcePt
 
 /-- A statement of every program a piece takes, where no execution has a race,
 and of every execution of it that reaches no parallel group. -/
-def EveryDescribed (S : ∀ (R : Reader) (src : SourceProgram) (_ : Env) (_ : Machine SourcePt)
+def EveryDescribed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env),
     DescribePremises w permits src env → RaceFreeRuns (R.code src) env →

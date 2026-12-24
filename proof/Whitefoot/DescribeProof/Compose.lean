@@ -1,5 +1,6 @@
 import Whitefoot.DescribeStatements
 import Whitefoot.ReadyArrivalsProof
+import Whitefoot.FactsStep
 import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
@@ -250,6 +251,7 @@ theorem arrivalRecords_append (l more : List (Machine P)) (i : Nat) (h : i < l.l
       simp only [List.cons_append, arrivalRecords, List.getElem?_cons_succ]
       exact recordsAfter_append rest more _ m i (Nat.lt_of_succ_lt_succ h)
 
+omit [BEq P] in
 /-- The machine at an index from the start, with those before it. -/
 theorem machine_at : ∀ (ms : List (Machine P)) (i : Nat) (n : Machine P), (fromStart ms)[i]? = some n →
     ∃ more before, ms = more ++ n :: before ∧ before.length = i

@@ -25,8 +25,9 @@ select, its literal values' equalities with their constants and its
 constructions' fields' with what they were given, with the obligation's
 premises, are contradictory with the negation of each of the obligation's
 conjuncts, or contradictory alone; it derives no `defined` obligation but
-that of a measure of a name whose type has that measure and that of an
-element of an array whose type fixes its length. It finds less than DER-1's derivation. For the limits
+that of a measure of a name whose type has that measure, that of an
+element of an array whose type fixes its length and that of the referent of
+a reference parameter. It finds less than DER-1's derivation. For the limits
 of the checks and the premises on reads of named goals, see
 `research/investigations/spec-redesign/LEAN-L8.md`.
 It is removed when the fixtures run part L9's derivation.
@@ -296,6 +297,10 @@ def derives (σ : StateSetting) (st : State σ) : Obligation → Bool
     match (baseTy σ st base).bind fun ty => fixedLen σ ty base with
     | some n => plain && goal σ st [] (.rel (.cmp .le (.lit 64 false 0) i)) && goal σ st [] (.rel (.cmp .lt i n))
     | none => false
+  | .defined _ _ (.deref (.name x)) =>
+    -- A reference parameter that still holds what its argument gave: the
+    -- referent it was passed is valid through the call.
+    (st.formal? (referentName x)).isSome && (st.names.lookup x).bind st.rootVer == some (entryVerName x)
   | .defined _ _ _ => false
   | .scopedDefined .. => false
 

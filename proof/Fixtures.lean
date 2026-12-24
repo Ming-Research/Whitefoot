@@ -208,6 +208,7 @@ import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
 import Fixtures.SafetyControls
 import Fixtures.StateReadings
+import Fixtures.VersionsFollow
 import Fixtures.StatementStepsTesting
 import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls
