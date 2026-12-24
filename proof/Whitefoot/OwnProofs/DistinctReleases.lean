@@ -316,7 +316,8 @@ theorem moved (ha : Good a) (names : SourceNames c.body) (p : RPlace Ty)
       have hl : y ∈ a.live := by
         by_cases hy : y ∈ a.live
         · exact hy
-        unfold accessRejection at hok
+        replace hok := access_placed hok
+        unfold placeRejection at hok
         split at hok <;> simp [holder, deadUseRejection, hroot, hy] at hok
       simp only [consumeEffect, siblingReleases, hroot]
       refine ⟨fun _ hm => List.mem_of_mem_erase hm, ?_⟩

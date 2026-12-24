@@ -193,35 +193,35 @@ def assignsAtSubscript (moved : String) : Lowered :=
 
 /-- `Some(5)`, and what no entry of a map can store: the same with the heap
 flag, and the payload under a third variant (`Sparse.pack`). -/
-def someFive : Owned := .agg false 1 (.full (u 5) .nil)
-def heapFive : Owned := .agg true 1 (.full (u 5) .nil)
-def thirdFive : Owned := .agg false 2 (.full (u 5) .nil)
+def someFive : Owned := .agg false 1 (.full (.int 8 false 5) .nil)
+def heapFive : Owned := .agg true 1 (.full (.int 8 false 5) .nil)
+def thirdFive : Owned := .agg false 2 (.full (.int 8 false 5) .nil)
 
-/-- A map's entry updated by a function that returns `v`. The entry's type is
-an enum of an empty variant and one with a word, or, for `Three`, of a third
-variant too. -/
-def updatesEntry (v : Owned) (e : T := "u64") : Lowered :=
-  { prog := [
-      { result := some "Status",
-        locals := [("m", s!"Map<{e}>", .own)],
-        nodes := [
-          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
-          nd [.update (at_ "m" [.key 0]) 1 [] []] [2],
-          nd [.scopeExit [["m"]]] [3],
-          nd [retStatus 0] []] },
-      { params := [("x", s!"Opt<{e}>", .own)], result := some s!"Opt<{e}>",
-        nodes := [nd [.scopeExit [["x"]]] [1], nd [.ret (some (.leaf (lit v))) none] []] }] }
+/-- The events `use` on the entry of a map `m` that a key of two bytes names,
+`m[k^]`, with the functions `rest`. The entry's type is an enum of an empty
+variant and one with a byte, or, for `Three`, of a third variant too. -/
+def onEntry (use : RPlace T → List (Ev T)) (e : T) (rest : OwnProgram T := []) : Lowered :=
+  { prog := { result := some "Status",
+              locals := [("m", s!"Map<{e}>", .own), ("bytes", "Array<u8>", .own), ("k", "Range<u8>", .ref)],
+              syms := [(5, "k")],
+              nodes := [
+                nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
+                nd [.init "bytes" (.leaf (lit (full [.int 8 false 97, .int 8 false 98])))] [2],
+                nd [.formRange "k" (B "bytes") 0 2] [3],
+                nd (use (at_ "m" [.key 5])) [4],
+                nd [.scopeExit [["m", "bytes", "k"]]] [5],
+                nd [retStatus 0] []] } :: rest,
+    facts := [(0, .le 0 2), (0, .leLen 2 (B "bytes"))] }
+
+/-- A map's entry updated by a function that returns `v`. -/
+def updatesEntry (v : Owned) (e : T := "u8") : Lowered :=
+  onEntry (fun p => [.update p 1 [] []]) e
+    [{ params := [("x", s!"Option<{e}>", .own)], result := some s!"Option<{e}>",
+       nodes := [nd [.scopeExit [["x"]]] [1], nd [.ret (some (.leaf (lit v))) none] []] }]
 
 /-- A map's entry assigned `v`. -/
-def assignsEntry (v : Owned) (e : T := "u64") : Lowered :=
-  { prog := [
-      { result := some "Status",
-        locals := [("m", s!"Map<{e}>", .own)],
-        nodes := [
-          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
-          nd [.assign (at_ "m" [.key 0]) (.leaf (lit v)), .scopeExit []] [2],
-          nd [.scopeExit [["m"]]] [3],
-          nd [retStatus 0] []] }] }
+def assignsEntry (v : Owned) (e : T := "u8") : Lowered :=
+  onEntry (fun p => [.assign p (.leaf (lit v)), .scopeExit []]) e
 
 /-- An owned selection of variant 0 of an `Either`, whose field it binds as
 the window `w`, and a read of `w.len` in the same node. The value `v` that `e`
