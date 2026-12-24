@@ -802,7 +802,7 @@ private theorem host_dests (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   obtain ⟨pre, he⟩ := last_split hl
   rw [all.written] at hq
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
-  obtain ⟨r, inRow, cat, i, v, index, held, sel⟩ := HostCalls.write_target hy
+  obtain ⟨r, inRow, cat, i, v, index, held, sel, _⟩ := HostCalls.write_target hy
   obtain ⟨x, target, eq⟩ := heldRowPlaces_target sel
   rw [eq]
   change Ordinary x.root

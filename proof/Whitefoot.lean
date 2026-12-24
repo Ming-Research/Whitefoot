@@ -628,6 +628,7 @@ import Whitefoot.OwnProofs.OtherStrands
 import Whitefoot.OwnProofs.RowStepsAgree
 import Whitefoot.OwnProofs.UpdateTarget
 import Whitefoot.OwnProofs.UpdateReturn
+import Whitefoot.OwnProofs.HostPlaces
 import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.OwnProofs.SharesKept
 import Whitefoot.OwnProofs.WaitingValid

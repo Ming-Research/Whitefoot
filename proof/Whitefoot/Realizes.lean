@@ -2836,13 +2836,16 @@ entry names. An entry may pass through a payload, whose field a value of
 another variant does not have, or has at another type, and the address alone
 does not say which it is; a value of the entry's type written there would then
 be of the wrong type for its place [EFF-1, STATE-2]. A length or another
-measure is no place of the store, so an entry that writes one has none. -/
+measure is no place of the store, so an entry that writes one has none. The
+declared type of a parameter passed a range has parts, its elements [TYPE-12],
+which the type table alone does not say. -/
 def hostWritesTyped (tc : TypeCells Ty) (cb : Body Ty) (store : Store) (held : List Held) : Bool :=
   cb.row.all fun e =>
     e.cat != .writes ||
       match (cb.params.findIdx? (·.1 == e.path.param)).bind (held[·]?) with
       | some (.ref r _) => (cb.decl? e.path.param).any fun (t, _) =>
           RowEdit.route tc store r t e.path.below == cb.placeTy tc e.path.place
+      | some (.range ..) => !e.path.steps.isEmpty || cb.structural tc e.path.place
       | _ => true
 
 /-- Whether a host call of function `f` that passes `passed` writes the places

@@ -279,34 +279,29 @@ theorem UpdatePush.oldValue (u : UpdatePush R) :
       exact ⟨rfl, h.1.1.1, beq_iff_eq.mp h.1.1.2⟩
   exact ⟨t, name, old, types.1, types.2.1, types.2.2, param, arg, fit, same⟩
 
-/-- The place an update writes last is apart from each place its function may
-write through the arguments. The call compared the two at the boundary before
+/-- The place an update writes last is apart from each place an entry `r` of its
+function's row may write through the argument it is passed. The call compared the two at the boundary before
 the update: taking a value compares the whole argument, copying one compares
 only the storage the write selects. Sharing at later boundaries alone would
 lose a holder invalidated by this very event. -/
 theorem RowContext.updateApart [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) {p : RPlace Ty} {fa : Nat}
     {actuals : List (Arg Ty)} {ws : List (RPlace Ty)} {cb : Body Ty} {args : List (String × Held)}
-    {fresh : ActId} {dest : Place} {old : Owned}
+    {dest w : Place} {old : Owned} {r : RowEntry} {i : Nat} {q : RPlace Ty} {v : Held}
     (last : d.node.evs.getLast? = some (.update p fa actuals ws)) (body : d.R.prog[fa]? = some cb)
-    (bind : EntryBindings cb d.store fresh args)
     (call : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args actuals 1)
-    (pending : d.ctl.pendingDest = [dest])
+    (hr : r ∈ cb.row) (cat : r.cat = .writes)
+    (a : RowActual d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb actuals 1 r i q v)
+    (written : w ∈ heldRowPlaces r.path (some v)) (pending : d.ctl.pendingDest = [dest])
     (selected : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some (.one dest))
     (matched : updateMatches d.context (d.R.val d.m d.f) d.store d.f.act d.input
       (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true) :
-    ∀ w ∈ writeEntryPlaces (bindArgs d.store fresh args) cb fresh, dest.overlaps w = false := by
-  intro w hw
-  have called : (Ev.update p fa actuals ws).calledRow d.R.prog = some (substRow cb actuals 1, ws) := by
-    simp [Ev.calledRow, body]
-  have params := (d.reached.comparedRows d.body d.atNode d.state last body called).1
-  have attr := d.reached.attributedWrites d.body d.atNode d.state last called
+    dest.overlaps w = false := by
   obtain ⟨G, now, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
   have ready := updateReady (accepted_last_event d.reached.1.1 d.toRowRun.nodeAtRow last)
   obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := d) (old := old)
     (split_last last) cut good shared ready pending selected matched
-  obtain ⟨r, i, q, v, _, hr, cat, sel, written, _⟩ := call.writeActual bind params attr hw
-  have a := sel.toRowActual
   have formed := call.rowBefore (d := d) (e := .update p fa actuals ws) last (fa := fa) (ws := ws) rfl body cut
     _ _ _ _ a
   have entry := a.substituted hr
@@ -365,7 +360,10 @@ theorem updateEntryApart : UpdateEntryApart := by
     u.last (fa := u.fa) (ws := u.written) rfl
   refine List.all_eq_true.mpr fun w hw => ?_
   rw [store, act] at hw
-  have apart := row.updateApart (old := old) u.last hcb bind call rfl selected valid w hw
+  have params := (row.reached.comparedRows hb hn ha u.last hcb sub).1
+  have attr := row.reached.attributedWrites hb hn ha u.last sub
+  obtain ⟨_, _, _, _, _, mem, cat, sel, written, _⟩ := call.writeActual bind params attr hw
+  have apart := row.updateApart (old := old) u.last hcb call mem cat sel.toRowActual written rfl selected valid
   simpa [apartFromDest] using apart
 
 /-- After a call each root outside the new activation has the type it had

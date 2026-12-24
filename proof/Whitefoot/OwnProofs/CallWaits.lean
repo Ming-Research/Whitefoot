@@ -3599,50 +3599,48 @@ theorem CheckedCall.entryApart {d : RowContext C P Ty} {cb : Body Ty}
   exact h.rowsApart bind params comp good shared facts roots d.grounded (StatesApart.at_boundary d cut)
     (h.rowBefore (d := d) last callee body cut)
 
-/-- What the row of the function a call calls lets it write through the values
-it is passed, seen from the calling frame after the call's row. Each place
-comes from one the frame's own row writes, or from the frame
-(`RowRun.WrittenFrom`), and is in a binding the call leaves live if it is in one
-of the frame's. A place a structural entry writes comes from a structural entry
-of the frame's row, and no reference still valid after the call selects a place
-strictly inside it or depends on a key set at or below it. -/
-theorem RowContext.calledWrites (d : RowContext C P Ty) {e : Ev Ty} {fa : Nat} {cb : Body Ty}
-    {ws : List (RPlace Ty)} {args : List (String × Held)} {fresh : ActId} {opened : Prop}
-    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
+/-- What an entry `r` of the row of the function a call calls lets it write
+through the value it is passed, seen from the calling frame after the call's
+row. A place it writes comes from one the frame's own row writes, or from the
+frame (`RowRun.WrittenFrom`), and is in a binding the call leaves live if it is
+in one of the frame's. A place at a structural path of the frame comes from a
+structural entry of the frame's row, and no reference still valid after the
+call selects a place strictly inside it or depends on a key set at or below
+it. -/
+theorem RowContext.calledWrites (d : RowContext C P Ty) {e : Ev Ty} {fa i : Nat} {cb : Body Ty}
+    {ws : List (RPlace Ty)} {args : List (String × Held)} {opened : Prop} {r : RowEntry} {p : RPlace Ty}
+    {v : Held} {q : Place} (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (body : d.R.prog[fa]? = some cb)
     (called : e.calledRow d.R.prog = some (substRow cb (callActuals e) (callOffset e), ws))
-    (bind : EntryBindings cb d.store fresh args)
     (call : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
     (output : d.output = (evStep d.context (stateBeforeLast d.context d.input d.node.evs) e).1)
-    (held : ∀ q ∈ writeEntryPlaces (bindArgs d.store fresh args) cb fresh, ∀ o, q.root = .state o →
-      opened ∨ StateHeld.Names d.m.trace d.f o) :
-    (∀ q ∈ writeEntryPlaces (bindArgs d.store fresh args) cb fresh,
-      d.toRowRun.WrittenFrom d.b.row opened q ∧ ∀ x, q.root = .binding d.f.act x →
-        x ∈ (stateBeforeLast d.context d.input d.node.evs).live ∧ x ∈ d.output.live) ∧
-    ∀ q ∈ writeEntryPlaces (bindArgs d.store fresh args) (cb.structuralRow d.R.tc) fresh,
+    (inRow : r ∈ cb.row) (cat : r.cat = .writes)
+    (row : RowActual d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb (callActuals e) (callOffset e) r i p v)
+    (hq : q ∈ heldRowPlaces r.path (some v))
+    (held : ∀ o, q.root = .state o → opened ∨ StateHeld.Names d.m.trace d.f o) :
+    (d.toRowRun.WrittenFrom d.b.row opened q ∧ ∀ x, q.root = .binding d.f.act x →
+      x ∈ (stateBeforeLast d.context d.input d.node.evs).live ∧ x ∈ d.output.live) ∧
+    (d.b.structural d.R.tc (r.path.subst p) = true →
       d.toRowRun.WrittenFrom (d.b.structuralRow d.R.tc).row opened q ∧
         ∀ z ∈ d.output.holders, z.invalid = none → ∀ w, d.store.root? (.binding d.f.act z.name) = some w →
           (∀ p ∈ w.targets.getD [], machineRel.properPrefix q p = false) ∧
-          (∀ p, w.base = some p → q.covers p = false) ∧ ∀ p ∈ w.selectors, q.covers p = false := by
-  have params := (d.reached.comparedRows d.body d.atNode d.state last body called).1
+          (∀ p, w.base = some p → q.covers p = false) ∧ ∀ p ∈ w.selectors, q.covers p = false) := by
   have attr := d.reached.attributedWrites d.body d.atNode d.state last called
-  have source : ∀ (row : List RowEntry) {r : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held} {l : Loc Ty}
-      {q : Place}, q ∈ writeEntryPlaces (bindArgs d.store fresh args) cb fresh →
-      CallRowSelection d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
-        (stateBeforeLast d.context d.input d.node.evs) cb (callActuals e) (callOffset e) r i p v l →
-      q ∈ heldRowPlaces r.path (some v) → r.path.subst p ∈ ws →
-      underRow d.R.tc d.context.proves row true (l.extend (r.path.steps.map RowStep.toStepR)) = true →
-      d.toRowRun.WrittenFrom row opened q := by
-    intro row r i p v l q hq sel hx named under
-    exact d.callWrites last callee named
-      (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem sel.resolved) under
-      (writeSelection sel.holds hx) (held q hq)
-  refine ⟨fun q hq => ?_, fun q hq => ?_⟩
-  · obtain ⟨r, i, p, v, l, _, _, sel, hx, named, under, _⟩ := call.writeActual bind params attr hq
-    refine ⟨source d.b.row hq sel hx named under, fun name root => ?_⟩
-    have passed := (Bool.and_eq_true_iff.mp (d.comparisonAt d.finalBoundary).1.held).1
-    obtain ⟨x, target, rfl⟩ := heldRowPlaces_target hx
-    have localName := localWriteRoot (d := r.path) sel.holds target under passed root
+  have entry := row.substituted inRow
+  rw [cat] at entry
+  obtain ⟨l, sel, found⟩ := row.pick
+  obtain ⟨named, under⟩ := attr i _ entry
+  have source : ∀ (rows : List RowEntry),
+      underRow d.R.tc d.context.proves rows true (l.extend (r.path.steps.map RowStep.toStepR)) = true →
+      d.toRowRun.WrittenFrom rows opened q := fun _ under =>
+    d.callWrites last callee named found under (writeSelection sel.holds hq) held
+  have from' := source d.b.row (under _ found)
+  refine ⟨⟨from', fun name root => ?_⟩, fun structural => ?_⟩
+  · have passed := (Bool.and_eq_true_iff.mp (d.comparisonAt d.finalBoundary).1.held).1
+    obtain ⟨x, target, rfl⟩ := heldRowPlaces_target hq
+    have localName := localWriteRoot (d := r.path) sel.holds target (under _ found) passed root
     obtain ⟨_, _, typed⟩ := sel.param
     have src := call.origin sel.actual typed sel.selection
     have initial := src.live sel.resolved localName (fun g hg hv t mem root =>
@@ -3653,35 +3651,17 @@ theorem RowContext.calledWrites (d : RowContext C P Ty) {e : Ev Ty} {fa : Nat} {
     rw [output]
     exact localArgumentLive formed (d.reached.comparedArguments d.body d.atNode d.state)
       last callee pass sel.resolved localName initial
-  -- A structural entry of the callee substitutes to a structural path,
-  -- which a structural entry of the caller covers.
-  · have within : ∀ r ∈ (cb.structuralRow d.R.tc).row, r ∈ cb.row := fun _ h => (List.mem_filter.mp h).1
-    obtain ⟨r, i, p, v, l, hr, cat, sel, hx, named, under, _⟩ :=
-      call.writeActualIn (part := cb.structuralRow d.R.tc) rfl within bind params attr hq
-    obtain ⟨inRow, parts⟩ := List.mem_filter.mp hr
-    have whole : q ∈ writeEntryPlaces (bindArgs d.store fresh args) cb fresh := by
-      obtain ⟨r', mem, sel'⟩ := List.mem_flatMap.mp hq
-      exact List.mem_flatMap.mpr ⟨r', within r' mem, sel'⟩
-    have structural : d.b.structural d.R.tc (r.path.subst p) = true :=
-      sel.toRowActual.structural bind.distinct hx parts
-    have entry := sel.toRowActual.substituted inRow
-    rw [cat] at entry
-    have found : l.extend (r.path.steps.map RowStep.toStepR) ∈
-        resolve (stateBeforeLast d.context d.input d.node.evs) (r.path.subst p) := by
-      rw [RowComparison.resolve_row_subst]
-      exact List.mem_map_of_mem sel.resolved
-    have from' := source d.b.row whole sel hx named under
-    refine ⟨source _ whole sel hx named (d.reached.attributedStructural d.body d.atNode d.state last called i _
+  · refine ⟨source _ (d.reached.attributedStructural d.body d.atNode d.state last called i _
       entry structural _ found), fun z hz valid w hw => ?_⟩
     rw [output] at hz
     obtain ⟨before, tests⟩ := survivesEvent callee
       (accepted_last_event d.reached.1.1 d.toRowRun.nodeAtRow last) hz valid
     simp only [Body.structural, Bool.not_eq_true'] at structural
-    have clear := d.calledApart last callee body call sel.toRowActual before valid hw (fun l' hl' t ht =>
+    have clear := d.calledApart last callee body call row before valid hw (fun l' hl' t ht =>
       (tests _ named structural _ (by
-        rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl')).1 t ht) hx
-    exact ⟨clear.1, fun y hy => clear.2 y hy, d.callKeysApart last callee body call sel.toRowActual named before
-      valid hw (fun l' hl' => (tests _ named structural l' hl').2) hx
+        rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl')).1 t ht) hq
+    exact ⟨clear.1, fun y hy => clear.2 y hy, d.callKeysApart last callee body call row named before
+      valid hw (fun l' hl' => (tests _ named structural l' hl').2) hq
       (from'.imp id (Or.imp id fun ⟨o, root, _, unnamed⟩ => ⟨o, root, unnamed⟩))⟩
 
 omit [Code C P] [DecidableEq Ty] in
@@ -3727,17 +3707,38 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
   let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
   have params := (h.1.comparedRows hb hn ha he hcb hrow).1
   have attr := h.1.attributedWrites hb hn ha he hrow
-  obtain ⟨writes, parts⟩ := ctx.calledWrites (opened := StateHeld.Opened R { f with point := resume })
-    he hc hcb hrow bind call rfl (fun q hq o root => by
-      obtain ⟨r, i, p, v, _, _, _, _, hx, _, _, passed⟩ := call.writeActual bind params attr hq
-      obtain ⟨x, target, rfl⟩ := heldRowPlaces_target hx
-      cases ht : v.targets with
-      | none => simp [ht] at target
-      | some ts =>
-        rw [ht] at target
-        exact ((StateHeld.row_leaves atomicStackHolds h.1 (h.running hp hm hs) hs hr).calls entry args dests
-          resume rfl o (.inl ⟨_, v, ts, List.mem_of_getElem? passed, ht, .inl (.inl ⟨x, target, root⟩)⟩)).imp_left
-            And.right)
+  -- The state a row entry writes in is one its reference reaches, and so one
+  -- the caller's open statement holds or the caller names.
+  have held : ∀ {r : RowEntry} {x : String} {v : Held} {q : Place}, (x, v) ∈ args →
+      q ∈ heldRowPlaces r.path (some v) → ∀ o, q.root = .state o →
+        StateHeld.Opened R { f with point := resume } ∨ StateHeld.Names ctx.m.trace ctx.f o := by
+    intro r x v q passed hq o root
+    obtain ⟨y, target, rfl⟩ := heldRowPlaces_target hq
+    cases ht : v.targets with
+    | none => simp [ht] at target
+    | some ts =>
+      rw [ht] at target
+      exact ((StateHeld.row_leaves atomicStackHolds h.1 (h.running hp hm hs) hs hr).calls entry args dests
+        resume rfl o (.inl ⟨_, v, ts, passed, ht, .inl (.inl ⟨y, target, root⟩)⟩)).imp_left And.right
+  have writes : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
+      ctx.toRowRun.WrittenFrom b.row (StateHeld.Opened R { f with point := resume }) q ∧
+        ∀ x, q.root = .binding f.act x → x ∈ before.live ∧ x ∈ (evStep c before e).1.live := fun q hq => by
+    obtain ⟨r, i, p, v, l, mem, cat, sel, hx, _, _, passed⟩ := call.writeActual bind params attr hq
+    exact (ctx.calledWrites he hc hcb hrow call rfl mem cat sel.toRowActual hx
+      (held (List.mem_of_getElem? passed) hx)).1
+  -- A structural entry of the callee substitutes to a structural path,
+  -- which a structural entry of the caller covers.
+  have parts : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) (cb.structuralRow R.tc) fresh,
+      ctx.toRowRun.WrittenFrom (b.structuralRow R.tc).row (StateHeld.Opened R { f with point := resume }) q ∧
+        ∀ z ∈ (evStep c before e).1.holders, z.invalid = none →
+          ∀ w, store.root? (.binding f.act z.name) = some w →
+            (∀ p ∈ w.targets.getD [], machineRel.properPrefix q p = false) ∧
+            (∀ p, w.base = some p → q.covers p = false) ∧ ∀ p ∈ w.selectors, q.covers p = false := fun q hq => by
+    obtain ⟨r, i, p, v, l, mem, cat, sel, hx, _, _, passed⟩ :=
+      call.writeActualIn (part := cb.structuralRow R.tc) rfl (fun _ h => (List.mem_filter.mp h).1) bind params attr hq
+    obtain ⟨inRow, structural⟩ := List.mem_filter.mp mem
+    exact (ctx.calledWrites he hc hcb hrow call rfl inRow cat sel.toRowActual hx
+      (held (List.mem_of_getElem? passed) hx)).2 (sel.toRowActual.structural bind.distinct hx structural)
   have covered : ∀ (part : Body Ty) {q : Place},
       ctx.toRowRun.WrittenFrom part.row (StateHeld.Opened R { f with point := resume }) q →
       coverHeld f.act (b.openBinder k).isSome (writeEntryPlaces store part f.act) q = true := by

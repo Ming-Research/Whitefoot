@@ -101,10 +101,14 @@ namespace HostCalls
 
 omit [DecidableEq Ty] in
 /-- A place the host writes is one a `writes` entry of the host function's row
-selects of the value its parameter is passed [EFF-1, HOST-2]. -/
+selects of the value its parameter is passed, and takes a value of the entry's
+type, or of its element's type for a range [EFF-1, HOST-2]. -/
 theorem write_target {tc : TypeCells Ty} {cb : Body Ty} {hs : List Held} {y : Place × Option Ty}
     (h : y ∈ hostWriteTargets tc cb hs) : ∃ e ∈ cb.row, e.cat = .writes ∧ ∃ i v,
-      cb.params.findIdx? (·.1 == e.path.param) = some i ∧ hs[i]? = some v ∧ y.1 ∈ heldRowPlaces e.path (some v) := by
+      cb.params.findIdx? (·.1 == e.path.param) = some i ∧ hs[i]? = some v ∧ y.1 ∈ heldRowPlaces e.path (some v) ∧
+      y.2 = (match v with
+        | .range .. => (cb.placeTy tc e.path.place).bind tc.rangeElem?
+        | _ => cb.placeTy tc e.path.place) := by
   obtain ⟨e, he, h⟩ := List.mem_flatMap.mp h
   by_cases cat : e.cat = .writes
   · simp only [cat, beq_self_eq_true, ↓reduceIte] at h
@@ -115,7 +119,10 @@ theorem write_target {tc : TypeCells Ty} {cb : Body Ty} {hs : List Held} {y : Pl
     | some i =>
       cases held : hs[i]? with
       | none => simp [index, held, heldRowPlaces, rowSels_none] at hq
-      | some v => exact ⟨i, v, rfl, held, by simpa [index, held] using hq⟩
+      | some v =>
+        refine ⟨i, v, rfl, held, by simpa [index, held] using hq, ?_⟩
+        simp only [Option.bind_some, held]
+        cases v <;> rfl
   · simp [cat] at h
 
 end HostCalls
