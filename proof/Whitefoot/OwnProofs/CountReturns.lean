@@ -38,8 +38,7 @@ theorem ret_unreceived {g : Frame P} {rest : List (Frame P)}
   cases hc : r.any Owned.releaseWork with
   | false => rfl
   | true =>
-    have inner : (st.id.isEmpty && (g :: rest).isEmpty) = false := by simp
-    simp only [applyControl, inner, none_, hc, List.isEmpty_cons, List.isEmpty_nil, Bool.not_true, Bool.not_false,
+    simp only [applyControl, none_, hc, List.isEmpty_cons, List.isEmpty_nil, Bool.not_true, Bool.not_false,
       Bool.true_and, Bool.false_and, Bool.and_false, ↓reduceIte, Bool.false_eq_true] at h
     repeat' split at h
     all_goals first | contradiction | cases h

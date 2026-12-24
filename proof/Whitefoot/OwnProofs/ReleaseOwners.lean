@@ -2759,6 +2759,7 @@ private theorem goto_frames {next : P} (hfr : st.frames = f :: callers) :
   rw [hfr]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
+omit [Code C P] in
 private theorem goto_sound {next : P} (hfr : st.frames = f :: callers) (owe : SafePending st.pending)
     (to : SafeDest st.resultTo.toList) (stack : Stack R store ({f with point := next} :: callers)) :
     Sound R store (st.goto next) := by
@@ -2820,12 +2821,13 @@ private theorem joining_keeps (old : ∀ z ∈ m.strands, Sound R m.store z) (ow
         simp only [Machine.dropActivations, Machine.emit_strands, same] at hz
         simp only [Machine.dropActivations, emit_store]
         exact (old z hz).keep (away z hz)
-      · simp [SafePending, hp]
+      · simp [SafePending]
       · simp only [Machine.dropActivations, emit_store]
         exact (stack.keep left).leave hn hb hj hl hxt rfl rfl hk
     · cases h
   · cases h
 
+omit [Code C P] in
 /-- A strand that waits at an atomic statement's begin changes no store
 until the statement's block runs. -/
 private theorem atomic_keeps (old : ∀ z ∈ m.strands, Sound R m.store z) (mine : Sound R m.store st)
@@ -2887,9 +2889,9 @@ private theorem valid_start (R : Realized C P Ty) : Valid R (Machine.start R.cod
 
 private theorem valid_reached (row : RowEventsAgree) (frames : R.ReachableFrames)
     (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m) : Valid R m := by
-  refine reaches_invariant (Valid R) (valid_start R) ?_ hr.2.2.1
-  intro y y' src hy ih step
-  have reached : R.Reached y := ⟨hr.1, hr.2.1, hy, hr.2.2.2⟩
+  refine hr.invariant (Valid R) (valid_start R) ?_
+  intro y y' src reached _ ih step
+  have hy := reached.2.2.1
   obtain ⟨shape, _, own⟩ := reached_inv1 hr.1 hy
   have inv := FrameStep.inv_reaches hy (FrameStep.inv_start R.code)
   cases src
@@ -2972,8 +2974,8 @@ private theorem valid_reached (row : RowEventsAgree) (frames : R.ReachableFrames
     · obtain ⟨fn, j, b, node, hn, hb, hj, ⟨k, hk, _⟩, _, _, _, hl⟩ := wait
       simp only [stepStrand, hend, hs, hcomp, hexh, hp, mode, Bool.false_eq_true, ↓reduceIte] at hss
       refine atomic_keeps (callers := rest) old ?_ ?_ ?_ hn hb hj hl rfl hk hss
-      · exact ⟨owes (by simp [SafePending, hp]), mine.to, mine.stack⟩
-      · simp [hp]
+      · exact ⟨owes (by simp [SafePending]), mine.to, mine.stack⟩
+      · simp
       · exact hfr
 
 end Kernel.ReleaseOwners

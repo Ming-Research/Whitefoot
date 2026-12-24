@@ -88,7 +88,10 @@ structure ReadUse where
 /-- The two REF-4 kinds have the same ordered selection semantics. -/
 abbrev RangeMode := RangeKind
 
-/-- An interval uses the values of its two endpoints at formation. A
+/-- What a reference's path selects at its end: the place itself, a run of
+elements, or the place `below` one element of the run the reference value
+`parent` captured, whose first step is that element's offset [REF-4]. An
+interval uses the values of its two endpoints at formation. A
 subrange also records the earlier selection it slices. -/
 inductive Capture where
   | plain
@@ -97,21 +100,26 @@ inductive Capture where
   | page (index : String)
   | segment (index : String)
   | all
+  | element (parent : String) (below : SPath)
   deriving DecidableEq, Repr
 
 def Capture.positions : Capture → List String
   | .interval _ l h _ => [l, h]
   | .page i | .segment i => [i]
+  | .element _ below => below.subscripts
   | _ => []
 
 def Capture.parent? : Capture → Option String
   | .interval _ _ _ parent => parent
+  | .element parent _ => some parent
   | _ => none
 
 def Capture.operands (c : Capture) : List String := c.positions ++ c.parent?.toList
 
+/-- The kind of the run a capture selects, and none where it selects one
+place. -/
 def Capture.mode? : Capture → Option RangeMode
-  | .plain => none
+  | .plain | .element .. => none
   | .interval mode .. | .formal mode => some mode
   | .page _ | .segment _ | .all => some .contiguous
 
@@ -119,7 +127,23 @@ def Capture.canonical (f : String → String) : Capture → Capture
   | .interval mode lo hi parent => .interval mode (f lo) (f hi) (parent.map f)
   | .page i => .page (f i)
   | .segment i => .segment (f i)
+  | .element parent below => .element (f parent) (below.canonical f)
   | c => c
+
+/-- Whether a capture selects a run of elements, and not one place. -/
+def Capture.isRun (c : Capture) : Bool := c.mode?.isSome
+
+/-- The reference value whose captured elements a path of the reference value
+`ref` with this capture takes its offsets among. -/
+def Capture.source (ref : String) : Capture → String
+  | .element parent _ => parent
+  | _ => ref
+
+/-- The path from an element of `Capture.source` to the place a reference
+names, with the element's offset first; none for a run itself. -/
+def Capture.below : Capture → SPath
+  | .element _ below => below
+  | _ => []
 
 /-- A row projection retains the terminal operation as well as the
 ordinary steps that lead to it. The arguments of a selector name
@@ -169,15 +193,18 @@ theorem ChangedPlace.eq_of_whole {c : ChangedPlace} (h : c.whole = true) : c = {
   cases p <;> cases w <;> simp_all [ChangedPlace.whole]
 
 /-- The changed place a row's entry names below the place `base` its reference
-names, where one place covers it. An entry of every filled slot names each
-slot, whose offset `"*"` stands for. An interval, a page and a selected slot
-give none. -/
+names. An entry that selects elements changes every element: a subscript
+stands for any offset [STATE-5], so one place, with the offset `"*"`, covers the
+slots of an interval, of a segment and of every row selector, a vacant slot's
+too, and those of a page, whose step overlaps every element index and range at
+its origin [OWN-7]. A measure's word overlaps no slot [WIN-2], so it is no part
+of that place. An entry that goes on below a measure names no place, for a
+measure has no parts. -/
 def RowRegion.changed (base : SPath) (r : RowRegion) : Option ChangedPlace :=
   match r.selection with
   | .whole => some { path := base ++ r.path ++ r.suffix }
   | .measure m => if r.suffix.isEmpty then some { path := base ++ r.path, word := some m } else none
-  | .all => some { path := base ++ r.path ++ (SStep.index "*" :: r.suffix) }
-  | _ => none
+  | _ => some { path := base ++ r.path ++ (SStep.index "*" :: r.suffix) }
 
 /-- The activation retains the original reads, including their scopes.
 Only the comparison of footprints widens a variable position. -/
@@ -216,8 +243,8 @@ structure RefTarget where
   ver : String
   path : SPath
   capture : Capture := .plain
-  /-- For a plain reference below a projected formal, the capture
-  mapping the logical first step to a physical place. -/
+  /-- For a reference to one place below a projected formal, the capture
+  mapping the formal's logical slots to physical places. -/
   projection : Option String := none
   choice : Option TargetChoice := none
   /-- A header replaces a subrange's parent with an opaque capture.
@@ -272,8 +299,8 @@ def RangeSource.operands (s : RangeSource) : List String := s.ref :: s.projectio
 
 /-- A read of the current version at one possible target of a reference.
 `target.ver` is the version its path captured when it was formed. An element
-of a run is found by its offset among the elements the reference captured
-(`source`), and `path` then begins at that offset. -/
+of a run is found by its offset among the elements a reference to the run
+captured (`source`), and `path` then begins at that offset. -/
 structure RefRead where
   target : RefTarget
   version : String
