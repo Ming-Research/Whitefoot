@@ -270,9 +270,8 @@ def ofCmp : Cmp → Affine → Affine → Lit
   | .ne, a, b => .ne (a - b)
 
 -- spec DER-1 51ab9b2feb706e96
-/-- A variant atom: the tag of a value, an integer read whose type's range
-is the numbers of its variants, compared with the variant's number `k`;
-`e is not V` where `pos` is false. -/
+/-- A variant atom: the tag of a value, an integer read whose range is a type
+fact [STATE-2], compared with the variant's number `k`; `e is not V` where `pos` is false. -/
 def variantLit (tag : Atom) (k : Nat) (pos : Bool) : Lit :=
   if pos then .eq (Affine.var tag - Affine.ofConst k) else .ne (Affine.var tag - Affine.ofConst k)
 

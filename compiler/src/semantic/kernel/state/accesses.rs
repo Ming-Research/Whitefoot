@@ -3,9 +3,10 @@
 //! callee's declared row with the actual paths substituted [EFF-5]. Reaching
 //! a place also reads what selects it: the reference variable it is reached
 //! through [REF-1], the length a page takes its extent from [REF-4] and what
-//! a shared map's key names [OP-4], and naming a reference reads each key set
-//! it depends on [PAR-1, SHARE-2]. A loop's write set [STATE-5] and the
-//! overlap permission [PAR-1] read this one list.
+//! a shared map's key names [OP-4]; forming a reference to a segment or to
+//! `all` reads the length it captures [REF-4], and naming a reference reads
+//! each key set it depends on [PAR-1, SHARE-2]. A loop's write set [STATE-5]
+//! and the overlap permission [PAR-1] read this one list.
 //! An access through a reference that may name several places is one access of
 //! all of them, a node of the state's graph of places.
 
@@ -200,7 +201,8 @@ impl State<'_> {
     /// The length that forming a reference to the last run `place` selects
     /// reads: `s[i].len` for `&s[i]`, and `s.len`, which every write that can
     /// change the total covers, for `&s.all` [REF-4]. A direct access through
-    /// the same selection captures no length and reads none [OP-4].
+    /// the same selection captures no length and reads none [OP-4]. A base the
+    /// state does not type may be a run of segments, so its read is unresolved.
     fn captured_length(
         &mut self,
         place: IrPlaceId,
@@ -212,14 +214,14 @@ impl State<'_> {
         let steps = &form.analysis.places[place.index()].steps;
         let measured = match steps.last() {
             Some(IrStep::All) => steps.len() - 1,
-            Some(IrStep::Index { .. })
-                if matches!(
-                    self.place_type(point, place, steps.len() - 1)?,
-                    Some(CheckedType::Segments { .. })
-                ) =>
-            {
-                steps.len()
-            }
+            Some(IrStep::Index { .. }) => match self.place_type(point, place, steps.len() - 1)? {
+                Some(CheckedType::Segments { .. }) => steps.len(),
+                Some(_) => return Ok(()),
+                None => {
+                    accesses.push(self.unresolved_read(place));
+                    return Ok(());
+                }
+            },
             _ => return Ok(()),
         };
         self.length_read(place, point, measured, subscripts, accesses)
@@ -239,18 +241,23 @@ impl State<'_> {
             None => None,
         };
         let Some(measured) = measured else {
-            accesses.push(Access {
-                kind: AccessKind::Read,
-                place: Accessed::Unresolved {
-                    within: Some(self.reachable_roots(place)),
-                },
-                argument: None,
-            });
+            accesses.push(self.unresolved_read(place));
             return Ok(());
         };
         let length = self.below_node(measured, &[Raw::Measure(CheckedMeasure::Length)], subscripts)?;
         self.placed_accesses(AccessKind::Read, &length, None, accesses);
         Ok(())
+    }
+
+    /// A read somewhere in what `place` may reach.
+    fn unresolved_read(&self, place: IrPlaceId) -> Access {
+        Access {
+            kind: AccessKind::Read,
+            place: Accessed::Unresolved {
+                within: Some(self.reachable_roots(place)),
+            },
+            argument: None,
+        }
     }
 
     /// Whether the subscript `offset` is a key of a shared map or its key
