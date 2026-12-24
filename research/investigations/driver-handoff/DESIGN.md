@@ -1122,54 +1122,77 @@ The higher reading of GET is below 2 percent, about as large as the base's
 spread against itself, and was taken once, so it is no evidence of a speed-up.
 With these, all twelve pieces item 159 asked for have a reading.
 
-### Statements that keep their thread while they wait
+### Statements that wait while they hold something
 
-A context that waits gives its thread back, with one exception. Some waits at
-an atomic statement spin instead of parking. When a block that never ends holds
-what they wait for, each uses up a thread, and the pool has one spare per
-driver.
+A context that waits gives its thread back. Until this change some waits at
+an atomic statement were an exception: they spun. When a block that never ends
+held what they waited for, each used up a thread, and the pool has one spare
+per driver.
 
-| Wait | Keeps its thread | Shown by |
+| Wait, or shape | Before | Shown by |
 |---|---|---|
-| The only ordinary object of a statement | no, it parks | `a_sleeper_wakes_beside_statements_waiting_for_one_held_object`, on time at 1 and 2 drivers |
-| One map entry | yes | `a_sleeper_wakes_beside_statements_waiting_for_a_held_map_entry`, 250 ms or more late at 1 and 2 drivers |
-| A second object of one statement | yes | `a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object`, 250 ms or more late at 1 driver, on time at 2 |
-| A key set | yes | `a_sleeper_wakes_beside_statements_waiting_for_a_key_set`, 250 ms or more late at 1 and 2 drivers |
-| A whole map | yes | `a_sleeper_wakes_beside_statements_waiting_for_a_whole_map`, 250 ms or more late at 1 and 2 drivers |
-| A handed object that another statement borrows | yes | read in `wf_shared_acquire_as`, not run |
+| The only ordinary object of a statement | on time at 1 and 2 drivers: it parked | `a_sleeper_wakes_beside_statements_waiting_for_one_held_object` |
+| One map entry | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_waiting_for_a_held_map_entry` |
+| A second object of one statement | 250 ms or more late at 1 driver, on time at 2 | `a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object` |
+| A key set | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_waiting_for_a_key_set` |
+| A whole map | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_waiting_for_a_whole_map` |
+| Adding other keys to a small map with one held entry, whose table must move | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_that_grow_a_map_with_a_held_entry` |
+| Contexts that only begin statements on map entries of their own | 250 ms or more late at 1 and 2 drivers, though no block was endless: a statement whose first target is in a map never passed its driver on | `a_sleeper_wakes_beside_contexts_that_only_begin_map_statements` |
 
-The runs are fast run
-[51324218803](https://github.com/Ming-Research/Whitefoot/actions/runs/51324218803)
-on e1b252e17. At one driver the held map entry showed `reassignments=2
-reserve_misses=1746`: the monitor kept asking for a spare and found none. Reading
-`wf_cmap_lock_entry` shows that it can spread: a statement past its patience
-asks for the whole map, and statements on other keys then wait behind it.
-
-WAIT-2 therefore promises progress only while every block ends, and the two
-late tests are ignored in the ordinary run.
-
-Fast run
+The runs before the change are
 [51466154111](https://github.com/Ming-Research/Whitefoot/actions/runs/51466154111)
-on eb8e3adcd showed the key set and whole map rows, and the first three rows
-again. Three more programs show what else a block that never ends, or a context
-that never stops, takes from a map:
+on eb8e3adcd (the first five rows),
+[51510655883](https://github.com/Ming-Research/Whitefoot/actions/runs/51510655883)
+on a06f934df (the table's move) and
+[51465570892](https://github.com/Ming-Research/Whitefoot/actions/runs/51465570892)
+on 05e8edb1e (the last row). At one driver the held map entry showed
+`reassignments=2 reserve_misses=1746` (run
+[51324218803](https://github.com/Ming-Research/Whitefoot/actions/runs/51324218803)
+on e1b252e17): the monitor kept asking for a spare and found none. With the
+change every row is on time at 1 and 2 drivers (run
+[51511267478](https://github.com/Ming-Research/Whitefoot/actions/runs/51511267478)
+on a8b4684ec).
 
-| Shape | Result | Run |
-|---|---|---|
-| Adding 200 other keys to a small map while a block holds one entry (`a_map_grows_beside_a_held_entry`) | 250 ms or more at 1 and 2 drivers: a move of the table waits for the held cell | [51465856320](https://github.com/Ming-Research/Whitefoot/actions/runs/51465856320) on a743590a6 |
-| The same beside a statement that waits for the held entry (`other_keys_go_on_beside_a_statement_waiting_for_a_held_entry`) | 250 ms or more at 1 and 2 drivers: the statement waiting past its patience holds the whole map, and the table's move waits as above; this program does not tell the two apart | [51466873035](https://github.com/Ming-Research/Whitefoot/actions/runs/51466873035) on 5121c4d87 |
-| Contexts that only begin statements on map entries of their own, beside a sleeper (`a_sleeper_wakes_beside_contexts_that_only_begin_map_statements`) | 250 ms or more late at 1 and 2 drivers: a statement whose first target is in a map never passes its driver on | [51465570892](https://github.com/Ming-Research/Whitefoot/actions/runs/51465570892) on 05e8edb1e |
+**What a statement does now.** It spins for its bound and then parks, with
+everything it holds, in its place in the queue.
 
-The last shape has no endless block, so today's WAIT-2 already promises the
-sleeper its step.
+- *A later object.* It queues a claim, and the unlock that reaches the claim
+  hands it the object before its context runs.
+- *A map entry.* Past its patience it asks for the whole map, as before, but
+  parks at the map's lock. That lock is a shared object's, taken only through
+  claims, so whole holds are served in the order they asked. A statement that
+  meets a closed gate waits at the same lock for its turn to enter.
+- *A whole hold waiting for the statements inside the map.* It parks, and the
+  last of them to leave wakes it.
+- *A table's move that meets a held cell.* Past a bound the mover lists what
+  is left of its block and goes on. The map's next user with the map to itself
+  finishes the listed blocks. So a statement whose block has ended leaves the
+  map without waiting for another's block.
 
-More spares would not close the gap: the number of waiting contexts has no
-bound, and each would spin on a thread of its own. Nor can a statement always
-give back what it holds and start again: a block takes some of its targets at
-their first use, after it has run in part, and a block runs once. #1887
-proposes that a statement suspends in its place in the queue and keeps the
-targets it took before. All statements take their targets in one order of type,
-identity and key, so a chain of such waits ends at a statement that runs.
+A statement may resume on another thread, so what belongs to a thread is given
+up while it is suspended (the snapshot exporter's signal mask) and what it
+marked as a user of the map is counted, not flagged.
+
+All statements take their targets in one order of type, identity and key, so a
+chain of such waits ends at a statement that runs or is ready to.
+
+**Why not otherwise.** More spare threads would not close the gap: the number
+of waiting contexts has no bound, and each would spin on a thread of its own.
+Nor can a statement always give back what it holds and start again: a block
+takes some of its targets at their first use, after it has run in part, and a
+block runs once.
+
+**What an endless block still stops.** The other keys of a map in which it
+holds one. Adding 200 other keys beside a held entry took 250 ms or more
+before the change, alone (run
+[51465856320](https://github.com/Ming-Research/Whitefoot/actions/runs/51465856320)
+on a743590a6) and beside a statement that waits for the held entry (run
+[51466873035](https://github.com/Ming-Research/Whitefoot/actions/runs/51466873035)
+on 5121c4d87), and still may: the statement past its patience waits to hold
+the whole map, and a move cannot end before the held cell is free. WAIT-2
+promises a context its next step beside such a block, and a statement its
+effect only while blocks end. Serving the other keys would need a queue for
+each key and moves that pass a held one.
 
 ### The runtime test fails on each removed condition
 

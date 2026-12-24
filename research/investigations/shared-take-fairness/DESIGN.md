@@ -243,6 +243,14 @@ own investigation. Neither is implemented or silently used by this witness.
 
 ## Claim arbitration
 
+This section describes the claims as first built, by statements that kept
+their thread. The queue, its order and its turns with the parked statements
+are still in use. Since then a claimant parks after a bounded spin, its record
+lies in its context, a grant makes the context ready, reading claims directly
+behind a reading one are granted with it, and borrowing is gone, since the
+claimant no longer keeps a driver that a grantee could need. See
+[Statements that wait while they hold something](../driver-handoff/DESIGN.md#statements-that-wait-while-they-hold-something).
+
 The implementation uses **K = 1 failed admission confirmed under O's lock**.
 An optimistic observation is not the registration point: until its claim is
 queued, every look of `wf__shared_take` takes the lock. On the first

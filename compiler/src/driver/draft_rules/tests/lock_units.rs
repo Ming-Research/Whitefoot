@@ -445,8 +445,8 @@ fn a_reference_to_the_whole_state_holds_every_part_whole() {
     );
 }
 
-/// The first lock may suspend the statement, which holds nothing yet; each
-/// later one is taken without parking. The object's own lock is released as
+/// Each lock may suspend the statement, a later one with what it already
+/// holds. The object's own lock is released as
 /// written only where the statement writes the state apart from its maps, so
 /// that a write of an entry wakes no guard of the rest.
 #[test]
