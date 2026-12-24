@@ -228,7 +228,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     rangesWellFormed m'.store = true ∧ ∀ g ∈ X.frames, Keeps R (R.val m' g) m'.store X.frames g := by
   have reach := hfrom.1
   have law : LawfulCells R.tc := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
     exact law
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
   have order := StackOrder.activationOrder reach mem

@@ -203,8 +203,8 @@ end Joins
 
 theorem startAgrees : StartAgrees := by
   intro C P Ty code dec R hr
-  have he : R.nodeOf (Code.entry R.code) = some (0, 0) := hr.2.2.2.2.2.2.2.2.2.2.1
-  have hp : entryTakesNothing R.prog = true := hr.2.2.2.2.2.2.2.2.2.2.2.1
+  have he : R.nodeOf (Code.entry R.code) = some (0, 0) := hr.2.2.2.2.2.2.2.2.2.1
+  have hp : entryTakesNothing R.prog = true := hr.2.2.2.2.2.2.2.2.2.2.1
   let f : Frame P := { point := Code.entry R.code, act := ([], 0), origin := [] }
   let st : Strand P := { id := [], frames := [f] }
   have hrun : RunningFrame R.code R.env (Machine.start R.code) [] st f :=

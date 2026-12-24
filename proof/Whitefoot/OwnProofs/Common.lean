@@ -387,7 +387,7 @@ theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells 
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   unfold RealizesProgram at hreal
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
   obtain ⟨fn, j, hn, hz, _⟩ := hsteps m s st f hrun
   exact ⟨fn, j, hn, hz⟩
 
@@ -399,7 +399,7 @@ theorem joins_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
     joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   unfold RealizesProgram at hreal
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
   obtain ⟨_, _, _, _, hj, _⟩ := hsteps m s st f hrun
   exact hj
 
@@ -818,7 +818,7 @@ theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc
     {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
     CapturesKept c env tc pr prog nodeOf val := by
   unfold RealizesProgram at h
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
   exact hk.1
 
 /-- The conjunct of `RealizesProgram` that keeps live, at every machine an
@@ -829,7 +829,7 @@ theorem statementObjectsLive_of_realizes {C P : Type} [Code C P] {c : C} {env : 
     {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
     StatementObjectsLive c env := by
   unfold RealizesProgram at h
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
   exact hk.2
 
 /-! ## Valuations that agree on the symbols read -/

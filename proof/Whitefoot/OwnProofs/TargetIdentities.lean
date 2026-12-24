@@ -815,11 +815,11 @@ theorem startShares : StartShares := by
   have agree := (startAgrees C P Ty R hr).2 running s st hst
   have hat : R.FrameAgreesAt (Machine.start R.code) [f] f [] (pendingPlaces st.pending) := agree.1
   obtain ⟨fn, j, b, a, hpoint, hb, ha, _⟩ := hat
-  have he : R.nodeOf (Code.entry R.code) = some (0, 0) := hr.2.2.2.2.2.2.2.2.2.2.1
+  have he : R.nodeOf (Code.entry R.code) = some (0, 0) := hr.2.2.2.2.2.2.2.2.2.1
   change R.nodeOf (Code.entry R.code) = _ at hpoint
   rw [he] at hpoint
   cases hpoint
-  have hp : entryTakesNothing R.prog = true := hr.2.2.2.2.2.2.2.2.2.2.2.1
+  have hp : entryTakesNothing R.prog = true := hr.2.2.2.2.2.2.2.2.2.2.1
   have hem : b.params = [] := by simpa [entryTakesNothing, hb] using hp
   have hn := (TargetIdentities.analysis_input (Realized.ins_of_stateAt hb ha)).1
   have hin := Realized.stateAt_of (R := R) hb (Joins.entry_empty R.tc (R.pr 0) b hem hn)

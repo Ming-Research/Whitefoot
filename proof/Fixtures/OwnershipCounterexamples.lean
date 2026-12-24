@@ -66,7 +66,7 @@ def judgedPremisesHold (L : Lowered) (cells : TypeCells T := OwnFixture.cells) :
 /-- The conjuncts of `RealizesProgram` that judge the program alone, but the
 typing of calls and of self transfers' arguments and the effect rows. -/
 def programPremisesHold (L : Lowered) : Bool :=
-  judgedPremisesHold L && namesFormed L.prog && measuresKept cells L.pr L.prog
+  judgedPremisesHold L && namesFormed L.prog
 
 /-- The conjuncts of `RealizesProgram` on the effect rows: they cover the
 bodies (`rowsCover`), give the calls' written paths (`writesFromRows`) and
@@ -2194,7 +2194,7 @@ def primitiveHandleCells : TypeCells T :=
   accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
     callsTyped tc L.prog && tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog &&
     writesFromRows L.prog && refArgsApart tc L.pr L.prog && namesFormed L.prog &&
-    measuresKept tc L.pr L.prog && constantsHeld tc L.prog (Machine.start L).store &&
+    constantsHeld tc L.prog (Machine.start L).store &&
     programReleasesOwners tc L.pr L.prog
 #guard [0, 1].all fun j =>
   let L := returnLiveHandle
@@ -5088,9 +5088,8 @@ does not agree on entry, before its write. -/
   ["function 1 node 0"]
 
 /-- `f(&w.len)` on a window of two, where `f` only reads its parameter's
-target. A reference to a descriptor word is outside the model: the premise
-takes no reference argument at a measure, whatever the callee's row says of
-its parameter (`measuresKept`). -/
+target. The callee's row does not write through the parameter, so it may
+select a word (`argTyped`), and the program is covered. -/
 def lenRead : Lowered :=
   { prog := [{
       locals := [("w", "Slots<u64>", .own)],
@@ -5104,8 +5103,14 @@ def lenRead : Lowered :=
         nd [.read (via "p"), .scopeExit []] [1],
         nd [retUnit] []] }] }
 
-#eval expectEq "a reference to a descriptor word passed to a parameter its callee reads"
-  (missesOnly lenRead ["measuresKept"]) true
+/-- Whether the statements speak of program `L` and hold of its run: it meets
+every program premise, every step realizes its node, every frame agrees at
+every machine and the run ends with status 0 and no finding. -/
+def coveredRun (L : Lowered) : Bool :=
+  let r := checkRun L
+  premisesHold L && r.exit == some 0 && r.findings.isEmpty
+
+#guard coveredRun lenRead
 
 /-- `r = &w[0]` on a full ring of two, then `w.head = 1`. -/
 def headWrite : Lowered :=
@@ -7633,14 +7638,13 @@ def unusedSlotsArg : Lowered :=
     prog := ringSlotsArg.prog.set 1
       { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] } }
 
-/- The length passes call typing and the read executes. As for lenRead,
-measuresKept excludes a reference to that word even for a reader. Main's
-check of each reference argument's fresh selection against its parameter's
+/- The length passes call typing, and the callee may read it through its
+parameter. Main's check of each reference argument's fresh selection against its parameter's
 type where the call forms it (`rowSources`, `argumentSources`, 4e875a83a)
 takes the word (`RowEdit.selectionPlaced`), and refuses the call's step in
 each program below. -/
 #guard judgedPremisesHold ringLenArg
-#eval expectEq "ringLenArg's missing premises" (premisesMissed ringLenArg) ["measuresKept"]
+#eval expectEq "ringLenArg's missing premises" (premisesMissed ringLenArg) []
 #eval expectEq "ringLenArg's unrealized steps" ((checkRun ringLenArg).of "realizes")
   ([] : List String)
 #eval expectEq "ringLenArg's frame disagreements" ((checkRun ringLenArg).of "FrameAgrees")
@@ -7678,7 +7682,7 @@ def handleBaseCells : TypeCells T :=
   (some "function 0 node 1: what it forms")
 #eval expectEq "ringSlotsArg's first frame disagreement"
   (((checkRun ringSlotsArg).of "FrameAgrees").take 1) ["function 1 node 0"]
-#eval expectEq "ringSlotsArg's missing premises" (premisesMissed ringSlotsArg) ["callsTyped", "measuresKept"]
+#eval expectEq "ringSlotsArg's missing premises" (premisesMissed ringSlotsArg) ["callsTyped"]
 
 #guard judgedPremisesHold unusedSlotsArg
 #eval expectEq "unusedSlotsArg's unrealized steps" ((checkRun unusedSlotsArg).of "realizes")
@@ -7686,7 +7690,7 @@ def handleBaseCells : TypeCells T :=
 #guard paramMisfitAt unusedSlotsArg (1, 0) "p" "u64"
 #eval expectEq "unusedSlotsArg's first frame disagreement"
   (((checkRun unusedSlotsArg).of "FrameAgrees").take 1) ["function 1 node 0"]
-#eval expectEq "unusedSlotsArg's missing premises" (premisesMissed unusedSlotsArg) ["callsTyped", "measuresKept"]
+#eval expectEq "unusedSlotsArg's missing premises" (premisesMissed unusedSlotsArg) ["callsTyped"]
 
 #guard judgedPremisesHold wordLenArg
 #eval expectEq "wordLenArg's unrealized steps" ((checkRun wordLenArg).of "realizes")
@@ -7694,7 +7698,7 @@ def handleBaseCells : TypeCells T :=
 #guard (checkRun wordLenArg).stuck wordLenArg
 #eval expectEq "wordLenArg's first frame disagreement"
   (((checkRun wordLenArg).of "FrameAgrees").take 1) ["function 1 node 0"]
-#eval expectEq "wordLenArg's missing premises" (premisesMissed wordLenArg) ["callsTyped", "measuresKept"]
+#eval expectEq "wordLenArg's missing premises" (premisesMissed wordLenArg) ["callsTyped"]
 
 /-! ### An index below a loop summary
 
@@ -7941,7 +7945,7 @@ the frame and step checks below. -/
 def fieldUpdatePremises (tc : TypeCells T) (L : Lowered) : Bool :=
   accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
     tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog && writesFromRows L.prog &&
-    refArgsApart tc L.pr L.prog && namesFormed L.prog && measuresKept tc L.pr L.prog &&
+    refArgsApart tc L.pr L.prog && namesFormed L.prog &&
     entryTakesNothing L.prog && constantsHeld tc L.prog (Machine.start L).store
 
 def fieldUpdateCall (tc : TypeCells T) (L : Lowered) (layout : Bool) : Bool :=
@@ -8952,7 +8956,7 @@ def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool
   let pr := fun (_ : Nat) (j : Nat) (a : Query T) => j == 1 && a == bound
   accepted tc pr L.prog && programFormed tc pr L.prog && programArgsApart tc pr L.prog &&
     (callsTyped tc L.prog == typed) && tailArgsFromParams tc pr L.prog && rowsCover tc pr L.prog &&
-    writesFromRows L.prog && refArgsApart tc pr L.prog && namesFormed L.prog && measuresKept tc pr L.prog &&
+    writesFromRows L.prog && refArgsApart tc pr L.prog && namesFormed L.prog &&
     entryTakesNothing L.prog && constantsHeld tc L.prog (Machine.start L).store &&
     fitsTy tc t v && boundedIn (pr 0 1) p && variantsProved (pr 0 1) p && (stepsTyped tc b p == typed) && !namesPart p &&
     ([0, 1].all fun j =>
@@ -10671,8 +10675,7 @@ def choiceFit (moveCursor : Bool) : Option (Bool × Bool × Bool) := do
   let pr := choiceAtNode L
   guard (premisesHold L && entryTakesNothing L.prog && factsHoldAt L (· == 5) &&
     accepted cells pr L.prog && programFormed cells pr L.prog && programArgsApart cells pr L.prog &&
-    tailArgsFromParams cells pr L.prog && rowsCover cells pr L.prog && refArgsApart cells pr L.prog &&
-    measuresKept cells pr L.prog)
+    tailArgsFromParams cells pr L.prog && rowsCover cells pr L.prog && refArgsApart cells pr L.prog)
   finalFit L pr 0 5 "r" ((Place.binding oneAct "t").below [if moveCursor then 1 else 0, 0, Layout.slots, 0])
 
 /-- The points whose step does not realize its node under `choiceAtNode`. -/

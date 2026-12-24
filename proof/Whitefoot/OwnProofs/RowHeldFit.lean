@@ -1661,7 +1661,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
     unfold RealizesProgram at all
-    exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   by_cases ex : (exemptUnder q (endHoles d h.name)).contains [] = true
   · exact holdsFit_of_exempt ex
   have freeD : ∀ p ∈ d.ctl.pendingDest, p.covers q = false := by
@@ -1878,7 +1878,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
     unfold RealizesProgram at all
-    exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   by_cases ex : (exemptUnder q (endHoles d h.name)).contains [] = true
   · exact holdsFit_of_exempt ex
   have toH : ∀ {t : Ty} {z : Place}, holdsFitExcept d.R.tc d.store t z d.ctl.pendingDest = true →

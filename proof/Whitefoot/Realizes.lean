@@ -826,8 +826,8 @@ def stepsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
 /-- A measure named by a call names a word of a storage descriptor
 [MSR-1]. Its base must have the aggregate storage shape of `fitsF`, and
 the integer in the descriptor must fit the word type. Which measures a
-source type declares as fields is checked by source typing. This
-typing check is separate from the scope restriction in `measuresKept`. -/
+source type declares as fields is checked by source typing. That nothing
+writes the word through the argument is the judgment's (`writesMeasure`). -/
 def argumentMeasuresTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
@@ -1653,55 +1653,6 @@ def refArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
         sub.all fun (i, k, p) => k != .writes || sub.all fun (i', _, q) => i == i' ||
           (resolve st p).all fun l => (resolve st q).all fun m => !overlapsLoc c.tc c.proves l m
     | none => true
-
-/-- The reference arguments of an ordinary call or an update avoid
-descriptor words, including steps in the suffix of a cover. -/
-def argsKeepMeasures (st : AState Ty) (args : List (Arg Ty)) : Bool :=
-  args.all fun
-    | .ref p => (resolve st p).all fun l => !l.throughMeasure
-    | .own _ => true
-
-/-- Whether every event of every reached node of a program leaves the
-descriptor words of a storage unwritten [TYPE-2, condition on measures]: no
-place an assignment's target, an atomic update's target or either operand of
-an exchange resolves to, in the state before the event, ends at or passes
-through a measure. An update's commit writes its target [OP-12] and an
-exchange writes both its operands [OP-11], as an assignment writes its
-target. A window operation writes its measures itself (`pop`), and a row may
-name a measure among its writes [EFF-2], which a caller's argument is
-substituted below, so neither is judged here. A named constant admits no
-write at all (`Access.admitted`), so no premise is needed for one. Part L6
-judges TYPE-2; here it is a premise of `RealizesProgram`.
-
-It also takes no reference at such a place, which is stricter than TYPE-2:
-none bound to a reference variable, by a formation or a selection through a
-reference, and none passed as a call's or an update's reference argument,
-whatever the callee's row says of its parameter. A reference to a descriptor
-word is outside the model: no place of a storage's descriptor has a typed
-position (`typeAtPath`), so the frame invariant does not tell a word from a
-part of the storage's element type, and a write through a reference the
-invariant does not follow, a waiting frame's or one a summarized description
-covers, would not be seen to reach the word. A summarized description keeps
-every readonly restriction crossed at formation [REF-1], and the analysis's
-cover does not: where a write through a reference variable is judged, a
-cover's tail is not known, so the write is not seen to pass through the
-measure a formation in the loop bound it to (`summarizedMeasure` in the
-fixtures). A program may form a reference to a measure and read through it,
-or pass one to a parameter its callee only reads (`lenRead` in the
-fixtures); no statement speaks of such a program. -/
-def measuresKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
-  programEvsAll tc pr prog fun _ _ _ st e =>
-    let kept := fun (p : RPlace Ty) => (resolve st p).all fun l => !l.throughMeasure
-    match e with
-    | .assign p _ => kept p
-    | .update p _ args _ => kept p && argsKeepMeasures st args
-    | .swap p q => kept p && kept q
-    | .call _ args _ _ _ => argsKeepMeasures st args
-    | .formRef _ p => kept p
-    | .formRange _ base _ _ => kept base
-    | .formEntries _ m ks _ => kept m && kept ks
-    | .selectRef p _ _ => kept p
-    | _ => true
 
 /-- The state before a node's last event. -/
 def stateBeforeLast (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : AState Ty :=
@@ -3821,8 +3772,8 @@ their callees' substituted `writes` entries as their written paths
 (`refArgsApart`). Once #762 reads chapter 7's and chapter 9's views from
 one program, these six premises follow from the judgments of parts L2, L3,
 L5 and L6 named in their doc comments. Calls bind distinct names and source
-names avoid the machine's bindings (`namesFormed`). The program neither writes a
-measure nor takes a reference to one (`measuresKept`). Its entry is node 0 of
+names avoid the machine's bindings (`namesFormed`). That the program writes no
+measure is the judgment's [TYPE-2] (`writesMeasure`). Its entry is node 0 of
 the entry function, which takes no parameter (`entryTakesNothing`).
 Every step of a running frame, of whichever strand, realizes the frame's node
 under the valuation `val` gives the run's captured symbols there and, where it
@@ -3848,8 +3799,7 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
   accepted tc pr prog = true ∧ programFormed tc pr prog = true ∧ programArgsApart tc pr prog = true ∧
   callsTyped tc prog = true ∧ tailArgsFromParams tc pr prog = true ∧
   rowsCover tc pr prog = true ∧ writesFromRows prog = true ∧ refArgsApart tc pr prog = true ∧
-  namesFormed prog = true ∧ measuresKept tc pr prog = true ∧
-  nodeOf (Code.entry c) = some (0, 0) ∧ entryTakesNothing prog = true ∧
+  namesFormed prog = true ∧ nodeOf (Code.entry c) = some (0, 0) ∧ entryTakesNothing prog = true ∧
   (∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames

@@ -448,7 +448,7 @@ private theorem source_formation_shape {pre post : List (Ev Ty)} {e : Ev Ty} {na
   obtain ⟨p, place, _, selection⟩ := capture_formation formed
   have clean := event_not_rejected d.reached.1.1 (node_at d) pre e post events
   rw [← (d.capturePositions pre).2.2.1] at clean
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := d.reached.1
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := d.reached.1
   have useFormation (good : formationRejection d.context (d.captures pre).input p = none) :
       SibsO (some sel) ∧ NodupO (some sel) := by
     obtain ⟨parts, ranges, selectors⟩ := formation_checks good
@@ -933,7 +933,7 @@ private theorem prepared_shape {x : RowAccess d.toRowRun} {i : Nat} {name : Stri
   simp only [arg, same, Bool.and_eq_true] at check
   obtain ⟨sel, selection, exactHeld⟩ := any_witness check.1
   have law : LawfulCells d.R.tc := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     exact law
   have clean := event_not_rejected d.reached.1.1 (node_at d) pre _ post events
   rw [← (d.capturePositions pre).2.2.1] at clean

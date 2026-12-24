@@ -23,7 +23,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty} {k 
 theorem lawful (d : RowRun C P Ty) : LawfulCells d.R.tc := by
   have all := d.reached.1
   unfold RealizesProgram at all
-  exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 /-- A named constant's value is the one it had. -/
 theorem constant_value (d : RowRun C P Ty) {c : String} (root : z.root = .constant c) :

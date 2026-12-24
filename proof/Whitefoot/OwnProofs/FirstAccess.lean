@@ -1042,7 +1042,7 @@ theorem firstAccessesDefined (frames : FramesAgree) : FirstAccessesDefined := by
   obtain ⟨c, a, node, here⟩ := nodeAt_running runs
   have check := attempts_start (attempt m s st f fn j c a node run point here)
   have form := nodeFormed_of_programFormed real.2.1 here
-  have law : LawfulCells R.tc := real.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have law : LawfulCells R.tc := real.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   obtain ⟨b, body, input, atNode, rfl⟩ := nodeAt?_some here
   have state : R.stateAt fn j = some a := Realized.stateAt_of body input
   have agree := frameAgrees_running frames runs body state

@@ -1289,7 +1289,7 @@ theorem sharedTargetsApart : SharedTargetsApart := by
     rw [(pass.atNode hj).before] at hi
     exact Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt hj).1
   have cells : LawfulCells R.tc := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reached.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reached.1
     exact law
   have wf : heldWellFormed store f.act = true := by
     simp only [frameAgrees, Bool.and_eq_true] at frame

@@ -957,7 +957,7 @@ theorem atomic_fit (reach : R.Reached m) (old : OpenFit R m) {o : ObjId} {hd : A
     rw [hb] at body
     obtain rfl := Option.some.inj body
     obtain rfl : x = x' := Option.some.inj (Option.some.inj (label.symm.trans label'))
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
     have fit := (states m reach.2.2.1 hend st mem).1
     have statement : statementAt R.prog R.nodeOf g = some (b, x, hh') := by
       simp [statementAt, hn1, hb, hnode, last]

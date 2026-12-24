@@ -1456,7 +1456,7 @@ private theorem RowContext.inheritedSlot {dest : Place} {old : Owned}
   intro u addr
   cases hr : dest.root with
   | constant _ =>
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     obtain ⟨_, path, _⟩ := cut.2.2
     have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
     have roots (r : Root) (present : (before.root? r).isSome = true) : before.rootExists r = true := by
@@ -1918,7 +1918,7 @@ private theorem CheckedCall.argumentBefore
   obtain ⟨now, z, snapshot, source, _⟩ := d.toRowRun.referenceSource last callee body actual param
   have origin := h.origin actual typed arg
   have eval := h.evaluation (d := d) last callee cut i snapshot
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
   exact (origin.replay (d := d) cut eval law source arg).2
 
 /-- Both a normal move and a marked take are apart from the final
@@ -2452,7 +2452,7 @@ private theorem CheckedCall.argumentPlaced {G : TargetMap}
   obtain ⟨now, z, snapshot, source, placed⟩ := d.toRowRun.referenceSource last callee body actual param
   have origin := h.origin actual typed arg
   have eval := h.evaluation (d := d) last callee cut i snapshot
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
   obtain ⟨sel, formed, _⟩ := origin.replay (d := d) cut eval law source arg
   obtain ⟨nd, valid⟩ := origin.ready good
   obtain ⟨l, hl, right⟩ := RowComparison.operand (c := d.context) good shared nd valid (formed.trans sel)

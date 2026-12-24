@@ -1342,9 +1342,10 @@ def partTy (tc : TypeCells Ty) (t : Ty) (v : Owned) (i : Nat) : Option Ty :=
 /-- The type of the part at machine path `s` of a value `v` of type `t`: a
 field's type, a payload field's of the variant `v` holds (`partTy`), and a
 storage's element type through its slots; none where `v` has no such part.
-A storage's descriptor words have none: a reference to one is outside the
-model (`measuresKept`), and a typed position must tell a part of a value from
-a word of the same type. A primitive has no parts and a handle's are reached
+A storage's descriptor words have none, for a typed position must tell a part
+of a value, which a row may write, from a word of the same type, which it may
+only read [TYPE-2]: a reference to a word is typed as one (`wordTyped`). A
+primitive has no parts and a handle's are reached
 through its object, never by a place path [TYPE-12], so no step leaves a
 primitive or a handle type, as no physical route does (`RowEdit.route`). -/
 def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty

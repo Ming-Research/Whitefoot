@@ -530,7 +530,7 @@ private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
       have hp := List.all_eq_true.mp ht x hl
       simp only [hd] at hp
       have law : LawfulCells R.tc := by
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hlaw⟩ := hr.1
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlaw⟩ := hr.1
         exact hlaw
       exact (Bool.false_ne_true ((primitive_quiet law hp hfit).symm.trans hw)).elim
     · rw [noArgs i hi] at hv

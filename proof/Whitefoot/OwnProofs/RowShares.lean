@@ -2508,7 +2508,7 @@ theorem begin_state_type (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {g
     unfold beginCapture
     rw [d.running.2.2.2.1, d.running.2.2.2.2.1, frames]
     simp only [r, hctl]
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := d.reached.1
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := d.reached.1
   obtain ⟨walks, typed⟩ := (states d.m d.running.1 d.running.2.1 d.st stMem).2 d.f d.store o capture
   obtain ⟨⟨o', walk⟩, mem, named⟩ := List.any_eq_true.mp walks
   have same : o' = o := by simpa using named

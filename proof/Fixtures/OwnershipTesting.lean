@@ -146,7 +146,7 @@ def holeSlotsStore : Store := { roots := [(.binding ([], 0) "s", .owned holeSlot
 #guard typeAtPath cells "Outer" (strct [strct [u 1], u 2]) [0, 0] == some "u64"
 #guard typeAtPath cells "Outer" (strct [strct [u 1], u 2]) [2] == none
 #guard typeAtPath cells "Slots<u64>" (full [u 1]) [Layout.slots, 0] == some "u64"
--- A descriptor word has no typed position: a reference to one is outside the model.
+-- A descriptor word has no typed position: a reference to one is typed apart (`wordTyped`).
 #guard typeAtPath cells "Slots<u64>" (full [u 1]) [Layout.len] == none
 
 /-! ## An effect row's steps

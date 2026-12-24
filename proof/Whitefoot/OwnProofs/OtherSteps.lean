@@ -668,7 +668,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
       rfl
     rw [output] at left
     have law : LawfulCells R.tc := by
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
       exact law
     have lands : name ∈ a.live → R.tc.primitive T = true := by
       intro alive
