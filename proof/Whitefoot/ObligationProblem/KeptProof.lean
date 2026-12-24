@@ -82,7 +82,7 @@ theorem walk_fields {idx : String → Option Int} : ∀ (path : SPath) (w : Owne
         rw [ha] at h
         obtain ⟨⟨p, t⟩, h1, h2⟩ := rel_map_some h
         cases h2
-        obtain ⟨q0, el0, r, h3, h4, h5⟩ := walk_fields rest w' el1 el p h1
+        obtain ⟨q0, el0, r, h3, h4, h5⟩ := walk_fields rest w' el1 _ p h1
         refine ⟨i :: q0, el0, r, ?_, by rw [h4]; rfl, fun hall => h5 ?_⟩
         · show fieldsAt σ ty (f :: fieldSteps rest) = _
           simp only [fieldsAt, hf, h3, Option.map_some]
@@ -95,7 +95,7 @@ theorem walk_fields {idx : String → Option Int} : ∀ (path : SPath) (w : Owne
           rw [Bool.and_eq_true] at hr
           cases List.isEmpty_iff.1 hr.1
           cases h
-          refine ⟨[i], el1, [], ?_, rfl, fun _ => rfl⟩
+          refine ⟨[i], _, [], ?_, rfl, fun _ => rfl⟩
           show fieldsAt σ ty [f] = _
           simp only [fieldsAt, hf, Option.map_some]
         · cases h
