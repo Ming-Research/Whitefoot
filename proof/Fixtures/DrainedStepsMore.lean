@@ -148,4 +148,37 @@ def bothSites : Sites :=
 #guard piecesHoldOnce bothSites nestedSiteReleases (endsBy [[1], [0, 1], [0, 0]] [[0, 0]])
 #guard piecesHoldOnce bothSites nestedSiteReleases (endsBy [[0, 1], [1], [0, 0]] [[0, 0]])
 
+/-! ## Steps of the host beside a cleanup -/
+
+/-- Context `[0]` releases its handle and then makes a host call that waits
+[HOST-2], so the host produces its outcome, and the context resumes, while the
+root may owe the cleanup. -/
+def waitsForHost : Script := ⟨[
+  besideRoot none,
+  [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 1)),
+    fun a => .finish (.host "read" [] true (v a "x") [] (1, 2)),
+    fun _ => .finish (.ret []) ] ]⟩
+
+/-- The host terminates the execution once it has had `n` host effects, at any
+machine from there on. -/
+def terminatedAfter (n : Nat) : Env :=
+  { takeAll with inputs := { termination := some (n, .owned (statusOwned 7)) } }
+
+/-- At some state of `c` a strand owes the cleanup of a frozen object and the
+source `s` has a step. -/
+def besideCleanup (c : Script) (env : Env) (s : StepSource) : Bool :=
+  (openStates c env).any fun m => m.strands.any (fun st => st.pending.any m.cleanupEntry) &&
+    (stepAt c env.unordered m s).isSome
+
+#guard cleanupTransfersHold waitsForHost {}
+#guard exchangesBeyondIndependent bothEnd waitsForHost {}
+#guard besideCleanup waitsForHost {} (.host [0])
+
+-- The termination may come at every step of a cleanup, which the drained
+-- machine has behind it: the ends and their events agree (`CleanupProjects`).
+#guard [flatRelease, nestedRelease].all fun c =>
+  besideCleanup c (terminatedAfter 0) .terminate && cleanupTransfersHold c (terminatedAfter 0)
+#guard besideCleanup waitsForHost (terminatedAfter 1) .terminate &&
+  cleanupTransfersHold waitsForHost (terminatedAfter 1)
+
 end Probe.DrainedStepsMore

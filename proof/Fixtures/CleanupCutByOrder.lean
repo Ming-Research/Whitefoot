@@ -115,4 +115,46 @@ def neverStops (c : Script) (own : ObjId) (s : StrandId) : Bool :=
 #guard everyFinal memberEndsBoth memberEnv fun m => piecesAt memberEndsBoth memberEnv m 40
 #guard everyFinal contextEndsBoth contextEnv fun m => piecesAt contextEndsBoth contextEnv m 40
 
+/-! ## Finals that owe nothing after the cleanup moved -/
+
+/-- `memberEndsBoth`, the first member having no defined step after its host
+call. -/
+def memberThenStuck : Script := ⟨[
+  nestedRoot .frozen,
+  [ fun a => .finish (.create .shared Owned.handles (u8 8) (v a "s") (1, 1)),
+    bundles "s" "h" (1, 2),
+    fun a => .finish (.scopeExit [] [(v a "both", Owned.handles)] (1, 3)),
+    fun a => .finish (.host "write" [] false (v a "y") [] (1, 4)),
+    fun a => .read (v a "missing") fun _ => .finish (.ret []) ],
+  releases 2 ]⟩
+
+/-- As `stoppedInCleanup`, the inner object's order naming `last`, so that its
+cleanup and its host call go through. -/
+def goesThrough (own : ObjId) (last second : StrandId) : Env :=
+  { inputs := {
+      hostOrder := [last],
+      handleEndOrder := fun o =>
+        if o == outer then [second, last] else if o == inner || o == own then [last] else [] },
+    overlap := fun _ _ => true }
+
+/-- `c` stops for good before the members' join, no strand owing a step, `last`
+having cleaned up the members' object, released the state of `own` and made its
+host call. -/
+def stopsOwingNothing (c : Script) (env : Env) (own : ObjId) (last : StrandId) : Bool :=
+  everyFinal c env fun m => takenFaithfulB pathJudges (oneSite noAccess) c env m && m.ended.isNone &&
+    owesNothingB m && !settledB m && (m.store.root? (.state own)).isNone && (hostArgs m).length == 1 &&
+    m.trace.toList.any fun e => e.strand == last && (e.kind matches .endOfLife ([], 1) _)
+
+#guard stopsOwingNothing memberThenStuck (goesThrough memberOwn [0] [1]) memberOwn [0]
+#guard stopsOwingNothing contextEndsBoth (goesThrough contextOwn [0] [2]) contextOwn [0]
+
+-- The last clause of `TakenReordersToSerial` still asks that no serial step be
+-- left, since no strand owes one, though in order another strand cleans up.
+#guard everyFinal memberThenStuck (goesThrough memberOwn [0] [1]) fun m =>
+  piecesAt memberThenStuck (goesThrough memberOwn [0] [1]) m 40 &&
+    simulationAt memberThenStuck (goesThrough memberOwn [0] [1]) m 40
+#guard everyFinal contextEndsBoth (goesThrough contextOwn [0] [2]) fun m =>
+  piecesAt contextEndsBoth (goesThrough contextOwn [0] [2]) m 40 &&
+    simulationAt contextEndsBoth (goesThrough contextOwn [0] [2]) m 40
+
 end Probe.CleanupCutByOrder
